@@ -26,7 +26,8 @@ export interface StickerContext {
  * What a check depends on: it's run again only when one of these has changed since the last check (see
  * `depKeys`). "pieces": the track (`Layout.piecesVersion`, `jointsVersion`); "towns": what the towns have received; "coins"; "counts";
  * "learned"; "goals" (how many are done); "land": the squares, roads among them (the grid's revision); "sea": goods
- * sold to and bought from harbour boats (the counts "exported" and "imported", which change only when a boat trades);
+ * sold to and bought from harbour boats (the counts "exported" and "imported", which change only when a boat trades), and
+ * loads barges have carried (`boatDelivered`);
  * "trains": how many are running; "grand": the grand projects' stages done (game/grand.ts).
  */
 export type StickerDep = "pieces" | "towns" | "coins" | "counts" | "learned" | "goals" | "land" | "sea" | "trains" | "grand";
@@ -254,6 +255,7 @@ export const STICKERS: readonly Sticker[] = [
     deps: ["counts"],
     check: (_w, c) => count(c, "planksSawn") >= SAWDUST,
   },
+  { id: "river-trader", title: "River trader", how: "Float goods down a river by barge, from one landing to another", icon: "🌊", theme: "economy", deps: ["sea"], check: (w) => w.economy.boatDelivered > 0 },
   { id: "harbour-seller", title: "Ahoy, seller!", how: "Sell goods to a boat at a harbour", icon: "⛵", theme: "economy", deps: ["sea"], check: (_w, c) => exported(c) >= 1 },
   { id: "harbour-buyer", title: "Ahoy, buyer!", how: "Buy goods from a boat at a harbour", icon: "⚓", theme: "economy", deps: ["sea"], check: (_w, c) => imported(c) >= 1 },
   {
@@ -319,7 +321,7 @@ export function depKeys(w: World, ctx: StickerContext, goalsDone: number): Recor
     learned: String(ctx.learned.size),
     goals: String(goalsDone),
     land: String(w.landscape.grid.revision),
-    sea: `${exported(ctx)}:${imported(ctx)}`,
+    sea: `${exported(ctx)}:${imported(ctx)}:${w.economy.boatDelivered}`,
     trains: String(running(w).length),
     grand: [...w.economy.grandPlans].map(([id, p]) => `${id}${p.stage}`).join(","),
   };
