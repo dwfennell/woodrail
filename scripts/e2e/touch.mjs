@@ -438,6 +438,13 @@ async function selectThenDrag(ctx, p) {
   await p.keyboard.press("Escape");
   [sx, sy] = await onScreen();
   const before = await where();
+  // (The ground under the finger as it comes down, by the gestures' own reckoning: where the pan should keep it.)
+  const pressedGround = await p.evaluate(([x, y]) => {
+    const w = window.woodrail;
+    const r = w.canvas.getBoundingClientRect();
+    const g = w.touchCamera.gestures.groundAt({ x: x - r.left, y: y - r.top }, { width: w.canvas.clientWidth, height: w.canvas.clientHeight }, new w.camera.position.constructor());
+    return g ? [g.x, g.y, g.z] : [0, 0, 0];
+  }, [sx, sy]);
   let s0 = Date.now() / 1000;
   await stamped("touchStart", sx, sy, s0);
   await new Promise((r) => setTimeout(r, 900));
@@ -445,10 +452,20 @@ async function selectThenDrag(ctx, p) {
   for (let k = 1; k <= 6; k++) await stamped("touchMove", sx + 6 * k, sy, s0 + 0.03 + 0.01 * k);
   await p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const lateMoves = await p.evaluate(() => window.woodrail.interaction.mode.kind);
+  // …and the view takes the whole pan up, from where the finger came down: the ground pressed is under the finger now
+  // (it used to follow only from the move after the put-back, lagging the finger by what it had moved till then).
+  const slip = await p.evaluate(([[x, y, z], fx, fy]) => {
+    const w = window.woodrail;
+    const r = w.canvas.getBoundingClientRect();
+    w.camera.updateMatrixWorld();
+    const q = new w.camera.position.constructor(x, y, z).project(w.camera);
+    return Math.round(Math.hypot(r.left + ((q.x + 1) / 2) * r.width - fx, r.top + ((1 - q.y) / 2) * r.height - fy));
+  }, [pressedGround, sx + 36, sy]);
   await stamped("touchEnd", 0, 0, Date.now() / 1000);
   await p.evaluate(() => Promise.race([window.woodrail.settled(), new Promise((r) => setTimeout(r, 60000))]));
   const after = await where();
-  check("slow phone: a pan's moves delivered after the hold's time is up stay a pan (put back)", lateMoves !== "drag-piece" && JSON.stringify(after.piece) === JSON.stringify(before.piece), `mode ${lateMoves}; piece ${before.piece} → ${after.piece}`);
+  check("slow phone: a pan's moves delivered after the hold's time is up stay a pan (put back)", lateMoves !== "drag-piece" && JSON.stringify(after.piece) === JSON.stringify(before.piece), `mode ${lateMoves}; piece ${before.piece} → ${after.piece}; view ${before.view} → ${after.view}`);
+  check("…and the view takes the whole pan up: the ground pressed is under the finger", slip !== null && slip <= 4, `${slip} px off the finger`);
   // A real hold whose timer is late: the drag's first moves, stamped 450 ms in, arrive first: picked up.
   await p.keyboard.press("Escape");
   [sx, sy] = await onScreen();

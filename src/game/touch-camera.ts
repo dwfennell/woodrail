@@ -301,6 +301,22 @@ export class TouchCamera {
     window.addEventListener("pointercancel", lift);
   }
 
+  /**
+   * The interaction hands a finger back that it had taken (a pickup the late moves of a slow phone showed was a pan):
+   * the gesture starts where the finger came down (`fromX`, `fromY`: client px) and catches up to where it is now, so
+   * the ground stays under the finger rather than the view lagging it by what it moved before the hand-back.
+   */
+  takeOver(pointerId: number, fromX: number, fromY: number, timeStamp: number): void {
+    const now = this.fingers.get(pointerId);
+    if (!now || this.fingers.size !== 1 || !this.enabled()) return;
+    const r = this.canvas.getBoundingClientRect();
+    this.fingers.set(pointerId, { x: fromX - r.left, y: fromY - r.top });
+    this.active = false;
+    this.restart(timeStamp);
+    this.fingers.set(pointerId, now);
+    this.gestures.move(this.current(), this.view(), timeStamp / 1000);
+  }
+
   /** True while any finger (or the mouse's left button) is down on the canvas. */
   get touching(): boolean {
     return this.fingers.size > 0;

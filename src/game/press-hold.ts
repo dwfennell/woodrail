@@ -288,7 +288,7 @@ export class PressHold {
           this.mode = { kind: "draw-track", pointerId: e.pointerId };
           this.feelBranch(e);
           this.host.updateDrawFrom(e);
-        }
+        } else if (e.pointerType === "touch") this.game.touchCamera.takeOver(e.pointerId, u.x, u.y, e.timeStamp);
         return true;
       }
     }
