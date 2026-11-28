@@ -146,8 +146,8 @@ const held = await p.evaluate(async ({ townId, at }) => {
 }, { townId: town.id, at: town.at });
 check("2. tapped: 1 200 coins paid", held.coins === before.coins - 1200, `${before.coins} → ${held.coins}`);
 check("2. bunting, a market stall and an ice cream kiosk stand by its station", held.record && held.assets.length === held.want.length && held.want.every((a) => held.assets.includes(a)) && held.near, JSON.stringify(held));
-check("2. the News says a fair is on in Larkfield, riders paying double", held.news.some((t) => t.startsWith(`🎪 A fair in ${town.name}! Riders there pay 2×`)), JSON.stringify(held.news));
-check("2. the row says the fair is on, and the town has a 😊 more", held.row === "🎪 The fair is on" && held.smiles === before.smiles + 1 && (held.smilesShown.match(/😊/gu) ?? []).length === held.smiles, JSON.stringify(held));
+check("2. the News says a fair is on in Larkfield, riders paying double", held.news.some((t) => t.startsWith(`🎠 A fair in ${town.name}! Riders there pay 2×`)), JSON.stringify(held.news));
+check("2. the row says the fair is on, and the town has a 😊 more", held.row === "🎠 The fair is on" && held.smiles === before.smiles + 1 && (held.smilesShown.match(/😊/gu) ?? []).length === held.smiles, JSON.stringify(held));
 await p.evaluate(() => window.woodrail.hud.hideCards());
 await p.waitForTimeout(800);
 await settle();

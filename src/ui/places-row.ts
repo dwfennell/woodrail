@@ -109,7 +109,7 @@ function fairRow(f: FairTile, on: PlaceActions): HTMLElement {
   const head = el("div", "places-head");
   head.append(el("span", "places-title", "Fair"), el("span", "places-note", "once a year"));
   sec.append(head, el("p", "places-sub", `A month of bunting and stalls: riders here pay ${FAIR_FARE}×, and the town keeps a 😊 for the year.`));
-  const t: PlaceTile = { id: "fair", name: "Town fair", icon: "🎪", blurb: f.state === "on" ? "Stalls by the station, riders paying double" : "Bunting, a stall and an ice cream kiosk", state: f.state === "hold" ? "build" : f.state === "short" ? "short" : f.state === "saving" ? "saving" : "built", coins: f.coins, goods: {}, note: f.note };
+  const t: PlaceTile = { id: "fair", name: "Town fair", icon: "🎠", blurb: f.state === "on" ? "Stalls by the station, riders paying double" : "Bunting, a stall and an ice cream kiosk", state: f.state === "hold" ? "build" : f.state === "short" ? "short" : f.state === "saving" ? "saving" : "built", coins: f.coins, goods: {}, note: f.note };
   const grid = el("div", "place-grid");
   grid.append(tile(t, f.state === "hold" ? () => on.fair() : null));
   sec.append(grid);
