@@ -5,7 +5,7 @@ import { SIM_HZ } from "../sim";
 import { HarbourTrade } from "../game/harbours";
 import { attachPassengers, peopleArrive } from "../game/passengers";
 import { Progress } from "../game/progress";
-import { payDelivery } from "../game/rewards";
+import { deliveredSoFar, payDelivery } from "../game/rewards";
 import { TownLife, type TownLifeHost } from "../game/town-life";
 import { STAPLES } from "../game/towns";
 import { loadBugMap } from "./bugmap";
@@ -48,7 +48,7 @@ describe.skipIf(!RUN)("players' maps: income by source", () => {
       const life = new TownLife(host, {
         grew: () => {},
         received: (town, kind, k, before) => {
-          const paid = payDelivery(p, kind, k, before, town);
+          const paid = payDelivery(p, kind, k, before, deliveredSoFar(w, kind) - k, town);
           const need = Math.max(0, Math.min(k, (before.wants[kind] ?? 0) - (before.got[kind] ?? 0)));
           const grow = Math.round((paid * need) / k);
           tally.grow += grow;

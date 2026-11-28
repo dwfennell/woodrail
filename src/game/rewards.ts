@@ -22,13 +22,19 @@ import { trainIcon } from "../ui/icons";
  * research boost, rare cargo), never a blueprint: blueprints are researched at a school.
  */
 
-/** A town received `n` units of `kind` (it was `before` then): pay for them. Returns the coins paid. */
-export function payDelivery(p: Progress, kind: CargoKind, n: number, before: TownStatus, town?: Town): number {
+/**
+ * A town received `n` units of `kind` (it was `before` then; the game's towns had had `soFar` of that kind before these,
+ * `deliveredSoFar`): pay for them. Returns the coins paid.
+ */
+export function payDelivery(p: Progress, kind: CargoKind, n: number, before: TownStatus, soFar: number, town?: Town): number {
   // A town with a market pays half again.
   // A town with a funfair pays a quarter more for food (game/places.ts).
   const fair = town && FOODS.has(kind) && townPlaces(town).has("funfair") ? FUNFAIR_FOOD : 1;
   const bonus = (town && townLandmarks(town).has("market") ? MARKET_BONUS : 1) * fair;
-  let paid = Math.round(payFor(kind, before) * n * bonus);
+  // The first `FIRST_LOADS` of each good a game's towns receive pay double (spec 2026-11-28-late-game-coin-sinks.md §5:
+  // the second hour's pinch), and never again: a few hundred coins over a game's first hours.
+  const doubled = Math.max(0, Math.min(n, FIRST_LOADS - soFar));
+  let paid = Math.round(payFor(kind, before) * (n + doubled) * bonus);
   // The game's first flour pays a bonus, once: the mill (400 coins, minute ~48) pays its way sooner.
   if (kind === "flour" && n > 0 && !p.firstFlour) {
     p.firstFlour = true;
@@ -36,6 +42,31 @@ export function payDelivery(p: Progress, kind: CargoKind, n: number, before: Tow
   }
   p.coins += paid;
   return paid;
+}
+
+/** How many units of each good, the game's first, pay double (`payDelivery`). */
+export const FIRST_LOADS = 5;
+
+/** How many units of `kind` the game's towns have received in all (what `payDelivery`'s `soFar` counts, less these `n`). */
+export function deliveredSoFar(world: World, kind: CargoKind): number {
+  let total = 0;
+  for (const bag of world.economy.deliveredGoods.values()) total += bag[kind] ?? 0;
+  return total;
+}
+
+/**
+ * The News when a game's towns receive their very first goods (`allBefore`: every good they'd had before these, 0): the
+ * first loads pay double, said once. A save past it (any goods received) never hears it.
+ */
+export function firstLoadsNews(allBefore: number, town: string): string | null {
+  return allBefore === 0 ? `First delivery! ${town} pays double: the first ${FIRST_LOADS} of each good pay twice` : null;
+}
+
+/** How many goods of every kind the game's towns have received in all. */
+export function deliveredAll(world: World): number {
+  let n = 0;
+  for (const bag of world.economy.deliveredGoods.values()) n += total(bag);
+  return n;
 }
 
 /** Coins the first flour delivered in a game pays on top of its price (QA: coins sat near 0 after the mill was bought). */

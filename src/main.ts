@@ -44,7 +44,7 @@ import { plotPrice } from "./game/towns";
 import { hasBank, PLACES, type Place } from "./game/places";
 import type { KeepOff, Town } from "./landscape";
 import { firstFoodNews } from "./game/food-text";
-import { cardView, describeThings, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, learnGift, offerOnGrowth, payDelivery, redrawOldOffers, takeCard } from "./game/rewards";
+import { cardView, deliveredAll, deliveredSoFar, describeThings, firstLoadsNews, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, learnGift, offerOnGrowth, payDelivery, redrawOldOffers, takeCard } from "./game/rewards";
 import { atSchool, landmarkOf, schoolTakesFor, schoolHowTo, landmarksAt, placedSchools, researchSpeed, schoolGrade, schoolGradesKey } from "./game/landmarks";
 import { GrowthSheet, sheetTitle } from "./ui/growth-sheet";
 import { mapFramePoints, mapMarkers, ruinMarkers, ruinMarkersKey, type MapMarker } from "./game/map-markers";
@@ -2313,8 +2313,11 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     grandGoods: () => advanceGrand(),
     received: (town, kind, n, before) => {
       const firstFlour = !progress.firstFlour;
-      payDelivery(progress, kind, n, before, town);
+      payDelivery(progress, kind, n, before, deliveredSoFar(game, kind) - n, town);
       hud.setCoins(progress.coins);
+      // The game's very first goods: the first loads of each pay double, said once (game/rewards.ts).
+      const loads = firstLoadsNews(deliveredAll(game) - n, town.name);
+      if (loads) note({ kind: "milestone", text: loads, place: { x: town.station.x, z: town.station.z } }, 3600);
       if (firstFlour && progress.firstFlour) note({ kind: "milestone", text: `First flour! ${town.name} pays a ${FIRST_FLOUR_BONUS}🪙 bonus`, place: { x: town.station.x, z: town.station.z } }, 3600);
       // The first milk, bread or fruit any town has had (the dairy chain, the orchard): a milestone, once a game.
       let total = 0;

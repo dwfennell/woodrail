@@ -6,7 +6,7 @@ import { describe as describeGoods } from "../economy/goods";
 import { Crafting, workshops, workshopStock } from "../game/crafting";
 import { GOALS, GoalTracker } from "../game/goals";
 import { inUse, Progress } from "../game/progress";
-import { cardView, firstTimeGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
+import { cardView, deliveredSoFar, firstTimeGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
 import { attachResearch, canResearch, costOf as researchCost, wants as researchWants, pick as pickResearch, tick as researchTick } from "../game/research";
 import { techOf } from "../game/tech";
 import type { Bag } from "../economy/goods";
@@ -87,7 +87,7 @@ class Playthrough {
     this.editor = new Editor(world.layout, world.sim, () => {}, (id) => this.fixed.has(id));
     this.town = new TownLife(hostFor(world), {
       received: (_t, kind, n, before) => {
-        payDelivery(this.progress, kind, n, before);
+        payDelivery(this.progress, kind, n, before, deliveredSoFar(this.w, kind) - n);
       },
       // A school takes what the research lacks; goods into it go into the research (as in the game).
       // (A research that must be studied at a College or a University: only such a school takes its goods.)

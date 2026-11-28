@@ -22,7 +22,7 @@ import { engineStatus } from "../game/engine-status";
 import { economyChecks } from "../game/dev-checks";
 import { INVARIANTS, type Invariant, type Invariants } from "../sim/invariants";
 import { inUse, Progress } from "../game/progress";
-import { cardView, firstTimeGift, learnGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
+import { cardView, deliveredSoFar, firstTimeGift, learnGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
 import { techOf, TECHS, unlocksOf } from "../game/tech";
 import { attachResearch, canResearch, costOf as researchCost, lacking as researchLacking, wants as researchWants, pick as pickResearch, setSpeed, studying, tick as researchTick } from "../game/research";
 import { isFree, pieceThing, ruleOf, THING_RULES, thingsFor, type ThingId } from "../game/things";
@@ -483,7 +483,7 @@ class Player {
     school: (kind, d) => researchWants(this.progress, kind, (id) => schoolTakesFor(this.w, d, this.progress.learned, id)) > 0,
       received: (t, kind, n, before) => {
         this.lastDelivered.set(t.id, this.tick);
-        const paid = payDelivery(this.progress, kind, n, before, t);
+        const paid = payDelivery(this.progress, kind, n, before, deliveredSoFar(this.w, kind) - n, t);
         // (Income by what it was for: a good the town wanted to grow, or one it bought without needing it.)
         const need = Math.max(0, Math.min(n, (before.wants[kind] ?? 0) - (before.got[kind] ?? 0)));
         const grow = Math.round((paid * need) / n);

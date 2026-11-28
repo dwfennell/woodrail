@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { EARLY_PLANK_PRICE, PRICES, STAPLES } from "./towns";
 import { Progress } from "./progress";
-import { payDelivery } from "./rewards";
+import { deliveredSoFar, payDelivery } from "./rewards";
 import { receivedBy, statusOf, TownLife, type TownLifeHost } from "./town-life";
 import { buildStarterWorld } from "./world";
 import { deliverByTrain } from "./workshop-testing";
@@ -19,7 +19,7 @@ function game() {
   const w = buildStarterWorld();
   const p = Progress.fresh();
   const host: TownLifeHost = Object.assign(w, { footprintOf: () => undefined, editLand: () => {}, propsChanged: () => {}, setSignBadge: () => {} });
-  const life = new TownLife(host, { grew: () => {}, received: (town, kind, n, before) => payDelivery(p, kind, n, before, town) });
+  const life = new TownLife(host, { grew: () => {}, received: (town, kind, n, before) => payDelivery(p, kind, n, before, deliveredSoFar(w, kind) - n, town) });
   life.reset();
   return { w, p, life };
 }
@@ -47,7 +47,8 @@ describe("a town buys what it needs", () => {
     expect(deliverByTrain(w, w.stations.get(town.id)!, "planks", 3)).toBe(0);
     life.update();
     expect(receivedBy(w, town.id).planks).toBe(3);
-    expect(p.coins - coins).toBe(3 * EARLY_PLANK_PRICE);
+    // (The game's first planks: they pay double, `FIRST_LOADS`.)
+    expect(p.coins - coins).toBe(2 * 3 * EARLY_PLANK_PRICE);
   });
 
   it("takes the staples, needed or not, at half price", () => {
@@ -57,7 +58,8 @@ describe("a town buys what it needs", () => {
     expect(deliverByTrain(w, w.stations.get(town.id)!, "milk", 3)).toBe(0);
     life.update();
     expect(receivedBy(w, town.id).milk).toBe(3);
-    expect(p.coins - coins).toBe(3 * Math.ceil(PRICES.milk! / 2));
+    // (The game's first milk: double, `FIRST_LOADS`.)
+    expect(p.coins - coins).toBe(2 * 3 * Math.ceil(PRICES.milk! / 2));
   });
 
   it("says so: the engine card beside it, and the line sheet's stop", () => {
