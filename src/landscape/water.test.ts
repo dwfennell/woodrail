@@ -126,7 +126,7 @@ describe("a map's code (its seed, to share)", () => {
 });
 
 describe("the goals a map can't have", () => {
-  it("no sea: no harbour or ship goals; no water: no barges; counted on neither, and a normal map has them all", () => {
+  it("no sea: no harbour or ship goals, not counted; no water asks none fewer (Float goods down the river is a sticker since 2026-11-28); a normal map has them all", () => {
     const counted = (w: ReturnType<typeof createWorld>) => {
       const t = new GoalTracker();
       t.update(w);
@@ -135,7 +135,7 @@ describe("the goals a map can't have", () => {
     const all = counted(createWorld(24, true));
     expect(all).toBe(GOALS.length);
     expect(counted(createWorld(24, true, true, true, { coast: false }))).toBe(GOALS.length - 2);
-    expect(counted(createWorld(24, true, true, true, { water: "none" }))).toBe(GOALS.length - 1);
-    expect(counted(createWorld(24, true, true, true, { water: "none", coast: false }))).toBe(GOALS.length - 3);
+    expect(counted(createWorld(24, true, true, true, { water: "none" }))).toBe(GOALS.length);
+    expect(counted(createWorld(24, true, true, true, { water: "none", coast: false }))).toBe(GOALS.length - 2);
   });
 });
