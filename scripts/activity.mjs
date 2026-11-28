@@ -66,6 +66,26 @@ const furthest = new Map();
 for (const t of ticks) furthest.set(t.id, Math.max(furthest.get(t.id) ?? 0, goalOrder.indexOf(t.goal) + 1));
 const last = Math.max(0, ...furthest.values(), ...ticksAll.map((t) => goalOrder.indexOf(t.goal) + 1));
 write("goals", goalOrder.slice(0, last).map((goal, i) => ({ goal, order: i + 1, players: new Set(ticks.filter((t) => t.goal === goal).map((t) => t.id)).size, got_this_far: [...furthest.values()].filter((f) => f > i).length, ticks_all: ticksAll.find((t) => t.goal === goal)?.ticks ?? 0 })));
+// How far each sharing player got, day by day: a row a player a day they ticked a goal, with the furthest goal they'd
+// reached by then. `started` is the first goal they were seen at (sharing is asked after the first goal, so earlier
+// ones aren't sent). Players are numbered by when they were first seen: no device ids.
+const dated = await sql(`SELECT index1 AS id, blob3 AS goal, ${DAY} FROM woodrail_stats WHERE blob1 = 'goal' AND ${SHARED} AND ${SINCE} GROUP BY id, goal, day ORDER BY day`);
+const byPlayer = new Map();
+for (const t of dated) {
+  const order = goalOrder.indexOf(t.goal) + 1;
+  if (order > 0) (byPlayer.get(t.id) ?? byPlayer.set(t.id, []).get(t.id)).push({ day: t.day, order });
+}
+const progress = [];
+[...byPlayer.values()].sort((a, b) => a[0].day.localeCompare(b[0].day)).forEach((rows, i) => {
+  const player = `Player ${i + 1}`;
+  const started = Math.min(...rows.filter((r) => r.day === rows[0].day).map((r) => r.order));
+  let best = 0;
+  for (const d of [...new Set(rows.map((r) => r.day))]) {
+    best = Math.max(best, ...rows.filter((r) => r.day === d).map((r) => r.order));
+    progress.push({ player, day: d, furthest: best, furthest_goal: goalOrder[best - 1], started, started_goal: goalOrder[started - 1], first_seen: rows[0].day });
+  }
+});
+write("progress", progress);
 
 // Feedback and railway snapshots, from the Worker (newest first; its lists hold the latest 100).
 // A report's build id is its build time (base 36 ms): the deploy run it falls in says where it was played. GitHub
