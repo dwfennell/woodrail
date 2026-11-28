@@ -15,6 +15,7 @@ import { buildOnLots, changedBuildings, laysStreets, lotPoint, nextLots, type Lo
 import { dueLandmarks } from "./landmarks";
 import { hasPostOffice, mailEveryAt, POST_TECH, SANDBOX_MAIL_LEVEL } from "./post";
 import { placeOf, planDone, planLacks, townPlaces, townSmiles, type Place } from "./places";
+import { withFairSmile } from "./fairs";
 import { grandLacks, growthCut, stageLacks } from "./grand";
 import { housesBy, STAPLES, townStatus, type TownStatus } from "./towns";
 import type { World } from "./world";
@@ -64,7 +65,8 @@ export function growthOf(world: World, townId: number): Bag {
 /** A town's smiles (game/places.ts: its smiling places), 0 for a town not on the map. */
 export function smilesOf(world: World, townId: number): number {
   const town = world.landscape?.towns.find((t) => t.id === townId);
-  return town ? townSmiles(town) : 0;
+  // (And a fair's smile for its year: game/fairs.ts.)
+  return town ? withFairSmile(world, townId, townSmiles(town)) : 0;
 }
 
 /** Where a town stands now: what counts toward its growth, less what its places cut (`townStatus`). */

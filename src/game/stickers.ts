@@ -5,6 +5,7 @@ import { fixedPieces, type World } from "./world";
 import { largestNetwork, running } from "./goals";
 import type { DepotRole } from "../economy";
 import { earned as grandEarned, GRANDS } from "./grand";
+import { fairsEverywhere } from "./fairs";
 import { TOURIST_COUNT, TOURIST_TIERS } from "./secrets";
 
 /**
@@ -150,6 +151,7 @@ export const STICKERS: readonly Sticker[] = [
   { id: "road-link", title: "On the road", how: "Join two towns by road", icon: "🛣️", theme: "building", deps: ["land"], check: (w) => [...townLinks(w.landscape).values()].some((l) => l.length > 0) },
   { id: "all-villages", title: "Villages everywhere", how: "Grow every town into a village or more", icon: "🏡", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).every((l) => l >= 1) },
   { id: "first-city", title: "A city", how: "Grow a town into a city", icon: "🏙️", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).some((l) => l >= 3) },
+  { id: "fairs-everywhere", title: "Fair days", how: "Hold a fair in every town", icon: "🎪", theme: "towns", deps: ["towns"], check: (w) => fairsEverywhere(w) },
   { id: "city-star", title: "City ★", how: "Grow a city into a City ★", icon: "🌟", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).some((l) => l >= 4) },
   { id: "city-two-stars", title: "City ★★", how: "Grow a City ★ into a City ★★", icon: "✨", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).some((l) => l >= TWO_STARS) },
   { id: "five-trains", title: "Busy timetable", how: `Have ${BUSY_TRAINS} trains running at once`, icon: "🚂", theme: "trains", deps: ["trains"], check: (w) => running(w).length >= BUSY_TRAINS },
@@ -315,7 +317,7 @@ export function depKeys(w: World, ctx: StickerContext, goalsDone: number): Recor
   return {
     // (And the joints: a piece dragged into a line joins it without a piece added, for the Connected … towns.)
     pieces: `${w.layout.piecesVersion}:${w.layout.jointsVersion}`,
-    towns: `${w.landscape.towns.length}:${towns}:${places}`,
+    towns: `${w.landscape.towns.length}:${towns}:${places}:${w.economy.fairs.size}`,
     coins: String(ctx.coins),
     counts: `${count(ctx, "loadsMoved")}:${count(ctx, "planksSawn")}:${count(ctx, "visitors")}:${count(ctx, TOURIST_COUNT)}`,
     learned: String(ctx.learned.size),

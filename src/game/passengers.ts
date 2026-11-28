@@ -2,6 +2,7 @@ import { ANYWHERE, type DepotState } from "../economy";
 import type { CarLook } from "../sim";
 import { VISITOR_BONUS } from "./airports";
 import { circusFare, circusRiders } from "./circus";
+import { fairFare } from "./fairs";
 import { isBridge, isSecretKit, OBSERVATORY_KIT, RISER_HEIGHT } from "../track";
 import { CELL } from "../landscape/grid";
 import type { Progress } from "./progress";
@@ -254,7 +255,8 @@ export function noteViews(world: World): void {
 /** Someone got off: pay their fare and count them (at a secret's halt, a tourist trip: `noteTrip`). Returns the coins paid. */
 export function payFare(world: World, p: Progress, from: DepotState, to: DepotState, carId: number, month?: number, year = 0): number {
   // (The circus's town pays double: src/game/circus.ts.)
-  const fare = fareFor(world, from, to, carId, month) * circusFare(p, to);
+  // (A town at its fair pays double too, src/game/fairs.ts: the circus's and the fair's don't stack.)
+  const fare = fareFor(world, from, to, carId, month) * Math.max(circusFare(p, to), fairFare(world, to));
   p.coins += fare;
   p.riders++;
   // (Visitors counted, for the Day out sticker.)

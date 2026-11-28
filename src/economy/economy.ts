@@ -667,6 +667,11 @@ export class Economy {
    */
   readonly placePlans = new Map<number, { id: string; got: Bag }>();
   /**
+   * Each town's last fair (game/fairs.ts): seconds of it and of its year left, and its props by the station. A town with
+   * one has held a fair. Saved (`fairs`).
+   */
+  readonly fairs = new Map<number, { left: number; year: number; props: number[] }>();
+  /**
    * How many more of `kind` town `townId`'s place under way wants (Game mode: `TownLife`; null: none). Such a unit,
    * landing at the town's station, goes into the place (unpaid, not toward growth) before anything else.
    */

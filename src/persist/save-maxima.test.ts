@@ -16,6 +16,7 @@ import { VISITORS_CAP } from "../game/airports";
 import { Fleet, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { createLine, LINE_NAME_MAX, MAX_VIAS, renameLine } from "../game/lines";
 import { MOST_STOREYS } from "../props/storeys";
+import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { Journal, JOURNAL_CAP } from "../game/journal";
 import { deserializeWorld, serializeWorld, type SaveData } from "./save";
 import { saveSchema, sessionSchema } from "./save-schema";
@@ -106,6 +107,12 @@ function worldAtMaxima(): { world: World; progress: Progress } {
   renameLine(e, l.id, "L".repeat(LINE_NAME_MAX + 10));
   // Town houses with every storey they can have.
   for (const p of world.props.all()) if (p.building !== undefined) world.props.setStoreys(p.id, MOST_STOREYS);
+  // Every town at its fair's first second, its three props up (harness shortcut: written as `holdFair` makes them;
+  // holding one from the card is fairs.test.ts's).
+  for (const t of world.landscape.towns) {
+    const props = FAIR_PROPS.map((asset, i) => world.props.add(asset, { x: t.centre.x + 60 * i, z: t.centre.z, heading: 0, y: 0 }).id);
+    e.fairs.set(t.id, { left: FAIR_SECONDS, year: FAIR_YEAR, props });
+  }
   // Counts the game never caps: deliveries, ships built.
   e.shipsBuilt = 5000;
   e.ferriesBuilt = 5000;
@@ -147,6 +154,8 @@ describe("a Game world at the game's maxima", () => {
     expect(again.pieces).toEqual(data.pieces);
     expect(again.landscape.towns).toEqual(data.landscape.towns);
     expect(again.landscape.plots).toEqual(data.landscape.plots);
+    expect(again.fairs).toEqual(data.fairs);
+    expect(data.fairs!.length).toBe(world.landscape.towns.length);
     // (What was put there is what was saved: the maxima themselves.)
     expect(Math.max(...data.depots.flatMap((d) => d.piles))).toBe(Math.max(...world.economy.allDepots().map((d) => capAt(d))));
     expect(data.trains[0].cars[0].name).toBe("🚂".repeat(MAX_ENGINE_NAME));
