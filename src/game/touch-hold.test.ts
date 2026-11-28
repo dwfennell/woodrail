@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { branchStrayed, BRANCH_SLOP, decideHold, HOLD_MS, HOLD_SLOP, holdPicksUp, undoesHold } from "./touch-hold";
+import { branchStrayed, BRANCH_SLOP, decideHold, DRAW_HOLD_MS, HOLD_MS, HOLD_SLOP, holdPicksUp, undoesHold } from "./touch-hold";
 
 describe("long-press to pick up", () => {
   it("a finger that rests long enough picks it up", () => {
@@ -35,9 +35,13 @@ describe("long-press to pick up", () => {
     expect(decideHold(500, 500, 2)).toBe("cancel");
   });
 
-  it("the timing feels deliberate, not sluggish: past a tap, short of the phone's own long-press", () => {
-    expect(HOLD_MS).toBeGreaterThanOrEqual(350);
-    expect(HOLD_MS).toBeLessThanOrEqual(400);
+  it("the timing feels quick, not sluggish: past a quick pan's stray and most taps, well short of the phone's own long-press", () => {
+    // (380 ms was too slow: players felt they were waiting to pick track up.)
+    expect(HOLD_MS).toBeGreaterThanOrEqual(220);
+    expect(HOLD_MS).toBeLessThanOrEqual(300);
+    // Drawing, on a line's body, a slow-starting branch stroke needs the longer wait (Draw N1).
+    expect(DRAW_HOLD_MS).toBeGreaterThan(HOLD_MS);
+    expect(DRAW_HOLD_MS).toBeLessThanOrEqual(400);
     expect(HOLD_SLOP).toBeGreaterThanOrEqual(8);
     expect(HOLD_SLOP).toBeLessThanOrEqual(12);
   });

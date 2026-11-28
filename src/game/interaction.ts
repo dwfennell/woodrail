@@ -42,7 +42,7 @@ import { planTunnel, type TunnelPlan } from "./tunnel-dig";
 import { warmDrawing } from "../track/draw-path";
 import { dragMoves, dragSlop } from "./drag-rule";
 import { PinHint } from "./switch-pin";
-import { decideHold, HOLD_MS, HOLD_SLOP, PIN_HOLD_MS, undoesHold } from "./touch-hold";
+import { decideHold, HOLD_SLOP, PIN_HOLD_MS, undoesHold } from "./touch-hold";
 import { hintSeen, markHintSeen } from "../ui/prefs";
 import type { CargoKind, StoreMode } from "../economy";
 import { nextCoarse, nextFine, twistHeading } from "./headings";
@@ -909,7 +909,7 @@ export class Interaction {
     if (m.kind === "drag-prop" && m.town) return false;
     // A second finger that came down before a hold had picked the piece up (a busy phone runs the hold's timer before
     // it hands over the finger) cancels it, as a second finger during a hold always has: two fingers move the view.
-    if (this.holds.holdFrom !== null && e.timeStamp < this.holds.holdFrom + HOLD_MS) return false;
+    if (this.holds.holdFrom !== null && e.timeStamp < this.holds.holdFrom.t + this.holds.holdFrom.ms) return false;
     const start = this.twistAngle(e.clientX, e.clientY);
     if (start === null) return false;
     // (The camera keeps still under the second finger: a drag out of the tray leaves it free, the finger being off the map.)
@@ -1241,7 +1241,7 @@ export class Interaction {
           at = c.timeStamp - h.t;
           if (h.strayedAt === null && this.holds.strayed(m, c.clientX - m.x, c.clientY - m.y)) h.strayedAt = at;
         }
-        const outcome = decideHold(h.strayedAt, at, this.touches.size);
+        const outcome = decideHold(h.strayedAt, at, this.touches.size, h.ms);
         // Still waiting, or held and not moved yet (the timer's frame picks it up; a held train waits for a move).
         if (outcome === "wait" || (outcome === "hold" && h.strayedAt === null)) return;
         clearTimeout(h.timer);
@@ -1475,7 +1475,7 @@ export class Interaction {
     const unsure = this.holds.heldUnsure;
     this.holds.heldStill = null;
     this.holds.heldUnsure = null;
-    if (still && unsure && unsure.pointerId === e.pointerId && undoesHold(e.timeStamp - unsure.t, 0, true) && m.kind !== "press") {
+    if (still && unsure && unsure.pointerId === e.pointerId && undoesHold(e.timeStamp - unsure.t, 0, true, unsure.ms) && m.kind !== "press") {
       // Picked up by the timer, but the finger was lifted before the hold's time (its lift delivered late): a tap.
       this.cancel();
       this.taps.tap(still.press);
