@@ -153,7 +153,16 @@ type Row = Omit<Blueprint, "requires" | "price" | "research"> & { requires?: rea
  * A row: its research from its price, and among what it requires from tier 3 a school beside a city, or the school it
  * must be studied at (a College in a city, a University: each a city's school already).
  */
-const row = (r: Row): Blueprint => ({ price: {}, ...r, requires: [...(r.requires ?? []), ...(r.school ? [SCHOOL_NEED[r.school]] : r.tier === 3 ? [CITY_SCHOOL] : [])], research: r.research ?? researchFrom(r.price ?? {}, r.tier ?? 1) });
+const row = (r: Row): Blueprint => ({ price: {}, ...r, requires: [...(r.requires ?? []), ...(r.school ? [SCHOOL_NEED[r.school]] : r.tier === 3 ? [CITY_SCHOOL] : [])], research: tierCoins(r.research ?? researchFrom(r.price ?? {}, r.tier ?? 1), r.tier ?? 1) });
+
+/**
+ * Tier-3 research costs `TIER3_COINS` times the coins its row says (spec 2026-11-28-late-game-coin-sinks.md, D: late
+ * research from about 40 minutes of a City's income to about 80). Tier 1 is free and tier 2 as written.
+ */
+export const TIER3_COINS = 2;
+function tierCoins(cost: ResearchCost, tier: number): ResearchCost {
+  return tier === 3 && cost.coins ? { ...cost, coins: cost.coins * TIER3_COINS } : cost;
+}
 /** A research cost of goods (and coins), for the rows that ask for a good of the chain before them. */
 const study = (goods: Record<string, number>, coins?: number): ResearchCost => ({ goods, ...(coins ? { coins } : {}) });
 
