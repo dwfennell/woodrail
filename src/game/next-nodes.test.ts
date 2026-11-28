@@ -131,7 +131,7 @@ describe("Cold van", () => {
 describe("Ice cream factory", () => {
   it("is built: tier 3 after the Cold van and Orchards, two goods from two chains make ice cream", () => {
     expect(bp("ice-cream")).toBeDefined();
-    expect(bp("ice-cream")).toMatchObject({ needs: ["reefer", "orchard"], tier: 3, research: { goods: { planks: 10 }, coins: 200 } });
+    expect(bp("ice-cream")).toMatchObject({ needs: ["reefer", "orchard"], tier: 3, research: { goods: { planks: 10 }, coins: 400 } });
     expect(THING_RULES["piece:depot-icecream"]).toMatchObject({ tech: "ice-cream", coins: 360 });
     expect(RECIPES.icecream).toMatchObject({ takes: ["milk", "fruit"], gives: ["icecream"], cycle: { uses: { milk: 1, fruit: 1 }, makes: { icecream: 1 } } });
     // Ice cream rides in a cold van and nothing else.
@@ -164,7 +164,7 @@ describe("Ice cream factory", () => {
 describe("Brickworks", () => {
   it("is built: tier 3 after Quarries and Mines, stone and coal fired into bricks", () => {
     expect(bp("brickworks")).toBeDefined();
-    expect(bp("brickworks")).toMatchObject({ needs: ["quarries", "mines"], tier: 3, research: { goods: { planks: 12 }, coins: 180 } });
+    expect(bp("brickworks")).toMatchObject({ needs: ["quarries", "mines"], tier: 3, research: { goods: { planks: 12 }, coins: 360 } });
     expect(THING_RULES["piece:depot-brickworks"]).toMatchObject({ tech: "brickworks", coins: 320 });
     expect(RECIPES.brickworks).toMatchObject({ takes: ["stone", "coal"], gives: ["bricks"], cycle: { uses: { stone: 1, coal: 1 }, makes: { bricks: 1 } } });
     expect(CAR_KINDS.filter((k) => canCarry(k, "bricks"))).toEqual(["timber"]);
@@ -187,7 +187,7 @@ describe("Brickworks", () => {
 describe("Car carrier", () => {
   it("is built: tier 3 after the Foundry, a wagon of its own (planks and iron) that carries cars and nothing else", () => {
     expect(bp("car-carrier")).toBeDefined();
-    expect(bp("car-carrier")).toMatchObject({ needs: ["foundry"], tier: 3, research: { goods: { planks: 6 }, coins: 160 } });
+    expect(bp("car-carrier")).toMatchObject({ needs: ["foundry"], tier: 3, research: { goods: { planks: 6 }, coins: 320 } });
     expect(THING_RULES["car:carrier"]).toMatchObject({ tech: "car-carrier", cost: { planks: 3, iron: 2 } });
     expect(CARRIES.carrier).toEqual(["autos"]);
     expect(CAR_SPECS.carrier).toMatchObject({ length: 84, powered: false });
@@ -197,7 +197,7 @@ describe("Car carrier", () => {
 describe("Car factory", () => {
   it("is built: tier 3 after the Car carrier, once towns have had 20 iron; iron and planks make cars", () => {
     expect(bp("car-factory")).toBeDefined();
-    expect(bp("car-factory")).toMatchObject({ needs: ["car-carrier"], tier: 3, research: { goods: { planks: 12 }, coins: 220 } });
+    expect(bp("car-factory")).toMatchObject({ needs: ["car-carrier"], tier: 3, research: { goods: { planks: 12 }, coins: 440 } });
     expect(bp("car-factory").requires).toContainEqual({ kind: "delivered", good: "iron", n: 20 });
     expect(THING_RULES["piece:depot-carworks"]).toMatchObject({ tech: "car-factory", coins: 420, cost: { planks: 12, iron: 4 } });
     expect(RECIPES.carworks).toMatchObject({ takes: ["iron", "planks"], gives: ["autos"], cycle: { uses: { iron: 1, planks: 1 }, makes: { autos: 1 } } });
@@ -233,7 +233,7 @@ describe("Car factory", () => {
 describe("Fishing boats", () => {
   it("is built: tier 3 after Harbours, mostly coins; fish ride in vans or cold vans, and towns buy them at half price", () => {
     expect(bp("fishing")).toBeDefined();
-    expect(bp("fishing")).toMatchObject({ needs: ["harbours"], tier: 3, research: { goods: { planks: 8 }, coins: 160 } });
+    expect(bp("fishing")).toMatchObject({ needs: ["harbours"], tier: 3, research: { goods: { planks: 8 }, coins: 320 } });
     expect(CAR_KINDS.filter((k) => canCarry(k, "fish"))).toEqual(["van", "reefer"]);
     expect(STAPLES.has("fish")).toBe(true);
     expect(buysText(new Set(["fishing"]))).toBe("Also buys, at half price: 🐟 fish");
@@ -278,7 +278,7 @@ describe("Fishing boats", () => {
 describe("University", () => {
   it("is built: tier 3 after the College and 20 blueprints, mostly coins", () => {
     expect(bp("university")).toBeDefined();
-    expect(bp("university")).toMatchObject({ needs: ["college"], tier: 3, research: { goods: { planks: 14 }, coins: 300 } });
+    expect(bp("university")).toMatchObject({ needs: ["college"], tier: 3, research: { goods: { planks: 14 }, coins: 600 } });
     expect(bp("university").requires).toContainEqual({ kind: "count", stat: "blueprints", n: 20 });
   });
 
