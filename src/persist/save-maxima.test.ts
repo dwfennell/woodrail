@@ -16,6 +16,7 @@ import { VISITORS_CAP } from "../game/airports";
 import { Fleet, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { createLine, LINE_NAME_MAX, MAX_VIAS, renameLine } from "../game/lines";
 import { MOST_STOREYS } from "../props/storeys";
+import { FIRST_GRANDS, GRANDS, planKey, stageWants } from "../game/grand";
 import { Journal, JOURNAL_CAP } from "../game/journal";
 import { deserializeWorld, serializeWorld, type SaveData } from "./save";
 import { saveSchema, sessionSchema } from "./save-schema";
@@ -106,6 +107,17 @@ function worldAtMaxima(): { world: World; progress: Progress } {
   renameLine(e, l.id, "L".repeat(LINE_NAME_MAX + 10));
   // Town houses with every storey they can have.
   for (const p of world.props.all()) if (p.building !== undefined) world.props.setStoreys(p.id, MOST_STOREYS);
+  // Every town with every grand project (spec 2026-11-28-late-game-coin-sinks.md, A: one each per City ★, Grand
+  // Central one a map), each with goods in at its last stage, the late ones half again (harness shortcut: the plans
+  // written as `startGrand` makes them; building them by train is grand.test.ts's).
+  for (const t of world.landscape.towns)
+    for (const g of GRANDS) {
+      if (g.id === "central" && e.grandPlans.size > 0 && [...e.grandPlans.values()].some((x) => x.id === "central")) continue;
+      const big = e.grandPlans.size >= FIRST_GRANDS;
+      const last = g.stages.length - 1;
+      const want = stageWants(g.stages[last], { big });
+      e.grandPlans.set(planKey(g.id, t.id), { id: g.id, townId: t.id, stage: last, got: { ...want.goods }, prop: -1, ...(want.riders ? { riders: want.riders - 1 } : {}), ...(big ? { big } : {}) });
+    }
   // Counts the game never caps: deliveries, ships built.
   e.shipsBuilt = 5000;
   e.ferriesBuilt = 5000;
@@ -147,6 +159,9 @@ describe("a Game world at the game's maxima", () => {
     expect(again.pieces).toEqual(data.pieces);
     expect(again.landscape.towns).toEqual(data.landscape.towns);
     expect(again.landscape.plots).toEqual(data.landscape.plots);
+    expect(again.grandPlans).toEqual(data.grandPlans);
+    expect(data.grandPlans!.length).toBeGreaterThan(GRANDS.length);
+    expect([...r.value.economy.grandPlans.values()].filter((x) => x.big).length).toBe(data.grandPlans!.length - FIRST_GRANDS);
     // (What was put there is what was saved: the maxima themselves.)
     expect(Math.max(...data.depots.flatMap((d) => d.piles))).toBe(Math.max(...world.economy.allDepots().map((d) => capAt(d))));
     expect(data.trains[0].cars[0].name).toBe("🚂".repeat(MAX_ENGINE_NAME));

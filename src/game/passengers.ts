@@ -147,8 +147,8 @@ export function placePull(world: World, p: Progress, key: number, month?: number
     pull *= 1 + Math.min(PLACES_PULL_MAX, PLACE_PULL * townPlaces(town).size);
     pull *= visitorFactor(town, month);
     pull *= circusRiders(p, key);
-    for (const [id, plan] of world.economy.grandPlans)
-      if (plan.townId === key && grandDone(id, plan)) {
+    for (const plan of world.economy.grandPlans.values())
+      if (plan.townId === key && grandDone(plan.id, plan)) {
         pull *= GRAND_PULL;
         break;
       }

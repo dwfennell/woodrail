@@ -22,6 +22,9 @@
 //  8. The World's Fair wheel in a fourth: finished, a month on its tickets pay 60 coins. Four achievements earned.
 //  9. Grand Central from Larkfield's card: its kit in the toy box, dragged from the tray onto the map by Larkfield (one of
 //     its stops), its stages by train (and riders through it), the kit on the map moving on each stage; earned.
+// 10. A second Great Exhibition in Elderwick, the map's sixth project (spec 2026-11-28-late-game-coin-sinks.md, A):
+//     4 000 coins by Build here, half again the goods by train, and its reward its own: Elderwick grows a step, no other
+//     town; the News says so, and the achievement lists both cities.
 //
 // Usage: npm run e2e:grand [-- <out dir>]   (default out: e2e-out/grand)
 import { existsSync, mkdirSync } from "node:fs";
@@ -196,7 +199,7 @@ const screenOf = (v) =>
   }, v);
 const siteNow = () => p.evaluate(() => {
   const w = window.woodrail;
-  const plan = w.world.economy.grandPlans.get("exhibition");
+  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
   const q = w.world.props.get(plan.prop);
   return { prop: plan.prop, x: q.x, z: q.z, heading: q.heading };
 });
@@ -303,7 +306,7 @@ const siting = () => p.evaluate(async () => {
     prop: id,
     at: q ? { x: q.x, z: q.z, heading: q.heading, asset: q.asset, draft: !!q.draft } : null,
     saved: q ? serializeWorld(w.world).props.some((s) => s.id === id) : null,
-    plan: w.world.economy.grandPlans.has("exhibition"),
+    plan: [...w.world.economy.grandPlans.values()].some((g) => g.id === "exhibition"),
     coins: w.progress().coins,
     bar: !document.querySelector(".site-bar")?.hidden,
     text: document.querySelector(".site-text")?.textContent ?? null,
@@ -324,7 +327,7 @@ const turnSaid = await said();
 check("2. ⟳ turns it a quarter (or says why it can't there)", (Math.abs(Math.abs(s1.at.heading - s0.at.heading) - Math.PI / 2) < 0.01 && s1.at.x === s0.at.x) || turnSaid.length > 0, JSON.stringify({ s1: s1.at, turnSaid }));
 await tap(".site-cancel");
 await frames();
-const s2 = await p.evaluate((id) => ({ prop: !!window.woodrail.world.props.get(id), pending: window.woodrail.interaction.sitePending, plan: window.woodrail.world.economy.grandPlans.has("exhibition"), coins: window.woodrail.progress().coins, bar: !document.querySelector(".site-bar")?.hidden, tray: getComputedStyle(document.querySelector(".tray")).visibility }), s0.prop);
+const s2 = await p.evaluate((id) => ({ prop: !!window.woodrail.world.props.get(id), pending: window.woodrail.interaction.sitePending, plan: [...window.woodrail.world.economy.grandPlans.values()].some((g) => g.id === "exhibition"), coins: window.woodrail.progress().coins, bar: !document.querySelector(".site-bar")?.hidden, tray: getComputedStyle(document.querySelector(".tray")).visibility }), s0.prop);
 check("2. Cancel: no plot, no coins paid, the bar gone and the tray back", !s2.prop && s2.pending === -1 && !s2.plan && s2.coins === coins0 && !s2.bar && s2.tray === "visible", JSON.stringify(s2));
 // Start again, and the plot dragged by a finger (no rest needed) to a clear spot, then Build here.
 await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), town.depot);
@@ -345,10 +348,10 @@ check("2. a finger drags it straight away (no rest), whole and green", dragged.k
 check("2. …let go, it stands there, still a draft and unpaid", s4.prop === s3.prop && Math.hypot(s4.at.x - draftSpot.x, s4.at.z - draftSpot.z) < 10 && s4.at.draft && s4.coins === coins0, JSON.stringify({ s4, draftSpot }));
 await shot("2-siting-dragged");
 await tap(".site-build");
-await p.waitForFunction(() => window.woodrail.world.economy.grandPlans.has("exhibition"), null, { timeout: 30000 }).catch(() => {});
+await p.waitForFunction(() => [...window.woodrail.world.economy.grandPlans.values()].some((g) => g.id === "exhibition"), null, { timeout: 30000 }).catch(() => {});
 const started = await p.evaluate(() => {
   const w = window.woodrail;
-  const plan = w.world.economy.grandPlans.get("exhibition");
+  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
   const prop = plan ? w.world.props.get(plan.prop) : null;
   return { plan: plan ? { ...plan } : null, prop: prop ? { asset: prop.asset, x: prop.x, z: prop.z, scale: prop.scale } : null, coins: w.progress().coins };
 });
@@ -356,7 +359,7 @@ check("2. Build: it's under way in Larkfield, its 400 coins paid", started.plan?
 check("2. its plot stands on the map by the city", started.prop?.asset === "grand-exhibition-0", JSON.stringify(started.prop));
 const builtAt = await p.evaluate(async () => {
   const w = window.woodrail;
-  const plan = w.world.economy.grandPlans.get("exhibition");
+  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
   const q = plan && w.world.props.get(plan.prop);
   const { serializeWorld } = await import("/src/persist/save.ts");
   return q ? { x: q.x, z: q.z, draft: !!q.draft, saved: serializeWorld(w.world).props.some((s) => s.id === q.id), bar: !document.querySelector(".site-bar")?.hidden, tray: getComputedStyle(document.querySelector(".tray")).visibility } : null;
@@ -366,7 +369,7 @@ await p.waitForTimeout(1500);
 const treesIn = await p.evaluate(async () => {
   const w = window.woodrail;
   const { inFootprint } = await import("/src/props/placement.ts");
-  const plan = w.world.economy.grandPlans.get("exhibition");
+  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
   const q = w.world.props.get(plan.prop);
   const fp = w.interaction.siteMove(plan.prop)?.fp;
   const a = w.landscapeView.treeAnim;
@@ -525,12 +528,12 @@ for (const [i, stage] of stages.entries()) {
   const before = await growthNow();
   const results = [];
   for (const [kind, n] of Object.entries(stage.goods)) results.push({ kind, ...(await bring(kind, n)) });
-  await p.waitForFunction((s) => (window.woodrail.world.economy.grandPlans.get("exhibition")?.stage ?? 0) > s, i, { timeout: 30000 }).catch(() => console.log(`(stage ${i + 1} not done within 30 s)`));
+  await p.waitForFunction((s) => ([...window.woodrail.world.economy.grandPlans.values()].find((g) => g.id === "exhibition")?.stage ?? 0) > s, i, { timeout: 30000 }).catch(() => console.log(`(stage ${i + 1} not done within 30 s)`));
   await p.waitForTimeout(800);
   await closeSheets();
   const now = await p.evaluate(() => {
     const w = window.woodrail;
-    const plan = w.world.economy.grandPlans.get("exhibition");
+    const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
     return { stage: plan.stage, asset: w.world.props.get(plan.prop)?.asset };
   });
   check(`3. trains brought ${stage.name.toLowerCase()}'s goods`, results.every((r) => r.brought === stage.goods[r.kind]), JSON.stringify(results));
@@ -583,7 +586,7 @@ await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.wo
 await settle();
 const back = await p.evaluate(async () => {
   const w = window.woodrail;
-  const plan = w.world.economy.grandPlans.get("exhibition");
+  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
   const q = plan ? w.world.props.get(plan.prop) : null;
   return { stage: plan?.stage, asset: q?.asset ?? null, x: q?.x, z: q?.z };
 });
@@ -623,13 +626,20 @@ const startOnCard = async (id) => {
   if (await p.evaluate((id) => !document.querySelector(`.grand-ticket[data-grand="${id}"]`), id)) await tap(`.grand-row[data-grand="${id}"]`);
   await tap(`.grand-ticket[data-grand="${id}"] .grand-start`);
 };
-/** Build project `id` from city `t`'s card by a tap, then every stage's goods by train: pictures of each stage. */
-const buildByTrain = async (t, id, label) => {
-  await p.evaluate(() => {
+/**
+ * Build project `id` from city `t`'s card by a tap, then every stage's goods by train: pictures of each stage. Coins
+ * topped up to `coins` first (setup); returns the coins Build here took.
+ */
+const buildByTrain = async (t, id, label, coins = 1500) => {
+  const coins0 = await p.evaluate((coins) => {
     const w = window.woodrail;
-    w.progress().coins = Math.max(w.progress().coins, 1500);
+    w.progress().coins = Math.max(w.progress().coins, coins);
     w.hud.setCoins(w.progress().coins);
-  });
+    return w.progress().coins;
+  }, coins);
+  // (This city's plan of it: each City ★ builds each project once.)
+  const mine = (id, townId) => [...window.woodrail.world.economy.grandPlans.values()].find((g) => g.id === id && g.townId === townId);
+  await p.evaluate((src) => (window.__mine = new Function(`return ${src}`)()), mine.toString());
   await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), t.depot);
   await p.waitForTimeout(900);
   const state = await p.evaluate((id) => [...(document.querySelector(`.grand-tile[data-grand="${id}"]`)?.classList ?? [])].find((c) => !["place-tile", "grand-tile", "grand-ticket", "grand-row"].includes(c)) ?? null, id);
@@ -645,39 +655,42 @@ const buildByTrain = async (t, id, label) => {
     // suggests, and Build here pays: spec 2026-11-22-grand-placement.md, step 2.)
     const bar = await p.waitForFunction(() => document.querySelector(".site-bar") && !document.querySelector(".site-bar").hidden, null, { timeout: 90000 }).then(() => true, () => false);
     if (bar) await tap(".site-build");
-    const ok = await p.waitForFunction((id) => window.woodrail.world.economy.grandPlans.has(id), id, { timeout: 90000 }).then(() => true, () => false);
+    const ok = await p.waitForFunction(([id, townId]) => !!window.__mine(id, townId), [id, t.id], { timeout: 90000 }).then(() => true, () => false);
     if (ok) break;
   }
-  const plan0 = await p.evaluate((id) => {
+  const plan0 = await p.evaluate(([id, townId]) => {
     const w = window.woodrail;
-    const plan = w.world.economy.grandPlans.get(id);
+    const plan = window.__mine(id, townId);
     const prop = plan && w.world.props.get(plan.prop);
-    return plan ? { town: plan.townId, asset: prop?.asset, x: prop?.x, z: prop?.z } : null;
-  }, id);
+    return plan ? { town: plan.townId, asset: prop?.asset, x: prop?.x, z: prop?.z, coins: w.progress().coins } : null;
+  }, [id, t.id]);
   if (!plan0) await shot(`${id}-not-built`);
   const said = await p.evaluate(() => [...document.querySelectorAll(".toast")].map((x) => x.textContent).join(" | "));
   check(`${label}: Build puts its plot up by ${t.name}`, plan0?.town === t.id && plan0?.asset === `grand-${id}-0`, `${JSON.stringify(plan0)} ${said}`);
-  if (!plan0) return;
+  if (!plan0) return null;
   site = { x: plan0.x ?? 0, z: plan0.z ?? 0 };
   await lookAtSite(1300);
-  await shot(`${id}-stage-0`);
-  const stagesOf = await p.evaluate(async (id) => (await import("/src/game/grand.ts")).grandOf(id).stages.map((s) => s.goods), id);
+  await shot(`${id}-${t.id}-stage-0`);
+  // (Each stage's goods as this plan wants them: a project started late takes half again, `stageWants`.)
+  const stagesOf = await p.evaluate(async ([id, townId]) => {
+    const { grandOf, stageWants } = await import("/src/game/grand.ts");
+    const plan = window.__mine(id, townId);
+    return grandOf(id).stages.map((s) => stageWants(s, plan).goods);
+  }, [id, t.id]);
   for (const [i, goods] of stagesOf.entries()) {
     const got = [];
     for (const [kind, n] of Object.entries(goods)) got.push({ kind, ...(await bring(kind, n, t.station)) });
-    await p.waitForFunction(([id, s]) => (window.woodrail.world.economy.grandPlans.get(id)?.stage ?? 0) > s, [id, i], { timeout: 30000 }).catch(() => console.log(`(${id} stage ${i + 1} not done within 30 s)`));
+    await p.waitForFunction(([id, townId, s]) => (window.__mine(id, townId)?.stage ?? 0) > s, [id, t.id, i], { timeout: 30000 }).catch(() => console.log(`(${id} stage ${i + 1} not done within 30 s)`));
     await p.waitForTimeout(600);
     await closeSheets();
-    const asset = await p.evaluate((id) => {
-      const w = window.woodrail;
-      return w.world.props.get(w.world.economy.grandPlans.get(id).prop)?.asset;
-    }, id);
+    const asset = await p.evaluate(([id, townId]) => window.woodrail.world.props.get(window.__mine(id, townId).prop)?.asset, [id, t.id]);
     check(`${label}: stage ${i + 1} of ${stagesOf.length} done by train, the site shows it`, asset === `grand-${id}-${i + 1}`, `${asset} ${JSON.stringify(got)}`);
     await lookAtSite(1300);
-    await shot(`${id}-stage-${i + 1}`);
+    await shot(`${id}-${t.id}-stage-${i + 1}`);
   }
   await p.waitForTimeout(1500);
   await closeSheets();
+  return { paid: coins0 - plan0.coins, stages: stagesOf };
 };
 
 // 6. The Royal Train in Elderwick: finished, it's in the toy box (a tray tile on the Trains tab), the only train in that
@@ -781,7 +794,7 @@ for (let attempt = 0; attempt < 2; attempt++) {
     await p.waitForTimeout(900);
   }
   await startOnCard("central");
-  if (await p.waitForFunction(() => window.woodrail.world.economy.grandPlans.has("central"), null, { timeout: 30000 }).then(() => true, () => false)) break;
+  if (await p.waitForFunction(() => [...window.woodrail.world.economy.grandPlans.values()].some((g) => g.id === "central"), null, { timeout: 30000 }).then(() => true, () => false)) break;
 }
 const kitOwned = await p.evaluate(() => window.woodrail.progress().owned.get("piece:kit-grand-central-1") ?? 0);
 check("9. Grand Central: Build gives its kit into the toy box", kitOwned === 1, String(kitOwned));
@@ -888,13 +901,13 @@ for (const [i, st] of centralStages.entries()) {
       for (let k = 0; k < n; k++) e.onAlight(from, to, -1);
     }, { n: st.riders, townId: town.id });
   }
-  await p.waitForFunction((s) => (window.woodrail.world.economy.grandPlans.get("central")?.stage ?? 0) > s, i, { timeout: 30000 }).catch(() => console.log(`(central stage ${i + 1} not done within 30 s)`));
+  await p.waitForFunction((s) => ([...window.woodrail.world.economy.grandPlans.values()].find((g) => g.id === "central")?.stage ?? 0) > s, i, { timeout: 30000 }).catch(() => console.log(`(central stage ${i + 1} not done within 30 s)`));
   await p.waitForTimeout(1200);
   await closeSheets();
   const now = await p.evaluate(() => {
     const w = window.woodrail;
     const id = w.layout.pieceIds().find((x) => w.layout.getPiece(x).type.startsWith("kit-grand-central-"));
-    return { stage: w.world.economy.grandPlans.get("central")?.stage, type: id === undefined ? null : w.layout.getPiece(id).type };
+    return { stage: [...w.world.economy.grandPlans.values()].find((g) => g.id === "central")?.stage, type: id === undefined ? null : w.layout.getPiece(id).type };
   });
   const want = ["kit-grand-central-2", "kit-grand-central-3", "kit-grand-central-3"][i];
   check(`9. Grand Central: stage ${i + 1} of 3 done, its kit on the map now ${want}`, now.stage === i + 1 && now.type === want, JSON.stringify(now));
@@ -904,6 +917,43 @@ for (const [i, st] of centralStages.entries()) {
   await shot(`central-stage-${i + 1}`);
 }
 check("9. Grand Central: earned", (await p.evaluate(async () => (await import("/src/game/grand.ts")).earned(window.woodrail.world, "central"))) === true);
+
+// ---- 10. A second Great Exhibition, in Elderwick: the map's sixth project ---------------------------------------------
+// (Spec 2026-11-28-late-game-coin-sinks.md, A: each City ★ builds each project once; from the map's sixth, 4 000 coins
+// and half again the goods; a second one's reward is its city's own.) Its card offers it, by taps and trains as 6-8.
+const before10 = await levels();
+const tile10 = await p.evaluate(async (d) => {
+  window.woodrail.interaction.openDepotCard(d);
+  await new Promise((r) => setTimeout(r, 900));
+  const { grandCoins, grandOf } = await import("/src/game/grand.ts");
+  return { plans: window.woodrail.world.economy.grandPlans.size, price: grandCoins(window.woodrail.world, grandOf("exhibition")) };
+}, t1.depot);
+check("10. five projects on the map: the sixth costs 4 000 coins", tile10.plans === 5 && tile10.price === 4000, JSON.stringify(tile10));
+await closeSheets();
+const second = await buildByTrain(t1, "exhibition", "10. a second Great Exhibition", 4500);
+check("10. Build here took 4 000 coins", second?.paid === 4000, JSON.stringify(second?.paid));
+check("10. half again the goods: its foundations 30 stone and 30 planks (the first's 20 and 20)", second?.stages?.[0]?.stone === 30 && second?.stages?.[0]?.planks === 30, JSON.stringify(second?.stages?.[0]));
+await p.waitForTimeout(6500);
+const after10 = await levels();
+const grew10 = (id) => {
+  const a = before10.find((x) => x.id === id);
+  const b = after10.find((x) => x.id === id);
+  return b.level > a.level || b.fill > a.fill + 0.2;
+};
+const others10 = after10.filter((x) => x.id !== t1.id).map((x) => [x.id, x.level - before10.find((y) => y.id === x.id).level]);
+check("10. the payoff: Elderwick grows a step, and only Elderwick", grew10(t1.id) && others10.every(([, d]) => d === 0), JSON.stringify({ before10, after10 }));
+const news10 = await p.evaluate(() => (window.woodrail.journal.toJSON().entries ?? []).map((e) => e.text).slice(0, 8));
+check("10. the News says it's Elderwick's own", news10.some((t) => t.includes(`${t1.name}'s Great Exhibition is finished! Its city grows a step`)), JSON.stringify(news10.slice(0, 4)));
+const ach10 = await p.evaluate(async () => {
+  const { achievements } = await import("/src/game/grand.ts");
+  const { statusOf } = await import("/src/game/town-life.ts");
+  const w = window.woodrail;
+  const standing = w.world.landscape.towns.map((town) => ({ town, level: statusOf(w.world, town.id).level, name: "", have: 0, need: 1 }));
+  return achievements(w.world, w.progress(), standing).find((v) => v.id === "exhibition").builtIn;
+});
+check("10. its achievement lists both cities, both earned", ach10.length === 2 && ach10.every((x) => x.earned) && ach10[1].townId === t1.id, JSON.stringify(ach10));
+await lookAtSite(1300);
+await shot("exhibition-second");
 check("no errors on the page", errors.length === 0, errors.slice(0, 3).join(" | "));
 
 console.log(`${checks - failures}/${checks} passed`);
