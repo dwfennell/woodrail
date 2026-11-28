@@ -235,7 +235,8 @@ describe("railway kits in Game mode", () => {
     expect(at("fun-track")).toEqual([1, ["bridges", "scenery"], 0]);
     expect(at("fuel-stop")).toEqual([2, ["diesel"], 60]);
     expect(at("loading-kits")).toEqual([1, ["cranes1"], 0]);
-    expect(at("big-cranes")).toEqual([3, ["cranes2", "mines"], 200]);
+    // (Tier 3: twice its row's 200, `TIER3_COINS`.)
+    expect(at("big-cranes")).toEqual([3, ["cranes2", "mines"], 400]);
     expect(at("brake-vans")).toEqual([1, ["tank"], 0]);
   });
 });
