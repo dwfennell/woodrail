@@ -29,6 +29,8 @@ import { VAN_YARD } from "../game/delivery-vans";
 import { MAX_TRACKS } from "../game/depot-tracks";
 import { PLACES } from "../game/places";
 import { GRANDS } from "../game/grand";
+import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
+import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
 import { LINE_COLOURS, LINE_NAME_MAX, MAX_VIAS } from "../game/lines";
 import { BARGE_LOADS, BOAT_NAMES, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { YARD_COSTS } from "../game/yards";
@@ -126,6 +128,11 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.depots[].tracks.ladder": { reach: () => 0, why: "as above" },
   // Places, projects, lines, boats, yards.
   "save.placePlans[][1]": { reach: () => longest(PLACES.map((p) => p.id)), why: "a place's id" },
+  "save.fairs[][1]": { reach: () => FAIR_SECONDS, why: "a town's fair: its month's seconds left (game/fairs.ts)" },
+  "save.fairs[][2]": { reach: () => FAIR_YEAR, why: "a town's fair: its year's seconds left" },
+  "save.fairs[][3]": { reach: () => FAIR_PROPS.length, why: "a town's fair: its props by the station" },
+  "save.overhauls[][1]": { reach: () => GRADES.length, why: "an engine's overhaul grade (game/overhauls.ts)" },
+  "save.overhauls[][2]": { reach: () => OVERHAUL_SECONDS, why: "an engine's seconds left in the works" },
   "save.grandPlans[][0]": { reach: () => longest(GRANDS.map((g) => g.id)), why: "a grand project's id" },
   "save.grandPlans[][2]": { reach: () => most(GRANDS.map((g) => g.stages.length)), why: "a project's stages done" },
   "save.lines[].colour": { reach: () => longest(LINE_COLOURS.map((c) => c.colour)), why: "a line's colour" },

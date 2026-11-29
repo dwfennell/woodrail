@@ -407,6 +407,11 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .engine-actions { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .engine-actions > .chip { flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 8px; font-size: 14px; white-space: nowrap; }
 .engine-actions > .chip[hidden] { display: none; }
+/* Overhaul (game/overhauls.ts): a row of its own under the controls, the card's width, 44 px; gone with its button. */
+.engine-overhaul { display: flex; margin: 6px 0 0; }
+.engine-overhaul:has(> .chip[hidden]) { display: none; }
+.engine-card .engine-overhaul > .chip.overhaul { flex: 1 1 auto; height: 44px; min-height: 44px; box-sizing: border-box; font-size: 15px; white-space: nowrap; }
+.engine-overhaul > .chip.refused { opacity: 0.6; }
 /* The card's foot: where the card is cut short and scrolls (a small phone, a long line's box), its Swap ends, Decouple
    and Remove stay in view at its bottom edge, the rest scrolling above them (lines UI harden 2026-11-16: at 360x740
    the row was cut by the card's own edge, reading as under the tray). On the board, its end grain under it. On a phone

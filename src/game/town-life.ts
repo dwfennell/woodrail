@@ -15,6 +15,7 @@ import { buildOnLots, changedBuildings, laysStreets, lotPoint, nextLots, type Lo
 import { dueLandmarks } from "./landmarks";
 import { hasPostOffice, mailEveryAt, POST_TECH, SANDBOX_MAIL_LEVEL } from "./post";
 import { placeOf, planDone, planLacks, townPlaces, townSmiles, type Place } from "./places";
+import { withFairSmile } from "./fairs";
 import { grandLacks, growthCut, stageLacks } from "./grand";
 import { secretOfStop } from "./secrets";
 import { wonderAt, wonderLacks, wonderTake } from "./wonders";
@@ -66,12 +67,13 @@ export function growthOf(world: World, townId: number): Bag {
 /** A town's smiles (game/places.ts: its smiling places), 0 for a town not on the map. */
 export function smilesOf(world: World, townId: number): number {
   const town = world.landscape?.towns.find((t) => t.id === townId);
-  return town ? townSmiles(town) : 0;
+  // (And a fair's smile for its year: game/fairs.ts.)
+  return town ? withFairSmile(world, townId, townSmiles(town)) : 0;
 }
 
 /** Where a town stands now: what counts toward its growth, less what its places cut (`townStatus`). */
 export function statusOf(world: World, townId: number): TownStatus {
-  return townStatus(growthOf(world, townId), smilesOf(world, townId), growthCut(world));
+  return townStatus(growthOf(world, townId), smilesOf(world, townId), growthCut(world, townId));
 }
 
 /** The badge a town's sign shows in Game mode: the first thing it still wants, and how far along it is. */
@@ -181,8 +183,8 @@ export class TownLife {
       d.role === "school" ? !!this.events.school?.(kind, d) : d.role !== "town" ? true : this.wonderSite(d) ? wonderLacks(this.wonderSite(d)!, kind) > 0 : placeLacks(this.game, d.townId, kind) > 0 || grandLacks(this.game, d.townId, kind) > 0 || this.wants(d.townId, kind) || STAPLES.has(kind) || !!this.events.vanTakes?.(d, kind);
     // A grand project's goods go into its stage as they land, after the town's place under way has had its own.
     this.game.economy.grandTake = (d, kind) => {
-      for (const [id, plan] of this.game.economy.grandPlans) {
-        if (plan.townId !== d.townId || stageLacks(id, plan, kind) <= 0) continue;
+      for (const plan of this.game.economy.grandPlans.values()) {
+        if (plan.townId !== d.townId || stageLacks(plan.id, plan, kind) <= 0) continue;
         addTo(plan.got, kind, 1);
         this.grandIn = true;
         return true;
@@ -283,7 +285,7 @@ export class TownLife {
       const had = this.had.get(town.id);
       if (had) {
         const gift = this.game.economy.grandGift.get(town.id);
-        const before = townStatus(gift ? plus(plus(had, bonus), gift) : plus(had, bonus), smilesOf(this.game, town.id), growthCut(this.game));
+        const before = townStatus(gift ? plus(plus(had, bonus), gift) : plus(had, bonus), smilesOf(this.game, town.id), growthCut(this.game, town.id));
         for (const k of kindsOf(minus(received, had))) this.events.received(town, k, received[k]! - (had[k] ?? 0), before);
       }
       this.had.set(town.id, received);

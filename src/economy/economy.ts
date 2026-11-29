@@ -666,6 +666,13 @@ export class Economy {
    * has had so far, by kind. Saved (`placePlans`).
    */
   readonly placePlans = new Map<number, { id: string; got: Bag }>();
+  /** Each overhauled engine's grade and its seconds left in the works, by its car's id (game/overhauls.ts). Saved. */
+  readonly overhauls = new Map<number, { grade: number; left: number }>();
+  /**
+   * Each town's last fair (game/fairs.ts): seconds of it and of its year left, and its props by the station. A town with
+   * one has held a fair. Saved (`fairs`).
+   */
+  readonly fairs = new Map<number, { left: number; year: number; props: number[] }>();
   /**
    * How many more of `kind` town `townId`'s place under way wants (Game mode: `TownLife`; null: none). Such a unit,
    * landing at the town's station, goes into the place (unpaid, not toward growth) before anything else.
@@ -677,7 +684,7 @@ export class Economy {
    * Grand projects started on this map (Game mode, game/grand.ts), by project id: the city it's in, its stages done,
    * the goods its stage under way has had, its site's prop. Saved (`grandPlans`).
    */
-  readonly grandPlans = new Map<string, { townId: number; stage: number; got: Bag; prop: number; riders?: number }>();
+  readonly grandPlans = new Map<string, { id: string; townId: number; stage: number; got: Bag; prop: number; riders?: number; big?: boolean }>();
   /** Town id → what the Great Exhibition gave it toward its growth when it opened (game/grand.ts). Saved. */
   readonly grandGift = new Map<number, Bag>();
   /**

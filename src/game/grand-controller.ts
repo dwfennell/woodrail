@@ -12,8 +12,12 @@ import {
   achievements,
   advanceGrands,
   centralPiece,
-  fairTown,
+  fairTowns,
   giveExhibition,
+  grandCoins,
+  planIn,
+  plansOf,
+  type GrandEvent,
   GRAND_LEVEL,
   grandOf,
   grandState,
@@ -107,9 +111,9 @@ export class GrandController {
     interaction.siteTown = (propId) => {
       if (host.mode() !== "game") return -1;
       if (this.siting && propId === this.siting.prop) return this.siting.town.id;
-      for (const [key, plan] of game.economy.grandPlans)
+      for (const plan of game.economy.grandPlans.values())
         if (plan.prop === propId) {
-          const id = key as GrandId;
+          const id = plan.id as GrandId;
           // (Asked as it's touched: loaded by the time a finger has rested long enough to lift it.)
           if (!this.siteModelsAsked.has(id)) {
             this.siteModelsAsked.add(id);
@@ -135,7 +139,7 @@ export class GrandController {
         }
         if (fp) out.push({ pose: { x: p.x, z: p.z, heading: p.heading }, rects: [fp] });
       };
-      for (const [id, plan] of game.economy.grandPlans) if (plan.prop >= 0) add(id as GrandId, plan.prop);
+      for (const plan of game.economy.grandPlans.values()) if (plan.prop >= 0) add(plan.id as GrandId, plan.prop);
       if (this.siting) add(this.siting.id, this.siting.prop);
       return out;
     };
@@ -148,9 +152,9 @@ export class GrandController {
         const fp = this.siteFootprint(this.siting.id);
         return fp ? siteMoveRule(game.landscape, this.siting.town, g, fp) : null;
       }
-      for (const [id, plan] of game.economy.grandPlans) {
+      for (const plan of game.economy.grandPlans.values()) {
         if (plan.prop !== propId) continue;
-        const g = grandOf(id);
+        const g = grandOf(plan.id);
         const town = game.landscape.towns.find((t) => t.id === plan.townId);
         // (A stage's model not loaded yet: the union of those that are, its own stage's always among them.)
         const fp = g && unionFootprint(Array.from({ length: g.stages.length + 1 }, (_, i) => game.propLibrary.footprint(siteAsset(g, i))), g.scale);
@@ -230,7 +234,7 @@ export class GrandController {
     interaction.sitePending = prop.id;
     game.propsChanged();
     hud.hideCards();
-    this.siteBar.show(g.icon, g.name, town.name, g.coins);
+    this.siteBar.show(g.icon, g.name, town.name, grandCoins(game.world, g));
     this.frameSite(prop.id, fp);
     audio.tap();
   }
@@ -274,7 +278,8 @@ export class GrandController {
       return s.prop;
     });
     if (r !== "started") {
-      hud.toast(progress.coins < g.coins ? `The ${g.name} needs ${g.coins} 🪙` : `The ${g.name} can't be started just now`, false, 3200);
+      const coins = grandCoins(game.world, g);
+      hud.toast(progress.coins < coins ? `The ${g.name} needs ${coins} 🪙` : `The ${g.name} can't be started just now`, false, 3200);
       audio.refuse();
       return;
     }
@@ -296,8 +301,8 @@ export class GrandController {
     const { game, hud, audio } = this.host;
     const g = grandOf(id)!;
     hud.setCoins(this.host.progress().coins);
-    hud.toast(`${g.icon} The ${g.name} is planned for ${town.name}! Trains bring each stage's goods to its station`, true, 4200, () => this.showSite(id));
-    this.host.note({ kind: "milestone", text: `${g.icon} ${town.name} starts the ${g.name}`, place: this.grandPlace(id) ?? undefined }, 4200, true);
+    hud.toast(`${g.icon} The ${g.name} is planned for ${town.name}! Trains bring each stage's goods to its station`, true, 4200, () => this.showSite(id, town.id));
+    this.host.note({ kind: "milestone", text: `${g.icon} ${town.name} starts the ${g.name}`, place: this.grandPlace(id, town.id) ?? undefined }, 4200, true);
     audio.tap();
     this.host.checkGoals(false);
     this.host.scheduleSave();
@@ -305,10 +310,10 @@ export class GrandController {
     game.invalidate();
   }
 
-  /** Where a project's site stands (null: not started, or its prop's gone). */
-  private grandPlace(id: string): { x: number; z: number } | null {
+  /** Where a project's site stands in town `townId` (none given: the first started; null: not started, or its prop's gone). */
+  private grandPlace(id: string, townId?: number): { x: number; z: number } | null {
     const { game } = this.host;
-    const plan = game.economy.grandPlans.get(id);
+    const plan = townId === undefined ? plansOf(game.world, id)[0] : planIn(game.world, id, townId);
     const p = plan ? game.props.get(plan.prop) : undefined;
     if (p) return { x: p.x, z: p.z };
     // (Grand Central: its kit, once it's on a line; till then, its city.)
@@ -318,10 +323,10 @@ export class GrandController {
     return t ? { x: t.centre.x, z: t.centre.z } : null;
   }
 
-  /** Fly to a project's site; not started, to the biggest town, whose card starts it. */
-  showSite(id: string): void {
+  /** Fly to a project's site (in `townId`, or the first started); not started, to the biggest town, whose card starts it. */
+  showSite(id: string, townId?: number): void {
     const { game, hud, interaction } = this.host;
-    const at = this.grandPlace(id);
+    const at = this.grandPlace(id, townId);
     if (at) {
       hud.hideCards();
       this.host.flyTo(at);
@@ -381,7 +386,7 @@ export class GrandController {
     });
     for (const e of events) {
       const g = grandOf(e.id)!;
-      const plan = game.economy.grandPlans.get(e.id)!;
+      const plan = planIn(game.world, e.id, e.townId)!;
       // Grand Central's stage: its kit moves on (the placed one retyped: the same roads, its trains and routes kept).
       const kit = g.kits?.[plan.stage];
       if (kit) {
@@ -394,13 +399,13 @@ export class GrandController {
         }
       }
       const town = game.landscape.towns.find((t) => t.id === plan.townId);
-      const at = this.grandPlace(e.id) ?? undefined;
+      const at = this.grandPlace(e.id, e.townId) ?? undefined;
       if (e.kind === "stage") {
         const next = g.stages[e.stage];
         this.host.note({ kind: "milestone", text: `${g.icon} ${g.name}: ${g.stages[e.stage - 1].name.replace(/^The /, "the ")} done! Next, ${next.name.replace(/^The /, "the ")}`, place: at }, 4200);
         game.flourishes.add(game.landscapeView.flash(town ? [town.id] : []));
         audio.chime();
-      } else this.grandEarned(e.id, at);
+      } else this.grandEarned(e, at);
     }
     if (events.length > 0) {
       this.host.checkGoals(true);
@@ -412,13 +417,15 @@ export class GrandController {
   }
 
   /** A grand project finished: its reward, its day (every town flashes, the camera goes to it), and the News. */
-  private grandEarned(id: GrandId, at: { x: number; z: number } | undefined): void {
+  // (A second one and after, `local`: its reward is its city's own, spec 2026-11-28-late-game-coin-sinks.md, A.)
+  private grandEarned(e: Extract<GrandEvent, { kind: "earned" }>, at: { x: number; z: number } | undefined): void {
     const { game, hud, audio, goalsPanel } = this.host;
     const progress = this.host.progress();
+    const id = e.id;
     const g = grandOf(id)!;
     if (id === "exhibition") {
-      // Every town grows a step: what each lacks, given toward its growth; they grow on the next update.
-      giveExhibition(game.world, game.landscape, (townId) => statusOf(game.world, townId));
+      // Every town grows a step (a second one: its city): what each lacks, given toward its growth; they grow on the next update.
+      giveExhibition(game.world, game.landscape, (townId) => statusOf(game.world, townId), e.local ? e.townId : undefined);
       this.host.townLife().rewardsChanged();
     }
     // A tenth fewer goods for every town from now on (`growthCut`): wants are looked at again.
@@ -428,9 +435,11 @@ export class GrandController {
       for (const [thing, n] of ROYAL_GIFT) progress.add(thing, n);
       hud.refreshTrayBadges();
     }
-    this.host.note({ kind: "milestone", text: `🥇 ${g.day}`, place: at }, 6000, true);
-    hud.toast(`🥇 ${g.day}! (Achievements)`, true, 6000, () => goalsPanel.openAchievements(id));
-    game.flourishes.add(game.landscapeView.flash(game.landscape.towns.map((t) => t.id)));
+    const town = game.landscape.towns.find((t) => t.id === e.townId);
+    const day = e.local ? `${town?.name ?? "The city"}'s ${g.name} is finished! ${g.local}` : g.day;
+    this.host.note({ kind: "milestone", text: `🥇 ${day}`, place: at }, 6000, true);
+    hud.toast(`🥇 ${day}! (Achievements)`, true, 6000, () => goalsPanel.openAchievements(id));
+    game.flourishes.add(game.landscapeView.flash(e.local ? [e.townId] : game.landscape.towns.map((t) => t.id)));
     if (at) this.host.flyTo(at);
     audio.chime();
   }
@@ -448,11 +457,13 @@ export class GrandController {
       this.host.note({ kind: "event", key: "wheel", qty: t.coins, text: "", place: this.grandPlace("ferris-wheel") ?? undefined, format: (n) => `🎡 The wheel's tickets: +${n} coins` });
       this.host.scheduleSave("progress");
     }
-    const fair = fairTown(game.world, dateOf(game.simSeconds).month);
-    if (fair >= 0 && this.fairTold !== months) {
+    const fairs = fairTowns(game.world, dateOf(game.simSeconds).month);
+    if (fairs.length > 0 && this.fairTold !== months) {
       this.fairTold = months;
-      const town = game.landscape.towns.find((x) => x.id === fair);
-      if (town) this.host.note({ kind: "milestone", text: `🎡 Fair week in ${town.name}! Crowds come by train all July`, place: { x: town.centre.x, z: town.centre.z } }, 4200);
+      for (const fair of fairs) {
+        const town = game.landscape.towns.find((x) => x.id === fair);
+        if (town) this.host.note({ kind: "milestone", text: `🎡 Fair week in ${town.name}! Crowds come by train all July`, place: { x: town.centre.x, z: town.centre.z } }, 4200);
+      }
     }
   }
 
