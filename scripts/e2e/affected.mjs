@@ -134,7 +134,7 @@ export function estimate(want) {
 export const SMOKE = ["touch:sandbox-shelves,map-taps,toast-through,trap,train-card,game-shelves", "click:desktop"];
 
 /** Paths that can't change what an e2e sees. */
-export const IGNORE = ["docs/**", "**/*.md", "src/**/*.test.ts", "src/routing/cases/**", "tools/cases-*.mjs", "src/**/fixtures/**", "tools/blender/**", "tools/shots/**", "tools/perf/**", "tools/design/**", "bench/**", ".claude/**", "catalogue/**/*.blend", ".gitignore", "scripts/e2e/lib/diff-kind.mjs", "scripts/**/*.test.mjs",
+export const IGNORE = ["docs/**", "**/*.md", "biome.json", "src/**/*.test.ts", "src/routing/cases/**", "tools/cases-*.mjs", "src/**/fixtures/**", "tools/blender/**", "tools/shots/**", "tools/perf/**", "tools/design/**", "bench/**", ".claude/**", "catalogue/**/*.blend", ".gitignore", "scripts/e2e/lib/diff-kind.mjs", "scripts/**/*.test.mjs",
   // The Android/iOS apps alone (docs/native-builds.md): never in the web build the suites run.
   "android/**", "ios/**", "assets/**", "capacitor.config.ts", "src/native/**", "scripts/native-build.mjs"];
 
@@ -191,7 +191,7 @@ export const RULES = [
 
   // Build and page.
   [["package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "index.html", "public/**"], [...SMOKE, "tray"]],
-  ["src/main.ts", SMOKE],
+  [["src/main.ts", "src/game/boot-env.ts", "src/game/loading-screen.ts"], SMOKE],
   // The sound follows the view (`hear`, `listen` in main.ts): a whistle post whistles only for an engine on screen.
   [["src/main.ts", "src/audio/hearing.ts"], ["kits"]],
   ["src/style.css", [...SMOKE, TOUCH_UI, "names", "locked", "focus-ring", "phone-room"]],
@@ -306,19 +306,19 @@ export const RULES = [
   [["src/game/game.ts", "src/game/interaction.ts", "src/game/world.ts", "src/game/modes.ts"], [...SMOKE, "locked", "life"]],
   // (interaction.ts: every press, hold, drag and drop; its wagon drop onto a train's ends is front-join. The route
   // groups' taps go through it too, and run when routing changes, and nightly.)
-  ["src/game/interaction.ts", [TOUCH_INPUT, CLICK_INPUT]],
+  [["src/game/interaction.ts", "src/game/interaction-types.ts"], [TOUCH_INPUT, CLICK_INPUT]],
   // Turning a held piece: Turn's eighths, the finer 15° steps (Shift+R, a two-finger twist).
   [["src/game/headings.ts", "src/game/interaction.ts", "src/ui/hud.ts", "src/game/touch-camera.ts"], ["rotate"]],
   // Flip on a piece being placed: the hand shown, a curve turning on as the one it meets (`keepTurning`), the seat.
   [["src/game/interaction.ts", "src/ui/hud.ts", "src/track/snap.ts"], ["flip"]],
   [["src/game/touch-*", "src/game/drag-rule.ts", "src/game/drop.ts", "src/game/put-away.ts", "src/game/place-facing.ts"], [TOUCH_INPUT, CLICK_INPUT, "names"]],
   [["src/game/camera-director.ts"], [...SMOKE, "touch:select-drag,tight-curves,routes", "tutorial"]],
-  [["src/game/draw-*", "src/game/erase.ts", "src/game/track-rules.ts", "src/game/lift-notice.ts"], ["draw", "joints", "ramps", "touch:select-drag,flick", "low-bridge"]],
+  [["src/game/draw-*", "src/game/erase.ts", "src/game/erase-hand.ts", "src/game/track-rules.ts", "src/game/lift-notice.ts"], ["draw", "joints", "ramps", "touch:select-drag,flick", "low-bridge"]],
   ["src/game/underpass-dig.ts", ["low-bridge"]],
   ["src/game/chains.ts", ["sandbox-chains"]],
   [["src/game/route-*", "src/game/lines.ts", "src/game/continue-on.ts", "src/game/switch-pin.ts"], [TOUCH_ROUTES, "click:routes", "signals"]],
   [["src/game/engine-status.ts", "src/game/engines.ts", "src/game/train-summary.ts", "src/game/decouple-words.ts", "src/game/empty-words.ts"], ["touch:train-card,blocker", "train-summary", "not-loading", "train-parts", "engine-names"]],
-  ["src/game/signal-place.ts", ["signals"]],
+  [["src/game/signal-place.ts", "src/game/signal-hand.ts"], ["signals"]],
   // The breakdown crane (claude/tank-crane): its system, words and model.
   [["src/economy/breakdown.ts", "src/game/crane-text.ts", "src/catalogue/assets/breakdown-crane.ts", "src/game/engine-status.ts"], ["crane"]],
   // Where a train in the way is "by" on its card (QA 2026-11-05 #2).
@@ -366,7 +366,7 @@ export const RULES = [
   [["src/game/airports.ts", "src/game/passengers.ts", "src/render/planes-view.ts", "src/economy/economy.ts", "src/render/depot-view.ts", "src/main.ts"], ["airport"]],
   // Grand projects as achievements (spec 2026-11-05-character-and-goals.md): the projects, the city's card, the
   // Journal's Achievements tab, the stage models, rewards toward growth, and the site's prop.
-  [["src/game/grand.ts", "src/ui/grand-row.ts", "src/ui/site-bar.ts", "src/ui/goals-panel.ts", "src/catalogue/assets/grand.ts", "src/catalogue/build-parts.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/game/stickers.ts", "src/game/interaction.ts", "src/persist/save.ts", "src/persist/save-schema.ts", "src/economy/economy.ts", "src/main.ts"], ["grand"]],
+  [["src/game/grand.ts", "src/game/grand-controller.ts", "src/ui/grand-row.ts", "src/ui/site-bar.ts", "src/ui/goals-panel.ts", "src/catalogue/assets/grand.ts", "src/catalogue/build-parts.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/game/stickers.ts", "src/game/interaction.ts", "src/persist/save.ts", "src/persist/save-schema.ts", "src/economy/economy.ts", "src/main.ts"], ["grand"]],
   // The touring circus (late-game spec K1).
   [["src/game/circus.ts", "src/game/passengers.ts", "src/game/rewards.ts", "src/game/progress.ts", "src/catalogue/assets/circus-cage.ts", "src/main.ts"], ["circus"]],
   // Time control (late-game spec, Clockmaker CA).
