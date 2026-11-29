@@ -1,0 +1,390 @@
+// End-to-end: the game arc's first wonder, the Summit Railway (docs/superpowers/specs/2026-11-28-game-arc.md;
+// src/game/wonders.ts), Game mode on a 390×844 phone with touch, on the starter map.
+//   1. The summit's peak is on the land for sale beside the start, its hotel's site in the mist on top, drawn from the
+//      start. A tap on it opens its card: what it is, and what opening it needs (a City, Mountain railway, Tunnels), none
+//      done yet.
+//   2. Idle with it in view: 0 frames drawn.
+//   3. Setup (named shortcuts, not what's tested): its plot bought with the game's own `unlockPlot` (the land card's Add
+//      this land), Mountain railway and Tunnels learned, a straight laid on the peak's top up to its halt and a line from
+//      a town's station up the hill to it by the balance player (`play`, the game's own rules, ramps and all). Not yet
+//      open (no City): the track reaching it doesn't find it, and its card says a City is still to come.
+//   4. Setup: Larkfield grown into a City (its deliveries written, as e2e:grand does). The summit opens, and the track
+//      already there finds it: its toast, its halt laid as track and joined to the line, a stop.
+//   5. The player's steps: a tap on the site opens its card, its stages and Start · 🪙 500 (44 px); Start tapped: the
+//      coins paid, the foundations under way, the card's bars.
+//   6. Setup: the foundations' goods all in but the last few (the counting is the unit tests'), and a train of a flatbed
+//      of planks and a hopper of stone on the line short of the halt. The player taps the engine and Go: it runs up to
+//      the halt and unloads, and the foundations are built (the payoff): the toast, the hotel's first stage drawn, the
+//      next stage to start on its card, the Journal's Wonders row saying so.
+//   7. A reload: its stage, its halt and its card as they were. No errors on the page.
+//
+// Usage: npm run e2e:wonders [-- <out dir>]   (default out: e2e-out/wonders)
+import { existsSync, mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
+import { pinClocksIn, stillIndustriesIn } from "../../scripts/e2e/pin-clocks.mjs";
+import { testClockIn } from "../../scripts/e2e/lib/fast.mjs";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const OUT = process.argv[2] ?? "e2e-out/wonders";
+mkdirSync(OUT, { recursive: true });
+const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5447, strictPort: false }, logLevel: "error" });
+await server.listen();
+await server.warmupRequest("/src/main.ts");
+const PAGE = server.resolvedUrls.local[0];
+const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+pinClocksIn(b);
+stillIndustriesIn(b);
+testClockIn(b);
+const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
+await ctx.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
+const p = await ctx.newPage();
+const errors = [];
+p.on("pageerror", (e) => errors.push(e.message));
+p.on("console", (m) => {
+  if (m.type() === "error") errors.push(`console: ${m.text()}`);
+});
+let failures = 0;
+let checks = 0;
+const check = (what, ok, detail = "") => {
+  checks++;
+  if (!ok) failures++;
+  console.log(ok ? "PASS" : "FAIL", what, detail);
+};
+const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png`, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
+const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+const settle = () => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
+const screenOf = (v) =>
+  p.evaluate((v) => {
+    const w = window.woodrail;
+    const c = new w.camera.position.constructor(v.x, v.y ?? 0, v.z).project(w.camera);
+    const r = w.canvas.getBoundingClientRect();
+    return [r.left + ((c.x + 1) / 2) * r.width, r.top + ((1 - c.y) / 2) * r.height];
+  }, v);
+const look = async (v, dist, phi) => {
+  await p.evaluate(
+    ([v, dist, phi]) => {
+      const w = window.woodrail;
+      const V = w.camera.position.constructor;
+      // (At its own height: the summit and the line on its top stand three levels up.)
+      if (phi !== undefined && w.lookAt) w.lookAt(new V(v.x, v.y ?? 0, v.z), dist, phi);
+      else w.director.glideTo(new V(v.x, v.y ?? 0, v.z), dist, { duration: 0.1 });
+      w.invalidate();
+    },
+    [v, dist, phi],
+  );
+  await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
+  await settle();
+};
+/** A button by selector, once it's drawn and has stood still past the card tap guard: tapped by touch. */
+const tap = async (sel) => {
+  const ok = await p.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((e) => e.getBoundingClientRect().width > 0), sel, { timeout: 20000 }).then(() => true, () => false);
+  if (!ok) return false;
+  await frames();
+  await p.waitForTimeout(400);
+  const [x, y] = await p.evaluate((sel) => {
+    const r = [...document.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().width > 0).getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
+  }, sel);
+  await p.touchscreen.tap(x, y);
+  await frames();
+  return true;
+};
+const enterGame = async () => {
+  await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
+  await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
+  await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
+  await settle();
+  await p.keyboard.press("Escape");
+  await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
+};
+const card = () =>
+  p.evaluate(() => {
+    const el = document.querySelector(".wonder-card:not([hidden])");
+    if (!el) return null;
+    const start = el.querySelector(".wonder-start");
+    const r = start?.getBoundingClientRect();
+    return {
+      state: el.dataset.state,
+      title: el.querySelector(".card-title")?.textContent ?? "",
+      needs: [...el.querySelectorAll(".wonder-need")].map((n) => n.textContent),
+      stages: [...el.querySelectorAll(".grand-stages li")].map((n) => `${n.className}|${n.textContent}`),
+      note: el.querySelector(".grand-foot-note")?.textContent ?? "",
+      start: start ? { text: start.textContent, disabled: start.disabled, h: r.height } : null,
+    };
+  });
+/** The summit's site's middle: on the map's land, else on its plot's land for sale. */
+const sitePoint = (fx = 0, fz = -30) =>
+  p.evaluate(async ([fx, fz]) => {
+    const { frameOf, frameToWorld } = await import("/src/landscape/secrets.ts");
+    const { landForSale } = await import("/src/game/world.ts");
+    const w = window.woodrail;
+    const land = w.landscape;
+    const plan = land.secretPlan.find((q) => q.kind === "summit" && !q.alt);
+    const s = (land.secrets ?? []).find((x) => x.kind === "summit") ?? landForSale(land, plan.px, plan.pz).secrets.find((x) => x.kind === "summit");
+    return { ...frameToWorld(frameOf(s.piece), fx, fz), y: 3 * 48 + 20 };
+  }, [fx, fz]);
+/** Wait, as a player would, for the toasts to go (one over the site takes the tap), and close any sheet. */
+const clearUi = async () => {
+  await p.keyboard.press("Escape");
+  // (A town's growth offer, "Pick one", closed by its ✕ as e2e:grand does: it comes back from its badge.)
+  for (const sel of [".growth-sheet:not([hidden]) .close"]) if (await p.evaluate((sel) => !!document.querySelector(sel), sel)) await tap(sel);
+  await p.waitForFunction(() => !document.querySelector(".toast.show"), null, { timeout: 30000 }).catch(() => {});
+  await frames();
+};
+const summit = () => p.evaluate(() => (window.woodrail.landscape.secrets ?? []).find((x) => x.kind === "summit") ?? null);
+
+await p.goto(PAGE);
+await enterGame();
+await p.evaluate(() => {
+  const h = window.woodrail.hud;
+  window.__said = [];
+  const f = h.toast.bind(h);
+  h.toast = (m, ...a) => (m && window.__said.push(m), f(m, ...a));
+});
+const said = () => p.evaluate(() => window.__said.splice(0));
+
+// ---- 1. In view from the start, in its mist; its card ----------------------------------------------------------------
+const plan = await p.evaluate(async () => {
+  const { ringOf } = await import("/src/landscape/secrets.ts");
+  const land = window.woodrail.landscape;
+  const q = land.secretPlan.find((x) => x.kind === "summit" && !x.alt);
+  return q ? { ...q, ring: ringOf(q.px, q.pz), owned: land.grid.hasPlot(q.px, q.pz) } : null;
+});
+check("1. the starter map plans its summit on the land for sale beside the start", !!plan && plan.ring === 1 && !plan.owned, JSON.stringify(plan));
+const middle = await sitePoint();
+await look(middle, 1100, 0.95);
+await p.waitForFunction(() => (window.woodrail.invalidate(), !!window.woodrail.propLibrary.model("secret-summit-hidden")), null, { timeout: 90000, polling: 500 }).catch(() => {});
+await settle();
+const drawn = await p.evaluate(() => {
+  let n = 0;
+  window.woodrail.secretsView.group.traverse((o) => o.isMesh && n++);
+  return n;
+});
+check("1. its site is drawn in the mist on the land for sale", drawn > 0, `${drawn} meshes`);
+await shot("1-peak");
+{
+  const [x, y] = await screenOf(middle);
+  await p.touchscreen.tap(x, y);
+  await p.waitForFunction(() => !!document.querySelector(".wonder-card:not([hidden])"), null, { timeout: 15000 }).catch(() => {});
+  const c = await card();
+  check("1. a tap on it opens its card: the Summit Railway, closed, its three needs not done", !!c && c.state === "closed" && c.title.includes("Summit Railway") && c.needs.length === 3 && c.needs.every((n) => n.startsWith("○")), JSON.stringify(c));
+  await shot("1-card");
+  await tap(".wonder-card .close");
+}
+
+// ---- 2. Idle -------------------------------------------------------------------------------------------------------
+const idle = await p.evaluate(async () => {
+  const w = window.woodrail;
+  await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 20000))]);
+  const n0 = w.framesDrawn;
+  await new Promise((r) => setTimeout(r, 3000));
+  return w.framesDrawn - n0;
+});
+check("2. 0 frames drawn idle with the summit in view", idle === 0, `${idle} frames`);
+
+// ---- 3. Setup: its land, its rows, a line up to it; not open yet -----------------------------------------------------
+const setup = await p.evaluate(async () => {
+  const { play } = await import("/src/play/player.ts");
+  const { rulesFor } = await import("/src/play/rules.ts");
+  const { connectorRef } = await import("/src/track/layout.ts");
+  const { frameOf, frameToWorld } = await import("/src/landscape/secrets.ts");
+  const w = window.woodrail;
+  const land = w.landscape;
+  const q = land.secretPlan.find((x) => x.kind === "summit" && !x.alt);
+  if (!w.unlockPlot(q.px, q.pz)) return { error: "its plot not bought" };
+  w.learn("rack");
+  w.learn("tunnels");
+  const s = land.secrets.find((x) => x.kind === "summit");
+  if (!s) return { error: "no site on the bought land" };
+  const f = frameOf(s.piece);
+  // A straight on the peak's top, on its way in, up to the halt's start.
+  const a = frameToWorld(f, -216, 170);
+  const end = w.editor().place("straight-108", { x: a.x, z: a.z, heading: f.heading }, 3 * 48, false);
+  if (end === -1) return { error: "no room for the straight on the top" };
+  let r = null;
+  for (const id of [...w.world.stations.keys()]) {
+    const station = w.world.stations.get(id);
+    for (const k of [0, 1]) {
+      r = play(w.world.layout, w.editor(), connectorRef(station, k), connectorRef(end, 0), { blocked: rulesFor(w.world), maxPieces: 120, fiddle: 3 });
+      if (r.ok && w.layout.joinedConnector(connectorRef(end, 0)) !== -1) return { town: id, station, end, found: !!s.found };
+    }
+  }
+  return { error: `no line up to it: ${r?.why ?? ""}` };
+});
+check("3. setup: its plot bought, its rows learned, a line from a station up the peak to its halt's way in", !setup.error, JSON.stringify(setup));
+await p.waitForTimeout(2500);
+{
+  const s = await summit();
+  check("3. not open yet (no City): the track reaching it doesn't find it", !!s && !s.found, JSON.stringify({ found: s?.found }));
+  await look(await sitePoint(), 1000, 0.95);
+  await clearUi();
+  const [x2, y2] = await screenOf(await sitePoint());
+  await p.touchscreen.tap(x2, y2);
+  await p.waitForFunction(() => !!document.querySelector(".wonder-card:not([hidden])"), null, { timeout: 15000 }).catch(() => {});
+  const c = await card();
+  check("3. …its card: the rows ticked, a City still to come", !!c && c.state === "closed" && c.needs.filter((n) => n.startsWith("✓")).length === 2 && c.needs.some((n) => n.startsWith("○") && n.includes("City")), JSON.stringify(c));
+  await tap(".wonder-card .close");
+}
+
+// ---- 4. Setup: a City. It opens, and is found ---------------------------------------------------------------------
+await said();
+await p.evaluate(async () => {
+  const { townLevel } = await import("/src/game/towns.ts");
+  const w = window.woodrail;
+  const t = w.world.landscape.towns[0];
+  const bag = {};
+  for (let k = 0; k < 3; k++) for (const [g, n] of Object.entries(townLevel(k).wants)) bag[g] = (bag[g] ?? 0) + n;
+  w.economy.delivered.set(t.id, bag.planks ?? 0);
+  w.economy.deliveredGoods.set(t.id, bag);
+  w.invalidate();
+});
+await p.waitForFunction(() => window.woodrail.progress().bestLevel >= 3, null, { timeout: 60000 }).catch(() => {});
+const opened = await p.waitForFunction(() => !!(window.woodrail.landscape.secrets ?? []).find((x) => x.kind === "summit")?.found, null, { timeout: 30000, polling: 500 }).then(() => true, () => false);
+const halt = await p.evaluate(async () => {
+  const { haltPieceOf } = await import("/src/game/secrets.ts");
+  const { connectorRef, pieceOfRef } = await import("/src/track/layout.ts");
+  const w = window.woodrail;
+  const s = w.landscape.secrets.find((x) => x.kind === "summit");
+  const h = haltPieceOf(w.layout, s);
+  if (h === undefined) return null;
+  const joined = w.layout.joinedConnector(connectorRef(h, 0));
+  const d = w.economy.depotAtPiece(h);
+  return { piece: h, type: w.layout.getPiece(h).type, before: joined === -1 ? null : w.layout.getPiece(pieceOfRef(joined)).type, stop: d ? d.role : null };
+});
+const msgs = await said();
+check("4. a town grown into a City opens it: the track already there finds it, its toast", opened && msgs.some((m) => m.includes("Summit found!")), JSON.stringify(msgs));
+check("4. …its halt laid as track, joined to the line on the top, a stop", !!halt && halt.type === "kit-secret-summit" && halt.before === "straight-108" && halt.stop === "town", JSON.stringify(halt));
+await p.keyboard.press("Escape");
+
+// ---- 5. Its card; Start --------------------------------------------------------------------------------------------
+await p.evaluate(() => {
+  const pr = window.woodrail.progress();
+  pr.coins = 600;
+  window.woodrail.hud.setCoins(pr.coins);
+});
+await look(await sitePoint(), 900, 0.95);
+await p.waitForFunction(() => (window.woodrail.invalidate(), !!window.woodrail.propLibrary.model("kit:kit-secret-summit")), null, { timeout: 60000, polling: 500 }).catch(() => {});
+await shot("4-found");
+await clearUi();
+{
+  const [x, y] = await screenOf(await sitePoint(0, -40));
+  await p.touchscreen.tap(x, y);
+  await p.waitForFunction(() => !!document.querySelector(".wonder-card:not([hidden])"), null, { timeout: 15000 }).catch(() => {});
+  const c = await card();
+  check("5. a tap on the site opens its card: four stages, Start · 🪙 500 (44 px)", !!c && c.state === "building" && c.stages.length === 4 && !!c.start && c.start.text.includes("500") && !c.start.disabled && c.start.h >= 44, JSON.stringify(c));
+  await shot("5-card");
+  await tap(".wonder-card .wonder-start");
+  await frames();
+  const after = await card();
+  const s = await summit();
+  const coins = await p.evaluate(() => window.woodrail.progress().coins);
+  check("5. Start tapped: 500 coins paid, the foundations under way, their goods to bring", coins === 100 && s.under === true && !after.start && after.stages[0].startsWith("now") && after.stages[0].includes("0/24") && after.stages[0].includes("0/20"), JSON.stringify({ coins, under: s.under, stages: after.stages }));
+  await shot("5-started");
+  await tap(".wonder-card .close");
+}
+
+// ---- 6. A train brings the last of the goods: the foundations built ------------------------------------------------
+const train = await p.evaluate(async ({ end }) => {
+  const w = window.woodrail;
+  const s = w.landscape.secrets.find((x) => x.kind === "summit");
+  // (Named shortcut: all but the last few in; the counting is the unit tests'.)
+  s.got = { stone: 21, planks: 17 };
+  const before = new Set(w.sim.trainIds());
+  // The train on the line just short of the top's straight, facing up toward the halt.
+  const { connectorRef, pieceOfRef } = await import("/src/track/layout.ts");
+  const prev = pieceOfRef(w.layout.joinedConnector(connectorRef(end, 0)));
+  let placed = { kind: "none" };
+  for (const reversed of [false, true]) {
+    for (const at of [20, 60]) {
+      placed = w.sim.addTrain(["engine", "timber", "hopper"], { pieceId: prev, pathIndex: 0, reversed, s: at });
+      if (placed.kind === "placed") break;
+    }
+    if (placed.kind === "placed") break;
+  }
+  if (placed.kind !== "placed") return { error: placed.kind };
+  const id = w.sim.trainIds().find((t) => !before.has(t));
+  const cars = w.sim.getTrain(id).cars;
+  w.economy.setCargo(cars.find((c) => c.kind === "timber").id, "planks", 3);
+  w.economy.setCargo(cars.find((c) => c.kind === "hopper").id, "stone", 3);
+  w.invalidate();
+  return { engine: cars.find((c) => c.kind === "engine").id };
+}, setup);
+check("6. setup: a train of planks and stone on the line below the top, the stage's goods all but these in", !train.error, JSON.stringify(train));
+if (!train.error) {
+  await said();
+  const carAt = () =>
+    p.evaluate((id) => {
+      const w = window.woodrail;
+      const o = w.trainView.carObject(id);
+      if (!o) return null;
+      const v = o.getWorldPosition(new w.camera.position.constructor());
+      return { x: v.x, y: v.y, z: v.z };
+    }, train.engine);
+  await p.waitForFunction((id) => (window.woodrail.invalidate(), !!window.woodrail.trainView.carObject(id)), train.engine, { timeout: 30000, polling: 300 }).catch(() => {});
+  const at = await carAt();
+  if (at) await look(at, 520, 0.9);
+  await clearUi();
+  const on = at && (await screenOf({ ...(await carAt()), y: (at.y ?? 0) + 20 }));
+  if (on) await p.touchscreen.tap(on[0], on[1]);
+  await p.waitForFunction(() => window.woodrail.hud.engineCardOpen, null, { timeout: 20000 }).catch(() => {});
+  await tap(".engine-card .chip.go");
+  const going = await p.waitForFunction((id) => window.woodrail.sim.findCar(id)?.train.speed > 0, train.engine, { timeout: 30000 }).then(() => true, () => false);
+  check("6. the engine tapped, Go: it sets off", going);
+  await p.keyboard.press("Escape");
+  let built = await p.waitForFunction(() => (window.woodrail.landscape.secrets.find((x) => x.kind === "summit").stage ?? 0) >= 1, null, { timeout: 240000, polling: 1000 }).then(() => true, () => false);
+  if (!built) {
+    // (It went the other way, down the hill: Reverse on its card, and on up.)
+    await p.evaluate((id) => window.woodrail.sim.reverse?.(window.woodrail.sim.findCar(id).train.id), train.engine);
+    built = await p.waitForFunction(() => (window.woodrail.landscape.secrets.find((x) => x.kind === "summit").stage ?? 0) >= 1, null, { timeout: 240000, polling: 1000 }).then(() => true, () => false);
+  }
+  const s = await summit();
+  const m = await said();
+  check("6. it runs up to the halt and unloads: the foundations built (the payoff), their toast", built && s.stage === 1 && !s.under && m.some((x) => x.includes("foundations built")), JSON.stringify({ stage: s.stage, under: s.under, said: m }));
+  await p.waitForFunction(() => (window.woodrail.invalidate(), !!window.woodrail.propLibrary.model("secret-summit-1")), null, { timeout: 60000, polling: 500 }).catch(() => {});
+  await look(await sitePoint(), 900, 0.95);
+  const stageDrawn = await p.evaluate(() => {
+    let n = 0;
+    window.woodrail.secretsView.group.traverse((o) => o.isMesh && n++);
+    return n;
+  });
+  check("6. …the hotel's first stage drawn on the peak", stageDrawn > 0, `${stageDrawn} meshes`);
+  await shot("6-built");
+  await clearUi();
+  {
+    const [x, y] = await screenOf(await sitePoint(0, -40));
+    await p.touchscreen.tap(x, y);
+    await p.waitForFunction(() => !!document.querySelector(".wonder-card:not([hidden])"), null, { timeout: 15000 }).catch(() => {});
+    const c = await card();
+    check("6. …its card: the foundations ✓, Start · 🪙 1,000 for the lodge (short of coins: greyed)", !!c && c.stages[0].startsWith("done") && !!c.start && c.start.text.includes("1,000") && c.start.disabled, JSON.stringify(c));
+    await tap(".wonder-card .close");
+  }
+  // The Journal's Achievements tab: the Wonders row.
+  if (await p.evaluate(() => document.querySelector(".goals")?.classList.contains("collapsed"))) await tap(".goals-top > button");
+  await tap('.goals-tab[aria-label="Achievements"]');
+  const row = await p.evaluate(() => document.querySelector(".wonder-row")?.textContent ?? "");
+  check("6. …the Journal's Wonders row: stage 2 of 4, the lodge to start", row.includes("Summit Railway") && row.includes("Stage 2 of 4") && row.includes("lodge"), row);
+  await shot("6-journal");
+  await p.keyboard.press("Escape");
+}
+
+// ---- 7. A reload ---------------------------------------------------------------------------------------------------
+await p.evaluate(() => window.woodrail.sim.trainIds().forEach((id) => window.woodrail.sim.setLever(window.woodrail.sim.getTrain(id).cars.find((c) => c.kind === "engine")?.id ?? -1, 0)));
+await p.waitForTimeout(3000); // (saved)
+await p.reload();
+await enterGame();
+const back = await p.evaluate(async () => {
+  const { haltPieceOf } = await import("/src/game/secrets.ts");
+  const w = window.woodrail;
+  const s = (w.landscape.secrets ?? []).find((x) => x.kind === "summit");
+  return s ? { found: !!s.found, stage: s.stage ?? 0, halt: haltPieceOf(w.layout, s) !== undefined } : null;
+});
+check("7. after a reload: found, its foundations built, its halt there", !!back && back.found && back.stage === 1 && back.halt, JSON.stringify(back));
+check("no errors on the page", errors.length === 0, errors.slice(0, 3).join(" | "));
+
+console.log(`${checks - failures}/${checks} passed`);
+await b.close();
+await server.close();
+process.exit(failures > 0 ? 1 : 0);

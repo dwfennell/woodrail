@@ -106,7 +106,7 @@ export function serializeLandscape(land: Landscape): LandscapeData {
     ...(land.sites ? { sites: land.sites.map((s) => ({ ...s, centre: { ...s.centre }, piece: { ...s.piece }, plot: { ...s.plot }, fields: [...s.fields] })) } : {}),
     ...(land.siteless ? { siteless: true } : {}),
     ...(land.secretPlan ? { secretPlan: land.secretPlan.map((p) => ({ ...p })) } : {}),
-    ...(land.secrets ? { secrets: land.secrets.map((s) => ({ ...s, piece: { ...s.piece }, plot: { ...s.plot }, ...(s.from ? { from: { ...s.from } } : {}), ...(s.year ? { year: [...s.year] as [number, number] } : {}) })) } : {}),
+    ...(land.secrets ? { secrets: land.secrets.map((s) => ({ ...s, piece: { ...s.piece }, plot: { ...s.plot }, ...(s.from ? { from: { ...s.from } } : {}), ...(s.year ? { year: [...s.year] as [number, number] } : {}), ...(s.got ? { got: { ...s.got } } : {}) })) } : {}),
     ...(land.firstTrain !== undefined ? { firstTrain: land.firstTrain && { ...land.firstTrain } } : {}),
   };
 }

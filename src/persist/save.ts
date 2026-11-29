@@ -1,7 +1,7 @@
 import { saveSchemas } from "./schemas";
 import { MAX_RIDERS, MAX_SAVED_SPEED, SAVE_VERSION } from "./save-limits";
 import { err, ok, type Result } from "../lib/result";
-import { addSitesToOldSave, depotPieceType, fixedPieces, GAMES_KEY, HALT_KITS, INDUSTRY_ROLE, RUIN_STUB, STATION_CRANE_AT, syncMapDepots, type World } from "../game/world";
+import { addSitesToOldSave, depotPieceType, fixedPieces, GAMES_KEY, HALT_KITS, INDUSTRY_ROLE, RUIN_STUB, STATION_CRANE_AT, summitPlan, syncMapDepots, type World } from "../game/world";
 import type { GameMode } from "../game/modes";
 import { PropStore } from "../props/store";
 import { addTownProps, healTownSquares } from "../props/towns";
@@ -14,7 +14,7 @@ import { BARGE_LOADS, bargeCarries, isDock, MAX_BOATS } from "../game/boats";
 import { joinSavedLine, LINE_COLOURS, loadSavedLines, MAX_VIAS, type SavedLine } from "../game/lines";
 import { JOURNAL_CAP } from "../game/journal";
 import { deserializeLandscape, serializeLandscape } from "./landscape-data";
-import { FEAT_NONE, FEAT_RUIN, planSecrets, ringOf } from "../landscape";
+import { FEAT_NONE, FEAT_RUIN, hillsOfLand, planSecrets, ringOf, waterOfLand } from "../landscape";
 import { findSecret, haltPieceOf } from "../game/secrets";
 
 export { SAVE_VERSION } from "./save-limits";
@@ -716,6 +716,12 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
   if (!landscape.siteless && !landscape.secretPlan) {
     landscape.secretPlan = planSecrets(landscape.seed, landscape.coast ?? null, (px, pz) => landscape.grid.hasPlot(px, pz) || ringOf(px, pz) === 0);
     landscape.secrets ??= [];
+  }
+  // A save from before the summit (the game arc's first wonder, 2026-11-28): its peak planned now on land it doesn't
+  // have yet (as the secrets were), so it's on the map's land for sale from now on, in view from the land it has.
+  if (!landscape.siteless && landscape.secretPlan && !landscape.secretPlan.some((p) => p.kind === "summit")) {
+    const top = summitPlan(landscape.seed, landscape.coast ?? null, hillsOfLand(landscape), waterOfLand(landscape), landscape.secretPlan, (px, pz) => landscape.grid.hasPlot(px, pz) || ringOf(px, pz) === 0);
+    if (top) landscape.secretPlan.push(top);
   }
   // A found secret's halt that isn't on the layout (it can't be taken up: a save from elsewhere) is laid again.
   for (const s of landscape.secrets ?? []) if (s.found && haltPieceOf(layout, s) === undefined && landscape.grid.hasPlot(s.plot.px, s.plot.pz)) findSecret(world, s);

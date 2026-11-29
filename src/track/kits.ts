@@ -302,7 +302,7 @@ function liftBridge(type: PieceTypeId): PieceDef {
 
 /** Every kit, by piece type. */
 /** The secret sites (src/game/secrets.ts), by kind: the name of each one's asset and kit is `secret-<kind>`. */
-export const SECRET_KINDS = ["lost-mine", "castle", "lake", "shipwreck", "stones", "footprint"] as const;
+export const SECRET_KINDS = ["lost-mine", "castle", "lake", "shipwreck", "stones", "footprint", "summit"] as const;
 export type SecretKind = (typeof SECRET_KINDS)[number];
 
 /** What each secret is called once found (its halt is "<name> halt"); and before, a guess at what's in the mist. */
@@ -313,6 +313,9 @@ export const SECRET_NAMES: Readonly<Record<SecretKind, { name: string; hidden: s
   shipwreck: { name: "Shipwreck", hidden: "Wreck on the beach" },
   stones: { name: "Standing stones", hidden: "Fallen stones" },
   footprint: { name: "Giant's footprint", hidden: "Strange pond" },
+  // (Not a secret as the others are: the first of the game's wonders, src/game/wonders.ts, on its peak in view from the
+  // start, found by track only once it's opened.)
+  summit: { name: "Summit", hidden: "The peak" },
 };
 
 /** A found secret's kit: its halt's straight, the site's found model beside it (src/catalogue/assets/secrets.ts). */

@@ -34,6 +34,7 @@ import { DEPOT_NAMES, freeMapDepot, INDUSTRY_ROLE, movableMapDepot } from "./wor
 import { placeCardTitle } from "./route-stops";
 import { ruinAt, SITE_NAMES } from "./map-sites";
 import { haltName, secretAt, secretOfPiece } from "./secrets";
+import { WONDERS, wonderTapId } from "./wonders";
 import { LEVER_PROPS, leversWorked, pointsWay, signalRoadAt } from "./lineside";
 import { callHome, calledLine, trainsInReach } from "./telegraph";
 import { checkYard, flipHint, footprintInYards, hasFootprint, propPhrase, townMessage, inYardMessage, isYardBlock, placedYard, trackInYards, yardMessage, type PlacedYard, type YardBlock, type YardObstacle } from "./depot-footprint";
@@ -5896,6 +5897,10 @@ export class Interaction {
       if (g.secretsView.holds(h.object)) {
         const site = secretAt(g.landscape, h.point.x, h.point.z);
         if (site) return { kind: "secret", secretId: site.id };
+        // (A wonder on land for sale, in view from the start: its card all the same, by `wonderTapId`.)
+        const far = g.aroundSecretAt(h.point.x, h.point.z);
+        const wonder = far ? WONDERS.findIndex((w) => w.kind === far.kind) : -1;
+        if (wonder >= 0) return { kind: "secret", secretId: wonderTapId(wonder) };
         continue;
       }
       // An old industry's ruin: its stub's (a tap opens its card; it stays put). One on land not yet bought: passed

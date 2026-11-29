@@ -686,6 +686,14 @@ export class Economy {
    * after the town's place under way has had what it wants.
    */
   grandTake: ((d: DepotState, kind: CargoKind) => boolean) | null = null;
+  /**
+   * A unit of `kind` lands at halt `d`: does a wonder's stage under way there take it (Game mode, game/wonders.ts: the
+   * summit's halt)? Taken, it goes into the stage (unpaid), before anything a town might have of it: a wonder's halt is
+   * no town's.
+   */
+  wonderTake: ((d: DepotState, kind: CargoKind) => boolean) | null = null;
+  /** Is this halt a wonder's (game/wonders.ts: the summit's)? It takes goods, its stage's, as no other halt does. */
+  wonderStop: ((d: DepotState) => boolean) | null = null;
   private readonly services = new Map<number, Service>();
   /** Each stop list's `Later`s (see `laterOf`), and the counters they're keyed on. */
   private readonly laterCache = new WeakMap<readonly RouteStopDef[], LaterCache>();
@@ -1851,6 +1859,11 @@ export class Economy {
    * Is this a halt: a town's passenger stop on a kit piece (Game mode's halts and small stations, `HALT_KITS`), not
    * its station? People get on and off there as at the station, but it takes no goods.
    */
+  /** A halt for people only (goods trains run through): every halt but a wonder's (`wonderStop`), which takes goods. */
+  private peopleOnly(d: DepotState): boolean {
+    return this.isHalt(d) && !this.wonderStop?.(d);
+  }
+
   isHalt(d: DepotState): boolean {
     if (d.role !== "town" || this.stationPieces.has(d.pieceId)) return false;
     const p = this.layout.getPiece(d.pieceId);
@@ -2011,6 +2024,11 @@ export class Economy {
   private put(slot: CargoSlot, kind: CargoKind): void {
     if (slot.kind === "pile") {
       const d = this.depots[slot.depotId];
+      // Goods for a wonder's stage under way at its halt (game/wonders.ts): into the stage, as a grand project's are.
+      if (d.role === "town" && this.wonderTake?.(d, kind)) {
+        this.wantsStamp++;
+        return;
+      }
       // Goods for the town's place under way (game/places.ts): into the place, not onto the pile or toward growth.
       if (d.role === "town" && this.placeWants && this.placeWants(d.townId, kind) > 0) {
         const plan = this.placePlans.get(d.townId);
@@ -2149,8 +2167,8 @@ export class Economy {
   private keepWhy(d: DepotState, carId: number): KeepWhy | null {
     const c = this.cargoOf(carId);
     if (c.kind === null || c.count <= 0 || !this.takesNow(d, c.kind)) return "nothing";
-    // A halt is for people only: goods trains run through.
-    if (this.isHalt(d)) return "nothing";
+    // A halt is for people only: goods trains run through (but a wonder's, which takes its stage's goods).
+    if (this.peopleOnly(d)) return "nothing";
     // Goods landed here for trains to take away aren't taken back (from any car, nor a car that took them here).
     if ((this.landed.get(d.id)?.[CARGO[c.kind].index] ?? 0) > 0 || this.landedFrom.get(carId) === d.id) return "nothing";
     // A routed train drops goods only at the stop it's heading for, as it says (or as its line calls for).
@@ -2582,7 +2600,7 @@ export class Economy {
     if (!d || !d.auto || !this.takesNow(d, kind)) return null;
     if (fromStore && RECIPES[d.role].routedOnly) return null;
     const index = CARGO[kind].index;
-    if (this.isHalt(d) || (this.landed.get(d.id)?.[index] ?? 0) > 0) return null;
+    if (this.peopleOnly(d) || (this.landed.get(d.id)?.[index] ?? 0) > 0) return null;
     if (this.accepts && !this.accepts(d, kind)) return null;
     if ((RECIPES[d.role].routedOnly || d.role === "harbour") && s.action !== "drop" && this.laterOf(stops, j).uses & (1 << index) && this.usedAfter(stops, j, kind, stops[i].depotId)) return null;
     return d;

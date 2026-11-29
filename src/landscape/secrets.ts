@@ -2,9 +2,9 @@ import { HALT_Z, SECRET_HALT, SHIPWRECK_SEA_Z, SITE_BOUNDS } from "../catalogue/
 import { rng } from "../lib/rng";
 import type { Pose, SecretKind } from "../track";
 import { seaPlot, shoreLine, type Coast } from "./coast";
-import { hashInts, type Region } from "./edges";
+import { BORDER_BAND, hashInts, type Region } from "./edges";
 import { flattenUnder, reachable, SITE_TOWN_SPACING, snapshotRegion, START_REGION, type Landscape } from "./generate";
-import { CELL, FEAT_NONE, FEAT_SECRET, FEAT_TREE, PLOT_COLS, PLOT_ROWS, SURF_GRASS, SURF_SAND, SURF_SEA, type PlotCoord } from "./grid";
+import { CELL, FEAT_NONE, FEAT_SECRET, FEAT_TREE, MAX_HEIGHT, PLOT_COLS, PLOT_ROWS, SURF_GRASS, SURF_SAND, SURF_SEA, type PlotCoord } from "./grid";
 
 /**
  * Secrets on the map (spec docs/superpowers/specs/2026-11-05-character-and-goals.md, "Secret sites"): six hidden
@@ -49,6 +49,14 @@ export interface SecretSite {
   from?: Record<number, number>;
   /** Its trips this year: [the year, trips]. */
   year?: [number, number];
+  /**
+   * A wonder's progress (the summit's: src/game/wonders.ts): stages done, whether the next is under way (started, its
+   * coins paid), the goods it has had, and its trips as it started (its riders are counted from there).
+   */
+  stage?: number;
+  under?: boolean;
+  got?: Record<string, number>;
+  ridersFrom?: number;
 }
 
 /** Salt for the secrets' plan and placement streams. */
@@ -84,7 +92,32 @@ function coastPlot(c: Coast, px: number, pz: number): boolean {
 
 /** Choices a kind has besides its first, used in turn where the one before had no room: the shipwreck's (a shore
  *  can be crowded with a harbour and its town), and every other's. */
-export const ALTERNATES: Record<SecretKind, number> = { shipwreck: 2, castle: 1, stones: 1, "lost-mine": 1, lake: 1, footprint: 1 };
+export const ALTERNATES: Record<SecretKind, number> = { shipwreck: 2, castle: 1, stones: 1, "lost-mine": 1, lake: 1, footprint: 1, summit: 0 };
+
+/**
+ * The rings round the start the summit's peak is looked for in, nearest first: the first ring, the land for sale beside
+ * the start, so it's in view (and its card a tap away) from the first minute; else further out.
+ */
+export const SUMMIT_RINGS = [1, 2, 3, 4, 5] as const;
+
+/**
+ * Where the map's summit goes (the game arc's first wonder, docs/superpowers/specs/2026-11-28-game-arc.md §3.1): the
+ * first plot beside the start (else further out), on land, on no plot a secret in `plan` has, whose own land
+ * has room for its peak (`fits`: the caller makes the plot's land and tries it, as `summitPlan` in game/world.ts does).
+ * Its plot gets none of the map's extras (`summitPlot` in game/world.ts). Null if none has room. `skip` keeps it off plots too (an older save's
+ * land).
+ */
+export function planSummit(seed: number, coast: Coast | null, plan: readonly SecretPlan[], fits: (px: number, pz: number) => boolean, skip: (px: number, pz: number) => boolean = () => false): SecretPlan | null {
+  for (const r of SUMMIT_RINGS)
+    for (const q of ringPlots(seed ^ SUMMIT_SALT, r)) {
+      if (skip(q.px, q.pz) || seaPlot(coast, q.px, q.pz) || plan.some((o) => o.px === q.px && o.pz === q.pz)) continue;
+      if (fits(q.px, q.pz)) return { kind: "summit", ...q };
+    }
+  return null;
+}
+
+/** Salt for the summit's own order of plots (so it doesn't take the first plot the secrets were offered). */
+const SUMMIT_SALT = 0x5a771e;
 
 /**
  * Where a map's secrets go (pure: the seed, the coast and which plots to keep off): the shipwreck on the nearest coast
@@ -264,12 +297,21 @@ export function placeSecret(land: Landscape, region: Region, kind: SecretKind, p
     if (s !== SURF_GRASS && !(sand && (s === SURF_SAND || s === SURF_SEA))) return false;
     return g.feature[i] === FEAT_NONE || g.feature[i] === FEAT_TREE;
   };
+  const raisable = (col: number, row: number) => {
+    if (!inside(col, row) || opt.keepOff?.(col, row)) return false;
+    const i = g.index(col, row);
+    return i !== -1 && g.road[i] === 0 && g.surface[i] === SURF_GRASS && (g.feature[i] === FEAT_NONE || g.feature[i] === FEAT_TREE);
+  };
   const towns = land.towns.map((t) => t.centre);
   const taken = [...land.depots.map((d) => d.centre), ...(land.sites ?? []).filter((s) => !s.cleared).map((s) => s.centre), ...(land.secrets ?? []).map((s) => frameToWorld(frameOf(s.piece), MIDDLE.fx, MIDDLE.fz))];
   const fits = (f: SiteFrame, sand: boolean) => {
     const m = frameToWorld(f, MIDDLE.fx, MIDDLE.fz);
     if (towns.some((c) => Math.hypot(c.x - m.x, c.z - m.z) < SITE_TOWN_SPACING) || taken.some((c) => Math.hypot(c.x - m.x, c.z - m.z) < NEAR_SITE)) return false;
-    return siteCells(f, kind).every(([c, r]) => open(c, r, sand)) && approachCells(f).every(([c, r]) => open(c, r, sand));
+    const ok = kind === "summit" ? raisable : (c: number, r: number) => open(c, r, sand);
+    if (!(siteCells(f, kind).every(([c, r]) => ok(c, r)) && approachCells(f).every(([c, r]) => ok(c, r)))) return false;
+    // (The summit's peak: every square its slopes raise is one a hill could be on, clear of the plot's edge band.)
+    // (Its slopes may cover the generator's corridors: the summit's plot gets no extras for them to keep room for.)
+    return kind !== "summit" || peakOf(land, region, f, (c, r) => raisable(c, r)) !== null;
   };
   const frames: SiteFrame[] = [];
   if (kind === "shipwreck") {
@@ -306,7 +348,8 @@ export function placeSecret(land: Landscape, region: Region, kind: SecretKind, p
       const s = Math.sin(heading);
       const f: SiteFrame = { x: (col + 0.5) * CELL + HALT_Z * s, z: (row + 0.5) * CELL - HALT_Z * c, heading };
       if (fits(f, false)) frames.push(f);
-      if (frames.length >= CHOICES) break;
+      // (The summit's every fit looked at: the one nearest the start is taken, below.)
+      if (frames.length >= (kind === "summit" ? SUMMIT_CHOICES : CHOICES)) break;
     }
   }
   // Its halt opening toward the way a line will come: the nearest town, else the start's middle. (Best first: the way in
@@ -319,7 +362,10 @@ export function placeSecret(land: Landscape, region: Region, kind: SecretKind, p
     const a = frameToWorld(f, JOIN.x - 2 * CELL, HALT_Z);
     return Math.hypot(a.x - t.x, a.z - t.z) - Math.hypot(m.x - t.x, m.z - t.z);
   };
-  frames.sort((a, b) => toward(a) - toward(b));
+  // (The summit: as near the start's middle as it fits, so it's in the camera's reach, half a plot past the land, from
+  // the start: `Game.landChanged`'s bounds.)
+  const fromStart = (f: SiteFrame) => Math.hypot(f.x - START_MIDDLE.x, f.z - START_MIDDLE.z);
+  frames.sort((a, b) => (kind === "summit" ? fromStart(a) - fromStart(b) : toward(a) - toward(b)));
   for (const f of frames) {
     const keep = snapshotRegion(land);
     const secrets = (land.secrets ??= []);
@@ -328,8 +374,9 @@ export function placeSecret(land: Landscape, region: Region, kind: SecretKind, p
     const site: SecretSite = { id: secrets.length, kind, piece: haltOf(f), plot: region.w === 1 && region.h === 1 ? { ...plot } : { px: Math.floor(m.x / (PLOT_COLS * CELL)), pz: Math.floor(m.z / (PLOT_ROWS * CELL)) } };
     const cells = siteCells(f, kind).map(([c, r]) => g.index(c, r));
     const approach = approachCells(f).map(([c, r]) => g.index(c, r));
-    // (Levelled: a site stands on the felt.)
-    flattenUnder(land, region, [...cells, ...approach]);
+    // (Levelled: a site stands on the felt. The summit's on its peak's top, its slopes raised round it.)
+    if (kind === "summit") for (const [i, h] of peakOf(land, region, f, () => true)!) g.height[i] = h;
+    else flattenUnder(land, region, [...cells, ...approach]);
     for (const i of cells) {
       if (g.surface[i] === SURF_SEA) g.surface[i] = SURF_SAND;
       g.feature[i] = FEAT_SECRET;
@@ -344,8 +391,47 @@ export function placeSecret(land: Landscape, region: Region, kind: SecretKind, p
   return null;
 }
 
+/**
+ * The summit's peak for a site at frame `f`: its top (the site's squares and its way in) at `MAX_HEIGHT`, its slopes
+ * down a level a square all round (`MAX_HEIGHT − 1` squares out, by the larger of the two distances, so it keeps to the
+ * land's rule of a level a square), as squares and the heights they'd be raised to (only those raised: a square
+ * already as high keeps its height). Null if a square it must raise isn't one a hill can stand on (`raisable`: grass,
+ * clear of roads and the generator's corridors), or it would raise a square in the plot's edge band (`BORDER_BAND`,
+ * where the heights must match the next plot's). As the slopes are a level a square and taken with the land's own heights by the
+ * larger, the land keeps its rule.
+ */
+export function peakOf(land: Landscape, region: Region, f: SiteFrame, raisable: (col: number, row: number) => boolean): [number, number][] | null {
+  const g = land.grid;
+  const top = [...siteCells(f, "summit"), ...approachCells(f)];
+  const c0 = Math.min(...top.map(([c]) => c));
+  const c1 = Math.max(...top.map(([c]) => c));
+  const r0 = Math.min(...top.map(([, r]) => r));
+  const r1 = Math.max(...top.map(([, r]) => r));
+  const reach = MAX_HEIGHT - 1;
+  const band = BORDER_BAND;
+  const col0 = region.px0 * PLOT_COLS;
+  const row0 = region.pz0 * PLOT_ROWS;
+  const inBand = (col: number, row: number) => col < col0 + band || col >= col0 + region.w * PLOT_COLS - band || row < row0 + band || row >= row0 + region.h * PLOT_ROWS - band;
+  const out: [number, number][] = [];
+  for (let row = r0 - reach; row <= r1 + reach; row++)
+    for (let col = c0 - reach; col <= c1 + reach; col++) {
+      const d = Math.max(c0 - col, col - c1, r0 - row, row - r1, 0);
+      const h = MAX_HEIGHT - d;
+      const i = g.index(col, row);
+      if (i === -1) return null;
+      if (g.height[i] >= h) continue;
+      if (inBand(col, row) || !raisable(col, row)) return null;
+      out.push([i, h]);
+    }
+  return out;
+}
+
 /** Places an inland site is tried in (the first that fit), the best way round of them taken (`toward`). */
 const CHOICES = 16;
+/** The summit's: every place it fits (a plot's squares four ways round at most), the nearest the start taken. */
+const SUMMIT_CHOICES = PLOT_COLS * PLOT_ROWS * 4;
+/** The start's middle (mm): its 2×2 plots meet there. */
+const START_MIDDLE = { x: (START_REGION.px0 + START_REGION.w / 2) * PLOT_COLS * CELL, z: (START_REGION.pz0 + START_REGION.h / 2) * PLOT_ROWS * CELL };
 
 /** How far (squares) the shore may wander in under the shipwreck's width: its sea there is filled with sand. */
 const WANDER = 2;

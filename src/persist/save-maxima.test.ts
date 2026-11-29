@@ -3,6 +3,7 @@
  * read without a number brought down to a limit (2026-11-23: a warehouse stacked by Lift and load, 72 planks, turned
  * away a whole game). Every bound and what the game reaches there: save-limits.test.ts.
  */
+import { WONDERS } from "../game/wonders";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildStarterWorld, INDUSTRY_ROLE, syncIndustries, type World } from "../game/world";
 import { appendPiece, connectorRef, type PieceTypeId } from "../track";
@@ -106,6 +107,26 @@ function worldAtMaxima(): { world: World; progress: Progress } {
   renameLine(e, l.id, "L".repeat(LINE_NAME_MAX + 10));
   // Town houses with every storey they can have.
   for (const p of world.props.all()) if (p.building !== undefined) world.props.setStoreys(p.id, MOST_STOREYS);
+  // The summit (the game arc's first wonder, src/game/wonders.ts) on its last stage, under way, its goods nearly all in,
+  // its riders counted from many trips. (On a plot the map doesn't have: its halt isn't laid again on load.)
+  const summit = WONDERS[0];
+  const opening = summit.stages[summit.stages.length - 1];
+  const secrets = (world.landscape.secrets ??= []);
+  secrets.push({
+    id: secrets.length,
+    kind: "summit",
+    piece: { x: 9000, z: 9000, heading: Math.PI / 2 },
+    plot: { px: 40, pz: 40 },
+    found: true,
+    trips: 123456,
+    fares: 98765.5,
+    from: { [town.townId]: 123456 },
+    year: [2031, 4000],
+    stage: summit.stages.length - 1,
+    under: true,
+    got: Object.fromEntries(Object.entries(opening.goods).map(([k, n]) => [k, (n ?? 0) - 1])),
+    ridersFrom: 123000,
+  });
   // Counts the game never caps: deliveries, ships built.
   e.shipsBuilt = 5000;
   e.ferriesBuilt = 5000;
@@ -147,6 +168,8 @@ describe("a Game world at the game's maxima", () => {
     expect(again.pieces).toEqual(data.pieces);
     expect(again.landscape.towns).toEqual(data.landscape.towns);
     expect(again.landscape.plots).toEqual(data.landscape.plots);
+    expect(again.landscape.secrets).toEqual(data.landscape.secrets);
+    expect(data.landscape.secrets!.find((x) => x.kind === "summit")?.under).toBe(true);
     // (What was put there is what was saved: the maxima themselves.)
     expect(Math.max(...data.depots.flatMap((d) => d.piles))).toBe(Math.max(...world.economy.allDepots().map((d) => capAt(d))));
     expect(data.trains[0].cars[0].name).toBe("🚂".repeat(MAX_ENGINE_NAME));

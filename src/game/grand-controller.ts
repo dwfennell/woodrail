@@ -1,4 +1,5 @@
 import type { ToyAudio } from "../audio/audio";
+import { wonderRows } from "./wonders";
 import { total } from "../economy/goods";
 import type { KeepOff, Town } from "../landscape";
 import type { CloudSync } from "../persist/cloud";
@@ -461,6 +462,9 @@ export class GrandController {
     let top = 0;
     for (const t of game.landscape.towns) top = Math.max(top, statusOf(game.world, t.id).level);
     const open = this.host.mode() === "game" && (top >= GRAND_LEVEL - 1 || game.economy.grandPlans.size > 0);
+    // (The wonders at the top of it: the Summit Railway opens with the first City, as the tab does.)
+    const progress = this.host.progress();
+    goalsPanel.setWonders(this.host.mode() === "game" ? wonderRows(game.world, progress.bestLevel, progress.learned) : []);
     if (!open) return goalsPanel.setAchievements(null);
     const standing = game.landscape.towns.map((town) => {
       const st = statusOf(game.world, town.id);

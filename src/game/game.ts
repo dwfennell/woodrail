@@ -69,7 +69,8 @@ import { RuinsView, type ShownRuin } from "../render/ruins-view";
 import { SecretsView, type ShownSecret } from "../render/secrets-view";
 import type { RuinOnMap } from "./map-markers";
 import { createSnapshot, SIM_DT, type Sim, type SimEvent, type SimSnapshot } from "../sim";
-import { inTunnel, setTunnels, tunnelsOn, archOpenings, bridgeLevels, plinthLevels, findCrossings, styleCrossings, FEAT_NONE, SURF_GRASS, SURF_LANE, syncCuttings, type HeldPiece, type KeepOff, type LevelCrossing, PLOT_DEPTH, type Landscape, type Town } from "../landscape";
+import { inTunnel, setTunnels, tunnelsOn, archOpenings, bridgeLevels, plinthLevels, findCrossings, styleCrossings, FEAT_NONE, SURF_GRASS, SURF_LANE, syncCuttings, type HeldPiece, type KeepOff, type LevelCrossing, PLOT_DEPTH, type Landscape, type SecretSite, type Town } from "../landscape";
+import { secretAt } from "./secrets";
 import type { Prop, PropPose } from "../props/store";
 import type { PropSource } from "../render/props/props-view";
 import { setHazeLand, setHazeReach } from "../render/haze";
@@ -87,7 +88,7 @@ import { hillsOf } from "../landscape/hill-shape";
 import { TouchCamera } from "./touch-camera";
 import { setGpuOnlyEnabled } from "../render/gpu-only";
 import { liveryOf } from "./paint-shop";
-import { hasLandForSale, landForSale, plotsAround, prepareLandForSale, unlockPlot, type World } from "./world";
+import { hasLandForSale, landForSale, plotsAround, prepareLandForSale, summitPoint, unlockPlot, type World } from "./world";
 
 /** The station house clock's hands' key in `ClockView` (a map part's, not a prop's). */
 const STATION_CLOCK_HANDS = "map:station-clock";
@@ -617,6 +618,15 @@ export class Game {
   /** The land around now shown (its ruins are drawn too). */
   private around: readonly { land: Landscape }[] = [];
 
+  /** A secret site standing at a point of the land around (land for sale), in its mist, or undefined. */
+  aroundSecretAt(x: number, z: number): SecretSite | undefined {
+    for (const a of this.around) {
+      const s = secretAt(a.land, x, z);
+      if (s) return s;
+    }
+    return undefined;
+  }
+
   /**
    * Draw the old industries' ruins standing on the land (their stubs are track pieces) and on the land around now shown
    * (stubs and all). Only tiles whose ruins changed are built again; with `force` (the industries' models have
@@ -686,6 +696,9 @@ export class Game {
     return bought;
   }
 
+  /** Room round the summit's site the camera may look to (mm): the site and its peak's slopes. */
+  static readonly SUMMIT_ROOM_MM = 400;
+
   /** How long the last plot took to add (ms), for the perf readout. */
   lastUnlockMs = 0;
 
@@ -694,11 +707,26 @@ export class Game {
    * be seen and bought), the haze sits round it, and the land around it is made ready.
    */
   private landChanged(): void {
+    this.fitBounds();
+    setHazeLand(this.scene.fog as Fog, this.landscape.grid.extent());
+    this.prepareAround();
+  }
+
+  /** Where the camera may look: half a plot past the land, and as far as the summit's site (`summitPoint`). */
+  private fitBounds(): void {
     const e = this.landscape.grid.extent();
     const m = PLOT_DEPTH / 2;
-    this.director.bounds = { x0: e.x0 - m, z0: e.z0 - m, x1: e.x1 + m, z1: e.z1 + m };
-    setHazeLand(this.scene.fog as Fog, e);
-    this.prepareAround();
+    const b = { x0: e.x0 - m, z0: e.z0 - m, x1: e.x1 + m, z1: e.z1 + m };
+    // (And as far as the summit's site, on land for sale beside it: the game arc's first wonder, in view from the start.)
+    const top = summitPoint(this.landscape);
+    if (top) {
+      const r = Game.SUMMIT_ROOM_MM;
+      b.x0 = Math.min(b.x0, top.x - r);
+      b.z0 = Math.min(b.z0, top.z - r);
+      b.x1 = Math.max(b.x1, top.x + r);
+      b.z1 = Math.max(b.z1, top.z + r);
+    }
+    this.director.bounds = b;
   }
 
   private aroundToken = 0;
@@ -755,6 +783,8 @@ export class Game {
       this.landscapeView.setAround(around);
       this.around = around;
       this.aroundPreparing = false;
+      // (The summit's site, on the land around now made: the camera may look that far.)
+      this.fitBounds();
       this.syncRuins();
       this.invalidate();
     };

@@ -245,6 +245,10 @@ const emblems = {
     const grey = k.paint("#d7d3c9");
     return k.group(stick(k, grey, 4, 10, 1, -5, -6, 0), stick(k, grey, 4, 10, 1, 5, -6, 0), stick(k, grey, 16, 3, 1, 0, 4, 0), blob(k.paint(TOY.yellow), 2.6, 12, 4, 0.5, 1, 6, 4));
   },
+  summit: (k: Kit) => k.group(
+    k.extrude(k.paint(TOY.white), [[-12, -6], [-3, 6], [2, 0], [6, 4], [12, -6]], 1, 0, 0, 0, 0.2),
+    blob(k.paint(TOY.yellow), 2.4, 9, 6, 0.6, 1, 6, 4),
+  ),
   footprint: (k: Kit) => {
     const g = new Group();
     const sole = blob(k.paint(TOY.brown), 7, -3, -1, 0.4, 0.45, 8, 5);
@@ -992,6 +996,69 @@ interface Secret {
   build: (k: Kit, found: boolean) => Object3D;
 }
 
+// ——— The summit: the game's first wonder (src/game/wonders.ts), a hotel built on the map's peak in stages ———
+
+/**
+ * The summit's site before its hotel: in the mist, a surveyor's stakes and a weathered sign on the peak; opened (found:
+ * its halt laid), the plot pegged out with string, a heap of stone and a hut. The hotel itself is drawn over it a
+ * stage at a time (`summitStage`). Stand-in models (the game arc's step 1); the hotel's own come in step 2.
+ */
+function summit(k: Kit, found: boolean): Object3D {
+  const g = new Group();
+  const { paint } = sitePaint(k, found);
+  g.add(k.box(paint("#7fa860"), 300, 1.5, 290, 4, 0, 0, -20));
+  // The plot pegged out: four stakes, string between them.
+  const corners = [[-120, -150], [120, -150], [120, 100], [-120, 100]] as const;
+  for (const [x, z] of corners) g.add(stick(k, k.wood, 3, 16, 3, x, 0, z));
+  for (let i = 0; i < 4; i++) {
+    const [a, b] = [corners[i], corners[(i + 1) % 4]];
+    g.add(beam(k, paint(found ? TOY.white : "#9a968c"), [a[0], 13, a[1]], [b[0], 13, b[1]], 0.8));
+  }
+  // A sign on two posts, by the halt's path.
+  g.add(stick(k, k.wood, 3, 24, 3, -14, 0, 112), stick(k, k.wood, 3, 24, 3, 14, 0, 112), stick(k, paint(TOY.blue), 36, 14, 2.4, 0, 18, 112));
+  if (!found) {
+    g.add(mist(k, 9, 42, 0, -30, 51), brambles(k, 4, 14, -90, 40, 52), brambles(k, 3, 12, 80, -100, 53));
+  } else {
+    // A heap of stone, a surveyor's hut, a barrow.
+    for (const [x, z, r] of [[70, 40, 14], [86, 52, 10], [60, 58, 9]] as const) g.add(blob(paint("#a8a49a"), r, x, r * 0.5, z, 0.7, 7, 5));
+    g.add(k.box(paint(TOY.cream), 30, 22, 24, 1.5, -80, 0, 40), gable(k, paint(TOY.red), 34, 28, 10, -80, 22, 40));
+  }
+  g.add(halt(k, found, TOY.blue, emblems.summit, 0, 41));
+  return g;
+}
+
+/** How many stages the summit's hotel is built in (`WONDERS`' summit in src/game/wonders.ts has as many). */
+export const SUMMIT_STAGES = 4;
+
+/**
+ * The summit's hotel with `stage` stages done (1 to `SUMMIT_STAGES`), each drawn with all before it: the foundations
+ * (a stone plinth), the lodge (walls, timbers, a roof), the glass dining room on its front, opening night (flags on the
+ * roof, lit windows, a terrace with tables). Drawn over the summit's site, in its frame.
+ */
+function summitStage(k: Kit, stage: number): Object3D {
+  const g = new Group();
+  const stone = k.paint("#bdb6a6");
+  g.add(k.box(stone, 220, 10, 150, 2, 0, 0, -60));
+  if (stage >= 2) {
+    g.add(k.box(k.paint(TOY.cream), 200, 52, 120, 1.5, 0, 10, -70));
+    for (const x of [-90, -45, 0, 45, 90]) g.add(stick(k, k.paint(TOY.brown), 4, 52, 4, x, 10, -9));
+    g.add(gable(k, k.paint(TOY.red), 212, 132, 34, 0, 62, -70));
+    for (const x of [-70, -25, 25, 70]) g.add(stick(k, k.paint(stage >= 4 ? TOY.yellow : "#5a6670"), 16, 14, 1, x, 36, -9.5));
+  }
+  if (stage >= 3) {
+    g.add(k.box(k.paint("#cfe8f0"), 120, 34, 40, 1, 0, 10, 10));
+    g.add(stick(k, k.paint(TOY.white), 124, 3, 44, 0, 44, 10));
+  }
+  if (stage >= 4) {
+    for (const x of [-80, 0, 80]) {
+      g.add(stick(k, k.paint(TOY.white), 1.6, 30, 1.6, x, 96, -70));
+      g.add(stick(k, k.paint(x === 0 ? TOY.red : TOY.blue), 14, 9, 0.8, x + 7, 116, -70));
+    }
+    for (const x of [-60, 60]) g.add(k.cyl(k.paint(TOY.white), 9, 1.5, x, 18, 50, 9, 10), k.cyl(k.paint(TOY.red), 6, 16, x, 19.5, 50, 6, 10));
+  }
+  return g;
+}
+
 export const SECRETS: readonly Secret[] = [
   {
     id: "secret-lost-mine",
@@ -1035,6 +1102,13 @@ export const SECRETS: readonly Secret[] = [
     notes: "A footprint-shaped pond as big as a field, the next stride's toes beyond it, the giant's dropped staff. Found, ducks move in, a look-out tower goes up, a painted board tells the tale, and families come by train to picnic.",
     build: footprint,
   },
+  {
+    id: "secret-summit",
+    name: "Summit",
+    tags: ["secret", "wonder", "summit", "peak", "hotel", "halt"],
+    notes: "The map's peak, the game's first wonder: in the mist a surveyor's stakes; opened, its halt is laid and its plot pegged out for the hotel that's built on it in stages.",
+    build: summit,
+  },
 ];
 
 export const ASSETS: Asset[] = [
@@ -1050,6 +1124,14 @@ export const ASSETS: Asset[] = [
   },
   { id: s.id, name: s.name, category: CAT, tags: [...s.tags, "found"], notes: s.notes, build: (k: Kit) => s.build(k, true) },
   ]),
+  ...Array.from({ length: SUMMIT_STAGES }, (_, i): Asset => ({
+    id: `secret-summit-${i + 1}`,
+    name: `Summit hotel (stage ${i + 1})`,
+    category: CAT,
+    tags: ["secret", "wonder", "summit", "hotel"],
+    notes: `The summit's hotel with ${i + 1} of its ${SUMMIT_STAGES} stages built, drawn over the summit's site.`,
+    build: (k: Kit) => summitStage(k, i + 1),
+  })),
   {
     id: "secret-stones-midsummer",
     name: "Midsummer at the stones",

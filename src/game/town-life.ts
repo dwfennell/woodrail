@@ -16,6 +16,8 @@ import { dueLandmarks } from "./landmarks";
 import { hasPostOffice, mailEveryAt, POST_TECH, SANDBOX_MAIL_LEVEL } from "./post";
 import { placeOf, planDone, planLacks, townPlaces, townSmiles, type Place } from "./places";
 import { grandLacks, growthCut, stageLacks } from "./grand";
+import { secretOfStop } from "./secrets";
+import { wonderAt, wonderLacks, wonderTake } from "./wonders";
 import { housesBy, STAPLES, townStatus, type TownStatus } from "./towns";
 import type { World } from "./world";
 
@@ -153,6 +155,12 @@ export class TownLife {
   /** Goods went into a grand project since the last update (its stage may be done). */
   private grandIn = false;
 
+  /** The wonder's site whose halt this depot is (the summit's), or undefined: a few lookups, asked per unit offered. */
+  private wonderSite(d: DepotState): import("../landscape").SecretSite | undefined {
+    const site = secretOfStop(this.game, d);
+    return site && wonderAt(site) ? site : undefined;
+  }
+
   constructor(
     private readonly game: TownLifeHost,
     private readonly events: TownLifeEvents,
@@ -168,8 +176,9 @@ export class TownLife {
     // (The staples, everyday food, cars, oil, water, toys and the post, are always taken: `STAPLES`.)
     // A school takes only what its research still lacks (`TownLifeEvents.school`; none: nothing).
     // (And a city's grand project under way takes what its stage lacks: game/grand.ts.)
+    // (A wonder's halt takes only what its stage under way lacks: game/wonders.ts.)
     this.game.economy.accepts = (d, kind) =>
-      d.role === "school" ? !!this.events.school?.(kind, d) : d.role !== "town" || placeLacks(this.game, d.townId, kind) > 0 || grandLacks(this.game, d.townId, kind) > 0 || this.wants(d.townId, kind) || STAPLES.has(kind) || !!this.events.vanTakes?.(d, kind);
+      d.role === "school" ? !!this.events.school?.(kind, d) : d.role !== "town" ? true : this.wonderSite(d) ? wonderLacks(this.wonderSite(d)!, kind) > 0 : placeLacks(this.game, d.townId, kind) > 0 || grandLacks(this.game, d.townId, kind) > 0 || this.wants(d.townId, kind) || STAPLES.has(kind) || !!this.events.vanTakes?.(d, kind);
     // A grand project's goods go into its stage as they land, after the town's place under way has had its own.
     this.game.economy.grandTake = (d, kind) => {
       for (const [id, plan] of this.game.economy.grandPlans) {
@@ -181,6 +190,11 @@ export class TownLife {
       return false;
     };
     this.grandIn = this.game.economy.grandPlans.size > 0;
+    this.game.economy.wonderStop = (d) => !!this.wonderSite(d);
+    this.game.economy.wonderTake = (d, kind) => {
+      const site = this.wonderSite(d);
+      return !!site && wonderTake(site, kind);
+    };
     // A place under way in a town takes the goods it lacks first, as they land (game/places.ts).
     this.game.economy.placeWants = (townId, kind) => placeLacks(this.game, townId, kind);
     this.game.economy.onPlaceGoods = (d) => this.placeGoods.add(d.townId);
@@ -214,6 +228,8 @@ export class TownLife {
     for (const t of this.game.landscape.towns) this.game.setSignBadge(t.id, null);
     this.shown.clear();
     this.game.economy.accepts = null;
+    this.game.economy.wonderTake = null;
+    this.game.economy.wonderStop = null;
     this.game.economy.toVan = null;
     this.game.economy.onVanYard = null;
     this.game.economy.joinedByRoad = null;

@@ -686,8 +686,8 @@ describe("Open a quarry, a mine, a harbour (map sites step 3)", () => {
 
   it("come after the passing loop, the last goals; each needs its blueprint; Open a farm is where it was", () => {
     const ids = GOALS.map((g) => g.id);
-    expect(GOALS).toHaveLength(24);
-    expect(ids.slice(ids.indexOf("two-trains"))).toEqual(["two-trains", "give-route", "open-quarry", "open-mine", "open-harbour", "ship-abroad"]);
+    expect(GOALS).toHaveLength(25);
+    expect(ids.slice(ids.indexOf("two-trains"))).toEqual(["two-trains", "give-route", "open-quarry", "open-mine", "open-harbour", "build-summit", "ship-abroad"]);
     for (const r of ROLES) expect(goal(r.id)).toMatchObject({ title: r.title, hint: r.hint, needs: [r.bp] });
     expect(goal("open-farm")).toMatchObject({ title: "Open a farm", hint: "Restore an old farm, or build a farm yard by some fields.", needs: ["farming"] });
     expect(OPEN_INDUSTRY_GOALS).toEqual(["open-farm", "open-quarry", "open-mine", "open-harbour"]);
@@ -756,11 +756,11 @@ describe("saves from before Connect every town went (2026-11-04)", () => {
   /** Every goal of then: today's and "join-all", as a save has them (`saveGoals`: ids). */
   const THEN = [...GOALS.map((g) => g.id), "join-all"];
 
-  it("a finished game loads finished: 24 done (Float goods down the river a sticker since 2026-11-28), no current goal, nothing locked (its Stickers tab stays)", () => {
+  it("a finished game loads finished: every goal done (Float goods down the river a sticker since 2026-11-28), no current goal, nothing locked (its Stickers tab stays)", () => {
     const w = buildStarterWorld();
     const t = new GoalTracker(THEN);
     t.update(w, { learned: new Set(["switches", "farming", "quarries", "mines", "harbours", "routes", "bridges", "signals"]) });
-    expect(t.doneCount).toBe(24);
+    expect(t.doneCount).toBe(GOALS.length);
     expect(t.isDone("join-all")).toBe(false);
     expect(t.isDone("float-goods")).toBe(false);
     expect(t.current()).toBeNull();

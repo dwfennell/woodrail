@@ -118,6 +118,8 @@ import { paintable } from "./render/train-models";
 import { ownColoursOpen, paint, paintOpen, paintOwn, paintPots } from "./game/paint-shop";
 import { buyTreat, placeRow, placeRowKey, startPlace, stopPlace } from "./game/place-row";
 import { centralWhy, countRider, GRAND_LEVEL, grandRiders, grandRow, grandRowKey, type GrandId, type GrandTile } from "./game/grand";
+import { WONDERS, wonderAt, wonderSite, wonderTapId, type WonderId } from "./game/wonders";
+import { frameOf, frameToWorld } from "./landscape/secrets";
 import { defaultPick, drawGrandRow } from "./ui/grand-row";
 import { retireStyles } from "./props/storeys";
 import { aOrAn, describe as describeGoods, minus, total, type Bag } from "./economy/goods";
@@ -2041,6 +2043,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         hud.showExplainer(id);
       },
       showGrand: (id) => grand.showSite(id),
+      // A wonder's row: the camera to its site and its card (on land for sale, where its plot is).
+      showWonder: (id) => {
+        const site = wonderSite(game.world, id as WonderId);
+        const plan = game.landscape.secretPlan?.find((p) => p.kind === id && !p.alt);
+        const at = site ? frameToWorld(frameOf(site.piece), 0, 0) : plan ? { x: (plan.px + 0.5) * PLOT_WIDTH, z: (plan.pz + 0.5) * PLOT_DEPTH } : null;
+        if (at) flyTo(at);
+        secrets?.open(site ? site.id : wonderTapId(WONDERS.findIndex((w) => w.id === id)));
+      },
       showGrandIn: (id, townId) => grand.showIn(id, townId),
       tipDone: (id) => {
         if (pausedTip.current()?.id === id) pausedTip.dismiss();
@@ -3286,6 +3296,24 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     found: () => {
       audio.chime();
       scheduleSave();
+    },
+    layoutChanged: () => onChange(),
+    // A wonder's stage started (coins paid) or done: the News, the chime; its day (the last) flies there (game/wonders.ts).
+    wonderChanged: (site, done) => {
+      const w = wonderAt(site);
+      if (done && w) {
+        const at = frameToWorld(frameOf(site.piece), 0, 0);
+        if (done.last) {
+          note({ kind: "milestone", text: `${w.icon} ${w.day}`, place: at }, 6000, true);
+          flyTo(at);
+        } else note({ kind: "milestone", text: `${w.icon} The ${w.name}: ${w.stages[done.stage].name.replace(/^The /, "the ")} built`, place: at }, 4200);
+        audio.chime();
+        checkGoals(true);
+      }
+      scheduleSave();
+      scheduleSave("progress");
+      cloud?.edited(mode, "progress");
+      game.invalidate();
     },
   });
   function passengersOn(): void {

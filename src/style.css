@@ -296,6 +296,11 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .piece-card .reach-call { flex: 0 0 auto; min-height: 44px; }
 .piece-card .reach-list .card-hint { margin-top: 0; text-align: left; }
 .land-text { font-size: 14px; font-weight: 700; color: #7a5532; text-align: center; max-width: 320px; }
+/* A wonder's card (src/ui/wonder-card.ts): its ticket drawn as a grand project's is, its needs or its stages. */
+.wonder-card { gap: 8px; width: min(380px, calc(100vw - 32px)); max-height: calc(100dvh - 300px); overflow-y: auto; overscroll-behavior: contain; }
+.wonder-card .grand-ticket { align-self: stretch; }
+.wonder-card .grand-name { padding-right: 30px; }
+.wonder-needs li { min-height: 30px; }
 /* A secret site (src/ui/secret-card.ts): in the mist, a guess and how to find it; found, its halt's tourist trips. */
 .secret-card { gap: 8px; width: min(360px, calc(100vw - 32px)); max-height: calc(100dvh - 300px); overflow-y: auto; overscroll-behavior: contain; }
 .secret-card > .card-title { padding: 0 34px; font-size: 17px; color: #4a3220; text-align: center; }

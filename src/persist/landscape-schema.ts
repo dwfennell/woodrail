@@ -2,6 +2,9 @@ import { z } from "zod";
 import { FIELD_STOCK, HILLINESS, SITE_ROLES, WATER } from "../landscape";
 import { SECRET_KINDS } from "../track/kits";
 
+/** The most stages a wonder is built in (src/game/wonders.ts's `WONDERS`; the summit's four). */
+export const MAX_WONDER_STAGES = 8;
+
 /**
  * The landscape's save format, validated with Zod (see `landscape-data.ts`). Its own module, loaded with the save's
  * (`persist/schemas.ts`): Zod isn't in the first download.
@@ -100,6 +103,12 @@ export const landscapeSchema = z.object({
         fares: z.number().min(0).finite().optional(),
         from: z.record(z.string(), z.number().int().min(0)).optional(),
         year: z.tuple([z.number().int(), z.number().int().min(0)]).optional(),
+        // A wonder's progress (the summit's: src/game/wonders.ts): stages done, the next under way, its goods so far,
+        // its trips as that stage started.
+        stage: z.number().int().min(0).max(MAX_WONDER_STAGES).optional(),
+        under: z.boolean().optional(),
+        got: z.record(z.string(), z.number().int().min(0)).optional(),
+        ridersFrom: z.number().int().min(0).optional(),
       }),
     )
     .optional(),
