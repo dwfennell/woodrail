@@ -154,6 +154,8 @@ async function phone() {
     });
   /** Tap a halt (its platform's middle, a little toward its platform side), and read its card. */
   const tapHalt = async (pieceId) => {
+    // (Any card open closed first, by its ✕, as a player would: the tap then opens the halt's afresh.)
+    if (await centre(".piece-card:not([hidden]) .close")) await tapEl(".piece-card:not([hidden]) .close");
     await p.evaluate(() => window.woodrail.interaction.clearSelection?.());
     const pose = await p.evaluate((id) => {
       const q = window.woodrail.layout.getPiece(id);
