@@ -34,7 +34,7 @@ import { checkYard, flipHint, footprintInYards, hasFootprint, propPhrase, townMe
 import { RoadHand, type RoadDrag, type RoadTill } from "./road-hand";
 import { DrawHand } from "./draw-hand";
 import { EraseHand } from "./erase-hand";
-import { SignalHand } from "./signal-hand";
+import { SIGNAL_ON_PX, SignalHand } from "./signal-hand";
 import { PropHand } from "./prop-hand";
 import { TrainHand } from "./train-hand";
 import { branchesOff } from "./draw-junctions";
@@ -1530,6 +1530,8 @@ export class Interaction {
     }
     const m = this.mode;
     if (m.kind === "idle" && this.landCursor && e.pointerType === "mouse" && e.target === this.game.canvas) this.showSquare(this.squareAt(e.clientX, e.clientY));
+    // Nothing in hand, the mouse over a signal: it's lit (a click opens it).
+    if (m.kind === "idle" && e.pointerType === "mouse" && !this.floorDown && !this.signals.signalReady && !this.carrying && !this.roadReady) this.signals.hoverMark(e.clientX, e.target === this.game.canvas ? e.clientY : null);
     // With the Signal tool, its preview follows the mouse: where a click puts a signal, and which way it faces.
     if (m.kind === "idle" && this.signals.signalReady && e.pointerType === "mouse" && !this.floorDown) {
       if (e.target !== this.game.canvas || this.hud.isOverTray(e.clientX, e.clientY)) this.signals.hideHover();
@@ -4708,10 +4710,11 @@ export class Interaction {
       const place = this.placeNear(x, y, touch ? PLACE_SLACK_PX : PLACE_SLACK_PX / 2);
       if (place !== -1) return { kind: "piece", pieceId: place };
     }
-    // A signal's post, over the track or the ground (not over a train or a model: those win).
-    if (!this.onPickPlace && (!exact || exact.kind === "piece") && this.game.layout.signalCount > 0) {
-      const mark = this.signals.markAt(x, y, touch);
-      if (mark !== -1) return { kind: "signal", markId: mark };
+    // A signal's post, within a fingertip of it over the track or the ground; right on it, over a prop or a lever too
+    // (a train still wins: the user, "selecting them is also very difficult").
+    if (!this.onPickPlace && this.game.layout.signalCount > 0 && exact?.kind !== "car") {
+      const mark = this.signals.markNear(x, y, touch);
+      if (mark.id !== -1 && (!exact || exact.kind === "piece" || mark.d <= SIGNAL_ON_PX)) return { kind: "signal", markId: mark.id };
     }
     if (!touch) return this.deckOverTrain(exact, exact);
     const under: TapUnder = exact ? (exact.kind === "depot" && exact.footprint ? "station" : (exact.kind as TapUnder)) : null;

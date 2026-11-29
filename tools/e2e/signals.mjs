@@ -1575,6 +1575,24 @@ suite.add(
     await settle();
     const j4 = await onJoint(ran.way);
     check("forgiving: …let go (R twice: back): it lands as its ghost showed", j4.here !== -1 && j4.other === -1, JSON.stringify(j4));
+    // Selecting it by mouse, zoomed out: the mouse 12 px off its post lights it (a hand, its line tinted), a click there
+    // opens its card (the user: "selecting them is also very difficult").
+    if (j4.here !== -1) {
+      const top = await p.evaluate((id) => window.woodrail.marksView.topOf(id), j4.here);
+      const [px, py] = await screenOf({ x: top.x, y: top.y - 12, z: top.z });
+      await p.mouse.move(px + 40, py + 40);
+      await p.mouse.move(px + 12, py, { steps: 3 });
+      await frames();
+      const lit = await p.evaluate(() => ({ id: window.woodrail.interaction.signals.hoverMarkId, cursor: window.woodrail.canvas.style.cursor, tint: window.woodrail.blockTint.mesh.visible }));
+      await shot("fg-3b-hover");
+      check("forgiving: the mouse 12 px off a signal's post: it's lit (a hand, its line tinted)", lit.id === j4.here && lit.cursor === "pointer" && lit.tint, JSON.stringify({ ...lit, want: j4.here }));
+      await tapped(() => p.mouse.click(px + 12, py));
+      await p.waitForTimeout(400);
+      const sel = await p.evaluate(() => window.woodrail.interaction.selectedMark);
+      check("forgiving: …a click there opens its card", sel === j4.here, JSON.stringify({ sel, want: j4.here }));
+      await p.keyboard.press("Escape");
+      await p.evaluate(() => (window.woodrail.hud.hideCards?.(), window.woodrail.interaction.clearSelection()));
+    }
     check("forgiving: …each pointer move costs under 1 ms (median)", ms.length >= 10 && ms[Math.floor(ms.length / 2)] < 1, JSON.stringify({ moves: ms.length, median: ms[Math.floor(ms.length / 2)], worst: ms.at(-1) }));
 
     // By touch on a phone: the One way tool, a finger 30 px off the track by a joint: its preview as the finger goes
@@ -1602,8 +1620,19 @@ suite.add(
     await settle();
     const ph2 = await onJoint(downAt);
     check("forgiving by touch: …tapped again: turned round", ph2.here === -1 && ph2.other === ph1.here, JSON.stringify(ph2));
+    // The tool put away, a tap 18 px off its post opens its card.
+    await tapAt(...(await tileAt("signal:one-way")));
+    if (ph2.other !== -1) {
+      const top = await p.evaluate((id) => window.woodrail.marksView.topOf(id), ph2.other);
+      const [px, py] = await screenOf({ x: top.x, y: top.y - 12, z: top.z });
+      await tapAt(px + 18, py);
+      await p.waitForTimeout(500);
+      const sel = await p.evaluate(() => window.woodrail.interaction.selectedMark);
+      await shot("fg-5-card");
+      check("forgiving by touch: a tap 18 px off a signal's post opens its card", sel === ph2.other, JSON.stringify({ sel, want: ph2.other }));
+    }
   },
-  { about: "Forgiving placing: zoomed out by mouse, the tool's preview off the track and its click there, a click to turn a one-way round, R, clicks all round a joint, a refusal pointing at the nearest spot; a shelf drag facing the way trains run, R while held; by touch, the preview as the finger goes down" },
+  { about: "Forgiving placing and picking: zoomed out by mouse, the tool's preview off the track and its click there, a click to turn a one-way round, R, clicks all round a joint, a refusal pointing at the nearest spot; a shelf drag facing the way trains run, R while held; by touch, the preview as the finger goes down" },
 );
 
 await suite.run();

@@ -309,6 +309,7 @@ for (const mapName of MAPS)
               const along = gx * ux + gy * uy;
               const across = -gx * uy + gy * ux;
               const facing = !oneWay || o.added.length !== 1 ? null : j.traffic === "both" || j.traffic === "none" ? "any" : o.joint === "aimed" ? (o.added[0] === j.traffic ? "right" : "wrong") : "other";
+              if (run.taps.length % 25 === 0) console.log(`    tap ${run.taps.length} (${Math.round((Date.now() - t0) / 1000)} s)`);
               run.taps.push({ dist, cls: j.cls, oneWay, gx, gy, r: Math.hypot(gx, gy), along, across, pxPerMm, nearD: near?.d, added: o.added.length, joint: o.joint, facing, said: o.said[o.said.length - 1] ?? null, panned });
               if (panned) await glideTo(j, dist);
             }
@@ -353,6 +354,48 @@ for (const mapName of MAPS)
             const facing = !oneWay || o.added.length !== 1 ? null : j.traffic === "both" || j.traffic === "none" ? "any" : o.joint === "aimed" ? (o.added[0] === j.traffic ? "right" : "wrong") : "other";
             run.drags.push({ dist, cls: j.cls, oneWay, off, added: o.added.length, joint: o.joint, facing, heldMatches: o.added.length === 0 ? held.target === -1 : o.added.includes(held.target), said: o.said[o.said.length - 1] ?? null });
           }
+        }
+      }
+    }
+    // ---- selection: taps and clicks round placed signals, nothing in hand: did its card open, or what instead ----
+    run.picks = [];
+    const sigs = await p.evaluate(async () => {
+      const w = window.woodrail;
+      const L = w.layout;
+      const { getPieceDef } = await import("/src/track/index.ts");
+      const { pieceOfRef } = await import("/src/track/layout.ts");
+      const out = [];
+      for (const m of L.signals()) {
+        const top = w.marksView.topOf(m.id);
+        if (!top) continue;
+        const pc = L.getPiece(pieceOfRef(m.at));
+        const other = L.getPiece(pieceOfRef(L.joinedConnector(m.at)));
+        const pts = [pc, other].some((q) => q && getPieceDef(q.type, q.flipped).paths.length > 1);
+        out.push({ id: m.id, top, cls: pts ? "points" : L.signalPartner(m.id) ? "pair" : "one-way" });
+      }
+      return out;
+    });
+    const pickSigs = ["pair", "one-way", "points"].flatMap((c) => sigs.filter((x) => x.cls === c).slice(0, PER_CLASS));
+    for (const dist of view.dists) {
+      for (const sg of pickSigs) {
+        // (The post's middle: half its height down from its top.)
+        const mid = { x: sg.top.x, y: sg.top.y - 12, z: sg.top.z };
+        await glideTo(mid, dist);
+        const [sx, sy] = await screenOf(mid);
+        for (const [gx, gy] of OFFSETS) {
+          await p.evaluate(() => (window.woodrail.interaction.clearSelection(), window.woodrail.hud.hideCards?.()));
+          await tap(sx + gx, sy + gy);
+          await p.waitForTimeout(150);
+          const got = await p.evaluate((id) => {
+            const w = window.woodrail;
+            const i = w.interaction;
+            const card = document.querySelector(".piece-card:not([hidden]) .piece-title, .piece-card:not([hidden]) h2")?.textContent ?? null;
+            const what = i.selectedMark === id ? "this signal" : i.selectedMark !== -1 ? "another signal" : i.selectedPiece !== -1 && i.selectedPiece !== undefined ? "track" : document.querySelector(".train-card:not([hidden]), .engine-card:not([hidden])") ? "a train" : card ? `a card: ${card.slice(0, 30)}` : "nothing";
+            i.clearSelection();
+            w.hud.hideCards?.();
+            return what;
+          }, sg.id);
+          run.picks.push({ dist, cls: sg.cls, gx, gy, r: Math.hypot(gx, gy), got });
         }
       }
     }
@@ -406,6 +449,27 @@ for (const r of report.runs) {
       const known = s.filter((d) => d.facing === "right" || d.facing === "wrong").length;
       lines.push(`    drag ${oneWay ? "one-way" : "signal "}: landed ${pct(landed, s.length)}, ghost = result ${pct(s.filter((d) => d.heldMatches).length, s.length)}${oneWay ? `, wrong way ${wrong}/${known}` : ""} (n ${s.length})${s.some((d) => d.added === 0) ? `; misses said: ${[...new Set(s.filter((d) => d.added === 0).map((d) => d.said))].join(" | ")}` : ""}`);
     }
+  }
+}
+for (const r of report.runs) {
+  if (!r.picks?.length) continue;
+  lines.push(`\n## selection · ${r.map} · ${r.view}`);
+  for (const dist of [...new Set(r.picks.map((t) => t.dist))]) {
+    const ps = r.picks.filter((t) => t.dist === dist);
+    for (const [lo, hi] of [[0, 5], [5, 15], [15, 25], [25, 35], [35, 45]]) {
+      const s = ps.filter((t) => t.r >= lo && t.r < hi);
+      if (s.length === 0) continue;
+      const other = {};
+      for (const t of s) if (t.got !== "this signal") other[t.got] = (other[t.got] ?? 0) + 1;
+      lines.push(`  camera ${dist} mm, r ${lo}-${hi} px: its card ${pct(s.filter((t) => t.got === "this signal").length, s.length)} (n ${s.length})${Object.keys(other).length ? `; instead: ${Object.entries(other).map(([k, v]) => `${v}× ${k}`).join(", ")}` : ""}`);
+    }
+    const by = {};
+    for (const t of ps.filter((t) => t.r < 25)) {
+      const c = (by[t.cls] ??= { n: 0, hit: 0 });
+      c.n++;
+      if (t.got === "this signal") c.hit++;
+    }
+    lines.push(`    within 20 px by kind: ${Object.entries(by).map(([k, v]) => `${k} ${pct(v.hit, v.n)}`).join(", ")}`);
   }
 }
 const text = lines.join("\n");

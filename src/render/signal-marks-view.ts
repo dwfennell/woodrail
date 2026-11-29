@@ -460,21 +460,38 @@ export class SignalMarksView {
 
   /** The mark nearest a screen point (CSS px) within `slack` px of its post (top to foot), or −1. */
   pick(x: number, y: number, camera: Camera, width: number, height: number, slack: number): number {
+    return this.pickNear(x, y, camera, width, height, slack).id;
+  }
+
+  /**
+   * The drawn mark whose post (its foot to its top, as seen on screen) is nearest a screen point, within `slack` px, and
+   * how far (`d`); `id` −1 for none. From the list of drawn marks the view keeps (built again only when marks change):
+   * two projections a mark, no raycast.
+   */
+  pickNear(x: number, y: number, camera: Camera, width: number, height: number, slack: number): { id: number; d: number } {
     let best = -1;
     let bestD = slack;
-    const v = new Vector3();
+    const v = pickScratch;
     for (const s of this.shown) {
-      for (const h of [0, 0.5, 1]) {
-        v.set(s.top.x, s.top.y - TOY_HEIGHT * (1 - h), s.top.z).project(camera);
-        if (v.z > 1) continue;
-        const d = Math.hypot((v.x * 0.5 + 0.5) * width - x, (-v.y * 0.5 + 0.5) * height - y);
-        if (d < bestD) {
-          bestD = d;
-          best = s.id;
-        }
+      v.set(s.top.x, s.top.y, s.top.z).project(camera);
+      if (v.z > 1) continue;
+      const tx = (v.x * 0.5 + 0.5) * width;
+      const ty = (-v.y * 0.5 + 0.5) * height;
+      v.set(s.top.x, s.top.y - TOY_HEIGHT, s.top.z).project(camera);
+      const fx = (v.x * 0.5 + 0.5) * width;
+      const fy = (-v.y * 0.5 + 0.5) * height;
+      // (Nearest point of the post's line on screen, foot to top.)
+      const dx = tx - fx;
+      const dy = ty - fy;
+      const len2 = dx * dx + dy * dy;
+      const u = len2 > 0 ? Math.max(0, Math.min(1, ((x - fx) * dx + (y - fy) * dy) / len2)) : 0;
+      const d = Math.hypot(fx + u * dx - x, fy + u * dy - y);
+      if (d < bestD) {
+        bestD = d;
+        best = s.id;
       }
     }
-    return best;
+    return { id: best, d: bestD };
   }
 
   /** Where a drawn mark's post top (a gantry's: its head) is (world), for tests and cards; null if it isn't drawn. */
@@ -568,6 +585,7 @@ export function placeGhost(ghost: Object3D, layout: Layout, at: number, arrowSca
 }
 
 const tintSample = createSample();
+const pickScratch = new Vector3();
 const AHEAD = new Color("#3fcf5a");
 const BEHIND = new Color("#4a8ff0");
 

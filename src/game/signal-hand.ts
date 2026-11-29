@@ -39,6 +39,10 @@ export interface Aim {
  * a mouse (the user: "signals are super finnicky to place"; a joint was snapped in plan mm, a few pixels zoomed out).
  */
 export const SIGNAL_SNAP_PX = { touch: 44, mouse: 30 } as const;
+/** How near a placed signal's post (screen px) a tap or click picks it: a 44 px target on touch, whatever the zoom. */
+export const SIGNAL_PICK_PX = { touch: 24, mouse: 18 } as const;
+/** This near (px), on the model itself, a signal wins over a prop or a lever under the pointer too (not a train). */
+export const SIGNAL_ON_PX = 10;
 /** A refused signal looks this many snaps further for somewhere that takes it, to point at. */
 const SPOT_REACH = 4;
 /** A one-way signal in the hand turns to face a stroke along the track this long on screen (px), mostly along it. */
@@ -106,6 +110,8 @@ export class SignalHand {
   /** A refused signal's nearest place that would take one, shown a moment. */
   private spotGhost: Group | null = null;
   private spotTimer = 0;
+  /** The signal the mouse is over (lit, `hoverMark`), or −1. */
+  hoverMarkId = -1;
   /** The red signal an open engine card's train waits at (its joint end), whose block is tinted; −1: none. */
   waitTintAt = -1;
   private readonly jointScratch = createWorldConnector();
@@ -779,11 +785,36 @@ export class SignalHand {
     if (ats.length > 0) this.host.editor().addSignals(m.oneWay ? ats : ats.flatMap((at) => this.pairOf(at)));
   }
 
-  /** The signal mark whose post is under a screen point (CSS px), with a fingertip's slack on touch; −1: none. */
-  markAt(x: number, y: number, touch: boolean): number {
+  /**
+   * The signal mark whose post is near a screen point (CSS px): within `SIGNAL_PICK_PX` of its post on screen (a 44 px
+   * target on touch, whatever the zoom: the user, "selecting them is also very difficult"); −1: none. `d`: how far.
+   */
+  markNear(x: number, y: number, touch: boolean): { id: number; d: number } {
     const g = this.host.game;
     const r = g.canvas.getBoundingClientRect();
-    return g.marksView.pick(x - r.left, y - r.top, g.camera, r.width, r.height, touch ? 20 : 8);
+    return g.marksView.pickNear(x - r.left, y - r.top, g.camera, r.width, r.height, touch ? SIGNAL_PICK_PX.touch : SIGNAL_PICK_PX.mouse);
+  }
+
+  /** The signal mark whose post is near a screen point (`markNear`), or −1. */
+  markAt(x: number, y: number, touch: boolean): number {
+    return this.markNear(x, y, touch).id;
+  }
+
+  /**
+   * The mouse over the map with nothing in hand: a signal it's over is lit (its blocks tinted, the pointer a hand), so a
+   * click is seen to open it before it's made. Only on a change of signal.
+   */
+  hoverMark(x: number, y: number | null): void {
+    const g = this.host.game;
+    const id = y === null || g.layout.signalCount === 0 ? -1 : this.markAt(x, y, false);
+    if (id === this.hoverMarkId) return;
+    this.hoverMarkId = id;
+    g.canvas.style.cursor = id !== -1 ? "pointer" : "";
+    // (A signal's card open, or an engine card's red: that tint stays.)
+    if (this.selectedMark !== -1 || this.waitTintAt !== -1) return;
+    const m = id !== -1 ? g.layout.getSignal(id) : undefined;
+    if (m) this.showTint(m.at);
+    else if (g.blockTint.hide()) g.redraw();
   }
 
   /**
