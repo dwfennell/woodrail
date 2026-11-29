@@ -296,6 +296,11 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .piece-card .reach-call { flex: 0 0 auto; min-height: 44px; }
 .piece-card .reach-list .card-hint { margin-top: 0; text-align: left; }
 .land-text { font-size: 14px; font-weight: 700; color: #7a5532; text-align: center; max-width: 320px; }
+/* A wonder's card (src/ui/wonder-card.ts): its ticket drawn as a grand project's is, its needs or its stages. */
+.wonder-card { gap: 8px; width: min(380px, calc(100vw - 32px)); max-height: calc(100dvh - 300px); overflow-y: auto; overscroll-behavior: contain; }
+.wonder-card .grand-ticket { align-self: stretch; }
+.wonder-card .grand-name { padding-right: 30px; }
+.wonder-needs li { min-height: 30px; }
 /* A secret site (src/ui/secret-card.ts): in the mist, a guess and how to find it; found, its halt's tourist trips. */
 .secret-card { gap: 8px; width: min(360px, calc(100vw - 32px)); max-height: calc(100dvh - 300px); overflow-y: auto; overscroll-behavior: contain; }
 .secret-card > .card-title { padding: 0 34px; font-size: 17px; color: #4a3220; text-align: center; }
@@ -402,6 +407,15 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .engine-actions { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .engine-actions > .chip { flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 8px; font-size: 14px; white-space: nowrap; }
 .engine-actions > .chip[hidden] { display: none; }
+/* Overhaul (game/overhauls.ts): a row of its own under the controls, the card's width, 44 px; gone with its button. */
+.engine-overhaul { display: flex; margin: 6px 0 0; }
+.engine-overhaul:not(:has(> .chip:not([hidden]))) { display: none; }
+.engine-card .engine-overhaul > .chip.overhaul { flex: 1 1 auto; height: 44px; min-height: 44px; box-sizing: border-box; font-size: 15px; white-space: nowrap; }
+.engine-overhaul > .chip.refused { opacity: 0.6; }
+.engine-card .engine-overhaul > .chip.to-shed { flex: 1 1 auto; height: 44px; min-height: 44px; box-sizing: border-box; font-size: 15px; white-space: nowrap; }
+.piece-card > .chip.bring-out { display: block; width: 100%; height: 44px; margin: 6px 0; font-size: 15px; }
+.piece-card > .chip.bring-out[hidden] { display: none; }
+.piece-card > .chip.bring-out.refused { opacity: 0.6; }
 /* The card's foot: where the card is cut short and scrolls (a small phone, a long line's box), its Swap ends, Decouple
    and Remove stay in view at its bottom edge, the rest scrolling above them (lines UI harden 2026-11-16: at 360x740
    the row was cut by the card's own edge, reading as under the tray). On the board, its end grain under it. On a phone

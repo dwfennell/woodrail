@@ -81,11 +81,14 @@ export const SUITES = {
   destinations: { script: "e2e:destinations", minutes: 5 },
   airship: { script: "e2e:airship", minutes: 8 },
   circus: { script: "e2e:circus", minutes: 6 },
+  fairs: { script: "e2e:fairs", minutes: 4 },
+  overhauls: { script: "e2e:overhauls", minutes: 3 },
   grand: { script: "e2e:grand", minutes: 6 },
   clockmaker: { script: "e2e:clockmaker", minutes: 4 },
   power: { script: "e2e:power", minutes: 6 },
   radio: { script: "e2e:radio", minutes: 6 },
   secrets: { script: "e2e:secrets", minutes: 6 },
+  wonders: { script: "e2e:wonders", minutes: 6 },
   crane: { script: "e2e:crane", minutes: 4 },
   tunnels: { script: "e2e:tunnels", minutes: 6 },
   rack: { script: "e2e:rack", minutes: 3 },
@@ -383,12 +386,17 @@ export const RULES = [
   // Grand projects as achievements (spec 2026-11-05-character-and-goals.md): the projects, the city's card, the
   // Journal's Achievements tab, the stage models, rewards toward growth, and the site's prop.
   [["src/game/grand.ts", "src/game/grand-controller.ts", "src/ui/grand-row.ts", "src/ui/site-bar.ts", "src/ui/goals-panel.ts", "src/catalogue/assets/grand.ts", "src/catalogue/build-parts.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/game/stickers.ts", "src/game/interaction.ts", "src/persist/save.ts", "src/persist/save-schema.ts", "src/economy/economy.ts", "src/main.ts"], ["grand"]],
+  // Town fairs (spec 2026-11-28-late-game-coin-sinks.md, C).
+  [["src/game/fairs.ts", "src/game/place-row.ts", "src/ui/places-row.ts", "src/game/passengers.ts", "src/game/town-life.ts", "src/main.ts"], ["fairs"]],
+  // Engine overhauls (spec 2026-11-28-late-game-coin-sinks.md, B).
+  [["src/game/overhauls.ts", "src/game/engines.ts", "src/ui/hud.ts", "src/main.ts"], ["overhauls"]],
   // The touring circus (late-game spec K1).
   [["src/game/circus.ts", "src/game/passengers.ts", "src/game/rewards.ts", "src/game/progress.ts", "src/catalogue/assets/circus-cage.ts", "src/main.ts"], ["circus"]],
   // Time control (late-game spec, Clockmaker CA).
   [["src/game/time-scale.ts", "src/game/game.ts", "src/ui/hud.ts", "src/main.ts"], ["clockmaker"]],
   // Secrets on the map: placed with the land, found by laying track to them, their halts, cards, trips and stickers.
-  [["src/landscape/secrets.ts", "src/catalogue/secret-frame.ts", "src/catalogue/assets/secrets.ts", "src/catalogue/build-parts.ts", "src/game/secrets.ts", "src/ui/secret-card.ts", "src/ui/secret-controls.ts", "src/render/secrets-view.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/stickers.ts", "src/landscape/clearance.ts", "src/track/kits.ts", "src/persist/landscape-data.ts", "src/main.ts", "src/game/interaction.ts"], ["secrets"]],
+  [["src/landscape/secrets.ts", "src/catalogue/secret-frame.ts", "src/catalogue/assets/secrets.ts", "src/catalogue/build-parts.ts", "src/game/secrets.ts", "src/ui/secret-card.ts", "src/ui/secret-controls.ts", "src/render/secrets-view.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/stickers.ts", "src/landscape/clearance.ts", "src/track/kits.ts", "src/persist/landscape-data.ts", "src/main.ts", "src/game/interaction.ts"], ["secrets", "wonders"]],
+  [["src/game/wonders.ts", "src/ui/wonder-card.ts", "src/ui/goals-panel.ts", "src/game/town-life.ts", "src/game/goals.ts", "src/economy/economy.ts", "src/style.css"], ["wonders"]],
   // The radio mast (the user's pick: a powered mast brings a town more riders).
   [["src/game/radio.ts", "src/game/power.ts", "src/game/passengers.ts", "src/main.ts", "src/game/interaction.ts"], ["radio"]],
   // Water transport: the landing, boats, cargo ships, the lighthouse, the ferry, the yards.

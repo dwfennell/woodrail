@@ -29,6 +29,7 @@ import { pointsSetFor } from "./engine-status";
 import { DEPOT_NAMES, freeMapDepot, INDUSTRY_ROLE, movableMapDepot } from "./world";
 import { ruinAt, SITE_NAMES } from "./map-sites";
 import { haltName, secretAt, secretOfPiece } from "./secrets";
+import { WONDERS, wonderTapId } from "./wonders";
 import { signalRoadAt } from "./lineside";
 import { checkYard, flipHint, footprintInYards, hasFootprint, propPhrase, townMessage, inYardMessage, isYardBlock, placedYard, trackInYards, yardMessage, type PlacedYard, type YardBlock, type YardObstacle } from "./depot-footprint";
 import { RoadHand, type RoadDrag, type RoadTill } from "./road-hand";
@@ -160,6 +161,12 @@ export class Interaction {
    * gone: not called on moves (Game mode shows a halt's reach while one is held).
    */
   onHeld: ((type: PieceTypeId | null) => void) | null = null;
+  /** A track piece's card has opened (`selectPiece`): the game adds its own rows (the Royal shed's). */
+  onPieceCard: ((pieceId: number) => void) | null = null;
+  /** The piece whose card is open (−1: none). */
+  get openPieceId(): number {
+    return this.selectedPiece;
+  }
   private selectedPiece = -1;
   /** Picking several pieces (see `selectMore`): which are picked. */
   private pickingNow = false;
@@ -2449,6 +2456,8 @@ export class Interaction {
     const p = this.game.layout.getPiece(id)!;
     const info = pieceInfo(p.type);
     this.hud.showPieceCard(getPieceDef(p.type, false).flippable, isLift(p.type) ? LIFT_NAME : info.name, true, true, true, info.detail);
+    // (The game's own rows on a piece's card: the Royal shed's Bring out, game/royal.ts.)
+    this.onPieceCard?.(id);
     this.keepClearOfCard(() => this.pieceCentre(id));
     if (!this.fixedLabel(id)) this.hintDrag();
   }
@@ -4955,6 +4964,10 @@ export class Interaction {
       if (g.secretsView.holds(h.object)) {
         const site = secretAt(g.landscape, h.point.x, h.point.z);
         if (site) return { kind: "secret", secretId: site.id };
+        // (A wonder on land for sale, in view from the start: its card all the same, by `wonderTapId`.)
+        const far = g.aroundSecretAt(h.point.x, h.point.z);
+        const wonder = far ? WONDERS.findIndex((w) => w.kind === far.kind) : -1;
+        if (wonder >= 0) return { kind: "secret", secretId: wonderTapId(wonder) };
         continue;
       }
       // An old industry's ruin: its stub's (a tap opens its card; it stays put). One on land not yet bought: passed

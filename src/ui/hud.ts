@@ -65,6 +65,10 @@ export interface HudHandlers {
   removeTrain(): void;
   /** The open engine card's Paint (Game mode's paint shop, once a town is a Town): its sheet. */
   paint?(): void;
+  /** Overhaul the open engine (game/overhauls.ts). */
+  overhaul?(): void;
+  /** The Royal Train to its shed (game/royal.ts). */
+  toShed?(): void;
   /** The open engine card's engine renamed (as typed: the sim tidies it). Returns the name it now has. */
   renameEngine(name: string): string;
   /** Show (on a waiting or stuck engine's card): the camera to the train in its way, flashed (see `setBlocker`). */
@@ -422,6 +426,13 @@ export class Hud {
   private engineRemoveBtn!: HTMLButtonElement;
   /** 🎨 Paint, on an engine's card (shown by the game once the paint shop is open: `paintBtn.hidden`). */
   readonly paintBtn = el("button", "chip text paint-engine");
+  /** 👑 To the shed, on the Royal Train's engine card (game/royal.ts: `setRoyalShed`). */
+  readonly toShedBtn = el("button", "chip text to-shed");
+  /** 👑 Bring out, on the Royal shed's card (`showShedRow`). */
+  readonly bringOutBtn = el("button", "chip text bring-out");
+  private bringOutTap: (() => void) | null = null;
+  /** 🔧 Overhaul, on an engine's card (its text and whether it's shown set by the game: `setOverhaul`). */
+  readonly overhaulBtn = el("button", "chip text overhaul");
   private crowdShown = false;
   private readonly wayBtn: HTMLButtonElement;
   /** Continue (see `setContinue`): a row of its own under Go, so both stay a thumb's size at 360 px. */
@@ -836,8 +847,24 @@ export class Hud {
       e.stopPropagation();
       h.paint?.();
     });
+    this.overhaulBtn.type = "button";
+    this.overhaulBtn.hidden = true;
+    this.overhaulBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      h.overhaul?.();
+    });
     controls.append(this.goBtn, this.continueBtn, this.leaveNowBtn, this.wayBtn);
     this.engineCard.appendChild(controls);
+    // (Overhaul on a row of its own: its words are long, and the actions' row is full on a phone.)
+    const overhaulRow = el("div", "engine-overhaul");
+    overhaulRow.append(this.overhaulBtn, this.toShedBtn);
+    this.toShedBtn.type = "button";
+    this.toShedBtn.hidden = true;
+    this.toShedBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      h.toShed?.();
+    });
+    this.engineCard.appendChild(overhaulRow);
     this.engineExtra.hidden = true;
     this.engineCard.appendChild(this.engineExtra);
     this.engineCard.appendChild(engineActions);
@@ -897,7 +924,13 @@ export class Hud {
       e.stopPropagation();
       this.showExplainer("signals");
     });
-    this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
+    this.bringOutBtn.type = "button";
+    this.bringOutBtn.hidden = true;
+    this.bringOutBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.bringOutTap?.();
+    });
+    this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.bringOutBtn, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
     this.root.appendChild(this.pieceCard);
 
     // Depot card: what's on its piles, and how it treats trains.
@@ -2286,6 +2319,43 @@ export class Hud {
     this.continueBtn.hidden = !on;
   }
 
+  /**
+   * The engine card's Overhaul: hidden (`label` ""), its words, and whether a tap would do it (`ready`; otherwise
+   * greyed, `why` its tooltip). Set only when it changes.
+   */
+  setRoyalShed(label: string, ready: boolean, why = ""): void {
+    const b = this.toShedBtn;
+    const key = `${label}|${ready}|${why}`;
+    if (b.dataset.key === key) return;
+    b.dataset.key = key;
+    b.hidden = label === "";
+    b.textContent = label;
+    b.classList.toggle("refused", !ready);
+    b.setAttribute("aria-disabled", String(!ready));
+    b.title = why || "Park the Royal Train in its shed: off the track and its line till you bring it out";
+  }
+
+  /** The Royal shed's row on its piece card: Bring out (`label`, `ready`), or hidden (`label` ""). */
+  showShedRow(label: string, ready: boolean, onTap: () => void): void {
+    this.bringOutBtn.hidden = label === "";
+    this.bringOutBtn.textContent = label;
+    this.bringOutBtn.classList.toggle("refused", !ready);
+    this.bringOutBtn.setAttribute("aria-disabled", String(!ready));
+    this.bringOutTap = ready ? onTap : null;
+  }
+
+  setOverhaul(label: string, ready: boolean, why = ""): void {
+    const b = this.overhaulBtn;
+    const key = `${label}|${ready}|${why}`;
+    if (b.dataset.key === key) return;
+    b.dataset.key = key;
+    b.hidden = label === "";
+    b.textContent = label;
+    b.classList.toggle("refused", !ready);
+    b.setAttribute("aria-disabled", String(!ready));
+    b.title = why || "Overhaul this engine at the engine shed: it stands in the works for a while, then runs better";
+  }
+
   /** Waiting under the crane for a full load (`Economy.waitingToFill`): Leave now shows. */
   setLeaveNow(on: boolean): void {
     if (on === !this.leaveNowBtn.hidden) return;
@@ -2431,6 +2501,7 @@ export class Hud {
     setStatedTitle(this.pieceTitle, title);
     this.pieceDetail.textContent = detail;
     this.pieceDetail.hidden = detail === "";
+    this.bringOutBtn.hidden = true;
     this.pieceDetail.classList.remove("warn");
     this.flipBtn.hidden = !canFlip;
     this.rotateBtn.hidden = !canRotate;

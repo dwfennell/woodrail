@@ -81,6 +81,9 @@ import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pil
 import { TelegraphWires } from "./render/telegraph-wires";
 import { applyCranes, boostOf, Counters, machinesFor, upgradeKey } from "./game/upgrades";
 import { BIG_TOP, bigTopSpot, CIRCUS_FARE, circusTick } from "./game/circus";
+import { FAIR_FARE, FAIR_PROPS, fairSpots, fairsCounting, fairTick, holdFair } from "./game/fairs";
+import { bringOut, grantOld, inShed, royalAt, royalEngine, ROYAL_SHED, shedPiece, toShed, toShedWhy, visitTick } from "./game/royal";
+import { anyInWorks, GRADES, gradeOf, overhaulTick, overhaulView, startOverhaul } from "./game/overhauls";
 import { nextSpeed, slower, speedsOpen } from "./game/time-scale";
 import { attachEngines, detachEngines, tooHeavy } from "./game/engines";
 import { airportLines, Airports, airportsOf, planePose } from "./game/airports";
@@ -106,7 +109,10 @@ import { secretOfStop } from "./game/secrets";
 import { isSecretKit } from "./track";
 import { drawPlaceRows } from "./ui/places-row";
 import { buyTreat, placeRow, placeRowKey, startPlace, stopPlace } from "./game/place-row";
-import { centralWhy, countRider, GRAND_LEVEL, grandRiders, grandRow, grandRowKey, type GrandId, type GrandTile } from "./game/grand";
+import { centralWhy, countRider, earned, GRAND_LEVEL, grandRiders, grandRow, grandRowKey, type GrandId, type GrandTile } from "./game/grand";
+import { WONDERS, wonderAt, wonderSite, wonderTapId, type WonderId } from "./game/wonders";
+import { WonderDay } from "./game/wonder-day";
+import { frameOf, frameToWorld } from "./landscape/secrets";
 import { defaultPick, drawGrandRow } from "./ui/grand-row";
 import { retireStyles } from "./props/storeys";
 import { aOrAn, describe as describeGoods, minus, total, type Bag } from "./economy/goods";
@@ -133,7 +139,7 @@ import { LANDSCAPING, lowerPrice, lowerQuestion, lowerRefusal } from "./game/lan
 import { MAX_TRACKS, planTracks, TRACK_PRICES, TRACK_ROLES, TRACKS_TECH, tracksAfter, type TracksPlan } from "./game/depot-tracks";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { planUpgrade, STATION_UPGRADES, UPGRADE_NAMES, UPGRADE_UNDO_REFUSED, upgradeLand, type StationUpgrade } from "./game/station-upgrade";
-import { propsInRect } from "./props/placement";
+import { checkProp, propsInRect, TrackIndex } from "./props/placement";
 import { hintSeen, loadChainHints, loadMuted, loadTipsOn, markHintSeen, saveChainHints, saveMuted, saveTipsOn } from "./ui/prefs";
 import { SituationTracker, type Situation } from "./game/situation-tips";
 import { PAUSED, PausedTip } from "./game/paused-tip";
@@ -430,6 +436,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       follow: () => interaction.toggleFollow(),
       removeTrain: () => interaction.removeSelectedTrain(),
       renameEngine: (name) => interaction.renameSelectedEngine(name),
+      overhaul: () => overhaulOpen(),
+      toShed: () => royalToShed(),
       paint: () => {
         if (interaction.openEngineCarId !== -1) {
           const id = interaction.openEngineCarId;
@@ -783,6 +791,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   // its piles change, or a piece is picked up or put down: never per frame or per pointer move.
   let chainHintsOn = loadChainHints();
   const chainHints = new ChainHintsView(game.scene);
+  // A wonder's day: its opening scene, played once as its last stage is done (game/wonder-day.ts).
+  const wonderDay = new WonderDay(game);
   const chainsShown = () => mode === "sandbox" && chainHintsOn;
   const placeOfDepot: PlaceOf = (d) => {
     const p = game.layout.getPiece(d.pieceId);
@@ -2032,6 +2042,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         hud.showExplainer(id);
       },
       showGrand: (id) => grand.showSite(id),
+      // A wonder's row: the camera to its site and its card (on land for sale, where its plot is).
+      showWonder: (id) => {
+        const site = wonderSite(game.world, id as WonderId);
+        const plan = game.landscape.secretPlan?.find((p) => p.kind === id && !p.alt);
+        const at = site ? frameToWorld(frameOf(site.piece), 0, 0) : plan ? { x: (plan.px + 0.5) * PLOT_WIDTH, z: (plan.pz + 0.5) * PLOT_DEPTH } : null;
+        if (at) flyTo(at);
+        secrets?.open(site ? site.id : wonderTapId(WONDERS.findIndex((w) => w.id === id)));
+      },
       showGrandIn: (id, townId) => grand.showIn(id, townId),
       tipDone: (id) => {
         if (pausedTip.current()?.id === id) pausedTip.dismiss();
@@ -3278,6 +3296,34 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       audio.chime();
       scheduleSave();
     },
+    layoutChanged: () => onChange(),
+    // A wonder's stage started (coins paid) or done: the News, the chime; its day (the last) flies there (game/wonders.ts).
+    // A built wonder's treats in for the month: its bonus paid (game/wonders.ts `payOrder`).
+    treatsPaid: (_site, coins) => {
+      progress.coins += coins;
+      hud.setCoins(progress.coins);
+      audio.chime();
+      scheduleSave();
+      scheduleSave("progress");
+      cloud?.edited(mode, "progress");
+    },
+    wonderChanged: (site, done) => {
+      const w = wonderAt(site);
+      if (done && w) {
+        const at = frameToWorld(frameOf(site.piece), 0, 0);
+        if (done.last) {
+          note({ kind: "milestone", text: `${w.icon} ${w.day}`, place: at }, 6000, true);
+          // Its day: the scene, once (game/wonder-day.ts); played before (an old save's), just the camera there.
+          if (!wonderDay.play(site)) flyTo(at);
+        } else note({ kind: "milestone", text: `${w.icon} The ${w.name}: ${w.stages[done.stage].name.replace(/^The /, "the ")} built`, place: at }, 4200);
+        audio.chime();
+        checkGoals(true);
+      }
+      scheduleSave();
+      scheduleSave("progress");
+      cloud?.edited(mode, "progress");
+      game.invalidate();
+    },
   });
   function passengersOn(): void {
     peopleClock.clear();
@@ -3412,6 +3458,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     secrets?.tick();
     // The circus (late-game spec K1): a show opens where its train stands at a town, and closes after three months.
     if (mode === "game" && progress.learned.has("circus")) tickCircus();
+    // Town fairs: a month of stalls, a year of its smile, counted on game time (src/game/fairs.ts).
+    if (mode === "game" && fairsCounting(game.world)) tickFairs(sailed);
+    // Engines in the works for an overhaul, counted on game time (src/game/overhauls.ts).
+    if (mode === "game" && anyInWorks(game.world)) tickOverhauls(sailed);
+    // The Royal Train: its shed, and its visits to Cities, on game time (src/game/royal.ts).
+    // (Only once a grand project's on the map: the Royal Train is one's reward. A few pieces and trains looked at.)
+    if (mode === "game" && (game.economy.royalShed || game.economy.grandPlans.size > 0 || game.economy.royalVisits.size > 0)) tickRoyal(sailed);
     // The World's Fair wheel's tickets, each month, and its fair week (src/game/grand.ts).
     if (mode === "game" && game.economy.grandPlans.size > 0) grand.tick();
     // Sparks: a power station's coal may have run out (or come), a train put on or away (src/game/power.ts).
@@ -3508,7 +3561,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       missing: v.missing ? { tech: v.missing.tech } : null,
       hallReady: hall?.state === "build",
     });
-    const hasBuild = !!places && (places.tiles.length > 0 || !!places.plan || !!places.treats);
+    const hasBuild = !!places && (places.tiles.length > 0 || !!places.plan || !!places.treats || !!places.fair);
     const tabs: TownTabView[] = [
       { id: "grow", label: "Grow", ready: false },
       ...(hasBuild ? [{ id: "build" as const, label: "Build", ready: !!places!.tiles.some((t) => t.state === "build") }] : []),
@@ -3626,6 +3679,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         scheduleSave();
         scheduleSave("progress");
       },
+      fair: () => void holdTownFair(town),
       treat: (id) => {
         const r = buyTreat(game.world, townLife, progress, town, level, id);
         const treat = PLACES.find((p) => p.id === id)!;
@@ -3639,6 +3693,66 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         scheduleSave("progress");
       },
     });
+  }
+
+  // ---- town fairs (spec 2026-11-28-late-game-coin-sinks.md, C): src/game/fairs.ts -----------------------------------
+
+  /**
+   * Hold a fair in `town` from its card: its props' models loaded (their footprints find them room), its coins paid,
+   * bunting, a stall and a kiosk put up by its station where they fit, and the toast and News.
+   */
+  async function holdTownFair(town: Town): Promise<void> {
+    try {
+      await Promise.all(FAIR_PROPS.map((a) => game.propLibrary.load(a)));
+    } catch {
+      // (Without their models the fair goes on, its props where a guess at their size fits.)
+    }
+    const level = statusOf(game.world, town.id).level;
+    const station = game.layout.getPiece(game.stations.get(town.id) ?? -1)?.pose ?? town.centre;
+    const ctx = { land: game.landscape, track: new TrackIndex(game.layout), props: game.props, footprint: game.propLibrary.footprint };
+    const held = holdFair(game.world, progress, town, level, () => {
+      const ids: number[] = [];
+      // (Each put up as it's found, so the next is checked against it.)
+      fairSpots(station, (asset, pose) => {
+        const fp = game.propLibrary.footprint(asset) ?? { cx: 0, cz: 0, hw: 24, hd: 24 };
+        const c = checkProp(ctx, fp, pose, "land");
+        if (c.kind !== "clear") return null;
+        ids.push(game.props.add(asset, { ...pose, y: c.y }).id);
+        return c.y;
+      });
+      if (ids.length > 0) game.propsChanged();
+      return ids;
+    });
+    if (!held) return audio.refuse();
+    hud.setCoins(progress.coins);
+    // (Its smile for the year: towns' wants looked at again.)
+    townLife.rewardsChanged();
+    note({ kind: "milestone", text: `🎠 A fair in ${town.name}! Riders there pay ${FAIR_FARE}× for a month, and it keeps a 😊 for the year`, place: { x: town.centre.x, z: town.centre.z } }, 4200, true);
+    audio.chime();
+    checkGoals(false);
+    interaction.redrawDepotCard();
+    scheduleSave();
+    scheduleSave("progress");
+    game.invalidate();
+  }
+
+  /** The fairs' second of game time: one over takes its stalls down, a year up takes its smile (src/game/fairs.ts). */
+  function tickFairs(seconds: number): void {
+    const { closed, yearUp } = fairTick(game.world, seconds, (prop) => {
+      if (!game.props.get(prop)) return;
+      game.props.remove(prop);
+      game.propsChanged();
+    });
+    for (const id of closed) {
+      const t = game.landscape.towns.find((x) => x.id === id);
+      if (t) hud.toast(`The fair in ${t.name} is over. Its 😊 stays for the year`, false, 3600);
+    }
+    if (yearUp.length > 0) townLife.rewardsChanged();
+    if (closed.length > 0 || yearUp.length > 0) {
+      interaction.redrawDepotCard();
+      scheduleSave();
+      game.invalidate();
+    }
   }
 
   // ---- grand projects (spec 2026-11-05-character-and-goals.md): src/game/grand-controller.ts ------------------
@@ -5138,6 +5252,135 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     scheduleSave: (kind) => scheduleSave(kind),
     lazyFailed,
   });
+
+  /** The open engine card's Overhaul, as it stands (game/overhauls.ts): hidden in Sandbox and before Engine shed. */
+  function showOverhaul(): void {
+    const id = interaction.openEngineCarId;
+    if (mode !== "game" || id === -1) return hud.setOverhaul("", false);
+    const v = overhaulView(game.world, progress, id, (game.sim.findCar(id)?.train.cars.some((c) => c.kind === "engine" && c.lever !== 0)) ?? false);
+    if (v.state === "closed" || v.state === "special") return hud.setOverhaul("", false);
+    const why = v.state === "moving" ? "Stop the train first: it goes into the works standing" : v.state === "saving" ? "Research is waiting for coins: it comes first" : v.state === "works" ? `In the works: back ${GRADES[v.grade]?.name ?? "better"} soon` : "";
+    hud.setOverhaul(v.label, v.state === "ready", why);
+  }
+
+  /** Overhaul the open engine: its coins paid, into the works (it stands), the toast. */
+  function overhaulOpen(): void {
+    const id = interaction.openEngineCarId;
+    if (id === -1) return;
+    const moving = game.sim.findCar(id)?.train.cars.some((c) => c.kind === "engine" && c.lever !== 0) ?? false;
+    const v = overhaulView(game.world, progress, id, moving);
+    if (!startOverhaul(game.world, progress, id, moving)) {
+      audio.refuse();
+      return showOverhaul();
+    }
+    hud.setCoins(progress.coins);
+    const next = GRADES[v.grade];
+    hud.toast(`🔧 ${game.sim.nameOf(id) ?? "The engine"} is in the works: back ${next.name} (${next.gives}) in a moment`, true, 4200);
+    audio.tap();
+    showOverhaul();
+    scheduleSave();
+    scheduleSave("progress");
+  }
+
+  // ---- the Royal Train's shed and visits (src/game/royal.ts) ----------------------------------------------------
+
+  /** The open engine card's To the shed: the Royal Train's only, once its shed's given. */
+  function showRoyalShed(): void {
+    const id = interaction.openEngineCarId;
+    if (mode !== "game" || id === -1 || game.sim.lookOf(id) !== "royal" || !game.economy.royalShed) return hud.setRoyalShed("", false);
+    const why = toShedWhy(game.world, id);
+    hud.setRoyalShed("👑 To the shed", why === "", why);
+  }
+
+  /** To the shed: the Royal Train parked off the track and its line, its cards closed, the toast. */
+  function royalToShed(): void {
+    const id = interaction.openEngineCarId;
+    if (id === -1) return;
+    const why = toShedWhy(game.world, id);
+    if (why) {
+      hud.toast(why, false, 3000);
+      return audio.refuse();
+    }
+    const name = game.sim.nameOf(id);
+    toShed(game.world, id);
+    hud.hideCards();
+    interaction.clearSelection();
+    hud.refreshTrayBadges();
+    hud.toast(`👑 ${name || "The Royal Train"} is in the Royal shed. Tap the shed to bring it out`, false, 3600);
+    audio.tap();
+    game.trackChanged();
+    scheduleSave();
+  }
+
+  /** Bring the Royal Train out of its shed: on the shed's road, coupled, on its line again; its card opened. */
+  function royalBringOut(): void {
+    const engine = bringOut(game.world, progress);
+    if (engine === -1) {
+      hud.toast("No room on the shed's road: clear it first", false, 3000);
+      return audio.refuse();
+    }
+    hud.refreshTrayBadges();
+    game.trackChanged();
+    interaction.openEngineCard(engine);
+    hud.toast(`👑 ${game.sim.nameOf(engine) || "The Royal Train"} is out of its shed`, false, 3200);
+    audio.chime();
+    scheduleSave();
+  }
+
+  /** The Royal shed's card: Bring out while the train's inside. */
+  interaction.onPieceCard = (pieceId) => {
+    if (mode !== "game" || game.layout.getPiece(pieceId)?.type !== ROYAL_SHED) return;
+    const inside = inShed(game.world, progress);
+    hud.showShedRow(inside ? "👑 Bring out the Royal Train" : royalEngine(game.world) !== -1 ? "The Royal Train is out" : "", inside, () => royalBringOut());
+  };
+
+  /** The Royal shed's piece last seen (−2: not looked yet): a shed newly laid with the train in it brings it out. */
+  let shedSeen = -2;
+  /** The Royal Train's second of game time: an old save's shed given, a new shed's train out, a City's visit. */
+  function tickRoyal(seconds: number): void {
+    if (!game.economy.royalShed && earned(game.world, "royal-train") && grantOld(game.world, progress, true)) {
+      hud.refreshTrayBadges();
+      hud.toast("👑 The Royal Train has a shed now: it's in your toy box (Industries tab, Stations)", true, 6000);
+      scheduleSave();
+      scheduleSave("progress");
+    }
+    const shed = shedPiece(game.world);
+    if (shed !== shedSeen) {
+      const laid = shedSeen !== -2 && shed !== -1;
+      shedSeen = shed;
+      if (laid && inShed(game.world, progress)) royalBringOut();
+    }
+    const began = visitTick(game.world, seconds, royalAt(game.world), (townId) => statusOf(game.world, townId).level);
+    for (const id of began) {
+      const t = game.landscape.towns.find((x) => x.id === id);
+      if (t) note({ kind: "milestone", text: `👑 A royal visit to ${t.name}! The town keeps a 😊 for a month`, place: { x: t.centre.x, z: t.centre.z } }, 4200);
+    }
+    if (began.length > 0) {
+      townLife.rewardsChanged();
+      scheduleSave();
+    }
+  }
+
+  /** The works' second of game time: an engine out of its overhaul says so (src/game/overhauls.ts). */
+  function tickOverhauls(seconds: number): void {
+    const out = overhaulTick(game.world, seconds);
+    for (const id of out) {
+      const grade = gradeOf(game.world, id);
+      hud.toast(`✨ ${game.sim.nameOf(id) ?? "The engine"} is out of the works: ${GRADES[grade - 1].name}, ${GRADES[grade - 1].gives}`, true, 4200);
+    }
+    if (out.length > 0) {
+      showOverhaul();
+      scheduleSave();
+    }
+  }
+
+  // The engine card's own (src/game/engine-card-controller.ts), and its Overhaul and To the shed.
+  const cardShown = hud.onEngineCardShown;
+  hud.onEngineCardShown = () => {
+    cardShown?.();
+    showOverhaul();
+    showRoyalShed();
+  };
 
   /** The stop whose tools were last scrolled into view on the card ("engine:stop"; see `showRoute`). */
   /** The stop the open card's next mark was last drawn on (its engine): a mark that moves pops, so the player sees it go. */
@@ -6857,6 +7100,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     engineCard.showEngineView();
     engineCard.showSummary();
     engineCard.showRefusals();
+    // (The card's Overhaul as the train stops or starts, coins come and the works finish: a map lookup, the DOM only on change.)
+    showOverhaul();
+    showRoyalShed();
     engineCard.showEmpty();
     let derailed = false;
     for (const t of game.sim.trains()) if (t.derailed) derailed = true;
