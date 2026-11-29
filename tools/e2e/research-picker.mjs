@@ -925,7 +925,8 @@ await select("Car factory");
 t = await ticket();
 check("…the College is a University now: the Car factory opens", t?.state === "ready" && t.buttons.length === 1, JSON.stringify(t));
 const openTag = await nodeTagOf("Car factory");
-check("…and its tag is its price again", openTag && !openTag.school && /220/.test(openTag.text), JSON.stringify(openTag));
+// (Its row's 220 coins, twice over at tier 3: `TIER3_COINS`, spec 2026-11-28-late-game-coin-sinks.md, D.)
+check("…and its tag is its price again", openTag && !openTag.school && /440/.test(openTag.text), JSON.stringify(openTag));
 const hintsAfter = await hints();
 check("…and the board shows every blueprint: more on it, no \"?\" left", hintsAfter.nodes > hintsBefore.nodes && hintsAfter.hints === 0, `${JSON.stringify(hintsBefore)} → ${JSON.stringify(hintsAfter)}`);
 await shot("21c-tech-tree-3-board");

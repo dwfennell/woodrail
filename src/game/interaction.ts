@@ -1,22 +1,18 @@
-import { Box3, DoubleSide, Euler, Group, Matrix4, MeshBasicMaterial, MOUSE, Plane, Raycaster, Shape, ShapeGeometry, Vector2, Vector3, Mesh, type BufferGeometry, type Object3D, type TOUCH } from "three";
-import { loopSignalHold } from "../economy/loop-signal";
+import { Euler, Group, Matrix4, MOUSE, Plane, Raycaster, Vector2, Vector3, Mesh, type Object3D } from "three";
 import { Editor, pieceCentre, poseCentre, poseForCentre, TRAIN_ON_TRACK, type Placement, type RiserAt } from "../editor/editor";
 import { buildCarModel, carVariant, disposeObject } from "../render/train-models";
-import { copyPointerMotion, createPointerMotion, facingAlong, notePointer, type PointerMotion } from "./place-facing";
+import { copyPointerMotion, createPointerMotion, facingAlong, notePointer } from "./place-facing";
 import { dustPuff } from "../render/dust";
 import { settle, shrinkAway, turn, wobbleBack, type Flourish, type PiecePose } from "../render/flourishes";
 import { setRim } from "../render/materials";
 import { endBoardModel, ghostMesh, pieceGeometry, pieceMatrix, type LeverPost, type OutlineTone } from "../render/track-view";
 import { damp } from "../lib/tween";
 import { ADV_OK, advanceCursor, CAR_SPECS, COUPLER_GAP, createAdvance, createWorldSample, cursorWorld, flipCursor, nearestCursor, type CarKind, type CarLook, type Cursor } from "../sim";
-import { BLOCK_MESSAGES, inTunnel, tunnelsOn, hillMessage, levelsAbove, bridgeLevels, CELL, MAX_HEIGHT, hillsOf, nearestCrossing, STYLE_REACH, type Landscape, checkSupport, looseHeight, riserStackAt, type BlockReason } from "../landscape";
-import { METRO_KIT, isSecretKit, SPLICE_POINTS, DRAW_TYPES, connectorRef, createWorldConnector, gapFill, isKit, kitOf, Layout, findLowCrossing, lowCrossings, findSnapAhead, flipSwapsEnds, solveParentPose, findOverlap, findSnap, findSnapAtPoint, findSpliceThatFits, normalizeAngle, straightLength, TRACK_WIDTH, type Ignore, pieceOfRef, type WorldConnector, fitAutoStraight, canStandOnArches, keepTurning, getPieceDef, waitAhead, WAIT_AHEAD, isBridge, isLift, isPlainStraight, isTunnelMouth, LIFT_LENGTH, LIFT_RISE, RISER_HEIGHT, SNAP_CAPTURE_RADIUS, type PieceTypeId, type Pose, type SnapResult, type Splice } from "../track";
+import { BLOCK_MESSAGES, inTunnel, tunnelsOn, hillMessage, levelsAbove, bridgeLevels, CELL, MAX_HEIGHT, hillsOf, nearestCrossing, checkSupport, looseHeight, riserStackAt, type BlockReason } from "../landscape";
+import { METRO_KIT, isSecretKit, SPLICE_POINTS, DRAW_TYPES, connectorRef, gapFill, isKit, kitOf, Layout, findLowCrossing, lowCrossings, findSnapAhead, solveParentPose, findOverlap, findSnap, findSnapAtPoint, findSpliceThatFits, normalizeAngle, straightLength, TRACK_WIDTH, type Ignore, pieceOfRef, type WorldConnector, fitAutoStraight, canStandOnArches, keepTurning, seatBy, getPieceDef, waitAhead, WAIT_AHEAD, isBridge, isLift, isPlainStraight, isTunnelMouth, LIFT_LENGTH, LIFT_RISE, RISER_HEIGHT, SNAP_CAPTURE_RADIUS, type PieceTypeId, type Pose, type SnapResult, type Splice } from "../track";
 import type { Hud, TrayItem } from "../ui/hud";
-import { ONE_WAY_SIGNAL_ITEM, SIGNAL_ITEM, trayKey } from "../ui/tray-catalogue";
-import { markGhost, markSetGhost, placeGhost, placeSetGhost } from "../render/signal-marks-view";
-import { blocksOf, hasRoom, noRoomAt, pathHeading, POST_ROOM, postAt, snapJoint } from "./signal-place";
-import { ROAD_MARGIN, topologyOf, trainLength } from "../economy/sections";
-import { SIGNAL_MODES, type SignalStyle } from "../track";
+import { trayKey } from "../ui/tray-catalogue";
+import { POST_ROOM } from "./signal-place";
 import { pieceInfo } from "../ui/piece-info";
 import { powerOf, RADIO_MAST, WIND_TURBINE } from "./power";
 import { RADIO_RIDERS, townOfMast } from "./radio";
@@ -24,9 +20,8 @@ import { GRAND_STAYS, type SiteMove } from "./grand";
 import { checkProp, inFootprint, propsInRect, PROP_MESSAGES, scaleFootprint, standsAside, TrackIndex, type Footprint, type PropBlock } from "../props/placement";
 import { buildingCells, buildingPose, findBuilding, looksOf, releaseBuilding } from "../props/towns";
 import { streetTown } from "./street-moves";
-import { lotFor, movableBuilding, moveBuilding, townMoveGuard, townMoveMessage, type TownLot, type TownMoveBlock } from "./town-moves";
-import type { Look } from "../render/dressing/buildings";
-import { LAND_MESSAGES, LandEditor, moveScenery, plotSlotOf, removeScenery, restore, sceneryAt, sceneryCells, snapshot, type LandBlock, type Scenery } from "../landscape/edit";
+import { lotFor, movableBuilding, moveBuilding, townMoveGuard, townMoveMessage, type TownLot } from "./town-moves";
+import { LAND_MESSAGES, LandEditor, moveScenery, plotSlotOf, removeScenery, restore, sceneryAt, sceneryCells, snapshot, type Scenery } from "../landscape/edit";
 import { placeOn } from "../props/kinds";
 import type { PropPose } from "../props/store";
 import { FootprintOutline } from "../render/props/outline";
@@ -44,7 +39,8 @@ import { callHome, calledLine, trainsInReach } from "./telegraph";
 import { checkYard, flipHint, footprintInYards, hasFootprint, propPhrase, townMessage, inYardMessage, isYardBlock, placedYard, trackInYards, yardMessage, type PlacedYard, type YardBlock, type YardObstacle } from "./depot-footprint";
 import { RoadHand, type RoadDrag, type RoadTill } from "./road-hand";
 import { DrawHand } from "./draw-hand";
-import { eraseRefusal, sweepLooks, type EraseRefusal } from "./erase";
+import { EraseHand } from "./erase-hand";
+import { SignalHand } from "./signal-hand";
 import { branchesOff } from "./draw-junctions";
 import { deckLiesAlong, deckRoadAt } from "./deck-roads";
 import { pressDraws } from "./draw-press";
@@ -52,9 +48,6 @@ import { trackBlock, trackSupport, type TrackRules } from "./track-rules";
 import { DIG_MESSAGES, DIG_TRAIN, planUnderpass, planUnderpassAhead, UNDER_BRIDGE, type DigPlan } from "./underpass-dig";
 import { planBore, planTunnel, TUNNEL_MESSAGES, type TunnelPlan } from "./tunnel-dig";
 
-/** Said of a signal put on a joint in a tunnel. */
-const SIGNAL_DARK = "Signals need daylight: put it outside the tunnel";
-/** Refused: no room beside the track on either side of the joint (other track there: points, a crossover, a line beside). */
 import { warmDrawing } from "../track/draw-path";
 import { dragMoves, dragSlop } from "./drag-rule";
 import { PinHint, type PinHintState } from "./switch-pin";
@@ -64,385 +57,55 @@ import { cargoDropTarget, putsBack } from "./cargo-drop";
 import { loadHint } from "./chains";
 import { canCarry as carCarries } from "../economy/cargo";
 import { needsWagonText, wagonTag, wagonWords } from "../economy/wagons";
-import { progressOf, YARD_COSTS } from "./yards";
-import { capAt, CARGO, CARGO_KINDS, GOODS_ICON, pilesOf, givesChoice, isStore, RECIPES, STORE_MODES, storeListed, storeModeOf, type CargoKind, type CargoSlot, type DepotState, type StoreMode, type YardBuild, type YardOrder } from "../economy";
+import { YARD_COSTS } from "./yards";
+import { capAt, CARGO, CARGO_KINDS, GOODS_ICON, pilesOf, givesChoice, isStore, RECIPES, storeListed, storeModeOf, type CargoKind, type CargoSlot, type DepotState, type StoreMode } from "../economy";
 import { COARSE_STEP, FINE_STEP, nextCoarse, nextFine, twistHeading } from "./headings";
 import { deckTapWins, fingertipWinner, hiddenByHills, inFrontOfCamera, LEVER_SLACK_PX, leverSlackOnPress, liftTap, liftTapAlong, nearCarWins, nearestKnob, nearestOnScreen, nearLeverWins, pressPins, slackTapThrows, type CarOnScreen, type TapUnder } from "./touch-pick";
 import { LIFT_NAME, liftHeldMessage } from "./lift-notice";
 import { givesBlockText, GIVES_HELP, STORE_HELP, storeStock } from "./warehouse-text";
 import { SHOP_HELP } from "./workshop-text";
 import { industryWikiUrl } from "../ui/wiki-link";
+import {
+  angleDelta,
+  CAR_BODY_MID_MM,
+  coalesced,
+  CROSSING_DROP_REACH,
+  facingArrow,
+  FLOOR_TAP_MS,
+  geometryMiddle,
+  GRAB_MIN_PX,
+  GRAB_PIECE_MM,
+  GROUP_SNAP_ANGLE,
+  GROUP_SNAP_REACH,
+  GUIDE_REACH,
+  HOLD_LIFT,
+  JOIN_REACH,
+  MAX_TILT,
+  mirrors,
+  NO_MOUSE,
+  NO_TOUCH,
+  objectMiddle,
+  PLACE_GRID,
+  PLACE_SLACK_PX,
+  shownInTree,
+  SPLICE_MESSAGES,
+  storeKey,
+  TAP_REACH,
+  TOUCH_LIFT_PX,
+  TOUCH_SLACK_PX,
+  townSlots,
+  TRAIN_DROP_RANGE,
+  trainSpan,
+  turned,
+  visualCentre,
+  whenIdle,
+  yardKey,
+  type HeldCar,
+  type Mode,
+  type PlaceBlock,
+  type Press,
+} from "./interaction-types";
 
-/** Run `f` when the page is idle (soon after, where the browser has no idle callbacks). */
-function whenIdle(f: () => void): void {
-  const idle = (globalThis as { requestIdleCallback?: (f: () => void, o?: { timeout: number }) => number }).requestIdleCallback;
-  if (idle) idle(f, { timeout: 2000 });
-  else setTimeout(f, 50);
-}
-
-/** The middle of a drawn shape, in its own frame (before it's turned to a heading or moved). */
-function geometryMiddle(g: BufferGeometry): Vector3 {
-  if (!g.boundingBox) g.computeBoundingBox();
-  return g.boundingBox!.getCenter(new Vector3());
-}
-
-const middles = new WeakMap<Object3D, Vector3>();
-/** The middle of a ghost (a train, a prop, a load) in its own frame, measured once: it's built at the origin, unturned. */
-function objectMiddle(o: Object3D): Vector3 {
-  let m = middles.get(o);
-  if (!m) {
-    const { position, rotation } = o;
-    const p = position.clone();
-    const r = rotation.clone();
-    position.set(0, 0, 0);
-    rotation.set(0, 0, 0);
-    o.updateMatrixWorld(true);
-    m = new Box3().setFromObject(o).getCenter(new Vector3());
-    position.copy(p);
-    rotation.copy(r);
-    o.updateMatrixWorld(true);
-    middles.set(o, m);
-  }
-  return m;
-}
-
-/** A point `(x, z)` in a shape's own frame, turned to `heading` (as `pieceMatrix` turns it). */
-function turned(x: number, z: number, heading: number): { x: number; z: number } {
-  const c = Math.cos(heading);
-  const s = Math.sin(heading);
-  return { x: x * c - z * s, z: x * s + z * c };
-}
-
-/** Where a piece at `pose` looks to be: the middle of its drawn shape (as `pieceMatrix` places it). */
-function visualCentre(type: PieceTypeId, flipped: boolean, pose: Pose, geometry = pieceGeometry(type, flipped)): { x: number; z: number } {
-  const b = geometryMiddle(geometry);
-  const t = turned(b.x, b.z, pose.heading);
-  return { x: pose.x + t.x, z: pose.z + t.z };
-}
-
-/**
- * On touch, held things float this far (px) straight above the finger so it doesn't hide them: the held thing's centre,
- * the same for every piece and every zoom (QA I5: with the grab point kept, it floated 30–90 px off, by piece and zoom,
- * and every snap took corrections). About a fingertip's height: just clear of the nail. The centre is the middle of
- * the thing as drawn, height and all (a bridge's arches reach down, an engine stands tall): aiming its foot at the
- * lifted point put a tall thing far above it close up, and a bridge under the thumb.
- */
-const TOUCH_LIFT_PX = 56;
-/** A finger this near (mm, on the ground) a guide's marker holds the piece there, not above the finger (see `guideSpots`). */
-const GUIDE_REACH = 130;
-/** A tap on touch takes a car this near it on screen (half a 44 px target): cars are small at the default zoom. */
-const TOUCH_SLACK_PX = 22;
-/** Planning a route: how near (px, a finger; half for a mouse) a tap beside a station or depot's track takes the place. */
-const PLACE_SLACK_PX = 24;
-/** About the middle of a car's body above the rails (mm): where a finger aims at it. */
-const CAR_BODY_MID_MM = 14;
-/** Loose pieces snap to this grid (mm): a quarter of a landscape square, the step between straight lengths. */
-const PLACE_GRID = CELL / 4;
-/** A train dropped this far (mm) beyond half its own length from another's end couples on to it. */
-const JOIN_REACH = 80;
-
-/** Along-track distance from the first car's leading axle to car `index`'s leading axle (see `Sim.addTrain`). */
-function trainSpan(cars: readonly { kind: CarKind }[], index: number): number {
-  let d = 0;
-  for (let i = 0; i < index; i++) {
-    const spec = CAR_SPECS[cars[i].kind];
-    const next = CAR_SPECS[cars[i + 1].kind];
-    d += spec.length - spec.bogieInset + COUPLER_GAP + next.bogieInset;
-  }
-  return d;
-}
-/**
- * Placed track can be picked up when it looks big enough on screen to take hold of: a medium straight (144 mm) at
- * least this many pixels long. Zoomed out further, a press on track pans the view like the floor.
- */
-const GRAB_MIN_PX = 54;
-const GRAB_PIECE_MM = 144;
-/** A press on the ground let go within this (ms) is a tap (a long one counts: a slow phone delays the lift). */
-const FLOOR_TAP_MS = 1200;
-/** How far (mm) a picked group's free end reaches for a free end of other track to click onto, and how far off facing. */
-const GROUP_SNAP_REACH = SNAP_CAPTURE_RADIUS;
-const GROUP_SNAP_ANGLE = (8 * Math.PI) / 180;
-/** A ready piece put down with a tap seats on a free track end this far (mm) from the finger (the end itself is track; was 80). */
-const TAP_REACH = 27;
-/** A clearing sweep looks under the pointer this often along its way (px): a fast sweep doesn't jump a piece. */
-const ERASE_STEP_PX = 8;
-/** …but at most this many looks a move (a raycast each): a far flick on a phone is looked along more sparsely. */
-const ERASE_LOOKS = 24;
-/** At most this many squares of roads and trees a sweep passed over are outlined (each is a line drawn). */
-const ERASE_STAY_MARKS = 48;
-/** How high a held piece floats above where it would land (mm). */
-const HOLD_LIFT = 12;
-/** An OrbitControls touch mapping that does nothing (it falls through to "no gesture"). */
-const NO_TOUCH = -1 as unknown as TOUCH;
-const NO_MOUSE = -1 as unknown as MOUSE;
-const MAX_TILT = (2 * Math.PI) / 180;
-const TRAIN_DROP_RANGE = 70;
-
-/**
- * Why a piece can't go somewhere: the track's own reasons, a mode's rule ("site", with its own message), a depot
- * held over a line where it can't take a straight's place ("splice-fit": no straight there its length; "splice-busy":
- * a train on it; "splice-onto": over other track, not a straight), or no room for a depot's yard beside its track
- * (`YardBlock`: something on the ground there, a hill, or water), or track run into a player's depot's yard ("in-yard").
- */
-type PlaceBlock = BlockReason | YardBlock | "in-yard" | "site" | "splice-fit" | "splice-busy" | "splice-onto" | "dig" | "under-bridge";
-
-/** A crossing prop dropped this near a level crossing's middle (mm) goes onto it (see `styleCrossings`). */
-const CROSSING_DROP_REACH = 2 * STYLE_REACH;
-
-const SPLICE_MESSAGES = {
-  "splice-fit": "Drop it onto a long straight",
-  "splice-busy": "A train is on that straight",
-  "splice-onto": "Drop it onto a straight",
-} as const;
-
-type Press =
-  | { kind: "car"; carId: number }
-  /** A switch's lever or a signal (`road`: which of a signal piece's signals, a gantry's road; else 0). */
-  /** (`slack`: found by a fingertip's slack, this far off it, px; `at`: then, when the press came down.) */
-  | { kind: "lever"; pieceId: number; road?: number; corner?: number; slack?: number; at?: number }
-  /** A stop disc of the route being planned (its index in the route). */
-  | { kind: "route-stop"; index: number }
-  | { kind: "route-insert"; after: number }
-  /** A via point's disc of the route being planned (the piece it's on). */
-  | { kind: "route-via"; pieceId: number }
-  /** A track piece; `deck`: a turntable's deck (a tap turns it; a drag or hold moves the piece, as anywhere on it). */
-  | { kind: "piece"; pieceId: number; deck?: boolean; at?: { x: number; z: number }; tapOnly?: boolean }
-  /** A depot's yard, building or crane (economy depot id). */
-  | { kind: "depot"; depotId: number }
-  /** A log or plank bundle on a pile or wagon. */
-  | { kind: "cargo"; slot: CargoSlot; cargo: CargoKind }
-  /** A placed prop (catalogue model). */
-  | { kind: "prop"; propId: number }
-  /** A road piece the player laid (on square `cell`). */
-  | { kind: "road"; cell: number }
-  /** A signal mark's post (signals spec §4): a tap holds it at red or lets it go, a long press opens its card. */
-  | { kind: "signal"; markId: number }
-  /** A secret site not yet found, in its mist (its id in `Landscape.secrets`): a tap opens its card. */
-  | { kind: "secret"; secretId: number };
-
-/** A car held in the hand: what it is, which way it faces, its lever, and (when picked up) its id and load. */
-type HeldCar = { kind: CarKind; facing: 1 | -1; lever: -1 | 0 | 1; id?: number; look?: CarLook; cargo?: { kind: CargoKind; count: number } };
-
-type Mode =
-  | { kind: "idle" }
-  /**
-   * A signal in the hand (signals spec §4): from the tray (`moving` −1) or picked up (`moving`: its mark). `target`:
-   * the joint end it would go on (−1: none), facing `dir` along the track under the finger (+1: that path's way; 0:
-   * not known yet), `fx`/`fz` where the finger last was on the ground.
-   */
-  | { kind: "drag-signal"; pointerId: number; ghost: Group; target: number; dir: -1 | 0 | 1; fx: number; fz: number; overTray: boolean; moving: number; oneWay: boolean }
-  /**
-   * The Signal tool, a drag along the track (signals spec §4): a signal at each joint passed, a train's length or more
-   * apart (`gap`), facing the way the finger goes (`ats`, each with its ghost). Let go: all put down, one undo step. A
-   * press that hardly moves is a tap (one, on the nearest joint).
-   */
-  | { kind: "signal-run"; pointerId: number; x: number; y: number; moved: boolean; ats: number[]; ghosts: Group[]; gap: number; fx: number; fz: number; oneWay: boolean }
-  /** `add`: Shift was held (a tap picks the piece, along with any already picked). */
-  | {
-      kind: "press";
-      press: Press;
-      pointerId: number;
-      pointerType: string;
-      x: number;
-      y: number;
-      ground: Vector3;
-      add: boolean;
-      /** Drawing, on something near a free end: a drag draws from that end, a tap is a tap on what's there. */
-      draws?: boolean;
-      /**
-       * Drawing, on a line's body (this plain straight): a drag draws a branch off it (a switch goes in), a long press
-       * picks the piece up, a tap is a tap on it.
-       */
-      branch?: number;
-      /** With `branch`: the line's way across, on screen (a unit normal), to tell a finger leaving it (see `branchStrayed`). */
-      across?: [number, number];
-      /** With `branch`: pressed from too far off to take hold of it (it only branches; no hold, no drag). */
-      far?: boolean;
-      /** On touch, a press on something not selected that a long press would pick up (see touch-hold.ts). */
-      hold?: {
-        timer: number;
-        /** The press's timestamp (the events' clock): the hold is decided by when things happened. */
-        t: number;
-        /** When (ms after `t`) the finger first went past the slop, or null. */
-        strayedAt: number | null;
-        /** A train held: it's picked up only once the finger moves (let go, and it's just selected, still running). */
-        armed?: boolean;
-      };
-      /** A press on a switch's lever, finger or mouse: a long press pins it or unpins it (see `armPin`). */
-      pin?: { timer: number; t: number; strayedAt: number | null };
-    }
-  | {
-      /** The picked pieces dragged together, rigidly (with the risers under them). */
-      kind: "drag-group";
-      pointerId: number;
-      /** Where it was taken hold of, at the height of the piece pressed. */
-      grab: Vector3;
-      ids: number[];
-      members: Set<number>;
-      /** Where they were, and the joints to other track parted for the drag (seated again if it's put back). */
-      before: Map<number, Pose>;
-      parted: number[];
-      /** The group's free ends, where they were. */
-      ends: WorldConnector[];
-      /** How far it has moved (snapped). */
-      dx: number;
-      dz: number;
-      snapped: boolean;
-      blocked: PlaceBlock | null;
-      /** The last move drawn (skip a pointer move that lands on the same spot). */
-      key: string;
-    }
-  | {
-      kind: "drag-piece";
-      pointerId: number;
-      type: PieceTypeId;
-      /** As drawn and placed: may be mirrored from `heldFlipped` while snapped, to fit the connector it meets. */
-      flipped: boolean;
-      /** Mirrored or not, as the player chose. */
-      heldFlipped: boolean;
-      heading: number;
-      /** Existing piece being moved, or -1 for a new piece from the tray. */
-      pieceId: number;
-      /** The tray item a new piece came from (it stays ready for the next, once placed). */
-      tray?: TrayItem;
-      /** Put down with a tap (not held): it seats on a free end this far (mm) from the finger. */
-      tapReach?: number;
-      /** The auto straight: held as a long straight, it takes the length that meets a free end along its line. */
-      auto?: boolean;
-      /** Seated where it can't go, but turned or flipped it would: says so ("Turn it to fit"), not why it can't. */
-      hint?: string | null;
-      /** The auto straight meets an end two pieces off: the gap this one leaves (shown amber, its far end marked). */
-      gap?: number;
-      from: { pose: Pose; y: number } | null;
-      offset: { x: number; z: number };
-      ghost: Mesh;
-      snap: SnapResult;
-      pose: Pose;
-      /** Base height for a loose (unsnapped) drop: high enough to rest on what's under its ends. */
-      looseY: number;
-      /** A depot held over a line: the straights it would take the place of (it's snapped where they are), or null. */
-      covers: readonly number[] | null;
-      /** Straights put down with it beside it, in the rest of a longer straight it takes half of (a 108 kit on a 216). */
-      rest: readonly Placement[] | null;
-      /**
-       * A depot picked up from inline (joined at both ends to plain track): the ends it was joined to, from its first
-       * end's to its second's, so straights can close the gap it leaves when it goes elsewhere. Else null or absent.
-       */
-      leaves?: readonly [number, number] | null;
-      blocked: PlaceBlock | null;
-      /** Risers to put under the piece's ends that are in the air (added with it). */
-      risers: RiserAt[];
-      overTray: boolean;
-      /** Where the held piece is heading (snapped or loose, plus the lift)… */
-      goal: PiecePose;
-      /** …and where it's drawn: it trails the goal slightly, for weight. */
-      shown: PiecePose & { scale: number; tiltX: number; tiltZ: number };
-      /** True until the piece has been drawn once (new pieces appear in place rather than flying in). */
-      fresh: boolean;
-    }
-  | {
-      kind: "drag-cargo";
-      pointerId: number;
-      from: CargoSlot;
-      cargo: CargoKind;
-      ghost: Group;
-      overTray: boolean;
-    }
-  | {
-      kind: "drag-prop";
-      pointerId: number;
-      asset: string;
-      /** Carried (clicked in the tray, see `carriedThing`): why it can't go isn't said as the mouse passes, only on a click. */
-      quiet?: boolean;
-      /** Prop being moved, or −1 for a new one from the tray. */
-      propId: number;
-      /** Where a moved prop stood (to put it back). */
-      from: PropPose | null;
-      heading: number;
-      /** From the grab point to the prop's origin, so it doesn't jump under the finger. */
-      offset: { x: number; z: number };
-      ghost: Group;
-      pose: PropPose;
-      blocked: PropBlock | null;
-      overTray: boolean;
-      /** The track, sampled once for the drag (it doesn't change meanwhile). */
-      track: TrackIndex;
-      /**
-       * Game mode, a town's house being moved about its town: it snaps to its town's lots (see town-moves.ts). Its
-       * building, its town look, the lot under the hand (worked out again only when the square under it changes).
-       */
-      town?: { building: number; look: Look; editor: LandEditor; cell: number; start: number; lot: TownLot | TownMoveBlock | null; preview: number; told: Set<string> };
-      /** Game mode, a grand project's site being moved (`siteMove`): its whole footprint and its city's rule. */
-      site?: SiteMove;
-    }
-  | { kind: "drag-road"; pointerId: number; drag: RoadDrag; overTray: boolean }
-  /** Drawing a line of track (the Draw chip on): see `DrawHand`. */
-  | { kind: "draw-track"; pointerId: number }
-  /**
-   * Clearing (the Clear chip on): a tap or a sweep marks what it passes over, taken away when the finger's lifted (see
-   * `commitErase`). Where the pointer last was, what's marked, and why what it passed over stays (said once, on lift).
-   */
-  | { kind: "erase"; pointerId: number; x: number; y: number; pieces: Set<number>; props: Set<number>; signals: Set<number>; told: Map<EraseRefusal, string>; stays: Set<number> }
-  | {
-      kind: "drag-scenery";
-      pointerId: number;
-      scenery: Scenery;
-      /** The square it was taken hold of by. */
-      grab: { col: number; row: number };
-      /** How far it would move, in squares. */
-      dc: number;
-      dr: number;
-      blocked: LandBlock | null;
-      editor: LandEditor;
-    }
-  | {
-      kind: "drag-train";
-      pointerId: number;
-      cars: HeldCar[];
-      /** Where it came from, to put it back if the drop misses the track. */
-      origin: Cursor | null;
-      ghost: Group;
-      target: Cursor | null;
-      overTray: boolean;
-      /** The pointer's recent motion: the train faces the way it's been going along the track (`place-facing.ts`). */
-      motion: PointerMotion;
-      /**
-       * The way (world heading) the held train's leading end goes, once the pointer has said (`motion`); followed
-       * along the track as the train is moved. Null till then: it goes the way the view looks, as before.
-       */
-      facing: number | null;
-    };
-
-/**
- * A flat arrow lying on the track, pointing +x (its tip 22 mm out): which way a held train will go. Its own geometry
- * and material, freed with the ghost (`disposeObject`).
- */
-function facingArrow(): Mesh {
-  const s = new Shape();
-  s.moveTo(22, 0);
-  s.lineTo(0, 18);
-  s.lineTo(0, 8);
-  s.lineTo(-12, 8);
-  s.lineTo(-12, -8);
-  s.lineTo(0, -8);
-  s.lineTo(0, -18);
-  s.closePath();
-  const geometry = new ShapeGeometry(s);
-  geometry.rotateX(-Math.PI / 2);
-  const mesh = new Mesh(geometry, new MeshBasicMaterial({ color: "#fff6e0", transparent: true, opacity: 0.9, depthWrite: false, side: DoubleSide }));
-  mesh.userData.ownsMaterial = true;
-  mesh.renderOrder = 2;
-  mesh.name = "facing-arrow";
-  return mesh;
-}
-
-/** Signed shortest turn from angle a to angle b. */
-function angleDelta(a: number, b: number): number {
-  let d = (b - a) % (Math.PI * 2);
-  if (d > Math.PI) d -= Math.PI * 2;
-  if (d < -Math.PI) d += Math.PI * 2;
-  return d;
-}
 
 /** Pointer, touch and keyboard input: the object under the pointer decides what a gesture does. */
 export class Interaction {
@@ -561,11 +224,8 @@ export class Interaction {
   private erasing = false;
   /** Called when clearing is switched on or off (Esc, Draw, a piece taken from the tray). */
   onErasing: ((on: boolean) => void) | null = null;
-  /** Round the props a sweep has marked (red), one each, made as needed. */
-  private readonly eraseOutlines: FootprintOutline[] = [];
-  /** Round the squares of roads and trees a sweep passed over, which stay (faint). */
-  private readonly eraseStayOutlines: FootprintOutline[] = [];
-  private eraseStaysShown = 0;
+  private readonly eraseHand: EraseHand;
+  private readonly signals: SignalHand;
   /** A new ghost joined the line being drawn. */
   onDrawGrow: (() => void) | null = null;
   /** A drawn line's piece went down (`i` from the line's start). */
@@ -587,6 +247,45 @@ export class Interaction {
     game.postObstacle = (x, z) => this.postObstacle(x, z);
     game.scene.add(this.propOutline.line, this.squareOutline.line, this.sceneryOutline.line);
     this.roads = new RoadHand(game, hud, editor, () => this.onRefused?.(), () => this.onPlaced?.(false), () => !this.propsEditable);
+    this.signals = new SignalHand({
+      game,
+      hud,
+      editor,
+      modeKind: () => this.mode.kind,
+      setIdle: () => {
+        this.mode = { kind: "idle" };
+      },
+      setLastPointer: (x, y) => {
+        this.lastX = x;
+        this.lastY = y;
+      },
+      isTouch: () => this.lastPointerWasTouch,
+      groundAt: (x, y) => this.groundAt(x, y),
+      cameraHeading: () => this.cameraHeading(),
+      armNone: () => this.arm(null),
+      clearSelection: () => this.clearSelection(),
+      toggleFollow: () => this.toggleFollow(),
+      onPickup: () => this.onPickup?.(),
+      onSwitched: () => this.onSwitched?.(),
+      onArmed: (item) => this.onArmed?.(item),
+    });
+    this.eraseHand = new EraseHand({
+      game,
+      hud,
+      roads: this.roads,
+      editor,
+      isTouch: () => this.lastPointerWasTouch,
+      isDraggingSignal: () => this.mode.kind === "drag-signal",
+      markAt: (x, y, touch) => this.signals.markAt(x, y, touch),
+      pickExact: (x, y) => this.pickExact(x, y),
+      squareAt: (x, y) => this.squareAt(x, y),
+      fixedLabel: (id) => this.fixedLabel(id),
+      townHouse: (id) => this.townHouse(id),
+      grandSite: (id) => this.grandSite(id),
+      withRisers: (ids) => this.withRisers(ids),
+      liftHeld: (id) => this.liftHeld(id),
+      removeProps: (ids) => this.removeProps(ids),
+    });
     this.draw = new DrawHand(game, editor, {
       placement: (type, flipped, pose, y, ignore) => this.placement(type, flipped, pose, y, ignore ?? -1, false),
       occupied: (id) => this.game.sim.pieceOccupied(id),
@@ -695,530 +394,37 @@ export class Interaction {
   // ---- signal marks (signals spec §4) ------------------------------------------------------------------------
 
   /** The signal mark whose card is open (its blocks tinted), or −1. */
-  selectedMark = -1;
-  /** The Signal tool: tapped in the tray, each tap on the track puts a signal on the nearest joint, till tapped again. */
-  private signalReady = false;
-  private signalHinted = false;
+  get selectedMark(): number {
+    return this.signals.selectedMark;
+  }
+  set selectedMark(id: number) {
+    this.signals.selectedMark = id;
+  }
   /** How long (ms) each pointer move placing a signal took (its snap and its tint), latest last: for the e2e. */
-  readonly signalMoveMs: number[] = [];
-
-  /**
-   * A signal in the hand: a new one from the tray (`moving` −1), or a placed one picked up (its mark's id), with its set
-   * partner (the one facing the other way on its joint): both picked up, both shown in the ghost.
-   */
-  private signalDrag(pointerId: number, moving: number, oneWay = false): Extract<Mode, { kind: "drag-signal" }> {
-    const ghost = markSetGhost(this.game.mats);
-    ghost.visible = false;
-    this.game.scene.add(ghost);
-    if (moving !== -1) {
-      const partner = this.game.layout.signalPartner(moving);
-      this.game.marksView.hidden = partner ? [moving, partner.id] : [moving];
-      this.onPickup?.();
-    }
-    this.game.controls.enabled = false;
-    return { kind: "drag-signal", pointerId, ghost, target: -1, dir: 0, fx: NaN, fz: NaN, overTray: moving === -1, moving, oneWay };
+  get signalMoveMs(): number[] {
+    return this.signals.signalMoveMs;
   }
-
-  /**
-   * A signal in the hand, moved: onto the nearer joint of the track under the finger (lifted above it on touch),
-   * facing the way the finger last went along the track (at first: away from the camera), its blocks tinted. Cheap: the
-   * nearest track and a cached tint (built again only for another joint). Each move's time is kept (`signalMoveMs`).
-   */
-  private updateSignalDrag(m: Extract<Mode, { kind: "drag-signal" }>, x: number, y: number): void {
-    const t0 = performance.now();
-    const g = this.game;
-    const layout = g.layout;
-    this.lastX = x;
-    this.lastY = y;
-    m.overTray = this.hud.isOverTray(x, y);
-    const r = g.canvas.getBoundingClientRect();
-    const trayTop = this.hud.tray.getBoundingClientRect().top - r.top;
-    g.director.setEdgePointer(m.overTray ? null : { x: x - r.left, y: y - r.top, touch: this.lastPointerWasTouch, bottom: trayTop, waitForExit: true });
-    const ground = m.overTray ? null : this.groundAt(x, this.lastPointerWasTouch ? y - TOUCH_LIFT_PX : y);
-    let target = -1;
-    this.signalCramped = -1;
-    if (ground) {
-      const near = nearestCursor(layout, ground.x, ground.z, TRAIN_DROP_RANGE, this.cameraHeading());
-      if (near) {
-        const h = pathHeading(layout, near.cursor);
-        // (Which way the finger goes along the track: by its moves of 4 mm or more.)
-        if (!Number.isNaN(m.fx)) {
-          const along = (ground.x - m.fx) * Math.cos(h) + (ground.z - m.fz) * Math.sin(h);
-          if (Math.abs(along) >= 4) m.dir = along > 0 ? 1 : -1;
-        }
-        if (m.dir === 0) m.dir = Math.cos(h - this.cameraHeading()) >= 0 ? 1 : -1;
-        // (A new one goes where none faces that way; a placed one with its set, where both fit: `signalSetAt`. Each where
-        // its post has room beside the track (`hasRoom`): no room at the nearer joint, the piece's other one.)
-        const fits = (at: number) => (m.moving === -1 ? !layout.signalAt(at) : this.setFits(m.moving, at)) && hasRoom(layout, at);
-        target = snapJoint(layout, near.cursor, m.dir);
-        this.signalCramped = target !== -1 && !hasRoom(layout, target) ? target : -1;
-        if (target !== -1 && !fits(target)) target = snapJoint(layout, near.cursor, m.dir, fits);
-        // (Not in a tunnel: it couldn't be seen or tapped there.)
-        this.signalDark = target !== -1 && this.jointInTunnel(target);
-        if (this.signalDark) target = -1;
-      }
-      if (Number.isNaN(m.fx) || Math.hypot(ground.x - m.fx, ground.z - m.fz) >= 4) {
-        m.fx = ground.x;
-        m.fz = ground.z;
-      }
-    }
-    if (target !== m.target || m.ghost.visible !== (target !== -1)) {
-      m.target = target;
-      m.ghost.visible = target !== -1;
-      if (target !== -1) {
-        // (Both posts, as the drop will put them: a new pair where the other way's free, a set with its partner. A new
-        // one-way signal: its one post, facing the way the finger goes, the arrow on the track saying so.)
-        const both = m.moving === -1 ? !m.oneWay && this.pairOf(target).length > 1 : !!layout.signalPartner(m.moving);
-        placeSetGhost(m.ghost, layout, target, both);
-        this.showTint(target, m.moving);
-      } else g.blockTint.hide();
-      g.invalidate();
-    }
-    this.signalMoveMs.push(performance.now() - t0);
-    if (this.signalMoveMs.length > 400) this.signalMoveMs.shift();
-  }
-
-  /** Tint the blocks a signal at `at` would guard and end (`ignore`: a mark being moved, not counted). */
-  private showTint(at: number, ignore = -1): void {
-    const layout = this.game.layout;
-    const key = `${at}:${ignore}:${layout.revision}:${layout.signalsVersion}`;
-    this.game.blockTint.show(layout, key, () => blocksOf(layout, at, ignore));
-    this.game.invalidate();
-  }
-
-  /** The red signal an open engine card's train waits at (its joint end), whose block is tinted; −1: none. */
-  private waitTintAt = -1;
-
-  /**
-   * An open engine card's train stands at a red signal (`at`: its joint end; −1: it doesn't now): the line that signal
-   * guards is tinted while the card is open, so the player sees what it waits for (signals audit U3). Called as the
-   * card updates; does something only on a change. Not over a signal being placed or a signal's own card.
-   */
-  setWaitTint(at: number): void {
-    if (at === this.waitTintAt) return;
-    const g = this.game;
-    const free = this.selectedMark === -1 && this.mode.kind !== "drag-signal" && this.mode.kind !== "signal-run";
-    this.waitTintAt = at;
-    if (!free) return;
-    if (at === -1) {
-      if (g.blockTint.hide()) g.invalidate();
-    } else this.showTint(at);
-  }
-
-  /** Signal (the card of a train at a red): the camera glides to the signal it waits at; its line stays tinted. */
-  showWaitSignal(at: number): void {
-    const g = this.game;
-    const j = postAt(g.layout, at);
-    if (!j) return;
-    if (g.following !== -1) this.toggleFollow();
-    g.director.glideTo(g.controls.target.clone().set(j.x, j.y, j.z), 700, { duration: 0.6, inRoom: true });
-    this.showTint(at);
-  }
-
-  /** The signal in the hand put away: its ghost and tint gone, a picked-up one shown again where it was. */
-  private letGoSignal(m: Extract<Mode, { kind: "drag-signal" }>): void {
-    const g = this.game;
-    g.director.setEdgePointer(null);
-    g.scene.remove(m.ghost);
-    disposeObject(m.ghost);
-    g.marksView.hidden = [];
-    g.blockTint.hide();
-    g.invalidate();
-  }
-
-  /** A signal let go: on its joint (a new one, or moved there), a toast offering to turn it round; else why not, or back in the box. */
-  private dropSignal(m: Extract<Mode, { kind: "drag-signal" }>): void {
-    this.letGoSignal(m);
-    this.mode = { kind: "idle" };
-    this.game.controls.enabled = true;
-    const ed = this.editor();
-    if (m.target === -1) {
-      // (A placed one taken back to the tray: taken away.)
-      if (m.overTray && m.moving !== -1) {
-        ed.removeSignalSet(m.moving);
-        this.hud.toast("Back in the box");
-      } else if (!m.overTray) this.hud.toast(this.signalDark ? SIGNAL_DARK : this.signalCramped !== -1 ? noRoomAt(this.game.layout, this.signalCramped) : "Drop it onto the track");
-      return;
-    }
-    let id = m.moving;
-    if (id === -1) {
-      // (A new one-way signal: alone, facing the way the finger went; the toast turns it round, as a moved one's does.)
-      if (m.oneWay) {
-        id = ed.addSignals([m.target])[0] ?? -1;
-        if (id !== -1) this.offerTurn(id, "One-way signal placed. Tap here to turn it round");
-        return;
-      }
-      // (A new one: a pair, one each way on the joint (the user: lights "on both sides of the track"), as one undo step.)
-      const ids = ed.addSignals(this.pairOf(m.target));
-      id = ids[0] ?? -1;
-      if (id === -1) return;
-      this.hud.toast(ids.length > 1 ? "Signals placed, one each way" : "Signal placed", false, 2400);
-      return;
-    }
-    if (this.game.layout.getSignal(id)?.at !== m.target) ed.moveSignal(id, m.target);
-    // (A set moved together: one each way, nothing to turn round.)
-    if (this.game.layout.signalPartner(id)) {
-      this.hud.toast("Signals moved, both together", false, 2400);
-      return;
-    }
-    this.offerTurn(id, "Signal moved. Tap here to turn it round");
-  }
-
-  /** The flip chip: the finger was busy while it was held, so it's offered now, on a toast a tap turns it round with. */
-  private offerTurn(id: number, text: string): void {
-    this.hud.toast(text, false, 3600, () => {
-      if (!this.game.layout.getSignal(id)) return;
-      const cramped = this.turnRoomless(id);
-      if (cramped) this.hud.refuse(cramped);
-      else if (!this.editor().turnSignal(id)) this.hud.toast("A signal faces that way here already");
-    });
-  }
-
-  /** A joint end and its other end (one signal each way), each only if no signal faces that way there yet and its post has room. */
-  private pairOf(at: number): number[] {
-    const layout = this.game.layout;
-    const other = layout.joinedConnector(at);
-    return [at, other].filter((a) => a !== -1 && !layout.signalAt(a) && hasRoom(layout, a));
-  }
-
-  /** Would signal `id` turned round have no room for its post on the joint's other end? What to say if so, else null. */
-  private turnRoomless(id: number): string | null {
-    const L = this.game.layout;
-    const m = L.getSignal(id);
-    const other = m ? L.joinedConnector(m.at) : -1;
-    return other !== -1 && !L.signalAt(other) && !hasRoom(L, other) ? noRoomAt(L, other) : null;
-  }
-
-  /** Can a placed signal's set go on joint end `at` (`signalSetAt`), each post with room beside the track? */
-  private setFits(id: number, at: number): boolean {
-    const set = this.editor().signalSetAt(id, at);
-    return !!set && set.ats.every((a) => hasRoom(this.game.layout, a));
-  }
-
-  /** The Signal tool on (tapped in the tray: `oneWay`, the One way's: each signal alone) or off. */
-  private readySignal(on: boolean, oneWay = false): void {
-    if (!on) {
-      if (this.signalReady) {
-        this.signalReady = false;
-        this.onArmed?.(null);
-      }
-      return;
-    }
-    this.arm(null);
-    this.clearSelection();
-    this.hud.hideCards();
-    this.signalReady = true;
-    this.signalOneWay = oneWay;
-    this.onArmed?.(oneWay ? ONE_WAY_SIGNAL_ITEM : SIGNAL_ITEM);
-    if (oneWay && !this.oneWayHinted) {
-      this.oneWayHinted = true;
-      this.hud.toast("Draw along the track: signals face the way you draw · tap One way again to stop", false, 3600);
-    } else if (!oneWay && !this.signalHinted) {
-      this.signalHinted = true;
-      this.hud.toast("Tap the track to put a signal there · tap Signal again to stop", false, 3200);
-    }
-  }
-
-  /** The Signal tool puts down one-way signals (the One way tapped in the tray), not pairs. */
-  private signalOneWay = false;
-  private oneWayHinted = false;
-
   /** Is the Signal tool on? */
   get signalToolOn(): boolean {
-    return this.signalReady;
+    return this.signals.signalReady;
   }
-
-  /** The last signal held over a joint was there in a tunnel (and so refused). */
-  private signalDark = false;
-  /** The last joint a signal was held over had no room beside the track (and nowhere near did either). */
-  private signalCramped = -1;
-  private readonly jointScratch = createWorldConnector();
-  /** Is this end of track (a joint) in a tunnel? Signals can't go there. */
-  private jointInTunnel(ref: number): boolean {
-    if (!tunnelsOn()) return false;
-    const w = this.game.layout.worldConnector(ref, this.jointScratch);
-    return inTunnel(this.game.landscape, w.x, w.z, w.y);
+  setWaitTint(at: number): void {
+    this.signals.setWaitTint(at);
   }
-
-  /**
-   * With the Signal tool: a pair on the joint nearest a tap on the track, one each way (or the one way still free). The
-   * One way's: one alone, facing away from the camera (or the way still free), offered turned round on its toast.
-   */
-  private placeSignalAt(x: number, y: number): void {
-    const layout = this.game.layout;
-    const ground = this.groundAt(x, y);
-    const near = ground ? nearestCursor(layout, ground.x, ground.z, TRAIN_DROP_RANGE, this.cameraHeading()) : null;
-    if (!near) {
-      this.hud.toast("Tap the track to put a signal there");
-      return;
-    }
-    const dir = Math.cos(pathHeading(layout, near.cursor) - this.cameraHeading()) >= 0 ? 1 : -1;
-    // (The nearer joint where a signal's post has room, else the piece's other one.)
-    const room = (a: number) => hasRoom(layout, a);
-    let at = snapJoint(layout, near.cursor, dir, room);
-    const nearer = snapJoint(layout, near.cursor, dir);
-    if (at === -1 && nearer !== -1) {
-      this.hud.refuse(noRoomAt(layout, nearer));
-      return;
-    }
-    // (One there facing that way already: the other way, if that's free.)
-    if (at !== -1 && layout.signalAt(at)) at = layout.signalAt(layout.joinedConnector(at)) ? -1 : layout.joinedConnector(at);
-    if (at === -1) {
-      this.hud.toast("There's a signal there already");
-      return;
-    }
-    if (this.pairOf(at).length === 0) {
-      this.hud.refuse(noRoomAt(layout, at));
-      return;
-    }
-    if (this.jointInTunnel(at)) {
-      this.hud.refuse(SIGNAL_DARK);
-      return;
-    }
-    if (this.signalOneWay) {
-      if (!hasRoom(layout, at)) {
-        this.hud.refuse(noRoomAt(layout, at));
-        return;
-      }
-      const id = this.editor().addSignals([at])[0] ?? -1;
-      if (id !== -1) this.offerTurn(id, "One-way signal placed. Tap here to turn it round");
-    } else this.editor().addSignals(this.pairOf(at));
-    this.game.invalidate();
+  showWaitSignal(at: number): void {
+    this.signals.showWaitSignal(at);
   }
-
-  /** Is there track under a screen point (within a train's drop range)? */
-  private onTrackAt(x: number, y: number): boolean {
-    const ground = this.groundAt(x, y);
-    return !!ground && !!nearestCursor(this.game.layout, ground.x, ground.z, TRAIN_DROP_RANGE, this.cameraHeading());
-  }
-
-  /** The longest train on the map's length, and room to spare (a three-car train's with none): a run's signals' gap. */
-  private trainGap(): number {
-    const g = this.game;
-    let len = 0;
-    for (const t of g.sim.trains()) if (!t.derailed) len = Math.max(len, trainLength(t));
-    if (len === 0) len = CAR_SPECS.engine.length + 2 * CAR_SPECS.timber.length + 2 * COUPLER_GAP;
-    return len + 2 * 6;
-  }
-
-  /** The Signal tool's drag along the track: a ghost at each joint passed a gap or more past the last. */
-  private runSignals(m: Extract<Mode, { kind: "signal-run" }>, x: number, y: number): void {
-    const g = this.game;
-    const layout = g.layout;
-    if (!m.moved && Math.hypot(x - m.x, y - m.y) < dragSlop("touch")) return;
-    m.moved = true;
-    const ground = this.groundAt(x, y);
-    if (!ground) return;
-    const near = nearestCursor(layout, ground.x, ground.z, TRAIN_DROP_RANGE, this.cameraHeading());
-    if (!near) return;
-    if (Number.isNaN(m.fx)) {
-      m.fx = ground.x;
-      m.fz = ground.z;
-      return;
-    }
-    const h = pathHeading(layout, near.cursor);
-    const along = (ground.x - m.fx) * Math.cos(h) + (ground.z - m.fz) * Math.sin(h);
-    if (Math.abs(along) < 4) return;
-    m.fx = ground.x;
-    m.fz = ground.z;
-    const at = snapJoint(layout, near.cursor, along > 0 ? 1 : -1, (a) => hasRoom(layout, a));
-    if (at === -1 || m.ats.includes(at) || m.ats.includes(layout.joinedConnector(at)) || layout.signalAt(at)) return;
-    const j = postAt(layout, at);
-    if (!j) return;
-    // (The finger nearer this joint than the gap from the last one put down: not yet.)
-    if (Math.hypot(ground.x - j.x, ground.z - j.z) > 40) return;
-    const last = m.ats.length > 0 ? postAt(layout, m.ats[m.ats.length - 1]) : null;
-    if (last && Math.hypot(last.x - j.x, last.z - j.z) < m.gap) return;
-    m.ats.push(at);
-    // (Both posts of the pair each joint gets, the other only where that way's free. One way: the one, facing the way drawn.)
-    const ghost = markSetGhost(g.mats);
-    placeSetGhost(ghost, layout, at, !m.oneWay && this.pairOf(at).length > 1);
-    g.scene.add(ghost);
-    m.ghosts.push(ghost);
-    g.invalidate();
-  }
-
-  private clearRun(m: Extract<Mode, { kind: "signal-run" }>): void {
-    for (const gh of m.ghosts) {
-      this.game.scene.remove(gh);
-      disposeObject(gh);
-    }
-    m.ghosts = [];
-    this.game.invalidate();
-  }
-
-  /**
-   * The Signal tool's drag let go: its signals put down, a pair at each joint (the One way's: one, facing the way it was
-   * drawn), one undo step; hardly moved, a tap: as `placeSignalAt`.
-   */
-  private endSignalRun(m: Extract<Mode, { kind: "signal-run" }>, x: number, y: number): void {
-    this.clearRun(m);
-    this.mode = { kind: "idle" };
-    this.game.controls.enabled = true;
-    if (!m.moved) {
-      this.placeSignalAt(x, y);
-      return;
-    }
-    const ats = m.ats.filter((at) => !this.jointInTunnel(at));
-    if (ats.length < m.ats.length) this.hud.toast(SIGNAL_DARK);
-    if (ats.length > 0) this.editor().addSignals(m.oneWay ? ats : ats.flatMap((at) => this.pairOf(at)));
-  }
-
-  /** The signal mark whose post is under a screen point (CSS px), with a fingertip's slack on touch; −1: none. */
-  private markAt(x: number, y: number, touch: boolean): number {
-    const g = this.game;
-    const r = g.canvas.getBoundingClientRect();
-    return g.marksView.pick(x - r.left, y - r.top, g.camera, r.width, r.height, touch ? 20 : 8);
-  }
-
-  /**
-   * A tap on a signal opens its card, as a tap on any piece does (signals audit U5: a tap used to hold it at red, and its
-   * card, with its modes and Remove, took a long press nobody found: "no way to remove signals"). Holding it at red is
-   * the card's Always red.
-   */
-  private tapMark(id: number): void {
-    if (!this.game.layout.getSignal(id)) return;
-    this.selectMark(id);
-    this.game.invalidate();
-  }
-
-  /** Open a signal's card, its blocks tinted. */
   selectMark(id: number): void {
-    if (!this.game.layout.getSignal(id)) return;
-    this.clearSelection();
-    this.selectedMark = id;
-    this.showMarkCard();
+    this.signals.selectMark(id);
   }
-
-  /** The styles a signal cycles through on its card, and their names. */
-  private static readonly STYLES: readonly SignalStyle[] = ["plain", "semaphore", "colour-light"];
-  private static readonly STYLE_NAMES: Record<SignalStyle, string> = { plain: "Lamps", semaphore: "Semaphore", "colour-light": "Colour light" };
-  /** A signal's modes on its card, in `SIGNAL_MODES`' order. */
-  private static readonly MODES: readonly { label: string; title: string; lamps: readonly ("red" | "green")[] }[] = [
-    { label: "Auto", title: "Red while a train is on the line ahead, else green", lamps: ["red", "green"] },
-    { label: "Always red", title: "Stop every train here", lamps: ["red"] },
-    { label: "Always green", title: "Let trains past whatever is ahead. They still keep their distance and never bump", lamps: ["green"] },
-  ];
-
-  /** The open signal's card: guards which way, its mode (Auto, Always red, Always green), Turn round, Style, Remove; and if it's too short to wait at. */
-  private showMarkCard(): void {
-    const g = this.game;
-    const id = this.selectedMark;
-    const m = g.layout.getSignal(id);
-    if (!m) {
-      this.clearSelection();
-      this.hud.hideCards();
-      return;
-    }
-    // (Which way it guards is the chevron on the ground by its post, lit as it is; the title says what it shows now.)
-    const waits = this.markWaits(m.at);
-    this.hud.showPieceCard(false, this.markTitle(id), false, false, false, waits ? "" : "Too short for a train to wait here");
-    this.hud.setPieceDetailWarn(!waits);
-    // Remove, said plainly (the user: "there doesn't seem to be a way to remove signals"): the set, one undo step.
-    const pair = !!g.layout.signalPartner(id);
-    this.hud.setDeleteLabel(pair ? "Remove signals" : "Remove signal", pair ? "Take this signal and the one facing the other way off the track (Del)" : "Take this signal off the track (Del)");
-    // How it works (the user: "auto or forced on or off"): Auto, Always red (a tap holds it so too), Always green.
-    this.hud.showSignalModes(Interaction.MODES, SIGNAL_MODES.indexOf(m.mode), (i) => {
-      g.sim.setMarkMode(id, SIGNAL_MODES[i]);
-      this.onSwitched?.();
-      g.invalidate();
-      if (this.selectedMark === id) this.showMarkCard();
-    });
-    // (A pair's Turn round had nowhere to go: the other way is its partner's. It offers One way only: this one kept,
-    // its partner taken off. A lone one turns round, or gets a partner with Both ways.)
-    const levers = pair
-      ? [{ label: "One way only", title: "Keep this signal, facing the way it does; take off the one facing the other way" }]
-      : [
-          { label: "Turn round", title: "Guard trains going the other way" },
-          { label: "Both ways", title: "Add a signal facing the other way on this joint" },
-        ];
-    this.hud.showLevers([...levers, { label: `Look: ${Interaction.STYLE_NAMES[m.style]} ▸`, title: "Lamps, semaphore or colour light: a tap shows the next" }], (i) => {
-      const what = i === levers.length ? "look" : pair ? "one-way" : i === 0 ? "turn" : "both";
-      if (what === "one-way") {
-        const partner = g.layout.signalPartner(id);
-        if (partner) this.editor().removeSignal(partner.id);
-      } else if (what === "turn") {
-        const cramped = this.turnRoomless(id);
-        if (cramped) this.hud.refuse(cramped);
-        else if (!this.editor().turnSignal(id)) this.hud.toast("A signal faces that way here already");
-      } else if (what === "both") {
-        const other = g.layout.joinedConnector(m.at);
-        if (other !== -1 && !hasRoom(g.layout, other)) this.hud.refuse(noRoomAt(g.layout, other));
-        else if (other !== -1 && !g.layout.signalAt(other)) this.editor().addSignal(other, m.style);
-      } else {
-        const k = Interaction.STYLES.indexOf(m.style);
-        this.editor().setSignalStyle(id, Interaction.STYLES[(k + 1) % Interaction.STYLES.length]);
-      }
-      if (this.selectedMark === id) this.showMarkCard();
-    });
-    this.showTint(m.at);
-  }
-
-  /** A signal card's title: red or green now, and why (signals audit U6), from the sim (`Sim.markWhy`). */
-  private markTitle(id: number): string {
-    const w = this.game.sim.markWhy(id);
-    // (Inside a passing loop's road, holding a train with its tail over the loop's points: no train gets into the loop
-    // past it (issue #31). Said first: it's what to change.)
-    if (!w.clear && w.why !== "held" && loopSignalHold(this.game.layout, this.game.sim, id)) return "Signal · red: inside the passing loop, a train's tail is over the points. Move it to the loop's end";
-    switch (w.why) {
-      case "held":
-        return "Signal · red: held here";
-      case "forced":
-        return "Signal · green: always";
-      case "train":
-        return "Signal · red: a train is on the line ahead";
-      case "turn":
-        return "Signal · red: a train waits here for its turn";
-      case "points":
-        return "Signal · red: a train's way through the points isn't set";
-      default:
-        return "Signal · green: the line ahead is clear";
-    }
-  }
-
-  /** Signals or their aspects changed: an open signal card's title follows (only then: never per frame). */
   marksChanged(): void {
-    if (this.selectedMark !== -1 && this.game.layout.getSignal(this.selectedMark)) this.hud.setPieceTitle(this.markTitle(this.selectedMark));
+    this.signals.marksChanged();
   }
-
-  /**
-   * "Show me where" a signal would help (signals spec §7): the view glides to the joint, and a signal's ghost stands
-   * there with its blocks tinted, for a few seconds.
-   */
   showSignalSpot(at: number): void {
-    const g = this.game;
-    const j = postAt(g.layout, at);
-    if (!j) return;
-    g.director.glideTo(g.controls.target.clone().set(j.x, j.y, j.z), 900, { duration: 0.6 });
-    const ghost = markGhost(g.mats);
-    placeGhost(ghost, g.layout, at);
-    g.scene.add(ghost);
-    this.showTint(at);
-    window.setTimeout(() => {
-      g.scene.remove(ghost);
-      disposeObject(ghost);
-      if (this.selectedMark === -1 && this.mode.kind !== "drag-signal") g.blockTint.hide();
-      g.invalidate();
-    }, 6000);
+    this.signals.showSignalSpot(at);
   }
-
-  /** Signals changed (an edit, its undo or redo): an open card follows, or closes if its signal's gone. */
   signalsChanged(): void {
-    if (this.selectedMark !== -1) this.showMarkCard();
-    this.game.invalidate();
-  }
-
-  /**
-   * Can a train wait at a signal here (sections make a waiting point of it: room in front for the longest train on the
-   * map, clear of points; a three-car train's if there are none)? Shorter trains may wait at one too short for the
-   * longest; the card speaks for them all.
-   */
-  private markWaits(at: number): boolean {
-    const g = this.game;
-    let len = 0;
-    for (const t of g.sim.trains()) if (!t.derailed) len = Math.max(len, trainLength(t));
-    if (len === 0) len = CAR_SPECS.engine.length + 2 * CAR_SPECS.timber.length + 2 * COUPLER_GAP;
-    return topologyOf(g.layout, len).slots.some((s) => s.kind === "signal" && s.length >= len + ROAD_MARGIN && !!s.ways?.some((w) => w.mark === at));
+    this.signals.signalsChanged();
   }
 
   // ---- tray -------------------------------------------------------------------------------------------------
@@ -1228,13 +434,13 @@ export class Interaction {
     this.cancel();
     this.setErasing(false);
     // Something else taken from the tray: the ready piece is put away (a piece dragged out is ready once placed).
-    if ((this.armed && trayKey(this.armed) !== trayKey(item)) || this.roadReady || this.signalReady || (this.carriedThing && trayKey(this.carriedThing.item) !== trayKey(item))) this.arm(null);
+    if ((this.armed && trayKey(this.armed) !== trayKey(item)) || this.roadReady || this.signals.signalReady || (this.carriedThing && trayKey(this.carriedThing.item) !== trayKey(item))) this.arm(null);
     if (this.carriedThing) this.showCarriedThing(null);
     this.clearSelection();
     // The last piece's card would cover the bottom of the view, where this one may be going.
     this.hud.hideCards();
     if (item.kind === "piece") this.mode = this.pieceFromTray(item, e.pointerId);
-    else if (item.kind === "signal") this.mode = this.signalDrag(e.pointerId, -1, !!item.oneWay);
+    else if (item.kind === "signal") this.mode = this.signals.drag(e.pointerId, -1, !!item.oneWay);
     else if (item.kind === "road") {
       // Comes out turned as set in the tray.
       this.mode = { kind: "drag-road", pointerId: e.pointerId, drag: this.roads.begin(item.piece, this.trayHeld(), item.auto), overTray: true };
@@ -1409,8 +615,8 @@ export class Interaction {
   private eraseHinted = false;
 
   arm(item: TrayItem | null): void {
-    if (this.signalReady) {
-      this.signalReady = false;
+    if (this.signals.signalReady) {
+      this.signals.signalReady = false;
       if (!item) this.onArmed?.(null);
     }
     // Taking something from the tray puts the eraser down.
@@ -1427,6 +633,7 @@ export class Interaction {
     if (item === this.armed || (item && this.armed && trayKey(item) === trayKey(this.armed))) return;
     this.armed = item;
     this.flipPressed = false;
+    this.flipSeat = null;
     if (this.carried) this.carryCursor(false);
     this.carried = false;
     this.carryAt = null;
@@ -1477,7 +684,7 @@ export class Interaction {
     if (item.kind === "signal") {
       // (Tapped again: put away. The other signal tile tapped: that one's ready instead.)
       const oneWay = !!item.oneWay;
-      this.readySignal(!this.signalReady || this.signalOneWay !== oneWay, oneWay);
+      this.signals.ready(!this.signals.signalReady || this.signals.signalOneWay !== oneWay, oneWay);
       return;
     }
     if (item.kind === "road") {
@@ -1869,6 +1076,13 @@ export class Interaction {
    * comes back over the map, from the tray's turn and flip: this outlasts it.)
    */
   private flipPressed = false;
+  /**
+   * Flip pressed while the piece in hand was seated on a free end (`target`) by its end `connector`: it stays seated
+   * by that end there, mirrored, as it's moved about on that end (findSnap picks the end that turns it least from how
+   * it's held, and by its other end a curve flipped lies just as it did before: 2026-11-27). Till it's seated on
+   * another end, put down, or another's taken.
+   */
+  private flipSeat: { target: number; connector: number } | null = null;
 
   /**
    * Which way the next model from the tray faces (its front, world heading): the way the last one placed or turned
@@ -1996,8 +1210,14 @@ export class Interaction {
   /** Tray "Flip": mirrors the piece in hand (if any) and every piece taken out after it. */
   flipTrayPiece(): void {
     const holding = this.mode.kind === "drag-piece";
+    // Flip mirrors what's shown. A carried or waiting curve may be shown mirrored from the tray's setting (turned on as
+    // the curve it meets: `keepTurning`), so the tray's hand becomes the other of the one shown, not just the other of
+    // the tray's own (which, for such a curve, was the hand already shown: Flip did nothing, 2026-11-27). Kept while
+    // the mouse is over the button (the ghost hidden, its hand remembered).
+    const shown = !holding && this.preview && !this.preview.auto && mirrors(this.preview.type) ? this.preview.heldFlipped : null;
     if (holding) this.flipSelected();
-    this.trayFlipped = !this.trayFlipped;
+    else if (this.preview) this.pinFlipSeat(this.preview);
+    this.trayFlipped = shown !== null ? !shown : !this.trayFlipped;
     this.flipPressed = true;
     this.guided = null;
     // Nothing in hand: the next piece shows for a moment, mirrored as it'll come out. (Carried, its ghost flips.)
@@ -2084,8 +1304,8 @@ export class Interaction {
       this.game.controls.enabled = false;
       const m: Mode & { kind: "erase" } = { kind: "erase", pointerId: e.pointerId, x: e.clientX, y: e.clientY, pieces: new Set(), props: new Set(), signals: new Set(), told: new Map(), stays: new Set() };
       this.mode = m;
-      this.eraseAt(m, e.clientX, e.clientY);
-      this.showErase(m);
+      this.eraseHand.at(m, e.clientX, e.clientY);
+      this.eraseHand.show(m);
       return;
     }
     // Selected scenery (land editing's Move tool) is taken hold of on any of its squares.
@@ -2101,10 +1321,10 @@ export class Interaction {
     }
     // The Signal tool: on the track, a drag along it puts signals down (`signal-run`); off it, a tap still says where
     // to tap, and a drag pans.
-    if (this.signalReady && this.touches.size <= 1) {
-      if (this.onTrackAt(e.clientX, e.clientY)) {
+    if (this.signals.signalReady && this.touches.size <= 1) {
+      if (this.signals.onTrackAt(e.clientX, e.clientY)) {
         this.game.controls.enabled = false;
-        this.mode = { kind: "signal-run", pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false, ats: [], ghosts: [], gap: this.trainGap(), fx: NaN, fz: NaN, oneWay: this.signalOneWay };
+        this.mode = { kind: "signal-run", pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false, ats: [], ghosts: [], gap: this.signals.trainGap(), fx: NaN, fz: NaN, oneWay: this.signals.signalOneWay };
         return;
       }
       this.floorDown = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, signal: true };
@@ -2313,11 +1533,11 @@ export class Interaction {
       return;
     }
     if (m.kind === "erase") {
-      this.sweepErase(m, e);
+      this.eraseHand.sweep(m, e);
       return;
     }
     if (m.kind === "signal-run") {
-      for (const c of coalesced(e)) this.runSignals(m, c.clientX, c.clientY);
+      for (const c of coalesced(e)) this.signals.run(m, c.clientX, c.clientY);
       return;
     }
     if (this.vetoHold(e)) return;
@@ -2434,7 +1654,7 @@ export class Interaction {
       const id = m.press.markId;
       this.clearSelection();
       this.hud.hideCards();
-      this.mode = this.signalDrag(m.pointerId, id);
+      this.mode = this.signals.drag(m.pointerId, id);
     }
     else if (m.press.kind === "road") {
       const drag = this.roads.pickUp(m.press.cell);
@@ -2715,8 +1935,8 @@ export class Interaction {
           return;
         }
         const ground = this.groundAt(e.clientX, e.clientY);
-        if (f.signal && this.signalReady) {
-          this.placeSignalAt(e.clientX, e.clientY);
+        if (f.signal && this.signals.signalReady) {
+          this.signals.placeAt(e.clientX, e.clientY);
           this.lastTap = null;
           return;
         }
@@ -2836,11 +2056,11 @@ export class Interaction {
     }
     if (m.kind === "erase") {
       this.mode = { kind: "idle" };
-      this.commitErase(m);
+      this.eraseHand.commit(m);
       return;
     }
     if (m.kind === "signal-run") {
-      this.endSignalRun(m, e.clientX, e.clientY);
+      this.signals.endRun(m, e.clientX, e.clientY);
       return;
     }
     if (m.kind === "draw-track") {
@@ -2856,7 +2076,7 @@ export class Interaction {
       this.roads.drop(m.drag);
     } else if (m.kind === "drag-scenery") this.dropScenery(m);
     else if (m.kind === "drag-cargo") this.dropCargo(m, e.clientX, e.clientY);
-    else if (m.kind === "drag-signal") this.dropSignal(m);
+    else if (m.kind === "drag-signal") this.signals.drop(m);
     else this.dropTrain(m);
   }
 
@@ -2903,8 +2123,8 @@ export class Interaction {
     this.heldUnsure = null;
     this.pinUnsure = null;
     this.game.controls.enabled = true;
-    if (m.kind === "drag-signal") this.letGoSignal(m);
-    if (m.kind === "signal-run") this.clearRun(m);
+    if (m.kind === "drag-signal") this.signals.letGo(m);
+    if (m.kind === "signal-run") this.signals.clearRun(m);
     if (m.kind === "drag-piece") {
       this.dropHeld(m.ghost);
       if (m.pieceId !== -1 && m.from) this.game.layout.dropPiece(m.pieceId, m.from.pose, m.from.y);
@@ -2937,7 +2157,7 @@ export class Interaction {
       this.putGroupBack(m);
     } else if (m.kind === "drag-road") this.roads.cancel(m.drag);
     else if (m.kind === "draw-track") this.draw.cancel();
-    else if (m.kind === "erase") this.showErase(null);
+    else if (m.kind === "erase") this.eraseHand.show(null);
     this.mode = { kind: "idle" };
   }
 
@@ -3012,7 +2232,7 @@ export class Interaction {
       }
     }
     if (p.kind === "signal") {
-      this.tapMark(p.markId);
+      this.signals.tapMark(p.markId);
       return;
     }
     if (p.kind === "route-stop") {
@@ -3219,9 +2439,9 @@ export class Interaction {
   }
 
   clearSelection(): void {
-    if (this.selectedMark !== -1 || this.waitTintAt !== -1) {
+    if (this.selectedMark !== -1 || this.signals.waitTintAt !== -1) {
       this.selectedMark = -1;
-      this.waitTintAt = -1;
+      this.signals.waitTintAt = -1;
       if (this.game.blockTint.hide()) this.game.invalidate();
     }
     if (this.selectedPiece !== -1 || this.picking) {
@@ -4109,13 +3329,17 @@ export class Interaction {
         const pose = solveParentPose(c.pose, seat, { x: 0, z: 0, heading: 0 });
         return this.placement(type, hand, pose, t.y - c.y, pieceId).reason === null;
       });
-    // (A ramp's or buffer's flip only swaps its ends' peg and hole: no other shape.)
-    const flippable = getPieceDef(type, false).flippable && getPieceDef(type, true) !== getPieceDef(type, false) && !flipSwapsEnds(type);
+    const flippable = mirrors(type);
     const hint = fits(flipped, snap.connector) ? "Turn it to fit (↻\u00a0Turn)" : flippable && fits(!flipped, -1) ? "Flip it to fit (⇋\u00a0Flip)" : null;
     this.hintFor = { key, hint };
     return hint;
   }
   private hintFor: { key: string; hint: string | null } | null = null;
+
+  /** A piece flipped by the player that can't go here as flipped: why, and that Flip puts it back. */
+  private flipHint(reason: PlaceBlock): string {
+    return `Flipped, it won't fit: ${this.blockMessage(reason)} (⇋\u00a0Flip back)`;
+  }
 
   /**
    * The same end, seated by another of the piece's ends, as held otherwise (not mirrored), where it can go: the one
@@ -4334,6 +3558,12 @@ export class Interaction {
     return null;
   }
 
+  /** Flip pressed for `m`: if it's a new piece seated on an end, keep it seated by the same of its ends (`flipSeat`). */
+  private pinFlipSeat(m: Extract<Mode, { kind: "drag-piece" }>): void {
+    if (m.pieceId !== -1 || m.auto || !mirrors(m.type)) return;
+    if (m.snap.kind === "snapped" && m.snap.target >= 0) this.flipSeat = { target: m.snap.target, connector: m.snap.connector };
+  }
+
   flipSelected(): void {
     if (this.mode.kind === "drag-piece") {
       const m = this.mode;
@@ -4345,6 +3575,7 @@ export class Interaction {
         }
         return;
       }
+      this.pinFlipSeat(m);
       m.heldFlipped = !m.heldFlipped;
       m.flipped = m.heldFlipped;
       this.flipPressed = true;
@@ -4449,182 +3680,6 @@ export class Interaction {
   }
 
   // ---- dragging pieces --------------------------------------------------------------------------------------
-
-  // ---- clearing (the eraser) ---------------------------------------------------------------------------------
-
-  /**
-   * The pointer moved while clearing: mark what's under it at every few pixels along the way (a fast sweep mustn't
-   * skip a piece), and show the marks if any were added.
-   */
-  private sweepErase(m: Mode & { kind: "erase" }, e: PointerEvent): void {
-    const before = m.pieces.size + m.props.size + m.stays.size;
-    // Along the whole way the pointer came (every point a slow frame gathered), evenly: one look every ERASE_STEP_PX,
-    // but at most ERASE_LOOKS a move, spread further apart over a long one so its far end is looked at too.
-    const way = [{ x: m.x, y: m.y }, ...coalesced(e).map((c) => ({ x: c.clientX, y: c.clientY }))];
-    for (const p of sweepLooks(way, ERASE_STEP_PX, ERASE_LOOKS)) this.eraseAt(m, p.x, p.y);
-    m.x = e.clientX;
-    m.y = e.clientY;
-    // Marked track a train has rolled onto since stays, and loses its mark now (not when the finger's lifted).
-    let rolledOnto = false;
-    for (const id of m.pieces) {
-      if (!this.game.sim.pieceOccupied(id)) continue;
-      m.pieces.delete(id);
-      rolledOnto = true;
-    }
-    if (rolledOnto && !m.told.has("train")) m.told.set("train", TRAIN_ON_TRACK);
-    if (rolledOnto || m.pieces.size + m.props.size + m.stays.size !== before) this.showErase(m);
-  }
-
-  /** Mark what's under (x, y) to be cleared, if it may be; note why something may not (said on lift: `eraseRefusal`). */
-  private eraseAt(m: Mode & { kind: "erase" }, x: number, y: number): void {
-    // A signal's post: the signal goes, with its set partner (placed together, cleared together). Shown gone at once.
-    const mark = this.game.layout.signalCount > 0 ? this.markAt(x, y, this.lastPointerWasTouch) : -1;
-    if (mark !== -1) {
-      if (m.signals.has(mark)) return;
-      const partner = this.game.layout.signalPartner(mark);
-      m.signals.add(mark);
-      if (partner) m.signals.add(partner.id);
-      this.game.marksView.hidden = [...m.signals];
-      this.game.invalidate();
-      return;
-    }
-    const hit = this.pickExact(x, y);
-    // (The first reason of each kind is kept: a depot's track and its building are one thing that stays.)
-    const note = (kind: EraseRefusal, why: string) => {
-      if (!m.told.has(kind)) m.told.set(kind, why);
-    };
-    // A road, or a tree of the map's (nothing else there): it stays, its square marked faintly so the sweep shows it
-    // passed over it.
-    if (!hit || hit.kind === "road") {
-      const i = hit?.kind === "road" ? hit.cell : this.squareAt(x, y);
-      if (i === -1 || m.stays.has(i)) return;
-      if (hit && this.roads.townStreet(i)) note("road", "The town's streets stay");
-      else if (hit) note("road", "Roads stay: tap one with Clear off to take it up");
-      else if (sceneryAt(this.game.landscape, i)?.kind === "tree") note("tree", "Trees stay: the Land tab moves them");
-      else return;
-      m.stays.add(i);
-      return;
-    }
-    if (hit.kind === "piece") {
-      const id = hit.pieceId;
-      if (m.pieces.has(id)) return;
-      const fixed = this.fixedLabel(id);
-      if (fixed) note("station", `${fixed} stays`);
-      else if (this.game.sim.pieceOccupied(id)) note("train", TRAIN_ON_TRACK);
-      else m.pieces.add(id);
-    } else if (hit.kind === "prop") {
-      if (m.props.has(hit.propId)) return;
-      if (this.townHouse(hit.propId)) note("house", "The town's houses stay");
-      else if (this.grandSite(hit.propId)) note("house", "Grand projects stay");
-      else m.props.add(hit.propId);
-    } else if (hit.kind === "depot") note("station", "Stations and depots stay");
-    else if (hit.kind === "car") note("train", "Trains stay: take one off from its card");
-  }
-
-  /**
-   * These pieces less any stand among them that holds up track staying behind (a stand swept on its own, under track the
-   * sweep missed, would leave that track floating).
-   */
-  private keepCarryingStands(ids: number[]): number[] {
-    const layout = this.game.layout;
-    const going = new Set(ids);
-    const stands = ids.filter((id) => layout.getPiece(id)?.type === "riser");
-    if (stands.length === 0) return ids;
-    const w: WorldConnector = { x: 0, z: 0, heading: 0, y: 0, kind: "socket" };
-    const held = new Set<number>();
-    for (const id of layout.pieceIds()) {
-      const p = layout.getPiece(id)!;
-      if (going.has(id) || p.type === "riser") continue;
-      const count = getPieceDef(p.type, p.flipped).connectors.length;
-      for (let i = 0; i < count; i++) {
-        layout.worldConnector(connectorRef(id, i), w);
-        for (const s of stands) {
-          const r = layout.getPiece(s)!;
-          if (Math.hypot(w.x - r.pose.x, w.z - r.pose.z) < 6 && w.y > r.y) held.add(s);
-        }
-      }
-    }
-    return held.size === 0 ? ids : ids.filter((id) => !held.has(id));
-  }
-
-  /** Show what a sweep has marked (red), or nothing (null). */
-  private showErase(m: (Mode & { kind: "erase" }) | null): void {
-    const g = this.game;
-    g.trackView.setHighlights(m ? m.pieces : [], "blocked");
-    // (Signals swept are hidden while the sweep goes on: drawn again if it's let go of, or gone with it.)
-    if (!m && g.marksView.hidden.length > 0 && this.mode.kind !== "drag-signal") g.marksView.hidden = [];
-    let k = 0;
-    for (const id of m?.props ?? []) {
-      const p = g.props.get(id);
-      if (!p) continue;
-      let o = this.eraseOutlines[k];
-      if (!o) {
-        o = this.eraseOutlines[k] = new FootprintOutline(true);
-        g.scene.add(o.line);
-      }
-      o.show(scaleFootprint(g.propLibrary.footprint(p.asset), p.scale) ?? null, p.x, p.y, p.z, p.heading, "#ff4a3a");
-      k++;
-    }
-    for (; k < this.eraseOutlines.length; k++) this.eraseOutlines[k].hide();
-    // The squares of roads and trees it passed over that stay: a faint outline each (the first few dozen).
-    // (Only the ones new since last time are drawn: a sweep only adds to them.)
-    const grid = g.landscape.grid;
-    const from = m ? this.eraseStaysShown : 0;
-    k = 0;
-    for (const i of m?.stays ?? []) {
-      if (k >= ERASE_STAY_MARKS) break;
-      if (k < from) {
-        k++;
-        continue;
-      }
-      let o = this.eraseStayOutlines[k];
-      if (!o) {
-        o = this.eraseStayOutlines[k] = new FootprintOutline();
-        g.scene.add(o.line);
-      }
-      const x = grid.centreX(grid.colOf(i));
-      const z = grid.centreZ(grid.rowOf(i));
-      o.show({ cx: 0, cz: 0, hw: CELL / 2 - 8, hd: CELL / 2 - 8 }, x, hillsOf(grid).groundAt(x, z), z, 0, "#c9b79a");
-      k++;
-    }
-    this.eraseStaysShown = k;
-    for (; k < this.eraseStayOutlines.length; k++) this.eraseStayOutlines[k].hide();
-    // (Only drawn again: marking changes nothing the rest of the game keeps. QA: the whole on-change, a mark, 14 ms.)
-    this.game.invalidate();
-  }
-
-  /**
-   * The finger's lifted: take away what the sweep marked (the stands under its pieces with them), as one undo step.
-   * Track a train came onto meanwhile, and a lift that's carrying one, stay.
-   */
-  private commitErase(m: Mode & { kind: "erase" }): void {
-    const g = this.game;
-    this.showErase(null);
-    // (Track a train rolled onto while the sweep was on its way stays too, and is said with the rest.)
-    const free = [...m.pieces].filter((id) => g.layout.getPiece(id) && !g.sim.pieceOccupied(id));
-    if (free.length < [...m.pieces].filter((id) => g.layout.getPiece(id)).length && !m.told.has("train")) m.told.set("train", TRAIN_ON_TRACK);
-    const why = eraseRefusal(m.told);
-    if (why) this.hud.toast(why);
-    const ids = this.keepCarryingStands(this.withRisers(free)).filter((id) => !this.liftHeld(id));
-    const props = [...m.props].filter((id) => g.props.get(id));
-    const signals = [...m.signals].filter((id) => g.layout.getSignal(id));
-    if (ids.length === 0 && props.length === 0 && signals.length === 0) return;
-    const pieces = ids.map((id) => g.layout.getPiece(id)!);
-    this.editor().group(() => {
-      // (Signals first: their track going would put them by, to come back on Undo with it.)
-      for (const id of signals) if (g.layout.getSignal(id)) this.editor().removeSignalSet(id);
-      if (ids.length > 0) this.editor().removeGroup(ids);
-      this.removeProps(props);
-    });
-    // Stand-ins lift and shrink away where the pieces were (a few, for a big sweep).
-    for (const p of pieces.slice(0, 24)) {
-      const mesh = ghostMesh(p.type, p.flipped, [g.mats.track, g.mats.trackCut, g.mats.bridgePaint, g.mats.viaductStone], g.bridgeLevelsOf(p), g.archFloorsOf(p));
-      mesh.position.set(p.pose.x, p.y, p.pose.z);
-      mesh.rotation.y = -p.pose.heading;
-      g.scene.add(mesh);
-      g.flourishes.add(shrinkAway(mesh, () => g.scene.remove(mesh)));
-    }
-  }
 
   // ---- picking several pieces --------------------------------------------------------------------------------
 
@@ -5079,7 +4134,7 @@ export class Interaction {
   private updateDrag(x: number, y: number, keepingTurn: SnapResult | null = null): void {
     const m = this.mode;
     if (m.kind === "drag-signal") {
-      this.updateSignalDrag(m, x, y);
+      this.signals.updateDrag(m, x, y);
       return;
     }
     if (m.kind === "drag-group") {
@@ -5231,6 +4286,12 @@ export class Interaction {
           return;
         }
       }
+      // Flipped while seated here: seated by the same of its ends, mirrored (not by its other end: the same shape).
+      const pin = this.flipSeat;
+      if (pin && m.pieceId === -1 && !keepingTurn && m.snap.kind === "snapped") {
+        if (m.snap.target !== pin.target) this.flipSeat = null;
+        else if (m.snap.connector !== pin.connector) m.snap = seatBy(this.game.layout, holdType, m.heldFlipped, m.snap, pin.connector) ?? m.snap;
+      }
       if (m.auto) {
         const fit = m.snap.kind === "snapped" && m.snap.connector <= 1 ? fitAutoStraight(this.game.layout, m.snap.pose, m.snap.y, m.snap.connector as 0 | 1, [m.pieceId]) : null;
         // Shrink to meet a free end along its line, or bend (a join) to meet one a little to one side.
@@ -5308,7 +4369,10 @@ export class Interaction {
       // Seated on an end where it can't go, but seated by another of its ends there it can (a curve bending the other
       // way, clear of a house): it goes that way. (Never mirrored: that's the player's Flip.) Turn still turns it.
       // (Not a depot spliced into a straight: that snap has no end of its own.)
-      if (placed.reason && m.snap.kind === "snapped" && m.snap.target >= 0 && !m.auto) {
+      // Not once Flip's been pressed for a piece whose other end is its mirror (a curve): seated by that end, it would
+      // lie just as it did before the Flip. It stays as flipped, refused, and says why (`flipHint`).
+      const flippedByHand = this.flipPressed && m.pieceId === -1 && mirrors(m.type);
+      if (placed.reason && m.snap.kind === "snapped" && m.snap.target >= 0 && !m.auto && !flippedByHand) {
         const turned = this.turnedSeat(m.type, m.flipped, m.snap, m.pieceId);
         if (turned) {
           m.snap = turned;
@@ -5327,6 +4391,8 @@ export class Interaction {
       m.hint =
         !reason || reason === spliceWhy
           ? null
+          : flippedByHand && m.snap.kind === "snapped"
+            ? this.flipHint(reason)
           : isYardBlock(reason) || (m.covers && this.splices(m.type))
             ? // A depot taking straights' place, refused for anything (its yard, its trees, the river): Flip, if it'd
               // fit turned right round (QA: a Harvester short of trees said nothing of Flip, though it fit flipped).
@@ -5527,7 +4593,10 @@ export class Interaction {
           this.hud.toast("Dug an underpass so trains fit under");
         } else id = lay();
         // (The next one from the tray turns on with the curve it meets again, till Flip's pressed for it.)
-        if (isNew) this.flipPressed = false;
+        if (isNew) {
+          this.flipPressed = false;
+          this.flipSeat = null;
+        }
         if (covers) this.hud.toast(covers.length === 1 ? "Straight back in the box" : `${covers.length} straights back in the box`);
         else if (fill.length > 0) this.hud.toast(fill.length === 1 ? "A straight closes the gap" : "Straights close the gap");
         g.trackView.setHidden(id, true);
@@ -6571,7 +5640,7 @@ export class Interaction {
     }
     // A signal's post, over the track or the ground (not over a train or a model: those win).
     if (!this.onPickPlace && (!exact || exact.kind === "piece") && this.game.layout.signalCount > 0) {
-      const mark = this.markAt(x, y, touch);
+      const mark = this.signals.markAt(x, y, touch);
       if (mark !== -1) return { kind: "signal", markId: mark };
     }
     if (!touch) return this.deckOverTrain(exact, exact);
@@ -6945,34 +6014,3 @@ export class Interaction {
   }
 }
 
-/** The plots a town building's squares are in (to redraw when it leaves them). */
-function townSlots(land: Landscape, building: number): number[] {
-  return [...new Set((findBuilding(land, building)?.building.cells ?? []).map(plotSlotOf))];
-}
-
-/** Is this object drawn: it and everything it's in shown (a ray meets hidden meshes too, a lift's stop board put away)? */
-function shownInTree(o: Object3D | null): boolean {
-  for (; o; o = o.parent) if (!o.visible) return false;
-  return true;
-}
-
-/** The moves the browser ran into this event, or the event itself (an empty list would hide a pan's moves). */
-function coalesced(e: PointerEvent): readonly PointerEvent[] {
-  const list = e.getCoalescedEvents?.();
-  return list?.length ? list : [e];
-}
-
-/** A warehouse's store settings as one number, for its card's change check (no allocation: called every frame). */
-function storeKey(d: DepotState): number {
-  let key = STORE_MODES.indexOf(d.others) + 1;
-  for (const m of d.modes) key = key * 5 + (m === null ? 0 : STORE_MODES.indexOf(m) + 1);
-  return key;
-}
-
-const YARD_KEYS: readonly YardBuild[] = ["tug", "barge", "ship", "ferry"];
-
-/** A yard's card key: what it builds and how far (goods go from its piles into the hull, so its piles alone miss the
- * order starting, stopping and finishing). */
-function yardKey(o: YardOrder | undefined): number {
-  return o ? 1 + YARD_KEYS.indexOf(o.build) * 10000 + Math.round(progressOf(o) * 1000) : 0;
-}

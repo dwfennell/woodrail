@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BLUEPRINTS, BRANCHES, describeNeed, describePrice, needTag } from "./blueprints";
+import { BLUEPRINTS, BRANCHES, describeNeed, describePrice, needTag, CITY_FIRST, TIER3_COINS } from "./blueprints";
 import { Progress } from "./progress";
 import { ready, seenOf, TECHS, techOf, unlocksOf } from "./tech";
 import { queueOf } from "./research";
@@ -143,5 +143,19 @@ describe("the blueprint catalogue", () => {
     expect(needTag({ kind: "level", level: 3 })).toBe("🏙️ A city");
     expect(needTag({ kind: "delivered", good: "furniture", n: 30 })).toBe("📦 30 furniture");
     expect(needTag({ kind: "count", stat: "loadsMoved", n: 200 })).toBe("200 loads moved");
+  });
+});
+
+describe("research coins by tier (spec 2026-11-28-late-game-coin-sinks.md, D)", () => {
+  it("tier 3 asks twice its row's coins (10 080 in all before, 19 920 now), but a City's first two; tier 1 none", () => {
+    expect(TIER3_COINS).toBe(2);
+    for (const b of BLUEPRINTS) if ((b.tier ?? 1) === 1) expect(b.research.coins ?? 0, b.id).toBe(0);
+    const total = BLUEPRINTS.filter((b) => b.tier === 3).reduce((n, b) => n + (b.research.coins ?? 0), 0);
+    const first = BLUEPRINTS.filter((b) => CITY_FIRST.has(b.id)).reduce((n, b) => n + (b.research.coins ?? 0), 0);
+    expect([...CITY_FIRST].map((id) => BLUEPRINTS.find((b) => b.id === id)!.research.coins)).toEqual([80, 160]);
+    expect(total).toBe((10_080 - first) * TIER3_COINS + first);
+    // (A row's own price, as written, doubled: Grab cranes.)
+    const cranes = BLUEPRINTS.find((b) => b.id === "cranes3")!;
+    expect(cranes.research.coins).toBe(cranes.price.coins! * TIER3_COINS);
   });
 });

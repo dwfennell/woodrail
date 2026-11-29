@@ -869,15 +869,25 @@ await run("starter-move", async () => {
   });
   const stops = await h.route(setup.engine, [start.forest, start.mill, setup.town]);
   check("starter-move: routed by taps, forest yard, the moved sawmill, the town", JSON.stringify(stops) === JSON.stringify([start.forest, start.mill, setup.town]), JSON.stringify(stops));
+  const coins0 = await p.evaluate(() => window.woodrail.progress().coins);
   await p.evaluate((e) => window.woodrail.sim.setLever(e, 1), setup.engine);
   const { at, sum } = await h.runFor(14);
+  // (The town pays on its next frame: TownLife's update.)
+  await h.settle();
   const made = await p.evaluate(async (townId) => {
     const { CARGO } = await import("/src/economy/cargo.ts");
     const w = window.woodrail;
-    return { planks: w.economy.made[CARGO.planks.index], got: w.economy.deliveredGoods.get(townId)?.planks ?? 0 };
+    let all = 0;
+    for (const bag of w.economy.deliveredGoods.values()) for (const n of Object.values(bag)) all += n ?? 0;
+    return { planks: w.economy.made[CARGO.planks.index], got: w.economy.deliveredGoods.get(townId)?.planks ?? 0, all, coins: w.progress().coins, news: (w.journal.toJSON().entries ?? []).map((e) => e.text).slice(0, 12) };
   }, setup.townId);
   check("starter-move: logs loaded at the forest yard and unloaded at the moved sawmill", at("loaded", start.forest, "log") > 0 && at("unloaded", start.mill, "log") > 0, JSON.stringify(sum));
   check("starter-move: planks made at the moved sawmill, loaded there and delivered to the town (the payoff)", made.planks > 0 && at("loaded", start.mill, "planks") > 0 && at("unloaded", setup.town, "planks") > 0 && made.got > 0, JSON.stringify({ made, sum }));
+  // The game's first goods (spec 2026-11-28-late-game-coin-sinks.md §5): the first 5 of each pay double, and the News
+  // says so. A plank a town takes pays at most 6 plain (a hamlet's or a village's) and at least 4 (a town's): doubled, 8.
+  const doubled = Math.min(made.got, 5);
+  check("starter-move: the game's first planks paid double (the first 5 of each good)", made.all === made.got && made.coins - coins0 >= doubled * 2 * 4 && made.coins - coins0 > doubled * 6, JSON.stringify({ gained: made.coins - coins0, got: made.got }));
+  check("starter-move: the News says the first loads pay double", made.news.some((t) => /^First delivery! .* pays double: the first 5 of each good pay twice$/.test(t)), JSON.stringify(made.news.slice(0, 5)));
   await p.evaluate((e) => window.woodrail.sim.setLever(e, 0), setup.engine);
   await h.showing({ depot: start.mill }, 900);
   await h.settle();

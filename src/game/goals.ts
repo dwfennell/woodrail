@@ -1,4 +1,4 @@
-import { connectedPairs, PLOT_DEPTH, PLOT_WIDTH, START_REGION, SURF_RIVER, waterOfLand, type Landscape, type LandscapeGrid } from "../landscape";
+import { connectedPairs, PLOT_DEPTH, PLOT_WIDTH, START_REGION, SURF_RIVER, type Landscape, type LandscapeGrid } from "../landscape";
 import { acrossRiver, type AcrossRiver } from "./across-river";
 import { getPieceDef, isBridge, type PieceTypeId } from "../track";
 import { BLUEPRINTS } from "./blueprints";
@@ -619,25 +619,9 @@ export const GOALS: readonly Goal[] = [
   openIndustry("mine", "mines", "Open a mine", "Restore an old mine, or build one by a hillside."),
   // (A harbour's quay wants open water: the sea. A map made without it has no harbours to open.)
   { ...openIndustry("harbour", "harbours", "Open a harbour", "Restore an old harbour, or build one by the sea."), onMap: (land) => !!land.coast },
-  // Water transport (docs/superpowers/specs/2026-11-04-water-transport.md): once River barges is learned, a barge
-  // carries goods from one landing to another. An open goal, as the industries'.
-  {
-    id: "float-goods",
-    title: "Float goods down the river",
-    hint: "Build a boatyard and a landing (Industries, Water), bring the boatyard planks and iron by train for a tug and a barge, and route it to the landing.",
-    needs: ["barges"],
-    blueprint: "barges",
-    // (A map made with no water has rivers only far out, maybe none bought: the goal isn't asked of it.)
-    onMap: (land) => waterOfLand(land) !== "none",
-    ring: "kit-landing",
-    check: (w) => ({ done: w.economy.boatDelivered > 0 }),
-    guide: (w) => {
-      const landings = w.economy.allDepots().filter((d) => d.role === "landing");
-      if (landings.length === 0) return { ...guideTrains(w), tab: "industries", shelf: "Water" };
-      const at = landings.map((d) => piecePoint(w, d.pieceId));
-      return { points: at, towns: [], marks: at };
-    },
-  },
+  // ("Float goods down the river" was a goal here till 2026-11-28: the user found barges "just not really needed", so it's
+  // the River trader sticker now, and comes back as a goal once something needs barges (the game arc's sand pits:
+  // docs/superpowers/specs/2026-11-28-game-arc.md, "Water with a job"). A save holding its id loads without it.)
   // Once Cargo ships is learned: a ship takes goods off a harbour's quay, at a town's full price.
   {
     id: "ship-abroad",

@@ -4,7 +4,7 @@
 //     bank by a finger (a refusal first, dropped on dry land); logs on the first landing's jetty; its card's
 //     "+ New barge" tapped (coins paid, the barge loads the logs, planning starts with this landing stop 1); the second
 //     landing tapped (stop 2), Done; the boat sails by game time and drops the logs at the second landing (the payoff),
-//     "Float goods down the river" ticked; a tap on the boat opens its card; + Barge; paused, it holds still; 0 frames
+//     the River trader sticker earned; a tap on the boat opens its card; + Barge; paused, it holds still; 0 frames
 //     drawn idle with every boat tied up. Made goods too: paint on the first landing, the stops' chips tapped to Pick up
 //     and Only drop, the paint aboard (crates on the deck, the card saying so) and dropped at the second landing (the
 //     payoff); empty, the card says "Empty: barges carry any goods". New stops are Drop and pick up, as a line's.
@@ -412,8 +412,8 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
       240,
     );
     check("the logs come off at the second landing (the payoff)", !!delivered && delivered.n === 4 && delivered.delivered === 4, JSON.stringify(delivered));
-    const goal = await playUntil(() => window.woodrail.goals().isDone("float-goods"), null, 10);
-    check("…and Float goods down the river is ticked", !!goal);
+    const goal = await playUntil(() => window.woodrail.stickers().has("river-trader"), null, 10);
+    check("…and the River trader sticker is earned", !!goal);
     await look(quay(B), 1000);
     await shot("7-delivered");
     // A tap on the boat: its card.

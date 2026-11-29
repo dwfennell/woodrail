@@ -94,21 +94,24 @@ export function housesBy(level: number): number {
 export const PRICES: Bag = { planks: 4, log: 1, grain: 2, flour: 6, stone: 5, coal: 2, ore: 2, iron: 8, furniture: 12, tools: 14, milk: 5, bread: 12, fruit: 5, juice: 11, cheese: 13, icecream: 20, bricks: 12, autos: 24, fish: 7, oil: 7, water: 4, sugar: 4, jam: 14, chocolate: 18, flowers: 4, paint: 8, toys: 22, glass: 16, post: 8 };
 
 /**
- * Everyday food a town always wants (the dairy chain, the orchard, the juice works, the creamery, the ice cream factory, the harbours' fish, and the goods chains' sugar, jam and
- * chocolate): it takes all a train brings
- * and pays the full price, at any level. Not needed to grow (no level asks for them), so a game without them grows as
- * before.
+ * Everyday food (the dairy chain, the orchard, the juice works, the creamery, the ice cream factory, the harbours' fish,
+ * and the goods chains' sugar, jam and chocolate): a town takes all a train brings, at any level, though no level asks
+ * for it (`STAPLES`).
  */
 export const FOODS: ReadonlySet<CargoKind> = new Set(["milk", "bread", "fruit", "juice", "cheese", "icecream", "fish", "sugar", "jam", "chocolate"]);
 
 /**
- * Goods a town always buys at the full price, at any level, and never needs to grow: everyday food, building goods
- * (bricks), new cars, oil and water (Tank wagons), the toy chain's flowers, paint and toys (2026-11-04), and the post. The town card's "Full pay for these too: …" line, the News's first-of-a-good milestone and pay read this.
+ * Goods a town takes from trains though it doesn't need them to grow (spec 2026-11-27-towns-buy-what-they-need.md):
+ * the ends of chains with no other use in a town, everyday food, new cars, oil and water, and toys, and the post. It
+ * pays half the price for them (the post full: `FULL_PAY`). Everything else a town takes only while it needs it: for its
+ * next level, its place under way, or its grand project's stage (`TownLife`'s `accepts`); the rest rides on, to a stop
+ * that takes it (or a harbour, which buys anything). The town card's "Also buys" line and the News's first-of-a-good
+ * milestone read this.
  */
-export const FULL_PAY: ReadonlySet<CargoKind> = new Set([...FOODS, "bricks", "autos", "oil", "water", "flowers", "paint", "toys", "glass", "post"]);
+export const STAPLES: ReadonlySet<CargoKind> = new Set([...FOODS, "autos", "oil", "water", "toys", "post"]);
 
-/** Goods a town always takes (and pays for), wanted for growth or not: made goods (treats) and the full-pay goods. */
-export const LUXURIES: ReadonlySet<CargoKind> = new Set(["furniture", "tools", ...FULL_PAY]);
+/** Of the staples, what a town pays the full price for though it doesn't need it to grow: the post (src/game/post.ts). */
+export const FULL_PAY: ReadonlySet<CargoKind> = new Set(["post"]);
 
 /**
  * What a hamlet or a village pays for a plank it wants: more than a town does, so a new game's first coins come sooner
@@ -122,15 +125,23 @@ export const EARLY_PLANK_PRICE = 6;
  */
 export const EARLY_FLOUR_PRICE = 12;
 
+/** Plots held from which each more costs a third more than the one before (`plotPrice`), and the first such price. */
+export const DEAR_PLOTS = 13;
+export const DEAR_PLOT_PRICE = 400;
+
 /** What a town pays for one unit of `kind`, as it is now. */
 export function payFor(kind: CargoKind, status: TownStatus): number {
   const price = kind === "planks" && status.level <= 1 ? EARLY_PLANK_PRICE : kind === "flour" && status.level <= 2 ? EARLY_FLOUR_PRICE : (PRICES[kind] ?? 0);
   return (status.wants[kind] ?? 0) > 0 || FULL_PAY.has(kind) ? price : Math.ceil(price / 2);
 }
 
-/** Coins for the next plot of land: dearer the more land you have (a new game's land is four plots); with a bank, a quarter less. */
+/**
+ * Coins for the next plot of land: dearer the more land you have (a new game's land is four plots); with a bank, a
+ * quarter less. From `DEAR_PLOTS` held on, a third dearer each (spec 2026-11-28-late-game-coin-sinks.md, E: land stays
+ * a choice late, and a phone's map grows more slowly), to the nearest 10.
+ */
 export function plotPrice(plots: number, bank = false): number {
-  const price = 60 + 30 * Math.max(0, plots - 4);
+  const price = plots >= DEAR_PLOTS ? Math.round((DEAR_PLOT_PRICE * (4 / 3) ** (plots - DEAR_PLOTS)) / 10) * 10 : 60 + 30 * Math.max(0, plots - 4);
   // (A bank on the map: a quarter less, game/places.ts.)
   return bank ? Math.round(price * BANK_SHARE) : price;
 }
