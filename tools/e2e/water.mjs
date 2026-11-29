@@ -392,14 +392,28 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
     // (A boat with no route yet opens planning: ✎ Route only if it didn't.)
     await p.waitForSelector(".boat-card:not([hidden]) .route-plan", { timeout: 20000 });
     if (!(await p.evaluate(() => !!document.querySelector(".boat-card .route-plan.on")))) await tapButton(".boat-card .route-plan");
-    // (Each landing's stop on the card before the next tap: its row moves what's under the card's buttons.)
+    // (Each landing's stop on the card before the next tap.)
     const stopShown = (n) => p.waitForFunction((n) => [...window.woodrail.economy.boats.values()][0].stops.length >= n && document.querySelectorAll(".boat-card .boat-stop:not(.boat-stop-next)").length >= n, n, { timeout: 20000 }).catch(() => {});
+    // Where a finger finds the card's first stop's action and Done: the same as each landing is tapped (the card keeps
+    // room for the rows, Done pinned to its foot: a fast second tap lands on what it aimed at).
+    const placesOnCard = () => p.evaluate(() => {
+      const at = (sel) => {
+        const r = document.querySelector(sel)?.getBoundingClientRect();
+        return r ? [Math.round(r.left), Math.round(r.top)] : null;
+      };
+      return { first: at(".boat-card .boat-stop .boat-stop-action"), done: at(".boat-card .route-plan.on"), card: at(".boat-card") };
+    });
+    const before = await placesOnCard();
     await look(quay(A), 1300);
     await tapWorld(quay(A));
     await stopShown(2);
+    const afterA = await placesOnCard();
     await look(quay(B), 1300);
     await tapWorld(quay(B));
     await stopShown(3);
+    const afterB = await placesOnCard();
+    const same = (a, b) => !!a && !!b && Math.abs(a[0] - b[0]) <= 1 && Math.abs(a[1] - b[1]) <= 1;
+    check("planning: the card's first stop and Done stay where they were as each landing is tapped (nothing moves under a finger)", [afterA, afterB].every((q) => same(q.first, before.first) && same(q.done, before.done) && same(q.card, before.card)), JSON.stringify({ before, afterA, afterB }));
     await shot("5-planning");
     await tapButton(".boat-card .route-plan.on");
     const route = await p.evaluate(() => [...window.woodrail.economy.boats.values()][0].stops);
