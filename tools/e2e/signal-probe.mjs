@@ -175,6 +175,12 @@ for (const mapName of MAPS)
     }, PER_CLASS);
     console.log(mapName, viewName, "joints", joints.counts, "crossed", joints.crossed, "picked", joints.picked.length);
 
+    // (Harness, for speed: nothing drawn. What's measured is read from the game's state (marks, its hand's target,
+    // the card open), not pixels; SwiftShader's frames were seconds each. The camera's matrices kept, as a draw would.)
+    await p.evaluate(() => {
+      const w = window.woodrail;
+      w.renderer.render = () => w.camera.updateMatrixWorld();
+    });
     // (What the game said: toasts and refusals, caught as they're asked for.)
     await p.evaluate(() => {
       const h = window.woodrail.hud;
