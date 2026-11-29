@@ -4,7 +4,7 @@ import { type Load, prefetchWhenIdle } from "./lib/prefetch";
 import { loadBlueprintBoard, loadCreditsSheet, loadExplainerSheet, loadFeedbackSheet, loadPaintSheet, loadStatsCard } from "./ui/lazy-chunks";
 import { CRANE_TEXT } from "./game/crane-text";
 import { placeNear, type Place as NearPlace } from "./game/place-near";
-import { Group, Mesh, Spherical, Vector3, type Object3D } from "three";
+import { Group, Mesh, Spherical, Vector3 } from "three";
 import { ENGINE_SOUNDS, type EngineSound, engineSound, ToyAudio } from "./audio/audio";
 import { CrossingBells } from "./audio/crossing-bell";
 import { hear, type SoundKind } from "./audio/hearing";
@@ -17,24 +17,22 @@ import { buildStarterWorld, createWorld, depotName, freshGameWorld, landForSale,
 import { describeLand, harbourStranded, ruinCard, ruinInWay, ruinNear, siteBlueprint } from "./game/map-sites";
 import { clearPayment, clearRuinEdit, gamePayment, nearestRuin, knowsRole, restoredText, restoreRuin, RUIN_NO_WAY, ruinName, trackCanReach, type RestoreOptions } from "./game/restore";
 import { connectedPairs, mapSettingsOf, PLOT_DEPTH, PLOT_WIDTH, type PlotCoord } from "./landscape";
-import { mapCode, parseMapCode, type MapSettings } from "./landscape/water";
-import { loadLastBuilt, loadLastMode, saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
+import { mapCode } from "./landscape/water";
+import { loadLastBuilt, saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
 import { loadLinkedMap, mapText, readMapText } from "./persist/bug-map";
 import { loadSaveSchemas } from "./persist/schemas";
-import { describeLoad, deserializeWorld, GAME_SLOT_KEYS, hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadStickers, loadStickersSeen, loadTips, modeKeys, OLDER_SAVE, PROGRESS_KEYS, reportLine, SAVE_VERSION, saveGoals, saveProgress, saveSession, saveStickers, saveStickersSeen, saveTips, saveToStorage, serializeWorld } from "./persist/save";
-import { cloudSupported, CloudSync, WorkerBackend, type EditKind, type SyncNote } from "./persist/cloud";
+import { deserializeWorld, GAME_SLOT_KEYS, hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadStickers, loadStickersSeen, loadTips, OLDER_SAVE, SAVE_VERSION, saveGoals, saveProgress, saveSession, saveStickers, saveStickersSeen, saveTips, saveToStorage, serializeWorld } from "./persist/save";
+import type { EditKind } from "./persist/cloud";
 import { showCode } from "./persist/sync-code";
-import { gameMerger } from "./persist/progress-merge";
 import { recentErrors, reporter, startLog, type Reporter } from "./debug/report";
 import { GoalTracker, goalTickTitle, payGoal, secondEngineTip, trayRing, type GoalGuide } from "./game/goals";
 import { StickerTracker } from "./game/stickers";
 import { makesLine } from "./game/learn-text";
 import { GoalTicks, goalsDoneText, GROWTH_JOIN_S, joins, TOAST_TITLES } from "./game/goal-ticks";
 import { GoalsPanel } from "./ui/goals-panel";
-import { dateOf, dateText, MONTH_S } from "./game/calendar";
+import { dateOf, dateText } from "./game/calendar";
 import { Journal, type JournalEntry, type JournalPlace, type NoteInput } from "./game/journal";
 import { loadBlenderModels, loadGameModels, loadModelSet } from "./render/blender-models";
-import { LoadingToys, type Shelf } from "./ui/loading-toys";
 import { goalLabels, goalMarks, SQUARE_RING } from "./render/goal-marks";
 import { statusOf, TownLife } from "./game/town-life";
 import { DeliveryVans } from "./game/delivery-vans";
@@ -42,7 +40,7 @@ import { Buses } from "./game/buses";
 import { TownCars } from "./game/town-cars";
 import { plotPrice } from "./game/towns";
 import { hasBank, PLACES, type Place } from "./game/places";
-import type { KeepOff, Town } from "./landscape";
+import type { Town } from "./landscape";
 import { firstFoodNews } from "./game/food-text";
 import { cardView, deliveredAll, deliveredSoFar, describeThings, firstLoadsNews, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, learnGift, offerOnGrowth, payDelivery, redrawOldOffers, takeCard } from "./game/rewards";
 import { atSchool, landmarkOf, schoolTakesFor, schoolHowTo, landmarksAt, placedSchools, researchSpeed, schoolGrade, schoolGradesKey } from "./game/landmarks";
@@ -113,14 +111,13 @@ import { drawLedger, type NextUpView, type TownTabView } from "./ui/town-ledger"
 import { nextUp, type NextUp, type TownTab } from "./game/town-next";
 import { attachWater, type WaterControls } from "./ui/water-controls";
 import { attachSecrets, type SecretControls } from "./ui/secret-controls";
-import { SiteBar } from "./ui/site-bar";
 import { secretOfStop } from "./game/secrets";
 import { isSecretKit } from "./track";
 import { drawPlaceRows } from "./ui/places-row";
 import { paintable } from "./render/train-models";
 import { ownColoursOpen, paint, paintOpen, paintOwn, paintPots } from "./game/paint-shop";
 import { buyTreat, placeRow, placeRowKey, startPlace, stopPlace } from "./game/place-row";
-import { achievements, advanceGrands, centralPiece, centralWhy, countRider, fairTown, moveCentralKit, giveExhibition, GRAND_LEVEL, grandOf, grandRiders, ROYAL_GIFT, wheelTickets, grandRow, grandRowKey, grandState, siteAsset, siteMoveRule, siteSpot, startGrand, unionFootprint, type GrandId, type GrandTile } from "./game/grand";
+import { centralWhy, countRider, GRAND_LEVEL, grandRiders, grandRow, grandRowKey, type GrandId, type GrandTile } from "./game/grand";
 import { defaultPick, drawGrandRow } from "./ui/grand-row";
 import { retireStyles } from "./props/storeys";
 import { aOrAn, describe as describeGoods, minus, total, type Bag } from "./economy/goods";
@@ -128,12 +125,12 @@ import { costTag, refundText, trayCostTag } from "./ui/cost-tag";
 import { GOODS_ICON, type CargoKind } from "./economy/cargo";
 import { noteContextLost, qualityFor, saveQualityOverride } from "./render/quality";
 import { ContextLostCard } from "./ui/context-lost";
-import { CrashReporter, crashReportsOff, setCrashReportsOff } from "./feedback/crash";
+import { crashReportsOff, setCrashReportsOff } from "./feedback/crash";
 import { drawnKey, modelKey, type PropModel } from "./render/props/library";
 import { CLOCK_ASSETS } from "./render/clock-hands";
 import { renderThumbnails, renderThumbnailsAsync, ThumbnailStudio, type ThumbnailSubject } from "./render/thumbnails";
 import { loadCached, saveCached } from "./render/piece-cache";
-import { forgetTextureCache, texturesMade, useTextureCache } from "./render/textures";
+import { forgetTextureCache, texturesMade } from "./render/textures";
 import { onPiecesBuilt, TrackView } from "./render/track-view";
 import { connectorRef, createWorldConnector, getPieceDef, ignores, isLift, kitOf, pathLength, pieceOfRef, PIECE_TYPES, type Ignore, type Layout, type PieceTypeId, type Pose } from "./track";
 import { flipCursor, type CarKind, type CarLook, type Cursor } from "./sim";
@@ -156,19 +153,15 @@ import { chainOf, chainRows, partnersOf, stateWords, type PlaceOf } from "./game
 import { ChainHintsView, type HintLine, type HintRing } from "./render/chain-hints-view";
 import { TITLE_ART_PIECE, TITLE_ART_TRAIN, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
-import { nameOfLand, PICTURE_MAX_CHARS, SlotStore } from "./persist/slots";
-import { autosaveGame, openGameSave, type SaveSafety } from "./persist/startup";
-import { BackupStore } from "./persist/backups";
-import { WriteGuard } from "./persist/write-guard";
+import { nameOfLand, PICTURE_MAX_CHARS } from "./persist/slots";
+import { autosaveGame } from "./persist/startup";
 import { GamesSheet, smallPicture } from "./ui/games-sheet";
 import { installClickShield } from "./ui/click-shield";
 import { startUpdateCheck } from "./ui/update-check";
 import { installFocusRing } from "./ui/focus-ring";
 import { CloudCard, keepCodeText } from "./ui/cloud-card";
-import { storageMayNotLast } from "./persist/storage-life";
 import { titleOffers, type TitleOffer } from "./persist/cloud-known";
 import { Snapshots } from "./stats/snapshots";
-import { pageStats } from "./stats/stats";
 import { gpuOnlyEnabled } from "./render/gpu-only";
 import "./style.css";
 // The icon font (style.css) loads with the game, not on the first card that shows an icon.
@@ -197,232 +190,38 @@ const THUMBNAIL_STILL_WAIT_MS = 1500;
  * wait for the next frame: a few a frame on a phone, so a ticket's fill in at once without a frame dropped for it.
  */
 const PICTURE_BUDGET_MS = 7;
-/** At most this many on-demand pictures drawn a frame (each read back later, without waiting). */
-const PICTURES_A_FRAME = 4;
-
-/** How long (ms) an engine's status must hold before its card shows it (so it doesn't flicker between steps). */
-const STATUS_HOLD_MS = 600;
-
-/** A car's tray picture's key: its tray card's on its own, in its own look (undefined if the tray has none). */
-function carPictureKey(kind: CarKind): string | undefined {
-  const item = TRAIN_ITEMS.find((t) => t.kind === "train" && t.cars.length === 1 && t.cars[0] === kind && !t.looks?.length);
-  return item && trayKey(item);
-}
+import {
+  BACKUP_AFTER_MS,
+  bootState,
+  carPictureKey,
+  CLOUD_NOTE_KEY,
+  CLOUD_NOTES,
+  CLOUD_WAIT_MS,
+  cloud,
+  cloudStarted,
+  cloudWhere,
+  crashes,
+  initialWorld,
+  keepUnreadableGame,
+  loadFlag,
+  MONTHS_SHORT,
+  PICTURES_A_FRAME,
+  reloadInto,
+  RESUME_KEY,
+  saveFlag,
+  saveSafety,
+  setCrashDrawing,
+  setSayToPlayer,
+  slots,
+  stats,
+  STATUS_HOLD_MS,
+  takeCloudNote,
+  type CloudNotes,
+} from "./game/boot-env";
+import { GrandController } from "./game/grand-controller";
+import { entryPlayed, loadBar, loading, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
-const loading = document.querySelector<HTMLDivElement>("#loading");
-
-/** A one-off flag kept in the browser (a hint seen); false where storage isn't there. */
-function loadFlag(key: string): boolean {
-  try {
-    return localStorage.getItem(key) === "1";
-  } catch {
-    return false;
-  }
-}
-
-function saveFlag(key: string): void {
-  try {
-    localStorage.setItem(key, "1");
-  } catch {
-    // No storage: shown again next time.
-  }
-}
-
-/**
- * A map asked for in the link (`#seed-` and a map code: `#seed-12345`), to share or replay a particular map: its land
- * as such a link has always made it (Hilly, Some water, the sea), or as the code says (`#seed-12345-gentle-water-lots`,
- * `-nocoast`: `mapCode`, the code the game shows for a map).
- */
-function linkedSeed(): MapSettings | null {
-  const m = /^#seed-(.+)$/.exec(location.hash);
-  return m ? parseMapCode(m[1]) : null;
-}
-
-/**
- * The world to open with. A linked map opens in Sandbox (fresh, unless the sandbox autosave is already that map, so
- * reloading keeps your track); otherwise the last mode's autosave, or the starter map.
- */
-/** The autosave was from an older version of the game (turned away: a fresh map instead). The game says so. */
-let olderSave = false;
-
-/**
- * The open game's save couldn't be loaded at start-up (a limit this build checks that it didn't, a bug): what the
- * game says, once, as it's entered. It's never saved over (`keepUnreadableGame`).
- */
-let unreadableNote: string | null = null;
-/** The open game loaded, but not all of it (`LoadReport`): what's said as it's entered, once, and sent as a crash report. */
-let lossyLoad: { say: string; line: string } | null = null;
-/** The open game loaded cleanly: its backup, taken a little after the game starts (`BackupStore`). */
-let backupAtLoad: (() => Promise<unknown>) | null = null;
-
-/** At start-up: the open Game save loaded once, one that won't load kept and never saved over (`openGameSave`). */
-async function keepUnreadableGame(): Promise<ReturnType<typeof loadFromStorage>> {
-  const { saved, note, report, backup } = await openGameSave(slots, saveSafety);
-  unreadableNote = note;
-  backupAtLoad = backup;
-  const say = describeLoad(report);
-  if (say) {
-    lossyLoad = { say, line: reportLine(report) };
-    console.warn(`Woodrail: the game's save loaded lossily: ${lossyLoad.line}`);
-  }
-  return saved;
-}
-
-function initialWorld(game: ReturnType<typeof loadFromStorage> | undefined = undefined): { world: GameWorld; mode: GameMode; linked: boolean; fromSave: boolean } {
-  const link = linkedSeed();
-  const mode = link !== null ? "sandbox" : loadLastMode();
-  // Reloaded from play (graphics switched, an update taken): straight back into the game, past the title (not when
-  // the game's save couldn't be opened: the title, and the note why).
-  const resumed = takeResume() === mode && unreadableNote === null;
-  const saved = mode === "game" && game !== undefined ? game : loadFromStorage(mode);
-  if (saved && !saved.ok) console.warn(`Woodrail: ignoring ${mode} autosave (${saved.error})`);
-  if (saved && !saved.ok && saved.error === OLDER_SAVE && unreadableNote === null) olderSave = true;
-  if (link !== null) {
-    const was = saved?.ok ? saved.value.landscape : null;
-    const same = !!was && !was.starter && mapCode(mapSettingsOf(was)) === mapCode(link);
-    return { world: same && saved?.ok ? saved.value : createWorld(link.seed, false, true, false, link), mode, linked: true, fromSave: same };
-  }
-  return { world: saved?.ok ? saved.value : buildStarterWorld(mode === "game"), mode, linked: resumed, fromSave: !!saved?.ok };
-}
-
-const RESUME_KEY = "woodrail.resume";
-const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
-/** How long after start-up the open game's backup is taken (ms): off the loading's path, the keys as they loaded. */
-const BACKUP_AFTER_MS = 4000;
-
-/** Reload the page, then go straight back into this mode (saved first) rather than to the title. */
-function reloadInto(mode: GameMode, url?: string): void {
-  try {
-    sessionStorage.setItem(RESUME_KEY, mode);
-  } catch {
-    // No session storage: the title, as before.
-  }
-  if (url) location.replace(url);
-  else location.reload();
-}
-
-/** The mode a reload from play asked to go straight back into (once), or null. */
-function takeResume(): string | null {
-  try {
-    const m = sessionStorage.getItem(RESUME_KEY);
-    sessionStorage.removeItem(RESUME_KEY);
-    return m;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Game mode's games ("Your games": persist/slots.ts): the open one in the game's keys, the others parked. Mended (an
- * old single save made game 1) before anything reads them, the cloud too.
- */
-const slotStorage = {
-  getItem: (k: string) => {
-    try {
-      return localStorage.getItem(k);
-    } catch {
-      return null;
-    }
-  },
-  setItem: (k: string, v: string) => localStorage.setItem(k, v),
-  removeItem: (k: string) => {
-    try {
-      localStorage.removeItem(k);
-    } catch {
-      // no storage
-    }
-  },
-};
-const slots = new SlotStore(slotStorage, GAME_SLOT_KEYS);
-slots.startUp();
-
-/**
- * Save safety (spec docs/superpowers/specs/2026-11-26-save-safety.md): each Game game's last good copies (`BackupStore`,
- * beside Your games), and the write guard on Game mode's autosave. What it says goes to the HUD's toasts once the game
- * is made (`sayToPlayer`).
- */
-let sayToPlayer: (text: string) => void = (text) => console.warn(`Woodrail: ${text}`);
-const saveSafety: SaveSafety = { guard: new WriteGuard(), backups: new BackupStore(slotStorage, GAME_SLOT_KEYS), say: (text) => sayToPlayer(text) };
-
-/**
- * Cloud saves (see persist/cloud.ts), in a build with a cloud to save to (`VITE_CLOUD_URL`; not the artifact build):
- * else null, and nothing of them shows.
- */
-const cloud = ((): CloudSync | null => {
-  const url = import.meta.env.VITE_CLOUD_URL as string | undefined;
-  if (!url || !cloudSupported()) return null;
-  try {
-    return new CloudSync({ backend: new WorkerBackend(url, __BUILD_ID__ || "dev"), storage: localStorage, keys: { sandbox: modeKeys("sandbox"), game: modeKeys("game") }, saveVersion: SAVE_VERSION, merge: gameMerger(PROGRESS_KEYS), auto: true, slots: {
-      isOther: (m, keys) => m === "game" && slots.isOther(keys),
-      keepOther: async (m, keys, at) => m !== "game" || (await slots.keepOther(keys, at)),
-      parkOpen: async (m) => m !== "game" || (await slots.park()),
-    } });
-  } catch {
-    // No storage.
-    return null;
-  }
-})();
-/**
- * Where cloud saves are used: on itch.io (the itch build, `VITE_ITCH`), and whether this browser may forget the page's
- * saves and the code with them (an iPhone's or iPad's, in itch's frame: storage-life.ts). Said on the card and the title.
- */
-// (Dev only, for e2e:cloud's `itch` group: `?itch` on the page plays the itch build's part, the frame and all.)
-const cloudWhere = { itch: import.meta.env.VITE_ITCH === "1" || (import.meta.env.DEV && new URLSearchParams(location.search).has("itch")), mayForget: storageMayNotLast() };
-/**
- * "Help improve Woodrail": anonymous play stats, opt-in (see stats/stats.ts and docs/stats.md). They go to the cloud
- * Worker: `VITE_STATS_URL`, else `VITE_CLOUD_URL` (the itch release sets both). Neither: no stats.
- */
-const stats = pageStats(((import.meta.env.VITE_STATS_URL ?? import.meta.env.VITE_CLOUD_URL ?? "") as string).trim(), __BUILD_ID__ || "dev");
-addEventListener("error", (e) => stats.record({ e: "error", msg: String(e.message || e.error || "error").slice(0, 200) }));
-addEventListener("unhandledrejection", (e) => stats.record({ e: "error", msg: String((e.reason as Error | undefined)?.message ?? e.reason).slice(0, 200) }));
-/**
- * Crash reports (feedback/crash.ts): an uncaught error or a lost drawing, one a session, to the Worker feedback goes to
- * (none in a build without one). Listening from here, before the game is made, so a failure while loading is sent too.
- */
-const crashUrl = ((import.meta.env.VITE_FEEDBACK_URL || import.meta.env.VITE_STATS_URL || import.meta.env.VITE_CLOUD_URL || "") as string).trim();
-/** What the crash report says of the drawing, once the game is made. */
-let crashDrawing = (): { pixelRatio: number; quality: string } => ({ pixelRatio: 0, quality: "" });
-const crashes = crashUrl
-  ? new CrashReporter(crashUrl, () => ({
-      build: __BUILD_ID__ || "dev",
-      userAgent: navigator.userAgent,
-      screen: { width: screen.width, height: screen.height, dpr: devicePixelRatio },
-      ...crashDrawing(),
-    }))
-  : null;
-crashes?.listen();
-/** The cloud's copies checked against this device's while the game loads, so a newer one is the one loaded. */
-const cloudStarted = cloud ? cloud.start().catch(() => ({})) : Promise.resolve({});
-/** How long the game waits on that check, past its own loading (ms): a slow cloud never holds it up. */
-const CLOUD_WAIT_MS = 3000;
-type CloudNotes = Partial<Record<GameMode, SyncNote>>;
-
-/** A cloud note to say after a reload (`CloudSync.onTaken`), in session storage. */
-const CLOUD_NOTE_KEY = "woodrail.cloud.note";
-
-/** The note a reload left to say, if any (taken once). */
-function takeCloudNote(): CloudNotes {
-  try {
-    const raw = sessionStorage.getItem(CLOUD_NOTE_KEY);
-    sessionStorage.removeItem(CLOUD_NOTE_KEY);
-    const n = raw ? (JSON.parse(raw) as { mode?: unknown; note?: unknown }) : null;
-    if (n && (n.mode === "sandbox" || n.mode === "game") && typeof n.note === "string" && n.note in CLOUD_NOTES) return { [n.mode]: n.note as SyncNote };
-  } catch {
-    // none
-  }
-  return {};
-}
-
-/** What a cloud check did to a mode's railway, as a toast. */
-const CLOUD_NOTES: Record<Exclude<SyncNote, null>, string> = {
-  "took-cloud": "Loaded your newer railway from the cloud. The one from this device is kept: ☰ Cloud save to bring it back.",
-  "kept-here": "Kept this railway: it's newer than the cloud's. The cloud's copy is kept too: ☰ Cloud save to bring it back.",
-  "both-changed": "This railway was changed on another device too. You're playing the newer one; the other is kept: ☰ Cloud save to bring it back.",
-  "other-game": "A game from your other device is in Your games (☰ Your games).",
-  newer: "Your railway online was saved by a newer Woodrail: reload the page to update, and carry on with it.",
-};
 
 startLog();
 /** Where "Send to Claude" reports go (the dev server, or the claude.ai page), or null: no menu item. */
@@ -532,7 +331,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   /** River barges on screen (made once the HUD and interaction are: `attachWater`). */
   let water: WaterControls | null = null;
   /** A grand project's site being placed, before it's paid for (Start, then Build here or Cancel), or null. */
-  let siting: { id: GrandId; town: Town; prop: number } | null = null;
+  let grand: GrandController;
   let secrets: SecretControls | null = null;
   const audio = new ToyAudio();
   let muted = loadMuted();
@@ -1486,7 +1285,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     interaction?.flushDraw();
     setExpanding(false);
     // (A grand site still being placed was the old map's: gone with it, never paid for.)
-    if (siting) endSiting(false);
+    grand?.clearSiting();
     game.setWorld(world);
     water?.reset();
     shownDelivered = new Map();
@@ -1772,7 +1571,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       reloadInto(mode);
     } else location.reload();
   });
-  crashDrawing = () => ({ pixelRatio: game.renderer.getPixelRatio(), quality: `${game.quality.tier}${game.quality.leanest ? "-leanest" : game.quality.lean ? "-lean" : ""}` });
+  setCrashDrawing(() => ({ pixelRatio: game.renderer.getPixelRatio(), quality: `${game.quality.tier}${game.quality.leanest ? "-leanest" : game.quality.lean ? "-lean" : ""}` }));
   game.onContextLost = () => {
     crashes?.report("context-lost", { message: "WebGL context lost" });
     noteContextLost(game.quality.lean);
@@ -1792,16 +1591,19 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   /** Open the ☰ Cloud save card (once it's made, in play). */
   let openCloudCard: (() => void) | null = null;
   const loadCloud = cloud
-    ? () => {
-        titleCloud ??= new CloudCard(title.root, cloud, {
-          mode: () => "game",
-          reload: () => reloadInto(hasSave("game") ? "game" : "sandbox"),
-          toast: (m) => hud.toast(m),
-          where: cloudWhere,
-        });
-        title.root.classList.add("cloud-open");
-        titleCloud.showEntry(() => title.root.classList.remove("cloud-open"));
-      }
+    ? (() => {
+        const cloudSync = cloud;
+        return () => {
+          titleCloud ??= new CloudCard(title.root, cloudSync, {
+            mode: () => "game",
+            reload: () => reloadInto(hasSave("game") ? "game" : "sandbox"),
+            toast: (m) => hud.toast(m),
+            where: cloudWhere,
+          });
+          title.root.classList.add("cloud-open");
+          titleCloud.showEntry(() => title.root.classList.remove("cloud-open"));
+        };
+      })()
     : undefined;
   const newGameSheet = new NewGameSheet(document.body);
   /**
@@ -1830,10 +1632,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   }
 
   // Save safety's say goes to the toasts now; the game loaded cleanly at start: its backup, off the start-up path.
-  sayToPlayer = (text) => hud.toast(text, false, 12000);
-  if (backupAtLoad) {
-    const take = backupAtLoad;
-    backupAtLoad = null;
+  setSayToPlayer((text) => hud.toast(text, false, 12000));
+  if (bootState.backupAtLoad) {
+    const take = bootState.backupAtLoad;
+    bootState.backupAtLoad = null;
     setTimeout(() => void take().catch((e: unknown) => console.warn("Woodrail: the game's backup wasn't taken", e)), BACKUP_AFTER_MS);
   }
 
@@ -2238,8 +2040,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         situations.looked(game.simSeconds);
         hud.showExplainer(id);
       },
-      showGrand: (id) => showGrandSite(id),
-      showGrandIn: (id, townId) => showGrandIn(id, townId),
+      showGrand: (id) => grand.showSite(id),
+      showGrandIn: (id, townId) => grand.showIn(id, townId),
       tipDone: (id) => {
         if (pausedTip.current()?.id === id) pausedTip.dismiss();
         else if (situations.current()?.id === id) {
@@ -2310,7 +2112,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     placeBuilt: (town, place, at) => placeUp(town, place, at),
     placeStuck: (town, place) => hud.toast(`${place.name}: no room in ${town.name} yet. It goes up as soon as there is.`, false, 4200),
     // A city's grand project had goods: a stage may be done (src/game/grand.ts).
-    grandGoods: () => advanceGrand(),
+    grandGoods: () => grand.advance(),
     received: (town, kind, n, before) => {
       const firstFlour = !progress.firstFlour;
       payDelivery(progress, kind, n, before, deliveredSoFar(game, kind) - n, town);
@@ -2466,7 +2268,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
     checkStickers(announce, fresh.length > 0);
     checkTips(announce);
-    showAchievements();
+    grand.showAchievements();
     const current = goals.current();
     goalsPanel.show(goals.doneCount, current, current ? current.check(game.world, ctx) : null, goals.next(), goals.total, goals.lockedHint(), goals.lockedCount);
   }
@@ -3509,7 +3311,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         hud.setCoins(progress.coins);
         scheduleSave("progress");
         // (A rider through a city building Grand Central counts toward its last stage: src/game/grand.ts.)
-        if (game.economy.grandPlans.size > 0 && countRider(game.world, from.townId, to.townId)) advanceGrand();
+        if (game.economy.grandPlans.size > 0 && countRider(game.world, from.townId, to.townId)) grand.advance();
         // (A tourist trip to a secret is counted on its site, in the land: saved with the world.)
         if (secretOfStop(game.world, to)) scheduleSave();
       },
@@ -3620,7 +3422,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // The circus (late-game spec K1): a show opens where its train stands at a town, and closes after three months.
     if (mode === "game" && progress.learned.has("circus")) tickCircus();
     // The World's Fair wheel's tickets, each month, and its fair week (src/game/grand.ts).
-    if (mode === "game" && game.economy.grandPlans.size > 0) tickGrand();
+    if (mode === "game" && game.economy.grandPlans.size > 0) grand.tick();
     // Sparks: a power station's coal may have run out (or come), a train put on or away (src/game/power.ts).
     syncPower();
     // Metro trains draw power: a coal from a power station now and then, as they run (not while paused: they stand,
@@ -3742,8 +3544,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (places && panes.build) drawPlaces(panes.build, d);
     if (tiles && panes.projects) {
       drawGrandRow(panes.projects, tiles, townView.pick ?? defaultPick(tiles), townView.ring, {
-        build: (id) => void buildGrand(town!, id as GrandId),
-        show: (id) => showGrandSite(id),
+        build: (id) => void grand.build(town!, id as GrandId),
+        show: (id) => grand.showSite(id),
         pick: (id) => {
           townView.pick = id;
           townView.ring = false;
@@ -3848,383 +3650,25 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     });
   }
 
-  // ---- grand projects (spec 2026-11-05-character-and-goals.md): src/game/grand.ts ----------------------------------
+  // ---- grand projects (spec 2026-11-05-character-and-goals.md): src/game/grand-controller.ts ------------------
 
-  /** Every stage's model of a project, loaded (their footprints find its site). */
-  const grandModels = (id: GrandId): Promise<unknown> => {
-    const g = grandOf(id)!;
-    return Promise.all(Array.from({ length: g.stages.length + 1 }, (_, i) => game.propLibrary.load(siteAsset(g, i))));
-  };
-
-  /** Build on a project's tile: its site found by the city, its coins paid, its plot put up. */
-  async function buildGrand(town: Town, id: GrandId): Promise<void> {
-    const g = grandOf(id)!;
-    // Grand Central: a station of its own, its kit given into the toy box for the player to put on a line by the city.
-    // (No site models to load: its stages are its kits. Loading its props' four stages first built models nothing
-    // shows, and on a slow phone held the tap up for seconds; CI's e2e:grand ran out waiting.)
-    if (g.kits) {
-      const kit = g.kits[0];
-      const r = startGrand(game.world, progress, town, statusOf(game.world, town.id).level, id, () => ({ ...town.station, y: 0 }), () => {
-        progress.add(`piece:${kit}`, 1);
-        hud.refreshTrayBadges();
-        return -1;
-      });
-      if (r !== "started") return audio.refuse();
-      grandStarted(town, id);
-      hud.toast(`🚉 Grand Central is in your toy box (Industries tab, Stations): put it on a line by ${town.name}, and lay track to its three roads`, true, 6000);
-      return;
-    }
-    if (siting) endSiting(true);
-    try {
-      await grandModels(id);
-    } catch {
-      hud.toast("Couldn't load the plans just now. Try again in a moment", false, 3200);
-      return;
-    }
-    const level = statusOf(game.world, town.id).level;
-    if (grandState(game.world, progress, town, level, g) !== "build") return audio.refuse();
-    const fp = siteFootprint(id);
-    const pose = fp ? siteSpot(game.world, town, fp, game.propLibrary.footprint) : null;
-    if (!pose || !fp) {
-      hud.toast(`No room by ${town.name} for the ${g.name}: it needs a big clear, level space near the station`, false, 4200);
-      audio.refuse();
-      return;
-    }
-    // Not paid yet: the site stands where the game suggests, a draft (never saved), for the player to drag where they
-    // like it, turn, and then Build here or Cancel (spec 2026-11-22-grand-placement.md, step 2).
-    const prop = game.props.add(siteAsset(g, 0), pose, undefined, { scale: g.scale });
-    prop.draft = true;
-    siting = { id, town, prop: prop.id };
-    interaction.sitePending = prop.id;
-    game.propsChanged();
-    hud.hideCards();
-    siteBar.show(g.icon, g.name, town.name, g.coins);
-    frameSite(prop.id, fp);
-    audio.tap();
-  }
-
-  /** Every stage's footprint of a project together, as its site needs room for (only the loaded models'). */
-  function siteFootprint(id: GrandId) {
-    const g = grandOf(id)!;
-    return unionFootprint(Array.from({ length: g.stages.length + 1 }, (_, i) => game.propLibrary.footprint(siteAsset(g, i))), g.scale);
-  }
-
-  /** The camera on a site: its corners framed, room left for the bar. */
-  function frameSite(propId: number, fp: { cx: number; cz: number; hw: number; hd: number }): void {
-    const p = game.props.get(propId);
-    if (!p) return;
-    const c = Math.cos(p.heading);
-    const sn = Math.sin(p.heading);
-    const points = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => {
-      const lx = fp.cx + a * fp.hw;
-      const lz = fp.cz + b * fp.hd;
-      return { x: p.x + lx * c - lz * sn, z: p.z + lx * sn + lz * c };
-    });
-    flyTo({ x: p.x, z: p.z, points });
-  }
-
-  const siteBar = new SiteBar(hud.root, {
-    build: () => siteBuild(),
-    cancel: () => {
-      if (!siting) return;
-      endSiting(true);
-      audio.tap();
-    },
-    turn: () => {
-      const s = siting;
-      const p = s && game.props.get(s.prop);
-      if (!s || !p) return;
-      const fit = interaction.siteFits(s.prop, (p.heading + Math.PI / 2) % (Math.PI * 2));
-      if (typeof fit === "string") {
-        hud.toast(fit);
-        audio.refuse();
-        return;
-      }
-      game.props.move(s.prop, fit);
-      game.propsChanged();
-      game.invalidate();
-      audio.tap();
-    },
+  grand = new GrandController({
+    game,
+    hud,
+    audio,
+    interaction,
+    goalsPanel,
+    cloud,
+    townView,
+    mode: () => mode,
+    progress: () => progress,
+    townLife: () => townLife,
+    flyTo,
+    note,
+    checkGoals,
+    scheduleSave,
+    industriesChanged,
   });
-  interaction.onSiteMoved = () => game.invalidate();
-
-  /** Placing's over: the bar down; `remove`, its draft site taken away too (Cancel, or another Start). */
-  function endSiting(remove: boolean): void {
-    const s = siting;
-    siting = null;
-    interaction.sitePending = -1;
-    siteBar.hide();
-    if (s && remove) {
-      game.props.remove(s.prop);
-      game.propsChanged();
-    }
-    game.invalidate();
-  }
-
-  /** Build here: the coins paid, the draft site made the project's, where it stands now (if it still fits there). */
-  function siteBuild(): void {
-    const s = siting;
-    const p = s && game.props.get(s.prop);
-    if (!s || !p) return;
-    const g = grandOf(s.id)!;
-    const fit = interaction.siteFits(s.prop, p.heading);
-    if (typeof fit === "string") {
-      hud.toast(fit);
-      audio.refuse();
-      return;
-    }
-    const level = statusOf(game.world, s.town.id).level;
-    const r = startGrand(game.world, progress, s.town, level, s.id, () => fit, (_asset, pose) => {
-      game.props.move(s.prop, pose);
-      delete p.draft;
-      return s.prop;
-    });
-    if (r !== "started") {
-      hud.toast(progress.coins < g.coins ? `The ${g.name} needs ${g.coins} 🪙` : `The ${g.name} can't be started just now`, false, 3200);
-      audio.refuse();
-      return;
-    }
-    endSiting(false);
-    game.propsChanged();
-    grandStarted(s.town, s.id);
-    // (The city's card again, on its project: stage 1 under way, the goods it needs.)
-    const station = game.stations.get(s.town.id);
-    const depot = station === undefined ? undefined : game.economy.depotAtPiece(station);
-    if (depot) {
-      townView.want = { depot: depot.id, tab: "projects", pick: s.id };
-      townView.depot = -1;
-      interaction.openDepotCard(depot.id);
-    }
-  }
-
-  /** A grand project started in `town`: coins shown, the toast and News, saved. */
-  function grandStarted(town: Town, id: GrandId): void {
-    const g = grandOf(id)!;
-    hud.setCoins(progress.coins);
-    hud.toast(`${g.icon} The ${g.name} is planned for ${town.name}! Trains bring each stage's goods to its station`, true, 4200, () => showGrandSite(id));
-    note({ kind: "milestone", text: `${g.icon} ${town.name} starts the ${g.name}`, place: grandPlace(id) ?? undefined }, 4200, true);
-    audio.tap();
-    checkGoals(false);
-    scheduleSave();
-    scheduleSave("progress");
-    game.invalidate();
-  }
-
-  /** Where a project's site stands (null: not started, or its prop's gone). */
-  function grandPlace(id: string): { x: number; z: number } | null {
-    const plan = game.economy.grandPlans.get(id);
-    const p = plan ? game.props.get(plan.prop) : undefined;
-    if (p) return { x: p.x, z: p.z };
-    // (Grand Central: its kit, once it's on a line; till then, its city.)
-    const station = plan && grandOf(id)?.kits ? game.layout.getPiece(centralPiece(game.world)) : undefined;
-    if (station) return { x: station.pose.x, z: station.pose.z };
-    const t = plan && game.landscape.towns.find((x) => x.id === plan.townId);
-    return t ? { x: t.centre.x, z: t.centre.z } : null;
-  }
-
-  /** Fly to a project's site; not started, to the biggest town, whose card starts it. */
-  function showGrandSite(id: string): void {
-    const at = grandPlace(id);
-    if (at) {
-      hud.hideCards();
-      flyTo(at);
-      return;
-    }
-    let best: Town | null = null;
-    let bestLevel = -1;
-    for (const t of game.landscape.towns) {
-      const l = statusOf(game.world, t.id).level;
-      if (l > bestLevel) [best, bestLevel] = [t, l];
-    }
-    if (!best) return;
-    flyTo({ x: best.centre.x, z: best.centre.z });
-    if (bestLevel < GRAND_LEVEL) hud.toast(`${best.name} is a ${statusOf(game.world, best.id).name}: grow a town into a City ★ to start a grand project`, false, 4200);
-    else {
-      const station = game.economy.depotAtPiece(game.stations.get(best.id) ?? -1);
-      if (station) interaction.openDepotCard(station.id);
-    }
-  }
-
-  /**
-   * An achievement's "Build it in" row: fly to that town and open its card on the project, its Start ringed till the
-   * next tap (a City ★); a town not one yet opens on Grow, what it needs to become one.
-   */
-  function showGrandIn(id: string, townId: number): void {
-    const town = game.landscape.towns.find((t) => t.id === townId);
-    const station = town && game.economy.depotAtPiece(game.stations.get(town.id) ?? -1);
-    if (!town || !station) return;
-    flyTo({ x: town.centre.x, z: town.centre.z });
-    const star = statusOf(game.world, town.id).level >= GRAND_LEVEL;
-    townView.want = { depot: station.id, tab: star ? "projects" : "grow", pick: id, ring: star };
-    townView.depot = -1;
-    interaction.openDepotCard(station.id);
-    // (Already open on this town: drawn again, on the project.)
-    interaction.redrawDepotCard();
-    if (star) {
-      // (The ring is for this look only: gone at the next tap anywhere.)
-      const clear = () => {
-        townView.ring = false;
-        document.querySelectorAll(".depot-card .ringed").forEach((e) => e.classList.remove("ringed"));
-      };
-      setTimeout(() => window.addEventListener("pointerdown", clear, { once: true, capture: true }), 0);
-    }
-  }
-
-  /** Goods went into a grand project: its stages done move it on (its site's model swapped), and one finished pays out. */
-  function advanceGrand(): void {
-    const events = advanceGrands(game.world, (prop, asset) => {
-      const p = game.props.get(prop);
-      if (!p) return;
-      game.props.remove(prop);
-      game.props.add(asset, { x: p.x, z: p.z, heading: p.heading, y: p.y }, prop, { scale: p.scale });
-      game.propsChanged();
-    });
-    for (const e of events) {
-      const g = grandOf(e.id)!;
-      const plan = game.economy.grandPlans.get(e.id)!;
-      // Grand Central's stage: its kit moves on (the placed one retyped: the same roads, its trains and routes kept).
-      const kit = g.kits?.[plan.stage];
-      if (kit) {
-        moveCentralKit(game.world, progress, kit);
-        hud.refreshTrayBadges();
-        if (centralPiece(game.world) >= 0) {
-          void game.kitView.load(kit).then(() => game.syncKits(true));
-          industriesChanged();
-          game.trackChanged();
-        }
-      }
-      const town = game.landscape.towns.find((t) => t.id === plan.townId);
-      const at = grandPlace(e.id) ?? undefined;
-      if (e.kind === "stage") {
-        const next = g.stages[e.stage];
-        note({ kind: "milestone", text: `${g.icon} ${g.name}: ${g.stages[e.stage - 1].name.replace(/^The /, "the ")} done! Next, ${next.name.replace(/^The /, "the ")}`, place: at }, 4200);
-        game.flourishes.add(game.landscapeView.flash(town ? [town.id] : []));
-        audio.chime();
-      } else grandEarned(e.id, at);
-    }
-    if (events.length > 0) {
-      checkGoals(true);
-      scheduleSave();
-      scheduleSave("progress");
-      cloud?.edited(mode, "progress");
-      game.invalidate();
-    }
-  }
-
-  /** A grand project finished: its reward, its day (every town flashes, the camera goes to it), and the News. */
-  function grandEarned(id: GrandId, at: { x: number; z: number } | undefined): void {
-    const g = grandOf(id)!;
-    if (id === "exhibition") {
-      // Every town grows a step: what each lacks, given toward its growth; they grow on the next update.
-      giveExhibition(game.world, game.landscape, (townId) => statusOf(game.world, townId));
-      townLife.rewardsChanged();
-    }
-    // A tenth fewer goods for every town from now on (`growthCut`): wants are looked at again.
-    if (id === "cathedral") townLife.rewardsChanged();
-    // The Royal Train into the toy box: its look, its engine and two saloons (a gift, never made).
-    if (id === "royal-train") {
-      for (const [thing, n] of ROYAL_GIFT) progress.add(thing, n);
-      hud.refreshTrayBadges();
-    }
-    note({ kind: "milestone", text: `🥇 ${g.day}`, place: at }, 6000, true);
-    hud.toast(`🥇 ${g.day}! (Achievements)`, true, 6000, () => goalsPanel.openAchievements(id));
-    game.flourishes.add(game.landscapeView.flash(game.landscape.towns.map((t) => t.id)));
-    if (at) flyTo(at);
-    audio.chime();
-  }
-
-  // A grand project's site is its city's: a tap opens the city's card; a finger resting on it moves it by its city
-  // (spec 2026-11-22-grand-placement.md, step 1), never into the toy box (Game mode).
-  /** Projects whose stage models have been asked for (their whole footprint, for a move). */
-  const siteModelsAsked = new Set<GrandId>();
-  interaction.siteTown = (propId) => {
-    if (mode !== "game") return -1;
-    if (siting && propId === siting.prop) return siting.town.id;
-    for (const [key, plan] of game.economy.grandPlans)
-      if (plan.prop === propId) {
-        const id = key as GrandId;
-        // (Asked as it's touched: loaded by the time a finger has rested long enough to lift it.)
-        if (!siteModelsAsked.has(id)) {
-          siteModelsAsked.add(id);
-          grandModels(id).catch(() => siteModelsAsked.delete(id));
-        }
-        return plan.townId;
-      }
-    return -1;
-  };
-  // Trees step aside from every site's plot, its whole footprint (spec 2026-11-22-grand-placement.md), as from track.
-  game.siteAreas = () => {
-    if (mode !== "game") return [];
-    const out: KeepOff[] = [];
-    const add = (id: GrandId, propId: number) => {
-      const p = game.props.get(propId);
-      if (!p) return;
-      const fp = siteFootprint(id);
-      // (Its stages' models not all loaded yet, as on a load: asked for, and the trees moved again once they are.)
-      if (!siteModelsAsked.has(id)) {
-        siteModelsAsked.add(id);
-        grandModels(id).then(() => game.syncSiteTrees(), () => siteModelsAsked.delete(id));
-      }
-      if (fp) out.push({ pose: { x: p.x, z: p.z, heading: p.heading }, rects: [fp] });
-    };
-    for (const [id, plan] of game.economy.grandPlans) if (plan.prop >= 0) add(id as GrandId, plan.prop);
-    if (siting) add(siting.id, siting.prop);
-    return out;
-  };
-  game.syncSiteTrees();
-  interaction.siteMove = (propId) => {
-    if (mode !== "game") return null;
-    if (siting && propId === siting.prop) {
-      const g = grandOf(siting.id)!;
-      const fp = siteFootprint(siting.id);
-      return fp ? siteMoveRule(game.landscape, siting.town, g, fp) : null;
-    }
-    for (const [id, plan] of game.economy.grandPlans) {
-      if (plan.prop !== propId) continue;
-      const g = grandOf(id);
-      const town = game.landscape.towns.find((t) => t.id === plan.townId);
-      // (A stage's model not loaded yet: the union of those that are, its own stage's always among them.)
-      const fp = g && unionFootprint(Array.from({ length: g.stages.length + 1 }, (_, i) => game.propLibrary.footprint(siteAsset(g, i))), g.scale);
-      return g && town && fp ? siteMoveRule(game.landscape, town, g, fp) : null;
-    }
-    return null;
-  };
-
-  /** The last game month the wheel's tickets were paid for (−1: none yet this session: the calendar is the session's). */
-  let wheelPaidTo = -1;
-  /** The fair week told for this month (−1: none). */
-  let fairTold = -1;
-  /** A second of play with grand projects on the map: the wheel's tickets as a month passes, fair week in July. */
-  function tickGrand(): void {
-    const months = Math.floor(game.simSeconds / MONTH_S);
-    const t = wheelTickets(game.world, wheelPaidTo, months);
-    wheelPaidTo = t.paidTo;
-    if (t.coins > 0) {
-      progress.coins += t.coins;
-      hud.setCoins(progress.coins);
-      note({ kind: "event", key: "wheel", qty: t.coins, text: "", place: grandPlace("ferris-wheel") ?? undefined, format: (n) => `🎡 The wheel's tickets: +${n} coins` });
-      scheduleSave("progress");
-    }
-    const fair = fairTown(game.world, dateOf(game.simSeconds).month);
-    if (fair >= 0 && fairTold !== months) {
-      fairTold = months;
-      const t = game.landscape.towns.find((x) => x.id === fair);
-      if (t) note({ kind: "milestone", text: `🎡 Fair week in ${t.name}! Crowds come by train all July`, place: { x: t.centre.x, z: t.centre.z } }, 4200);
-    }
-  }
-
-  /** The Journal's Achievements tab: shown once any town is a City (or a project's begun). */
-  function showAchievements(): void {
-    let top = 0;
-    for (const t of game.landscape.towns) top = Math.max(top, statusOf(game.world, t.id).level);
-    const open = mode === "game" && (top >= GRAND_LEVEL - 1 || game.economy.grandPlans.size > 0);
-    if (!open) return goalsPanel.setAchievements(null);
-    const standing = game.landscape.towns.map((town) => {
-      const st = statusOf(game.world, town.id);
-      return { town, level: st.level, name: st.name, have: total(st.got), need: total(st.wants) };
-    });
-    goalsPanel.setAchievements(achievements(game.world, progress, standing));
-  }
 
   /** A place stands in a town now: the News, a chime, the goals, and saved. */
   function placeUp(town: Town, place: Place, at: { x: number; z: number }): void {
@@ -7763,18 +7207,18 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       delete cloudNotes[next];
       hud.toast(CLOUD_NOTES[note], false, 7000);
     }
-    if (unreadableNote !== null) {
-      hud.toast(unreadableNote, false, 12000);
-      unreadableNote = null;
+    if (bootState.unreadableNote !== null) {
+      hud.toast(bootState.unreadableNote, false, 12000);
+      bootState.unreadableNote = null;
     }
     // (The game loaded, but not all of it: said, and sent as a crash report's counts and names, never the map.)
-    if (lossyLoad !== null && next === "game") {
-      hud.toast(lossyLoad.say, false, 12000);
-      crashes?.report("save-mended", { message: `save loaded lossily: ${lossyLoad.line}` });
-      lossyLoad = null;
+    if (bootState.lossyLoad !== null && next === "game") {
+      hud.toast(bootState.lossyLoad.say, false, 12000);
+      crashes?.report("save-mended", { message: `save loaded lossily: ${bootState.lossyLoad.line}` });
+      bootState.lossyLoad = null;
     }
-    if (olderSave) {
-      olderSave = false;
+    if (bootState.olderSave) {
+      bootState.olderSave = false;
       hud.toast("Your last map was saved by an older version of the game (it's kept aside): here's a fresh one", false, 6000);
     }
     leaveOpening();
@@ -8466,141 +7910,11 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     } else showTitleOverOpening();
     if (!overOpening) dismissLoading();
     // The game's save couldn't be opened (kept in Your games): said there, over the title, with the game in view.
-    if (!opening.linked && unreadableNote !== null) {
-      openGames(unreadableNote);
-      unreadableNote = null;
+    if (!opening.linked && bootState.unreadableNote !== null) {
+      openGames(bootState.unreadableNote);
+      bootState.unreadableNote = null;
     }
   });
-}
-
-/** The loading screen's people and street furniture laid out (held back till the map's built). */
-let toysEntry: Promise<void> = Promise.resolve();
-
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-/** The next frame drawn, or 100 ms (no frames come while the tab is hidden: never wait on them alone). */
-const nextFrame = () => Promise.race([new Promise<void>((r) => requestAnimationFrame(() => r())), sleep(100)]);
-
-/**
- * The map's built: the toys' entry plays to its end before the loading screen moves on. The people and the street's
- * furniture hop in only now, once the map's first frames are drawn (the building would stall them mid-hop), and the
- * wait is short and capped, so a quick load never hangs here.
- */
-async function entryPlayed(): Promise<void> {
-  await nextFrame();
-  await nextFrame();
-  // Laid out by now, unless their models are slow (then they're skipped).
-  await Promise.race([toysEntry, sleep(800)]);
-  toys?.release(120);
-  await sleep(Math.min(3000, Math.max(0, (toys?.doneAt ?? 0) - performance.now())));
-}
-
-/** Say on the loading screen that the toys couldn't be fetched, with a button to try again. */
-function offerRetry(again: () => void): void {
-  const box = loading?.querySelector("div");
-  if (!box) return;
-  const note = document.createElement("p");
-  note.textContent = "Couldn't fetch the toys. Check the connection, then try again.";
-  const button = document.createElement("button");
-  button.type = "button";
-  button.className = "load-retry";
-  button.textContent = "Try again";
-  button.addEventListener("click", () => {
-    note.remove();
-    button.remove();
-    again();
-  });
-  box.append(note, button);
-}
-
-/**
- * The loading bar: each part of the loading has a share of it (the track pieces by how many are carved). It stops just
- * short of the end until the game is built.
- */
-const loadBar = (() => {
-  const bar = loading?.querySelector<HTMLElement>(".load-bar");
-  const shares = { trains: 0.15, dressing: 0.15, thumbnails: 0.05, pieces: 0.55 };
-  const done: Record<keyof typeof shares, number> = { trains: 0, dressing: 0, thumbnails: 0, pieces: 0 };
-  const show = (p: number) => {
-    bar?.style.setProperty("--p", p.toFixed(3));
-    bar?.setAttribute("aria-valuenow", String(Math.round(p * 100)));
-  };
-  return {
-    /** How far along a part is (0 to 1). */
-    set(part: keyof typeof shares, fraction: number): void {
-      done[part] = Math.max(done[part], fraction);
-      show((Object.keys(shares) as (keyof typeof shares)[]).reduce((p, k) => p + shares[k] * done[k], 0));
-    },
-    finish: () => show(1),
-  };
-})();
-
-/** Toys hopping onto the loading screen as their models arrive (none if WebGL won't start for it). */
-// The wood's and felt's generated textures, as an earlier visit to this build made them: read first thing, so the
-// loading screen's toys and the map use them (what's made afresh is kept after the map's built).
-const texturesKept = loadCached<Map<string, Uint8ClampedArray[]>>("textures", __BUILD_ID__).then((t) => useTextureCache(t));
-const toys = ((): LoadingToys | null => {
-  const canvas = loading?.querySelector<HTMLCanvasElement>(".loading-toys");
-  if (!canvas) return null;
-  try {
-    return new LoadingToys(canvas);
-  } catch {
-    canvas.remove();
-    return null;
-  }
-})();
-if (toys) {
-  // One after another: the train, then the platform's folk, then the street's furniture.
-  const pop = async (models: Map<string, Object3D>, shelf: Shelf, list: [string, Record<string, string>?][]) => {
-    // (After the kept textures are read: the first toy makes the materials.)
-    await texturesKept;
-    for (const [id, slots] of list) {
-      const model = models.get(id);
-      if (model) toys.add(model, shelf, slots);
-      await new Promise((r) => setTimeout(r, 180));
-    }
-  };
-  toysEntry = (async () => {
-    try {
-      const trains = loadModelSet("trains");
-      const dressing = loadModelSet("dressing", true);
-      await pop(await trains, "train", [["engine-classic"], ["passenger-classic"], ["passenger-dining"], ["hopper-classic"], ["timber-classic"], ["caboose-classic"]]);
-      // The people and the street's furniture, each shelf laid out whole, to hop in one by one in place once the map's
-      // built (see `entryPlayed`).
-      const dressed = await dressing;
-      const row = (list: [string, Record<string, string>?][]) =>
-        list.flatMap(([id, slots]) => {
-          const model = dressed.get(id);
-          return model ? [{ model, slots }] : [];
-        });
-      toys.addRow(
-        "folk",
-        row([
-          ["porter"],
-          ["peg-doll-hat", { coat: "#2f6db5", hat: "#2a2b2e" }],
-          ["traveller"],
-          ["peg-doll", { coat: "#3f8f4e" }],
-          ["conductor"],
-          ["peg-doll-hat", { coat: "#e6b52c", hat: "#c8442f" }],
-          ["peg-doll", { coat: "#c8442f" }],
-        ]),
-      );
-      toys.addRow(
-        "street",
-        row([
-          ["lamp"],
-          ["bench"],
-          ["postbox"],
-          ["planter", { flower0: "#d9443a", flower1: "#e6b52c", flower2: "#e98aa8", flower3: "#f3ead8" }],
-          ["fountain"],
-          ["phone"],
-          ["busstop"],
-          ["lamp"],
-        ]),
-      );
-    } catch {
-      // The loading screen says so itself (see offerRetry).
-    }
-  })();
 }
 
 // Let the loading screen paint, carve the track pieces in background workers (several at once), then build the rest.
