@@ -179,6 +179,26 @@ await shot("1-peak");
   await shot("1-card");
   await tap(".wonder-card .close");
 }
+// Zoomed all the way out (the camera's far limit, held to the land and the summit's room: `fitBounds`, `holdFarView`
+// in game.ts), looking its way as far as the view may go: the summit's on the map, above the tray, not under it.
+{
+  const far = await p.evaluate((m) => {
+    const w = window.woodrail;
+    const V = w.camera.position.constructor;
+    w.lookAt(new V(m.x, 0, m.z), 1e9, 0.95);
+    w.invalidate();
+    return { max: w.controls.maxDistance };
+  }, middle);
+  await frames();
+  await settle();
+  const dist = await p.evaluate(() => window.woodrail.camera.position.distanceTo(window.woodrail.controls.target));
+  const [x, y] = await screenOf(middle);
+  const room = await p.evaluate(() => ({ w: innerWidth, top: document.querySelector(".tray")?.getBoundingClientRect().top ?? innerHeight }));
+  check("1. zoomed all the way out, looking its way, the summit is on the map above the tray", dist >= far.max * 0.98 && x > 0 && x < room.w && y > 0 && y < room.top, JSON.stringify({ dist: Math.round(dist), max: Math.round(far.max), at: [Math.round(x), Math.round(y)], trayTop: Math.round(room.top) }));
+  await shot("1-zoomed-out");
+  await look(middle, 1100, 0.95);
+  await settle();
+}
 
 // ---- 2. Idle -------------------------------------------------------------------------------------------------------
 const idle = await p.evaluate(async () => {
@@ -522,6 +542,18 @@ if (!night.error) {
     const f = h.toast.bind(h);
     h.toast = (m, ...a) => (m && window.__said.push(m), f(m, ...a));
   });
+  // The order is the month's: a new month brings a new one (another treat, none in). Set up as a month begins, so the
+  // train has the month (MONTH_S, 2 minutes of game time) to bring the last of it.
+  await p.waitForFunction(
+    async () => {
+      const { MONTH_S } = await import("/src/game/calendar.ts");
+      const w = window.woodrail;
+      const s = w.landscape.secrets.find((x) => x.kind === "summit");
+      return w.simSeconds % MONTH_S < 10 && s.order?.month === Math.floor(w.simSeconds / MONTH_S);
+    },
+    null,
+    { timeout: 300000, polling: 250 },
+  ).catch(() => {});
   const order = await p.evaluate(async ({ end }) => {
     const w = window.woodrail;
     const s = w.landscape.secrets.find((x) => x.kind === "summit");
