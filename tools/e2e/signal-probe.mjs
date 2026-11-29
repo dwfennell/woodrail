@@ -29,9 +29,9 @@ mkdirSync(OUT, { recursive: true });
 
 /** Each page: its size, input, and the camera distances (mm) it's measured at (close, and zoomed out on a desktop). */
 const VIEW = {
-  m1440: { viewport: { width: 1440, height: 900 }, touch: false, dists: [900, 2200] },
-  m1920: { viewport: { width: 1920, height: 1080 }, touch: false, dists: [2200] },
-  t390: { viewport: { width: 390, height: 844 }, touch: true, dists: [700, 1300] },
+  m1440: { viewport: { width: 1440, height: 900 }, touch: false, dists: [900, 2200, 4500] },
+  m1920: { viewport: { width: 1920, height: 1080 }, touch: false, dists: [2500, 5000] },
+  t390: { viewport: { width: 390, height: 844 }, touch: true, dists: [700, 1300, 2200] },
 };
 /** Tap offsets (screen px) from a joint: rings of 8 at 10, 20, 30 and 40 px, and the joint itself. */
 const RINGS = [10, 20, 30, 40];
