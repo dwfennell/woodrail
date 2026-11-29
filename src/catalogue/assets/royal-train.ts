@@ -145,7 +145,39 @@ export function royalBogies(root: Object3D): Object3D {
   return root.getObjectByName(ROYAL_BOGIES)!;
 }
 
+/**
+ * The Royal shed (the Royal Train's grand project's reward, src/game/royal.ts): a long claret shed with a cream gable,
+ * gold bands and a crown, its doors at +x where the road comes in. About 200 mm long, 76 across: the whole Royal Train
+ * stands inside. A few boxes and a roof: cheap to draw, one of a map.
+ */
+export const ROYAL_SHED_LENGTH = 200;
+export function buildRoyalShed(k: Kit): Object3D {
+  const g = new Group();
+  const claret = k.paint(CLARET);
+  const gold = k.paint(GOLD);
+  const cream = k.paint(CREAM);
+  const L = ROYAL_SHED_LENGTH;
+  const W = 76;
+  // The walls: claret, a cream plinth and gold bands along the top and bottom.
+  g.add(k.box(claret, L, 46, W, 2, 0, 0, 0));
+  g.add(k.box(cream, L + 2, 6, W + 2, 1, 0, 0, 0));
+  g.add(k.box(gold, L + 1, 2.2, W + 1, 0.6, 0, 40, 0), k.box(gold, L + 1, 2.2, W + 1, 0.6, 0, 8, 0));
+  // The roof, and a gold ridge.
+  g.add(k.roof(claret, L + 8, W + 10, 20, 0, 46, 0, 3));
+  g.add(k.box(gold, L + 4, 2.4, 3, 0.8, 0, 66, 0));
+  // The front: a cream gable panel round its doorway (the doors open: the road runs in), a gold crown over it.
+  g.add(k.box(cream, 3, 46, W - 4, 1, L / 2 - 1, 0, 0));
+  g.add(k.box(k.paint("#3a1018"), 3.4, 38, 44, 1, L / 2, 0, 0));
+  g.add(k.box(gold, 3.8, 4, 50, 1, L / 2 + 0.3, 38, 0));
+  g.add(k.box(gold, 5, 10, 16, 1, L / 2 + 1, 50, 0), k.ball(gold, 3.2, L / 2 + 1.5, 62, 0));
+  for (const z of [-6, 0, 6]) g.add(k.ball(k.paint(CURTAIN), 1.8, L / 2 + 1.5, 60, z));
+  // Windows along each side: cream frames.
+  for (let i = -2; i <= 2; i++) for (const z of [-W / 2 - 0.6, W / 2 + 0.6]) g.add(k.box(cream, 18, 14, 1.4, 0.5, i * 36, 20, z));
+  return g;
+}
+
 export const ASSETS: Asset[] = [
+
   {
     id: "train-royal-engine",
     name: "Royal engine",

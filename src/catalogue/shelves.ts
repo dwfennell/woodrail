@@ -39,6 +39,7 @@ export const PROP_TABS: readonly PropTab[] = [
           "bldg-two-platform-station",
           "bldg-grand-terminus",
           "bldg-engine-shed",
+          "bldg-royal-shed",
           "bldg-roundhouse-segment",
           "bldg-castle-gate",
         ],

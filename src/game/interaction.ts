@@ -181,6 +181,12 @@ export class Interaction {
    * gone: not called on moves (Game mode shows a halt's reach while one is held).
    */
   onHeld: ((type: PieceTypeId | null) => void) | null = null;
+  /** A track piece's card has opened (`selectPiece`): the game adds its own rows (the Royal shed's). */
+  onPieceCard: ((pieceId: number) => void) | null = null;
+  /** The piece whose card is open (−1: none). */
+  get openPieceId(): number {
+    return this.selectedPiece;
+  }
   private selectedPiece = -1;
   /** Picking several pieces (see `selectMore`): which are picked. */
   private pickingNow = false;
@@ -2421,6 +2427,8 @@ export class Interaction {
     const p = this.game.layout.getPiece(id)!;
     const info = pieceInfo(p.type);
     this.hud.showPieceCard(getPieceDef(p.type, false).flippable, isLift(p.type) ? LIFT_NAME : info.name, true, true, true, info.detail);
+    // (The game's own rows on a piece's card: the Royal shed's Bring out, game/royal.ts.)
+    this.onPieceCard?.(id);
     this.keepClearOfCard(() => this.pieceCentre(id));
     if (!this.fixedLabel(id)) this.hintDrag();
   }

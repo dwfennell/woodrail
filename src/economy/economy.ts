@@ -669,6 +669,13 @@ export class Economy {
   /** Each overhauled engine's grade and its seconds left in the works, by its car's id (game/overhauls.ts). Saved. */
   readonly overhauls = new Map<number, { grade: number; left: number }>();
   /**
+   * The Royal shed (game/royal.ts): given with the map's first Royal Train (null: not yet), the train's name and line
+   * kept while it's stored there. Saved.
+   */
+  royalShed: { name: string; line: number } | null = null;
+  /** Each town's royal visit: its smile's seconds left, and the seconds till another (game/royal.ts). Saved. */
+  readonly royalVisits = new Map<number, { left: number; year: number }>();
+  /**
    * Each town's last fair (game/fairs.ts): seconds of it and of its year left, and its props by the station. A town with
    * one has held a fair. Saved (`fairs`).
    */

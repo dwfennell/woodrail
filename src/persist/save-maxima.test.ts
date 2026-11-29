@@ -16,6 +16,7 @@ import { VISITORS_CAP } from "../game/airports";
 import { Fleet, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { createLine, LINE_NAME_MAX, MAX_VIAS, renameLine } from "../game/lines";
 import { MOST_STOREYS } from "../props/storeys";
+import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
 import { FIRST_GRANDS, GRANDS, planKey, stageWants } from "../game/grand";
 import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
@@ -130,6 +131,10 @@ function worldAtMaxima(): { world: World; progress: Progress } {
   // `startOverhaul` makes them; the card's tap is overhauls.test.ts's).
   const engines = [...world.sim.trains()].flatMap((t) => t.cars.filter((c) => c.kind === "engine").map((c) => c.id));
   for (const id of engines) e.overhauls.set(id, { grade: GRADES.length, left: id === engines[engines.length - 1] ? OVERHAUL_SECONDS : 0 });
+  // The Royal shed given, its train stored with the longest name and on a line; every town on its royal visit's first
+  // second (harness shortcut: written as `toShed` and `visitTick` make them; the cards' taps are royal.test.ts's).
+  e.royalShed = { name: "👑".repeat(MAX_ENGINE_NAME), line: l.id };
+  for (const t of world.landscape.towns) e.royalVisits.set(t.id, { left: VISIT_SECONDS, year: VISIT_YEAR });
   // Counts the game never caps: deliveries, ships built.
   e.shipsBuilt = 5000;
   e.ferriesBuilt = 5000;
@@ -171,6 +176,9 @@ describe("a Game world at the game's maxima", () => {
     expect(again.pieces).toEqual(data.pieces);
     expect(again.landscape.towns).toEqual(data.landscape.towns);
     expect(again.landscape.plots).toEqual(data.landscape.plots);
+    expect(again.royalShed).toEqual(data.royalShed);
+    expect(again.royalVisits).toEqual(data.royalVisits);
+    expect(r.value.economy.royalShed?.name).toBe("👑".repeat(MAX_ENGINE_NAME));
     expect(again.grandPlans).toEqual(data.grandPlans);
     expect(data.grandPlans!.length).toBeGreaterThan(GRANDS.length);
     expect([...r.value.economy.grandPlans.values()].filter((x) => x.big).length).toBe(data.grandPlans!.length - FIRST_GRANDS);

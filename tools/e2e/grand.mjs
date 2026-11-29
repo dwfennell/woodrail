@@ -713,6 +713,287 @@ const royalTile = await p.evaluate(async () => {
 });
 check("6. Royal Train: its tray tile shows now", royalTile);
 
+// 6b. The Royal shed (user requests 2026-11-29): given with the Royal Train, dragged from the tray onto
+//     open ground by Elderwick (the Industries tab's Stations shelf, as Grand Central's); laid, the Royal Train stands on its road, coupled (engine and two saloons, royal);
+//     joined to the line and on a line (setup: the game's own planner and a line, named shortcuts), it runs; its
+//     saloon's riders pay 3× the plain fare. Its card's To the shed by a tap: off the track and its line. A reload: still
+//     in the shed. A tap on the shed: its card's Bring out, the train back on the shed's road, its name and line kept.
+const shedTile = async () => {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // (Taps, as a finger: the tab, then the shelf.)
+    for (const [selector, text] of [[".tabs button", "Industries"], [".tray-item.tray-group", "Stations"]]) {
+      const at = await p.evaluate(
+        ({ selector, text }) => {
+          const el = [...document.querySelectorAll(selector)].find((e) => e.textContent.trim().startsWith(text) && e.getBoundingClientRect().width > 0);
+          if (!el) return null;
+          el.scrollIntoView({ inline: "center" });
+          const r = el.getBoundingClientRect();
+          return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+        },
+        { selector, text },
+      );
+      if (at) await p.touchscreen.tap(at.x, at.y);
+      await p.waitForTimeout(600);
+    }
+    const at = await p.evaluate(() => {
+      const el = document.querySelector(".tray-item[data-key='piece:kit-royal-shed']");
+      if (!el) return null;
+      el.scrollIntoView({ inline: "center" });
+      const r = el.getBoundingClientRect();
+      return r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+    });
+    if (at) return at;
+  }
+  return null;
+};
+const shedOwned = await p.evaluate(() => window.woodrail.progress().owned.get("piece:kit-royal-shed") ?? 0);
+check("6b. Royal shed: given with the Royal Train, in the toy box", shedOwned === 1, String(shedOwned));
+await closeSheets();
+await p.evaluate(() => window.woodrail.hud.hideCards?.());
+const shedSpot = await p.evaluate((townId) => {
+  const w = window.woodrail;
+  const st = w.layout.getPiece(w.world.stations.get(townId)).pose;
+  for (let r = 360; r <= 1400; r += 72)
+    for (let k = 0; k < 24; k++) {
+      const a = (k / 24) * Math.PI * 2;
+      const x = Math.round((st.x + Math.cos(a) * r) / 6) * 6;
+      const z = Math.round((st.z + Math.sin(a) * r) / 6) * 6;
+      const near = [[0, 0], [36, 0], [-36, 0], [0, 36], [0, -36]];
+      if (near.every(([dx, dz]) => w.interaction.placeWhy("kit-royal-shed", { x: x - 160 + dx, z: z + dz, heading: 0 }, 0, -1) === null)) return { x, z };
+    }
+  return null;
+}, t1.id);
+check("6b. Royal shed: a clear spot for it by Elderwick", !!shedSpot, JSON.stringify(shedSpot));
+if (shedSpot) {
+  await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), 1500, { duration: 0.1, phi: 0.9 }), shedSpot);
+  await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
+  await settle();
+  const from = await shedTile();
+  const shelves = from ? "" : await p.evaluate(() => [...document.querySelectorAll(".tray-item")].filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.dataset.key ?? e.textContent.trim().slice(0, 20)).join(" | "));
+  check("6b. Royal shed: its tile on the Industries tab's Stations shelf", !!from, shelves);
+  if (from) {
+    const to = await p.evaluate((v) => {
+      const w = window.woodrail;
+      const c = new w.camera.position.constructor(v.x, 0, v.z).project(w.camera);
+      const r = w.canvas.getBoundingClientRect();
+      return { x: r.left + ((c.x + 1) / 2) * r.width, y: r.top + ((1 - c.y) / 2) * r.height };
+    }, shedSpot);
+    await p.mouse.move(from.x, from.y);
+    await p.mouse.down();
+    for (let k = 1; k <= 24; k++) {
+      await p.mouse.move(from.x + ((to.x - from.x) * k) / 24, from.y + ((to.y - from.y) * k) / 24);
+      await p.waitForTimeout(40);
+    }
+    await p.waitForTimeout(500);
+    await p.mouse.up();
+  }
+}
+await p.waitForFunction(() => window.woodrail.world.sim.trains && [...window.woodrail.sim.trains()].some((t) => t.cars.some((c) => c.kind === "engine" && window.woodrail.sim.lookOf(c.id) === "royal")), null, { timeout: 20000 }).catch(() => {});
+await p.waitForTimeout(1200);
+const out1 = await p.evaluate(async () => {
+  const { royalEngine, shedPiece } = await import("/src/game/royal.ts");
+  const w = window.woodrail;
+  const shed = shedPiece(w.world);
+  const e = royalEngine(w.world);
+  const t = e === -1 ? null : w.sim.findCar(e).train;
+  return { shed, engine: e, cars: t ? t.cars.map((c) => `${c.kind}:${w.sim.lookOf(c.id)}`) : [], onShed: !!t && t.bogies.every((b) => b.pieceId === shed), toasts: window.__toasts?.slice(-3) ?? [] };
+});
+check("6b. Royal shed: laid, the Royal Train stands on its road, coupled", out1.shed !== -1 && out1.onShed && JSON.stringify(out1.cars) === JSON.stringify(["engine:royal", "passenger:royal", "passenger:royal"]), JSON.stringify(out1));
+await shot("royal-shed-out");
+// Setup (named shortcuts): the shed joined to Elderwick's line by the game's own planner, a line Elderwick ↔ Larkfield.
+const joined = await p.evaluate(async ({ t1, town, shed }) => {
+  const { play } = await import("/src/play/player.ts");
+  const { rulesFor } = await import("/src/play/rules.ts");
+  const { connectorRef } = await import("/src/track/layout.ts");
+  const { createLine, joinLine } = await import("/src/game/lines.ts");
+  const { royalEngine } = await import("/src/game/royal.ts");
+  const w = window.woodrail;
+  let ok = false;
+  // (The shed has one connector, its road's open end: 0. The planner lays from an open end of the track by Elderwick to
+  // it: a goal piece counts as reached once any of its ends is joined, so it's the shed's, its only one.)
+  const mouth = connectorRef(shed, 0);
+  const at = w.layout.worldConnector(mouth, { x: 0, z: 0, heading: 0, y: 0 });
+  const near = [];
+  w.layout.queryFreeConnectors(at.x, at.z, 1600, near);
+  const d = (ref) => {
+    const c = w.layout.worldConnector(ref, { x: 0, z: 0, heading: 0, y: 0 });
+    return Math.hypot(c.x - at.x, c.z - at.z);
+  };
+  const starts = near.filter((r) => Math.floor(r / 8) !== shed).sort((a, b) => d(a) - d(b)).slice(0, 8);
+  const tried = [];
+  for (const from of starts) {
+    if (w.layout.joinedConnector(mouth) !== -1) break;
+    if (w.layout.joinedConnector(from) !== -1) continue;
+    const before = new Set(w.layout.pieceIds());
+    const r = play(w.world.layout, w.editor(), from, mouth, { blocked: rulesFor(w.world), maxPieces: 200, fiddle: 3 });
+    tried.push(`${from}:${r.how}`);
+    if (r.ok) {
+      ok = true;
+      break;
+    }
+    for (const id of [...w.layout.pieceIds()].filter((id) => !before.has(id)).reverse()) w.editor().remove(id);
+  }
+  w.trackChanged();
+  const e = w.world.economy;
+  const a = e.depotAtPiece(w.world.stations.get(t1.id));
+  const b = e.depotAtPiece(w.world.stations.get(town.id));
+  const line = createLine(e, [{ depotId: a.id, action: "auto" }, { depotId: b.id, action: "auto" }]);
+  const engine = royalEngine(w.world);
+  joinLine(e, engine, line.id);
+  w.sim.setName(engine, "Sovereign");
+  return { ok: ok && w.layout.joinedConnector(connectorRef(shed, 0)) !== -1, line: line.id, engine, tried, free: near.length, mouth: { x: Math.round(at.x), z: Math.round(at.z), h: +at.heading.toFixed(2) } };
+}, { t1, town, shed: out1.shed });
+check("6b. (setup) the shed joined to Elderwick's line, the Royal Train on a line", joined.ok, JSON.stringify(joined));
+// It runs: its lever on, the game's ticks (as e2e:circus's harness shortcut), off the shed's road.
+const ran = await p.evaluate(({ engine, shed }) => {
+  const w = window.woodrail;
+  w.sim.setLever(engine, 1);
+  w.paused = true;
+  for (let i = 0; i < 120 * 40; i++) {
+    w.sim.tick();
+    w.economy.tick();
+  }
+  w.paused = false;
+  const t = w.sim.findCar(engine).train;
+  const ends = [0, 1].map((i) => w.layout.joinedConnector(shed * 8 + i));
+  return { off: t.bogies.some((b) => b.pieceId !== shed), speed: w.sim.topSpeed(t), lever: t.cars.map((c) => c.lever), at: t.bogies.map((b) => `${b.pieceId}:${Math.round(b.s)}`), ends, line: w.world.economy.lineIdOf.get(engine), why: document.querySelector(".engine-card .why, .engine-card .status")?.textContent ?? "" };
+}, { engine: joined.engine, shed: out1.shed });
+check("6b. the Royal Train runs its line, off the shed's road", ran.off && ran.speed > 0, JSON.stringify(ran));
+// The payoff: a rider off its royal saloon pays 3× the plain fare (the economy's own hook, as a rider getting off).
+const royalFare = await p.evaluate(async ({ engine, t1, town }) => {
+  const { fareFor } = await import("/src/game/passengers.ts");
+  const w = window.woodrail;
+  const e = w.world.economy;
+  const saloon = w.sim.findCar(engine).train.cars.find((c) => c.kind === "passenger").id;
+  const from = e.depotAtPiece(w.world.stations.get(t1.id));
+  const to = e.depotAtPiece(w.world.stations.get(town.id));
+  const plain = fareFor(w.world, from, to, -1);
+  const c0 = w.progress().coins;
+  e.onAlight(from, to, saloon);
+  return { plain, paid: w.progress().coins - c0 };
+}, { engine: joined.engine, t1, town });
+check("6b. the payoff: a royal saloon's rider pays 3× the plain fare", royalFare.paid === 3 * royalFare.plain && royalFare.plain > 0, JSON.stringify(royalFare));
+// To the shed, by a tap on its card (stopped first, as its card asks).
+// The idle frames as the check after To the shed counts them (cards closed, waited out, 4 s counted).
+const idleFrames = (paused) => p.evaluate(async (paused) => {
+  const w = window.woodrail;
+  if (paused) w.paused = true;
+  await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 20000))]);
+  // (Stored, its engine and saloons are back on the tray: their tiles' pictures are drawn once; and its toast goes.
+  // Waited out: the toast gone, then 2 s with nothing drawn, at most 15 s.)
+  for (let t = 0; t < 10000 && document.querySelector(".toast.show"); t += 250) await new Promise((r) => setTimeout(r, 250));
+  let last = w.framesDrawn;
+  for (let still = 0, t = 0; still < 2000 && t < 15000; t += 250) {
+    await new Promise((r) => setTimeout(r, 250));
+    still = w.framesDrawn === last ? still + 250 : 0;
+    last = w.framesDrawn;
+  }
+  const n0 = w.framesDrawn;
+  const at = [];
+  for (let t = 0; t < 4000; t += 100) {
+    await new Promise((r) => setTimeout(r, 100));
+    if (w.framesDrawn !== n0 + at.length) at.push(t);
+  }
+  if (paused) w.paused = false;
+  return { frames: w.framesDrawn - n0, at, toast: document.querySelector(".toast.show")?.textContent ?? "" };
+}, paused);
+// (Before: the Royal Train standing on its line, the same count, to tell what storing it adds.)
+await p.evaluate((engine) => {
+  const w = window.woodrail;
+  w.sim.setLever(engine, 0);
+  for (let i = 0; i < 120 * 6; i++) w.sim.tick();
+  w.hud.hideCards?.();
+}, joined.engine);
+// (Playing, a line between two towns draws now and then: people come to its stations. So the check's count is paused,
+// where nothing changes; playing, the counts before and after are printed beside it.)
+const idleOut = { playing: await idleFrames(false), paused: await idleFrames(true) };
+console.log(`6b. (before) idle frames with the Royal Train standing on its line: ${JSON.stringify(idleOut)}`);
+await p.evaluate((engine) => window.woodrail.interaction.openEngineCard(engine), joined.engine);
+await p.waitForTimeout(1000);
+const toShedBtn = await p.evaluate(() => {
+  const b = document.querySelector(".engine-card .to-shed");
+  return b ? { text: b.textContent, hidden: b.hidden, h: b.offsetHeight, refused: b.classList.contains("refused") } : null;
+});
+check("6b. its card's 👑 To the shed (44 px)", toShedBtn && !toShedBtn.hidden && toShedBtn.text === "👑 To the shed" && toShedBtn.h >= 44 && !toShedBtn.refused, JSON.stringify(toShedBtn));
+await tap(".engine-card .to-shed");
+await p.waitForTimeout(1000);
+const stored = await p.evaluate(async () => {
+  const { royalEngine, inShed } = await import("/src/game/royal.ts");
+  const w = window.woodrail;
+  return { engine: royalEngine(w.world), inShed: inShed(w.world, w.progress()), kept: w.world.economy.royalShed, onLine: [...w.world.economy.lineIdOf.values()] };
+});
+check("6b. tapped: the Royal Train in its shed, off the track and its line, its name and line kept", stored.engine === -1 && stored.inShed && stored.kept?.name === "Sovereign" && stored.kept?.line === joined.line, JSON.stringify(stored));
+// Idle with it stored: nothing drawn.
+const idleShed = { paused: await idleFrames(true), playing: await idleFrames(false) };
+check("6b. 0 frames drawn idle (paused) with the Royal Train stored", idleShed.paused.frames === 0, JSON.stringify({ stored: idleShed, before: idleOut }));
+// A reload: still in the shed.
+await p.waitForTimeout(3000); // (saved)
+await p.reload();
+await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
+await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click());
+await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
+await settle();
+await p.evaluate(() => {
+  const hud = window.woodrail.hud;
+  const toast = hud.toast.bind(hud);
+  window.__toasts = [];
+  hud.toast = (m, ...a) => {
+    window.__toasts.push(m);
+    return toast(m, ...a);
+  };
+});
+const afterReload = await p.evaluate(async () => {
+  const { royalEngine, inShed, shedPiece } = await import("/src/game/royal.ts");
+  const w = window.woodrail;
+  return { engine: royalEngine(w.world), inShed: inShed(w.world, w.progress()), shed: shedPiece(w.world), kept: w.world.economy.royalShed };
+});
+check("6b. after a reload: still in its shed", afterReload.engine === -1 && afterReload.inShed && afterReload.kept?.name === "Sovereign", JSON.stringify(afterReload));
+// A tap on the shed: its card's Bring out.
+const shedAt = await p.evaluate((shed) => {
+  const w = window.woodrail;
+  const pose = w.layout.getPiece(shed).pose;
+  const mid = { x: pose.x + Math.cos(pose.heading) * 220, z: pose.z + Math.sin(pose.heading) * 220 };
+  return mid;
+}, afterReload.shed);
+await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), 900, { duration: 0.1, phi: 0.95 }), shedAt);
+await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
+await settle();
+for (let attempt = 0; attempt < 3 && !(await p.evaluate(() => !document.querySelector(".piece-card")?.hidden)); attempt++) {
+  const sc = await p.evaluate((v) => {
+    const w = window.woodrail;
+    const c = new w.camera.position.constructor(v.x, 6, v.z).project(w.camera);
+    const r = w.canvas.getBoundingClientRect();
+    return { x: r.left + ((c.x + 1) / 2) * r.width, y: r.top + ((1 - c.y) / 2) * r.height };
+  }, shedAt);
+  await p.touchscreen.tap(sc.x, sc.y + attempt * 6);
+  await p.waitForTimeout(900);
+}
+const bringBtn = await p.evaluate(() => {
+  const b = document.querySelector(".piece-card .bring-out");
+  return b ? { text: b.textContent, hidden: b.hidden, h: b.offsetHeight } : null;
+});
+check("6b. a tap on the shed: its card's 👑 Bring out the Royal Train (44 px)", bringBtn && !bringBtn.hidden && bringBtn.text === "👑 Bring out the Royal Train" && bringBtn.h >= 44, JSON.stringify(bringBtn));
+await tap(".piece-card .bring-out");
+await p.waitForTimeout(1200);
+const back2 = await p.evaluate(async (line) => {
+  const { royalEngine, shedPiece } = await import("/src/game/royal.ts");
+  const w = window.woodrail;
+  const e = royalEngine(w.world);
+  const t = e === -1 ? null : w.sim.findCar(e).train;
+  return { engine: e, name: e === -1 ? "" : w.sim.nameOf(e), line: e === -1 ? null : w.world.economy.lineIdOf.get(e) ?? null, wantLine: line, onShed: !!t && t.bogies.every((b) => b.pieceId === shedPiece(w.world)), cars: t?.cars.length ?? 0 };
+}, joined.line);
+check("6b. tapped: the Royal Train out on the shed's road, coupled, its name and line kept", back2.engine !== -1 && back2.onShed && back2.cars === 3 && back2.name === "Sovereign" && back2.line === back2.wantLine, JSON.stringify(back2));
+await shot("royal-shed-back");
+await p.evaluate(() => window.woodrail.hud.hideCards?.());
+// (Setup for what follows, not tested here: the Royal Train taken off its line and stood, so its fares don't move the
+// coins the later sections count.)
+await p.evaluate(async (engine) => {
+  const { takeOffLine } = await import("/src/game/lines.ts");
+  const w = window.woodrail;
+  takeOffLine(w.world.economy, engine);
+  w.sim.setLever(engine, 0);
+}, back2.engine);
+
 // 7. The Cathedral: glass among its goods (the Glassworks on the Industries shelf once learned); finished, every town
 //    needs a tenth fewer goods to grow.
 const t2 = await cityStar(2);

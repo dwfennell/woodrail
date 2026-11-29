@@ -16,6 +16,7 @@ import { JOURNAL_CAP } from "../game/journal";
 import { FIRST_GRANDS, planKey } from "../game/grand";
 import { FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { OVERHAUL_SECONDS } from "../game/overhauls";
+import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
 import { deserializeLandscape, serializeLandscape } from "./landscape-data";
 import { FEAT_NONE, FEAT_RUIN, planSecrets, ringOf } from "../landscape";
 import { findSecret, haltPieceOf } from "../game/secrets";
@@ -198,6 +199,8 @@ export function serializeWorld(world: World): SaveData {
     deliveredGoods: [...world.economy.deliveredGoods].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]),
     ...(world.economy.roadGot.size > 0 ? { roadGot: [...world.economy.roadGot].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
     ...(world.economy.fairs.size > 0 ? { fairs: [...world.economy.fairs].map(([townId, f]) => [townId, f.left, f.year, [...f.props]] as [number, number, number, number[]]) } : {}),
+    ...(world.economy.royalShed ? { royalShed: [world.economy.royalShed.name, world.economy.royalShed.line] as [string, number] } : {}),
+    ...(world.economy.royalVisits.size > 0 ? { royalVisits: [...world.economy.royalVisits].map(([townId, v]) => [townId, v.left, v.year] as [number, number, number]) } : {}),
     // (Only engines still on the map: one put away takes its grade with it.)
     ...(world.economy.overhauls.size > 0 ? { overhauls: [...world.economy.overhauls].filter(([carId]) => !!world.sim.findCar(carId)).map(([carId, o]) => [carId, o.grade, o.left] as [number, number, number]) } : {}),
     ...(world.economy.placePlans.size > 0 ? { placePlans: [...world.economy.placePlans].map(([townId, p]) => [townId, p.id, { ...p.got }] as [number, string, Record<string, number>]) } : {}),
@@ -571,6 +574,9 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     economy.fairs.set(townId, { left: Math.min(left, FAIR_SECONDS), year: Math.min(year, FAIR_YEAR), props: [...props] });
   }
   for (const [carId, grade, left] of save.overhauls ?? []) economy.overhauls.set(carId, { grade, left: Math.min(left, OVERHAUL_SECONDS) });
+  // (The Royal shed given, and its train's name and line while stored; its visits: game/royal.ts.)
+  if (save.royalShed) economy.royalShed = { name: save.royalShed[0], line: save.royalShed[1] };
+  for (const [townId, left, year] of save.royalVisits ?? []) if (isTown(townId)) economy.royalVisits.set(townId, { left: Math.min(left, VISIT_SECONDS), year: Math.min(year, VISIT_YEAR) });
   for (const [townId, id, bag] of save.placePlans ?? []) {
     if (!isTown(townId)) continue;
     const got: Bag = {};
