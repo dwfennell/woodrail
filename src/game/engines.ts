@@ -1,4 +1,5 @@
 import { ENGINE_SPEED, type CarLook, type Train } from "../sim";
+import { TOPPED_UP } from "../economy/kit-stops";
 import { powerOf } from "./power";
 import type { World } from "./world";
 
@@ -85,9 +86,37 @@ export function cabooseAtTail(train: Train): boolean {
 }
 
 /**
- * A train's top speed (mm/s): its slowest engine's (an electric one without a spark of power at steam speed), a tenth
- * faster with a caboose at its tail, and a tenth again with Better boilers learned (`boilers`); 0 if it's too heavy
- * for its engines.
+ * An engine's own speed as it runs now, against the classic's: its kind's (`runningAs`), `TOPPED_UP`'s bonus while
+ * an engine service has it topped up (water or coal for steam, fuel for a diesel: src/economy/kit-stops.ts).
+ */
+export function engineSpeed(world: World, carId: number): number {
+  return runningAs(world, carId).speed * (world.economy.kitStops.toppedUpFor(carId) > 0 ? TOPPED_UP.bonus : 1);
+}
+
+/**
+ * How long (seconds of game time) an engine service's topping up keeps this train faster: the least left of its
+ * topped-up engines, while the boost raises its slowest engine's speed; 0 when it doesn't (none is topped up, or an
+ * engine that isn't holds the train back). For the engine card.
+ */
+export function toppedUpLeft(world: World, cars: readonly { id: number; kind: string }[]): number {
+  let plain = Infinity;
+  let boosted = Infinity;
+  let left = Infinity;
+  for (const c of cars) {
+    if (c.kind !== "engine") continue;
+    const base = runningAs(world, c.id).speed;
+    const t = world.economy.kitStops.toppedUpFor(c.id);
+    plain = Math.min(plain, base);
+    boosted = Math.min(boosted, t > 0 ? base * TOPPED_UP.bonus : base);
+    if (t > 0) left = Math.min(left, t);
+  }
+  return boosted > plain ? left : 0;
+}
+
+/**
+ * A train's top speed (mm/s): its slowest engine's (an electric one without a spark of power at steam speed, a topped
+ * up one faster: `engineSpeed`), a tenth faster with a caboose at its tail, and a tenth again with Better boilers
+ * learned (`boilers`); 0 if it's too heavy for its engines.
  */
 export function topSpeed(world: World, train: Train, boilers = false): number {
   const l = load(world, train);
@@ -95,7 +124,7 @@ export function topSpeed(world: World, train: Train, boilers = false): number {
   if (l.cars > l.pulls) return 0;
   if (metroStands(world, train)) return 0;
   let speed = Infinity;
-  for (const c of train.cars) if (c.kind === "engine") speed = Math.min(speed, runningAs(world, c.id).speed);
+  for (const c of train.cars) if (c.kind === "engine") speed = Math.min(speed, engineSpeed(world, c.id));
   return ENGINE_SPEED * speed * (cabooseAtTail(train) ? CABOOSE_BONUS : 1) * (boilers ? BOILERS_BONUS : 1);
 }
 

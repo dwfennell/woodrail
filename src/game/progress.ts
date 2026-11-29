@@ -122,7 +122,8 @@ export class Progress {
     const d = data as Partial<ProgressData> | null;
     if (d && Array.isArray(d.owned)) {
       for (const e of d.owned) {
-        if (!Array.isArray(e) || typeof e[0] !== "string" || !(e[0] in THING_RULES)) continue;
+        // (Only what's counted: an old save's signal skins, gone from Game mode, and its Signals, free now, go quietly.)
+        if (!Array.isArray(e) || typeof e[0] !== "string" || !(e[0] in THING_RULES) || isFree(e[0] as ThingId)) continue;
         const n = Number(e[1]);
         if (Number.isInteger(n) && n > 0) p.owned.set(e[0] as ThingId, n);
       }
@@ -143,7 +144,7 @@ export class Progress {
         }
       }
     }
-    if (d && Array.isArray(d.orders)) for (const o of d.orders) if (typeof o === "string" && o in THING_RULES) p.orders.push(o as ThingId);
+    if (d && Array.isArray(d.orders)) for (const o of d.orders) if (typeof o === "string" && o in THING_RULES && !isFree(o as ThingId)) p.orders.push(o as ThingId);
     p.making = !!d?.making && p.orders.length > 0;
     p.coins = Number.isInteger(d?.coins) && d!.coins! > 0 ? d!.coins! : 0;
     p.fieldsPlanted = Number.isInteger(d?.fieldsPlanted) && d!.fieldsPlanted! > 0 ? d!.fieldsPlanted! : 0;

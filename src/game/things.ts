@@ -32,6 +32,11 @@ export interface ThingRule {
    * into the toy box once, when its blueprint is learned (`learnGift`), and the workshop and reward cards never offer it.
    */
   readonly gift?: true;
+  /**
+   * Only a look in Game mode (it moves, but nothing pays or runs better for it): made at the workshop, never handed
+   * out in a town's growth crate (`crateFor`).
+   */
+  readonly looksOnly?: true;
 }
 
 /**
@@ -43,7 +48,8 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
   "piece:buffer-turnback": { label: "Turnback", cost: { planks: 1 } },
   "piece:switch": { label: "Switch", cost: { planks: 3 }, tech: "switches" },
   "piece:switch-y": { label: "Y switch", cost: { planks: 3 }, tech: "switches" },
-  "piece:signal": { label: "Signal", cost: { planks: 2 }, tech: "routes" },
+  // A Signal is a mark, free once learned (signals spec §4): nothing to make at the workshop.
+  "piece:signal": { label: "Signal", cost: {}, tech: "routes", free: true },
   "piece:switch-3way": { label: "Three-way", cost: { planks: 5 }, tech: "junctions" },
   "piece:crossing": { label: "Crossing", cost: { planks: 3 }, tech: "junctions" },
   "piece:crossing-45": { label: "45° crossing", cost: { planks: 3 }, tech: "junctions" },
@@ -153,23 +159,21 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
 
   // Railway kits (src/track/kits.ts) and lineside furniture in Game mode: each row names the blueprint that unlocks it
   // (docs/superpowers/specs/2026-10-17-track-props-design.md, "Game mode availability"). Priced against the pieces
-  // like them: a signal skin a plank over the signal, an engine service like a switch, a shed or roundhouse like the
+  // like them: an engine service like a switch, a shed or roundhouse like the
   // workshop; planks only (kits make the railway, not the economy). Sandbox's cargo loaders and unloaders are here
   // as looks only: in Game mode they're no depot (`syncIndustries`), so no endless heap and nothing vanishes.
-  // Signals: the semaphore is the signal in a look of its own; the colour light needs electricity.
-  "piece:kit-semaphore-signal": { label: "Semaphore signal", cost: { planks: 3 }, tech: "routes" },
-  "piece:kit-colour-light-signal": { label: "Colour-light signal", cost: { planks: 2, iron: 1 }, tech: "electricity" },
-  // Junctions and loops: the gantry, a signal over each of two roads.
-  "piece:kit-signal-gantry": { label: "Signal gantry", cost: { planks: 6 }, tech: "junctions" },
-  // Engine shed: the shed, and engine services (steam engines stop at them for water or coal).
-  "piece:kit-engine-shed": { label: "Engine shed", cost: { planks: 12 }, tech: "engine-shed" },
+  // (No signal skins: the semaphore and colour light are a Signal's looks on its card, the colour light once
+  // Electricity is learned (`signalStylesFor`, signal-hand.ts). The skin kits are Sandbox's alone.)
+  // Engine shed: the shed, and engine services (steam engines stop at them for water or coal, and are topped up:
+  // `TOPPED_UP`, src/economy/kit-stops.ts).
+  "piece:kit-engine-shed": { label: "Engine shed", cost: { planks: 12 }, tech: "engine-shed", looksOnly: true },
   "piece:kit-water-tower": { label: "Water tower", cost: { planks: 4 }, tech: "engine-shed" },
   "piece:kit-coal-stage": { label: "Coal stage", cost: { planks: 5 }, tech: "engine-shed" },
   "piece:kit-water-crane": { label: "Water crane", cost: { planks: 3 }, tech: "engine-shed" },
   "piece:kit-coaling-crane": { label: "Coaling crane", cost: { planks: 5 }, tech: "engine-shed" },
   // Turntable and roundhouse.
   "piece:kit-turntable": { label: "Turntable", cost: { planks: 10 }, tech: "turntable" },
-  "piece:kit-roundhouse-segment": { label: "Roundhouse", cost: { planks: 12 }, tech: "turntable" },
+  "piece:kit-roundhouse-segment": { label: "Roundhouse", cost: { planks: 12 }, tech: "turntable", looksOnly: true },
   "piece:kit-transfer-table": { label: "Transfer table", cost: { planks: 8 }, tech: "turntable" },
   // Halts: more passenger stops for the town nearest them (`HALT_KITS`, src/game/world.ts).
   "piece:kit-country-halt": { label: "Country halt", cost: { planks: 6 }, tech: "halts" },
@@ -177,12 +181,12 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
   "piece:kit-harbour-station": { label: "Harbour station", cost: { planks: 8 }, tech: "halts" },
   "piece:kit-platform-furnished": { label: "Platform", cost: { planks: 4 }, tech: "halts" },
   // Scenery kit: sights on the line with small behaviours, and the furniture beside it.
-  "piece:kit-castle-gate": { label: "Castle gate", cost: { planks: 8 }, tech: "scenery" },
-  "piece:kit-train-wash": { label: "Train wash", cost: { planks: 5 }, tech: "scenery" },
-  "piece:kit-weighbridge": { label: "Weighbridge", cost: { planks: 4 }, tech: "scenery" },
-  "car:cleaner": { label: "Track cleaner", cost: { planks: 3 }, tech: "scenery" },
-  "prop:bldg-station-clock": { label: "Station clock", cost: { planks: 2 }, tech: "scenery" },
-  "prop:mech-whistle-post": { label: "Whistle post", cost: { planks: 1 }, tech: "scenery" },
+  "piece:kit-castle-gate": { label: "Castle gate", cost: { planks: 8 }, tech: "scenery", looksOnly: true },
+  "piece:kit-train-wash": { label: "Train wash", cost: { planks: 5 }, tech: "scenery", looksOnly: true },
+  "piece:kit-weighbridge": { label: "Weighbridge", cost: { planks: 4 }, tech: "scenery", looksOnly: true },
+  "car:cleaner": { label: "Track cleaner", cost: { planks: 3 }, tech: "scenery", looksOnly: true },
+  "prop:bldg-station-clock": { label: "Station clock", cost: { planks: 2 }, tech: "scenery", looksOnly: true },
+  "prop:mech-whistle-post": { label: "Whistle post", cost: { planks: 1 }, tech: "scenery", looksOnly: true },
   // Signal boxes (tech tree 4): the box and lever frame (from the Scenery kit before), and the Telegraph's poles.
   "prop:bldg-signal-box": { label: "Signal box", cost: { planks: 4 }, tech: "signal-boxes" },
   "prop:mech-lever-frame": { label: "Lever frame", cost: { planks: 2 }, tech: "signal-boxes" },
@@ -203,21 +207,21 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
   "piece:kit-train-lift": { label: "Train lift", cost: { planks: 10 }, tech: "fun-track" },
   // Tech tree 5: the line over a river at the ground, its span lifting for boats. Iron for the towers, and coins.
   "piece:kit-lift-bridge": { label: "Lift bridge", cost: { planks: 6, iron: 2 }, coins: 60, tech: "lift-bridge" },
-  "piece:kit-loop-the-loop": { label: "Loop-the-loop", cost: { planks: 8 }, tech: "fun-track" },
-  "piece:kit-buffer-stop-lamp": { label: "Buffer stop with a lamp", cost: { planks: 2 }, tech: "fun-track" },
+  "piece:kit-loop-the-loop": { label: "Loop-the-loop", cost: { planks: 8 }, tech: "fun-track", looksOnly: true },
+  "piece:kit-buffer-stop-lamp": { label: "Buffer stop with a lamp", cost: { planks: 2 }, tech: "fun-track", looksOnly: true },
   // Fuel stop.
   "piece:kit-fuel-station": { label: "Fuel station", cost: { planks: 5 }, tech: "fuel-stop" },
   // Loading kits and big cranes: looks only (see above).
-  "piece:kit-log-loader": { label: "Log loader", cost: { planks: 5 }, tech: "loading-kits" },
-  "piece:kit-grain-elevator": { label: "Grain elevator", cost: { planks: 5 }, tech: "loading-kits" },
-  "piece:kit-drop-hopper": { label: "Drop hopper", cost: { planks: 4 }, tech: "loading-kits" },
-  "piece:kit-goods-shed": { label: "Goods shed", cost: { planks: 6 }, tech: "loading-kits" },
-  "piece:kit-gantry-crane": { label: "Gantry crane", cost: { planks: 8 }, tech: "big-cranes" },
-  "piece:kit-magnet-crane": { label: "Magnet crane", cost: { planks: 8 }, tech: "big-cranes" },
-  "piece:kit-harbour-crane": { label: "Harbour crane", cost: { planks: 8 }, tech: "big-cranes" },
-  "piece:kit-cargo-conveyor": { label: "Conveyor", cost: { planks: 6 }, tech: "big-cranes" },
-  "piece:kit-tipping-dump": { label: "Wagon tipper", cost: { planks: 6 }, tech: "big-cranes" },
-  "piece:kit-coal-chute": { label: "Coal chute", cost: { planks: 5 }, tech: "big-cranes" },
+  "piece:kit-log-loader": { label: "Log loader", cost: { planks: 5 }, tech: "loading-kits", looksOnly: true },
+  "piece:kit-grain-elevator": { label: "Grain elevator", cost: { planks: 5 }, tech: "loading-kits", looksOnly: true },
+  "piece:kit-drop-hopper": { label: "Drop hopper", cost: { planks: 4 }, tech: "loading-kits", looksOnly: true },
+  "piece:kit-goods-shed": { label: "Goods shed", cost: { planks: 6 }, tech: "loading-kits", looksOnly: true },
+  "piece:kit-gantry-crane": { label: "Gantry crane", cost: { planks: 8 }, tech: "big-cranes", looksOnly: true },
+  "piece:kit-magnet-crane": { label: "Magnet crane", cost: { planks: 8 }, tech: "big-cranes", looksOnly: true },
+  "piece:kit-harbour-crane": { label: "Harbour crane", cost: { planks: 8 }, tech: "big-cranes", looksOnly: true },
+  "piece:kit-cargo-conveyor": { label: "Conveyor", cost: { planks: 6 }, tech: "big-cranes", looksOnly: true },
+  "piece:kit-tipping-dump": { label: "Wagon tipper", cost: { planks: 6 }, tech: "big-cranes", looksOnly: true },
+  "piece:kit-coal-chute": { label: "Coal chute", cost: { planks: 5 }, tech: "big-cranes", looksOnly: true },
   // Crossing styles: only a look, so free once learned (Crossing gates, the Roads branch; Scenery kit's before).
   "prop:mech-level-crossing": { label: "Level crossing", cost: {}, tech: "road-crossings", free: true },
   "prop:mech-gated-crossing": { label: "Gated crossing", cost: {}, tech: "road-crossings", free: true },
@@ -251,6 +255,9 @@ export const ruleOf = (id: ThingId): ThingRule | undefined => THING_RULES[id];
  * style). Whether it's known yet is `Progress.knows`.
  */
 export const isFree = (id: ThingId): boolean => THING_RULES[id]?.free !== undefined || !THING_RULES[id];
+
+/** Only a look in Game mode (see `ThingRule.looksOnly`): never in a growth crate. */
+export const isLooksOnly = (id: ThingId): boolean => THING_RULES[id]?.looksOnly === true;
 
 /** Given once, never made (see `ThingRule.gift`). */
 export const isGift = (id: ThingId): boolean => THING_RULES[id]?.gift === true;

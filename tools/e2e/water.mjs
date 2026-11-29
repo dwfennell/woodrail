@@ -551,7 +551,8 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
 }
 
 // ——— 2. Ship ———
-// Setup (not what's tested): the coast bought (as Add land would), Harbours, Cargo ships and Lighthouse learned, a
+// Setup (not what's tested): the coast bought (as Add land would), Harbours, Lighthouse and Train ferry learned (Cargo
+// ships later, once the shipyard's card has shown it isn't yet: feature audit 2026-11-29), a
 // harbour by the sea put down (as the workshop's would be: the harbour isn't what's tested), a lighthouse in the toy
 // box, and planks and stone on its quay (as trains would leave them).
 const sea = await p.evaluate(async () => {
@@ -562,7 +563,7 @@ const sea = await p.evaluate(async () => {
   const { CARGO } = await import("/src/economy/cargo.ts");
   const coast = w.world.landscape.coast;
   for (const q of plotsForSale(w.world.landscape)) if ((coast.side === "s" && q.pz === coast.plot) || (coast.side === "n" && q.pz === -coast.plot) || (coast.side === "e" && q.px === coast.plot) || (coast.side === "w" && q.px === -coast.plot)) w.unlockPlot(q.px, q.pz);
-  for (const r of ["warehouses", "bridges", "harbours", "shipyards", "cargo-ships", "lighthouse", "junctions", "ferry"]) w.learn(r);
+  for (const r of ["warehouses", "bridges", "harbours", "shipyards", "lighthouse", "junctions", "ferry"]) w.learn(r);
   w.progress().add("piece:kit-shipyard", 1);
   w.progress().add("prop:bldg-lighthouse", 1);
   w.progress().add("piece:kit-ferry-slip", 1);
@@ -672,6 +673,19 @@ if (sea) {
         [Y.depot, goods],
       );
     };
+    // Before Cargo ships is learned, its card offers no cargo ship (one would do nothing), says what to learn, and that
+    // ships need tools from a Smithy (feature audit 2026-11-29).
+    await look(yq, 1400);
+    await tapWorld({ ...yq, y: 12 });
+    await p.waitForSelector(".yard-build[data-build=ferry]", { timeout: 20000 }).catch(() => {});
+    const locked = await p.evaluate(() => ({ ship: !!document.querySelector(".yard-build[data-build=ship]"), ferry: !!document.querySelector(".yard-build[data-build=ferry]"), text: document.querySelector("[data-dock]")?.textContent ?? "" }));
+    check("shipyard: before Cargo ships, no cargo ship to build; its card says to learn it", !locked.ship && locked.ferry && /Cargo ships: learn it/.test(locked.text), JSON.stringify(locked));
+    check("shipyard: …and that ships need tools, made at a Smithy", /tools: a Smithy makes them/.test(locked.text), locked.text);
+    // (Setup: Cargo ships learned, as the school would; the card shows the ship to build then.)
+    await p.evaluate(() => window.woodrail.learn("cargo-ships"));
+    await p.waitForSelector(".yard-build[data-build=ship]", { timeout: 20000 }).catch(() => {});
+    check("shipyard: …Cargo ships learned, the cargo ship is on its card", await p.evaluate(() => !!document.querySelector(".yard-build[data-build=ship]")));
+    await p.evaluate(() => window.woodrail.hud.hideCards());
     // (Setup: the goods put on its piles, as trains' cranes would leave them; first half the iron, for its picture.)
     await build("ship", { iron: 15, planks: 20, tools: 6 });
     await p.waitForTimeout(2500);

@@ -1252,6 +1252,28 @@ suite.add(
     await tapChip("One way only");
     const j5 = await onJoint(at);
     check("one-way: One way only: this one kept, the one facing back taken off", j5.here === j1.here && j5.other === -1 && j5.count === 1, JSON.stringify(j5));
+    // Its look, tapped round on its card (feature audit 2026-11-29): lamps and semaphore; the colour light only once
+    // Electricity is learned (its blueprint's promise).
+    const looksRound = async () => {
+      const seen = [];
+      for (let k = 0; k < 3; k++) {
+        const chip = (await levers()).find((t) => t.startsWith("Look:"));
+        if (!chip) break;
+        await tapChip(chip);
+        seen.push((await marks()).find((m) => m.id === j1.here)?.style);
+      }
+      return seen;
+    };
+    const before = await looksRound();
+    check("signal look: before Electricity, its card's Look goes round lamps and semaphore, no colour light", before.length === 3 && before.includes("plain") && before.includes("semaphore") && !before.includes("colour-light"), JSON.stringify(before));
+    // (Setup: Electricity learned, as the school would; the card opened again by a tap on the post.)
+    await p.evaluate(() => window.woodrail.learn("electricity"));
+    await p.keyboard.press("Escape");
+    await p.evaluate(() => (window.woodrail.hud.hideCards?.(), window.woodrail.interaction.clearSelection()));
+    await frames();
+    await tapPost(j1.here);
+    const after = await looksRound();
+    check("signal look: …Electricity learned, the colour light is one of them", after.includes("colour-light"), JSON.stringify(after));
     await p.keyboard.press("Escape");
     await p.evaluate(() => (window.woodrail.hud.hideCards?.(), window.woodrail.interaction.clearSelection()));
     await frames();
