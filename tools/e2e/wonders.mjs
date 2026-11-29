@@ -467,7 +467,8 @@ if (!night.error) {
       return { speed: f?.train.speed, lever: f?.train.lever, piece: f?.train.cars[0]?.pieceId, cargo: f && w.economy.cargoOf?.(f.train.cars[1].id), got: s.got, under: s.under, stage: s.stage, ridersFrom: s.ridersFrom, trips: s.trips };
     }, night.engine)));
   check("8. the bread in: the Summit hotel opens (the payoff), its toast", built && m.some((x) => x.includes("Summit hotel opens")), JSON.stringify({ built, said: m }));
-  check("8. …its day plays: fireworks over the hotel, drawn while it plays, marked played", playing.fireworks && playing.frames > 5 && playing.day, JSON.stringify(playing));
+  // (Frames drawn at all: the headless page draws the whole hotel in software, a few frames a second; 0 once it ends, below.)
+  check("8. …its day plays: fireworks over the hotel, drawn while it plays, marked played", playing.fireworks && playing.frames > 0 && playing.day, JSON.stringify(playing));
   await shot("8-day");
   // A tap on the view ends it where it is.
   const vp = p.viewportSize();
@@ -502,6 +503,12 @@ if (!night.error) {
 }
 // ---- 9. After: the hotel's month's order of treats, brought by train: its bonus, and 4× fares ------------------------
 {
+  await p.evaluate(() => {
+    const h = window.woodrail.hud;
+    window.__said = [];
+    const f = h.toast.bind(h);
+    h.toast = (m, ...a) => (m && window.__said.push(m), f(m, ...a));
+  });
   const order = await p.evaluate(async ({ end }) => {
     const w = window.woodrail;
     const s = w.landscape.secrets.find((x) => x.kind === "summit");
