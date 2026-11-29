@@ -14,6 +14,7 @@ import type { Hud, TrayItem } from "../ui/hud";
 import { trayKey } from "../ui/tray-catalogue";
 import { POST_ROOM } from "./signal-place";
 import { pieceInfo } from "../ui/piece-info";
+import { haltCard, pickHaltTown } from "./halt-card";
 import type { SiteMove } from "./grand";
 import { checkProp, inFootprint, PROP_MESSAGES, scaleFootprint, standsAside, TrackIndex, type Footprint, type PropBlock } from "../props/placement";
 import { findBuilding } from "../props/towns";
@@ -2448,9 +2449,28 @@ export class Interaction {
     this.game.trackView.setHighlight(id);
     const p = this.game.layout.getPiece(id)!;
     const info = pieceInfo(p.type);
-    this.hud.showPieceCard(getPieceDef(p.type, false).flippable, isLift(p.type) ? LIFT_NAME : info.name, true, true, true, info.detail);
+    // (An extra stop, Game mode's: its own name, the town it serves or why none, a tap to serve the other: halt-card.ts.)
+    const halt = this.extraStops ? haltCard(this.game.world, id) : null;
+    this.hud.showPieceCard(getPieceDef(p.type, false).flippable, halt?.title ?? (isLift(p.type) ? LIFT_NAME : info.name), true, true, true, halt?.serves ?? info.detail);
+    if (halt) this.hud.showHaltCard(halt.none, halt.help, halt.others, (i) => this.pickTown(id, halt.others[i].townId));
     this.keepClearOfCard(() => this.pieceCentre(id));
     if (!this.fixedLabel(id)) this.hintDrag();
+  }
+
+  /** Game mode: a halt's card is an extra stop's (`haltCard`), with its name and town. */
+  extraStops = false;
+  /** A halt's town chosen on its card, and it named afresh: the game redraws its board and saves. */
+  onHaltRenamed: ((pieceId: number) => void) | null = null;
+
+  /** A halt's card's "Serve Dimbleby instead": it's that town's stop now, named for it; its card drawn again. */
+  private pickTown(pieceId: number, townId: number): void {
+    if (!pickHaltTown(this.game.world, pieceId, townId)) return;
+    const name = this.game.economy.depotAtPiece(pieceId)?.name ?? "";
+    const town = this.game.landscape.towns.find((t) => t.id === townId)?.name ?? "";
+    this.hud.toast(`${name} is a stop of ${town} now`, false, 3000);
+    this.onHaltRenamed?.(pieceId);
+    this.changed();
+    if (this.selectedPiece === pieceId) this.selectPiece(pieceId);
   }
 
   private dragHinted = hintSeen("drag-selected");

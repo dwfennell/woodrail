@@ -104,6 +104,14 @@ function worldAtMaxima(): { world: World; progress: Progress } {
     { depotId: landing.id, action: "both" },
   ]);
   renameLine(e, l.id, "L".repeat(LINE_NAME_MAX + 10));
+  // Halts named (Game mode's extra stops), numbered as more stand on the same side of the town, one with its town
+  // chosen on its card. (Harness shortcut: `picked` set straight; choosing by a tap is halt-names.test.ts's and the
+  // e2e's, and the starter's towns aren't near enough for its card to offer one.)
+  let end = connectorRef(world.stations.get(world.landscape.towns[0].id)!, 0);
+  for (const type of ["kit-country-halt", "kit-country-halt", "kit-country-halt", "kit-platform-furnished", "kit-grand-terminus"] as PieceTypeId[]) end = connectorRef(appendPiece(world.layout, type, false, end), 1);
+  syncIndustries(world, true);
+  const halts = e.allDepots().filter((d) => d.name !== undefined);
+  halts[0].picked = true;
   // Town houses with every storey they can have.
   for (const p of world.props.all()) if (p.building !== undefined) world.props.setStoreys(p.id, MOST_STOREYS);
   // Counts the game never caps: deliveries, ships built.
@@ -150,6 +158,10 @@ describe("a Game world at the game's maxima", () => {
     // (What was put there is what was saved: the maxima themselves.)
     expect(Math.max(...data.depots.flatMap((d) => d.piles))).toBe(Math.max(...world.economy.allDepots().map((d) => capAt(d))));
     expect(data.trains[0].cars[0].name).toBe("🚂".repeat(MAX_ENGINE_NAME));
+    // Halts' names, numbered, and a town chosen.
+    expect(data.depots.filter((d) => d.name !== undefined).length).toBeGreaterThanOrEqual(5);
+    expect(data.depots.some((d) => d.name?.endsWith(" 3"))).toBe(true);
+    expect(data.depots.some((d) => d.picked)).toBe(true);
   });
 
   it("its session (a full Journal, a long clock) and progress (coins and counts) round-trip too", () => {

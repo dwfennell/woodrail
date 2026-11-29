@@ -190,7 +190,7 @@ export function serializeWorld(world: World): SaveData {
     ...(world.economy.dispatcher ? { dispatcher: true as const } : {}),
     trains,
     ids: sim.idCounters(),
-    depots: kept.map((d, id) => ({ id, pieceId: d.pieceId, role: d.role, townId: d.townId, auto: d.auto, waitFull: d.waitFull, ...(d.takesAll ? { takesAll: true as const } : {}), piles: [...d.piles], timer: d.timer, ...(d.waiting > 0 ? { waiting: Math.min(d.waiting, MAX_RIDERS) } : {}), ...(d.sheds > 0 ? { sheds: d.sheds } : {}), ...(d.flyers > 0 ? { flyers: d.flyers } : {}), ...storeOf(d), ...keepsOf(d), ...landedOf(world, d.id), ...(d.powerAsk > 0 ? { power: d.powerAsk } : {}), ...vanYardOf(world, d.id), ...tracksSaved(world, d.id) })),
+    depots: kept.map((d, id) => ({ id, pieceId: d.pieceId, role: d.role, townId: d.townId, auto: d.auto, waitFull: d.waitFull, ...(d.takesAll ? { takesAll: true as const } : {}), ...(d.name !== undefined ? { name: d.name } : {}), ...(d.picked ? { picked: true as const } : {}), piles: [...d.piles], timer: d.timer, ...(d.waiting > 0 ? { waiting: Math.min(d.waiting, MAX_RIDERS) } : {}), ...(d.sheds > 0 ? { sheds: d.sheds } : {}), ...(d.flyers > 0 ? { flyers: d.flyers } : {}), ...storeOf(d), ...keepsOf(d), ...landedOf(world, d.id), ...(d.powerAsk > 0 ? { power: d.powerAsk } : {}), ...vanYardOf(world, d.id), ...tracksSaved(world, d.id) })),
     delivered: [...world.economy.delivered],
     deliveredGoods: [...world.economy.deliveredGoods].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]),
     ...(world.economy.roadGot.size > 0 ? { roadGot: [...world.economy.roadGot].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
@@ -499,6 +499,11 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     state.auto = d.auto;
     state.waitFull = d.waitFull;
     state.takesAll = (d.role === "workshop" || d.role === "school") && d.takesAll === true;
+    // A halt's own name, and the town the player chose for it (only a halt has them).
+    if (halt) {
+      if (d.name !== undefined) state.name = d.name;
+      if (d.picked) state.picked = true;
+    }
     if (d.role === "harbour") state.sheds = d.sheds ?? 0;
     state.powerAsk = d.power ?? 0;
     if (d.role === "airport" || d.role === "mast") state.flyers = d.flyers ?? 0;

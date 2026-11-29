@@ -38,6 +38,7 @@ import {
   type Town,
 } from "../landscape";
 import { Economy, type DepotRole } from "../economy";
+import { haltBaseName, nameHalt, townsInReach } from "./halt-names";
 import { Sim } from "../sim";
 import { isSecretKit, kitOf, Layout, LOOKOUT_KIT, METRO_KIOSK, METRO_KIT, OBSERVATORY_KIT, RISER_HEIGHT, SECRET_KINDS, secretKitOf, type PieceTypeId } from "../track";
 
@@ -203,15 +204,20 @@ export function syncIndustries(world: World, halts = false): boolean {
     const piece = world.layout.getPiece(id)!;
     const type = piece.type;
     if (halts && HALT_KITS.has(type)) {
-      // A halt (Game mode): a passenger stop for the town nearest it, kept linked to the nearest as it moves.
+      // A halt (Game mode): a passenger stop for the town nearest it, kept linked to the nearest as it moves; or to the
+      // one the player chose on its card while that's still nearly as near (`haltChoices`).
       const town = stopTown(world.landscape, type, piece.pose);
-      const d = world.economy.depotAtPiece(id);
+      let d = world.economy.depotAtPiece(id);
       if (d) {
-        if (town && d.townId !== town.id) d.townId = town.id;
+        if (d.picked && !haltChoices(world.landscape, type, piece.pose).some((t) => t.id === d!.townId)) d.picked = false;
+        if (town && !d.picked && d.townId !== town.id) d.townId = town.id;
       } else if (town) {
-        world.economy.addDepot("town", id, town.id);
+        d = world.economy.addDepot("town", id, town.id);
         added = true;
       }
+      // Its own name ("Rookhurst West"), given once and kept (a town's own station, upgraded to a big station's kit,
+      // is its town's).
+      if (d && !world.economy.stationPieces.has(id)) nameHalt(world.economy, d, haltBaseName(type, world.landscape.towns.find((t) => t.id === d!.townId) ?? null, piece.pose));
       continue;
     }
     // An industry's piece, or a kit piece that's a cargo stop (Sandbox's loaders and unloaders: in Game mode, `halts`,
@@ -305,6 +311,16 @@ export function haltWhy(land: Landscape, type: PieceTypeId, pose: { x: number; z
   if (isSightStop(type)) return onHilltop(land, pose) ? null : type === LOOKOUT_KIT ? LOOKOUT_LOW : OBSERVATORY_LOW;
   if (type === METRO_KIT) return metroTown(land, pose) ? null : METRO_ENTRANCE;
   return HALT_KITS.has(type) && !haltTown(land, pose) ? HALT_TOO_FAR : null;
+}
+
+/**
+ * The towns a halt at `pose` may be a stop of, nearest first, when there's a choice (two towns nearly as near: its card
+ * offers the other); empty for a stop whose town isn't the player's to choose (a lookout's, an observatory's, a
+ * secret's: riders from every town; a metro stop's: the town over it).
+ */
+export function haltChoices(land: Landscape, type: PieceTypeId, pose: { x: number; z: number; heading: number }): Landscape["towns"][number][] {
+  if (!HALT_KITS.has(type) || isSightStop(type) || type === METRO_KIT) return [];
+  return townsInReach(land, pose, HALT_REACH);
 }
 
 /** The town a halt is a stop of: the nearest within `HALT_REACH`; a lookout's, the nearest however far. */

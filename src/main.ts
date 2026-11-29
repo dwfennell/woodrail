@@ -1106,6 +1106,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     audio.tap();
   }
   interaction.onRuinTap = openRuin;
+  // A halt's town chosen on its card: it's named afresh, so its board is painted again (lines, markers and toasts read
+  // the name as they're drawn: `placeName`).
+  interaction.onHaltRenamed = () => game.syncHaltBoards();
 
   /**
    * Can track be laid to this ruin from the line (`trackCanReach`: a flood fill of the land)? Worked out as its card
@@ -2700,6 +2703,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     else if (game.depotView.syncStations(game.economy, game.layout)) game.invalidate();
     // A depot given another track (or back, by undo): only its crane drawn again, spanning them all.
     if (game.depotView.syncTracks(game.economy, game.layout)) game.invalidate();
+    // Halts named as they became stops (or named afresh for another town): their boards.
+    game.syncHaltBoards();
     industryKey = key;
     // Industries work as fast as what's around them allows: recounted when they move or the land changes.
     // (Props too: trees planted from Nature count for a harvester.)
@@ -6349,6 +6354,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (mode === "sandbox" && game.economy.allDepots().some((d) => INDUSTRY_ROLE[game.layout.getPiece(d.pieceId)?.type ?? "straight-216"] && d.role !== "forest" && d.role !== "sawmill")) ensureGameModels();
     // (A town's card: its ledger in Game mode, its goods in Sandbox.)
     interaction.townCard = mode === "game" ? townCard : null;
+    interaction.extraStops = mode === "game";
     hud.setVisible(true);
     playing = true;
     // The tray's held piece's shaders, compiled ahead of the first drag (once, a moment after play starts).

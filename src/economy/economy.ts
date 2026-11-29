@@ -481,6 +481,16 @@ export interface DepotState {
    * `Economy.setKeep`; every other depot keeps them all null.
    */
   readonly keeps: (number | null)[];
+  /**
+   * A halt's own name (Game mode's extra stops: "Rookhurst West", src/game/halt-names.ts), given as it's first a stop
+   * and saved, so it's the same after a reload; unset for anything else (a town's station is its town's name).
+   */
+  name?: string;
+  /**
+   * A halt whose town the player chose on its card (one of the towns nearly as near: `haltChoices`): kept while that
+   * town is still one of them, not set back to the nearest. Saved.
+   */
+  picked?: boolean;
 }
 
 /**

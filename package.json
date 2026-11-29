@@ -55,6 +55,7 @@
     "e2e:kits-game": "node scripts/e2e/lib/run.mjs tools/e2e/kits-game.mjs",
     "e2e:station-clock": "node scripts/e2e/lib/run.mjs tools/e2e/station-clock.mjs",
     "e2e:big-stations": "node scripts/e2e/lib/run.mjs tools/e2e/big-stations.mjs",
+    "e2e:halt-names": "node scripts/e2e/lib/run.mjs tools/e2e/halt-names.mjs",
     "e2e:landscaping": "node scripts/e2e/lib/run.mjs tools/e2e/landscaping.mjs",
     "e2e:station-upgrade": "node scripts/e2e/lib/run.mjs tools/e2e/station-upgrade.mjs",
     "e2e:station-touches": "node scripts/e2e/lib/run.mjs tools/e2e/station-touches.mjs",

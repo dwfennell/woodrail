@@ -3,6 +3,7 @@ import { ALL_CAR_LOOKS, CAR_KINDS, type CarKind, type CarLook } from "../sim";
 import { AIRPORT_LOUNGE, AIRSHIP_SEATS, CARGO_KINDS, CARGO_SLOTS, KIT_DEPOT_ROLES, MAX_SHEDS, MAX_WAGON_CAPACITY, STORE_MODES, type CargoKind, type StoreMode } from "../economy";
 import { MAX_CONNECTORS, PIECE_TYPES, type PieceTypeId } from "../track";
 import { MAX_VIAS } from "../game/lines";
+import { HALT_NAME_MAX } from "../game/halt-names";
 import { BARGE_LOADS, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { JOURNAL_CAP, JOURNAL_KEY_MAX, JOURNAL_POINTS_MAX, JOURNAL_TEXT_MAX } from "../game/journal";
 import { landscapeSchema } from "./landscape-schema";
@@ -105,6 +106,12 @@ export const saveSchema = z.object({
       townId: z.number().int().min(-1),
       auto: z.boolean(),
       waitFull: z.boolean(),
+      /**
+       * A halt's own name ("Rookhurst West": `DepotState.name`), and that the player chose the town it serves (`picked`).
+       * Optional, no new save version: an older save's halts are named as it loads, as a new one's would be.
+       */
+      name: z.string().min(1).max(HALT_NAME_MAX).optional(),
+      picked: z.literal(true).optional(),
       /** A workshop that takes all the planks trains bring, or a school set to Research first (optional: absent, it shares with towns further on). */
       takesAll: z.literal(true).optional(),
       /** Units on each pile, in cargo order (saves from before grain and flour have just logs and planks). */

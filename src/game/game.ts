@@ -15,6 +15,7 @@ import { AMBIENT_FRAME_MS, AMBIENT_MIN_PX, AmbientEye } from "../render/ambient"
 import { RoadVehiclesView } from "../render/road-vehicles-view";
 import { Vans } from "./vans";
 import { PropsView } from "../render/props/props-view";
+import { HaltBoards } from "../render/halt-boards";
 import { KitView } from "../render/kit-view";
 import { LoopShowView } from "../render/loop-show";
 import { ClockView, type ClockAt } from "../render/clock-view";
@@ -270,6 +271,7 @@ export class Game {
   readonly secretsView: SecretsView;
   /** The kit pieces' models, drawn where their pieces stand (see `KitView`). */
   readonly kitView: KitView;
+  readonly haltBoards: HaltBoards;
   /** The loop-the-loops' shows: a toy copy of an engine crossing one runs its loop (see `LoopShowView`). */
   readonly loopShow = new LoopShowView();
   /** Station clocks' hands, showing the player's real time (see `ClockView`: a timer a minute, nothing per frame). */
@@ -478,6 +480,10 @@ export class Game {
       return !!p && kitOnWater(this.landscape, p.type, p.pose);
     };
     this.scene.add(this.kitView.group);
+    // Halts' name boards (Game mode's names: only a halt's depot has one), on the engines' plate atlas.
+    this.haltBoards = new HaltBoards(this.trainView.plates);
+    this.haltBoards.nameOf = (id) => this.economy.depotAtPiece(id)?.name ?? null;
+    this.scene.add(this.haltBoards.group);
     this.scene.add(this.loopShow.group);
     this.clockView = new ClockView((key) => this.clockHands(key));
     this.scene.add(this.clockView.group);
@@ -1027,7 +1033,14 @@ export class Game {
   /** The kits' models follow the layout (a diff: only kits added, moved, taken up or put down are touched). */
   syncKits(force = false): void {
     if (this.kitView.sync(this.layout, (id) => this.trackView.isHidden(id), force)) this.invalidate();
+    this.syncHaltBoards();
     this.loopShow.sync(this.layout, (id) => this.trackView.isHidden(id));
+  }
+
+  /** Halts' name boards follow the layout and their names (a key compared: rebuilt only when one changed). */
+  syncHaltBoards(): void {
+    // (They cast no shadow: a frame, not the shadows drawn again.)
+    if (this.haltBoards.sync(this.layout, (id) => this.trackView.isHidden(id))) this.redraw();
   }
 
   /** A piece hidden while its stand-in settles hides its kit model too. */
