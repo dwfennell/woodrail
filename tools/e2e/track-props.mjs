@@ -186,11 +186,20 @@ if (want("tray")) {
     ["Buildings", "Railway", ["kit-country-halt", "kit-grand-terminus", "kit-engine-shed", "kit-castle-gate", "kit-water-tower", "kit-goods-shed"], "tray-buildings-railway"],
     ["Machines", "Railway & yard", ["kit-gantry-crane", "kit-log-loader", "kit-water-crane", "kit-fuel-station", "kit-weighbridge", "kit-magnet-crane"], "tray-machines-railway"],
   ]) {
+    // (A Sandbox catalogue tab says "Unpacking…" till its models' files are in, the first time it opens: its shelves come
+    // then, a second or more under SwiftShader. Tapped at once, the shelf wasn't there yet: kits [].)
+    const tabOpened = await clickText("button", tab);
+    await p.waitForFunction(() => !document.querySelector(".tray-loading") && document.querySelector(".tray-item"), null, { timeout: 60000, polling: 250 }).catch(() => {});
     // (A tab with one shelf shows its items straight away.)
-    const opened = (await clickText("button", tab)) && ((await clickText(".tray-item.tray-group", shelf)) || true);
+    const opened = tabOpened && ((await clickText(".tray-item.tray-group", shelf)) || true);
     let keys = [];
     try {
-      await p.waitForFunction(() => [...document.querySelectorAll(".tray-item[data-key^='piece:kit-']")].every((i) => i.querySelector("img")), null, { timeout: 180000, polling: 1000 });
+      // The kits there, each with its picture (drawn when the shelf is first shown: some seconds under SwiftShader; an
+      // empty row passed at once before).
+      await p.waitForFunction((want) => {
+        const items = [...document.querySelectorAll(".tray-item[data-key^='piece:kit-']")];
+        return want.every((k) => items.some((i) => i.dataset.key === `piece:${k}`)) && items.every((i) => i.querySelector("img"));
+      }, want, { timeout: 180000, polling: 1000 });
     } catch {
       /* reported below */
     }

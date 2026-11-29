@@ -184,10 +184,16 @@ const idleFrames = () =>
     const w = window.woodrail;
     const sail = w.boats.update;
     w.boats.update = () => false;
+    // (The industries' work held too: Sandbox's forests fill their yards with no train running, and seed 24's, in view
+    // top right, puts its first log down at about 15 s of game time, where this window often fell: one frame drawn to
+    // show it, as it should be. What's counted here is the rotation and the mouse's path coming to rest.)
+    const work = w.economy.tick;
+    w.economy.tick = () => {};
     await new Promise((r) => setTimeout(r, 1500));
     const f1 = w.framesDrawn;
     await new Promise((r) => setTimeout(r, 2000));
     w.boats.update = sail;
+    w.economy.tick = work;
     return w.framesDrawn - f1;
   });
 
