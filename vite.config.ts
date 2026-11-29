@@ -1,4 +1,5 @@
 import { defineConfig, type Plugin } from "vitest/config";
+import { bootGuardScript } from "./scripts/boot-guard-inline.mjs";
 import { gitShortHash, nativeBuild, updateCheckOn } from "./scripts/build-info.mjs";
 import { debugReports } from "./scripts/debug-reports.mjs";
 import { homeScreenApp } from "./scripts/home-screen.mjs";
@@ -44,9 +45,21 @@ function nativePage(): Plugin {
   };
 }
 
+/**
+ * Inlines the boot guard (src/boot-guard.ts) at the top of index.html's <head>, ahead of the game's scripts: if one of
+ * the chunks the entry imports can't be fetched (a deploy going out), it reloads, then says so, instead of leaving the
+ * loading screen hanging. Inline, as a file of its own could fail to load just the same.
+ */
+function bootGuard(): Plugin {
+  return {
+    name: "woodrail-boot-guard",
+    transformIndexHtml: async () => [{ tag: "script", children: await bootGuardScript(), injectTo: "head-prepend" }],
+  };
+}
+
 export default defineConfig(({ command }) => ({
   // "Send to Claude" reports from the dev server, written to .reports/.
-  plugins: [debugReports(), versionFile(), workerChunks(), homeScreenApp(), ...(nativeBuild() ? [nativePage()] : [])],
+  plugins: [bootGuard(), debugReports(), versionFile(), workerChunks(), homeScreenApp(), ...(nativeBuild() ? [nativePage()] : [])],
   define: {
     __NATIVE__: nativeBuild() ? "true" : "false",
     // Empty in dev and tests: nothing is cached there.

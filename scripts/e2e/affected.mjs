@@ -41,6 +41,7 @@ export const SUITES = {
   prefetch: { script: "e2e:prefetch", groups: true, minutes: 1 },
   growth: { script: "e2e:growth" },
   "copy-map": { script: "e2e:copy-map", minutes: 2 },
+  "boot-retry": { script: "e2e:boot-retry", minutes: 1 },
   "town-drag": { script: "e2e:town-drag", minutes: 4 },
   "moved-house": { script: "e2e:moved-house", minutes: 5 },
   "town-shape": { script: "e2e:town-shape", minutes: 2 },
@@ -192,6 +193,8 @@ export const RULES = [
   // Build and page.
   [["package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "index.html", "public/**"], [...SMOKE, "tray"]],
   [["src/main.ts", "src/game/boot-env.ts", "src/game/loading-screen.ts"], SMOKE],
+  // The boot guard: a script that won't load reloads the page, then asks (inlined into index.html by vite.config.ts).
+  [["src/boot-guard.ts", "scripts/boot-guard-inline.mjs", "vite.config.ts", "index.html"], ["boot-retry"]],
   // (boot-env.ts: the start-up that was main.ts's: Your games' slots, save safety and the unreadable save kept, the
   // cloud check, the crash reporter and play stats, all before the world loads.)
   ["src/game/boot-env.ts", ["saves", "lost-save", "save-safety", "cloud", "new-game", "stats", "gl-lost"]],
