@@ -79,6 +79,7 @@ import { needMet, seenOf, TECHS, techOf, unlocksOf } from "./game/tech";
 import { attachResearch, costOf as costOfResearch, dequeue, detachResearch, wants as researchWants, queuePlace, setSpeed, startNow, toggleQueue, simElapsed, type StudyClock, tick as researchTick } from "./game/research";
 import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pillKey, pillResearch, pillView, removedText, researchCard, schoolCard, schoolCardKey, showMePick, unlockHow, unlocksWords } from "./game/research-text";
 import { TelegraphWires } from "./render/telegraph-wires";
+import { depotMachineLines, machineNote } from "./game/yard-machine-words";
 import { applyCranes, boostOf, Counters, machinesFor, upgradeKey } from "./game/upgrades";
 import { BIG_TOP, bigTopSpot, CIRCUS_FARE, circusTick } from "./game/circus";
 import { nextSpeed, slower, speedsOpen } from "./game/time-scale";
@@ -1106,6 +1107,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     audio.tap();
   }
   interaction.onRuinTap = openRuin;
+  // Game mode's yard machines: a placed machine's card says the yard and goods it speeds, or why none.
+  interaction.pieceNote = (id) => (mode === "game" ? machineNote(game.world, id) : null);
 
   /**
    * Can track be laid to this ruin from the line (`trackCanReach`: a flood fill of the land)? Worked out as its card
@@ -4235,6 +4238,18 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       }),
     );
   }
+  /** The open depot card's yard machines (Game mode): what each speeds. Worked out per layout change; the card's lines only when they change. */
+  function showYardMachines(): void {
+    if (!hud.depotCardOpen) return;
+    const id = interaction.openDepotId;
+    const boosts = game.economy.yardBoosts();
+    // (Kept while the card and the layout are as they were: `showDepotCard` forgets it.)
+    if (hud.depotMachinesFor === boosts && machinesShownId === id) return;
+    hud.setDepotMachines(id === -1 ? [] : depotMachineLines(game.world, id));
+    hud.depotMachinesFor = boosts;
+    machinesShownId = id;
+  }
+  let machinesShownId = -1;
   /**
    * A depot card's power (Game mode, once Electricity is learned): a power station's sparks, made and used; a yard's
    * Power it, and whether it has a spark. Drawn again only when its key changes (cheap: a key a frame).
@@ -6419,6 +6434,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       game.economy.craneTicks = CRANE_TICKS;
       game.economy.craneLoads = 1;
       game.economy.wagonCapacity = WAGON_CAPACITY;
+      game.economy.yardMachines = false;
       showWaiting();
       shownDelivered = new Map();
       hud.trayBadge = null;
@@ -6834,6 +6850,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       showMast();
       water?.frame();
       showPower();
+      showYardMachines();
       showTracks();
       showWaiting();
     } else game.economy.delivered.forEach(showDelivered);

@@ -23,6 +23,7 @@ import { driveOf, trainLength } from "../sim/train-cars";
 import { plan, ROUTE_COSTS } from "../routing/plan";
 import { stubRule } from "../routing/stubs";
 import { addTo } from "./goods";
+import { hasYardCrane, yardMachinesOn, type YardBoosts, type YardIn } from "./yard-machines";
 
 /** The dispatcher plans a train into the depot track it's sent to (`trackFor`), not the depot's own piece; `YARD_TRACKS=0` off, to measure. */
 export const TRACKS_IN_DISPATCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).YARD_TRACKS !== "0" };
@@ -64,6 +65,8 @@ interface Service {
   /** The crane's run along the train to `carId`: ticks left (−1: not begun), of `runOf`, from and to (along the depot). */
   run: number;
   runOf: number;
+  /** Ticks the crane's current move takes (`moveTicks`: quicker for a good a yard machine there suits). */
+  moveOf: number;
   runFrom: number;
   runTo: number;
   /** Ticks toward the next rider getting off or on (every coach at once). */
@@ -2852,7 +2855,7 @@ export class Economy {
 
   /** Progress (0–1) of the crane's current move at a depot, or −1 when idle. */
   cranePhase(depotId: number, pieceId = -1): number {
-    for (const s of this.services.values()) if (s.phase === HALTED && s.depotId === depotId && (pieceId === -1 || s.depot?.pieceId === pieceId)) return s.ticks / this.craneTicks;
+    for (const s of this.services.values()) if (s.phase === HALTED && s.depotId === depotId && (pieceId === -1 || s.depot?.pieceId === pieceId)) return s.ticks / (s.moveOf || this.craneTicks);
     return -1;
   }
 
@@ -2872,7 +2875,7 @@ export class Economy {
       const d = s.depot;
       if (!d) continue;
       out.carId = s.carId;
-      out.phase = running ? -1 : s.ticks / this.craneTicks;
+      out.phase = running ? -1 : s.ticks / (s.moveOf || this.craneTicks);
       out.run = running ? 1 - s.run / s.runOf : -1;
       if (this.canUnload(d, s.carId)) {
         out.kind = this.cargoOf(s.carId).kind!;
@@ -2902,7 +2905,8 @@ export class Economy {
   standingAt(pieceId: number): boolean {
     if (this.kitStops.haltedAt(pieceId)) return true;
     const d = this.byPiece.get(pieceId);
-    return !!d && this.cranePhase(d.id, pieceId) >= 0;
+    // (Game mode's yard machines have no depot of their own: one moves while its yard's crane works its goods.)
+    return d ? this.cranePhase(d.id, pieceId) >= 0 : this.machineWorking(pieceId);
   }
 
   /** The depot whose crane is working this train now (it's crawling to, or halted at, the crane), if any. */
@@ -3041,7 +3045,7 @@ export class Economy {
 
   private service(trainId: number): Service {
     let s = this.services.get(trainId);
-    if (!s) this.services.set(trainId, (s = { trainId, phase: NONE, depotId: -1, depot: null, carId: -1, ticks: 0, still: 0, done: new Set(), run: -1, runOf: 0, runFrom: 0, runTo: 0, riderTicks: 0, extra: -1 }));
+    if (!s) this.services.set(trainId, (s = { trainId, phase: NONE, depotId: -1, depot: null, carId: -1, ticks: 0, still: 0, done: new Set(), run: -1, runOf: 0, moveOf: 0, runFrom: 0, runTo: 0, riderTicks: 0, extra: -1 }));
     return s;
   }
 
@@ -3702,7 +3706,8 @@ export class Economy {
           s.runFrom = this.craneAtNow.get(d.id) ?? d.craneAt;
           // (Along the yard's own piece at most: a wagon standing beyond it is reached for from its end.)
           s.runTo = Math.min(this.depotLength(d), Math.max(0, this.carAlong(train, index, d)));
-          s.runOf = Math.round((Math.abs(s.runTo - s.runFrom) / CRANE_RUN) * SIM_HZ);
+          // (A yard machine for the wagon's good there speeds the crane's run too.)
+          s.runOf = Math.round((Math.abs(s.runTo - s.runFrom) / CRANE_RUN / this.boostFor(d, s.carId)) * SIM_HZ);
           s.run = s.runOf;
         }
         if (s.run > 0) {
@@ -3714,7 +3719,9 @@ export class Economy {
         this.craneAtNow.set(d.id, s.runTo);
       }
       s.served = true;
-      if (++s.ticks < this.craneTicks) continue;
+      // (How long this move takes, read once as it starts: a yard machine's good is quicker.)
+      if (s.ticks === 0) s.moveOf = this.moveTicks(d, s.carId);
+      if (++s.ticks < s.moveOf) continue;
       s.ticks = 0;
       if (this.craneBy.get(d.id) === s.trainId) {
         this.craneBy.delete(d.id);
@@ -3977,6 +3984,77 @@ export class Economy {
   wagonCapacity = WAGON_CAPACITY;
   /** Loads a crane moves at once (grab cranes: two). */
   craneLoads = 1;
+
+  /**
+   * Game mode's yard machines (src/economy/yard-machines.ts): a cargo machine joined to a yard's track speeds its
+   * crane for the goods it suits. Off (Sandbox): its machines are depots of their own, and nothing is sped.
+   */
+  yardMachines = false;
+
+  /** Ticks the crane at depot `d` takes to move a load to or from car `carId`: `craneTicks`, over a yard machine's factor. */
+  private moveTicks(d: DepotState, carId: number): number {
+    const by = this.boostFor(d, carId);
+    return by > 1 ? Math.max(1, Math.round(this.craneTicks / by)) : this.craneTicks;
+  }
+
+  /** How many times as fast depot `d`'s crane works car `carId`, for the good it's moving: a yard machine's factor, or 1. */
+  private boostFor(d: DepotState, carId: number): number {
+    if (!this.yardMachines) return 1;
+    const f = this.yardBoost(d.id);
+    if (!f) return 1;
+    const kind = this.canUnload(d, carId) ? this.cargoOf(carId).kind : this.loadKind(d, carId);
+    return kind ? f[CARGO[kind].index] : 1;
+  }
+
+  /** A depot's yard-machine factor by cargo index (Game mode), or null: none sped there. */
+  yardBoost(depotId: number): Float32Array | null {
+    return this.yardBoosts().byDepot.get(depotId) ?? null;
+  }
+
+  /**
+   * Every yard's machines (Game mode; empty in Sandbox), worked out again only when the layout or a depot's tracks
+   * change (`yardMachinesOn`: a few pieces' walk a yard), never per tick.
+   */
+  yardBoosts(): YardBoosts {
+    const L = this.layout;
+    // (Its inputs compared as numbers: asked per frame for each machine's look, `standingAt`, it allocates nothing.)
+    const k = this.boostsKey;
+    const on = this.yardMachines ? 1 : 0;
+    if (this.boosts && k[0] === on && k[1] === L.revision && k[2] === this.tracksVersion && k[3] === this.depots.length) return this.boosts;
+    k[0] = on;
+    k[1] = L.revision;
+    k[2] = this.tracksVersion;
+    k[3] = this.depots.length;
+    const yards: YardIn[] = [];
+    if (this.yardMachines)
+      for (const d of this.allDepots()) {
+        if (!hasYardCrane(d.role) || this.isHalt(d)) continue;
+        const r = RECIPES[d.role];
+        const any = isStore(d.role) || d.role === "harbour";
+        const handles = new Set<CargoKind>([...r.takes, ...r.gives, ...(r.owed ?? [])]);
+        yards.push({ depotId: d.id, role: d.role, tracks: [d.pieceId, ...this.roadsOf(d.id).map((x) => x.pieceId)], goods: (k) => any || handles.has(k) });
+      }
+    this.boosts = yardMachinesOn(L, yards);
+    return this.boosts;
+  }
+  private boosts: YardBoosts | null = null;
+  private readonly boostsKey = [-1, -1, -1, -1];
+
+  /** Is a yard machine's yard's crane moving a good the machine suits there now (its look moves then: `standingAt`)? */
+  private machineWorking(pieceId: number): boolean {
+    if (!this.yardMachines) return false;
+    const yards = this.yardBoosts().yardsOf.get(pieceId);
+    if (!yards) return false;
+    for (const y of yards) {
+      if (y.goods.length === 0) continue;
+      for (const s of this.services.values()) {
+        if (s.phase !== HALTED || s.depotId !== y.depotId || s.carId === -1 || !s.depot) continue;
+        const kind = this.canUnload(s.depot, s.carId) ? this.cargoOf(s.carId).kind : this.loadKind(s.depot, s.carId);
+        if (kind && y.goods.includes(kind)) return true;
+      }
+    }
+    return false;
+  }
 
   /**
    * Lift and load (Game mode): every warehouse, and any built later, stacks its goods `LIFT_STACK` high and lifts

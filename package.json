@@ -53,6 +53,7 @@
     "e2e:decks": "node scripts/e2e/lib/run.mjs tools/e2e/deck-taps.mjs",
     "e2e:kits": "node scripts/e2e/lib/run.mjs tools/e2e/track-props.mjs",
     "e2e:kits-game": "node scripts/e2e/lib/run.mjs tools/e2e/kits-game.mjs",
+    "e2e:yard-machines": "node scripts/e2e/lib/run.mjs tools/e2e/yard-machines.mjs",
     "e2e:station-clock": "node scripts/e2e/lib/run.mjs tools/e2e/station-clock.mjs",
     "e2e:big-stations": "node scripts/e2e/lib/run.mjs tools/e2e/big-stations.mjs",
     "e2e:landscaping": "node scripts/e2e/lib/run.mjs tools/e2e/landscaping.mjs",

@@ -1949,6 +1949,8 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .chip.speed { font-weight: 900; font-size: 15px; min-width: 44px; }
 .chip.speed.active { color: var(--wood-ink); }
 /* Game mode's power on a depot card: a power station's sparks, a yard's Power it. */
+.depot-machines { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.depot-machines .machine-line { font-size: 13.5px; font-weight: 700; color: #5e4128; line-height: 1.3; text-align: center; }
 .depot-power { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .depot-power .power-line { font-size: 13.5px; font-weight: 700; color: #5e4128; line-height: 1.3; text-align: center; }
 .depot-power .power-line b { color: #2b2118; font-weight: 900; }

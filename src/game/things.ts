@@ -155,7 +155,8 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
   // (docs/superpowers/specs/2026-10-17-track-props-design.md, "Game mode availability"). Priced against the pieces
   // like them: a signal skin a plank over the signal, an engine service like a switch, a shed or roundhouse like the
   // workshop; planks only (kits make the railway, not the economy). Sandbox's cargo loaders and unloaders are here
-  // as looks only: in Game mode they're no depot (`syncIndustries`), so no endless heap and nothing vanishes.
+  // as yard machines: in Game mode they're no depot (`syncIndustries`), so no endless heap and nothing vanishes, but
+  // joined to a yard's track they speed its crane (src/economy/yard-machines.ts).
   // Signals: the semaphore is the signal in a look of its own; the colour light needs electricity.
   "piece:kit-semaphore-signal": { label: "Semaphore signal", cost: { planks: 3 }, tech: "routes" },
   "piece:kit-colour-light-signal": { label: "Colour-light signal", cost: { planks: 2, iron: 1 }, tech: "electricity" },
@@ -207,7 +208,7 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
   "piece:kit-buffer-stop-lamp": { label: "Buffer stop with a lamp", cost: { planks: 2 }, tech: "fun-track" },
   // Fuel stop.
   "piece:kit-fuel-station": { label: "Fuel station", cost: { planks: 5 }, tech: "fuel-stop" },
-  // Loading kits and big cranes: looks only (see above).
+  // Loading kits and big cranes: yard machines, joined to a yard's track they speed its crane (src/economy/yard-machines.ts).
   "piece:kit-log-loader": { label: "Log loader", cost: { planks: 5 }, tech: "loading-kits" },
   "piece:kit-grain-elevator": { label: "Grain elevator", cost: { planks: 5 }, tech: "loading-kits" },
   "piece:kit-drop-hopper": { label: "Drop hopper", cost: { planks: 4 }, tech: "loading-kits" },

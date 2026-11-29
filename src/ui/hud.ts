@@ -332,6 +332,11 @@ export class Hud {
   readonly depotRoutes = el("div", "depot-routes");
   /** Game mode's power on a depot card (src/game/power.ts): a power station's sparks, or a yard's Power it. Filled by main. */
   readonly depotPower = el("div", "depot-power");
+  /** A depot card's yard machines (Game mode): one line each, what it speeds (`setDepotMachines`). */
+  private readonly depotMachines = el("div", "depot-machines");
+  private depotMachinesKey = "";
+  /** What the yard machines' lines were drawn from (the game's; `showDepotCard` clears it, to draw them again). */
+  depotMachinesFor: object | null = null;
   /** The depot card's choice of how it shares (the workshop's planks): beside the extra, its own so it can move up. */
   readonly depotYard = el("div", "depot-yard");
   /** Room on the engine card for Game mode's own rows (where the train delivers), filled by main. */
@@ -916,7 +921,7 @@ export class Hud {
     this.depotChain.hidden = true;
     this.depotStore.hidden = true;
     this.depotStore.addEventListener("click", (e) => this.storeClick(e));
-    this.depotCard.append(this.depotTitle, this.depotKind, this.depotChain, this.depotStock, this.depotHelp, this.depotStore, this.depotPickBtn, this.depotLineBtn, depotRow, this.depotModeHint, this.depotYard, this.depotPower, this.depotExtra, this.depotRoutes, this.depotWiki, button("✕", "Close", h.closeCards, "close"));
+    this.depotCard.append(this.depotTitle, this.depotKind, this.depotChain, this.depotStock, this.depotHelp, this.depotStore, this.depotPickBtn, this.depotLineBtn, depotRow, this.depotModeHint, this.depotYard, this.depotMachines, this.depotPower, this.depotExtra, this.depotRoutes, this.depotWiki, button("✕", "Close", h.closeCards, "close"));
     this.depotRoutes.hidden = true;
     this.depotPower.hidden = true;
     this.root.appendChild(this.depotCard);
@@ -2777,6 +2782,21 @@ export class Hud {
     this.depotWiki.setAttribute("aria-label", "This industry on the Woodrail wiki");
   }
 
+  /** The open depot card's yard machines, a line each ("🏗 Coal chute: coal and ore 2× as fast"); none hides it. */
+  setDepotMachines(lines: readonly string[]): void {
+    const key = lines.join("\u0001");
+    if (key === this.depotMachinesKey) return;
+    this.depotMachinesKey = key;
+    this.depotMachines.replaceChildren(
+      ...lines.map((l) => {
+        const e = el("div", "machine-line");
+        e.textContent = `🏗 ${l}`;
+        return e;
+      }),
+    );
+    this.depotMachines.hidden = lines.length === 0;
+  }
+
   /** A place's card: its name, and (where the name doesn't say) what kind of place it is under it. */
   showDepotCard(title: string, kind = ""): void {
     this.hideCards();
@@ -2797,6 +2817,8 @@ export class Hud {
     this.depotRoutes.innerHTML = "";
     this.depotPower.hidden = true;
     this.depotPower.innerHTML = "";
+    this.setDepotMachines([]);
+    this.depotMachinesFor = null;
     this.depotCard.hidden = false;
     // (A card scrolled on a phone opens at its top again: its title and ✕ in view.)
     this.depotCard.scrollTop = 0;
