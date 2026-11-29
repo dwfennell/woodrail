@@ -661,7 +661,7 @@ check("…closed again", !(await boardOpen()), "");
 // The school's card: Idle, and a button for the picker.
 await p.evaluate(() => {
   const w = window.woodrail;
-  w.interaction.openDepot(w.economy.allDepots().find((x) => x.role === "school").id);
+  w.interaction.trainHand.openDepot(w.economy.allDepots().find((x) => x.role === "school").id);
 });
 await p.waitForTimeout(800);
 const card = await p.evaluate(() => {

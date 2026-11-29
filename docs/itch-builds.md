@@ -39,7 +39,7 @@ ref.
 4. Release (above). The first butler push makes an `html5` channel. On the project's edit page, mark that
    upload as played in the browser and delete the hand-uploaded zip.
 
-The page's cover, screenshots, banner and embed background are in `itch-assets/` (screenshots under itch's 3 MB limit). The embed background (`embed-bg.jpg`, the starter line with the World's Fair wheel and the airship) is made by `tools/shots/embed-bg.mjs`; its header has the command.
+The page's cover, screenshots, banner and embed background are in `itch-assets/` (screenshots under itch's 3 MB limit). The embed background (`embed-bg.jpg`, the starter line with the World's Fair wheel and the airship) is made by `tools/shots/embed-bg.mjs`; its header has the command. The five screenshots (`screenshot-1-title.png` to `screenshot-5-phone-title.png`: the title on a desktop and a phone, a town in rows by the river, Game mode with its HUD on a desktop and on a 390×844 phone with the tray folded) are made by `node tools/shots/itch-assets.mjs` (headless, about 2 min, at twice the page's pixels; it says each one's size and fails over 3 MB). Run it again when the HUD, the title or the towns change, and upload the new ones by hand.
 
 ## How the build differs
 
