@@ -114,7 +114,7 @@ for (const y of yards) {
   await snap(`goods-chains-${y.role}`);
   // Its card (the yard behind it), as a tap on it opens it.
   await p.evaluate(() => document.body.classList.remove("shots-clean"));
-  await p.evaluate((id) => window.woodrail.interaction.openDepot(id), y.id);
+  await p.evaluate((id) => window.woodrail.interaction.trainHand.openDepot(id), y.id);
   await p.waitForFunction(() => window.woodrail.hud.depotCardOpen, null, { timeout: 20000 }).catch(() => console.log(`(no card for ${y.role})`));
   await p.waitForTimeout(800);
   await snap(`goods-chains-${y.role}-card`);

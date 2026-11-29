@@ -482,7 +482,7 @@ if (want("lineside")) {
     // The lever frame's card: the switch and the signal near it, each thrown by a tap.
     const levers = await p.evaluate(async ({ ids, frame }) => {
       const w = window.woodrail;
-      w.interaction.selectProp(frame);
+      w.interaction.propHand.selectProp(frame);
       await new Promise((r) => setTimeout(r, 300));
       const chips = () => [...document.querySelectorAll(".piece-card .lever-list button")];
       const before = chips().map((b) => b.textContent);

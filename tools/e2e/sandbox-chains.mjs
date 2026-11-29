@@ -555,7 +555,7 @@ try {
   const desk = await d.evaluate(async () => {
     const w = window.woodrail;
     const mill = w.economy.allDepots().find((x) => x.role === "sawmill");
-    w.interaction.openDepot(mill.id);
+    w.interaction.trainHand.openDepot(mill.id);
     await new Promise((r) => setTimeout(r, 800));
     return { rows: [...document.querySelectorAll(".depot-card .chain-text")].map((e) => e.textContent), status: document.querySelector(".depot-card .chain-status")?.textContent, hints: w.chainHints.showing };
   });

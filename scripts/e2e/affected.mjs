@@ -312,6 +312,10 @@ export const RULES = [
   [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts"], [TOUCH_INPUT, CLICK_INPUT]],
   [["src/game/prop-hand.ts"], ["moved-house", "town-drag", "grand", "landscaping", "leftovers"]],
   [["src/game/train-hand.ts"], ["warehouse", "train-summary", "not-loading", "sandbox-chains"]],
+  // (PropHand also has the lever frame's and signal box's cards, a radio mast's and a wind turbine's; TrainHand the
+  // school's card, a depot's tracks, a train taken up, coupled and dropped, and the turntable's deck.)
+  [["src/game/prop-hand.ts"], ["kits", "radio", "power", "tech-tree-5"]],
+  [["src/game/train-hand.ts"], ["research", "depot-tracks", "train-parts", "engine-names", "crane", "swap-engine", "decks"]],
   // Turning a held piece: Turn's eighths, the finer 15° steps (Shift+R, a two-finger twist).
   [["src/game/headings.ts", "src/game/interaction.ts", "src/ui/hud.ts", "src/game/touch-camera.ts"], ["rotate"]],
   // Flip on a piece being placed: the hand shown, a curve turning on as the one it meets (`keepTurning`), the seat.
