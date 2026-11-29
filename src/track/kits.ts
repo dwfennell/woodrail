@@ -500,7 +500,6 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
     rails: "track",
     place: { t: ROYAL_SHED_ROAD - 104, l: 0, turn: Math.PI },
     footprint: [{ t: ROYAL_SHED_ROAD - 104, l: 0, w: 210, d: 90 }],
-    moves: "occupied",
   },
   // Three stalls fanned round a turntable's pit (Sandbox's turntable, to come), their roads ending at buffers.
   "kit-roundhouse-segment": {
