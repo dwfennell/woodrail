@@ -215,6 +215,8 @@ export const RULES = [
   ["src/routing/**", [TOUCH_ROUTES, "click:routes", "signals", "warehouse", "depot-tracks"]],
   ["src/track/**", [TOUCH_TRACK, CLICK_INPUT, "draw", "joints", "ramps", "kits", "decks", "lift", "loop", "low-bridge"]],
   ["src/track/underpass.ts", ["low-bridge"]],
+  // A raised piece's end piers left out over lower track, a station or a road (e2e:low-bridge's open-end group).
+  [["src/track/open-ends.ts", "src/roads/under.ts"], ["low-bridge:open-end"]],
   // Turntable controls: a tap on a road turns a deck to it.
   ["src/game/deck-roads.ts", ["touch:turntable-taps", "decks"]],
   ["src/editor/**", [TOUCH_TRACK, CLICK_INPUT, "draw", "joints", "ramps", "landscaping"]],

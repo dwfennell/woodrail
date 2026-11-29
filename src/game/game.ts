@@ -76,7 +76,8 @@ import type { PropSource } from "../render/props/props-view";
 import { setHazeLand, setHazeReach } from "../render/haze";
 import { cullTiles, detailReach, viewReach } from "../render/dressing/tiles";
 import { TunnelsView } from "../render/tunnels-view";
-import { connectorRef, getPieceDef, overUnderpass, pathLength, underpassHoles, type KitDef, type Layout, type PlacedPiece } from "../track";
+import { connectorRef, getPieceDef, openEnds, overUnderpass, pathLength, underpassHoles, type KitDef, type Layout, type PlacedPiece } from "../track";
+import { roadUnder } from "../roads/under";
 import { GIRDER_FLOORS } from "../render/track-geometry";
 import { CameraDirector, NEAR_MAX_POLAR as NEAR_MAX_POLAR_ANGLE, farInset, heldBounds, landMaxDistance, maxPolarFor, nearPlaneFor, type ViewBounds } from "./camera-director";
 import { BlockTint, SignalMarksView } from "../render/signal-marks-view";
@@ -434,7 +435,7 @@ export class Game {
     this.scene.add(this.stationTouches.group);
     this.syncGroundCuts();
     this.landscapeView.syncTrees(this.layout);
-    this.trackView = new TrackView(this.layout, this.mats, this.bridgeLevelsOf, this.archFloorsOf);
+    this.trackView = new TrackView(this.layout, this.mats, this.bridgeLevelsOf, this.archFloorsOf, this.openEndsOf);
     this.trackView.onRoad = this.onRoad;
     this.trackView.signalClear = (id) => this.sim.signalClear(id);
     this.scene.add(this.trackView.group);
@@ -595,7 +596,7 @@ export class Game {
     this.syncSiteTrees();
     this.scene.remove(this.trackView.group);
     this.trackView.dispose();
-    (this as { trackView: TrackView }).trackView = new TrackView(this.layout, this.mats, this.bridgeLevelsOf, this.archFloorsOf);
+    (this as { trackView: TrackView }).trackView = new TrackView(this.layout, this.mats, this.bridgeLevelsOf, this.archFloorsOf, this.openEndsOf);
     this.trackView.onRoad = this.onRoad;
     this.trackView.signalClear = (id) => this.sim.signalClear(id);
     this.trackView.showAllEnds(this.allEnds);
@@ -826,6 +827,26 @@ export class Game {
   readonly archFloorsOf = (p: PlacedPiece, levels = this.bridgeLevelsOf(p)): number[] | null =>
     // (One level over an underpass: on a hilltop the ground under it is cut lower, so its levels can read more.)
     levels >= 1 && overUnderpass(this.layout, p) ? [...GIRDER_FLOORS] : archOpenings(this.landscape, p.type, p.flipped, p.pose, p.y, levels);
+
+  /** Placed raised pieces' end piers left out (`openEnds`), worked out once per change of the layout or the land. */
+  private readonly openCache = { of: null as Layout | null, on: null as Landscape | null, layout: -1, land: -1, ends: new Map<number, number>() };
+  /**
+   * Which of a placed bridge's (or ramp's) end piers are left out, standing over lower track, a station or a road
+   * (`openEnds`: `OPEN_START | OPEN_END`). Kept per piece till the layout's or the land's revision changes.
+   */
+  readonly openEndsOf = (p: PlacedPiece, id: number, levels = this.bridgeLevelsOf(p)): number => {
+    const c = this.openCache;
+    if (c.of !== this.layout || c.on !== this.landscape || c.layout !== this.layout.revision || c.land !== this.landscape.grid.revision) {
+      c.of = this.layout;
+      c.on = this.landscape;
+      c.layout = this.layout.revision;
+      c.land = this.landscape.grid.revision;
+      c.ends.clear();
+    }
+    let open = c.ends.get(id);
+    if (open === undefined) c.ends.set(id, (open = openEnds(this.layout, p, levels, id, (x, z, below) => roadUnder(this.landscape, x, z, below))));
+    return open;
+  };
 
   get world(): World {
     return { layout: this.layout, sim: this.sim, landscape: this.landscape, stations: this.stations, depots: this.depots, economy: this.economy, props: this.props, ruins: this.ruins };
