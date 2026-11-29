@@ -445,6 +445,20 @@ if (!night.error) {
   const going8 = await p.waitForFunction((id) => window.woodrail.sim.findCar(id)?.train.speed > 0, night.engine, { timeout: 30000 }).then(() => true, () => false);
   check("8. the engine tapped, Go: it sets off", going8, JSON.stringify(await p.evaluate(() => ({ card: window.woodrail.hud.engineCardOpen, trains: window.woodrail.sim.trainIds().length }))));
   await p.keyboard.press("Escape");
+  // Watched from now on, every 50 ms: the day runs on the test clock (scripts/e2e/lib/fast.mjs), over in about a second,
+  // so a look after the stage is seen done can miss it. The fireworks seen, and the frames drawn while they were up.
+  await p.evaluate(() => {
+    const w = window.woodrail;
+    const seen = (window.__day = { fireworks: false, frames: 0, last: -1 });
+    const id = setInterval(() => {
+      const up = !!w.scene.getObjectByName("fireworks");
+      if (up) {
+        if (seen.last >= 0) seen.frames += w.framesDrawn - seen.last;
+        seen.fireworks = true;
+        seen.last = w.framesDrawn;
+      } else if (seen.fireworks) clearInterval(id);
+    }, 50);
+  });
   const done = () => p.waitForFunction(() => (window.woodrail.landscape.secrets.find((x) => x.kind === "summit").stage ?? 0) >= 4, null, { timeout: 240000, polling: 200 }).then(() => true, () => false);
   let built = await done();
   if (!built) {
@@ -454,9 +468,8 @@ if (!night.error) {
   // The day plays at once: fireworks over the hotel, frames drawn for it.
   const playing = await p.evaluate(async () => {
     const w = window.woodrail;
-    const n0 = w.framesDrawn;
     await new Promise((r) => setTimeout(r, 1500));
-    return { fireworks: !!w.scene.getObjectByName("fireworks"), frames: w.framesDrawn - n0, day: !!w.landscape.secrets.find((x) => x.kind === "summit").day };
+    return { fireworks: window.__day.fireworks, frames: window.__day.frames, day: !!w.landscape.secrets.find((x) => x.kind === "summit").day };
   });
   const m = await said();
   if (!built)
