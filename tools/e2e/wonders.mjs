@@ -19,7 +19,9 @@
 //   7. A reload: its stage, its halt and its card as they were.
 //   8. Opening night: the last loaf brought by a train sent by its card's Go, the hotel opens (the toast), its day plays
 //      (fireworks, frames while it plays), a tap ends it, 0 frames after; the Summit Railway sticker; after a reload,
-//      not played again. No errors on the page.
+//      not played again.
+//   9. After: the built hotel's card asks for the month's treats; a train brings the last of them; its bonus paid (said),
+//      the order filled. No errors on the page.
 //
 // Usage: npm run e2e:wonders [-- <out dir>]   (default out: e2e-out/wonders)
 import { existsSync, mkdirSync } from "node:fs";
@@ -496,6 +498,65 @@ if (!night.error) {
     return { stage: s.stage, day: !!s.day, fireworks: !!w.scene.getObjectByName("fireworks"), sticker: w.stickers().has("wonder-summit") };
   });
   check("8. after a reload: built, its day not played again, the sticker kept", again.stage === 4 && again.day && !again.fireworks && again.sticker, JSON.stringify(again));
+}
+// ---- 9. After: the hotel's month's order of treats, brought by train: its bonus, and 4× fares ------------------------
+{
+  const order = await p.evaluate(async ({ end }) => {
+    const w = window.woodrail;
+    const s = w.landscape.secrets.find((x) => x.kind === "summit");
+    if (!s.order) return { error: "no order" };
+    const { canCarry } = await import("/src/economy/cargo.ts");
+    const wagon = ["van", "reefer", "tanker", "timber", "hopper"].find((k) => canCarry(k, s.order.kind));
+    // (Named shortcut: all of the month's order in but one; its counting is the unit tests'.)
+    s.order.got = s.order.want - 1;
+    for (const id of [...w.sim.trainIds()]) w.sim.removeTrain(id);
+    const before = new Set(w.sim.trainIds());
+    const { connectorRef, pieceOfRef } = await import("/src/track/layout.ts");
+    const prev = pieceOfRef(w.layout.joinedConnector(connectorRef(end, 0)));
+    let placed = { kind: "none" };
+    for (const reversed of [false, true]) {
+      for (const at of [20, 60]) {
+        placed = w.sim.addTrain(["engine", wagon], { pieceId: prev, pathIndex: 0, reversed, s: at });
+        if (placed.kind === "placed") break;
+      }
+      if (placed.kind === "placed") break;
+    }
+    if (placed.kind !== "placed") return { error: placed.kind, wagon };
+    const id = w.sim.trainIds().find((t) => !before.has(t));
+    const cars = w.sim.getTrain(id).cars;
+    w.economy.setCargo(cars[1].id, s.order.kind, 1);
+    w.invalidate();
+    return { engine: cars[0].id, train: id, kind: s.order.kind, wagon, coins: w.progress().coins };
+  }, setup);
+  check("9. setup: the built hotel's order for the month, all in but one, a wagon with it on the line below", !order.error, JSON.stringify(order));
+  if (!order.error) {
+    await said();
+    // Its card says what it wants this month.
+    await clearUi();
+    await look(await sitePoint(), 900, 0.6);
+    {
+      const [x, y] = await screenOf(await sitePoint(0, -40));
+      await p.touchscreen.tap(x, y);
+      await p.waitForFunction(() => !!document.querySelector(".wonder-card:not([hidden])"), null, { timeout: 15000 }).catch(() => {});
+      const c = await card();
+      check("9. its card: built, the month's treats wanted, what they give", !!c && c.state === "done" && c.note.includes("wants") && c.note.includes("3×") && c.note.includes("4×"), JSON.stringify(c));
+      await tap(".wonder-card .close");
+    }
+    await p.evaluate((id) => {
+      const w = window.woodrail;
+      w.sim.setLever(id, 1);
+    }, order.engine);
+    const paid = () => p.waitForFunction((c0) => window.woodrail.progress().coins >= c0 + 300, order.coins, { timeout: 240000, polling: 500 }).then(() => true, () => false);
+    let got = await paid();
+    if (!got) {
+      await p.evaluate((id) => window.woodrail.sim.reverse?.(id), order.train);
+      got = await paid();
+    }
+    const m = await said();
+    const s = await summit();
+    check("9. the train brings the last of them (the payoff): 🪙 300 paid, said, the order filled", got && s.order.got === s.order.want && s.order.paid && m.some((x) => x.includes("treats are in")), JSON.stringify({ got, order: s.order, said: m }));
+    await p.evaluate((id) => window.woodrail.sim.setLever(id, 0), order.engine);
+  }
 }
 check("no errors on the page", errors.length === 0, errors.slice(0, 3).join(" | "));
 

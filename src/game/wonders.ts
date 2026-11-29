@@ -124,6 +124,11 @@ export function nextStage(site: SecretSite): WonderStage | null {
 
 /** How many more of `kind` the stage under way at this site takes (0: none, or none under way). A lookup. */
 export function wonderLacks(site: SecretSite, kind: CargoKind): number {
+  // Built: what its month's order of treats still lacks (`TREATS`).
+  if (wonderDone(site)) {
+    const o = site.order;
+    return o && o.kind === kind ? Math.max(0, o.want - o.got) : 0;
+  }
   const st = stageUnderWay(site);
   if (!st) return 0;
   return Math.max(0, (st.goods[kind] ?? 0) - ((site.got as Bag | undefined)?.[kind] ?? 0));
@@ -132,6 +137,10 @@ export function wonderLacks(site: SecretSite, kind: CargoKind): number {
 /** A unit of `kind` landed at the site's halt: into its stage if it lacks one (true), else nothing (false). */
 export function wonderTake(site: SecretSite, kind: CargoKind): boolean {
   if (wonderLacks(site, kind) <= 0) return false;
+  if (wonderDone(site) && site.order) {
+    site.order.got++;
+    return true;
+  }
   addTo((site.got ??= {}) as Bag, kind, 1);
   return true;
 }
@@ -225,4 +234,51 @@ export function wonderRows(world: Pick<World, "landscape">, best: number, learne
               : `Stage ${done + 1} of ${w.stages.length}: start ${w.stages[done].name.replace(/^The /, "the ")} on its card`;
     return { id: w.id, icon: w.icon, name: `The ${w.name}`, done, of: w.stages.length, built, line };
   });
+}
+
+// ——— After its day: tourists, and the hotel's monthly order of treats (spec §3.1 "After") ———
+
+/** Tourists off at a built summit's halt pay this many times the plain fare (a lookout's is `LOOKOUT_FARE`, 2). */
+export const SUMMIT_FARE = 3;
+/** …and with its month's order of treats filled, this many (folded in with a fair's and the circus's: the most of them). */
+export const TREATS_FARE = 4;
+/** Coins for filling a month's order, once. */
+export const TREATS_BONUS = 300;
+/** What the hotel orders, one a month: a treat the towns' chains make. */
+export const TREATS: readonly CargoKind[] = ["icecream", "jam", "chocolate", "juice", "cheese"];
+
+/** The month's order (`month`: months since the game began): which treat, how many (8 to 12). Seeded, the same each time. */
+export function orderOf(month: number, siteId: number): { kind: CargoKind; want: number } {
+  let h = (month * 2654435761 + siteId * 40503 + 12345) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 2246822507) >>> 0;
+  return { kind: TREATS[h % TREATS.length], want: 8 + ((h >>> 8) % 5) };
+}
+
+/**
+ * A built wonder's order for `month`, put up when the month turns (the last one, filled or not, gone: never filled
+ * costs nothing). True if it changed. A lookup and a compare otherwise: called from the secrets' tick, not per frame.
+ */
+export function refreshOrder(site: SecretSite, month: number): boolean {
+  if (!wonderDone(site) || site.order?.month === month) return false;
+  site.order = { month, ...orderOf(month, site.id), got: 0 };
+  return true;
+}
+
+/** Is this month's order filled? */
+export const orderFilled = (site: SecretSite): boolean => wonderDone(site) && !!site.order && site.order.got >= site.order.want;
+
+/** An order just filled and not yet paid for: marks it paid and returns its bonus (0 otherwise). */
+export function payOrder(site: SecretSite): number {
+  if (!orderFilled(site) || site.order!.paid) return 0;
+  site.order!.paid = true;
+  return TREATS_BONUS;
+}
+
+/**
+ * The fare's times for a rider off at `site`'s halt, all told: a built summit's ×3, with its month's order filled ×4.
+ * 0: not a built wonder's (its fare is a plain lookout's).
+ */
+export function wonderFare(site: SecretSite | undefined): number {
+  if (!site || !wonderDone(site)) return 0;
+  return orderFilled(site) ? TREATS_FARE : SUMMIT_FARE;
 }

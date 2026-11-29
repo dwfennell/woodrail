@@ -3305,6 +3305,15 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     },
     layoutChanged: () => onChange(),
     // A wonder's stage started (coins paid) or done: the News, the chime; its day (the last) flies there (game/wonders.ts).
+    // A built wonder's treats in for the month: its bonus paid (game/wonders.ts `payOrder`).
+    treatsPaid: (_site, coins) => {
+      progress.coins += coins;
+      hud.setCoins(progress.coins);
+      audio.chime();
+      scheduleSave();
+      scheduleSave("progress");
+      cloud?.edited(mode, "progress");
+    },
     wonderChanged: (site, done) => {
       const w = wonderAt(site);
       if (done && w) {

@@ -13,6 +13,7 @@ import { noteTrip, secretName, secretOfStop } from "./secrets";
 import { placeOf, townPlaces, visitorFactor } from "./places";
 import { METRO_QUARTERS, METRO_SLOWER } from "./metro";
 import { grandDone, hubFare } from "./grand";
+import { wonderFare } from "./wonders";
 
 
 /**
@@ -256,7 +257,10 @@ export function noteViews(world: World): void {
 export function payFare(world: World, p: Progress, from: DepotState, to: DepotState, carId: number, month?: number, year = 0): number {
   // (The circus's town pays double: src/game/circus.ts.)
   // (A town at its fair pays double too, src/game/fairs.ts: the circus's and the fair's don't stack.)
-  const fare = fareFor(world, from, to, carId, month) * Math.max(circusFare(p, to), fairFare(world, to));
+  // (And a built wonder's halt, the summit's ×3, ×4 with its month's treats in, game/wonders.ts: on the lookout's ×2,
+  // folded in with them, the most of all.)
+  const wonder = world.economy.isLookout(to) ? wonderFare(secretOfStop(world, to)) / LOOKOUT_FARE : 0;
+  const fare = Math.round(fareFor(world, from, to, carId, month) * Math.max(circusFare(p, to), fairFare(world, to), wonder));
   p.coins += fare;
   p.riders++;
   // (Visitors counted, for the Day out sticker.)

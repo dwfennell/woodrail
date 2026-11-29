@@ -9,7 +9,8 @@ import type { Hud } from "./hud";
 import { SecretCard, type SecretCardView } from "./secret-card";
 import { GOODS_ICON } from "../economy/cargo";
 import { kindsOf } from "../economy/goods";
-import { advanceWonder, nextStage, ridersSince, stagesDone, startStage, wonderAt, wonderOfTap, wonderOpen, type Wonder } from "../game/wonders";
+import { advanceWonder, nextStage, orderFilled, payOrder, refreshOrder, ridersSince, stagesDone, startStage, SUMMIT_FARE, TREATS_BONUS, TREATS_FARE, wonderAt, wonderOfTap, wonderOpen, type Wonder } from "../game/wonders";
+import { MONTH_S } from "../game/calendar";
 import { WonderCard, type WonderCardView } from "./wonder-card";
 
 /** What the secrets need from the game around them (main.ts). */
@@ -24,6 +25,8 @@ export interface SecretsContext {
   wonderChanged: (site: SecretSite, done: { stage: number; last: boolean } | null) => void;
   /** A wonder's site found as it opened (its halt laid, not by the player's track change): the layout's change done. */
   layoutChanged: () => void;
+  /** A built wonder's month's order of treats filled: its bonus coins (`TREATS_BONUS`) to pay, saved, heard. */
+  treatsPaid: (site: SecretSite, coins: number) => void;
 }
 
 export interface SecretControls {
@@ -94,10 +97,20 @@ export function attachSecrets(ctx: SecretsContext): SecretControls {
     const note =
       state === "closed" ? "Opens when all of these are done."
       : state === "open" ? "Open! Lay track up to its halt on the peak: ramps, the rack or a tunnel."
-      : state === "done" ? `Built! ${(s.trips ?? 0).toLocaleString("en-GB")} tourist trips here, 🪙 ${Math.round(s.fares ?? 0).toLocaleString("en-GB")} in fares.`
+      : state === "done" ? `Built! ${(s.trips ?? 0).toLocaleString("en-GB")} tourist trips here, 🪙 ${Math.round(s.fares ?? 0).toLocaleString("en-GB")} in fares. ${orderLine(s)}`
       : s.under ? "Bring its goods to the halt by train." + (w.stages[done].riders ? " Riders from every town count as they get off." : "")
       : `Next: ${next?.name}. Start it when you're ready.`;
     return { id: s.id, icon: w.icon, title: `The ${w.name}`, blurb: w.blurb, state, needs: o.needs, stages, start, note };
+  }
+
+  /** A built wonder's month's order, in a line: what it wants, how many in, what filling it gives. */
+  function orderLine(s: SecretSite): string {
+    const o = s.order;
+    if (!o) return `Tourists pay ${SUMMIT_FARE}× the fare.`;
+    const icon = GOODS_ICON[o.kind as keyof typeof GOODS_ICON] ?? "";
+    return orderFilled(s)
+      ? `This month's ${icon} are in: tourists pay ${TREATS_FARE}× the fare till the month's end.`
+      : `The hotel wants ${icon} ${o.got}/${o.want} this month: bring them by train for 🪙 ${TREATS_BONUS} and ${TREATS_FARE}× fares (${SUMMIT_FARE}× till then).`;
   }
 
   function viewOf(s: SecretSite): SecretCardView {
@@ -178,6 +191,13 @@ export function attachSecrets(ctx: SecretsContext): SecretControls {
         if (!w.found && !opened.has(w.id) && isOpen(wonder)) {
           opened.add(w.id);
           reach = true;
+        }
+        // Built: its month's order of treats (game/wonders.ts), put up as the month turns; filled, its bonus.
+        if (refreshOrder(w, Math.floor(game.simSeconds / MONTH_S))) game.economy.acceptsChanged();
+        const bonus = payOrder(w);
+        if (bonus > 0) {
+          hud.toast(`${wonder.icon} The ${wonder.name}'s treats are in: 🪙 ${bonus}, and tourists pay ${TREATS_FARE}× the fare this month`, true, 5200, () => open(w.id));
+          ctx.treatsPaid(w, bonus);
         }
         const stage = advanceWonder(w);
         if (stage >= 0) {

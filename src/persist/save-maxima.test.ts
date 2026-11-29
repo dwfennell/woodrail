@@ -131,6 +131,8 @@ function worldAtMaxima(): { world: World; progress: Progress } {
     ridersFrom: 123000,
     // (Its day played: a field at its fullest, though a real summit plays it only once all its stages are done.)
     day: true,
+    // (And its month's order of treats, filled and paid: game/wonders.ts.)
+    order: { month: 99999, kind: "chocolate", want: 12, got: 12, paid: true },
   });
   // Every town with every grand project (spec 2026-11-28-late-game-coin-sinks.md, A: one each per City ★, Grand
   // Central one a map), each with goods in at its last stage, the late ones half again (harness shortcut: the plans

@@ -165,3 +165,84 @@ describe("the summit: opening and its stages", () => {
     for (const w of WONDERS) for (const s of w.stems) expect(ids.has(s.id), s.id).toBe(true);
   });
 });
+
+describe("the summit built: tourists and the hotel's treats", () => {
+  const built = (): SecretSite => ({ id: 2, kind: "summit", piece: { x: 0, z: 0, heading: 0 }, plot: { px: 1, pz: 0 }, found: true, stage: 4 });
+
+  it("orders one treat a month, 8 to 12 of it, the same each time; a new month a new order, the last gone", async () => {
+    const { orderOf, refreshOrder, TREATS } = await import("./wonders");
+    const kinds = new Set<string>();
+    for (let m = 0; m < 60; m++) {
+      const o = orderOf(m, 2);
+      expect(orderOf(m, 2)).toEqual(o);
+      expect(TREATS).toContain(o.kind);
+      expect(o.want).toBeGreaterThanOrEqual(8);
+      expect(o.want).toBeLessThanOrEqual(12);
+      kinds.add(o.kind);
+    }
+    expect(kinds.size).toBe(TREATS.length);
+    // Not built: no order.
+    const s = { ...built(), stage: 3 };
+    expect(refreshOrder(s, 5)).toBe(false);
+    expect(s.order).toBeUndefined();
+    const b = built();
+    expect(refreshOrder(b, 5)).toBe(true);
+    expect(refreshOrder(b, 5)).toBe(false);
+    b.order!.got = 3;
+    expect(refreshOrder(b, 6)).toBe(true);
+    expect(b.order).toEqual({ month: 6, ...orderOf(6, 2), got: 0 });
+  });
+
+  it("its halt takes only the order's treat, as many as it lacks; filled, its bonus once and the fare ×4", async () => {
+    const { payOrder, refreshOrder, TREATS_BONUS, wonderFare } = await import("./wonders");
+    const s = built();
+    expect(wonderFare(s)).toBe(3);
+    refreshOrder(s, 9);
+    const { kind, want } = s.order!;
+    const other = (["icecream", "jam", "chocolate", "juice", "cheese"] as const).find((k) => k !== kind)!;
+    expect(wonderLacks(s, other)).toBe(0);
+    expect(wonderTake(s, other)).toBe(false);
+    expect(wonderLacks(s, kind as never)).toBe(want);
+    for (let i = 0; i < want - 1; i++) expect(wonderTake(s, kind as never)).toBe(true);
+    expect(payOrder(s)).toBe(0);
+    expect(wonderFare(s)).toBe(3);
+    expect(wonderTake(s, kind as never)).toBe(true);
+    expect(wonderTake(s, kind as never)).toBe(false);
+    expect(payOrder(s)).toBe(TREATS_BONUS);
+    expect(payOrder(s)).toBe(0);
+    expect(wonderFare(s)).toBe(4);
+    // Next month: a new order, back to ×3 till it's in.
+    refreshOrder(s, 10);
+    expect(wonderFare(s)).toBe(3);
+    // Not a built wonder: none of it (a plain lookout's fare).
+    expect(wonderFare({ ...s, stage: 3 })).toBe(0);
+    expect(wonderFare(undefined)).toBe(0);
+  });
+
+  it("a rider off at the built summit's halt pays 3× the plain fare (a secret's 2× before), 4× with its treats in", async () => {
+    const { buildStarterWorld, syncIndustries } = await import("./world");
+    const { findSecret } = await import("./secrets");
+    const { payFare } = await import("./passengers");
+    const { refreshOrder } = await import("./wonders");
+    const w = buildStarterWorld();
+    const q = summitPlan(w.landscape)!;
+    expect(unlockPlot(w, q.px, q.pz)).not.toBeNull();
+    const s = w.landscape.secrets!.find((x) => x.kind === "summit")!;
+    s.found = true;
+    const halt = findSecret(w, s);
+    syncIndustries(w, true);
+    const to = w.economy.depotAtPiece(halt)!;
+    const from = w.economy.depotAtPiece(w.stations.values().next().value!)!;
+    const pay = () => {
+      const p = new Progress();
+      return payFare(w, p, from, to, -1);
+    };
+    const lookout = pay();
+    s.stage = 4;
+    const summit = pay();
+    expect(summit).toBe(Math.round(lookout * 1.5));
+    refreshOrder(s, 0);
+    s.order!.got = s.order!.want;
+    expect(pay()).toBe(lookout * 2);
+  });
+});

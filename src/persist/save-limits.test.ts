@@ -10,7 +10,7 @@
  * - a count the game never caps (trains, cars, pieces, towns, coins, deliveries, the clock…) has a bound at all.
  * The round trip at those maxima, built through the game's own rules, is in save-maxima.test.ts.
  */
-import { WONDERS } from "../game/wonders";
+import { WONDERS, TREATS } from "../game/wonders";
 import { describe, expect, it } from "vitest";
 import { capAt, CARGO_KINDS, CARGO_SLOTS, LIFT_STACK, loungeCap, MAX_SHEDS, MAX_WAGON_CAPACITY, RECIPES, WAGON_CAPACITY, type DepotRole, type DepotState } from "../economy";
 import { ENGINE_SPEED } from "../sim/brakes";
@@ -95,6 +95,9 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.landscape.secrets[].plot.pz": { reach: plotsAtMost, why: "as above" },
   "save.landscape.secretPlan[].alt": { reach: () => most(Object.values(ALTERNATES)), why: "a secret's alternates (`ALTERNATES`)" },
   "save.landscape.secrets[].stage": { reach: () => most(WONDERS.map((w) => w.stages.length)), why: "a wonder's stages done (`WONDERS`)" },
+  "save.landscape.secrets[].order.kind": { reach: () => longest(TREATS), why: "a built wonder's order: a treat's kind (`TREATS`)" },
+  "save.landscape.secrets[].order.want": { reach: () => 12, why: "a month's order: 8 to 12 (`orderOf`)" },
+  "save.landscape.secrets[].order.got": { reach: () => 12, why: "an order's treats in, never past its want (`wonderLacks`)" },
   "save.landscape.towns[].name": { reach: () => longest(TOWN_NAMES) + Math.max(longest(TOWN_NAME_PREFIXES) + 1, 1 + NUMBERED), why: "a town's name, prefixed or numbered when taken (`freeName`)" },
   "save.landscape.towns[].buildings[].roof": { reach: () => 3, why: "a building's roof colour: `Math.floor(random() * 4)` (generate.ts, surroundings.ts)" },
   // Track.

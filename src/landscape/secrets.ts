@@ -59,6 +59,8 @@ export interface SecretSite {
   ridersFrom?: number;
   /** A wonder's day (its opening scene, src/game/wonder-day.ts) played: never played again, on load or after. */
   day?: boolean;
+  /** A built wonder's order of treats this month (src/game/wonders.ts `refreshOrder`): months since the start, what, how many, how many in, paid. */
+  order?: { month: number; kind: string; want: number; got: number; paid?: boolean };
 }
 
 /** Salt for the secrets' plan and placement streams. */
