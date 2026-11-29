@@ -126,6 +126,8 @@ function worldAtMaxima(): { world: World; progress: Progress } {
     under: true,
     got: Object.fromEntries(Object.entries(opening.goods).map(([k, n]) => [k, (n ?? 0) - 1])),
     ridersFrom: 123000,
+    // (Its day played: a field at its fullest, though a real summit plays it only once all its stages are done.)
+    day: true,
   });
   // Counts the game never caps: deliveries, ships built.
   e.shipsBuilt = 5000;

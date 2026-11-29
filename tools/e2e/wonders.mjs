@@ -16,7 +16,10 @@
 //      of planks and a hopper of stone on the line short of the halt. The player taps the engine and Go: it runs up to
 //      the halt and unloads, and the foundations are built (the payoff): the toast, the hotel's first stage drawn, the
 //      next stage to start on its card, the Journal's Wonders row saying so.
-//   7. A reload: its stage, its halt and its card as they were. No errors on the page.
+//   7. A reload: its stage, its halt and its card as they were.
+//   8. Opening night: the last loaf brought by a train sent by its card's Go, the hotel opens (the toast), its day plays
+//      (fireworks, frames while it plays), a tap ends it, 0 frames after; the Summit Railway sticker; after a reload,
+//      not played again. No errors on the page.
 //
 // Usage: npm run e2e:wonders [-- <out dir>]   (default out: e2e-out/wonders)
 import { existsSync, mkdirSync } from "node:fs";
@@ -382,6 +385,118 @@ const back = await p.evaluate(async () => {
   return s ? { found: !!s.found, stage: s.stage ?? 0, halt: haltPieceOf(w.layout, s) !== undefined } : null;
 });
 check("7. after a reload: found, its foundations built, its halt there", !!back && back.found && back.stage === 1 && back.halt, JSON.stringify(back));
+// ---- 8. Opening night: the last stage done, its day (the scene), the sticker; not played again after a reload --------
+await p.evaluate(() => {
+  const h = window.woodrail.hud;
+  window.__said = [];
+  const f = h.toast.bind(h);
+  h.toast = (m, ...a) => (m && window.__said.push(m), f(m, ...a));
+});
+const night = await p.evaluate(async ({ end }) => {
+  const w = window.woodrail;
+  const s = w.landscape.secrets.find((x) => x.kind === "summit");
+  // (Named shortcut: the lodge and the glass dining room built, opening night under way, its riders in and all its
+  // goods but the last loaf: the stages' counting is the unit tests'; the payoff here is the day.)
+  s.stage = 3;
+  s.under = true;
+  s.got = { bread: 9, icecream: 8 };
+  s.ridersFrom = Math.max(0, (s.trips ?? 0) - 80);
+  for (const id of [...w.sim.trainIds()]) w.sim.removeTrain(id);
+  const before = new Set(w.sim.trainIds());
+  const { connectorRef, pieceOfRef } = await import("/src/track/layout.ts");
+  const prev = pieceOfRef(w.layout.joinedConnector(connectorRef(end, 0)));
+  let placed = { kind: "none" };
+  for (const reversed of [false, true]) {
+    for (const at of [20, 60]) {
+      placed = w.sim.addTrain(["engine", "van"], { pieceId: prev, pathIndex: 0, reversed, s: at });
+      if (placed.kind === "placed") break;
+    }
+    if (placed.kind === "placed") break;
+  }
+  if (placed.kind !== "placed") return { error: placed.kind };
+  const id = w.sim.trainIds().find((t) => !before.has(t));
+  const cars = w.sim.getTrain(id).cars;
+  w.economy.setCargo(cars.find((c) => c.kind === "van").id, "bread", 1);
+  w.invalidate();
+  return { engine: cars.find((c) => c.kind === "engine").id, train: id };
+}, setup);
+check("8. setup: opening night under way, all in but a loaf of bread, a van with it on the line below the top", !night.error, JSON.stringify(night));
+if (!night.error) {
+  // The player's Go, from the engine's card: tapped on the train.
+  const carAt = () =>
+    p.evaluate((id) => {
+      const o = window.woodrail.trainView.carObject(id);
+      if (!o) return null;
+      const v = o.getWorldPosition(new window.woodrail.camera.position.constructor());
+      return { x: v.x, y: v.y, z: v.z };
+    }, night.engine);
+  await p.waitForFunction((id) => (window.woodrail.invalidate(), !!window.woodrail.trainView.carObject(id)), night.engine, { timeout: 30000, polling: 300 }).catch(() => {});
+  const at = await carAt();
+  // (From high over it: the hotel, three stages up by now, stands between a lower camera and the train.)
+  if (at) await look(at, 700, 0.35);
+  await clearUi();
+  const on = at && (await screenOf({ ...(await carAt()), y: (at.y ?? 0) + 20 }));
+  if (on) await p.touchscreen.tap(on[0], on[1]);
+  await p.waitForFunction(() => window.woodrail.hud.engineCardOpen, null, { timeout: 20000 }).catch(() => {});
+  await tap(".engine-card .chip.go");
+  const going8 = await p.waitForFunction((id) => window.woodrail.sim.findCar(id)?.train.speed > 0, night.engine, { timeout: 30000 }).then(() => true, () => false);
+  check("8. the engine tapped, Go: it sets off", going8, JSON.stringify(await p.evaluate(() => ({ card: window.woodrail.hud.engineCardOpen, trains: window.woodrail.sim.trainIds().length }))));
+  await p.keyboard.press("Escape");
+  const done = () => p.waitForFunction(() => (window.woodrail.landscape.secrets.find((x) => x.kind === "summit").stage ?? 0) >= 4, null, { timeout: 240000, polling: 200 }).then(() => true, () => false);
+  let built = await done();
+  if (!built) {
+    await p.evaluate((id) => window.woodrail.sim.reverse?.(id), night.train);
+    built = await done();
+  }
+  // The day plays at once: fireworks over the hotel, frames drawn for it.
+  const playing = await p.evaluate(async () => {
+    const w = window.woodrail;
+    const n0 = w.framesDrawn;
+    await new Promise((r) => setTimeout(r, 1500));
+    return { fireworks: !!w.scene.getObjectByName("fireworks"), frames: w.framesDrawn - n0, day: !!w.landscape.secrets.find((x) => x.kind === "summit").day };
+  });
+  const m = await said();
+  if (!built)
+    console.log("8 diag", JSON.stringify(await p.evaluate((id) => {
+      const w = window.woodrail;
+      const f = w.sim.findCar(id);
+      const s = w.landscape.secrets.find((x) => x.kind === "summit");
+      return { speed: f?.train.speed, lever: f?.train.lever, piece: f?.train.cars[0]?.pieceId, cargo: f && w.economy.cargoOf?.(f.train.cars[1].id), got: s.got, under: s.under, stage: s.stage, ridersFrom: s.ridersFrom, trips: s.trips };
+    }, night.engine)));
+  check("8. the bread in: the Summit hotel opens (the payoff), its toast", built && m.some((x) => x.includes("Summit hotel opens")), JSON.stringify({ built, said: m }));
+  check("8. …its day plays: fireworks over the hotel, drawn while it plays, marked played", playing.fireworks && playing.frames > 5 && playing.day, JSON.stringify(playing));
+  await shot("8-day");
+  // A tap on the view ends it where it is.
+  const vp = p.viewportSize();
+  await p.touchscreen.tap(vp.width / 2, vp.height * 0.35);
+  const ended = await p.waitForFunction(() => !window.woodrail.scene.getObjectByName("fireworks"), null, { timeout: 5000 }).then(() => true, () => false);
+  check("8. a tap ends it: the fireworks gone", ended);
+  await p.evaluate((id) => window.woodrail.sim.setLever(id, 0), night.engine);
+  await p.keyboard.press("Escape");
+  const still = await p.evaluate(async () => {
+    const w = window.woodrail;
+    await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 20000))]);
+    const n0 = w.framesDrawn;
+    await new Promise((r) => setTimeout(r, 3000));
+    return w.framesDrawn - n0;
+  });
+  check("8. …and then nothing drawn while still (0 frames)", still === 0, `${still} frames`);
+  await look(await sitePoint(), 900, 0.95);
+  await p.waitForFunction(() => (window.woodrail.invalidate(), !!window.woodrail.propLibrary.model("secret-summit-4")), null, { timeout: 60000, polling: 500 }).catch(() => {});
+  await shot("8-built");
+  const sticker = await p.waitForFunction(() => window.woodrail.stickers().has("wonder-summit"), null, { timeout: 30000 }).then(() => true, () => false);
+  check("8. the Summit Railway sticker earned", sticker);
+  await p.waitForTimeout(3000); // (saved)
+  await p.reload();
+  await enterGame();
+  const again = await p.evaluate(async () => {
+    const w = window.woodrail;
+    await new Promise((r) => setTimeout(r, 2500));
+    const s = w.landscape.secrets.find((x) => x.kind === "summit");
+    return { stage: s.stage, day: !!s.day, fireworks: !!w.scene.getObjectByName("fireworks"), sticker: w.stickers().has("wonder-summit") };
+  });
+  check("8. after a reload: built, its day not played again, the sticker kept", again.stage === 4 && again.day && !again.fireworks && again.sticker, JSON.stringify(again));
+}
 check("no errors on the page", errors.length === 0, errors.slice(0, 3).join(" | "));
 
 console.log(`${checks - failures}/${checks} passed`);

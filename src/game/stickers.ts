@@ -5,6 +5,7 @@ import { fixedPieces, type World } from "./world";
 import { largestNetwork, running } from "./goals";
 import type { DepotRole } from "../economy";
 import { earned as grandEarned, GRANDS } from "./grand";
+import { WONDERS, wonderDone, wonderSite } from "./wonders";
 import { TOURIST_COUNT, TOURIST_TIERS } from "./secrets";
 
 /**
@@ -28,7 +29,7 @@ export interface StickerContext {
  * "learned"; "goals" (how many are done); "land": the squares, roads among them (the grid's revision); "sea": goods
  * sold to and bought from harbour boats (the counts "exported" and "imported", which change only when a boat trades), and
  * loads barges have carried (`boatDelivered`);
- * "trains": how many are running; "grand": the grand projects' stages done (game/grand.ts).
+ * "trains": how many are running; "grand": the grand projects' stages done (game/grand.ts), and the wonders'.
  */
 export type StickerDep = "pieces" | "towns" | "coins" | "counts" | "learned" | "goals" | "land" | "sea" | "trains" | "grand";
 
@@ -286,6 +287,10 @@ export const STICKERS: readonly Sticker[] = [
   ...GRANDS.map(
     (g): Sticker => ({ id: `grand-${g.id}`, title: g.name, how: `Finish the ${g.name}, a grand project in a City ★`, icon: g.icon, theme: "towns", deps: ["grand"], check: (w) => grandEarned(w, g.id) }),
   ),
+  // The wonders (game/wonders.ts): a sticker for each one built, on its day.
+  ...WONDERS.map(
+    (wd): Sticker => ({ id: `wonder-${wd.id}`, title: `The ${wd.name}`, how: `Build the ${wd.name}, every stage of it`, icon: wd.icon, theme: "towns", deps: ["grand"], check: (w) => { const s = wonderSite(w, wd.id); return !!s && wonderDone(s); } }),
+  ),
   // Exploring: tourist trips to the secrets found (riders off at their halts, all together: src/game/secrets.ts).
   ...TOURIST_TIERS.map(
     (n, i): Sticker => ({
@@ -323,7 +328,8 @@ export function depKeys(w: World, ctx: StickerContext, goalsDone: number): Recor
     land: String(w.landscape.grid.revision),
     sea: `${exported(ctx)}:${imported(ctx)}:${w.economy.boatDelivered}`,
     trains: String(running(w).length),
-    grand: [...w.economy.grandPlans].map(([id, p]) => `${id}${p.stage}`).join(","),
+    // (And the wonders' stages done: game/wonders.ts.)
+    grand: `${[...w.economy.grandPlans].map(([id, p]) => `${id}${p.stage}`).join(",")}|${WONDERS.map((wd) => wonderSite(w, wd.id)?.stage ?? 0).join(",")}`,
   };
 }
 

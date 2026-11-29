@@ -119,6 +119,7 @@ import { ownColoursOpen, paint, paintOpen, paintOwn, paintPots } from "./game/pa
 import { buyTreat, placeRow, placeRowKey, startPlace, stopPlace } from "./game/place-row";
 import { centralWhy, countRider, GRAND_LEVEL, grandRiders, grandRow, grandRowKey, type GrandId, type GrandTile } from "./game/grand";
 import { WONDERS, wonderAt, wonderSite, wonderTapId, type WonderId } from "./game/wonders";
+import { WonderDay } from "./game/wonder-day";
 import { frameOf, frameToWorld } from "./landscape/secrets";
 import { defaultPick, drawGrandRow } from "./ui/grand-row";
 import { retireStyles } from "./props/storeys";
@@ -794,6 +795,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   // its piles change, or a piece is picked up or put down: never per frame or per pointer move.
   let chainHintsOn = loadChainHints();
   const chainHints = new ChainHintsView(game.scene);
+  // A wonder's day: its opening scene, played once as its last stage is done (game/wonder-day.ts).
+  const wonderDay = new WonderDay(game);
   const chainsShown = () => mode === "sandbox" && chainHintsOn;
   const placeOfDepot: PlaceOf = (d) => {
     const p = game.layout.getPiece(d.pieceId);
@@ -3305,7 +3308,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         const at = frameToWorld(frameOf(site.piece), 0, 0);
         if (done.last) {
           note({ kind: "milestone", text: `${w.icon} ${w.day}`, place: at }, 6000, true);
-          flyTo(at);
+          // Its day: the scene, once (game/wonder-day.ts); played before (an old save's), just the camera there.
+          if (!wonderDay.play(site)) flyTo(at);
         } else note({ kind: "milestone", text: `${w.icon} The ${w.name}: ${w.stages[done.stage].name.replace(/^The /, "the ")} built`, place: at }, 4200);
         audio.chime();
         checkGoals(true);

@@ -109,6 +109,7 @@ export const landscapeSchema = z.object({
         under: z.boolean().optional(),
         got: z.record(z.string(), z.number().int().min(0)).optional(),
         ridersFrom: z.number().int().min(0).optional(),
+        day: z.boolean().optional(),
       }),
     )
     .optional(),

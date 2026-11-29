@@ -57,6 +57,8 @@ export interface SecretSite {
   under?: boolean;
   got?: Record<string, number>;
   ridersFrom?: number;
+  /** A wonder's day (its opening scene, src/game/wonder-day.ts) played: never played again, on load or after. */
+  day?: boolean;
 }
 
 /** Salt for the secrets' plan and placement streams. */
