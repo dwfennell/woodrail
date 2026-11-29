@@ -327,8 +327,9 @@ export const RULES = [
   [["src/game/erase.ts", "src/game/erase-hand.ts"], ["signals"]],
   ["src/game/underpass-dig.ts", ["low-bridge"]],
   ["src/game/chains.ts", ["sandbox-chains"]],
-  [["src/game/route-*", "src/game/lines.ts", "src/game/continue-on.ts", "src/game/switch-pin.ts"], [TOUCH_ROUTES, "click:routes", "signals"]],
-  [["src/game/engine-status.ts", "src/game/engines.ts", "src/game/train-summary.ts", "src/game/decouple-words.ts", "src/game/empty-words.ts"], ["touch:train-card,blocker", "train-summary", "not-loading", "train-parts", "engine-names"]],
+  [["src/game/route-*", "src/game/lines.ts", "src/game/lines-view-controller.ts", "src/game/continue-on.ts", "src/game/switch-pin.ts"], [TOUCH_ROUTES, "click:routes", "signals", "routes-ux"]],
+  [["src/game/engine-status.ts", "src/game/engine-card-controller.ts", "src/game/engines.ts", "src/game/train-summary.ts", "src/game/decouple-words.ts", "src/game/empty-words.ts"], ["touch:train-card,blocker", "train-summary", "not-loading", "train-parts", "engine-names", "swap-engine", "paint-picker", "crane"]],
+  [["src/game/map-view-controller.ts"], [...SMOKE, "sites"]],
   [["src/game/signal-place.ts", "src/game/signal-hand.ts"], ["signals"]],
   // The breakdown crane (claude/tank-crane): its system, words and model.
   [["src/economy/breakdown.ts", "src/game/crane-text.ts", "src/catalogue/assets/breakdown-crane.ts", "src/game/engine-status.ts"], ["crane"]],
