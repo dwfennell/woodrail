@@ -1,5 +1,6 @@
 import { ENGINE_SPEED, type CarLook, type Train } from "../sim";
 import { powerOf } from "./power";
+import { gradeOf, graded, trainInWorks } from "./overhauls";
 import type { World } from "./world";
 
 /**
@@ -35,7 +36,8 @@ export const ENGINES: Partial<Record<CarLook, EngineKind>> = {
   royal: { label: "royal engine", pulls: 4, speed: 1.5, quick: 1 },
 };
 
-const engineOf = (world: World, carId: number): EngineKind => ENGINES[world.sim.lookOf(carId)] ?? ENGINES.classic!;
+/** An engine's kind with its overhaul's grade (game/overhauls.ts): faster, a car more, quicker. */
+const engineOf = (world: World, carId: number): EngineKind => graded(ENGINES[world.sim.lookOf(carId)] ?? ENGINES.classic!, gradeOf(world, carId));
 
 /** An electric engine without a spark of power runs as this (the classic engine's speed and pace): slower, never stopped. */
 export const STEAM: EngineKind = { label: "electric engine", pulls: 6, speed: 1, quick: 1, electric: true };
@@ -48,7 +50,7 @@ const onSparks = (world: World, carId: number): boolean => world.sim.lookOf(carI
 
 /** An engine as it runs now: an electric one without a spark at steam speed. */
 function runningAs(world: World, carId: number): EngineKind {
-  return onSparks(world, carId) && !powerOf(world).engineOn(world, carId) ? STEAM : engineOf(world, carId);
+  return onSparks(world, carId) && !powerOf(world).engineOn(world, carId) ? graded(STEAM, gradeOf(world, carId)) : engineOf(world, carId);
 }
 
 /** Does this train stand for want of power: a metro train while no power station has coal? */
@@ -94,6 +96,8 @@ export function topSpeed(world: World, train: Train, boilers = false): number {
   if (l.engines.length === 0) return ENGINE_SPEED;
   if (l.cars > l.pulls) return 0;
   if (metroStands(world, train)) return 0;
+  // (An engine in the works for its overhaul: the train stands till it's out.)
+  if (trainInWorks(world, train)) return 0;
   let speed = Infinity;
   for (const c of train.cars) if (c.kind === "engine") speed = Math.min(speed, runningAs(world, c.id).speed);
   return ENGINE_SPEED * speed * (cabooseAtTail(train) ? CABOOSE_BONUS : 1) * (boilers ? BOILERS_BONUS : 1);

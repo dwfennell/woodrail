@@ -65,6 +65,8 @@ export interface HudHandlers {
   removeTrain(): void;
   /** The open engine card's Paint (Game mode's paint shop, once a town is a Town): its sheet. */
   paint?(): void;
+  /** Overhaul the open engine (game/overhauls.ts). */
+  overhaul?(): void;
   /** The open engine card's engine renamed (as typed: the sim tidies it). Returns the name it now has. */
   renameEngine(name: string): string;
   /** Show (on a waiting or stuck engine's card): the camera to the train in its way, flashed (see `setBlocker`). */
@@ -422,6 +424,8 @@ export class Hud {
   private engineRemoveBtn!: HTMLButtonElement;
   /** 🎨 Paint, on an engine's card (shown by the game once the paint shop is open: `paintBtn.hidden`). */
   readonly paintBtn = el("button", "chip text paint-engine");
+  /** 🔧 Overhaul, on an engine's card (its text and whether it's shown set by the game: `setOverhaul`). */
+  readonly overhaulBtn = el("button", "chip text overhaul");
   private crowdShown = false;
   private readonly wayBtn: HTMLButtonElement;
   /** Continue (see `setContinue`): a row of its own under Go, so both stay a thumb's size at 360 px. */
@@ -836,8 +840,18 @@ export class Hud {
       e.stopPropagation();
       h.paint?.();
     });
+    this.overhaulBtn.type = "button";
+    this.overhaulBtn.hidden = true;
+    this.overhaulBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      h.overhaul?.();
+    });
     controls.append(this.goBtn, this.continueBtn, this.leaveNowBtn, this.wayBtn);
     this.engineCard.appendChild(controls);
+    // (Overhaul on a row of its own: its words are long, and the actions' row is full on a phone.)
+    const overhaulRow = el("div", "engine-overhaul");
+    overhaulRow.append(this.overhaulBtn);
+    this.engineCard.appendChild(overhaulRow);
     this.engineExtra.hidden = true;
     this.engineCard.appendChild(this.engineExtra);
     this.engineCard.appendChild(engineActions);
@@ -2284,6 +2298,22 @@ export class Hud {
   setContinue(on: boolean): void {
     if (on === !this.continueBtn.hidden) return;
     this.continueBtn.hidden = !on;
+  }
+
+  /**
+   * The engine card's Overhaul: hidden (`label` ""), its words, and whether a tap would do it (`ready`; otherwise
+   * greyed, `why` its tooltip). Set only when it changes.
+   */
+  setOverhaul(label: string, ready: boolean, why = ""): void {
+    const b = this.overhaulBtn;
+    const key = `${label}|${ready}|${why}`;
+    if (b.dataset.key === key) return;
+    b.dataset.key = key;
+    b.hidden = label === "";
+    b.textContent = label;
+    b.classList.toggle("refused", !ready);
+    b.setAttribute("aria-disabled", String(!ready));
+    b.title = why || "Overhaul this engine at the engine shed: it stands in the works for a while, then runs better";
   }
 
   /** Waiting under the crane for a full load (`Economy.waitingToFill`): Leave now shows. */

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { SIM_HZ } from "../../sim";
 import { loadBugMap } from "../bugmap";
-import { stageLacks } from "../../game/grand";
+import { plansOf, stageLacks } from "../../game/grand";
 import { receivedBy, TownLife, type TownLifeHost } from "../../game/town-life";
 import MAP from "./reports/2026-11-27-rookhurst-takes-cathedral-bricks.txt?raw";
 
@@ -19,7 +19,7 @@ describe("the user's Rookhurst map: the cathedral's bricks", () => {
     const life = new TownLife(host, { grew: () => {}, received: () => {} });
     life.reset();
     const rook = w.landscape.towns.find((t) => t.name === "Rookhurst")!;
-    const cathedral = w.economy.grandPlans.get("cathedral")!;
+    const cathedral = plansOf(w, "cathedral")[0]!;
     expect(w.landscape.towns.find((t) => t.id === cathedral.townId)!.name).toBe("Dimbleby");
     expect(stageLacks("cathedral", cathedral, "bricks")).toBe(14);
     const bricks = receivedBy(w, rook.id).bricks ?? 0;
