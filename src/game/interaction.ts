@@ -2435,6 +2435,12 @@ export class Interaction {
    */
   onRuinTap: ((siteId: number) => void) | null = null;
 
+  /**
+   * A placed piece's card line where the game says more than what the piece is (Game mode's yard machines: the yard
+   * and goods it speeds, or why none: src/game/yard-machine-words.ts). Null: the piece's own line.
+   */
+  pieceNote: ((pieceId: number) => string | null) | null = null;
+
   /** A secret site tapped (in its mist, or found: its halt or the site): the game opens its card (by its id). */
   onSecretTap: ((secretId: number) => void) | null = null;
 
@@ -2455,7 +2461,7 @@ export class Interaction {
     this.game.trackView.setHighlight(id);
     const p = this.game.layout.getPiece(id)!;
     const info = pieceInfo(p.type);
-    this.hud.showPieceCard(getPieceDef(p.type, false).flippable, isLift(p.type) ? LIFT_NAME : info.name, true, true, true, info.detail);
+    this.hud.showPieceCard(getPieceDef(p.type, false).flippable, isLift(p.type) ? LIFT_NAME : info.name, true, true, true, this.pieceNote?.(id) ?? info.detail);
     // (The game's own rows on a piece's card: the Royal shed's Bring out, game/royal.ts.)
     this.onPieceCard?.(id);
     this.keepClearOfCard(() => this.pieceCentre(id));

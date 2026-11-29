@@ -219,7 +219,8 @@ export function syncIndustries(world: World, halts = false): boolean {
       continue;
     }
     // An industry's piece, or a kit piece that's a cargo stop (Sandbox's loaders and unloaders: in Game mode, `halts`,
-    // they're looks only, with no endless heap).
+    // they're no stop and no endless heap, but yard machines that speed the crane of a yard they're joined to:
+    // src/economy/yard-machines.ts).
     // (Water transport's kits, a landing and a ferry slip, are Game mode's own depots: kept there too.)
     const kitRole = kitOf(type)?.depot;
     const role = INDUSTRY_ROLE[type] ?? (kitRole && (!halts || kitRole === "landing" || kitRole === "slip" || kitRole === "boatyard" || kitRole === "shipyard") ? kitRole : undefined);
