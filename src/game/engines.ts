@@ -32,8 +32,9 @@ export const ENGINES: Partial<Record<CarLook, EngineKind>> = {
   rack: { label: "rack engine", pulls: 2, speed: 0.7, quick: 1.5, rack: true },
   // The metro train's motor car (src/game/metro.ts): quick, electric, two cars of its own.
   metro: { label: "metro train", pulls: 2, speed: 1.3, quick: 1.5, electric: true },
-  // The Royal Train's engine (a grand project's reward): an express's numbers, in claret and gold.
-  royal: { label: "royal engine", pulls: 4, speed: 1.5, quick: 1 },
+  // The Royal Train's engine (a grand project's reward): the best passenger engine there is, faster than the express and
+  // a car more than it (user request 2026-11-29, option A: about 2.3 times their best fare train an hour, not a printer).
+  royal: { label: "royal engine", pulls: 5, speed: 1.6, quick: 1.2 },
 };
 
 /** An engine's kind with its overhaul's grade (game/overhauls.ts): faster, a car more, quicker. */

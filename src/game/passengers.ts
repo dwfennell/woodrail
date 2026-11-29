@@ -23,14 +23,14 @@ import { wonderFare } from "./wonders";
  */
 
 /** Seats in a coach, by its look. */
-export const SEATS: Partial<Record<CarLook, number>> = { classic: 4, dining: 2, sleeper: 4, "double-decker": 8, "first-class": 3, observation: 3, metro: 8, royal: 4 };
+export const SEATS: Partial<Record<CarLook, number>> = { classic: 4, dining: 2, sleeper: 4, "double-decker": 8, "first-class": 3, observation: 3, metro: 8, royal: 5 };
 
 /** A first-class coach's riders pay this many times the fare. */
 export const FIRST_CLASS = 2;
 /** A train with a dining car: every rider on it pays this many times the fare. */
 export const DINING = 1.5;
 /** Riders on the Royal Train (a royal saloon in it: the grand project's reward, src/game/grand.ts) pay this many times the fare. */
-export const ROYAL_FARE = 2;
+export const ROYAL_FARE = 3;
 /** A sleeper coach's riders pay this many times the fare on a long trip (`SLEEPER_TRIP` or more, as the crow flies). */
 export const SLEEPER = 2.5;
 /** How far a ride must go for a sleeper's fare (mm): 40 squares, from one end of a map's towns toward the other. */
@@ -208,11 +208,14 @@ export function fareFor(world: World, from: DepotState, to: DepotState, carId: n
   const found = world.sim.findCar(carId);
   if (found) {
     const look = world.sim.lookOf(carId);
-    if (look === "first-class") fare *= FIRST_CLASS;
-    if (look === "sleeper" && far >= SLEEPER_TRIP) fare *= SLEEPER;
-    if (found.train.cars.some((c) => c.kind === "passenger" && world.sim.lookOf(c.id) === "dining")) fare *= DINING;
-    if (world.economy.ridersOf(carId).scenic && hasObservation(world, found.train.cars)) fare *= OBSERVATION;
+    // (A royal saloon's riders pay the royal fare and that alone: not a dining car's or first class's on top.)
     if (look === "royal") fare *= ROYAL_FARE;
+    else {
+      if (look === "first-class") fare *= FIRST_CLASS;
+      if (look === "sleeper" && far >= SLEEPER_TRIP) fare *= SLEEPER;
+      if (found.train.cars.some((c) => c.kind === "passenger" && world.sim.lookOf(c.id) === "dining")) fare *= DINING;
+      if (world.economy.ridersOf(carId).scenic && hasObservation(world, found.train.cars)) fare *= OBSERVATION;
+    }
     // Grand Central finished: a quarter more on any line through it (src/game/grand.ts).
     fare *= hubFare(world, from, to, found.train.cars.find((c) => c.kind === "engine")?.id);
   }

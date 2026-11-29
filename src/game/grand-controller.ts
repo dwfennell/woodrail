@@ -36,6 +36,7 @@ import type { JournalEntry, JournalPlace, NoteInput } from "./journal";
 import type { GameMode } from "./modes";
 import type { Progress } from "./progress";
 import { statusOf, type TownLife } from "./town-life";
+import { grantRoyal } from "./royal";
 import type { TownTab } from "./town-next";
 
 export interface TownViewState {
@@ -430,9 +431,14 @@ export class GrandController {
     }
     // A tenth fewer goods for every town from now on (`growthCut`): wants are looked at again.
     if (id === "cathedral") this.host.townLife().rewardsChanged();
-    // The Royal Train into the toy box: its look, its engine and two saloons (a gift, never made).
+    // The Royal Train into the toy box: its look, its engine and two saloons (a gift, never made); the map's first comes
+    // with the Royal shed to keep it in (game/royal.ts), and a second one after is another set.
     if (id === "royal-train") {
-      for (const [thing, n] of ROYAL_GIFT) progress.add(thing, n);
+      if (e.local) for (const [thing, n] of ROYAL_GIFT) progress.add(thing, n);
+      else {
+        grantRoyal(game.world, progress, ROYAL_GIFT);
+        hud.toast("👑 The Royal shed is in your toy box (Industries tab, Stations): lay it by a line and the Royal Train stands inside, coupled", true, 6000);
+      }
       hud.refreshTrayBadges();
     }
     const town = game.landscape.towns.find((t) => t.id === e.townId);

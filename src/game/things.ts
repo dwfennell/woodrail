@@ -197,6 +197,8 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
   // Grand Central (a grand project, src/game/grand.ts): given as it's started in a City ★, never made; a kit per
   // build stage, the one placed retyped (and the toy box's count moved along) as each stage is done.
   "piece:kit-grand-central-1": { label: "Grand Central", cost: {}, gift: true },
+  // The Royal shed (the Royal Train's reward, src/game/royal.ts): given with it, never made.
+  "piece:kit-royal-shed": { label: "Royal shed", cost: {}, gift: true },
   "piece:kit-grand-central-2": { label: "Grand Central", cost: {}, gift: true },
   "piece:kit-grand-central-3": { label: "Grand Central", cost: {}, gift: true },
   // Fun track.

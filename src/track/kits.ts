@@ -101,6 +101,9 @@ export interface KitDef {
 /** Kit piece types: `kit-` and the asset's name without its catalogue prefix. */
 export type KitTypeId = `kit-${string}`;
 
+/** The Royal shed's road (mm): the Royal Train (engine 96, two saloons 88) and room at each end. */
+export const ROYAL_SHED_ROAD = 324;
+
 /** A river landing's line: this far across from its model's middle (the model's track is at its z −40). */
 const LANDING_TRACK = 40;
 /** Water may lie under a landing beyond its quay's back, this far across from its line (its edge and jetty, on piles). */
@@ -489,6 +492,17 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
     // The model's front (+x, its doors) faces where the roads come in, 54 along them.
     place: { t: 124, l: ROADS / 2, turn: Math.PI },
     footprint: [{ t: 124, l: ROADS / 2, w: 144, d: 148 }],
+    moves: "occupied",
+  },
+  // The Royal shed (the Royal Train's reward, src/game/royal.ts): one long road into a royal shed, ending at buffers, the
+  // whole train (engine and two saloons) standing inside. The model's doors (+x) face where the road comes in.
+  "kit-royal-shed": {
+    asset: "bldg-royal-shed",
+    name: "royal shed",
+    track: roads("kit-royal-shed", sideBySide(1), ROYAL_SHED_ROAD, true),
+    rails: "track",
+    place: { t: ROYAL_SHED_ROAD - 104, l: 0, turn: Math.PI },
+    footprint: [{ t: ROYAL_SHED_ROAD - 104, l: 0, w: 210, d: 90 }],
     moves: "occupied",
   },
   // Three stalls fanned round a turntable's pit (Sandbox's turntable, to come), their roads ending at buffers.
