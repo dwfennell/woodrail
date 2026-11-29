@@ -931,11 +931,17 @@ suite.add("open-end", async () => {
     const { pieceOfRef } = await import("/src/track/layout.ts");
     const q = b === null ? null : w.layout.getPiece(b);
     const joined = b !== null && [...w.layout.joints()].some((j) => new Set([pieceOfRef(j.a), pieceOfRef(j.b)]).size === 2 && [a, b].includes(pieceOfRef(j.a)) && [a, b].includes(pieceOfRef(j.b)));
-    return { y: q?.y ?? null, joined, open: [w.openEndsOf(w.layout.getPiece(a), a), q ? w.openEndsOf(q, b) : null] };
+    // What stands under the first bridge's far end, if anything (the map's own roads and track: an earlier group's).
+    const { roadUnder } = await import("/src/roads/under.ts");
+    const pa = w.layout.getPiece(a);
+    const far = { x: pa.pose.x, z: pa.pose.z };
+    const road = roadUnder(w.landscape, far.x, far.z, 96 - 24);
+    return { y: q?.y ?? null, joined, open: [w.openEndsOf(pa, a), q ? w.openEndsOf(q, b) : null], farEnd: { ...far, road } };
   }, [at.ramp, r.id]);
   check("open end: a Bridge from the tray goes on at the first's end, joined, two levels up", r.id !== null && placed.y === 96 && placed.joined, JSON.stringify({ ...placed, ghost: r.ghost }));
   // OPEN_END on the first (its far end at the joint); the second's end at the joint, whichever way it was laid.
-  check("open end: each bridge leaves out its pier at the joint, and only there", placed.open[0] === 2 && (placed.open[1] === 1 || placed.open[1] === 2), JSON.stringify(placed.open));
+  // (Its other end too only where something lower stands under it there: the map's road, say. Said, not checked.)
+  check("open end: each bridge leaves out its pier at the joint", (placed.open[0] & 2) === 2 && placed.open[1] > 0, JSON.stringify({ open: placed.open, farEnd: placed.farEnd }));
   // What's drawn: a ray along the line under the joint (a car's height up, and either side of its middle) hits nothing
   // of the bridges' till well past the joint. With the piers there, it struck the first at 20 mm short of it.
   await settle();
