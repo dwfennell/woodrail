@@ -37,6 +37,7 @@ const VIEW = {
 const RINGS = [10, 20, 30, 40];
 const OFFSETS = [[0, 0], ...RINGS.flatMap((r) => [0, 1, 2, 3, 4, 5, 6, 7].map((k) => [Math.round(r * Math.cos((k * Math.PI) / 4)), Math.round(r * Math.sin((k * Math.PI) / 4))]))];
 
+const dbg = (...a) => process.env.PROBE_DEBUG && console.log("   ·", ...a);
 const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5420, strictPort: false }, logLevel: "error" });
 await server.listen();
 await server.warmupRequest("/src/main.ts");
@@ -239,6 +240,7 @@ for (const mapName of MAPS)
       if (want) return true;
       await p.evaluate(() => window.woodrail.interaction.signals.ready(false));
       const at = await tileAt(key);
+      dbg("tile", at);
       if (!at) return false;
       await tap(...at);
       return p.evaluate((oneWay) => window.woodrail.interaction.signals.signalReady && window.woodrail.interaction.signals.signalOneWay === oneWay, oneWay);
@@ -292,6 +294,7 @@ for (const mapName of MAPS)
         const ux = (ax - sx) / (pxPerMm * 100);
         const uy = (ay - sy) / (pxPerMm * 100);
         for (const oneWay of [false, true]) {
+          dbg("tool on", oneWay);
           if (!(await toolOn(oneWay))) {
             console.log("no tool", oneWay);
             continue;
@@ -300,9 +303,12 @@ for (const mapName of MAPS)
               const x = sx + gx;
               const y = sy + gy;
               const target0 = await p.evaluate(() => window.woodrail.controls.target.toArray());
+              dbg("near");
               const near = await nearestJointOnScreen(x, y);
               const before = await markIds();
+              dbg("tap", x, y);
               await tap(x, y);
+              dbg("outcome");
               const o = await outcome(before, near);
               const target1 = await p.evaluate(() => window.woodrail.controls.target.toArray());
               const panned = Math.hypot(target1[0] - target0[0], target1[2] - target0[2]) > 1;
