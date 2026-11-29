@@ -77,7 +77,7 @@ import { cullTiles, detailReach, viewReach } from "../render/dressing/tiles";
 import { TunnelsView } from "../render/tunnels-view";
 import { connectorRef, getPieceDef, overUnderpass, pathLength, underpassHoles, type KitDef, type Layout, type PlacedPiece } from "../track";
 import { GIRDER_FLOORS } from "../render/track-geometry";
-import { CameraDirector, nearPlaneFor } from "./camera-director";
+import { CameraDirector, NEAR_MAX_POLAR as NEAR_MAX_POLAR_ANGLE, farInset, heldBounds, landMaxDistance, maxPolarFor, nearPlaneFor, type ViewBounds } from "./camera-director";
 import { BlockTint, SignalMarksView } from "../render/signal-marks-view";
 import { groundForPost, setPostGround, type PostGround } from "./signal-place";
 import { TouchesView } from "../render/touches-view";
@@ -120,7 +120,7 @@ function e2eSpeed(): number {
  * How far the camera may pull back: the same however big the land grows, so (with the view's reach: see `viewReach`)
  * only so much of the world is ever drawn.
  */
-const MAX_DISTANCE = 14000;
+export const MAX_DISTANCE = 14000;
 
 export type GameWorld = World;
 
@@ -387,7 +387,7 @@ export class Game {
     this.controls.dampingFactor = 0.2;
     this.controls.minDistance = 120;
     this.controls.maxDistance = MAX_DISTANCE;
-    this.controls.maxPolarAngle = 1.42;
+    this.controls.maxPolarAngle = NEAR_MAX_POLAR_ANGLE;
     this.controls.screenSpacePanning = false;
     this.director = new CameraDirector(this.camera, this.controls);
     this.touchCamera = new TouchCamera(canvas, this.camera, this.controls.target, this.controls, () => this.controls.enabled, () => {
@@ -693,10 +693,36 @@ export class Game {
    * The land grew (or a new world): the camera may look a little past its edge (half a plot, so the land around can
    * be seen and bought), the haze sits round it, and the land around it is made ready.
    */
+  /** The land's bounds for the look-at point (half a plot past its edge), before the far view holds them in. */
+  private landBounds: ViewBounds = { x0: -Infinity, z0: -Infinity, x1: Infinity, z1: Infinity };
+  /** The zoom limit for this land (`landMaxDistance`); the map view may go out to `MAX_DISTANCE`. */
+  private landMax = MAX_DISTANCE;
+  /** The inset the bounds were last held in by (`farInset`, rounded): set again only when it changes. */
+  private heldInset = -1;
+
+  /**
+   * Far out, the view is held to the table (see `heldBounds` in camera-director.ts): the zoom limit, the tilt limit and
+   * the look-at point's bounds, for the view's distance now. Not for the map view (it looks straight down, as far out
+   * as it needs). A few multiplications a frame, no allocation.
+   */
+  private holdFarView(): void {
+    const map = this.steepAllowed;
+    this.controls.maxDistance = map ? MAX_DISTANCE : this.landMax;
+    const dist = this.camera.position.distanceTo(this.controls.target);
+    this.controls.maxPolarAngle = map ? NEAR_MAX_POLAR_ANGLE : maxPolarFor(dist);
+    const inset = map ? 0 : Math.round(farInset(dist, this.camera.fov) / 10) * 10;
+    if (inset === this.heldInset) return;
+    this.heldInset = inset;
+    heldBounds(this.landBounds, inset, this.director.bounds);
+  }
+
   private landChanged(): void {
     const e = this.landscape.grid.extent();
     const m = PLOT_DEPTH / 2;
-    this.director.bounds = { x0: e.x0 - m, z0: e.z0 - m, x1: e.x1 + m, z1: e.z1 + m };
+    this.landBounds = { x0: e.x0 - m, z0: e.z0 - m, x1: e.x1 + m, z1: e.z1 + m };
+    this.director.bounds = { ...this.landBounds };
+    this.landMax = landMaxDistance(this.landBounds, this.camera.fov, MAX_DISTANCE);
+    this.heldInset = -1;
     setHazeLand(this.scene.fog as Fog, e);
     this.prepareAround();
   }
@@ -1423,6 +1449,7 @@ export class Game {
     // The pitch cap, but not for the map view or a glide (to the map's view, or back from it): the controls would clamp
     // them every update.
     this.controls.minPolarAngle = this.steepAllowed || this.director.busy ? 0 : MIN_PITCH;
+    this.holdFarView();
     this.controls.update(dt);
     // After the controls' own pan, so the view never renders past the mat's edge.
     this.director.constrain();
