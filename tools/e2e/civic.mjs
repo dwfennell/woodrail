@@ -1,7 +1,8 @@
 // End-to-end town places, treats and the paint shop in Game mode (`npm run e2e:civic [-- <out dir>]`), on a phone at
 // 390×844 with touch (spec 2026-11-04-civic-leisure-design.md):
 //  1. Larkfield a City (deliveries written as trains would bring them: a setup shortcut, as e2e:town-shape), Town hall
-//     and Park learned (research isn't what's tested). Its card has Places, with only a town hall to build.
+//     and Park learned (research isn't what's tested). Its card has Places, with only a town hall to build (and a City's
+//     fair beside it, e2e:fairs's).
 //  2. A tap on Build: its coins paid, the card says its goods come by train. Trains bring the planks to the station
 //     (wagons of planks standing at its crane): the town hall goes up (a building of the town's, the News says so),
 //     and the card offers the Park.
@@ -122,7 +123,8 @@ const openCard = async () => {
 };
 await openCard();
 await p.waitForTimeout(800);
-const tiles = () => p.evaluate(() => [...document.querySelectorAll(".places-sec:not(.treats):not(.grand-sec) .place-tile")].map((t) => `${t.dataset.place}:${[...t.classList].find((c) => c !== "place-tile")}`));
+// (A City's fair has its own tile on Places too, src/game/fairs.ts: e2e:fairs tests it, so it's left out here.)
+const tiles = () => p.evaluate(() => [...document.querySelectorAll(".places-sec:not(.treats):not(.grand-sec) .place-tile")].filter((t) => t.dataset.place !== "fair").map((t) => `${t.dataset.place}:${[...t.classList].find((c) => c !== "place-tile")}`));
 check("1. the City's card has Places, with only a town hall to build", JSON.stringify(await tiles()) === JSON.stringify(["town-hall:build"]), JSON.stringify(await tiles()));
 check("1. its line says a town hall comes first", (await p.evaluate(() => document.querySelector(".places-sub")?.textContent ?? "")).includes("town hall"));
 const buildLabel = await p.evaluate(() => document.querySelector('.place-btn[data-place="town-hall"]')?.textContent ?? "");
