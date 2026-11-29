@@ -403,7 +403,14 @@ try {
   check("3. the Lines list says its new name", lines3.some((s) => s?.includes(h3b?.name)), JSON.stringify(lines3));
   const boards = await p.evaluate(() => window.woodrail.haltBoards.count);
   check("3. each halt has its name board", boards === 2, `${boards}`);
-  await P.look(mid.x, mid.z + 40, 320);
+  // (Its board, at the platform's start end: halt-boards.ts's spot for a country halt.)
+  const boardAt = await p.evaluate((id) => {
+    const q = window.woodrail.layout.getPiece(id).pose;
+    const c = Math.cos(q.heading);
+    const s = Math.sin(q.heading);
+    return { x: q.x + c * 26 - s * 35, z: q.z + s * 26 + c * 35 };
+  }, second);
+  await P.look(boardAt.x, boardAt.z - 60, 300);
   await P.shot("3-board");
 
   // 4. A reload, then Continue: all of it kept.
