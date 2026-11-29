@@ -402,7 +402,8 @@ const night = await p.evaluate(async ({ end }) => {
   s.stage = 3;
   s.under = true;
   s.got = { bread: 9, icecream: 8 };
-  s.ridersFrom = Math.max(0, (s.trips ?? 0) - 80);
+  s.trips = Math.max(s.trips ?? 0, 80);
+  s.ridersFrom = s.trips - 80;
   for (const id of [...w.sim.trainIds()]) w.sim.removeTrain(id);
   const before = new Set(w.sim.trainIds());
   const { connectorRef, pieceOfRef } = await import("/src/track/layout.ts");
