@@ -539,11 +539,11 @@ export function markSetGhost(mats: Materials): Group {
  * Stand a set's ghost on a joint: its first post at joint end `at`, the second (when `both`) at the joint's other end,
  * facing the other way. False if `at` is no joint end.
  */
-export function placeSetGhost(ghost: Object3D, layout: Layout, at: number, both: boolean): boolean {
+export function placeSetGhost(ghost: Object3D, layout: Layout, at: number, both: boolean, arrowScale = 1): boolean {
   const [a, b] = [ghost.getObjectByName("post0"), ghost.getObjectByName("post1")];
-  if (!a || !b || !placeGhost(a, layout, at)) return false;
+  if (!a || !b || !placeGhost(a, layout, at, arrowScale)) return false;
   const other = both ? layout.joinedConnector(at) : -1;
-  b.visible = other !== -1 && placeGhost(b, layout, other);
+  b.visible = other !== -1 && placeGhost(b, layout, other, arrowScale);
   return true;
 }
 
@@ -551,13 +551,19 @@ export function placeSetGhost(ghost: Object3D, layout: Layout, at: number, both:
  * Stand a mark's ghost at a joint end as the mark would stand there (`standAt`: its post on the driver's right, or the
  * left when the right has no room; mirrored as the drawn one is), the arrow on the track. False if `at` is no joint.
  */
-export function placeGhost(ghost: Object3D, layout: Layout, at: number): boolean {
+export function placeGhost(ghost: Object3D, layout: Layout, at: number, arrowScale = 1): boolean {
   const p = standAt(layout, at);
   if (!p) return false;
   ghost.position.set(p.x, p.y, p.z);
   ghost.rotation.set(0, -p.heading, 0);
   const model = ghost.getObjectByName("model");
   if (model) model.scale.z = p.side;
+  // (The arrow kept big enough to read zoomed out (`arrowScale`, from the hand): which way a one-way signal will face.)
+  const arrow = ghost.getObjectByName("arrow");
+  if (arrow) {
+    arrow.scale.setScalar(arrowScale);
+    arrow.position.set(-TOY_BACK - 12 * arrowScale, 6, 0);
+  }
   return true;
 }
 

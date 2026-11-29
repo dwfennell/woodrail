@@ -645,6 +645,7 @@ export class Interaction {
   arm(item: TrayItem | null): void {
     if (this.signals.signalReady) {
       this.signals.signalReady = false;
+      this.signals.hideHover();
       if (!item) this.onArmed?.(null);
     }
     // Taking something from the tray puts the eraser down.
@@ -1350,9 +1351,12 @@ export class Interaction {
     // The Signal tool: on the track, a drag along it puts signals down (`signal-run`); off it, a tap still says where
     // to tap, and a drag pans.
     if (this.signals.signalReady && this.touches.size <= 1) {
-      if (this.signals.onTrackAt(e.clientX, e.clientY)) {
+      // (On the track, or near enough a joint or a signal for a tap to do something: its preview shown as the finger goes
+      // down, and a tap lands just there. Else a drag pans.)
+      const aim = this.signals.pressAt(e.clientX, e.clientY);
+      if (aim || this.signals.onTrackAt(e.clientX, e.clientY)) {
         this.game.controls.enabled = false;
-        this.mode = { kind: "signal-run", pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false, ats: [], ghosts: [], gap: this.signals.trainGap(), fx: NaN, fz: NaN, oneWay: this.signals.signalOneWay };
+        this.mode = { kind: "signal-run", pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false, ats: [], ghosts: [], gap: this.signals.trainGap(), fx: NaN, fz: NaN, oneWay: this.signals.signalOneWay, aim };
         return;
       }
       this.floorDown = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, signal: true };
@@ -1526,6 +1530,11 @@ export class Interaction {
     }
     const m = this.mode;
     if (m.kind === "idle" && this.landCursor && e.pointerType === "mouse" && e.target === this.game.canvas) this.showSquare(this.squareAt(e.clientX, e.clientY));
+    // With the Signal tool, its preview follows the mouse: where a click puts a signal, and which way it faces.
+    if (m.kind === "idle" && this.signals.signalReady && e.pointerType === "mouse" && !this.floorDown) {
+      if (e.target !== this.game.canvas || this.hud.isOverTray(e.clientX, e.clientY)) this.signals.hideHover();
+      else this.signals.hover(e.clientX, e.clientY);
+    }
     // A ready road's outline follows the mouse (not while the camera's being dragged).
     if (m.kind === "idle" && this.roadReady && e.pointerType === "mouse" && !this.floorDown) {
       const off = e.target !== this.game.canvas || this.hud.isOverTray(e.clientX, e.clientY);
@@ -4526,6 +4535,8 @@ export class Interaction {
     } else if (mod && e.key.toLowerCase() === "y") {
       e.preventDefault();
       this.redo();
+    } else if ((e.key === "r" || e.key === "R") && this.signals.flipHeld(this.mode.kind === "drag-signal" ? this.mode : null)) {
+      // (A one-way signal in the hand, or the One way tool's next: turned to face the other way.)
     } else if (e.key === "r" || e.key === "R") this.rotateSelected(e.shiftKey);
     else if (e.key === "f" || e.key === "F") this.flipSelected();
     else if (e.key === "Delete" || e.key === "Backspace") this.deleteSelected();
