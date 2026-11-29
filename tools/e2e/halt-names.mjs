@@ -296,10 +296,12 @@ try {
     const w = window.woodrail;
     for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
       if (w.layout.joinedConnector(connectorRef(stA, b)) !== -1) continue;
-      const r = play(w.world.layout, w.editor(), connectorRef(first, a), connectorRef(stA, b), { blocked: rulesFor(w.world), maxPieces: 60, fiddle: 3 });
-      if (r.ok) {
+      // (From the station's free end to the halt: the player's done once its target has an end joined, and the
+      // station's other end already is.)
+      const r = play(w.world.layout, w.editor(), connectorRef(stA, b), connectorRef(first, a), { blocked: rulesFor(w.world), maxPieces: 60, fiddle: 3 });
+      if (r.ok && w.layout.joinedConnector(connectorRef(first, a)) !== -1) {
         w.invalidate();
-        return { ok: true, end: a, stEnd: b };
+        return { ok: true, end: a, stEnd: b, pieces: r.pieces?.length };
       }
     }
     return { ok: false };
