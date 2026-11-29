@@ -192,6 +192,9 @@ export const RULES = [
   // Build and page.
   [["package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "index.html", "public/**"], [...SMOKE, "tray"]],
   [["src/main.ts", "src/game/boot-env.ts", "src/game/loading-screen.ts"], SMOKE],
+  // (boot-env.ts: the start-up that was main.ts's: Your games' slots, save safety and the unreadable save kept, the
+  // cloud check, the crash reporter and play stats, all before the world loads.)
+  ["src/game/boot-env.ts", ["saves", "lost-save", "save-safety", "cloud", "new-game", "stats", "gl-lost"]],
   // The sound follows the view (`hear`, `listen` in main.ts): a whistle post whistles only for an engine on screen.
   [["src/main.ts", "src/audio/hearing.ts"], ["kits"]],
   ["src/style.css", [...SMOKE, TOUCH_UI, "names", "locked", "focus-ring", "phone-room"]],
@@ -314,6 +317,8 @@ export const RULES = [
   [["src/game/touch-*", "src/game/drag-rule.ts", "src/game/drop.ts", "src/game/put-away.ts", "src/game/place-facing.ts"], [TOUCH_INPUT, CLICK_INPUT, "names"]],
   [["src/game/camera-director.ts"], [...SMOKE, "touch:select-drag,tight-curves,routes", "tutorial"]],
   [["src/game/draw-*", "src/game/erase.ts", "src/game/erase-hand.ts", "src/game/track-rules.ts", "src/game/lift-notice.ts"], ["draw", "joints", "ramps", "touch:select-drag,flick", "low-bridge"]],
+  // (The tray's Clear on a signal's post, its set gone and back in one Undo: e2e:signals is the suite that sweeps.)
+  [["src/game/erase.ts", "src/game/erase-hand.ts"], ["signals"]],
   ["src/game/underpass-dig.ts", ["low-bridge"]],
   ["src/game/chains.ts", ["sandbox-chains"]],
   [["src/game/route-*", "src/game/lines.ts", "src/game/continue-on.ts", "src/game/switch-pin.ts"], [TOUCH_ROUTES, "click:routes", "signals"]],
