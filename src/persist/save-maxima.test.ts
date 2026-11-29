@@ -16,6 +16,7 @@ import { VISITORS_CAP } from "../game/airports";
 import { Fleet, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { createLine, LINE_NAME_MAX, MAX_VIAS, renameLine } from "../game/lines";
 import { MOST_STOREYS } from "../props/storeys";
+import { GLUT_MAX } from "../game/harbours";
 import { FIRST_GRANDS, GRANDS, planKey, stageWants } from "../game/grand";
 import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
@@ -130,6 +131,8 @@ function worldAtMaxima(): { world: World; progress: Progress } {
   // `startOverhaul` makes them; the card's tap is overhauls.test.ts's).
   const engines = [...world.sim.trains()].flatMap((t) => t.cars.filter((c) => c.kind === "engine").map((c) => c.id));
   for (const id of engines) e.overhauls.set(id, { grade: GRADES.length, left: id === engines[engines.length - 1] ? OVERHAUL_SECONDS : 0 });
+  // The harbour's market full of every good (harness shortcut: as `boatPays` fills it; selling is harbours.test.ts's).
+  e.gluts.set(harbour.id, Object.fromEntries(CARGO_KINDS.map((k) => [k, GLUT_MAX])));
   // Counts the game never caps: deliveries, ships built.
   e.shipsBuilt = 5000;
   e.ferriesBuilt = 5000;
@@ -171,6 +174,7 @@ describe("a Game world at the game's maxima", () => {
     expect(again.pieces).toEqual(data.pieces);
     expect(again.landscape.towns).toEqual(data.landscape.towns);
     expect(again.landscape.plots).toEqual(data.landscape.plots);
+    expect(again.gluts).toEqual(data.gluts);
     expect(again.grandPlans).toEqual(data.grandPlans);
     expect(data.grandPlans!.length).toBeGreaterThan(GRANDS.length);
     expect([...r.value.economy.grandPlans.values()].filter((x) => x.big).length).toBe(data.grandPlans!.length - FIRST_GRANDS);

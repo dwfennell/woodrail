@@ -13,6 +13,7 @@ import { connectorRef, cornersFromOneLever, getPieceDef, indexOfRef, JOINT_ANGLE
 import { BARGE_LOADS, bargeCarries, isDock, MAX_BOATS } from "../game/boats";
 import { joinSavedLine, LINE_COLOURS, loadSavedLines, MAX_VIAS, type SavedLine } from "../game/lines";
 import { JOURNAL_CAP } from "../game/journal";
+import { GLUT_MAX } from "../game/harbours";
 import { FIRST_GRANDS, planKey } from "../game/grand";
 import { FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { OVERHAUL_SECONDS } from "../game/overhauls";
@@ -200,6 +201,7 @@ export function serializeWorld(world: World): SaveData {
     ...(world.economy.fairs.size > 0 ? { fairs: [...world.economy.fairs].map(([townId, f]) => [townId, f.left, f.year, [...f.props]] as [number, number, number, number[]]) } : {}),
     // (Only engines still on the map: one put away takes its grade with it.)
     ...(world.economy.overhauls.size > 0 ? { overhauls: [...world.economy.overhauls].filter(([carId]) => !!world.sim.findCar(carId)).map(([carId, o]) => [carId, o.grade, o.left] as [number, number, number]) } : {}),
+    ...(world.economy.gluts.size > 0 ? { gluts: [...world.economy.gluts].map(([depotId, bag]) => [depotId, { ...bag }] as [number, Record<string, number>]) } : {}),
     ...(world.economy.placePlans.size > 0 ? { placePlans: [...world.economy.placePlans].map(([townId, p]) => [townId, p.id, { ...p.got }] as [number, string, Record<string, number>]) } : {}),
     ...(world.economy.grandPlans.size > 0 ? { grandPlans: [...world.economy.grandPlans.values()].map((p) => (p.riders ? [p.id, p.townId, p.stage, { ...p.got }, p.prop, p.riders] : [p.id, p.townId, p.stage, { ...p.got }, p.prop]) as [string, number, number, Record<string, number>, number, number?]) } : {}),
     ...(world.economy.grandGift.size > 0 ? { grandGift: [...world.economy.grandGift].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
@@ -571,6 +573,12 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     economy.fairs.set(townId, { left: Math.min(left, FAIR_SECONDS), year: Math.min(year, FAIR_YEAR), props: [...props] });
   }
   for (const [carId, grade, left] of save.overhauls ?? []) economy.overhauls.set(carId, { grade, left: Math.min(left, OVERHAUL_SECONDS) });
+  // (A harbour's market: what it's bought lately, each good at most a full glut: game/harbours.ts.)
+  for (const [depotId, bag] of save.gluts ?? []) {
+    const got: Bag = {};
+    for (const k of CARGO_KINDS) if (bag[k]) got[k] = Math.min(bag[k], GLUT_MAX);
+    if (Object.keys(got).length > 0) economy.gluts.set(depotId, got);
+  }
   for (const [townId, id, bag] of save.placePlans ?? []) {
     if (!isTown(townId)) continue;
     const got: Bag = {};
