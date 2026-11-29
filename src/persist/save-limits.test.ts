@@ -29,6 +29,7 @@ import { VAN_YARD } from "../game/delivery-vans";
 import { MAX_TRACKS } from "../game/depot-tracks";
 import { PLACES } from "../game/places";
 import { GRANDS } from "../game/grand";
+import { GLUT_MAX } from "../game/harbours";
 import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
 import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
@@ -148,6 +149,7 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.boats": { reach: () => MAX_BOATS, why: "the boats" },
   "save.boats[].name": { reach: () => Math.max(longest(BOAT_NAMES), "Boat ".length + NUMBERED), why: "a boat's name" },
   "save.boats[].barges": { reach: () => MAX_BARGES, why: "a boat's barges" },
+  "save.gluts[][1]{}": { reach: () => GLUT_MAX, why: "a harbour's market: loads of a good it's bought lately, at most a full glut (game/harbours.ts)" },
   "save.boats[].load{}": { reach: () => MAX_BARGES * BARGE_LOADS, why: "what its barges hold" },
   "save.yards[].got{}": { reach: () => most(Object.values(YARD_COSTS).flatMap((c) => Object.values(c) as number[])), why: "a yard's goods in (taken only while it needs them)" },
   // Props.

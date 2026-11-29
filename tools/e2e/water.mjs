@@ -693,15 +693,18 @@ if (sea) {
     d.piles[CARGO.planks.index] = 14;
     d.piles[CARGO.stone.index] = 6;
   }, sea.depot);
-  // The cargo ship calls, takes the goods and pays a town's full price.
+  // The cargo ship calls, takes the goods and pays a town's price, each load a twelfth less as the harbour's market
+  // fills (game/harbours.ts, `boatPays`' glut).
   await look(sea.quay, 1600);
   const coins0 = await p.evaluate(() => window.woodrail.progress().coins);
   const sold = await playUntil(() => (window.woodrail.economy.shipLoads > 0 ? { loads: window.woodrail.economy.shipLoads, coins: window.woodrail.progress().coins } : null), null, 220);
-  const full = await p.evaluate(async () => {
+  const price = await p.evaluate(async () => {
     const { PRICES } = await import("/src/game/towns.ts");
-    return 14 * PRICES.planks + 6 * PRICES.stone;
+    const { GLUT_FLOOR } = await import("/src/game/harbours.ts");
+    return { full: 14 * PRICES.planks + 6 * PRICES.stone, floor: GLUT_FLOOR };
   });
-  check("a cargo ship calls and takes the 20 loads off the quay at a town's full price (the payoff)", !!sold && sold.loads === 20 && sold.coins - coins0 === full, JSON.stringify({ sold, coins0, full }));
+  const gained = sold ? sold.coins - coins0 : 0;
+  check("a cargo ship calls and takes the 20 loads off the quay at a town's price, the market filling (the payoff)", !!sold && sold.loads === 20 && gained < price.full && gained > price.full * price.floor, JSON.stringify({ sold, coins0, price }));
   const goal = await playUntil(() => window.woodrail.goals().isDone("ship-abroad"), null, 10);
   check("…and Send a ship abroad is ticked", !!goal);
   await p.evaluate(() => window.woodrail.hud.hideCards());

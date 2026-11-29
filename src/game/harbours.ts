@@ -181,11 +181,60 @@ export function goodsForSale(world: World): CargoKind[] {
   return CARGO_KINDS.filter((k) => made.has(k) && buyPrice(k) > 0);
 }
 
-/** What a boat pays for goods: half a town's price (a cargo ship, `ship`: a town's full price). */
-export function boatPays(goods: Bag, ship = false): number {
+/**
+ * A harbour's market fills (user's pick, 2026-11-29, the feature audit's biggest coin source): each load of a good sold
+ * at a harbour pays a twelfth less there than the one before, down to a tenth of its price, and the market forgets over
+ * `GLUT_FORGET` seconds of game time. The glut is counted in loads a good, a harbour (`Economy.gluts`, saved), and stops
+ * growing where the price reaches its floor, so a quiet spell always brings the price back.
+ */
+export const GLUT_STEP = 1 / 12;
+export const GLUT_FLOOR = 0.1;
+/** The most a glut counts (loads): where the price reaches its floor. */
+export const GLUT_MAX = (1 - GLUT_FLOOR) / GLUT_STEP;
+/** Game seconds for a full glut to be forgotten (the price back to full). */
+export const GLUT_FORGET = 120;
+
+/** What a load of a good pays at a glut of `glut` loads: its share of the price. */
+export const glutShare = (glut: number): number => Math.max(GLUT_FLOOR, 1 - GLUT_STEP * glut);
+
+/**
+ * What a boat pays for goods: half a town's price (a cargo ship, `ship`: a town's full price), each load less as the
+ * harbour's market for it fills (`glut`: its loads of each good lately, moved on by what's sold; none given: no glut).
+ */
+export function boatPays(goods: Bag, ship = false, glut?: Bag): number {
   let n = 0;
-  for (const k of CARGO_KINDS) n += (goods[k] ?? 0) * (PRICES[k] ?? 0);
-  return ship ? n : Math.round(n / 2);
+  for (const k of CARGO_KINDS) {
+    const loads = goods[k] ?? 0;
+    if (loads <= 0) continue;
+    const price = PRICES[k] ?? 0;
+    if (!glut) {
+      n += loads * price;
+      continue;
+    }
+    let g = glut[k] ?? 0;
+    for (let i = 0; i < loads; i++) {
+      n += price * glutShare(g);
+      g = Math.min(GLUT_MAX, g + 1);
+    }
+    glut[k] = g;
+  }
+  return ship ? Math.round(n) : Math.round(n / 2);
+}
+
+/** `seconds` of game time: every harbour's gluts forgotten a little (a full one in `GLUT_FORGET`). */
+export function forgetGluts(gluts: Map<number, Bag>, seconds: number): void {
+  const less = (GLUT_MAX / GLUT_FORGET) * seconds;
+  for (const [id, bag] of gluts) {
+    let any = false;
+    for (const k of Object.keys(bag) as CargoKind[]) {
+      const g = Math.max(0, (bag[k] ?? 0) - less);
+      if (g > 0) {
+        bag[k] = g;
+        any = true;
+      } else delete bag[k];
+    }
+    if (!any) gluts.delete(id);
+  }
 }
 
 /** Is there a lighthouse near this harbour's quay (its boats come twice as often)? A look through the props. */
@@ -255,6 +304,8 @@ export class HarbourTrade {
 
   update(world: World, p: Progress, seconds = 1): HarbourEvent[] {
     const events: HarbourEvent[] = [];
+    // (The harbours' markets forget what they've bought, a little each second.)
+    if (world.economy.gluts.size > 0) forgetGluts(world.economy.gluts, seconds);
     const seen = new Set<number>();
     for (const d of world.economy.allDepots()) {
       if (d.role !== "harbour") continue;
@@ -291,7 +342,10 @@ export class HarbourTrade {
           boat.phase = "docked";
           boat.left = BOAT_DOCKED;
           const goods = loadBoat(d, ship ? SHIP_LOADS : BOAT_LOADS, world.economy.landed.get(d.id));
-          const coins = boatPays(goods, ship);
+          // (Each load less as the harbour's market for it fills: `boatPays`' glut.)
+          let glut = world.economy.gluts.get(d.id);
+          if (!glut) world.economy.gluts.set(d.id, (glut = {}));
+          const coins = boatPays(goods, ship, glut);
           let n = 0;
           for (const v of Object.values(goods)) n += v ?? 0;
           if (n > 0) {

@@ -3985,6 +3985,8 @@ export class Economy {
    * cargo index. A depot gives these as well as its recipe's goods.
    */
   readonly landed = new Map<number, Int32Array>();
+  /** Each harbour's market: loads of each good it's bought lately (game/harbours.ts, `boatPays`). Saved. */
+  readonly gluts = new Map<number, Bag>();
   /** Cars carrying goods landed at a depot, by car id: the depot they came from (they're not unloaded back there). */
   readonly landedFrom = new Map<number, number>();
 
