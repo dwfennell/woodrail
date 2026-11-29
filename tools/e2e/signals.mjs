@@ -1266,8 +1266,9 @@ suite.add(
     };
     const before = await looksRound();
     check("signal look: before Electricity, its card's Look goes round lamps and semaphore, no colour light", before.length === 3 && before.includes("plain") && before.includes("semaphore") && !before.includes("colour-light"), JSON.stringify(before));
-    // (Setup: Electricity learned, as the school would; the card opened again by a tap on the post.)
-    await p.evaluate(() => window.woodrail.learn("electricity"));
+    // (Setup: Electricity put in what's learned, without the learned toast a school's study shows, which would lie
+    // over the post; the card opened again by a tap on the post.)
+    await p.evaluate(() => window.woodrail.progress().learned.add("electricity"));
     await p.keyboard.press("Escape");
     await p.evaluate(() => (window.woodrail.hud.hideCards?.(), window.woodrail.interaction.clearSelection()));
     await frames();
