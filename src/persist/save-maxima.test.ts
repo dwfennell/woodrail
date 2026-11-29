@@ -16,6 +16,7 @@ import { VISITORS_CAP } from "../game/airports";
 import { Fleet, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { createLine, LINE_NAME_MAX, MAX_VIAS, renameLine } from "../game/lines";
 import { MOST_STOREYS } from "../props/storeys";
+import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
 import { Journal, JOURNAL_CAP } from "../game/journal";
 import { deserializeWorld, serializeWorld, type SaveData } from "./save";
 import { saveSchema, sessionSchema } from "./save-schema";
@@ -106,6 +107,10 @@ function worldAtMaxima(): { world: World; progress: Progress } {
   renameLine(e, l.id, "L".repeat(LINE_NAME_MAX + 10));
   // Town houses with every storey they can have.
   for (const p of world.props.all()) if (p.building !== undefined) world.props.setStoreys(p.id, MOST_STOREYS);
+  // Every engine overhauled to Showroom, the last in the works its whole time (harness shortcut: written as
+  // `startOverhaul` makes them; the card's tap is overhauls.test.ts's).
+  const engines = [...world.sim.trains()].flatMap((t) => t.cars.filter((c) => c.kind === "engine").map((c) => c.id));
+  for (const id of engines) e.overhauls.set(id, { grade: GRADES.length, left: id === engines[engines.length - 1] ? OVERHAUL_SECONDS : 0 });
   // Counts the game never caps: deliveries, ships built.
   e.shipsBuilt = 5000;
   e.ferriesBuilt = 5000;
@@ -147,6 +152,8 @@ describe("a Game world at the game's maxima", () => {
     expect(again.pieces).toEqual(data.pieces);
     expect(again.landscape.towns).toEqual(data.landscape.towns);
     expect(again.landscape.plots).toEqual(data.landscape.plots);
+    expect(again.overhauls).toEqual(data.overhauls);
+    expect(data.overhauls!.length).toBeGreaterThan(0);
     // (What was put there is what was saved: the maxima themselves.)
     expect(Math.max(...data.depots.flatMap((d) => d.piles))).toBe(Math.max(...world.economy.allDepots().map((d) => capAt(d))));
     expect(data.trains[0].cars[0].name).toBe("🚂".repeat(MAX_ENGINE_NAME));

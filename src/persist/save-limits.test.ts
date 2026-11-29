@@ -28,6 +28,7 @@ import { VAN_YARD } from "../game/delivery-vans";
 import { MAX_TRACKS } from "../game/depot-tracks";
 import { PLACES } from "../game/places";
 import { GRANDS } from "../game/grand";
+import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
 import { LINE_COLOURS, LINE_NAME_MAX, MAX_VIAS } from "../game/lines";
 import { BARGE_LOADS, BOAT_NAMES, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { YARD_COSTS } from "../game/yards";
@@ -124,6 +125,8 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.depots[].tracks.ladder": { reach: () => 0, why: "as above" },
   // Places, projects, lines, boats, yards.
   "save.placePlans[][1]": { reach: () => longest(PLACES.map((p) => p.id)), why: "a place's id" },
+  "save.overhauls[][1]": { reach: () => GRADES.length, why: "an engine's overhaul grade (game/overhauls.ts)" },
+  "save.overhauls[][2]": { reach: () => OVERHAUL_SECONDS, why: "an engine's seconds left in the works" },
   "save.grandPlans[][0]": { reach: () => longest(GRANDS.map((g) => g.id)), why: "a grand project's id" },
   "save.grandPlans[][2]": { reach: () => most(GRANDS.map((g) => g.stages.length)), why: "a project's stages done" },
   "save.lines[].colour": { reach: () => longest(LINE_COLOURS.map((c) => c.colour)), why: "a line's colour" },

@@ -6,6 +6,7 @@ import { MAX_VIAS } from "../game/lines";
 import { BARGE_LOADS, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { JOURNAL_CAP, JOURNAL_KEY_MAX, JOURNAL_POINTS_MAX, JOURNAL_TEXT_MAX } from "../game/journal";
 import { landscapeSchema } from "./landscape-schema";
+import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
 import { MAX_PILE, MAX_RIDERS, MAX_SAVED_SPEED, SAVE_VERSION } from "./save-limits";
 
 /**
@@ -147,6 +148,7 @@ export const saveSchema = z.object({
   /** What each town received while joined by road to another (roads spec D2), by kind. Absent: none. */
   roadGot: z.array(z.tuple([z.number().int().min(0), z.record(z.string(), z.number().int().min(0))])).optional(),
   /** Each town's place under way (game/places.ts): town id, the place's id, and the goods it has had. Absent: none. */
+  overhauls: z.array(z.tuple([z.number().int().min(0), z.number().int().min(1).max(GRADES.length), z.number().min(0).max(OVERHAUL_SECONDS)])).optional(),
   placePlans: z.array(z.tuple([z.number().int().min(0), z.string().max(40), z.record(z.string(), z.number().int().min(0))])).optional(),
   /** Grand projects started (game/grand.ts): the project's id, its city's town id, stages done, its stage's goods so far, its site's prop id. Absent: none. */
   grandPlans: z.array(z.tuple([z.string().max(40), z.number().int().min(0), z.number().int().min(0).max(10), z.record(z.string(), z.number().int().min(0)), z.number().int().min(-1), z.number().int().min(0).optional()])).optional(),

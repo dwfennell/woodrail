@@ -89,6 +89,7 @@ import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pil
 import { TelegraphWires } from "./render/telegraph-wires";
 import { applyCranes, boostOf, Counters, machinesFor, upgradeKey } from "./game/upgrades";
 import { BIG_TOP, bigTopSpot, CIRCUS_FARE, circusTick } from "./game/circus";
+import { anyInWorks, GRADES, gradeOf, overhaulTick, overhaulView, startOverhaul } from "./game/overhauls";
 import { nextSpeed, slower, speedsOpen } from "./game/time-scale";
 import { attachEngines, cantMove, detachEngines, load as engineLoad, tooHeavy } from "./game/engines";
 import { airportLines, Airports, airportsOf, planePose } from "./game/airports";
@@ -439,6 +440,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       follow: () => interaction.toggleFollow(),
       removeTrain: () => interaction.removeSelectedTrain(),
       renameEngine: (name) => interaction.renameSelectedEngine(name),
+      overhaul: () => overhaulOpen(),
       paint: () => {
         if (interaction.openEngineCarId !== -1) {
           const id = interaction.openEngineCarId;
@@ -3421,6 +3423,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     secrets?.tick();
     // The circus (late-game spec K1): a show opens where its train stands at a town, and closes after three months.
     if (mode === "game" && progress.learned.has("circus")) tickCircus();
+    // Engines in the works for an overhaul, counted on game time (src/game/overhauls.ts).
+    if (mode === "game" && anyInWorks(game.world)) tickOverhauls(sailed);
     // The World's Fair wheel's tickets, each month, and its fair week (src/game/grand.ts).
     if (mode === "game" && game.economy.grandPlans.size > 0) grand.tick();
     // Sparks: a power station's coal may have run out (or come), a train put on or away (src/game/power.ts).
@@ -5591,9 +5595,52 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     },
   }), lazyFailed);
 
+  /** The open engine card's Overhaul, as it stands (game/overhauls.ts): hidden in Sandbox and before Engine shed. */
+  function showOverhaul(): void {
+    const id = interaction.openEngineCarId;
+    if (mode !== "game" || id === -1) return hud.setOverhaul("", false);
+    const v = overhaulView(game.world, progress, id, (game.sim.findCar(id)?.train.cars.some((c) => c.kind === "engine" && c.lever !== 0)) ?? false);
+    if (v.state === "closed" || v.state === "special") return hud.setOverhaul("", false);
+    const why = v.state === "moving" ? "Stop the train first: it goes into the works standing" : v.state === "saving" ? "Research is waiting for coins: it comes first" : v.state === "works" ? `In the works: back ${GRADES[v.grade]?.name ?? "better"} soon` : "";
+    hud.setOverhaul(v.label, v.state === "ready", why);
+  }
+
+  /** Overhaul the open engine: its coins paid, into the works (it stands), the toast. */
+  function overhaulOpen(): void {
+    const id = interaction.openEngineCarId;
+    if (id === -1) return;
+    const moving = game.sim.findCar(id)?.train.cars.some((c) => c.kind === "engine" && c.lever !== 0) ?? false;
+    const v = overhaulView(game.world, progress, id, moving);
+    if (!startOverhaul(game.world, progress, id, moving)) {
+      audio.refuse();
+      return showOverhaul();
+    }
+    hud.setCoins(progress.coins);
+    const next = GRADES[v.grade];
+    hud.toast(`🔧 ${game.sim.nameOf(id) ?? "The engine"} is in the works: back ${next.name} (${next.gives}) in a moment`, true, 4200);
+    audio.tap();
+    showOverhaul();
+    scheduleSave();
+    scheduleSave("progress");
+  }
+
+  /** The works' second of game time: an engine out of its overhaul says so (src/game/overhauls.ts). */
+  function tickOverhauls(seconds: number): void {
+    const out = overhaulTick(game.world, seconds);
+    for (const id of out) {
+      const grade = gradeOf(game.world, id);
+      hud.toast(`✨ ${game.sim.nameOf(id) ?? "The engine"} is out of the works: ${GRADES[grade - 1].name}, ${GRADES[grade - 1].gives}`, true, 4200);
+    }
+    if (out.length > 0) {
+      showOverhaul();
+      scheduleSave();
+    }
+  }
+
   hud.onEngineCardShown = () => {
     // The paint shop (Game mode, once a town is a Town): 🎨 on the engine's card.
     hud.paintBtn.hidden = !(mode === "game" && paintOpen(progress));
+    showOverhaul();
     showRoute();
     showEngineView();
     showSummary();
@@ -7776,6 +7823,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     showEngineView();
     showSummary();
     showRefusals();
+    // (The card's Overhaul as the train stops or starts, coins come and the works finish: a map lookup, the DOM only on change.)
+    showOverhaul();
     showEmpty();
     let derailed = false;
     for (const t of game.sim.trains()) if (t.derailed) derailed = true;

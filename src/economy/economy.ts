@@ -666,6 +666,8 @@ export class Economy {
    * has had so far, by kind. Saved (`placePlans`).
    */
   readonly placePlans = new Map<number, { id: string; got: Bag }>();
+  /** Each overhauled engine's grade and its seconds left in the works, by its car's id (game/overhauls.ts). Saved. */
+  readonly overhauls = new Map<number, { grade: number; left: number }>();
   /**
    * How many more of `kind` town `townId`'s place under way wants (Game mode: `TownLife`; null: none). Such a unit,
    * landing at the town's station, goes into the place (unpaid, not toward growth) before anything else.

@@ -13,6 +13,7 @@ import { connectorRef, cornersFromOneLever, getPieceDef, indexOfRef, JOINT_ANGLE
 import { BARGE_LOADS, bargeCarries, isDock, MAX_BOATS } from "../game/boats";
 import { joinSavedLine, LINE_COLOURS, loadSavedLines, MAX_VIAS, type SavedLine } from "../game/lines";
 import { JOURNAL_CAP } from "../game/journal";
+import { OVERHAUL_SECONDS } from "../game/overhauls";
 import { deserializeLandscape, serializeLandscape } from "./landscape-data";
 import { FEAT_NONE, FEAT_RUIN, planSecrets, ringOf } from "../landscape";
 import { findSecret, haltPieceOf } from "../game/secrets";
@@ -194,6 +195,8 @@ export function serializeWorld(world: World): SaveData {
     delivered: [...world.economy.delivered],
     deliveredGoods: [...world.economy.deliveredGoods].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]),
     ...(world.economy.roadGot.size > 0 ? { roadGot: [...world.economy.roadGot].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
+    // (Only engines still on the map: one put away takes its grade with it.)
+    ...(world.economy.overhauls.size > 0 ? { overhauls: [...world.economy.overhauls].filter(([carId]) => !!world.sim.findCar(carId)).map(([carId, o]) => [carId, o.grade, o.left] as [number, number, number]) } : {}),
     ...(world.economy.placePlans.size > 0 ? { placePlans: [...world.economy.placePlans].map(([townId, p]) => [townId, p.id, { ...p.got }] as [number, string, Record<string, number>]) } : {}),
     ...(world.economy.grandPlans.size > 0 ? { grandPlans: [...world.economy.grandPlans].map(([id, p]) => (p.riders ? [id, p.townId, p.stage, { ...p.got }, p.prop, p.riders] : [id, p.townId, p.stage, { ...p.got }, p.prop]) as [string, number, number, Record<string, number>, number, number?]) } : {}),
     ...(world.economy.grandGift.size > 0 ? { grandGift: [...world.economy.grandGift].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
@@ -559,6 +562,7 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     for (const k of CARGO_KINDS) if (bag[k]) goods[k] = bag[k];
     economy.deliveredGoods.set(townId, goods);
   }
+  for (const [carId, grade, left] of save.overhauls ?? []) economy.overhauls.set(carId, { grade, left: Math.min(left, OVERHAUL_SECONDS) });
   for (const [townId, id, bag] of save.placePlans ?? []) {
     if (!isTown(townId)) continue;
     const got: Bag = {};
