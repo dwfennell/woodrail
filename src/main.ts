@@ -89,6 +89,7 @@ import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pil
 import { TelegraphWires } from "./render/telegraph-wires";
 import { applyCranes, boostOf, Counters, machinesFor, upgradeKey } from "./game/upgrades";
 import { BIG_TOP, bigTopSpot, CIRCUS_FARE, circusTick } from "./game/circus";
+import { FAIR_FARE, FAIR_PROPS, fairSpots, fairsCounting, fairTick, holdFair } from "./game/fairs";
 import { nextSpeed, slower, speedsOpen } from "./game/time-scale";
 import { attachEngines, cantMove, detachEngines, load as engineLoad, tooHeavy } from "./game/engines";
 import { airportLines, Airports, airportsOf, planePose } from "./game/airports";
@@ -144,7 +145,7 @@ import { LANDSCAPING, lowerPrice, lowerQuestion, lowerRefusal } from "./game/lan
 import { MAX_TRACKS, planTracks, TRACK_PRICES, TRACK_ROLES, TRACKS_TECH, tracksAfter, type TracksPlan } from "./game/depot-tracks";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { planUpgrade, STATION_UPGRADES, UPGRADE_NAMES, UPGRADE_UNDO_REFUSED, upgradeLand, type StationUpgrade } from "./game/station-upgrade";
-import { propsInRect } from "./props/placement";
+import { checkProp, propsInRect, TrackIndex } from "./props/placement";
 import { hintSeen, loadChainHints, loadMuted, loadTipsOn, markHintSeen, saveChainHints, saveMuted, saveTipsOn } from "./ui/prefs";
 import { SituationTracker, type Situation } from "./game/situation-tips";
 import { PAUSED, PausedTip } from "./game/paused-tip";
@@ -3421,6 +3422,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     secrets?.tick();
     // The circus (late-game spec K1): a show opens where its train stands at a town, and closes after three months.
     if (mode === "game" && progress.learned.has("circus")) tickCircus();
+    // Town fairs: a month of stalls, a year of its smile, counted on game time (src/game/fairs.ts).
+    if (mode === "game" && fairsCounting(game.world)) tickFairs(sailed);
     // The World's Fair wheel's tickets, each month, and its fair week (src/game/grand.ts).
     if (mode === "game" && game.economy.grandPlans.size > 0) grand.tick();
     // Sparks: a power station's coal may have run out (or come), a train put on or away (src/game/power.ts).
@@ -3517,7 +3520,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       missing: v.missing ? { tech: v.missing.tech } : null,
       hallReady: hall?.state === "build",
     });
-    const hasBuild = !!places && (places.tiles.length > 0 || !!places.plan || !!places.treats);
+    const hasBuild = !!places && (places.tiles.length > 0 || !!places.plan || !!places.treats || !!places.fair);
     const tabs: TownTabView[] = [
       { id: "grow", label: "Grow", ready: false },
       ...(hasBuild ? [{ id: "build" as const, label: "Build", ready: !!places!.tiles.some((t) => t.state === "build") }] : []),
@@ -3635,6 +3638,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         scheduleSave();
         scheduleSave("progress");
       },
+      fair: () => void holdTownFair(town),
       treat: (id) => {
         const r = buyTreat(game.world, townLife, progress, town, level, id);
         const treat = PLACES.find((p) => p.id === id)!;
@@ -3648,6 +3652,66 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         scheduleSave("progress");
       },
     });
+  }
+
+  // ---- town fairs (spec 2026-11-28-late-game-coin-sinks.md, C): src/game/fairs.ts -----------------------------------
+
+  /**
+   * Hold a fair in `town` from its card: its props' models loaded (their footprints find them room), its coins paid,
+   * bunting, a stall and a kiosk put up by its station where they fit, and the toast and News.
+   */
+  async function holdTownFair(town: Town): Promise<void> {
+    try {
+      await Promise.all(FAIR_PROPS.map((a) => game.propLibrary.load(a)));
+    } catch {
+      // (Without their models the fair goes on, its props where a guess at their size fits.)
+    }
+    const level = statusOf(game.world, town.id).level;
+    const station = game.layout.getPiece(game.stations.get(town.id) ?? -1)?.pose ?? town.centre;
+    const ctx = { land: game.landscape, track: new TrackIndex(game.layout), props: game.props, footprint: game.propLibrary.footprint };
+    const held = holdFair(game.world, progress, town, level, () => {
+      const ids: number[] = [];
+      // (Each put up as it's found, so the next is checked against it.)
+      fairSpots(station, (asset, pose) => {
+        const fp = game.propLibrary.footprint(asset) ?? { cx: 0, cz: 0, hw: 24, hd: 24 };
+        const c = checkProp(ctx, fp, pose, "land");
+        if (c.kind !== "clear") return null;
+        ids.push(game.props.add(asset, { ...pose, y: c.y }).id);
+        return c.y;
+      });
+      if (ids.length > 0) game.propsChanged();
+      return ids;
+    });
+    if (!held) return audio.refuse();
+    hud.setCoins(progress.coins);
+    // (Its smile for the year: towns' wants looked at again.)
+    townLife.rewardsChanged();
+    note({ kind: "milestone", text: `🎠 A fair in ${town.name}! Riders there pay ${FAIR_FARE}× for a month, and it keeps a 😊 for the year`, place: { x: town.centre.x, z: town.centre.z } }, 4200, true);
+    audio.chime();
+    checkGoals(false);
+    interaction.redrawDepotCard();
+    scheduleSave();
+    scheduleSave("progress");
+    game.invalidate();
+  }
+
+  /** The fairs' second of game time: one over takes its stalls down, a year up takes its smile (src/game/fairs.ts). */
+  function tickFairs(seconds: number): void {
+    const { closed, yearUp } = fairTick(game.world, seconds, (prop) => {
+      if (!game.props.get(prop)) return;
+      game.props.remove(prop);
+      game.propsChanged();
+    });
+    for (const id of closed) {
+      const t = game.landscape.towns.find((x) => x.id === id);
+      if (t) hud.toast(`The fair in ${t.name} is over. Its 😊 stays for the year`, false, 3600);
+    }
+    if (yearUp.length > 0) townLife.rewardsChanged();
+    if (closed.length > 0 || yearUp.length > 0) {
+      interaction.redrawDepotCard();
+      scheduleSave();
+      game.invalidate();
+    }
   }
 
   // ---- grand projects (spec 2026-11-05-character-and-goals.md): src/game/grand-controller.ts ------------------
