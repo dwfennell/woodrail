@@ -87,9 +87,21 @@ const tapButton = async (sel) => {
   await p.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((e) => e.getBoundingClientRect().width > 0), sel, { timeout: 30000 });
   await frames();
   await p.waitForTimeout(400);
-  const [x, y] = await p.evaluate((sel) => {
-    const r = [...document.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().width > 0).getBoundingClientRect();
-    return [r.left + r.width / 2, r.top + r.height / 2];
+  // (Where it stands once it's stood still for a few animation frames: a card redrawn under the tap, a row added
+  // above it, moves it, and a tap where it was lands on the row instead. Up to 5 s.)
+  const [x, y] = await p.evaluate(async (sel) => {
+    const at = () => {
+      const r = [...document.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().width > 0)?.getBoundingClientRect();
+      return r ? [r.left + r.width / 2, r.top + r.height / 2] : [0, 0];
+    };
+    let last = at();
+    for (let still = 0, t0 = performance.now(); still < 4 && performance.now() - t0 < 5000; ) {
+      await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)));
+      const now = at();
+      still = now[0] === last[0] && now[1] === last[1] ? still + 1 : 0;
+      last = now;
+    }
+    return last;
   }, sel);
   await tapped(() => p.touchscreen.tap(x, y));
 };
@@ -380,10 +392,14 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
     // (A boat with no route yet opens planning: ✎ Route only if it didn't.)
     await p.waitForSelector(".boat-card:not([hidden]) .route-plan", { timeout: 20000 });
     if (!(await p.evaluate(() => !!document.querySelector(".boat-card .route-plan.on")))) await tapButton(".boat-card .route-plan");
+    // (Each landing's stop on the card before the next tap: its row moves what's under the card's buttons.)
+    const stopShown = (n) => p.waitForFunction((n) => [...window.woodrail.economy.boats.values()][0].stops.length >= n && document.querySelectorAll(".boat-card .boat-stop:not(.boat-stop-next)").length >= n, n, { timeout: 20000 }).catch(() => {});
     await look(quay(A), 1300);
     await tapWorld(quay(A));
+    await stopShown(2);
     await look(quay(B), 1300);
     await tapWorld(quay(B));
+    await stopShown(3);
     await shot("5-planning");
     await tapButton(".boat-card .route-plan.on");
     const route = await p.evaluate(() => [...window.woodrail.economy.boats.values()][0].stops);
