@@ -9,14 +9,14 @@ interface BoardAt {
   up?: number;
 }
 
-/** On the platform near the piece's start end, clear of the shelters and buildings at the middle. */
+/** On the platform toward the piece's start end: past its lamp (near the end), short of the shelters and buildings at the middle. */
 const BOARD_AT: Partial<Record<PieceTypeId, BoardAt>> = {
-  "kit-platform-furnished": { t: 26, l: 34 },
-  "kit-country-halt": { t: 26, l: 35 },
-  "kit-mountain-station": { t: 26, l: 33 },
-  "kit-lookout": { t: 26, l: 33 },
-  "kit-observatory": { t: 26, l: 33 },
-  "kit-harbour-station": { t: 26, l: 31 },
+  "kit-platform-furnished": { t: 56, l: 34 },
+  "kit-country-halt": { t: 56, l: 35 },
+  "kit-mountain-station": { t: 56, l: 33 },
+  "kit-lookout": { t: 56, l: 33 },
+  "kit-observatory": { t: 56, l: 33 },
+  "kit-harbour-station": { t: 56, l: 31 },
   "kit-two-platform-station": { t: 26, l: -30 },
   "kit-grand-terminus": { t: 30, l: 36 },
   "kit-grand-central-1": { t: 30, l: 36 },
@@ -26,7 +26,7 @@ const BOARD_AT: Partial<Record<PieceTypeId, BoardAt>> = {
   "kit-metro-stop": { t: METRO_KIOSK.t + 30, l: METRO_KIOSK.l, up: METRO_DEPTH },
 };
 /** A found secret's halt: its platform is on the −l side. */
-const SECRET_AT: BoardAt = { t: 26, l: -33 };
+const SECRET_AT: BoardAt = { t: 56, l: -33 };
 
 /** The board's width and height (the atlas slot's shape, 4:1), how high its bottom stands, and its posts' thickness. */
 const W = 34;

@@ -410,9 +410,9 @@ try {
     const q = window.woodrail.layout.getPiece(id).pose;
     const c = Math.cos(q.heading);
     const s = Math.sin(q.heading);
-    return { x: q.x + c * 26 - s * 35, z: q.z + s * 26 + c * 35 };
+    return { x: q.x + c * 56 - s * 35, z: q.z + s * 56 + c * 35 };
   }, second);
-  await P.look(boardAt.x, boardAt.z - 60, 300);
+  await P.look(boardAt.x, boardAt.z - 40, 380);
   await P.shot("3-board");
 
   // 4. A reload, then Continue: all of it kept.
