@@ -15,6 +15,7 @@ import { joinSavedLine, LINE_COLOURS, loadSavedLines, MAX_VIAS, type SavedLine }
 import { JOURNAL_CAP } from "../game/journal";
 import { FIRST_GRANDS, planKey } from "../game/grand";
 import { FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
+import { OVERHAUL_SECONDS } from "../game/overhauls";
 import { deserializeLandscape, serializeLandscape } from "./landscape-data";
 import { FEAT_NONE, FEAT_RUIN, planSecrets, ringOf } from "../landscape";
 import { findSecret, haltPieceOf } from "../game/secrets";
@@ -197,6 +198,8 @@ export function serializeWorld(world: World): SaveData {
     deliveredGoods: [...world.economy.deliveredGoods].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]),
     ...(world.economy.roadGot.size > 0 ? { roadGot: [...world.economy.roadGot].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
     ...(world.economy.fairs.size > 0 ? { fairs: [...world.economy.fairs].map(([townId, f]) => [townId, f.left, f.year, [...f.props]] as [number, number, number, number[]]) } : {}),
+    // (Only engines still on the map: one put away takes its grade with it.)
+    ...(world.economy.overhauls.size > 0 ? { overhauls: [...world.economy.overhauls].filter(([carId]) => !!world.sim.findCar(carId)).map(([carId, o]) => [carId, o.grade, o.left] as [number, number, number]) } : {}),
     ...(world.economy.placePlans.size > 0 ? { placePlans: [...world.economy.placePlans].map(([townId, p]) => [townId, p.id, { ...p.got }] as [number, string, Record<string, number>]) } : {}),
     ...(world.economy.grandPlans.size > 0 ? { grandPlans: [...world.economy.grandPlans.values()].map((p) => (p.riders ? [p.id, p.townId, p.stage, { ...p.got }, p.prop, p.riders] : [p.id, p.townId, p.stage, { ...p.got }, p.prop]) as [string, number, number, Record<string, number>, number, number?]) } : {}),
     ...(world.economy.grandGift.size > 0 ? { grandGift: [...world.economy.grandGift].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
@@ -567,6 +570,7 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     if (!isTown(townId)) continue;
     economy.fairs.set(townId, { left: Math.min(left, FAIR_SECONDS), year: Math.min(year, FAIR_YEAR), props: [...props] });
   }
+  for (const [carId, grade, left] of save.overhauls ?? []) economy.overhauls.set(carId, { grade, left: Math.min(left, OVERHAUL_SECONDS) });
   for (const [townId, id, bag] of save.placePlans ?? []) {
     if (!isTown(townId)) continue;
     const got: Bag = {};

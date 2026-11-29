@@ -18,6 +18,7 @@ import { createLine, LINE_NAME_MAX, MAX_VIAS, renameLine } from "../game/lines";
 import { MOST_STOREYS } from "../props/storeys";
 import { FIRST_GRANDS, GRANDS, planKey, stageWants } from "../game/grand";
 import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
+import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
 import { Journal, JOURNAL_CAP } from "../game/journal";
 import { deserializeWorld, serializeWorld, type SaveData } from "./save";
 import { saveSchema, sessionSchema } from "./save-schema";
@@ -125,6 +126,10 @@ function worldAtMaxima(): { world: World; progress: Progress } {
     const props = FAIR_PROPS.map((asset, i) => world.props.add(asset, { x: t.centre.x + 60 * i, z: t.centre.z, heading: 0, y: 0 }).id);
     e.fairs.set(t.id, { left: FAIR_SECONDS, year: FAIR_YEAR, props });
   }
+  // Every engine overhauled to Showroom, the last in the works its whole time (harness shortcut: written as
+  // `startOverhaul` makes them; the card's tap is overhauls.test.ts's).
+  const engines = [...world.sim.trains()].flatMap((t) => t.cars.filter((c) => c.kind === "engine").map((c) => c.id));
+  for (const id of engines) e.overhauls.set(id, { grade: GRADES.length, left: id === engines[engines.length - 1] ? OVERHAUL_SECONDS : 0 });
   // Counts the game never caps: deliveries, ships built.
   e.shipsBuilt = 5000;
   e.ferriesBuilt = 5000;
@@ -171,6 +176,8 @@ describe("a Game world at the game's maxima", () => {
     expect([...r.value.economy.grandPlans.values()].filter((x) => x.big).length).toBe(data.grandPlans!.length - FIRST_GRANDS);
     expect(again.fairs).toEqual(data.fairs);
     expect(data.fairs!.length).toBe(world.landscape.towns.length);
+    expect(again.overhauls).toEqual(data.overhauls);
+    expect(data.overhauls!.length).toBeGreaterThan(0);
     // (What was put there is what was saved: the maxima themselves.)
     expect(Math.max(...data.depots.flatMap((d) => d.piles))).toBe(Math.max(...world.economy.allDepots().map((d) => capAt(d))));
     expect(data.trains[0].cars[0].name).toBe("🚂".repeat(MAX_ENGINE_NAME));

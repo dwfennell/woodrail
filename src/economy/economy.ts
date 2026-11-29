@@ -666,6 +666,8 @@ export class Economy {
    * has had so far, by kind. Saved (`placePlans`).
    */
   readonly placePlans = new Map<number, { id: string; got: Bag }>();
+  /** Each overhauled engine's grade and its seconds left in the works, by its car's id (game/overhauls.ts). Saved. */
+  readonly overhauls = new Map<number, { grade: number; left: number }>();
   /**
    * Each town's last fair (game/fairs.ts): seconds of it and of its year left, and its props by the station. A town with
    * one has held a fair. Saved (`fairs`).
