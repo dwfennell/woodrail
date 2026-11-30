@@ -55,9 +55,10 @@ for (const mapName of MAPS)
   for (const viewName of VIEWS) {
     const view = VIEW[viewName];
     const ctx = await b.newContext(view.touch ? { viewport: view.viewport, deviceScaleFactor: 1, hasTouch: true, isMobile: true } : { viewport: view.viewport, deviceScaleFactor: 1 });
-    await ctx.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
+    await ctx.addInitScript((d) => (localStorage.setItem("woodrail.helpSeen", "1"), (window.__dbg = d)), !!process.env.PROBE_DEBUG);
     const p = await ctx.newPage();
     p.on("pageerror", (e) => console.log("pageerror", e.message));
+    if (process.env.PROBE_DEBUG) p.on("console", (m) => m.text().startsWith("undo") && console.log("   ·", m.text()));
     const cdp = await ctx.newCDPSession(p);
     const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
     const touch = (type, x, y, t) => cdp.send("Input.dispatchTouchEvent", { type, timestamp: t, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
@@ -269,7 +270,10 @@ for (const mapName of MAPS)
           const added = [...L.signals()].filter((m) => !before.includes(m.id)).map((m) => m.at);
           const said = window.__said.splice(0);
           const turned = said.includes("Turned round");
+          const n0 = L.signalCount;
+          const st0 = w.editor().undoStack?.length;
           if (added.length > 0 || turned) w.editor().undo();
+          if (window.__dbg) console.log("undo", n0, "->", L.signalCount, "stack", st0, "->", w.editor().undoStack?.length, JSON.stringify(added));
           w.hud.hideCards?.();
           return { added, said, turned, joint: added.length === 0 ? null : added.every((a) => a === aimed.ref || a === aimed.other) ? "aimed" : "other" };
         },
