@@ -4123,6 +4123,11 @@ export class Economy {
   readonly landed = new Map<number, Int32Array>();
   /** Each harbour's market: loads of each good it's bought lately (game/harbours.ts, `boatPays`). Saved. */
   readonly gluts = new Map<number, Bag>();
+  /**
+   * Each harbour's standing order: goods its every boat brings, paid as they come off (game/harbours.ts,
+   * `HarbourTrade.order`). Kept till the player changes it. Saved.
+   */
+  readonly imports = new Map<number, Bag>();
   /** Cars carrying goods landed at a depot, by car id: the depot they came from (they're not unloaded back there). */
   readonly landedFrom = new Map<number, number>();
 

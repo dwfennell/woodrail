@@ -18,7 +18,7 @@ import { Fleet, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { createLine, LINE_NAME_MAX, MAX_VIAS, renameLine } from "../game/lines";
 import { MOST_STOREYS } from "../props/storeys";
 import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
-import { GLUT_MAX } from "../game/harbours";
+import { GLUT_MAX, SHIP_LOADS } from "../game/harbours";
 import { FIRST_GRANDS, GRANDS, planKey, stageWants } from "../game/grand";
 import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
@@ -165,6 +165,9 @@ function worldAtMaxima(): { world: World; progress: Progress } {
   for (const t of world.landscape.towns) e.royalVisits.set(t.id, { left: VISIT_SECONDS, year: VISIT_YEAR });
   // The harbour's market full of every good (harness shortcut: as `boatPays` fills it; selling is harbours.test.ts's).
   e.gluts.set(harbour.id, Object.fromEntries(CARGO_KINDS.map((k) => [k, GLUT_MAX])));
+  // Its standing order a cargo ship's whole load of one good (harness shortcut: as the card's + leaves it; the taps are
+  // e2e:water's).
+  e.imports.set(harbour.id, { planks: SHIP_LOADS });
   // Counts the game never caps: deliveries, ships built.
   e.shipsBuilt = 5000;
   e.ferriesBuilt = 5000;
@@ -213,6 +216,8 @@ describe("a Game world at the game's maxima", () => {
     expect(again.royalVisits).toEqual(data.royalVisits);
     expect(r.value.economy.royalShed?.name).toBe("👑".repeat(MAX_ENGINE_NAME));
     expect(again.gluts).toEqual(data.gluts);
+    expect(again.imports).toEqual(data.imports);
+    expect(data.imports).toEqual([[expect.any(Number), { planks: SHIP_LOADS }]]);
     expect(again.grandPlans).toEqual(data.grandPlans);
     expect(data.grandPlans!.length).toBeGreaterThan(GRANDS.length);
     expect([...r.value.economy.grandPlans.values()].filter((x) => x.big).length).toBe(data.grandPlans!.length - FIRST_GRANDS);

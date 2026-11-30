@@ -13,7 +13,7 @@ import { connectorRef, cornersFromOneLever, getPieceDef, indexOfRef, JOINT_ANGLE
 import { BARGE_LOADS, bargeCarries, isDock, MAX_BOATS } from "../game/boats";
 import { joinSavedLine, LINE_COLOURS, loadSavedLines, MAX_VIAS, type SavedLine } from "../game/lines";
 import { JOURNAL_CAP } from "../game/journal";
-import { GLUT_MAX } from "../game/harbours";
+import { GLUT_MAX, SHIP_LOADS } from "../game/harbours";
 import { FIRST_GRANDS, planKey } from "../game/grand";
 import { FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { OVERHAUL_SECONDS } from "../game/overhauls";
@@ -219,6 +219,7 @@ export function serializeWorld(world: World): SaveData {
     // (Only engines still on the map: one put away takes its grade with it.)
     ...(world.economy.overhauls.size > 0 ? { overhauls: [...world.economy.overhauls].filter(([carId]) => !!world.sim.findCar(carId)).map(([carId, o]) => [carId, o.grade, o.left] as [number, number, number]) } : {}),
     ...(world.economy.gluts.size > 0 ? { gluts: [...world.economy.gluts].map(([depotId, bag]) => [depotId, { ...bag }] as [number, Record<string, number>]) } : {}),
+    ...(world.economy.imports.size > 0 ? { imports: [...world.economy.imports].map(([depotId, bag]) => [depotId, { ...bag }] as [number, Record<string, number>]) } : {}),
     ...(world.economy.placePlans.size > 0 ? { placePlans: [...world.economy.placePlans].map(([townId, p]) => [townId, p.id, { ...p.got }] as [number, string, Record<string, number>]) } : {}),
     ...(world.economy.grandPlans.size > 0 ? { grandPlans: [...world.economy.grandPlans.values()].map((p) => (p.riders ? [p.id, p.townId, p.stage, { ...p.got }, p.prop, p.riders] : [p.id, p.townId, p.stage, { ...p.got }, p.prop]) as [string, number, number, Record<string, number>, number, number?]) } : {}),
     ...(world.economy.grandGift.size > 0 ? { grandGift: [...world.economy.grandGift].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
@@ -606,6 +607,17 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     const got: Bag = {};
     for (const k of CARGO_KINDS) if (bag[k]) got[k] = Math.min(bag[k], GLUT_MAX);
     if (Object.keys(got).length > 0) economy.gluts.set(depotId, got);
+  }
+  // (A harbour's standing order: what every boat brings, at most a cargo ship's load in all.)
+  for (const [depotId, bag] of save.imports ?? []) {
+    const got: Bag = {};
+    let left = SHIP_LOADS;
+    for (const k of CARGO_KINDS) {
+      const n = Math.min(bag[k] ?? 0, left);
+      if (n > 0) got[k] = n;
+      left -= n;
+    }
+    if (Object.keys(got).length > 0) economy.imports.set(depotId, got);
   }
   for (const [townId, id, bag] of save.placePlans ?? []) {
     if (!isTown(townId)) continue;

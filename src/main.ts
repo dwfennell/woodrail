@@ -97,7 +97,7 @@ import { canPower, POWERED_RATE, powerOf } from "./game/power";
 import { sparkView } from "./game/spark-text";
 import { radioRiders, radioTowns } from "./game/radio";
 import { CARGO, CARGO_KINDS, CARRIES, COIN_ICON } from "./economy/cargo";
-import { BOAT_SAIL, BUY_LOT, buyPrice, goodsForSale, HarbourTrade, lighthouseNear, SHED_PRICE } from "./game/harbours";
+import { BOAT_SAIL, BUY_LOT, buyPrice, goodsForSale, HarbourTrade, importCap, lighthouseNear, SHED_PRICE, shipCalls } from "./game/harbours";
 import { CRANE_TICKS, WAGON_CAPACITY } from "./economy/constants";
 import { BRANCHES, COLLEGE_SCHOOL_ID, describeNeed as describeNeedWords, needTag, RENAMED, SCHOOL_NEED, UNIVERSITY_SCHOOL_ID, type Need } from "./game/blueprints";
 import { attachPassengers, detachPassengers, peopleArrive, waitingCap } from "./game/passengers";
@@ -3409,7 +3409,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         const why = e.short === "room" ? "the quay was full" : "too few coins";
         const got = `A boat brought ${describeGoods(e.goods)}: −${e.coins} coins`;
         // An order that all went back is a refusal (a plain toast); a delivery is logged quietly.
-        if (total(e.goods) === 0) hud.toast(`Your order went back: ${why}`, false, 3200);
+        // (A standing order that went back again for the same reason isn't said again: the card says it.)
+        if (total(e.goods) === 0) {
+          if (!e.quiet) hud.toast(`Your order went back: ${why}`, false, 3200);
+        }
         // (A full order is routine, not news: only one cut short is, as a problem to see to.)
         else if (e.short) note({ kind: "event", key: `bought:${e.depotId}`, qty: e.coins, text: "", place: depotPlace(e.depotId), format: () => `${got} (the rest went back: ${why})` });
         scheduleSave("progress");
@@ -4211,6 +4214,68 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     scheduleSave();
   }
 
+  /**
+   * A harbour's standing order (2026-11-30, "the import system is quite finnicky"): a row a good it can bring, − and +
+   * a lot at a time (44 px), what every boat brings and costs, and what the last one brought or why it didn't.
+   */
+  function harbourOrder(id: number, forSale: CargoKind[], ordered: Bag, cap: number, last: ReturnType<HarbourTrade["lastDelivery"]>): HTMLElement {
+    const buy = document.createElement("div");
+    buy.className = "harbour-buy";
+    const n = total(ordered);
+    const cost = forSale.reduce((a, k) => a + (ordered[k] ?? 0) * buyPrice(k), 0);
+    const head = document.createElement("div");
+    head.className = "harbour-buy-line";
+    head.textContent = n > 0 ? `Every boat brings ${describeGoods(ordered)} (${n} of ${cap}): ${cost} coins, paid as it comes off` : `Order goods for every boat to bring, up to ${cap} a boat:`;
+    buy.append(head);
+    const redraw = () => {
+      harbourShown = "";
+      showHarbour();
+      scheduleSave();
+    };
+    for (const k of forSale) {
+      const row = document.createElement("div");
+      row.className = "harbour-order-row";
+      row.dataset.good = k;
+      const what = document.createElement("span");
+      what.className = "harbour-order-good";
+      what.innerHTML = `${GOODS_ICON[k] ?? ""} ${CARGO[k].label.toLowerCase()} <span class="harbour-order-price">${buyPrice(k)}<i class="coin-dot" aria-label="coins"></i> each</span>`;
+      const less = document.createElement("button");
+      less.className = "chip harbour-order-less";
+      less.textContent = "−";
+      less.setAttribute("aria-label", `${BUY_LOT} fewer ${CARGO[k].label.toLowerCase()} every boat`);
+      less.disabled = !ordered[k];
+      less.addEventListener("click", (e) => {
+        e.stopPropagation();
+        harbourTrade.less(game.economy, id, k);
+        redraw();
+      });
+      const count = document.createElement("span");
+      count.className = "harbour-order-n";
+      count.textContent = String(ordered[k] ?? 0);
+      const more = document.createElement("button");
+      more.className = "chip harbour-order-more";
+      more.textContent = "+";
+      more.setAttribute("aria-label", `${BUY_LOT} more ${CARGO[k].label.toLowerCase()} every boat`);
+      more.disabled = harbourTrade.full(game.economy, id, cap);
+      more.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!harbourTrade.order(game.economy, id, k, cap)) hud.toast(`A boat brings ${cap} loads at most`, false);
+        redraw();
+      });
+      row.append(what, less, count, more);
+      buy.append(row);
+    }
+    if (last) {
+      const why = last.short === "room" ? "the quay was full" : "too few coins";
+      const got = total(last.goods);
+      const said = document.createElement("div");
+      said.className = "harbour-buy-line harbour-last";
+      said.textContent = got > 0 ? `The last boat brought ${describeGoods(last.goods)} for ${last.coins} coins${last.short ? `; the rest went back: ${why}` : ""}.` : `The last boat's goods all went back: ${why}.`;
+      buy.append(said);
+    }
+    return buy;
+  }
+
   let harbourShown = "";
   /** The open harbour card's line about its boats: kept and its text updated, so the countdown ticks without the card's button being made again (a tap mid-way would be lost). */
   let harbourLine: HTMLElement | null = null;
@@ -4228,10 +4293,12 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const lit = !!piece && progress.learned.has("lighthouse") && lighthouseNear(game.world, piece.pose);
     const text = harbourTrade.describe(id, progress.learned.has("fishing"), progress.learned.has("chocolate"), progress.learned.has("cargo-ships") && game.economy.shipsBuilt > 0, lit);
     const line = d.sheds > 0 ? `${text} Dock sheds: ${d.sheds} of ${MAX_SHEDS} (each holds ${SHED_CAP} more of every good).` : text;
-    // Goods the boats sell you (what you already make), and what's on order for the next one.
+    // Goods the boats sell you (what you already make), on a standing order: every boat brings it, till it's changed.
     const forSale = goodsForSale(game.world);
-    const ordered = harbourTrade.ordered(id);
-    const key = `${id}|${d.sheds}|${canShed}|${forSale.join()}|${JSON.stringify(ordered)}`;
+    const ordered = harbourTrade.ordered(game.economy, id);
+    const cap = importCap(shipCalls(progress, game.economy));
+    const last = harbourTrade.lastDelivery(id);
+    const key = `${id}|${d.sheds}|${canShed}|${forSale.join()}|${JSON.stringify(ordered)}|${cap}|${JSON.stringify(last)}`;
     if (key === harbourShown && harbourLine?.isConnected) {
       if (harbourLine.textContent !== line) harbourLine.textContent = line;
       return;
@@ -4244,36 +4311,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     harbourLine.className = "station-waiting";
     harbourLine.textContent = line;
     box.append(harbourLine);
-    if (forSale.length > 0) {
-      const buy = document.createElement("div");
-      buy.className = "harbour-buy";
-      const on = total(ordered) > 0 ? `On order: ${describeGoods(ordered)} (paid when it comes)` : "Buy from the next boat (2× town price):";
-      buy.innerHTML = `<div class="harbour-buy-line">${on}</div>`;
-      for (const k of forSale) {
-        const b = document.createElement("button");
-        b.className = "chip text";
-        b.innerHTML = `+${describeGoods({ [k]: BUY_LOT })} · ${BUY_LOT * buyPrice(k)}<i class="coin-dot" aria-label="coins"></i>`;
-        b.disabled = harbourTrade.full(id);
-        b.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (!harbourTrade.order(id, k)) hud.toast("A boat brings 6 loads at most", false);
-          showHarbour();
-        });
-        buy.append(b);
-      }
-      if (total(ordered) > 0) {
-        const cancel = document.createElement("button");
-        cancel.className = "chip text";
-        cancel.textContent = "Cancel order";
-        cancel.addEventListener("click", (e) => {
-          e.stopPropagation();
-          harbourTrade.cancel(id);
-          showHarbour();
-        });
-        buy.append(cancel);
-      }
-      box.append(buy);
-    }
+    if (forSale.length > 0) box.append(harbourOrder(id, forSale, ordered, cap, last));
     if (!canShed) return;
     const build = document.createElement("button");
     build.className = "chip text";

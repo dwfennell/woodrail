@@ -7,7 +7,7 @@ import { BARGE_LOADS, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { JOURNAL_CAP, JOURNAL_KEY_MAX, JOURNAL_POINTS_MAX, JOURNAL_TEXT_MAX } from "../game/journal";
 import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { landscapeSchema } from "./landscape-schema";
-import { GLUT_MAX } from "../game/harbours";
+import { GLUT_MAX, SHIP_LOADS } from "../game/harbours";
 import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
 import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
 import { MAX_ENGINE_NAME } from "../sim";
@@ -163,6 +163,8 @@ export const saveSchema = z.object({
   royalVisits: z.array(z.tuple([z.number().int().min(0), z.number().min(0).max(VISIT_SECONDS), z.number().min(0).max(VISIT_YEAR)])).optional(),
   overhauls: z.array(z.tuple([z.number().int().min(0), z.number().int().min(1).max(GRADES.length), z.number().min(0).max(OVERHAUL_SECONDS)])).optional(),
   gluts: z.array(z.tuple([z.number().int().min(0), z.record(z.string(), z.number().min(0).max(GLUT_MAX))])).optional(),
+  /** Each harbour's standing order (game/harbours.ts): its depot id, and the goods every boat brings, at most a ship's load. Absent: none. */
+  imports: z.array(z.tuple([z.number().int().min(0), z.record(z.string(), z.number().int().min(0).max(SHIP_LOADS))])).optional(),
   placePlans: z.array(z.tuple([z.number().int().min(0), z.string().max(40), z.record(z.string(), z.number().int().min(0))])).optional(),
   /** Grand projects started (game/grand.ts): the project's id, its city's town id, stages done, its stage's goods so far, its site's prop id. Absent: none. */
   grandPlans: z.array(z.tuple([z.string().max(40), z.number().int().min(0), z.number().int().min(0).max(10), z.record(z.string(), z.number().int().min(0)), z.number().int().min(-1), z.number().int().min(0).optional()])).optional(),
