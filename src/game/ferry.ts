@@ -22,6 +22,11 @@ export const SLIP_LENGTH = 216;
 export const FERRY_AT = SLIP_LENGTH + 60 + 162;
 /** Seconds the ferry takes to sail out to sea (and back). */
 export const FERRY_SAIL = 15;
+/**
+ * Seconds the train takes to roll aboard (drawn sliding from the slip's end onto the deck) and to roll off again: before,
+ * it vanished from the slip and stood on the deck in the same frame.
+ */
+export const FERRY_BOARD = 3;
 /** Seconds it's away abroad between. */
 export const FERRY_AWAY = 60;
 /** How far out it sails (mm, on along the slip's line). */
@@ -29,7 +34,8 @@ export const FERRY_OUT = 1400;
 /** Goods from abroad, the dearest first: a wagon comes back full of the first it can carry. */
 export const IMPORTS: readonly CargoKind[] = ["tools", "furniture", "iron", "bricks", "flour", "planks", "milk", "coal", "stone", "grain", "log"];
 
-export type FerryPhase = "in" | "out" | "away" | "back";
+/** Rolling aboard, sailing out, away abroad, sailing back, rolling off. */
+export type FerryPhase = "in" | "out" | "away" | "back" | "off";
 
 export interface FerryTrip {
   /** The slip's depot. */
@@ -61,16 +67,25 @@ export function slipWhy(land: Landscape, pose: Pose): string | null {
 }
 
 /** Where the ferry is on a trip (world) and which way it faces: tied up at its slip, or out to sea along the slip's line. */
-export function ferryPose(pose: Pose, trip: FerryTrip | null, extra = 0): { x: number; z: number; heading: number; shown: boolean } {
+export function ferryPose(pose: Pose, trip: FerryTrip | null, extra = 0): { x: number; z: number; heading: number; shown: boolean; out: number } {
   const at = depotPoint(pose, FERRY_AT, 0);
   const c = Math.cos(pose.heading);
   const s = Math.sin(pose.heading);
-  if (!trip || trip.phase === "in") return { ...at, heading: pose.heading, shown: true };
+  if (!trip || trip.phase === "in" || trip.phase === "off") return { ...at, heading: pose.heading, shown: true, out: 0 };
   const u = trip.phase === "away" ? 1 : Math.min(1, (trip.t + extra) / FERRY_SAIL);
   // Eased: getting going, slowing to the slip.
   const f = trip.phase === "out" ? u * u : trip.phase === "back" ? 1 - (1 - u) * (1 - u) : 1;
   const d = trip.phase === "back" ? FERRY_OUT * (1 - f) : FERRY_OUT * f;
-  return { x: at.x + c * d, z: at.z + s * d, heading: pose.heading, shown: trip.phase !== "away" };
+  return { x: at.x + c * d, z: at.z + s * d, heading: pose.heading, shown: trip.phase !== "away", out: d };
+}
+
+/** How far the train aboard is from its place on the deck, 1 (standing on the slip) to 0 (on the deck): rolling on or off. */
+export function deckSlide(trip: FerryTrip | null, extra = 0): number {
+  if (!trip || (trip.phase !== "in" && trip.phase !== "off")) return 0;
+  const u = Math.min(1, (trip.t + extra) / FERRY_BOARD);
+  // (Eased at both ends, as a train starts and stops.)
+  const f = u * u * (3 - 2 * u);
+  return trip.phase === "in" ? 1 - f : f;
 }
 
 /** The ferries' trips, by slip: one train at a time each. Ticked once a second of play, as the boats are. Not saved. */
@@ -126,16 +141,18 @@ export class Ferries {
         }
         p.coins += coins;
         for (const c of cars) economy.held.add(c);
-        this.trips.set(d.id, { slip: d.id, phase: "out", t: 0, cars });
+        this.trips.set(d.id, { slip: d.id, phase: "in", t: 0, cars });
         events.push({ kind: "boarded", slip: d.id, engine: cars.find((c) => sim.findCar(c)?.train.cars.find((x) => x.id === c)?.kind === "engine") ?? cars[0], coins, sold });
         continue;
       }
       trip.t += seconds;
-      const length = trip.phase === "away" ? FERRY_AWAY : FERRY_SAIL;
+      const length = trip.phase === "away" ? FERRY_AWAY : trip.phase === "in" || trip.phase === "off" ? FERRY_BOARD : FERRY_SAIL;
       if (trip.t < length) continue;
       trip.t = 0;
-      if (trip.phase === "out") trip.phase = "away";
+      if (trip.phase === "in") trip.phase = "out";
+      else if (trip.phase === "out") trip.phase = "away";
       else if (trip.phase === "away") trip.phase = "back";
+      else if (trip.phase === "back") trip.phase = "off";
       else {
         // Back: the train comes off with goods from abroad, and goes on its way.
         const goods: Partial<Record<CargoKind, number>> = {};

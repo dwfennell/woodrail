@@ -2545,6 +2545,9 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 
 /* The boat's card: its route a row a stop on the river's blue rail (number, landing, what it does there, ✕). */
 .boat-card .boat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (A set width, not as wide as its longest landing's name: a stop with a longer name tapped while planning widened the
+   card by 20 px, moving Done and the first stop's chip under a finger. On its side it's the depot cards' sheet.) */
+@media (min-height: 521px) { .card.boat-card { width: min(380px, calc(100vw - 24px)); box-sizing: border-box; } }
 .boat-stops { list-style: none; margin: 0; padding: 0; align-self: stretch; display: flex; flex-direction: column; gap: 6px; position: relative; }
 /* (the rail: behind the numbers, from the first to the last) */
 .boat-stops::before { content: ""; position: absolute; left: 25px; top: 24px; bottom: 24px; width: 4px; border-radius: 2px; background: var(--line, #2f6db5); }

@@ -502,7 +502,7 @@ export class Game {
     this.turbinesView.sync(this.props);
     this.watchHidden();
     this.syncKits();
-    this.boats = new BoatsView(this.propLibrary, () => this.invalidate());
+    this.boats = new BoatsView(this.propLibrary, () => this.invalidate(), () => this.simSeconds);
     this.planesView = new PlanesView(this.propLibrary, () => this.invalidate());
     this.scene.add(this.planesView.group);
     this.airshipView = new AirshipView(this.mats, () => this.invalidate());

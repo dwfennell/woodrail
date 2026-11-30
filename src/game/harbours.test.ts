@@ -3,10 +3,11 @@ import { capAt, capOf, CARGO, SHED_CAP } from "../economy";
 import { deserializeWorld, serializeWorld } from "../persist/save";
 import { isWater, SURF_RIVER } from "../landscape";
 import { siteWhy } from "./industries";
-import { forgetGluts, GLUT_FLOOR, GLUT_FORGET, GLUT_MAX, glutShare, BOAT_DOCKED, BOAT_EVERY, BOAT_LOADS, BOAT_SAIL, boatPays, LIGHTHOUSE_ASSET, SHIP_LOADS, buyPrice, depotPoint, goodsForSale, HarbourTrade, loadBoat, QUAY, waterWay, type HarbourEvent } from "./harbours";
+import { forgetGluts, GLUT_FLOOR, GLUT_FORGET, GLUT_MAX, glutShare, BOAT_DOCKED, BOAT_EVERY, BOAT_LOADS, BOAT_SAIL, boatPays, LIGHTHOUSE_ASSET, SHIP_LOADS, buyPrice, depotPoint, goodsForSale, HarbourTrade, lighthouseWords, loadBoat, QUAY, waterWay, type HarbourEvent } from "./harbours";
 import { Progress } from "./progress";
 import { buildStarterWorld, syncIndustries } from "./world";
 import { coastWorld, harbourSite } from "./harbours-testing";
+import { placeName as placeNameOf } from "./route-stops";
 
 describe("harbours", () => {
   it("stand by water boats can reach: the way in runs over water, from out at sea to the quay", () => {
@@ -349,3 +350,38 @@ describe("harbours", () => {
   });
 });
 
+
+describe("a harbour's card after a boat called", () => {
+  it("says what the boat took and paid, while it's tied up, sailing away and till the next comes", () => {
+    const w = coastWorld();
+    const id = w.layout.addPiece("depot-harbour", harbourSite(w));
+    syncIndustries(w);
+    const d = w.economy.depotAtPiece(id)!;
+    d.piles[CARGO.planks.index] = 6;
+    const p = Progress.fresh();
+    const trade = new HarbourTrade();
+    const coins0 = p.coins;
+    for (let t = 0; t < 200 && d.piles[CARGO.planks.index] > 0; t++) trade.update(w, p, 1);
+    const paid = p.coins - coins0;
+    expect(paid).toBeGreaterThan(0);
+    expect(trade.describe(d.id)).toMatch(new RegExp(`^A boat is tied up at the quay: it took 6.* planks for ${paid} coins\\.`));
+    for (let t = 0; t < BOAT_DOCKED + 1; t++) trade.update(w, p, 1);
+    expect(trade.describe(d.id)).toMatch(new RegExp(`^The boat is sailing away: it took 6.* planks for ${paid} coins`));
+    for (let t = 0; t < BOAT_SAIL + 1; t++) trade.update(w, p, 1);
+    expect(trade.describe(d.id)).toMatch(new RegExp(`^Next boat in \\d:\\d\\d\\. The last one took 6.* planks for ${paid} coins\\.`));
+  });
+});
+
+describe("a lighthouse's card", () => {
+  it("names the harbour whose boats it brings twice as often, or says it's near none and how near to stand it", () => {
+    const w = coastWorld();
+    const pose = harbourSite(w);
+    const id = w.layout.addPiece("depot-harbour", pose);
+    syncIndustries(w);
+    const q = depotPoint(pose, QUAY.t, QUAY.l);
+    const near = lighthouseWords(w, q.x + 200, q.z, (d) => placeNameOf(w, d));
+    expect(near).toMatch(/^Boats come twice as often to .*harbour$/);
+    expect(near).toContain(placeNameOf(w, w.economy.depotAtPiece(id)!.id));
+    expect(lighthouseWords(w, q.x + 2000, q.z, (d) => placeNameOf(w, d))).toBe("No harbour near: stand it within 5 squares of a harbour's quay and its boats come twice as often");
+  });
+});
