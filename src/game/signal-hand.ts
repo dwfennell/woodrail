@@ -43,8 +43,8 @@ export const SIGNAL_SNAP_PX = { touch: 44, mouse: 30 } as const;
 export const SIGNAL_PICK_PX = { touch: 24, mouse: 18 } as const;
 /** This near (px), on the model itself, a signal wins over a prop or a lever under the pointer too (not a train). */
 export const SIGNAL_ON_PX = 10;
-/** A refused signal looks this many snaps further for somewhere that takes it, to point at. */
-const SPOT_REACH = 4;
+/** A refused signal looks this far (screen px) for somewhere that takes it, to point at (a piece or so away zoomed out). */
+const SPOT_REACH_PX = 240;
 /** A one-way signal in the hand turns to face a stroke along the track this long on screen (px), mostly along it. */
 export const STROKE_PX = 24;
 /** A preview's arrow is at least this long on screen (px). */
@@ -252,7 +252,7 @@ export class SignalHand {
     const ground = this.host.groundAt(x, y);
     if (!ground) return out;
     const pts = jointPoints(layout);
-    const n = this.jointsNear(x, y, wantSpot ? snap * SPOT_REACH : snap);
+    const n = this.jointsNear(x, y, wantSpot ? SPOT_REACH_PX : snap);
     // (A tap of the One way tool on a joint with a lone signal (or by its post): that one turned round, as its card's
     // Turn round does, if the other way has room.)
     if (tool && kind === "one-way") {
