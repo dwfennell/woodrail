@@ -503,6 +503,8 @@ export class Game {
     this.watchHidden();
     this.syncKits();
     this.boats = new BoatsView(this.propLibrary, () => this.invalidate(), () => this.simSeconds);
+    // (A harbour's derrick swings to the boat tied up there.)
+    this.depotView.harbourBoat = (id) => this.boats.dockedAt(id);
     this.planesView = new PlanesView(this.propLibrary, () => this.invalidate());
     this.scene.add(this.planesView.group);
     this.airshipView = new AirshipView(this.mats, () => this.invalidate());

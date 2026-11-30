@@ -126,11 +126,30 @@ ship's (as crates in its hold, by the same instanced units) drawn while it sails
 no new draw call or material (the depots' instanced units), a matrix a unit only on frames the boat moves in view.
 Half a day, with an e2e check that `depotView.units` counts the ship's loads while it leaves.
 
-## 9. The cargo ship lies over the harbour's quay edge — to look at
+## 9. The cargo ship lies nose-in, up the beach, over the quay — fixed (branch ship-docking)
 
-In `docs/agents/shots/sea-1-…` the ship's hull, moored with its middle on `QUAY`, looks to reach over the quay's front
-and under the crane (one picture, from above: not confirmed from the side). Moving its mooring point a hull's half beam further out (or along the quay) would clear it; needs a
-look at both boats' models together with the harbour model. Cheap.
+The user, with a screenshot: "docking looks pretty trash too". Reproduced on their map
+(`docs/agents/reports/2026-11-30-summit-halt-not-a-stop.txt`, the lighthouse harbour):
+`docs/agents/shots/ship-berth-before-phone.jpg`, `-desktop.jpg`.
+
+**Cause.** A harbour boat moored with its middle on a fixed point 26 mm past the quay's face (`QUAY`), facing the way
+it came in: straight at the quay. The 240 × 56 mm ship's bow ran 94 mm onto the land (on this harbour, a sand beach
+stands between the quay and the water: the hull was on land whichever way it faced). Leaving, it turned 180° in one
+frame and sailed out the way it came. The derrick's jib was baked into the yard's static mesh, pointing out over the
+water, beside the hull.
+
+**Fix.** `src/game/berth.ts`: a boat ties up **alongside** the quay, parallel to its face, at the water's real edge
+(found on the water squares out from the quay), its whole hull on water and clear of every piece's track; slid along
+the quay or turned end for end where it needs room. It comes in along the quay from a hull's length astern, and goes
+out ahead where there's room (else backs out stern first, then turns). Boats face along a look-ahead on their way, so
+they swing round bends instead of snapping. The derrick's jib is a moving part: while a boat's tied up it swings, by
+game time, between the quay and the nearest point of the boat's hold, under the ambient rule (on screen and big enough,
+not while paused). Every harbour site on a generated coast (72) berths the ship and the rowing boat alongside; river
+harbours berth the rowing boat. After: `docs/agents/shots/ship-berth-after-phone.jpg`, `-desktop.jpg`.
+
+**Left.** The jib reaches 44 mm: where a beach keeps the ship further out (the user's harbour), it swings toward the
+hold but can't reach over it, and the hook doesn't lift or lower. Both need the jib model split into boom, rope and
+hook (`tools/blender/dressing.py`, `industry_harbour_jib`) so it can luff out and lower its hook.
 
 ## 10. At 3×, tugs and the ferry stutter once a second — proposed
 

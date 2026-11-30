@@ -160,6 +160,9 @@ import { titleOffers, type TitleOffer } from "./persist/cloud-known";
 import { Snapshots } from "./stats/snapshots";
 import { gpuOnlyEnabled } from "./render/gpu-only";
 import "./style.css";
+import { bootStarted } from "./boot-guard";
+// Every script the game starts with was fetched: the boot guard's count of reloads (index.html) starts again.
+bootStarted();
 // The icon font (style.css) loads with the game, not on the first card that shows an icon.
 void document.fonts?.load('16px "Woodrail Icons"', GOODS_ICON.planks).catch(() => undefined);
 
