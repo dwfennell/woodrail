@@ -1304,6 +1304,80 @@ for (const [i, st] of centralStages.entries()) {
 }
 check("9. Grand Central: earned", (await p.evaluate(async () => (await import("/src/game/grand.ts")).earned(window.woodrail.world, "central"))) === true);
 
+// ---- 9b. The other station kits, tapped while making a line: each its own stop ----------------------------------------
+// (A tap on a station kit's building while a line's being made picks that station: it fell through to a house behind
+// it, and the town's main station was added instead; Grand Central's is step 9.) Setup (named shortcut, placing isn't
+// what's tested): Big stations learned, a two-platform station and a terminus put down by Larkfield, each where the
+// game's own drop rule (`placeWhy`) lets it stand. Then ☰ Lines, + New line, each tapped by its yard.
+{
+  const kits = await p.evaluate((townId) => {
+    const w = window.woodrail;
+    w.learn("big-stations");
+    const t = w.world.landscape.towns.find((x) => x.id === townId);
+    const st = w.layout.getPiece(w.world.stations.get(townId)).pose;
+    const out = {};
+    for (const type of ["kit-two-platform-station", "kit-grand-terminus"]) {
+      let placed = -1;
+      for (let r = 300; r <= 1500 && placed === -1; r += 72)
+        for (let k = 0; k < 24 && placed === -1; k++) {
+          const a = (k / 24) * Math.PI * 2;
+          const pose = { x: Math.round((st.x + Math.cos(a) * r) / 6) * 6, z: Math.round((st.z + Math.sin(a) * r) / 6) * 6, heading: 0 };
+          if (Math.hypot(pose.x - t.centre.x, pose.z - t.centre.z) > 1200) continue;
+          if (w.interaction.placeWhy(type, pose, 0, -1) !== null) continue;
+          placed = w.editor().place(type, pose, 0, false);
+        }
+      const d = placed === -1 ? undefined : w.world.economy.depotAtPiece(placed);
+      // (Its town: the nearest, as a halt's; and that town's main station, which a tap must not pick instead.)
+      const main = d ? w.world.economy.depotAtPiece(w.world.stations.get(d.townId)) : undefined;
+      out[type] = { piece: placed, depot: d?.id ?? -1, role: d?.role, town: d?.townId, main: main?.id ?? -1 };
+    }
+    w.invalidate();
+    return out;
+  }, town.id);
+  const ok = Object.values(kits).every((k) => k.depot !== -1 && k.role === "town" && k.main !== -1 && k.main !== k.depot);
+  check("9b. setup: a two-platform station and a terminus by Larkfield, each a station of its own beside its town's", ok, JSON.stringify(kits));
+  if (ok) {
+    await closeSheets();
+    await p.evaluate(() => window.woodrail.hud.hideCards?.());
+    await p.keyboard.press("Escape");
+    await tap('button[aria-label="Menu"]');
+    await p.waitForTimeout(500);
+    const at = await p.evaluate(() => {
+      const b = [...document.querySelectorAll(".menu button")].find((x) => x.getBoundingClientRect().width > 0 && x.textContent.trim().startsWith("Lines"));
+      if (!b) return null;
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    });
+    if (at) await p.touchscreen.tap(at.x, at.y);
+    await p.waitForFunction(() => !!document.querySelector(".lines-view:not([hidden])"), null, { timeout: 15000 }).catch(() => {});
+    await tap(".lines-new");
+    const sheet = await p.waitForFunction(() => !!document.querySelector(".line-sheet:not([hidden])"), null, { timeout: 15000 }).then(() => true, () => false);
+    check("9b. ☰ Lines, + New line: the line sheet open", sheet);
+    for (const [type, k] of Object.entries(kits)) {
+      const spot = await p.evaluate((id) => window.woodrail.depotView.placeSpots().find((x) => x.depotId === id), k.depot);
+      const pose = await p.evaluate((id) => window.woodrail.layout.getPiece(id).pose, k.piece);
+      const v = spot ?? pose;
+      await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), 1300, { duration: 0.1, phi: 0.8, inRoom: true }), v);
+      await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
+      await settle();
+      const [x, y] = await screenOf({ x: v.x, y: 0, z: v.z });
+      await p.touchscreen.tap(x, y);
+      await p.waitForTimeout(700);
+      const stops = await p.evaluate(() => {
+        const w = window.woodrail;
+        const l = w.economy.lines.get(w.lines?.sheetLine?.() ?? -1);
+        return l ? l.stops.map((x) => x.depotId) : [];
+      });
+      check(`9b. …the ${type === "kit-grand-terminus" ? "terminus" : "two-platform station"} tapped: its own stop, not its town's main station`, stops.at(-1) === k.depot && !stops.includes(k.main), JSON.stringify({ stops, kit: k.depot, main: k.main, spot: !!spot }));
+    }
+    await shot("station-kits-line");
+    await tap(".ls-done");
+    await p.waitForTimeout(800);
+    await closeSheets();
+    await p.evaluate(() => window.woodrail.hud.hideCards?.());
+    await p.keyboard.press("Escape");
+  }
+}
 // ---- 10. A second Great Exhibition, in Elderwick: the map's sixth project ---------------------------------------------
 // (Spec 2026-11-28-late-game-coin-sinks.md, A: each City ★ builds each project once; from the map's sixth, 4 000 coins
 // and half again the goods; a second one's reward is its city's own.) Its card offers it, by taps and trains as 6-8.
