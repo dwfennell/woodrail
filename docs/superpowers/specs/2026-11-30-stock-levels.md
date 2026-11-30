@@ -134,4 +134,19 @@ and in the line's plan.
 
 ## 8. Results
 
-Filled in as measured (see the commit message for the same).
+Measured on a 4-core cloud box, this branch against its base (fbc8109) in a worktree:
+
+- **Tick cost** (`npm run bench:tick`, µs a tick, before → after): dandelion 662 / 611 (two runs) → 649, issue-31
+  135 / 137 → 125, signals-mill-wait 100 / 98 → 101, the rest the same within noise. No reference map sets a level, so
+  nothing new runs there.
+- **Balance** (`BALANCE=1 npx vitest run src/play/balance.test.ts`): late income 682/h over 0.5 h before and after (band
+  300–1500); income, research, City and coins lines identical.
+- **Jams** (`npm run jams -- --check`, 24 maps × 1800 s): every map the same as its baseline but
+  `user-2026-11-26-sprocket-farm.txt`, 1180 stops against 1193. The base commit gives the same 1180, so that's drift
+  on main, not this change.
+- **Long fuzz** (`npm run fuzz:long -- --seeds 40 --seconds 600`, 2.4 min): all shards pass. The output is line for
+  line the same as the base commit's: 9 `heldFree` notes (the booking core in shadow), and seed 39's one stall, said
+  stuck ("too many").
+- **Routing cases**: the hub cases (`hub.test.ts`, 5) pass. The 414 existing cases, both lists, are in `npm test`: 8348
+  passed, 121 skipped.
+- **e2e:stock-levels**: 15/15.
