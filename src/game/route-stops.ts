@@ -1,6 +1,7 @@
 import { kitOf } from "../track";
 import type { DepotRole, DepotState } from "../economy";
 import { DEPOT_NAMES, depotName, type World } from "./world";
+import { haltNames } from "./halt-names";
 
 /** What naming a place needs: its depots, their pieces, and the towns. */
 type Places = Pick<World, "economy" | "landscape" | "layout">;
@@ -19,7 +20,7 @@ export interface RouteStop {
 }
 
 /** The names last worked out, per economy: kept while the layout, the depots and the towns are as they were. */
-const cached = new WeakMap<object, { layout: object; revision: number; depots: number; towns: number; stops: RouteStop[]; byId: Map<number, string> }>();
+const cached = new WeakMap<object, { layout: object; revision: number; named: number; depots: number; towns: number; stops: RouteStop[]; byId: Map<number, string> }>();
 
 /**
  * Every depot a route can stop at, towns first, each by its place's name ("Workshop 2" when there are more): the one
@@ -67,9 +68,9 @@ function namesOf(w: Places): { stops: RouteStop[]; byId: Map<number, string> } {
   const depots = w.economy.allDepots();
   const c = cached.get(w.economy);
   const revision = (w.layout as { revision?: number }).revision ?? -1;
-  if (c && c.layout === w.layout && c.revision === revision && revision !== -1 && c.depots === depots.length && c.towns === w.landscape.towns.length) return c;
+  if (c && c.layout === w.layout && c.revision === revision && revision !== -1 && c.named === haltNames.version && c.depots === depots.length && c.towns === w.landscape.towns.length) return c;
   const stops = workOut(w, depots);
-  const fresh = { layout: w.layout, revision, depots: depots.length, towns: w.landscape.towns.length, stops, byId: new Map(stops.map((s) => [s.depotId, s.name])) };
+  const fresh = { layout: w.layout, revision, named: haltNames.version, depots: depots.length, towns: w.landscape.towns.length, stops, byId: new Map(stops.map((s) => [s.depotId, s.name])) };
   cached.set(w.economy, fresh);
   return fresh;
 }
@@ -77,8 +78,10 @@ function namesOf(w: Places): { stops: RouteStop[]; byId: Map<number, string> } {
 function workOut(w: Places, depots: readonly DepotState[]): RouteStop[] {
   const towns = depots.filter((d) => d.role === "town");
   const others = depots.filter((d) => d.role !== "town");
-  // A town's station by the town's name; its halts after it ("Ashby halt", Game mode's: see `HALT_KITS`).
+  // A town's station by the town's name; its halts after it, each by its own (Game mode's: "Ashby West", given once and
+  // saved: src/game/halt-names.ts), or one with none yet by its kit's ("Ashby halt").
   const townName = (d: DepotState) => {
+    if (d.name !== undefined) return d.name;
     const town = w.landscape.towns.find((t) => t.id === d.townId)?.name ?? "Town";
     const kit = kitOf(w.layout.getPiece(d.pieceId)!.type);
     return kit ? `${town} ${kit.name}` : town;
@@ -125,7 +128,7 @@ export function nextStop(stops: readonly RouteStop[], depotId: number): number {
  */
 export function lostStopName(w: Pick<World, "landscape" | "economy">, depotId: number): string {
   const d = w.economy.depot(depotId);
-  return (d && depotName(w, d)) || "A stop";
+  return (d && (d.name ?? depotName(w, d))) || "A stop";
 }
 
 /** What the engine card says of a stop taken up: the train runs on past it till it's back (undo) or taken off. */

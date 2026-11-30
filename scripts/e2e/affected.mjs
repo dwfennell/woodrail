@@ -33,6 +33,7 @@ export const SUITES = {
   "yard-machines": { script: "e2e:yard-machines", minutes: 4 },
   "station-clock": { script: "e2e:station-clock" },
   "big-stations": { script: "e2e:big-stations" },
+  "halt-names": { script: "e2e:halt-names", minutes: 12 },
   landscaping: { script: "e2e:landscaping", minutes: 3 },
   "station-upgrade": { script: "e2e:station-upgrade", minutes: 5 },
   "station-touches": { script: "e2e:station-touches", minutes: 5 },
@@ -175,6 +176,11 @@ export const RULES = [
     ["src/sim/sim.ts", "src/sim/cars.ts", "src/track/pieces.ts", "src/track/kits.ts", "src/game/engines.ts", "src/game/engine-status.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/things.ts", "src/game/blueprints.ts", "src/economy/economy.ts", "src/render/track-geometry.ts", "src/render/train-models.ts", "src/ui/tray-catalogue.ts", "src/ui/piece-info.ts", "src/landscape/hill-shape.ts"],
     ["rack"],
   ],
+  // Extra stops' names and labels: a halt's own name, its card (the town it serves, or why none; the switch), its board.
+  [
+    ["src/game/halt-names.ts", "src/game/halt-card.ts", "src/render/halt-boards.ts", "src/render/name-plates.ts", "src/game/route-stops.ts", "src/game/world.ts", "src/game/interaction.ts", "src/persist/save.ts", "src/persist/save-schema.ts", "src/ui/hud.ts", "tools/e2e/halt-names.mjs", "docs/agents/reports/2026-11-29-two-platform-conveyor.txt"],
+    ["halt-names"],
+  ],
   // The metro: its stops under towns, its train, its riders and costs, the town growing over the line.
   [
     ["src/game/metro.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/things.ts", "src/game/progress.ts", "src/game/interaction.ts", "src/economy/economy.ts", "src/landscape/clearance.ts", "src/landscape/trees-aside.ts", "src/track/kits.ts", "src/render/props/library.ts", "src/render/train-models.ts", "src/ui/tray-catalogue.ts"],
@@ -218,6 +224,8 @@ export const RULES = [
   // Simulation and routing.
   ["src/sim/**", [TOUCH_TRAINS, TOUCH_ROUTES, "click:model-train,routes", "signals", "train-summary", "train-parts", "lift", "loop", "kits", "decks"]],
   ["src/sim/engine-names.ts", ["engine-names"]],
+  // (The engines' plates share their atlas with halts' boards.)
+  [["src/render/name-plates.ts", "src/render/train-view.ts"], ["engine-names"]],
   // Town places, treats and the paint shop (spec 2026-11-04-civic-leisure-design.md).
   [["src/game/places.ts", "src/game/place-row.ts", "src/game/paint-shop.ts", "src/ui/places-row.ts", "src/ui/paint-sheet.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/render/train-models.ts", "src/render/train-view.ts"], ["civic", "paint-picker"]],
   ["src/routing/**", [TOUCH_ROUTES, "click:routes", "signals", "warehouse", "stock-levels", "depot-tracks"]],

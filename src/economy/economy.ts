@@ -496,6 +496,16 @@ export interface DepotState {
    */
   readonly keeps: (number | null)[];
   /**
+   * A halt's own name (Game mode's extra stops: "Rookhurst West", src/game/halt-names.ts), given as it's first a stop
+   * and saved, so it's the same after a reload; unset for anything else (a town's station is its town's name).
+   */
+  name?: string;
+  /**
+   * A halt whose town the player chose on its card (one of the towns nearly as near: `haltChoices`): kept while that
+   * town is still one of them, not set back to the nearest. Saved.
+   */
+  picked?: boolean;
+  /**
    * A store's stock levels (Keep stocked, set on its card), by cargo index: how many of each good it asks routed trains
    * to bring and keep there (0: none, as before). Below it, it's a place that wants the good; anything over it is free for
    * any train to carry on (spec 2026-11-30-stock-levels.md). Set with `Economy.setStock`; every other depot keeps 0s.
