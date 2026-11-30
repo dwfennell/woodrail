@@ -321,10 +321,14 @@ for (const mapName of MAPS)
               dbg("near");
               const near = await nearestJointOnScreen(x, y);
               const before = await markIds();
-              dbg("tap", x, y);
+              dbg("tap", x, y, oneWay && process.env.PROBE_DEBUG ? JSON.stringify(await p.evaluate(([x, y]) => {
+                const s = window.woodrail.interaction.signals;
+                return { aim: s.aim?.(x, y, "one-way", NaN, NaN, false, true), mode: window.woodrail.interaction.mode.kind, ready: s.signalReady, one: s.signalOneWay };
+              }, [x, y])) : "");
               await tap(x, y);
-              dbg("outcome");
+              dbg("outcome", await p.evaluate(() => window.woodrail.interaction.mode.kind));
               const o = await outcome(before, near);
+              dbg("got", JSON.stringify(o));
               const target1 = await p.evaluate(() => window.woodrail.controls.target.toArray());
               const panned = Math.hypot(target1[0] - target0[0], target1[2] - target0[2]) > 1;
               const along = gx * ux + gy * uy;
