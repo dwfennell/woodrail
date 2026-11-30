@@ -401,9 +401,10 @@ for (const mapName of MAPS)
       for (const sg of pickSigs) {
         // (The post's middle: half its height down from its top.)
         const mid = { x: sg.top.x, y: sg.top.y - 12, z: sg.top.z };
-        await glideTo(mid, dist);
-        const [sx, sy] = await screenOf(mid);
         for (const [gx, gy] of OFFSETS) {
+          // (Framed again before each tap: a card opening can move the view, and the next tap aims where it now is.)
+          await glideTo(mid, dist);
+          const [sx, sy] = await screenOf(mid);
           // (Each tap alone: taps 300 ms and 24 px apart are a double tap, which frames the piece instead. A player's
           // taps at one signal are seconds apart.)
           await p.evaluate(() => (window.woodrail.interaction.clearSelection(), window.woodrail.hud.hideCards?.(), (window.woodrail.interaction.lastTap = null)));
