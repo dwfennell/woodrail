@@ -3281,6 +3281,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     isGame: () => mode === "game",
     saved: () => scheduleSave(),
     paid: () => scheduleSave("progress"),
+    shipLaunched: (from, after, heading) => {
+      if (mode !== "game") return -1;
+      const e = harbourTrade.welcome(game.world, progress, from, after);
+      if (!e || e.kind !== "arrive") return -1;
+      game.boats.arrive(e.depotId, e.way, e.seconds ?? BOAT_SAIL, true, e.after ?? 0, heading);
+      return e.depotId;
+    },
   });
   // Secrets on the map (Game mode): found by laying track to them, their cards, midsummer (src/ui/secret-controls.ts).
   secrets = attachSecrets({
@@ -3397,7 +3404,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const sailed = simElapsed(harbourClock, game.simSeconds);
     if (mode !== "game" || !playing || game.paused || sailed <= 0) return;
     for (const e of harbourTrade.update(game.world, progress, sailed)) {
-      if (e.kind === "arrive") game.boats.arrive(e.depotId, e.way, BOAT_SAIL, e.ship);
+      if (e.kind === "arrive") game.boats.arrive(e.depotId, e.way, e.seconds ?? BOAT_SAIL, e.ship, e.after ?? 0);
       else if (e.kind === "leave") game.boats.leave(e.depotId, e.way, BOAT_SAIL);
       else if (e.kind === "gone") game.boats.remove(e.depotId);
       else if (e.kind === "bought") {
@@ -7130,7 +7137,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   hud.setHistory(false, false);
   updateConnections(false);
 
-  (window as unknown as { woodrail: unknown }).woodrail = Object.assign(game, { airports, airships, editor: () => editor, hud, interaction, title, mode: () => mode, progress: () => progress, journal, note, audio, learn: (id: string) => ((id = RENAMED[id] ?? id), progress.learned.add(id), learned(id)), showMe: () => showGoal(), goals: () => goals, stickers: () => stickers, tips: () => tips, situations: () => situations, trayThumbnailsSaved: () => trayThumbnailsSaved, routeShown: () => routeView?.shown ?? [], routeLanes: () => routeView?.laneLength ?? 0, linesShared: () => linesCtrl.sharedLength, lines: { sheetLine: () => sheetLine, sheetEngine: () => sheetEngine, open: (id: number) => openLineSheet(id) }, chainHints, mapSettled: () => mapCtrl.settled, slots });
+  (window as unknown as { woodrail: unknown }).woodrail = Object.assign(game, { airports, airships, harbours: harbourTrade, editor: () => editor, hud, interaction, title, mode: () => mode, progress: () => progress, journal, note, audio, learn: (id: string) => ((id = RENAMED[id] ?? id), progress.learned.add(id), learned(id)), showMe: () => showGoal(), goals: () => goals, stickers: () => stickers, tips: () => tips, situations: () => situations, trayThumbnailsSaved: () => trayThumbnailsSaved, routeShown: () => routeView?.shown ?? [], routeLanes: () => routeView?.laneLength ?? 0, linesShared: () => linesCtrl.sharedLength, lines: { sheetLine: () => sheetLine, sheetEngine: () => sheetEngine, open: (id: number) => openLineSheet(id) }, chainHints, mapSettled: () => mapCtrl.settled, slots });
   // (Its code is loaded the first time it's shown.)
   const statsCard = stats.available ? lazy(async () => new (await loadStatsCard()).StatsCard(hud.root, stats, (m) => hud.toast(m)), lazyFailed) : null;
   if (statsCard) hud.addStatsItem(() => statsCard.use((c) => c.show()));

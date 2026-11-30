@@ -3,7 +3,7 @@ import type { BoatState } from "../economy";
 import { BARGE_GOODS, capacityOf, loaded, MAX_BARGES, type Fleet } from "../game/boats";
 import { depotLabel } from "../game/route-stops";
 import { SHIP_LOADS } from "../game/harbours";
-import { BUILD_LABEL, cancel as cancelOrder, isYard, order as orderBuild, progressOf, stillNeeds, tickYards, whyNotOrder, YARD_BUILDS, YARD_COSTS } from "../game/yards";
+import { berthOf, BUILD_LABEL, cancel as cancelOrder, LAUNCH_SECONDS, isYard, order as orderBuild, progressOf, stillNeeds, tickYards, whyNotOrder, YARD_BUILDS, YARD_COSTS } from "../game/yards";
 import type { YardBuild } from "../economy";
 import type { Game } from "../game/game";
 import type { Interaction } from "../game/interaction";
@@ -27,6 +27,11 @@ export interface WaterContext {
   saved: () => void;
   /** The player's coins changed: save them. */
   paid: () => void;
+  /**
+   * A cargo ship was launched, afloat at `from` once its slide is done (`after` seconds), lying along `heading`: the harbour it sails straight
+   * to for its first visit (its depot id), or −1 if none takes it (it sails off out to sea instead).
+   */
+  shipLaunched?: (from: { x: number; z: number }, after: number, heading: number) => number;
 }
 
 export interface WaterControls {
@@ -212,11 +217,13 @@ export function attachWater(ctx: WaterContext): WaterControls {
   }
 
   /** What a launched cargo ship does next, for its toast (true to the map: a harbour to call at, Cargo ships learned). */
-  function shipNext(): string {
+  function shipNext(to: number): string {
     if (!ctx.progress().learned.has("cargo-ships")) return " Learn Cargo ships and it calls at your harbours";
+    const each = `${SHIP_LOADS} loads at a town's full price`;
+    if (to !== -1) return ` Off to ${depotLabel(game, to)}: it calls at your harbours for goods, ${each}`;
     let harbour = false;
     for (const d of game.economy.allDepots()) if (d.role === "harbour") harbour = true;
-    return harbour ? ` It calls at your harbours for goods, ${SHIP_LOADS} loads at a town's full price` : " Build a harbour by the sea for it to call at";
+    return harbour ? ` It calls at your harbours for goods, ${each}` : " Build a harbour by the sea for it to call at";
   }
 
   /** "a tug and a barge", "a cargo ship". */
@@ -252,8 +259,11 @@ export function attachWater(ctx: WaterContext): WaterControls {
       }
       // The yards: goods into their hulls; a finished one slides into the water.
       for (const e of tickYards(game.world, fleet)) {
-        game.yardsView.launch(e.depotId, e.build);
-        const next = e.build === "ship" ? shipNext() : "";
+        // A cargo ship sails from the ways straight to the harbour it first calls at (or, failing one, out to sea).
+        const berth = e.build === "ship" ? berthOf(game, e.depotId) : null;
+        const to = berth && ctx.shipLaunched ? ctx.shipLaunched(berth.out, LAUNCH_SECONDS, berth.heading) : -1;
+        game.yardsView.launch(e.depotId, e.build, to === -1);
+        const next = e.build === "ship" ? shipNext(to) : "";
         hud.toast(`Launched: ${aOrAnLabel(e.build)}!${next}`, true, next ? 5200 : 3600);
         ctx.saved();
       }

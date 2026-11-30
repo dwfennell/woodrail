@@ -73,11 +73,14 @@ export class YardsView {
     this.group.clear();
   }
 
-  /** A hull just finished at a yard: it slides down into the water. */
-  launch(depotId: number, build: YardBuild): void {
+  /**
+   * A hull just finished at a yard: it slides down into the water. A cargo ship then sails off out to sea, unless
+   * `sails` is false (a harbour's boats take it on from where its slide ends: `BoatsView.arrive`'s `after`).
+   */
+  launch(depotId: number, build: YardBuild, sails = true): void {
     const root = new Group();
     this.group.add(root);
-    const l: Launch = { depotId, root, start: performance.now(), sails: build === "ship" };
+    const l: Launch = { depotId, root, start: performance.now(), sails: sails && build === "ship" };
     this.launches.push(l);
     void this.model(STAGES[build][2]).then((m) => {
       if (m) root.add(m.clone());

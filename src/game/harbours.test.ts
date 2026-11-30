@@ -163,6 +163,46 @@ describe("harbours", () => {
     expect(new HarbourTrade().describe(d.id, false, false, false, false, true)).toMatch(/Build a cargo ship at a shipyard and it calls instead/);
   });
 
+  it("a cargo ship just launched sails from its shipyard straight to the nearest harbour, and that's its first visit", () => {
+    const w = coastWorld();
+    const pose = harbourSite(w);
+    const id = w.layout.addPiece("depot-harbour", pose);
+    syncIndustries(w);
+    const d = w.economy.depotAtPiece(id)!;
+    d.piles[CARGO.planks.index] = 30;
+    const p = Progress.fresh();
+    const trade = new HarbourTrade();
+    // Where a launch leaves it: open sea some way along the coast from the harbour.
+    const g = w.landscape.grid;
+    const q = depotPoint(pose, QUAY.t, QUAY.l);
+    let from: { x: number; z: number } | null = null;
+    g.forEachCell((i, c, r) => {
+      if (from || !isWater(g.surface[i])) return;
+      const pt = { x: g.centreX(c), z: g.centreZ(r) };
+      if (Math.hypot(pt.x - q.x, pt.z - q.z) > 1200) from = pt;
+    });
+    expect(from).not.toBeNull();
+    w.economy.shipsBuilt = 1;
+    // Cargo ships not learned: no harbour takes it.
+    expect(trade.welcome(w, p, from!, 3)).toBeNull();
+    p.learned.add("cargo-ships");
+    const e = trade.welcome(w, p, from!, 3)!;
+    expect(e).toMatchObject({ kind: "arrive", depotId: d.id, ship: true, after: 3 });
+    if (e.kind !== "arrive") throw new Error("no arrival");
+    expect(e.way[0]).toEqual(from);
+    expect(e.way[e.way.length - 1]).toEqual(q);
+    expect(e.seconds).toBeGreaterThanOrEqual(BOAT_SAIL);
+    expect(trade.boatAt(d.id)?.phase).toBe("in");
+    // It ties up when it gets there and takes its 24 loads at a town's full price.
+    const log: HarbourEvent[] = [];
+    for (let t = 1; t <= 3 + (e.seconds ?? 0); t++) log.push(...trade.update(w, p));
+    const sold = log.find((x) => x.kind === "sold");
+    expect(sold).toMatchObject({ kind: "sold", ship: true, goods: { planks: SHIP_LOADS } });
+    // A second launch while it's tied up: no harbour free, so it sails off to sea (and the next comes soon).
+    w.economy.shipsBuilt = 2;
+    expect(trade.welcome(w, p, from!, 3)).toBeNull();
+  });
+
   it("a loaded map's ships aren't news: its harbours' boats keep their own wait", () => {
     const w = coastWorld();
     w.layout.addPiece("depot-harbour", harbourSite(w));

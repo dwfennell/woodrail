@@ -56,6 +56,9 @@ const FIRST_BOAT = 40;
  * the player sees what it's for while the launch is fresh, not a full `BOAT_EVERY` later.
  */
 export const SHIP_SOON = 30;
+/** A launched cargo ship's speed on its way from the shipyard to its first harbour (mm a second), and the most it takes. */
+const SHIP_SPEED = 110;
+const SHIP_TRIP_MAX = 45;
 
 /** Where a boat ties up: just past the yard's far side (depot coordinates t, l), on the water. */
 export const QUAY = { t: 108, l: 138 };
@@ -133,6 +136,53 @@ export function wayFrom(land: Landscape, q: { x: number; z: number }, seaOnly = 
       const j = g.index(c + dc, r + dr);
       if (j === -1 || from[j] !== -2 || !isWater(g.surface[j])) continue;
       from[j] = i;
+      queue.push(j);
+    }
+  }
+  return null;
+}
+
+/**
+ * The way over water from `from` to `to` (both on the water, or by it): world points, the shortest by squares of
+ * water, corners rounded; null if no water joins them. (A cargo ship launched at a shipyard sails it to the harbour
+ * it first calls at.)
+ */
+export function waterBetween(land: Landscape, from: { x: number; z: number }, to: { x: number; z: number }): { x: number; z: number }[] | null {
+  const g = land.grid;
+  const near = (p: { x: number; z: number }): number[] => {
+    const out: number[] = [];
+    const col = g.colAt(p.x);
+    const row = g.rowAt(p.z);
+    for (let dr = -1; dr <= 1; dr++)
+      for (let dc = -1; dc <= 1; dc++) {
+        const i = g.index(col + dc, row + dr);
+        if (i !== -1 && isWater(g.surface[i])) out.push(i);
+      }
+    return out;
+  };
+  const starts = near(from);
+  const ends = new Set(near(to));
+  if (starts.length === 0 || ends.size === 0) return null;
+  const prev = new Int32Array(g.cellCount).fill(-2);
+  const queue: number[] = [];
+  for (const i of starts) {
+    prev[i] = -1;
+    queue.push(i);
+  }
+  for (let k = 0; k < queue.length; k++) {
+    const i = queue[k];
+    if (ends.has(i)) {
+      const cells: number[] = [];
+      for (let j = i; j !== -1; j = prev[j]) cells.push(j);
+      cells.reverse();
+      return smooth([from, ...cells.map((j) => ({ x: g.centreX(g.colOf(j)), z: g.centreZ(g.rowOf(j)) })), to]);
+    }
+    const c = g.colOf(i);
+    const r = g.rowOf(i);
+    for (const [dc, dr] of DIRS) {
+      const j = g.index(c + dc, r + dr);
+      if (j === -1 || prev[j] !== -2 || !isWater(g.surface[j])) continue;
+      prev[j] = i;
       queue.push(j);
     }
   }
@@ -281,7 +331,15 @@ export function loadBoat(d: DepotState, loads = BOAT_LOADS, landed?: Int32Array)
 
 export type HarbourEvent =
   /** A boat sailing in or out (`ship`: a cargo ship, once Cargo ships is learned). */
-  | { kind: "arrive" | "leave"; depotId: number; way: readonly { x: number; z: number }[]; ship?: boolean }
+  | {
+      kind: "arrive" | "leave";
+      depotId: number;
+      way: readonly { x: number; z: number }[];
+      ship?: boolean;
+      /** Seconds it sails (default `BOAT_SAIL`), and seconds before it sets out (a launch: once its slide is done). */
+      seconds?: number;
+      after?: number;
+    }
   | { kind: "sold"; depotId: number; goods: Bag; coins: number; ship?: boolean }
   /**
    * A boat unloaded goods you ordered, paid for as they came off. `short`: some went back, for want of coins or of
@@ -478,6 +536,44 @@ export class HarbourTrade {
     for (const v of Object.values(goods)) n += v ?? 0;
     if (n > 0) p.counts.set("imported", (p.counts.get("imported") ?? 0) + n);
     return { kind: "bought", depotId: d.id, goods, coins, short };
+  }
+
+  /**
+   * A cargo ship just launched at a shipyard, from `from` (where its slide leaves it, on the water) after `after`
+   * seconds: it sails straight to the nearest harbour that water joins and whose boat is away, and that's the harbour's
+   * visit (its arrive event, to show; null if none takes it: no harbour, all busy, or Cargo ships not learned). Every
+   * other harbour's next ship comes soon (`SHIP_SOON`), as `update` would do.
+   */
+  welcome(world: World, p: Progress, from: { x: number; z: number }, after = 0): HarbourEvent | null {
+    if (!p.learned.has("cargo-ships") || world.economy.shipsBuilt <= 0) return null;
+    let best: { d: DepotState; way: { x: number; z: number }[]; length: number; at: string } | null = null;
+    for (const d of world.economy.allDepots()) {
+      if (d.role !== "harbour") continue;
+      const piece = world.layout.getPiece(d.pieceId);
+      if (!piece) continue;
+      const at = `${d.pieceId},${piece.pose.x},${piece.pose.z},${piece.pose.heading}`;
+      const boat = this.boats.get(d.id);
+      if (boat && (boat.phase !== "away" || boat.at !== at)) continue;
+      // (Its own way in is how it leaves: a harbour boats can't reach isn't one to sail to.)
+      if (!this.wayFor(world.landscape, d.pieceId, piece.pose)) continue;
+      const way = waterBetween(world.landscape, from, depotPoint(piece.pose, QUAY.t, QUAY.l));
+      if (!way) continue;
+      let length = 0;
+      for (let k = 1; k < way.length; k++) length += Math.hypot(way[k].x - way[k - 1].x, way[k].z - way[k - 1].z);
+      if (!best || length < best.length) best = { d, way, length, at };
+    }
+    // The others: soon, not a full wait (and `update` mustn't do it again).
+    for (const b of this.boats.values()) {
+      if (b.phase === "away") b.left = Math.min(b.left, SHIP_SOON);
+      else b.soon = true;
+    }
+    this.shipsSeen = world.economy.shipsBuilt;
+    if (!best) return null;
+    const piece = world.layout.getPiece(best.d.pieceId)!;
+    const seconds = Math.min(SHIP_TRIP_MAX, Math.max(BOAT_SAIL, Math.round(best.length / SHIP_SPEED)));
+    // It ties up when it gets there, and leaves by the harbour's own way out to sea.
+    this.boats.set(best.d.id, { phase: "in", left: after + seconds, way: this.wayFor(world.landscape, best.d.pieceId, piece.pose), at: best.at });
+    return { kind: "arrive", depotId: best.d.id, way: best.way, ship: true, seconds, after };
   }
 
   /** Where this harbour's boat is (away, coming in, tied up, leaving) and the seconds left at that; null if none yet. */

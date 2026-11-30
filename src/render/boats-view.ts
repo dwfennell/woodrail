@@ -10,6 +10,8 @@ const SHIP_ASSET = "water-cargo-ship";
 export const FLOAT_Y = 0.6;
 /** Room round a boat's middle for the whole of it (and its shadow) when asking if it's in view. */
 const BOAT_REACH = 120;
+/** Seconds a launched ship takes to turn from broadside to its way as it sets out. */
+const LATE_TURN = 3;
 /** A boat's length (mm), for the ambient rule: one drawn smaller than `AMBIENT_MIN_PX.boat` sails on unseen. */
 const BOAT_SIZE = 100;
 
@@ -26,6 +28,10 @@ interface Sailing {
   done: () => void;
   /** Was it in view at the last frame (so its leaving the view is drawn too)? */
   seen: boolean;
+  /** Set out late (`arrive`'s `after`): hidden till it starts, then turning from broadside (a launched ship). */
+  late: boolean;
+  /** How far round from its way it starts (radians, `late` only). */
+  turn: number;
 }
 
 const frustum = new Frustum();
@@ -55,8 +61,12 @@ export class BoatsView {
     this.group.name = "boats";
   }
 
-  /** A boat sails in to depot `depotId`'s quay along `way` (`seconds` long), and stays there. */
-  arrive(depotId: number, way: readonly Point[], seconds: number, ship = false): void {
+  /**
+   * A boat sails in to depot `depotId`'s quay along `way` (`seconds` long), and stays there. `after`: it sets out that
+   * many seconds from now, unseen till then (a cargo ship launched at a shipyard: once its slide down the ways is done,
+   * from where the slide left it), turning from broadside to its way as it gets going.
+   */
+  arrive(depotId: number, way: readonly Point[], seconds: number, ship = false, after = 0, fromHeading?: number): void {
     this.remove(depotId);
     if (way.length < 2) return;
     const token = ++this.token;
@@ -68,7 +78,7 @@ export class BoatsView {
       if (!boat) return;
       this.docked.set(depotId, boat);
       this.group.add(boat);
-      this.sail(boat, way, seconds, false, () => this.invalidate());
+      this.sail(boat, way, seconds, false, () => this.invalidate(), after, fromHeading);
     });
   }
 
@@ -121,10 +131,22 @@ export class BoatsView {
     let draw = false;
     for (let i = this.sailing.length - 1; i >= 0; i--) {
       const s = this.sailing[i];
+      if (now < s.start) continue;
+      if (!s.boat.visible) {
+        s.boat.visible = true;
+        this.invalidate();
+      }
       const t = Math.min(s.seconds, (now - s.start) / 1000);
       const u = t / s.seconds;
-      // Ease in when arriving (slowing to the quay), out when leaving (getting going).
-      place(s, s.leaving ? u * u : 1 - (1 - u) * (1 - u));
+      // Ease in when arriving (slowing to the quay), out when leaving (getting going). A launched ship gets going
+      // first (eased in and out), turning from broadside over its first seconds.
+      place(s, s.leaving ? u * u : s.late ? u * u * (3 - 2 * u) : 1 - (1 - u) * (1 - u));
+      if (s.late && t < LATE_TURN) {
+        const f = t / LATE_TURN;
+        const e = f * f * (3 - 2 * f);
+        // From broadside (a quarter turn off its way, the shorter side) to along it.
+        s.boat.rotation.y += (1 - e) * s.turn;
+      }
       sphere.center.copy(s.boat.position);
       sphere.radius = BOAT_REACH;
       const seen = frustum.intersectsSphere(sphere) && (!eye || eye.pixels(sphere.center.x, sphere.center.y, sphere.center.z, BOAT_SIZE) >= AMBIENT_MIN_PX.boat);
@@ -139,14 +161,24 @@ export class BoatsView {
     return draw;
   }
 
-  private sail(boat: Object3D, way: readonly Point[], seconds: number, leaving: boolean, done: () => void): void {
+  private sail(boat: Object3D, way: readonly Point[], seconds: number, leaving: boolean, done: () => void, after = 0, fromHeading?: number): void {
     // Distances along the way, to move at an even speed.
     const at: number[] = [0];
     for (let k = 1; k < way.length; k++) at.push(at[k - 1] + Math.hypot(way[k].x - way[k - 1].x, way[k].z - way[k - 1].z));
     // By the clock, not by frames: a slow device's frames (whose steps the game caps) don't leave the boat behind
     // its harbour's timetable.
-    const s: Sailing = { boat, way, at, seconds, leaving, start: performance.now(), done, seen: true };
+    const late = after > 0;
+    const s: Sailing = { boat, way, at, seconds, leaving, start: performance.now() + after * 1000, done, seen: true, late, turn: 0 };
     place(s, 0);
+    if (late) {
+      boat.visible = false;
+      // (A hull slides off its ways sideways, along its yard's line, `fromHeading`: it turns from there to its way.)
+      if (fromHeading !== undefined) {
+        let d = -fromHeading - boat.rotation.y;
+        d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI;
+        s.turn = d;
+      }
+    }
     this.sailing.push(s);
     this.invalidate();
   }
