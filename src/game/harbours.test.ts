@@ -7,6 +7,7 @@ import { siteWhy } from "./industries";
 import { forgetGluts, GLUT_FLOOR, GLUT_FORGET, GLUT_MAX, glutShare, BOAT_DOCKED, BOAT_EVERY, BOAT_LOADS, BOAT_SAIL, boatPays, LIGHTHOUSE_ASSET, SHIP_LOADS, SHIP_SOON, buyPrice, depotPoint, goodsForSale, HarbourTrade, importCap, lighthouseWords, shipCalls, loadBoat, QUAY, waterWay, type HarbourEvent } from "./harbours";
 import { Progress } from "./progress";
 import { berthFor, SHIP_HULL } from "./berth";
+import { harbourMoor, TUG_HULL } from "./boats";
 import { buildStarterWorld, syncIndustries } from "./world";
 import { coastWorld, harbourSite } from "./harbours-testing";
 import { placeName as placeNameOf } from "./route-stops";
@@ -197,6 +198,16 @@ describe("harbours", () => {
     const berth = berthFor(w.landscape, w.layout, pose, SHIP_HULL)!;
     expect(e.way[e.way.length - 1]).toEqual({ x: berth.x, z: berth.z });
     expect(e.way[e.way.length - 2]).toEqual(berth.approach);
+    // Clear of a tug moored at the harbour (`harbourMoor`, along the quay past the approach): in from seaward.
+    const tug = harbourMoor(w.landscape, w.layout, pose);
+    const tc = depotPoint(pose, tug.t, tug.l);
+    let near = Number.POSITIVE_INFINITY;
+    for (let k = 1; k < e.way.length; k++) {
+      const a = e.way[k - 1];
+      const b = e.way[k];
+      for (let f = 0; f <= 1; f += 0.05) near = Math.min(near, Math.hypot(a.x + (b.x - a.x) * f - tc.x, a.z + (b.z - a.z) * f - tc.z));
+    }
+    expect(near).toBeGreaterThan((SHIP_HULL.beam + TUG_HULL.beam) / 2);
     expect(e.seconds).toBeGreaterThanOrEqual(BOAT_SAIL);
     expect(trade.boatAt(d.id)?.phase).toBe("in");
     // It ties up when it gets there and takes its 24 loads at a town's full price.

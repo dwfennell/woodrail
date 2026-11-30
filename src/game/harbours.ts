@@ -60,6 +60,14 @@ export const SHIP_SOON = 30;
 /** A launched cargo ship's speed on its way from the shipyard to its first harbour (mm a second), and the most it takes. */
 const SHIP_SPEED = 110;
 const SHIP_TRIP_MAX = 45;
+/** How far out from a berth's approach (mm, across the quay) a launched ship comes in from: clear of tugs moored along the quay. */
+const SHIP_OFFING = 200;
+
+/** Is there water at a point? */
+function wetAt(land: Landscape, p: { x: number; z: number }): boolean {
+  const i = land.grid.cellAtWorld(p.x, p.z);
+  return i !== -1 && isWater(land.grid.surface[i]);
+}
 
 /** Where a boat ties up: just past the yard's far side (depot coordinates t, l), on the water. */
 export const QUAY = { t: 108, l: 138 };
@@ -691,10 +699,14 @@ export class HarbourTrade {
       const ways = harbourWays(world.landscape, world.layout, piece.pose, SHIP_HULL);
       if (!ways) continue;
       const b = ways.berth;
-      const to = b ? b.approach : depotPoint(piece.pose, QUAY.t, QUAY.l);
+      // (To the berth's approach from seaward, out across the quay: not along the quay's face, where a tug may lie
+      // moored past the approach, `harbourMoor`; then in to the berth along the quay, as the harbour's own ships do.)
+      const off = b ? { x: b.approach.x - Math.sin(piece.pose.heading) * SHIP_OFFING, z: b.approach.z + Math.cos(piece.pose.heading) * SHIP_OFFING } : null;
+      const offOk = !!off && wetAt(world.landscape, off);
+      const to = b ? (offOk ? off! : b.approach) : depotPoint(piece.pose, QUAY.t, QUAY.l);
       const there = waterBetween(world.landscape, from, to);
       if (!there) continue;
-      const way = b ? [...there, { x: b.x, z: b.z }] : there;
+      const way = b ? [...there, ...(offOk ? [b.approach] : []), { x: b.x, z: b.z }] : there;
       let length = 0;
       for (let k = 1; k < way.length; k++) length += Math.hypot(way[k].x - way[k - 1].x, way[k].z - way[k - 1].z);
       if (!best || length < best.length) best = { d, way, out: ways.out, length, at };
