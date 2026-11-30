@@ -48,10 +48,10 @@ const BOX: Record<string, readonly [number, number, number, number]> = {
   "bldg-ice-cream-kiosk": [-20, 20, -20, 20],
   "bldg-fire-station": [-33, 37.6, -25, 24],
   "bldg-police-station": [-30.5, 42.2, -25, 25],
-  "bldg-town-hall": [-35, 39, -40, 40],
+  "bldg-town-hall": [-36, 39, -41, 41],
   "bldg-hospital": [-60, 40, -40, 40],
   // Places and treats (game/places.ts): what a town builds from its card.
-  "bldg-station-clock": [-10.6, 10.6, -6.8, 6.7],
+  "bldg-station-clock": [-10.6, 10.6, -8.2, 8.2],
   "bldg-castle-gate": [-54, 54, -66, 66],
   "bldg-lighthouse": [-26, 31, -26, 26],
   "scene-bandstand": [-39.5, 43, -39.5, 39.5],

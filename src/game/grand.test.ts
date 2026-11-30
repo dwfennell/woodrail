@@ -703,6 +703,21 @@ describe("Grand Central", () => {
     for (const k of GRAND_CENTRAL_KITS) expect(w.layout.canRetype(id, k), k).toBe(true);
   });
 
+  it("its card says what to do next: place it from the tray, then put it on a line (a user couldn't find it, 2026-11-30)", () => {
+    const { w, p, town } = central();
+    const next = () => grandRow(w, p, town, statusOf(w, town.id).level).find((t) => t.id === "central")!.next;
+    // Given, not placed: where it is in the tray (its words: Industries tab, Stations), and by whose line.
+    expect(next()).toBe(`Place Grand Central by ${town.name}'s line: it's in the tray, Industries tab, Stations`);
+    expect(next()).not.toMatch(/toy box/);
+    // Placed, on no line: put it on one.
+    const id = place(w, town);
+    expect(next()).toMatch(/^Put Grand Central on a line/);
+    // On a line: nothing more than the card's usual note (goods by train).
+    const d = w.economy.depotAtPiece(id)!;
+    w.economy.lines.set(1, { id: 1, name: "Red line", colour: 0, stops: [{ depotId: d.id, action: "auto" }] } as never);
+    expect(next()).toBeUndefined();
+  });
+
   it("goods by train for its first two stages, then riders carried through its city; its kit moved on stage by stage", () => {
     const { w, life, p, town } = central();
     const id = place(w, town);

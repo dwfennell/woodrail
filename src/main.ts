@@ -45,7 +45,7 @@ import { firstFoodNews } from "./game/food-text";
 import { cardView, deliveredAll, deliveredSoFar, describeThings, firstLoadsNews, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, learnGift, offerOnGrowth, payDelivery, redrawOldOffers, takeCard } from "./game/rewards";
 import { atSchool, landmarkOf, schoolTakesFor, schoolHowTo, landmarksAt, placedSchools, researchSpeed, schoolGrade, schoolGradesKey } from "./game/landmarks";
 import { GrowthSheet, sheetTitle } from "./ui/growth-sheet";
-import { Progress } from "./game/progress";
+import { inUse, Progress } from "./game/progress";
 import { costOf, craftNow, craftShort, Crafting, keepsForOrder, lacking, madeText, makeNote, orderPlanks, owedText, shopOwes, shopOwing, shopSpare, takeFromWorkshops, uncraft, workshops, workshopStock, yardKeeps } from "./game/crafting";
 import { pieceStock as supplyOf, pieceUnlearned as unlearnedOf } from "./game/supply";
 import { swapRefusal, SWAP_WHY } from "./game/swap-engine";
@@ -130,7 +130,8 @@ import { loadCached, saveCached } from "./render/piece-cache";
 import { forgetTextureCache, texturesMade } from "./render/textures";
 import { onPiecesBuilt, TrackView } from "./render/track-view";
 import { connectorRef, createWorldConnector, getPieceDef, ignores, isLift, kitOf, pathLength, pieceOfRef, PIECE_TYPES, type Ignore, type Layout, type PieceTypeId, type Pose } from "./track";
-import { flipCursor, type CarLook, type Cursor } from "./sim";
+import { flipCursor, trainKey, type CarLook, type Cursor } from "./sim";
+import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
 import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
@@ -230,6 +231,34 @@ let reports: Reporter | null = null;
 
 function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<typeof initialWorld>, cloudNotes: CloudNotes): void {
   const game = new Game(canvas, opening.world);
+
+  // A train's or boat's History sheet (ui/history-sheet.ts, spec 2026-11-28-delivery-history.md): its log, by the card's
+  // History. Drawn again only when its log changes or a minute turns (the "ago"s); its code loaded the first time.
+  /** The log a History sheet's subject reads ("train:<engine car id>": its train's, by `trainKey`; "boat:<id>"). */
+  const historyLogOf = (subject: string) => {
+    const [kind, idText] = subject.split(":");
+    const id = Number(idText);
+    if (kind === "boat") return game.economy.boats.has(id) ? { log: game.economy.history.boats.get(id), name: game.economy.boats.get(id)!.name } : null;
+    const found = game.sim.findCar(id);
+    return found ? { log: game.economy.history.trains.get(trainKey(found.train)), name: game.sim.nameOf(id) || "This train" } : null;
+  };
+  const historySheet = lazy(async () => new (await import("./ui/history-sheet")).HistorySheet({
+    keyOf: (subject) => {
+      // (Its boat or engine gone: the sheet closes.)
+      const boat = subject.startsWith("boat:");
+      if (boat ? !game.economy.boats.has(Number(subject.slice(5))) : !game.sim.findCar(Number(subject.slice(6)))) return -1;
+      return game.economy.history.version * 1000 + (Math.floor(game.simSeconds / 30) % 1000);
+    },
+    view: (subject) => {
+      const s = historyLogOf(subject)!;
+      const names = routeStops(game.world);
+      const nameOf = (id: number) => names.find((st) => st.depotId === id)?.name ?? lostStopName(game.world, id);
+      const what = subject.startsWith("boat:") ? "the docks it called at lately, newest first. Tap one to see it." : "the stops it called at lately, newest first. Tap one to see it.";
+      return { name: s.name, what, view: historyView(s.log, game.simSeconds, nameOf) };
+    },
+    frame: (depotId) => showPlace(depotId),
+  }), lazyFailed);
+
   // With drawn-only geometry freed after upload (gpu-only.ts), a lost context can't be rebuilt in place: reload instead.
   game.restoreInPlace = !gpuOnlyEnabled();
   // Dev builds (the dev server, or `?dev`): the train invariants checked as the game runs, a red badge when one breaks
@@ -471,6 +500,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         const why = swapRefusal(game.world, id, null, engineCard.swapRules());
         if (why) return hud.toast(SWAP_WHY[why] || "Can't swap this engine now", false, 2500);
         engineCard.engineSheet.use((s) => s.show(id));
+      },
+      history: () => {
+        const id = interaction.openEngineCarId;
+        if (id !== -1) historySheet.use((s) => s.show(`train:${id}`));
       },
       continueOn: () => engineCard.continueTrain(),
       leaveNow: () => engineCard.leaveNow(),
@@ -1297,6 +1330,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     grand?.clearSiting();
     game.setWorld(world);
     water?.reset();
+    // (A History sheet was the old map's train's or boat's.)
+    historySheet.now?.close();
     shownDelivered = new Map();
     announced = new Set();
     updateConnections(false);
@@ -2132,7 +2167,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     grandGoods: () => grand.advance(),
     received: (town, kind, n, before) => {
       const firstFlour = !progress.firstFlour;
-      payDelivery(progress, kind, n, before, deliveredSoFar(game, kind) - n, town);
+      // (Its coins shared out among the trains' drops there they're for: their history, src/economy/history.ts.)
+      game.economy.history.paid(town.id, kind, n, payDelivery(progress, kind, n, before, deliveredSoFar(game, kind) - n, town));
       hud.setCoins(progress.coins);
       // The game's very first goods: the first loads of each pay double, said once (game/rewards.ts).
       const loads = firstLoadsNews(deliveredAll(game) - n, town.name);
@@ -2629,7 +2665,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     let n = Infinity;
     for (const [id, k] of needs) n = Math.min(n, Math.floor(progress.available(game.world, id) / k));
     // What the current goal asks to place, while none is on the map (the school for "Place a school by a town").
-    const attention = n > 0 && "type" in item && item.type === trayRing(goals.current(), game.world);
+    // And a gift kit given and not on the map yet (Grand Central's, the Royal shed: a user couldn't find Grand Central's,
+    // 2026-11-30): ringed till it's placed.
+    const attention = n > 0 && "type" in item && (item.type === trayRing(goals.current(), game.world) || [...needs.keys()].some((id) => isGift(id) && inUse(game.world, id) === 0));
     // None left, but a workshop to make more: what one costs (taken from its yard on the spot).
     if (n === 0 && workshops(game.world).length > 0) {
       const lack = lacking(game.world, progress, needs);
@@ -3287,6 +3325,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     isGame: () => mode === "game",
     saved: () => scheduleSave(),
     paid: () => scheduleSave("progress"),
+    history: (boatId) => historySheet.use((s) => s.show(`boat:${boatId}`)),
   });
   // Secrets on the map (Game mode): found by laying track to them, their cards, midsummer (src/ui/secret-controls.ts).
   secrets = attachSecrets({
@@ -5356,7 +5395,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function tickRoyal(seconds: number): void {
     if (!game.economy.royalShed && earned(game.world, "royal-train") && grantOld(game.world, progress, true)) {
       hud.refreshTrayBadges();
-      hud.toast("👑 The Royal Train has a shed now: it's in your toy box (Industries tab, Stations)", true, 6000);
+      hud.toast("👑 The Royal Train has a shed now: it's in the tray, Industries tab, Stations. Tap to see it", true, 6000, () => hud.openTray("industries", "Stations"));
+      hud.trayLearned();
       scheduleSave();
       scheduleSave("progress");
     }
@@ -6757,6 +6797,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (e.key === "Escape" && mapCtrl.open) mapCtrl.close(true, true);
     if (e.key === "Escape" && board.open) setBoardOpen(false);
     if (e.key === "Escape" && engineCard.engineSheet.now?.open) engineCard.engineSheet.now.close();
+    if (e.key === "Escape" && historySheet.now?.open) historySheet.now.close();
     // (A line sheet with no train's card under it: Esc closes it, as it closes a card. A train's planning ends as its
     // card closes.)
     if (e.key === "Escape" && planning && sheetEngine === -1) setPlanning(false);
@@ -6994,6 +7035,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   game.onCameraMoved = () => hud.coach.cameraMoved();
   game.onFrame = (dt) => {
     devChecks?.frame();
+    // (An open History sheet: drawn again only when its key changes.)
+    historySheet.now?.refresh();
     interaction.refreshDepotCard();
     showSchoolYard();
     // The Turn arrow shows the next piece's or model's way as seen now, so it turns with the camera.
