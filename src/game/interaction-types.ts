@@ -17,6 +17,7 @@ import type { EraseRefusal } from "./erase";
 import type { SiteMove } from "./grand";
 import type { PointerMotion } from "./place-facing";
 import type { RoadDrag } from "./road-hand";
+import type { Aim as SignalAim } from "./signal-hand";
 import type { TownLot, TownMoveBlock } from "./town-moves";
 import { progressOf } from "./yards";
 
@@ -189,13 +190,19 @@ export type Mode =
    * the joint end it would go on (−1: none), facing `dir` along the track under the finger (+1: that path's way; 0:
    * not known yet), `fx`/`fz` where the finger last was on the ground.
    */
-  | { kind: "drag-signal"; pointerId: number; ghost: Group; target: number; dir: -1 | 0 | 1; fx: number; fz: number; overTray: boolean; moving: number; oneWay: boolean }
+  /**
+   * A signal in the hand (`SignalHand.updateDrag`): the joint end it goes on (`target`, −1: none; `both`: a pair or a set)
+   * or why not (`why`); a deliberate stroke's way along the track (`sx`, `sz`: plan, NaN none; `acc` the stroke so far,
+   * mm), the last ground point (`fx`, `fz`), R's `flip`; the point aimed at on screen (`lx`, `ly`: lifted on touch) and
+   * the ghost's key (shown again only on a change).
+   */
+  | { kind: "drag-signal"; pointerId: number; ghost: Group; target: number; both: boolean; why: string | null; sx: number; sz: number; acc: number; fx: number; fz: number; flip: boolean; lx: number; ly: number; overTray: boolean; moving: number; oneWay: boolean; key: string }
   /**
    * The Signal tool, a drag along the track (signals spec §4): a signal at each joint passed, a train's length or more
    * apart (`gap`), facing the way the finger goes (`ats`, each with its ghost). Let go: all put down, one undo step. A
    * press that hardly moves is a tap (one, on the nearest joint).
    */
-  | { kind: "signal-run"; pointerId: number; x: number; y: number; moved: boolean; ats: number[]; ghosts: Group[]; gap: number; fx: number; fz: number; oneWay: boolean }
+  | { kind: "signal-run"; pointerId: number; x: number; y: number; moved: boolean; ats: number[]; ghosts: Group[]; gap: number; fx: number; fz: number; oneWay: boolean; aim: SignalAim | null }
   /** `add`: Shift was held (a tap picks the piece, along with any already picked). */
   | {
       kind: "press";

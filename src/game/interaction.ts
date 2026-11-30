@@ -36,7 +36,7 @@ import { checkYard, flipHint, footprintInYards, hasFootprint, propPhrase, townMe
 import { RoadHand, type RoadDrag, type RoadTill } from "./road-hand";
 import { DrawHand } from "./draw-hand";
 import { EraseHand } from "./erase-hand";
-import { SignalHand } from "./signal-hand";
+import { SIGNAL_ON_PX, SignalHand } from "./signal-hand";
 import { PropHand } from "./prop-hand";
 import { TrainHand } from "./train-hand";
 import { branchesOff } from "./draw-junctions";
@@ -656,6 +656,7 @@ export class Interaction {
   arm(item: TrayItem | null): void {
     if (this.signals.signalReady) {
       this.signals.signalReady = false;
+      this.signals.hideHover();
       if (!item) this.onArmed?.(null);
     }
     // Taking something from the tray puts the eraser down.
@@ -1361,9 +1362,12 @@ export class Interaction {
     // The Signal tool: on the track, a drag along it puts signals down (`signal-run`); off it, a tap still says where
     // to tap, and a drag pans.
     if (this.signals.signalReady && this.touches.size <= 1) {
-      if (this.signals.onTrackAt(e.clientX, e.clientY)) {
+      // (On the track, or near enough a joint or a signal for a tap to do something: its preview shown as the finger goes
+      // down, and a tap lands just there. Else a drag pans.)
+      const aim = this.signals.pressAt(e.clientX, e.clientY);
+      if (aim || this.signals.onTrackAt(e.clientX, e.clientY)) {
         this.game.controls.enabled = false;
-        this.mode = { kind: "signal-run", pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false, ats: [], ghosts: [], gap: this.signals.trainGap(), fx: NaN, fz: NaN, oneWay: this.signals.signalOneWay };
+        this.mode = { kind: "signal-run", pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false, ats: [], ghosts: [], gap: this.signals.trainGap(), fx: NaN, fz: NaN, oneWay: this.signals.signalOneWay, aim };
         return;
       }
       this.floorDown = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, signal: true };
@@ -1537,6 +1541,13 @@ export class Interaction {
     }
     const m = this.mode;
     if (m.kind === "idle" && this.landCursor && e.pointerType === "mouse" && e.target === this.game.canvas) this.showSquare(this.squareAt(e.clientX, e.clientY));
+    // Nothing in hand, the mouse over a signal: it's lit (a click opens it).
+    if (m.kind === "idle" && e.pointerType === "mouse" && !this.floorDown && !this.signals.signalReady && !this.carrying && !this.roadReady) this.signals.hoverMark(e.clientX, e.target === this.game.canvas ? e.clientY : null);
+    // With the Signal tool, its preview follows the mouse: where a click puts a signal, and which way it faces.
+    if (m.kind === "idle" && this.signals.signalReady && e.pointerType === "mouse" && !this.floorDown) {
+      if (e.target !== this.game.canvas || this.hud.isOverTray(e.clientX, e.clientY)) this.signals.hideHover();
+      else this.signals.hover(e.clientX, e.clientY);
+    }
     // A ready road's outline follows the mouse (not while the camera's being dragged).
     if (m.kind === "idle" && this.roadReady && e.pointerType === "mouse" && !this.floorDown) {
       const off = e.target !== this.game.canvas || this.hud.isOverTray(e.clientX, e.clientY);
@@ -4595,6 +4606,8 @@ export class Interaction {
     } else if (mod && e.key.toLowerCase() === "y") {
       e.preventDefault();
       this.redo();
+    } else if ((e.key === "r" || e.key === "R") && this.signals.flipHeld(this.mode.kind === "drag-signal" ? this.mode : null)) {
+      // (A one-way signal in the hand, or the One way tool's next: turned to face the other way.)
     } else if (e.key === "r" || e.key === "R") this.rotateSelected(e.shiftKey);
     else if (e.key === "f" || e.key === "F") this.flipSelected();
     else if (e.key === "Delete" || e.key === "Backspace") this.deleteSelected();
@@ -4766,10 +4779,11 @@ export class Interaction {
       const place = this.placeNear(x, y, touch ? PLACE_SLACK_PX : PLACE_SLACK_PX / 2);
       if (place !== -1) return { kind: "piece", pieceId: place };
     }
-    // A signal's post, over the track or the ground (not over a train or a model: those win).
-    if (!this.onPickPlace && (!exact || exact.kind === "piece") && this.game.layout.signalCount > 0) {
-      const mark = this.signals.markAt(x, y, touch);
-      if (mark !== -1) return { kind: "signal", markId: mark };
+    // A signal's post, within a fingertip of it over the track, a road or the ground; nearer, over a prop or a lever too
+    // (a train still wins: the user, "selecting them is also very difficult").
+    if (!this.onPickPlace && this.game.layout.signalCount > 0 && exact?.kind !== "car") {
+      const mark = this.signals.markNear(x, y, touch);
+      if (mark.id !== -1 && (!exact || exact.kind === "piece" || exact.kind === "road" || mark.d <= SIGNAL_ON_PX)) return { kind: "signal", markId: mark.id };
     }
     if (!touch) return this.deckOverTrain(exact, exact);
     const under: TapUnder = exact ? (exact.kind === "depot" && exact.footprint ? "station" : (exact.kind as TapUnder)) : null;

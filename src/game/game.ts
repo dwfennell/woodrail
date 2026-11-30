@@ -91,6 +91,7 @@ import { TouchCamera } from "./touch-camera";
 import { setGpuOnlyEnabled } from "../render/gpu-only";
 import { liveryOf } from "./paint-shop";
 import { hasLandForSale, landForSale, plotsAround, prepareLandForSale, summitPoint, unlockPlot, type World } from "./world";
+import { TrafficLog } from "./traffic";
 
 /** The station house clock's hands' key in `ClockView` (a map part's, not a prop's). */
 const STATION_CLOCK_HANDS = "map:station-clock";
@@ -293,6 +294,8 @@ export class Game {
   /** A prop being moved by hand: not drawn where it stood. */
   private hiddenProp = -1;
   paused = false;
+  /** Which way trains run over each joint (`TrafficLog`): a one-way signal put down faces that way. */
+  readonly traffic = new TrafficLog();
   /**
    * How fast the railway runs (Game mode's time control: src/game/time-scale.ts): the sim takes this many times the
    * steps a frame. `onTooSlow`: the sim fell behind at more than 1× (a slow phone): main goes a speed slower.
@@ -1391,6 +1394,8 @@ export class Game {
         steps++;
       }
       if (steps === cap) this.accumulator = 0;
+      // (Which way trains cross each joint, for a one-way signal's first facing: a look at each train's axles.)
+      if (steps > 0) this.traffic.observe(this.sim, this.layout);
       // At more than 1×, a phone whose sim keeps falling behind goes slower (said by main).
       if (this.timeScale > 1 && this.slowWatch.record(steps === cap, performance.now() - t0)) this.onTooSlow?.();
       else if (this.timeScale === 1) this.slowWatch.reset();

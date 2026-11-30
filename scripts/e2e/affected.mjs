@@ -358,7 +358,7 @@ export const RULES = [
   // with its tip, Leave line, Decouple, Swap engine and Paint, as the suites that tap them do.)
   ["src/game/lines-view-controller.ts", ["route-insert", "train-off-line", "destinations"]],
   ["src/game/engine-card-controller.ts", ["feature-tips", "train-off-line", "situation-yard"]],
-  [["src/game/signal-place.ts", "src/game/signal-hand.ts"], ["signals"]],
+  [["src/game/signal-place.ts", "src/game/signal-hand.ts", "src/game/traffic.ts"], ["signals"]],
   // The breakdown crane (claude/tank-crane): its system, words and model.
   [["src/economy/breakdown.ts", "src/game/crane-text.ts", "src/catalogue/assets/breakdown-crane.ts", "src/game/engine-status.ts"], ["crane"]],
   // Where a train in the way is "by" on its card (QA 2026-11-05 #2).
