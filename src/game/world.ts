@@ -1,7 +1,11 @@
 import {
   addPlotSecret,
   addStartSecret,
+  placeSecret,
   planSecrets,
+  planSummit,
+  frameOf,
+  frameToWorld,
   ringOf,
   type SecretPlan,
   addTrackPoints,
@@ -221,7 +225,8 @@ export function syncIndustries(world: World, halts = false): boolean {
       continue;
     }
     // An industry's piece, or a kit piece that's a cargo stop (Sandbox's loaders and unloaders: in Game mode, `halts`,
-    // they're looks only, with no endless heap).
+    // they're no stop and no endless heap, but yard machines that speed the crane of a yard they're joined to:
+    // src/economy/yard-machines.ts).
     // (Water transport's kits, a landing and a ferry slip, are Game mode's own depots: kept there too.)
     const kitRole = kitOf(type)?.depot;
     const role = INDUSTRY_ROLE[type] ?? (kitRole && (!halts || kitRole === "landing" || kitRole === "slip" || kitRole === "boatyard" || kitRole === "shipyard") ? kitRole : undefined);
@@ -521,6 +526,9 @@ export function startLand(seed: number, starter = false, coast = true, hills: Hi
   addStartSites(land);
   // The map's secrets: where they'll go (saved with it), and the start's one if it has one.
   land.secretPlan = planSecrets(seed, land.coast ?? null);
+  // (And the summit's peak, the game arc's first wonder: on land for sale beside the start, in view from the start.)
+  const top = summitPlan(seed, land.coast ?? null, hills, water, land.secretPlan);
+  if (top) land.secretPlan.push(top);
   land.secrets = [];
   addStartSecret(land, land.secretPlan, { keepOff: starterKeepOff(land) });
   return land;
@@ -615,12 +623,47 @@ const forSale = new WeakMap<Landscape, Map<number, { part: Landscape; extras: bo
 /** A plot's land as `generatePlot` makes it, then with the map's extras (`addPlotExtras`): towns and old sites. */
 export function plotLand(seed: number, px: number, pz: number, coast: Landscape["coast"], hills?: Hilliness, water?: Water): Landscape {
   const part = generatePlot(seed, px, pz, coast ?? null, hills, water);
-  addPlotExtras(part, px, pz);
-  // (Its secret, if the plan puts one here: as a first choice, as an alternate only if the plot before it had no room.)
   const plan = planSecrets(seed, coast ?? null);
+  const top = summitPlan(seed, coast ?? null, hills, water, plan);
+  if (top) plan.push(top);
+  if (!summitPlot(plan, px, pz)) addPlotExtras(part, px, pz);
+  // (Its secret, if the plan puts one here: as a first choice, as an alternate only if the plot before it had no room.)
   addPlotSecret(part, plan, px, pz, (p) => p.px !== px || p.pz !== pz ? (ringOf(p.px, p.pz) > 0 && !!plotLand(seed, p.px, p.pz, coast, hills, water).secrets?.some((s) => s.kind === p.kind)) : false);
   return part;
 }
+
+/** `summitPlan`'s answers for new maps (no `skip`), by seed, coast, hills and water: worked out once a map. */
+const summits = new Map<string, SecretPlan | null>();
+
+/**
+ * Where a map's summit goes (`planSummit`): the first plot beside the start (else further out) whose land, made as it will
+ * be for sale (without the map's extras: `summitPlot`), has room for the peak. A few plots' land made at most, about
+ * 15 ms each on a desktop; kept by its inputs for a new map's (`skip` unset), as plots' scenery asks it often.
+ */
+export function summitPlan(seed: number, coast: Landscape["coast"], hills: Hilliness | undefined, water: Water | undefined, plan: readonly SecretPlan[], skip?: (px: number, pz: number) => boolean): SecretPlan | null {
+  const key = skip ? null : `${seed}:${JSON.stringify(coast ?? null)}:${hills ?? ""}:${water ?? ""}`;
+  if (key !== null && summits.has(key)) return summits.get(key)!;
+  const top = planSummit(seed, coast ?? null, plan, (px, pz) => !!placeSecret(generatePlot(seed, px, pz, coast ?? null, hills, water), { px0: px, pz0: pz, w: 1, h: 1 }, "summit", { px, pz }), skip);
+  if (key !== null) summits.set(key, top);
+  return top;
+}
+
+/**
+ * Where the summit's site stands (its middle), when it's on the map's land or on land for sale already made (the
+ * land around, in view): the camera may look that far past the land's edge (`Game.fitBounds`). Null otherwise.
+ */
+export function summitPoint(land: Landscape): { x: number; z: number } | null {
+  const site = (land.secrets ?? []).find((s) => s.kind === "summit");
+  if (site) return frameToWorld(frameOf(site.piece), 0, 0);
+  const plan = land.secretPlan?.find((p) => p.kind === "summit" && !p.alt);
+  // (Only once its land for sale is made: the land around is made a slice at a time, `Game.prepareAround`.)
+  if (!plan || !hasLandForSale(land, plan.px, plan.pz)) return null;
+  const far = landForSale(land, plan.px, plan.pz).secrets?.find((s) => s.kind === "summit");
+  return far ? frameToWorld(frameOf(far.piece), 0, 0) : null;
+}
+
+/** Is this plot the summit's first choice (the game arc's peak, `planSummit`)? Its land gets none of the extras. */
+export const summitPlot = (plan: readonly SecretPlan[], px: number, pz: number): boolean => plan.some((p) => p.kind === "summit" && !p.alt && p.px === px && p.pz === pz);
 
 /** The land a plot would bring (generated on first ask, then kept). */
 export function landForSale(land: Landscape, px: number, pz: number): Landscape {
@@ -642,7 +685,8 @@ export function prepareLandForSale(land: Landscape, px: number, pz: number): boo
     return true;
   }
   if (!have.extras) {
-    addPlotExtras(have.part, px, pz, !land.siteless);
+    // (The summit's plot has none of the map's extras, its extra towns and old industries, so the peak has room.)
+    if (!land.secretPlan || !summitPlot(land.secretPlan, px, pz)) addPlotExtras(have.part, px, pz, !land.siteless);
     // (Its secret, if the map's plan puts one here: `planSecrets`.)
     if (land.secretPlan) addPlotSecret(have.part, land.secretPlan, px, pz, (p) => secretPlaced(land, p));
     have.extras = true;

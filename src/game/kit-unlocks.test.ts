@@ -88,9 +88,10 @@ describe("railway kits in Game mode", () => {
     const tray = new Set([GAME_TRACK_KITS, ...GAME_KIT_GROUPS].flatMap((g) => g.items.map((i) => (i.kind === "piece" ? i.type : ""))));
     for (const type of Object.keys(KITS) as PieceTypeId[]) {
       // (Grand Central: a grand project's gift, given as it's started, not learned; its first stage's kit on the shelf,
-      // the later ones its kit retyped on the map: src/game/grand.ts.)
+      // the later ones its kit retyped on the map: src/game/grand.ts. The Royal shed: the Royal Train's gift, on the
+      // Railway shelf: src/game/royal.ts.)
       if (isGift(pieceThing(type))) {
-        expect(tray.has(type), type).toBe(type === "kit-grand-central-1");
+        expect(tray.has(type), type).toBe(type === "kit-grand-central-1" || type === "kit-royal-shed");
         continue;
       }
       // (A secret's halt is the game's to lay, when the secret's found: never on the tray, src/game/secrets.ts.)

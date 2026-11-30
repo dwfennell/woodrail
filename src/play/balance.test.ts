@@ -214,11 +214,13 @@ const GOALS_LONG = !!ENV.GOALS_LONG;
 const GOALS_LONG_MINUTES = Number(ENV.BALANCE_GOALS_LONG_MINUTES ?? 440);
 /** The goals the fast part doesn't reach by `GOALS_RUN_MINUTES`, with why. */
 export const GOALS_NOT_REACHED: Readonly<Record<string, string>> = {
+  "build-summit": "The Summit Railway (the game arc's first wonder) opens at a City with the rack and tunnels learned, both tier-3 rows this player doesn't pick, and its hotel takes bricks, glass, furniture, bread and ice cream, chains it never builds: the long play-through of the arc's step 3 is to reach it. Its player's path is e2e:wonders's (the card's Start paid by a tap, a train carrying the stage's goods up to its halt, the stage built)",
   "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (it needs a river landing on the line, which its one line hasn't), and a harbour, which stands only in the long part at about minute 397. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
   "open-harbour": "Harbours needs Mines learned (about minute 219), then 30 planks and 20 stone at the school, and the harbour 15 planks and 10 stone at the workshop, all on the one goods train: it stands at about 397, a boat trades at 412: the long part's (GOALS_LONG=1)",
 };
 /** The goals the long part doesn't reach by `GOALS_LONG_MINUTES`, with why: each must be allowed in the fast part too. */
 export const GOALS_LONG_NOT_REACHED: Readonly<Record<string, string>> = {
+  "build-summit": "As in the fast part: the rack and tunnels aren't picked, nor the hotel's chains built (the arc's step 3 adds the long play-through that reaches it); its path is e2e:wonders's",
   "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (it needs a river landing on the line, which its one line hasn't), and a harbour, which stands only in the long part at about minute 397. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
 };
 

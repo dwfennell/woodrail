@@ -70,4 +70,28 @@ describe("boats", () => {
     await release();
     expect(boats.count).toBe(1);
   });
+
+  it("sails by game time: paused, it holds still and asks for no frames; at 3×, it ties up on the timetable", async () => {
+    const { library, release } = slowLibrary();
+    let now = 100;
+    const boats = new BoatsView(library, () => {}, () => now);
+    boats.arrive(1, WAY, 12);
+    // (Its model takes a moment to come: it's timed from the arrival all the same.)
+    now = 103;
+    await release();
+    const eye = camera(1);
+    boats.update(eye);
+    const boat = (boats as unknown as { group: { children: { position: { x: number } }[] } }).group.children[0];
+    const x = boat.position.x;
+    expect(x).toBeLessThan(2000);
+    expect(x).toBeGreaterThan(1000);
+    // Paused: game time stands still, so does the boat, and no frame is asked for.
+    expect(boats.update(eye)).toBe(false);
+    expect(boat.position.x).toBe(x);
+    // 12 game seconds after it set out (4 s at 3×): at the quay, done sailing.
+    now = 112;
+    boats.update(eye);
+    expect(boat.position.x).toBeCloseTo(1000);
+    expect(boats.update(eye)).toBe(false);
+  });
 });

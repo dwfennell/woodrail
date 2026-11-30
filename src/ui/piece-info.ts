@@ -133,6 +133,7 @@ const KIT_INFO: Record<string, ItemInfo> = {
   "kit-shipyard": p("Shipyard", "Builds cargo ships and ferries from goods trains bring."),
   "kit-two-platform-station": p("Two-platform station", "A station on two lines."),
   "kit-grand-terminus": p("Grand terminus", "A big station at the end of the line."),
+  "kit-royal-shed": p("Royal shed", "The Royal Train's own shed: it stands here when it isn't out."),
   "kit-grand-central-1": p("Grand Central", "Grand Central going up: three roads through, a stop on each."),
   "kit-grand-central-2": p("Grand Central", "Grand Central going up: its train shed half built."),
   "kit-grand-central-3": p("Grand Central", "Three roads under a glass shed: three trains stop at once."),
@@ -282,7 +283,9 @@ export interface PlaceCardInfo extends ItemInfo {
 
 /** What sets an engine apart from the others, in a line ("Starts and stops in half the time."), or "". */
 export function engineKeyStat(e: EngineKind): string {
-  const all = Object.values(ENGINES) as EngineKind[];
+  // (Against the engines a player builds: the Royal Train's, a grand project's reward, is the best of all, apart.)
+  const all = (Object.entries(ENGINES) as [string, EngineKind][]).filter(([look]) => look !== "royal").map(([, k]) => k);
+  if (e === ENGINES.royal) return "The Royal Train's: the fastest and strongest passenger engine there is.";
   const classic = ENGINES.classic!;
   if (e.quick >= 2) return `Starts and stops in ${e.quick === 2 ? "half" : `1/${e.quick} of`} the time.`;
   if (e.electric) return "Needs a spark of power: at steam speed without.";

@@ -52,7 +52,11 @@ mkdirSync(OUT, { recursive: true });
 const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5398, strictPort: false }, logLevel: "error" });
 await server.listen();
 const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
+const GPU_ARGS =
+  process.platform === "darwin"
+    ? ["--headless=new", "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"]
+    : ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: GPU_ARGS });
 try {
   const p = await b.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
   p.on("pageerror", (e) => console.log("pageerror", e.message));

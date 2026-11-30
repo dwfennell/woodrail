@@ -299,6 +299,11 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .piece-card .halt-row .card-hint { margin-top: 0; }
 .piece-card .halt-row .halt-town { height: auto; min-height: 44px; padding: 6px 14px; white-space: normal; }
 .land-text { font-size: 14px; font-weight: 700; color: #7a5532; text-align: center; max-width: 320px; }
+/* A wonder's card (src/ui/wonder-card.ts): its ticket drawn as a grand project's is, its needs or its stages. */
+.wonder-card { gap: 8px; width: min(380px, calc(100vw - 32px)); max-height: calc(100dvh - 300px); overflow-y: auto; overscroll-behavior: contain; }
+.wonder-card .grand-ticket { align-self: stretch; }
+.wonder-card .grand-name { padding-right: 30px; }
+.wonder-needs li { min-height: 30px; }
 /* A secret site (src/ui/secret-card.ts): in the mist, a guess and how to find it; found, its halt's tourist trips. */
 .secret-card { gap: 8px; width: min(360px, calc(100vw - 32px)); max-height: calc(100dvh - 300px); overflow-y: auto; overscroll-behavior: contain; }
 .secret-card > .card-title { padding: 0 34px; font-size: 17px; color: #4a3220; text-align: center; }
@@ -405,6 +410,15 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .engine-actions { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .engine-actions > .chip { flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 8px; font-size: 14px; white-space: nowrap; }
 .engine-actions > .chip[hidden] { display: none; }
+/* Overhaul (game/overhauls.ts): a row of its own under the controls, the card's width, 44 px; gone with its button. */
+.engine-overhaul { display: flex; margin: 6px 0 0; }
+.engine-overhaul:not(:has(> .chip:not([hidden]))) { display: none; }
+.engine-card .engine-overhaul > .chip.overhaul { flex: 1 1 auto; height: 44px; min-height: 44px; box-sizing: border-box; font-size: 15px; white-space: nowrap; }
+.engine-overhaul > .chip.refused { opacity: 0.6; }
+.engine-card .engine-overhaul > .chip.to-shed { flex: 1 1 auto; height: 44px; min-height: 44px; box-sizing: border-box; font-size: 15px; white-space: nowrap; }
+.piece-card > .chip.bring-out { display: block; width: 100%; height: 44px; margin: 6px 0; font-size: 15px; }
+.piece-card > .chip.bring-out[hidden] { display: none; }
+.piece-card > .chip.bring-out.refused { opacity: 0.6; }
 /* The card's foot: where the card is cut short and scrolls (a small phone, a long line's box), its Swap ends, Decouple
    and Remove stay in view at its bottom edge, the rest scrolling above them (lines UI harden 2026-11-16: at 360x740
    the row was cut by the card's own edge, reading as under the tray). On the board, its end grain under it. On a phone
@@ -1260,6 +1274,10 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .store-sub { font-size: 12px; font-weight: 700; color: #5e4128; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .store-row.closed .store-sub { color: #b0391f; }
 .store-modes { flex: none; display: flex; gap: 4px; }
+/* A good's Keep stocked line under its row (spec 2026-11-30-stock-levels.md): held/level, then − and +, 44 px each. */
+.store-level { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 0 4px; }
+.store-level .store-sub { flex: 1 1 auto; min-width: 0; text-align: right; }
+.store-level .chip { flex-shrink: 0; width: 44px; min-width: 44px; padding: 0; font-size: 18px; }
 .store-modes .store-mode { width: 44px; min-width: 44px; padding: 0; font-size: 16px; letter-spacing: -0.12em; }
 .store-unlist { position: relative; flex: none; width: 22px; height: 22px; padding: 0; border: none; background: transparent; color: #6a4a2c; font: inherit; font-size: 14px; font-weight: 900; cursor: pointer; border-radius: 8px; }
 /* (A 44 px reach round the small ✕.) */
@@ -1954,6 +1972,8 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .chip.speed { font-weight: 900; font-size: 15px; min-width: 44px; }
 .chip.speed.active { color: var(--wood-ink); }
 /* Game mode's power on a depot card: a power station's sparks, a yard's Power it. */
+.depot-machines { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.depot-machines .machine-line { font-size: 13.5px; font-weight: 700; color: #5e4128; line-height: 1.3; text-align: center; }
 .depot-power { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .depot-power .power-line { font-size: 13.5px; font-weight: 700; color: #5e4128; line-height: 1.3; text-align: center; }
 .depot-power .power-line b { color: #2b2118; font-weight: 900; }
@@ -2534,11 +2554,15 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 
 /* The boat's card: its route a row a stop on the river's blue rail (number, landing, what it does there, ✕). */
 .boat-card .boat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (A set width, not as wide as its longest landing's name: a stop with a longer name tapped while planning widened the
+   card by 20 px, moving Done and the first stop's chip under a finger. On its side it's the depot cards' sheet.) */
+@media (min-height: 521px) { .card.boat-card { width: min(380px, calc(100vw - 24px)); box-sizing: border-box; } }
 .boat-stops { list-style: none; margin: 0; padding: 0; align-self: stretch; display: flex; flex-direction: column; gap: 6px; position: relative; }
 /* (the rail: behind the numbers, from the first to the last) */
 .boat-stops::before { content: ""; position: absolute; left: 25px; top: 24px; bottom: 24px; width: 4px; border-radius: 2px; background: var(--line, #2f6db5); }
 .boat-stop { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-height: 52px; padding: 4px 6px 7px 12px; box-sizing: border-box; background: var(--maple); border-radius: 8px; box-shadow: var(--tile-face), var(--tile-drop); }
 .boat-stop:has(.boat-unstop) { grid-template-columns: 28px minmax(0, 1fr) auto 44px; padding-right: 0; }
+.boat-unstop-room { visibility: hidden; pointer-events: none; }
 .boat-stop-num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-family: var(--display); font-size: 15px; line-height: 1; color: var(--wood-ink); background: var(--maple); box-shadow: inset 0 0 0 3px var(--line, #2f6db5); }
 .boat-stop.next .boat-stop-num { color: var(--paint-ink); background: var(--line, #2f6db5); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25); }
 .boat-stop-name { min-width: 0; font-size: 15px; font-weight: 800; line-height: 1.2; color: var(--wood-ink); overflow-wrap: anywhere; }
@@ -2552,6 +2576,11 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .boat-stop-next { background: transparent; box-shadow: none; outline: 1.5px dashed var(--pencil); outline-offset: -1.5px; }
 .boat-stop-next .boat-stop-num { background: var(--beech-hi, #f6e2bd); box-shadow: inset 0 0 0 2px var(--pencil); color: var(--wood-ink-soft); }
 .boat-stop-next .boat-stop-name { font-weight: 700; color: var(--wood-ink-soft); }
+/* (Planning: each row the same height, its ✕ or not, and room kept under them, boat-card.ts PLAN_ROWS: the card
+   doesn't grow as landings are tapped, and Done, pinned to its foot, stays put) */
+.planning-boat .boat-stop { min-height: 58px; }
+.boat-stops-room { flex: none; margin-top: -10px; }
+.planning-boat > .boat-actions { position: sticky; bottom: -20px; z-index: 2; align-self: stretch; margin: 0 -14px -20px; padding: 6px 14px 20px; background: var(--wood-panel); border-radius: 0 0 12px 12px; }
 /* (Done is the one painted block while planning: the boat's Stop goes to maple till then) */
 .planning-boat .boat-actions .chip.going { color: var(--wood-ink); text-shadow: none; font-family: inherit; font-weight: 800; font-size: 15px; letter-spacing: 0; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
 /* (Done on green lacquer in the display face: paint ink on green holds only as large lettering, DESIGN.md) */
