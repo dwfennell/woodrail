@@ -1520,7 +1520,12 @@ suite.add(
     await said();
     await tapped(() => p.mouse.click(jx, jy));
     const told = await said();
-    const spot = await p.evaluate(() => !!window.woodrail.interaction.signals.spotGhost?.visible);
+    // (The spot marked: a joint end with no signal on it, another joint than the one clicked.)
+    const spot = await p.evaluate(([at, other]) => {
+      const w = window.woodrail;
+      const s = w.interaction.signals.lastSpot;
+      return s !== -1 && s !== at && s !== other && !w.layout.signalAt(s);
+    }, [at, other]);
     await shot("fg-2-refused");
     check("forgiving: a click on a joint with a pair: says one faces each way there already, the nearest free one marked", told.some((t) => t.startsWith("There's a signal each way there already") && t.includes("marked")) && spot, JSON.stringify({ told, spot }));
     const kept = (await marks()).length;

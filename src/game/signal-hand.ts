@@ -109,6 +109,8 @@ export class SignalHand {
   private hoverAt: { x: number; y: number } | null = null;
   /** A refused signal's nearest place that would take one, shown a moment. */
   private spotGhost: Group | null = null;
+  /** The joint end the last refusal marked (−1: none yet), for tests. */
+  lastSpot = -1;
   private spotTimer = 0;
   /** The signal the mouse is over (lit, `hoverMark`), or −1. */
   hoverMarkId = -1;
@@ -541,7 +543,7 @@ export class SignalHand {
     this.flashSpot(a.spot, kind === "pair" && !this.host.game.layout.signalAt(this.host.game.layout.joinedConnector(a.spot)));
   }
 
-  /** A ghost on joint end `at` for a couple of seconds (no camera move): where a signal would go. */
+  /** A ghost on joint end `at` for a few seconds (no camera move): where a signal would go. */
   private flashSpot(at: number, both: boolean): void {
     const g = this.host.game;
     if (this.spotGhost) {
@@ -554,13 +556,14 @@ export class SignalHand {
     placeSetGhost(ghost, g.layout, at, both, j ? this.arrowScale(g.camera.position.clone().set(j.x, j.y, j.z)) : 1);
     g.scene.add(ghost);
     this.spotGhost = ghost;
+    this.lastSpot = at;
     g.redraw();
     this.spotTimer = window.setTimeout(() => {
       g.scene.remove(ghost);
       disposeObject(ghost);
       if (this.spotGhost === ghost) this.spotGhost = null;
       g.redraw();
-    }, 2600);
+    }, 4000);
   }
 
   /** A joint end and its other end (one signal each way), each only if no signal faces that way there yet and its post has room. */
