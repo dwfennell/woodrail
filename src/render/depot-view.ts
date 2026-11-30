@@ -660,6 +660,43 @@ const CRANE_REACH = 8000;
 /** A depot's frame: its piece's pose, and the height its track stands at (a level up on a raised square). */
 type SitePose = Pose & { readonly y?: number };
 
+/** A harbour derrick's mast top (depot coordinates). */
+const JIB_MAST = { t: 199, l: 105, y: 62 } as const;
+/** Seconds of a derrick's round while a boat's tied up: swing to the hold, hold, swing back to the quay, hold. */
+const JIB_ROUND = 8;
+const _mast = new Vector3();
+
+/**
+ * Where a harbour's derrick's jib points (radians about y from out over the water, +l, toward +t) at game time `t`,
+ * with a boat tied up at `boat` (its middle and heading, world; null: none) at a harbour at `pose`: at rest, out over
+ * the water; with a boat, over the nearest point of its hold within reach for a while, then back over the quay.
+ */
+export function jibYaw(pose: SitePose, boat: { x: number; z: number; heading: number; len: number } | null, t: number): number {
+  if (!boat) return 0;
+  const c = Math.cos(pose.heading);
+  const s = Math.sin(pose.heading);
+  const mast = toWorld(pose, JIB_MAST.t, JIB_MAST.l, 0, _mast);
+  // The hold's centre line, the point on it nearest the mast (its middle two thirds: not the bridge or the bow).
+  const dx = Math.cos(boat.heading);
+  const dz = Math.sin(boat.heading);
+  const along = Math.max(-boat.len / 3, Math.min(boat.len / 3, (mast.x - boat.x) * dx + (mast.z - boat.z) * dz));
+  const hx = boat.x + dx * along - mast.x;
+  const hz = boat.z + dz * along - mast.z;
+  // Into the yard's frame: dt along the track, dl across it.
+  const hold = Math.atan2(c * hx + s * hz, -s * hx + c * hz);
+  const quay = Math.PI;
+  const u = (((t % JIB_ROUND) + JIB_ROUND) % JIB_ROUND) / JIB_ROUND;
+  const ease = (f: number) => f * f * (3 - 2 * f);
+  // (The shorter way round between the two.)
+  let span = hold - quay;
+  while (span > Math.PI) span -= Math.PI * 2;
+  while (span < -Math.PI) span += Math.PI * 2;
+  if (u < 0.35) return quay + span * ease(u / 0.35);
+  if (u < 0.5) return hold;
+  if (u < 0.85) return hold - span * ease((u - 0.5) / 0.35);
+  return quay;
+}
+
 function toWorld(pose: SitePose, t: number, l: number, y: number, out: Vector3): Vector3 {
   const c = Math.cos(pose.heading);
   const s = Math.sin(pose.heading);
@@ -1401,6 +1438,7 @@ export class DepotView {
     if (depot.role === "mine") site.blade = this.buildWheel(pose, "industry-mine-wheel", 112, 96, 66);
     if (depot.role === "power") site.blade = this.buildWheel(pose, "industry-power-wheel", 112, 72, 22);
     if (depot.role === "oilwell") site.blade = this.buildPumpjack(pose);
+    if (depot.role === "harbour" && hasPart("industry-harbour-jib")) site.blade = this.buildJib(pose);
     if (site.blade) {
       site.blade.updateWorldMatrix(true, true);
       const box = new Box3().setFromObject(site.blade);
@@ -1670,8 +1708,7 @@ export class DepotView {
     if (model && hasPart(model.part)) {
       // The industry's buildings, modelled in Blender in this depot frame (tools/blender/dressing.py, "Industries").
       addPart(b, mats, model.part, (g) => g.rotateY(-pose.heading).translate(pose.x, pose.y ?? 0, pose.z), model.slots);
-      // The harbour's derrick: its jib reaches out over the water (a part of its own, so it could swing one day).
-      if (site.depot.role === "harbour" && hasPart("industry-harbour-jib")) addPart(b, mats, "industry-harbour-jib", (g) => place(g, 199, 105, 62));
+      // (The harbour's derrick's jib is a moving part of its own: `buildJib`, swung in `update`.)
       return;
     }
     // Stand-ins drawn from code (unit tests, where the models aren't loaded).
@@ -2011,6 +2048,19 @@ export class DepotView {
   }
 
   /**
+   * A harbour's derrick's jib, turning on its mast's top (the yard's t 199, l 105, 62 up: tools/blender/dressing.py,
+   * `industry_harbour_jib`), its boom along +l: out over the water at rest, swung between the quay and a boat's hold
+   * while one's tied up (`update`).
+   */
+  private buildJib(pose: SitePose): Object3D {
+    const jib = this.partObject("industry-harbour-jib");
+    toWorld(pose, JIB_MAST.t, JIB_MAST.l, JIB_MAST.y, jib.position);
+    const o = this.addMoving(jib, pose);
+    o.userData.jibYaw = 0;
+    return o;
+  }
+
+  /**
    * An oil well's pumpjack beam: a black beam on its posts' pivot with a horse's head at the well's end. It nods (its
    * angle set by the game's time, not turned on) while the well pumps; see `update`.
    */
@@ -2196,6 +2246,21 @@ export class DepotView {
     // one into view draws, and the next frame poses it). Asked for less motion, all stand still. With no train on the
     // map, what they make has nowhere to go: they fill their yards quietly, standing still, so a map with nothing
     // running on it (Sandbox's opening view) draws nothing (a forest takes 3 min to fill its yard).
+    // A harbour's derrick swings between the quay and a boat tied up there (by the game's time, so paused it holds),
+    // or rests out over the water; asking for frames only while it moves on screen and big enough to see.
+    let jibRested = false;
+    if (this.harbourBoat)
+      for (const site of this.sites) {
+        if (site.depot.role !== "harbour" || !site.blade) continue;
+        const boat = this.calm ? null : this.harbourBoat(site.depot.id);
+        const yaw = jibYaw(site.pose, boat, simSeconds);
+        if (yaw === site.blade.userData.jibYaw) continue;
+        site.blade.userData.jibYaw = yaw;
+        site.blade.rotation.y = -site.pose.heading + yaw;
+        const at = site.bladeAt;
+        if (!boat) jibRested = true;
+        else if (site.blade.visible && (!eye || !at || eye.sees(at.x, at.y, at.z, at.size, AMBIENT_MIN_PX.blade))) ambient = true;
+      }
     if (ran > 0 && !this.calm && economy.sim.trainCount > 0)
       for (const site of this.sites) {
         if ((!site.blade && site.motes.length === 0) || !economy.working(site.depot)) continue;
@@ -2221,7 +2286,7 @@ export class DepotView {
       }
     this.motes.flush();
     this.ambientOnly = ambient && !busy;
-    return busy || ambient ? "moving" : changed ? "changed" : "still";
+    return busy || ambient ? "moving" : changed || jibRested ? "changed" : "still";
   }
 
   /** Bumped when the sites or the units' meshes are made again: everything is placed afresh on the next update. */
@@ -2237,6 +2302,11 @@ export class DepotView {
   private simNow = 0;
   /** A pile in view, or a load, grew or shrank when last placed (for `update`'s "changed"). */
   private placedChanged = false;
+  /**
+   * The boat tied up at a harbour now (its middle, heading and length), or null: its derrick swings to it. Set by the
+   * game (`BoatsView.dockedAt`).
+   */
+  harbourBoat: ((depotId: number) => { x: number; z: number; heading: number; len: number } | null) | null = null;
 
   /** Would a pile be drawn with another count than when last placed (`Site.piles`)? No units placed. */
   private pilesChanged(drag: CargoSlot | null): boolean {
