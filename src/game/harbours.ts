@@ -404,12 +404,13 @@ export function lighthouseWords(world: Pick<World, "economy" | "layout">, x: num
 
 /**
  * Take up to `loads` from a harbour's quay, the biggest piles first (the dearest of equals); what was taken. Goods
- * `landed` there (bought, for trains to take away) aren't taken.
+ * `landed` there (bought, for trains to take away) aren't taken, nor goods the harbour keeps (`quayKeep`, its card's
+ * Keep: spec 2026-11-30-seaport-control.md).
  */
 export function loadBoat(d: DepotState, loads = BOAT_LOADS, landed?: Int32Array): Bag {
   const taken: Bag = {};
   let left = loads;
-  const spare = (k: CargoKind) => d.piles[CARGO[k].index] - (landed?.[CARGO[k].index] ?? 0);
+  const spare = (k: CargoKind) => (d.quayKeep & (1 << CARGO[k].index) ? 0 : d.piles[CARGO[k].index] - (landed?.[CARGO[k].index] ?? 0));
   while (left > 0) {
     let best: CargoKind | null = null;
     for (const k of CARGO_KINDS) {
