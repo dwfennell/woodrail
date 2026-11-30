@@ -337,6 +337,8 @@ export class Game {
     this.depots = world.depots;
     this.ruins = world.ruins;
     this.economy = world.economy;
+    // (Its trains' and boats' history is on the session clock, as the Journal is.)
+    this.economy.history.clock = () => this.simSeconds;
     this.watchSwitches();
     this.watchRoadVehicles();
     this.props = world.props;
@@ -392,6 +394,7 @@ export class Game {
     this.controls.maxPolarAngle = NEAR_MAX_POLAR_ANGLE;
     this.controls.screenSpacePanning = false;
     this.director = new CameraDirector(this.camera, this.controls);
+    this.director.boundsFor = (d) => this.boundsAt(d);
     this.touchCamera = new TouchCamera(canvas, this.camera, this.controls.target, this.controls, () => this.controls.enabled, () => {
       // Same as the controls starting a drag: any glide or eased zoom gives way to the fingers.
       this.controls.dispatchEvent({ type: "start" });
@@ -579,6 +582,8 @@ export class Game {
     this.depots = world.depots;
     this.ruins = world.ruins;
     this.economy = world.economy;
+    // (Its trains' and boats' history is on the session clock, as the Journal is.)
+    this.economy.history.clock = () => this.simSeconds;
     this.watchSwitches();
     this.props = world.props;
     this.hiddenProp = -1;
@@ -721,6 +726,13 @@ export class Game {
    * the look-at point's bounds, for the view's distance now. Not for the map view (it looks straight down, as far out
    * as it needs). A few multiplications a frame, no allocation.
    */
+  /** The bounds a view `distance` mm out is held to (`CameraDirector.boundsFor`: a glide's goal), reused. */
+  private readonly glideBounds: ViewBounds = { x0: 0, z0: 0, x1: 0, z1: 0 };
+  private boundsAt(distance: number): ViewBounds {
+    const inset = this.steepAllowed ? 0 : Math.round(farInset(distance, this.camera.fov) / 10) * 10;
+    return heldBounds(this.landBounds, inset, this.glideBounds);
+  }
+
   private holdFarView(): void {
     const map = this.steepAllowed;
     this.controls.maxDistance = map ? MAX_DISTANCE : this.landMax;

@@ -847,6 +847,7 @@ Every switch below is on by default; `NAME=0` turns one off for measuring. With 
 | `TAKEN_POS` | None of a stretch delivering: searched again with its members' standing places free; its first move must have a path clear of them | fuzz 34, 111, 126, 165, line1+siding-spare 3× |
 | `LOOSE_PASS` (sections) | A hand-run train isn't held far back for a loop road a dispatched train holds; it runs on to the points, where the router throws them | ring mix: ring fuzz 6, 11, 12, 19, 22, 25, 28, 30, 31 |
 | `HAND_COME` | A hand-run train under way (or turning at a buffer) whose way, points as they lie, runs onto a single line's far end within 6 pieces is coming at a move onto it | fuzz 17, 34 (never-worse) |
+| `DETOUR_KNOT` | Two held trains each blocked outright by the other search for detours after 2 s, not `REROUTE_AFTER_S` (10 s): before the stall is said (2026-11-30) | branch 2×one/2×own opposed stops:far |
 | `HEAD_TRUST`, `HEAD_TRUST_TURN` | `headOnAhead` waived where the plan has all delivering, this train first, the other with no move now, and the move into its turn at a line's end | fuzz 4 |
 
 Off, measuring only (`NAME=1`): `DETOUR_SOON` (cost clover 81 stops, rowan-2 46); `STOP_IN` (not needed with `LOOSE_PASS`, cost user-2026-11-21 17 stops); `HAND_COME_STILL` (cost fuzz 17 and 34).
@@ -856,11 +857,41 @@ Where it ends: routing cases with the dispatcher on, 5 known wrong (from 38); fu
 ### 14.2 What's left, and why
 
 - **The loop knot (fuzz 22; fuzz 30 with signals).** A single line with a passing loop and three trains: both loop roads end up with a train facing the same way and the third granted onto the single stretch beyond. The search's value swings between none and all delivering decision to decision for a minute before, so there's no one plan to trust (as `HEAD_TRUST` does for fuzz 4). Needs the search to see further, or back-ups (parked: p98, and the user's rule on turns).
-- **Queued turns short of a stop (fuzz 37, 125: `known-on`).** One line, three trains, a stop at the line's end: the oracle has the second come in close behind the first at its stop, turn there short of its own stop, and go out first. Five pieces are missing: the search's "line's end" ignoring a free buffer piece, a close-up node where the node behind has points, the turn short of its own stop (in the search and `q9End`), the single-line rule letting the planned turn by, and `q9End` refusing a line the swap planner could take. With all five the first knot clears and comes back the other way at 88 s (two trains granted out of and into the end in one tick; the single-line check misses a train just turned at the buffer). Turning short of its own stop alone broke 31 cases. Patches: `evidence/2026-11-18-dispatcher/patches/q9-queued-turn-a-04d2304f.patch` and `-b-` (on 04d2304f).
+- **Queued turns short of a stop (fuzz 37, 125: `known-on`). Accepted, not a default-on blocker** (the user's rule, 2026-11-30: a jam may stand where its fix would be long-running; their reason is in `cases/reasons.ts`). One line, three trains, a stop at the line's end: the oracle has the second come in close behind the first at its stop, turn there short of its own stop, and go out first. Five pieces are missing: the search's "line's end" ignoring a free buffer piece, a close-up node where the node behind has points, the turn short of its own stop (in the search and `q9End`), the single-line rule letting the planned turn by, and `q9End` refusing a line the swap planner could take. With all five the first knot clears and comes back the other way at 88 s (two trains granted out of and into the end in one tick; the single-line check misses a train just turned at the buffer). Turning short of its own stop alone broke 31 cases. Patches: `evidence/2026-11-18-dispatcher/patches/q9-queued-turn-a-04d2304f.patch` and `-b-` (on 04d2304f).
 - **`DEAD_COME` with signals (fuzz 34 with signals; helps 30).** A train turned at its stop in a dead end, a second granted onto the single track it must come out over. `DEAD_COME` refuses that, but only with no signals laid. On with signals it fixes fuzz 34 (14/14/15 stops; 15 each off) and helps 30 (17 stops, against 2), but makes about 20 line1/ring `sig:*` cases go wrong; narrowing to a move not ending at a signal facing its way didn't help. Needs a test for when signals do keep the two apart. Patch: `evidence/2026-11-18-dispatcher/patches/dead-come-signals-1001ef5b.patch` (`DEAD_COME_SIG=1`).
 - **Fuzz 38 with signals.** Not diagnosed: no spare end on its line, and `DEAD_COME` with signals doesn't change it.
 - **Fuzz 39.** Stalls with the dispatcher off too ("too-many"): not the dispatcher's.
-- **The branch and the hand-run ring (`known-on`).** branch 2×one/2×own opposed stops:far deliver but are judged a stall; ring1 2×mix opposed (D) is a hand-run train's own planning on a ring, not the dispatcher's.
+- **The branch (cleared 2026-11-30, `DETOUR_KNOT`).** branch 2×one/2×own opposed stops:far were a real knot, not a misjudged run: a train turned in the branch, booked out by the wye's near leg, where the other stood waiting to come in, each waiting on the other. The detour out by the far leg was found only after `REROUTE_AFTER_S`, 10 s, and the stall was said at about 5 s. `DETOUR_SOON` (2 s for any move blocked outright) cost the big maps; `DETOUR_KNOT` does it only for two trains waiting on each other.
+- **The hand-run ring (`known-on`: ring1 2×mix opposed, break:deadlock). Accepted, not a default-on blocker** (2026-11-30: a hand-run train sharing a single-line ring with a routed one is a rare mix; the path if players meet it is below). Not a hand-run train's own planning, as first thought: sections hold the hand-run train on the loop's side road for the routed train, which they weigh by its grant (`DISP_SECTIONS`), and the dispatcher renews that grant round the ring every lap, so the hand-run train never gets its turn. With the dispatcher off, sections hold the routed train on the loop's other road and let the hand-run one by. Tried 2026-11-30 and not kept: a hook from sections (the train held longest waiting on a routed one) refusing that routed train its next move after 20 s. Refused anywhere, it stood on the single line, still in the hand-run train's way; refused only where its hold ends off every single line, it never was: its grants run stop to stop (1 → 10 → 1) straight through the loop. The fix needs a grant cut short at a loop's road, to wait there while a hand-run train waits on it: a change to how grants are made, not a hook.
+
+### 14.3 Toward default-on (2026-11-30, `claude/dispatcher-default-on-step`)
+
+`known-on.ts` 5 → 3, and all 3 left are accepted, not default-on blockers: fuzz seeds 37 and 125 (a queued turn at a
+line's end, its fix a deeper search) and ring1 2×mix opposed (a hand-run train sharing a single-line ring with a routed
+one). Their reasons are in `cases/reasons.ts` and §14.2. Cleared: the branch pair, by `DETOUR_KNOT` (§14.1), kept to a
+stretch of just the two knotted trains: in a stretch of any size (`DETOUR_KNOT_ANY=1`) it cost rowan-2 −56 stops (jams
+10 → 17.7) and wren −31.
+
+Measured against main at 58c1fdd (24 maps × 3 seeds × 1800 s; fuzz 40 seeds × 600 s):
+
+| | main | this branch |
+|---|---|---|
+| Routing cases, dispatcher on: known wrong | 5 | 3 (all accepted) |
+| Routing cases, dispatcher off: known wrong | 0 | 0 |
+| Jams, dispatcher on: stops (sum of means) | 8832 | 8848 (complex-3 478 → 488, rowan-1 487 → 493) |
+| Jams, dispatcher on: jams (sum of means) | 290.0 | 292.3 (rowan-1 24.0 → 26.3; complex-1 8.7 → 9.0; complex-3 9.7 → 9.3) |
+| Jams, dispatcher on: longest stand | 1799 s (own-12) | 1799 s (own-12); rowan-1 167 → 191 s |
+| Jams, dispatcher on: seeds broken | own-10 1/3 (wrongRoad), own-12 3/3 (deadlock) | the same |
+| Jams, dispatcher on: maps under the off baseline | 5 (complex-1, complex-3, own-07, own-08, own-10) | the same 5 |
+| Jams, dispatcher off (on 2110a66) | 7690 stops, 381.7 jams, longest 821 s | identical, every map |
+| Fuzz, dispatcher off (on 2110a66) | 9 heldFree notes, seed 39 stalls | identical |
+| Fuzz, dispatcher on | 14 heldFree notes; seeds 17, 22, 37, 39 stall | identical |
+| bench:tick, µs/tick (two runs each) | dandelion 481/489, the rest ≤ 99 | dandelion 436/445, the rest ≤ 106 (noise) |
+
+What's left before default-on is not in the cases but in the jams: with the dispatcher on, complex-1 (482 against the off
+baseline's 486), complex-3 (488 against 552), own-07 (122 against 143), own-08 (85 against 104) and own-10 (75 against
+100, and a seed broken) run below sections; own-12 breaks all three seeds with a deadlock (with sections it breaks all three too, oneOwner: §15.3); own-10's one broken seed is a wrongRoad at points 92; and fuzz
+seeds 17, 22 (§14.2's loop knot) and 37 still stall with it on.
 
 ## 15. Sections mode, the dispatcher off (2026-11-26, `claude/sections-smooth`)
 

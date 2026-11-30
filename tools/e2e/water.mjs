@@ -829,6 +829,62 @@ if (sea) {
   const tookLine = await playUntil(() => document.querySelector(".depot-card:not([hidden]) .station-waiting")?.textContent ?? null, null, 10);
   check("…the harbour's card says what the ship took and paid", !!sold && new RegExp(`took .*planks.* for ${sold.coins - coins0} coins`).test(tookLine ?? ""), JSON.stringify({ tookLine, gained: sold && sold.coins - coins0 }));
   await shot("10b-harbour-card");
+  // ——— Standing orders (2026-11-30: "should cargo ships also let you import more goods? the import system is quite
+  // finnicky") ———
+  // A flatbed train standing at the harbour (setup: as the tray would put one down; its crane is what's tested after),
+  // and dock sheds by the quay (harness shortcut: as the card's Build a dock shed makes them, Dock sheds learned) so a
+  // second ship's planks have room while the first's are still being craned off; then planks on the harbour's standing
+  // order by taps on its card's + (open, as a tap on the quay opens it).
+  const importTrain = await p.evaluate((piece) => {
+    const w = window.woodrail;
+    const d = w.economy.depotAtPiece(piece);
+    d.sheds = 2;
+    const r = w.sim.addTrain(["engine", "timber"], { pieceId: piece, pathIndex: 0, reversed: false, s: 150 });
+    if (r.kind !== "placed") return { error: r.kind };
+    // (Its route the harbour, picking up, and set going: as planning by taps and Go leave it, the ferry's below is
+    // planned by taps. A train standing with no route isn't served.)
+    const engine = w.sim.getTrain(r.trainId).cars[0].id;
+    w.economy.setRoute(engine, { stops: [{ depotId: d.id, action: "pick", waitFill: true }], next: 0 });
+    w.sim.setLever(engine, 1);
+    w.invalidate();
+    return { cars: w.sim.getTrain(r.trainId).cars.map((c) => c.id) };
+  }, sea.piece);
+  check("a flatbed train at the harbour, routed to pick up there", !importTrain.error, JSON.stringify(importTrain));
+  await p.evaluate((id) => window.woodrail.interaction.openDepotCard(id), sea.depot);
+  const plus = '.depot-card:not([hidden]) .harbour-order-row[data-good="planks"] .harbour-order-more';
+  for (let k = 0; k < 4; k++) await tapButton(plus);
+  const orderCard = await p.evaluate(() => ({
+    head: document.querySelector(".depot-card:not([hidden]) .harbour-buy-line")?.textContent ?? null,
+    n: document.querySelector('.depot-card:not([hidden]) .harbour-order-row[data-good="planks"] .harbour-order-n')?.textContent ?? null,
+    plus: (() => { const r = document.querySelector('.depot-card:not([hidden]) .harbour-order-row[data-good="planks"] .harbour-order-more')?.getBoundingClientRect(); return r ? [Math.round(r.width), Math.round(r.height)] : null; })(),
+  }));
+  const ordered = await p.evaluate((id) => ({ ...(window.woodrail.economy.imports.get(id) ?? {}) }), sea.depot);
+  check("four taps on + put 12 planks on the standing order, past a rowing boat's 6 now a cargo ship calls; the card says what every boat brings, its + 44 px", ordered.planks === 12 && orderCard.n === "12" && /^Every boat brings 12.* planks \(12 of 24\): \d+ coins, paid as it comes off$/.test(orderCard.head ?? "") && orderCard.plus?.[0] >= 44 && orderCard.plus?.[1] >= 44, JSON.stringify({ ordered, orderCard }));
+  await shot("10c-standing-order");
+  await p.evaluate(() => window.woodrail.hud.hideCards());
+  // Two ships in turn, each landing the order (the payoff: a standing order, not one to make again), and the train's
+  // crane taking the planks off the quay onto its flatbeds in between.
+  const imported0 = await p.evaluate(() => window.woodrail.progress().counts.get("imported") ?? 0);
+  const twice = await playUntil(
+    async ([n0, cars]) => {
+      const w = window.woodrail;
+      const n = (w.progress().counts.get("imported") ?? 0) - n0;
+      const onTrain = cars.reduce((a, c) => a + (w.economy.cargoOf(c).kind === "planks" ? w.economy.cargoOf(c).count : 0), 0);
+      return n >= 24 && onTrain > 0 ? { imported: n, onTrain } : null;
+    },
+    [imported0, importTrain.cars ?? []],
+    500,
+  );
+  check("two ships each land the standing order's 12 planks, and the train carries them off the quay", !!twice && twice.imported >= 24 && twice.onTrain > 0, JSON.stringify(twice));
+  await p.evaluate((id) => window.woodrail.interaction.openDepotCard(id), sea.depot);
+  const lastLine = await playUntil(() => document.querySelector(".depot-card:not([hidden]) .harbour-last")?.textContent ?? null, null, 10);
+  check("…the card says what the last boat brought and what it cost", /^The last boat brought 12.* planks for \d+ coins\.$/.test(lastLine ?? ""), String(lastLine));
+  // − taps it back off (and the ferry's coins after aren't a delivery's).
+  const minus = '.depot-card:not([hidden]) .harbour-order-row[data-good="planks"] .harbour-order-less';
+  for (let k = 0; k < 4; k++) await tapButton(minus);
+  const off = await p.evaluate((id) => window.woodrail.economy.imports.has(id), sea.depot);
+  check("four taps on − take it off the order", off === false);
+  await p.evaluate(() => window.woodrail.hud.hideCards());
   await p.evaluate(() => window.woodrail.hud.hideCards());
   await p.waitForTimeout(1500);
   await shot("10-cargo-ship");

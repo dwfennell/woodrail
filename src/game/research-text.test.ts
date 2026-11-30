@@ -472,7 +472,7 @@ describe("a locked tray tile says how to unlock it (unlockHow)", () => {
   it("a town to reach first, in the player's words", () => {
     const p = Progress.fresh();
     for (const id of ["switches", "stations"]) p.learned.add(id);
-    expect(text.unlockHow(p, "big-stations").text).toBe("Reach a town, then research Big stations");
+    expect(text.unlockHow(p, "big-stations").text).toBe("Grow a place to Town size, then research Big stations");
     p.bestLevel = 2;
     expect(text.unlockHow(p, "big-stations").text).toBe("Research Big stations to unlock");
   });
@@ -488,7 +488,8 @@ describe("a locked tray tile says how to unlock it (unlockHow)", () => {
     for (const t of TECHS) {
       const how = text.unlockHow(p, t.id);
       expect(how.text.length, t.id).toBeGreaterThan(0);
-      expect(how.text.length, `${t.id}: ${how.text}`).toBeLessThanOrEqual(110);
+      // (The note wraps, at most 300px wide: 120 is four lines. The Circus's is the longest, its count of places in it.)
+      expect(how.text.length, `${t.id}: ${how.text}`).toBeLessThanOrEqual(120);
       if (how.jump) expect(seenOf(p).get(how.jump), t.id).toBe("shown");
     }
   });
@@ -521,7 +522,7 @@ describe("cards for chains in the queue", () => {
     const q = Progress.fresh();
     for (const id of ["farming", "orchard", "juice"]) q.learned.add(id);
     const jam = researchCard(q, "jam", SCHOOL);
-    expect(jam?.why).toBe("Sugar beet needs a city first: grow a town into one");
+    expect(jam?.why).toBe("Sugar beet needs a place at City size first: grow one");
     expect(jam?.action).toBeUndefined();
     for (const id of ["bridges", "tank", "farming", "switches", "routes"]) toggleQueue(p, id);
     expect(researchCard(p, "engine-shed", SCHOOL)).toMatchObject({ action: "Queue Junctions, then Engine shed", why: "Needs 2 places in the queue (1 left)", blocked: true });

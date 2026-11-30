@@ -479,3 +479,33 @@ describe("far view held to the table (zoomed-out bug report 2026-11-29)", () => 
     expect(landMaxDistance({ x0: -500, z0: -500, x1: 500, z1: 500 }, 30, 14000)).toBe(LAND_MAX_MIN);
   });
 });
+
+describe("a glide from far out to the land's edge", () => {
+  it("ends where it was sent: its goal held to the bounds of where it ends, not of the far view it starts from", () => {
+    const camera = new PerspectiveCamera(50, 1, 1, 50000);
+    const controls = { target: new Vector3(), minDistance: 100, maxDistance: 14000, maxPolarAngle: 1.42, addEventListener: () => {} } as unknown as OrbitControls;
+    camera.position.set(0, 9000, 1);
+    const d = new CameraDirector(camera, controls);
+    // A land 6 m across; far out, the look-at point held in from its edge (as Game.holdFarView does).
+    const land = { x0: -3000, z0: -3000, x1: 3000, z1: 3000 };
+    d.bounds = heldBounds(land, farInset(9000, 50), { x0: 0, z0: 0, x1: 0, z1: 0 });
+    expect(d.bounds.x0).toBeGreaterThan(-1500);
+    d.boundsFor = (distance) => heldBounds(land, farInset(distance, 50), { x0: 0, z0: 0, x1: 0, z1: 0 });
+    // A hill square near the land's edge, glided to from far out, close in (as e2e:landscaping's tap needs it).
+    const goal = new Vector3(-2700, 48, -2500);
+    d.glideTo(goal, 700, { duration: 0.1 });
+    for (let k = 0; k < 60; k++) {
+      d.update(1 / 30, 1000, 800);
+      // (The game widens the bounds each frame as the view comes in.)
+      d.bounds = heldBounds(land, farInset(camera.position.distanceTo(controls.target), 50), { x0: 0, z0: 0, x1: 0, z1: 0 });
+    }
+    expect(controls.target.x).toBeCloseTo(-2700, 0);
+    expect(controls.target.z).toBeCloseTo(-2500, 0);
+    // The frame it lands, the game's bounds are still the far view's (set after the director's update): constrained
+    // then, it stays where it came in to.
+    d.bounds = heldBounds(land, farInset(9000, 50), { x0: 0, z0: 0, x1: 0, z1: 0 });
+    d.constrain();
+    expect(controls.target.x).toBeCloseTo(-2700, 0);
+    expect(controls.target.z).toBeCloseTo(-2500, 0);
+  });
+});

@@ -189,9 +189,24 @@ if (want("tray")) {
     // (A Sandbox catalogue tab says "Unpacking…" till its models' files are in, the first time it opens: its shelves come
     // then, a second or more under SwiftShader. Tapped at once, the shelf wasn't there yet: kits [].)
     const tabOpened = await clickText("button", tab);
-    await p.waitForFunction(() => !document.querySelector(".tray-loading") && document.querySelector(".tray-item"), null, { timeout: 60000, polling: 250 }).catch(() => {});
-    // (A tab with one shelf shows its items straight away.)
-    const opened = tabOpened && ((await clickText(".tray-item.tray-group", shelf)) || true);
+    // (Till the shelf's own tile is there: the tab unpacks its catalogue first. Tapped while it still said "Unpacking…",
+    // the tap found no shelf, and the tab, unpacked, showed its shelves, not this one's kits: kits [] whenever the
+    // machine was busy, e2e:affected's runs beside others. Now a missed tap fails as one.)
+    // (A tab with one shelf, Machines, opens straight onto its items: no shelf tile to tap.)
+    const shown = await p
+      .waitForFunction(
+        (shelf) => {
+          if (document.querySelector(".tray-loading")) return null;
+          const groups = [...document.querySelectorAll(".tray-item.tray-group")];
+          if (groups.some((e) => e.textContent.trim().startsWith(shelf))) return "shelves";
+          return groups.length === 0 && document.querySelector(".tray-item[data-key]") ? "items" : null;
+        },
+        shelf,
+        { timeout: 180000, polling: 250 },
+      )
+      .then((h) => h.jsonValue())
+      .catch(() => null);
+    const opened = tabOpened && (shown === "items" || (shown === "shelves" && (await clickText(".tray-item.tray-group", shelf))));
     let keys = [];
     try {
       // The kits there, each with its picture (drawn when the shelf is first shown: some seconds under SwiftShader; an
