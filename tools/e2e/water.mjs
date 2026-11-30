@@ -763,21 +763,8 @@ if (sea) {
       a = await hull();
       if (!a) await p.waitForTimeout(250);
     }
-    const fromYard = await p.evaluate((id) => {
-      const v = window.woodrail.yardsView;
-      return v.sailingOff;
-    }, Y.depot);
-    await p.waitForTimeout(3000);
-    const b2 = await hull();
-    const wet = b2 && (await p.evaluate(async (q) => {
-      const { wetAt } = await import("/src/game/yards.ts");
-      return wetAt(window.woodrail.world.landscape, q.x, q.z);
-    }, b2));
-    await shot("9b-ship-sailing-to-harbour");
-    const dist = (v) => Math.hypot(v.x - sea.quay.x, v.z - sea.quay.z);
-    check("…after its slide it sails from the yard over the sea toward the harbour (not out to sea)", !!a && !!b2 && wet && dist(b2) < dist(a) - 40 && fromYard === 0, JSON.stringify({ a, b2, wet, fromYard, quay: sea.quay }));
     // Paused while it sails to the harbour, it holds still (its run is on game time, as its harbour's timetable is).
-    if (b2) {
+    if (a) {
       await p.evaluate(() => (window.woodrail.paused = true));
       await frames();
       const held = await p.evaluate(async () => {
@@ -793,6 +780,19 @@ if (sea) {
       check("paused while the cargo ship sails to the harbour, it holds still (on game time)", !!held.a && held.a === held.b && held.sailing > 0, JSON.stringify(held));
       await p.evaluate(() => (window.woodrail.paused = false));
     }
+    const fromYard = await p.evaluate((id) => {
+      const v = window.woodrail.yardsView;
+      return v.sailingOff;
+    }, Y.depot);
+    await p.waitForTimeout(3000);
+    const b2 = await hull();
+    const wet = b2 && (await p.evaluate(async (q) => {
+      const { wetAt } = await import("/src/game/yards.ts");
+      return wetAt(window.woodrail.world.landscape, q.x, q.z);
+    }, b2));
+    await shot("9b-ship-sailing-to-harbour");
+    const dist = (v) => Math.hypot(v.x - sea.quay.x, v.z - sea.quay.z);
+    check("…after its slide it sails from the yard over the sea toward the harbour (not out to sea)", !!a && !!b2 && wet && dist(b2) < dist(a) - 40 && fromYard === 0, JSON.stringify({ a, b2, wet, fromYard, quay: sea.quay }));
     // The shipyard's card says what its ships do.
     await look(yq, 1400);
     if (!(await p.$(".yard-serves"))) await tapWorld({ ...yq, y: 12 });
