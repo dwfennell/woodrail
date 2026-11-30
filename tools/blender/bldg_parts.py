@@ -266,12 +266,14 @@ def glassBand(k, r, h, y, x=0, z=0):
 
 def peg(k, coat=TOY.blue, hat=None, x=0, y=0, z=0):
     """A peg person standing about (k.peg in the code): the turned body and painted face of life_parts, a plain hat."""
+    from kit import Kit
     from life_parts import person
 
-    g = person(k, coat)
+    ks = Kit(recolor=k.recolor, lean=True)
+    g = person(ks, coat)
     if hat:
-        g.add(k.cyl(k.paint(hat), 4, 0.9, 0, 15.9, 0, 4, 28))
-        g.add(k.cyl(k.paint(hat), 2.8, 3, 0, 16.6, 0, 2.6, 24))
+        g.add(ks.cyl(ks.paint(hat), 4, 0.9, 0, 15.9, 0, 4, 16))
+        g.add(ks.cyl(ks.paint(hat), 2.8, 3, 0, 16.6, 0, 2.6, 14))
     return k.at(g, x, y, z)
 
 
@@ -307,7 +309,7 @@ def braced(k, leaf, w, h, y=0, z=0, t=2.8):
         leaf.add(k.box(f, t, 1.8, w - 1, 0.3, 0, yy, z, seg=1))
     for zz in (z - w / 2 + 1.4, z + w / 2 - 1.4):
         leaf.add(k.box(f, t, h - 3, 1.8, 0.3, 0, y + 1.5, zz, seg=1))
-    brace = k.box(f, t - 0.1, 1.6, math.hypot(w - 4, h - 6), 0.3, 0, y + h / 2 - 0.8, z)
+    brace = k.box(f, t - 0.1, 1.6, math.hypot(w - 4, h - 6), 0.3, 0, y + h / 2 - 0.8, z, seg=1)
     brace.rotation.x = math.atan2(h - 6, w - 4)
     leaf.add(brace)
     return leaf

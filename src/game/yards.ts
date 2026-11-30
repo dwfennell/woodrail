@@ -62,9 +62,20 @@ export function stillNeeds(order: YardOrder): Partial<Record<CargoKind, number>>
 
 export type YardEvent = { kind: "launched"; depotId: number; build: YardBuild; boatId?: number };
 
-/** Why a yard can't take this order now (or null). */
-export function whyNotOrder(world: Pick<World, "economy">, yard: DepotState, build: YardBuild): string | null {
+/**
+ * The blueprint each build needs besides its yard's (Game mode): a cargo ship does nothing till Cargo ships is learned
+ * (no harbour calls it), and a ferry has no slip to sail from till Train ferry is.
+ */
+export const BUILD_TECH: Partial<Record<YardBuild, { tech: string; label: string }>> = { ship: { tech: "cargo-ships", label: "Cargo ships" }, ferry: { tech: "ferry", label: "Train ferry" } };
+
+/**
+ * Why a yard can't take this order now (or null). `learned`: Game mode's blueprints, for a build that needs one of
+ * its own (`BUILD_TECH`); none given (Sandbox), every build is open.
+ */
+export function whyNotOrder(world: Pick<World, "economy">, yard: DepotState, build: YardBuild, learned?: ReadonlySet<string>): string | null {
   if (!isYard(yard) || !YARD_BUILDS[yard.role as "boatyard" | "shipyard"].includes(build)) return "This yard doesn't build that";
+  const needs = BUILD_TECH[build];
+  if (learned && needs && !learned.has(needs.tech)) return `Needs ${needs.label}: learn it at a school first`;
   if (world.economy.yardOrders.has(yard.id)) return "The yard is building already";
   if (build === "tug" && world.economy.boats.size >= MAX_BOATS) return `${MAX_BOATS} boats is the most`;
   if (build === "barge" && !bargeTaker(world, yard.id)) return "A barge needs a tug: build a tug and a barge first";
@@ -79,9 +90,9 @@ function bargeTaker(world: Pick<World, "economy">, yardId: number) {
   return pool.sort((a, b) => a.barges - b.barges)[0] ?? null;
 }
 
-/** Start building at a yard (what it builds, from the card); false if it can't. */
-export function order(world: Pick<World, "economy">, yard: DepotState, build: YardBuild): boolean {
-  if (whyNotOrder(world, yard, build)) return false;
+/** Start building at a yard (what it builds, from the card); false if it can't. `learned`: as `whyNotOrder`'s. */
+export function order(world: Pick<World, "economy">, yard: DepotState, build: YardBuild, learned?: ReadonlySet<string>): boolean {
+  if (whyNotOrder(world, yard, build, learned)) return false;
   world.economy.yardOrders.set(yard.id, { build, got: {} });
   return true;
 }

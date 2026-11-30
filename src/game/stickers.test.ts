@@ -211,7 +211,7 @@ describe("harbour stickers: Ahoy, seller! and Ahoy, buyer!", () => {
     const t = new StickerTracker();
     p.coins = 100;
     t.update(w, c(), 0);
-    expect(trade.order(d.id, "planks")).toBe(true);
+    expect(trade.order(w.economy, d.id, "planks")).toBe(true);
     until("bought");
     expect(p.counts.get("imported")).toBe(3);
     // (The coins went down too: Piggy bank isn't near, and nothing was sold.)
@@ -222,7 +222,7 @@ describe("harbour stickers: Ahoy, seller! and Ahoy, buyer!", () => {
     const { w, d, p, trade, c, until } = harbour();
     const t = new StickerTracker();
     p.coins = 0;
-    trade.order(d.id, "planks");
+    trade.order(w.economy, d.id, "planks");
     until("bought");
     expect(p.counts.get("imported") ?? 0).toBe(0);
     expect(t.update(w, c(), 0).some((s) => s.id === "harbour-buyer")).toBe(false);

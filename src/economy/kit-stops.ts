@@ -22,6 +22,13 @@ const EASE = ACCELERATION * SIM_DT;
 /** Slowest it creeps the last little way (mm/s), so it doesn't take for ever over the last millimetre. */
 const CREEP = 6;
 
+/**
+ * An engine service taken (a stop with a `cooldown`: water, coal, fuel) tops its engine up: for `seconds` of game time
+ * after, that engine runs `bonus` times as fast (Game mode's engines: `topSpeed`, src/game/engines.ts). Only the
+ * engines the stop is for are topped up (a water tower's steam engines, not a diesel double-heading them).
+ */
+export const TOPPED_UP = { seconds: 120, bonus: 1.1 } as const;
+
 /** A train's visit to a kit with a stop (`KitDef.stop`). One per train at most. */
 interface Visit {
   /** The kit piece. */
@@ -45,7 +52,8 @@ export class KitStops {
   private readonly visits = new Map<number, Visit>();
   /**
    * When each engine last took a service (a stop with a `cooldown`: water, coal, fuel), in sim ticks, by engine car id
-   * (cars keep their ids when a train turns round or couples up).
+   * (cars keep their ids when a train turns round or couples up). Only engines the service is for (`suits`). Not
+   * saved: a topping up is lost with a reload, as a dwell is.
    */
   private readonly served = new Map<number, number>();
   /** Counts trains halting at stops (for whatever wants to see one halt: a kit's moving parts, see `Economy.halts`). */
@@ -162,7 +170,7 @@ export class KitStops {
     if (!stop) return Infinity;
     if (!v) {
       // An engine that took this kind of service a little while ago runs through (keeps a busy line moving).
-      v = { pieceId: lead.pieceId, phase: stop.cooldown && this.servedWithin(train, stop.cooldown) ? DONE : COMING, ticks: 0, reversed: lead.reversed };
+      v = { pieceId: lead.pieceId, phase: stop.cooldown && this.servedWithin(train, stop.who, stop.cooldown) ? DONE : COMING, ticks: 0, reversed: lead.reversed };
       this.visits.set(train.id, v);
     }
     if (v.phase === DONE) return Infinity;
@@ -207,15 +215,15 @@ export class KitStops {
       if (++v.ticks < ticks(stop.seconds)) continue;
       v.phase = DONE;
       this.onStop?.("left", v.pieceId, trainId);
-      // A service taken: its engines run through services for a while.
-      if (stop.cooldown) for (const car of train.cars) if (car.kind === "engine") this.served.set(car.id, this.sim.ticks);
+      // A service taken: the engines it's for are topped up (`TOPPED_UP`), and run through services for a while.
+      if (stop.cooldown) for (const car of train.cars) if (this.suits(stop.who, car.id, car.kind)) this.served.set(car.id, this.sim.ticks);
     }
   }
 
-  /** Did any of this train's engines take a service in the last `seconds` (game time)? */
-  private servedWithin(train: Train, seconds: number): boolean {
+  /** Did any of this train's engines that a `who` service is for take one in the last `seconds` (game time)? */
+  private servedWithin(train: Train, who: KitStopWho, seconds: number): boolean {
     for (const car of train.cars) {
-      if (car.kind !== "engine") continue;
+      if (!this.suits(who, car.id, car.kind)) continue;
       const at = this.served.get(car.id);
       if (at !== undefined && this.sim.ticks - at < ticks(seconds)) return true;
     }
@@ -225,6 +233,17 @@ export class KitStops {
   /** When this engine last took a service (sim ticks), if it has (for tests, the engine card). */
   servedAt(engineCarId: number): number | undefined {
     return this.served.get(engineCarId);
+  }
+
+  /**
+   * Seconds of game time this engine stays topped up (`TOPPED_UP`), 0 if it isn't. One map lookup: cheap enough for
+   * the sim's top speed each tick.
+   */
+  toppedUpFor(engineCarId: number): number {
+    const at = this.served.get(engineCarId);
+    if (at === undefined) return 0;
+    const left = ticks(TOPPED_UP.seconds) - (this.sim.ticks - at);
+    return left > 0 ? left * SIM_DT : 0;
   }
 
   /** Is this train standing at a kit's stop (for the engine card, the debug report)? */
@@ -254,8 +273,14 @@ export class KitStops {
   private stopsFor(who: KitStopWho, train: Train): boolean {
     if (who === "any") return true;
     if (who === "passengers") return train.cars.some((c) => c.kind === "passenger");
-    if (who === "diesel") return train.cars.some((c) => c.kind === "engine" && this.sim.lookOf(c.id) === "diesel");
-    return train.cars.some((c) => c.kind === "engine" && STEAM.has(this.sim.lookOf(c.id)));
+    return train.cars.some((c) => this.suits(who, c.id, c.kind));
+  }
+
+  /** Is an engine service for `who` (steam's water and coal, a diesel's fuel) for this car? */
+  private suits(who: KitStopWho, carId: number, kind: string): boolean {
+    if (kind !== "engine") return false;
+    if (who === "diesel") return this.sim.lookOf(carId) === "diesel";
+    return who === "steam" && STEAM.has(this.sim.lookOf(carId));
   }
 
   /** Is any of the train's axles on this piece? */

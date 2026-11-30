@@ -379,7 +379,7 @@ describe("three real choices", () => {
     // One kind of thing in the crate: it says what, not "1 thing" over "2 Turnbacks".
     const one = cardView(Progress.fresh(), buildStarterWorld(), { kind: "crate", things: [["piece:buffer-turnback", 2]] });
     expect(one.amount).toBe("A crate: 2 Turnbacks");
-    expect(one.line).toBe("Into your toy box");
+    expect(one.line).toBe("Into the tray");
   });
 
   it("a village with a school placed (Switches picked or not), or a workshop: three cards too", () => {

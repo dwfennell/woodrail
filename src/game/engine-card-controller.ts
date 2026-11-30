@@ -16,7 +16,7 @@ import { CRANE_TEXT } from "./crane-text";
 import { decoupleWords } from "./decouple-words";
 import { addTipped, emptyWords, type Tipped } from "./empty-words";
 import { blockerOf, engineView, trainState, type Blocker, type CantMove } from "./engine-status";
-import { cantMove, load as engineLoad } from "./engines";
+import { cantMove, load as engineLoad, toppedUpLeft } from "./engines";
 import type { TipTracker } from "./feature-tips";
 import type { Game } from "./game";
 import type { Interaction } from "./interaction";
@@ -611,7 +611,10 @@ export class EngineCardController {
     }
     const cars = found.train.cars;
     const line = engineId !== -1 ? lineOf(game.economy, engineId) : undefined;
-    const key = `${mode}:${engineId}:${carId}:${game.sim.looksVersion}:${game.economy.loadsVersion}:${game.economy.carGoodsVersion}:${game.economy.wagonCapacity}:${cars.length}:${cars[0].id}:${cars[cars.length - 1].id}:${line?.name ?? ""}`;
+    // Topped up at an engine service (Game mode): the least time any engine has left, as minutes in the key, so the
+    // card's said again once a minute while it lasts, and once more as it ends.
+    const topped = engineId !== -1 && mode === "game" ? toppedUpLeft(game.world, cars) : 0;
+    const key = `${mode}:${engineId}:${carId}:${Math.ceil(topped / 60)}:${game.sim.looksVersion}:${game.economy.loadsVersion}:${game.economy.carGoodsVersion}:${game.economy.wagonCapacity}:${cars.length}:${cars[0].id}:${cars[cars.length - 1].id}:${line?.name ?? ""}`;
     if (key === this.summaryKey) return;
     this.summaryKey = key;
     if (engineId !== -1) {
@@ -624,6 +627,7 @@ export class EngineCardController {
         speed,
         mode === "sandbox" || this.host.progress().learned.has("routes") ? "" : (line?.name ?? ""),
         mode === "game" ? ridersTo(game.world, cars.filter((c) => c.kind === "passenger").map((c) => c.id)) : "",
+        topped,
       );
       hud.setEngineSummary(s.about, s.load);
       hud.setCarGoods(null);
