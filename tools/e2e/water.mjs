@@ -793,13 +793,6 @@ if (sea) {
     await shot("9b-ship-sailing-to-harbour");
     const dist = (v) => Math.hypot(v.x - sea.quay.x, v.z - sea.quay.z);
     check("…after its slide it sails from the yard over the sea toward the harbour (not out to sea)", !!a && !!b2 && wet && dist(b2) < dist(a) - 40 && fromYard === 0, JSON.stringify({ a, b2, wet, fromYard, quay: sea.quay }));
-    // The shipyard's card says what its ships do.
-    await look(yq, 1400);
-    if (!(await p.$(".yard-serves"))) await tapWorld({ ...yq, y: 12 });
-    await p.waitForSelector(".yard-serves", { timeout: 20000 }).catch(() => {});
-    const serves = await p.evaluate(() => document.querySelector(".yard-serves")?.textContent ?? "");
-    check("…the shipyard's card says its cargo ships call at the harbours", /Cargo ships call at your harbours: 24 loads a visit, at a town's full price/.test(serves), serves);
-    await p.evaluate(() => window.woodrail.hud.hideCards());
   }
   // The cargo ship ties up as it gets there (its launch's trip, not a wait between boats), takes 24 of the 30 loads off the quay
   // at a town's full price, each load a twelfth less as the harbour's market fills (game/harbours.ts, `boatPays`' glut).
@@ -861,6 +854,22 @@ if (sea) {
     20,
   );
   check("…the derrick swings its hook over the ship's hold", !!swung, JSON.stringify(swung));
+  // (The 6 loads the ship left on the quay taken away, as a train would: the ferry's sum below counts only its own.)
+  await p.evaluate(async (id) => {
+    const { CARGO } = await import("/src/economy/cargo.ts");
+    const d = window.woodrail.economy.depot(id);
+    d.piles[CARGO.planks.index] = 0;
+    d.piles[CARGO.stone.index] = 0;
+  }, sea.depot);
+  if (Y) {
+    // The shipyard's card says what its ships do.
+    await look(yq, 1400);
+    if (!(await p.$(".yard-serves"))) await tapWorld({ ...yq, y: 12 });
+    await p.waitForSelector(".yard-serves", { timeout: 20000 }).catch(() => {});
+    const serves = await p.evaluate(() => document.querySelector(".yard-serves")?.textContent ?? "");
+    check("…the shipyard's card says its cargo ships call at the harbours", /Cargo ships call at your harbours: 24 loads a visit, at a town's full price/.test(serves), serves);
+    await p.evaluate(() => window.woodrail.hud.hideCards());
+  }
   if (Y) {
     await build("ferry", { iron: 20, planks: 16, tools: 4 });
     const ferries = await playUntil(() => window.woodrail.economy.ferriesBuilt || null, null, 10);
