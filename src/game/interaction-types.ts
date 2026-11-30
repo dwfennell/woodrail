@@ -429,8 +429,11 @@ export function coalesced(e: PointerEvent): readonly PointerEvent[] {
 
 /** A warehouse's store settings as one number, for its card's change check (no allocation: called every frame). */
 export function storeKey(d: DepotState): number {
+  // (Hashed, not a number in base 5: 32 goods' modes in base 5 run past what a double holds exactly, and a change to
+  // one could be lost. Its stock levels too: a tap on Keep stocked's − or + redraws the card at once.)
   let key = STORE_MODES.indexOf(d.others) + 1;
-  for (const m of d.modes) key = key * 5 + (m === null ? 0 : STORE_MODES.indexOf(m) + 1);
+  for (const m of d.modes) key = (Math.imul(key, 0x01000193) ^ (m === null ? 0 : STORE_MODES.indexOf(m) + 1)) | 0;
+  for (let k = 0; k < d.stock.length; k++) key = (Math.imul(key, 0x01000193) ^ (d.stock[k] + 7)) | 0;
   return key;
 }
 

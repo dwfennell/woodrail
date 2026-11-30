@@ -1,11 +1,12 @@
 import { CARGO, CARGO_KINDS, capAt, RECIPES, type CargoKind, type DepotState } from "../economy";
 import { CELL, isWater, shoreDistance, SURF_SEA, type Landscape } from "../landscape";
-import type { Pose } from "../track";
+import type { Layout, Pose } from "../track";
+import { berthFor, BOAT_HULL, SHIP_HULL, type Berth, type Hull } from "./berth";
 import type { Bag } from "../economy/goods";
 import type { Progress } from "./progress";
 import { PRICES } from "./towns";
 import type { World } from "./world";
-import { addTo } from "../economy/goods";
+import { addTo, describe as describeGoods } from "../economy/goods";
 
 /**
  * Harbours (Game mode, Phase D): a depot by the water whose quay boats call at by themselves. A boat comes in from the
@@ -75,12 +76,21 @@ const DIRS = [
  * only, the shortest way. `seaOnly`: only out to sea, not off the edge of the land (a way buying more land can't cut).
  */
 export function waterWay(land: Landscape, pose: Pose, seaOnly = false): { x: number; z: number }[] | null {
-  const g = land.grid;
   const q = depotPoint(pose, QUAY.t, QUAY.l);
-  // Start from the water squares beside the quay.
+  const pts = seaPath(land, q, seaOnly);
+  return pts ? smooth([...pts, q]) : null;
+}
+
+/**
+ * The squares of water from out at sea (or past the land's edge) to those beside `to`: world points, the far start
+ * first, `to` itself not among them; null if that water doesn't lead out.
+ */
+function seaPath(land: Landscape, to: { x: number; z: number }, seaOnly = false): { x: number; z: number }[] | null {
+  const g = land.grid;
+  // Start from the water squares beside the point.
   const starts: number[] = [];
-  const col = g.colAt(q.x);
-  const row = g.rowAt(q.z);
+  const col = g.colAt(to.x);
+  const row = g.rowAt(to.z);
   for (let dr = -1; dr <= 1; dr++) {
     for (let dc = -1; dc <= 1; dc++) {
       const i = g.index(col + dc, row + dr);
@@ -112,8 +122,7 @@ export function waterWay(land: Landscape, pose: Pose, seaOnly = false): { x: num
       // In from beyond: past the edge of the land, or further out to sea.
       const away = exit.dc !== 0 || exit.dr !== 0 ? exit : seaward(land);
       pts.unshift({ x: pts[0].x + away.dc * CELL * 6, z: pts[0].z + away.dr * CELL * 6 });
-      pts.push(q);
-      return smooth(pts);
+      return pts;
     }
     const c = g.colOf(i);
     const r = g.rowOf(i);
@@ -125,6 +134,27 @@ export function waterWay(land: Landscape, pose: Pose, seaOnly = false): { x: num
     }
   }
   return null;
+}
+
+/**
+ * A harbour boat's ways: in from the sea to its berth alongside the quay (`berthFor`: the last stretch along the quay,
+ * so it ties up parallel to it), and out again (on ahead where there's room, else backing out the way it came; in the
+ * order it sails); null if the water by the quay doesn't lead out. With no berth that fits its hull, the old way in to
+ * the quay's point, and out the same way.
+ */
+export function harbourWays(land: Landscape, layout: Layout | null, pose: Pose, hull: Hull): { in: { x: number; z: number }[]; out: { x: number; z: number }[]; berth: Berth | null } | null {
+  const b = berthFor(land, layout, pose, hull);
+  if (!b) {
+    const way = waterWay(land, pose);
+    return way ? { in: way, out: [...way].reverse(), berth: null } : null;
+  }
+  const inPath = seaPath(land, b.approach);
+  if (!inPath) return null;
+  const way = [...smooth([...inPath, b.approach]), { x: b.x, z: b.z }];
+  if (!b.depart) return { in: way, out: [...way].reverse(), berth: b };
+  const outPath = seaPath(land, b.depart);
+  if (!outPath) return { in: way, out: [...way].reverse(), berth: b };
+  return { in: way, out: [{ x: b.x, z: b.z }, ...smooth([b.depart, ...outPath.reverse()])], berth: b };
 }
 
 /** Which way the open sea is (a step in squares). */
@@ -181,11 +211,60 @@ export function goodsForSale(world: World): CargoKind[] {
   return CARGO_KINDS.filter((k) => made.has(k) && buyPrice(k) > 0);
 }
 
-/** What a boat pays for goods: half a town's price (a cargo ship, `ship`: a town's full price). */
-export function boatPays(goods: Bag, ship = false): number {
+/**
+ * A harbour's market fills (user's pick, 2026-11-29, the feature audit's biggest coin source): each load of a good sold
+ * at a harbour pays a twelfth less there than the one before, down to a tenth of its price, and the market forgets over
+ * `GLUT_FORGET` seconds of game time. The glut is counted in loads a good, a harbour (`Economy.gluts`, saved), and stops
+ * growing where the price reaches its floor, so a quiet spell always brings the price back.
+ */
+export const GLUT_STEP = 1 / 12;
+export const GLUT_FLOOR = 0.1;
+/** The most a glut counts (loads): where the price reaches its floor. */
+export const GLUT_MAX = (1 - GLUT_FLOOR) / GLUT_STEP;
+/** Game seconds for a full glut to be forgotten (the price back to full). */
+export const GLUT_FORGET = 120;
+
+/** What a load of a good pays at a glut of `glut` loads: its share of the price. */
+export const glutShare = (glut: number): number => Math.max(GLUT_FLOOR, 1 - GLUT_STEP * glut);
+
+/**
+ * What a boat pays for goods: half a town's price (a cargo ship, `ship`: a town's full price), each load less as the
+ * harbour's market for it fills (`glut`: its loads of each good lately, moved on by what's sold; none given: no glut).
+ */
+export function boatPays(goods: Bag, ship = false, glut?: Bag): number {
   let n = 0;
-  for (const k of CARGO_KINDS) n += (goods[k] ?? 0) * (PRICES[k] ?? 0);
-  return ship ? n : Math.round(n / 2);
+  for (const k of CARGO_KINDS) {
+    const loads = goods[k] ?? 0;
+    if (loads <= 0) continue;
+    const price = PRICES[k] ?? 0;
+    if (!glut) {
+      n += loads * price;
+      continue;
+    }
+    let g = glut[k] ?? 0;
+    for (let i = 0; i < loads; i++) {
+      n += price * glutShare(g);
+      g = Math.min(GLUT_MAX, g + 1);
+    }
+    glut[k] = g;
+  }
+  return ship ? Math.round(n) : Math.round(n / 2);
+}
+
+/** `seconds` of game time: every harbour's gluts forgotten a little (a full one in `GLUT_FORGET`). */
+export function forgetGluts(gluts: Map<number, Bag>, seconds: number): void {
+  const less = (GLUT_MAX / GLUT_FORGET) * seconds;
+  for (const [id, bag] of gluts) {
+    let any = false;
+    for (const k of Object.keys(bag) as CargoKind[]) {
+      const g = Math.max(0, (bag[k] ?? 0) - less);
+      if (g > 0) {
+        bag[k] = g;
+        any = true;
+      } else delete bag[k];
+    }
+    if (!any) gluts.delete(id);
+  }
 }
 
 /** Is there a lighthouse near this harbour's quay (its boats come twice as often)? A look through the props. */
@@ -193,6 +272,24 @@ export function lighthouseNear(world: World, pose: Pose): boolean {
   const q = depotPoint(pose, QUAY.t, QUAY.l);
   for (const p of world.props.all()) if (p.asset === LIGHTHOUSE_ASSET && Math.hypot(p.x - q.x, p.z - q.z) <= LIGHTHOUSE_REACH) return true;
   return false;
+}
+
+/**
+ * What a lighthouse standing at (x, z) does, for its card: the harbours whose boats it brings twice as often, by name,
+ * or where to stand it if it's near none (a lighthouse placed out of reach did nothing, and nothing said so). `nameOf`:
+ * a place's name (route-stops' `placeName`: not imported here, which would make a loop of imports through the world).
+ */
+export function lighthouseWords(world: Pick<World, "economy" | "layout">, x: number, z: number, nameOf: (depotId: number) => string): string {
+  const names: string[] = [];
+  for (const d of world.economy.allDepots()) {
+    if (d.role !== "harbour") continue;
+    const piece = world.layout.getPiece(d.pieceId);
+    if (!piece) continue;
+    const q = depotPoint(piece.pose, QUAY.t, QUAY.l);
+    if (Math.hypot(x - q.x, z - q.z) <= LIGHTHOUSE_REACH) names.push(nameOf(d.id));
+  }
+  if (names.length === 0) return `No harbour near: stand it within ${Math.round(LIGHTHOUSE_REACH / CELL)} squares of a harbour's quay and its boats come twice as often`;
+  return `Boats come twice as often to ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`}`;
 }
 
 /**
@@ -219,7 +316,7 @@ export function loadBoat(d: DepotState, loads = BOAT_LOADS, landed?: Int32Array)
 }
 
 export type HarbourEvent =
-  /** A boat sailing in or out (`ship`: a cargo ship, once Cargo ships is learned). */
+  /** A boat sailing in or out (`ship`: a cargo ship, once Cargo ships is learned); `way` in the order it sails. */
   | { kind: "arrive" | "leave"; depotId: number; way: readonly { x: number; z: number }[]; ship?: boolean }
   | { kind: "sold"; depotId: number; goods: Bag; coins: number; ship?: boolean }
   /**
@@ -236,8 +333,10 @@ interface Boat {
   phase: "away" | "in" | "docked" | "out";
   /** Seconds left in this phase. */
   left: number;
-  /** The way it came in (it leaves the same way, backwards). */
+  /** The way it came in, to its berth alongside the quay. */
   way: { x: number; z: number }[] | null;
+  /** The way it goes out (in the order it sails: on ahead, or back the way it came). */
+  out?: { x: number; z: number }[] | null;
   /** Where its harbour stood (the piece and its pose) when the boat set out: a moved harbour sends it away. */
   at: string;
 }
@@ -251,10 +350,17 @@ export class HarbourTrade {
   /** Goods on order at each harbour, for its next boat (not saved: nothing is paid till they come). */
   private readonly orders = new Map<number, Bag>();
   /** The way in for each harbour's piece, and the land's revision and pose it was found for. */
-  private readonly ways = new Map<number, { key: string; way: { x: number; z: number }[] | null }>();
+  private readonly ways = new Map<number, { key: string; ways: { in: { x: number; z: number }[]; out: { x: number; z: number }[] } | null }>();
+  /**
+   * What each harbour's last boat took and paid, for its card (a sale was only the coins' count going up, and the
+   * card said nothing of it). Not saved, as the boats aren't.
+   */
+  private readonly lastSale = new Map<number, { goods: Bag; coins: number }>();
 
   update(world: World, p: Progress, seconds = 1): HarbourEvent[] {
     const events: HarbourEvent[] = [];
+    // (The harbours' markets forget what they've bought, a little each second.)
+    if (world.economy.gluts.size > 0) forgetGluts(world.economy.gluts, seconds);
     const seen = new Set<number>();
     for (const d of world.economy.allDepots()) {
       if (d.role !== "harbour") continue;
@@ -276,12 +382,14 @@ export class HarbourTrade {
       if (boat.left > 0) continue;
       switch (boat.phase) {
         case "away": {
-          const way = this.wayFor(world.landscape, d.pieceId, piece.pose);
+          const ways = this.waysFor(world.landscape, world.layout, d.pieceId, piece.pose, ship);
+          const way = ways?.in ?? null;
           if (!way) {
             boat.left = every;
             break;
           }
           boat.way = way;
+          boat.out = ways?.out ?? null;
           boat.phase = "in";
           boat.left = BOAT_SAIL;
           events.push({ kind: "arrive", depotId: d.id, way, ...(ship ? { ship } : {}) });
@@ -291,7 +399,10 @@ export class HarbourTrade {
           boat.phase = "docked";
           boat.left = BOAT_DOCKED;
           const goods = loadBoat(d, ship ? SHIP_LOADS : BOAT_LOADS, world.economy.landed.get(d.id));
-          const coins = boatPays(goods, ship);
+          // (Each load less as the harbour's market for it fills: `boatPays`' glut.)
+          let glut = world.economy.gluts.get(d.id);
+          if (!glut) world.economy.gluts.set(d.id, (glut = {}));
+          const coins = boatPays(goods, ship, glut);
           let n = 0;
           for (const v of Object.values(goods)) n += v ?? 0;
           if (n > 0) {
@@ -299,7 +410,8 @@ export class HarbourTrade {
             p.counts.set("exported", (p.counts.get("exported") ?? 0) + n);
             if (ship) world.economy.shipLoads += n;
             events.push({ kind: "sold", depotId: d.id, goods, coins, ...(ship ? { ship } : {}) });
-          }
+            this.lastSale.set(d.id, { goods, coins });
+          } else this.lastSale.delete(d.id);
           // Then what you ordered comes off onto the quay (after loading, so the boat doesn't take it back).
           const bought = this.unload(world, d, p);
           if (bought) events.push(bought);
@@ -320,7 +432,7 @@ export class HarbourTrade {
         case "docked":
           boat.phase = "out";
           boat.left = BOAT_SAIL;
-          events.push({ kind: "leave", depotId: d.id, way: boat.way ?? [], ...(ship ? { ship } : {}) });
+          events.push({ kind: "leave", depotId: d.id, way: boat.out ?? [...(boat.way ?? [])].reverse(), ...(ship ? { ship } : {}) });
           break;
         case "out":
           boat.phase = "away";
@@ -330,6 +442,7 @@ export class HarbourTrade {
       }
     }
     for (const id of [...this.orders.keys()]) if (!seen.has(id)) this.orders.delete(id);
+    for (const id of [...this.lastSale.keys()]) if (!seen.has(id)) this.lastSale.delete(id);
     for (const [id, boat] of [...this.boats]) {
       if (seen.has(id)) continue;
       if (boat.phase !== "away") events.push({ kind: "gone", depotId: id });
@@ -416,16 +529,19 @@ export class HarbourTrade {
     const b = this.boatAt(depotId);
     const boatWord = ship ? "cargo ship" : "boat";
     const each = `${ship ? `A cargo ship takes ${SHIP_LOADS} loads a visit, paying a town's full price` : `A boat takes ${BOAT_LOADS} loads a visit, paying half a town's price`}${landsText(fishing, cocoa)}.${lighthouse ? " The lighthouse brings them twice as often." : ""}`;
+    // What the last one took and paid (the payoff, said where the goods were).
+    const sale = this.lastSale.get(depotId);
+    const took = sale ? `took ${describeGoods(sale.goods)} for ${sale.coins} coins` : "";
     if (!b || b.phase === "away") {
       const s = b?.left ?? FIRST_BOAT;
-      return `Next ${boatWord} in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. ${each}`;
+      return `Next ${boatWord} in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}.${took ? ` The last one ${took}.` : ""} ${each}`;
     }
     if (b.phase === "in") return `A ${boatWord} is coming in. ${each}`;
     // It's taken its loads: what's put on the quay now waits for the next.
     const next = Math.round((b.left + (b.phase === "docked" ? BOAT_SAIL : 0) + (lighthouse ? BOAT_EVERY / 2 : BOAT_EVERY)) / 60);
     const wait = `Goods put on the quay now wait for the next boat, in about ${next} min.`;
-    if (b.phase === "docked") return `A ${boatWord} is tied up at the quay. ${wait}`;
-    return `The ${boatWord} is sailing away. ${wait}`;
+    if (b.phase === "docked") return `A ${boatWord} is tied up at the quay${took ? `: it ${took}` : ""}. ${wait}`;
+    return `The ${boatWord} is sailing away${took ? `: it ${took}` : ""}. ${wait}`;
   }
 
   /** Start again (a new world was loaded): every harbour's next boat comes soon. */
@@ -433,14 +549,16 @@ export class HarbourTrade {
     this.boats.clear();
     this.orders.clear();
     this.ways.clear();
+    this.lastSale.clear();
   }
 
-  private wayFor(land: Landscape, pieceId: number, pose: Pose): { x: number; z: number }[] | null {
-    const key = `${land.grid.revision},${pose.x},${pose.z},${pose.heading}`;
+  /** A harbour's boat's ways in and out (`harbourWays`), kept till the land, the track or the harbour moves. */
+  private waysFor(land: Landscape, layout: Layout, pieceId: number, pose: Pose, ship: boolean): { in: { x: number; z: number }[]; out: { x: number; z: number }[] } | null {
+    const key = `${land.grid.revision},${layout.piecesVersion},${pose.x},${pose.z},${pose.heading},${ship}`;
     const had = this.ways.get(pieceId);
-    if (had && had.key === key) return had.way;
-    const way = waterWay(land, pose);
-    this.ways.set(pieceId, { key, way });
-    return way;
+    if (had && had.key === key) return had.ways;
+    const ways = harbourWays(land, layout, pose, ship ? SHIP_HULL : BOAT_HULL);
+    this.ways.set(pieceId, { key, ways });
+    return ways;
   }
 }

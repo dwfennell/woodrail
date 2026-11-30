@@ -3,10 +3,11 @@
  * read without a number brought down to a limit (2026-11-23: a warehouse stacked by Lift and load, 72 planks, turned
  * away a whole game). Every bound and what the game reaches there: save-limits.test.ts.
  */
+import { WONDERS } from "../game/wonders";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildStarterWorld, INDUSTRY_ROLE, syncIndustries, type World } from "../game/world";
 import { appendPiece, connectorRef, type PieceTypeId } from "../track";
-import { capAt, CARGO, CARGO_KINDS, loungeCap, MAX_SHEDS, pilesOf, RECIPES, type CargoKind } from "../economy";
+import { capAt, CARGO, CARGO_KINDS, isStore, loungeCap, MAX_SHEDS, pilesOf, RECIPES, type CargoKind } from "../economy";
 import { MAX_ENGINE_NAME } from "../sim";
 import { applyCranes } from "../game/upgrades";
 import { Progress } from "../game/progress";
@@ -16,6 +17,11 @@ import { VISITORS_CAP } from "../game/airports";
 import { Fleet, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { createLine, LINE_NAME_MAX, MAX_VIAS, renameLine } from "../game/lines";
 import { MOST_STOREYS } from "../props/storeys";
+import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
+import { GLUT_MAX } from "../game/harbours";
+import { FIRST_GRANDS, GRANDS, planKey, stageWants } from "../game/grand";
+import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
+import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
 import { Journal, JOURNAL_CAP } from "../game/journal";
 import { deserializeWorld, serializeWorld, type SaveData } from "./save";
 import { saveSchema, sessionSchema } from "./save-schema";
@@ -62,6 +68,8 @@ function worldAtMaxima(): { world: World; progress: Progress } {
     // Every pile to the most it holds (harness shortcut: the cap is the game's own; filling by trains isn't tested).
     for (const k of pilesOf(d.role)) d.piles[CARGO[k].index] = capAt(d);
     if (d.role === "workshop") for (const k of CARGO_KINDS) e.setKeep(d.id, k, Number.MAX_SAFE_INTEGER);
+    // A store's stock levels, every good, each to the most its card's + reaches (`setStock` holds it to the cap).
+    if (isStore(d.role)) for (const k of CARGO_KINDS) e.setStock(d.id, k, Number.MAX_SAFE_INTEGER);
     if (d.role === "town") d.waiting = waitingCap(progress);
     if (d.role === "airport") d.waiting = VISITORS_CAP;
     d.flyers = loungeCap(d);
@@ -106,6 +114,57 @@ function worldAtMaxima(): { world: World; progress: Progress } {
   renameLine(e, l.id, "L".repeat(LINE_NAME_MAX + 10));
   // Town houses with every storey they can have.
   for (const p of world.props.all()) if (p.building !== undefined) world.props.setStoreys(p.id, MOST_STOREYS);
+  // The summit (the game arc's first wonder, src/game/wonders.ts) on its last stage, under way, its goods nearly all in,
+  // its riders counted from many trips. (On a plot the map doesn't have: its halt isn't laid again on load.)
+  const summit = WONDERS[0];
+  const opening = summit.stages[summit.stages.length - 1];
+  const secrets = (world.landscape.secrets ??= []);
+  secrets.push({
+    id: secrets.length,
+    kind: "summit",
+    piece: { x: 9000, z: 9000, heading: Math.PI / 2 },
+    plot: { px: 40, pz: 40 },
+    found: true,
+    trips: 123456,
+    fares: 98765.5,
+    from: { [town.townId]: 123456 },
+    year: [2031, 4000],
+    stage: summit.stages.length - 1,
+    under: true,
+    got: Object.fromEntries(Object.entries(opening.goods).map(([k, n]) => [k, (n ?? 0) - 1])),
+    ridersFrom: 123000,
+    // (Its day played: a field at its fullest, though a real summit plays it only once all its stages are done.)
+    day: true,
+    // (And its month's order of treats, filled and paid: game/wonders.ts.)
+    order: { month: 99999, kind: "chocolate", want: 12, got: 12, paid: true },
+  });
+  // Every town with every grand project (spec 2026-11-28-late-game-coin-sinks.md, A: one each per City ★, Grand
+  // Central one a map), each with goods in at its last stage, the late ones half again (harness shortcut: the plans
+  // written as `startGrand` makes them; building them by train is grand.test.ts's).
+  for (const t of world.landscape.towns)
+    for (const g of GRANDS) {
+      if (g.id === "central" && e.grandPlans.size > 0 && [...e.grandPlans.values()].some((x) => x.id === "central")) continue;
+      const big = e.grandPlans.size >= FIRST_GRANDS;
+      const last = g.stages.length - 1;
+      const want = stageWants(g.stages[last], { big });
+      e.grandPlans.set(planKey(g.id, t.id), { id: g.id, townId: t.id, stage: last, got: { ...want.goods }, prop: -1, ...(want.riders ? { riders: want.riders - 1 } : {}), ...(big ? { big } : {}) });
+    }
+  // Every town at its fair's first second, its three props up (harness shortcut: written as `holdFair` makes them;
+  // holding one from the card is fairs.test.ts's).
+  for (const t of world.landscape.towns) {
+    const props = FAIR_PROPS.map((asset, i) => world.props.add(asset, { x: t.centre.x + 60 * i, z: t.centre.z, heading: 0, y: 0 }).id);
+    e.fairs.set(t.id, { left: FAIR_SECONDS, year: FAIR_YEAR, props });
+  }
+  // Every engine overhauled to Showroom, the last in the works its whole time (harness shortcut: written as
+  // `startOverhaul` makes them; the card's tap is overhauls.test.ts's).
+  const engines = [...world.sim.trains()].flatMap((t) => t.cars.filter((c) => c.kind === "engine").map((c) => c.id));
+  for (const id of engines) e.overhauls.set(id, { grade: GRADES.length, left: id === engines[engines.length - 1] ? OVERHAUL_SECONDS : 0 });
+  // The Royal shed given, its train stored with the longest name and on a line; every town on its royal visit's first
+  // second (harness shortcut: written as `toShed` and `visitTick` make them; the cards' taps are royal.test.ts's).
+  e.royalShed = { name: "👑".repeat(MAX_ENGINE_NAME), line: l.id };
+  for (const t of world.landscape.towns) e.royalVisits.set(t.id, { left: VISIT_SECONDS, year: VISIT_YEAR });
+  // The harbour's market full of every good (harness shortcut: as `boatPays` fills it; selling is harbours.test.ts's).
+  e.gluts.set(harbour.id, Object.fromEntries(CARGO_KINDS.map((k) => [k, GLUT_MAX])));
   // Counts the game never caps: deliveries, ships built.
   e.shipsBuilt = 5000;
   e.ferriesBuilt = 5000;
@@ -119,6 +178,7 @@ describe("a Game world at the game's maxima", () => {
     const wh = e.allDepots().find((d) => d.role === "warehouse")!;
     expect(capAt(wh)).toBeGreaterThan(40);
     expect(Math.max(...wh.piles)).toBe(capAt(wh));
+    expect(Math.max(...wh.stock)).toBe(capAt(wh));
     expect(capAt(e.allDepots().find((d) => d.role === "harbour")!)).toBeGreaterThan(RECIPES.harbour.cap ?? 12);
     expect(e.wagonCapacity).toBeGreaterThan(3);
     expect(e.boats.size).toBe(MAX_BOATS);
@@ -147,6 +207,19 @@ describe("a Game world at the game's maxima", () => {
     expect(again.pieces).toEqual(data.pieces);
     expect(again.landscape.towns).toEqual(data.landscape.towns);
     expect(again.landscape.plots).toEqual(data.landscape.plots);
+    expect(again.landscape.secrets).toEqual(data.landscape.secrets);
+    expect(data.landscape.secrets!.find((x) => x.kind === "summit")?.under).toBe(true);
+    expect(again.royalShed).toEqual(data.royalShed);
+    expect(again.royalVisits).toEqual(data.royalVisits);
+    expect(r.value.economy.royalShed?.name).toBe("👑".repeat(MAX_ENGINE_NAME));
+    expect(again.gluts).toEqual(data.gluts);
+    expect(again.grandPlans).toEqual(data.grandPlans);
+    expect(data.grandPlans!.length).toBeGreaterThan(GRANDS.length);
+    expect([...r.value.economy.grandPlans.values()].filter((x) => x.big).length).toBe(data.grandPlans!.length - FIRST_GRANDS);
+    expect(again.fairs).toEqual(data.fairs);
+    expect(data.fairs!.length).toBe(world.landscape.towns.length);
+    expect(again.overhauls).toEqual(data.overhauls);
+    expect(data.overhauls!.length).toBeGreaterThan(0);
     // (What was put there is what was saved: the maxima themselves.)
     expect(Math.max(...data.depots.flatMap((d) => d.piles))).toBe(Math.max(...world.economy.allDepots().map((d) => capAt(d))));
     expect(data.trains[0].cars[0].name).toBe("🚂".repeat(MAX_ENGINE_NAME));

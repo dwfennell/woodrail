@@ -65,6 +65,10 @@ export interface HudHandlers {
   removeTrain(): void;
   /** The open engine card's Paint (Game mode's paint shop, once a town is a Town): its sheet. */
   paint?(): void;
+  /** Overhaul the open engine (game/overhauls.ts). */
+  overhaul?(): void;
+  /** The Royal Train to its shed (game/royal.ts). */
+  toShed?(): void;
   /** The open engine card's engine renamed (as typed: the sim tidies it). Returns the name it now has. */
   renameEngine(name: string): string;
   /** Show (on a waiting or stuck engine's card): the camera to the train in its way, flashed (see `setBlocker`). */
@@ -149,6 +153,8 @@ export interface HudHandlers {
   storeMode(kind: CargoKind | null, mode: StoreMode): void;
   /** A warehouse's card: a good taken off its list (it follows "Any other goods" again). */
   storeUnlist(kind: CargoKind): void;
+  /** A warehouse's card: a good's Keep stocked level a step down (−1) or up (1). */
+  storeStock(kind: CargoKind, step: -1 | 1): void;
   /** A wagon's card: a good it can carry switched on or off. */
   carGoods(kind: CargoKind, on: boolean): void;
   /** A wagon's card: every wagon of its kind on its train set the same as it. */
@@ -332,6 +338,11 @@ export class Hud {
   readonly depotRoutes = el("div", "depot-routes");
   /** Game mode's power on a depot card (src/game/power.ts): a power station's sparks, or a yard's Power it. Filled by main. */
   readonly depotPower = el("div", "depot-power");
+  /** A depot card's yard machines (Game mode): one line each, what it speeds (`setDepotMachines`). */
+  private readonly depotMachines = el("div", "depot-machines");
+  private depotMachinesKey = "";
+  /** What the yard machines' lines were drawn from (the game's; `showDepotCard` clears it, to draw them again). */
+  depotMachinesFor: object | null = null;
   /** The depot card's choice of how it shares (the workshop's planks): beside the extra, its own so it can move up. */
   readonly depotYard = el("div", "depot-yard");
   /** Room on the engine card for Game mode's own rows (where the train delivers), filled by main. */
@@ -422,6 +433,13 @@ export class Hud {
   private engineRemoveBtn!: HTMLButtonElement;
   /** 🎨 Paint, on an engine's card (shown by the game once the paint shop is open: `paintBtn.hidden`). */
   readonly paintBtn = el("button", "chip text paint-engine");
+  /** 👑 To the shed, on the Royal Train's engine card (game/royal.ts: `setRoyalShed`). */
+  readonly toShedBtn = el("button", "chip text to-shed");
+  /** 👑 Bring out, on the Royal shed's card (`showShedRow`). */
+  readonly bringOutBtn = el("button", "chip text bring-out");
+  private bringOutTap: (() => void) | null = null;
+  /** 🔧 Overhaul, on an engine's card (its text and whether it's shown set by the game: `setOverhaul`). */
+  readonly overhaulBtn = el("button", "chip text overhaul");
   private crowdShown = false;
   private readonly wayBtn: HTMLButtonElement;
   /** Continue (see `setContinue`): a row of its own under Go, so both stay a thumb's size at 360 px. */
@@ -836,8 +854,24 @@ export class Hud {
       e.stopPropagation();
       h.paint?.();
     });
+    this.overhaulBtn.type = "button";
+    this.overhaulBtn.hidden = true;
+    this.overhaulBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      h.overhaul?.();
+    });
     controls.append(this.goBtn, this.continueBtn, this.leaveNowBtn, this.wayBtn);
     this.engineCard.appendChild(controls);
+    // (Overhaul on a row of its own: its words are long, and the actions' row is full on a phone.)
+    const overhaulRow = el("div", "engine-overhaul");
+    overhaulRow.append(this.overhaulBtn, this.toShedBtn);
+    this.toShedBtn.type = "button";
+    this.toShedBtn.hidden = true;
+    this.toShedBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      h.toShed?.();
+    });
+    this.engineCard.appendChild(overhaulRow);
     this.engineExtra.hidden = true;
     this.engineCard.appendChild(this.engineExtra);
     this.engineCard.appendChild(engineActions);
@@ -897,7 +931,13 @@ export class Hud {
       e.stopPropagation();
       this.showExplainer("signals");
     });
-    this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
+    this.bringOutBtn.type = "button";
+    this.bringOutBtn.hidden = true;
+    this.bringOutBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.bringOutTap?.();
+    });
+    this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.bringOutBtn, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
     this.root.appendChild(this.pieceCard);
 
     // Depot card: what's on its piles, and how it treats trains.
@@ -916,7 +956,7 @@ export class Hud {
     this.depotChain.hidden = true;
     this.depotStore.hidden = true;
     this.depotStore.addEventListener("click", (e) => this.storeClick(e));
-    this.depotCard.append(this.depotTitle, this.depotKind, this.depotChain, this.depotStock, this.depotHelp, this.depotStore, this.depotPickBtn, this.depotLineBtn, depotRow, this.depotModeHint, this.depotYard, this.depotPower, this.depotExtra, this.depotRoutes, this.depotWiki, button("✕", "Close", h.closeCards, "close"));
+    this.depotCard.append(this.depotTitle, this.depotKind, this.depotChain, this.depotStock, this.depotHelp, this.depotStore, this.depotPickBtn, this.depotLineBtn, depotRow, this.depotModeHint, this.depotYard, this.depotMachines, this.depotPower, this.depotExtra, this.depotRoutes, this.depotWiki, button("✕", "Close", h.closeCards, "close"));
     this.depotRoutes.hidden = true;
     this.depotPower.hidden = true;
     this.root.appendChild(this.depotCard);
@@ -2286,6 +2326,43 @@ export class Hud {
     this.continueBtn.hidden = !on;
   }
 
+  /**
+   * The engine card's Overhaul: hidden (`label` ""), its words, and whether a tap would do it (`ready`; otherwise
+   * greyed, `why` its tooltip). Set only when it changes.
+   */
+  setRoyalShed(label: string, ready: boolean, why = ""): void {
+    const b = this.toShedBtn;
+    const key = `${label}|${ready}|${why}`;
+    if (b.dataset.key === key) return;
+    b.dataset.key = key;
+    b.hidden = label === "";
+    b.textContent = label;
+    b.classList.toggle("refused", !ready);
+    b.setAttribute("aria-disabled", String(!ready));
+    b.title = why || "Park the Royal Train in its shed: off the track and its line till you bring it out";
+  }
+
+  /** The Royal shed's row on its piece card: Bring out (`label`, `ready`), or hidden (`label` ""). */
+  showShedRow(label: string, ready: boolean, onTap: () => void): void {
+    this.bringOutBtn.hidden = label === "";
+    this.bringOutBtn.textContent = label;
+    this.bringOutBtn.classList.toggle("refused", !ready);
+    this.bringOutBtn.setAttribute("aria-disabled", String(!ready));
+    this.bringOutTap = ready ? onTap : null;
+  }
+
+  setOverhaul(label: string, ready: boolean, why = ""): void {
+    const b = this.overhaulBtn;
+    const key = `${label}|${ready}|${why}`;
+    if (b.dataset.key === key) return;
+    b.dataset.key = key;
+    b.hidden = label === "";
+    b.textContent = label;
+    b.classList.toggle("refused", !ready);
+    b.setAttribute("aria-disabled", String(!ready));
+    b.title = why || "Overhaul this engine at the engine shed: it stands in the works for a while, then runs better";
+  }
+
   /** Waiting under the crane for a full load (`Economy.waitingToFill`): Leave now shows. */
   setLeaveNow(on: boolean): void {
     if (on === !this.leaveNowBtn.hidden) return;
@@ -2431,6 +2508,7 @@ export class Hud {
     setStatedTitle(this.pieceTitle, title);
     this.pieceDetail.textContent = detail;
     this.pieceDetail.hidden = detail === "";
+    this.bringOutBtn.hidden = true;
     this.pieceDetail.classList.remove("warn");
     this.flipBtn.hidden = !canFlip;
     this.rotateBtn.hidden = !canRotate;
@@ -2777,6 +2855,21 @@ export class Hud {
     this.depotWiki.setAttribute("aria-label", "This industry on the Woodrail wiki");
   }
 
+  /** The open depot card's yard machines, a line each ("🏗 Coal chute: coal and ore 2× as fast"); none hides it. */
+  setDepotMachines(lines: readonly string[]): void {
+    const key = lines.join("\u0001");
+    if (key === this.depotMachinesKey) return;
+    this.depotMachinesKey = key;
+    this.depotMachines.replaceChildren(
+      ...lines.map((l) => {
+        const e = el("div", "machine-line");
+        e.textContent = `🏗 ${l}`;
+        return e;
+      }),
+    );
+    this.depotMachines.hidden = lines.length === 0;
+  }
+
   /** A place's card: its name, and (where the name doesn't say) what kind of place it is under it. */
   showDepotCard(title: string, kind = ""): void {
     this.hideCards();
@@ -2797,6 +2890,8 @@ export class Hud {
     this.depotRoutes.innerHTML = "";
     this.depotPower.hidden = true;
     this.depotPower.innerHTML = "";
+    this.setDepotMachines([]);
+    this.depotMachinesFor = null;
     this.depotCard.hidden = false;
     // (A card scrolled on a phone opens at its top again: its title and ✕ in view.)
     this.depotCard.scrollTop = 0;
@@ -2932,6 +3027,7 @@ export class Hud {
       this.storeAdding = false;
       this.handlers.storeMode(b.dataset.list as CargoKind, "both");
     } else if (b.dataset.unlist) this.handlers.storeUnlist(b.dataset.unlist as CargoKind);
+    else if (b.dataset.stock && !b.disabled) this.handlers.storeStock(b.dataset.stock as CargoKind, b.dataset.step === "-1" ? -1 : 1);
   }
 
   /**

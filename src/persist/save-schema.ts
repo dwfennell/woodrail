@@ -5,7 +5,12 @@ import { MAX_CONNECTORS, PIECE_TYPES, type PieceTypeId } from "../track";
 import { MAX_VIAS } from "../game/lines";
 import { BARGE_LOADS, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { JOURNAL_CAP, JOURNAL_KEY_MAX, JOURNAL_POINTS_MAX, JOURNAL_TEXT_MAX } from "../game/journal";
+import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { landscapeSchema } from "./landscape-schema";
+import { GLUT_MAX } from "../game/harbours";
+import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
+import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
+import { MAX_ENGINE_NAME } from "../sim";
 import { MAX_PILE, MAX_RIDERS, MAX_SAVED_SPEED, SAVE_VERSION } from "./save-limits";
 
 /**
@@ -129,6 +134,12 @@ export const saveSchema = z.object({
        * workshop never set), the game's own amounts. No new save version: it's simply missing from an older save.
        */
       keeps: z.partialRecord(z.enum(CARGO_KINDS as [CargoKind, ...CargoKind[]]), z.number().int().min(0).max(MAX_PILE)).optional(),
+      /**
+       * A store's stock levels (Keep stocked, `DepotState.stock`), by kind: how many of each good it asks trains to keep
+       * there. Optional: absent (older saves, and a store with none set), none. No new save version: it's simply missing
+       * from an older save.
+       */
+      stock: z.partialRecord(z.enum(CARGO_KINDS as [CargoKind, ...CargoKind[]]), z.number().int().min(1).max(MAX_PILE)).optional(),
       /** Of its piles, what's landed there for trains to take away (a harbour's bought goods), in cargo order. */
       landed: z.array(z.number().int().min(0).max(MAX_PILE)).max(CARGO_SLOTS).optional(),
       /** A station's van yard (roads spec D5): goods waiting for its delivery van (or riding it), by kind. */
@@ -147,6 +158,11 @@ export const saveSchema = z.object({
   /** What each town received while joined by road to another (roads spec D2), by kind. Absent: none. */
   roadGot: z.array(z.tuple([z.number().int().min(0), z.record(z.string(), z.number().int().min(0))])).optional(),
   /** Each town's place under way (game/places.ts): town id, the place's id, and the goods it has had. Absent: none. */
+  fairs: z.array(z.tuple([z.number().int().min(0), z.number().min(0).max(FAIR_SECONDS), z.number().min(0).max(FAIR_YEAR), z.array(z.number().int().min(0)).max(FAIR_PROPS.length)])).optional(),
+  royalShed: z.tuple([z.string().max(MAX_ENGINE_NAME * 4), z.number().int().min(-1)]).optional(),
+  royalVisits: z.array(z.tuple([z.number().int().min(0), z.number().min(0).max(VISIT_SECONDS), z.number().min(0).max(VISIT_YEAR)])).optional(),
+  overhauls: z.array(z.tuple([z.number().int().min(0), z.number().int().min(1).max(GRADES.length), z.number().min(0).max(OVERHAUL_SECONDS)])).optional(),
+  gluts: z.array(z.tuple([z.number().int().min(0), z.record(z.string(), z.number().min(0).max(GLUT_MAX))])).optional(),
   placePlans: z.array(z.tuple([z.number().int().min(0), z.string().max(40), z.record(z.string(), z.number().int().min(0))])).optional(),
   /** Grand projects started (game/grand.ts): the project's id, its city's town id, stages done, its stage's goods so far, its site's prop id. Absent: none. */
   grandPlans: z.array(z.tuple([z.string().max(40), z.number().int().min(0), z.number().int().min(0).max(10), z.record(z.string(), z.number().int().min(0)), z.number().int().min(-1), z.number().int().min(0).optional()])).optional(),

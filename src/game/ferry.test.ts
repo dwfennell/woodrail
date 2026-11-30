@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isWater, SURF_SEA } from "../landscape";
 import { ACCELERATION } from "../sim";
 import { appendPiece, connectorRef } from "../track";
-import { Ferries, FERRY_AWAY, FERRY_SAIL, ferryPose, slipWhy, SLIP_LENGTH } from "./ferry";
+import { deckSlide, Ferries, FERRY_AWAY, FERRY_BOARD, FERRY_SAIL, ferryPose, slipWhy, SLIP_LENGTH } from "./ferry";
 import { siteWhy } from "./industries";
 import { Progress } from "./progress";
 import { PRICES } from "./towns";
@@ -78,7 +78,13 @@ describe("the train ferry", () => {
       w.economy.tick();
     }
     expect(Math.abs(train.speed)).toBeLessThan(ACCELERATION);
+    // (Rolling aboard: drawn sliding from the slip onto the deck, the ferry still tied up.)
+    expect(ferries.tripOf(engine)?.phase).toBe("in");
+    expect(deckSlide(ferries.tripOf(engine))).toBe(1);
+    expect(deckSlide(ferries.tripOf(engine), FERRY_BOARD / 2)).toBeCloseTo(0.5);
+    ferries.tick(w, p, FERRY_BOARD);
     expect(ferries.tripOf(engine)?.phase).toBe("out");
+    expect(deckSlide(ferries.tripOf(engine))).toBe(0);
   });
 
   it("brings it back after the trip with its wagons full of goods from abroad, paid at a town's price, and lets it go", () => {
@@ -87,11 +93,13 @@ describe("the train ferry", () => {
     const coins = p.coins;
     const log: string[] = [];
     let landed = null;
-    for (let t = 0; t < FERRY_SAIL + FERRY_AWAY + FERRY_SAIL + 2 && !landed; t++) {
+    for (let t = 0; t < FERRY_BOARD + FERRY_SAIL + FERRY_AWAY + FERRY_SAIL + FERRY_BOARD + 2 && !landed; t++) {
       for (const ev of ferries.tick(w, p, 1)) if (ev.kind === "landed") landed = ev;
       log.push(ferries.tripAt(slip.id)?.phase ?? "in");
     }
     expect(log).toContain("away");
+    // (It rolls off before it's let go: its copy on the deck slides back onto the slip.)
+    expect(log).toContain("off");
     expect(landed).toMatchObject({ kind: "landed", slip: slip.id, engine });
     // Flatbeds: the dearest goods from abroad a flatbed carries (iron).
     expect([w.economy.cargoOf(a).kind, w.economy.cargoOf(b).kind]).toEqual(["iron", "iron"]);

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Spherical, Vector3 } from "three";
-import { aimInRoom, clampTarget, clampView, fitToRect, EDGE_TOUCH_DWELL, EDGE_TOUCH_RAMP, EDGE_TOUCH_SPEED, EDGE_TOUCH_ZONE, edgeDwell, edgePan, frameAlong, frameDistance, isDoubleTap, lerpAngle, nearPlaneFor } from "./camera-director";
+import { aimInRoom, clampTarget, clampView, fitToRect, EDGE_TOUCH_DWELL, EDGE_TOUCH_RAMP, EDGE_TOUCH_SPEED, EDGE_TOUCH_ZONE, edgeDwell, edgePan, frameAlong, frameDistance, isDoubleTap, lerpAngle, nearPlaneFor, FAR_MAX_POLAR, farInset, heldBounds, LAND_MAX_MIN, landMaxDistance, maxPolarFor, NEAR_MAX_POLAR } from "./camera-director";
 
 describe("frameDistance", () => {
   it("fits a sphere to the narrower side of the frustum", () => {
@@ -447,5 +447,35 @@ describe("the bounds keep what's seen in the room over the mat (QA, e2e route-ux
     d.glideTo(new Vector3(-6000, 0, 0), 6400, { phi: 0.9, theta: -1.17, duration: 0.2 });
     for (let i = 0; i < 30; i++) d.update(1 / 60, W, H);
     expect(controls.target.x).toBeCloseTo(-3060, 0);
+  });
+});
+
+describe("far view held to the table (zoomed-out bug report 2026-11-29)", () => {
+  const land = { x0: -3060, z0: -2484, x1: 3060, z1: 2484 };
+  it("leaves the close view alone and steepens the tilt limit far out", () => {
+    expect(maxPolarFor(2400)).toBe(NEAR_MAX_POLAR);
+    expect(maxPolarFor(14000)).toBeCloseTo(FAR_MAX_POLAR);
+    for (let d = 1000; d < 14000; d += 500) expect(maxPolarFor(d + 500)).toBeLessThanOrEqual(maxPolarFor(d));
+    expect(farInset(2400, 30)).toBe(0);
+  });
+  it("holds the look-at point in toward the land's middle as the view pulls back", () => {
+    const out = { x0: 0, z0: 0, x1: 0, z1: 0 };
+    heldBounds(land, 0, out);
+    expect(out).toEqual(land);
+    heldBounds(land, farInset(14000, 30), out);
+    expect(out.x1 - out.x0).toBeLessThan(2000);
+    expect(out.z1 - out.z0).toBeLessThan(1000);
+    heldBounds(land, 1e6, out);
+    expect(out).toEqual({ x0: 0, z0: 0, x1: 0, z1: 0 });
+    // (Before a land: as given.)
+    const open = { x0: -Infinity, z0: -Infinity, x1: Infinity, z1: Infinity };
+    expect(heldBounds(open, 500, out)).toEqual(open);
+  });
+  it("zooms out no further than shows the whole land, within the cap", () => {
+    const small = landMaxDistance(land, 30, 14000);
+    expect(small).toBeLessThan(14000);
+    expect(small).toBeGreaterThan(10000);
+    expect(landMaxDistance({ x0: -20000, z0: -20000, x1: 20000, z1: 20000 }, 30, 14000)).toBe(14000);
+    expect(landMaxDistance({ x0: -500, z0: -500, x1: 500, z1: 500 }, 30, 14000)).toBe(LAND_MAX_MIN);
   });
 });
