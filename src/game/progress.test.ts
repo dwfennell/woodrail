@@ -70,4 +70,26 @@ describe("the toy box", () => {
     old.coverMap(w);
     expect(old.owned.get("piece:switch")).toBe(1);
   });
+
+  it("keeps each place's furthest growth: saved, never lowered, and worked out from the map for a save from before it", () => {
+    const p = Progress.fresh();
+    p.reached(3, 2);
+    p.reached(3, 1);
+    p.reached(7, 4);
+    expect(p.placesAt(2)).toBe(2);
+    expect(p.placesAt(3)).toBe(1);
+    const back = Progress.fromJSON(JSON.parse(JSON.stringify(p.toJSON())));
+    expect([...back.townLevels]).toEqual([[3, 2], [7, 4]]);
+    expect(back.toJSON()).toEqual(p.toJSON());
+    // (Nothing grown: nothing saved, as a save from before it had.)
+    expect("townLevels" in Progress.fresh().toJSON()).toBe(false);
+    // A save from before it (its bestLevel kept, no places): the map's places as they stand count, once each.
+    const old = Progress.fromJSON({ ...p.toJSON(), townLevels: undefined, bestLevel: 3 });
+    expect(old.placesAt(1)).toBe(0);
+    old.coverTowns([[3, 2], [5, 2], [7, 0]]);
+    expect(old.placesAt(2)).toBe(2);
+    expect(old.bestLevel).toBe(3);
+    // (Malformed entries are dropped.)
+    expect([...Progress.fromJSON({ owned: [], learned: [], townLevels: [[1, 2], ["x", 2], [2, -1], [3]] }).townLevels]).toEqual([[1, 2]]);
+  });
 });

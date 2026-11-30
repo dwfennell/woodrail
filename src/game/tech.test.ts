@@ -5,7 +5,7 @@ import { keepsForOrder, orderPlanks } from "./crafting";
 import { GOALS } from "./goals";
 import { Progress } from "./progress";
 import { canResearch } from "./research";
-import { ready, TECHS } from "./tech";
+import { needCount, needMet, ready, TECHS } from "./tech";
 import { THING_RULES } from "./things";
 
 describe("blueprints", () => {
@@ -78,5 +78,54 @@ describe("planks kept for the workshop (no route needed)", () => {
     // Once it's being made (its planks taken), nothing is kept for it.
     p.making = true;
     expect(orderPlanks(p)).toBe(0);
+  });
+
+  it("every requirement can be met: a progress with everything meets each blueprint's (Circus's two at Town size never could)", () => {
+    const p = Progress.fresh();
+    for (const t of TECHS) p.learned.add(t.id);
+    p.riders = 1e9;
+    for (let id = 0; id < 12; id++) p.reached(id, 9);
+    for (const t of TECHS)
+      for (const n of t.requires) {
+        if (n.kind === "count") p.counts.set(n.stat, 1e9);
+        if (n.kind === "delivered") p.counts.set(`delivered:${n.good}`, 1e9);
+        if (n.kind === "landmark") p.landmarks.add(n.id);
+        if (n.kind === "level") p.bestLevel = Math.max(p.bestLevel, n.level);
+      }
+    for (const t of TECHS) for (const n of t.requires) expect(needMet(p, n), `${t.id}: ${JSON.stringify(n)}`).toBe(true);
+  });
+
+  it("several places at a size: each place counted once, at the furthest it grew (Circus: two at Town size)", () => {
+    const two = { kind: "level", level: 2, towns: 2 } as const;
+    const p = Progress.fresh();
+    p.reached(1, 2);
+    p.bestLevel = 3;
+    p.reached(1, 3);
+    // (One place, however big, is one: a city is at Town size, but it's still one place.)
+    expect(needMet(p, two)).toBe(false);
+    expect(needCount(p, two)).toBe(" (1/2)");
+    p.reached(2, 1);
+    expect(needMet(p, two)).toBe(false);
+    p.reached(2, 2);
+    expect(needMet(p, two)).toBe(true);
+    expect(needCount(p, two)).toBe(" (2/2)");
+    // (Never lowered: a place that falls back a level, its fair's smile over, still counts, as bestLevel does.)
+    p.reached(2, 1);
+    expect(needMet(p, two)).toBe(true);
+    // (One place still asks only the biggest; no count in its words.)
+    expect(needMet(p, { kind: "level", level: 3 })).toBe(true);
+    expect(needCount(p, { kind: "level", level: 3 })).toBe("");
+  });
+
+  it("Circus is ready once two places are at Town size (its other needs learned, a College in a city)", () => {
+    const p = Progress.fresh();
+    const circus = TECHS.find((t) => t.id === "circus")!;
+    for (const id of circus.needs) p.learned.add(id);
+    for (const n of circus.requires) if (n.kind === "landmark") p.landmarks.add(n.id);
+    p.bestLevel = 3;
+    p.reached(0, 3);
+    expect(ready(p, "circus")).toBe(false);
+    p.reached(4, 2);
+    expect(ready(p, "circus")).toBe(true);
   });
 });
