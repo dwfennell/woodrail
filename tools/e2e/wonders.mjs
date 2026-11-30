@@ -233,12 +233,15 @@ await shot("1-peak");
 // ---- 2. Idle -------------------------------------------------------------------------------------------------------
 const idle = await p.evaluate(async () => {
   const w = window.woodrail;
-  await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 20000))]);
+  // (Settled first: the look's glide done and nothing asking for frames. A loaded machine, at seconds a frame, took
+  // more than 20 s to get there in the full e2e:affected run, and the count then caught the glide's last frame: waited
+  // for longer, and said if it never settles.)
+  const settled = await Promise.race([w.settled(3).then(() => true), new Promise((r) => setTimeout(() => r(false), 120000))]);
   const n0 = w.framesDrawn;
   await new Promise((r) => setTimeout(r, 3000));
-  return w.framesDrawn - n0;
+  return { frames: w.framesDrawn - n0, settled };
 });
-check("2. 0 frames drawn idle with the summit in view", idle === 0, `${idle} frames`);
+check("2. 0 frames drawn idle with the summit in view", idle.settled && idle.frames === 0, JSON.stringify(idle));
 
 // ---- 3. Setup: its land, its rows, a line up to it; not open yet -----------------------------------------------------
 const setup = await p.evaluate(async () => {
@@ -674,12 +677,13 @@ if (!night.error) {
   await p.keyboard.press("Escape");
   const still = await p.evaluate(async () => {
     const w = window.woodrail;
-    await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 20000))]);
+    // (Settled first, as in 2.)
+    const settled = await Promise.race([w.settled(3).then(() => true), new Promise((r) => setTimeout(() => r(false), 120000))]);
     const n0 = w.framesDrawn;
     await new Promise((r) => setTimeout(r, 3000));
-    return w.framesDrawn - n0;
+    return { frames: w.framesDrawn - n0, settled };
   });
-  check("8. …and then nothing drawn while still (0 frames)", still === 0, `${still} frames`);
+  check("8. …and then nothing drawn while still (0 frames)", still.settled && still.frames === 0, JSON.stringify(still));
   await look(await sitePoint(), 900, 0.95);
   await p.waitForFunction(() => (window.woodrail.invalidate(), !!window.woodrail.propLibrary.model("secret-summit-4")), null, { timeout: 60000, polling: 500 }).catch(() => {});
   await shot("8-built");
