@@ -76,10 +76,26 @@ export interface SignalHost {
   readonly onPickup: () => void;
   readonly onSwitched: () => void;
   readonly onArmed: (item: TrayItem | null) => void;
+  /** The looks a signal's card offers (`signalStylesFor`); none given, all of them. */
+  readonly styles?: () => readonly SignalStyle[];
 }
 
 /** The styles a signal cycles through on its card, and their names. */
 const STYLES: readonly SignalStyle[] = ["plain", "semaphore", "colour-light"];
+const NO_COLOUR_LIGHT: readonly SignalStyle[] = ["plain", "semaphore"];
+
+/**
+ * The looks a signal's card offers: in Game mode the colour light only once Electricity is learned (its blueprint's
+ * promise); Sandbox, all. A signal already in a look not offered (an older save's) keeps it till its look is tapped.
+ */
+export function signalStylesFor(game: boolean, learned: ReadonlySet<string>): readonly SignalStyle[] {
+  return !game || learned.has("electricity") ? STYLES : NO_COLOUR_LIGHT;
+}
+
+/** The look after `style` on a signal's card (the first again after the last, or after one not offered). */
+export function nextStyle(style: SignalStyle, styles: readonly SignalStyle[]): SignalStyle {
+  return styles[(styles.indexOf(style) + 1) % styles.length];
+}
 const STYLE_NAMES: Record<SignalStyle, string> = { plain: "Lamps", semaphore: "Semaphore", "colour-light": "Colour light" };
 /** A signal's modes on its card, in `SIGNAL_MODES`' order. */
 const MODES: readonly { label: string; title: string; lamps: readonly ("red" | "green")[] }[] = [
@@ -872,7 +888,9 @@ export class SignalHand {
           { label: "Turn round", title: "Guard trains going the other way" },
           { label: "Both ways", title: "Add a signal facing the other way on this joint" },
         ];
-    this.host.hud.showLevers([...levers, { label: `Look: ${STYLE_NAMES[m.style]} ▸`, title: "Lamps, semaphore or colour light: a tap shows the next" }], (i) => {
+    const styles = this.host.styles?.() ?? STYLES;
+    const looks = styles.includes("colour-light") ? "Lamps, semaphore or colour light" : "Lamps or semaphore";
+    this.host.hud.showLevers([...levers, { label: `Look: ${STYLE_NAMES[m.style]} ▸`, title: `${looks}: a tap shows the next` }], (i) => {
       const what = i === levers.length ? "look" : pair ? "one-way" : i === 0 ? "turn" : "both";
       if (what === "one-way") {
         const partner = g.layout.signalPartner(id);
@@ -886,8 +904,7 @@ export class SignalHand {
         if (other !== -1 && !hasRoom(g.layout, other)) this.host.hud.refuse(noRoomAt(g.layout, other));
         else if (other !== -1 && !g.layout.signalAt(other)) this.host.editor().addSignal(other, m.style);
       } else {
-        const k = STYLES.indexOf(m.style);
-        this.host.editor().setSignalStyle(id, STYLES[(k + 1) % STYLES.length]);
+        this.host.editor().setSignalStyle(id, nextStyle(m.style, styles));
       }
       if (this.selectedMark === id) this.showMarkCard();
     });

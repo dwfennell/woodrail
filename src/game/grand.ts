@@ -136,11 +136,11 @@ export const GRANDS: readonly Grand[] = [
       { name: "Claret and gold", goods: { paint: 12 } },
     ],
     coins: 300,
-    reward: "The Royal Train is yours: an engine and two saloons in the toy box. Its riders pay double",
-    short: "A royal train for your toy box",
-    local: "Another Royal Train for your toy box: an engine and two saloons. Its riders pay double",
+    reward: "The Royal Train is yours: an engine and two saloons in the tray. Its riders pay double",
+    short: "A royal train for your tray",
+    local: "Another Royal Train in the tray: an engine and two saloons. Its riders pay double",
     localShort: "Another royal train",
-    day: "The Royal Train is finished! Claret and gold, in your toy box now: its riders pay double",
+    day: "The Royal Train is finished! Claret and gold, in the tray now: its riders pay double",
     scale: 1,
   },
   {
@@ -333,6 +333,19 @@ export function hubFare(world: Pick<World, "economy" | "layout">, from: { pieceI
   return 1;
 }
 
+/**
+ * What Grand Central under way needs of the player next, in the tray's and the card's words (a user, 2026-11-30: "it
+ * said it was 'in my toy box', but I don't see it"): its kit placed from the tray, then put on a line; once both,
+ * undefined (the card's usual note: goods by train).
+ */
+export function centralNext(world: Pick<World, "economy" | "layout">, town: Pick<Town, "name">): string | undefined {
+  const id = centralPiece(world);
+  if (id === -1) return `Place Grand Central by ${town.name}'s line: it's in the tray, Industries tab, Stations`;
+  const d = world.economy.depotAtPiece(id);
+  const onLine = !!d && [...world.economy.lines.values()].some((l) => l.stops.some((s) => s.depotId === d.id));
+  return onLine ? undefined : "Put Grand Central on a line: tap it while making the line, and its trains bring the goods there";
+}
+
 /** Grand Central's piece on the map (its kit placed), or −1. */
 export function centralPiece(world: Pick<World, "layout">): number {
   for (const id of world.layout.pieceIds()) if (isGrandCentral(world.layout.getPiece(id)!.type)) return id;
@@ -476,6 +489,11 @@ export interface GrandTile {
   coins: number;
   /** What its button or note says. */
   note: string;
+  /**
+   * What to do next, while it's under way, when that's more than bringing goods (Grand Central: its kit to place from
+   * the tray, then a line to put it on). Shown in place of the card's usual note.
+   */
+  next?: string;
   /** Under way here: the stage's name, its number and goods, and what it's had. */
   stage?: { n: number; of: number; name: string; goods: Bag; got: Bag; riders?: { want: number; got: number } };
 }
@@ -511,7 +529,7 @@ export const rewardOf = (world: Pick<World, "economy">, g: Grand, townId?: numbe
 };
 
 /** The Grand projects row on a town's card: shown on a city's card (level 3 up), every project with its state. */
-export function grandRow(world: Pick<World, "economy">, p: Progress, town: Town, level: number): GrandTile[] {
+export function grandRow(world: Pick<World, "economy" | "layout">, p: Progress, town: Town, level: number): GrandTile[] {
   return GRANDS.map((g) => {
     const state = grandState(world, p, town, level, g);
     const plan = planIn(world, g.id, town.id);
@@ -521,6 +539,7 @@ export function grandRow(world: Pick<World, "economy">, p: Progress, town: Town,
       const s = g.stages[plan.stage];
       const want = stageWants(s, plan);
       tile.stage = { n: plan.stage + 1, of: g.stages.length, name: s.name, goods: want.goods, got: { ...plan.got }, ...(want.riders ? { riders: { want: want.riders, got: plan.riders ?? 0 } } : {}) };
+      if (g.kits) tile.next = centralNext(world, town);
     }
     return tile;
   });

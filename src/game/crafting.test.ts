@@ -269,7 +269,7 @@ describe("a second engine (signals step 6: no longer noted as needing Signals)",
     const q = Progress.fresh();
     expect(craftNow(w, q, new Map([["car:engine" as ThingId, 1]]))).toBeNull();
     expect(q.owned.get("car:engine")).toBe(2);
-    expect(madeText(q, "car:engine", "Engine")).toBe("+1 Engine in your toy box");
+    expect(madeText(q, "car:engine", "Engine")).toBe("+1 Engine in the tray");
   });
 
   it("the workshop's card shows a note under a name, beside its + button, only when there is one", () => {

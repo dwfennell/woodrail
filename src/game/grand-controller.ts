@@ -203,12 +203,13 @@ export class GrandController {
       const kit = g.kits[0];
       const r = startGrand(game.world, progress, town, statusOf(game.world, town.id).level, id, () => ({ ...town.station, y: 0 }), () => {
         progress.add(`piece:${kit}`, 1);
-        hud.refreshTrayBadges();
+        // (A gift's tile shows once it's owned: the tray's shown items worked out again, not just their corners.)
+        hud.trayLearned();
         return -1;
       });
       if (r !== "started") return audio.refuse();
       this.grandStarted(town, id);
-      hud.toast(`🚉 Grand Central is in your toy box (Industries tab, Stations): put it on a line by ${town.name}, and lay track to its three roads`, true, 6000);
+      hud.toast(`🚉 Grand Central is in the tray, Industries tab, Stations: place it by ${town.name}'s line and put it on a line. Tap to see it`, true, 8000, () => hud.openTray("industries", "Stations"));
       return;
     }
     if (this.siting) this.endSiting(true);
@@ -437,9 +438,10 @@ export class GrandController {
       if (e.local) for (const [thing, n] of ROYAL_GIFT) progress.add(thing, n);
       else {
         grantRoyal(game.world, progress, ROYAL_GIFT);
-        hud.toast("👑 The Royal shed is in your toy box (Industries tab, Stations): lay it by a line and the Royal Train stands inside, coupled", true, 6000);
+        hud.toast("👑 The Royal shed is in the tray, Industries tab, Stations: lay it by a line and the Royal Train stands inside, coupled. Tap to see it", true, 6000, () => hud.openTray("industries", "Stations"));
       }
-      hud.refreshTrayBadges();
+      // (Gifts' tiles show once they're owned: the tray's shown items worked out again.)
+      hud.trayLearned();
     }
     const town = game.landscape.towns.find((t) => t.id === e.townId);
     const day = e.local ? `${town?.name ?? "The city"}'s ${g.name} is finished! ${g.local}` : g.day;
