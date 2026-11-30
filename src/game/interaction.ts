@@ -4983,6 +4983,9 @@ export class Interaction {
         // (A river landing's or a ferry slip's model, its quay or pier: the piece, whose card a tap opens.)
         const role = g.economy.depotAtPiece(kitPiece)?.role;
         if (role === "landing" || role === "slip" || role === "boatyard" || role === "shipyard") return { kind: "piece", pieceId: kitPiece };
+        // (While a line's being made, a station kit, Grand Central's among them: its building is the station, a tap on
+        // it a tap on that stop, not on a house behind it. A user couldn't find Grand Central to put on a line, 2026-11-30.)
+        if (role === "town" && this.onPickPlace) return { kind: "piece", pieceId: kitPiece };
         // (A metro stop's entrance is all there is of it to see: a tap on it is a tap on the stop.)
         if (g.layout.getPiece(kitPiece)?.type === METRO_KIT) return { kind: "piece", pieceId: kitPiece };
         // (A found secret: the whole site is its halt's, whose card a tap opens.)
