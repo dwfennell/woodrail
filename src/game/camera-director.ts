@@ -358,6 +358,13 @@ export class CameraDirector {
   /** Half extents of the area the camera may look at (the mat). */
   bounds: ViewBounds = { x0: -Infinity, z0: -Infinity, x1: Infinity, z1: Infinity };
   /**
+   * The bounds that hold with the view `distance` mm out (the game holds a far view in from the land's edge:
+   * `heldBounds`); null: `bounds` whatever the distance. A glide's goal is kept within those of where it ends, not
+   * where it starts: from far out, a glide in to a point near the land's edge stopped short at the far view's held
+   * bounds (e2e:landscaping: the hill square off the screen, its tap on nothing).
+   */
+  boundsFor: ((distance: number) => ViewBounds) | null = null;
+  /**
    * The part of the view that shows the map (see `ViewRoom`), as the game measures it: glides asked to (`inRoom`), and
    * a followed train, centre their target there, not behind an open card. Measured only when it may have changed
    * (`roomChanged`), never per frame.
@@ -421,7 +428,7 @@ export class CameraDirector {
     this.zoomGoal = -1;
     // (In the room: the target in the middle of what the map shows, above a card, not behind it.)
     const goal = opts.inRoom ? this.aimed(target, to, new Vector3()) : target.clone();
-    this.shot = { fromTarget: c.target.clone(), toTarget: this.onMat(goal, this.seenBounds(goal, to)), from, to, elapsed: 0, duration: opts.duration ?? 0.7, delay: opts.delay ?? 0, track: opts.track, inRoom: opts.inRoom, fresh: true };
+    this.shot = { fromTarget: c.target.clone(), toTarget: this.onMat(goal, this.seenBounds(goal, to, this.boundsFor?.(to.radius) ?? this.bounds)), from, to, elapsed: 0, duration: opts.duration ?? 0.7, delay: opts.delay ?? 0, track: opts.track, inRoom: opts.inRoom, fresh: true };
   }
 
   /** Frame a point of interest of the given radius, keeping the viewing direction. Never zooms out. */
@@ -471,8 +478,7 @@ export class CameraDirector {
    * land's edge needed the look-at point 600 mm past the bound, it was clamped, and the route stayed under the card.
    * With no room, or a room centred on the screen, they're the bounds. A few microseconds: no allocation.
    */
-  private seenBounds(target: Vector3, s: Spherical): ViewBounds {
-    const b = this.bounds;
+  private seenBounds(target: Vector3, s: Spherical, b: ViewBounds = this.bounds): ViewBounds {
     const a = this.currentRoom() ? this.aimed(target, s, this.seenAim) : this.seenAim.copy(target);
     // (Looking at `a` shows `target` in the room's middle: the bounds go as far the same way.)
     const dx = a.x - target.x;
@@ -521,7 +527,8 @@ export class CameraDirector {
     if (this.shot) {
       const s = this.shot;
       if (s.track && !s.track(s.toTarget)) s.track = undefined;
-      this.onMat(s.toTarget, this.seenBounds(s.toTarget, s.to));
+      // (Within the bounds of where it ends: `boundsFor`.)
+      this.onMat(s.toTarget, this.seenBounds(s.toTarget, s.to, this.boundsFor?.(s.to.radius) ?? this.bounds));
       // (By the time that's passed, not the frame's step capped at a tenth of a second: on a device that draws a frame
       // every few seconds a 0.9 s glide took a frame a tenth, crawling on for half a minute, QA. A long frame lands it.)
       // Its first step is capped all the same: the time before it is the frame that started it (a slow tap's handler,
@@ -602,7 +609,10 @@ export class CameraDirector {
   /** Pull the view back within bounds: target over the mat, distance and tilt within limits. */
   constrain(): void {
     const c = this.controls;
-    clampTarget(c.target, this.camera.position, this.seenBounds(c.target, this.seenSph.setFromVector3(this.tmp.subVectors(this.camera.position, c.target))));
+    const s = this.seenSph.setFromVector3(this.tmp.subVectors(this.camera.position, c.target));
+    // (The bounds for the view's distance now: a glide's last frame came in close, and the bounds of the frame before,
+    // far out, held it in short of where it was sent. `bounds` is set after the director's update each frame.)
+    clampTarget(c.target, this.camera.position, this.seenBounds(c.target, s, this.boundsFor?.(s.radius) ?? this.bounds));
     clampView(c.target, this.camera.position, c.minDistance, c.maxDistance, c.maxPolarAngle);
   }
 }
