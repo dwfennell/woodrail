@@ -1964,6 +1964,14 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 
 /* A harbour's card: goods to buy from the next boat. */
 .harbour-buy { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+/* (A good a row: what and its price, then − its count + in 44 px buttons, the count in a fixed column so the + doesn't
+   move as it grows: a finger tapping + again finds it where it was.) */
+.harbour-order-row { flex-basis: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 44px 36px 44px; align-items: center; column-gap: 6px; min-height: 48px; padding: 2px 4px 2px 12px; box-sizing: border-box; background: var(--maple); border-radius: 8px; box-shadow: var(--tile-face), var(--tile-drop); }
+.harbour-order-good { min-width: 0; font-size: 15px; font-weight: 800; color: var(--wood-ink); overflow-wrap: anywhere; }
+.harbour-order-price { display: block; font-size: 12.5px; font-weight: 700; color: var(--wood-ink-soft); }
+.harbour-order-row .chip { width: 44px; height: 44px; min-width: 0; padding: 0; font-size: 22px; font-weight: 900; justify-content: center; }
+.harbour-order-n { text-align: center; font-family: var(--display); font-size: 18px; color: var(--wood-ink); font-variant-numeric: tabular-nums; }
+.harbour-last { font-weight: 600; }
 /* The time control's clock (Game mode, Clockmaker): its speed in the HUD's own chip, lit when running fast. */
 .chip.speed { font-weight: 900; font-size: 15px; min-width: 44px; }
 .chip.speed.active { color: var(--wood-ink); }
