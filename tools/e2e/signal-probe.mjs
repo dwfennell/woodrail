@@ -122,6 +122,8 @@ for (const mapName of MAPS)
         w.sim.tick();
         w.economy.tick();
         w.economy.drainEvents();
+        // (As the game's frame does after the sim ran: its traffic log, which way trains cross each joint.)
+        w.traffic?.observe(w.sim, w.layout);
         for (const t of w.sim.trains()) {
           for (const bg of [t.bogies[0], t.bogies[t.bogies.length - 1]]) {
             if (!bg) continue;

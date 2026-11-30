@@ -275,7 +275,8 @@ export class SignalHand {
     // Turn round does, if the other way has room.)
     if (tool && kind === "one-way") {
       const mark = this.markAt(x, y, touch);
-      let lone = mark !== -1 && !layout.signalPartner(mark) ? mark : -1;
+      // (Still on the layout: the drawn marks' list is synced a frame later, so a mark just undone may still be in it.)
+      let lone = mark !== -1 && layout.getSignal(mark) && !layout.signalPartner(mark) ? mark : -1;
       if (lone === -1 && n > 0 && nearD[0] <= snap) {
         const ja = pts.a[nearI[0]];
         const jb = pts.b[nearI[0]];
