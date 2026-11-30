@@ -26,6 +26,7 @@ import { showCode } from "./persist/sync-code";
 import { recentErrors, reporter, startLog, type Reporter } from "./debug/report";
 import { GoalTracker, goalTickTitle, payGoal, secondEngineTip, trayRing, type GoalGuide } from "./game/goals";
 import { StickerTracker } from "./game/stickers";
+import { signalStylesFor } from "./game/signal-hand";
 import { makesLine } from "./game/learn-text";
 import { GoalTicks, goalsDoneText, GROWTH_JOIN_S, joins, TOAST_TITLES } from "./game/goal-ticks";
 import { GoalsPanel } from "./ui/goals-panel";
@@ -44,7 +45,7 @@ import { firstFoodNews } from "./game/food-text";
 import { cardView, deliveredAll, deliveredSoFar, describeThings, firstLoadsNews, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, learnGift, offerOnGrowth, payDelivery, redrawOldOffers, takeCard } from "./game/rewards";
 import { atSchool, landmarkOf, schoolTakesFor, schoolHowTo, landmarksAt, placedSchools, researchSpeed, schoolGrade, schoolGradesKey } from "./game/landmarks";
 import { GrowthSheet, sheetTitle } from "./ui/growth-sheet";
-import { Progress } from "./game/progress";
+import { inUse, Progress } from "./game/progress";
 import { costOf, craftNow, craftShort, Crafting, keepsForOrder, lacking, madeText, makeNote, orderPlanks, owedText, shopOwes, shopOwing, shopSpare, takeFromWorkshops, uncraft, workshops, workshopStock, yardKeeps } from "./game/crafting";
 import { pieceStock as supplyOf, pieceUnlearned as unlearnedOf } from "./game/supply";
 import { swapRefusal, SWAP_WHY } from "./game/swap-engine";
@@ -770,6 +771,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   interaction.onLeverThrown = () => audio.switchClunk(0.7, 0);
   // Telegraph poles carry a signal box's reach (the Telegraph; Sandbox has every toy).
   interaction.telegraph = () => mode !== "game" || progress.learned.has("telegraph");
+  interaction.signalStyles = () => signalStylesFor(mode === "game", progress.learned);
   // A routed train's throw in view: a soft clunk (rate-limited), and, once, how to pin a switch.
   game.onThrownInView = (pieceId) => {
     const p = game.layout.getPiece(pieceId);
@@ -2630,7 +2632,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     let n = Infinity;
     for (const [id, k] of needs) n = Math.min(n, Math.floor(progress.available(game.world, id) / k));
     // What the current goal asks to place, while none is on the map (the school for "Place a school by a town").
-    const attention = n > 0 && "type" in item && item.type === trayRing(goals.current(), game.world);
+    // And a gift kit given and not on the map yet (Grand Central's, the Royal shed: a user couldn't find Grand Central's,
+    // 2026-11-30): ringed till it's placed.
+    const attention = n > 0 && "type" in item && (item.type === trayRing(goals.current(), game.world) || [...needs.keys()].some((id) => isGift(id) && inUse(game.world, id) === 0));
     // None left, but a workshop to make more: what one costs (taken from its yard on the spot).
     if (n === 0 && workshops(game.world).length > 0) {
       const lack = lacking(game.world, progress, needs);
@@ -5359,7 +5363,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function tickRoyal(seconds: number): void {
     if (!game.economy.royalShed && earned(game.world, "royal-train") && grantOld(game.world, progress, true)) {
       hud.refreshTrayBadges();
-      hud.toast("👑 The Royal Train has a shed now: it's in your toy box (Industries tab, Stations)", true, 6000);
+      hud.toast("👑 The Royal Train has a shed now: it's in the tray, Industries tab, Stations. Tap to see it", true, 6000, () => hud.openTray("industries", "Stations"));
+      hud.trayLearned();
       scheduleSave();
       scheduleSave("progress");
     }

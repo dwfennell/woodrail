@@ -999,7 +999,7 @@ export function loadTips(): { done: string[]; shown: string[] } {
 }
 
 /** Game mode: the toy box, blueprints learned and the workshop's orders (see `Progress`), beside the game's autosave. */
-const PROGRESS_KEY = "woodrail.game.progress.v1";
+export const PROGRESS_KEY = "woodrail.game.progress.v1";
 
 export function saveProgress(data: unknown): void {
   if (locked.has("game")) return;

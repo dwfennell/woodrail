@@ -92,7 +92,7 @@ function ticket(t: GrandTile, ring: boolean, on: GrandActions): HTMLElement {
     });
     foot.append(b);
   } else if (t.state === "building" || t.state === "earned") {
-    foot.append(el("span", "grand-foot-note", t.state === "earned" ? "🥇 Earned: its reward holds for good" : "Trains bring this stage's goods to the station"));
+    foot.append(el("span", `grand-foot-note${t.next ? " grand-next" : ""}`, t.state === "earned" ? "🥇 Earned: its reward holds for good" : (t.next ?? "Trains bring this stage's goods to the station")));
     const b = el("button", "chip text grand-show", "Show the site");
     b.type = "button";
     b.addEventListener("click", (e) => {

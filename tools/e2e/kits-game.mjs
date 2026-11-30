@@ -1,6 +1,6 @@
 // End-to-end railway kits in Game mode (`npm run e2e:kits-game`): a new game's tray shows no kits; Engine shed learned,
 // the water tower comes out of the Industries tab's Railway shelf, is dragged with the mouse onto a line of straights
-// (it splices in), and a steam engine stops at it. Halts are refused far from towns. Then a kit that was Sandbox's
+// (it splices in), and a steam engine stops at it, topped up: it runs 1.1× and its card says so. Halts are refused far from towns. Then a kit that was Sandbox's
 // only: Loading kits learned, the log loader comes off the Yard shelf onto the line, and the engine runs through it.
 // Then the dairy chain: Dairy farm learned, the dairy farm and the milk tank wagon on the tray, and a tank wagon
 // filled with milk at a dairy farm. Then the next nodes: the juice works, creamery, ice cream factory and brickworks
@@ -213,6 +213,30 @@ if (line) {
     await p.waitForTimeout(1500);
     await settle();
     await shot("4-engine-at-water-tower");
+    // 6b. The payoff (feature audit 2026-11-29): its water taken, the engine is topped up, runs 1.1× past the tower
+    // on Game mode's own sim, and its engine card says so.
+    const topped = await p.evaluate(
+      ({ trainId }) => {
+        const w = window.woodrail;
+        const t = () => w.sim.getTrain(trainId);
+        let fastest = 0;
+        for (let k = 0; k < 120 * 12; k++) {
+          w.sim.tick();
+          w.economy.tick();
+          fastest = Math.max(fastest, Math.abs(t().speed));
+        }
+        return { fastest, top: w.sim.topSpeed(t()), left: w.economy.kitStops.toppedUpFor(t().cars[0].id), engine: t().cars[0].id };
+      },
+      { trainId: r.trainId },
+    );
+    const { ENGINE_SPEED } = await p.evaluate(async () => ({ ENGINE_SPEED: (await import("/src/sim/index.ts")).ENGINE_SPEED }));
+    check("…topped up with water: it runs 1.1× past the tower, for a while", topped.left > 0 && topped.fastest > ENGINE_SPEED * 1.05 && Math.abs(topped.top - ENGINE_SPEED * 1.1) < 0.01, JSON.stringify({ ...topped, ENGINE_SPEED }));
+    await p.evaluate((id) => window.woodrail.interaction.openEngineCard(id), topped.engine);
+    await p.waitForFunction(() => /topped up 1\.1×/.test(document.querySelector(".engine-card:not([hidden]) .engine-summary")?.textContent ?? ""), null, { timeout: 10000 }).catch(() => {});
+    const said = await p.evaluate(() => document.querySelector(".engine-card:not([hidden]) .engine-summary")?.textContent ?? "");
+    check("…its engine card says it's topped up", /topped up 1\.1× \(\d min\)/.test(said), said);
+    await shot("4b-topped-up-card");
+    await p.evaluate(() => (window.woodrail.hud.hideCards?.(), window.woodrail.interaction.clearSelection?.()));
 
     // 7. A kit that was Sandbox's only (tech-tree step 2): the log loader, behind Loading kits, looks only. Not on the
     // tray till learned; learned (the game's own `learned`, as when a study finishes: the study itself is a setup
