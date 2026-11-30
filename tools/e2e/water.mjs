@@ -87,6 +87,9 @@ const tapWorld = async (v) => {
 /** A card button, once it's drawn and has stood still past the card tap guard. */
 const tapButton = async (sel) => {
   await p.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((e) => e.getBoundingClientRect().width > 0), sel, { timeout: 30000 });
+  // (Scrolled into the card's view first, as a finger scrolls a card: a harbour card's rows sit at its foot, under the
+  // tray on a phone, once its boat line runs long (four taps on planks' + ordered 3, the rest on the tray).)
+  await p.evaluate((sel) => [...document.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().width > 0)?.scrollIntoView({ block: "nearest", inline: "nearest" }), sel);
   await frames();
   await p.waitForTimeout(400);
   // (Where it stands once it's stood still for a few animation frames: a card redrawn under the tap, a row added
@@ -466,7 +469,13 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
     });
     if (tug) {
       await look(tug, 900);
-      await tapWorld(tug);
+      // (Where it is now, after the glide: it sails on meanwhile, and a tap where it was found water, or the landing it
+      // had left: a flake, about one run in four.)
+      const now = await p.evaluate(() => {
+        const o = window.woodrail.riverBoats.tugOf([...window.woodrail.economy.boats.keys()][0]);
+        return o ? { x: o.position.x, y: 10, z: o.position.z } : null;
+      });
+      await tapWorld(now ?? tug);
     }
     const boatCard = await p.evaluate(() => (document.querySelector(".boat-card")?.hidden === false ? document.querySelector(".boat-card .boat-name")?.textContent : null));
     check("a tap on the boat opens its card", !!boatCard, String(boatCard));
@@ -714,11 +723,8 @@ if (sea) {
   if (Y) {
     yq = { x: Y.pose.x + Math.cos(Y.pose.heading) * 108 - Math.sin(Y.pose.heading) * 50, z: Y.pose.z + Math.sin(Y.pose.heading) * 108 + Math.cos(Y.pose.heading) * 50 };
     build = async (what, goods) => {
-      // (Its card: tapped open, unless it's open already: a tap then would close it.)
-      if (!(await p.evaluate((id) => window.woodrail.interaction.openDepotId === id && window.woodrail.hud.depotCardOpen, Y.depot))) {
-        await look(yq, 1400);
-        await tapWorld({ ...yq, y: 12 });
-      }
+      await look(yq, 1400);
+      await tapWorld({ ...yq, y: 12 });
       await p.waitForSelector(`.yard-build[data-build=${what}]`, { timeout: 20000 }).catch(() => {});
       await tapButton(`.yard-build[data-build=${what}]`);
       await p.evaluate(
@@ -742,8 +748,7 @@ if (sea) {
     await p.evaluate(() => window.woodrail.learn("cargo-ships"));
     await p.waitForSelector(".yard-build[data-build=ship]", { timeout: 20000 }).catch(() => {});
     check("shipyard: …Cargo ships learned, the cargo ship is on its card", await p.evaluate(() => !!document.querySelector(".yard-build[data-build=ship]")));
-    // (Its card still open: the cargo ship tapped there. Closing it and tapping the yard again missed it: the camera's
-    // look with the card going left the yard under the goal bar, and the run stopped at the build, on main too.)
+    await p.evaluate(() => window.woodrail.hud.hideCards());
     // (Setup: the goods put on its piles, as trains' cranes would leave them; first half the iron, for its picture.)
     await build("ship", { iron: 15, planks: 20, tools: 6 });
     await p.waitForTimeout(2500);

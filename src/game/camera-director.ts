@@ -426,7 +426,11 @@ export class CameraDirector {
     to.radius = Math.min(c.maxDistance, Math.max(c.minDistance, to.radius));
     to.phi = Math.min(c.maxPolarAngle, Math.max(0.05, to.phi));
     this.zoomGoal = -1;
-    // (In the room: the target in the middle of what the map shows, above a card, not behind it.)
+    // (In the room: the target in the middle of what the map shows, above a card, not behind it. Measured afresh: a
+    // card closed just now is still in the room the ResizeObserver last reported (it reports after the next layout),
+    // and a glide set off in the same moment framed its target where the card had left room, under the goal bar
+    // (e2e:water: the shipyard's card closed, the yard glided to, its tap on the bar). A layout read a glide.)
+    if (opts.inRoom) this.roomStale = true;
     const goal = opts.inRoom ? this.aimed(target, to, new Vector3()) : target.clone();
     this.shot = { fromTarget: c.target.clone(), toTarget: this.onMat(goal, this.seenBounds(goal, to, this.boundsFor?.(to.radius) ?? this.bounds)), from, to, elapsed: 0, duration: opts.duration ?? 0.7, delay: opts.delay ?? 0, track: opts.track, inRoom: opts.inRoom, fresh: true };
   }
