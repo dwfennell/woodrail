@@ -1,11 +1,12 @@
-import { CARGO, CARGO_KINDS, capAt, RECIPES, type CargoKind, type DepotState } from "../economy";
+import { CARGO, CARGO_KINDS, capAt, RECIPES, type CargoKind, type DepotState, type Economy } from "../economy";
 import { CELL, isWater, shoreDistance, SURF_SEA, type Landscape } from "../landscape";
-import type { Pose } from "../track";
+import type { Layout, Pose } from "../track";
+import { berthFor, BOAT_HULL, SHIP_HULL, type Berth, type Hull } from "./berth";
 import type { Bag } from "../economy/goods";
 import type { Progress } from "./progress";
-import { PRICES } from "./towns";
+import { EARLY_FLOUR_PRICE, EARLY_PLANK_PRICE, PRICES } from "./towns";
 import type { World } from "./world";
-import { addTo, describe as describeGoods } from "../economy/goods";
+import { addTo, describe as describeGoods, total } from "../economy/goods";
 
 /**
  * Harbours (Game mode, Phase D): a depot by the water whose quay boats call at by themselves. A boat comes in from the
@@ -75,12 +76,21 @@ const DIRS = [
  * only, the shortest way. `seaOnly`: only out to sea, not off the edge of the land (a way buying more land can't cut).
  */
 export function waterWay(land: Landscape, pose: Pose, seaOnly = false): { x: number; z: number }[] | null {
-  const g = land.grid;
   const q = depotPoint(pose, QUAY.t, QUAY.l);
-  // Start from the water squares beside the quay.
+  const pts = seaPath(land, q, seaOnly);
+  return pts ? smooth([...pts, q]) : null;
+}
+
+/**
+ * The squares of water from out at sea (or past the land's edge) to those beside `to`: world points, the far start
+ * first, `to` itself not among them; null if that water doesn't lead out.
+ */
+function seaPath(land: Landscape, to: { x: number; z: number }, seaOnly = false): { x: number; z: number }[] | null {
+  const g = land.grid;
+  // Start from the water squares beside the point.
   const starts: number[] = [];
-  const col = g.colAt(q.x);
-  const row = g.rowAt(q.z);
+  const col = g.colAt(to.x);
+  const row = g.rowAt(to.z);
   for (let dr = -1; dr <= 1; dr++) {
     for (let dc = -1; dc <= 1; dc++) {
       const i = g.index(col + dc, row + dr);
@@ -112,8 +122,7 @@ export function waterWay(land: Landscape, pose: Pose, seaOnly = false): { x: num
       // In from beyond: past the edge of the land, or further out to sea.
       const away = exit.dc !== 0 || exit.dr !== 0 ? exit : seaward(land);
       pts.unshift({ x: pts[0].x + away.dc * CELL * 6, z: pts[0].z + away.dr * CELL * 6 });
-      pts.push(q);
-      return smooth(pts);
+      return pts;
     }
     const c = g.colOf(i);
     const r = g.rowOf(i);
@@ -125,6 +134,27 @@ export function waterWay(land: Landscape, pose: Pose, seaOnly = false): { x: num
     }
   }
   return null;
+}
+
+/**
+ * A harbour boat's ways: in from the sea to its berth alongside the quay (`berthFor`: the last stretch along the quay,
+ * so it ties up parallel to it), and out again (on ahead where there's room, else backing out the way it came; in the
+ * order it sails); null if the water by the quay doesn't lead out. With no berth that fits its hull, the old way in to
+ * the quay's point, and out the same way.
+ */
+export function harbourWays(land: Landscape, layout: Layout | null, pose: Pose, hull: Hull): { in: { x: number; z: number }[]; out: { x: number; z: number }[]; berth: Berth | null } | null {
+  const b = berthFor(land, layout, pose, hull);
+  if (!b) {
+    const way = waterWay(land, pose);
+    return way ? { in: way, out: [...way].reverse(), berth: null } : null;
+  }
+  const inPath = seaPath(land, b.approach);
+  if (!inPath) return null;
+  const way = [...smooth([...inPath, b.approach]), { x: b.x, z: b.z }];
+  if (!b.depart) return { in: way, out: [...way].reverse(), berth: b };
+  const outPath = seaPath(land, b.depart);
+  if (!outPath) return { in: way, out: [...way].reverse(), berth: b };
+  return { in: way, out: [{ x: b.x, z: b.z }, ...smooth([b.depart, ...outPath.reverse()])], berth: b };
 }
 
 /** Which way the open sea is (a step in squares). */
@@ -159,13 +189,61 @@ export function harbourWhy(land: Landscape, pose: Pose): string | null {
   return waterWay(land, pose) ? null : "Boats can't reach this water: it must lead off your land or out to sea";
 }
 
-/** Units bought at a time, and the most a harbour can have on order for its next boat. */
+/** Units bought at a time (a tap on + or −), and the most a rowing boat brings a visit. */
 export const BUY_LOT = 3;
 export const BUY_MAX = BOAT_LOADS;
 
-/** What a boat charges for a unit: twice a town's price. */
+/** Does a cargo ship call at the harbours now (Cargo ships learned, one built)? It carries more both ways. */
+export function shipCalls(p: Pick<Progress, "learned">, economy: Pick<Economy, "shipsBuilt">): boolean {
+  return p.learned.has("cargo-ships") && economy.shipsBuilt > 0;
+}
+
+/** The most a harbour's standing order can be: what its boat carries (a rowing boat's 6, a cargo ship's 24). */
+export const importCap = (ship: boolean): number => (ship ? SHIP_LOADS : BUY_MAX);
+
+/** The most any town pays for a good (a hamlet's planks, a village's flour: `payFor`). */
+function topPay(kind: CargoKind): number {
+  return kind === "planks" ? Math.max(PRICES.planks ?? 0, EARLY_PLANK_PRICE) : kind === "flour" ? Math.max(PRICES.flour ?? 0, EARLY_FLOUR_PRICE) : (PRICES[kind] ?? 0);
+}
+
+/** By good: what a unit of it is worth made into something (`chainFloor`), worked out once. */
+let floors: Partial<Record<CargoKind, number>> | null = null;
+
+/**
+ * What a unit of `kind` is worth as an industry's input: for each recipe that uses it, what its goods fetch at the most
+ * a town pays, less its other inputs bought at twice their price, a unit's share. An import never costs less (see
+ * `buyPrice`), so no chain fed from the boats makes coins: before, coal bought at 4 made glass at 16 (2026-11-30, the
+ * standing orders' check).
+ */
+export function chainFloor(kind: CargoKind): number {
+  if (!floors) {
+    floors = {};
+    for (const r of Object.values(RECIPES)) {
+      const c = r.cycle;
+      if (!c) continue;
+      let worth = 0;
+      for (const [k, n] of Object.entries(c.makes) as [CargoKind, number][]) worth += n * topPay(k);
+      if (worth <= 0) continue;
+      for (const [k, n] of Object.entries(c.uses) as [CargoKind, number][]) {
+        if (!n) continue;
+        let others = 0;
+        for (const [j, m] of Object.entries(c.uses) as [CargoKind, number][]) if (j !== k) others += (m ?? 0) * 2 * (PRICES[j] ?? 0);
+        const each = (worth - others) / n;
+        if (each > (floors[k] ?? 0)) floors[k] = each;
+      }
+    }
+  }
+  return floors[kind] ?? 0;
+}
+
+/**
+ * What a boat charges for a unit: twice a town's price, and never less than what it's worth made into something
+ * (`chainFloor`: coal 16, as glass; grain 12, as a village's flour), so buying can't be turned into coins. Goods with
+ * no town price aren't sold.
+ */
 export function buyPrice(kind: CargoKind): number {
-  return 2 * (PRICES[kind] ?? 0);
+  const base = 2 * (PRICES[kind] ?? 0);
+  return base > 0 ? Math.max(base, Math.ceil(chainFloor(kind))) : 0;
 }
 
 /**
@@ -287,14 +365,14 @@ export function loadBoat(d: DepotState, loads = BOAT_LOADS, landed?: Int32Array)
 }
 
 export type HarbourEvent =
-  /** A boat sailing in or out (`ship`: a cargo ship, once Cargo ships is learned). */
+  /** A boat sailing in or out (`ship`: a cargo ship, once Cargo ships is learned); `way` in the order it sails. */
   | { kind: "arrive" | "leave"; depotId: number; way: readonly { x: number; z: number }[]; ship?: boolean }
   | { kind: "sold"; depotId: number; goods: Bag; coins: number; ship?: boolean }
   /**
    * A boat unloaded goods you ordered, paid for as they came off. `short`: some went back, for want of coins or of
    * room on the quay (null: all came).
    */
-  | { kind: "bought"; depotId: number; goods: Bag; coins: number; short: "coins" | "room" | null }
+  | { kind: "bought"; depotId: number; goods: Bag; coins: number; short: "coins" | "room" | null; quiet?: boolean }
   /** A boat landed its catch of fish on the quay (Fishing boats): `n` crates. */
   | { kind: "caught"; depotId: number; n: number; good?: "cocoa" }
   /** The harbour went (taken up, or moved) while its boat was in: the boat's gone at once. */
@@ -304,8 +382,10 @@ interface Boat {
   phase: "away" | "in" | "docked" | "out";
   /** Seconds left in this phase. */
   left: number;
-  /** The way it came in (it leaves the same way, backwards). */
+  /** The way it came in, to its berth alongside the quay. */
   way: { x: number; z: number }[] | null;
+  /** The way it goes out (in the order it sails: on ahead, or back the way it came). */
+  out?: { x: number; z: number }[] | null;
   /** Where its harbour stood (the piece and its pose) when the boat set out: a moved harbour sends it away. */
   at: string;
 }
@@ -316,10 +396,13 @@ interface Boat {
  */
 export class HarbourTrade {
   private readonly boats = new Map<number, Boat>();
-  /** Goods on order at each harbour, for its next boat (not saved: nothing is paid till they come). */
-  private readonly orders = new Map<number, Bag>();
+  /**
+   * What each harbour's last boat brought of its standing order, its cost, and why any went back (for its card; not
+   * saved, as the boats aren't).
+   */
+  private readonly lastBought = new Map<number, { goods: Bag; coins: number; short: "coins" | "room" | null }>();
   /** The way in for each harbour's piece, and the land's revision and pose it was found for. */
-  private readonly ways = new Map<number, { key: string; way: { x: number; z: number }[] | null }>();
+  private readonly ways = new Map<number, { key: string; ways: { in: { x: number; z: number }[]; out: { x: number; z: number }[] } | null }>();
   /**
    * What each harbour's last boat took and paid, for its card (a sale was only the coins' count going up, and the
    * card said nothing of it). Not saved, as the boats aren't.
@@ -345,18 +428,20 @@ export class HarbourTrade {
       if (!boat) this.boats.set(d.id, (boat = { phase: "away", left: FIRST_BOAT, way: null, at }));
       // (Cargo ships, once learned: 24 loads at a town's full price. A lighthouse near: the wait between boats halved.)
       // (Once one's been built at a shipyard: src/game/yards.ts.)
-      const ship = p.learned.has("cargo-ships") && world.economy.shipsBuilt > 0;
+      const ship = shipCalls(p, world.economy);
       const every = this.everyFor(world, piece.pose, p);
       boat.left -= seconds;
       if (boat.left > 0) continue;
       switch (boat.phase) {
         case "away": {
-          const way = this.wayFor(world.landscape, d.pieceId, piece.pose);
+          const ways = this.waysFor(world.landscape, world.layout, d.pieceId, piece.pose, ship);
+          const way = ways?.in ?? null;
           if (!way) {
             boat.left = every;
             break;
           }
           boat.way = way;
+          boat.out = ways?.out ?? null;
           boat.phase = "in";
           boat.left = BOAT_SAIL;
           events.push({ kind: "arrive", depotId: d.id, way, ...(ship ? { ship } : {}) });
@@ -380,7 +465,7 @@ export class HarbourTrade {
             this.lastSale.set(d.id, { goods, coins });
           } else this.lastSale.delete(d.id);
           // Then what you ordered comes off onto the quay (after loading, so the boat doesn't take it back).
-          const bought = this.unload(world, d, p);
+          const bought = this.unload(world, d, p, importCap(ship));
           if (bought) events.push(bought);
           // And, once Fishing boats is learned, its catch: landed, so the next boat won't take it back.
           const caught = p.learned.has("fishing") ? Math.min(FISH_CATCH, capAt(d) - d.piles[CARGO.fish.index]) : 0;
@@ -399,7 +484,7 @@ export class HarbourTrade {
         case "docked":
           boat.phase = "out";
           boat.left = BOAT_SAIL;
-          events.push({ kind: "leave", depotId: d.id, way: boat.way ?? [], ...(ship ? { ship } : {}) });
+          events.push({ kind: "leave", depotId: d.id, way: boat.out ?? [...(boat.way ?? [])].reverse(), ...(ship ? { ship } : {}) });
           break;
         case "out":
           boat.phase = "away";
@@ -408,7 +493,9 @@ export class HarbourTrade {
           break;
       }
     }
-    for (const id of [...this.orders.keys()]) if (!seen.has(id)) this.orders.delete(id);
+    // (A harbour taken up: its order goes with it. Not one only moved, or undone away for a moment: `liveDepot`.)
+    for (const id of [...world.economy.imports.keys()]) if (!seen.has(id) && !world.economy.liveDepot(id)) world.economy.imports.delete(id);
+    for (const id of [...this.lastBought.keys()]) if (!seen.has(id)) this.lastBought.delete(id);
     for (const id of [...this.lastSale.keys()]) if (!seen.has(id)) this.lastSale.delete(id);
     for (const [id, boat] of [...this.boats]) {
       if (seen.has(id)) continue;
@@ -418,47 +505,62 @@ export class HarbourTrade {
     return events;
   }
 
-  /** Order `BUY_LOT` more of `kind` for this harbour's next boat; false if its order is full. */
-  order(depotId: number, kind: CargoKind): boolean {
-    const o = this.orders.get(depotId) ?? {};
-    let n = 0;
-    for (const v of Object.values(o)) n += v ?? 0;
-    if (n + BUY_LOT > BUY_MAX) return false;
+  /**
+   * `BUY_LOT` more of `kind` on this harbour's standing order (every boat brings it, till it's changed); false if the
+   * order is already as much as a boat carries (`cap`: `importCap`).
+   */
+  order(economy: Pick<Economy, "imports">, depotId: number, kind: CargoKind, cap = BUY_MAX): boolean {
+    const o = economy.imports.get(depotId) ?? {};
+    if (total(o) + BUY_LOT > cap) return false;
     addTo(o, kind, BUY_LOT);
-    this.orders.set(depotId, o);
+    economy.imports.set(depotId, o);
     return true;
   }
 
-  /** Is this harbour's order full (a boat brings no more)? */
-  full(depotId: number): boolean {
-    let n = 0;
-    for (const v of Object.values(this.ordered(depotId))) n += v ?? 0;
-    return n + BUY_LOT > BUY_MAX;
+  /** `BUY_LOT` less of `kind` on this harbour's standing order (none left: off it). */
+  less(economy: Pick<Economy, "imports">, depotId: number, kind: CargoKind): void {
+    const o = economy.imports.get(depotId);
+    if (!o?.[kind]) return;
+    const n = (o[kind] ?? 0) - BUY_LOT;
+    if (n > 0) o[kind] = n;
+    else delete o[kind];
+    if (total(o) === 0) economy.imports.delete(depotId);
   }
 
-  /** What's on order at this harbour (empty: nothing). */
-  ordered(depotId: number): Bag {
-    return this.orders.get(depotId) ?? {};
+  /** Is this harbour's order as much as a boat carries (no more can go on it)? */
+  full(economy: Pick<Economy, "imports">, depotId: number, cap = BUY_MAX): boolean {
+    return total(this.ordered(economy, depotId)) + BUY_LOT > cap;
   }
 
-  /** Cancel this harbour's order. */
-  cancel(depotId: number): void {
-    this.orders.delete(depotId);
+  /** This harbour's standing order (empty: none). */
+  ordered(economy: Pick<Economy, "imports">, depotId: number): Bag {
+    return economy.imports.get(depotId) ?? {};
+  }
+
+  /** Stop this harbour's standing order. */
+  cancel(economy: Pick<Economy, "imports">, depotId: number): void {
+    economy.imports.delete(depotId);
+  }
+
+  /** What this harbour's last boat brought of its order, what it cost, and why any went back; null if none yet. */
+  lastDelivery(depotId: number): { goods: Bag; coins: number; short: "coins" | "room" | null } | null {
+    return this.lastBought.get(depotId) ?? null;
   }
 
   /**
-   * A boat in: what was ordered goes onto the quay, paid for unit by unit while the coins last and there's room, for
-   * trains to take away (it's landed: the next boat won't take it back).
+   * A boat in: the standing order goes onto the quay, paid for unit by unit while the coins last and there's room, for
+   * trains to take away (it's landed: the next boat won't take it back). The order stays for the next boat. More than a
+   * boat carries (a cargo ship's order, a rowing boat calling again): what it carries, the order's goods in turn.
    */
-  private unload(world: World, d: DepotState, p: Progress): HarbourEvent | null {
-    const o = this.orders.get(d.id);
-    if (!o) return null;
-    this.orders.delete(d.id);
+  private unload(world: World, d: DepotState, p: Progress, cap: number): HarbourEvent | null {
+    const o = world.economy.imports.get(d.id);
+    if (!o || total(o) === 0) return null;
     const goods: Bag = {};
     let coins = 0;
     let short: "coins" | "room" | null = null;
+    let room = cap;
     for (const k of CARGO_KINDS) {
-      for (let n = o[k] ?? 0; n > 0; n--) {
+      for (let n = o[k] ?? 0; n > 0 && room > 0; n--) {
         const price = buyPrice(k);
         if (d.piles[CARGO[k].index] >= capAt(d)) {
           short ??= "room";
@@ -470,14 +572,18 @@ export class HarbourTrade {
         }
         p.coins -= price;
         coins += price;
+        room--;
         world.economy.land(d, k, 1);
         addTo(goods, k, 1);
       }
     }
-    let n = 0;
-    for (const v of Object.values(goods)) n += v ?? 0;
+    const n = total(goods);
     if (n > 0) p.counts.set("imported", (p.counts.get("imported") ?? 0) + n);
-    return { kind: "bought", depotId: d.id, goods, coins, short };
+    // (Said in a toast only the first time in a row it all went back: a standing order would say it every boat.)
+    const was = this.lastBought.get(d.id);
+    const again = n === 0 && !!was && total(was.goods) === 0 && was.short === short;
+    this.lastBought.set(d.id, { goods, coins, short });
+    return { kind: "bought", depotId: d.id, goods, coins, short, ...(again ? { quiet: true } : {}) };
   }
 
   /** Where this harbour's boat is (away, coming in, tied up, leaving) and the seconds left at that; null if none yet. */
@@ -514,17 +620,18 @@ export class HarbourTrade {
   /** Start again (a new world was loaded): every harbour's next boat comes soon. */
   reset(): void {
     this.boats.clear();
-    this.orders.clear();
+    this.lastBought.clear();
     this.ways.clear();
     this.lastSale.clear();
   }
 
-  private wayFor(land: Landscape, pieceId: number, pose: Pose): { x: number; z: number }[] | null {
-    const key = `${land.grid.revision},${pose.x},${pose.z},${pose.heading}`;
+  /** A harbour's boat's ways in and out (`harbourWays`), kept till the land, the track or the harbour moves. */
+  private waysFor(land: Landscape, layout: Layout, pieceId: number, pose: Pose, ship: boolean): { in: { x: number; z: number }[]; out: { x: number; z: number }[] } | null {
+    const key = `${land.grid.revision},${layout.piecesVersion},${pose.x},${pose.z},${pose.heading},${ship}`;
     const had = this.ways.get(pieceId);
-    if (had && had.key === key) return had.way;
-    const way = waterWay(land, pose);
-    this.ways.set(pieceId, { key, way });
-    return way;
+    if (had && had.key === key) return had.ways;
+    const ways = harbourWays(land, layout, pose, ship ? SHIP_HULL : BOAT_HULL);
+    this.ways.set(pieceId, { key, ways });
+    return ways;
   }
 }

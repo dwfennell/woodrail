@@ -50,10 +50,17 @@ export function needMet(p: Progress, n: Need): boolean {
     case "delivered":
       return statOf(p, `delivered:${n.good}`) >= n.n;
     case "level":
-      return (n.towns ?? 1) <= 1 && p.bestLevel >= n.level;
+      // (One place: the biggest any has grown. Several: how many have grown that big, each counted once.)
+      return (n.towns ?? 1) <= 1 ? p.bestLevel >= n.level : p.placesAt(n.level) >= n.towns!;
     case "landmark":
       return p.landmarks.has(n.id);
   }
+}
+
+/** How far along a need with a count of places is, for its words: " (1/2)"; else "". */
+export function needCount(p: Progress, n: Need): string {
+  if (n.kind !== "level" || (n.towns ?? 1) <= 1) return "";
+  return ` (${Math.min(n.towns!, p.placesAt(n.level))}/${n.towns})`;
 }
 
 /** Can it be learned now: not learned, everything it needs learned and everything it requires done? */

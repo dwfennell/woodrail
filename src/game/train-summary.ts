@@ -1,5 +1,6 @@
 import { CARGO, CARGO_KINDS, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { WAGON_CAPACITY } from "../economy/constants";
+import { TOPPED_UP } from "../economy/kit-stops";
 
 /** People on a coach, beside goods in a train's load. */
 export const RIDER_ICON = "🧑";
@@ -40,15 +41,25 @@ export interface SummaryCar {
 }
 
 /**
+ * An engine service's boost on the engine card (`TOPPED_UP`, src/economy/kit-stops.ts), by the seconds it has left:
+ * "topped up 1.1× (2 min)", the minutes rounded up (so the card's text changes once a minute, not every second).
+ */
+export function toppedUpWords(seconds: number): string {
+  return `topped up ${TOPPED_UP.bonus}× (${Math.ceil(seconds / 60)} min)`;
+}
+
+/**
  * The engine card's train summary, two short lines:
- * - `about`: "4 cars · steady · Red line" (cars past the engines; the speed as a word (`speedWord`), left out while it can't move; the line
- *   left out when there's none, or its name is too long);
+ * - `about`: "4 cars · steady · Red line" (cars past the engines; the speed as a word (`speedWord`), left out while it can't move;
+ *   "topped up 1.1× (2 min)" while an engine service's boost lasts (`topped`: its seconds left); the line left out when
+ *   there's none, or its name is too long);
  * - `load`: what's on board, by good in cargo order then riders: "🪵 12 · \uE000 4 · 🧑 3", or "Empty" (no cars: "").
  */
-export function trainSummary(cars: readonly SummaryCar[], speed: number, line: string, to = ""): { about: string; load: string } {
+export function trainSummary(cars: readonly SummaryCar[], speed: number, line: string, to = "", topped = 0): { about: string; load: string } {
   const n = cars.filter((c) => c.kind !== "engine").length;
   const about = [n === 1 ? "1 car" : `${n} cars`];
   if (speed > 0) about.push(speedWord(speed));
+  if (speed > 0 && topped > 0) about.push(toppedUpWords(topped));
   if (line && line.length <= SUMMARY_LINE_NAME) about.push(line);
   // (`to`: where its riders are going, all its coaches': "🧑 5 to Ashby 3 · Brook 2".)
   const load = n === 0 ? "" : loadWords(cars);

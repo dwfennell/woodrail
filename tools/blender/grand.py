@@ -55,19 +55,19 @@ def pennant(k, color, h=30, x=0, y=0, z=0):
 def vault(k, mat, r, length, x=0, y=0, z=0):
     """Half a barrel vault along x: radius r, `length` long, springing on y; a thin shell (the code's is a bare
     surface), its edges rounded."""
-    n = 24
+    n = 16
     t = 1.2
     outer = [(r * math.cos(PI * i / n), r * math.sin(PI * i / n)) for i in range(n + 1)]
     inner = [((r - t) * math.cos(PI * i / n), (r - t) * math.sin(PI * i / n)) for i in range(n, -1, -1)]
     # (Drawn across z in its outline's x, along x by the turn.)
-    shell = k.extrude(mat, outer + inner, length, 0, 0, 0, 0.4)
+    shell = k.extrude(mat, outer + inner, length, 0, 0, 0, 0.25)
     return k.at(shell, x, y, z, PI / 2)
 
 
 def ribs(k, mat, r, length, n, x=0, y=0, z=0, tube=1.4):
     g = Node()
     for i in range(n):
-        rib = k.ring(mat, r, tube, 0, 0, 0, True, PI, RIB_TUBE)
+        rib = k.ring(mat, r, tube, 0, 0, 0, True, PI, RIB_TUBE, segments=20)
         rib.rotation.y = PI / 2
         rib.position.set(x - length / 2 + (length * i) / max(1, n - 1), y, z)
         g.add(rib)
@@ -90,15 +90,15 @@ def win_x(k, x, y, z, w=9, h=13):
 def vault_end(k, r, x, y, z=0):
     g = Node()
     pts = [(math.cos(i / 12 * PI) * r, math.sin(i / 12 * PI) * r) for i in range(13)]
-    g.add(k.extrude(k.paint(GLASS), pts, 2, 0, 0, 0, 0.3))
-    g.add(k.ring(k.paint(IRON), r, 2, 0, 0, 0, True, PI, RIB_TUBE))
+    g.add(k.extrude(k.paint(GLASS), pts, 2, 0, 0, 0, 0.25))
+    g.add(k.ring(k.paint(IRON), r, 2, 0, 0, 0, True, PI, RIB_TUBE, segments=20))
     for a in (PI / 4, PI / 2, 3 * PI / 4):
         # (A bar from the middle out: its foot at the turn.)
         bar = Node()
         bar.add(k.box(k.paint(IRON), 2, r, 2.6, 0, 0, 0, 0))
         bar.rotation.z = a - PI / 2
         g.add(bar)
-    g.add(k.box(k.paint(IRON), 2 * r, 2.4, 2.6, 0.6, 0, 0, 0))
+    g.add(k.box(k.paint(IRON), 2 * r, 2.4, 2.6, 0.6, 0, 0, 0, seg=1))
     return k.at(g, x, y, z, PI / 2)
 
 
@@ -110,7 +110,7 @@ def glass_vault(k, r, length, x, y, z, glazed=None):
     if glazed > 0:
         # (A little shorter than the ridge and purlins over it: their ends were in one plane.)
         g.add(vault(k, k.paint(GLASS), r, glazed - 0.4, x - length / 2 + glazed / 2, y, z))
-        g.add(k.box(k.paint(IRON), glazed, 3, 4, 1, x - length / 2 + glazed / 2, y + r - 1, z))
+        g.add(k.box(k.paint(IRON), glazed, 3, 4, 1, x - length / 2 + glazed / 2, y + r - 1, z, seg=1))
         for s in (-1, 1):
             p = k.box(k.paint(IRON), glazed, 2, 2.5, 0, 0, 0, 0)
             p.position.set(x - length / 2 + glazed / 2, y + r * math.sin(PI / 4) - 1, z + s * r * math.cos(PI / 4))
@@ -157,7 +157,7 @@ def bunting(k, x0, z0, x1, z1, y):
     cord.position.set((x0 + x1) / 2, y, (z0 + z1) / 2)
     cord.rotation.y = ry
     g.add(cord)
-    n = max(3, round(length / 9))
+    n = max(3, round(length / 13))
     colors = [TOY.red, TOY.yellow, TOY.blue, TOY.green, TOY.orange]
     for i in range(n):
         t = (i + 0.5) / n
@@ -172,7 +172,7 @@ def bunting(k, x0, z0, x1, z1, y):
 def elm(k, x, z):
     k = k.small
     g = Node()
-    g.add(k.cyl(k.paint(TOY.cream), 7, 3, 0, 0, 0, 7, 10), k.cyl(k.paint("#8a5a34"), 3, 34, 0, 3, 0, 2.4, 8))
+    g.add(k.cyl(k.wood, 7, 3, 0, 0, 0, 7, 10), k.cyl(k.paint("#8a5a34"), 3, 34, 0, 3, 0, 2.4, 8))
     for dx, dy, dz, r in ((0, 44, 0, 16), (-7, 34, 5, 11)):
         g.add(k.ball(k.paint(TOY.leaf), r, dx, dy, dz))
     return k.at(g, x, 0, z)
@@ -205,40 +205,41 @@ def stand(k, x, z, a, ry=0):
 
 def flourishes(k, L, W, top, y0):
     """The Exhibition's opening day (stage 4)."""
+    ks = k.small
     g = Node()
-    iron = k.paint(IRON)
-    gold = k.paint("#d9a441")
+    iron = ks.paint(IRON)
+    gold = ks.paint("#d9a441")
     fx = L / 2 + 26
-    g.add(k.box(k.paint("#d9cdb6"), 90, 1, 22, 0.4, fx + 45, y0, 0))
+    g.add(ks.box(ks.paint("#d9cdb6"), 90, 1, 22, 0.4, fx + 45, y0, 0))
     for s in (-1, 1):
         g.add(lamp_post(k, fx + 60, y0, s * 16))
         g.add(bunting(k, fx + 10, s * 18, fx + 30, s * 16, y0 + 26), bunting(k, fx + 30, s * 16, fx + 60, s * 16, y0 + 26), bunting(k, fx + 60, s * 16, fx + 86, s * 20, y0 + 26))
     # The crystal fountain.
     cx = fx + 45
-    g.add(k.cyl(k.paint(STONE), 15, 5, cx, y0, 0, 15, 16), k.cyl(k.water, 13, 1, cx, y0 + 4.6, 0, 13, 16))
-    g.add(k.lathe(k.paint(GLASS), [(0.1, 0), (3, 0), (3, 10), (9, 12), (2.4, 14), (2.4, 22), (6, 24), (1.6, 26), (0.1, 30)], cx, y0 + 5, 0, 12))
-    g.add(k.ball(k.paint(FRAME), 2.4, cx, y0 + 36, 0))
+    g.add(ks.cyl(ks.paint(STONE), 15, 5, cx, y0, 0, 15, 16), ks.cyl(ks.water, 13, 1, cx, y0 + 4.6, 0, 13, 16))
+    g.add(ks.lathe(ks.paint(GLASS), [(0.1, 0), (3, 0), (3, 10), (9, 12), (2.4, 14), (2.4, 22), (6, 24), (1.6, 26), (0.1, 30)], cx, y0 + 5, 0, 12))
+    g.add(ks.ball(ks.paint(FRAME), 2.4, cx, y0 + 36, 0))
     # The gates.
     gx = fx + 90
     for s in (-1, 1):
-        g.add(k.box(k.paint(STONE), 9, 28, 9, 0, gx, y0, s * 19), k.ball(gold, 3, gx, y0 + 31, s * 19))
+        g.add(ks.box(ks.paint(STONE), 9, 28, 9, 0, gx, y0, s * 19), ks.ball(gold, 3, gx, y0 + 31, s * 19))
         for i in range(4):
-            g.add(k.box(iron, 1.2, 20, 1.2, 0, gx, y0, s * (5 + i * 3.4)))
-        g.add(k.box(iron, 1.4, 1.4, 14, 0, gx, y0 + 18, s * 10))
+            g.add(ks.box(iron, 1.2, 20, 1.2, 0, gx, y0, s * (5 + i * 3.4)))
+        g.add(ks.box(iron, 1.4, 1.4, 14, 0, gx, y0 + 18, s * 10))
         for i in range(4):
-            g.add(k.box(iron, 1.2, 14, 1.2, 0, gx, y0, s * (28 + i * 6)))
-        g.add(k.box(iron, 1.4, 1.4, 24, 0, gx, y0 + 13, s * 37))
-    g.add(k.at(k.ring(iron, 15, 1.6, 0, 0, 0, True, PI), gx, y0 + 22, 0, PI / 2))
-    g.add(k.cylX(gold, 5, 1.6, gx, y0 + 40, 0, 14), k.cylX(k.paint("#b0283a"), 3, 2, gx, y0 + 40, 0, 10))
+            g.add(ks.box(iron, 1.2, 14, 1.2, 0, gx, y0, s * (28 + i * 6)))
+        g.add(ks.box(iron, 1.4, 1.4, 24, 0, gx, y0 + 13, s * 37))
+    g.add(ks.at(ks.ring(iron, 15, 1.6, 0, 0, 0, True, PI, RIB_TUBE, segments=16), gx, y0 + 22, 0, PI / 2))
+    g.add(ks.cylX(gold, 5, 1.6, gx, y0 + 40, 0, 14), ks.cylX(ks.paint("#b0283a"), 3, 2, gx, y0 + 40, 0, 10))
     for s in (-1, 1):
         g.add(statue(k, gx - 14, y0, s * 30))
     # The clock over the entrance.
-    g.add(k.cylX(k.paint(FRAME), 10, 1.6, L / 2 + 2, top + 3 + 22, 0, 18), k.at(k.ring(gold, 10.5, 1.2, 0, 0, 0, True), L / 2 + 2.6, top + 25, 0, PI / 2))
-    g.add(k.box(k.paint(TOY.black), 1, 8, 1, 0, L / 2 + 3, top + 25, 0), k.box(k.paint(TOY.black), 1, 1, 6, 0, L / 2 + 3, top + 25, 2.4))
+    g.add(ks.cylX(ks.paint(FRAME), 10, 1.6, L / 2 + 2, top + 3 + 22, 0, 16), ks.at(ks.ring(gold, 10.5, 1.2, 0, 0, 0, True, tube_segments=8, segments=20), L / 2 + 2.6, top + 25, 0, PI / 2))
+    g.add(ks.box(ks.paint(TOY.black), 1, 8, 1, 0, L / 2 + 3, top + 25, 0), ks.box(ks.paint(TOY.black), 1, 1, 6, 0, L / 2 + 3, top + 25, 2.4))
     for s in (-1, 1):
         g.add(stand(k, 60, s * (W / 2 + 22), TOY.red if s > 0 else TOY.blue, 0 if s > 0 else PI))
         g.add(elm(k, -50, s * (W / 2 + 62)))
-    g.add(k.small.peg(TOY.green, None, cx - 14, y0, 10), k.small.peg(TOY.pink, TOY.yellow, cx + 14, y0, -10), k.small.peg(TOY.yellow, TOY.red, gx + 8, y0, 4))
+    g.add(ks.peg(TOY.green, None, cx - 14, y0, 10), ks.peg(TOY.pink, TOY.yellow, cx + 14, y0, -10), ks.peg(TOY.yellow, TOY.red, gx + 8, y0, 4))
     return g
 
 
@@ -313,23 +314,24 @@ def lancet(k, x, y, z, w, h, color):
 
 
 def rose(k, r, stained, x, y, z, ry=0):
+    ks = k.small
     g = Node()
-    g.add(k.ring(k.paint("#e8dfcc"), r, 2.2, 0, 0, 0, True))
-    g.add(k.cylZ(k.paint("#2f5fb5" if stained else CLEAR), r, 1.2, 0, 0, 0, 16))
+    g.add(ks.ring(ks.paint("#e8dfcc"), r, 2.2, 0, 0, 0, True, tube_segments=8, segments=20))
+    g.add(ks.cylZ(ks.paint("#2f5fb5" if stained else CLEAR), r, 1.2, 0, 0, 0, 16))
     if stained:
         for i in range(8):
             a = i / 8 * PI * 2
             # Eight petal-shaped inlays, cut into a dark blue disc like a toy rosette.
-            petal = k.extrude(k.paint(JEWELS[i % len(JEWELS)]), [
+            petal = ks.extrude(ks.paint(JEWELS[i % len(JEWELS)]), [
                 (-0.12 * r, 0.29 * r), (-0.21 * r, 0.64 * r), (0, 0.87 * r),
                 (0.21 * r, 0.64 * r), (0.12 * r, 0.29 * r),
-            ], 1.9, bevel=0.15)
+            ], 1.9, bevel=0)
             petal.rotation.z = a
             g.add(petal)
-        g.add(k.cylZ(k.paint("#e3a92c"), r * 0.28, 2, 0, 0, 0, 10))
+        g.add(ks.cylZ(ks.paint("#e3a92c"), r * 0.28, 2, 0, 0, 0, 10))
     else:
         for a in (0, PI / 4, PI / 2, 3 * PI / 4):
-            bar = k.box(k.paint("#e8dfcc"), 2 * r, 1.6, 2, 0, 0, 0, 0)
+            bar = ks.box(ks.paint("#e8dfcc"), 2 * r, 1.6, 2, 0, 0, 0, 0)
             bar.position.set(0, 0, 0)
             bar.rotation.z = a
             g.add(bar)
@@ -337,6 +339,7 @@ def rose(k, r, stained, x, y, z, ry=0):
 
 
 def cathedral(k, stage):
+    ks = k.small
     g = Node()
     stone = k.paint("#ded3bd")
     trim = k.paint("#c4b79d")
@@ -357,23 +360,23 @@ def cathedral(k, stage):
     TCX, TCZ = L / 2 + TOWER / 2 - 4, W / 2 + AW - TOWER / 2
     # The west front's face, between the towers, a little back from theirs.
     FRONT = TCX + TOWER / 2 - 3
-    g.add(k.box(k.paint(STONE), L + 140, 2, TL + 50, 0.8, -10, 0, 0))
-    g.add(k.box(k.wood, L + 130, 2, TL + 40, 1, -10, 2, 0))
+    g.add(k.box(k.paint(STONE), L + 140, 2, TL + 50, 0.8, -10, 0, 0, seg=1))
+    g.add(k.box(k.wood, L + 130, 2, TL + 40, 1, -10, 2, 0, seg=1))
     y0 = 4
     h, ah, th = H, AH, TH
     # Aisles, nave, transept and apse.
     for s in (-1, 1):
-        g.add(k.box(stone, L - 20, ah, AW, 2, -10, y0, s * (W / 2 + AW / 2)))
-    g.add(k.box(stone, L, h, W, 2, 0, y0, 0))
-    g.add(k.box(stone, TW, h, TL, 2, TX, y0, 0))
-    g.add(k.cyl(stone, W / 2, h, -L / 2, y0, 0, W / 2, 12))
+        g.add(k.box(stone, L - 20, ah, AW, 2, -10, y0, s * (W / 2 + AW / 2), seg=1))
+    g.add(k.box(stone, L, h, W, 2, 0, y0, 0, seg=1))
+    g.add(k.box(stone, TW, h, TL, 2, TX, y0, 0, seg=1))
+    g.add(ks.cyl(stone, W / 2, h, -L / 2, y0, 0, W / 2, 12))
     bays = (-70, -10, 20, 50, 80)
     for s in (-1, 1):
         for bx in bays:
-            g.add(k.box(trim, 9, min(ah + 8, AH + 8), 9, 1, bx, y0, s * (W / 2 + AW + 3)))
-            g.add(k.cone(trim, 5, 14, bx, y0 + AH + 8, s * (W / 2 + AW + 3), 4))
+            g.add(ks.box(trim, 9, min(ah + 8, AH + 8), 9, 1, bx, y0, s * (W / 2 + AW + 3)))
+            g.add(ks.cone(trim, 5, 14, bx, y0 + AH + 8, s * (W / 2 + AW + 3), 4))
     for s in (-1, 1):
-        g.add(k.box(stone, TOWER, th, TOWER, 2, TCX, y0, s * TCZ))
+        g.add(k.box(stone, TOWER, th, TOWER, 2, TCX, y0, s * TCZ, seg=1))
     # The nave runs on between the towers to the west front.
     g.add(k.box(stone, FRONT - (L / 2 - 2), h, TOWER + 2, 0, (FRONT + L / 2 - 2) / 2, y0, 0))
     for s in (-1, 1):
@@ -386,24 +389,24 @@ def cathedral(k, stage):
     tr = k.roof(roof_m, TL, TW + 6, 50, 0, 0, 0, 3.5)
     g.add(k.at(tr, TX, top, 0, PI / 2))
     for s in (-1, 1):
-        ar = k.box(roof_m, L - 20, 3, AW + 8, 1, 0, 0, 0)
+        ar = ks.box(roof_m, L - 20, 3, AW + 8, 1, 0, 0, 0)
         ar.position.set(-10, y0 + AH + 6, s * (W / 2 + AW / 2))
         ar.rotation.x = s * 0.45
         g.add(ar)
-    g.add(k.cone(roof_m, W / 2 + 3, 40, -L / 2, top, 0, 12))
+    g.add(ks.cone(roof_m, W / 2 + 3, 40, -L / 2, top, 0, 12))
     # Flying buttresses.
     for s in (-1, 1):
         for bx in bays:
-            fly = k.ring(trim, AW + 3, 2.4, 0, 0, 0, True, PI / 2, RIB_TUBE)
+            fly = ks.ring(trim, AW + 3, 2.4, 0, 0, 0, True, PI / 2, RIB_TUBE, segments=16)
             fly.rotation.y = -PI / 2 if s > 0 else PI / 2
             fly.position.set(bx, y0 + AH + 6, s * (W / 2))
             g.add(fly)
     # The crossing.
-    g.add(k.box(stone, 34, 30, 34, 2, TX, top + 30, 0))
+    g.add(ks.box(stone, 34, 30, 34, 2, TX, top + 30, 0))
     for s in (-1, 1):
         g.add(lancet(k, TX, top + 36, s * 17.4, 8, 18, glass()))
-    g.add(k.lathe(roof_m, [(22, 0), (22.8, 2.5), (16.5, 16), (5.5, 65), (2.9, 71), (0.8, 90)], TX, top + 60, 0, 8))
-    g.add(k.box(gold, 1.6, 16, 1.6, 0, TX, top + 150, 0), k.box(gold, 1.6, 1.6, 9, 0, TX, top + 160, 0))
+    g.add(ks.lathe(roof_m, [(22, 0), (22.8, 2.5), (16.5, 16), (5.5, 65), (2.9, 71), (0.8, 90)], TX, top + 60, 0, 8))
+    g.add(ks.box(gold, 1.6, 16, 1.6, 0, TX, top + 150, 0), ks.box(gold, 1.6, 1.6, 9, 0, TX, top + 160, 0))
     g.add(k.roof(roof_m, FRONT - L / 2 - 0.5, W + 6, 50, (FRONT + L / 2 - 0.5) / 2, top, 0, 3.5))
 
     def on_face(part, tx, tz, face, along, y, proud=0.6):
@@ -422,9 +425,9 @@ def cathedral(k, stage):
 
     def portal(x, z, w, hh):
         """A door in a pointed arch of trim stone, on a wall whose face is at `x`."""
-        g.add(k.at(k.extrude(trim, arch(w + 6, hh + 5), 2, 0, 0, 0, 0), x, y0, z, PI / 2))
-        g.add(k.at(k.extrude(k.paint("#5a3a22"), arch(w, hh), 2, 0, 0, 0, 0), x + 0.6, y0, z, PI / 2))
-        g.add(k.box(gold, 0.8, 5, 0.8, 0, x + 1.9, y0 + hh * 0.3, z))
+        g.add(k.at(ks.extrude(trim, arch(w + 6, hh + 5), 2, 0, 0, 0, 0), x, y0, z, PI / 2))
+        g.add(k.at(ks.extrude(k.paint("#5a3a22"), arch(w, hh), 2, 0, 0, 0, 0), x + 0.6, y0, z, PI / 2))
+        g.add(ks.box(gold, 0.8, 5, 0.8, 0, x + 1.9, y0 + hh * 0.3, z))
 
     # The towers: a buttress up each corner to the belfry, string courses, tall lancets in the middle stage, a belfry
     # open on all four sides, a parapet with a pinnacle at each corner, and an eight-sided spire.
@@ -432,20 +435,20 @@ def cathedral(k, stage):
         tx, tz = TCX, s * TCZ
         outer = "+z" if s > 0 else "-z"
         for px, pz in ((-1, -1), (1, -1), (-1, 1), (1, 1)):
-            g.add(k.box(trim, 6, TH - 40, 6, 0.8, tx + px * (TOWER / 2 - 1.5), y0, tz + pz * (TOWER / 2 - 1.5)))
-            g.add(k.cone(trim, 5, 22, tx + px * (TOWER / 2 - 3), y0 + TH, tz + pz * (TOWER / 2 - 3), 4))
-        g.add(k.box(trim, TOWER + 2, 3, TOWER + 2, 0.8, tx, y0 + 54, tz))
-        g.add(k.box(trim, TOWER + 4, 4, TOWER + 4, 1, tx, y0 + TH - 40, tz))
-        g.add(k.box(trim, TOWER + 3, 3, TOWER + 3, 0.8, tx, y0 + TH - 2, tz))
+            g.add(ks.box(trim, 6, TH - 40, 6, 0.8, tx + px * (TOWER / 2 - 1.5), y0, tz + pz * (TOWER / 2 - 1.5)))
+            g.add(ks.cone(trim, 5, 22, tx + px * (TOWER / 2 - 3), y0 + TH, tz + pz * (TOWER / 2 - 3), 4))
+        g.add(ks.box(trim, TOWER + 2, 3, TOWER + 2, 0.8, tx, y0 + 54, tz))
+        g.add(ks.box(trim, TOWER + 4, 4, TOWER + 4, 1, tx, y0 + TH - 40, tz))
+        g.add(ks.box(trim, TOWER + 3, 3, TOWER + 3, 0.8, tx, y0 + TH - 2, tz))
         for d in (-1, 1):
             for face in ("+x", outer):
                 g.add(on_face(lancet(k, 0, 0, 0, 7, 34, glass()), tx, tz, face, d * 7, y0 + 64))
             for face in ("+x", "-x", "+z", "-z"):
                 g.add(on_face(lancet(k, 0, 0, 0, 7, 26, "#2b3644"), tx, tz, face, d * 7, y0 + TH - 33))
         # An octagonal steeple with a flared foot and a narrow shoulder below the finial.
-        spire = k.lathe(roof_m, [(17.8, 0), (18.2, 2), (13.2, 12), (5, 52), (2.4, 56), (0.8, 70)], tx, y0 + TH + 1, tz, 8)
+        spire = ks.lathe(roof_m, [(17.8, 0), (18.2, 2), (13.2, 12), (5, 52), (2.4, 56), (0.8, 70)], tx, y0 + TH + 1, tz, 8)
         g.add(spire)
-        g.add(k.ball(gold, 2.4, tx, y0 + TH + 72, tz))
+        g.add(ks.ball(gold, 2.4, tx, y0 + TH + 72, tz))
         portal(tx + TOWER / 2, tz, 14, 30)
     # The west front: the nave's gable over a rose window, a gallery of small lancets, and the great door, up steps.
     fx = FRONT

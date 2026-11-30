@@ -26,6 +26,7 @@ import { showCode } from "./persist/sync-code";
 import { recentErrors, reporter, startLog, type Reporter } from "./debug/report";
 import { GoalTracker, goalTickTitle, payGoal, secondEngineTip, trayRing, type GoalGuide } from "./game/goals";
 import { StickerTracker } from "./game/stickers";
+import { signalStylesFor } from "./game/signal-hand";
 import { makesLine } from "./game/learn-text";
 import { GoalTicks, goalsDoneText, GROWTH_JOIN_S, joins, TOAST_TITLES } from "./game/goal-ticks";
 import { GoalsPanel } from "./ui/goals-panel";
@@ -44,7 +45,7 @@ import { firstFoodNews } from "./game/food-text";
 import { cardView, deliveredAll, deliveredSoFar, describeThings, firstLoadsNews, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, learnGift, offerOnGrowth, payDelivery, redrawOldOffers, takeCard } from "./game/rewards";
 import { atSchool, landmarkOf, schoolTakesFor, schoolHowTo, landmarksAt, placedSchools, researchSpeed, schoolGrade, schoolGradesKey } from "./game/landmarks";
 import { GrowthSheet, sheetTitle } from "./ui/growth-sheet";
-import { Progress } from "./game/progress";
+import { inUse, Progress } from "./game/progress";
 import { costOf, craftNow, craftShort, Crafting, keepsForOrder, lacking, madeText, makeNote, orderPlanks, owedText, shopOwes, shopOwing, shopSpare, takeFromWorkshops, uncraft, workshops, workshopStock, yardKeeps } from "./game/crafting";
 import { pieceStock as supplyOf, pieceUnlearned as unlearnedOf } from "./game/supply";
 import { swapRefusal, SWAP_WHY } from "./game/swap-engine";
@@ -75,7 +76,7 @@ import { LIFT_TIP, liftHeldMessage, liftTipSeen, markLiftTipSeen, TooLongNotice,
 import { capAt, isStore as isStoreRole, MAX_SHEDS, RECIPES, SHED_CAP, storeModeOf, type DepotState, type RouteStopDef } from "./economy";
 import type { Stuck } from "./economy/stalls";
 import type { BlueprintBoardHandlers, Station } from "./ui/blueprint-board";
-import { needMet, seenOf, TECHS, techOf, unlocksOf } from "./game/tech";
+import { needCount, needMet, seenOf, TECHS, techOf, unlocksOf } from "./game/tech";
 import { attachResearch, costOf as costOfResearch, dequeue, detachResearch, wants as researchWants, queuePlace, setSpeed, startNow, toggleQueue, simElapsed, type StudyClock, tick as researchTick } from "./game/research";
 import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pillKey, pillResearch, pillView, removedText, researchCard, schoolCard, schoolCardKey, showMePick, unlockHow, unlocksWords } from "./game/research-text";
 import { TelegraphWires } from "./render/telegraph-wires";
@@ -97,8 +98,8 @@ import { canPower, POWERED_RATE, powerOf } from "./game/power";
 import { sparkView } from "./game/spark-text";
 import { radioRiders, radioTowns } from "./game/radio";
 import { CARGO, CARGO_KINDS, CARRIES, COIN_ICON } from "./economy/cargo";
-import { BOAT_SAIL, BUY_LOT, buyPrice, goodsForSale, HarbourTrade, lighthouseNear, SHED_PRICE } from "./game/harbours";
-import { loadPays, quayCounts, quayGoods, quayKey, quayRows, type QuayRowsView } from "./ui/harbour-quay";
+import { BOAT_SAIL, BUY_LOT, buyPrice, goodsForSale, HarbourTrade, importCap, lighthouseNear, SHED_PRICE, shipCalls } from "./game/harbours";
+import { exportToggle, harbourGoods, loadPays, onQuayText, quayCounts } from "./ui/harbour-quay";
 import { CRANE_TICKS, WAGON_CAPACITY } from "./economy/constants";
 import { BRANCHES, COLLEGE_SCHOOL_ID, describeNeed as describeNeedWords, needTag, RENAMED, SCHOOL_NEED, UNIVERSITY_SCHOOL_ID, type Need } from "./game/blueprints";
 import { attachPassengers, detachPassengers, peopleArrive, waitingCap } from "./game/passengers";
@@ -130,7 +131,8 @@ import { loadCached, saveCached } from "./render/piece-cache";
 import { forgetTextureCache, texturesMade } from "./render/textures";
 import { onPiecesBuilt, TrackView } from "./render/track-view";
 import { connectorRef, createWorldConnector, getPieceDef, ignores, isLift, kitOf, pathLength, pieceOfRef, PIECE_TYPES, type Ignore, type Layout, type PieceTypeId, type Pose } from "./track";
-import { flipCursor, type CarLook, type Cursor } from "./sim";
+import { flipCursor, trainKey, type CarLook, type Cursor } from "./sim";
+import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
 import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
@@ -161,6 +163,9 @@ import { titleOffers, type TitleOffer } from "./persist/cloud-known";
 import { Snapshots } from "./stats/snapshots";
 import { gpuOnlyEnabled } from "./render/gpu-only";
 import "./style.css";
+import { bootStarted } from "./boot-guard";
+// Every script the game starts with was fetched: the boot guard's count of reloads (index.html) starts again.
+bootStarted();
 // The icon font (style.css) loads with the game, not on the first card that shows an icon.
 void document.fonts?.load('16px "Woodrail Icons"', GOODS_ICON.planks).catch(() => undefined);
 
@@ -227,6 +232,34 @@ let reports: Reporter | null = null;
 
 function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<typeof initialWorld>, cloudNotes: CloudNotes): void {
   const game = new Game(canvas, opening.world);
+
+  // A train's or boat's History sheet (ui/history-sheet.ts, spec 2026-11-28-delivery-history.md): its log, by the card's
+  // History. Drawn again only when its log changes or a minute turns (the "ago"s); its code loaded the first time.
+  /** The log a History sheet's subject reads ("train:<engine car id>": its train's, by `trainKey`; "boat:<id>"). */
+  const historyLogOf = (subject: string) => {
+    const [kind, idText] = subject.split(":");
+    const id = Number(idText);
+    if (kind === "boat") return game.economy.boats.has(id) ? { log: game.economy.history.boats.get(id), name: game.economy.boats.get(id)!.name } : null;
+    const found = game.sim.findCar(id);
+    return found ? { log: game.economy.history.trains.get(trainKey(found.train)), name: game.sim.nameOf(id) || "This train" } : null;
+  };
+  const historySheet = lazy(async () => new (await import("./ui/history-sheet")).HistorySheet({
+    keyOf: (subject) => {
+      // (Its boat or engine gone: the sheet closes.)
+      const boat = subject.startsWith("boat:");
+      if (boat ? !game.economy.boats.has(Number(subject.slice(5))) : !game.sim.findCar(Number(subject.slice(6)))) return -1;
+      return game.economy.history.version * 1000 + (Math.floor(game.simSeconds / 30) % 1000);
+    },
+    view: (subject) => {
+      const s = historyLogOf(subject)!;
+      const names = routeStops(game.world);
+      const nameOf = (id: number) => names.find((st) => st.depotId === id)?.name ?? lostStopName(game.world, id);
+      const what = subject.startsWith("boat:") ? "the docks it called at lately, newest first. Tap one to see it." : "the stops it called at lately, newest first. Tap one to see it.";
+      return { name: s.name, what, view: historyView(s.log, game.simSeconds, nameOf) };
+    },
+    frame: (depotId) => showPlace(depotId),
+  }), lazyFailed);
+
   // With drawn-only geometry freed after upload (gpu-only.ts), a lost context can't be rebuilt in place: reload instead.
   game.restoreInPlace = !gpuOnlyEnabled();
   // Dev builds (the dev server, or `?dev`): the train invariants checked as the game runs, a red badge when one breaks
@@ -468,6 +501,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         const why = swapRefusal(game.world, id, null, engineCard.swapRules());
         if (why) return hud.toast(SWAP_WHY[why] || "Can't swap this engine now", false, 2500);
         engineCard.engineSheet.use((s) => s.show(id));
+      },
+      history: () => {
+        const id = interaction.openEngineCarId;
+        if (id !== -1) historySheet.use((s) => s.show(`train:${id}`));
       },
       continueOn: () => engineCard.continueTrain(),
       leaveNow: () => engineCard.leaveNow(),
@@ -768,6 +805,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   interaction.onLeverThrown = () => audio.switchClunk(0.7, 0);
   // Telegraph poles carry a signal box's reach (the Telegraph; Sandbox has every toy).
   interaction.telegraph = () => mode !== "game" || progress.learned.has("telegraph");
+  interaction.signalStyles = () => signalStylesFor(mode === "game", progress.learned);
   // A routed train's throw in view: a soft clunk (rate-limited), and, once, how to pin a switch.
   game.onThrownInView = (pieceId) => {
     const p = game.layout.getPiece(pieceId);
@@ -1293,6 +1331,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     grand?.clearSiting();
     game.setWorld(world);
     water?.reset();
+    // (A History sheet was the old map's train's or boat's.)
+    historySheet.now?.close();
     shownDelivered = new Map();
     announced = new Set();
     updateConnections(false);
@@ -2128,7 +2168,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     grandGoods: () => grand.advance(),
     received: (town, kind, n, before) => {
       const firstFlour = !progress.firstFlour;
-      payDelivery(progress, kind, n, before, deliveredSoFar(game, kind) - n, town);
+      // (Its coins shared out among the trains' drops there they're for: their history, src/economy/history.ts.)
+      game.economy.history.paid(town.id, kind, n, payDelivery(progress, kind, n, before, deliveredSoFar(game, kind) - n, town));
       hud.setCoins(progress.coins);
       // The game's very first goods: the first loads of each pay double, said once (game/rewards.ts).
       const loads = firstLoadsNews(deliveredAll(game) - n, town.name);
@@ -2161,6 +2202,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       const level = aOrAn(status.name.toLowerCase());
       // The first village, town and city each bring a present; a town that grows offers three cards to pick one from
       // (planks, coins, a crate, a wagon, a research boost, rare cargo: never a blueprint).
+      progress.reached(town.id, status.level);
       const gift = firstTimeGift(progress, status.level);
       if (gift.length > 0) hud.refreshTrayBadges();
       const offer = offerOnGrowth(progress, game.world, town.name, status.level, Math.random);
@@ -2625,7 +2667,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     let n = Infinity;
     for (const [id, k] of needs) n = Math.min(n, Math.floor(progress.available(game.world, id) / k));
     // What the current goal asks to place, while none is on the map (the school for "Place a school by a town").
-    const attention = n > 0 && "type" in item && item.type === trayRing(goals.current(), game.world);
+    // And a gift kit given and not on the map yet (Grand Central's, the Royal shed: a user couldn't find Grand Central's,
+    // 2026-11-30): ringed till it's placed.
+    const attention = n > 0 && "type" in item && (item.type === trayRing(goals.current(), game.world) || [...needs.keys()].some((id) => isGift(id) && inUse(game.world, id) === 0));
     // None left, but a workshop to make more: what one costs (taken from its yard on the spot).
     if (n === 0 && workshops(game.world).length > 0) {
       const lack = lacking(game.world, progress, needs);
@@ -3043,13 +3087,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     /** A need, and for a College or a University what to do for one: "a College: grow Larkfield into a town". */
     const needHow = (n: Need): string => {
       const level = n.kind === "landmark" ? (n.id === COLLEGE_SCHOOL_ID ? "college" : n.id === UNIVERSITY_SCHOOL_ID ? "university" : null) : null;
-      return level ? `${describeNeed(n)}: ${schoolHowTo(game.world, progress.learned, level)}` : describeNeed(n);
+      return level ? `${describeNeed(n)}: ${schoolHowTo(game.world, progress.learned, level)}` : describeNeed(n) + needCount(progress, n);
     };
     const stations: Station[] = TECHS.map((t) => withMakes(stationOf(t), t));
     function stationOf(t: (typeof TECHS)[number]): Station {
       // (Its `makes` put on after, when it's asked for: see `withMakes`.)
       const makes: Station["makes"] = [];
-      const requires = t.requires.map((n) => ({ text: describeNeed(n) + (n.kind === "count" && n.stat === "riders" ? ` (${progress.riders} so far)` : ""), met: needMet(progress, n) }));
+      const requires = t.requires.map((n) => ({ text: describeNeed(n) + (n.kind === "count" && n.stat === "riders" ? ` (${progress.riders} so far)` : needCount(progress, n)), met: needMet(progress, n) }));
       // Its price is its research: every good brought to a school, and from tier 2 coins (left out once paid: one
       // started and set aside keeps them).
       const cost = costOfResearch(t.id, progress.learned);
@@ -3072,7 +3116,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // Else, with what it needs learned, the first thing it waits for (a city, goods delivered), not a price it can't
       // be bought for yet (QA 2026-11-05 #5).
       const other = !gate && missing.length === 0 ? unmet[0] : undefined;
-      return { ...base, state: "locked" as const, waits, ...(gate ? { school: gate } : other ? { gate: other.kind === "delivered" && GOODS_ICON[other.good as CargoKind] ? `${GOODS_ICON[other.good as CargoKind]} ${other.n} ${other.good}` : needTag(other) } : {}) };
+      return { ...base, state: "locked" as const, waits, ...(gate ? { school: gate } : other ? { gate: other.kind === "delivered" && GOODS_ICON[other.good as CargoKind] ? `${GOODS_ICON[other.good as CargoKind]} ${other.n} ${other.good}` : needTag(other) + needCount(progress, other) } : {}) };
     }
     const focus = goalPick(progress, goalTech, school !== null);
     boardLazy.now?.show({
@@ -3283,6 +3327,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     isGame: () => mode === "game",
     saved: () => scheduleSave(),
     paid: () => scheduleSave("progress"),
+    history: (boatId) => historySheet.use((s) => s.show(`boat:${boatId}`)),
   });
   // Secrets on the map (Game mode): found by laying track to them, their cards, midsummer (src/ui/secret-controls.ts).
   secrets = attachSecrets({
@@ -3407,7 +3452,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         const why = e.short === "room" ? "the quay was full" : "too few coins";
         const got = `A boat brought ${describeGoods(e.goods)}: −${e.coins} coins`;
         // An order that all went back is a refusal (a plain toast); a delivery is logged quietly.
-        if (total(e.goods) === 0) hud.toast(`Your order went back: ${why}`, false, 3200);
+        // (A standing order that went back again for the same reason isn't said again: the card says it.)
+        if (total(e.goods) === 0) {
+          if (!e.quiet) hud.toast(`Your order went back: ${why}`, false, 3200);
+        }
         // (A full order is routine, not news: only one cut short is, as a problem to see to.)
         else if (e.short) note({ kind: "event", key: `bought:${e.depotId}`, qty: e.coins, text: "", place: depotPlace(e.depotId), format: () => `${got} (the rest went back: ${why})` });
         scheduleSave("progress");
@@ -4209,6 +4257,105 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     scheduleSave();
   }
 
+  /**
+   * A harbour's standing order (2026-11-30, "the import system is quite finnicky"): a row a good it can bring, − and +
+   * a lot at a time (44 px), what every boat brings and costs, and what the last one brought or why it didn't.
+   */
+  /** What a harbour card's rows show of its quay (spec 2026-11-30-seaport-control.md §1). */
+  interface HarbourQuay {
+    on: (k: CargoKind) => number;
+    kept: (k: CargoKind) => boolean;
+    pays: (k: CargoKind) => number;
+  }
+
+  /**
+   * A harbour's goods, one row each (`goods`): its name, what's on the quay, the price; import − count + for goods its
+   * boats sell (`forSale`); and last its Export switch (off: kept on the quay for trains and tugs).
+   */
+  function harbourOrder(id: number, goods: CargoKind[], forSale: CargoKind[], ordered: Bag, cap: number, last: ReturnType<HarbourTrade["lastDelivery"]>, quay: HarbourQuay): HTMLElement {
+    const buy = document.createElement("div");
+    buy.className = "harbour-buy";
+    const n = total(ordered);
+    const cost = forSale.reduce((a, k) => a + (ordered[k] ?? 0) * buyPrice(k), 0);
+    const head = document.createElement("div");
+    head.className = "harbour-buy-line";
+    head.textContent =
+      forSale.length === 0 ? "" : n > 0 ? `Every boat brings ${describeGoods(ordered)} (${n} of ${cap}): ${cost} coins, paid as it comes off` : `Order goods for every boat to bring, up to ${cap} a boat:`;
+    if (forSale.length > 0) buy.append(head);
+    // What the switches mean, then the columns' heads (Import over − count +, Export over the switches).
+    const keeping = goods.some((k) => quay.kept(k));
+    const exportLine = document.createElement("div");
+    exportLine.className = "harbour-buy-line harbour-export-line";
+    exportLine.textContent = keeping ? "Boats take only goods set to Export; the rest stays on the quay for trains and tugs." : "Boats take every good on the quay: switch Export off to keep one for trains and tugs.";
+    buy.append(exportLine);
+    const heads = document.createElement("div");
+    heads.className = "harbour-order-heads";
+    heads.innerHTML = `<span></span><span class="harbour-order-head-import">${forSale.length > 0 ? "Import" : ""}</span><span class="harbour-order-head-export">Export</span>`;
+    buy.append(heads);
+    const toggle = (k: CargoKind, keep: boolean) => {
+      game.economy.setQuayKeep(id, k, keep);
+      hud.toast(keep ? `Boats leave ${CARGO[k].label.toLowerCase()} on the quay, for trains and tugs` : `Boats take ${CARGO[k].label.toLowerCase()} again`, false, 2400);
+      redraw();
+    };
+    const redraw = () => {
+      harbourShown = "";
+      showHarbour();
+      scheduleSave();
+    };
+    for (const k of goods) {
+      const row = document.createElement("div");
+      row.className = "harbour-order-row";
+      row.dataset.good = k;
+      const what = document.createElement("span");
+      what.className = "harbour-order-good";
+      // (Its price both ways: what a unit costs to import, what the next boat pays a load of it.)
+      const buys = forSale.includes(k) ? `buy ${buyPrice(k)}<i class="coin-dot" aria-label="coins"></i> · ` : "";
+      what.innerHTML = `${GOODS_ICON[k] ?? ""} ${CARGO[k].label.toLowerCase()} <span class="harbour-order-price">${buys}sells ${quay.pays(k)}<i class="coin-dot" aria-label="coins"></i></span><span class="harbour-quay-n">${onQuayText(quay.on(k))}</span>`;
+      if (!forSale.includes(k)) {
+        // (Not sold by the boats: no − count +, its switch still last.)
+        const none = document.createElement("span");
+        none.className = "harbour-order-none";
+        row.append(what, none, exportToggle(k, quay.kept(k), toggle));
+        buy.append(row);
+        continue;
+      }
+      const less = document.createElement("button");
+      less.className = "chip harbour-order-less";
+      less.textContent = "−";
+      less.setAttribute("aria-label", `${BUY_LOT} fewer ${CARGO[k].label.toLowerCase()} every boat`);
+      less.disabled = !ordered[k];
+      less.addEventListener("click", (e) => {
+        e.stopPropagation();
+        harbourTrade.less(game.economy, id, k);
+        redraw();
+      });
+      const count = document.createElement("span");
+      count.className = "harbour-order-n";
+      count.textContent = String(ordered[k] ?? 0);
+      const more = document.createElement("button");
+      more.className = "chip harbour-order-more";
+      more.textContent = "+";
+      more.setAttribute("aria-label", `${BUY_LOT} more ${CARGO[k].label.toLowerCase()} every boat`);
+      more.disabled = harbourTrade.full(game.economy, id, cap);
+      more.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (!harbourTrade.order(game.economy, id, k, cap)) hud.toast(`A boat brings ${cap} loads at most`, false);
+        redraw();
+      });
+      row.append(what, less, count, more, exportToggle(k, quay.kept(k), toggle));
+      buy.append(row);
+    }
+    if (last) {
+      const why = last.short === "room" ? "the quay was full" : "too few coins";
+      const got = total(last.goods);
+      const said = document.createElement("div");
+      said.className = "harbour-buy-line harbour-last";
+      said.textContent = got > 0 ? `The last boat brought ${describeGoods(last.goods)} for ${last.coins} coins${last.short ? `; the rest went back: ${why}` : ""}.` : `The last boat's goods all went back: ${why}.`;
+      buy.append(said);
+    }
+    return buy;
+  }
+
   let harbourShown = "";
   /** The open harbour card's line about its boats: kept and its text updated, so the countdown ticks without the card's button being made again (a tap mid-way would be lost). */
   let harbourLine: HTMLElement | null = null;
@@ -4226,25 +4373,18 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const lit = !!piece && progress.learned.has("lighthouse") && lighthouseNear(game.world, piece.pose);
     const text = harbourTrade.describe(id, progress.learned.has("fishing"), progress.learned.has("chocolate"), progress.learned.has("cargo-ships") && game.economy.shipsBuilt > 0, lit);
     const line = d.sheds > 0 ? `${text} Dock sheds: ${d.sheds} of ${MAX_SHEDS} (each holds ${SHED_CAP} more of every good).` : text;
-    // Goods the boats sell you (what you already make), and what's on order for the next one.
+    // Goods the boats sell you (what you already make), on a standing order: every boat brings it, till it's changed.
     const forSale = goodsForSale(game.world);
-    const ordered = harbourTrade.ordered(id);
-    // Goods on the quay, each with its Export / Keep toggle (spec 2026-11-30-seaport-control.md §1).
+    const ordered = harbourTrade.ordered(game.economy, id);
+    const cap = importCap(shipCalls(progress, game.economy));
+    const last = harbourTrade.lastDelivery(id);
+    // Each good's row: what boats sell (the order's − / +), and what's on the quay or kept (its Export switch; spec
+    // 2026-11-30-seaport-control.md §1). What a boat pays a load, by its market's glut now.
+    const goods = harbourGoods(d, forSale);
     const ship = progress.learned.has("cargo-ships") && game.economy.shipsBuilt > 0;
     const glut = game.economy.gluts.get(id);
-    const quay: QuayRowsView = {
-      goods: quayGoods(d),
-      on: (k) => d.piles[CARGO[k].index],
-      kept: (k) => game.economy.quayKeeps(d, k),
-      pays: (k) => loadPays(k, ship, glut),
-      toggle: (k, keep) => {
-        game.economy.setQuayKeep(id, k, keep);
-        hud.toast(keep ? `Boats leave ${CARGO[k].label.toLowerCase()} on the quay, for trains and tugs` : `Boats take ${CARGO[k].label.toLowerCase()} again`, false, 2400);
-        showHarbour();
-        scheduleSave();
-      },
-    };
-    const key = `${id}|${d.sheds}|${canShed}|${forSale.join()}|${JSON.stringify(ordered)}|${quayKey(quay)}`;
+    const quay: HarbourQuay = { on: (k) => d.piles[CARGO[k].index], kept: (k) => game.economy.quayKeeps(d, k), pays: (k) => loadPays(k, ship, glut) };
+    const key = `${id}|${d.sheds}|${canShed}|${goods.join()}|${forSale.join()}|${JSON.stringify(ordered)}|${cap}|${JSON.stringify(last)}|${goods.map((k) => `${quay.kept(k) ? 1 : 0}${quay.pays(k)}`).join()}`;
     if (key === harbourShown && harbourLine?.isConnected) {
       if (harbourLine.textContent !== line) harbourLine.textContent = line;
       quayCounts(hud.depotExtra, quay.on);
@@ -4258,39 +4398,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     harbourLine.className = "station-waiting";
     harbourLine.textContent = line;
     box.append(harbourLine);
-    // (What's on the quay first, with its Export switches: the next boat takes it. Then what to buy.)
-    const rows = quayRows(quay);
-    if (rows) box.append(rows);
-    if (forSale.length > 0) {
-      const buy = document.createElement("div");
-      buy.className = "harbour-buy";
-      const on = total(ordered) > 0 ? `On order: ${describeGoods(ordered)} (paid when it comes)` : "Buy from the next boat (2× town price):";
-      buy.innerHTML = `<div class="harbour-buy-line">${on}</div>`;
-      for (const k of forSale) {
-        const b = document.createElement("button");
-        b.className = "chip text";
-        b.innerHTML = `+${describeGoods({ [k]: BUY_LOT })} · ${BUY_LOT * buyPrice(k)}<i class="coin-dot" aria-label="coins"></i>`;
-        b.disabled = harbourTrade.full(id);
-        b.addEventListener("click", (e) => {
-          e.stopPropagation();
-          if (!harbourTrade.order(id, k)) hud.toast("A boat brings 6 loads at most", false);
-          showHarbour();
-        });
-        buy.append(b);
-      }
-      if (total(ordered) > 0) {
-        const cancel = document.createElement("button");
-        cancel.className = "chip text";
-        cancel.textContent = "Cancel order";
-        cancel.addEventListener("click", (e) => {
-          e.stopPropagation();
-          harbourTrade.cancel(id);
-          showHarbour();
-        });
-        buy.append(cancel);
-      }
-      box.append(buy);
-    }
+    if (goods.length > 0) box.append(harbourOrder(id, goods, forSale, ordered, cap, last, quay));
     if (!canShed) return;
     const build = document.createElement("button");
     build.className = "chip text";
@@ -5371,7 +5479,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function tickRoyal(seconds: number): void {
     if (!game.economy.royalShed && earned(game.world, "royal-train") && grantOld(game.world, progress, true)) {
       hud.refreshTrayBadges();
-      hud.toast("👑 The Royal Train has a shed now: it's in your toy box (Industries tab, Stations)", true, 6000);
+      hud.toast("👑 The Royal Train has a shed now: it's in the tray, Industries tab, Stations. Tap to see it", true, 6000, () => hud.openTray("industries", "Stations"));
+      hud.trayLearned();
       scheduleSave();
       scheduleSave("progress");
     }
@@ -6668,8 +6777,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       progress.coverRoads(roadsOnMap(game.landscape.grid));
       // (Squares dug under towns before digging was paid for (an older save's tunnels): counted as paid.)
       progress.dug = Math.max(progress.dug, squaresDugUnder(game.world));
-      // (A save from before first-time gifts: its towns' levels were reached already.)
-      for (const t of game.landscape.towns) progress.bestLevel = Math.max(progress.bestLevel, townLife.status(t.id).level);
+      // (A save from before first-time gifts, or from before each place's growth was kept: its towns' levels were
+      // reached already.)
+      progress.coverTowns(game.landscape.towns.map((t) => [t.id, townLife.status(t.id).level] as const));
       // (A save from before the first-flour bonus whose towns have had flour: it's had its first.)
       flourBefore(progress, game.world);
       syncLandmarks();
@@ -6772,6 +6882,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (e.key === "Escape" && mapCtrl.open) mapCtrl.close(true, true);
     if (e.key === "Escape" && board.open) setBoardOpen(false);
     if (e.key === "Escape" && engineCard.engineSheet.now?.open) engineCard.engineSheet.now.close();
+    if (e.key === "Escape" && historySheet.now?.open) historySheet.now.close();
     // (A line sheet with no train's card under it: Esc closes it, as it closes a card. A train's planning ends as its
     // card closes.)
     if (e.key === "Escape" && planning && sheetEngine === -1) setPlanning(false);
@@ -7009,6 +7120,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   game.onCameraMoved = () => hud.coach.cameraMoved();
   game.onFrame = (dt) => {
     devChecks?.frame();
+    // (An open History sheet: drawn again only when its key changes.)
+    historySheet.now?.refresh();
     interaction.refreshDepotCard();
     showSchoolYard();
     // The Turn arrow shows the next piece's or model's way as seen now, so it turns with the camera.

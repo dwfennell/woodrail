@@ -16,18 +16,16 @@ goods stay on the quay for trains and tugs, up to the quay's room (`capAt`). Onc
 that good there, as at any full pile.
 
 - `Economy.setQuayKeep(d, kind, keep)` sets it (harbours only) and calls `acceptsChanged`.
-- **On the card** (`src/ui/harbour-quay.ts`, wired in `main.ts`'s `showHarbour`): under the boat line and the import
-  rows, a heading line and one row per good on the quay (or kept). Each row gives the count on the quay, what the
-  next boat pays a load now (half a town's price, or all of it for a cargo ship, less as the market fills:
-  `loadPays`), and an **Export** switch (the game's own `.chip.toggle`; on, green, by default). Switched off, the good
-  is kept. Goods not on the quay and not kept get no row, so the card stays short. Once harbour-imports' order rows
-  land, the switch joins them as each row's last cell (import − / +, then Export), one row per good. The rows are made
-  again only when the goods, a switch or a price change (`quayKey`). The counts change as cranes work, so they're
-  set in place (`quayCounts`), and a tap is never lost to a row being made again. Checked with `/impeccable adapt`
-  at 390×844.
-- The heading line says what the switches mean: "On the quay: boats take it all (switch Export off to keep a good for
-  trains and tugs)", and once one is off, "boats take only what's set to Export; the rest waits for trains and tugs".
-  A toast confirms each tap.
+- **On the card**, there's one list, harbour-imports' order rows (`main.ts` `harbourOrder`, helpers in
+  `src/ui/harbour-quay.ts`). Each good gets one row: those the boats sell, and those on the quay or kept. A row has
+  the good's name, with "6 on the quay" and its price both ways under it ("buy 8🪙 · sells 2🪙": a unit to import, a
+  load to the next boat, less as the market fills, `loadPays`). Then come import − count + (blank for a good the
+  boats don't sell), and last its **Export** switch: the game's `.chip.toggle`, pill only, green and on by default.
+  Column heads "Import" and "Export" sit over the rows, and a line above them says what the switches mean. At
+  390 px the card leaves about 326 px: − count + take 128, the switch 58, and the name keeps about 100 on two lines.
+  The rows are made again only when the goods, a switch, a price or the order changes. The quay counts change as
+  cranes work, so they're set in place (`quayCounts`), and a tap is never lost to a row being made again. Checked
+  with `/impeccable adapt` at 390×844.
 
 ## 2. Tugs at the seaport
 
@@ -50,9 +48,12 @@ river runs into the sea. The tests pin this with a seed whose river runs into th
   train's does: `Economy.takeLanded`), so a boat never sees it as spare.
 - **Never back:** a tug doesn't drop at a harbour goods it picked up there (whatever the stop's action), as a train
   doesn't hand landed goods back to their quay.
-- **Mooring:** a tug ties up just past one end of the quay (`HARBOUR_TUG_MOOR`: 170 mm along from the quay's middle,
-  the far end first, the near end if that's land), clear of the visiting boat and the cargo ship at its middle
-  (`harbourMoor`, `mooring`).
+- **Mooring:** a tug ties up alongside the quay's line, parallel to the track (`harbourMoor`). Its hull (`TUG_HULL`,
+  70 × 30) is on water and clear of track (`berth.ts`' `hullFits`), and 12 mm clear of the cargo ship's berth
+  (`berthFor`, the biggest boat that calls), preferably clear of the ship's lanes in and out too. It takes the
+  first such spot nearest the quay's ends, then further out. On the user's lighthouse harbour, the old fixed spot
+  (quay middle + 170) lay inside the slid ship's hull, and this one clears it (`seaport.test.ts`). It's cached by
+  the land's revision, the pieces' version and the pose, since `mooring` is asked for on every frame drawn.
 - Its card's "Waiting for a route" line says "landings on this river, or the harbour it runs to".
 
 A Drop and pick up stop at both a landing and the harbour, with a good kept, carries that good one way a lap. The tug

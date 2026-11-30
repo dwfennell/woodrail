@@ -1,5 +1,5 @@
 import { CARGO_KINDS, type CargoKind } from "../economy/cargo";
-import { THING_RULES, type ThingId } from "./things";
+import { isFree, THING_RULES, type ThingId } from "./things";
 
 /**
  * What a growing town offers (Game mode): pick one of three cards, never two of a kind (spec 2026-10-18-research-design
@@ -68,7 +68,8 @@ export function cardFromJSON(x: unknown): GrowthCard | null {
     case "coins":
       return count(c.n) ? { kind: c.kind, n: count(c.n) } : null;
     case "crate": {
-      const things = Array.isArray(c.things) ? c.things.filter((e): e is [ThingId, number] => Array.isArray(e) && thing(e[0]) && count(e[1]) > 0) : [];
+      // (Only what's still made: an old save's crate of signal skins, gone from Game mode, or of Signals, free now, isn't.)
+      const things = Array.isArray(c.things) ? c.things.filter((e): e is [ThingId, number] => Array.isArray(e) && thing(e[0]) && !isFree(e[0]) && count(e[1]) > 0) : [];
       return things.length > 0 ? { kind: "crate", things: things.map(([id, n]) => [id, n] as [ThingId, number]) } : null;
     }
     case "wagon":

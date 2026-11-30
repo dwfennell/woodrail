@@ -19,6 +19,7 @@ import { createServer as netServer } from "node:net";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
 import { groups } from "./lib/groups.mjs";
+import { shownToast, toastLogIn, toastsSince } from "./lib/toasts.mjs";
 
 const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
 const results = [];
@@ -706,6 +707,8 @@ suite.add(
     const { shot, quiet } = await import("./lib/shot.mjs");
     const phone = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 };
     const ctxF = await newContext(phone);
+    // (Every toast logged as it shows: lib/toasts.mjs.)
+    await toastLogIn(ctxF);
     const f = await device(ctxF);
     const meta = (p) => p.evaluate(() => JSON.parse(localStorage.getItem("woodrail.cloud.v1") ?? "null"));
     const known = (p) => p.evaluate(() => JSON.parse(localStorage.getItem("woodrail.cloud.known.v1") ?? "[]"));
@@ -763,10 +766,10 @@ suite.add(
     await f.waitForFunction(() => !!JSON.parse(localStorage.getItem("woodrail.cloud.v1") ?? "null")?.code, null, { timeout: 10000 }).catch(() => {});
     const codeF = (await meta(f))?.code;
     check("auto: …turns cloud saves on, a code made for this device", /^[a-z]{3,5}-[a-z]{3,5}-[a-z]{3,5}-\d{4}$/.test(codeF ?? ""), JSON.stringify(await meta(f)));
-    // (Another toast may be showing first: this one waits its turn.)
-    await f.waitForFunction((c) => (document.querySelector(".toast")?.textContent ?? "").includes(c), (codeF ?? "?").replace(/-/g, " "), { timeout: 20000 }).catch(() => {});
-    const toldCode = await f.evaluate(() => document.querySelector(".toast")?.textContent ?? "");
-    check("auto: …and says so once, with the code to keep", toldCode.includes(`Your code: ${(codeF ?? "").replace(/-/g, " ")}`) && /saves online/.test(toldCode), toldCode);
+    // (Another toast may be showing first: this one waits its turn. Read from the toast log, not what's up when looked.)
+    const told = await shownToast(f, `Your code: ${(codeF ?? "?").replace(/-/g, " ")}`, { ms: 30000 });
+    const saidCode = (await f.evaluate(() => window.__toasts.map((t) => t.text))).filter((t) => /Your code:/.test(t));
+    check("auto: …and says so once, with the code to keep", !!told && /saves online/.test(told.text) && saidCode.length === 1, `${JSON.stringify(saidCode)}; toasts: ${await toastsSince(f)}`);
     let rf = await remote(codeF);
     for (let i = 0; i < 160 && rf.status !== 200; i++) {
       await new Promise((r) => setTimeout(r, 250));

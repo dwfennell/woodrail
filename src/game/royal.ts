@@ -69,7 +69,7 @@ export function grantOld(world: Pick<World, "economy">, p: Progress, finished: b
 
 /** Why the Royal Train can't go to its shed now ("" if it can): no shed laid, or it's running. */
 export function toShedWhy(world: Pick<World, "layout" | "sim">, engine: number): string {
-  if (shedPiece(world) === -1) return "Lay the Royal shed first: it's in your toy box";
+  if (shedPiece(world) === -1) return "Lay the Royal shed first: it's in the tray, Industries tab, Stations";
   const t = world.sim.findCar(engine)?.train;
   if (!t || !t.cars.some((c) => c.kind === "engine" && world.sim.lookOf(c.id) === "royal")) return "Only the Royal Train goes in the Royal shed";
   if (t.cars.some((c) => c.kind === "engine" && c.lever !== 0)) return "Stop it first";

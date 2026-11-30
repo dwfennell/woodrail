@@ -1,30 +1,20 @@
 import { CARGO, CARGO_KINDS, RECIPES, type CargoKind, type DepotState } from "../economy";
-import { GOODS_ICON } from "../economy/cargo";
 import type { Bag } from "../economy/goods";
 import { glutShare } from "../game/harbours";
 import { PRICES } from "../game/towns";
 
 /**
- * A harbour card's quay rows (spec docs/superpowers/specs/2026-11-30-seaport-control.md §1): one row a good on the quay
- * (or kept, or on order: `also`), each with what's there, what a boat pays a load now, and its Export / Keep toggle.
- * Goods with nothing there and not kept get no row, so the card stays short.
+ * A harbour card's goods (spec docs/superpowers/specs/2026-11-30-seaport-control.md §1): one row a good, in the standing
+ * order's rows (main.ts `harbourOrder`), each with its price, import − / +, and last its Export switch. This module
+ * holds what the rows need of the quay: which goods get a row, what a boat pays, the switch, and the counts in place.
  */
-export interface QuayRowsView {
-  /** The goods a row is shown for, in cargo order. */
-  goods: CargoKind[];
-  /** Units of each on the quay. */
-  on: (kind: CargoKind) => number;
-  /** Is it kept (its boats leave it)? */
-  kept: (kind: CargoKind) => boolean;
-  /** What a boat pays a load of it now (its market's glut counted), in coins. */
-  pays: (kind: CargoKind) => number;
-  /** The toggle tapped: keep it (true) or export it again (false). */
-  toggle: (kind: CargoKind, keep: boolean) => void;
-}
 
-/** The goods a harbour's card shows a quay row for: what's on its quay, what it keeps, and `also` (on order). */
-export function quayGoods(d: DepotState, also: readonly CargoKind[] = []): CargoKind[] {
-  return CARGO_KINDS.filter((k) => RECIPES.harbour.takes.includes(k) && (d.piles[CARGO[k].index] > 0 || (d.quayKeep & (1 << CARGO[k].index)) !== 0 || also.includes(k)));
+/**
+ * The goods a harbour's card gives a row: those its boats sell (`forSale`), and those on its quay or kept (any good a
+ * boat takes), in cargo order.
+ */
+export function harbourGoods(d: DepotState, forSale: readonly CargoKind[]): CargoKind[] {
+  return CARGO_KINDS.filter((k) => forSale.includes(k) || (RECIPES.harbour.takes.includes(k) && (d.piles[CARGO[k].index] > 0 || (d.quayKeep & (1 << CARGO[k].index)) !== 0)));
 }
 
 /**
@@ -36,43 +26,19 @@ export function loadPays(kind: CargoKind, ship: boolean, glut: Bag | undefined):
 }
 
 /**
- * A key for what the rows are made of (the goods, kept or not, the price): made again only when it changes. The counts
- * on the quay change as cranes work, so they're set in place (`quayCounts`), not by making the rows again (a tap on a
- * row being made again would be lost).
- */
-export function quayKey(v: Pick<QuayRowsView, "goods" | "kept" | "pays">): string {
-  return v.goods.map((k) => `${k}:${v.kept(k) ? 1 : 0}:${v.pays(k)}`).join();
-}
-
-/** What's on the quay of each good, as its row says it ("4\uE000 planks"). */
-const countText = (k: CargoKind, n: number) => `${n}${GOODS_ICON[k]} ${CARGO[k].label.toLowerCase()}`;
-
-/** The rows' counts set to what's on the quay now (only those that changed: no DOM write when nothing did). */
-export function quayCounts(box: HTMLElement, on: (kind: CargoKind) => number): void {
-  for (const e of box.querySelectorAll<HTMLElement>(".quay-row .quay-good")) {
-    const k = (e.parentElement as HTMLElement).dataset.good as CargoKind;
-    const text = countText(k, on(k));
-    if (e.textContent !== text) e.textContent = text;
-  }
-}
-
-/**
- * The Export switch for one good (its row's last cell): on (the game's switch, green) while boats take it; off, it's
- * kept on the quay for trains and tugs. Its name says the good, as a switch's label alone ("Export") would not.
+ * The Export switch for one good (its row's last cell): the game's switch, its pill only (the column's head says
+ * Export), on (green) while boats take the good; off, it's kept on the quay for trains and tugs. Its name says the good.
  */
 export function exportToggle(kind: CargoKind, kept: boolean, toggle: (kind: CargoKind, keep: boolean) => void): HTMLButtonElement {
   const b = document.createElement("button");
-  b.className = `chip text toggle quay-export${kept ? "" : " active"}`;
+  b.className = `chip toggle quay-export${kept ? "" : " active"}`;
   b.dataset.good = kind;
   b.setAttribute("role", "switch");
   b.setAttribute("aria-checked", String(!kept));
   b.setAttribute("aria-label", `Export ${CARGO[kind].label.toLowerCase()}`);
-  const label = document.createElement("span");
-  label.className = "toggle-label";
-  label.textContent = "Export";
   const pill = document.createElement("span");
   pill.className = "toggle-pill";
-  b.append(label, pill);
+  b.append(pill);
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     toggle(kind, !kept);
@@ -80,27 +46,18 @@ export function exportToggle(kind: CargoKind, kept: boolean, toggle: (kind: Carg
   return b;
 }
 
-/** The rows, under a heading line ("On the quay"). Empty goods: null (no rows to show). */
-export function quayRows(v: QuayRowsView): HTMLElement | null {
-  if (v.goods.length === 0) return null;
-  const box = document.createElement("div");
-  box.className = "harbour-quay";
-  const head = document.createElement("div");
-  head.className = "harbour-quay-line";
-  head.textContent = v.goods.some((k) => v.kept(k)) ? "On the quay: boats take only what's set to Export; the rest waits for trains and tugs" : "On the quay: boats take it all (switch Export off to keep a good for trains and tugs)";
-  box.append(head);
-  for (const k of v.goods) {
-    const row = document.createElement("div");
-    row.className = "quay-row";
-    row.dataset.good = k;
-    const what = document.createElement("span");
-    what.className = "quay-good";
-    what.textContent = countText(k, v.on(k));
-    const pays = document.createElement("span");
-    pays.className = "quay-pays";
-    pays.innerHTML = `${v.pays(k)}<i class="coin-dot" aria-label="coins"></i> a load`;
-    row.append(what, pays, exportToggle(k, v.kept(k), v.toggle));
-    box.append(row);
+/** "6 on the quay" (none: ""), for a row's line under the good's name. */
+export const onQuayText = (n: number): string => (n > 0 ? `${n} on the quay` : "");
+
+/**
+ * The rows' quay counts set to what's on the quay now, only those that changed (no DOM write when nothing did). The
+ * counts change as cranes work, so they're set in place, not by making the rows again: a tap on a row being made
+ * again would be lost.
+ */
+export function quayCounts(box: HTMLElement, on: (kind: CargoKind) => number): void {
+  for (const e of box.querySelectorAll<HTMLElement>(".harbour-order-row .harbour-quay-n")) {
+    const k = (e.closest(".harbour-order-row") as HTMLElement).dataset.good as CargoKind;
+    const text = onQuayText(on(k));
+    if (e.textContent !== text) e.textContent = text;
   }
-  return box;
 }

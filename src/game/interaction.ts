@@ -9,7 +9,7 @@ import { endBoardModel, ghostMesh, pieceGeometry, pieceMatrix, type LeverPost, t
 import { damp } from "../lib/tween";
 import { createWorldSample, cursorWorld, flipCursor, nearestCursor } from "../sim";
 import { BLOCK_MESSAGES, inTunnel, tunnelsOn, hillMessage, levelsAbove, bridgeLevels, CELL, MAX_HEIGHT, hillsOf, checkSupport, looseHeight, riserStackAt, type BlockReason } from "../landscape";
-import { METRO_KIT, isSecretKit, SPLICE_POINTS, DRAW_TYPES, connectorRef, gapFill, isKit, kitOf, Layout, findLowCrossing, lowCrossings, findSnapAhead, solveParentPose, findOverlap, findSnap, findSnapAtPoint, findSpliceThatFits, normalizeAngle, straightLength, TRACK_WIDTH, type Ignore, pieceOfRef, type WorldConnector, fitAutoStraight, canStandOnArches, keepTurning, seatBy, getPieceDef, waitAhead, WAIT_AHEAD, isBridge, isLift, isPlainStraight, isTunnelMouth, LIFT_LENGTH, LIFT_RISE, RISER_HEIGHT, SNAP_CAPTURE_RADIUS, type PieceTypeId, type Pose, type SnapResult, type Splice } from "../track";
+import { METRO_KIT, isSecretKit, SPLICE_POINTS, DRAW_TYPES, connectorRef, gapFill, isKit, kitOf, Layout, findLowCrossing, lowCrossings, findSnapAhead, solveParentPose, findOverlap, findSnap, findSnapAtPoint, findSpliceThatFits, normalizeAngle, straightLength, TRACK_WIDTH, type Ignore, pieceOfRef, type WorldConnector, fitAutoStraight, canStandOnArches, keepTurning, seatBy, getPieceDef, waitAhead, WAIT_AHEAD, isBridge, isLift, isPlainStraight, isTunnelMouth, LIFT_LENGTH, LIFT_RISE, RISER_HEIGHT, SNAP_CAPTURE_RADIUS, type PieceTypeId, type Pose, type SnapResult, type Splice, SIGNAL_STYLES, type SignalStyle } from "../track";
 import type { Hud, TrayItem } from "../ui/hud";
 import { trayKey } from "../ui/tray-catalogue";
 import { POST_ROOM } from "./signal-place";
@@ -126,6 +126,8 @@ export class Interaction {
   onPickVia: ((pieceId: number) => boolean) | null = null;
   /** Do signal boxes reach along telegraph poles (the Telegraph learned, or Sandbox)? Null: no. */
   telegraph: (() => boolean) | null = null;
+  /** The looks a signal's card offers (`signalStylesFor`: the colour light once Electricity is learned). Null: all. */
+  signalStyles: (() => readonly SignalStyle[]) | null = null;
   /** Planning a train's route: its stop discs (the route view's group), a tap on one handed here (the stop's index). */
   routeGroup: Object3D | null = null;
   onTapStopDisc: ((index: number) => void) | null = null;
@@ -303,6 +305,7 @@ export class Interaction {
       onPickup: () => this.onPickup?.(),
       onSwitched: () => this.onSwitched?.(),
       onArmed: (item) => this.onArmed?.(item),
+      styles: () => this.signalStyles?.() ?? SIGNAL_STYLES,
     });
     this.eraseHand = new EraseHand({
       game,
@@ -4983,6 +4986,9 @@ export class Interaction {
         // (A river landing's or a ferry slip's model, its quay or pier: the piece, whose card a tap opens.)
         const role = g.economy.depotAtPiece(kitPiece)?.role;
         if (role === "landing" || role === "slip" || role === "boatyard" || role === "shipyard") return { kind: "piece", pieceId: kitPiece };
+        // (While a line's being made, a station kit, Grand Central's among them: its building is the station, a tap on
+        // it a tap on that stop, not on a house behind it. A user couldn't find Grand Central to put on a line, 2026-11-30.)
+        if (role === "town" && this.onPickPlace) return { kind: "piece", pieceId: kitPiece };
         // (A metro stop's entrance is all there is of it to see: a tap on it is a tap on the stop.)
         if (g.layout.getPiece(kitPiece)?.type === METRO_KIT) return { kind: "piece", pieceId: kitPiece };
         // (A found secret: the whole site is its halt's, whose card a tap opens.)

@@ -337,6 +337,8 @@ export class Game {
     this.depots = world.depots;
     this.ruins = world.ruins;
     this.economy = world.economy;
+    // (Its trains' and boats' history is on the session clock, as the Journal is.)
+    this.economy.history.clock = () => this.simSeconds;
     this.watchSwitches();
     this.watchRoadVehicles();
     this.props = world.props;
@@ -503,6 +505,8 @@ export class Game {
     this.watchHidden();
     this.syncKits();
     this.boats = new BoatsView(this.propLibrary, () => this.invalidate(), () => this.simSeconds);
+    // (A harbour's derrick swings to the boat tied up there.)
+    this.depotView.harbourBoat = (id) => this.boats.dockedAt(id);
     this.planesView = new PlanesView(this.propLibrary, () => this.invalidate());
     this.scene.add(this.planesView.group);
     this.airshipView = new AirshipView(this.mats, () => this.invalidate());
@@ -577,6 +581,8 @@ export class Game {
     this.depots = world.depots;
     this.ruins = world.ruins;
     this.economy = world.economy;
+    // (Its trains' and boats' history is on the session clock, as the Journal is.)
+    this.economy.history.clock = () => this.simSeconds;
     this.watchSwitches();
     this.props = world.props;
     this.hiddenProp = -1;

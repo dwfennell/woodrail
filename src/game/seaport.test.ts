@@ -3,7 +3,11 @@ import { CARGO, type CargoKind } from "../economy";
 import { deserializeWorld, newLoadReport, serializeWorld } from "../persist/save";
 import { isWater } from "../landscape";
 import { Fleet, mooring, waterAt, type Waters } from "./boats";
-import { depotPoint, HarbourTrade, QUAY, type HarbourEvent } from "./harbours";
+import { HarbourTrade, type HarbourEvent } from "./harbours";
+import { berthFor, hullFits, hullPoints, SHIP_HULL } from "./berth";
+import { harbourMoor, TUG_HULL } from "./boats";
+import { loadBugMap } from "../play/bugmap";
+import USER_MAP from "../../docs/agents/reports/2026-11-30-summit-halt-not-a-stop.txt?raw";
 import { coastWorld, harbourSite, landingSite, RIVER_NOT_TO_SEA_SEED, seaWorld } from "./harbours-testing";
 import { Progress } from "./progress";
 import { syncIndustries, type World } from "./world";
@@ -22,6 +26,24 @@ function landingOn(w: World, region: number, from?: { x: number; z: number }, aw
   const id = w.layout.addPiece("kit-landing", landingSite(w, region, from, away), 0);
   syncIndustries(w, true);
   return w.economy.depotAtPiece(id)!.id;
+}
+
+/**
+ * A tug tied up at `m` (world, and the way it lies) against a harbour at `pose`: its hull on water and clear of track
+ * (`fits`), and no point of it inside the cargo ship's hull at its berth (`clear`).
+ */
+function tugClearOfShip(w: World, pose: { x: number; z: number; heading: number }, m: { x: number; z: number; heading: number }): { fits: boolean; clear: boolean } {
+  const ship = berthFor(w.landscape, w.layout, pose, SHIP_HULL);
+  const fits = hullFits(w.landscape, w.layout, m, m.heading, TUG_HULL);
+  if (!ship) return { fits, clear: true };
+  const cos = Math.cos(ship.heading);
+  const sin = Math.sin(ship.heading);
+  const clear = hullPoints(m, m.heading, TUG_HULL).every((p) => {
+    const dx = p.x - ship.x;
+    const dz = p.z - ship.z;
+    return Math.abs(dx * cos + dz * sin) > SHIP_HULL.len / 2 || Math.abs(-dx * sin + dz * cos) > SHIP_HULL.beam / 2;
+  });
+  return { fits, clear };
 }
 
 const pile = (w: World, depotId: number, k: CargoKind) => w.economy.depot(depotId)!.piles[CARGO[k].index];
@@ -106,6 +128,27 @@ describe("the seaport fixture (src/persist/fixtures/2026-11-30-seaport-keep-game
   });
 });
 
+describe("a tug's spot at a harbour", () => {
+  it("on the user's lighthouse harbour (its ship slid along the quay): on water, clear of track and of the ship's berth", async () => {
+    const { world: w } = await loadBugMap(USER_MAP);
+    const harbours = w.economy.allDepots().filter((d) => d.role === "harbour");
+    expect(harbours.length).toBeGreaterThan(0);
+    for (const d of harbours) {
+      const pose = w.layout.getPiece(d.pieceId)!.pose;
+      const m = mooring(w as Waters, d.id)!;
+      expect(tugClearOfShip(w, pose, m), `harbour ${d.id}`).toEqual({ fits: true, clear: true });
+    }
+  });
+
+  it("is worked out once for a pose and the land and pieces as they are (asked on every frame drawn)", () => {
+    const w = seaWorld();
+    const pose = harbourSite(w);
+    w.layout.addPiece("depot-harbour", pose);
+    const a = harbourMoor(w.landscape, w.layout, pose);
+    expect(harbourMoor(w.landscape, w.layout, pose)).toBe(a);
+  });
+});
+
 describe("tugs at the seaport", () => {
   /** A harbour on the sea and a landing up the river that runs into it, a tug routed landing → harbour. */
   function setup() {
@@ -131,10 +174,9 @@ describe("tugs at the seaport", () => {
     const m = mooring(w as Waters, H)!;
     const g = w.landscape.grid;
     expect(isWater(g.surface[g.cellAtWorld(m.x, m.z)])).toBe(true);
-    // (Past an end of the quay: the visiting boat and the cargo ship tie up at its middle.)
+    // (On water, clear of track, and clear of where the cargo ship ties up: `berthFor`.)
     const piece = w.layout.getPiece(w.economy.depot(H)!.pieceId)!;
-    const q = depotPoint(piece.pose, QUAY.t, QUAY.l);
-    expect(Math.hypot(m.x - q.x, m.z - q.z)).toBeGreaterThan(150);
+    expect(tugClearOfShip(w, piece.pose, m)).toEqual({ fits: true, clear: true });
     expect(fleet.wayBetween(b.stops[0].depotId, H).way).not.toBeNull();
   });
 

@@ -309,29 +309,30 @@ await putOn(sea.H, { planks: 6, stone: 4 });
 // The harbour's card, by a tap on its yard.
 await look(sea.yard, 1100);
 await tapWorld({ ...sea.yard, y: 8 });
-let rows = await p.waitForFunction(() => { const g = [...document.querySelectorAll(".depot-card:not([hidden]) .quay-row")].map((r) => r.dataset.good); return g.length > 0 ? g : null; }, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => null);
+let rows = await p.waitForFunction(() => { const g = [...document.querySelectorAll(".depot-card:not([hidden]) .harbour-order-row")].map((r) => r.dataset.good); return g.length > 0 ? g : null; }, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => null);
 if (!rows) {
   // (A tap that missed: again, on the yard's track.)
   await tapWorld({ x: sea.harbour.x + Math.cos(sea.harbour.heading) * 108, y: 4, z: sea.harbour.z + Math.sin(sea.harbour.heading) * 108 });
-  rows = await p.waitForFunction(() => { const g = [...document.querySelectorAll(".depot-card:not([hidden]) .quay-row")].map((r) => r.dataset.good); return g.length > 0 ? g : null; }, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => null);
+  rows = await p.waitForFunction(() => { const g = [...document.querySelectorAll(".depot-card:not([hidden]) .harbour-order-row")].map((r) => r.dataset.good); return g.length > 0 ? g : null; }, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => null);
 }
-check("a tap on the harbour opens its card, a quay row for each good there", JSON.stringify(rows) === JSON.stringify(["planks", "stone"]), JSON.stringify(rows));
-const before = await p.evaluate(() => [...document.querySelectorAll(".quay-export")].map((e) => `${e.dataset.good}:${e.getAttribute("aria-checked")}`));
-check("…each good's Export switch on to start with (everything exported, as before)", before.join() === "planks:true,stone:true", JSON.stringify(before));
+check("a tap on the harbour opens its card, a row for each good on the quay (one list with the goods to import)", !!rows && rows.includes("planks") && rows.includes("stone"), JSON.stringify(rows));
+const before = await p.evaluate(() => [...document.querySelectorAll(".depot-card:not([hidden]) .harbour-order-row")].map((r) => ({ good: r.dataset.good, last: r.lastElementChild?.classList.contains("quay-export") ?? false, on: r.querySelector(".quay-export")?.getAttribute("aria-checked"), quay: r.querySelector(".harbour-quay-n")?.textContent ?? "" })));
+const row = (g) => before.find((r) => r.good === g);
+check("…each good's Export switch last in its row and on to start with (everything exported, as before), the quay's count under its name", before.every((r) => r.last && r.on === "true") && row("planks")?.quay === "6 on the quay" && row("stone")?.quay === "4 on the quay", JSON.stringify(before));
 await shot("1-harbour-card");
 // (Scrolled into view as a finger would: the card scrolls.)
 await p.evaluate(() => document.querySelector('.quay-export[data-good="planks"]')?.scrollIntoView({ block: "nearest" }));
 await tapButton('.quay-export[data-good="planks"]');
 const kept = await p.evaluate(async (H) => {
   const w = window.woodrail;
-  return { kept: w.economy.quayKeeps(w.economy.depot(H), "planks"), stone: w.economy.quayKeeps(w.economy.depot(H), "stone"), switch: document.querySelector('.quay-export[data-good="planks"]')?.getAttribute("aria-checked") ?? null, line: document.querySelector(".harbour-quay-line")?.textContent ?? null };
+  return { kept: w.economy.quayKeeps(w.economy.depot(H), "planks"), stone: w.economy.quayKeeps(w.economy.depot(H), "stone"), switch: document.querySelector('.quay-export[data-good="planks"]')?.getAttribute("aria-checked") ?? null, line: document.querySelector(".harbour-export-line")?.textContent ?? null };
 }, sea.H);
-check("the planks' Export switch tapped off: kept on the quay, the stone still exported, the card saying so", kept.kept && !kept.stone && kept.switch === "false" && /only what's set to Export/.test(kept.line ?? ""), JSON.stringify(kept));
+check("the planks' Export switch tapped off: kept on the quay, the stone still exported, the card saying so", kept.kept && !kept.stone && kept.switch === "false" && /only goods set to Export/.test(kept.line ?? ""), JSON.stringify(kept));
 await shot("2-planks-kept");
 // The card's fit on the phone: its rows within the card, nothing cut off, every switch a finger's size.
 const fit = await p.evaluate(() => {
   const card = document.querySelector(".depot-card:not([hidden])")?.getBoundingClientRect();
-  const out = [...document.querySelectorAll(".quay-row, .quay-export")].map((e) => e.getBoundingClientRect()).filter((r) => !card || r.left < card.left - 0.5 || r.right > card.right + 0.5);
+  const out = [...document.querySelectorAll(".harbour-order-row, .harbour-order-heads, .quay-export")].map((e) => e.getBoundingClientRect()).filter((r) => !card || r.left < card.left - 0.5 || r.right > card.right + 0.5);
   const small = [...document.querySelectorAll(".quay-export")].map((e) => e.getBoundingClientRect()).filter((r) => r.height < 40 || r.width < 44);
   return { card: card && { left: card.left, right: card.right, width: card.width }, out: out.length, small: small.length, vw: innerWidth, page: document.documentElement.scrollWidth };
 });

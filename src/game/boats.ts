@@ -1,6 +1,7 @@
 import { capAt, CARGO, CARGO_KINDS, POSTAL, RECIPES, storeLetsIn, storeLetsOut, type BoatState, type BoatStop, type BoatStopAction, type CargoKind, type DepotState, type Economy } from "../economy";
 import { isWater, type Landscape } from "../landscape";
-import type { Pose } from "../track";
+import type { Layout, Pose } from "../track";
+import { berthFor, hullFits, hullPoints, QUAY_FACE, QUAY_MID, SHIP_HULL, type Hull } from "./berth";
 import { depotPoint, QUAY } from "./harbours";
 import type { World } from "./world";
 import { addTo } from "../economy/goods";
@@ -70,7 +71,11 @@ export function mooring(world: Waters, depotId: number): (Point & { heading: num
   const d = world.economy.depot(depotId);
   const piece = d && world.layout.getPiece(d.pieceId);
   if (!d || !piece) return null;
-  const at = d.role === "harbour" ? harbourMoor(world.landscape, piece.pose) : { t: d.role === "boatyard" ? LANDING_MOOR.t - 60 : LANDING_MOOR.t, l: landingMoorL(world.landscape, piece.pose) };
+  if (d.role === "harbour") {
+    const m = harbourMoor(world.landscape, world.layout, piece.pose);
+    return { ...depotPoint(piece.pose, m.t, m.l), heading: m.heading };
+  }
+  const at = { t: d.role === "boatyard" ? LANDING_MOOR.t - 60 : LANDING_MOOR.t, l: landingMoorL(world.landscape, piece.pose) };
   return { ...depotPoint(piece.pose, at.t, at.l), heading: piece.pose.heading };
 }
 
@@ -492,6 +497,9 @@ export class Fleet {
     const both = stop.action === "both";
     const droppedHere = new Set<CargoKind>();
     const harbour = d.role === "harbour";
+    // (For its history: what it dropped and picked up here, and where each pickup is for.)
+    const logDrops = new Map<CargoKind, number>();
+    const logPicks = new Map<CargoKind, { n: number; to: number }>();
     if (stop.action !== "pick") {
       for (const k of BARGE_GOODS) {
         const have = b.load[k] ?? 0;
@@ -506,6 +514,7 @@ export class Fleet {
         b.load[k] = have - n;
         dropped += n;
         droppedHere.add(k);
+        logDrops.set(k, n);
         if (b.loadedAt[k] !== undefined && b.loadedAt[k] !== d.id) this.economy.boatDelivered += n;
         if (b.load[k] === 0) delete b.loadedAt[k];
       }
@@ -525,8 +534,10 @@ export class Fleet {
         addTo(b.load, k, n);
         b.loadedAt[k] = d.id;
         picked += n;
+        logPicks.set(k, { n, to: this.meantFor(b, stop, k) });
       }
     }
+    this.economy.history.boatServed(b.id, d.id, logDrops, logPicks);
     if (dropped + picked > 0) this.economy.acceptsChanged();
     return { dropped, picked };
   }
@@ -539,6 +550,19 @@ export class Fleet {
     const i = CARGO[k].index;
     if (this.economy.quayKeeps(d, k)) return d.piles[i];
     return Math.min(d.piles[i], this.economy.landed.get(d.id)?.[i] ?? 0);
+  }
+
+  /** The next stop after `at` round this boat's route that drops `k` and whose dock takes it in (its depot id), or −1. */
+  meantFor(b: BoatState, at: BoatStop, k: CargoKind): number {
+    const i = b.stops.indexOf(at);
+    const n = b.stops.length;
+    for (let j = 1; j < n; j++) {
+      const s = b.stops[(Math.max(0, i) + j) % n];
+      if (s === at || s.depotId === at.depotId || s.action === "pick") continue;
+      const d = this.economy.depot(s.depotId);
+      if (d && RECIPES[d.role].takes.includes(k) && (d.role !== "landing" || storeLetsIn(d, k))) return d.id;
+    }
+    return -1;
   }
 
   /** Does a stop on this boat's route other than `at` take `k` (it drops there, and its dock takes it in)? */
@@ -562,24 +586,77 @@ export function landingMoorL(land: Landscape, pose: Pose): number {
   return LANDING_MOOR.l;
 }
 
-/**
- * Where a tug ties up at a harbour (depot coordinates): just past either end of the quay, clear of the visiting boat
- * and the cargo ship at its middle (`QUAY`), on the first of these that's water; the quay itself if neither is (spec
- * 2026-11-30-seaport-control.md §2).
- */
-export const HARBOUR_TUG_MOOR = [
-  { t: QUAY.t + 170, l: QUAY.l },
-  { t: QUAY.t - 170, l: QUAY.l },
-] as const;
+/** A tug's hull (mm: the catalogue's `water-river-tug`), for where it ties up at a harbour. */
+export const TUG_HULL: Hull = { len: TUG_LENGTH, beam: 30 };
+/** Water kept between a tied-up tug and the cargo ship's hull, or its lane in and out (mm). */
+export const TUG_SHIP_GAP = 12;
+/** Along the quay from its middle: where a tug may tie up (mm), nearest the quay's ends first, then further out. */
+const TUG_SLIDES = [175, -175, 205, -205, 240, -240, 280, -280, 330, -330, 390, -390];
+/** Out from the quay's face to a tug's middle (mm), nearest first. */
+const TUG_OUT = [19, 27, 39, 55, 79, 110, 150];
 
-export function harbourMoor(land: Landscape, pose: Pose): { t: number; l: number } {
-  const g = land.grid;
-  for (const at of HARBOUR_TUG_MOOR) {
-    const p = depotPoint(pose, at.t, at.l);
-    const cell = g.cellAtWorld(p.x, p.z);
-    if (cell !== -1 && isWater(g.surface[cell])) return at;
+/** Is any point of a tug's hull at `c` within `gap` of a hull of `hull` lying at `at`, facing `heading`? */
+function hullsTouch(c: Point, cHeading: number, at: Point, heading: number, hull: Hull, gap: number): boolean {
+  const cos = Math.cos(heading);
+  const sin = Math.sin(heading);
+  const hl = hull.len / 2 + gap;
+  const hb = hull.beam / 2 + gap;
+  for (const p of hullPoints(c, cHeading, TUG_HULL)) {
+    const dx = p.x - at.x;
+    const dz = p.z - at.z;
+    if (Math.abs(dx * cos + dz * sin) <= hl && Math.abs(-dx * sin + dz * cos) <= hb) return true;
   }
-  return QUAY;
+  return false;
+}
+
+/** Where a tug ties up at a harbour: depot coordinates, and the way it lies. */
+export interface TugMoor {
+  t: number;
+  l: number;
+  heading: number;
+}
+
+/** By grid: each harbour pose's tug spot, with the land's revision and the pieces' version it was found for. */
+const tugMoors = new WeakMap<object, Map<string, TugMoor>>();
+
+/**
+ * Where a tug ties up at a harbour (spec 2026-11-30-seaport-control.md §2): alongside the quay's line, parallel to the
+ * track, on water and clear of track (`hullFits`), and clear of the cargo ship's berth (`berthFor`, the biggest boat that
+ * calls: the rowing boat ties up inside it), by `TUG_SHIP_GAP`. Spots clear of the ship's lane in and out too come
+ * first, so it never sails through a tug. Nearest the quay's ends first; the quay's own spot (`QUAY`) if none fits.
+ * Cached by the land's revision, the pieces' version and the pose (a boat's place is asked for on every frame drawn).
+ */
+export function harbourMoor(land: Landscape, layout: Layout | null, pose: Pose): TugMoor {
+  const key = `${land.grid.revision}|${layout?.piecesVersion ?? -1}|${pose.x},${pose.z},${pose.heading}`;
+  let byKey = tugMoors.get(land.grid);
+  if (!byKey) tugMoors.set(land.grid, (byKey = new Map()));
+  const had = byKey.get(key);
+  if (had) return had;
+  if (byKey.size > 64) byKey.clear();
+  const ship = berthFor(land, layout, pose, SHIP_HULL);
+  const lanes = ship ? [ship, ship.approach, ...(ship.depart ? [ship.depart] : [])] : [];
+  const clear = (c: Point, heading: number, withLanes: boolean) =>
+    !ship || !(withLanes ? lanes : [ship]).some((s) => hullsTouch(c, heading, s, ship.heading, SHIP_HULL, TUG_SHIP_GAP));
+  let found: TugMoor | null = null;
+  for (const withLanes of [true, false]) {
+    for (const out of TUG_OUT) {
+      for (const t of TUG_SLIDES) {
+        const l = QUAY_FACE + out;
+        const c = depotPoint(pose, QUAY_MID + t, l);
+        // (Bow toward the quay's middle: in from the river past its end, it ties up as it came.)
+        const heading = t > 0 ? pose.heading + Math.PI : pose.heading;
+        if (hullFits(land, layout, c, heading, TUG_HULL) && clear(c, heading, withLanes)) {
+          found = { t: QUAY_MID + t, l, heading };
+          break;
+        }
+      }
+      if (found) break;
+    }
+    if (found) break;
+  }
+  const m = found ?? { t: QUAY.t, l: QUAY.l, heading: pose.heading };
+  byKey.set(key, m);
+  return m;
 }
 
 /** Out from a landing's line (mm) where its jetty may meet the water. */
