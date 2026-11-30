@@ -766,6 +766,8 @@ if (sea) {
     ({ launchedAt, coins0, calling } = await p.evaluate((id) => ({ launchedAt: window.woodrail.simSeconds, coins0: window.woodrail.progress().coins, calling: window.woodrail.harbours.boatAt(id)?.phase }), sea.depot));
     check("…and it's the harbour's visit at once: its boat coming in, no wait", calling === "in", String(calling));
     // The toast says where it's off to, and what for.
+    // (After the Learned toast before it, if that's still up: up to 10 s.)
+    await p.waitForFunction(() => [...document.querySelectorAll(".toast")].some((t) => /Launched: a cargo ship/.test(t.textContent)), null, { timeout: 10000 }).catch(() => {});
     const launchToast = await toast();
     check("…the toast says it's off to the harbour, calling for goods, 24 loads at a town's full price", /Launched: a cargo ship! Off to .+: it calls at your harbours for goods, 24 loads at a town's full price/.test(launchToast), launchToast);
     // After its slide, the ship sails from the yard over the sea to the harbour (the harbour's boat: its visit).
@@ -836,7 +838,7 @@ if (sea) {
   const moored = await p.evaluate(async (piece) => {
     const w = window.woodrail;
     const { hullOnWater, hullClearOfTrack, SHIP_HULL } = await import("/src/game/berth.ts");
-    const boat = w.boats.group.children[0];
+    const boat = w.boats.group.children.find((c) => c.visible);
     if (!boat || w.boats.sailing.length > 0) return null;
     const at = { x: boat.position.x, z: boat.position.z };
     const heading = -boat.rotation.y;
@@ -850,7 +852,7 @@ if (sea) {
       const w = window.woodrail;
       const { hullPoints, SHIP_HULL } = await import("/src/game/berth.ts");
       const site = w.depotView.sites.find((x) => x.depot.pieceId === piece);
-      const boat = w.boats.group.children[0];
+      const boat = w.boats.group.children.find((c) => c.visible);
       if (!site?.blade || !boat || w.boats.sailing.length > 0) return null;
       const pose = w.layout.getPiece(piece).pose;
       const yaw = site.blade.userData.jibYaw;
