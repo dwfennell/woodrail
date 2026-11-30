@@ -67,6 +67,8 @@ function worldAtMaxima(): { world: World; progress: Progress } {
   for (const d of e.allDepots()) {
     // Dock sheds, bought one at a time on a harbour's card (main.ts) to `MAX_SHEDS`.
     if (d.role === "harbour") while (d.sheds < MAX_SHEDS) d.sheds++;
+    // Every good a harbour can keep on its quay kept (its card's Keep toggles, `setQuayKeep`).
+    if (d.role === "harbour") for (const k of CARGO_KINDS) e.setQuayKeep(d.id, k, true);
     // Every pile to the most it holds (harness shortcut: the cap is the game's own; filling by trains isn't tested).
     for (const k of pilesOf(d.role)) d.piles[CARGO[k].index] = capAt(d);
     if (d.role === "workshop") for (const k of CARGO_KINDS) e.setKeep(d.id, k, Number.MAX_SAFE_INTEGER);

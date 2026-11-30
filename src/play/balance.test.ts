@@ -1737,6 +1737,12 @@ describe.skipIf(RUN || !GOALS_LONG)("the long goals play-through (GOALS_LONG=1)"
     expect(w.economy.lines.get(P.lineId)?.stops.map((x) => x.depotId), "the harbour a stop on the line").toContain(w.economy.depotAtPiece(P.harbour)!.id);
     expect(P.harbourStone, "stone the workshop had from trains when the harbour was paid for").toBeGreaterThanOrEqual(P.firsts["harbour restored"] !== undefined ? restorePrice("harbour").goods.stone ?? 0 : (ruleOf(pieceThing("depot-harbour"))!.cost.stone ?? 0));
     expect(P.p.boatTook.loads, "goods a boat took off the harbour's quay").toBeGreaterThan(0);
+    // The harbour's export income (spec 2026-11-30-seaport-control.md §4): coins its boats paid an hour from the first
+    // boat, within the late band's top on its own (this player keeps nothing on the quay: everything is exported).
+    const hours = (GOALS_LONG_MINUTES - P.p.boatFirst) / 60;
+    const perHour = hours > 0 ? P.p.boatTook.coins / hours : 0;
+    console.log(`HARBOUR first boat ${P.p.boatFirst} min, ${P.p.boatTook.loads} loads for ${P.p.boatTook.coins} coins: ${Math.round(perHour)}/h (late band ${LATE_BAND[0]}-${LATE_BAND[1]}/h)`);
+    expect(perHour, "the harbour's export coins an hour, at most the late band's top").toBeLessThanOrEqual(LATE_BAND[1]);
   }, 600_000);
 });
 
