@@ -7,7 +7,7 @@ import { WONDERS } from "../game/wonders";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildStarterWorld, INDUSTRY_ROLE, syncIndustries, type World } from "../game/world";
 import { appendPiece, connectorRef, type PieceTypeId } from "../track";
-import { capAt, CARGO, CARGO_KINDS, loungeCap, MAX_SHEDS, pilesOf, RECIPES, type CargoKind } from "../economy";
+import { capAt, CARGO, CARGO_KINDS, isStore, loungeCap, MAX_SHEDS, pilesOf, RECIPES, type CargoKind } from "../economy";
 import { MAX_ENGINE_NAME } from "../sim";
 import { applyCranes } from "../game/upgrades";
 import { Progress } from "../game/progress";
@@ -68,6 +68,8 @@ function worldAtMaxima(): { world: World; progress: Progress } {
     // Every pile to the most it holds (harness shortcut: the cap is the game's own; filling by trains isn't tested).
     for (const k of pilesOf(d.role)) d.piles[CARGO[k].index] = capAt(d);
     if (d.role === "workshop") for (const k of CARGO_KINDS) e.setKeep(d.id, k, Number.MAX_SAFE_INTEGER);
+    // A store's stock levels, every good, each to the most its card's + reaches (`setStock` holds it to the cap).
+    if (isStore(d.role)) for (const k of CARGO_KINDS) e.setStock(d.id, k, Number.MAX_SAFE_INTEGER);
     if (d.role === "town") d.waiting = waitingCap(progress);
     if (d.role === "airport") d.waiting = VISITORS_CAP;
     d.flyers = loungeCap(d);
@@ -176,6 +178,7 @@ describe("a Game world at the game's maxima", () => {
     const wh = e.allDepots().find((d) => d.role === "warehouse")!;
     expect(capAt(wh)).toBeGreaterThan(40);
     expect(Math.max(...wh.piles)).toBe(capAt(wh));
+    expect(Math.max(...wh.stock)).toBe(capAt(wh));
     expect(capAt(e.allDepots().find((d) => d.role === "harbour")!)).toBeGreaterThan(RECIPES.harbour.cap ?? 12);
     expect(e.wagonCapacity).toBeGreaterThan(3);
     expect(e.boats.size).toBe(MAX_BOATS);

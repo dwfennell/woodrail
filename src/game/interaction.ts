@@ -2648,6 +2648,9 @@ export class Interaction {
   unlistStore(kind: CargoKind): void {
     this.trainHand.unlistStore(kind);
   }
+  stepStoreStock(kind: CargoKind, step: -1 | 1): void {
+    this.trainHand.stepStoreStock(kind, step);
+  }
   toggleDepotWaitFull(): void {
     this.trainHand.toggleDepotWaitFull();
   }
