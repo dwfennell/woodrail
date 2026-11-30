@@ -63,6 +63,11 @@ for (const mapName of MAPS)
     const touch = (type, x, y, t) => cdp.send("Input.dispatchTouchEvent", { type, timestamp: t, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
 
     // ---- open the map --------------------------------------------------------------------------------------------
+    if (mapName === "user" && !existsSync(USER_MAP)) {
+      console.log(`no user map at ${USER_MAP} (it's on the report's branch): pass --user-map <file>`);
+      await ctx.close();
+      continue;
+    }
     if (mapName === "user") await p.goto(`${PAGE}?dev#load=${readFileSync(USER_MAP, "utf8").trim()}`);
     else await p.goto(PAGE);
     // (A map in the link resumes straight into it: no title.)
