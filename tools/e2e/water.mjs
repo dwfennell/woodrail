@@ -709,6 +709,7 @@ if (sea) {
   let build = null;
   let launchedAt = null;
   let coins0 = null;
+  let launchToast = null;
   if (Y) {
     const yq = { x: Y.pose.x + Math.cos(Y.pose.heading) * 108 - Math.sin(Y.pose.heading) * 50, z: Y.pose.z + Math.sin(Y.pose.heading) * 108 + Math.cos(Y.pose.heading) * 50 };
     build = async (what, goods) => {
@@ -766,10 +767,10 @@ if (sea) {
     ({ launchedAt, coins0, calling } = await p.evaluate((id) => ({ launchedAt: window.woodrail.simSeconds, coins0: window.woodrail.progress().coins, calling: window.woodrail.harbours.boatAt(id)?.phase }), sea.depot));
     check("…and it's the harbour's visit at once: its boat coming in, no wait", calling === "in", String(calling));
     // The toast says where it's off to, and what for.
-    // (After the Learned toast before it, if that's still up: up to 10 s.)
-    await p.waitForFunction(() => [...document.querySelectorAll(".toast")].some((t) => /Launched: a cargo ship/.test(t.textContent)), null, { timeout: 10000 }).catch(() => {});
-    const launchToast = await toast();
-    check("…the toast says it's off to the harbour, calling for goods, 24 loads at a town's full price", /Launched: a cargo ship! Off to .+: it calls at your harbours for goods, 24 loads at a town's full price/.test(launchToast), launchToast);
+    // (Shown after the Learned toast before it, if that's still up: watched for from now, checked once the ship's in.)
+    launchToast = p
+      .waitForFunction(() => [...document.querySelectorAll(".toast")].map((t) => t.textContent).find((t) => /Launched: a cargo ship/.test(t)) ?? null, null, { timeout: 30000, polling: 200 })
+      .then((h) => h.jsonValue(), () => toast());
     // After its slide, the ship sails from the yard over the sea to the harbour (the harbour's boat: its visit).
     await p.evaluate(() => window.woodrail.hud.hideCards());
     await look({ x: (yq.x + sea.quay.x) / 2, z: (yq.z + sea.quay.z) / 2 }, 3200);
@@ -804,7 +805,7 @@ if (sea) {
       const v = window.woodrail.yardsView;
       return v.sailingOff;
     }, Y.depot);
-    await p.waitForTimeout(3000);
+    await p.waitForTimeout(1500);
     const b2 = await hull();
     const wet = b2 && (await p.evaluate(async (q) => {
       const { wetAt } = await import("/src/game/yards.ts");
@@ -874,6 +875,10 @@ if (sea) {
     20,
   );
   check("…the derrick swings its hook over the ship's hold", !!swung, JSON.stringify(swung));
+  if (launchToast) {
+    const said = await launchToast;
+    check("…the launch toast said it's off to the harbour, calling for goods, 24 loads at a town's full price", /Launched: a cargo ship! Off to .+: it calls at your harbours for goods, 24 loads at a town's full price/.test(said ?? ""), String(said));
+  }
   // (The 6 loads the ship left on the quay taken away, as a train would: the ferry's sum below counts only its own.)
   await p.evaluate(async (id) => {
     const { CARGO } = await import("/src/economy/cargo.ts");
