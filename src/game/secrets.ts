@@ -103,6 +103,17 @@ export function secretOfStop(world: Pick<World, "layout" | "landscape">, d: Pick
   return (world.landscape.secrets ?? []).find((s) => s.kind === kind && Math.hypot(s.piece.x - p.pose.x, s.piece.z - p.pose.z) < 0.5);
 }
 
+/** A found site's halt piece (the kit the game laid on it), or −1: not found yet, or its halt taken up. */
+export function haltOfSite(world: Pick<World, "layout">, site: SecretSite): number {
+  if (!site.found) return -1;
+  const type = secretKitOf(site.kind);
+  for (const id of world.layout.pieceIds()) {
+    const p = world.layout.getPiece(id);
+    if (p && p.type === type && Math.hypot(site.piece.x - p.pose.x, site.piece.z - p.pose.z) < 0.5) return id;
+  }
+  return -1;
+}
+
 /** The secret site a halt piece is (by its id), or undefined. */
 export function secretOfPiece(world: Pick<World, "layout" | "landscape">, pieceId: number): SecretSite | undefined {
   return secretOfStop(world, { pieceId });
