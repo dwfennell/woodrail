@@ -272,7 +272,11 @@ describe("a Game world at the game's maxima", () => {
     const p = learnedAll();
     p.coins = 2 ** 50;
     p.counts.set("exported", 1e12);
+    // (Every place a city ★★★★★, the most a sign shows, on a map with many places.)
+    for (let id = 0; id < 64; id++) p.reached(id, 9);
     const back = Progress.fromJSON(JSON.parse(JSON.stringify(p.toJSON())));
+    expect([...back.townLevels]).toEqual([...p.townLevels]);
+    expect(back.placesAt(9)).toBe(64);
     expect(back.coins).toBe(2 ** 50);
     expect(back.counts.get("exported")).toBe(1e12);
     expect([...back.learned].sort()).toEqual([...p.learned].sort());

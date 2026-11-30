@@ -138,9 +138,13 @@ describe("the blueprint catalogue", () => {
     expect(describePrice({ planks: 16, coins: 40 })).toBe("16 planks + 40 coins");
     expect(describePrice({ coins: 60, goods: { iron: 10 } })).toBe("10 iron + 60 coins");
     expect(describeNeed({ kind: "count", stat: "loadsMoved", n: 200 })).toBe("200 loads moved");
-    expect(describeNeed({ kind: "level", level: 4, towns: 3 })).toBe("3 cities ★");
+    // (At a size, as a place's card names it: "a town" read as any place, "2 towns" as two places of any size.)
+    expect(describeNeed({ kind: "level", level: 4, towns: 3 })).toBe("3 places at City ★ size");
+    expect(describeNeed({ kind: "level", level: 2 })).toBe("a place at Town size");
+    expect(needTag({ kind: "level", level: 3 })).toBe("🏙️ City size");
+    expect(needTag({ kind: "level", level: 2, towns: 2 })).toBe("🏙️ 2 at Town size");
     // A locked card's tag in the web, short (QA 2026-11-05 #5).
-    expect(needTag({ kind: "level", level: 3 })).toBe("🏙️ A city");
+    expect(needTag({ kind: "level", level: 3 })).toBe("🏙️ City size");
     expect(needTag({ kind: "delivered", good: "furniture", n: 30 })).toBe("📦 30 furniture");
     expect(needTag({ kind: "count", stat: "loadsMoved", n: 200 })).toBe("200 loads moved");
   });
