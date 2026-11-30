@@ -41,8 +41,8 @@ export interface Aim {
 export const SIGNAL_SNAP_PX = { touch: 44, mouse: 30 } as const;
 /** How near a placed signal's post (screen px) a tap or click picks it: a 44 px target by mouse, more on touch, whatever the zoom. */
 export const SIGNAL_PICK_PX = { touch: 28, mouse: 22 } as const;
-/** This near (px), on the model itself, a signal wins over a prop or a lever under the pointer too (not a train). */
-export const SIGNAL_ON_PX = 10;
+/** This near (px) a signal wins over a prop, a yard's goods or a lever under the pointer too (not a train). */
+export const SIGNAL_ON_PX = 16;
 /** A refused signal looks this far (screen px) for somewhere that takes it, to point at (a piece or so away zoomed out). */
 const SPOT_REACH_PX = 240;
 /** A one-way signal in the hand turns to face a stroke along the track this long on screen (px), mostly along it. */

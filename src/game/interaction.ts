@@ -4759,11 +4759,11 @@ export class Interaction {
       const place = this.placeNear(x, y, touch ? PLACE_SLACK_PX : PLACE_SLACK_PX / 2);
       if (place !== -1) return { kind: "piece", pieceId: place };
     }
-    // A signal's post, within a fingertip of it over the track or the ground; right on it, over a prop or a lever too
+    // A signal's post, within a fingertip of it over the track, a road or the ground; nearer, over a prop or a lever too
     // (a train still wins: the user, "selecting them is also very difficult").
     if (!this.onPickPlace && this.game.layout.signalCount > 0 && exact?.kind !== "car") {
       const mark = this.signals.markNear(x, y, touch);
-      if (mark.id !== -1 && (!exact || exact.kind === "piece" || mark.d <= SIGNAL_ON_PX)) return { kind: "signal", markId: mark.id };
+      if (mark.id !== -1 && (!exact || exact.kind === "piece" || exact.kind === "road" || mark.d <= SIGNAL_ON_PX)) return { kind: "signal", markId: mark.id };
     }
     if (!touch) return this.deckOverTrain(exact, exact);
     const under: TapUnder = exact ? (exact.kind === "depot" && exact.footprint ? "station" : (exact.kind as TapUnder)) : null;
