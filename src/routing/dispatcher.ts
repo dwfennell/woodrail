@@ -170,6 +170,19 @@ function wayAt(w: DTrain, placedK: DTrain, now: DTrain): DTrain {
 /** Its move blocked outright (no first move at all): detours searched after `DETOUR_SOON_S`, not `REROUTE_AFTER_S` (DETOUR_SOON=1, measuring; off: in any form it cost rowan-2 −46, wren −18, clover −81). */
 export const DETOUR_SOON = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DETOUR_SOON === "1" };
 const DETOUR_SOON_S = 2;
+/**
+ * Two held trains, the stretch just them, each standing with its move blocked outright by the other (each one's
+ * `waitsOn` the other): a knot
+ * nothing on the track will undo, so detours are searched after `DETOUR_SOON_S`, not `REROUTE_AFTER_S` (stall detection
+ * says a stuck pair at about 5 s). branch 2×one/2×own opposed stops:far: a train turned in the branch, booked out by the
+ * wye's near leg where the other stands waiting to come in; its way out by the far leg is free. On (DETOUR_KNOT=0: off).
+ */
+export const DETOUR_KNOT = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DETOUR_KNOT !== "0" };
+/**
+ * …in a stretch of any size, not only the two of them (DETOUR_KNOT_ANY=1, measuring: complex-1 +7, complex-2 +26,
+ * complex-3 +10 stops, own-10 a break fewer; rowan-2 −56 (jams 10 → 17.7), wren −31, 3 seeds).
+ */
+const KNOT_ANY = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DETOUR_KNOT_ANY === "1";
 /** Short of all delivering, searched again with the others' holds free where they stand (`takenHere`): on (TAKEN_POS=0: off). */
 export const TAKEN_POS = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).TAKEN_POS !== "0" };
 /**
@@ -1155,7 +1168,7 @@ export class Dispatcher {
     if (r.first[0] >= 0 && r.first[0] >= r.plain) to = r.firstTo[0];
     // (At most every `DETOUR_EVERY_S` a train: a stuck one asks again every `RETRY_TICKS`, and the detour search is the
     // costliest part of a decision (rowan-1's p98).)
-    else if (r.plain < r.of && h.stood >= 0 && this.host.sim.ticks - h.stood >= (DETOUR_SOON.on && r.first[0] < 0 && r.plain === 0 ? DETOUR_SOON_S : REROUTE_AFTER_S) * 120 && r.states < DISPATCH_STATES && this.host.sim.ticks - (h.detourAt ?? -Infinity) >= DETOUR_EVERY_S * 120) {
+    else if (r.plain < r.of && h.stood >= 0 && this.host.sim.ticks - h.stood >= ((DETOUR_SOON.on && r.first[0] < 0 && r.plain === 0) || (DETOUR_KNOT.on && r.first[0] < 0 && (KNOT_ANY || members.length === 2) && this.knotted(engine, h)) ? DETOUR_SOON_S : REROUTE_AFTER_S) * 120 && r.states < DISPATCH_STATES && this.host.sim.ticks - (h.detourAt ?? -Infinity) >= DETOUR_EVERY_S * 120) {
       h.detourAt = this.host.sim.ticks;
       // (Stuck: with detours.)
       const dt = withDetours(this.host.layout, snaps, placed, members);
@@ -2533,6 +2546,13 @@ export class Dispatcher {
   }
 
   /** The train a held train waits for to clear a single line (its card), or −1. */
+  /** `DETOUR_KNOT`: it and the train it waits on each stand held where they are, waiting on the other. */
+  private knotted(engine: number, h: Hold): boolean {
+    if (h.waitsOn < 0 || h.end !== h.t.at) return false;
+    const o = this.holdsBy.get(h.waitsOn);
+    return !!o && o.waitsOn === engine && o.stood >= 0 && o.end === o.t.at;
+  }
+
   singleLineWait(engine: number): number {
     const h = this.holdsBy.get(engine);
     return h && h.end === h.t.at ? (h.singleWait ?? -1) : -1;

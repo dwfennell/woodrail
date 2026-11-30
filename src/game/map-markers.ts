@@ -11,7 +11,7 @@ import { SITE_NAMES, siteBlueprint } from "./map-sites";
 export interface MapMarker {
   /** Unique within a map: "town:3", "depot:1", "site:7" (an industry the player put down), "ruin:2" / "ruin-around:…". */
   key: string;
-  kind: "town" | "ruin" | Exclude<DepotRole, "town">;
+  kind: "town" | "halt" | "ruin" | Exclude<DepotRole, "town">;
   /** A ruin's: its icon by role, shown alone in a small round badge (no label). */
   icon?: string;
   /** A ruin's: its blueprint isn't learned yet (a lock on its badge). */
@@ -67,6 +67,15 @@ export function mapMarkers(world: World, statusOf: (townId: number) => TownStatu
     // (A school's goods go into its research: it has no piles to list. A workshop's stone only while it holds some.)
     const stock = (d.role === "school" ? [] : pilesOf(d.role).filter((k) => !RECIPES[d.role].owed?.includes(k) || d.piles[CARGO[k].index] > 0)).map((k) => `${GOODS_ICON[k]} ${CARGO[k].label} ${d.piles[CARGO[k].index]}`).join(" · ");
     out.push({ key: `site:${d.id}`, kind: d.role, x: piece.pose.x, z: piece.pose.z, title, detail: stock, glyph: depotGlyph(d.role) });
+  }
+  // Extra stops (Game mode's halts): each by its own name, the town it serves under it.
+  for (const d of world.economy.allDepots()) {
+    if (d.role !== "town" || d.name === undefined || world.economy.stationPieces.has(d.pieceId)) continue;
+    const piece = world.layout.getPiece(d.pieceId);
+    if (!piece) continue;
+    const town = world.landscape.towns.find((t) => t.id === d.townId);
+    const { x, z } = piece.pose;
+    out.push({ key: `halt:${d.id}`, kind: "halt", x: x + 108 * Math.cos(piece.pose.heading), z: z + 108 * Math.sin(piece.pose.heading), title: d.name, detail: town ? `A stop of ${town.name}` : "" });
   }
   return out;
 }

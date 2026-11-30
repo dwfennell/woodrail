@@ -295,6 +295,9 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .piece-card .reach-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; text-align: left; }
 .piece-card .reach-call { flex: 0 0 auto; min-height: 44px; }
 .piece-card .reach-list .card-hint { margin-top: 0; text-align: left; }
+.piece-card .halt-row { flex-direction: column; align-items: center; gap: 6px; width: 340px; max-width: 100%; }
+.piece-card .halt-row .card-hint { margin-top: 0; }
+.piece-card .halt-row .halt-town { height: auto; min-height: 44px; padding: 6px 14px; white-space: normal; }
 .land-text { font-size: 14px; font-weight: 700; color: #7a5532; text-align: center; max-width: 320px; }
 /* A wonder's card (src/ui/wonder-card.ts): its ticket drawn as a grand project's is, its needs or its stages. */
 .wonder-card { gap: 8px; width: min(380px, calc(100vw - 32px)); max-height: calc(100dvh - 300px); overflow-y: auto; overscroll-behavior: contain; }
@@ -1178,7 +1181,9 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .map-marker.kind-forest .map-dot { background: #3f8f4a; border-radius: 4px; }
 .map-marker.kind-sawmill .map-dot { background: #d8961f; border-radius: 4px; }
 /* An industry the player put down (a workshop): a square, in its own colour. */
-.map-marker:not(.kind-town):not(.kind-forest):not(.kind-sawmill) .map-dot { background: #7a5ab8; border-radius: 4px; }
+.map-marker:not(.kind-town):not(.kind-halt):not(.kind-forest):not(.kind-sawmill) .map-dot { background: #7a5ab8; border-radius: 4px; }
+/* An extra stop (a halt): a smaller dot in its town's red. */
+.map-marker.kind-halt .map-dot { width: 11px; height: 11px; margin: 2px; }
 /* An old industry's ruin: its icon in a small round badge of weathered grey (no label), a lock while it's locked. Its
    box is 28 px centred on the ruin (the label's margin), its tap area a little larger, under the labels (a tap at
    their edge is theirs). */
@@ -1966,7 +1971,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .harbour-buy { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 /* (A good a row: what and its price, then − its count + in 44 px buttons, the count in a fixed column so the + doesn't
    move as it grows: a finger tapping + again finds it where it was.) */
-.harbour-order-row { flex-basis: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 44px 36px 44px; align-items: center; column-gap: 6px; min-height: 48px; padding: 2px 4px 2px 12px; box-sizing: border-box; background: var(--maple); border-radius: 8px; box-shadow: var(--tile-face), var(--tile-drop); }
+.harbour-order-row { flex-basis: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 44px 30px 44px 58px; align-items: center; column-gap: 5px; min-height: 48px; padding: 2px 4px 2px 12px; box-sizing: border-box; background: var(--maple); border-radius: 8px; box-shadow: var(--tile-face), var(--tile-drop); }
 .harbour-order-good { min-width: 0; font-size: 15px; font-weight: 800; color: var(--wood-ink); overflow-wrap: anywhere; }
 .harbour-order-price { display: block; font-size: 12.5px; font-weight: 700; color: var(--wood-ink-soft); }
 .harbour-order-row .chip { width: 44px; height: 44px; min-width: 0; padding: 0; font-size: 22px; font-weight: 900; justify-content: center; }
@@ -1987,6 +1992,13 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .depot-power .power-meter .wind { background: #7fb7e0; }
 .depot-power .chip { align-self: center; }
 .harbour-buy-line { flex-basis: 100%; font-size: 13px; font-weight: 700; color: #6a5340; }
+/* A harbour's card: each good's Export switch, last in its row (pill only: the column's head says Export); its quay count
+   under its name; the columns' heads over the rows (spec 2026-11-30-seaport-control.md). */
+.harbour-order-heads { flex-basis: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 128px 58px; column-gap: 5px; padding: 0 4px 0 12px; box-sizing: border-box; font-size: 12px; font-weight: 800; color: var(--wood-ink-soft); text-align: center; }
+.harbour-order-row .harbour-order-none { grid-column: span 3; }
+.harbour-order-row .chip.quay-export { width: 58px; padding: 0 9px; justify-content: center; }
+.harbour-quay-n { display: block; font-size: 12.5px; font-weight: 800; color: var(--wood-ink); }
+.harbour-quay-n:empty { display: none; }
 .coin-dot { display: inline-block; width: 13px; height: 13px; margin-left: 4px; vertical-align: -2px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #ffe08a, #e2a12b 70%); box-shadow: inset 0 0 0 1.5px #c98a1c; }
 
 /* Lines: on a train's card, its line's trains, Leave, and (on no line) the lines it could run. */

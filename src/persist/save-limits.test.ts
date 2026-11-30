@@ -10,6 +10,7 @@
  * - a count the game never caps (trains, cars, pieces, towns, coins, deliveries, the clock…) has a bound at all.
  * The round trip at those maxima, built through the game's own rules, is in save-maxima.test.ts.
  */
+import { HALT_NAME_MAX } from "../game/halt-names";
 import { WONDERS, TREATS } from "../game/wonders";
 import { describe, expect, it } from "vitest";
 import { capAt, CARGO_KINDS, CARGO_SLOTS, LIFT_STACK, loungeCap, MAX_SHEDS, MAX_WAGON_CAPACITY, RECIPES, WAGON_CAPACITY, type DepotRole, type DepotState } from "../economy";
@@ -102,6 +103,7 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.landscape.secrets[].order.want": { reach: () => 12, why: "a month's order: 8 to 12 (`orderOf`)" },
   "save.landscape.secrets[].order.got": { reach: () => 12, why: "an order's treats in, never past its want (`wonderLacks`)" },
   "save.landscape.towns[].name": { reach: () => longest(TOWN_NAMES) + Math.max(longest(TOWN_NAME_PREFIXES) + 1, 1 + NUMBERED), why: "a town's name, prefixed or numbered when taken (`freeName`)" },
+  "save.depots[].name": { reach: () => Math.min(HALT_NAME_MAX, longest(TOWN_NAMES) + Math.max(longest(TOWN_NAME_PREFIXES) + 1, 1 + NUMBERED) + " Observatory".length + 1 + NUMBERED), why: "a halt's name: its town's, a kind word, a number when taken (`nameHalt`, cut to `HALT_NAME_MAX`)" },
   "save.landscape.towns[].buildings[].roof": { reach: () => 3, why: "a building's roof colour: `Math.floor(random() * 4)` (generate.ts, surroundings.ts)" },
   // Track.
   "save.switches[][1]": { reach: () => most(PIECE_TYPES.flatMap((t) => [false, true].map((f) => getPieceDef(t, f).connectors.length))) - 1, why: "a connector's index" },
@@ -128,6 +130,7 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.depots[].piles[]": { reach: () => most(ROLES.map(fullest)), why: "the fullest pile: `capAt`, stacked by Lift and load, with all of a harbour's sheds" },
   "save.depots[].keeps{}": { reach: () => most(ROLES.map(fullest)), why: "a workshop's keep, cut to its cap (`setKeep`)" },
   "save.depots[].stock{}": { reach: () => most(ROLES.map(fullest)), why: "a store's stock level, cut to its cap (`setStock`)" },
+  "save.depots[].quayKeep": { reach: () => RECIPES.harbour.takes.length, why: "a harbour keeps any good its quay takes (`setQuayKeep`)" },
   "save.depots[].landed": { reach: () => CARGO_SLOTS, why: "a pile per cargo slot" },
   "save.depots[].landed[]": { reach: () => most(ROLES.map(fullest)), why: "landed goods are on a pile (no more than it holds)" },
   "save.depots[].vanYard{}": { reach: () => VAN_YARD, why: "a station's van yard (`VAN_YARD` in all)" },

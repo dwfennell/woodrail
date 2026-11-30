@@ -496,11 +496,27 @@ export interface DepotState {
    */
   readonly keeps: (number | null)[];
   /**
+   * A halt's own name (Game mode's extra stops: "Rookhurst West", src/game/halt-names.ts), given as it's first a stop
+   * and saved, so it's the same after a reload; unset for anything else (a town's station is its town's name).
+   */
+  name?: string;
+  /**
+   * A halt whose town the player chose on its card (one of the towns nearly as near: `haltChoices`): kept while that
+   * town is still one of them, not set back to the nearest. Saved.
+   */
+  picked?: boolean;
+  /**
    * A store's stock levels (Keep stocked, set on its card), by cargo index: how many of each good it asks routed trains
    * to bring and keep there (0: none, as before). Below it, it's a place that wants the good; anything over it is free for
    * any train to carry on (spec 2026-11-30-stock-levels.md). Set with `Economy.setStock`; every other depot keeps 0s.
    */
   readonly stock: Int32Array;
+  /**
+   * A harbour's goods marked Keep on its card, as a cargo bitmask (spec 2026-11-30-seaport-control.md): its visiting
+   * boats don't take them (`loadBoat`), so they stay on the quay for trains and tugs. 0, everything exported (every other
+   * depot keeps 0). Set with `Economy.setQuayKeep`.
+   */
+  quayKeep: number;
 }
 
 /**
@@ -1195,7 +1211,7 @@ export class Economy {
   addDepot(role: DepotRole, pieceId: number, townId = -1, craneAt?: number): DepotState {
     const p = this.layout.getPiece(pieceId);
     const len = p ? pathLength(getPieceDef(p.type, p.flipped).paths[0].geom) : 216;
-    const d: DepotState = { id: this.depots.length, pieceId, role, townId, auto: true, waitFull: false, takesAll: false, piles: new Int32Array(CARGO_SLOTS), timer: 0, rate: 1, powerAsk: 0, craneAt: craneAt ?? len / 2, waiting: 0, wants: [], flyers: 0, sheds: 0, modes: Array.from({ length: CARGO_SLOTS }, () => null), others: "both", keeps: Array.from({ length: CARGO_SLOTS }, () => null), stock: new Int32Array(CARGO_SLOTS) };
+    const d: DepotState = { id: this.depots.length, pieceId, role, townId, auto: true, waitFull: false, takesAll: false, piles: new Int32Array(CARGO_SLOTS), timer: 0, rate: 1, powerAsk: 0, craneAt: craneAt ?? len / 2, waiting: 0, wants: [], flyers: 0, sheds: 0, modes: Array.from({ length: CARGO_SLOTS }, () => null), others: "both", keeps: Array.from({ length: CARGO_SLOTS }, () => null), stock: new Int32Array(CARGO_SLOTS), quayKeep: 0 };
     if (role === "warehouse" && this.liftLoad) d.stack = LIFT_STACK;
     // An endless heap is full from the start.
     if (RECIPES[role].endless) for (const k of RECIPES[role].gives) d.piles[CARGO[k].index] = capAt(d);
@@ -2016,6 +2032,35 @@ export class Economy {
     d.stock[i] = level;
     this.stopsStamp++;
     this.wantsStamp++;
+  }
+
+  /**
+   * Keep `kind` on a harbour's quay (`keep`: its boats leave it, for trains and tugs) or export it again (spec
+   * 2026-11-30-seaport-control.md). Harbours only; a good no boat takes (the post) can't be kept.
+   */
+  setQuayKeep(depotId: number, kind: CargoKind, keep: boolean): void {
+    const d = this.depots[depotId];
+    if (d?.role !== "harbour" || !RECIPES.harbour.takes.includes(kind)) return;
+    const bit = 1 << CARGO[kind].index;
+    d.quayKeep = keep ? d.quayKeep | bit : d.quayKeep & ~bit;
+  }
+
+  /** Is `kind` kept on this harbour's quay (its boats leave it)? */
+  quayKeeps(d: DepotState, kind: CargoKind): boolean {
+    return (d.quayKeep & (1 << CARGO[kind].index)) !== 0;
+  }
+
+  /**
+   * Take up to `n` landed units of `kind` off a depot's landed count (a tug carried them away, as a car's `loadOne`
+   * does); how many were landed there to take.
+   */
+  takeLanded(d: DepotState, kind: CargoKind, n = 1): number {
+    const l = this.landed.get(d.id);
+    const i = CARGO[kind].index;
+    if (!l || l[i] <= 0) return 0;
+    const took = Math.min(n, l[i]);
+    l[i] -= took;
+    return took;
   }
 
   /** How many more of `kind` store `d` asks for to reach its stock level (0: at or over it, none set, or it doesn't let it in). */

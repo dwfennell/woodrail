@@ -70,7 +70,7 @@ export class TrainView {
   liveryOf: (carId: number) => { id: string; body: string; trim: string; stripes?: readonly string[] } | null = () => null;
   /** Each engine's name, painted on its plates (see `Sim.nameOf`). */
   nameOf: (carId: number) => string = () => "";
-  private readonly plates = new NamePlates();
+  readonly plates = new NamePlates();
   readonly group = new Group();
   private readonly cars = new Map<number, CarEntry>();
 

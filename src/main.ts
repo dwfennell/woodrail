@@ -99,6 +99,7 @@ import { sparkView } from "./game/spark-text";
 import { radioRiders, radioTowns } from "./game/radio";
 import { CARGO, CARGO_KINDS, CARRIES, COIN_ICON } from "./economy/cargo";
 import { BOAT_SAIL, BUY_LOT, buyPrice, goodsForSale, HarbourTrade, importCap, lighthouseNear, SHED_PRICE, shipCalls } from "./game/harbours";
+import { exportToggle, harbourGoods, loadPays, onQuayText, quayCounts } from "./ui/harbour-quay";
 import { CRANE_TICKS, WAGON_CAPACITY } from "./economy/constants";
 import { BRANCHES, COLLEGE_SCHOOL_ID, describeNeed as describeNeedWords, needTag, RENAMED, SCHOOL_NEED, UNIVERSITY_SCHOOL_ID, type Need } from "./game/blueprints";
 import { attachPassengers, detachPassengers, peopleArrive, waitingCap } from "./game/passengers";
@@ -1155,6 +1156,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     audio.tap();
   }
   interaction.onRuinTap = openRuin;
+  // A halt's town chosen on its card: it's named afresh, so its board is painted again (lines, markers and toasts read
+  // the name as they're drawn: `placeName`).
+  interaction.onHaltRenamed = () => game.syncHaltBoards();
   // Game mode's yard machines: a placed machine's card says the yard and goods it speeds, or why none.
   interaction.pieceNote = (id) => (mode === "game" ? machineNote(game.world, id) : null);
 
@@ -2765,6 +2769,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     else if (game.depotView.syncStations(game.economy, game.layout)) game.invalidate();
     // A depot given another track (or back, by undo): only its crane drawn again, spanning them all.
     if (game.depotView.syncTracks(game.economy, game.layout)) game.invalidate();
+    // Halts named as they became stops (or named afresh for another town): their boards.
+    game.syncHaltBoards();
     industryKey = key;
     // Industries work as fast as what's around them allows: recounted when they move or the land changes.
     // (Props too: trees planted from Nature count for a harvester.)
@@ -4260,27 +4266,60 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
    * A harbour's standing order (2026-11-30, "the import system is quite finnicky"): a row a good it can bring, − and +
    * a lot at a time (44 px), what every boat brings and costs, and what the last one brought or why it didn't.
    */
-  function harbourOrder(id: number, forSale: CargoKind[], ordered: Bag, cap: number, last: ReturnType<HarbourTrade["lastDelivery"]>): HTMLElement {
+  /** What a harbour card's rows show of its quay (spec 2026-11-30-seaport-control.md §1). */
+  interface HarbourQuay {
+    on: (k: CargoKind) => number;
+    kept: (k: CargoKind) => boolean;
+    pays: (k: CargoKind) => number;
+  }
+
+  /**
+   * A harbour's goods, one row each (`goods`): its name, what's on the quay, the price; import − count + for goods its
+   * boats sell (`forSale`); and last its Export switch (off: kept on the quay for trains and tugs).
+   */
+  function harbourOrder(id: number, goods: CargoKind[], forSale: CargoKind[], ordered: Bag, cap: number, last: ReturnType<HarbourTrade["lastDelivery"]>, quay: HarbourQuay): HTMLElement {
     const buy = document.createElement("div");
     buy.className = "harbour-buy";
     const n = total(ordered);
     const cost = forSale.reduce((a, k) => a + (ordered[k] ?? 0) * buyPrice(k), 0);
     const head = document.createElement("div");
     head.className = "harbour-buy-line";
-    head.textContent = n > 0 ? `Every boat brings ${describeGoods(ordered)} (${n} of ${cap}): ${cost} coins, paid as it comes off` : `Order goods for every boat to bring, up to ${cap} a boat:`;
-    buy.append(head);
+    head.textContent =
+      forSale.length === 0 ? "" : n > 0 ? `Every boat brings ${describeGoods(ordered)} (${n} of ${cap}): ${cost} coins, paid as it comes off` : `Order goods for every boat to bring, up to ${cap} a boat:`;
+    if (forSale.length > 0) buy.append(head);
+    // The columns' heads (Import over − count +, Export over the switches); what the switches mean goes under the rows,
+    // so the rows stand where the order's always were.
+    const heads = document.createElement("div");
+    heads.className = "harbour-order-heads";
+    heads.innerHTML = `<span></span><span class="harbour-order-head-import">${forSale.length > 0 ? "Import" : ""}</span><span class="harbour-order-head-export">Export</span>`;
+    buy.append(heads);
+    const toggle = (k: CargoKind, keep: boolean) => {
+      game.economy.setQuayKeep(id, k, keep);
+      hud.toast(keep ? `Boats leave ${CARGO[k].label.toLowerCase()} on the quay, for trains and tugs` : `Boats take ${CARGO[k].label.toLowerCase()} again`, false, 2400);
+      redraw();
+    };
     const redraw = () => {
       harbourShown = "";
       showHarbour();
       scheduleSave();
     };
-    for (const k of forSale) {
+    for (const k of goods) {
       const row = document.createElement("div");
       row.className = "harbour-order-row";
       row.dataset.good = k;
       const what = document.createElement("span");
       what.className = "harbour-order-good";
-      what.innerHTML = `${GOODS_ICON[k] ?? ""} ${CARGO[k].label.toLowerCase()} <span class="harbour-order-price">${buyPrice(k)}<i class="coin-dot" aria-label="coins"></i> each</span>`;
+      // (Its price both ways: what a unit costs to import, what the next boat pays a load of it.)
+      const buys = forSale.includes(k) ? `buy ${buyPrice(k)}<i class="coin-dot" aria-label="coins"></i> · ` : "";
+      what.innerHTML = `${GOODS_ICON[k] ?? ""} ${CARGO[k].label.toLowerCase()} <span class="harbour-order-price">${buys}sells ${quay.pays(k)}<i class="coin-dot" aria-label="coins"></i></span><span class="harbour-quay-n">${onQuayText(quay.on(k))}</span>`;
+      if (!forSale.includes(k)) {
+        // (Not sold by the boats: no − count +, its switch still last.)
+        const none = document.createElement("span");
+        none.className = "harbour-order-none";
+        row.append(what, none, exportToggle(k, quay.kept(k), toggle));
+        buy.append(row);
+        continue;
+      }
       const less = document.createElement("button");
       less.className = "chip harbour-order-less";
       less.textContent = "−";
@@ -4304,9 +4343,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         if (!harbourTrade.order(game.economy, id, k, cap)) hud.toast(`A boat brings ${cap} loads at most`, false);
         redraw();
       });
-      row.append(what, less, count, more);
+      row.append(what, less, count, more, exportToggle(k, quay.kept(k), toggle));
       buy.append(row);
     }
+    const exportLine = document.createElement("div");
+    exportLine.className = "harbour-buy-line harbour-export-line";
+    exportLine.textContent = goods.some((k) => quay.kept(k)) ? "Boats take only goods set to Export; the rest stays on the quay for trains and tugs." : "Boats take every good on the quay: switch Export off to keep one for trains and tugs.";
+    buy.append(exportLine);
     if (last) {
       const why = last.short === "room" ? "the quay was full" : "too few coins";
       const got = total(last.goods);
@@ -4340,9 +4383,16 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const ordered = harbourTrade.ordered(game.economy, id);
     const cap = importCap(shipCalls(progress, game.economy));
     const last = harbourTrade.lastDelivery(id);
-    const key = `${id}|${d.sheds}|${canShed}|${forSale.join()}|${JSON.stringify(ordered)}|${cap}|${JSON.stringify(last)}`;
+    // Each good's row: what boats sell (the order's − / +), and what's on the quay or kept (its Export switch; spec
+    // 2026-11-30-seaport-control.md §1). What a boat pays a load, by its market's glut now.
+    const goods = harbourGoods(d, forSale);
+    const ship = progress.learned.has("cargo-ships") && game.economy.shipsBuilt > 0;
+    const glut = game.economy.gluts.get(id);
+    const quay: HarbourQuay = { on: (k) => d.piles[CARGO[k].index], kept: (k) => game.economy.quayKeeps(d, k), pays: (k) => loadPays(k, ship, glut) };
+    const key = `${id}|${d.sheds}|${canShed}|${goods.join()}|${forSale.join()}|${JSON.stringify(ordered)}|${cap}|${JSON.stringify(last)}|${goods.map((k) => `${quay.kept(k) ? 1 : 0}${quay.pays(k)}`).join()}`;
     if (key === harbourShown && harbourLine?.isConnected) {
       if (harbourLine.textContent !== line) harbourLine.textContent = line;
+      quayCounts(hud.depotExtra, quay.on);
       return;
     }
     harbourShown = key;
@@ -4353,7 +4403,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     harbourLine.className = "station-waiting";
     harbourLine.textContent = line;
     box.append(harbourLine);
-    if (forSale.length > 0) box.append(harbourOrder(id, forSale, ordered, cap, last));
+    if (goods.length > 0) box.append(harbourOrder(id, goods, forSale, ordered, cap, last, quay));
     if (!canShed) return;
     const build = document.createElement("button");
     build.className = "chip text";
@@ -6687,6 +6737,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (mode === "sandbox" && game.economy.allDepots().some((d) => INDUSTRY_ROLE[game.layout.getPiece(d.pieceId)?.type ?? "straight-216"] && d.role !== "forest" && d.role !== "sawmill")) ensureGameModels();
     // (A town's card: its ledger in Game mode, its goods in Sandbox.)
     interaction.townCard = mode === "game" ? townCard : null;
+    interaction.extraStops = mode === "game";
     hud.setVisible(true);
     playing = true;
     // The tray's held piece's shaders, compiled ahead of the first drag (once, a moment after play starts).
