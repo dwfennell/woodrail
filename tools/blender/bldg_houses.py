@@ -141,25 +141,28 @@ def control_tower(k):
 
 
 def ice_cream_kiosk(k):
+    from kit import Kit
+
+    ks = Kit(recolor=k.recolor, lean=True)
     g = Node()
-    g.add(k.cyl(k.paint(TOY.pink), 16, 24, 0, 0, 0, 16, 24))
-    g.add(glassBand(k, 16.3, 9, 10))
-    g.add(k.cyl(k.wood, 17.4, 1.6, 0, 9, 0, 17.4, 24))
-    g.add(k.cyl(k.paint(TOY.white), 20, 2, 0, 24, 0, 20, 24))
-    g.add(k.cone(k.paint(TOY.white), 20, 10, 0, 26, 0, 12))
+    g.add(ks.cyl(k.paint(TOY.pink), 16, 24, 0, 0, 0, 16, 16))
+    g.add(glassBand(ks, 16.3, 9, 10))
+    g.add(ks.cyl(k.wood, 17.4, 1.6, 0, 9, 0, 17.4, 16))
+    g.add(ks.cyl(k.paint(TOY.white), 20, 2, 0, 24, 0, 20, 16))
+    g.add(ks.cone(k.paint(TOY.white), 20, 10, 0, 26, 0, 12))
     for i in range(6):
         a = (i * math.pi) / 3
         # The code turns each stripe in "YXZ" order (y, then its own x): a y-turned holder round an x-tilted stripe.
-        s = k.box(k.paint(TOY.red), 2, 0.5, 21, 0.2, 0, 0, 0)
+        s = k.box(k.paint(TOY.red), 2, 0.5, 21, 0.2, 0, 0, 0, seg=1)
         s.rotation.x = math.atan2(10, 20)
         holder = k.group(s)
         holder.position.set(math.cos(a) * 10, 31.2, math.sin(a) * 10)
         holder.rotation.y = -a + math.pi / 2
         g.add(holder)
     cone = named(Node(), "cone")
-    c = k.cone(k.paint("#d9a35b"), 6, 16, 0, -16, 0, 14)
+    c = ks.cone(k.paint("#d9a35b"), 6, 16, 0, -16, 0, 12)
     c.rotation.x = math.pi
-    cone.add(c, k.ball(k.paint(TOY.pink), 6, 0, 1, 0), k.ball(k.paint(TOY.cream), 5, 0, 8, 0), k.ball(k.paint(TOY.red), 1.6, 0, 13.5, 0))
+    cone.add(c, ks.ball(k.paint(TOY.pink), 6, 0, 1, 0), ks.ball(k.paint(TOY.cream), 5, 0, 8, 0), ks.ball(k.paint(TOY.red), 1.6, 0, 13.5, 0))
     g.add(k.at(cone, 0, 52, 0))
     # k.peg(...).translateY(1): unturned, so just one higher.
     g.add(peg(k, TOY.white, TOY.white, 6, 1, 4))
