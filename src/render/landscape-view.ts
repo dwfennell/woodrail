@@ -64,7 +64,8 @@ import { HillCutsView } from "./dressing/hill-cuts";
 import { gpuOnly } from "./gpu-only";
 import { buildShed, buildStation, buildTown, buildWaiting, MAX_WAITING_DOLLS, stationClockAt } from "./dressing/buildings";
 import { buildContactShadows, type Footprint } from "./dressing/contact";
-import { buildFeltGround, buildFeltTiles, type FeltTiles } from "./dressing/felt";
+import { buildFeltGround, buildFeltTiles, buildMeadowPatchTiles, type FeltTiles, type MeadowPatchTiles } from "./dressing/felt";
+import { buildHillGrounding } from "./dressing/grounding";
 import { buildRoadTiles, roadMaterials, type RoadTiles } from "./dressing/roads";
 import { buildScenery, disposeSceneryPart, sceneryPart, splitSurroundings, type SceneryPart } from "./dressing/surroundings";
 import { byTile, cullTiles, plotRect, setCullRects, TILE_DEPTH, TILE_WIDTH, tileAt, townTilesOf } from "./dressing/tiles";
@@ -147,6 +148,8 @@ export class LandscapeView {
   private backdrop: { key: string; parts: SceneryPart[] } | null = null;
   /** Felt already extruded, by tile (see `buildFeltTiles`). */
   private readonly feltTiles: Record<"river" | "sand" | "roads", FeltTiles> = { river: new Map(), sand: new Map(), roads: new Map() };
+  /** Stitched meadow felt appliqué patches, by tile (see `buildMeadowPatchTiles`). */
+  private readonly meadowPatchTiles: MeadowPatchTiles = new Map();
   /** Road pieces already built, by tile (see `buildRoadTiles`). */
   private readonly roadTiles: RoadTiles = new Map();
   /** The markers on plots for sale, while choosing one. */
@@ -212,6 +215,10 @@ export class LandscapeView {
       for (const t of cache.values()) {
         t.geometry?.dispose();
       }
+    }
+    for (const t of this.meadowPatchTiles.values()) {
+      t.felt?.dispose();
+      t.stitch?.dispose();
     }
     for (const t of this.roadTiles.values()) for (const g of t.geometries) g?.dispose();
     for (const m of this.signs.values()) {
@@ -432,19 +439,6 @@ export class LandscapeView {
     const { px, pz } = grid.plots[slot];
     const group = new Group();
     this.edgeCorners.set(slot, edgeCornerKey(land, slot));
-    if (this.contactShadows) {
-      // Hill edges: a blob under each ground-level block that has open felt beside it.
-      const prints: Footprint[] = [];
-      forEachInPlot(slot, grid.plots[slot], (i, col, row) => {
-        if (grid.height[i] === 0) return;
-        const open = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dc, dr]) => {
-          const j = grid.index(col + dc, row + dr);
-          return j !== -1 && grid.height[j] === 0;
-        });
-        if (open) prints.push({ x: grid.centreX(col), z: grid.centreZ(row), y: 0, rx: CELL * 0.66, rz: CELL * 0.66, heading: 0, strength: 0.9 });
-      });
-      if (prints.length > 0) group.add(buildContactShadows(prints));
-    }
     setCullRects(group, [plotRect({ px, pz })], 4 * RISER_HEIGHT);
     // (Only drawn: its vertex data is freed once on the GPU. So are the tiles', felt's and scenery's below.)
     gpuOnly(group);
@@ -466,8 +460,10 @@ export class LandscapeView {
       disposeTree(o);
     }
     const slots = grid.plots.map((_, slot) => slot).filter((slot) => this.tileOfSlot(slot) === key);
-    // Hills: stacks of individual wooden blocks, painted green on top.
+    // Hills: stacks of individual wooden blocks, painted green on top, with a tight grounding rim round their base.
     tile.blocks = buildBlocks(grid, land.seed, this.mats, this.blockIndex, false, slots);
+    const hillGrounding = buildHillGrounding(grid, slots, this.mats.grounding);
+    if (hillGrounding) tile.blocks.add(hillGrounding);
     gpuOnly(tile.blocks);
     tile.group.add(tile.blocks);
 
@@ -573,10 +569,11 @@ export class LandscapeView {
   private makeFelt(): Group {
     const group = new Group();
     const grid = this.land.grid;
+    const grids = [grid, ...this.around.map((a) => a.land.grid)];
     const shown = extentOf([...grid.plots, ...this.around]);
     group.add(buildFeltGround(this.mats, shown, grid.plots, this.feltHoles));
-    // Felt rivers, roads and lanes in tiles, so the camera skips those out of view.
-    group.add(this.feltOf("river"), this.feltOf("roads"), this.roadsGroup());
+    // Stitched felt meadow appliqués, rivers, roads and lanes in tiles, so the camera skips those out of view.
+    group.add(buildMeadowPatchTiles(grids, this.land.seed, this.mats, this.meadowPatchTiles), this.feltOf("river"), this.feltOf("roads"), this.roadsGroup());
     // (Not the felt's and roads' tiles: their cache's, and a build made ahead frees ones still drawn, so they're kept.)
     gpuOnly(group);
     return group;
