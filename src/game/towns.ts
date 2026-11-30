@@ -125,15 +125,23 @@ export const EARLY_PLANK_PRICE = 6;
  */
 export const EARLY_FLOUR_PRICE = 12;
 
+/** Plots held from which each more costs a third more than the one before (`plotPrice`), and the first such price. */
+export const DEAR_PLOTS = 13;
+export const DEAR_PLOT_PRICE = 400;
+
 /** What a town pays for one unit of `kind`, as it is now. */
 export function payFor(kind: CargoKind, status: TownStatus): number {
   const price = kind === "planks" && status.level <= 1 ? EARLY_PLANK_PRICE : kind === "flour" && status.level <= 2 ? EARLY_FLOUR_PRICE : (PRICES[kind] ?? 0);
   return (status.wants[kind] ?? 0) > 0 || FULL_PAY.has(kind) ? price : Math.ceil(price / 2);
 }
 
-/** Coins for the next plot of land: dearer the more land you have (a new game's land is four plots); with a bank, a quarter less. */
+/**
+ * Coins for the next plot of land: dearer the more land you have (a new game's land is four plots); with a bank, a
+ * quarter less. From `DEAR_PLOTS` held on, a third dearer each (spec 2026-11-28-late-game-coin-sinks.md, E: land stays
+ * a choice late, and a phone's map grows more slowly), to the nearest 10.
+ */
 export function plotPrice(plots: number, bank = false): number {
-  const price = 60 + 30 * Math.max(0, plots - 4);
+  const price = plots >= DEAR_PLOTS ? Math.round((DEAR_PLOT_PRICE * (4 / 3) ** (plots - DEAR_PLOTS)) / 10) * 10 : 60 + 30 * Math.max(0, plots - 4);
   // (A bank on the map: a quarter less, game/places.ts.)
   return bank ? Math.round(price * BANK_SHARE) : price;
 }

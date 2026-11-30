@@ -106,11 +106,11 @@ def grand_terminus(k):
         g.add(k.box(k.paint(BRICK), 230, 30, 4, 1, -90, 0, z))
     # The code's open half cylinder (r 100, axis along x, arching over the top): a 1.5 mm band across z/y, extruded
     # along local z and turned so that runs along x.
-    band = _arc(100.75, 0, math.pi) + _arc(99.25, math.pi, 0)
+    band = _arc(100.75, 0, math.pi, step=8.0) + _arc(99.25, math.pi, 0, step=8.0)
     # Pale glazing: a whole roof of the dark window glass reads as black from above.
-    g.add(k.at(k.extrude(k.fixed("#cfe2ea"), band, 226, 0, 0, 0, 0.5), -90, 30, 0, math.pi / 2))
+    g.add(k.at(k.extrude(k.fixed("#cfe2ea"), band, 226, 0, 0, 0, 0.4), -90, 30, 0, math.pi / 2))
     for x in (-195, -150, -105, -60, -15, 22):
-        g.add(k.at(k.ring(k.paint(TOY.green), 101, 1.6, 0, 0, 0, True, math.pi), x, 30, 0, math.pi / 2))
+        g.add(k.at(k.ring(k.paint(TOY.green), 101, 1.6, 0, 0, 0, True, math.pi, tube_segments=8, segments=28), x, 30, 0, math.pi / 2))
     g.add(k.box(k.paint(TOY.green), 226, 3, 4, 1, -90, 129, 0))
     # Concourse front and clock tower.
     g.add(k.box(cream, 30, 48, 210, 2, 58, 0, 0))
@@ -308,11 +308,13 @@ def platform_furnished(k):
 
 def station_clock(k):
     g = Node()
-    g.add(k.lathe(k.paint(TOY.green), [(0, 0), (5, 0), (5, 2), (2.5, 4), (1.8, 10), (1.8, 40), (3, 42), (0, 42)], 0, 0, 0, 20))
+    # Turned beechwood plinth base matching the toy trees and masts, under the painted green post.
+    g.add(k.cyl(k.wood, 8.2, 3.2, 0, 0, 0, 7.6, 18))
+    g.add(k.lathe(k.paint(TOY.green), [(0, 3), (5.2, 3), (5.2, 4.6), (2.6, 6.5), (1.9, 12), (1.9, 40), (3.2, 42), (0, 42)], 0, 0, 0, 16))
     # A big two-faced head, its faces bold (see `clock`): read from across the layout at the usual zoom.
-    g.add(k.cylZ(k.paint(TOY.green), 10.6, 6, 0, 52, 0, 28))
+    g.add(k.cylZ(k.paint(TOY.green), 10.6, 6, 0, 52, 0, 22))
     g.add(clock(k, 8.6, 0, 52, 3.2, -math.pi / 2, bold=True), clock(k, 8.6, 0, 52, -3.2, math.pi / 2, bold=True))
-    g.add(k.ball(k.paint(TOY.yellow), 2.2, 0, 64.2, 0))
+    g.add(k.cyl(k.paint(TOY.yellow), 2.0, 2.8, 0, 62.6, 0, 1.4, 12))
     return g
 
 

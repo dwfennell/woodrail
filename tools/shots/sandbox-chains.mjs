@@ -45,7 +45,7 @@ const openCard = async (id, dist = 1500) => {
     return [q.x + Math.cos(q.heading) * 108, q.z + Math.sin(q.heading) * 108];
   }, id);
   await glide(at[0], at[1] + 250, dist);
-  await p.evaluate((id) => window.woodrail.interaction.openDepot(id), id);
+  await p.evaluate((id) => window.woodrail.interaction.trainHand.openDepot(id), id);
   await p.waitForTimeout(1500);
   await settle();
   // (Its "Drag to move" hint let go first: a picture of the card, not of the hint.)

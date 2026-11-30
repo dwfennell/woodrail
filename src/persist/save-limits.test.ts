@@ -10,6 +10,7 @@
  * - a count the game never caps (trains, cars, pieces, towns, coins, deliveries, the clock…) has a bound at all.
  * The round trip at those maxima, built through the game's own rules, is in save-maxima.test.ts.
  */
+import { WONDERS, TREATS } from "../game/wonders";
 import { describe, expect, it } from "vitest";
 import { capAt, CARGO_KINDS, CARGO_SLOTS, LIFT_STACK, loungeCap, MAX_SHEDS, MAX_WAGON_CAPACITY, RECIPES, WAGON_CAPACITY, type DepotRole, type DepotState } from "../economy";
 import { ENGINE_SPEED } from "../sim/brakes";
@@ -28,6 +29,10 @@ import { VAN_YARD } from "../game/delivery-vans";
 import { MAX_TRACKS } from "../game/depot-tracks";
 import { PLACES } from "../game/places";
 import { GRANDS } from "../game/grand";
+import { GLUT_MAX } from "../game/harbours";
+import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
+import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
+import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
 import { LINE_COLOURS, LINE_NAME_MAX, MAX_VIAS } from "../game/lines";
 import { BARGE_LOADS, BOAT_NAMES, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { YARD_COSTS } from "../game/yards";
@@ -92,6 +97,10 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.landscape.secrets[].plot.px": { reach: plotsAtMost, why: "as above" },
   "save.landscape.secrets[].plot.pz": { reach: plotsAtMost, why: "as above" },
   "save.landscape.secretPlan[].alt": { reach: () => most(Object.values(ALTERNATES)), why: "a secret's alternates (`ALTERNATES`)" },
+  "save.landscape.secrets[].stage": { reach: () => most(WONDERS.map((w) => w.stages.length)), why: "a wonder's stages done (`WONDERS`)" },
+  "save.landscape.secrets[].order.kind": { reach: () => longest(TREATS), why: "a built wonder's order: a treat's kind (`TREATS`)" },
+  "save.landscape.secrets[].order.want": { reach: () => 12, why: "a month's order: 8 to 12 (`orderOf`)" },
+  "save.landscape.secrets[].order.got": { reach: () => 12, why: "an order's treats in, never past its want (`wonderLacks`)" },
   "save.landscape.towns[].name": { reach: () => longest(TOWN_NAMES) + Math.max(longest(TOWN_NAME_PREFIXES) + 1, 1 + NUMBERED), why: "a town's name, prefixed or numbered when taken (`freeName`)" },
   "save.landscape.towns[].buildings[].roof": { reach: () => 3, why: "a building's roof colour: `Math.floor(random() * 4)` (generate.ts, surroundings.ts)" },
   // Track.
@@ -118,6 +127,7 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.depots[].piles": { reach: () => CARGO_SLOTS, why: "a pile per cargo slot" },
   "save.depots[].piles[]": { reach: () => most(ROLES.map(fullest)), why: "the fullest pile: `capAt`, stacked by Lift and load, with all of a harbour's sheds" },
   "save.depots[].keeps{}": { reach: () => most(ROLES.map(fullest)), why: "a workshop's keep, cut to its cap (`setKeep`)" },
+  "save.depots[].stock{}": { reach: () => most(ROLES.map(fullest)), why: "a store's stock level, cut to its cap (`setStock`)" },
   "save.depots[].landed": { reach: () => CARGO_SLOTS, why: "a pile per cargo slot" },
   "save.depots[].landed[]": { reach: () => most(ROLES.map(fullest)), why: "landed goods are on a pile (no more than it holds)" },
   "save.depots[].vanYard{}": { reach: () => VAN_YARD, why: "a station's van yard (`VAN_YARD` in all)" },
@@ -129,6 +139,14 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.depots[].tracks.ladder": { reach: () => 0, why: "as above" },
   // Places, projects, lines, boats, yards.
   "save.placePlans[][1]": { reach: () => longest(PLACES.map((p) => p.id)), why: "a place's id" },
+  "save.fairs[][1]": { reach: () => FAIR_SECONDS, why: "a town's fair: its month's seconds left (game/fairs.ts)" },
+  "save.fairs[][2]": { reach: () => FAIR_YEAR, why: "a town's fair: its year's seconds left" },
+  "save.fairs[][3]": { reach: () => FAIR_PROPS.length, why: "a town's fair: its props by the station" },
+  "save.royalShed[0]": { reach: () => MAX_ENGINE_NAME * 2, why: "the Royal Train's name, kept while it's in its shed (game/royal.ts)" },
+  "save.royalVisits[][1]": { reach: () => VISIT_SECONDS, why: "a royal visit's smile: its seconds left" },
+  "save.royalVisits[][2]": { reach: () => VISIT_YEAR, why: "a royal visit's year: seconds till another" },
+  "save.overhauls[][1]": { reach: () => GRADES.length, why: "an engine's overhaul grade (game/overhauls.ts)" },
+  "save.overhauls[][2]": { reach: () => OVERHAUL_SECONDS, why: "an engine's seconds left in the works" },
   "save.grandPlans[][0]": { reach: () => longest(GRANDS.map((g) => g.id)), why: "a grand project's id" },
   "save.grandPlans[][2]": { reach: () => most(GRANDS.map((g) => g.stages.length)), why: "a project's stages done" },
   "save.lines[].colour": { reach: () => longest(LINE_COLOURS.map((c) => c.colour)), why: "a line's colour" },
@@ -142,6 +160,7 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.boats[].since[][0]": { reach: () => CARGO_SLOTS - 1, why: "a cargo index" },
   "save.boats[].name": { reach: () => Math.max(longest(BOAT_NAMES), "Boat ".length + NUMBERED), why: "a boat's name" },
   "save.boats[].barges": { reach: () => MAX_BARGES, why: "a boat's barges" },
+  "save.gluts[][1]{}": { reach: () => GLUT_MAX, why: "a harbour's market: loads of a good it's bought lately, at most a full glut (game/harbours.ts)" },
   "save.boats[].load{}": { reach: () => MAX_BARGES * BARGE_LOADS, why: "what its barges hold" },
   "save.yards[].got{}": { reach: () => most(Object.values(YARD_COSTS).flatMap((c) => Object.values(c) as number[])), why: "a yard's goods in (taken only while it needs them)" },
   // Props.
@@ -182,6 +201,10 @@ const UNBOUNDED = [
   "save.landscape.nextBuildingId",
   "save.landscape.secrets[].trips",
   "save.landscape.secrets[].fares",
+  // (A wonder's goods so far: no more than its stage takes, `wonderTake`, but kept open as other bags are; its riders
+  // counted from a site's trips, which aren't capped.)
+  "save.landscape.secrets[].got{}",
+  "save.landscape.secrets[].ridersFrom",
   "save.delivered",
   "save.delivered[][1]",
   "save.deliveredGoods[][1]{}",

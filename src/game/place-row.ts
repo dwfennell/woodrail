@@ -1,6 +1,8 @@
 import { kindsOf, type Bag } from "../economy/goods";
 import type { Town } from "../landscape";
 import { canResearch, coinsShort } from "./research";
+import { FAIR_COINS, fairTile, withFairSmile, type FairTile } from "./fairs";
+import { MONTH_S } from "./calendar";
 import { BUILDINGS, MAX_SMILES, placeOf, planDone, placesOnMap, SMILE_CUT, TOWN_HALL, townPlaces, townSmiles, treatPrice, TREATS, TREATS_OPEN_LEVEL, treatsOnMap, type Place } from "./places";
 import type { Progress } from "./progress";
 import type { TownLife } from "./town-life";
@@ -58,6 +60,8 @@ export interface PlaceRowView {
   treats: PlaceTile[] | null;
   /** What the next treat costs. */
   treatPrice: number;
+  /** The town's fair (null: not open yet, as treats: no town is a City): game/fairs.ts. */
+  fair: FairTile | null;
 }
 
 /** "Larkfield needs 10% fewer goods to grow." */
@@ -105,7 +109,8 @@ const NOTES: Record<PlaceState, (place: Place) => string> = {
 export function placeRow(world: World, p: Progress, town: Town, level: number): PlaceRowView {
   const have = townPlaces(town);
   const onMap = placesOnMap(world.landscape);
-  const smiles = townSmiles(town);
+  // (With a fair's smile for its year: game/fairs.ts.)
+  const smiles = withFairSmile(world, town.id, townSmiles(town));
   const planned = world.economy.placePlans.get(town.id);
   const planPlace = planned ? placeOf(planned.id) : undefined;
   const needsHall = !have.has(TOWN_HALL);
@@ -133,6 +138,7 @@ export function placeRow(world: World, p: Progress, town: Town, level: number): 
     tiles,
     treats,
     treatPrice: price,
+    fair: p.bestLevel >= TREATS_OPEN_LEVEL || world.economy.fairs.has(town.id) ? fairTile(world, p, town, level) : null,
   };
 }
 
@@ -154,6 +160,10 @@ export function placeRowKey(world: World, p: Progress, town: Town): number {
   }
   k = Math.imul(k, 31) + treats;
   k = Math.imul(k, 31) + world.economy.placePlans.size;
+  // (The fair: on, its months left of the year as its note says them, and whether its price is reached.)
+  const fair = world.economy.fairs.get(town.id);
+  if (fair) k = Math.imul(k, 31) + (fair.left > 0 ? 7 : 0) + Math.ceil(fair.year / MONTH_S);
+  for (const c of FAIR_COINS) k = Math.imul(k, 31) + (p.coins >= c ? 1 : 0);
   return k | 0;
 }
 

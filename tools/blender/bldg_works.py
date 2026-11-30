@@ -366,17 +366,18 @@ def red_barn(k):
 
 def silo(k):
     g = Node()
-    g.add(k.cyl(k.paint(STONE), 18, 6, 0, 0, 0, 18, 28))
-    g.add(k.cyl(k.paint(TOY.sky), 16, 84, 0, 6, 0, 16, 28))
+    # Chunky beechwood base plinth and wooden hoops round a warm cream drum under a lacquered red cap.
+    g.add(k.cyl(k.wood, 19, 6, 0, 0, 0, 18.2, 20))
+    g.add(k.cyl(k.paint(TOY.cream), 16, 82, 0, 6, 0, 16, 20))
     for i in range(1, 5):
-        g.add(k.ring(k.paint(TOY.white), 16.2, 0.9, 0, 6 + i * 17, 0))
-    g.add(k.ball(k.paint(TOY.red), 16.5, 0, 90, 0, 0.5))
-    g.add(k.cyl(k.paint(TOY.red), 2, 5, 0, 97, 0, 1, 10))
-    for z in (-3, 3):
-        g.add(k.box(k.paint(TOY.black), 1, 82, 1, 0.2, 16.5, 6, z))
-    for i in range(14):
-        g.add(k.box(k.paint(TOY.black), 1, 0.8, 6, 0.2, 16.5, 10 + i * 5.5, 0))
-    spout = k.cylX(k.paint(TOY.grey), 2.5, 22, -24, 40, 0, 12)
+        g.add(k.cyl(k.wood, 16.8, 2.2, 0, 5 + i * 16.5, 0, 16.8, 20))
+    g.add(k.ball(k.paint(TOY.red), 16.6, 0, 88, 0, 0.52))
+    g.add(k.cyl(k.wood, 2.4, 5, 0, 95, 0, 1.4, 10))
+    for z in (-3.2, 3.2):
+        g.add(k.box(k.paint(TOY.black), 1.4, 80, 1.4, 0.25, 16.6, 6, z, seg=1))
+    for i in range(9):
+        g.add(k.box(k.paint(TOY.black), 1.2, 1.2, 6.4, 0.2, 16.6, 11 + i * 8.5, 0, seg=1))
+    spout = k.cylX(k.wood, 2.8, 22, -24, 40, 0, 12)
     spout.rotation.z = math.pi / 2 + 0.7
     g.add(spout)
     return g
@@ -439,26 +440,27 @@ def watermill(k):
 
 def lighthouse(k):
     g = Node()
-    g.add(k.cyl(k.paint(STONE), 26, 6, 0, 0, 0, 24, 24))
-    g.add(k.lathe(k.paint(TOY.white), [(0, 6), (15, 6), (10.5, 88), (0, 88)], 0, 0, 0, 28))
+    # Turned beechwood plinth base and gallery deck framing the classic red-and-white painted tower.
+    g.add(k.cyl(k.wood, 26, 6, 0, 0, 0, 24, 20))
+    g.add(k.lathe(k.paint(TOY.white), [(0, 6), (15, 6), (10.5, 88), (0, 88)], 0, 0, 0, 20))
 
     def r_at(y):
         return 15 - (4.5 * (y - 6)) / 82
 
     for y0 in (18, 44, 70):
-        g.add(k.cyl(k.paint(TOY.red), r_at(y0) + 0.4, 12, 0, y0, 0, r_at(y0 + 12) + 0.4, 28))
+        g.add(k.cyl(k.paint(TOY.red), r_at(y0) + 0.4, 12, 0, y0, 0, r_at(y0 + 12) + 0.4, 20))
     g.add(doorX(k, TOY.blue, 14.2, 0, 7, 12, 6))
-    g.add(k.cyl(k.paint(TOY.black), 15, 2, 0, 88, 0, 15, 24))
-    g.add(k.ring(k.paint(TOY.black), 14.5, 0.6, 0, 95, 0))
-    for i in range(8):
-        a = (i * math.pi) / 4
-        g.add(k.cyl(k.paint(TOY.black), 0.5, 7, 14.5 * math.cos(a), 89, 14.5 * math.sin(a), 0.5, 6))
-    g.add(k.cyl(k.glass, 8, 14, 0, 90, 0, 8, 20))
+    g.add(k.cyl(k.wood, 15.5, 2.4, 0, 88, 0, 15.5, 20))
+    g.add(k.ring(k.paint(TOY.black), 14.4, 0.8, 0, 95.5, 0, tube_segments=8, segments=20))
+    for i in range(6):
+        a = (i * math.pi) / 3
+        g.add(k.cyl(k.paint(TOY.black), 0.85, 6.5, 14.4 * math.cos(a), 89.5, 14.4 * math.sin(a), 0.85, 6))
+    g.add(k.cyl(k.glass, 8, 14, 0, 90, 0, 8, 16))
     light = named(k.ball(k.paint("#ffe36b"), 4.5, 0, 97, 0), "light")
     g.add(light)
-    g.add(k.cone(k.paint(TOY.red), 10, 9, 0, 104, 0, 20), k.ball(k.paint(TOY.black), 1.6, 0, 113.5, 0))
+    g.add(k.cone(k.paint(TOY.red), 10, 9, 0, 104, 0, 16), k.cyl(k.paint(TOY.black), 1.5, 2.2, 0, 112.5, 0, 1.0, 10))
     beam = named(Node(), "beam")
-    cone = k.cone(k.paint("#fff3b0"), 5, 26, 0, 0, 0, 14)
+    cone = k.cone(k.paint("#fff3b0"), 5, 26, 0, 0, 0, 12)
     cone.rotation.z = math.pi / 2
     cone.position.set(18, 0, 0)
     beam.add(cone)

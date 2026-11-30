@@ -20,7 +20,8 @@ describe("research costs", () => {
     expect(costOf("routes")).toEqual({ goods: { planks: 4 }, coins: 60 });
     expect(costOf("mills")).toEqual({ goods: { planks: 6, grain: 6 }, coins: 40 });
     expect(costOf("goods-engine")).toEqual({ goods: { planks: 6, flour: 6 }, coins: 80 });
-    expect(costOf("electricity")).toEqual({ goods: { iron: 10, coal: 10 }, coins: 240 });
+    // (Tier 3: twice its row's 240, `TIER3_COINS`.)
+    expect(costOf("electricity")).toEqual({ goods: { iron: 10, coal: 10 }, coins: 480 });
     // Every blueprint has goods to research it with.
     for (const t of TECHS) expect(Object.keys(t.research.goods).length, t.id).toBeGreaterThan(0);
   });

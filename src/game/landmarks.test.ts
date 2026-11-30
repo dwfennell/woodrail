@@ -8,7 +8,7 @@ import { techOf, TECHS } from "./tech";
 import { atSchool, landmarksAt, LANDMARKS, placedSchools, researchSpeed, schoolGrade, schoolGradesKey, schoolHowTo, schoolLevel, townLandmarks } from "./landmarks";
 import { Progress } from "./progress";
 import { pick, setSpeed, studyLeft, tick } from "./research";
-import { payDelivery } from "./rewards";
+import { FIRST_LOADS, payDelivery } from "./rewards";
 import { canResearch } from "./research";
 import { TownLife, type TownLifeHost } from "./town-life";
 import { townLevel, townStatus } from "./towns";
@@ -232,9 +232,9 @@ describe("markets", () => {
     const t = w.landscape.towns[0];
     const p = Progress.fresh();
     const before = townStatus({ planks: 12 }); // (a town: the price; a market comes at town level)
-    expect(payDelivery(p, "planks", 2, before, t)).toBe(8);
+    expect(payDelivery(p, "planks", 2, before, FIRST_LOADS, t)).toBe(8);
     t.buildings[0].landmark = "market";
-    expect(payDelivery(p, "planks", 2, before, t)).toBe(12);
+    expect(payDelivery(p, "planks", 2, before, FIRST_LOADS, t)).toBe(12);
   });
 });
 

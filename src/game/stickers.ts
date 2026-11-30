@@ -5,6 +5,8 @@ import { fixedPieces, type World } from "./world";
 import { largestNetwork, running } from "./goals";
 import type { DepotRole } from "../economy";
 import { earned as grandEarned, GRANDS } from "./grand";
+import { WONDERS, wonderDone, wonderSite } from "./wonders";
+import { fairsEverywhere } from "./fairs";
 import { TOURIST_COUNT, TOURIST_TIERS } from "./secrets";
 
 /**
@@ -26,8 +28,9 @@ export interface StickerContext {
  * What a check depends on: it's run again only when one of these has changed since the last check (see
  * `depKeys`). "pieces": the track (`Layout.piecesVersion`, `jointsVersion`); "towns": what the towns have received; "coins"; "counts";
  * "learned"; "goals" (how many are done); "land": the squares, roads among them (the grid's revision); "sea": goods
- * sold to and bought from harbour boats (the counts "exported" and "imported", which change only when a boat trades);
- * "trains": how many are running; "grand": the grand projects' stages done (game/grand.ts).
+ * sold to and bought from harbour boats (the counts "exported" and "imported", which change only when a boat trades), and
+ * loads barges have carried (`boatDelivered`);
+ * "trains": how many are running; "grand": the grand projects' stages done (game/grand.ts), and the wonders'.
  */
 export type StickerDep = "pieces" | "towns" | "coins" | "counts" | "learned" | "goals" | "land" | "sea" | "trains" | "grand";
 
@@ -149,6 +152,7 @@ export const STICKERS: readonly Sticker[] = [
   { id: "road-link", title: "On the road", how: "Join two towns by road", icon: "🛣️", theme: "building", deps: ["land"], check: (w) => [...townLinks(w.landscape).values()].some((l) => l.length > 0) },
   { id: "all-villages", title: "Villages everywhere", how: "Grow every town into a village or more", icon: "🏡", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).every((l) => l >= 1) },
   { id: "first-city", title: "A city", how: "Grow a town into a city", icon: "🏙️", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).some((l) => l >= 3) },
+  { id: "fairs-everywhere", title: "Fair days", how: "Hold a fair in every town", icon: "🎠", theme: "towns", deps: ["towns"], check: (w) => fairsEverywhere(w) },
   { id: "city-star", title: "City ★", how: "Grow a city into a City ★", icon: "🌟", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).some((l) => l >= 4) },
   { id: "city-two-stars", title: "City ★★", how: "Grow a City ★ into a City ★★", icon: "✨", theme: "towns", deps: ["towns"], check: (w) => townLevels(w).some((l) => l >= TWO_STARS) },
   { id: "five-trains", title: "Busy timetable", how: `Have ${BUSY_TRAINS} trains running at once`, icon: "🚂", theme: "trains", deps: ["trains"], check: (w) => running(w).length >= BUSY_TRAINS },
@@ -254,6 +258,7 @@ export const STICKERS: readonly Sticker[] = [
     deps: ["counts"],
     check: (_w, c) => count(c, "planksSawn") >= SAWDUST,
   },
+  { id: "river-trader", title: "River trader", how: "Float goods down a river by barge, from one landing to another", icon: "🌊", theme: "economy", deps: ["sea"], check: (w) => w.economy.boatDelivered > 0 },
   { id: "harbour-seller", title: "Ahoy, seller!", how: "Sell goods to a boat at a harbour", icon: "⛵", theme: "economy", deps: ["sea"], check: (_w, c) => exported(c) >= 1 },
   { id: "harbour-buyer", title: "Ahoy, buyer!", how: "Buy goods from a boat at a harbour", icon: "⚓", theme: "economy", deps: ["sea"], check: (_w, c) => imported(c) >= 1 },
   {
@@ -284,6 +289,10 @@ export const STICKERS: readonly Sticker[] = [
   ...GRANDS.map(
     (g): Sticker => ({ id: `grand-${g.id}`, title: g.name, how: `Finish the ${g.name}, a grand project in a City ★`, icon: g.icon, theme: "towns", deps: ["grand"], check: (w) => grandEarned(w, g.id) }),
   ),
+  // The wonders (game/wonders.ts): a sticker for each one built, on its day.
+  ...WONDERS.map(
+    (wd): Sticker => ({ id: `wonder-${wd.id}`, title: `The ${wd.name}`, how: `Build the ${wd.name}, every stage of it`, icon: wd.icon, theme: "towns", deps: ["grand"], check: (w) => { const s = wonderSite(w, wd.id); return !!s && wonderDone(s); } }),
+  ),
   // Exploring: tourist trips to the secrets found (riders off at their halts, all together: src/game/secrets.ts).
   ...TOURIST_TIERS.map(
     (n, i): Sticker => ({
@@ -313,15 +322,16 @@ export function depKeys(w: World, ctx: StickerContext, goalsDone: number): Recor
   return {
     // (And the joints: a piece dragged into a line joins it without a piece added, for the Connected … towns.)
     pieces: `${w.layout.piecesVersion}:${w.layout.jointsVersion}`,
-    towns: `${w.landscape.towns.length}:${towns}:${places}`,
+    towns: `${w.landscape.towns.length}:${towns}:${places}:${w.economy.fairs.size}`,
     coins: String(ctx.coins),
     counts: `${count(ctx, "loadsMoved")}:${count(ctx, "planksSawn")}:${count(ctx, "visitors")}:${count(ctx, TOURIST_COUNT)}`,
     learned: String(ctx.learned.size),
     goals: String(goalsDone),
     land: String(w.landscape.grid.revision),
-    sea: `${exported(ctx)}:${imported(ctx)}`,
+    sea: `${exported(ctx)}:${imported(ctx)}:${w.economy.boatDelivered}`,
     trains: String(running(w).length),
-    grand: [...w.economy.grandPlans].map(([id, p]) => `${id}${p.stage}`).join(","),
+    // (And the wonders' stages done: game/wonders.ts.)
+    grand: `${[...w.economy.grandPlans].map(([id, p]) => `${id}${p.stage}`).join(",")}|${WONDERS.map((wd) => wonderSite(w, wd.id)?.stage ?? 0).join(",")}`,
   };
 }
 

@@ -153,7 +153,19 @@ type Row = Omit<Blueprint, "requires" | "price" | "research"> & { requires?: rea
  * A row: its research from its price, and among what it requires from tier 3 a school beside a city, or the school it
  * must be studied at (a College in a city, a University: each a city's school already).
  */
-const row = (r: Row): Blueprint => ({ price: {}, ...r, requires: [...(r.requires ?? []), ...(r.school ? [SCHOOL_NEED[r.school]] : r.tier === 3 ? [CITY_SCHOOL] : [])], research: r.research ?? researchFrom(r.price ?? {}, r.tier ?? 1) });
+const row = (r: Row): Blueprint => ({ price: {}, ...r, requires: [...(r.requires ?? []), ...(r.school ? [SCHOOL_NEED[r.school]] : r.tier === 3 ? [CITY_SCHOOL] : [])], research: tierCoins(r.id, r.research ?? researchFrom(r.price ?? {}, r.tier ?? 1), r.tier ?? 1) });
+
+/**
+ * Tier-3 research costs `TIER3_COINS` times the coins its row says (spec 2026-11-28-late-game-coin-sinks.md, D: late
+ * research from about 40 minutes of a City's income to about 80). Tier 1 is free and tier 2 as written, and so are a
+ * City's first two (`CITY_FIRST`): the play-through learns Quarries from minute 90 (30 seeds of 41) and Mines from
+ * 163, in the second hour's pinch; doubled, seed 16 ended the 180 minutes with 92 coins and a 19-minute research stall.
+ */
+export const TIER3_COINS = 2;
+export const CITY_FIRST: ReadonlySet<string> = new Set(["quarries", "mines"]);
+function tierCoins(id: string, cost: ResearchCost, tier: number): ResearchCost {
+  return tier === 3 && cost.coins && !CITY_FIRST.has(id) ? { ...cost, coins: cost.coins * TIER3_COINS } : cost;
+}
 /** A research cost of goods (and coins), for the rows that ask for a good of the chain before them. */
 const study = (goods: Record<string, number>, coins?: number): ResearchCost => ({ goods, ...(coins ? { coins } : {}) });
 
@@ -216,8 +228,8 @@ export const BLUEPRINTS: readonly Blueprint[] = [
   row({ id: "cranes2", label: "Two-arm cranes", branch: "logistics", tier: 2, needs: ["cranes1"], price: { planks: 7, coins: 80 }, requires: [count("loadsMoved", 200)], blurb: "Cranes move a load in 0.3 s.", brings: "A second arm on every crane", feature: { label: "Cranes load in 0.3 s", icon: "🏗️" } }),
   row({ id: "cranes3", label: "Grab cranes", branch: "logistics", tier: 3, school: "university", needs: ["cranes2", "smithy"], price: { planks: 12, coins: 200 }, requires: [CITY_STAR], blurb: "Cranes lift two loads at a time.", brings: "Grab cranes", feature: { label: "Cranes lift two at once", icon: "🏗️" } }),
   // Sandbox's loaders, cranes and unloaders, in Game mode as looks only (no heaps, nothing taken: spec I1, I2).
-  row({ id: "loading-kits", label: "Loading kits", branch: "logistics", tier: 1, needs: ["cranes1"], price: { planks: 5 }, blurb: "Loaders to dress your yards.", brings: "Log loader, grain elevator, drop hopper, goods shed" }),
-  row({ id: "big-cranes", label: "Big cranes", branch: "logistics", tier: 3, school: "college", needs: ["cranes2", "mines"], price: { planks: 10, coins: 200 }, blurb: "Giant cranes and chutes for big yards.", brings: "Gantry, magnet and harbour cranes, conveyor, wagon tipper, coal chute" }),
+  row({ id: "loading-kits", label: "Loading kits", branch: "logistics", tier: 1, needs: ["cranes1"], price: { planks: 5 }, blurb: "Yard machines: join one to a yard's track and its crane loads its goods 1.5× as fast.", brings: "Log loader, grain elevator, drop hopper, goods shed" }),
+  row({ id: "big-cranes", label: "Big cranes", branch: "logistics", tier: 3, school: "college", needs: ["cranes2", "mines"], price: { planks: 10, coins: 200 }, blurb: "Giant cranes and chutes: join one to a yard's track and its crane loads its goods twice as fast.", brings: "Gantry, magnet and harbour cranes, conveyor, wagon tipper, coal chute" }),
   // Tech tree 5: every warehouse made tall (economy.ts `setWarehouseLift`), mostly coins (§3).
   row({ id: "lift-load", label: "Lift and load", branch: "logistics", tier: 3, needs: ["warehouses", "cranes2"], price: { planks: 10, coins: 220 }, blurb: "Your warehouses get a goods lift and two more floors: they hold three times as much, and load two wagons' worth at a time.", brings: "A goods lift at every warehouse", feature: { label: "Warehouses: 3× room, 2× loading", icon: "🏗️" } }),
 

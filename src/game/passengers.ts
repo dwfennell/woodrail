@@ -2,6 +2,7 @@ import { ANYWHERE, type DepotState } from "../economy";
 import type { CarLook } from "../sim";
 import { VISITOR_BONUS } from "./airports";
 import { circusFare, circusRiders } from "./circus";
+import { fairFare } from "./fairs";
 import { isBridge, isSecretKit, OBSERVATORY_KIT, RISER_HEIGHT } from "../track";
 import { CELL } from "../landscape/grid";
 import type { Progress } from "./progress";
@@ -12,6 +13,7 @@ import { noteTrip, secretName, secretOfStop } from "./secrets";
 import { placeOf, townPlaces, visitorFactor } from "./places";
 import { METRO_QUARTERS, METRO_SLOWER } from "./metro";
 import { grandDone, hubFare } from "./grand";
+import { wonderFare } from "./wonders";
 
 
 /**
@@ -21,14 +23,14 @@ import { grandDone, hubFare } from "./grand";
  */
 
 /** Seats in a coach, by its look. */
-export const SEATS: Partial<Record<CarLook, number>> = { classic: 4, dining: 2, sleeper: 4, "double-decker": 8, "first-class": 3, observation: 3, metro: 8, royal: 4 };
+export const SEATS: Partial<Record<CarLook, number>> = { classic: 4, dining: 2, sleeper: 4, "double-decker": 8, "first-class": 3, observation: 3, metro: 8, royal: 5 };
 
 /** A first-class coach's riders pay this many times the fare. */
 export const FIRST_CLASS = 2;
 /** A train with a dining car: every rider on it pays this many times the fare. */
 export const DINING = 1.5;
 /** Riders on the Royal Train (a royal saloon in it: the grand project's reward, src/game/grand.ts) pay this many times the fare. */
-export const ROYAL_FARE = 2;
+export const ROYAL_FARE = 3;
 /** A sleeper coach's riders pay this many times the fare on a long trip (`SLEEPER_TRIP` or more, as the crow flies). */
 export const SLEEPER = 2.5;
 /** How far a ride must go for a sleeper's fare (mm): 40 squares, from one end of a map's towns toward the other. */
@@ -147,8 +149,8 @@ export function placePull(world: World, p: Progress, key: number, month?: number
     pull *= 1 + Math.min(PLACES_PULL_MAX, PLACE_PULL * townPlaces(town).size);
     pull *= visitorFactor(town, month);
     pull *= circusRiders(p, key);
-    for (const [id, plan] of world.economy.grandPlans)
-      if (plan.townId === key && grandDone(id, plan)) {
+    for (const plan of world.economy.grandPlans.values())
+      if (plan.townId === key && grandDone(plan.id, plan)) {
         pull *= GRAND_PULL;
         break;
       }
@@ -206,11 +208,14 @@ export function fareFor(world: World, from: DepotState, to: DepotState, carId: n
   const found = world.sim.findCar(carId);
   if (found) {
     const look = world.sim.lookOf(carId);
-    if (look === "first-class") fare *= FIRST_CLASS;
-    if (look === "sleeper" && far >= SLEEPER_TRIP) fare *= SLEEPER;
-    if (found.train.cars.some((c) => c.kind === "passenger" && world.sim.lookOf(c.id) === "dining")) fare *= DINING;
-    if (world.economy.ridersOf(carId).scenic && hasObservation(world, found.train.cars)) fare *= OBSERVATION;
+    // (A royal saloon's riders pay the royal fare and that alone: not a dining car's or first class's on top.)
     if (look === "royal") fare *= ROYAL_FARE;
+    else {
+      if (look === "first-class") fare *= FIRST_CLASS;
+      if (look === "sleeper" && far >= SLEEPER_TRIP) fare *= SLEEPER;
+      if (found.train.cars.some((c) => c.kind === "passenger" && world.sim.lookOf(c.id) === "dining")) fare *= DINING;
+      if (world.economy.ridersOf(carId).scenic && hasObservation(world, found.train.cars)) fare *= OBSERVATION;
+    }
     // Grand Central finished: a quarter more on any line through it (src/game/grand.ts).
     fare *= hubFare(world, from, to, found.train.cars.find((c) => c.kind === "engine")?.id);
   }
@@ -254,7 +259,11 @@ export function noteViews(world: World): void {
 /** Someone got off: pay their fare and count them (at a secret's halt, a tourist trip: `noteTrip`). Returns the coins paid. */
 export function payFare(world: World, p: Progress, from: DepotState, to: DepotState, carId: number, month?: number, year = 0): number {
   // (The circus's town pays double: src/game/circus.ts.)
-  const fare = fareFor(world, from, to, carId, month) * circusFare(p, to);
+  // (A town at its fair pays double too, src/game/fairs.ts: the circus's and the fair's don't stack.)
+  // (And a built wonder's halt, the summit's ×3, ×4 with its month's treats in, game/wonders.ts: on the lookout's ×2,
+  // folded in with them, the most of all.)
+  const wonder = world.economy.isLookout(to) ? wonderFare(secretOfStop(world, to)) / LOOKOUT_FARE : 0;
+  const fare = Math.round(fareFor(world, from, to, carId, month) * Math.max(circusFare(p, to), fairFare(world, to), wonder));
   p.coins += fare;
   p.riders++;
   // (Visitors counted, for the Day out sticker.)

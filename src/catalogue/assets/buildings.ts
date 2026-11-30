@@ -4,6 +4,7 @@ import { catalogueModel, loadModelSet, modelOf } from "../../render/blender-mode
 import { scaleOf } from "../scale";
 import type { Asset } from "../types";
 import { buildObservatory } from "./observatory";
+import { buildRoyalShed } from "./royal-train";
 
 /**
  * Stations & buildings: chunky toy architecture. Beech or lacquered walls, gloss roofs and doors, windows as dark
@@ -188,6 +189,13 @@ export const ASSETS: Asset[] = [
     },
   },
   {
+    id: "bldg-royal-shed",
+    name: "Royal shed",
+    category: CAT,
+    tags: ["royal", "shed", "engine shed", "claret", "gold", "crown"],
+    notes: "The Royal Train's own shed: claret walls, gold bands and a crown over its doors, one long road inside where the whole train stands.",
+    build: (k) => buildRoyalShed(k),
+  },  {
     id: "bldg-engine-shed",
     name: "Engine shed (2-road)",
     category: CAT,

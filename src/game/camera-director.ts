@@ -174,6 +174,62 @@ export function nearPlaneFor(distance: number): number {
   return Math.max(5, distance / 30);
 }
 
+/**
+ * Far out, the view is held to the table (bug report 2026-11-29, "zoomed out far enough this looks odd": a line's
+ * sheet open, the view pulled back and panned to the land's edge, two thirds of the screen was haze and the countryside
+ * beyond, the map small in a corner). Three limits that tighten only as the view pulls back, so close up nothing
+ * changes:
+ *
+ * - `heldBounds`: the point looked at is kept in from the land's edge by about half the ground the view spans
+ *   (`farInset`): at the zoom limit, near the land's middle.
+ * - `maxPolarFor`: the view looks down more steeply (no lower than `FAR_MAX_POLAR` from straight down), so the horizon
+ *   and the hazy countryside don't fill the top of the screen.
+ * - `landMaxDistance`: no further out than shows the whole land (a small land isn't seen from as far as a big one).
+ *
+ * All a few multiplications, no allocation: set every frame.
+ */
+export const NEAR_MAX_POLAR = 1.42;
+export const FAR_MAX_POLAR = 0.95;
+/** The tilt limit eases from `NEAR_MAX_POLAR` to `FAR_MAX_POLAR` between these distances (mm). */
+export const FAR_TILT_FROM = 3000;
+export const FAR_TILT_TO = 9000;
+/** Ground the view may show past the land's edge before the look-at point is held in (mm). */
+export const FAR_EDGE_SLACK = 1500;
+/** A land's whole span fits the zoom limit's view this many times over (with the haze around it). */
+const LAND_FIT = 0.85;
+/** The zoom limit is never nearer than this (a tiny land: still a way out). */
+export const LAND_MAX_MIN = 6000;
+
+export function maxPolarFor(distance: number): number {
+  const t = Math.min(1, Math.max(0, (distance - FAR_TILT_FROM) / (FAR_TILT_TO - FAR_TILT_FROM)));
+  const e = t * t * (3 - 2 * t);
+  return NEAR_MAX_POLAR + (FAR_MAX_POLAR - NEAR_MAX_POLAR) * e;
+}
+
+/** How far in from the land's edge (mm) the look-at point is held from `distance` mm out. 0 close up. */
+export function farInset(distance: number, fovDeg: number): number {
+  return Math.max(0, distance * Math.tan((fovDeg * Math.PI) / 360) - FAR_EDGE_SLACK);
+}
+
+/** `land` pulled in by `inset` on every side, never past its middle (in place in `out`). */
+export function heldBounds(land: ViewBounds, inset: number, out: ViewBounds): ViewBounds {
+  if (!Number.isFinite(land.x0 + land.x1 + land.z0 + land.z1)) return Object.assign(out, land);
+  const cx = (land.x0 + land.x1) / 2;
+  const cz = (land.z0 + land.z1) / 2;
+  out.x0 = Math.min(cx, land.x0 + inset);
+  out.x1 = Math.max(cx, land.x1 - inset);
+  out.z0 = Math.min(cz, land.z0 + inset);
+  out.z1 = Math.max(cz, land.z1 - inset);
+  return out;
+}
+
+/** The zoom limit for a land (its bounds, mm): far enough to see it all, within `cap`. */
+export function landMaxDistance(land: ViewBounds, fovDeg: number, cap: number): number {
+  const half = Math.hypot(land.x1 - land.x0, land.z1 - land.z0) / 2;
+  if (!Number.isFinite(half)) return cap;
+  return Math.min(cap, Math.max(LAND_MAX_MIN, (LAND_FIT * half) / Math.tan((fovDeg * Math.PI) / 360)));
+}
+
 const sph = new Spherical();
 const off = new Vector3();
 

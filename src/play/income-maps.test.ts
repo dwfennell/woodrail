@@ -5,7 +5,7 @@ import { SIM_HZ } from "../sim";
 import { HarbourTrade } from "../game/harbours";
 import { attachPassengers, peopleArrive } from "../game/passengers";
 import { Progress } from "../game/progress";
-import { payDelivery } from "../game/rewards";
+import { deliveredSoFar, payDelivery } from "../game/rewards";
 import { TownLife, type TownLifeHost } from "../game/town-life";
 import { STAPLES } from "../game/towns";
 import { loadBugMap } from "./bugmap";
@@ -21,8 +21,9 @@ import { loadBugMap } from "./bugmap";
  *
  * What it leaves out, as the replay does: the player (no taps: lines run as saved, nothing new built, no research).
  */
-const RUN = !!process.env.INCOME_MAPS;
-const MINUTES = Number(process.env.INCOME_MINUTES ?? 60);
+const ENV: Record<string, string | undefined> = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
+const RUN = !!ENV.INCOME_MAPS;
+const MINUTES = Number(ENV.INCOME_MINUTES ?? 60);
 
 const MAPS: Record<string, string> = {
   ...import.meta.glob("./bugmaps/reference/*.txt", { query: "?raw", import: "default", eager: true }),
@@ -33,7 +34,7 @@ describe.skipIf(!RUN)("players' maps: income by source", () => {
   it(`each Game map, ${MINUTES} min`, async () => {
     let n = 0;
     // (`INCOME_SHARD=i/n`: every n-th map from the i-th, so n runs share the maps over the cores.)
-    const [shard, shards] = (process.env.INCOME_SHARD ?? "0/1").split("/").map(Number);
+    const [shard, shards] = (ENV.INCOME_SHARD ?? "0/1").split("/").map(Number);
     for (const [k, [file, text]] of Object.entries(MAPS).entries()) {
       if (k % shards !== shard) continue;
       const copy = await readMapText(text);
@@ -48,7 +49,7 @@ describe.skipIf(!RUN)("players' maps: income by source", () => {
       const life = new TownLife(host, {
         grew: () => {},
         received: (town, kind, k, before) => {
-          const paid = payDelivery(p, kind, k, before, town);
+          const paid = payDelivery(p, kind, k, before, deliveredSoFar(w, kind) - k, town);
           const need = Math.max(0, Math.min(k, (before.wants[kind] ?? 0) - (before.got[kind] ?? 0)));
           const grow = Math.round((paid * need) / k);
           tally.grow += grow;

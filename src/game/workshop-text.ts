@@ -38,7 +38,7 @@ export function keptText(why: Exclude<KeepWhy, "nothing" | "route">, kind: Cargo
 }
 
 /** `notLoadingText`'s words for why the stop it would carry goods to has no room for them. */
-const TAKER_ROOM_WORDS: Record<TakerRoom, string> = { full: "is full", aboard: "has room only for what's on board", unneeded: "doesn't need any yet" };
+const TAKER_ROOM_WORDS: Record<TakerRoom, string> = { full: "is full", aboard: "has room only for what's on board", unneeded: "doesn't need any yet", stocked: "has all it keeps stocked" };
 
 /**
  * Why a routed train won't pick up `kind` at `place`, the stop it's heading for or standing at (`Economy.notLoadingAt`),

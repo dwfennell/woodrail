@@ -22,7 +22,7 @@ import { engineStatus } from "../game/engine-status";
 import { economyChecks } from "../game/dev-checks";
 import { INVARIANTS, type Invariant, type Invariants } from "../sim/invariants";
 import { inUse, Progress } from "../game/progress";
-import { cardView, firstTimeGift, learnGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
+import { cardView, deliveredSoFar, firstTimeGift, learnGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
 import { techOf, TECHS, unlocksOf } from "../game/tech";
 import { attachResearch, canResearch, costOf as researchCost, lacking as researchLacking, wants as researchWants, pick as pickResearch, setSpeed, studying, tick as researchTick } from "../game/research";
 import { isFree, pieceThing, ruleOf, THING_RULES, thingsFor, type ThingId } from "../game/things";
@@ -214,14 +214,14 @@ const GOALS_LONG = !!ENV.GOALS_LONG;
 const GOALS_LONG_MINUTES = Number(ENV.BALANCE_GOALS_LONG_MINUTES ?? 440);
 /** The goals the fast part doesn't reach by `GOALS_RUN_MINUTES`, with why. */
 export const GOALS_NOT_REACHED: Readonly<Record<string, string>> = {
-  "float-goods": "River barges needs Train routes and Cranes 1, and a river landing wants a straight run of river by the line on both ends of a barge's route: this player's one line between the starter towns has none, and it researches what its line needs (`GOALS_WISH`). The player's path is e2e:water's (a landing from the tray, a barge bought on its card, a route by taps, logs carried and delivered)",
-  "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (see float-goods), and a harbour, which stands only in the long part at about minute 397. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
+  "build-summit": "The Summit Railway (the game arc's first wonder) opens at a City with the rack and tunnels learned, both tier-3 rows this player doesn't pick, and its hotel takes bricks, glass, furniture, bread and ice cream, chains it never builds: the long play-through of the arc's step 3 is to reach it. Its player's path is e2e:wonders's (the card's Start paid by a tap, a train carrying the stage's goods up to its halt, the stage built)",
+  "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (it needs a river landing on the line, which its one line hasn't), and a harbour, which stands only in the long part at about minute 397. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
   "open-harbour": "Harbours needs Mines learned (about minute 219), then 30 planks and 20 stone at the school, and the harbour 15 planks and 10 stone at the workshop, all on the one goods train: it stands at about 397, a boat trades at 412: the long part's (GOALS_LONG=1)",
 };
 /** The goals the long part doesn't reach by `GOALS_LONG_MINUTES`, with why: each must be allowed in the fast part too. */
 export const GOALS_LONG_NOT_REACHED: Readonly<Record<string, string>> = {
-  "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (see float-goods), and a harbour, which stands only in the long part at about minute 397. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
-  "float-goods": "River barges needs Train routes and Cranes 1, and a river landing wants a straight run of river by the line on both ends of a barge's route: this player's one line between the starter towns has none, and it researches what its line needs (`GOALS_WISH`). The player's path is e2e:water's (a landing from the tray, a barge bought on its card, a route by taps, logs carried and delivered)",
+  "build-summit": "As in the fast part: the rack and tunnels aren't picked, nor the hotel's chains built (the arc's step 3 adds the long play-through that reaches it); its path is e2e:wonders's",
+  "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (it needs a river landing on the line, which its one line hasn't), and a harbour, which stands only in the long part at about minute 397. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
 };
 
 /** The goals neither met nor listed in `allowed` (with why), and those listed but met or not goals at all. */
@@ -485,7 +485,7 @@ class Player {
     school: (kind, d) => researchWants(this.progress, kind, (id) => schoolTakesFor(this.w, d, this.progress.learned, id)) > 0,
       received: (t, kind, n, before) => {
         this.lastDelivered.set(t.id, this.tick);
-        const paid = payDelivery(this.progress, kind, n, before, t);
+        const paid = payDelivery(this.progress, kind, n, before, deliveredSoFar(this.w, kind) - n, t);
         // (Income by what it was for: a good the town wanted to grow, or one it bought without needing it.)
         const need = Math.max(0, Math.min(n, (before.wants[kind] ?? 0) - (before.got[kind] ?? 0)));
         const grow = Math.round((paid * need) / n);
@@ -1337,8 +1337,20 @@ function industryAt(P: Player, type: PieceTypeId, ref: number): number {
  * The industry's piece is placed (it must already be in the toy box). Returns the new piece (or the target's piece),
  * and the free end beyond it; or null, with everything put back.
  */
-function extend(P: Player, to: { type: PieceTypeId; cells: number[]; after?: PieceTypeId } | { target: () => number[] }, maxSites = 30): { id: number; beyond: number } | null {
-  for (const end of lineEnds(P).sort((a, b) => 0 * a.ref - 0 * b.ref)) {
+function extend(P: Player, to: { type: PieceTypeId; cells: number[]; after?: PieceTypeId; nearestFirst?: boolean } | { target: () => number[] }, maxSites = 30): { id: number; beyond: number } | null {
+  // (`nearestFirst`: the line's ends nearest the first of `cells` tried first, as a player puts a mill by the farm;
+  // otherwise in the layout's order.)
+  const ends = lineEnds(P);
+  if ("cells" in to && to.nearestFirst && to.cells.length > 0) {
+    const g = P.w.landscape.grid;
+    const [cx, cz] = [g.centreX(g.colOf(to.cells[0])), g.centreZ(g.rowOf(to.cells[0]))];
+    const away = (e: { ref: number }) => {
+      const at = P.w.layout.worldConnector(e.ref, peg);
+      return Math.hypot(at.x - cx, at.z - cz);
+    };
+    ends.sort((a, b) => away(a) - away(b));
+  }
+  for (const end of ends) {
     if (P.w.sim.pieceOccupied(end.buffer)) continue;
     const bufPose = P.w.layout.getPiece(end.buffer)!;
     P.editor.remove(end.buffer);
@@ -2508,7 +2520,11 @@ class Playthrough {
         const near = [this.farm, ...w.stations.values()].map((id) => w.layout.getPiece(id)).filter((p) => !!p).map((p) => g.cellAtWorld(p!.pose.x, p!.pose.z)).filter((i) => i !== -1);
         P.crafting.cancel("piece:depot-mill");
         P.make(new Map([["piece:depot-mill", 1]]));
-        const r = extend(P, { type: "depot-mill", cells: near }) ?? (s.learned.has("switches") ? branchOff(P, "depot-mill", near) : null);
+        // (The line end nearest the farm first: tried in the layout's order, the mill's place swung with where the goods
+        // train stood. On main it stood on the end beyond the forest at minute 44, so the mill went by the farm; bought 3
+        // minutes sooner with the first loads' double pay, that end was free, the mill went beyond the forest, the
+        // sawmill went short of logs, and the mine opened after minute 175, not at 163.)
+        const r = extend(P, { type: "depot-mill", cells: near, nearestFirst: true }) ?? (s.learned.has("switches") ? branchOff(P, "depot-mill", near) : null);
         if (r) {
           this.mill = r.id;
           capEnd(P, r.beyond);

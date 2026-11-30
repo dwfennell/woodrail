@@ -4,7 +4,7 @@ import { PROGRESS_KEYS, serializeWorld } from "../persist/save";
 import { SIM_HZ, SIM_DT } from "../sim";
 import { attachPassengers, peopleArrive } from "../game/passengers";
 import { Progress } from "../game/progress";
-import { payDelivery } from "../game/rewards";
+import { deliveredSoFar, payDelivery } from "../game/rewards";
 import { TownLife, type TownLifeHost } from "../game/town-life";
 import { HaulLog } from "../economy/history";
 import { loadBugMap } from "./bugmap";
@@ -34,7 +34,7 @@ describe.skipIf(!RUN)("the delivery history in a save", () => {
     const life = new TownLife(host, {
       grew: () => {},
       received: (town, kind, k, before) => {
-        const paid = payDelivery(p, kind, k, before, town);
+        const paid = payDelivery(p, kind, k, before, deliveredSoFar(w, kind) - k, town);
         earned += paid;
         w.economy.history.paid(town.id, kind, k, paid);
       },

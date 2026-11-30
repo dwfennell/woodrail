@@ -7,7 +7,7 @@ import { describe as describeGoods } from "../economy/goods";
 import { siteWhy, updateRates } from "../game/industries";
 import { landmarksAt, landmarksOf, townLandmarks } from "../game/landmarks";
 import { Progress } from "../game/progress";
-import { cardView, describeThings, firstTimeGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
+import { cardView, deliveredSoFar, describeThings, firstTimeGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
 import { attachEngines, powered, topSpeed } from "../game/engines";
 import { CITY_SCHOOL_ID, COLLEGE_SCHOOL_ID, UNIVERSITY_SCHOOL_ID } from "../game/blueprints";
 import { needMet, ready, techOf } from "../game/tech";
@@ -73,7 +73,7 @@ class Tour {
     const host: TownLifeHost = Object.assign(w, { footprintOf: (asset: string) => footprintOf(asset), editLand: () => {}, propsChanged: () => {}, setSignBadge: () => {} });
     this.town = new TownLife(host, {
       received: (t, kind, n, before) => {
-        const paid = payDelivery(this.progress, kind, n, before, t);
+        const paid = payDelivery(this.progress, kind, n, before, deliveredSoFar(this.w, kind) - n, t);
         if (townLandmarks(t).has("market")) this.coins.market += paid;
       },
       grew: (t, status, built) => {

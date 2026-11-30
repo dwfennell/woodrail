@@ -152,7 +152,8 @@ const start = await p.evaluate(async () => {
   const elsewhere = plan.find((q) => !land.grid.hasPlot(q.px, q.pz));
   return { site: s ? { kind: s.kind, found: !!s.found } : null, planned: plan.map((q) => q.kind).sort(), inStart: (land.secrets ?? []).length, landCard: elsewhere ? describeLand(landForSale(land, elsewhere.px, elsewhere.pz)) : "" };
 });
-check("1. the starter map plans six secrets, one in its start (hidden)", start.planned.length === 6 && start.inStart === 1 && start.site && !start.site.found, JSON.stringify(start));
+// Six secrets, and the Summit (a wonder on a secret site of its own kind since 2026-11-28: src/game/wonders.ts).
+check("1. the starter map plans six secrets and the summit, one in its start (hidden)", start.planned.length === 7 && start.planned.includes("summit") && start.inStart === 1 && start.site && !start.site.found, JSON.stringify(start));
 check("1. …the land for sale with one says something lies hidden there", start.landCard.includes("Something lies hidden here"), start.landCard);
 const middle = await sitePoint(0, -10);
 await look(middle, 900, 0.95);

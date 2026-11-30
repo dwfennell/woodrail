@@ -3,10 +3,11 @@ import { capAt, capOf, CARGO, SHED_CAP } from "../economy";
 import { deserializeWorld, serializeWorld } from "../persist/save";
 import { isWater, SURF_RIVER } from "../landscape";
 import { siteWhy } from "./industries";
-import { BOAT_DOCKED, BOAT_EVERY, BOAT_LOADS, BOAT_SAIL, boatPays, LIGHTHOUSE_ASSET, SHIP_LOADS, buyPrice, depotPoint, goodsForSale, HarbourTrade, loadBoat, QUAY, waterWay, type HarbourEvent } from "./harbours";
+import { forgetGluts, GLUT_FLOOR, GLUT_FORGET, GLUT_MAX, glutShare, BOAT_DOCKED, BOAT_EVERY, BOAT_LOADS, BOAT_SAIL, boatPays, LIGHTHOUSE_ASSET, SHIP_LOADS, buyPrice, depotPoint, goodsForSale, HarbourTrade, lighthouseWords, loadBoat, QUAY, waterWay, type HarbourEvent } from "./harbours";
 import { Progress } from "./progress";
 import { buildStarterWorld, syncIndustries } from "./world";
 import { coastWorld, harbourSite } from "./harbours-testing";
+import { placeName as placeNameOf } from "./route-stops";
 
 describe("harbours", () => {
   it("stand by water boats can reach: the way in runs over water, from out at sea to the quay", () => {
@@ -65,7 +66,11 @@ describe("harbours", () => {
     expect(leave.t - sold.t).toBe(BOAT_DOCKED);
     expect(again.t - leave.t).toBe(BOAT_SAIL + BOAT_EVERY);
     expect(sold.e.kind === "sold" && sold.e.goods).toEqual({ planks: 6 });
-    expect(p.coins).toBe(12 + 4);
+    // (Half a town's price, each plank a twelfth less as the market fills: `boatPays`' glut. 12 + 4 once.)
+    expect(sold.e.kind === "sold" && sold.e.coins).toBe(boatPays({ planks: 6 }, false, {}));
+    const paid = log.reduce((n, l) => n + (l.e.kind === "sold" ? l.e.coins : 0), 0);
+    expect(p.coins).toBe(paid);
+    expect(p.coins).toBeLessThan(12 + 4);
     expect(p.counts.get("exported")).toBe(8);
   });
 
@@ -95,7 +100,9 @@ describe("harbours", () => {
     expect((sold.goods.planks ?? 0) + (sold.goods.stone ?? 0)).toBe(SHIP_LOADS);
     expect(SHIP_LOADS).toBe(24);
     // A town's full price: twice what a rowing boat pays for the same.
-    expect(sold.coins).toBe(boatPays(sold.goods, true));
+    // (Each load a little less as the market fills: between full price and a tenth of it.)
+    expect(sold.coins).toBeLessThan(boatPays(sold.goods, true));
+    expect(sold.coins).toBeGreaterThan(boatPays(sold.goods, true) * GLUT_FLOOR);
     expect(boatPays({ planks: 14, stone: 10 }, true)).toBe(2 * boatPays({ planks: 14, stone: 10 }));
     // (Two ships call in 400 s: the second takes the 6 left.)
     expect(w.economy.shipLoads).toBe(30);
@@ -321,5 +328,60 @@ describe("harbours", () => {
     expect(back.value.economy.landedFrom.get(wagon.id)).toBe(e.id);
     // No planks landed there now, yet the wagon doesn't unload its bought ones back.
     expect(back.value.economy.needsService(e, wagon.id)).toBe(false);
+  });
+
+  it("a harbour's market fills (each load a twelfth less, to a tenth) and forgets in two minutes", () => {
+    expect(glutShare(0)).toBe(1);
+    expect(glutShare(6)).toBeCloseTo(0.5);
+    expect(glutShare(GLUT_MAX)).toBeCloseTo(GLUT_FLOOR);
+    expect(glutShare(GLUT_MAX + 5)).toBe(GLUT_FLOOR);
+    // 24 toys to a cargo ship: the first at 22, the last at a tenth of it; far less than 24 × 22.
+    const glut = {};
+    const once = boatPays({ toys: 24 }, true, glut);
+    expect(once).toBeLessThan(24 * 22 * 0.4);
+    expect(once).toBeGreaterThan(24 * 22 * 0.1);
+    // Straight away again: all at the floor.
+    expect(boatPays({ toys: 24 }, true, glut)).toBe(Math.round(24 * 22 * GLUT_FLOOR));
+    // Two quiet minutes: full price again.
+    const gluts = new Map([[1, glut]]);
+    forgetGluts(gluts, GLUT_FORGET);
+    expect(gluts.size).toBe(0);
+    expect(boatPays({ toys: 1 }, true, {})).toBe(22);
+  });
+});
+
+
+describe("a harbour's card after a boat called", () => {
+  it("says what the boat took and paid, while it's tied up, sailing away and till the next comes", () => {
+    const w = coastWorld();
+    const id = w.layout.addPiece("depot-harbour", harbourSite(w));
+    syncIndustries(w);
+    const d = w.economy.depotAtPiece(id)!;
+    d.piles[CARGO.planks.index] = 6;
+    const p = Progress.fresh();
+    const trade = new HarbourTrade();
+    const coins0 = p.coins;
+    for (let t = 0; t < 200 && d.piles[CARGO.planks.index] > 0; t++) trade.update(w, p, 1);
+    const paid = p.coins - coins0;
+    expect(paid).toBeGreaterThan(0);
+    expect(trade.describe(d.id)).toMatch(new RegExp(`^A boat is tied up at the quay: it took 6.* planks for ${paid} coins\\.`));
+    for (let t = 0; t < BOAT_DOCKED + 1; t++) trade.update(w, p, 1);
+    expect(trade.describe(d.id)).toMatch(new RegExp(`^The boat is sailing away: it took 6.* planks for ${paid} coins`));
+    for (let t = 0; t < BOAT_SAIL + 1; t++) trade.update(w, p, 1);
+    expect(trade.describe(d.id)).toMatch(new RegExp(`^Next boat in \\d:\\d\\d\\. The last one took 6.* planks for ${paid} coins\\.`));
+  });
+});
+
+describe("a lighthouse's card", () => {
+  it("names the harbour whose boats it brings twice as often, or says it's near none and how near to stand it", () => {
+    const w = coastWorld();
+    const pose = harbourSite(w);
+    const id = w.layout.addPiece("depot-harbour", pose);
+    syncIndustries(w);
+    const q = depotPoint(pose, QUAY.t, QUAY.l);
+    const near = lighthouseWords(w, q.x + 200, q.z, (d) => placeNameOf(w, d));
+    expect(near).toMatch(/^Boats come twice as often to .*harbour$/);
+    expect(near).toContain(placeNameOf(w, w.economy.depotAtPiece(id)!.id));
+    expect(lighthouseWords(w, q.x + 2000, q.z, (d) => placeNameOf(w, d))).toBe("No harbour near: stand it within 5 squares of a harbour's quay and its boats come twice as often");
   });
 });

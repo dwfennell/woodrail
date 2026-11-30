@@ -138,7 +138,7 @@ const dragSignal = async (joint, key = "signal") => {
   // (Where the preview's posts stood just before it was let go: each ghost model's foot, world plan x, z.)
   lastHeld = await p.evaluate(() => {
     const m = window.woodrail.interaction.mode;
-    return { kind: m.kind, target: m.target, overTray: m.overTray, cramped: window.woodrail.interaction.signalCramped };
+    return { kind: m.kind, target: m.target, overTray: m.overTray, cramped: window.woodrail.interaction.signals.signalCramped };
   });
   lastFeet = await p.evaluate(() => {
     const w = window.woodrail;
