@@ -5,6 +5,7 @@ import { isWater, SURF_RIVER } from "../landscape";
 import { siteWhy } from "./industries";
 import { forgetGluts, GLUT_FLOOR, GLUT_FORGET, GLUT_MAX, glutShare, BOAT_DOCKED, BOAT_EVERY, BOAT_LOADS, BOAT_SAIL, boatPays, LIGHTHOUSE_ASSET, SHIP_LOADS, SHIP_SOON, buyPrice, depotPoint, goodsForSale, HarbourTrade, lighthouseWords, loadBoat, QUAY, waterWay, type HarbourEvent } from "./harbours";
 import { Progress } from "./progress";
+import { berthFor, SHIP_HULL } from "./berth";
 import { buildStarterWorld, syncIndustries } from "./world";
 import { coastWorld, harbourSite } from "./harbours-testing";
 import { placeName as placeNameOf } from "./route-stops";
@@ -191,7 +192,10 @@ describe("harbours", () => {
     expect(e).toMatchObject({ kind: "arrive", depotId: d.id, ship: true, after: 3 });
     if (e.kind !== "arrive") throw new Error("no arrival");
     expect(e.way[0]).toEqual(from);
-    expect(e.way[e.way.length - 1]).toEqual(q);
+    // To its berth alongside the quay (`berthFor`), the last leg in along the quay from the berth's approach.
+    const berth = berthFor(w.landscape, w.layout, pose, SHIP_HULL)!;
+    expect(e.way[e.way.length - 1]).toEqual({ x: berth.x, z: berth.z });
+    expect(e.way[e.way.length - 2]).toEqual(berth.approach);
     expect(e.seconds).toBeGreaterThanOrEqual(BOAT_SAIL);
     expect(trade.boatAt(d.id)?.phase).toBe("in");
     // It ties up when it gets there and takes its 24 loads at a town's full price.

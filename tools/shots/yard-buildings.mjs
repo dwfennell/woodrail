@@ -33,7 +33,11 @@ mkdirSync(OUT, { recursive: true });
 const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5397, strictPort: false }, logLevel: "error" });
 await server.listen();
 const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"] });
+const GPU_ARGS =
+  process.platform === "darwin"
+    ? ["--headless=new", "--use-angle=metal", "--enable-gpu", "--ignore-gpu-blocklist"]
+    : ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
+const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: GPU_ARGS });
 const p = await b.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
 p.on("pageerror", (e) => console.log("pageerror", e.message));
 await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
@@ -64,6 +68,7 @@ for (const id of IDS) {
       const put = async (asset, v, dz) => {
         const m = await w.propLibrary.load(modelKey(asset, v, 0));
         const box = new THREE.Box3();
+        let triangles = 0;
         for (const part of m.parts) {
           const mesh = new THREE.Mesh(part.geometry, part.material);
           mesh.castShadow = mesh.receiveShadow = true;
@@ -72,10 +77,11 @@ for (const id of IDS) {
           g.add(mesh);
           part.geometry.computeBoundingBox();
           box.union(part.geometry.boundingBox);
+          triangles += (part.geometry.index ? part.geometry.index.count : part.geometry.attributes.position.count) / 3;
         }
-        return box;
+        return { box, triangles };
       };
-      const box = await put(id, 0, 0);
+      const { box, triangles } = await put(id, 0, 0);
       // (The row house stands clear of the yard building's side, whatever its width.)
       await put(beside, variant, box.max.z + 60);
       const t = w.world.landscape.towns[0].centre;
@@ -89,13 +95,13 @@ for (const id of IDS) {
       for (const el of document.body.querySelectorAll("*")) if (el.tagName !== "CANVAS" && !el.querySelector("canvas") && !el.closest("canvas")) el.style.visibility = "hidden";
       w.invalidate();
       await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 8000))]);
-      return [box.max.x - box.min.x, box.max.y, box.max.z - box.min.z].map(Math.round);
+      return [box.max.x - box.min.x, box.max.y, box.max.z - box.min.z, triangles].map(Math.round);
     },
     [id, BESIDE, VARIANT, Y, num("yaw", 2), num("pitch", 1.05)],
   );
   await p.waitForTimeout(500);
   await p.screenshot({ path: `${OUT}/${id}.jpg`, type: "jpeg", quality: 84 });
-  console.log(id, `${size[0]} x ${size[2]} mm, ${size[1]} high`);
+  console.log(id, `${size[0]} x ${size[2]} mm, ${size[1]} high, ${size[3]} triangles`);
 }
 // The sheet: every picture in a grid, each under its name.
 const sheet = await b.newPage({ viewport: { width: 1600, height: 100 }, deviceScaleFactor: 1 });

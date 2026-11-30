@@ -1,6 +1,7 @@
 import { CARGO, CARGO_KINDS, capAt, RECIPES, type CargoKind, type DepotState } from "../economy";
 import { CELL, isWater, shoreDistance, SURF_SEA, type Landscape } from "../landscape";
-import type { Pose } from "../track";
+import type { Layout, Pose } from "../track";
+import { berthFor, BOAT_HULL, SHIP_HULL, type Berth, type Hull } from "./berth";
 import type { Bag } from "../economy/goods";
 import type { Progress } from "./progress";
 import { PRICES } from "./towns";
@@ -91,11 +92,20 @@ export function waterWay(land: Landscape, pose: Pose, seaOnly = false): { x: num
  * it): `waterWay`'s, for any point (a shipyard's launched ship sails it backwards, out to sea). Null if none.
  */
 export function wayFrom(land: Landscape, q: { x: number; z: number }, seaOnly = false): { x: number; z: number }[] | null {
+  const pts = seaPath(land, q, seaOnly);
+  return pts ? smooth([...pts, q]) : null;
+}
+
+/**
+ * The squares of water from out at sea (or past the land's edge) to those beside `to`: world points, the far start
+ * first, `to` itself not among them; null if that water doesn't lead out.
+ */
+function seaPath(land: Landscape, to: { x: number; z: number }, seaOnly = false): { x: number; z: number }[] | null {
   const g = land.grid;
-  // Start from the water squares beside the quay.
+  // Start from the water squares beside the point.
   const starts: number[] = [];
-  const col = g.colAt(q.x);
-  const row = g.rowAt(q.z);
+  const col = g.colAt(to.x);
+  const row = g.rowAt(to.z);
   for (let dr = -1; dr <= 1; dr++) {
     for (let dc = -1; dc <= 1; dc++) {
       const i = g.index(col + dc, row + dr);
@@ -127,8 +137,7 @@ export function wayFrom(land: Landscape, q: { x: number; z: number }, seaOnly = 
       // In from beyond: past the edge of the land, or further out to sea.
       const away = exit.dc !== 0 || exit.dr !== 0 ? exit : seaward(land);
       pts.unshift({ x: pts[0].x + away.dc * CELL * 6, z: pts[0].z + away.dr * CELL * 6 });
-      pts.push(q);
-      return smooth(pts);
+      return pts;
     }
     const c = g.colOf(i);
     const r = g.rowOf(i);
@@ -187,6 +196,27 @@ export function waterBetween(land: Landscape, from: { x: number; z: number }, to
     }
   }
   return null;
+}
+
+/**
+ * A harbour boat's ways: in from the sea to its berth alongside the quay (`berthFor`: the last stretch along the quay,
+ * so it ties up parallel to it), and out again (on ahead where there's room, else backing out the way it came; in the
+ * order it sails); null if the water by the quay doesn't lead out. With no berth that fits its hull, the old way in to
+ * the quay's point, and out the same way.
+ */
+export function harbourWays(land: Landscape, layout: Layout | null, pose: Pose, hull: Hull): { in: { x: number; z: number }[]; out: { x: number; z: number }[]; berth: Berth | null } | null {
+  const b = berthFor(land, layout, pose, hull);
+  if (!b) {
+    const way = waterWay(land, pose);
+    return way ? { in: way, out: [...way].reverse(), berth: null } : null;
+  }
+  const inPath = seaPath(land, b.approach);
+  if (!inPath) return null;
+  const way = [...smooth([...inPath, b.approach]), { x: b.x, z: b.z }];
+  if (!b.depart) return { in: way, out: [...way].reverse(), berth: b };
+  const outPath = seaPath(land, b.depart);
+  if (!outPath) return { in: way, out: [...way].reverse(), berth: b };
+  return { in: way, out: [{ x: b.x, z: b.z }, ...smooth([b.depart, ...outPath.reverse()])], berth: b };
 }
 
 /** Which way the open sea is (a step in squares). */
@@ -348,7 +378,7 @@ export function loadBoat(d: DepotState, loads = BOAT_LOADS, landed?: Int32Array)
 }
 
 export type HarbourEvent =
-  /** A boat sailing in or out (`ship`: a cargo ship, once Cargo ships is learned). */
+  /** A boat sailing in or out (`ship`: a cargo ship, once Cargo ships is learned); `way` in the order it sails. */
   | {
       kind: "arrive" | "leave";
       depotId: number;
@@ -373,8 +403,10 @@ interface Boat {
   phase: "away" | "in" | "docked" | "out";
   /** Seconds left in this phase. */
   left: number;
-  /** The way it came in (it leaves the same way, backwards). */
+  /** The way it came in, to its berth alongside the quay. */
   way: { x: number; z: number }[] | null;
+  /** The way it goes out (in the order it sails: on ahead, or back the way it came). */
+  out?: { x: number; z: number }[] | null;
   /** Where its harbour stood (the piece and its pose) when the boat set out: a moved harbour sends it away. */
   at: string;
   /** A cargo ship was launched while this boat was in: the next comes `SHIP_SOON` after it's gone. */
@@ -390,7 +422,7 @@ export class HarbourTrade {
   /** Goods on order at each harbour, for its next boat (not saved: nothing is paid till they come). */
   private readonly orders = new Map<number, Bag>();
   /** The way in for each harbour's piece, and the land's revision and pose it was found for. */
-  private readonly ways = new Map<number, { key: string; way: { x: number; z: number }[] | null }>();
+  private readonly ways = new Map<number, { key: string; ways: { in: { x: number; z: number }[]; out: { x: number; z: number }[] } | null }>();
   /** Cargo ships built when last looked (−1: not yet looked, since a load: a loaded map's ships aren't news). */
   private shipsSeen = -1;
   /**
@@ -433,12 +465,14 @@ export class HarbourTrade {
       if (boat.left > 0) continue;
       switch (boat.phase) {
         case "away": {
-          const way = this.wayFor(world.landscape, d.pieceId, piece.pose);
+          const ways = this.waysFor(world.landscape, world.layout, d.pieceId, piece.pose, ship);
+          const way = ways?.in ?? null;
           if (!way) {
             boat.left = every;
             break;
           }
           boat.way = way;
+          boat.out = ways?.out ?? null;
           boat.phase = "in";
           boat.left = BOAT_SAIL;
           events.push({ kind: "arrive", depotId: d.id, way, ...(ship ? { ship } : {}) });
@@ -481,7 +515,7 @@ export class HarbourTrade {
         case "docked":
           boat.phase = "out";
           boat.left = BOAT_SAIL;
-          events.push({ kind: "leave", depotId: d.id, way: boat.way ?? [], ...(ship ? { ship } : {}) });
+          events.push({ kind: "leave", depotId: d.id, way: boat.out ?? [...(boat.way ?? [])].reverse(), ...(ship ? { ship } : {}) });
           break;
         case "out":
           boat.phase = "away";
@@ -571,7 +605,7 @@ export class HarbourTrade {
    */
   welcome(world: World, p: Progress, from: { x: number; z: number }, after = 0): HarbourEvent | null {
     if (!p.learned.has("cargo-ships") || world.economy.shipsBuilt <= 0) return null;
-    let best: { d: DepotState; way: { x: number; z: number }[]; length: number; at: string } | null = null;
+    let best: { d: DepotState; way: { x: number; z: number }[]; out: { x: number; z: number }[]; length: number; at: string } | null = null;
     for (const d of world.economy.allDepots()) {
       if (d.role !== "harbour") continue;
       const piece = world.layout.getPiece(d.pieceId);
@@ -579,13 +613,18 @@ export class HarbourTrade {
       const at = `${d.pieceId},${piece.pose.x},${piece.pose.z},${piece.pose.heading}`;
       const boat = this.boats.get(d.id);
       if (boat && (boat.phase !== "away" || boat.at !== at)) continue;
-      // (Its own way in is how it leaves: a harbour boats can't reach isn't one to sail to.)
-      if (!this.wayFor(world.landscape, d.pieceId, piece.pose)) continue;
-      const way = waterBetween(world.landscape, from, depotPoint(piece.pose, QUAY.t, QUAY.l));
-      if (!way) continue;
+      // Its berth alongside the quay (`berthFor`), and the harbour's way out from it: a harbour ships can't reach
+      // from the sea isn't one to sail to. It comes over the water to the berth's approach, then in along the quay.
+      const ways = harbourWays(world.landscape, world.layout, piece.pose, SHIP_HULL);
+      if (!ways) continue;
+      const b = ways.berth;
+      const to = b ? b.approach : depotPoint(piece.pose, QUAY.t, QUAY.l);
+      const there = waterBetween(world.landscape, from, to);
+      if (!there) continue;
+      const way = b ? [...there, { x: b.x, z: b.z }] : there;
       let length = 0;
       for (let k = 1; k < way.length; k++) length += Math.hypot(way[k].x - way[k - 1].x, way[k].z - way[k - 1].z);
-      if (!best || length < best.length) best = { d, way, length, at };
+      if (!best || length < best.length) best = { d, way, out: ways.out, length, at };
     }
     // The others: soon, not a full wait (and `update` mustn't do it again).
     for (const b of this.boats.values()) {
@@ -594,10 +633,9 @@ export class HarbourTrade {
     }
     this.shipsSeen = world.economy.shipsBuilt;
     if (!best) return null;
-    const piece = world.layout.getPiece(best.d.pieceId)!;
     const seconds = Math.min(SHIP_TRIP_MAX, Math.max(BOAT_SAIL, Math.round(best.length / SHIP_SPEED)));
-    // It ties up when it gets there, and leaves by the harbour's own way out to sea.
-    this.boats.set(best.d.id, { phase: "in", left: after + seconds, way: this.wayFor(world.landscape, best.d.pieceId, piece.pose), at: best.at });
+    // It ties up at its berth when it gets there, and leaves by the harbour's own way out to sea.
+    this.boats.set(best.d.id, { phase: "in", left: after + seconds, way: best.way, out: best.out, at: best.at });
     return { kind: "arrive", depotId: best.d.id, way: best.way, ship: true, seconds, after };
   }
 
@@ -647,12 +685,13 @@ export class HarbourTrade {
     this.lastSale.clear();
   }
 
-  private wayFor(land: Landscape, pieceId: number, pose: Pose): { x: number; z: number }[] | null {
-    const key = `${land.grid.revision},${pose.x},${pose.z},${pose.heading}`;
+  /** A harbour's boat's ways in and out (`harbourWays`), kept till the land, the track or the harbour moves. */
+  private waysFor(land: Landscape, layout: Layout, pieceId: number, pose: Pose, ship: boolean): { in: { x: number; z: number }[]; out: { x: number; z: number }[] } | null {
+    const key = `${land.grid.revision},${layout.piecesVersion},${pose.x},${pose.z},${pose.heading},${ship}`;
     const had = this.ways.get(pieceId);
-    if (had && had.key === key) return had.way;
-    const way = waterWay(land, pose);
-    this.ways.set(pieceId, { key, way });
-    return way;
+    if (had && had.key === key) return had.ways;
+    const ways = harbourWays(land, layout, pose, ship ? SHIP_HULL : BOAT_HULL);
+    this.ways.set(pieceId, { key, ways });
+    return ways;
   }
 }

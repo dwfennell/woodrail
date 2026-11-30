@@ -1,6 +1,7 @@
 import { Frustum, Group, Matrix4, Mesh, Sphere, type Camera, type Object3D } from "three";
 import { modelKey, type PropLibrary } from "./props/library";
 import { AMBIENT_MIN_PX, type AmbientEye } from "./ambient";
+import { BOAT_HULL, SHIP_HULL } from "../game/berth";
 
 /** The boat that calls at harbours (a catalogue model; Asset Gen's own boats can take over later). */
 const BOAT_ASSET = "veh-rowing-boat";
@@ -37,6 +38,12 @@ interface Sailing {
   /** Was it in view at the last frame (so its leaving the view is drawn too)? */
   seen: boolean;
   /**
+   * Leaving with no room ahead: it backs out stern first this far (mm, facing as it lay, `facing`), then turns onto
+   * its way over the next `TURN_MM`. 0: it sails off bow first.
+   */
+  backOut: number;
+  facing: number;
+  /**
    * Set out late (`arrive`'s `after`: a cargo ship launched at a shipyard): hidden till it starts, then turning from
    * broadside (`turn` radians off its way) as it gets going; its way starts at the yard, not out at sea, so it doesn't
    * rise from under the sea there.
@@ -44,6 +51,11 @@ interface Sailing {
   late?: boolean;
   turn?: number;
 }
+
+/** How far ahead along its way (mm) a boat looks to face: it swings round bends rather than snapping at each corner. */
+const LOOK_MM = 30;
+/** How far (mm) a boat that backed out from its berth takes to turn onto its way. */
+const TURN_MM = 90;
 
 const frustum = new Frustum();
 const viewProj = new Matrix4();
@@ -95,13 +107,14 @@ export class BoatsView {
       if (this.pending.get(depotId) !== token) return;
       this.pending.delete(depotId);
       if (!boat) return;
+      boat.userData.ship = ship;
       this.docked.set(depotId, boat);
       this.group.add(boat);
       this.sail(boat, way, seconds, false, () => this.invalidate(), start, after > 0 ? (fromHeading ?? null) : undefined);
     });
   }
 
-  /** The boat at depot `depotId` sails away (back along `way`), and is gone. */
+  /** The boat at depot `depotId` sails away along `way` (from its berth, in the order it sails), and is gone. */
   leave(depotId: number, way: readonly Point[], seconds: number): void {
     this.pending.delete(depotId);
     const boat = this.docked.get(depotId);
@@ -112,7 +125,8 @@ export class BoatsView {
       this.dispose(boat);
       return;
     }
-    this.sail(boat, [...way].reverse(), seconds, true, () => this.dispose(boat));
+    // (In the order it sails: on ahead from its berth, or backing out the way it came where there's no room ahead.)
+    this.sail(boat, way, seconds, true, () => this.dispose(boat));
   }
 
   /** The boat at depot `depotId` is gone at once (its harbour was taken up, or moved). */
@@ -131,6 +145,13 @@ export class BoatsView {
     this.docked.clear();
     this.sailing.length = 0;
     this.group.clear();
+  }
+
+  /** The boat tied up at a harbour (not sailing in or out): its middle, heading and length; null if none. */
+  dockedAt(depotId: number): { x: number; z: number; heading: number; len: number } | null {
+    const boat = this.docked.get(depotId);
+    if (!boat || this.sailing.some((s) => s.boat === boat)) return null;
+    return { x: boat.position.x, z: boat.position.z, heading: -boat.rotation.y, len: boat.userData.ship ? SHIP_HULL.len : BOAT_HULL.len };
   }
 
   /** How many boats there are (tied up, or sailing in or out). */
@@ -188,7 +209,20 @@ export class BoatsView {
     for (let k = 1; k < way.length; k++) at.push(at[k - 1] + Math.hypot(way[k].x - way[k - 1].x, way[k].z - way[k - 1].z));
     // By game time, not by frames: a slow device's frames (whose steps the game caps) don't leave the boat behind
     // its harbour's timetable, and a paused game holds it still.
-    const s: Sailing = { boat, way, at, seconds, leaving, start, done, seen: true };
+    // (Leaving, a way that starts back over its stern: it backs out to where it came in along the quay, then turns.)
+    const facing = -boat.rotation.y;
+    let backOut = 0;
+    if (leaving && way.length >= 2) {
+      const dx = way[1].x - way[0].x;
+      const dz = way[1].z - way[0].z;
+      if (dx * Math.cos(facing) + dz * Math.sin(facing) < -0.5 * Math.hypot(dx, dz)) {
+        // (As far as the way runs straight back.)
+        let k = 1;
+        while (k + 1 < way.length && Math.abs(angleDiff(Math.atan2(way[k + 1].z - way[k].z, way[k + 1].x - way[k].x), facing + Math.PI)) < 0.35) k++;
+        backOut = at[k];
+      }
+    }
+    const s: Sailing = { boat, way, at, seconds, leaving, start, done, seen: true, backOut, facing };
     if (fromHeading !== undefined) {
       s.late = true;
       place(s, 0);
@@ -240,20 +274,53 @@ function ease(s: Sailing, u: number): number {
   return s.leaving ? u * u : s.late ? u * u * (3 - 2 * u) : 1 - (1 - u) * (1 - u);
 }
 
-/** Put a sailing boat `u` (0–1) of the way along its way, facing the way it goes. */
-function place(s: Sailing, u: number): void {
-  const { way, at, boat } = s;
-  const d = u * (at[at.length - 1] || 1);
+/** The point `d` mm along a sailing boat's way. */
+function pointAt(s: Sailing, d: number, out: { x: number; z: number }): { x: number; z: number } {
+  const { way, at } = s;
+  const total = at[at.length - 1];
+  const dd = Math.max(0, Math.min(total, d));
   let k = 0;
-  while (k < way.length - 2 && at[k + 1] < d) k++;
+  while (k < way.length - 2 && at[k + 1] < dd) k++;
   const a = way[k];
   const b = way[k + 1];
-  const f = (d - at[k]) / Math.max(1e-6, at[k + 1] - at[k]);
-  boat.position.x = a.x + (b.x - a.x) * f;
-  boat.position.z = a.z + (b.z - a.z) * f;
+  const f = (dd - at[k]) / Math.max(1e-6, at[k + 1] - at[k]);
+  out.x = a.x + (b.x - a.x) * f;
+  out.z = a.z + (b.z - a.z) * f;
+  return out;
+}
+
+/** The difference b − a between two angles, in (−π, π]. */
+function angleDiff(b: number, a: number): number {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d <= -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+const _a = { x: 0, z: 0 };
+const _b = { x: 0, z: 0 };
+
+/**
+ * Put a sailing boat `u` (0–1) of the way along its way, facing along it: toward a point a little ahead (and from a
+ * little behind), so it swings round the way's bends; backing out of a berth, facing as it lay, then turning.
+ */
+function place(s: Sailing, u: number): void {
+  const { at, boat } = s;
+  const total = at[at.length - 1] || 1;
+  const d = u * total;
+  const p = pointAt(s, d, _a);
+  boat.position.x = p.x;
+  boat.position.z = p.z;
   // (Over the horizon: sunk near the way's far end, its start coming in, its end going out.)
   // (A launched ship's way starts at its shipyard: afloat from the first.)
-  const far = s.leaving ? at[at.length - 1] - d : s.late ? Infinity : d;
+  const far = s.leaving ? total - d : s.late ? Number.POSITIVE_INFINITY : d;
   boat.position.y = FLOAT_Y - SINK_MM * Math.max(0, 1 - far / SINK_RAMP);
-  boat.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+  const ahead = pointAt(s, d + LOOK_MM, _b);
+  const behind = pointAt(s, d - LOOK_MM, _a);
+  let heading = Math.atan2(ahead.z - behind.z, ahead.x - behind.x);
+  if (s.backOut > 0) {
+    const f = Math.min(1, Math.max(0, (d - s.backOut) / TURN_MM));
+    heading = s.facing + angleDiff(heading, s.facing) * f * f * (3 - 2 * f);
+  }
+  boat.rotation.y = -heading;
 }
