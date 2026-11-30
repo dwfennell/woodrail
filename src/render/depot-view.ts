@@ -691,9 +691,10 @@ export function jibYaw(pose: SitePose, boat: { x: number; z: number; heading: nu
   let span = hold - quay;
   while (span > Math.PI) span -= Math.PI * 2;
   while (span < -Math.PI) span += Math.PI * 2;
-  if (u < 0.35) return quay + span * ease(u / 0.35);
-  if (u < 0.5) return hold;
-  if (u < 0.85) return hold - span * ease((u - 0.5) / 0.35);
+  // (Over the hold a quarter of the round, 2 s: long enough to read as loading, not a swing that turns straight back.)
+  if (u < 0.3) return quay + span * ease(u / 0.3);
+  if (u < 0.55) return hold;
+  if (u < 0.85) return hold - span * ease((u - 0.55) / 0.3);
   return quay;
 }
 

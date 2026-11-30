@@ -85,6 +85,9 @@ const tapWorld = async (v) => {
 /** A card button, once it's drawn and has stood still past the card tap guard. */
 const tapButton = async (sel) => {
   await p.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((e) => e.getBoundingClientRect().width > 0), sel, { timeout: 30000 });
+  // (Scrolled into the card's view first, as a finger scrolls a card: a harbour card's rows sit at its foot, under the
+  // tray on a phone, once its boat line runs long (four taps on planks' + ordered 3, the rest on the tray).)
+  await p.evaluate((sel) => [...document.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().width > 0)?.scrollIntoView({ block: "nearest", inline: "nearest" }), sel);
   await frames();
   await p.waitForTimeout(400);
   // (Where it stands once it's stood still for a few animation frames: a card redrawn under the tap, a row added
@@ -457,7 +460,13 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
     });
     if (tug) {
       await look(tug, 900);
-      await tapWorld(tug);
+      // (Where it is now, after the glide: it sails on meanwhile, and a tap where it was found water, or the landing it
+      // had left: a flake, about one run in four.)
+      const now = await p.evaluate(() => {
+        const o = window.woodrail.riverBoats.tugOf([...window.woodrail.economy.boats.keys()][0]);
+        return o ? { x: o.position.x, y: 10, z: o.position.z } : null;
+      });
+      await tapWorld(now ?? tug);
     }
     const boatCard = await p.evaluate(() => (document.querySelector(".boat-card")?.hidden === false ? document.querySelector(".boat-card .boat-name")?.textContent : null));
     check("a tap on the boat opens its card", !!boatCard, String(boatCard));
@@ -795,31 +804,36 @@ if (sea) {
   }, sea.piece);
   check("…the ship tied up alongside the quay: its hull all on water, clear of track", !!moored && moored.onWater && moored.clear && moored.alongside, JSON.stringify(moored));
   // The derrick swings its hook over the ship's hold while it's tied up (before, it hung over the water beside it).
-  const swung = await playUntil(
-    async (piece) => {
-      const w = window.woodrail;
-      const { hullPoints, SHIP_HULL } = await import("/src/game/berth.ts");
-      const site = w.depotView.sites.find((x) => x.depot.pieceId === piece);
-      const boat = w.boats.group.children[0];
-      if (!site?.blade || !boat || w.boats.sailing.length > 0) return null;
-      const pose = w.layout.getPiece(piece).pose;
-      const yaw = site.blade.userData.jibYaw;
-      const c = Math.cos(pose.heading);
-      const s = Math.sin(pose.heading);
-      const t = 199 + Math.sin(yaw) * 44;
-      const l = 105 + Math.cos(yaw) * 44;
-      const hook = { x: pose.x + c * t - s * l, z: pose.z + s * t + c * l };
-      // (Over the hull: within the hull's half beam of its centre line, along its length.)
-      const h = -boat.rotation.y;
-      const dx = hook.x - boat.position.x;
-      const dz = hook.z - boat.position.z;
-      const across = Math.abs(-dx * Math.sin(h) + dz * Math.cos(h));
-      const along = Math.abs(dx * Math.cos(h) + dz * Math.sin(h));
-      void hullPoints;
-      return across < SHIP_HULL.beam / 2 && along < SHIP_HULL.len / 2 ? { yaw, across, along } : null;
-    },
+  // (Looked at every frame in the page while the ship's tied up, as an eye would: polled a second apart it could step
+  // over the hook's time over the hold every round.)
+  const swung = await p.evaluate(
+    (piece) =>
+      new Promise((done) => {
+        const w = window.woodrail;
+        const pose = w.layout.getPiece(piece).pose;
+        const site = w.depotView.sites.find((x) => x.depot.pieceId === piece);
+        const t0 = w.simSeconds;
+        const look = () => {
+          const boat = w.boats.group.children[0];
+          if (!site?.blade || !boat || w.boats.sailing.length > 0 || w.simSeconds - t0 > 40) return done(null);
+          const yaw = site.blade.userData.jibYaw;
+          const c = Math.cos(pose.heading);
+          const s = Math.sin(pose.heading);
+          const t = 199 + Math.sin(yaw) * 44;
+          const l = 105 + Math.cos(yaw) * 44;
+          const hook = { x: pose.x + c * t - s * l, z: pose.z + s * t + c * l };
+          // (Over the hull: within its half beam of its centre line, along its length.)
+          const h = -boat.rotation.y;
+          const dx = hook.x - boat.position.x;
+          const dz = hook.z - boat.position.z;
+          const across = Math.abs(-dx * Math.sin(h) + dz * Math.cos(h));
+          const along = Math.abs(dx * Math.cos(h) + dz * Math.sin(h));
+          if (across < 28 && along < 120) return done({ yaw, across, along });
+          requestAnimationFrame(look);
+        };
+        look();
+      }),
     sea.piece,
-    20,
   );
   check("…the derrick swings its hook over the ship's hold", !!swung, JSON.stringify(swung));
   const goal = await playUntil(() => window.woodrail.goals().isDone("ship-abroad"), null, 10);
