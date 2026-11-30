@@ -39,8 +39,8 @@ export interface Aim {
  * a mouse (the user: "signals are super finnicky to place"; a joint was snapped in plan mm, a few pixels zoomed out).
  */
 export const SIGNAL_SNAP_PX = { touch: 44, mouse: 30 } as const;
-/** How near a placed signal's post (screen px) a tap or click picks it: a 44 px target on touch, whatever the zoom. */
-export const SIGNAL_PICK_PX = { touch: 24, mouse: 18 } as const;
+/** How near a placed signal's post (screen px) a tap or click picks it: a 44 px target by mouse, more on touch, whatever the zoom. */
+export const SIGNAL_PICK_PX = { touch: 28, mouse: 22 } as const;
 /** This near (px), on the model itself, a signal wins over a prop or a lever under the pointer too (not a train). */
 export const SIGNAL_ON_PX = 10;
 /** A refused signal looks this far (screen px) for somewhere that takes it, to point at (a piece or so away zoomed out). */
