@@ -107,3 +107,30 @@ describe("yards", () => {
     expect([w2.economy.shipsBuilt, w2.economy.ferriesBuilt]).toEqual([2, 1]);
   });
 });
+
+describe("a shipyard's builds wait for their blueprints (feature audit 2026-11-29)", () => {
+  // (Only the rule: a shipyard's depot as the card hands it over; whyNotOrder reads its role and id.)
+  const shipyard = { id: 9001, role: "shipyard" } as unknown as Parameters<typeof whyNotOrder>[1];
+
+  it("a cargo ship needs Cargo ships learned, a ferry Train ferry: said, and not ordered", () => {
+    const w = buildStarterWorld();
+    const learned = new Set(["harbours", "barges", "shipyards"]);
+    expect(whyNotOrder(w, shipyard, "ship", learned)).toBe("Needs Cargo ships: learn it at a school first");
+    expect(whyNotOrder(w, shipyard, "ferry", learned)).toBe("Needs Train ferry: learn it at a school first");
+    expect(order(w, shipyard, "ship", learned)).toBe(false);
+    expect(w.economy.yardOrders.has(shipyard.id)).toBe(false);
+    learned.add("cargo-ships");
+    expect(whyNotOrder(w, shipyard, "ship", learned)).toBeNull();
+    expect(order(w, shipyard, "ship", learned)).toBe(true);
+    expect(w.economy.yardOrders.get(shipyard.id)?.build).toBe("ship");
+    // (Ships need tools, which only a Smithy makes: the cost the card shows.)
+    expect(YARD_COSTS.ship.tools).toBeGreaterThan(0);
+    expect(YARD_COSTS.ferry.tools).toBeGreaterThan(0);
+  });
+
+  it("Sandbox (no blueprints given): every build is open, as before", () => {
+    const w = buildStarterWorld();
+    expect(whyNotOrder(w, shipyard, "ship")).toBeNull();
+    expect(whyNotOrder(w, shipyard, "ferry")).toBeNull();
+  });
+});
