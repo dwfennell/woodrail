@@ -405,7 +405,14 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
       };
       return { first: at(".boat-card .boat-stop .boat-stop-action"), done: at(".boat-card .route-plan.on"), card: at(".boat-card") };
     });
-    const before = await placesOnCard();
+    // (Before: once the card has stood still a few frames: just opened, it's still easing in, a few px off.)
+    let before = await placesOnCard();
+    for (let still = 0, k = 0; still < 4 && k < 50; k++) {
+      await frames();
+      const now = await placesOnCard();
+      still = JSON.stringify(now) === JSON.stringify(before) ? still + 1 : 0;
+      before = now;
+    }
     await look(quay(A), 1300);
     await tapWorld(quay(A));
     await stopShown(2);
