@@ -32,7 +32,7 @@ interface Launch {
   start: number;
   /** A cargo ship sails off out to sea after its slide (`SAIL_OFF_SECONDS`); a tug, barge or ferry is gone at once. */
   sails: boolean;
-  /** Sailing off: its way out, distances along it, and when it set out (performance.now). */
+  /** Sailing off: its way out, distances along it, and when it set out (game seconds). */
   way?: { x: number; z: number }[];
   along?: number[];
   sailStart?: number;
@@ -57,6 +57,8 @@ export class YardsView {
   private readonly shown = new Map<number, Shown>();
   private readonly launches: Launch[] = [];
   private readonly models = new Map<string, Promise<Object3D | null>>();
+  /** Game seconds at the last `update` (launches are timed by the game's clock). */
+  private now = 0;
   /** A ship sailed off unseen since the shadows were last drawn for it (its old shadow may be on the map). */
   shadowsStale = false;
 
@@ -77,10 +79,10 @@ export class YardsView {
    * A hull just finished at a yard: it slides down into the water. A cargo ship then sails off out to sea, unless
    * `sails` is false (a harbour's boats take it on from where its slide ends: `BoatsView.arrive`'s `after`).
    */
-  launch(depotId: number, build: YardBuild, sails = true): void {
+  launch(depotId: number, build: YardBuild, sails = true, now = this.now): void {
     const root = new Group();
     this.group.add(root);
-    const l: Launch = { depotId, root, start: performance.now(), sails: sails && build === "ship" };
+    const l: Launch = { depotId, root, start: now, sails: sails && build === "ship" };
     this.launches.push(l);
     void this.model(STAGES[build][2]).then((m) => {
       if (m) root.add(m.clone());
@@ -92,7 +94,10 @@ export class YardsView {
    * Each frame: hulls on the ways (placed only when their stage or yard changes), launches sliding, and launched ships
    * sailing off (by `eye`, the ambient rule: one out of view or too small to see moves on unseen).
    */
-  update(world: Waters, piecesVersion: number, eye: AmbientEye | null = null): YardsMotion {
+  update(world: Waters, piecesVersion: number, eye: AmbientEye | null = null, now = this.now): YardsMotion {
+    // (Game time: paused, a launch holds still and asks for no frames; at 2× or 3× it keeps pace.)
+    const moved = now !== this.now;
+    this.now = now;
     const orders = world.economy.yardOrders;
     if (orders.size === 0 && this.shown.size === 0 && this.launches.length === 0) return null;
     for (const [id, s] of this.shown) {
@@ -125,11 +130,10 @@ export class YardsView {
     }
     let sliding = false;
     let sailing = false;
-    const now = performance.now();
     for (let i = this.launches.length - 1; i >= 0; i--) {
       const l = this.launches[i];
       if (l.way && l.along && l.sailStart !== undefined) {
-        const u = Math.min(1, (now - l.sailStart) / 1000 / SAIL_OFF_SECONDS);
+        const u = Math.min(1, (now - l.sailStart) / SAIL_OFF_SECONDS);
         // Getting going (eased in), and turning from broadside to its way out over the first part.
         this.place(l, u * u, Math.min(1, u / TURN_SHARE));
         const p = l.root.position;
@@ -145,7 +149,7 @@ export class YardsView {
         continue;
       }
       const at = berthOf(world, l.depotId);
-      const u = Math.min(1, (now - l.start) / 1000 / LAUNCH_SECONDS);
+      const u = Math.min(1, (now - l.start) / LAUNCH_SECONDS);
       if (at && u >= 1 && l.sails) {
         // Off the ways and afloat: it sails off out to sea (to call at the harbours).
         const way = sailOffWay(world, l.depotId);
@@ -174,6 +178,7 @@ export class YardsView {
       l.root.rotation.set(0, -at.heading, 0);
       sliding = true;
     }
+    if (!moved) return null;
     return sliding ? "sliding" : sailing ? "sailing" : null;
   }
 

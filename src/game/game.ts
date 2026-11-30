@@ -1483,7 +1483,7 @@ export class Game {
     if (this.ferriesView.update(this.ferries, this.economy, this.layout, this.sim, sinceTick, this.camera, this.ambientEye)) ambient = true;
     // The yards: a hull on the ways (placed when its stage changes), a launch sliding into the water (a short flourish),
     // and a launched cargo ship sailing off out to sea (ambient: in view and big enough to see).
-    const yards = this.yardsView.update(this as unknown as Waters, this.layout.piecesVersion, this.ambientEye);
+    const yards = this.yardsView.update(this as unknown as Waters, this.layout.piecesVersion, this.ambientEye, this.simSeconds);
     if (yards === "sliding") active = true;
     else if (yards === "sailing") ambient = true;
     // Wind turbines' rotors: turning only in view and near enough to see, never while paused.

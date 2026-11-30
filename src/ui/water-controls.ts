@@ -262,7 +262,7 @@ export function attachWater(ctx: WaterContext): WaterControls {
         // A cargo ship sails from the ways straight to the harbour it first calls at (or, failing one, out to sea).
         const berth = e.build === "ship" ? berthOf(game, e.depotId) : null;
         const to = berth && ctx.shipLaunched ? ctx.shipLaunched(berth.out, LAUNCH_SECONDS, berth.heading) : -1;
-        game.yardsView.launch(e.depotId, e.build, to === -1);
+        game.yardsView.launch(e.depotId, e.build, to === -1, game.simSeconds);
         const next = e.build === "ship" ? shipNext(to) : "";
         hud.toast(`Launched: ${aOrAnLabel(e.build)}!${next}`, true, next ? 5200 : 3600);
         ctx.saved();

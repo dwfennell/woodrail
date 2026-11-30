@@ -734,6 +734,7 @@ if (sea) {
     const launchToast = await toast();
     check("…the toast says it's off to the harbour, calling for goods, 24 loads at a town's full price", /Launched: a cargo ship! Off to .+: it calls at your harbours for goods, 24 loads at a town's full price/.test(launchToast), launchToast);
     // After its slide, the ship sails from the yard over the sea to the harbour (the harbour's boat: its visit).
+    await p.evaluate(() => window.woodrail.hud.hideCards());
     await look({ x: (yq.x + sea.quay.x) / 2, z: (yq.z + sea.quay.z) / 2 }, 3200);
     const hull = () => p.evaluate(() => {
       const g = window.woodrail.boats.group;
