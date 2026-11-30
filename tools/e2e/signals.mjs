@@ -1483,9 +1483,8 @@ suite.add(
     await undo(true);
     check("forgiving: …Undo again: gone", (await marks()).length === 0, JSON.stringify(await marks()));
 
-    // R with the tool on: the preview turns, and the click puts it down that way.
-    await tapped(() => p.mouse.click(...oneWayTile));
-    await tapped(() => p.mouse.click(...oneWayTile));
+    // R with the tool on: the preview turns, and the click puts it down that way. (Undo put the tool away: on again.)
+    if (!(await p.evaluate(() => window.woodrail.interaction.signalToolOn))) await tapped(() => p.mouse.click(...oneWayTile));
     await p.mouse.move(hx, hy + 1);
     await frames();
     const before = await previewNow();
@@ -1502,6 +1501,7 @@ suite.add(
     // Clicks all round the joint, 24 px off it (along the track and square to it), each lands on that joint.
     const allClick = await tileAt("signal");
     await tapped(() => p.mouse.click(...allClick));
+    check("forgiving: the Signal tool on", await p.evaluate(() => window.woodrail.interaction.signalToolOn && !window.woodrail.interaction.signals.signalOneWay));
     const [jx, jy] = await screenOf(joint);
     const misses = [];
     for (let k = 0; k < 8; k++) {
@@ -1523,7 +1523,13 @@ suite.add(
     const spot = await p.evaluate(() => !!window.woodrail.interaction.signals.spotGhost?.visible);
     await shot("fg-2-refused");
     check("forgiving: a click on a joint with a pair: says one faces each way there already, the nearest free one marked", told.some((t) => t.startsWith("There's a signal each way there already") && t.includes("marked")) && spot, JSON.stringify({ told, spot }));
-    await p.evaluate(() => window.woodrail.editor().undo());
+    const kept = (await marks()).length;
+    check("forgiving: …nothing put down by the refused click (the pair alone)", kept === 2, JSON.stringify(await marks()));
+    // (The pair taken back: undone till none are left, whatever the refusal did.)
+    await p.evaluate(() => {
+      const w = window.woodrail;
+      for (let n = 0; n < 6 && w.layout.signalCount > 0; n++) w.editor().undo();
+    });
     await tapped(() => p.mouse.click(...allClick));
     check("forgiving: …the tool put away", !(await p.evaluate(() => window.woodrail.interaction.signalToolOn)));
 

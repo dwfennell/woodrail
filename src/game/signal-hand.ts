@@ -287,9 +287,10 @@ export class SignalHand {
         if (out.spot === -1) out.spot = r.at;
       }
     }
-    // The track under the point (a tap mid-piece): its nearer joint that takes it, else the other.
+    // The track under the point (a tap mid-piece): its nearer joint that takes it, else the other. Not when a joint
+    // within reach was refused: that's where it was aimed, and the refusal says why (and marks the nearest that takes one).
     const range = Math.max(TRAIN_DROP_RANGE, snap * this.mmPerPx(ground));
-    const near = nearestCursor(layout, ground.x, ground.z, range, this.host.cameraHeading());
+    const near = firstWhy ? null : nearestCursor(layout, ground.x, ground.z, range, this.host.cameraHeading());
     if (near) {
       const first = snapJoint(layout, near.cursor, 1);
       const second = first === -1 ? -1 : snapJoint(layout, near.cursor, 1, (at) => at !== first);
