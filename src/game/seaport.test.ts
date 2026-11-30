@@ -7,6 +7,7 @@ import { depotPoint, HarbourTrade, QUAY, type HarbourEvent } from "./harbours";
 import { coastWorld, harbourSite, landingSite, RIVER_NOT_TO_SEA_SEED, seaWorld } from "./harbours-testing";
 import { Progress } from "./progress";
 import { syncIndustries, type World } from "./world";
+import fixture from "../persist/fixtures/2026-11-30-seaport-keep-game.json?raw";
 
 // Seaport control (spec docs/superpowers/specs/2026-11-30-seaport-control.md): what a harbour's boats export, and
 // tugs calling at the harbour.
@@ -88,6 +89,20 @@ describe("a harbour's exports", () => {
     const plain = deserializeWorld(old);
     if (!plain.ok) throw new Error(plain.error);
     expect(plain.value.economy.allDepots().find((x) => x.role === "harbour")!.quayKeep).toBe(0);
+  });
+});
+
+describe("the seaport fixture (src/persist/fixtures/2026-11-30-seaport-keep-game.json)", () => {
+  it("loads with its harbour's kept goods and a tug routed between a landing and the harbour, nothing dropped", () => {
+    const report = newLoadReport();
+    const r = deserializeWorld(JSON.parse(fixture), { report });
+    if (!r.ok) throw new Error(r.error);
+    expect(report).toEqual({ clamped: {}, dropped: {} });
+    const e = r.value.economy;
+    const h = e.allDepots().find((d) => d.role === "harbour")!;
+    expect((["planks", "stone", "fish"] as const).every((k) => e.quayKeeps(h, k))).toBe(true);
+    const [tug] = e.boats.values();
+    expect(tug.stops.map((s) => e.depot(s.depotId)?.role)).toEqual(["landing", "harbour"]);
   });
 });
 
