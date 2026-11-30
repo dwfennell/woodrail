@@ -66,6 +66,7 @@ export const SUITES = {
   warehouse: { script: "e2e:warehouse", minutes: 6 },
   "stock-levels": { script: "e2e:stock-levels", minutes: 5 },
   water: { script: "e2e:water", minutes: 8 },
+  seaport: { script: "e2e:seaport", minutes: 8 },
   "focus-ring": { script: "e2e:focus-ring", minutes: 4 },
   "hopper-load": { script: "e2e:hopper-load", minutes: 1.5 },
   locked: { script: "e2e:locked", minutes: 6 },
@@ -140,7 +141,7 @@ export function estimate(want) {
 export const SMOKE = ["touch:sandbox-shelves,map-taps,toast-through,trap,train-card,game-shelves", "click:desktop"];
 
 /** Paths that can't change what an e2e sees. */
-export const IGNORE = ["docs/**", "**/*.md", "biome.json", "src/**/*.test.ts", "src/routing/cases/**", "tools/cases-*.mjs", "src/**/fixtures/**", "tools/blender/**", "tools/shots/**", "tools/perf/**", "tools/design/**", "bench/**", ".claude/**", "catalogue/**/*.blend", ".gitignore", "scripts/e2e/lib/diff-kind.mjs", "scripts/**/*.test.mjs",
+export const IGNORE = ["docs/**", "**/*.md", "biome.json", "src/**/*.test.ts", "src/game/harbours-testing.ts", "src/routing/cases/**", "tools/cases-*.mjs", "src/**/fixtures/**", "tools/blender/**", "tools/shots/**", "tools/perf/**", "tools/design/**", "bench/**", ".claude/**", "catalogue/**/*.blend", ".gitignore", "scripts/e2e/lib/diff-kind.mjs", "scripts/**/*.test.mjs",
   // The Android/iOS apps alone (docs/native-builds.md): never in the web build the suites run.
   "android/**", "ios/**", "assets/**", "capacitor.config.ts", "src/native/**", "scripts/native-build.mjs"];
 
@@ -407,6 +408,8 @@ export const RULES = [
   [["src/game/radio.ts", "src/game/power.ts", "src/game/passengers.ts", "src/main.ts", "src/game/interaction.ts"], ["radio"]],
   // Water transport: the landing, boats, cargo ships, the lighthouse, the ferry, the yards.
   [["src/game/boats.ts", "src/game/ferry.ts", "src/game/harbours.ts", "src/ui/boat-card.ts", "src/ui/water-controls.ts", "src/render/river-boats-view.ts", "src/render/ferries-view.ts", "src/render/boats-view.ts", "src/economy/boats.ts", "src/catalogue/assets/water.ts", "src/catalogue/assets/boat-parts.ts", "src/game/yards.ts", "src/render/yards-view.ts"], ["water"]],
+  // Seaport control (spec 2026-11-30-seaport-control.md): a harbour's Keep switches, tugs at the harbour.
+  [["src/game/boats.ts", "src/game/harbours.ts", "src/ui/harbour-quay.ts", "src/ui/water-controls.ts", "src/ui/boat-card.ts", "tools/e2e/seaport.mjs"], ["seaport"]],
   // Yard machines (Game mode): a cargo machine joined to a yard's track speeds its crane.
   [["src/economy/yard-machines.ts", "src/economy/economy.ts", "src/game/yard-machine-words.ts", "src/game/upgrades.ts", "src/game/interaction.ts", "src/game/game.ts", "src/track/kits.ts", "src/ui/hud.ts", "src/style.css", "src/main.ts", "tools/e2e/yard-machines.mjs"], ["yard-machines"]],
   // Power as sparks and the wind farm (late-game spec W1).

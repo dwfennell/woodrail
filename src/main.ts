@@ -98,6 +98,7 @@ import { sparkView } from "./game/spark-text";
 import { radioRiders, radioTowns } from "./game/radio";
 import { CARGO, CARGO_KINDS, CARRIES, COIN_ICON } from "./economy/cargo";
 import { BOAT_SAIL, BUY_LOT, buyPrice, goodsForSale, HarbourTrade, lighthouseNear, SHED_PRICE } from "./game/harbours";
+import { loadPays, quayCounts, quayGoods, quayKey, quayRows, type QuayRowsView } from "./ui/harbour-quay";
 import { CRANE_TICKS, WAGON_CAPACITY } from "./economy/constants";
 import { BRANCHES, COLLEGE_SCHOOL_ID, describeNeed as describeNeedWords, needTag, RENAMED, SCHOOL_NEED, UNIVERSITY_SCHOOL_ID, type Need } from "./game/blueprints";
 import { attachPassengers, detachPassengers, peopleArrive, waitingCap } from "./game/passengers";
@@ -4228,9 +4229,25 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // Goods the boats sell you (what you already make), and what's on order for the next one.
     const forSale = goodsForSale(game.world);
     const ordered = harbourTrade.ordered(id);
-    const key = `${id}|${d.sheds}|${canShed}|${forSale.join()}|${JSON.stringify(ordered)}`;
+    // Goods on the quay, each with its Export / Keep toggle (spec 2026-11-30-seaport-control.md §1).
+    const ship = progress.learned.has("cargo-ships") && game.economy.shipsBuilt > 0;
+    const glut = game.economy.gluts.get(id);
+    const quay: QuayRowsView = {
+      goods: quayGoods(d),
+      on: (k) => d.piles[CARGO[k].index],
+      kept: (k) => game.economy.quayKeeps(d, k),
+      pays: (k) => loadPays(k, ship, glut),
+      toggle: (k, keep) => {
+        game.economy.setQuayKeep(id, k, keep);
+        hud.toast(keep ? `Boats leave ${CARGO[k].label.toLowerCase()} on the quay, for trains and tugs` : `Boats take ${CARGO[k].label.toLowerCase()} again`, false, 2400);
+        showHarbour();
+        scheduleSave();
+      },
+    };
+    const key = `${id}|${d.sheds}|${canShed}|${forSale.join()}|${JSON.stringify(ordered)}|${quayKey(quay)}`;
     if (key === harbourShown && harbourLine?.isConnected) {
       if (harbourLine.textContent !== line) harbourLine.textContent = line;
+      quayCounts(hud.depotExtra, quay.on);
       return;
     }
     harbourShown = key;
@@ -4271,6 +4288,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       }
       box.append(buy);
     }
+    const rows = quayRows(quay);
+    if (rows) box.append(rows);
     if (!canShed) return;
     const build = document.createElement("button");
     build.className = "chip text";

@@ -16,10 +16,18 @@ goods stay on the quay for trains and tugs, up to the quay's room (`capAt`). Onc
 that good there, as at any full pile.
 
 - `Economy.setQuayKeep(d, kind, keep)` sets it (harbours only) and calls `acceptsChanged`.
-- **On the card**, one row per good on the quay or on order, beside the import rows: the good, its price, import − / +
-  (the sea session's standing orders), and an **Export on / Keep** toggle. Goods not on the quay and not kept get no
-  row, so the card stays short. Checked with `/impeccable adapt` at 390×844.
-- The card's boat line says what's kept ("Boats leave 🪵 logs on the quay").
+- **On the card** (`src/ui/harbour-quay.ts`, wired in `main.ts`'s `showHarbour`): under the boat line and the import
+  rows, a heading line and one row per good on the quay (or kept). Each row gives the count on the quay, what the
+  next boat pays a load now (half a town's price, or all of it for a cargo ship, less as the market fills:
+  `loadPays`), and an **Export** switch (the game's own `.chip.toggle`; on, green, by default). Switched off, the good
+  is kept. Goods not on the quay and not kept get no row, so the card stays short. Once harbour-imports' order rows
+  land, the switch joins them as each row's last cell (import − / +, then Export), one row per good. The rows are made
+  again only when the goods, a switch or a price change (`quayKey`). The counts change as cranes work, so they're
+  set in place (`quayCounts`), and a tap is never lost to a row being made again. Checked with `/impeccable adapt`
+  at 390×844.
+- The heading line says what the switches mean: "On the quay: boats take it all (switch Export off to keep a good for
+  trains and tugs)", and once one is off, "boats take only what's set to Export; the rest waits for trains and tugs".
+  A toast confirms each tap.
 
 ## 2. Tugs at the seaport
 
@@ -42,8 +50,9 @@ river runs into the sea. The tests pin this with a seed whose river runs into th
   train's does: `Economy.takeLanded`), so a boat never sees it as spare.
 - **Never back:** a tug doesn't drop at a harbour goods it picked up there (whatever the stop's action), as a train
   doesn't hand landed goods back to their quay.
-- **Mooring:** a tug ties up at its own spot along the quay (`HARBOUR_TUG_MOOR`), clear of the visiting boat's and the
-  cargo ship's, so the two never sit in the same place.
+- **Mooring:** a tug ties up just past one end of the quay (`HARBOUR_TUG_MOOR`: 170 mm along from the quay's middle,
+  the far end first, the near end if that's land), clear of the visiting boat and the cargo ship at its middle
+  (`harbourMoor`, `mooring`).
 - Its card's "Waiting for a route" line says "landings on this river, or the harbour it runs to".
 
 A Drop and pick up stop at both a landing and the harbour, with a good kept, carries that good one way a lap. The tug
@@ -69,8 +78,12 @@ the play-through is unchanged, and stays in the late band. The play-through's SU
   A tug on a river that runs into the sea reaches the harbour, picks up landed and kept goods there and delivers them
   at a landing, and drops goods there that the next boat sells. It never picks up export goods, or hands back what it
   picked up. A tug on a river that doesn't reach the sea can't add the harbour.
-- e2e `npm run e2e:seaport`, by the player's path: tap the harbour's Keep toggle for a good, and a boat visit leaves
-  it on the quay while it sells the rest. A tug's route planned by taps (landing, then the harbour) carries the kept
-  good to the landing, and a town's goods dropped at the harbour are sold by the next boat. The payoff is checked at
-  the far end: the landing's pile grows, and coins come in for the sale.
+- e2e `npm run e2e:seaport` (`tools/e2e/seaport.mjs`), by the player's path on the starter map (its coast plot's river
+  runs into the sea). A tap on the harbour opens its card, and a tap on the planks' Export switch keeps them. The
+  next boat takes the stone and pays, and leaves the planks. A tug at a landing up that river gets its route by taps:
+  its card, the harbour tapped on the map (a stop), and the landing's chip tapped to Drop and pick up. It carries the
+  kept planks up to the landing (payoff: the landing's pile, `boatDelivered`), and logs from the landing down to the
+  quay, where the next boat sells them (payoff: coins). Named setup shortcuts: research learned, the coast plot
+  bought, the harbour and landing placed, the tug launched, the goods put on the piles. Each of those is another
+  suite's path (`e2e:water`), and none is what this suite tests.
 - `/check` sim/routing tier.

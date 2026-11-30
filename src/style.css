@@ -1978,6 +1978,13 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .depot-power .power-meter .wind { background: #7fb7e0; }
 .depot-power .chip { align-self: center; }
 .harbour-buy-line { flex-basis: 100%; font-size: 13px; font-weight: 700; color: #6a5340; }
+/* A harbour's card: the goods on its quay, each with what a boat pays a load and its Export / Keep toggle. */
+.harbour-quay { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; align-self: stretch; }
+.harbour-quay-line { font-size: 13px; font-weight: 700; color: #6a5340; }
+.quay-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px; }
+.quay-row .quay-good { font-size: 14px; font-weight: 800; color: #2b2118; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quay-row .quay-pays { font-size: 13px; font-weight: 800; color: #6a5340; white-space: nowrap; }
+.quay-row .quay-export { font-size: 14px; }
 .coin-dot { display: inline-block; width: 13px; height: 13px; margin-left: 4px; vertical-align: -2px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #ffe08a, #e2a12b 70%); box-shadow: inset 0 0 0 1.5px #c98a1c; }
 
 /* Lines: on a train's card, its line's trains, Leave, and (on no line) the lines it could run. */
