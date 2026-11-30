@@ -712,8 +712,11 @@ if (sea) {
   if (Y) {
     const yq = { x: Y.pose.x + Math.cos(Y.pose.heading) * 108 - Math.sin(Y.pose.heading) * 50, z: Y.pose.z + Math.sin(Y.pose.heading) * 108 + Math.cos(Y.pose.heading) * 50 };
     build = async (what, goods) => {
-      await look(yq, 1400);
-      await tapWorld({ ...yq, y: 12 });
+      // (Its card: tapped open, unless it's open already: a tap then would close it.)
+      if (!(await p.evaluate((id) => window.woodrail.interaction.openDepotId === id && window.woodrail.hud.depotCardOpen, Y.depot))) {
+        await look(yq, 1400);
+        await tapWorld({ ...yq, y: 12 });
+      }
       await p.waitForSelector(`.yard-build[data-build=${what}]`, { timeout: 20000 }).catch(() => {});
       await tapButton(`.yard-build[data-build=${what}]`);
       await p.evaluate(
@@ -737,7 +740,8 @@ if (sea) {
     await p.evaluate(() => window.woodrail.learn("cargo-ships"));
     await p.waitForSelector(".yard-build[data-build=ship]", { timeout: 20000 }).catch(() => {});
     check("shipyard: …Cargo ships learned, the cargo ship is on its card", await p.evaluate(() => !!document.querySelector(".yard-build[data-build=ship]")));
-    await p.evaluate(() => window.woodrail.hud.hideCards());
+    // (Its card still open: the cargo ship tapped there. Closing it and tapping the yard again missed it: the camera's
+    // look with the card going left the yard under the goal bar, and the run stopped at the build, on main too.)
     // (Setup: the goods put on its piles, as trains' cranes would leave them; first half the iron, for its picture.)
     await build("ship", { iron: 15, planks: 20, tools: 6 });
     await p.waitForTimeout(2500);
