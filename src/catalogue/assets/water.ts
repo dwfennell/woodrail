@@ -101,7 +101,7 @@ function riverTug(k: Kit): Group {
     k.cyl(k.wood, 0.7, 14, -31, deck, 0, 0.7, 8),
     k.box(k.paint(TOY.yellow), 7, 5, 0.8, 0.3, -27.4, deck + 9, 0),
   );
-  for (const x of [-16, -2, 12]) for (const s of [-1, 1]) boat.add(k.ring(k.paint(TOY.black), 2.6, 1.2, x, 6, s * (TUG_W / 2 - 0.6), true));
+  for (const x of [-16, -2, 12]) for (const s of [-1, 1]) boat.add(k.cylZ(k.paint(TOY.black), 3.0, 2.2, x, 6, s * (TUG_W / 2 - 0.6), 10));
   return k.group(boatFelt(k, TUG_LEN, TUG_W, 1, 52), boat);
 }
 
@@ -249,13 +249,13 @@ function cargoShip(k: Kit): Group {
     k.ball(k.paint(TOY.yellow), 2.4, 106, deck + SIDES + 27, 0),
   );
   // Cell guides: posts up the inside of the sides between the bays, which the containers slot between.
-  for (let col = 0; col <= 6; col++) for (const s of [-1, 1]) boat.add(k.box(k.paint(TOY.white), 2, SIDES + 6, 2, 0.4, -72 + col * 28, deck, s * (side - 3.4)));
+  for (let col = 0; col <= 6; col++) for (const s of [-1, 1]) boat.add(k.box(k.paint(TOY.white), 2, SIDES + 6, 2, 0, -72 + col * 28, deck, s * (side - 3.4)));
   const colours = [TOY.red, TOY.blue, TOY.yellow, TOY.green, TOY.orange, TOY.teal, TOY.purple, TOY.white];
   let c = 0;
   for (let col = 0; col < 6; col++) {
     for (const z of [-13, 0, 13]) {
       const layers = 2 + ((col + Math.round(z)) & 1);
-      for (let l = 0; l < layers; l++) boat.add(k.box(k.paint(colours[c++ % colours.length]), 25, 11, 12, 1, -58 + col * 28, deck + 0.8 + l * 11.4, z));
+      for (let l = 0; l < layers; l++) boat.add(k.box(k.paint(colours[c++ % colours.length]), 25, 11, 12, 0, -58 + col * 28, deck + 0.8 + l * 11.4, z));
     }
   }
   return k.group(boatFelt(k, SHIP_LEN, SHIP_W, 1, 140), boat);

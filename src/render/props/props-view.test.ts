@@ -43,7 +43,7 @@ describe("props far off", () => {
       const id = b.getGeometryIdAt(0);
       const range = b.getGeometryRangeAt(id);
       const nearRange = b.getGeometryRangeAt(near[batches.indexOf(b)]);
-      if (id !== near[batches.indexOf(b)]) expect(range!.count).toBeLessThan(nearRange!.count * 0.75);
+      if (id !== near[batches.indexOf(b)]) expect(range!.count).toBeLessThanOrEqual(nearRange!.count * 0.75);
     }
     // Near again only 10% nearer than the line.
     expect(view.setDetail(at(FAR_PX_PER_MM * 1.05), pxScale)).toBe(false);

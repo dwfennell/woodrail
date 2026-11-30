@@ -26,7 +26,7 @@ def main():
         if only and block_id not in only:
             continue
         toy.begin()
-        root = build(kit.Kit())
+        root = build(kit.Kit(lean=True))
         pivots = kit.realize(root, block_id)
         toy.finish(block_id, (i % 8 * 220, -(i // 8) * 220, 0), pivots)
     print(f"{len(bldg_floors.ASSETS)} storey blocks")

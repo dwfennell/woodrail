@@ -244,53 +244,54 @@ def flourishes(k, L, W, top, y0):
 
 
 def exhibition(k, stage):
+    ks = k.small
     g = Node()
     L, W, WALL = 220, 80, 22
     cream = k.paint(TOY.cream)
     iron = k.paint(IRON)
-    g.add(k.box(k.paint(STONE), L + 60, 2, W + 70, 0.8, 0, 0, 0))
-    g.add(k.box(k.wood, L + 50, 2, W + 60, 1, 0, 2, 0))
+    g.add(ks.box(k.paint(STONE), L + 60, 2, W + 70, 0.8, 0, 0, 0))
+    g.add(ks.box(k.wood, L + 50, 2, W + 60, 1, 0, 2, 0))
     if stage < 4:
         # (The grounds as wide as opening day's: EXHIBITION_SITE.)
-        g.add(k.box(k.paint("#d9cdb6"), 238 + 140, 0.6, 236, 0.2, (238 - 140) / 2, 0, 0))
+        g.add(ks.box(k.paint("#d9cdb6"), 238 + 140, 0.6, 236, 0.2, (238 - 140) / 2, 0, 0))
     y0 = 4
     for s in (-1, 1):
-        g.add(k.box(cream, L, WALL, 8, 3, 0, y0, s * (W / 2 - 4)))
+        g.add(ks.box(cream, L, WALL, 8, 3, 0, y0, s * (W / 2 - 4)))
         for i in range(9):
-            g.add(win_z(k, -L / 2 + 14 + i * ((L - 28) / 8), y0 + 6, s * W / 2 + s * 0.4))
+            g.add(win_z(ks, -L / 2 + 14 + i * ((L - 28) / 8), y0 + 6, s * W / 2 + s * 0.4))
         for i in range(9):
             # (3.8 wide, not grand.ts's 4: their sides were in one plane with the windows' frames.)
-            g.add(k.box(iron, 3.8, WALL + 2, 4, 0, -L / 2 + (L * i) / 8, y0, s * (W / 2 + 1)))
-    g.add(k.box(cream, 8, WALL, W, 3, -L / 2 + 4, y0, 0))
-    g.add(k.box(cream, 8, WALL, W, 3, L / 2 - 4, y0, 0))
+            g.add(ks.box(iron, 3.8, WALL + 2, 4, 0, -L / 2 + (L * i) / 8, y0, s * (W / 2 + 1)))
+    g.add(ks.box(cream, 8, WALL, W, 3, -L / 2 + 4, y0, 0))
+    g.add(ks.box(cream, 8, WALL, W, 3, L / 2 - 4, y0, 0))
     top = y0 + WALL
     for s in (-1, 1):
         # (grand.ts: L + 4, flush with the end columns' faces; a little past them, so the two don't fight.)
-        g.add(k.box(k.paint(TOY.white), L + 5, 3, 10, 1, 0, top, s * (W / 2 - 3)))
-    g.add(glass_vault(k, W / 2, L, 0, top + 3, 0))
-    g.add(vault_end(k, W / 2, -L / 2, top + 3), vault_end(k, W / 2, L / 2, top + 3))
+        g.add(ks.box(k.paint(TOY.white), L + 5, 3, 10, 1, 0, top, s * (W / 2 - 3)))
+    g.add(glass_vault(ks, W / 2, L, 0, top + 3, 0))
+    g.add(vault_end(ks, W / 2, -L / 2, top + 3), vault_end(ks, W / 2, L / 2, top + 3))
     # The transept.
     T = 64
     TW = W + 50
     for s in (-1, 1):
-        g.add(k.box(cream, T, WALL + 6, 8, 3, 0, y0, s * (TW / 2 - 4)))
+        g.add(ks.box(cream, T, WALL + 6, 8, 3, 0, y0, s * (TW / 2 - 4)))
         for dx in (-16, 16):
-            g.add(win_z(k, dx, y0 + 6, s * TW / 2 + s * 0.4, 9, 16))
+            g.add(win_z(ks, dx, y0 + 6, s * TW / 2 + s * 0.4, 9, 16))
         for sx in (-1, 1):
-            g.add(k.box(cream, 8, WALL + 6, (TW - W) / 2, 3, sx * (T / 2 - 4), y0, s * (W / 2 + (TW - W) / 4)))
+            g.add(ks.box(cream, 8, WALL + 6, (TW - W) / 2, 3, sx * (T / 2 - 4), y0, s * (W / 2 + (TW - W) / 4)))
     tv = Node()
-    tv.add(glass_vault(k, T / 2, TW, 0, 0, 0))
-    tv.add(vault_end(k, T / 2, -TW / 2, 0), vault_end(k, T / 2, TW / 2, 0))
+    tv.add(glass_vault(ks, T / 2, TW, 0, 0, 0))
+    tv.add(vault_end(ks, T / 2, -TW / 2, 0), vault_end(ks, T / 2, TW / 2, 0))
     tv.rotation.y = PI / 2
     tv.position.set(0, top + 9, 0)
     g.add(tv)
-    g.add(k.box(k.paint(TOY.white), T + 4, 3, TW + 4, 1, 0, top + 6, 0))
-    g.add(k.cyl(k.paint(FRAME), 9, 10, 0, top + 9 + T / 2, 0, 9, 10), k.cone(k.paint(TOY.teal), 11, 12, 0, top + 19 + T / 2, 0, 10))
+    g.add(ks.box(k.paint(TOY.white), T + 4, 3, TW + 4, 1, 0, top + 6, 0))
+    g.add(ks.cyl(k.paint(FRAME), 9, 10, 0, top + 9 + T / 2, 0, 9, 10), ks.cone(k.paint(TOY.teal), 11, 12, 0, top + 19 + T / 2, 0, 10))
     g.add(pennant(k, TOY.red, 22, 0, top + 31 + T / 2, 0))
     for fx in (-L / 2 + 22, -60, 60, L / 2 - 22):
         g.add(pennant(k, TOY.blue if fx < 0 else TOY.yellow, 18, fx, top + 3 + W / 2, 0))
-    g.add(porch(k, L / 2 + 13, y0))
-    g.add(k.box(k.paint("#d9cdb6"), 22, 1, 20, 0.4, L / 2 + 37, y0, 0))
+    g.add(porch(ks, L / 2 + 13, y0))
+    g.add(ks.box(k.paint("#d9cdb6"), 22, 1, 20, 0.4, L / 2 + 37, y0, 0))
     for s in (-1, 1):
         g.add(lamp_post(k, L / 2 + 36, y0, s * 18))
     g.add(k.small.peg(TOY.red, TOY.black, L / 2 + 40, y0, 6), k.small.peg(TOY.blue, None, L / 2 + 44, y0, -6), k.small.peg(TOY.purple, TOY.yellow, L / 2 + 34, y0, -2))

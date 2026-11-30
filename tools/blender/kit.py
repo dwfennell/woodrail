@@ -146,12 +146,18 @@ def _lathe_bm(profile, seg, arc=None):
     return bm
 
 
-def _rim(r_bottom, r_top, h, k):
+def _rim(r_bottom, r_top, h, k, lean=False):
     """A cylinder's profile, centred on its middle, its rims rounded by k."""
     hh = h / 2
     k = min(k, r_bottom * 0.45, r_top * 0.45 if r_top > 0.05 else k, hh * 0.45)
     if k < 0.04:
         return [(0.0, -hh), (r_bottom, -hh), (max(r_top, 0.0), hh), (0.0, hh)]
+    if lean:
+        pts = [(0.0, -hh), (r_bottom - k, -hh), (r_bottom, -hh + k)]
+        if r_top > 0.05:
+            pts += [(r_top, hh - k), (r_top - k, hh)]
+        pts.append((0.0, hh))
+        return pts
     pts = [(0.0, -hh)]
     for i in range(4):
         a = math.pi / 2 * i / 3
@@ -214,7 +220,7 @@ class Kit:
         seg = self._n(segments, max(rBottom, rTop))
         if self.lean:
             k = min(k, 0.3)
-        n = _turned(_lathe_bm(_rim(rBottom, rTop, h, k), seg), mat, "cyl", seg)
+        n = _turned(_lathe_bm(_rim(rBottom, rTop, h, k, self.lean), seg), mat, "cyl", seg)
         n.position.set(x, y + h / 2, z)
         return n
 
@@ -320,7 +326,7 @@ class Kit:
         verts = [e for e in ext["geom"] if isinstance(e, bmesh.types.BMVert)]
         bmesh.ops.translate(bm, vec=Vector((0, 0, depth)), verts=verts)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        n = _shape(bm, mat, "extrude", round_=min(bevel, depth / 2 - 0.02), seg=2)
+        n = _shape(bm, mat, "extrude", round_=min(bevel, depth / 2 - 0.02), seg=1 if self.lean else 2)
         n.position.set(x, y, z)
         return n
 
