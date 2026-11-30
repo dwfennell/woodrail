@@ -4282,12 +4282,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     head.textContent =
       forSale.length === 0 ? "" : n > 0 ? `Every boat brings ${describeGoods(ordered)} (${n} of ${cap}): ${cost} coins, paid as it comes off` : `Order goods for every boat to bring, up to ${cap} a boat:`;
     if (forSale.length > 0) buy.append(head);
-    // What the switches mean, then the columns' heads (Import over − count +, Export over the switches).
-    const keeping = goods.some((k) => quay.kept(k));
-    const exportLine = document.createElement("div");
-    exportLine.className = "harbour-buy-line harbour-export-line";
-    exportLine.textContent = keeping ? "Boats take only goods set to Export; the rest stays on the quay for trains and tugs." : "Boats take every good on the quay: switch Export off to keep one for trains and tugs.";
-    buy.append(exportLine);
+    // The columns' heads (Import over − count +, Export over the switches); what the switches mean goes under the rows,
+    // so the rows stand where the order's always were.
     const heads = document.createElement("div");
     heads.className = "harbour-order-heads";
     heads.innerHTML = `<span></span><span class="harbour-order-head-import">${forSale.length > 0 ? "Import" : ""}</span><span class="harbour-order-head-export">Export</span>`;
@@ -4345,6 +4341,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       row.append(what, less, count, more, exportToggle(k, quay.kept(k), toggle));
       buy.append(row);
     }
+    const exportLine = document.createElement("div");
+    exportLine.className = "harbour-buy-line harbour-export-line";
+    exportLine.textContent = goods.some((k) => quay.kept(k)) ? "Boats take only goods set to Export; the rest stays on the quay for trains and tugs." : "Boats take every good on the quay: switch Export off to keep one for trains and tugs.";
+    buy.append(exportLine);
     if (last) {
       const why = last.short === "room" ? "the quay was full" : "too few coins";
       const got = total(last.goods);

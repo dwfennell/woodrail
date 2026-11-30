@@ -21,7 +21,9 @@ that good there, as at any full pile.
   the good's name, with "6 on the quay" and its price both ways under it ("buy 8🪙 · sells 2🪙": a unit to import, a
   load to the next boat, less as the market fills, `loadPays`). Then come import − count + (blank for a good the
   boats don't sell), and last its **Export** switch: the game's `.chip.toggle`, pill only, green and on by default.
-  Column heads "Import" and "Export" sit over the rows, and a line above them says what the switches mean. At
+  Column heads "Import" and "Export" sit over the rows, and a line under them says what the switches mean. It goes
+  under the rows so they stand where the order's rows always were: above them, it pushed the planks' + behind the
+  tray in `e2e:water`'s standing-order taps. At
   390 px the card leaves about 326 px: − count + take 128, the switch 58, and the name keeps about 100 on two lines.
   The rows are made again only when the goods, a switch, a price or the order changes. The quay counts change as
   cranes work, so they're set in place (`quayCounts`), and a tap is never lost to a row being made again. Checked
