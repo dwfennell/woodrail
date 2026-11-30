@@ -23,7 +23,7 @@ import { economyChecks } from "../game/dev-checks";
 import { INVARIANTS, type Invariant, type Invariants } from "../sim/invariants";
 import { inUse, Progress } from "../game/progress";
 import { cardView, deliveredSoFar, firstTimeGift, learnGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
-import { techOf, TECHS, unlocksOf } from "../game/tech";
+import { needCount, needMet, techOf, TECHS, unlocksOf } from "../game/tech";
 import { attachResearch, canResearch, costOf as researchCost, lacking as researchLacking, wants as researchWants, pick as pickResearch, setSpeed, studying, tick as researchTick } from "../game/research";
 import { isFree, pieceThing, ruleOf, THING_RULES, thingsFor, type ThingId } from "../game/things";
 import { receivedBy, TownLife, type TownLifeHost } from "../game/town-life";
@@ -500,6 +500,7 @@ class Player {
         const raised = [...this.progress.landmarks].filter((id) => !before.has(id));
         this.note(`${t.name} grew into a ${status.name.toLowerCase()} (+${built.length} buildings${raised.length ? `; new ${raised.join(", ")}` : ""}; ${townLandmarks(t).size} landmarks)`);
         if (built.length === 0) this.findings.push(`${t.name} grew to ${status.name} with no room to build (minute ${this.minute.toFixed(1)}).`);
+        this.progress.reached(t.id, status.level);
         const gift = firstTimeGift(this.progress, status.level);
         if (gift.length > 0) this.note(`  present: ${gift.map(([id, n]) => `${n} ${ruleOf(id)!.label}`).join(", ")}`);
         const offer = offerOnGrowth(this.progress, this.w, t.name, status.level, this.random);
@@ -1676,6 +1677,11 @@ function goalsPlay(minutes: number, allowed: Readonly<Record<string, string>>, p
   // 2026-11-16, with load in place and the old farm's spur kept through a wait for planks (`spurLaid`): this seed's
   // railway is 39 pieces at minute 175 now, not 65, and one town a city (at minute 67, not 96).)
   expect(P.p.stickers.ids(), "stickers earned by playing").toEqual(expect.arrayContaining(["first-city", "busy-loads", "delivered-some"]));
+  // Circus's two places at Town size, counted as the player's places grow (each at the furthest it grew: `grew`). It
+  // could never be met before 2026-11-30 (only the biggest place was kept). Measured: Larkfield a town at minute 5,
+  // Elderwick at 26. (Circus itself is past these parts' research: its Goods engine, First class and a College.)
+  const places = techOf("circus")!.requires.find((n) => n.kind === "level")!;
+  expect(needMet(P.p.progress, places), `Circus's places at Town size${needCount(P.p.progress, places)}`).toBe(true);
   return P;
 }
 

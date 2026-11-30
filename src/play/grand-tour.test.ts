@@ -80,6 +80,7 @@ class Tour {
         const marks = built.length > 0 ? [...townLandmarks(t)].join(", ") : "";
         this.note(`${t.name} grew into a ${status.name.toLowerCase()} (+${built.length} buildings)${marks ? `; landmarks: ${marks}` : ""}`);
         this.syncLandmarks();
+        this.progress.reached(t.id, status.level);
         const gift = firstTimeGift(this.progress, status.level);
         if (gift.length > 0) this.note(`  first ${status.name.toLowerCase()}: a present of ${describeThings(gift)}`);
         const offer = offerOnGrowth(this.progress, this.w, t.name, status.level, this.random);

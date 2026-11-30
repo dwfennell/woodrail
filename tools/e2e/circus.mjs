@@ -1,6 +1,8 @@
 // End-to-end: the touring circus (Game mode, a 390×844 phone with touch). Late-game spec K1
 // (docs/superpowers/specs/2026-11-04-late-game-design.md).
 //
+//   0. Before it's learned: Circus asks for two places at Town size, counted ("grow 2 places to Town size (1/2)"),
+//      and that need is met once a second place grows to Town size (by the game's own growth, as goods reach it).
 //   1. Circus learned (a setup shortcut: the study isn't what's tested): two circus cages come as a gift, on the
 //      Trains tab's Wagons shelf, two in the toy box; the workshop doesn't offer one.
 //   2. Setup: track between the first two towns' stations (by the player's own pathfinder), a train of an engine, a
@@ -69,6 +71,56 @@ await p.evaluate(() => {
     return toast(m, ...a);
   };
 });
+
+// 0. Two places at Town size, counted. Setup shortcuts: what Circus needs learned first is learned outright, and the
+// goods a place grows on reach it by the economy's own `receive` (as a train's unloads do), not by train. The last two
+// towns grow, so the first two (steps 2–5) are as a new game has them. The town growth, its count and the words are
+// the game's own (TownLife, `grew`, `unlockHow`).
+const grow = (i) =>
+  p.evaluate(async (i) => {
+    const { statusOf } = await import("/src/game/town-life.ts");
+    const w = window.woodrail;
+    const town = w.world.landscape.towns.at(i);
+    for (let k = 0; k < 6 && statusOf(w.world, town.id).level < 2; k++) {
+      const s = statusOf(w.world, town.id);
+      for (const [kind, n] of Object.entries(s.wants)) for (let j = (s.got[kind] ?? 0); j < n; j++) w.economy.receive(town.id, kind);
+    }
+    return { id: town.id, level: statusOf(w.world, town.id).level };
+  }, i);
+const circusNeed = () =>
+  p.evaluate(async () => {
+    const { techOf, needMet } = await import("/src/game/tech.ts");
+    const { unlockHow } = await import("/src/game/research-text.ts");
+    const pr = window.woodrail.progress();
+    const t = techOf("circus");
+    const places = t.requires.find((n) => n.kind === "level");
+    return { met: needMet(pr, places), unmet: t.requires.filter((n) => !needMet(pr, n)).map((n) => n.label ?? n.kind), how: unlockHow(pr, "circus").text, at: pr.placesAt(2) };
+  });
+{
+  await p.evaluate(async () => {
+    const { techOf } = await import("/src/game/tech.ts");
+    const w = window.woodrail;
+    const all = new Set();
+    const need = (id) => {
+      for (const n of techOf(id).needs) if (!all.has(n)) (all.add(n), need(n));
+    };
+    need("circus");
+    for (const id of all) w.learn(id);
+  });
+  const first = await grow(-1);
+  await p.waitForFunction((id) => (window.woodrail.progress().townLevels.get(id) ?? 0) >= 2, first.id, { timeout: 30000 }).catch(() => {});
+  const one = await circusNeed();
+  check("0. Circus asks for two places at Town size, counted: one grown, not met yet", first.level >= 2 && !one.met && one.at === 1 && /grow 2 places to Town size \(1\/2\)/i.test(one.how), JSON.stringify({ first, ...one }));
+  const second = await grow(-2);
+  await p.waitForFunction((id) => (window.woodrail.progress().townLevels.get(id) ?? 0) >= 2, second.id, { timeout: 30000 }).catch(() => {});
+  const two = await circusNeed();
+  // (Its school, a College in a city, is the one need left: not what's tested.)
+  check("…a second place grown to Town size: the need is met, only its College left", second.level >= 2 && two.met && two.at === 2 && !/Town size/.test(two.how) && two.unmet.length === 1 && /College/.test(two.unmet[0]), JSON.stringify({ second, ...two }));
+  // (Their growth's toasts ("… is a town! Pick a reward") over the tray: let them go before the tray is tapped.)
+  await p.waitForFunction(() => !document.querySelector(".toast.show"), null, { timeout: 10000 }).catch(() => {});
+  await p.waitForTimeout(4000);
+  await p.keyboard.press("Escape");
+}
 
 // 1. Learned: the cages come as a gift.
 const gift = await p.evaluate(() => {

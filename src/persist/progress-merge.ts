@@ -8,7 +8,7 @@ import type { Merger } from "./cloud";
  * winner's, but the progress is still merged, so a session's earnings aren't rolled back by one piece of track.
  *
  * - coins, counters (riders, `counts`), the toy box (`owned`): the base plus what each side earned or spent since;
- * - the furthest reached: `bestLevel` (max), `firstFlour` (either), blueprints learned (both), goals done (both);
+ * - the furthest reached: `bestLevel` (max), each place's `townLevels` (max), `firstFlour` (either), blueprints learned (both), goals done (both);
  * - research: what either learned is done; one being studied on both: the base plus the goods each brought (no more
  *   than it needs), and the most study; two different ones, the one further along stays current and the other waits
  *   next (or keeps its goods aside);
@@ -38,12 +38,20 @@ export function mergeProgress(base: ProgressData | undefined, local: ProgressDat
     ...(latest.roads ? { roads: latest.roads } : {}),
     riders: sum(b.riders, local.riders, remote.riders),
     bestLevel: Math.max(local.bestLevel ?? 0, remote.bestLevel ?? 0),
+    ...mergeTownLevels(local.townLevels, remote.townLevels),
     firstFlour: !!local.firstFlour || !!remote.firstFlour,
     counts: sumMaps(b.counts ?? [], local.counts ?? [], remote.counts ?? []),
     research: mergeResearch(local.research, remote.research, new Set(learned), base?.research),
     ...mergeTaken(local, theirs),
     regates: REGATES,
   };
+}
+
+/** Each place's furthest growth on either side (the furthest reached: never lowered by a merge). */
+function mergeTownLevels(local: ProgressData["townLevels"], remote: ProgressData["townLevels"]): Pick<ProgressData, "townLevels"> {
+  const m = new Map<number, number>();
+  for (const side of [local, remote]) for (const e of Array.isArray(side) ? side : []) if (Array.isArray(e) && Number.isInteger(e[0]) && Number.isInteger(e[1])) m.set(e[0], Math.max(m.get(e[0]) ?? 0, e[1]));
+  return m.size > 0 ? { townLevels: [...m] } : {};
 }
 
 const offerKey = (from: unknown, level: unknown) => `${String(from ?? "")}\u0000${String(level ?? "")}`;

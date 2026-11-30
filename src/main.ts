@@ -75,7 +75,7 @@ import { LIFT_TIP, liftHeldMessage, liftTipSeen, markLiftTipSeen, TooLongNotice,
 import { capAt, isStore as isStoreRole, MAX_SHEDS, RECIPES, SHED_CAP, storeModeOf, type DepotState, type RouteStopDef } from "./economy";
 import type { Stuck } from "./economy/stalls";
 import type { BlueprintBoardHandlers, Station } from "./ui/blueprint-board";
-import { needMet, seenOf, TECHS, techOf, unlocksOf } from "./game/tech";
+import { needCount, needMet, seenOf, TECHS, techOf, unlocksOf } from "./game/tech";
 import { attachResearch, costOf as costOfResearch, dequeue, detachResearch, wants as researchWants, queuePlace, setSpeed, startNow, toggleQueue, simElapsed, type StudyClock, tick as researchTick } from "./game/research";
 import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pillKey, pillResearch, pillView, removedText, researchCard, schoolCard, schoolCardKey, showMePick, unlockHow, unlocksWords } from "./game/research-text";
 import { TelegraphWires } from "./render/telegraph-wires";
@@ -2160,6 +2160,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       const level = aOrAn(status.name.toLowerCase());
       // The first village, town and city each bring a present; a town that grows offers three cards to pick one from
       // (planks, coins, a crate, a wagon, a research boost, rare cargo: never a blueprint).
+      progress.reached(town.id, status.level);
       const gift = firstTimeGift(progress, status.level);
       if (gift.length > 0) hud.refreshTrayBadges();
       const offer = offerOnGrowth(progress, game.world, town.name, status.level, Math.random);
@@ -3042,13 +3043,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     /** A need, and for a College or a University what to do for one: "a College: grow Larkfield into a town". */
     const needHow = (n: Need): string => {
       const level = n.kind === "landmark" ? (n.id === COLLEGE_SCHOOL_ID ? "college" : n.id === UNIVERSITY_SCHOOL_ID ? "university" : null) : null;
-      return level ? `${describeNeed(n)}: ${schoolHowTo(game.world, progress.learned, level)}` : describeNeed(n);
+      return level ? `${describeNeed(n)}: ${schoolHowTo(game.world, progress.learned, level)}` : describeNeed(n) + needCount(progress, n);
     };
     const stations: Station[] = TECHS.map((t) => withMakes(stationOf(t), t));
     function stationOf(t: (typeof TECHS)[number]): Station {
       // (Its `makes` put on after, when it's asked for: see `withMakes`.)
       const makes: Station["makes"] = [];
-      const requires = t.requires.map((n) => ({ text: describeNeed(n) + (n.kind === "count" && n.stat === "riders" ? ` (${progress.riders} so far)` : ""), met: needMet(progress, n) }));
+      const requires = t.requires.map((n) => ({ text: describeNeed(n) + (n.kind === "count" && n.stat === "riders" ? ` (${progress.riders} so far)` : needCount(progress, n)), met: needMet(progress, n) }));
       // Its price is its research: every good brought to a school, and from tier 2 coins (left out once paid: one
       // started and set aside keeps them).
       const cost = costOfResearch(t.id, progress.learned);
@@ -3071,7 +3072,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // Else, with what it needs learned, the first thing it waits for (a city, goods delivered), not a price it can't
       // be bought for yet (QA 2026-11-05 #5).
       const other = !gate && missing.length === 0 ? unmet[0] : undefined;
-      return { ...base, state: "locked" as const, waits, ...(gate ? { school: gate } : other ? { gate: other.kind === "delivered" && GOODS_ICON[other.good as CargoKind] ? `${GOODS_ICON[other.good as CargoKind]} ${other.n} ${other.good}` : needTag(other) } : {}) };
+      return { ...base, state: "locked" as const, waits, ...(gate ? { school: gate } : other ? { gate: other.kind === "delivered" && GOODS_ICON[other.good as CargoKind] ? `${GOODS_ICON[other.good as CargoKind]} ${other.n} ${other.good}` : needTag(other) + needCount(progress, other) } : {}) };
     }
     const focus = goalPick(progress, goalTech, school !== null);
     boardLazy.now?.show({
@@ -6648,8 +6649,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       progress.coverRoads(roadsOnMap(game.landscape.grid));
       // (Squares dug under towns before digging was paid for (an older save's tunnels): counted as paid.)
       progress.dug = Math.max(progress.dug, squaresDugUnder(game.world));
-      // (A save from before first-time gifts: its towns' levels were reached already.)
-      for (const t of game.landscape.towns) progress.bestLevel = Math.max(progress.bestLevel, townLife.status(t.id).level);
+      // (A save from before first-time gifts, or from before each place's growth was kept: its towns' levels were
+      // reached already.)
+      progress.coverTowns(game.landscape.towns.map((t) => [t.id, townLife.status(t.id).level] as const));
       // (A save from before the first-flour bonus whose towns have had flour: it's had its first.)
       flourBefore(progress, game.world);
       syncLandmarks();
