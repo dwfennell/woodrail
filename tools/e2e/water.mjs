@@ -9,8 +9,10 @@
 //     and Only drop, the paint aboard (crates on the deck, the card saying so) and dropped at the second landing (the
 //     payoff); empty, the card says "Empty: barges carry any goods". New stops are Drop and pick up, as a line's.
 //  2. ship: the coast bought; Harbours and Cargo ships learned; a harbour by the sea (put down as the workshop would),
-//     a lighthouse dragged from the Water shelf beside it (its card says so); planks on the quay; the cargo ship calls,
-//     takes them and pays a town's full price (the payoff), "Send a ship abroad" ticked.
+//     a lighthouse dragged from the Water shelf beside it (its card says so); a shipyard dragged onto the shore builds a
+//     cargo ship (its toast says it calls at the harbours), which slides off its ways and sails off out to sea, and is
+//     gone; the shipyard's card says so too; 30 loads on the quay; the cargo ship calls soon after its launch, takes 24
+//     and pays a town's full price (the payoff), "Send a ship abroad" ticked.
 //  3. ferry: Train ferry learned; a ferry slip dragged from the Water shelf onto the shore, track behind it, a train
 //     with planks put on its line; its route planned by taps (the engine, Plan a route, the slip, Done): it goes
 //     aboard (its planks sold at full price, the train hidden, the ferry sailing), and comes back with goods from abroad.
@@ -686,9 +688,12 @@ if (sea) {
     return id === undefined ? null : { depot: w.economy.depotAtPiece(id)?.id, role: w.economy.depotAtPiece(id)?.role, pose: w.layout.getPiece(id).pose };
   });
   check("a shipyard dragged from the Water shelf onto the shore", Y?.role === "shipyard", JSON.stringify({ Y, yard: sea.yard, toast: await toast() }));
+  let build = null;
+  let launchedAt = null;
+  let coins0 = null;
   if (Y) {
     const yq = { x: Y.pose.x + Math.cos(Y.pose.heading) * 108 - Math.sin(Y.pose.heading) * 50, z: Y.pose.z + Math.sin(Y.pose.heading) * 108 + Math.cos(Y.pose.heading) * 50 };
-    const build = async (what, goods) => {
+    build = async (what, goods) => {
       await look(yq, 1400);
       await tapWorld({ ...yq, y: 12 });
       await p.waitForSelector(`.yard-build[data-build=${what}]`, { timeout: 20000 }).catch(() => {});
@@ -712,29 +717,68 @@ if (sea) {
     }, Y.depot);
     const ships = await playUntil(() => window.woodrail.economy.shipsBuilt || null, null, 10);
     check("a cargo ship built at the shipyard from iron, planks and tools, launched into the sea", ships === 1, String(ships));
+    ({ launchedAt, coins0 } = await p.evaluate(() => ({ launchedAt: window.woodrail.simSeconds, coins0: window.woodrail.progress().coins })));
+    // The toast says what it's for (a harbour's on the map, Cargo ships learned).
+    const launchToast = await toast();
+    check("…the toast says it calls at the harbours, 24 loads at a town's full price", /Launched: a cargo ship! It calls at your harbours for goods, 24 loads at a town's full price/.test(launchToast), launchToast);
+    // 30 loads on the quay (as trains would leave them), more than a ship takes.
+    await p.evaluate(async (id) => {
+      const { CARGO } = await import("/src/economy/cargo.ts");
+      const d = window.woodrail.economy.depot(id);
+      d.piles[CARGO.planks.index] = 20;
+      d.piles[CARGO.stone.index] = 10;
+    }, sea.depot);
+    // After its slide, the ship sails off over the sea (not popping out at the ways), then it's gone.
+    await look(yq, 2200);
+    const hull = () => p.evaluate(() => {
+      const v = window.woodrail.yardsView;
+      if (v.sailingOff !== 1) return null;
+      const r = v.group.children[v.group.children.length - 1].position;
+      return { x: r.x, z: r.z };
+    });
+    let a = null;
+    for (let k = 0; k < 40 && !a; k++) {
+      a = await hull();
+      if (!a) await p.waitForTimeout(250);
+    }
+    await p.waitForTimeout(2500);
+    const b2 = await hull();
+    const wet = b2 && (await p.evaluate(async (q) => {
+      const { wetAt } = await import("/src/game/yards.ts");
+      return wetAt(window.woodrail.world.landscape, q.x, q.z);
+    }, b2));
+    await shot("9b-ship-sailing-off");
+    check("…after its slide it sails off over the sea", !!a && !!b2 && Math.hypot(b2.x - a.x, b2.z - a.z) > 40 && wet, JSON.stringify({ a, b2, wet }));
+    const gone = await p.waitForFunction(() => window.woodrail.yardsView.sailingOff === 0, null, { timeout: 30000 }).then(() => true, () => false);
+    check("…and away, gone once out to sea", gone);
+    // The shipyard's card says what its ships do.
+    await look(yq, 1400);
+    if (!(await p.$(".yard-serves"))) await tapWorld({ ...yq, y: 12 });
+    await p.waitForSelector(".yard-serves", { timeout: 20000 }).catch(() => {});
+    const serves = await p.evaluate(() => document.querySelector(".yard-serves")?.textContent ?? "");
+    check("…the shipyard's card says its cargo ships call at the harbours", /Cargo ships call at your harbours: 24 loads a visit, at a town's full price/.test(serves), serves);
+    await p.evaluate(() => window.woodrail.hud.hideCards());
+  }
+  // The cargo ship calls soon after its launch (not a full wait between boats), takes 24 of the 30 loads off the quay
+  // at a town's full price, each load a twelfth less as the harbour's market fills (game/harbours.ts, `boatPays`' glut).
+  await look(sea.quay, 1600);
+  coins0 ??= await p.evaluate(() => window.woodrail.progress().coins);
+  const sold = await playUntil(() => (window.woodrail.economy.shipLoads > 0 ? { loads: window.woodrail.economy.shipLoads, coins: window.woodrail.progress().coins, t: window.woodrail.simSeconds } : null), null, 220);
+  const price = await p.evaluate(async (id) => {
+    const { CARGO } = await import("/src/economy/cargo.ts");
+    const { boatPays, SHIP_SOON, BOAT_SAIL } = await import("/src/game/harbours.ts");
+    const d = window.woodrail.economy.depot(id);
+    const taken = { planks: 20 - d.piles[CARGO.planks.index], stone: 10 - d.piles[CARGO.stone.index] };
+    return { taken, ship: boatPays(taken, true, {}), boat: boatPays(taken, false, {}), soon: SHIP_SOON + BOAT_SAIL };
+  }, sea.depot);
+  const gained = sold ? sold.coins - coins0 : 0;
+  check("a cargo ship calls soon after its launch", !!sold && launchedAt !== null && sold.t - launchedAt <= price.soon + 5, JSON.stringify({ sold, launchedAt, price }));
+  check("…and takes 24 of the 30 loads off the quay at a town's full price, the market filling (the payoff)", !!sold && sold.loads === 24 && price.taken.planks + price.taken.stone === 24 && gained === price.ship && gained > price.boat, JSON.stringify({ sold, coins0, gained, price }));
+  if (Y) {
     await build("ferry", { iron: 20, planks: 16, tools: 4 });
     const ferries = await playUntil(() => window.woodrail.economy.ferriesBuilt || null, null, 10);
     check("…and a train ferry", ferries === 1, String(ferries));
   }
-  // Planks and stone on the quay (as trains would leave them), once there's a cargo ship.
-  await p.evaluate(async (id) => {
-    const { CARGO } = await import("/src/economy/cargo.ts");
-    const d = window.woodrail.economy.depot(id);
-    d.piles[CARGO.planks.index] = 14;
-    d.piles[CARGO.stone.index] = 6;
-  }, sea.depot);
-  // The cargo ship calls, takes the goods and pays a town's price, each load a twelfth less as the harbour's market
-  // fills (game/harbours.ts, `boatPays`' glut).
-  await look(sea.quay, 1600);
-  const coins0 = await p.evaluate(() => window.woodrail.progress().coins);
-  const sold = await playUntil(() => (window.woodrail.economy.shipLoads > 0 ? { loads: window.woodrail.economy.shipLoads, coins: window.woodrail.progress().coins } : null), null, 220);
-  const price = await p.evaluate(async () => {
-    const { PRICES } = await import("/src/game/towns.ts");
-    const { GLUT_FLOOR } = await import("/src/game/harbours.ts");
-    return { full: 14 * PRICES.planks + 6 * PRICES.stone, floor: GLUT_FLOOR };
-  });
-  const gained = sold ? sold.coins - coins0 : 0;
-  check("a cargo ship calls and takes the 20 loads off the quay at a town's price, the market filling (the payoff)", !!sold && sold.loads === 20 && gained < price.full && gained > price.full * price.floor, JSON.stringify({ sold, coins0, price }));
   const goal = await playUntil(() => window.woodrail.goals().isDone("ship-abroad"), null, 10);
   check("…and Send a ship abroad is ticked", !!goal);
   await p.evaluate(() => window.woodrail.hud.hideCards());

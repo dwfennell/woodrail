@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { CARGO } from "../economy";
 import { SURF_RIVER } from "../landscape";
 import { Fleet } from "./boats";
-import { cancel, order, progressOf, stillNeeds, tickYards, whyNotOrder, YARD_COSTS } from "./yards";
+import { berthOf, cancel, order, progressOf, sailOffWay, stillNeeds, tickYards, whyNotOrder, YARD_COSTS } from "./yards";
+import { coastWorld } from "./harbours-testing";
+import { isWater, shoreDistance, SURF_SEA } from "../landscape";
 import { siteWhy } from "./industries";
 import { buildStarterWorld, syncIndustries, type World } from "./world";
 
@@ -105,5 +107,36 @@ describe("yards", () => {
     const w2 = back.ok ? back.value : w;
     expect([...w2.economy.yardOrders.values()]).toEqual([{ build: "tug", got: { planks: 6 } }]);
     expect([w2.economy.shipsBuilt, w2.economy.ferriesBuilt]).toEqual([2, 1]);
+  });
+
+  it("a cargo ship launched at a shipyard sails off over the sea and away (not popping out at the ways)", () => {
+    const w = coastWorld();
+    const g = w.landscape.grid;
+    let yard: ReturnType<World["economy"]["depotAtPiece"]> = undefined;
+    for (let i = 0; i < g.cellCount && !yard; i++) {
+      if (g.surface[i] === SURF_SEA || isWater(g.surface[i])) continue;
+      for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+        const pose = { x: g.centreX(g.colOf(i)), z: g.centreZ(g.rowOf(i)), heading };
+        if (siteWhy(w.landscape, "kit-shipyard", pose) !== null) continue;
+        const id = w.layout.addPiece("kit-shipyard", pose);
+        syncIndustries(w, true);
+        yard = w.economy.depotAtPiece(id);
+        break;
+      }
+    }
+    expect(yard?.role).toBe("shipyard");
+    const at = berthOf(w, yard!.id)!;
+    const way = sailOffWay(w, yard!.id)!;
+    // From where the slide leaves it, over water, to open sea and past it.
+    expect(way[0]).toEqual(at.out);
+    for (const p of way.slice(1, -1)) {
+      const i = g.cellAtWorld(p.x, p.z);
+      if (i !== -1) expect(isWater(g.surface[i])).toBe(true);
+    }
+    const end = way[way.length - 1];
+    const i = g.cellAtWorld(end.x, end.z);
+    expect(i === -1 || shoreDistance(w.landscape.coast ?? null, g.colOf(i), g.rowOf(i)) <= -3).toBe(true);
+    const length = way.slice(1).reduce((n, p, k) => n + Math.hypot(p.x - way[k].x, p.z - way[k].z), 0);
+    expect(length).toBeGreaterThan(400);
   });
 });

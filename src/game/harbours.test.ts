@@ -3,7 +3,7 @@ import { capAt, capOf, CARGO, SHED_CAP } from "../economy";
 import { deserializeWorld, serializeWorld } from "../persist/save";
 import { isWater, SURF_RIVER } from "../landscape";
 import { siteWhy } from "./industries";
-import { forgetGluts, GLUT_FLOOR, GLUT_FORGET, GLUT_MAX, glutShare, BOAT_DOCKED, BOAT_EVERY, BOAT_LOADS, BOAT_SAIL, boatPays, LIGHTHOUSE_ASSET, SHIP_LOADS, buyPrice, depotPoint, goodsForSale, HarbourTrade, loadBoat, QUAY, waterWay, type HarbourEvent } from "./harbours";
+import { forgetGluts, GLUT_FLOOR, GLUT_FORGET, GLUT_MAX, glutShare, BOAT_DOCKED, BOAT_EVERY, BOAT_LOADS, BOAT_SAIL, boatPays, LIGHTHOUSE_ASSET, SHIP_LOADS, SHIP_SOON, buyPrice, depotPoint, goodsForSale, HarbourTrade, loadBoat, QUAY, waterWay, type HarbourEvent } from "./harbours";
 import { Progress } from "./progress";
 import { buildStarterWorld, syncIndustries } from "./world";
 import { coastWorld, harbourSite } from "./harbours-testing";
@@ -127,6 +127,53 @@ describe("harbours", () => {
     const lit = arrivals(true);
     expect(dark[1] - dark[0]).toBe(BOAT_SAIL + BOAT_DOCKED + BOAT_SAIL + BOAT_EVERY);
     expect(lit[1] - lit[0]).toBe(BOAT_SAIL + BOAT_DOCKED + BOAT_SAIL + BOAT_EVERY / 2);
+  });
+
+  it("a cargo ship just launched calls soon, not a full wait away: at once if the boat's away, else after it's gone", () => {
+    const w = coastWorld();
+    const id = w.layout.addPiece("depot-harbour", harbourSite(w));
+    syncIndustries(w);
+    const d = w.economy.depotAtPiece(id)!;
+    const p = Progress.fresh();
+    p.learned.add("cargo-ships");
+    const trade = new HarbourTrade();
+    const arrivals: { t: number; ship: boolean }[] = [];
+    const run = (from: number, to: number, at?: (t: number) => void) => {
+      for (let t = from; t <= to; t++) {
+        at?.(t);
+        for (const e of trade.update(w, p)) if (e.kind === "arrive") arrivals.push({ t, ship: !!e.ship });
+      }
+    };
+    // The rowing boat's first visit, and it's gone again: the next is a full BOAT_EVERY off.
+    run(1, 40 + BOAT_SAIL + BOAT_DOCKED + BOAT_SAIL + 10);
+    expect(arrivals).toEqual([{ t: 40, ship: false }]);
+    expect(trade.boatAt(d.id)?.left).toBe(BOAT_EVERY - 10);
+    // A ship launched now: it calls in SHIP_SOON, as a cargo ship.
+    const launched = 40 + BOAT_SAIL + BOAT_DOCKED + BOAT_SAIL + 11;
+    w.economy.shipsBuilt = 1;
+    run(launched, launched + SHIP_SOON);
+    expect(arrivals[1]).toEqual({ t: launched + SHIP_SOON - 1, ship: true });
+    expect(trade.describe(d.id, false, false, true)).toMatch(/Cargo ships from your shipyard call here: each takes 24 loads/);
+    // Another launched while that ship is tied up: the one after comes SHIP_SOON after it sails away.
+    w.economy.shipsBuilt = 2;
+    const t0 = arrivals[1].t;
+    run(launched + SHIP_SOON + 1, t0 + BOAT_SAIL + BOAT_DOCKED + BOAT_SAIL + SHIP_SOON + 1);
+    expect(arrivals[2]).toEqual({ t: t0 + BOAT_SAIL + BOAT_DOCKED + BOAT_SAIL + SHIP_SOON, ship: true });
+    // Learned with none built: the card says where a cargo ship comes from.
+    expect(new HarbourTrade().describe(d.id, false, false, false, false, true)).toMatch(/Build a cargo ship at a shipyard and it calls instead/);
+  });
+
+  it("a loaded map's ships aren't news: its harbours' boats keep their own wait", () => {
+    const w = coastWorld();
+    w.layout.addPiece("depot-harbour", harbourSite(w));
+    syncIndustries(w);
+    w.economy.shipsBuilt = 3;
+    const p = Progress.fresh();
+    p.learned.add("cargo-ships");
+    const trade = new HarbourTrade();
+    const times: number[] = [];
+    for (let t = 1; t <= 40 + BOAT_SAIL + BOAT_DOCKED + BOAT_SAIL + BOAT_EVERY; t++) for (const e of trade.update(w, p)) if (e.kind === "arrive") times.push(t);
+    expect(times).toEqual([40, 40 + BOAT_SAIL + BOAT_DOCKED + BOAT_SAIL + BOAT_EVERY]);
   });
 
   it("dock sheds hold more of every good for the boats, and are saved", () => {

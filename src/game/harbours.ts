@@ -51,6 +51,11 @@ export const BOAT_DOCKED = 30;
 export const SHED_PRICE = 30;
 /** The first boat to a new harbour comes this soon. */
 const FIRST_BOAT = 40;
+/**
+ * A cargo ship just launched at a shipyard calls this soon (seconds) at each harbour whose next boat is further off:
+ * the player sees what it's for while the launch is fresh, not a full `BOAT_EVERY` later.
+ */
+export const SHIP_SOON = 30;
 
 /** Where a boat ties up: just past the yard's far side (depot coordinates t, l), on the water. */
 export const QUAY = { t: 108, l: 138 };
@@ -75,8 +80,15 @@ const DIRS = [
  * only, the shortest way. `seaOnly`: only out to sea, not off the edge of the land (a way buying more land can't cut).
  */
 export function waterWay(land: Landscape, pose: Pose, seaOnly = false): { x: number; z: number }[] | null {
+  return wayFrom(land, depotPoint(pose, QUAY.t, QUAY.l), seaOnly);
+}
+
+/**
+ * The way from beyond (past the edge of the land, or out at sea) over the water to the point `q` (on the water, or by
+ * it): `waterWay`'s, for any point (a shipyard's launched ship sails it backwards, out to sea). Null if none.
+ */
+export function wayFrom(land: Landscape, q: { x: number; z: number }, seaOnly = false): { x: number; z: number }[] | null {
   const g = land.grid;
-  const q = depotPoint(pose, QUAY.t, QUAY.l);
   // Start from the water squares beside the quay.
   const starts: number[] = [];
   const col = g.colAt(q.x);
@@ -289,6 +301,8 @@ interface Boat {
   way: { x: number; z: number }[] | null;
   /** Where its harbour stood (the piece and its pose) when the boat set out: a moved harbour sends it away. */
   at: string;
+  /** A cargo ship was launched while this boat was in: the next comes `SHIP_SOON` after it's gone. */
+  soon?: boolean;
 }
 
 /**
@@ -301,9 +315,20 @@ export class HarbourTrade {
   private readonly orders = new Map<number, Bag>();
   /** The way in for each harbour's piece, and the land's revision and pose it was found for. */
   private readonly ways = new Map<number, { key: string; way: { x: number; z: number }[] | null }>();
+  /** Cargo ships built when last looked (−1: not yet looked, since a load: a loaded map's ships aren't news). */
+  private shipsSeen = -1;
 
   update(world: World, p: Progress, seconds = 1): HarbourEvent[] {
     const events: HarbourEvent[] = [];
+    // A cargo ship just launched (Cargo ships learned): it calls soon at every harbour, not a full wait away.
+    const built = world.economy.shipsBuilt;
+    if (this.shipsSeen !== -1 && built > this.shipsSeen && p.learned.has("cargo-ships")) {
+      for (const b of this.boats.values()) {
+        if (b.phase === "away") b.left = Math.min(b.left, SHIP_SOON);
+        else b.soon = true;
+      }
+    }
+    this.shipsSeen = built;
     // (The harbours' markets forget what they've bought, a little each second.)
     if (world.economy.gluts.size > 0) forgetGluts(world.economy.gluts, seconds);
     const seen = new Set<number>();
@@ -378,7 +403,8 @@ export class HarbourTrade {
           break;
         case "out":
           boat.phase = "away";
-          boat.left = every;
+          boat.left = boat.soon ? Math.min(every, SHIP_SOON) : every;
+          boat.soon = false;
           boat.way = null;
           break;
       }
@@ -466,17 +492,23 @@ export class HarbourTrade {
     return p.learned.has("lighthouse") && lighthouseNear(world, pose) ? BOAT_EVERY / 2 : BOAT_EVERY;
   }
 
-  describe(depotId: number, fishing = false, cocoa = false, ship = false, lighthouse = false): string {
+  /**
+   * `ship`: cargo ships call (learned, and one built). `shipHint`: Cargo ships is learned but none is built yet (the
+   * card says where one comes from).
+   */
+  describe(depotId: number, fishing = false, cocoa = false, ship = false, lighthouse = false, shipHint = false): string {
     const b = this.boatAt(depotId);
     const boatWord = ship ? "cargo ship" : "boat";
-    const each = `${ship ? `A cargo ship takes ${SHIP_LOADS} loads a visit, paying a town's full price` : `A boat takes ${BOAT_LOADS} loads a visit, paying half a town's price`}${landsText(fishing, cocoa)}.${lighthouse ? " The lighthouse brings them twice as often." : ""}`;
+    const hint = !ship && shipHint ? ` Build a cargo ship at a shipyard and it calls instead: ${SHIP_LOADS} loads at a town's full price.` : "";
+    const each = `${ship ? `Cargo ships from your shipyard call here: each takes ${SHIP_LOADS} loads a visit, paying a town's full price` : `A boat takes ${BOAT_LOADS} loads a visit, paying half a town's price`}${landsText(fishing, cocoa)}.${lighthouse ? " The lighthouse brings them twice as often." : ""}${hint}`;
     if (!b || b.phase === "away") {
       const s = b?.left ?? FIRST_BOAT;
       return `Next ${boatWord} in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}. ${each}`;
     }
     if (b.phase === "in") return `A ${boatWord} is coming in. ${each}`;
     // It's taken its loads: what's put on the quay now waits for the next.
-    const next = Math.round((b.left + (b.phase === "docked" ? BOAT_SAIL : 0) + (lighthouse ? BOAT_EVERY / 2 : BOAT_EVERY)) / 60);
+    const every = lighthouse ? BOAT_EVERY / 2 : BOAT_EVERY;
+    const next = Math.max(1, Math.round((b.left + (b.phase === "docked" ? BOAT_SAIL : 0) + (this.boats.get(depotId)?.soon ? Math.min(every, SHIP_SOON) : every)) / 60));
     const wait = `Goods put on the quay now wait for the next boat, in about ${next} min.`;
     if (b.phase === "docked") return `A ${boatWord} is tied up at the quay. ${wait}`;
     return `The ${boatWord} is sailing away. ${wait}`;
@@ -487,6 +519,7 @@ export class HarbourTrade {
     this.boats.clear();
     this.orders.clear();
     this.ways.clear();
+    this.shipsSeen = -1;
   }
 
   private wayFor(land: Landscape, pieceId: number, pose: Pose): { x: number; z: number }[] | null {

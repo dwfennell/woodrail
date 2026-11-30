@@ -2,7 +2,7 @@ import { CARGO, type CargoKind, type DepotState, type YardBuild, type YardOrder 
 import { isWater, SURF_SEA, type Landscape } from "../landscape";
 import type { Pose } from "../track";
 import { BARGE_LOADS, MAX_BARGES, MAX_BOATS, type Fleet, landingMoorL, landingWhy } from "./boats";
-import { depotPoint } from "./harbours";
+import { depotPoint, wayFrom } from "./harbours";
 import type { World } from "./world";
 import { addTo } from "../economy/goods";
 
@@ -31,6 +31,11 @@ export const BUILD_LABEL: Record<YardBuild, string> = { tug: "Tug and a barge", 
 
 /** Seconds a finished hull takes to slide down the ways into the water (drawn: `YardsView`). */
 export const LAUNCH_SECONDS = 3;
+/**
+ * Seconds a launched cargo ship takes to sail from the ways out to sea and away (drawn: `YardsView`, ambient motion):
+ * off to call at the harbours (src/game/harbours.ts), so the player sees where it went rather than its popping out.
+ */
+export const SAIL_OFF_SECONDS = 12;
 
 export const isYard = (d: DepotState | undefined): d is DepotState => d?.role === "boatyard" || d?.role === "shipyard";
 
@@ -139,6 +144,23 @@ export function berthOf(world: Pick<World, "economy" | "layout" | "landscape">, 
   const moor = d.role === "boatyard" ? landingMoorL(world.landscape, piece.pose) + 20 : 40 + 66 + 70;
   const q = depotPoint(piece.pose, at.t, moor);
   return { ...p, heading: piece.pose.heading, out: q };
+}
+
+/**
+ * The way a ship launched at yard `depotId` sails off: from where the launch leaves it (`berthOf`'s `out`) over the
+ * water out to sea and beyond (the harbours' boats' own way, backwards). Failing that (no open water found), straight
+ * on out from the ways. Null if the yard's gone.
+ */
+export function sailOffWay(world: Pick<World, "economy" | "layout" | "landscape">, depotId: number): { x: number; z: number }[] | null {
+  const at = berthOf(world, depotId);
+  if (!at) return null;
+  const way = wayFrom(world.landscape, at.out, true);
+  if (way && way.length >= 2) return way.reverse();
+  const dx = at.out.x - at.x;
+  const dz = at.out.z - at.z;
+  const n = Math.hypot(dx, dz) || 1;
+  const far = 1200;
+  return [at.out, { x: at.out.x + (dx / n) * far, z: at.out.z + (dz / n) * far }];
 }
 
 /** Why a shipyard can't stand here (its ways must reach the sea), or null. */

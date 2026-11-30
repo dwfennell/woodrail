@@ -1481,8 +1481,11 @@ export class Game {
     const sinceTick = Math.min(2, Math.max(0, this.simSeconds - this.fleet.tickedAt));
     // The train ferries, at their slips or out at sea (nothing to do with no slip on the map: a look at the depots).
     if (this.ferriesView.update(this.ferries, this.economy, this.layout, this.sim, sinceTick, this.camera, this.ambientEye)) ambient = true;
-    // The yards: a hull on the ways (placed when its stage changes), a launch sliding into the water (a short flourish).
-    if (this.yardsView.update(this as unknown as Waters, this.layout.piecesVersion)) active = true;
+    // The yards: a hull on the ways (placed when its stage changes), a launch sliding into the water (a short flourish),
+    // and a launched cargo ship sailing off out to sea (ambient: in view and big enough to see).
+    const yards = this.yardsView.update(this as unknown as Waters, this.layout.piecesVersion, this.ambientEye);
+    if (yards === "sliding") active = true;
+    else if (yards === "sailing") ambient = true;
     // Wind turbines' rotors: turning only in view and near enough to see, never while paused.
     if (this.turbinesView.update(dt, this.paused, this.ambientEye)) ambient = true;
     // Things casting shadows have moved (the camera alone doesn't change the shadow map).
@@ -1531,10 +1534,11 @@ export class Game {
     if (moved || this.woken) {
       active = true;
       // A boat moved unseen: its shadow may still be drawn where it was, now coming into view.
-      if (this.boats.shadowsStale || this.riverBoats.shadowsStale || this.ferriesView.shadowsStale) {
+      if (this.boats.shadowsStale || this.riverBoats.shadowsStale || this.ferriesView.shadowsStale || this.yardsView.shadowsStale) {
         this.boats.shadowsStale = false;
         this.riverBoats.shadowsStale = false;
         this.ferriesView.shadowsStale = false;
+        this.yardsView.shadowsStale = false;
         this.shadowsMoving = true;
         this.invalidate();
       }
