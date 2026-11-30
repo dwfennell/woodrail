@@ -123,6 +123,7 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.depots[].piles[]": { reach: () => most(ROLES.map(fullest)), why: "the fullest pile: `capAt`, stacked by Lift and load, with all of a harbour's sheds" },
   "save.depots[].keeps{}": { reach: () => most(ROLES.map(fullest)), why: "a workshop's keep, cut to its cap (`setKeep`)" },
   "save.depots[].stock{}": { reach: () => most(ROLES.map(fullest)), why: "a store's stock level, cut to its cap (`setStock`)" },
+  "save.depots[].quayKeep": { reach: () => RECIPES.harbour.takes.length, why: "a harbour keeps any good its quay takes (`setQuayKeep`)" },
   "save.depots[].landed": { reach: () => CARGO_SLOTS, why: "a pile per cargo slot" },
   "save.depots[].landed[]": { reach: () => most(ROLES.map(fullest)), why: "landed goods are on a pile (no more than it holds)" },
   "save.depots[].vanYard{}": { reach: () => VAN_YARD, why: "a station's van yard (`VAN_YARD` in all)" },

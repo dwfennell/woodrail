@@ -58,6 +58,12 @@ function keepsOf(d: DepotState): { keeps?: Partial<Record<CargoKind, number>> } 
 
 /** A depot's landed goods, for its save entry (none: nothing). */
 /** A warehouse's store settings for its save: only what isn't the default (nothing listed, everything taken and given). */
+/** A harbour's goods kept on its quay, for its save entry (none: nothing). */
+function quayKeepOf(d: DepotState): { quayKeep?: CargoKind[] } {
+  if (d.role !== "harbour" || d.quayKeep === 0) return {};
+  return { quayKeep: CARGO_KINDS.filter((k) => d.quayKeep & (1 << CARGO[k].index)) };
+}
+
 function storeOf(d: DepotState): { modes?: Partial<Record<CargoKind, StoreMode>>; others?: StoreMode } {
   const modes: Partial<Record<CargoKind, StoreMode>> = {};
   let any = false;
@@ -209,7 +215,7 @@ export function serializeWorld(world: World): SaveData {
     ...(world.economy.dispatcher ? { dispatcher: true as const } : {}),
     trains,
     ids: sim.idCounters(),
-    depots: kept.map((d, id) => ({ id, pieceId: d.pieceId, role: d.role, townId: d.townId, auto: d.auto, waitFull: d.waitFull, ...(d.takesAll ? { takesAll: true as const } : {}), piles: [...d.piles], timer: d.timer, ...(d.waiting > 0 ? { waiting: Math.min(d.waiting, MAX_RIDERS) } : {}), ...(d.sheds > 0 ? { sheds: d.sheds } : {}), ...(d.flyers > 0 ? { flyers: d.flyers } : {}), ...storeOf(d), ...stockOf(d), ...keepsOf(d), ...landedOf(world, d.id), ...(d.powerAsk > 0 ? { power: d.powerAsk } : {}), ...vanYardOf(world, d.id), ...tracksSaved(world, d.id) })),
+    depots: kept.map((d, id) => ({ id, pieceId: d.pieceId, role: d.role, townId: d.townId, auto: d.auto, waitFull: d.waitFull, ...(d.takesAll ? { takesAll: true as const } : {}), piles: [...d.piles], timer: d.timer, ...(d.waiting > 0 ? { waiting: Math.min(d.waiting, MAX_RIDERS) } : {}), ...(d.sheds > 0 ? { sheds: d.sheds } : {}), ...(d.flyers > 0 ? { flyers: d.flyers } : {}), ...storeOf(d), ...stockOf(d), ...keepsOf(d), ...quayKeepOf(d), ...landedOf(world, d.id), ...(d.powerAsk > 0 ? { power: d.powerAsk } : {}), ...vanYardOf(world, d.id), ...tracksSaved(world, d.id) })),
     delivered: [...world.economy.delivered],
     deliveredGoods: [...world.economy.deliveredGoods].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]),
     ...(world.economy.roadGot.size > 0 ? { roadGot: [...world.economy.roadGot].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
@@ -374,6 +380,7 @@ const NAMES: Record<string, readonly [string, string]> = {
   ruins: ["ruin", "ruins"],
   "town records": ["town record", "town records"],
   "landed goods": ["quay's goods", "quays' goods"],
+  "quay keeps": ["good kept on a quay", "goods kept on quays"],
   "barge loads": ["barge load", "barge loads"],
 };
 
@@ -525,6 +532,11 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     state.waitFull = d.waitFull;
     state.takesAll = (d.role === "workshop" || d.role === "school") && d.takesAll === true;
     if (d.role === "harbour") state.sheds = d.sheds ?? 0;
+    // A harbour's goods kept on its quay (older saves have none: everything exported). A good it can't keep is left out.
+    for (const kind of d.quayKeep ?? []) {
+      if (d.role === "harbour" && (CARGO_KINDS as readonly string[]).includes(kind) && RECIPES.harbour.takes.includes(kind as CargoKind)) state.quayKeep |= 1 << CARGO[kind as CargoKind].index;
+      else note(dropped, "quay keeps");
+    }
     state.powerAsk = d.power ?? 0;
     if (d.role === "airport" || d.role === "mast") state.flyers = d.flyers ?? 0;
     // A workshop's keep amounts (older saves have none: the game's own).

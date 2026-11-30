@@ -140,6 +140,12 @@ export const saveSchema = z.object({
        * from an older save.
        */
       stock: z.partialRecord(z.enum(CARGO_KINDS as [CargoKind, ...CargoKind[]]), z.number().int().min(1).max(MAX_PILE)).optional(),
+      /**
+       * A harbour's goods kept on its quay (its card's Keep: its boats leave them, `DepotState.quayKeep`), by kind.
+       * Optional: absent (older saves, and a harbour exporting everything), none kept. No new save version. Strings, so a
+       * good this version doesn't know is left out of a load (and reported), not the whole save.
+       */
+      quayKeep: z.array(z.string()).max(CARGO_SLOTS).optional(),
       /** Of its piles, what's landed there for trains to take away (a harbour's bought goods), in cargo order. */
       landed: z.array(z.number().int().min(0).max(MAX_PILE)).max(CARGO_SLOTS).optional(),
       /** A station's van yard (roads spec D5): goods waiting for its delivery van (or riding it), by kind. */
