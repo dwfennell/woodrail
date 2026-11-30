@@ -350,14 +350,15 @@ export class LineSheet {
   }
 
   private diagram(m: SheetModel, body: HTMLElement, foot: HTMLElement): void {
-    const list = el("ol", `ls-stops${m.stops.length > 1 ? " pegs" : ""}`);
+    const list = el("ol", `ls-stops${m.stops.length > 0 ? " pegs" : ""}`);
     list.setAttribute("aria-label", "Stops, in order, and the trains between them");
     m.stops.forEach((st, k) => {
       const rows = [this.stopRow(m, st, k), ...st.vias.map((v, i) => this.viaRow(m, v, k, i))];
       list.append(...rows);
       // (A + on the line after each stop's rows: a place tapped next goes in there. On the last row, so it sits on the
-      // line between this stop and the next.)
-      if (m.stops.length > 1) rows.at(-1)!.append(this.insertPeg(m, k));
+      // line between this stop and the next. A line of one stop has the end's +: without it there was nothing to tap to
+      // add a second, bug 2026-11-30.)
+      rows.at(-1)!.append(this.insertPeg(m, k));
     });
     body.append(list);
     // Its trains on the spine, each before the stop it's heading for (after it, standing there).

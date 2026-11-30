@@ -5058,7 +5058,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
           ? `Places you tap now go after ${insertAfter}`
           : sheetFits && stops.length >= 2
             ? "Tap a place to add it where it fits, or + to choose where"
-            : "Tap places on the map to add stops, or a stop above for its options";
+            : stops.length === 1
+              ? "Tap + or a place on the map to add the next stop"
+              : "Tap places on the map to add stops, or a stop above for its options";
     const warnings = [...(line ? blockedTexts(stops, plan) : [])];
     const lostNames = [...new Set(stops.filter((st) => !names.some((x) => x.depotId === st.depotId)).map((st) => lostStopName(game.world, st.depotId)))];
     for (const n of lostNames) warnings.push(lostStopWords(n));

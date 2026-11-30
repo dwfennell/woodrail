@@ -2293,7 +2293,19 @@ export class Interaction {
         }
         return undefined;
       };
-      const depot = p.kind === "depot" ? g.economy.depot(p.depotId) : p.kind === "piece" ? g.economy.depotAtPiece(p.pieceId) : p.kind === "car" ? standsAt(p.carId) : undefined;
+      // (A yard's pile of goods: that yard. A full forest yard is mostly logs: a tap on them did nothing, bug 2026-11-30.)
+      const depot =
+        p.kind === "depot"
+          ? g.economy.depot(p.depotId)
+          : p.kind === "piece"
+            ? g.economy.depotAtPiece(p.pieceId)
+            : p.kind === "car"
+              ? standsAt(p.carId)
+              : p.kind === "cargo"
+                ? p.slot.kind === "pile"
+                  ? g.economy.depot(p.slot.depotId)
+                  : standsAt(p.slot.carId)
+                : undefined;
       if (depot) {
         this.onPickPlace(depot.id);
         return;
