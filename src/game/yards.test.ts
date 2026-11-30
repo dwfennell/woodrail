@@ -112,7 +112,7 @@ describe("yards", () => {
   it("a cargo ship launched at a shipyard sails off over the sea and away (not popping out at the ways)", () => {
     const w = coastWorld();
     const g = w.landscape.grid;
-    let yard: ReturnType<World["economy"]["depotAtPiece"]> = undefined;
+    let yard: ReturnType<World["economy"]["depotAtPiece"]>;
     for (let i = 0; i < g.cellCount && !yard; i++) {
       if (g.surface[i] === SURF_SEA || isWater(g.surface[i])) continue;
       for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
