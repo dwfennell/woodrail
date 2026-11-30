@@ -9,9 +9,13 @@ import { RECIPES } from "../economy/economy";
 import { CARRIES } from "../economy/cargo";
 import { STAPLES } from "./towns";
 import { isGift, ruleOf } from "./things";
-import { fareFor, ROYAL_FARE, SEATS } from "./passengers";
+import { attachPassengers, fareFor, peopleArrive, ROYAL_FARE, SEATS } from "./passengers";
 import { appendPiece, connectorRef, getPieceDef } from "../track";
-import { startLine } from "./lines";
+import { createLine, joinLine, startLine } from "./lines";
+import { Editor } from "../editor/editor";
+import { play } from "../play/player";
+import { rulesFor } from "../play/rules";
+import { SIM_HZ } from "../sim/sim";
 import { Progress } from "./progress";
 import { growthOf, receivedBy, statusOf, TownLife, type TownLifeHost } from "./town-life";
 import { townLevel, townStatus, wantsWith } from "./towns";
@@ -702,6 +706,67 @@ describe("Grand Central", () => {
     // Its kits per stage keep the same roads: retyped stage by stage with its joints kept.
     for (const k of GRAND_CENTRAL_KITS) expect(w.layout.canRetype(id, k), k).toBe(true);
   });
+
+  it("a passenger train on a line into it stops there, its riders get off, and the riders stage counts them (by the player's track)", () => {
+    // (The coordinator, 2026-11-30: does a train laid into Grand Central's own roads stop there, or deadlock?) Track by
+    // the balance player between two towns' stations; Grand Central laid on a stub off its city's station, a buffer past
+    // it; a line from the other town to it, one passenger train on it; the game's ticks, people coming each second, and
+    // each rider off told to the grand project as main.ts tells it (`countRider` in its fare hook).
+    const { w, life, p, town } = central();
+    const plan = plansOf(w, "central")[0]!;
+    plan.stage = 2; // (the riders stage: its goods stages are the tests above)
+    const other = w.landscape.towns.find((t) => t.id !== town.id)!;
+    const stA = w.stations.get(town.id)!;
+    const stB = w.stations.get(other.id)!;
+    const editor = new Editor(w.layout, w.sim, () => {}, () => false);
+    let ok = false;
+    for (const [ka, kb] of [[0, 0], [0, 1], [1, 0], [1, 1]]) if (!ok) ok = play(w.layout, editor, connectorRef(stB, kb), connectorRef(stA, ka), { blocked: rulesFor(w), maxPieces: 120, fiddle: 3 }).ok;
+    expect(ok).toBe(true);
+    const free = [0, 1].map((k) => connectorRef(stA, k)).find((ref) => w.layout.joinedConnector(ref) === -1)!;
+    const stub = appendPiece(w.layout, "straight-216", false, free, 0);
+    const gc = appendPiece(w.layout, "kit-grand-central-1", false, connectorRef(stub, 1), 0);
+    appendPiece(w.layout, "buffer", false, connectorRef(gc, 1), 0);
+    syncIndustries(w, true);
+    const dB = w.economy.depotAtPiece(stB)!;
+    const dG = w.economy.depotAtPiece(gc)!;
+    expect(dG).toMatchObject({ role: "town", townId: town.id });
+    p.learned.add("passengers");
+    let off = 0;
+    attachPassengers(w, () => p, (_fare, from, to) => {
+      if (to.id === dG.id) off++;
+      countRider(w, from.townId, to.townId);
+    });
+    const line = createLine(w.economy, [{ depotId: dB.id, action: "auto" }, { depotId: dG.id, action: "auto" }]);
+    const placed = w.sim.addTrain(["engine", "passenger", "passenger"], { pieceId: stB, pathIndex: 0, reversed: false, s: 60 });
+    expect(placed.kind).toBe("placed");
+    if (placed.kind !== "placed") return;
+    const engine = w.sim.getTrain(placed.trainId)!.cars[0].id;
+    joinLine(w.economy, engine, line.id);
+    w.sim.setLever(engine, 1);
+    const want = stageWants(grandOf("central")!.stages[2], plan).riders;
+    expect(want).toBeGreaterThan(0);
+    const clock = new Map<number, number>();
+    let atGc = 0;
+    let still = 0;
+    let longest = 0;
+    for (let s = 0; s < 30 * 60 && (plan.riders ?? 0) < want; s++) {
+      for (let t = 0; t < SIM_HZ; t++) {
+        w.sim.tick();
+        w.economy.tick();
+      }
+      life.update();
+      peopleArrive(w, p, 1, clock);
+      const tr = w.sim.getTrain(placed.trainId)!;
+      if (tr.bogies.some((b) => b.pieceId === gc)) atGc++;
+      still = Math.abs(tr.speed) < 1 ? still + 1 : 0;
+      longest = Math.max(longest, still);
+    }
+    // It ran into Grand Central and stood there to let riders off, never stuck; the riders stage has all it wants.
+    expect(atGc).toBeGreaterThan(0);
+    expect(off).toBeGreaterThan(0);
+    expect(longest).toBeLessThan(60);
+    expect(plan.riders ?? 0).toBeGreaterThanOrEqual(want);
+  }, 120_000);
 
   it("its card says what to do next: place it from the tray, then put it on a line (a user couldn't find it, 2026-11-30)", () => {
     const { w, p, town } = central();
