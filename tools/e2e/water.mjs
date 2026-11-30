@@ -710,8 +710,9 @@ if (sea) {
   let launchedAt = null;
   let coins0 = null;
   let launchToast = null;
+  let yq = null;
   if (Y) {
-    const yq = { x: Y.pose.x + Math.cos(Y.pose.heading) * 108 - Math.sin(Y.pose.heading) * 50, z: Y.pose.z + Math.sin(Y.pose.heading) * 108 + Math.cos(Y.pose.heading) * 50 };
+    yq = { x: Y.pose.x + Math.cos(Y.pose.heading) * 108 - Math.sin(Y.pose.heading) * 50, z: Y.pose.z + Math.sin(Y.pose.heading) * 108 + Math.cos(Y.pose.heading) * 50 };
     build = async (what, goods) => {
       // (Its card: tapped open, unless it's open already: a tap then would close it.)
       if (!(await p.evaluate((id) => window.woodrail.interaction.openDepotId === id && window.woodrail.hud.depotCardOpen, Y.depot))) {
@@ -874,7 +875,14 @@ if (sea) {
     sea.piece,
     20,
   );
-  check("…the derrick swings its hook over the ship's hold", !!swung, JSON.stringify(swung));
+  const jib = swung
+    ? swung
+    : await p.evaluate((piece) => {
+        const w = window.woodrail;
+        const site = w.depotView.sites.find((x) => x.depot.pieceId === piece);
+        return { blade: !!site?.blade, yaw: site?.blade?.userData.jibYaw, docked: w.boats.dockedAt(site?.depot.id ?? -1), sailing: w.boats.sailing.length, t: w.simSeconds };
+      }, sea.piece);
+  check("…the derrick swings its hook over the ship's hold", !!swung, JSON.stringify(jib));
   if (launchToast) {
     const said = await launchToast;
     check("…the launch toast said it's off to the harbour, calling for goods, 24 loads at a town's full price", /Launched: a cargo ship! Off to .+: it calls at your harbours for goods, 24 loads at a town's full price/.test(said ?? ""), String(said));
