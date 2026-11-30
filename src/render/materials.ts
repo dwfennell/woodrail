@@ -1,4 +1,4 @@
-import { Color, MeshPhysicalMaterial, MeshStandardMaterial } from "three";
+import { Color, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial } from "three";
 import type { Texture } from "three";
 import { beechTextures, feltTextures, feltTileTextures, mottleTexture, stitchTexture, type SurfaceTextures } from "./textures";
 
@@ -12,12 +12,16 @@ export interface Materials {
   /** A piece held in the hand: real wood with an adjustable glowing rim (see `setRim`). */
   held: MeshPhysicalMaterial;
   felt: MeshPhysicalMaterial;
+  /** Lighter sage cut-out felt appliqué patches sewn onto open meadows. */
+  meadowFelt: MeshPhysicalMaterial;
   /** Darker felt binding strip around the mat's edge, and the cream stitches on it. */
   hemFelt: MeshPhysicalMaterial;
   stitch: MeshStandardMaterial;
   riverFelt: MeshPhysicalMaterial;
   sandFelt: MeshPhysicalMaterial;
   roadFelt: MeshPhysicalMaterial;
+  /** Tight contact-grounding rim under terraced hill blocks (vertex-coloured RGBA fade). */
+  grounding: MeshBasicMaterial;
   blockWood: MeshStandardMaterial;
   blockTop: MeshStandardMaterial;
   naturalWood: MeshPhysicalMaterial;
@@ -108,7 +112,7 @@ export function createMaterials(anisotropy: number, small = false): Materials {
 
   const mottle = mottleTexture();
   const feltTiles = feltTileTextures(small);
-  const feltMaterial = (color: string, repeat: number, sheen: string, mottleStrength: number) => {
+  const feltMaterial = (color: string, repeat: number, sheen: string, mottleStrength: number, warmth = 0) => {
     const t = feltTextures(anisotropy, color, repeat, feltTiles);
     const m = new MeshPhysicalMaterial({
       // (The felt's colour: its map is a speckle every felt shares.)
@@ -121,14 +125,16 @@ export function createMaterials(anisotropy: number, small = false): Materials {
       sheenRoughness: 0.8,
       sheenColor: new Color(sheen),
     });
-    return withWorldMottle(m, mottle, 1400, mottleStrength);
+    return withWorldMottle(m, mottle, 1400, mottleStrength, warmth);
   };
   // Felt textures tile in uv space: the ground, river and road uvs are in mm / FELT_TILE; the hem strips span 0..1.
-  const felt = feltMaterial("#477834", 1, "#8fbf6a", 0.1);
+  const felt = feltMaterial("#477834", 1, "#8fbf6a", 0.18, 0.55);
+  const meadowFelt = feltMaterial("#54883d", 1, "#a0cc76", 0.08);
   const hemFelt = feltMaterial("#2f5223", 24, "#6f9a55", 0.05);
   const riverFelt = feltMaterial("#2a63a0", 1, "#86b4e8", 0.08);
   const roadFelt = feltMaterial("#8d8a82", 1, "#e8e4da", 0.05);
   const sandFelt = feltMaterial("#d9c48f", 1, "#f4e8c4", 0.06);
+  const grounding = new MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
   const stitch = new MeshStandardMaterial({ map: stitchTexture(anisotropy), transparent: true, alphaTest: 0.3, roughness: 0.9 });
   // Building blocks are bare, unvarnished beech: matte, and a cheap shader for the hundreds on screen.
   const blockWood = new MeshStandardMaterial({ map: beech.map, roughnessMap: beech.roughnessMap, bumpMap: beech.bumpMap, bumpScale: 0.5, roughness: 0.92 });
@@ -177,11 +183,13 @@ export function createMaterials(anisotropy: number, small = false): Materials {
     trackCut,
     trackGhostBlocked: ghost("#ff6b5a"),
     felt,
+    meadowFelt,
     hemFelt,
     stitch,
     riverFelt,
     sandFelt,
     roadFelt,
+    grounding,
     blockWood,
     blockTop,
     trackGhost: ghost("#ffffff"),
@@ -235,9 +243,14 @@ export const FELT_TILE = 133;
 
 /**
  * Multiply a material's base colour by a low-frequency noise sampled in world xz (period `scale` mm), so large felt
- * areas vary gently in tone instead of reading as one flat colour.
+ * areas vary gently in tone instead of reading as one flat colour. With `warmth`, a broader patch shifts gently between
+ * sunlit olive and cool moss using the same noise texture (zero extra textures or draw calls).
  */
-function withWorldMottle<T extends MeshStandardMaterial>(m: T, tex: Texture, scale: number, strength: number): T {
+function withWorldMottle<T extends MeshStandardMaterial>(m: T, tex: Texture, scale: number, strength: number, warmth = 0): T {
+  const warmCode =
+    warmth > 0
+      ? `\nfloat patchT = texture2D(mottleMap, vMottleUv * 0.42 + vec2(0.37, 0.71)).r - 0.5;\ndiffuseColor.rgb *= vec3(1.0 + patchT * ${warmth.toFixed(3)}, 1.0 + patchT * ${(warmth * 0.55).toFixed(3)}, 1.0 - patchT * ${(warmth * 0.65).toFixed(3)});`
+      : "";
   m.onBeforeCompile = (shader) => {
     shader.uniforms.mottleMap = { value: tex };
     shader.vertexShader = shader.vertexShader
@@ -250,9 +263,9 @@ function withWorldMottle<T extends MeshStandardMaterial>(m: T, tex: Texture, sca
       .replace("#include <common>", "#include <common>\nuniform sampler2D mottleMap;\nvarying vec2 vMottleUv;")
       .replace(
         "#include <map_fragment>",
-        `#include <map_fragment>\nfloat mottle = texture2D(mottleMap, vMottleUv).r * 0.6 + texture2D(mottleMap, vMottleUv * 3.7).r * 0.4;\ndiffuseColor.rgb *= 1.0 + (mottle - 0.5) * ${(strength * 2).toFixed(3)};`,
+        `#include <map_fragment>\nfloat mottle = texture2D(mottleMap, vMottleUv).r * 0.6 + texture2D(mottleMap, vMottleUv * 3.7).r * 0.4;\ndiffuseColor.rgb *= 1.0 + (mottle - 0.5) * ${(strength * 2).toFixed(3)};${warmCode}`,
       );
   };
-  m.customProgramCacheKey = () => `mottle-${scale}-${strength}`;
+  m.customProgramCacheKey = () => `mottle-${scale}-${strength}-${warmth}`;
   return m;
 }
