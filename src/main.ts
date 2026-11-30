@@ -1,6 +1,7 @@
 import { ENGINE_SPEED } from "./sim/brakes";
 import { lazy } from "./lib/lazy";
 import { type Load, prefetchWhenIdle } from "./lib/prefetch";
+import { blueprintMake } from "./ui/blueprint-makes";
 import { loadBlueprintBoard, loadCreditsSheet, loadExplainerSheet, loadFeedbackSheet, loadPaintSheet, loadStatsCard } from "./ui/lazy-chunks";
 import { Group, Mesh, Spherical, Vector3 } from "three";
 import { ENGINE_SOUNDS, type EngineSound, engineSound, ToyAudio } from "./audio/audio";
@@ -74,7 +75,6 @@ import { LIFT_TIP, liftHeldMessage, liftTipSeen, markLiftTipSeen, TooLongNotice,
 import { capAt, isStore as isStoreRole, MAX_SHEDS, RECIPES, SHED_CAP, storeModeOf, type DepotState, type RouteStopDef } from "./economy";
 import type { Stuck } from "./economy/stalls";
 import type { BlueprintBoardHandlers, Station } from "./ui/blueprint-board";
-import { pieceIcon, trainIcon } from "./ui/icons";
 import { needMet, seenOf, TECHS, techOf, unlocksOf } from "./game/tech";
 import { attachResearch, costOf as costOfResearch, dequeue, detachResearch, wants as researchWants, queuePlace, setSpeed, startNow, toggleQueue, simElapsed, type StudyClock, tick as researchTick } from "./game/research";
 import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pillKey, pillResearch, pillView, removedText, researchCard, schoolCard, schoolCardKey, showMePick, unlockHow, unlocksWords } from "./game/research-text";
@@ -129,7 +129,7 @@ import { loadCached, saveCached } from "./render/piece-cache";
 import { forgetTextureCache, texturesMade } from "./render/textures";
 import { onPiecesBuilt, TrackView } from "./render/track-view";
 import { connectorRef, createWorldConnector, getPieceDef, ignores, isLift, kitOf, pathLength, pieceOfRef, PIECE_TYPES, type Ignore, type Layout, type PieceTypeId, type Pose } from "./track";
-import { flipCursor, type CarKind, type CarLook, type Cursor } from "./sim";
+import { flipCursor, type CarLook, type Cursor } from "./sim";
 import { Hud } from "./ui/hud";
 import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
@@ -189,7 +189,6 @@ const PICTURE_BUDGET_MS = 7;
 import {
   BACKUP_AFTER_MS,
   bootState,
-  carPictureKey,
   CLOUD_NOTE_KEY,
   CLOUD_NOTES,
   CLOUD_WAIT_MS,
@@ -3014,13 +3013,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function makesOf(t: (typeof TECHS)[number]): Station["makes"] {
     let makes = makesCache.get(t.id);
     if (makes) return makes;
-    makes = unlocksOf(t.id).map((x) =>
-      x.startsWith("piece:")
-        ? { label: ruleOf(x)!.label, icon: pieceIcon(x.slice(6) as PieceTypeId), picture: x }
-        : x.startsWith("prop:")
-          ? { label: ruleOf(x)!.label, icon: `<span class="bp-pending"></span>`, picture: x }
-          : { label: ruleOf(x)!.label, icon: trainIcon([x.slice(4) as CarKind]), picture: carPictureKey(x.slice(4) as CarKind) },
-    );
+    makes = unlocksOf(t.id).map(blueprintMake);
     if (t.feature) makes.push({ label: t.feature.label, icon: `<span class="bp-feature">${t.feature.icon}</span>` });
     if (makes.length === 0) makes.push({ label: t.brings, icon: `<span class="bp-feature">✨</span>` });
     makesCache.set(t.id, makes);

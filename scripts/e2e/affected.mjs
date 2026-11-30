@@ -39,6 +39,7 @@ export const SUITES = {
   lift: { script: "e2e:lift" },
   loop: { script: "e2e:loop" },
   research: { script: "e2e:research", minutes: 3 },
+  "research-wide": { script: "e2e:research-wide", minutes: 2 },
   prefetch: { script: "e2e:prefetch", groups: true, minutes: 1 },
   growth: { script: "e2e:growth" },
   "copy-map": { script: "e2e:copy-map", minutes: 2 },
@@ -280,7 +281,8 @@ export const RULES = [
   [["src/ui/hud.ts", "src/ui/tray-catalogue.ts"], ["names", "locked", "focus-ring", "research", "tray", "sandbox-chains", "touch:tabs-reach", "phone-room"]],
   ["src/ui/prefs.ts", ["sandbox-chains", "phone-room"]],
   [["src/ui/explainers.ts", "src/ui/explainer-sheet.ts", "src/ui/hud.ts", "src/style.css"], ["learn-more", "situation-loops"]],
-  [["src/ui/blueprint-board.ts", "src/ui/cost-tag.ts", "src/ui/wiki-link.ts"], ["research", "locked"]],
+  [["src/ui/blueprint-board.ts", "src/ui/cost-tag.ts", "src/ui/wiki-link.ts"], ["research", "research-wide", "locked"]],
+  [["src/ui/blueprint-makes.ts"], ["research", "research-wide"]],
   // The idle prefetch of lazily loaded sheets, and the loaders it shares with their opens (runs on the build).
   [["src/lib/prefetch.ts", "src/lib/lazy.ts", "src/ui/lazy-chunks.ts", "tools/e2e/prefetch.mjs"], ["prefetch", "learn-more"]],
   ["src/ui/feedback-sheet.ts", ["touch:feedback", "click:feedback"]],
@@ -351,7 +353,7 @@ export const RULES = [
   ["src/assets/woodrail-icons.woff2", ["names", "locked", "research"]],
   // Hand-made bug maps (src/play/bugmaps): unit tests only.
   ["src/play/bugmaps/**", []],
-  [["src/game/research*", "src/game/blueprints.ts", "src/game/tech.ts", "src/game/learn-text.ts"], ["research", "locked", "kits-game", "landscaping"]],
+  [["src/game/research*", "src/game/blueprints.ts", "src/game/tech.ts", "src/game/learn-text.ts"], ["research", "research-wide", "locked", "kits-game", "landscaping"]],
   [["src/game/goals.ts", "src/game/goal-ticks.ts", "src/game/rewards.ts", "src/game/progress.ts"], ["stickers", "stats", "research", "school", "sites"]],
   ["src/game/stickers.ts", ["stickers"]],
   // Feature tips: the 💡 row under the goals, its Show me, and the Learned toast that says it.

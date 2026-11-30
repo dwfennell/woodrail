@@ -636,7 +636,14 @@ export class BlueprintBoard {
   private renderSheet(v: BoardView, byId = new Map(v.stations.filter((s) => s.seen !== "unseen").map((s) => [s.id, s]))): void {
     const s = byId.get(this.selected);
     this.wanted = new Set();
-    const sheet = s ? this.ticket(s, v, byId) : "";
+    // (A ticket that fails to build leaves the web and the other tickets as they are: once, one thing a blueprint made
+    // threw, and the whole board showed only its head, no cards (2026-11-30).)
+    let sheet = "";
+    try {
+      sheet = s ? this.ticket(s, v, byId) : "";
+    } catch (e) {
+      console.error("Woodrail: a research ticket failed to draw", s?.id, e);
+    }
     if (this.sheet.innerHTML !== sheet) this.sheet.innerHTML = sheet;
     // The one under way's gauge on the web moves with the ticket's, without drawing the web again.
     const now = v.stations.find((x) => x.state === "researching");
