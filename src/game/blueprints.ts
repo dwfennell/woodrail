@@ -371,9 +371,13 @@ export const BLUEPRINTS: readonly Blueprint[] = [
  */
 export const RENAMED: Readonly<Record<string, string>> = { heights: "bridges", loops: "junctions", signals: "routes" };
 
-const LEVEL_NAMES = ["", "a village", "a town", "a city", "a city ★"];
+/**
+ * A place's sizes, as its town card's tag names them (village, town, city: `townLevel`). A need says "at Town size", not
+ * "a town": every place on the map is called a town, so "2 towns" read as two places of any size.
+ */
+export const SIZE_NAMES = ["", "Village", "Town", "City", "City ★"];
 
-/** A requirement in words, for cards and the roadmap: "200 loads moved", "a school beside a city", "3 cities ★". */
+/** A requirement in words, for cards and the roadmap: "200 loads moved", "a school beside a city", "2 places at Town size". */
 export function describeNeed(n: Need): string {
   switch (n.kind) {
     case "count":
@@ -381,7 +385,7 @@ export function describeNeed(n: Need): string {
     case "delivered":
       return `${n.n} ${n.good} delivered`;
     case "level":
-      return n.towns && n.towns > 1 ? `${n.towns} ${["", "villages", "towns", "cities", "cities ★"][n.level]}` : LEVEL_NAMES[n.level];
+      return n.towns && n.towns > 1 ? `${n.towns} places at ${SIZE_NAMES[n.level]} size` : `a place at ${SIZE_NAMES[n.level]} size`;
     case "landmark":
       return n.label;
   }
@@ -389,11 +393,11 @@ export function describeNeed(n: Need): string {
 
 /**
  * A need, short, for a locked card's tag in the research web (in place of its price, which it can't be bought for yet;
- * QA 2026-11-05 #5): "🏙️ A city", "📦 30 furniture", "60 coal dug".
+ * QA 2026-11-05 #5): "🏙️ City size", "🏙️ 2 at Town size", "📦 30 furniture", "60 coal dug".
  */
 export function needTag(n: Need): string {
   const words = describeNeed(n);
-  if (n.kind === "level") return `🏙️ ${words[0].toUpperCase()}${words.slice(1)}`;
+  if (n.kind === "level") return n.towns && n.towns > 1 ? `🏙️ ${n.towns} at ${SIZE_NAMES[n.level]} size` : `🏙️ ${SIZE_NAMES[n.level]} size`;
   if (n.kind === "delivered") return `📦 ${n.n} ${n.good}`;
   return words;
 }
