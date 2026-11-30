@@ -98,7 +98,10 @@ export function attachSecrets(ctx: SecretsContext): SecretControls {
       state === "closed" ? "Opens when all of these are done."
       : state === "open" ? "Open! Lay track up to its halt on the peak: ramps, the rack or a tunnel."
       : state === "done" ? `Built! ${(s.trips ?? 0).toLocaleString("en-GB")} tourist trips here, 🪙 ${Math.round(s.fares ?? 0).toLocaleString("en-GB")} in fares. ${orderLine(s)}`
-      : s.under ? "Bring its goods to the halt by train." + (w.stages[done].riders ? " Riders from every town count as they get off." : "")
+      : s.under
+        ? (w.stages[done].riders
+            ? "Put the halt on a line from a town (tap it while making the line): riders count as they get off. Bring its goods there by train."
+            : "Bring its goods to the halt by train: put the halt on a line (tap it while making the line) with the goods' place.")
       : `Next: ${next?.name}. Start it when you're ready.`;
     return { id: s.id, icon: w.icon, title: `The ${w.name}`, blurb: w.blurb, state, needs: o.needs, stages, start, note };
   }

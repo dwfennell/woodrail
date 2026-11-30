@@ -28,7 +28,7 @@ import type { Game } from "./game";
 import { pointsSetFor } from "./engine-status";
 import { DEPOT_NAMES, freeMapDepot, INDUSTRY_ROLE, movableMapDepot } from "./world";
 import { ruinAt, SITE_NAMES } from "./map-sites";
-import { haltName, secretAt, secretOfPiece } from "./secrets";
+import { haltName, haltOfSite, secretAt, secretOfPiece } from "./secrets";
 import { WONDERS, wonderTapId } from "./wonders";
 import { signalRoadAt } from "./lineside";
 import { checkYard, flipHint, footprintInYards, hasFootprint, propPhrase, townMessage, inYardMessage, isYardBlock, placedYard, trackInYards, yardMessage, type PlacedYard, type YardBlock, type YardObstacle } from "./depot-footprint";
@@ -2252,6 +2252,22 @@ export class Interaction {
 
   private tap(p: Press, add = false): void {
     const g = this.game;
+    // Planning a route: a found secret (its site, or its halt) is a stop like any station, its halt's: picked, not its
+    // card (a user, 2026-11-30: the Summit's halt couldn't be picked). One not found yet: what to do first, said.
+    if (this.onPickPlace && (p.kind === "secret" || p.kind === "piece")) {
+      const site = p.kind === "secret" ? g.landscape.secrets?.find((s) => s.id === p.secretId) : secretOfPiece(g.world, p.pieceId);
+      if (p.kind === "secret" && !site) {
+        this.onNoStation?.("Add its land and lay track up to it first: its halt is laid when the track reaches it");
+        return;
+      }
+      if (site) {
+        const halt = haltOfSite(g.world, site);
+        const depot = halt === -1 ? undefined : g.economy.depotAtPiece(halt);
+        if (depot) this.onPickPlace(depot.id);
+        else this.onNoStation?.("Lay track up to it first: its halt is laid when the track reaches it");
+        return;
+      }
+    }
     if (p.kind === "secret") {
       this.clearSelection();
       this.onSecretTap?.(p.secretId);
