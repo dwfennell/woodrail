@@ -864,6 +864,35 @@ Where it ends: routing cases with the dispatcher on, 5 known wrong (from 38); fu
 - **The branch (cleared 2026-11-30, `DETOUR_KNOT`).** branch 2×one/2×own opposed stops:far were a real knot, not a misjudged run: a train turned in the branch, booked out by the wye's near leg, where the other stood waiting to come in, each waiting on the other. The detour out by the far leg was found only after `REROUTE_AFTER_S`, 10 s, and the stall was said at about 5 s. `DETOUR_SOON` (2 s for any move blocked outright) cost the big maps; `DETOUR_KNOT` does it only for two trains waiting on each other.
 - **The hand-run ring (`known-on`: ring1 2×mix opposed, break:deadlock). Accepted, not a default-on blocker** (2026-11-30: a hand-run train sharing a single-line ring with a routed one is a rare mix; the path if players meet it is below). Not a hand-run train's own planning, as first thought: sections hold the hand-run train on the loop's side road for the routed train, which they weigh by its grant (`DISP_SECTIONS`), and the dispatcher renews that grant round the ring every lap, so the hand-run train never gets its turn. With the dispatcher off, sections hold the routed train on the loop's other road and let the hand-run one by. Tried 2026-11-30 and not kept: a hook from sections (the train held longest waiting on a routed one) refusing that routed train its next move after 20 s. Refused anywhere, it stood on the single line, still in the hand-run train's way; refused only where its hold ends off every single line, it never was: its grants run stop to stop (1 → 10 → 1) straight through the loop. The fix needs a grant cut short at a loop's road, to wait there while a hand-run train waits on it: a change to how grants are made, not a hook.
 
+### 14.3 Toward default-on (2026-11-30, `claude/dispatcher-default-on-step`)
+
+`known-on.ts` 5 → 3, and all 3 left are accepted, not default-on blockers: fuzz seeds 37 and 125 (a queued turn at a
+line's end, its fix a deeper search) and ring1 2×mix opposed (a hand-run train sharing a single-line ring with a routed
+one). Their reasons are in `cases/reasons.ts` and §14.2. Cleared: the branch pair, by `DETOUR_KNOT` (§14.1), kept to a
+stretch of just the two knotted trains: in a stretch of any size (`DETOUR_KNOT_ANY=1`) it cost rowan-2 −56 stops (jams
+10 → 17.7) and wren −31.
+
+Measured against main at 58c1fdd (24 maps × 3 seeds × 1800 s; fuzz 40 seeds × 600 s):
+
+| | main | this branch |
+|---|---|---|
+| Routing cases, dispatcher on: known wrong | 5 | 3 (all accepted) |
+| Routing cases, dispatcher off: known wrong | 0 | 0 |
+| Jams, dispatcher on: stops (sum of means) | 8832 | 8848 (complex-3 478 → 488, rowan-1 487 → 493) |
+| Jams, dispatcher on: jams (sum of means) | 290.0 | 292.3 (rowan-1 24.0 → 26.3; complex-1 8.7 → 9.0; complex-3 9.7 → 9.3) |
+| Jams, dispatcher on: longest stand | 1799 s (own-12) | 1799 s (own-12); rowan-1 167 → 191 s |
+| Jams, dispatcher on: seeds broken | own-10 1/3 (wrongRoad), own-12 3/3 (deadlock) | the same |
+| Jams, dispatcher on: maps under the off baseline | 5 (complex-1, complex-3, own-07, own-08, own-10) | the same 5 |
+| Jams, dispatcher off (on 2110a66) | 7690 stops, 381.7 jams, longest 821 s | identical, every map |
+| Fuzz, dispatcher off (on 2110a66) | 9 heldFree notes, seed 39 stalls | identical |
+| Fuzz, dispatcher on | 14 heldFree notes; seeds 17, 22, 37, 39 stall | identical |
+| bench:tick, µs/tick (two runs each) | dandelion 481/489, the rest ≤ 99 | dandelion 436/445, the rest ≤ 106 (noise) |
+
+What's left before default-on is not in the cases but in the jams: with the dispatcher on, complex-1 (482 against the off
+baseline's 486), complex-3 (488 against 552), own-07 (122 against 143), own-08 (85 against 104) and own-10 (75 against
+100, and a seed broken) run below sections; own-12 breaks all three seeds with a deadlock (with sections it breaks all three too, oneOwner: §15.3); own-10's one broken seed is a wrongRoad at points 92; and fuzz
+seeds 17, 22 (§14.2's loop knot) and 37 still stall with it on.
+
 ## 15. Sections mode, the dispatcher off (2026-11-26, `claude/sections-smooth`)
 
 New games ship with the dispatcher off, so sections and the router are what players get. This section covers making them smoother, measured on the same bar.
