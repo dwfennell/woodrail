@@ -3,7 +3,6 @@ import { ENGINE_SPEED, Sim, SIM_HZ, type CarKind } from "../sim";
 import { appendPiece, connectorRef, Layout } from "../track";
 import { attachEngines, BOILERS_BONUS, CABOOSE_BONUS, quickness, tooHeavy, topSpeed } from "./engines";
 import type { World } from "./world";
-import { KitStops } from "../economy/kit-stops";
 
 /** A long straight line and a train of `cars` on it (its engines given `looks`, in order). */
 function line(cars: CarKind[], looks: string[] = []) {
@@ -16,8 +15,7 @@ function line(cars: CarKind[], looks: string[] = []) {
   const train = () => sim.getTrain(sim.trainIds()[0])!;
   const engines = train().cars.filter((c) => c.kind === "engine");
   looks.forEach((l, i) => sim.setLook(engines[i].id, l as never));
-  // (The economy's kit stops alone: an engine service's topping up, `engineSpeed`.)
-  const w = { layout, sim, economy: { kitStops: new KitStops(layout, sim) } } as unknown as World;
+  const w = { layout, sim } as unknown as World;
   return { w, sim, train, engines };
 }
 

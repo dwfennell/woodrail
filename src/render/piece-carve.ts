@@ -13,6 +13,8 @@ import {
   isRamp,
   isRack,
   isTunnelMouth,
+  OPEN_END,
+  OPEN_START,
   pathLength,
   RISER_HEIGHT,
   samplePath,
@@ -83,10 +85,10 @@ evaluator.attributes = ["position", "normal", "uv"];
  * `floors`: how far down (riser heights) each arch's opening reaches, in `ARCH_CENTRES` order; all of `height` without.
  * Followed, where an opening is clipped at a hill's face (`archOpenings`), by each one's trim (mm) at its start and end.
  */
-function bridgeSupport(def: PieceDef, height: number, floors?: readonly number[] | null): BufferGeometry {
+function bridgeSupport(def: PieceDef, height: number, floors?: readonly number[] | null, openEnds = 0): BufferGeometry {
   const path = def.paths[0].geom;
   const len = pathLength(path);
-  if (isGirder(floors)) return girderSupport(def, height);
+  if (isGirder(floors)) return girderSupport(def, height, openEnds);
   // The viaduct body: a softly rounded block swept along the deck, from just below the ground to just under the track.
   const inset = 3;
   const frames: Frame[] = [];
@@ -128,6 +130,31 @@ function bridgeSupport(def: PieceDef, height: number, floors?: readonly number[]
     const radius = Math.min(full - (t0 + t1) / 2, archTop - floor - 4, floor > -height ? (archTop - floor) / 2 : Infinity);
     // No room for an arch here (a ramp's low end, close to the ground): solid.
     if (radius < 6) return;
+    // An open end (`openEnds`: something lower under its pier): no pier. Everything below the arch's crown is cut away
+    // from the arch's middle out past the end, so the deck runs on out over its spandrel, held by the half arch.
+    const end = i === 0 ? OPEN_START : i === count - 1 ? OPEN_END : 0;
+    if (openEnds & end) {
+      const from = i === 0 ? -2 : len * at;
+      const to = i === 0 ? len * at : len + 2;
+      const cut = (u: number): ProfilePoint[] => [
+        { u: -u, v: -height - 2 - archTop, smooth: false },
+        { u, v: -height - 2 - archTop, smooth: false },
+        { u, v: 0, smooth: false },
+        { u: -u, v: 0, smooth: false },
+      ];
+      const q = createSample();
+      const run: Frame[] = [];
+      const n = path.kind === "line" ? 1 : Math.max(4, Math.ceil((to - from) / 6));
+      for (let k = 0; k <= n; k++) {
+        const along = from + ((to - from) * k) / n;
+        samplePath(path, Math.min(len, Math.max(0, along)), q);
+        // (Past the end: on along its heading.)
+        const over = along < 0 ? along : along > len ? along - len : 0;
+        run.push({ x: q.x + Math.cos(q.heading) * over, y: archTop, z: q.z + Math.sin(q.heading) * over, heading: q.heading, s: along });
+      }
+      const g = mmUvs(onlyCsgAttributes(sweep(cut(TRACK_WIDTH / 2 + 5), run)));
+      result = csgEvaluate(evaluator, result, brush(g), SUBTRACTION);
+    }
     const arch = mmUvs(onlyCsgAttributes(nonIndexed(new CylinderGeometry(radius, radius, TRACK_WIDTH + 10, 40))), radius);
     arch.rotateX(Math.PI / 2);
     arch.translate(0, archTop - radius, 0);
@@ -177,7 +204,7 @@ const GIRDER_PLATE = 4;
 const GIRDER_RISE = 5;
 
 /** A girder span: a slim beam under the deck, a solid pier at each end down to the ground. */
-function girderSupport(def: PieceDef, height: number): BufferGeometry {
+function girderSupport(def: PieceDef, height: number, openEnds = 0): BufferGeometry {
   const path = def.paths[0].geom;
   const len = pathLength(path);
   const frames = framesAlong(path, 0, 0).map((f) => ({ ...f }));
@@ -192,7 +219,9 @@ function girderSupport(def: PieceDef, height: number): BufferGeometry {
   let result = brush(sweep(plate(w - 0.5, w + GIRDER_PLATE), frames), PAINT);
   result = csgEvaluate(evaluator, result, brush(sweep(plate(-w - GIRDER_PLATE, -w + 0.5), frames), PAINT), ADDITION);
   const p = createSample();
-  for (const at of [PIER / 2 + 2, len - PIER / 2 - 2]) {
+  for (const [at, end] of [[PIER / 2 + 2, OPEN_START], [len - PIER / 2 - 2, OPEN_END]]) {
+    // (No pier at an open end: something lower stands under it.)
+    if (openEnds & end) continue;
     samplePath(path, at, p);
     const pier = onlyCsgAttributes(nonIndexed(new RoundedBoxGeometry(PIER, height + 1, TRACK_WIDTH - 2, 2, 2)));
     pier.translate(0, p.y - (height + 1) / 2, 0);
@@ -332,7 +361,8 @@ function slotGroups(result: Brush): BufferGeometry {
 }
 
 /** Geometry for a piece type in piece-local space (plan x/z → world x/z, y up, track base at y = 0). */
-export function buildPieceGeometry(def: PieceDef, levels = 0, floors: readonly number[] | null = null, swappedEnds = 0): BufferGeometry {
+/** `openEnds`: a raised piece's end piers left out (`OPEN_START | OPEN_END`: something lower under them, see `openEnds`). */
+export function buildPieceGeometry(def: PieceDef, levels = 0, floors: readonly number[] | null = null, swappedEnds = 0, openEnds = 0): BufferGeometry {
   if (def.paths.length === 0) return riserGeometry();
   if (def.type === "joiner") return joinerGeometry(def);
   if (def.paths.length === 1 && def.paths[0].geom.kind === "loop") return loopGeometry(def, swappedEnds);
@@ -353,7 +383,7 @@ export function buildPieceGeometry(def: PieceDef, levels = 0, floors: readonly n
   if ((levels > 0 || ownSupport) && def.paths.length === 1 && def.type !== "underpass") {
     // Keep the viaduct's own (painted) group through the union.
     const paint = def.type === "viaduct" ? STONE : PAINT;
-    const support = new CsgBrush(bridgeSupport(def, levels * RISER_HEIGHT, floors), [paint, paint, paint]);
+    const support = new CsgBrush(bridgeSupport(def, levels * RISER_HEIGHT, floors, openEnds), [paint, paint, paint]);
     support.updateMatrixWorld();
     result = csgEvaluate(evaluator, result, support, ADDITION);
     if (paint === PAINT && !isGirder(floors)) {
@@ -369,7 +399,7 @@ export function buildPieceGeometry(def: PieceDef, levels = 0, floors: readonly n
         pin.rotateX(Math.PI / 2).rotateY(-p.heading).translate(p.x, p.y - 9, p.z);
         fittings.push(pin);
         // Short beech shoes seat the end piers on the mat, inside the deck footprint.
-        if (at !== len / 2) {
+        if (at !== len / 2 && !(openEnds & (at < len / 2 ? OPEN_START : OPEN_END))) {
           const fromEnd = at < len / 2 ? 9 : len - 9;
           samplePath(path, fromEnd, p);
           const shoe = onlyCsgAttributes(nonIndexed(new RoundedBoxGeometry(12, 4.5, TRACK_WIDTH - 0.8, 1, 1)));

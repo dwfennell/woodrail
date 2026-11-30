@@ -3,7 +3,7 @@ import { goalMarks } from "../render/goal-marks";
 import type { Hud } from "../ui/hud";
 import { MapView } from "../ui/map-view";
 import { fitToRect } from "./camera-director";
-import { MIN_PITCH, type Game } from "./game";
+import { MAX_DISTANCE, MIN_PITCH, type Game } from "./game";
 import { mapFramePoints, mapMarkers, ruinMarkers, ruinMarkersKey, type MapMarker } from "./map-markers";
 import { harbourStranded } from "./map-sites";
 import type { Progress } from "./progress";
@@ -104,7 +104,7 @@ export class MapViewController {
     const band = this.view.band();
     const room = { left: 0, right: r.width, top: band.top - r.top, bottom: band.bottom - r.top };
     const pts = mapFramePoints(this.currentMarkers(), game.landscape.grid.extent()).map((q) => new Vector3(q.x, 0, q.z));
-    const fit = fitToRect(pts, game.camera, MAP_PHI, sph.theta, room, r.width, r.height, 24, 0, c.maxDistance);
+    const fit = fitToRect(pts, game.camera, MAP_PHI, sph.theta, room, r.width, r.height, 24, 0, MAX_DISTANCE);
     game.director.glideTo(fit.target, fit.distance, { phi: MAP_PHI, duration: 0.9 });
     this.refresh();
     game.invalidate();

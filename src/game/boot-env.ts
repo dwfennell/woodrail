@@ -9,9 +9,7 @@ import { SlotStore } from "../persist/slots";
 import { openGameSave, type SaveSafety } from "../persist/startup";
 import { storageMayNotLast } from "../persist/storage-life";
 import { WriteGuard } from "../persist/write-guard";
-import type { CarKind } from "../sim";
 import { pageStats } from "../stats/stats";
-import { TRAIN_ITEMS, trayKey } from "../ui/tray-catalogue";
 import type { GameWorld } from "./game";
 import { loadLastMode, type GameMode } from "./modes";
 import { buildStarterWorld, createWorld } from "./world";
@@ -43,12 +41,6 @@ export const CLOUD_NOTES: Record<Exclude<SyncNote, null>, string> = {
   "other-game": "A game from your other device is in Your games (☰ Your games).",
   newer: "Your railway online was saved by a newer Woodrail: reload the page to update, and carry on with it.",
 };
-
-/** A car's tray picture's key: its tray card's on its own, in its own look (undefined if the tray has none). */
-export function carPictureKey(kind: CarKind): string | undefined {
-  const item = TRAIN_ITEMS.find((t) => t.kind === "train" && t.cars.length === 1 && t.cars[0] === kind && !t.looks?.length);
-  return item && trayKey(item);
-}
 
 /** A one-off flag kept in the browser (a hint seen); false where storage isn't there. */
 export function loadFlag(key: string): boolean {

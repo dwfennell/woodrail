@@ -71,7 +71,20 @@ export function goalsCountText(done: number, total: number, locked: number): str
   return `${done} / ${total + locked}`;
 }
 
+/** A wonder's row on the Achievements tab (src/game/wonders.ts): its stages done and how it stands, in a line. */
+export interface WonderRowView {
+  id: string;
+  icon: string;
+  name: string;
+  done: number;
+  of: number;
+  built: boolean;
+  line: string;
+}
+
 export interface GoalsPanelHandlers {
+  /** A wonder's row was tapped: its card (or, not on the map's land yet, the camera to where it stands). */
+  showWonder?(id: string): void;
   /** Show where the current goal is done, and reach for what it needs. */
   showMe(): void;
   /** A news entry with a place was tapped: fly the camera there. */
@@ -294,6 +307,13 @@ export class GoalsPanel {
         handlers.showGrand?.(show.dataset.id!);
         return;
       }
+      const wonder = t.closest<HTMLElement>(".wonder-row");
+      if (wonder) {
+        e.stopPropagation();
+        if (window.matchMedia(SHEET).matches) this.setOpen(false);
+        handlers.showWonder?.(wonder.dataset.id!);
+        return;
+      }
       const row = t.closest<HTMLElement>(".ach-row");
       if (!row) return;
       e.stopPropagation();
@@ -425,6 +445,18 @@ export class GoalsPanel {
     this.setOpen(true);
   }
 
+  private wonders: readonly WonderRowView[] = [];
+  private wondersKey = "";
+
+  /** The wonders, at the top of the Achievements tab. Cheap when unchanged: called with every goals check. */
+  setWonders(views: readonly WonderRowView[]): void {
+    const key = views.map((v) => `${v.id}:${v.done}:${v.line}`).join("|");
+    if (key === this.wondersKey) return;
+    this.wondersKey = key;
+    this.wonders = views;
+    this.drawAchievements();
+  }
+
   /** The grand projects as achievements (null: no tab yet). Cheap when unchanged: called with every goals check. */
   setAchievements(views: readonly AchievementView[] | null): void {
     const key = views ? views.map((v) => `${v.id}:${v.done}:${v.line}:${v.cities.map((c) => `${c.townId}${c.level}${c.note}`).join(",")}`).join("|") : "";
@@ -460,7 +492,12 @@ export class GoalsPanel {
         : "";
       return `<div class="ach-item${v.earned ? " got" : ""}${open ? " open" : ""}"><button class="ach-row" data-id="${v.id}" aria-expanded="${open}"><span class="ach-icon" aria-hidden="true">${v.icon}</span><span class="ach-main"><b class="ach-name">${escapeHtml(v.name)}${v.earned ? ' <span class="ach-earned">✓ Earned</span>' : ""}</b><span class="ach-pips" title="${v.done} of ${v.of} stages">${achievementPips(v.done, v.of, !!v.town)}</span><span class="ach-reward">🎁 ${escapeHtml(v.reward)}</span><span class="ach-line">${escapeHtml(v.line)}</span></span></button>${stages}</div>`;
     });
-    this.achPane.innerHTML = `<p class="stickers-count">🥇 ${earned} / ${views.length} grand projects</p><p class="sticker-ticket hint">Big builds in a City ★: trains bring each stage's goods. Finish one for a reward that lasts.</p>${rows.join("")}`;
+    const wonders = this.wonders.length
+      ? `<p class="stickers-count">⛰️ Wonders</p>${this.wonders
+          .map((v) => `<div class="ach-item${v.built ? " got" : ""}"><button class="ach-row wonder-row" data-id="${v.id}"><span class="ach-icon" aria-hidden="true">${v.icon}</span><span class="ach-main"><b class="ach-name">${escapeHtml(v.name)}${v.built ? ' <span class="ach-earned">✓ Built</span>' : ""}</b><span class="ach-pips" title="${v.done} of ${v.of} stages">${achievementPips(v.done, v.of, false)}</span><span class="ach-line">${escapeHtml(v.line)}</span></span></button></div>`)
+          .join("")}`
+      : "";
+    this.achPane.innerHTML = `${wonders}<p class="stickers-count">🥇 ${earned} / ${views.length} grand projects</p><p class="sticker-ticket hint">Big builds in a City ★: trains bring each stage's goods. Finish one for a reward that lasts.</p>${rows.join("")}`;
   }
 
   /** The stickers earned and seen, and whether the tab shows yet (cheap when unchanged: called with every goals check). */

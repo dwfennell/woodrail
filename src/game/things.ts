@@ -161,7 +161,8 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
   // (docs/superpowers/specs/2026-10-17-track-props-design.md, "Game mode availability"). Priced against the pieces
   // like them: an engine service like a switch, a shed or roundhouse like the
   // workshop; planks only (kits make the railway, not the economy). Sandbox's cargo loaders and unloaders are here
-  // as looks only: in Game mode they're no depot (`syncIndustries`), so no endless heap and nothing vanishes.
+  // as yard machines: in Game mode they're no depot (`syncIndustries`), so no endless heap and nothing vanishes, but
+  // joined to a yard's track they speed its crane (src/economy/yard-machines.ts).
   // (No signal skins: the semaphore and colour light are a Signal's looks on its card, the colour light once
   // Electricity is learned (`signalStylesFor`, signal-hand.ts). The skin kits are Sandbox's alone.)
   // Engine shed: the shed, and engine services (steam engines stop at them for water or coal, and are topped up:
@@ -201,6 +202,8 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
   // Grand Central (a grand project, src/game/grand.ts): given as it's started in a City ★, never made; a kit per
   // build stage, the one placed retyped (and the toy box's count moved along) as each stage is done.
   "piece:kit-grand-central-1": { label: "Grand Central", cost: {}, gift: true },
+  // The Royal shed (the Royal Train's reward, src/game/royal.ts): given with it, never made.
+  "piece:kit-royal-shed": { label: "Royal shed", cost: {}, gift: true },
   "piece:kit-grand-central-2": { label: "Grand Central", cost: {}, gift: true },
   "piece:kit-grand-central-3": { label: "Grand Central", cost: {}, gift: true },
   // Fun track.
@@ -211,17 +214,17 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
   "piece:kit-buffer-stop-lamp": { label: "Buffer stop with a lamp", cost: { planks: 2 }, tech: "fun-track", looksOnly: true },
   // Fuel stop.
   "piece:kit-fuel-station": { label: "Fuel station", cost: { planks: 5 }, tech: "fuel-stop" },
-  // Loading kits and big cranes: looks only (see above).
-  "piece:kit-log-loader": { label: "Log loader", cost: { planks: 5 }, tech: "loading-kits", looksOnly: true },
-  "piece:kit-grain-elevator": { label: "Grain elevator", cost: { planks: 5 }, tech: "loading-kits", looksOnly: true },
-  "piece:kit-drop-hopper": { label: "Drop hopper", cost: { planks: 4 }, tech: "loading-kits", looksOnly: true },
-  "piece:kit-goods-shed": { label: "Goods shed", cost: { planks: 6 }, tech: "loading-kits", looksOnly: true },
-  "piece:kit-gantry-crane": { label: "Gantry crane", cost: { planks: 8 }, tech: "big-cranes", looksOnly: true },
-  "piece:kit-magnet-crane": { label: "Magnet crane", cost: { planks: 8 }, tech: "big-cranes", looksOnly: true },
-  "piece:kit-harbour-crane": { label: "Harbour crane", cost: { planks: 8 }, tech: "big-cranes", looksOnly: true },
-  "piece:kit-cargo-conveyor": { label: "Conveyor", cost: { planks: 6 }, tech: "big-cranes", looksOnly: true },
-  "piece:kit-tipping-dump": { label: "Wagon tipper", cost: { planks: 6 }, tech: "big-cranes", looksOnly: true },
-  "piece:kit-coal-chute": { label: "Coal chute", cost: { planks: 5 }, tech: "big-cranes", looksOnly: true },
+  // Loading kits and big cranes: yard machines, joined to a yard's track they speed its crane (src/economy/yard-machines.ts).
+  "piece:kit-log-loader": { label: "Log loader", cost: { planks: 5 }, tech: "loading-kits" },
+  "piece:kit-grain-elevator": { label: "Grain elevator", cost: { planks: 5 }, tech: "loading-kits" },
+  "piece:kit-drop-hopper": { label: "Drop hopper", cost: { planks: 4 }, tech: "loading-kits" },
+  "piece:kit-goods-shed": { label: "Goods shed", cost: { planks: 6 }, tech: "loading-kits" },
+  "piece:kit-gantry-crane": { label: "Gantry crane", cost: { planks: 8 }, tech: "big-cranes" },
+  "piece:kit-magnet-crane": { label: "Magnet crane", cost: { planks: 8 }, tech: "big-cranes" },
+  "piece:kit-harbour-crane": { label: "Harbour crane", cost: { planks: 8 }, tech: "big-cranes" },
+  "piece:kit-cargo-conveyor": { label: "Conveyor", cost: { planks: 6 }, tech: "big-cranes" },
+  "piece:kit-tipping-dump": { label: "Wagon tipper", cost: { planks: 6 }, tech: "big-cranes" },
+  "piece:kit-coal-chute": { label: "Coal chute", cost: { planks: 5 }, tech: "big-cranes" },
   // Crossing styles: only a look, so free once learned (Crossing gates, the Roads branch; Scenery kit's before).
   "prop:mech-level-crossing": { label: "Level crossing", cost: {}, tech: "road-crossings", free: true },
   "prop:mech-gated-crossing": { label: "Gated crossing", cost: {}, tech: "road-crossings", free: true },

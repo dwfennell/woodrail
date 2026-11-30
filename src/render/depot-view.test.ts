@@ -446,3 +446,23 @@ describe("DepotView: the crane goes home once the train it worked has gone (QA 2
     });
   }
 });
+
+describe("a harbour's derrick (2026-11-30: its hook hung over the water beside the ship)", () => {
+  it("rests out over the water; with a boat tied up, swings over its hold and back over the quay, by game time", async () => {
+    const { jibYaw } = await import("./depot-view");
+    const pose = { x: 0, z: 0, heading: 0 };
+    expect(jibYaw(pose, null, 3)).toBe(0);
+    // A ship alongside, its middle 45 out from the mast across the quay: its hold straight out.
+    const ship = { x: 199, z: 150, heading: 0, len: 240 };
+    const hook = (yaw: number) => ({ t: 199 + Math.sin(yaw) * 44, l: 105 + Math.cos(yaw) * 44 });
+    const atHold = jibYaw(pose, ship, 8 * 0.42);
+    expect(Math.abs(hook(atHold).l - 150)).toBeLessThan(2);
+    expect(Math.abs(hook(atHold).t - 199)).toBeLessThan(1e-6);
+    expect(Math.abs(Math.cos(jibYaw(pose, ship, 8 * 0.9)) + 1)).toBeLessThan(1e-9);
+    // (Game time stood still: it holds still.)
+    expect(jibYaw(pose, ship, 8 * 0.2)).toBe(jibYaw(pose, ship, 8 * 0.2));
+    // A ship slid along the quay: the jib turns along it, toward its hold.
+    const slid = { x: 20, z: 150, heading: 0, len: 240 };
+    expect(hook(jibYaw(pose, slid, 8 * 0.42)).t).toBeLessThan(199);
+  });
+});

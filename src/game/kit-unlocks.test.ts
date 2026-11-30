@@ -89,9 +89,10 @@ describe("railway kits in Game mode", () => {
     const tray = new Set([GAME_TRACK_KITS, ...GAME_KIT_GROUPS].flatMap((g) => g.items.map((i) => (i.kind === "piece" ? i.type : ""))));
     for (const type of Object.keys(KITS) as PieceTypeId[]) {
       // (Grand Central: a grand project's gift, given as it's started, not learned; its first stage's kit on the shelf,
-      // the later ones its kit retyped on the map: src/game/grand.ts.)
+      // the later ones its kit retyped on the map: src/game/grand.ts. The Royal shed: the Royal Train's gift, on the
+      // Railway shelf: src/game/royal.ts.)
       if (isGift(pieceThing(type))) {
-        expect(tray.has(type), type).toBe(type === "kit-grand-central-1");
+        expect(tray.has(type), type).toBe(type === "kit-grand-central-1" || type === "kit-royal-shed");
         continue;
       }
       // (A secret's halt is the game's to lay, when the secret's found: never on the tray, src/game/secrets.ts.)
@@ -272,11 +273,11 @@ describe("feature audit 2026-11-29: nothing dead made, nothing looks-only given"
 
   it("a growth crate holds only things that do something in Game mode: no looks-only kit, car or furniture", () => {
     const looks = (Object.keys(THING_RULES) as ThingId[]).filter((id) => isLooksOnly(id));
-    // (The ten cargo machines, the shed and roundhouse, the fun track's show pieces, the scenery kit's, the cleaner.)
-    expect(looks).toEqual(expect.arrayContaining(["piece:kit-cargo-conveyor", "piece:kit-gantry-crane", "piece:kit-log-loader", "piece:kit-goods-shed", "car:cleaner", "prop:bldg-station-clock", "piece:kit-engine-shed", "piece:kit-castle-gate"]));
-    expect(looks).toHaveLength(20);
-    // (Not the engine services: they top engines up now. Not the turntable: it turns trains.)
-    for (const id of ["piece:kit-water-tower", "piece:kit-fuel-station", "piece:kit-turntable"] as ThingId[]) expect(isLooksOnly(id), id).toBe(false);
+    // (The shed and roundhouse, the fun track's show pieces, the scenery kit's, the cleaner.)
+    expect(new Set(looks)).toEqual(new Set(["piece:kit-engine-shed", "piece:kit-roundhouse-segment", "piece:kit-castle-gate", "piece:kit-train-wash", "piece:kit-weighbridge", "car:cleaner", "prop:bldg-station-clock", "prop:mech-whistle-post", "piece:kit-loop-the-loop", "piece:kit-buffer-stop-lamp"]));
+    // (Not the engine services: they top engines up now. Not the turntable: it turns trains. Not the cargo machines:
+    // yard machines, they speed a yard's crane.)
+    for (const id of ["piece:kit-water-tower", "piece:kit-fuel-station", "piece:kit-turntable", "piece:kit-cargo-conveyor", "piece:kit-log-loader"] as ThingId[]) expect(isLooksOnly(id), id).toBe(false);
     const p = everything();
     const seen = new Set<ThingId>();
     for (let seed = 0; seed < 200; seed++) for (const [id] of crateFor(p, 4, rngOf(seed))) seen.add(id);

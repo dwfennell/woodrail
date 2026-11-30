@@ -1,5 +1,5 @@
 import { Group, type Vector3 } from "three";
-import { capAt, CARGO, CARGO_KINDS, givesChoice, GOODS_ICON, isStore, pilesOf, RECIPES, storeListed, storeModeOf, type CargoKind, type CargoSlot, type DepotState, type StoreMode } from "../economy";
+import { capAt, CARGO, CARGO_KINDS, givesChoice, GOODS_ICON, isStore, pilesOf, RECIPES, STOCK_STEP, stockLevel, storeListed, storeModeOf, type CargoKind, type CargoSlot, type DepotState, type StoreMode } from "../economy";
 import { canCarry as carCarries } from "../economy/cargo";
 import { needsWagonText, wagonTag, wagonWords } from "../economy/wagons";
 import { buildCarModel, carVariant, disposeObject } from "../render/train-models";
@@ -215,7 +215,7 @@ export class TrainHand {
         if (!r.routedOnly && o.role !== "harbour") for (const k of r.gives) made.add(k);
       }
       hud.setStore({
-        rows: listed.map((k) => ({ kind: k, count: d.piles[CARGO[k].index], cap: capAt(d), mode: storeModeOf(d, k), listed: storeListed(d, k) })),
+        rows: listed.map((k) => ({ kind: k, count: d.piles[CARGO[k].index], cap: capAt(d), mode: storeModeOf(d, k), listed: storeListed(d, k), level: stockLevel(d, k), most: capAt(d) })),
         others: d.others,
         addable: CARGO_KINDS.filter((k) => made.has(k) && !listed.includes(k)),
       });
@@ -250,6 +250,18 @@ export class TrainHand {
     const d = this.host.game.economy.depot(this.selectedDepot);
     if (!d || (!isStore(d.role) && !givesChoice(d.role))) return;
     this.host.game.economy.setStoreMode(d.id, kind, mode);
+    this.refreshDepotCard();
+    this.host.changed();
+  }
+
+  /** The open warehouse's card: a good's Keep stocked level a step (`STOCK_STEP`) down or up (spec 2026-11-30-stock-levels.md). */
+  stepStoreStock(kind: CargoKind, step: -1 | 1): void {
+    const d = this.host.game.economy.depot(this.selectedDepot);
+    if (!d || !isStore(d.role)) return;
+    const now = stockLevel(d, kind);
+    // (To the next multiple of the step, so a level set some other way lines up again.)
+    const next = step > 0 ? (Math.floor(now / STOCK_STEP) + 1) * STOCK_STEP : (Math.ceil(now / STOCK_STEP) - 1) * STOCK_STEP;
+    this.host.game.economy.setStock(d.id, kind, next);
     this.refreshDepotCard();
     this.host.changed();
   }

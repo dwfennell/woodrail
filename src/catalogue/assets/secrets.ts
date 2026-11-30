@@ -245,6 +245,10 @@ const emblems = {
     const grey = k.paint("#d7d3c9");
     return k.group(stick(k, grey, 4, 10, 1, -5, -6, 0), stick(k, grey, 4, 10, 1, 5, -6, 0), stick(k, grey, 16, 3, 1, 0, 4, 0), blob(k.paint(TOY.yellow), 2.6, 12, 4, 0.5, 1, 6, 4));
   },
+  summit: (k: Kit) => k.group(
+    k.extrude(k.paint(TOY.white), [[-12, -6], [-3, 6], [2, 0], [6, 4], [12, -6]], 1, 0, 0, 0, 0.2),
+    blob(k.paint(TOY.yellow), 2.4, 9, 6, 0.6, 1, 6, 4),
+  ),
   footprint: (k: Kit) => {
     const g = new Group();
     const sole = blob(k.paint(TOY.brown), 7, -3, -1, 0.4, 0.45, 8, 5);
@@ -992,6 +996,159 @@ interface Secret {
   build: (k: Kit, found: boolean) => Object3D;
 }
 
+// ——— The summit: the game's first wonder (src/game/wonders.ts), a hotel built on the map's peak in stages ———
+
+/**
+ * The summit's site before its hotel: in the mist, a surveyor's stakes and a weathered sign on the peak; opened (found:
+ * its halt laid), the plot pegged out with string, a heap of stone and a hut. The hotel itself is drawn over it a
+ * stage at a time (`summitStage`). Stand-in models (the game arc's step 1); the hotel's own come in step 2.
+ */
+function summit(k: Kit, found: boolean): Object3D {
+  const g = new Group();
+  const { paint } = sitePaint(k, found);
+  g.add(k.box(paint("#7fa860"), 300, 1.5, 290, 4, 0, 0, -20));
+  // The plot pegged out: four stakes, string between them.
+  const corners = [[-120, -150], [120, -150], [120, 100], [-120, 100]] as const;
+  for (const [x, z] of corners) g.add(stick(k, k.wood, 3, 16, 3, x, 0, z));
+  for (let i = 0; i < 4; i++) {
+    const [a, b] = [corners[i], corners[(i + 1) % 4]];
+    g.add(beam(k, paint(found ? TOY.white : "#9a968c"), [a[0], 13, a[1]], [b[0], 13, b[1]], 0.8));
+  }
+  // A sign on two posts, by the halt's path.
+  g.add(stick(k, k.wood, 3, 24, 3, -14, 0, 112), stick(k, k.wood, 3, 24, 3, 14, 0, 112), stick(k, paint(TOY.blue), 36, 14, 2.4, 0, 18, 112));
+  if (!found) {
+    g.add(mist(k, 9, 42, 0, -30, 51), brambles(k, 4, 14, -90, 40, 52), brambles(k, 3, 12, 80, -100, 53));
+  } else {
+    // A heap of stone, a surveyor's hut, a barrow.
+    for (const [x, z, r] of [[70, 40, 14], [86, 52, 10], [60, 58, 9]] as const) g.add(blob(paint("#a8a49a"), r, x, r * 0.5, z, 0.7, 7, 5));
+    g.add(k.box(paint(TOY.cream), 30, 22, 24, 1.5, -80, 0, 40), gable(k, paint(TOY.red), 34, 28, 10, -80, 22, 40));
+  }
+  g.add(halt(k, found, TOY.blue, emblems.summit, 0, 41));
+  return g;
+}
+
+/** How many stages the summit's hotel is built in (`WONDERS`' summit in src/game/wonders.ts has as many). */
+export const SUMMIT_STAGES = 4;
+
+/**
+ * The summit's hotel with `stage` stages done (1 to `SUMMIT_STAGES`), each drawn with all before it, an alpine hotel
+ * facing its halt (+z), drawn over the summit's site in its frame (its stone heap and hut stay in front):
+ * 1. the foundations: a coursed stone plinth with steps up its front, scaffold poles, planks stacked by it;
+ * 2. the lodge: a stone ground floor and a timbered first floor with a balcony, a steep red roof with deep eaves and
+ *    two chimneys, a clock tower over the door;
+ * 3. the glass dining room: a conservatory across the front, white frames and a glass roof, a terrace before it;
+ * 4. opening night: every window lit, flags on the tower, bunting to the eaves, tables and parasols on the terrace.
+ * Plain boxes for the many small parts, under 8,000 triangles at `PROP_DETAIL` (as every site is).
+ */
+function summitStage(k: Kit, stage: number): Object3D {
+  const g = new Group();
+  const lit = stage >= 4;
+  const stone = k.paint("#bdb6a6");
+  const course = k.paint("#a39c8c");
+  const timber = k.paint("#7a4e2e");
+  const cream = k.paint(TOY.cream);
+  const white = k.paint(TOY.white);
+  const pane = k.paint(lit ? "#ffd75e" : "#4f5d68");
+  const red = k.paint(TOY.red);
+  // The building's footprint: W wide (x), D deep (z), its front at FZ.
+  const W = 184;
+  const D = 104;
+  const FZ = -22;
+  const CZ = FZ - D / 2;
+  const P = 14; // the plinth's height
+
+  // 1. The foundations.
+  g.add(k.box(stone, W + 16, P, D + 16, 2, 0, 0, CZ));
+  for (const y of [4.5, 9.5]) g.add(k.box(course, W + 16.6, 0.8, D + 16.6, 0, 0, y, CZ));
+  for (let i = 0; i < 3; i++) g.add(k.box(stone, 44 - i * 6, P - i * 4.5, 8, 0.8, 0, 0, FZ + 8 + 7 - i * 6.5));
+  if (stage === 1) {
+    // Scaffold at the corners, planks stacked to one side, a pile of cut stone.
+    for (const [x, z] of [[-W / 2, FZ], [W / 2, FZ], [-W / 2, FZ - D], [W / 2, FZ - D]] as const) {
+      g.add(stick(k, k.wood, 2.4, 46, 2.4, x, P, z));
+      g.add(stick(k, k.wood, 2.4, 46, 2.4, x + (x < 0 ? 12 : -12), P, z));
+      g.add(stick(k, k.wood, 16, 1.6, 4, x + (x < 0 ? 6 : -6), P + 30, z));
+    }
+    for (let i = 0; i < 5; i++) g.add(k.box(k.wood, 46, 2.2, 10, 0.3, 40, P + i * 2.3, CZ + 10 - (i % 2) * 1.5));
+    for (let i = 0; i < 6; i++) g.add(k.box(course, 12, 7, 9, 0.6, -50 + (i % 3) * 13, P + (i >= 3 ? 7 : 0), CZ - 10 + (i >= 3 ? 2 : 0)));
+    return g;
+  }
+
+  // 2. The lodge: a stone ground floor, a timbered first floor, a roof.
+  const G1 = 34; // ground floor
+  const G2 = 30; // first floor
+  const top = P + G1 + G2;
+  g.add(k.box(cream, W, G1, D, 1.2, 0, P, CZ));
+  g.add(k.box(k.paint("#e9dcc0"), W + 4, G2, D + 4, 1.2, 0, P + G1, CZ));
+  // Timbers on the first floor's front and sides.
+  for (let x = -W / 2; x <= W / 2 + 0.1; x += W / 8) g.add(stick(k, timber, 3, G2, 2, x, P + G1, FZ + 2.6));
+  g.add(stick(k, timber, W + 6, 3, 2, 0, P + G1, FZ + 2.7), stick(k, timber, W + 6, 3, 2, 0, top - 3, FZ + 2.7));
+  for (const side of [-1, 1]) for (let z = FZ; z >= FZ - D - 0.1; z -= D / 4) g.add(stick(k, timber, 2, G2, 3, side * (W / 2 + 2.6), P + G1, z));
+  // Windows: a row each floor on the front, white frames, panes dark (lit on opening night).
+  const windows = (y: number, h: number, xs: readonly number[]) => {
+    for (const x of xs) g.add(k.box(white, 15, h + 3, 1, 0, x, y - 1.5, FZ + 0.4), k.box(pane, 12, h, 1.2, 0, x, y, FZ + 0.6));
+  };
+  windows(P + 12, 14, [-74, -52, -30, 30, 52, 74]);
+  windows(P + G1 + 9, 13, [-80, -57, -34, -11, 11, 34, 57, 80].filter((x) => Math.abs(x) > 20));
+  // Side windows.
+  for (const side of [-1, 1]) for (const z of [CZ - 26, CZ, CZ + 26]) for (const y of [P + 12, P + G1 + 9]) {
+    g.add(k.box(white, 1, 16, 14, 0, side * (W / 2 + (y > P + G1 ? 2.2 : 0.2)), y - 1.5, z), k.box(pane, 1.2, 13, 11, 0, side * (W / 2 + (y > P + G1 ? 2.4 : 0.4)), y, z));
+  }
+  // The door under a canopy.
+  g.add(k.box(timber, 18, 24, 1.4, 0, 0, P, FZ + 0.6), k.box(k.paint(TOY.brown), 2, 24, 1.6, 0, 0, P, FZ + 0.8));
+  g.add(k.box(red, 30, 2, 12, 0.4, 0, P + 27, FZ + 6));
+  // The balcony along the first floor's front.
+  g.add(k.box(timber, W - 30, 2.4, 12, 0.4, 0, P + G1 - 1, FZ + 6));
+  g.add(stick(k, timber, W - 30, 2, 1.6, 0, P + G1 + 9, FZ + 11.4));
+  for (let x = -(W - 30) / 2; x <= (W - 30) / 2 + 0.1; x += 9.6) g.add(stick(k, timber, 1.4, 9, 1.4, x, P + G1 + 1.4, FZ + 11.4));
+  // The roof: steep, deep eaves, two chimneys.
+  g.add(gable(k, red, W + 22, D + 30, 48, 0, top, CZ, 3));
+  g.add(k.box(red, W + 22, 3, 4, 0.4, 0, top + 46, CZ));
+  for (const x of [-58, 58]) g.add(k.box(stone, 11, 30, 11, 0.8, x, top + 18, CZ - 16), k.box(course, 14, 3, 14, 0.4, x, top + 47, CZ - 16));
+  // The clock tower over the door: a square tower through the roof's front, a pyramid cap, a clock face.
+  const TW = 26;
+  const TZ = FZ - 8;
+  g.add(k.box(cream, TW, 52, TW, 1, 0, top - 8, TZ), k.box(timber, TW + 3, 2.5, TW + 3, 0, 0, top + 20, TZ));
+  g.add(k.at(k.cone(red, TW * 0.82, 30, 0, 0, 0, 4), 0, top + 44, TZ, Math.PI / 4));
+  g.add(k.cylZ(white, 8, 1.4, 0, top + 32, TZ + TW / 2 + 0.6, 20), k.cylZ(timber, 1.2, 1.8, 0, top + 32, TZ + TW / 2 + 0.9, 8));
+  g.add(stick(k, timber, 1.2, 6, 1, 0, top + 32, TZ + TW / 2 + 1.4), stick(k, timber, 4.5, 1.2, 1, 1.8, top + 32, TZ + TW / 2 + 1.4));
+  g.add(stick(k, white, 1.4, 22, 1.4, 0, top + 70, TZ));
+
+  // 3. The glass dining room across the front, and a terrace before it.
+  if (stage >= 3) {
+    const GW = 128;
+    const GD = 28;
+    const GZ = FZ + GD / 2 + 1;
+    g.add(k.box(stone, GW, 6, GD, 0.8, 0, P, GZ));
+    // (Painted glass, pale blue, warm on opening night: the game's clear glass reads black with nothing behind it.)
+    g.add(k.box(k.paint(lit ? "#ffe39a" : "#cfe8f0"), GW - 2, 22, GD - 2, 0, 0, P + 6, GZ));
+    for (let x = -GW / 2; x <= GW / 2 + 0.1; x += GW / 8) g.add(stick(k, white, 1.6, 22, 1.6, x, P + 6, FZ + GD + 0.6));
+    for (const side of [-1, 1]) g.add(stick(k, white, 1.6, 22, 1.6, side * (GW / 2), P + 6, FZ + 2));
+    g.add(stick(k, white, GW + 2, 2, GD + 2, 0, P + 27, GZ));
+    g.add(k.at(gable(k, k.paint(lit ? "#fff0c4" : "#e2f2f6"), GW, GD - 2, 7, 0, 0, 0, 1.2), 0, P + 29, GZ));
+    g.add(stick(k, white, GW + 2, 1.6, 1.6, 0, P + 35.5, GZ));
+    // The terrace: a deck before the glass, a rail along its edge.
+    g.add(k.box(k.wood, W - 10, 2, 16, 0.3, 0, P - 2, FZ + GD + 9));
+    g.add(stick(k, white, W - 10, 1.6, 1.4, 0, P + 8, FZ + GD + 16.4));
+    for (let x = -(W - 10) / 2; x <= (W - 10) / 2 + 0.1; x += (W - 10) / 12) if (Math.abs(x) > 12) g.add(stick(k, white, 1.4, 8, 1.4, x, P, FZ + GD + 16.4));
+  }
+
+  // 4. Opening night: flags, bunting, parasols and tables.
+  if (stage >= 4) {
+    g.add(stick(k, red, 12, 8, 0.8, 6.6, top + 84, TZ));
+    for (const x of [-W / 2 - 4, W / 2 + 4]) {
+      g.add(stick(k, white, 1.4, 26, 1.4, x, top - 2, FZ + 4));
+      g.add(stick(k, k.paint(TOY.blue), 10, 7, 0.8, x + (x < 0 ? 5.6 : -5.6), top + 17, FZ + 4));
+      g.add(bunting(k, [0, top + 60, TZ + TW / 2], [x, top + 22, FZ + 4], 9));
+    }
+    for (const [x, c] of [[-74, TOY.red], [-44, TOY.blue], [44, TOY.yellow], [74, TOY.red]] as const) {
+      const z = FZ + 28 + 9;
+      g.add(k.cyl(white, 6, 1.2, x, P + 6, z, 6, 10), stick(k, white, 1.4, 6, 1.4, x, P, z));
+      g.add(stick(k, white, 1, 16, 1, x, P + 7, z), k.cone(k.paint(c), 11, 6, x, P + 21, z, 8));
+    }
+  }
+  return g;
+}
+
 export const SECRETS: readonly Secret[] = [
   {
     id: "secret-lost-mine",
@@ -1035,6 +1192,13 @@ export const SECRETS: readonly Secret[] = [
     notes: "A footprint-shaped pond as big as a field, the next stride's toes beyond it, the giant's dropped staff. Found, ducks move in, a look-out tower goes up, a painted board tells the tale, and families come by train to picnic.",
     build: footprint,
   },
+  {
+    id: "secret-summit",
+    name: "Summit",
+    tags: ["secret", "wonder", "summit", "peak", "hotel", "halt"],
+    notes: "The map's peak, the game's first wonder: in the mist a surveyor's stakes; opened, its halt is laid and its plot pegged out for the hotel that's built on it in stages.",
+    build: summit,
+  },
 ];
 
 export const ASSETS: Asset[] = [
@@ -1050,6 +1214,14 @@ export const ASSETS: Asset[] = [
   },
   { id: s.id, name: s.name, category: CAT, tags: [...s.tags, "found"], notes: s.notes, build: (k: Kit) => s.build(k, true) },
   ]),
+  ...Array.from({ length: SUMMIT_STAGES }, (_, i): Asset => ({
+    id: `secret-summit-${i + 1}`,
+    name: `Summit hotel (stage ${i + 1})`,
+    category: CAT,
+    tags: ["secret", "wonder", "summit", "hotel"],
+    notes: `The summit's hotel with ${i + 1} of its ${SUMMIT_STAGES} stages built, drawn over the summit's site.`,
+    build: (k: Kit) => summitStage(k, i + 1),
+  })),
   {
     id: "secret-stones-midsummer",
     name: "Midsummer at the stones",

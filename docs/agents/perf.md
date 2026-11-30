@@ -87,6 +87,11 @@ Each measure has a `max` and a kind: `frames` (idle frames: no margin), `count` 
 heap: 10%), `size` (bundle KB: 5%), `time` (main-thread timings: 50%, they're noisy). `perf:check` fails
 when a measure is over `max × (1 + margin)`.
 
+Idle main thread in a cloud container: about 110% on the Sandbox map (and more on the features map), on old main
+(eaec78e5) and new (d0f31b0) alike, almost all of it Chromium's own "(program)" time (SwiftShader drawing in software),
+the game's own script under a second of 24. The idle `mainThreadPct` budgets are from a machine with a GPU: in a
+container, compare idle only with another run on the same machine (old main and new, one after the other).
+
 A change that rightly costs more (a new kind of thing on the map, a bigger feature): `npm run perf:check -- --update`
 writes the budgets from that run; commit them with the reason and the numbers. A change that saves a lot: update them
 too, so the saving is kept.
