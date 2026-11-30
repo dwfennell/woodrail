@@ -278,7 +278,8 @@ const sea = await p.evaluate(async () => {
   const L = w.economy.depotAtPiece(lid).id;
   const q = { x: harbour.x + Math.cos(harbour.heading) * QUAY.t - Math.sin(harbour.heading) * QUAY.l, z: harbour.z + Math.sin(harbour.heading) * QUAY.t + Math.cos(harbour.heading) * QUAY.l };
   const jetty = { x: landing.x + Math.cos(landing.heading) * 108 - Math.sin(landing.heading) * 45, z: landing.z + Math.sin(landing.heading) * 108 + Math.cos(landing.heading) * 45 };
-  return { H, L, harbour, landing, quay: q, jetty, moor: { x: moor.x, z: moor.z }, water, landWater: waterAt(land, mooring(w.world, L)) };
+  const yard = { x: harbour.x + Math.cos(harbour.heading) * 108 - Math.sin(harbour.heading) * 40, z: harbour.z + Math.sin(harbour.heading) * 108 + Math.cos(harbour.heading) * 40 };
+  return { H, L, harbour, landing, quay: q, yard, jetty, moor: { x: moor.x, z: moor.z }, water, landWater: waterAt(land, mooring(w.world, L)) };
 });
 check("the coast bought, a harbour by the sea and a river landing up the river that runs into it", !!sea.H && sea.L !== undefined && sea.water === sea.landWater, JSON.stringify(sea));
 if (!sea.H) throw new Error("no seaport");
@@ -301,22 +302,25 @@ const putOn = (depot, goods) =>
   );
 const coins = () => p.evaluate(() => window.woodrail.progress().coins);
 
-// ——— 1. Keep ———
+// ——— 1. Keep ——— (SEAPORT_SKIP_KEEP=1: on to the tug, for working on it.)
+if (!process.env.SEAPORT_SKIP_KEEP) {
 // Planks and stone on the quay (setup: as trains would leave them).
 await putOn(sea.H, { planks: 6, stone: 4 });
-// The harbour's card, by a tap on its quay.
-await look(sea.quay, 1100);
-await tapWorld({ ...sea.quay, y: 10 });
-let rows = await p.waitForFunction(() => [...document.querySelectorAll(".depot-card:not([hidden]) .quay-row")].map((r) => r.dataset.good), null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => null);
+// The harbour's card, by a tap on its yard.
+await look(sea.yard, 1100);
+await tapWorld({ ...sea.yard, y: 8 });
+let rows = await p.waitForFunction(() => { const g = [...document.querySelectorAll(".depot-card:not([hidden]) .quay-row")].map((r) => r.dataset.good); return g.length > 0 ? g : null; }, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => null);
 if (!rows) {
-  // (A tap that missed the quay: the card opened as a finger on its yard would.)
-  await tapWorld({ x: sea.harbour.x + Math.cos(sea.harbour.heading) * 108, y: 10, z: sea.harbour.z + Math.sin(sea.harbour.heading) * 108 });
-  rows = await p.waitForFunction(() => [...document.querySelectorAll(".depot-card:not([hidden]) .quay-row")].map((r) => r.dataset.good), null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => null);
+  // (A tap that missed: again, on the yard's track.)
+  await tapWorld({ x: sea.harbour.x + Math.cos(sea.harbour.heading) * 108, y: 4, z: sea.harbour.z + Math.sin(sea.harbour.heading) * 108 });
+  rows = await p.waitForFunction(() => { const g = [...document.querySelectorAll(".depot-card:not([hidden]) .quay-row")].map((r) => r.dataset.good); return g.length > 0 ? g : null; }, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => null);
 }
 check("a tap on the harbour opens its card, a quay row for each good there", JSON.stringify(rows) === JSON.stringify(["planks", "stone"]), JSON.stringify(rows));
 const before = await p.evaluate(() => [...document.querySelectorAll(".quay-export")].map((e) => `${e.dataset.good}:${e.getAttribute("aria-checked")}`));
 check("…each good's Export switch on to start with (everything exported, as before)", before.join() === "planks:true,stone:true", JSON.stringify(before));
 await shot("1-harbour-card");
+// (Scrolled into view as a finger would: the card scrolls.)
+await p.evaluate(() => document.querySelector('.quay-export[data-good="planks"]')?.scrollIntoView({ block: "nearest" }));
 await tapButton('.quay-export[data-good="planks"]');
 const kept = await p.evaluate(async (H) => {
   const w = window.woodrail;
@@ -348,20 +352,42 @@ check("the next boat takes the stone and pays for it, and leaves the kept planks
 await look(sea.quay, 1300);
 await shot("3-boat-left-planks");
 
+}
+
 // ——— 2. Tug ———
+if (process.env.SEAPORT_SKIP_KEEP) {
+  await putOn(sea.H, { planks: 6 });
+  await p.evaluate((H) => window.woodrail.economy.setQuayKeep(H, "planks", true), sea.H);
+}
 // A tug at the landing (setup: as a boatyard launches one, e2e:water's), and logs on its jetty (as a train would leave them).
 const boatId = await p.evaluate((L) => window.woodrail.fleet.launch(L)?.id ?? null, sea.L);
 check("a tug at the river landing", boatId !== null, String(boatId));
 await putOn(sea.L, { log: 4 });
 // Its card from the landing's (a tap on the jetty, then the boat's chip): no route yet, so planning starts.
-await look(sea.jetty, 1100);
-await tapWorld({ ...sea.jetty, y: 6 });
+// (Where a finger finds the landing: its jetty, else its yard, else its track.)
+const along = (t, l) => ({ x: sea.landing.x + Math.cos(sea.landing.heading) * t - Math.sin(sea.landing.heading) * l, z: sea.landing.z + Math.sin(sea.landing.heading) * t + Math.cos(sea.landing.heading) * l });
+for (const [t, l, y] of [[108, 45, 6], [108, 25, 6], [108, 0, 4], [60, 0, 4]]) {
+  await p.evaluate(() => window.woodrail.hud.hideCards());
+  await look(along(t, l), 1100);
+  await tapWorld({ ...along(t, l), y });
+  const ok = await p.waitForFunction(() => [...document.querySelectorAll(".landing-boat-chips .chip")].some((e) => e.getBoundingClientRect().width > 0), null, { timeout: 8000 }).then(() => true).catch(() => false);
+  if (ok) break;
+  await shot(`debug-landing-tap-${t}-${l}`);
+}
+// (Scrolled into view as a finger would: the landing's card scrolls, its boats at the foot.)
+await p.evaluate(() => [...document.querySelectorAll(".landing-boat-chips .chip")].find((e) => e.getBoundingClientRect().width > 0)?.scrollIntoView({ block: "nearest" }));
 await tapButton(".landing-boat-chips .chip");
-await p.waitForSelector(".boat-card:not([hidden]) .route-plan", { timeout: 20000 });
+const boatCardOk = await p.waitForSelector(".boat-card:not([hidden]) .route-plan", { timeout: 20000 }).then(() => true).catch(() => false);
+if (!boatCardOk) {
+  await shot("debug-boat-card");
+  console.log("cards", await p.evaluate(() => [...document.querySelectorAll(".card:not([hidden]), .boat-card, .depot-card")].map((c) => `${c.className}|hidden=${c.hidden}|${c.textContent.slice(0, 80)}`).join(" || ")));
+}
+check("a tap on the tug's chip on the landing's card opens the tug's card", boatCardOk);
+if (!boatCardOk) throw new Error("no boat card");
 if (!(await p.evaluate(() => !!document.querySelector(".boat-card .route-plan.on")))) await tapButton(".boat-card .route-plan");
 // The harbour tapped on the map: a stop (it's on the same water: the river runs into its sea).
-await look(sea.quay, 1300);
-await tapWorld({ ...sea.quay, y: 10 });
+await look(sea.yard, 1300);
+await tapWorld({ ...sea.yard, y: 8 });
 const stops = await playUntil(([id]) => window.woodrail.economy.boats.get(id)?.stops.length >= 2 ? window.woodrail.economy.boats.get(id).stops : null, [boatId], 10);
 check("planning: the harbour tapped on the map is the tug's next stop (its river runs into the harbour's sea)", !!stops && stops[1]?.depotId === sea.H && stops[1].action === "both", JSON.stringify({ stops, toast: await toast() }));
 await shot("4-route-to-harbour");
@@ -380,19 +406,35 @@ const atHarbour = await playUntil(
   async ([id, H]) => {
     const w = window.woodrail;
     const b = w.economy.boats.get(id);
-    return b.docked && b.stops[b.from].depotId === H && (b.load.planks ?? 0) > 0 ? { load: { ...b.load } } : null;
+    // (Held at the quay as it ties up, for its picture: its card's Stop, as a player would; the camera's glide runs
+    // on game time, so the game itself isn't paused.)
+    if (b.docked && b.stops[b.from].depotId === H && (b.load.planks ?? 0) > 0) {
+      b.going = false;
+      return { load: { ...b.load } };
+    }
+    return null;
   },
   [boatId, sea.H],
   400,
 );
 check("the tug sails down the river to the harbour and picks up the kept planks there", !!atHarbour && atHarbour.load.planks === 4, JSON.stringify(atHarbour));
+// Tied up past the end of the quay, its barges on the water (the river's mouth behind it).
 const tugAt = await p.evaluate((id) => {
   const w = window.woodrail;
   const [t] = w.fleet.poses(w.economy.boats.get(id), 0);
   return t ? { x: t.x, z: t.z } : null;
 }, boatId);
-if (tugAt) await look(tugAt, 1100);
+await p.evaluate(() => window.woodrail.hud.hideCards());
+// (Zoomed in where it is first: planning's framing left the camera far out, where the view is held to the middle of
+// the table and a glide's goal at the land's edge is clamped short of the quay.)
+await p.evaluate(() => window.woodrail.director.glideTo(window.woodrail.controls.target.clone(), 1500, { duration: 0.2 }));
+await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
+await frames();
+await look(sea.yard, 1500);
+await settle();
+if (process.env.SEAPORT_DEBUG) console.log("camera", JSON.stringify({ tugAt, quay: sea.quay, target: await p.evaluate(() => { const t = window.woodrail.controls.target; return { x: t.x, z: t.z }; }), busy: await p.evaluate(() => window.woodrail.director.busy) }));
 await shot("5-tug-at-harbour");
+await p.evaluate((id) => (window.woodrail.economy.boats.get(id).going = true), boatId);
 // Up the river to the landing: the planks delivered (the payoff at the far end), and the logs aboard for the sea.
 const upRiver = await playUntil(
   async ([L, id, d0]) => {

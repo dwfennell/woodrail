@@ -94,7 +94,7 @@ export class BoatCard {
     el.append(text("card-sub boat-kind", `Tug and ${v.barges === 1 ? "a barge" : `${v.barges} barges`}`));
     // Body: what it carries and what it's doing (each kept two lines tall, so the card doesn't jump as they change).
     el.append(text("card-line boat-load", v.load));
-    el.append(text("card-line live boat-status", v.planning ? "Tap landings on this river, in order: each one is a stop." : v.status));
+    el.append(text("card-line live boat-status", v.planning ? "Tap landings on this river, or the harbour it runs to, in order: each one is a stop." : v.status));
     // The route: a row a stop, on the river's blue rail: its number, its landing, what the boat does there (a tap
     // changes it), and while planning its own ✕ at the row's end.
     const stops = document.createElement("ol");

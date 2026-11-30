@@ -98,7 +98,7 @@ export function quayRows(v: QuayRowsView): HTMLElement | null {
     what.textContent = countText(k, v.on(k));
     const pays = document.createElement("span");
     pays.className = "quay-pays";
-    pays.innerHTML = `${v.pays(k)}<i class="coin-dot" aria-label="coins a load"></i>`;
+    pays.innerHTML = `${v.pays(k)}<i class="coin-dot" aria-label="coins"></i> a load`;
     row.append(what, pays, exportToggle(k, v.kept(k), v.toggle));
     box.append(row);
   }

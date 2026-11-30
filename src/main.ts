@@ -4258,6 +4258,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     harbourLine.className = "station-waiting";
     harbourLine.textContent = line;
     box.append(harbourLine);
+    // (What's on the quay first, with its Export switches: the next boat takes it. Then what to buy.)
+    const rows = quayRows(quay);
+    if (rows) box.append(rows);
     if (forSale.length > 0) {
       const buy = document.createElement("div");
       buy.className = "harbour-buy";
@@ -4288,8 +4291,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       }
       box.append(buy);
     }
-    const rows = quayRows(quay);
-    if (rows) box.append(rows);
     if (!canShed) return;
     const build = document.createElement("button");
     build.className = "chip text";
