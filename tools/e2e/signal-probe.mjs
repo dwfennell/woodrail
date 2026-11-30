@@ -63,13 +63,15 @@ for (const mapName of MAPS)
     // ---- open the map --------------------------------------------------------------------------------------------
     if (mapName === "user") await p.goto(`${PAGE}?dev#load=${readFileSync(USER_MAP, "utf8").trim()}`);
     else await p.goto(PAGE);
-    await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
+    // (A map in the link resumes straight into it: no title.)
+    await p.waitForFunction(() => window.woodrail?.title?.shown || (window.woodrail?.mode?.() === "game" && !!document.querySelector("#loading.done")), null, { timeout: 400000 });
     await p.evaluate((fresh) => {
+      if (!window.woodrail.title.shown) return;
       const buttons = [...document.querySelectorAll(fresh ? ".title-card.mode-game button" : ".title-card button")];
       buttons.find((x) => !x.hidden && x.offsetParent && x.classList.contains("primary"))?.click();
       (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click());
     }, mapName !== "user");
-    await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 240000 });
+    await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 400000 });
     await p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
     await p.keyboard.press("Escape");
     await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
