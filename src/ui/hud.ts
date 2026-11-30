@@ -330,6 +330,8 @@ export class Hud {
   private readonly signalLearn = el("button", "learn-more card-learn", "Learn more about signals");
   /** A signal box's card with the Telegraph: the trains in its reach, each with Call home (see `showReachTrains`). */
   private readonly reachList = el("div", "card-row reach-list");
+  /** On an extra stop's card (Game mode's halts): a line of help, and a chip for each other town it could serve. */
+  private readonly haltRow = el("div", "card-row halt-row");
   private readonly doneBtn: HTMLButtonElement;
   private readonly deleteBtn: HTMLButtonElement;
   private readonly selectMoreBtn: HTMLButtonElement;
@@ -932,6 +934,7 @@ export class Hud {
     this.groupRow.append(this.joinedBtn, this.doneBtn);
     this.leverList.hidden = true;
     this.reachList.hidden = true;
+    this.haltRow.hidden = true;
     this.signalModes.hidden = true;
     this.signalModes.setAttribute("role", "group");
     this.signalModes.setAttribute("aria-label", "How this signal works");
@@ -948,7 +951,7 @@ export class Hud {
       e.stopPropagation();
       this.bringOutTap?.();
     });
-    this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.bringOutBtn, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
+    this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.bringOutBtn, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, this.haltRow, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
     this.root.appendChild(this.pieceCard);
 
     // Depot card: what's on its piles, and how it treats trains.
@@ -2536,9 +2539,24 @@ export class Hud {
     this.groupRow.hidden = true;
     this.leverList.hidden = true;
     this.reachList.hidden = true;
+    this.haltRow.hidden = true;
     this.signalModes.hidden = true;
     this.signalLearn.hidden = true;
     this.pieceCard.classList.remove("group");
+  }
+
+  /**
+   * On the open piece card, an extra stop's (Game mode's halts): its detail said as a warning when it serves no town
+   * (`none`), a line of help (`help`, or none), and a chip for each other town it could serve (`others`); a tap calls
+   * `onPick` with its index. Built on the tap and after a pick, never per frame.
+   */
+  showHaltCard(none: boolean, help: string, others: readonly { label: string; title: string }[], onPick: (i: number) => void): void {
+    this.pieceDetail.classList.toggle("warn", none);
+    const rows: HTMLElement[] = [];
+    if (help) rows.push(el("div", "card-hint halt-help", help));
+    for (const [i, o] of others.entries()) rows.push(button(o.label, o.title, () => onPick(i), "chip text halt-town"));
+    this.haltRow.replaceChildren(...rows);
+    this.haltRow.hidden = rows.length === 0;
   }
 
   /**
