@@ -120,21 +120,23 @@ def hospital(k):
 
 def control_tower(k):
     g = Node()
-    g.add(k.box(k.paint(TOY.white), 44, 18, 30, 2, -6, 0, 0))
-    g.add(k.box(k.paint(WIN), 1.6, 8, 24, 0.4, 16, 6, 0))
-    g.add(k.lathe(k.paint(TOY.white), [(0, 0), (11, 0), (9, 76), (0, 76)], 0, 0, 0, 24))
-    g.add(k.ring(k.paint(TOY.orange), 10, 1, 0, 50, 0))
-    g.add(k.cyl(k.paint(TOY.white), 10, 4, 0, 76, 0, 17, 24))
-    g.add(k.cyl(k.paint(WIN), 17, 14, 0, 80, 0, 19, 24))
-    g.add(k.cyl(k.paint(TOY.orange), 20, 3, 0, 94, 0, 20, 24))
-    g.add(k.cyl(k.paint(TOY.grey), 1.4, 8, 0, 97, 0, 1.4, 8))
+    # Chunky beechwood base plinth and cab collar so the airport tower belongs to the wooden toy set.
+    g.add(k.box(k.wood, 48, 4, 34, 1.5, -6, 0, 0, seg=1))
+    g.add(k.box(k.paint(TOY.white), 44, 16, 30, 2, -6, 3.5, 0))
+    g.add(k.box(k.paint(WIN), 1.6, 8, 24, 0.4, 16, 8, 0, seg=1))
+    g.add(k.lathe(k.paint(TOY.white), [(0, 4), (11, 4), (9, 76), (0, 76)], 0, 0, 0, 18))
+    g.add(k.cyl(k.paint(TOY.orange), 10.8, 2.8, 0, 48.5, 0, 10.6, 18))
+    g.add(k.cyl(k.wood, 10.4, 4, 0, 76, 0, 17.4, 18))
+    g.add(k.cyl(k.paint(WIN), 17, 14, 0, 80, 0, 19, 18))
+    g.add(k.cyl(k.paint(TOY.orange), 20, 3.4, 0, 94, 0, 20, 18))
+    g.add(k.cyl(k.wood, 1.8, 8, 0, 97, 0, 1.6, 8))
     radar = named(Node(), "radar")
-    dish = k.box(k.paint(TOY.white), 3, 6, 22, 1, 0, 0, 0)
+    dish = k.box(k.paint(TOY.white), 3, 6, 22, 1, 0, 0, 0, seg=1)
     dish.rotation.z = 0.3
-    radar.add(dish, k.box(k.paint(TOY.grey), 4, 2, 2, 0.4, -2, 2, 0))
+    radar.add(dish, k.box(k.wood, 4, 2.2, 2.4, 0.4, -2, 2, 0, seg=1))
     g.add(k.at(radar, 0, 104, 0))
-    g.add(named(k.ball(k.paint(TOY.red), 1.6, 0, 112, 0), "beacon"))
-    g.add(k.cyl(k.paint(TOY.grey), 0.6, 6, 0, 106, 0, 0.6, 6))
+    g.add(named(k.cyl(k.paint(TOY.red), 1.8, 2.8, 0, 110.5, 0, 1.4, 10), "beacon"))
+    g.add(k.cyl(k.wood, 0.9, 6, 0, 106, 0, 0.9, 6))
     return g
 
 
