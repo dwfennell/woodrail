@@ -8,6 +8,14 @@ const BOAT_ASSET = "veh-rowing-boat";
 const SHIP_ASSET = "water-cargo-ship";
 /** How high a boat floats: its hull sits in the felt water (1.6 thick). */
 export const FLOAT_Y = 0.6;
+/**
+ * Near the far end of its way (out at sea, or past the land's edge) a boat sinks below the sea's sheet as it goes, so it
+ * comes in over the horizon and goes out the same way, not appearing or vanishing on the water in view (a desktop's
+ * view of a harbour takes in its boat's starting point). `SINK_MM` down, over the last `SINK_RAMP` mm.
+ */
+export const SINK_MM = 90;
+export const SINK_RAMP = 220;
+
 /** Room round a boat's middle for the whole of it (and its shadow) when asking if it's in view. */
 const BOAT_REACH = 120;
 /** A boat's length (mm), for the ambient rule: one drawn smaller than `AMBIENT_MIN_PX.boat` sails on unseen. */
@@ -15,7 +23,7 @@ const BOAT_SIZE = 100;
 
 type Point = { readonly x: number; readonly z: number };
 
-/** A boat on the move: along `way` over `seconds` from `start` (performance.now), then `done`. */
+/** A boat on the move: along `way` over `seconds` from `start` (the view's clock: game seconds), then `done`. */
 interface Sailing {
   boat: Object3D;
   way: readonly Point[];
@@ -34,8 +42,9 @@ const sphere = new Sphere();
 
 /**
  * Boats calling at harbours (Game mode): one sails in along its way, stays tied up at the quay (drawn once), and
- * sails out the same way backwards. Moving boats are placed by the clock every frame, but ask for a frame to be drawn
- * only while one is in view.
+ * sails out the same way backwards. Moving boats are placed by game time (`clock`, as the harbour's own timetable is:
+ * paused, they hold still; at 2× or 3× they keep pace with it, tying up as the goods come off the quay), and ask for a
+ * frame to be drawn only while one moved in view.
  */
 export class BoatsView {
   readonly group = new Group();
@@ -48,9 +57,14 @@ export class BoatsView {
   /** A boat moved while out of view since the shadows were last drawn for it (its old shadow may be on the map). */
   shadowsStale = false;
 
+  /** The clock last seen by `update` (to skip a frame where game time stood still: paused). */
+  private last = Number.NaN;
+
   constructor(
     private readonly library: PropLibrary,
     private readonly invalidate: () => void,
+    /** Game seconds (the harbours' timetable runs on them). */
+    private readonly clock: () => number = () => performance.now() / 1000,
   ) {
     this.group.name = "boats";
   }
@@ -61,6 +75,8 @@ export class BoatsView {
     if (way.length < 2) return;
     const token = ++this.token;
     this.pending.set(depotId, token);
+    // (Timed from now, not from when its model comes: a slow load doesn't leave it behind the timetable.)
+    const start = this.clock();
     void this.boat(ship ? SHIP_ASSET : BOAT_ASSET).then((boat) => {
       // Gone, or another boat called, or a new map, while the model loaded.
       if (this.pending.get(depotId) !== token) return;
@@ -68,7 +84,7 @@ export class BoatsView {
       if (!boat) return;
       this.docked.set(depotId, boat);
       this.group.add(boat);
-      this.sail(boat, way, seconds, false, () => this.invalidate());
+      this.sail(boat, way, seconds, false, () => this.invalidate(), start);
     });
   }
 
@@ -115,13 +131,16 @@ export class BoatsView {
    */
   update(camera: Camera, eye: AmbientEye | null = null): boolean {
     if (this.sailing.length === 0) return false;
+    const now = this.clock();
+    // (Game time stood still, paused: nothing moved.)
+    if (now === this.last) return false;
+    this.last = now;
     viewProj.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     frustum.setFromProjectionMatrix(viewProj);
-    const now = performance.now();
     let draw = false;
     for (let i = this.sailing.length - 1; i >= 0; i--) {
       const s = this.sailing[i];
-      const t = Math.min(s.seconds, (now - s.start) / 1000);
+      const t = Math.min(s.seconds, Math.max(0, now - s.start));
       const u = t / s.seconds;
       // Ease in when arriving (slowing to the quay), out when leaving (getting going).
       place(s, s.leaving ? u * u : 1 - (1 - u) * (1 - u));
@@ -139,15 +158,17 @@ export class BoatsView {
     return draw;
   }
 
-  private sail(boat: Object3D, way: readonly Point[], seconds: number, leaving: boolean, done: () => void): void {
+  private sail(boat: Object3D, way: readonly Point[], seconds: number, leaving: boolean, done: () => void, start = this.clock()): void {
     // Distances along the way, to move at an even speed.
     const at: number[] = [0];
     for (let k = 1; k < way.length; k++) at.push(at[k - 1] + Math.hypot(way[k].x - way[k - 1].x, way[k].z - way[k - 1].z));
-    // By the clock, not by frames: a slow device's frames (whose steps the game caps) don't leave the boat behind
-    // its harbour's timetable.
-    const s: Sailing = { boat, way, at, seconds, leaving, start: performance.now(), done, seen: true };
-    place(s, 0);
+    // By game time, not by frames: a slow device's frames (whose steps the game caps) don't leave the boat behind
+    // its harbour's timetable, and a paused game holds it still.
+    const s: Sailing = { boat, way, at, seconds, leaving, start, done, seen: true };
+    const u = Math.min(1, Math.max(0, (this.clock() - start) / seconds));
+    place(s, leaving ? u * u : 1 - (1 - u) * (1 - u));
     this.sailing.push(s);
+    this.last = Number.NaN;
     this.invalidate();
   }
 
@@ -189,5 +210,8 @@ function place(s: Sailing, u: number): void {
   const f = (d - at[k]) / Math.max(1e-6, at[k + 1] - at[k]);
   boat.position.x = a.x + (b.x - a.x) * f;
   boat.position.z = a.z + (b.z - a.z) * f;
+  // (Over the horizon: sunk near the way's far end, its start coming in, its end going out.)
+  const far = s.leaving ? at[at.length - 1] - d : d;
+  boat.position.y = FLOAT_Y - SINK_MM * Math.max(0, 1 - far / SINK_RAMP);
   boat.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
 }
