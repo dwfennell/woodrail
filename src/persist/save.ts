@@ -71,6 +71,20 @@ function storeOf(d: DepotState): { modes?: Partial<Record<CargoKind, StoreMode>>
   return { ...(any ? { modes } : {}), ...(d.others !== "both" ? { others: d.others } : {}) };
 }
 
+/** A store's stock levels for its save (Keep stocked): only those set (none: nothing). */
+function stockOf(d: DepotState): { stock?: Partial<Record<CargoKind, number>> } {
+  const stock: Partial<Record<CargoKind, number>> = {};
+  let any = false;
+  for (const kind of CARGO_KINDS) {
+    const n = d.stock[CARGO[kind].index];
+    if (n > 0) {
+      stock[kind] = n;
+      any = true;
+    }
+  }
+  return any ? { stock } : {};
+}
+
 function landedOf(world: World, depotId: number): { landed?: number[] } {
   const l = world.economy.landed.get(depotId);
   return l && l.some((n) => n > 0) ? { landed: [...l] } : {};
@@ -195,7 +209,7 @@ export function serializeWorld(world: World): SaveData {
     ...(world.economy.dispatcher ? { dispatcher: true as const } : {}),
     trains,
     ids: sim.idCounters(),
-    depots: kept.map((d, id) => ({ id, pieceId: d.pieceId, role: d.role, townId: d.townId, auto: d.auto, waitFull: d.waitFull, ...(d.takesAll ? { takesAll: true as const } : {}), piles: [...d.piles], timer: d.timer, ...(d.waiting > 0 ? { waiting: Math.min(d.waiting, MAX_RIDERS) } : {}), ...(d.sheds > 0 ? { sheds: d.sheds } : {}), ...(d.flyers > 0 ? { flyers: d.flyers } : {}), ...storeOf(d), ...keepsOf(d), ...landedOf(world, d.id), ...(d.powerAsk > 0 ? { power: d.powerAsk } : {}), ...vanYardOf(world, d.id), ...tracksSaved(world, d.id) })),
+    depots: kept.map((d, id) => ({ id, pieceId: d.pieceId, role: d.role, townId: d.townId, auto: d.auto, waitFull: d.waitFull, ...(d.takesAll ? { takesAll: true as const } : {}), piles: [...d.piles], timer: d.timer, ...(d.waiting > 0 ? { waiting: Math.min(d.waiting, MAX_RIDERS) } : {}), ...(d.sheds > 0 ? { sheds: d.sheds } : {}), ...(d.flyers > 0 ? { flyers: d.flyers } : {}), ...storeOf(d), ...stockOf(d), ...keepsOf(d), ...landedOf(world, d.id), ...(d.powerAsk > 0 ? { power: d.powerAsk } : {}), ...vanYardOf(world, d.id), ...tracksSaved(world, d.id) })),
     delivered: [...world.economy.delivered],
     deliveredGoods: [...world.economy.deliveredGoods].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]),
     ...(world.economy.roadGot.size > 0 ? { roadGot: [...world.economy.roadGot].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
@@ -519,6 +533,14 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     if (isStore(d.role)) {
       state.others = d.others ?? "both";
       for (const kind of CARGO_KINDS) state.modes[CARGO[kind].index] = d.modes?.[kind] ?? null;
+      // Its stock levels (Keep stocked; older saves have none). Up to the most its piles may stack (as they are, below).
+      const most = state.role === "warehouse" ? capAt(state) * LIFT_STACK : capAt(state);
+      for (const kind of CARGO_KINDS) {
+        const n = RECIPES[d.role].takes.includes(kind) ? (d.stock?.[kind] ?? 0) : 0;
+        if (!RECIPES[d.role].takes.includes(kind) && d.stock?.[kind]) note(dropped, "stock levels");
+        state.stock[CARGO[kind].index] = Math.min(most, n);
+        if (n > most) note(clamped, "stock levels");
+      }
     }
     // An industry giving several goods: which it gives (Gives / Doesn't give; anything else is dropped).
     if (givesChoice(d.role)) for (const kind of RECIPES[d.role].gives) {

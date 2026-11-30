@@ -88,6 +88,7 @@
     "e2e:stats": "node scripts/e2e/lib/run.mjs tools/e2e/stats.mjs",
     "e2e:workshop": "node scripts/e2e/lib/run.mjs tools/e2e/workshop-modes.mjs",
     "e2e:warehouse": "node scripts/e2e/lib/run.mjs tools/e2e/warehouse.mjs",
+    "e2e:stock-levels": "node scripts/e2e/lib/run.mjs tools/e2e/stock-levels.mjs",
     "e2e:water": "node scripts/e2e/lib/run.mjs tools/e2e/water.mjs",
     "e2e:wonders": "node scripts/e2e/lib/run.mjs tools/e2e/wonders.mjs",
     "e2e:focus-ring": "node scripts/e2e/lib/run.mjs tools/e2e/focus-ring.mjs",

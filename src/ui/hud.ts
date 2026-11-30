@@ -153,6 +153,8 @@ export interface HudHandlers {
   storeMode(kind: CargoKind | null, mode: StoreMode): void;
   /** A warehouse's card: a good taken off its list (it follows "Any other goods" again). */
   storeUnlist(kind: CargoKind): void;
+  /** A warehouse's card: a good's Keep stocked level a step down (−1) or up (1). */
+  storeStock(kind: CargoKind, step: -1 | 1): void;
   /** A wagon's card: a good it can carry switched on or off. */
   carGoods(kind: CargoKind, on: boolean): void;
   /** A wagon's card: every wagon of its kind on its train set the same as it. */
@@ -3025,6 +3027,7 @@ export class Hud {
       this.storeAdding = false;
       this.handlers.storeMode(b.dataset.list as CargoKind, "both");
     } else if (b.dataset.unlist) this.handlers.storeUnlist(b.dataset.unlist as CargoKind);
+    else if (b.dataset.stock && !b.disabled) this.handlers.storeStock(b.dataset.stock as CargoKind, b.dataset.step === "-1" ? -1 : 1);
   }
 
   /**

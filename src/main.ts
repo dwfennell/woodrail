@@ -548,6 +548,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       depotWaitFull: () => interaction.toggleDepotWaitFull(),
       storeMode: (kind, mode) => interaction.setStoreMode(kind, mode),
       storeUnlist: (kind) => interaction.unlistStore(kind),
+      storeStock: (kind, step) => interaction.stepStoreStock(kind, step),
       carGoods: (kind, on) => {
         game.economy.setCarTakes(interaction.openCarCardId, kind, on);
         engineCard.showSummary();
