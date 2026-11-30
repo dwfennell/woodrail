@@ -816,6 +816,40 @@ if (sea) {
     const dist = (v) => Math.hypot(v.x - sea.quay.x, v.z - sea.quay.z);
     check("…after its slide it sails from the yard over the sea toward the harbour (not out to sea)", !!a && !!b2 && wet && dist(b2) < dist(a) - 40 && fromYard === 0, JSON.stringify({ a, b2, wet, fromYard, quay: sea.quay }));
   }
+  // (Watching the harbour frame by frame from here: the ship as it ties up, and the derrick's hook over its hold.)
+  await p.evaluate(
+    async ([piece, depot]) => {
+      const w = window.woodrail;
+      const { hullOnWater, hullClearOfTrack, SHIP_HULL } = await import("/src/game/berth.ts");
+      const watch = (window.__dockWatch = { moored: null, swung: null, gone: false, stop: false, seen: false });
+      const look = () => {
+        if (watch.stop) return;
+        const site = w.depotView.sites.find((x) => x.depot.pieceId === piece);
+        const boat = w.boats.dockedAt(depot);
+        const pose = w.layout.getPiece(piece)?.pose;
+        if (boat && pose) {
+          watch.seen = true;
+          watch.moored ??= { at: { x: boat.x, z: boat.z }, onWater: hullOnWater(w.landscape, boat, boat.heading, SHIP_HULL), clear: hullClearOfTrack(w.layout, boat, boat.heading, SHIP_HULL), alongside: Math.abs(Math.sin(boat.heading - pose.heading)) < 0.02 };
+          const yaw = site?.blade?.userData.jibYaw;
+          if (yaw !== undefined && !watch.swung) {
+            const c = Math.cos(pose.heading);
+            const s = Math.sin(pose.heading);
+            const t = 199 + Math.sin(yaw) * 44;
+            const l = 105 + Math.cos(yaw) * 44;
+            const hook = { x: pose.x + c * t - s * l, z: pose.z + s * t + c * l };
+            const dx = hook.x - boat.x;
+            const dz = hook.z - boat.z;
+            const across = Math.abs(-dx * Math.sin(boat.heading) + dz * Math.cos(boat.heading));
+            const along = Math.abs(dx * Math.cos(boat.heading) + dz * Math.sin(boat.heading));
+            if (across < SHIP_HULL.beam / 2 && along < SHIP_HULL.len / 2) watch.swung = { yaw, across, along };
+          }
+        } else if (watch.seen) watch.gone = true;
+        requestAnimationFrame(look);
+      };
+      look();
+    },
+    [sea.piece, sea.depot],
+  );
   // The cargo ship ties up as it gets there (its launch's trip, not a wait between boats), takes 24 of the 30 loads off the quay
   // at a town's full price, each load a twelfth less as the harbour's market fills (game/harbours.ts, `boatPays`' glut).
   await look(sea.quay, 1600);
@@ -836,53 +870,14 @@ if (sea) {
   check("…the goods come off the quay as the ship ties up there, not while it's still at sea", !!sold && sold.sailing === 0 && sold.atQuay !== null && sold.atQuay < 300, JSON.stringify(sold));
   check("…and takes 24 of the 30 loads off the quay at a town's full price, the market filling (the payoff)", !!sold && sold.loads === 24 && price.taken.planks + price.taken.stone === 24 && gained === price.ship && gained > price.boat, JSON.stringify({ sold, coins0, gained, price }));
   // Tied up alongside the quay (2026-11-30, "docking looks pretty trash too": it lay nose-in, up the beach): the drawn
-  // hull all on water squares, clear of every piece's track, parallel to the quay.
-  const moored = await p.evaluate(async (piece) => {
-    const w = window.woodrail;
-    const { hullOnWater, hullClearOfTrack, SHIP_HULL } = await import("/src/game/berth.ts");
-    const boat = w.boats.group.children.find((c) => c.visible);
-    if (!boat || w.boats.sailing.length > 0) return null;
-    const at = { x: boat.position.x, z: boat.position.z };
-    const heading = -boat.rotation.y;
-    const pose = w.layout.getPiece(piece).pose;
-    return { at, onWater: hullOnWater(w.landscape, at, heading, SHIP_HULL), clear: hullClearOfTrack(w.layout, at, heading, SHIP_HULL), alongside: Math.abs(Math.sin(heading - pose.heading)) < 0.02 };
-  }, sea.piece);
-  check("…the ship tied up alongside the quay: its hull all on water, clear of track", !!moored && moored.onWater && moored.clear && moored.alongside, JSON.stringify(moored));
-  // The derrick swings its hook over the ship's hold while it's tied up (before, it hung over the water beside it).
-  const swung = await playUntil(
-    async (piece) => {
-      const w = window.woodrail;
-      const { hullPoints, SHIP_HULL } = await import("/src/game/berth.ts");
-      const site = w.depotView.sites.find((x) => x.depot.pieceId === piece);
-      const boat = w.boats.group.children.find((c) => c.visible);
-      if (!site?.blade || !boat || w.boats.sailing.length > 0) return null;
-      const pose = w.layout.getPiece(piece).pose;
-      const yaw = site.blade.userData.jibYaw;
-      const c = Math.cos(pose.heading);
-      const s = Math.sin(pose.heading);
-      const t = 199 + Math.sin(yaw) * 44;
-      const l = 105 + Math.cos(yaw) * 44;
-      const hook = { x: pose.x + c * t - s * l, z: pose.z + s * t + c * l };
-      // (Over the hull: within the hull's half beam of its centre line, along its length.)
-      const h = -boat.rotation.y;
-      const dx = hook.x - boat.position.x;
-      const dz = hook.z - boat.position.z;
-      const across = Math.abs(-dx * Math.sin(h) + dz * Math.cos(h));
-      const along = Math.abs(dx * Math.cos(h) + dz * Math.sin(h));
-      void hullPoints;
-      return across < SHIP_HULL.beam / 2 && along < SHIP_HULL.len / 2 ? { yaw, across, along } : null;
-    },
-    sea.piece,
-    20,
-  );
-  const jib = swung
-    ? swung
-    : await p.evaluate((piece) => {
-        const w = window.woodrail;
-        const site = w.depotView.sites.find((x) => x.depot.pieceId === piece);
-        return { blade: !!site?.blade, yaw: site?.blade?.userData.jibYaw, docked: w.boats.dockedAt(site?.depot.id ?? -1), sailing: w.boats.sailing.length, t: w.simSeconds };
-      }, sea.piece);
-  check("…the derrick swings its hook over the ship's hold", !!swung, JSON.stringify(jib));
+  // hull all on water squares, clear of every piece's track, parallel to the quay; and the derrick swings its hook over
+  // the ship's hold while it's tied up (before, it hung over the water beside it). (Seen frame by frame, by the watcher
+  // set before it came in: its 30 s at the quay go by fast on the test clock.)
+  const dock = await playUntil(() => (window.__dockWatch.moored && window.__dockWatch.swung) || window.__dockWatch.gone ? window.__dockWatch : null, null, 60);
+  await p.evaluate(() => (window.__dockWatch.stop = true));
+  const moored = dock?.moored ?? null;
+  check("…the ship tied up alongside the quay: its hull all on water, clear of track", !!moored && moored.onWater && moored.clear && moored.alongside, JSON.stringify(dock));
+  check("…the derrick swings its hook over the ship's hold", !!dock?.swung, JSON.stringify(dock));
   if (launchToast) {
     const said = await launchToast;
     check("…the launch toast said it's off to the harbour, calling for goods, 24 loads at a town's full price", /Launched: a cargo ship! Off to .+: it calls at your harbours for goods, 24 loads at a town's full price/.test(said ?? ""), String(said));
