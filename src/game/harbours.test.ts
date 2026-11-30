@@ -157,7 +157,7 @@ describe("harbours", () => {
     w.economy.shipsBuilt = 1;
     run(launched, launched + SHIP_SOON);
     expect(arrivals[1]).toEqual({ t: launched + SHIP_SOON - 1, ship: true });
-    expect(trade.describe(d.id, false, false, true)).toMatch(/Cargo ships from your shipyard call here: each takes 24 loads/);
+    expect(trade.describe(d.id, false, false, true)).toMatch(/Your cargo ship takes 24 loads a visit/);
     // Another launched while that ship is tied up: the one after comes SHIP_SOON after it sails away.
     w.economy.shipsBuilt = 2;
     const t0 = arrivals[1].t;

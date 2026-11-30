@@ -744,7 +744,7 @@ export class HarbourTrade {
     const b = this.boatAt(depotId);
     const boatWord = ship ? "cargo ship" : "boat";
     const hint = !ship && shipHint ? ` Build a cargo ship at a shipyard and it calls instead: ${SHIP_LOADS} loads at a town's full price.` : "";
-    const each = `${ship ? `Cargo ships from your shipyard call here: each takes ${SHIP_LOADS} loads a visit, paying a town's full price` : `A boat takes ${BOAT_LOADS} loads a visit, paying half a town's price`}${landsText(fishing, cocoa)}.${lighthouse ? " The lighthouse brings them twice as often." : ""}${hint}`;
+    const each = `${ship ? `Your cargo ship takes ${SHIP_LOADS} loads a visit, paying a town's full price` : `A boat takes ${BOAT_LOADS} loads a visit, paying half a town's price`}${landsText(fishing, cocoa)}.${lighthouse ? " The lighthouse brings them twice as often." : ""}${hint}`;
     // What the last one took and paid (the payoff, said where the goods were).
     const sale = this.lastSale.get(depotId);
     const took = sale ? `took ${describeGoods(sale.goods)} for ${sale.coins} coins` : "";
