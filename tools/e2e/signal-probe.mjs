@@ -407,6 +407,10 @@ for (const mapName of MAPS)
           // (Each tap alone: taps 300 ms and 24 px apart are a double tap, which frames the piece instead. A player's
           // taps at one signal are seconds apart.)
           await p.evaluate(() => (window.woodrail.interaction.clearSelection(), window.woodrail.hud.hideCards?.(), (window.woodrail.interaction.lastTap = null)));
+          if (process.env.PROBE_DEBUG) dbg("pick", gx, gy, JSON.stringify(await p.evaluate(([x, y, touch]) => {
+            const i = window.woodrail.interaction;
+            return { near: i.signals.markNear(x, y, touch), press: i.pick(x, y, touch) };
+          }, [sx + gx, sy + gy, view.touch])));
           await tap(sx + gx, sy + gy);
           await p.waitForTimeout(150);
           const got = await p.evaluate((id) => {
@@ -418,6 +422,7 @@ for (const mapName of MAPS)
             w.hud.hideCards?.();
             return what;
           }, sg.id);
+          dbg("got", got);
           run.picks.push({ dist, cls: sg.cls, gx, gy, r: Math.hypot(gx, gy), got });
         }
       }
