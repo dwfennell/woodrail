@@ -24,6 +24,8 @@ const OUT = arg("out", "e2e-out/signal-probe");
 const MAPS = arg("maps", "user,line").split(",");
 const VIEWS = arg("views", "m1440,m1920,t390").split(",");
 const PER_CLASS = Number(arg("joints", "2"));
+/** Selection only (`--only-select`): the placing taps and drags skipped. */
+const ONLY_SELECT = process.argv.includes("--only-select");
 const USER_MAP = arg("user-map", `${ROOT}/docs/agents/reports/2026-11-29-two-platform-conveyor.txt`);
 mkdirSync(OUT, { recursive: true });
 
@@ -291,7 +293,7 @@ for (const mapName of MAPS)
 
     const run = { map: mapName, view: viewName, counts: joints.counts, taps: [], drags: [] };
     const t0 = Date.now();
-    for (const dist of view.dists) {
+    for (const dist of ONLY_SELECT ? [] : view.dists) {
       for (const j of joints.picked) {
         console.log(`  ${mapName} ${viewName} ${dist} mm: ${j.cls} joint ${j.ref} (${Math.round((Date.now() - t0) / 1000)} s)`);
         await glideTo(j, dist);
@@ -397,7 +399,9 @@ for (const mapName of MAPS)
         await glideTo(mid, dist);
         const [sx, sy] = await screenOf(mid);
         for (const [gx, gy] of OFFSETS) {
-          await p.evaluate(() => (window.woodrail.interaction.clearSelection(), window.woodrail.hud.hideCards?.()));
+          // (Each tap alone: taps 300 ms and 24 px apart are a double tap, which frames the piece instead. A player's
+          // taps at one signal are seconds apart.)
+          await p.evaluate(() => (window.woodrail.interaction.clearSelection(), window.woodrail.hud.hideCards?.(), (window.woodrail.interaction.lastTap = null)));
           await tap(sx + gx, sy + gy);
           await p.waitForTimeout(150);
           const got = await p.evaluate((id) => {
