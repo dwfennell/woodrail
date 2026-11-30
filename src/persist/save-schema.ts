@@ -134,6 +134,12 @@ export const saveSchema = z.object({
        * workshop never set), the game's own amounts. No new save version: it's simply missing from an older save.
        */
       keeps: z.partialRecord(z.enum(CARGO_KINDS as [CargoKind, ...CargoKind[]]), z.number().int().min(0).max(MAX_PILE)).optional(),
+      /**
+       * A store's stock levels (Keep stocked, `DepotState.stock`), by kind: how many of each good it asks trains to keep
+       * there. Optional: absent (older saves, and a store with none set), none. No new save version: it's simply missing
+       * from an older save.
+       */
+      stock: z.partialRecord(z.enum(CARGO_KINDS as [CargoKind, ...CargoKind[]]), z.number().int().min(1).max(MAX_PILE)).optional(),
       /** Of its piles, what's landed there for trains to take away (a harbour's bought goods), in cargo order. */
       landed: z.array(z.number().int().min(0).max(MAX_PILE)).max(CARGO_SLOTS).optional(),
       /** A station's van yard (roads spec D5): goods waiting for its delivery van (or riding it), by kind. */

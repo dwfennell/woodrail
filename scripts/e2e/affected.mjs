@@ -64,6 +64,7 @@ export const SUITES = {
   stats: { script: "e2e:stats", minutes: 2 },
   workshop: { script: "e2e:workshop" },
   warehouse: { script: "e2e:warehouse", minutes: 6 },
+  "stock-levels": { script: "e2e:stock-levels", minutes: 5 },
   water: { script: "e2e:water", minutes: 8 },
   "focus-ring": { script: "e2e:focus-ring", minutes: 4 },
   "hopper-load": { script: "e2e:hopper-load", minutes: 1.5 },
@@ -214,7 +215,7 @@ export const RULES = [
   ["src/sim/engine-names.ts", ["engine-names"]],
   // Town places, treats and the paint shop (spec 2026-11-04-civic-leisure-design.md).
   [["src/game/places.ts", "src/game/place-row.ts", "src/game/paint-shop.ts", "src/ui/places-row.ts", "src/ui/paint-sheet.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/render/train-models.ts", "src/render/train-view.ts"], ["civic", "paint-picker"]],
-  ["src/routing/**", [TOUCH_ROUTES, "click:routes", "signals", "warehouse", "depot-tracks"]],
+  ["src/routing/**", [TOUCH_ROUTES, "click:routes", "signals", "warehouse", "stock-levels", "depot-tracks"]],
   ["src/track/**", [TOUCH_TRACK, CLICK_INPUT, "draw", "joints", "ramps", "kits", "decks", "lift", "loop", "low-bridge"]],
   ["src/track/underpass.ts", ["low-bridge"]],
   // A raised piece's end piers left out over lower track, a station or a road (e2e:low-bridge's open-end group).
@@ -226,7 +227,7 @@ export const RULES = [
   [["src/landscape/clearance.ts", "src/landscape/support.ts"], ["low-bridge"]],
   ["src/roads/**", ["roads"]],
   ["src/roads/place.ts", ["low-bridge"]],
-  ["src/economy/**", ["crane", "depot-tracks", "load-in-place", "sandbox-chains", TOUCH_ROUTES, "click:routes", "warehouse", "train-summary", "not-loading", "workshop", "big-stations", "station-touches", "kits-game", "research", "school", "growth"]],
+  ["src/economy/**", ["crane", "depot-tracks", "load-in-place", "sandbox-chains", TOUCH_ROUTES, "click:routes", "warehouse", "stock-levels", "train-summary", "not-loading", "workshop", "big-stations", "station-touches", "kits-game", "research", "school", "growth"]],
   ["src/props/**", [...TOWNS, "click:model-train"]],
   ["src/persist/**", ["cloud", "copy-map", "joints", "engine-names", "touch:defaults"]],
   ["src/persist/bug-map.ts", ["copy-map", "touch:feedback", "click:feedback"]],
@@ -306,7 +307,7 @@ export const RULES = [
   ["src/ui/route-drag.ts", ["touch:route-reorder"]],
   ["src/ui/goals-panel.ts", ["stickers", "research", "feature-tips", "situation-help", "phone-room"]],
   [["src/ui/fullscreen.ts", "src/ui/swipe-guard.ts"], ["click:fullscreen", "phone-room"]],
-  ["src/ui/store-rows.ts", ["warehouse"]],
+  ["src/ui/store-rows.ts", ["warehouse", "stock-levels"]],
   // A town's card (its tabs, Next up, the Projects pane): the suites that open one and tap on it.
   [["src/ui/town-ledger.ts", "src/game/town-next.ts"], [...TOWNS, "civic", "post", "grand", "locked", "station-touches"]],
   // The town name board (its good and count): drawn as towns grow, beside their cards.
@@ -319,7 +320,7 @@ export const RULES = [
   // groups' taps go through it too, and run when routing changes, and nightly.)
   [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts"], [TOUCH_INPUT, CLICK_INPUT]],
   [["src/game/prop-hand.ts"], ["moved-house", "town-drag", "grand", "landscaping", "leftovers"]],
-  [["src/game/train-hand.ts"], ["warehouse", "train-summary", "not-loading", "sandbox-chains"]],
+  [["src/game/train-hand.ts"], ["warehouse", "stock-levels", "train-summary", "not-loading", "sandbox-chains"]],
   // (PropHand also has the lever frame's and signal box's cards, a radio mast's and a wind turbine's; TrainHand the
   // school's card, a depot's tracks, a train taken up, coupled and dropped, and the turntable's deck.)
   [["src/game/prop-hand.ts"], ["kits", "radio", "power", "tech-tree-5"]],
@@ -368,7 +369,7 @@ export const RULES = [
   // A moved house or street and what's left behind: the undo guard, the save's heal, the town's tile redrawn.
   [["src/game/road-hand.ts", "src/props/towns.ts", "src/render/dressing/tiles.ts", "src/editor/editor.ts", "src/persist/save.ts", "src/landscape/clearance.ts"], ["moved-house", "town-drag"]],
   [["src/game/crafting.ts", "src/game/workshop-text.ts"], ["workshop", "growth"]],
-  [["src/game/warehouse-text.ts", "src/game/cargo-drop.ts", "src/game/supply.ts"], ["warehouse", "train-summary"]],
+  [["src/game/warehouse-text.ts", "src/game/cargo-drop.ts", "src/game/supply.ts"], ["warehouse", "stock-levels", "train-summary"]],
   [["src/game/map-sites.ts", "src/game/restore.ts", "src/game/across-river.ts", "src/game/map-markers.ts", "src/game/landmarks.ts", "src/game/harbours.ts"], ["sites"]],
   [["src/game/road-*", "src/game/town-cars.ts", "src/game/buses.ts", "src/game/delivery-vans.ts", "src/game/vans.ts"], ["roads", "post"]],
   // The post: towns' mail, the post office, mail vans, post vans on the streets.

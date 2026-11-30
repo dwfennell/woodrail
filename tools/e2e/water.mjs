@@ -398,7 +398,11 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
     const stopShown = (n) => p.waitForFunction((n) => [...window.woodrail.economy.boats.values()][0].stops.length >= n && document.querySelectorAll(".boat-card .boat-stop:not(.boat-stop-next)").length >= n, n, { timeout: 20000 }).catch(() => {});
     // Where a finger finds the card's first stop's action and Done: the same as each landing is tapped (the card keeps
     // room for the rows, Done pinned to its foot: a fast second tap lands on what it aimed at).
-    const placesOnCard = () => p.evaluate(() => {
+    // (Once the card's opening animation has played: it opens at 0.96 of its size, and under SwiftShader a measure
+    // straight after it opens caught it part way, a scale no finger can tap in.)
+    const placesOnCard = () => p.evaluate(async () => {
+      const card = document.querySelector(".boat-card");
+      await Promise.all((card?.getAnimations() ?? []).map((a) => a.finished.catch(() => {})));
       const at = (sel) => {
         const r = document.querySelector(sel)?.getBoundingClientRect();
         return r ? [Math.round(r.left), Math.round(r.top)] : null;
@@ -681,6 +685,12 @@ if (sea) {
     return lighthouseNear(w.world, w.layout.getPiece(w.economy.depot(id).pieceId).pose);
   }, sea.depot);
   check("…near the harbour: its ships come twice as often", card === true);
+  // (Its card, open as it's let go, says so: before, a lighthouse dropped out of reach did nothing and nothing said.)
+  const lightCard = await p.evaluate(() => {
+    const e = document.querySelector(".piece-detail");
+    return e && !e.hidden && e.getBoundingClientRect().width > 0 ? e.textContent : null;
+  });
+  check("…its card, open as it's let go, names the harbour it brings boats to twice as often", /^Boats come twice as often to .+ harbour$/.test(lightCard ?? ""), String(lightCard));
   // A shipyard from the Water shelf onto the shore: a cargo ship built there from goods brought by train, then a ferry.
   if (sea.yard) {
     await openShelf("Industries", "Water");
@@ -766,6 +776,23 @@ if (sea) {
     await shot("9b-ship-sailing-to-harbour");
     const dist = (v) => Math.hypot(v.x - sea.quay.x, v.z - sea.quay.z);
     check("…after its slide it sails from the yard over the sea toward the harbour (not out to sea)", !!a && !!b2 && wet && dist(b2) < dist(a) - 40 && fromYard === 0, JSON.stringify({ a, b2, wet, fromYard, quay: sea.quay }));
+    // Paused while it sails to the harbour, it holds still (its run is on game time, as its harbour's timetable is).
+    if (b2) {
+      await p.evaluate(() => (window.woodrail.paused = true));
+      await frames();
+      const held = await p.evaluate(async () => {
+        const w = window.woodrail;
+        const at = () => {
+          const b = w.boats.group.children.find((c) => c.visible);
+          return b ? `${b.position.x.toFixed(2)},${b.position.z.toFixed(2)}` : null;
+        };
+        const a = at();
+        await new Promise((r) => setTimeout(r, 2500));
+        return { a, b: at(), sailing: w.boats.sailing.length };
+      });
+      check("paused while the cargo ship sails to the harbour, it holds still (on game time)", !!held.a && held.a === held.b && held.sailing > 0, JSON.stringify(held));
+      await p.evaluate(() => (window.woodrail.paused = false));
+    }
     // The shipyard's card says what its ships do.
     await look(yq, 1400);
     if (!(await p.$(".yard-serves"))) await tapWorld({ ...yq, y: 12 });
@@ -778,7 +805,8 @@ if (sea) {
   // at a town's full price, each load a twelfth less as the harbour's market fills (game/harbours.ts, `boatPays`' glut).
   await look(sea.quay, 1600);
   coins0 ??= await p.evaluate(() => window.woodrail.progress().coins);
-  const sold = await playUntil(() => (window.woodrail.economy.shipLoads > 0 ? { loads: window.woodrail.economy.shipLoads, coins: window.woodrail.progress().coins, t: window.woodrail.simSeconds } : null), null, 220);
+  await p.evaluate((q) => (window.__quay = q), sea.quay);
+  const sold = await playUntil(() => (window.woodrail.economy.shipLoads > 0 ? { loads: window.woodrail.economy.shipLoads, coins: window.woodrail.progress().coins, t: window.woodrail.simSeconds, atQuay: (() => { const b = window.woodrail.boats.group.children.find((c) => c.visible); return b ? Math.round(Math.hypot(b.position.x - window.__quay.x, b.position.z - window.__quay.z)) : null; })() } : null), null, 220);
   const price = await p.evaluate(async (id) => {
     const { CARGO } = await import("/src/economy/cargo.ts");
     const { boatPays } = await import("/src/game/harbours.ts");
@@ -789,6 +817,7 @@ if (sea) {
   }, sea.depot);
   const gained = sold ? sold.coins - coins0 : 0;
   check("a cargo ship ties up at the harbour as its launch's trip ends", !!sold && launchedAt !== null && sold.t - launchedAt <= price.soon + 5, JSON.stringify({ sold, launchedAt, price }));
+  check("…the goods come off the quay as the ship ties up there, not while it's still at sea", !!sold && sold.atQuay !== null && sold.atQuay < 40, JSON.stringify(sold));
   check("…and takes 24 of the 30 loads off the quay at a town's full price, the market filling (the payoff)", !!sold && sold.loads === 24 && price.taken.planks + price.taken.stone === 24 && gained === price.ship && gained > price.boat, JSON.stringify({ sold, coins0, gained, price }));
   if (Y) {
     await build("ferry", { iron: 20, planks: 16, tools: 4 });
@@ -797,6 +826,11 @@ if (sea) {
   }
   const goal = await playUntil(() => window.woodrail.goals().isDone("ship-abroad"), null, 10);
   check("…and Send a ship abroad is ticked", !!goal);
+  // The harbour's card says what the ship took and paid (before, only the coins' count said so).
+  await p.evaluate((id) => window.woodrail.interaction.openDepotCard(id), sea.depot);
+  const tookLine = await playUntil(() => document.querySelector(".depot-card:not([hidden]) .station-waiting")?.textContent ?? null, null, 10);
+  check("…the harbour's card says what the ship took and paid", !!sold && new RegExp(`took .*planks.* for ${sold.coins - coins0} coins`).test(tookLine ?? ""), JSON.stringify({ tookLine, gained: sold && sold.coins - coins0 }));
+  await shot("10b-harbour-card");
   await p.evaluate(() => window.woodrail.hud.hideCards());
   await p.waitForTimeout(1500);
   await shot("10-cargo-ship");
@@ -877,6 +911,26 @@ if (sea) {
         const coins1 = await p.evaluate(() => window.woodrail.progress().coins);
         // (Where the slip stands: the drop snapped it to the lattice.)
         const slipMid = { x: slip.pose.x + Math.cos(slip.pose.heading) * 60, y: 12, z: slip.pose.z + Math.sin(slip.pose.heading) * 60 };
+        // (Its trip's phases, as each second of play leaves them, and where the train's copy stands on the ferry each
+        // frame while it rolls aboard: from before the slip's tap: it goes aboard as soon as its route has the slip.)
+        await p.evaluate((slipId) => {
+          const w = window.woodrail;
+          window.__ferryLog = { phases: [], deck: [] };
+          const tick = w.ferries.tick.bind(w.ferries);
+          w.ferries.tick = (...a) => {
+            const out = tick(...a);
+            const t = w.ferries.tripAt(slipId);
+            if (t && window.__ferryLog.phases.at(-1) !== t.phase) window.__ferryLog.phases.push(t.phase);
+            return out;
+          };
+          const frame = () => {
+            const t = w.ferries.tripAt(slipId);
+            const deck = w.ferriesView.shown.get(slipId)?.deck;
+            if (t?.phase === "in" && deck && window.__ferryLog.deck.length < 200) window.__ferryLog.deck.push(Math.round(deck.position.x));
+            if (!t || t.phase === "in" || window.__ferryLog.phases.length === 0) requestAnimationFrame(frame);
+          };
+          requestAnimationFrame(frame);
+        }, slip.depot);
         await look(slipMid, 1300);
         await tapWorld(slipMid);
         if (process.env.WATER_DEBUG) await shot("debug-slip-tap");
@@ -890,6 +944,10 @@ if (sea) {
         const aboard2 = await p.evaluate((id) => window.woodrail.trainView.carObject(id)?.visible === false, train.engine);
         const plankPrice = await p.evaluate(async () => (await import("/src/game/towns.ts")).PRICES.planks);
         check("aboard the ferry: its planks sold abroad at a town's full price, the train off the line", !!aboard && aboard.coins - coins1 === 6 * plankPrice && aboard2, JSON.stringify({ aboard, aboard2, coins1 }));
+        // It rolls aboard (its copy sliding from the slip's end onto the deck, the ferry tied up), then sails.
+        await p.waitForFunction(() => window.__ferryLog.phases.includes("out"), null, { timeout: 60000 }).catch(() => {});
+        const rolled = await p.evaluate(() => window.__ferryLog);
+        check("…rolling aboard first, its train's copy drawn sliding from the slip onto the deck, then sailing", rolled.phases[0] === "in" && rolled.phases[1] === "out" && rolled.deck.some((x) => x < -5) && rolled.deck.some((x, k) => k > 0 && x > rolled.deck[k - 1]), JSON.stringify(rolled))
         await p.waitForTimeout(6000);
         await shot("11-ferry-out");
         const back = await playUntil(

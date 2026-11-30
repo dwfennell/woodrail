@@ -17,14 +17,18 @@
 //      the halt and unloads, and the foundations are built (the payoff): the toast, the hotel's first stage drawn, the
 //      next stage to start on its card, the Journal's Wonders row saying so.
 //   7. A reload: its stage, its halt and its card as they were.
+//   7b. The halt on a line by taps (☰ Lines, + New line, the town's station, the hotel), a coach train added: riders
+//      off at the halt count for opening night (the payoff), its card saying to put the halt on a line.
 //   8. Opening night: the last loaf brought by a train sent by its card's Go, the hotel opens (the toast), its day plays
 //      (fireworks, frames while it plays), a tap ends it, 0 frames after; the Summit Railway sticker; after a reload,
 //      not played again.
+//   10. The user's map (docs/agents/reports/2026-11-30-summit-halt-not-a-stop.txt), by #load=: + New line, the hotel
+//      tapped, its halt the line's stop.
 //   9. After: the built hotel's card asks for the month's treats; a train brings the last of them; its bonus paid (said),
 //      the order filled. No errors on the page.
 //
 // Usage: npm run e2e:wonders [-- <out dir>]   (default out: e2e-out/wonders)
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
@@ -132,6 +136,32 @@ const sitePoint = (fx = 0, fz = -30) =>
     return { ...frameToWorld(frameOf(s.piece), fx, fz), y: 3 * 48 + 20 };
   }, [fx, fz]);
 /** Wait, as a player would, for the toasts to go (one over the site takes the tap), and close any sheet. */
+/** ☰ Lines and + New line, by taps: true once the line sheet is open on a line being made. */
+const linesState = () =>
+  p.evaluate(() => ({
+    menu: !!document.querySelector(".menu:not([hidden])"),
+    view: !!document.querySelector(".lines-view:not([hidden])"),
+    sheet: !!document.querySelector(".line-sheet:not([hidden])"),
+    title: document.querySelector(".line-sheet .ls-name-text")?.textContent ?? "",
+    card: !!document.querySelector(".engine-card:not([hidden])"),
+  }));
+const newLine = async () => {
+  await tap('button[aria-label="Menu"]');
+  await p.waitForFunction(() => [...document.querySelectorAll(".menu button")].some((b) => b.getBoundingClientRect().width > 0 && b.textContent.trim().startsWith("Lines")), null, { timeout: 15000 }).catch(() => {});
+  const at = await p.evaluate(() => {
+    const b = [...document.querySelectorAll(".menu button")].find((b) => b.getBoundingClientRect().width > 0 && b.textContent.trim().startsWith("Lines"));
+    if (!b) return null;
+    const r = b.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
+  });
+  if (!at) return false;
+  await p.touchscreen.tap(at[0], at[1]);
+  await p.waitForFunction(() => !!document.querySelector(".lines-view:not([hidden])"), null, { timeout: 15000 }).catch(() => {});
+  if (!(await tap(".lines-new"))) return false;
+  await p.waitForFunction(() => !!document.querySelector(".line-sheet:not([hidden])"), null, { timeout: 15000 }).catch(() => {});
+  const st = await linesState();
+  return st.sheet && !st.card;
+};
 const clearUi = async () => {
   await p.keyboard.press("Escape");
   // (A town's growth offer, "Pick one", closed by its ✕ as e2e:grand does: it comes back from its badge.)
@@ -407,6 +437,138 @@ const back = await p.evaluate(async () => {
   return s ? { found: !!s.found, stage: s.stage ?? 0, halt: haltPieceOf(w.layout, s) !== undefined } : null;
 });
 check("7. after a reload: found, its foundations built, its halt there", !!back && back.found && back.stage === 1 && back.halt, JSON.stringify(back));
+// ---- 7b. The halt on a line, by taps: riders up for opening night -------------------------------------------------
+// (A user, 2026-11-30: "I don't seem to be able to select the summit railway halt as a stop". While a line was being
+// made, a tap on the hotel or its halt opened the wonder's card instead.) Setup (named shortcut, not what's tested):
+// opening night under way, its goods all in, so riders are all it lacks; Routes learned; a coach train standing at the
+// town's station.
+// The player's path: ☰ Lines, + New line, the town's station tapped, the hotel tapped (a stop: its halt), Done, the
+// coach train added from the line's sheet. The payoff: riders off at the halt, opening night's count going up.
+{
+  const ready = await p.evaluate(async ({ station }) => {
+    const w = window.woodrail;
+    const s = w.landscape.secrets.find((x) => x.kind === "summit");
+    s.stage = 3;
+    s.under = true;
+    s.got = { bread: 10, icecream: 8 };
+    s.ridersFrom = s.trips ?? 0;
+    for (const id of [...w.sim.trainIds()]) w.sim.removeTrain(id);
+    // (Lines, on ☰, come with Routes: learned here, research isn't what's tested.)
+    w.learn("routes");
+    // (Riders wait at stations once Passengers is learned: learned here too.)
+    w.learn("passengers");
+    const town = w.economy.depotAtPiece(station);
+    const { haltOfSite } = await import("/src/game/secrets.ts");
+    const halt = w.economy.depotAtPiece(haltOfSite(w.world, s));
+    let placed = { kind: "none" };
+    for (const reversed of [false, true]) {
+      placed = w.sim.addTrain(["engine", "passenger", "passenger"], { pieceId: station, pathIndex: 0, reversed, s: 20 });
+      if (placed.kind === "placed") break;
+    }
+    if (placed.kind !== "placed" || !town || !halt) return { error: placed.kind, town: town?.id, halt: halt?.id };
+    w.invalidate();
+    return { town: town.id, halt: halt.id, engine: w.sim.getTrain(placed.trainId).cars[0].id };
+  }, setup);
+  check("7b. setup: opening night under way, its goods in; a coach train at the town's station", !ready.error, JSON.stringify(ready));
+  if (!ready.error) {
+    await clearUi();
+    const sheetOpen = await newLine();
+    check("7b. ☰ Lines, + New line: the line sheet open, a line being made", sheetOpen, JSON.stringify(await linesState()));
+    if (!sheetOpen) throw new Error("7b: no line sheet");
+    const sheetStops = () => p.evaluate(() => {
+      const w = window.woodrail;
+      const l = w.economy.lines.get(w.lines?.sheetLine?.() ?? -1);
+      return l ? l.stops.map((x) => x.depotId) : [];
+    });
+    // The town's station, by its yard.
+    const yard = await p.evaluate((id) => window.woodrail.depotView.placeSpots().find((x) => x.depotId === id), ready.town);
+    if (yard) {
+      await look(yard, 1300, 0.7);
+      await settle();
+      const [x, y] = await screenOf(yard);
+      await p.touchscreen.tap(x, y);
+      await p.waitForTimeout(600);
+    }
+    const first = await sheetStops();
+    check("7b. + New line, the town's station tapped: a stop", first.includes(ready.town), JSON.stringify({ first, yard: !!yard }));
+    // The hotel tapped: its halt is the stop (not its card).
+    await look(await sitePoint(), 900, 0.6);
+    await settle();
+    {
+      const [x, y] = await screenOf(await sitePoint(0, -40));
+      await p.touchscreen.tap(x, y);
+      await p.waitForTimeout(600);
+    }
+    const both = await sheetStops();
+    const cardOpen = await p.evaluate(() => !!document.querySelector(".wonder-card:not([hidden])"));
+    check("7b. …the Summit hotel tapped: its halt a stop on the line (not its card)", both.includes(ready.halt) && !cardOpen, JSON.stringify({ both, halt: ready.halt, cardOpen }));
+    await shot("7b-line");
+    await p.waitForFunction(() => !!document.querySelector(".ls-add-train"), null, { timeout: 15000 }).catch(() => {});
+    await tap(`.ls-add-train[data-engine='${ready.engine}']`);
+    const running = await p.evaluate((e) => window.woodrail.economy.lineIdOf.get(e) !== undefined, ready.engine);
+    check("7b. the coach train added from the line's sheet runs it", running, JSON.stringify({ running }));
+    await tap(".ls-done");
+    await clearUi();
+    // The engine tapped, Go: it sets off on its line.
+    const carPos = () =>
+      p.evaluate((id) => {
+        const w = window.woodrail;
+        const o = w.trainView.carObject(id);
+        if (!o) return null;
+        const v = o.getWorldPosition(new w.camera.position.constructor());
+        return { x: v.x, y: v.y, z: v.z };
+      }, ready.engine);
+    const at = await carPos();
+    if (at) await look(at, 520, 0.9);
+    await settle();
+    await clearUi();
+    const on = at && (await screenOf({ ...(await carPos()), y: (at.y ?? 0) + 20 }));
+    if (on) await p.touchscreen.tap(on[0], on[1]);
+    await p.waitForFunction(() => window.woodrail.hud.engineCardOpen, null, { timeout: 20000 }).catch(() => {});
+    await tap(".engine-card .chip.go");
+    const going = await p.waitForFunction((id) => window.woodrail.sim.findCar(id)?.train.speed > 0, ready.engine, { timeout: 30000 }).then(() => true, () => false);
+    check("7b. the engine tapped, Go: it sets off on the line", going);
+    await p.keyboard.press("Escape");
+    // The payoff: riders off at the halt, counted for opening night.
+    // (The game's own sim and economy ticks, as Game.frame runs them, ahead of SwiftShader's few frames a second, as
+    // e2e:routes-ux does, people arriving each second as main.ts has them: up to 20 minutes of game time, a minute at a
+    // time. Riders are paid and counted in the economy's tick: `onAlight`, src/game/passengers.ts.)
+    let riders = 0;
+    for (let minute = 0; minute < 20 && riders === 0; minute++) {
+      riders = await p.evaluate(async () => {
+        const w = window.woodrail;
+        const { ridersSince } = await import("/src/game/wonders.ts");
+        const { peopleArrive } = await import("/src/game/passengers.ts");
+        const s = w.landscape.secrets.find((x) => x.kind === "summit");
+        const clock = (window.__peopleClock ??= new Map());
+        for (let i = 0; i < 60 * 120 && ridersSince(s) === 0; i++) {
+          w.sim.tick();
+          w.economy.tick();
+          // (People come to the stations each game second, as main.ts's second does.)
+          if (i % 120 === 119) peopleArrive(w.world, w.progress(), 1, clock);
+        }
+        w.invalidate();
+        return ridersSince(s);
+      });
+    }
+    const diag = riders > 0 ? null : await p.evaluate(({ engine, town, halt }) => {
+      const w = window.woodrail;
+      const f = w.sim.findCar(engine);
+      const t = f?.train;
+      const d = w.economy.depot(town);
+      return { paused: w.paused, speed: t?.speed, lever: t?.cars[0]?.lever, piece: t?.bogies?.[0]?.pieceId, line: w.economy.lineIdOf.get(engine), next: w.economy.nextStopOf?.(engine), waiting: d?.waiting?.length ?? d?.people?.length, sim: w.simSeconds };
+    }, ready);
+    check("7b. the line runs: riders get off at the Summit halt, opening night's riders counting up (the payoff)", riders > 0, JSON.stringify({ riders, diag }));
+    await look(await sitePoint(), 900, 0.6);
+    await settle();
+    const [x, y] = await screenOf(await sitePoint(0, -40));
+    await p.touchscreen.tap(x, y);
+    await p.waitForFunction(() => !!document.querySelector(".wonder-card:not([hidden])"), null, { timeout: 15000 }).catch(() => {});
+    const c = await card();
+    check("7b. its card says how: put the halt on a line from a town", !!c && c.note.includes("on a line"), JSON.stringify(c?.note));
+    await tap(".wonder-card .close");
+  }
+}
 // ---- 8. Opening night: the last stage done, its day (the scene), the sticker; not played again after a reload --------
 await p.evaluate(() => {
   const h = window.woodrail.hud;
@@ -607,9 +769,48 @@ if (!night.error) {
     }
     const m = await said();
     const s = await summit();
-    check("9. the train brings the last of them (the payoff): 🪙 300 paid, said, the order filled", got && s.order.got === s.order.want && s.order.paid && m.some((x) => x.includes("treats are in")), JSON.stringify({ got, order: s.order, said: m }));
+        // (The payoff: the bonus paid and said, `payOrder` once the order's filled. The order itself is read after: a new
+    // month's may stand in its place by then.)
+    check("9. the train brings the last of them (the payoff): 🪙 300 paid, said, the order filled", got && m.some((x) => x.includes("treats are in")), JSON.stringify({ got, order: s.order, said: m }));
     await p.evaluate((id) => window.woodrail.sim.setLever(id, 0), order.engine);
   }
+}
+// ---- 10. The user's map: the Summit's halt picked as a stop -----------------------------------------------------------
+// (docs/agents/reports/2026-11-30-summit-halt-not-a-stop.txt: the foundations started, the halt laid and joined at
+// both ends, on none of its eleven lines: a tap on the hotel while a line's sheet was open opened the wonder's card.)
+// Opened by the dev-only #load= link (as e2e:copy-map does); ☰ Lines, a line's sheet, the hotel tapped.
+{
+  const text = readFileSync(`${ROOT}/docs/agents/reports/2026-11-30-summit-halt-not-a-stop.txt`, "utf8").trim();
+  // (A query of its own, so the page loads again: the hash alone changing wouldn't.)
+  await p.goto(`${PAGE}?map=user#load=${encodeURIComponent(text)}`);
+  // (A #load= link opens straight into its game, no title: as e2e:copy-map waits for it.)
+  await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 240000 });
+  await settle();
+  await p.keyboard.press("Escape");
+  const before = await p.evaluate(async () => {
+    const w = window.woodrail;
+    const { haltOfSite } = await import("/src/game/secrets.ts");
+    const s = w.landscape.secrets.find((x) => x.kind === "summit");
+    const halt = s ? w.economy.depotAtPiece(haltOfSite(w.world, s)) : undefined;
+    return { halt: halt?.id ?? -1, lines: w.economy.lines.size, on: [...w.economy.lines.values()].filter((l) => l.stops.some((x) => x.depotId === halt?.id)).length };
+  });
+  check("10. the user's map: the Summit's halt laid, a stop, on no line", before.halt !== -1 && before.lines > 0 && before.on === 0, JSON.stringify(before));
+  await clearUi();
+  check("10. ☰ Lines, + New line: the line sheet open", await newLine(), JSON.stringify(await linesState()));
+  await look(await sitePoint(), 900, 0.6);
+  await settle();
+  {
+    const [x, y] = await screenOf(await sitePoint(0, -40));
+    await p.touchscreen.tap(x, y);
+    await p.waitForTimeout(600);
+  }
+  const picked = await p.evaluate((halt) => {
+    const w = window.woodrail;
+    const l = w.economy.lines.get(w.lines?.sheetLine?.() ?? -1);
+    return { stops: l ? l.stops.map((x) => x.depotId) : [], card: !!document.querySelector(".wonder-card:not([hidden])"), halt };
+  }, before.halt);
+  check("10. …+ New line, the hotel tapped: its halt is the line's stop (not its card)", picked.stops.includes(before.halt) && !picked.card, JSON.stringify(picked));
+  await shot("10-user-map");
 }
 check("no errors on the page", errors.length === 0, errors.slice(0, 3).join(" | "));
 

@@ -15,6 +15,8 @@ import { GRAND_STAYS, type SiteMove } from "./grand";
 import { nextCoarse, nextFine } from "./headings";
 import { CROSSING_DROP_REACH, GRAB_MIN_PX, GRAB_PIECE_MM, objectMiddle, TOUCH_LIFT_PX, townSlots, turned, type Mode } from "./interaction-types";
 import { LEVER_PROPS, leversWorked, pointsWay } from "./lineside";
+import { LIGHTHOUSE_ASSET, lighthouseWords } from "./harbours";
+import { placeName } from "./route-stops";
 import { powerOf, RADIO_MAST, WIND_TURBINE } from "./power";
 import { RADIO_RIDERS, townOfMast } from "./radio";
 import { callHome, calledLine, trainsInReach } from "./telegraph";
@@ -429,6 +431,8 @@ export class PropHand {
       const on = powerOf(g.world).refresh(g.world).mastsOn.has(p.id);
       detail = !town ? "Not in a town: stand it nearer one" : on ? `⚡ ${town.name} hears about the trains: ${RADIO_RIDERS}× the riders` : `No spark of power: ${town.name} doesn't hear it`;
     }
+    // (A lighthouse says which harbour's boats it brings twice as often, or that it's near none.)
+    if (p.asset === LIGHTHOUSE_ASSET && !this.host.propsEditable()) detail = lighthouseWords(g.world, p.x, p.z, (id) => placeName(g.world, id));
     this.host.hud.showPieceCard(false, g.propLibrary.model(modelKey(p.asset, p.variant))?.name ?? "Model", false, true, false, detail);
     if (LEVER_PROPS.has(p.asset)) this.showLevers(id);
     this.host.hintDrag();
