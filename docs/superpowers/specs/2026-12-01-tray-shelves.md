@@ -159,3 +159,7 @@ name is cut (every name is two short lines at most); every tile is well over 44 
   dragged off each onto the map; the long press; 360×740 fit; desktop hover.
 - Suites that tap shelves by name, moved to the new names: kits-game, water, halt-names, post, research, yard-machines,
   roads (X1), grand (Stations, unchanged).
+
+Pictures (the tray, Game mode, everything learned unless said): `docs/agents/shots/tray-shelves-before-390*.jpg`,
+`tray-shelves-after-390*.jpg`, `-after-360-end`, `-after-new-game-390`, `-after-stations-390`, `-after-long-press-390`,
+`-after-desktop`.
