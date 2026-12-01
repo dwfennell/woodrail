@@ -994,7 +994,7 @@ await p.evaluate(async (engine) => {
   w.sim.setLever(engine, 0);
 }, back2.engine);
 
-// 7. The Cathedral: glass among its goods (the Glassworks on the Industries shelf once learned); finished, every town
+// 7. The Cathedral: glass among its goods (the Glassworks on the Mines & works shelf once learned); finished, every town
 //    needs a tenth fewer goods to grow.
 const t2 = await cityStar(2);
 await p.evaluate(() => window.woodrail.learn("glassworks"));

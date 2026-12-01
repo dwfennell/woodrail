@@ -1077,13 +1077,20 @@ export class Hud {
         // (Its name, for tests to find a shelf by: the row's order changes with favourites and research.)
         b.dataset.shelf = group.label;
         b.innerHTML = `<span class="icon">${picture(group.items[0])}</span><span class="label">${group.label}</span><span class="count">${group.items.length}</span>`;
-        b.title = `${group.label}: ${group.items.map((i) => i.label).join(", ")}`;
+        // What's on it: its line (what it's for) with its name, on a long press or hover; hover adds what's in it.
+        const contents = group.items.map((i) => i.label).join(", ");
+        b.title = group.hint ? `In it: ${contents}` : `${group.label}: ${contents}`;
+        if (group.hint) {
+          b.dataset.tipName = group.label;
+          b.dataset.tipDetail = group.hint;
+        }
+        const details = group.hint ? () => this.tips.showDetails(b) : undefined;
         // A tap opens the shelf; a drag up takes out its first item (the first thing a new player tries).
         const first = group.items[0];
         const pick = first.kind === "tool" ? undefined : (move: PointerEvent) => this.handlers.trayPointerDown(first, move);
         b.addEventListener("pointerdown", (e) => {
           e.preventDefault();
-          this.trayPress(e, scroller, { pick, tap: () => showItems(groups, group) });
+          this.trayPress(e, scroller, { pick, tap: () => showItems(groups, group), details });
         });
         scroller.appendChild(b);
       }

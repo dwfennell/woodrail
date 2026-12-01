@@ -1,6 +1,6 @@
 // End-to-end water transport (docs/superpowers/specs/2026-11-04-water-transport.md), Game mode on a 390×844 phone
 // with touch, headless:
-//  1. river: River barges learned; two river landings dragged from the Industries tab's Water shelf onto the river's
+//  1. river: River barges learned; two river landings dragged from the Industries tab's Sea & air shelf onto the river's
 //     bank by a finger (a refusal first, dropped on dry land); logs on the first landing's jetty; its card's
 //     "+ New barge" tapped (coins paid, the barge loads the logs, planning starts with this landing stop 1); the second
 //     landing tapped (stop 2), Done; the boat sails by game time and drops the logs at the second landing (the payoff),
@@ -9,11 +9,11 @@
 //     and Only drop, the paint aboard (crates on the deck, the card saying so) and dropped at the second landing (the
 //     payoff); empty, the card says "Empty: barges carry any goods". New stops are Drop and pick up, as a line's.
 //  2. ship: the coast bought; Harbours and Cargo ships learned; a harbour by the sea (put down as the workshop would),
-//     a lighthouse dragged from the Water shelf beside it (its card says so); a shipyard dragged onto the shore builds a
+//     a lighthouse dragged from the Sea & air shelf beside it (its card says so); a shipyard dragged onto the shore builds a
 //     cargo ship (its toast says it's off to the harbour, to call for goods), which slides off its ways and sails over
 //     the sea straight to the harbour: that's the harbour's visit, no wait; the shipyard's card says so too; 30 loads
 //     on the quay, and the ship takes 24 and pays a town's full price (the payoff), "Send a ship abroad" ticked.
-//  3. ferry: Train ferry learned; a ferry slip dragged from the Water shelf onto the shore, track behind it, a train
+//  3. ferry: Train ferry learned; a ferry slip dragged from the Sea & air shelf onto the shore, track behind it, a train
 //     with planks put on its line; its route planned by taps (the engine, Plan a route, the slip, Done): it goes
 //     aboard (its planks sold at full price, the train hidden, the ferry sailing), and comes back with goods from abroad.
 //
@@ -288,9 +288,9 @@ check("a straight run of river with room for two landings", !!river.a, JSON.stri
 // (WATER_SKIP_RIVER=1: on to the sea, for working on its groups.)
 if (river.a && !process.env.WATER_SKIP_RIVER) {
   const { a, b: bb, c: cc } = river;
-  // The Water shelf.
-  const shelfOk = await openShelf("Industries", "Water");
-  check("the Industries tab has a Water shelf once River barges is learned", shelfOk);
+  // The Sea & air shelf.
+  const shelfOk = await openShelf("Industries", "Sea & air");
+  check("the Industries tab has a Sea & air shelf once River barges is learned", shelfOk);
   const keys = await p.evaluate(() => [...document.querySelectorAll(".scroller .tray-item[data-key]")].map((e) => e.dataset.key));
   check("…with the river landing on it", keys.includes("piece:kit-landing"), JSON.stringify(keys));
   await shot("1-water-shelf");
@@ -302,11 +302,11 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
   if (process.env.WATER_DEBUG) console.log("after dry drop", JSON.stringify(await pieceIds("kit-landing")), await p.evaluate(() => JSON.stringify([window.woodrail.progress().owned.get("piece:kit-landing"), window.woodrail.layout.pieceIds().length])));
   check("a landing dropped on dry land is refused", refused, await toast());
   // On the bank, turned so its jetty faces the water (the tray's ↻ Turn, half way round): placed.
-  await openShelf("Industries", "Water");
+  await openShelf("Industries", "Sea & air");
   await turnTray(Number(process.env.WATER_TURNS ?? 4));
   await look(a.mid, 1500);
   await dragOut("piece:kit-landing", a.mid);
-  await openShelf("Industries", "Water");
+  await openShelf("Industries", "Sea & air");
   await look(bb.mid, 1500);
   await dragOut("piece:kit-landing", bb.mid);
   const landings = await p.evaluate(() => {
@@ -334,12 +334,12 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
     const kind = await p.evaluate(() => document.querySelector(".depot-card:not(.boat-card):not([hidden]) .depot-kind")?.textContent ?? null);
     check("a tap on the landing opens its card, under its place's name, River landing under it", /^[A-Z].* landing$/.test(card ?? "") && kind === "River landing", JSON.stringify({ card, kind }));
     await shot("2-landing-card");
-    // A boatyard from the Water shelf onto the bank (the tray still turned to face the water).
+    // A boatyard from the Sea & air shelf onto the bank (the tray still turned to face the water).
     // (Refused, a player moves it a little nearer the water and tries again: the yard's grab point is its model's
     // middle, out from its line.)
     for (const dz of [0, 24, 48, -24]) {
       if ((await pieceIds("kit-boatyard")).length > 0) break;
-      await openShelf("Industries", "Water");
+      await openShelf("Industries", "Sea & air");
       // (Turned to face the water: the tray's next piece faces half way round to start with.)
       const want = (((Math.round((cc.heading - Math.PI) / (Math.PI / 4)) % 8) + 8) % 8);
       await turnTray((want - trayTurns + 8) % 8);
@@ -352,7 +352,7 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
       const id = [...w.layout.pieceIds()].find((i) => w.layout.getPiece(i).type === "kit-boatyard");
       return id === undefined ? null : { piece: id, depot: w.economy.depotAtPiece(id)?.id, role: w.economy.depotAtPiece(id)?.role, x: w.layout.getPiece(id).pose.x, z: w.layout.getPiece(id).pose.z, heading: w.layout.getPiece(id).pose.heading };
     });
-    check("a boatyard dragged from the Water shelf onto the bank", C?.role === "boatyard", JSON.stringify({ C, cc, toast: await toast() }));
+    check("a boatyard dragged from the Sea & air shelf onto the bank", C?.role === "boatyard", JSON.stringify({ C, cc, toast: await toast() }));
     if (!C) throw new Error("no boatyard");
     // Its card: build a tug and a barge.
     await look(quay(C), 1100);
@@ -681,14 +681,14 @@ const sea = await p.evaluate(async () => {
 });
 check("the coast bought and a harbour by the sea", !!sea, JSON.stringify(sea));
 if (sea) {
-  // The lighthouse, from the Water shelf onto the shore near the harbour.
+  // The lighthouse, from the Sea & air shelf onto the shore near the harbour.
   if (sea.light) {
-    await openShelf("Industries", "Water");
+    await openShelf("Industries", "Sea & air");
     await look(sea.light, 1300);
     await dragOut("prop:bldg-lighthouse", sea.light);
   }
   const lit = await p.evaluate(() => [...window.woodrail.world.props.all()].filter((x) => x.asset === "bldg-lighthouse").map((x) => ({ x: x.x, z: x.z })));
-  check("a lighthouse dragged from the Water shelf onto the shore", lit.length === 1, JSON.stringify({ lit, toast: await toast() }));
+  check("a lighthouse dragged from the Sea & air shelf onto the shore", lit.length === 1, JSON.stringify({ lit, toast: await toast() }));
   const card = await p.evaluate(async (id) => {
     const w = window.woodrail;
     const { lighthouseNear } = await import("/src/game/harbours.ts");
@@ -701,9 +701,9 @@ if (sea) {
     return e && !e.hidden && e.getBoundingClientRect().width > 0 ? e.textContent : null;
   });
   check("…its card, open as it's let go, names the harbour it brings boats to twice as often", /^Boats come twice as often to .+ harbour$/.test(lightCard ?? ""), String(lightCard));
-  // A shipyard from the Water shelf onto the shore: a cargo ship built there from goods brought by train, then a ferry.
+  // A shipyard from the Sea & air shelf onto the shore: a cargo ship built there from goods brought by train, then a ferry.
   if (sea.yard) {
-    await openShelf("Industries", "Water");
+    await openShelf("Industries", "Sea & air");
     const want = (((Math.round((sea.yard.heading - Math.PI) / (Math.PI / 4)) % 8) + 8) % 8);
     await turnTray((want - trayTurns + 8) % 8);
     await look(sea.yard.mid, 1600);
@@ -714,7 +714,7 @@ if (sea) {
     const id = [...w.layout.pieceIds()].find((i) => w.layout.getPiece(i).type === "kit-shipyard");
     return id === undefined ? null : { depot: w.economy.depotAtPiece(id)?.id, role: w.economy.depotAtPiece(id)?.role, pose: w.layout.getPiece(id).pose };
   });
-  check("a shipyard dragged from the Water shelf onto the shore", Y?.role === "shipyard", JSON.stringify({ Y, yard: sea.yard, toast: await toast() }));
+  check("a shipyard dragged from the Sea & air shelf onto the shore", Y?.role === "shipyard", JSON.stringify({ Y, yard: sea.yard, toast: await toast() }));
   let build = null;
   let launchedAt = null;
   let coins0 = null;
@@ -976,7 +976,7 @@ if (sea) {
   await shot("10-cargo-ship");
 
   // ——— 3. Ferry ———
-  // A ferry slip from the Water shelf onto the shore, turned to face the sea.
+  // A ferry slip from the Sea & air shelf onto the shore, turned to face the sea.
   const slipAt = await p.evaluate(async () => {
     const w = window.woodrail;
     const { slipWhy } = await import("/src/game/ferry.ts");
@@ -1004,7 +1004,7 @@ if (sea) {
   });
   check("a shore for a ferry slip", !!slipAt, JSON.stringify(slipAt));
   if (slipAt) {
-    await openShelf("Industries", "Water");
+    await openShelf("Industries", "Sea & air");
     // (The tray's next piece faces half way round: eighth turns to bring it to face the sea.)
     const want = (((Math.round((slipAt.heading - Math.PI) / (Math.PI / 4)) % 8) + 8) % 8);
     const turns = (want - trayTurns + 8) % 8;
@@ -1017,7 +1017,7 @@ if (sea) {
       const id = [...w.layout.pieceIds()].find((i) => w.layout.getPiece(i).type === "kit-ferry-slip");
       return id === undefined ? null : { piece: id, depot: w.economy.depotAtPiece(id)?.id, role: w.economy.depotAtPiece(id)?.role, pose: w.layout.getPiece(id).pose };
     });
-    check("a ferry slip dragged from the Water shelf onto the shore, its end at the sea", !!slip && slip.role === "slip", JSON.stringify({ slip, toast: await toast() }));
+    check("a ferry slip dragged from the Sea & air shelf onto the shore, its end at the sea", !!slip && slip.role === "slip", JSON.stringify({ slip, toast: await toast() }));
     if (slip) {
       // Setup: the line to it (as Draw would lay it) and a train on it with planks (as the tray would put one down).
       const train = await p.evaluate(async (slip) => {

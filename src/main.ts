@@ -136,7 +136,7 @@ import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
 import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
-import { GAME_KIT_GROUPS, INDUSTRY_GROUPS, ONE_WAY_SIGNAL_ITEM, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type LandTool, type TrayItem } from "./ui/tray-catalogue";
+import { GAME_INDUSTRY_TAB, INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, shelfOf, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type LandTool, type TrayItem } from "./ui/tray-catalogue";
 import { ROAD_COINS, ROAD_TECH, roadShortText, roadsOnMap, roadsPrice, roadsSpare } from "./game/road-box";
 import { LAND_MESSAGES, LandEditor, plotSlotOf, setHeights } from "./landscape/edit";
 import { LANDSCAPING, lowerPrice, lowerQuestion, lowerRefusal } from "./game/landscaping";
@@ -369,7 +369,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   audio.setMuted(muted);
   // Tray pictures: saved from an earlier visit to this build, or drawn now (and saved for next time). The industries'
   // wait for Game mode's models (`ensureGameModels`), so they're never drawn from stand-ins.
-  const industryItems = INDUSTRY_GROUPS.flatMap((g) => g.items);
+  const industryItems = INDUSTRY_ITEMS;
   const thumbnails = new Map(savedThumbnails ?? []);
   /** Draw the tray pictures not drawn yet among `items`; returns the keys drawn. */
   const subjectsOf = (items: readonly TrayItem[]): ThumbnailSubject[] =>
@@ -2491,8 +2491,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   const crafting = new Crafting(progress);
   crafting.setProgress(progress);
   const thingLabel = (id: ThingId) => ruleOf(id)?.label ?? id;
-  /** The kits and furniture on the Industries tab's railway shelves: the workshop's card lists them as "Railway". */
-  const RAILWAY_THINGS = new Set(GAME_KIT_GROUPS.flatMap((g) => g.items.flatMap((i) => (i.kind === "piece" || i.kind === "prop" ? [...thingsFor(i).keys()] : []))));
+  /** The workshop's card lists what it makes under the tray's names: Track, Trains, then the Industries tab's shelves. */
+  const shelfOfThing = new Map(GAME_INDUSTRY_TAB.flatMap((g) => g.items.flatMap((i) => (i.kind === "piece" || i.kind === "prop" ? [...thingsFor(i).keys()].map((id) => [id, g.label] as const) : []))));
 
   /**
    * Game mode: can this tray item come out (known, and enough of it in the toy box)? Says why not if not. What's
@@ -3699,7 +3699,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function findOnTray(key: string): void {
     hud.hideCards();
     interaction.clearSelection();
-    hud.openTray("industries", "Industries");
+    hud.openTray("industries", shelfOf(key));
     hud.pointAtTile(key);
   }
 
@@ -4604,7 +4604,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const rows: MakeRow[] = [];
     // (What the workshops hold: a price's stone already there isn't said to be needed.)
     const stock = workshopStock(game.world);
-    const SHELVES = ["Track", "Trains", "Industries", "Railway"];
+    const SHELVES = ["Track", "Trains", ...GAME_INDUSTRY_TAB.map((g) => g.label)];
     for (const tid of Object.keys(THING_RULES) as ThingId[]) {
       if (!progress.knows(tid) || isFree(tid) || isGift(tid)) continue;
       const rule = ruleOf(tid)!;
@@ -4614,7 +4614,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         cost: costText(rule),
         have: progress.available(game.world, tid),
         queued: progress.orders.filter((o) => o === tid).length,
-        shelf: tid.startsWith("car:") ? "Trains" : tid.includes("depot-") ? "Industries" : RAILWAY_THINGS.has(tid) ? "Railway" : "Track",
+        shelf: tid.startsWith("car:") ? "Trains" : (shelfOfThing.get(tid) ?? "Track"),
         // A second engine before Signals: said, not barred (on a line of its own it runs fine).
         // (A harbour's stone: where it goes, "Needs 10🪨 at the workshop".)
         note: makeNote(progress, tid) ?? owedText(rule.cost, stock),

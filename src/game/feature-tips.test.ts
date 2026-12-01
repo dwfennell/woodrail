@@ -60,7 +60,7 @@ describe("feature tips: light onboarding for the systems after the core goals", 
     const tips = new TipTracker();
     tips.update(w, learned("jam"));
     expect(tips.current()?.id).toBe("jam");
-    expect(tips.current()!.guide(w, learned("jam"))).toMatchObject({ tab: "industries", shelf: "Industries" });
+    expect(tips.current()!.guide(w, learned("jam"))).toMatchObject({ tab: "industries", shelf: "Farms & food" });
     put(w, "depot-jam", 3000, -3000);
     tips.update(w, learned("jam"));
     expect(tips.isDone("jam")).toBe(true);

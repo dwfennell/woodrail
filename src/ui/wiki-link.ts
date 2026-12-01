@@ -3,13 +3,13 @@
  * Each page's path is the wiki's own (`src/wiki/data.ts`'s slugs: `wiki.test.ts` checks every one here is a page).
  */
 import { TECHS } from "../game/tech";
-import { INDUSTRY_GROUPS } from "./tray-catalogue";
+import { INDUSTRY_ITEMS } from "./tray-catalogue";
 
 export const WIKI_URL = "https://dwfennell.github.io/woodrail/wiki/";
 
 const slug = (id: string): string => id.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
-const INDUSTRY_TYPES: ReadonlySet<string> = new Set(INDUSTRY_GROUPS.flatMap((g) => g.items).flatMap((i) => (i.kind === "piece" ? [i.type] : [])));
+const INDUSTRY_TYPES: ReadonlySet<string> = new Set(INDUSTRY_ITEMS.flatMap((i) => (i.kind === "piece" ? [i.type] : [])));
 const ROWS: ReadonlySet<string> = new Set(TECHS.map((t) => t.id));
 
 /** An industry's wiki page by its piece type (`depot-sawmill`), or null (a town, a station: no page). */

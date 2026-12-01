@@ -274,7 +274,7 @@ try {
   // 1. The first halt off the tray onto the open ground.
   await P.look(setup.spot.x + 108, setup.spot.z, 900);
   const was = await p.evaluate(() => [...window.woodrail.layout.pieceIds()]);
-  const item = await P.trayItem("Industries", "Halts", "piece:kit-country-halt");
+  const item = await P.trayItem("Industries", "Stations", "piece:kit-country-halt");
   check("1. the country halt is on the tray (Industries, Halts)", !!item);
   const dropAt = await P.screen(setup.spot.x + 108, 0, setup.spot.z);
   if (item) await P.drag(item, dropAt);
@@ -373,7 +373,7 @@ try {
   check("3. a straight of the line near the middle between the towns", !!mid && mid.d < 300, JSON.stringify(mid));
   await P.look(mid.x, mid.z, 900);
   const was3 = await p.evaluate(() => [...window.woodrail.layout.pieceIds()]);
-  const item3 = await P.trayItem("Industries", "Halts", "piece:kit-country-halt");
+  const item3 = await P.trayItem("Industries", "Stations", "piece:kit-country-halt");
   if (item3) await P.drag(item3, await P.screen(mid.x, 0, mid.z));
   await P.settle();
   const second = await p.evaluate((was) => [...window.woodrail.layout.pieceIds()].find((id) => !was.includes(id) && window.woodrail.layout.getPiece(id).type === "kit-country-halt") ?? null, was3);
