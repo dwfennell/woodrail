@@ -212,7 +212,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .tray-item .icon svg { width: 76%; height: 76%; }
 .tray-item .icon img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 2px rgba(80, 50, 20, 0.22)); pointer-events: none; }
 /* Labels wrap to two lines at most within their item (long catalogue names), cut short with an ellipsis after that. */
-.tray-item .label { font-size: 12px; font-weight: 800; color: var(--wood-ink); line-height: 1.12; max-width: calc(100% - 6px); text-align: center; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.tray-item .label { position: relative; z-index: 1; font-size: 12px; font-weight: 800; color: var(--wood-ink); line-height: 1.12; max-width: calc(100% - 6px); text-align: center; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: normal; word-break: normal; hyphens: manual; }
 /* Lines break between words only (no "Warehous/e", no "Grandparen/t"): a label too long for its tile (a long word, or
    more than two lines) is set smaller instead, with room for a third line (the HUD marks it when the tray is drawn).
    9.5 px is as small as it goes on a phone: a name too long even then has a shorter one for the tray (`trayLabel`). */
