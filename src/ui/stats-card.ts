@@ -24,7 +24,7 @@ const COUNTS = "Either way, Woodrail counts how many games start, which goals ar
 const MAPS = "Can we also have a copy of your railway now and then? It shows us what people build. No names, nothing that says who you are.";
 
 /**
- * "Help improve Woodrail": asks once (after the first goal) whether to share play stats under a random id, and from the
+ * "Help improve Woodrail": asks once (after the first goods are delivered) whether to share play stats under a random id, and from the
  * menu shows the answer and lets it be changed, and plain counts (no id) turned off or on (see stats/stats.ts).
  */
 export class StatsCard {

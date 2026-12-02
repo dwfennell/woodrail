@@ -161,6 +161,7 @@ import { installFocusRing } from "./ui/focus-ring";
 import { CloudCard, keepCodeText } from "./ui/cloud-card";
 import { titleOffers, type TitleOffer } from "./persist/cloud-known";
 import { Snapshots } from "./stats/snapshots";
+import { askAfterGoals, SANDBOX_ASK_MS } from "./stats/stats";
 import { gpuOnlyEnabled } from "./render/gpu-only";
 import "./style.css";
 import { bootStarted } from "./boot-guard";
@@ -1576,9 +1577,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (mode === "game") slots.noteOpen({ addMs: ms, played: Date.now() });
     if (minutes > 0) stats.record({ e: "end", mode, minutes });
   }
-  /** Asked once (see `askStats`); in Sandbox, which has no goals, after a while of play. */
+  /** Asked once (see `askStats`): in Game mode once the first goods are delivered; in Sandbox after a while of play. */
   let statsAskTimer = 0;
-  const SANDBOX_ASK_MS = 10 * 60_000;
 
   // Save train positions periodically and when the page is hidden.
   setInterval(save, 5000);
@@ -2302,8 +2302,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
           stats.record({ e: "goal", id: g.id, n: goals.doneCount });
           snapshots.goal(g.id, goalDone, goals.doneCount);
         }
-        // The first goal ticked: a moment later (after its toast), the one-time "Help improve" question.
-        if (stats.shouldAsk) statsAskTimer = window.setTimeout(askStats, 3600);
+        // The first goods delivered: a moment later (after its toast), the one-time "Help improve" question.
+        if (stats.shouldAsk && askAfterGoals((id) => goals.isDone(id))) statsAskTimer = window.setTimeout(askStats, 3600);
         const titles = fresh.map(goalTickTitle);
         const tick = goalsDoneText(titles, TOAST_TITLES);
         if (growth && joins(growth, game.simSeconds, performance.now(), GROWTH_JOIN_S)) {
