@@ -95,6 +95,7 @@ export const SUITES = {
   radio: { script: "e2e:radio", minutes: 6 },
   secrets: { script: "e2e:secrets", minutes: 6 },
   wonders: { script: "e2e:wonders", minutes: 6 },
+  sky: { script: "e2e:sky", minutes: 30 },
   crane: { script: "e2e:crane", minutes: 4 },
   tunnels: { script: "e2e:tunnels", minutes: 6 },
   rack: { script: "e2e:rack", minutes: 3 },
@@ -417,6 +418,7 @@ export const RULES = [
   [["src/game/time-scale.ts", "src/game/game.ts", "src/ui/hud.ts", "src/main.ts"], ["clockmaker"]],
   // Secrets on the map: placed with the land, found by laying track to them, their halts, cards, trips and stickers.
   [["src/landscape/secrets.ts", "src/catalogue/secret-frame.ts", "src/catalogue/assets/secrets.ts", "src/catalogue/build-parts.ts", "src/game/secrets.ts", "src/ui/secret-card.ts", "src/ui/secret-controls.ts", "src/render/secrets-view.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/stickers.ts", "src/landscape/clearance.ts", "src/track/kits.ts", "src/persist/landscape-data.ts", "src/main.ts", "src/game/interaction.ts"], ["secrets", "wonders"]],
+  [["src/render/sky-check.ts", "src/render/train-view.ts", "src/render/train-models.ts", "src/render/stage.ts", "src/game/camera-director.ts", "src/render/far-detail.ts", "src/render/dressing/tiles.ts", "src/render/dressing/hill-cuts.ts", "tools/e2e/sky.mjs"], ["sky"]],
   [["src/game/wonders.ts", "src/ui/wonder-card.ts", "src/ui/goals-panel.ts", "src/game/town-life.ts", "src/game/goals.ts", "src/economy/economy.ts", "src/style.css"], ["wonders"]],
   // The radio mast (the user's pick: a powered mast brings a town more riders).
   [["src/game/radio.ts", "src/game/power.ts", "src/game/passengers.ts", "src/main.ts", "src/game/interaction.ts"], ["radio"]],

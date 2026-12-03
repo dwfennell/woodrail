@@ -59,6 +59,7 @@ import { createPost, type Post } from "../render/post";
 import { ResolutionGovernor } from "../render/resolution";
 import { detectQuality, type QualitySettings } from "../render/quality";
 import { createStage, type Stage } from "../render/stage";
+import { skyIntruders, type SkyIntruder } from "../render/sky-check";
 import { MetroLineView } from "../render/metro-line-view";
 import { shadowRadiusForView, shouldRefit } from "../render/shadow-fit";
 import { arrowScaleFor, onPiecesBuilt, piecesWanted, TrackView } from "../render/track-view";
@@ -1261,6 +1262,11 @@ export class Game {
 
   /** Frames drawn since start (for tests and measuring: an idle game should add none). */
   framesDrawn = 0;
+
+  /** What's drawn up in the sky, or deep under the ground, over a sliver of the screen (for checks: `skyIntruders`). */
+  skyIntruders(): SkyIntruder[] {
+    return skyIntruders(this.scene, this.camera);
+  }
   /** Those waiting for the scene to be still: how many ticks in a row each still wants, and how many it's seen. */
   private settling: { ticks: number; still: number; done: () => void }[] = [];
 

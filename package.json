@@ -94,6 +94,7 @@
     "e2e:water": "node scripts/e2e/lib/run.mjs tools/e2e/water.mjs",
     "e2e:seaport": "node scripts/e2e/lib/run.mjs tools/e2e/seaport.mjs",
     "e2e:wonders": "node scripts/e2e/lib/run.mjs tools/e2e/wonders.mjs",
+    "e2e:sky": "node scripts/e2e/lib/run.mjs tools/e2e/sky.mjs",
     "e2e:focus-ring": "node scripts/e2e/lib/run.mjs tools/e2e/focus-ring.mjs",
     "e2e:hopper-load": "node scripts/e2e/lib/run.mjs tools/e2e/hopper-load.mjs",
     "e2e:locked": "node scripts/e2e/lib/run.mjs tools/e2e/locked-tiles.mjs",
