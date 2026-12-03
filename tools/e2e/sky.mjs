@@ -73,6 +73,9 @@ const view = (p) =>
 
 /** Frames drawn while the page is left alone for `ms`. */
 const idleFrames = async (p, ms = 3000) => {
+  // (After the view's own settling, and a moment for a card's last layout frame: then nothing should be drawn.)
+  await settle(p);
+  await p.waitForTimeout(1000);
   const f0 = await p.evaluate(() => window.woodrail.framesDrawn);
   await p.waitForTimeout(ms);
   return (await p.evaluate(() => window.woodrail.framesDrawn)) - f0;
@@ -87,9 +90,10 @@ async function zoomOut(p, touch) {
   let last = -1;
   for (let k = 0; k < 40; k++) {
     if (touch) {
-      // (Two fingers from 240 px apart to 60 px, about the middle of the map above the tray.)
+      // (Two fingers from 240 px apart to 60 px, high on the map: clear of a card, which on a phone stands over the
+      // middle of the screen.)
       const cx = vp.width / 2;
-      const cy = vp.height * 0.4;
+      const cy = vp.height * 0.2;
       const at = (gap) => [
         { x: cx - gap / 2, y: cy, id: 1 },
         { x: cx + gap / 2, y: cy, id: 2 },
