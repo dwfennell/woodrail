@@ -9,8 +9,10 @@
 //      them (the first that fits somewhere near the start, by the game's own placement and site rules) is dragged
 //      off the shelf onto the map, and is there. Back goes back to the shelves.
 //   5. Show me's way in: a guide opening a shelf by name (the Grand Central toast's "Industries tab, Stations").
+//   6. Every tile's name and picture inside it (the name clear of the tile's bottom ledge, no line cut off; the picture
+//      in its slot above the name, whole): the Industries, Track and Trains tabs, top level and every shelf.
 // Then 360×740 (the row still scrolls cleanly, tiles still 44 px or more) and desktop (hover says the shelf's line and
-// what's in it).
+// what's in it), each with step 6's fit across the three tabs.
 //
 // Starts its own dev server (5392, or the next free port). Chromium: $CHROMIUM_PATH, else /opt/pw-browsers/chromium.
 import { existsSync, mkdirSync } from "node:fs";
@@ -117,7 +119,69 @@ async function open(view) {
       w.hud.refreshTrayBadges();
       w.hud.trayLearned();
     });
-  return { p, ctx, tap, drag, centre, tapEl, shelfTile, shelves, shot, settle, frames, learnAll, cdp };
+  /** The tray tab named `name` tapped, found by its id (its word shows as a picture on a narrow phone). */
+  const tab = (name) => tapEl(`.tabs [data-tab="${name.toLowerCase()}"]`);
+  return { p, ctx, tap, drag, centre, tapEl, tab, shelfTile, shelves, shot, settle, frames, learnAll, cdp };
+}
+
+/**
+ * Every tile shown in the tray's row (shelves, items, Back), and whether its name and picture lie inside it: the name's
+ * box within the tile and clear of its 4 px bottom ledge, none of its lines cut off; the picture within its own slot
+ * above the name, drawn whole (object-fit: contain, never stretched), and not shrunk to a speck. Returns the misfits.
+ */
+const misfits = (p) =>
+  p.evaluate(() => {
+    const out = [];
+    const LEDGE = 4;
+    for (const t of document.querySelectorAll(".tray .scroller .tray-item")) {
+      const r = t.getBoundingClientRect();
+      if (r.width === 0) continue;
+      const name = t.dataset.shelf ?? t.dataset.key ?? t.querySelector(".label")?.textContent ?? "?";
+      const label = t.querySelector(".label");
+      if (label) {
+        const l = label.getBoundingClientRect();
+        const why = [];
+        if (l.top < r.top - 0.5 || l.left < r.left - 0.5 || l.right > r.right + 0.5) why.push("name outside the tile");
+        if (l.bottom > r.bottom - LEDGE + 0.5) why.push(`name on the ledge or below (${Math.round(r.bottom - l.bottom)} px clear)`);
+        if (label.scrollHeight > label.clientHeight + 2) why.push("name's lines cut off");
+        if (why.length) out.push({ name, why, tile: [r.top, r.bottom], label: [l.top, l.bottom] });
+      }
+      const img = t.querySelector(".icon img");
+      const slot = t.querySelector(".icon")?.getBoundingClientRect();
+      if (img && slot) {
+        const i = img.getBoundingClientRect();
+        const why = [];
+        if (i.top < slot.top - 0.5 || i.bottom > slot.bottom + 0.5 || i.left < slot.left - 0.5 || i.right > slot.right + 0.5) why.push("picture outside its slot");
+        if (label && i.bottom > label.getBoundingClientRect().top + 0.5) why.push("picture under the name");
+        if (getComputedStyle(img).objectFit !== "contain") why.push("picture may stretch");
+        if (Math.min(i.width, i.height) < 30) why.push(`picture a speck (${Math.round(i.width)}×${Math.round(i.height)})`);
+        if (why.length) out.push({ name, why, img: [i.top, i.bottom], slot: [slot.top, slot.bottom] });
+      }
+    }
+    return out;
+  });
+
+/**
+ * Names and pictures inside their tiles across a tab: its top level (shelves and favourites), then each shelf opened by
+ * a tap. One check per tab, naming what doesn't fit.
+ */
+async function fitTab(P, tabName, tag) {
+  await P.tab(tabName);
+  if (await P.centre(".scroller .tray-back")) await P.tapEl(".scroller .tray-back");
+  await P.frames();
+  const bad = [...(await misfits(P.p)).map((m) => ({ at: "top", ...m }))];
+  let n = (await P.p.evaluate(() => document.querySelectorAll(".tray .scroller .tray-item").length)) || 0;
+  for (const name of await P.shelves()) {
+    await P.tab(tabName);
+    if (await P.centre(".scroller .tray-back")) await P.tapEl(".scroller .tray-back");
+    await P.tapEl(P.shelfTile(name));
+    await P.frames();
+    // (Item pictures come as they're drawn: a moment for this shelf's.)
+    await sleep(300);
+    n += await P.p.evaluate(() => document.querySelectorAll(".tray .scroller .tray-item").length);
+    bad.push(...(await misfits(P.p)).map((m) => ({ at: name, ...m })));
+  }
+  check(`${tag}: ${tabName} tab, every shelf's and item's name and picture inside its tile (${n} tiles)`, n > 0 && bad.length === 0, JSON.stringify(bad.slice(0, 6)));
 }
 
 // ---- the phone, 390×844 ----------------------------------------------------------------------------------------
@@ -265,6 +329,11 @@ async function open(view) {
   await sleep(400);
   const onStations = await p.evaluate(() => document.querySelector(".tray")?.dataset.shelf);
   check("5. a guide opening \"Industries tab, Stations\" lands on the Stations shelf", onStations === "Stations", String(onStations));
+
+  // 6. Names and pictures inside their tiles (QA 2026-12-03: two-line shelf names ran off the tile's foot on a phone).
+  for (const tab of ["Industries", "Track", "Trains"]) await fitTab(P, tab, "6. 390");
+  await P.tab("Industries");
+  await P.shot("6-fit-390");
   await P.ctx.close();
 }
 
@@ -289,6 +358,7 @@ async function open(view) {
   // The last shelf, scrolled to and tapped: open.
   await P.tapEl(P.shelfTile("Scenery"));
   check("360: the last shelf, scrolled to, opens with a tap", (await p.evaluate(() => document.querySelector(".tray")?.dataset.shelf)) === "Scenery");
+  for (const tab of ["Industries", "Track", "Trains"]) await fitTab(P, tab, "360");
   await P.ctx.close();
 }
 
@@ -308,6 +378,8 @@ async function open(view) {
   });
   check("desktop: hover on a shelf says its line and what's in it", tip?.name === "Signal boxes" && /points and signals/.test(tip?.detail ?? "") && /Signal box, Lever frame, Telegraph pole/.test(tip?.use ?? ""), JSON.stringify(tip));
   await P.shot("7-desktop-hover");
+  await p.mouse.move(5, 5);
+  for (const tab of ["Industries", "Track", "Trains"]) await fitTab(P, tab, "desktop");
   await P.ctx.close();
 }
 
