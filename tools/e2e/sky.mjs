@@ -73,6 +73,9 @@ const view = (p) =>
 
 /** Frames drawn while the page is left alone for `ms`. */
 const idleFrames = async (p, ms = 3000) => {
+  // (After the view's own settling, and a moment for a card's last layout frame: then nothing should be drawn.)
+  await settle(p);
+  await p.waitForTimeout(1000);
   const f0 = await p.evaluate(() => window.woodrail.framesDrawn);
   await p.waitForTimeout(ms);
   return (await p.evaluate(() => window.woodrail.framesDrawn)) - f0;
