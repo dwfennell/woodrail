@@ -13,8 +13,9 @@
 // `holdFarView`); and once still, no frames are drawn. (The cause, found: a selected train's shells lost their parts'
 // place and scale, `shellMatrix` in src/render/train-view.ts, and stood metres across over the zoomed-out view.) Pictures: docs/agents/shots/sky-*.jpg (SHOTS=1 writes them).
 //
-// Maps: without the summit (two-platform-conveyor), with it planned on the land for sale (the view's room widened to
-// it: research-empty-2), found on the land (summit-halt-not-a-stop), and the user's own.
+// Maps: without the summit (a new Sandbox, which has no secrets: every Game map has one, an older save's planned as it
+// loads), an older Game map (two-platform-conveyor, its summit planned on load), with it planned on the land for sale
+// (the view's room widened to it: research-empty-2), found on the land (summit-halt-not-a-stop), and the user's own.
 //
 // Usage: npm run e2e:sky [-- <out dir>]   (default out: e2e-out/sky; E2E_ONLY=<case,…> for some of them)
 // Starts its own dev server (on 5491, or the next free port).
@@ -29,7 +30,9 @@ const SHOTS = process.env.SHOTS ? `${ROOT}/docs/agents/shots` : OUT;
 mkdirSync(OUT, { recursive: true });
 const ONLY = process.env.E2E_ONLY?.split(",");
 const CASES = [
-  { name: "no-summit", map: "2026-11-29-two-platform-conveyor.txt", size: "wide" },
+  // (Every Game map has its summit: an older save's is planned as it loads. Sandbox has none: a new one, no trains.)
+  { name: "no-summit", sandbox: true, size: "wide" },
+  { name: "older-map", map: "2026-11-29-two-platform-conveyor.txt", size: "wide" },
   { name: "summit-for-sale", map: "2026-11-30-research-empty-2.txt", size: "wide" },
   { name: "summit-found", map: "2026-11-30-summit-halt-not-a-stop.txt", size: "phone" },
   { name: "user", map: "2026-12-01-sky-shapes-zoomed-out.txt", size: "phone" },
@@ -125,9 +128,16 @@ try {
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errors.push(`${c.name}: ${e.message}`));
     await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-    const text = readFileSync(`${ROOT}/docs/agents/reports/${c.map}`, "utf8").trim();
-    await p.goto(`${PAGE}?map=${c.name}#load=${encodeURIComponent(text)}`);
-    await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 240000 });
+    if (c.sandbox) {
+      await p.goto(`${PAGE}?map=${c.name}`);
+      await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
+      await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-sandbox button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
+    } else {
+      const text = readFileSync(`${ROOT}/docs/agents/reports/${c.map}`, "utf8").trim();
+      await p.goto(`${PAGE}?map=${c.name}#load=${encodeURIComponent(text)}`);
+    }
+    const mode = c.sandbox ? "sandbox" : "game";
+    await p.waitForFunction((mode) => window.woodrail?.mode?.() === mode && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), mode, { timeout: 240000 });
     await settle(p);
     await p.keyboard.press("Escape");
     const summit = await p.evaluate(async () => {
@@ -154,7 +164,8 @@ try {
       w.director.glideTo(v.clone().setY(0), 900, { duration: 0.2, inRoom: true });
       return { id, merged: !!o.getObjectByName("paint")?.userData.shellParts };
     });
-    if (engine) {
+    if (c.sandbox) check(`${c.name}: a new Sandbox, no summit and no trains (no card to open)`, !summit && !engine, JSON.stringify({ summit, engine }));
+    else if (engine) {
       await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 60000 }).catch(() => {});
       // (Harness shortcut, not what's tested: the world held still while it's tapped, so the engine stays where it's
       // seen on a slow headless frame. The pause button does the same.)
