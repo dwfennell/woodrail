@@ -494,7 +494,9 @@ check("7. after a reload: found, its foundations built, its halt there", !!back 
     }
     const first = await sheetStops();
     check("7b. + New line, the town's station tapped: a stop", first.includes(ready.town), JSON.stringify({ first, yard: !!yard }));
-    // The hotel tapped: its halt is the stop (not its card).
+    // The hotel tapped: its halt is the stop (not its card). (The sheet's own framing of the station first: it's asked
+    // for on a frame, and a loaded machine's late frame glided the view back off the hotel, so the tap missed: CI.)
+    await settle();
     await look(await sitePoint(), 900, 0.6);
     await settle();
     {
