@@ -544,9 +544,36 @@ suite.add("model-train", async () => {
     }, e0.carId);
   /** Pick the train up (selected by a click first) and drag it `dir` along the track by `px`, letting go there. */
   const pickUpAndDrag = async (dir, px) => {
-    const at = await engineAt();
-    await p.mouse.click(at[0], at[1]);
+    const at0 = await engineAt();
+    await p.mouse.click(at0[0], at0[1]);
     await frames(p);
+    // (The click opens the engine's card, docked at the right, often over the train: once the card settles, after a
+    // pause a loaded machine stretches, the view glides to keep the train clear of it (Interaction.keepClearOfCard).
+    // Pressed where the train was before that, the press found bare ground and dropped the selection: "lifted: idle".
+    // So: till the train is clear of the open card (as the nudge leaves it) and the view is still, then pressed where
+    // it is now, as a player would.)
+    await p.waitForFunction(
+      (id) => {
+        const w = window.woodrail;
+        if (w.director.busy) return false;
+        const card = w.hud.openCardRect();
+        // (No nudge with no card, or the view following a train.)
+        if (!card || w.following !== -1) return true;
+        const t = w.sim.findCar(id)?.train;
+        if (!t) return true;
+        const v = w.trainView.carObject(id)?.getWorldPosition(new w.camera.position.constructor());
+        if (!v) return true;
+        v.project(w.camera);
+        const r = w.canvas.getBoundingClientRect();
+        const x = r.left + ((v.x + 1) / 2) * r.width;
+        const y = r.top + ((1 - v.y) / 2) * r.height;
+        const pad = 28;
+        return x < card.left - pad || x > card.right + pad || y < card.top - pad || y > card.bottom + pad;
+      },
+      e0.carId,
+      { timeout: 60000 },
+    );
+    const at = await engineAt();
     await p.mouse.move(at[0], at[1]);
     await p.mouse.down();
     await new Promise((r) => setTimeout(r, 450));
