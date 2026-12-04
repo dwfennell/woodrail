@@ -988,8 +988,10 @@ await p.evaluate(() => {
   w.hud.setCoins(pr.coins);
 });
 await tap(".tabs button", "Trains");
-for (const [name, id] of [["Sugar beet", "sugar"], ["Jam kitchen", "jam"], ["Chocolate factory", "chocolate"], ["Dye works", "paint"], ["Toy workshop", "toys"]]) {
-  const r = await researchByTaps(name, id);
+// (The Toy workshop asks for furniture and paint too since the tech tree audit of 2026-12-04, a third fewer at the
+// University: 6 planks, 6 furniture, 4 paint.)
+for (const [name, id, goods] of [["Sugar beet", "sugar"], ["Jam kitchen", "jam"], ["Chocolate factory", "chocolate"], ["Dye works", "paint"], ["Toy workshop", "toys", { planks: 6, furniture: 6, paint: 4 }]]) {
+  const r = await researchByTaps(name, id, goods);
   check(`${name}: researched by taps and learned`, r.first?.name === name && (await p.evaluate((id) => window.woodrail.progress().learned.has(id), id)), JSON.stringify(r));
 }
 await board(true);
@@ -1058,13 +1060,15 @@ await tap(".tray-item.tray-group", "Signal boxes");
 const lineside = await trayLocked();
 check("the signal box and the telegraph pole are on the Signal boxes shelf, unlocked", lineside["prop:bldg-signal-box"] === false && lineside["prop:mech-telegraph-pole"] === false, JSON.stringify(lineside));
 await shot("24-lineside-telegraph");
-for (const [name, id] of [
-  ["Mines II", "mines2"],
-  ["Foundry II", "foundry2"],
-  ["Joinery", "joinery"],
+// (Mines II asks for coal and Foundry II for iron since the tech tree audit of 2026-12-04: a third fewer at the
+// University.)
+for (const [name, id, goods] of [
+  ["Mines II", "mines2", { planks: 4, coal: 14 }],
+  ["Foundry II", "foundry2", { planks: 4, iron: 8 }],
+  ["Joinery", "joinery", 14],
 ]) {
   await quiet();
-  const r = await researchByTaps(name, id, 14);
+  const r = await researchByTaps(name, id, goods);
   const learned = await p.evaluate((id) => window.woodrail.progress().learned.has(id), id);
   check(`${name}: researched by taps and learned`, r.first?.name === name && learned, JSON.stringify(r));
 }
