@@ -94,6 +94,8 @@ const TIMED_GAP_MM = Number(((globalThis as { process?: { env: Record<string, st
  * (HEAD_PASS=0: off).
  */
 export const HEAD_PASS = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HEAD_PASS !== "0" };
+/** …for any other train, not only one in a dead end (HEAD_PASS_ANY=1, measuring). */
+const HEAD_PASS_ANY = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HEAD_PASS_ANY === "1";
 /** `headOnAhead`: another's way runs on through the stop its hold ends at (NEXT_LEG=0: not). */
 export const NEXT_LEG = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).NEXT_LEG !== "0" };
 /** How long a train waits at a dead end of its own for another heading into the one it turns in (`deadEndBy`). */
@@ -2264,7 +2266,7 @@ export class Dispatcher {
       const oWay = wayOf(o, o.at, NEXT_LEG.on && oEnd !== o.at && o.arrivals.includes(oEnd) ? 2 : 1);
       // (This one already on its way: not refused here. Unless the other has a road round where it stands (a passing
       // loop's other road: `HEAD_PASS`): they haven't met, and it waits there while the other passes.)
-      if ([...here].some((p) => oWay.has(p)) && !(HEAD_PASS.on && this.wayRound(o, o.at, standing(m, oWay)))) continue;
+      if ([...here].some((p) => oWay.has(p)) && !(HEAD_PASS.on && (HEAD_PASS_ANY || this.inDeadEnd(o)) && this.wayRound(o, o.at, standing(m, oWay)))) continue;
       // (Onto its way, the other way over a piece: its front onto it by another end than ours.)
       let against = false;
       for (const [p, en] of fresh) {
@@ -2586,6 +2588,15 @@ export class Dispatcher {
   }
 
   /** The train a held train waits for to clear a single line (its card), or −1. */
+  /** Does `o` stand on a single line that's a dead end (coming out of it, or to turn there)? */
+  private inDeadEnd(o: DTrain): boolean {
+    const seg = this.singleOf();
+    return o.pos[o.at].some((p) => {
+      const s = seg.get(p);
+      return s !== undefined && s >= 0 && this.deadEnd(s);
+    });
+  }
+
   /** `DETOUR_KNOT`: it and the train it waits on each stand held where they are, waiting on the other. */
   private knotted(engine: number, h: Hold): boolean {
     if (h.waitsOn < 0 || h.end !== h.t.at) return false;
