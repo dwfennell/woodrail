@@ -12,7 +12,7 @@ import { fitToRect, frameAlong, frameDistance, type ViewRoom } from "./game/came
 import { viewRoom } from "./ui/view-room";
 import { Game, type GameWorld } from "./game/game";
 import { Interaction } from "./game/interaction";
-import { buildStarterWorld, createWorld, depotName, freshGameWorld, landForSale, newMapSeed, plotsForSale, syncMapDepots } from "./game/world";
+import { buildStarterWorld, createWorld, freshGameWorld, landForSale, newMapSeed, plotsForSale, syncMapDepots } from "./game/world";
 import { describeLand, ruinCard, ruinInWay, ruinNear, siteBlueprint } from "./game/map-sites";
 import { clearPayment, clearRuinEdit, gamePayment, nearestRuin, knowsRole, restoredText, restoreRuin, RUIN_NO_WAY, ruinName, trackCanReach, type RestoreOptions } from "./game/restore";
 import { connectedPairs, mapSettingsOf, PLOT_DEPTH, PLOT_WIDTH, type PlotCoord } from "./landscape";
@@ -46,17 +46,16 @@ import { cardView, deliveredAll, deliveredSoFar, describeThings, firstLoadsNews,
 import { atSchool, landmarkOf, schoolTakesFor, schoolHowTo, landmarksAt, placedSchools, researchSpeed, schoolGrade, schoolGradesKey } from "./game/landmarks";
 import { GrowthSheet, sheetTitle } from "./ui/growth-sheet";
 import { inUse, Progress } from "./game/progress";
-import { costOf, craftNow, craftShort, Crafting, keepsForOrder, lacking, madeText, makeNote, orderPlanks, owedText, shopOwes, shopOwing, shopSpare, takeFromWorkshops, uncraft, workshops, workshopStock, yardKeeps } from "./game/crafting";
+import { costOf, craftNow, craftShort, Crafting, keepsForOrder, lacking, madeText, makeNote, shopOwes, shopOwing, shopSpare, uncraft, workshops, workshopStock, yardKeeps } from "./game/crafting";
 import { pieceStock as supplyOf, pieceUnlearned as unlearnedOf } from "./game/supply";
 import { swapRefusal, SWAP_WHY } from "./game/swap-engine";
-import { costText, isFree, isGift, LOOK_TECH, pieceThing, ruleOf, THING_RULES, thingsFor, type ThingId, type ThingItem } from "./game/things";
+import { costText, isFree, isGift, LOOK_TECH, pieceThing, ruleOf, thingsFor, type ThingId, type ThingItem } from "./game/things";
 import { HALT_KITS, HALT_REACH, haltTown, haltWhy, isSightStop, METRO_KIT, syncIndustries, INDUSTRY_ROLE } from "./game/world";
 import { digWhy, metroDraw, settleDigging, squaresDugUnder } from "./game/metro";
 import { HaltReachView } from "./render/halt-reach-view";
 import { WhistleCalls, WhistlePosts } from "./game/lineside";
-import { amountText, plantedCells, rateFor, resourceAt, schoolOf, SITE_RULES, siteWhy, updateRates, yardMiddle } from "./game/industries";
-import { fieldPrice, fieldSpot, plantField } from "./game/fields";
-import { schoolYardHtml, WorkshopPanel, type KeepRow, type MakeRow } from "./ui/workshop-panel";
+import { plantedCells, schoolOf, siteWhy, updateRates, yardMiddle } from "./game/industries";
+import { WorkshopPanel, type KeepRow } from "./ui/workshop-panel";
 import { lostStopName, lostStopWords, placeName, routeStops } from "./game/route-stops";
 import { TipTracker, tipFor, type TipContext, type TipGuide } from "./game/feature-tips";
 import { bestInsert, railwaysOf, stopApart, createLine, deleteLine, editLine, editLineById, insertStop, isRingLine, keepAt, joinLine, legStop, LINE_COLOURS, LINE_NAME_MAX, lineOf, MAX_VIAS, moveStop, nextColour, recolourLine, renameLine, inTheWayOf, restoreLines, reverseLine, reverseStops, sameLines, snapshotLines, takeOffLine, trainsOn, turnTrains } from "./game/lines";
@@ -73,14 +72,14 @@ import { givesBlockText, STORE_NO_ROUTE, WAGON_SAME_DONE, storeBlockText, storeS
 import { keptText } from "./game/workshop-text";
 import { planIcons } from "./game/route-plan-text";
 import { LIFT_TIP, liftHeldMessage, liftTipSeen, markLiftTipSeen, TooLongNotice, TOO_LONG_MESSAGE } from "./game/lift-notice";
-import { capAt, isStore as isStoreRole, MAX_SHEDS, RECIPES, SHED_CAP, storeModeOf, type DepotState, type RouteStopDef } from "./economy";
+import { capAt, isStore as isStoreRole, RECIPES, storeModeOf, type DepotState, type RouteStopDef } from "./economy";
 import type { Stuck } from "./economy/stalls";
 import type { BlueprintBoardHandlers, Station } from "./ui/blueprint-board";
 import { needCount, needMet, seenOf, TECHS, techOf, unlocksOf } from "./game/tech";
 import { attachResearch, costOf as costOfResearch, dequeue, detachResearch, wants as researchWants, queuePlace, setSpeed, startNow, toggleQueue, simElapsed, type StudyClock, tick as researchTick } from "./game/research";
 import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pillKey, pillResearch, pillView, removedText, researchCard, schoolCard, schoolCardKey, showMePick, unlockHow, unlocksWords } from "./game/research-text";
 import { TelegraphWires } from "./render/telegraph-wires";
-import { depotMachineLines, machineNote } from "./game/yard-machine-words";
+import { machineNote } from "./game/yard-machine-words";
 import { applyCranes, boostOf, Counters, machinesFor, upgradeKey } from "./game/upgrades";
 import { BIG_TOP, bigTopSpot, CIRCUS_FARE, circusTick } from "./game/circus";
 import { FAIR_FARE, FAIR_PROPS, fairSpots, fairsCounting, fairTick, holdFair } from "./game/fairs";
@@ -88,18 +87,15 @@ import { bringOut, grantOld, inShed, royalAt, royalEngine, ROYAL_SHED, shedPiece
 import { anyInWorks, GRADES, gradeOf, overhaulTick, overhaulView, startOverhaul } from "./game/overhauls";
 import { nextSpeed, slower, speedsOpen } from "./game/time-scale";
 import { attachEngines, detachEngines, tooHeavy } from "./game/engines";
-import { airportLines, Airports, airportsOf, planePose } from "./game/airports";
-import { Airships, mastLines, mastsOf, TOUR_HEIGHT, TOUR_RADIUS, tourSights } from "./game/airship";
+import { Airports, airportsOf, planePose } from "./game/airports";
+import { Airships, mastsOf, TOUR_HEIGHT, TOUR_RADIUS, tourSights } from "./game/airship";
 import type { MastAt } from "./render/airship-view";
 import { MAST } from "./render/depot-view";
 import { depotPoint as yardPoint } from "./game/harbours";
 import type { AirportAt } from "./render/planes-view";
-import { canPower, POWERED_RATE, powerOf } from "./game/power";
-import { sparkView } from "./game/spark-text";
-import { radioRiders, radioTowns } from "./game/radio";
-import { CARGO, CARGO_KINDS, CARRIES, COIN_ICON } from "./economy/cargo";
-import { BOAT_SAIL, BUY_LOT, buyPrice, goodsForSale, HarbourTrade, importCap, lighthouseNear, SHED_PRICE, shipCalls } from "./game/harbours";
-import { exportToggle, harbourGoods, loadPays, onQuayText, quayCounts } from "./ui/harbour-quay";
+import { POWERED_RATE, powerOf } from "./game/power";
+import { CARGO, CARRIES, COIN_ICON } from "./economy/cargo";
+import { BOAT_SAIL, HarbourTrade } from "./game/harbours";
 import { CRANE_TICKS, WAGON_CAPACITY } from "./economy/constants";
 import { BRANCHES, COLLEGE_SCHOOL_ID, describeNeed as describeNeedWords, needTag, RENAMED, SCHOOL_NEED, UNIVERSITY_SCHOOL_ID, type Need } from "./game/blueprints";
 import { attachPassengers, detachPassengers, peopleArrive, waitingCap } from "./game/passengers";
@@ -112,17 +108,18 @@ import { secretOfStop } from "./game/secrets";
 import { isSecretKit } from "./track";
 import { drawPlaceRows } from "./ui/places-row";
 import { buyTreat, placeRow, placeRowKey, startPlace, stopPlace } from "./game/place-row";
-import { centralWhy, countRider, earned, GRAND_LEVEL, grandRiders, grandRow, grandRowKey, type GrandId, type GrandTile } from "./game/grand";
+import { centralWhy, countRider, earned, GRAND_LEVEL, grandRow, grandRowKey, type GrandId, type GrandTile } from "./game/grand";
 import { WONDERS, wonderAt, wonderSite, wonderTapId, type WonderId } from "./game/wonders";
 import { WonderDay } from "./game/wonder-day";
 import { frameOf, frameToWorld } from "./landscape/secrets";
 import { defaultPick, drawGrandRow } from "./ui/grand-row";
 import { retireStyles } from "./props/storeys";
-import { aOrAn, describe as describeGoods, minus, total, type Bag } from "./economy/goods";
+import { aOrAn, describe as describeGoods, total, type Bag } from "./economy/goods";
 import { costTag, refundText, trayCostTag } from "./ui/cost-tag";
 import { GOODS_ICON, type CargoKind } from "./economy/cargo";
 import { noteContextLost, qualityFor, saveQualityOverride } from "./render/quality";
 import { ContextLostCard } from "./ui/context-lost";
+import { DepotCardsController } from "./game/depot-cards-controller";
 import { crashReportsOff, setCrashReportsOff } from "./feedback/crash";
 import { drawnKey, modelKey, type PropModel } from "./render/props/library";
 import { CLOCK_ASSETS } from "./render/clock-hands";
@@ -130,7 +127,7 @@ import { renderThumbnails, renderThumbnailsAsync, ThumbnailStudio, type Thumbnai
 import { loadCached, saveCached } from "./render/piece-cache";
 import { forgetTextureCache, texturesMade } from "./render/textures";
 import { onPiecesBuilt, TrackView } from "./render/track-view";
-import { connectorRef, createWorldConnector, getPieceDef, ignores, isLift, kitOf, pathLength, pieceOfRef, PIECE_TYPES, type Ignore, type Layout, type PieceTypeId, type Pose } from "./track";
+import { connectorRef, createWorldConnector, getPieceDef, ignores, isLift, kitOf, pathLength, PIECE_TYPES, type Layout, type PieceTypeId } from "./track";
 import { flipCursor, trainKey, type CarLook, type Cursor } from "./sim";
 import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
@@ -138,12 +135,11 @@ import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
 import { GAME_INDUSTRY_TAB, INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, shelfOf, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type LandTool, type TrayItem } from "./ui/tray-catalogue";
 import { ROAD_COINS, ROAD_TECH, roadShortText, roadsOnMap, roadsPrice, roadsSpare } from "./game/road-box";
-import { LAND_MESSAGES, LandEditor, plotSlotOf, setHeights } from "./landscape/edit";
+import { LAND_MESSAGES, plotSlotOf, setHeights } from "./landscape/edit";
 import { LANDSCAPING, lowerPrice, lowerQuestion, lowerRefusal } from "./game/landscaping";
-import { MAX_TRACKS, planTracks, TRACK_PRICES, TRACK_ROLES, TRACKS_TECH, tracksAfter, type TracksPlan } from "./game/depot-tracks";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { planUpgrade, STATION_UPGRADES, UPGRADE_NAMES, UPGRADE_UNDO_REFUSED, upgradeLand, type StationUpgrade } from "./game/station-upgrade";
-import { checkProp, propsInRect, TrackIndex } from "./props/placement";
+import { checkProp, TrackIndex } from "./props/placement";
 import { hintSeen, loadChainHints, loadMuted, loadTipsOn, markHintSeen, saveChainHints, saveMuted, saveTipsOn } from "./ui/prefs";
 import { SituationTracker, type Situation } from "./game/situation-tips";
 import { PAUSED, PausedTip } from "./game/paused-tip";
@@ -3217,57 +3213,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     hud.refreshTrayBadges();
     scheduleSave("progress");
   }, CRAFT_STEP * 1000);
-  // A farm yard's card (Game mode): its fields, how fast that makes it work, and a field to plant with coins.
-  let farmShown = "";
-  function showFarm(): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    const d = id === -1 ? undefined : game.economy.depot(id);
-    const piece = d && d.role === "farm" ? game.layout.getPiece(d.pieceId) : undefined;
-    if (!d || !piece) {
-      farmShown = "";
-      return;
-    }
-    const r = resourceAt(game.landscape, "farm", piece.pose)!;
-    const price = fieldPrice(progress.fieldsPlanted);
-    const key = `${id}:${r.count}:${price}:${progress.coins >= price}`;
-    if (key === farmShown) return;
-    farmShown = key;
-    const box = hud.depotExtra;
-    box.hidden = false;
-    box.innerHTML = "";
-    const line = document.createElement("div");
-    line.className = "farm-fields";
-    const speed = Math.round(rateFor(r.count, r.need) * 100);
-    // (In whole fields, as the player sees them: `amountText`. Short of full speed, how to get there.)
-    line.textContent = `Farm fields nearby: ${amountText(r.rule, r.count)} of ${amountText(r.rule, r.need)} (works at ${speed}% speed)${r.count < r.need ? ". Plant a field to work faster" : ""}`;
-    const plant = document.createElement("button");
-    plant.className = "chip text farm-plant";
-    plant.textContent = `Plant a field · ${costTag({}, price)}`;
-    plant.title = "A field of crops on open grass near this yard (trees there are felled)";
-    plant.disabled = progress.coins < price;
-    plant.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const p = game.layout.getPiece(d.pieceId);
-      if (!p || progress.coins < fieldPrice(progress.fieldsPlanted)) return;
-      const editor = new LandEditor(game.landscape, game.layout, { inRect: (x0, z0, x1, z1) => propsInRect(game.props, (a) => game.footprintOf(a), x0, z0, x1, z1) });
-      const cells = fieldSpot(game.landscape, editor, yardMiddle(p.pose), SITE_RULES.farm!.reach);
-      if (!cells) {
-        hud.toast("No open grass near this farm yard for a field");
-        return;
-      }
-      progress.coins -= fieldPrice(progress.fieldsPlanted);
-      progress.fieldsPlanted++;
-      game.editLand(plantField(game.landscape, cells));
-      industriesChanged();
-      hud.setCoins(progress.coins);
-      hud.toast("A field planted: more grain for the farm yard", true);
-      audio.chime();
-      showFarm();
-      scheduleSave();
-    });
-    box.append(line, plant);
-  }
-
   // Passengers (Game mode): people turn up at stations, coaches carry them, fares are paid, and the passenger line of
   // blueprints is learned as you carry more.
   const peopleClock = new Map<number, number>();
@@ -3947,88 +3892,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     scheduleSave();
   }
 
-  // A sawmill's card (Game mode): a hint at the faster-sawmills blueprint until it's learned.
-  let sawmillShown = "";
-  function showSawmill(): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    const d = id === -1 ? undefined : game.economy.depot(id);
-    const tech = techOf("sawmills2");
-    if (!d || d.role !== "sawmill" || !tech || progress.learned.has(tech.id)) {
-      if (sawmillShown !== "") hud.depotExtra.hidden = true;
-      sawmillShown = "";
-      return;
-    }
-    const unmet = tech.requires.filter((n) => !needMet(progress, n));
-    const text = unmet.length > 0 ? `Faster sawmills: ${tech.label}, after ${unmet.map(describeNeed).join(" and ")}` : `Faster: ${tech.label} (blueprint)`;
-    if (text === sawmillShown) return;
-    sawmillShown = text;
-    const box = hud.depotExtra;
-    box.hidden = false;
-    box.innerHTML = "";
-    const line = document.createElement("div");
-    line.className = "station-waiting";
-    line.textContent = text;
-    box.append(line);
-  }
-
-  /** The open mast card's lines, as drawn ("" for none). */
-  let mastShown = "";
-  /** A mast's card (Game mode): who's aboard, what there is to see, and the fare; or the tour in the air. */
-  function showMast(): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    const d = id === -1 ? undefined : game.economy.depot(id);
-    if (!d || d.role !== "mast") {
-      mastShown = "";
-      return;
-    }
-    // (The sights counted again only when the map or the trains change: a key, not a frame.)
-    const sk = `${d.id}|${game.layout.revision}|${game.sim.trainCount}`;
-    if (sk !== mastSightsKey) {
-      mastSightsKey = sk;
-      mastSights = sightsOf(d);
-    }
-    const lines = mastLines(d, airships.state(d.id), mastSights!);
-    const key = lines.join("\n");
-    if (key === mastShown && hud.depotExtra.childElementCount > 0) return;
-    mastShown = key;
-    const box = hud.depotExtra;
-    box.hidden = false;
-    box.innerHTML = "";
-    for (const text of lines) {
-      const line = document.createElement("div");
-      line.className = "station-waiting";
-      line.textContent = text;
-      box.append(line);
-    }
-  }
-  let mastSightsKey = "";
-  let mastSights: ReturnType<typeof tourSights> | null = null;
-
-  /** The open airport card's lines, as drawn ("" for none): its countdown ticks in place. */
-  let airportShown = "";
-  /** An airport's card (Game mode): its next plane, its lounge, its visitors. Drawn again only when its text changes. */
-  function showAirport(): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    const d = id === -1 ? undefined : game.economy.depot(id);
-    if (!d || d.role !== "airport") {
-      airportShown = "";
-      return;
-    }
-    const lines = airportLines(d, airports.nextIn(d.id));
-    const key = lines.join("\n");
-    if (key === airportShown && hud.depotExtra.childElementCount > 0) return;
-    airportShown = key;
-    const box = hud.depotExtra;
-    box.hidden = false;
-    box.innerHTML = "";
-    for (const text of lines) {
-      const line = document.createElement("div");
-      line.className = "station-waiting";
-      line.textContent = text;
-      box.append(line);
-    }
-  }
-
   /** The circus's second of play: its big top put up or taken down, and what's said (src/game/circus.ts). */
   function tickCircus(): void {
     // (The big top's model, fetched ahead of its first show: its footprint finds it room.)
@@ -4073,576 +3936,68 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
   }
 
-  // ---- depot tracks: an industry upgraded to 2, then 3 tracks, from its card (Sidings learned) ---------------------
-  // docs/superpowers/specs/2026-11-04-depot-tracks.md. Its row is its own element, put back if another row cleared it.
-  let tracksShown = "";
-  let tracksRow: HTMLElement | null = null;
-  const tracksCheck = (t: PieceTypeId, f: boolean, pose: Pose, y: number, ignore: Ignore) => interaction.placeWhyIgnoring(t, f, pose, y, ignore);
-  /**
-   * A further track not joined to the line yet, lit on the map while the card's open (its own ribbon, built when the
-   * card's key changes: nothing per frame), gone with the card.
-   */
-  let tracksView: RouteView | null = null;
-  let tracksLit = false;
-  function lightTracks(ids: readonly number[]): void {
-    if (ids.length === 0) {
-      if (tracksLit) {
-        tracksView?.clear();
-        if (tracksView) tracksView.group.userData.colours = [];
-        tracksLit = false;
-        game.redraw();
-      }
-      return;
-    }
-    if (!tracksView || tracksView.layoutOf !== game.layout) {
-      if (tracksView) {
-        game.scene.remove(tracksView.group);
-        tracksView.dispose();
-      }
-      tracksView = new RouteView(game.layout, game.mats);
-      tracksView.group.name = "depot-tracks-unjoined";
-      game.scene.add(tracksView.group);
-    }
-    const runs = ids.flatMap((pieceId) => {
-      const p = game.layout.getPiece(pieceId);
-      return p ? [{ pieceId, pathIndex: 0, s0: 0, s1: pathLength(getPieceDef(p.type, p.flipped).paths[0].geom) }] : [];
-    });
-    const ribbons: RibbonSpec[] = [{ runs, colour: "#c27a22" }];
-    tracksView.show(ribbons, []);
-    // (For the e2e: what's lit.)
-    tracksView.group.userData.colours = ribbons.map((r) => r.colour);
-    tracksLit = true;
-    game.redraw();
+  // ---- depot & industry cards (delegated to DepotCardsController) ------------------------------------------------
+  const depotCards = new DepotCardsController({
+    game,
+    hud,
+    audio,
+    interaction,
+    workshopPanel,
+    harbourTrade,
+    airports,
+    airships,
+    shelfOfThing,
+    editor: () => editor,
+    mode: () => mode,
+    progress: () => progress,
+    crafting: () => crafting,
+    yardSpare: () => yardSpare,
+    sightsOf,
+    keepRowsOf,
+    thingLabel,
+    costTag,
+    describeNeed,
+    industriesChanged,
+    scheduleSave,
+  });
+  function showFarm(): void {
+    depotCards.showFarm();
+  }
+  function showSawmill(): void {
+    depotCards.showSawmill();
+  }
+  function showMast(): void {
+    depotCards.showMast();
+  }
+  function showAirport(): void {
+    depotCards.showAirport();
   }
   function showTracks(): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    const d = id === -1 ? undefined : game.economy.liveDepot(id);
-    if (!d || !TRACK_ROLES.has(d.role) || !progress.learned.has(TRACKS_TECH)) {
-      tracksShown = "";
-      tracksRow = null;
-      lightTracks([]);
-      return;
-    }
-    const n = game.economy.trackCount(d.id);
-    const stock = workshopStock(game.world);
-    const key = `${id}|${n}|${game.layout.revision}|${game.landscape.grid.revision}|${stock.planks ?? 0}|${stock.stone ?? 0}`;
-    if (key === tracksShown && tracksRow?.isConnected) return;
-    tracksShown = key;
-    tracksRow?.remove();
-    const box = (tracksRow = document.createElement("div"));
-    box.className = "depot-tracks";
-    const title = document.createElement("div");
-    title.className = "station-waiting";
-    title.textContent = n === 1 ? "One track: a train waits on the line while another is loaded" : `${n} tracks: ${n} trains stand here, the crane serving each in turn`;
-    box.append(title);
-    // A track laid beside it and not joined yet: say so, and how, and light it (its pieces: the middle, and the ends
-    // laid with it).
-    const unjoined = game.economy.unjoinedTracks(d);
-    const roads = game.economy.roadsOf(d.id).map((r) => r.pieceId);
-    const ends = new Set(game.economy.tracksOf(d.id)?.ends ?? []);
-    const lit = unjoined.flatMap((road) => [road, ...[0, 1].map((i) => pieceOfRef(game.layout.joinedConnector(connectorRef(road, i)))).filter((id) => ends.has(id))]);
-    lightTracks(lit);
-    if (unjoined.length > 0) {
-      const join = document.createElement("div");
-      join.className = "station-waiting depot-tracks-join";
-      const second = unjoined.includes(roads[0]);
-      // (An older save's second track ran on past the yard's ends: the line's Splits go a straight further out.)
-      const runsOn = [...ends].length > 0;
-      join.textContent = second
-        ? runsOn
-          ? "Join the second track to the line (lit on the map) with points of your own: a Split on the line at each end of it, and trains load there too"
-          : "Join the second track to the line: drag a Split from the Switch shelf onto the line at each end of the yard (the track's lit on the map), and trains load there too. A train longer than the yard needs room: lay a straight or two on each end of the track first, and the Splits beyond them"
-        : "Join the third track (lit on the map): a Split at each end, its legs on the second and third tracks, with the line's Splits a straight further out to meet it";
-      box.append(join);
-    }
-    if (n < MAX_TRACKS) {
-      const price = TRACK_PRICES[(n + 1) as 2 | 3];
-      const plan = planTracks(game.world, d, tracksCheck);
-      const b = document.createElement("button");
-      b.className = "chip text depot-tracks-btn";
-      b.dataset.tracks = String(n + 1);
-      b.innerHTML = `⬆ ${n === 1 ? "Second" : "Third"} track · ${costTag(price, 0)}`;
-      b.title = "Lay another track beside it, for you to join to the line: its crane reaches over to load a train there too";
-      b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        addTrack(d);
-      });
-      box.append(b);
-      if (typeof plan === "string") {
-        b.disabled = true;
-        const why = document.createElement("div");
-        why.className = "station-waiting depot-tracks-why";
-        why.textContent = plan;
-        box.append(why);
-      }
-    }
-    hud.depotExtra.hidden = false;
-    hud.depotExtra.append(box);
+    depotCards.showTracks();
   }
-
-  // ---- load in place: a train standing on points as it loads (no spot at this depot clears them), said on the card ---
-  // docs/superpowers/specs/2026-11-16-load-in-place.md. A row of its own, put back if another row cleared it; written
-  // only when it changes (a look at the depot's trains each frame while its card is open).
-  let pointsShown = -1;
-  let pointsRow: HTMLElement | null = null;
   function showOnPoints(): void {
-    const id = interaction.openDepotId;
-    const on = id !== -1 && game.economy.pointsAt(id);
-    if (!on) {
-      pointsRow?.remove();
-      pointsRow = null;
-      pointsShown = -1;
-      return;
-    }
-    if (pointsShown === id && pointsRow?.isConnected) return;
-    pointsShown = id;
-    pointsRow?.remove();
-    const row = (pointsRow = document.createElement("div"));
-    row.className = "station-waiting depot-on-points";
-    row.textContent = "A train too long for this yard stands on the points as it loads: lay track between the yard and the points";
-    hud.depotExtra.hidden = false;
-    hud.depotExtra.append(row);
+    depotCards.showOnPoints();
   }
-
-  /** Put goods back on the first workshop's piles (an upgrade undone). */
-  function giveToWorkshops(bag: Partial<Record<CargoKind, number>>): void {
-    const shop = workshops(game.world)[0];
-    if (!shop) return;
-    for (const k of CARGO_KINDS) if (bag[k]) shop.piles[CARGO[k].index] += bag[k]!;
-  }
-
-  /**
-   * Give depot `d` one more track: laid beside its own (for the player to join to the line), its record and its price,
-   * all one undo step (undone, the goods go back to the workshop; redone, they're taken again if they're there).
-   */
-  function addTrack(d: DepotState): void {
-    const plan: TracksPlan | string = planTracks(game.world, d, tracksCheck);
-    if (typeof plan === "string") {
-      hud.toast(plan, false, 3600);
-      audio.refuse();
-      return;
-    }
-    const price = TRACK_PRICES[plan.tracks];
-    if (workshops(game.world).length === 0) {
-      hud.toast("Place your workshop (Industries tab): another track's planks come from there", false, 3600);
-      audio.refuse();
-      return;
-    }
-    if (!takeFromWorkshops(game.world, price)) {
-      hud.toast(`Another track needs ${costTag(price, 0)} at the workshop`, false, 3600);
-      audio.refuse();
-      return;
-    }
-    const before = game.economy.tracksOf(d.id);
-    const prev = { roads: before?.roads.map((r) => r.pieceId) ?? [], ends: [...(before?.ends ?? [])], ladder: [...(before?.ladder ?? [])] };
-    let paid = true;
-    const laid = editor.group(() => {
-      const ids = editor.replaceRun(plan.covers, plan.pieces);
-      if (ids.length !== plan.pieces.length) return;
-      const after = tracksAfter(plan, ids);
-      game.economy.setTracks(d, after.roads, after.ends, after.ladder);
-      editor.recordRoutes({
-        redo: () => {
-          game.economy.setTracks(d, after.roads, after.ends, after.ladder);
-          paid = takeFromWorkshops(game.world, price);
-        },
-        undo: () => {
-          game.economy.setTracks(d, prev.roads, prev.ends, prev.ladder);
-          if (paid) giveToWorkshops(price);
-          paid = false;
-        },
-      });
-    });
-    if (!laid || game.economy.trackCount(d.id) !== plan.tracks) {
-      giveToWorkshops(price);
-      hud.toast("Another track can't go there just now", false, 3600);
-      audio.refuse();
-      return;
-    }
-    industriesChanged();
-    if (game.depotView.syncTracks(game.economy, game.layout)) game.invalidate();
-    // (The group's step goes on the undo stack only once it's whole: the Undo button is told after.)
-    hud.setHistory(editor.canUndo, editor.canRedo);
-    hud.toast(`${placeName(game.world, d.id)} has ${plan.tracks} tracks now: join the new one to the line with points`, false, 3600);
-    audio.chime();
-    tracksShown = "";
-    scheduleSave();
-  }
-
-  /**
-   * A harbour's standing order (2026-11-30, "the import system is quite finnicky"): a row a good it can bring, − and +
-   * a lot at a time (44 px), what every boat brings and costs, and what the last one brought or why it didn't.
-   */
-  /** What a harbour card's rows show of its quay (spec 2026-11-30-seaport-control.md §1). */
-  interface HarbourQuay {
-    on: (k: CargoKind) => number;
-    kept: (k: CargoKind) => boolean;
-    pays: (k: CargoKind) => number;
-  }
-
-  /**
-   * A harbour's goods, one row each (`goods`): its name, what's on the quay, the price; import − count + for goods its
-   * boats sell (`forSale`); and last its Export switch (off: kept on the quay for trains and tugs).
-   */
-  function harbourOrder(id: number, goods: CargoKind[], forSale: CargoKind[], ordered: Bag, cap: number, last: ReturnType<HarbourTrade["lastDelivery"]>, quay: HarbourQuay): HTMLElement {
-    const buy = document.createElement("div");
-    buy.className = "harbour-buy";
-    const n = total(ordered);
-    const cost = forSale.reduce((a, k) => a + (ordered[k] ?? 0) * buyPrice(k), 0);
-    const head = document.createElement("div");
-    head.className = "harbour-buy-line";
-    head.textContent =
-      forSale.length === 0 ? "" : n > 0 ? `Every boat brings ${describeGoods(ordered)} (${n} of ${cap}): ${cost} coins, paid as it comes off` : `Order goods for every boat to bring, up to ${cap} a boat:`;
-    if (forSale.length > 0) buy.append(head);
-    // The columns' heads (Import over − count +, Export over the switches); what the switches mean goes under the rows,
-    // so the rows stand where the order's always were.
-    const heads = document.createElement("div");
-    heads.className = "harbour-order-heads";
-    heads.innerHTML = `<span></span><span class="harbour-order-head-import">${forSale.length > 0 ? "Import" : ""}</span><span class="harbour-order-head-export">Export</span>`;
-    buy.append(heads);
-    const toggle = (k: CargoKind, keep: boolean) => {
-      game.economy.setQuayKeep(id, k, keep);
-      hud.toast(keep ? `Boats leave ${CARGO[k].label.toLowerCase()} on the quay, for trains and tugs` : `Boats take ${CARGO[k].label.toLowerCase()} again`, false, 2400);
-      redraw();
-    };
-    const redraw = () => {
-      harbourShown = "";
-      showHarbour();
-      scheduleSave();
-    };
-    for (const k of goods) {
-      const row = document.createElement("div");
-      row.className = "harbour-order-row";
-      row.dataset.good = k;
-      const what = document.createElement("span");
-      what.className = "harbour-order-good";
-      // (Its price both ways: what a unit costs to import, what the next boat pays a load of it.)
-      const buys = forSale.includes(k) ? `buy ${buyPrice(k)}<i class="coin-dot" aria-label="coins"></i> · ` : "";
-      what.innerHTML = `${GOODS_ICON[k] ?? ""} ${CARGO[k].label.toLowerCase()} <span class="harbour-order-price">${buys}sells ${quay.pays(k)}<i class="coin-dot" aria-label="coins"></i></span><span class="harbour-quay-n">${onQuayText(quay.on(k))}</span>`;
-      if (!forSale.includes(k)) {
-        // (Not sold by the boats: no − count +, its switch still last.)
-        const none = document.createElement("span");
-        none.className = "harbour-order-none";
-        row.append(what, none, exportToggle(k, quay.kept(k), toggle));
-        buy.append(row);
-        continue;
-      }
-      const less = document.createElement("button");
-      less.className = "chip harbour-order-less";
-      less.textContent = "−";
-      less.setAttribute("aria-label", `${BUY_LOT} fewer ${CARGO[k].label.toLowerCase()} every boat`);
-      less.disabled = !ordered[k];
-      less.addEventListener("click", (e) => {
-        e.stopPropagation();
-        harbourTrade.less(game.economy, id, k);
-        redraw();
-      });
-      const count = document.createElement("span");
-      count.className = "harbour-order-n";
-      count.textContent = String(ordered[k] ?? 0);
-      const more = document.createElement("button");
-      more.className = "chip harbour-order-more";
-      more.textContent = "+";
-      more.setAttribute("aria-label", `${BUY_LOT} more ${CARGO[k].label.toLowerCase()} every boat`);
-      more.disabled = harbourTrade.full(game.economy, id, cap);
-      more.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (!harbourTrade.order(game.economy, id, k, cap)) hud.toast(`A boat brings ${cap} loads at most`, false);
-        redraw();
-      });
-      row.append(what, less, count, more, exportToggle(k, quay.kept(k), toggle));
-      buy.append(row);
-    }
-    const exportLine = document.createElement("div");
-    exportLine.className = "harbour-buy-line harbour-export-line";
-    exportLine.textContent = goods.some((k) => quay.kept(k)) ? "Boats take only goods set to Export; the rest stays on the quay for trains and tugs." : "Boats take every good on the quay: switch Export off to keep one for trains and tugs.";
-    buy.append(exportLine);
-    if (last) {
-      const why = last.short === "room" ? "the quay was full" : "too few coins";
-      const got = total(last.goods);
-      const said = document.createElement("div");
-      said.className = "harbour-buy-line harbour-last";
-      said.textContent = got > 0 ? `The last boat brought ${describeGoods(last.goods)} for ${last.coins} coins${last.short ? `; the rest went back: ${why}` : ""}.` : `The last boat's goods all went back: ${why}.`;
-      buy.append(said);
-    }
-    return buy;
-  }
-
-  let harbourShown = "";
-  /** The open harbour card's line about its boats: kept and its text updated, so the countdown ticks without the card's button being made again (a tap mid-way would be lost). */
-  let harbourLine: HTMLElement | null = null;
-  /** A harbour's card (Game mode): when the next boat calls, and dock sheds to build. */
   function showHarbour(): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    if (id === -1 || game.economy.depot(id)?.role !== "harbour") {
-      harbourShown = "";
-      harbourLine = null;
-      return;
-    }
-    const d = game.economy.depot(id)!;
-    const canShed = progress.learned.has("dock-sheds") && d.sheds < MAX_SHEDS;
-    const piece = game.layout.getPiece(d.pieceId);
-    const lit = !!piece && progress.learned.has("lighthouse") && lighthouseNear(game.world, piece.pose);
-    const text = harbourTrade.describe(id, progress.learned.has("fishing"), progress.learned.has("chocolate"), progress.learned.has("cargo-ships") && game.economy.shipsBuilt > 0, lit, progress.learned.has("cargo-ships"));
-    const line = d.sheds > 0 ? `${text} Dock sheds: ${d.sheds} of ${MAX_SHEDS} (each holds ${SHED_CAP} more of every good).` : text;
-    // Goods the boats sell you (what you already make), on a standing order: every boat brings it, till it's changed.
-    const forSale = goodsForSale(game.world);
-    const ordered = harbourTrade.ordered(game.economy, id);
-    const cap = importCap(shipCalls(progress, game.economy));
-    const last = harbourTrade.lastDelivery(id);
-    // Each good's row: what boats sell (the order's − / +), and what's on the quay or kept (its Export switch; spec
-    // 2026-11-30-seaport-control.md §1). What a boat pays a load, by its market's glut now.
-    const goods = harbourGoods(d, forSale);
-    const ship = progress.learned.has("cargo-ships") && game.economy.shipsBuilt > 0;
-    const glut = game.economy.gluts.get(id);
-    const quay: HarbourQuay = { on: (k) => d.piles[CARGO[k].index], kept: (k) => game.economy.quayKeeps(d, k), pays: (k) => loadPays(k, ship, glut) };
-    const key = `${id}|${d.sheds}|${canShed}|${goods.join()}|${forSale.join()}|${JSON.stringify(ordered)}|${cap}|${JSON.stringify(last)}|${goods.map((k) => `${quay.kept(k) ? 1 : 0}${quay.pays(k)}`).join()}`;
-    if (key === harbourShown && harbourLine?.isConnected) {
-      if (harbourLine.textContent !== line) harbourLine.textContent = line;
-      quayCounts(hud.depotExtra, quay.on);
-      return;
-    }
-    harbourShown = key;
-    const box = hud.depotExtra;
-    box.hidden = false;
-    box.innerHTML = "";
-    harbourLine = document.createElement("div");
-    harbourLine.className = "station-waiting";
-    harbourLine.textContent = line;
-    box.append(harbourLine);
-    if (goods.length > 0) box.append(harbourOrder(id, goods, forSale, ordered, cap, last, quay));
-    if (!canShed) return;
-    const build = document.createElement("button");
-    build.className = "chip text";
-    // (No title: on a desktop its tooltip can linger over the tray after the click.)
-    build.textContent = `Build a dock shed: room for ${SHED_CAP} more of each good (${SHED_PRICE} coins)`;
-    build.addEventListener("click", () => {
-      if (progress.coins < SHED_PRICE) {
-        hud.toast(`A dock shed costs ${SHED_PRICE} coins: you have ${progress.coins}`, false, 3200);
-        return;
-      }
-      progress.coins -= SHED_PRICE;
-      d.sheds++;
-      hud.setCoins(progress.coins);
-      game.depotView.setWorld(game.economy, game.layout);
-      game.invalidate();
-      audio.chime();
-      harbourShown = "";
-      interaction.refreshDepotCard();
-      scheduleSave();
-    });
-    box.append(build);
+    depotCards.showHarbour();
   }
-
-  /** The towns with a powered radio mast, kept till the power plan or the props change. */
-  let radioShown: { key: string; towns: Map<number, number> } = { key: "", towns: new Map() };
   function radioBoost(): (townId: number) => number {
-    if (mode !== "game") return () => 1;
-    const grid = powerOf(game.world);
-    const key = `${grid.version}|${game.world.props.version}`;
-    if (key !== radioShown.key) radioShown = { key, towns: radioTowns(game.world, grid.current) };
-    const towns = radioShown.towns;
-    // (And a grand project's: the Cathedral's pilgrims, the wheel's fair week in July. Each adds to the base.)
-    const month = dateOf(game.simSeconds).month;
-    return (townId) => radioRiders(towns, townId) + grandRiders(game.world, townId, month);
+    return depotCards.radioBoost();
   }
-
-  /** The open depot card's power, as drawn (a key of its inputs), or "" for none. */
-  let powerShown = "";
-  /** The power grid's version last acted on (the yards' rates follow it). */
-  let powerVersion = -1;
-  /**
-   * Game mode's sparks (src/game/power.ts), once a second and after a tap: counted again, and the yards' rates set again
-   * if who has a spark changed.
-   */
   function syncPower(): void {
-    if (mode !== "game") return showSparks();
-    const grid = powerOf(game.world);
-    grid.refresh(game.world);
-    if (grid.version !== powerVersion) {
-      powerVersion = grid.version;
-      industriesChanged();
-    }
-    showSparks();
+    depotCards.syncPower();
   }
-  /** Games (by their economy) that have made a spark this session: the balance stays on the bar if the coal runs out. */
-  const sparksSeen = new WeakSet<object>();
-  /**
-   * The spark balance on the top bar (Game mode), from the moment the map makes a spark: spare of made, red at a
-   * shortfall (src/game/spark-text.ts). Asked once a second and after a tap; the page is touched only when it changes.
-   */
-  function showSparks(): void {
-    if (mode !== "game") return hud.setSparks(null);
-    const p = powerOf(game.world).current;
-    if (p.made > 0) sparksSeen.add(game.economy);
-    if (!sparksSeen.has(game.economy)) return hud.setSparks(null);
-    hud.setSparks(
-      sparkView(p, {
-        engine: (id) => game.sim.nameOf(id),
-        yard: (id) => {
-          const d = game.economy.depot(id);
-          return d ? depotName(game.world, d) : "yard";
-        },
-      }),
-    );
-  }
-  /** The open depot card's yard machines (Game mode): what each speeds. Worked out per layout change; the card's lines only when they change. */
   function showYardMachines(): void {
-    if (!hud.depotCardOpen) return;
-    const id = interaction.openDepotId;
-    const boosts = game.economy.yardBoosts();
-    // (Kept while the card and the layout are as they were: `showDepotCard` forgets it.)
-    if (hud.depotMachinesFor === boosts && machinesShownId === id) return;
-    hud.setDepotMachines(id === -1 ? [] : depotMachineLines(game.world, id));
-    hud.depotMachinesFor = boosts;
-    machinesShownId = id;
+    depotCards.showYardMachines();
   }
-  let machinesShownId = -1;
-  /**
-   * A depot card's power (Game mode, once Electricity is learned): a power station's sparks, made and used; a yard's
-   * Power it, and whether it has a spark. Drawn again only when its key changes (cheap: a key a frame).
-   */
   function showPower(): void {
-    const id = mode === "game" && hud.depotCardOpen ? interaction.openDepotId : -1;
-    const d = id === -1 ? undefined : game.economy.depot(id);
-    const learned = progress.learned.has("electricity");
-    const show = !!d && learned && (d.role === "power" || canPower(d));
-    const grid = show ? powerOf(game.world) : null;
-    const key = show && grid ? `${id}|${grid.version}|${d!.powerAsk}|${progress.learned.has("wind")}` : "";
-    const box = hud.depotPower;
-    if (key === powerShown && (key === "" || box.childElementCount > 0)) return;
-    powerShown = key;
-    box.innerHTML = "";
-    box.hidden = !show;
-    if (!show || !grid || !d) return;
-    const p = grid.current;
-    const line = (html: string) => {
-      const e = document.createElement("div");
-      e.className = "power-line";
-      e.innerHTML = html;
-      box.append(e);
-    };
-    if (d.role === "power") {
-      const wind = progress.learned.has("wind");
-      if (p.made === 0) line(wind ? "⚡ No sparks: bring coal, or put wind turbines on the hilltops" : "⚡ No sparks: bring coal");
-      else {
-        const meter = document.createElement("div");
-        meter.className = "power-meter";
-        meter.innerHTML = `<i class="coal" style="width:${(100 * p.fromCoal) / p.made}%"></i><i class="wind" style="width:${(100 * p.fromWind) / p.made}%"></i>`;
-        box.append(meter);
-        line(`⚡ <b>${p.made}</b> spark${p.made === 1 ? "" : "s"}: ${p.fromCoal} from coal${wind || p.fromWind > 0 ? `, ${p.fromWind} from the wind` : ""}`);
-      }
-      if (p.engines.length > 0) {
-        const slow = p.engines.length - p.enginesOn.size;
-        line(`🚂 Electric engines: <b>${p.engines.length}</b>${slow > 0 ? `, ${slow} at steam speed` : ", all powered"}`);
-      }
-      if (p.yards.length > 0) {
-        const waiting = p.yards.length - p.yardsOn.size;
-        line(`🏭 Powered yards: <b>${p.yardsOn.size}</b>${waiting > 0 ? `, ${waiting} waiting for a spark` : ""}`);
-      }
-      if (p.masts.length > 0) line(`⚡ Radio masts: <b>${p.masts.length}</b>${p.masts.length > p.mastsOn.size ? `, ${p.masts.length - p.mastsOn.size} without a spark` : ""}`);
-      line(p.spare > 0 ? `<b>${p.spare}</b> spare: Power a yard on its card to speed it up` : p.made > 0 ? "No sparks spare" : "");
-      return;
-    }
-    // A yard: ask for a spark, or stop asking.
-    const on = grid.yardOn(d.id);
-    const asked = d.powerAsk > 0;
-    line(on ? `⚡ Powered: works ${POWERED_RATE}× as fast` : asked ? "⚡ Waiting for a spare spark of power" : `⚡ ${p.spare > 0 ? `${p.spare} spark${p.spare === 1 ? "" : "s"} spare` : "No sparks spare"}: a powered yard works ${POWERED_RATE}× as fast`);
-    const b = document.createElement("button");
-    b.className = asked ? "chip text" : "chip text primary";
-    b.dataset.power = asked ? "off" : "on";
-    b.textContent = asked ? "Stop powering it" : "⚡ Power this yard";
-    b.addEventListener("click", (e) => {
-      e.stopPropagation();
-      grid.ask(game.world, d, !asked);
-      syncPower();
-      if (!asked && !grid.yardOn(d.id)) hud.toast("No spark spare: it'll be powered when one is", false, 3200);
-      audio.chime();
-      scheduleSave();
-      showPower();
-    });
-    box.append(b);
+    depotCards.showPower();
   }
-
-  /** The school's card's choice as drawn (its depot and setting), or "" for none: drawn again only when it changes. */
-  let schoolYardShown = "";
-  /** The school's Shares with towns / Research first (Game mode), on its card while it's open. Cheap: a key per frame. */
   function showSchoolYard(): void {
-    const d = mode === "game" && hud.depotCardOpen ? game.economy.depot(interaction.openDepotId) : undefined;
-    const key = d?.role === "school" ? `${d.id}:${d.takesAll}` : "";
-    // (The yard box is the workshop's too, and emptied when a card opens: drawn again if it's been emptied.)
-    if (key === schoolYardShown && (key === "" || hud.depotYard.querySelector("[data-school]"))) return;
-    schoolYardShown = key;
-    if (!d || key === "") return;
-    hud.depotYard.innerHTML = schoolYardHtml(d.takesAll);
-    hud.depotYard.hidden = false;
+    depotCards.showSchoolYard();
   }
-  hud.depotYard.addEventListener("click", (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-school]");
-    const d = game.economy.depot(interaction.openDepotId);
-    if (!b || d?.role !== "school") return;
-    e.stopPropagation();
-    if (b.classList.contains("active")) return;
-    game.economy.setTakesAll(d.id, b.dataset.school === "first");
-    showSchoolYard();
-    scheduleSave();
-  });
-
-  let workshopShown = -1;
-  /** Keep the workshop's card current while it's open (Game mode). */
   function showWorkshop(force = false): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    const open = id !== -1 && game.economy.depot(id)?.role === "workshop";
-    if (!open) {
-      // (Its card was closed, or another opened in its place, which cleared the shared box and may have drawn there.)
-      if (workshopShown !== -1) workshopPanel.forget();
-      workshopShown = -1;
-      return;
-    }
-    if (workshopShown !== id || force) workshopPanel.hide();
-    workshopShown = id;
-    const rows: MakeRow[] = [];
-    // (What the workshops hold: a price's stone already there isn't said to be needed.)
-    const stock = workshopStock(game.world);
-    const SHELVES = ["Track", "Trains", ...GAME_INDUSTRY_TAB.map((g) => g.label)];
-    for (const tid of Object.keys(THING_RULES) as ThingId[]) {
-      if (!progress.knows(tid) || isFree(tid) || isGift(tid)) continue;
-      const rule = ruleOf(tid)!;
-      rows.push({
-        id: tid,
-        label: rule.label,
-        cost: costText(rule),
-        have: progress.available(game.world, tid),
-        queued: progress.orders.filter((o) => o === tid).length,
-        shelf: tid.startsWith("car:") ? "Trains" : (shelfOfThing.get(tid) ?? "Track"),
-        // A second engine before Signals: said, not barred (on a line of its own it runs fine).
-        // (A harbour's stone: where it goes, "Needs 10🪨 at the workshop".)
-        note: makeNote(progress, tid) ?? owedText(rule.cost, stock),
-      });
-    }
-    rows.sort((a, b) => SHELVES.indexOf(a.shelf) - SHELVES.indexOf(b.shelf));
-    const now = crafting.now;
-    // What it's waiting for: goods in the workshop's yard, and coins.
-    const nowRule = now ? ruleOf(now.id)! : null;
-    const shortGoods = nowRule ? minus(nowRule.cost, workshopStock(game.world)) : {};
-    const shortCoins = nowRule ? Math.max(0, (nowRule.coins ?? 0) - progress.coins) : 0;
-    const need = now?.waiting ? [total(shortGoods) > 0 ? costTag(shortGoods) : "", shortCoins > 0 ? costTag({}, shortCoins) : ""].filter(Boolean).join(" ") || null : null;
-    const yard = game.economy.depot(id)!;
-    // What the planks it keeps are for: its waiting order, or the next industry (`shopSpare`); none if the yard
-    // holds fewer, or it's only the spare.
-    // (Or the number set on its stepper: then what they're for is said only for a waiting order needing more.)
-    const set = yard.keeps[CARGO.planks.index];
-    const spare = set ?? yardSpare.planks;
-    const keeps = yardKeeps(progress, spare);
-    const keptFor = keeps > capAt(yard) ? null : orderPlanks(progress) >= spare ? progress.orders[0] : set === null ? yardSpare.for : null;
-    workshopPanel.show(now ? { label: thingLabel(now.id), fill: now.fill, waiting: need } : null, rows, {
-      takesAll: yard.takesAll,
-      keeps: Math.min(keeps, capAt(yard)),
-      keptFor: keptFor ? thingLabel(keptFor) : undefined,
-      cap: capAt(yard),
-      school: game.economy.allDepots().some((d) => d.role === "school" && d.takesAll),
-      keepRows: keepRowsOf(yard),
-    });
+    depotCards.showWorkshop(force);
   }
 
   // The open engine's line (both modes; Game mode once Train routes is learned): a colour and a name, its stops in
