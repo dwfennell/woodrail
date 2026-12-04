@@ -64,7 +64,8 @@ export interface TownLedger {
   lines: { id: number; name: string; colour: string; trains: number }[];
   /**
    * The staples it buys though it doesn't need them, of what's learned (`STAPLES`: milk once Dairy farm is, bread once
-   * Bakery is…): "Also buys, at half price: 🥛 milk and 🥖 bread", or null.
+   * Bakery is…): "Also buys, at half price: 🥛 milk and 🥖 bread", led by the post at full pay once Post office is
+   * ("Always buys 📮 post, at full pay; and at half price: 🥛 milk"), or null: `buysText`.
    */
   buys: string | null;
   /** Its post (once Post office is learned): "2 ✉️ mail to send · a post van on its streets", or null. */
@@ -105,14 +106,22 @@ const FOOD_TECH: readonly (readonly [CargoKind, string])[] = [
   ["toys", "toys"],
 ];
 
+/** The goods a town always buys at full pay (`FULL_PAY`), by the blueprint that brings their maker. */
+const FULL_TECH: readonly (readonly [CargoKind, string])[] = [["post", POST_TECH]];
+
 /**
- * "Also buys, at half price: 🥛 milk, 🥖 bread and 🍎 fruit" for the staples whose blueprint is learned, or null. Under
- * the card's "Buys what it needs…" line (spec 2026-11-27-towns-buy-what-they-need.md). (The post: its own row.)
+ * What a town buys though it doesn't need it, of what's learned, or null. Under the card's "Buys what it needs…" line
+ * (spec 2026-11-27-towns-buy-what-they-need.md): the staples at half price, "Also buys, at half price: 🥛 milk, 🥖 bread
+ * and 🍎 fruit", and the post at full pay, "Always buys 📮 post, at full pay" (both: "Always buys 📮 post, at full pay;
+ * and at half price: 🥛 milk"). (The Post row says what the town posts and its vans, not what it buys.)
  */
 export function buysText(learned: ReadonlySet<string>): string | null {
-  const foods = FOOD_TECH.filter(([k, tech]) => STAPLES.has(k) && !FULL_PAY.has(k) && learned.has(tech)).map(([k]) => `${GOODS_ICON[k]} ${CARGO[k].label.toLowerCase()}`);
-  if (foods.length === 0) return null;
-  return `Also buys, at half price: ${listed(foods)}`;
+  const named = (k: CargoKind) => `${GOODS_ICON[k]} ${CARGO[k].label.toLowerCase()}`;
+  const full = FULL_TECH.filter(([k, tech]) => FULL_PAY.has(k) && learned.has(tech)).map(([k]) => named(k));
+  const foods = FOOD_TECH.filter(([k, tech]) => STAPLES.has(k) && !FULL_PAY.has(k) && learned.has(tech)).map(([k]) => named(k));
+  if (full.length === 0) return foods.length === 0 ? null : `Also buys, at half price: ${listed(foods)}`;
+  const always = `Always buys ${listed(full)}, at full pay`;
+  return foods.length === 0 ? always : `${always}; and at half price: ${listed(foods)}`;
 }
 const makerOf = (kind: CargoKind): Exclude<DepotRole, "town"> | undefined => MAKERS.find((r) => RECIPES[r].gives.includes(kind));
 
