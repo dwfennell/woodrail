@@ -2069,6 +2069,9 @@ export class Hud {
 
   toggleMenu(): void {
     this.menu.hidden = !this.menu.hidden;
+    // It opens at its top, the playing items (Redo, Add land, Lines) in view: it scrolls when the screen is short, and
+    // kept where it was left, a menu last scrolled down to Report a bug opened with those out of sight above.
+    if (!this.menu.hidden) this.menu.scrollTop = 0;
     if (!this.menu.hidden) this.mapCodeItem.textContent = `Map seed: ${this.handlers.mapCode()}`;
     // The toast showing is over the menu's top items: it goes (the next waiting, if any, comes on under the menu).
     if (!this.menu.hidden && this.toastEl.classList.contains("show")) this.dismissToast();
