@@ -1,11 +1,27 @@
 {
   "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
-  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
-  "files": {
-    "includes": ["src/**/*.{ts,js,mjs}", "cloud/**/*.{ts,js,mjs}", "scripts/**/*.{ts,js,mjs}", "tools/**/*.{ts,js,mjs}", "bench/**/*.{ts,js,mjs}", "catalogue/**/*.{ts,js,mjs}", "*.ts"]
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
   },
-  "formatter": { "enabled": false },
-  "assist": { "enabled": false },
+  "files": {
+    "includes": [
+      "src/**/*.{ts,js,mjs}",
+      "cloud/**/*.{ts,js,mjs}",
+      "scripts/**/*.{ts,js,mjs}",
+      "tools/**/*.{ts,js,mjs}",
+      "bench/**/*.{ts,js,mjs}",
+      "catalogue/**/*.{ts,js,mjs}",
+      "*.ts"
+    ]
+  },
+  "formatter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
   "linter": {
     "enabled": true,
     "rules": {
@@ -19,7 +35,8 @@
         "noUnreachable": "error",
         "noSelfAssign": "error",
         "noInvalidUseBeforeDeclaration": "error",
-        "noSwitchDeclarations": "error"
+        "noSwitchDeclarations": "error",
+        "noUnusedPrivateClassMembers": "error"
       },
       "suspicious": {
         "noDoubleEquals": "error",
@@ -41,5 +58,20 @@
         "noMisusedPromises": "error"
       }
     }
-  }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "**/*.test.ts",
+        "**/*.test.mjs"
+      ],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noFocusedTests": "error"
+          }
+        }
+      }
+    }
+  ]
 }

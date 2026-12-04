@@ -35,7 +35,6 @@ await ctx.addInitScript(() => {
   window.addEventListener("click", () => window.__allClicks++, { capture: true });
 });
 const p = await ctx.newPage();
-const cdp = await ctx.newCDPSession(p);
 const errors = [];
 p.on("pageerror", (e) => errors.push(e.message));
 p.on("console", (m) => {
@@ -57,7 +56,6 @@ const tapped = async (act) => {
   await p.waitForFunction((n) => window.__allClicks > n, before, { timeout: 30000 }).catch(() => {});
   await frames();
 };
-const touch = (type, x, y, t) => cdp.send("Input.dispatchTouchEvent", { type, timestamp: t, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
 /** A world point's place on screen (CSS px). */
 const screenOf = (v) =>
   p.evaluate((v) => {
@@ -98,87 +96,6 @@ const tapButton = async (sel) => {
     return last;
   }, sel);
   await tapped(() => p.touchscreen.tap(x, y));
-};
-/** A tray tab, then a shelf on it, by their words. */
-const openShelf = async (tab, shelf) => {
-  await p.evaluate(() => window.woodrail.hud.hideCards());
-  const t = await p.evaluate((tab) => {
-    const e = [...document.querySelectorAll(".tabs button")].find((b) => b.textContent.includes(tab));
-    const r = e.getBoundingClientRect();
-    return [r.left + r.width / 2, r.top + r.height / 2];
-  }, tab);
-  await tapped(() => p.touchscreen.tap(...t));
-  const back = await p.evaluate(() => {
-    const e = [...document.querySelectorAll(".scroller .tray-item")].find((b) => b.querySelector(".label")?.textContent === "Back");
-    if (!e) return null;
-    const r = e.getBoundingClientRect();
-    return [r.left + r.width / 2, r.top + r.height / 2];
-  });
-  if (back) await tapped(() => p.touchscreen.tap(...back));
-  const s = await p.evaluate((shelf) => {
-    const e = [...document.querySelectorAll(".scroller .tray-group")].find((b) => b.querySelector(".label")?.textContent === shelf);
-    if (!e) return null;
-    e.scrollIntoView({ inline: "center" });
-    const r = e.getBoundingClientRect();
-    return [r.left + r.width / 2, r.top + r.height / 2];
-  }, shelf);
-  if (!s) return false;
-  await tapped(() => p.touchscreen.tap(...s));
-  return true;
-};
-/** A tray item dragged out by a finger and let go over a world point (the piece's middle there). */
-const dragOut = async (key, v, want = null) => {
-  await p.evaluate((key) => document.querySelector(`.scroller .tray-item[data-key="${key}"]`)?.scrollIntoView({ inline: "center" }), key);
-  await frames();
-  const from = await p.evaluate((key) => {
-    const e = document.querySelector(`.scroller .tray-item[data-key="${key}"]`);
-    if (!e) return null;
-    const r = e.getBoundingClientRect();
-    return [r.x + r.width / 2, r.y + r.height / 2];
-  }, key);
-  if (!from) return false;
-  let [tx, ty] = await screenOf(v);
-  let t = Date.now() / 1000;
-  await touch("touchStart", from[0], from[1], t);
-  for (let k = 1; k <= 16; k++) await touch("touchMove", from[0] + ((tx - from[0]) * k) / 16, from[1] + ((ty - from[1]) * k) / 16, (t += 0.04));
-  // (A moment held still over the spot: the ghost settles there.)
-  for (let k = 0; k < 4; k++) await touch("touchMove", tx, ty, (t += 0.05));
-  await frames();
-  // (Held, the ghost sits off the finger: nudged, as a player does, until it stands where it's wanted.)
-  for (let n = 0; want && n < 3; n++) {
-    const at = await p.evaluate(() => window.woodrail.interaction.mode?.pose ?? null);
-    if (!at) break;
-    const dx = want.x - at.x;
-    const dz = want.z - at.z;
-    if (Math.hypot(dx, dz) < 6) break;
-    v = { x: v.x + dx, z: v.z + dz };
-    const [nx, ny] = await screenOf(v);
-    for (let k = 1; k <= 6; k++) await touch("touchMove", tx + ((nx - tx) * k) / 6, ty + ((ny - ty) * k) / 6, (t += 0.04));
-    for (let k = 0; k < 3; k++) await touch("touchMove", nx, ny, (t += 0.05));
-    [tx, ty] = [nx, ny];
-    await frames();
-  }
-  if (process.env.WATER_DEBUG) await shot(`debug-drag-${key.replace(/[:]/g, "_")}-${Date.now() % 100000}`);
-  if (process.env.WATER_DEBUG) console.log("drop", key, v, await p.evaluate(() => { const m = window.woodrail.interaction.mode; return JSON.stringify({ kind: m.kind, pose: m.pose, snap: m.snap?.kind, blocked: m.blocked ?? null, hint: m.hint ?? null }); }));
-  await touch("touchEnd", 0, 0, (t += 0.05));
-  await settle();
-  return true;
-};
-const pieceIds = (type) => p.evaluate((type) => [...window.woodrail.layout.pieceIds()].filter((id) => window.woodrail.layout.getPiece(id).type === type), type);
-/** Eighth turns given to the tray's next piece so far (it keeps them from one drag to the next). */
-let trayTurns = 0;
-/** The tray's ↻ Turn chip tapped `n` times (an eighth of a turn each: the next piece out turns with it). */
-const turnTray = async (n) => {
-  for (let k = 0; k < n; k++) {
-    trayTurns = (trayTurns + 1) % 8;
-    const at = await p.evaluate(() => {
-      const e = [...document.querySelectorAll(".tray button.chip")].find((b) => b.textContent.includes("↻"));
-      if (!e) return null;
-      const r = e.getBoundingClientRect();
-      return [r.left + r.width / 2, r.top + r.height / 2];
-    });
-    if (at) await tapped(() => p.touchscreen.tap(...at));
-  }
 };
 const toast = () => p.evaluate(() => [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | "));
 /**
@@ -283,14 +200,6 @@ const sea = await p.evaluate(async () => {
 });
 check("the coast bought, a harbour by the sea and a river landing up the river that runs into it", !!sea.H && sea.L !== undefined && sea.water === sea.landWater, JSON.stringify(sea));
 if (!sea.H) throw new Error("no seaport");
-const pileOf = (depot, kind) =>
-  p.evaluate(
-    async ([depot, kind]) => {
-      const { CARGO } = await import("/src/economy/cargo.ts");
-      return window.woodrail.economy.depot(depot).piles[CARGO[kind].index];
-    },
-    [depot, kind],
-  );
 const putOn = (depot, goods) =>
   p.evaluate(
     async ([depot, goods]) => {
