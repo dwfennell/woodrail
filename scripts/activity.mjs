@@ -11,6 +11,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { compare, EVERYONE_SINCE, weekly } from "./activity-weeks.mjs";
 
 const DAYS = Number(process.argv[2] ?? 90);
 const OUT = "activity-out";
@@ -62,6 +63,9 @@ const [playedAll] = num(await sql(`SELECT ROUND(SUM(_sample_interval * double1))
 const goalOrder = [...readFileSync("src/game/goals.ts", "utf8").matchAll(/^\s*id: "([a-z0-9-]+)"/gm)].map((m) => m[1]);
 const ticks = await sql(`SELECT index1 AS id, blob3 AS goal FROM woodrail_stats WHERE blob1 = 'goal' AND ${SHARED} AND ${SINCE} GROUP BY id, goal`);
 const ticksAll = num(await sql(`SELECT blob3 AS goal, SUM(_sample_interval) AS ticks FROM woodrail_stats WHERE blob1 = 'goal' AND ${SINCE} GROUP BY goal`), "ticks");
+// The same by day, for the dashboard's depth milestones week by week (activity-weeks.mjs).
+const goalsDaily = num(await sql(`SELECT ${DAY}, blob3 AS goal, SUM(_sample_interval) AS ticks FROM woodrail_stats WHERE blob1 = 'goal' AND ${SINCE} GROUP BY day, goal ORDER BY day`), "ticks");
+write("goals-daily", goalsDaily);
 const furthest = new Map();
 for (const t of ticks) furthest.set(t.id, Math.max(furthest.get(t.id) ?? 0, goalOrder.indexOf(t.goal) + 1));
 const last = Math.max(0, ...furthest.values(), ...ticksAll.map((t) => goalOrder.indexOf(t.goal) + 1));
@@ -130,5 +134,13 @@ const [itch] = read("itch-totals", [{}]);
 // One row a day, every source side by side.
 const days = [...new Set([...players, ...minutes, ...games, ...minutesAll, ...itchDaily].map((r) => r.day))].sort();
 const on = (rows, d, key) => rows.find((r) => r.day === d)?.[key] ?? 0;
-write("daily", days.map((d) => ({ day: d, players: on(players, d, "players"), sessions: on(players, d, "sessions"), new_games: on(players, d, "new_games"), minutes: on(minutes, d, "minutes"), games: on(games, d, "games"), new_games_all: on(games, d, "new_games_all"), minutes_all: on(minutesAll, d, "minutes_all"), itch_views: on(itchDaily, d, "views"), itch_plays: on(itchDaily, d, "plays"), feedback: feedback.filter((f) => f.day === d && !ours(f)).length, snapshots: snapshots.filter((s) => day(s.at) === d).length, crashes: theirs(crashes).filter((c) => c.day === d).length })));
-write("summary", [{ as_of: new Date().toISOString().slice(0, 10), days: DAYS, players: totals?.players ?? 0, sessions: totals?.sessions ?? 0, minutes: played?.minutes ?? 0, games: totalsAll?.games ?? 0, new_games_all: totalsAll?.new_games ?? 0, minutes_all: playedAll?.minutes ?? 0, errors: errors?.times ?? 0, snapshots: snapshots.length, snapshot_players: new Set(snapshots.map((s) => s.id)).size, crashes: theirs(crashes).length, crashes_ours: crashes.filter(ours).length, crashes_webgl: theirs(crashes).filter((c) => c.kind === "context-lost").length, feedback: feedback.filter((f) => !ours(f)).length, feedback_ours: feedback.filter(ours).length, open_issues: issues.length, itch_as_of: itch.as_of ?? "", itch_window: itch.window ?? "", itch_views: itch.views ?? 0, itch_plays: itch.browser_plays ?? 0, itch_collections: itch.collections ?? 0, itch_ratings: itch.ratings ?? 0, itch_impressions_7d: itch.impressions_7d ?? 0, itch_ctr_7d: itch.ctr_7d ?? 0 }]);
+const daily = days.map((d) => ({ day: d, players: on(players, d, "players"), sessions: on(players, d, "sessions"), new_games: on(players, d, "new_games"), minutes: on(minutes, d, "minutes"), games: on(games, d, "games"), new_games_all: on(games, d, "new_games_all"), minutes_all: on(minutesAll, d, "minutes_all"), itch_views: on(itchDaily, d, "views"), itch_plays: on(itchDaily, d, "plays"), feedback: feedback.filter((f) => f.day === d && !ours(f)).length, snapshots: snapshots.filter((s) => day(s.at) === d).length, crashes: theirs(crashes).filter((c) => c.day === d).length }));
+write("daily", daily);
+// Reach and depth, week by week and this week against last (the dashboard's top half).
+const today = new Date().toISOString().slice(0, 10);
+// (itch's numbers only where the hand-copied itch file has them: elsewhere unknown, not 0.)
+const itchDays = itchDaily.map((r) => r.day).sort();
+const itchSpan = itchDays.length ? { from: itchDays[0], through: itchDays[itchDays.length - 1] } : { from: "9999-12-31", through: "0000-01-01" };
+write("weekly", weekly(daily, goalsDaily, today, { itch: itchSpan }));
+write("compare", compare(daily, goalsDaily, today, { everyoneSince: EVERYONE_SINCE, itch: itchSpan }));
+write("summary", [{ as_of: new Date().toISOString().slice(0, 10), days: DAYS, players: totals?.players ?? 0, sessions: totals?.sessions ?? 0, minutes: played?.minutes ?? 0, games: totalsAll?.games ?? 0, new_games_all: totalsAll?.new_games ?? 0, minutes_all: playedAll?.minutes ?? 0, errors: errors?.times ?? 0, snapshots: snapshots.length, snapshot_players: new Set(snapshots.map((s) => s.id)).size, crashes: theirs(crashes).length, crashes_ours: crashes.filter(ours).length, crashes_webgl: theirs(crashes).filter((c) => c.kind === "context-lost").length, feedback: feedback.filter((f) => !ours(f)).length, feedback_ours: feedback.filter(ours).length, open_issues: issues.length, itch_as_of: itch.as_of ?? "", itch_window: itch.window ?? "", itch_views: itch.views ?? 0, itch_plays: itch.browser_plays ?? 0, itch_downloads: itch.downloads ?? 0, itch_collections: itch.collections ?? 0, itch_ratings: itch.ratings ?? 0, itch_impressions_7d: itch.impressions_7d ?? 0, itch_ctr_7d: itch.ctr_7d ?? 0 }]);
