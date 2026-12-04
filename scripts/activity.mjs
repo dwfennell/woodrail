@@ -11,7 +11,7 @@
  */
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { compare, weekly } from "./activity-weeks.mjs";
+import { compare, EVERYONE_SINCE, weekly } from "./activity-weeks.mjs";
 
 const DAYS = Number(process.argv[2] ?? 90);
 const OUT = "activity-out";
@@ -138,6 +138,9 @@ const daily = days.map((d) => ({ day: d, players: on(players, d, "players"), ses
 write("daily", daily);
 // Reach and depth, week by week and this week against last (the dashboard's top half).
 const today = new Date().toISOString().slice(0, 10);
-write("weekly", weekly(daily, goalsDaily, today));
-write("compare", compare(daily, goalsDaily, today));
+// (itch's numbers only where the hand-copied itch file has them: elsewhere unknown, not 0.)
+const itchDays = itchDaily.map((r) => r.day).sort();
+const itchSpan = itchDays.length ? { from: itchDays[0], through: itchDays[itchDays.length - 1] } : { from: "9999-12-31", through: "0000-01-01" };
+write("weekly", weekly(daily, goalsDaily, today, { itch: itchSpan }));
+write("compare", compare(daily, goalsDaily, today, { everyoneSince: EVERYONE_SINCE, itch: itchSpan }));
 write("summary", [{ as_of: new Date().toISOString().slice(0, 10), days: DAYS, players: totals?.players ?? 0, sessions: totals?.sessions ?? 0, minutes: played?.minutes ?? 0, games: totalsAll?.games ?? 0, new_games_all: totalsAll?.new_games ?? 0, minutes_all: playedAll?.minutes ?? 0, errors: errors?.times ?? 0, snapshots: snapshots.length, snapshot_players: new Set(snapshots.map((s) => s.id)).size, crashes: theirs(crashes).length, crashes_ours: crashes.filter(ours).length, crashes_webgl: theirs(crashes).filter((c) => c.kind === "context-lost").length, feedback: feedback.filter((f) => !ours(f)).length, feedback_ours: feedback.filter(ours).length, open_issues: issues.length, itch_as_of: itch.as_of ?? "", itch_window: itch.window ?? "", itch_views: itch.views ?? 0, itch_plays: itch.browser_plays ?? 0, itch_downloads: itch.downloads ?? 0, itch_collections: itch.collections ?? 0, itch_ratings: itch.ratings ?? 0, itch_impressions_7d: itch.impressions_7d ?? 0, itch_ctr_7d: itch.ctr_7d ?? 0 }]);
