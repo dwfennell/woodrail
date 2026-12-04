@@ -914,15 +914,16 @@ suite.add("touch-tray", async () => {
   await ctx.close();
 });
 
-// ---- desktop: a route planned by clicks; Ctrl+Z undoes a stop while planning; a stop's mode; Leave asks; Ctrl+Z ----
-// (The route card's UX fixes, docs/design/2026-11-02-route-ux F1–F3, with a mouse. Setup only, not what's tested: an
-// oval of track with a forest and a sawmill on it, and a train, put down in code past the land's edge on the flat
-// table, where the view can go.)
-suite.add("routes", async () => {
-try {
+/**
+ * A desktop page for planning by clicks (setup only, not what's tested): an oval of track with a forest and a sawmill on
+ * it (and, `third`, a second forest across from the first), and a train, put down in code past the land's edge on the
+ * flat table, where the view can go. With the player's clicks: on a thing (the view panned to it first, as a player
+ * does), on a button once it holds still, and the train's route as it stands.
+ */
+async function routesPage({ third = false } = {}) {
   const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
   const p = await sandbox(ctx);
-  const setup = await p.evaluate(async () => {
+  const setup = await p.evaluate(async (third) => {
     const w = window.woodrail;
     const { Layout } = await import("/src/track/index.ts");
     const S = await import("/src/routing/scenarios.ts");
@@ -953,21 +954,21 @@ try {
       }
     }
     if (!g) throw new Error("no room for the oval");
-    const types = { 0: "depot-forest", 7: "depot-sawmill" };
+    const types = { 0: "depot-forest", 7: "depot-sawmill", ...(third ? { 9: "depot-forest" } : {}) };
     const placed = w.editor().placeRun(o.ids.map((i, k) => {
       const q = scratch.getPiece(i);
       return { type: types[k] ?? q.type, pose: { x: q.pose.x + g.x, z: q.pose.z + g.z, heading: q.pose.heading }, y: 0, flipped: q.flipped };
     }));
     const depot = (id, role) => w.economy.depotAtPiece(id) ?? w.economy.addDepot(role, id);
-    const places = [depot(placed[0], "forest").id, depot(placed[7], "sawmill").id];
+    const places = [depot(placed[0], "forest").id, depot(placed[7], "sawmill").id, ...(third ? [depot(placed[9], "forest").id] : [])];
     const r = w.sim.addTrain(["engine", "timber"], { pieceId: placed[2], pathIndex: 0, s: 150, reversed: false });
     if (r.kind !== "placed") throw new Error("no room for a train");
     const engine = w.sim.getTrain(r.trainId).cars[0].id;
     w.sim.setLever(engine, 0);
     w.director.glideTo(new w.controls.target.constructor(g.x + cx, 0, g.z + cz), 2600, { duration: 0.2 });
     w.invalidate();
-    return { engine, places, pieces: [placed[0], placed[7]] };
-  });
+    return { engine, places, pieces: [placed[0], placed[7], ...(third ? [placed[9]] : [])], track: placed[8] };
+  }, third);
   const still = async () => {
     await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
     await frames(p);
@@ -983,7 +984,7 @@ try {
       v = new V((t.world[0].x + t.world[1].x) / 2, t.world[0].y + 40, (t.world[0].z + t.world[1].z) / 2);
     } else {
       const q = w.layout.getPiece(what.piece);
-      v = new V(q.pose.x + Math.cos(q.pose.heading) * 108, q.y, q.pose.z + Math.sin(q.pose.heading) * 108);
+      v = new V(q.pose.x + Math.cos(q.pose.heading) * (what.along ?? 108), q.y, q.pose.z + Math.sin(q.pose.heading) * (what.along ?? 108));
     }
     const c = v.project(w.camera);
     const r = w.canvas.getBoundingClientRect();
@@ -1032,6 +1033,16 @@ try {
     const r = w.economy.routeOf(e);
     return { stops: r?.stops.map((s) => ({ d: s.depotId, a: s.action, via: s.via ?? [] })) ?? [], next: r?.next ?? -1, lines: w.economy.lines.size };
   }, setup.engine);
+  return { ctx, p, setup, still, at, clickOn, clickButton, route };
+}
+
+// ---- desktop: a route planned by clicks; Ctrl+Z undoes a stop while planning; a stop's mode; Leave asks; Ctrl+Z ----
+// (The route card's UX fixes, docs/design/2026-11-02-route-ux F1–F3, with a mouse. Setup only, not what's tested: an
+// oval of track with a forest and a sawmill on it, and a train, put down in code past the land's edge on the flat
+// table, where the view can go.)
+suite.add("routes", async () => {
+try {
+  const { ctx, p, setup, still, clickOn, clickButton, route } = await routesPage();
   await clickOn({ engine: setup.engine });
   await clickButton(".engine-extra .route-plan");
   await clickOn({ piece: setup.pieces[0] });
@@ -1069,6 +1080,78 @@ try {
   await ctx.close();
 } catch (e) {
   check("desktop routes: ran to the end", false, String(e?.message ?? e).split("\n")[0]);
+}
+});
+
+// ---- desktop: the line sheet's keys while planning, and where a via point goes ----
+// (PR 79, audit F19: Enter for Done; with a stop or a via point open, Delete/Backspace takes it off, ←/↑ and →/↓ move
+// a stop; a track clicked while a stop is open, or a + peg armed, is a via point on that stop's leg, not the last's.)
+suite.add("plan-keys", async () => {
+try {
+  const { ctx, p, setup, still, clickOn, clickButton, route } = await routesPage({ third: true });
+  const [a, s, b2] = setup.places;
+  const order = (r) => r.stops.map((st) => st.d).join(",");
+  const vias = (r) => r.stops.map((st) => st.via.join(".")).join("|");
+  await clickOn({ engine: setup.engine });
+  await clickButton(".engine-extra .route-plan");
+  for (const piece of setup.pieces) {
+    await clickOn({ piece });
+    await still();
+  }
+  const three = await route();
+  check("plan-keys: three stops planned by clicks (forest, sawmill, the other forest)", order(three) === `${a},${s},${b2}`, JSON.stringify(three));
+  // (Keys go to the page, not a button: the focus taken off the stop's button the click left it on, as a click on the
+  // map would.)
+  const blur = () => p.evaluate(() => document.activeElement?.blur?.());
+  const stopMain = (k) => `.line-sheet li.ls-stop[data-stop="${k}"] .ls-stop-main`;
+  await clickButton(stopMain(2));
+  await blur();
+  await p.keyboard.press("ArrowUp");
+  await frames(p);
+  const up = await route();
+  await p.keyboard.press("ArrowDown");
+  await frames(p);
+  const down = await route();
+  check("plan-keys: with the third stop open, ↑ moves it up one, ↓ back (it stays open)", order(up) === `${a},${b2},${s}` && order(down) === `${a},${s},${b2}`, JSON.stringify({ up: order(up), down: order(down) }));
+  await p.keyboard.press("Delete");
+  await frames(p);
+  const deleted = await route();
+  check("plan-keys: Delete takes the open stop off", order(deleted) === `${a},${s}`, JSON.stringify(deleted));
+  await clickOn({ piece: setup.pieces[2] });
+  await still();
+  const again = await route();
+  // A via point, with the first stop open: on the first stop's leg (before, it went on the last stop's).
+  await clickButton(stopMain(0));
+  await still();
+  await clickOn({ piece: setup.track, along: 54 });
+  await still();
+  const onFirst = await route();
+  check("plan-keys: a track clicked with the first stop open is a via point on the first stop's leg", order(again) === `${a},${s},${b2}` && vias(onFirst) === `${setup.track}||`, JSON.stringify({ again: order(again), vias: vias(onFirst) }));
+  await clickButton(".line-sheet li.ls-via .ls-stop-main");
+  await blur();
+  await p.keyboard.press("Backspace");
+  await frames(p);
+  const viaGone = await route();
+  check("plan-keys: Backspace takes the open via point off", vias(viaGone) === "||" && order(viaGone) === `${a},${s},${b2}`, JSON.stringify(viaGone));
+  // The + peg between the second stop and the third armed: a track clicked is a via point on that leg (the second's).
+  await clickButton('.line-sheet .ls-insert[data-after="1"]');
+  await still();
+  await clickOn({ piece: setup.track, along: 54 });
+  await still();
+  const onPeg = await route();
+  check("plan-keys: with the + after the second stop armed, a track clicked is a via point on the second stop's leg", vias(onPeg) === `|${setup.track}|` && order(onPeg) === `${a},${s},${b2}`, JSON.stringify(onPeg));
+  await blur();
+  // (Planning: the map's taps pick places (`onPickPlace`), and the page is marked `.planning`.)
+  const planningNow = () => p.evaluate(() => !!window.woodrail.interaction.onPickPlace && !!document.querySelector(".planning"));
+  const before = await planningNow();
+  await p.keyboard.press("Enter");
+  await frames(p);
+  const done = { before, after: await planningNow() };
+  const kept = await route();
+  check("plan-keys: Enter is Done: planning ends, the line kept as planned", done.before && !done.after && order(kept) === `${a},${s},${b2}` && vias(kept) === `|${setup.track}|`, JSON.stringify({ done, kept }));
+  await ctx.close();
+} catch (e) {
+  check("plan-keys: ran to the end", false, String(e?.message ?? e).split("\n")[0]);
 }
 });
 
