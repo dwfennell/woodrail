@@ -412,6 +412,11 @@ if (!setup.error) {
     const w = window.woodrail;
     for (const id of w.sim.trainIds()) for (const c of w.sim.getTrain(id).cars) if (c.kind === "engine") w.sim.setLever(c.id, 0);
   });
+  // (Every train standing first: lever off, a train eases to a stop, and one easing into a free end of track turns back
+  // there and its end board goes up, a red board that casts a shadow: a real change, drawn (`markOpenEnd`). On a loaded
+  // machine frames come seconds apart, and `settled()` can end in that gap while a train still coasts: the idle check
+  // then saw its last frame, 1.)
+  await p.waitForFunction(() => window.woodrail.sim.trainIds().every((id) => { const t = window.woodrail.sim.getTrain(id); return t.speed === 0 && t.turnback < 0; }), null, { timeout: 60000 }).catch(() => {});
   await settle();
   await p.waitForTimeout(1500);
   await settle();
@@ -430,7 +435,7 @@ if (!setup.error) {
   const f0 = await p.evaluate(() => window.woodrail.framesDrawn);
   await p.waitForTimeout(2000);
   const idle = (await p.evaluate(() => window.woodrail.framesDrawn)) - f0;
-  check("idle: no frames drawn over 2 s", idle === 0, `${idle} frames ${JSON.stringify(await p.evaluate(() => window.woodrail.__asked))}`);
+  check("idle: no frames drawn over 2 s", idle === 0, `${idle} frames ${JSON.stringify(await p.evaluate(() => ({ asked: window.woodrail.__asked, speeds: window.woodrail.sim.trainIds().map((id) => window.woodrail.sim.getTrain(id).speed) })))}`);
 }
 
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
