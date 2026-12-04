@@ -340,6 +340,10 @@ export const RULES = [
   [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/interaction-pick.ts", "src/game/group-hand.ts", "src/game/tray-hand.ts", "src/game/piece-drag-hand.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts"], [TOUCH_INPUT, CLICK_INPUT]],
   [["src/game/interaction-pick.ts"], ["decks", "lift", "secrets", "signals", "routes-ux"]],
   [["src/game/tray-hand.ts", "src/game/piece-drag-hand.ts"], ["flip", "rotate", "roads", "signals"]],
+  // (These reach into the picker itself: touch's defaults asks `picker.hiddenFromEye` why a lever wasn't picked,
+  // low-bridge's open-end casts its own ray with `picker.raycaster`'s class; moved-house reads `trayHand.trayHeading()`.)
+  [["src/game/interaction-pick.ts"], ["touch:defaults", "low-bridge:open-end"]],
+  [["src/game/tray-hand.ts"], ["moved-house"]],
   [["src/game/prop-hand.ts"], ["moved-house", "town-drag", "grand", "landscaping", "leftovers"]],
   [["src/game/train-hand.ts"], ["warehouse", "stock-levels", "train-summary", "not-loading", "sandbox-chains"]],
   // (PropHand also has the lever frame's and signal box's cards, a radio mast's and a wind turbine's; TrainHand the

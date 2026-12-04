@@ -359,7 +359,7 @@ async function mouseGroup() {
     await p.mouse.click(r[0], r[1]);
     await frames();
     // Turned (R, as Turn) till it faces on round the circle, as a player turns the curve in hand to go on round.
-    const turns = await p.evaluate((h) => { const t = window.woodrail.interaction.trayHeading(); return ((Math.round((h - t) / (Math.PI / 4)) % 8) + 8) % 8; }, end.heading);
+    const turns = await p.evaluate((h) => { const t = window.woodrail.interaction.trayHand.trayHeading(); return ((Math.round((h - t) / (Math.PI / 4)) % 8) + 8) % 8; }, end.heading);
     for (let t = 0; t < turns; t++) await p.keyboard.press("r");
     for (let s = 1; s <= 4; s++) await p.mouse.move(r[0] + ((at[0] - r[0]) * s) / 4, r[1] + ((at[1] - r[1]) * s) / 4);
     await frames();
