@@ -374,7 +374,7 @@ check("Redo: restored again, paid again", !redone.ruin && redone.restored && red
 
 // 8. The land around: its ruins shown before it's bought; a coastal plot with an extra town, its land card.
 const coastal = await p.evaluate(async () => {
-  const { plotsForSale, landForSale } = await import("/src/game/world.ts");
+  const { plotsForSale, landForSale, summitPlot } = await import("/src/game/world.ts");
   const { generatePlot } = await import("/src/landscape/index.ts");
   const w = window.woodrail;
   const land = w.world.landscape;
@@ -384,13 +384,14 @@ const coastal = await p.evaluate(async () => {
     let sea = 0;
     part.grid.forEachCell((i) => (sea += part.grid.surface[i] === 5 ? 1 : 0));
     const own = generatePlot(land.seed, q.px, q.pz, land.coast ?? null).towns.length;
-    out.push({ ...q, sea, towns: part.towns.length, extra: part.towns.length - own, sites: (part.sites ?? []).map((s) => ({ role: s.role, centre: s.centre, piece: s.piece })) });
+    out.push({ ...q, summit: summitPlot(land.secretPlan ?? [], q.px, q.pz), sea, towns: part.towns.length, extra: part.towns.length - own, sites: (part.sites ?? []).map((s) => ({ role: s.role, centre: s.centre, piece: s.piece })) });
   }
   return out;
 });
 const pick = coastal.filter((q) => q.sea > 0 && q.sites.length > 0).sort((a, b) => b.extra - a.extra)[0] ?? coastal.find((q) => q.sites.length > 0);
 check("a coastal plot for sale has an extra town (by the sea)", pick.sea > 0 && pick.extra > 0, JSON.stringify(coastal.map((q) => [q.px, q.pz, q.sea > 0 ? "coast" : "-", q.towns, q.extra])));
-check("every plot for sale has an old site", coastal.every((q) => q.sites.length > 0), JSON.stringify(coastal.map((q) => [q.px, q.pz, q.towns, q.sites.map((s) => s.role).join("+")])));
+// (The summit's plot has none: its peak takes it, `summitPlot`.)
+check("every plot for sale has an old site, but the summit's", coastal.every((q) => q.summit || q.sites.length > 0), JSON.stringify(coastal.map((q) => [q.px, q.pz, q.towns, q.sites.map((s) => s.role).join("+")])));
 // (Wait for the land around to be shown with its ruins.)
 await p.waitForFunction(() => {
   let n = 0;

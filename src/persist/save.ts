@@ -1,11 +1,12 @@
 import { saveSchemas } from "./schemas";
 import { MAX_RIDERS, MAX_SAVED_SPEED, SAVE_VERSION } from "./save-limits";
 import { err, ok, type Result } from "../lib/result";
-import { addSitesToOldSave, depotPieceType, fixedPieces, GAMES_KEY, HALT_KITS, INDUSTRY_ROLE, RUIN_STUB, STATION_CRANE_AT, syncMapDepots, type World } from "../game/world";
+import { addSitesToOldSave, depotPieceType, fixedPieces, GAMES_KEY, HALT_KITS, INDUSTRY_ROLE, RUIN_STUB, STATION_CRANE_AT, summitPlan, syncMapDepots, type World } from "../game/world";
 import type { GameMode } from "../game/modes";
 import { PropStore } from "../props/store";
 import { addTownProps, healTownSquares } from "../props/towns";
-import { CAR_LOOKS, Sim } from "../sim";
+import { CAR_LOOKS, Sim, trainKey } from "../sim";
+import { loadLog, saveLog } from "../economy/history";
 import type { Bag } from "../economy/goods";
 import { canCarry, capAt, CARGO, CARGO_KINDS, Economy, LIFT_STACK, MAX_WAGON_CAPACITY, givesChoice, isStore, pilesOf, RECIPES, ANYWHERE, type BoatState, type Riders, type CargoKind, type DepotState, type RouteStopDef, type StoreMode } from "../economy";
 
@@ -13,8 +14,13 @@ import { connectorRef, cornersFromOneLever, getPieceDef, indexOfRef, JOINT_ANGLE
 import { BARGE_LOADS, bargeCarries, isDock, MAX_BOATS } from "../game/boats";
 import { joinSavedLine, LINE_COLOURS, loadSavedLines, MAX_VIAS, type SavedLine } from "../game/lines";
 import { JOURNAL_CAP } from "../game/journal";
+import { GLUT_MAX, SHIP_LOADS } from "../game/harbours";
+import { FIRST_GRANDS, planKey } from "../game/grand";
+import { FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
+import { OVERHAUL_SECONDS } from "../game/overhauls";
+import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
 import { deserializeLandscape, serializeLandscape } from "./landscape-data";
-import { FEAT_NONE, FEAT_RUIN, planSecrets, ringOf } from "../landscape";
+import { FEAT_NONE, FEAT_RUIN, hillsOfLand, planSecrets, ringOf, waterOfLand } from "../landscape";
 import { findSecret, haltPieceOf } from "../game/secrets";
 
 export { SAVE_VERSION } from "./save-limits";
@@ -53,6 +59,12 @@ function keepsOf(d: DepotState): { keeps?: Partial<Record<CargoKind, number>> } 
 
 /** A depot's landed goods, for its save entry (none: nothing). */
 /** A warehouse's store settings for its save: only what isn't the default (nothing listed, everything taken and given). */
+/** A harbour's goods kept on its quay, for its save entry (none: nothing). */
+function quayKeepOf(d: DepotState): { quayKeep?: CargoKind[] } {
+  if (d.role !== "harbour" || d.quayKeep === 0) return {};
+  return { quayKeep: CARGO_KINDS.filter((k) => d.quayKeep & (1 << CARGO[k].index)) };
+}
+
 function storeOf(d: DepotState): { modes?: Partial<Record<CargoKind, StoreMode>>; others?: StoreMode } {
   const modes: Partial<Record<CargoKind, StoreMode>> = {};
   let any = false;
@@ -64,6 +76,20 @@ function storeOf(d: DepotState): { modes?: Partial<Record<CargoKind, StoreMode>>
     }
   }
   return { ...(any ? { modes } : {}), ...(d.others !== "both" ? { others: d.others } : {}) };
+}
+
+/** A store's stock levels for its save (Keep stocked): only those set (none: nothing). */
+function stockOf(d: DepotState): { stock?: Partial<Record<CargoKind, number>> } {
+  const stock: Partial<Record<CargoKind, number>> = {};
+  let any = false;
+  for (const kind of CARGO_KINDS) {
+    const n = d.stock[CARGO[kind].index];
+    if (n > 0) {
+      stock[kind] = n;
+      any = true;
+    }
+  }
+  return any ? { stock } : {};
 }
 
 function landedOf(world: World, depotId: number): { landed?: number[] } {
@@ -149,7 +175,11 @@ export function serializeWorld(world: World): SaveData {
     savedLine.set(line.stops, line.id);
     lines.push({ id: line.id, colour: line.colour, name: line.name, stops });
   }
+  // (Each train's delivery history, on its key engine; depots by their saved index, one not saved −1.)
+  const history = world.economy.history;
+  const depotIndex = (id: number) => renumbered.get(id) ?? -1;
   const trains: SaveData["trains"] = [...sim.trains()].map((t) => {
+    const key = trainKey(t);
     return {
       cars: t.cars.map((c) => {
         const cargo = world.economy.cargoOf(c.id);
@@ -170,6 +200,8 @@ export function serializeWorld(world: World): SaveData {
           ...(line ? { line } : {}),
           ...(off.length > 0 ? { off } : {}),
           ...(riders.count > 0 && renumbered.has(riders.from) ? { riders: savedRiders(riders, renumbered) } : {}),
+          ...(c.id === key ? logOf(saveLog(history.trains.get(key), depotIndex)) : {}),
+          ...sinceOf(world, c.id, cargo.count, riders.count, renumbered),
         };
       }),
       lead: { ...t.bogies[0] },
@@ -190,12 +222,19 @@ export function serializeWorld(world: World): SaveData {
     ...(world.economy.dispatcher ? { dispatcher: true as const } : {}),
     trains,
     ids: sim.idCounters(),
-    depots: kept.map((d, id) => ({ id, pieceId: d.pieceId, role: d.role, townId: d.townId, auto: d.auto, waitFull: d.waitFull, ...(d.takesAll ? { takesAll: true as const } : {}), piles: [...d.piles], timer: d.timer, ...(d.waiting > 0 ? { waiting: Math.min(d.waiting, MAX_RIDERS) } : {}), ...(d.sheds > 0 ? { sheds: d.sheds } : {}), ...(d.flyers > 0 ? { flyers: d.flyers } : {}), ...storeOf(d), ...keepsOf(d), ...landedOf(world, d.id), ...(d.powerAsk > 0 ? { power: d.powerAsk } : {}), ...vanYardOf(world, d.id), ...tracksSaved(world, d.id) })),
+    depots: kept.map((d, id) => ({ id, pieceId: d.pieceId, role: d.role, townId: d.townId, auto: d.auto, waitFull: d.waitFull, ...(d.takesAll ? { takesAll: true as const } : {}), ...(d.name !== undefined ? { name: d.name } : {}), ...(d.picked ? { picked: true as const } : {}), piles: [...d.piles], timer: d.timer, ...(d.waiting > 0 ? { waiting: Math.min(d.waiting, MAX_RIDERS) } : {}), ...(d.sheds > 0 ? { sheds: d.sheds } : {}), ...(d.flyers > 0 ? { flyers: d.flyers } : {}), ...storeOf(d), ...stockOf(d), ...keepsOf(d), ...quayKeepOf(d), ...landedOf(world, d.id), ...(d.powerAsk > 0 ? { power: d.powerAsk } : {}), ...vanYardOf(world, d.id), ...tracksSaved(world, d.id) })),
     delivered: [...world.economy.delivered],
     deliveredGoods: [...world.economy.deliveredGoods].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]),
     ...(world.economy.roadGot.size > 0 ? { roadGot: [...world.economy.roadGot].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
+    ...(world.economy.fairs.size > 0 ? { fairs: [...world.economy.fairs].map(([townId, f]) => [townId, f.left, f.year, [...f.props]] as [number, number, number, number[]]) } : {}),
+    ...(world.economy.royalShed ? { royalShed: [world.economy.royalShed.name, world.economy.royalShed.line] as [string, number] } : {}),
+    ...(world.economy.royalVisits.size > 0 ? { royalVisits: [...world.economy.royalVisits].map(([townId, v]) => [townId, v.left, v.year] as [number, number, number]) } : {}),
+    // (Only engines still on the map: one put away takes its grade with it.)
+    ...(world.economy.overhauls.size > 0 ? { overhauls: [...world.economy.overhauls].filter(([carId]) => !!world.sim.findCar(carId)).map(([carId, o]) => [carId, o.grade, o.left] as [number, number, number]) } : {}),
+    ...(world.economy.gluts.size > 0 ? { gluts: [...world.economy.gluts].map(([depotId, bag]) => [depotId, { ...bag }] as [number, Record<string, number>]) } : {}),
+    ...(world.economy.imports.size > 0 ? { imports: [...world.economy.imports].map(([depotId, bag]) => [depotId, { ...bag }] as [number, Record<string, number>]) } : {}),
     ...(world.economy.placePlans.size > 0 ? { placePlans: [...world.economy.placePlans].map(([townId, p]) => [townId, p.id, { ...p.got }] as [number, string, Record<string, number>]) } : {}),
-    ...(world.economy.grandPlans.size > 0 ? { grandPlans: [...world.economy.grandPlans].map(([id, p]) => (p.riders ? [id, p.townId, p.stage, { ...p.got }, p.prop, p.riders] : [id, p.townId, p.stage, { ...p.got }, p.prop]) as [string, number, number, Record<string, number>, number, number?]) } : {}),
+    ...(world.economy.grandPlans.size > 0 ? { grandPlans: [...world.economy.grandPlans.values()].map((p) => (p.riders ? [p.id, p.townId, p.stage, { ...p.got }, p.prop, p.riders] : [p.id, p.townId, p.stage, { ...p.got }, p.prop]) as [string, number, number, Record<string, number>, number, number?]) } : {}),
     ...(world.economy.grandGift.size > 0 ? { grandGift: [...world.economy.grandGift].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
     ...(lines.length > 0 ? { lines } : {}),
     ...boatsOf(world, renumbered),
@@ -205,6 +244,22 @@ export function serializeWorld(world: World): SaveData {
   };
 }
 
+/** A log for the save, or nothing (none yet). */
+const logOf = (h: ReturnType<typeof saveLog>): { history?: NonNullable<ReturnType<typeof saveLog>> } => (h ? { history: h } : {});
+
+/** Where a car's load or its riders came aboard (depots renumbered), or nothing. */
+function sinceOf(world: World, carId: number, goods: number, riders: number, renumbered: ReadonlyMap<number, number>): { since?: [number, number][] } {
+  const h = world.economy.history;
+  const out: [number, number][] = [];
+  if (riders > 0) {
+    for (const [from, at] of h.riderSince.get(carId) ?? []) if (renumbered.has(from)) out.push([renumbered.get(from)!, Math.round(at)]);
+  } else if (goods > 0) {
+    const s = h.carSince.get(carId);
+    if (s && renumbered.has(s.from)) out.push([renumbered.get(s.from)!, Math.round(s.at)]);
+  }
+  return out.length > 0 ? { since: out.slice(0, MAX_RIDERS) } : {};
+}
+
 /** The yards' orders (renumbered as the depots are) and what the shipyards have built. */
 function yardsOf(world: World, renumbered: ReadonlyMap<number, number>): Pick<SaveData, "yards" | "built"> {
   const yards = [...world.economy.yardOrders]
@@ -212,6 +267,13 @@ function yardsOf(world: World, renumbered: ReadonlyMap<number, number>): Pick<Sa
     .map(([id, o]) => ({ depot: renumbered.get(id)!, build: o.build, got: Object.fromEntries(Object.entries(o.got).filter(([, n]) => (n ?? 0) > 0)) as Record<string, number> }));
   const { shipsBuilt: ships, ferriesBuilt: ferries } = world.economy;
   return { ...(yards.length > 0 ? { yards } : {}), ...(ships + ferries > 0 ? { built: { ships, ferries } } : {}) };
+}
+
+/** Where each good on a boat came aboard (depots renumbered), or nothing. */
+function boatSinceOf(world: World, b: BoatState, renumbered: ReadonlyMap<number, number>): { since?: [number, number, number][] } {
+  const out: [number, number, number][] = [];
+  for (const [good, s] of world.economy.history.boatSince.get(b.id) ?? []) if (renumbered.has(s.from) && Object.values(b.load).some((n) => (n ?? 0) > 0)) out.push([good, renumbered.get(s.from)!, Math.round(s.at)]);
+  return out.length > 0 ? { since: out } : {};
 }
 
 /** The boats, their stops renumbered as the depots are (a stop at a depot no longer on the map is left out). */
@@ -234,6 +296,8 @@ function boatsOf(world: World, renumbered: ReadonlyMap<number, number>): Pick<Sa
       t: b.docked || stops.length !== b.stops.length ? 0 : b.t,
       going: b.going,
       home: renumbered.get(b.home) ?? renumbered.get(stops[0].depotId)!,
+      ...logOf(saveLog(world.economy.history.boats.get(b.id), (id) => renumbered.get(id) ?? -1)),
+      ...boatSinceOf(world, b, renumbered),
     });
   }
   return boats.length > 0 ? { boats: boats.slice(0, MAX_BOATS) } : {};
@@ -349,6 +413,7 @@ const NAMES: Record<string, readonly [string, string]> = {
   ruins: ["ruin", "ruins"],
   "town records": ["town record", "town records"],
   "landed goods": ["quay's goods", "quays' goods"],
+  "quay keeps": ["good kept on a quay", "goods kept on quays"],
   "barge loads": ["barge load", "barge loads"],
 };
 
@@ -499,7 +564,17 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     state.auto = d.auto;
     state.waitFull = d.waitFull;
     state.takesAll = (d.role === "workshop" || d.role === "school") && d.takesAll === true;
+    // A halt's own name, and the town the player chose for it (only a halt has them).
+    if (halt) {
+      if (d.name !== undefined) state.name = d.name;
+      if (d.picked) state.picked = true;
+    }
     if (d.role === "harbour") state.sheds = d.sheds ?? 0;
+    // A harbour's goods kept on its quay (older saves have none: everything exported). A good it can't keep is left out.
+    for (const kind of d.quayKeep ?? []) {
+      if (d.role === "harbour" && (CARGO_KINDS as readonly string[]).includes(kind) && RECIPES.harbour.takes.includes(kind as CargoKind)) state.quayKeep |= 1 << CARGO[kind as CargoKind].index;
+      else note(dropped, "quay keeps");
+    }
     state.powerAsk = d.power ?? 0;
     if (d.role === "airport" || d.role === "mast") state.flyers = d.flyers ?? 0;
     // A workshop's keep amounts (older saves have none: the game's own).
@@ -508,6 +583,14 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     if (isStore(d.role)) {
       state.others = d.others ?? "both";
       for (const kind of CARGO_KINDS) state.modes[CARGO[kind].index] = d.modes?.[kind] ?? null;
+      // Its stock levels (Keep stocked; older saves have none). Up to the most its piles may stack (as they are, below).
+      const most = state.role === "warehouse" ? capAt(state) * LIFT_STACK : capAt(state);
+      for (const kind of CARGO_KINDS) {
+        const n = RECIPES[d.role].takes.includes(kind) ? (d.stock?.[kind] ?? 0) : 0;
+        if (!RECIPES[d.role].takes.includes(kind) && d.stock?.[kind]) note(dropped, "stock levels");
+        state.stock[CARGO[kind].index] = Math.min(most, n);
+        if (n > most) note(clamped, "stock levels");
+      }
     }
     // An industry giving several goods: which it gives (Gives / Doesn't give; anything else is dropped).
     if (givesChoice(d.role)) for (const kind of RECIPES[d.role].gives) {
@@ -559,17 +642,46 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     for (const k of CARGO_KINDS) if (bag[k]) goods[k] = bag[k];
     economy.deliveredGoods.set(townId, goods);
   }
+  // (A town's fair: its month and year left, at most a fair's own, and its props by the station.)
+  for (const [townId, left, year, props] of save.fairs ?? []) {
+    if (!isTown(townId)) continue;
+    economy.fairs.set(townId, { left: Math.min(left, FAIR_SECONDS), year: Math.min(year, FAIR_YEAR), props: [...props] });
+  }
+  for (const [carId, grade, left] of save.overhauls ?? []) economy.overhauls.set(carId, { grade, left: Math.min(left, OVERHAUL_SECONDS) });
+  // (The Royal shed given, and its train's name and line while stored; its visits: game/royal.ts.)
+  if (save.royalShed) economy.royalShed = { name: save.royalShed[0], line: save.royalShed[1] };
+  for (const [townId, left, year] of save.royalVisits ?? []) if (isTown(townId)) economy.royalVisits.set(townId, { left: Math.min(left, VISIT_SECONDS), year: Math.min(year, VISIT_YEAR) });
+  // (A harbour's market: what it's bought lately, each good at most a full glut: game/harbours.ts.)
+  for (const [depotId, bag] of save.gluts ?? []) {
+    const got: Bag = {};
+    for (const k of CARGO_KINDS) if (bag[k]) got[k] = Math.min(bag[k], GLUT_MAX);
+    if (Object.keys(got).length > 0) economy.gluts.set(depotId, got);
+  }
+  // (A harbour's standing order: what every boat brings, at most a cargo ship's load in all.)
+  for (const [depotId, bag] of save.imports ?? []) {
+    const got: Bag = {};
+    let left = SHIP_LOADS;
+    for (const k of CARGO_KINDS) {
+      const n = Math.min(bag[k] ?? 0, left);
+      if (n > 0) got[k] = n;
+      left -= n;
+    }
+    if (Object.keys(got).length > 0) economy.imports.set(depotId, got);
+  }
   for (const [townId, id, bag] of save.placePlans ?? []) {
     if (!isTown(townId)) continue;
     const got: Bag = {};
     for (const k of CARGO_KINDS) if (bag[k]) got[k] = bag[k];
     economy.placePlans.set(townId, { id, got });
   }
+  // (Keyed by project and city, `planKey`: each City ★ builds each once. Saved in the order started, so the plans after
+  // the map's first `FIRST_GRANDS` are the ones that take more goods, `big`.)
   for (const [id, townId, stage, bag, prop, riders] of save.grandPlans ?? []) {
-    if (!isTown(townId)) continue;
+    if (!isTown(townId) || economy.grandPlans.has(planKey(id, townId))) continue;
     const got: Bag = {};
     for (const k of CARGO_KINDS) if (bag[k]) got[k] = bag[k];
-    economy.grandPlans.set(id, { townId, stage, got, prop, ...(riders ? { riders } : {}) });
+    const big = economy.grandPlans.size >= FIRST_GRANDS;
+    economy.grandPlans.set(planKey(id, townId), { id, townId, stage, got, prop, ...(riders ? { riders } : {}), ...(big ? { big } : {}) });
   }
   for (const [townId, bag] of save.grandGift ?? []) {
     if (!isTown(townId)) continue;
@@ -617,6 +729,17 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
       if (car.kind === "engine" && name) sim.setName(car.id, name);
       const livery = t.cars[i].livery;
       if (livery) sim.setLivery(car.id, livery);
+      // Its train's delivery history (saved on its key engine), and where its load or its riders came aboard.
+      const log = t.cars[i].history;
+      if (log) economy.history.trains.set(trainKey(train), loadLog(log, (d) => !!economy.depot(d)));
+      for (const [from, at] of t.cars[i].since ?? []) {
+        if (!economy.depot(from)) continue;
+        if (car.kind === "passenger") {
+          let m = economy.history.riderSince.get(car.id);
+          if (!m) economy.history.riderSince.set(car.id, (m = new Map()));
+          m.set(from, at);
+        } else economy.history.carSince.set(car.id, { from, at });
+      }
       const on = t.cars[i].line;
       if (car.kind === "engine" && on) {
         joinSavedLine(economy, save.lines ?? [], car.id, on.id, on.next, on.via);
@@ -686,6 +809,14 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     const from = kept ? Math.min(b.from, stops.length - 1) : 0;
     const id = boatId++;
     economy.boats.set(id, { id, name: b.name, barges: b.barges, load, stops, from, docked: kept ? b.docked : true, t: kept ? b.t : 0, going: b.going, home: isDock(economy.depot(b.home)) ? b.home : stops[0].depotId, loadedAt: {} });
+    // (Its history, and where its goods came aboard.)
+    if (b.history) economy.history.boats.set(id, loadLog(b.history, (d) => !!economy.depot(d)));
+    for (const [good, from, at] of b.since ?? []) {
+      if (!economy.depot(from)) continue;
+      let m = economy.history.boatSince.get(id);
+      if (!m) economy.history.boatSince.set(id, (m = new Map()));
+      m.set(good, { from, at });
+    }
   }
   if (broughtBack.length > 0) {
     // (Pinned as the editor pins: map pieces, lifts, and track under a train.)
@@ -716,6 +847,12 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
   if (!landscape.siteless && !landscape.secretPlan) {
     landscape.secretPlan = planSecrets(landscape.seed, landscape.coast ?? null, (px, pz) => landscape.grid.hasPlot(px, pz) || ringOf(px, pz) === 0);
     landscape.secrets ??= [];
+  }
+  // A save from before the summit (the game arc's first wonder, 2026-11-28): its peak planned now on land it doesn't
+  // have yet (as the secrets were), so it's on the map's land for sale from now on, in view from the land it has.
+  if (!landscape.siteless && landscape.secretPlan && !landscape.secretPlan.some((p) => p.kind === "summit")) {
+    const top = summitPlan(landscape.seed, landscape.coast ?? null, hillsOfLand(landscape), waterOfLand(landscape), landscape.secretPlan, (px, pz) => landscape.grid.hasPlot(px, pz) || ringOf(px, pz) === 0);
+    if (top) landscape.secretPlan.push(top);
   }
   // A found secret's halt that isn't on the layout (it can't be taken up: a save from elsewhere) is laid again.
   for (const s of landscape.secrets ?? []) if (s.found && haltPieceOf(layout, s) === undefined && landscape.grid.hasPlot(s.plot.px, s.plot.pz)) findSecret(world, s);
@@ -937,7 +1074,7 @@ export function loadTips(): { done: string[]; shown: string[] } {
 }
 
 /** Game mode: the toy box, blueprints learned and the workshop's orders (see `Progress`), beside the game's autosave. */
-const PROGRESS_KEY = "woodrail.game.progress.v1";
+export const PROGRESS_KEY = "woodrail.game.progress.v1";
 
 export function saveProgress(data: unknown): void {
   if (locked.has("game")) return;

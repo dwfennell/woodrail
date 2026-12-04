@@ -180,14 +180,14 @@ describe("big stations are halts (Game mode)", () => {
     });
   }
 
-  it("placed near a town in Game mode, it's a stop of that town, named for the kit", () => {
+  it("placed near a town in Game mode, it's a stop of that town, named for its kind", () => {
     const w = buildStarterWorld();
     const town = w.landscape.towns[0];
     const piece = appendPiece(w.layout, "kit-grand-terminus", false, connectorRef(w.stations.get(town.id)!, 0));
     syncIndustries(w, true);
     const d = w.economy.depotAtPiece(piece)!;
     expect([d.role, d.townId, w.economy.isHalt(d)]).toEqual(["town", town.id, true]);
-    expect(routeStops(w).find((s) => s.depotId === d.id)?.name).toBe(`${town.name} terminus`);
+    expect(routeStops(w).find((s) => s.depotId === d.id)?.name).toBe(`${town.name} Terminus`);
   });
 });
 

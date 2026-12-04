@@ -1,7 +1,7 @@
 // End-to-end: the airport (Game mode, a 390×844 phone with touch). Late-game spec A1
 // (docs/superpowers/specs/2026-11-04-late-game-design.md).
 //
-//   1. Learned (a setup shortcut: the study isn't what's tested), the airport is on the Industries tab, unlocked.
+//   1. Learned (a setup shortcut: the study isn't what's tested), the airport is on the Industries tab's Sea & air shelf, unlocked.
 //   2. Setup: track from the first town's station toward the forest, a straight on it swapped for an airport (as a drop
 //      would), a train of an engine and two coaches put down by the airport.
 //   3. Its route planned by taps: the engine, Plan a route, the airport, the town's station, Done.
@@ -118,7 +118,7 @@ await settle();
 await p.keyboard.press("Escape");
 await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
 
-// 1. Learned (setup), the airport is on the Industries tab, unlocked.
+// 1. Learned (setup), the airport is on the Industries tab's Sea & air shelf, unlocked.
 await p.evaluate(() => {
   const w = window.woodrail;
   for (const t of ["passengers", "routes", "electricity", "harbours", "airport"]) w.learn(t);
@@ -126,11 +126,23 @@ await p.evaluate(() => {
 });
 await p.evaluate(() => [...document.querySelectorAll(".tabs button")].find((e) => e.textContent.trim().startsWith("Industries"))?.click());
 await p.waitForTimeout(600);
+// (On the tab's Sea & air shelf, opened by a tap: the shelves by what they're for, src/ui/tray-catalogue.ts.)
+{
+  const at = await p.evaluate(() => {
+    const e = [...document.querySelectorAll(".scroller .tray-item.tray-group")].find((x) => x.querySelector(".label")?.textContent.trim() === "Sea & air");
+    if (!e) return null;
+    e.scrollIntoView({ inline: "center" });
+    const r = e.getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  });
+  if (at) await p.touchscreen.tap(at[0], at[1]);
+  await p.waitForTimeout(600);
+}
 const tile = await p.evaluate(() => {
   const e = document.querySelector(".tray-item[data-key='piece:depot-airport']");
   return e ? { locked: /Locked/.test(e.textContent) } : null;
 });
-check("1. Airport learned: it's on the Industries tab, unlocked", !!tile && !tile.locked, JSON.stringify(tile));
+check("1. Airport learned: it's on the Industries tab's Sea & air shelf, unlocked", !!tile && !tile.locked, JSON.stringify(tile));
 
 // 2. Setup: the station's line toward the forest, a straight on it swapped for the airport, a coach train by it.
 const setup = await p.evaluate(async () => {

@@ -1,5 +1,5 @@
 // End-to-end: the post (Game mode, a 390×844 phone with touch). A new game: the Post office is locked on the
-// Industries shelf and there's no mail van on the Wagons shelf. Post office learned: both on the tray, unlocked. Then
+// Town & power shelf and there's no mail van on the Wagons shelf. Post office learned: both on the tray, unlocked. Then
 // the payoff: track between the first two towns' stations, a post office on the way, and a train of two mail vans
 // routed by taps (the first town, the post office, the second town). It runs: the towns post mail, the mail vans take
 // it to the post office, which sorts it, and the post goes on to the towns, paid in full. A town that's had post gets a
@@ -123,9 +123,10 @@ await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip"
 
 // 2. Not learned: the post office is locked, and there's no mail van.
 await tapText(".tabs button", "Industries");
-await tapText(".tray-item.tray-group", "Industries");
+// (A new game's Industries tab has the one shelf, Town & power, and opens straight onto it: the tap finds no shelf.)
+await tapText(".tray-item.tray-group", "Town & power");
 const before = await tray();
-check("not learned: the Post office is on the Industries shelf, locked", before["piece:depot-postoffice"] === true, JSON.stringify(before["piece:depot-postoffice"]));
+check("not learned: the Post office is on the Town & power shelf, locked", before["piece:depot-postoffice"] === true, JSON.stringify(before["piece:depot-postoffice"]));
 await tapText(".tabs button", "Trains");
 await tapText(".tray-item.tray-group", "Wagons");
 check("…and no mail van on the Wagons shelf", !("train:Mail van" in (await tray())), JSON.stringify(Object.keys(await tray())));
@@ -145,9 +146,9 @@ const wagons = await tray();
 check("learned: the mail van on the Wagons shelf, unlocked", wagons["train:Mail van"] === false, JSON.stringify(wagons));
 await shot("1-mail-van-on-the-tray");
 await tapText(".tabs button", "Industries");
-await tapText(".tray-item.tray-group", "Industries");
+await tapText(".tray-item.tray-group", "Town & power");
 const after = await tray();
-check("…and the Post office unlocked on the Industries shelf", after["piece:depot-postoffice"] === false, JSON.stringify(after["piece:depot-postoffice"]));
+check("…and the Post office unlocked on the Town & power shelf", after["piece:depot-postoffice"] === false, JSON.stringify(after["piece:depot-postoffice"]));
 await shot("2-post-office-on-the-tray");
 
 // 4. Setup (not what's tested): track from the first town's station to the second's, laid by the player's own

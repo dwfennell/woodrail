@@ -66,6 +66,8 @@ function buildSky(): Mesh {
   const sky = new Mesh(g, new MeshBasicMaterial({ vertexColors: true, side: BackSide, fog: false, depthWrite: false }));
   sky.renderOrder = -1;
   sky.frustumCulled = false;
+  // (Named: it follows the camera, so `skyIntruders` leaves it out.)
+  sky.name = "sky";
   return sky;
 }
 

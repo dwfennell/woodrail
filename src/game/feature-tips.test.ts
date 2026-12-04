@@ -8,6 +8,7 @@ import { buildStarterWorld, syncIndustries, type World } from "./world";
 import { placeCardInfo } from "../ui/piece-info";
 import { tipRowHtml } from "../ui/goals-panel";
 import mainSrc from "../main.ts?raw";
+import engineCardSrc from "./engine-card-controller.ts?raw";
 
 const ctx = (o: Partial<TipContext> = {}): TipContext => ({ learned: new Set(), goalDone: () => false, queued: 0, waitingEngine: null, ringLine: null, ...o });
 const learned = (...ids: string[]) => ctx({ learned: new Set(ids) });
@@ -59,7 +60,7 @@ describe("feature tips: light onboarding for the systems after the core goals", 
     const tips = new TipTracker();
     tips.update(w, learned("jam"));
     expect(tips.current()?.id).toBe("jam");
-    expect(tips.current()!.guide(w, learned("jam"))).toMatchObject({ tab: "industries", shelf: "Industries" });
+    expect(tips.current()!.guide(w, learned("jam"))).toMatchObject({ tab: "industries", shelf: "Farms & food" });
     put(w, "depot-jam", 3000, -3000);
     tips.update(w, learned("jam"));
     expect(tips.isDone("jam")).toBe(true);
@@ -151,7 +152,7 @@ describe("feature tips: light onboarding for the systems after the core goals", 
   it("main checks the tips with the goals, not per frame, and says each blueprint's tip on its Learned toast", () => {
     expect(mainSrc).toMatch(/checkStickers\(announce, fresh\.length > 0\);\s*checkTips\(announce\);/);
     expect(mainSrc).toContain("tip: tipText");
-    expect(mainSrc).toContain('tips.finish("leave-now")');
+    expect(engineCardSrc).toContain('tips.finish("leave-now")');
     expect(mainSrc).toContain('tips.finish("ring-reverse")');
   });
 });

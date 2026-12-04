@@ -1,7 +1,11 @@
 import {
   addPlotSecret,
   addStartSecret,
+  placeSecret,
   planSecrets,
+  planSummit,
+  frameOf,
+  frameToWorld,
   ringOf,
   type SecretPlan,
   addTrackPoints,
@@ -38,6 +42,7 @@ import {
   type Town,
 } from "../landscape";
 import { Economy, type DepotRole } from "../economy";
+import { haltBaseName, nameHalt, townsInReach } from "./halt-names";
 import { Sim } from "../sim";
 import { isSecretKit, kitOf, Layout, LOOKOUT_KIT, METRO_KIOSK, METRO_KIT, OBSERVATORY_KIT, RISER_HEIGHT, SECRET_KINDS, secretKitOf, type PieceTypeId } from "../track";
 
@@ -203,19 +208,25 @@ export function syncIndustries(world: World, halts = false): boolean {
     const piece = world.layout.getPiece(id)!;
     const type = piece.type;
     if (halts && HALT_KITS.has(type)) {
-      // A halt (Game mode): a passenger stop for the town nearest it, kept linked to the nearest as it moves.
+      // A halt (Game mode): a passenger stop for the town nearest it, kept linked to the nearest as it moves; or to the
+      // one the player chose on its card while that's still nearly as near (`haltChoices`).
       const town = stopTown(world.landscape, type, piece.pose);
-      const d = world.economy.depotAtPiece(id);
+      let d = world.economy.depotAtPiece(id);
       if (d) {
-        if (town && d.townId !== town.id) d.townId = town.id;
+        if (d.picked && !haltChoices(world.landscape, type, piece.pose).some((t) => t.id === d!.townId)) d.picked = false;
+        if (town && !d.picked && d.townId !== town.id) d.townId = town.id;
       } else if (town) {
-        world.economy.addDepot("town", id, town.id);
+        d = world.economy.addDepot("town", id, town.id);
         added = true;
       }
+      // Its own name ("Rookhurst West"), given once and kept (a town's own station, upgraded to a big station's kit,
+      // is its town's).
+      if (d && !world.economy.stationPieces.has(id)) nameHalt(world.economy, d, haltBaseName(type, world.landscape.towns.find((t) => t.id === d!.townId) ?? null, piece.pose));
       continue;
     }
     // An industry's piece, or a kit piece that's a cargo stop (Sandbox's loaders and unloaders: in Game mode, `halts`,
-    // they're looks only, with no endless heap).
+    // they're no stop and no endless heap, but yard machines that speed the crane of a yard they're joined to:
+    // src/economy/yard-machines.ts).
     // (Water transport's kits, a landing and a ferry slip, are Game mode's own depots: kept there too.)
     const kitRole = kitOf(type)?.depot;
     const role = INDUSTRY_ROLE[type] ?? (kitRole && (!halts || kitRole === "landing" || kitRole === "slip" || kitRole === "boatyard" || kitRole === "shipyard") ? kitRole : undefined);
@@ -305,6 +316,16 @@ export function haltWhy(land: Landscape, type: PieceTypeId, pose: { x: number; z
   if (isSightStop(type)) return onHilltop(land, pose) ? null : type === LOOKOUT_KIT ? LOOKOUT_LOW : OBSERVATORY_LOW;
   if (type === METRO_KIT) return metroTown(land, pose) ? null : METRO_ENTRANCE;
   return HALT_KITS.has(type) && !haltTown(land, pose) ? HALT_TOO_FAR : null;
+}
+
+/**
+ * The towns a halt at `pose` may be a stop of, nearest first, when there's a choice (two towns nearly as near: its card
+ * offers the other); empty for a stop whose town isn't the player's to choose (a lookout's, an observatory's, a
+ * secret's: riders from every town; a metro stop's: the town over it).
+ */
+export function haltChoices(land: Landscape, type: PieceTypeId, pose: { x: number; z: number; heading: number }): Landscape["towns"][number][] {
+  if (!HALT_KITS.has(type) || isSightStop(type) || type === METRO_KIT) return [];
+  return townsInReach(land, pose, HALT_REACH);
 }
 
 /** The town a halt is a stop of: the nearest within `HALT_REACH`; a lookout's, the nearest however far. */
@@ -505,6 +526,9 @@ export function startLand(seed: number, starter = false, coast = true, hills: Hi
   addStartSites(land);
   // The map's secrets: where they'll go (saved with it), and the start's one if it has one.
   land.secretPlan = planSecrets(seed, land.coast ?? null);
+  // (And the summit's peak, the game arc's first wonder: on land for sale beside the start, in view from the start.)
+  const top = summitPlan(seed, land.coast ?? null, hills, water, land.secretPlan);
+  if (top) land.secretPlan.push(top);
   land.secrets = [];
   addStartSecret(land, land.secretPlan, { keepOff: starterKeepOff(land) });
   return land;
@@ -599,12 +623,47 @@ const forSale = new WeakMap<Landscape, Map<number, { part: Landscape; extras: bo
 /** A plot's land as `generatePlot` makes it, then with the map's extras (`addPlotExtras`): towns and old sites. */
 export function plotLand(seed: number, px: number, pz: number, coast: Landscape["coast"], hills?: Hilliness, water?: Water): Landscape {
   const part = generatePlot(seed, px, pz, coast ?? null, hills, water);
-  addPlotExtras(part, px, pz);
-  // (Its secret, if the plan puts one here: as a first choice, as an alternate only if the plot before it had no room.)
   const plan = planSecrets(seed, coast ?? null);
+  const top = summitPlan(seed, coast ?? null, hills, water, plan);
+  if (top) plan.push(top);
+  if (!summitPlot(plan, px, pz)) addPlotExtras(part, px, pz);
+  // (Its secret, if the plan puts one here: as a first choice, as an alternate only if the plot before it had no room.)
   addPlotSecret(part, plan, px, pz, (p) => p.px !== px || p.pz !== pz ? (ringOf(p.px, p.pz) > 0 && !!plotLand(seed, p.px, p.pz, coast, hills, water).secrets?.some((s) => s.kind === p.kind)) : false);
   return part;
 }
+
+/** `summitPlan`'s answers for new maps (no `skip`), by seed, coast, hills and water: worked out once a map. */
+const summits = new Map<string, SecretPlan | null>();
+
+/**
+ * Where a map's summit goes (`planSummit`): the first plot beside the start (else further out) whose land, made as it will
+ * be for sale (without the map's extras: `summitPlot`), has room for the peak. A few plots' land made at most, about
+ * 15 ms each on a desktop; kept by its inputs for a new map's (`skip` unset), as plots' scenery asks it often.
+ */
+export function summitPlan(seed: number, coast: Landscape["coast"], hills: Hilliness | undefined, water: Water | undefined, plan: readonly SecretPlan[], skip?: (px: number, pz: number) => boolean): SecretPlan | null {
+  const key = skip ? null : `${seed}:${JSON.stringify(coast ?? null)}:${hills ?? ""}:${water ?? ""}`;
+  if (key !== null && summits.has(key)) return summits.get(key)!;
+  const top = planSummit(seed, coast ?? null, plan, (px, pz) => !!placeSecret(generatePlot(seed, px, pz, coast ?? null, hills, water), { px0: px, pz0: pz, w: 1, h: 1 }, "summit", { px, pz }), skip);
+  if (key !== null) summits.set(key, top);
+  return top;
+}
+
+/**
+ * Where the summit's site stands (its middle), when it's on the map's land or on land for sale already made (the
+ * land around, in view): the camera may look that far past the land's edge (`Game.fitBounds`). Null otherwise.
+ */
+export function summitPoint(land: Landscape): { x: number; z: number } | null {
+  const site = (land.secrets ?? []).find((s) => s.kind === "summit");
+  if (site) return frameToWorld(frameOf(site.piece), 0, 0);
+  const plan = land.secretPlan?.find((p) => p.kind === "summit" && !p.alt);
+  // (Only once its land for sale is made: the land around is made a slice at a time, `Game.prepareAround`.)
+  if (!plan || !hasLandForSale(land, plan.px, plan.pz)) return null;
+  const far = landForSale(land, plan.px, plan.pz).secrets?.find((s) => s.kind === "summit");
+  return far ? frameToWorld(frameOf(far.piece), 0, 0) : null;
+}
+
+/** Is this plot the summit's first choice (the game arc's peak, `planSummit`)? Its land gets none of the extras. */
+export const summitPlot = (plan: readonly SecretPlan[], px: number, pz: number): boolean => plan.some((p) => p.kind === "summit" && !p.alt && p.px === px && p.pz === pz);
 
 /** The land a plot would bring (generated on first ask, then kept). */
 export function landForSale(land: Landscape, px: number, pz: number): Landscape {
@@ -626,7 +685,8 @@ export function prepareLandForSale(land: Landscape, px: number, pz: number): boo
     return true;
   }
   if (!have.extras) {
-    addPlotExtras(have.part, px, pz, !land.siteless);
+    // (The summit's plot has none of the map's extras, its extra towns and old industries, so the peak has room.)
+    if (!land.secretPlan || !summitPlot(land.secretPlan, px, pz)) addPlotExtras(have.part, px, pz, !land.siteless);
     // (Its secret, if the map's plan puts one here: `planSecrets`.)
     if (land.secretPlan) addPlotSecret(have.part, land.secretPlan, px, pz, (p) => secretPlaced(land, p));
     have.extras = true;

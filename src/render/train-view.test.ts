@@ -1,0 +1,81 @@
+import { Box3, Matrix4, MeshStandardMaterial, Vector3, type Mesh, type Object3D } from "three";
+import { describe, expect, it } from "vitest";
+import { CAR_SPECS } from "../sim";
+import { loadBlenderModels } from "./blender-models";
+import type { Materials } from "./materials";
+import { buildCarModel, disposeObject } from "./train-models";
+import { shellMatrix, TrainView } from "./train-view";
+
+function stableMaterials(): Materials {
+  const made = new Map<string, MeshStandardMaterial>();
+  const m = (key: string) => {
+    let x = made.get(key);
+    if (!x) made.set(key, (x = new MeshStandardMaterial()));
+    return x;
+  };
+  const lacquer = (c: string) => {
+    const x = m(`lacquer ${c}`);
+    x.userData.paintColor = c;
+    return x;
+  };
+  return new Proxy({ lacquer } as unknown as Materials, { get: (t, k) => (k in t ? t[k as keyof Materials] : m(String(k))) });
+}
+
+/** A car's selection shells, as its card's opening makes them (`TrainView.makeShells`, private: reached for the test). */
+const shellsOf = (view: TrainView, root: Object3D): Mesh[] => (view as unknown as { makeShells(root: Object3D): Mesh[] }).makeShells(root);
+
+describe("a selected car's shells", () => {
+  it("stand a little proud of its parts, where the parts are: a part kept apart from a merged mesh too", () => {
+    // A part of 10 000 units, its node scaling it to 100 mm and standing it 500 mm along: its shell grown by 2 mm a side.
+    const place = new Matrix4().makeScale(0.01, 0.01, 0.01).setPosition(500, 20, 0);
+    const m = shellMatrix(place, new Vector3(0, 0, 0), new Vector3(10000, 10000, 10000), new Vector3(0.01, 0.01, 0.01), 2);
+    const box = new Box3(new Vector3(-5000, -5000, -5000), new Vector3(5000, 5000, 5000)).applyMatrix4(m);
+    expect(box.min.x).toBeCloseTo(448, 3);
+    expect(box.max.x).toBeCloseTo(552, 3);
+    expect(box.min.y).toBeCloseTo(-32, 3);
+    // Without a place of its own (a part drawn on its own), about its centre.
+    const plain = new Box3(new Vector3(0, 0, 0), new Vector3(100, 50, 20)).applyMatrix4(shellMatrix(null, new Vector3(50, 25, 10), new Vector3(100, 50, 20), new Vector3(1, 1, 1), 2));
+    expect(plain.min.toArray()).toEqual([-2, -2, -2]);
+    expect(plain.max.toArray()).toEqual([102, 52, 22]);
+  });
+
+  it("on every engine look and a coach (Blender cars, their paint merged): no bigger than the car, round it", async () => {
+    // (A bug report, 2026-12-01: an express engine's card open, its train's shells were metres across, up in the sky over
+    // a zoomed-out view: docs/agents/reports/2026-12-01-sky-shapes-zoomed-out.txt.)
+    await loadBlenderModels();
+    const mats = stableMaterials();
+    const view = new TrainView(mats);
+    for (const [kind, look] of [
+      ["engine", "electric"],
+      ["engine", "classic"],
+      ["engine", "express"],
+      ["passenger", "classic"],
+    ] as const) {
+      const model = buildCarModel(kind, mats, 0, look);
+      const shells = shellsOf(view, model.root);
+      expect(shells.length, `${kind} ${look}`).toBeGreaterThan(2);
+      model.root.updateMatrixWorld(true);
+      const car = new Box3();
+      model.root.traverse((o) => {
+        if ((o as Mesh).isMesh && !shells.includes(o as Mesh) && o.name !== "shadow") car.union(new Box3().setFromObject(o, true));
+      });
+      const length = CAR_SPECS[kind].length;
+      for (const level of ["trainMatrix", "carMatrix"] as const) {
+        for (const shell of shells) {
+          shell.matrix.copy(shell.userData[level] as Matrix4);
+          shell.updateMatrixWorld(true);
+          const box = new Box3().setFromObject(shell, true);
+          const what = `${kind} ${look} ${level} ${box.min.toArray().map(Math.round)} ${box.max.toArray().map(Math.round)}`;
+          // Within the car's own box, give or take the rim (a few mm).
+          expect(box.min.x, what).toBeGreaterThan(car.min.x - 6);
+          expect(box.max.x, what).toBeLessThan(car.max.x + 6);
+          expect(box.min.y, what).toBeGreaterThan(car.min.y - 6);
+          expect(box.max.y, what).toBeLessThan(car.max.y + 6);
+          expect(box.max.z - box.min.z, what).toBeLessThan(car.max.z - car.min.z + 12);
+          expect(box.max.x - box.min.x, what).toBeLessThan(length + 20);
+        }
+      }
+      disposeObject(model.root);
+    }
+  });
+});

@@ -174,6 +174,62 @@ export function nearPlaneFor(distance: number): number {
   return Math.max(5, distance / 30);
 }
 
+/**
+ * Far out, the view is held to the table (bug report 2026-11-29, "zoomed out far enough this looks odd": a line's
+ * sheet open, the view pulled back and panned to the land's edge, two thirds of the screen was haze and the countryside
+ * beyond, the map small in a corner). Three limits that tighten only as the view pulls back, so close up nothing
+ * changes:
+ *
+ * - `heldBounds`: the point looked at is kept in from the land's edge by about half the ground the view spans
+ *   (`farInset`): at the zoom limit, near the land's middle.
+ * - `maxPolarFor`: the view looks down more steeply (no lower than `FAR_MAX_POLAR` from straight down), so the horizon
+ *   and the hazy countryside don't fill the top of the screen.
+ * - `landMaxDistance`: no further out than shows the whole land (a small land isn't seen from as far as a big one).
+ *
+ * All a few multiplications, no allocation: set every frame.
+ */
+export const NEAR_MAX_POLAR = 1.42;
+export const FAR_MAX_POLAR = 0.95;
+/** The tilt limit eases from `NEAR_MAX_POLAR` to `FAR_MAX_POLAR` between these distances (mm). */
+export const FAR_TILT_FROM = 3000;
+export const FAR_TILT_TO = 9000;
+/** Ground the view may show past the land's edge before the look-at point is held in (mm). */
+export const FAR_EDGE_SLACK = 1500;
+/** A land's whole span fits the zoom limit's view this many times over (with the haze around it). */
+const LAND_FIT = 0.85;
+/** The zoom limit is never nearer than this (a tiny land: still a way out). */
+export const LAND_MAX_MIN = 6000;
+
+export function maxPolarFor(distance: number): number {
+  const t = Math.min(1, Math.max(0, (distance - FAR_TILT_FROM) / (FAR_TILT_TO - FAR_TILT_FROM)));
+  const e = t * t * (3 - 2 * t);
+  return NEAR_MAX_POLAR + (FAR_MAX_POLAR - NEAR_MAX_POLAR) * e;
+}
+
+/** How far in from the land's edge (mm) the look-at point is held from `distance` mm out. 0 close up. */
+export function farInset(distance: number, fovDeg: number): number {
+  return Math.max(0, distance * Math.tan((fovDeg * Math.PI) / 360) - FAR_EDGE_SLACK);
+}
+
+/** `land` pulled in by `inset` on every side, never past its middle (in place in `out`). */
+export function heldBounds(land: ViewBounds, inset: number, out: ViewBounds): ViewBounds {
+  if (!Number.isFinite(land.x0 + land.x1 + land.z0 + land.z1)) return Object.assign(out, land);
+  const cx = (land.x0 + land.x1) / 2;
+  const cz = (land.z0 + land.z1) / 2;
+  out.x0 = Math.min(cx, land.x0 + inset);
+  out.x1 = Math.max(cx, land.x1 - inset);
+  out.z0 = Math.min(cz, land.z0 + inset);
+  out.z1 = Math.max(cz, land.z1 - inset);
+  return out;
+}
+
+/** The zoom limit for a land (its bounds, mm): far enough to see it all, within `cap`. */
+export function landMaxDistance(land: ViewBounds, fovDeg: number, cap: number): number {
+  const half = Math.hypot(land.x1 - land.x0, land.z1 - land.z0) / 2;
+  if (!Number.isFinite(half)) return cap;
+  return Math.min(cap, Math.max(LAND_MAX_MIN, (LAND_FIT * half) / Math.tan((fovDeg * Math.PI) / 360)));
+}
+
 const sph = new Spherical();
 const off = new Vector3();
 
@@ -302,6 +358,13 @@ export class CameraDirector {
   /** Half extents of the area the camera may look at (the mat). */
   bounds: ViewBounds = { x0: -Infinity, z0: -Infinity, x1: Infinity, z1: Infinity };
   /**
+   * The bounds that hold with the view `distance` mm out (the game holds a far view in from the land's edge:
+   * `heldBounds`); null: `bounds` whatever the distance. A glide's goal is kept within those of where it ends, not
+   * where it starts: from far out, a glide in to a point near the land's edge stopped short at the far view's held
+   * bounds (e2e:landscaping: the hill square off the screen, its tap on nothing).
+   */
+  boundsFor: ((distance: number) => ViewBounds) | null = null;
+  /**
    * The part of the view that shows the map (see `ViewRoom`), as the game measures it: glides asked to (`inRoom`), and
    * a followed train, centre their target there, not behind an open card. Measured only when it may have changed
    * (`roomChanged`), never per frame.
@@ -363,9 +426,13 @@ export class CameraDirector {
     to.radius = Math.min(c.maxDistance, Math.max(c.minDistance, to.radius));
     to.phi = Math.min(c.maxPolarAngle, Math.max(0.05, to.phi));
     this.zoomGoal = -1;
-    // (In the room: the target in the middle of what the map shows, above a card, not behind it.)
+    // (In the room: the target in the middle of what the map shows, above a card, not behind it. Measured afresh: a
+    // card closed just now is still in the room the ResizeObserver last reported (it reports after the next layout),
+    // and a glide set off in the same moment framed its target where the card had left room, under the goal bar
+    // (e2e:water: the shipyard's card closed, the yard glided to, its tap on the bar). A layout read a glide.)
+    if (opts.inRoom) this.roomStale = true;
     const goal = opts.inRoom ? this.aimed(target, to, new Vector3()) : target.clone();
-    this.shot = { fromTarget: c.target.clone(), toTarget: this.onMat(goal, this.seenBounds(goal, to)), from, to, elapsed: 0, duration: opts.duration ?? 0.7, delay: opts.delay ?? 0, track: opts.track, inRoom: opts.inRoom, fresh: true };
+    this.shot = { fromTarget: c.target.clone(), toTarget: this.onMat(goal, this.seenBounds(goal, to, this.boundsFor?.(to.radius) ?? this.bounds)), from, to, elapsed: 0, duration: opts.duration ?? 0.7, delay: opts.delay ?? 0, track: opts.track, inRoom: opts.inRoom, fresh: true };
   }
 
   /** Frame a point of interest of the given radius, keeping the viewing direction. Never zooms out. */
@@ -415,8 +482,7 @@ export class CameraDirector {
    * land's edge needed the look-at point 600 mm past the bound, it was clamped, and the route stayed under the card.
    * With no room, or a room centred on the screen, they're the bounds. A few microseconds: no allocation.
    */
-  private seenBounds(target: Vector3, s: Spherical): ViewBounds {
-    const b = this.bounds;
+  private seenBounds(target: Vector3, s: Spherical, b: ViewBounds = this.bounds): ViewBounds {
     const a = this.currentRoom() ? this.aimed(target, s, this.seenAim) : this.seenAim.copy(target);
     // (Looking at `a` shows `target` in the room's middle: the bounds go as far the same way.)
     const dx = a.x - target.x;
@@ -465,7 +531,8 @@ export class CameraDirector {
     if (this.shot) {
       const s = this.shot;
       if (s.track && !s.track(s.toTarget)) s.track = undefined;
-      this.onMat(s.toTarget, this.seenBounds(s.toTarget, s.to));
+      // (Within the bounds of where it ends: `boundsFor`.)
+      this.onMat(s.toTarget, this.seenBounds(s.toTarget, s.to, this.boundsFor?.(s.to.radius) ?? this.bounds));
       // (By the time that's passed, not the frame's step capped at a tenth of a second: on a device that draws a frame
       // every few seconds a 0.9 s glide took a frame a tenth, crawling on for half a minute, QA. A long frame lands it.)
       // Its first step is capped all the same: the time before it is the frame that started it (a slow tap's handler,
@@ -546,7 +613,10 @@ export class CameraDirector {
   /** Pull the view back within bounds: target over the mat, distance and tilt within limits. */
   constrain(): void {
     const c = this.controls;
-    clampTarget(c.target, this.camera.position, this.seenBounds(c.target, this.seenSph.setFromVector3(this.tmp.subVectors(this.camera.position, c.target))));
+    const s = this.seenSph.setFromVector3(this.tmp.subVectors(this.camera.position, c.target));
+    // (The bounds for the view's distance now: a glide's last frame came in close, and the bounds of the frame before,
+    // far out, held it in short of where it was sent. `bounds` is set after the director's update each frame.)
+    clampTarget(c.target, this.camera.position, this.seenBounds(c.target, s, this.boundsFor?.(s.radius) ?? this.bounds));
     clampView(c.target, this.camera.position, c.minDistance, c.maxDistance, c.maxPolarAngle);
   }
 }

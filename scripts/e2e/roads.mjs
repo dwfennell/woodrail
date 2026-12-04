@@ -986,8 +986,8 @@ if (route && route.path.length <= 60) {
     w.learn("halts");
     w.learn("buses");
   });
-  // (The Industries tab shows its shelves as folders: the Lineside one opened, as a tap does.)
-  // (Pressed with the pointer, scrolled into view first: the Lineside shelf is the last on the tab, as kits-game does.)
+  // (The Industries tab shows its shelves as folders: the Stations one opened, as a tap does.)
+  // (Pressed with the pointer, scrolled into view first: the Stations shelf can be past the screen's edge, as kits-game does.)
   const press = async (selector, text) => {
     const at = await p.evaluate(
       ({ selector, text }) => {
@@ -1004,8 +1004,8 @@ if (route && route.path.length <= 60) {
   };
   const openLineside = async () => {
     await p.evaluate(() => document.querySelector('.tab[data-tab="industries"]')?.click());
-    await p.locator(".tray-item.tray-group", { hasText: "Lineside" }).first().waitFor({ state: "attached", timeout: 20000 }).catch(() => {});
-    await press(".tray-item.tray-group", "Lineside");
+    await p.locator(".tray-item.tray-group", { hasText: "Stations" }).first().waitFor({ state: "attached", timeout: 20000 }).catch(() => {});
+    await press(".tray-item.tray-group", "Stations");
     await p.locator(".tray-item", { hasText: "Bus stop" }).first().waitFor({ state: "visible", timeout: 20000 }).catch(() => {});
     await p.evaluate(() => [...document.querySelectorAll(".tray-item")].find((b) => b.textContent.includes("Bus stop"))?.scrollIntoView({ inline: "center" }));
   };
@@ -1023,7 +1023,7 @@ if (route && route.path.length <= 60) {
   }
   await openLineside();
   const shelf = await p.evaluate(() => [...document.querySelectorAll(".tray-item")].some((b) => b.offsetParent && b.textContent.includes("Bus stop")));
-  check("X1 Buses learned: the bus stop is on the Industries tab's Lineside shelf", shelf);
+  check("X1 Buses learned: the bus stop is on the Industries tab's Stations shelf", shelf);
   // Squares beside the station, nearest first, open grass (the prop's own rules say where it may go).
   const spots = await p.evaluate((a) => {
     const w = window.woodrail;

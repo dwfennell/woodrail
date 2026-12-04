@@ -1,5 +1,7 @@
 import { ENGINE_SPEED, type CarLook, type Train } from "../sim";
+import { TOPPED_UP } from "../economy/kit-stops";
 import { powerOf } from "./power";
+import { gradeOf, graded, trainInWorks } from "./overhauls";
 import type { World } from "./world";
 
 /**
@@ -31,11 +33,13 @@ export const ENGINES: Partial<Record<CarLook, EngineKind>> = {
   rack: { label: "rack engine", pulls: 2, speed: 0.7, quick: 1.5, rack: true },
   // The metro train's motor car (src/game/metro.ts): quick, electric, two cars of its own.
   metro: { label: "metro train", pulls: 2, speed: 1.3, quick: 1.5, electric: true },
-  // The Royal Train's engine (a grand project's reward): an express's numbers, in claret and gold.
-  royal: { label: "royal engine", pulls: 4, speed: 1.5, quick: 1 },
+  // The Royal Train's engine (a grand project's reward): the best passenger engine there is, faster than the express and
+  // a car more than it (user request 2026-11-29, option A: about 2.3 times their best fare train an hour, not a printer).
+  royal: { label: "royal engine", pulls: 5, speed: 1.6, quick: 1.2 },
 };
 
-const engineOf = (world: World, carId: number): EngineKind => ENGINES[world.sim.lookOf(carId)] ?? ENGINES.classic!;
+/** An engine's kind with its overhaul's grade (game/overhauls.ts): faster, a car more, quicker. */
+const engineOf = (world: World, carId: number): EngineKind => graded(ENGINES[world.sim.lookOf(carId)] ?? ENGINES.classic!, gradeOf(world, carId));
 
 /** An electric engine without a spark of power runs as this (the classic engine's speed and pace): slower, never stopped. */
 export const STEAM: EngineKind = { label: "electric engine", pulls: 6, speed: 1, quick: 1, electric: true };
@@ -48,7 +52,7 @@ const onSparks = (world: World, carId: number): boolean => world.sim.lookOf(carI
 
 /** An engine as it runs now: an electric one without a spark at steam speed. */
 function runningAs(world: World, carId: number): EngineKind {
-  return onSparks(world, carId) && !powerOf(world).engineOn(world, carId) ? STEAM : engineOf(world, carId);
+  return onSparks(world, carId) && !powerOf(world).engineOn(world, carId) ? graded(STEAM, gradeOf(world, carId)) : engineOf(world, carId);
 }
 
 /** Does this train stand for want of power: a metro train while no power station has coal? */
@@ -85,17 +89,48 @@ export function cabooseAtTail(train: Train): boolean {
 }
 
 /**
- * A train's top speed (mm/s): its slowest engine's (an electric one without a spark of power at steam speed), a tenth
- * faster with a caboose at its tail, and a tenth again with Better boilers learned (`boilers`); 0 if it's too heavy
- * for its engines.
+ * An engine's own speed as it runs now, against the classic's: its kind's (`runningAs`), `TOPPED_UP`'s bonus while
+ * an engine service has it topped up (water or coal for steam, fuel for a diesel: src/economy/kit-stops.ts).
+ */
+export function engineSpeed(world: World, carId: number): number {
+  // (A world with no economy, as some of the sim's tests make: never topped up.)
+  return runningAs(world, carId).speed * ((world.economy?.kitStops.toppedUpFor(carId) ?? 0) > 0 ? TOPPED_UP.bonus : 1);
+}
+
+/**
+ * How long (seconds of game time) an engine service's topping up keeps this train faster: the least left of its
+ * topped-up engines, while the boost raises its slowest engine's speed; 0 when it doesn't (none is topped up, or an
+ * engine that isn't holds the train back). For the engine card.
+ */
+export function toppedUpLeft(world: World, cars: readonly { id: number; kind: string }[]): number {
+  let plain = Infinity;
+  let boosted = Infinity;
+  let left = Infinity;
+  for (const c of cars) {
+    if (c.kind !== "engine") continue;
+    const base = runningAs(world, c.id).speed;
+    const t = world.economy?.kitStops.toppedUpFor(c.id) ?? 0;
+    plain = Math.min(plain, base);
+    boosted = Math.min(boosted, t > 0 ? base * TOPPED_UP.bonus : base);
+    if (t > 0) left = Math.min(left, t);
+  }
+  return boosted > plain ? left : 0;
+}
+
+/**
+ * A train's top speed (mm/s): its slowest engine's (an electric one without a spark of power at steam speed, a topped
+ * up one faster: `engineSpeed`), a tenth faster with a caboose at its tail, and a tenth again with Better boilers
+ * learned (`boilers`); 0 if it's too heavy for its engines.
  */
 export function topSpeed(world: World, train: Train, boilers = false): number {
   const l = load(world, train);
   if (l.engines.length === 0) return ENGINE_SPEED;
   if (l.cars > l.pulls) return 0;
   if (metroStands(world, train)) return 0;
+  // (An engine in the works for its overhaul: the train stands till it's out.)
+  if (trainInWorks(world, train)) return 0;
   let speed = Infinity;
-  for (const c of train.cars) if (c.kind === "engine") speed = Math.min(speed, runningAs(world, c.id).speed);
+  for (const c of train.cars) if (c.kind === "engine") speed = Math.min(speed, engineSpeed(world, c.id));
   return ENGINE_SPEED * speed * (cabooseAtTail(train) ? CABOOSE_BONUS : 1) * (boilers ? BOILERS_BONUS : 1);
 }
 

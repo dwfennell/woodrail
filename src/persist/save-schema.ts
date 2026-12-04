@@ -3,9 +3,16 @@ import { ALL_CAR_LOOKS, CAR_KINDS, type CarKind, type CarLook } from "../sim";
 import { AIRPORT_LOUNGE, AIRSHIP_SEATS, CARGO_KINDS, CARGO_SLOTS, KIT_DEPOT_ROLES, MAX_SHEDS, MAX_WAGON_CAPACITY, STORE_MODES, type CargoKind, type StoreMode } from "../economy";
 import { MAX_CONNECTORS, PIECE_TYPES, type PieceTypeId } from "../track";
 import { MAX_VIAS } from "../game/lines";
+import { HALT_NAME_MAX } from "../game/halt-names";
 import { BARGE_LOADS, MAX_BARGES, MAX_BOATS } from "../game/boats";
 import { JOURNAL_CAP, JOURNAL_KEY_MAX, JOURNAL_POINTS_MAX, JOURNAL_TEXT_MAX } from "../game/journal";
+import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { landscapeSchema } from "./landscape-schema";
+import { LOG_LINES, LOG_VISITS } from "../economy/history";
+import { GLUT_MAX, SHIP_LOADS } from "../game/harbours";
+import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
+import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
+import { MAX_ENGINE_NAME } from "../sim";
 import { MAX_PILE, MAX_RIDERS, MAX_SAVED_SPEED, SAVE_VERSION } from "./save-limits";
 
 /**
@@ -22,6 +29,15 @@ const pieceSchema = z.object({
   y: z.number().finite(),
   flipped: z.boolean(),
 });
+
+/**
+ * A train's or boat's delivery history (src/economy/history.ts), oldest first: each visit its game time (s), its depot
+ * (an index in `depots`, −1 gone) and its lines, each [good (cargo index, 40 riders), count, drop 1 or pickup 0, place
+ * (depot index, −1), coins, seconds ridden in all]. No new save version: older saves simply have none.
+ */
+const historySchema = z
+  .array(z.tuple([z.number().finite().min(0), z.number().int().min(-1), z.array(z.tuple([z.number().int().min(0).max(63), z.number().int().min(0), z.union([z.literal(0), z.literal(1)]), z.number().int().min(-1), z.number().int().min(0), z.number().int().min(0)])).max(LOG_LINES)]))
+  .max(LOG_VISITS);
 
 const trainSchema = z.object({
   cars: z
@@ -49,6 +65,10 @@ const trainSchema = z.object({
         // line had no room for it. Optional: older saves work them out afresh.)
         /** `via`: via points passed on the way to its next stop (routing spec §3.5). */
         line: z.object({ id: z.number().int().min(1), next: z.number().int().min(0), joined: z.number().int().min(0).optional(), held: z.literal(true).optional(), via: z.number().int().min(1).optional() }).optional(),
+        /** Its train's delivery history (on the train's key engine: `trainKey`). Absent: none yet. */
+        history: historySchema.optional(),
+        /** Where its load (or each lot of its riders) came aboard: [depot index, game time (s)]. Absent: not known. */
+        since: z.array(z.tuple([z.number().int().min(0), z.number().finite().min(0)])).max(MAX_RIDERS).optional(),
       }),
     )
     .min(1),
@@ -105,6 +125,12 @@ export const saveSchema = z.object({
       townId: z.number().int().min(-1),
       auto: z.boolean(),
       waitFull: z.boolean(),
+      /**
+       * A halt's own name ("Rookhurst West": `DepotState.name`), and that the player chose the town it serves (`picked`).
+       * Optional, no new save version: an older save's halts are named as it loads, as a new one's would be.
+       */
+      name: z.string().min(1).max(HALT_NAME_MAX).optional(),
+      picked: z.literal(true).optional(),
       /** A workshop that takes all the planks trains bring, or a school set to Research first (optional: absent, it shares with towns further on). */
       takesAll: z.literal(true).optional(),
       /** Units on each pile, in cargo order (saves from before grain and flour have just logs and planks). */
@@ -129,6 +155,18 @@ export const saveSchema = z.object({
        * workshop never set), the game's own amounts. No new save version: it's simply missing from an older save.
        */
       keeps: z.partialRecord(z.enum(CARGO_KINDS as [CargoKind, ...CargoKind[]]), z.number().int().min(0).max(MAX_PILE)).optional(),
+      /**
+       * A store's stock levels (Keep stocked, `DepotState.stock`), by kind: how many of each good it asks trains to keep
+       * there. Optional: absent (older saves, and a store with none set), none. No new save version: it's simply missing
+       * from an older save.
+       */
+      stock: z.partialRecord(z.enum(CARGO_KINDS as [CargoKind, ...CargoKind[]]), z.number().int().min(1).max(MAX_PILE)).optional(),
+      /**
+       * A harbour's goods kept on its quay (its card's Keep: its boats leave them, `DepotState.quayKeep`), by kind.
+       * Optional: absent (older saves, and a harbour exporting everything), none kept. No new save version. Strings, so a
+       * good this version doesn't know is left out of a load (and reported), not the whole save.
+       */
+      quayKeep: z.array(z.string()).max(CARGO_SLOTS).optional(),
       /** Of its piles, what's landed there for trains to take away (a harbour's bought goods), in cargo order. */
       landed: z.array(z.number().int().min(0).max(MAX_PILE)).max(CARGO_SLOTS).optional(),
       /** A station's van yard (roads spec D5): goods waiting for its delivery van (or riding it), by kind. */
@@ -147,6 +185,13 @@ export const saveSchema = z.object({
   /** What each town received while joined by road to another (roads spec D2), by kind. Absent: none. */
   roadGot: z.array(z.tuple([z.number().int().min(0), z.record(z.string(), z.number().int().min(0))])).optional(),
   /** Each town's place under way (game/places.ts): town id, the place's id, and the goods it has had. Absent: none. */
+  fairs: z.array(z.tuple([z.number().int().min(0), z.number().min(0).max(FAIR_SECONDS), z.number().min(0).max(FAIR_YEAR), z.array(z.number().int().min(0)).max(FAIR_PROPS.length)])).optional(),
+  royalShed: z.tuple([z.string().max(MAX_ENGINE_NAME * 4), z.number().int().min(-1)]).optional(),
+  royalVisits: z.array(z.tuple([z.number().int().min(0), z.number().min(0).max(VISIT_SECONDS), z.number().min(0).max(VISIT_YEAR)])).optional(),
+  overhauls: z.array(z.tuple([z.number().int().min(0), z.number().int().min(1).max(GRADES.length), z.number().min(0).max(OVERHAUL_SECONDS)])).optional(),
+  gluts: z.array(z.tuple([z.number().int().min(0), z.record(z.string(), z.number().min(0).max(GLUT_MAX))])).optional(),
+  /** Each harbour's standing order (game/harbours.ts): its depot id, and the goods every boat brings, at most a ship's load. Absent: none. */
+  imports: z.array(z.tuple([z.number().int().min(0), z.record(z.string(), z.number().int().min(0).max(SHIP_LOADS))])).optional(),
   placePlans: z.array(z.tuple([z.number().int().min(0), z.string().max(40), z.record(z.string(), z.number().int().min(0))])).optional(),
   /** Grand projects started (game/grand.ts): the project's id, its city's town id, stages done, its stage's goods so far, its site's prop id. Absent: none. */
   grandPlans: z.array(z.tuple([z.string().max(40), z.number().int().min(0), z.number().int().min(0).max(10), z.record(z.string(), z.number().int().min(0)), z.number().int().min(-1), z.number().int().min(0).optional()])).optional(),
@@ -191,6 +236,10 @@ export const saveSchema = z.object({
         t: z.number().finite().min(0),
         going: z.boolean(),
         home: z.number().int().min(0),
+        /** Its delivery history (as an engine's). Absent: none yet. */
+        history: historySchema.optional(),
+        /** Where each good on board came aboard: [cargo index, depot index, game time (s)]. */
+        since: z.array(z.tuple([z.number().int().min(0).max(63), z.number().int().min(0), z.number().finite().min(0)])).max(CARGO_SLOTS).optional(),
       }),
     )
     .max(MAX_BOATS)

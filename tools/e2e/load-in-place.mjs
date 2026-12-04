@@ -203,8 +203,9 @@ check("all three wagons left with planks", loads.every((c) => c.kind === "planks
 const stowed = await p.evaluate(async () => {
   window.__run(3);
   const t0 = performance.now();
-  // (Drawn by the game's own frames: the crane eases home over 1.2 s of the game's time.)
-  while (performance.now() - t0 < 60000 && window.__trolley().distanceTo(window.__home) > 0.5) await new Promise((r) => setTimeout(r, 200));
+  // (Drawn by the game's own frames: the crane eases home over 1.2 s of the game's time. Waited for up to 3 min of real
+  // time: a loaded machine, at many seconds a frame, overran 1 min in the full e2e:affected run.)
+  while (performance.now() - t0 < 180000 && window.__trolley().distanceTo(window.__home) > 0.5) await new Promise((r) => setTimeout(r, 200));
   return { off: window.__trolley().distanceTo(window.__home), crane: window.__crane() };
 });
 check("the train gone, the crane is back home (drawn there, not reaching out over the track)", stowed.off <= 0.5 && stowed.crane === null, JSON.stringify(stowed));

@@ -178,7 +178,7 @@ if (spot && setup.power !== undefined) {
     await p.evaluate(() => {
       const w = window.woodrail;
       const m = [...w.world.props.all()].find((x) => x.asset === "mech-radio-mast");
-      w.interaction.selectProp?.(m.id);
+      w.interaction.propHand.selectProp(m.id);
     });
     await p.waitForTimeout(400);
     return p.evaluate(() => [...document.querySelectorAll(".piece-card")].filter((e) => !e.hidden).map((e) => e.textContent).join(" "));

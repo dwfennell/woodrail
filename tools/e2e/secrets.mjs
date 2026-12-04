@@ -152,7 +152,8 @@ const start = await p.evaluate(async () => {
   const elsewhere = plan.find((q) => !land.grid.hasPlot(q.px, q.pz));
   return { site: s ? { kind: s.kind, found: !!s.found } : null, planned: plan.map((q) => q.kind).sort(), inStart: (land.secrets ?? []).length, landCard: elsewhere ? describeLand(landForSale(land, elsewhere.px, elsewhere.pz)) : "" };
 });
-check("1. the starter map plans six secrets, one in its start (hidden)", start.planned.length === 6 && start.inStart === 1 && start.site && !start.site.found, JSON.stringify(start));
+// Six secrets, and the Summit (a wonder on a secret site of its own kind since 2026-11-28: src/game/wonders.ts).
+check("1. the starter map plans six secrets and the summit, one in its start (hidden)", start.planned.length === 7 && start.planned.includes("summit") && start.inStart === 1 && start.site && !start.site.found, JSON.stringify(start));
 check("1. …the land for sale with one says something lies hidden there", start.landCard.includes("Something lies hidden here"), start.landCard);
 const middle = await sitePoint(0, -10);
 await look(middle, 900, 0.95);
@@ -330,11 +331,19 @@ if (!train.error) {
   const [x, y] = await screenOf({ ...middle, y: 30 });
   await p.touchscreen.tap(x, y);
   await p.waitForFunction(() => !!document.querySelector(".secret-card.found:not([hidden])"), null, { timeout: 15000 }).catch(() => {});
-  const card = await p.evaluate(() => {
+  // (The train still runs, and riders keep getting off: the card follows the count on the game's slow tick, so it's
+  // read with the count in one go, once it has caught up, not the card first and the count later, a trip apart.)
+  // (The card and the count read together; `agreed`: only when they agree, null while the card is a tick behind.)
+  const readCard = (agreed) => {
     const q = (s) => document.querySelector(`.secret-card ${s}`)?.textContent ?? "";
-    return { title: q(".card-title"), trips: q(".secret-trips"), year: q(".secret-year"), tier: q(".secret-tier"), towns: [...document.querySelectorAll(".secret-card .secret-town")].length };
-  });
-  const trips = await p.evaluate(() => window.woodrail.landscape.secrets[0].trips ?? 0);
+    const card = { title: q(".card-title"), trips: q(".secret-trips"), year: q(".secret-year"), tier: q(".secret-tier"), towns: [...document.querySelectorAll(".secret-card .secret-town")].length };
+    const trips = window.woodrail.landscape.secrets[0].trips ?? 0;
+    return !agreed || Number(card.trips.replace(/,/g, "")) === trips ? { card, trips } : null;
+  };
+  const { card, trips } = await p
+    .waitForFunction(readCard, true, { timeout: 10000, polling: 200 })
+    .then((h) => h.jsonValue())
+    .catch(() => p.evaluate(readCard, false));
   check("6. a tap on the found site opens its halt's card: its trips, this year and fares, the sticker's progress, the towns", card.title.endsWith("halt") && Number(card.trips.replace(/,/g, "")) === trips && card.year.includes("this year") && card.tier.includes("Day tripper") && card.towns >= 1, JSON.stringify(card));
   await shot("6-halt-card");
   await tap(".secret-card .close");

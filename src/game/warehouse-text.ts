@@ -28,6 +28,14 @@ export const STORE_MODE_ICON: Record<StoreMode, string> = { both: "⬇⬆", in: 
 /** The warehouse's card, the row for goods it doesn't list. */
 export const STORE_OTHERS = "Any other goods";
 
+/**
+ * The warehouse's card, a good's Keep stocked line (spec 2026-11-30-stock-levels.md): what it holds against the level it
+ * asks trains to keep ("Keep stocked 3/12"), or that it asks for none.
+ */
+export function stockLine(count: number, level: number): string {
+  return level > 0 ? `Keep stocked ${count}/${level}` : "Keep stocked: off";
+}
+
 /** The warehouse's card: its button for listing another good (before any arrives). */
 export const STORE_ADD = "+ Add a good";
 

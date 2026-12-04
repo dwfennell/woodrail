@@ -65,6 +65,10 @@ export interface HudHandlers {
   removeTrain(): void;
   /** The open engine card's Paint (Game mode's paint shop, once a town is a Town): its sheet. */
   paint?(): void;
+  /** Overhaul the open engine (game/overhauls.ts). */
+  overhaul?(): void;
+  /** The Royal Train to its shed (game/royal.ts). */
+  toShed?(): void;
   /** The open engine card's engine renamed (as typed: the sim tidies it). Returns the name it now has. */
   renameEngine(name: string): string;
   /** Show (on a waiting or stuck engine's card): the camera to the train in its way, flashed (see `setBlocker`). */
@@ -79,6 +83,8 @@ export interface HudHandlers {
   swapEnds(): void;
   /** The engine card's Engine: the sheet of engines to swap it for (game/swap-engine.ts). */
   swapEngine?(): void;
+  /** The engine card's History: the train's deliveries (ui/history-sheet.ts). */
+  history?(): void;
   /** The engine card, waiting to turn back where the track ends: turn round now and run on to the next stop. */
   continueOn(): void;
   /** The engine card, waiting for a full load: go now with what it has (this stop only). */
@@ -149,6 +155,8 @@ export interface HudHandlers {
   storeMode(kind: CargoKind | null, mode: StoreMode): void;
   /** A warehouse's card: a good taken off its list (it follows "Any other goods" again). */
   storeUnlist(kind: CargoKind): void;
+  /** A warehouse's card: a good's Keep stocked level a step down (−1) or up (1). */
+  storeStock(kind: CargoKind, step: -1 | 1): void;
   /** A wagon's card: a good it can carry switched on or off. */
   carGoods(kind: CargoKind, on: boolean): void;
   /** A wagon's card: every wagon of its kind on its train set the same as it. */
@@ -251,6 +259,8 @@ function setToggle(b: HTMLButtonElement, on: boolean): void {
 
 /** A little camera (Follow). */
 const CAMERA_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 8h3l1.6-2h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.4" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+/** History: a clock whose hand winds back (the log of what a train or boat did). */
+const HISTORY_ICON = `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4.6 12a7.6 7.6 0 1 0 2.2-5.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M6.2 3.6v3.4h3.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8v4.3l2.8 1.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 /** The way arrow, pointing right before it's turned. */
 const WAY_ARROW = `<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M4 12h13M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
@@ -320,6 +330,8 @@ export class Hud {
   private readonly signalLearn = el("button", "learn-more card-learn", "Learn more about signals");
   /** A signal box's card with the Telegraph: the trains in its reach, each with Call home (see `showReachTrains`). */
   private readonly reachList = el("div", "card-row reach-list");
+  /** On an extra stop's card (Game mode's halts): a line of help, and a chip for each other town it could serve. */
+  private readonly haltRow = el("div", "card-row halt-row");
   private readonly doneBtn: HTMLButtonElement;
   private readonly deleteBtn: HTMLButtonElement;
   private readonly selectMoreBtn: HTMLButtonElement;
@@ -332,6 +344,11 @@ export class Hud {
   readonly depotRoutes = el("div", "depot-routes");
   /** Game mode's power on a depot card (src/game/power.ts): a power station's sparks, or a yard's Power it. Filled by main. */
   readonly depotPower = el("div", "depot-power");
+  /** A depot card's yard machines (Game mode): one line each, what it speeds (`setDepotMachines`). */
+  private readonly depotMachines = el("div", "depot-machines");
+  private depotMachinesKey = "";
+  /** What the yard machines' lines were drawn from (the game's; `showDepotCard` clears it, to draw them again). */
+  depotMachinesFor: object | null = null;
   /** The depot card's choice of how it shares (the workshop's planks): beside the extra, its own so it can move up. */
   readonly depotYard = el("div", "depot-yard");
   /** Room on the engine card for Game mode's own rows (where the train delivers), filled by main. */
@@ -422,6 +439,13 @@ export class Hud {
   private engineRemoveBtn!: HTMLButtonElement;
   /** 🎨 Paint, on an engine's card (shown by the game once the paint shop is open: `paintBtn.hidden`). */
   readonly paintBtn = el("button", "chip text paint-engine");
+  /** 👑 To the shed, on the Royal Train's engine card (game/royal.ts: `setRoyalShed`). */
+  readonly toShedBtn = el("button", "chip text to-shed");
+  /** 👑 Bring out, on the Royal shed's card (`showShedRow`). */
+  readonly bringOutBtn = el("button", "chip text bring-out");
+  private bringOutTap: (() => void) | null = null;
+  /** 🔧 Overhaul, on an engine's card (its text and whether it's shown set by the game: `setOverhaul`). */
+  readonly overhaulBtn = el("button", "chip text overhaul");
   private crowdShown = false;
   private readonly wayBtn: HTMLButtonElement;
   /** Continue (see `setContinue`): a row of its own under Go, so both stay a thumb's size at 360 px. */
@@ -432,6 +456,8 @@ export class Hud {
   private readonly swapBtn: HTMLButtonElement;
   /** Engine (the engine card's): swap the engine for another kind, in place. */
   readonly engineSwapBtn: HTMLButtonElement;
+  /** History, on an engine's card: what the train picked up and dropped off (ui/history-sheet.ts). */
+  readonly engineHistoryBtn: HTMLButtonElement;
   private readonly engineDecoupleBtn: HTMLButtonElement;
   private readonly carDecoupleBtn: HTMLButtonElement;
   private readonly engineStatus = el("div", "engine-status");
@@ -774,6 +800,11 @@ export class Hud {
     this.followBtn = button("", "Follow this train with the camera", h.follow, "corner follow");
     this.followBtn.innerHTML = CAMERA_ICON;
     this.engineCard.append(this.followBtn);
+    // History (what it picked up and dropped off, stop by stop: ui/history-sheet.ts), the card's other tool, beside the
+    // camera: the tools row under the line is full once Paint shows.
+    this.engineHistoryBtn = button("", "History: what this train picked up and dropped off lately", () => h.history?.(), "corner train-history");
+    this.engineHistoryBtn.innerHTML = HISTORY_ICON;
+    this.engineCard.append(this.engineHistoryBtn);
     // Top to bottom by purpose (impeccable critique of 2026-11-05, the user's layout B): what it carries, a line under
     // its name; what it's doing and the fix for it; Go or Stop, Leave now and the way; its line; the train's own tools.
     // What it carries, in one line, and Delete cargo beside it (two taps: the goods are gone, not unloaded anywhere).
@@ -836,8 +867,24 @@ export class Hud {
       e.stopPropagation();
       h.paint?.();
     });
+    this.overhaulBtn.type = "button";
+    this.overhaulBtn.hidden = true;
+    this.overhaulBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      h.overhaul?.();
+    });
     controls.append(this.goBtn, this.continueBtn, this.leaveNowBtn, this.wayBtn);
     this.engineCard.appendChild(controls);
+    // (Overhaul on a row of its own: its words are long, and the actions' row is full on a phone.)
+    const overhaulRow = el("div", "engine-overhaul");
+    overhaulRow.append(this.overhaulBtn, this.toShedBtn);
+    this.toShedBtn.type = "button";
+    this.toShedBtn.hidden = true;
+    this.toShedBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      h.toShed?.();
+    });
+    this.engineCard.appendChild(overhaulRow);
     this.engineExtra.hidden = true;
     this.engineCard.appendChild(this.engineExtra);
     this.engineCard.appendChild(engineActions);
@@ -887,6 +934,7 @@ export class Hud {
     this.groupRow.append(this.joinedBtn, this.doneBtn);
     this.leverList.hidden = true;
     this.reachList.hidden = true;
+    this.haltRow.hidden = true;
     this.signalModes.hidden = true;
     this.signalModes.setAttribute("role", "group");
     this.signalModes.setAttribute("aria-label", "How this signal works");
@@ -897,7 +945,13 @@ export class Hud {
       e.stopPropagation();
       this.showExplainer("signals");
     });
-    this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
+    this.bringOutBtn.type = "button";
+    this.bringOutBtn.hidden = true;
+    this.bringOutBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      this.bringOutTap?.();
+    });
+    this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.bringOutBtn, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, this.haltRow, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
     this.root.appendChild(this.pieceCard);
 
     // Depot card: what's on its piles, and how it treats trains.
@@ -916,7 +970,7 @@ export class Hud {
     this.depotChain.hidden = true;
     this.depotStore.hidden = true;
     this.depotStore.addEventListener("click", (e) => this.storeClick(e));
-    this.depotCard.append(this.depotTitle, this.depotKind, this.depotChain, this.depotStock, this.depotHelp, this.depotStore, this.depotPickBtn, this.depotLineBtn, depotRow, this.depotModeHint, this.depotYard, this.depotPower, this.depotExtra, this.depotRoutes, this.depotWiki, button("✕", "Close", h.closeCards, "close"));
+    this.depotCard.append(this.depotTitle, this.depotKind, this.depotChain, this.depotStock, this.depotHelp, this.depotStore, this.depotPickBtn, this.depotLineBtn, depotRow, this.depotModeHint, this.depotYard, this.depotMachines, this.depotPower, this.depotExtra, this.depotRoutes, this.depotWiki, button("✕", "Close", h.closeCards, "close"));
     this.depotRoutes.hidden = true;
     this.depotPower.hidden = true;
     this.root.appendChild(this.depotCard);
@@ -1023,13 +1077,20 @@ export class Hud {
         // (Its name, for tests to find a shelf by: the row's order changes with favourites and research.)
         b.dataset.shelf = group.label;
         b.innerHTML = `<span class="icon">${picture(group.items[0])}</span><span class="label">${group.label}</span><span class="count">${group.items.length}</span>`;
-        b.title = `${group.label}: ${group.items.map((i) => i.label).join(", ")}`;
+        // What's on it: its line (what it's for) with its name, on a long press or hover; hover adds what's in it.
+        const contents = group.items.map((i) => i.label).join(", ");
+        b.title = group.hint ? `In it: ${contents}` : `${group.label}: ${contents}`;
+        if (group.hint) {
+          b.dataset.tipName = group.label;
+          b.dataset.tipDetail = group.hint;
+        }
+        const details = group.hint ? () => this.tips.showDetails(b) : undefined;
         // A tap opens the shelf; a drag up takes out its first item (the first thing a new player tries).
         const first = group.items[0];
         const pick = first.kind === "tool" ? undefined : (move: PointerEvent) => this.handlers.trayPointerDown(first, move);
         b.addEventListener("pointerdown", (e) => {
           e.preventDefault();
-          this.trayPress(e, scroller, { pick, tap: () => showItems(groups, group) });
+          this.trayPress(e, scroller, { pick, tap: () => showItems(groups, group), details });
         });
         scroller.appendChild(b);
       }
@@ -2286,6 +2347,43 @@ export class Hud {
     this.continueBtn.hidden = !on;
   }
 
+  /**
+   * The engine card's Overhaul: hidden (`label` ""), its words, and whether a tap would do it (`ready`; otherwise
+   * greyed, `why` its tooltip). Set only when it changes.
+   */
+  setRoyalShed(label: string, ready: boolean, why = ""): void {
+    const b = this.toShedBtn;
+    const key = `${label}|${ready}|${why}`;
+    if (b.dataset.key === key) return;
+    b.dataset.key = key;
+    b.hidden = label === "";
+    b.textContent = label;
+    b.classList.toggle("refused", !ready);
+    b.setAttribute("aria-disabled", String(!ready));
+    b.title = why || "Park the Royal Train in its shed: off the track and its line till you bring it out";
+  }
+
+  /** The Royal shed's row on its piece card: Bring out (`label`, `ready`), or hidden (`label` ""). */
+  showShedRow(label: string, ready: boolean, onTap: () => void): void {
+    this.bringOutBtn.hidden = label === "";
+    this.bringOutBtn.textContent = label;
+    this.bringOutBtn.classList.toggle("refused", !ready);
+    this.bringOutBtn.setAttribute("aria-disabled", String(!ready));
+    this.bringOutTap = ready ? onTap : null;
+  }
+
+  setOverhaul(label: string, ready: boolean, why = ""): void {
+    const b = this.overhaulBtn;
+    const key = `${label}|${ready}|${why}`;
+    if (b.dataset.key === key) return;
+    b.dataset.key = key;
+    b.hidden = label === "";
+    b.textContent = label;
+    b.classList.toggle("refused", !ready);
+    b.setAttribute("aria-disabled", String(!ready));
+    b.title = why || "Overhaul this engine at the engine shed: it stands in the works for a while, then runs better";
+  }
+
   /** Waiting under the crane for a full load (`Economy.waitingToFill`): Leave now shows. */
   setLeaveNow(on: boolean): void {
     if (on === !this.leaveNowBtn.hidden) return;
@@ -2431,6 +2529,7 @@ export class Hud {
     setStatedTitle(this.pieceTitle, title);
     this.pieceDetail.textContent = detail;
     this.pieceDetail.hidden = detail === "";
+    this.bringOutBtn.hidden = true;
     this.pieceDetail.classList.remove("warn");
     this.flipBtn.hidden = !canFlip;
     this.rotateBtn.hidden = !canRotate;
@@ -2447,9 +2546,24 @@ export class Hud {
     this.groupRow.hidden = true;
     this.leverList.hidden = true;
     this.reachList.hidden = true;
+    this.haltRow.hidden = true;
     this.signalModes.hidden = true;
     this.signalLearn.hidden = true;
     this.pieceCard.classList.remove("group");
+  }
+
+  /**
+   * On the open piece card, an extra stop's (Game mode's halts): its detail said as a warning when it serves no town
+   * (`none`), a line of help (`help`, or none), and a chip for each other town it could serve (`others`); a tap calls
+   * `onPick` with its index. Built on the tap and after a pick, never per frame.
+   */
+  showHaltCard(none: boolean, help: string, others: readonly { label: string; title: string }[], onPick: (i: number) => void): void {
+    this.pieceDetail.classList.toggle("warn", none);
+    const rows: HTMLElement[] = [];
+    if (help) rows.push(el("div", "card-hint halt-help", help));
+    for (const [i, o] of others.entries()) rows.push(button(o.label, o.title, () => onPick(i), "chip text halt-town"));
+    this.haltRow.replaceChildren(...rows);
+    this.haltRow.hidden = rows.length === 0;
   }
 
   /**
@@ -2781,6 +2895,21 @@ export class Hud {
     this.depotWiki.setAttribute("aria-label", "This industry on the Woodrail wiki");
   }
 
+  /** The open depot card's yard machines, a line each ("🏗 Coal chute: coal and ore 2× as fast"); none hides it. */
+  setDepotMachines(lines: readonly string[]): void {
+    const key = lines.join("\u0001");
+    if (key === this.depotMachinesKey) return;
+    this.depotMachinesKey = key;
+    this.depotMachines.replaceChildren(
+      ...lines.map((l) => {
+        const e = el("div", "machine-line");
+        e.textContent = `🏗 ${l}`;
+        return e;
+      }),
+    );
+    this.depotMachines.hidden = lines.length === 0;
+  }
+
   /** A place's card: its name, and (where the name doesn't say) what kind of place it is under it. */
   showDepotCard(title: string, kind = ""): void {
     this.hideCards();
@@ -2801,6 +2930,8 @@ export class Hud {
     this.depotRoutes.innerHTML = "";
     this.depotPower.hidden = true;
     this.depotPower.innerHTML = "";
+    this.setDepotMachines([]);
+    this.depotMachinesFor = null;
     this.depotCard.hidden = false;
     // (A card scrolled on a phone opens at its top again: its title and ✕ in view.)
     this.depotCard.scrollTop = 0;
@@ -2936,6 +3067,7 @@ export class Hud {
       this.storeAdding = false;
       this.handlers.storeMode(b.dataset.list as CargoKind, "both");
     } else if (b.dataset.unlist) this.handlers.storeUnlist(b.dataset.unlist as CargoKind);
+    else if (b.dataset.stock && !b.disabled) this.handlers.storeStock(b.dataset.stock as CargoKind, b.dataset.step === "-1" ? -1 : 1);
   }
 
   /**

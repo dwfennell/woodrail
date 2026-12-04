@@ -120,44 +120,49 @@ def hospital(k):
 
 def control_tower(k):
     g = Node()
-    g.add(k.box(k.paint(TOY.white), 44, 18, 30, 2, -6, 0, 0))
-    g.add(k.box(k.paint(WIN), 1.6, 8, 24, 0.4, 16, 6, 0))
-    g.add(k.lathe(k.paint(TOY.white), [(0, 0), (11, 0), (9, 76), (0, 76)], 0, 0, 0, 24))
-    g.add(k.ring(k.paint(TOY.orange), 10, 1, 0, 50, 0))
-    g.add(k.cyl(k.paint(TOY.white), 10, 4, 0, 76, 0, 17, 24))
-    g.add(k.cyl(k.paint(WIN), 17, 14, 0, 80, 0, 19, 24))
-    g.add(k.cyl(k.paint(TOY.orange), 20, 3, 0, 94, 0, 20, 24))
-    g.add(k.cyl(k.paint(TOY.grey), 1.4, 8, 0, 97, 0, 1.4, 8))
+    # Chunky beechwood base plinth and cab collar so the airport tower belongs to the wooden toy set.
+    g.add(k.box(k.wood, 48, 4, 34, 1.5, -6, 0, 0, seg=1))
+    g.add(k.box(k.paint(TOY.white), 44, 16, 30, 2, -6, 3.5, 0))
+    g.add(k.box(k.paint(WIN), 1.6, 8, 24, 0.4, 16, 8, 0, seg=1))
+    g.add(k.lathe(k.paint(TOY.white), [(0, 4), (11, 4), (9, 76), (0, 76)], 0, 0, 0, 18))
+    g.add(k.cyl(k.paint(TOY.orange), 10.8, 2.8, 0, 48.5, 0, 10.6, 18))
+    g.add(k.cyl(k.wood, 10.4, 4, 0, 76, 0, 17.4, 18))
+    g.add(k.cyl(k.paint(WIN), 17, 14, 0, 80, 0, 19, 18))
+    g.add(k.cyl(k.paint(TOY.orange), 20, 3.4, 0, 94, 0, 20, 18))
+    g.add(k.cyl(k.wood, 1.8, 8, 0, 97, 0, 1.6, 8))
     radar = named(Node(), "radar")
-    dish = k.box(k.paint(TOY.white), 3, 6, 22, 1, 0, 0, 0)
+    dish = k.box(k.paint(TOY.white), 3, 6, 22, 1, 0, 0, 0, seg=1)
     dish.rotation.z = 0.3
-    radar.add(dish, k.box(k.paint(TOY.grey), 4, 2, 2, 0.4, -2, 2, 0))
+    radar.add(dish, k.box(k.wood, 4, 2.2, 2.4, 0.4, -2, 2, 0, seg=1))
     g.add(k.at(radar, 0, 104, 0))
-    g.add(named(k.ball(k.paint(TOY.red), 1.6, 0, 112, 0), "beacon"))
-    g.add(k.cyl(k.paint(TOY.grey), 0.6, 6, 0, 106, 0, 0.6, 6))
+    g.add(named(k.cyl(k.paint(TOY.red), 1.8, 2.8, 0, 110.5, 0, 1.4, 10), "beacon"))
+    g.add(k.cyl(k.wood, 0.9, 6, 0, 106, 0, 0.9, 6))
     return g
 
 
 def ice_cream_kiosk(k):
+    from kit import Kit
+
+    ks = Kit(recolor=k.recolor, lean=True)
     g = Node()
-    g.add(k.cyl(k.paint(TOY.pink), 16, 24, 0, 0, 0, 16, 24))
-    g.add(glassBand(k, 16.3, 9, 10))
-    g.add(k.cyl(k.wood, 17.4, 1.6, 0, 9, 0, 17.4, 24))
-    g.add(k.cyl(k.paint(TOY.white), 20, 2, 0, 24, 0, 20, 24))
-    g.add(k.cone(k.paint(TOY.white), 20, 10, 0, 26, 0, 12))
+    g.add(ks.cyl(k.paint(TOY.pink), 16, 24, 0, 0, 0, 16, 16))
+    g.add(glassBand(ks, 16.3, 9, 10))
+    g.add(ks.cyl(k.wood, 17.4, 1.6, 0, 9, 0, 17.4, 16))
+    g.add(ks.cyl(k.paint(TOY.white), 20, 2, 0, 24, 0, 20, 16))
+    g.add(ks.cone(k.paint(TOY.white), 20, 10, 0, 26, 0, 12))
     for i in range(6):
         a = (i * math.pi) / 3
         # The code turns each stripe in "YXZ" order (y, then its own x): a y-turned holder round an x-tilted stripe.
-        s = k.box(k.paint(TOY.red), 2, 0.5, 21, 0.2, 0, 0, 0)
+        s = k.box(k.paint(TOY.red), 2, 0.5, 21, 0.2, 0, 0, 0, seg=1)
         s.rotation.x = math.atan2(10, 20)
         holder = k.group(s)
         holder.position.set(math.cos(a) * 10, 31.2, math.sin(a) * 10)
         holder.rotation.y = -a + math.pi / 2
         g.add(holder)
     cone = named(Node(), "cone")
-    c = k.cone(k.paint("#d9a35b"), 6, 16, 0, -16, 0, 14)
+    c = ks.cone(k.paint("#d9a35b"), 6, 16, 0, -16, 0, 12)
     c.rotation.x = math.pi
-    cone.add(c, k.ball(k.paint(TOY.pink), 6, 0, 1, 0), k.ball(k.paint(TOY.cream), 5, 0, 8, 0), k.ball(k.paint(TOY.red), 1.6, 0, 13.5, 0))
+    cone.add(c, ks.ball(k.paint(TOY.pink), 6, 0, 1, 0), ks.ball(k.paint(TOY.cream), 5, 0, 8, 0), ks.ball(k.paint(TOY.red), 1.6, 0, 13.5, 0))
     g.add(k.at(cone, 0, 52, 0))
     # k.peg(...).translateY(1): unturned, so just one higher.
     g.add(peg(k, TOY.white, TOY.white, 6, 1, 4))

@@ -461,7 +461,7 @@ await run("telegraph", async () => {
   const setup = await h.line(["engine", "van"], null);
   check("telegraph: setup, two towns' stations joined", !setup.error, JSON.stringify({ ...setup, laid: setup.laid?.length }));
   if (setup.error) return h.done("telegraph");
-  // Setup (as a player drops them from the Lineside shelf: e2e:research has them there): a signal box by the first
+  // Setup (as a player drops them from the Signal boxes shelf: e2e:research has them there): a signal box by the first
   // station, and telegraph poles from it along the line, each within a span of the one before.
   const wired = await p.evaluate(async ({ laid, stations }) => {
     const { WIRE_SPAN } = await import("/src/game/lineside.ts");

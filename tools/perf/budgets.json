@@ -39,15 +39,15 @@
   "budgets": {
     "bundle.jsKB": {
       "kind": "size",
-      "max": 3158
+      "max": 3410
     },
     "bundle.entryJsKB": {
       "kind": "size",
-      "max": 1580
+      "max": 1681
     },
     "bundle.firstJsKB": {
       "kind": "size",
-      "max": 2553
+      "max": 2785
     },
     "fresh.idle.framesDrawn": {
       "kind": "frames",

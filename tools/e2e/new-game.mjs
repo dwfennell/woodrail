@@ -349,7 +349,8 @@ const wet = (p) =>
   await settle(p);
   const goalsSea = await p.evaluate(() => { const g = window.woodrail.goals(); return { total: g.total, locked: g.lockedCount }; });
   const withSea = await wet(p);
-  check("…with the sea and Some water: rivers and the sea, and the harbour, ship and barge goals counted again (3 more to come than with neither)", withSea.coast && withSea.river > 0 && goalsSea.locked === goalsDry.locked + 3, JSON.stringify({ withSea, goalsSea, goalsDry }));
+  // Float goods down the river (the barge's) is a sticker since 2026-11-28 (spec 2026-11-28-game-arc.md): the harbour and ship goals are what come back.
+  check("…with the sea and Some water: rivers and the sea, and the harbour and ship goals counted again (2 more to come than with neither)", withSea.coast && withSea.river > 0 && goalsSea.locked === goalsDry.locked + 2, JSON.stringify({ withSea, goalsSea, goalsDry }));
   // The screen with all its rows on a phone on its side, from the title.
   await p.setViewportSize({ width: 844, height: 390 });
   await p.goto(PAGE);

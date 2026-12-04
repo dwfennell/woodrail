@@ -11,7 +11,9 @@
 //  4. The train runs the line (the payoff): it calls at B, then D, then C, in that order; logs are unloaded at the
 //     sawmill, and planks at the workshop.
 //  5. The card's line, read only: a peg a stop, where the train's going, no +; a peg tapped opens the sheet at its stop.
-//  6. Every sheet button 44 px or more (the + pegs too); 0 frames drawn idle with the sheet open; no page errors.
+//  6. A line of one stop (bug 2026-11-30, "no + button"): made by taps, opened again; its end's + tapped, then the
+//     sawmill: A → D, and a train on it carries logs from A to the sawmill.
+//  7. Every sheet button 44 px or more (the + pegs too); 0 frames drawn idle with the sheet open; no page errors.
 // Pictures in the out dir (route-insert-*.jpg). Starts its own dev server.
 import { existsSync, mkdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -356,6 +358,104 @@ await tap('.engine-extra .route-chip[data-stop="2"]');
 const fromPeg = await p.evaluate(() => ({ open: !document.querySelector(".line-sheet").hidden, stop: document.querySelector(".ls-stop.open")?.dataset.stop }));
 check("5. …stop 3's peg tapped: the sheet opens at it", fromPeg.open && fromPeg.stop === "2", JSON.stringify(fromPeg));
 await shot("6-from-peg");
+
+// ---- 6. A line of one stop: its end's + adds the second (bug 2026-11-30: "routes with a single stop have no way to add
+// another stop... there is no + button") ---------------------------------------------------------------------------
+// (Harness shortcut, setup: the first train put away as the player's Remove would, so the oval is the new line's. The
+// forest yards are full of logs from 4: A is tapped on its pile, which is the yard too.)
+await p.evaluate(async (e) => {
+  const w = window.woodrail;
+  const { putAway } = await import("/src/game/put-away.ts");
+  putAway(w.sim, w.economy, e);
+  w.invalidate();
+}, engine);
+await tap(".ls-done");
+await p.waitForTimeout(400);
+const listShown = () => p.evaluate(() => { const v = document.querySelector(".lines-view"); return !!v && !v.hidden; });
+if (!(await listShown())) {
+  await tap('button[aria-label="Menu"]');
+  await tap(".menu button", "Lines");
+}
+await p.waitForFunction(() => { const v = document.querySelector(".lines-view"); return v && !v.hidden; }, null, { timeout: 15000 }).catch(() => {});
+await tap(".lines-new");
+await tapPlace(A);
+const one = await sheetLine();
+check("6. a new line, A tapped: a line of one stop", same(one?.stops, [A]), JSON.stringify(one));
+await tap(".ls-done");
+await p.waitForFunction(() => { const v = document.querySelector(".lines-view"); return v && !v.hidden; }, null, { timeout: 15000 }).catch(() => {});
+const oneId = one?.id;
+const opened1 = await p.evaluate((id) => {
+  const rows = [...document.querySelectorAll(".lines-row")];
+  const r = rows.find((x) => x.dataset.line === String(id)) ?? rows.at(-1);
+  r?.click();
+  return !!r;
+}, oneId);
+await p.waitForTimeout(500);
+await frames();
+const lone = await sheetState();
+const loneLine = await sheetLine();
+check("6. …opened again from Lines: one + peg, the end's, after its only stop, and the hint says to tap + or a place", opened1 && loneLine?.id === oneId && lone.pegs === 1 && /^Tap \+ or a place/.test(lone.hint), JSON.stringify({ lone, loneLine }));
+const pegLook = await p.evaluate(() => {
+  const b = document.querySelector(".line-sheet .ls-insert");
+  const st = document.querySelector(".line-sheet .ls-stop");
+  const r = b?.getBoundingClientRect();
+  const s = st?.getBoundingClientRect();
+  return { last: !!b?.classList.contains("last"), label: b?.getAttribute("aria-label") ?? "", w: r?.width, h: r?.height, below: r && s ? r.top >= s.top + s.height / 2 : false };
+});
+check("6. …the + is the dashed end peg, under the stop, 44 px, named 'Add a stop at the end, after …'", pegLook.last && /^Add a stop at the end, after Forest yard/.test(pegLook.label) && pegLook.w >= 43.5 && pegLook.h >= 43.5 && pegLook.below, JSON.stringify(pegLook));
+await shot("7-one-stop");
+await tap(".line-sheet .ls-insert[data-after='0']");
+const loneArmed = await sheetState();
+check("6. the + tapped: painted, the hint says a place goes at the end, after A", same(loneArmed.armed, [0]) && /^Now tap a place: it goes at the end, after Forest yard/.test(loneArmed.hint), JSON.stringify(loneArmed));
+await shot("8-one-stop-armed");
+await tapPlace(D);
+const two = await sheetLine();
+const twoSaid = await sheetState();
+check("6. …then D tapped: the line has two stops, A → D, the + let go, two pegs now", same(two?.stops, [A, D]) && twoSaid.armed.length === 0 && twoSaid.pegs === 2, JSON.stringify({ two, twoSaid }));
+// (And without the +: a place tapped on a one-stop line goes on the end too.)
+await tap(".ls-added-undo");
+const backOne = await sheetLine();
+await tapPlace(D);
+const twoAgain = await sheetLine();
+check("6. (undone; D tapped with no + armed: A → D as well)", same(backOne?.stops, [A]) && same(twoAgain?.stops, [A, D]), JSON.stringify({ backOne, twoAgain }));
+// A train on it from Add a train in its sheet (put on the oval by the harness, as in 1), and the payoff.
+const engine2 = await p.evaluate((pieceId) => {
+  const w = window.woodrail;
+  w.paused = true;
+  const r = w.sim.addTrain(["engine", "timber", "timber"], { pieceId, pathIndex: 0, s: 60, reversed: false });
+  if (r.kind !== "placed") return -1;
+  const e = w.sim.getTrain(r.trainId).cars[0].id;
+  w.sim.setLever(e, 1);
+  w.invalidate();
+  return e;
+}, setup.placed[1]);
+await p.waitForFunction((e) => !!document.querySelector(`.ls-add-train[data-engine='${e}']`), engine2, { timeout: 15000 }).catch(() => {});
+await tap(`.ls-add-train[data-engine='${engine2}']`);
+const run2 = await sheetLine();
+check("6. + Add: a train runs A → D", engine2 !== -1 && !!run2?.trains.includes(engine2), JSON.stringify(run2));
+const ran2 = await p.evaluate(async ({ engine, A, D }) => {
+  const w = window.woodrail;
+  const { CARGO } = await import("/src/economy/cargo.ts");
+  const { PILE_CAP } = await import("/src/economy/constants.ts");
+  const calls = [];
+  let logsToMill = 0;
+  let last = w.economy.routeOf(engine)?.next;
+  for (let i = 0; i < 120 * 120; i++) {
+    if (i % 120 === 0) w.economy.depot(A).piles[CARGO.log.index] = PILE_CAP;
+    w.sim.tick();
+    w.economy.tick();
+    for (const ev of w.economy.drainEvents()) if (ev.kind === "unloaded" && ev.depotId === D && ev.cargo === "log") logsToMill++;
+    const r = w.economy.routeOf(engine);
+    if (r && r.next !== last) {
+      calls.push(r.stops[last]?.depotId);
+      last = r.next;
+    }
+  }
+  w.invalidate();
+  return { calls, logsToMill };
+}, { engine: engine2, A, D });
+const order2 = ran2.calls.map((d) => names[d] ?? "?").join("");
+check("6. the train runs between A and D, and logs from A are unloaded at the sawmill (the payoff)", /AD/.test(order2) && /DA/.test(order2) && ran2.logsToMill > 0, JSON.stringify({ order2, ...ran2 }));
 
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
 await b.close();

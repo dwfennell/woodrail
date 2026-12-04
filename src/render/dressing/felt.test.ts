@@ -1,7 +1,7 @@
 import { MeshBasicMaterial, Raycaster, Vector3, type Mesh } from "three";
 import { describe, expect, it } from "vitest";
 import { CELL, generateLandscape, gridWithPlots, SURF_RIVER, SURF_ROAD, SURF_SAND, SURF_SEA, type LandscapeGrid } from "../../landscape";
-import { buildFeltTiles, clipLoop, type FeltTiles } from "./felt";
+import { buildFeltTiles, buildMeadowPatchTiles, clipLoop, type FeltTiles, type MeadowPatchTiles } from "./felt";
 
 /** A river wandering diagonally across the tile edge at x = 0. */
 function riverGrid(): LandscapeGrid {
@@ -83,5 +83,21 @@ describe("felt in tiles", () => {
     const square = [{ x: -2, z: -2 }, { x: 2, z: -2 }, { x: 2, z: 2 }, { x: -2, z: 2 }];
     const out = clipLoop(square, 0, 0, 5, 5);
     expect(out.map((p) => [p.x, p.z]).sort()).toEqual([[0, 0], [0, 2], [2, 0], [2, 2]].sort());
+  });
+
+  it("builds cached stitched meadow felt patches with valid normals", () => {
+    const g = generateLandscape(7, { coast: false }).grid;
+    const mat = new MeshBasicMaterial();
+    const mats = { meadowFelt: mat, stitch: mat } as unknown as Parameters<typeof buildMeadowPatchTiles>[2];
+    const cache: MeadowPatchTiles = new Map();
+    const group = buildMeadowPatchTiles([g], 7, mats, cache);
+    expect(group.children.length).toBeGreaterThan(0);
+    for (const m of group.children as Mesh[]) {
+      const n = m.geometry.getAttribute("normal");
+      for (let i = 0; i < n.count; i++) expect(Math.hypot(n.getX(i), n.getY(i), n.getZ(i))).toBeGreaterThan(1e-6);
+    }
+    const before = new Map([...cache].map(([k, t]) => [k, t.felt]));
+    buildMeadowPatchTiles([g], 7, mats, cache);
+    for (const [k, t] of cache) expect(t.felt).toBe(before.get(k));
   });
 });

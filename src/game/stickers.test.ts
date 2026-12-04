@@ -211,7 +211,7 @@ describe("harbour stickers: Ahoy, seller! and Ahoy, buyer!", () => {
     const t = new StickerTracker();
     p.coins = 100;
     t.update(w, c(), 0);
-    expect(trade.order(d.id, "planks")).toBe(true);
+    expect(trade.order(w.economy, d.id, "planks")).toBe(true);
     until("bought");
     expect(p.counts.get("imported")).toBe(3);
     // (The coins went down too: Piggy bank isn't near, and nothing was sold.)
@@ -222,7 +222,7 @@ describe("harbour stickers: Ahoy, seller! and Ahoy, buyer!", () => {
     const { w, d, p, trade, c, until } = harbour();
     const t = new StickerTracker();
     p.coins = 0;
-    trade.order(d.id, "planks");
+    trade.order(w.economy, d.id, "planks");
     until("bought");
     expect(p.counts.get("imported") ?? 0).toBe(0);
     expect(t.update(w, c(), 0).some((s) => s.id === "harbour-buyer")).toBe(false);
@@ -270,6 +270,16 @@ describe("harbour stickers: Ahoy, seller! and Ahoy, buyer!", () => {
     expect(t.update(w, ctx(), 0).map((s) => s.id)).not.toContain("river-trader");
     w.economy.boatDelivered = 4;
     expect(t.update(w, ctx(), 0).map((s) => s.id)).toContain("river-trader");
+  });
+
+  it("The Summit Railway: earned when the summit's last stage is done (its day), checked again as a stage is done", () => {
+    const w = buildStarterWorld();
+    const t = new StickerTracker();
+    const site = { id: 99, kind: "summit" as const, piece: { x: 0, z: 0, heading: 0 }, plot: { px: 9, pz: 9 }, found: true, stage: 3 };
+    w.landscape.secrets = [...(w.landscape.secrets ?? []), site];
+    expect(t.update(w, ctx(), 0).map((s) => s.id)).not.toContain("wonder-summit");
+    site.stage = 4;
+    expect(t.update(w, ctx(), 0).map((s) => s.id)).toContain("wonder-summit");
   });
 
   it("the counts are kept by the boats' trades only (HarbourTrade), as the player's sold and bought goods", () => {

@@ -306,8 +306,8 @@ def engine_goods():
     # The tender: a bunker behind the cab with a red band, heaped with coal.
     box(paint(green), (16, W, 22), (-39, 0, TOP + 11), r=2.2)
     box(paint(RED), (16.6, W + 0.6, 2.4), (-39, 0, TOP + 19), r=0.8, seg=1)
-    box("coal", (13, W - 4, 2), (-39, 0, TOP + 21.6), r=0.4)
-    lumps("coal", (-39, 0, TOP + 22), (12, W - 7, 6), count=40, lump=4.2, seed=3, subdivisions=0)
+    box("coal", (13, W - 4, 2), (-39, 0, TOP + 21.6), r=0.4, seg=1)
+    lumps("coal", (-39, 0, TOP + 22), (12, W - 7, 6), count=16, lump=5.0, seed=3, subdivisions=0)
     buffer_beam(L, RED)
     cylinders(33)
 

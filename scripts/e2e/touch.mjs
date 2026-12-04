@@ -4262,7 +4262,7 @@ async function routeUx(ctx, p) {
   check("route-ux: planning, no stops yet: the line sheet says \"Tap places on the map …, in the order to visit them\"", empty.some((t) => t.startsWith("Tap places on the map") && t.endsWith("in the order to visit them")), JSON.stringify(empty));
   await tapOn({ depot: setup.places[0] });
   const one = await p.evaluate(() => ({ hint: document.querySelector(".line-sheet .ls-hint")?.textContent, via: document.querySelector(".line-sheet .ls-add-via")?.getBoundingClientRect().height ?? 0 }));
-  check("route-ux (F6): with a stop, the hint says what a tap adds, and a \"+ Pass by…\" button 44 px or more", /^Tap places on the map to add stops/.test(one.hint ?? "") && one.via >= 44, JSON.stringify(one));
+  check("route-ux (F6): with a stop, the hint says what a tap (or its +) adds, and a \"+ Pass by…\" button 44 px or more", /^Tap \+ or a place on the map to add the next stop/.test(one.hint ?? "") && one.via >= 44, JSON.stringify(one));
   await tapOn({ depot: setup.places[1] });
   const two = await route();
   // F5: the view close in on the second forest, then it's tapped: the whole route is framed above the bar.

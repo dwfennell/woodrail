@@ -36,6 +36,23 @@ interface CarEntry {
 /** How high (mm) a breakdown crane lifts a train clear of the track. */
 const HOIST_HEIGHT = 30;
 
+/**
+ * A selection shell's matrix in its part's frame: the part's geometry (`size` and `centre` its box, in its own units;
+ * `scale` those units' size in mm) grown about its centre to stand `by` mm proud all round, then put where the part is
+ * in the mesh it was merged into (`at`, for a Blender car's lacquer part: its place and its node's scale, which turns
+ * its quantized units to mm). (`at` was once lost here, `makeTranslation` setting the matrix rather than multiplying
+ * into it: a selected train's shells drawn at the parts' raw size, metres across, up in the sky over a zoomed-out
+ * view. A bug report, 2026-12-01: docs/agents/reports/2026-12-01-sky-shapes-zoomed-out.txt.)
+ */
+export function shellMatrix(at: Matrix4 | null, centre: Vector3, size: Vector3, scale: Vector3, by: number): Matrix4 {
+  const grow = (n: number, s: number) => (n > 1e-6 ? (n + (2 * by) / Math.abs(s || 1)) / n : 1);
+  const about = new Matrix4()
+    .makeTranslation(centre.x, centre.y, centre.z)
+    .multiply(new Matrix4().makeScale(grow(size.x, scale.x), grow(size.y, scale.y), grow(size.z, scale.z)))
+    .multiply(new Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z));
+  return at ? at.clone().multiply(about) : about;
+}
+
 /** How far a selection shell stands proud of a car's parts (mm). */
 const SHELL_GROW = 1.8;
 /** The faint dark ring just inside it (mm): the light rim alone is lost against pale wood (a timber wagon's deck). */
@@ -70,7 +87,7 @@ export class TrainView {
   liveryOf: (carId: number) => { id: string; body: string; trim: string; stripes?: readonly string[] } | null = () => null;
   /** Each engine's name, painted on its plates (see `Sim.nameOf`). */
   nameOf: (carId: number) => string = () => "";
-  private readonly plates = new NamePlates();
+  readonly plates = new NamePlates();
   readonly group = new Group();
   private readonly cars = new Map<number, CarEntry>();
 
@@ -322,13 +339,7 @@ export class TrainView {
           [SHELL_GROW, SHELL_GROW_CAR],
           [SHELL_INNER, SHELL_INNER_CAR],
         ].map(([by, byCar], i) => {
-          const sized = (by: number) => {
-            const grow = (n: number, s: number) => (n > 1e-6 ? (n + (2 * by) / Math.abs(s || 1)) / n : 1);
-            return (at ? at.clone() : new Matrix4())
-              .makeTranslation(centre.x, centre.y, centre.z)
-              .multiply(new Matrix4().makeScale(grow(size.x, scale.x), grow(size.y, scale.y), grow(size.z, scale.z)))
-              .multiply(new Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z));
-          };
+          const sized = (by: number) => shellMatrix(at, centre, size, scale, by);
           const shell = new Mesh(geometry, this.shellTrain);
           shell.matrixAutoUpdate = false;
           shell.userData.trainMatrix = sized(by);

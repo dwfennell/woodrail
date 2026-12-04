@@ -39,6 +39,7 @@ export const PROP_TABS: readonly PropTab[] = [
           "bldg-two-platform-station",
           "bldg-grand-terminus",
           "bldg-engine-shed",
+          "bldg-royal-shed",
           "bldg-roundhouse-segment",
           "bldg-castle-gate",
         ],
@@ -95,7 +96,7 @@ export const PROP_TABS: readonly PropTab[] = [
       { label: "Farm", assets: ["scene-crop-rows", "scene-haystacks", "scene-scarecrow", "scene-beehives"] },
       { label: "Outdoors", assets: ["scene-big-top", "scene-tent", "scene-campfire", "scene-picnic", "scene-snowman"] },
       // The secret sites (Game mode hides them on the map): each before it's found and after.
-      { label: "Secrets", assets: [...["secret-lost-mine", "secret-castle", "secret-lake", "secret-shipwreck", "secret-stones", "secret-footprint"].flatMap((id) => [`${id}-hidden`, id]), "secret-stones-midsummer"] },
+      { label: "Secrets", assets: [...["secret-lost-mine", "secret-castle", "secret-lake", "secret-shipwreck", "secret-stones", "secret-footprint", "secret-summit"].flatMap((id) => [`${id}-hidden`, id]), "secret-stones-midsummer", "secret-summit-1", "secret-summit-2", "secret-summit-3", "secret-summit-4"] },
     ],
   },
   {

@@ -141,6 +141,13 @@ export interface TrayGroup {
    * long, a new research's industry was found past a row of Locked ones. QA 2026-11-05 #7).
    */
   knownFirst?: boolean;
+  /**
+   * Game mode: shown only once something on it is learned (its Locked ones with it). A new game's Industries tab has
+   * the one shelf, the workshop's, and so opens straight onto it.
+   */
+  whenKnown?: boolean;
+  /** What's on it, in a line: shown with its name on a long press (a finger) or hover (a mouse). */
+  hint?: string;
 }
 
 const pieces = (...types: PieceTypeId[]) => types.map((t) => TRACK_ITEMS.find((i) => i.kind === "piece" && i.type === t && !i.auto)!);
@@ -192,49 +199,69 @@ export const ROAD_GROUPS: TrayGroup[] = [
 /** The track bridges: a shelf of the Track tab (with the catalogue's decorative bridges after it, in Sandbox). */
 export const BRIDGE_GROUPS: TrayGroup[] = [{ label: "Bridges", items: pieces("bridge", "bridge-curve", "viaduct", "underpass", "tunnel-mouth-short", "tunnel-mouth") }];
 
-/** Industries the player builds (Game mode): depot pieces placed like track. */
+const depot = (type: PieceTypeId, label: string): TrayItem => ({ kind: "piece", type, label });
+
+/**
+ * Industries the player builds (Game mode): depot pieces placed like track, on shelves by what they make (spec
+ * 2026-12-01-tray-shelves.md: one shelf of 36 was "too many things"). A shelf shows once something on it is learned
+ * (`whenKnown`), its learned ones first, the rest Locked after them.
+ */
 export const INDUSTRY_GROUPS: TrayGroup[] = [
   {
-    label: "Industries",
+    label: "Wood & crafts",
+    hint: "Trees to planks, and the crafts that use them: furniture, paint, toys",
     knownFirst: true,
+    whenKnown: true,
+    items: [depot("depot-forest", "Harvester"), depot("depot-sawmill", "Sawmill"), depot("depot-carpenter", "Carpenter's yard"), depot("depot-flowers", "Flower field"), depot("depot-dyeworks", "Dye works"), depot("depot-toyworks", "Toy workshop")],
+  },
+  {
+    label: "Farms & food",
+    hint: "Fields, farms and orchards, and the kitchens that make their food",
+    knownFirst: true,
+    whenKnown: true,
     items: [
-      { kind: "piece", type: "depot-workshop", label: "Workshop" },
-      { kind: "piece", type: "depot-school", label: "School" },
-      { kind: "piece", type: "depot-sawmill", label: "Sawmill" },
-      { kind: "piece", type: "depot-forest", label: "Harvester" },
-      { kind: "piece", type: "depot-farm", label: "Farm yard" },
-      { kind: "piece", type: "depot-mill", label: "Mill" },
-      { kind: "piece", type: "depot-dairy", label: "Dairy farm" },
-      { kind: "piece", type: "depot-bakery", label: "Bakery" },
-      { kind: "piece", type: "depot-orchard", label: "Orchard" },
-      { kind: "piece", type: "depot-juicer", label: "Juice works" },
-      { kind: "piece", type: "depot-creamery", label: "Creamery" },
-      { kind: "piece", type: "depot-icecream", label: "Ice cream factory" },
-      // The goods chains (2026-11-04): sugar and jam, chocolate, flowers to paint to toys.
-      { kind: "piece", type: "depot-beet", label: "Sugar beet field" },
-      { kind: "piece", type: "depot-jam", label: "Jam kitchen" },
-      { kind: "piece", type: "depot-chocolate", label: "Chocolate factory" },
-      { kind: "piece", type: "depot-flowers", label: "Flower field" },
-      { kind: "piece", type: "depot-dyeworks", label: "Dye works" },
-      { kind: "piece", type: "depot-glassworks", label: "Glassworks" },
-      { kind: "piece", type: "depot-quarry", label: "Quarry" },
-      { kind: "piece", type: "depot-mine", label: "Mine" },
-      { kind: "piece", type: "depot-foundry", label: "Foundry" },
-      { kind: "piece", type: "depot-brickworks", label: "Brickworks" },
-      { kind: "piece", type: "depot-carworks", label: "Car factory" },
-      { kind: "piece", type: "depot-oilwell", label: "Oil well" },
-      { kind: "piece", type: "depot-waterpump", label: "Water pump" },
-      { kind: "piece", type: "depot-postoffice", label: "Post office" },
-      { kind: "piece", type: "depot-carpenter", label: "Carpenter's yard" },
-      { kind: "piece", type: "depot-smithy", label: "Smithy" },
-      { kind: "piece", type: "depot-toyworks", label: "Toy workshop" },
-      { kind: "piece", type: "depot-power", label: "Power station" },
+      depot("depot-farm", "Farm yard"),
+      depot("depot-mill", "Mill"),
+      depot("depot-dairy", "Dairy farm"),
+      depot("depot-bakery", "Bakery"),
+      depot("depot-orchard", "Orchard"),
+      depot("depot-juicer", "Juice works"),
+      depot("depot-creamery", "Creamery"),
+      depot("depot-icecream", "Ice cream factory"),
+      depot("depot-beet", "Sugar beet field"),
+      depot("depot-jam", "Jam kitchen"),
+      depot("depot-chocolate", "Chocolate factory"),
+    ],
+  },
+  {
+    label: "Mines & works",
+    hint: "Stone, coal, ore, oil and water from the ground, and the works that use them",
+    knownFirst: true,
+    whenKnown: true,
+    items: [
+      depot("depot-quarry", "Quarry"),
+      depot("depot-mine", "Mine"),
+      depot("depot-foundry", "Foundry"),
+      depot("depot-brickworks", "Brickworks"),
+      depot("depot-glassworks", "Glassworks"),
+      depot("depot-smithy", "Smithy"),
+      depot("depot-carworks", "Car factory"),
+      depot("depot-oilwell", "Oil well"),
+      depot("depot-waterpump", "Water pump"),
+    ],
+  },
+  {
+    label: "Town & power",
+    hint: "Your workshop and schools, post offices, and power for electric trains",
+    knownFirst: true,
+    whenKnown: true,
+    items: [
+      depot("depot-workshop", "Workshop"),
+      depot("depot-school", "School"),
+      depot("depot-postoffice", "Post office"),
+      depot("depot-power", "Power station"),
       { kind: "prop", asset: "mech-wind-turbine", label: "Wind turbine", unlearned: "hide" },
       { kind: "prop", asset: "mech-radio-mast", label: "Radio mast", unlearned: "hide" },
-      { kind: "piece", type: "depot-harbour", label: "Harbour" },
-      { kind: "piece", type: "depot-airport", label: "Airport" },
-      { kind: "piece", type: "depot-mast", label: "Airship mast" },
-      { kind: "piece", type: "depot-warehouse", label: "Warehouse" },
     ],
   },
 ];
@@ -248,7 +275,7 @@ export const INDUSTRY_GROUPS: TrayGroup[] = [
 export const SANDBOX_INDUSTRY_GROUPS: TrayGroup[] = [
   {
     label: "Industries",
-    items: INDUSTRY_GROUPS[0].items.filter((i) => i.kind === "piece" && !["depot-workshop", "depot-school", "depot-harbour", "depot-chocolate", "depot-airport", "depot-mast"].includes(i.type)),
+    items: [...INDUSTRY_GROUPS.flatMap((g) => g.items), depot("depot-warehouse", "Warehouse")].filter((i) => i.kind === "piece" && !["depot-workshop", "depot-school", "depot-chocolate"].includes(i.type)),
   },
 ];
 
@@ -276,25 +303,33 @@ export const GAME_TRACK_KITS: TrayGroup = {
 };
 export const GAME_KIT_GROUPS: TrayGroup[] = [
   {
-    label: "Railway",
+    // Every stop that isn't a town's own station: halts, big stations and the gifts (Grand Central, given when it's
+    // started in a City ★, src/game/grand.ts; the Royal shed), and the bus stop that brings people to one.
+    label: "Stations",
+    hint: "Halts and big stations: more stops where people get on, and a bus stop",
     items: [
-      kit("kit-engine-shed", "Engine shed"),
-      kit("kit-water-tower", "Water tower"),
-      kit("kit-coal-stage", "Coal stage"),
-      kit("kit-water-crane", "Water crane"),
-      kit("kit-coaling-crane", "Coaling crane"),
-      kit("kit-roundhouse-segment", "Roundhouse"),
-      kit("kit-fuel-station", "Fuel station"),
+      kit("kit-country-halt", "Country halt"),
+      kit("kit-platform-furnished", "Platform"),
+      kit("kit-mountain-station", "Mountain station"),
+      kit("kit-harbour-station", "Harbour station"),
+      kit("kit-two-platform-station", "Two-platform station"),
+      kit("kit-grand-terminus", "Terminus"),
+      kit("kit-grand-central-1", "Grand Central"),
+      kit("kit-royal-shed", "Royal shed"),
+      kit("kit-lookout", "Lookout halt"),
+      kit("kit-observatory", "Observatory"),
+      kit("kit-metro-stop", "Metro stop"),
+      furniture("scene-bus-stop", "Bus stop"),
     ],
   },
   {
-    label: "Stations",
-    // (Grand Central: a grand project's, given when it's started in a City ★, src/game/grand.ts.)
-    items: [kit("kit-two-platform-station", "Two-platform station"), kit("kit-grand-terminus", "Terminus"), kit("kit-grand-central-1", "Grand Central")],
-  },
-  {
-    label: "Yard",
+    // The warehouse, and the yard machines: joined to a yard's track they speed its crane (src/economy/yard-machines.ts).
+    label: "Loading",
+    hint: "A warehouse to store goods, and machines that load trains faster beside a yard",
+    knownFirst: true,
+    whenKnown: true,
     items: [
+      depot("depot-warehouse", "Warehouse"),
       kit("kit-log-loader", "Log loader"),
       kit("kit-grain-elevator", "Grain elevator"),
       kit("kit-drop-hopper", "Drop hopper"),
@@ -308,31 +343,67 @@ export const GAME_KIT_GROUPS: TrayGroup[] = [
     ],
   },
   {
-    // Water transport: a landing for the barges (bought on its card), a ferry slip, a lighthouse by a harbour.
-    label: "Water",
-    items: [kit("kit-landing", "River landing"), kit("kit-boatyard", "Boatyard"), kit("kit-shipyard", "Shipyard"), kit("kit-ferry-slip", "Ferry slip"), furniture("bldg-lighthouse", "Lighthouse")],
+    // The engine services top an engine up (`TOPPED_UP`, src/economy/kit-stops.ts).
+    label: "Engine sheds",
+    hint: "Sheds for your engines, and water, coal and fuel stops that top them up",
+    items: [
+      kit("kit-engine-shed", "Engine shed"),
+      kit("kit-water-tower", "Water tower"),
+      kit("kit-coal-stage", "Coal stage"),
+      kit("kit-water-crane", "Water crane"),
+      kit("kit-coaling-crane", "Coaling crane"),
+      kit("kit-roundhouse-segment", "Roundhouse"),
+      kit("kit-fuel-station", "Fuel station"),
+    ],
   },
   {
-    label: "Halts",
-    items: [kit("kit-country-halt", "Country halt"), kit("kit-mountain-station", "Mountain station"), kit("kit-harbour-station", "Harbour station"), kit("kit-platform-furnished", "Platform"), kit("kit-lookout", "Lookout halt"), kit("kit-observatory", "Observatory"), kit("kit-metro-stop", "Metro stop")],
+    // Water and air: the harbour and its ships, a landing for the barges (bought on its card), a ferry slip, a
+    // lighthouse by a harbour; the airport and the airship's mast.
+    label: "Sea & air",
+    hint: "Harbours, river boats and ferries, airports and airships",
+    knownFirst: true,
+    whenKnown: true,
+    items: [
+      depot("depot-harbour", "Harbour"),
+      kit("kit-landing", "River landing"),
+      kit("kit-boatyard", "Boatyard"),
+      kit("kit-shipyard", "Shipyard"),
+      kit("kit-ferry-slip", "Ferry slip"),
+      furniture("bldg-lighthouse", "Lighthouse"),
+      depot("depot-airport", "Airport"),
+      depot("depot-mast", "Airship mast"),
+    ],
   },
   {
-    label: "Lineside",
+    label: "Signal boxes",
+    hint: "Tap a signal box to work the points and signals near it; poles reach further",
+    items: [furniture("bldg-signal-box", "Signal box"), furniture("mech-lever-frame", "Lever frame"), furniture("mech-telegraph-pole", "Telegraph pole")],
+  },
+  {
+    label: "Scenery",
+    hint: "For looks: gates, a train wash, clocks, and barriers for level crossings",
     items: [
       kit("kit-castle-gate", "Castle gate"),
       kit("kit-train-wash", "Train wash"),
       kit("kit-weighbridge", "Weighbridge"),
       furniture("bldg-station-clock", "Station clock"),
       furniture("mech-whistle-post", "Whistle post"),
-      furniture("bldg-signal-box", "Signal box"),
-      furniture("mech-lever-frame", "Lever frame"),
-      furniture("mech-telegraph-pole", "Telegraph pole"),
       furniture("mech-level-crossing", "Level crossing"),
       furniture("mech-gated-crossing", "Gated crossing"),
-      furniture("scene-bus-stop", "Bus stop"),
     ],
   },
 ];
+
+/** Game mode's Industries tab, in order: the industries by what they make, then the railway's buildings. */
+export const GAME_INDUSTRY_TAB: TrayGroup[] = [...INDUSTRY_GROUPS, ...GAME_KIT_GROUPS];
+
+/** Every industry the player builds in Game mode (the depots on the Industries tab, and the two props among them). */
+export const INDUSTRY_ITEMS: TrayItem[] = GAME_INDUSTRY_TAB.flatMap((g) => g.items).filter((i) => (i.kind === "piece" && i.type.startsWith("depot-")) || (i.kind === "prop" && (i.asset === "mech-wind-turbine" || i.asset === "mech-radio-mast")));
+
+/** The Industries tab's shelf holding this tray key (`trayKey`: "piece:depot-mill"), for a guide to open; else undefined. */
+export function shelfOf(key: string): string | undefined {
+  return GAME_INDUSTRY_TAB.find((g) => g.items.some((i) => trayKey(i) === key))?.label;
+}
 
 /**
  * What a shelf shows now: its items but those hidden till learned (`unlearned: "hide"`, by `known`), the learned ones
@@ -346,7 +417,7 @@ export function shownGroups(groups: readonly TrayGroup[], known: (item: TrayItem
       const yes = g.items.filter(known);
       return yes.length === 0 || yes.length === g.items.length ? g : { ...g, items: [...yes, ...g.items.filter((i) => !known(i))] };
     })
-    .filter((g) => g.items.length > 0);
+    .filter((g) => g.items.length > 0 && (!g.whenKnown || g.items.some(known)));
 }
 
 /** A tab of the tray: its shelves, and the modes that show it. */
@@ -379,7 +450,7 @@ const GAME: readonly GameMode[] = ["game"];
 export const TRAY_TABS: TrayTab[] = [
   { id: "track", label: "Track", icon: "🛤️", modes: BOTH, groups: [...TRACK_GROUPS, ...BRIDGE_GROUPS, GAME_TRACK_KITS], props: BRIDGE_PROP_SHELVES, orient: "turn-flip", favourites: true },
   { id: "trains", label: "Trains", icon: "🚂", modes: BOTH, groups: TRAIN_GROUPS, favourites: true },
-  { id: "industries", label: "Industries", icon: "🏭", modes: GAME, groups: [...INDUSTRY_GROUPS, ...GAME_KIT_GROUPS], orient: "turn-flip" },
+  { id: "industries", label: "Industries", icon: "🏭", modes: GAME, groups: GAME_INDUSTRY_TAB, orient: "turn-flip" },
   // Sandbox's: the industries alone (its kits are on the catalogue's shelves), free, to make goods chains with.
   { id: "industries", label: "Industries", icon: "🏭", modes: SANDBOX, groups: SANDBOX_INDUSTRY_GROUPS, orient: "turn-flip" },
   ...PROP_TABS.map((t): TrayTab => ({ id: t.id, label: t.label, modes: SANDBOX, groups: [], props: t.shelves, orient: "turn" })),

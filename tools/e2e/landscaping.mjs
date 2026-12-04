@@ -138,7 +138,9 @@ if (target) {
     return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
   }, target);
   await p.touchscreen.tap(at.x, at.y);
-  await p.waitForTimeout(600);
+  // (The card answers on the game's handling of the tap, a frame or more later: waited for, not a fixed 600 ms, which a
+  // loaded machine, at seconds a frame, overran in the full e2e:affected run.)
+  await p.waitForFunction(() => /^Lower this hill/.test(document.querySelector(".land-card .land-text")?.textContent ?? ""), null, { timeout: 30000, polling: 100 }).catch(() => {});
   const asked = await card();
   check("a tap on the hill: \"Lower this hill a step, from level 1 to 0? It costs 200 coins (you have 1000).\"", asked?.text === "Lower this hill a step, from level 1 to 0? It costs 200 coins (you have 1000)." && asked.buttons.includes("Lower it · 200🪙"), JSON.stringify(asked));
   await shot("1-asked");

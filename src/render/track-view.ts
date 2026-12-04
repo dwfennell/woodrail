@@ -111,12 +111,16 @@ const carvedInBackground = (type: PieceTypeId) => !isJoin(type) && !modelRails(t
 const modelRails = (type: PieceTypeId) => kitOf(type)?.rails === "model";
 
 /** The job that carves this piece (a mirrored piece is made here from the plain one; a flip that swaps ends is carved). */
-function jobFor(type: PieceTypeId, flipped: boolean, levels: number, floors: readonly number[] | null = null, swappedEnds = 0): PieceJob {
+function jobFor(type: PieceTypeId, flipped: boolean, levels: number, floors: readonly number[] | null = null, swappedEnds = 0, openEnds = 0): PieceJob {
   const job: PieceJob = flipped && getPieceDef(type, true) !== getPieceDef(type, false) && flipSwapsEnds(type) ? { type, levels, flipped: true } : { type, levels };
   if (floors) job.floors = floors;
   if (swappedEnds) job.swappedEnds = swappedEnds;
+  if (openEnds) job.openEnds = openEnds;
   return job;
 }
+
+/** A key's part for end piers left out (`openEnds`; none where both stand). */
+const openKey = (openEnds: number | undefined): string => (openEnds ? `^${openEnds}` : "");
 
 /** A key's part for arch floors (none where every opening reaches all the way down). */
 const floorsKey = (floors: readonly number[] | null | undefined): string => (floors ? `/${floors.join(",")}` : "");
@@ -215,18 +219,20 @@ function carveSoon(): void {
       built(resultKey(job), geometryCache.get(resultKey(job))!);
       job = carving.localQueue.shift();
     }
-    if (job) built(resultKey(job), compactPiece(carverNow()!.buildPieceGeometry(getPieceDef(job.type, !!job.flipped), job.levels, job.floors ?? null, job.swappedEnds)));
+    if (job) built(resultKey(job), compactPiece(carverNow()!.buildPieceGeometry(getPieceDef(job.type, !!job.flipped), job.levels, job.floors ?? null, job.swappedEnds, job.openEnds)));
     carveSoon();
   }, LOCAL_CARVE_GAP_MS);
 }
 
 const jobOfKey = (key: string): PieceJob => {
-  const [type, side, rest] = key.split(":");
+  const [type, side, whole] = key.split(":");
+  const [rest, open] = whole.split("^");
   const [profile, swap] = rest.split("~");
   const [levels, floors] = profile.split("/");
   const job: PieceJob = side === "f" ? { type: type as PieceTypeId, levels: Number(levels), flipped: true } : { type: type as PieceTypeId, levels: Number(levels) };
   if (floors) job.floors = floors.split(",").map(Number);
   if (swap) job.swappedEnds = Number(swap);
+  if (open) job.openEnds = Number(open);
   return job;
 };
 
@@ -299,19 +305,19 @@ export function pieceGeometry(type: PieceTypeId, flipped: boolean, levels = 0, f
 }
 
 /** The board with sockets only at its receiving ends (or its stand-in while carved). */
-function carvedGeometry(type: PieceTypeId, flipped: boolean, levels = 0, floors: readonly number[] | null = null, swappedEnds = 0): BufferGeometry {
+function carvedGeometry(type: PieceTypeId, flipped: boolean, levels = 0, floors: readonly number[] | null = null, swappedEnds = 0, openEnds = 0): BufferGeometry {
   const def = getPieceDef(type, flipped);
   const plain = def === getPieceDef(type, false);
-  const key = `${type}:${plain ? "n" : "f"}:${levels}${floorsKey(floors)}${swappedEnds ? "~" + swappedEnds : ""}`;
+  const key = `${type}:${plain ? "n" : "f"}:${levels}${floorsKey(floors)}${swappedEnds ? "~" + swappedEnds : ""}${openKey(openEnds)}`;
   let g = geometryCache.get(key);
   if (!g && modelRails(type)) geometryCache.set(key, (g = buildPieceStandIn(def)));
   if (!g && carving.started && !carving.broken && carvedInBackground(type)) {
     // Not carved yet: next in line, and a stand-in meanwhile. (A mirrored piece is made here once the plain one's in.)
-    const job = jobFor(type, flipped, levels, floors, swappedEnds);
+    const job = jobFor(type, flipped, levels, floors, swappedEnds, openEnds);
     if (!geometryCache.has(resultKey(job))) {
       hurry(job);
-      // Arches over a hill's edge: the bridge with its arches all the way down meanwhile (or its own stand-in).
-      return floors ? carvedGeometry(type, flipped, levels) : standIn(type, levels, def);
+      // Arches over a hill's edge, or an end pier left out: the bridge as it comes meanwhile (or its own stand-in).
+      return floors || openEnds ? carvedGeometry(type, flipped, levels) : standIn(type, levels, def);
     }
   }
   if (!g) {
@@ -319,14 +325,14 @@ function carvedGeometry(type: PieceTypeId, flipped: boolean, levels = 0, floors:
     if (!carver) {
       // Carved here (a join piece, or no workers), but the carver isn't in yet (it's not in the first download): a
       // stand-in meanwhile, swapped when it's carved (`onPiecesBuilt`), as a worker's piece is.
-      const job = jobFor(type, flipped, levels, floors, swappedEnds);
+      const job = jobFor(type, flipped, levels, floors, swappedEnds, openEnds);
       if (!carving.wanted.has(resultKey(job))) carving.wanted.set(resultKey(job), []);
       localJob(job, false);
-      return floors ? carvedGeometry(type, flipped, levels) : standIn(type, levels, def);
+      return floors || openEnds ? carvedGeometry(type, flipped, levels) : standIn(type, levels, def);
     }
     // A mirrored piece is its plain shape reflected across its centre line: no need to carve it again.
     // A piece whose flip swaps its ends' peg and hole is carved as it is.
-    g = plain || flipSwapsEnds(type) ? compactPiece(carver.buildPieceGeometry(def, levels, floors, swappedEnds)) : mirrored(carvedGeometry(type, false, levels, floors, swappedEnds));
+    g = plain || flipSwapsEnds(type) ? compactPiece(carver.buildPieceGeometry(def, levels, floors, swappedEnds, openEnds)) : mirrored(carvedGeometry(type, false, levels, floors, swappedEnds, openEnds));
     geometryCache.set(key, g);
     // Its stand-in was shown before the carver was in: swapped now, and no longer waited for (`piecesWanted`).
     if (carving.wanted.has(key)) built(key, g);
@@ -927,8 +933,8 @@ function farGeometry(type: PieceTypeId, flipped: boolean): BufferGeometry | null
 
 /** The carved geometry (or its stand-in for now) a tile mesh of this key (see `TrackView.sync`) draws close up. */
 function carvedOfKey(key: string): BufferGeometry {
-  const [type, flipped, levels, floors, , swapped] = key.split("|");
-  return carvedGeometry(type as PieceTypeId, flipped === "1", Number(levels), floorsOf(floors), Number(swapped) || 0);
+  const [type, flipped, levels, floors, , swapped, open] = key.split("|");
+  return carvedGeometry(type as PieceTypeId, flipped === "1", Number(levels), floorsOf(floors), Number(swapped) || 0, Number(open) || 0);
 }
 
 /**
@@ -972,6 +978,8 @@ export class TrackView {
   private flagIds: number[] = [];
   /** Pieces whose joined ends differ from the piece as it comes from the tray. */
   private readonly endSwaps = new Map<number, number>();
+  /** Raised pieces with an end pier left out (`openEnds`), as of the last sync. */
+  private readonly openIds = new Map<number, number>();
   /** One projecting tongue per joint and per free male end. */
   private pegMesh: InstancedMesh | null = null;
   /** Each peg's piece and end, by instance. */
@@ -1039,6 +1047,8 @@ export class TrackView {
     private readonly bridgeLevels: (piece: PlacedPiece) => number = () => 0,
     /** How far down each of a placed bridge's arch openings reaches, where less than all its levels (`archFloors`). */
     private readonly archFloors: (piece: PlacedPiece, levels: number) => number[] | null = () => null,
+    /** A placed raised piece's end piers left out, where something lower stands under them (`openEnds`). */
+    private readonly openEnds: (piece: PlacedPiece, id: number, levels: number) => number = () => 0,
   ) {}
 
   /** A piece's colour: its own slight tint, or the selection's while it's picked. */
@@ -1103,6 +1113,7 @@ export class TrackView {
     this.flagIds = [];
 
     this.endSwaps.clear();
+    this.openIds.clear();
     const groups = new Map<string, number[]>();
     for (const id of this.layout.pieceIds()) {
       if (this.layout.isLifted(id) || this.hidden.has(id)) continue;
@@ -1114,7 +1125,9 @@ export class TrackView {
       const tile = `${Math.floor(p.pose.x / TRACK_TILE_WIDTH)},${Math.floor(p.pose.z / TRACK_TILE_DEPTH)}`;
       const swapped = this.swappedEndsOf(p);
       if (swapped) this.endSwaps.set(id, swapped);
-      const key = `${p.type}|${def === getPieceDef(p.type, false) ? 0 : 1}|${levels}|${this.archFloors(p, levels)?.join(",") ?? ""}|${tile}|${swapped}`;
+      const open = canStandOnArches(p.type) ? this.openEnds(p, id, levels) : 0;
+      if (open) this.openIds.set(id, open);
+      const key = `${p.type}|${def === getPieceDef(p.type, false) ? 0 : 1}|${levels}|${this.archFloors(p, levels)?.join(",") ?? ""}|${tile}|${swapped}|${open}`;
       let list = groups.get(key);
       if (!list) groups.set(key, (list = []));
       list.push(id);
@@ -1515,7 +1528,7 @@ export class TrackView {
       const p = this.hidden.has(id) ? undefined : this.layout.getPiece(id);
       if (!p || this.layout.isLifted(id)) continue;
       const levels = this.bridgeLevels(p);
-      const geometry = carvedGeometry(p.type, p.flipped, levels, this.archFloors(p, levels), this.endSwaps.get(id));
+      const geometry = carvedGeometry(p.type, p.flipped, levels, this.archFloors(p, levels), this.endSwaps.get(id), this.openIds.get(id));
       let outline = this.outlines[n];
       if (!outline) {
         outline = new Mesh(geometry, this.outlineMaterial);
@@ -2097,7 +2110,7 @@ function geometryOf(r: PieceResult): BufferGeometry {
   return g;
 }
 
-const resultKey = (r: PieceJob): string => `${r.type}:${r.flipped ? "f" : "n"}:${r.levels}${floorsKey(r.floors)}${r.swappedEnds ? "~" + r.swappedEnds : ""}`;
+const resultKey = (r: PieceJob): string => `${r.type}:${r.flipped ? "f" : "n"}:${r.levels}${floorsKey(r.floors)}${r.swappedEnds ? "~" + r.swappedEnds : ""}${openKey(r.openEnds)}`;
 
 /** A stand-in mesh for a piece (held, settling, shrinking away). Pass [face, groove] materials for real wood. */
 export function ghostMesh(type: PieceTypeId, flipped: boolean, material: Material | Material[], levels = 0, floors: readonly number[] | null = null): Mesh {

@@ -4,14 +4,18 @@ import { checkProp, TrackIndex, type Footprint } from "../props/placement";
 import { deserializeWorld, serializeWorld } from "../persist/save";
 import { CATALOGUE } from "../catalogue/assets";
 import { kindsOf, total } from "../economy/goods";
-import { advanceGrands, achievements, centralWhy, countRider, earned, GRAND_CENTRAL_KITS, moveCentralKit, HUB_FARE, hubFare, exhibitionGift, FAIR_MONTH, FAIR_RIDERS, fairTown, giveExhibition, GRAND_LEVEL, grandOf, grandRiders, grandRow, GRANDS, growthCut, PILGRIMS, ridersWords, ROYAL_GIFT, siteAsset, siteMoveRule, siteSpot, siteWhy, stageLacks, startGrand, unionFootprint, WHEEL_COINS, wheelTickets, type GrandId } from "./grand";
+import { advanceGrands, achievements, centralWhy, countRider, earned, GRAND_CENTRAL_KITS, moveCentralKit, HUB_FARE, hubFare, exhibitionGift, FAIR_MONTH, FAIR_RIDERS, fairTowns, giveExhibition, GRAND_LEVEL, grandOf, grandRiders, grandRow, GRANDS, growthCut, PILGRIMS, planIn, planKey, plansOf, ridersWords, rewardOf, stageWants, grandCoins, grandsDoneIn, citiesWithGrandDone, earnedCount, FIRST_GRANDS, LATE_COINS, LATE_GOODS, CATHEDRAL_CUT, ROYAL_GIFT, siteAsset, siteMoveRule, siteSpot, siteWhy, stageLacks, startGrand, unionFootprint, WHEEL_COINS, wheelTickets, type GrandId } from "./grand";
 import { RECIPES } from "../economy/economy";
 import { CARRIES } from "../economy/cargo";
 import { STAPLES } from "./towns";
 import { isGift, ruleOf } from "./things";
-import { fareFor, ROYAL_FARE, SEATS } from "./passengers";
+import { attachPassengers, fareFor, peopleArrive, ROYAL_FARE, SEATS } from "./passengers";
 import { appendPiece, connectorRef, getPieceDef } from "../track";
-import { startLine } from "./lines";
+import { createLine, joinLine, startLine } from "./lines";
+import { Editor } from "../editor/editor";
+import { play } from "../play/player";
+import { rulesFor } from "../play/rules";
+import { SIM_HZ } from "../sim/sim";
 import { Progress } from "./progress";
 import { growthOf, receivedBy, statusOf, TownLife, type TownLifeHost } from "./town-life";
 import { townLevel, townStatus, wantsWith } from "./towns";
@@ -94,9 +98,10 @@ const swap = (w: World) => (prop: number, asset: string) => {
 
 /** Bring a stage's goods by train to the city's station, kind by kind, and let TownLife and the stages see them. */
 function bringStage(w: World, life: TownLife, town: Town, id: GrandId) {
-  const plan = w.economy.grandPlans.get(id)!;
-  const stage = grandOf(id)!.stages[plan.stage];
-  for (const k of kindsOf(stage.goods)) deliverByTrain(w, w.stations.get(town.id)!, k, stage.goods[k]!);
+  const plan = planIn(w, id, town.id)!;
+  const goods = stageWants(grandOf(id)!.stages[plan.stage], plan).goods;
+  // (What it still lacks: a late project's half again may take more than one train.)
+  for (const k of kindsOf(goods)) if (stageLacks(id, plan, k) > 0) deliverByTrain(w, w.stations.get(town.id)!, k, stageLacks(id, plan, k), Math.max(120, goods[k]! * 4));
   life.update();
   return advanceGrands(w, swap(w));
 }
@@ -129,17 +134,19 @@ describe("the City ★ card's Grand projects row", () => {
     expect(tile.note).toContain(String(grandOf("exhibition")!.coins));
   });
 
-  it("is one per map: started in one city, another says so", () => {
+  it("is one per City ★: started in one city, another can build its own; Grand Central one per map", () => {
     const { w, life, p } = game();
     const [a, b] = w.landscape.towns;
     growTo(w, life, a.id, GRAND_LEVEL);
     growTo(w, life, b.id, GRAND_LEVEL);
     p.coins = 1000;
     expect(build(w, p, a, "exhibition")).toBe("started");
-    expect(grandRow(w, p, b, statusOf(w, b.id).level)[0].state).toBe("elsewhere");
+    expect(grandRow(w, p, b, statusOf(w, b.id).level)[0].state).toBe("build");
     expect(grandRow(w, p, a, statusOf(w, a.id).level)[0].state).toBe("building");
-    // (Tapped again: nothing.)
-    expect(build(w, p, b, "exhibition")).toBe("not-now");
+    // (Tapped again in the same city: nothing.)
+    expect(build(w, p, a, "exhibition")).toBe("not-now");
+    expect(build(w, p, b, "exhibition")).toBe("started");
+    expect(plansOf(w, "exhibition").map((x) => x.townId)).toEqual([a.id, b.id]);
   });
 });
 
@@ -152,7 +159,7 @@ describe("starting a grand project", () => {
     const g = grandOf("exhibition")!;
     expect(build(w, p, town, "exhibition")).toBe("started");
     expect(p.coins).toBe(1000 - g.coins);
-    const plan = w.economy.grandPlans.get("exhibition")!;
+    const plan = plansOf(w, "exhibition")[0]!;
     expect(plan).toMatchObject({ townId: town.id, stage: 0, got: {} });
     const prop = w.props.get(plan.prop)!;
     expect(prop.asset).toBe("grand-exhibition-0");
@@ -192,7 +199,7 @@ describe("starting a grand project", () => {
     // The props' own rule calls that spot clear (the bug); the site's rule doesn't.
     expect(siteWhy(w.landscape, worldYards(w), fp, first)).toBe("yard");
     expect(build(w, p, town, "exhibition")).toBe("started");
-    const prop = w.props.get(w.economy.grandPlans.get("exhibition")!.prop)!;
+    const prop = w.props.get(plansOf(w, "exhibition")[0]!.prop)!;
     expect(footprintInYards(worldYards(w), fp, prop)).toBeNull();
     expect(checkProp({ land: w.landscape, track: new TrackIndex(w.layout), props: w.props, footprint: footprintOf }, fp, prop, "land", prop.id).kind).toBe("clear");
   });
@@ -293,7 +300,7 @@ describe("building it, stage by stage, by train", () => {
     growTo(w, life, town.id, GRAND_LEVEL);
     p.coins = 1000;
     build(w, p, town, "exhibition");
-    const plan = w.economy.grandPlans.get("exhibition")!;
+    const plan = plansOf(w, "exhibition")[0]!;
     const before = receivedBy(w, town.id);
     // Half the first stage's stone: it's had that, the city none of it.
     const left = deliverByTrain(w, w.stations.get(town.id)!, "stone", 10);
@@ -306,7 +313,7 @@ describe("building it, stage by stage, by train", () => {
     expect(advanceGrands(w, swap(w))).toEqual([]);
     // The rest of the stage: it moves on to the iron hall, and its site shows the foundations.
     const ev = bringStage(w, life, town, "exhibition");
-    expect(ev).toEqual([{ kind: "stage", id: "exhibition", stage: 1 }]);
+    expect(ev).toEqual([{ kind: "stage", id: "exhibition", townId: town.id, stage: 1 }]);
     expect(plan.stage).toBe(1);
     expect(plan.got).toEqual({});
     expect(w.props.get(plan.prop)!.asset).toBe("grand-exhibition-1");
@@ -318,7 +325,7 @@ describe("building it, stage by stage, by train", () => {
     growTo(w, life, town.id, GRAND_LEVEL);
     p.coins = 1000;
     build(w, p, town, "exhibition");
-    const plan = w.economy.grandPlans.get("exhibition")!;
+    const plan = plansOf(w, "exhibition")[0]!;
     const stone = receivedBy(w, town.id).stone ?? 0;
     deliverByTrain(w, w.stations.get(town.id)!, "stone", 24);
     expect(plan.got.stone).toBe(20);
@@ -337,7 +344,7 @@ describe("building it, stage by stage, by train", () => {
     p.coins = 1000;
     build(w, p, town, "exhibition");
     bringStage(w, life, town, "exhibition");
-    const plan = w.economy.grandPlans.get("exhibition")!;
+    const plan = plansOf(w, "exhibition")[0]!;
     expect(plan.stage).toBe(1);
     // The iron hall lacks 10 bricks: of 12 brought, it takes 10 and the train keeps 2.
     expect(deliverByTrain(w, w.stations.get(town.id)!, "bricks", 12)).toBe(2);
@@ -356,11 +363,11 @@ describe("building it, stage by stage, by train", () => {
     for (let i = 0; i < 4; i++) all.push(...bringStage(w, life, town, "exhibition"));
     expect(all.map((e) => e.kind)).toEqual(["stage", "stage", "stage", "earned"]);
     expect(earned(w, "exhibition")).toBe(true);
-    expect(w.props.get(w.economy.grandPlans.get("exhibition")!.prop)!.asset).toBe("grand-exhibition-4");
+    expect(w.props.get(plansOf(w, "exhibition")[0]!.prop)!.asset).toBe("grand-exhibition-4");
     const view = achievements(w, p, standings(w)).find((a) => a.id === "exhibition")!;
     expect(view).toMatchObject({ done: 4, of: 4, earned: true, town: town.name });
     // Finished, it takes nothing more: stone goes to the city.
-    expect(stageLacks("exhibition", w.economy.grandPlans.get("exhibition")!, "stone")).toBe(0);
+    expect(stageLacks("exhibition", plansOf(w, "exhibition")[0]!, "stone")).toBe(0);
     expect(grandRow(w, p, town, statusOf(w, town.id).level)[0].state).toBe("earned");
   });
 });
@@ -387,8 +394,11 @@ describe("the Journal's Build it in: the player picks the city", () => {
     expect(view.cities[1].note).toBe("Building the Cathedral: one at a time");
     expect(view.cities[2].note).toMatch(/^\d+ of \d+ goods to grow$/);
     expect(view.cities.length).toBeLessThanOrEqual(4);
-    // Started, it lists no towns: its line says where it is.
-    expect(achievements(w, p, standings(w)).find((v) => v.id === "cathedral")!.cities).toEqual([]);
+    // Started in a city, it lists the others it could still be built in (each City ★ its own): its line says where it is.
+    const started = achievements(w, p, standings(w)).find((v) => v.id === "cathedral")!;
+    expect(started.cities.map((r) => r.name)).not.toContain(b.name);
+    expect(started.line).toMatch(new RegExp(`^Stage 1 of 4 in ${b.name}: `));
+    expect(started.builtIn.map((x) => x.name)).toEqual([b.name]);
   });
 
   it("short of coins, says how many; with no City ★, lists the towns nearest to one", () => {
@@ -447,9 +457,9 @@ describe("saves", () => {
     build(w, p, town, "exhibition");
     bringStage(w, life, town, "exhibition");
     deliverByTrain(w, w.stations.get(town.id)!, "iron", 5);
-    const plan = w.economy.grandPlans.get("exhibition")!;
+    const plan = plansOf(w, "exhibition")[0]!;
     const back = reload(w);
-    expect(back.economy.grandPlans.get("exhibition")).toEqual(plan);
+    expect(plansOf(back, "exhibition")[0]).toEqual(plan);
     expect(back.props.get(plan.prop)!.asset).toBe("grand-exhibition-1");
   });
 });
@@ -475,14 +485,108 @@ describe("the early game is as it was", () => {
 });
 
 /** Finish project `id` in `town` by the player's path: Build, then every stage's goods by train. */
-function finish(w: World, life: TownLife, p: Progress, town: Town, id: GrandId) {
-  p.coins = Math.max(p.coins, grandOf(id)!.coins + 100);
+function finish(w: World, life: TownLife, p: Progress, town: Town, id: GrandId, local = false) {
+  p.coins = Math.max(p.coins, grandCoins(w, grandOf(id)!) + 100);
   expect(build(w, p, town, id), id).toBe("started");
   const all = [];
-  for (let i = 0; i < grandOf(id)!.stages.length; i++) all.push(...bringStage(w, life, town, id));
-  expect(all.at(-1), id).toEqual({ kind: "earned", id });
+  // (A train a stage, or a few for a late one's goods.)
+  for (let i = 0; i < 4 * grandOf(id)!.stages.length && all.at(-1)?.kind !== "earned"; i++) all.push(...bringStage(w, life, town, id));
+  expect(all.at(-1), id).toMatchObject({ kind: "earned", id, townId: town.id, local });
   return all;
 }
+
+describe("grand projects per city (spec 2026-11-28-late-game-coin-sinks.md, A)", { timeout: 60_000 }, () => {
+  /** Two cities: the first finishes four projects, the second its own Exhibition (the map's fifth). */
+  function fiveDone() {
+    const g = game();
+    const [a, b, c] = g.w.landscape.towns;
+    growTo(g.w, g.life, a.id, GRAND_LEVEL);
+    growTo(g.w, g.life, b.id, GRAND_LEVEL);
+    for (const id of ["exhibition", "cathedral", "royal-train", "ferris-wheel"] as const) finish(g.w, g.life, g.p, a, id);
+    finish(g.w, g.life, g.p, b, "exhibition", true);
+    return { ...g, a, b, c };
+  }
+
+  it("the first five cost their own coins; from the sixth 4 000, 6 000, 9 000, 13 500, then 20 000, and half again the goods", () => {
+    const { w, life, p, a, b } = fiveDone();
+    expect(w.economy.grandPlans.size).toBe(FIRST_GRANDS);
+    const cathedral = grandOf("cathedral")!;
+    expect(grandCoins(w, cathedral)).toBe(LATE_COINS[0]);
+    expect(LATE_COINS).toEqual([4000, 6000, 9000, 13500, 20000]);
+    // Its tile says so, and short of it, it waits.
+    p.coins = 3999;
+    expect(grandRow(w, p, b, statusOf(w, b.id).level).find((t) => t.id === "cathedral")!.note).toBe("Needs 4000 🪙");
+    p.coins = 4000;
+    expect(build(w, p, b, "cathedral")).toBe("started");
+    expect(p.coins).toBe(0);
+    const plan = planIn(w, "cathedral", b.id)!;
+    expect(plan.big).toBe(true);
+    // (The nave: 30 stone, half again.)
+    expect(stageLacks("cathedral", plan, "stone")).toBe(Math.ceil(30 * LATE_GOODS));
+    const tile = grandRow(w, p, b, statusOf(w, b.id).level).find((t) => t.id === "cathedral")!;
+    expect(tile.stage!.goods).toEqual({ stone: 45 });
+    expect(grandCoins(w, grandOf("royal-train")!)).toBe(6000);
+    void life;
+    void a;
+  });
+
+  it("a second one's reward is its city's own: the Cathedral's tenth there again and its pilgrims, the Exhibition its city alone", () => {
+    const { w, life, p, a, b, c } = fiveDone();
+    // (The second Exhibition gave b alone: no other town's gift grew.)
+    expect(rewardOf(w, grandOf("cathedral")!, b.id).reward).toBe(grandOf("cathedral")!.local);
+    expect(rewardOf(w, grandOf("cathedral")!, a.id).reward).toBe(grandOf("cathedral")!.reward);
+    p.coins = 100_000;
+    finish(w, life, p, b, "cathedral", true);
+    expect(growthCut(w, a.id)).toBe(CATHEDRAL_CUT);
+    expect(growthCut(w, c.id)).toBe(CATHEDRAL_CUT);
+    expect(growthCut(w, b.id)).toBe(2 * CATHEDRAL_CUT);
+    expect(grandRiders(w, b.id)).toBe(PILGRIMS - 1);
+    expect(grandRiders(w, a.id)).toBe(PILGRIMS - 1);
+    expect(grandRiders(w, c.id)).toBe(0);
+    expect(grandsDoneIn(w, b.id)).toEqual(["exhibition", "cathedral"]);
+    expect(citiesWithGrandDone(w)).toBe(2);
+    expect(earnedCount(w)).toBe(4);
+  });
+
+  it("a second Exhibition grows its own city only", () => {
+    const { w, life, p } = game();
+    const [a, b, c] = w.landscape.towns;
+    growTo(w, life, a.id, GRAND_LEVEL);
+    growTo(w, life, b.id, GRAND_LEVEL);
+    growTo(w, life, c.id, 1);
+    finish(w, life, p, a, "exhibition");
+    giveExhibition(w, w.landscape, (id) => statusOf(w, id));
+    const gifts = new Map([...w.economy.grandGift].map(([k, v]) => [k, total(v)]));
+    finish(w, life, p, b, "exhibition", true);
+    giveExhibition(w, w.landscape, (id) => statusOf(w, id), b.id);
+    expect(total(w.economy.grandGift.get(c.id) ?? {})).toBe(gifts.get(c.id) ?? 0);
+    expect(total(w.economy.grandGift.get(b.id) ?? {})).toBeGreaterThan(gifts.get(b.id) ?? 0);
+  });
+
+  it("Grand Central stays one per map; the Achievements tab lists every city each is built in", () => {
+    const { w, p, a, b } = fiveDone();
+    const view = achievements(w, p, standings(w)).find((v) => v.id === "exhibition")!;
+    expect(view.builtIn.map((x) => [x.name, x.earned])).toEqual([
+      [a.name, true],
+      [b.name, true],
+    ]);
+    expect(view.line).toBe(`Earned in ${a.name} · Earned in ${b.name}`);
+    expect(view.cities.map((x) => x.townId)).not.toContain(a.id);
+    w.economy.grandPlans.set(planKey("central", a.id), { id: "central", townId: a.id, stage: 0, got: {}, prop: -1 });
+    expect(grandRow(w, p, b, statusOf(w, b.id).level).find((t) => t.id === "central")!.state).toBe("elsewhere");
+  });
+
+  it("a save keeps every city's plans in the order started, the late ones still taking more goods", () => {
+    const { w, p, b } = fiveDone();
+    p.coins = 4000;
+    build(w, p, b, "cathedral");
+    const back = reload(w);
+    expect([...back.economy.grandPlans.keys()]).toEqual([...w.economy.grandPlans.keys()]);
+    expect(planIn(back, "cathedral", b.id)!.big).toBe(true);
+    expect(planIn(back, "exhibition", b.id)!.big).toBeUndefined();
+    expect(JSON.stringify(serializeWorld(back))).toBe(JSON.stringify(serializeWorld(w)));
+  });
+});
 
 describe("the Cathedral", () => {
   it("built in four stages by train (glass from a glassworks among them), then every town needs a tenth fewer goods to grow", () => {
@@ -492,7 +596,7 @@ describe("the Cathedral", () => {
     growTo(w, life, other.id, 1);
     const before = statusOf(w, other.id).wants.planks!;
     finish(w, life, p, city, "cathedral");
-    expect(w.props.get(w.economy.grandPlans.get("cathedral")!.prop)!.asset).toBe("grand-cathedral-4");
+    expect(w.props.get(plansOf(w, "cathedral")[0]!.prop)!.asset).toBe("grand-cathedral-4");
     expect(growthCut(w)).toBeCloseTo(0.1);
     life.rewardsChanged();
     expect(statusOf(w, other.id).wants.planks).toBe(Math.ceil(before * 0.9 - 1e-9));
@@ -556,7 +660,7 @@ describe("the World's Fair wheel", () => {
     expect(wheelTickets(w, 7, 7).coins).toBe(0);
     expect(grandRiders(w, city.id, FAIR_MONTH)).toBe(FAIR_RIDERS - 1);
     expect(grandRiders(w, city.id, FAIR_MONTH + 1)).toBe(0);
-    expect(fairTown(w, FAIR_MONTH)).toBe(city.id);
+    expect(fairTowns(w, FAIR_MONTH)).toEqual([city.id]);
   });
 });
 
@@ -603,10 +707,86 @@ describe("Grand Central", () => {
     for (const k of GRAND_CENTRAL_KITS) expect(w.layout.canRetype(id, k), k).toBe(true);
   });
 
+  it("a passenger train on a line into it stops there, its riders get off, and the riders stage counts them (by the player's track)", () => {
+    // (The coordinator, 2026-11-30: does a train laid into Grand Central's own roads stop there, or deadlock?) Track by
+    // the balance player between two towns' stations; Grand Central laid on a stub off its city's station, a buffer past
+    // it; a line from the other town to it, one passenger train on it; the game's ticks, people coming each second, and
+    // each rider off told to the grand project as main.ts tells it (`countRider` in its fare hook).
+    const { w, life, p, town } = central();
+    const plan = plansOf(w, "central")[0]!;
+    plan.stage = 2; // (the riders stage: its goods stages are the tests above)
+    const other = w.landscape.towns.find((t) => t.id !== town.id)!;
+    const stA = w.stations.get(town.id)!;
+    const stB = w.stations.get(other.id)!;
+    const editor = new Editor(w.layout, w.sim, () => {}, () => false);
+    let ok = false;
+    for (const [ka, kb] of [[0, 0], [0, 1], [1, 0], [1, 1]]) if (!ok) ok = play(w.layout, editor, connectorRef(stB, kb), connectorRef(stA, ka), { blocked: rulesFor(w), maxPieces: 120, fiddle: 3 }).ok;
+    expect(ok).toBe(true);
+    const free = [0, 1].map((k) => connectorRef(stA, k)).find((ref) => w.layout.joinedConnector(ref) === -1)!;
+    const stub = appendPiece(w.layout, "straight-216", false, free, 0);
+    const gc = appendPiece(w.layout, "kit-grand-central-1", false, connectorRef(stub, 1), 0);
+    appendPiece(w.layout, "buffer", false, connectorRef(gc, 1), 0);
+    syncIndustries(w, true);
+    const dB = w.economy.depotAtPiece(stB)!;
+    const dG = w.economy.depotAtPiece(gc)!;
+    expect(dG).toMatchObject({ role: "town", townId: town.id });
+    p.learned.add("passengers");
+    let off = 0;
+    attachPassengers(w, () => p, (_fare, from, to) => {
+      if (to.id === dG.id) off++;
+      countRider(w, from.townId, to.townId);
+    });
+    const line = createLine(w.economy, [{ depotId: dB.id, action: "auto" }, { depotId: dG.id, action: "auto" }]);
+    const placed = w.sim.addTrain(["engine", "passenger", "passenger"], { pieceId: stB, pathIndex: 0, reversed: false, s: 60 });
+    expect(placed.kind).toBe("placed");
+    if (placed.kind !== "placed") return;
+    const engine = w.sim.getTrain(placed.trainId)!.cars[0].id;
+    joinLine(w.economy, engine, line.id);
+    w.sim.setLever(engine, 1);
+    const want = stageWants(grandOf("central")!.stages[2], plan).riders;
+    expect(want).toBeGreaterThan(0);
+    const clock = new Map<number, number>();
+    let atGc = 0;
+    let still = 0;
+    let longest = 0;
+    for (let s = 0; s < 30 * 60 && (plan.riders ?? 0) < want; s++) {
+      for (let t = 0; t < SIM_HZ; t++) {
+        w.sim.tick();
+        w.economy.tick();
+      }
+      life.update();
+      peopleArrive(w, p, 1, clock);
+      const tr = w.sim.getTrain(placed.trainId)!;
+      if (tr.bogies.some((b) => b.pieceId === gc)) atGc++;
+      still = Math.abs(tr.speed) < 1 ? still + 1 : 0;
+      longest = Math.max(longest, still);
+    }
+    // It ran into Grand Central and stood there to let riders off, never stuck; the riders stage has all it wants.
+    expect(atGc).toBeGreaterThan(0);
+    expect(off).toBeGreaterThan(0);
+    expect(longest).toBeLessThan(60);
+    expect(plan.riders ?? 0).toBeGreaterThanOrEqual(want);
+  }, 120_000);
+
+  it("its card says what to do next: place it from the tray, then put it on a line (a user couldn't find it, 2026-11-30)", () => {
+    const { w, p, town } = central();
+    const next = () => grandRow(w, p, town, statusOf(w, town.id).level).find((t) => t.id === "central")!.next;
+    // Given, not placed: where it is in the tray (its words: Industries tab, Stations), and by whose line.
+    expect(next()).toBe(`Place Grand Central by ${town.name}'s line: it's in the tray, Industries tab, Stations`);
+    expect(next()).not.toMatch(/toy box/);
+    // Placed, on no line: put it on one.
+    const id = place(w, town);
+    expect(next()).toMatch(/^Put Grand Central on a line/);
+    // On a line: nothing more than the card's usual note (goods by train).
+    const d = w.economy.depotAtPiece(id)!;
+    w.economy.lines.set(1, { id: 1, name: "Red line", colour: 0, stops: [{ depotId: d.id, action: "auto" }] } as never);
+    expect(next()).toBeUndefined();
+  });
+
   it("goods by train for its first two stages, then riders carried through its city; its kit moved on stage by stage", () => {
     const { w, life, p, town } = central();
     const id = place(w, town);
-    const kitOfStage = () => grandOf("central")!.kits![w.economy.grandPlans.get("central")!.stage];
+    const kitOfStage = () => grandOf("central")!.kits![plansOf(w, "central")[0]!.stage];
     bringStage(w, life, town, "central");
     moveCentralKit(w, p, kitOfStage());
     expect(w.layout.getPiece(id)!.type).toBe("kit-grand-central-2");
@@ -615,7 +795,7 @@ describe("Grand Central", () => {
     bringStage(w, life, town, "central");
     moveCentralKit(w, p, kitOfStage());
     expect(w.layout.getPiece(id)!.type).toBe("kit-grand-central-3");
-    const plan = w.economy.grandPlans.get("central")!;
+    const plan = plansOf(w, "central")[0]!;
     expect(plan.stage).toBe(2);
     // Goods take it no further: riders do, getting on or off in its city.
     expect(advanceGrands(w, swap(w))).toEqual([]);
@@ -624,7 +804,7 @@ describe("Grand Central", () => {
     for (let i = 0; i < 59; i++) expect(countRider(w, i % 2 ? town.id : other, i % 2 ? other : town.id)).toBe(true);
     expect(advanceGrands(w, swap(w))).toEqual([]);
     countRider(w, other, town.id);
-    expect(advanceGrands(w, swap(w))).toEqual([{ kind: "earned", id: "central" }]);
+    expect(advanceGrands(w, swap(w))).toMatchObject([{ kind: "earned", id: "central", local: false }]);
     expect(earned(w, "central")).toBe(true);
   });
 
@@ -669,7 +849,7 @@ describe("Grand Central", () => {
     for (let i = 0; i < 2; i++) bringStage(w, life, town, "central");
     for (let i = 0; i < 7; i++) countRider(w, town.id, w.landscape.towns[1].id);
     const back = reload(w);
-    expect(back.economy.grandPlans.get("central")).toMatchObject({ stage: 2, riders: 7, prop: -1 });
+    expect(plansOf(back, "central")[0]).toMatchObject({ stage: 2, riders: 7, prop: -1 });
   });
 });
 

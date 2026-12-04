@@ -1048,19 +1048,19 @@ def industry_foundry(k):
     # Coal and ore waiting by the furnace.
     for i, (dx, dz, c) in enumerate(((-26, -6, DARK), (-24, 4, RUST[0]), (-30, 0, RUST[1]))):
         g.add(k.box(k.paint(c), 6, 4, 6, 1.2, fx + dx, PAD, fz + dz, seg=1))
-    # The casting shed: posts and a red roof, open on every side, iron moulds in rows under it.
+    # The casting shed: beechwood posts and a red roof, open on every side, iron moulds in rows under it.
     for x in (72, 98, 124):
         for z in (82, 110):
-            g.add(k.box(k.paint(SHED_POST), 3.6, 26, 3.6, 1, x, PAD, z))
+            g.add(k.box(k.wood, 3.6, 26, 3.6, 1, x, PAD, z, seg=1))
     g.add(k.roof(k.paint(RED), 62, 38, 11, 98, PAD + 25.5, 96, 3))
     for x in (80, 92, 104, 116):
         for z in (90, 102):
-            g.add(k.box(k.paint(DARK), 9, 3, 8, 1, x, PAD, z))
+            g.add(k.box(k.paint(DARK), 9, 3, 8, 1, x, PAD, z, seg=1))
             g.add(k.box(k.paint(IRON_BAR), 6.4, 0.8, 5, 0.4, x, PAD + 2.6, z, seg=1))
     # The ladle on its cart and rails.
     for dz in (-4, 4):
         g.add(k.box(k.metal, 30, 1.2, 1.2, 0.3, 140, PAD, 44 + dz, seg=1))
-    g.add(k.box(k.paint(DARK), 14, 4, 10, 1.2, 140, PAD + 3, 44))
+    g.add(k.box(k.paint(DARK), 14, 4, 10, 1.2, 140, PAD + 3, 44, seg=1))
     for dx in (-4.5, 4.5):
         for dz in (-4, 4):
             g.add(k.cylZ(k.paint(RED), 2.2, 1.6, 140 + dx, PAD + 2.4, 44 + dz, 14))
@@ -1275,23 +1275,23 @@ def industry_power(k):
         g.add(k.cyl(k.paint(BRICK), 5, 72, cx, PAD, hz + 10, 4, 24))
         g.add(k.cyl(k.paint(CREAM), 5.2, 2.4, cx, PAD + 60, hz + 10, 4.6, 24))
         g.add(k.cyl(k.paint(DARK), 4.4, 2.4, cx, PAD + 72, hz + 10, 4.4, 24))
-    # The coal bunker: a dark box on four legs, heaped with coal, a chute into the hall.
+    # The coal bunker: a dark box on four beechwood legs, heaped with coal, a chute into the hall.
     bx, bz = 108, 98
     for dx in (-8, 8):
         for dz in (-8, 8):
-            g.add(k.box(k.paint(DARK), 2.4, 16, 2.4, 0.6, bx + dx, PAD, bz + dz))
-    g.add(k.box(k.paint(IRON_GREY), 22, 12, 22, 2, bx, PAD + 16, bz))
-    g.add(k.box("coal", 19, 2, 19, 0.6, bx, PAD + 27, bz))
+            g.add(k.box(k.wood, 2.6, 16, 2.6, 0.6, bx + dx, PAD, bz + dz, seg=1))
+    g.add(k.box(k.paint(IRON_GREY), 22, 12, 22, 2, bx, PAD + 16, bz, seg=1))
+    g.add(k.box("coal", 19, 2, 19, 0.6, bx, PAD + 27, bz, seg=1))
     for i, (dx, dz) in enumerate(((-4, -3), (3, 4), (0, 0), (5, -5), (-5, 5))):
         g.add(k.box("coal", 4, 3, 4, 0.8, bx + dx, PAD + 28, bz + dz, seg=1))
     chute = Node()
-    chute.add(k.box(k.paint(IRON_GREY), 12, 1.6, 5, 0.5, 6, 0, 0))
+    chute.add(k.box(k.paint(IRON_GREY), 12, 1.6, 5, 0.5, 6, 0, 0, seg=1))
     chute.rotation.z = -0.4
     chute.position.set(bx + 10, PAD + 22, bz)
     g.add(chute)
     # The flywheel's stand (the wheel is its own part).
-    g.add(k.box(k.paint(DARK), 4, 20, 8, 1, 112, PAD, 76))
-    g.add(k.box(k.paint(IRON_GREY), 14, 4, 12, 1.4, 112, PAD, 76))
+    g.add(k.box(k.paint(DARK), 4, 20, 8, 1, 112, PAD, 76, seg=1))
+    g.add(k.box(k.wood, 14, 4, 12, 1.4, 112, PAD, 76, seg=1))
     return g
 
 
@@ -1522,8 +1522,12 @@ PARTS = [
 ]
 
 
-# Parts on every house: built lean (see kit.Kit), as a map has hundreds of them.
-LEAN = {"door", "flower-box", "chimney-top"}
+# Small parts repeated across towns and stations: built lean (see kit.Kit).
+LEAN = {
+    "door", "flower-box", "chimney-top",
+    "bench", "busstop", "conductor", "fountain", "lamp", "peg-doll", "peg-doll-hat",
+    "phone", "planter", "porter", "postbox", "station-bench", "station-clock", "statue", "traveller",
+}
 
 # Industries both modes show (the map's own forest yards and sawmills): in dressing.glb with the rest.
 SHARED_INDUSTRY = {"industry-forest-hut", "industry-sawmill-shed", "industry-saw-blade"}

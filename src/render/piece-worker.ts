@@ -12,6 +12,8 @@ export interface PieceJob {
   swappedEnds?: number;
   /** How far down each arch's opening reaches (a bridge over a hill's edge), if not all `levels`. */
   floors?: readonly number[];
+  /** End piers left out (`OPEN_START | OPEN_END`: something lower under them). */
+  openEnds?: number;
 }
 
 export interface PieceResult {
@@ -20,17 +22,18 @@ export interface PieceResult {
   flipped?: boolean;
   swappedEnds?: number;
   floors?: readonly number[];
+  openEnds?: number;
   attributes: { name: string; array: Float32Array; itemSize: number }[];
   index: Uint16Array | Uint32Array | null;
   groups: { start: number; count: number; materialIndex: number }[];
 }
 
 self.onmessage = (e: MessageEvent<PieceJob>) => {
-  const { type, levels, flipped = false, floors, swappedEnds } = e.data;
-  const g = compactPiece(buildPieceGeometry(getPieceDef(type, flipped), levels, floors ?? null, swappedEnds));
+  const { type, levels, flipped = false, floors, swappedEnds, openEnds } = e.data;
+  const g = compactPiece(buildPieceGeometry(getPieceDef(type, flipped), levels, floors ?? null, swappedEnds, openEnds));
   const attributes = Object.entries(g.attributes).map(([name, a]) => ({ name, array: Float32Array.from(a.array as ArrayLike<number>), itemSize: a.itemSize }));
   const index = g.index ? (g.index.array as Uint16Array | Uint32Array).slice() : null;
   const groups = g.groups.map((gr) => ({ start: gr.start, count: gr.count, materialIndex: gr.materialIndex ?? 0 }));
-  const result: PieceResult = { type, levels, flipped, ...(swappedEnds ? { swappedEnds } : {}), ...(floors ? { floors } : {}), attributes, index, groups };
+  const result: PieceResult = { type, levels, flipped, ...(swappedEnds ? { swappedEnds } : {}), ...(floors ? { floors } : {}), ...(openEnds ? { openEnds } : {}), attributes, index, groups };
   (self as unknown as Worker).postMessage(result, [...attributes.map((a) => a.array.buffer), ...(index ? [index.buffer] : [])]);
 };
