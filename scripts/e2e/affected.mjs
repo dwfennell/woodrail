@@ -337,8 +337,13 @@ export const RULES = [
   [["src/game/game.ts", "src/game/interaction.ts", "src/game/world.ts", "src/game/modes.ts"], [...SMOKE, "locked", "life"]],
   // (interaction.ts: every press, hold, drag and drop; its wagon drop onto a train's ends is front-join. The route
   // groups' taps go through it too, and run when routing changes, and nightly.)
-  [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/interaction-pick.ts", "src/game/group-hand.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts"], [TOUCH_INPUT, CLICK_INPUT]],
+  [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/interaction-pick.ts", "src/game/group-hand.ts", "src/game/tray-hand.ts", "src/game/piece-drag-hand.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts"], [TOUCH_INPUT, CLICK_INPUT]],
   [["src/game/interaction-pick.ts"], ["decks", "lift", "secrets", "signals", "routes-ux"]],
+  [["src/game/tray-hand.ts", "src/game/piece-drag-hand.ts"], ["flip", "rotate", "roads", "signals"]],
+  // (These reach into the picker itself: touch's defaults asks `picker.hiddenFromEye` why a lever wasn't picked,
+  // low-bridge's open-end casts its own ray with `picker.raycaster`'s class; moved-house reads `trayHand.trayHeading()`.)
+  [["src/game/interaction-pick.ts"], ["touch:defaults", "low-bridge:open-end"]],
+  [["src/game/tray-hand.ts"], ["moved-house"]],
   [["src/game/prop-hand.ts"], ["moved-house", "town-drag", "grand", "landscaping", "leftovers"]],
   [["src/game/train-hand.ts"], ["warehouse", "stock-levels", "train-summary", "not-loading", "sandbox-chains"]],
   // (PropHand also has the lever frame's and signal box's cards, a radio mast's and a wind turbine's; TrainHand the
@@ -356,13 +361,14 @@ export const RULES = [
   [["src/game/erase.ts", "src/game/erase-hand.ts"], ["signals"]],
   ["src/game/underpass-dig.ts", ["low-bridge"]],
   ["src/game/chains.ts", ["sandbox-chains"]],
-  [["src/game/route-*", "src/game/lines.ts", "src/game/lines-view-controller.ts", "src/game/continue-on.ts", "src/game/switch-pin.ts"], [TOUCH_ROUTES, "click:routes", "signals", "routes-ux"]],
+  [["src/game/route-*", "src/game/lines.ts", "src/game/lines-view-controller.ts", "src/game/routes-controller.ts", "src/game/continue-on.ts", "src/game/switch-pin.ts"], [TOUCH_ROUTES, "click:routes,plan-keys", "signals", "routes-ux"]],
   [["src/game/engine-status.ts", "src/game/engine-card-controller.ts", "src/game/engines.ts", "src/game/train-summary.ts", "src/game/decouple-words.ts", "src/game/empty-words.ts"], ["touch:train-card,blocker", "train-summary", "not-loading", "train-parts", "engine-names", "swap-engine", "paint-picker", "crane"]],
   [["src/game/map-view-controller.ts"], [...SMOKE, "sites"]],
   // (The Lines list and the line sheet's way in: lines made, opened and emptied by taps; the engine card's Leave now
   // with its tip, Leave line, Decouple, Swap engine and Paint, as the suites that tap them do.)
-  ["src/game/lines-view-controller.ts", ["route-insert", "train-off-line", "destinations"]],
+  [["src/game/lines-view-controller.ts", "src/game/routes-controller.ts"], ["route-insert", "train-off-line", "destinations"]],
   ["src/game/engine-card-controller.ts", ["feature-tips", "train-off-line", "situation-yard"]],
+  ["src/game/depot-cards-controller.ts", ["depot-tracks", "seaport", "yard-machines", "radio", "airship", "airport"]],
   [["src/game/signal-place.ts", "src/game/signal-hand.ts", "src/game/traffic.ts"], ["signals"]],
   // The breakdown crane (claude/tank-crane): its system, words and model.
   [["src/economy/breakdown.ts", "src/game/crane-text.ts", "src/catalogue/assets/breakdown-crane.ts", "src/game/engine-status.ts"], ["crane"]],

@@ -245,7 +245,7 @@ const plan = await p.evaluate(async () => {
   const g = land.grid;
   const t = land.towns[0];
   const ed = new LandEditor(land, w.world.layout, { inRect: (a, b, c, d) => propsInRect(w.props, w.propLibrary.footprint, a, b, c, d) });
-  const heading = w.interaction.trayHeading();
+  const heading = w.interaction.trayHand.trayHeading();
   const across = (i) => {
     const c = checkPlacement(land, "straight-216", false, { x: g.centreX(g.colOf(i)), z: g.centreZ(g.rowOf(i)), heading }, g.groundY(i));
     return c.kind === "blocked" ? c.reason : "clear";
@@ -296,7 +296,7 @@ const target = await p.evaluate((i) => {
   const g = window.woodrail.world.landscape.grid;
   return { x: g.centreX(g.colOf(i)), y: g.groundY(i), z: g.centreZ(g.rowOf(i)) };
 }, plan.from);
-const tray = await p.evaluate(() => window.woodrail.interaction.trayHeading());
+const tray = await p.evaluate(() => window.woodrail.interaction.trayHand.trayHeading());
 if (item) {
   const [tx, ty] = await screenOf(target);
   let t = Date.now() / 1000;

@@ -12,7 +12,7 @@ import { fitToRect, frameAlong, frameDistance, type ViewRoom } from "./game/came
 import { viewRoom } from "./ui/view-room";
 import { Game, type GameWorld } from "./game/game";
 import { Interaction } from "./game/interaction";
-import { buildStarterWorld, createWorld, depotName, freshGameWorld, landForSale, newMapSeed, plotsForSale, syncMapDepots } from "./game/world";
+import { buildStarterWorld, createWorld, freshGameWorld, landForSale, newMapSeed, plotsForSale, syncMapDepots } from "./game/world";
 import { describeLand, ruinCard, ruinInWay, ruinNear, siteBlueprint } from "./game/map-sites";
 import { clearPayment, clearRuinEdit, gamePayment, nearestRuin, knowsRole, restoredText, restoreRuin, RUIN_NO_WAY, ruinName, trackCanReach, type RestoreOptions } from "./game/restore";
 import { connectedPairs, mapSettingsOf, PLOT_DEPTH, PLOT_WIDTH, type PlotCoord } from "./landscape";
@@ -46,41 +46,31 @@ import { cardView, deliveredAll, deliveredSoFar, describeThings, firstLoadsNews,
 import { atSchool, landmarkOf, schoolTakesFor, schoolHowTo, landmarksAt, placedSchools, researchSpeed, schoolGrade, schoolGradesKey } from "./game/landmarks";
 import { GrowthSheet, sheetTitle } from "./ui/growth-sheet";
 import { inUse, Progress } from "./game/progress";
-import { costOf, craftNow, craftShort, Crafting, keepsForOrder, lacking, madeText, makeNote, orderPlanks, owedText, shopOwes, shopOwing, shopSpare, takeFromWorkshops, uncraft, workshops, workshopStock, yardKeeps } from "./game/crafting";
+import { costOf, craftNow, craftShort, Crafting, keepsForOrder, lacking, madeText, makeNote, shopOwes, shopOwing, shopSpare, uncraft, workshops, workshopStock, yardKeeps } from "./game/crafting";
 import { pieceStock as supplyOf, pieceUnlearned as unlearnedOf } from "./game/supply";
 import { swapRefusal, SWAP_WHY } from "./game/swap-engine";
-import { costText, isFree, isGift, LOOK_TECH, pieceThing, ruleOf, THING_RULES, thingsFor, type ThingId, type ThingItem } from "./game/things";
+import { costText, isFree, isGift, LOOK_TECH, pieceThing, ruleOf, thingsFor, type ThingId, type ThingItem } from "./game/things";
 import { HALT_KITS, HALT_REACH, haltTown, haltWhy, isSightStop, METRO_KIT, syncIndustries, INDUSTRY_ROLE } from "./game/world";
 import { digWhy, metroDraw, settleDigging, squaresDugUnder } from "./game/metro";
 import { HaltReachView } from "./render/halt-reach-view";
 import { WhistleCalls, WhistlePosts } from "./game/lineside";
-import { amountText, plantedCells, rateFor, resourceAt, schoolOf, SITE_RULES, siteWhy, updateRates, yardMiddle } from "./game/industries";
-import { fieldPrice, fieldSpot, plantField } from "./game/fields";
-import { schoolYardHtml, WorkshopPanel, type KeepRow, type MakeRow } from "./ui/workshop-panel";
-import { lostStopName, lostStopWords, placeName, routeStops } from "./game/route-stops";
+import { plantedCells, schoolOf, siteWhy, updateRates, yardMiddle } from "./game/industries";
+import { WorkshopPanel, type KeepRow } from "./ui/workshop-panel";
+import { lostStopName, placeName, routeStops } from "./game/route-stops";
 import { TipTracker, tipFor, type TipContext, type TipGuide } from "./game/feature-tips";
-import { bestInsert, railwaysOf, stopApart, createLine, deleteLine, editLine, editLineById, insertStop, isRingLine, keepAt, joinLine, legStop, LINE_COLOURS, LINE_NAME_MAX, lineOf, MAX_VIAS, moveStop, nextColour, recolourLine, renameLine, inTheWayOf, restoreLines, reverseLine, reverseStops, sameLines, snapshotLines, takeOffLine, trainsOn, turnTrains } from "./game/lines";
-import { PlaceRings } from "./render/place-rings";
-import { LineSheet, type SheetFree, type SheetStop, type SheetTrain } from "./ui/line-sheet";
-import { actionOf, goodWords, inkOn, loadsWords, passSentence, stopSentences, ticksOf } from "./game/line-sheet-text";
-import { HEALTH_WORDS, lineHealth, type LineHealth } from "./game/line-health";
-import { wouldRepeat } from "./ui/route-drag";
-import { aheadRuns, legFromCursor, nearestAhead, pinnedBlocking, pointOnPath, runsLength, stopCursors, viaLegs, type PathRun } from "./game/route-path";
-import { viaDone } from "./routing/via";
-import { ribbonScale, RouteView, type DiscSpec, type GapSpec, type InsertSpec, type RibbonSpec } from "./render/route-view";
-import { APART_FIX, engineView, FOLLOW_TIP, fullLineToast, headOnTip, trainsForReport, trainState } from "./game/engine-status";
-import { givesBlockText, STORE_NO_ROUTE, WAGON_SAME_DONE, storeBlockText, storeStopText } from "./game/warehouse-text";
+import { isRingLine, trainsOn } from "./game/lines";
+import { FOLLOW_TIP, fullLineToast, headOnTip, trainsForReport } from "./game/engine-status";
+import { STORE_NO_ROUTE, WAGON_SAME_DONE } from "./game/warehouse-text";
 import { keptText } from "./game/workshop-text";
-import { planIcons } from "./game/route-plan-text";
 import { LIFT_TIP, liftHeldMessage, liftTipSeen, markLiftTipSeen, TooLongNotice, TOO_LONG_MESSAGE } from "./game/lift-notice";
-import { capAt, isStore as isStoreRole, MAX_SHEDS, RECIPES, SHED_CAP, storeModeOf, type DepotState, type RouteStopDef } from "./economy";
+import { capAt, type DepotState } from "./economy";
 import type { Stuck } from "./economy/stalls";
 import type { BlueprintBoardHandlers, Station } from "./ui/blueprint-board";
 import { needCount, needMet, seenOf, TECHS, techOf, unlocksOf } from "./game/tech";
 import { attachResearch, costOf as costOfResearch, dequeue, detachResearch, wants as researchWants, queuePlace, setSpeed, startNow, toggleQueue, simElapsed, type StudyClock, tick as researchTick } from "./game/research";
 import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pillKey, pillResearch, pillView, removedText, researchCard, schoolCard, schoolCardKey, showMePick, unlockHow, unlocksWords } from "./game/research-text";
 import { TelegraphWires } from "./render/telegraph-wires";
-import { depotMachineLines, machineNote } from "./game/yard-machine-words";
+import { machineNote } from "./game/yard-machine-words";
 import { applyCranes, boostOf, Counters, machinesFor, upgradeKey } from "./game/upgrades";
 import { BIG_TOP, bigTopSpot, CIRCUS_FARE, circusTick } from "./game/circus";
 import { FAIR_FARE, FAIR_PROPS, fairSpots, fairsCounting, fairTick, holdFair } from "./game/fairs";
@@ -88,18 +78,15 @@ import { bringOut, grantOld, inShed, royalAt, royalEngine, ROYAL_SHED, shedPiece
 import { anyInWorks, GRADES, gradeOf, overhaulTick, overhaulView, startOverhaul } from "./game/overhauls";
 import { nextSpeed, slower, speedsOpen } from "./game/time-scale";
 import { attachEngines, detachEngines, tooHeavy } from "./game/engines";
-import { airportLines, Airports, airportsOf, planePose } from "./game/airports";
-import { Airships, mastLines, mastsOf, TOUR_HEIGHT, TOUR_RADIUS, tourSights } from "./game/airship";
+import { Airports, airportsOf, planePose } from "./game/airports";
+import { Airships, mastsOf, TOUR_HEIGHT, TOUR_RADIUS, tourSights } from "./game/airship";
 import type { MastAt } from "./render/airship-view";
 import { MAST } from "./render/depot-view";
 import { depotPoint as yardPoint } from "./game/harbours";
 import type { AirportAt } from "./render/planes-view";
-import { canPower, POWERED_RATE, powerOf } from "./game/power";
-import { sparkView } from "./game/spark-text";
-import { radioRiders, radioTowns } from "./game/radio";
-import { CARGO, CARGO_KINDS, CARRIES, COIN_ICON } from "./economy/cargo";
-import { BOAT_SAIL, BUY_LOT, buyPrice, goodsForSale, HarbourTrade, importCap, lighthouseNear, SHED_PRICE, shipCalls } from "./game/harbours";
-import { exportToggle, harbourGoods, loadPays, onQuayText, quayCounts } from "./ui/harbour-quay";
+import { POWERED_RATE, powerOf } from "./game/power";
+import { CARGO, CARRIES, COIN_ICON } from "./economy/cargo";
+import { BOAT_SAIL, HarbourTrade } from "./game/harbours";
 import { CRANE_TICKS, WAGON_CAPACITY } from "./economy/constants";
 import { BRANCHES, COLLEGE_SCHOOL_ID, describeNeed as describeNeedWords, needTag, RENAMED, SCHOOL_NEED, UNIVERSITY_SCHOOL_ID, type Need } from "./game/blueprints";
 import { attachPassengers, detachPassengers, peopleArrive, waitingCap } from "./game/passengers";
@@ -112,17 +99,19 @@ import { secretOfStop } from "./game/secrets";
 import { isSecretKit } from "./track";
 import { drawPlaceRows } from "./ui/places-row";
 import { buyTreat, placeRow, placeRowKey, startPlace, stopPlace } from "./game/place-row";
-import { centralWhy, countRider, earned, GRAND_LEVEL, grandRiders, grandRow, grandRowKey, type GrandId, type GrandTile } from "./game/grand";
+import { centralWhy, countRider, earned, GRAND_LEVEL, grandRow, grandRowKey, type GrandId, type GrandTile } from "./game/grand";
 import { WONDERS, wonderAt, wonderSite, wonderTapId, type WonderId } from "./game/wonders";
 import { WonderDay } from "./game/wonder-day";
 import { frameOf, frameToWorld } from "./landscape/secrets";
 import { defaultPick, drawGrandRow } from "./ui/grand-row";
 import { retireStyles } from "./props/storeys";
-import { aOrAn, describe as describeGoods, minus, total, type Bag } from "./economy/goods";
+import { aOrAn, describe as describeGoods, total, type Bag } from "./economy/goods";
 import { costTag, refundText, trayCostTag } from "./ui/cost-tag";
 import { GOODS_ICON, type CargoKind } from "./economy/cargo";
 import { noteContextLost, qualityFor, saveQualityOverride } from "./render/quality";
 import { ContextLostCard } from "./ui/context-lost";
+import { DepotCardsController } from "./game/depot-cards-controller";
+import { RoutesController } from "./game/routes-controller";
 import { crashReportsOff, setCrashReportsOff } from "./feedback/crash";
 import { drawnKey, modelKey, type PropModel } from "./render/props/library";
 import { CLOCK_ASSETS } from "./render/clock-hands";
@@ -130,7 +119,7 @@ import { renderThumbnails, renderThumbnailsAsync, ThumbnailStudio, type Thumbnai
 import { loadCached, saveCached } from "./render/piece-cache";
 import { forgetTextureCache, texturesMade } from "./render/textures";
 import { onPiecesBuilt, TrackView } from "./render/track-view";
-import { connectorRef, createWorldConnector, getPieceDef, ignores, isLift, kitOf, pathLength, pieceOfRef, PIECE_TYPES, type Ignore, type Layout, type PieceTypeId, type Pose } from "./track";
+import { connectorRef, createWorldConnector, getPieceDef, ignores, isLift, kitOf, PIECE_TYPES, type PieceTypeId } from "./track";
 import { flipCursor, trainKey, type CarLook, type Cursor } from "./sim";
 import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
@@ -138,12 +127,11 @@ import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
 import { GAME_INDUSTRY_TAB, INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, shelfOf, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type LandTool, type TrayItem } from "./ui/tray-catalogue";
 import { ROAD_COINS, ROAD_TECH, roadShortText, roadsOnMap, roadsPrice, roadsSpare } from "./game/road-box";
-import { LAND_MESSAGES, LandEditor, plotSlotOf, setHeights } from "./landscape/edit";
+import { LAND_MESSAGES, plotSlotOf, setHeights } from "./landscape/edit";
 import { LANDSCAPING, lowerPrice, lowerQuestion, lowerRefusal } from "./game/landscaping";
-import { MAX_TRACKS, planTracks, TRACK_PRICES, TRACK_ROLES, TRACKS_TECH, tracksAfter, type TracksPlan } from "./game/depot-tracks";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { planUpgrade, STATION_UPGRADES, UPGRADE_NAMES, UPGRADE_UNDO_REFUSED, upgradeLand, type StationUpgrade } from "./game/station-upgrade";
-import { checkProp, propsInRect, TrackIndex } from "./props/placement";
+import { checkProp, TrackIndex } from "./props/placement";
 import { hintSeen, loadChainHints, loadMuted, loadTipsOn, markHintSeen, saveChainHints, saveMuted, saveTipsOn } from "./ui/prefs";
 import { SituationTracker, type Situation } from "./game/situation-tips";
 import { PAUSED, PausedTip } from "./game/paused-tip";
@@ -339,10 +327,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // A route edit undone or redone (audit F1): the open card, its ribbon and the Lines view follow; a stop or via
     // picked, or a Leave asking, is let go (its index may name another now).
     ed.onRoutesChange = () => {
-      stopPicked = -1;
-      viaPicked = null;
       linesCtrl.linesChanged();
-      showRoute();
+      routesCtrl.clearSelection();
       hud.setHistory(ed.canUndo, ed.canRedo);
       game.invalidate();
     };
@@ -3217,57 +3203,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     hud.refreshTrayBadges();
     scheduleSave("progress");
   }, CRAFT_STEP * 1000);
-  // A farm yard's card (Game mode): its fields, how fast that makes it work, and a field to plant with coins.
-  let farmShown = "";
-  function showFarm(): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    const d = id === -1 ? undefined : game.economy.depot(id);
-    const piece = d && d.role === "farm" ? game.layout.getPiece(d.pieceId) : undefined;
-    if (!d || !piece) {
-      farmShown = "";
-      return;
-    }
-    const r = resourceAt(game.landscape, "farm", piece.pose)!;
-    const price = fieldPrice(progress.fieldsPlanted);
-    const key = `${id}:${r.count}:${price}:${progress.coins >= price}`;
-    if (key === farmShown) return;
-    farmShown = key;
-    const box = hud.depotExtra;
-    box.hidden = false;
-    box.innerHTML = "";
-    const line = document.createElement("div");
-    line.className = "farm-fields";
-    const speed = Math.round(rateFor(r.count, r.need) * 100);
-    // (In whole fields, as the player sees them: `amountText`. Short of full speed, how to get there.)
-    line.textContent = `Farm fields nearby: ${amountText(r.rule, r.count)} of ${amountText(r.rule, r.need)} (works at ${speed}% speed)${r.count < r.need ? ". Plant a field to work faster" : ""}`;
-    const plant = document.createElement("button");
-    plant.className = "chip text farm-plant";
-    plant.textContent = `Plant a field · ${costTag({}, price)}`;
-    plant.title = "A field of crops on open grass near this yard (trees there are felled)";
-    plant.disabled = progress.coins < price;
-    plant.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const p = game.layout.getPiece(d.pieceId);
-      if (!p || progress.coins < fieldPrice(progress.fieldsPlanted)) return;
-      const editor = new LandEditor(game.landscape, game.layout, { inRect: (x0, z0, x1, z1) => propsInRect(game.props, (a) => game.footprintOf(a), x0, z0, x1, z1) });
-      const cells = fieldSpot(game.landscape, editor, yardMiddle(p.pose), SITE_RULES.farm!.reach);
-      if (!cells) {
-        hud.toast("No open grass near this farm yard for a field");
-        return;
-      }
-      progress.coins -= fieldPrice(progress.fieldsPlanted);
-      progress.fieldsPlanted++;
-      game.editLand(plantField(game.landscape, cells));
-      industriesChanged();
-      hud.setCoins(progress.coins);
-      hud.toast("A field planted: more grain for the farm yard", true);
-      audio.chime();
-      showFarm();
-      scheduleSave();
-    });
-    box.append(line, plant);
-  }
-
   // Passengers (Game mode): people turn up at stations, coaches carry them, fares are paid, and the passenger line of
   // blueprints is learned as you carry more.
   const peopleClock = new Map<number, number>();
@@ -3947,88 +3882,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     scheduleSave();
   }
 
-  // A sawmill's card (Game mode): a hint at the faster-sawmills blueprint until it's learned.
-  let sawmillShown = "";
-  function showSawmill(): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    const d = id === -1 ? undefined : game.economy.depot(id);
-    const tech = techOf("sawmills2");
-    if (!d || d.role !== "sawmill" || !tech || progress.learned.has(tech.id)) {
-      if (sawmillShown !== "") hud.depotExtra.hidden = true;
-      sawmillShown = "";
-      return;
-    }
-    const unmet = tech.requires.filter((n) => !needMet(progress, n));
-    const text = unmet.length > 0 ? `Faster sawmills: ${tech.label}, after ${unmet.map(describeNeed).join(" and ")}` : `Faster: ${tech.label} (blueprint)`;
-    if (text === sawmillShown) return;
-    sawmillShown = text;
-    const box = hud.depotExtra;
-    box.hidden = false;
-    box.innerHTML = "";
-    const line = document.createElement("div");
-    line.className = "station-waiting";
-    line.textContent = text;
-    box.append(line);
-  }
-
-  /** The open mast card's lines, as drawn ("" for none). */
-  let mastShown = "";
-  /** A mast's card (Game mode): who's aboard, what there is to see, and the fare; or the tour in the air. */
-  function showMast(): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    const d = id === -1 ? undefined : game.economy.depot(id);
-    if (!d || d.role !== "mast") {
-      mastShown = "";
-      return;
-    }
-    // (The sights counted again only when the map or the trains change: a key, not a frame.)
-    const sk = `${d.id}|${game.layout.revision}|${game.sim.trainCount}`;
-    if (sk !== mastSightsKey) {
-      mastSightsKey = sk;
-      mastSights = sightsOf(d);
-    }
-    const lines = mastLines(d, airships.state(d.id), mastSights!);
-    const key = lines.join("\n");
-    if (key === mastShown && hud.depotExtra.childElementCount > 0) return;
-    mastShown = key;
-    const box = hud.depotExtra;
-    box.hidden = false;
-    box.innerHTML = "";
-    for (const text of lines) {
-      const line = document.createElement("div");
-      line.className = "station-waiting";
-      line.textContent = text;
-      box.append(line);
-    }
-  }
-  let mastSightsKey = "";
-  let mastSights: ReturnType<typeof tourSights> | null = null;
-
-  /** The open airport card's lines, as drawn ("" for none): its countdown ticks in place. */
-  let airportShown = "";
-  /** An airport's card (Game mode): its next plane, its lounge, its visitors. Drawn again only when its text changes. */
-  function showAirport(): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    const d = id === -1 ? undefined : game.economy.depot(id);
-    if (!d || d.role !== "airport") {
-      airportShown = "";
-      return;
-    }
-    const lines = airportLines(d, airports.nextIn(d.id));
-    const key = lines.join("\n");
-    if (key === airportShown && hud.depotExtra.childElementCount > 0) return;
-    airportShown = key;
-    const box = hud.depotExtra;
-    box.hidden = false;
-    box.innerHTML = "";
-    for (const text of lines) {
-      const line = document.createElement("div");
-      line.className = "station-waiting";
-      line.textContent = text;
-      box.append(line);
-    }
-  }
-
   /** The circus's second of play: its big top put up or taken down, and what's said (src/game/circus.ts). */
   function tickCircus(): void {
     // (The big top's model, fetched ahead of its first show: its footprint finds it room.)
@@ -4073,1309 +3926,107 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
   }
 
-  // ---- depot tracks: an industry upgraded to 2, then 3 tracks, from its card (Sidings learned) ---------------------
-  // docs/superpowers/specs/2026-11-04-depot-tracks.md. Its row is its own element, put back if another row cleared it.
-  let tracksShown = "";
-  let tracksRow: HTMLElement | null = null;
-  const tracksCheck = (t: PieceTypeId, f: boolean, pose: Pose, y: number, ignore: Ignore) => interaction.placeWhyIgnoring(t, f, pose, y, ignore);
-  /**
-   * A further track not joined to the line yet, lit on the map while the card's open (its own ribbon, built when the
-   * card's key changes: nothing per frame), gone with the card.
-   */
-  let tracksView: RouteView | null = null;
-  let tracksLit = false;
-  function lightTracks(ids: readonly number[]): void {
-    if (ids.length === 0) {
-      if (tracksLit) {
-        tracksView?.clear();
-        if (tracksView) tracksView.group.userData.colours = [];
-        tracksLit = false;
-        game.redraw();
-      }
-      return;
-    }
-    if (!tracksView || tracksView.layoutOf !== game.layout) {
-      if (tracksView) {
-        game.scene.remove(tracksView.group);
-        tracksView.dispose();
-      }
-      tracksView = new RouteView(game.layout, game.mats);
-      tracksView.group.name = "depot-tracks-unjoined";
-      game.scene.add(tracksView.group);
-    }
-    const runs = ids.flatMap((pieceId) => {
-      const p = game.layout.getPiece(pieceId);
-      return p ? [{ pieceId, pathIndex: 0, s0: 0, s1: pathLength(getPieceDef(p.type, p.flipped).paths[0].geom) }] : [];
-    });
-    const ribbons: RibbonSpec[] = [{ runs, colour: "#c27a22" }];
-    tracksView.show(ribbons, []);
-    // (For the e2e: what's lit.)
-    tracksView.group.userData.colours = ribbons.map((r) => r.colour);
-    tracksLit = true;
-    game.redraw();
+  // ---- depot & industry cards (delegated to DepotCardsController) ------------------------------------------------
+  const depotCards = new DepotCardsController({
+    game,
+    hud,
+    audio,
+    interaction,
+    workshopPanel,
+    harbourTrade,
+    airports,
+    airships,
+    shelfOfThing,
+    editor: () => editor,
+    mode: () => mode,
+    progress: () => progress,
+    crafting: () => crafting,
+    yardSpare: () => yardSpare,
+    sightsOf,
+    keepRowsOf,
+    thingLabel,
+    costTag,
+    describeNeed,
+    industriesChanged,
+    scheduleSave,
+  });
+  function showFarm(): void {
+    depotCards.showFarm();
+  }
+  function showSawmill(): void {
+    depotCards.showSawmill();
+  }
+  function showMast(): void {
+    depotCards.showMast();
+  }
+  function showAirport(): void {
+    depotCards.showAirport();
   }
   function showTracks(): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    const d = id === -1 ? undefined : game.economy.liveDepot(id);
-    if (!d || !TRACK_ROLES.has(d.role) || !progress.learned.has(TRACKS_TECH)) {
-      tracksShown = "";
-      tracksRow = null;
-      lightTracks([]);
-      return;
-    }
-    const n = game.economy.trackCount(d.id);
-    const stock = workshopStock(game.world);
-    const key = `${id}|${n}|${game.layout.revision}|${game.landscape.grid.revision}|${stock.planks ?? 0}|${stock.stone ?? 0}`;
-    if (key === tracksShown && tracksRow?.isConnected) return;
-    tracksShown = key;
-    tracksRow?.remove();
-    const box = (tracksRow = document.createElement("div"));
-    box.className = "depot-tracks";
-    const title = document.createElement("div");
-    title.className = "station-waiting";
-    title.textContent = n === 1 ? "One track: a train waits on the line while another is loaded" : `${n} tracks: ${n} trains stand here, the crane serving each in turn`;
-    box.append(title);
-    // A track laid beside it and not joined yet: say so, and how, and light it (its pieces: the middle, and the ends
-    // laid with it).
-    const unjoined = game.economy.unjoinedTracks(d);
-    const roads = game.economy.roadsOf(d.id).map((r) => r.pieceId);
-    const ends = new Set(game.economy.tracksOf(d.id)?.ends ?? []);
-    const lit = unjoined.flatMap((road) => [road, ...[0, 1].map((i) => pieceOfRef(game.layout.joinedConnector(connectorRef(road, i)))).filter((id) => ends.has(id))]);
-    lightTracks(lit);
-    if (unjoined.length > 0) {
-      const join = document.createElement("div");
-      join.className = "station-waiting depot-tracks-join";
-      const second = unjoined.includes(roads[0]);
-      // (An older save's second track ran on past the yard's ends: the line's Splits go a straight further out.)
-      const runsOn = [...ends].length > 0;
-      join.textContent = second
-        ? runsOn
-          ? "Join the second track to the line (lit on the map) with points of your own: a Split on the line at each end of it, and trains load there too"
-          : "Join the second track to the line: drag a Split from the Switch shelf onto the line at each end of the yard (the track's lit on the map), and trains load there too. A train longer than the yard needs room: lay a straight or two on each end of the track first, and the Splits beyond them"
-        : "Join the third track (lit on the map): a Split at each end, its legs on the second and third tracks, with the line's Splits a straight further out to meet it";
-      box.append(join);
-    }
-    if (n < MAX_TRACKS) {
-      const price = TRACK_PRICES[(n + 1) as 2 | 3];
-      const plan = planTracks(game.world, d, tracksCheck);
-      const b = document.createElement("button");
-      b.className = "chip text depot-tracks-btn";
-      b.dataset.tracks = String(n + 1);
-      b.innerHTML = `⬆ ${n === 1 ? "Second" : "Third"} track · ${costTag(price, 0)}`;
-      b.title = "Lay another track beside it, for you to join to the line: its crane reaches over to load a train there too";
-      b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        addTrack(d);
-      });
-      box.append(b);
-      if (typeof plan === "string") {
-        b.disabled = true;
-        const why = document.createElement("div");
-        why.className = "station-waiting depot-tracks-why";
-        why.textContent = plan;
-        box.append(why);
-      }
-    }
-    hud.depotExtra.hidden = false;
-    hud.depotExtra.append(box);
+    depotCards.showTracks();
   }
-
-  // ---- load in place: a train standing on points as it loads (no spot at this depot clears them), said on the card ---
-  // docs/superpowers/specs/2026-11-16-load-in-place.md. A row of its own, put back if another row cleared it; written
-  // only when it changes (a look at the depot's trains each frame while its card is open).
-  let pointsShown = -1;
-  let pointsRow: HTMLElement | null = null;
   function showOnPoints(): void {
-    const id = interaction.openDepotId;
-    const on = id !== -1 && game.economy.pointsAt(id);
-    if (!on) {
-      pointsRow?.remove();
-      pointsRow = null;
-      pointsShown = -1;
-      return;
-    }
-    if (pointsShown === id && pointsRow?.isConnected) return;
-    pointsShown = id;
-    pointsRow?.remove();
-    const row = (pointsRow = document.createElement("div"));
-    row.className = "station-waiting depot-on-points";
-    row.textContent = "A train too long for this yard stands on the points as it loads: lay track between the yard and the points";
-    hud.depotExtra.hidden = false;
-    hud.depotExtra.append(row);
+    depotCards.showOnPoints();
   }
-
-  /** Put goods back on the first workshop's piles (an upgrade undone). */
-  function giveToWorkshops(bag: Partial<Record<CargoKind, number>>): void {
-    const shop = workshops(game.world)[0];
-    if (!shop) return;
-    for (const k of CARGO_KINDS) if (bag[k]) shop.piles[CARGO[k].index] += bag[k]!;
-  }
-
-  /**
-   * Give depot `d` one more track: laid beside its own (for the player to join to the line), its record and its price,
-   * all one undo step (undone, the goods go back to the workshop; redone, they're taken again if they're there).
-   */
-  function addTrack(d: DepotState): void {
-    const plan: TracksPlan | string = planTracks(game.world, d, tracksCheck);
-    if (typeof plan === "string") {
-      hud.toast(plan, false, 3600);
-      audio.refuse();
-      return;
-    }
-    const price = TRACK_PRICES[plan.tracks];
-    if (workshops(game.world).length === 0) {
-      hud.toast("Place your workshop (Industries tab): another track's planks come from there", false, 3600);
-      audio.refuse();
-      return;
-    }
-    if (!takeFromWorkshops(game.world, price)) {
-      hud.toast(`Another track needs ${costTag(price, 0)} at the workshop`, false, 3600);
-      audio.refuse();
-      return;
-    }
-    const before = game.economy.tracksOf(d.id);
-    const prev = { roads: before?.roads.map((r) => r.pieceId) ?? [], ends: [...(before?.ends ?? [])], ladder: [...(before?.ladder ?? [])] };
-    let paid = true;
-    const laid = editor.group(() => {
-      const ids = editor.replaceRun(plan.covers, plan.pieces);
-      if (ids.length !== plan.pieces.length) return;
-      const after = tracksAfter(plan, ids);
-      game.economy.setTracks(d, after.roads, after.ends, after.ladder);
-      editor.recordRoutes({
-        redo: () => {
-          game.economy.setTracks(d, after.roads, after.ends, after.ladder);
-          paid = takeFromWorkshops(game.world, price);
-        },
-        undo: () => {
-          game.economy.setTracks(d, prev.roads, prev.ends, prev.ladder);
-          if (paid) giveToWorkshops(price);
-          paid = false;
-        },
-      });
-    });
-    if (!laid || game.economy.trackCount(d.id) !== plan.tracks) {
-      giveToWorkshops(price);
-      hud.toast("Another track can't go there just now", false, 3600);
-      audio.refuse();
-      return;
-    }
-    industriesChanged();
-    if (game.depotView.syncTracks(game.economy, game.layout)) game.invalidate();
-    // (The group's step goes on the undo stack only once it's whole: the Undo button is told after.)
-    hud.setHistory(editor.canUndo, editor.canRedo);
-    hud.toast(`${placeName(game.world, d.id)} has ${plan.tracks} tracks now: join the new one to the line with points`, false, 3600);
-    audio.chime();
-    tracksShown = "";
-    scheduleSave();
-  }
-
-  /**
-   * A harbour's standing order (2026-11-30, "the import system is quite finnicky"): a row a good it can bring, − and +
-   * a lot at a time (44 px), what every boat brings and costs, and what the last one brought or why it didn't.
-   */
-  /** What a harbour card's rows show of its quay (spec 2026-11-30-seaport-control.md §1). */
-  interface HarbourQuay {
-    on: (k: CargoKind) => number;
-    kept: (k: CargoKind) => boolean;
-    pays: (k: CargoKind) => number;
-  }
-
-  /**
-   * A harbour's goods, one row each (`goods`): its name, what's on the quay, the price; import − count + for goods its
-   * boats sell (`forSale`); and last its Export switch (off: kept on the quay for trains and tugs).
-   */
-  function harbourOrder(id: number, goods: CargoKind[], forSale: CargoKind[], ordered: Bag, cap: number, last: ReturnType<HarbourTrade["lastDelivery"]>, quay: HarbourQuay): HTMLElement {
-    const buy = document.createElement("div");
-    buy.className = "harbour-buy";
-    const n = total(ordered);
-    const cost = forSale.reduce((a, k) => a + (ordered[k] ?? 0) * buyPrice(k), 0);
-    const head = document.createElement("div");
-    head.className = "harbour-buy-line";
-    head.textContent =
-      forSale.length === 0 ? "" : n > 0 ? `Every boat brings ${describeGoods(ordered)} (${n} of ${cap}): ${cost} coins, paid as it comes off` : `Order goods for every boat to bring, up to ${cap} a boat:`;
-    if (forSale.length > 0) buy.append(head);
-    // The columns' heads (Import over − count +, Export over the switches); what the switches mean goes under the rows,
-    // so the rows stand where the order's always were.
-    const heads = document.createElement("div");
-    heads.className = "harbour-order-heads";
-    heads.innerHTML = `<span></span><span class="harbour-order-head-import">${forSale.length > 0 ? "Import" : ""}</span><span class="harbour-order-head-export">Export</span>`;
-    buy.append(heads);
-    const toggle = (k: CargoKind, keep: boolean) => {
-      game.economy.setQuayKeep(id, k, keep);
-      hud.toast(keep ? `Boats leave ${CARGO[k].label.toLowerCase()} on the quay, for trains and tugs` : `Boats take ${CARGO[k].label.toLowerCase()} again`, false, 2400);
-      redraw();
-    };
-    const redraw = () => {
-      harbourShown = "";
-      showHarbour();
-      scheduleSave();
-    };
-    for (const k of goods) {
-      const row = document.createElement("div");
-      row.className = "harbour-order-row";
-      row.dataset.good = k;
-      const what = document.createElement("span");
-      what.className = "harbour-order-good";
-      // (Its price both ways: what a unit costs to import, what the next boat pays a load of it.)
-      const buys = forSale.includes(k) ? `buy ${buyPrice(k)}<i class="coin-dot" aria-label="coins"></i> · ` : "";
-      what.innerHTML = `${GOODS_ICON[k] ?? ""} ${CARGO[k].label.toLowerCase()} <span class="harbour-order-price">${buys}sells ${quay.pays(k)}<i class="coin-dot" aria-label="coins"></i></span><span class="harbour-quay-n">${onQuayText(quay.on(k))}</span>`;
-      if (!forSale.includes(k)) {
-        // (Not sold by the boats: no − count +, its switch still last.)
-        const none = document.createElement("span");
-        none.className = "harbour-order-none";
-        row.append(what, none, exportToggle(k, quay.kept(k), toggle));
-        buy.append(row);
-        continue;
-      }
-      const less = document.createElement("button");
-      less.className = "chip harbour-order-less";
-      less.textContent = "−";
-      less.setAttribute("aria-label", `${BUY_LOT} fewer ${CARGO[k].label.toLowerCase()} every boat`);
-      less.disabled = !ordered[k];
-      less.addEventListener("click", (e) => {
-        e.stopPropagation();
-        harbourTrade.less(game.economy, id, k);
-        redraw();
-      });
-      const count = document.createElement("span");
-      count.className = "harbour-order-n";
-      count.textContent = String(ordered[k] ?? 0);
-      const more = document.createElement("button");
-      more.className = "chip harbour-order-more";
-      more.textContent = "+";
-      more.setAttribute("aria-label", `${BUY_LOT} more ${CARGO[k].label.toLowerCase()} every boat`);
-      more.disabled = harbourTrade.full(game.economy, id, cap);
-      more.addEventListener("click", (e) => {
-        e.stopPropagation();
-        if (!harbourTrade.order(game.economy, id, k, cap)) hud.toast(`A boat brings ${cap} loads at most`, false);
-        redraw();
-      });
-      row.append(what, less, count, more, exportToggle(k, quay.kept(k), toggle));
-      buy.append(row);
-    }
-    const exportLine = document.createElement("div");
-    exportLine.className = "harbour-buy-line harbour-export-line";
-    exportLine.textContent = goods.some((k) => quay.kept(k)) ? "Boats take only goods set to Export; the rest stays on the quay for trains and tugs." : "Boats take every good on the quay: switch Export off to keep one for trains and tugs.";
-    buy.append(exportLine);
-    if (last) {
-      const why = last.short === "room" ? "the quay was full" : "too few coins";
-      const got = total(last.goods);
-      const said = document.createElement("div");
-      said.className = "harbour-buy-line harbour-last";
-      said.textContent = got > 0 ? `The last boat brought ${describeGoods(last.goods)} for ${last.coins} coins${last.short ? `; the rest went back: ${why}` : ""}.` : `The last boat's goods all went back: ${why}.`;
-      buy.append(said);
-    }
-    return buy;
-  }
-
-  let harbourShown = "";
-  /** The open harbour card's line about its boats: kept and its text updated, so the countdown ticks without the card's button being made again (a tap mid-way would be lost). */
-  let harbourLine: HTMLElement | null = null;
-  /** A harbour's card (Game mode): when the next boat calls, and dock sheds to build. */
   function showHarbour(): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    if (id === -1 || game.economy.depot(id)?.role !== "harbour") {
-      harbourShown = "";
-      harbourLine = null;
-      return;
-    }
-    const d = game.economy.depot(id)!;
-    const canShed = progress.learned.has("dock-sheds") && d.sheds < MAX_SHEDS;
-    const piece = game.layout.getPiece(d.pieceId);
-    const lit = !!piece && progress.learned.has("lighthouse") && lighthouseNear(game.world, piece.pose);
-    const text = harbourTrade.describe(id, progress.learned.has("fishing"), progress.learned.has("chocolate"), progress.learned.has("cargo-ships") && game.economy.shipsBuilt > 0, lit, progress.learned.has("cargo-ships"));
-    const line = d.sheds > 0 ? `${text} Dock sheds: ${d.sheds} of ${MAX_SHEDS} (each holds ${SHED_CAP} more of every good).` : text;
-    // Goods the boats sell you (what you already make), on a standing order: every boat brings it, till it's changed.
-    const forSale = goodsForSale(game.world);
-    const ordered = harbourTrade.ordered(game.economy, id);
-    const cap = importCap(shipCalls(progress, game.economy));
-    const last = harbourTrade.lastDelivery(id);
-    // Each good's row: what boats sell (the order's − / +), and what's on the quay or kept (its Export switch; spec
-    // 2026-11-30-seaport-control.md §1). What a boat pays a load, by its market's glut now.
-    const goods = harbourGoods(d, forSale);
-    const ship = progress.learned.has("cargo-ships") && game.economy.shipsBuilt > 0;
-    const glut = game.economy.gluts.get(id);
-    const quay: HarbourQuay = { on: (k) => d.piles[CARGO[k].index], kept: (k) => game.economy.quayKeeps(d, k), pays: (k) => loadPays(k, ship, glut) };
-    const key = `${id}|${d.sheds}|${canShed}|${goods.join()}|${forSale.join()}|${JSON.stringify(ordered)}|${cap}|${JSON.stringify(last)}|${goods.map((k) => `${quay.kept(k) ? 1 : 0}${quay.pays(k)}`).join()}`;
-    if (key === harbourShown && harbourLine?.isConnected) {
-      if (harbourLine.textContent !== line) harbourLine.textContent = line;
-      quayCounts(hud.depotExtra, quay.on);
-      return;
-    }
-    harbourShown = key;
-    const box = hud.depotExtra;
-    box.hidden = false;
-    box.innerHTML = "";
-    harbourLine = document.createElement("div");
-    harbourLine.className = "station-waiting";
-    harbourLine.textContent = line;
-    box.append(harbourLine);
-    if (goods.length > 0) box.append(harbourOrder(id, goods, forSale, ordered, cap, last, quay));
-    if (!canShed) return;
-    const build = document.createElement("button");
-    build.className = "chip text";
-    // (No title: on a desktop its tooltip can linger over the tray after the click.)
-    build.textContent = `Build a dock shed: room for ${SHED_CAP} more of each good (${SHED_PRICE} coins)`;
-    build.addEventListener("click", () => {
-      if (progress.coins < SHED_PRICE) {
-        hud.toast(`A dock shed costs ${SHED_PRICE} coins: you have ${progress.coins}`, false, 3200);
-        return;
-      }
-      progress.coins -= SHED_PRICE;
-      d.sheds++;
-      hud.setCoins(progress.coins);
-      game.depotView.setWorld(game.economy, game.layout);
-      game.invalidate();
-      audio.chime();
-      harbourShown = "";
-      interaction.refreshDepotCard();
-      scheduleSave();
-    });
-    box.append(build);
+    depotCards.showHarbour();
   }
-
-  /** The towns with a powered radio mast, kept till the power plan or the props change. */
-  let radioShown: { key: string; towns: Map<number, number> } = { key: "", towns: new Map() };
   function radioBoost(): (townId: number) => number {
-    if (mode !== "game") return () => 1;
-    const grid = powerOf(game.world);
-    const key = `${grid.version}|${game.world.props.version}`;
-    if (key !== radioShown.key) radioShown = { key, towns: radioTowns(game.world, grid.current) };
-    const towns = radioShown.towns;
-    // (And a grand project's: the Cathedral's pilgrims, the wheel's fair week in July. Each adds to the base.)
-    const month = dateOf(game.simSeconds).month;
-    return (townId) => radioRiders(towns, townId) + grandRiders(game.world, townId, month);
+    return depotCards.radioBoost();
   }
-
-  /** The open depot card's power, as drawn (a key of its inputs), or "" for none. */
-  let powerShown = "";
-  /** The power grid's version last acted on (the yards' rates follow it). */
-  let powerVersion = -1;
-  /**
-   * Game mode's sparks (src/game/power.ts), once a second and after a tap: counted again, and the yards' rates set again
-   * if who has a spark changed.
-   */
   function syncPower(): void {
-    if (mode !== "game") return showSparks();
-    const grid = powerOf(game.world);
-    grid.refresh(game.world);
-    if (grid.version !== powerVersion) {
-      powerVersion = grid.version;
-      industriesChanged();
-    }
-    showSparks();
+    depotCards.syncPower();
   }
-  /** Games (by their economy) that have made a spark this session: the balance stays on the bar if the coal runs out. */
-  const sparksSeen = new WeakSet<object>();
-  /**
-   * The spark balance on the top bar (Game mode), from the moment the map makes a spark: spare of made, red at a
-   * shortfall (src/game/spark-text.ts). Asked once a second and after a tap; the page is touched only when it changes.
-   */
-  function showSparks(): void {
-    if (mode !== "game") return hud.setSparks(null);
-    const p = powerOf(game.world).current;
-    if (p.made > 0) sparksSeen.add(game.economy);
-    if (!sparksSeen.has(game.economy)) return hud.setSparks(null);
-    hud.setSparks(
-      sparkView(p, {
-        engine: (id) => game.sim.nameOf(id),
-        yard: (id) => {
-          const d = game.economy.depot(id);
-          return d ? depotName(game.world, d) : "yard";
-        },
-      }),
-    );
-  }
-  /** The open depot card's yard machines (Game mode): what each speeds. Worked out per layout change; the card's lines only when they change. */
   function showYardMachines(): void {
-    if (!hud.depotCardOpen) return;
-    const id = interaction.openDepotId;
-    const boosts = game.economy.yardBoosts();
-    // (Kept while the card and the layout are as they were: `showDepotCard` forgets it.)
-    if (hud.depotMachinesFor === boosts && machinesShownId === id) return;
-    hud.setDepotMachines(id === -1 ? [] : depotMachineLines(game.world, id));
-    hud.depotMachinesFor = boosts;
-    machinesShownId = id;
+    depotCards.showYardMachines();
   }
-  let machinesShownId = -1;
-  /**
-   * A depot card's power (Game mode, once Electricity is learned): a power station's sparks, made and used; a yard's
-   * Power it, and whether it has a spark. Drawn again only when its key changes (cheap: a key a frame).
-   */
   function showPower(): void {
-    const id = mode === "game" && hud.depotCardOpen ? interaction.openDepotId : -1;
-    const d = id === -1 ? undefined : game.economy.depot(id);
-    const learned = progress.learned.has("electricity");
-    const show = !!d && learned && (d.role === "power" || canPower(d));
-    const grid = show ? powerOf(game.world) : null;
-    const key = show && grid ? `${id}|${grid.version}|${d!.powerAsk}|${progress.learned.has("wind")}` : "";
-    const box = hud.depotPower;
-    if (key === powerShown && (key === "" || box.childElementCount > 0)) return;
-    powerShown = key;
-    box.innerHTML = "";
-    box.hidden = !show;
-    if (!show || !grid || !d) return;
-    const p = grid.current;
-    const line = (html: string) => {
-      const e = document.createElement("div");
-      e.className = "power-line";
-      e.innerHTML = html;
-      box.append(e);
-    };
-    if (d.role === "power") {
-      const wind = progress.learned.has("wind");
-      if (p.made === 0) line(wind ? "⚡ No sparks: bring coal, or put wind turbines on the hilltops" : "⚡ No sparks: bring coal");
-      else {
-        const meter = document.createElement("div");
-        meter.className = "power-meter";
-        meter.innerHTML = `<i class="coal" style="width:${(100 * p.fromCoal) / p.made}%"></i><i class="wind" style="width:${(100 * p.fromWind) / p.made}%"></i>`;
-        box.append(meter);
-        line(`⚡ <b>${p.made}</b> spark${p.made === 1 ? "" : "s"}: ${p.fromCoal} from coal${wind || p.fromWind > 0 ? `, ${p.fromWind} from the wind` : ""}`);
-      }
-      if (p.engines.length > 0) {
-        const slow = p.engines.length - p.enginesOn.size;
-        line(`🚂 Electric engines: <b>${p.engines.length}</b>${slow > 0 ? `, ${slow} at steam speed` : ", all powered"}`);
-      }
-      if (p.yards.length > 0) {
-        const waiting = p.yards.length - p.yardsOn.size;
-        line(`🏭 Powered yards: <b>${p.yardsOn.size}</b>${waiting > 0 ? `, ${waiting} waiting for a spark` : ""}`);
-      }
-      if (p.masts.length > 0) line(`⚡ Radio masts: <b>${p.masts.length}</b>${p.masts.length > p.mastsOn.size ? `, ${p.masts.length - p.mastsOn.size} without a spark` : ""}`);
-      line(p.spare > 0 ? `<b>${p.spare}</b> spare: Power a yard on its card to speed it up` : p.made > 0 ? "No sparks spare" : "");
-      return;
-    }
-    // A yard: ask for a spark, or stop asking.
-    const on = grid.yardOn(d.id);
-    const asked = d.powerAsk > 0;
-    line(on ? `⚡ Powered: works ${POWERED_RATE}× as fast` : asked ? "⚡ Waiting for a spare spark of power" : `⚡ ${p.spare > 0 ? `${p.spare} spark${p.spare === 1 ? "" : "s"} spare` : "No sparks spare"}: a powered yard works ${POWERED_RATE}× as fast`);
-    const b = document.createElement("button");
-    b.className = asked ? "chip text" : "chip text primary";
-    b.dataset.power = asked ? "off" : "on";
-    b.textContent = asked ? "Stop powering it" : "⚡ Power this yard";
-    b.addEventListener("click", (e) => {
-      e.stopPropagation();
-      grid.ask(game.world, d, !asked);
-      syncPower();
-      if (!asked && !grid.yardOn(d.id)) hud.toast("No spark spare: it'll be powered when one is", false, 3200);
-      audio.chime();
-      scheduleSave();
-      showPower();
-    });
-    box.append(b);
+    depotCards.showPower();
   }
-
-  /** The school's card's choice as drawn (its depot and setting), or "" for none: drawn again only when it changes. */
-  let schoolYardShown = "";
-  /** The school's Shares with towns / Research first (Game mode), on its card while it's open. Cheap: a key per frame. */
   function showSchoolYard(): void {
-    const d = mode === "game" && hud.depotCardOpen ? game.economy.depot(interaction.openDepotId) : undefined;
-    const key = d?.role === "school" ? `${d.id}:${d.takesAll}` : "";
-    // (The yard box is the workshop's too, and emptied when a card opens: drawn again if it's been emptied.)
-    if (key === schoolYardShown && (key === "" || hud.depotYard.querySelector("[data-school]"))) return;
-    schoolYardShown = key;
-    if (!d || key === "") return;
-    hud.depotYard.innerHTML = schoolYardHtml(d.takesAll);
-    hud.depotYard.hidden = false;
+    depotCards.showSchoolYard();
   }
-  hud.depotYard.addEventListener("click", (e) => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-school]");
-    const d = game.economy.depot(interaction.openDepotId);
-    if (!b || d?.role !== "school") return;
-    e.stopPropagation();
-    if (b.classList.contains("active")) return;
-    game.economy.setTakesAll(d.id, b.dataset.school === "first");
-    showSchoolYard();
-    scheduleSave();
-  });
-
-  let workshopShown = -1;
-  /** Keep the workshop's card current while it's open (Game mode). */
   function showWorkshop(force = false): void {
-    const id = mode === "game" ? interaction.openDepotId : -1;
-    const open = id !== -1 && game.economy.depot(id)?.role === "workshop";
-    if (!open) {
-      // (Its card was closed, or another opened in its place, which cleared the shared box and may have drawn there.)
-      if (workshopShown !== -1) workshopPanel.forget();
-      workshopShown = -1;
-      return;
-    }
-    if (workshopShown !== id || force) workshopPanel.hide();
-    workshopShown = id;
-    const rows: MakeRow[] = [];
-    // (What the workshops hold: a price's stone already there isn't said to be needed.)
-    const stock = workshopStock(game.world);
-    const SHELVES = ["Track", "Trains", ...GAME_INDUSTRY_TAB.map((g) => g.label)];
-    for (const tid of Object.keys(THING_RULES) as ThingId[]) {
-      if (!progress.knows(tid) || isFree(tid) || isGift(tid)) continue;
-      const rule = ruleOf(tid)!;
-      rows.push({
-        id: tid,
-        label: rule.label,
-        cost: costText(rule),
-        have: progress.available(game.world, tid),
-        queued: progress.orders.filter((o) => o === tid).length,
-        shelf: tid.startsWith("car:") ? "Trains" : (shelfOfThing.get(tid) ?? "Track"),
-        // A second engine before Signals: said, not barred (on a line of its own it runs fine).
-        // (A harbour's stone: where it goes, "Needs 10🪨 at the workshop".)
-        note: makeNote(progress, tid) ?? owedText(rule.cost, stock),
-      });
-    }
-    rows.sort((a, b) => SHELVES.indexOf(a.shelf) - SHELVES.indexOf(b.shelf));
-    const now = crafting.now;
-    // What it's waiting for: goods in the workshop's yard, and coins.
-    const nowRule = now ? ruleOf(now.id)! : null;
-    const shortGoods = nowRule ? minus(nowRule.cost, workshopStock(game.world)) : {};
-    const shortCoins = nowRule ? Math.max(0, (nowRule.coins ?? 0) - progress.coins) : 0;
-    const need = now?.waiting ? [total(shortGoods) > 0 ? costTag(shortGoods) : "", shortCoins > 0 ? costTag({}, shortCoins) : ""].filter(Boolean).join(" ") || null : null;
-    const yard = game.economy.depot(id)!;
-    // What the planks it keeps are for: its waiting order, or the next industry (`shopSpare`); none if the yard
-    // holds fewer, or it's only the spare.
-    // (Or the number set on its stepper: then what they're for is said only for a waiting order needing more.)
-    const set = yard.keeps[CARGO.planks.index];
-    const spare = set ?? yardSpare.planks;
-    const keeps = yardKeeps(progress, spare);
-    const keptFor = keeps > capAt(yard) ? null : orderPlanks(progress) >= spare ? progress.orders[0] : set === null ? yardSpare.for : null;
-    workshopPanel.show(now ? { label: thingLabel(now.id), fill: now.fill, waiting: need } : null, rows, {
-      takesAll: yard.takesAll,
-      keeps: Math.min(keeps, capAt(yard)),
-      keptFor: keptFor ? thingLabel(keptFor) : undefined,
-      cap: capAt(yard),
-      school: game.economy.allDepots().some((d) => d.role === "school" && d.takesAll),
-      keepRows: keepRowsOf(yard),
-    });
+    depotCards.showWorkshop(force);
   }
 
   // The open engine's line (both modes; Game mode once Train routes is learned): a colour and a name, its stops in
   // order (the one it's heading for marked), and, a stop tapped, what to do with it. Planning, a tap on a station or
   // depot on the map adds it (see `interaction.onPickPlace`). The economy works out what's loaded and dropped where
   // ("auto"); Drop and Pick up are kept as overrides.
-  let routeShown = "";
-  /** Planning the open engine's line: taps on places add them as stops. */
-  let planning = false;
-  /** How many lines the card offers a train on no line to run (those it can reach, nearest first). */
-  const JOIN_SHOWN = 3;
-  /** The engine whose card's "Run a line…" is open (its lines listed), or −1. */
-  let joinOpen = -1;
-  /** How long (ms) Delete in the line sheet waits for its second tap. */
-  const LEAVE_ASK_MS = 4000;
-  /** The stop whose chip was tapped (its actions shown), or −1. */
-  let stopPicked = -1;
-  /** The via point whose tools are showing (stop `k`'s via `i`), or none. */
-  let viaPicked: { k: number; i: number } | null = null;
-  /** Planning, "+ via" was tapped: the hint says to tap the track now (till a via point is added, or it's tapped again). */
-  let viaAsked = false;
-  /** Planning, a + between stops was tapped: the next place tapped goes in at this index of the stops (−1: none). */
-  let insertAt = -1;
-  /**
-   * The sheet's line had two stops or more when it opened: a place tapped goes in where it fits the line best
-   * (`bestInsert`), not at the end. (A line being made, tapped in order, keeps that order.)
-   */
-  let sheetFits = false;
-  /** A place just put in by a tap: where it went, said under the stops (while the stops are as it left them). */
-  let justAdded: { key: string; k: number; text: string; toEnd: boolean } | null = null;
-  /** A list of stops as a short key (what's at each, what it does, its via points). */
-  const stopsKey = (stops: readonly RouteStopDef[]) => stops.map((st) => `${st.depotId}${st.action}${st.waitFill ? "w" : ""}${st.via ? `.${st.via.join(".")}` : ""}`).join(",");
-  /**
-   * "Pass by" (routing spec §3.5): stop `k` becomes a via point on the way from the stop before (its own via points after
-   * it), so trains go by its station without stopping.
-   */
-  const passBy = (l: RouteStopDef[], k: number) => {
-    const piece = game.economy.depot(l[k].depotId)?.pieceId;
-    const prev = l[(k - 1 + l.length) % l.length];
-    prev.via = [...(prev.via ?? []), ...(piece !== undefined ? [piece] : []), ...(l[k].via ?? [])].slice(0, MAX_VIAS);
-    l.splice(k, 1);
-  };
-  /**
-   * Make a route edit (stops, a train joining or leaving a line) one undo step (audit F1): what `change` does to the
-   * lines, from a snapshot before and after (`snapshotLines`); undone, the lines go back and a train that hasn't run on
-   * since heads where it did before (`restoreLines`). Nothing recorded if nothing changed.
-   */
-  /**
-   * Take this train off its line, by the player (the card's Leave line, the sheet's Take off): hand-run now, standing
-   * where it is once clear of points (`takeOffLine`); the line kept with its other trains. One undo step: undone, it's
-   * on the line again and on its way as it was (its lever back, if it's still standing); redone, it stops again.
-   */
-  function takeTrainOff(engine: number): void {
-    const line = lineOf(game.economy, engine);
-    if (!line) return;
-    // (Each engine's lever as it was: put back on undo, where the train's still standing.)
-    const levers = new Map<number, -1 | 0 | 1>();
-    for (const car of game.sim.findCar(engine)?.train.cars ?? []) if (car.kind === "engine") levers.set(car.id, car.lever);
-    routeEdit(
-      () => takeOffLine(game.economy, engine),
-      () => {
-        const at = game.sim.findCar(engine);
-        if (!at) return;
-        if (game.economy.lineIdOf.has(engine)) {
-          game.economy.stopsClear.delete(engine);
-          if (at.train.cars.every((c) => c.kind !== "engine" || c.lever === 0)) for (const car of at.train.cars) if (car.kind === "engine") game.sim.setLever(car.id, levers.get(car.id) ?? 0);
-        } else game.economy.stopClearOfPoints(engine);
-        linesCtrl.linesChanged();
-      },
-    );
-    const name = game.sim.nameOf(engine);
-    const train = game.sim.findCar(engine)?.train;
-    // (Standing already: said at once, with where. Still running on (to brake, or clear of points): looked at once it
-    // stands, and said then only if it's in the way.)
-    if (train && train.speed < 1) {
-      const blocks = inTheWayOf(game.economy, engine, line.id);
-      hud.toast(blocks.length > 0 ? `${name} is off ${line.name}, stopped on its track: ${cantGetBy(blocks.length)}. Move it, or Undo puts it back` : `${name} is off ${line.name}, stopped and run by hand (Undo puts it back)`, false, blocks.length > 0 ? 6000 : 3000);
-    } else {
-      hud.toast(`${name} is off ${line.name}, stopped and run by hand (Undo puts it back)`, false, 3000);
-      watchParked(engine, line.id);
-    }
-    linesCtrl.linesChanged();
-  }
-  /** "its other train can't get by", or "its other 2 trains can't get by". */
-  const cantGetBy = (n: number) => (n === 1 ? "its other train can't get by" : `its other ${n} trains can't get by`);
-  /**
-   * A train just taken off its line, still running on: once it stands, if it's on track the line's other trains need
-   * (`inTheWayOf`), say so. Looked at twice a second while it runs, for half a minute at most; let go if it's put back on
-   * a line, taken away, or set going by hand.
-   */
-  function watchParked(engine: number, lineId: number, tries = 60): void {
-    setTimeout(() => {
-      const train = game.sim.findCar(engine)?.train;
-      if (!train || game.economy.lineIdOf.has(engine) || tries <= 0) return;
-      // (Its lever on: running on clear of points (`stopsClear`), else set going again by hand.)
-      if (train.cars.some((c) => c.kind === "engine" && c.lever !== 0)) return game.economy.stopsClear.has(engine) ? watchParked(engine, lineId, tries - 1) : undefined;
-      if (train.speed >= 1) return watchParked(engine, lineId, tries - 1);
-      const line = game.economy.lines.get(lineId);
-      const blocks = inTheWayOf(game.economy, engine, lineId);
-      if (line && blocks.length > 0) hud.toast(`${game.sim.nameOf(engine)} stopped on ${line.name}'s track: ${cantGetBy(blocks.length)}. Move it, or Undo puts it back`, false, 6000);
-    }, 500);
-  }
-  function routeEdit(change: () => void, then?: () => void): void {
-    const before = snapshotLines(game.economy);
-    change();
-    const after = snapshotLines(game.economy);
-    if (sameLines(before, after)) return;
-    const economy = game.economy;
-    // (`then`: what goes with the edit undone or redone that isn't the lines': trains on a ring turned round again.)
-    editor.recordRoutes({
-      undo: () => (restoreLines(economy, before, after), then?.()),
-      redo: () => (restoreLines(economy, after, before), then?.()),
-    });
-    hud.setHistory(editor.canUndo, editor.canRedo);
-  }
-  // The line sheet (routes UX option B, src/ui/line-sheet.ts): one line edited at the bottom of the screen, run by
-  // trains or none. Opened by a train card's Edit (its line, or its first route), a stop's chip, or a line in the Lines
-  // list; "+ New line" opens it with no line, made at the first place tapped. While it's open the map is planning: a
-  // place tapped is a stop on the sheet's line (`sheetEdit`), and the engine card gives way to it.
-  /** The sheet's line, or −1: none yet (made at its first stop). */
-  let sheetLine = -1;
-  /** The train whose route the sheet plans (its card's Edit: its line is made with it on), or −1: a line on its own. */
-  let sheetEngine = -1;
-  /** Set just before `setPlanning(true)` by `openLineSheet`: the sheet's line and train are already chosen. */
-  let sheetChosen = false;
-  /** Opened from the Lines list: Done goes back there. */
-  let sheetFromLines = false;
-  /** What the sheet shows first (its stops, or Add a train where no train runs it): its scroll on opening. */
-  let sheetTab: "stops" | "trains" = "stops";
-  /** The train whose row is open in the sheet (Show, Take off line), or −1. */
-  let trainPicked = -1;
-  let sheetMenu = false;
-  let sheetPalette = false;
-  let sheetRenaming = false;
-  let sheetDeleteAsked = false;
-  const lineSheet = new LineSheet(hud.root, {
-    done: () => donePlanning(),
-    openTrain: (e) => ((trainPicked = trainPicked === e ? -1 : e), (stopPicked = -1), (viaPicked = null), showSheet()),
-    open: (k) => {
-      stopPicked = stopPicked === k ? -1 : k;
-      viaPicked = null;
-      viaAsked = false;
-      const line = game.economy.lines.get(sheetLine);
-      if (!storeHintSeen && line && isStoreAt(line.stops[k]?.depotId ?? -1)) {
-        storeHintSeen = true;
-        saveFlag(STORE_HINT_KEY);
+  // ---- routes & line sheet (delegated to RoutesController) ------------------------------------------------------
+  const routesCtrl = new RoutesController({
+    game,
+    hud,
+    interaction,
+    editor: () => editor,
+    mode: () => mode,
+    progress: () => progress,
+    engineCard: () => engineCard,
+    linesCtrl: () => linesCtrl,
+    pieceSpot: (id) => pieceSpot(id),
+    trainFront,
+    trainSpot,
+    frameInRoom,
+    inRoom,
+    showWithEngine,
+    onRingReversed: () => {
+      if (!tips.isDone("ring-reverse")) {
+        tips.finish("ring-reverse");
+        saveTips(tips.toJSON());
       }
-      if (!stopHintSeen) {
-        stopHintSeen = true;
-        saveFlag(STOP_HINT_KEY);
-      }
-      showSheet();
     },
-    openVia: (k, i) => {
-      viaPicked = viaPicked?.k === k && viaPicked.i === i ? null : { k, i };
-      stopPicked = -1;
-      showSheet();
-      const piece = game.economy.lines.get(sheetLine)?.stops[k]?.via?.[i];
-      if (viaPicked && piece !== undefined) showVia(sheetEngine, piece);
-    },
-    ticks: (k, drop, pick) => {
-      const line = game.economy.lines.get(sheetLine);
-      const st = line?.stops[k];
-      if (!line || !st) return;
-      const action = actionOf(drop, pick);
-      if (action) return sheetEdit((l) => (l[k].action = action, action === "drop" && delete l[k].waitFill));
-      // Neither: the train passes by (a via point on the way from the stop before), where it can.
-      const piece = game.economy.depot(st.depotId)?.pieceId;
-      if (line.stops.length <= 2 || piece === undefined || !game.layout.getPiece(piece)) return hud.toast("A stop must drop or pick up: pass by needs 3 stops or more", false, 2500);
-      sheetEdit((l) => passBy(l, k));
-      stopPicked = -1;
-      hud.toast(`Passes by ${placeName(game.world, st.depotId)} now, without stopping`, false, 2500);
-    },
-    wait: (k) => sheetEdit((l) => (l[k].waitFill = !l[k].waitFill)),
-    move: (k, to) => {
-      const line = game.economy.lines.get(sheetLine);
-      if (!line || to < 0 || to >= line.stops.length || to === k) return;
-      if (wouldRepeat(line.stops.map((st) => st.depotId), k, to)) return hud.toast("Not there: the same place twice in a row is one stop", false, 2500);
-      if (!dragHintSeen) {
-        dragHintSeen = true;
-        saveFlag(DRAG_HINT_KEY);
-      }
-      sheetEdit((l) => moveStop(l, k, to));
-      stopPicked = stopPicked === k ? to : stopPicked;
-      showSheet();
-    },
-    remove: (k) => {
-      sheetEdit((l) => {
-        // (Its via points stay on the way, now from the stop before.)
-        const via = l[k].via;
-        if (via && l.length > 1) {
-          const prev = l[(k - 1 + l.length) % l.length];
-          prev.via = [...(prev.via ?? []), ...via];
-        }
-        l.splice(k, 1);
-      });
-      stopPicked = -1;
-      showSheet();
-    },
-    viaStop: (k, i) => {
-      const piece = game.economy.lines.get(sheetLine)?.stops[k]?.via?.[i];
-      const depot = piece === undefined ? undefined : game.economy.depotAtPiece(piece);
-      if (!depot) return;
-      sheetEdit((l) => {
-        const after = l[k].via!.splice(i);
-        after.shift();
-        if (l[k].via!.length === 0) delete l[k].via;
-        l.splice(k + 1, 0, { depotId: depot.id, action: "auto", ...(after.length > 0 ? { via: after } : {}) });
-      });
-      viaPicked = null;
-      stopPicked = k + 1;
-      showSheet();
-    },
-    viaRemove: (k, i) => {
-      sheetEdit((l) => {
-        l[k].via!.splice(i, 1);
-        if (l[k].via!.length === 0) delete l[k].via;
-      });
-      viaPicked = null;
-      showSheet();
-    },
-    askVia: () => {
-      viaAsked = !viaAsked;
-      viaPicked = null;
-      stopPicked = -1;
-      insertAt = -1;
-      showSheet();
-    },
-    insert: (k) => {
-      insertAt = insertAt === k + 1 ? -1 : k + 1;
-      viaAsked = false;
-      viaPicked = null;
-      stopPicked = -1;
-      justAdded = null;
-      showSheet();
-    },
-    addedToEnd: () => {
-      const j = justAdded;
-      const line = game.economy.lines.get(sheetLine);
-      if (!j || !line || stopsKey(line.stops) !== j.key) return;
-      const depotId = line.stops[j.k].depotId;
-      // (Its via points go back to the stop before, as they were; at the end it goes on by the last stop's.)
-      sheetEdit((l) => {
-        const [st] = l.splice(j.k, 1);
-        const prev = l[(j.k - 1 + l.length) % l.length];
-        if (st.via) prev.via = [...(prev.via ?? []), ...st.via];
-        delete st.via;
-        l.push(st);
-      });
-      const stops = game.economy.lines.get(sheetLine)?.stops ?? [];
-      justAdded = { key: stopsKey(stops), k: stops.length - 1, text: `Moved ${placeName(game.world, depotId)} to the end, after ${placeName(game.world, stops.at(-2)?.depotId ?? -1)}`, toEnd: false };
-      showSheet();
-    },
-    addedUndo: () => {
-      justAdded = null;
-      interaction.undo();
-      showRoute();
-      showSheet();
-      // (The line, and its + pegs, in view again: as after any edit.)
-      requestAnimationFrame(() => (showRibbon(), frameSheet()));
-    },
-    startRename: () => ((sheetRenaming = true), (sheetPalette = false), (sheetMenu = false), showSheet()),
-    rename: (name) => {
-      sheetRenaming = false;
-      if (sheetLine !== -1 && name.trim()) {
-        renameLine(game.economy, sheetLine, name);
-        linesCtrl.linesChanged();
-      }
-      showSheet();
-    },
-    togglePalette: () => ((sheetPalette = !sheetPalette), (sheetMenu = false), showSheet()),
-    recolour: (colour) => {
-      sheetPalette = false;
-      if (sheetLine !== -1) {
-        recolourLine(game.economy, sheetLine, colour);
-        linesCtrl.linesChanged();
-      }
-      showSheet();
-    },
-    toggleMenu: () => ((sheetMenu = !sheetMenu), (sheetPalette = false), (sheetDeleteAsked = false), showSheet()),
-    copy: () => {
-      const from = game.economy.lines.get(sheetLine);
-      if (!from) return;
-      let made: { id: number; name: string } | null = null;
-      routeEdit(() => (made = createLine(game.economy, from.stops)));
-      const copy = made as { id: number; name: string } | null;
-      if (!copy) return;
-      hud.toast(`${copy.name}: a copy of ${from.name}, no train on it yet`, false, 2500);
-      linesCtrl.linesChanged();
-      openLineSheet(copy.id, { tab: "trains", fromLines: sheetFromLines });
-    },
-    reverse: () => {
-      sheetMenu = false;
-      reverseWithTrains(sheetLine);
-      showSheet();
-    },
-    remove_line: () => {
-      const line = game.economy.lines.get(sheetLine);
-      if (!line) return;
-      if (!sheetDeleteAsked) {
-        sheetDeleteAsked = true;
-        showSheet();
-        window.setTimeout(() => {
-          if (!sheetDeleteAsked) return;
-          sheetDeleteAsked = false;
-          if (planning) showSheet();
-        }, LEAVE_ASK_MS);
-        return;
-      }
-      sheetDeleteAsked = false;
-      const name = line.name;
-      routeEdit(() => deleteLine(game.economy, line.id));
-      hud.toast(`${name} deleted: its trains go anywhere now (Undo brings it back)`, false, 3000);
-      linesCtrl.linesChanged();
-      sheetLine = -1;
-      donePlanning();
-    },
-    showTrain: (engine) => {
-      const at = trainSpot(engine);
-      if (at) frameInRoom([at, at.clone().add(new Vector3(200, 0, 200))], 600);
-    },
-    takeOff: (engine) => {
-      takeTrainOff(engine);
-      // (The sheet stays its card's, if it came from one: Done goes back to that card.)
-      showSheet();
-    },
-    addTrain: (engine) => {
-      const line = game.economy.lines.get(sheetLine);
-      if (!line) return;
-      routeEdit(() => joinLine(game.economy, engine, line.id));
-      hud.toast(`${game.sim.nameOf(engine)} runs ${line.name} now`, false, 2500);
-      linesCtrl.linesChanged();
-      showSheet();
-    },
-    show: () => {
-      sheetMenu = false;
-      frameSheet(true);
-      showSheet();
-    },
+    scheduleSave,
+    loadFlag,
+    saveFlag,
   });
-
-  /** A place's name, as the route's stops name them (a stop taken up by its kind). */
-
-  /**
-   * Open the sheet on line `id` (−1: a new line, made at its first stop) with no train's card: from the Lines list, a
-   * copy, or + New line.
-   */
-  function openLineSheet(id: number, opts: { tab?: "stops" | "trains"; fromLines?: boolean; open?: number; menu?: boolean } = {}): void {
-    if (planning) setPlanning(false);
-    linesCtrl.close();
-    interaction.clearSelection();
-    hud.hideCards();
-    sheetLine = id;
-    sheetEngine = -1;
-    sheetFromLines = opts.fromLines ?? false;
-    sheetTab = opts.tab ?? "stops";
-    sheetChosen = true;
-    setPlanning(true);
-    if (opts.open !== undefined) stopPicked = opts.open;
-    // (A tip's Show me for Reverse: the ⋯ menu open, Reverse in it.)
-    if (opts.menu) sheetMenu = true;
-    showSheet();
-  }
-
-  /**
-   * An edit to the sheet's line, one undo step (`routeEdit`): its stops through `change`. No line yet, it's made: with
-   * the sheet's train on it (`editLine`, its first route), or on its own (`createLine`). Its last stop taken off, it's gone.
-   */
-  function sheetEdit(change: (l: RouteStopDef[]) => void): void {
-    routeEdit(() => {
-      if (sheetLine !== -1 && game.economy.lines.has(sheetLine)) {
-        if (!editLineById(game.economy, sheetLine, change)) sheetLine = -1;
-      } else if (sheetEngine !== -1 && game.sim.findCar(sheetEngine)) {
-        sheetLine = editLine(game.economy, sheetEngine, change)?.id ?? -1;
-      } else {
-        const stops: RouteStopDef[] = [];
-        change(stops);
-        sheetLine = stops.length > 0 ? createLine(game.economy, stops).id : -1;
-      }
-    });
-    showSheet();
-    showRoute();
-    linesCtrl.linesChanged();
-  }
-
-  /** A line's stops the other way round; on a ring its trains turned round too (see `reverseLine`), said in a toast. */
-  function reverseWithTrains(id: number): void {
-    const line = game.economy.lines.get(id);
-    if (!line || line.stops.length < 2) return;
-    if (trainsOn(game.economy, id).length === 0) {
-      routeEdit(() => editLineById(game.economy, id, reverseStops));
-      hud.toast(`${line.name} runs the other way round now`, false, 2500);
-      linesCtrl.linesChanged();
-      return;
-    }
-    // (On a line with ends its trains each keep heading for their stop, turning back at the ends as before. On a ring
-    // they'd keep their way and go the long way round to each stop: each is lifted and turned round where it is
-    // (reverseLine). Undone or redone, those turned are turned round again, so they run the line's way.)
-    let out: ReturnType<typeof reverseLine> = null;
-    routeEdit(
-      () => (out = reverseLine(game.economy, id)),
-      () => {
-        const turned = out?.turned ?? [];
-        if (turned.length > 0) turnTrains(game.economy, id, turned);
-        linesCtrl.lineNotes.delete(id);
-      },
-    );
-    const r = out as ReturnType<typeof reverseLine>;
-    if (!r) return;
-    linesCtrl.lineNotes.delete(id);
-    if (r.ring && !tips.isDone("ring-reverse")) {
-      tips.finish("ring-reverse");
-      saveTips(tips.toJSON());
-    }
-    if (r.stuck.length > 0) {
-      linesCtrl.lineNotes.set(id, { order: linesCtrl.stopOrder(id), engines: r.stuck.map((s) => s.engine), text: linesCtrl.notTurnedText(r.stuck) });
-      hud.toast(`${line.name} runs the other way round now, but ${r.stuck.length === 1 ? "one train" : `${r.stuck.length} trains`} couldn't be turned round: see why under it in Lines`, false, 4000);
-    } else if (r.turned.length > 0) hud.toast(`${line.name} runs the other way round now: ${r.turned.length === 1 ? "its train turned round" : `its ${r.turned.length} trains turned round`}`, false, 2500);
-    else hud.toast(`${line.name} runs the other way round now`, false, 2500);
-    linesCtrl.linesChanged();
-  }
-
-  /** A warehouse's or industry's own setting stopping what the line would drop or pick up there, said in words. */
-  function blockedTexts(stops: readonly RouteStopDef[], plan: ReturnType<typeof game.economy.routePlan>): Set<string> {
-    const blocked = new Set<string>();
-    let names: ReturnType<typeof routeStops> | undefined;
-    stops.forEach((st, k) => {
-      const d = plan[k] && (plan[k].notDrops.length || plan[k].notPicks.length) ? game.economy.depot(st.depotId) : undefined;
-      if (!d) return;
-      // (An industry set not to give a good: in its own words; set to give none, one line for it.)
-      if (!isStoreRole(d.role)) {
-        const name = placeName(game.world, d.id);
-        if (RECIPES[d.role].gives.every((g) => storeModeOf(d, g) === "off")) blocked.add(givesBlockText(name, null));
-        else for (const g of plan[k].notPicks) blocked.add(givesBlockText(name, g));
-        return;
-      }
-      names ??= routeStops(game.world);
-      const name = names.find((s) => s.depotId === d.id)?.name ?? "The warehouse";
-      for (const g of plan[k].notDrops) blocked.add(storeBlockText(true, g, storeModeOf(d, g), name));
-      for (const g of plan[k].notPicks) blocked.add(storeBlockText(false, g, storeModeOf(d, g), name));
-    });
-    return blocked;
-  }
-
-  /** A line's health and its words, from what its trains are doing. */
-  function healthOf(id: number): LineHealth {
-    const states = trainsOn(game.economy, id).flatMap((e) => {
-      const found = game.sim.findCar(e);
-      return found ? [trainState(game.sim, game.economy, found.train, found.train.cars[found.index].lever, engineCard.whyCantMove())] : [];
-    });
-    return lineHealth(states);
-  }
-
-  /** What a line carries and how much lately: "Carries 🪵 logs and planks · 18 loads a month". */
-  function carriesWords(id: number): string {
-    const line = game.economy.lines.get(id);
-    if (!line) return "";
-    const goods = [...new Set(game.economy.routePlan(line.stops).flatMap((p) => p.picks))];
-    const loads = loadsWords(game.economy.lineLoadsLately(id));
-    const what = goods.length === 0 ? "" : `Carries ${goods.slice(0, 3).map(goodWords).join(", ")}${goods.length > 3 ? ` +${goods.length - 3} more` : ""}`;
-    return [what, loads].filter(Boolean).join(" · ");
-  }
-
-  /** Free trains that can reach line `id` (track leads from them to one of its stops), nearest first, a few. */
-  function freeFor(id: number, most = 3): number[] {
-    const line = game.economy.lines.get(id);
-    if (!line) return [];
-    // (Any track of a depot of several: a second track on another line is reached from that line.)
-    const pieces = line.stops.flatMap((st) => {
-      const d = game.economy.liveDepot(st.depotId);
-      return d ? game.economy.reachableTracks(d) : [];
-    });
-    return linesCtrl.freeTrains((e) => {
-      const front = trainFront(e);
-      return !!front && pieces.some((p) => legFromCursor(game.layout, front, p) !== null);
-    }, linesCtrl.linePlaces(id)).slice(0, most);
-  }
-  /** The free trains list, cached: worked out (paths searched) only when what it depends on changes, or a second on. */
-  let freeCache = { key: "", at: 0, free: [] as number[] };
-  function freeCached(id: number): number[] {
-    const key = `${id}|${game.trackVersion}|${game.layout.switchesVersion}|${game.sim.trainCount}|${game.economy.lineIdOf.size}|${game.economy.lines.get(id)?.stops.map((s) => s.depotId).join(",")}`;
-    const now = performance.now();
-    if (key !== freeCache.key || now - freeCache.at > 1000) freeCache = { key, at: now, free: freeFor(id) };
-    return freeCache.free;
-  }
-
-
-  /** The sheet as it stands, built only when what it shows may have changed (a key); a train's status at most 4 a second. */
-  let sheetKey = "";
-  let sheetAt = 0;
-  function showSheet(): void {
-    if (!planning) {
-      if (lineSheet.open) lineSheet.close();
-      sheetKey = "";
-      return;
-    }
-    const line = sheetLine === -1 ? undefined : game.economy.lines.get(sheetLine);
-    if (sheetLine !== -1 && !line) sheetLine = -1;
-    const engines = line ? trainsOn(game.economy, line.id) : [];
-    const now = performance.now();
-    const key = `${sheetLine}|${sheetEngine}|${line ? `${line.name}|${line.colour}|${line.stops.map((st) => `${st.depotId}${st.action}${st.waitFill ? "w" : ""}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : ""}|${game.economy.plansVersion}|${game.trackVersion}|${sheetTab}|${stopPicked}|${viaPicked ? `${viaPicked.k}.${viaPicked.i}` : ""}|${viaAsked}|${sheetMenu}|${sheetPalette}|${sheetRenaming}|${sheetDeleteAsked}|${engines.join(",")}|${game.economy.lineIdOf.size}|${engines.length > 0 ? game.economy.routeOf(engines[0])?.next : ""}|${insertAt}|${justAdded?.text ?? ""}|${trainPicked}|${game.sim.trainCount}`;
-    // (Built again on a change, and, on the Trains tab while the game runs, 4 times a second: the trains' doings.)
-    // (Its trains ride its spine: where they are and what they're doing, 4 times a second while they run; placed and
-    // said in place by the sheet, not built again.)
-    // (A line no train runs: its free trains looked at again once a second, as they come and go near it; a train put
-    // on the map or taken off is in the key.)
-    if (key === sheetKey && (game.paused || now - sheetAt < (engines.length === 0 ? 1000 : 250))) return;
-    sheetKey = key;
-    sheetAt = now;
-    const names = routeStops(game.world);
-    const nameOf = (id: number) => names.find((st) => st.depotId === id)?.name ?? lostStopName(game.world, id);
-    const stops = line?.stops ?? [];
-    const plan = game.economy.routePlan(stops);
-    const stopNames = stops.map((st) => nameOf(st.depotId));
-    const r = engines.length > 0 ? game.economy.routeOf(engines[0]) : undefined;
-    const sheetStops: SheetStop[] = stops.map((st, k) => {
-      const named = /^(.*\S) (\d+)$/.exec(stopNames[k]);
-      const { drop, pick } = ticksOf(st.action);
-      const said = stopPicked === k ? stopSentences(k, plan, stopNames) : { drops: [], picks: [] };
-      const piece = game.economy.depot(st.depotId)?.pieceId;
-      return {
-        name: named ? named[1] : stopNames[k],
-        ...(named ? { placeNum: named[2] } : {}),
-        drop,
-        pick,
-        waitFill: !!st.waitFill,
-        drops: (plan[k]?.drops ?? []).map(goodWords),
-        picks: (plan[k]?.picks ?? []).map(goodWords),
-        passes: (plan[k]?.passes ?? []).map(goodWords),
-        sentences: [...said.drops, ...said.picks, ...(stopPicked === k ? passSentence(stopNames[k], plan[k]?.passes ?? []) : [])],
-        next: r?.next === k,
-        lost: !names.some((x) => x.depotId === st.depotId),
-        canPass: stops.length > 2 && piece !== undefined && !!game.layout.getPiece(piece),
-        ...(isStoreAt(st.depotId) ? { note: storeStopText(st.action) } : {}),
-        vias: (st.via ?? []).filter((v) => game.layout.getPiece(v)).map((v) => {
-          const d = game.economy.depotAtPiece(v);
-          return { name: d ? nameOf(d.id) : "", stop: !!d };
-        }),
-      };
-    });
-    const insertAfter = stopPicked >= 0 && stopPicked < stops.length - 1 ? stopNames[stopPicked] : "";
-    // (Said only while the stops are as the tap left them: any other change, and it's gone.)
-    if (justAdded && (!line || stopsKey(stops) !== justAdded.key)) justAdded = null;
-    if (insertAt > stops.length) insertAt = -1;
-    const hint = viaAsked
-      ? "Now tap the track or place to pass by"
-      : insertAt > 0
-        ? insertAt < stops.length
-          ? `Now tap a place: it goes between ${stopNames[insertAt - 1]} and ${stopNames[insertAt]}`
-          : `Now tap a place: it goes at the end, after ${stopNames[insertAt - 1]}`
-      : stops.length === 0
-        ? "Tap places on the map (a station, a town or an industry), in the order to visit them"
-        : insertAfter
-          ? `Places you tap now go after ${insertAfter}`
-          : sheetFits && stops.length >= 2
-            ? "Tap a place to add it where it fits, or + to choose where"
-            : stops.length === 1
-              ? "Tap + or a place on the map to add the next stop"
-              : "Tap places on the map to add stops, or a stop above for its options";
-    const warnings = [...(line ? blockedTexts(stops, plan) : [])];
-    const lostNames = [...new Set(stops.filter((st) => !names.some((x) => x.depotId === st.depotId)).map((st) => lostStopName(game.world, st.depotId)))];
-    for (const n of lostNames) warnings.push(lostStopWords(n));
-    // (Said plainly, not as a warning: red is for stop and for what's wrong. Final critique 2026-11-16.)
-    const notes = line && engines.length > 1 ? [`Changes the line for all ${engines.length} of its trains`] : [];
-    const trains: SheetTrain[] = engines.flatMap((e) => {
-      const found = game.sim.findCar(e);
-      if (!found) return [];
-      const route = game.economy.routeOf(e);
-      const h = lineHealth([trainState(game.sim, game.economy, found.train, found.train.cars[found.index].lever, engineCard.whyCantMove())]);
-      return [
-        {
-          engine: e,
-          name: game.sim.nameOf(e),
-          status: engineView(game.sim, game.economy, e, (id) => nameOf(id), engineCard.whyCantMove(), ((id) => engineCard.trainPlace(id))).status,
-          heading: route && stops.length > 0 ? route.next % stops.length : -1,
-          here: !!route?.at,
-          health: h === "none" ? "moving" : h,
-        },
-      ];
-    });
-    if (trainPicked !== -1 && !engines.includes(trainPicked)) trainPicked = -1;
-    const free: SheetFree[] =
-      line
-        ? freeCached(line.id).map((e) => {
-            const at = engineCard.trainPlace(e);
-            return { engine: e, name: game.sim.nameOf(e), where: at ? `near ${at}` : "free" };
-          })
-        : [];
-    const health = line ? healthOf(line.id) : "none";
-    const colour = line?.colour ?? nextColour(game.economy).colour;
-    lineSheet.show({
-      id: line?.id ?? -1,
-      name: line?.name ?? "",
-      colour,
-      ink: inkOn(colour),
-      focus: sheetTab,
-      trainOpen: trainPicked,
-      stops: sheetStops,
-      open: stopPicked,
-      openVia: viaPicked,
-      trains,
-      free,
-      health,
-      healthWords: HEALTH_WORDS[health],
-      carries: line ? carriesWords(line.id) : "",
-      hint,
-      warnings,
-      notes,
-      viaAsked,
-      insertAt,
-      added: justAdded && { k: justAdded.k, text: justAdded.text, toEnd: justAdded.toEnd },
-      menu: sheetMenu,
-      palette: sheetPalette,
-      renaming: sheetRenaming,
-      deleteAsked: sheetDeleteAsked,
-      palettes: LINE_COLOURS,
-      nameMax: LINE_NAME_MAX,
-      forTrain: sheetEngine !== -1 && !line ? game.sim.nameOf(sheetEngine) : "",
-    });
-  }
-
-  /** Where the sheet's line is: its stops (their discs' tops too), via points, and its train (planning one's route). */
-  function sheetPoints(): Vector3[] {
-    const points: Vector3[] = [];
-    if (sheetEngine !== -1) {
-      const t = trainSpot(sheetEngine);
-      if (t) points.push(t);
-    }
-    const middle = (pieceId: number): Vector3 | null => {
-      const p = game.layout.getPiece(pieceId) ? pointOnPath(game.layout, pieceId, 0, pathLengthOf(pieceId) / 2) : null;
-      return p ? new Vector3(p.x, p.y, p.z) : null;
-    };
-    for (const st of game.economy.lines.get(sheetLine)?.stops ?? []) {
-      const spot = middle(game.economy.depot(st.depotId)?.pieceId ?? -1);
-      if (spot) points.push(spot, spot.clone().setY(spot.y + 70));
-      for (const v of st.via ?? []) {
-        const at = middle(v);
-        if (at) points.push(at);
-      }
-    }
-    // (The map's + pegs too: one between two stops can lie round a far curve, under the sheet.)
-    if (planning) points.push(...pegSpots);
-    return points;
-  }
-
-  /** The sheet's whole line in the map's room above the sheet (only if it isn't already; `always`: Show). */
-  function frameSheet(always = false): void {
-    const points = sheetPoints();
-    if (points.length === 1) points.push(points[0].clone().add(new Vector3(250, 0, 250)));
-    if (points.length < 2 || (!always && inRoom(points))) return;
-    frameInRoom(points, Math.min(game.camera.position.distanceTo(game.controls.target), 900), game.controls.maxDistance, points.length);
-  }
-
-  /**
-   * Planning a line of two stops or more: a + peg at the middle of each leg, on its ribbon (lines UI redesign
-   * 2026-11-16: insert where the geography is). `legs[k]` runs from stop k to the next. None where a stop is off the
-   * map (the legs then don't line up with the stops), or a leg has no way.
-   */
-  function insertPegs(line: { colour: string; stops: readonly RouteStopDef[] }, legs: readonly (readonly PathRun[] | null)[], lost: boolean): InsertSpec[] {
-    const out = pegsOf(line, legs, lost);
-    pegSpots = out.map((p) => new Vector3(p.x, p.y, p.z));
-    return out;
-  }
-  /** Where the map's + pegs are (planning), for framing the line with them in view: a leg's middle can lie far from its stops. */
-  let pegSpots: Vector3[] = [];
-  function pegsOf(line: { colour: string; stops: readonly RouteStopDef[] }, legs: readonly (readonly PathRun[] | null)[], lost: boolean): InsertSpec[] {
-    // (Not while "+ Pass by…" waits for the track to be tapped: a peg on the track would take that tap.)
-    if (!planning || viaAsked || lost || line.stops.length < 2 || legs.length !== line.stops.length) return [];
-    return legs.flatMap((leg, k) => {
-      if (!leg || leg.length === 0) return [];
-      let half = runsLength(leg) / 2;
-      for (const run of leg) {
-        const l = Math.abs(run.s1 - run.s0);
-        if (half <= l) {
-          const p = pointOnPath(game.layout, run.pieceId, run.pathIndex, run.s0 + Math.sign(run.s1 - run.s0) * half);
-          return p ? [{ ...p, after: k, colour: line.colour, armed: insertAt === k + 1 }] : [];
-        }
-        half -= l;
-      }
-      return [];
-    });
-  }
-
-  /**
-   * The sheet's line drawn on the track when no train of the sheet's runs it (a line on its own): its ribbon round all
-   * its stops, numbered discs. Built only when it changes (`ribbonKey`).
-   */
-  function showLineAlone(): boolean {
-    const line = game.economy.lines.get(sheetLine);
-    const scale = ribbonScale(game.camera.position.distanceTo(game.controls.target), game.canvas.clientHeight || 1, game.camera.fov);
-    const key = `alone|${scale}|${sheetLine}|${game.trackVersion}|${game.layout.switchesVersion}|${line ? `${line.colour}|${line.stops.map((st) => `${st.depotId}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}|${planning}|${insertAt}|${viaAsked}`;
-    if (key === ribbonKey) return true;
-    ribbonKey = key;
-    if (!routeView || routeLayout !== game.layout) {
-      if (routeView) {
-        game.scene.remove(routeView.group);
-        routeView.dispose();
-      }
-      routeView = new RouteView(game.layout, game.mats);
-      routeLayout = game.layout;
-      game.scene.add(routeView.group);
-      interaction.routeGroup = routeView.group;
-    }
-    cantReachText = null;
-    if (!line) {
-      routeView.clear();
-      game.invalidate();
-      return true;
-    }
-    const pieces = line.stops.map((st) => game.economy.depot(st.depotId)?.pieceId ?? -1);
-    const legs = viaLegs(game.layout, line.stops.flatMap((st, k) => (pieces[k] === -1 ? [] : [legStop(game.economy, game.economy.depot(st.depotId)!, st.via)])), undefined, game.economy.router.ways.of(line.id));
-    const ribbons: RibbonSpec[] = legs.flatMap((leg) => (leg ? [{ runs: leg, colour: line.colour }] : []));
-    const discs = new Map<number, DiscSpec>();
-    line.stops.forEach((st, k) => {
-      if (pieces[k] === -1 || !game.layout.getPiece(pieces[k])) return;
-      const d = discs.get(pieces[k]);
-      if (!d) discs.set(pieces[k], { pieceId: pieces[k], label: `${k + 1}`, colour: line.colour, state: "stop", stop: k });
-      else d.label += `·${k + 1}`;
-      for (const v of st.via ?? []) if (!discs.has(v) && game.layout.getPiece(v)) discs.set(v, { pieceId: v, label: "", colour: line.colour, state: "stop", stop: k, via: true });
-    });
-    routeView.show(ribbons, [...discs.values()], [], scale, insertPegs(line, legs, pieces.includes(-1)));
-    game.invalidate();
-    return true;
-  }
-
-  /** "Tap a stop for options" is shown until a stop's chip is first tapped (remembered). */
-  const STOP_HINT_KEY = "woodrail.hint.stopOptions";
-  let stopHintSeen = loadFlag(STOP_HINT_KEY);
-  /** "Tap the warehouse stop…" is shown on a line with a warehouse until a warehouse stop's chip is first tapped (remembered). */
-  const STORE_HINT_KEY = "woodrail.hint.storeStop";
-  let storeHintSeen = loadFlag(STORE_HINT_KEY);
-  /** Is this depot a warehouse (it trades only with trains on a route: see warehouse-text.ts)? */
-  const isStoreAt = (depotId: number) => { const role = game.economy.depot(depotId)?.role; return !!role && isStoreRole(role); };
+  const openLineSheet = (id: number, opts?: { tab?: "stops" | "trains"; fromLines?: boolean; open?: number; menu?: boolean }) => routesCtrl.openLineSheet(id, opts);
+  const setPlanning = (on: boolean, frame = true) => routesCtrl.setPlanning(on, frame);
+  const showRoute = () => routesCtrl.showRoute();
+  const routeChanged = () => routesCtrl.routeChanged();
+  const healthOf = (id: number) => routesCtrl.healthOf(id);
+  const showRibbon = () => routesCtrl.showRibbon();
+  const animateDiscs = () => routesCtrl.animateDiscs();
   /**
    * A sheet or card whose code couldn't be fetched when first opened (offline, or a tab older than the build now
    * served: the old files are gone): say so, with a tap to reload, and report it. The next tap tries again (and in
@@ -5534,514 +4185,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     showRoyalShed();
   };
 
-  /** The stop whose tools were last scrolled into view on the card ("engine:stop"; see `showRoute`). */
-  /** The stop the open card's next mark was last drawn on (its engine): a mark that moves pops, so the player sees it go. */
-  let nextDrawn = { carId: -1, next: -1 };
-  /** A stop's chip held (none since the card's line is read only; kept for the sheet's drag): the card holds still. */
-  let stopDragging = false;
-  const DRAG_HINT_KEY = "woodrail.hint.stopDrag";
-  let dragHintSeen = loadFlag(DRAG_HINT_KEY);
-  function showRoute(): void {
-    const carId = interaction.openEngineCarId;
-    const allowed = mode === "sandbox" || progress.learned.has("routes");
-    // The line sheet open on a line of its own (no train's card): it's all there is to show.
-    if (planning && sheetEngine === -1 && allowed) {
-      if (routeShown !== "") hud.engineExtra.hidden = true;
-      routeShown = "";
-      showSheet();
-      return;
-    }
-    if (carId === -1 || !allowed) {
-      if (routeShown !== "") hud.engineExtra.hidden = true;
-      routeShown = "";
-      nextDrawn = { carId: -1, next: -1 };
-      setPlanning(false);
-      // (The card closed: a stop or via picked is let go; it opens again on the route as a whole.)
-      stopPicked = -1;
-      viaPicked = null;
-      stopDragging = false;
-      return;
-    }
-    // (A chip held up: rebuilt when it's let go, not under the finger.)
-    if (stopDragging) return;
-    // Planning, the sheet stands in for the card (hidden: `.planning .engine-card`).
-    if (planning) {
-      routeShown = "";
-      showSheet();
-      return;
-    }
-    const stops = routeStops(game.world);
-    const line = lineOf(game.economy, carId);
-    const r = game.economy.routeOf(carId);
-    const riders = line ? trainsOn(game.economy, line.id).length : 0;
-    const others = line ? "" : [...game.economy.lines.values()].map((l) => `${l.id}${l.colour}${l.name}`).join(",");
-    const key = `${carId}:${joinOpen === carId}:${game.trackVersion}:${game.layout.switchesVersion}:${stops.length}:${planning}:${stopPicked}:${stopHintSeen}:${storeHintSeen}:${game.economy.plansVersion}:${cantReachText}:${riders}:${others}:${line ? `${line.id}|${line.colour}|${line.name}|${r?.next}|${line.stops.map((st) => `${st.depotId}${st.action}${st.waitFill ? "w" : ""}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}:${viaPicked ? `${viaPicked.k}.${viaPicked.i}` : ""}:${viaAsked}:${wayNote.carId === carId && performance.now() < wayNote.until}:${engineCard.viewAddStop}`;
-    if (key === routeShown) return;
-    routeShown = key;
-    const box = hud.engineExtra;
-    box.innerHTML = "";
-    box.hidden = stops.length === 0;
-    box.classList.add("route");
-    // (A stop taken up isn't among the places: named by its kind, and said below.)
-    const nameOf = (id: number) => stops.find((st) => st.depotId === id)?.name ?? lostStopName(game.world, id);
-    const edit = (change: (l: RouteStopDef[]) => void) => {
-      routeEdit(() => editLine(game.economy, carId, change));
-      showRoute();
-      routeChanged();
-      scheduleSave();
-    };
-    const button = (text: string, cls: string, tip: string, onClick: () => void) => {
-      const el = document.createElement("button");
-      el.className = `chip text ${cls}`;
-      el.textContent = text;
-      el.title = tip;
-      el.addEventListener("click", onClick);
-      return el;
-    };
-    const head = document.createElement("div");
-    head.className = "route-head";
-    const label = document.createElement("span");
-    label.className = "engine-extra-label";
-    if (line) {
-      const swatch = document.createElement("i");
-      swatch.className = "route-swatch";
-      swatch.style.background = line.colour;
-      label.append(swatch, Object.assign(document.createElement("span"), { className: "route-line-text", textContent: planning ? `Editing ${line.name}` : line.name }));
-      // Its trains, where it has more than this one; the name opens the Lines list (a row there opens its sheet: rename,
-      // recolour, Reverse, Copy).
-      if (riders > 1) label.append(Object.assign(document.createElement("span"), { className: "route-riders", textContent: `· ${riders} trains` }));
-      label.classList.add("route-line-name");
-      // (A pencil: the name can be tapped, to rename or recolour the line. Audit F17: it read as a label.)
-      label.append(Object.assign(document.createElement("span"), { className: "route-line-edit", textContent: "✎" }));
-      label.setAttribute("role", "button");
-      label.title = "Lines: every line; tap this one to rename it, recolour it or reverse it";
-      label.addEventListener("click", () => linesCtrl.openLines());
-    } else label.textContent = "Route";
-    head.append(label);
-    // Lines this train could run (track leads to one of their stops from it), nearest first: offered behind one chip
-    // (lines stand alone now, so there may be many: a row of them made the card taller than a small phone).
-    const reach =
-      !line && !planning && game.economy.lines.size > 0
-        ? (() => {
-            const front = trainFront(carId);
-            const out = [...game.economy.lines.values()].flatMap((l) => {
-              let best = Infinity;
-              for (const st of l.stops) {
-                const piece = game.economy.depot(st.depotId)?.pieceId;
-                const leg = front && piece !== undefined ? legFromCursor(game.layout, front, piece) : null;
-                if (leg) best = Math.min(best, runsLength(leg));
-              }
-              return best < Infinity || !front ? [{ l, best }] : [];
-            });
-            return out.sort((a, b) => a.best - b.best);
-          })()
-        : [];
-    if (!line && !planning && reach.length > 0) {
-      const run = button("Run a line…", "route-join-open", "Put this train on a line that already runs near it", () => {
-        joinOpen = joinOpen === carId ? -1 : carId;
-        showRoute();
-      });
-      run.setAttribute("aria-expanded", String(joinOpen === carId));
-      head.append(run);
-    } else if (!line && !planning) {
-      const any = document.createElement("span");
-      any.className = "route-none";
-      any.textContent = "Goes anywhere, works at every stop";
-      head.append(any);
-    }
-    // Leave line: the train leaves its line (it stops, hand-run; the line runs on with its other trains). Beside Edit,
-    // where a player looks for it (it was only in the sheet's Trains tab). The two keep together: a name too long for
-    // the row keeps its words, and they go under it.
-    const tools = document.createElement("span");
-    tools.className = "route-head-tools";
-    if (line && !planning)
-      tools.append(
-        button("Leave line", "route-leave route-off", `Take this train off ${line.name}: it stops and is run by hand; the line stays`, () => {
-          takeTrainOff(carId);
-          showRoute();
-          routeChanged();
-          scheduleSave();
-        }),
-      );
-    // Edit (or Plan a route): the line sheet, where its stops and trains are changed (and a train taken off it).
-    tools.append(button(line ? "Edit" : "Plan a route", "route-plan", "Tap stations and depots to add them as stops, in order (and track, to go that way)", () => setPlanning(true)));
-    head.append(tools);
-    box.append(head);
-    // "Run a line…" tapped: the lines it can reach, at most `JOIN_SHOWN`, nearest first; the rest in the Lines list.
-    if (!line && !planning && joinOpen === carId && reach.length > 0) {
-      const join = document.createElement("div");
-      join.className = "route-join";
-      for (const { l } of reach.slice(0, JOIN_SHOWN)) {
-        const b = button(l.name, "route-join-line", `Run this train on ${l.name}`, () => {
-          joinOpen = -1;
-          routeEdit(() => joinLine(game.economy, carId, l.id));
-          showRoute();
-          routeChanged();
-          scheduleSave();
-        });
-        b.style.setProperty("--line", l.colour);
-        join.append(b);
-      }
-      if (reach.length > JOIN_SHOWN) join.append(button("All lines…", "route-join-all", "Every line, in the Lines list", () => linesCtrl.openLines()));
-      box.append(join);
-    }
-    // Editing a line its other trains run too: it says so.
-    if (planning && riders > 1) {
-      const shared = document.createElement("div");
-      shared.className = "route-hint";
-      shared.textContent = `Changes the line for all ${riders} of its trains`;
-      box.append(shared);
-    }
-    // (Only before the first stop: then the stops say it, and the card stays a slim bar over the map.)
-    if (planning && !line) {
-      const hint = document.createElement("div");
-      hint.className = "route-hint";
-      hint.textContent = "Tap stations and depots on the map, in the order the train should visit them";
-      box.append(hint);
-    }
-    if (line) {
-      // The line, read only (lines UI redesign, 2026-11-16: one editor, the sheet): its stops as numbered pegs on a
-      // painted line, this train between the stop it left and the one it's heading for, and where it's going in words.
-      // A peg tapped opens the sheet with that stop open; Edit line, the whole sheet.
-      const plan = game.economy.routePlan(line.stops);
-      const strip = document.createElement("div");
-      strip.className = "route-mini";
-      strip.style.setProperty("--line", line.colour);
-      const next = r ? r.next % Math.max(1, line.stops.length) : -1;
-      line.stops.forEach((st, k) => {
-        // (The train, on the line before the stop it's heading for: between it and the one before. At the stop: none.)
-        if (k === next && !r?.at && line.stops.length > 1) {
-          const eng = document.createElement("span");
-          eng.className = "route-mini-train";
-          eng.setAttribute("aria-hidden", "true");
-          strip.append(eng);
-        }
-        const name = nameOf(st.depotId);
-        const chip = button("", "route-chip", `${name}: tap for this stop's options`, () => {
-          setPlanning(true);
-          stopPicked = k;
-          viaPicked = null;
-          if (!stopHintSeen) {
-            stopHintSeen = true;
-            saveFlag(STOP_HINT_KEY);
-          }
-          if (!storeHintSeen && isStoreAt(st.depotId)) {
-            storeHintSeen = true;
-            saveFlag(STORE_HINT_KEY);
-          }
-          showRoute();
-        });
-        chip.append(Object.assign(document.createElement("span"), { className: "route-num", textContent: `${k + 1}` }));
-        // (What it moves there, for a screen reader: the sheet shows it; the peg is too small to.)
-        const icons = plan[k] ? planIcons(plan[k]) : "";
-        chip.append(Object.assign(document.createElement("span"), { className: "route-goods", textContent: icons }));
-        chip.setAttribute("aria-label", `Stop ${k + 1}, ${name}${icons ? `: ${icons}` : ""}`);
-        chip.dataset.stop = String(k);
-        chip.classList.toggle("next", next === k);
-        if (next === k) chip.setAttribute("aria-current", "step");
-        chip.classList.toggle("at", next === k && !!r?.at);
-        chip.classList.toggle("moved", next === k && nextDrawn.carId === carId && nextDrawn.next !== -1 && nextDrawn.next !== k);
-        chip.classList.toggle("lost", !stops.some((x) => x.depotId === st.depotId));
-        if (st.waitFill) chip.dataset.wait = "1";
-        strip.append(chip);
-      });
-      box.append(strip);
-      // (More stops than fit (eight on a phone): the line scrolls, the stop it's going to in view, and the edge it runs
-      // on past fades, as the tray's does. Harden 2026-11-16: six pegs showed with no sign of the rest.)
-      const edges = () => {
-        strip.classList.toggle("more-right", strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 2);
-        strip.classList.toggle("more-left", strip.scrollLeft > 2);
-      };
-      strip.addEventListener("scroll", edges, { passive: true });
-      requestAnimationFrame(() => {
-        if (strip.scrollWidth <= strip.clientWidth + 2) return;
-        const target = strip.querySelector<HTMLElement>(".route-chip.next");
-        if (target) strip.scrollLeft = Math.max(0, target.offsetLeft + target.offsetWidth / 2 - strip.clientWidth / 2);
-        edges();
-      });
-      nextDrawn = { carId, next: r?.next ?? -1 };
-      if (next >= 0 && line.stops[next]) {
-        const where = document.createElement("div");
-        where.className = "route-where";
-        const goods = plan[next] ? planIcons(plan[next]) : "";
-        where.append(r?.at ? "At " : "Going to ", Object.assign(document.createElement("b"), { textContent: nameOf(line.stops[next].depotId) }), goods ? ` · ${goods}` : "");
-        box.append(where);
-      }
-      // The first time, a word on what a chip does (till one is tapped); on a line with a warehouse, till its chip is.
-      const storeHint = !storeHintSeen && line.stops.some((st) => isStoreAt(st.depotId));
-      if ((!stopHintSeen || storeHint) && stopPicked === -1 && !viaPicked && !planning) {
-        const hint = document.createElement("div");
-        hint.className = "route-hint";
-        hint.textContent = storeHint ? "Tap the warehouse stop to set whether it drops or picks up there" : "Tap a stop for options";
-        box.append(hint);
-      }
-      // A warehouse stop where the route would drop or pick up a good but the warehouse's own setting says no (the
-      // stricter wins): said, so the plan's missing ⬆ or ⬇ isn't a mystery.
-      for (const text of blockedTexts(line.stops, plan)) box.append(Object.assign(document.createElement("div"), { className: "route-warn route-store-block", textContent: text }));
-      // A stop whose place was taken up: said, by name (the train runs on past it; undo brings it back).
-      const lost = [...new Set(line.stops.filter((st) => !stops.some((x) => x.depotId === st.depotId)).map((st) => lostStopName(game.world, st.depotId)))];
-      for (const name of lost) {
-        const warn = document.createElement("div");
-        warn.className = "route-warn route-lost";
-        warn.textContent = lostStopWords(name);
-        box.append(warn);
-      }
-      // The status says a place it passes isn't on its line: one tap adds it, before the stop it's heading for (it's
-      // on the way there now). Audit F15: the text said to Edit, then tap the place: three taps.
-      const addId = engineCard.viewAddStop;
-      if (!planning && addId !== -1 && !line.stops.some((st) => st.depotId === addId) && game.economy.depot(addId)) {
-        const row = document.createElement("div");
-        row.className = "route-fix";
-        const add = button(`Add ${nameOf(addId)}`, "route-add-stop", `Make ${nameOf(addId)} a stop on this line`, () => {
-          edit((l) => {
-            const at = Math.min(r?.next ?? l.length, l.length);
-            // (Not the same place twice in a row: that's one visit.)
-            if (l[at - 1]?.depotId !== addId && l[at % l.length]?.depotId !== addId) l.splice(at, 0, { depotId: addId, action: "auto" });
-          });
-          engineCard.viewAddStop = -1;
-        });
-        row.append(add);
-        box.append(row);
-      }
-      if (wayNote.carId === carId && performance.now() < wayNote.until) {
-        box.append(Object.assign(document.createElement("div"), { className: "route-hint route-way-changed", textContent: "Goes another way now: the track changed" }));
-      }
-      const why = cantReach();
-      if (why) {
-        const warn = document.createElement("div");
-        warn.className = "route-warn";
-        warn.textContent = why;
-        box.append(warn);
-      }
-    }
-  }
-
-  /**
-   * A via chip picked: its piece shown on the map (with the stops either side of it, if the view must move), and its
-   * disc pops, so the player sees which it is. One glide and a 0.35 s pop; nothing after.
-   */
-  function showVia(carId: number, pieceId: number): void {
-    const at = pieceSpot(pieceId);
-    if (!at) return;
-    requestAnimationFrame(() => {
-      const points = [at, at.clone().setY(at.y + 50)];
-      if (!inRoom(points)) frameInRoom(points.concat(routePoints(carId)), Math.min(game.camera.position.distanceTo(game.controls.target), 900), FRAME_MAX, 2);
-      routeView?.popViaAt(pieceId, performance.now() / 1000);
-      discsMoving = true;
-      game.invalidate();
-    });
-  }
-
-  /**
-   * Done: planning ends, and once the card has its full height again the view glides (once) to show the whole route
-   * above it (audit F5: the card came back over what the player had just made).
-   */
-  function donePlanning(): void {
-    const carId = interaction.openEngineCarId;
-    const back = sheetFromLines || sheetEngine === -1;
-    setPlanning(false);
-    // (A line on its own, from the Lines list or + New line: back to the list.)
-    if (back) {
-      routeChanged();
-      showRibbon();
-      if (game.economy.lines.size > 0) linesCtrl.openLines();
-      return;
-    }
-    // (Two frames: the card's new height laid out, and the director's room measured from it.)
-    requestAnimationFrame(() => requestAnimationFrame(() => frameRoute(carId)));
-    // (And a look every 300 ms for 3 s, each when no glide is running: whenever the card has its full height by then,
-    // the route is framed above it. Each look does nothing while the route is in view. QA: on a busy page the first
-    // look still saw the slim bar, and timers and frames came in any order.)
-    for (let t = 300; t <= 3000; t += 300)
-      window.setTimeout(() => {
-        if (!game.director.busy && !planning) frameRoute(carId);
-      }, t);
-  }
-
-  /** Where the open engine's route is on the map: the train, each stop (its disc's top too) and each via point. */
-  function routePoints(carId: number): Vector3[] {
-    const points: Vector3[] = [];
-    const train = trainSpot(carId);
-    if (train) points.push(train);
-    // (Each piece by its middle, where its disc stands: a piece's pose is its start, 108 mm or more off. QA: the route
-    // was framed by the starts, and its discs were left under the card.)
-    const middle = (pieceId: number): Vector3 | null => {
-      const p = game.layout.getPiece(pieceId) ? pointOnPath(game.layout, pieceId, 0, pathLengthOf(pieceId) / 2) : null;
-      return p ? new Vector3(p.x, p.y, p.z) : null;
-    };
-    for (const st of lineOf(game.economy, carId)?.stops ?? []) {
-      const spot = middle(game.economy.depot(st.depotId)?.pieceId ?? -1);
-      if (spot) points.push(spot, spot.clone().setY(spot.y + 70));
-      for (const v of st.via ?? []) {
-        const at = middle(v);
-        if (at) points.push(at);
-      }
-    }
-    return points;
-  }
-
-  /**
-   * Show the open engine's whole route in the map's room (above the card or the planning bar): nothing moves if it's all
-   * there already; else the view glides (out, if it must) to frame it all, never closer in than now or 900 mm. Not while
-   * the camera follows the train (it keeps the train in the room itself).
-   */
-  function frameRoute(carId: number): void {
-    if (carId === -1 || carId !== interaction.openEngineCarId || game.following === carId) return;
-    const points = routePoints(carId);
-    if (points.length < 2 || inRoom(points)) return;
-    frameInRoom(points, Math.min(game.camera.position.distanceTo(game.controls.target), 900), game.controls.maxDistance, points.length);
-  }
-
-  /**
-   * Planning (the line sheet open, on): a place tapped on the map is a stop on the sheet's line. Opened from a train's
-   * card, the sheet plans that train's line (made with it on at the first stop); `openLineSheet` chooses a line first.
-   */
-  function setPlanning(on: boolean, frame = true): void {
-    if (planning === on) {
-      sheetChosen = false;
-      return;
-    }
-    planning = on;
-    if (on && !sheetChosen) {
-      sheetEngine = interaction.openEngineCarId;
-      sheetLine = lineOf(game.economy, sheetEngine)?.id ?? -1;
-      sheetFromLines = false;
-      sheetTab = "stops";
-    }
-    sheetChosen = false;
-    sheetMenu = sheetPalette = sheetRenaming = sheetDeleteAsked = false;
-    insertAt = -1;
-    justAdded = null;
-    trainPicked = -1;
-    sheetFits = on && (game.economy.lines.get(sheetLine)?.stops.length ?? 0) >= 2;
-    hud.setMapTaps("planning", on);
-    stopPicked = -1;
-    // (A piece carried, or waiting at an end, is put away: a click on the map picks a stop now.)
-    if (on) interaction.arm(null);
-    // Planning, the map wants the room: the sheet stands in for the card, the tray goes, and the view frames the
-    // train and its line's places above the sheet (not when it goes on after the map: see `openMap`).
-    hud.setPlanning(on);
-    viaPicked = null;
-    viaAsked = false;
-    // (A press picks a stop while planning: the eraser's put down.)
-    if (on) interaction.setErasing(false);
-    if (on && frame) requestAnimationFrame(() => (sheetEngine !== -1 ? framePlanning() : frameSheet()));
-    const sheetStops = () => game.economy.lines.get(sheetLine)?.stops ?? [];
-    // A stop's disc tapped: that place again (A → B → A); its own stop open where it's the last.
-    interaction.onTapStopDisc = on
-      ? (index) => {
-          const stops = sheetStops();
-          const depotId = stops[index]?.depotId;
-          if (depotId === undefined) return;
-          if (stops.at(-1)?.depotId === depotId) {
-            stopPicked = stops.length - 1;
-            sheetTab = "stops";
-            showSheet();
-          } else interaction.onPickPlace?.(depotId);
-        }
-      : null;
-    // A + peg on the line tapped: the next place tapped goes in there (tapped again: not), as the sheet's +.
-    interaction.onTapInsertDisc = on
-      ? (after) => {
-          insertAt = insertAt === after + 1 ? -1 : after + 1;
-          viaAsked = false;
-          viaPicked = null;
-          stopPicked = -1;
-          justAdded = null;
-          showSheet();
-        }
-      : null;
-    interaction.onLeavePlanning = on ? () => setPlanning(false) : null;
-    // A town with no station, an old industry's ruin: said, short.
-    interaction.onNoStation = on ? (text) => hud.toast(text, false, 2500) : null;
-    // Plain track tapped: a via point on the way from the last stop to the next (one already on that way tapped again:
-    // picked; one on another leg is added again for this one, so a line can go by the same track both ways).
-    const addVia = (pieceId: number): boolean => {
-      const stops = sheetStops();
-      if (stops.length === 0) {
-        hud.toast("Tap a place first, then the track to go by");
-        return true;
-      }
-      const last = stops.length - 1;
-      if (stops[last].via?.includes(pieceId)) {
-        const i = stops[last].via!.indexOf(pieceId);
-        viaPicked = viaPicked?.k === last && viaPicked.i === i ? null : { k: last, i };
-        stopPicked = -1;
-        sheetTab = "stops";
-        showSheet();
-        return true;
-      }
-      if ((stops[last].via?.length ?? 0) >= MAX_VIAS) {
-        hud.toast("That's plenty of via points for one stop");
-        return true;
-      }
-      sheetEdit((l) => (l[last].via = [...(l[last].via ?? []), pieceId]));
-      hud.toast("Passes by here: the train goes this way, without stopping");
-      viaPicked = null;
-      viaAsked = false;
-      stopPicked = -1;
-      showSheet();
-      requestAnimationFrame(() => frameSheet());
-      return true;
-    };
-    interaction.onPickVia = on ? addVia : null;
-    interaction.onPickPlace = on
-      ? (depotId) => {
-          // "+ Pass by…" asked: the place is passed by, not stopped at.
-          const piece = game.economy.depot(depotId)?.pieceId;
-          if (viaAsked && piece !== undefined) return addVia(piece);
-          // A + tapped: the place goes in there. A stop open: places tapped go in after it, in order (audit F13). Else,
-          // on a line that had two stops or more, where it fits the line best (route-insert 2026-11-16: the least
-          // track added, between the stops it lies between); on a line being made, at the end (the order tapped).
-          const after = stopPicked;
-          const armed = insertAt;
-          const smart = armed < 0 && after < 0 && sheetFits && sheetStops().length >= 2;
-          let at = -1;
-          sheetEdit((l) => {
-            const fit = smart ? bestInsert(game.economy, l, depotId) : null;
-            at = armed >= 0 ? Math.min(armed, l.length) : after >= 0 && after < l.length ? after + 1 : fit ? fit.at : l.length;
-            // The same place twice in a row is one visit: not added again.
-            if (l[at - 1]?.depotId === depotId || (at < l.length && l[at].depotId === depotId)) {
-              at = -1;
-              return;
-            }
-            insertStop(l, at, { depotId, action: "auto" }, fit ? fit.keep : armed >= 0 ? keepAt(game.economy, l, depotId, at) : Infinity);
-          });
-          insertAt = -1;
-          if (at !== -1 && after >= 0 && at < sheetStops().length - 1) stopPicked = at;
-          justAdded = null;
-          if (at !== -1 && (smart || armed >= 0)) {
-            const stops = sheetStops();
-            const n = stops.length;
-            const before = placeName(game.world, stops[(at - 1 + n) % n].depotId);
-            const between = at < n - 1;
-            const text = between ? `Added ${placeName(game.world, depotId)} between ${before} and ${placeName(game.world, stops[at + 1].depotId)}` : `Added ${placeName(game.world, depotId)} at the end, after ${before}`;
-            justAdded = { key: stopsKey(stops), k: at, text, toEnd: smart && between };
-          }
-          // (A place on a railway none of the line's other stops is on: said at once, not left for a train to find.)
-          if (at !== -1 && stopApart(game.economy, sheetStops(), at)) hud.toast(`No track joins ${placeName(game.world, depotId)} to the rest of this line: join them, or trains can't get there`);
-          sheetTab = "stops";
-          showSheet();
-          // The whole line stays in view, not just the place tapped (audit F5). Measured once the sheet has grown.
-          requestAnimationFrame(() => frameSheet());
-          return true;
-        }
-      : null;
-    if (!on) {
-      lineSheet.close();
-      sheetKey = "";
-      routeChanged();
-    }
-    showRoute();
-    showSheet();
-  }
-
-  /**
-   * The room the map has on screen (canvas pixels): below the top bar (and the goals), above the tray, a card or the
-   * camera coach (QA 2026-11-03: Show me framed a station under it), or
-   * beside a card docked at the right (see `viewRoom`); the whole view where too little is left. One measure for every
-   * framing (the director's too: `roomOf`).
-   */
   function measureRoom(): (ViewRoom & { width: number; height: number }) | null {
     const r = game.canvas.getBoundingClientRect();
     const rel = (e: Element) => {
@@ -6126,8 +4269,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const mark = depot === -1 ? interaction.selectedMark : -1;
     const boat = depot === -1 && mark === -1 ? (water?.subjectKey() ?? -1) : -1;
     // (A line's sheet: its stops, and a stop opened on it: the sheet grows over the map, the stop kept above it.)
-    const sheet = lineSheet.open && sheetLine !== -1 ? sheetLine : -1;
-    const stop = sheet !== -1 && stopPicked !== -1 ? (game.economy.lines.get(sheet)?.stops[stopPicked]?.depotId ?? -1) : -1;
+    const sheet = routesCtrl.sheetOpen && routesCtrl.sheetLine !== -1 ? routesCtrl.sheetLine : -1;
+    const stop = sheet !== -1 && routesCtrl.stopPicked !== -1 ? (game.economy.lines.get(sheet)?.stops[routesCtrl.stopPicked]?.depotId ?? -1) : -1;
     // (An engine's card: its train, whatever it's doing; `showWithEngine` adds the way ahead when there is one.)
     const engine = depot === -1 && mark === -1 && boat === -1 && sheet === -1 && hud.engineCardOpen ? interaction.openEngineCarId : -1;
     const key =
@@ -6135,7 +4278,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       : mark !== -1 ? 1e7 + mark
       : boat !== -1 ? 2e7 + boat
       : engine !== -1 ? 3e7 + engine
-      : sheet !== -1 ? 4e7 + sheet * 1000 + stopPicked + 1
+      : sheet !== -1 ? 4e7 + sheet * 1000 + routesCtrl.stopPicked + 1
       : -1;
     if (key === cardSubjectKey) return;
     cardSubjectKey = key;
@@ -6155,7 +4298,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         return;
       } else if (sheet !== -1) {
         // (Its train too, when it's an engine's line being edited.)
-        const train = sheetEngine !== -1 ? trainSpot(sheetEngine) : null;
+        const train = routesCtrl.sheetEngine !== -1 ? trainSpot(routesCtrl.sheetEngine) : null;
         if (train) points.push(train);
         for (const st of game.economy.lines.get(sheet)?.stops ?? []) {
           const spot = pieceSpot(game.economy.depot(st.depotId)?.pieceId ?? -1);
@@ -6192,281 +4335,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
    * Planning starts framing the train with its nearest places: those within `NEAR_PLACES` mm (up to `NEAR_COUNT`), and
    * at least the nearest `NEAR_MIN` however far, the view no further out than `FRAME_MAX` mm.
    */
-  const NEAR_PLACES = 1100;
-  const NEAR_COUNT = 3;
-  const NEAR_MIN = 2;
-  const FRAME_MAX = 4200;
-
-  /** Planning starts: frame the train, its line's places, and the places nearest it (the likely first stops). */
-  function framePlanning(): void {
-    const carId = interaction.openEngineCarId;
-    const train = trainSpot(carId);
-    if (!train) return;
-    const points: Vector3[] = [train];
-    for (const st of lineOf(game.economy, carId)?.stops ?? []) {
-      const d = game.economy.depot(st.depotId);
-      const p = d && pieceSpot(d.pieceId);
-      if (p) points.push(p);
-    }
-    const near = game.economy
-      .allDepots()
-      .map((d) => pieceSpot(d.pieceId))
-      .filter((p): p is Vector3 => !!p && p.distanceTo(train) > 1)
-      .sort((a, b) => a.distanceTo(train) - b.distanceTo(train))
-      .filter((p, k) => k < NEAR_MIN || (k < NEAR_COUNT && p.distanceTo(train) <= NEAR_PLACES));
-    // The train and its line's stops are always shown; starting a line, the nearest two places too (somewhere to tap).
-    const must = points.length + (points.length === 1 ? Math.min(NEAR_MIN, near.length) : 0);
-    points.push(...near);
-    // Nothing near: a little room round the train.
-    if (points.length === 1) points.push(train.clone().add(new Vector3(250, 0, 250)), train.clone().add(new Vector3(-250, 0, -250)));
-    frameInRoom(points, 600, FRAME_MAX, must);
-  }
-
-  /** Why the open engine's line can't be run as it stands (a stop no track leads to), or null: see `showRibbon`. */
-  let cantReachText: string | null = null;
-  const cantReach = (): string | null => cantReachText;
-  /** The open engine's line changed (its ribbon is redrawn). */
-  const routeChanged = (): void => {
-    ribbonKey = "";
-  };
-
-  // The open engine's route on the track (see src/render/route-view.ts): its line's ribbon round all its stops, the
-  // way on from the train to the stop it's heading for, and numbered discs over the stops (one no track leads to
-  // crossed out); a train on no line shows where the switches send it, dotted. Built only when something it shows
-  // changes (the train, its line, the track, a switch, the piece the train's on): a key compared each frame.
-  let routeView: RouteView | null = null;
-  let routeLayout: Layout | null = null;
-  let ribbonKey = "";
-  /** How far ahead "where the switches send it" is drawn (mm). */
-  const AHEAD = 700;
-  /** While planning, a ring round each place a tap can add (not those already its stops: they have their discs). */
-  const placeRings = new PlaceRings();
-  game.scene.add(placeRings.group);
-  let ringsKey = "";
-  function showRings(): void {
-    const stops = planning ? (game.economy.lines.get(sheetLine)?.stops ?? []) : [];
-    const key = planning ? `${game.trackVersion}|${game.economy.allDepots().length}|${stops.map((st) => st.depotId).join(",")}` : "";
-    if (key === ringsKey) return;
-    ringsKey = key;
-    const on = new Set(stops.map((st) => st.depotId));
-    if (placeRings.show(planning ? game.depotView.placeSpots().filter((p) => !on.has(p.depotId)) : [])) game.invalidate();
-  }
-
-  function showRibbon(): void {
-    showRings();
-    // The sheet open on a line no train of its own runs (or its card's train taken off it): the line alone.
-    if (planning && (sheetEngine === -1 || (sheetLine !== -1 && game.economy.lineIdOf.get(sheetEngine) !== sheetLine))) {
-      showLineAlone();
-      return;
-    }
-    const carId = interaction.openEngineCarId;
-    const found = carId !== -1 ? game.sim.findCar(carId) : undefined;
-    if (!found || found.train.derailed) {
-      if (ribbonKey !== "") {
-        routeView?.clear();
-        ribbonKey = "";
-        cantReachText = null;
-        game.invalidate();
-      }
-      ribbonFor = { carId: -1, stops: "", next: -1 };
-      nudgedFor = -1;
-      return;
-    }
-    // The way the engine's train is going (or, standing, the way its front faces).
-    const t = found.train;
-    const engine = t.cars[found.index];
-    const way = (engine.lever || 1) * engine.facing;
-    const tail = t.bogies[t.bogies.length - 1];
-    const lead = way > 0 ? t.bogies[0] : tail;
-    const line = lineOf(game.economy, carId);
-    const r = game.economy.routeOf(carId);
-    // (Wide enough to see from far out, as planning frames a long line: as the Lines view's.)
-    const scale = ribbonScale(game.camera.position.distanceTo(game.controls.target), game.canvas.clientHeight || 1, game.camera.fov);
-    const key = `${scale}|${carId}|${game.trackVersion}|${game.layout.switchesVersion}|${lead.pieceId}|${lead.reversed}|${way}|${line ? `${line.colour}|${r?.next}|${r?.at}|${r?.viaFor}:${r?.viaDone}|${line.stops.map((st) => `${st.depotId}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}|${planning}|${insertAt}|${viaAsked}`;
-    if (key === ribbonKey) return;
-    ribbonKey = key;
-    if (!routeView || routeLayout !== game.layout) {
-      if (routeView) {
-        game.scene.remove(routeView.group);
-        routeView.dispose();
-      }
-      routeView = new RouteView(game.layout, game.mats);
-      routeLayout = game.layout;
-      game.scene.add(routeView.group);
-      interaction.routeGroup = routeView.group;
-    }
-    const front: Cursor = { ...lead };
-    if (way < 0) flipCursor(game.layout, front);
-    cantReachText = null;
-    if (!line || !r) {
-      const ahead = aheadRuns(game.layout, front, AHEAD);
-      // (A warm walnut, a shade darker than the groove: it reads on light wood without shouting.)
-      routeView.show([{ runs: ahead, colour: "#7a4a22", dotted: true }], []);
-      // With the card open, the way ahead is shown, once: not left under the card (a train heading toward it).
-      // (Its whole length, a point a run, not only its end: it may curve toward the card and back.)
-      const path = ahead.flatMap((run) => {
-        const p = pointOnPath(game.layout, run.pieceId, run.pathIndex, run.s1);
-        return p ? [new Vector3(p.x, p.y, p.z)] : [];
-      });
-      if (!planning && nudgedFor !== carId && path.length > 0) {
-        nudgedFor = carId;
-        requestAnimationFrame(() => showWithEngine(carId, path));
-      }
-    } else {
-      const names = routeStops(game.world);
-      const pieces = line.stops.map((st) => game.economy.depot(st.depotId)?.pieceId ?? -1);
-      const next = r.next % line.stops.length;
-      // (Its line's kept ways (stickiness), and where it's aimed now: the next stop, or a via point on the way: as the
-      // router chooses, so the map and the train agree.)
-      const keep = game.economy.router.ways.of(game.economy.ownerOf(carId));
-      const aim = game.economy.aimOf(carId);
-      const toNext = aim === -1 ? null : legFromCursor(game.layout, front, aim, undefined, keep);
-      // (The legs on from the next stop follow the way the train comes into it: it runs on round a loop past it.)
-      // (A depot of several tracks: the way into it to whichever of them it reaches, on from the one it came to.)
-      const legStops = line.stops.map((st, k) => {
-        const d = game.economy.depot(st.depotId);
-        return d && pieces[k] !== -1 ? legStop(game.economy, d, st.via) : { piece: pieces[k], via: st.via };
-      });
-      const legs = viaLegs(game.layout, legStops, { k: next, done: r.at ? Infinity : viaDone(r, next), leg: toNext }, keep);
-      // The way changed under a track edit (the stops and the stop it's heading for as they were, the legs not, and
-      // every leg still has a way: one with none says "Can't reach" instead): the ribbon flashes once and the card says
-      // so a few seconds (audit F14: a train went somewhere new, no one said why).
-      const stopsSig = line.stops.map((st) => `${st.depotId}${st.via ? `.${st.via.join(".")}` : ""}`).join(",");
-      const runsSig = legs.map((leg) => (leg ? leg.map((x) => `${x.pieceId}/${x.pathIndex}`).join(".") : "-")).join("|");
-      const wayChanged = wayFor.carId === carId && wayFor.line === line.id && wayFor.stops === stopsSig && wayFor.next === next && wayFor.track !== game.trackVersion && wayFor.runs !== runsSig && !legs.includes(null);
-      wayFor = { carId, line: line.id, stops: stopsSig, next, track: game.trackVersion, runs: runsSig };
-      const ribbons: RibbonSpec[] = legs.flatMap((leg) => (leg ? [{ runs: leg, colour: line.colour }] : []));
-      if (toNext) ribbons.push({ runs: toNext, colour: line.colour });
-      const n = line.stops.length;
-      // A stop is out of reach when no way leads into it (from the train, for the next; else from the stop before).
-      const unreachable = (k: number) => (k === next ? toNext === null : n > 1 && legs[(k - 1 + n) % n] === null);
-      // Where its way runs out, a red dashed gap across to it.
-      // (Or, where a pinned switch is what keeps it away, from that switch: set the other way, it would lead there.)
-      const gaps: GapSpec[] = [];
-      const pinnedFor = new Map<number, number>();
-      line.stops.forEach((_, k) => {
-        if (!unreachable(k) || pieces[k] === -1) return;
-        const to = pointOnPath(game.layout, pieces[k], 0, pathLengthOf(pieces[k]) / 2);
-        const starts = k === next ? [front] : stopCursors(game.layout, pieces[(k - 1 + n) % n]);
-        const pin = pinnedBlocking(game.layout, starts, pieces[k]);
-        if (pin !== -1) pinnedFor.set(k, pin);
-        const from = to && (pin !== -1 ? pointOnPath(game.layout, pin, 0, pathLengthOf(pin) / 2) : nearestAhead(game.layout, starts, GAP_SEARCH, to.x, to.z));
-        if (to && from && Math.hypot(from.x - to.x, from.z - to.z) > 20) gaps.push({ from, to });
-      });
-      // One disc a place: a place visited twice (A → B → A) shows both its numbers ("1·3").
-      const discs = new Map<number, DiscSpec>();
-      line.stops.forEach((_, k) => {
-        if (pieces[k] === -1) return;
-        const state = unreachable(k) ? "unreachable" : k === next ? "next" : "stop";
-        const d = discs.get(pieces[k]);
-        if (!d) discs.set(pieces[k], { pieceId: pieces[k], label: `${k + 1}`, colour: line.colour, state, stop: k });
-        else {
-          d.label += `·${k + 1}`;
-          if (state === "unreachable" || (state === "next" && d.state === "stop")) d.state = state;
-        }
-      });
-      // Via points: a small disc with a white dot each (not numbered: the train passes, it doesn't stop).
-      line.stops.forEach((st, k) => {
-        for (const v of st.via ?? []) if (!discs.has(v) && game.layout.getPiece(v)) discs.set(v, { pieceId: v, label: "", colour: line.colour, state: "stop", stop: k, via: true });
-      });
-      routeView.show(ribbons, [...discs.values()], gaps, scale, insertPegs(line, legs, pieces.includes(-1)));
-      // A stop just added pops in; the next stop pulses when it becomes the next (or the card opens).
-      const now = performance.now() / 1000;
-      // (A track edit changed its way round: the new stretch lit up a moment, and, shorter, a toast once an edit;
-      // the card says it goes another way now. The whole ribbon flashes only where no new stretch was lit.)
-      let lit = false;
-      const lap = new Set<number>();
-      let lapMm = 0;
-      for (const leg of legs) for (const run of leg ?? []) {
-        lap.add(run.pieceId);
-        lapMm += Math.abs(run.s1 - run.s0);
-      }
-      const stopsNow = line.stops.map((st) => `${st.depotId}${st.via ? `.${st.via.join(".")}` : ""}`).join(",");
-      const was = lapFor;
-      lapFor = { carId, track: game.trackVersion, stops: stopsNow, pieces: lap, mm: lapMm };
-      if (was.carId === carId && was.track !== game.trackVersion && was.stops === stopsNow && was.pieces.size > 0 && !legs.includes(null)) {
-        const changed = legs.flatMap((leg) => (leg ?? []).filter((run) => !was.pieces.has(run.pieceId)));
-        if (changed.length > 0) {
-          routeView.highlight(changed, now, !matchMedia("(prefers-reduced-motion: reduce)").matches);
-          lit = true;
-          if (lapMm < was.mm - 1 && toldShortcut !== game.trackVersion) {
-            toldShortcut = game.trackVersion;
-            hud.toast(`${line.name} line found a shortcut`);
-          }
-        }
-      }
-      if (wayChanged) {
-        if (!lit) routeView.flash(now);
-        wayNote = { carId, until: performance.now() + WAY_NOTE_MS };
-      }
-      const stopsKey = line.stops.map((st) => st.depotId).join(",");
-      if (ribbonFor.carId === carId && stopsKey.startsWith(ribbonFor.stops) && line.stops.length === ribbonFor.stops.split(",").filter(Boolean).length + 1) routeView.pop(line.stops.length - 1, now);
-      if (ribbonFor.carId !== carId || ribbonFor.next !== next) routeView.pulse(now);
-      ribbonFor = { carId, stops: stopsKey, next };
-      // Which stop the card names: one on another railway than the train's (no track joins it, whatever the switches:
-      // the user's 2026-11-26 map named Farm yard, beside the train, for Warehouse 2 on the main line next door, as the
-      // way on from a stop out of reach is out of reach too); else the next stop, where the train has no way to it;
-      // else the first, from the next on, whose stop before has a way into it.
-      const railway = game.economy.railwayOf(lead.pieceId);
-      const apart = (k: number) => pieces[k] !== -1 && !railwaysOf(game.economy, line.stops[k].depotId).has(railway);
-      const order = line.stops.map((_, i) => (next + i) % n);
-      const out = order.find((k) => unreachable(k) && apart(k)) ?? (unreachable(next) ? next : (order.find((k) => unreachable(k) && !unreachable((k - 1 + n) % n)) ?? order.find((k) => unreachable(k)) ?? -1));
-      if (out !== -1) {
-        const name = names.find((st) => st.depotId === line.stops[out].depotId)?.name ?? "a stop";
-        // (Track may lead there from the stop before, just not on from the way the train comes into it: it turns round
-        // only at the end of the track, so a way that needs it to reverse mid-line isn't one.)
-        const before = out === next ? [front] : stopCursors(game.layout, pieces[(out - 1 + n) % n]);
-        const turnOnly = !pinnedFor.has(out) && before.some((c) => legFromCursor(game.layout, c, pieces[out]) !== null);
-        cantReachText = apart(out)
-          ? `Can't reach ${name}: no track joins it to the track this train is on. ${APART_FIX}`
-          : pinnedFor.has(out)
-            ? `Can't reach ${name}: a pinned switch sends trains the other way. Hold its lever to unpin it`
-            : turnOnly
-              ? `Can't reach ${name} on the way the train comes: it only turns round at the end of the track`
-              : `Can't reach ${name}: no track leads there`;
-        // With the card open (not planning), the stop that can't be reached is shown, once: not left off screen or
-        // under the card.
-        const spot = pieceSpot(pieces[out]);
-        if (!planning && nudgedFor !== carId && spot) {
-          nudgedFor = carId;
-          requestAnimationFrame(() => showWithEngine(carId, [spot, spot.clone().setY(spot.y + 70)]));
-        }
-      }
-    }
-    if (!line || !r) ribbonFor = { carId, stops: "", next: -1 };
-    game.invalidate();
-  }
-
-  /**
-   * The open engine's line's way round as last drawn (its pieces and length, for the track and stops then): a track edit
-   * that changes it lights the new stretch, and one that shortens it says so, once an edit (`toldShortcut`).
-   */
-  let lapFor: { carId: number; track: number; stops: string; pieces: ReadonlySet<number>; mm: number } = { carId: -1, track: -1, stops: "", pieces: new Set(), mm: 0 };
-  let toldShortcut = -1;
-  /** The open engine's line's way as last drawn: its legs' pieces, and what they were drawn for (see `showRibbon`). */
-  let wayFor = { carId: -1, line: -1, stops: "", next: -1, track: -1, runs: "" };
-  /** "Goes another way now" on this engine's card until then (ms). */
-  let wayNote = { carId: -1, until: 0 };
-  const WAY_NOTE_MS = 6000;
-  /** What the ribbon last showed (to tell a stop just added, and a new next stop). */
-  let ribbonFor = { carId: -1, stops: "", next: -1 };
-  /** The engine whose card last nudged the view to show a stop it can't reach, or its way ahead (once per opening). */
-  let nudgedFor = -1;
-  /** How far on (mm) a way is followed to find where it runs out, for a stop it can't reach. */
-  const GAP_SEARCH = 3000;
-  const pathLengthOf = (pieceId: number): number => {
-    const p = game.layout.getPiece(pieceId);
-    return p ? pathLength(getPieceDef(p.type, p.flipped).paths[0].geom) : 0;
-  };
-  /** Discs: fanned out where they'd overlap, and the pulse and pop, each frame the card shows a route (cheap). */
-  let discsMoving = false;
-  function animateDiscs(): void {
-    if (!routeView || ribbonKey === "") return;
-    if (routeView.fan(game.camera, game.canvas.clientHeight)) game.invalidate();
-    const moving = routeView.animate(performance.now() / 1000);
-    if (moving || discsMoving) game.invalidate();
-    discsMoving = moving;
-  }
 
   // What the map shows (between the top bar and the tray, beside or above an open card or sheet): the game's glides
   // and a followed train centre their target there, not behind a card (QA: an engine glided to sat under the card
@@ -6487,7 +4355,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     setPlanning: (on, frame) => setPlanning(on, frame),
     closeMap: () => { if (mapCtrl.open) mapCtrl.close(false); },
     routeChanged: () => routeChanged(),
-    clearRouteShown: () => { routeShown = ""; },
+    clearRouteShown: () => routesCtrl.clearRouteShown(),
     scheduleSave: () => scheduleSave(),
     pieceSpot: (pieceId) => pieceSpot(pieceId),
     trainSpot: (carId) => trainSpot(carId),
@@ -6502,8 +4370,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     hud,
     progress: () => progress,
     townLife: () => townLife,
-    isPlanning: () => planning,
-    planningState: () => ({ engine: sheetEngine, line: sheetLine, fromLines: sheetFromLines }),
+    isPlanning: () => routesCtrl.planning,
+    planningState: () => ({ engine: routesCtrl.sheetEngine, line: routesCtrl.sheetLine, fromLines: routesCtrl.sheetFromLines }),
     setPlanning: (on, frame) => setPlanning(on, frame),
     openLineSheet: (lineId, opts) => openLineSheet(lineId, opts),
     resumeEnginePlanning: (engine) => {
@@ -6898,7 +4766,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (e.key === "Escape" && historySheet.now?.open) historySheet.now.close();
     // (A line sheet with no train's card under it: Esc closes it, as it closes a card. A train's planning ends as its
     // card closes.)
-    if (e.key === "Escape" && planning && sheetEngine === -1) setPlanning(false);
+    if (e.key === "Escape" && routesCtrl.planning && routesCtrl.sheetEngine === -1) setPlanning(false);
     if (e.key === "Escape" && linesCtrl.open) linesCtrl.close();
     if (e.key === " " && !title.shown && tag !== "BUTTON") {
       e.preventDefault();
@@ -7045,29 +4913,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
   }
 
-  // Keys for the route card on a desktop (audit F19): Enter for Done while planning; with a stop picked, Delete (or
-  // Backspace) takes it off and ← → move it. They press the card's own buttons (the same edits, one undo step each),
-  // and are the card's alone then (not the editor's Delete, nor the view's arrows).
-  window.addEventListener(
-    "keydown",
-    (e) => {
-      const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || e.ctrlKey || e.metaKey || e.altKey || interaction.openEngineCarId === -1 || hud.engineExtra.hidden) return;
-      const box = hud.engineExtra;
-      const press = (b: HTMLButtonElement | null | undefined) => {
-        if (!b || b.disabled) return false;
-        b.click();
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        return true;
-      };
-      if (e.key === "Enter" && planning && tag !== "BUTTON") press(box.querySelector<HTMLButtonElement>(".route-plan.on"));
-      else if ((e.key === "Delete" || e.key === "Backspace") && (stopPicked >= 0 || viaPicked)) press(box.querySelector<HTMLButtonElement>(".route-tools .route-remove"));
-      else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && stopPicked >= 0)
-        press([...box.querySelectorAll<HTMLButtonElement>(".route-tools .route-move")].find((b) => b.textContent === (e.key === "ArrowLeft" ? "←" : "→")));
-    },
-    { capture: true },
-  );
 
   const skipGlide = () => {
     if (game.director.busy) game.director.cancel();
@@ -7279,7 +5124,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   hud.setHistory(false, false);
   updateConnections(false);
 
-  (window as unknown as { woodrail: unknown }).woodrail = Object.assign(game, { airports, airships, harbours: harbourTrade, editor: () => editor, hud, interaction, title, mode: () => mode, progress: () => progress, journal, note, audio, learn: (id: string) => ((id = RENAMED[id] ?? id), progress.learned.add(id), learned(id)), showMe: () => showGoal(), goals: () => goals, stickers: () => stickers, tips: () => tips, situations: () => situations, trayThumbnailsSaved: () => trayThumbnailsSaved, routeShown: () => routeView?.shown ?? [], routeLanes: () => routeView?.laneLength ?? 0, linesShared: () => linesCtrl.sharedLength, lines: { sheetLine: () => sheetLine, sheetEngine: () => sheetEngine, open: (id: number) => openLineSheet(id) }, chainHints, mapSettled: () => mapCtrl.settled, slots });
+  (window as unknown as { woodrail: unknown }).woodrail = Object.assign(game, { airports, airships, harbours: harbourTrade, editor: () => editor, hud, interaction, title, mode: () => mode, progress: () => progress, journal, note, audio, learn: (id: string) => ((id = RENAMED[id] ?? id), progress.learned.add(id), learned(id)), showMe: () => showGoal(), goals: () => goals, stickers: () => stickers, tips: () => tips, situations: () => situations, trayThumbnailsSaved: () => trayThumbnailsSaved, routeShown: () => routesCtrl.routeViewShown, routeLanes: () => routesCtrl.routeViewLaneLength, linesShared: () => linesCtrl.sharedLength, lines: { sheetLine: () => routesCtrl.sheetLine, sheetEngine: () => routesCtrl.sheetEngine, open: (id: number) => openLineSheet(id) }, chainHints, mapSettled: () => mapCtrl.settled, slots });
   // (Its code is loaded the first time it's shown.)
   const statsCard = stats.available ? lazy(async () => new (await loadStatsCard()).StatsCard(hud.root, stats, (m) => hud.toast(m)), lazyFailed) : null;
   if (statsCard) hud.addStatsItem(() => statsCard.use((c) => c.show()));

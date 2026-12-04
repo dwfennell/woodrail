@@ -968,7 +968,7 @@ suite.add("open-end", async () => {
   await settle();
   const hits = await p.evaluate(([x, z]) => {
     const w = window.woodrail;
-    const R = w.interaction.raycaster.constructor;
+    const R = w.interaction.picker.raycaster.constructor;
     const V = w.camera.position.constructor;
     const ray = new R();
     const track = [];
