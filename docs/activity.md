@@ -13,14 +13,16 @@ It holds only totals: no device ids, no maps. Its numbers are files attached to 
 1. **itch.io** (it has no API for these): open https://itch.io/game/summary/5284263 signed in. The page's
    `R.GameEdit.Analytics({...})` script holds `views` and `plays` by day (the last 30 days); the totals and the
    referrer table are on the page. Write them to `activity-out/itch-daily.json` (`[{day, views, plays}]`),
-   `itch-totals.json` (`[{as_of, window, views, browser_plays, collections, ratings, comments, impressions_7d,
-   ctr_7d}]`) and `itch-referrers.json` (`[{referrer, source, visits}]`, `source` one of Facebook, itch search, itch
+   `itch-totals.json` (`[{as_of, window, views, browser_plays, downloads, collections, ratings, comments,
+   impressions_7d, ctr_7d}]`) and `itch-referrers.json` (`[{referrer, source, visits}]`, `source` one of Facebook, itch search, itch
    browse & tags, itch front page, or the site's name).
 2. **The rest**: `npm run activity`. It runs `scripts/activity.mjs` under `op run`, which takes the Cloudflare token
    and `ADMIN_KEY` from the Woodrail note in 1Password (`scripts/activity.env` holds only references) and never
    shows them. It reads Analytics Engine (90 days, our own `local` and `pages` play left out), the Worker's feedback and
    snapshot and crash lists, and GitHub, and writes `activity-out/daily.json`, `summary.json`, `goals.json`, `progress.json` (each sharing player's first and furthest goal, day by day),
-   `feedback.json`, `crashes.json` and `releases.json`.
+   `feedback.json`, `crashes.json` and `releases.json`; and for the page's Reach and Depth, `goals-daily.json` (goal ticks
+   by day), `weekly.json` (calendar weeks) and `compare.json` (the last 7 days to yesterday against the 7 before:
+   `scripts/activity-weeks.mjs`).
 3. **Upload**: each file to the dashboard as an asset, then point its dataset's `source.url` at the new upload and
    stamp `updated` (the dashboard type's instructions).
 
