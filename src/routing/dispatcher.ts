@@ -87,6 +87,13 @@ const TIMED_MARGIN_MM = Number(((globalThis as { process?: { env: Record<string,
 export const TIMED_CUT = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).TIMED_CUT === "1" };
 const TIMED_STOP_MM = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).TIMED_STOP_MM ?? 600);
 const TIMED_GAP_MM = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).TIMED_GAP_MM ?? 2000);
+/**
+ * `headOnAhead`'s "already on the other's way, not refused" only where the other has no road round where this one
+ * stands; with one (a loop's other road) they haven't met yet (fuzz seed 17: granted out of a passing loop onto the
+ * single line to a dead end the other was turning in, as it stood on the other's booked road through the loop). On
+ * (HEAD_PASS=0: off).
+ */
+export const HEAD_PASS = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HEAD_PASS !== "0" };
 /** `headOnAhead`: another's way runs on through the stop its hold ends at (NEXT_LEG=0: not). */
 export const NEXT_LEG = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).NEXT_LEG !== "0" };
 /** How long a train waits at a dead end of its own for another heading into the one it turns in (`deadEndBy`). */
@@ -417,6 +424,8 @@ export class Dispatcher {
   heldOrder = 0;
   /** A few decisions in words (for debugging a run). */
   readonly notes: string[] = [];
+  /** (Measuring: refusals `NEXT_LEG` alone made, debug only.) */
+  readonly nextLegNotes: Record<string, number>[] = [];
   /** Keep `notes` and `offNotes` (debugging a run: they cost a few strings a decision). */
   debug = false;
   offWay = 0;
@@ -2232,8 +2241,9 @@ export class Dispatcher {
       // granted into a single stretch toward a stop another was granted into, its next leg back through that stretch).)
       const oEnd = placed[m].at;
       const oWay = wayOf(o, o.at, NEXT_LEG.on && oEnd !== o.at && o.arrivals.includes(oEnd) ? 2 : 1);
-      // (This one already on its way: not refused here.)
-      if ([...here].some((p) => oWay.has(p))) continue;
+      // (This one already on its way: not refused here. Unless the other has a road round where it stands (a passing
+      // loop's other road: `HEAD_PASS`): they haven't met, and it waits there while the other passes.)
+      if ([...here].some((p) => oWay.has(p)) && !(HEAD_PASS.on && this.wayRound(o, o.at, here))) continue;
       // (Onto its way, the other way over a piece: its front onto it by another end than ours.)
       let against = false;
       for (const [p, en] of fresh) {
@@ -2254,6 +2264,15 @@ export class Dispatcher {
         if (TIMED.on && this.clearsFirst(t, o, myAhead, fresh, oWay)) {
           this.timedGo++;
           continue;
+        }
+        if (this.debug && NEXT_LEG.on && oEnd !== o.at && o.arrivals.includes(oEnd)) {
+          const one = wayOf(o, o.at, 1);
+          let a1 = false;
+          for (const [p, en] of fresh) if (one.has(p) && one.get(p) !== en) a1 = true;
+          if (!a1 && this.nextLegNotes.length < 2000) {
+            const seg = this.singleOf();
+            this.nextLegNotes.push({ s: Math.round(this.host.sim.ticks / 120), k: engine, o: o.key, toStop: t.arrivals.includes(to) ? 1 : 0, toSingle: t.pos[to].some((p) => seg.has(p)) ? 1 : 0, oStandSingle: o.pos[o.at].some((p) => seg.has(p)) ? 1 : 0, oEndSingle: stand.some((p) => seg.has(p)) ? 1 : 0, oMoving: o.at !== oEnd ? 1 : 0, path: path.length, oStandOnMine: o.pos[o.at].some((p) => myAhead.has(p)) ? 1 : 0, oEndOnMine: stand.some((p) => myAhead.has(p)) ? 1 : 0 });
+          }
         }
         return o.key;
       }
