@@ -4172,31 +4172,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       hud.toast(`Passes by ${placeName(game.world, st.depotId)} now, without stopping`, false, 2500);
     },
     wait: (k) => sheetEdit((l) => (l[k].waitFill = !l[k].waitFill)),
-    move: (k, to) => {
-      const line = game.economy.lines.get(sheetLine);
-      if (!line || to < 0 || to >= line.stops.length || to === k) return;
-      if (wouldRepeat(line.stops.map((st) => st.depotId), k, to)) return hud.toast("Not there: the same place twice in a row is one stop", false, 2500);
-      if (!dragHintSeen) {
-        dragHintSeen = true;
-        saveFlag(DRAG_HINT_KEY);
-      }
-      sheetEdit((l) => moveStop(l, k, to));
-      stopPicked = stopPicked === k ? to : stopPicked;
-      showSheet();
-    },
-    remove: (k) => {
-      sheetEdit((l) => {
-        // (Its via points stay on the way, now from the stop before.)
-        const via = l[k].via;
-        if (via && l.length > 1) {
-          const prev = l[(k - 1 + l.length) % l.length];
-          prev.via = [...(prev.via ?? []), ...via];
-        }
-        l.splice(k, 1);
-      });
-      stopPicked = -1;
-      showSheet();
-    },
+    move: (k, to) => moveSheetStop(k, to),
+    remove: (k) => removeSheetStop(k),
     viaStop: (k, i) => {
       const piece = game.economy.lines.get(sheetLine)?.stops[k]?.via?.[i];
       const depot = piece === undefined ? undefined : game.economy.depotAtPiece(piece);
@@ -4211,14 +4188,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       stopPicked = k + 1;
       showSheet();
     },
-    viaRemove: (k, i) => {
-      sheetEdit((l) => {
-        l[k].via!.splice(i, 1);
-        if (l[k].via!.length === 0) delete l[k].via;
-      });
-      viaPicked = null;
-      showSheet();
-    },
+    viaRemove: (k, i) => removeSheetVia(k, i),
     askVia: () => {
       viaAsked = !viaAsked;
       viaPicked = null;
@@ -4381,6 +4351,44 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     showSheet();
     showRoute();
     linesCtrl.linesChanged();
+  }
+
+  function moveSheetStop(k: number, to: number): void {
+    const line = game.economy.lines.get(sheetLine);
+    if (!line || to < 0 || to >= line.stops.length || to === k) return;
+    if (wouldRepeat(line.stops.map((st) => st.depotId), k, to)) return hud.toast("Not there: the same place twice in a row is one stop", false, 2500);
+    if (!dragHintSeen) {
+      dragHintSeen = true;
+      saveFlag(DRAG_HINT_KEY);
+    }
+    sheetEdit((l) => moveStop(l, k, to));
+    stopPicked = stopPicked === k ? to : stopPicked;
+    showSheet();
+  }
+  function removeSheetStop(k: number): void {
+    const line = game.economy.lines.get(sheetLine);
+    if (!line || k < 0 || k >= line.stops.length) return;
+    sheetEdit((l) => {
+      // (Its via points stay on the way, now from the stop before.)
+      const via = l[k].via;
+      if (via && l.length > 1) {
+        const prev = l[(k - 1 + l.length) % l.length];
+        prev.via = [...(prev.via ?? []), ...via];
+      }
+      l.splice(k, 1);
+    });
+    stopPicked = -1;
+    showSheet();
+  }
+  function removeSheetVia(k: number, i: number): void {
+    const line = game.economy.lines.get(sheetLine);
+    if (!line || !line.stops[k]?.via?.[i]) return;
+    sheetEdit((l) => {
+      l[k].via!.splice(i, 1);
+      if (l[k].via!.length === 0) delete l[k].via;
+    });
+    viaPicked = null;
+    showSheet();
   }
 
   /** A line's stops the other way round; on a ring its trains turned round too (see `reverseLine`), said in a toast. */
@@ -4892,8 +4900,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   /** The stop whose tools were last scrolled into view on the card ("engine:stop"; see `showRoute`). */
   /** The stop the open card's next mark was last drawn on (its engine): a mark that moves pops, so the player sees it go. */
   let nextDrawn = { carId: -1, next: -1 };
-  /** A stop's chip held (none since the card's line is read only; kept for the sheet's drag): the card holds still. */
-  let stopDragging = false;
   const DRAG_HINT_KEY = "woodrail.hint.stopDrag";
   let dragHintSeen = loadFlag(DRAG_HINT_KEY);
   function showRoute(): void {
@@ -4914,11 +4920,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // (The card closed: a stop or via picked is let go; it opens again on the route as a whole.)
       stopPicked = -1;
       viaPicked = null;
-      stopDragging = false;
       return;
     }
-    // (A chip held up: rebuilt when it's let go, not under the finger.)
-    if (stopDragging) return;
     // Planning, the sheet stands in for the card (hidden: `.planning .engine-card`).
     if (planning) {
       routeShown = "";
@@ -4930,7 +4933,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const r = game.economy.routeOf(carId);
     const riders = line ? trainsOn(game.economy, line.id).length : 0;
     const others = line ? "" : [...game.economy.lines.values()].map((l) => `${l.id}${l.colour}${l.name}`).join(",");
-    const key = `${carId}:${joinOpen === carId}:${game.trackVersion}:${game.layout.switchesVersion}:${stops.length}:${planning}:${stopPicked}:${stopHintSeen}:${storeHintSeen}:${game.economy.plansVersion}:${cantReachText}:${riders}:${others}:${line ? `${line.id}|${line.colour}|${line.name}|${r?.next}|${line.stops.map((st) => `${st.depotId}${st.action}${st.waitFill ? "w" : ""}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}:${viaPicked ? `${viaPicked.k}.${viaPicked.i}` : ""}:${viaAsked}:${wayNote.carId === carId && performance.now() < wayNote.until}:${engineCard.viewAddStop}`;
+    const key = `${carId}:${joinOpen === carId}:${game.trackVersion}:${game.layout.switchesVersion}:${stops.length}:${stopPicked}:${stopHintSeen}:${storeHintSeen}:${game.economy.plansVersion}:${cantReachText}:${riders}:${others}:${line ? `${line.id}|${line.colour}|${line.name}|${r?.next}|${line.stops.map((st) => `${st.depotId}${st.action}${st.waitFill ? "w" : ""}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}:${viaPicked ? `${viaPicked.k}.${viaPicked.i}` : ""}:${viaAsked}:${wayNote.carId === carId && performance.now() < wayNote.until}:${engineCard.viewAddStop}`;
     if (key === routeShown) return;
     routeShown = key;
     const box = hud.engineExtra;
@@ -4961,7 +4964,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       const swatch = document.createElement("i");
       swatch.className = "route-swatch";
       swatch.style.background = line.colour;
-      label.append(swatch, Object.assign(document.createElement("span"), { className: "route-line-text", textContent: planning ? `Editing ${line.name}` : line.name }));
+      label.append(swatch, Object.assign(document.createElement("span"), { className: "route-line-text", textContent: line.name }));
       // Its trains, where it has more than this one; the name opens the Lines list (a row there opens its sheet: rename,
       // recolour, Reverse, Copy).
       if (riders > 1) label.append(Object.assign(document.createElement("span"), { className: "route-riders", textContent: `· ${riders} trains` }));
@@ -4976,7 +4979,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // Lines this train could run (track leads to one of their stops from it), nearest first: offered behind one chip
     // (lines stand alone now, so there may be many: a row of them made the card taller than a small phone).
     const reach =
-      !line && !planning && game.economy.lines.size > 0
+      !line && game.economy.lines.size > 0
         ? (() => {
             const front = trainFront(carId);
             const out = [...game.economy.lines.values()].flatMap((l) => {
@@ -4991,14 +4994,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
             return out.sort((a, b) => a.best - b.best);
           })()
         : [];
-    if (!line && !planning && reach.length > 0) {
+    if (!line && reach.length > 0) {
       const run = button("Run a line…", "route-join-open", "Put this train on a line that already runs near it", () => {
         joinOpen = joinOpen === carId ? -1 : carId;
         showRoute();
       });
       run.setAttribute("aria-expanded", String(joinOpen === carId));
       head.append(run);
-    } else if (!line && !planning) {
+    } else if (!line) {
       const any = document.createElement("span");
       any.className = "route-none";
       any.textContent = "Goes anywhere, works at every stop";
@@ -5009,7 +5012,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // the row keeps its words, and they go under it.
     const tools = document.createElement("span");
     tools.className = "route-head-tools";
-    if (line && !planning)
+    if (line)
       tools.append(
         button("Leave line", "route-leave route-off", `Take this train off ${line.name}: it stops and is run by hand; the line stays`, () => {
           takeTrainOff(carId);
@@ -5023,7 +5026,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     head.append(tools);
     box.append(head);
     // "Run a line…" tapped: the lines it can reach, at most `JOIN_SHOWN`, nearest first; the rest in the Lines list.
-    if (!line && !planning && joinOpen === carId && reach.length > 0) {
+    if (!line && joinOpen === carId && reach.length > 0) {
       const join = document.createElement("div");
       join.className = "route-join";
       for (const { l } of reach.slice(0, JOIN_SHOWN)) {
@@ -5039,20 +5042,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       }
       if (reach.length > JOIN_SHOWN) join.append(button("All lines…", "route-join-all", "Every line, in the Lines list", () => linesCtrl.openLines()));
       box.append(join);
-    }
-    // Editing a line its other trains run too: it says so.
-    if (planning && riders > 1) {
-      const shared = document.createElement("div");
-      shared.className = "route-hint";
-      shared.textContent = `Changes the line for all ${riders} of its trains`;
-      box.append(shared);
-    }
-    // (Only before the first stop: then the stops say it, and the card stays a slim bar over the map.)
-    if (planning && !line) {
-      const hint = document.createElement("div");
-      hint.className = "route-hint";
-      hint.textContent = "Tap stations and depots on the map, in the order the train should visit them";
-      box.append(hint);
     }
     if (line) {
       // The line, read only (lines UI redesign, 2026-11-16: one editor, the sheet): its stops as numbered pegs on a
@@ -5317,23 +5306,26 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         hud.toast("Tap a place first, then the track to go by");
         return true;
       }
-      const last = stops.length - 1;
-      if (stops[last].via?.includes(pieceId)) {
-        const i = stops[last].via!.indexOf(pieceId);
-        viaPicked = viaPicked?.k === last && viaPicked.i === i ? null : { k: last, i };
+      // Attach to the armed + peg's leg or the expanded stop's outgoing leg if one is open; else the last stop.
+      const target = insertAt >= 0 ? (insertAt - 1 + stops.length) % stops.length : stopPicked >= 0 && stopPicked < stops.length ? stopPicked : stops.length - 1;
+      if (stops[target].via?.includes(pieceId)) {
+        const i = stops[target].via!.indexOf(pieceId);
+        viaPicked = viaPicked?.k === target && viaPicked.i === i ? null : { k: target, i };
         stopPicked = -1;
+        insertAt = -1;
         sheetTab = "stops";
         showSheet();
         return true;
       }
-      if ((stops[last].via?.length ?? 0) >= MAX_VIAS) {
+      if ((stops[target].via?.length ?? 0) >= MAX_VIAS) {
         hud.toast("That's plenty of via points for one stop");
         return true;
       }
-      sheetEdit((l) => (l[last].via = [...(l[last].via ?? []), pieceId]));
+      sheetEdit((l) => (l[target].via = [...(l[target].via ?? []), pieceId]));
       hud.toast("Passes by here: the train goes this way, without stopping");
       viaPicked = null;
       viaAsked = false;
+      insertAt = -1;
       stopPicked = -1;
       showSheet();
       requestAnimationFrame(() => frameSheet());
@@ -6400,26 +6392,34 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
   }
 
-  // Keys for the route card on a desktop (audit F19): Enter for Done while planning; with a stop picked, Delete (or
-  // Backspace) takes it off and ← → move it. They press the card's own buttons (the same edits, one undo step each),
-  // and are the card's alone then (not the editor's Delete, nor the view's arrows).
+  // Keys for the line sheet while planning on a desktop (audit F19): Enter for Done; with a stop or via picked,
+  // Delete/Backspace removes it and ←/↑ or →/↓ moves a stop (one undo step each). Taken before the editor's Delete
+  // and the view's arrow keys.
   window.addEventListener(
     "keydown",
     (e) => {
       const tag = (e.target as HTMLElement)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || e.ctrlKey || e.metaKey || e.altKey || interaction.openEngineCarId === -1 || hud.engineExtra.hidden) return;
-      const box = hud.engineExtra;
-      const press = (b: HTMLButtonElement | null | undefined) => {
-        if (!b || b.disabled) return false;
-        b.click();
+      if (!planning || tag === "INPUT" || tag === "TEXTAREA" || e.ctrlKey || e.metaKey || e.altKey) return;
+      const take = () => {
         e.preventDefault();
         e.stopImmediatePropagation();
-        return true;
       };
-      if (e.key === "Enter" && planning && tag !== "BUTTON") press(box.querySelector<HTMLButtonElement>(".route-plan.on"));
-      else if ((e.key === "Delete" || e.key === "Backspace") && (stopPicked >= 0 || viaPicked)) press(box.querySelector<HTMLButtonElement>(".route-tools .route-remove"));
-      else if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && stopPicked >= 0)
-        press([...box.querySelectorAll<HTMLButtonElement>(".route-tools .route-move")].find((b) => b.textContent === (e.key === "ArrowLeft" ? "←" : "→")));
+      if (e.key === "Enter" && tag !== "BUTTON") {
+        take();
+        donePlanning();
+      } else if (e.key === "Delete" || e.key === "Backspace") {
+        if (stopPicked >= 0) {
+          take();
+          removeSheetStop(stopPicked);
+        } else if (viaPicked) {
+          take();
+          removeSheetVia(viaPicked.k, viaPicked.i);
+        }
+      } else if ((e.key === "ArrowLeft" || e.key === "ArrowUp" || e.key === "ArrowRight" || e.key === "ArrowDown") && stopPicked >= 0) {
+        take();
+        const dir = e.key === "ArrowLeft" || e.key === "ArrowUp" ? -1 : 1;
+        moveSheetStop(stopPicked, stopPicked + dir);
+      }
     },
     { capture: true },
   );
