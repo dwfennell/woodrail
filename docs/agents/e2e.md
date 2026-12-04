@@ -46,7 +46,7 @@ the page (not in a full run: settling first moves the opening view, and the Sand
 piece only from the view map-taps left, so it now zooms in itself.)
 
 **click** (`scripts/e2e/click-place.mjs`): `desktop`, `model-train`, `tight-curves`, `feedback`, `fullscreen`,
-`game-engine`, `touch-tray`, `routes`. Each opens its own pages; one that throws fails `<group>: ran to the end` and the
+`game-engine`, `touch-tray`, `routes`, `plan-keys` (the line sheet's keys while planning, and where a via point goes). Each opens its own pages; one that throws fails `<group>: ran to the end` and the
 rest still run (before, one throw ended the run with no last line).
 
 **sites** (`tools/e2e/map-sites.mjs`, about 37 min): `ruins` (steps 1–12 on one page), then `sandbox` (13),
