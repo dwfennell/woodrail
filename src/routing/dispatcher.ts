@@ -2234,6 +2234,27 @@ export class Dispatcher {
       if (!here.has(fp) && !fresh.has(fp)) fresh.set(fp, t.frontEn[i]);
     }
     if (fresh.size === 0) return -1;
+    // (`HEAD_PASS`: where this one and every other train stands, but `ts[m]` and those going its way on it ahead of it
+    // (they clear its road: fuzz seed 17): a road round them all. A train facing it on the other road of the loop
+    // stays (line1+siding-spare 3×one same: both loop roads filled).)
+    const standing = (m: number, oWay: ReadonlyMap<number, number>): Set<number> => {
+      const out = new Set(here);
+      for (let x = 0; x < ts.length; x++) {
+        const tx = ts[x];
+        if (x === m || tx.key === engine || tx.fixed) {
+          if (x !== m && tx.key !== engine) for (const p of tx.pos[tx.at]) out.add(p);
+          continue;
+        }
+        const own = new Set(tx.pos[tx.at]);
+        let ahead = false;
+        for (const [p, en] of wayOf(tx, tx.at)) if (!own.has(p) && oWay.get(p) === en) {
+          ahead = true;
+          break;
+        }
+        if (!ahead) for (const p of own) out.add(p);
+      }
+      return out;
+    };
     for (let m = 0; m < ts.length; m++) {
       const o = ts[m];
       if (o.key === engine || o.fixed) continue;
@@ -2243,7 +2264,7 @@ export class Dispatcher {
       const oWay = wayOf(o, o.at, NEXT_LEG.on && oEnd !== o.at && o.arrivals.includes(oEnd) ? 2 : 1);
       // (This one already on its way: not refused here. Unless the other has a road round where it stands (a passing
       // loop's other road: `HEAD_PASS`): they haven't met, and it waits there while the other passes.)
-      if ([...here].some((p) => oWay.has(p)) && !(HEAD_PASS.on && this.wayRound(o, o.at, here))) continue;
+      if ([...here].some((p) => oWay.has(p)) && !(HEAD_PASS.on && this.wayRound(o, o.at, standing(m, oWay)))) continue;
       // (Onto its way, the other way over a piece: its front onto it by another end than ours.)
       let against = false;
       for (const [p, en] of fresh) {
