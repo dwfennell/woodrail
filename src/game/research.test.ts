@@ -17,9 +17,9 @@ describe("research costs", () => {
     // The passenger line: light on planks, and from tier 2 mostly coins (P5).
     expect(costOf("halts")).toEqual({ goods: { planks: 6 } });
     expect(costOf("express")).toEqual({ goods: { planks: 10 }, coins: 240 });
-    expect(costOf("routes")).toEqual({ goods: { planks: 4 }, coins: 60 });
-    expect(costOf("mills")).toEqual({ goods: { planks: 6, grain: 6 }, coins: 40 });
-    expect(costOf("goods-engine")).toEqual({ goods: { planks: 6, flour: 6 }, coins: 80 });
+    expect(costOf("routes")).toEqual({ goods: { planks: 4 }, coins: 30 });
+    expect(costOf("mills")).toEqual({ goods: { planks: 6, grain: 6 }, coins: 20 });
+    expect(costOf("goods-engine")).toEqual({ goods: { planks: 6, flour: 6 }, coins: 40 });
     // (Tier 3: twice its row's 240, `TIER3_COINS`.)
     expect(costOf("electricity")).toEqual({ goods: { iron: 10, coal: 10 }, coins: 480 });
     // Every blueprint has goods to research it with.
@@ -296,17 +296,17 @@ describe("the research queue (#14)", () => {
   it("when one finishes the next starts by itself, paying its coins as it starts; then the one after moves up", () => {
     const p = player(0);
     toggleQueue(p, "bridges");
-    toggleQueue(p, "routes"); // 60 coins
+    toggleQueue(p, "routes"); // 30 coins
     toggleQueue(p, "tank");
     deliver(p, "planks", 10);
     // Learned with the coins short: Routes waits up next, the Tank engine behind it (the queue keeps its order).
     expect(tick(p, 20)).toBe("bridges");
     expect([p.research.current, p.research.next, p.research.later]).toEqual([null, "routes", ["tank"]]);
-    expect(coinsShort(p)).toBe(60);
+    expect(coinsShort(p)).toBe(30);
     tick(p, 1);
     expect(p.research.current).toBeNull();
     // The coins come in: it starts on the next tick, paid, and the Tank engine moves up.
-    p.coins = 70;
+    p.coins = 40;
     tick(p, 1);
     expect([p.research.current, p.research.next, p.research.later, p.coins]).toEqual(["routes", "tank", [], 10]);
     // Finished: the Tank engine starts (free of coins).
@@ -427,9 +427,9 @@ describe("chains in the queue: what a research needs queued ahead of it", () => 
     expect(chainBlock(p, "mills")).toBeNull();
     p.learned.add("farming");
     // Room: four waiting leaves one place, Engine shed's chain takes three.
-    // The carpenter's bench needs 50 planks delivered: the Scenery kit after it is held back by it.
-    expect(chainBlock(p, "scenery")).toEqual({ stuck: "carpentry" });
-    expect(toggleQueue(p, "scenery")).toBeNull();
+    // College needs 10 blueprints learned: the Reading room after it is held back by it.
+    expect(chainBlock(p, "reading-room")).toEqual({ stuck: "college" });
+    expect(toggleQueue(p, "reading-room")).toBeNull();
     // Room: four waiting leaves one place; Engine shed's chain (after Switches, queued) takes two.
     for (const id of ["bridges", "tank", "mills", "routes"]) toggleQueue(p, id);
     expect(line(p)).toEqual(["bridges", "tank", "mills", "switches", "routes"]);

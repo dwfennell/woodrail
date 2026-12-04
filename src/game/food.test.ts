@@ -22,11 +22,13 @@ describe("the dairy chain and the orchard (tech-tree I3, I4)", () => {
     expect(row("orchard").needs).toEqual(["farming"]);
     expect(row("bakery").needs).toEqual(["mills", "dairy"]);
     // Nothing new takes planks before the first City (spec §3): the dairy and the orchard need a city; the bakery
-    // follows the dairy. No study asks for milk, bread or fruit: the balance player researches toward goods a study
-    // asks for that nothing makes (`towardChains`), so one would send it down the dairy chain and move the bands.
+    // follows the dairy. No study asks for milk or fruit, and bread only the Funfair, a tier-3 card after the Bakery
+    // (tech tree audit 2026-12-04): the balance player researches toward goods a study asks for that nothing makes
+    // (`towardChains`), so an early one would send it down the dairy chain and move the bands.
     for (const id of ["dairy", "orchard"]) expect(row(id).requires).toContainEqual({ kind: "level", level: 3 });
     expect(row("bakery").research).toEqual({ goods: { planks: 12 }, coins: 120 });
-    for (const b of BLUEPRINTS) for (const k of ["milk", "bread", "fruit"]) expect(b.research.goods[k], `${b.id} ${k}`).toBeUndefined();
+    for (const b of BLUEPRINTS) for (const k of ["milk", "bread", "fruit"]) if (b.id !== "funfair") expect(b.research.goods[k], `${b.id} ${k}`).toBeUndefined();
+    expect(row("funfair").research.goods).toEqual({ planks: 4, bread: 10 });
     // The creamery is built (the next nodes: next-nodes.test.ts), and the tank wagons for oil and water (tank-crane.test.ts).
     expect(row("creamery")).toBeDefined();
     expect(row("tankers")).toBeDefined();

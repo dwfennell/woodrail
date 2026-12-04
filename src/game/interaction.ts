@@ -97,8 +97,8 @@ export class Interaction {
   /** A switch was thrown, or pinned or unpinned (it's saved; nothing else changed). */
   onSwitched: (() => void) | null = null;
   /**
-   * May a tap on a road turn a turntable's deck to it (Turntable controls, `deckRoadAt`)? Game mode: once learned;
-   * Sandbox: always. Null: never (a tap on the deck steps it round, as before).
+   * May a tap on a road turn a turntable's deck to it (Turntable controls, `deckRoadAt`)? Game mode: once Turntable and
+   * roundhouse is learned; Sandbox: always. Null: never (a tap on the deck steps it round, as before).
    */
   deckRoads: (() => boolean) | null = null;
   /** A switch's points were thrown by hand (its lever swings over: the clunk). */

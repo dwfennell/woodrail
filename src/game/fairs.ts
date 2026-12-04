@@ -39,11 +39,11 @@ export const fairCoins = (level: number): number => FAIR_COINS[Math.max(0, Math.
 /** Is there a fair in town `townId` now? */
 export const fairOn = (world: Pick<World, "economy">, townId: number): boolean => (world.economy.fairs.get(townId)?.left ?? 0) > 0;
 
-/** The smile a fair leaves its town for its year (0 or 1): `smilesOf` adds it, within `MAX_SMILES`. */
+/** The smile a fair leaves its town for its year (0 or 1): `smilesOf` adds it, within the town's `smileCap`. */
 export const fairSmile = (world: Pick<World, "economy">, townId: number): number => ((world.economy.fairs.get(townId)?.year ?? 0) > 0 ? 1 : 0);
 
-/** A town's smiles with its fair's: `placed` (its places' own) and the fair's, at most `MAX_SMILES`. */
-export const withFairSmile = (world: Pick<World, "economy">, townId: number, placed: number): number => Math.min(MAX_SMILES, placed + fairSmile(world, townId));
+/** A town's smiles with its fair's: `placed` (its places' own) and the fair's, at most `cap` (the town's `smileCap`). */
+export const withFairSmile = (world: Pick<World, "economy">, townId: number, placed: number, cap = MAX_SMILES): number => Math.min(cap, placed + fairSmile(world, townId));
 
 /** A rider getting off at `to`: the fare's factor (a town at its fair pays double). */
 export function fairFare(world: Pick<World, "economy">, to: Pick<DepotState, "role" | "townId">): number {

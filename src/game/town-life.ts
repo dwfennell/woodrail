@@ -14,7 +14,7 @@ import type { PropStore } from "../props/store";
 import { buildOnLots, changedBuildings, laysStreets, lotPoint, nextLots, type Lot } from "./town-growth";
 import { dueLandmarks } from "./landmarks";
 import { hasPostOffice, mailEveryAt, POST_TECH, SANDBOX_MAIL_LEVEL } from "./post";
-import { MAX_SMILES, placeOf, planDone, planLacks, townPlaces, townSmiles, type Place } from "./places";
+import { placeOf, smileCap, planDone, planLacks, townPlaces, townSmiles, type Place } from "./places";
 import { withFairSmile } from "./fairs";
 import { visitSmile } from "./royal";
 import { grandLacks, growthCut, stageLacks } from "./grand";
@@ -70,7 +70,9 @@ export function smilesOf(world: World, townId: number): number {
   const town = world.landscape?.towns.find((t) => t.id === townId);
   // (And a fair's smile for its year: game/fairs.ts.)
   // (And a royal visit's, for its month: game/royal.ts.)
-  return town ? Math.min(MAX_SMILES, withFairSmile(world, townId, townSmiles(town)) + visitSmile(world, townId)) : 0;
+  if (!town) return 0;
+  const cap = smileCap(town);
+  return Math.min(cap, withFairSmile(world, townId, townSmiles(town), cap) + visitSmile(world, townId));
 }
 
 /** Where a town stands now: what counts toward its growth, less what its places cut (`townStatus`). */

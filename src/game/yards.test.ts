@@ -41,7 +41,7 @@ describe("yards", () => {
     expect(siteWhy(w.landscape, "kit-shipyard", { x: 0, z: -2000, heading: 0 })).toMatch(/sea/);
   });
 
-  it("build a tug and barge from planks and iron trains bring: half built, then launched as a boat at the yard", () => {
+  it("build a tug and barge from planks trains bring (no iron: barges open long before a foundry): half built, then launched as a boat at the yard", () => {
     const w = buildStarterWorld();
     const yard = boatyardOn(w);
     const fleet = new Fleet(() => w);
@@ -49,14 +49,15 @@ describe("yards", () => {
     expect(order(w, yard, "tug")).toBe(true);
     expect(whyNotOrder(w, yard, "tug")).toMatch(/building already/);
     // Half the goods: half built, nothing launched.
-    bring(yard, { planks: 10, iron: 2 });
+    expect(YARD_COSTS.tug).toEqual({ planks: 24 });
+    bring(yard, { planks: 12 });
     expect(tickYards(w, fleet)).toEqual([]);
     const o = w.economy.yardOrders.get(yard.id)!;
     expect(progressOf(o)).toBeCloseTo(0.5, 5);
-    expect(stillNeeds(o)).toEqual({ planks: 10, iron: 2 });
+    expect(stillNeeds(o)).toEqual({ planks: 12 });
     expect(yard.piles[CARGO.planks.index]).toBe(0);
     // The rest: launched, a boat of one barge waiting at the yard.
-    bring(yard, { planks: 12, iron: 4 });
+    bring(yard, { planks: 14 });
     const [e] = tickYards(w, fleet);
     expect(e).toMatchObject({ kind: "launched", depotId: yard.id, build: "tug" });
     const boat = w.economy.boats.get(e.boatId!)!;

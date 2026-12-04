@@ -357,7 +357,7 @@ await shot("09-card-locked");
 const soonOnBoard = await p.evaluate(() => document.querySelectorAll(".board-panel .bp-node.soon, .board-panel .bp-tag.soon, .board-panel .bp-key.soon").length);
 check("learned: Learned, no button", states.learned?.state === "learned" && states.learned.buttons.length === 0, JSON.stringify(states.learned));
 check("researching: live progress, no button", states.researching?.state === "researching" && /\uE000 1\/10/.test(states.researching.foot) && states.researching.buttons.length === 0, JSON.stringify(states.researching));
-check("next: after Bridges, its coins chip short, Remove and Research now", states.next?.state === "next" && /Next up, after Bridges · 60🪙 short/.test(states.next.foot) && /🪙 60/.test(states.next.foot) && states.next.buttons.map((x) => x.text).join("|") === "✕ Remove|Research now", JSON.stringify(states.next));
+check("next: after Bridges, its coins chip short, Remove and Research now", states.next?.state === "next" && /Next up, after Bridges · 30🪙 short/.test(states.next.foot) && /🪙 30/.test(states.next.foot) && states.next.buttons.map((x) => x.text).join("|") === "✕ Remove|Research now", JSON.stringify(states.next));
 check("ready: chips, study time, one 44 px button", states.ready?.state === "ready" && /\uE000 0\/6/.test(states.ready.foot) && states.ready.buttons.length === 1 && states.ready.buttons[0].h >= 44, JSON.stringify(states.ready));
 check("locked: what it waits for", states.locked?.state === "locked" && states.locked.buttons.length === 0, JSON.stringify(states.locked));
 check("no coming-soon cards on the board", soonOnBoard === 0, String(soonOnBoard));
@@ -441,7 +441,7 @@ const chipsInWords = (w) => !!w && w.chips.length > 0 && w.chips.every((c) => {
   const m = c.text.match(/^(\S+) (?:\d+\/)?(\d+)$/);
   return m && w.cost.includes(`${m[2]} ${m[1]} `) && c.title.length > 0;
 });
-check("tap Signals and routes: it says what it unlocks, and its full cost (goods and coins) in words", /^Unlocks: Signal, .*Routes on the engine card/.test(routesWords?.unlocks ?? "") && /^Costs: \d+ \uE000 planks, 60 🪙 coins$/.test(routesWords?.cost ?? "") && chipsInWords(routesWords), JSON.stringify(routesWords));
+check("tap Signals and routes: it says what it unlocks, and its full cost (goods and coins) in words", /^Unlocks: Signal, .*Routes on the engine card/.test(routesWords?.unlocks ?? "") && /^Costs: \d+ \uE000 planks, 30 🪙 coins$/.test(routesWords?.cost ?? "") && chipsInWords(routesWords), JSON.stringify(routesWords));
 check("tap Bridges (under way): unlocks named, every good it needs in the cost line", /^Unlocks: \S/.test(bridgesWords?.unlocks ?? "") && /^Costs: 10 \uE000 planks/.test(bridgesWords?.cost ?? "") && chipsInWords(bridgesWords), JSON.stringify(bridgesWords));
 check("a learned card names what it unlocked, and no cost", /^Unlocks: Switch, Y switch/.test(learnedWords?.unlocks ?? "") && learnedWords.cost === undefined, JSON.stringify(learnedWords));
 check("the tag's tooltip says the same (hover on desktop)", routesWords?.title === `Signals and routes. Unlocks: ${routesWords?.unlocks?.replace(/^Unlocks: /, "")}. ${routesWords?.cost}`, String(routesWords?.title));
@@ -497,7 +497,7 @@ await p.evaluate(() => {
   w.hud.setCoins(10);
 });
 await p.waitForTimeout(700);
-check("nothing under way, Signals and routes waiting for coins: the pill shows them", (await pill()) === "📘 Signals and routes 🪙10/60", String(await pill()));
+check("nothing under way, Signals and routes waiting for coins: the pill shows them", (await pill()) === "📘 Signals and routes 🪙10/30", String(await pill()));
 await board(true);
 await select("Junctions and loops");
 await board(false);
@@ -798,7 +798,8 @@ await p.waitForTimeout(400);
 await board(false);
 // Creamery (shown: Dairy farm is learned) by taps, Research now, its goods brought: learned. Only then is the Cold van
 // shown by name (a "?" while what it needs isn't learned), and it's researched the same way.
-const researchByTaps = async (name, id, planks = 12) => {
+/** Research a card by taps, then bring its goods (a bag, or that many planks). */
+const researchByTaps = async (name, id, goods = 12) => {
   await board(true);
   await select(name);
   const first = await ticket();
@@ -806,7 +807,7 @@ const researchByTaps = async (name, id, planks = 12) => {
   if ((await queued())[0] !== id) await tap(".board-sheet button[data-act=now]", "Research now");
   const under = (await queued())[0];
   await board(false);
-  await deliverGoods({ planks });
+  await deliverGoods(typeof goods === "number" ? { planks: goods } : goods);
   await p.waitForFunction((id) => window.woodrail.progress().learned.has(id), id, { timeout: 150000 }).catch(() => null);
   return { first, under };
 };
@@ -823,14 +824,15 @@ const payoff = await p.evaluate(() => {
 check("…Creamery and then Cold van researched and learned (the creamery and the cold van unlocked)", payoff.creamery && payoff.reefer, JSON.stringify([payoff, await queued()]));
 
 // 12. Tech tree 3, and research studied only at a College or a University. Setup shortcut (not under test): what the
-// nodes need learned (the foundry's chain, the College blueprint, harbours), 20 iron delivered (the car factory's), coins
-// to start them, and the school's town grown by its deliveries set as trains would bring them (as e2e:school-growth
-// does). Beside a village the school is a schoolhouse: the Car carrier is locked, saying it needs a College and what to
-// do. Grown to a city it's a College in a city: the Car carrier opens, and is researched there; the Car factory then
-// waits for a University. The University researched by taps: the College is a University, the Car factory opens, every
-// hard lesson needs a third fewer goods (Fishing boats' 8 planks: 6), and the board shows every blueprint. Then the Car
-// factory and Fishing boats researched by taps and deliveries; the car carrier on the Wagons shelf and the car factory
-// unlocked on the Mines & works shelf.
+// nodes need learned (the foundry's chain, the College and Carpenter's bench blueprints, harbours), 20 iron delivered
+// (the car factory's), coins to start them, and the school's town grown by its deliveries set as trains would bring
+// them (as e2e:school-growth does). Beside a village the school is a schoolhouse: Dock sheds is locked, saying it needs
+// a College and what to do. Grown to a city it's a College in a city: Dock sheds opens, and is researched there; the
+// Car factory waits for a University. The University researched by taps (its planks and furniture brought): the
+// College is a University, the Car factory opens, every hard lesson needs a third fewer goods (Fishing boats' 8
+// planks: 6), and the board shows every blueprint. Then the Car factory (its planks and iron), its wagon the Car
+// carrier (tier 2 since the tech tree audit of 2026-12-04: after the factory, not before) and Fishing boats researched
+// by taps and deliveries; the car carrier on the Wagons shelf and the car factory unlocked on the Mines & works shelf.
 const growSchoolTown = (planks, flour) =>
   p.evaluate(
     ([planks, flour]) => {
@@ -844,7 +846,7 @@ const growSchoolTown = (planks, flour) =>
   );
 await p.evaluate(() => {
   const w = window.woodrail;
-  for (const id of ["tank", "goods-engine", "quarries", "mines", "foundry", "routes", "warehouses", "college", "harbours", "passengers", "halts"]) w.learn(id);
+  for (const id of ["tank", "goods-engine", "quarries", "mines", "foundry", "routes", "warehouses", "college", "carpentry", "harbours", "passengers", "halts"]) w.learn(id);
   const pr = w.progress();
   pr.counts.set("delivered:iron", 20);
   pr.coins = 3000;
@@ -868,9 +870,9 @@ const openOn = async (name) => {
   }
   return false;
 };
-await openOn("Car carrier");
+await openOn("Dock sheds");
 t = await ticket();
-check("beside a village, the Car carrier is locked: it needs a College in a city, and says to grow the town", t?.state === "locked" && /a College in a city: grow \w+ into a city/.test(t.foot) && t.buttons.length === 0, JSON.stringify(t));
+check("beside a village, Dock sheds is locked: it needs a College in a city, and says to grow the town", t?.state === "locked" && /a College in a city: grow \w+ into a city/.test(t.foot) && t.buttons.length === 0, JSON.stringify(t));
 // …and in the web its tag says so in place of its price, inside its node.
 const nodeTagOf = (name) =>
   p.evaluate((name) => {
@@ -881,7 +883,7 @@ const nodeTagOf = (name) =>
     const b = tag.getBoundingClientRect();
     return { text: tag.textContent, school: tag.classList.contains("school"), inside: b.left >= a.left - 0.5 && b.right <= a.right + 0.5 };
   }, name);
-const carTag = await nodeTagOf("Car carrier");
+const carTag = await nodeTagOf("Dock sheds");
 check("…its node's tag says 🎓 College in place of its price, inside the node", carTag?.school && carTag.text === "🎓 College" && carTag.inside, JSON.stringify(carTag));
 await shot("21-gated-needs-a-college");
 await board(false);
@@ -892,15 +894,15 @@ const college = await p
 await p.waitForTimeout(1200);
 await p.evaluate(() => document.querySelector(".growth-sheet .close")?.click());
 check("grown to a city, the school is a College (and has its library wing)", college);
-await openOn("Car carrier");
+await openOn("Dock sheds");
 t = await ticket();
-check("…and the Car carrier opens there", t?.state === "ready" && t.buttons.length === 1, JSON.stringify(t));
+check("…and Dock sheds opens there", t?.state === "ready" && t.buttons.length === 1, JSON.stringify(t));
 const planksOf = (t) => Number(/\uE000\s*0\/(\d+)/.exec(t?.foot ?? "")?.[1] ?? NaN);
 await select("Fishing boats");
 const fishPlanksBefore = planksOf(await ticket());
 await board(false);
-const carrier = await researchByTaps("Car carrier", "car-carrier");
-check("Car carrier: researched at the College by taps and learned", carrier.first?.name === "Car carrier" && (await p.evaluate(() => window.woodrail.progress().learned.has("car-carrier"))), JSON.stringify(carrier));
+const sheds = await researchByTaps("Dock sheds", "dock-sheds");
+check("Dock sheds: researched at the College by taps and learned", sheds.first?.name === "Dock sheds" && (await p.evaluate(() => window.woodrail.progress().learned.has("dock-sheds"))), JSON.stringify(sheds));
 await board(true);
 await select("Car factory");
 t = await ticket();
@@ -914,7 +916,7 @@ const hintsBefore = await hints();
 await board(false);
 const learnedCount = await p.evaluate(() => window.woodrail.progress().learned.size);
 check("setup: 20 or more blueprints learned (the University asks for 20)", learnedCount >= 20, String(learnedCount));
-const uni = await researchByTaps("University", "university", 14);
+const uni = await researchByTaps("University", "university", { planks: 8, furniture: 10 });
 check("University: a tap and Research now start it, and it's learned", uni.first?.name === "University" && uni.under === "university" && (await p.evaluate(() => window.woodrail.progress().learned.has("university"))), JSON.stringify(uni));
 await p.waitForFunction(() => window.woodrail.progress().landmarks.has("university-school"), null, { timeout: 30000 }).catch(() => {});
 await board(true);
@@ -931,8 +933,10 @@ const hintsAfter = await hints();
 check("…and the board shows every blueprint: more on it, no \"?\" left", hintsAfter.nodes > hintsBefore.nodes && hintsAfter.hints === 0, `${JSON.stringify(hintsBefore)} → ${JSON.stringify(hintsAfter)}`);
 await shot("21c-tech-tree-3-board");
 await board(false);
-const factory = await researchByTaps("Car factory", "car-factory");
-check("Car factory: researched by taps and learned (at the University)", factory.first?.name === "Car factory" && (await p.evaluate(() => window.woodrail.progress().learned.has("car-factory"))), JSON.stringify(factory));
+const factory = await researchByTaps("Car factory", "car-factory", { planks: 4, iron: 8 });
+check("Car factory: researched by taps and learned (at the University, its planks and iron brought)", factory.first?.name === "Car factory" && (await p.evaluate(() => window.woodrail.progress().learned.has("car-factory"))), JSON.stringify(factory));
+const carrier = await researchByTaps("Car carrier", "car-carrier", { planks: 4 });
+check("…then its wagon, the Car carrier: researched by taps and learned", carrier.first?.name === "Car carrier" && (await p.evaluate(() => window.woodrail.progress().learned.has("car-carrier"))), JSON.stringify(carrier));
 const fish = await researchByTaps("Fishing boats", "fishing");
 check("Fishing boats: researched by taps and learned", fish.first?.name === "Fishing boats" && (await p.evaluate(() => window.woodrail.progress().learned.has("fishing"))), JSON.stringify(fish));
 // The payoff on the tray: the car carrier on the Trains tab's Wagons shelf, the car factory not locked.

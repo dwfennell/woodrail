@@ -109,7 +109,7 @@ export function bringOut(world: World, p: Progress): number {
   return engine;
 }
 
-/** A royal visit's smile in town `townId` now (0 or 1): `smilesOf` adds it, within `MAX_SMILES`. */
+/** A royal visit's smile in town `townId` now (0 or 1): `smilesOf` adds it, within the town's `smileCap`. */
 export const visitSmile = (world: Pick<World, "economy">, townId: number): number => ((world.economy?.royalVisits.get(townId)?.left ?? 0) > 0 ? 1 : 0);
 
 /**
