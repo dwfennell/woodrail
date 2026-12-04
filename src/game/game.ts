@@ -1278,7 +1278,10 @@ export class Game {
    * around and its props' models on a slow machine: e2e:saves' idle check saw 1 or 2.)
    */
   settled(ticks = 5): Promise<void> {
-    return new Promise((done) => this.settling.push({ ticks, still: 0, done }));
+    // (Counted from the next animation frame: a camera move already asked for on one, as a line's sheet framing its
+    // stops after a tap, starts first. Counted at once, a loaded machine's late frame started that glide after the wait
+    // was over, and it took the view back from where a test had just moved it: e2e:wonders and e2e:grand on CI.)
+    return new Promise((done) => requestAnimationFrame(() => this.settling.push({ ticks, still: 0, done })));
   }
 
   /** When a frame was last drawn (`performance.now()`), for `settled`. */
@@ -1293,7 +1296,8 @@ export class Game {
     const now = performance.now();
     if (drew) this.lastDrewAt = now;
     // (Work still to land (carving, the land around, models): looked at only while someone waits: idle, nothing.)
-    const coming = this.settling.length > 0 && (piecesWanted() || this.aroundPreparing || this.propLibrary.loading > 0);
+    // (A camera glide still running is motion to come too: a slow machine's frames can be farther apart than the quiet.)
+    const coming = this.settling.length > 0 && (piecesWanted() || this.aroundPreparing || this.propLibrary.loading > 0 || this.director.busy);
     const quiet = !drew && !coming && now - this.lastDrewAt >= SETTLE_QUIET_MS;
     this.settling = this.settling.filter((w) => {
       w.still = drew || coming ? 0 : w.still + 1;

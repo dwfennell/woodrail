@@ -1230,6 +1230,9 @@ if (placed) {
   const sheet = await p.waitForFunction(() => !!document.querySelector(".line-sheet:not([hidden])"), null, { timeout: 15000 }).then(() => true, () => false);
   check("9. …☰ Lines, + New line: the line sheet open", linesOpened && sheet, JSON.stringify({ linesOpened, sheet }));
   const tapGround = async (v, dist = 1300) => {
+    // (The sheet's own framing of the last stop tapped first: it's asked for on a frame, and a loaded machine's late
+    // frame glided the view off a place moved to after it, so the tap missed: CI.)
+    await settle();
     await p.evaluate(({ v, dist }) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), dist, { duration: 0.1, phi: 0.8, inRoom: true }), { v, dist });
     await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
     await settle();
@@ -1357,6 +1360,9 @@ check("9. Grand Central: earned", (await p.evaluate(async () => (await import("/
       const spot = await p.evaluate((id) => window.woodrail.depotView.placeSpots().find((x) => x.depotId === id), k.depot);
       const pose = await p.evaluate((id) => window.woodrail.layout.getPiece(id).pose, k.piece);
       const v = spot ?? pose;
+      // (The sheet's own framing of the last stop tapped first: it's asked for on a frame, and a loaded machine's late
+      // frame glided the view off a place moved to after it, so the tap missed: CI.)
+      await settle();
       await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), 1300, { duration: 0.1, phi: 0.8, inRoom: true }), v);
       await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
       await settle();
