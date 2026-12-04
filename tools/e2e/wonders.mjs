@@ -633,18 +633,21 @@ if (!night.error) {
   check("8. the engine tapped, Go: it sets off", going8, JSON.stringify(await p.evaluate(() => ({ card: window.woodrail.hud.engineCardOpen, trains: window.woodrail.sim.trainIds().length }))));
   await p.keyboard.press("Escape");
   // Watched from now on, every 50 ms: the day runs on the test clock (scripts/e2e/lib/fast.mjs), over in about a second,
-  // so a look after the stage is seen done can miss it. The fireworks seen, and the frames drawn while they were up.
+  // so a look after the stage is seen done can miss it. The fireworks seen, and the frames drawn while they were up:
+  // counted at each draw (the frame's post.render), not between two samples. A slow software frame (CI) can take longer
+  // than the show, so samples could see it up once with no frame between them.
   await p.evaluate(() => {
     const w = window.woodrail;
-    const seen = (window.__day = { fireworks: false, frames: 0, last: -1 });
-    const id = setInterval(() => {
-      const up = !!w.scene.getObjectByName("fireworks");
-      if (up) {
-        if (seen.last >= 0) seen.frames += w.framesDrawn - seen.last;
+    const seen = (window.__day = { fireworks: false, frames: 0 });
+    const render = w.post.render;
+    w.post.render = function (...a) {
+      if (w.scene.getObjectByName("fireworks")) {
         seen.fireworks = true;
-        seen.last = w.framesDrawn;
-      } else if (seen.fireworks) clearInterval(id);
-    }, 50);
+        seen.frames++;
+      }
+      return render.apply(this, a);
+    };
+    window.__dayStop = () => (w.post.render = render);
   });
   const done = () => p.waitForFunction(() => (window.woodrail.landscape.secrets.find((x) => x.kind === "summit").stage ?? 0) >= 4, null, { timeout: 240000, polling: 200 }).then(() => true, () => false);
   let built = await done();
@@ -656,6 +659,7 @@ if (!night.error) {
   const playing = await p.evaluate(async () => {
     const w = window.woodrail;
     await new Promise((r) => setTimeout(r, 1500));
+    window.__dayStop();
     return { fireworks: window.__day.fireworks, frames: window.__day.frames, day: !!w.landscape.secrets.find((x) => x.kind === "summit").day };
   });
   const m = await said();

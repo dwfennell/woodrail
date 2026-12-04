@@ -252,7 +252,8 @@ try {
   await shot("2-chute-card");
   await p.keyboard.press("Escape");
   await p.evaluate((mine) => window.woodrail.interaction.openDepotCard(mine), mine);
-  await p.waitForTimeout(600);
+  // (Waited for, not a fixed 600 ms: on CI's runners the card's machine line came later and was read empty.)
+  await p.waitForFunction(() => document.querySelector(".depot-machines:not([hidden]) .machine-line"), null, { timeout: 15000 }).catch(() => {});
   const lines = await p.evaluate(() => [...document.querySelectorAll(".depot-machines:not([hidden]) .machine-line")].map((e) => e.textContent));
   check("…the mine's card shows the speed-up", lines.length === 1 && lines[0] === "🏗 Coal chute: coal and ore 2× as fast", JSON.stringify(lines));
   await shot("3-mine-card");
