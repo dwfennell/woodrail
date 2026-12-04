@@ -13,7 +13,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
-import { testClockIn } from "../../scripts/e2e/lib/fast.mjs";
+import { batterySaverIn, testClockIn } from "../../scripts/e2e/lib/fast.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OUT = process.argv[2] ?? "e2e-out/research-wide";
@@ -24,6 +24,10 @@ await server.listen();
 const PAGE = server.resolvedUrls.local[0];
 const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
 const b = testClockIn(await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] }));
+// (Battery saver: the checks read the board's DOM, not its pixels. The high tier's ambient occlusion and depth of field
+// at 2000×1100 cost about 8 s a frame on SwiftShader, the page's main thread all but stopped: the board's code, fetched
+// on its first open, took 2 min to come, past the wait. A profile: 51 s of 54 in the renderer, not in the game's code.)
+batterySaverIn(b);
 const p = await b.newPage({ viewport: { width: 2000, height: 1100 }, deviceScaleFactor: 1 });
 const errors = [];
 p.on("pageerror", (e) => errors.push(e.message));

@@ -1,7 +1,7 @@
 // End-to-end railway kits in Game mode (`npm run e2e:kits-game`): a new game's tray shows no kits; Engine shed learned,
-// the water tower comes out of the Industries tab's Railway shelf, is dragged with the mouse onto a line of straights
-// (it splices in), and a steam engine stops at it. Halts are refused far from towns. Then a kit that was Sandbox's
-// only: Loading kits learned, the log loader comes off the Yard shelf onto the line, and the engine runs through it.
+// the water tower comes out of the Industries tab's Engine sheds shelf, is dragged with the mouse onto a line of straights
+// (it splices in), and a steam engine stops at it, topped up: it runs 1.1× and its card says so. Halts are refused far from towns. Then a kit that was Sandbox's
+// only: Loading kits learned, the log loader comes off the Loading shelf onto the line, and the engine runs through it.
 // Then the dairy chain: Dairy farm learned, the dairy farm and the milk tank wagon on the tray, and a tank wagon
 // filled with milk at a dairy farm. Then the next nodes: the juice works, creamery, ice cream factory and brickworks
 // and the cold van on the tray once learned, and a cold van filled with ice cream made of the milk and fruit a train
@@ -65,6 +65,21 @@ const clickText = async (selector, text) => {
 };
 const trayKeys = () => p.evaluate(() => [...document.querySelectorAll(".tray-item[data-key]")].map((b) => b.dataset.key));
 const shelves = () => p.evaluate(() => [...document.querySelectorAll(".tray-item.tray-group .label")].map((l) => l.textContent));
+/** Every item on a tab, by key, and whether it's locked: each of its shelves opened in turn with a tap, as a player looks. */
+const lockedOnTab = async (tab) => {
+  const locked = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll(".tray-item[data-key]")].map((b) => [b.dataset.key, b.classList.contains("locked")])));
+  await clickText(".tabs button", tab);
+  const names = await shelves();
+  // (A tab with the one shelf opens straight onto it.)
+  if (names.length === 0) return locked();
+  const out = {};
+  for (const name of names) {
+    await clickText(".tray-item.tray-group", name);
+    Object.assign(out, await locked());
+    await clickText(".scroller .tray-back", "");
+  }
+  return out;
+};
 
 // 1. A new game: no kits on the tray, and the Industries tab opens straight onto its industries.
 await clickText(".tabs button", "Industries");
@@ -132,17 +147,17 @@ if (line) {
   await p.waitForTimeout(800);
   await settle();
 
-  // 4. The Industries tab now has a Railway shelf with the water tower, in the toy box.
+  // 4. The Industries tab now has an Engine sheds shelf with the water tower, in the toy box.
   await clickText(".tabs button", "Industries");
   const shelvesNow = await shelves();
-  check("Engine shed learned: the Industries tab shows a Railway shelf", shelvesNow.includes("Railway") && !shelvesNow.includes("Halts"), JSON.stringify(shelvesNow));
-  await clickText(".tray-item.tray-group", "Railway");
+  check("Engine shed learned: the Industries tab shows an Engine sheds shelf", shelvesNow.includes("Engine sheds") && !shelvesNow.includes("Stations"), JSON.stringify(shelvesNow));
+  await clickText(".tray-item.tray-group", "Engine sheds");
   const keys = await trayKeys();
   check("…with the shed and the services on it", ["kit-engine-shed", "kit-water-tower", "kit-coal-stage", "kit-water-crane", "kit-coaling-crane"].every((k) => keys.includes(`piece:${k}`)) && !keys.includes("piece:kit-roundhouse-segment"), JSON.stringify(keys));
   const badge = await p.evaluate(() => document.querySelector(".tray-item[data-key='piece:kit-water-tower'] .have")?.textContent ?? null);
   check("…the water tower: one in the toy box", badge === "1", String(badge));
   await p.waitForTimeout(3000);
-  await shot("2-railway-shelf");
+  await shot("2-engine-sheds-shelf");
 
   // 5. Drag it from the tray onto the line's second straight: it splices in.
   const from = await p.evaluate(() => {
@@ -213,13 +228,37 @@ if (line) {
     await p.waitForTimeout(1500);
     await settle();
     await shot("4-engine-at-water-tower");
+    // 6b. The payoff (feature audit 2026-11-29): its water taken, the engine is topped up, runs 1.1× past the tower
+    // on Game mode's own sim, and its engine card says so.
+    const topped = await p.evaluate(
+      ({ trainId }) => {
+        const w = window.woodrail;
+        const t = () => w.sim.getTrain(trainId);
+        let fastest = 0;
+        for (let k = 0; k < 120 * 12; k++) {
+          w.sim.tick();
+          w.economy.tick();
+          fastest = Math.max(fastest, Math.abs(t().speed));
+        }
+        return { fastest, top: w.sim.topSpeed(t()), left: w.economy.kitStops.toppedUpFor(t().cars[0].id), engine: t().cars[0].id };
+      },
+      { trainId: r.trainId },
+    );
+    const { ENGINE_SPEED } = await p.evaluate(async () => ({ ENGINE_SPEED: (await import("/src/sim/index.ts")).ENGINE_SPEED }));
+    check("…topped up with water: it runs 1.1× past the tower, for a while", topped.left > 0 && topped.fastest > ENGINE_SPEED * 1.05 && Math.abs(topped.top - ENGINE_SPEED * 1.1) < 0.01, JSON.stringify({ ...topped, ENGINE_SPEED }));
+    await p.evaluate((id) => window.woodrail.interaction.openEngineCard(id), topped.engine);
+    await p.waitForFunction(() => /topped up 1\.1×/.test(document.querySelector(".engine-card:not([hidden]) .engine-summary")?.textContent ?? ""), null, { timeout: 10000 }).catch(() => {});
+    const said = await p.evaluate(() => document.querySelector(".engine-card:not([hidden]) .engine-summary")?.textContent ?? "");
+    check("…its engine card says it's topped up", /topped up 1\.1× \(\d min\)/.test(said), said);
+    await shot("4b-topped-up-card");
+    await p.evaluate(() => (window.woodrail.hud.hideCards?.(), window.woodrail.interaction.clearSelection?.()));
 
     // 7. A kit that was Sandbox's only (tech-tree step 2): the log loader, behind Loading kits, looks only. Not on the
     // tray till learned; learned (the game's own `learned`, as when a study finishes: the study itself is a setup
-    // shortcut, not what's under test), it's on the Industries tab's Yard shelf, is dragged onto the line, and the
+    // shortcut, not what's under test), it's on the Industries tab's Loading shelf, is dragged onto the line, and the
     // engine runs through it: no depot (no endless heap of logs), no stop.
     await clickText(".tabs button", "Industries");
-    check("Loading kits not learned: no Yard shelf", !(await shelves()).includes("Yard"), JSON.stringify(await shelves()));
+    check("Loading kits not learned: no Loading shelf", !(await shelves()).includes("Loading"), JSON.stringify(await shelves()));
     await p.evaluate(() => {
       const w = window.woodrail;
       w.learn("loading-kits");
@@ -230,8 +269,8 @@ if (line) {
     });
     await p.waitForTimeout(800);
     await clickText(".tabs button", "Industries");
-    check("Loading kits learned: the Industries tab shows a Yard shelf", (await shelves()).includes("Yard"), JSON.stringify(await shelves()));
-    await clickText(".tray-item.tray-group", "Yard");
+    check("Loading kits learned: the Industries tab shows a Loading shelf", (await shelves()).includes("Loading"), JSON.stringify(await shelves()));
+    await clickText(".tray-item.tray-group", "Loading");
     const yard = await trayKeys();
     check("…with the four loaders on it, not the big cranes", ["kit-log-loader", "kit-grain-elevator", "kit-drop-hopper", "kit-goods-shed"].every((k) => yard.includes(`piece:${k}`)) && !yard.includes("piece:kit-gantry-crane"), JSON.stringify(yard));
     await p.evaluate(({ ids }) => {
@@ -313,10 +352,17 @@ if (line) {
 {
   // (Industries not learned yet show on the tray, locked: a tap says what to learn.)
   const locked = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll(".tray-item[data-key]")].map((b) => [b.dataset.key, b.classList.contains("locked")])));
+  // (Farming first, as a player has it before a dairy farm: the Farms & food shelf shows once something on it is learned.)
+  await p.evaluate(() => {
+    window.woodrail.learn("farming");
+    window.woodrail.hud.trayLearned();
+  });
+  await p.waitForTimeout(800);
   await clickText(".tabs button", "Industries");
-  await clickText(".tray-item.tray-group", "Industries");
+  check("Farming learned: the Industries tab shows a Farms & food shelf", (await shelves()).includes("Farms & food"), JSON.stringify(await shelves()));
+  await clickText(".tray-item.tray-group", "Farms & food");
   const before = await locked();
-  check("Dairy farm not learned: the dairy farm and the bakery are locked on the Industries shelf", before["piece:depot-dairy"] === true && before["piece:depot-bakery"] === true, JSON.stringify(before));
+  check("Dairy farm not learned: the dairy farm and the bakery are locked on the Farms & food shelf", before["piece:depot-dairy"] === true && before["piece:depot-bakery"] === true, JSON.stringify(before));
   await clickText(".tabs button", "Trains");
   await clickText(".tray-item.tray-group", "Wagons");
   check("…and no milk tank wagon on the Wagons shelf yet", !("train:Milk tank wagon" in (await locked())), JSON.stringify(await locked()));
@@ -330,7 +376,7 @@ if (line) {
   });
   await p.waitForTimeout(800);
   await clickText(".tabs button", "Industries");
-  await clickText(".tray-item.tray-group", "Industries");
+  await clickText(".tray-item.tray-group", "Farms & food");
   const after = await locked();
   check("learned: the dairy farm and the bakery are unlocked", after["piece:depot-dairy"] === false && after["piece:depot-bakery"] === false, JSON.stringify(after));
   await clickText(".tabs button", "Trains");
@@ -406,17 +452,20 @@ if (line) {
 }
 
 // 9. The next nodes (tech-tree spec "Next nodes"): Juice works, Creamery, Cold van, Ice cream factory and Brickworks
-// learned (a setup shortcut, as step 8's), their buildings unlocked on the Industries shelf and the cold van on the
+// learned (a setup shortcut, as step 8's), their buildings unlocked on their shelves and the cold van on the
 // Wagons shelf; then the payoff: an ice cream factory laid by the placement rules between a dairy farm and an orchard,
 // and a hand-run train with a tank wagon, a flatbed and a cold van brings it milk and fruit and fills the cold van with
 // ice cream.
 {
   const locked = () => p.evaluate(() => Object.fromEntries([...document.querySelectorAll(".tray-item[data-key]")].map((b) => [b.dataset.key, b.classList.contains("locked")])));
   const NEW = ["piece:depot-juicer", "piece:depot-creamery", "piece:depot-icecream", "piece:depot-brickworks"];
-  await clickText(".tabs button", "Industries");
-  await clickText(".tray-item.tray-group", "Industries");
-  const before = await locked();
-  check("next nodes not learned: the juice works, creamery, ice cream factory and brickworks are locked", NEW.every((k) => before[k] === true), JSON.stringify(NEW.map((k) => before[k])));
+  const before = await lockedOnTab("Industries");
+  // (The brickworks' shelf, Mines & works, shows once something on it is learned: none is yet.)
+  check(
+    "next nodes not learned: the juice works, creamery and ice cream factory are locked, the brickworks' shelf not shown yet",
+    NEW.every((k) => (k === "piece:depot-brickworks" ? !(k in before) : before[k] === true)),
+    JSON.stringify(NEW.map((k) => before[k])),
+  );
   await clickText(".tabs button", "Trains");
   await clickText(".tray-item.tray-group", "Wagons");
   check("…and no cold van on the Wagons shelf yet", !("train:Cold van" in (await locked())), JSON.stringify(await locked()));
@@ -427,11 +476,10 @@ if (line) {
     w.hud.trayLearned();
   });
   await p.waitForTimeout(800);
-  await clickText(".tabs button", "Industries");
-  await clickText(".tray-item.tray-group", "Industries");
-  const after = await locked();
-  check("learned: all four are unlocked on the Industries shelf", NEW.every((k) => after[k] === false), JSON.stringify(NEW.map((k) => after[k])));
-  await shot("7-next-nodes-on-the-industries-shelf");
+  const after = await lockedOnTab("Industries");
+  await clickText(".tray-item.tray-group", "Farms & food");
+  check("learned: all four are unlocked on their shelves", NEW.every((k) => after[k] === false), JSON.stringify(NEW.map((k) => after[k])));
+  await shot("7-next-nodes-on-the-food-shelf");
   await clickText(".tabs button", "Trains");
   await clickText(".tray-item.tray-group", "Wagons");
   const wagons = await locked();

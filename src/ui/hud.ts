@@ -83,6 +83,8 @@ export interface HudHandlers {
   swapEnds(): void;
   /** The engine card's Engine: the sheet of engines to swap it for (game/swap-engine.ts). */
   swapEngine?(): void;
+  /** The engine card's History: the train's deliveries (ui/history-sheet.ts). */
+  history?(): void;
   /** The engine card, waiting to turn back where the track ends: turn round now and run on to the next stop. */
   continueOn(): void;
   /** The engine card, waiting for a full load: go now with what it has (this stop only). */
@@ -257,6 +259,8 @@ function setToggle(b: HTMLButtonElement, on: boolean): void {
 
 /** A little camera (Follow). */
 const CAMERA_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 8h3l1.6-2h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.4" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
+/** History: a clock whose hand winds back (the log of what a train or boat did). */
+const HISTORY_ICON = `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4.6 12a7.6 7.6 0 1 0 2.2-5.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M6.2 3.6v3.4h3.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8v4.3l2.8 1.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 /** The way arrow, pointing right before it's turned. */
 const WAY_ARROW = `<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M4 12h13M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
@@ -326,6 +330,8 @@ export class Hud {
   private readonly signalLearn = el("button", "learn-more card-learn", "Learn more about signals");
   /** A signal box's card with the Telegraph: the trains in its reach, each with Call home (see `showReachTrains`). */
   private readonly reachList = el("div", "card-row reach-list");
+  /** On an extra stop's card (Game mode's halts): a line of help, and a chip for each other town it could serve. */
+  private readonly haltRow = el("div", "card-row halt-row");
   private readonly doneBtn: HTMLButtonElement;
   private readonly deleteBtn: HTMLButtonElement;
   private readonly selectMoreBtn: HTMLButtonElement;
@@ -450,6 +456,8 @@ export class Hud {
   private readonly swapBtn: HTMLButtonElement;
   /** Engine (the engine card's): swap the engine for another kind, in place. */
   readonly engineSwapBtn: HTMLButtonElement;
+  /** History, on an engine's card: what the train picked up and dropped off (ui/history-sheet.ts). */
+  readonly engineHistoryBtn: HTMLButtonElement;
   private readonly engineDecoupleBtn: HTMLButtonElement;
   private readonly carDecoupleBtn: HTMLButtonElement;
   private readonly engineStatus = el("div", "engine-status");
@@ -792,6 +800,11 @@ export class Hud {
     this.followBtn = button("", "Follow this train with the camera", h.follow, "corner follow");
     this.followBtn.innerHTML = CAMERA_ICON;
     this.engineCard.append(this.followBtn);
+    // History (what it picked up and dropped off, stop by stop: ui/history-sheet.ts), the card's other tool, beside the
+    // camera: the tools row under the line is full once Paint shows.
+    this.engineHistoryBtn = button("", "History: what this train picked up and dropped off lately", () => h.history?.(), "corner train-history");
+    this.engineHistoryBtn.innerHTML = HISTORY_ICON;
+    this.engineCard.append(this.engineHistoryBtn);
     // Top to bottom by purpose (impeccable critique of 2026-11-05, the user's layout B): what it carries, a line under
     // its name; what it's doing and the fix for it; Go or Stop, Leave now and the way; its line; the train's own tools.
     // What it carries, in one line, and Delete cargo beside it (two taps: the goods are gone, not unloaded anywhere).
@@ -921,6 +934,7 @@ export class Hud {
     this.groupRow.append(this.joinedBtn, this.doneBtn);
     this.leverList.hidden = true;
     this.reachList.hidden = true;
+    this.haltRow.hidden = true;
     this.signalModes.hidden = true;
     this.signalModes.setAttribute("role", "group");
     this.signalModes.setAttribute("aria-label", "How this signal works");
@@ -937,7 +951,7 @@ export class Hud {
       e.stopPropagation();
       this.bringOutTap?.();
     });
-    this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.bringOutBtn, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
+    this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.bringOutBtn, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, this.haltRow, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
     this.root.appendChild(this.pieceCard);
 
     // Depot card: what's on its piles, and how it treats trains.
@@ -1063,13 +1077,20 @@ export class Hud {
         // (Its name, for tests to find a shelf by: the row's order changes with favourites and research.)
         b.dataset.shelf = group.label;
         b.innerHTML = `<span class="icon">${picture(group.items[0])}</span><span class="label">${group.label}</span><span class="count">${group.items.length}</span>`;
-        b.title = `${group.label}: ${group.items.map((i) => i.label).join(", ")}`;
+        // What's on it: its line (what it's for) with its name, on a long press or hover; hover adds what's in it.
+        const contents = group.items.map((i) => i.label).join(", ");
+        b.title = group.hint ? `In it: ${contents}` : `${group.label}: ${contents}`;
+        if (group.hint) {
+          b.dataset.tipName = group.label;
+          b.dataset.tipDetail = group.hint;
+        }
+        const details = group.hint ? () => this.tips.showDetails(b) : undefined;
         // A tap opens the shelf; a drag up takes out its first item (the first thing a new player tries).
         const first = group.items[0];
         const pick = first.kind === "tool" ? undefined : (move: PointerEvent) => this.handlers.trayPointerDown(first, move);
         b.addEventListener("pointerdown", (e) => {
           e.preventDefault();
-          this.trayPress(e, scroller, { pick, tap: () => showItems(groups, group) });
+          this.trayPress(e, scroller, { pick, tap: () => showItems(groups, group), details });
         });
         scroller.appendChild(b);
       }
@@ -2525,9 +2546,24 @@ export class Hud {
     this.groupRow.hidden = true;
     this.leverList.hidden = true;
     this.reachList.hidden = true;
+    this.haltRow.hidden = true;
     this.signalModes.hidden = true;
     this.signalLearn.hidden = true;
     this.pieceCard.classList.remove("group");
+  }
+
+  /**
+   * On the open piece card, an extra stop's (Game mode's halts): its detail said as a warning when it serves no town
+   * (`none`), a line of help (`help`, or none), and a chip for each other town it could serve (`others`); a tap calls
+   * `onPick` with its index. Built on the tap and after a pick, never per frame.
+   */
+  showHaltCard(none: boolean, help: string, others: readonly { label: string; title: string }[], onPick: (i: number) => void): void {
+    this.pieceDetail.classList.toggle("warn", none);
+    const rows: HTMLElement[] = [];
+    if (help) rows.push(el("div", "card-hint halt-help", help));
+    for (const [i, o] of others.entries()) rows.push(button(o.label, o.title, () => onPick(i), "chip text halt-town"));
+    this.haltRow.replaceChildren(...rows);
+    this.haltRow.hidden = rows.length === 0;
   }
 
   /**

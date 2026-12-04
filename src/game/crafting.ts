@@ -258,7 +258,7 @@ export function makeNote(_p: Progress, _id: ThingId, _owned = 0): string | null 
  */
 export function madeText(p: Progress, id: ThingId, label: string): string {
   const note = makeNote(p, id, (p.owned.get(id) ?? 0) - 1);
-  return `+1 ${label} in your toy box${note ? `. ${note}` : ""}`;
+  return `+1 ${label} in the tray${note ? `. ${note}` : ""}`;
 }
 
 /**

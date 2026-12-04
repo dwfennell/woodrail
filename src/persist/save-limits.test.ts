@@ -10,6 +10,7 @@
  * - a count the game never caps (trains, cars, pieces, towns, coins, deliveries, the clock…) has a bound at all.
  * The round trip at those maxima, built through the game's own rules, is in save-maxima.test.ts.
  */
+import { HALT_NAME_MAX } from "../game/halt-names";
 import { WONDERS, TREATS } from "../game/wonders";
 import { describe, expect, it } from "vitest";
 import { capAt, CARGO_KINDS, CARGO_SLOTS, LIFT_STACK, loungeCap, MAX_SHEDS, MAX_WAGON_CAPACITY, RECIPES, WAGON_CAPACITY, type DepotRole, type DepotState } from "../economy";
@@ -29,7 +30,7 @@ import { VAN_YARD } from "../game/delivery-vans";
 import { MAX_TRACKS } from "../game/depot-tracks";
 import { PLACES } from "../game/places";
 import { GRANDS } from "../game/grand";
-import { GLUT_MAX } from "../game/harbours";
+import { GLUT_MAX, SHIP_LOADS } from "../game/harbours";
 import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
 import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
@@ -43,6 +44,7 @@ import { Progress } from "../game/progress";
 import { TECHS } from "../game/tech";
 import { buildStarterWorld } from "../game/world";
 import { NAME_MAX, SlotStore, UNREADABLE_PREFIX } from "./slots";
+import { LOG_LINES, LOG_VISITS, RIDERS } from "../economy/history";
 import { GAME_SLOT_KEYS, serializeWorld } from "./save";
 import { saveSchema, sessionSchema } from "./save-schema";
 import { schemaBounds, type Bound } from "./schema-bounds";
@@ -101,6 +103,7 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.landscape.secrets[].order.want": { reach: () => 12, why: "a month's order: 8 to 12 (`orderOf`)" },
   "save.landscape.secrets[].order.got": { reach: () => 12, why: "an order's treats in, never past its want (`wonderLacks`)" },
   "save.landscape.towns[].name": { reach: () => longest(TOWN_NAMES) + Math.max(longest(TOWN_NAME_PREFIXES) + 1, 1 + NUMBERED), why: "a town's name, prefixed or numbered when taken (`freeName`)" },
+  "save.depots[].name": { reach: () => Math.min(HALT_NAME_MAX, longest(TOWN_NAMES) + Math.max(longest(TOWN_NAME_PREFIXES) + 1, 1 + NUMBERED) + " Observatory".length + 1 + NUMBERED), why: "a halt's name: its town's, a kind word, a number when taken (`nameHalt`, cut to `HALT_NAME_MAX`)" },
   "save.landscape.towns[].buildings[].roof": { reach: () => 3, why: "a building's roof colour: `Math.floor(random() * 4)` (generate.ts, surroundings.ts)" },
   // Track.
   "save.switches[][1]": { reach: () => most(PIECE_TYPES.flatMap((t) => [false, true].map((f) => getPieceDef(t, f).connectors.length))) - 1, why: "a connector's index" },
@@ -113,6 +116,10 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.trains[].cars[].name": { reach: () => 2 * MAX_ENGINE_NAME, why: "an engine's name" },
   "save.trains[].cars[].livery": { reach: () => Math.max(longest(LIVERIES.map((l) => l.id)), longest(PAINT_COLOURS.flatMap((b) => PAINT_COLOURS.map((t) => ownLivery(b, t))))), why: "a livery: the paint shop's, or your own colours" },
   "save.trains[].cars[].cargo.count": { reach: () => Math.max(WAGON_CAPACITY, MAX_WAGON_CAPACITY), why: "a wagon's load (`wagonCapacity`, more with the Smithy)" },
+  "save.trains[].cars[].history": { reach: () => LOG_VISITS, why: "a train's history: its last visits (`LOG_VISITS`, a ring)" },
+  "save.trains[].cars[].history[][2]": { reach: () => LOG_LINES, why: "a visit's lines (`LOG_LINES`)" },
+  "save.trains[].cars[].history[][2][][0]": { reach: () => RIDERS, why: "a line's good: a cargo index, or `RIDERS`" },
+  "save.trains[].cars[].since": { reach: () => most(Object.values(SEATS) as number[]), why: "where a coach's riders got on: one a stop, at most one a rider (a wagon's load: one)" },
   "save.trains[].cars[].off": { reach: () => CARGO_KINDS.length, why: "goods a wagon is switched off for" },
   "save.trains[].cars[].riders.count": { reach: () => most(Object.values(SEATS) as number[]), why: "a coach's seats (`SEATS`)" },
   "save.trains[].cars[].riders.to": { reach: () => most(Object.values(SEATS) as number[]), why: "one per rider" },
@@ -123,6 +130,7 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.depots[].piles[]": { reach: () => most(ROLES.map(fullest)), why: "the fullest pile: `capAt`, stacked by Lift and load, with all of a harbour's sheds" },
   "save.depots[].keeps{}": { reach: () => most(ROLES.map(fullest)), why: "a workshop's keep, cut to its cap (`setKeep`)" },
   "save.depots[].stock{}": { reach: () => most(ROLES.map(fullest)), why: "a store's stock level, cut to its cap (`setStock`)" },
+  "save.depots[].quayKeep": { reach: () => RECIPES.harbour.takes.length, why: "a harbour keeps any good its quay takes (`setQuayKeep`)" },
   "save.depots[].landed": { reach: () => CARGO_SLOTS, why: "a pile per cargo slot" },
   "save.depots[].landed[]": { reach: () => most(ROLES.map(fullest)), why: "landed goods are on a pile (no more than it holds)" },
   "save.depots[].vanYard{}": { reach: () => VAN_YARD, why: "a station's van yard (`VAN_YARD` in all)" },
@@ -148,9 +156,15 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.lines[].name": { reach: () => Math.max(LINE_NAME_MAX, longest(LINE_COLOURS.map((c) => `${c.name} line `)) + NUMBERED), why: "a name typed (`LINE_NAME_MAX`) or given (`freeName`: \"Red line 2\")" },
   "save.lines[].stops[]|1[3]": { reach: () => MAX_VIAS, why: "a stop's via points" },
   "save.boats": { reach: () => MAX_BOATS, why: "the boats" },
+  "save.boats[].history": { reach: () => LOG_VISITS, why: "a boat's history: its last visits (`LOG_VISITS`, a ring)" },
+  "save.boats[].history[][2]": { reach: () => LOG_LINES, why: "a visit's lines (`LOG_LINES`)" },
+  "save.boats[].history[][2][][0]": { reach: () => RIDERS, why: "a line's good: a cargo index, or `RIDERS`" },
+  "save.boats[].since": { reach: () => CARGO_SLOTS, why: "where each good aboard came on: one a good" },
+  "save.boats[].since[][0]": { reach: () => CARGO_SLOTS - 1, why: "a cargo index" },
   "save.boats[].name": { reach: () => Math.max(longest(BOAT_NAMES), "Boat ".length + NUMBERED), why: "a boat's name" },
   "save.boats[].barges": { reach: () => MAX_BARGES, why: "a boat's barges" },
   "save.gluts[][1]{}": { reach: () => GLUT_MAX, why: "a harbour's market: loads of a good it's bought lately, at most a full glut (game/harbours.ts)" },
+  "save.imports[][1]{}": { reach: () => SHIP_LOADS, why: "a harbour's standing order: loads of a good every boat brings, at most a cargo ship's (game/harbours.ts)" },
   "save.boats[].load{}": { reach: () => MAX_BARGES * BARGE_LOADS, why: "what its barges hold" },
   "save.yards[].got{}": { reach: () => most(Object.values(YARD_COSTS).flatMap((c) => Object.values(c) as number[])), why: "a yard's goods in (taken only while it needs them)" },
   // Props.

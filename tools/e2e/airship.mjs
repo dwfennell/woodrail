@@ -1,7 +1,7 @@
 // End-to-end: the airship tour (Game mode, a 390×844 phone with touch). Late-game spec B1
 // (docs/superpowers/specs/2026-11-04-late-game-design.md).
 //
-//   1. Learned (a setup shortcut), the airship mast is on the Industries tab, unlocked.
+//   1. Learned (a setup shortcut), the airship mast is on the Industries tab's Sea & air shelf, unlocked.
 //   2. Setup: track from the first town's station toward the forest, a straight on it swapped for a mast (as a drop
 //      would), a train of an engine and two coaches put down by it.
 //   3. Its route planned by taps: the engine, Plan a route, the mast, the town's station, Done.
@@ -116,7 +116,7 @@ await settle();
 await p.keyboard.press("Escape");
 await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
 
-// 1. Learned (setup), the mast is on the Industries tab, unlocked.
+// 1. Learned (setup), the mast is on the Industries tab's Sea & air shelf, unlocked.
 await p.evaluate(() => {
   const w = window.woodrail;
   for (const t of ["passengers", "routes", "electricity", "harbours", "airport", "airship"]) w.learn(t);
@@ -124,11 +124,23 @@ await p.evaluate(() => {
 });
 await p.evaluate(() => [...document.querySelectorAll(".tabs button")].find((e) => e.textContent.trim().startsWith("Industries"))?.click());
 await p.waitForTimeout(600);
+// (On the tab's Sea & air shelf, opened by a tap: the shelves by what they're for, src/ui/tray-catalogue.ts.)
+{
+  const at = await p.evaluate(() => {
+    const e = [...document.querySelectorAll(".scroller .tray-item.tray-group")].find((x) => x.querySelector(".label")?.textContent.trim() === "Sea & air");
+    if (!e) return null;
+    e.scrollIntoView({ inline: "center" });
+    const r = e.getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  });
+  if (at) await p.touchscreen.tap(at[0], at[1]);
+  await p.waitForTimeout(600);
+}
 const tile = await p.evaluate(() => {
   const e = document.querySelector(".tray-item[data-key='piece:depot-mast']");
   return e ? { locked: /Locked/.test(e.textContent) } : null;
 });
-check("1. Airship learned: its mast is on the Industries tab, unlocked", !!tile && !tile.locked, JSON.stringify(tile));
+check("1. Airship learned: its mast is on the Industries tab's Sea & air shelf, unlocked", !!tile && !tile.locked, JSON.stringify(tile));
 
 // 2. Setup.
 const setup = await p.evaluate(async () => {

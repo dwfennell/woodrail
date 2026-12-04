@@ -1,19 +1,19 @@
-import { Euler, Matrix4, MOUSE, Plane, Raycaster, Vector2, Vector3, Mesh, type Object3D } from "three";
+import { Euler, Matrix4, MOUSE, Plane, Vector3, Mesh, type Object3D } from "three";
 import { Editor, pieceCentre, poseCentre, poseForCentre, TRAIN_ON_TRACK, type Placement, type RiserAt } from "../editor/editor";
 import { disposeObject } from "../render/train-models";
-import { copyPointerMotion, createPointerMotion, facingAlong, notePointer } from "./place-facing";
+import { facingAlong, notePointer } from "./place-facing";
 import { dustPuff } from "../render/dust";
 import { settle, shrinkAway, turn, wobbleBack, type Flourish, type PiecePose } from "../render/flourishes";
 import { setRim } from "../render/materials";
-import { endBoardModel, ghostMesh, pieceGeometry, pieceMatrix, type LeverPost, type OutlineTone } from "../render/track-view";
+import { endBoardModel, ghostMesh, pieceGeometry, pieceMatrix } from "../render/track-view";
 import { damp } from "../lib/tween";
 import { createWorldSample, cursorWorld, flipCursor, nearestCursor } from "../sim";
-import { BLOCK_MESSAGES, inTunnel, tunnelsOn, hillMessage, levelsAbove, bridgeLevels, CELL, MAX_HEIGHT, hillsOf, checkSupport, looseHeight, riserStackAt, type BlockReason } from "../landscape";
-import { METRO_KIT, isSecretKit, SPLICE_POINTS, DRAW_TYPES, connectorRef, gapFill, isKit, kitOf, Layout, findLowCrossing, lowCrossings, findSnapAhead, solveParentPose, findOverlap, findSnap, findSnapAtPoint, findSpliceThatFits, normalizeAngle, straightLength, TRACK_WIDTH, type Ignore, pieceOfRef, type WorldConnector, fitAutoStraight, canStandOnArches, keepTurning, seatBy, getPieceDef, waitAhead, WAIT_AHEAD, isBridge, isLift, isPlainStraight, isTunnelMouth, LIFT_LENGTH, LIFT_RISE, RISER_HEIGHT, SNAP_CAPTURE_RADIUS, type PieceTypeId, type Pose, type SnapResult, type Splice } from "../track";
+import { BLOCK_MESSAGES, inTunnel, tunnelsOn, hillMessage, levelsAbove, bridgeLevels, looseHeight, riserStackAt, type BlockReason } from "../landscape";
+import { METRO_KIT, SPLICE_POINTS, DRAW_TYPES, connectorRef, gapFill, kitOf, Layout, findLowCrossing, lowCrossings, findSnapAhead, solveParentPose, findOverlap, findSnap, findSnapAtPoint, findSpliceThatFits, normalizeAngle, straightLength, TRACK_WIDTH, type Ignore, pieceOfRef, fitAutoStraight, canStandOnArches, keepTurning, seatBy, getPieceDef, isBridge, isLift, isPlainStraight, isTunnelMouth, RISER_HEIGHT, SNAP_CAPTURE_RADIUS, type PieceTypeId, type Pose, type SnapResult, type Splice, SIGNAL_STYLES, type SignalStyle } from "../track";
 import type { Hud, TrayItem } from "../ui/hud";
-import { trayKey } from "../ui/tray-catalogue";
 import { POST_ROOM } from "./signal-place";
 import { pieceInfo } from "../ui/piece-info";
+import { haltCard, pickHaltTown } from "./halt-card";
 import type { SiteMove } from "./grand";
 import { checkProp, inFootprint, PROP_MESSAGES, scaleFootprint, standsAside, TrackIndex, type Footprint, type PropBlock } from "../props/placement";
 import { findBuilding } from "../props/towns";
@@ -23,21 +23,22 @@ import { LandEditor, sceneryCells } from "../landscape/edit";
 import { placeOn } from "../props/kinds";
 import type { PropPose } from "../props/store";
 import { isDoubleTap, type TapRecord } from "./camera-director";
-import { dropOutcome, heldReason, letGoRefusal, onwardEnds, refusalText } from "./drop";
+import { dropOutcome, heldReason, letGoRefusal, refusalText } from "./drop";
 import type { Game } from "./game";
 import { pointsSetFor } from "./engine-status";
 import { DEPOT_NAMES, freeMapDepot, INDUSTRY_ROLE, movableMapDepot } from "./world";
 import { ruinAt, SITE_NAMES } from "./map-sites";
-import { haltName, haltOfSite, secretAt, secretOfPiece } from "./secrets";
-import { WONDERS, wonderTapId } from "./wonders";
-import { signalRoadAt } from "./lineside";
+import { haltName, haltOfSite, secretOfPiece } from "./secrets";
 import { checkYard, flipHint, footprintInYards, hasFootprint, propPhrase, townMessage, inYardMessage, isYardBlock, placedYard, trackInYards, yardMessage, type PlacedYard, type YardBlock, type YardObstacle } from "./depot-footprint";
-import { RoadHand, type RoadDrag, type RoadTill } from "./road-hand";
+import { RoadHand, type RoadTill } from "./road-hand";
 import { DrawHand } from "./draw-hand";
 import { EraseHand } from "./erase-hand";
 import { SignalHand } from "./signal-hand";
 import { PropHand } from "./prop-hand";
 import { TrainHand } from "./train-hand";
+import { InteractionPicker } from "./interaction-pick";
+import { GroupHand } from "./group-hand";
+import { TrayHand } from "./tray-hand";
 import { branchesOff } from "./draw-junctions";
 import { deckLiesAlong, deckRoadAt } from "./deck-roads";
 import { pressDraws } from "./draw-press";
@@ -51,19 +52,16 @@ import { PinHint, type PinHintState } from "./switch-pin";
 import { branchStrayed, decideHold, HOLD_MS, HOLD_SLOP, holdPicksUp, PIN_HOLD_MS, undoesHold } from "./touch-hold";
 import { hintSeen, markHintSeen } from "../ui/prefs";
 import type { CargoKind, StoreMode } from "../economy";
-import { COARSE_STEP, FINE_STEP, nextCoarse, nextFine, twistHeading } from "./headings";
-import { deckTapWins, fingertipWinner, hiddenByHills, inFrontOfCamera, LEVER_SLACK_PX, leverSlackOnPress, liftTap, liftTapAlong, nearCarWins, nearestKnob, nearestOnScreen, nearLeverWins, pressPins, slackTapThrows, type CarOnScreen, type TapUnder } from "./touch-pick";
+import { nextCoarse, nextFine, twistHeading } from "./headings";
+import { leverSlackOnPress, pressPins, slackTapThrows } from "./touch-pick";
 import { LIFT_NAME, liftHeldMessage } from "./lift-notice";
 import {
   angleDelta,
-  CAR_BODY_MID_MM,
   coalesced,
   FLOOR_TAP_MS,
   geometryMiddle,
   GRAB_MIN_PX,
   GRAB_PIECE_MM,
-  GROUP_SNAP_ANGLE,
-  GROUP_SNAP_REACH,
   GUIDE_REACH,
   HOLD_LIFT,
   MAX_TILT,
@@ -72,12 +70,8 @@ import {
   NO_TOUCH,
   objectMiddle,
   PLACE_GRID,
-  PLACE_SLACK_PX,
-  shownInTree,
   SPLICE_MESSAGES,
-  TAP_REACH,
   TOUCH_LIFT_PX,
-  TOUCH_SLACK_PX,
   TRAIN_DROP_RANGE,
   visualCentre,
   whenIdle,
@@ -126,13 +120,14 @@ export class Interaction {
   onPickVia: ((pieceId: number) => boolean) | null = null;
   /** Do signal boxes reach along telegraph poles (the Telegraph learned, or Sandbox)? Null: no. */
   telegraph: (() => boolean) | null = null;
+  /** The looks a signal's card offers (`signalStylesFor`: the colour light once Electricity is learned). Null: all. */
+  signalStyles: (() => readonly SignalStyle[]) | null = null;
   /** Planning a train's route: its stop discs (the route view's group), a tap on one handed here (the stop's index). */
   routeGroup: Object3D | null = null;
   onTapStopDisc: ((index: number) => void) | null = null;
   /** Planning, a + peg on the line between two stops tapped (lines UI redesign 2026-11-16): the stop it follows. */
   onTapInsertDisc: ((after: number) => void) | null = null;
   /** Scratch: a + peg's middle on the screen (`pickExact`). */
-  private readonly pegAt = new Vector3();
   /**
    * Planning, a place tapped that a train can't stop at yet (a town with no station, an old industry's ruin): what to
    * say ("Larkfield needs a station first").
@@ -168,17 +163,17 @@ export class Interaction {
     return this.selectedPiece;
   }
   private selectedPiece = -1;
-  /** Picking several pieces (see `selectMore`): which are picked. */
-  private pickingNow = false;
+  private readonly groupHand: GroupHand;
   /** Picking pieces to move together ("Select more"): taps on track pick. (The HUD lets taps through a toast meanwhile.) */
   private get picking(): boolean {
-    return this.pickingNow;
+    return this.groupHand.picking;
   }
   private set picking(on: boolean) {
-    this.pickingNow = on;
-    this.hud.setMapTaps("picking", on);
+    this.groupHand.picking = on;
   }
-  private readonly picked = new Set<number>();
+  private get picked(): Set<number> {
+    return this.groupHand.picked;
+  }
   private readonly propHand: PropHand;
   private readonly trainHand: TrainHand;
   /** Land editing: show the square under the mouse (its colour), or null for none. */
@@ -210,11 +205,8 @@ export class Interaction {
   onDrawGrow: (() => void) | null = null;
   /** A drawn line's piece went down (`i` from the line's start). */
   onDrawLaid: ((i: number) => void) | null = null;
-  private readonly raycaster = new Raycaster();
-  private readonly ndc = new Vector2();
-  private readonly floor = new Plane(new Vector3(0, 1, 0), 0);
-  /** A level plane at some height, for seeing where the pointer points up off the ground. */
-  private readonly level = new Plane(new Vector3(0, 1, 0), 0);
+  private readonly picker: InteractionPicker;
+  private readonly trayHand: TrayHand;
 
   constructor(
     private readonly game: Game,
@@ -303,6 +295,85 @@ export class Interaction {
       onPickup: () => this.onPickup?.(),
       onSwitched: () => this.onSwitched?.(),
       onArmed: (item) => this.onArmed?.(item),
+      styles: () => this.signalStyles?.() ?? SIGNAL_STYLES,
+    });
+    this.picker = new InteractionPicker({
+      game,
+      roads: this.roads,
+      signals: this.signals,
+      isPickingPlace: () => !!this.onPickPlace,
+      drawsNow: () => this.drawsNow,
+      selectedPiece: () => this.selectedPiece,
+      routeGroup: () => this.routeGroup,
+      hasTapStopDisc: () => !!this.onTapStopDisc,
+      hasTapInsertDisc: () => !!this.onTapInsertDisc,
+      deckRoadMeant: (p) => this.deckRoadMeant(p),
+      onSpan: (pieceId, x, z) => this.onSpan(pieceId, x, z),
+      squareAt: (x, y) => this.squareAt(x, y),
+    });
+    this.groupHand = new GroupHand({
+      game,
+      hud,
+      editor,
+      setMode: (m) => {
+        this.mode = m;
+      },
+      selectedPiece: () => this.selectedPiece,
+      armNone: () => this.arm(null),
+      clearSelection: () => this.clearSelection(),
+      fixedLabel: (id) => this.fixedLabel(id),
+      blockedBy: (type, flipped, pose, y, ignore) => this.blockedBy(type, flipped, pose, y, ignore),
+      yardBlock: (type, pose, y, ignore) => this.yardBlock(type, pose, y, ignore),
+      inYard: (type, flipped, pose, y, ignore) => this.inYard(type, flipped, pose, y, ignore),
+      blockMessage: (reason) => this.blockMessage(reason),
+      trainOn: (ids) => this.trainOn(ids),
+      liftHeld: (id) => this.liftHeld(id),
+      planeAt: (x, y, h) => this.planeAt(x, y, h),
+      onPickup: () => this.onPickup?.(),
+      onPlaced: (snapped) => this.onPlaced?.(snapped),
+      onRefused: () => this.onRefused?.(),
+      onTurned: () => this.onTurned?.(),
+    });
+    this.trayHand = new TrayHand({
+      game,
+      hud,
+      roads: this.roads,
+      signals: this.signals,
+      propHand: this.propHand,
+      trainHand: this.trainHand,
+      mode: () => this.mode,
+      setMode: (m) => {
+        this.mode = m;
+      },
+      lastPointerWasTouch: () => this.lastPointerWasTouch,
+      setLastPointerWasTouch: (touch) => {
+        this.lastPointerWasTouch = touch;
+      },
+      isPicking: () => this.picking,
+      somethingSelected: () => this.somethingSelected(),
+      cancel: () => this.cancel(),
+      setDrawing: (on) => this.setDrawing(on),
+      setErasing: (on) => this.setErasing(on),
+      clearSelection: () => this.clearSelection(),
+      updateDrag: (x, y) => this.updateDrag(x, y),
+      dropPiece: (m) => this.dropPiece(m),
+      rotateSelected: (fine) => this.rotateSelected(fine),
+      flipSelected: () => this.flipSelected(),
+      pinFlipSeat: (m) => this.pinFlipSeat(m),
+      mirrorHeld: (m, flipped) => this.mirrorHeld(m, flipped),
+      heldMesh: (type, flipped) => this.heldMesh(type, flipped),
+      dropHeld: (mesh) => this.dropHeld(mesh),
+      splices: (type) => this.splices(type),
+      placement: (type, flipped, pose, y, ignore) => this.placement(type, flipped, pose, y, ignore),
+      clearTreeKey: () => {
+        this.treeKey = "";
+      },
+      cameraHeading: () => this.cameraHeading(),
+      groundAt: (x, y) => this.groundAt(x, y),
+      pick: (x, y, touch) => this.pick(x, y, touch),
+      trayAllowed: (item) => !this.trayAllowed || this.trayAllowed(item),
+      onArmed: (item, carried) => this.onArmed?.(item, carried),
+      onTurned: () => this.onTurned?.(),
     });
     this.eraseHand = new EraseHand({
       game,
@@ -317,7 +388,7 @@ export class Interaction {
       fixedLabel: (id) => this.fixedLabel(id),
       townHouse: (id) => this.townHouse(id),
       grandSite: (id) => this.grandSite(id),
-      withRisers: (ids) => this.withRisers(ids),
+      withRisers: (ids) => this.groupHand.withRisers(ids),
       liftHeld: (id) => this.liftHeld(id),
       removeProps: (ids) => this.propHand.removeProps(ids),
     });
@@ -462,94 +533,8 @@ export class Interaction {
     this.signals.signalsChanged();
   }
 
-  // ---- tray -------------------------------------------------------------------------------------------------
+  // ---- tray (delegated to TrayHand) -------------------------------------------------------------------------
 
-  startTrayDrag(item: TrayItem, e: PointerEvent): void {
-    this.hidePreview();
-    this.cancel();
-    this.setErasing(false);
-    // Something else taken from the tray: the ready piece is put away (a piece dragged out is ready once placed).
-    if ((this.armed && trayKey(this.armed) !== trayKey(item)) || this.roadReady || this.signals.signalReady || (this.carriedThing && trayKey(this.carriedThing.item) !== trayKey(item))) this.arm(null);
-    if (this.carriedThing) this.showCarriedThing(null);
-    this.clearSelection();
-    // The last piece's card would cover the bottom of the view, where this one may be going.
-    this.hud.hideCards();
-    if (item.kind === "piece") this.mode = this.pieceFromTray(item, e.pointerId);
-    else if (item.kind === "signal") this.mode = this.signals.drag(e.pointerId, -1, !!item.oneWay);
-    else if (item.kind === "road") {
-      // Comes out turned as set in the tray.
-      this.mode = { kind: "drag-road", pointerId: e.pointerId, drag: this.roads.begin(item.piece, this.trayHeld(), item.auto), overTray: true };
-    } else if (item.kind === "prop") {
-      this.mode = this.propHand.propDrag(item.asset, -1, e.pointerId, this.nextPropHeading(), null, { x: 0, z: 0 });
-    } else if (item.kind === "train") {
-      // Ids now, so the train in the hand wears the colours it will have on the track.
-      const ids = this.game.sim.newCarIds(item.cars.length);
-      const cars = item.cars.map((kind, i) => ({ kind, facing: 1 as const, lever: 0 as const, id: ids[i], look: item.looks?.[i] ?? ("classic" as const) }));
-      this.mode = { kind: "drag-train", pointerId: e.pointerId, cars, origin: null, ghost: this.trainHand.trainGhost(cars), target: null, overTray: true, motion: createPointerMotion(), facing: null };
-    }
-    // Taken out by a move (up off the shelf): held where that move is now. This handler had already seen that move
-    // (before there was anything to drag), so a flick that lifts straight after it, with no move between, would drop
-    // a piece still counted as over the tray, put back without a word (QA).
-    if (e.pointerId !== -1 && typeof e.clientX === "number" && this.mode.kind !== "idle") this.updateDrag(e.clientX, e.clientY);
-  }
-
-  /**
-   * A goal's "Show me" pointed at a spot for a piece (the workshop's straight), and the way round it fits there: one
-   * taken from the tray comes out turned that way, not as the view would turn it, so held over the spot it fits as
-   * guided. Until one is put down, the tray's Turn or Flip is pressed (the player's own choice), or another guide.
-   */
-  private guided: { type: PieceTypeId; heading: number } | null = null;
-
-  guideHeld(held: { type: PieceTypeId; heading: number } | null): void {
-    this.guided = held;
-  }
-
-  /** A new piece taken from the tray, held (not yet drawn: the first pointer move places it). */
-  private pieceFromTray(item: Extract<TrayItem, { kind: "piece" }>, pointerId: number): Extract<Mode, { kind: "drag-piece" }> {
-    {
-      // Comes out turned and flipped as set in the tray.
-      const flipped = this.trayFlipped && getPieceDef(item.type, false).flippable;
-      const ghost = this.heldMesh(item.type, flipped);
-      ghost.visible = false;
-      return {
-        kind: "drag-piece",
-        pointerId,
-        type: item.type,
-        flipped,
-        heldFlipped: flipped,
-        // A depot can't mirror: Flip turns it right round instead, so its building is on the other side of the line.
-        // A goal's guided piece comes out the way it fits at the guided spot (see `guideHeld`).
-        heading:
-          this.guided?.type === item.type
-            ? this.guided.heading
-            : this.trayHeading() + (this.trayFlipped && this.splices(item.type) ? Math.PI : 0),
-        pieceId: -1,
-        tray: item,
-        auto: item.auto,
-        from: null,
-        offset: { x: 0, z: 0 },
-        ghost,
-        snap: { kind: "none" },
-        pose: { x: 0, z: 0, heading: 0 },
-        looseY: 0,
-        covers: null,
-        rest: null,
-        blocked: null,
-        risers: [],
-        overTray: true,
-        goal: { x: 0, y: 0, z: 0, heading: 0 },
-        shown: { x: 0, y: 0, z: 0, heading: 0, scale: 0.6, tiltX: 0, tiltZ: 0 },
-        fresh: true,
-      };
-    }
-  }
-
-  /**
-   * The tray piece ready to add with a tap: the last one put down from the tray, waiting (a ghost) at the free end of
-   * the piece just placed. A tap on the ghost puts it down there; a tap anywhere else puts it away (panning and
-   * zooming keep it). Null when none is.
-   */
-  private armed: TrayItem | null = null;
   /** Called when the ready tray piece changes (`carried`: clicked in the tray, following the mouse: see `carried`). */
   onArmed: ((item: TrayItem | null, carried?: boolean) => void) | null = null;
   /**
@@ -557,37 +542,158 @@ export class Interaction {
    * Says why not if it can't. Asked as a carried piece's last one goes down. Null: always.
    */
   trayCanCarry: ((item: TrayItem) => boolean) | null = null;
+  /** May this tray item come out now (Game mode: in the toy box, or made on the spot)? Null: always. */
+  trayAllowed: ((item: TrayItem) => boolean) | null = null;
+  /** Is there another of this tray item to put down (Game mode: in the toy box, not made on the spot)? Null: always. */
+  trayHas: ((item: TrayItem) => boolean) | null = null;
+  /** A piece taken from the tray was put down (`placed`), or not (refused, back over the tray, or the drag let go). */
+  onTrayPieceDropped: ((placed: boolean) => void) | null = null;
+  /** A train taken from the tray was put down: on the track (`placed`), or not (off it, or back over the tray). */
+  onTrayTrainDropped: ((placed: boolean) => void) | null = null;
 
-  /** Kits whose models are built (or asked for) ahead of a drag, and those waiting their turn. */
-  private readonly kitsWarmed = new Set<PieceTypeId>();
-  private readonly kitsToWarm: PieceTypeId[] = [];
-
-  /**
-   * Kit pieces shown in the tray: build their models when idle, one at a time, and check a placement of each once, so
-   * a kit's first drag isn't the one its model is built on (a long task as it comes out of the tray: 15-20 ms in
-   * headless Chromium on a desktop, several times that on a phone, delaying the first pointer moves) nor the one its
-   * placement checks are compiled on. A returning player's tray pictures are saved, so nothing else has built them.
-   */
+  startTrayDrag(item: TrayItem, e: PointerEvent): void {
+    this.trayHand.startTrayDrag(item, e);
+  }
+  guideHeld(held: { type: PieceTypeId; heading: number } | null): void {
+    this.trayHand.guideHeld(held);
+  }
   warmKits(items: readonly TrayItem[]): void {
-    const idle = this.kitsToWarm.length === 0;
-    for (const item of items)
-      if (item.kind === "piece" && isKit(item.type) && !this.kitsWarmed.has(item.type)) {
-        this.kitsWarmed.add(item.type);
-        this.kitsToWarm.push(item.type);
-      }
-    if (idle && this.kitsToWarm.length > 0) whenIdle(() => this.warmNextKit());
+    this.trayHand.warmKits(items);
+  }
+  arm(item: TrayItem | null): void {
+    this.trayHand.arm(item);
+  }
+  tapTrayPiece(item: TrayItem): void {
+    this.trayHand.tapTrayPiece(item);
+  }
+  isArmed(item: TrayItem): boolean {
+    return this.trayHand.isArmed(item);
+  }
+  isCarried(item: TrayItem): boolean {
+    return this.trayHand.isCarried(item);
+  }
+  carryTrayItem(item: TrayItem): void {
+    this.trayHand.carryTrayItem(item);
+  }
+  nextPropHeading(): number {
+    return this.trayHand.nextPropHeading();
+  }
+  get holdingKit(): boolean {
+    return this.trayHand.holdingKit;
+  }
+  trayArrow(props: boolean): number {
+    return this.trayHand.trayArrow(props);
+  }
+  turnTrayPiece(props = false, fine = false): void {
+    this.trayHand.turnTrayPiece(props, fine);
+  }
+  flipTrayPiece(): void {
+    this.trayHand.flipTrayPiece();
   }
 
-  private warmNextKit(): void {
-    const type = this.kitsToWarm.shift();
-    if (!type) return;
-    const next = () => {
-      // (Off the drag's path: a placement where the view is, its answer thrown away.)
-      const t = this.game.controls.target;
-      if (this.mode.kind === "idle") this.placement(type, false, { x: t.x, z: t.z, heading: 0 }, 0, -1);
-      if (this.kitsToWarm.length > 0) whenIdle(() => this.warmNextKit());
-    };
-    this.game.kitView.load(type).then(next, next);
+  get trayTurns(): number {
+    return this.trayHand.trayTurns;
+  }
+  set trayTurns(v: number) {
+    this.trayHand.trayTurns = v;
+  }
+  get trayFine(): number {
+    return this.trayHand.trayFine;
+  }
+  set trayFine(v: number) {
+    this.trayHand.trayFine = v;
+  }
+  get trayFlipped(): boolean {
+    return this.trayHand.trayFlipped;
+  }
+  set trayFlipped(v: boolean) {
+    this.trayHand.trayFlipped = v;
+  }
+  get propHeading(): number | null {
+    return this.trayHand.propHeading;
+  }
+  set propHeading(v: number | null) {
+    this.trayHand.propHeading = v;
+  }
+
+  private get armed(): TrayItem | null {
+    return this.trayHand.armed;
+  }
+  private get carried(): boolean {
+    return this.trayHand.carried;
+  }
+  private get carrying(): boolean {
+    return this.trayHand.carrying;
+  }
+  private get carriedThing() {
+    return this.trayHand.carriedThing;
+  }
+  private get carryAt(): { x: number; y: number } | null {
+    return this.trayHand.carryAt;
+  }
+  private set carryAt(v: { x: number; y: number } | null) {
+    this.trayHand.carryAt = v;
+  }
+  private get rightDown(): { id: number; x: number; y: number } | null {
+    return this.trayHand.rightDown;
+  }
+  private set rightDown(v: { id: number; x: number; y: number } | null) {
+    this.trayHand.rightDown = v;
+  }
+  private get roadReady() {
+    return this.trayHand.roadReady;
+  }
+  private get preview() {
+    return this.trayHand.preview;
+  }
+  private get previewAt(): Vector3 | null {
+    return this.trayHand.previewAt;
+  }
+  private get guided() {
+    return this.trayHand.guided;
+  }
+  private set guided(v: { type: PieceTypeId; heading: number } | null) {
+    this.trayHand.guided = v;
+  }
+  private get flipPressed(): boolean {
+    return this.trayHand.flipPressed;
+  }
+  private set flipPressed(v: boolean) {
+    this.trayHand.flipPressed = v;
+  }
+  private get flipSeat(): { target: number; connector: number } | null {
+    return this.trayHand.flipSeat;
+  }
+  private set flipSeat(v: { target: number; connector: number } | null) {
+    this.trayHand.flipSeat = v;
+  }
+
+  private showCarriedThing(at: { x: number; y: number } | null): void {
+    this.trayHand.showCarriedThing(at);
+  }
+  private placeCarriedThing(x: number, y: number): void {
+    this.trayHand.placeCarriedThing(x, y);
+  }
+  private carryCameraMoved(): boolean {
+    return this.trayHand.carryCameraMoved();
+  }
+  private refreshCarried(): void {
+    this.trayHand.refreshCarried();
+  }
+  private placeArmedAt(x: number, y: number, flipped?: boolean): boolean {
+    return this.trayHand.placeArmedAt(x, y, flipped);
+  }
+  private showPreview(x: number, y: number, touch = false, anywhere = false): void {
+    this.trayHand.showPreview(x, y, touch, anywhere);
+  }
+  private hidePreview(): void {
+    this.trayHand.hidePreview();
+  }
+  private onPreview(x: number, y: number): boolean {
+    return this.trayHand.onPreview(x, y);
+  }
+  private previewNextAt(pieceId: number): void {
+    this.trayHand.previewNextAt(pieceId);
   }
 
   /** Switch drawing track on or off (the tray's Draw chip). */
@@ -648,621 +754,6 @@ export class Interaction {
   }
 
   private eraseHinted = false;
-
-  arm(item: TrayItem | null): void {
-    if (this.signals.signalReady) {
-      this.signals.signalReady = false;
-      if (!item) this.onArmed?.(null);
-    }
-    // Taking something from the tray puts the eraser down.
-    if (item) this.setErasing(false);
-    // (A carried model or train is put away by anything made ready, or by nothing: see `carriedThing`.)
-    this.dropCarriedThing();
-    // A road is laid where the map is clicked (see `readyRoad`); anything else puts a ready road away.
-    if (item?.kind === "road") {
-      this.readyRoad(item);
-      return;
-    }
-    this.readyRoad(null);
-    if (item && item.kind !== "piece") item = null;
-    if (item === this.armed || (item && this.armed && trayKey(item) === trayKey(this.armed))) return;
-    this.armed = item;
-    this.flipPressed = false;
-    this.flipSeat = null;
-    if (this.carried) this.carryCursor(false);
-    this.carried = false;
-    this.carryAt = null;
-    this.hidePreview();
-    this.onArmed?.(item);
-  }
-
-  /** The first time a ready piece waits at a free end (see `previewNextAt`): how to add it. */
-  private hintArmed(): void {
-    if (this.armHinted) return;
-    this.armHinted = true;
-    this.hud.toast("Tap the piece waiting at the end to add it · tap anywhere else to stop", false, 3200);
-  }
-
-  private armHinted = false;
-
-  /**
-   * A road ready to lay (a road tapped in the tray): its outline follows the mouse over the map, and each click (or tap)
-   * on the map lays one there, without its card, ready for the next. Tapping it in the tray again, Esc, or taking
-   * something else from the tray puts it away. A drag on the map still moves the camera.
-   */
-  private roadReady: { item: Extract<TrayItem, { kind: "road" }>; drag: RoadDrag } | null = null;
-  private roadHinted = false;
-
-  private readyRoad(item: Extract<TrayItem, { kind: "road" }> | null): void {
-    if (this.roadReady) {
-      this.roads.cancel(this.roadReady.drag);
-      this.roadReady = null;
-      if (!item) this.onArmed?.(null);
-    }
-    if (!item) return;
-    if (this.armed) {
-      this.armed = null;
-      this.hidePreview();
-    }
-    this.clearSelection();
-    this.hud.hideCards();
-    this.roadReady = { item, drag: this.roads.begin(item.piece, this.trayHeld(), item.auto) };
-    this.onArmed?.(item);
-    if (!this.roadHinted) {
-      this.roadHinted = true;
-      this.hud.toast("Click the map to lay it · tap it in the tray again to stop", false, 3200);
-    }
-  }
-
-  /** Tray tap: a road is made ready to lay (or put away, if it already is); the ready piece is put away. */
-  tapTrayPiece(item: TrayItem): void {
-    if (item.kind === "signal") {
-      // (Tapped again: put away. The other signal tile tapped: that one's ready instead.)
-      const oneWay = !!item.oneWay;
-      this.signals.ready(!this.signals.signalReady || this.signals.signalOneWay !== oneWay, oneWay);
-      return;
-    }
-    if (item.kind === "road") {
-      this.arm(this.roadReady && trayKey(this.roadReady.item) === trayKey(item) ? null : item);
-      return;
-    }
-    if (this.isArmed(item)) this.arm(null);
-  }
-
-  /** Is this tray item the ready piece (waiting to be added with a tap)? */
-  isArmed(item: TrayItem): boolean {
-    return this.armed !== null && trayKey(this.armed) === trayKey(item);
-  }
-
-  /**
-   * The ready piece is carried: clicked in the tray with a mouse or pen. Its ghost follows the pointer over the map,
-   * snapping and checked as a held piece is, and each click on the map puts one down there, ready for the next.
-   * Clicking it in the tray again, Esc, a right-click, Draw or another tray item puts it away. A drag on the map still
-   * moves the camera. (On touch, a tap in the tray doesn't carry: see `tapTrayPiece`.)
-   */
-  private carried = false;
-  /** Where the mouse is over the map while carrying (null: off it, over the tray or a card). */
-  private carryAt: { x: number; y: number } | null = null;
-  private carryHinted = false;
-  /** A right button pressed on the map while carrying: let go without moving, it puts the carried piece away. */
-  private rightDown: { id: number; x: number; y: number } | null = null;
-
-  /**
-   * A model or a train carried (clicked in the tray, as a piece is: see `carried`): its ghost, worked out by its drag's
-   * own `updateDrag` as the mouse moves; each click on the map takes one from the tray and puts it down there, as a drag
-   * out of the tray would (Game mode: made on the spot, or refused saying why).
-   */
-  private carriedThing: { item: Extract<TrayItem, { kind: "prop" | "train" }>; m: Extract<Mode, { kind: "drag-prop" | "drag-train" }> } | null = null;
-
-  /** Is anything carried (a piece, a model or a train)? */
-  private get carrying(): boolean {
-    return this.carried || this.carriedThing !== null;
-  }
-
-  /** Is this tray item carried (clicked in the tray: see `carried`)? */
-  isCarried(item: TrayItem): boolean {
-    if (this.carriedThing) return trayKey(this.carriedThing.item) === trayKey(item);
-    return this.carried && this.isArmed(item);
-  }
-
-  /** The carried model or train put away: its ghost (and a model's outline) gone, unmarked in the tray. */
-  private dropCarriedThing(): void {
-    const c = this.carriedThing;
-    if (!c) return;
-    this.carriedThing = null;
-    this.carryAt = null;
-    this.carryCursor(false);
-    this.game.scene.remove(c.m.ghost);
-    if (c.m.kind === "drag-train") disposeObject(c.m.ghost);
-    else this.propHand.propOutline.hide();
-    this.game.invalidate();
-    this.onArmed?.(null);
-  }
-
-  /** A model or train's carried ghost, as its drag out of the tray starts it (turned as the tray says). */
-  private carriedDrag(item: Extract<TrayItem, { kind: "prop" | "train" }>): Extract<Mode, { kind: "drag-prop" | "drag-train" }> {
-    if (item.kind === "prop") return { ...this.propHand.propDrag(item.asset, -1, -3, this.nextPropHeading(), null, { x: 0, z: 0 }), quiet: true };
-    const cars = item.cars.map((kind, i) => ({ kind, facing: 1 as const, lever: 0 as const, look: item.looks?.[i] ?? ("classic" as const) }));
-    const ghost = this.trainHand.trainGhost(cars);
-    ghost.visible = false;
-    this.game.scene.add(ghost);
-    return { kind: "drag-train", pointerId: -3, cars, origin: null, ghost, target: null, overTray: true, motion: createPointerMotion(), facing: null };
-  }
-
-  /** The carried model or train shown where the mouse is (x, y), as its drag would hold it there; or hidden (null). */
-  private showCarriedThing(at: { x: number; y: number } | null): void {
-    const c = this.carriedThing;
-    if (!c || this.mode.kind !== "idle") return;
-    if (!at) {
-      if (!c.m.ghost.visible) return;
-      c.m.ghost.visible = false;
-      if (c.m.kind === "drag-prop") this.propHand.propOutline.hide();
-      this.game.invalidate();
-      return;
-    }
-    const touch = this.lastPointerWasTouch;
-    this.lastPointerWasTouch = false;
-    this.mode = c.m;
-    this.updateDrag(at.x, at.y);
-    this.mode = { kind: "idle" };
-    this.lastPointerWasTouch = touch;
-    this.game.director.setEdgePointer(null);
-    this.game.moveShadows();
-    this.game.invalidate();
-  }
-
-  /**
-   * A click on the map with a model or train carried: one taken from the tray and put down there, as if dragged out
-   * and let go (Game mode: made on the spot, or refused saying why, which puts it away). The next follows the mouse.
-   */
-  private placeCarriedThing(x: number, y: number): void {
-    const c = this.carriedThing;
-    if (!c) return;
-    if (this.trayAllowed && !this.trayAllowed(c.item)) {
-      this.arm(null);
-      return;
-    }
-    c.m.ghost.visible = false;
-    this.startTrayDrag(c.item, { pointerId: -1 } as PointerEvent);
-    const m = this.mode;
-    if (m.kind !== "drag-prop" && m.kind !== "drag-train") return;
-    // (Facing as the carried ghost shown there faces: the mouse's way along the track.)
-    if (m.kind === "drag-train" && c.m.kind === "drag-train") {
-      copyPointerMotion(c.m.motion, m.motion);
-      m.facing = c.m.facing;
-    }
-    const touch = this.lastPointerWasTouch;
-    this.lastPointerWasTouch = false;
-    this.updateDrag(x, y);
-    this.lastPointerWasTouch = touch;
-    m.overTray = false;
-    if (m.kind === "drag-prop") this.propHand.dropProp(m);
-    else this.trainHand.dropTrain(m);
-    // (Carried, what's put down isn't selected, nor its card opened: the next goes down with the next click.)
-    if (this.carriedThing) {
-      this.clearSelection();
-      this.hud.hideCards();
-      // A model comes out turned as the last one went down.
-      if (c.m.kind === "drag-prop") c.m.heading = this.nextPropHeading();
-      this.showCarriedThing({ x, y });
-    }
-  }
-
-  /** A tray item clicked with a mouse or pen: a piece is carried (or put away, if it was); a road is made ready. */
-  carryTrayItem(item: TrayItem): void {
-    if (item.kind !== "piece" && item.kind !== "prop" && item.kind !== "train") {
-      this.tapTrayPiece(item);
-      return;
-    }
-    if (this.isCarried(item)) {
-      this.arm(null);
-      return;
-    }
-    this.cancel();
-    this.setDrawing(false);
-    this.setErasing(false);
-    this.arm(null);
-    this.clearSelection();
-    this.hud.hideCards();
-    if (item.kind === "piece") {
-      this.arm(item);
-      this.carried = true;
-    } else this.carriedThing = { item, m: this.carriedDrag(item) };
-    this.onArmed?.(item, true);
-    this.carryCursor(true);
-    // (Up a good while, the first time: QA missed it at three seconds.)
-    if (!this.carryHinted) {
-      this.carryHinted = true;
-      this.hud.toast("Click to place · Esc to stop", false, 7000);
-    }
-  }
-
-  /** Over the map, the pointer says something's carried (a copy cursor), or goes back to the arrow. */
-  private carryCursor(on: boolean): void {
-    this.game.canvas.style.cursor = on ? "copy" : "";
-  }
-
-  /** The camera as last seen with something carried (see `tick`): its ghost is placed again when it moves. */
-  private readonly carryCamera: number[] = [];
-
-  /** Has the camera moved since this was last asked (see `tick`)? */
-  private carryCameraMoved(): boolean {
-    const c = this.game.camera;
-    const now = [c.position.x, c.position.y, c.position.z, c.quaternion.x, c.quaternion.y, c.quaternion.z, c.quaternion.w];
-    const last = this.carryCamera;
-    let moved = last.length !== now.length;
-    for (let i = 0; i < now.length && !moved; i++) moved = Math.abs(now[i] - last[i]) > (i < 3 ? 0.01 : 1e-6);
-    if (moved) for (let i = 0; i < now.length; i++) last[i] = now[i];
-    return moved;
-  }
-
-  /** Whatever's carried shown again where the mouse is (the view moved, or an undo changed the map). */
-  private refreshCarried(): void {
-    const at = this.carryAt;
-    if (!at || this.mode.kind !== "idle") return;
-    if (this.carriedThing) this.showCarriedThing(at);
-    else if (this.carried) this.showPreview(at.x, at.y);
-  }
-
-  /** The carried piece's ghost shown again where the mouse is (it was turned or flipped in the tray). */
-  private refreshCarry(): void {
-    this.hidePreview();
-    const at = this.carryAt;
-    if (at) this.showPreview(at.x, at.y);
-  }
-
-  /** Quarter turns a road comes out of the tray at: as set in the tray, from facing away from the camera. */
-  private trayHeld(): number {
-    return Math.round(this.cameraHeading() / (Math.PI / 2)) + Math.floor(this.trayTurns / 2);
-  }
-
-  /**
-   * Put the ready piece down at screen point x, y (where its ghost waits), as if dragged there from the tray and let
-   * go: onto the free end there. True if one was tried (placed, or refused with the reason shown).
-   */
-  private placeArmedAt(x: number, y: number, flipped?: boolean): boolean {
-    const item = this.armed;
-    if (!item) return false;
-    // The ready piece comes out of the toy box like one taken from the tray (Game mode: owned, or made on the spot).
-    if (this.trayAllowed && !this.trayAllowed(item)) return false;
-    this.startTrayDrag(item, { pointerId: -1 } as PointerEvent);
-    const m = this.mode;
-    if (m.kind !== "drag-piece") return false;
-    m.tapReach = TAP_REACH;
-    // (The waiting one tapped: mirrored as it was shown.)
-    if (flipped !== undefined) this.mirrorHeld(m, flipped);
-    // A tap puts it where the finger is, not above it (as a held piece floats).
-    const touch = this.lastPointerWasTouch;
-    this.lastPointerWasTouch = false;
-    this.updateDrag(x, y);
-    this.lastPointerWasTouch = touch;
-    m.overTray = false;
-    if (!m.ghost.visible) {
-      this.cancel();
-      return false;
-    }
-    this.dropPiece(m);
-    return true;
-  }
-
-  /** May this tray item come out now (Game mode: in the toy box, or made on the spot)? Null: always. */
-  trayAllowed: ((item: TrayItem) => boolean) | null = null;
-  /** Is there another of this tray item to put down (Game mode: in the toy box, not made on the spot)? Null: always. */
-  trayHas: ((item: TrayItem) => boolean) | null = null;
-  /** A piece taken from the tray was put down (`placed`), or not (refused, back over the tray, or the drag let go). */
-  onTrayPieceDropped: ((placed: boolean) => void) | null = null;
-  /** A train taken from the tray was put down: on the track (`placed`), or not (off it, or back over the tray). */
-  onTrayTrainDropped: ((placed: boolean) => void) | null = null;
-
-  /** The ready piece shown where it would go (as if held there): waiting at the free end of the piece just put down. */
-  private preview: Extract<Mode, { kind: "drag-piece" }> | null = null;
-
-  private showPreview(x: number, y: number, touch = false, anywhere = false): void {
-    const item = this.armed;
-    // Over track (or a train, a model) a click selects what's there, so nothing is shown: the piece appears only where
-    // a click would put it down.
-    // (Carried, it shows over track too: a click there puts it down, joined to it.)
-    if (!item || item.kind !== "piece" || this.mode.kind !== "idle" || this.picking || (!this.carried && (this.somethingSelected() || this.pick(x, y)))) {
-      this.hidePreview();
-      return;
-    }
-    const m = (this.preview ??= { ...this.pieceFromTray(item, -2), tapReach: TAP_REACH });
-    // Worked out exactly as a held piece is, then drawn where it would land (no trailing: it's not in a hand).
-    const wasTouch = this.lastPointerWasTouch;
-    this.lastPointerWasTouch = touch;
-    this.mode = m;
-    this.updateDrag(x, y);
-    this.mode = { kind: "idle" };
-    this.lastPointerWasTouch = wasTouch;
-    this.game.director.setEdgePointer(null);
-    m.overTray = !anywhere && this.hud.isOverTray(x, y);
-    if (m.overTray) m.ghost.visible = false;
-    const mat = m.ghost.matrix;
-    mat.makeRotationY(-m.goal.heading);
-    mat.setPosition(m.goal.x, m.goal.y, m.goal.z);
-    this.game.moveShadows();
-    this.game.invalidate();
-  }
-
-  private hidePreview(): void {
-    const m = this.preview;
-    if (!m) return;
-    this.preview = null;
-    this.previewAt = null;
-    this.previewFacing = null;
-    this.game.scene.remove(m.ghost);
-    this.treeKey = "";
-    this.game.previewTrees(null);
-    this.game.invalidate();
-  }
-
-  /** The waiting ghost worked out again where it waits, mirrored from how it was shown (Flip was pressed for it). */
-  private reshowPreview(): void {
-    const at = this.previewAt;
-    const item = this.armed;
-    if (!at || !this.preview || item?.kind !== "piece") return;
-    const flipped = !this.preview.flipped;
-    const v = at.clone().project(this.game.camera);
-    const r = this.game.canvas.getBoundingClientRect();
-    const facing = this.previewFacing;
-    this.hidePreview();
-    this.newPreview(facing);
-    this.mirrorHeld(this.preview!, flipped);
-    this.showPreview(r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height, false, true);
-    if (this.preview?.ghost.visible) {
-      this.previewAt = at;
-      this.previewFacing = facing;
-    } else this.hidePreview();
-  }
-
-  /** Where (world) the ghost was shown from: a tap on the ghost puts the piece down there. */
-  private previewAt: Vector3 | null = null;
-  /** The heading the waiting ghost is held at (running on from the free end it waits at), or null for the tray's. */
-  private previewFacing: number | null = null;
-
-  /** A fresh waiting ghost for the ready tray piece, held at `facing` if given (else as the tray turns it). */
-  private newPreview(facing: number | null): void {
-    const item = this.armed;
-    if (item?.kind !== "piece") return;
-    this.hidePreview();
-    const m = { ...this.pieceFromTray(item, -2), tapReach: TAP_REACH };
-    if (facing !== null && this.guided?.type !== item.type) m.heading = facing;
-    this.preview = m;
-  }
-
-  /** The heading a tray piece has with its first end joined to free end `w` (so it runs on from it). */
-  private headingOnFrom(item: Extract<TrayItem, { kind: "piece" }>, w: WorldConnector): number {
-    const type: PieceTypeId = item.auto ? "straight-216" : item.type;
-    const flipped = this.trayFlipped && getPieceDef(type, false).flippable;
-    const c = getPieceDef(type, flipped).connectors[0].pose;
-    return normalizeAngle(w.heading + Math.PI - c.heading);
-  }
-
-  /** True if screen point x, y is on the waiting ghost (or close by: it's a small thing to hit with a finger). */
-  private onPreview(x: number, y: number): boolean {
-    const m = this.preview;
-    if (!m || !m.ghost.visible || !this.previewAt) return false;
-    const r = this.game.canvas.getBoundingClientRect();
-    const at = (v: Vector3) => ({ x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height });
-    // Near its middle, or near where it was shown from (the free end's side of it).
-    const mid = at(new Vector3(m.goal.x, m.goal.y, m.goal.z).project(this.game.camera));
-    const from = at(this.previewAt.clone().project(this.game.camera));
-    const reach = 44;
-    return Math.hypot(x - mid.x, y - mid.y) < reach || Math.hypot(x - from.x, y - from.y) < reach;
-  }
-
-  /** After a ready piece goes down: show the next one waiting at the piece's free end (or, with none in view, put it away). */
-  private previewNextAt(pieceId: number): void {
-    const g = this.game;
-    const p = g.layout.getPiece(pieceId);
-    if (!p) return;
-    const w: WorldConnector = { x: 0, z: 0, heading: 0, y: 0, kind: "socket" };
-    const def = getPieceDef(p.type, p.flipped);
-    const r = g.canvas.getBoundingClientRect();
-    // Only at an end the line runs on from (not beside the road a terminus came in by, nor round a turntable).
-    const ends = onwardEnds(def, def.connectors.map((_, i) => g.layout.joinedConnector(connectorRef(pieceId, i)) !== -1));
-    // A little beyond the end, clear of the track (a tap there puts it down; one on the track selects that), within the
-    // piece's reach ahead of the end: a short one's middle as seated there (`waitAhead`; a flat 60 mm left a tight
-    // curve waiting loose, unjoined, turned as the camera faces). The Auto piece is held as the long straight.
-    const item = this.armed;
-    const ahead = item?.kind === "piece" ? waitAhead(item.auto ? "straight-216" : item.type, this.trayFlipped) : WAIT_AHEAD;
-    // A free end in view (clear of the tray) if there is one; else one out of view, waiting there till you pan to it.
-    for (const inView of [true, false]) {
-      for (const i of ends) {
-        const ref = connectorRef(pieceId, i);
-        g.layout.worldConnector(ref, w);
-        const at = new Vector3(w.x + Math.cos(w.heading) * ahead, w.y, w.z + Math.sin(w.heading) * ahead);
-        const v = at.clone().project(g.camera);
-        if (v.z > 1) continue;
-        const sx = r.left + ((v.x + 1) / 2) * r.width;
-        const sy = r.top + ((1 - v.y) / 2) * r.height;
-        if (inView && (Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95 || this.hud.isOverTray(sx, sy))) continue;
-        // Held running on from this end, not as the tray's Turn has it: turned across the line it's past the snap's
-        // turn limit, and waited there loose and crosswise (playthrough).
-        const facing = item?.kind === "piece" ? this.headingOnFrom(item, w) : null;
-        this.newPreview(facing);
-        this.showPreview(sx, sy, false, !inView);
-        if (this.preview?.ghost.visible) {
-          this.previewAt = at;
-          this.previewFacing = facing;
-          // (Said only now: a terminus, or a piece with no room at its ends, has nothing waiting, and is put away.)
-          this.hintArmed();
-          return;
-        }
-        this.hidePreview();
-      }
-    }
-    this.arm(null);
-  }
-
-  /** How pieces come out of the tray: eighth turns from facing away from the camera, and mirrored or not. */
-  trayTurns = 0;
-  /** ...and fine steps (15°, `FINE_STEP`) past that eighth: 0, 1 or 2 (Shift+R, Shift on Turn, with nothing in hand). */
-  trayFine = 0;
-
-  /** The heading (plan) the next piece comes out of the tray at. */
-  private trayHeading(): number {
-    return this.cameraHeading() + this.trayTurns * COARSE_STEP + this.trayFine * FINE_STEP;
-  }
-  trayFlipped = false;
-  /**
-   * Flip pressed for the piece in hand (till it's put down, or another's taken): a curved ramp is then as the player
-   * flips it, not turned on as the curve it meets. (On a desktop the piece in hand is made anew each time the mouse
-   * comes back over the map, from the tray's turn and flip: this outlasts it.)
-   */
-  private flipPressed = false;
-  /**
-   * Flip pressed while the piece in hand was seated on a free end (`target`) by its end `connector`: it stays seated
-   * by that end there, mirrored, as it's moved about on that end (findSnap picks the end that turns it least from how
-   * it's held, and by its other end a curve flipped lies just as it did before: 2026-11-27). Till it's seated on
-   * another end, put down, or another's taken.
-   */
-  private flipSeat: { target: number; connector: number } | null = null;
-
-  /**
-   * Which way the next model from the tray faces (its front, world heading): the way the last one placed or turned
-   * faced, so a row of houses comes out alike; at first, toward the camera.
-   */
-  propHeading: number | null = null;
-
-  nextPropHeading(): number {
-    return this.propHeading ?? this.cameraHeading() + Math.PI;
-  }
-
-  /**
-   * The tray's Turn arrow, as seen on screen (degrees clockwise from straight up = away from the camera): which way
-   * the next model faces (`props`), or the next piece runs.
-   */
-  /**
-   * Is a kit piece in hand, or ready to put down with a tap (from a models shelf, whose tray shows only Turn: Flip
-   * shows too, and Turn and Flip act on the kit)?
-   */
-  get holdingKit(): boolean {
-    if (this.mode.kind === "drag-piece") return isKit(this.mode.type);
-    return this.armed?.kind === "piece" && isKit(this.armed.type);
-  }
-
-  trayArrow(props: boolean): number {
-    const d = new Vector3();
-    this.game.camera.getWorldDirection(d);
-    const heading = props ? this.nextPropHeading() : this.trayHeading();
-    const a = ((heading - Math.atan2(d.z, d.x)) * 180) / Math.PI;
-    return ((a % 360) + 540) % 360 - 180;
-  }
-
-  /**
-   * Tray "Turn": turns the piece in hand (if any) and every piece taken out after it (`props`: every model), an eighth
-   * (to the next eighth, if it's turned in between), or `fine`, 15° (`FINE_STEP`).
-   */
-  turnTrayPiece(props = false, fine = false): void {
-    // (A kit piece from a models shelf, in hand or ready, turns as a piece: the shelf's own Turn is for models.)
-    if ((props && !this.holdingKit) || this.mode.kind === "drag-prop") {
-      if (this.mode.kind === "drag-prop") this.rotateSelected(fine);
-      else {
-        const h = this.nextPropHeading();
-        this.propHeading = fine ? nextFine(h) : nextCoarse(h);
-        // (Carried, its ghost turns where it is.)
-        const c = this.carriedThing;
-        if (c?.m.kind === "drag-prop") {
-          c.m.heading = this.propHeading;
-          if (this.carryAt) this.showCarriedThing(this.carryAt);
-        }
-      }
-      return;
-    }
-    const holding = this.mode.kind === "drag-piece";
-    if (holding) this.rotateSelected(fine);
-    // (Roads go on squares: a quarter turn each time, fine or not.)
-    if (this.mode.kind === "drag-road") this.roads.turnHeld(this.mode.drag);
-    else if (this.roadReady) this.roads.turnHeld(this.roadReady.drag);
-    const was = this.trayHeading();
-    if (fine && this.trayFine < 2) this.trayFine++;
-    else {
-      // (Turned in between, Turn goes on to the next eighth: as `nextCoarse`.)
-      this.trayFine = 0;
-      this.trayTurns = (this.trayTurns + 1) % 8;
-    }
-    this.guided = null;
-    // Nothing in hand: the next piece shows for a moment, turning, so you see which way it'll come out. (Carried, its
-    // ghost turns.)
-    if (this.carried && !holding) this.refreshCarry();
-    else if (!holding && !this.roadReady && this.mode.kind !== "drag-road") this.showNextPiece(was);
-    this.onTurned?.();
-  }
-
-  /** The next piece shown turning (Turn pressed with nothing in hand), and how long it has left. */
-  private nextShown: { mesh: Mesh; heading: number } | null = null;
-
-  /**
-   * Show the piece the tray will give next (the ready one, else a long straight) floating in the middle of the view,
-   * turning from `from` to the way it'll come out now (mirrored as it'll come out), for a second, then away.
-   */
-  private showNextPiece(from: number): void {
-    const g = this.game;
-    const r = g.canvas.getBoundingClientRect();
-    const ground = this.groundAt(r.left + r.width / 2, r.top + r.height * 0.42);
-    if (!ground) return;
-    const item = this.armed?.kind === "piece" ? this.armed : null;
-    const type: PieceTypeId = item && !item.auto ? item.type : "straight-216";
-    const flipped = this.trayFlipped && getPieceDef(type, false).flippable;
-    const to = this.trayHeading();
-    const old = this.nextShown;
-    if (old) {
-      from = old.heading;
-      this.dropHeld(old.mesh);
-    }
-    const mesh = this.heldMesh(type, flipped);
-    g.scene.add(mesh);
-    const shown = { mesh, heading: to };
-    this.nextShown = shown;
-    // Its middle over the spot, as it's turned.
-    const at = (heading: number): PiecePose => {
-      const p = poseForCentre(type, flipped, ground.x, ground.z, heading);
-      return { x: p.x, y: ground.y + HOLD_LIFT * 3, z: p.z, heading };
-    };
-    let held = 0;
-    g.flourishes.add(
-      turn(mesh, at(from), at(to), () => {
-        if (this.nextShown !== shown) return;
-        // A moment to see it, then away.
-        g.flourishes.add({
-          update: (dt) => (held += dt) < 1,
-          dispose: () => {
-            if (this.nextShown !== shown) return;
-            g.flourishes.add(
-              shrinkAway(mesh, () => {
-                this.dropHeld(mesh);
-                if (this.nextShown === shown) this.nextShown = null;
-              }),
-            );
-          },
-        });
-      }),
-    );
-    g.invalidate();
-  }
-
-  /** Tray "Flip": mirrors the piece in hand (if any) and every piece taken out after it. */
-  flipTrayPiece(): void {
-    const holding = this.mode.kind === "drag-piece";
-    // Flip mirrors what's shown. A carried or waiting curve may be shown mirrored from the tray's setting (turned on as
-    // the curve it meets: `keepTurning`), so the tray's hand becomes the other of the one shown, not just the other of
-    // the tray's own (which, for such a curve, was the hand already shown: Flip did nothing, 2026-11-27). Kept while
-    // the mouse is over the button (the ghost hidden, its hand remembered).
-    const shown = !holding && this.preview && !this.preview.auto && mirrors(this.preview.type) ? this.preview.heldFlipped : null;
-    if (holding) this.flipSelected();
-    else if (this.preview) this.pinFlipSeat(this.preview);
-    this.trayFlipped = shown !== null ? !shown : !this.trayFlipped;
-    this.flipPressed = true;
-    this.guided = null;
-    // Nothing in hand: the next piece shows for a moment, mirrored as it'll come out. (Carried, its ghost flips.)
-    if (this.carried && !holding) this.refreshCarry();
-    // Waiting at the end of the last one put down: it's shown again there, mirrored (as the player has it now, not
-    // turning on as the curve it meets: #8), so a tap on it puts down what's shown.
-    else if (!holding && this.preview?.ghost.visible && this.previewAt) this.reshowPreview();
-    else if (!holding && !this.roadReady && this.mode.kind !== "drag-road") this.showNextPiece(this.nextShown?.heading ?? this.trayHeading());
-    this.onTurned?.();
-  }
 
   // ---- pointer ----------------------------------------------------------------------------------------------
 
@@ -1357,9 +848,12 @@ export class Interaction {
     // The Signal tool: on the track, a drag along it puts signals down (`signal-run`); off it, a tap still says where
     // to tap, and a drag pans.
     if (this.signals.signalReady && this.touches.size <= 1) {
-      if (this.signals.onTrackAt(e.clientX, e.clientY)) {
+      // (On the track, or near enough a joint or a signal for a tap to do something: its preview shown as the finger goes
+      // down, and a tap lands just there. Else a drag pans.)
+      const aim = this.signals.pressAt(e.clientX, e.clientY);
+      if (aim || this.signals.onTrackAt(e.clientX, e.clientY)) {
         this.game.controls.enabled = false;
-        this.mode = { kind: "signal-run", pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false, ats: [], ghosts: [], gap: this.signals.trainGap(), fx: NaN, fz: NaN, oneWay: this.signals.signalOneWay };
+        this.mode = { kind: "signal-run", pointerId: e.pointerId, x: e.clientX, y: e.clientY, moved: false, ats: [], ghosts: [], gap: this.signals.trainGap(), fx: NaN, fz: NaN, oneWay: this.signals.signalOneWay, aim };
         return;
       }
       this.floorDown = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, signal: true };
@@ -1533,6 +1027,13 @@ export class Interaction {
     }
     const m = this.mode;
     if (m.kind === "idle" && this.landCursor && e.pointerType === "mouse" && e.target === this.game.canvas) this.showSquare(this.squareAt(e.clientX, e.clientY));
+    // Nothing in hand, the mouse over a signal: it's lit (a click opens it).
+    if (m.kind === "idle" && e.pointerType === "mouse" && !this.floorDown && !this.signals.signalReady && !this.carrying && !this.roadReady) this.signals.hoverMark(e.clientX, e.target === this.game.canvas ? e.clientY : null);
+    // With the Signal tool, its preview follows the mouse: where a click puts a signal, and which way it faces.
+    if (m.kind === "idle" && this.signals.signalReady && e.pointerType === "mouse" && !this.floorDown) {
+      if (e.target !== this.game.canvas || this.hud.isOverTray(e.clientX, e.clientY)) this.signals.hideHover();
+      else this.signals.hover(e.clientX, e.clientY);
+    }
     // A ready road's outline follows the mouse (not while the camera's being dragged).
     if (m.kind === "idle" && this.roadReady && e.pointerType === "mouse" && !this.floorDown) {
       const off = e.target !== this.game.canvas || this.hud.isOverTray(e.clientX, e.clientY);
@@ -1667,7 +1168,7 @@ export class Interaction {
     // Stations and depots are part of the map and stay put (but the starter map's lumber yard and sawmill: `movableMapDepot`).
     if (m.press.kind === "piece" && this.fixedLabel(m.press.pieceId) && !this.movesAsPlaced(m.press.pieceId)) return idle();
     // Track with a train on it stays put: lifted, it would derail the train (a turntable carrying an engine, say).
-    const lifts = m.press.kind === "piece" ? (this.picking ? (this.picked.has(m.press.pieceId) ? this.pickedWithRisers() : []) : [m.press.pieceId]) : m.press.kind === "depot" ? [this.movableIndustry(m.press.depotId)] : [];
+    const lifts = m.press.kind === "piece" ? (this.picking ? (this.picked.has(m.press.pieceId) ? this.groupHand.pickedWithRisers() : []) : [m.press.pieceId]) : m.press.kind === "depot" ? [this.movableIndustry(m.press.depotId)] : [];
     if (lifts.some((id) => id !== -1 && this.game.sim.pieceOccupied(id))) {
       this.hud.toast(TRAIN_ON_TRACK);
       return idle();
@@ -1680,7 +1181,7 @@ export class Interaction {
     if (m.press.kind === "piece" && this.picking) {
       // Picking: a drag on a picked piece moves them all; anywhere else it pans (so a pan never breaks the group).
       if (!this.picked.has(m.press.pieceId)) return idle();
-      this.beginGroupMove(m.press.pieceId, m.pointerId, m.x, m.y);
+      this.groupHand.beginGroupMove(m.press.pieceId, m.pointerId, m.x, m.y);
     } else if (m.press.kind === "piece") this.beginPieceMove(m.press.pieceId, m.pointerId, m.ground);
     else if (m.press.kind === "depot" && this.movableIndustry(m.press.depotId) !== -1) this.beginPieceMove(this.movableIndustry(m.press.depotId), m.pointerId, m.ground);
     else if (m.press.kind === "cargo") this.trainHand.beginCargoDrag(m.press.slot, m.press.cargo, m.pointerId);
@@ -2103,7 +1604,7 @@ export class Interaction {
       this.mode = { kind: "idle" };
       this.draw.end();
     } else if (m.kind === "drag-piece") this.dropPiece(m);
-    else if (m.kind === "drag-group") this.dropGroup(m);
+    else if (m.kind === "drag-group") this.groupHand.dropGroup(m);
     else if (m.kind === "drag-prop") this.propHand.dropProp(m);
     else if (m.kind === "drag-road") {
       this.game.director.setEdgePointer(null);
@@ -2189,7 +1690,7 @@ export class Interaction {
     } else if (m.kind === "drag-scenery") {
       this.propHand.outlineScenery(m.scenery, 0, 0);
     } else if (m.kind === "drag-group") {
-      this.putGroupBack(m);
+      this.groupHand.putGroupBack(m);
     } else if (m.kind === "drag-road") this.roads.cancel(m.drag);
     else if (m.kind === "draw-track") this.draw.cancel();
     else if (m.kind === "erase") this.eraseHand.show(null);
@@ -2376,7 +1877,7 @@ export class Interaction {
         this.clearSelection();
         this.onRuinTap(ruin);
       } else if (this.fixedLabel(p.pieceId)) this.hud.toast(this.fixedLabel(p.pieceId)!);
-      else if (this.picking || add) this.togglePick(p.pieceId);
+      else if (this.picking || add) this.groupHand.togglePick(p.pieceId);
       else this.selectPiece(p.pieceId);
       return;
     }
@@ -2476,7 +1977,7 @@ export class Interaction {
   ruinAtScreen(x: number, y: number): number {
     this.setNdc(x, y);
     const g = this.game;
-    for (const h of this.raycaster.intersectObject(g.ruinsView.group, true)) {
+    for (const h of this.picker.raycaster.intersectObject(g.ruinsView.group, true)) {
       const id = ruinAt(g.landscape, h.point.x, h.point.z);
       if (id !== -1) return id;
     }
@@ -2489,11 +1990,30 @@ export class Interaction {
     this.game.trackView.setHighlight(id);
     const p = this.game.layout.getPiece(id)!;
     const info = pieceInfo(p.type);
-    this.hud.showPieceCard(getPieceDef(p.type, false).flippable, isLift(p.type) ? LIFT_NAME : info.name, true, true, true, this.pieceNote?.(id) ?? info.detail);
+    // (An extra stop, Game mode's: its own name, the town it serves or why none, a tap to serve the other: halt-card.ts.)
+    const halt = this.extraStops ? haltCard(this.game.world, id) : null;
+    this.hud.showPieceCard(getPieceDef(p.type, false).flippable, halt?.title ?? (isLift(p.type) ? LIFT_NAME : info.name), true, true, true, halt?.serves ?? this.pieceNote?.(id) ?? info.detail);
+    if (halt) this.hud.showHaltCard(halt.none, halt.help, halt.others, (i) => this.pickTown(id, halt.others[i].townId));
     // (The game's own rows on a piece's card: the Royal shed's Bring out, game/royal.ts.)
     this.onPieceCard?.(id);
     this.keepClearOfCard(() => this.pieceCentre(id));
     if (!this.fixedLabel(id)) this.hintDrag();
+  }
+
+  /** Game mode: a halt's card is an extra stop's (`haltCard`), with its name and town. */
+  extraStops = false;
+  /** A halt's town chosen on its card, and it named afresh: the game redraws its board and saves. */
+  onHaltRenamed: ((pieceId: number) => void) | null = null;
+
+  /** A halt's card's "Serve Dimbleby instead": it's that town's stop now, named for it; its card drawn again. */
+  private pickTown(pieceId: number, townId: number): void {
+    if (!pickHaltTown(this.game.world, pieceId, townId)) return;
+    const name = this.game.economy.depotAtPiece(pieceId)?.name ?? "";
+    const town = this.game.landscape.towns.find((t) => t.id === townId)?.name ?? "";
+    this.hud.toast(`${name} is a stop of ${town} now`, false, 3000);
+    this.onHaltRenamed?.(pieceId);
+    this.changed();
+    if (this.selectedPiece === pieceId) this.selectPiece(pieceId);
   }
 
   private dragHinted = hintSeen("drag-selected");
@@ -2640,7 +2160,7 @@ export class Interaction {
       const level = new Plane(new Vector3(0, 1, 0), -p.y);
       const onLevel = (x: number, y: number) => {
         this.setNdc(x, y);
-        return this.raycaster.ray.intersectPlane(level, new Vector3());
+        return this.picker.raycaster.ray.intersectPlane(level, new Vector3());
       };
       const from = onLevel(sx, sy);
       const to = onLevel(side ? card.left / 2 : sx, side ? sy : (top + card.top) / 2);
@@ -2768,7 +2288,7 @@ export class Interaction {
       return;
     }
     if (this.picking) {
-      this.turnPicked();
+      this.groupHand.turnPicked();
       return;
     }
     const id = this.selectedPiece;
@@ -3484,7 +3004,7 @@ export class Interaction {
       return;
     }
     if (this.picking) {
-      this.deletePicked();
+      this.groupHand.deletePicked();
       return;
     }
     if (this.selectedPiece === -1) return;
@@ -3535,328 +3055,16 @@ export class Interaction {
 
   // ---- dragging pieces --------------------------------------------------------------------------------------
 
-  // ---- picking several pieces --------------------------------------------------------------------------------
+  // ---- picking several pieces (delegated to GroupHand) ----------------------------------------------------
 
-  /** Piece card "Select more": the selected piece is the first picked, and taps on track pick more. */
   selectMore(): void {
-    this.arm(null);
-    const first = this.selectedPiece;
-    this.clearSelection();
-    this.picking = true;
-    this.pickFirst(first);
-    this.showPicked();
+    this.groupHand.selectMore();
   }
-
-  /**
-   * The piece selected when picking starts becomes the first picked, unless a train is on it (said so: a group with
-   * it couldn't be moved, turned or taken up).
-   */
-  private pickFirst(id: number): void {
-    if (id === -1) return;
-    if (this.game.sim.pieceOccupied(id)) this.hud.toast(TRAIN_ON_TRACK);
-    else this.picked.add(id);
-  }
-
-  /** Group card "Done": let the picked pieces go. */
   doneSelecting(): void {
-    this.clearSelection();
-    this.hud.hideCards();
+    this.groupHand.doneSelecting();
   }
-
-  /** Can this piece be picked to move with others? Not stations and depots, nor track a train stands on. */
-  private pickable(id: number): boolean {
-    return this.game.layout.getPiece(id) !== undefined && this.fixedLabel(id) === null && !this.game.sim.pieceOccupied(id);
-  }
-
-  /** Tap while picking (or Shift+click): pick a piece, or put it back. */
-  private togglePick(id: number): void {
-    if (!this.picking) {
-      const first = this.selectedPiece;
-      this.clearSelection();
-      this.picking = true;
-      this.pickFirst(first);
-      // (Shift+click on the piece selected, a train on it: said once.)
-      if (first === id && !this.picked.has(id)) {
-        this.showPicked();
-        return;
-      }
-    }
-    if (this.picked.has(id)) this.picked.delete(id);
-    else if (this.game.sim.pieceOccupied(id)) this.hud.toast(TRAIN_ON_TRACK);
-    else if (this.pickable(id)) this.picked.add(id);
-    this.showPicked();
-  }
-
-  /** Group card "Joined track": pick all the track joined to the picked pieces (up to stations, depots and trains). */
   selectJoined(): void {
-    for (const id of this.joinedTrack()) this.picked.add(id);
-    this.showPicked();
-  }
-
-  /** The pickable track joined (through any number of joints) to the picked pieces, not yet picked. */
-  private joinedTrack(limit = Infinity): number[] {
-    const layout = this.game.layout;
-    const seen = new Set(this.picked);
-    const queue = [...this.picked];
-    const found: number[] = [];
-    while (queue.length > 0 && found.length < limit) {
-      const id = queue.pop()!;
-      const p = layout.getPiece(id);
-      if (!p) continue;
-      const count = getPieceDef(p.type, p.flipped).connectors.length;
-      for (let i = 0; i < count; i++) {
-        const other = layout.joinedConnector(connectorRef(id, i));
-        if (other === -1) continue;
-        const next = pieceOfRef(other);
-        if (seen.has(next)) continue;
-        seen.add(next);
-        if (!this.pickable(next)) continue;
-        found.push(next);
-        queue.push(next);
-      }
-    }
-    return found;
-  }
-
-  private showPicked(tone: OutlineTone = "select"): void {
-    this.game.trackView.setHighlights(this.picked, tone);
-    this.hud.showGroupCard(this.picked.size, this.joinedTrack(1).length > 0);
-    this.game.invalidate();
-  }
-
-  /**
-   * The picked pieces and the risers that hold only them up (a raised run takes its stands along; a riser under a
-   * joint to track left behind stays with that track).
-   */
-  private pickedWithRisers(): number[] {
-    return this.withRisers(this.picked);
-  }
-
-  /** These pieces and the risers that hold only them up (see `pickedWithRisers`). */
-  private withRisers(pieces: Iterable<number>): number[] {
-    const layout = this.game.layout;
-    const ids = [...pieces].filter((id) => layout.getPiece(id));
-    const members = new Set(ids);
-    const ends: { x: number; z: number; y: number; mine: boolean }[] = [];
-    const w: WorldConnector = { x: 0, z: 0, heading: 0, y: 0, kind: "socket" };
-    for (const id of layout.pieceIds()) {
-      const p = layout.getPiece(id)!;
-      if (p.type === "riser") continue;
-      const count = getPieceDef(p.type, p.flipped).connectors.length;
-      for (let i = 0; i < count; i++) {
-        layout.worldConnector(connectorRef(id, i), w);
-        ends.push({ x: w.x, z: w.z, y: w.y, mine: members.has(id) });
-      }
-    }
-    for (const id of layout.pieceIds()) {
-      const r = layout.getPiece(id)!;
-      if (r.type !== "riser" || members.has(id)) continue;
-      const over = ends.filter((e) => Math.hypot(e.x - r.pose.x, e.z - r.pose.z) < 6 && e.y > r.y);
-      if (over.length > 0 && over.every((e) => e.mine)) ids.push(id);
-    }
-    return ids;
-  }
-
-  /** Why the group can't stand where it now is in the layout (each piece, and what holds it up), or null. */
-  private groupBlocked(ids: readonly number[], members: ReadonlySet<number>): PlaceBlock | null {
-    const g = this.game;
-    const hills = hillsOf(g.landscape.grid);
-    for (const id of ids) {
-      const p = g.layout.getPiece(id)!;
-      const why = this.blockedBy(p.type, p.flipped, p.pose, p.y, id) ?? this.yardBlock(p.type, p.pose, p.y, id) ?? this.inYard(p.type, p.flipped, p.pose, p.y, id);
-      if (why) return why;
-      if (p.type === "riser") {
-        // A stand rests on the ground, or on another stand that came along.
-        const onGround = Math.abs(hills.groundAt(p.pose.x, p.pose.z) - p.y) <= 1;
-        const onStand = ids.some((o) => {
-          const q = g.layout.getPiece(o)!;
-          return members.has(o) && q.type === "riser" && Math.hypot(q.pose.x - p.pose.x, q.pose.z - p.pose.z) < 2 && Math.abs(q.y + RISER_HEIGHT - p.y) <= 1;
-        });
-        if (!onGround && !onStand) return "unsupported";
-        continue;
-      }
-      const s = checkSupport(g.landscape, g.layout, p.type, p.flipped, p.pose, p.y, id);
-      if (s.kind === "unsupported" || s.risers.length > 0) return "unsupported";
-    }
-    return null;
-  }
-
-  /** The group's poses turned an eighth about its middle. */
-  private turnedPoses(ids: readonly number[]): Map<number, Pose> {
-    const layout = this.game.layout;
-    let cx = 0;
-    let cz = 0;
-    for (const id of this.picked) {
-      const c = pieceCentre(layout, id);
-      cx += c.x / this.picked.size;
-      cz += c.z / this.picked.size;
-    }
-    const a = Math.PI / 4;
-    const ca = Math.cos(a);
-    const sa = Math.sin(a);
-    const out = new Map<number, Pose>();
-    for (const id of ids) {
-      const p = layout.getPiece(id)!.pose;
-      const x = p.x - cx;
-      const z = p.z - cz;
-      out.set(id, { x: cx + x * ca - z * sa, z: cz + x * sa + z * ca, heading: p.heading + a });
-    }
-    return out;
-  }
-
-  /** Turn the picked pieces together, an eighth about their middle (one undo step). */
-  private turnPicked(): void {
-    const g = this.game;
-    if (this.picked.size === 0) return;
-    const ids = this.pickedWithRisers();
-    if (this.trainOn(ids)) return;
-    const members = new Set(ids);
-    const before = new Map(ids.map((id) => [id, { ...g.layout.getPiece(id)!.pose }]));
-    const after = this.turnedPoses(ids);
-    // Try it in place, then put it back for the editor to do as one step.
-    const parted = g.layout.partFrom(members);
-    g.layout.nudgePieces(after);
-    const blocked = this.groupBlocked(ids, members);
-    g.layout.nudgePieces(before);
-    for (const ref of parted) g.layout.seatFree(ref);
-    if (blocked) {
-      this.hud.refuse(this.blockMessage(blocked));
-      this.onRefused?.();
-      return;
-    }
-    this.editor().moveGroup(before, after);
-    g.trackView.sync();
-    this.showPicked();
-    this.onTurned?.();
-  }
-
-  /** Take up all the picked pieces (and the stands under them), as one undo step. */
-  private deletePicked(): void {
-    const g = this.game;
-    const ids = this.pickedWithRisers();
-    if (ids.length === 0 || ids.some((id) => this.liftHeld(id)) || this.trainOn(ids)) return;
-    const pieces = ids.map((id) => g.layout.getPiece(id)!);
-    this.clearSelection();
-    this.hud.hideCards();
-    if (!this.editor().removeGroup(ids)) return;
-    // Stand-ins lift and shrink away where the pieces were (a few, for a big group).
-    for (const p of pieces.slice(0, 24)) {
-      const mesh = ghostMesh(p.type, p.flipped, [g.mats.track, g.mats.trackCut, g.mats.bridgePaint, g.mats.viaductStone], g.bridgeLevelsOf(p), g.archFloorsOf(p));
-      mesh.position.set(p.pose.x, p.y, p.pose.z);
-      mesh.rotation.y = -p.pose.heading;
-      g.scene.add(mesh);
-      g.flourishes.add(shrinkAway(mesh, () => g.scene.remove(mesh)));
-    }
-  }
-
-  /** A picked piece taken hold of: all the picked pieces come along, parted from the track around them. */
-  private beginGroupMove(pieceId: number, pointerId: number, x: number, y: number): void {
-    const g = this.game;
-    const held = g.layout.getPiece(pieceId);
-    const grab = held && this.planeAt(x, y, held.y);
-    if (!held || !grab) return;
-    const ids = this.pickedWithRisers();
-    const members = new Set(ids);
-    const before = new Map(ids.map((id) => [id, { ...g.layout.getPiece(id)!.pose }]));
-    const parted = g.layout.partFrom(members);
-    g.sim.trackChanged();
-    // Parted from the track around it: the pegs at those joints go back to their own ends (and the ends show free).
-    g.trackView.jointsChanged();
-    const ends: WorldConnector[] = [];
-    for (const id of ids) {
-      const p = g.layout.getPiece(id)!;
-      const count = getPieceDef(p.type, p.flipped).connectors.length;
-      for (let i = 0; i < count; i++) {
-        const ref = connectorRef(id, i);
-        if (g.layout.joinedConnector(ref) === -1) ends.push({ ...g.layout.worldConnector(ref, { x: 0, z: 0, heading: 0, y: 0, kind: "socket" }) });
-      }
-    }
-    this.mode = { kind: "drag-group", pointerId, grab, ids, members, before, parted, ends, dx: 0, dz: 0, snapped: false, blocked: null, key: "" };
-    this.onPickup?.();
-  }
-
-  private readonly nearEnds: number[] = [];
-  private readonly otherEnd: WorldConnector = { x: 0, z: 0, heading: 0, y: 0, kind: "socket" };
-
-  private updateGroup(m: Extract<Mode, { kind: "drag-group" }>, x: number, y: number): void {
-    const g = this.game;
-    const at = this.planeAt(x, y, m.grab.y);
-    if (!at) return;
-    let dx = at.x - m.grab.x;
-    let dz = at.z - m.grab.z;
-    // A free end of the group near a free end of other track (the other kind, facing it, level with it): click on.
-    let best = GROUP_SNAP_REACH;
-    let sx = 0;
-    let sz = 0;
-    for (const e of m.ends) {
-      const ex = e.x + dx;
-      const ez = e.z + dz;
-      const n = g.layout.queryFreeConnectors(ex, ez, GROUP_SNAP_REACH, this.nearEnds);
-      for (let k = 0; k < n; k++) {
-        const ref = this.nearEnds[k];
-        if (m.members.has(pieceOfRef(ref))) continue;
-        const o = g.layout.worldConnector(ref, this.otherEnd);
-        if (o.kind === e.kind || Math.abs(o.y - e.y) > 2 || Math.abs(normalizeAngle(o.heading - e.heading - Math.PI)) > GROUP_SNAP_ANGLE) continue;
-        const d = Math.hypot(o.x - ex, o.z - ez);
-        if (d >= best) continue;
-        best = d;
-        sx = o.x - ex;
-        sz = o.z - ez;
-      }
-    }
-    m.snapped = best < GROUP_SNAP_REACH;
-    dx += sx;
-    dz += sz;
-    const key = `${Math.round(dx * 4)},${Math.round(dz * 4)}`;
-    if (key === m.key) return;
-    m.key = key;
-    m.dx = dx;
-    m.dz = dz;
-    const poses = new Map<number, Pose>();
-    for (const [id, p] of m.before) poses.set(id, { x: p.x + dx, z: p.z + dz, heading: p.heading });
-    g.layout.nudgePieces(poses);
-    g.trackView.moveInstances(m.ids);
-    g.kitView.moveInstances(g.layout, m.ids);
-    const blocked = this.groupBlocked(m.ids, m.members);
-    this.hud.setRefusal(blocked ? this.blockMessage(blocked) : null);
-    m.blocked = blocked;
-    g.trackView.setHighlights(this.picked, m.blocked ? "blocked" : m.snapped ? "snap" : "select");
-    g.moveShadows();
-    g.invalidate();
-  }
-
-  /** Back where the group was taken from, joined as it was. */
-  private putGroupBack(m: Extract<Mode, { kind: "drag-group" }>): void {
-    const g = this.game;
-    g.layout.nudgePieces(m.before);
-    for (const ref of m.parted) g.layout.seatFree(ref);
-    g.trackView.moveInstances(m.ids);
-    g.kitView.moveInstances(g.layout, m.ids);
-    g.trackView.jointsChanged();
-    g.trackView.setHighlights(this.picked);
-    g.sim.trackChanged();
-    g.moveShadows();
-    g.invalidate();
-  }
-
-  private dropGroup(m: Extract<Mode, { kind: "drag-group" }>): void {
-    const g = this.game;
-    this.mode = { kind: "idle" };
-    g.director.setEdgePointer(null);
-    const after = new Map(m.ids.map((id) => [id, { ...g.layout.getPiece(id)!.pose }]));
-    // Put back as it was: the editor then moves it, as one undo step.
-    this.putGroupBack(m);
-    this.hud.setRefusal(null);
-    if (Math.hypot(m.dx, m.dz) < 0.5) return;
-    if (m.blocked) {
-      this.hud.refuse(this.blockMessage(m.blocked));
-      this.onRefused?.();
-      return;
-    }
-    this.editor().moveGroup(m.before, after);
-    g.trackView.sync();
-    this.showPicked();
-    this.onPlaced?.(m.snapped);
+    this.groupHand.selectJoined();
   }
 
   private beginPieceMove(pieceId: number, pointerId: number, ground: Vector3): void {
@@ -3997,7 +3205,7 @@ export class Interaction {
       const r = this.game.canvas.getBoundingClientRect();
       const trayTop = this.hud.tray.getBoundingClientRect().top - r.top;
       this.game.director.setEdgePointer({ x: x - r.left, y: y - r.top, touch: this.lastPointerWasTouch, bottom: trayTop, waitForExit: false });
-      this.updateGroup(m, x, y);
+      this.groupHand.updateGroup(m, x, y);
       return;
     }
     if (m.kind === "drag-scenery") {
@@ -4572,6 +3780,8 @@ export class Interaction {
     } else if (mod && e.key.toLowerCase() === "y") {
       e.preventDefault();
       this.redo();
+    } else if ((e.key === "r" || e.key === "R") && this.signals.flipHeld(this.mode.kind === "drag-signal" ? this.mode : null)) {
+      // (A one-way signal in the hand, or the One way tool's next: turned to face the other way.)
     } else if (e.key === "r" || e.key === "R") this.rotateSelected(e.shiftKey);
     else if (e.key === "f" || e.key === "F") this.flipSelected();
     else if (e.key === "Delete" || e.key === "Backspace") this.deleteSelected();
@@ -4709,370 +3919,29 @@ export class Interaction {
 
   private lastPointerWasTouch = false;
 
-  /** Where the pointer's ray meets the level plane at `height` (mm). */
   private planeAt(x: number, y: number, height: number): Vector3 | null {
-    this.setNdc(x, y);
-    this.level.constant = -height;
-    return this.raycaster.ray.intersectPlane(this.level, new Vector3());
+    return this.picker.planeAt(x, y, height);
   }
-
   private setNdc(x: number, y: number): void {
-    const r = this.game.canvas.getBoundingClientRect();
-    this.ndc.set(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1);
-    this.raycaster.setFromCamera(this.ndc, this.game.camera);
+    this.picker.setNdc(x, y);
   }
-
   groundAt(x: number, y: number): Vector3 | null {
-    this.setNdc(x, y);
-    const p = new Vector3();
-    return this.raycaster.ray.intersectPlane(this.floor, p);
+    return this.picker.groundAt(x, y);
   }
-
-  /**
-   * What's under the pointer. On touch (`touch`), a car within a fingertip of the tap wins over track, a road, a town's
-   * footprint or bare floor (see `nearCarWins`): at the default zoom a car is only 10–20 px long.
-   */
   private pick(x: number, y: number, touch = false): Press | null {
-    const exact = this.pickExact(x, y);
-    // (A route's stop disc floats over the cars: it wins. Planning a route, so does a station or depot tapped.)
-    if (exact?.kind === "route-stop" || exact?.kind === "route-via" || exact?.kind === "route-insert") return exact;
-    if (this.onPickPlace && exact && (exact.kind === "depot" || (exact.kind === "piece" && this.game.economy.depotAtPiece(exact.pieceId)))) return exact;
-    // Planning, a tap on plain track (or the ground) just beside a station or depot means the place: a via point there
-    // was the stray tap's (audit F6). Within a fingertip of the place's track on screen.
-    if (this.onPickPlace && (!exact || exact.kind === "piece")) {
-      const place = this.placeNear(x, y, touch ? PLACE_SLACK_PX : PLACE_SLACK_PX / 2);
-      if (place !== -1) return { kind: "piece", pieceId: place };
-    }
-    // A signal's post, over the track or the ground (not over a train or a model: those win).
-    if (!this.onPickPlace && (!exact || exact.kind === "piece") && this.game.layout.signalCount > 0) {
-      const mark = this.signals.markAt(x, y, touch);
-      if (mark !== -1) return { kind: "signal", markId: mark };
-    }
-    if (!touch) return this.deckOverTrain(exact, exact);
-    const under: TapUnder = exact ? (exact.kind === "depot" && exact.footprint ? "station" : (exact.kind as TapUnder)) : null;
-    // A car or a lever within a fingertip (see `nearCarWins`, `nearLeverWins`): the nearer of them, where it may.
-    const car = nearCarWins(under) ? nearestOnScreen(x, y, this.carsOnScreen(), TOUCH_SLACK_PX) : null;
-    // (By post: a wye has a lever at each corner, #15.)
-    const posts = this.game.trackView.leverPosts();
-    const near = nearestOnScreen(x, y, this.leversOnScreen(posts), LEVER_SLACK_PX);
-    const post = near.id === -1 ? null : posts[near.id];
-    let lever = { id: post ? post.pieceId : -1, d: near.d };
-    const own = exact?.kind === "piece" && exact.pieceId === lever.id;
-    if (!post || !nearLeverWins(under, lever.d, own, this.drawsNow || !!this.onPickPlace) || this.hiddenFromEye({ x: post.x, y: post.y + post.height / 2, z: post.z })) lever = { id: -1, d: Infinity };
-    const won = fingertipWinner(car, lever);
-    // (A piece with levers a finger's width apart, a double three-way's: the one whose knob is nearest the tap. Seen
-    // from the side, one stands in front of the other's knob, so neither the ray nor the nearest upright can tell.)
-    const corner = won === "lever" ? this.nearestKnob(x, y, posts, lever.id, post?.corner) : undefined;
-    if (won === "lever") return { kind: "lever", pieceId: lever.id, ...(corner ? { corner } : {}), slack: lever.d };
-    // (Right on one of a piece's levers, by the ray: still the one whose knob is nearest. The ray meets whichever stands
-    // in front, its stick across the other's knob: a tap 8 px off a double three-way's back knob threw the front one.)
-    if (won === "exact" && exact?.kind === "lever" && exact.road === undefined) {
-      const k = this.nearestKnob(x, y, posts, exact.pieceId, exact.corner);
-      return { kind: "lever", pieceId: exact.pieceId, ...(k ? { corner: k } : {}) };
-    }
-    return this.deckOverTrain(won === "car" ? { kind: "car", carId: car!.id } : exact, exact);
+    return this.picker.pick(x, y, touch);
   }
-
-  /**
-   * Planning: the piece of the station or depot whose track passes within `slack` px of (x, y) on screen (end to end),
-   * the nearest; −1 for none. Asked once a tap (a few dozen places at most), never on a move.
-   */
-  private placeNear(x: number, y: number, slack: number): number {
-    const g = this.game;
-    const r = g.canvas.getBoundingClientRect();
-    const v = new Vector3();
-    const w = { x: 0, z: 0, heading: 0, y: 0, kind: "peg" } as WorldConnector;
-    const toScreen = (): [number, number, number] => {
-      v.set(w.x, w.y, w.z).project(g.camera);
-      return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height, v.z];
-    };
-    const ends: CarOnScreen[] = [];
-    for (const d of g.economy.allDepots()) {
-      const piece = g.layout.getPiece(d.pieceId);
-      if (!piece || getPieceDef(piece.type, piece.flipped).connectors.length < 2) continue;
-      g.layout.worldConnector(connectorRef(d.pieceId, 0), w);
-      const [ax, ay, az] = toScreen();
-      g.layout.worldConnector(connectorRef(d.pieceId, 1), w);
-      const [bx, by, bz] = toScreen();
-      if (inFrontOfCamera(az, bz)) ends.push({ id: d.pieceId, ax, ay, bx, by });
-    }
-    return nearestOnScreen(x, y, ends, slack).id;
+  leversOnScreen(posts = this.game.trackView.leverPosts()) {
+    return this.picker.leversOnScreen(posts);
   }
-
-  /**
-   * Of piece `pieceId`'s levers (`posts`), the corner of the one whose knob, where it's drawn (leaning over toward the
-   * way it's set), is nearest (x, y) on screen (`nearestKnob`); `fallback` when it has one lever. Asked once a tap.
-   */
-  private nearestKnob(x: number, y: number, posts: readonly LeverPost[], pieceId: number, fallback: number | undefined): number | undefined {
-    const own = posts.filter((p) => p.pieceId === pieceId);
-    if (own.length < 2) return fallback;
-    const r = this.game.canvas.getBoundingClientRect();
-    const v = new Vector3();
-    const knobs = own.map((p) => {
-      if (p.knob) v.set(p.knob.x, p.knob.y, p.knob.z);
-      else v.set(p.x, p.y + p.height, p.z);
-      v.project(this.game.camera);
-      return { corner: p.corner, sx: r.left + ((v.x + 1) / 2) * r.width, sy: r.top + ((1 - v.y) / 2) * r.height };
-    });
-    return nearestKnob(x, y, knobs, fallback);
-  }
-
-  /** The levers and semaphore posts on screen, base to top (px), for a fingertip's slack. */
-  private leversOnScreen(posts = this.game.trackView.leverPosts()): CarOnScreen[] {
-    const r = this.game.canvas.getBoundingClientRect();
-    const v = new Vector3();
-    const toScreen = (x: number, y: number, z: number): [number, number, number] => {
-      v.set(x, y, z).project(this.game.camera);
-      return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height, v.z];
-    };
-    const out: CarOnScreen[] = [];
-    // (Each by its index in `posts`: a wye's three are one piece's.)
-    posts.forEach((p, i) => {
-      const [ax, ay, az] = toScreen(p.x, p.y, p.z);
-      const [bx, by, bz] = toScreen(p.x, p.y + p.height, p.z);
-      // (Behind the camera, it would project back onto the screen, mirrored.)
-      if (inFrontOfCamera(az, bz)) out.push({ id: i, ax, ay, bx, by });
-    });
-    return out;
-  }
-
-  /**
-   * Is this spot hidden behind a hill from the camera? The hills aren't in the tap's raycast (it would cost a pointer
-   * move a test against every block), so a ray can meet a lever standing behind one: asked only of such a hit.
-   */
-  private hiddenFromEye(at: { x: number; y: number; z: number }): boolean {
-    const grid = this.game.landscape.grid;
-    const ground = (x: number, z: number) => {
-      const i = grid.cellAtWorld(x, z);
-      return i === -1 ? 0 : grid.groundY(i);
-    };
-    return hiddenByHills(this.game.camera.position, at, ground, MAX_HEIGHT * RISER_HEIGHT, CELL / 4);
-  }
-
-  /**
-   * A train standing still wholly on a turntable's deck covers most of it: a tap there is the deck's (it turns it) when
-   * the tap is on the deck itself (a fingertip's slack doesn't give it to the train), or on the train with the turntable
-   * selected (the player is working it). Otherwise, and for a train moving or on ordinary track, `hit` as it was.
-   */
-  private deckOverTrain(hit: Press | null, exact: Press | null): Press | null {
-    if (hit?.kind !== "car") return hit;
-    // (Turntable controls: the deck's pit by one of its roads, round the train standing on it, means that road.)
-    if (exact?.kind === "piece" && this.game.sim.deckUnder(hit.carId) === exact.pieceId && this.deckRoadMeant(exact)) return exact;
-    const deck = deckTapWins(this.game.sim.deckUnder(hit.carId), exact, this.selectedPiece);
-    return deck === -1 ? hit : { kind: "piece", pieceId: deck, deck: true };
-  }
-
-  /** The train lift whose model (its live platform and parts, or its drawing) or unseen track a ray hit, or −1. */
-  private liftHit(object: Object3D, batchId: number | undefined, instanceId: number | undefined): number {
-    const g = this.game;
-    const lift = (id: number) => {
-      const p = id === -1 ? undefined : g.layout.getPiece(id);
-      return p && isLift(p.type) ? id : -1;
-    };
-    if (object.userData.kind === "switch-lever") return lift(object.userData.pieceId as number);
-    const kit = g.kitView.pieceAt(object, batchId);
-    if (kit !== -1) return lift(kit);
-    return lift(g.trackView.pieceAt(object, instanceId));
-  }
-
-  /**
-   * What a tap whose ray meets this lift first at `hits[from]` is (`liftTapAlong`): what the first of its parts the
-   * ray meets says, "send" on its platform, "select" on its tower, posts, braces or base (its card, as any kit's: a post
-   * in front of the platform takes the tap), "pass" past its ends (to what's behind). Hidden parts (a stop board put
-   * away) are passed through.
-   */
-  private liftTapAlong(lift: number, hits: readonly { object: Object3D; point: Vector3; batchId?: number; instanceId?: number }[], from: number): "send" | "select" | "pass" {
-    const self = this;
-    function* along() {
-      for (let k = from; k < hits.length; k++) {
-        const h = hits[k];
-        if ((k !== from && self.liftHit(h.object, h.batchId, h.instanceId) !== lift) || !shownInTree(h.object)) continue;
-        const at = self.liftTapAt(lift, h.point);
-        // (Its unseen track, the way a train goes at either level, isn't a part of it to tap: met off the platform, as
-        // at its upper level over a platform standing down, it's passed through to what's seen behind. A tap from the
-        // lift's low end met it first, and opened the card instead of sending the platform: e2e:lift, on some maps.)
-        if (at === "select" && self.isLiftTrack(h.object, h.instanceId, lift)) continue;
-        yield at;
-      }
-    }
-    return liftTapAlong(along());
-  }
-
-  /** Is this the lift's unseen track (picked by, not drawn as a part of it: `TrackView`'s), rather than its model? */
-  private isLiftTrack(object: Object3D, instanceId: number | undefined, lift: number): boolean {
-    return object.userData.kind === "track" && this.game.trackView.pieceAt(object, instanceId) === lift;
-  }
-
-  /** What a tap at world point `at` on a train lift is (`liftTap`): on its platform, wherever it stands now, or not. */
-  private liftTapAt(pieceId: number, at: Vector3): "send" | "select" | "pass" {
-    const p = this.game.layout.getPiece(pieceId)!;
-    const c = Math.cos(p.pose.heading);
-    const s = Math.sin(p.pose.heading);
-    const dx = at.x - p.pose.x;
-    const dz = at.z - p.pose.z;
-    return liftTap(dx * c + dz * s, -dx * s + dz * c, at.y - p.y, this.game.sim.liftPosition(pieceId) * LIFT_RISE, LIFT_LENGTH);
-  }
-
   private pickExact(x: number, y: number): (Press & { footprint?: boolean }) | null {
-    this.setNdc(x, y);
-    const g = this.game;
-    // Planning a route: its stop discs float over everything, and win.
-    if (this.routeGroup?.visible && this.onTapStopDisc) {
-      const hits = this.raycaster.intersectObject(this.routeGroup, true);
-      // (A + peg on the line: the one whose middle is nearest the finger on the screen. Their sprites are a finger's
-      // size and may overlap where a leg is short; the nearest along the ray isn't the one meant.)
-      let peg: { after: number; d: number } | null = null;
-      for (const h of hits) {
-        if (h.object.userData.kind !== "route-insert" || !this.onTapInsertDisc) continue;
-        const c = h.object.getWorldPosition(this.pegAt).project(this.game.camera);
-        const d = Math.hypot(c.x - this.ndc.x, c.y - this.ndc.y);
-        if (!peg || d < peg.d) peg = { after: h.object.userData.after as number, d };
-      }
-      for (const h of hits) {
-        if (h.object.userData.kind === "route-stop") return { kind: "route-stop", index: h.object.userData.index as number };
-        if (h.object.userData.kind === "route-insert" && peg) return { kind: "route-insert", after: peg.after };
-        if (h.object.userData.kind === "route-via") return { kind: "route-via", pieceId: h.object.userData.pieceId as number };
-      }
-    }
-    // (The kits' group: a turntable's deck is tapped to turn it, picked as a switch's lever; a signal skin's model to
-    // hold its signal. The crossings': a crossing style is its prop's.)
-    // (The loop-the-loops' shows': a tap on an engine's copy running the loop is a tap on the engine.)
-    const hits = this.raycaster.intersectObjects([g.trainView.group, g.trackView.group, g.depotView.group, g.propsView.group, g.kitView.group, g.crossingsView.group, g.loopShow.group, g.ruinsView.group, g.secretsView.group], true);
-    for (let i = 0; i < hits.length; i++) {
-      const h = hits[i];
-      const shown = g.loopShow.engineAt(h.object as Object3D);
-      if (shown !== -1) return { kind: "car", carId: shown };
-      const slot = g.depotView.cargoAt(h.object, h.instanceId);
-      if (slot) {
-        const cargo = slot.kind === "pile" ? slot.cargo : g.economy.cargoOf(slot.carId).kind;
-        if (cargo) return { kind: "cargo", slot, cargo };
-      }
-      if (g.depotView.isDepotPart(h.object)) {
-        // (The yard it's on, else the nearest crane, pile or loading point.)
-        const on = g.depotView.depotAt(h.point.x, h.point.z);
-        const depotId = on !== -1 ? on : g.depotView.depotNear(h.point.x, h.point.z);
-        if (depotId !== -1) return { kind: "depot", depotId };
-        continue;
-      }
-      const carId = g.trainView.carAt(h.object as Object3D);
-      if (carId !== -1) return { kind: "car", carId };
-      // A train lift: a tap on its platform, down or up (or between), sends it; on its tower or frame it's its piece's.
-      // (Down, its platform lies level with the unseen track it's picked by: where the ray met it decides, see `liftTap`.)
-      const lift = this.liftHit(h.object, h.batchId, h.instanceId);
-      if (lift !== -1) {
-        const what = this.liftTapAlong(lift, hits, i);
-        if (what === "pass") continue;
-        return what === "send" ? { kind: "piece", pieceId: lift, deck: true } : { kind: "piece", pieceId: lift };
-      }
-      if (h.object.userData.kind === "switch-lever") {
-        const pieceId = h.object.userData.pieceId as number;
-        // (A lever behind a hill, met through it: not seen, so not tapped, as with a fingertip's slack. QA: a tap right
-        // on one hidden by a 2-riser hill threw it.)
-        if (this.hiddenFromEye(h.point)) continue;
-        const corner = h.object.userData.corner as number | undefined;
-        return h.object.userData.deck ? { kind: "piece", pieceId, deck: true, at: { x: h.point.x, z: h.point.z } } : { kind: "lever", pieceId, ...(corner ? { corner } : {}) };
-      }
-      // A signal skin's model is its lever (a tap holds it at red, or lets it go: a gantry's, the road it's over). Any
-      // other kit's model is passed through, to the track or ground behind it.
-      const kitPiece = g.kitView.pieceAt(h.object, h.batchId);
-      if (kitPiece !== -1) {
-        // A lift bridge: a tap on its span sends it up for a boat (on its towers, its piece's: passed through).
-        if (this.onSpan(kitPiece, h.point.x, h.point.z)) return { kind: "piece", pieceId: kitPiece, deck: true };
-        const road = signalRoadAt(g.layout, kitPiece, h.point.x, h.point.z);
-        if (road !== -1) return { kind: "lever", pieceId: kitPiece, road };
-        // (A river landing's or a ferry slip's model, its quay or pier: the piece, whose card a tap opens.)
-        const role = g.economy.depotAtPiece(kitPiece)?.role;
-        if (role === "landing" || role === "slip" || role === "boatyard" || role === "shipyard") return { kind: "piece", pieceId: kitPiece };
-        // (A metro stop's entrance is all there is of it to see: a tap on it is a tap on the stop.)
-        if (g.layout.getPiece(kitPiece)?.type === METRO_KIT) return { kind: "piece", pieceId: kitPiece };
-        // (A found secret: the whole site is its halt's, whose card a tap opens.)
-        if (isSecretKit(g.layout.getPiece(kitPiece)?.type ?? "straight-216")) return { kind: "piece", pieceId: kitPiece };
-        continue;
-      }
-      // A level crossing's style (its barriers or gates) is its prop's.
-      const stylePropId = g.crossingsView.propAt(h.object);
-      if (stylePropId !== -1 && g.props.get(stylePropId)) return { kind: "prop", propId: stylePropId };
-      const propId = g.propsView.propAt(h.object, h.batchId);
-      if (propId !== -1) return { kind: "prop", propId };
-      const pieceId = g.trackView.pieceAt(h.object, h.instanceId);
-      if (pieceId !== -1 && this.onSpan(pieceId, h.point.x, h.point.z)) return { kind: "piece", pieceId, deck: true, at: { x: h.point.x, z: h.point.z } };
-      if (pieceId !== -1) return { kind: "piece", pieceId, at: { x: h.point.x, z: h.point.z } };
-      // A secret site not yet found, in its mist, on the land (one on land not yet bought: passed through, to the ground).
-      if (g.secretsView.holds(h.object)) {
-        const site = secretAt(g.landscape, h.point.x, h.point.z);
-        if (site) return { kind: "secret", secretId: site.id };
-        // (A wonder on land for sale, in view from the start: its card all the same, by `wonderTapId`.)
-        const far = g.aroundSecretAt(h.point.x, h.point.z);
-        const wonder = far ? WONDERS.findIndex((w) => w.kind === far.kind) : -1;
-        if (wonder >= 0) return { kind: "secret", secretId: wonderTapId(wonder) };
-        continue;
-      }
-      // An old industry's ruin: its stub's (a tap opens its card; it stays put). One on land not yet bought: passed
-      // through, to the ground.
-      if (g.ruinsView.isRuin(h.object)) {
-        const site = ruinAt(g.landscape, h.point.x, h.point.z);
-        const stub = site === -1 ? undefined : g.ruins.get(site);
-        if (stub !== undefined) return { kind: "piece", pieceId: stub };
-      }
-    }
-    // Nothing solid under the tap, but it may be on a town's station (platform, canopy, house): the whole footprint
-    // opens the town, with a fingertip's slack. Trains and track were tried first above, so they win.
-    const town = g.depotView.stationUnder(this.raycaster.ray, this.fingerMm(x, y));
-    if (town !== -1) return { kind: "depot", depotId: town, footprint: true };
-    // Nothing standing there: a road piece the player laid, on the square under the pointer.
-    const cell = this.squareAt(x, y);
-    if (this.roads.pickable(cell)) return { kind: "road", cell };
-    return null;
+    return this.picker.pickExact(x, y);
   }
-
-  /** Every car's line end to end on screen (px), at about the height of its body. */
-  private carsOnScreen(): CarOnScreen[] {
-    const sim = this.game.sim;
-    const r = this.game.canvas.getBoundingClientRect();
-    const out: CarOnScreen[] = [];
-    const v = new Vector3();
-    const toScreen = (p: { x: number; y: number; z: number }): [number, number] => {
-      v.set(p.x, p.y + CAR_BODY_MID_MM, p.z).project(this.game.camera);
-      return [r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height];
-    };
-    for (const t of sim.trains()) {
-      t.cars.forEach((car, i) => {
-        const a = t.world[2 * i];
-        const b = t.world[2 * i + 1];
-        if (!a || !b) return;
-        const [ax, ay] = toScreen(a);
-        const [bx, by] = toScreen(b);
-        out.push({ id: car.id, ax, ay, bx, by });
-      });
-    }
-    return out;
-  }
-
-  /** About 22 screen pixels (half a 44 px phone target) as mm on the ground at the pointer, capped at 60. */
-  private fingerMm(x: number, y: number): number {
-    const a = this.groundAt(x, y);
-    const b = this.groundAt(x + 22, y);
-    this.setNdc(x, y); // groundAt moved the ray; put it back on the pointer
-    if (!a || !b) return 0;
-    return Math.min(60, a.distanceTo(b));
-  }
-
-  /**
-   * Snap capture in mm: about 10 screen pixels at the pointer (was 28), never less than the physical 10 mm (was 30),
-   * at most 40 mm zoomed far out (was 120). Tight, so a piece only jumps onto track dropped close to the joint.
-   */
   private captureRadius(x: number, y: number): number {
-    const a = this.groundAt(x, y);
-    const b = this.groundAt(x + 10, y);
-    if (!a || !b) return SNAP_CAPTURE_RADIUS;
-    return Math.min(40, Math.max(SNAP_CAPTURE_RADIUS, a.distanceTo(b)));
+    return this.picker.captureRadius(x, y);
   }
-
-  /** Heading (plan) pointing away from the camera, used for new pieces and trains. */
   private cameraHeading(): number {
-    const d = new Vector3();
-    this.game.camera.getWorldDirection(d);
-    return Math.round(Math.atan2(d.z, d.x) / (Math.PI / 4)) * (Math.PI / 4);
+    return this.picker.cameraHeading();
   }
 
   private readonly touches = new Set<number>();

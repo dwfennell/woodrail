@@ -1,6 +1,6 @@
 import { PerspectiveCamera } from "three";
 import { describe, expect, it } from "vitest";
-import { BoatsView } from "./boats-view";
+import { BoatsView, FLOAT_Y } from "./boats-view";
 import type { PropLibrary } from "./props/library";
 
 /** A library whose boat model comes when `release` is called (no parts: nothing to draw, just a place). */
@@ -93,5 +93,40 @@ describe("boats", () => {
     boats.update(eye);
     expect(boat.position.x).toBeCloseTo(1000);
     expect(boats.update(eye)).toBe(false);
+  });
+
+  it("a cargo ship launched at a shipyard sets out once its slide is done (game time), afloat from the yard, turning from broadside", async () => {
+    const { library, release } = slowLibrary();
+    let now = 100;
+    const boats = new BoatsView(library, () => {}, () => now);
+    // From the yard's ways (x 1000, lying along z: heading π/2) to the quay at x 2000.
+    const way = [
+      { x: 1000, z: 0 },
+      { x: 2000, z: 0 },
+    ];
+    boats.arrive(1, way, 20, true, 3, Math.PI / 2);
+    await release();
+    const ship = boats.group.children[0];
+    const look = camera(1);
+    // Its slide not done: unseen, and nothing to draw (nor while paused: the clock standing still).
+    expect(ship.visible).toBe(false);
+    now = 102;
+    expect(boats.update(look)).toBe(false);
+    expect(ship.visible).toBe(false);
+    // The slide done: there at the ways, afloat (not under the sea, as a boat coming in from beyond is), broadside.
+    now = 103;
+    expect(boats.update(look)).toBe(true);
+    expect(ship.visible).toBe(true);
+    expect(ship.position.x).toBeCloseTo(1000);
+    expect(ship.position.y).toBeCloseTo(FLOAT_Y);
+    expect(Math.abs(Math.abs(ship.rotation.y) - Math.PI / 2)).toBeLessThan(1e-6);
+    // Paused: it holds still.
+    expect(boats.update(look)).toBe(false);
+    // Under way: turned to its way, moving on to the quay.
+    now = 113;
+    boats.update(look);
+    expect(ship.rotation.y).toBeCloseTo(0);
+    expect(ship.position.x).toBeGreaterThan(1100);
+    expect(ship.position.x).toBeLessThan(2000);
   });
 });

@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { CARGO } from "../economy";
 import { SURF_RIVER } from "../landscape";
 import { Fleet } from "./boats";
-import { cancel, order, progressOf, stillNeeds, tickYards, whyNotOrder, YARD_COSTS } from "./yards";
+import { berthOf, cancel, order, progressOf, sailOffWay, stillNeeds, tickYards, whyNotOrder, YARD_COSTS } from "./yards";
+import { coastWorld } from "./harbours-testing";
+import { isWater, shoreDistance, SURF_SEA } from "../landscape";
 import { siteWhy } from "./industries";
 import { buildStarterWorld, syncIndustries, type World } from "./world";
 
@@ -105,5 +107,63 @@ describe("yards", () => {
     const w2 = back.ok ? back.value : w;
     expect([...w2.economy.yardOrders.values()]).toEqual([{ build: "tug", got: { planks: 6 } }]);
     expect([w2.economy.shipsBuilt, w2.economy.ferriesBuilt]).toEqual([2, 1]);
+  });
+
+  it("a cargo ship launched at a shipyard sails off over the sea and away (not popping out at the ways)", () => {
+    const w = coastWorld();
+    const g = w.landscape.grid;
+    let yard: ReturnType<World["economy"]["depotAtPiece"]>;
+    for (let i = 0; i < g.cellCount && !yard; i++) {
+      if (g.surface[i] === SURF_SEA || isWater(g.surface[i])) continue;
+      for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+        const pose = { x: g.centreX(g.colOf(i)), z: g.centreZ(g.rowOf(i)), heading };
+        if (siteWhy(w.landscape, "kit-shipyard", pose) !== null) continue;
+        const id = w.layout.addPiece("kit-shipyard", pose);
+        syncIndustries(w, true);
+        yard = w.economy.depotAtPiece(id);
+        break;
+      }
+    }
+    expect(yard?.role).toBe("shipyard");
+    const at = berthOf(w, yard!.id)!;
+    const way = sailOffWay(w, yard!.id)!;
+    // From where the slide leaves it, over water, to open sea and past it.
+    expect(way[0]).toEqual(at.out);
+    for (const p of way.slice(1, -1)) {
+      const i = g.cellAtWorld(p.x, p.z);
+      if (i !== -1) expect(isWater(g.surface[i])).toBe(true);
+    }
+    const end = way[way.length - 1];
+    const i = g.cellAtWorld(end.x, end.z);
+    expect(i === -1 || shoreDistance(w.landscape.coast ?? null, g.colOf(i), g.rowOf(i)) <= -3).toBe(true);
+    const length = way.slice(1).reduce((n, p, k) => n + Math.hypot(p.x - way[k].x, p.z - way[k].z), 0);
+    expect(length).toBeGreaterThan(400);
+  });
+});
+
+describe("a shipyard's builds wait for their blueprints (feature audit 2026-11-29)", () => {
+  // (Only the rule: a shipyard's depot as the card hands it over; whyNotOrder reads its role and id.)
+  const shipyard = { id: 9001, role: "shipyard" } as unknown as Parameters<typeof whyNotOrder>[1];
+
+  it("a cargo ship needs Cargo ships learned, a ferry Train ferry: said, and not ordered", () => {
+    const w = buildStarterWorld();
+    const learned = new Set(["harbours", "barges", "shipyards"]);
+    expect(whyNotOrder(w, shipyard, "ship", learned)).toBe("Needs Cargo ships: learn it at a school first");
+    expect(whyNotOrder(w, shipyard, "ferry", learned)).toBe("Needs Train ferry: learn it at a school first");
+    expect(order(w, shipyard, "ship", learned)).toBe(false);
+    expect(w.economy.yardOrders.has(shipyard.id)).toBe(false);
+    learned.add("cargo-ships");
+    expect(whyNotOrder(w, shipyard, "ship", learned)).toBeNull();
+    expect(order(w, shipyard, "ship", learned)).toBe(true);
+    expect(w.economy.yardOrders.get(shipyard.id)?.build).toBe("ship");
+    // (Ships need tools, which only a Smithy makes: the cost the card shows.)
+    expect(YARD_COSTS.ship.tools).toBeGreaterThan(0);
+    expect(YARD_COSTS.ferry.tools).toBeGreaterThan(0);
+  });
+
+  it("Sandbox (no blueprints given): every build is open, as before", () => {
+    const w = buildStarterWorld();
+    expect(whyNotOrder(w, shipyard, "ship")).toBeNull();
+    expect(whyNotOrder(w, shipyard, "ferry")).toBeNull();
   });
 });

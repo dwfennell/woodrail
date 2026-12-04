@@ -3,7 +3,7 @@
  * finger over the track snaps to and which way it faces, and the blocks a mark guards and ends (for the tint shown
  * while one is held or its card is open). Pure: no view, no sim. Cheap enough for a pointer move (a few pieces walked).
  */
-import { connectorRef, createSample, DOUBLE_TRACK_SPACING, getPieceDef, indexOfRef, normalizeAngle, pathLength, pieceOfRef, samplePath, TRACK_WIDTH, type Layout } from "../track";
+import { connectorRef, createSample, createWorldConnector, DOUBLE_TRACK_SPACING, getPieceDef, indexOfRef, normalizeAngle, pathLength, pieceOfRef, samplePath, TRACK_WIDTH, type Layout } from "../track";
 import type { Cursor } from "../sim";
 import { closestS } from "../sim/nearest";
 import { FEAT_BUILDING, FEAT_DEPOT, FEAT_FIELD, FEAT_RUIN, FEAT_SECRET, FEAT_SHED, FEAT_STATION, SURF_ROAD, SURF_SEA, inRiver, isWater, onFixedSite, type Landscape } from "../landscape";
@@ -348,4 +348,40 @@ export function blocksOf(layout: Layout, at: number, ignore = -1): { ahead: Bloc
   // (Behind: into its approach piece by the joint, the other way.)
   reach(layout, pieceOfRef(at), indexOfRef(at), marks, behind);
   return { ahead, behind };
+}
+
+/** Every joint on the layout, where it is (world x, y, z): `a`, `b` its two ends. Built again only when the track changes. */
+export interface JointPoints {
+  readonly revision: number;
+  readonly count: number;
+  readonly a: Int32Array;
+  readonly b: Int32Array;
+  /** x, y, z of each joint (its `a` end's connector), three to a joint. */
+  readonly xyz: Float32Array;
+}
+const jointCache = new WeakMap<Layout, JointPoints>();
+const jointScratch = createWorldConnector();
+
+/** The layout's joints and their places (`JointPoints`), cached per layout by its revision: a pointer move only reads them. */
+export function jointPoints(layout: Layout): JointPoints {
+  const had = jointCache.get(layout);
+  if (had && had.revision === layout.revision) return had;
+  const list = [...layout.joints()];
+  const a = new Int32Array(list.length);
+  const b = new Int32Array(list.length);
+  const xyz = new Float32Array(list.length * 3);
+  let n = 0;
+  for (const j of list) {
+    if (layout.isLifted(pieceOfRef(j.a)) || layout.isLifted(pieceOfRef(j.b))) continue;
+    const w = layout.worldConnector(j.a, jointScratch);
+    a[n] = j.a;
+    b[n] = j.b;
+    xyz[n * 3] = w.x;
+    xyz[n * 3 + 1] = w.y;
+    xyz[n * 3 + 2] = w.z;
+    n++;
+  }
+  const out = { revision: layout.revision, count: n, a, b, xyz };
+  jointCache.set(layout, out);
+  return out;
 }

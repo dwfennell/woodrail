@@ -36,6 +36,8 @@ export interface BoatCardHandlers {
   cycleStop(index: number): void;
   removeStop(index: number): void;
   goStop(): void;
+  /** Its History sheet (ui/history-sheet.ts). */
+  history?(): void;
 }
 
 /** The boats' route colour (the river's blue, darker so it reads on wood). */
@@ -94,7 +96,7 @@ export class BoatCard {
     el.append(text("card-sub boat-kind", `Tug and ${v.barges === 1 ? "a barge" : `${v.barges} barges`}`));
     // Body: what it carries and what it's doing (each kept two lines tall, so the card doesn't jump as they change).
     el.append(text("card-line boat-load", v.load));
-    el.append(text("card-line live boat-status", v.planning ? "Tap landings on this river, in order: each one is a stop." : v.status));
+    el.append(text("card-line live boat-status", v.planning ? "Tap landings on this river, or the harbour it runs to, in order: each one is a stop." : v.status));
     // The route: a row a stop, on the river's blue rail: its number, its landing, what the boat does there (a tap
     // changes it), and while planning its own ✕ at the row's end.
     const stops = document.createElement("ol");
@@ -134,6 +136,7 @@ export class BoatCard {
     // Actions: Route (Done while planning) and Go / Stop, side by side at the foot; one painted block at a time.
     const row = div("card-actions boat-actions");
     row.append(button(`chip text route-plan${v.planning ? " on" : ""}`, v.planning ? "Done" : "✎ Route", v.planning ? "Done planning" : "Plan this boat's route: tap landings in order", () => this.h.plan(!v.planning)));
+    if (!v.planning && this.h.history) row.append(button("chip text boat-history", "History", "What this boat picked up and dropped off lately, stop by stop", () => this.h.history?.()));
     row.append(button(`chip text boat-go${v.going ? " going" : " primary"}`, v.going ? `<span class="go-icon">■</span> Stop` : "Go", v.going ? "Stop the boat where it is" : "Set the boat going", () => this.h.goStop()));
     el.append(row);
     // (Not while planning: Done is the card's foot then, pinned to its bottom edge.)

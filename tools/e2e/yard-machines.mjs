@@ -2,7 +2,7 @@
 //
 //   1. A line with a mine on it, and a hopper train run in to the mine: the crane fills its three hoppers with coal.
 //      The time it takes is counted (game ticks, from the first load till the last hopper is full).
-//   2. Big cranes learned: the Industries tab's Yard shelf has the coal chute. Dragged from the tray onto the straight
+//   2. Big cranes learned: the Industries tab's Loading shelf has the coal chute. Dragged from the tray onto the straight
 //      next to the mine's yard, it splices in, joined to the yard.
 //   3. Its card (a click on it): "Coal and ore 2× as fast at Mine". The mine's card: "🏗 Coal chute: coal and ore 2× as
 //      fast".
@@ -194,7 +194,7 @@ try {
     window.woodrail.invalidate();
   });
 
-  // 2. Big cranes learned; the coal chute is on the Yard shelf, one in the toy box.
+  // 2. Big cranes learned; the coal chute is on the Loading shelf, one in the toy box.
   await p.evaluate(() => {
     const w = window.woodrail;
     for (const id of [...w.sim.trainIds()]) w.sim.removeTrain(id);
@@ -206,9 +206,9 @@ try {
   });
   await lookAt(line.ids[4]);
   await clickText(".tabs button", "Industries");
-  await clickText(".tray-item.tray-group", "Yard");
+  await clickText(".tray-item.tray-group", "Loading");
   const onShelf = await p.evaluate(() => !!document.querySelector(".tray-item[data-key='piece:kit-coal-chute']"));
-  check("2. Big cranes learned: the coal chute on the Industries tab's Yard shelf", onShelf);
+  check("2. Big cranes learned: the coal chute on the Industries tab's Loading shelf", onShelf);
   const from = await p.evaluate(() => {
     const el = document.querySelector(".tray-item[data-key='piece:kit-coal-chute']");
     el.scrollIntoView({ inline: "center" });
@@ -252,7 +252,8 @@ try {
   await shot("2-chute-card");
   await p.keyboard.press("Escape");
   await p.evaluate((mine) => window.woodrail.interaction.openDepotCard(mine), mine);
-  await p.waitForTimeout(600);
+  // (Waited for, not a fixed 600 ms: on CI's runners the card's machine line came later and was read empty.)
+  await p.waitForFunction(() => document.querySelector(".depot-machines:not([hidden]) .machine-line"), null, { timeout: 15000 }).catch(() => {});
   const lines = await p.evaluate(() => [...document.querySelectorAll(".depot-machines:not([hidden]) .machine-line")].map((e) => e.textContent));
   check("…the mine's card shows the speed-up", lines.length === 1 && lines[0] === "🏗 Coal chute: coal and ore 2× as fast", JSON.stringify(lines));
   await shot("3-mine-card");

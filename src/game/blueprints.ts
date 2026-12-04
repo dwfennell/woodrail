@@ -173,12 +173,12 @@ export const BLUEPRINTS: readonly Blueprint[] = [
   // Track
   row({ id: "switches", label: "Switches", branch: "track", tier: 1, key: true, needs: [], price: { planks: 3 }, blurb: "Branch a line in two.", brings: "Switch, Y switch" }),
   row({ id: "bridges", label: "Bridges and ramps", branch: "track", tier: 1, key: true, needs: [], price: { planks: 10 }, blurb: "Ramp up and over rivers and other lines, and raise track higher.", brings: "Ramps, bridges, risers" }),
-  row({ id: "junctions", label: "Junctions and loops", branch: "track", tier: 1, key: true, needs: ["switches"], price: { planks: 6 }, blurb: "Three-ways, crossings, double track, and loops to turn a train round.", brings: "Crossings, wye, three-way, double track, balloon loops, signal gantry" }),
+  row({ id: "junctions", label: "Junctions and loops", branch: "track", tier: 1, key: true, needs: ["switches"], price: { planks: 6 }, blurb: "Three-ways, crossings, double track, and loops to turn a train round.", brings: "Crossings, wye, three-way, double track, balloon loops" }),
   // Signal boxes (tech tree 4, S1): the signal box and lever frame move here from the Scenery kit, so Signals and routes
   // leads on.
   row({ id: "signal-boxes", label: "Signal boxes", branch: "track", tier: 2, needs: ["routes"], price: { planks: 4, coins: 80 }, blurb: "A signal box works the points and signals near it: tap it and throw them from one place.", brings: "Signal box, lever frame", how: "Put a signal box beside your points and signals, then tap it" }),
   row({ id: "tunnels", label: "Tunnels", branch: "track", tier: 2, needs: ["bridges"], price: { planks: 12, coins: 120 }, blurb: "Under a hill instead of over it, or under another line. Lay a straight up to a hill's side, or draw across it, and the line goes under.", brings: "Tunnel mouth, short tunnel mouth" }),
-  row({ id: "engine-shed", label: "Engine shed", branch: "track", tier: 2, needs: ["junctions"], price: { planks: 10, coins: 100 }, blurb: "A shed to park engines in, and water and coal by the line: steam engines stop at them for a moment as they pass.", brings: "Engine shed, water tower, coal stage, water crane, coaling crane" }),
+  row({ id: "engine-shed", label: "Engine shed", branch: "track", tier: 2, needs: ["junctions"], price: { planks: 10, coins: 100 }, blurb: "A shed to park engines in, and water and coal by the line: a steam engine stops at them for a moment, topped up, and runs 1.1× for 2 minutes.", brings: "Engine shed, water tower, coal stage, water crane, coaling crane" }),
   row({ id: "turntable", label: "Turntable and roundhouse", branch: "track", tier: 2, needs: ["engine-shed"], price: { planks: 12, coins: 160 }, requires: [TOWN], blurb: "Turn an engine round on the spot, stable it in a roundhouse, or slide it across to another road.", brings: "Turntable, roundhouse, transfer table" }),
   row({ id: "double-three-way", label: "Double three-way", branch: "track", tier: 2, needs: ["junctions"], price: { planks: 6, coins: 60 }, blurb: "A three-way switch you can set with two levers.", brings: "Double three-way" }),
   row({ id: "slips", label: "Slips", branch: "track", tier: 2, needs: ["junctions", "routes"], price: { planks: 8, coins: 120 }, blurb: "A crossing that can also turn.", brings: "Single slip, double slip" }),
@@ -200,14 +200,14 @@ export const BLUEPRINTS: readonly Blueprint[] = [
   // Trains
   row({ id: "tank", label: "Tank engine", branch: "trains", tier: 1, key: true, needs: [], price: { planks: 4 }, blurb: "Pulls 3 cars (a classic engine pulls 4), but gets going and stops in half the time.", brings: "Tank engine", feature: { label: "Tank engine (Trains tab)", icon: "🚂" } }),
   row({ id: "goods-engine", label: "Goods engine", branch: "trains", tier: 2, needs: ["tank"], price: { planks: 16, coins: 40 }, research: study({ planks: 6, flour: 6 }, 80), requires: [count("loadsMoved", 200)], blurb: "Pulls 8 cars at 0.8× speed, for long freight trains.", brings: "Goods engine", feature: { label: "Goods engine (Trains tab)", icon: "🚂" } }),
-  row({ id: "diesel", label: "Diesel", branch: "trains", tier: 2, needs: ["tank"], price: { planks: 18, coins: 60 }, research: study({ planks: 7, flour: 8 }, 120), requires: [TOWN], blurb: "Pulls 6 at 1.2×, and drives as well backwards.", brings: "Diesel engine", feature: { label: "Diesel (Trains tab)", icon: "🚂" } }),
+  row({ id: "diesel", label: "Diesel", branch: "trains", tier: 2, needs: ["tank"], price: { planks: 18, coins: 60 }, research: study({ planks: 7, flour: 8 }, 120), requires: [TOWN], blurb: "Pulls 6 cars at 1.2×.", brings: "Diesel engine", feature: { label: "Diesel (Trains tab)", icon: "🚂" } }),
   row({ id: "breakdown", label: "Breakdown crane", branch: "trains", tier: 2, needs: ["goods-engine", "cranes1"], price: { planks: 8, coins: 120 }, blurb: "A crane wagon that drives out to a derailed train and lifts it back on by itself, or lifts a stuck train off the line.", brings: "Breakdown crane" }),
   row({ id: "tankers", label: "Tank wagons", branch: "trains", tier: 2, needs: ["dairy"], price: { planks: 6, coins: 120 }, blurb: "Oil from an oil well and water from a water pump, carried in tank wagons. Towns buy both.", brings: "Tank wagon, oil well, water pump" }),
   row({ id: "reefer", label: "Cold van", branch: "trains", tier: 2, needs: ["creamery"], price: { planks: 4, coins: 100 }, blurb: "A white van that keeps cheese and ice cream cold on the way. Ice cream rides in nothing else.", brings: "Cold van" }),
   row({ id: "mail", label: "Sorting van", branch: "trains", tier: 2, needs: ["post-office"], price: { planks: 6, coins: 140 }, blurb: "A travelling post office: it sorts the mail into post as the train runs, so the post goes on to towns without a stop at the post office.", brings: "Sorting van" }),
   row({ id: "electric", label: "Electric engine", branch: "trains", tier: 3, school: "university", needs: ["diesel", "electricity"], price: { planks: 20, coins: 100, goods: { iron: 10 } }, blurb: "Pulls 6 cars at 1.4×, quietly, with a spark of power (at steam speed without).", brings: "Electric engine", feature: { label: "Electric engine (Trains tab)", icon: "⚡" } }),
   row({ id: "brake-vans", label: "Brake vans", branch: "trains", tier: 1, needs: ["tank"], price: { planks: 4 }, blurb: "A caboose at the end makes a train a bit faster.", brings: "Caboose" }),
-  row({ id: "fuel-stop", label: "Fuel stop", branch: "trains", tier: 2, needs: ["diesel"], price: { planks: 5, coins: 60 }, blurb: "A diesel fuel stop for the line: diesels stop there a moment, as steam engines do at water.", brings: "Fuel station" }),
+  row({ id: "fuel-stop", label: "Fuel stop", branch: "trains", tier: 2, needs: ["diesel"], price: { planks: 5, coins: 60 }, blurb: "A diesel fuel stop for the line: a diesel stops there a moment, topped up, and runs 1.1× for 2 minutes.", brings: "Fuel station" }),
   row({ id: "boilers", label: "Better boilers", branch: "trains", tier: 2, needs: ["goods-engine"], price: { planks: 6, coins: 150 }, requires: [count("loadsMoved", 400)], blurb: "All your engines go a bit faster.", brings: "Faster engines", feature: { label: "Every engine 1.1× as fast", icon: "🔥" } }),
   // Tech tree 3 (2026-11-03): iron's chain gets an end, as ice cream's did, the wagon first (cars ride in nothing else).
   row({ id: "car-carrier", label: "Car carrier", branch: "trains", tier: 3, school: "college", needs: ["foundry"], price: { planks: 6, coins: 160 }, blurb: "A yellow wagon with two decks, for new cars. They ride in nothing else.", brings: "Car carrier" }),
@@ -247,7 +247,7 @@ export const BLUEPRINTS: readonly Blueprint[] = [
   row({ id: "foundry", label: "Foundry", branch: "industry", tier: 3, needs: ["mines"], price: { planks: 30, coins: 120 }, research: study({ stone: 10, coal: 10 }, 240), requires: [CITY_STAR], blurb: "Coal and ore make iron, which the biggest cities want and the workshop works with.", brings: "Foundry" }),
   row({ id: "mines2", label: "Mines II", branch: "industry", tier: 3, school: "college", needs: ["mines"], price: { planks: 12, coins: 220 }, requires: [count("coalDug", 60)], blurb: "Mines bring up coal and ore 1.5× as fast.", brings: "A winding engine at each pithead", feature: { label: "Mines 1.5× as fast", icon: "⛏️" } }),
   row({ id: "foundry2", label: "Foundry II", branch: "industry", tier: 3, school: "college", needs: ["foundry"], price: { planks: 12, coins: 260 }, requires: [count("ironCast", 40)], blurb: "Foundries cast iron 1.5× as fast.", brings: "A second furnace in each foundry", feature: { label: "Foundries 1.5× as fast", icon: "🔥" } }),
-  row({ id: "car-factory", label: "Car factory", branch: "industry", tier: 3, school: "university", needs: ["car-carrier"], price: { planks: 12, coins: 220 }, requires: [delivered("iron", 20)], blurb: "Iron and planks make new cars. Towns pay more for them than for anything else.", brings: "Car factory" }),
+  row({ id: "car-factory", label: "Car factory", branch: "industry", tier: 3, school: "university", needs: ["car-carrier"], price: { planks: 12, coins: 220 }, requires: [delivered("iron", 20)], blurb: "Iron and planks make new cars: the dearest goods on the price list.", brings: "Car factory" }),
 
   // Food
   row({ id: "farming", label: "Farming", branch: "food", tier: 1, key: true, needs: [], price: { planks: 6 }, blurb: "A farm yard by the fields, hoppers for its grain, and fields to plant.", brings: "Farm yard, hopper, fields" }),
@@ -267,7 +267,7 @@ export const BLUEPRINTS: readonly Blueprint[] = [
   // (spec §3). Sugar from a field of beet; fruit and sugar make jam (the juice works' neighbour, the user's own example).
   row({ id: "sugar", label: "Sugar beet", branch: "food", tier: 2, needs: ["farming"], price: { planks: 6, coins: 80 }, requires: [CITY], blurb: "A field of sugar beet, boiled down into sacks of sugar. Towns buy it.", brings: "Sugar beet field" }),
   row({ id: "jam", label: "Jam kitchen", branch: "food", tier: 2, needs: ["juice", "sugar"], price: { planks: 10, coins: 160 }, blurb: "An orchard's fruit and a field's sugar make jam, in jars by the crate. Towns buy it.", brings: "Jam kitchen" }),
-  row({ id: "ice-cream", label: "Ice cream factory", branch: "food", tier: 3, school: "college", needs: ["reefer", "orchard"], price: { planks: 10, coins: 200 }, blurb: "Milk and fruit make ice cream, carried in cold vans. Towns pay the most for it.", brings: "Ice cream factory" }),
+  row({ id: "ice-cream", label: "Ice cream factory", branch: "food", tier: 3, school: "college", needs: ["reefer", "orchard"], price: { planks: 10, coins: 200 }, blurb: "Milk and fruit make ice cream, carried in cold vans. Towns pay more for it than for any other food.", brings: "Ice cream factory" }),
   row({ id: "fishing", label: "Fishing boats", branch: "food", tier: 3, school: "college", needs: ["harbours"], price: { planks: 8, coins: 160 }, blurb: "Every boat that calls at your harbours brings a catch of fish. Towns buy fish.", brings: "Fish at every harbour", feature: { label: "A catch of fish with every boat", icon: "🐟" } }),
   // Cocoa comes by boat (nothing to order: every boat that calls lands some, as Fishing boats' catch), and with a
   // dairy's milk makes chocolate: studied at a College in a city, as the other late chains.
@@ -296,14 +296,14 @@ export const BLUEPRINTS: readonly Blueprint[] = [
   row({ id: "college", label: "College", branch: "learning", tier: 2, needs: ["routes"], price: { planks: 10, coins: 120 }, requires: [count("blueprints", 10)], blurb: "Schools by towns become colleges: research 2× as fast.", brings: "Colleges", feature: { label: "Research 2× at a town's school", icon: "🎓" } }),
   row({ id: "reading-room", label: "Reading room", branch: "learning", tier: 2, needs: ["college"], price: { planks: 6, coins: 120 }, blurb: "Your schools get ready for the next lesson: once this one's goods are in, they collect the next one's.", brings: "Reading rooms", how: "Queue two researches: schools collect for the second once the first one's goods are in", feature: { label: "Schools collect for the next research too", icon: "📘" } }),
   row({ id: "telegraph", label: "Telegraph", branch: "learning", tier: 2, needs: ["signal-boxes"], price: { planks: 6, coins: 120 }, blurb: "Wires along the line: a signal box works the points and signals by every telegraph pole wired to it, and sees the trains there: call one home.", brings: "Telegraph poles", how: "Put telegraph poles in a chain from a signal box along the line, then tap the box", feature: { label: "Signal boxes reach along the wires, and call trains home", icon: "🔔" } }),
-  row({ id: "electricity", label: "Electricity", branch: "learning", tier: 3, school: "college", needs: ["mines", "college"], price: { planks: 24, coins: 120, goods: { iron: 10 } }, research: study({ iron: 10, coal: 10 }, 240), blurb: "A power station burns coal for 4 sparks of power: each runs an electric engine or speeds up a yard.", brings: "Power station, colour-light signal" }),
+  row({ id: "electricity", label: "Electricity", branch: "learning", tier: 3, school: "college", needs: ["mines", "college"], price: { planks: 24, coins: 120, goods: { iron: 10 } }, research: study({ iron: 10, coal: 10 }, 240), blurb: "A power station burns coal for 4 sparks of power: each runs an electric engine or speeds up a yard.", brings: "Power station, colour-light signals", feature: { label: "Colour-light signals", icon: "🚦" } }),
   row({ id: "university", label: "University", branch: "learning", tier: 3, school: "college", needs: ["college"], price: { planks: 14, coins: 300 }, requires: [count("blueprints", 20)], blurb: "A College in a city becomes a University: the hardest lessons are taught there, and every hard lesson needs a third fewer goods. The Research picker shows every blueprint left to find.", brings: "Universities, hard lessons for fewer goods", feature: { label: "Tier-3 research: a third fewer goods", icon: "🏛️" } }),
   // Power as sparks (late-game spec, W1): a turbine on a hilltop makes a spark, with no coal.
   row({ id: "wind", label: "Wind farm", branch: "learning", tier: 3, school: "college", needs: ["electricity"], price: { planks: 16, coins: 160, goods: { iron: 6 } }, blurb: "Wind turbines on the hilltops: a spark of power each, with no coal.", brings: "Wind turbines", feature: { label: "Wind turbine (Industries tab, on a hilltop)", icon: "⚡" } }),
   // The radio, kept simple (the user's pick, 2026-11-05): a mast in a town, with a spark, brings it more riders.
   row({ id: "radio", label: "Radio mast", branch: "learning", tier: 3, school: "college", needs: ["electricity"], price: { planks: 16, coins: 150, goods: { iron: 6 } }, blurb: "A radio mast in a town, with a spark of power: half as many people again come to its stations.", brings: "Radio mast", feature: { label: "Radio mast (Industries tab, in a town)", icon: "⚡" } }),
   // Tech tree 5: a lookout's kind of stop (the rack's), for stargazers; on the way to the rocket.
-  row({ id: "observatory", label: "Observatory", branch: "learning", tier: 3, needs: ["university", "foundry"], price: { planks: 14, coins: 300, goods: { iron: 10 } }, blurb: "A telescope on a hilltop, with a halt: stargazers ride there from any town and pay three times the fare. The first step toward the rocket.", brings: "Observatory" }),
+  row({ id: "observatory", label: "Observatory", branch: "learning", tier: 3, needs: ["university", "foundry"], price: { planks: 14, coins: 300, goods: { iron: 10 } }, blurb: "A telescope on a hilltop, with a halt: stargazers ride there from any town and pay three times the fare.", brings: "Observatory" }),
 
   // Town life
   row({ id: "town-hall", label: "Town hall", branch: "civic", tier: 2, needs: [], price: { planks: 4, coins: 80 }, requires: [CITY], blurb: "Build a town hall in a town (from its card) to plan its places: a park, a fire station and more.", feature: { label: "Town hall (built from a town's card)", icon: "🏛️" }, brings: "Town hall, Places on a town's card" }),
@@ -323,7 +323,7 @@ export const BLUEPRINTS: readonly Blueprint[] = [
   row({ id: "stadium", label: "Football stadium", branch: "leisure", tier: 3, needs: ["sports-field", "stations"], price: { planks: 10, coins: 300, goods: { stone: 20 } }, blurb: "One stadium on the map: crowds ride trains to it from every town, and pay more.", feature: { label: "Stadium (on a town's card)", icon: "🏟️" }, brings: "Stadium (one per map)" }),
   row({ id: "golf", label: "Golf course", branch: "leisure", tier: 3, needs: ["park", "bank"], price: { planks: 6, coins: 200 }, blurb: "Quiet visitors who pay first-class fares.", feature: { label: "Golf course (on a town's card)", icon: "⛳" }, brings: "Golf course (visitors)" }),
   row({ id: "cinema", label: "Cinema", branch: "leisure", tier: 3, needs: ["electricity", "park"], price: { planks: 6, coins: 150 }, blurb: "Visitors to the pictures, the most in winter.", feature: { label: "Cinema (on a town's card)", icon: "🎬" }, brings: "Cinema (visitors)" }),
-  row({ id: "theatre", label: "Theatre", branch: "leisure", tier: 3, needs: ["college", "stations", "park"], price: { planks: 6, coins: 180 }, blurb: "A city's theatre draws visitors from far away: they pay twice the fare.", feature: { label: "Theatre (on a town's card)", icon: "🎭" }, brings: "Theatre (visitors)" }),
+  row({ id: "theatre", label: "Theatre", branch: "leisure", tier: 3, needs: ["college", "stations", "park"], price: { planks: 6, coins: 180 }, blurb: "A city's theatre draws visitors all year: riders to its town pay twice the fare.", feature: { label: "Theatre (on a town's card)", icon: "🎭" }, brings: "Theatre (visitors)" }),
   // The touring circus (late-game spec K1): its train is a gift, two cage wagons, never bought.
   row({ id: "circus", label: "Circus", branch: "leisure", tier: 3, school: "college", needs: ["goods-engine", "first-class"], price: { planks: 16, coins: 200 }, requires: [level(2, 2)], blurb: "Two circus cages, a gift: where a train with them comes to a town, the big top goes up. Fares there pay double.", brings: "Circus train (two cage wagons)", feature: { label: "Circus cages (Trains tab, Wagons)", icon: "✨" } }),
   row({ id: "funfair", label: "Funfair", branch: "leisure", tier: 3, needs: ["park", "bakery"], price: { planks: 6, coins: 180 }, blurb: "A carousel and stalls: visitors all year, and food sells for a quarter more there.", feature: { label: "Funfair (on a town's card)", icon: "🎠" }, brings: "Carousel, stalls (visitors)" }),
@@ -333,10 +333,10 @@ export const BLUEPRINTS: readonly Blueprint[] = [
   row({ id: "harbours", label: "Harbours", branch: "water", tier: 3, needs: ["warehouses", "bridges"], price: { planks: 30, coins: 150, goods: { stone: 20 } }, blurb: "A quay by the river. Boats call by themselves and take what you leave there, 6 loads a visit, paid at half a town's price.", brings: "Harbour, rowing boats" }),
   row({ id: "dock-sheds", label: "Dock sheds", branch: "water", tier: 3, school: "college", needs: ["harbours"], price: { planks: 6, coins: 80 }, blurb: "Build sheds beside a harbour's quay (from its card, 30 coins each, up to three): each holds 12 more of every good for the boats.", feature: { label: "Dock sheds (on a harbour's card)", icon: "🏚️" }, brings: "Dock shed" }),
   row({ id: "barges", label: "River barges", branch: "water", tier: 2, needs: ["routes", "cranes1"], price: { planks: 6, coins: 120 }, blurb: "A landing for your river bank, and tugs with barges to buy there: route them between landings like a train. Each barge carries 4 loads of any goods, with no track to lay.", brings: "River landing, boatyard (tugs and barges built from planks and iron brought by train)" }),
-  row({ id: "shipyards", label: "Shipyards", branch: "water", tier: 3, needs: ["harbours", "barges"], price: { planks: 12, coins: 160, goods: { iron: 10 } }, blurb: "A shipyard on the shore: trains bring it iron, planks and tools, and it builds cargo ships and train ferries, launched into the sea.", brings: "Shipyard" }),
+  row({ id: "shipyards", label: "Shipyards", branch: "water", tier: 3, needs: ["harbours", "barges"], price: { planks: 12, coins: 160, goods: { iron: 10 } }, blurb: "A shipyard on the shore: trains bring it iron, planks and tools (a Smithy makes tools), and it builds cargo ships (once Cargo ships is learned) and train ferries (Train ferry), launched into the sea.", brings: "Shipyard" }),
   row({ id: "ferry", label: "Train ferry", branch: "water", tier: 3, needs: ["shipyards", "junctions"], price: { planks: 12, coins: 160, goods: { iron: 10 } }, blurb: "A ferry slip on the shore, and a ferry built at your shipyard: a train routed there rides it abroad, its load sold at a town's full price, and comes back with goods from abroad.", brings: "Ferry slip, train ferry" }),
   row({ id: "lighthouse", label: "Lighthouse", branch: "water", tier: 3, needs: ["harbours"], price: { planks: 8, coins: 80, goods: { stone: 10 } }, blurb: "A lighthouse on the shore: ships call twice as often at a harbour near it.", brings: "Lighthouse" }),
-  row({ id: "cargo-ships", label: "Cargo ships", branch: "water", tier: 3, needs: ["shipyards"], price: { planks: 10, coins: 200, goods: { iron: 10 } }, blurb: "Build a cargo ship at your shipyard and it calls at your harbours instead of rowing boats: each takes 24 loads and pays a town's full price for them.", brings: "Cargo ships at every harbour", feature: { label: "Cargo ships at every harbour", icon: "🚢" } }),
+  row({ id: "cargo-ships", label: "Cargo ships", branch: "water", tier: 3, needs: ["shipyards"], price: { planks: 10, coins: 200, goods: { iron: 10 } }, blurb: "Build a cargo ship at your shipyard (from iron, planks and tools from a Smithy) and it calls at your harbours instead of rowing boats: each takes 24 loads and pays a town's full price for them.", brings: "Cargo ships at every harbour", feature: { label: "Cargo ships at every harbour", icon: "🚢" } }),
   // The gateway (late-game spec A1): planes call by themselves; trains bring riders to fly and take visitors on.
   row({ id: "airport", label: "Airport", branch: "water", tier: 3, school: "university", needs: ["electricity", "harbours"], price: { planks: 30, coins: 300, goods: { iron: 20 } }, requires: [count("riders", 400)], blurb: "Planes call by themselves: bring riders to fly away (12 coins each), and take their visitors on by train.", brings: "Airport, planes" }),
   // The sightseeing tour (late-game spec B1): riders brought to a mast fly a loop over the railway.
@@ -361,7 +361,7 @@ export const BLUEPRINTS: readonly Blueprint[] = [
   row({ id: "road-crossings", label: "Crossing gates", branch: "roads", tier: 2, needs: ["roads"], price: { planks: 2, coins: 40 }, blurb: "Gates that close the road when a train comes, and a zebra crossing.", brings: "Level crossing, gated crossing, zebra crossing" }),
   row({ id: "road-bridges", label: "Road bridges", branch: "roads", tier: 2, needs: ["roads", "bridges"], price: { planks: 3, coins: 80 }, blurb: "Roads over rivers and up hills.", brings: "Road bridge, road ramps", feature: { label: "Road bridge and ramps (Roads tab)", icon: "🌉" } }),
   row({ id: "vans", label: "Delivery vans", branch: "roads", tier: 2, needs: ["roads", "warehouses"], price: { planks: 4, coins: 150 }, blurb: "Vans take goods from the station to towns off the line.", brings: "Delivery van", feature: { label: "A van at a station joined by road to a town off the line", icon: "🚐" } }),
-  row({ id: "buses", label: "Buses", branch: "roads", tier: 2, needs: ["vans", "halts"], price: { planks: 3, coins: 120 }, blurb: "A bus brings people to your trains.", brings: "Bus stop, bus", feature: { label: "Bus stop (Industries tab, Lineside): beside a station, a bus brings people from a town off the line", icon: "🚌" } }),
+  row({ id: "buses", label: "Buses", branch: "roads", tier: 2, needs: ["vans", "halts"], price: { planks: 3, coins: 120 }, blurb: "A bus brings people to your trains.", brings: "Bus stop, bus", feature: { label: "Bus stop (Industries tab, Stations): beside a station, a bus brings people from a town off the line", icon: "🚌" } }),
 
 ];
 
@@ -371,9 +371,13 @@ export const BLUEPRINTS: readonly Blueprint[] = [
  */
 export const RENAMED: Readonly<Record<string, string>> = { heights: "bridges", loops: "junctions", signals: "routes" };
 
-const LEVEL_NAMES = ["", "a village", "a town", "a city", "a city ★"];
+/**
+ * A place's sizes, as its town card's tag names them (village, town, city: `townLevel`). A need says "at Town size", not
+ * "a town": every place on the map is called a town, so "2 towns" read as two places of any size.
+ */
+export const SIZE_NAMES = ["", "Village", "Town", "City", "City ★"];
 
-/** A requirement in words, for cards and the roadmap: "200 loads moved", "a school beside a city", "3 cities ★". */
+/** A requirement in words, for cards and the roadmap: "200 loads moved", "a school beside a city", "2 places at Town size". */
 export function describeNeed(n: Need): string {
   switch (n.kind) {
     case "count":
@@ -381,7 +385,7 @@ export function describeNeed(n: Need): string {
     case "delivered":
       return `${n.n} ${n.good} delivered`;
     case "level":
-      return n.towns && n.towns > 1 ? `${n.towns} ${["", "villages", "towns", "cities", "cities ★"][n.level]}` : LEVEL_NAMES[n.level];
+      return n.towns && n.towns > 1 ? `${n.towns} places at ${SIZE_NAMES[n.level]} size` : `a place at ${SIZE_NAMES[n.level]} size`;
     case "landmark":
       return n.label;
   }
@@ -389,11 +393,11 @@ export function describeNeed(n: Need): string {
 
 /**
  * A need, short, for a locked card's tag in the research web (in place of its price, which it can't be bought for yet;
- * QA 2026-11-05 #5): "🏙️ A city", "📦 30 furniture", "60 coal dug".
+ * QA 2026-11-05 #5): "🏙️ City size", "🏙️ 2 at Town size", "📦 30 furniture", "60 coal dug".
  */
 export function needTag(n: Need): string {
   const words = describeNeed(n);
-  if (n.kind === "level") return `🏙️ ${words[0].toUpperCase()}${words.slice(1)}`;
+  if (n.kind === "level") return n.towns && n.towns > 1 ? `🏙️ ${n.towns} at ${SIZE_NAMES[n.level]} size` : `🏙️ ${SIZE_NAMES[n.level]} size`;
   if (n.kind === "delivered") return `📦 ${n.n} ${n.good}`;
   return words;
 }

@@ -30,9 +30,11 @@ export const SUITES = {
   decks: { script: "e2e:decks" },
   kits: { script: "e2e:kits", minutes: 12 },
   "kits-game": { script: "e2e:kits-game" },
+  "tray-shelves": { script: "e2e:tray-shelves", minutes: 8 },
   "yard-machines": { script: "e2e:yard-machines", minutes: 4 },
   "station-clock": { script: "e2e:station-clock" },
   "big-stations": { script: "e2e:big-stations" },
+  "halt-names": { script: "e2e:halt-names", minutes: 12 },
   landscaping: { script: "e2e:landscaping", minutes: 3 },
   "station-upgrade": { script: "e2e:station-upgrade", minutes: 5 },
   "station-touches": { script: "e2e:station-touches", minutes: 5 },
@@ -67,6 +69,7 @@ export const SUITES = {
   warehouse: { script: "e2e:warehouse", minutes: 6 },
   "stock-levels": { script: "e2e:stock-levels", minutes: 5 },
   water: { script: "e2e:water", minutes: 8 },
+  seaport: { script: "e2e:seaport", minutes: 8 },
   "focus-ring": { script: "e2e:focus-ring", minutes: 4 },
   "hopper-load": { script: "e2e:hopper-load", minutes: 1.5 },
   locked: { script: "e2e:locked", minutes: 6 },
@@ -93,6 +96,7 @@ export const SUITES = {
   radio: { script: "e2e:radio", minutes: 6 },
   secrets: { script: "e2e:secrets", minutes: 6 },
   wonders: { script: "e2e:wonders", minutes: 6 },
+  sky: { script: "e2e:sky", minutes: 30 },
   crane: { script: "e2e:crane", minutes: 4 },
   tunnels: { script: "e2e:tunnels", minutes: 6 },
   rack: { script: "e2e:rack", minutes: 3 },
@@ -107,6 +111,7 @@ export const SUITES = {
   "route-insert": { script: "e2e:route-insert", minutes: 4 },
   "train-off-line": { script: "e2e:train-off-line", minutes: 4 },
   "swap-engine": { script: "e2e:swap-engine", minutes: 4 },
+  history: { script: "e2e:history", minutes: 6 },
   "tech-tree-5": { script: "e2e:tech-tree-5", minutes: 4 },
 };
 
@@ -141,7 +146,7 @@ export function estimate(want) {
 export const SMOKE = ["touch:sandbox-shelves,map-taps,toast-through,trap,train-card,game-shelves", "click:desktop"];
 
 /** Paths that can't change what an e2e sees. */
-export const IGNORE = ["docs/**", "**/*.md", "biome.json", "src/**/*.test.ts", "src/routing/cases/**", "tools/cases-*.mjs", "src/**/fixtures/**", "tools/blender/**", "tools/shots/**", "tools/perf/**", "tools/design/**", "bench/**", ".claude/**", "catalogue/**/*.blend", ".gitignore", "scripts/e2e/lib/diff-kind.mjs", "scripts/**/*.test.mjs",
+export const IGNORE = ["docs/**", "**/*.md", "biome.json", "src/**/*.test.ts", "src/game/harbours-testing.ts", "src/routing/cases/**", "tools/cases-*.mjs", "src/**/fixtures/**", "tools/blender/**", "tools/shots/**", "tools/perf/**", "tools/design/**", "bench/**", ".claude/**", "catalogue/**/*.blend", ".gitignore", "scripts/e2e/lib/diff-kind.mjs", "scripts/**/*.test.mjs",
   // The Android/iOS apps alone (docs/native-builds.md): never in the web build the suites run.
   "android/**", "ios/**", "assets/**", "capacitor.config.ts", "src/native/**", "scripts/native-build.mjs"];
 
@@ -172,6 +177,11 @@ export const RULES = [
   [
     ["src/sim/sim.ts", "src/sim/cars.ts", "src/track/pieces.ts", "src/track/kits.ts", "src/game/engines.ts", "src/game/engine-status.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/things.ts", "src/game/blueprints.ts", "src/economy/economy.ts", "src/render/track-geometry.ts", "src/render/train-models.ts", "src/ui/tray-catalogue.ts", "src/ui/piece-info.ts", "src/landscape/hill-shape.ts"],
     ["rack"],
+  ],
+  // Extra stops' names and labels: a halt's own name, its card (the town it serves, or why none; the switch), its board.
+  [
+    ["src/game/halt-names.ts", "src/game/halt-card.ts", "src/render/halt-boards.ts", "src/render/name-plates.ts", "src/game/route-stops.ts", "src/game/world.ts", "src/game/interaction.ts", "src/persist/save.ts", "src/persist/save-schema.ts", "src/ui/hud.ts", "tools/e2e/halt-names.mjs", "docs/agents/reports/2026-11-29-two-platform-conveyor.txt"],
+    ["halt-names"],
   ],
   // The metro: its stops under towns, its train, its riders and costs, the town growing over the line.
   [
@@ -216,6 +226,8 @@ export const RULES = [
   // Simulation and routing.
   ["src/sim/**", [TOUCH_TRAINS, TOUCH_ROUTES, "click:model-train,routes", "signals", "train-summary", "train-parts", "lift", "loop", "kits", "decks"]],
   ["src/sim/engine-names.ts", ["engine-names"]],
+  // (The engines' plates share their atlas with halts' boards.)
+  [["src/render/name-plates.ts", "src/render/train-view.ts"], ["engine-names"]],
   // Town places, treats and the paint shop (spec 2026-11-04-civic-leisure-design.md).
   [["src/game/places.ts", "src/game/place-row.ts", "src/game/paint-shop.ts", "src/ui/places-row.ts", "src/ui/paint-sheet.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/render/train-models.ts", "src/render/train-view.ts"], ["civic", "paint-picker"]],
   ["src/routing/**", [TOUCH_ROUTES, "click:routes", "signals", "warehouse", "stock-levels", "depot-tracks"]],
@@ -282,7 +294,9 @@ export const RULES = [
 
   // UI.
   ["src/ui/**", [...SMOKE, TOUCH_UI, "click:touch-tray"]],
-  [["src/ui/hud.ts", "src/ui/tray-catalogue.ts"], ["names", "locked", "focus-ring", "research", "tray", "sandbox-chains", "touch:tabs-reach", "phone-room"]],
+  [["src/ui/hud.ts", "src/ui/tray-catalogue.ts"], ["names", "locked", "focus-ring", "research", "tray", "sandbox-chains", "touch:tabs-reach", "phone-room", "tray-shelves"]],
+  // The Industries tab's shelves (spec 2026-12-01-tray-shelves.md): every suite that taps one by name, and Show me's guides to them.
+  [["src/ui/tray-catalogue.ts", "src/game/goals.ts", "src/game/feature-tips.ts"], ["tray-shelves", "kits-game", "water", "halt-names", "post", "grand", "yard-machines", "roads", "leftovers", "feature-tips"]],
   ["src/ui/prefs.ts", ["sandbox-chains", "phone-room"]],
   [["src/ui/explainers.ts", "src/ui/explainer-sheet.ts", "src/ui/hud.ts", "src/style.css"], ["learn-more", "situation-loops"]],
   [["src/ui/blueprint-board.ts", "src/ui/cost-tag.ts", "src/ui/wiki-link.ts"], ["research", "research-wide", "locked"]],
@@ -307,6 +321,8 @@ export const RULES = [
   [["src/game/lines.ts", "src/ui/line-sheet.ts"], ["train-off-line"]],
   // Swap engine (the card's Engine, its sheet): the engine's look in place, the train kept on its line.
   [["src/game/swap-engine.ts", "src/ui/engine-sheet.ts", "src/game/engines.ts", "src/render/train-view.ts"], ["swap-engine"]],
+  // A train's or boat's delivery history: the log, its sheet and its words (spec 2026-11-28-delivery-history.md).
+  [["src/economy/history.ts", "src/ui/history-sheet.ts", "src/ui/history-text.ts", "tools/e2e/history.mjs"], ["history"]],
   ["src/ui/route-drag.ts", ["touch:route-reorder"]],
   ["src/ui/goals-panel.ts", ["stickers", "research", "feature-tips", "situation-help", "phone-room"]],
   [["src/ui/fullscreen.ts", "src/ui/swipe-guard.ts"], ["click:fullscreen", "phone-room"]],
@@ -321,7 +337,9 @@ export const RULES = [
   [["src/game/game.ts", "src/game/interaction.ts", "src/game/world.ts", "src/game/modes.ts"], [...SMOKE, "locked", "life"]],
   // (interaction.ts: every press, hold, drag and drop; its wagon drop onto a train's ends is front-join. The route
   // groups' taps go through it too, and run when routing changes, and nightly.)
-  [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts"], [TOUCH_INPUT, CLICK_INPUT]],
+  [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/interaction-pick.ts", "src/game/group-hand.ts", "src/game/tray-hand.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts"], [TOUCH_INPUT, CLICK_INPUT]],
+  [["src/game/interaction-pick.ts"], ["decks", "lift", "secrets", "signals", "routes-ux"]],
+  [["src/game/tray-hand.ts"], ["flip", "rotate", "roads", "signals"]],
   [["src/game/prop-hand.ts"], ["moved-house", "town-drag", "grand", "landscaping", "leftovers"]],
   [["src/game/train-hand.ts"], ["warehouse", "stock-levels", "train-summary", "not-loading", "sandbox-chains"]],
   // (PropHand also has the lever frame's and signal box's cards, a radio mast's and a wind turbine's; TrainHand the
@@ -346,7 +364,7 @@ export const RULES = [
   // with its tip, Leave line, Decouple, Swap engine and Paint, as the suites that tap them do.)
   ["src/game/lines-view-controller.ts", ["route-insert", "train-off-line", "destinations"]],
   ["src/game/engine-card-controller.ts", ["feature-tips", "train-off-line", "situation-yard"]],
-  [["src/game/signal-place.ts", "src/game/signal-hand.ts"], ["signals"]],
+  [["src/game/signal-place.ts", "src/game/signal-hand.ts", "src/game/traffic.ts"], ["signals"]],
   // The breakdown crane (claude/tank-crane): its system, words and model.
   [["src/economy/breakdown.ts", "src/game/crane-text.ts", "src/catalogue/assets/breakdown-crane.ts", "src/game/engine-status.ts"], ["crane"]],
   // Where a train in the way is "by" on its card (QA 2026-11-05 #2).
@@ -405,11 +423,14 @@ export const RULES = [
   [["src/game/time-scale.ts", "src/game/game.ts", "src/ui/hud.ts", "src/main.ts"], ["clockmaker"]],
   // Secrets on the map: placed with the land, found by laying track to them, their halts, cards, trips and stickers.
   [["src/landscape/secrets.ts", "src/catalogue/secret-frame.ts", "src/catalogue/assets/secrets.ts", "src/catalogue/build-parts.ts", "src/game/secrets.ts", "src/ui/secret-card.ts", "src/ui/secret-controls.ts", "src/render/secrets-view.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/stickers.ts", "src/landscape/clearance.ts", "src/track/kits.ts", "src/persist/landscape-data.ts", "src/main.ts", "src/game/interaction.ts"], ["secrets", "wonders"]],
+  [["src/render/sky-check.ts", "src/render/train-view.ts", "src/render/train-models.ts", "src/render/stage.ts", "src/game/camera-director.ts", "src/render/far-detail.ts", "src/render/dressing/tiles.ts", "src/render/dressing/hill-cuts.ts", "tools/e2e/sky.mjs"], ["sky"]],
   [["src/game/wonders.ts", "src/ui/wonder-card.ts", "src/ui/goals-panel.ts", "src/game/town-life.ts", "src/game/goals.ts", "src/economy/economy.ts", "src/style.css"], ["wonders"]],
   // The radio mast (the user's pick: a powered mast brings a town more riders).
   [["src/game/radio.ts", "src/game/power.ts", "src/game/passengers.ts", "src/main.ts", "src/game/interaction.ts"], ["radio"]],
   // Water transport: the landing, boats, cargo ships, the lighthouse, the ferry, the yards.
   [["src/game/boats.ts", "src/game/ferry.ts", "src/game/harbours.ts", "src/game/berth.ts", "src/ui/boat-card.ts", "src/ui/water-controls.ts", "src/render/river-boats-view.ts", "src/render/ferries-view.ts", "src/render/boats-view.ts", "src/economy/boats.ts", "src/catalogue/assets/water.ts", "src/catalogue/assets/boat-parts.ts", "src/game/yards.ts", "src/render/yards-view.ts"], ["water"]],
+  // Seaport control (spec 2026-11-30-seaport-control.md): a harbour's Keep switches, tugs at the harbour.
+  [["src/game/boats.ts", "src/game/harbours.ts", "src/ui/harbour-quay.ts", "src/ui/water-controls.ts", "src/ui/boat-card.ts", "tools/e2e/seaport.mjs"], ["seaport"]],
   // Yard machines (Game mode): a cargo machine joined to a yard's track speeds its crane.
   [["src/economy/yard-machines.ts", "src/economy/economy.ts", "src/game/yard-machine-words.ts", "src/game/upgrades.ts", "src/game/interaction.ts", "src/game/game.ts", "src/track/kits.ts", "src/ui/hud.ts", "src/style.css", "src/main.ts", "tools/e2e/yard-machines.mjs"], ["yard-machines"]],
   // Power as sparks and the wind farm (late-game spec W1).

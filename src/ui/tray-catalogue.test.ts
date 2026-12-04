@@ -2,7 +2,7 @@ import { SIGNAL_SKIN_ASSETS } from "../catalogue/shelves";
 import { describe, expect, it } from "vitest";
 import { isGift, ruleOf, THING_RULES, type ThingId } from "../game/things";
 import { isKit, kitForAsset, kitOf, KITS, type PieceTypeId } from "../track";
-import { DEFAULT_FAVOURITES, favouriteItems, INDUSTRY_GROUPS, propGroups, shelfItem, shownGroups, SIGNAL_ITEM, toggleFavourite, TRAY_TABS, trayKey, trayTabs, type TrayGroup, type TrayItem } from "./tray-catalogue";
+import { DEFAULT_FAVOURITES, favouriteItems, GAME_INDUSTRY_TAB, INDUSTRY_GROUPS, INDUSTRY_ITEMS, propGroups, shelfOf, shelfItem, shownGroups, SIGNAL_ITEM, toggleFavourite, TRAY_TABS, trayKey, trayTabs, type TrayGroup, type TrayItem } from "./tray-catalogue";
 
 describe("tray tabs", () => {
   it("Game mode shows the railway: track (bridges included), trains, industries and roads", () => {
@@ -10,8 +10,8 @@ describe("tray tabs", () => {
     // (Roads only once its blueprint is learned: the HUD shows a tab with `gameTech` in Game mode once it is.)
     expect(trayTabs("game").filter((t) => t.gameTech).map((t) => [t.id, t.gameTech])).toEqual([["roads", "roads"]]);
     expect(trayTabs("game")[0].props).toBeUndefined();
-    // Props only as Game mode's lineside furniture (hidden till learned), on the Industries tab.
-    for (const tab of trayTabs("game")) for (const g of tab.groups) for (const item of g.items) if (item.kind === "prop") expect([tab.id, g.label === "Water" ? "Lineside" : g.label, item.unlearned]).toEqual(["industries", item.asset === "mech-wind-turbine" || item.asset === "mech-radio-mast" ? "Industries" : "Lineside", "hide"]);
+    // Props only as Game mode's furniture (hidden till learned), on the Industries tab.
+    for (const tab of trayTabs("game")) for (const g of tab.groups) for (const item of g.items) if (item.kind === "prop") expect([tab.id, item.unlearned], item.asset).toEqual(["industries", "hide"]);
   });
 
   it("every shelf has items, and no item is on two shelves of one tab", () => {
@@ -101,51 +101,86 @@ describe("Game mode's railway kits on the tray", () => {
   const tab = (id: string) => game.find((t) => t.id === id)!;
   const keys = (g: TrayGroup) => g.items.map(trayKey);
 
-  it("track kits on the Track tab, buildings and services on the Industries tab's railway shelves", () => {
+  it("track kits on the Track tab, buildings and services on the Industries tab's shelves, by what they're for", () => {
     expect(keys(tab("track").groups.find((g) => g.label === "Railway kit")!)).toEqual(["piece:kit-turntable", "piece:kit-transfer-table", "piece:kit-train-lift", "piece:kit-lift-bridge", "piece:kit-loop-the-loop", "piece:kit-buffer-stop-lamp"]);
-    expect(tab("industries").groups.map((g) => g.label)).toEqual(["Industries", "Railway", "Stations", "Yard", "Water", "Halts", "Lineside"]);
-    expect(keys(tab("industries").groups.find((g) => g.label === "Halts")!)).toEqual(["piece:kit-country-halt", "piece:kit-mountain-station", "piece:kit-harbour-station", "piece:kit-platform-furnished", "piece:kit-lookout", "piece:kit-observatory", "piece:kit-metro-stop"]);
+    // (Spec 2026-12-01-tray-shelves.md: the industries by what they make, then the railway's buildings, most used first.)
+    expect(tab("industries").groups.map((g) => g.label)).toEqual(["Wood & crafts", "Farms & food", "Mines & works", "Town & power", "Stations", "Loading", "Engine sheds", "Sea & air", "Signal boxes", "Scenery"]);
+    // Every stop on one shelf: the halts, the big stations and gifts, and the bus stop.
+    expect(keys(tab("industries").groups.find((g) => g.label === "Stations")!)).toEqual([
+      "piece:kit-country-halt",
+      "piece:kit-platform-furnished",
+      "piece:kit-mountain-station",
+      "piece:kit-harbour-station",
+      "piece:kit-two-platform-station",
+      "piece:kit-grand-terminus",
+      "piece:kit-grand-central-1",
+      "piece:kit-royal-shed",
+      "piece:kit-lookout",
+      "piece:kit-observatory",
+      "piece:kit-metro-stop",
+      "prop:scene-bus-stop",
+    ]);
   });
 
-  it("Sandbox's cargo loaders and unloaders (the goods shed among them) are on the Yard shelf, as looks (no depot in Game mode: kit-unlocks.test.ts)", () => {
-    const yard = keys(tab("industries").groups.find((g) => g.label === "Yard")!);
-    // (Water transport's landing and ferry slip are real depots in Game mode: on the Water shelf.)
-    const water = keys(tab("industries").groups.find((g) => g.label === "Water")!);
-    for (const id of Object.keys(THING_RULES)) if (id.startsWith("piece:kit-") && kitOf(id.slice(6) as PieceTypeId)?.depot) expect(["piece:kit-landing", "piece:kit-ferry-slip", "piece:kit-boatyard", "piece:kit-shipyard"].includes(id) ? water : yard, id).toContain(id);
-    expect(yard).toContain("piece:kit-goods-shed");
+  it("every shelf of the Industries tab says what it's for, in a line short enough for a phone's tip", () => {
+    for (const g of tab("industries").groups) {
+      expect(g.hint, g.label).toBeTruthy();
+      expect(g.hint!.length, g.label).toBeLessThanOrEqual(90);
+      // (A name short enough for a tile: two lines of a 70 px tile.)
+      expect(g.label.length, g.label).toBeLessThanOrEqual(14);
+    }
   });
 
-  it("a new player's tray: kits not learned stay off it, and an empty shelf with them", () => {
+  it("every industry (depot) is on the tab once, and shelfOf finds each item's shelf", () => {
+    const depots = Object.keys(THING_RULES).filter((id) => id.startsWith("piece:depot-"));
+    expect(INDUSTRY_ITEMS.filter((i) => i.kind === "piece").map(trayKey).sort()).toEqual(depots.sort());
+    for (const g of GAME_INDUSTRY_TAB) for (const item of g.items) expect(shelfOf(trayKey(item)), trayKey(item)).toBe(g.label);
+    expect(shelfOf("piece:depot-school")).toBe("Town & power");
+    expect(shelfOf("piece:kit-grand-central-1")).toBe("Stations");
+    expect(shelfOf("piece:straight-216")).toBeUndefined();
+  });
+
+  it("the cargo loaders and unloaders (the goods shed among them) are on the Loading shelf, as yard machines", () => {
+    const loading = keys(tab("industries").groups.find((g) => g.label === "Loading")!);
+    // (Water transport's landing, boatyard, shipyard and ferry slip are real depots in Game mode: on Sea & air.)
+    const sea = keys(tab("industries").groups.find((g) => g.label === "Sea & air")!);
+    for (const id of Object.keys(THING_RULES)) if (id.startsWith("piece:kit-") && kitOf(id.slice(6) as PieceTypeId)?.depot) expect(["piece:kit-landing", "piece:kit-ferry-slip", "piece:kit-boatyard", "piece:kit-shipyard"].includes(id) ? sea : loading, id).toContain(id);
+    expect(loading).toContain("piece:kit-goods-shed");
+  });
+
+  it("a new player's tray: shelves with nothing learned stay off it, so the tab opens straight onto the workshop's", () => {
+    // A new game knows the workshop and the school (no blueprint), nothing else.
+    const start = new Set(["piece:depot-workshop", "piece:depot-school"]);
+    const fresh = (i: TrayItem) => start.has(trayKey(i));
+    const industries = shownGroups(tab("industries").groups, fresh);
+    expect(industries.map((g) => g.label)).toEqual(["Town & power"]);
+    // With its Locked ones (less the wind turbine and the radio mast: hidden till learned).
+    expect(industries[0].items.map(trayKey)).toEqual(["piece:depot-workshop", "piece:depot-school", "piece:depot-postoffice", "piece:depot-power"]);
     const nothing = () => false;
-    const industries = shownGroups(tab("industries").groups, nothing);
-    // Only the industries: the tab opens straight onto them, as before.
-    expect(industries.map((g) => g.label)).toEqual(["Industries"]);
     expect(shownGroups(tab("track").groups, nothing).map((g) => g.label)).toEqual(["Straight", "Curve", "Switch", "Signals", "Ups & downs", "Ends", "Bridges"]);
     // Pieces not learned yet that aren't kits still show (Locked), as before.
     expect(shownGroups(tab("track").groups, nothing).flatMap(keys)).toContain("piece:switch");
     expect(shownGroups(tab("trains").groups, nothing).flatMap(keys)).not.toContain("train:Track cleaner");
-    // Learned: there they are.
-    const water = (i: TrayItem) => trayKey(i) === "piece:kit-water-tower";
-    expect(shownGroups(tab("industries").groups, water).map((g) => [g.label, g.items.length])).toEqual([
-      // (Less the wind turbine and the radio mast: hidden till Wind farm and Radio mast are learned.)
-      ["Industries", INDUSTRY_GROUPS[0].items.length - 2],
-      ["Railway", 1],
+    // Learned: there they are. Harvesters: Wood & crafts, its Locked ones with it.
+    const some = (i: TrayItem) => fresh(i) || ["piece:kit-water-tower", "piece:depot-forest"].includes(trayKey(i));
+    expect(shownGroups(tab("industries").groups, some).map((g) => [g.label, g.items.length])).toEqual([
+      ["Wood & crafts", INDUSTRY_GROUPS[0].items.length],
+      ["Town & power", 4],
+      ["Engine sheds", 1],
     ]);
   });
 });
 
-describe("the Industries shelf in Game mode (QA 2026-11-05 #7)", () => {
+describe("the industry shelves in Game mode (QA 2026-11-05 #7)", () => {
   const tab = (id: string) => trayTabs("game").find((t) => t.id === id)!;
-  it("shows what's learned first, then the Locked ones, each in the shelf's own order", () => {
-    const learned = new Set(["piece:depot-workshop", "piece:depot-sawmill", "piece:depot-oilwell", "piece:depot-waterpump"]);
+  it("show what's learned first, then the Locked ones, each in the shelf's own order", () => {
+    const learned = new Set(["piece:depot-workshop", "piece:depot-oilwell", "piece:depot-waterpump"]);
     const known = (i: TrayItem) => learned.has(trayKey(i));
-    const shelf = shownGroups(tab("industries").groups, known).find((g) => g.label === "Industries")!;
-    expect(shelf.items.slice(0, 4).map(trayKey)).toEqual(["piece:depot-workshop", "piece:depot-sawmill", "piece:depot-oilwell", "piece:depot-waterpump"]);
-    // (Less the wind turbine and the radio mast: hidden till Wind farm and Radio mast are learned.)
-    const turbine = (k: string) => k.endsWith("mech-wind-turbine") || k.endsWith("mech-radio-mast");
-    expect(shelf.items).toHaveLength(INDUSTRY_GROUPS[0].items.length - 2);
-    const rest = shelf.items.slice(4).map(trayKey);
-    expect(rest).toEqual(INDUSTRY_GROUPS[0].items.map(trayKey).filter((k) => !learned.has(k) && !turbine(k)));
+    const shelf = shownGroups(tab("industries").groups, known).find((g) => g.label === "Mines & works")!;
+    const mines = INDUSTRY_GROUPS.find((g) => g.label === "Mines & works")!;
+    expect(shelf.items.slice(0, 2).map(trayKey)).toEqual(["piece:depot-oilwell", "piece:depot-waterpump"]);
+    expect(shelf.items).toHaveLength(mines.items.length);
+    expect(shelf.items.slice(2).map(trayKey)).toEqual(mines.items.map(trayKey).filter((k) => !learned.has(k)));
     // Other shelves keep their order (the track's Switch stays where it is, Locked or not).
     const track = shownGroups(tab("track").groups, () => false);
     expect(track.find((g) => g.label === "Switch")!.items.map(trayKey)).toEqual(tab("track").groups.find((g) => g.label === "Switch")!.items.map(trayKey));

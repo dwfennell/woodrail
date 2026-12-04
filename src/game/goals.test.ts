@@ -535,7 +535,7 @@ describe("place-workshop guide", () => {
   it("points at a straight of the line where the workshop fits, past ones where its yard wouldn't", () => {
     const { w, straights } = joined();
     const first = goal("place-workshop").guide(w);
-    expect(first).toMatchObject({ tab: "industries", shelf: "Industries" });
+    expect(first).toMatchObject({ tab: "industries", shelf: "Town & power" });
     expect(first.marks).toHaveLength(1);
     const at = straights.find((id) => {
       const m = middle(w, id);
@@ -747,7 +747,7 @@ describe("Open a quarry, a mine, a harbour (map sites step 3)", () => {
     for (const r of ROLES) {
       const guide = goal(r.id).guide(w);
       expect(guide.ruin).toBeUndefined();
-      expect(guide).toMatchObject({ tab: "industries", shelf: "Industries" });
+      expect(guide).toMatchObject({ tab: "industries", shelf: r.role === "harbour" ? "Sea & air" : "Mines & works" });
     }
   });
 });

@@ -6,7 +6,7 @@
  *   choose it), so nothing tells one player's counts from another's. A player who said no to sharing before counts
  *   existed (when the question said "anonymous play stats") is counted as off.
  * - "Help improve Woodrail": the same events and errors under a random id, so one player's progress can be followed,
- *   sent only once the player has said yes (opt-in, asked after their first goal). With a yes, events go under the id
+ *   sent only once the player has said yes (opt-in, asked once their first goods are delivered). With a yes, events go under the id
  *   and not as counts too.
  *
  * What goes: a random id made on this device when the player says yes (not tied to them, and dropped if they say no
@@ -63,6 +63,15 @@ const ID_KEY = "woodrail.stats.id";
 const MAPS_KEY = "woodrail.stats.maps";
 /** Plain counts: "off" (turned off, or a no from before they existed), "on" (a no since: counts as they are), unset: on. */
 const COUNTS_KEY = "woodrail.stats.counts";
+/**
+ * When "Help improve Woodrail?" is asked (docs/stats.md): in Game mode, at the goal that ticks once the first goods are
+ * delivered ("Deliver planks to a town", the tutorial's first whole chain), not at the first goal, before the player
+ * has seen what the game is; in Sandbox, which has no goals, after this much play.
+ */
+export const ASK_AFTER_GOAL = "deliver-planks";
+export const SANDBOX_ASK_MS = 20 * 60_000;
+/** Is it time to ask, with these goals done? */
+export const askAfterGoals = (isDone: (id: string) => boolean): boolean => isDone(ASK_AFTER_GOAL);
 /** How long events wait for others before they go up (ms). */
 export const BATCH_MS = 60_000;
 /** The most a batch holds; more than that waiting are dropped (a loop gone wrong shouldn't flood the Worker). */

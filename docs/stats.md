@@ -17,9 +17,11 @@ reasoning behind the split, to be checked by someone qualified.) The ☰ card sa
 
 ## What the player sees
 
-- After their first goal in Game mode (or 10 minutes into Sandbox, which has no goals), once: a card, "Help improve
-  Woodrail? Share your play stats under a random number made on this device (…) and now and then a copy of your
-  railway…", with **No thanks** and **Yes, share**.
+- Once their first goods are delivered in Game mode ("Deliver planks to a town", the seventh goal), or 20 minutes
+  into Sandbox (which has no goals), once: a card, "Help improve Woodrail? Share your play stats under a random number
+  made on this device (…) and now and then a copy of your railway…", with **No thanks** and **Yes, share**. (Until
+  2026-12-02 it was asked at the first goal, before a player had seen what the game is: about half of games never got
+  that far, and those that did were asked in their first minutes.)
 - A player who said yes before the question mentioned railways (`woodrail.stats` is `yes`, `woodrail.stats.maps`
   unset) is asked once more, at their next goal: "Can we also have a copy of your railway now and then?", with **Just
   stats** and **Yes, share it**. Until they answer, no snapshots.
@@ -121,6 +123,6 @@ itch.io's own analytics (views, browser plays, referrers) count everyone who ope
   snapshots' gate, building and cap.
 - `npm --prefix cloud test` (`cloud/test/stats.test.ts`, `snapshots.test.ts`): the endpoints, their checks, the admin
   reads, the per-device cap, and that saves' CORS is unchanged.
-- `npm run e2e:stats`: on a phone, the first goal, the question, a yes, the batch the Worker reads (a `goal` point
+- `npm run e2e:stats`: on a phone, a game past its first delivery, the next goal, the question, a yes, the batch the Worker reads (a `goal` point
   for join-two), no snapshot yet; an engine dragged from the tray, and the snapshot the Worker's check takes, which
   reads back as the railway; the menu's Stop sharing, and no question after a reload.

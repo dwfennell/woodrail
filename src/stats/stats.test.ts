@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BATCH_MS, deviceOf, hostOf, MAX_EVENTS, Stats, type StatBatch, type StatsDeps } from "./stats";
+import { ASK_AFTER_GOAL, askAfterGoals, BATCH_MS, deviceOf, hostOf, MAX_EVENTS, Stats, type StatBatch, type StatsDeps } from "./stats";
 
 function setup(over: Partial<StatsDeps> = {}) {
   const store = new Map<string, string>();
@@ -198,5 +198,19 @@ describe("Stats: railway snapshots' consent", () => {
     expect(again.shareMaps).toBe(false);
     expect(again.consent).toBe("yes");
     expect(stats.shareMaps).toBe(false);
+  });
+});
+
+describe("when the question is asked", () => {
+  it("waits for the first goods delivered, not the first goal", () => {
+    expect(askAfterGoals((id) => ["join-two", "place-train", "get-moving", "load-logs"].includes(id))).toBe(false);
+    expect(askAfterGoals((id) => id === ASK_AFTER_GOAL)).toBe(true);
+  });
+  it("asks after a goal the game really has", async () => {
+    const { GOALS } = await import("../game/goals");
+    const goal = GOALS.find((g) => g.id === ASK_AFTER_GOAL);
+    expect(goal).toBeDefined();
+    expect(goal?.onMap).toBeUndefined(); // (on every map: every player can reach it)
+    expect(goal?.needs).toBeUndefined();
   });
 });

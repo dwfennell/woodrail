@@ -23,7 +23,7 @@ import { economyChecks } from "../game/dev-checks";
 import { INVARIANTS, type Invariant, type Invariants } from "../sim/invariants";
 import { inUse, Progress } from "../game/progress";
 import { cardView, deliveredSoFar, firstTimeGift, learnGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
-import { techOf, TECHS, unlocksOf } from "../game/tech";
+import { needCount, needMet, techOf, TECHS, unlocksOf } from "../game/tech";
 import { attachResearch, canResearch, costOf as researchCost, lacking as researchLacking, wants as researchWants, pick as pickResearch, setSpeed, studying, tick as researchTick } from "../game/research";
 import { isFree, pieceThing, ruleOf, THING_RULES, thingsFor, type ThingId } from "../game/things";
 import { receivedBy, TownLife, type TownLifeHost } from "../game/town-life";
@@ -205,23 +205,22 @@ const ROUTES_FIRST = ENV.BALANCE_SPUR === "routes";
 const GOALS_RUN_MINUTES = Number(ENV.BALANCE_GOALS_MINUTES ?? 175);
 const GOALS_LONG = !!ENV.GOALS_LONG;
 /**
- * The long part's minutes: the mine stands at 220; Harbours is studied from 270 (30 planks and 20 stone, on the one
- * goods train) and learned at 354, the last town joined at 355; the harbour is ordered at the workshop then, its 15
- * planks and 10 stone come to the yard and it's built at 397. The mine's ore waits for a taker (the harbour: Foundry
- * comes after it): the quarry's visit before the mine is set to Only drop then (`roomForMine`), the ore is first on a
- * train at 405, and a boat takes goods off the quay at 412 (stone, then the ore).
+ * The long part's minutes: the mine stands at 160; Harbours is studied from 161 (30 planks and 20 stone, on the one
+ * goods train) and learned at 248; the harbour is ordered at the workshop then, the crane switched on again for its
+ * 10 stone (the yard owes it: `shopThrough`), and it's built at 257; a boat takes goods off the quay at 268 (the mine's
+ * coal and ore). The rest of the minutes: the last towns joined, the mine's goods carried.
  */
 const GOALS_LONG_MINUTES = Number(ENV.BALANCE_GOALS_LONG_MINUTES ?? 440);
 /** The goals the fast part doesn't reach by `GOALS_RUN_MINUTES`, with why. */
 export const GOALS_NOT_REACHED: Readonly<Record<string, string>> = {
   "build-summit": "The Summit Railway (the game arc's first wonder) opens at a City with the rack and tunnels learned, both tier-3 rows this player doesn't pick, and its hotel takes bricks, glass, furniture, bread and ice cream, chains it never builds: the long play-through of the arc's step 3 is to reach it. Its player's path is e2e:wonders's (the card's Start paid by a tap, a train carrying the stage's goods up to its halt, the stage built)",
-  "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (it needs a river landing on the line, which its one line hasn't), and a harbour, which stands only in the long part at about minute 397. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
-  "open-harbour": "Harbours needs Mines learned (about minute 219), then 30 planks and 20 stone at the school, and the harbour 15 planks and 10 stone at the workshop, all on the one goods train: it stands at about 397, a boat trades at 412: the long part's (GOALS_LONG=1)",
+  "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (it needs a river landing on the line, which its one line hasn't), and a harbour, which stands only in the long part at about minute 257. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
+  "open-harbour": "Harbours needs Mines learned (about minute 160), then 30 planks and 20 stone at the school, and the harbour 15 planks and 10 stone at the workshop, all on the one goods train: it stands at about 257, a boat trades at 268: the long part's (GOALS_LONG=1)",
 };
 /** The goals the long part doesn't reach by `GOALS_LONG_MINUTES`, with why: each must be allowed in the fast part too. */
 export const GOALS_LONG_NOT_REACHED: Readonly<Record<string, string>> = {
   "build-summit": "As in the fast part: the rack and tunnels aren't picked, nor the hotel's chains built (the arc's step 3 adds the long play-through that reaches it); its path is e2e:wonders's",
-  "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (it needs a river landing on the line, which its one line hasn't), and a harbour, which stands only in the long part at about minute 397. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
+  "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (it needs a river landing on the line, which its one line hasn't), and a harbour, which stands only in the long part at about minute 257. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
 };
 
 /** The goals neither met nor listed in `allowed` (with why), and those listed but met or not goals at all. */
@@ -500,6 +499,7 @@ class Player {
         const raised = [...this.progress.landmarks].filter((id) => !before.has(id));
         this.note(`${t.name} grew into a ${status.name.toLowerCase()} (+${built.length} buildings${raised.length ? `; new ${raised.join(", ")}` : ""}; ${townLandmarks(t).size} landmarks)`);
         if (built.length === 0) this.findings.push(`${t.name} grew to ${status.name} with no room to build (minute ${this.minute.toFixed(1)}).`);
+        this.progress.reached(t.id, status.level);
         const gift = firstTimeGift(this.progress, status.level);
         if (gift.length > 0) this.note(`  present: ${gift.map(([id, n]) => `${n} ${ruleOf(id)!.label}`).join(", ")}`);
         const offer = offerOnGrowth(this.progress, this.w, t.name, status.level, this.random);
@@ -1676,6 +1676,11 @@ function goalsPlay(minutes: number, allowed: Readonly<Record<string, string>>, p
   // 2026-11-16, with load in place and the old farm's spur kept through a wait for planks (`spurLaid`): this seed's
   // railway is 39 pieces at minute 175 now, not 65, and one town a city (at minute 67, not 96).)
   expect(P.p.stickers.ids(), "stickers earned by playing").toEqual(expect.arrayContaining(["first-city", "busy-loads", "delivered-some"]));
+  // Circus's two places at Town size, counted as the player's places grow (each at the furthest it grew: `grew`). It
+  // could never be met before 2026-11-30 (only the biggest place was kept). Measured: Larkfield a town at minute 5,
+  // Elderwick at 26. (Circus itself is past these parts' research: its Goods engine, First class and a College.)
+  const places = techOf("circus")!.requires.find((n) => n.kind === "level")!;
+  expect(needMet(P.p.progress, places), `Circus's places at Town size${needCount(P.p.progress, places)}`).toBe(true);
   return P;
 }
 
@@ -1732,6 +1737,12 @@ describe.skipIf(RUN || !GOALS_LONG)("the long goals play-through (GOALS_LONG=1)"
     expect(w.economy.lines.get(P.lineId)?.stops.map((x) => x.depotId), "the harbour a stop on the line").toContain(w.economy.depotAtPiece(P.harbour)!.id);
     expect(P.harbourStone, "stone the workshop had from trains when the harbour was paid for").toBeGreaterThanOrEqual(P.firsts["harbour restored"] !== undefined ? restorePrice("harbour").goods.stone ?? 0 : (ruleOf(pieceThing("depot-harbour"))!.cost.stone ?? 0));
     expect(P.p.boatTook.loads, "goods a boat took off the harbour's quay").toBeGreaterThan(0);
+    // The harbour's export income (spec 2026-11-30-seaport-control.md §4): coins its boats paid an hour from the first
+    // boat, within the late band's top on its own (this player keeps nothing on the quay: everything is exported).
+    const hours = (GOALS_LONG_MINUTES - P.p.boatFirst) / 60;
+    const perHour = hours > 0 ? P.p.boatTook.coins / hours : 0;
+    console.log(`HARBOUR first boat ${P.p.boatFirst} min, ${P.p.boatTook.loads} loads for ${P.p.boatTook.coins} coins: ${Math.round(perHour)}/h (late band ${LATE_BAND[0]}-${LATE_BAND[1]}/h)`);
+    expect(perHour, "the harbour's export coins an hour, at most the late band's top").toBeLessThanOrEqual(LATE_BAND[1]);
   }, 600_000);
 });
 
@@ -3441,15 +3452,20 @@ class Playthrough {
     }
     const wanting = towns.filter((t) => P.town.wants(t, "planks"));
     const starved = wanting.some((t) => P.minute - (this.planksIn.get(t)?.at ?? P.minute) >= STARVED);
-    if (shop.auto && starved && P.planks() >= SHOP_FULL && !P.planksKept) {
+    // (Not while it owes goods only a workshop takes while owed: a harbour's stone. Its price says "Needs 10🪨 at the
+    // workshop", so the player switches the crane on again for it. Before, the long play-through switched it off at
+    // minute 183 for a starved town, and with 30 planks in the yard it never came on again: the harbour's 10 stone rode
+    // past the workshop to minute 440, and no harbour stood.)
+    const owing = shopOwing(w, P.progress);
+    if (shop.auto && starved && P.planks() >= SHOP_FULL && !P.planksKept && !owing) {
       w.economy.setAuto(shop.id, false);
       this.shopShut++;
       P.happened++;
       P.note(`the workshop's yard is full (${P.planks()} planks) and a town past it has had none for ${STARVED} min: crane off, trains run through`);
-    } else if (!shop.auto && (P.planks() <= RESEARCH_SPARE || P.planksKept || wanting.length === 0)) {
+    } else if (!shop.auto && (P.planks() <= RESEARCH_SPARE || P.planksKept || wanting.length === 0 || owing)) {
       w.economy.setAuto(shop.id, true);
       P.happened++;
-      P.note(`the workshop's crane on again (${P.planks()} planks in its yard)`);
+      P.note(`the workshop's crane on again (${P.planks()} planks in its yard${owing ? `; it owes ${describeGoods(Object.fromEntries((RECIPES.workshop.owed ?? []).map((k) => [k, shopOwes(w, P.progress, k)]).filter(([, n]) => (n as number) > 0)))}` : ""})`);
     }
   }
   /**

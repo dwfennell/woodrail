@@ -2,7 +2,7 @@ import { CARGO, type CargoKind, type DepotState, type YardBuild, type YardOrder 
 import { isWater, SURF_SEA, type Landscape } from "../landscape";
 import type { Pose } from "../track";
 import { BARGE_LOADS, MAX_BARGES, MAX_BOATS, type Fleet, landingMoorL, landingWhy } from "./boats";
-import { depotPoint } from "./harbours";
+import { depotPoint, wayFrom } from "./harbours";
 import type { World } from "./world";
 import { addTo } from "../economy/goods";
 
@@ -31,6 +31,11 @@ export const BUILD_LABEL: Record<YardBuild, string> = { tug: "Tug and a barge", 
 
 /** Seconds a finished hull takes to slide down the ways into the water (drawn: `YardsView`). */
 export const LAUNCH_SECONDS = 3;
+/**
+ * Seconds a launched cargo ship takes to sail from the ways out to sea and away (drawn: `YardsView`, ambient motion):
+ * off to call at the harbours (src/game/harbours.ts), so the player sees where it went rather than its popping out.
+ */
+export const SAIL_OFF_SECONDS = 12;
 
 export const isYard = (d: DepotState | undefined): d is DepotState => d?.role === "boatyard" || d?.role === "shipyard";
 
@@ -57,9 +62,20 @@ export function stillNeeds(order: YardOrder): Partial<Record<CargoKind, number>>
 
 export type YardEvent = { kind: "launched"; depotId: number; build: YardBuild; boatId?: number };
 
-/** Why a yard can't take this order now (or null). */
-export function whyNotOrder(world: Pick<World, "economy">, yard: DepotState, build: YardBuild): string | null {
+/**
+ * The blueprint each build needs besides its yard's (Game mode): a cargo ship does nothing till Cargo ships is learned
+ * (no harbour calls it), and a ferry has no slip to sail from till Train ferry is.
+ */
+export const BUILD_TECH: Partial<Record<YardBuild, { tech: string; label: string }>> = { ship: { tech: "cargo-ships", label: "Cargo ships" }, ferry: { tech: "ferry", label: "Train ferry" } };
+
+/**
+ * Why a yard can't take this order now (or null). `learned`: Game mode's blueprints, for a build that needs one of
+ * its own (`BUILD_TECH`); none given (Sandbox), every build is open.
+ */
+export function whyNotOrder(world: Pick<World, "economy">, yard: DepotState, build: YardBuild, learned?: ReadonlySet<string>): string | null {
   if (!isYard(yard) || !YARD_BUILDS[yard.role as "boatyard" | "shipyard"].includes(build)) return "This yard doesn't build that";
+  const needs = BUILD_TECH[build];
+  if (learned && needs && !learned.has(needs.tech)) return `Needs ${needs.label}: learn it at a school first`;
   if (world.economy.yardOrders.has(yard.id)) return "The yard is building already";
   if (build === "tug" && world.economy.boats.size >= MAX_BOATS) return `${MAX_BOATS} boats is the most`;
   if (build === "barge" && !bargeTaker(world, yard.id)) return "A barge needs a tug: build a tug and a barge first";
@@ -74,9 +90,9 @@ function bargeTaker(world: Pick<World, "economy">, yardId: number) {
   return pool.sort((a, b) => a.barges - b.barges)[0] ?? null;
 }
 
-/** Start building at a yard (what it builds, from the card); false if it can't. */
-export function order(world: Pick<World, "economy">, yard: DepotState, build: YardBuild): boolean {
-  if (whyNotOrder(world, yard, build)) return false;
+/** Start building at a yard (what it builds, from the card); false if it can't. `learned`: as `whyNotOrder`'s. */
+export function order(world: Pick<World, "economy">, yard: DepotState, build: YardBuild, learned?: ReadonlySet<string>): boolean {
+  if (whyNotOrder(world, yard, build, learned)) return false;
   world.economy.yardOrders.set(yard.id, { build, got: {} });
   return true;
 }
@@ -139,6 +155,23 @@ export function berthOf(world: Pick<World, "economy" | "layout" | "landscape">, 
   const moor = d.role === "boatyard" ? landingMoorL(world.landscape, piece.pose) + 20 : 40 + 66 + 70;
   const q = depotPoint(piece.pose, at.t, moor);
   return { ...p, heading: piece.pose.heading, out: q };
+}
+
+/**
+ * The way a ship launched at yard `depotId` sails off: from where the launch leaves it (`berthOf`'s `out`) over the
+ * water out to sea and beyond (the harbours' boats' own way, backwards). Failing that (no open water found), straight
+ * on out from the ways. Null if the yard's gone.
+ */
+export function sailOffWay(world: Pick<World, "economy" | "layout" | "landscape">, depotId: number): { x: number; z: number }[] | null {
+  const at = berthOf(world, depotId);
+  if (!at) return null;
+  const way = wayFrom(world.landscape, at.out, true);
+  if (way && way.length >= 2) return way.reverse();
+  const dx = at.out.x - at.x;
+  const dz = at.out.z - at.z;
+  const n = Math.hypot(dx, dz) || 1;
+  const far = 1200;
+  return [at.out, { x: at.out.x + (dx / n) * far, z: at.out.z + (dz / n) * far }];
 }
 
 /** Why a shipyard can't stand here (its ways must reach the sea), or null. */

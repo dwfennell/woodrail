@@ -8,7 +8,9 @@ import { THING_RULES, type ThingId } from "./things";
 import { depotSpot } from "./depot-footprint";
 import { schoolOf, siteWhy } from "./industries";
 import { statusOf } from "./town-life";
-import { schoolTown, type World, fixedPieces, plotsForSale } from "./world";
+import { INDUSTRY_ROLE, schoolTown, type World, fixedPieces, plotsForSale } from "./world";
+import { shelfOf } from "../ui/tray-catalogue";
+import type { DepotRole } from "../economy/economy";
 import { nearestRuin } from "./restore";
 import { restoredType } from "./map-sites";
 import type { SiteRole } from "../landscape";
@@ -192,7 +194,7 @@ export function guideSchool(w: World): GoalGuide {
     const at = piecePoint(w, school.pieceId);
     return { points: [at, ...guideDepot(w, "sawmill").points.slice(0, 1)], towns: [], marks: [at] };
   }
-  const guide: GoalGuide = { ...guideTrains(w), tab: "industries", shelf: "Industries" };
+  const guide: GoalGuide = { ...guideTrains(w), tab: "industries", shelf: shelfOfPiece("depot-school") };
   const towns = [...w.landscape.towns].sort((a, b) => statusOf(w, b.id).fill - statusOf(w, a.id).fill);
   for (const town of towns) {
     const station = w.stations.get(town.id);
@@ -203,7 +205,7 @@ export function guideSchool(w: World): GoalGuide {
   }
   const town = towns.find((t) => w.stations.has(t.id));
   if (!town) return guide;
-  return { ...guide, ...guideTowns(w, [town.id]), tab: "industries", shelf: "Industries" };
+  return { ...guide, ...guideTowns(w, [town.id]), tab: "industries", shelf: shelfOfPiece("depot-school") };
 }
 
 /**
@@ -215,6 +217,15 @@ export function trayRing(goal: Goal | null | undefined, w: World): PieceTypeId |
   if (!type) return null;
   const role = type === "depot-school" ? "school" : type === "depot-workshop" ? "workshop" : null;
   return role && w.economy.allDepots().some((d) => d.role === role) ? null : type;
+}
+
+/** The Industries tab's shelf a piece is on ("Town & power" for the school), for Show me to open. */
+export const shelfOfPiece = (type: PieceTypeId): string | undefined => shelfOf(`piece:${type}`);
+
+/** The Industries tab's shelf of the industry that does `role` (the jam kitchen's: "Farms & food"). */
+export function shelfOfRole(role: DepotRole): string | undefined {
+  const type = (Object.keys(INDUSTRY_ROLE) as PieceTypeId[]).find((t) => INDUSTRY_ROLE[t] === role);
+  return type ? shelfOfPiece(type) : undefined;
 }
 
 /** Look at what's on the board: the trains (or failing that the track, or the first towns) and reach for a tab. */
@@ -249,8 +260,8 @@ export function guideIndustry(w: World, role: SiteRole): GoalGuide {
     const near = closest(line, [ruin.centre], (p) => p);
     return { points: near ? [ruin.centre, near[0]] : [ruin.centre], towns: [], marks: [ruin.centre], ruin: ruin.id };
   }
-  const guide: GoalGuide = { ...guideTrains(w), tab: "industries", shelf: "Industries" };
   const type = restoredType(role);
+  const guide: GoalGuide = { ...guideTrains(w), tab: "industries", shelf: shelfOfPiece(type) };
   const near = [...w.depots.values(), ...w.stations.values()].map((id) => piecePoint(w, id));
   const spot = depotSpot(w, type, near, (pose) => !siteWhy(w.landscape, type, pose));
   return spot ? { ...guide, points: [{ x: spot.x, z: spot.z }], towns: [], marks: [{ x: spot.x, z: spot.z }], held: { type, heading: spot.heading } } : guide;
@@ -503,7 +514,7 @@ export const GOALS: readonly Goal[] = [
     // (Only the workshop itself: switches are researched at the school, so knowing them says nothing of a workshop.)
     check: (w) => ({ done: workshops(w).length > 0 }),
     guide: (w) => {
-      const guide: GoalGuide = { ...guideTrains(w), tab: "industries", shelf: "Industries" };
+      const guide: GoalGuide = { ...guideTrains(w), tab: "industries", shelf: shelfOfPiece("depot-workshop") };
       // A straight of the line where the workshop fits, yard and all: nearest the map's stations and depots.
       const near = [...w.depots.values(), ...w.stations.values()].map((id) => piecePoint(w, id));
       const spot = depotSpot(w, "depot-workshop", near);

@@ -830,7 +830,7 @@ check("…Creamery and then Cold van researched and learned (the creamery and th
 // waits for a University. The University researched by taps: the College is a University, the Car factory opens, every
 // hard lesson needs a third fewer goods (Fishing boats' 8 planks: 6), and the board shows every blueprint. Then the Car
 // factory and Fishing boats researched by taps and deliveries; the car carrier on the Wagons shelf and the car factory
-// unlocked on the Industries shelf.
+// unlocked on the Mines & works shelf.
 const growSchoolTown = (planks, flour) =>
   p.evaluate(
     ([planks, flour]) => {
@@ -943,9 +943,9 @@ const wagons = await trayLocked();
 check("the car carrier is on the Wagons shelf", wagons["train:Car carrier"] === false, JSON.stringify(wagons));
 await shot("22-car-carrier-wagons-shelf");
 await tap(".tabs button", "Industries");
-await tap(".tray-item.tray-group", "Industries");
+await tap(".tray-item.tray-group", "Mines & works");
 const industries = await trayLocked();
-check("the car factory is on the Industries shelf, unlocked", industries["piece:depot-carworks"] === false, JSON.stringify(industries));
+check("the car factory is on the Mines & works shelf, unlocked", industries["piece:depot-carworks"] === false, JSON.stringify(industries));
 
 // 13. Tank wagons and the Breakdown crane (claude/tank-crane). Setup shortcut (not under test): what the crane needs
 // learned (Goods engine, Quicker cranes; Dairy farm is already). Both researched by taps and deliveries; the payoff on the
@@ -967,14 +967,14 @@ const wagons2 = await trayLocked();
 check("the tank wagon and the breakdown crane are on the Wagons shelf", wagons2["train:Tank wagon"] === false && wagons2["train:Breakdown crane"] === false, JSON.stringify(wagons2));
 await shot("23-tank-crane-wagons-shelf");
 await tap(".tabs button", "Industries");
-await tap(".tray-item.tray-group", "Industries");
+await tap(".tray-item.tray-group", "Mines & works");
 const industries2 = await trayLocked();
-check("the oil well and the water pump are on the Industries shelf, unlocked", industries2["piece:depot-oilwell"] === false && industries2["piece:depot-waterpump"] === false, JSON.stringify(industries2));
+check("the oil well and the water pump are on the Mines & works shelf, unlocked", industries2["piece:depot-oilwell"] === false && industries2["piece:depot-waterpump"] === false, JSON.stringify(industries2));
 // 14. The goods chains (2026-11-04): Sugar beet, Jam kitchen, Chocolate factory, Dye works and Toy workshop researched
 // by taps and deliveries to the school (now a University in a city). Setup shortcut (not under test): what they need
 // first that isn't theirs (Juice works, Carpenter's bench) learned, and the 20 furniture the Toy workshop asks for
 // counted as delivered. Before Dye works the Toy workshop is a "?"/locked; after, it opens at the University. The payoff:
-// all six buildings unlocked on the Industries shelf.
+// all six buildings unlocked on their shelves.
 await p.evaluate(() => {
   const w = window.woodrail;
   for (const id of ["juice", "carpentry"]) w.learn(id);
@@ -993,17 +993,21 @@ await select("Toy workshop");
 await shot("25-goods-chains-board");
 await board(false);
 await tap(".tabs button", "Industries");
-await tap(".tray-item.tray-group", "Industries");
+// (On two shelves now: the beet, jam and chocolate on Farms & food, the flowers, dye and toys on Wood & crafts.)
+await tap(".tray-item.tray-group", "Farms & food");
 const chainShelf = await trayLocked();
+await tap(".scroller .tray-back");
+await tap(".tray-item.tray-group", "Wood & crafts");
+Object.assign(chainShelf, await trayLocked());
 const chainPieces = ["depot-beet", "depot-jam", "depot-chocolate", "depot-flowers", "depot-dyeworks", "depot-toyworks"];
-check("the goods chains' six buildings are on the Industries shelf, unlocked", chainPieces.every((t) => chainShelf[`piece:${t}`] === false), JSON.stringify(chainPieces.map((t) => [t, chainShelf[`piece:${t}`]])));
+check("the goods chains' six buildings are on their shelves, unlocked", chainPieces.every((t) => chainShelf[`piece:${t}`] === false), JSON.stringify(chainPieces.map((t) => [t, chainShelf[`piece:${t}`]])));
 await shot("26-goods-chains-industries-shelf");
 
 // 15. Tech tree 4. The Reading room researched by taps (College is learned). Then Telegraph tapped: one tap queues
 // Signal boxes, then Telegraph (Signals and routes is learned). One delivery of 10 planks: Signal boxes takes its 4 and
 // the school reads ahead for Telegraph with the other 6 (its card says so); Signal boxes learned, Telegraph starts with
 // its goods all in and is learned with nothing more brought (the payoff: no gap between the two). The signal box and
-// the telegraph pole on the tray's Lineside shelf, unlocked. Then Mines II, Foundry II and Joinery by taps at the
+// the telegraph pole on the tray's Signal boxes shelf, unlocked. Then Mines II, Foundry II and Joinery by taps at the
 // College (setup shortcut, not under test: the coal dug, iron cast and furniture delivered they ask for).
 await p.evaluate(() => {
   const w = window.woodrail;
@@ -1046,9 +1050,9 @@ const both = await p.evaluate(() => ({ boxes: window.woodrail.progress().learned
 check("…Signal boxes and then Telegraph learned, Telegraph with nothing more brought", both.boxes && both.telegraph, JSON.stringify(both));
 await quiet();
 await tap(".tabs button", "Industries");
-await tap(".tray-item.tray-group", "Lineside");
+await tap(".tray-item.tray-group", "Signal boxes");
 const lineside = await trayLocked();
-check("the signal box and the telegraph pole are on the Lineside shelf, unlocked", lineside["prop:bldg-signal-box"] === false && lineside["prop:mech-telegraph-pole"] === false, JSON.stringify(lineside));
+check("the signal box and the telegraph pole are on the Signal boxes shelf, unlocked", lineside["prop:bldg-signal-box"] === false && lineside["prop:mech-telegraph-pole"] === false, JSON.stringify(lineside));
 await shot("24-lineside-telegraph");
 for (const [name, id] of [
   ["Mines II", "mines2"],

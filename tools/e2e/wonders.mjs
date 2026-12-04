@@ -65,6 +65,20 @@ const check = (what, ok, detail = "") => {
 const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png`, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
 const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 const settle = () => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
+/** Until `pred(arg)` holds in the page or `seconds` of game time pass (the game's own clock, as slow as the runner's
+ * frames make it): whether it held. Capped at 12 real minutes, for a game that stops altogether. */
+const gameWait = (pred, arg, seconds) =>
+  p.evaluate(({ src, arg, seconds }) => {
+    const pred = eval(`(${src})`);
+    const t0 = window.woodrail.simSeconds;
+    return new Promise((done) => {
+      const id = setInterval(() => {
+        if (pred(arg)) (clearInterval(id), done(true));
+        else if (window.woodrail.simSeconds > t0 + seconds) (clearInterval(id), done(false));
+      }, 250);
+      setTimeout(() => (clearInterval(id), done(pred(arg))), 12 * 60000);
+    });
+  }, { src: pred.toString(), arg, seconds });
 const screenOf = (v) =>
   p.evaluate((v) => {
     const w = window.woodrail;
@@ -233,12 +247,15 @@ await shot("1-peak");
 // ---- 2. Idle -------------------------------------------------------------------------------------------------------
 const idle = await p.evaluate(async () => {
   const w = window.woodrail;
-  await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 20000))]);
+  // (Settled first: the look's glide done and nothing asking for frames. A loaded machine, at seconds a frame, took
+  // more than 20 s to get there in the full e2e:affected run, and the count then caught the glide's last frame: waited
+  // for longer, and said if it never settles.)
+  const settled = await Promise.race([w.settled(3).then(() => true), new Promise((r) => setTimeout(() => r(false), 120000))]);
   const n0 = w.framesDrawn;
   await new Promise((r) => setTimeout(r, 3000));
-  return w.framesDrawn - n0;
+  return { frames: w.framesDrawn - n0, settled };
 });
-check("2. 0 frames drawn idle with the summit in view", idle === 0, `${idle} frames`);
+check("2. 0 frames drawn idle with the summit in view", idle.settled && idle.frames === 0, JSON.stringify(idle));
 
 // ---- 3. Setup: its land, its rows, a line up to it; not open yet -----------------------------------------------------
 const setup = await p.evaluate(async () => {
@@ -491,7 +508,9 @@ check("7. after a reload: found, its foundations built, its halt there", !!back 
     }
     const first = await sheetStops();
     check("7b. + New line, the town's station tapped: a stop", first.includes(ready.town), JSON.stringify({ first, yard: !!yard }));
-    // The hotel tapped: its halt is the stop (not its card).
+    // The hotel tapped: its halt is the stop (not its card). (The sheet's own framing of the station first: it's asked
+    // for on a frame, and a loaded machine's late frame glided the view back off the hotel, so the tap missed: CI.)
+    await settle();
     await look(await sitePoint(), 900, 0.6);
     await settle();
     {
@@ -628,29 +647,38 @@ if (!night.error) {
   check("8. the engine tapped, Go: it sets off", going8, JSON.stringify(await p.evaluate(() => ({ card: window.woodrail.hud.engineCardOpen, trains: window.woodrail.sim.trainIds().length }))));
   await p.keyboard.press("Escape");
   // Watched from now on, every 50 ms: the day runs on the test clock (scripts/e2e/lib/fast.mjs), over in about a second,
-  // so a look after the stage is seen done can miss it. The fireworks seen, and the frames drawn while they were up.
+  // so a look after the stage is seen done can miss it. The fireworks seen, and the frames drawn while they were up:
+  // counted at each draw (the frame's post.render), not between two samples. A slow software frame (CI) can take longer
+  // than the show, so samples could see it up once with no frame between them.
   await p.evaluate(() => {
     const w = window.woodrail;
-    const seen = (window.__day = { fireworks: false, frames: 0, last: -1 });
-    const id = setInterval(() => {
-      const up = !!w.scene.getObjectByName("fireworks");
-      if (up) {
-        if (seen.last >= 0) seen.frames += w.framesDrawn - seen.last;
+    const seen = (window.__day = { fireworks: false, frames: 0 });
+    const render = w.post.render;
+    w.post.render = function (...a) {
+      if (w.scene.getObjectByName("fireworks")) {
         seen.fireworks = true;
-        seen.last = w.framesDrawn;
-      } else if (seen.fireworks) clearInterval(id);
-    }, 50);
+        seen.frames++;
+      }
+      return render.apply(this, a);
+    };
+    window.__dayStop = () => (w.post.render = render);
   });
-  const done = () => p.waitForFunction(() => (window.woodrail.landscape.secrets.find((x) => x.kind === "summit").stage ?? 0) >= 4, null, { timeout: 240000, polling: 200 }).then(() => true, () => false);
+  // (Waited on game time, not real time: on CI's runners a game second takes several real ones, and a real-time limit
+  // reversed the train while it was still on its way: gameWait, below.)
+  const done = () => gameWait(() => (window.woodrail.landscape.secrets.find((x) => x.kind === "summit").stage ?? 0) >= 4, null, 240);
   let built = await done();
   if (!built) {
     await p.evaluate((id) => window.woodrail.sim.reverse?.(id), night.train);
     built = await done();
   }
-  // The day plays at once: fireworks over the hotel, frames drawn for it.
+  // The day plays at once: fireworks over the hotel, frames drawn for it. Read once the show is over (its fireworks
+  // gone, up to a minute of real time), not after a fixed 1.5 s: a loaded runner hadn't drawn its first frame by then.
   const playing = await p.evaluate(async () => {
     const w = window.woodrail;
-    await new Promise((r) => setTimeout(r, 1500));
+    const t0 = performance.now();
+    await new Promise((r) => setTimeout(r, 500));
+    while (w.scene.getObjectByName("fireworks") && performance.now() - t0 < 60000) await new Promise((r) => setTimeout(r, 250));
+    window.__dayStop();
     return { fireworks: window.__day.fireworks, frames: window.__day.frames, day: !!w.landscape.secrets.find((x) => x.kind === "summit").day };
   });
   const m = await said();
@@ -674,12 +702,13 @@ if (!night.error) {
   await p.keyboard.press("Escape");
   const still = await p.evaluate(async () => {
     const w = window.woodrail;
-    await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 20000))]);
+    // (Settled first, as in 2.)
+    const settled = await Promise.race([w.settled(3).then(() => true), new Promise((r) => setTimeout(() => r(false), 120000))]);
     const n0 = w.framesDrawn;
     await new Promise((r) => setTimeout(r, 3000));
-    return w.framesDrawn - n0;
+    return { frames: w.framesDrawn - n0, settled };
   });
-  check("8. …and then nothing drawn while still (0 frames)", still === 0, `${still} frames`);
+  check("8. …and then nothing drawn while still (0 frames)", still.settled && still.frames === 0, JSON.stringify(still));
   await look(await sitePoint(), 900, 0.95);
   await p.waitForFunction(() => (window.woodrail.invalidate(), !!window.woodrail.propLibrary.model("secret-summit-4")), null, { timeout: 60000, polling: 500 }).catch(() => {});
   await shot("8-built");
@@ -761,7 +790,9 @@ if (!night.error) {
       const w = window.woodrail;
       w.sim.setLever(id, 1);
     }, order.engine);
-    const paid = () => p.waitForFunction((c0) => window.woodrail.progress().coins >= c0 + 300, order.coins, { timeout: 240000, polling: 500 }).then(() => true, () => false);
+    // (Game time: the order's month is about 110 game seconds from here. A real-time limit ran out on CI with the train
+    // still climbing; it was reversed away and the month turned, its order starting again from none.)
+    const paid = () => gameWait((c0) => window.woodrail.progress().coins >= c0 + 300, order.coins, 110);
     let got = await paid();
     if (!got) {
       await p.evaluate((id) => window.woodrail.sim.reverse?.(id), order.train);
@@ -769,6 +800,12 @@ if (!night.error) {
     }
     const m = await said();
     const s = await summit();
+    if (!got)
+      console.log("9 diag", JSON.stringify(await p.evaluate((id) => {
+        const w = window.woodrail;
+        const t = w.sim.findCar(id)?.train;
+        return { paused: w.paused, sim: w.simSeconds, speed: t?.speed, lever: t?.cars[0]?.lever, piece: t?.bogies?.[0]?.pieceId, cargo: t?.cars.map((c) => w.economy.cargoOf?.(c.id) ?? null), derailed: t?.derailed, trains: w.sim.trainIds().length };
+      }, order.engine)));
         // (The payoff: the bonus paid and said, `payOrder` once the order's filled. The order itself is read after: a new
     // month's may stand in its place by then.)
     check("9. the train brings the last of them (the payoff): 🪙 300 paid, said, the order filled", got && m.some((x) => x.includes("treats are in")), JSON.stringify({ got, order: s.order, said: m }));

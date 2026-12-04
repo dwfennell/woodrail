@@ -1,6 +1,7 @@
 // End-to-end: play stats (docs/stats.md) on a 390×844 phone with touch, in Game mode. A new game sends plain counts
-// only: its start, with no id, and nothing kept on the device. The player joins two towns (the first goal); a moment
-// after its toast, the one-time "Help improve Woodrail?" question; still nothing under an id. They tap "Yes, share"; on
+// only: its start, with no id, and nothing kept on the device. The question waits for the first goods delivered
+// ("Deliver planks to a town"): with that done, the player joins two towns; a moment after its toast, the one-time
+// "Help improve Woodrail?" question; still nothing under an id. They tap "Yes, share"; on
 // leaving the page the batch goes up under an id holding the goal, and the
 // Worker's own reading of it (cloud/src/stats.ts `points`) makes a "goal" data point for join-two. No railway snapshot
 // yet: then they drag an engine from the tray onto their line, "Put an engine on the track" ticks, and a snapshot goes
@@ -8,7 +9,9 @@
 // engine and all. The ☰ menu shows the choice, and "Stop sharing" turns it off (plain counts go on, with no id);
 // "Stop counting" turns those off too, and nothing more is sent; a reload doesn't ask again.
 //
-// Harness shortcuts (named; not what's tested): the stats and snapshot endpoints are answered by the page's route here,
+// Harness shortcuts (named; not what's tested): the game's saved goals are given the tutorial's goals from
+// "Get a train moving" to "Deliver planks to a town" before it carries on (a whole chain by the player's taps is
+// e2e:tutorial's, not this suite's); the stats and snapshot endpoints are answered by the page's route here,
 // not a running Worker, and what's sent is read with the Worker's own parsers. The Worker's handling is
 // cloud/test/stats.test.ts's and cloud/test/snapshots.test.ts's. The line between the towns is laid by the game's
 // pathfinder through the editor (as e2e:stickers); the engine is dragged from the tray, the player's way.
@@ -176,7 +179,14 @@ check("…nothing under an id, before an answer", shared().length === 0, `${shar
 const kept = await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("woodrail.stats")));
 check("…and nothing of the stats kept on the device", kept.length === 0, JSON.stringify(kept));
 
-// 2. The first goal, the player's way: two towns joined.
+// 1b. Setup shortcut (named above): the goals up to the first delivery done, except the two this suite ticks.
+const SEEDED = ["get-moving", "station-stop", "timber-train", "load-logs", "deliver-planks"];
+await p.evaluate((ids) => localStorage.setItem("woodrail.game.goals.v1", JSON.stringify(ids)), SEEDED);
+await p.reload();
+await start(false);
+check("…carried on with the first goods delivered: still no question", !(await shown(".stats-card")) && (await p.evaluate(() => window.woodrail.goals().isDone("deliver-planks"))));
+
+// 2. The next goal, the player's way: two towns joined.
 // (On the starter map, Larkfield to Elderwick: a link the pathfinder is known to manage, as e2e:stickers.)
 const pair = await p.evaluate(() => {
   const ts = window.woodrail.world.landscape.towns;
@@ -230,7 +240,7 @@ for (let i = 0; i < 40 && snaps.length === 0; i++) await p.waitForTimeout(250);
 const snap = snaps[0];
 check("a railway snapshot sent, and the Worker's check takes it", snaps.length === 1 && typeof snap === "object", JSON.stringify(snaps).slice(0, 200));
 if (typeof snap === "object") {
-  check("…under the stats' device id, for that goal", snap.id === sent[0]?.indexes[0] && snap.why === "goal:place-train" && snap.goals === 2 && snap.device === "phone", JSON.stringify({ ...snap, map: undefined }));
+  check("…under the stats' device id, for that goal", snap.id === sent[0]?.indexes[0] && snap.why === "goal:place-train" && snap.goals === SEEDED.length + 2 && snap.device === "phone", JSON.stringify({ ...snap, map: undefined }));
   const back = await p.evaluate(async (map) => {
     const { readMapText } = await import("/src/persist/bug-map.ts");
     const copy = await readMapText(map);

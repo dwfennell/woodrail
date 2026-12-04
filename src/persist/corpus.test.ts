@@ -9,7 +9,9 @@
  */
 import { describe, expect, it } from "vitest";
 import { readMapText } from "./bug-map";
-import { deserializeWorld, describeLoad, MIGRATES_FROM, modeKeys, newLoadReport, SAVE_VERSION, serializeWorld } from "./save";
+import { Progress } from "../game/progress";
+import { isFree, THING_RULES, type ThingId } from "../game/things";
+import { deserializeWorld, describeLoad, MIGRATES_FROM, modeKeys, newLoadReport, PROGRESS_KEY, SAVE_VERSION, serializeWorld } from "./save";
 import { saveSchemas } from "./schemas";
 
 const glob = (g: Record<string, unknown>): [string, string][] => Object.entries(g as Record<string, string>);
@@ -29,6 +31,8 @@ interface Entry {
   mode: "game" | "sandbox";
   save: unknown;
   session: string | undefined;
+  /** A Game-mode map's progress (the toy box, blueprints, orders, offers), if it was copied with one. */
+  progress?: string;
 }
 
 async function corpus(): Promise<Entry[]> {
@@ -37,7 +41,7 @@ async function corpus(): Promise<Entry[]> {
     const copy = await readMapText(text);
     if (!copy) throw new Error(`${file}: not a copied map`);
     const [saveKey, sessionKey] = modeKeys(copy.mode);
-    out.push({ file, mode: copy.mode, save: JSON.parse(copy.keys[saveKey]), session: copy.keys[sessionKey] });
+    out.push({ file, mode: copy.mode, save: JSON.parse(copy.keys[saveKey]), session: copy.keys[sessionKey], progress: copy.keys[PROGRESS_KEY] });
   }
   for (const [file, text] of JSONS) {
     const v = JSON.parse(text) as { save?: unknown; pieces?: unknown };
@@ -66,6 +70,10 @@ describe("the save corpus: every save in the repo loads and round-trips", () => 
     for (const dir of ["./fixtures/", "../play/bugmaps/reference/", "../play/bugmaps/reports/", "../../docs/agents/reports/"]) expect(TEXTS.some(([f]) => f.startsWith(dir)), dir).toBe(true);
   });
 
+  it("holds Game-mode progress from before the signal skins went (feature audit 2026-11-29): their kits in its toy box", () => {
+    expect(entries.filter((e) => e.progress?.includes('"piece:kit-semaphore-signal"')).length).toBeGreaterThan(5);
+  });
+
   it("holds a save of every older version that still loads", () => {
     const versions = new Set(entries.map((e) => (e.save as { version: number }).version));
     for (let v = MIGRATES_FROM; v <= SAVE_VERSION; v++) expect(versions.has(v), `a v${v} save`).toBe(true);
@@ -86,5 +94,17 @@ describe("the save corpus: every save in the repo loads and round-trips", () => 
     again.ids = { ...again.ids!, train: (JSON.parse(s1) as typeof again).ids!.train };
     expect(firstDiff(JSON.parse(s1), again), "saved again the same").toBeNull();
     if (e.session !== undefined) expect(saveSchemas().sessionSchema.safeParse(JSON.parse(e.session)).success, "its session reads").toBe(true);
+    // Its progress loads and saves again the same, keeping every count of what's still made. (What a newer game no
+    // longer makes or counts goes as it loads: an older map's signal skin kits, and Signals, free now: feature audit
+    // 2026-11-29.)
+    if (e.progress !== undefined) {
+      const data = JSON.parse(e.progress) as { owned?: [string, number][] };
+      const p = Progress.fromJSON(data);
+      const counted = (id: string) => id in THING_RULES && !isFree(id as ThingId);
+      const gone = (data.owned ?? []).filter(([id, n]) => n > 0 && counted(id) && p.owned.get(id as ThingId) !== n).map(([id]) => id);
+      expect(gone, "every count kept").toEqual([]);
+      const p1 = JSON.stringify(p.toJSON());
+      expect(firstDiff(JSON.parse(p1), Progress.fromJSON(JSON.parse(p1)).toJSON()), "its progress saved again the same").toBeNull();
+    }
   });
 });
