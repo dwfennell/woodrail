@@ -179,9 +179,9 @@
     "desktop.js.heapMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 46.2,
-      "max": 46.3,
-      "why": "+0.1 MB on 2026-11-29: the Summit (the game arc's first wonder) and the coin sinks (fairs, overhauls, the Royal shed, the harbour market), their wiring in main and the HUD; 46.2 MB measured. Before that: +1.1 MB (mobile), +1.9 MB (desktop) on 2026-11-14: towns in rows. The row model set (rows.glb: 91 models, 1,741 nodes; each house four ways for its storeys, 23 civic models) is held beside the buildings set. Main was 41.5 / 41.6 before it. The GPU's geometry fell 8.7 / 9.5 MB and the ArrayBuffers 11.3 / 11.5 MB with it (a row has about a third of a house's triangles)."
+      "measured": 47.0,
+      "max": 50.6,
+      "why": "+0.7 MB on 2026-12-04, and a margin: the max set on 2026-11-29 (46.3) was that day's highest run with none (46.1 to 46.3), against the 6% rule. Main (8f96a47) desktop over three runs 47.7 / 47.0 / 46.3 MB (this container, e2e running beside it), 46.7 to 46.8 elsewhere; 334395a the same way 46.2 / 45.7. Not a leak and not one feature's state: by heap snapshots (334395a against main), of the growth about two thirds is V8's compiled code (code +1.0 MB minified, +0.4 MB unminified: JIT machine code and bytecode for 82 KB more bundle, 3,498 to 3,580 KB, from delivery history, stock levels, halt names, imports, the seaport, tray shelves, the sky check), the rest small objects spread over 13 more geometries (663 to 676), one more program and their meshes, no class over 50 KB. Memory fell in all: GPU 273.3 to 270.6 MB, ArrayBuffers 163.9 to 155.2 MB. Max: the highest run +6%. Before: +0.1 MB on 2026-11-29: the Summit (the game arc's first wonder) and the coin sinks (fairs, overhauls, the Royal shed, the harbour market), their wiring in main and the HUD; 46.2 MB measured. Before that: +1.1 MB (mobile), +1.9 MB (desktop) on 2026-11-14: towns in rows. The row model set (rows.glb: 91 models, 1,741 nodes; each house four ways for its storeys, 23 civic models) is held beside the buildings set. Main was 41.5 / 41.6 before it. The GPU's geometry fell 8.7 / 9.5 MB and the ArrayBuffers 11.3 / 11.5 MB with it (a row has about a third of a house's triangles)."
     },
     "desktop.js.arrayBuffersMB": {
       "kind": "size",
