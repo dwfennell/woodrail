@@ -337,7 +337,8 @@ export const RULES = [
   [["src/game/game.ts", "src/game/interaction.ts", "src/game/world.ts", "src/game/modes.ts"], [...SMOKE, "locked", "life"]],
   // (interaction.ts: every press, hold, drag and drop; its wagon drop onto a train's ends is front-join. The route
   // groups' taps go through it too, and run when routing changes, and nightly.)
-  [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts"], [TOUCH_INPUT, CLICK_INPUT]],
+  [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/interaction-pick.ts", "src/game/group-hand.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts"], [TOUCH_INPUT, CLICK_INPUT]],
+  [["src/game/interaction-pick.ts"], ["decks", "lift", "secrets", "signals", "routes-ux"]],
   [["src/game/prop-hand.ts"], ["moved-house", "town-drag", "grand", "landscaping", "leftovers"]],
   [["src/game/train-hand.ts"], ["warehouse", "stock-levels", "train-summary", "not-loading", "sandbox-chains"]],
   // (PropHand also has the lever frame's and signal box's cards, a radio mast's and a wind turbine's; TrainHand the
