@@ -71,6 +71,7 @@ export class LinesViewController {
       },
       // (A line needs no train: it's made at its first place tapped, and trains are put on it from its Trains tab.)
       newLine: () => host.openLineSheet(-1, { fromLines: true }),
+      learnMore: () => host.hud.showExplainer("routes"),
       close: () => this.close(),
     });
   }

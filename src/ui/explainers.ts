@@ -190,6 +190,19 @@ const ROUTE_STOP = svg(
   ].join(""),
 );
 
+const ROUTE_SHARE = svg(
+  [
+    // Two trains sharing one line between stops 1 and 2, passing on a loop.
+    `<rect x="10" y="18" width="36" height="12" rx="3" fill="#c98f58"/><rect x="214" y="18" width="36" height="12" rx="3" fill="#c98f58"/>`,
+    `<circle cx="28" cy="12" r="8" fill="${BLUE}"/><circle cx="232" cy="12" r="8" fill="${BLUE}"/>`,
+    `<text x="28" y="15.5" text-anchor="middle" font-family="Nunito, system-ui, sans-serif" font-size="10" font-weight="900" fill="#fff">1</text><text x="232" y="15.5" text-anchor="middle" font-family="Nunito, system-ui, sans-serif" font-size="10" font-weight="900" fill="#fff">2</text>`,
+    trackPath("M8 54 H64 C86 54 88 38 110 38 H150 C172 38 174 54 196 54 H252"),
+    trackPath("M64 54 C86 54 88 70 110 70 H150 C172 70 174 54 196 54"),
+    train(152, 38, RED, 2),
+    train(108, 70, BLUE, 2, true),
+  ].join(""),
+);
+
 const LOOP_PASS = svg(
   [
     // A passing loop on a single line: one train waits on one road while the other goes by on the other.
@@ -235,19 +248,19 @@ export const EXPLAINERS: Readonly<Record<ExplainerId, Explainer>> = {
     sections: [
       {
         heading: "Trains wait for the line ahead",
-        text: "A signal splits the track into blocks. One train at a time goes into a block: the next waits at the red signal till the track ahead is clear.",
+        text: "A signal splits the track into blocks. One train at a time enters a block: the next waits at red till it's clear. While placing one, the lit track shows the block it guards.",
         picture: SIGNAL_BLOCKS,
         alt: "A blue train waits at a red signal while a red train is on the line ahead.",
       },
       {
-        heading: "One way or both",
-        text: "A signal looks one way only. Signal puts a pair down, one each way: at the ends of a passing loop two trains share one line. On a line trains run one way, drag One way along it the way they go.",
+        heading: "One way or both, and where to put them",
+        text: "Signal puts a pair down for two-way track: put them at the ends of a passing loop, not inside it, and at least one train apart. On one-way lines, drag One way along the track the way trains go.",
         picture: SIGNAL_PAIRS,
         alt: "A passing loop with a train on each side, and a signal at each end.",
       },
       {
         heading: "Auto, Always red, Always green",
-        text: "Tap a signal for its card. Auto: red while a train is ahead, green when clear. Always red stops every train (a tap on the signal does too). Always green lets them by, but trains still never crash.",
+        text: "Tap a signal for its card. Auto is red while a train is ahead and green when clear. Always red stops every train. Always green lets them by, though trains still never crash.",
         picture: SIGNAL_MODES,
         alt: "Three signals: Auto with red and green lamps, Always red, and Always green.",
       },
@@ -258,7 +271,7 @@ export const EXPLAINERS: Readonly<Record<ExplainerId, Explainer>> = {
         alt: "A train waits at a signal before points; its route's way through is marked.",
       },
     ],
-    seeAlso: ["routes"],
+    seeAlso: ["routes", "loops"],
   },
   routes: {
     id: "routes",
@@ -283,8 +296,14 @@ export const EXPLAINERS: Readonly<Record<ExplainerId, Explainer>> = {
         picture: ROUTE_STOP,
         alt: "A train at a stop, dropping goods off and picking goods up.",
       },
+      {
+        heading: "Share a line",
+        text: "More than one train can run the same line: open a line and tap Add a train, or pick Run a line… on a train's card. Use + Pass by… to steer trains down a track without stopping.",
+        picture: ROUTE_SHARE,
+        alt: "Two trains, red and blue, sharing the same line between stop 1 and stop 2.",
+      },
     ],
-    seeAlso: ["signals"],
+    seeAlso: ["signals", "loops"],
   },
   loops: {
     id: "loops",

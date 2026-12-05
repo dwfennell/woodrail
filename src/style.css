@@ -2430,6 +2430,7 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .learn-more::after { content: "›"; display: inline-block; font-size: 17px; line-height: 1; text-decoration: none; }
 .learn-more:active { background: rgba(90, 163, 90, 0.16); }
 .place-card .learn-more { pointer-events: auto; align-self: flex-start; margin: -8px 0 -10px -8px; }
+.lines-learn, .ls-learn { display: flex; margin: 2px auto -6px; }
 .piece-card .card-learn { margin: -6px 0 -4px; }
 /* "On the wiki": the public wiki's page for this industry or research row, in a new tab (wiki-link.ts). */
 .wiki-link::after { content: "↗"; font-size: 13px; }

@@ -349,6 +349,11 @@ export class RoutesController {
         this.frameSheet(true);
         this.showSheet();
       },
+      learnMore: () => {
+        this.sheetMenu = false;
+        this.showSheet();
+        this.host.hud.showExplainer("routes");
+      },
     });
 
     // Keys for the line sheet while planning on a desktop (audit F19): Enter for Done; with a stop or via picked,

@@ -126,6 +126,7 @@ const chain = (id: string, tech: string, title: string, role: DepotRole, text: s
 export const SIDINGS_TIP = "Tap an industry, then Second track: the next train waits beside it";
 export const TUNNELS_TIP = "Lay a Long straight up to a hill's side, or Draw across a hill: the line goes under";
 export const LEAVE_NOW_TIP = "A train is waiting for a full load: tap its engine, then Leave now to go with what it has";
+export const SIGNALS_TIP = "Free on the Track tab (Signals): drop one halfway along a busy line so trains follow closer";
 export const KEEPS_TIP = "Tap your workshop: − and + set how many planks it keeps while it shares with towns";
 export const RING_TIP = "A ring line: Reverse, in the line's ⋯ menu, sends its trains the other way round";
 
@@ -186,6 +187,15 @@ export const FEATURE_TIPS: readonly FeatureTip[] = [
       return false;
     },
     guide: (w) => ({ ...guideTrains(w), tab: "industries", shelf: shelfOf("prop:mech-telegraph-pole") }),
+  },
+  {
+    // Signals arrive free with "Signals and routes": introduce them once the first route is running.
+    id: "signals",
+    title: "Signals",
+    text: SIGNALS_TIP,
+    useful: (_w, ctx) => ctx.learned.has("routes") && ctx.goalDone("give-route"),
+    used: (w) => w.layout.signalCount > 0,
+    guide: (w) => guideTrains(w, "track", "Signals"),
   },
   {
     // The workshop's keep stepper: worth saying once trains run routes past it (before, the tutorial's say is enough).
