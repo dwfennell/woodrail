@@ -5,7 +5,7 @@
  * the train agree (step 4).
  */
 import { getPieceDef, MAX_CONNECTORS, pathLength, pathLengthOf, pointsWayFrom, type Layout } from "../track";
-import { next, SEARCH, TURN_COST, waysFrom, type PinnedTest } from "./graph";
+import { againstOneWay, next, SEARCH, TURN_COST, waysFrom, type PinnedTest } from "./graph";
 import { outOfShort, type StubRule } from "./stubs";
 
 /** A stretch of one path of one piece, from s0 to s1 along the path's own geometry (s0 > s1 when run backwards). */
@@ -29,8 +29,8 @@ export interface At {
 
 /**
  * The way a routed train goes from `start` to the middle of piece `target`, choosing at each switch as the router does
- * (`planWay`) and turning back at the end of a line. Null if it never gets there: no way leads there, or it would go
- * round for ever. Bounded by `SEARCH` steps. `pinned`: which switches stay as they're set (by default the layout's
+ * (`planWay`) and turning back at the end of a line. Null if it never gets there: no way leads there, it would go
+ * round for ever, or it would run against a one-way signal (`againstOneWay`: never planned). Bounded by `SEARCH` steps. `pinned`: which switches stay as they're set (by default the layout's
  * pinned ones). `keep`: the line's kept ways (stickiness), as the router chooses for it.
  */
 export function walkTo(layout: Layout, start: At, target: number, pinned?: PinnedTest, keep?: KeepTest): Leg {
@@ -50,6 +50,7 @@ export function walkTo(layout: Layout, start: At, target: number, pinned?: Pinne
     visited.add(key);
     if (at.s !== end) runs.push({ pieceId: at.pieceId, pathIndex: at.pathIndex, s0: at.s, s1: end });
     const exit = at.reversed ? path.from : (path.to ?? -1);
+    if (againstOneWay(layout, at.pieceId, exit)) return null;
     const n = next(layout, at.pieceId, exit);
     const ways = n ? waysFrom(layout, n.pieceId, n.entry, pinned) : [];
     if (!n || ways.length === 0) {
@@ -174,7 +175,7 @@ export const planStats = { searches: 0, states: 0, choices: 0, hits: 0 };
 /**
  * The cheapest way from `start` to piece `target` (a Dijkstra over (piece, entry, engine leading) with a binary heap,
  * capped at `SEARCH` states), or null if none reaches it. A train turns back where the track ends; pinned switches
- * offer only the road they're set to (`waysFrom`). Equal costs go to the earlier way out of each piece, as `wayToward`
+ * offer only the road they're set to (`waysFrom`); no way runs against a one-way signal (`againstOneWay`). Equal costs go to the earlier way out of each piece, as `wayToward`
  * breaks ties.
  */
 /**
@@ -234,6 +235,8 @@ export function plan(layout: Layout, start: PlanState, target: number, costs: Pl
       let c: number;
       let step: Step;
       if (n) {
+        // (Never against a one-way signal.)
+        if (againstOneWay(layout, state.pieceId, w.exit)) continue;
         to = { pieceId: n.pieceId, entry: n.entry, lead: state.lead };
         if (stubs) {
           // (Into a short dead end through its mouth: the road it came in by, noted. Out of it: nothing noted.)
@@ -245,7 +248,7 @@ export function plan(layout: Layout, start: PlanState, target: number, costs: Pl
       } else {
         // The end of the line: back through this piece and out where it came in, the engine now at the other end.
         const back = next(layout, state.pieceId, state.entry);
-        if (!back) continue;
+        if (!back || againstOneWay(layout, state.pieceId, state.entry)) continue;
         to = { pieceId: back.pieceId, entry: back.entry, lead: costs.flip ? state.lead : !state.lead };
         if (stubs) {
           // (Turned at the end of a dead end too short for it, come into by a road noted: it leaves by that road. Any
@@ -336,7 +339,7 @@ export function planChoice(
   for (const w of ways) {
     const n = next(layout, pieceId, w.exit);
     let c = Infinity;
-    if (n && !lap?.against(pieceId, w.exit)) {
+    if (n && !lap?.against(pieceId, w.exit) && !againstOneWay(layout, pieceId, w.exit)) {
       // (Into a dead end too short for it through these points: the road it takes in, noted, as `plan` notes it.)
       const into = stubs?.mouths.get(pieceId * MAX_CONNECTORS + w.exit);
       const tag = into === undefined ? undefined : 1 + into * STUB_ROADS + w.path;
@@ -558,7 +561,7 @@ function lapChoice(layout: Layout, pieceId: number, entry: number, ways: readonl
   return c;
 }
 
-/** Per layout: `planWay`'s choices, for the track, pins and decks as `key` says. */
+/** Per layout: `planWay`'s choices, for the track, pins, decks and signals (one-way ones bar a way) as `key` says. */
 interface ChoiceCache {
   key: string;
   choices: Map<number, Map<number, { best: number; costs: number[] }>>;
@@ -571,12 +574,12 @@ interface ChoiceCache {
 }
 const caches = new WeakMap<Layout, ChoiceCache>();
 
-/** The layout's choice cache, emptied if the track, the pins or the decks have changed since it was filled. */
+/** The layout's choice cache, emptied if the track, the pins, the decks or the signals have changed since it was filled. */
 function cacheOf(layout: Layout): ChoiceCache {
   let c = caches.get(layout);
   if (!c) caches.set(layout, (c = { key: "", choices: new Map(), stubChoices: new Map(), lapChoices: new Map(), switchesAt: -1, piecesAt: -1, decks: [] }));
   // (Only when a switch has moved, or pieces come or gone, is the key worked out again: pins and decks are few.)
-  if (c.switchesAt === layout.switchesVersion && c.piecesAt === layout.piecesVersion && c.key.startsWith(`${layout.revision}:${layout.jointsVersion}:`)) return c;
+  if (c.switchesAt === layout.switchesVersion && c.piecesAt === layout.piecesVersion && c.key.startsWith(`${layout.revision}:${layout.jointsVersion}:${layout.signalsVersion}:`)) return c;
   if (c.piecesAt !== layout.piecesVersion) {
     c.piecesAt = layout.piecesVersion;
     c.decks = [];
@@ -586,7 +589,7 @@ function cacheOf(layout: Layout): ChoiceCache {
     }
   }
   c.switchesAt = layout.switchesVersion;
-  let key = `${layout.revision}:${layout.jointsVersion}:`;
+  let key = `${layout.revision}:${layout.jointsVersion}:${layout.signalsVersion}:`;
   for (const id of layout.pinnedIds()) key += `${id}=${layout.switchState(id)},`;
   for (const id of c.decks) key += `d${id}=${layout.deckTurning(id) ? "t" : layout.switchState(id)},`;
   if (key !== c.key) {

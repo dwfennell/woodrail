@@ -2006,7 +2006,7 @@ export class Sections {
     const aims = this.host.lineOf(u) >= 0 ? (this.host.lap?.(u) ?? [this.host.target(u)]) : NO_AIMS;
     if (this.host.lineOf(u) >= 0 && aims.length === 0) return NOT_CIRCLING;
     const lap = this.lapFor(u);
-    const key = `${f.pieceId}.${f.pathIndex}.${f.reversed ? 1 : 0}|${this.layout.revision}|${this.layout.switchesVersion}|${aims.join(",")}|${lap?.id ?? ""}`;
+    const key = `${f.pieceId}.${f.pathIndex}.${f.reversed ? 1 : 0}|${this.layout.revision}|${this.layout.switchesVersion}|${this.layout.signalsVersion}|${aims.join(",")}|${lap?.id ?? ""}`;
     const hit = this.circlingOf.get(u);
     if (hit && hit.key === key) return hit.c;
     const c = this.circuitFrom(f, aims, lap);

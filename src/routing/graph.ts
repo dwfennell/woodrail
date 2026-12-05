@@ -49,6 +49,20 @@ export function next(layout: Layout, pieceId: number, exit: number): { pieceId: 
   return joined === -1 ? null : { pieceId: pieceOfRef(joined), entry: indexOfRef(joined) };
 }
 
+/**
+ * Does leaving `pieceId` by connector `exit` run against a one-way signal (the tray's One way: a signal mark alone on
+ * its joint, guarding trains coming the other way)? Planning never does (the user, 2026-12-05: "I would rather trains
+ * never went the opposite way against a one-way switch"): a way that would is no way. A set (a mark each way) guards
+ * both ways and is no bar. No allocation; nothing looked up on a map with no signals.
+ */
+export function againstOneWay(layout: Layout, pieceId: number, exit: number): boolean {
+  if (exit < 0 || layout.signalCount === 0) return false;
+  const here = connectorRef(pieceId, exit);
+  if (layout.signalAt(here)) return false;
+  const other = layout.joinedConnector(here);
+  return other !== -1 && layout.signalAt(other) !== undefined;
+}
+
 /** What turning back at the end of a line costs a way to a stop, in pieces: a way straight on is better. */
 export const TURN_COST = 12;
 
@@ -78,11 +92,13 @@ export function distanceTo(
       };
       for (const w of waysFrom(layout, at.pieceId, at.entry, pinned)) {
         const n = next(layout, at.pieceId, w.exit);
-        if (n) push(n, depth + 1);
+        if (n) {
+          if (!againstOneWay(layout, at.pieceId, w.exit)) push(n, depth + 1);
+        }
         // The end of the line: the train comes back the way it came, through this piece and out where it came in.
         else {
           const back = next(layout, at.pieceId, at.entry);
-          if (back) push(back, depth + TURN_COST);
+          if (back && !againstOneWay(layout, at.pieceId, at.entry)) push(back, depth + TURN_COST);
         }
       }
     }
@@ -104,7 +120,7 @@ export function wayToward(
   let best = -1;
   let bestD = Infinity;
   for (const w of ways) {
-    const after = next(layout, pieceId, w.exit);
+    const after = againstOneWay(layout, pieceId, w.exit) ? null : next(layout, pieceId, w.exit);
     const d = after ? (after.pieceId === target ? 0 : dist(after)) : -1;
     if (d >= 0 && d < bestD) {
       bestD = d;
