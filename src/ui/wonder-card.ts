@@ -78,7 +78,7 @@ export class WonderCard {
     const head = div("grand-ticket-head");
     const pips = div("grand-pips");
     for (const s of v.stages) pips.append(Object.assign(document.createElement("i"), { className: s.state === "done" ? "done" : s.state === "now" ? "now" : "" }));
-    head.append(text("grand-icon", v.icon), text("grand-name card-title", v.title), pips);
+    head.append(text("grand-icon", v.icon), text("grand-name card-title", v.title), pips, button("close", "✕", "Close", () => this.h.close()));
     ticket.append(head, text("grand-reward", v.blurb));
     if (v.state === "closed") {
       const list = document.createElement("ul");
@@ -112,7 +112,7 @@ export class WonderCard {
       foot.append(go);
     }
     ticket.append(foot);
-    el.append(ticket, button("close", "✕", "Close", () => this.h.close()));
+    el.append(ticket);
   }
 }
 

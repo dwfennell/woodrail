@@ -307,7 +307,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* A wonder's card (src/ui/wonder-card.ts): its ticket drawn as a grand project's is, its needs or its stages. */
 .wonder-card { gap: 8px; width: min(380px, calc(100vw - 32px)); max-height: calc(100dvh - 300px); overflow-y: auto; overscroll-behavior: contain; }
 .wonder-card .grand-ticket { align-self: stretch; }
-.wonder-card .grand-name { padding-right: 30px; }
+.wonder-card .grand-ticket-head .close { position: static; flex: none; width: 40px; height: 40px; margin: -10px -10px -10px -4px; }
 .wonder-needs li { min-height: 30px; }
 /* A secret site (src/ui/secret-card.ts): in the mist, a guess and how to find it; found, its halt's tourist trips. */
 .secret-card { gap: 8px; width: min(360px, calc(100vw - 32px)); max-height: calc(100dvh - 300px); overflow-y: auto; overscroll-behavior: contain; }
