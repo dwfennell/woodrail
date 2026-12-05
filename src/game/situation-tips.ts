@@ -689,6 +689,19 @@ export class SituationTracker {
     return { first, fixed, changed };
   }
 
+  /**
+   * The detectors whose situation is on the map now and has lasted its `hold`, whether or not a tip may show (the
+   * tutorial, ☰ Tips off): the stats' `jam:` steps (src/stats/steps.ts).
+   */
+  lasting(now: number): string[] {
+    const out: string[] = [];
+    for (const d of this.detectors) {
+      const look = this.looks.get(d.id);
+      if (look?.found && now - look.since >= d.hold) out.push(d.id);
+    }
+    return out;
+  }
+
   /** The tip showing (null: none). */
   current(): Situation | null {
     return this.shown;

@@ -27,7 +27,10 @@ export type Consent = "yes" | "no" | null;
 export type StatEvent =
   | { e: "start"; mode: string; fresh: boolean }
   | { e: "goal"; id: string; n: number }
-  | { e: "end"; mode: string; minutes: number }
+  /** A moment between goals the player doesn't see, once a railway (steps.ts). */
+  | { e: "step"; id: string }
+  /** `goals`: how many were done by then (Game mode), where the stretch stopped. */
+  | { e: "end"; mode: string; minutes: number; goals?: number }
   | { e: "error"; msg: string };
 
 /** What a batch holds, as the Worker reads it (`cloud/src/stats.ts`). */

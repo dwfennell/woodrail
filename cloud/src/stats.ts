@@ -25,8 +25,8 @@ const word = (v: unknown, max = 24): string => (typeof v === "string" ? v.slice(
 const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 /**
- * One data point per event. blobs: [event, mode, detail (goal id or error), build, host, device]; doubles: [value
- * (goal count, minutes), fresh (1/0)]; index: the device's random id (so players can be counted, and sampled
+ * One data point per event. blobs: [event, mode, detail (goal or step id, or error), build, host, device]; doubles:
+ * [value (goal count, minutes), fresh (1/0) on a start, goals done on an end]; index: the device's random id (so players can be counted, and sampled
  * together), or "anon" for plain counts.
  */
 export function points(batch: unknown): AnalyticsEngineDataPoint[] | null {
@@ -48,8 +48,14 @@ export function points(batch: unknown): AnalyticsEngineDataPoint[] | null {
       case "goal":
         out.push({ indexes: [index], blobs: ["goal", "game", word(ev.id, 64), ...common], doubles: [num(ev.n), 0] });
         break;
+      case "step":
+        // (A moment between goals the player doesn't see, once a railway: src/stats/steps.ts.)
+        if (typeof ev.id !== "string" || ev.id === "") break;
+        out.push({ indexes: [index], blobs: ["step", "game", word(ev.id, 48), ...common], doubles: [0, 0] });
+        break;
       case "end":
-        out.push({ indexes: [index], blobs: ["end", word(ev.mode), "", ...common], doubles: [Math.min(num(ev.minutes), 24 * 60), 0] });
+        // (doubles[1]: the goals done by then, Game mode: where a stretch of play stopped.)
+        out.push({ indexes: [index], blobs: ["end", word(ev.mode), "", ...common], doubles: [Math.min(num(ev.minutes), 24 * 60), Math.min(num(ev.goals), 200)] });
         break;
       case "error":
         if (anon) break; // (not a count)

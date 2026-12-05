@@ -2,8 +2,8 @@
 
 Two kinds (split 2026-11-25, so the numbers cover everyone who plays and not only the one in ten who said yes):
 
-- **Plain counts**, on unless the player turns them off in ☰: a game started, a goal ticked, how long a stretch of
-  play lasted, with the build, host and device. **No id of any kind and nothing kept on the device** (only an "off",
+- **Plain counts**, on unless the player turns them off in ☰: a game started, a goal ticked, a step reached (below),
+  how long a stretch of play lasted, with the build, host and device. **No id of any kind and nothing kept on the device** (only an "off",
   if they choose it): every count goes under the one index `anon`, so nothing tells one player's from another's. No
   errors. They answer how many games start, how far games get through the goals and how long people play.
 - **Shared stats ("Help improve Woodrail")**, opt-in: the same events and errors under a random id made on the device,
@@ -42,7 +42,8 @@ The game's side is `src/stats/stats.ts`; the Worker's is `cloud/src/stats.ts`.
 | --- | --- | --- |
 | `start` | a mode opened | mode, a new game or carried on |
 | `goal` | a goal ticked (Game mode) | the goal's id, how many are done |
-| `end` | a stretch of play over (back to the title, or the page hidden) | mode, minutes |
+| `step` | a moment between goals reached, once a railway (Game mode; below) | the step's id |
+| `end` | a stretch of play over (back to the title, or the page hidden) | mode, minutes; in Game mode the goals done by then |
 | `error` | an uncaught error (3 a session at most) | its message, cut to 200 characters |
 
 A shared batch also carries a random id made on the device on a yes (dropped on a no); a counts batch carries
@@ -52,6 +53,24 @@ addresses are stored.
 
 Events go up in one small POST a minute after the first, or as a beacon when the page hides. An idle game sends
 nothing.
+
+## Steps
+
+Moments between the goals that the player never sees, so the dashboard can tell where games get to and where they
+stop (`src/stats/steps.ts`). Each is sent once a railway: the list of those sent is kept beside the railway's goals
+(`woodrail.game.steps.v1`, part of the game's slot), and a railway loaded with one already there marks it without
+sending it.
+
+| Step | When |
+| --- | --- |
+| `second-engine` | a second engine on the map (the way to "Run two trains at once") |
+| `two-switches` | two switches laid (a passing loop needs both) |
+| `learn:<row>` | a research row learned |
+| `explainer:<id>` | a "Learn more" sheet opened |
+| `show-me` | Show me tapped on a goal |
+| `jam:<detector>` | a jam that lasted (`situation-tips.ts`' detectors), whether or not its tip showed |
+
+In Analytics Engine a step is `blob1 = 'step'`, its id in `blob3`. An `end`'s `double2` is the goals done by then.
 
 ## Railway snapshots
 
@@ -88,14 +107,14 @@ from one shared origin). Each event is a data point in Workers Analytics Engine,
 | Column | Holds |
 | --- | --- |
 | `index1` | the device's random id, or `anon` for plain counts |
-| `blob1` | event: `start`, `goal`, `end`, `error` |
+| `blob1` | event: `start`, `goal`, `step`, `end`, `error` |
 | `blob2` | mode |
-| `blob3` | the goal's id, or the error |
+| `blob3` | the goal's or step's id, or the error |
 | `blob4` | build |
 | `blob5` | host |
 | `blob6` | device |
 | `double1` | goals done (`goal`), minutes (`end`) |
-| `double2` | 1 for a new game (`start`) |
+| `double2` | 1 for a new game (`start`); the goals done by then (`end`, Game mode) |
 
 The game sends to `VITE_STATS_URL`, or else `VITE_CLOUD_URL`. The GitHub Pages build has `VITE_CLOUD_URL` (the
 `WOODRAIL_CLOUD_URL` repository variable). The itch release workflow passes the same variable as both

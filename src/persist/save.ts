@@ -1009,6 +1009,27 @@ export function loadGoals(): string[] {
   }
 }
 
+/** Game mode: the steps sent (src/stats/steps.ts: moments between goals the player doesn't see), kept as the goals are, so each goes up once a railway. */
+const STEPS_KEY = "woodrail.game.steps.v1";
+
+export function saveSteps(ids: readonly string[]): void {
+  if (locked.has("game")) return;
+  try {
+    localStorage.setItem(STEPS_KEY, JSON.stringify(ids));
+  } catch {
+    // storage unavailable: a step may be sent again next time
+  }
+}
+
+export function loadSteps(): string[] {
+  try {
+    const ids: unknown = JSON.parse(localStorage.getItem(STEPS_KEY) ?? "[]");
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
 /** Game mode: the ids of the stickers earned (see `game/stickers.ts`), kept as the goals are. */
 const STICKERS_KEY = "woodrail.game.stickers.v1";
 
@@ -1146,7 +1167,7 @@ export const PROGRESS_KEYS = { progress: PROGRESS_KEY, goals: GOALS_KEY, sticker
  * Game mode's open game's keys (`persist/slots.ts`): `modeKeys("game")` less the device's own flag (a game started
  * here before), which isn't any one game's.
  */
-export const GAME_SLOT_KEYS = { live: [STORAGE_KEYS.game, sessionKey("game"), GOALS_KEY, STICKERS_KEY, PROGRESS_KEY], save: STORAGE_KEYS.game, session: sessionKey("game"), goals: GOALS_KEY, progress: PROGRESS_KEY } as const;
+export const GAME_SLOT_KEYS = { live: [STORAGE_KEYS.game, sessionKey("game"), GOALS_KEY, STICKERS_KEY, STEPS_KEY, PROGRESS_KEY], save: STORAGE_KEYS.game, session: sessionKey("game"), goals: GOALS_KEY, progress: PROGRESS_KEY } as const;
 
 export function modeKeys(mode: GameMode): string[] {
   const keys = [STORAGE_KEYS[mode], sessionKey(mode)];

@@ -49,6 +49,18 @@ describe("situation tips: the tracker", () => {
     expect(t.current()?.id).toBe("jam");
   });
 
+  it("says which jams have lasted, quiet or not (the stats' steps)", () => {
+    const s = { on: true };
+    const t = new SituationTracker(null, [fake("jam", s, 5, 10), fake("other", { on: false })]);
+    t.update(w, ctx, { now: 30, quiet: true });
+    expect(t.lasting(30)).toEqual([]);
+    t.update(w, ctx, { now: 40, quiet: true });
+    expect(t.lasting(40)).toEqual(["jam"]);
+    s.on = false;
+    t.update(w, ctx, { now: 45, quiet: true });
+    expect(t.lasting(45)).toEqual([]);
+  });
+
   it("needs the situation held: found once and gone isn't said", () => {
     const s = { on: true };
     const t = new SituationTracker(null, [fake("jam", s, 5, 10)]);

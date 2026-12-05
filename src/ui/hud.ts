@@ -3119,6 +3119,8 @@ export class Hud {
   onCardResize: (() => void) | null = null;
   /** The depot card's Show the line (a metro stop's): main draws its line through the ground. */
   onShowLine: (() => void) | null = null;
+  /** A "Learn more" sheet opened (the stats' `explainer:` step). */
+  onExplainerShown: ((id: ExplainerId) => void) | null = null;
   readonly depotLineBtn: HTMLButtonElement;
 
   /** The depot card's Show the line button: shown on a metro stop's card. */
@@ -3291,6 +3293,7 @@ export class Hud {
 
   /** Open the "Learn more" sheet for explainer `id` (`onClose` once it's closed). */
   showExplainer(id: ExplainerId, onClose?: () => void): void {
+    this.onExplainerShown?.(id);
     this.tips.hide();
     // Closed: a toast put at the sheet's foot (no room above it) goes where it would now, not left over the place card
     // under it (e2e:learn-more: a tap on its Learn more went to the toast).

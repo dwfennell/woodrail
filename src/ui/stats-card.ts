@@ -19,7 +19,7 @@ function chip(label: string, cls: string, onClick: () => void): HTMLButtonElemen
 
 const WHAT = "Share your play stats under a random number made on this device, so we can see how a player gets on (which goals, how long, any errors), and now and then a copy of your railway, to see what people build. No names, nothing that says who you are.";
 /** Plain counts (on unless turned off), said in the menu's card. */
-const COUNTS = "Either way, Woodrail counts how many games start, which goals are reached and how long play lasts, with no number or anything kept on your device: nothing tells one player from another.";
+const COUNTS = "Either way, Woodrail counts how many games start, which goals are reached, a few moments between them (like a second engine, a research learned or a help page opened) and how long play lasts, with no number or anything kept on your device: nothing tells one player from another.";
 /** For a player who said yes before the question mentioned railways. */
 const MAPS = "Can we also have a copy of your railway now and then? It shows us what people build. No names, nothing that says who you are.";
 

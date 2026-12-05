@@ -20,7 +20,7 @@ import { mapCode } from "./landscape/water";
 import { loadLastBuilt, saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
 import { loadLinkedMap, mapText, readMapText } from "./persist/bug-map";
 import { loadSaveSchemas } from "./persist/schemas";
-import { deserializeWorld, GAME_SLOT_KEYS, hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadStickers, loadStickersSeen, loadTips, OLDER_SAVE, SAVE_VERSION, saveGoals, saveProgress, saveSession, saveStickers, saveStickersSeen, saveTips, saveToStorage, serializeWorld } from "./persist/save";
+import { deserializeWorld, GAME_SLOT_KEYS, hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadSteps, loadStickers, loadStickersSeen, loadTips, OLDER_SAVE, SAVE_VERSION, saveGoals, saveProgress, saveSession, saveSteps, saveStickers, saveStickersSeen, saveTips, saveToStorage, serializeWorld } from "./persist/save";
 import type { EditKind } from "./persist/cloud";
 import { showCode } from "./persist/sync-code";
 import { recentErrors, reporter, startLog, type Reporter } from "./debug/report";
@@ -150,6 +150,7 @@ import { CloudCard, keepCodeText } from "./ui/cloud-card";
 import { titleOffers, type TitleOffer } from "./persist/cloud-known";
 import { Snapshots } from "./stats/snapshots";
 import { askAfterGoals, SANDBOX_ASK_MS } from "./stats/stats";
+import { StepTracker, worldSteps } from "./stats/steps";
 import { gpuOnlyEnabled } from "./render/gpu-only";
 import "./style.css";
 import { bootStarted } from "./boot-guard";
@@ -861,6 +862,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     showChainHints(lines, rings);
   }
   hud.onDepotCardClosed = () => hideChainHints();
+  hud.onExplainerShown = (id) => step(`explainer:${id}`);
   /** An industry picked up (from the tray, or moved): rings round where its goods would come from and go. */
   let heldIndustry: { depots: number } | null = null;
   function heldChains(type: PieceTypeId | null): void {
@@ -1561,7 +1563,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     stretchFrom = null;
     // (Your games: the time played, and when.)
     if (mode === "game") slots.noteOpen({ addMs: ms, played: Date.now() });
-    if (minutes > 0) stats.record({ e: "end", mode, minutes });
+    if (minutes > 0) stats.record(mode === "game" ? { e: "end", mode, minutes, goals: goals.doneCount } : { e: "end", mode, minutes });
   }
   /** Asked once (see `askStats`): in Game mode once the first goods are delivered; in Sandbox after a while of play. */
   let statsAskTimer = 0;
@@ -2035,6 +2037,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 
   // Game mode's goals: checked about once a second and after every change to the track.
   let goals = new GoalTracker(loadGoals());
+  // Steps: moments between goals the player doesn't see, each sent once a railway (src/stats/steps.ts).
+  let steps = new StepTracker(loadSteps());
+  /** A step reached: marked, and sent when `send` (a railway loaded with it already there marks it quietly). */
+  function step(id: string, send = true): void {
+    if (mode !== "game" || !steps.mark(id)) return;
+    if (send) stats.record({ e: "step", id });
+    saveSteps(steps.ids());
+  }
   // Stickers: earned with the goals' check, from the start (quietly till the core goals are done).
   let stickers = new StickerTracker(loadStickers());
   /** The stickers seen in their tab (the chip's dot is for the rest), and whether the tab is out yet (core goals done). */
@@ -2272,6 +2282,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (mode !== "game" || !playing) return;
     const ctx = { learned: progress.learned, owned: progress.owned, orders: progress.orders };
     const fresh = goals.update(game.world, ctx);
+    for (const id of worldSteps(game.world, (s) => steps.has(s))) step(id, announce);
     if (fresh.length > 0) {
       // (A goal that pays coins pays them as it's ticked: "Buy some land".)
       if (fresh.reduce((n, g) => n + payGoal(progress, g), 0) > 0) {
@@ -2369,6 +2380,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // Situation tips (a jam on the map now): never in the tutorial, nor with ☰ Tips off; one at a time, before a
     // feature tip. Looked for on the game's clock (nothing while paused), from the goals' check, never per frame.
     const sit = mode === "game" ? situations.update(game.world, { learned: progress.learned, nameOf: (id) => routeStops(game.world).find((st) => st.depotId === id)?.name ?? lostStopName(game.world, id), now: game.simSeconds, cardAt: (e) => cardSeenAt.get(e) }, { now: game.simSeconds, quiet: !tipsOn || goals.inTutorial() }) : null;
+    if (sit) for (const id of situations.lasting(game.simSeconds)) step(`jam:${id}`, announce);
     if (sit?.fixed && announce) hud.toast(sit.fixed.fixed, true, 3200);
     if (sit?.first && announce) {
       situationLoudUntil = performance.now() + 8000;
@@ -3010,6 +3022,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     hud.setCoins(progress.coins);
     // (What's studied next is said in the learned one's toast: one toast, not two.)
     learned(id, progress.research.current ?? undefined);
+    step(`learn:${id}`);
     // Nothing under way or up next: the school's idle, said once (a tap opens the picker). The pill and the school's
     // card show it from then on.
     const idle = idleNotice.finished(progress, id, schoolName());
@@ -4392,6 +4405,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function showGoal(): void {
     const goal = goals.current();
     if (!goal) return;
+    step("show-me");
     // A goal after a blueprint, with a school placed: the picker, open on it (where to place the school, or the school
     // its goods go to, otherwise).
     const pick = showMePick(progress, goal.blueprint, hasSchool());
@@ -4470,6 +4484,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     closeRewards();
     goals = new GoalTracker();
     saveGoals([]);
+    steps = new StepTracker();
+    saveSteps([]);
     stickers = new StickerTracker();
     saveStickers([]);
     stickersSeen = new Set();
@@ -5195,6 +5211,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       progressSig = JSON.stringify(progress.toJSON());
       crafting.setProgress(progress);
       goals = new GoalTracker(loadGoals());
+      steps = new StepTracker(loadSteps());
       stickers = new StickerTracker(loadStickers());
       stickersOpen = false;
       syncLandmarks();

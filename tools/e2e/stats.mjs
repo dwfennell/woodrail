@@ -252,6 +252,21 @@ if (typeof snap === "object") {
 
 // 4. The ☰ menu: the choice, and Stop sharing.
 await tap(".hud button[title='Menu'], button[aria-label='Menu']");
+// Steps (src/stats/steps.ts): moments between goals the player doesn't see, sent once a railway. Show me on the goal,
+// tapped twice: one "show-me" step reaches the Worker, under the id.
+const stepPts = () => shared().flatMap((x) => x.points ?? []).filter((pt) => pt.blobs[0] === "step");
+// (The ☰ menu, left open by the steps above, closed first: it lies over the goal's chip.)
+await p.keyboard.press("Escape");
+await p.waitForTimeout(400);
+const showFree = await p.evaluate(() => { const b = document.querySelector(".goals-show-icon"); const r = b?.getBoundingClientRect(); return !!r && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); });
+check("Show me on the goal, uncovered and tapped", showFree && (await tap(".goals-show-icon")));
+await tap(".goals-show-icon");
+for (let i = 0; i < 320 && !stepPts().some((pt) => pt.blobs[2] === "show-me"); i++) await p.waitForTimeout(250);
+check("…a “step” point for show-me, once, under the id", stepPts().filter((pt) => pt.blobs[2] === "show-me").length === 1 && stepPts().every((pt) => /^[0-9a-f]{16}$/.test(pt.indexes[0])), JSON.stringify(stepPts().map((pt) => pt.blobs.slice(0, 3))));
+check("…kept with the railway, so it isn't sent again", (await p.evaluate(() => JSON.parse(localStorage.getItem("woodrail.game.steps.v1") ?? "[]"))).includes("show-me"));
+// (☰ open again, as the steps below found it.)
+await tap('button[aria-label="Menu"]');
+
 check("the menu has “Help improve Woodrail”", await tap(".menu-item", "Help improve Woodrail"));
 await p.waitForTimeout(400);
 check("…it says sharing is on", (await p.evaluate(() => document.querySelector(".stats-card .cloud-status")?.textContent)) === "Sharing: thank you!");
