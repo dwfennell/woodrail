@@ -769,6 +769,9 @@ if (!night.error) {
     const id = w.sim.trainIds().find((t) => !before.has(t));
     const cars = w.sim.getTrain(id).cars;
     w.economy.setCargo(cars[1].id, s.order.kind, 1);
+    // (Paused till the train is let go: the card's check below takes real time, and on a slow runner that was most of
+    // the month, so the last of the order came in the next month, whose order starts from none. CI.)
+    w.paused = true;
     w.invalidate();
     return { engine: cars[0].id, train: id, kind: s.order.kind, wagon, coins: w.progress().coins };
   }, setup);
@@ -788,6 +791,7 @@ if (!night.error) {
     }
     await p.evaluate((id) => {
       const w = window.woodrail;
+      w.paused = false;
       w.sim.setLever(id, 1);
     }, order.engine);
     // (Game time: the order's month is about 110 game seconds from here. A real-time limit ran out on CI with the train
