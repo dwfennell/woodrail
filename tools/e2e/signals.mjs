@@ -762,8 +762,12 @@ if (!setup.error) {
     });
     check("5. its card offers Signal, and the line the signal guards is tinted", chip && (await tintShown()), JSON.stringify({ chip, tint: await tintShown() }));
     await p.evaluate(() => window.__lineRun(6));
-    const held = await cardText();
-    check("5. after 5 s: waiting at a signal you're holding", held === "Waiting at a signal you're holding at red. Tap it, then Auto", held);
+    // (A new status shows once it has held STATUS_HOLD_MS of real time, 0.6 s: read again until then, as a player
+    // looking at the card would see it change.)
+    const want = "Waiting at a signal you're holding at red. Tap it, then Auto";
+    let held = await cardText();
+    for (const until = Date.now() + 5000; held !== want && Date.now() < until; ) held = await cardText();
+    check("5. after 5 s: waiting at a signal you're holding", held === want, held);
     await p.keyboard.press("Escape");
     await p.evaluate(() => window.woodrail.hud.hideCards?.());
     await tapAt(...(await postScreen()));
