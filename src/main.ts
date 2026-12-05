@@ -590,6 +590,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         scheduleSave();
       },
       needThumbnails: (items) => wantPictures(items, "tray"),
+      flipSignal: () => interaction.flipSignalTool(),
       kitsShown: (items) => interaction.warmKits(items),
       landTool: (tool) => setLandTool(tool),
       sendReport: async (text) => {
@@ -690,8 +691,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       }
     }
     for (const item of items) {
-      // A prop, a kit piece (its track and model) or a train; other pieces are drawn at start-up.
-      if (!(item.kind === "prop" || item.kind === "train" || (item.kind === "piece" && kitOf(item.type)))) continue;
+      // A prop, a kit piece (its track and model), a signal or a train; other pieces are drawn at start-up.
+      if (!(item.kind === "prop" || item.kind === "train" || item.kind === "signal" || (item.kind === "piece" && kitOf(item.type)))) continue;
       const key = trayKey(item);
       const url = thumbnails.get(key);
       if (url) {

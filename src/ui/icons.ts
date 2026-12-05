@@ -67,6 +67,12 @@ export function pieceIcon(type: PieceTypeId): string {
   return `<svg viewBox="0 0 ${size.toFixed(1)} ${size.toFixed(1)}" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
 }
 
+/** Fallback SVG for the tray's Signal (pair) and One-way signal tiles until their 3D thumbnail renders. */
+export function signalIcon(oneWay = false): string {
+  const backArrow = oneWay ? "" : `<path d="M22 44 L10 38 L22 32 Z" fill="#2fd85e"/>`;
+  return `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><rect x="29" y="34" width="6" height="22" rx="2" fill="#e8d8be" stroke="#a07447" stroke-width="1.5"/><rect x="23" y="52" width="18" height="6" rx="3" fill="#e3bf8c" stroke="#a07447" stroke-width="1.5"/><rect x="22" y="8" width="20" height="30" rx="8" fill="#2e2a27"/><circle cx="32" cy="18" r="5" fill="#ff3a24"/><circle cx="32" cy="30" r="5" fill="#2fd85e"/><path d="M42 32 L54 38 L42 44 Z" fill="#2fd85e"/>${backArrow}</svg>`;
+}
+
 const CAR_COLORS: Record<CarKind, [string, string]> = {
   engine: ["#2d6b3f", "#c8442f"],
   hopper: ["#e6b52c", "#2f6db5"],
