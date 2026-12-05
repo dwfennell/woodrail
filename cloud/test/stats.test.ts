@@ -36,6 +36,15 @@ describe("stats", () => {
     expect((f.written[3].blobs![2] as string).length).toBe(200);
   });
 
+  it("takes steps (a goal-like moment the player doesn't see) and an end's goals done", async () => {
+    const f = fake();
+    await post(batch([{ e: "step", id: "learn:switches", t: 1 }, { e: "end", mode: "game", minutes: 3, goals: 7, t: 2 }, { e: "step", id: 5, t: 3 }], { id: undefined, anon: true }), f.env);
+    expect(f.written[0]).toEqual({ indexes: ["anon"], blobs: ["step", "game", "learn:switches", "b1", "itch", "phone"], doubles: [0, 0] });
+    expect(f.written[1].doubles).toEqual([3, 7]);
+    // (A step with no id is skipped.)
+    expect(f.written.length).toBe(2);
+  });
+
   it("takes plain counts with no id, under one shared index, and no errors", async () => {
     const f = fake();
     const body = JSON.stringify({ anon: true, build: "b1", host: "itch", device: "phone", events: [{ e: "start", mode: "game", fresh: true, t: 1 }, { e: "goal", id: "join-two", n: 1, t: 2 }, { e: "error", msg: "boom", t: 3 }] });
