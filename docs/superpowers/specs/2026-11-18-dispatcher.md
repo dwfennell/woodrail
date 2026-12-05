@@ -916,6 +916,31 @@ stop, a single line, the other moving), look alike. `RESERVE=1` again (seed 1): 
 −10, own-06 −9, own-08 −7, as when it was parked. No local rule tells the helpful refusals from the harmful ones: the
 fix is §13.6's safety check over track as resources, designed and measured, not a switch.
 
+**`HEAD_PASS` kept narrow.** For any other train (`HEAD_PASS_ANY=1`) it gave rowan-2 +17, rowan-1 +10, own-08 +5,
+but complex-1 −16 (already under the off baseline), own-12 −4. Only for one standing in a dead end, the maps are as
+before and the cases' gains stay.
+
+Measured against main at 18af2ba0 (24 maps × 3 seeds × 1800 s; fuzz 40 seeds × 600 s; main has moved since with no
+change under `src/routing`, `src/sim`, `src/economy` or the jams):
+
+| | main | this branch |
+|---|---|---|
+| Routing cases, dispatcher on: known wrong | 3 (all accepted) | 4 (all accepted; fuzz seed 22, 600 s, new) of 2 more cases |
+| Routing cases, dispatcher off: known wrong | 0 | 0 |
+| Jams, dispatcher on: stops (sum of means) | 8848 | 8848 (every map within ±1) |
+| Jams, dispatcher on: jams | 292.3 | 290.7 (own-08 13.0 → 12.0, own-10 7.0 → 6.3) |
+| Jams, dispatcher on: longest stand | 1799 s (own-12) | 1799 s (own-12); own-08 85 → 97 s |
+| Jams, dispatcher on: seeds broken | own-10 1/3 (wrongRoad), own-12 3/3 | own-12 3/3 |
+| Jams, dispatcher off | 7690 stops, 381.7 jams, longest 821 s | identical, every map |
+| Fuzz, dispatcher off | 9 heldFree notes, seed 39 stalls | identical |
+| Fuzz, dispatcher on | seeds 17 (31 s), 22, 37 (10 s), 39 stall | 22, 37 (4 s), 39 stall |
+| Decide p98 (jams, worst map) | 4.9 ms | 4.8 ms |
+| bench:tick, dandelion µs/tick (two runs) | 539 / 514 | 462 / 540 (noise) |
+
+Left before default-on: the §13.6 class (complex-3 488 against the off baseline's 552, own-07 122 against 143, own-08
+84 against 104, own-10 75 against 100, complex-1 482 against 486); own-12's deadlock (it breaks off too, §15.3); and
+fuzz seed 39 (stalls off too).
+
 ## 15. Sections mode, the dispatcher off (2026-11-26, `claude/sections-smooth`)
 
 New games ship with the dispatcher off, so sections and the router are what players get. This section covers making them smoother, measured on the same bar.
