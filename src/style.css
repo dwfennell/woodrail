@@ -2452,7 +2452,8 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .explainer-picture svg { width: 100%; height: auto; display: block; }
 .explainer-heading { margin: 6px 0 0; font-family: var(--display); font-weight: 400; font-size: 18px; letter-spacing: 0.01em; color: var(--wood-ink); }
 .explainer-text { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; color: #5e4128; text-wrap: pretty; }
-.explainer-more { display: flex; justify-content: center; }
+.explainer-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 8px; }
+.explainer-more .learn-more { white-space: nowrap; }
 .explainer-row { justify-content: center; position: sticky; bottom: -14px; margin: 0 -16px -14px; padding: 8px 0 14px; background: var(--wood-panel); box-shadow: 0 -6px 8px -6px rgba(60, 40, 20, 0.16); }
 .explainer-back { min-width: 140px; }
 @media (prefers-reduced-motion: reduce) { .explainer-sheet, .explainer-scrim { animation: none; } }

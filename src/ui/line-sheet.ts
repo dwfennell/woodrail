@@ -347,7 +347,6 @@ export class LineSheet {
     row.append(this.button("Show", "ls-show", "Show the whole line on the map", () => this.h.show()));
     const del = this.button(m.deleteAsked ? "Delete?" : "Delete", `ls-delete${m.deleteAsked ? " danger" : ""}`, "Delete the line: its trains go anywhere again", () => this.h.remove_line());
     row.append(del);
-    if (this.h.learnMore) row.append(this.button("Learn more", "ls-learn-menu", "How routes and lines work", () => this.h.learnMore?.()));
     if (m.deleteAsked) row.append(el("div", "ls-note warn", `Tap again to delete ${m.name}`));
     return row;
   }
@@ -372,14 +371,6 @@ export class LineSheet {
     if (m.stops.length === 0) {
       hint.classList.add("empty");
       body.append(hint);
-      if (this.h.learnMore) {
-        const more = el("button", "learn-more ls-learn", "Learn more about routes");
-        more.addEventListener("click", (e) => {
-          e.stopPropagation();
-          this.h.learnMore?.();
-        });
-        body.append(more);
-      }
     } else {
       const via = this.button(m.viaAsked ? "Tap the track…" : "+ Pass by…", `ls-add-via${m.viaAsked ? " on" : ""}`, "Go by a place or some track without stopping: then tap it on the map", () => this.h.askVia());
       via.setAttribute("aria-pressed", String(m.viaAsked));
@@ -387,6 +378,14 @@ export class LineSheet {
     }
     for (const n of m.notes) body.append(el("div", "ls-note", n));
     for (const w of m.warnings) body.append(el("div", "ls-note warn", w));
+    if (this.h.learnMore) {
+      const more = el("button", "learn-more ls-learn", "Learn more about routes");
+      more.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.h.learnMore?.();
+      });
+      body.append(more);
+    }
     if (m.added) {
       const added = el("div", "ls-added");
       added.setAttribute("role", "status");
