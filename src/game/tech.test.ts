@@ -117,15 +117,20 @@ describe("planks kept for the workshop (no route needed)", () => {
     expect(needCount(p, { kind: "level", level: 3 })).toBe("");
   });
 
-  it("Circus is ready once two places are at Town size (its other needs learned, a College in a city)", () => {
+  it("Circus is ready once three places are at City size (its other needs learned, a College in a city)", () => {
+    // (Two at Town size till the tech tree audit of 2026-12-04: always met long before its College in a city.)
     const p = Progress.fresh();
     const circus = TECHS.find((t) => t.id === "circus")!;
+    expect(circus.requires).toContainEqual({ kind: "level", level: 3, towns: 3 });
     for (const id of circus.needs) p.learned.add(id);
     for (const n of circus.requires) if (n.kind === "landmark") p.landmarks.add(n.id);
-    p.bestLevel = 3;
-    p.reached(0, 3);
+    p.bestLevel = 4;
+    p.reached(0, 4);
+    p.reached(1, 3);
+    p.reached(2, 2);
     expect(ready(p, "circus")).toBe(false);
-    p.reached(4, 2);
+    expect(needCount(p, circus.requires.find((n) => n.kind === "level")!)).toBe(" (2/3)");
+    p.reached(4, 3);
     expect(ready(p, "circus")).toBe(true);
   });
 });
