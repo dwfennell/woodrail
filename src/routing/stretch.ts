@@ -52,7 +52,7 @@ export const SIGNAL_WAITS = ((globalThis as { process?: { env: Record<string, st
  */
 export const REROUTE_AFTER_S = 10;
 /** Held this many decisions in a row with its move free: its turn comes, at the cost of at most one train's delivery. */
-export const FAIR_TURNS = 8;
+export const FAIR_TURNS = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).FAIR_TURNS_N ?? 8);
 /** The stops ahead a train's goal is (its next stop is 1). */
 export const HORIZON = 1;
 /** Stops ahead its booked way runs to (past its goal: room to move on out of the others' way). */

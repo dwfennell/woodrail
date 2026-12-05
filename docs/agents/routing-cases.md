@@ -58,7 +58,8 @@ laid (`DEAD_COME`: the line1+siding 3× and terminus/wye-spare 3×one opposed). 
 searched again with its other trains' standing places free, they standing there in the search themselves (`TAKEN_POS`:
 fuzz seeds 34, 111, 126, 165, line1+siding-spare 3×one opposed). 3 since two held trains each waiting on the other
 search for detours after 2 s, not 10 (`DETOUR_KNOT`: branch 2×one/2×own opposed stops:far, a train turned in the branch
-booked out by the wye's near leg where the other waits to come in). Measured and off: its knot check (`KNOT=1`, 68,
+booked out by the wye's near leg where the other waits to come in). Fuzz seeds 17 and 22 run 600 s as well
+(`FUZZ_LONG_SEEDS`, 2026-12-04): 17 cleared by `HEAD_PASS`, 22 accepted (the loop knot). Measured and off: its knot check (`KNOT=1`, 68,
 but it costs the big maps 60-180 stops; `dispatcher-knots.test.ts`), granted track taken for the search's first moves only
 (`TAKEN_FIRST`, 72, dandelion jams), a move made by the road the search found (`ROAD_FREE`, 74 with `DEAD_BACK`, rowan-2 −32). It stays off in new games until `known-on.ts` is empty, or holds only cases the user has
 accepted by name: a new player must never meet a stall today's game gets right.

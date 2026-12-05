@@ -6,7 +6,7 @@ import { chromium } from "playwright-core";
 import { createServer } from "vite";
 import { pinClocksIn, stillIndustriesIn } from "./pin-clocks.mjs";
 import { groups } from "./lib/groups.mjs";
-import { batterySaverIn, mouseMoves, steps, testClockIn, touchMoves } from "./lib/fast.mjs";
+import { batterySaverIn, inFrames, mouseMoves, steps, testClockIn, touchMoves } from "./lib/fast.mjs";
 import { watchBrowser, watchServer } from "./lib/page-watch.mjs";
 
 const OUT = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "e2e-out";
@@ -231,20 +231,39 @@ const focus = async (x, z, r = 320, page = p) => {
   }, [x, z, r]);
   await page.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 60000 });
 };
-/** Drag the mouse through world points (x, z) on the ground (or (x, z, y), up at height y), a few px a step. */
-const drawThrough = async (pts, { shotAt = -1, shotName = "", stepPx = 14 } = {}) => {
+/**
+ * Drag the mouse through world points (x, z) on the ground (or (x, z, y), up at height y), a few px a step.
+ * `paced`: the press and its moves stamped as a hand makes them, 16 ms apart from the press (over CDP, as the touch
+ * strokes here are). For a stroke that starts on a line's body (a branch): there a press that rests `HOLD_MS` before
+ * it moves takes hold of the piece instead, and on a loaded machine (frames seconds apart) the first move, sent a frame
+ * later, came after that: the piece was picked up, not branched from (0 switch, 0 pieces, −2 joints: QA 2026-12-05).
+ * The game judges by the events' times, so stamped, the stroke is the quick one it is, however late it's delivered.
+ */
+const drawThrough = async (pts, { shotAt = -1, shotName = "", stepPx = 14, paced = false } = {}) => {
   const screen = await p.evaluate((pts) => pts.map(([x, z, y = 0]) => D.screen(x, y, z)), pts);
   await p.mouse.move(screen[0][0], screen[0][1]);
-  await p.mouse.down();
+  const cdp = paced ? await p.context().newCDPSession(p) : null;
+  const t0 = Date.now() / 1000;
+  let ti = 0;
+  const mouse = (type, [x, y]) => cdp.send("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: type === "mouseMoved" ? 0 : 1, timestamp: t0 + 0.016 * ti++ });
+  if (paced) await mouse("mousePressed", screen[0]);
+  else await p.mouse.down();
   for (let i = 1; i < screen.length; i++) {
     const [ax, ay] = screen[i - 1];
     const [bx, by] = screen[i];
-    await mouseMoves(p, steps([ax, ay], [bx, by], Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / stepPx))));
+    const run = steps([ax, ay], [bx, by], Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / stepPx)));
+    if (paced) await inFrames(run.map((pt) => () => mouse("mouseMoved", pt)));
+    else await mouseMoves(p, run);
     if (i === shotAt) await shot(p, `${OUT}/${shotName}`);
   }
   // The ghosts showing just before the finger lifts: what goes down must be exactly these.
   const shown = await p.evaluate(() => window.woodrail.interaction.draw.line?.pieces.length ?? 0);
-  await p.mouse.up();
+  if (paced) {
+    await mouse("mouseReleased", screen.at(-1));
+    await cdp.detach();
+    // (Playwright's own mouse, which didn't see this stroke, to where it ended: the next stroke moves from there.)
+    await p.mouse.move(...screen.at(-1));
+  } else await p.mouse.up();
   // The line's pieces have settled (their flourishes done).
   await settled(p);
   return shown;
@@ -1118,7 +1137,7 @@ async function junctions(fresh = true) {
   // A branch: pressed on it, off at 45° to +z (framed close: track is taken hold of only from close by).
   await focus(mid.x + 120, mid.z + 120, 420);
   const sw0 = await count("switch");
-  await drawThrough([0, 40, 80, 160, 240, 320, 400].map((d) => [mid.x + d * Math.SQRT1_2, mid.z + d * Math.SQRT1_2]), { shotAt: 5, shotName: "draw-10-branch.png" });
+  await drawThrough([0, 40, 80, 160, 240, 320, 400].map((d) => [mid.x + d * Math.SQRT1_2, mid.z + d * Math.SQRT1_2]), { shotAt: 5, shotName: "draw-10-branch.png", paced: true });
   const [n2, j2] = await p.evaluate(() => [D.pieces(), D.joints()]);
   const sw1 = await count("switch");
   // (Every piece joined: the line through the switch as before, and the branch on from it: one joint for each piece

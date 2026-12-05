@@ -4,6 +4,7 @@
  * proposed fix clears it: docs/agents/routing-cases.md.
  */
 export const KNOWN_ON: Record<string, string[]> = {
+  "fuzz seed 22, 600 s": ["stalls-live"],
   "fuzz seed 37": ["stalls-live"],
   "fuzz seed 125": ["stalls-live"],
   "ring1 2×mix opposed": ["break:deadlock"],

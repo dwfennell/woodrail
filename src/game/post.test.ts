@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canCarry, CARGO, CARGO_KINDS, CARGO_SLOTS, Economy, RECIPES } from "../economy";
+import { canCarry, CARGO, GOODS_ICON, CARGO_KINDS, CARGO_SLOTS, Economy, RECIPES } from "../economy";
 import { CAR_BY_INDEX, CAR_KINDS, CAR_SPECS, Sim, SIM_HZ, type CarKind } from "../sim";
 import { appendPiece, connectorRef, Layout, type PieceTypeId } from "../track";
 import { BLUEPRINTS } from "./blueprints";
@@ -88,7 +88,8 @@ describe("Post office: the blueprint, its things and its goods", () => {
     expect(STAPLES.has("post")).toBe(true);
     expect(payFor("post", townStatus({}))).toBe(PRICES.post);
     for (let level = 0; level < 6; level++) expect(townStatus({}).wants.post ?? 0).toBe(0);
-    expect(buysText(new Set([POST_TECH]))).toBeNull(); // (The post has its own row on the card: `postLine`.)
+    expect(buysText(new Set([POST_TECH]))).toBe("Always buys 📮 post, at full pay"); // (The Post row says what it posts.)
+    expect(buysText(new Set([POST_TECH, "dairy"]))).toBe(`Always buys 📮 post, at full pay; and at half price: ${GOODS_ICON.milk} milk`);
   });
 
   it("bigger towns post more often; post vans come with post, two at most", () => {

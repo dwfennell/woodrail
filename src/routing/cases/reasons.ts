@@ -12,6 +12,10 @@ const QUEUED_TURN = "accepted: a queued turn short of a stop at the line's end, 
 export const REASONS: Record<string, string> = {
   "fuzz seed 37": QUEUED_TURN,
   "fuzz seed 125": QUEUED_TURN,
+  // (Three trains on a single line with one passing loop, knotted at about 309 s: the search's value swings decision to
+  // decision for a minute before, with no one plan to trust; its fix is a search that sees further (dispatcher spec §14.2,
+  // "the loop knot"). Accepted 2026-12-04 under the same rule.)
+  "fuzz seed 22, 600 s": "accepted: three trains on one loop, the loop knot; its fix a deeper search (dispatcher spec §14.2)",
   // (A hand-run train sharing a single-line ring with a routed one: a rare mix, accepted 2026-11-30. If players meet it:
   // cut the routed train's grant short at a loop's road while a hand-run train waits on it (dispatcher spec §14.2).)
   "ring1 2×mix opposed": "accepted: a hand-run train starved by a routed one's grants round a ring with one loop (dispatcher spec §14.2)",
