@@ -312,7 +312,7 @@ try {
   const c2 = await P.tapHalt(first);
   check("2. its card now says it's a stop of Larkfield, passengers only", !!c2 && !c2.warn && c2.detail.includes(`a stop of ${setup.A.name}: passengers only`), JSON.stringify(c2));
   const run = await p.evaluate(async ({ first, stA }) => {
-    const { createLine, joinLine } = await import("/src/game/lines.ts");
+    const { createLine, joinLine, takeOffLine } = await import("/src/game/lines.ts");
     const { connectorRef } = await import("/src/track/layout.ts");
     const w = window.woodrail;
     const world = w.world;
@@ -346,6 +346,14 @@ try {
       const at = !!t && Math.abs(t.speed) < 1 && t.bogies.some((b) => b.pieceId === first);
       if (at && !wasAt) calls++;
       wasAt = at;
+    }
+    // (Setup for what follows, not tested here: once it has called, the train is taken off its line (its card's Leave
+    // line) and stood where it is, at the halt. Left running, it raced what follows over the same track: step 3's halt
+    // dropped on a straight of its line ("A train is on that straight"), and, once step 3 adds the second halt to the
+    // line, step 4's tap on that halt (the car's card, not the halt's). The line stays, for the Lines list.)
+    if (calls > 0) {
+      takeOffLine(e, engine);
+      world.sim.setLever(engine, 0);
     }
     w.paused = false;
     w.invalidate();

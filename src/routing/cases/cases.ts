@@ -41,6 +41,8 @@ export interface Case {
   length: Length;
   /** A long fuzz seed (family "fuzz": its own layout and trains). */
   seed?: number;
+  /** …run this long (game s), not 300: a knot the long fuzz's 600 s finds later (`FUZZ_LONG_SEEDS`). */
+  seconds?: number;
 }
 
 const CARS: Record<Length, CarKind[]> = {
@@ -74,12 +76,17 @@ const MAX_N: Record<string, number> = {
 
 const name = (c: Omit<Case, "id">): string =>
   c.seed !== undefined
-    ? `fuzz seed ${c.seed}`
+    ? `fuzz seed ${c.seed}${c.seconds ? `, ${c.seconds} s` : ""}`
     : [c.topo, `${c.n}×${c.lines}`, c.n > 1 ? c.dir : "", c.place !== "spread" ? c.place : "", c.signals !== "none" ? `sig:${c.signals}` : "", c.stops !== "ends" ? `stops:${c.stops}` : "", c.length !== "normal" ? c.length : ""]
         .filter(Boolean)
         .join(" ");
 
 /** The long fuzz's stalled seeds, a few from each group (stalls-verify report): no loop, one loop, own lines, head on, the game's own. */
+/**
+ * Seeds the long fuzz (600 s) finds stalling with the dispatcher on after the 300 s a fuzz case runs, run for 600 s
+ * (2026-12-04): 17 (a pair knotted 31 s), 22 (three trains on one loop, from about 309 s: dispatcher spec §14.2).
+ */
+export const FUZZ_LONG_SEEDS = [17, 22];
 export const FUZZ_SEEDS = [4, 22, 7, 94, 19, 37, 34, 136, 149, 91, 42, 77, 190, 161, 111, 126, 165, 125, 60, 189];
 
 export function allCases(): Case[] {
@@ -139,6 +146,7 @@ export function allCases(): Case[] {
   // Lengths.
   for (const topo of ["line1", "line2", "ring1"]) for (const length of ["short", "long"] as Length[]) add({ family: "lengths", topo, n: 2, dir: "opposed", lines: "one", ...base, length });
   for (const seed of FUZZ_SEEDS) add({ family: "fuzz", topo: "fuzz", n: 0, dir: "same", lines: "one", ...base, seed });
+  for (const seed of FUZZ_LONG_SEEDS) add({ family: "fuzz", topo: "fuzz", n: 0, dir: "same", lines: "one", ...base, seed, seconds: 600 });
   return out;
 }
 
@@ -201,7 +209,7 @@ function placeAt(c: Case, t: Topo, cuts: number[]): { i: number; forward: boolea
 
 /** How long a case runs (game s): long enough for a stall to be said (`STARVED_S`, 120 s) and a few trips end to end. */
 export function secondsOf(c: Case, t?: Topo): number {
-  if (c.seed !== undefined) return 300;
+  if (c.seed !== undefined) return c.seconds ?? 300;
   const pieces = t ? t.places.length * 1.5 : 20;
   return Math.max(150, Math.round(pieces * 2 * 3));
 }

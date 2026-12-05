@@ -71,9 +71,11 @@ const carOnScreen = (id) =>
  * has stopped. Null if none. (The car's middle alone isn't enough: from some views the forest yard's crane, or the goals
  * chip, is over it, and the tap went there: the flaky wagon tap, QA 2026-11-01.) Only aims: the tap is the finger's.
  */
-const tapPointOn = async (id) => {
+const tapPointOn = async (id, { moving = false } = {}) => {
   await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
-  await settle();
+  // (`moving`: the train runs, so the scene is never still and `settled()` would only wait out its 20 s while the train
+  // drives out of view: aimed as soon as the glide is done, where the car is then.)
+  if (!moving) await settle();
   return p.evaluate((id) => {
     const w = window.woodrail;
     const o = w.trainView.carObject(id);
@@ -202,11 +204,12 @@ if (!setup.error) {
   check("the flatbed is loaded with logs at the forest yard", loaded.kind === "log" && loaded.count >= 1, JSON.stringify(loaded));
 
   // 5. The engine card, opened now: the logs on board, in two lines that fit.
-  await lookAt(engine, 480);
-  await settle();
-  at = await carOnScreen(engine);
-  // (A first tap on any car takes the train and opens its engine's card.)
+  // (It runs on from the yard: framed, and tapped where it is once the glide is done. A settle here waited out its
+  // 20 s while the train ran, and the tap went where it had been, off the top of the screen: QA 2026-12-05.)
   await p.evaluate(() => window.woodrail.interaction.clearSelection?.());
+  await lookAt(engine, 480);
+  at = await tapPointOn(engine, { moving: true });
+  // (A first tap on any car takes the train and opens its engine's card.)
   if (at) await p.touchscreen.tap(at.x, at.y);
   await p.waitForFunction(() => window.woodrail.hud.engineCardOpen, null, { timeout: 20000 }).catch(() => {});
   await settle();

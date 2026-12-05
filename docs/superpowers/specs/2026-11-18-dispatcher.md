@@ -848,6 +848,7 @@ Every switch below is on by default; `NAME=0` turns one off for measuring. With 
 | `LOOSE_PASS` (sections) | A hand-run train isn't held far back for a loop road a dispatched train holds; it runs on to the points, where the router throws them | ring mix: ring fuzz 6, 11, 12, 19, 22, 25, 28, 30, 31 |
 | `HAND_COME` | A hand-run train under way (or turning at a buffer) whose way, points as they lie, runs onto a single line's far end within 6 pieces is coming at a move onto it | fuzz 17, 34 (never-worse) |
 | `DETOUR_KNOT` | Two held trains each blocked outright by the other search for detours after 2 s, not `REROUTE_AFTER_S` (10 s): before the stall is said (2026-11-30) | branch 2×one/2×own opposed stops:far |
+| `HEAD_PASS` | `headOnAhead`'s "already on the other's way, not refused" only where the other has no road round where this one stands: only for another standing in a dead end, the road round clear of every train standing but those going its way ahead of it (2026-12-04) | fuzz 17 at 600 s |
 | `HEAD_TRUST`, `HEAD_TRUST_TURN` | `headOnAhead` waived where the plan has all delivering, this train first, the other with no move now, and the move into its turn at a line's end | fuzz 4 |
 
 Off, measuring only (`NAME=1`): `DETOUR_SOON` (cost clover 81 stops, rowan-2 46); `STOP_IN` (not needed with `LOOSE_PASS`, cost user-2026-11-21 17 stops); `HAND_COME_STILL` (cost fuzz 17 and 34).
@@ -892,6 +893,53 @@ What's left before default-on is not in the cases but in the jams: with the disp
 baseline's 486), complex-3 (488 against 552), own-07 (122 against 143), own-08 (85 against 104) and own-10 (75 against
 100, and a seed broken) run below sections; own-12 breaks all three seeds with a deadlock (with sections it breaks all three too, oneOwner: §15.3); own-10's one broken seed is a wrongRoad at points 92; and fuzz
 seeds 17, 22 (§14.2's loop knot) and 37 still stall with it on.
+
+### 14.4 Round 2: the map losses (2026-12-04, `claude/dispatcher-default-on-round2`)
+
+The targets: the maps where the dispatcher on makes fewer stops than off, and the on-mode fuzz stalls 17 and 22.
+
+**New routing cases.** `FUZZ_LONG_SEEDS`: seeds 17 and 22 run 600 s (a fuzz case runs 300 s, and both stall later).
+Both pass with the dispatcher off and stall with it on. Seed 17 is cleared by `HEAD_PASS` (§14.1): a train was granted
+out of a passing loop onto the single line to the dead end the other was turning in, because it stood on the other's
+booked road through the loop. Seed 22 is the loop knot of §14.2 (three trains, one loop, from about 309 s): accepted.
+
+**What the jams are.** With `JAMS_STRETCH=1` the search judges each jam where it began: own-10's 6 and own-08's 9 of
+12 were "avoidable" (a plan had every train delivering before it, none after). own-07's knots come every 100 s or so,
+each an "avoidable" one followed by "resolvable" ones the jam clearing leaves. They're §13.6's class, decided one stop
+too early.
+
+**Switches screened** (seed 1, own-07, own-08, own-10, complex-3; each on-switch off in turn): only `NEXT_LEG=0` and
+`HEAD_AHEAD=0` move them (own-07 105 → 148 stops, jams 26 → 4; complex-3 494 → 508). `NEXT_LEG=0` on all 24 maps × 3
+seeds: own-07 +19, complex-3 +22, rowan-2 +15, but complex-1 −37, complex-2 −25, user-2026-11-21 −51, wren −38,
+rowan-3 −27 (net −120). Its refusals on own-07 and on complex-1, logged by where each train stood and was going (a
+stop, a single line, the other moving), look alike. `RESERVE=1` again (seed 1): complex-3 +36, own-11 −19, two-train
+−10, own-06 −9, own-08 −7, as when it was parked. No local rule tells the helpful refusals from the harmful ones: the
+fix is §13.6's safety check over track as resources, designed and measured, not a switch.
+
+**`HEAD_PASS` kept narrow.** For any other train (`HEAD_PASS_ANY=1`) it gave rowan-2 +17, rowan-1 +10, own-08 +5,
+but complex-1 −16 (already under the off baseline), own-12 −4. Only for one standing in a dead end, the maps are as
+before and the cases' gains stay.
+
+Measured against main at 18af2ba0 (24 maps × 3 seeds × 1800 s; fuzz 40 seeds × 600 s; main has moved since with no
+change under `src/routing`, `src/sim`, `src/economy` or the jams):
+
+| | main | this branch |
+|---|---|---|
+| Routing cases, dispatcher on: known wrong | 3 (all accepted) | 4 (all accepted; fuzz seed 22, 600 s, new) of 2 more cases |
+| Routing cases, dispatcher off: known wrong | 0 | 0 |
+| Jams, dispatcher on: stops (sum of means) | 8848 | 8848 (every map within ±1) |
+| Jams, dispatcher on: jams | 292.3 | 290.7 (own-08 13.0 → 12.0, own-10 7.0 → 6.3) |
+| Jams, dispatcher on: longest stand | 1799 s (own-12) | 1799 s (own-12); own-08 85 → 97 s |
+| Jams, dispatcher on: seeds broken | own-10 1/3 (wrongRoad), own-12 3/3 | own-12 3/3 |
+| Jams, dispatcher off | 7690 stops, 381.7 jams, longest 821 s | identical, every map |
+| Fuzz, dispatcher off | 9 heldFree notes, seed 39 stalls | identical |
+| Fuzz, dispatcher on | seeds 17 (31 s), 22, 37 (10 s), 39 stall | 22, 37 (4 s), 39 stall |
+| Decide p98 (jams, worst map) | 4.9 ms | 4.8 ms |
+| bench:tick, dandelion µs/tick (two runs) | 539 / 514 | 462 / 540 (noise) |
+
+Left before default-on: the §13.6 class (complex-3 488 against the off baseline's 552, own-07 122 against 143, own-08
+84 against 104, own-10 75 against 100, complex-1 482 against 486); own-12's deadlock (it breaks off too, §15.3); and
+fuzz seed 39 (stalls off too).
 
 ## 15. Sections mode, the dispatcher off (2026-11-26, `claude/sections-smooth`)
 

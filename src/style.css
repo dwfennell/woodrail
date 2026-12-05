@@ -434,7 +434,6 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* (a pencil line between the train's tools and Remove) */
 .engine-actions .engine-actions-gap { flex: 0 0 0; height: 28px; margin: 0 3px; border-left: 1.5px dashed var(--pencil); }
 /* Editing the line: the line alone (its load, status, Go and tools go). */
-.planning .engine-card :is(.engine-load, .engine-status-row, .engine-actions) { display: none; }
 /* A line with a train too many: Remove is the quick fix the status names ("…, or remove a train"), ringed. */
 .engine-actions > .chip.remove.suggested { box-shadow: inset 0 0 0 2.5px var(--stamp-red), 0 0 0 3px var(--beech-hi), 0 0 0 6px var(--yellow); }
 /* Go and Stop: the train's big painted block; the mark and the word share one centre line. */
@@ -1834,13 +1833,11 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .engine-card .route-hint { padding-left: 4px; }
 /* Editing: no panel (the card is the line's), the hint in plain words a line under the stops, then Take off line and
    Done at the foot. */
-.planning .engine-card .engine-extra.route { background: transparent; padding: 0; }
 .route-plan-hint { font-size: 14px; font-weight: 700; line-height: 19px; color: var(--ink-soft); }
 .route-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
 .route-foot .route-plan.on { margin-left: auto; min-width: 112px; }
 /* (A card taller than its room scrolls: Done and Take off line stay pinned at its foot, in reach, as a ruin's Restore
    does.) */
-.planning .engine-card .route-foot { position: sticky; bottom: -14px; z-index: 1; margin-bottom: -14px; padding: 6px 0 14px; background: var(--wood-panel); }
 .route-foot .route-leave:not(.asking) { background: var(--mottle); color: var(--stamp-red); box-shadow: inset 0 0 0 2.5px var(--stamp-red); }
 .route-stops { display: flex; flex-wrap: nowrap; gap: 4px; position: relative; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .route-stops::-webkit-scrollbar { display: none; }
@@ -1908,17 +1905,12 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .route-tools .route-action { flex: 1 0 auto; }
 .route-tools button { white-space: nowrap; padding-inline: 10px; }
 .route-tools .route-move, .route-tools .route-remove { min-width: 44px; min-height: 44px; }
-/* Planning a route: the map wants the room. The engine card slims to its route, and the tray goes. */
-.planning .engine-card .card-title, .planning .engine-card .engine-status, .planning .engine-card .engine-controls,
-.planning .engine-card .corner, .planning .engine-card > .close { display: none; }
-.planning .engine-card .engine-extra { margin-top: 0; }
+/* Planning a route: the map wants the room, and the tray goes (the engine card is hidden by LineSheet below). */
 .planning .tray, .planning .tray-draw, .planning .tray-orient { display: none; }
 .route-tools { flex-wrap: wrap; }
 .route-wait.on { background: linear-gradient(180deg, var(--go-green-light), var(--go-green)); color: var(--go-green-ink); }
 .route-chip[data-wait]::before { content: "⏳ "; }
 .route-warn { font-size: 0.85em; color: var(--warn-ink); font-weight: 700; }
-/* The stops one row, scrolled sideways if they don't fit (the card stays short); planning, a picked stop's tools compact. */
-.planning .route-tools { flex-wrap: wrap; }
 .route-stops.more-right { mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
 /* (No fade at the start: the strip snaps to a chip's start, so the first chip shown is whole; its number says what's
    before it.) */
@@ -1929,7 +1921,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* (Room at the end, so any chip can come to the start, and the last clears the fade.) */
 .route-stops::after { content: ""; flex: 0 0 var(--end, 36px); }
 .route-stops.dragging { scroll-snap-type: none; }
-.route-chip, .planning .route-tools button { flex: 0 0 auto; }
+.route-chip { flex: 0 0 auto; }
 /* Drag to reorder: a stop's chip held lifts (ringed in the line's colour, over its neighbours) and follows the finger;
    a bar shows where it goes, struck in the warning ink where it can't (the same place twice in a row). The chip
    dropped pops once where it went. */
@@ -1943,10 +1935,6 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .route-chip.dropped { animation: stop-dropped 0.45s ease-out; }
 @keyframes stop-dropped { 0% { transform: scale(1.1); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .route-chip.dropped { animation: none; } }
-.planning .route-tools button { padding-inline: 8px; font-size: 13px; min-width: 44px; }
-.planning .engine-extra.route { gap: 4px; }
-/* (The tray's away: the bar sits at the bottom, full width, so the map has the rest.) */
-.planning .engine-card { width: min(calc(100vw - 32px), 440px); box-sizing: border-box; align-items: stretch; bottom: max(10px, env(safe-area-inset-bottom)); padding: 12px 14px 14px; gap: 8px; }
 
 /* "Show me": a goal town's name over it for a few seconds (positioned by the game each frame), in a layer over the
    canvas that clips them, so one off screen never widens the page. */

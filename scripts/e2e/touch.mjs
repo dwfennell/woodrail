@@ -1703,7 +1703,7 @@ async function leverDefault(ctx, p) {
         const framed = Math.hypot(w.controls.target.x - x, w.controls.target.z - z) < 60 && Math.abs(v.x) < 0.8 && Math.abs(v.y) < 0.8 && !w.director.busy && w.interaction.mode.kind === "idle";
         const picked = framed ? w.interaction.pick(at[0], at[1], true) : null;
         if (picked?.kind === "lever" && picked.pieceId === id) return at;
-        window.__defaultWhy = { lever: true, framed, picked: picked?.kind ?? null, hidden: w.trackView.leverPosts().filter((q) => q.pieceId === id).every((q) => w.interaction.hiddenFromEye({ x: q.x, y: q.y + q.height / 2, z: q.z })) };
+        window.__defaultWhy = { lever: true, framed, picked: picked?.kind ?? null, hidden: w.trackView.leverPosts().filter((q) => q.pieceId === id).every((q) => w.interaction.picker.hiddenFromEye({ x: q.x, y: q.y + q.height / 2, z: q.z })) };
       } else window.__defaultWhy = { lever: false };
       const theta = turn ? new w.camera.position.constructor().subVectors(w.camera.position, w.controls.target) : null;
       w.director.glideTo(w.controls.target.clone().set(x, 0, z), frameDistance(200, w.camera.fov, w.camera.aspect), { duration: 0.3, ...(theta ? { theta: Math.atan2(theta.x, theta.z) + Math.PI / 2 } : {}) });
@@ -1731,7 +1731,7 @@ async function leverDefault(ctx, p) {
   // was said, for a failure's message.
   const under = await p.evaluate(([[x, y], id]) => {
     const w = window.woodrail;
-    return { pick: w.interaction.pick(x, y, true)?.kind ?? null, mode: w.interaction.mode.kind, hidden: w.trackView.leverPosts().filter((q) => q.pieceId === id).every((q) => w.interaction.hiddenFromEye({ x: q.x, y: q.y + q.height / 2, z: q.z })) };
+    return { pick: w.interaction.pick(x, y, true)?.kind ?? null, mode: w.interaction.mode.kind, hidden: w.trackView.leverPosts().filter((q) => q.pieceId === id).every((q) => w.interaction.picker.hiddenFromEye({ x: q.x, y: q.y + q.height / 2, z: q.z })) };
   }, [at, id]);
   await p.evaluate(() => {
     window.__defaultSaid = [];
