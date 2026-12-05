@@ -810,7 +810,11 @@ if (sea) {
       const v = window.woodrail.yardsView;
       return v.sailingOff;
     }, Y.depot);
-    await p.waitForTimeout(1500);
+    // (4 s of game time, not a wall-clock wait: the sail runs on game time, eased from standing and turning from
+    // broadside its first 3 s, and on a slow runner 1.5 s of wall clock was too little game time to see it go: CI moved
+    // it 2 to 32 mm toward the harbour, short of the check's 40. 2026-12-05.)
+    const t0 = await p.evaluate(() => window.woodrail.simSeconds);
+    await p.waitForFunction((t0) => window.woodrail.simSeconds >= t0 + 4, t0, { timeout: 60000, polling: 100 }).catch(() => {});
     const b2 = await hull();
     const wet = b2 && (await p.evaluate(async (q) => {
       const { wetAt } = await import("/src/game/yards.ts");
