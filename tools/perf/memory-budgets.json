@@ -46,9 +46,9 @@
     "mobile.gpu.geometryMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 57.8,
-      "max": 61.3,
-      "why": "Tightened on 2026-11-14: towns in rows draw about a third of the triangles the houses did."
+      "measured": 52.2,
+      "max": 56,
+      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "mobile.gpu.texturesMB": {
       "kind": "size",
@@ -78,9 +78,9 @@
     "mobile.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 146.3,
-      "max": 155.1,
-      "why": "Tightened on 2026-11-14: towns in rows draw about a third of the triangles the houses did."
+      "measured": 133.3,
+      "max": 142,
+      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "mobile.counts.geometries": {
       "kind": "count",
@@ -154,9 +154,9 @@
     "desktop.gpu.geometryMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 61.8,
-      "max": 65.5,
-      "why": "Tightened on 2026-11-14: towns in rows draw about a third of the triangles the houses did."
+      "measured": 55.3,
+      "max": 59,
+      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "desktop.gpu.texturesMB": {
       "kind": "size",
@@ -186,9 +186,9 @@
     "desktop.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 160.6,
-      "max": 170.2,
-      "why": "Tightened on 2026-11-14: towns in rows draw about a third of the triangles the houses did."
+      "measured": 145.3,
+      "max": 155,
+      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "desktop.counts.geometries": {
       "kind": "count",
