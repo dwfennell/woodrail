@@ -170,11 +170,18 @@ const hold = async (p, key, ms) => {
   check("its pictures move a few times, not for ever (QA)", look.anims.length > 0 && look.anims.every((n) => n !== "infinite" && Number(n) <= 4), JSON.stringify(look.anims));
   check("focus goes into it (a dialog)", look.focused);
   // A toast that comes while it's up waits, and shows once it's closed.
+  // (Each toast noted as it comes on: under load the page's frames, which a `waitForFunction` polls on, came seconds
+  // apart, and the toast had been up and gone between two looks: "after: false" though it showed. QA 2026-12-05.)
+  await p.evaluate(() => {
+    const t = document.querySelector(".toast");
+    window.__toastsShown = [];
+    new MutationObserver(() => t.classList.contains("show") && window.__toastsShown.push(t.textContent)).observe(t, { attributes: true, attributeFilter: ["class"], childList: true, characterData: true, subtree: true });
+  });
   await p.evaluate(() => window.woodrail.hud.toast("A toast while the coach is up"));
-  const during = await p.evaluate(() => document.querySelector(".toast").classList.contains("show"));
+  const during = await p.evaluate(() => document.querySelector(".toast").classList.contains("show") || window.__toastsShown.length > 0);
   await p.keyboard.press("Escape");
-  await p.waitForFunction(() => document.querySelector(".toast").classList.contains("show") && document.querySelector(".toast").textContent === "A toast while the coach is up", null, { timeout: 10000 }).catch(() => {});
-  const after = await p.evaluate(() => document.querySelector(".toast").classList.contains("show") && document.querySelector(".toast").textContent);
+  await p.waitForFunction(() => window.__toastsShown.includes("A toast while the coach is up"), null, { timeout: 10000, polling: 100 }).catch(() => {});
+  const after = await p.evaluate(() => window.__toastsShown.find((m) => m === "A toast while the coach is up") ?? false);
   check("Esc closes it (QA); a toast raised while it was up waited, and shows now", !(await coach(p)) && !during && after === "A toast while the coach is up", `during: ${during}; after: ${after}`);
   // How to play while it's up: the help card only, not both.
   await showControls();
