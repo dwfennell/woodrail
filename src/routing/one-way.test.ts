@@ -4,10 +4,9 @@
  * more than any way round, so it's planned only where no other way leads there (the user's strong preference).
  * The payoff on the routing harness: a routed train on a ring with a siding off it by a wye, which reaches the siding
  * either way round, goes the long way round rather than run the short way against the signal; and it still serves both
- * its stops. And in the economy, on a plain ring: a train at its stop facing round against the signal, whose next stop
- * lies past it, turns round there as at its line's end (`Economy.turnAtLineEnds`: no plan ahead, one behind) and runs
- * round with the signal from then on; before, it ran round against it lap after lap. Seen by the game's own traffic log
- * (src/game/traffic.ts: the joint ends trains have crossed).
+ * its stops. And in the economy, on a plain ring with a train facing round against the signals: no way round them, so
+ * it runs on against them as before (a preference, never a bar: nothing stands for want of a way). Seen by the game's
+ * own traffic log (src/game/traffic.ts: the joint ends trains have crossed).
  */
 import { describe, expect, it } from "vitest";
 import { connectorRef, Layout, type PieceTypeId } from "../track";
@@ -107,15 +106,14 @@ function ovalEconomy(oneWay: boolean) {
 }
 
 describe("one-way signals on a ring, in the economy", { timeout: 120_000 }, () => {
-  it("a train at its stop facing round against it turns round there and runs round with it, serving both stops", () => {
+  it("a train facing round against them, no way round: it runs on against them, serving both stops (no bar)", () => {
     const plain = ovalEconomy(false);
     expect(plain.broke).toEqual([]);
-    // (No signal: on round the way it faces, the joint crossed from the sawmill's side only.)
-    expect(plain.crossed).toBe(plain.against);
     const one = ovalEconomy(true);
     expect(one.broke).toEqual([]);
-    expect(one.crossed).toBe(one.cut);
+    expect(one.crossed).toBe(one.against);
     expect(one.forest).toBeGreaterThanOrEqual(2);
     expect(one.mill).toBeGreaterThanOrEqual(2);
+    expect(one.forest).toBeGreaterThanOrEqual(plain.forest - 1);
   });
 });

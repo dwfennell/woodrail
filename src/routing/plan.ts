@@ -129,9 +129,6 @@ function oneWayCost(layout: Layout, pieceId: number, exit: number, costs: PlanCo
   return againstOneWay(layout, pieceId, exit) ? (costs.oneWay ?? ONE_WAY_COST) : 0;
 }
 
-/** Does a plan costing `cost` run against a one-way signal (no way round it)? */
-export const againstOneWayCost = (cost: number): boolean => cost >= ONE_WAY_PIECES;
-
 /**
  * Piece-count costs, as `distanceTo` counted (the metric before plans): a piece is 1, a turn-back `TURN_COST`, and
  * pushing costs no more. Used by `planWay` until step 6 (`ROUTE_FORWARD=0` still plans by them).
