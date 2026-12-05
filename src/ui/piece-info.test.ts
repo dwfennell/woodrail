@@ -76,8 +76,10 @@ describe("the place card (a tray item ready to place)", () => {
     expect(placeCardInfo({ kind: "piece", type: "depot-mill", label: "Mill" }).facts).toEqual(["Makes flour from grain · every 8 s"]);
   });
 
-  it("says what track is for, and keeps every line short", () => {
+  it("says what track and signals are for, and keeps every line short", () => {
     expect(placeCardInfo({ kind: "piece", type: "switch", label: "Switch" })).toEqual({ ...pieceInfo("switch"), facts: [] });
+    expect(placeCardInfo({ kind: "signal", label: "Signal" }).facts).toEqual(["Best for two-way track and passing loop ends."]);
+    expect(placeCardInfo({ kind: "signal", label: "One way", oneWay: true }).facts).toEqual(["Best for double track and one-way rings."]);
     for (const item of trayItems()) {
       const c = placeCardInfo(item);
       for (const line of [c.detail, ...c.facts]) expect(line.length, `${item.label}: ${line}`).toBeLessThanOrEqual(DETAIL_MAX);

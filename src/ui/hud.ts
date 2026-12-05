@@ -7,7 +7,7 @@ import type { GameMode } from "../game/modes";
 import { note } from "../debug/report";
 import { blockWord } from "./blocks";
 import { costTagSize } from "./cost-tag";
-import { pieceIcon, trainIcon, uiIcon } from "./icons";
+import { pieceIcon, signalIcon, trainIcon, uiIcon } from "./icons";
 import { fullscreenAvailable, HOME_SCREEN_HOW, homeScreenOffered, onFullscreenChange, toggleFullscreen } from "./fullscreen";
 import { roadIcon } from "./road-icons";
 import { isKit } from "../track";
@@ -170,6 +170,8 @@ export interface HudHandlers {
   sendReport(note: string): Promise<void>;
   /** Tray items shown without a picture yet: draw them (a few at a time) and hand each back with `setThumbnail`. */
   needThumbnails(items: TrayItem[]): void;
+  /** Flip the One-way signal tool's facing direction; returns the new flipped state. */
+  flipSignal?(): boolean;
   /** Kit pieces shown in the tray (pictured or not): their models can be built ahead of a drag (see `Interaction.warmKits`). */
   kitsShown?(items: TrayItem[]): void;
 }
@@ -1017,10 +1019,10 @@ export class Hud {
       if (item.kind === "piece" && isKit(item.type)) missing.push(item);
       if (item.kind === "piece") return `<span class="thumb-icon" data-thumb="${key}">${pieceIcon(item.type)}</span>`;
       if (item.kind === "tool") return uiIcon(item.tool);
-      // (A signal mark: its toy colour light, drawn as the pieces are; the old signal piece's icon till then.)
+      // (A signal mark: its toy colour light, drawn on demand; a signal SVG icon till then.)
       if (item.kind === "signal") {
         missing.push(item);
-        return `<span class="thumb-icon" data-thumb="${key}">${pieceIcon("signal")}</span>`;
+        return `<span class="thumb-icon" data-thumb="${key}">${signalIcon(item.oneWay)}</span>`;
       }
       if (item.kind === "road") return roadIcon(item.auto ? "auto" : item.piece);
       if (item.kind === "train") return `<span class="thumb-icon" data-thumb="${key}">${trainIcon(item.cars)}</span>`;
@@ -3224,28 +3226,47 @@ export class Hud {
     if (item.kind === "train" && this.trayMode === "game" && item.gameDetail) lines.push(line("pc-fact", item.gameDetail));
     // Learn more, for an item with an explainer (a signal): a short sheet on how it works. Placing goes on after.
     const more = explainerIdFor(item);
-    if (more) {
-      const b = el("button", "learn-more pc-learn", "Learn more");
-      b.type = "button";
-      b.dataset.explainer = more;
-      b.setAttribute("aria-label", `Learn more about ${EXPLAINER_TITLES[more].toLowerCase()}`);
-      b.addEventListener("pointerdown", (e) => e.stopPropagation());
-      b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        // (Put by while its sheet is open, and back after, over its item, if it's still that item's: placing goes on.
-        // A moment's card has its moment again.)
-        clearTimeout(card.timer);
-        const key = card.key;
-        card.el!.hidden = true;
-        this.showExplainer(more, () => {
-          if (card.key === null || card.key !== key) return;
-          const at = this.tray.querySelector<HTMLElement>(`.tray-item[data-key="${CSS.escape(card.key)}"]`);
-          if (at) this.placeCardAt(at);
-          else this.hidePlaceCard();
-          if (card.timed) card.timer = window.setTimeout(() => this.hidePlaceCard(), Hud.PLACE_CARD_MS);
+    const canFlip = item.kind === "signal" && !!item.oneWay && !!this.handlers.flipSignal;
+    if (more || canFlip) {
+      const actions = el("div", "pc-actions");
+      if (more) {
+        const b = el("button", "learn-more pc-learn", "Learn more");
+        b.type = "button";
+        b.dataset.explainer = more;
+        b.setAttribute("aria-label", `Learn more about ${EXPLAINER_TITLES[more].toLowerCase()}`);
+        b.addEventListener("pointerdown", (e) => e.stopPropagation());
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          // (Put by while its sheet is open, and back after, over its item, if it's still that item's: placing goes on.
+          // A moment's card has its moment again.)
+          clearTimeout(card.timer);
+          const key = card.key;
+          card.el!.hidden = true;
+          this.showExplainer(more, () => {
+            if (card.key === null || card.key !== key) return;
+            const at = this.tray.querySelector<HTMLElement>(`.tray-item[data-key="${CSS.escape(card.key)}"]`);
+            if (at) this.placeCardAt(at);
+            else this.hidePlaceCard();
+            if (card.timed) card.timer = window.setTimeout(() => this.hidePlaceCard(), Hud.PLACE_CARD_MS);
+          });
         });
-      });
-      lines.push(b);
+        actions.append(b);
+      }
+      if (canFlip) {
+        const flip = el("button", "chip text pc-flip", "⇄ Flip direction");
+        flip.type = "button";
+        flip.title = "Flip which way the next one-way signal faces (R)";
+        flip.setAttribute("aria-pressed", "false");
+        flip.addEventListener("pointerdown", (e) => e.stopPropagation());
+        flip.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const flipped = this.handlers.flipSignal?.() ?? false;
+          flip.classList.toggle("on", flipped);
+          flip.setAttribute("aria-pressed", String(flipped));
+        });
+        actions.append(flip);
+      }
+      lines.push(actions);
     }
     card.el.replaceChildren(...lines);
     this.hideLockNote();

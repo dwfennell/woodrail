@@ -46,7 +46,7 @@ export const SIGNAL_ON_PX = 16;
 /** A refused signal looks this far (screen px) for somewhere that takes it, to point at (a piece or so away zoomed out). */
 const SPOT_REACH_PX = 240;
 /** A one-way signal in the hand turns to face a stroke along the track this long on screen (px), mostly along it. */
-export const STROKE_PX = 24;
+export const STROKE_PX = 16;
 /** A preview's arrow is at least this long on screen (px). */
 const ARROW_MIN_PX = 26;
 /** Said when a signal faces each way on a joint already. */
@@ -385,8 +385,8 @@ export class SignalHand {
     const h = jointPose(this.host.game.layout, m.target)?.heading ?? 0;
     const along = dx * Math.cos(h) + dz * Math.sin(h);
     const across = -dx * Math.sin(h) + dz * Math.cos(h);
-    if (Math.abs(along) < 2 * Math.abs(across)) {
-      if (Math.abs(across) > 1) m.acc = 0;
+    if (Math.abs(along) < Math.abs(across)) {
+      if (Math.abs(across) > 8) m.acc = 0;
       return;
     }
     if (Math.sign(along) !== Math.sign(m.acc)) m.acc = 0;
@@ -428,6 +428,11 @@ export class SignalHand {
     g.redraw();
   }
 
+  /** Whether the One-way tool's facing direction is currently flipped. */
+  get oneWayFlipped(): boolean {
+    return this.toolFlip;
+  }
+
   /** R (or the flip chip) with a signal in the hand: a one-way one faces the other way. True if one was turned. */
   flipHeld(m: DragSignalMode | null): boolean {
     if (m) {
@@ -440,6 +445,7 @@ export class SignalHand {
     if (!this.signalReady || !this.signalOneWay) return false;
     this.toolFlip = !this.toolFlip;
     if (this.hoverAt) this.hover(this.hoverAt.x, this.hoverAt.y);
+    else this.host.hud.toast("Direction flipped for next one-way signal", false, 1800);
     return true;
   }
 
@@ -533,7 +539,7 @@ export class SignalHand {
 
   /** The flip chip: the finger was busy while it was held, so it's offered now, on a toast a tap turns it round with. */
   private offerTurn(id: number, text: string): void {
-    this.host.hud.toast(text, false, 3600, () => this.turn(id));
+    this.host.hud.toast(text, false, 5000, () => this.turn(id));
   }
 
   /** Turn lone signal `id` round (to the joint's other end), or say why not. */
@@ -695,7 +701,6 @@ export class SignalHand {
   placeAt(x: number, y: number, aimed?: Aim): void {
     const g = this.host.game;
     const a = aimed ?? this.toolAim(x, y);
-    this.toolFlip = false;
     if (a.turn !== -1) {
       if (a.why) this.host.hud.refuse(a.why);
       else if (this.turn(a.turn)) this.host.hud.toast("Turned round", false, 1600);
@@ -766,7 +771,7 @@ export class SignalHand {
     const j = postAt(layout, at);
     if (!j) return;
     // (The finger nearer this joint than the gap from the last one put down: not yet.)
-    if (Math.hypot(ground.x - j.x, ground.z - j.z) > 40) return;
+    if (Math.hypot(ground.x - j.x, ground.z - j.z) > Math.max(40, SIGNAL_SNAP_PX.touch * this.mmPerPx(ground))) return;
     const last = m.ats.length > 0 ? postAt(layout, m.ats[m.ats.length - 1]) : null;
     if (last && Math.hypot(last.x - j.x, last.z - j.z) < m.gap) return;
     m.ats.push(at);

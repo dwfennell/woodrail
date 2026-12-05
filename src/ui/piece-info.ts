@@ -351,6 +351,12 @@ export function placeCardInfo(item: TrayItem): PlaceCardInfo {
     const recipe = role in RECIPES ? recipeWords(role) : "";
     return { ...info, facts: recipe ? [recipe] : [] };
   }
+  if (item.kind === "signal") {
+    return {
+      ...info,
+      facts: [item.oneWay ? "Best for double track and one-way rings." : "Best for two-way track and passing loop ends."],
+    };
+  }
   const fact = item.kind === "piece" ? PIECE_FACTS[item.type] : undefined;
   return { ...info, facts: fact ? [fact] : [] };
 }

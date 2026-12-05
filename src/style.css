@@ -2430,6 +2430,10 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .learn-more::after { content: "›"; display: inline-block; font-size: 17px; line-height: 1; text-decoration: none; }
 .learn-more:active { background: rgba(90, 163, 90, 0.16); }
 .place-card .learn-more { pointer-events: auto; align-self: flex-start; margin: -8px 0 -10px -8px; }
+.place-card .pc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; pointer-events: auto; margin-top: 2px; }
+.place-card .pc-actions .learn-more { margin: -6px 0 -8px -8px; }
+.place-card .pc-flip { min-height: 44px; padding: 0 10px; font-size: 13px; }
+.lines-learn, .ls-learn { display: flex; margin: 2px auto -6px; }
 .piece-card .card-learn { margin: -6px 0 -4px; }
 /* "On the wiki": the public wiki's page for this industry or research row, in a new tab (wiki-link.ts). */
 .wiki-link::after { content: "↗"; font-size: 13px; }
@@ -2451,7 +2455,8 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .explainer-picture svg { width: 100%; height: auto; display: block; }
 .explainer-heading { margin: 6px 0 0; font-family: var(--display); font-weight: 400; font-size: 18px; letter-spacing: 0.01em; color: var(--wood-ink); }
 .explainer-text { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; color: #5e4128; text-wrap: pretty; }
-.explainer-more { display: flex; justify-content: center; }
+.explainer-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 8px; }
+.explainer-more .learn-more { white-space: nowrap; }
 .explainer-row { justify-content: center; position: sticky; bottom: -14px; margin: 0 -16px -14px; padding: 8px 0 14px; background: var(--wood-panel); box-shadow: 0 -6px 8px -6px rgba(60, 40, 20, 0.16); }
 .explainer-back { min-width: 140px; }
 @media (prefers-reduced-motion: reduce) { .explainer-sheet, .explainer-scrim { animation: none; } }

@@ -569,6 +569,11 @@ export class Interaction {
   get signalToolOn(): boolean {
     return this.signals.signalReady;
   }
+  /** Flip the One-way signal tool's facing direction; returns the new flipped state. */
+  flipSignalTool(): boolean {
+    this.signals.flipHeld(this.mode.kind === "drag-signal" ? this.mode : null);
+    return this.signals.oneWayFlipped;
+  }
   setWaitTint(at: number): void {
     this.signals.setWaitTint(at);
   }

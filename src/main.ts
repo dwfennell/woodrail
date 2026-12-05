@@ -395,6 +395,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   const isTitleArt = (item: TrayItem) => (item.kind === "piece" && item.type === TITLE_ART_PIECE) || (item.kind === "train" && trayKey(item) === `train:${TITLE_ART_TRAIN}`);
   drawThumbnails([...TRACK_ITEMS, ...TRAIN_ITEMS].filter(isTitleArt));
 
+  /** A picture asked for: by the tray, the board, or both; `ready` once its model's fetched and built. */
+  type PictureJob = { item: TrayItem; tray: boolean; board: boolean; ready: boolean; model?: PropModel | null };
+  const pictureJobs = new Map<string, PictureJob>();
+  let pictureFrame = 0;
+  let studio: ThumbnailStudio | null = null;
+  let thumbSaveTimer = 0;
+
   // A tap that opens a card (or a tray shelf) under the finger mustn't also press what opened there.
   installClickShield(canvas);
   // A sideways swipe or wheel never goes Back a page.
@@ -591,6 +598,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         scheduleSave();
       },
       needThumbnails: (items) => wantPictures(items, "tray"),
+      flipSignal: () => interaction.flipSignalTool(),
       kitsShown: (items) => interaction.warmKits(items),
       landTool: (tool) => setLandTool(tool),
       sendReport: async (text) => {
@@ -655,12 +663,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   // fetched as soon as it's asked for (all at once), and those ready are drawn a few a frame (PICTURES_A_FRAME, within
   // PICTURE_BUDGET_MS), the open ticket's first, each read back without waiting for the graphics card and shown when
   // its pixels are in. Nothing runs once none are waiting.
-  /** A picture asked for: by the tray, the board, or both; `ready` once its model's fetched and built. */
-  type PictureJob = { item: TrayItem; tray: boolean; board: boolean; ready: boolean; model?: PropModel | null };
-  const pictureJobs = new Map<string, PictureJob>();
-  let pictureFrame = 0;
-  let studio: ThumbnailStudio | null = null;
-  let thumbSaveTimer = 0;
   /**
    * Save the tray pictures drawn so far, 2 s after the first not yet saved (not put off by more coming: a batch every
    * second or so would put it off till the last, and a visit cut short would keep none).
@@ -691,8 +693,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       }
     }
     for (const item of items) {
-      // A prop, a kit piece (its track and model) or a train; other pieces are drawn at start-up.
-      if (!(item.kind === "prop" || item.kind === "train" || (item.kind === "piece" && kitOf(item.type)))) continue;
+      // A prop, a kit piece (its track and model), a signal or a train; other pieces are drawn at start-up.
+      if (!(item.kind === "prop" || item.kind === "train" || item.kind === "signal" || (item.kind === "piece" && kitOf(item.type)))) continue;
       const key = trayKey(item);
       const url = thumbnails.get(key);
       if (url) {
@@ -2927,7 +2929,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (id === "vans") deliveryVans.sync();
     if (id === "buses") buses.sync();
     if (id === "tunnels") game.setTunnels(true);
-    const makes = unlocksOf(id).filter((t) => !isGift(t)).map((t) => ruleOf(t)!.label);
+    const makes = unlocksOf(id).filter((t) => !isGift(t) && !isFree(t)).map((t) => ruleOf(t)!.label);
     const t = techOf(id)!;
     // Signals bring a second engine (into the toy box): a passing loop with signals lets two trains share the line.
     const gift = learnGift(progress, id);

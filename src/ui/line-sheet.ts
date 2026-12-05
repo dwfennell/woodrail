@@ -128,6 +128,8 @@ export interface SheetHandlers {
   takeOff(engine: number): void;
   addTrain(engine: number): void;
   show(): void;
+  /** Open the Routes "Learn more" explainer sheet. */
+  learnMore?(): void;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] => {
@@ -376,6 +378,14 @@ export class LineSheet {
     }
     for (const n of m.notes) body.append(el("div", "ls-note", n));
     for (const w of m.warnings) body.append(el("div", "ls-note warn", w));
+    if (this.h.learnMore) {
+      const more = el("button", "learn-more ls-learn", "Learn more about routes");
+      more.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.h.learnMore?.();
+      });
+      body.append(more);
+    }
     if (m.added) {
       const added = el("div", "ls-added");
       added.setAttribute("role", "status");

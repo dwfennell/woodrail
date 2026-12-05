@@ -28,6 +28,8 @@ export interface LinesViewHandlers {
   turnRound(id: number): void;
   /** A new line: the sheet with no line yet, made at the first place tapped (no train needed). */
   newLine(): void;
+  /** Open the Routes "Learn more" explainer sheet. */
+  learnMore?(): void;
   close(): void;
 }
 
@@ -134,7 +136,19 @@ export class LinesView {
     if (rows.length === 0) {
       const none = document.createElement("div");
       none.className = "lines-none";
-      none.textContent = "No lines yet. Tap + New line, then the places it should stop at";
+      const msg = document.createElement("div");
+      msg.textContent = "No lines yet. Tap + New line, then the places it should stop at";
+      none.append(msg);
+      if (this.handlers.learnMore) {
+        const more = document.createElement("button");
+        more.className = "learn-more lines-learn";
+        more.textContent = "Learn more about routes";
+        more.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.handlers.learnMore?.();
+        });
+        none.append(more);
+      }
       this.list.append(none);
       return;
     }

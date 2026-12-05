@@ -149,6 +149,28 @@ describe("feature tips: light onboarding for the systems after the core goals", 
     expect(KEEPS_TIP).toMatch(/− and \+/);
   });
 
+  it("Signals: shows after routes is learned and the first route is done, opens Track → Signals, and clears once one is placed", () => {
+    const w = buildStarterWorld();
+    const tips = new TipTracker();
+    // Before give-route is done, no signals tip yet.
+    tips.update(w, learned("routes"));
+    expect(tips.current()).toBeNull();
+    // After give-route is done, signals tip appears and is toasted once.
+    const ready = ctx({ learned: new Set(["routes"]), goalDone: (id) => id === "give-route" });
+    const first = tips.update(w, ready);
+    expect(first.first?.id).toBe("signals");
+    expect(tips.current()?.id).toBe("signals");
+    expect(tips.current()!.guide(w, ready)).toMatchObject({ tab: "track", shelf: "Signals" });
+    // Placing a signal on a joint clears the tip for good.
+    const a = w.layout.addPiece("straight-144", { x: 2000, z: 2000, heading: 0 });
+    const b = appendPiece(w.layout, "straight-144", false, connectorRef(a, 1));
+    expect(b).toBeGreaterThan(0);
+    expect(w.layout.addSignal(connectorRef(a, 1))).toBeGreaterThan(0);
+    tips.update(w, ready);
+    expect(tips.isDone("signals")).toBe(true);
+    expect(tips.current()).toBeNull();
+  });
+
   it("main checks the tips with the goals, not per frame, and says each blueprint's tip on its Learned toast", () => {
     expect(mainSrc).toMatch(/checkStickers\(announce, fresh\.length > 0\);\s*checkTips\(announce\);/);
     expect(mainSrc).toContain("tip: tipText");
