@@ -73,10 +73,10 @@ describe("Lift bridge", () => {
     expect(checkPlacement(land, "kit-lift-bridge", false, P(0, 0), 0)).toEqual({ kind: "clear" });
   });
 
-  it("is researched (tier 3, after Bridges, Harbours and the Foundry that makes its iron), made with iron, a Railway kit", () => {
+  it("is researched (tier 3, after Bridges and Harbours), made with iron, a Railway kit", () => {
     const row = BLUEPRINTS.find((b) => b.id === "lift-bridge")!;
     expect(row).toBeDefined();
-    expect(row.needs).toEqual(["bridges", "harbours", "foundry"]);
+    expect(row.needs).toEqual(["bridges", "harbours"]);
     expect(THING_RULES["piece:kit-lift-bridge"]).toMatchObject({ tech: "lift-bridge", cost: { iron: 2 } });
     expect(GAME_TRACK_KITS.items.map(trayKey)).toContain("piece:kit-lift-bridge");
   });

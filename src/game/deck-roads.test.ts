@@ -5,9 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { Sim, SIM_HZ } from "../sim";
 import { connectorRef, createRouteStep, createWorldConnector, DECK_GLIDE_S, Layout, routeFrom, transformPose, getPieceDef, type PieceTypeId } from "../track";
-import { deckLiesAlong, deckRoadAt, TURNTABLE_CONTROLS } from "./deck-roads";
-import { Progress } from "./progress";
-import { BLUEPRINTS, RENAMED } from "./blueprints";
+import { deckLiesAlong, deckRoadAt } from "./deck-roads";
+import { BLUEPRINTS } from "./blueprints";
 
 function onEnd(layout: Layout, id: number, index: number, type: PieceTypeId): number {
   const c = createWorldConnector();
@@ -36,15 +35,12 @@ function endPoint(layout: Layout, id: number, k: number, inward: number): { x: n
 }
 
 describe("turntable controls (T5)", () => {
-  it("come with the turntable (Turntable controls was a card of its own till the tech tree audit of 2026-12-04)", () => {
-    expect(TURNTABLE_CONTROLS).toBe("turntable");
-    const b = BLUEPRINTS.find((x) => x.id === "turntable")!;
+  it("is a tier-2 Track blueprint after the turntable, a feature (no pieces)", () => {
+    const b = BLUEPRINTS.find((x) => x.id === "turntable-controls")!;
     expect(b.branch).toBe("track");
-    expect(b.feature?.label).toMatch(/Tap a road/);
-    expect(BLUEPRINTS.some((x) => x.id === "turntable-controls")).toBe(false);
-    // An old save's learned Turntable controls comes back as the turntable.
-    expect(RENAMED["turntable-controls"]).toBe("turntable");
-    expect(Progress.fromJSON({ owned: [], learned: ["engine-shed", "turntable-controls"] }).learned.has("turntable")).toBe(true);
+    expect(b.needs).toEqual(["turntable"]);
+    expect(b).toBeDefined();
+    expect(b.feature).toBeTruthy();
   });
 
   it("a tap on the deck by one of its roads means that road; on its hub, none (a tap there steps it, as before)", () => {

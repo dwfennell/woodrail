@@ -235,7 +235,7 @@ describe("railway kits in Game mode", () => {
   it("the new kit blueprints: tiers, what they need, coins from tier 2", () => {
     const at = (id: string) => [techOf(id)!.tier, techOf(id)!.needs, techOf(id)!.research.coins ?? 0];
     expect(at("big-stations")).toEqual([2, ["stations"], 120]);
-    expect(at("fun-track")).toEqual([1, ["bridges"], 0]);
+    expect(at("fun-track")).toEqual([1, ["bridges", "scenery"], 0]);
     expect(at("fuel-stop")).toEqual([2, ["diesel"], 60]);
     expect(at("loading-kits")).toEqual([1, ["cranes1"], 0]);
     // (Tier 3: twice its row's 200, `TIER3_COINS`.)

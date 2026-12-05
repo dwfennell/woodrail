@@ -146,33 +146,32 @@ describe("a school that grows with its town", () => {
   it("certain research is studied only at a College or a University (tech tree 3): locked till you have one, and only such a school takes its goods", () => {
     const { w, t, school, grow } = withSchool();
     const p = Progress.fresh();
-    for (const id of ["farming", "mills", "quarries", "mines", "goods-engine", "tank", "foundry", "routes", "switches", "college", "carpentry"]) p.learned.add(id);
+    for (const id of ["farming", "mills", "quarries", "mines", "goods-engine", "tank", "foundry", "routes", "switches", "college"]) p.learned.add(id);
     p.coins = 1000;
     const sync = () => {
       p.landmarks.clear();
       for (const id of landmarksAt(w, p.learned)) p.landmarks.add(id);
     };
-    // Beside a village: a schoolhouse. The Smithy needs a College, and says what to do. (The Car carrier did, till it
-    // became the Car factory's tier-2 wagon: tech tree audit 2026-12-04.)
+    // Beside a village: a schoolhouse. The Car carrier needs a College, and says what to do.
     grow(4);
     sync();
-    expect(techOf("smithy")!.requires).toContainEqual(SCHOOL_NEED.college);
-    expect(canResearch(p, "smithy")).toBe(false);
+    expect(techOf("car-carrier")!.requires).toContainEqual(SCHOOL_NEED.college);
+    expect(canResearch(p, "car-carrier")).toBe(false);
     expect(schoolHowTo(w, p.learned, "college")).toBe(`grow ${t.name} into a city`);
     // A town: a college (it studies twice as fast), but not yet one in a city.
     grow(12);
     sync();
-    expect(canResearch(p, "smithy")).toBe(false);
+    expect(canResearch(p, "car-carrier")).toBe(false);
     expect(schoolHowTo(w, new Set(), "college")).toBe("learn College");
     // A city: a College in a city. It can be researched, and the school takes its goods.
     grow(26, 6);
     sync();
     expect(schoolLevel(w, school, p.learned)).toBe("college");
-    expect(canResearch(p, "smithy")).toBe(true);
-    p.research.current = "smithy";
+    expect(canResearch(p, "car-carrier")).toBe(true);
+    p.research.current = "car-carrier";
     expect(atSchool(w, school, p)).toBe(true);
     // The Car factory needs a University: a College isn't enough, and that school takes none of its goods.
-    p.learned.add("smithy");
+    p.learned.add("car-carrier");
     p.counts.set("delivered:iron", 20);
     expect(canResearch(p, "car-factory")).toBe(false);
     expect(schoolHowTo(w, p.learned, "university")).toBe("learn University");

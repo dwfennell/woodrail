@@ -5,11 +5,11 @@ import { addTownProps, fitScale, PLACE_MIN_FIT } from "../props/towns";
 import { deserializeWorld, serializeWorld } from "../persist/save";
 import { BLUEPRINTS } from "./blueprints";
 import { landmarksOf, townLandmarks } from "./landmarks";
-import { buyTreat, placeRow, startPlace, stopPlace, visitorBlurb } from "./place-row";
-import { inSeason, MAX_SMILES, MOST_SMILES, PLACES, smileCap, placeOf, planDone, townPlaces, townSmiles, treatPrice, TREATS, visitorFactor } from "./places";
+import { buyTreat, placeRow, startPlace, stopPlace } from "./place-row";
+import { inSeason, MAX_SMILES, PLACES, placeOf, planDone, townPlaces, townSmiles, treatPrice, TREATS, visitorFactor } from "./places";
 import { fareFor, visitorsFor } from "./passengers";
 import { Progress } from "./progress";
-import { growthOf, smilesOf, statusOf, TownLife, type TownLifeHost } from "./town-life";
+import { growthOf, statusOf, TownLife, type TownLifeHost } from "./town-life";
 import { townLevel, townStatus, wantsWith } from "./towns";
 import { buildStarterWorld, type World } from "./world";
 import { deliverByTrain } from "./workshop-testing";
@@ -82,13 +82,12 @@ describe("the places table", () => {
 });
 
 describe("smiles", () => {
-  it("each 😊 cuts a twentieth of every good a level wants, rounded up, never below one, up to six (four, and one each for a hospital and a clock tower)", () => {
+  it("each 😊 cuts a twentieth of every good a level wants, rounded up, never below one, up to four", () => {
     expect(wantsWith(3, 0)).toEqual(townLevel(3).wants);
     expect(wantsWith(3, 2)).toEqual({ planks: 20, flour: 11, stone: 9 });
     expect(wantsWith(3, 4)).toEqual({ planks: 18, flour: 10, stone: 8 });
-    expect(wantsWith(3, 6)).toEqual({ planks: 16, flour: 9, stone: 7 });
-    // (No more past six: `MOST_SMILES`.)
-    expect(wantsWith(3, 9)).toEqual(wantsWith(3, 6));
+    // (No more past four.)
+    expect(wantsWith(3, 9)).toEqual(wantsWith(3, 4));
     expect(wantsWith(0, 4)).toEqual({ planks: 4 });
   });
 
@@ -124,15 +123,6 @@ describe("visitors", () => {
     b.buildings[1].landmark = "museum";
     expect(visitorFactor(b, 3)).toBe(1.5);
     expect(visitorFactor(b, 11)).toBe(2);
-    // …and the tiles say so: one paying no more than a visitor place standing there names it (tech tree audit
-    // 2026-12-04, #6); one that pays more, or one already built, says only what it does.
-    const have = townPlaces(b);
-    expect(visitorBlurb(placeOf("beach")!, have)).toBe(`${placeOf("beach")!.blurb} Only a town's best counts: its Cinema pays as much.`);
-    expect(visitorBlurb(placeOf("theatre")!, have)).toBe(placeOf("theatre")!.blurb);
-    expect(visitorBlurb(placeOf("cinema")!, have)).toBe(placeOf("cinema")!.blurb);
-    expect(visitorBlurb(placeOf("park")!, have)).toBe(placeOf("park")!.blurb);
-    // The research cards say it too.
-    for (const pl of PLACES) if (pl.visitors && pl.tech) expect(BLUEPRINTS.find((x) => x.id === pl.tech)!.blurb, pl.id).toMatch(/Only a town's best visitor place counts\./);
   });
 
   it("a ride within one town is no visitor's (a metro ride across a city pays its plain fare)", () => {
@@ -212,23 +202,12 @@ describe("building a place: the player's path", () => {
     expect(statusOf(w, town.id).level).toBe(5);
   });
 
-  it("smiles stop at four, and a hospital and a clock tower each make room for one more (tech tree audit 2026-12-04)", () => {
+  it("smiles stop at four", () => {
     const { w, life } = game();
     const town = w.landscape.towns[0];
     growTo(w, life, town.id, 3);
-    for (const id of ["park", "fire-station", "police", "sports-field", "swimming"]) expect(life.addPlace(town, placeOf(id)!), id).not.toBeNull();
+    for (const id of ["park", "fire-station", "police", "hospital", "clock-tower"]) expect(life.addPlace(town, placeOf(id)!), id).not.toBeNull();
     expect(townSmiles(town)).toBe(MAX_SMILES);
-    expect(smileCap(town)).toBe(4);
-    // The payoff: past the four, its 😊 counts, and the town needs fewer goods to grow.
-    const four = statusOf(w, town.id).wants;
-    expect(life.addPlace(town, placeOf("hospital")!)).not.toBeNull();
-    expect([smileCap(town), townSmiles(town), smilesOf(w, town.id)]).toEqual([5, 5, 5]);
-    expect(statusOf(w, town.id).wants.planks!).toBeLessThan(four.planks!);
-    expect(life.addPlace(town, placeOf("clock-tower")!)).not.toBeNull();
-    expect([smileCap(town), townSmiles(town)]).toEqual([6, 6]);
-    expect(MOST_SMILES).toBe(6);
-    // The town card's row counts them against its cap.
-    expect(placeRow(w, Progress.fresh(), town, 3)).toMatchObject({ smiles: 6, cap: 6 });
   });
 
   it("refused when it can't be built: not learned, too small, short of coins, research waiting for coins, another under way", () => {

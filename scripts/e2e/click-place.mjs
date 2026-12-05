@@ -280,14 +280,7 @@ suite.add("desktop", async () => {
   await p.mouse.move(free[0], free[1]);
   await p.mouse.down();
   await p.mouse.move(free[0] - 150, free[1] - 40, { steps: 10 });
-  // (A pan, not a fling: held still a moment before letting go, as a player who means the view to stop there does. Let
-  // go at once, it was a fling whenever the release came within the fling window (80 ms, by the events' own times) of
-  // the last move, as a loaded machine has it now and then: the view glided on (470 → 1645 mm and still going, seen),
-  // and its glide under the wheel's zoom was read as the ghost not staying under the mouse, 2026-12-04.)
-  await p.waitForTimeout(250);
   await p.mouse.up();
-  // (And the view holds still before what's read next: the zoom's wait, below, likewise.)
-  await p.evaluate(() => new Promise((r) => { const w = window.woodrail; let last = "", same = 0; const t = () => { const k = [w.controls.target.x, w.controls.target.z, w.camera.position.x, w.camera.position.z].map((v) => v.toFixed(1)).join(); same = k === last ? same + 1 : 0; last = k; if (same > 10) r(); else requestAnimationFrame(t); }; requestAnimationFrame(t); }));
   await frames(p);
   const v1 = await view(p);
   const n3 = await pieces(p);

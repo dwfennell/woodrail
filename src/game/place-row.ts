@@ -3,7 +3,7 @@ import type { Town } from "../landscape";
 import { canResearch, coinsShort } from "./research";
 import { FAIR_COINS, fairTile, withFairSmile, type FairTile } from "./fairs";
 import { MONTH_S } from "./calendar";
-import { BUILDINGS, placeOf, smileCap, visitorsNow, planDone, placesOnMap, SMILE_CUT, TOWN_HALL, townPlaces, townSmiles, treatPrice, TREATS, TREATS_OPEN_LEVEL, treatsOnMap, type Place } from "./places";
+import { BUILDINGS, MAX_SMILES, placeOf, planDone, placesOnMap, SMILE_CUT, TOWN_HALL, townPlaces, townSmiles, treatPrice, TREATS, TREATS_OPEN_LEVEL, treatsOnMap, type Place } from "./places";
 import type { Progress } from "./progress";
 import type { TownLife } from "./town-life";
 import { townLevel } from "./towns";
@@ -48,10 +48,8 @@ export interface PlaceTile {
 }
 
 export interface PlaceRowView {
-  /** The town's smiles (0 to `cap`) and a line about them. */
+  /** The town's smiles (0–`MAX_SMILES`) and a line about them. */
   smiles: number;
-  /** The most smiles it counts (`smileCap`: 4, and one more for a hospital or a clock tower). */
-  cap: number;
   smileLine: string;
   /** No town hall here: the one line and tile to build one (or null when it has one). */
   needsHall: boolean;
@@ -67,10 +65,10 @@ export interface PlaceRowView {
 }
 
 /** "Larkfield needs 10% fewer goods to grow." */
-export function smileLine(town: Town, smiles: number, cap = smileCap(town)): string {
+export function smileLine(town: Town, smiles: number): string {
   if (smiles === 0) return `Parks and places with 😊 help ${town.name} grow.`;
   const cut = Math.round(SMILE_CUT * smiles * 100);
-  return `${smiles} ${smiles === 1 ? "smile" : "smiles"}: ${town.name} needs ${cut}% fewer goods to grow${smiles >= cap ? " (the most)" : ""}.`;
+  return `${smiles} ${smiles === 1 ? "smile" : "smiles"}: ${town.name} needs ${cut}% fewer goods to grow${smiles >= MAX_SMILES ? " (the most)" : ""}.`;
 }
 
 /** The town level's name for a "when it's a city" note. */
@@ -88,28 +86,6 @@ function placeState(world: World, p: Progress, town: Town, level: number, place:
   if (coinsShort(p) > 0) return "saving";
   if (p.coins < place.coins) return "short";
   return "build";
-}
-
-/** What a visitor place pays over a year: its factor month by month, averaged (a theatre's ×2 all year beats a cinema's winter ×2). */
-const visitorTop = (place: Place): number => {
-  if (!place.visitors) return 1;
-  let sum = 0;
-  for (let m = 0; m < 12; m++) sum += visitorsNow(place.visitors, m);
-  return sum / 12;
-};
-
-/**
- * A place's tile line. Visitor places don't add up (`visitorFactor`: a town's best one counts), so one that pays no
- * more than a visitor place already standing says so: build it in another town (tech tree audit 2026-12-04, #6).
- */
-export function visitorBlurb(place: Place, have: ReadonlySet<string>): string {
-  if (!place.visitors || have.has(place.id)) return place.blurb;
-  let best: Place | undefined;
-  for (const id of have) {
-    const other = placeOf(id);
-    if (other?.visitors && visitorTop(other) >= visitorTop(place) && (!best || visitorTop(other) > visitorTop(best))) best = other;
-  }
-  return best ? `${place.blurb} Only a town's best counts: its ${best.name} pays as much.` : place.blurb;
 }
 
 const NOTES: Record<PlaceState, (place: Place) => string> = {
@@ -134,8 +110,7 @@ export function placeRow(world: World, p: Progress, town: Town, level: number): 
   const have = townPlaces(town);
   const onMap = placesOnMap(world.landscape);
   // (With a fair's smile for its year: game/fairs.ts.)
-  const cap = smileCap(town);
-  const smiles = withFairSmile(world, town.id, townSmiles(town), cap);
+  const smiles = withFairSmile(world, town.id, townSmiles(town));
   const planned = world.economy.placePlans.get(town.id);
   const planPlace = planned ? placeOf(planned.id) : undefined;
   const needsHall = !have.has(TOWN_HALL);
@@ -144,7 +119,7 @@ export function placeRow(world: World, p: Progress, town: Town, level: number): 
     if (needsHall && place.id !== TOWN_HALL) continue;
     const state = placeState(world, p, town, level, place, have, onMap);
     if (state === null) continue;
-    tiles.push({ id: place.id, name: place.name, icon: place.icon, blurb: visitorBlurb(place, have), state, coins: place.coins, goods: place.goods, note: NOTES[state](place) });
+    tiles.push({ id: place.id, name: place.name, icon: place.icon, blurb: place.blurb, state, coins: place.coins, goods: place.goods, note: NOTES[state](place) });
   }
   let treats: PlaceTile[] | null = null;
   const price = treatPrice(treatsOnMap(world.landscape));
@@ -157,8 +132,7 @@ export function placeRow(world: World, p: Progress, town: Town, level: number): 
   }
   return {
     smiles,
-    cap,
-    smileLine: smileLine(town, smiles, cap),
+    smileLine: smileLine(town, smiles),
     needsHall,
     plan: planned && planPlace ? { id: planned.id, name: planPlace.name, icon: planPlace.icon, goods: planPlace.goods, got: { ...planned.got }, stuck: planDone(planned) } : null,
     tiles,

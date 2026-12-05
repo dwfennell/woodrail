@@ -7,7 +7,7 @@ import { connectorRef, createSample, getPieceDef, indexOfRef, pathLength, pieceO
  * leading off), that end's road. A deck is a turntable's or a transfer table's (`PieceDef.gated`), not a lift.
  */
 /** The blueprint that brings them. */
-export const TURNTABLE_CONTROLS = "turntable";
+export const TURNTABLE_CONTROLS = "turntable-controls";
 
 export interface DeckRoad {
   /** The deck's piece. */

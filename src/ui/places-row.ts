@@ -1,5 +1,6 @@
 import { CARGO, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { kindsOf, type Bag } from "../economy/goods";
+import { MAX_SMILES } from "../game/places";
 import type { PlaceRowView, PlaceTile } from "../game/place-row";
 import { FAIR_FARE, type FairTile } from "../game/fairs";
 
@@ -66,8 +67,8 @@ export function drawPlaceRows(box: HTMLElement, v: PlaceRowView, on: PlaceAction
   sec.dataset.section = "places";
   const head = el("div", "places-head");
   head.append(el("span", "places-title", "Places"));
-  const smiles = el("span", "places-smiles", "😊".repeat(v.smiles) + "◯".repeat(Math.max(0, v.cap - v.smiles)));
-  smiles.title = `${v.smiles} of ${v.cap} smiles`;
+  const smiles = el("span", "places-smiles", "😊".repeat(v.smiles) + "◯".repeat(MAX_SMILES - v.smiles));
+  smiles.title = `${v.smiles} of ${MAX_SMILES} smiles`;
   head.append(smiles);
   sec.append(head, el("p", "places-sub", v.needsHall ? "Build a town hall to plan this town's places." : v.smileLine));
   // The place under way: its goods coming in, and a way to stop.

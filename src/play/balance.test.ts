@@ -296,11 +296,7 @@ export function towardChains(learned: ReadonlySet<string>, made: ReadonlySet<Car
   for (const id of ids) {
     const t = techOf(id);
     if (!t || learned.has(id)) continue;
-    // (Goods no town needs to grow (`NOT_GROWTH`: food, bricks, paint, glass) don't send it down a chain: only late
-    // cards ask for them (Ice cream's cheese, the Funfair's bread, Glassworks' bricks, the Toy workshop's paint: tech
-    // tree audit 2026-12-04), and a player at minute 110 doesn't build a dairy for a card three hours away. Chased, they
-    // had it research Dairy farm, Creamery, Dye works and Bakery from minute 111 on seeds 5 and 8: 62 coins at 180.)
-    for (const k of Object.keys(t.research.goods) as CargoKind[]) if (!made.has(k) && !NOT_GROWTH.has(k) && !lacking.includes(k)) lacking.push(k);
+    for (const k of Object.keys(t.research.goods) as CargoKind[]) if (!made.has(k) && !lacking.includes(k)) lacking.push(k);
   }
   for (const k of lacking) for (const t of TECHS) if (!learned.has(t.id) && goodsUnlocked(t.id).includes(k)) walk(t.id);
   return out;
@@ -1702,13 +1698,10 @@ describe("research toward a goods chain (towardChains)", () => {
     expect(towardChains(learned, made, (id) => id === "tank")).toEqual(["tank"]);
     expect(towardChains(new Set([...learned, "tank"]), made, (id) => id === "goods-engine")).toEqual(["goods-engine"]);
     expect(towardChains(new Set([...learned, "tank", "goods-engine"]), made, all)).toContain("mines");
-    // Mines learned: its coal is the builder's to open, and Foundry's iron is next. Then the made goods late cards ask
-    // for that towns grow on (tech tree audit 2026-12-04): tools and furniture. Not cheese, bread, bricks or paint.
-    const late = ["smithy", "carpentry"];
-    expect(towardChains(new Set([...learned, "tank", "goods-engine", "mines"]), new Set([...made, "coal", "ore"]), all)).toEqual(["foundry", ...late]);
-    // Every raw good and iron made: only those chains are left to open.
-    expect(towardChains(learned, new Set<CargoKind>(["planks", "grain", "flour", "stone", "coal", "ore", "iron"]), all)).toEqual(late);
-    expect(towardChains(learned, new Set<CargoKind>(["planks", "grain", "flour", "stone", "coal", "ore", "iron", "tools", "furniture"]), all)).toEqual([]);
+    // Mines learned: its coal is the builder's to open, and Foundry's iron is next.
+    expect(towardChains(new Set([...learned, "tank", "goods-engine", "mines"]), new Set([...made, "coal", "ore"]), all)).toEqual(["foundry"]);
+    // Every good made: nothing to open.
+    expect(towardChains(learned, new Set<CargoKind>(["planks", "grain", "flour", "stone", "coal", "ore", "iron"]), all)).toEqual([]);
   });
 });
 
@@ -2531,12 +2524,8 @@ class Playthrough {
         }
       } else this.why = `a mill (${describeGoods(ruleOf("piece:depot-mill")!.cost)} + ${ruleOf("piece:depot-mill")!.coins} coins; have ${P.planks()} planks, ${s.coins} coins)`;
     }
-    // A mill that won't go after the farm yard goes at another line end, or on a branch, near the farm or a town: once
-    // Signals and routes is learned, as a player's would. (Before it, a train run by hand shuttles between two ends, so
-    // a third end's mill cuts it off from the forest: on seeds 4, 9, 16, 17 and 19, Mills' research at 20 coins let
-    // the mill come at minute 35, Routes then waited 22-33 minutes for 4 planks the sawmill never sawed, and the towns
-    // took the flour: a City at 45. Tech tree audit 2026-12-04. On main Routes came 2 minutes after the mill.)
-    if (this.mill === -2 && s.learned.has("mills") && s.learned.has("routes") && P.minute - this.millTry >= 10) {
+    // A mill that won't go after the farm yard goes at another line end, or on a branch, near the farm or a town.
+    if (this.mill === -2 && s.learned.has("mills") && P.minute - this.millTry >= 10) {
       if (P.canMake(new Map([["piece:depot-mill", 1]]))) {
         this.millTry = P.minute;
         const near = [this.farm, ...w.stations.values()].map((id) => w.layout.getPiece(id)).filter((p) => !!p).map((p) => g.cellAtWorld(p!.pose.x, p!.pose.z)).filter((i) => i !== -1);

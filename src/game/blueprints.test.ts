@@ -4,10 +4,6 @@ import { Progress } from "./progress";
 import { ready, seenOf, TECHS, techOf, unlocksOf } from "./tech";
 import { queueOf } from "./research";
 import { ruleOf, THING_RULES } from "./things";
-import { PLACES } from "./places";
-import { BUILD_TECH, YARD_COSTS } from "./yards";
-import { RECIPES } from "../economy/economy";
-import type { YardBuild } from "../economy/boats";
 
 /** The rows once planned and never built, trimmed from the tree (2026-11-09): ideas on the design pages now. */
 const TRIMMED = ["trade", "monorail", "racecourse", "zoo", "ski", "rocket", "launch"];
@@ -63,13 +59,6 @@ describe("the blueprint catalogue", () => {
     seen = seenOf(p);
     expect(seen.get("junctions")).toBe("shown");
     expect(seen.get("dining")).toBe("shown");
-  });
-
-  it("a card that needs no other is a key one, so the board shows it (Study hall and the Scenery kit since the tech tree audit of 2026-12-04); Town hall alone stays hidden", () => {
-    const loose = BLUEPRINTS.filter((b) => b.needs.length === 0 && !b.key).map((b) => b.id);
-    expect(loose).toEqual(["town-hall"]);
-    const seen = seenOf(Progress.fresh());
-    for (const id of ["study-hall", "scenery"]) expect(seen.get(id), id).toBe("shown");
   });
 
   it("Town hall and Park stay hidden till something next to them is learned", () => {
@@ -162,68 +151,15 @@ describe("the blueprint catalogue", () => {
 });
 
 describe("research coins by tier (spec 2026-11-28-late-game-coin-sinks.md, D)", () => {
-  it("tier 3 asks twice its row's coins (10 060 in all as written, 19 880 asked), but a City's first two; tier 1 none", () => {
+  it("tier 3 asks twice its row's coins (10 080 in all before, 19 920 now), but a City's first two; tier 1 none", () => {
     expect(TIER3_COINS).toBe(2);
     for (const b of BLUEPRINTS) if ((b.tier ?? 1) === 1) expect(b.research.coins ?? 0, b.id).toBe(0);
     const total = BLUEPRINTS.filter((b) => b.tier === 3).reduce((n, b) => n + (b.research.coins ?? 0), 0);
     const first = BLUEPRINTS.filter((b) => CITY_FIRST.has(b.id)).reduce((n, b) => n + (b.research.coins ?? 0), 0);
     expect([...CITY_FIRST].map((id) => BLUEPRINTS.find((b) => b.id === id)!.research.coins)).toEqual([80, 160]);
-    // (10 080 before the tech tree audit of 2026-12-04: Car carrier went to tier 2, −160; Smithy 60 → 200, +140.)
-    expect(total).toBe((10_060 - first) * TIER3_COINS + first);
+    expect(total).toBe((10_080 - first) * TIER3_COINS + first);
     // (A row's own price, as written, doubled: Grab cranes.)
     const cranes = BLUEPRINTS.find((b) => b.id === "cranes3")!;
     expect(cranes.research.coins).toBe(cranes.price.coins! * TIER3_COINS);
-  });
-});
-
-/**
- * Tech tree audit 2026-12-04, #1: a card that asks for a good, at its school or for what it builds, can only be met if
- * something makes that good. River barges' tug once took iron, so the card was learned four hours before a foundry
- * could stand; Electricity, the Lift bridge, Shipyards, the Goods engine and the Diesel asked for goods no card among
- * their needs made. Here every good asked for must be made by an industry this card or one of its needs brings.
- */
-describe("no good before its maker (tech tree audit 2026-12-04)", () => {
-  // Who makes what: each industry's blueprint, from its piece (`piece:depot-<role>`) and the role's recipe.
-  const makers = new Map<string, Set<string>>();
-  for (const [thing, rule] of Object.entries(THING_RULES)) {
-    if (!rule) continue;
-    const role = thing.startsWith("piece:depot-") ? thing.slice("piece:depot-".length) : null;
-    const recipe = role ? (RECIPES as Record<string, { takes: readonly string[]; gives: readonly string[] } | undefined>)[role] : undefined;
-    if (!recipe || !rule.tech) continue;
-    // (A store gives what it takes: a warehouse, a harbour. It makes nothing.)
-    for (const g of recipe.gives) if (!recipe.takes.includes(g)) (makers.get(g) ?? makers.set(g, new Set()).get(g)!).add(rule.tech);
-  }
-  // On every starter map from the first minute: the forest and sawmill.
-  const STARTER = new Set(["log", "planks"]);
-  const chain = (id: string, out = new Set<string>([id])): Set<string> => {
-    for (const n of techOf(id)!.needs) if (!out.has(n)) chain(n, out.add(n));
-    return out;
-  };
-  // Stone is cut by Quarries, a key card open at the first City: a card that needs a City (or comes after one that
-  // does) may ask for it. Every tier-3 card needs a school beside a city.
-  const cityAfter = (id: string): boolean => [...chain(id)].some((x) => techOf(x)!.requires.some((n) => (n.kind === "level" && n.level >= 3) || n.kind === "landmark"));
-  const unmet = (id: string, goods: Readonly<Record<string, number>>): string[] => {
-    const have = chain(id);
-    return Object.keys(goods).filter((g) => (goods[g] ?? 0) > 0 && !STARTER.has(g) && !(g === "stone" && cityAfter(id)) && ![...(makers.get(g) ?? [])].some((m) => have.has(m)));
-  };
-
-  it("knows who makes the goods cards ask for", () => {
-    expect([...(makers.get("iron") ?? [])]).toEqual(["foundry"]);
-    expect([...(makers.get("flour") ?? [])]).toEqual(["mills"]);
-    expect([...(makers.get("tools") ?? [])]).toEqual(["smithy"]);
-  });
-
-  it("a card's research asks only for goods made by it or a card it needs", () => {
-    const bad = BLUEPRINTS.flatMap((b) => unmet(b.id, b.research.goods).map((g) => `${b.id}: ${g}`));
-    expect(bad).toEqual([]);
-  });
-
-  it("what a card brings is built only from goods made by it or a card it needs: things, town places and yards' boats", () => {
-    const bad: string[] = [];
-    for (const [thing, rule] of Object.entries(THING_RULES)) if (rule?.tech && techOf(rule.tech)) for (const g of unmet(rule.tech, rule.cost as Record<string, number>)) bad.push(`${thing} (${rule.tech}): ${g}`);
-    for (const place of PLACES) if (place.tech) for (const g of unmet(place.tech, place.goods as Record<string, number>)) bad.push(`place ${place.id} (${place.tech}): ${g}`);
-    const yardTech: Record<YardBuild, string> = { tug: "barges", barge: "barges", ship: BUILD_TECH.ship!.tech, ferry: BUILD_TECH.ferry!.tech };
-    for (const build of Object.keys(YARD_COSTS) as YardBuild[]) for (const g of unmet(yardTech[build], YARD_COSTS[build] as Record<string, number>)) bad.push(`${build} (${yardTech[build]}): ${g}`);
-    expect(bad).toEqual([]);
   });
 });

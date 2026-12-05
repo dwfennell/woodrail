@@ -16,9 +16,8 @@ import { addTo } from "../economy/goods";
 
 /** What each build costs, in goods brought by train. */
 export const YARD_COSTS: Record<YardBuild, Partial<Record<CargoKind, number>>> = {
-  // (A tug comes with its first barge: 16 planks for the tug, 8 for the barge. No iron: barges open in the first hours, long
-  // before a foundry; tech tree audit 2026-12-04.)
-  tug: { planks: 24 },
+  // (A tug comes with its first barge: 12 planks and 4 iron for the tug, 8 planks for the barge.)
+  tug: { planks: 20, iron: 4 },
   barge: { planks: 8 },
   ship: { iron: 30, planks: 20, tools: 6 },
   ferry: { iron: 20, planks: 16, tools: 4 },
