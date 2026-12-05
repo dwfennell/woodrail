@@ -4,7 +4,7 @@ import { Sim, SIM_HZ } from "../sim";
 import { appendPiece, connectorRef, getPieceDef, Layout, pathLength, type PieceTypeId } from "../track";
 import { aheadRuns, legFromCursor, lineLegs, pinnedBlocking, runsLength, stopCursors, viaLegs, type PathRun } from "./route-path";
 import { chain as chainFixture, loopOn } from "../economy/loop-fixtures";
-import { againstOneWay, distanceTo } from "../routing/graph";
+import { againstOneWay, distanceTo, ONE_WAY_COST, ONE_WAY_PIECES } from "../routing/graph";
 import { plan } from "../routing/plan";
 
 /** Lay `types` end to end from a first piece at the origin; their ids. */
@@ -239,7 +239,7 @@ describe("viaLegs (via points, routing spec §3.5)", () => {
   });
 });
 
-describe("one-way signals (the user, 2026-12-05: trains never planned the opposite way against one)", () => {
+describe("one-way signals (the user, 2026-12-05: never the opposite way against one where another way leads there)", () => {
   /** `⊐ A ══ ══ (loop: main road straight, side road round) ══ ══ B ⊏`, as `viaLegs`'s. */
   function twoWays() {
     const layout = new Layout();
@@ -311,30 +311,26 @@ describe("one-way signals (the user, 2026-12-05: trains never planned the opposi
     expectContinuous(layout, toC!);
   });
 
-  it("a train facing against it on a ring, no points to take another way: it can't reach the stop past it", () => {
+  it("a train facing against it on a ring, no points to take another way: its only way runs on against it (a preference, no bar)", () => {
     const { layout, a, gap, c } = oval();
     layout.addSignal(connectorRef(gap, 0));
     const [withIt, against] = stopCursors(layout, c).sort((x, y) => (legFromCursor(layout, x, a)?.length ?? 99) - (legFromCursor(layout, y, a)?.length ?? 99));
     // (Leaving C toward the gap: on into A, with the signal. Leaving C the other way: round the ring into A from its
-    // far end, but never on out of A into the gap, against it.)
+    // far end, and on out of A into the gap, against it: no other way there.)
     expect(piecesOf(legFromCursor(layout, withIt, a)!)).toEqual([c, gap, a]);
-    expect(legFromCursor(layout, against, gap)).toBeNull();
-    expect(legFromCursor(layout, against, a)).not.toBeNull();
+    expect(piecesOf(legFromCursor(layout, against, gap)!).slice(-2)).toEqual([a, gap]);
   });
 
-  it("a line with a one-way signal: the stop back against it has no way (can't reach), never a way run against it", () => {
+  it("a line with a one-way signal: the stop back past it is still reached, against it, at its cost (no other way)", () => {
     const layout = new Layout();
     const [a, s1, s2, b] = chain(layout, ["depot-farm", "straight-216", "straight-216", "depot-mill"]);
-    expect(lineLegs(layout, [a, b]).every((leg) => leg !== null)).toBe(true);
     // (Guarding trains from s1 into s2: A to B is with it, B back to A against it.)
     layout.addSignal(connectorRef(s1, 1));
     const [there, back] = lineLegs(layout, [a, b]);
-    expect(there).not.toBeNull();
     expect(piecesOf(there!)).toContain(s2);
-    expect(back).toBeNull();
-    // (Planned from B's middle either way: none.)
-    for (const cur of stopCursors(layout, b)) expect(legFromCursor(layout, cur, a)).toBeNull();
-    expect(distanceTo(layout, { pieceId: s2, entry: 1 }, a)).toBe(-1);
-    expect(plan(layout, { pieceId: b, entry: 0, lead: true }, a)).toBeNull();
+    expect(piecesOf(back!)).toEqual([b, s2, s1, a]);
+    expect(distanceTo(layout, { pieceId: s2, entry: 1 }, a)).toBeGreaterThanOrEqual(ONE_WAY_PIECES);
+    expect(plan(layout, { pieceId: b, entry: 0, lead: true }, a)!.cost).toBeGreaterThanOrEqual(ONE_WAY_COST);
+    expect(plan(layout, { pieceId: a, entry: 0, lead: true }, b)!.cost).toBeLessThan(ONE_WAY_COST);
   });
 });

@@ -51,9 +51,11 @@ export function next(layout: Layout, pieceId: number, exit: number): { pieceId: 
 
 /**
  * Does leaving `pieceId` by connector `exit` run against a one-way signal (the tray's One way: a signal mark alone on
- * its joint, guarding trains coming the other way)? Planning never does (the user, 2026-12-05: "I would rather trains
- * never went the opposite way against a one-way switch"): a way that would is no way. A set (a mark each way) guards
- * both ways and is no bar. No allocation; nothing looked up on a map with no signals.
+ * its joint, guarding trains coming the other way)? Planning does so only where no other way leads there (the user,
+ * 2026-12-05: "I would rather trains never went the opposite way against a one-way switch", and a strong preference
+ * over a bar: a lone signal on a single line, which trains must come back past, still lets them): such a crossing costs
+ * `ONE_WAY_COST` (mm) in a plan, `ONE_WAY_PIECES` in a piece count. A set (a mark each way) guards both ways and costs
+ * nothing. No allocation; nothing looked up on a map with no signals.
  */
 export function againstOneWay(layout: Layout, pieceId: number, exit: number): boolean {
   if (exit < 0 || layout.signalCount === 0) return false;
@@ -62,6 +64,11 @@ export function againstOneWay(layout: Layout, pieceId: number, exit: number): bo
   const other = layout.joinedConnector(here);
   return other !== -1 && layout.signalAt(other) !== undefined;
 }
+
+/** What running against a one-way signal adds to a plan (mm): more than any way round on any map (10 km). */
+export const ONE_WAY_COST = 10_000_000;
+/** The same in a piece count (`PIECE_COSTS`, `wayToward`): more than any search goes through. */
+export const ONE_WAY_PIECES = 100_000;
 
 /** What turning back at the end of a line costs a way to a stop, in pieces: a way straight on is better. */
 export const TURN_COST = 12;
@@ -77,6 +84,14 @@ export function distanceTo(
   target: number,
   pinned: PinnedTest = (id) => layout.isPinned(id),
 ): number {
+  // (Not against a one-way signal if any way leads there; else against it, at `ONE_WAY_PIECES`.)
+  const d = depthTo(layout, start, target, pinned, true);
+  if (d !== -1 || layout.signalCount === 0) return d;
+  const against = depthTo(layout, start, target, pinned, false);
+  return against === -1 ? -1 : against + ONE_WAY_PIECES;
+}
+
+function depthTo(layout: Layout, start: { pieceId: number; entry: number }, target: number, pinned: PinnedTest, oneWay: boolean): number {
   const seen = new Set<number>([start.pieceId * MAX_CONNECTORS + start.entry]);
   // Ways by length: turning back puts a way further down the list.
   const byDepth: { pieceId: number; entry: number }[][] = [[start]];
@@ -93,12 +108,12 @@ export function distanceTo(
       for (const w of waysFrom(layout, at.pieceId, at.entry, pinned)) {
         const n = next(layout, at.pieceId, w.exit);
         if (n) {
-          if (!againstOneWay(layout, at.pieceId, w.exit)) push(n, depth + 1);
+          if (!oneWay || !againstOneWay(layout, at.pieceId, w.exit)) push(n, depth + 1);
         }
         // The end of the line: the train comes back the way it came, through this piece and out where it came in.
         else {
           const back = next(layout, at.pieceId, at.entry);
-          if (back && !againstOneWay(layout, at.pieceId, at.entry)) push(back, depth + TURN_COST);
+          if (back && !(oneWay && againstOneWay(layout, at.pieceId, at.entry))) push(back, depth + TURN_COST);
         }
       }
     }
@@ -120,8 +135,9 @@ export function wayToward(
   let best = -1;
   let bestD = Infinity;
   for (const w of ways) {
-    const after = againstOneWay(layout, pieceId, w.exit) ? null : next(layout, pieceId, w.exit);
-    const d = after ? (after.pieceId === target ? 0 : dist(after)) : -1;
+    const after = next(layout, pieceId, w.exit);
+    let d = after ? (after.pieceId === target ? 0 : dist(after)) : -1;
+    if (d >= 0 && againstOneWay(layout, pieceId, w.exit)) d += ONE_WAY_PIECES;
     if (d >= 0 && d < bestD) {
       bestD = d;
       best = w.option;

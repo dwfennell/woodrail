@@ -27,16 +27,21 @@ export function legFromCursor(layout: Layout, front: Cursor, targetPiece: number
 }
 
 /**
- * The way from the middle of stop piece `from` to the middle of `to`, leaving by whichever end of `from` is shorter.
+ * The way from the middle of stop piece `from` to the middle of `to`, leaving by whichever end of `from` is shorter (and
+ * not against a one-way signal, where only one end's way runs against one).
  * Empty when they're the same piece. Only where the way into `from` isn't known (`lineLegs` chains the rest).
  */
 function legBetween(layout: Layout, from: number, to: number, keep?: KeepTest): Leg {
   if (from === to) return layout.getPiece(from) ? [] : null;
   if (!layout.getPiece(from) || !layout.getPiece(to)) return null;
   const mid = lengthOf(layout, from, 0) / 2;
-  const a = walkTo(layout, { pieceId: from, pathIndex: 0, reversed: false, s: mid }, to, undefined, keep);
-  const b = walkTo(layout, { pieceId: from, pathIndex: 0, reversed: true, s: mid }, to, undefined, keep);
+  const oa = { against: false };
+  const ob = { against: false };
+  const a = walkTo(layout, { pieceId: from, pathIndex: 0, reversed: false, s: mid }, to, undefined, keep, oa);
+  const b = walkTo(layout, { pieceId: from, pathIndex: 0, reversed: true, s: mid }, to, undefined, keep, ob);
   if (!a || !b) return a ?? b;
+  // (Not against a one-way signal where the other end's way isn't: the user's strong preference, 2026-12-05.)
+  if (oa.against !== ob.against) return oa.against ? b : a;
   return runsLength(b) < runsLength(a) ? b : a;
 }
 

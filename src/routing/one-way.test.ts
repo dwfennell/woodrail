@@ -1,6 +1,7 @@
 /**
  * One-way signals in planning (the user, 2026-12-05: "on route planning, I would rather trains never went the opposite
- * way against a one-way switch"): a lone signal mark (the tray's One way) is a hard rule for every plan, `againstOneWay`.
+ * way against a one-way switch"): running against a lone signal mark (the tray's One way, `againstOneWay`) costs a plan
+ * more than any way round, so it's planned only where no other way leads there (the user's strong preference).
  * The payoff on the routing harness: a routed train on a ring with a siding off it by a wye, which reaches the siding
  * either way round, goes the long way round rather than run the short way against the signal; and it still serves both
  * its stops. And in the economy, on a plain ring: a train at its stop facing round against the signal, whose next stop
@@ -45,7 +46,7 @@ function ring(oneWay: boolean) {
   return { report, crossed: traffic.wayAt(outOfA, intoA), outOfA, intoA };
 }
 
-describe("one-way signals: a routed train never planned against one", { timeout: 120_000 }, () => {
+describe("one-way signals: a routed train goes round rather than against one", { timeout: 120_000 }, () => {
   it("without it the train runs the short way from the siding into A; with it, only the long way round, still serving both stops", () => {
     const plain = ring(false);
     INVARIANTS.forEach((k) => expect(plain.report.broke[k].first, k).toEqual([]));

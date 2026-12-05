@@ -11,7 +11,8 @@
 // Groups (`-- --list`): `pairs` is all of the above and the parts below (4-8); `one-way` (a phone, by touch) and
 // `one-way-mouse` (a 1440×900 page) the One way, the Signals shelf's second tile: a signal alone, facing the way it's
 // dragged or drawn along the track, placed where its preview stood; its card's Both ways and a pair's One way only; and
-// its payoff, a train following another on the stretch it guards.
+// its payoff, a train following another on the stretch it guards. `one-way-route` (a 1440×900 page): One way dragged
+// onto a passing loop's main road; its payoff, the line's train coming back by the side road, never against it.
 //
 // Usage: npm run e2e:signals [-- <out dir>]   (default out: e2e-out/signals)
 import { existsSync, mkdirSync } from "node:fs";
@@ -1430,6 +1431,112 @@ suite.add(
   { about: "One way by mouse on a 1440×900 page: dragged from the tray, placed where shown; the tool's run along the line, each signal facing the way it was drawn" },
 );
 
+
+/**
+ * Setup for `one-way-route` (harness shortcuts: laid on the flat table past the land's edge; depots, the train and its
+ * line made by the economy's own functions, as a player's taps would): ⊐ forest ══ (a passing loop: main road straight,
+ * side road round) ══ ══ sawmill ⊏, one train on the line. `__owReset()` puts the train back; `__owRun(secs)` ticks the
+ * game's own sim and economy, counting stops at each end, the main road run each way, and the side road.
+ */
+const layOwLine = () => p.evaluate(async () => {
+  const w = window.woodrail;
+  const { chain, loopOn } = await import("/src/economy/loop-fixtures.ts");
+  const { appendPiece, connectorRef } = await import("/src/track/index.ts");
+  const { editLine } = await import("/src/game/lines.ts");
+  const { jointPose } = await import("/src/game/signal-place.ts");
+  for (const m of [...w.layout.signals()]) w.layout.removeSignal(m.id);
+  const b = w.director.bounds;
+  const S = "straight-216";
+  const a = w.layout.addPiece("depot-forest", { x: b.x0 + 260, z: b.z1 - 260, heading: 0 });
+  appendPiece(w.layout, "buffer-turnback", false, connectorRef(a, 0));
+  const [w1] = chain(w.layout, [S], connectorRef(a, 1));
+  const loop = loopOn(w.layout, connectorRef(w1, 1), [S, S], [S]);
+  const [, , mill] = chain(w.layout, [S, S, "depot-sawmill"], connectorRef(loop.s2, 0));
+  appendPiece(w.layout, "buffer-turnback", false, connectorRef(mill, 1));
+  const forest = w.economy.addDepot("forest", a).id;
+  const sawmill = w.economy.addDepot("sawmill", mill).id;
+  const [m0, m1] = loop.main;
+  window.__owReset = () => {
+    if (window.__owEngine !== undefined) {
+      const t = w.sim.findCar(window.__owEngine)?.train;
+      if (t) w.sim.removeTrain(t.id);
+      w.economy.prune();
+    }
+    const r = w.sim.addTrain(["engine", "timber", "timber"], { pieceId: w1, pathIndex: 0, reversed: false, s: 60 });
+    const e = w.sim.getTrain(r.trainId).cars[0].id;
+    w.sim.setLever(e, 1);
+    editLine(w.economy, e, (st) => st.push({ depotId: forest, action: "auto" }, { depotId: sawmill, action: "auto" }));
+    w.economy.routeOf(e).next = 1;
+    window.__owEngine = e;
+    w.invalidate();
+  };
+  window.__owRun = (secs) => {
+    const e = window.__owEngine;
+    const out = { forest: 0, sawmill: 0, withIt: 0, against: 0, side: 0 };
+    let was = -1;
+    let at = false;
+    for (let i = 0; i < secs * 120; i++) {
+      w.sim.tick();
+      w.economy.tick();
+      const t = w.sim.findCar(e)?.train;
+      const r = w.economy.routeOf(e);
+      if (!t || !r) continue;
+      if (r.at && !at) out[r.stops[r.next % r.stops.length].depotId === forest ? "forest" : "sawmill"]++;
+      at = !!r.at;
+      const now = t.bogies[0].pieceId;
+      if (now !== was) {
+        if (was === m0 && now === m1) out.withIt++;
+        if (was === m1 && now === m0) out.against++;
+        if (loop.side.includes(now)) out.side++;
+        was = now;
+      }
+    }
+    w.invalidate();
+    return out;
+  };
+  window.__owReset();
+  const at = connectorRef(m0, 1);
+  return { at, joint: jointPose(w.layout, at) };
+});
+
+suite.add(
+  "one-way-route",
+  async () => {
+    const setup = await freshGame(false);
+    check("one-way route: setup, a line from the station to the forest", !setup.error, JSON.stringify(setup));
+    if (setup.error) return;
+    const { at, joint } = await layOwLine();
+    // Without a signal: both ways by the passing loop's main road (the shorter).
+    const plain = await p.evaluate(() => window.__owRun(240));
+    check("one-way route: without a signal, the train runs the loop's main road both ways", plain.withIt >= 2 && plain.against >= 2 && plain.side === 0, JSON.stringify(plain));
+    // The player drags One way onto the main road, the way trains go to the sawmill.
+    await glideTo(alongBack(joint), 900);
+    await settle();
+    check("one-way route: the Signals shelf is on the tray", await openSignalsShelf(true));
+    const from = await tileAt("signal:one-way");
+    check("one-way route: One way on it", !!from);
+    if (!from) return;
+    const [bx, by] = await screenOf(backOf(joint, 120));
+    const [nx, ny] = await screenOf(backOf(joint, 30));
+    await p.mouse.move(...from);
+    await p.mouse.down();
+    for (let k = 1; k <= 12; k++) await p.mouse.move(from[0] + ((bx - from[0]) * k) / 12, from[1] + ((by - from[1]) * k) / 12);
+    for (let k = 1; k <= 10; k++) await p.mouse.move(bx + ((nx - bx) * k) / 10, by + ((ny - by) * k) / 10);
+    await frames();
+    await p.mouse.up();
+    await settle();
+    const j = await onJoint(at);
+    check("one-way route: one signal on the main road, facing toward the sawmill", j.here !== -1 && j.other === -1, JSON.stringify(j));
+    await shot("owr-1-placed");
+    // The payoff: the train goes to the sawmill by the main road, with the signal, and comes back by the side road,
+    // never against it; it still serves both ends.
+    await p.evaluate(() => window.__owReset());
+    const one = await p.evaluate(() => window.__owRun(240));
+    check("one-way route: payoff, back by the side road, never against the one-way signal", one.against === 0 && one.withIt >= 2 && one.side >= 2, JSON.stringify(one));
+    check("one-way route: …and it still serves both ends", one.forest >= 2 && one.sawmill >= 2 && one.forest >= plain.forest - 1, JSON.stringify({ one, plain }));
+  },
+  { about: "One way on a passing loop's main road, dragged on by mouse: the line's train comes back by the side road, never against it, serving both ends" },
+);
 
 /** The Signal tool's preview (a ghost where a tap or click would put a signal): shown, its first post's joint end, posts. */
 const previewNow = () =>

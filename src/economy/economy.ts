@@ -21,7 +21,7 @@ import { BLOCK_RULE } from "../routing/stretch";
 import { aimOf, lapAims, passVias, ranOnto, resetVias, skipVias, viaDone } from "../routing/via";
 import { RoadVehicles } from "../roads/vehicles";
 import { driveOf, trainLength } from "../sim/train-cars";
-import { plan, ROUTE_COSTS } from "../routing/plan";
+import { againstOneWayCost, plan, ROUTE_COSTS } from "../routing/plan";
 import { stubRule } from "../routing/stubs";
 import { addTo } from "./goods";
 import { hasYardCrane, yardMachinesOn, type YardBoosts, type YardIn } from "./yard-machines";
@@ -4600,10 +4600,14 @@ export class Economy {
         }
         const d = this.liveDepot(r.stops[j].depotId);
         if (!d || r.stops[j].depotId === stop.depotId) continue;
+        // (A way on that runs against a one-way signal, where turned round one doesn't: it turns, as at its line's end
+        // (the user, 2026-12-05: trains never against a one-way signal where another way leads there).)
         const ahead = this.frontOn(t, net);
-        if (ahead && (ahead.pieceId === d.pieceId || plan(this.layout, ahead, d.pieceId, ROUTE_COSTS))) continue;
+        const on = ahead && ahead.pieceId !== d.pieceId ? plan(this.layout, ahead, d.pieceId, ROUTE_COSTS) : null;
+        if (ahead && (ahead.pieceId === d.pieceId || (on && !againstOneWayCost(on.cost)))) continue;
         const behind = this.frontOn(t, -net);
-        if (!behind || (behind.pieceId !== d.pieceId && !plan(this.layout, behind, d.pieceId, ROUTE_COSTS))) continue;
+        const back = behind && behind.pieceId !== d.pieceId ? plan(this.layout, behind, d.pieceId, ROUTE_COSTS) : null;
+        if (!behind || (behind.pieceId !== d.pieceId && (!back || (on && againstOneWayCost(back.cost))))) continue;
         this.turnLooked.set(engine, `${key}:turn`);
       } else if (was !== `${key}:turn`) continue;
       // (Standing, its work here done: it turns back, as at a buffer, and its card says the line ends here.)

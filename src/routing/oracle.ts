@@ -26,7 +26,7 @@
  */
 import { connectorRef, getPieceDef, type Layout } from "../track";
 import { blocksOf } from "../game/signal-place";
-import { againstOneWay, next, waysFrom } from "./graph";
+import { next, waysFrom } from "./graph";
 import { pathLength } from "../track/path";
 import { driveOf, trainLength } from "../sim/train-cars";
 import type { Train } from "../sim";
@@ -289,8 +289,6 @@ export function createOracle(layout: Layout, start: OTrain[], ends: "any" | "own
         if (f.ex < 0) continue;
         const nx = next(layout, f.p, f.ex);
         if (!nx || isBuffer(layout, nx.pieceId)) continue;
-        // (A routed train is never planned against a one-way signal (`againstOneWay`); a hand-run one runs as driven.)
-        if (start[k].stops && againstOneWay(layout, f.p, f.ex)) continue;
         if (signals && layout.signalAt(connectorRef(f.p, f.ex)) && [...blockAhead(connectorRef(f.p, f.ex))].some((p) => ts.some((o, j) => j !== k && o.e.some((x) => x.p === p)))) continue;
         // (A hand-run train takes points as they're set: no one throws them for it. A routed one, any way.)
         for (const w of waysFrom(layout, nx.pieceId, nx.entry, () => !start[k].stops && !handFree)) {
