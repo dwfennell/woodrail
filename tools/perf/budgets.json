@@ -71,7 +71,7 @@
     },
     "fresh.frame.triangles": {
       "kind": "count",
-      "max": 1440000
+      "max": 1215000
     },
     "fresh.frame.programs": {
       "kind": "count",
@@ -135,7 +135,7 @@
     },
     "sandbox.frame.triangles": {
       "kind": "count",
-      "max": 1650000
+      "max": 1353000
     },
     "sandbox.frame.programs": {
       "kind": "count",
@@ -171,7 +171,7 @@
     },
     "features.frame.triangles": {
       "kind": "count",
-      "max": 2260000
+      "max": 1668000
     },
     "features.spots.tunnel.frame.drawCalls": {
       "kind": "count",
@@ -179,7 +179,7 @@
     },
     "features.spots.tunnel.frame.triangles": {
       "kind": "count",
-      "max": 1380000
+      "max": 1267000
     },
     "features.spots.tunnel.paused.framesDrawn": {
       "kind": "frames",
@@ -199,7 +199,7 @@
     },
     "features.spots.post.frame.triangles": {
       "kind": "count",
-      "max": 1180000
+      "max": 1046000
     },
     "features.spots.post.paused.framesDrawn": {
       "kind": "frames",
@@ -219,7 +219,7 @@
     },
     "features.spots.metro.frame.triangles": {
       "kind": "count",
-      "max": 2380000
+      "max": 1976000
     },
     "features.spots.metro.paused.framesDrawn": {
       "kind": "frames",
@@ -239,7 +239,7 @@
     },
     "features.spots.gantry.frame.triangles": {
       "kind": "count",
-      "max": 1370000
+      "max": 1187000
     },
     "features.spots.gantry.paused.framesDrawn": {
       "kind": "frames",
@@ -279,7 +279,7 @@
     },
     "features.spots.pumps.frame.triangles": {
       "kind": "count",
-      "max": 1350000
+      "max": 1185000
     },
     "features.spots.pumps.paused.framesDrawn": {
       "kind": "frames",
@@ -299,7 +299,7 @@
     },
     "features.spots.telegraph.frame.triangles": {
       "kind": "count",
-      "max": 1270000
+      "max": 1134000
     },
     "features.spots.telegraph.paused.framesDrawn": {
       "kind": "frames",
@@ -319,7 +319,7 @@
     },
     "features.spots.chains.frame.triangles": {
       "kind": "count",
-      "max": 1370000
+      "max": 1221000
     },
     "features.spots.chains.paused.framesDrawn": {
       "kind": "frames",
@@ -339,7 +339,7 @@
     },
     "features.spots.underpass.frame.triangles": {
       "kind": "count",
-      "max": 1120000
+      "max": 1050000
     },
     "features.spots.underpass.paused.framesDrawn": {
       "kind": "frames",
@@ -359,7 +359,7 @@
     },
     "features.spots.civic.frame.triangles": {
       "kind": "count",
-      "max": 1550000
+      "max": 1299000
     },
     "features.spots.civic.paused.framesDrawn": {
       "kind": "frames",

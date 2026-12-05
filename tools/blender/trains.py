@@ -66,26 +66,26 @@ def running_gear(L, inset, mid=False):
     depth = W / 2 - inner + 2
     for x in axles:
         for s in (-1, 1):
-            cut(chassis, cutter_cylinder(WHEEL_R + 1.5, depth, (x, s * (inner + depth / 2), AXLE_Z), "Y", 24))
+            cut(chassis, cutter_cylinder(WHEEL_R + 1.5, depth, (x, s * (inner + depth / 2), AXLE_Z), "Y", 18))
     r, hw = WHEEL_R, WHEEL_W / 2
     profile = [(0.0, -hw + 0.6), (r - 2.4, -hw + 0.6), (r - 1.2, -hw), (r - 0.4, -hw + 0.3), (r, -hw + 1.0), (r, hw - 1.0), (r - 0.4, hw - 0.3), (r - 1.2, hw), (r - 2.4, hw - 0.6), (0.0, hw - 0.6)]
     i = 0
     for x in (ax, -ax, 0) if mid else (ax, -ax):
         for y in (GROOVE_SPACING / 2, -GROOVE_SPACING / 2):
-            moving(lathe(paint(WHEEL), profile, (x, y, AXLE_Z), "Y", 28, f"wheel_{i}"))
+            moving(lathe(paint(WHEEL), profile, (x, y, AXLE_Z), "Y", 20, f"wheel_{i}"))
             s = 1 if y > 0 else -1
             hub = [(1.9, 0), (1.9, 1.0), (1.3, 1.9), (0.0, 2.2)]
             if s < 0:
                 hub = [(rr, -h) for rr, h in reversed(hub)]
-            lathe("nickel", hub, (x, y + s * (hw - 0.6), AXLE_Z), "Y", 14)
+            lathe("nickel", hub, (x, y + s * (hw - 0.6), AXLE_Z), "Y", 10)
             i += 1
     for s in (-1, 1):
-        box("wood", (8, 6, 4), (s * (L / 2 - 6), 0, DECK), r=0.8)
+        box("wood", (8, 6, 4), (s * (L / 2 - 6), 0, DECK), r=0.8, seg=1)
         # Neck set into the beam, rolled rim, flat contact face halfway across the 2 mm coupling gap.
         magnet = [(2.2, -4.5), (2.2, -2.7), (4.4, -2.7), (5, -2.1), (5, 0.25), (4.5, 1)]
         if s < 0:
             magnet = [(rr, -h) for rr, h in reversed(magnet)]
-        lathe("nickel", magnet, (s * L / 2, 0, DECK), "X", 28)
+        lathe("nickel", magnet, (s * L / 2, 0, DECK), "X", 18)
 
 
 def window_frame(color, x, y, z, w, h):
