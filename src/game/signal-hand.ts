@@ -46,7 +46,7 @@ export const SIGNAL_ON_PX = 16;
 /** A refused signal looks this far (screen px) for somewhere that takes it, to point at (a piece or so away zoomed out). */
 const SPOT_REACH_PX = 240;
 /** A one-way signal in the hand turns to face a stroke along the track this long on screen (px), mostly along it. */
-export const STROKE_PX = 16;
+export const STROKE_PX = 24;
 /** A preview's arrow is at least this long on screen (px). */
 const ARROW_MIN_PX = 26;
 /** Said when a signal faces each way on a joint already. */
@@ -385,8 +385,11 @@ export class SignalHand {
     const h = jointPose(this.host.game.layout, m.target)?.heading ?? 0;
     const along = dx * Math.cos(h) + dz * Math.sin(h);
     const across = -dx * Math.sin(h) + dz * Math.cos(h);
-    if (Math.abs(along) < Math.abs(across)) {
-      if (Math.abs(across) > 8) m.acc = 0;
+    // (Twice as much along as across, and 24 px: looser (16 px, more along than across) a drag coming in from the tray
+    // at a slant turned the signal the way the finger happened to go, and 19% of one-ways dragged on the user's map
+    // faced against its trains, against 6%: signal-probe, 2026-12-05.)
+    if (Math.abs(along) < 2 * Math.abs(across)) {
+      if (Math.abs(across) > 1) m.acc = 0;
       return;
     }
     if (Math.sign(along) !== Math.sign(m.acc)) m.acc = 0;
