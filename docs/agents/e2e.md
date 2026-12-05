@@ -49,6 +49,10 @@ piece only from the view map-taps left, so it now zooms in itself.)
 `game-engine`, `touch-tray`, `routes`, `plan-keys` (the line sheet's keys while planning, and where a via point goes). Each opens its own pages; one that throws fails `<group>: ran to the end` and the
 rest still run (before, one throw ended the run with no last line).
 
+**sky** (`tools/e2e/sky.mjs`, about 50 min on a loaded 4-core box): a group for each map, each on a page of its own:
+`no-summit` (a new Sandbox, wide), `older-map`, `summit-for-sale` (wide), `summit-found`, `user` (phone). Split so CI can
+shard it under ci.mjs's 40 min kill (2026-12-05).
+
 **sites** (`tools/e2e/map-sites.mjs`, about 37 min): `ruins` (steps 1–12 on one page), then `sandbox` (13),
 `phone-side` (14), `map-view` (15), `map-side` (16), `big-map` (17), each on fresh pages, closed after it.
 

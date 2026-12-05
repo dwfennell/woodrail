@@ -17,18 +17,18 @@
 // loads), an older Game map (two-platform-conveyor, its summit planned on load), with it planned on the land for sale
 // (the view's room widened to it: research-empty-2), found on the land (summit-halt-not-a-stop), and the user's own.
 //
-// Usage: npm run e2e:sky [-- <out dir>]   (default out: e2e-out/sky; E2E_ONLY=<case,…> for some of them)
+// Usage: npm run e2e:sky [-- <out dir>]   (default out: e2e-out/sky). Each map a group: -- --list, E2E_ONLY=<map,…>.
 // Starts its own dev server (on 5491, or the next free port).
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
+import { groups } from "../../scripts/e2e/lib/groups.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OUT = process.argv[2] ?? "e2e-out/sky";
 const SHOTS = process.env.SHOTS ? `${ROOT}/docs/agents/shots` : OUT;
 mkdirSync(OUT, { recursive: true });
-const ONLY = process.env.E2E_ONLY?.split(",");
 const CASES = [
   // (Every Game map has its summit: an older save's is planned as it loads. Sandbox has none: a new one, no trains.)
   { name: "no-summit", sandbox: true, size: "wide" },
@@ -36,7 +36,7 @@ const CASES = [
   { name: "summit-for-sale", map: "2026-11-30-research-empty-2.txt", size: "wide" },
   { name: "summit-found", map: "2026-11-30-summit-halt-not-a-stop.txt", size: "phone" },
   { name: "user", map: "2026-12-01-sky-shapes-zoomed-out.txt", size: "phone" },
-].filter((c) => !ONLY || ONLY.includes(c.name));
+];
 const SIZES = {
   wide: { viewport: { width: 2000, height: 1272 }, deviceScaleFactor: 1 },
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
@@ -48,11 +48,14 @@ const PAGE = server.resolvedUrls.local[0];
 const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
 const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const errors = [];
-let failures = 0;
+const results = [];
 const check = (what, ok, detail = "") => {
-  if (!ok) failures++;
+  results.push({ name: what, ok });
   console.log(ok ? "PASS" : "FAIL", what, detail);
 };
+// (Each map a group of its own, on a page of its own: E2E_ONLY=<map,…>, and CI shards them (the suite whole is ~50 min
+// on a 4-core box, past ci.mjs's 40 min kill). scripts/e2e/lib/groups.mjs.)
+const suite = groups("sky", { results, errors, check });
 
 /** The view: its distance, tilt (from straight down) and heading, the far limits now, and what's up in the sky. */
 const view = (p) =>
@@ -127,9 +130,11 @@ const turn = (p, theta) =>
     w.invalidate();
   }, theta);
 
-try {
-  for (const c of CASES) {
+for (const c of CASES)
+  suite.add(c.name, async () => {
     const ctx = await b.newContext(SIZES[c.size]);
+    // (Closed however the group ends: a group that throws leaves no page behind for the next.)
+    try {
     const p = await ctx.newPage();
     p.on("pageerror", (e) => errors.push(`${c.name}: ${e.message}`));
     await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
@@ -198,15 +203,15 @@ try {
     const idle = await idleFrames(p);
     check(`${c.name}: still, 0 frames drawn in 3 s`, idle === 0, `${idle} frames`);
     await p.screenshot({ path: `${SHOTS}/sky-${c.name}-${c.size}.jpg`, quality: 70, timeout: 300000 });
-    await ctx.close();
-  }
-} catch (e) {
-  failures++;
-  console.log("FAIL", "threw", e?.stack ?? e);
-} finally {
+    } finally {
+      await ctx.close();
+    }
+  }, { about: `${c.size}${c.sandbox ? ", a new Sandbox" : `, ${c.map}`}` });
+try {
+  await suite.run();
   check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
+} finally {
   await b.close();
   await server.close();
 }
-console.log(failures === 0 ? "e2e:sky: all passed" : `e2e:sky: ${failures} failed`);
-process.exit(failures === 0 ? 0 : 1);
+suite.finish();

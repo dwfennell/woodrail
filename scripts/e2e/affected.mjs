@@ -96,7 +96,7 @@ export const SUITES = {
   radio: { script: "e2e:radio", minutes: 6 },
   secrets: { script: "e2e:secrets", minutes: 6 },
   wonders: { script: "e2e:wonders", minutes: 6 },
-  sky: { script: "e2e:sky", minutes: 30 },
+  sky: { script: "e2e:sky", groups: true, minutes: 50 },
   crane: { script: "e2e:crane", minutes: 4 },
   tunnels: { script: "e2e:tunnels", minutes: 6 },
   rack: { script: "e2e:rack", minutes: 3 },
