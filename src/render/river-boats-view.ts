@@ -95,6 +95,8 @@ interface Shown {
   placed: string;
   /** Was it in view at the last frame (its leaving the view is drawn too)? */
   seen: boolean;
+  /** Where a boat under way last had its tug (x, z, heading): placed and drawn again only once that moves. */
+  at: [number, number, number];
   /** Each barge's loads that ride on its deck (none for a heap or an empty barge), front barge first. */
   decks: CargoKind[][];
   /** `decks`, as a signature. */
@@ -165,7 +167,7 @@ export class RiverBoatsView implements BoatLoads {
       if (!s || s.key !== key) {
         if (s) this.group.remove(s.root);
         if (s?.deckKey) this.loadsVersion++;
-        s = { root: new Group(), key, parts: [], placed: "", seen: true, decks: [], deckKey: "" };
+        s = { root: new Group(), key, parts: [], placed: "", seen: true, at: [Number.NaN, 0, 0], decks: [], deckKey: "" };
         s.root.name = `boat-${b.id}`;
         s.root.userData.boatId = b.id;
         this.shown.set(b.id, s);
@@ -182,8 +184,16 @@ export class RiverBoatsView implements BoatLoads {
       // A still boat is placed again only when where it lies may have changed (its stop, its route, the pieces).
       const sig = moving ? "" : `${b.from}|${b.docked}|${b.t > 0 ? 1 : 0}|${b.stops.length}|${b.going}|${piecesVersion}`;
       if (!moving && sig === s.placed) continue;
-      s.placed = sig;
       const poses = fleet.poses(b, moving ? extra : 0);
+      // Under way but standing still (the game paused: the fleet doesn't tick, and `extra` holds), where it was: nothing
+      // to place or draw. (It asked for a frame each tick while in view: e2e:sky's paused map drew 1 to 3 in 3 s.)
+      if (moving && s.placed === "" && poses[0].x === s.at[0] && poses[0].z === s.at[1] && poses[0].heading === s.at[2]) continue;
+      s.placed = sig;
+      if (moving) {
+        s.at[0] = poses[0].x;
+        s.at[1] = poses[0].z;
+        s.at[2] = poses[0].heading;
+      }
       poses.forEach((p, i) => {
         const part = s!.parts[i];
         if (!part) return;
