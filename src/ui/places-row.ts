@@ -67,7 +67,7 @@ export function drawPlaceRows(box: HTMLElement, v: PlaceRowView, on: PlaceAction
   const head = el("div", "places-head");
   head.append(el("span", "places-title", "Places"));
   const smiles = el("span", "places-smiles", "😊".repeat(v.smiles) + "◯".repeat(Math.max(0, v.cap - v.smiles)));
-  smiles.title = `${v.smiles} of ${v.cap} smiles`;
+  smiles.title = `${v.smiles} of ${v.cap} 😊: each one, 5% fewer goods to grow`;
   head.append(smiles);
   sec.append(head, el("p", "places-sub", v.needsHall ? "Build a town hall to plan this town's places." : v.smileLine));
   // The place under way: its goods coming in, and a way to stop.

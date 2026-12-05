@@ -5,7 +5,7 @@ import { addTownProps, fitScale, PLACE_MIN_FIT } from "../props/towns";
 import { deserializeWorld, serializeWorld } from "../persist/save";
 import { BLUEPRINTS } from "./blueprints";
 import { landmarksOf, townLandmarks } from "./landmarks";
-import { buyTreat, placeRow, startPlace, stopPlace, visitorBlurb } from "./place-row";
+import { buyTreat, placeRow, smileLine, startPlace, stopPlace, visitorBlurb } from "./place-row";
 import { inSeason, MAX_SMILES, MOST_SMILES, PLACES, smileCap, placeOf, planDone, townPlaces, townSmiles, treatPrice, TREATS, visitorFactor } from "./places";
 import { fareFor, visitorsFor } from "./passengers";
 import { Progress } from "./progress";
@@ -60,6 +60,14 @@ describe("the places table", () => {
       expect(row, p.id).toBeDefined();
       expect(["civic", "leisure"]).toContain(row!.branch);
     }
+  });
+
+  it("the line under a town's smiles says what they do: 5% fewer goods each, and the room left", () => {
+    const town = { name: "Dimbleby", buildings: [] } as unknown as Parameters<typeof smileLine>[0];
+    expect(smileLine(town, 0, MAX_SMILES)).toBe("Each 😊 place means Dimbleby grows on 5% fewer goods. Room for 4.");
+    expect(smileLine(town, 2, MAX_SMILES)).toBe("2 😊: Dimbleby grows on 10% fewer goods. Room for 2 more.");
+    expect(smileLine(town, 4, MAX_SMILES)).toBe("4 😊: Dimbleby grows on 20% fewer goods. Full: a hospital or clock tower makes room.");
+    expect(smileLine(town, MOST_SMILES, MOST_SMILES)).toBe("6 😊: Dimbleby grows on 30% fewer goods. The most a town can have.");
   });
 
   it("every place has a model that fits a lot it can be given (2×2, two squares or one)", () => {

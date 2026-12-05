@@ -3,7 +3,7 @@ import type { Town } from "../landscape";
 import { canResearch, coinsShort } from "./research";
 import { FAIR_COINS, fairTile, withFairSmile, type FairTile } from "./fairs";
 import { MONTH_S } from "./calendar";
-import { BUILDINGS, placeOf, smileCap, visitorsNow, planDone, placesOnMap, SMILE_CUT, TOWN_HALL, townPlaces, townSmiles, treatPrice, TREATS, TREATS_OPEN_LEVEL, treatsOnMap, type Place } from "./places";
+import { BUILDINGS, placeOf, smileCap, visitorsNow, planDone, placesOnMap, SMILE_CUT, MOST_SMILES, TOWN_HALL, townPlaces, townSmiles, treatPrice, TREATS, TREATS_OPEN_LEVEL, treatsOnMap, type Place } from "./places";
 import type { Progress } from "./progress";
 import type { TownLife } from "./town-life";
 import { townLevel } from "./towns";
@@ -66,11 +66,16 @@ export interface PlaceRowView {
   fair: FairTile | null;
 }
 
-/** "Larkfield needs 10% fewer goods to grow." */
+/**
+ * What a town's 😊 do, under its smile circles: "2 😊: Larkfield grows on 10% fewer goods. Room for 2 more." (the user:
+ * smiles' payoff wasn't said anywhere).
+ */
 export function smileLine(town: Town, smiles: number, cap = smileCap(town)): string {
-  if (smiles === 0) return `Parks and places with 😊 help ${town.name} grow.`;
+  const each = Math.round(SMILE_CUT * 100);
+  if (smiles === 0) return `Each 😊 place means ${town.name} grows on ${each}% fewer goods. Room for ${cap}.`;
   const cut = Math.round(SMILE_CUT * smiles * 100);
-  return `${smiles} ${smiles === 1 ? "smile" : "smiles"}: ${town.name} needs ${cut}% fewer goods to grow${smiles >= cap ? " (the most)" : ""}.`;
+  const room = smiles < cap ? ` Room for ${cap - smiles} more.` : cap < MOST_SMILES ? " Full: a hospital or clock tower makes room." : " The most a town can have.";
+  return `${smiles} 😊: ${town.name} grows on ${cut}% fewer goods.${room}`;
 }
 
 /** The town level's name for a "when it's a city" note. */
