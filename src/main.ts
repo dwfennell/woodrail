@@ -394,6 +394,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   const isTitleArt = (item: TrayItem) => (item.kind === "piece" && item.type === TITLE_ART_PIECE) || (item.kind === "train" && trayKey(item) === `train:${TITLE_ART_TRAIN}`);
   drawThumbnails([...TRACK_ITEMS, ...TRAIN_ITEMS].filter(isTitleArt));
 
+  /** A picture asked for: by the tray, the board, or both; `ready` once its model's fetched and built. */
+  type PictureJob = { item: TrayItem; tray: boolean; board: boolean; ready: boolean; model?: PropModel | null };
+  const pictureJobs = new Map<string, PictureJob>();
+  let pictureFrame = 0;
+  let studio: ThumbnailStudio | null = null;
+  let thumbSaveTimer = 0;
+
   // A tap that opens a card (or a tray shelf) under the finger mustn't also press what opened there.
   installClickShield(canvas);
   // A sideways swipe or wheel never goes Back a page.
@@ -655,12 +662,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   // fetched as soon as it's asked for (all at once), and those ready are drawn a few a frame (PICTURES_A_FRAME, within
   // PICTURE_BUDGET_MS), the open ticket's first, each read back without waiting for the graphics card and shown when
   // its pixels are in. Nothing runs once none are waiting.
-  /** A picture asked for: by the tray, the board, or both; `ready` once its model's fetched and built. */
-  type PictureJob = { item: TrayItem; tray: boolean; board: boolean; ready: boolean; model?: PropModel | null };
-  const pictureJobs = new Map<string, PictureJob>();
-  let pictureFrame = 0;
-  let studio: ThumbnailStudio | null = null;
-  let thumbSaveTimer = 0;
   /**
    * Save the tray pictures drawn so far, 2 s after the first not yet saved (not put off by more coming: a batch every
    * second or so would put it off till the last, and a visit cut short would keep none).
