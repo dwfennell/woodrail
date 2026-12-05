@@ -702,11 +702,18 @@ if (!night.error) {
   await p.keyboard.press("Escape");
   const still = await p.evaluate(async () => {
     const w = window.woodrail;
+    // (Paused for the count (a harness shortcut, as the pause button does): what's checked is that the day's show leaves nothing drawing, and its flourishes run on
+    // the frame's own clock, paused or not. Running, the town's people arrive at its platform on game time and each new
+    // peg doll is drawn (`showWaiting` → `setWaiting`, once a second: a real change, a shadow caster), and one now and
+    // then fell in the 3 s: QA 2026-12-05, 1 frame.)
+    w.paused = true;
     // (Settled first, as in 2.)
     const settled = await Promise.race([w.settled(3).then(() => true), new Promise((r) => setTimeout(() => r(false), 120000))]);
     const n0 = w.framesDrawn;
     await new Promise((r) => setTimeout(r, 3000));
-    return { frames: w.framesDrawn - n0, settled };
+    const frames = w.framesDrawn - n0;
+    w.paused = false;
+    return { frames, settled };
   });
   check("8. …and then nothing drawn while still (0 frames)", still.settled && still.frames === 0, JSON.stringify(still));
   await look(await sitePoint(), 900, 0.95);
