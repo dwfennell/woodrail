@@ -181,6 +181,15 @@ check(
 );
 check("…village amounts (8 planks, 30 coins, a crate of 2 things)", s.cards.every((c) => (c.kind === "planks" ? c.amount === "+8 planks" : c.kind === "coins" ? c.amount === "+30 coins" : c.kind === "crate" ? c.amount === "A crate: 2 things" : true)), JSON.stringify(s.cards.map((c) => c.amount)));
 check("…and no rare cargo for a village", !s.cards.some((c) => c.kind === "rare"));
+/**
+ * Has a toast matching `re` come on, waiting for it up to `ms`? A reward's toast waits its turn behind the ones before it
+ * (up to three, each up 3 s or more: `TOAST_QUEUE`, `toastMs`): taken in quick succession, the last card's toast was still
+ * waiting when it was looked for at once, and that check failed on a quick machine (QA 2026-12-05).
+ */
+const toastCame = async (re, ms = 25000) => {
+  for (const end = Date.now() + ms; Date.now() < end; await p.waitForTimeout(200)) if (toasts.some((t) => re.test(t))) return true;
+  return toasts.some((t) => re.test(t));
+};
 const toastSaid = (re) => p.waitForFunction((src) => new RegExp(src).test(document.querySelector(".toast").textContent), re.source, { timeout: 25000, polling: 100 }).then(() => true, () => false);
 check("the growth toast says to pick a reward", (await toastSaid(/^Larkfield is a village! Pick a reward/)) || toasts.some((t) => /^Larkfield is a village! Pick a reward/.test(t)), JSON.stringify(toasts));
 await shot("01-village-sheet");
@@ -255,7 +264,7 @@ check(
 );
 check("wagon: a flatbed into the toy box", taken.wagon && taken.wagon.after.owned["car:timber"] === (taken.wagon.before.owned["car:timber"] ?? 0) + 1);
 check("…its card shows the flatbed's drawing, not 🚃 (QA)", taken.wagon && taken.wagon.card.icon.startsWith("svg:") && taken.wagon.card.icon.includes("#c8442f"), JSON.stringify(taken.wagon?.card.icon));
-check("…its toast says where they went: +4\uE000 to Bridges and ramps (QA)", toasts.some((t) => /reward: \+4\uE000 to Bridges and ramps/.test(t)), JSON.stringify(toasts.slice(-4)));
+check("…its toast says where they went: +4\uE000 to Bridges and ramps (QA)", await toastCame(/reward: \+4\uE000 to Bridges and ramps/), JSON.stringify(toasts.slice(-4)));
 check("boost: 40% of Bridges' 10 planks into the research", taken.boost && taken.boost.card.amount === "+4\uE000" && taken.boost.after.got.planks === 4 && taken.boost.after.current === "bridges", JSON.stringify(taken.boost && { card: taken.boost.card, got: taken.boost.after.got }));
 // Rare cargo: Mills (12 planks, 6 grain; no farm yard to make grain), swapped in for Bridges.
 await p.evaluate(async () => {
@@ -275,7 +284,7 @@ const rare = s.cards.find((c) => c.kind === "rare");
 await shot("05-rare-offered");
 await take("rare");
 after = await state();
-check("…its toast: +6 grain to Mills", toasts.some((t) => /reward: \+6 grain to Mills/.test(t)), JSON.stringify(toasts.slice(-4)));
+check("…its toast: +6 grain to Mills", await toastCame(/reward: \+6 grain to Mills/), JSON.stringify(toasts.slice(-4)));
 check("rare cargo: 6 grain into Mills (it can't be made yet)", st.current === "mills" && rare?.amount === "+6 grain" && after.got.grain === 6, JSON.stringify({ current: st.current, rare, got: after.got }));
 check("no blueprint learned by any card (farming set by hand for Mills)", after.learned === [...new Set([...learned0.split(","), "farming"].filter(Boolean))].sort().join(","), `${learned0} → ${after.learned}`);
 
