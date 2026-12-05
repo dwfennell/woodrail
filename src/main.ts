@@ -4644,7 +4644,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     interaction.draw.stock = mode === "game" ? pieceStock : null;
     interaction.tunnelStock = mode === "game" ? () => pieceStock("tunnel-mouth-short") : null;
     interaction.draw.unlearned = mode === "game" ? pieceUnlearned : null;
-    // A tap on a road turns a turntable to it (Game mode's Turntable controls blueprint; Sandbox, always).
+    // A tap on a road turns a turntable to it (Game mode: once Turntable and roundhouse is learned; Sandbox, always).
     interaction.deckRoads = () => mode !== "game" || progress.learned.has(TURNTABLE_CONTROLS);
     // Road squares cost coins (Game mode's Roads blueprint): a square beyond those in the box is bought as it goes down.
     interaction.roadTill = mode === "game" ? { refuse: (added) => roadRefusal(added) } : null;

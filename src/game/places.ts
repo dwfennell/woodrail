@@ -12,7 +12,7 @@ import type { Landscape, Town } from "../landscape";
  * - Built from the town's card once its blueprint is learned, a town hall first (it opens the Places row). Coins are
  *   paid as it's chosen; its goods come by train to the town's station (like a school's research goods); it goes up as
  *   the last of them lands.
- * - What it does: a 😊 smile (the town needs `SMILE_CUT` fewer of each good to grow, up to `MAX_SMILES`), 🎟️ visitors
+ * - What it does: a 😊 smile (the town needs `SMILE_CUT` fewer of each good to grow, up to its `smileCap`), 🎟️ visitors
  *   (riders getting off there pay more), or one special rule. Treats do nothing but look loved.
  */
 
@@ -45,6 +45,8 @@ export interface Place {
   readonly goods: Bag;
   /** +1 😊. */
   readonly smile?: true;
+  /** Its town counts one more 😊 than `MAX_SMILES` (a city's own places: tech tree audit 2026-12-04, #5). */
+  readonly raisesCap?: true;
   readonly visitors?: Visitors;
   /** One on the whole map. */
   readonly onePerMap?: true;
@@ -56,7 +58,10 @@ export interface Place {
 
 /** Each 😊 cuts what a town needs to grow by this share of every good. */
 export const SMILE_CUT = 0.05;
+/** The smiles a town counts, before the places that raise it (`raisesCap`: a hospital, a clock tower). */
 export const MAX_SMILES = 4;
+/** The most a town can count, with every place that raises it: `smileCap`'s top. */
+export const MOST_SMILES = 6;
 
 /** The gateway: a town's Places row opens once it has a town hall. */
 export const TOWN_HALL = "town-hall";
@@ -71,10 +76,10 @@ export const PLACES: readonly Place[] = [
   { id: "town-hall", name: "Town hall", icon: "🏛️", kind: "civic", tech: "town-hall", level: 2, blurb: "Plan this town's places.", coins: 60, goods: { planks: 6 }, opensFree: "bldg-town-hall", models: { four: ["bldg-town-hall"], two: ["bldg-town-hall"], one: [] } },
   { id: "fire-station", name: "Fire station", icon: "🔥", kind: "civic", tech: "fire-station", level: 2, blurb: "Keeps the town safe. +1 😊", coins: 120, goods: { planks: 5, stone: 3 }, smile: true, opensFree: "bldg-fire-station", models: { two: ["bldg-fire-station"], one: ["bldg-fire-station"] } },
   { id: "police", name: "Police station", icon: "🌟", kind: "civic", tech: "police", level: 2, blurb: "Friendly faces on the corner. +1 😊", coins: 120, goods: { planks: 5, stone: 3 }, smile: true, opensFree: "bldg-police-station", models: { two: ["bldg-police-station"], one: ["bldg-police-station"] } },
-  { id: "hospital", name: "Hospital", icon: "🏥", kind: "civic", tech: "hospital", level: 3, blurb: "Doctors for the whole town. +1 😊", coins: 200, goods: { stone: 5, planks: 4 }, smile: true, opensFree: "bldg-hospital", models: { four: ["bldg-hospital"], two: ["bldg-hospital"], one: ["bldg-hospital"] } },
-  { id: "bank", name: "Bank", icon: "🪙", kind: "civic", tech: "bank", level: 3, blurb: "Land and lowering hills cost a quarter less.", coins: 300, goods: { stone: 5, iron: 3 }, onePerMap: true, models: { two: ["bldg-post-office"], one: [] } },
+  { id: "hospital", name: "Hospital", icon: "🏥", kind: "civic", tech: "hospital", level: 3, blurb: "Doctors for the whole town. +1 😊, and room for one more.", coins: 200, goods: { stone: 5, planks: 4 }, smile: true, raisesCap: true, opensFree: "bldg-hospital", models: { four: ["bldg-hospital"], two: ["bldg-hospital"], one: ["bldg-hospital"] } },
+  { id: "bank", name: "Bank", icon: "🪙", kind: "civic", tech: "bank", level: 3, blurb: "Land and lowering hills cost a quarter less.", coins: 300, goods: { stone: 8 }, onePerMap: true, models: { two: ["bldg-post-office"], one: [] } },
   { id: "museum", name: "Museum", icon: "🖼️", kind: "civic", tech: "museum", level: 3, blurb: "Visitors all year: riders pay ×1.5.", coins: 300, goods: { stone: 6, planks: 4 }, onePerMap: true, visitors: { factor: 1.5, season: "all" }, models: { two: ["bldg-library"], one: ["bldg-library"] } },
-  { id: "clock-tower", name: "Clock tower", icon: "⏱️", kind: "civic", tech: "clock-tower", level: 3, blurb: "The whole town keeps time. +1 😊", coins: 200, goods: { stone: 4, iron: 3 }, smile: true, models: { two: ["bldg-station-clock"], one: ["bldg-station-clock"] } },
+  { id: "clock-tower", name: "Clock tower", icon: "⏱️", kind: "civic", tech: "clock-tower", level: 3, blurb: "The whole town keeps time. +1 😊, and room for one more.", coins: 200, goods: { stone: 4, iron: 3 }, smile: true, raisesCap: true, models: { two: ["bldg-station-clock"], one: ["bldg-station-clock"] } },
   // Leisure and sports
   { id: "park", name: "Park", icon: "🌳", kind: "leisure", tech: "park", level: 2, blurb: "A bandstand and trees. +1 😊", coins: 80, goods: { planks: 4 }, smile: true, models: { two: ["scene-bandstand"], one: [] } },
   { id: "sports-field", name: "Sports field", icon: "⚽", kind: "leisure", tech: "sports-field", level: 2, blurb: "Matches in spring and autumn. +1 😊", coins: 120, goods: { planks: 5 }, smile: true, visitors: { factor: 1, season: "spring-autumn", peak: 1.5 }, models: { two: ["scene-bunting"], one: ["scene-flagpole"] } },
@@ -84,8 +89,8 @@ export const PLACES: readonly Place[] = [
   { id: "beach", name: "Beach and pier", icon: "🏖️", kind: "leisure", tech: "beach", level: 2, blurb: "Day trippers in summer (×2).", coins: 160, goods: { planks: 6 }, visitors: { factor: 1, season: "summer", peak: 2 }, models: { two: ["scene-beach"], one: [] } },
   { id: "sailing", name: "Sailing club", icon: "⛵", kind: "leisure", tech: "sailing", level: 2, blurb: "Regattas in summer (×2).", coins: 180, goods: { planks: 6 }, visitors: { factor: 1, season: "summer", peak: 2 }, models: { two: ["bldg-lighthouse"], one: ["bldg-lighthouse"] } },
   { id: "golf", name: "Golf course", icon: "⛳", kind: "leisure", tech: "golf", level: 3, blurb: "Visitors who pay first-class fares (×2).", coins: 300, goods: { planks: 5, stone: 3 }, visitors: { factor: 2, season: "all" }, models: { two: ["scene-flagpole"], one: ["scene-flagpole"] } },
-  { id: "funfair", name: "Funfair", icon: "🎠", kind: "leisure", tech: "funfair", level: 2, blurb: "Visitors all year (×1.5); food sells for more.", coins: 240, goods: { planks: 6, iron: 3 }, visitors: { factor: 1.5, season: "all" }, models: { two: ["bldg-ice-cream-kiosk"], one: ["scene-market-stall"] } },
-  { id: "stadium", name: "Football stadium", icon: "🏟️", kind: "leisure", tech: "stadium", level: 3, blurb: "Crowds all year: riders pay ×2.5.", coins: 500, goods: { stone: 10, iron: 3 }, onePerMap: true, visitors: { factor: 2.5, season: "all" }, models: { four: ["bldg-castle-gate"], two: [], one: [] } },
+  { id: "funfair", name: "Funfair", icon: "🎠", kind: "leisure", tech: "funfair", level: 2, blurb: "Visitors all year (×1.5); food sells for more.", coins: 240, goods: { planks: 9 }, visitors: { factor: 1.5, season: "all" }, models: { two: ["bldg-ice-cream-kiosk"], one: ["scene-market-stall"] } },
+  { id: "stadium", name: "Football stadium", icon: "🏟️", kind: "leisure", tech: "stadium", level: 3, blurb: "Crowds all year: riders pay ×2.5.", coins: 500, goods: { stone: 14 }, onePerMap: true, visitors: { factor: 2.5, season: "all" }, models: { four: ["bldg-castle-gate"], two: [], one: [] } },
   // Treats: looks only, by the town's level (no blueprint)
   { id: "playground", name: "Playground", icon: "🛝", kind: "treat", level: 1, blurb: "Village treat", coins: 0, goods: {}, models: { two: ["scene-playground"], one: [] } },
   { id: "fountain", name: "Fountain", icon: "⛲", kind: "treat", level: 2, blurb: "Town treat", coins: 0, goods: {}, models: { two: ["scene-fountain"], one: ["scene-fountain"] } },
@@ -123,15 +128,22 @@ export function treatsOnMap(land: Landscape): number {
   return n;
 }
 
-/** A town's smiles: one per smiling place standing, at most `MAX_SMILES`. Cheap (a town's buildings). */
+/** The smiles a town counts at most: `MAX_SMILES`, and one more for each place standing that raises it. Cheap. */
+export function smileCap(town: Town): number {
+  let n = MAX_SMILES;
+  for (const b of town.buildings) if (b.landmark && BY_ID.get(b.landmark)?.raisesCap) n++;
+  return Math.min(MOST_SMILES, n);
+}
+
+/** A town's smiles: one per smiling place standing, at most its `smileCap`. Cheap (a town's buildings). */
 export function townSmiles(town: Town): number {
   let n = 0;
   for (const b of town.buildings) if (b.landmark && BY_ID.get(b.landmark)?.smile) n++;
-  return Math.min(MAX_SMILES, n);
+  return Math.min(smileCap(town), n);
 }
 
 /** The share of every good a town with `smiles` still needs to grow (1: all of it). */
-export const smileShare = (smiles: number): number => 1 - SMILE_CUT * Math.min(MAX_SMILES, Math.max(0, smiles));
+export const smileShare = (smiles: number): number => 1 - SMILE_CUT * Math.min(MOST_SMILES, Math.max(0, smiles));
 
 /** Is `month` (0 = January) in `season`? */
 export function inSeason(season: Season, month: number): boolean {

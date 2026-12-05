@@ -371,22 +371,22 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
         },
         [id, goods],
       );
-    await bringTo(C.depot, { planks: 10, iron: 2 });
+    await bringTo(C.depot, { planks: 12 });
     const half = await playUntil(
       async (id) => {
         const { progressOf } = await import("/src/game/yards.ts");
         const o = window.woodrail.economy.yardOrders.get(id);
         // (The card redraws on the frame after the tick that put the goods in.)
         const needs = document.querySelector(".yard-needs")?.textContent ?? "";
-        return o && progressOf(o) >= 0.5 && /10/.test(needs) ? { needs } : null;
+        return o && progressOf(o) >= 0.5 && /12/.test(needs) ? { needs } : null;
       },
       C.depot,
       10,
     );
-    check("…half the goods in: half built, the card saying what's still to come by train", !!half && /Still to come by train: 10.*planks.*2.*iron/.test(half.needs), JSON.stringify(half));
+    check("…half the goods in: half built, the card saying what's still to come by train", !!half && /Still to come by train: 12.*planks/.test(half.needs) && !/iron/.test(half.needs), JSON.stringify(half));
     await p.waitForTimeout(1500);
     await shot("3-yard-building");
-    await bringTo(C.depot, { planks: 10, iron: 2 });
+    await bringTo(C.depot, { planks: 12 });
     const launched = await playUntil(() => (window.woodrail.economy.boats.size > 0 ? [...window.woodrail.economy.boats.values()][0] : null), null, 10);
     check("…the rest in: the tug and its barge slide into the river at the yard (the payoff)", !!launched && launched.home === C.depot && launched.barges === 1, JSON.stringify(launched));
     await p.waitForTimeout(1200);

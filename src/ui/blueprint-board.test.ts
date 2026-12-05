@@ -102,7 +102,7 @@ describe("a research card's foot in the picker", () => {
     const p = Progress.fresh();
     p.learned.add("farming");
     const html = researchFoot("mills", researchCard(p, "mills", SCHOOL)!, false);
-    expect(html).toContain(`<span class="bp-chip" title="Planks: 0 of 6 brought">\uE000 0/6</span><span class="bp-chip" title="Grain: 0 of 6 brought">🌾 0/6</span><span class="bp-chip short" title="Coins: 40, not enough yet">🪙 40</span>`);
+    expect(html).toContain(`<span class="bp-chip" title="Planks: 0 of 6 brought">\uE000 0/6</span><span class="bp-chip" title="Grain: 0 of 6 brought">🌾 0/6</span><span class="bp-chip short" title="Coins: 20, not enough yet">🪙 20</span>`);
     expect(html).toContain("⏱ 45 s study");
     expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toContain(`data-act="pick" data-id="mills">Research</button>`);
@@ -156,7 +156,7 @@ describe("tooltips and the full cost (#11)", () => {
     const html = researchFoot("mills", researchCard(p, "mills", SCHOOL)!, false);
     expect(html).toContain(`title="Planks: 0 of 6 brought"`);
     expect(html).toContain(`title="Grain: 0 of 6 brought"`);
-    expect(html).toContain(`title="Coins: 40, not enough yet"`);
+    expect(html).toContain(`title="Coins: 20, not enough yet"`);
     expect(html).toContain(`title="Study time at the school, once the goods are in"`);
   });
 

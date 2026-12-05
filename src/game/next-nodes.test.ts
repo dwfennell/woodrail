@@ -82,8 +82,13 @@ describe("goods towns always buy (the staples)", () => {
       expect(CARGO_KINDS, k).toContain(k);
     }
     for (const k of FULL_PAY) expect(STAPLES.has(k), k).toBe(true);
-    // No study asks for them: the balance player would research toward them (`towardChains`).
-    for (const b of BLUEPRINTS) for (const k of Object.keys(b.research.goods)) expect(STAPLES.has(k as CargoKind), `${b.id} asks ${k}`).toBe(false);
+    // A study asks for one only after the card that makes it (tech tree audit 2026-12-04: Ice cream asks for the
+    // Creamery's cheese, the Funfair for the Bakery's bread), never before the first City: the balance player researches
+    // toward goods a study asks for (`towardChains`), and the early bands mustn't move. The rule that every good asked
+    // for has its maker among a card's needs is blueprints.test.ts's.
+    const asking = BLUEPRINTS.flatMap((b) => Object.keys(b.research.goods).filter((k) => STAPLES.has(k as CargoKind)).map((k) => `${b.id}:${k}`));
+    expect(asking.sort()).toEqual(["funfair:bread", "ice-cream:cheese"]);
+    for (const id of ["funfair", "ice-cream"]) expect((bp(id)!.tier ?? 1), id).toBe(3);
   });
 
   it("the News says the first of each, and the town card lists the learned ones", () => {
@@ -131,7 +136,8 @@ describe("Cold van", () => {
 describe("Ice cream factory", () => {
   it("is built: tier 3 after the Cold van and Orchards, two goods from two chains make ice cream", () => {
     expect(bp("ice-cream")).toBeDefined();
-    expect(bp("ice-cream")).toMatchObject({ needs: ["reefer", "orchard"], tier: 3, research: { goods: { planks: 10 }, coins: 400 } });
+    // (Its school asks for the Creamery's cheese, a chain before it: tech tree audit 2026-12-04, #3.)
+    expect(bp("ice-cream")).toMatchObject({ needs: ["reefer", "orchard"], tier: 3, research: { goods: { planks: 6, cheese: 8 }, coins: 400 } });
     expect(THING_RULES["piece:depot-icecream"]).toMatchObject({ tech: "ice-cream", coins: 360 });
     expect(RECIPES.icecream).toMatchObject({ takes: ["milk", "fruit"], gives: ["icecream"], cycle: { uses: { milk: 1, fruit: 1 }, makes: { icecream: 1 } } });
     // Ice cream rides in a cold van and nothing else.
@@ -185,9 +191,11 @@ describe("Brickworks", () => {
 // Tech tree 3 (2026-11-03): the car carrier and the car factory (iron's chain gets an end), fishing boats (a harbour's
 // catch), and the university.
 describe("Car carrier", () => {
-  it("is built: tier 3 after the Foundry, a wagon of its own (planks and iron) that carries cars and nothing else", () => {
+  it("is built: tier 2 after the Car factory (whose cars it carries), a wagon of its own (planks and iron) that carries cars and nothing else", () => {
     expect(bp("car-carrier")).toBeDefined();
-    expect(bp("car-carrier")).toMatchObject({ needs: ["foundry"], tier: 3, research: { goods: { planks: 6 }, coins: 320 } });
+    // (After the factory since the tech tree audit of 2026-12-04, #8: before it, it had nothing to carry.)
+    expect(bp("car-carrier")).toMatchObject({ needs: ["car-factory"], tier: 2, research: { goods: { planks: 4 }, coins: 120 } });
+    expect(bp("car-carrier").school).toBeUndefined();
     expect(THING_RULES["car:carrier"]).toMatchObject({ tech: "car-carrier", cost: { planks: 3, iron: 2 } });
     expect(CARRIES.carrier).toEqual(["autos"]);
     expect(CAR_SPECS.carrier).toMatchObject({ length: 84, powered: false });
@@ -195,9 +203,9 @@ describe("Car carrier", () => {
 });
 
 describe("Car factory", () => {
-  it("is built: tier 3 after the Car carrier, once towns have had 20 iron; iron and planks make cars", () => {
+  it("is built: tier 3 after the Foundry, once towns have had 20 iron; iron and planks make cars", () => {
     expect(bp("car-factory")).toBeDefined();
-    expect(bp("car-factory")).toMatchObject({ needs: ["car-carrier"], tier: 3, research: { goods: { planks: 12 }, coins: 440 } });
+    expect(bp("car-factory")).toMatchObject({ needs: ["foundry"], tier: 3, research: { goods: { planks: 6, iron: 12 }, coins: 440 } });
     expect(bp("car-factory").requires).toContainEqual({ kind: "delivered", good: "iron", n: 20 });
     expect(THING_RULES["piece:depot-carworks"]).toMatchObject({ tech: "car-factory", coins: 420, cost: { planks: 12, iron: 4 } });
     expect(RECIPES.carworks).toMatchObject({ takes: ["iron", "planks"], gives: ["autos"], cycle: { uses: { iron: 1, planks: 1 }, makes: { autos: 1 } } });
@@ -276,9 +284,9 @@ describe("Fishing boats", () => {
 });
 
 describe("University", () => {
-  it("is built: tier 3 after the College and 20 blueprints, mostly coins", () => {
+  it("is built: tier 3 after the College, the Carpenter's bench and 20 blueprints: desks for its furniture", () => {
     expect(bp("university")).toBeDefined();
-    expect(bp("university")).toMatchObject({ needs: ["college"], tier: 3, research: { goods: { planks: 14 }, coins: 600 } });
+    expect(bp("university")).toMatchObject({ needs: ["college", "carpentry"], tier: 3, research: { goods: { planks: 8, furniture: 10 }, coins: 600 } });
     expect(bp("university").requires).toContainEqual({ kind: "count", stat: "blueprints", n: 20 });
   });
 
@@ -287,15 +295,16 @@ describe("University", () => {
     const before = { factory: costOf("car-factory", p.learned), mills: costOf("mills", p.learned), study: studyTime("car-factory", p.learned) };
     expect([...seenOf(p).values()].some((s) => s !== "shown")).toBe(true);
     p.learned.add("university");
-    expect(costOf("car-factory", p.learned)).toEqual({ goods: { planks: Math.ceil(12 * UNIVERSITY_GOODS) }, coins: before.factory.coins });
-    expect(costOf("car-factory", p.learned).goods.planks).toBe(8);
+    expect(costOf("car-factory", p.learned)).toEqual({ goods: { planks: Math.ceil(6 * UNIVERSITY_GOODS), iron: Math.ceil(12 * UNIVERSITY_GOODS) }, coins: before.factory.coins });
+    expect(costOf("car-factory", p.learned).goods).toEqual({ planks: 4, iron: 8 });
     // Foundry's 10 stone and 10 coal: 7 of each.
     expect(costOf("foundry", p.learned).goods).toEqual({ stone: 7, coal: 7 });
     expect(costOf("mills", p.learned)).toEqual(before.mills);
     expect(studyTime("car-factory", p.learned)).toBe(before.study);
     // The research under way asks the schools for the fewer goods.
     p.research.current = "car-factory";
-    expect(lacking(p, "planks")).toBe(8);
+    expect(lacking(p, "planks")).toBe(4);
+    expect(lacking(p, "iron")).toBe(8);
     expect([...seenOf(p).values()].every((s) => s === "shown")).toBe(true);
   });
 });
