@@ -258,6 +258,10 @@ const box = (selector) =>
   }, selector);
 
 // ---- 1. The card: Engine, greyed while it runs --------------------------------------------------------------------
+// (Tapped while it's under way: it runs its line and stands a while at each stop, where Engine is rightly not greyed.
+// Tapped at a stop, "greyed while the train runs" failed now and then: CI, 2026-12-05. The tap pauses the game, so it's
+// still under way when the card is read.)
+await p.waitForFunction((e) => { const t = window.woodrail.sim.findCar(e)?.train; return !!t && Math.abs(t.speed) > 1 && !window.woodrail.sim.standing(t); }, engine, { timeout: 60000, polling: 100 }).catch(() => {});
 check("1. a tap on the train opens its card", await tapEngine(engine));
 await p.waitForTimeout(400);
 const running = await box(".engine-card:not([hidden]) .swap-engine");
