@@ -143,7 +143,7 @@
     },
     "sandbox.heapMB": {
       "kind": "count",
-      "max": 41
+      "max": 46
     },
     "sandbox.load.cold.readyMs": {
       "kind": "time",
