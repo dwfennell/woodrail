@@ -91,7 +91,8 @@ async function zoomOut(p, touch) {
   for (let k = 0; k < 40; k++) {
     if (touch) {
       // (Two fingers from 240 px apart to 60 px, high on the map: clear of a card, which on a phone stands over the
-      // middle of the screen.)
+      // middle of the screen and takes the touches there. On bare map, the pinch keeps the card open: a press there
+      // deselects only on a tap, `Interaction.onUp`.)
       const cx = vp.width / 2;
       const cy = vp.height * 0.2;
       const at = (gap) => [

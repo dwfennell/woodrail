@@ -998,11 +998,9 @@ export class Interaction {
       // Empty floor: the camera pans; a tap here deselects (but not the pieces being picked: Done lets them go), and a
       // double tap focuses on that spot.
       // (Planning a route, the engine's card stays: Done ends it.)
-      if (!this.picking && !this.onPickPlace) {
-        this.hud.hideCards();
-        this.clearSelection();
-      }
-      this.floorDown = this.touches.size <= 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
+      // (Deselected on the tap, in `onUp`, not as the finger goes down: a pan or a pinch that starts on bare map keeps
+      // the card open, so a player can pinch out to see where a selected train is going.)
+      this.floorDown = this.touches.size <= 1 ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp, deselect: !this.picking && !this.onPickPlace } : null;
       return;
     }
     this.game.controls.enabled = false;
@@ -1511,6 +1509,12 @@ export class Interaction {
       // A tap is a press that stays put (a finger wobbles more than a mouse), let go within FLOOR_TAP_MS: a slow phone,
       // or a careful child, takes its time.
       const still = !f.moved && Math.hypot(e.clientX - f.x, e.clientY - f.y) < dragSlop(e.pointerType);
+      // A press on bare map let go where it went down (no pan, no pinch: a second finger drops `floorDown`), however
+      // long it rested: what's selected is let go and its card closed.
+      if (f.deselect && still && this.touches.size <= 1) {
+        this.hud.hideCards();
+        this.clearSelection();
+      }
       if (still && e.timeStamp - f.t < FLOOR_TAP_MS && this.touches.size <= 1) {
         // A boat: its card.
         if (f.boat !== undefined) {
@@ -1671,7 +1675,7 @@ export class Interaction {
     else this.trainHand.dropTrain(m);
   }
 
-  private floorDown: { id: number; x: number; y: number; t: number; ghost?: boolean; road?: boolean; signal?: boolean; carry?: boolean; press?: Press; moved?: boolean; boat?: number } | null = null;
+  private floorDown: { id: number; x: number; y: number; t: number; deselect?: boolean; ghost?: boolean; road?: boolean; signal?: boolean; carry?: boolean; press?: Press; moved?: boolean; boat?: number } | null = null;
 
   private somethingSelected(): boolean {
     return this.selectedPiece !== -1 || this.propHand.selectedProp !== -1 || this.selectedCar !== -1 || this.trainHand.selectedDepot !== -1 || this.propHand.selectedScenery !== null;
