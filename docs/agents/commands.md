@@ -6,6 +6,7 @@ Full command reference and per-suite notes moved out of `AGENTS.md` to keep the 
 - `npm run dev`: dev server
 - `npm test`: unit tests (Vitest)
 - `npm run typecheck`
+- `npm run lint`: Biome (`biome.json`), about 2 s over src, cloud, scripts, tools, bench and catalogue: only correctness rules that catch real bugs (unused variables, imports and private members, `==`, unsafe `?.`, constant conditions, floating or misused promises, `.only` left in a test), at zero findings, no style rules and no formatter; CI's `lint` job runs it. A handler that may be async is typed `() => void | Promise<void>` and called with `void` (a rejection reaches the page's `unhandledrejection` reporters). A false positive gets a `// biome-ignore lint/<group>/<rule>: <why>` on the line above
 - `npm run build`
 - `npm run build:artifact`: a build to publish as a claude.ai Artifact (see `docs/artifact-builds.md`)
 - `npm run build:itch`: a build for itch.io, zipped (`woodrail-itch.zip`); releases push it there (see `docs/itch-builds.md`)

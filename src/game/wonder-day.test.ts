@@ -26,7 +26,6 @@ function stage() {
     controls: { target: new Vector3(), ...on },
     renderer: { domElement: on },
   };
-  // biome-ignore lint/suspicious/noExplicitAny: a stand-in for the game's parts the scene touches.
   const day = new WonderDay(game as any);
   const run = (seconds: number) => {
     for (let t = 0; t < seconds; t += 1 / 30) game.flourishes.update(1 / 30);

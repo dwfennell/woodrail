@@ -1005,7 +1005,6 @@ class States {
   private used: Uint8Array;
   readonly value: Int32Array;
   readonly move: Int32Array;
-  private size = 0;
   private readonly w: number;
   private mask: number;
   constructor(
@@ -1039,7 +1038,6 @@ class States {
   put(slot: number, idx: Int32Array, bits: number, v: number): number {
     const s = -1 - slot;
     this.used[s] = 1;
-    this.size++;
     const o = s * this.w;
     for (let k = 0; k < this.n; k++) this.keys[o + k] = idx[k];
     this.keys[o + this.n] = bits;
@@ -1049,7 +1047,6 @@ class States {
   }
   clear(): void {
     this.used.fill(0);
-    this.size = 0;
   }
 }
 

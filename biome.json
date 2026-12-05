@@ -1,40 +1,77 @@
 {
-	"$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
-	"formatter": {
-		"enabled": false
-	},
-	"assist": {
-		"enabled": false
-	},
-	"linter": {
-		"enabled": true,
-		"rules": {
-			"preset": "recommended",
-			"correctness": {
-				"noVoidTypeReturn": "off"
-			},
-			"style": {
-				"noNonNullAssertion": "off",
-				"useConst": "off",
-				"useTemplate": "off"
-			},
-			"suspicious": {
-				"noAssignInExpressions": "off",
-				"noControlCharactersInRegex": "off",
-				"noDuplicateProperties": "off",
-				"noExportsInTest": "off",
-				"noExplicitAny": "off",
-				"noImplicitAnyLet": "off",
-				"noThenProperty": "off",
-				"useIterableCallbackReturn": "off"
-			},
-			"complexity": {
-				"noForEach": "off",
-				"useLiteralKeys": "off"
-			}
-		}
-	},
-	"files": {
-		"includes": ["src/**"]
-	}
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": [
+      "src/**/*.{ts,js,mjs}",
+      "cloud/**/*.{ts,js,mjs}",
+      "scripts/**/*.{ts,js,mjs}",
+      "tools/**/*.{ts,js,mjs}",
+      "bench/**/*.{ts,js,mjs}",
+      "catalogue/**/*.{ts,js,mjs}",
+      "*.ts"
+    ]
+  },
+  "formatter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "none",
+      "correctness": {
+        "noUnusedVariables": "error",
+        "noUnusedImports": "error",
+        "noUnusedLabels": "error",
+        "noUnsafeOptionalChaining": "error",
+        "noConstantCondition": "error",
+        "noUnreachable": "error",
+        "noSelfAssign": "error",
+        "noInvalidUseBeforeDeclaration": "error",
+        "noSwitchDeclarations": "error",
+        "noUnusedPrivateClassMembers": "error"
+      },
+      "suspicious": {
+        "noDoubleEquals": "error",
+        "noConstantBinaryExpressions": "error",
+        "noDuplicateObjectKeys": "error",
+        "noDuplicateCase": "error",
+        "noDuplicateElseIf": "error",
+        "noSelfCompare": "error",
+        "noRedeclare": "error",
+        "noShadowRestrictedNames": "error",
+        "noConfusingLabels": "error",
+        "noAsyncPromiseExecutor": "error",
+        "noCompareNegZero": "error",
+        "noDebugger": "error",
+        "noSparseArray": "error"
+      },
+      "nursery": {
+        "noFloatingPromises": "error",
+        "noMisusedPromises": "error"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": [
+        "**/*.test.ts",
+        "**/*.test.mjs"
+      ],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noFocusedTests": "error"
+          }
+        }
+      }
+    }
+  ]
 }
