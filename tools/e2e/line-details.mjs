@@ -80,13 +80,9 @@ const openLines = async () => {
     );
   await p.waitForFunction(() => document.querySelectorAll(".lines-row").length > 0, null, { timeout: 30000 });
 };
-/** A line's row in the Lines list tapped (by its name): its sheet open. */
-const openLine = async (name) => {
-  await p.evaluate((n) => {
-    for (const r of document.querySelectorAll(".lines-row")) r.removeAttribute("data-e2e");
-    [...document.querySelectorAll(".lines-row")].find((r) => r.querySelector(".lines-name")?.textContent === n)?.setAttribute("data-e2e", "1");
-  }, name);
-  await tap(".lines-row[data-e2e='1']");
+/** A line's row in the Lines list tapped (by its id: the list is built again as trains run): its sheet open. */
+const openLine = async (id) => {
+  await tap(`.lines-row[data-line='${id}']`);
   await p.waitForFunction(() => !document.querySelector(".line-sheet")?.hidden, null, { timeout: 30000 });
   await p.waitForTimeout(800);
 };
@@ -135,7 +131,7 @@ try {
   // ---- 1. A line with a train ---------------------------------------------------------------------------------------
   const busy = lines.filter((l) => l.trains > 0).sort((a, b) => b.stops - a.stops)[0];
   await openLines();
-  await openLine(busy.name);
+  await openLine(busy.id);
   const id = await sheetLine();
   const facts = await lineFacts(id);
   const t1 = await tiles();
@@ -164,7 +160,7 @@ try {
   let empty = null;
   for (const l of lines.filter((x) => x.trains === 0).sort((a, b) => b.stops - a.stops).slice(0, 10)) {
     await openLines();
-    await openLine(l.name);
+    await openLine(l.id);
     if (await p.evaluate(() => !!document.querySelector(".line-sheet .ls-empty .ls-add-train"))) {
       empty = l;
       break;
