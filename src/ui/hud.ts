@@ -25,7 +25,7 @@ import type { ExplainerSheet } from "./explainer-sheet";
 import { loadCreditsSheet, loadExplainerSheet } from "./lazy-chunks";
 import { EXPLAINER_TITLES, explainerIdFor, type ExplainerId } from "./explainer-keys";
 import { WIKI_URL } from "./wiki-link";
-import { landCardKey, renderLandCard, type LandAct, type LandTab, type LandView } from "./land-card";
+import { landCardKey, renderLandCard, type LandAct, type LandView } from "./land-card";
 import type { SparkView } from "../game/spark-text";
 
 export interface HudHandlers {
@@ -116,8 +116,8 @@ export interface HudHandlers {
   /** Add the plot chosen on the land card (or, lowering hills, lower the square chosen). */
   buyLand(): void;
   /** Game mode, Landscaping learned: switch the land card between adding land and lowering hills. */
-  /** The land card's tabs (Game mode): Add land, or Lower hills. */
-  landTab?(tab: LandTab): void;
+  /** The land card's Raise it / Lower it (Game mode's Landscaping tools): pay, and the chosen square goes a step. */
+  shapeLand?(): void;
   /** "Clear the ruin" on an old industry's card. */
   clearRuin?(): void;
   /** "Restore" on an old industry's card (its blueprint learned). */
@@ -984,10 +984,10 @@ export class Hud {
       if (!b || b.disabled) return;
       e.stopPropagation();
       const a = b.dataset.act as LandAct;
-      if (a === "done") h.toggleExpand();
-      else if (a === "buy" || a === "lower") h.buyLand();
-      else if (a === "tab-add" || a === "tab-lower") h.landTab?.(a === "tab-add" ? "add" : "lower");
-      else if (a === "research" && b.dataset.jump) h.showResearch?.(b.dataset.jump);
+      const tool = this.landView?.job !== "add";
+      if (a === "done") tool ? this.chooseLandTool(null) : h.toggleExpand();
+      else if (a === "buy") h.buyLand();
+      else if (a === "shape") h.shapeLand?.();
     });
     this.root.appendChild(this.landCard);
 
@@ -1139,12 +1139,11 @@ export class Hud {
       b.dataset.tipName = info.name;
       b.dataset.tipDetail = info.detail;
       const details = () => this.tips.showDetails(b);
-      if (item.kind !== "tool") {
-        this.trayButtons.push([b, item]);
-        this.decorate(b, item);
-      }
+      this.trayButtons.push([b, item]);
+      this.decorate(b, item);
       if (item.kind === "tool") {
-        // A tool is chosen with a tap, then used on the land.
+        // A tool is chosen with a tap, then used on the land. (Game mode's Raise and Lower, on the Track tab: locked till
+        // Landscaping is learned, a tap says how; a tap on the one in use puts it away.)
         const tool = item.tool;
         b.classList.add("tray-tool");
         b.dataset.tool = tool;
@@ -1152,7 +1151,13 @@ export class Hud {
         b.title = "Tap the land";
         b.addEventListener("pointerdown", (e) => {
           e.preventDefault();
-          this.trayPress(e, scroller, { tap: () => this.chooseLandTool(tool), details });
+          this.trayPress(e, scroller, {
+            tap: () => {
+              if (this.lockedTap(b, item)) return;
+              this.chooseLandTool(this.landTool === tool && !this.landTabOpen ? null : tool);
+            },
+            details,
+          });
         });
       } else if (item.kind === "piece" || item.kind === "road" || item.kind === "signal") {
         // A piece is dragged out; once placed it stays ready (the next waits at the end it left: tap it to add it).
@@ -1232,6 +1237,7 @@ export class Hud {
       shownShelf = null;
       this.hidePlaceCard();
       // The Land tab switches land editing on (with its first tool), any other tab off.
+      this.landTabOpen = !!tab.land;
       this.chooseLandTool(tab.land ? (this.landTool ?? "move") : null);
       tabs.querySelectorAll("button").forEach((x) => x.classList.toggle("active", (x as HTMLElement).dataset.tab === tab.id));
       this.tray.classList.toggle("track-tab", !!tab.orient);
@@ -1581,6 +1587,8 @@ export class Hud {
 
   /** The land tool in use (the Land tab open), or null. */
   private landTool: LandTool | null = null;
+  /** The Land tab is open (Sandbox): its tools stay chosen till another tab opens. */
+  private landTabOpen = false;
 
   /** Choose a land tool (null when leaving the Land tab): mark it in the tray and tell the game. */
   chooseLandTool(tool: LandTool | null): void {
@@ -3083,7 +3091,7 @@ export class Hud {
 
   /** Show the land card (its contents: `LandView`, src/ui/land-card.ts), or hide it (null). Built only on change. */
   setLandCard(view: LandView | null): void {
-    this.landBtn.classList.toggle("active", view !== null);
+    this.landBtn.classList.toggle("active", view?.job === "add");
     this.landCard.hidden = view === null;
     if (view === null) {
       this.landShown = "";

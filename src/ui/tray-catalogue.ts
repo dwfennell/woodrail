@@ -159,6 +159,9 @@ export const TRACK_GROUPS: TrayGroup[] = [
   // (Its own shelf, not the end of Switch: the user found it "very tucked away" there.)
   { label: "Signals", items: [SIGNAL_ITEM, ONE_WAY_SIGNAL_ITEM] },
   { label: "Ups & downs", items: pieces("ramp", "ramp-curve", "ramp-curve-small", "ramp-curve-wide", "riser", "rack", "rack-short") },
+  // Game mode's Landscaping (a research): raise or lower a square a step, for coins (src/game/landscaping.ts). Beside the
+  // ramps, as what you'd reach for to meet a hill. (Sandbox's are on its Land tab, free.)
+  { label: "Landscaping", items: [{ kind: "tool", tool: "raise", label: "Raise" }, { kind: "tool", tool: "lower", label: "Lower" }], modes: ["game"] },
   { label: "Ends", items: pieces("buffer", "buffer-turnback", "balloon-loop", "balloon-loop-small") },
   // (No adapters or dog-bone joiner: any two ends join now. Old maps' adapters and joiners still load.)
 ];

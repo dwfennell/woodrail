@@ -1,7 +1,8 @@
-// The Add land card in Game mode, on a phone (390×844, touch) and a desktop (1440×900): `node tools/shots/add-land.mjs
-// <out dir> [<map file>]`. With a map file (a "woodrail-map:" text, as ☰ Copy map gives), it's loaded by `#load=` and
-// Landscaping is learned (setup); without one, a fresh Game map (not learned). Shots: the card open, a plot for sale
-// chosen, and (learned) Lower hills with a hill square chosen.
+// The Add land card and the Landscaping tools in Game mode, on a phone (390×844, touch) and a desktop (1440×900):
+// `node tools/shots/add-land.mjs <out dir> [<map file>]`. With a map file (a "woodrail-map:" text, as ☰ Copy map gives),
+// it's loaded by `#load=` and Landscaping is learned (setup); without one, a fresh Game map (not learned). Shots: the
+// card open, a plot for sale chosen; then the Track tab's Lower (locked: its note; learned: a hill square chosen) and
+// Raise (a square chosen).
 //
 // Setup shortcuts (not what's shown): Landscaping learned through the game's own `learned`, coins given as towns would
 // pay them. Starts its own dev server. SHOT_VIEW=phone|desktop for one view; SHOT_DEBUG=1 prints the camera and where
@@ -123,36 +124,80 @@ for (const view of VIEWS) {
     await shot("2-plot");
   } else console.log(`${name}: no plot badge on screen`);
 
-  // Lower hills (if learned): a hill square near the middle of the screen.
-  if (await tapButton("Lower hills")) {
-    await settle();
-    await shot("3-lower");
-    const sq = await p.evaluate(async () => {
+  // Done, then the Track tab's Landscaping shelf (as Show me opens a shelf): Lower, then Raise, each with a square chosen
+  // by a tap; not learned, a tap on Lower shows its lock note.
+  await tapButton("Done");
+  const tool = async (which) => {
+    await p.evaluate(() => window.woodrail.hud.openTray("track", "Landscaping"));
+    await p.waitForTimeout(600);
+    const box = await p.evaluate((which) => {
+      const b = document.querySelector(`.tray-tool[data-tool="${which}"]`);
+      if (!b) return null;
+      b.scrollIntoView({ inline: "center", block: "nearest" });
+      const r = b.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2, locked: b.classList.contains("locked") };
+    }, which);
+    if (box) await tap(box.x, box.y);
+    await p.waitForTimeout(700);
+    return box;
+  };
+  /** The square to raise (up) or lower nearest the view, glided to above the card; its screen point. */
+  const square = async (up) => {
+    const at = await p.evaluate(async (up) => {
       const { LandEditor } = await import("/src/landscape/edit.ts");
       const w = window.woodrail;
       const g = w.world.landscape.grid;
       const editor = new LandEditor(w.world.landscape, w.world.layout);
-      const r = w.canvas.getBoundingClientRect();
-      const card = document.querySelector(".land-card").getBoundingClientRect();
-      const V = w.camera.position.constructor;
+      const t = w.controls.target;
       let best = null;
       for (let i = 0; i < g.height.length; i++) {
-        if (g.height[i] < 1 || editor.check(i, -1) !== null) continue;
-        const v = new V(g.centreX(g.colOf(i)), g.height[i] * 48, g.centreZ(g.rowOf(i))).project(w.camera);
-        const x = r.left + ((v.x + 1) / 2) * r.width;
-        const y = r.top + ((1 - v.y) / 2) * r.height;
-        if (v.z > 1 || x < 30 || x > r.width - 30 || y < 120 || y > card.top - 20) continue;
-        const d = Math.hypot(x - r.width / 2, y - r.height * 0.4) - g.height[i] * 40;
-        if (!best || d < best.d) best = { x, y, d, h: g.height[i] };
+        if (!up && g.height[i] < 1) continue;
+        let ok = false;
+        try {
+          ok = editor.check(i, up ? 1 : -1) === null;
+        } catch {
+          // (A slot of the grid's arrays that isn't a square of the land.)
+        }
+        if (!ok) continue;
+        const x = g.centreX(g.colOf(i));
+        const z = g.centreZ(g.rowOf(i));
+        const d = Math.hypot(x - t.x, z - t.z) - (up ? 0 : g.height[i] * 200);
+        if (!best || d < best.d) best = { x, z, y: g.height[i] * 48, d };
       }
+      if (!best) return null;
+      w.director.glideTo(new w.camera.position.constructor(best.x, best.y, best.z), 900, { duration: 0.1, inRoom: true });
       return best;
-    });
+    }, up);
+    if (!at) return null;
+    await glided();
+    await settle();
+    return p.evaluate(({ x, y, z }) => {
+      const w = window.woodrail;
+      const v = new w.camera.position.constructor(x, y, z).project(w.camera);
+      const r = w.canvas.getBoundingClientRect();
+      return { x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height };
+    }, at);
+  };
+  const lower = await tool("lower");
+  if (lower?.locked) await shot("3-lower-locked");
+  else if (lower) {
+    await settle();
+    await shot("3-lower");
+    const sq = await square(false);
     if (sq) {
       await tap(sq.x, sq.y);
       await p.waitForTimeout(800);
       await settle();
-      await shot("4-square");
+      await shot("4-lower-square");
     } else console.log(`${name}: no hill square on screen`);
+    await tool("raise");
+    const up = await square(true);
+    if (up) {
+      await tap(up.x, up.y);
+      await p.waitForTimeout(800);
+      await settle();
+      await shot("5-raise-square");
+    } else console.log(`${name}: no square to raise on screen`);
   }
   if (errors.length) console.log(`${name} page errors:`, errors.slice(0, 3));
   await p.close();

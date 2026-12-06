@@ -303,15 +303,12 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .piece-card .halt-row { flex-direction: column; align-items: center; gap: 6px; width: 340px; max-width: 100%; }
 .piece-card .halt-row .card-hint { margin-top: 0; }
 .piece-card .halt-row .halt-town { height: auto; min-height: 44px; padding: 6px 14px; white-space: normal; }
-/* The Add land card (src/ui/land-card.ts): two tabs in a groove (Add land, Lower hills), what's chosen on maple rows,
-   the price stamped in gold against the coins you have, Done and the one painted button at the foot. */
+/* The land card (src/ui/land-card.ts): Add land (what's on the plot on maple rows, the price stamped in gold against the
+   coins you have), or Game mode's Raise or Lower tool (a step's price, the square's level as pegs). Done and the one
+   painted button at the foot. */
 .land-card { width: min(400px, calc(100vw - 24px)); box-sizing: border-box; align-items: stretch; gap: 10px; }
-.land-tabs { display: flex; gap: 3px; padding: 4px; border-radius: 10px; background: var(--groove); box-shadow: var(--groove-sh); }
-.land-tab { flex: 1 1 0; min-width: 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 6px; border: 0; border-radius: 7px; background: transparent; font: 400 16px/1 var(--display); letter-spacing: 0.02em; color: var(--wood-ink-soft); cursor: pointer; white-space: nowrap; }
-.land-tab.on { background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); color: var(--wood-ink); }
-.land-tab-icon { font-size: 17px; }
-.land-tab-lock { font-size: 14px; }
-.land-tab:not(.on) .land-tab-icon { opacity: 0.8; }
+.land-title { display: inline-flex; align-items: center; justify-content: center; gap: 6px; line-height: 1; }
+.land-title-icon { font-size: 18px; }
 .land-body { display: flex; flex-direction: column; gap: 8px; }
 .land-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .land-fact, .land-square { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
@@ -334,11 +331,8 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .land-pegs i { width: 14px; height: 14px; border-radius: 50%; background: var(--hole); box-shadow: inset 0 2px 2px rgba(80, 45, 10, 0.35); }
 .land-pegs i.on { background: var(--peg-green); box-shadow: var(--peg-drop); }
 .land-pegs i.top { background: var(--peg-yellow); box-shadow: var(--peg-drop), 0 0 0 2px var(--wood-ink); }
+.land-pegs i.next { box-shadow: inset 0 2px 2px rgba(80, 45, 10, 0.35), 0 0 0 2px var(--green); }
 .land-square .land-fact-words b { font-family: var(--display); font-weight: 400; font-size: 17px; letter-spacing: 0.02em; }
-.land-locked { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 8px; border: 1.5px dashed var(--pencil); text-align: center; }
-.land-locked-name { font: 400 18px/1.1 var(--display); letter-spacing: 0.02em; color: var(--wood-ink); }
-.land-locked-what { font-size: 13.5px; font-weight: 700; color: var(--wood-ink-soft); }
-.land-locked-how { font-size: 14px; font-weight: 800; color: var(--wood-ink); }
 .land-actions { justify-content: space-between; align-items: center; }
 .land-actions .land-done { flex: none; }
 .land-actions .land-go { flex: 1 1 auto; max-width: 260px; margin-left: auto; font-size: 17px; }

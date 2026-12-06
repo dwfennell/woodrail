@@ -129,7 +129,7 @@ import { viewOf } from "./ui/controls-tutorial";
 import { GAME_INDUSTRY_TAB, INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, shelfOf, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type LandTool, type TrayItem } from "./ui/tray-catalogue";
 import { ROAD_COINS, ROAD_TECH, roadShortText, roadsOnMap, roadsPrice, roadsSpare } from "./game/road-box";
 import { LAND_MESSAGES, plotSlotOf, setHeights } from "./landscape/edit";
-import { LANDSCAPING, lowerPrice, lowerRefusal } from "./game/landscaping";
+import { LANDSCAPING, lowerPrice, lowerRefusal, raisePrice, raiseRefusal } from "./game/landscaping";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { planUpgrade, STATION_UPGRADES, UPGRADE_NAMES, UPGRADE_UNDO_REFUSED, upgradeLand, type StationUpgrade } from "./game/station-upgrade";
 import { checkProp, TrackIndex } from "./props/placement";
@@ -420,9 +420,12 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         window.setTimeout(() => show.classList.remove("nudge"), 4000);
       },
       trayPointerDown: (item, e) => {
+        // (Game mode's Raise or Lower in use, on the Track tab: a piece taken out puts it away.)
+        if (mode === "game" && landTool) hud.chooseLandTool(null);
         if (trayAllowed(item)) interaction.startTrayDrag(item, e);
       },
       trayTap: (item, pointerType) => {
+        if (mode === "game" && landTool) hud.chooseLandTool(null);
         // A click (a mouse or pen) on a piece, a model or a train carries it, for clicks on the map to put down (or puts
         // it away, if it was carried). Saying why if it can't come out: the toy box is asked again as each goes down.
         if ((item.kind === "piece" || item.kind === "prop" || item.kind === "train") && pointerType !== "touch") {
@@ -532,7 +535,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // The pill opens the picker on the research it shows (QA P5: "Routes 10/40🪙", up next, opened on another).
       toggleBoard: (pill) => setBoardOpen(!board.open, (pill && pillResearch(progress)) || undefined),
       buyLand: () => buyLand(),
-      landTab: (tab) => setLowering(tab === "lower"),
+      shapeLand: () => shapeChosen(),
       clearRuin: () => clearShownRuin(),
       restoreRuin: () => restoreShownRuin(),
       // (What `newGame` really resets, `resetGoals` and a fresh map: the map, its track and trains, and the progress
@@ -928,12 +931,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 
   function setExpanding(on: boolean): void {
     expanding = on;
-    if (lowering) {
-      lowering = false;
-      lowerAt = -1;
-      interaction.landCursor = null;
-      interaction.showSquare(-1);
-    }
     if (on) hud.chooseLandTool(null);
     chosen = null;
     landNote = null;
@@ -957,7 +954,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       .sort((a, b) => Math.hypot(a.x - t.x, a.z - t.z) - Math.hypot(b.x - t.x, b.z - t.z));
     if (badges.length > 0)
       requestAnimationFrame(() => {
-        if (!expanding || lowering || badges.some((b) => inRoom([b], 36))) return;
+        if (!expanding || badges.some((b) => inRoom([b], 36))) return;
         // (No further out than the look-at point may still reach the land's edge: further, it's held in from the edge
         // by about half the view (`farInset`), and a phone's narrow view kept every plot past the edge off screen.)
         const reach = (PLOT_DEPTH / 2 + FAR_EDGE_SLACK) / Math.tan((game.camera.fov * Math.PI) / 360);
@@ -969,109 +966,109 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     game.invalidate();
   }
 
-  // ---- lowering hills (Landscaping, Game mode): the land card's second tab --------------------------------------
-
-  let lowering = false;
-  /** The square chosen to lower (−1: none yet). */
-  let lowerAt = -1;
-  /** The card's line under the rest: what to tap, or why not (null: the tab's own hint). */
+  /** The land card's line under the rest: what to tap, or why not (null: its own hint). */
   let landNote: string | null = null;
-  const canLandscape = () => mode === "game" && progress.learned.has(LANDSCAPING);
   const ADD_LAND_TEXT = "Tap a plot marked + to see what's on it.";
-  const LOWER_TEXT = "Tap a hill square on your land to lower it a step.";
 
-  /** The land card as things stand: its tab, the plot or square chosen, prices and coins (src/ui/land-card.ts). */
+  /** The Add land card as things stand: the plot chosen, its price and the coins (src/ui/land-card.ts). */
   function landView(): LandView {
     const game_ = mode === "game";
-    const bank = hasBank(game.landscape);
-    const how = game_ && !canLandscape() ? unlockHow(progress, LANDSCAPING) : null;
-    const view: LandView = { tab: lowering ? "lower" : "add", tabs: game_, locked: how && { how: how.text, jump: how.jump }, coins: game_ ? progress.coins : null, note: landNote, plot: null, price: null, square: null, steps: [1, 2, 3].map((h) => lowerPrice(h, bank)) };
-    if (!lowering) {
-      view.price = game_ ? plotPrice(game.landscape.grid.plots.length, bank) : null;
-      if (chosen) view.plot = landFacts(landForSale(game.landscape, chosen.px, chosen.pz));
-      else view.note ??= ADD_LAND_TEXT;
-      return view;
-    }
-    if (!canLandscape()) {
-      view.note = null;
-      return view;
-    }
-    if (lowerAt !== -1) {
-      const h = game.landscape.grid.height[lowerAt];
-      let total = 0;
-      for (let k = 1; k <= h; k++) total += lowerPrice(k, bank);
-      view.square = { height: h, price: lowerPrice(h, bank), total };
-    } else view.note ??= LOWER_TEXT;
+    const view: LandView = { job: "add", coins: game_ ? progress.coins : null, note: landNote, plot: null, price: game_ ? plotPrice(game.landscape.grid.plots.length, hasBank(game.landscape)) : null, square: null, steps: [] };
+    if (chosen) view.plot = landFacts(landForSale(game.landscape, chosen.px, chosen.pz));
+    else view.note ??= ADD_LAND_TEXT;
     return view;
   }
-  /** Show the land card afresh (a new note, or null for the tab's own hint). */
-  function landCard(note: string | null = null): void {
+  /** Show the Add land card afresh (a new note, or null for its own hint). */
+  function addLandCard(note: string | null = null): void {
     landNote = note;
     hud.setLandCard(landView());
   }
-  function addLandCard(note: string | null = null): void {
-    landCard(note);
-  }
-  function setLowering(on: boolean): void {
-    lowering = on;
-    lowerAt = -1;
-    chosen = null;
-    // (Locked: the tab shows what unlocks it; taps on the map do nothing new.)
-    interaction.landCursor = on && canLandscape() ? "#ffd27a" : null;
-    interaction.showSquare(-1);
-    game.landscapeView.showForSale(on ? [] : plotsForSale(game.landscape));
-    landCard();
-    game.invalidate();
+
+  // ---- Landscaping (Game mode): the tray's Raise and Lower tools (Track tab), a step at a time, for coins ----------
+
+  const canLandscape = () => mode === "game" && progress.learned.has(LANDSCAPING);
+  /** The square chosen to raise or lower (−1: none yet). */
+  let shapeAt = -1;
+  /** Game mode's Raise or Lower in use (Sandbox's tools are free and act at once: `editSquare`). */
+  const shaping = () => mode === "game" && (landTool === "raise" || landTool === "lower");
+
+  /** The tool's card: a step's price from each level, or the square chosen (its level, price, steps to flat). */
+  function shapeCard(note: string | null = null): void {
+    const up = landTool === "raise";
+    const bank = hasBank(game.landscape);
+    const view: LandView = { job: up ? "raise" : "lower", coins: progress.coins, note, plot: null, price: null, square: null, steps: [1, 2, 3].map((h) => (up ? raisePrice(h, bank) : lowerPrice(h, bank))) };
+    if (shapeAt !== -1) {
+      const h = game.landscape.grid.height[shapeAt];
+      let total = 0;
+      for (let k = 1; k <= h; k++) total += lowerPrice(k, bank);
+      view.square = { height: h, price: up ? raisePrice(h + 1, bank) : lowerPrice(h, bank), total };
+    } else view.note ??= up ? "Tap a square on your land to raise it a step." : "Tap a hill square on your land to lower it a step.";
+    hud.setLandCard(view);
   }
 
-  /** A tap while lowering hills: choose the square (its level and price on the card), or say why not. */
-  function chooseLower(x: number, y: number): void {
-    if (!canLandscape()) return;
+  /** Why square `i` can't go a step now, coins aside (null: it can). */
+  const shapeRefusal = (i: number) =>
+    landTool === "raise" ? raiseRefusal(game.landscape, interaction.landEditor(), i, Number.POSITIVE_INFINITY, hasBank(game.landscape)) : lowerRefusal(game.landscape, interaction.landEditor(), i, Number.POSITIVE_INFINITY, hasBank(game.landscape));
+
+  /**
+   * A tap with Raise or Lower: choose the square (its level and price on the card), or say why not. A second tap on the
+   * square chosen pays, as the card's button does.
+   */
+  function chooseShape(x: number, y: number): void {
     const i = interaction.squareAt(x, y);
-    lowerAt = -1;
+    if (i !== -1 && i === shapeAt) {
+      shapeChosen();
+      return;
+    }
+    shapeAt = -1;
     if (i === -1) {
       interaction.showSquare(-1);
-      landCard("That's not your land. Tap a hill square on it.");
+      shapeCard("That's not your land. Tap a square on it.");
       return;
     }
     interaction.showSquare(i);
-    // (Coins short: still chosen, its price shown against the coins, Lower it greyed.)
-    const why = lowerRefusal(game.landscape, interaction.landEditor(), i, Number.POSITIVE_INFINITY, hasBank(game.landscape));
+    // (Coins short: still chosen, its price shown against the coins, the button greyed.)
+    const why = shapeRefusal(i);
     if (why) {
-      landCard(why);
+      shapeCard(why);
       audio.refuse();
       hud.haptic("refuse");
     } else {
-      lowerAt = i;
-      landCard();
+      shapeAt = i;
+      shapeCard();
       audio.tap();
     }
     game.invalidate();
   }
 
-  /** "Lower it": pay, lower the square a step, and redraw its plot (not undoable: the coins are spent). */
-  function lowerChosen(): void {
-    const i = lowerAt;
-    if (i === -1) return;
+  /** Raise it / Lower it: pay, the square a step up or down, its plot redrawn (not undoable: the coins are spent). */
+  function shapeChosen(): void {
+    const i = shapeAt;
+    if (i === -1 || !shaping()) return;
+    const up = landTool === "raise";
     const editor = interaction.landEditor();
-    const why = lowerRefusal(game.landscape, editor, i, progress.coins, hasBank(game.landscape));
+    const bank = hasBank(game.landscape);
+    const why = up ? raiseRefusal(game.landscape, editor, i, progress.coins, bank) : lowerRefusal(game.landscape, editor, i, progress.coins, bank);
     if (why) {
-      lowerAt = -1;
-      landCard(why);
+      shapeCard(why);
+      audio.refuse();
       return;
     }
-    const price = lowerPrice(game.landscape.grid.height[i], hasBank(game.landscape));
-    if (editor.apply(i, -1)) return;
+    const h0 = game.landscape.grid.height[i];
+    const price = up ? raisePrice(h0 + 1, bank) : lowerPrice(h0, bank);
+    if (editor.apply(i, up ? 1 : -1)) return;
     progress.coins -= price;
     hud.setCoins(progress.coins);
     const t0 = performance.now();
     game.editLand([plotSlotOf(i)]);
-    console.info(`Woodrail: hill lowered, redrawn in ${Math.round(performance.now() - t0)} ms`);
+    console.info(`Woodrail: land ${up ? "raised" : "lowered"}, redrawn in ${Math.round(performance.now() - t0)} ms`);
     audio.putdown(true);
+    // (Still able to go another step: kept chosen, for the next; else why not, as a tap there would say.)
+    const next = shapeRefusal(i);
+    shapeAt = next === null ? i : -1;
     const h = game.landscape.grid.height[i];
-    // (Still a hill: kept chosen, for the next step.)
-    lowerAt = h > 0 ? i : -1;
-    landCard(h > 0 ? `Lowered a step, for ${price} coins.` : "Lowered: it's flat now. Tap another hill square.");
+    const done = up ? `Raised a step, for ${price} coins.` : h > 0 ? `Lowered a step, for ${price} coins.` : "Lowered: it's flat now.";
+    shapeCard(next === null ? done : `${done} ${h === 0 && !up ? "Tap another hill square." : `${next}.`}`);
     interaction.showSquare(i);
     scheduleSave();
   }
@@ -1097,8 +1094,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   // Land editing (the Land tab): a tool chosen, and taps on the land use it.
   let landTool: LandTool | null = null;
   function setLandTool(tool: LandTool | null): void {
+    const was = shaping();
     landTool = tool;
     if (tool && expanding) setExpanding(false);
+    shapeAt = -1;
     interaction.landCursor = tool === "raise" ? "#7ddc58" : tool === "lower" ? "#ffd27a" : null;
     interaction.landMove = tool === "move";
     if (tool !== "raise" && tool !== "lower") interaction.showSquare(-1);
@@ -1106,6 +1105,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       interaction.clearSelection();
       hud.hideCards();
     }
+    // Game mode's Raise and Lower: their card, with the prices (put away: the card goes with them).
+    if (shaping()) shapeCard();
+    else if (was && !expanding) hud.setLandCard(null);
   }
 
   /** Raise or lower the square at a screen point a block (one undo step), or say why not. */
@@ -1136,12 +1138,12 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       interaction.selectSceneryAt(x, y);
       return true;
     }
-    if (landTool) {
-      editSquare(x, y);
+    if (shaping()) {
+      chooseShape(x, y);
       return true;
     }
-    if (expanding && lowering) {
-      chooseLower(x, y);
+    if (landTool) {
+      editSquare(x, y);
       return true;
     }
     if (!expanding) {
@@ -1330,10 +1332,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   }
 
   function buyLand(): void {
-    if (lowering) {
-      lowerChosen();
-      return;
-    }
     if (!chosen) return;
     // Game mode: land costs coins.
     const price = plotPrice(game.landscape.grid.plots.length, hasBank(game.landscape));
@@ -2650,6 +2648,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function lockOf(item: ThingItem | TrayItem | { kind: string }): { tech: string; label: string } | null {
     // (A signal mark: locked till Signals is learned, as its tray badge says; its note and toast open Research there.)
     if (mode === "game" && item.kind === "signal") return progress.knows("piece:signal") ? null : { tech: ruleOf("piece:signal")!.tech!, label: ruleOf("piece:signal")!.label };
+    // (Raise and Lower, the Track tab's Landscaping shelf: locked till Landscaping is learned.)
+    if (mode === "game" && item.kind === "tool") return canLandscape() ? null : { tech: LANDSCAPING, label: techOf(LANDSCAPING)!.label };
     if (mode !== "game" || (item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop")) return null;
     const look = lockedLook(item);
     if (look) return { tech: look, label: "label" in item && typeof item.label === "string" ? item.label : techOf(look)!.label };
@@ -2705,6 +2705,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
     // (A signal mark: free once Signals is learned, signals spec §4.)
     if (item.kind === "signal") return progress.knows("piece:signal") ? null : { text: "Locked", empty: true, locked: true };
+    if (item.kind === "tool") return lockOf(item) ? { text: "Locked", empty: true, locked: true } : null;
     if (item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop") return null;
     const needs = thingsFor(item as ThingItem);
     if ([...needs.keys()].some((id) => !progress.knows(id)) || lockedLook(item)) return { text: "Locked", empty: true, locked: true };
