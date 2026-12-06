@@ -131,13 +131,31 @@ def porch(k, x, y):
     g.add(k.box(k.paint(TOY.red), 1.4, 18, 12, 0.8, 13.4, 0, 0), k.box(k.paint(TOY.yellow), 1.6, 1.6, 4, 0.4, 14, 9, 3))
     for z in (-13, 13):
         g.add(win_x(k, 13.4, 12, z, 7, 11))
-    # The clock lantern.
-    g.add(k.box(k.paint(TOY.white), 12, 10, 12, 1.4, 0, 40, 0))
-    g.add(k.cylX(k.paint(TOY.white), 3.8, 1.2, 6.4, 45, 0, 16), k.box(k.paint(TOY.black), 0.6, 3, 0.6, 0, 7.1, 45, 0), k.box(k.paint(TOY.black), 0.6, 0.6, 2.4, 0, 7.1, 45, 1))
-    cap = k.cone(k.paint(TOY.teal), 10.6, 9, 0, 50, 0, 4)
-    cap.rotation.y = PI / 4
-    g.add(cap, k.ball(k.paint(TOY.yellow), 1.6, 0, 60, 0))
+    # (No lantern on it: the hall's clock on the glass end above it is in view over the pediment.)
+    g.add(k.ball(k.paint(TOY.yellow), 2, 13, 43, 0))
     return k.at(g, x, y, 0)
+
+
+def clock_face(k, r, x, y, z, ry=0, gilt="#e3b23c"):
+    """A clock face facing +x at (x, y, z): grand.ts's clockFace (a cream face in a gold rim, four ticks, hands at ten
+    past ten, a pin), every part proud of the face so it reads as a clock from any side."""
+    g = Node()
+    black = k.paint(TOY.black)
+    g.add(k.cylX(k.paint(FRAME), r, 1.6, 0, 0, 0, 16), k.at(k.ring(k.paint(gilt), r, max(1, r * 0.08), 0, 0, 0, True, tube_segments=8, segments=24), 0.8, 0, 0, PI / 2))
+    for i in range(4):
+        a = i * PI / 2
+        h, w = (r * 0.1, r * 0.2) if i % 2 else (r * 0.2, r * 0.1)
+        g.add(k.box(black, 1, h, w, 0, 1.1, math.cos(a) * r * 0.72 - h / 2, math.sin(a) * r * 0.72))
+
+    def hand(length, w, depth, turn):
+        n = Node()
+        n.add(k.box(black, 1, length, w, 0, depth, -r * 0.1, 0))
+        n.rotation.x = -turn
+        return n
+
+    g.add(hand(r * 0.82, max(1, r * 0.1), 1.4, PI / 3), hand(r * 0.55, max(1.2, r * 0.15), 2.2, 305 / 180 * PI))
+    g.add(k.cylX(k.paint(gilt), max(0.8, r * 0.1), 1, 2.8, 0, 0, 8))
+    return k.at(g, x, y, z, ry)
 
 
 def lamp_post(k, x, y, z):
@@ -203,7 +221,7 @@ def stand(k, x, z, a, ry=0):
     return k.at(g, x, 0, z, ry)
 
 
-def flourishes(k, L, W, top, y0):
+def flourishes(k, L, W, y0):
     """The Exhibition's opening day (stage 4)."""
     ks = k.small
     g = Node()
@@ -233,9 +251,6 @@ def flourishes(k, L, W, top, y0):
     g.add(ks.cylX(gold, 5, 1.6, gx, y0 + 40, 0, 14), ks.cylX(ks.paint("#b0283a"), 3, 2, gx, y0 + 40, 0, 10))
     for s in (-1, 1):
         g.add(statue(k, gx - 14, y0, s * 30))
-    # The clock over the entrance.
-    g.add(ks.cylX(ks.paint(FRAME), 10, 1.6, L / 2 + 2, top + 3 + 22, 0, 16), ks.at(ks.ring(gold, 10.5, 1.2, 0, 0, 0, True, tube_segments=8, segments=20), L / 2 + 2.6, top + 25, 0, PI / 2))
-    g.add(ks.box(ks.paint(TOY.black), 1, 8, 1, 0, L / 2 + 3, top + 25, 0), ks.box(ks.paint(TOY.black), 1, 1, 6, 0, L / 2 + 3, top + 25, 2.4))
     for s in (-1, 1):
         g.add(stand(k, 60, s * (W / 2 + 22), TOY.red if s > 0 else TOY.blue, 0 if s > 0 else PI))
         g.add(elm(k, -50, s * (W / 2 + 62)))
@@ -291,12 +306,14 @@ def exhibition(k, stage):
     for fx in (-L / 2 + 22, -60, 60, L / 2 - 22):
         g.add(pennant(k, TOY.blue if fx < 0 else TOY.yellow, 18, fx, top + 3 + W / 2, 0))
     g.add(porch(ks, L / 2 + 13, y0))
+    # The hall's clock, high on the glass end over the porch, in front of the glass.
+    g.add(clock_face(ks, 9.5, L / 2 + 2.4, top + 31, 0, 0, TOY.yellow))
     g.add(ks.box(k.paint("#d9cdb6"), 22, 1, 20, 0.4, L / 2 + 37, y0, 0))
     for s in (-1, 1):
         g.add(lamp_post(k, L / 2 + 36, y0, s * 18))
     g.add(k.small.peg(TOY.red, TOY.black, L / 2 + 40, y0, 6), k.small.peg(TOY.blue, None, L / 2 + 44, y0, -6), k.small.peg(TOY.purple, TOY.yellow, L / 2 + 34, y0, -2))
     if stage == 4:
-        g.add(flourishes(k, L, W, top, y0))
+        g.add(flourishes(k, L, W, y0))
     return g
 
 

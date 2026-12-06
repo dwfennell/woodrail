@@ -84,7 +84,7 @@ function glassVault(k: Kit, r: number, len: number, x: number, y: number, z: num
   return g;
 }
 
-/** The front porch (+x): a cream block with a pediment, a red door, a clock lantern like the market hall's. */
+/** The front porch (+x): a cream block with a pediment, a red door, a gilt ball on the pediment's peak. */
 function porch(k: Kit, x: number, y: number): Group {
   const g = new Group();
   const cream = k.paint(TOY.cream);
@@ -92,10 +92,8 @@ function porch(k: Kit, x: number, y: number): Group {
   g.add(k.extrude(cream, [[-22, 0], [22, 0], [0, 12]], 28, 0, 0, 0, 0.6).rotateY(Math.PI / 2).translateY(30));
   g.add(k.box(k.paint(TOY.red), 1.4, 18, 12, 0.8, 13.4, 0, 0), k.box(k.paint(TOY.yellow), 1.6, 1.6, 4, 0.4, 14, 9, 3));
   for (const z of [-13, 13]) g.add(winX(k, 13.4, 12, z, 7, 11));
-  // The clock lantern.
-  g.add(k.box(k.paint(TOY.white), 12, 10, 12, 1.4, 0, 40, 0));
-  g.add(k.cylX(k.paint(TOY.white), 3.8, 1.2, 6.4, 45, 0, 16), k.box(k.paint(TOY.black), 0.6, 3, 0.6, 0, 7.1, 45, 0), k.box(k.paint(TOY.black), 0.6, 0.6, 2.4, 0, 7.1, 45, 1));
-  g.add(k.cone(k.paint(TOY.teal), 10.6, 9, 0, 50, 0, 4).rotateY(Math.PI / 4), k.ball(k.paint(TOY.yellow), 1.6, 0, 60, 0));
+  // (No lantern on it: the hall's clock on the glass end above it is in view over the pediment.)
+  g.add(k.ball(k.paint(TOY.yellow), 2, 13, 43, 0));
   return k.at(g, x, y, 0);
 }
 
@@ -195,7 +193,7 @@ function stand(k: Kit, x: number, z: number, a: string, ry = 0): Group {
 }
 
 /** The Exhibition's last flourishes (stage 4): what its opening day adds. */
-function flourishes(k: Kit, L: number, W: number, top: number, y0: number): Group {
+function flourishes(k: Kit, L: number, W: number, y0: number): Group {
   const g = new Group();
   const iron = k.paint(IRON);
   const gold = k.paint("#d9a441");
@@ -224,9 +222,6 @@ function flourishes(k: Kit, L: number, W: number, top: number, y0: number): Grou
   g.add(k.cylX(gold, 5, 1.6, gx, y0 + 40, 0, 14), k.cylX(k.paint("#b0283a"), 3, 2, gx, y0 + 40, 0, 10));
   // Statues on plinths inside the gates.
   for (const s of [-1, 1]) g.add(statue(k, gx - 14, y0, s * 30));
-  // An arched clock over the entrance: a gold-rimmed face on the glass front.
-  g.add(k.cylX(k.paint(FRAME), 10, 1.6, L / 2 + 2, top + 3 + 22, 0, 18), k.at(k.ring(gold, 10.5, 1.2, 0, 0, 0, true), L / 2 + 2.6, top + 25, 0, Math.PI / 2));
-  g.add(k.box(k.paint(TOY.black), 1, 8, 1, 0, L / 2 + 3, top + 25, 0), k.box(k.paint(TOY.black), 1, 1, 6, 0, L / 2 + 3, top + 25, 2.4));
   // Exhibit stands outside the long sides, and elms by the transept's ends.
   for (const s of [-1, 1]) {
     g.add(stand(k, 60, s * (W / 2 + 22), s > 0 ? TOY.red : TOY.blue, s > 0 ? 0 : Math.PI));
@@ -299,10 +294,12 @@ function exhibition(k: Kit, stage: Stage): Object3D {
     for (const fx of [-L / 2 + 22, -60, 60, L / 2 - 22]) g.add(pennant(k, fx < 0 ? TOY.blue : TOY.yellow, 18, fx, top + 3 + W / 2, 0));
     // The porch, a path to it, lamps and the first visitors.
     g.add(porch(k, L / 2 + 13, y0));
+    // The hall's clock, high on the glass end over the porch, in front of the glass.
+    g.add(clockFace(k, 9.5, L / 2 + 2.4, top + 31, 0, 0, TOY.yellow));
     g.add(k.box(k.paint("#d9cdb6"), 22, 1, 20, 0.4, L / 2 + 37, y0, 0));
     for (const s of [-1, 1]) g.add(lampPost(k, L / 2 + 36, y0, s * 18));
     g.add(k.peg(TOY.red, TOY.black, L / 2 + 40, y0, 6), k.peg(TOY.blue, null, L / 2 + 44, y0, -6), k.peg(TOY.purple, TOY.yellow, L / 2 + 34, y0, -2));
-    if (stage === 4) g.add(flourishes(k, L, W, top, y0));
+    if (stage === 4) g.add(flourishes(k, L, W, y0));
   } else {
     // Half built: the far half's glass not on yet, scaffolding over it, a crane and goods.
     g.add(scaffold(k, L * 0.55, W + 14, W / 2 + WALL + 10, L * 0.22, 0));
@@ -561,17 +558,31 @@ function goldLetters(k: Kit, text: string, x: number, y: number, z: number, px =
   return g;
 }
 
-/** A clock face facing +x at (x, y, z): a cream face, a gold rim, black hands at ten to two. */
-function clockFace(k: Kit, r: number, x: number, y: number, z: number, ry = 0): Group {
+/**
+ * A clock face facing +x at (x, y, z), `r` its radius: a cream face in a gold rim, four ticks at 12, 3, 6 and 9, a
+ * short hour hand and a longer minute hand at ten past ten, and a pin over them, every part standing proud of the face
+ * so it reads as a clock from any side; `gilt` the rim's and pin's colour (one the model has already: no new material).
+ * Mirrored in tools/blender/grand.py (`clock_face`) for the Blender-made models.
+ */
+function clockFace(k: Kit, r: number, x: number, y: number, z: number, ry = 0, gilt = "#e3b23c"): Group {
   const g = new Group();
-  g.add(k.cylX(k.paint(FRAME), r, 1.6, 0, 0, 0, 16), k.at(k.ring(k.paint("#e3b23c"), r, 1, 0, 0, 0, true), 0.8, 0, 0, Math.PI / 2));
-  const minute = k.box(k.paint(TOY.black), 1, r * 0.8, 1.2, 0, 1.2, 0, 0);
-  minute.geometry.translate(0, r * 0.4 - (r * 0.8) / 2, 0);
-  minute.rotation.x = 0.6;
-  const hour = k.box(k.paint(TOY.black), 1, r * 0.55, 1.4, 0, 1.2, 0, 0);
-  hour.geometry.translate(0, r * 0.27 - (r * 0.55) / 2, 0);
-  hour.rotation.x = -0.9;
-  g.add(minute, hour, k.cylX(k.paint(TOY.black), 1.4, 2, 1.4, 0, 0, 8));
+  const black = k.paint(TOY.black);
+  g.add(k.cylX(k.paint(FRAME), r, 1.6, 0, 0, 0, 16), k.at(k.ring(k.paint(gilt), r, Math.max(1, r * 0.08), 0, 0, 0, true), 0.8, 0, 0, Math.PI / 2));
+  // The ticks: little blocks just inside the rim.
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const [h, w] = i % 2 ? [r * 0.1, r * 0.2] : [r * 0.2, r * 0.1];
+    g.add(k.box(black, 1, h, w, 0, 1.1, Math.cos(a) * r * 0.72 - h / 2, Math.sin(a) * r * 0.72));
+  }
+  // The hands, each from a little behind the middle out, turned clockwise as the face is seen from +x (−x about x).
+  const hand = (len: number, w: number, depth: number, turn: number): Group => {
+    const h = new Group();
+    h.add(k.box(black, 1, len, w, 0, depth, -r * 0.1, 0));
+    h.rotation.x = -turn;
+    return h;
+  };
+  g.add(hand(r * 0.82, Math.max(1, r * 0.1), 1.4, Math.PI / 3), hand(r * 0.55, Math.max(1.2, r * 0.15), 2.2, (305 / 180) * Math.PI));
+  g.add(k.cylX(k.paint(gilt), Math.max(0.8, r * 0.1), 1, 2.8, 0, 0, 8));
   return k.at(g, x, y, z, ry);
 }
 
@@ -672,7 +683,7 @@ function grandCentral(k: Kit, stage: Stage): Object3D {
   const TX = 0, TZ = BZ - 4, TW = 40, TH = 150;
   g.add(k.box(stone, TW, TH, TW, 3, TX, 2, TZ));
   g.add(k.box(trim, TW + 4, 4, TW + 4, 1, TX, TH - 34, TZ), k.box(trim, TW + 4, 4, TW + 4, 1, TX, TH, TZ));
-  for (const [dx, dz, ry] of [[TW / 2, 0, 0], [-TW / 2, 0, Math.PI], [0, TW / 2, -Math.PI / 2], [0, -TW / 2, Math.PI / 2]] as const) g.add(clockFace(k, 13, TX + dx, TH - 16, TZ + dz, ry));
+  for (const [dx, dz, ry] of [[TW / 2, 0, 0], [-TW / 2, 0, Math.PI], [0, TW / 2, -Math.PI / 2], [0, -TW / 2, Math.PI / 2]] as const) g.add(clockFace(k, 12, TX + dx, TH - 15, TZ + dz, ry));
   g.add(k.cone(k.paint("#3f6f63"), TW / 2 + 6, 56, TX, TH + 4, TZ, 4).rotateY(Math.PI / 4));
   g.add(k.cyl(k.paint("#e3b23c"), 1.2, 14, TX, TH + 58, TZ, 1.2, 6), k.ball(k.paint("#e3b23c"), 3, TX, TH + 74, TZ));
   for (const fx of [-BW / 2 + 10, -70, 70, BW / 2 - 10]) g.add(pennant(k, fx < 0 ? TOY.red : TOY.blue, 20, fx, 14 + BH, front - 4));
