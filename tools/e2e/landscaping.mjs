@@ -337,6 +337,37 @@ if (badge) {
     return plotPrice(window.woodrail.world.landscape.grid.plots.length);
   });
   check("a tap on the badge: what's on the plot, its price stamped against the coins, Add this land", !!plot?.text && plot.text.includes(`${price}🪙`) && plot.text.includes("You have 2000🪙") && plot.enabled.includes(`Add this land · ${price}🪙`), JSON.stringify({ plot, price }));
+  await glided();
+  await settle();
+  // The whole plot framed above the card: its four corners on the ground and its badge between the top bar and the
+  // card, drawn big enough to see what's on it (at least half the room's width or height).
+  const framed = await p.evaluate(async ({ px, pz }) => {
+    const { PLOT_WIDTH, PLOT_DEPTH } = await import("/src/landscape/grid.ts");
+    const w = window.woodrail;
+    const r = w.canvas.getBoundingClientRect();
+    const card = document.querySelector(".land-card").getBoundingClientRect();
+    const top = Math.max(...[...document.querySelectorAll(".hud .goals, .hud .actions, .hud .brand")].map((e) => e.getBoundingClientRect().bottom), 0);
+    const V = w.camera.position.constructor;
+    const x0 = px * PLOT_WIDTH;
+    const z0 = pz * PLOT_DEPTH;
+    const pts = [
+      [x0, 0, z0],
+      [x0 + PLOT_WIDTH, 0, z0],
+      [x0, 0, z0 + PLOT_DEPTH],
+      [x0 + PLOT_WIDTH, 0, z0 + PLOT_DEPTH],
+      [x0 + PLOT_WIDTH / 2, 320, z0 + PLOT_DEPTH / 2],
+    ].map(([x, y, z]) => {
+      const v = new V(x, y, z).project(w.camera);
+      return { x: Math.round(r.left + ((v.x + 1) / 2) * r.width), y: Math.round(r.top + ((1 - v.y) / 2) * r.height), front: v.z < 1 };
+    });
+    const inside = pts.every((q) => q.front && q.x >= 0 && q.x <= r.width && q.y >= top && q.y <= card.top);
+    const xs = pts.map((q) => q.x);
+    const ys = pts.map((q) => q.y);
+    const big = (Math.max(...xs) - Math.min(...xs)) / r.width >= 0.5 || (Math.max(...ys) - Math.min(...ys)) / (card.top - top) >= 0.5;
+    return { inside, big, top: Math.round(top), cardTop: Math.round(card.top), width: r.width, pts };
+  }, badge);
+  check("…the camera frames the whole plot above the card: its corners and badge between the top bar and the card", framed.inside, JSON.stringify(framed));
+  check("…near enough to see what's on it: the plot spans at least half the room", framed.big, JSON.stringify(framed));
   await shot("4-plot");
   const which = await p.evaluate(() => {
     const w = window.woodrail;

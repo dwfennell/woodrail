@@ -1164,12 +1164,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
     chosen = p;
     game.landscapeView.showForSale(forSale, chosen);
-    // (The card grows with what's on the plot: the plot kept in the room above it.)
-    const badge = new Vector3((p.px + 0.5) * PLOT_WIDTH, 320, (p.pz + 0.5) * PLOT_DEPTH);
-    const middle = badge.clone().setY(0);
+    // The whole plot framed above the card (once it has grown with what's on the plot), its edges and its badge in the
+    // room, as near as shows it all: what you're buying. (QA: framing the badge alone left a phone looking at empty sea,
+    // the plot's harbour and river off screen.)
     requestAnimationFrame(() => {
-      if (chosen !== p || inRoom([badge, middle], 24)) return;
-      frameInRoom([badge, middle], game.camera.position.distanceTo(game.controls.target));
+      if (chosen !== p) return;
+      const pts = plotFrame(p);
+      frameInRoom(pts, 0, game.controls.maxDistance, pts.length);
     });
     addLandCard();
     game.invalidate();
@@ -4288,6 +4289,19 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (Math.abs(distance - fit.distance) > 1) fit = fitOf(shown, distance, distance);
     game.follow(-1);
     game.director.glideTo(fit.target, distance, { theta: now.theta, duration: 0.7 });
+  }
+
+  /** A plot's corners on the ground and its badge (`showForSale`'s, 320 mm up): what framing a plot shows. */
+  function plotFrame(p: { px: number; pz: number }): Vector3[] {
+    const x0 = p.px * PLOT_WIDTH;
+    const z0 = p.pz * PLOT_DEPTH;
+    return [
+      new Vector3(x0, 0, z0),
+      new Vector3(x0 + PLOT_WIDTH, 0, z0),
+      new Vector3(x0, 0, z0 + PLOT_DEPTH),
+      new Vector3(x0 + PLOT_WIDTH, 0, z0 + PLOT_DEPTH),
+      new Vector3(x0 + PLOT_WIDTH / 2, 320, z0 + PLOT_DEPTH / 2),
+    ];
   }
 
   /** Are these points on screen in the map's room (with a margin), as the camera is now? */
