@@ -59,8 +59,19 @@ for (const view of VIEWS) {
   }
   await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 240000 });
   await settle();
+  await settle();
+  await p.keyboard.press("Escape");
+  if (MAP) {
+    await p.evaluate(() => {
+      const w = window.woodrail;
+      if (!w.progress().learned.has("landscaping")) w.learn("landscaping");
+      if (w.progress().coins < 1500) (w.progress().coins = 1500), w.hud.setCoins(1500);
+    });
+    await p.waitForTimeout(2500);
+  }
   // The land around (the plots for sale) is made and drawn a slice at a time after load, about 75 s on SwiftShader:
   // waited for, so a chosen plot shows what's on it rather than the bare backdrop.
+  // (After the setup: learning can set the land around going again.)
   await p
     .waitForFunction(
       async () => {
@@ -73,17 +84,9 @@ for (const view of VIEWS) {
       null,
       { timeout: 240000, polling: 2000 },
     )
+    .then(() => process.env.SHOT_DEBUG && console.log(`${name}: the land around drawn`))
     .catch(() => console.log(`${name}: the land around wasn't all drawn after 240 s`));
   await settle();
-  await p.keyboard.press("Escape");
-  if (MAP) {
-    await p.evaluate(() => {
-      const w = window.woodrail;
-      if (!w.progress().learned.has("landscaping")) w.learn("landscaping");
-      if (w.progress().coins < 1500) (w.progress().coins = 1500), w.hud.setCoins(1500);
-    });
-    await p.waitForTimeout(2500);
-  }
   // Open Add land (a toast over the top bar can take the first tap).
   for (let k = 0; k < 4 && !(await cardOpen()); k++) {
     if (!(await tapButton("Choose land to add to the map")) && !(await tapButton("Add land"))) {
