@@ -157,7 +157,8 @@ describe("Game mode's railway kits on the tray", () => {
     // With its Locked ones (less the wind turbine and the radio mast: hidden till learned).
     expect(industries[0].items.map(trayKey)).toEqual(["piece:depot-workshop", "piece:depot-school", "piece:depot-postoffice", "piece:depot-power"]);
     const nothing = () => false;
-    expect(shownGroups(tab("track").groups, nothing).map((g) => g.label)).toEqual(["Straight", "Curve", "Switch", "Signals", "Ups & downs", "Ends", "Bridges"]);
+    // (Landscaping's Raise and Lower show Locked from the start, so the tools can be found: not a kit shelf.)
+    expect(shownGroups(tab("track").groups, nothing).map((g) => g.label)).toEqual(["Straight", "Curve", "Switch", "Signals", "Ups & downs", "Landscaping", "Ends", "Bridges"]);
     // Pieces not learned yet that aren't kits still show (Locked), as before.
     expect(shownGroups(tab("track").groups, nothing).flatMap(keys)).toContain("piece:switch");
     expect(shownGroups(tab("trains").groups, nothing).flatMap(keys)).not.toContain("train:Track cleaner");
