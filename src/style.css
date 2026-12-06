@@ -2132,15 +2132,11 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .here-none { flex: 0 0 auto; display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 3px; background: var(--mottle); color: var(--stamp-brown); box-shadow: inset 0 0 0 1.6px rgba(90, 58, 26, 0.6); font-size: 12.5px; font-weight: 800; line-height: 1; white-space: nowrap; transform: rotate(-1.5deg); }
 .here-add { flex: 0 0 auto; min-height: 44px; padding-inline: 10px; }
 .here-trains { display: flex; flex-wrap: wrap; gap: 6px; }
-/* A train: a small beech block, its engine's name and its cars in a routed groove, a wagon a glyph */
-.here-train { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; max-width: 100%; padding: 0 8px 3px 10px; border: 0; border-radius: 9px; background: var(--grain), linear-gradient(180deg, var(--beech-hi), var(--beech-lo)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -3px 0 var(--end-grain), var(--tile-drop); font: inherit; color: var(--wood-ink); cursor: pointer; }
+/* A train: a small beech block, its engine's name and its cars drawn small with their loads (.train-strip) */
+.here-train { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; max-width: 100%; padding: 3px 8px 5px 10px; border: 0; border-radius: 9px; background: var(--grain), linear-gradient(180deg, var(--beech-hi), var(--beech-lo)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -3px 0 var(--end-grain), var(--tile-drop); font: inherit; color: var(--wood-ink); cursor: pointer; }
 .here-train:active { transform: translateY(1px); }
 .here-train.open { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -1px 0 var(--end-grain), 0 0 0 2.5px var(--wood-ink); }
 .here-engine { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 800; line-height: 1; }
-.here-strip { flex: 0 0 auto; display: inline-flex; align-items: center; height: 24px; padding: 0 5px; border-radius: 5px; background: var(--groove); box-shadow: var(--groove-sh); gap: 2px; font-size: 15px; font-weight: 800; line-height: 1; white-space: nowrap; }
-/* (an empty car: its wagon, or the good it waits for, faded; what's on board stands out) */
-.here-car-icon.empty { opacity: 0.5; }
-.here-more { margin-left: 3px; font-size: 13px; color: var(--wood-ink-soft); }
 /* A train's cars, opened under its row: each car and what it holds, then its own card */
 .here-detail { display: flex; flex-direction: column; margin-top: 4px; padding-top: 4px; border-top: 1.5px dashed var(--pencil); }
 .here-car { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; font-size: 14px; font-weight: 700; line-height: 1.2; color: var(--wood-ink-soft); }

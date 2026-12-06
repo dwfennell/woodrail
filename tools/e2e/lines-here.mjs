@@ -79,7 +79,7 @@ const linesHere = () =>
       empty: r.classList.contains("empty"),
       none: r.querySelector(".here-none")?.textContent ?? "",
       add: !!r.querySelector(".here-add"),
-      trains: [...r.querySelectorAll(".here-train")].map((t) => ({ engine: Number(t.dataset.engine), text: t.textContent, strip: t.querySelector(".here-strip")?.textContent ?? "", icons: t.querySelectorAll(".here-car-icon").length, h: t.getBoundingClientRect().height })),
+      trains: [...r.querySelectorAll(".here-train")].map((t) => ({ engine: Number(t.dataset.engine), text: t.textContent, name: t.querySelector(".here-engine")?.textContent ?? "", cars: t.querySelectorAll(".train-strip .ts-car").length, badges: [...t.querySelectorAll(".ts-load")].map((x) => x.textContent), h: t.getBoundingClientRect().height })),
       detail: [...r.querySelectorAll(".here-car")].map((c) => [c.querySelector(".here-car-name")?.textContent ?? c.textContent, c.querySelector(".here-car-load")?.textContent ?? ""]),
     }));
     return { rows, newRoute: !!box.querySelector(".route-new-here"), title: document.querySelector(".depot-card .card-title, .depot-card h2")?.textContent ?? "" };
@@ -121,10 +121,10 @@ try {
   );
   check("1. every row says its stops", rows.every((r) => /^\d+ stops?$/.test(r.stops)), JSON.stringify(rows.map((r) => r.stops)));
   // Each chip's strip: a glyph a car past the engines, as the train has them.
-  const cars = await p.evaluate((engines) => engines.map((e) => window.woodrail.sim.findCar(e)?.train.cars.filter((c) => c.kind !== "engine").length ?? -1), busy.map((r) => r.trains[0].engine));
+  const cars = await p.evaluate((engines) => engines.map((e) => window.woodrail.sim.findCar(e)?.train.cars.length ?? -1), busy.map((r) => r.trains[0].engine));
   check(
-    "1. each train chip: its engine's name and a strip of its cars",
-    busy.every((r, i) => r.trains[0].text.startsWith("🚂") && r.trains[0].icons === Math.min(cars[i], 6)),
+    "1. each train chip: its engine's name and a strip of its cars (at most 7 drawn, then +n)",
+    busy.every((r, i) => r.trains[0].name.length > 0 && r.trains[0].cars === (cars[i] > 7 ? 6 : cars[i])),
     JSON.stringify(busy.map((r, i) => [r.trains[0].text, cars[i]])),
   );
   check("1. train chips are 44 px tall at least", busy.every((r) => r.trains[0].h >= 44), JSON.stringify(busy.map((r) => r.trains[0].h)));
@@ -132,7 +132,7 @@ try {
   await shot("after-rows");
 
   // 2. A train's cars, under its row.
-  const first = busy.find((r) => cars[busy.indexOf(r)] > 0) ?? busy[0];
+  const first = busy.find((r) => cars[busy.indexOf(r)] > 1) ?? busy[0];
   const engine = first.trains[0].engine;
   await tapEl(`.depot-routes .here-train[data-engine="${engine}"]`);
   await sleep(200);
@@ -166,13 +166,7 @@ try {
     return { car: car.id, kind };
   }, engine);
   if (changed?.kind) {
-    // Filled: its icon in the strip lights (the rows drawn again: a car filled or emptied changes the strip).
-    await p.evaluate(({ car, kind }) => window.woodrail.economy.setCargo(car, kind, 1), changed);
-    await frames();
-    await sleep(200);
-    const lit = await p.evaluate((engine) => [...document.querySelectorAll(`.depot-routes .here-train[data-engine="${engine}"] .here-car-icon`)].some((x) => !x.classList.contains("empty")), engine);
-    check("2. a car filled: its icon in the train's strip is lit", lit);
-    // More of the same: only the open detail is said again.
+    // Loaded: its badge in the strip and the open detail follow it, written in place (the rows aren't drawn again).
     await p.evaluate(({ car, kind }) => {
       const w = window.woodrail;
       w.__hereRows = document.querySelector(".depot-routes .here-rows");
@@ -180,12 +174,13 @@ try {
     }, changed);
     await frames();
     await sleep(200);
-    const after = await p.evaluate(({ car }) => {
+    const after = await p.evaluate(({ car, engine }) => {
       const w = window.woodrail;
       const loads = [...document.querySelectorAll(".depot-routes .here-car-load")].map((x) => x.textContent);
-      return { same: w.__hereRows === document.querySelector(".depot-routes .here-rows"), loads, count: w.economy.cargoOf(car).count, room: w.economy.wagonCapacity };
-    }, changed);
-    check("2. its load growing: the open detail follows it, the rows aren't drawn again", after.same && after.count === 2 && after.loads.some((l) => l.endsWith(` 2/${after.room}`)), JSON.stringify(after));
+      const badges = [...document.querySelectorAll(`.depot-routes .here-train[data-engine="${engine}"] .ts-load`)].map((x) => x.textContent);
+      return { same: w.__hereRows === document.querySelector(".depot-routes .here-rows"), loads, badges, count: w.economy.cargoOf(car).count, room: w.economy.wagonCapacity };
+    }, { ...changed, engine });
+    check("2. a car loaded: the strip's badge and the open detail follow it, the rows aren't drawn again", after.same && after.count === 2 && after.loads.some((l) => l.endsWith(` 2/${after.room}`)) && after.badges.some((b) => b.endsWith("2")), JSON.stringify(after));
   } else check("2. the open train has a wagon to load", false, JSON.stringify(changed));
 
   // 3. Closed again; + Train opens the line's sheet on its trains.

@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { GOODS_ICON } from "../economy/cargo";
-import { WAGON_ICON } from "../economy/wagons";
-import { carDetails, carName, ENGINE_ICON, hereTrain, linesHere, STRIP_CARS, stripIcon, type HereCarIn, type HereLineIn } from "./lines-here";
+import { carDetails, hereTrain, linesHere, type HereLineIn } from "./lines-here";
+import type { StripCar } from "./train-strip";
 import { RIDER_ICON } from "./train-summary";
 
-const engine = (id: number): HereCarIn => ({ id, kind: "engine", takes: [] });
-const van = (id: number, takes: HereCarIn["takes"] = ["tools"]): HereCarIn => ({ id, kind: "van", takes });
+const engine = (id: number): StripCar => ({ id, kind: "engine", cargo: null, count: 0, room: 0 });
+const van = (id: number, cargo: StripCar["cargo"] = null, count = 0): StripCar => ({ id, kind: "van", cargo, count, room: 8 });
 const line = (id: number, name: string, depots: number[], trains: HereLineIn["trains"] = []): HereLineIn => ({ id, name, colour: "#123456", stops: depots.map((depotId) => ({ depotId })), trains });
 
 describe("linesHere", () => {
@@ -42,56 +42,39 @@ describe("linesHere", () => {
   });
 });
 
-describe("a train's strip", () => {
-  it("each car past the engines: a wagon set to one good, that good; to several or none, the wagon; a coach, a rider", () => {
-    expect(stripIcon(engine(1))).toBe(ENGINE_ICON);
-    expect(stripIcon(van(2))).toBe(GOODS_ICON.tools);
-    expect(stripIcon(van(3, ["tools", "paint"]))).toBe(WAGON_ICON);
-    expect(stripIcon({ id: 4, kind: "hopper", takes: [] })).toBe(WAGON_ICON);
-    expect(stripIcon({ id: 5, kind: "passenger", takes: [] })).toBe(RIDER_ICON);
-    // (goods on board win over what it's set to carry)
-    expect(stripIcon(van(6, ["tools", "paint"]))).toBe(WAGON_ICON);
-    expect(stripIcon({ ...van(6, ["tools", "paint"]), cargo: "paint" })).toBe(GOODS_ICON.paint);
-    expect(stripIcon({ ...van(7), cargo: "paint" })).toBe(GOODS_ICON.paint);
-    const t = hereTrain({ engine: 1, name: "Ada", cars: [engine(1), engine(9), van(2), { id: 3, kind: "hopper", takes: ["stone"] }, { id: 4, kind: "passenger", takes: [] }] });
-    expect(t.strip.map((c) => c.icon).join("")).toBe(`${GOODS_ICON.tools}${GOODS_ICON.stone}${RIDER_ICON}`);
-    expect(t.strip.map((c) => c.name)).toEqual(["Goods van", "Hopper", "Coach"]);
-    expect(t.strip.map((c) => c.loaded)).toEqual([false, false, false]);
-    expect(t.more).toBe(0);
-    const full = hereTrain({ engine: 1, name: "Ada", cars: [engine(1), { ...van(2), cargo: "tools" }, { id: 4, kind: "passenger", takes: [], riders: 2 }, van(5)] });
-    expect(full.strip.map((c) => c.loaded)).toEqual([true, true, false]);
-    expect(t.label).toBe("Ada: 3 cars");
-  });
-
-  it("a long train: the first STRIP_CARS cars, then how many more", () => {
-    const cars = [engine(1), ...Array.from({ length: STRIP_CARS + 3 }, (_, i) => van(10 + i))];
-    const t = hereTrain({ engine: 1, name: "Long", cars });
-    expect(t.strip).toHaveLength(STRIP_CARS);
-    expect(t.more).toBe(3);
+describe("a train's chip", () => {
+  it("its cars as given (the strip's), its label counting the cars past the engines", () => {
+    const cars = [engine(1), engine(9), van(2, "tools", 3), van(3)];
+    const t = hereTrain({ engine: 1, name: "Ada", cars });
+    expect(t.cars).toBe(cars);
+    expect(t.label).toBe("Ada: 2 cars");
     expect(hereTrain({ engine: 1, name: "Solo", cars: [engine(1)] }).label).toBe("Solo: No cars");
+    expect(hereTrain({ engine: 1, name: "Bo", cars: [engine(1), van(2)] }).label).toBe("Bo: 1 car");
   });
 });
 
 describe("carDetails", () => {
-  it("each car past the engines and what it holds now, or waits for", () => {
-    const d = carDetails([
-      { kind: "engine", room: 0, takes: [] },
-      { kind: "van", cargo: "tools", count: 6, room: 8, takes: ["tools"] },
-      { kind: "hopper", cargo: null, count: 0, room: 8, takes: ["stone"] },
-      { kind: "hopper", cargo: null, count: 0, room: 8, takes: ["grain", "stone", "coal", "ore"] },
-      { kind: "passenger", count: 3, room: 6, takes: [] },
-      { kind: "caboose", room: 8, takes: [] },
-    ]);
+  it("each car past the engines and what it holds now, or what it's set to carry", () => {
+    const takes: Record<number, ("stone" | "grain" | "coal" | "ore")[]> = { 3: ["stone"], 4: ["grain", "stone", "coal", "ore"], 7: [] };
+    const d = carDetails(
+      [
+        engine(1),
+        van(2, "tools", 6),
+        { id: 3, kind: "hopper", cargo: null, count: 0, room: 8 },
+        { id: 4, kind: "hopper", cargo: null, count: 0, room: 8 },
+        { id: 5, kind: "passenger", cargo: null, count: 3, room: 6 },
+        { id: 6, kind: "caboose", cargo: null, count: 0, room: 0 },
+        { id: 7, kind: "van", cargo: null, count: 0, room: 8 },
+      ],
+      (c) => takes[c.id] ?? [],
+    );
     expect(d).toEqual([
       { name: "Goods van", load: `${GOODS_ICON.tools} 6/8`, full: true },
       { name: "Hopper", load: `Empty · ${GOODS_ICON.stone} stone`, full: false },
       { name: "Hopper", load: `Empty · ${GOODS_ICON.grain} ${GOODS_ICON.stone} +2`, full: false },
       { name: "Coach", load: `${RIDER_ICON} 3/6`, full: true },
       { name: "Caboose", load: "", full: false },
+      { name: "Goods van", load: "Empty", full: false },
     ]);
-  });
-
-  it("names every car kind", () => {
-    for (const k of ["engine", "hopper", "passenger", "caboose", "timber", "van", "cleaner", "tanker", "reefer", "carrier", "oiltank", "crane", "mailvan", "sortvan", "cage"] as const) expect(carName(k)).not.toBe("Wagon");
   });
 });

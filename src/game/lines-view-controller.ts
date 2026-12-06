@@ -1,19 +1,21 @@
 import type { Vector3 } from "three";
-import { CARGO, CARRIES, GOODS_ICON } from "../economy/cargo";
+import { CARRIES, GOODS_ICON } from "../economy/cargo";
 import { ribbonScale, RouteView, type DiscSpec, type RibbonSpec } from "../render/route-view";
 import type { Cursor, Train } from "../sim";
 import type { Layout } from "../track";
 import type { Hud } from "../ui/hud";
 import { LinesView } from "../ui/lines-view";
+import { carStrip, fillStrip } from "../ui/train-strip";
 import type { Game } from "./game";
 import type { Interaction } from "./interaction";
-import { carDetails, ENGINE_ICON, linesHere, type HereLineIn, type HereRow, type HereTrainIn } from "./lines-here";
+import { carDetails, linesHere, STRIP_CARS, type HereLineIn, type HereRow, type HereTrainIn } from "./lines-here";
 import { HEALTH_WORDS, type LineHealth } from "./line-health";
 import { loadsWords } from "./line-sheet-text";
 import { legStop, trainsOn, turnTrains, type NotTurned } from "./lines";
 import type { GameMode } from "./modes";
 import type { Progress } from "./progress";
 import { legFromCursor, viaLegs } from "./route-path";
+import { stripCars } from "./train-strip";
 import { lostStopName, routeStops } from "./route-stops";
 
 export interface LinesViewHost {
@@ -51,6 +53,8 @@ export class LinesViewController {
   private hereLoads = -1;
   /** The lines calling at the open place, found again each frame for its key (one set, kept). */
   private readonly hereCalling = new Set<number>();
+  /** Each train's strip in the drawn rows, by engine: loads are written into them in place. */
+  private readonly hereStrips = new Map<number, HTMLElement>();
   private linesAt = 0;
   private linesKey = "";
 
@@ -139,7 +143,8 @@ export class LinesViewController {
    * name (a tap opens the line), its stops, its trains as chips with their cars as a strip of icons, a chip's tap
    * opening what each car holds under the row; lines with no train after, quieter, with + Train. Then "New route from
    * here", the nearest free train track leads from planning a route with this place first (audit F12). Drawn when
-   * what it shows changes (`placeRoutesHash`); an open train's loads, when they change (`loadsVersion`), that alone.
+   * what it shows changes (`placeRoutesHash`); loads changing (`loadsVersion`), only the strips' badges written in
+   * place and an open train's detail.
    */
   showPlaceRoutes(): void {
     const { game, hud, interaction } = this.host;
@@ -160,13 +165,15 @@ export class LinesViewController {
     }
     const key = `${id}:${this.placeRoutesHash(id)}:${this.hereTrain}`;
     if (key === this.placeRoutesKey && !box.hidden) {
-      // (Only an open train's loads change: its detail alone, said again.)
-      if (this.hereTrain !== -1 && this.hereLoads !== game.economy.loadsVersion) this.showHereDetail();
+      // (Only loads changed: the strips' badges written in place, and an open train's detail said again.)
+      if (this.hereLoads !== game.economy.loadsVersion) this.showHereLoads();
       return;
     }
     this.placeRoutesKey = key;
     box.innerHTML = "";
     box.hidden = false;
+    this.hereStrips.clear();
+    this.hereLoads = game.economy.loadsVersion;
     const rows = linesHere(id, this.hereLines(id));
     if (this.hereTrain !== -1 && !rows.some((r) => r.trains.some((t) => t.engine === this.hereTrain))) this.hereTrain = -1;
     if (rows.length > 0) {
@@ -187,7 +194,7 @@ export class LinesViewController {
 
   /**
    * What "Lines here" shows at place `id`, as a number: the lines calling there (name, colour, stops), their trains on
-   * the track and each one's cars, what the cars are set to carry, the engines' names. No allocation but the walk.
+   * the track and each one's cars, what the cars are set to carry, the engines' names. No allocation.
    */
   private placeRoutesHash(id: number): number {
     const { game } = this.host;
@@ -214,15 +221,8 @@ export class LinesViewController {
       }
       if (on === -1) continue;
       mix(on);
-      // (Each car, and what kind of goods are on it, or riders: a strip's icon changes only when a car's filled or emptied.)
-      for (const c of t.cars) {
-        mix(c.id);
-        if (c.kind === "passenger") mix(game.economy.ridersOf(c.id).count > 0 ? 1 : 0);
-        else if (c.kind !== "engine") {
-          const k = game.economy.cargoOf(c.id).kind;
-          mix(k === null ? -1 : CARGO[k].index);
-        }
-      }
+      // (Its cars; their loads are written in place: `showHereLoads`.)
+      for (const c of t.cars) mix(c.id);
     }
     mix(game.economy.carGoodsVersion);
     mix(game.sim.namesVersion);
@@ -242,14 +242,7 @@ export class LinesViewController {
         const found = game.sim.findCar(engine);
         if (!found || seen.has(found.train)) continue;
         seen.add(found.train);
-        const cars = found.train.cars.map((c) => ({
-          id: c.id,
-          kind: c.kind,
-          takes: CARRIES[c.kind]?.filter((k) => e.carTakes(c.id, k)) ?? [],
-          cargo: c.kind === "passenger" || c.kind === "engine" ? null : e.cargoOf(c.id).kind,
-          riders: c.kind === "passenger" ? e.ridersOf(c.id).count : 0,
-        }));
-        trains.push({ engine, name: game.sim.nameOf(engine) || "Train", cars });
+        trains.push({ engine, name: game.sim.nameOf(engine) || "Train", cars: stripCars(found.train.cars, e) });
       }
       out.push({ id: l.id, name: l.name, colour: l.colour, stops: l.stops, trains });
     }
@@ -291,13 +284,9 @@ export class LinesViewController {
       b.title = `${t.label}: what each car holds`;
       b.setAttribute("aria-expanded", String(t.engine === this.hereTrain));
       if (t.engine === this.hereTrain) b.classList.add("open");
-      b.append(Object.assign(document.createElement("span"), { className: "here-engine", textContent: `${ENGINE_ICON} ${t.name}` }));
-      const strip = document.createElement("span");
-      strip.className = "here-strip";
-      strip.setAttribute("aria-label", t.strip.map((c) => `${c.name}${c.loaded ? "" : " (empty)"}`).join(", ") || "No cars");
-      for (const c of t.strip) strip.append(Object.assign(document.createElement("span"), { className: c.loaded ? "here-car-icon" : "here-car-icon empty", textContent: c.icon }));
-      if (t.more > 0) strip.append(Object.assign(document.createElement("span"), { className: "here-more", textContent: `+${t.more}` }));
-      if (t.strip.length > 0 || t.more > 0) b.append(strip);
+      const strip = carStrip(t.cars, { max: STRIP_CARS });
+      this.hereStrips.set(t.engine, strip);
+      b.append(Object.assign(document.createElement("span"), { className: "here-engine", textContent: t.name }), strip);
       b.addEventListener("click", () => {
         this.hereTrain = this.hereTrain === t.engine ? -1 : t.engine;
         this.placeRoutesKey = "";
@@ -310,6 +299,17 @@ export class LinesViewController {
     return row;
   }
 
+  /** Loads changed (`loadsVersion`): each train's strip, its badges written in place, and the open train's detail. */
+  private showHereLoads(): void {
+    const { game } = this.host;
+    this.hereLoads = game.economy.loadsVersion;
+    for (const [engine, strip] of this.hereStrips) {
+      const found = game.sim.findCar(engine);
+      if (found) fillStrip(strip, stripCars(found.train.cars, game.economy), { max: STRIP_CARS });
+    }
+    if (this.hereTrain !== -1) this.showHereDetail();
+  }
+
   /** The open train's cars and what each holds, under its row (`carDetails`), and a way to its own card. */
   private showHereDetail(): void {
     const { game, hud, interaction } = this.host;
@@ -318,15 +318,7 @@ export class LinesViewController {
     const found = engine === -1 ? undefined : game.sim.findCar(engine);
     if (!box || !found) return;
     const e = game.economy;
-    this.hereLoads = e.loadsVersion;
-    const details = carDetails(
-      found.train.cars.map((c) => {
-        const takes = CARRIES[c.kind]?.filter((k) => e.carTakes(c.id, k)) ?? [];
-        if (c.kind === "passenger") return { kind: c.kind, count: e.ridersOf(c.id).count, room: e.seatsOf?.(c.id) ?? 0, takes };
-        const cargo = e.cargoOf(c.id);
-        return { kind: c.kind, cargo: cargo.kind, count: cargo.count, room: e.wagonCapacity, takes };
-      }),
-    );
+    const details = carDetails(stripCars(found.train.cars, e), (c) => CARRIES[c.kind]?.filter((k) => e.carTakes(c.id, k)) ?? []);
     box.innerHTML = "";
     const name = game.sim.nameOf(engine) || "Train";
     if (details.length === 0) box.append(Object.assign(document.createElement("div"), { className: "here-car", textContent: "No cars: an engine on its own" }));
