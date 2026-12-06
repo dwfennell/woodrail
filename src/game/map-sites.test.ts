@@ -16,7 +16,7 @@ import {
 } from "../landscape";
 import { harbourWhy } from "./harbours";
 import { resourceAt, SITE_RULES } from "./industries";
-import { addPlotExtras, CLEAR_PRICE, describeLand, MAX_SITES, ruinAt, ruinCard, ruinInWay, ruinNear, siteBlueprint } from "./map-sites";
+import { addPlotExtras, CLEAR_PRICE, describeLand, landFacts, MAX_SITES, ruinAt, ruinCard, ruinInWay, ruinNear, siteBlueprint } from "./map-sites";
 import { buildStarterWorld, clearRuin, createWorld, fixedPieces, landForSale, plotLand, startLand, summitPlan, unlockPlot } from "./world";
 import { deserializeWorld, serializeWorld, type SaveData } from "../persist/save";
 import { planSecrets } from "../landscape/secrets";
@@ -238,6 +238,18 @@ describe("map sites: what the player is told", () => {
     bare.grid.height.fill(0);
     bare.grid.surface.fill(0);
     expect(describeLand(bare)).toBe("Open countryside.");
+  });
+
+  it("the land card's rows: each thing on a plot with its icon and why it's worth having", () => {
+    const c = coastOf(7, true);
+    const { facts, hidden } = landFacts(plotLand(7, -1, 1, c));
+    expect(facts.map((f) => f.text)).toEqual(["a town by the sea", "an old harbour", "a river"]);
+    expect(facts[0]).toMatchObject({ icon: "🌆", why: "A town pays for riders and goods" });
+    expect(facts[1]).toMatchObject({ icon: "⚓", why: "Restore it for half the price of a new one" });
+    expect(facts[2].why).toBeNull();
+    expect(hidden).toBe(false);
+    // (The same words as the sentence: describeLand is built on them.)
+    expect(describeLand(plotLand(7, -1, 1, c))).toBe("A town by the sea, an old harbour and a river.");
   });
 });
 

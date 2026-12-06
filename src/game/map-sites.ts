@@ -771,7 +771,7 @@ export function landFacts(land: Landscape): { facts: LandFact[]; hidden: boolean
   const sites = (land.sites ?? []).filter((s) => !s.cleared);
   for (const role of ["farm", "quarry", "mine", "harbour"] as const) {
     const n = sites.filter((s) => s.role === role).length;
-    if (n > 0) facts.push({ icon: SITE_ICONS[role], text: n === 1 ? `an old ${SITE_NAMES[role]}` : `${n} old ${role === "quarry" ? "quarries" : `${SITE_NAMES[role]}s`}`, why: n === 1 ? "Restore it for half the price of a new one" : "Restore them for half the price of new ones" });
+    if (n > 0) facts.push({ icon: SITE_ICONS[role], text: n === 1 ? `an old ${SITE_NAMES[role]}` : `${n} old ${role === "quarry" ? "quarries" : `${SITE_NAMES[role]}s`}`, why: `Restore ${n === 1 ? "it" : "them"} for ${RESTORE_SHARE === 0.5 ? "half the price of" : "less than"} ${n === 1 ? "a new one" : "new ones"}` });
   }
   const forests = land.depots.filter((d) => d.kind === "forest").length;
   const mills = land.depots.filter((d) => d.kind === "sawmill").length;
