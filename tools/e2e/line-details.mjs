@@ -156,16 +156,29 @@ try {
   await tap(".line-sheet .ls-done");
 
   // ---- 2. A line no train runs --------------------------------------------------------------------------------------
-  // (The first of the empty lines, most stops first, that a free train can reach: its sheet offers + that train.)
-  let empty = null;
-  for (const l of lines.filter((x) => x.trains === 0).sort((a, b) => b.stops - a.stops).slice(0, 10)) {
-    await openLines();
-    await openLine(l.id);
-    if (await p.evaluate(() => !!document.querySelector(".line-sheet .ls-empty .ls-add-train"))) {
-      empty = l;
-      break;
+  // (The first of the empty lines, most stops first, that a free train can reach: its sheet offers + that train. On the
+  // user's map 17 of its 18 trains run a line; if no free train reaches any empty line, one is freed as a player would:
+  // Take off line on the busy line's train, in its sheet. Then the empty lines are tried again.)
+  const emptyLines = lines.filter((x) => x.trains === 0).sort((a, b) => b.stops - a.stops);
+  const findEmpty = async () => {
+    for (const l of emptyLines) {
+      await openLines();
+      await openLine(l.id);
+      if (await p.evaluate(() => !!document.querySelector(".line-sheet .ls-empty .ls-add-train"))) return l;
+      await tap(".line-sheet .ls-done");
     }
+    return null;
+  };
+  let empty = await findEmpty();
+  if (!empty) {
+    console.log("(no free train reaches an empty line: the busy line's train taken off it, by its sheet's Take off line)");
+    await openLines();
+    await openLine(busy.id);
+    await tap(`.line-sheet .ls-train[data-engine='${engine}'] .ls-train-main`);
+    await tap(`.line-sheet .ls-train[data-engine='${engine}'] .ls-train-off`);
+    check("2. (setup) the busy line's train taken off it, free", (await p.evaluate((e) => window.woodrail.economy.lineIdOf.get(e), engine)) === undefined);
     await tap(".line-sheet .ls-done");
+    empty = await findEmpty();
   }
   check("2. an empty line on the map that a free train can reach", !!empty);
   if (empty) {
