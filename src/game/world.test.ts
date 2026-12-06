@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { checkPlacement, connectedPairs, PLOT_ROWS, PLOT_WIDTH } from "../landscape";
 import { SIM_DT } from "../sim";
 import { appendPiece, connectorRef } from "../track";
-import { buildStarterWorld, createWorld, freshGameWorld, landForSale, STARTER_SEED, plotsAround, plotsForSale, unlockPlot, type World, fixedPieces } from "./world";
+import { deserializeWorld, serializeWorld } from "../persist/save";
+import { buildStarterWorld, createWorld, freshGameWorld, hasLandForSale, keepLandForSale, landForSale, landForSaleKey, STARTER_SEED, plotsAround, plotsForSale, unlockPlot, type World, fixedPieces } from "./world";
 
 describe("createWorld", () => {
   it("places one station piece per town at the town's station pose", () => {
@@ -126,6 +127,42 @@ describe("adding land", () => {
     // It ran on over the edge into the new plot, still on the track.
     expect(Math.max(...w.sim.getTrain(placed.trainId)!.world.map((p) => p.x))).toBeGreaterThan(PLOT_WIDTH + 100);
     expect(w.sim.getTrain(placed.trainId)!.derailed).toBe(false);
+  });
+});
+
+describe("the same map set again", () => {
+  /** The map as saved and loaded again: the same land, a different object. */
+  const again = (w: World): World => {
+    const r = deserializeWorld(JSON.parse(JSON.stringify(serializeWorld(w))));
+    if (!r.ok) throw new Error(r.error);
+    return r.value;
+  };
+
+  it("keeps the land for sale made already, the same objects, nothing made again", () => {
+    const w = createWorld(31);
+    const made = plotsAround(w.landscape).map((p) => landForSale(w.landscape, p.px, p.pz));
+    const loaded = again(w);
+    expect(loaded.landscape).not.toBe(w.landscape);
+    expect(landForSaleKey(loaded.landscape)).toBe(landForSaleKey(w.landscape));
+    expect(plotsAround(loaded.landscape).some((p) => hasLandForSale(loaded.landscape, p.px, p.pz))).toBe(false);
+    expect(keepLandForSale(w.landscape, loaded.landscape)).toBe(true);
+    const kept = plotsAround(loaded.landscape);
+    expect(kept.every((p) => hasLandForSale(loaded.landscape, p.px, p.pz))).toBe(true);
+    expect(kept.map((p) => landForSale(loaded.landscape, p.px, p.pz))).toEqual(made);
+    kept.forEach((p, k) => expect(landForSale(loaded.landscape, p.px, p.pz)).toBe(made[k]));
+  });
+
+  it("makes it again for different land: another plot bought, or another map", () => {
+    const w = createWorld(31);
+    for (const p of plotsAround(w.landscape)) landForSale(w.landscape, p.px, p.pz);
+    const bought = again(w);
+    unlockPlot(bought, 1, 0);
+    expect(keepLandForSale(w.landscape, bought.landscape)).toBe(false);
+    expect(keepLandForSale(w.landscape, createWorld(32).landscape)).toBe(false);
+    // (And not twice: land already made for the new map is its own.)
+    const loaded = again(w);
+    landForSale(loaded.landscape, 1, 0);
+    expect(keepLandForSale(w.landscape, loaded.landscape)).toBe(false);
   });
 });
 

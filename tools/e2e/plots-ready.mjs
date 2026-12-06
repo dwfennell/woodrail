@@ -1,0 +1,141 @@
+// Plots for sale drawn soon after a load (the coordinator, 2026-12-06: the land around stayed bare until every plot
+// was made and swapped in together, about 75 s on SwiftShader for the late map's 29). On the user's late map, on a
+// phone, by taps, straight after it loads:
+//   1. Add land opens, and the old harbour's plot (-2, -2: a harbour, a river and hills) is chosen by a tap on its badge.
+//   2. Within `BOUND_S` of the tap it's drawn as it would be if bought (the payoff): the plot shown in the land around,
+//      its harbour ruin built (the ruins view's tile for it, as land around), and its river's felt drawn.
+//   3. Chosen before the rest were made, it's drawn while the rest of the land around is still being made (chosen
+//      first, not in turn).
+//   4. The land around is made once: no plot's land or scenery made again for the same map (`aroundToken` steps once
+//      a load, the landscape view kept).
+// Pictures go to the out dir (default e2e-out/plots-ready).
+//
+// Usage: node tools/e2e/plots-ready.mjs [out-dir]
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright-core";
+import { createServer } from "vite";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const OUT = process.argv[2] ?? "e2e-out/plots-ready";
+mkdirSync(OUT, { recursive: true });
+const USER_MAP = readFileSync(`${ROOT}/docs/agents/reports/2026-12-06-warehouse-lines-here.txt`, "utf8").trim();
+/** The old harbour's plot: far from the start, with a harbour, a river and hills. */
+const PLOT = { px: -2, pz: -2 };
+/**
+ * The chosen plot is drawn within this long of the tap (s). Measured on the dev server (SwiftShader, no throttling):
+ * 3 to 6 s, where before it waited for all 29 plots, about 75 s; set at about three times what it takes, to hold on a
+ * slow runner and still fail if it's made in turn again.
+ */
+const BOUND_S = 20;
+const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5476, strictPort: false }, logLevel: "error" });
+await server.listen();
+await server.warmupRequest("/src/main.ts");
+const PAGE = server.resolvedUrls.local[0];
+const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const errors = [];
+let failures = 0;
+const check = (what, ok, detail = "") => {
+  if (!ok) failures++;
+  console.log(ok ? "PASS" : "FAIL", what, ok ? "" : detail);
+};
+
+const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+const p = await ctx.newPage();
+p.on("pageerror", (e) => errors.push(e.message));
+await p.addInitScript(() => {
+  localStorage.setItem("woodrail.helpSeen", "1");
+  localStorage.setItem("woodrail.stats.asked", "1");
+});
+await p.goto(`${PAGE}#load=${encodeURIComponent(USER_MAP)}`);
+await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 300000 });
+const runs0 = await p.evaluate(() => window.woodrail.aroundToken);
+
+// 1. Straight after the load: Add land, and the harbour plot's badge.
+await p.keyboard.press("Escape");
+const opened = await p.evaluate(() => {
+  const b = [...document.querySelectorAll("button")].find((e) => e.title === "Choose land to add to the map" && e.getBoundingClientRect().width > 0);
+  b?.click();
+  return !!b;
+});
+check("Add land opens straight after the map loads", opened);
+await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 120000, polling: 100 });
+// (If its badge isn't on screen, the camera's taken to it, as a player would pan there.)
+const badge = async () =>
+  p.evaluate(({ px, pz }) => {
+    const w = window.woodrail;
+    const r = w.canvas.getBoundingClientRect();
+    const room = w.director.roomOf();
+    const v = new w.camera.position.constructor((px + 0.5) * 2232, 320, (pz + 0.5) * 1656).project(w.camera);
+    const x = ((v.x + 1) / 2) * r.width;
+    const y = ((1 - v.y) / 2) * r.height;
+    return { x: r.left + x, y: r.top + y, in: v.z < 1 && x > room.left + 24 && x < room.right - 24 && y > room.top + 24 && y < room.bottom - 24 };
+  }, PLOT);
+let at = await badge();
+if (!at.in) {
+  await p.evaluate(({ px, pz }) => {
+    const w = window.woodrail;
+    w.director.glideTo(new w.camera.position.constructor((px + 0.5) * 2232, 0, (pz + 0.5) * 1656 + 2500), 9000, { duration: 0.2, inRoom: true });
+  }, PLOT);
+  await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 120000, polling: 100 });
+  at = await badge();
+}
+check("the harbour plot's + badge is on screen above the card", at.in, JSON.stringify(at));
+const before = await p.evaluate(({ px, pz }) => ({ drawn: window.woodrail.landscapeView.aroundShown(px, pz), shown: window.woodrail.landscapeView.aroundShownCount(), preparing: window.woodrail.aroundPreparing }), PLOT);
+console.log("  at the tap:", JSON.stringify(before));
+await p.touchscreen.tap(at.x, at.y);
+const tappedAt = Date.now();
+await p.waitForFunction(() => !!document.querySelector(".land-card .land-facts"), null, { timeout: 30000, polling: 100 }).catch(() => {});
+const facts = await p.evaluate(() => document.querySelector(".land-card .land-facts")?.textContent ?? "");
+check("the card says what's on it: an old harbour and a river", /old harbour/i.test(facts) && /river/i.test(facts), facts);
+
+// 2. Drawn: in the land around, its harbour ruin built, its river's felt drawn.
+const drawn = () =>
+  p.evaluate(async ({ px, pz }) => {
+    const w = window.woodrail;
+    const v = w.landscapeView;
+    const { landForSale } = await import("/src/game/world.ts");
+    const { tileAt } = await import("/src/render/dressing/tiles.ts");
+    const { SURF_RIVER } = await import("/src/landscape/index.ts");
+    const land = landForSale(w.world.landscape, px, pz);
+    const harbour = (land.sites ?? []).find((s) => s.role === "harbour");
+    const ruin = !!harbour && [...w.ruinsView.tiles.values()].some((t) => t.key.includes(`harbour@${harbour.centre.x},${harbour.centre.z},`) && t.key.includes("+"));
+    const g = land.grid;
+    let cell = null;
+    g.forEachCell((i, c, r) => {
+      if (!cell && g.surface[i] === SURF_RIVER) cell = { x: g.centreX(c), z: g.centreZ(r) };
+    });
+    const tile = cell ? v.feltTiles.river.get(tileAt(cell.x, cell.z)) : null;
+    let river = false;
+    if (tile?.geometry) v.feltGroup.traverse((o) => (river ||= o.isMesh && o.geometry === tile.geometry));
+    return { shown: v.aroundShown(px, pz), ruin, river, harbour: !!harbour, preparing: w.aroundPreparing, count: v.aroundShownCount() };
+  }, PLOT);
+let got = await drawn();
+while (!(got.shown && got.ruin && got.river) && Date.now() - tappedAt < BOUND_S * 1000 * 3) {
+  await p.waitForTimeout(250);
+  got = await drawn();
+}
+const took = (Date.now() - tappedAt) / 1000;
+console.log(`  drawn ${took.toFixed(1)} s after the tap:`, JSON.stringify(got));
+check(`the chosen plot is drawn within ${BOUND_S} s of the tap (took ${took.toFixed(1)} s)`, got.shown && took <= BOUND_S, JSON.stringify(got));
+check("…its harbour ruin is built, as land around", got.harbour && got.ruin, JSON.stringify(got));
+check("…its river's felt is drawn", got.river, JSON.stringify(got));
+await p.waitForTimeout(800);
+await p.screenshot({ path: `${OUT}/1-chosen-drawn.png` });
+
+// 3. Chosen first: drawn while the rest of the land around was still being made (when it wasn't drawn at the tap).
+if (!before.drawn) check("…drawn ahead of the rest: the land around was still being made", got.preparing, JSON.stringify(got));
+else console.log("  (it was drawn before the tap: chosen-first not tested on this run)");
+
+// 4. Made once for the load: all of it drawn, the land around not made again.
+await p.waitForFunction(() => !window.woodrail.aroundPreparing, null, { timeout: 600000, polling: 500 });
+const end = await p.evaluate(() => ({ runs: window.woodrail.aroundToken, shown: window.woodrail.landscapeView.aroundShownCount() }));
+check("all the land around is drawn in the end (29 plots)", end.shown === 29, JSON.stringify(end));
+check("…made once since the map loaded, not again", end.runs === runs0, JSON.stringify({ runs0, ...end }));
+
+check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
+await b.close();
+await server.close();
+console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`);
+process.exit(failures === 0 ? 0 : 1);

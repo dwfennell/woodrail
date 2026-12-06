@@ -37,6 +37,7 @@ export const SUITES = {
   "halt-names": { script: "e2e:halt-names", minutes: 12 },
   "lines-here": { script: "e2e:lines-here", minutes: 3 },
   landscaping: { script: "e2e:landscaping", minutes: 3 },
+  "plots-ready": { script: "e2e:plots-ready", minutes: 5 },
   "station-upgrade": { script: "e2e:station-upgrade", minutes: 5 },
   "station-touches": { script: "e2e:station-touches", minutes: 5 },
   lift: { script: "e2e:lift" },
@@ -293,6 +294,9 @@ export const RULES = [
   // Static geometry welded, quantised, and drawn far in fewer triangles: towns, yards, ruins, props, kits, clocks.
   [["src/render/compact.ts", "src/render/far-*.ts", "src/render/dressing/batcher.ts"], ["kits", "station-clock", "sites", "growth", "locked"]],
   ["src/render/dressing/blocks.ts", ["low-bridge", "landscaping"]],
+  // The land around (plots for sale drawn as they'd be): made and drawn a plot at a time, kept for the same map set
+  // again; its felt (rivers, sand, the sea) by tile.
+  [["src/render/landscape-view.ts", "src/render/dressing/felt.ts", "src/game/world.ts", "src/game/game.ts", "tools/e2e/plots-ready.mjs"], ["plots-ready", "landscaping", "sites"]],
 
   // UI.
   ["src/ui/**", [...SMOKE, TOUCH_UI, "click:touch-tray"]],

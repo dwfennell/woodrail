@@ -704,6 +704,28 @@ function secretPlaced(land: Landscape, p: SecretPlan): boolean {
   return (landForSale(land, p.px, p.pz).secrets ?? []).some((s) => s.kind === p.kind);
 }
 
+/**
+ * What a map's land for sale is made from (`prepareLandForSale`): its seed, coast, hills and water, whether it's
+ * siteless, its secrets' plan, the plots it has and the secrets placed on them. Two landscapes with the same key make
+ * the same land for sale (as the same map loaded again does).
+ */
+export function landForSaleKey(land: Landscape): string {
+  const plots = land.grid.plots.map((p) => `${p.px},${p.pz}`).sort();
+  const secrets = (land.secrets ?? []).map((s) => `${s.kind}@${s.plot.px},${s.plot.pz}`).sort();
+  return JSON.stringify([land.seed, land.coast ?? null, hillsOfLand(land), waterOfLand(land), !!land.siteless, land.secretPlan ?? null, plots, secrets]);
+}
+
+/**
+ * The same map set again (a load of what's shown, `landForSaleKey` the same): the land for sale already made for
+ * `from` is kept for `to` too, not made again. True if it was.
+ */
+export function keepLandForSale(from: Landscape, to: Landscape): boolean {
+  const made = forSale.get(from);
+  if (!made || from === to || forSale.has(to) || landForSaleKey(from) !== landForSaleKey(to)) return false;
+  forSale.set(to, made);
+  return true;
+}
+
 /** Has this plot's land been made already, extras and all (see `landForSale`)? */
 export function hasLandForSale(land: Landscape, px: number, pz: number): boolean {
   return forSale.get(land)?.get(plotKey(px, pz))?.extras ?? false;

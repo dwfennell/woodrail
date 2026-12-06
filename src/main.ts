@@ -1164,6 +1164,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       return true;
     }
     chosen = p;
+    // (Not drawn yet, so soon after a load: it's made next, ahead of the rest of the land around.)
+    game.wantAround(p);
     game.landscapeView.showForSale(forSale, chosen);
     // The whole plot framed above the card (once it has grown with what's on the plot), its edges and its badge in the
     // room, as near as shows it all: what you're buying. (QA: framing the badge alone left a phone looking at empty sea,

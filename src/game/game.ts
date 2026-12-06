@@ -91,7 +91,8 @@ import { hillsOf } from "../landscape/hill-shape";
 import { TouchCamera } from "./touch-camera";
 import { setGpuOnlyEnabled } from "../render/gpu-only";
 import { liveryOf } from "./paint-shop";
-import { hasLandForSale, landForSale, plotsAround, prepareLandForSale, summitPoint, unlockPlot, type World } from "./world";
+import { hasLandForSale, keepLandForSale, landForSale, plotsAround, plotsForSale, prepareLandForSale, summitPoint, unlockPlot, type World } from "./world";
+import { plotKey, type PlotCoord } from "../landscape/grid";
 import { TrafficLog } from "./traffic";
 
 /** The station house clock's hands' key in `ClockView` (a map part's, not a prop's). */
@@ -193,6 +194,11 @@ function isTyping(target: EventTarget | null): boolean {
   const el = target as HTMLElement | null;
   return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
 }
+
+/** Cheap pieces of making the land around (a plot's land, its scenery) share a slice up to this long (ms). */
+const AROUND_SLICE_MS = 8;
+/** Plots of the land around not for sale are drawn this many at a time. */
+const AROUND_BATCH = 4;
 
 export class Game {
   readonly renderer: WebGLRenderer;
@@ -574,6 +580,7 @@ export class Game {
 
   /** Swap in a different layout and simulation (new game, load). */
   setWorld(world: GameWorld): void {
+    const was = this.landscape;
     this.invalidate();
     this.flourishes.clear();
     this.stationTouches.clear();
@@ -602,9 +609,13 @@ export class Game {
     this.propsView.sync(this.shownProps(), -1, true);
     this.clockView.sync(this.props, -1, true);
     this.turbinesView.sync(this.props, -1, true);
-    this.scene.remove(this.landscapeView.group);
-    this.landscapeView.dispose();
+    // The same map set again (start-up's world loaded again for play, say): its land around, made already, is kept,
+    // not made again (`keepLandForSale`, `LandscapeView.adoptAround`).
+    const old = this.landscapeView;
+    this.scene.remove(old.group);
     this.landscapeView = new LandscapeView(this.landscape, this.mats, !this.quality.ambientOcclusion);
+    if (keepLandForSale(was, this.landscape)) this.landscapeView.adoptAround(old);
+    old.dispose();
     this.scene.add(this.landscapeView.group);
     this.wireClocks();
     // (A fresh landscape view: its felt has no trenches until told, so a saved underpass would be felted over.)
@@ -814,8 +825,8 @@ export class Game {
   private aroundToken = 0;
   /** The land around is being made ready, a slice at a time (`prepareAround`): its frames still to come, for `settled`. */
   private aroundPreparing = false;
-  /** How far preparing the land around has got, once every plot is ready: backdrop, felt (in steps), scenery. */
-  private aroundStep = 0;
+  /** A plot of the land around wanted first (the one chosen in Add land: `wantAround`), or null. */
+  private aroundFirst: PlotCoord | null = null;
 
   /** The land around that has been generated already, to show around the world. */
   private aroundReady(): AroundPlot[] {
@@ -826,51 +837,119 @@ export class Game {
   }
 
   /**
-   * Generate the land around the world that isn't yet, a plot at a time between frames (so nothing stalls), then show
-   * it. Does nothing more once it's all there.
+   * A plot of the land around is wanted now (chosen in Add land before it's drawn): it's made and drawn next, ahead of
+   * the rest. Nothing to do if it's drawn already.
+   */
+  wantAround(p: PlotCoord): void {
+    this.aroundFirst = this.aroundPreparing && !this.landscapeView.aroundShown(p.px, p.pz) ? p : null;
+  }
+
+  /**
+   * The land around in the order it's made: a plot wanted first (`wantAround`), then the plots for sale (beside the
+   * land: what Add land offers), then the rest, each nearest the point the camera looks at first.
+   */
+  private aroundOrder(all: readonly PlotCoord[]): PlotCoord[] {
+    const t = this.controls.target;
+    const far = (p: PlotCoord) => Math.hypot((p.px + 0.5) * PLOT_WIDTH - t.x, (p.pz + 0.5) * PLOT_DEPTH - t.z);
+    return [...all].sort((a, b) => this.aroundOrderRank(a) - this.aroundOrderRank(b) || far(a) - far(b));
+  }
+
+  /** A plot of the land around's place in `aroundOrder`: 0 wanted first, 1 for sale, 2 the rest. */
+  private aroundOrderRank(p: PlotCoord): number {
+    const first = this.aroundFirst;
+    if (first && p.px === first.px && p.pz === first.pz) return 0;
+    const g = this.landscape.grid;
+    if (this.saleKeys?.of !== g || this.saleKeys.plots !== g.plots.length) this.saleKeys = { of: g, plots: g.plots.length, keys: new Set(plotsForSale(this.landscape).map((q) => plotKey(q.px, q.pz))) };
+    return this.saleKeys.keys.has(plotKey(p.px, p.pz)) ? 1 : 2;
+  }
+  /** The plots for sale (`plotsForSale`), for `aroundOrderRank`: worked out again when the land's plots change. */
+  private saleKeys: { of: unknown; plots: number; keys: Set<number> } | null = null;
+
+  /**
+   * Make the land around the world and draw it, a piece of work a slice between frames (so nothing stalls), each plot
+   * drawn as soon as it's ready: the countryside beyond first (round all the land around there will be), then plot by
+   * plot (`aroundOrder`: one chosen in Add land first, then those for sale, nearest the view first), its land generated,
+   * its scenery made, then it and any others ready drawn together (`LandscapeView.showAround`: only their tiles built
+   * again). Does nothing more once it's all there; the same map set again finds it all made (`Game.setWorld`).
    */
   private prepareAround(): void {
     const land = this.landscape;
     const token = ++this.aroundToken;
     this.aroundPreparing = true;
-    // One piece of work per slice: generate a plot, make its scenery, make the countryside beyond; then show them.
+    const all = plotsAround(land);
+    const view = () => this.landscapeView;
+    const key = (p: PlotCoord) => plotKey(p.px, p.pz);
+    const ready = (p: PlotCoord) => hasLandForSale(land, p.px, p.pz) && view().aroundReady(p.px, p.pz);
+    const shown = new Set<number>();
+    let backdrop = false;
+    /** The plots whose felt was extruded last (`warmAround`): drawn in the slice after. */
+    let warmed = "";
+    let ruins = false;
+    const T = ((globalThis as unknown as { __slices?: [string, number][] }).__slices ??= []);
+    /** One piece of work: "dear" ends the slice, "cheap" leaves room for more in it, "done" when there's no more. */
+    const work = (): "dear" | "cheap" | "done" => {
+      const t = performance.now();
+      const lap = (k: string, r: "dear" | "cheap") => (T.push([k, performance.now() - t]), r);
+      // The countryside beyond, round all of it (kept for the same land around).
+      if (!backdrop) {
+        backdrop = true;
+        view().prepareBackdrop(all);
+        return lap("backdrop", "dear");
+      }
+      // The ruins and secrets on plots just drawn (their models, by tile), a slice after them.
+      if (ruins) {
+        ruins = false;
+        this.syncRuins();
+        return lap("ruins", "dear");
+      }
+      const next = this.aroundOrder(all).find((p) => !shown.has(key(p)) && !ready(p));
+      // Draw what's ready and not drawn: a plot for sale, or the one chosen, as soon as it's ready; the rest a few at a
+      // time (`AROUND_BATCH`: each plot drawn on its own builds its neighbours' felt again, and once is enough for those).
+      // Its felt is extruded in one slice, then it's drawn in the next.
+      const waiting = all.filter((p) => !shown.has(key(p)) && ready(p));
+      if (waiting.length > 0 && (!next || waiting.length >= AROUND_BATCH || waiting.some((p) => this.aroundOrderRank(p) <= 1))) {
+        const around = all.filter((p) => shown.has(key(p)) || ready(p)).map((p) => ({ ...p, land: landForSale(land, p.px, p.pz) }));
+        const now = around.map(key).join(",");
+        if (warmed !== now) {
+          warmed = now;
+          view().warmAround(around, all);
+          return lap("warm", "dear");
+        }
+        for (const p of waiting) shown.add(key(p));
+        view().showAround(around, all);
+        this.around = around;
+        if (this.aroundFirst && shown.has(key(this.aroundFirst))) this.aroundFirst = null;
+        ruins = true;
+        this.invalidate();
+        return lap("show", "dear");
+      }
+      if (!next) return "done";
+      // The next plot's land (the plot, then its extras), then its scenery.
+      if (!hasLandForSale(land, next.px, next.pz)) {
+        prepareLandForSale(land, next.px, next.pz);
+        return lap("land", "cheap");
+      }
+      view().prepareAround({ ...next, land: landForSale(land, next.px, next.pz) });
+      return lap("scenery", "cheap");
+    };
     const step = () => {
       if (token !== this.aroundToken) return;
       if (land !== this.landscape) return void (this.aroundPreparing = false);
-      const wanted = plotsAround(land);
-      const next = wanted.find((p) => !hasLandForSale(land, p.px, p.pz));
-      if (next) {
-        // (A plot, then its extras, a slice each: see `prepareLandForSale`.)
-        prepareLandForSale(land, next.px, next.pz);
-        setTimeout(step, 16);
-        return;
+      const t0 = performance.now();
+      for (;;) {
+        const r = work();
+        if (r === "done") {
+          this.aroundPreparing = false;
+          // (The summit's site, on the land around now made: the camera may look that far.)
+          this.fitBounds();
+          this.syncRuins();
+          this.invalidate();
+          return;
+        }
+        if (r === "dear" || performance.now() - t0 >= AROUND_SLICE_MS) break;
       }
-      const around = this.aroundReady();
-      if (this.landscapeView.showsAround(around)) return void (this.aroundPreparing = false);
-      const unmade = around.find((a) => !this.landscapeView.aroundReady(a.px, a.pz));
-      if (unmade) {
-        this.landscapeView.prepareAround(unmade);
-        setTimeout(step, 16);
-        return;
-      }
-      // Then the countryside beyond, the felt and the merged scenery, a slice each; then swap them in.
-      const steps = ["river", "roads", "felt", "scenery"] as const;
-      if (this.aroundStep <= steps.length) {
-        if (this.aroundStep === 0) this.landscapeView.prepareBackdrop(around);
-        else this.landscapeView.prepareShow(around, steps[this.aroundStep - 1]);
-        this.aroundStep++;
-        setTimeout(step, 16);
-        return;
-      }
-      this.landscapeView.setAround(around);
-      this.around = around;
-      this.aroundPreparing = false;
-      // (The summit's site, on the land around now made: the camera may look that far.)
-      this.fitBounds();
-      this.syncRuins();
-      this.invalidate();
+      setTimeout(step, 16);
     };
-    this.aroundStep = 0;
     setTimeout(step, 16);
   }
 

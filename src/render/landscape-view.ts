@@ -142,11 +142,18 @@ export class LandscapeView {
   private readonly treeTiles = new Map<number, TreeTile>();
   /** The land around (as it would be), and the scenery beyond. */
   private aroundGroup = new Group();
+  /** The land around shown now (each plot as soon as it's ready: `showAround`). */
   private around: AroundPlot[] = [];
+  /** All the land around there will be (shown or not yet): the felt ground and the countryside beyond are round it. */
+  private aroundAll: PlotCoord[] = [];
   /** The land around, made ready to draw, by plot (see `prepareAround`). */
-  private readonly aroundParts = new Map<number, SceneryPart>();
+  private aroundParts = new Map<number, SceneryPart>();
+  /** The land around drawn, a group per tile, and the plots each was drawn with: a tile is built again only when they change. */
+  private readonly aroundTiles = new Map<number, { key: string; group: Group }>();
   /** The countryside beyond, made ready to draw, and the rectangle it's around. */
   private backdrop: { key: string; parts: SceneryPart[] } | null = null;
+  /** The countryside beyond drawn, and its key (`backdrop.key`): built again only when that changes. */
+  private backdropDrawn: { key: string; groups: Group[] } | null = null;
   /** Felt already extruded, by tile (see `buildFeltTiles`). */
   private readonly feltTiles: Record<"river" | "sand" | "roads", FeltTiles> = { river: new Map(), sand: new Map(), roads: new Map() };
   /** Stitched meadow felt appliqué patches, by tile (see `buildMeadowPatchTiles`). */
@@ -207,7 +214,6 @@ export class LandscapeView {
 
   dispose(): void {
     this.disposed = true;
-    this.dropPending();
     disposeTree(this.group);
     for (const p of this.aroundParts.values()) disposeSceneryPart(p);
     if (this.backdrop) for (const p of this.backdrop.parts) disposeSceneryPart(p);
@@ -260,6 +266,7 @@ export class LandscapeView {
     for (const key of tiles) this.buildTile(key);
     this.cuts.plotsRebuilt(g.plots.map((_, slot) => slot).filter((slot) => tiles.has(this.tileOfSlot(slot))));
     this.around = around.filter((a) => !g.hasPlot(a.px, a.pz));
+    this.aroundAll = this.aroundAll.filter((a) => !g.hasPlot(a.px, a.pz));
     this.buildFelt();
     this.buildTrees();
     // The countryside beyond stays as it is for now: the land around isn't all ready yet (see `setAround`).
@@ -292,50 +299,86 @@ export class LandscapeView {
     this.syncTrees(this.layout ?? null);
   }
 
-  /** Show this land around the world (plots not in it), with the scenery beyond. */
-  setAround(around: readonly AroundPlot[]): void {
-    this.around = around.filter((a) => !this.land.grid.hasPlot(a.px, a.pz));
-    const key = this.showKey(this.around);
-    const ready = this.pending?.key === key ? this.pending : null;
-    this.pending = null;
-    this.swapFelt(ready?.felt ?? this.makeFelt());
-    this.swapAround(ready?.scenery ?? this.makeAround(true));
+  /**
+   * Show this much of the land around the world (`shown`: plots not in it, each made ready with `prepareAround`), of
+   * all there will be (`all`: the felt ground and the countryside beyond are laid round all of it from the first, so
+   * neither changes as plots come). Only the tiles whose plots changed are built again: call it as each plot is ready,
+   * a plot (or a few) a slice.
+   */
+  showAround(shown: readonly AroundPlot[], all: readonly PlotCoord[]): void {
+    const g = this.land.grid;
+    this.aroundAll = all.filter((a) => !g.hasPlot(a.px, a.pz));
+    this.around = shown.filter((a) => !g.hasPlot(a.px, a.pz));
+    const T = ((globalThis as unknown as { __slices?: [string, number][] }).__slices ??= []);
+    let t = performance.now();
+    const felt = this.makeFelt();
+    T.push(["show:felt", performance.now() - t]);
+    t = performance.now();
+    this.swapFelt(felt);
+    T.push(["show:feltSwap", performance.now() - t]);
+    t = performance.now();
+    const sc = this.makeAround(false);
+    T.push(["show:scenery", performance.now() - t]);
+    t = performance.now();
+    this.swapAround(sc);
+    T.push(["show:sceneSwap", performance.now() - t]);
   }
 
   /**
-   * Build ahead what `setAround(around)` will show, a step at a time between frames, so showing it is quick: first the
-   * felt (`"river"`, `"roads"`, then `"felt"`), then the scenery (`"scenery"`, after `prepareAround` for each plot and
-   * `prepareBackdrop`).
+   * Ahead of `showAround(shown, all)`, in a slice of its own: extrude the felt that changes (the rivers', sea's and
+   * sand's tiles the new plots touch: the slow part) into the caches, so showing them is quick.
    */
-  prepareShow(around: readonly AroundPlot[], step: "river" | "roads" | "felt" | "scenery"): void {
-    const list = around.filter((a) => !this.land.grid.hasPlot(a.px, a.pz));
-    const key = this.showKey(list);
-    if (this.pending?.key !== key) {
-      this.dropPending();
-      this.pending = { key };
+  warmAround(shown: readonly AroundPlot[], all: readonly PlotCoord[]): void {
+    const was = { around: this.around, all: this.aroundAll };
+    const g = this.land.grid;
+    this.aroundAll = all.filter((a) => !g.hasPlot(a.px, a.pz));
+    this.around = shown.filter((a) => !g.hasPlot(a.px, a.pz));
+    this.feltOf("river");
+    this.around = was.around;
+    this.aroundAll = was.all;
+  }
+
+  /** Is this plot of the land around drawn now? */
+  aroundShown(px: number, pz: number): boolean {
+    return this.around.some((a) => a.px === px && a.pz === pz);
+  }
+
+  /** How many plots of the land around are drawn now. */
+  aroundShownCount(): number {
+    return this.around.length;
+  }
+
+  /**
+   * The same map set again (`Game.setWorld`, the land for sale the same: `keepLandForSale`): the land around made
+   * ready for `old` (its plots' scenery, the countryside beyond, the felt and roads extruded), taken over rather than
+   * made again. `old` is disposed after, without them.
+   */
+  adoptAround(old: LandscapeView): void {
+    for (const p of this.aroundParts.values()) disposeSceneryPart(p);
+    this.aroundParts = old.aroundParts;
+    old.aroundParts = new Map();
+    if (old.backdrop) {
+      if (this.backdrop) for (const p of this.backdrop.parts) disposeSceneryPart(p);
+      this.backdrop = old.backdrop;
+      old.backdrop = null;
     }
-    const shown = this.around;
-    this.around = list;
-    // The felt's outlines extrude into its caches a surface or two at a time (the river, the roads and lanes), then
-    // the felt comes together from them.
-    if (step === "river") this.warmFelt("river");
-    if (step === "roads") this.warmFelt("roads");
-    if (step === "felt" && !this.pending.felt) this.pending.felt = this.makeFelt();
-    if (step === "scenery" && !this.pending.scenery) this.pending.scenery = this.makeAround(false);
-    this.around = shown;
-  }
-
-  /** What the land around, built ahead, is for (the land as it is, and the plots around), and what's built. */
-  private pending: { key: string; felt?: Group; scenery?: Group } | null = null;
-
-  private showKey(around: readonly AroundPlot[]): string {
-    return `${this.land.grid.revision}|${around.map((a) => `${a.px},${a.pz}`).sort().join(";")}`;
-  }
-
-  private dropPending(): void {
-    if (this.pending?.felt) disposeTree(this.pending.felt);
-    if (this.pending?.scenery) disposeTree(this.pending.scenery);
-    this.pending = null;
+    // Its tiles as drawn (the same plots, the same land: the same draws), taken out of its group before it's freed.
+    for (const [id, tile] of old.aroundTiles) {
+      old.aroundGroup.remove(tile.group);
+      this.aroundTiles.set(id, tile);
+    }
+    old.aroundTiles.clear();
+    if (old.backdropDrawn) {
+      old.aroundGroup.remove(...old.backdropDrawn.groups);
+      this.backdropDrawn = old.backdropDrawn;
+      old.backdropDrawn = null;
+    }
+    // (The felt's and roads' caches check each tile's squares before using it: what's kept is what's the same.)
+    for (const which of ["river", "sand", "roads"] as const) moveCache(old.feltTiles[which], this.feltTiles[which], (t) => t.geometry?.dispose());
+    moveCache(old.meadowPatchTiles, this.meadowPatchTiles, (t) => (t.felt?.dispose(), t.stitch?.dispose()));
+    moveCache(old.roadTiles, this.roadTiles, (t) => {
+      for (const geometry of t.geometries) geometry?.dispose();
+    });
   }
 
   /**
@@ -363,8 +406,13 @@ export class LandscapeView {
     const coast = this.land.coast ?? null;
     const wet = coast ? (x: number, z: number) => shoreDistance(coast, Math.floor(x / CELL), Math.floor(z / CELL)) <= 0 : undefined;
     // In big chunks (two tiles each way): enough that a close view skips most of it, few enough to stay cheap to draw.
+    const T = ((globalThis as unknown as { __slices?: [string, number][] }).__slices ??= []);
+    let t = performance.now();
     const chunks = splitSurroundings(generateSurroundings(this.land.seed, shown, margin, wet), 2 * TILE_WIDTH, 2 * TILE_DEPTH);
+    T.push(["bd:generate", performance.now() - t]);
+    t = performance.now();
     this.backdrop = { key, parts: chunks.map((c, k) => sceneryPart(c, this.mats, k * 101)) };
+    T.push(["bd:parts", performance.now() - t]);
   }
 
   /**
@@ -520,11 +568,6 @@ export class LandscapeView {
     this.group.add(group);
   }
 
-  /** Extrude the felt of these surfaces into the caches, for the land and the land around now. */
-  private warmFelt(which: "river" | "roads"): void {
-    this.feltOf(which);
-  }
-
   /**
    * The water felt (rivers and the sea, one piece where they meet) with the beach's sand, or the road and lane felt,
    * a mesh per tile (their geometry belongs to the cache).
@@ -573,10 +616,23 @@ export class LandscapeView {
     const group = new Group();
     const grid = this.land.grid;
     const grids = [grid, ...this.around.map((a) => a.land.grid)];
-    const shown = extentOf([...grid.plots, ...this.around]);
+    // (Round all the land around there will be: the ground's the same as plots come, so it's laid once.)
+    const shown = extentOf([...grid.plots, ...this.around, ...this.aroundAll]);
+    const T = ((globalThis as unknown as { __slices?: [string, number][] }).__slices ??= []);
+    let t = performance.now();
+    const lap = (k: string) => (T.push([k, performance.now() - t]), (t = performance.now()));
     group.add(buildFeltGround(this.mats, shown, grid.plots, this.feltHoles));
+    lap("felt:ground");
+    const meadow = buildMeadowPatchTiles(grids, this.land.seed, this.mats, this.meadowPatchTiles);
+    lap("felt:meadow");
+    const river = this.feltOf("river");
+    lap("felt:river");
+    const roads = this.feltOf("roads");
+    lap("felt:roadfelt");
+    const rg = this.roadsGroup();
+    lap("felt:roads");
     // Stitched felt meadow appliqués, rivers, roads and lanes in tiles, so the camera skips those out of view.
-    group.add(buildMeadowPatchTiles(grids, this.land.seed, this.mats, this.meadowPatchTiles), this.feltOf("river"), this.feltOf("roads"), this.roadsGroup());
+    group.add(meadow, river, roads, rg);
     // (Not the felt's and roads' tiles: their cache's, and a build made ahead frees ones still drawn, so they're kept.)
     gpuOnly(group);
     return group;
@@ -595,7 +651,7 @@ export class LandscapeView {
     const old = this.feltGroup.children[0];
     if (!old) return;
     const grid = this.land.grid;
-    const ground = buildFeltGround(this.mats, extentOf([...grid.plots, ...this.around]), grid.plots, holes);
+    const ground = buildFeltGround(this.mats, extentOf([...grid.plots, ...this.around, ...this.aroundAll]), grid.plots, holes);
     gpuOnly(ground);
     this.feltGroup.remove(old);
     disposeTree(old as Group);
@@ -641,20 +697,31 @@ export class LandscapeView {
   }
 
   private makeAround(newBackdrop: boolean): Group {
-    // Plots no longer around (bought) are done with.
-    const keep = new Set(this.around.map((a) => plotKey(a.px, a.pz)));
+    // Plots no longer around (bought) are done with; those made ready but not shown yet are kept.
+    const keep = new Set([...this.around, ...this.aroundAll].map((a) => plotKey(a.px, a.pz)));
     for (const [key, part] of this.aroundParts) {
       if (keep.has(key)) continue;
       disposeSceneryPart(part);
       this.aroundParts.delete(key);
     }
     for (const a of this.around) this.prepareAround(a);
-    if (newBackdrop || !this.backdrop) this.prepareBackdrop(this.around);
+    if (newBackdrop || !this.backdrop) this.prepareBackdrop(this.aroundAll.length > 0 ? this.aroundAll : this.around);
     // A group of draws per tile of the land around, and per chunk of the countryside: those out of view are skipped.
+    // A tile drawn with the same plots as before is the same group, moved over (the old group frees only what's gone).
     const group = new Group();
     const tiles = byTile(this.around, (a) => ({ x: (a.px + 0.5) * PLOT_WIDTH, z: (a.pz + 0.5) * PLOT_DEPTH }));
-    for (const list of tiles.values()) group.add(buildScenery(list.map((a) => this.aroundParts.get(plotKey(a.px, a.pz))!), this.mats, this.landRect));
-    for (const part of this.backdrop!.parts) group.add(buildScenery([part], this.mats, this.landRect));
+    const used = new Set<number>();
+    for (const [id, list] of tiles) {
+      const key = list.map((a) => plotKey(a.px, a.pz)).sort((x, y) => x - y).join(",");
+      let tile = this.aroundTiles.get(id);
+      if (tile?.key !== key) this.aroundTiles.set(id, (tile = { key, group: buildScenery(list.map((a) => this.aroundParts.get(plotKey(a.px, a.pz))!), this.mats, this.landRect) }));
+      used.add(id);
+      group.add(tile.group);
+    }
+    for (const id of [...this.aroundTiles.keys()]) if (!used.has(id)) this.aroundTiles.delete(id);
+    const backdrop = this.backdrop!;
+    if (this.backdropDrawn?.key !== backdrop.key) this.backdropDrawn = { key: backdrop.key, groups: backdrop.parts.map((part) => buildScenery([part], this.mats, this.landRect)) };
+    group.add(...this.backdropDrawn.groups);
     const sea = this.seaPlane();
     if (sea) group.add(sea);
     gpuOnly(group);
@@ -1136,4 +1203,14 @@ function plotFrame(w: number, h: number, band: number): ShapeGeometry {
   hole.moveTo(-iw, -ih).lineTo(-iw, ih).lineTo(iw, ih).lineTo(iw, -ih).lineTo(-iw, -ih);
   outer.holes.push(hole);
   return new ShapeGeometry(outer);
+}
+
+/** Move a cache's entries to another, freeing what the other had under the same keys. */
+function moveCache<T>(from: Map<number, T>, to: Map<number, T>, free: (entry: T) => void): void {
+  for (const [key, entry] of from) {
+    const had = to.get(key);
+    if (had && had !== entry) free(had);
+    to.set(key, entry);
+  }
+  from.clear();
 }

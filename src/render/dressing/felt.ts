@@ -7,8 +7,11 @@ import {
   FEAT_NONE,
   FEAT_TREE,
   hashInts,
+  PLOT_COLS,
   PLOT_DEPTH,
+  PLOT_ROWS,
   PLOT_WIDTH,
+  plotKey,
   SURF_GRASS,
   SURF_SAND,
   type LandscapeGrid,
@@ -224,12 +227,14 @@ export function buildFeltTiles(
   const groupOf = (s: number) => groups.findIndex((g) => g.includes(s));
   const tileCols = TILE_WIDTH / CELL;
   const tileRows = TILE_DEPTH / CELL;
+  // Which grid has each plot (the land's, and each plot around's): a square's grid found at once, not by asking each.
+  const gridOf = new Map<number, LandscapeGrid>();
+  for (const g of grids) for (const p of g.plots) if (!gridOf.has(plotKey(p.px, p.pz))) gridOf.set(plotKey(p.px, p.pz), g);
   const at = (col: number, row: number): number => {
-    for (const g of grids) {
-      const i = g.index(col, row);
-      if (i !== -1) return skip(g, i) ? -1 : g.surface[i];
-    }
-    return -1;
+    const g = gridOf.get(plotKey(Math.floor(col / PLOT_COLS), Math.floor(row / PLOT_ROWS)));
+    const i = g ? g.index(col, row) : -1;
+    if (i === -1) return -1;
+    return skip(g!, i) ? -1 : g!.surface[i];
   };
   // The tiles any of these surfaces is in.
   const tiles = new Map<number, { tc: number; tr: number }>();
