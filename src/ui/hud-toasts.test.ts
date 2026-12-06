@@ -111,6 +111,39 @@ describe("toasts", () => {
     expect(shown).toEqual(["Made a switch: 3\uE000 from the workshop", "That's a house — go around it", "Made a switch: 3\uE000 from the workshop"]);
   });
 
+  it("a button's answer comes on at once over a plain hint read long enough, which then goes (e2e:depot-tracks)", () => {
+    const { hud, shown } = toastHud();
+    hud.toast("Drag to move · drag elsewhere to look", false, 3600);
+    vi.advanceTimersByTime(2000);
+    (hud as unknown as { lastButtonAt: number }).lastButtonAt = performance.now();
+    hud.toast("Mill has 2 tracks now: join the new one to the line with points", false, 3600);
+    expect(shown.at(-1)).toBe("Mill has 2 tracks now: join the new one to the line with points");
+    vi.advanceTimersByTime(30000);
+    expect(shown).toEqual(["Drag to move · drag elsewhere to look", "Mill has 2 tracks now: join the new one to the line with points"]);
+  });
+
+  it("a button's answer over a hint only just come on: the hint shows again after it", () => {
+    const { hud, shown } = toastHud();
+    hud.toast("A hint");
+    vi.advanceTimersByTime(300);
+    (hud as unknown as { lastButtonAt: number }).lastButtonAt = performance.now();
+    hud.toast("Bought");
+    vi.advanceTimersByTime(30000);
+    expect(shown).toEqual(["A hint", "Bought", "A hint"]);
+  });
+
+  it("a button's answer waits for a celebration showing, but goes ahead of plain toasts waiting", () => {
+    const { hud, shown } = toastHud();
+    hud.toast("Goal done!", true);
+    hud.toast("A hint");
+    vi.advanceTimersByTime(300);
+    (hud as unknown as { lastButtonAt: number }).lastButtonAt = performance.now();
+    hud.toast("Bought");
+    expect(shown).toEqual(["Goal done!"]);
+    vi.advanceTimersByTime(30000);
+    expect(shown).toEqual(["Goal done!", "Bought", "A hint"]);
+  });
+
   it("a refusal goes ahead of toasts waiting, and of a celebration that comes after it", () => {
     const { hud, shown } = toastHud();
     hud.toast("One");
