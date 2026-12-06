@@ -4,7 +4,7 @@
 // card open, a plot for sale chosen; then the Track tab's Lower (locked: its note; learned: a hill square chosen) and
 // Raise (a square chosen).
 //
-// Setup shortcuts (not what's shown): Landscaping learned through the game's own `learned`, coins given as towns would
+// Waits for the land around to be drawn before the shots. Setup shortcuts (not what's shown): Landscaping learned through the game's own `learned`, coins given as towns would
 // pay them. Starts its own dev server. SHOT_VIEW=phone|desktop for one view; SHOT_DEBUG=1 prints the camera and where
 // each plot for sale's badge falls on screen.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -58,6 +58,21 @@ for (const view of VIEWS) {
     await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
   }
   await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 240000 });
+  await settle();
+  // The land around (the plots for sale) is made and drawn a slice at a time after load, about 75 s on SwiftShader:
+  // waited for, so a chosen plot shows what's on it rather than the bare backdrop.
+  await p
+    .waitForFunction(
+      async () => {
+        const { plotsAround } = await import("/src/game/world.ts");
+        const w = window.woodrail;
+        const v = w.game?.landscapeView ?? w.landscapeView;
+        return plotsAround(w.world.landscape).every((a) => v.aroundReady(a.px, a.pz));
+      },
+      null,
+      { timeout: 240000, polling: 2000 },
+    )
+    .catch(() => console.log(`${name}: the land around wasn't all drawn after 240 s`));
   await settle();
   await p.keyboard.press("Escape");
   if (MAP) {
