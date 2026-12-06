@@ -297,7 +297,7 @@ export class LinesViewController {
     const scale = ribbonScale(game.camera.position.distanceTo(game.controls.target), game.canvas.clientHeight || 1, game.camera.fov);
     // (Discs that would overlap fan out as the view moves: cheap, and only when it has.)
     if (this.allLines && this.allLinesKey !== "" && this.allLines.fan(game.camera, game.canvas.clientHeight)) game.invalidate();
-    const key = `${scale}|${game.trackVersion}|${game.layout.switchesVersion}|${lines.map((l) => `${l.id}${l.colour}:${l.stops.map((st) => `${st.depotId}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}`).join("|")}`;
+    const key = `${scale}|${game.trackVersion}|${game.layout.switchesVersion}.${game.layout.signalsVersion}|${lines.map((l) => `${l.id}${l.colour}:${l.stops.map((st) => `${st.depotId}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}`).join("|")}`;
     if (key === this.allLinesKey) return;
     this.allLinesKey = key;
     if (!this.allLines || this.allLinesLayout !== game.layout) {

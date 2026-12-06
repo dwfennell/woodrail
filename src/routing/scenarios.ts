@@ -37,16 +37,17 @@ export function oval(layout: Layout) {
  * An oval with a siding to a mine off one side by a wye, whose straight across is the oval's track (so the siding can
  * be reached going either way round): A ══ ══ (round) B ═ wye ═ (round) A, the wye's stem ══ Mine ⊏. The wye is left
  * set for the oval (the straight across, from either end: its corners 1 and 2 levers, state 0b110), as a player lays it.
+ * `round`: the pieces from the wye's corner 1 round to A (the short way between the siding and A).
  */
-function ovalWithSiding(layout: Layout) {
+export function ovalWithSiding(layout: Layout) {
   const [a, s1, , c1, , , , b] = chain(layout, [STOP, S, S, C, C, C, C, STOP]);
   const wye = appendPiece(layout, "wye", false, connectorRef(b, 1), 2);
-  chain(layout, ["straight-72", C, C, C, C], connectorRef(wye, 1));
+  const round = chain(layout, ["straight-72", C, C, C, C], connectorRef(wye, 1));
   if (layout.joinedConnector(connectorRef(a, 0)) === -1) throw new Error("the oval doesn't close");
   const [spur, mine] = chain(layout, [S, STOP], connectorRef(wye, 0));
   appendPiece(layout, BUFFER, false, connectorRef(mine, 1));
   layout.setSwitchState(wye, 0b110);
-  return { a, b, wye, spur, mine, s1, c1 };
+  return { a, b, wye, spur, mine, s1, c1, round };
 }
 
 /**

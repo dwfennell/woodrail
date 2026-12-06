@@ -32,7 +32,7 @@
  */
 import { connectorRef, getPieceDef, pathLength, type Layout } from "../track";
 import { blocksOf } from "../game/signal-place";
-import { next, waysFrom } from "./graph";
+import { againstOneWay, next, waysFrom } from "./graph";
 import { plan, ROUTE_COSTS, type PlanState } from "./plan";
 import { elemsOf, isSwitch, piecesFor, type Elem } from "./oracle";
 import { trainLength } from "../sim/train-cars";
@@ -430,6 +430,8 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
         let cur: Elem = { p: q.p, en: q.en, ex: w.exit };
         let j = -1;
         for (let step = 0; step < ROAD_MAX; step++) {
+          // (Never against a one-way signal, as no plan runs.)
+          if (againstOneWay(layout, cur.p, cur.ex)) break;
           const nx = next(layout, cur.p, cur.ex);
           if (!nx) break;
           const ways = waysFrom(layout, nx.pieceId, nx.entry);

@@ -686,7 +686,7 @@ export class RoutesController {
 
   private freeCached(id: number): number[] {
     const g = this.host.game;
-    const key = `${id}|${g.trackVersion}|${g.layout.switchesVersion}|${g.sim.trainCount}|${g.economy.lineIdOf.size}|${g.economy.lines.get(id)?.stops.map((s) => s.depotId).join(",")}`;
+    const key = `${id}|${g.trackVersion}|${g.layout.switchesVersion}.${g.layout.signalsVersion}|${g.sim.trainCount}|${g.economy.lineIdOf.size}|${g.economy.lines.get(id)?.stops.map((s) => s.depotId).join(",")}`;
     const now = performance.now();
     if (key !== this.freeCache.key || now - this.freeCache.at > 1000) this.freeCache = { key, at: now, free: this.freeFor(id) };
     return this.freeCache.free;
@@ -893,7 +893,7 @@ export class RoutesController {
     const g = this.host.game;
     const line = g.economy.lines.get(this._sheetLine);
     const scale = ribbonScale(g.camera.position.distanceTo(g.controls.target), g.canvas.clientHeight || 1, g.camera.fov);
-    const key = `alone|${scale}|${this._sheetLine}|${g.trackVersion}|${g.layout.switchesVersion}|${line ? `${line.colour}|${line.stops.map((st) => `${st.depotId}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}|${this._planning}|${this.insertAt}|${this.viaAsked}`;
+    const key = `alone|${scale}|${this._sheetLine}|${g.trackVersion}|${g.layout.switchesVersion}.${g.layout.signalsVersion}|${line ? `${line.colour}|${line.stops.map((st) => `${st.depotId}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}|${this._planning}|${this.insertAt}|${this.viaAsked}`;
     if (key === this.ribbonKey) return true;
     this.ribbonKey = key;
     const rv = this.ensureRouteView();
@@ -950,7 +950,7 @@ export class RoutesController {
     const riders = line ? trainsOn(g.economy, line.id).length : 0;
     const others = line ? "" : [...g.economy.lines.values()].map((l) => `${l.id}${l.colour}${l.name}`).join(",");
     const engineCard = this.host.engineCard();
-    const key = `${carId}:${this.joinOpen === carId}:${g.trackVersion}:${g.layout.switchesVersion}:${stops.length}:${this._stopPicked}:${this.stopHintSeen}:${this.storeHintSeen}:${g.economy.plansVersion}:${this.cantReachText}:${riders}:${others}:${line ? `${line.id}|${line.colour}|${line.name}|${r?.next}|${line.stops.map((st) => `${st.depotId}${st.action}${st.waitFill ? "w" : ""}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}:${this.viaPicked ? `${this.viaPicked.k}.${this.viaPicked.i}` : ""}:${this.viaAsked}:${this.wayNote.carId === carId && performance.now() < this.wayNote.until}:${engineCard.viewAddStop}`;
+    const key = `${carId}:${this.joinOpen === carId}:${g.trackVersion}:${g.layout.switchesVersion}.${g.layout.signalsVersion}:${stops.length}:${this._stopPicked}:${this.stopHintSeen}:${this.storeHintSeen}:${g.economy.plansVersion}:${this.cantReachText}:${riders}:${others}:${line ? `${line.id}|${line.colour}|${line.name}|${r?.next}|${line.stops.map((st) => `${st.depotId}${st.action}${st.waitFill ? "w" : ""}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}:${this.viaPicked ? `${this.viaPicked.k}.${this.viaPicked.i}` : ""}:${this.viaAsked}:${this.wayNote.carId === carId && performance.now() < this.wayNote.until}:${engineCard.viewAddStop}`;
     if (key === this.routeShown) return;
     this.routeShown = key;
     const box = hud.engineExtra;
@@ -1410,7 +1410,7 @@ export class RoutesController {
     const line = lineOf(g.economy, carId);
     const r = g.economy.routeOf(carId);
     const scale = ribbonScale(g.camera.position.distanceTo(g.controls.target), g.canvas.clientHeight || 1, g.camera.fov);
-    const key = `${scale}|${carId}|${g.trackVersion}|${g.layout.switchesVersion}|${lead.pieceId}|${lead.reversed}|${way}|${line ? `${line.colour}|${r?.next}|${r?.at}|${r?.viaFor}:${r?.viaDone}|${line.stops.map((st) => `${st.depotId}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}|${this._planning}|${this.insertAt}|${this.viaAsked}`;
+    const key = `${scale}|${carId}|${g.trackVersion}|${g.layout.switchesVersion}.${g.layout.signalsVersion}|${lead.pieceId}|${lead.reversed}|${way}|${line ? `${line.colour}|${r?.next}|${r?.at}|${r?.viaFor}:${r?.viaDone}|${line.stops.map((st) => `${st.depotId}${st.via ? `.${st.via.join(".")}` : ""}`).join(",")}` : "-"}|${this._planning}|${this.insertAt}|${this.viaAsked}`;
     if (key === this.ribbonKey) return;
     this.ribbonKey = key;
     const rv = this.ensureRouteView();
