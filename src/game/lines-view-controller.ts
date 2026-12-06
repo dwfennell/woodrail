@@ -1,18 +1,21 @@
 import type { Vector3 } from "three";
-import { GOODS_ICON } from "../economy/cargo";
+import { CARRIES, GOODS_ICON } from "../economy/cargo";
 import { ribbonScale, RouteView, type DiscSpec, type RibbonSpec } from "../render/route-view";
-import type { Cursor } from "../sim";
+import type { Cursor, Train } from "../sim";
 import type { Layout } from "../track";
 import type { Hud } from "../ui/hud";
 import { LinesView } from "../ui/lines-view";
+import { carStrip, fillStrip } from "../ui/train-strip";
 import type { Game } from "./game";
 import type { Interaction } from "./interaction";
+import { carDetails, linesHere, STRIP_CARS, type HereLineIn, type HereRow, type HereTrainIn } from "./lines-here";
 import { HEALTH_WORDS, type LineHealth } from "./line-health";
 import { loadsWords } from "./line-sheet-text";
 import { legStop, trainsOn, turnTrains, type NotTurned } from "./lines";
 import type { GameMode } from "./modes";
 import type { Progress } from "./progress";
 import { legFromCursor, viaLegs } from "./route-path";
+import { stripCars } from "./train-strip";
 import { lostStopName, routeStops } from "./route-stops";
 
 export interface LinesViewHost {
@@ -36,7 +39,7 @@ export interface LinesViewHost {
 
 /**
  * The Lines list view (`☰ Lines`), all-lines ribbon overlay on the map, depot-card route chips
- * ("Lines here" + "New route from here"), and ring-reversal turn-round notes.
+ * ("Lines here", a row a line with its trains, + "New route from here"), and ring-reversal turn-round notes.
  */
 export class LinesViewController {
   private readonly view: LinesView;
@@ -44,6 +47,14 @@ export class LinesViewController {
   private allLinesLayout: Layout | null = null;
   private allLinesKey = "";
   private placeRoutesKey = "";
+  /** "Lines here": the place it's drawn for, the train whose cars are open under its row (-1: none), and its loads' stamp. */
+  private hereDepot = -1;
+  private hereTrain = -1;
+  private hereLoads = -1;
+  /** The lines calling at the open place, found again each frame for its key (one set, kept). */
+  private readonly hereCalling = new Set<number>();
+  /** Each train's strip in the drawn rows, by engine: loads are written into them in place. */
+  private readonly hereStrips = new Map<number, HTMLElement>();
   private linesAt = 0;
   private linesKey = "";
 
@@ -128,9 +139,12 @@ export class LinesViewController {
   }
 
   /**
-   * The open place's card (a station's or depot's): the lines calling there, a tap opening one's train, and "New route
-   * from here", the nearest free train track leads from planning a route with this place first (audit F12: a route
-   * could only be started from a train). Drawn when what it shows changes; a key a frame.
+   * The open place's card (a station's or depot's): "Lines here", one row per line calling there (`linesHere`): its
+   * name (a tap opens the line), its stops, its trains as chips with their cars as a strip of icons, a chip's tap
+   * opening what each car holds under the row; lines with no train after, quieter, with + Train. Then "New route from
+   * here", the nearest free train track leads from planning a route with this place first (audit F12). Drawn when
+   * what it shows changes (`placeRoutesHash`); loads changing (`loadsVersion`), only the strips' badges written in
+   * place and an open train's detail.
    */
   showPlaceRoutes(): void {
     const { game, hud, interaction } = this.host;
@@ -138,38 +152,36 @@ export class LinesViewController {
     const box = hud.depotRoutes;
     const allowed = this.host.mode() === "sandbox" || this.host.progress().learned.has("routes");
     const d = id === -1 ? undefined : game.economy.depot(id);
-    if (!d || !allowed) {
-      if (this.placeRoutesKey !== "") box.hidden = true;
-      this.placeRoutesKey = "";
-      return;
-    }
     // (A town's card has New route on its Station tab, and its lines there: no row of its own.)
-    if (d.role === "town" && interaction.townCard) {
+    if (!d || !allowed || (d.role === "town" && interaction.townCard)) {
       if (this.placeRoutesKey !== "") box.hidden = true;
       this.placeRoutesKey = "";
+      this.hereTrain = -1;
       return;
     }
-    const calling = [...game.economy.lines.values()].filter((l) => l.stops.some((st) => st.depotId === id));
-    const key = `${id}:${calling.map((l) => `${l.id}${l.colour}${l.name}`).join(",")}`;
-    if (key === this.placeRoutesKey && !box.hidden) return;
+    if (this.hereDepot !== id) {
+      this.hereDepot = id;
+      this.hereTrain = -1;
+    }
+    const key = `${id}:${this.placeRoutesHash(id)}:${this.hereTrain}`;
+    if (key === this.placeRoutesKey && !box.hidden) {
+      // (Only loads changed: the strips' badges written in place, and an open train's detail said again.)
+      if (this.hereLoads !== game.economy.loadsVersion) this.showHereLoads();
+      return;
+    }
     this.placeRoutesKey = key;
     box.innerHTML = "";
     box.hidden = false;
-    // (A town's ledger lists its lines already: there, only New route.)
-    if (calling.length > 0 && !(d.role === "town" && interaction.townCard)) {
-      box.append(Object.assign(document.createElement("span"), { className: "route-hint", textContent: "Lines here:" }));
-      for (const l of calling) {
-        const b = document.createElement("button");
-        b.className = "chip text route-join-line";
-        b.textContent = l.name;
-        b.title = `Open a ${l.name} train's card`;
-        b.style.setProperty("--line", l.colour);
-        b.addEventListener("click", () => {
-          const engine = trainsOn(game.economy, l.id).find((e) => game.sim.findCar(e));
-          if (engine !== undefined) interaction.openEngineCard(engine);
-        });
-        box.append(b);
-      }
+    this.hereStrips.clear();
+    this.hereLoads = game.economy.loadsVersion;
+    const rows = linesHere(id, this.hereLines(id));
+    if (this.hereTrain !== -1 && !rows.some((r) => r.trains.some((t) => t.engine === this.hereTrain))) this.hereTrain = -1;
+    if (rows.length > 0) {
+      box.append(Object.assign(document.createElement("div"), { className: "route-hint here-title", textContent: "Lines here" }));
+      const list = document.createElement("div");
+      list.className = "here-rows";
+      for (const r of rows) list.append(this.hereRow(r));
+      box.append(list);
     }
     const add = document.createElement("button");
     add.className = "chip text route-new-here";
@@ -177,6 +189,153 @@ export class LinesViewController {
     add.title = "The nearest train with no line plans a route, starting here";
     add.addEventListener("click", () => this.newRouteFrom(id));
     box.append(add);
+    if (this.hereTrain !== -1) this.showHereDetail();
+  }
+
+  /**
+   * What "Lines here" shows at place `id`, as a number: the lines calling there (name, colour, stops), their trains on
+   * the track and each one's cars, what the cars are set to carry, the engines' names. No allocation.
+   */
+  private placeRoutesHash(id: number): number {
+    const { game } = this.host;
+    let h = Math.imul(0x811c9dc5 ^ id, 0x01000193);
+    const mix = (n: number) => (h = Math.imul(h ^ n, 0x01000193));
+    const calling = this.hereCalling;
+    calling.clear();
+    for (const l of game.economy.lines.values()) {
+      let here = false;
+      for (const st of l.stops) if (st.depotId === id) here = true;
+      if (!here) continue;
+      calling.add(l.id);
+      mix(l.id);
+      mix(l.stops.length);
+      for (let i = 0; i < l.name.length; i++) mix(l.name.charCodeAt(i));
+      for (let i = 0; i < l.colour.length; i++) mix(l.colour.charCodeAt(i));
+    }
+    if (calling.size === 0) return h;
+    for (const t of game.sim.trains()) {
+      let on = -1;
+      for (const c of t.cars) {
+        const line = c.kind === "engine" ? game.economy.lineIdOf.get(c.id) : undefined;
+        if (line !== undefined && calling.has(line)) on = line;
+      }
+      if (on === -1) continue;
+      mix(on);
+      // (Its cars; their loads are written in place: `showHereLoads`.)
+      for (const c of t.cars) mix(c.id);
+    }
+    mix(game.economy.carGoodsVersion);
+    mix(game.sim.namesVersion);
+    return h >>> 0;
+  }
+
+  /** The lines calling at place `id`, with their trains on the track (each found once, by its first engine on the line). */
+  private hereLines(id: number): HereLineIn[] {
+    const { game } = this.host;
+    const e = game.economy;
+    const out: HereLineIn[] = [];
+    for (const l of e.lines.values()) {
+      if (!l.stops.some((st) => st.depotId === id)) continue;
+      const trains: HereTrainIn[] = [];
+      const seen = new Set<Train>();
+      for (const engine of trainsOn(e, l.id)) {
+        const found = game.sim.findCar(engine);
+        if (!found || seen.has(found.train)) continue;
+        seen.add(found.train);
+        trains.push({ engine, name: game.sim.nameOf(engine) || "Train", cars: stripCars(found.train.cars, e) });
+      }
+      out.push({ id: l.id, name: l.name, colour: l.colour, stops: l.stops, trains });
+    }
+    return out;
+  }
+
+  /** A line's row: its name and stops, then its trains' chips; no train, "No trains" stamped and + Train. */
+  private hereRow(r: HereRow): HTMLElement {
+    const row = document.createElement("div");
+    row.className = r.trains.length > 0 ? "here-row" : "here-row empty";
+    row.dataset.line = String(r.id);
+    row.style.setProperty("--line", r.colour);
+    const top = document.createElement("div");
+    top.className = "here-top";
+    const name = document.createElement("button");
+    name.className = "here-line";
+    name.title = `Open ${r.name}`;
+    name.append(Object.assign(document.createElement("span"), { className: "here-name", textContent: r.name }), Object.assign(document.createElement("span"), { className: "here-stops", textContent: r.stops }));
+    name.addEventListener("click", () => this.host.openLineSheet(r.id, { tab: r.trains.length === 0 ? "trains" : "stops" }));
+    top.append(name);
+    if (r.trains.length === 0) {
+      top.append(Object.assign(document.createElement("span"), { className: "here-none", textContent: "No trains" }));
+      const add = document.createElement("button");
+      add.className = "chip text here-add";
+      add.textContent = "+ Train";
+      add.title = `Put a train on ${r.name}`;
+      add.addEventListener("click", () => this.host.openLineSheet(r.id, { tab: "trains" }));
+      top.append(add);
+      row.append(top);
+      return row;
+    }
+    row.append(top);
+    const trains = document.createElement("div");
+    trains.className = "here-trains";
+    for (const t of r.trains) {
+      const b = document.createElement("button");
+      b.className = "here-train";
+      b.dataset.engine = String(t.engine);
+      b.title = `${t.label}: what each car holds`;
+      b.setAttribute("aria-expanded", String(t.engine === this.hereTrain));
+      if (t.engine === this.hereTrain) b.classList.add("open");
+      const strip = carStrip(t.cars, { max: STRIP_CARS });
+      this.hereStrips.set(t.engine, strip);
+      b.append(Object.assign(document.createElement("span"), { className: "here-engine", textContent: t.name }), strip);
+      b.addEventListener("click", () => {
+        this.hereTrain = this.hereTrain === t.engine ? -1 : t.engine;
+        this.placeRoutesKey = "";
+        this.showPlaceRoutes();
+      });
+      trains.append(b);
+    }
+    row.append(trains);
+    if (r.trains.some((t) => t.engine === this.hereTrain)) row.append(Object.assign(document.createElement("div"), { className: "here-detail" }));
+    return row;
+  }
+
+  /** Loads changed (`loadsVersion`): each train's strip, its badges written in place, and the open train's detail. */
+  private showHereLoads(): void {
+    const { game } = this.host;
+    this.hereLoads = game.economy.loadsVersion;
+    for (const [engine, strip] of this.hereStrips) {
+      const found = game.sim.findCar(engine);
+      if (found) fillStrip(strip, stripCars(found.train.cars, game.economy), { max: STRIP_CARS });
+    }
+    if (this.hereTrain !== -1) this.showHereDetail();
+  }
+
+  /** The open train's cars and what each holds, under its row (`carDetails`), and a way to its own card. */
+  private showHereDetail(): void {
+    const { game, hud, interaction } = this.host;
+    const box = hud.depotRoutes.querySelector<HTMLElement>(".here-detail");
+    const engine = this.hereTrain;
+    const found = engine === -1 ? undefined : game.sim.findCar(engine);
+    if (!box || !found) return;
+    const e = game.economy;
+    const details = carDetails(stripCars(found.train.cars, e), (c) => CARRIES[c.kind]?.filter((k) => e.carTakes(c.id, k)) ?? []);
+    box.innerHTML = "";
+    const name = game.sim.nameOf(engine) || "Train";
+    if (details.length === 0) box.append(Object.assign(document.createElement("div"), { className: "here-car", textContent: "No cars: an engine on its own" }));
+    for (const c of details) {
+      const line = document.createElement("div");
+      line.className = c.full ? "here-car full" : "here-car";
+      line.append(Object.assign(document.createElement("span"), { className: "here-car-name", textContent: c.name }), Object.assign(document.createElement("span"), { className: "here-car-load", textContent: c.load }));
+      box.append(line);
+    }
+    const open = document.createElement("button");
+    open.className = "chip text here-open";
+    open.textContent = `Open ${name}`;
+    open.title = `${name}'s card`;
+    open.addEventListener("click", () => {
+      if (game.sim.findCar(engine)) interaction.openEngineCard(engine);
+    });
+    box.append(open);
   }
 
   /** New route from place `id`: the nearest free train that can reach it plans a route with it first; else a line of its own. */

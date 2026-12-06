@@ -2113,9 +2113,36 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .lines-note span { flex: 1 1 auto; min-width: 0; }
 .lines-note button { flex: 0 0 auto; min-height: 44px; }
 .lines-none { font-size: 14px; font-weight: 700; color: var(--wood-ink-soft); padding: 12px; border-radius: 8px; border: 1.5px dashed var(--pencil); text-align: center; }
-/* A place's card: the lines that call there, and New route from here (audit F12). */
-.depot-routes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.depot-routes .route-join-line, .depot-routes .route-new-here { min-height: 44px; }
+/* A place's card: the lines that call there, a maple tile a line with its trains (the user, 2026-12-06: nine pills
+   and no telling which had a train), lines with none after them in pencil; and New route from here (audit F12). */
+.depot-routes { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.depot-routes .route-new-here { min-height: 44px; align-self: center; }
+.here-title { font-weight: 700; color: var(--wood-ink-soft); }
+.here-rows { display: flex; flex-direction: column; gap: 6px; }
+.here-row { display: flex; flex-direction: column; gap: 0; padding: 0 8px 8px; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
+/* No train runs it: the outline of something not made yet, in pencil, one line high */
+.here-row.empty { padding-bottom: 0; background: none; box-shadow: none; border: 1.5px dashed var(--pencil); }
+.here-row.empty .here-name { color: var(--wood-ink-soft); }
+.here-top { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: -2px; }
+.here-line { flex: 1 1 auto; min-width: 0; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; color: var(--wood-ink); text-align: left; cursor: pointer; }
+/* (the line's colour, a lacquer disc, as its pill had) */
+.here-line::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--line, #888); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -2px 0 rgba(0, 0, 0, 0.2); flex: 0 0 auto; }
+.here-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--display); font-size: 17px; letter-spacing: 0.01em; line-height: 1; }
+.here-stops { flex: 0 0 auto; font-size: 13px; font-weight: 700; color: var(--wood-ink-soft); white-space: nowrap; line-height: 1; }
+.here-none { flex: 0 0 auto; display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 3px; background: var(--mottle); color: var(--stamp-brown); box-shadow: inset 0 0 0 1.6px rgba(90, 58, 26, 0.6); font-size: 12.5px; font-weight: 800; line-height: 1; white-space: nowrap; transform: rotate(-1.5deg); }
+.here-add { flex: 0 0 auto; min-height: 44px; padding-inline: 10px; }
+.here-trains { display: flex; flex-wrap: wrap; gap: 6px; }
+/* A train: a small beech block, its engine's name and its cars drawn small with their loads (.train-strip) */
+.here-train { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; max-width: 100%; padding: 3px 8px 5px 10px; border: 0; border-radius: 9px; background: var(--grain), linear-gradient(180deg, var(--beech-hi), var(--beech-lo)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -3px 0 var(--end-grain), var(--tile-drop); font: inherit; color: var(--wood-ink); cursor: pointer; }
+.here-train:active { transform: translateY(1px); }
+.here-train.open { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -1px 0 var(--end-grain), 0 0 0 2.5px var(--wood-ink); }
+.here-engine { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 800; line-height: 1; }
+/* A train's cars, opened under its row: each car and what it holds, then its own card */
+.here-detail { display: flex; flex-direction: column; margin-top: 4px; padding-top: 4px; border-top: 1.5px dashed var(--pencil); }
+.here-car { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; font-size: 14px; font-weight: 700; line-height: 1.2; color: var(--wood-ink-soft); }
+.here-car.full { color: var(--wood-ink); }
+.here-car-load { white-space: nowrap; }
+.here-open { align-self: flex-end; min-height: 44px; margin-top: 4px; }
 
 /* The line sheet (routes UX option B): one line at the bottom, its stops as a line diagram, a stop opening in place.
    At most 45% of the screen high (it scrolls inside), so the map above stays there to tap places on. */
@@ -2262,6 +2289,25 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .ls-add-train { font-size: 14.5px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ls-add-train span { font-weight: 700; color: var(--wood-ink-soft); }
 .ls-carries { font-size: 13px; font-weight: 700; color: var(--wood-ink-soft); }
+
+/* A train drawn small (src/ui/train-strip.ts; the line sheet's train rows and the depot card's Lines here rows): its
+   cars in a row, the tray's own pictures, each car's load stamped under it; an empty wagon a hole, a full one inked. */
+.train-strip { display: inline-flex; align-items: flex-end; gap: 1px; min-width: 0; max-width: 100%; overflow: hidden; vertical-align: middle; }
+.ts-car { display: inline-flex; flex-direction: column; align-items: center; flex: 0 0 auto; width: 30px; }
+.ts-pic { display: block; width: 30px; height: 17px; }
+.ts-pic svg { display: block; width: 100%; height: 100%; }
+.ts-car[data-kind="engine"] { width: 34px; }
+.ts-car[data-kind="engine"] .ts-pic { width: 34px; height: 20px; }
+.ts-load { min-width: 22px; height: 16px; margin-top: 1px; padding: 0 2px; border-radius: 3px; box-sizing: border-box; font-family: "Woodrail Icons", "Nunito", sans-serif; font-size: 11.5px; font-weight: 800; line-height: 16px; text-align: center; color: var(--wood-ink); white-space: nowrap; }
+.ts-car[data-load="some"] .ts-load, .ts-car[data-load="full"] .ts-load { background: var(--mottle); box-shadow: inset 0 0 0 1.2px rgba(90, 58, 26, 0.55); }
+.ts-car[data-load="full"] .ts-load { box-shadow: inset 0 0 0 1.6px var(--stamp-green); color: var(--stamp-green-ink); }
+/* (Empty: a small hole where its load would be. Carries nothing: no badge at all.) */
+.ts-car[data-load="empty"] .ts-load { width: 10px; min-width: 0; height: 10px; margin: 4px 0 2px; padding: 0; border-radius: 50%; background: var(--hole); box-shadow: var(--hole-sh); }
+.ts-car[data-load="none"] .ts-load { visibility: hidden; }
+.ts-more { align-self: center; margin-left: 3px; font-size: 12.5px; font-weight: 800; color: var(--wood-ink-soft); }
+.train-chip { display: inline-flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tc-name { font-family: var(--display); font-weight: 400; font-size: 15px; letter-spacing: 0.01em; line-height: 1.15; }
+.tc-status { font-size: 12.5px; font-weight: 700; color: var(--wood-ink-soft); }
 
 /* The growth menu (Game mode): a bottom sheet "Larkfield grew! Pick one", three big cards, one tap takes one. */
 .growth-sheet { position: fixed; inset: 0; z-index: 33; display: flex; align-items: flex-end; justify-content: center; background: rgba(40, 28, 16, 0.28); }

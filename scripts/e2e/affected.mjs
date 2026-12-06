@@ -35,6 +35,7 @@ export const SUITES = {
   "station-clock": { script: "e2e:station-clock" },
   "big-stations": { script: "e2e:big-stations" },
   "halt-names": { script: "e2e:halt-names", minutes: 12 },
+  "lines-here": { script: "e2e:lines-here", minutes: 3 },
   landscaping: { script: "e2e:landscaping", minutes: 3 },
   "station-upgrade": { script: "e2e:station-upgrade", minutes: 5 },
   "station-touches": { script: "e2e:station-touches", minutes: 5 },
@@ -367,6 +368,8 @@ export const RULES = [
   // (The Lines list and the line sheet's way in: lines made, opened and emptied by taps; the engine card's Leave now
   // with its tip, Leave line, Decouple, Swap engine and Paint, as the suites that tap them do.)
   [["src/game/lines-view-controller.ts", "src/game/routes-controller.ts"], ["route-insert", "train-off-line", "destinations"]],
+  // "Lines here" on a place's card (2026-12-06): a row a line, its trains and their cars, on the user's warehouse.
+  [["src/game/lines-here.ts", "src/game/lines-view-controller.ts", "src/game/lines.ts", "src/game/train-summary.ts", "src/economy/wagons.ts", "src/ui/hud.ts", "src/style.css", "tools/e2e/lines-here.mjs", "docs/agents/reports/2026-12-06-warehouse-lines-here.txt"], ["lines-here"]],
   ["src/game/engine-card-controller.ts", ["feature-tips", "train-off-line", "situation-yard"]],
   ["src/game/depot-cards-controller.ts", ["depot-tracks", "seaport", "yard-machines", "radio", "airship", "airport"]],
   [["src/game/signal-place.ts", "src/game/signal-hand.ts", "src/game/traffic.ts"], ["signals"]],
