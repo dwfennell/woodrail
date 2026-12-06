@@ -71,7 +71,7 @@ import { RuinsView, type ShownRuin } from "../render/ruins-view";
 import { SecretsView, type ShownSecret } from "../render/secrets-view";
 import type { RuinOnMap } from "./map-markers";
 import { createSnapshot, SIM_DT, type Sim, type SimEvent, type SimSnapshot } from "../sim";
-import { inTunnel, setTunnels, tunnelsOn, archOpenings, bridgeLevels, plinthLevels, findCrossings, styleCrossings, FEAT_NONE, SURF_GRASS, SURF_LANE, syncCuttings, type HeldPiece, type KeepOff, type LevelCrossing, PLOT_DEPTH, type Landscape, type SecretSite, type Town } from "../landscape";
+import { inTunnel, setTunnels, tunnelsOn, archOpenings, bridgeLevels, plinthLevels, findCrossings, styleCrossings, FEAT_NONE, SURF_GRASS, SURF_LANE, syncCuttings, type HeldPiece, type KeepOff, type LevelCrossing, PLOT_DEPTH, PLOT_WIDTH, type Landscape, type SecretSite, type Town } from "../landscape";
 import { secretAt } from "./secrets";
 import type { Prop, PropPose } from "../props/store";
 import type { PropSource } from "../render/props/props-view";
@@ -739,8 +739,32 @@ export class Game {
   /** The bounds a view `distance` mm out is held to (`CameraDirector.boundsFor`: a glide's goal), reused. */
   private readonly glideBounds: ViewBounds = { x0: 0, z0: 0, x1: 0, z1: 0 };
   private boundsAt(distance: number): ViewBounds {
+    if (this.choosingLand) return Object.assign(this.glideBounds, this.wideBounds());
     const inset = this.steepAllowed ? 0 : Math.round(farInset(distance, this.camera.fov) / 10) * 10;
     return heldBounds(this.landBounds, inset, this.glideBounds);
+  }
+
+  private choosingLandOn = false;
+  /**
+   * Add land is open: the look-at point may go a plot and a half past the land, not held in far out, so a plot for
+   * sale (beyond the land's edge) can be framed whole above the card. (QA: held in, a phone choosing a plot on the
+   * camera's side was left with it off the screen's edge.) Back as it was when Add land closes.
+   */
+  get choosingLand(): boolean {
+    return this.choosingLandOn;
+  }
+  set choosingLand(on: boolean) {
+    if (on === this.choosingLandOn) return;
+    this.choosingLandOn = on;
+    this.heldInset = -1;
+    this.holdFarView();
+  }
+
+  /** The land with a plot and a half round it (where the look-at point may go while choosing land). */
+  private wideBounds(): ViewBounds {
+    const e = this.landscape.grid.extent();
+    const m = 1.5 * PLOT_WIDTH;
+    return { x0: Math.min(this.landBounds.x0, e.x0 - m), z0: Math.min(this.landBounds.z0, e.z0 - m), x1: Math.max(this.landBounds.x1, e.x1 + m), z1: Math.max(this.landBounds.z1, e.z1 + m) };
   }
 
   private holdFarView(): void {
@@ -748,6 +772,13 @@ export class Game {
     this.controls.maxDistance = map ? MAX_DISTANCE : this.landMax;
     const dist = this.camera.position.distanceTo(this.controls.target);
     this.controls.maxPolarAngle = map ? NEAR_MAX_POLAR_ANGLE : maxPolarFor(dist);
+    if (this.choosingLandOn) {
+      // (−2: held wide while choosing land, set once.)
+      if (this.heldInset === -2) return;
+      this.heldInset = -2;
+      Object.assign(this.director.bounds, this.wideBounds());
+      return;
+    }
     const inset = map ? 0 : Math.round(farInset(dist, this.camera.fov) / 10) * 10;
     if (inset === this.heldInset) return;
     this.heldInset = inset;

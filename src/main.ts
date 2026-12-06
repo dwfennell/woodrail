@@ -931,6 +931,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 
   function setExpanding(on: boolean): void {
     expanding = on;
+    game.choosingLand = on;
     if (on) hud.chooseLandTool(null);
     chosen = null;
     landNote = null;
