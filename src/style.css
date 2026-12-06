@@ -2120,7 +2120,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* The line sheet (routes UX option B): one line at the bottom, its stops as a line diagram, a stop opening in place.
    At most 45% of the screen high (it scrolls inside), so the map above stays there to tap places on. */
 .planning .engine-card { display: none !important; }
-.line-sheet { left: 0; right: 0; bottom: 0; transform: none; width: auto; min-width: 0; max-width: 560px; margin: 0 auto; box-sizing: border-box; border-radius: 12px 12px 0 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); gap: 8px; align-items: stretch; max-height: min(46vh, 420px); display: flex; flex-direction: column; color: #3a2a1c; }
+.line-sheet { left: 0; right: 0; bottom: 0; transform: none; width: auto; min-width: 0; max-width: 560px; margin: 0 auto; box-sizing: border-box; border-radius: 12px 12px 0 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); gap: 8px; align-items: stretch; max-height: min(54vh, 470px); display: flex; flex-direction: column; color: #3a2a1c; }
 .line-sheet[hidden] { display: none; }
 /* (It slides up from the bottom edge, its size as it will be: not the cards' scale-in.) */
 .line-sheet:not([hidden]) { animation: ls-up 0.22s cubic-bezier(0.2, 0.9, 0.3, 1); }
@@ -2246,10 +2246,20 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .ls-train-main { min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .ls-train-name { font-family: var(--display); font-weight: 400; font-size: 16px; letter-spacing: 0.01em; line-height: 1.15; }
 .ls-train-status { font-size: 13.5px; font-weight: 700; line-height: 1.25; color: var(--wood-ink-soft); }
-/* (A moving train's words in one line: its row stays slim, the stops the subject. A waiting or stuck one says why whole.) */
-.ls-train.moving .ls-train-main { flex-direction: row; align-items: center; gap: 8px; min-width: 0; }
-.ls-train.moving .ls-train-status { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ls-stops > .ls-train.moving { min-height: 44px; margin: 0; }
+/* A train's row (line details, 2026-12-06): its name and its cars as a strip, each car's load under it; then where it
+   is and what it's doing. A moving train's words on one line (its row stays slim); a waiting or stuck one says why whole. */
+.ls-train-top { display: flex; align-items: flex-end; gap: 8px; min-width: 0; max-width: 100%; }
+.ls-train-top .ls-train-name { flex: 0 0 auto; align-self: center; }
+.ls-train-said { display: block; min-width: 0; max-width: 100%; font-size: 13.5px; font-weight: 700; line-height: 1.25; color: var(--wood-ink-soft); }
+.ls-train-where { font-weight: 800; color: var(--wood-ink); }
+.ls-train.moving .ls-train-said { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ls-stops > .ls-train.moving { margin: 0; }
+.ls-train-main { align-items: stretch; }
+.ls-train-cars { grid-column: 3 / 5; list-style: none; margin: 2px 0 0; padding: 0 0 0 8px; display: flex; flex-direction: column; gap: 2px; }
+.ls-car { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 13.5px; font-weight: 700; }
+.ls-car .train-strip { flex: 0 0 auto; }
+.ls-car-words { min-width: 0; }
+.line-sheet .chip.ls-train-card { font-weight: 800; }
 .ls-train.waiting .ls-train-main { background: rgba(244, 182, 26, 0.16); box-shadow: inset 0 0 0 1.5px var(--stamp-gold); }
 .ls-train.stuck .ls-train-main { background: rgba(179, 48, 28, 0.07); box-shadow: inset 0 0 0 1.5px var(--stamp-red); }
 .ls-train.stuck .ls-train-status { color: var(--stamp-red); }
@@ -2262,6 +2272,37 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .ls-add-train { font-size: 14.5px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ls-add-train span { font-weight: 700; color: var(--wood-ink-soft); }
 .ls-carries { font-size: 13px; font-weight: 700; color: var(--wood-ink-soft); }
+/* The line at a glance (line details, 2026-12-06): its figures stamped on a maple tile, a figure a cell, then its
+   health stamped upright with why beside it. Reads before the stops: how the line is doing, then how it's built. */
+.ls-summary { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; padding: 8px 10px; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
+.ls-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); gap: 4px 6px; }
+.ls-tile { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.ls-tile-v { font-family: var(--display); font-weight: 400; font-size: 19px; line-height: 1.1; letter-spacing: 0.01em; color: var(--wood-ink); white-space: nowrap; }
+.ls-tile-l { font-size: 11.5px; font-weight: 800; line-height: 1.15; color: var(--wood-ink-soft); }
+.ls-trains { display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-bottom: 2px; }
+.ls-trains::-webkit-scrollbar { display: none; }
+.ls-chip-train { flex: 0 0 auto; max-width: 100%; min-height: 44px; display: flex; align-items: center; padding: 4px 10px 5px; border: 0; border-radius: 8px; background: var(--wood-panel); box-shadow: inset 0 0 0 1.5px rgba(90, 58, 26, 0.35), 0 2px 0 rgba(90, 58, 26, 0.25); font: inherit; color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.ls-chip-train.waiting { box-shadow: inset 0 0 0 1.5px var(--stamp-gold), 0 2px 0 rgba(90, 58, 26, 0.25); }
+.ls-chip-train.stuck { box-shadow: inset 0 0 0 1.8px var(--stamp-red), 0 2px 0 rgba(90, 58, 26, 0.25); }
+.ls-chip-train[aria-pressed="true"] { box-shadow: inset 0 0 0 2.5px var(--line), 0 2px 0 rgba(90, 58, 26, 0.25); }
+.ls-chip-train .train-chip { display: grid; grid-template-columns: auto auto; align-items: end; column-gap: 8px; }
+.ls-chip-train .tc-name { align-self: center; }
+.ls-chip-train .tc-status { grid-column: 1 / 3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ls-health { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-top: 6px; border-top: 1.5px dashed var(--pencil); }
+.ls-why { flex: 1 1 160px; min-width: 0; font-size: 13.5px; font-weight: 700; line-height: 1.25; color: var(--wood-ink); }
+.ls-summary .ls-carries { color: var(--wood-ink-soft); }
+/* A line no train runs: said first, Add a train at once, and Delete line close by. */
+.ls-empty { display: flex; flex-direction: column; gap: 8px; flex: 0 0 auto; padding: 10px; border-radius: 8px; border: 1.5px dashed var(--pencil); }
+.ls-empty-say { font-size: 14.5px; font-weight: 800; line-height: 1.3; color: var(--wood-ink); }
+.ls-empty .ls-add { padding-top: 0; }
+.ls-empty .ls-add-train { font-size: 15.5px; }
+.line-sheet .chip.ls-empty-delete { align-self: flex-start; color: var(--stamp-red); background: var(--mottle); box-shadow: inset 0 0 0 2px var(--stamp-red); font-size: 14.5px; padding-inline: 12px; }
+.line-sheet .chip.ls-empty-delete.danger { box-shadow: inset 0 0 0 3px var(--stamp-red); transform: rotate(-1.5deg); }
+/* What's waiting at a stop for its line: a small stamp under its goods. */
+.ls-waiting-row { display: inline-flex; align-items: center; gap: 6px; margin-top: 1px; font-size: 12.5px; font-weight: 800; }
+.ls-waiting-l { color: var(--wood-ink-soft); }
+.ls-waiting { padding: 0 6px; height: 20px; line-height: 20px; border-radius: 3px; background: var(--mottle); box-shadow: inset 0 0 0 1.2px rgba(90, 58, 26, 0.55); font-family: "Woodrail Icons", "Nunito", sans-serif; color: var(--wood-ink); }
+.ls-waiting:empty, .ls-waiting-row:has(.ls-waiting:empty) { display: none; }
 
 /* A train drawn small (src/ui/train-strip.ts; the line sheet's train rows and the depot card's Lines here rows): its
    cars in a row, the tray's own pictures, each car's load stamped under it; an empty wagon a hole, a full one inked. */
