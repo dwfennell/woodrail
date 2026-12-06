@@ -3416,8 +3416,26 @@ export class Hud {
     const showing = this.toastHeldUntil > performance.now() && this.toastEl.textContent === message;
     if (showing || this.toastQueue.some((t) => t.message === message)) return;
     const t = { message, celebrate, ms, urgent, ...(tap ? { tap } : {}) };
-    // (Never ahead of a refusal: that answers what was just done.)
-    const plain = celebrate ? this.toastQueue.findIndex((q) => !q.celebrate && !q.urgent) : -1;
+    if (urgent && !celebrate) {
+      // It answers a button just pressed: a plain toast showing (a hint, news) gives way to it now, not after its
+      // time to read ("…has 2 tracks now" waited 3.6 s behind the drag hint the depot's tap brought up). One that had
+      // only just come on shows again after it; one up long enough to read (`TOAST_SEEN_MS`) just goes.
+      const now = performance.now();
+      const was = this.toastShowing;
+      if (was && !was.celebrate && !was.urgent && this.toastHeldUntil > now && this.toastEl.textContent === was.message) {
+        const back = now - this.toastShownAt < TOAST_SEEN_MS ? [was] : [];
+        this.toastQueue.splice(0, 0, t, ...back);
+        this.toastShowing = null;
+        this.toastHeldUntil = 0;
+        clearTimeout(this.toastTimer);
+        this.toastEl.classList.remove("show");
+        while (this.toastQueue.length > TOAST_QUEUE) this.toastQueue.pop();
+        this.flushToasts();
+        return;
+      }
+    }
+    // (Never ahead of a refusal: that answers what was just done. An answer goes ahead of plain ones waiting.)
+    const plain = celebrate || urgent ? this.toastQueue.findIndex((q) => !q.celebrate && !q.urgent) : -1;
     if (plain !== -1) this.toastQueue.splice(plain, 0, t);
     else this.toastQueue.push(t);
     while (this.toastQueue.length > TOAST_QUEUE) {
