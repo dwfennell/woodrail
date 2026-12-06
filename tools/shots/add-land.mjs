@@ -69,23 +69,24 @@ for (const view of VIEWS) {
     });
     await p.waitForTimeout(2500);
   }
-  // The land around (the plots for sale) is made and drawn a slice at a time after load, about 75 s on SwiftShader:
-  // waited for, so a chosen plot shows what's on it rather than the bare backdrop.
-  // (After the setup: learning can set the land around going again.)
-  await p
-    .waitForFunction(
-      async () => {
-        const { plotsAround } = await import("/src/game/world.ts");
-        const w = window.woodrail;
-        const v = w.game?.landscapeView ?? w.landscapeView;
-        // (Each plot made ready, then all of it swapped in together: `aroundPreparing` false.)
-        return !w.aroundPreparing && plotsAround(w.world.landscape).every((a) => v.aroundReady(a.px, a.pz));
-      },
-      null,
-      { timeout: 240000, polling: 2000 },
-    )
-    .then(() => process.env.SHOT_DEBUG && console.log(`${name}: the land around drawn`))
-    .catch(() => console.log(`${name}: the land around wasn't all drawn after 240 s`));
+  // The land around (the plots for sale) is made and drawn a slice at a time, about 75 s on SwiftShader, and is made
+  // again when a world is set (a #load= map can be set more than once): waited for before each shot of a plot, so a
+  // chosen plot shows what's on it rather than the bare backdrop.
+  const aroundDrawn = () =>
+    p
+      .waitForFunction(
+        async () => {
+          const { plotsAround } = await import("/src/game/world.ts");
+          const w = window.woodrail;
+          const v = w.game?.landscapeView ?? w.landscapeView;
+          // (Each plot made ready, then all of it swapped in together: `aroundPreparing` false.)
+          return !w.aroundPreparing && plotsAround(w.world.landscape).every((a) => v.aroundReady(a.px, a.pz));
+        },
+        null,
+        { timeout: 240000, polling: 2000 },
+      )
+      .catch(() => console.log(`${name}: the land around wasn't all drawn after 240 s`));
+  await aroundDrawn();
   await settle();
   // Open Add land (a toast over the top bar can take the first tap).
   for (let k = 0; k < 4 && !(await cardOpen()); k++) {
@@ -96,6 +97,7 @@ for (const view of VIEWS) {
     await p.waitForTimeout(800);
   }
   await glided();
+  await aroundDrawn();
   await settle();
   await shot("1-open");
   if (process.env.SHOT_DEBUG)
@@ -139,6 +141,7 @@ for (const view of VIEWS) {
   if (badge) {
     await tap(badge.x, badge.y);
     await p.waitForTimeout(800);
+    await aroundDrawn();
     await settle();
     await shot("2-plot");
   } else console.log(`${name}: no plot badge on screen`);
