@@ -70,8 +70,8 @@ describe("carDetails", () => {
     );
     expect(d).toEqual([
       { name: "Goods van", load: `${GOODS_ICON.tools} 6/8`, full: true },
-      { name: "Hopper", load: `Empty · ${GOODS_ICON.stone} stone`, full: false },
-      { name: "Hopper", load: `Empty · ${GOODS_ICON.grain} ${GOODS_ICON.stone} +2`, full: false },
+      { name: "Hopper", load: `Empty · carries ${GOODS_ICON.stone} stone`, full: false },
+      { name: "Hopper", load: `Empty · carries ${GOODS_ICON.grain} ${GOODS_ICON.stone} and 2 more`, full: false },
       { name: "Coach", load: `${RIDER_ICON} 3/6`, full: true },
       { name: "Caboose", load: "", full: false },
       { name: "Goods van", load: "Empty", full: false },

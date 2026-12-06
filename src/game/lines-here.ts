@@ -72,7 +72,7 @@ export function linesHere(depotId: number, lines: Iterable<HereLineIn>): HereRow
   return [...withTrains, ...none];
 }
 
-/** One line of a train's detail: "Goods van", "🧰 6/8"; "Hopper", "Empty · 🪨 stone". */
+/** One line of a train's detail: "Goods van", "🧰 6/8"; "Hopper", "Empty · carries 🪨 stone". */
 export interface CarDetail {
   readonly name: string;
   readonly load: string;
@@ -82,7 +82,7 @@ export interface CarDetail {
 
 /**
  * Each car past the engines and what it holds now: "Goods van" "🧰 6/8"; an empty wagon, what it's set to carry
- * (`takes`: "Empty · 🪨 stone", "Empty · 🌾 🪨 +2"); a coach, "🧑 3/6"; a car that carries nothing, "".
+ * (`takes`: "Empty · carries 🪨 stone", "Empty · carries 🌾 🪨 and 2 more"); a coach, "🧑 3/6"; a car that carries nothing, "".
  */
 export function carDetails(cars: readonly StripCar[], takes: (car: StripCar) => readonly CargoKind[]): CarDetail[] {
   return cars
@@ -94,7 +94,8 @@ export function carDetails(cars: readonly StripCar[], takes: (car: StripCar) => 
       if (c.cargo && c.count > 0) return { name, load: `${GOODS_ICON[c.cargo]} ${c.count}/${c.room}`, full: true };
       const t = takes(c);
       if (t.length === 0) return { name, load: "Empty", full: false };
-      if (t.length === 1) return { name, load: `Empty · ${GOODS_ICON[t[0]]} ${CARGO[t[0]].label.toLowerCase()}`, full: false };
-      return { name, load: `Empty · ${t.slice(0, 2).map((k) => GOODS_ICON[k]).join(" ")}${t.length > 2 ? ` +${t.length - 2}` : ""}`, full: false };
+      if (t.length === 1) return { name, load: `Empty · carries ${GOODS_ICON[t[0]]} ${CARGO[t[0]].label.toLowerCase()}`, full: false };
+      // (The user: "+4" was cryptic. "and 4 more" says it's more goods it can carry.)
+      return { name, load: `Empty · carries ${t.slice(0, 2).map((k) => GOODS_ICON[k]).join(" ")}${t.length > 2 ? ` and ${t.length - 2} more` : ""}`, full: false };
     });
 }
