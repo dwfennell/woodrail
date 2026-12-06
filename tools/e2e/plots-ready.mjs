@@ -1,13 +1,15 @@
 // Plots for sale drawn soon after a load (the coordinator, 2026-12-06: the land around stayed bare until every plot
 // was made and swapped in together, about 75 s on SwiftShader for the late map's 29). On the user's late map, on a
 // phone, by taps, straight after it loads:
-//   1. Add land opens, and the old harbour's plot (-2, -2: a harbour, a river and hills) is chosen by a tap on its badge.
-//   2. Within `BOUND_S` of the tap it's drawn as it would be if bought (the payoff): the plot shown in the land around,
-//      its harbour ruin built (the ruins view's tile for it, as land around), and its river's felt drawn.
-//   3. Chosen before the rest were made, it's drawn while the rest of the land around is still being made (chosen
-//      first, not in turn).
-//   4. The land around is made once: no plot's land or scenery made again for the same map (`aroundToken` steps once
-//      a load, the landscape view kept).
+//   1. Add land opens.
+//   2. Chosen first: a plot for sale not drawn yet, chosen by a tap on its badge, is drawn within `BOUND_S` of the tap,
+//      while the rest of the land around is still being made (ahead of them, not in turn).
+//   3. The old harbour's plot (-2, -2: far from the start, a harbour, a river and hills), chosen by a tap on its badge,
+//      is drawn within `BOUND_S` as it would be if bought (the payoff): the plot shown in the land around, its harbour
+//      ruin built (the ruins view's tile for it, as land around), and its river's felt drawn.
+//   4. The land around is made once: all 29 plots drawn in the end, and not made again for the same map
+//      (`aroundToken` steps once a load).
+// Times are the page's own clock, from the tap's pointerdown: a busy page answers the test late, not the player.
 // Pictures go to the out dir (default e2e-out/plots-ready).
 //
 // Usage: node tools/e2e/plots-ready.mjs [out-dir]
@@ -77,6 +79,59 @@ for (let k = 0; k < 4 && !(await cardOpen()); k++) {
 }
 check("Add land opens straight after the map loads", await cardOpen());
 await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 120000, polling: 100 });
+// 2. Chosen first: a plot for sale not drawn yet (glided to if need be, as a player pans there), chosen straight away,
+// is drawn ahead of the rest, within the bound (timed by the page's own clock: a busy page answers the test late).
+const badgeOf = () =>
+  p.evaluate(() => {
+    const w = window.woodrail;
+    const r = w.canvas.getBoundingClientRect();
+    const room = w.director.roomOf();
+    const V = w.camera.position.constructor;
+    const all = w.landscapeView.saleGroup.children
+      .filter((c) => c.isSprite)
+      .map((c) => {
+        const px = Math.round(c.position.x / 2232 - 0.5);
+        const pz = Math.round(c.position.z / 1656 - 0.5);
+        const v = new V(c.position.x, c.position.y, c.position.z).project(w.camera);
+        const x = ((v.x + 1) / 2) * r.width;
+        const y = ((1 - v.y) / 2) * r.height;
+        return { px, pz, x: r.left + x, y: r.top + y, in: v.z < 1 && x > room.left + 24 && x < room.right - 24 && y > room.top + 24 && y < room.bottom - 24, drawn: w.landscapeView.aroundShown(px, pz) };
+      })
+      .filter((q) => !q.drawn);
+    return all.find((q) => q.in) ?? all[0] ?? null;
+  });
+let other = await badgeOf();
+if (other && !other.in) {
+  await p.evaluate(({ px, pz }) => {
+    const w = window.woodrail;
+    w.director.glideTo(new w.camera.position.constructor((px + 0.5) * 2232, 320, (pz + 0.5) * 1656), 9000, { duration: 0.2, inRoom: true });
+  }, other);
+  await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 120000, polling: 100 });
+  const again = await badgeOf();
+  other = again?.in ? again : null;
+}
+if (other && (await p.evaluate(() => window.woodrail.aroundPreparing))) {
+  await p.evaluate(({ px, pz }) => {
+    const W = (window.__other = { tap: null, px, pz, at: null, preparing: null });
+    window.addEventListener("pointerdown", (e) => (W.tap ??= e.timeStamp), { capture: true, once: true });
+    const watch = setInterval(() => {
+      if (W.tap === null || W.at !== null) return;
+      if (window.woodrail.landscapeView.aroundShown(px, pz)) {
+        W.at = performance.now() - W.tap;
+        W.preparing = window.woodrail.aroundPreparing;
+        clearInterval(watch);
+      }
+    }, 50);
+  }, other);
+  await p.touchscreen.tap(other.x, other.y);
+  await p.waitForFunction(() => window.__other.at !== null, null, { timeout: BOUND_S * 1000 * 10, polling: 500 }).catch(() => {});
+  const o = await p.evaluate(() => window.__other);
+  const s2 = o.at === null ? null : Math.round(o.at) / 1000;
+  console.log("  a plot not drawn at its tap:", JSON.stringify({ plot: [other.px, other.pz], s: s2, preparing: o.preparing }));
+  check(`a plot not drawn yet, chosen, is drawn within ${BOUND_S} s of the tap (took ${s2} s), ahead of the rest`, s2 !== null && s2 <= BOUND_S && o.preparing === true, JSON.stringify(o));
+} else console.log("  (every plot for sale drawn already, or none on screen: no second plot chosen)");
+
+// 3. The harbour plot (far from the start: a harbour, a river and hills), by a tap on its badge.
 // (If its badge isn't on screen, the camera's taken to it, as a player would pan there.)
 const badge = async () =>
   p.evaluate(({ px, pz }) => {
@@ -92,7 +147,7 @@ let at = await badge();
 if (!at.in) {
   await p.evaluate(({ px, pz }) => {
     const w = window.woodrail;
-    w.director.glideTo(new w.camera.position.constructor((px + 0.5) * 2232, 0, (pz + 0.5) * 1656 + 2500), 9000, { duration: 0.2, inRoom: true });
+    w.director.glideTo(new w.camera.position.constructor((px + 0.5) * 2232, 320, (pz + 0.5) * 1656), 9000, { duration: 0.2, inRoom: true });
   }, PLOT);
   await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 120000, polling: 100 });
   at = await badge();
@@ -131,7 +186,7 @@ await p.waitForFunction(() => !!document.querySelector(".land-card .land-facts")
 const facts = await p.evaluate(() => document.querySelector(".land-card .land-facts")?.textContent ?? "");
 check("the card says what's on it: an old harbour and a river", /old harbour/i.test(facts) && /river/i.test(facts), facts);
 
-// 2. Drawn: in the land around, its harbour ruin built, its river's felt drawn. Timed by the page's own clock (from the
+// …drawn: in the land around, its harbour ruin built, its river's felt drawn. Timed by the page's own clock (from the
 // tap's pointerdown to the first look that saw each): a busy page answers the test late, not the player.
 await p.waitForFunction(() => ["shown", "ruin", "river"].every((k) => window.__plot.seen[k] !== undefined), null, { timeout: BOUND_S * 1000 * 10, polling: 500 }).catch(() => {});
 const got = await p.evaluate(() => {
@@ -147,9 +202,9 @@ check("…its river's felt is drawn", got.river !== null, JSON.stringify(got));
 await p.waitForTimeout(800);
 await p.screenshot({ path: `${OUT}/1-chosen-drawn.png` });
 
-// 3. Chosen first: drawn while the rest of the land around was still being made (when it wasn't drawn at the tap).
+// (Chosen first, when it wasn't drawn at the tap: drawn while the rest of the land around was still being made.)
 if (!before.drawn) check("…drawn ahead of the rest: the land around was still being made", got.preparingWhenDrawn === true, JSON.stringify(got));
-else console.log("  (it was drawn before the tap: chosen-first not tested on this run)");
+else console.log("  (it was drawn before its tap: chosen first is step 2's)");
 
 // 4. Made once for the load: all of it drawn, the land around not made again.
 await p.waitForFunction(() => !window.woodrail.aroundPreparing, null, { timeout: 600000, polling: 500 });

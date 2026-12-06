@@ -841,8 +841,13 @@ export class Game {
    * the rest. Nothing to do if it's drawn already.
    */
   wantAround(p: PlotCoord): void {
-    this.aroundFirst = this.aroundPreparing && !this.landscapeView.aroundShown(p.px, p.pz) ? p : null;
+    const drawn = this.landscapeView.aroundShown(p.px, p.pz);
+    this.aroundFirst = this.aroundPreparing && !drawn ? p : null;
+    // (Drawn already in a batch, its ruins waiting for the end with the rest's: they're built next.)
+    this.aroundRuinsNow = this.aroundPreparing && drawn;
   }
+  /** The ruins of the land around drawn so far are wanted in the next slice (a plot chosen: `wantAround`). */
+  private aroundRuinsNow = false;
 
   /**
    * The land around in the order it's made: a plot wanted first (`wantAround`), then the plots for sale (beside the
@@ -896,8 +901,8 @@ export class Game {
         return "dear";
       }
       // The ruins and secrets on plots just drawn (their models, by tile), a slice after them.
-      if (ruins) {
-        ruins = false;
+      if (ruins || this.aroundRuinsNow) {
+        ruins = this.aroundRuinsNow = false;
         this.syncRuins();
         return "dear";
       }

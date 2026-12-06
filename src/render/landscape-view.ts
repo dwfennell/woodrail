@@ -371,7 +371,7 @@ export class LandscapeView {
   }
 
   /**
-   * Make a plot of land around ready to draw (the slow part: its houses), ahead of `setAround`, so that's quick. Call
+   * Make a plot of land around ready to draw (the slow part: its houses), ahead of `showAround`, so that's quick. Call
    * between frames, a plot at a time.
    */
   prepareAround(a: AroundPlot): void {
@@ -384,7 +384,7 @@ export class LandscapeView {
     return this.aroundParts.has(plotKey(px, pz));
   }
 
-  /** Make the countryside beyond this land around ready to draw, ahead of `setAround`. */
+  /** Make the countryside beyond this land around ready to draw, ahead of `showAround`. */
   prepareBackdrop(around: readonly PlotCoord[]): void {
     const shown = extentOf([...this.land.grid.plots, ...around]);
     const margin = around.length > 0 ? AROUND_MARGIN : undefined;

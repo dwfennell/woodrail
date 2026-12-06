@@ -6,8 +6,8 @@
 // 1. Left alone: time from ready to play to the first plot around drawn and to all of them; how many times the land
 //    around was made (`aroundToken`: one per `prepareAround` run) and how many landscape views were built; long tasks,
 //    the longest frame and main-thread time (% of wall, throttled) while it's made; then main-thread time idle after.
-// 2. Add land opened straight after ready, and a far plot chosen by a tap on its badge: time from the tap to that plot
-//    drawn.
+// 2. Add land opened straight after ready, and a far plot not drawn yet chosen by a tap on its badge: time from the tap
+//    to that plot drawn.
 // A plot counts as drawn when the landscape view shows it (`aroundShown`, or before that existed, in its `around`).
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -150,8 +150,10 @@ async function measure(map, choose) {
           return { ...p, x, y, far, in: v.z < 1 && x > room.left + 20 && x < room.right - 20 && y > room.top + 20 && y < room.bottom - 20 };
         })
         .filter((p) => p.in)
-        .sort((a, b) => b.far - a.far);
-      return on.find((p) => late && p.px === -2 && p.pz === -2) ?? on[0] ?? null;
+        // (One not drawn yet, farthest first: the harbour's on the late map if it's still to come.)
+        .map((p) => ({ ...p, drawn: w.landscapeView.aroundShown ? w.landscapeView.aroundShown(p.px, p.pz) : (w.landscapeView.around ?? []).some((a) => a.px === p.px && a.pz === p.pz) }))
+        .sort((a, b) => Number(a.drawn) - Number(b.drawn) || b.far - a.far);
+      return on.find((p) => late && !p.drawn && p.px === -2 && p.pz === -2) ?? on[0] ?? null;
     }, map === "late");
     if (!pick) {
       result.chosen = { error: "no plot badge on screen" };
@@ -160,9 +162,9 @@ async function measure(map, choose) {
       await page.touchscreen.tap(pick.x, pick.y);
       await page.waitForFunction(() => window.__around.chosenDrawn !== null, null, { timeout: 400000, polling: 200 }).catch(() => {});
       const c = await page.evaluate(() => window.__around);
-      result.chosen = { plot: [pick.px, pick.pz], sinceReadyAtTapS: r1((c.chosenAt - readyAt) / 1000), tapToDrawnS: c.chosenDrawn === null ? null : r1((c.chosenDrawn - c.chosenAt) / 1000) };
+      result.chosen = { plot: [pick.px, pick.pz], drawnAtTap: pick.drawn, sinceReadyAtTapS: r1((c.chosenAt - readyAt) / 1000), tapToDrawnS: c.chosenDrawn === null ? null : r1((c.chosenDrawn - c.chosenAt) / 1000) };
     }
-    if (LATE_PLOT && map === "late" && pick && (pick.px !== LATE_PLOT.px || pick.pz !== LATE_PLOT.pz)) result.chosen.note = "the harbour plot's badge wasn't on screen: the farthest one was chosen";
+    if (map === "late" && pick && (pick.px !== LATE_PLOT.px || pick.pz !== LATE_PLOT.pz)) result.chosen.note = "the harbour plot was drawn already or off screen: the farthest one not drawn was chosen";
   }
   await page.waitForFunction(() => window.__around.all !== null, null, { timeout: 600000, polling: 500 }).catch(() => {});
   const m1 = await metrics();
