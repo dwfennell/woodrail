@@ -887,66 +887,59 @@ export class Game {
     let ruins = false;
     /** Draws of the land around so far (`showAround`): batches grow with them. */
     let draws = 0;
-    const T = ((globalThis as unknown as { __slices?: [string, number][] }).__slices ??= []);
     /** One piece of work: "dear" ends the slice, "cheap" leaves room for more in it, "done" when there's no more. */
     const work = (): "dear" | "cheap" | "done" => {
-      const t = performance.now();
-      const lap = (k: string, r: "dear" | "cheap") => (T.push([k, performance.now() - t]), r);
       // The countryside beyond, round all of it (kept for the same land around).
       if (!backdrop) {
         backdrop = true;
         view().prepareBackdrop(all);
-        return lap("backdrop", "dear");
+        return "dear";
       }
       // The ruins and secrets on plots just drawn (their models, by tile), a slice after them.
       if (ruins) {
         ruins = false;
         this.syncRuins();
-        return lap("ruins", "dear");
+        return "dear";
       }
       const next = this.aroundOrder(all).find((p) => !shown.has(key(p)) && !ready(p));
       // Draw what's ready and not drawn, a few plots at a time (each plot drawn on its own builds its neighbours' felt
       // again: a few at once build it once), its felt extruded in one slice, then drawn in the next.
       const waiting = all.filter((p) => !shown.has(key(p)) && ready(p));
-      // When: the plot chosen in Add land at once; while Add land is open (plots for sale looked at), each plot for sale
-      // as it's ready; otherwise a batch at a time, the first one plot and each after twice the last (up to
-      // `AROUND_BATCH`: a plot soon, and few draws in all), and what's waiting once the plots for sale are all ready.
-      const rank = (p: PlotCoord) => this.aroundOrderRank(p);
-      const flush =
-        !next ||
-        waiting.length >= Math.min(AROUND_BATCH, 2 ** draws) ||
-        waiting.some((p) => rank(p) === 0) ||
-        (this.choosingLandOn && waiting.some((p) => rank(p) === 1)) ||
-        rank(next) > Math.max(...waiting.map(rank));
+      // When: the plot chosen in Add land at once; otherwise a batch at a time, the first one plot and each after twice
+      // the last (up to `AROUND_BATCH`): a plot soon, and few draws in all.
+      const chosen = waiting.some((p) => this.aroundOrderRank(p) === 0);
+      const flush = !next || chosen || waiting.length >= Math.min(AROUND_BATCH, 2 ** draws);
       if (waiting.length > 0 && flush) {
         const around = all.filter((p) => shown.has(key(p)) || ready(p)).map((p) => ({ ...p, land: landForSale(land, p.px, p.pz) }));
         const now = around.map(key).join(",");
         if (warmed !== now) {
           warmed = now;
           view().warmAround(around, all);
-          return lap("warm", "dear");
+          return "dear";
         }
         for (const p of waiting) shown.add(key(p));
         draws++;
         view().showAround(around, all);
         this.around = around;
         if (this.aroundFirst && shown.has(key(this.aroundFirst))) this.aroundFirst = null;
-        // (Their ruins and secrets drawn a slice after, if they have any.)
-        ruins = waiting.some((p) => {
-          const l = landForSale(land, p.px, p.pz);
-          return (l.sites ?? []).length > 0 || (l.secrets ?? []).length > 0;
-        });
+        // (The chosen plot's ruins and secrets drawn a slice after, if it has any; the rest's all at once at the end.)
+        ruins =
+          chosen &&
+          waiting.some((p) => {
+            const l = landForSale(land, p.px, p.pz);
+            return (l.sites ?? []).length > 0 || (l.secrets ?? []).length > 0;
+          });
         this.invalidate();
-        return lap("show", "dear");
+        return "dear";
       }
       if (!next) return "done";
       // The next plot's land (the plot, then its extras), then its scenery.
       if (!hasLandForSale(land, next.px, next.pz)) {
         prepareLandForSale(land, next.px, next.pz);
-        return lap("land", "cheap");
+        return "cheap";
       }
       view().prepareAround({ ...next, land: landForSale(land, next.px, next.pz) });
-      return lap("scenery", "cheap");
+      return "cheap";
     };
     const step = () => {
       if (token !== this.aroundToken) return;

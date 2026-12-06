@@ -269,7 +269,7 @@ export class LandscapeView {
     this.aroundAll = this.aroundAll.filter((a) => !g.hasPlot(a.px, a.pz));
     this.buildFelt();
     this.buildTrees();
-    // The countryside beyond stays as it is for now: the land around isn't all ready yet (see `setAround`).
+    // The countryside beyond stays as it is for now: the land around isn't all ready yet (see `showAround`).
     this.buildAround(false);
     this.syncTrees(this.layout ?? null);
   }
@@ -309,19 +309,8 @@ export class LandscapeView {
     const g = this.land.grid;
     this.aroundAll = all.filter((a) => !g.hasPlot(a.px, a.pz));
     this.around = shown.filter((a) => !g.hasPlot(a.px, a.pz));
-    const T = ((globalThis as unknown as { __slices?: [string, number][] }).__slices ??= []);
-    let t = performance.now();
-    const felt = this.makeFelt();
-    T.push(["show:felt", performance.now() - t]);
-    t = performance.now();
-    this.swapFelt(felt);
-    T.push(["show:feltSwap", performance.now() - t]);
-    t = performance.now();
-    const sc = this.makeAround(false);
-    T.push(["show:scenery", performance.now() - t]);
-    t = performance.now();
-    this.swapAround(sc);
-    T.push(["show:sceneSwap", performance.now() - t]);
+    this.swapFelt(this.makeFelt());
+    this.swapAround(this.makeAround(false));
   }
 
   /**
@@ -406,13 +395,8 @@ export class LandscapeView {
     const coast = this.land.coast ?? null;
     const wet = coast ? (x: number, z: number) => shoreDistance(coast, Math.floor(x / CELL), Math.floor(z / CELL)) <= 0 : undefined;
     // In big chunks (two tiles each way): enough that a close view skips most of it, few enough to stay cheap to draw.
-    const T = ((globalThis as unknown as { __slices?: [string, number][] }).__slices ??= []);
-    let t = performance.now();
     const chunks = splitSurroundings(generateSurroundings(this.land.seed, shown, margin, wet), 2 * TILE_WIDTH, 2 * TILE_DEPTH);
-    T.push(["bd:generate", performance.now() - t]);
-    t = performance.now();
     this.backdrop = { key, parts: chunks.map((c, k) => sceneryPart(c, this.mats, k * 101)) };
-    T.push(["bd:parts", performance.now() - t]);
   }
 
   /**
@@ -618,21 +602,9 @@ export class LandscapeView {
     const grids = [grid, ...this.around.map((a) => a.land.grid)];
     // (Round all the land around there will be: the ground's the same as plots come, so it's laid once.)
     const shown = extentOf([...grid.plots, ...this.around, ...this.aroundAll]);
-    const T = ((globalThis as unknown as { __slices?: [string, number][] }).__slices ??= []);
-    let t = performance.now();
-    const lap = (k: string) => (T.push([k, performance.now() - t]), (t = performance.now()));
     group.add(buildFeltGround(this.mats, shown, grid.plots, this.feltHoles));
-    lap("felt:ground");
-    const meadow = buildMeadowPatchTiles(grids, this.land.seed, this.mats, this.meadowPatchTiles);
-    lap("felt:meadow");
-    const river = this.feltOf("river");
-    lap("felt:river");
-    const roads = this.feltOf("roads");
-    lap("felt:roadfelt");
-    const rg = this.roadsGroup();
-    lap("felt:roads");
     // Stitched felt meadow appliqués, rivers, roads and lanes in tiles, so the camera skips those out of view.
-    group.add(meadow, river, roads, rg);
+    group.add(buildMeadowPatchTiles(grids, this.land.seed, this.mats, this.meadowPatchTiles), this.feltOf("river"), this.feltOf("roads"), this.roadsGroup());
     // (Not the felt's and roads' tiles: their cache's, and a build made ahead frees ones still drawn, so they're kept.)
     gpuOnly(group);
     return group;

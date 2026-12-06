@@ -172,18 +172,6 @@ async function measure(map, choose) {
     result.profile = topSelf(profile);
   }
   const p = await page.evaluate(() => ({ W: window.__around, P: { longtasks: window.__perf.longtasks, raf: window.__perf.raf } }));
-  // (Dev timing of each kind of slice, if the build has it.)
-  result.slices = await page.evaluate(() => {
-    const by = {};
-    for (const [k, ms] of globalThis.__slices ?? []) {
-      const b = (by[k] ??= { n: 0, total: 0, max: 0 });
-      b.n++;
-      b.total += ms;
-      b.max = Math.max(b.max, ms);
-    }
-    for (const b of Object.values(by)) (b.total = Math.round(b.total)), (b.max = Math.round(b.max));
-    return by;
-  });
   const end = p.W.all ?? performance.now();
   const during = (t) => t >= readyAt && t <= end;
   const lt = p.P.longtasks.filter((x) => during(x[0]));
