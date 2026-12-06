@@ -4,7 +4,8 @@
 // chosen, and (learned) Lower hills with a hill square chosen.
 //
 // Setup shortcuts (not what's shown): Landscaping learned through the game's own `learned`, coins given as towns would
-// pay them. Starts its own dev server.
+// pay them. Starts its own dev server. SHOT_VIEW=phone|desktop for one view; SHOT_DEBUG=1 prints the camera and where
+// each plot for sale's badge falls on screen.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -31,7 +32,6 @@ for (const view of VIEWS) {
   const p = await b.newPage(opts);
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
-  p.on("console", (m) => m.text().startsWith("LANDDBG") && console.log(m.text()));
   await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
   const tap = async (x, y) => (opts.hasTouch ? p.touchscreen.tap(x, y) : p.mouse.click(x, y));
   const shot = (n) => p.screenshot({ path: `${OUT}/${name}-${n}.png`, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
