@@ -10,6 +10,7 @@ import {
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
+  Path,
   PlaneGeometry,
   Shape,
   ShapeGeometry,
@@ -387,11 +388,13 @@ export class LandscapeView {
     this.saleGroup.clear();
     if (plots.length === 0) return;
     const tint = new MeshBasicMaterial({ color: "#fff6dc", transparent: true, opacity: 0.32, depthWrite: false, fog: false });
-    const bright = new MeshBasicMaterial({ color: "#ffe9a8", transparent: true, opacity: 0.5, depthWrite: false, fog: false });
+    // (The chosen plot: framed, not washed over, so what's on it shows as it is. QA: a pale sheet over it hid its
+    // harbour and its town.)
+    const frame = new MeshBasicMaterial({ color: "#ffd24a", transparent: true, opacity: 0.95, depthWrite: false, fog: false });
     const badge = new SpriteMaterial({ map: plusTexture(), transparent: true, fog: false, depthTest: false });
     for (const p of plots) {
       const picked = chosen !== null && chosen.px === p.px && chosen.pz === p.pz;
-      const plane = new Mesh(new PlaneGeometry(PLOT_WIDTH - 40, PLOT_DEPTH - 40), picked ? bright : tint);
+      const plane = new Mesh(picked ? plotFrame(PLOT_WIDTH - 40, PLOT_DEPTH - 40, 70) : new PlaneGeometry(PLOT_WIDTH - 40, PLOT_DEPTH - 40), picked ? frame : tint);
       plane.rotateX(-Math.PI / 2);
       plane.position.set((p.px + 0.5) * PLOT_WIDTH, RISER_HEIGHT * 3 + 4, (p.pz + 0.5) * PLOT_DEPTH);
       plane.renderOrder = 2;
@@ -1121,4 +1124,16 @@ interface LandTile {
   blocks: Group | null;
   /** Its towns, signs, fields and shed. */
   things: Group | null;
+}
+
+/** A rectangle's frame, `w` by `h` with a border `band` wide, flat in its own XY plane (centred), as one geometry. */
+function plotFrame(w: number, h: number, band: number): ShapeGeometry {
+  const outer = new Shape();
+  outer.moveTo(-w / 2, -h / 2).lineTo(w / 2, -h / 2).lineTo(w / 2, h / 2).lineTo(-w / 2, h / 2).lineTo(-w / 2, -h / 2);
+  const iw = w / 2 - band;
+  const ih = h / 2 - band;
+  const hole = new Path();
+  hole.moveTo(-iw, -ih).lineTo(-iw, ih).lineTo(iw, ih).lineTo(iw, -ih).lineTo(-iw, -ih);
+  outer.holes.push(hole);
+  return new ShapeGeometry(outer);
 }
