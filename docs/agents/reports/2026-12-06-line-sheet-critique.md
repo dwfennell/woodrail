@@ -2,7 +2,7 @@
 
 Method: dual-agent Impeccable critique (A: design review; B: detector and browser), on the user's map
 (`2026-12-06-warehouse-lines-here.txt`: 46 lines, 17 run by one train each, 29 by none), 390×844 phone.
-Before and after screenshots: `docs/agents/shots/line-sheet-*-{before,after}-*.png`.
+Before and after screenshots: `docs/agents/reports/2026-12-06-line-sheet/{before,after}-{phone,desktop}-{most-stops,short,no-train}.webp` (Purple line 2: 8 stops, 1 train; Red line 2: 3 stops, a coach train; Pink line 3: 6 stops, none).
 
 ## Design health (before)
 

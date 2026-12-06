@@ -2248,7 +2248,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .ls-train-status { font-size: 13.5px; font-weight: 700; line-height: 1.25; color: var(--wood-ink-soft); }
 /* A train's row (line details, 2026-12-06): its name and its cars as a strip, each car's load under it; then where it
    is and what it's doing. A moving train's words on one line (its row stays slim); a waiting or stuck one says why whole. */
-.ls-train-top { display: flex; align-items: flex-end; gap: 8px; min-width: 0; max-width: 100%; }
+.ls-train-top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px 8px; min-width: 0; max-width: 100%; }
 .ls-train-top .ls-train-name { flex: 0 0 auto; align-self: center; }
 .ls-train-said { display: block; min-width: 0; max-width: 100%; font-size: 13.5px; font-weight: 700; line-height: 1.25; color: var(--wood-ink-soft); }
 .ls-train-where { font-weight: 800; color: var(--wood-ink); }
