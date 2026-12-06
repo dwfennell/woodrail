@@ -1,4 +1,4 @@
-import { BoxGeometry, ConeGeometry, Matrix4, CylinderGeometry, ExtrudeGeometry, Shape, SphereGeometry, type BufferGeometry, type Material } from "three";
+import { BoxGeometry, ConeGeometry, Matrix4, CylinderGeometry, ExtrudeGeometry, Shape, SphereGeometry, TorusGeometry, type BufferGeometry, type Material } from "three";
 import { rng } from "../../lib/rng";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { CELL, FEAT_BUILDING, FEAT_NONE, FEAT_STATION, SURF_ROAD, SURF_TOWN, type Landscape, type Shed, type Town } from "../../landscape";
@@ -505,9 +505,15 @@ function archedDoor(w: number, h: number, depth: number): BufferGeometry {
   return new ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 12 });
 }
 
+/** The engine shed's brick: the town's chimneys' (its slate is the church's), so it adds no material. */
+const SHED_BRICK = "#a5503a";
+
 /**
- * The engine shed: a long beech shed under a red gable roof, two tall arched green doors at the end facing along
- * its heading, printed windows down the sides and a vent on the ridge.
+ * The engine shed, in the yard buildings' look (the catalogue's `bldg-engine-shed`): a brick shed on a stone plinth
+ * under a slate roof with real gable ends, cream pilasters at its corners and a cream cornice along its eaves; two tall
+ * arched green doors at the end facing along its heading, a name board and a round window in the gable over them,
+ * printed windows on sills down the sides, a smoke vent on the ridge and a chimney. Its footprint (124 by 96) and its
+ * materials (all in the town's batch already) are as before.
  */
 export function buildShed(land: Landscape, shed: Shed, mats: Materials, b: Batcher): void {
   const y = land.grid.groundY(shed.cells[0]);
@@ -523,21 +529,61 @@ export function buildShed(land: Landscape, shed: Shed, mats: Materials, b: Batch
   const LEN = 124;
   const WIDE = 96;
   const WALL = 52;
-  b.add(mats.blockWood, place(new RoundedBoxGeometry(LEN, WALL, WIDE, 2, 2.5), 0, 0, WALL / 2));
-  // Gable roof, ridge running along the shed.
+  const brick = mats.lacquer(SHED_BRICK);
+  const slate = mats.lacquer(SLATE);
+  const cream = mats.lacquer(CREAM);
+  // The plinth (flush with the doors' end: the engines run in over it) and the body.
+  b.add(mats.lacquer("#d8d0bf"), place(new BoxGeometry(LEN + 3, 5, WIDE + 6), -1.5, 0, 2.5));
+  b.add(brick, place(new RoundedBoxGeometry(LEN, WALL, WIDE, 2, 2), 0, 0, WALL / 2));
+  // The gable ends: a brick prism under the roof (its ridge along a).
   const rise = WIDE * 0.42;
   const tri = new Shape();
-  tri.moveTo(-WIDE / 2 - OVERHANG, -1);
-  tri.lineTo(WIDE / 2 + OVERHANG, -1);
+  tri.moveTo(-WIDE / 2, 0);
+  tri.lineTo(WIDE / 2, 0);
   tri.lineTo(0, rise);
-  tri.lineTo(-WIDE / 2 - OVERHANG, -1);
-  const roof = new ExtrudeGeometry(tri, { depth: LEN + OVERHANG * 2, bevelEnabled: true, bevelSize: 1.2, bevelThickness: 1.2, bevelSegments: 2 });
-  // Authored with the ridge along z; turn it so the ridge runs along a (local x).
-  roof.translate(0, 0, -(LEN + OVERHANG * 2) / 2);
-  roof.rotateY(Math.PI / 2);
-  b.add(mats.lacquer("#c8442f"), place(roof, 0, 0, WALL));
-  b.add(mats.lacquer("#2a2b2e"), place(new RoundedBoxGeometry(30, 10, 14, 1, 1.5), 0, 0, WALL + rise + 3));
-  b.add(mats.lacquer("#c8442f"), place(new RoundedBoxGeometry(36, 3, 20, 1, 1), 0, 0, WALL + rise + 9));
+  tri.lineTo(-WIDE / 2, 0);
+  const gable = new ExtrudeGeometry(tri, { depth: LEN, bevelEnabled: false });
+  gable.translate(0, 0, -LEN / 2).rotateY(Math.PI / 2);
+  b.add(brick, place(gable, 0, 0, WALL - 0.5));
+  // The roof: two slate slabs over the gables, overhanging, and a capping along the ridge.
+  const slope = Math.atan2(rise, WIDE / 2);
+  const run = (WIDE / 2 + OVERHANG) / Math.cos(slope);
+  for (const side of [1, -1]) {
+    const slab = new RoundedBoxGeometry(LEN + OVERHANG * 2, 3, run, 1, 1);
+    slab.rotateX(side * slope);
+    // Its middle: halfway from the eave's edge to the ridge, lifted off the slope by half its thickness.
+    const l = (side * (WIDE / 2 + OVERHANG)) / 2;
+    const h = WALL + (rise - OVERHANG * Math.tan(slope)) / 2;
+    b.add(slate, place(slab, 0, l + side * Math.sin(slope) * 1.5, h + Math.cos(slope) * 1.5));
+  }
+  b.add(slate, place(new BoxGeometry(LEN + OVERHANG * 2, 2.6, 7), 0, 0, WALL + rise + 3));
+  // Cream trim: a cornice along both eaves, pilasters at the corners, bargeboards up the gables' edges.
+  for (const side of [1, -1]) {
+    b.add(cream, place(new BoxGeometry(LEN + 4, 4, 4), 0, side * (WIDE / 2), WALL - 2));
+    for (const end of [1, -1]) b.add(cream, place(new BoxGeometry(5, WALL - 4, 5), end * (LEN / 2 - 1.5), side * (WIDE / 2 - 1.5), (WALL - 4) / 2 + 4));
+  }
+  for (const end of [1, -1]) {
+    for (const side of [1, -1]) {
+      // (Under the roof's edge: on the slope, dropped by half its depth.)
+      const board = new BoxGeometry(2.4, 3, Math.hypot(WIDE / 2 + OVERHANG, rise + OVERHANG * Math.tan(slope)));
+      board.rotateX(side * slope);
+      const l = (side * (WIDE / 2 + OVERHANG)) / 2 - side * Math.sin(slope) * 1.5;
+      b.add(cream, place(board, end * (LEN / 2 + OVERHANG - 1.2), l, WALL + (rise - OVERHANG * Math.tan(slope)) / 2 - Math.cos(slope) * 1.5));
+    }
+    // A round window high in each gable: a cream ring round a pane.
+    const ring = new TorusGeometry(6, 1.5, 4, 14).rotateY(Math.PI / 2);
+    b.add(cream, place(ring, end * (LEN / 2 + 1), 0, WALL + 25));
+    b.add(mats.lacquer(PANE_COLOR), place(new CylinderGeometry(6, 6, 1, 14).rotateZ(Math.PI / 2), end * (LEN / 2 + 0.5), 0, WALL + 25));
+  }
+  // The name board over the doors: green, in a cream frame, in the gable's foot.
+  b.add(cream, place(new BoxGeometry(1.6, 9, 46), LEN / 2 + 0.8, 0, WALL + 6.5));
+  b.add(mats.lacquer("#2f5d3a"), place(new BoxGeometry(1.6, 6.4, 42), LEN / 2 + 1.6, 0, WALL + 6.5));
+  for (const l of [-14, -7, 0, 7, 14]) b.add(cream, place(new BoxGeometry(1, 2.2, 4.2), LEN / 2 + 2.6, l, WALL + 6.5));
+  // The smoke vent along the ridge, and a brick chimney with a cream cap on the roof's far side.
+  b.add(mats.lacquer("#2a2b2e"), place(new BoxGeometry(32, 8, 12), 0, 0, WALL + rise + 7));
+  b.add(slate, place(new BoxGeometry(38, 3, 18), 0, 0, WALL + rise + 12));
+  b.add(brick, place(new BoxGeometry(9, 26, 9), -LEN / 4, -WIDE / 4, WALL + rise / 2 + 6));
+  b.add(cream, place(new BoxGeometry(11, 2.4, 11), -LEN / 4, -WIDE / 4, WALL + rise / 2 + 19.6));
 
   // Doors on the front end (+a), facing out: authored facing +z, turned to face +a.
   const front = (g: BufferGeometry, l: number, h: number, out: number) => {
@@ -545,7 +591,7 @@ export function buildShed(land: Landscape, shed: Shed, mats: Materials, b: Batch
     return place(g, LEN / 2 + out, l, h);
   };
   for (const l of [-WIDE / 4, WIDE / 4]) addPart(b, mats, "shed-door", (g) => front(g, l, 0, 0));
-  // Printed windows down both sides.
+  // Printed windows down both sides, each on a cream sill.
   for (const side of [1, -1]) {
     for (const a of [-36, 0, 36]) {
       const face = (g: BufferGeometry, out: number) => {
@@ -553,6 +599,7 @@ export function buildShed(land: Landscape, shed: Shed, mats: Materials, b: Batch
         return place(g, a, side * (WIDE / 2 + out), 34);
       };
       addPart(b, mats, "shed-window", (g) => face(g, 0));
+      b.add(cream, place(new BoxGeometry(24, 2.4, 4), a, side * (WIDE / 2 + 1), 25));
     }
   }
 }
