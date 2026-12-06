@@ -747,22 +747,36 @@ function bySea(land: Landscape, t: { centre: { x: number; z: number } }): boolea
  * What a plot would bring, in a few words, for the land card: its towns (by the sea, if they are), its old sites, its
  * depots and what the land is like. "2 towns by the sea, an old harbour, a forest yard, the coast and hills."
  */
-export function describeLand(land: Landscape): string {
-  const parts: string[] = [];
+/** One thing on a plot for sale, for the land card: its icon, its words ("an old farm"), and why it's worth having. */
+export interface LandFact {
+  icon: string;
+  text: string;
+  why: string | null;
+}
+
+const SITE_ICONS: Record<SiteRole, string> = { farm: "🌾", quarry: "🪨", mine: "⛏️", harbour: "⚓" };
+
+/**
+ * What's on a plot's land (as `landForSale` makes it), in the order the land card lists it: towns, old sites, map
+ * yards, then the water and hills. `hidden`: a secret not found yet lies in it (what, not said).
+ */
+export function landFacts(land: Landscape): { facts: LandFact[]; hidden: boolean } {
+  const facts: LandFact[] = [];
   const sea = land.towns.filter((t) => bySea(land, t)).length;
   const inland = land.towns.length - sea;
-  if (sea > 0 && inland === 0) parts.push(`${some(sea, "a town", "towns")} by the sea`);
-  else if (land.towns.length > 0) parts.push(some(land.towns.length, "a town", "towns"));
+  const townWhy = land.towns.length > 1 ? "Towns pay for riders and goods" : "A town pays for riders and goods";
+  if (sea > 0 && inland === 0) facts.push({ icon: "🌆", text: `${some(sea, "a town", "towns")} by the sea`, why: townWhy });
+  else if (land.towns.length > 0) facts.push({ icon: "🌆", text: some(land.towns.length, "a town", "towns"), why: townWhy });
   // Old sites: "an old farm", "2 old quarries".
   const sites = (land.sites ?? []).filter((s) => !s.cleared);
   for (const role of ["farm", "quarry", "mine", "harbour"] as const) {
     const n = sites.filter((s) => s.role === role).length;
-    if (n > 0) parts.push(n === 1 ? `an old ${SITE_NAMES[role]}` : `${n} old ${role === "quarry" ? "quarries" : `${SITE_NAMES[role]}s`}`);
+    if (n > 0) facts.push({ icon: SITE_ICONS[role], text: n === 1 ? `an old ${SITE_NAMES[role]}` : `${n} old ${role === "quarry" ? "quarries" : `${SITE_NAMES[role]}s`}`, why: n === 1 ? "Restore it for half the price of a new one" : "Restore them for half the price of new ones" });
   }
   const forests = land.depots.filter((d) => d.kind === "forest").length;
   const mills = land.depots.filter((d) => d.kind === "sawmill").length;
-  if (forests) parts.push(forests > 1 ? `${forests} forest yards` : "a forest yard");
-  if (mills) parts.push("a sawmill");
+  if (forests) facts.push({ icon: "🌳", text: forests > 1 ? `${forests} forest yards` : "a forest yard", why: "Logs to carry" });
+  if (mills) facts.push({ icon: "🪚", text: "a sawmill", why: "Makes planks from logs" });
   const g = land.grid;
   let river = false;
   let water = false;
@@ -772,13 +786,19 @@ export function describeLand(land: Landscape): string {
     if (g.surface[i] === SURF_SEA) water = true;
     if (g.height[i] > 0) hills++;
   }
-  if (water && sea === 0) parts.push("the coast");
-  if (river) parts.push("a river");
-  if (hills > g.cellCount * 0.25) parts.push("hills");
+  if (water && sea === 0) facts.push({ icon: "🏖️", text: "the coast", why: null });
+  if (river) facts.push({ icon: "💧", text: "a river", why: null });
+  if (hills > g.cellCount * 0.25) facts.push({ icon: "⛰️", text: "hills", why: null });
   // (A secret: something in the mist, not what. src/game/secrets.ts.)
-  const hidden = (land.secrets ?? []).some((s) => !s.found) ? " ❔ Something lies hidden here." : "";
-  if (parts.length === 0) return `Open countryside.${hidden}`;
-  return capital(listed(parts)) + "." + hidden;
+  return { facts, hidden: (land.secrets ?? []).some((s) => !s.found) };
+}
+
+/** What's on a plot's land, in a sentence ("A town by the sea, an old harbour and a river."). */
+export function describeLand(land: Landscape): string {
+  const { facts, hidden } = landFacts(land);
+  const tail = hidden ? " ❔ Something lies hidden here." : "";
+  if (facts.length === 0) return `Open countryside.${tail}`;
+  return capital(listed(facts.map((f) => f.text))) + "." + tail;
 }
 
 /** The standing ruin whose yard or stub (with a little to spare: its fence, its sign) is at plan point (x, z), or −1. */

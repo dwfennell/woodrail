@@ -25,6 +25,7 @@ import type { ExplainerSheet } from "./explainer-sheet";
 import { loadCreditsSheet, loadExplainerSheet } from "./lazy-chunks";
 import { EXPLAINER_TITLES, explainerIdFor, type ExplainerId } from "./explainer-keys";
 import { WIKI_URL } from "./wiki-link";
+import { landCardKey, renderLandCard, type LandAct, type LandTab, type LandView } from "./land-card";
 import type { SparkView } from "../game/spark-text";
 
 export interface HudHandlers {
@@ -115,7 +116,8 @@ export interface HudHandlers {
   /** Add the plot chosen on the land card (or, lowering hills, lower the square chosen). */
   buyLand(): void;
   /** Game mode, Landscaping learned: switch the land card between adding land and lowering hills. */
-  lowerHills?(): void;
+  /** The land card's tabs (Game mode): Add land, or Lower hills. */
+  landTab?(tab: LandTab): void;
   /** "Clear the ruin" on an old industry's card. */
   clearRuin?(): void;
   /** "Restore" on an old industry's card (its blueprint learned). */
@@ -371,7 +373,6 @@ export class Hud {
   private carGoodsShown = "";
   /** While choosing land to add: what the chosen plot brings, and a button to add it. */
   private readonly landCard = el("div", "card land-card");
-  private readonly landText = el("div", "land-text");
   /** An old industry's ruin: its card (tap a ruin). */
   private readonly ruinCard = el("div", "card ruin-card");
   private readonly ruinTitle = el("div", "card-title");
@@ -382,9 +383,8 @@ export class Hud {
   private readonly ruinReach = el("div", "ruin-reach");
   private ruinClearBtn!: HTMLButtonElement;
   private ruinRestoreBtn!: HTMLButtonElement;
-  private landBuyBtn!: HTMLButtonElement;
-  private landLowerBtn!: HTMLButtonElement;
-  private readonly landTitle = el("div", "card-title", "Add land");
+  private landShown = "";
+  private landView: LandView | null = null;
   private landBtn!: HTMLButtonElement;
   private soundItem!: HTMLButtonElement;
   private fullBtn!: HTMLButtonElement;
@@ -979,12 +979,16 @@ export class Hud {
 
     // Land card: shown while choosing a plot to add.
     this.landCard.hidden = true;
-    this.landBuyBtn = button("Add this land", "Add the chosen plot to your land", h.buyLand, "chip text attention");
-    const landRow = el("div", "card-row");
-    this.landLowerBtn = button("⛰️ Lower hills", "Lower a hill a step, for coins (Landscaping)", () => h.lowerHills?.(), "chip text");
-    this.landLowerBtn.hidden = true;
-    landRow.append(this.landBuyBtn, this.landLowerBtn, button("Done", "Stop adding land", h.toggleExpand, "chip text"));
-    this.landCard.append(this.landTitle, this.landText, landRow);
+    this.landCard.addEventListener("click", (e) => {
+      const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
+      if (!b || b.disabled) return;
+      e.stopPropagation();
+      const a = b.dataset.act as LandAct;
+      if (a === "done") h.toggleExpand();
+      else if (a === "buy" || a === "lower") h.buyLand();
+      else if (a === "tab-add" || a === "tab-lower") h.landTab?.(a === "tab-add" ? "add" : "lower");
+      else if (a === "research" && b.dataset.jump) h.showResearch?.(b.dataset.jump);
+    });
     this.root.appendChild(this.landCard);
 
     // An old industry's ruin: what's around it, what opens it, and clearing it away.
@@ -1929,6 +1933,8 @@ export class Hud {
     // (A short count on a phone's top bar: 12k, not 12345.)
     this.coinTag.innerHTML = `<i></i>${n >= 10000 ? `${Math.floor(n / 1000)}k` : text}`;
     this.coinTag.title = `${n} coins: towns pay them for deliveries; they buy land`;
+    // (The land card's coins against its price, kept as they come in.)
+    if (this.landView?.coins != null && this.landView.coins !== n) this.setLandCard({ ...this.landView, coins: n });
     if (n > was) {
       this.coinTag.classList.remove("pop");
       void this.coinTag.offsetWidth;
@@ -3075,20 +3081,21 @@ export class Hud {
     else if (b.dataset.stock && !b.disabled) this.handlers.storeStock(b.dataset.stock as CargoKind, b.dataset.step === "-1" ? -1 : 1);
   }
 
-  /**
-   * Show the land card (null: none, while choosing), or hide it (`text` null). `opts`: its title and its button's words
-   * (lowering hills: "Lower hills", "Lower it · 300🪙"), and a "Lower hills" / "Add land" switch (`swap`).
-   */
-  setLandCard(text: string | null, canBuy = false, opts: { title?: string; buy?: string; swap?: string } = {}): void {
-    this.landBtn.classList.toggle("active", text !== null);
-    this.landCard.hidden = text === null;
-    if (text === null) return;
-    this.landTitle.textContent = opts.title ?? "Add land";
-    this.landText.textContent = text;
-    this.landBuyBtn.textContent = opts.buy ?? "Add this land";
-    this.landBuyBtn.hidden = !canBuy;
-    this.landLowerBtn.hidden = !opts.swap;
-    if (opts.swap) this.landLowerBtn.textContent = opts.swap;
+  /** Show the land card (its contents: `LandView`, src/ui/land-card.ts), or hide it (null). Built only on change. */
+  setLandCard(view: LandView | null): void {
+    this.landBtn.classList.toggle("active", view !== null);
+    this.landCard.hidden = view === null;
+    if (view === null) {
+      this.landShown = "";
+      this.landView = null;
+      return;
+    }
+    this.landView = view;
+    const key = landCardKey(view);
+    if (key === this.landShown) return;
+    this.landShown = key;
+    renderLandCard(this.landCard, view);
+    this.onCardResize?.();
   }
 
   /** Show an old industry's card (see `ruinCard` in map-sites.ts). */

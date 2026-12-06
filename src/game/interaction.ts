@@ -905,6 +905,12 @@ export class Interaction {
         return;
       }
     }
+    // Choosing a square (lowering hills, or Sandbox's Raise and Lower): a tap is the square's, never a piece's or a
+    // signal's on it (whose card would open over the land card); a drag pans.
+    if (this.landCursor && this.touches.size <= 1) {
+      this.floorDown = { id: e.pointerId, x: e.clientX, y: e.clientY, t: e.timeStamp };
+      return;
+    }
     // The Signal tool: on the track, a drag along it puts signals down (`signal-run`); off it, a tap still says where
     // to tap, and a drag pans.
     if (this.signals.signalReady && this.touches.size <= 1) {

@@ -1,7 +1,9 @@
-// End-to-end Landscaping in Game mode (`npm run e2e:landscaping [-- <out dir>]`), on a phone at 390×844 with touch: before
-// it's learned the Add land card has no Lower hills; learned, the card's "⛰️ Lower hills" switches it over; a tap on a
-// hill square asks "Lower this hill a step…? It costs 200 coins"; "Lower it" pays, the square is a step lower (and saved
-// so), and a straight that the hill refused ("The hill is a level up here") now goes down flat there.
+// End-to-end Landscaping and buying land in Game mode (`npm run e2e:landscaping [-- <out dir>]`), on a phone at 390×844
+// with touch. The Add land card has two tabs, Add land and Lower hills. Before Landscaping is learned, Lower hills is
+// locked: its tab says what unlocks it, and Show in Research opens the board. Learned: a tap on a hill square shows
+// "Level 1 → flat" and "Lower it · 200🪙"; Lower it pays, the square is a step lower (and saved so), and a straight that
+// the hill refused ("The hill is a level up here") now goes down flat there. Then a plot is bought by taps (its badge,
+// Add this land): its price paid and the plot the land's.
 //
 // Setup shortcuts (named, not what's under test): Landscaping learned through the game's own `learned` (the study
 // skipped); coins given as towns would pay them. The straight is put down by the editor after the placement check the
@@ -57,7 +59,9 @@ const card = () => p.evaluate(() => {
   const c = document.querySelector(".land-card");
   if (!c || c.hidden) return null;
   const buttons = [...c.querySelectorAll("button")].filter((x) => !x.hidden).map((x) => x.textContent.trim());
-  return { title: c.querySelector(".card-title")?.textContent, text: c.querySelector(".land-text")?.textContent, buttons };
+  const enabled = [...c.querySelectorAll("button")].filter((x) => !x.hidden && !x.disabled).map((x) => x.textContent.trim());
+  const tab = c.querySelector(".land-tab.on")?.textContent.trim() ?? null;
+  return { tab, text: c.querySelector(".land-body")?.textContent ?? "", buttons, enabled };
 });
 const openAddLand = async () => {
   // (A toast over the top bar takes the first tap: try again till the card is open.)
@@ -79,11 +83,32 @@ await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.wo
 await settle();
 await p.keyboard.press("Escape");
 
-// 1. Not learned: the Add land card has no Lower hills.
+// 1. Not learned: the Add land card has its two tabs, Lower hills locked; tapped, it says what unlocks it.
 await openAddLand();
 const before = await card();
-check("not learned: the Add land card, no Lower hills", before?.title === "Add land" && !before.buttons.some((x) => x.includes("Lower hills")), JSON.stringify(before));
-await tapButton({ text: "Done" });
+check("not learned: the card opens on Add land, beside a locked Lower hills tab", before?.tab?.includes("Add land") && before.buttons.some((x) => x.includes("Lower hills") && x.includes("🔒")), JSON.stringify(before));
+await tapButton({ text: "⛰️Lower hills" });
+const locked = await card();
+const unlock = await p.evaluate(async () => {
+  const { unlockHow } = await import("/src/game/research-text.ts");
+  return unlockHow(window.woodrail.progress(), "landscaping").text;
+});
+check("…its Lower hills tab: \"Landscaping\", what unlocks it, and Show in Research", locked?.tab?.includes("Lower hills") && locked.text.includes("Landscaping") && locked.text.includes(unlock) && /research/i.test(unlock) && locked.buttons.some((x) => x.includes("Show in Research")), JSON.stringify({ locked, unlock }));
+await shot("0a-locked");
+await tapButton({ text: "📘 Show in Research" });
+const board = await p
+  .waitForFunction(() => {
+    const b = document.querySelector(".board-panel");
+    return !!b && !b.hidden && b.getBoundingClientRect().width > 0;
+  }, null, { timeout: 20000, polling: 200 })
+  .then(() => true)
+  .catch(() => false);
+check("…Show in Research opens the research board", board);
+await p.keyboard.press("Escape");
+await p.waitForTimeout(500);
+await p.evaluate(() => document.querySelector(".board-panel:not([hidden]) button.close")?.click());
+await p.waitForTimeout(300);
+if (await card()) await tapButton({ text: "Done" });
 
 // 2. A hill square that a straight can't go flat over now, and could once it's a step lower.
 const target = await p.evaluate(async () => {
@@ -122,13 +147,14 @@ if (target) {
   await openAddLand();
   await shot("0b-open");
   const add = await card();
-  check("learned: the Add land card has \"⛰️ Lower hills\"", add?.buttons.includes("⛰️ Lower hills"), JSON.stringify(add));
-  await tapButton({ text: "⛰️ Lower hills" });
+  check("learned: the Lower hills tab, no lock", add?.buttons.some((x) => x.includes("Lower hills") && !x.includes("🔒")), JSON.stringify(add));
+  await tapButton({ text: "⛰️Lower hills" });
   const lowering = await card();
-  check("…a tap switches it to Lower hills: \"Tap a hill square…\"", lowering?.title === "Lower hills" && /^Tap a hill square to lower it a step/.test(lowering.text ?? "") && lowering.buttons.includes("➕ Add land"), JSON.stringify(lowering));
+  check("…a tap opens it: a step's price from each level, \"Tap a hill square…\"", lowering?.tab?.includes("Lower hills") && lowering.text.includes("Level 1 → flat") && lowering.text.includes("Tap a hill square on your land"), JSON.stringify(lowering));
 
   // The camera to the square, then a tap on its top.
-  await p.evaluate(({ x, z }) => window.woodrail.director.glideTo(new window.woodrail.camera.position.constructor(x, 48, z), 700, { duration: 0.1 }), target);
+  // (In the room above the card, as every glide to something on the map is: the middle of the screen is behind it.)
+  await p.evaluate(({ x, z }) => window.woodrail.director.glideTo(new window.woodrail.camera.position.constructor(x, 48, z), 700, { duration: 0.1, inRoom: true }), target);
   await glided();
   await settle();
   const at = await p.evaluate(({ x, z }) => {
@@ -140,9 +166,11 @@ if (target) {
   await p.touchscreen.tap(at.x, at.y);
   // (The card answers on the game's handling of the tap, a frame or more later: waited for, not a fixed 600 ms, which a
   // loaded machine, at seconds a frame, overran in the full e2e:affected run.)
-  await p.waitForFunction(() => /^Lower this hill/.test(document.querySelector(".land-card .land-text")?.textContent ?? ""), null, { timeout: 30000, polling: 100 }).catch(() => {});
+  await p.waitForFunction(() => !!document.querySelector(".land-card .land-square"), null, { timeout: 30000, polling: 100 }).catch(() => {});
   const asked = await card();
-  check("a tap on the hill: \"Lower this hill a step, from level 1 to 0? It costs 200 coins (you have 1000).\"", asked?.text === "Lower this hill a step, from level 1 to 0? It costs 200 coins (you have 1000)." && asked.buttons.includes("Lower it · 200🪙"), JSON.stringify(asked));
+  check("a tap on the hill: \"Level 1 → flat\", one step for 200, \"Lower it · 200🪙\", and the coins you have", asked?.text.includes("Level 1 → flat") && asked.text.includes("One step: 200🪙") && asked.text.includes("You have 1000🪙") && asked.enabled.includes("Lower it · 200🪙"), JSON.stringify(asked));
+  const noCard = await p.evaluate(() => [...document.querySelectorAll(".card")].filter((c) => !c.hidden && !c.classList.contains("land-card")).map((c) => c.className));
+  check("…and no other card opened by the tap (a piece or signal on the square)", noCard.length === 0, JSON.stringify(noCard));
   await shot("1-asked");
 
   // 4. "Lower it": paid, a step lower, saved so.
@@ -161,7 +189,7 @@ if (target) {
   }, target);
   const done = await card();
   check("\"Lower it\": 200 coins paid, the square a step lower, and saved so", after.coins === 800 && after.height === 0 && after.saved === 0, JSON.stringify(after));
-  check("…the card says so", /^Lowered: it's flat now/.test(done?.text ?? ""), JSON.stringify(done));
+  check("…the card says so, and no Lower it (it's flat)", (done?.text ?? "").includes("Lowered: it's flat now") && !done.buttons.some((x) => x.startsWith("Lower it")), JSON.stringify(done));
   await shot("2-lowered");
 
   // 5. Track now goes down flat there.
@@ -185,11 +213,62 @@ if (target) {
     w.hud.setCoins(50);
   });
   await openAddLand();
-  await tapButton({ text: "⛰️ Lower hills" });
+  await tapButton({ text: "⛰️Lower hills" });
   await p.touchscreen.tap(at.x, at.y);
   await p.waitForTimeout(600);
   const flat = await card();
   check("tapping flat ground (or the new track): says why, no Lower it", !!flat?.text && !flat.buttons.some((x) => x.startsWith("Lower it")), JSON.stringify(flat));
+  await tapButton({ text: "Done" });
+}
+
+// 7. A plot bought by taps: the Add land tab, a plot's + badge, Add this land. Its price paid, the plot the land's.
+await p.evaluate(() => {
+  const w = window.woodrail;
+  w.progress().coins = 2000;
+  w.hud.setCoins(2000);
+});
+await openAddLand();
+const badge = await p.evaluate(async () => {
+  const { plotsForSale } = await import("/src/game/world.ts");
+  const { PLOT_WIDTH, PLOT_DEPTH } = await import("/src/landscape/grid.ts");
+  const w = window.woodrail;
+  const r = w.canvas.getBoundingClientRect();
+  const card = document.querySelector(".land-card").getBoundingClientRect();
+  const top = Math.max(...[...document.querySelectorAll(".hud .goals, .hud .actions, .hud .brand")].map((e) => e.getBoundingClientRect().bottom), 0);
+  const V = w.camera.position.constructor;
+  for (const q of plotsForSale(w.world.landscape)) {
+    const v = new V((q.px + 0.5) * PLOT_WIDTH, 320, (q.pz + 0.5) * PLOT_DEPTH).project(w.camera);
+    const x = r.left + ((v.x + 1) / 2) * r.width;
+    const y = r.top + ((1 - v.y) / 2) * r.height;
+    if (v.z < 1 && x > 24 && x < r.width - 24 && y > top + 12 && y < card.top - 12) return { x, y, px: q.px, pz: q.pz };
+  }
+  return null;
+});
+check("Add land opened: a plot's + badge in view above the card, clear of the top bar", !!badge, JSON.stringify(badge));
+if (badge) {
+  await p.touchscreen.tap(badge.x, badge.y);
+  await p.waitForFunction(() => !!document.querySelector(".land-card .land-facts"), null, { timeout: 30000, polling: 100 }).catch(() => {});
+  const plot = await card();
+  const price = await p.evaluate(async () => {
+    const { plotPrice } = await import("/src/game/towns.ts");
+    return plotPrice(window.woodrail.world.landscape.grid.plots.length);
+  });
+  check("a tap on the badge: what's on the plot, its price stamped against the coins, Add this land", !!plot?.text && plot.text.includes(`${price}🪙`) && plot.text.includes("You have 2000🪙") && plot.enabled.includes(`Add this land · ${price}🪙`), JSON.stringify({ plot, price }));
+  await shot("4-plot");
+  const which = await p.evaluate(() => {
+    const w = window.woodrail;
+    return { coins: w.progress().coins, plots: w.world.landscape.grid.plots.length };
+  });
+  await tapButton({ text: "Add this land" });
+  await p.waitForTimeout(1500);
+  const bought = await p.evaluate(({ px, pz }) => {
+    const w = window.woodrail;
+    return { coins: w.progress().coins, plots: w.world.landscape.grid.plots.length, owned: w.world.landscape.grid.hasPlot(px, pz) };
+  }, badge);
+  // (The first plot bought ticks "Buy some land", whose reward is paid too.)
+  const { BUY_LAND_COINS } = await p.evaluate(async () => ({ BUY_LAND_COINS: (await import("/src/game/goals.ts")).BUY_LAND_COINS }));
+  check("Add this land: the plot is the land's, its price paid", bought.owned && bought.plots === which.plots + 1 && (bought.coins === which.coins - price || bought.coins === which.coins - price + BUY_LAND_COINS), JSON.stringify({ which, bought, price }));
+  await shot("5-bought");
 }
 
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));

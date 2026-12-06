@@ -8,12 +8,13 @@ import { ENGINE_SOUNDS, type EngineSound, engineSound, ToyAudio } from "./audio/
 import { CrossingBells } from "./audio/crossing-bell";
 import { hear, type SoundKind } from "./audio/hearing";
 import { Editor, pieceCentre, poseCentre, TRAIN_ON_TRACK } from "./editor/editor";
-import { fitToRect, frameAlong, frameDistance, type ViewRoom } from "./game/camera-director";
+import { FAR_EDGE_SLACK, fitToRect, frameAlong, frameDistance, type ViewRoom } from "./game/camera-director";
 import { viewRoom } from "./ui/view-room";
 import { Game, type GameWorld } from "./game/game";
 import { Interaction } from "./game/interaction";
 import { buildStarterWorld, createWorld, freshGameWorld, landForSale, newMapSeed, plotsForSale, syncMapDepots } from "./game/world";
-import { describeLand, ruinCard, ruinInWay, ruinNear, siteBlueprint } from "./game/map-sites";
+import { landFacts, ruinCard, ruinInWay, ruinNear, siteBlueprint } from "./game/map-sites";
+import type { LandView } from "./ui/land-card";
 import { clearPayment, clearRuinEdit, gamePayment, nearestRuin, knowsRole, restoredText, restoreRuin, RUIN_NO_WAY, ruinName, trackCanReach, type RestoreOptions } from "./game/restore";
 import { connectedPairs, mapSettingsOf, PLOT_DEPTH, PLOT_WIDTH, type PlotCoord } from "./landscape";
 import { mapCode } from "./landscape/water";
@@ -85,7 +86,7 @@ import { MAST } from "./render/depot-view";
 import { depotPoint as yardPoint } from "./game/harbours";
 import type { AirportAt } from "./render/planes-view";
 import { POWERED_RATE, powerOf } from "./game/power";
-import { CARGO, CARRIES, COIN_ICON } from "./economy/cargo";
+import { CARGO, CARRIES } from "./economy/cargo";
 import { BOAT_SAIL, HarbourTrade } from "./game/harbours";
 import { CRANE_TICKS, WAGON_CAPACITY } from "./economy/constants";
 import { BRANCHES, COLLEGE_SCHOOL_ID, describeNeed as describeNeedWords, needTag, RENAMED, SCHOOL_NEED, UNIVERSITY_SCHOOL_ID, type Need } from "./game/blueprints";
@@ -128,7 +129,7 @@ import { viewOf } from "./ui/controls-tutorial";
 import { GAME_INDUSTRY_TAB, INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, shelfOf, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type LandTool, type TrayItem } from "./ui/tray-catalogue";
 import { ROAD_COINS, ROAD_TECH, roadShortText, roadsOnMap, roadsPrice, roadsSpare } from "./game/road-box";
 import { LAND_MESSAGES, plotSlotOf, setHeights } from "./landscape/edit";
-import { LANDSCAPING, lowerPrice, lowerQuestion, lowerRefusal } from "./game/landscaping";
+import { LANDSCAPING, lowerPrice, lowerRefusal } from "./game/landscaping";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { planUpgrade, STATION_UPGRADES, UPGRADE_NAMES, UPGRADE_UNDO_REFUSED, upgradeLand, type StationUpgrade } from "./game/station-upgrade";
 import { checkProp, TrackIndex } from "./props/placement";
@@ -531,7 +532,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // The pill opens the picker on the research it shows (QA P5: "Routes 10/40🪙", up next, opened on another).
       toggleBoard: (pill) => setBoardOpen(!board.open, (pill && pillResearch(progress)) || undefined),
       buyLand: () => buyLand(),
-      lowerHills: () => setLowering(!lowering),
+      landTab: (tab) => setLowering(tab === "lower"),
       clearRuin: () => clearShownRuin(),
       restoreRuin: () => restoreShownRuin(),
       // (What `newGame` really resets, `resetGoals` and a fresh map: the map, its track and trains, and the progress
@@ -935,6 +936,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
     if (on) hud.chooseLandTool(null);
     chosen = null;
+    landNote = null;
     if (!on) {
       game.landscapeView.showForSale([]);
       hud.setLandCard(null);
@@ -945,66 +947,103 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     interaction.clearSelection();
     game.landscapeView.showForSale(plotsForSale(game.landscape));
     addLandCard();
-    // Pull back to see the land and the plots round it, the land a little above the middle of the screen (clear of the
-    // card and the tray).
-    const e = game.landscape.grid.extent();
-    const radius = Math.hypot(e.x1 - e.x0 + 2 * PLOT_WIDTH, e.z1 - e.z0 + 2 * PLOT_DEPTH) / 2;
-    const toCamera = game.camera.position.clone().sub(game.controls.target).setY(0);
-    if (toCamera.lengthSq() < 1) toCamera.set(0, 0, 1);
-    toCamera.normalize().multiplyScalar(radius * 0.3);
-    const centre = new Vector3((e.x0 + e.x1) / 2 + toCamera.x, 0, (e.z0 + e.z1) / 2 + toCamera.z);
-    const distance = Math.min(frameDistance(radius, game.camera.fov, game.camera.aspect) * 0.8, game.controls.maxDistance);
-    if (game.camera.position.distanceTo(game.controls.target) < distance) game.director.glideTo(centre, distance, { phi: 0.75, duration: 0.8 });
+    // None of the plots for sale (their + badges) in the map's room, between the top bar and the card, once the card's
+    // laid out: frame those nearest the view there (the furthest left out where they'd need the camera further than
+    // it can see past the land's edge). Any already in the room: the view stays. (A phone upright once had every
+    // badge under the top bar or the card.)
+    const t = game.controls.target;
+    const badges = plotsForSale(game.landscape)
+      .map((q) => new Vector3((q.px + 0.5) * PLOT_WIDTH, 320, (q.pz + 0.5) * PLOT_DEPTH))
+      .sort((a, b) => Math.hypot(a.x - t.x, a.z - t.z) - Math.hypot(b.x - t.x, b.z - t.z));
+    if (badges.length > 0)
+      requestAnimationFrame(() => {
+        if (!expanding || lowering || badges.some((b) => inRoom([b], 36))) return;
+        // (No further out than the look-at point may still reach the land's edge: further, it's held in from the edge
+        // by about half the view (`farInset`), and a phone's narrow view kept every plot past the edge off screen.)
+        const reach = (PLOT_DEPTH / 2 + FAR_EDGE_SLACK) / Math.tan((game.camera.fov * Math.PI) / 360);
+        const now = game.camera.position.distanceTo(game.controls.target);
+        // (Zoomed in close: pulled back to see the plots round about.)
+        const far = Math.min(reach, game.controls.maxDistance);
+        frameInRoom(badges, Math.min(Math.max(now, 0.8 * far), far), far, 0, undefined, 1);
+      });
     game.invalidate();
   }
 
-  // ---- lowering hills (Landscaping, Game mode): on the land card, in place of adding land ------------------------
+  // ---- lowering hills (Landscaping, Game mode): the land card's second tab --------------------------------------
 
   let lowering = false;
   /** The square chosen to lower (−1: none yet). */
   let lowerAt = -1;
+  /** The card's line under the rest: what to tap, or why not (null: the tab's own hint). */
+  let landNote: string | null = null;
   const canLandscape = () => mode === "game" && progress.learned.has(LANDSCAPING);
-  const ADD_LAND_TEXT = "Tap a plot marked + to see what it brings.";
-  const LOWER_TEXT = "Tap a hill square to lower it a step. It costs coins: more for a higher hill.";
-  /** The land card for adding land, with the switch to lowering hills once Landscaping is learned. */
-  function addLandCard(text = ADD_LAND_TEXT, canBuy = false): void {
-    hud.setLandCard(text, canBuy, canLandscape() ? { swap: "⛰️ Lower hills" } : {});
+  const ADD_LAND_TEXT = "Tap a plot marked + to see what's on it.";
+  const LOWER_TEXT = "Tap a hill square on your land to lower it a step.";
+
+  /** The land card as things stand: its tab, the plot or square chosen, prices and coins (src/ui/land-card.ts). */
+  function landView(): LandView {
+    const game_ = mode === "game";
+    const bank = hasBank(game.landscape);
+    const how = game_ && !canLandscape() ? unlockHow(progress, LANDSCAPING) : null;
+    const view: LandView = { tab: lowering ? "lower" : "add", tabs: game_, locked: how && { how: how.text, jump: how.jump }, coins: game_ ? progress.coins : null, note: landNote, plot: null, price: null, square: null, steps: [1, 2, 3].map((h) => lowerPrice(h, bank)) };
+    if (!lowering) {
+      view.price = game_ ? plotPrice(game.landscape.grid.plots.length, bank) : null;
+      if (chosen) view.plot = landFacts(landForSale(game.landscape, chosen.px, chosen.pz));
+      else view.note ??= ADD_LAND_TEXT;
+      return view;
+    }
+    if (!canLandscape()) {
+      view.note = null;
+      return view;
+    }
+    if (lowerAt !== -1) {
+      const h = game.landscape.grid.height[lowerAt];
+      let total = 0;
+      for (let k = 1; k <= h; k++) total += lowerPrice(k, bank);
+      view.square = { height: h, price: lowerPrice(h, bank), total };
+    } else view.note ??= LOWER_TEXT;
+    return view;
   }
-  function lowerCard(text: string, price = 0): void {
-    hud.setLandCard(text, price > 0, { title: "Lower hills", buy: `Lower it · ${price}${COIN_ICON}`, swap: "➕ Add land" });
+  /** Show the land card afresh (a new note, or null for the tab's own hint). */
+  function landCard(note: string | null = null): void {
+    landNote = note;
+    hud.setLandCard(landView());
+  }
+  function addLandCard(note: string | null = null): void {
+    landCard(note);
   }
   function setLowering(on: boolean): void {
-    if (on && !canLandscape()) return;
     lowering = on;
     lowerAt = -1;
     chosen = null;
-    interaction.landCursor = on ? "#ffd27a" : null;
+    // (Locked: the tab shows what unlocks it; taps on the map do nothing new.)
+    interaction.landCursor = on && canLandscape() ? "#ffd27a" : null;
     interaction.showSquare(-1);
     game.landscapeView.showForSale(on ? [] : plotsForSale(game.landscape));
-    if (on) lowerCard(LOWER_TEXT);
-    else addLandCard();
+    landCard();
     game.invalidate();
   }
 
-  /** A tap while lowering hills: choose the square, and ask (its price), or say why not. */
+  /** A tap while lowering hills: choose the square (its level and price on the card), or say why not. */
   function chooseLower(x: number, y: number): void {
+    if (!canLandscape()) return;
     const i = interaction.squareAt(x, y);
     lowerAt = -1;
     if (i === -1) {
       interaction.showSquare(-1);
-      lowerCard("That's not your land. Tap a hill square on it.");
+      landCard("That's not your land. Tap a hill square on it.");
       return;
     }
     interaction.showSquare(i);
-    const g = game.landscape.grid;
-    const why = lowerRefusal(game.landscape, interaction.landEditor(), i, progress.coins, hasBank(game.landscape));
+    // (Coins short: still chosen, its price shown against the coins, Lower it greyed.)
+    const why = lowerRefusal(game.landscape, interaction.landEditor(), i, Number.POSITIVE_INFINITY, hasBank(game.landscape));
     if (why) {
-      lowerCard(why);
+      landCard(why);
       audio.refuse();
       hud.haptic("refuse");
     } else {
       lowerAt = i;
-      lowerCard(lowerQuestion(g.height[i], progress.coins, hasBank(game.landscape)), lowerPrice(g.height[i], hasBank(game.landscape)));
+      landCard();
       audio.tap();
     }
     game.invalidate();
@@ -1018,7 +1057,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const why = lowerRefusal(game.landscape, editor, i, progress.coins, hasBank(game.landscape));
     if (why) {
       lowerAt = -1;
-      lowerCard(why);
+      landCard(why);
       return;
     }
     const price = lowerPrice(game.landscape.grid.height[i], hasBank(game.landscape));
@@ -1029,11 +1068,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     game.editLand([plotSlotOf(i)]);
     console.info(`Woodrail: hill lowered, redrawn in ${Math.round(performance.now() - t0)} ms`);
     audio.putdown(true);
-    lowerAt = -1;
     const h = game.landscape.grid.height[i];
-    const bank = hasBank(game.landscape);
-    lowerCard(h > 0 ? `Lowered a step. ${lowerQuestion(h, progress.coins, bank)}` : "Lowered: it's flat now. Tap another hill square.", h > 0 && progress.coins >= lowerPrice(h, bank) ? lowerPrice(h, bank) : 0);
-    if (h > 0 && progress.coins >= lowerPrice(h, bank)) lowerAt = i;
+    // (Still a hill: kept chosen, for the next step.)
+    lowerAt = h > 0 ? i : -1;
+    landCard(h > 0 ? `Lowered a step, for ${price} coins.` : "Lowered: it's flat now. Tap another hill square.");
     interaction.showSquare(i);
     scheduleSave();
   }
@@ -1124,9 +1162,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
     chosen = p;
     game.landscapeView.showForSale(forSale, chosen);
-    const price = plotPrice(game.landscape.grid.plots.length, hasBank(game.landscape));
-    const priced = mode === "game" ? ` · ${price} coins (you have ${progress.coins})` : "";
-    addLandCard(describeLand(landForSale(game.landscape, p.px, p.pz)) + priced, mode !== "game" || progress.coins >= price);
+    // (The card grows with what's on the plot: the plot kept in the room above it.)
+    const badge = new Vector3((p.px + 0.5) * PLOT_WIDTH, 320, (p.pz + 0.5) * PLOT_DEPTH);
+    const middle = badge.clone().setY(0);
+    requestAnimationFrame(() => {
+      if (chosen !== p || inRoom([badge, middle], 24)) return;
+      frameInRoom([badge, middle], game.camera.position.distanceTo(game.controls.target));
+    });
+    addLandCard();
     game.invalidate();
     return true;
   };
@@ -4224,9 +4267,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 
   /**
    * Glide the view to show `points` in the map's room (above the card), at the camera's angle, `minDistance` to
-   * `maxDistance` mm away (the furthest of `points`, last, are left out where they'd need it further).
+   * `maxDistance` mm away (the furthest of `points`, last, are left out where they'd need it further, down to `fewest`).
    */
-  function frameInRoom(points: Vector3[], minDistance: number, maxDistance = game.controls.maxDistance, mustShow = 0, theta?: number): void {
+  function frameInRoom(points: Vector3[], minDistance: number, maxDistance = game.controls.maxDistance, mustShow = 0, theta?: number, fewest = 2): void {
     const room = mapRoom();
     const now = new Spherical().setFromVector3(game.camera.position.clone().sub(game.controls.target));
     // (Facing as asked: along a goal's places, as Show me does.)
@@ -4237,7 +4280,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // the train and left them off screen).
     let shown = points;
     let fit = fitOf(shown);
-    while (fit.distance > maxDistance && shown.length > Math.max(2, mustShow)) fit = fitOf((shown = shown.slice(0, -1)));
+    while (fit.distance > maxDistance && shown.length > Math.max(fewest, mustShow)) fit = fitOf((shown = shown.slice(0, -1)));
     const cap = mustShow > 0 && shown.length <= mustShow ? Math.max(maxDistance, fit.distance) : maxDistance;
     const distance = Math.min(Math.max(fit.distance, minDistance), cap, game.controls.maxDistance);
     // (Held back from the fit's distance: where to look worked out again at the distance it's glided to.)
