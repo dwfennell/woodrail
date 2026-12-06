@@ -80,11 +80,17 @@ const openLines = async () => {
     );
   await p.waitForFunction(() => document.querySelectorAll(".lines-row").length > 0, null, { timeout: 30000 });
 };
-/** A line's row in the Lines list tapped (by its id: the list is built again as trains run): its sheet open. */
+/** A line's row in the Lines list tapped (by its id): its sheet open. (The list is sorted again as trains run, so a row
+ * can move between finding it and the tap: a tap that opened another line goes back and taps again.) */
 const openLine = async (id) => {
-  await tap(`.lines-row[data-line='${id}']`);
-  await p.waitForFunction(() => !document.querySelector(".line-sheet")?.hidden, null, { timeout: 30000 });
-  await p.waitForTimeout(800);
+  for (let i = 0; i < 3; i++) {
+    await tap(`.lines-row[data-line='${id}']`);
+    await p.waitForFunction(() => !document.querySelector(".line-sheet")?.hidden, null, { timeout: 30000 });
+    await p.waitForTimeout(800);
+    if ((await p.evaluate(() => window.woodrail.lines.sheetLine())) === id) return;
+    await tap(".line-sheet .ls-done");
+    await openLines();
+  }
 };
 const sheetLine = () => p.evaluate(() => window.woodrail.lines.sheetLine());
 /** The summary's figures as the sheet says them. */
@@ -160,14 +166,25 @@ try {
   // user's map 17 of its 18 trains run a line; if no free train reaches any empty line, one is freed as a player would:
   // Take off line on the busy line's train, in its sheet. Then the empty lines are tried again.)
   const emptyLines = lines.filter((x) => x.trains === 0).sort((a, b) => b.stops - a.stops);
+  // (Which empty line a free train can reach is found by the dev hook's open (setup, not what's tested: 29 lines by taps
+  // took most of an hour on SwiftShader); the one found is then opened by its Lines row, as a player would.)
   const findEmpty = async () => {
-    for (const l of emptyLines) {
-      await openLines();
-      await openLine(l.id);
-      if (await p.evaluate(() => !!document.querySelector(".line-sheet .ls-empty .ls-add-train"))) return l;
-      await tap(".line-sheet .ls-done");
-    }
-    return null;
+    const id = await p.evaluate(async (ids) => {
+      const w = window.woodrail;
+      for (const id of ids) {
+        w.lines.open(id);
+        await new Promise((r) => setTimeout(r, 1500));
+        const found = !!document.querySelector(".line-sheet .ls-empty .ls-add-train");
+        document.querySelector(".line-sheet .ls-done")?.click();
+        await new Promise((r) => setTimeout(r, 300));
+        if (found) return id;
+      }
+      return -1;
+    }, emptyLines.map((l) => l.id));
+    if (id === -1) return null;
+    await openLines();
+    await openLine(id);
+    return emptyLines.find((l) => l.id === id);
   };
   let empty = await findEmpty();
   if (!empty) {
