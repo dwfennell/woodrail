@@ -197,8 +197,8 @@ function isTyping(target: EventTarget | null): boolean {
 
 /** Cheap pieces of making the land around (a plot's land, its scenery) share a slice up to this long (ms). */
 const AROUND_SLICE_MS = 8;
-/** Plots of the land around are drawn this many at a time (but see `prepareAround`: some at once). */
-const AROUND_BATCH = 4;
+/** Plots of the land around are drawn at most this many at a time (batches grow to it: see `prepareAround`). */
+const AROUND_BATCH = 8;
 
 export class Game {
   readonly renderer: WebGLRenderer;
@@ -885,6 +885,8 @@ export class Game {
     /** The plots whose felt was extruded last (`warmAround`): drawn in the slice after. */
     let warmed = "";
     let ruins = false;
+    /** Draws of the land around so far (`showAround`): batches grow with them. */
+    let draws = 0;
     const T = ((globalThis as unknown as { __slices?: [string, number][] }).__slices ??= []);
     /** One piece of work: "dear" ends the slice, "cheap" leaves room for more in it, "done" when there's no more. */
     const work = (): "dear" | "cheap" | "done" => {
@@ -907,11 +909,12 @@ export class Game {
       // again: a few at once build it once), its felt extruded in one slice, then drawn in the next.
       const waiting = all.filter((p) => !shown.has(key(p)) && ready(p));
       // When: the plot chosen in Add land at once; while Add land is open (plots for sale looked at), each plot for sale
-      // as it's ready; otherwise `AROUND_BATCH` at a time, and what's waiting once the plots for sale are all ready.
+      // as it's ready; otherwise a batch at a time, the first one plot and each after twice the last (up to
+      // `AROUND_BATCH`: a plot soon, and few draws in all), and what's waiting once the plots for sale are all ready.
       const rank = (p: PlotCoord) => this.aroundOrderRank(p);
       const flush =
         !next ||
-        waiting.length >= AROUND_BATCH ||
+        waiting.length >= Math.min(AROUND_BATCH, 2 ** draws) ||
         waiting.some((p) => rank(p) === 0) ||
         (this.choosingLandOn && waiting.some((p) => rank(p) === 1)) ||
         rank(next) > Math.max(...waiting.map(rank));
@@ -924,6 +927,7 @@ export class Game {
           return lap("warm", "dear");
         }
         for (const p of waiting) shown.add(key(p));
+        draws++;
         view().showAround(around, all);
         this.around = around;
         if (this.aroundFirst && shown.has(key(this.aroundFirst))) this.aroundFirst = null;
