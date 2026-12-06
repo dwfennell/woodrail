@@ -72,7 +72,12 @@ const tap = async (selector, text) => {
 const openLines = async () => {
   while (await p.evaluate(() => [...document.querySelectorAll(".growth-sheet")].some((g) => !g.hidden && g.getBoundingClientRect().width > 0))) await tap(".growth-sheet .close");
   if (await p.evaluate(() => document.querySelector(".menu")?.hidden !== false)) await tap('button[aria-label="Menu"]');
-  await tap(".menu button", "Lines");
+  if (!(await tap(".menu button", "Lines")))
+    console.log(
+      "(menu:",
+      JSON.stringify(await p.evaluate(() => ({ hidden: document.querySelector(".menu")?.hidden, items: [...document.querySelectorAll(".menu button")].map((b) => `${b.textContent}${b.hidden ? "(hidden)" : ""}`), title: window.woodrail.title.shown, url: location.hash.slice(0, 20) }))),
+      ")",
+    );
   await p.waitForFunction(() => document.querySelectorAll(".lines-row").length > 0, null, { timeout: 30000 });
 };
 /** A line's row in the Lines list tapped (by its name): its sheet open. */
@@ -114,6 +119,10 @@ const carsOf = (engine) =>
 
 try {
   await p.goto(`${PAGE}#load=${encodeURIComponent(MAP)}`);
+  await inGame();
+  // (The load can reload the page once it has put the map in: the game waited for again, settled.)
+  await p.waitForTimeout(4000);
+  await p.waitForLoadState("load");
   await inGame();
   const lines = await p.evaluate(() => {
     const e = window.woodrail.economy;
