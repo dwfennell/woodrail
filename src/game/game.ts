@@ -197,7 +197,7 @@ function isTyping(target: EventTarget | null): boolean {
 
 /** Cheap pieces of making the land around (a plot's land, its scenery) share a slice up to this long (ms). */
 const AROUND_SLICE_MS = 8;
-/** Plots of the land around not for sale are drawn this many at a time. */
+/** Plots of the land around are drawn this many at a time (but see `prepareAround`: some at once). */
 const AROUND_BATCH = 4;
 
 export class Game {
@@ -903,11 +903,19 @@ export class Game {
         return lap("ruins", "dear");
       }
       const next = this.aroundOrder(all).find((p) => !shown.has(key(p)) && !ready(p));
-      // Draw what's ready and not drawn: a plot for sale, or the one chosen, as soon as it's ready; the rest a few at a
-      // time (`AROUND_BATCH`: each plot drawn on its own builds its neighbours' felt again, and once is enough for those).
-      // Its felt is extruded in one slice, then it's drawn in the next.
+      // Draw what's ready and not drawn, a few plots at a time (each plot drawn on its own builds its neighbours' felt
+      // again: a few at once build it once), its felt extruded in one slice, then drawn in the next.
       const waiting = all.filter((p) => !shown.has(key(p)) && ready(p));
-      if (waiting.length > 0 && (!next || waiting.length >= AROUND_BATCH || waiting.some((p) => this.aroundOrderRank(p) <= 1))) {
+      // When: the plot chosen in Add land at once; while Add land is open (plots for sale looked at), each plot for sale
+      // as it's ready; otherwise `AROUND_BATCH` at a time, and what's waiting once the plots for sale are all ready.
+      const rank = (p: PlotCoord) => this.aroundOrderRank(p);
+      const flush =
+        !next ||
+        waiting.length >= AROUND_BATCH ||
+        waiting.some((p) => rank(p) === 0) ||
+        (this.choosingLandOn && waiting.some((p) => rank(p) === 1)) ||
+        rank(next) > Math.max(...waiting.map(rank));
+      if (waiting.length > 0 && flush) {
         const around = all.filter((p) => shown.has(key(p)) || ready(p)).map((p) => ({ ...p, land: landForSale(land, p.px, p.pz) }));
         const now = around.map(key).join(",");
         if (warmed !== now) {
@@ -919,7 +927,11 @@ export class Game {
         view().showAround(around, all);
         this.around = around;
         if (this.aroundFirst && shown.has(key(this.aroundFirst))) this.aroundFirst = null;
-        ruins = true;
+        // (Their ruins and secrets drawn a slice after, if they have any.)
+        ruins = waiting.some((p) => {
+          const l = landForSale(land, p.px, p.pz);
+          return (l.sites ?? []).length > 0 || (l.secrets ?? []).length > 0;
+        });
         this.invalidate();
         return lap("show", "dear");
       }
