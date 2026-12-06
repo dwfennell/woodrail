@@ -1,5 +1,5 @@
 import { CARGO, CARGO_KINDS, GOODS_ICON, type CargoKind } from "../economy/cargo";
-import { pilesOf, RECIPES } from "../economy/economy";
+import { isStore, pilesOf, RECIPES } from "../economy/economy";
 import type { TownStatus } from "./towns";
 import type { DepotRole } from "../economy";
 import { DEPOT_NAMES, type World } from "./world";
@@ -38,6 +38,20 @@ export function depotGlyph(role: DepotRole): string {
 const label =(k: CargoKind) => `${GOODS_ICON[k]} ${CARGO[k].label.toLowerCase()}`;
 
 /**
+ * A place's stock for its map label: each good it holds or makes, with its count ("🪵 Logs 12 · 🪚 Planks 0"). A place
+ * that keeps every good (a warehouse, a harbour) lists only what it has, or "Empty" (the user: no "0 <thing>" rows for
+ * what a warehouse hasn't got). Owed goods (a workshop's stone) only while it holds some.
+ */
+export function stockLine(role: DepotRole, piles: ArrayLike<number>): string {
+  const kinds = pilesOf(role);
+  const owed = RECIPES[role].owed ?? [];
+  const keepsAll = isStore(role) || role === "harbour";
+  const shown = kinds.filter((k) => (piles[CARGO[k].index] ?? 0) > 0 || (!keepsAll && !owed.includes(k)));
+  if (keepsAll && shown.length === 0) return "Empty";
+  return shown.map((k) => `${GOODS_ICON[k]} ${CARGO[k].label} ${piles[CARGO[k].index]}`).join(" · ");
+}
+
+/**
  * Everything the map view shows: every town (its level and what it wants), and every depot with its stock. Built from
  * the world as it is, by kind, so a new kind of site is a row here, not a new view.
  */
@@ -53,8 +67,7 @@ export function mapMarkers(world: World, statusOf: (townId: number) => TownStatu
   for (const d of world.landscape.depots) {
     const pieceId = world.depots.get(d.id);
     const state = pieceId === undefined ? undefined : world.economy.depotAtPiece(pieceId);
-    const kinds = pilesOf(d.kind);
-    const stock = state ? kinds.filter((k) => !RECIPES[d.kind].owed?.includes(k) || state.piles[CARGO[k].index] > 0).map((k) => `${GOODS_ICON[k]} ${CARGO[k].label} ${state.piles[CARGO[k].index]}`).join(" · ") : "";
+    const stock = state ? stockLine(d.kind, state.piles) : "";
     out.push({ key: `depot:${d.id}`, kind: d.kind, x: d.centre.x, z: d.centre.z, title: state ? placeName(world, state.id) : DEPOT_NAMES[d.kind], detail: stock, glyph: depotGlyph(d.kind) });
   }
   // The industries the player has put down (a workshop): not the map's own, nor a town's station.
@@ -65,7 +78,7 @@ export function mapMarkers(world: World, statusOf: (townId: number) => TownStatu
     const title = placeName(world, d.id);
     if (!piece || !title) continue;
     // (A school's goods go into its research: it has no piles to list. A workshop's stone only while it holds some.)
-    const stock = (d.role === "school" ? [] : pilesOf(d.role).filter((k) => !RECIPES[d.role].owed?.includes(k) || d.piles[CARGO[k].index] > 0)).map((k) => `${GOODS_ICON[k]} ${CARGO[k].label} ${d.piles[CARGO[k].index]}`).join(" · ");
+    const stock = d.role === "school" ? "" : stockLine(d.role, d.piles);
     out.push({ key: `site:${d.id}`, kind: d.role, x: piece.pose.x, z: piece.pose.z, title, detail: stock, glyph: depotGlyph(d.role) });
   }
   // Extra stops (Game mode's halts): each by its own name, the town it serves under it.
