@@ -223,7 +223,8 @@ try {
   check("3. …B (in play) has no Open or Delete; A has Open, Rename, Copy, Delete; all 44 px or more", !s.rows[0].buttons.includes("Open") && !s.rows[0].buttons.includes("Delete") && ["Open", "Rename", "Copy", "Delete"].every((x) => s.rows[1].buttons.includes(x)) && s.rows.every((r) => r.small === 0), JSON.stringify(s.rows.map((r) => r.buttons)));
   const idle = await p.evaluate(async () => {
     const w = window.woodrail;
-    await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 20000))]);
+    // Up to a minute: a new map's land around is drawn a batch at a time while it's made, slower with suites side by side.
+    await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 60000))]);
     const n0 = w.framesDrawn;
     await new Promise((r) => setTimeout(r, 3000));
     return w.framesDrawn - n0;
