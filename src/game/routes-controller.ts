@@ -1,18 +1,21 @@
 import { Vector3 } from "three";
-import { isStore as isStoreRole, RECIPES, storeModeOf, type RouteStopDef } from "../economy";
+import { CARGO, GOODS_ICON, isStore as isStoreRole, RECIPES, storeModeOf, type CargoKind, type RouteStopDef } from "../economy";
 import type { Editor } from "../editor/editor";
 import { PlaceRings } from "../render/place-rings";
 import { ribbonScale, RouteView, type DiscSpec, type GapSpec, type InsertSpec, type RibbonSpec } from "../render/route-view";
 import { viaDone } from "../routing/via";
-import { flipCursor, type Cursor } from "../sim";
 import { getPieceDef, pathLength, type Layout } from "../track";
 import type { Hud } from "../ui/hud";
+import { LINE_TALLY_TICKS } from "../economy/economy";
+import { HaulLog } from "../economy/history";
+import { flipCursor, SIM_DT, trainKey, type Cursor } from "../sim";
 import { LineSheet, type SheetFree, type SheetStop, type SheetTrain } from "../ui/line-sheet";
 import { wouldRepeat } from "../ui/route-drag";
 import type { EngineCardController } from "./engine-card-controller";
 import { APART_FIX, engineView, trainState } from "./engine-status";
 import type { Game } from "./game";
 import type { Interaction } from "./interaction";
+import { lineSummary, waitingWords, whereWords, type LineSummary } from "./line-details";
 import { HEALTH_WORDS, lineHealth, type LineHealth } from "./line-health";
 import { actionOf, goodWords, inkOn, loadsWords, passSentence, stopSentences, ticksOf } from "./line-sheet-text";
 import {
@@ -51,6 +54,7 @@ import type { Progress } from "./progress";
 import { aheadRuns, legFromCursor, nearestAhead, pinnedBlocking, pointOnPath, runsLength, stopCursors, viaLegs, type PathRun } from "./route-path";
 import { planIcons } from "./route-plan-text";
 import { lostStopName, lostStopWords, placeName, routeStops } from "./route-stops";
+import { stripCars } from "./train-strip";
 import { givesBlockText, storeBlockText, storeStopText } from "./warehouse-text";
 
 const JOIN_SHOWN = 3;
@@ -330,6 +334,12 @@ export class RoutesController {
         const at = this.host.trainSpot(engine);
         if (at) this.host.frameInRoom([at, at.clone().add(new Vector3(200, 0, 200))], 600);
       },
+      trainCard: (engine) => {
+        // (The train's own card, with all its actions: the sheet closes for it, as a tap on the train would.)
+        this.setPlanning(false);
+        this.host.interaction.openEngineCard(engine);
+        this.showRoute();
+      },
       takeOff: (engine) => {
         this.takeTrainOff(engine);
         // (The sheet stays its card's, if it came from one: Done goes back to that card.)
@@ -340,6 +350,11 @@ export class RoutesController {
         const line = g.economy.lines.get(this._sheetLine);
         if (!line) return;
         this.routeEdit(() => joinLine(g.economy, engine, line.id));
+        // (A train standing with its lever off sets off, as the Telegraph's call home does: put on a line from its sheet,
+        // a player expects it to run it. A free train taken off a line stood still on it and never left, 2026-12-06.)
+        const found = g.sim.findCar(engine);
+        const car = found?.train.cars[found.index];
+        if (car && car.lever === 0 && line.stops.length >= 2 && found.train.cars.every((c) => c.kind !== "engine" || c.lever === 0)) g.sim.setLever(engine, car.facing);
         this.host.hud.toast(`${g.sim.nameOf(engine)} runs ${line.name} now`, false, 2500);
         this.host.linesCtrl().linesChanged();
         this.showSheet();
@@ -667,6 +682,47 @@ export class RoutesController {
     return [what, loads].filter(Boolean).join(" · ");
   }
 
+  /**
+   * The sheet's summary of line `id`: its trains and stops, a round trip (the line's own laps, `Spacing`), what its
+   * trains unloaded in the last month (the line tally) and the people they set down and coins they were paid then (their
+   * delivery history), and its health with the first train that isn't moving as why. Asked as the sheet's key changes
+   * (a few times a second at most while a train runs), never per frame.
+   */
+  private summaryOf(id: number, stops: number, trains: readonly SheetTrain[], health: LineHealth): LineSummary {
+    const g = this.host.game;
+    const from = g.economy.history.clock() - LINE_TALLY_TICKS * SIM_DT;
+    let people = 0;
+    let coins = 0;
+    for (const t of trains) {
+      const found = g.sim.findCar(t.engine);
+      if (!found) continue;
+      const s = HaulLog.summary(g.economy.history.trains.get(trainKey(found.train)), from);
+      people += s.people;
+      coins += s.coins;
+    }
+    const worst = trains.find((t) => t.health === "stuck") ?? (health === "waiting" ? trains.find((t) => t.health === "waiting") : undefined);
+    return lineSummary({
+      trains: trains.length,
+      stops,
+      lapSeconds: g.economy.spacing.lapSeconds(id),
+      loads: g.economy.lineLoadsLately(id),
+      people,
+      coins,
+      health,
+      ...(worst ? { worst: { name: worst.name, status: worst.status } } : {}),
+    });
+  }
+
+  /** What's waiting at a stop for its line to pick up: "🪵 12 · 🧑 4", or "". */
+  private waitingAt(depotId: number, picks: readonly CargoKind[], coaches: boolean): string {
+    const d = this.host.game.economy.liveDepot(depotId);
+    if (!d) return "";
+    return waitingWords(
+      picks.map((k) => ({ icon: GOODS_ICON[k], n: d.piles[CARGO[k].index] ?? 0 })),
+      coaches ? d.waiting : 0,
+    );
+  }
+
   private freeFor(id: number, most = 3): number[] {
     const g = this.host.game;
     const line = g.economy.lines.get(id);
@@ -713,6 +769,8 @@ export class RoutesController {
     const plan = g.economy.routePlan(stops);
     const stopNames = stops.map((st) => nameOf(st.depotId));
     const r = engines.length > 0 ? g.economy.routeOf(engines[0]) : undefined;
+    // (A line whose trains have coaches: the people waiting at its stations count as waiting for it too.)
+    const coaches = engines.some((e) => g.sim.findCar(e)?.train.cars.some((c) => c.kind === "passenger"));
     const sheetStops: SheetStop[] = stops.map((st, k) => {
       const named = /^(.*\S) (\d+)$/.exec(stopNames[k]);
       const { drop, pick } = ticksOf(st.action);
@@ -732,6 +790,7 @@ export class RoutesController {
         lost: !names.some((x) => x.depotId === st.depotId),
         canPass: stops.length > 2 && piece !== undefined && !!g.layout.getPiece(piece),
         ...(this.isStoreAt(st.depotId) ? { note: storeStopText(st.action) } : {}),
+        waiting: this.waitingAt(st.depotId, plan[k]?.picks ?? [], coaches),
         vias: (st.via ?? [])
           .filter((v) => g.layout.getPiece(v))
           .map((v) => {
@@ -768,14 +827,17 @@ export class RoutesController {
       if (!found) return [];
       const route = g.economy.routeOf(e);
       const h = lineHealth([trainState(g.sim, g.economy, found.train, found.train.cars[found.index].lever, engineCard.whyCantMove())]);
+      const heading = route && stops.length > 0 ? route.next % stops.length : -1;
       return [
         {
           engine: e,
           name: g.sim.nameOf(e),
           status: engineView(g.sim, g.economy, e, (id) => nameOf(id), engineCard.whyCantMove(), (id) => engineCard.trainPlace(id)).status,
-          heading: route && stops.length > 0 ? route.next % stops.length : -1,
+          heading,
           here: !!route?.at,
           health: h === "none" ? "moving" : h,
+          where: heading >= 0 ? whereWords(stopNames[heading], !!route?.at) : "",
+          cars: stripCars(found.train.cars, g.economy),
         },
       ];
     });
@@ -787,6 +849,7 @@ export class RoutesController {
         })
       : [];
     const health = line ? this.healthOf(line.id) : "none";
+    const summary = line ? this.summaryOf(line.id, stops.length, trains, health) : null;
     const colour = line?.colour ?? nextColour(g.economy).colour;
     this.lineSheet.show({
       id: line?.id ?? -1,
@@ -802,6 +865,7 @@ export class RoutesController {
       free,
       health,
       healthWords: HEALTH_WORDS[health],
+      summary,
       carries: line ? this.carriesWords(line.id) : "",
       hint,
       warnings,

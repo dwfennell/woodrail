@@ -285,8 +285,9 @@ await p.waitForTimeout(600);
 await tap(".lines-row");
 await p.waitForFunction(() => !!document.querySelector(".ls-add-train"), null, { timeout: 15000 }).catch(() => {});
 const offered = await p.evaluate(() => [...document.querySelectorAll(".ls-add-train")].map((b) => Number(b.dataset.engine)));
-const addSaid = await p.evaluate(() => document.querySelector(".ls-add .ls-h")?.textContent ?? "");
-check("7. the line with no train: its sheet says so under the stops, and offers the free train", offered.includes(engine) && /^No train runs it yet/.test(addSaid), JSON.stringify({ offered, addSaid }));
+// (Line details, 2026-12-06: said first, in the summary's stamp, with Add a train in the box under it, above the stops.)
+const addSaid = await p.evaluate(() => (document.querySelector(".ls-empty .ls-add") ? (document.querySelector(".ls-health .ls-pill")?.textContent ?? "") : ""));
+check("7. the line with no train: its sheet says so first, and offers the free train", offered.includes(engine) && /^No train runs it yet/.test(addSaid), JSON.stringify({ offered, addSaid }));
 await shot("4-add-train");
 await tap(`.ls-add-train[data-engine='${engine}']`);
 const run = await sheetLine();
