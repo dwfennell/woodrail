@@ -67,7 +67,8 @@ for (const view of VIEWS) {
         const { plotsAround } = await import("/src/game/world.ts");
         const w = window.woodrail;
         const v = w.game?.landscapeView ?? w.landscapeView;
-        return plotsAround(w.world.landscape).every((a) => v.aroundReady(a.px, a.pz));
+        // (Each plot made ready, then all of it swapped in together: `aroundPreparing` false.)
+        return !w.aroundPreparing && plotsAround(w.world.landscape).every((a) => v.aroundReady(a.px, a.pz));
       },
       null,
       { timeout: 240000, polling: 2000 },

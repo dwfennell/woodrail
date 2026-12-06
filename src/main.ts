@@ -1171,7 +1171,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     requestAnimationFrame(() => {
       if (chosen !== p) return;
       const pts = plotFrame(p);
-      frameInRoom(pts, 0, game.controls.maxDistance, pts.length);
+      // Turned to the nearest quarter (at most 45°), looking along the plot's edges: it reads as the plot it is, and
+      // fits nearer (QA: seen across its corner on a phone it took 11 m out, where the land around is drawn bare).
+      const theta = new Spherical().setFromVector3(game.camera.position.clone().sub(game.controls.target)).theta;
+      frameInRoom(pts, 0, game.controls.maxDistance, pts.length, Math.round(theta / (Math.PI / 2)) * (Math.PI / 2));
     });
     addLandCard();
     game.invalidate();
