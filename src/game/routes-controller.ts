@@ -350,6 +350,11 @@ export class RoutesController {
         const line = g.economy.lines.get(this._sheetLine);
         if (!line) return;
         this.routeEdit(() => joinLine(g.economy, engine, line.id));
+        // (A train standing with its lever off sets off, as the Telegraph's call home does: put on a line from its sheet,
+        // a player expects it to run it. A free train taken off a line stood still on it and never left, 2026-12-06.)
+        const found = g.sim.findCar(engine);
+        const car = found?.train.cars[found.index];
+        if (car && car.lever === 0 && line.stops.length >= 2 && found.train.cars.every((c) => c.kind !== "engine" || c.lever === 0)) g.sim.setLever(engine, car.facing);
         this.host.hud.toast(`${g.sim.nameOf(engine)} runs ${line.name} now`, false, 2500);
         this.host.linesCtrl().linesChanged();
         this.showSheet();
