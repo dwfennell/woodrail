@@ -21,7 +21,7 @@ const opt = (name, d) => {
 const BEFORE = opt("before", ROOT);
 const AFTER = opt("after", ROOT);
 const OUT = opt("out", "e2e-out/geometry-diff");
-const MAP_FILE = { late: "late-game.txt", sandbox: "big-sandbox.txt" }[opt("map", "late")];
+const MAP_FILE = { late: "late-game.txt", sandbox: "big-sandbox.txt", warehouse: "warehouse.txt" }[opt("map", "late")];
 mkdirSync(OUT, { recursive: true });
 const MAP = readFileSync(`${ROOT}/tools/perf/maps/${MAP_FILE}`, "utf8").trim();
 

@@ -4,7 +4,8 @@
     "map": "features.txt",
     "tiers": [
       "mobile",
-      "desktop"
+      "desktop",
+      "warehouse"
     ],
     "leakTiers": [
       "mobile"
@@ -12,7 +13,11 @@
     "cycles": 4,
     "pixelRatio": {
       "mobile": 2,
-      "desktop": 1
+      "desktop": 1,
+      "warehouse": 2
+    },
+    "maps": {
+      "warehouse": "warehouse.txt"
     }
   },
   "kinds": {

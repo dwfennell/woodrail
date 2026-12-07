@@ -57,6 +57,11 @@ const PAGES = {
   // A laptop: the high tier (ambient occlusion, depth of field, a 4096 shadow map).
   desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
 };
+// A tier on a map of its own (`budgets.run.maps`): the phone on a player's big late map (`warehouse`: 46 lines, 18
+// trains, 61 yards, 29 plots around).
+PAGES.warehouse = PAGES.mobile;
+/** The map a tier opens (`--map` sets the features map's tiers'). */
+const mapOf = (tier) => budgets.run.maps?.[tier] ?? MAP;
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const MB = (b) => r1(b / 1048576);
@@ -76,12 +81,12 @@ else {
       headless: false,
       args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-precise-memory-info"],
     });
-  const url = `${BASE}?dev#load=${readFileSync(`${HERE}/maps/${MAP}`, "utf8").trim()}`;
-  result = { when: new Date().toISOString(), map: MAP, cycles: CYCLES, tiers: {} };
+  const urlOf = (tier) => `${BASE}?dev#load=${readFileSync(`${HERE}/maps/${mapOf(tier)}`, "utf8").trim()}`;
+  result = { when: new Date().toISOString(), map: MAP, maps: Object.fromEntries(TIERS.map((t) => [t, mapOf(t)])), cycles: CYCLES, tiers: {} };
   const one = async (tier) => {
     const browser = await launch();
     try {
-      result.tiers[tier] = await measureTier(browser, url, tier);
+      result.tiers[tier] = await measureTier(browser, urlOf(tier), tier);
     } catch (e) {
       result.tiers[tier] = { failed: String(e?.stack ?? e).slice(0, 600) };
       log(`${tier}: failed: ${String(e).split("\n")[0]}`);

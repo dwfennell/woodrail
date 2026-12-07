@@ -1768,6 +1768,17 @@ export class Game {
     this.propsView.setDetail(this.camera.position, pxScale, moved);
     this.secretsView.setDetail(this.camera.position, pxScale, moved);
     this.kitView.setDetail(this.camera.position, pxScale, moved);
+    // Yards' goods: only those in view, and those the sun's shadow camera sees when its shadow map is drawn this frame
+    // (else the map drawn before stands, drawn from what its camera saw then).
+    let shadowCamera = null;
+    if (this.renderer.shadowMap.needsUpdate) {
+      const sun = this.stage.sun;
+      sun.updateMatrixWorld();
+      sun.target.updateMatrixWorld();
+      sun.shadow.updateMatrices(sun);
+      shadowCamera = sun.shadow.camera;
+    }
+    this.depotView.cullUnits(this.camera, shadowCamera);
     this.stage.update(this.camera);
     pulseBeacons(this.mats, now);
     this.post.setFocus(dist);

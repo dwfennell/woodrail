@@ -351,6 +351,42 @@ describe("DepotView: piles, loads and cranes are placed again only when somethin
   });
 });
 
+describe("DepotView: the yards' goods are drawn only in view (cullUnits)", () => {
+  it("in view, all drawn and picked as placed; out of view, none drawn; in the shadow camera's view, drawn for its pass", () => {
+    const w = world();
+    w.view.update(w.economy, [], 0, () => undefined, 0, true, false);
+    const logs = w.view.group.children.find((o) => (o as { isInstancedMesh?: boolean }).isInstancedMesh && (o as { count: number }).count > 0) as unknown as Mesh & {
+      count: number;
+      instanceMatrix: { version: number };
+    };
+    expect(logs.count).toBe(6);
+    // Looking at the yard: all six drawn, and a pick of any finds the pile.
+    w.view.cullUnits(w.camera, null);
+    expect(logs.count).toBe(6);
+    expect(w.view.cargoAt(logs, 5)).toEqual(w.view.cargoAt(logs, 0));
+    expect(w.view.cargoAt(logs, 0)).not.toBeNull();
+    // Looking far away: none drawn.
+    w.look(60000, 60000);
+    w.view.cullUnits(w.camera, null);
+    expect(logs.count).toBe(0);
+    // Nothing moved or placed: nothing done again (the buffer isn't sent).
+    const version = logs.instanceMatrix.version;
+    w.view.cullUnits(w.camera, null);
+    expect(logs.instanceMatrix.version).toBe(version);
+    // The sun's shadow camera over the yard (its map drawn this frame): drawn, for the shadow pass.
+    const sun = new PerspectiveCamera(50, 1, 10, 100000);
+    sun.position.set(108, 3000, 60);
+    sun.lookAt(108, 0, 60);
+    sun.updateMatrixWorld();
+    w.view.cullUnits(w.camera, sun);
+    expect(logs.count).toBe(6);
+    // Back in view: all drawn again.
+    w.look(108, 60);
+    w.view.cullUnits(w.camera, null);
+    expect(logs.count).toBe(6);
+  });
+});
+
 describe("DepotView: the crane goes home once the train it worked has gone (QA 2026-11-16: a farm's jib left out over the track)", () => {
   type Yard = "farm" | "forest" | "quarry" | "mine" | "sawmill";
   /** Each yard, the goods it gives, the wagon that carries them, and a place that takes them (the route's second stop). */

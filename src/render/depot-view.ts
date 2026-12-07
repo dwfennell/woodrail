@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, ConeGeometry, CylinderGeometry, TorusGeometry, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, Mesh, Object3D, Plane, Quaternion, SphereGeometry, Vector2, Vector3, type Ray, type BufferGeometry, type Material } from "three";
+import { Box3, BoxGeometry, type Camera, ConeGeometry, Frustum, CylinderGeometry, TorusGeometry, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, Mesh, Object3D, Plane, Quaternion, Sphere, SphereGeometry, Vector2, Vector3, type Ray, type BufferGeometry, type Material } from "three";
 import { compact } from "./compact";
 import { useFarDetail } from "./far-detail";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
@@ -807,9 +807,36 @@ interface UnitMeshes {
   /** (Null for a load on a barge's deck: a tap there is the boat's, `RiverBoatsView.boatAt`.) */
   readonly owners: (CargoSlot | null)[];
   readonly carried: Group;
-  /** Units drawn so far this frame. */
+  /** Units placed so far (`src`). */
   n: number;
+  /**
+   * Every unit placed (`n` matrices), in view or not. What's drawn is in its parts' instance matrices (one buffer, shared
+   * by its parts): all of these, or once `cullUnits` is called, those whose bounds meet the view or the sun's shadow
+   * camera (on a late map, ~2000 units in 61 yards were 315k triangles in every frame, a few yards in view).
+   */
+  src: Float32Array;
+  /** Drawn instance → unit placed (`cullUnits`), or null: drawn as placed. */
+  drawn: Int32Array | null;
+  /** Its parts' bounding radius about the unit's origin (mm), for `cullUnits`. */
+  radius: number;
+  /** Instances last sent to the GPU. */
+  sent: number;
 }
+
+/** One kind of goods (its parts) as drawn: one instance matrix buffer shared by its parts, and its bounding radius. */
+function unitMeshes(parts: InstancedMesh[], carried: Group): UnitMeshes {
+  let radius = 0;
+  for (const p of parts) {
+    if (!p.geometry.boundingSphere) p.geometry.computeBoundingSphere();
+    const b = p.geometry.boundingSphere!;
+    radius = Math.max(radius, b.center.length() + b.radius);
+  }
+  for (const p of parts.slice(1)) p.instanceMatrix = parts[0].instanceMatrix;
+  return { parts, owners: [], carried, n: 0, src: new Float32Array((parts[0]?.instanceMatrix.count ?? 0) * 16), drawn: null, radius, sent: -1 };
+}
+const _viewFrustum = new Frustum();
+const _shadowFrustum = new Frustum();
+const _vp = new Matrix4();
 const ease = (x: number) => x * x * (3 - 2 * x);
 /** The first part of a crane's move (0–1) in which its hook goes empty to the unit's source (it jumped there before). */
 const REACH = 0.2;
@@ -1051,7 +1078,7 @@ export class DepotView {
     const heapUnit = (looksOf: [BufferGeometry, Material][]): UnitMeshes => {
       const parts = looksOf.map(([g, m]) => this.instanced(g, m));
       this.group.add(...parts);
-      return { parts, owners: [], carried: new Group(), n: 0 };
+      return unitMeshes(parts, new Group());
     };
     this.heaps = {
       grain: heapUnit(heapOf("load-grain-heap", "grain")),
@@ -1069,7 +1096,7 @@ export class DepotView {
       carried.traverse((o) => (o.castShadow = true));
       carried.visible = false;
       this.group.add(carried);
-      units[kind] = { parts, owners: [], carried, n: 0 };
+      units[kind] = unitMeshes(parts, carried);
     }
     this.units = units;
     this.allUnits = [...CARGO_KINDS.map((k) => units[k]), ...HEAP_KINDS.map((k) => this.heaps[k])];
@@ -2139,14 +2166,12 @@ export class DepotView {
   }
 
   /** Is there room for one more of these units (making more, up to MAX_UNITS)? */
-  private room(u: { n: number; parts: InstancedMesh[] }): boolean {
+  private room(u: UnitMeshes): boolean {
     if (u.n >= DepotView.MAX_UNITS) return false;
-    for (const part of u.parts) {
-      const cap = part.instanceMatrix.count;
-      if (u.n < cap) continue;
-      const grown = new Float32Array(Math.min(DepotView.MAX_UNITS, cap * 2) * 16);
-      grown.set(part.instanceMatrix.array);
-      part.instanceMatrix = new InstancedBufferAttribute(grown, 16);
+    if ((u.n + 1) * 16 > u.src.length) {
+      const grown = new Float32Array(Math.min(DepotView.MAX_UNITS, Math.max(DepotView.START_UNITS, (u.src.length / 16) * 2)) * 16);
+      grown.set(u.src);
+      u.src = grown;
     }
     return true;
   }
@@ -2159,7 +2184,7 @@ export class DepotView {
     const u = this.units[kind];
     if (!this.room(u)) return;
     u.owners[u.n] = owner;
-    for (const part of u.parts) part.setMatrixAt(u.n, m);
+    m.toArray(u.src, u.n * 16);
     u.n++;
   }
 
@@ -2170,7 +2195,7 @@ export class DepotView {
     car.updateWorldMatrix(true, false);
     _m.makeTranslation(0, y, 0).premultiply(car.matrixWorld);
     u.owners[u.n] = owner;
-    for (const part of u.parts) part.setMatrixAt(u.n, _m);
+    _m.toArray(u.src, u.n * 16);
     u.n++;
   }
 
@@ -2225,11 +2250,13 @@ export class DepotView {
     // Piles, loads and cranes are placed again only when something they follow changed: a train moved (its loads ride
     // on it), a crane is working or just stopped, a unit is in a hand, a pile or a load grew or shrank, or the sites
     // were made again. Idle or paused, nothing is placed (it was every tick: every unit's matrix, every crane).
+    // (A crane caught mid-work by a pause holds still: placed once at this game time, it isn't placed again till the
+    // game runs on. A late map's 61 depots were placed every tick while paused: 1.4 s in 10 s at 4× CPU.)
+    const held = paused && simSeconds === this.placedAtSim;
     const placeAll =
       trainsMoved ||
       drag !== null ||
-      anyMoving ||
-      !this.atRest ||
+      ((anyMoving || !this.atRest) && !held) ||
       this.shape !== this.shapeSeen ||
       this.framesDirty ||
       (this.layout?.revision ?? 0) !== this.revisionSeen ||
@@ -2237,7 +2264,10 @@ export class DepotView {
       (this.boatLoads?.loadsVersion ?? -1) !== this.boatLoadsSeen ||
       this.pilesChanged(drag) ||
       this.wagonsKey(economy, carIds, carCount, drag) !== this.wagonsSeen;
-    if (placeAll) this.placeAll(economy, carIds, carCount, carObject, drag);
+    if (placeAll) {
+      this.placeAll(economy, carIds, carCount, carObject, drag);
+      this.placedAtSim = simSeconds;
+    }
     const changed = this.placedChanged;
     this.placedChanged = false;
 
@@ -2299,6 +2329,8 @@ export class DepotView {
   private capacitySeen = -1;
   /** Were the cranes last placed at rest (none working, nothing in a hand)? Until then, placed every update. */
   private atRest = false;
+  /** The game's time when last placed (`update`: paused there, a crane mid-work isn't placed again). */
+  private placedAtSim = -1;
   /** The game's time (s) at this update, for a crane going home (`STOW_S`). */
   private simNow = 0;
   /** A pile in view, or a load, grew or shrank when last placed (for `update`'s "changed"). */
@@ -2407,24 +2439,9 @@ export class DepotView {
     }
     this.placeFrames();
 
-    for (const u of this.allUnits) for (const part of u.parts) part.count = u.n;
-    // Only the units placed go up to the GPU: each kind's buffer holds `MAX_UNITS` (128 kB), and every frame a train
-    // moves sent every kind's whole buffer, empty or not (one kind of goods or heap, a part each: ~60 buffers, ~7 MB a
-    // frame on a map with all the goods). A kind with none placed, now as before, sends nothing.
-    for (const m of this.cargoMeshes) {
-      const sent = (m.userData.sentCount as number | undefined) ?? -1;
-      if (m.count === 0 && sent === 0) continue;
-      m.userData.sentCount = m.count;
-      const attr = m.instanceMatrix;
-      attr.clearUpdateRanges();
-      if (m.count > 0) {
-        attr.addUpdateRange(0, m.count * 16);
-        attr.needsUpdate = true;
-      }
-      // Units move every frame: let the next raycast recompute the bounds it tests first.
-      m.boundingSphere = null;
-      m.boundingBox = null;
-    }
+    // (Drawn as placed, all of them, until the game culls them for its view: `cullUnits`, on the next frame drawn.)
+    this.unitsPlaced = true;
+    if (!this.cullsUnits) for (const u of this.allUnits) this.drawUnits(u, false);
     this.shapeSeen = this.shape;
     this.revisionSeen = this.layout?.revision ?? 0;
     this.capacitySeen = economy.wagonCapacity;
@@ -2573,8 +2590,90 @@ export class DepotView {
   /** The pile or wagon a picked cargo unit belongs to, or null. */
   cargoAt(object: Object3D, instanceId: number | undefined): CargoSlot | null {
     if (instanceId === undefined) return null;
-    for (const u of this.allUnits) if (u.parts.includes(object as InstancedMesh)) return u.owners[instanceId] ?? null;
+    for (const u of this.allUnits) if (u.parts.includes(object as InstancedMesh)) return u.owners[u.drawn ? u.drawn[instanceId] : instanceId] ?? null;
     return null;
+  }
+
+  /** Units placed since `cullUnits` last drew them. */
+  private unitsPlaced = true;
+  /** The game culls units for its view (`cullUnits`): placing them leaves the drawing to it. */
+  private cullsUnits = false;
+  /** The view's and the shadow camera's matrices `cullUnits` last culled for. */
+  private readonly culledFor = new Float32Array(33);
+
+  /**
+   * Draw only the units whose bounds meet the view, or the sun's shadow camera when its shadow map is drawn this frame
+   * (`shadow`; null when it isn't, and the map drawn before stands: it was drawn from the units its camera saw then).
+   * Call before each frame drawn. Nothing done when nothing's been placed and neither camera moved.
+   */
+  cullUnits(view: Camera, shadow: Camera | null): void {
+    this.cullsUnits = true;
+    _vp.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse);
+    const key = this.culledFor;
+    let same = !this.unitsPlaced && key[32] === (shadow ? 1 : 0);
+    for (let i = 0; i < 16; i++) if (key[i] !== _vp.elements[i]) ((same = false), (key[i] = _vp.elements[i]));
+    _viewFrustum.setFromProjectionMatrix(_vp);
+    if (shadow) {
+      _vp.multiplyMatrices(shadow.projectionMatrix, shadow.matrixWorldInverse);
+      for (let i = 0; i < 16; i++) if (key[16 + i] !== _vp.elements[i]) ((same = false), (key[16 + i] = _vp.elements[i]));
+      _shadowFrustum.setFromProjectionMatrix(_vp);
+    }
+    key[32] = shadow ? 1 : 0;
+    if (same) return;
+    this.unitsPlaced = false;
+    this.cullShadow = !!shadow;
+    for (const u of this.allUnits) this.drawUnits(u, true);
+  }
+  /** Whether `drawUnits` keeps units the shadow camera sees too. */
+  private cullShadow = false;
+  private readonly unitSphere = new Sphere();
+
+  /** Put a kind's units in its instance matrices (all, or `cull`: those in view) and send what changed to the GPU. */
+  private drawUnits(u: UnitMeshes, cull: boolean): void {
+    if (u.parts.length === 0) return;
+    let attr = u.parts[0].instanceMatrix;
+    if (attr.count < u.n) {
+      attr = new InstancedBufferAttribute(new Float32Array(Math.min(DepotView.MAX_UNITS, Math.max(u.n, attr.count * 2)) * 16), 16);
+      for (const p of u.parts) p.instanceMatrix = attr;
+    }
+    const out = attr.array as Float32Array;
+    let k = 0;
+    if (!cull) {
+      out.set(u.src.subarray(0, u.n * 16));
+      k = u.n;
+      u.drawn = null;
+    } else {
+      if (!u.drawn || u.drawn.length < u.n) u.drawn = new Int32Array(Math.max(u.n, DepotView.START_UNITS));
+      const sphere = this.unitSphere;
+      for (let i = 0; i < u.n; i++) {
+        const e = u.src;
+        const o = i * 16;
+        // (Its scale, the longest of its axes: a wagon's load may be stretched.)
+        const sx = e[o] * e[o] + e[o + 1] * e[o + 1] + e[o + 2] * e[o + 2];
+        const sy = e[o + 4] * e[o + 4] + e[o + 5] * e[o + 5] + e[o + 6] * e[o + 6];
+        const sz = e[o + 8] * e[o + 8] + e[o + 9] * e[o + 9] + e[o + 10] * e[o + 10];
+        sphere.center.set(e[o + 12], e[o + 13], e[o + 14]);
+        sphere.radius = u.radius * Math.sqrt(Math.max(sx, sy, sz));
+        if (!_viewFrustum.intersectsSphere(sphere) && !(this.cullShadow && _shadowFrustum.intersectsSphere(sphere))) continue;
+        out.set(e.subarray(o, o + 16), k * 16);
+        u.drawn[k++] = i;
+      }
+    }
+    for (const p of u.parts) {
+      p.count = k;
+      // Units move: let the next raycast recompute the bounds it tests first.
+      p.boundingSphere = null;
+      p.boundingBox = null;
+    }
+    // Only the units drawn go up to the GPU (a kind's buffer has room for up to `MAX_UNITS`); a kind with none drawn,
+    // now as before, sends nothing.
+    if (k === 0 && u.sent === 0) return;
+    u.sent = k;
+    attr.clearUpdateRanges();
+    if (k > 0) {
+      attr.addUpdateRange(0, k * 16);
+      attr.needsUpdate = true;
+    }
   }
 
   /** Is this object part of a depot (building, crane or cargo)? */
