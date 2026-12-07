@@ -2,7 +2,9 @@
  * The sim tick's cost on the bug maps (src/play/bugmaps/*.txt), headless: each map loaded as the game loads its save,
  * run `TICK_SECONDS` game seconds (default 120) of `sim.tick()` + `economy.tick()` at 120 Hz, no invariants. Prints
  * µs a tick per map, and the trains on it. `npm run bench:tick` (a plain Node bundle, as bench/track.bench.ts).
+ * `TICK_FILE=<map file>` adds a copied map from anywhere (the perf maps: `tools/perf/maps/warehouse.txt`).
  */
+import { readFileSync } from "node:fs";
 import { loadBugMap } from "../src/play/bugmap";
 import { SIM_HZ } from "../src/sim";
 import { loadSaveSchemas } from "../src/persist/schemas";
@@ -12,6 +14,7 @@ await Promise.all([loadSaveSchemas(), loadCarver()]);
 
 const ENV: Record<string, string | undefined> = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 const MAPS = import.meta.glob("../src/play/bugmaps/*.txt", { query: "?raw", import: "default", eager: true }) as Record<string, string>;
+if (ENV.TICK_FILE) MAPS[ENV.TICK_FILE] = readFileSync(ENV.TICK_FILE, "utf8");
 const seconds = Number(ENV.TICK_SECONDS ?? 120);
 const only = ENV.TICK_MAP;
 const rows: Record<string, unknown>[] = [];
