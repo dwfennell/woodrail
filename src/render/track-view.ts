@@ -77,6 +77,11 @@ const carving = {
   awaitingCarver: false,
   /** Shown as stand-ins, or waited for (`whenBuilt`): keys as in the geometry cache. */
   wanted: new Map<string, (() => void)[]>(),
+  /**
+   * Join pieces carved in workers too (`whenBuilt`: those a loading map has, and tray pictures'), and kept with the
+   * rest for the next visit. Other joins are carved here when first used.
+   */
+  joins: new Set<PieceTypeId>(),
   /** Kinds of piece moved up the queue (with their other heights). */
   hurried: new Set<PieceTypeId>(),
   /** Carved in workers this visit (with those loaded from the last), kept for the next. */
@@ -101,8 +106,14 @@ export function onPiecesBuilt(f: () => void): () => void {
 
 /** The arch heights every piece of this kind has from the start (a bridge's one level; none for a ramp). */
 const baseLevels = (type: PieceTypeId) => (isBridge(type) ? 1 : 0);
-/** Kinds carved in the background (join pieces, dozens of sizes, are cheap enough to make when first used). */
+/**
+ * Kinds carved in the background from loading on (join pieces, dozens of sizes, aren't queued: only those wanted,
+ * `carving.joins`). A player's late map had 15 kinds of join, carved on the main thread at every load: 14 s of a
+ * 68 s reload at 4× CPU.
+ */
 const carvedInBackground = (type: PieceTypeId) => !isJoin(type) && !modelRails(type);
+/** Carved by a worker when wanted (a stand-in meanwhile), not here. */
+const carvedByWorker = (type: PieceTypeId) => carvedInBackground(type) || carving.joins.has(type);
 
 /**
  * A kit whose model draws its own rails (a turntable's deck, `KitDef.rails`): its track is only picked, never drawn, so
@@ -311,7 +322,7 @@ function carvedGeometry(type: PieceTypeId, flipped: boolean, levels = 0, floors:
   const key = `${type}:${plain ? "n" : "f"}:${levels}${floorsKey(floors)}${swappedEnds ? "~" + swappedEnds : ""}${openKey(openEnds)}`;
   let g = geometryCache.get(key);
   if (!g && modelRails(type)) geometryCache.set(key, (g = buildPieceStandIn(def)));
-  if (!g && carving.started && !carving.broken && carvedInBackground(type)) {
+  if (!g && carving.started && !carving.broken && carvedByWorker(type)) {
     // Not carved yet: next in line, and a stand-in meanwhile. (A mirrored piece is made here once the plain one's in.)
     const job = jobFor(type, flipped, levels, floors, swappedEnds, openEnds);
     if (!geometryCache.has(resultKey(job))) {
@@ -2084,8 +2095,10 @@ export class TrackView {
   static whenBuilt(type: PieceTypeId): Promise<void> {
     const job = { type, levels: baseLevels(type) };
     if (geometryCache.has(resultKey(job)) || !carving.started) return Promise.resolve();
+    // A join piece wanted (a loading map's, a tray picture's): carved in a worker and kept, as the rest are.
+    if (isJoin(type) && !modelRails(type) && !carving.broken) carving.joins.add(type);
     // Carved here when wanted: once the carver's in (`carver.ts`).
-    if (carving.broken || !carvedInBackground(type)) return modelRails(type) ? Promise.resolve() : loadCarver();
+    if (carving.broken || !carvedByWorker(type)) return modelRails(type) ? Promise.resolve() : loadCarver();
     return new Promise((resolve) => hurry(job, resolve));
   }
 
