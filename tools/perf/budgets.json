@@ -387,51 +387,51 @@
     },
     "warehouse.paused.framesDrawn": {
       "kind": "frames",
-      "max": 0
+      "max": 2
     },
     "warehouse.paused.mainThreadPct": {
       "kind": "time",
-      "max": 0
+      "max": 11
     },
     "warehouse.idle.mainThreadPct": {
       "kind": "time",
-      "max": 0
+      "max": 160
     },
     "warehouse.fast.mainThreadPct": {
       "kind": "time",
-      "max": 0
+      "max": 149
     },
     "warehouse.fast.simMs": {
       "kind": "time",
-      "max": 0
+      "max": 45
     },
     "warehouse.frame.drawCalls": {
       "kind": "count",
-      "max": 0
+      "max": 447
     },
     "warehouse.frame.triangles": {
       "kind": "count",
-      "max": 0
+      "max": 2280000
     },
     "warehouse.frame.programs": {
       "kind": "count",
-      "max": 0
+      "max": 70
     },
     "warehouse.heapMB": {
       "kind": "count",
-      "max": 0
+      "max": 85
     },
     "warehouse.load.cold.readyMs": {
       "kind": "time",
-      "max": 0
+      "max": 50600
     },
     "warehouse.ops.autosave.avg": {
       "kind": "time",
-      "max": 0
+      "max": 19
     },
     "warehouse.ops.trayDrag.pointermove.p95": {
       "kind": "time",
-      "max": 0
+      "max": 43
     }
   }
 }
