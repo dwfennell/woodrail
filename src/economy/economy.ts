@@ -653,6 +653,33 @@ const HELD_RED_NEAR = 80;
 export const LINE_END_STOP = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).LINE_END_STOP !== "0";
 
 /**
+ * `needsService(d, car)` asked again within one `depotCap` (by `depotUnder` once a bogie and once a depot, then by
+ * `depotCap` itself: a train over a yard asked it four times a car a tick) is kept for that call, and forgotten as the
+ * call changes anything (a visit ended, the crane let go). So is `picksUpAt` (a stop's pick-up rule and the room ahead,
+ * the same for each car of the train, asked once a car). And which engines are each line's (`lineEngines`), by the changes
+ * to `lineIdOf` and `routes`. `on` off: asked afresh each time (for comparisons). `verify`:
+ * each kept answer is asked afresh too, and a difference throws (src/economy/sections-memo.test.ts).
+ */
+export const ECONOMY_MEMO = { on: true, verify: false, hits: { service: 0, picks: 0, lines: 0 } };
+
+/** A Map that counts its changes (`changes`: bumped by every set, delete and clear), for what's kept by its contents. */
+class CountedMap<K, V> extends Map<K, V> {
+  changes = 0;
+  override set(key: K, value: V): this {
+    this.changes++;
+    return super.set(key, value);
+  }
+  override delete(key: K): boolean {
+    this.changes++;
+    return super.delete(key);
+  }
+  override clear(): void {
+    this.changes++;
+    super.clear();
+  }
+}
+
+/**
  * Depots, their piles and the cargo riding on wagons. Pure and deterministic: everything advances in whole sim
  * ticks from `tick()`, called once after every `Sim.tick()`.
  */
@@ -663,7 +690,7 @@ export class Economy {
   /** Coach car id → the people riding it. */
   private readonly riders = new Map<number, Riders>();
   /** Engine car id → its train's route (see `Route`). Trains with none are served at any depot they pass. */
-  private readonly routes = new Map<number, Route>();
+  private readonly routes = new CountedMap<number, Route>();
   /** Lines by id (see `Line`), and the line each engine runs. */
   readonly lines = new Map<number, Line>();
   /** The player's boats, by id (Game mode's River barges: src/game/boats.ts). */
@@ -679,7 +706,8 @@ export class Economy {
   ferriesBuilt = 0;
   /** Loads cargo ships have taken from harbours (the goal "Send a ship abroad"). */
   shipLoads = 0;
-  readonly lineIdOf = new Map<number, number>();
+  /** Engine car id → its line's id (counted: `lineEngines`'s index is kept by its `changes`). */
+  readonly lineIdOf: Map<number, number> = new CountedMap<number, number>();
   /** Town id → plank bundles delivered there (by train or by hand). */
   readonly delivered = new Map<number, number>();
   /** Town id → everything delivered there, by kind (planks are counted in `delivered` too). */
@@ -803,15 +831,7 @@ export class Economy {
         const id = this.lineIdOf.get(engine);
         return id !== undefined && this.lines.has(id) && this.routes.has(engine) ? id : -1;
       },
-      live: (lineId) => {
-        const live: number[] = [];
-        for (const [engine, id] of this.lineIdOf) {
-          if (id !== lineId || !this.routes.has(engine)) continue;
-          const found = this.sim.findCar(engine);
-          if (found && !found.train.derailed) live.push(engine);
-        }
-        return live;
-      },
+      live: (lineId) => this.lineEngines(lineId),
       target: (engine) => this.headingFor(engine),
       lap: (engine) => this.lapOf(engine),
       stopPieces: (lineId) => {
@@ -2334,6 +2354,91 @@ export class Economy {
     return !made;
   }
 
+  /** `needsService`, kept from a `depotUnder` call through the `depotCap` that made it (`ECONOMY_MEMO`). */
+  private serviceNeeded(d: DepotState, carId: number): boolean {
+    if (!ECONOMY_MEMO.on || !this.serviceScope) return this.needsService(d, carId);
+    let m = this.serviceNeeds.get(d.id);
+    if (!m) this.serviceNeeds.set(d.id, (m = new Map()));
+    if (m.size === 0) this.serviceNeedsIn.push(m);
+    const hit = m.get(carId);
+    if (hit !== undefined) {
+      if (ECONOMY_MEMO.verify) {
+        ECONOMY_MEMO.hits.service++;
+        if (this.needsService(d, carId) !== hit) throw new Error(`ECONOMY_MEMO: needsService(${d.id}, ${carId}) kept ${hit}, fresh ${!hit}`);
+      }
+      return hit;
+    }
+    const v = this.needsService(d, carId);
+    m.set(carId, v);
+    this.serviceNeedsUsed = true;
+    return v;
+  }
+
+  /** Forget what `serviceNeeded` and `picksUpAt` kept (the end of a `depotCap` call, or anything in it changed). */
+  private forgetServiceNeeds(): void {
+    if (!this.serviceNeedsUsed) return;
+    this.serviceNeedsUsed = false;
+    for (const m of this.serviceNeedsIn) m.clear();
+    this.serviceNeedsIn.length = 0;
+    this.picksKept.clear();
+    this.picksRoute = null;
+  }
+  /**
+   * The train whose `depotCap` (or `depotUnder`) is being worked out, while it is: `serviceNeeded` and `picksUpAt`
+   * keep their answers for it till the call ends or changes anything.
+   */
+  private serviceScope: Train | null = null;
+  /** `picksUpAt` for the scope's train, by depot id × 64 + the good's index, for one route (`picksRoute`). */
+  private readonly picksKept = new Map<number, boolean>();
+  /** The route `picksKept` is for (another one asked: forgotten). */
+  private picksRoute: Route | null = null;
+  /** By depot id, by car id: `serviceNeeded`'s answers this `depotCap` call. */
+  private readonly serviceNeeds = new Map<number, Map<number, boolean>>();
+  /** Those of `serviceNeeds` with anything in them. */
+  private readonly serviceNeedsIn: Map<number, boolean>[] = [];
+  private serviceNeedsUsed = false;
+
+  /**
+   * A line's engines on the track, not derailed, routed, in the order `lineIdOf` has them (Sections' `live`). Which
+   * engines are the line's is kept by `lineIdOf`'s and `routes`' changes (`ECONOMY_MEMO`), not gone through every engine
+   * on every line for each ask (Sections asks for each line of a network, for each line of it, every tick).
+   */
+  private lineEngines(lineId: number): number[] {
+    const live: number[] = [];
+    if (!ECONOMY_MEMO.on) {
+      for (const [engine, id] of this.lineIdOf) {
+        if (id !== lineId || !this.routes.has(engine)) continue;
+        const found = this.sim.findCar(engine);
+        if (found && !found.train.derailed) live.push(engine);
+      }
+      return live;
+    }
+    const lines = this.lineIdOf as CountedMap<number, number>;
+    if (this.linesKept.lines !== lines.changes || this.linesKept.routes !== this.routes.changes) {
+      this.linesKept.lines = lines.changes;
+      this.linesKept.routes = this.routes.changes;
+      this.linesKept.of.clear();
+      for (const [engine, id] of lines) {
+        if (!this.routes.has(engine)) continue;
+        let on = this.linesKept.of.get(id);
+        if (!on) this.linesKept.of.set(id, (on = []));
+        on.push(engine);
+      }
+    } else if (ECONOMY_MEMO.verify) ECONOMY_MEMO.hits.lines++;
+    for (const engine of this.linesKept.of.get(lineId) ?? []) {
+      const found = this.sim.findCar(engine);
+      if (found && !found.train.derailed) live.push(engine);
+    }
+    if (ECONOMY_MEMO.verify) {
+      const fresh: number[] = [];
+      for (const [engine, id] of this.lineIdOf) if (id === lineId && this.routes.has(engine) && this.sim.findCar(engine) && !this.sim.findCar(engine)!.train.derailed) fresh.push(engine);
+      if (fresh.join() !== live.join()) throw new Error(`ECONOMY_MEMO: line ${lineId}'s engines kept ${live}, fresh ${fresh}`);
+    }
+    return live;
+  }
+  /** `lineEngines`'s index: each line's routed engines, as of `lineIdOf`'s and `routes`' changes. */
+  private readonly linesKept = { lines: -1, routes: -1, of: new Map<number, number[]>() };
+
   /** Would the crane do anything for this car at this depot? */
   needsService(d: DepotState, carId: number): boolean {
     const found = this.sim.findCar(carId);
@@ -2625,7 +2730,26 @@ export class Economy {
    * for, as it says (`picksAt`); an unrouted one anywhere but a warehouse.
    */
   private picksUpAt(d: DepotState, route: Route | null, kind: CargoKind, train: Train | null = null): boolean {
-    return route ? this.picksAt(route, d, kind, train) : !RECIPES[d.role].routedOnly;
+    if (!route) return !RECIPES[d.role].routedOnly;
+    // (Asked once a car, the same for every car of the train: kept for the `depotCap` call, `ECONOMY_MEMO`.)
+    if (!ECONOMY_MEMO.on || !train || train !== this.serviceScope) return this.picksAt(route, d, kind, train);
+    if (route !== this.picksRoute) {
+      this.picksKept.clear();
+      this.picksRoute = route;
+    }
+    const key = d.id * 64 + CARGO[kind].index;
+    const hit = this.picksKept.get(key);
+    if (hit !== undefined) {
+      if (ECONOMY_MEMO.verify) {
+        ECONOMY_MEMO.hits.picks++;
+        if (this.picksAt(route, d, kind, train) !== hit) throw new Error(`ECONOMY_MEMO: picksAt(${d.id}, ${kind}) kept ${hit}, fresh ${!hit}`);
+      }
+      return hit;
+    }
+    const v = this.picksAt(route, d, kind, train);
+    this.picksKept.set(key, v);
+    this.serviceNeedsUsed = true;
+    return v;
   }
 
   /**
@@ -3313,13 +3437,23 @@ export class Economy {
    * first where any of its wagons has work (it's coming up to the crane), else the first.
    */
   private depotUnder(train: Train): DepotState | undefined {
+    // (Asked by itself, not from `depotCap`: what it keeps is for this call alone.)
+    if (this.serviceScope !== train) {
+      this.serviceScope = train;
+      try {
+        return this.depotUnder(train);
+      } finally {
+        this.serviceScope = null;
+        this.forgetServiceNeeds();
+      }
+    }
     const s = this.services.get(train.id);
     let first: DepotState | undefined;
     let here: DepotState | undefined;
     let work: DepotState | undefined;
     /** The depot last asked whether any wagon has work there (bogies on one depot come together: asked once). */
     let asked: DepotState | undefined;
-    const undone = (d: DepotState, carId: number) => !(s && s.depot === d && s.done.has(carId)) && this.needsService(d, carId);
+    const undone = (d: DepotState, carId: number) => !(s && s.depot === d && s.done.has(carId)) && this.serviceNeeded(d, carId);
     for (let k = 0; k < train.bogies.length; k++) {
       const d = this.byPiece.get(train.bogies[k].pieceId);
       if (!d || !d.auto) continue;
@@ -3500,6 +3634,17 @@ export class Economy {
    * again this visit. (Spec: docs/superpowers/specs/2026-11-16-load-in-place.md.)
    */
   private depotCap(train: Train): number {
+    // (What `serviceNeeded` and `picksUpAt` keep is for this call: `ECONOMY_MEMO`.)
+    this.serviceScope = train;
+    try {
+      return this.depotCapIn(train);
+    } finally {
+      this.serviceScope = null;
+      this.forgetServiceNeeds();
+    }
+  }
+
+  private depotCapIn(train: Train): number {
     const d = this.depotUnder(train);
     const s = this.service(train.id);
     if (!d) {
@@ -3508,6 +3653,7 @@ export class Economy {
     }
     if (s.depot !== d) {
       this.endVisit(s);
+      this.forgetServiceNeeds();
       s.depotId = d.id;
       s.depot = d;
       s.phase = CRAWLING;
@@ -3529,13 +3675,14 @@ export class Economy {
         s.phase = CRAWLING;
         s.waitUp = false;
         this.letCraneGo(s);
+        this.forgetServiceNeeds();
       } else return this.pullUpCap(train, d);
     }
     // Nothing for the crane in this train (this visit): it won't stop, so it needn't slow (nor is it being worked:
     // `servingDepot`).
     // (A routed train's stop where it would neither drop nor pick up anything is run through: "skip if nothing to do",
     // decided afresh each tick as it comes up to the stop, so a pile that fills meanwhile is seen.)
-    if (!train.cars.some((car) => !s.done.has(car.id) && this.needsService(d, car.id))) {
+    if (!train.cars.some((car) => !s.done.has(car.id) && this.serviceNeeded(d, car.id))) {
       // But a routed train's "Wait here till full" stop never is: it pulls up (goods may yet come), while a wagon could
       // take some. (Pulled up, with none coming (the depot idle), it goes on.)
       // (Nor is a stop its line ends at on through track (`turnAtLineEnds`, `LINE_END_STOP`): it pulls up to turn there,

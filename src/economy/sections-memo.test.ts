@@ -4,12 +4,18 @@ import { HarnessRun, type Scenario } from "../routing/harness";
 import { fuzz, ringFuzz } from "../routing/scenarios";
 import { loadBugMap, replayBugMap } from "../play/bugmap";
 import { SECTIONS_MEMO } from "./sections";
+import { ECONOMY_MEMO } from "./economy";
+import { SIM_MEMO } from "../sim/sim";
+import WAREHOUSE from "../../tools/perf/maps/warehouse.txt?raw";
 
 /**
  * Sections keeps what `line` works out of the track and the trains' places (`SECTIONS_MEMO`: a running train's zone,
- * the regions a line's network runs through, whether its trains go round one way) by what it's worked out from, not
- * afresh per line per tick. This holds it to the fresh answer: fuzzed runs (src/routing/scenarios.ts `fuzz`, with and
- * without signals, and `ringFuzz`) and the reference maps (the jams bar's, src/play/bugmaps/reference), each run twice:
+ * the regions a line's network runs through, whether its trains go round one way, a line's loops and trains within a
+ * `line` call) by what it's worked out from, not afresh per line per tick; the economy keeps a car's crane work and a
+ * stop's pick-up rule within one `depotCap` call and each line's engines by its lines' changes (`ECONOMY_MEMO`); the
+ * sim where it last found each car (`SIM_MEMO`). This holds them to the fresh answer: fuzzed runs
+ * (src/routing/scenarios.ts `fuzz`, with and without signals, and `ringFuzz`) and the reference maps (the jams bar's,
+ * src/play/bugmaps/reference, and the perf harness's late map, tools/perf/maps/warehouse.txt), each run twice:
  *
  * - kept, with `verify` on: every kept answer is worked out afresh too, and a difference throws;
  * - with nothing kept (`on` off): the trains' every place and speed, every tick, the same as kept (a hash).
@@ -21,16 +27,32 @@ const ENV: Record<string, string | undefined> = (globalThis as { process?: { env
 const SEEDS = Number(ENV.MEMO_FUZZ ?? 4);
 const SECONDS = Number(ENV.MEMO_SECONDS ?? 120);
 const MAP_SECONDS = Number(ENV.MEMO_MAP_SECONDS ?? 90);
+/** The late map's 18 trains over its yards use every kept answer within seconds; 90 s of it, verified, took ~100 s. */
+const SECONDS_OF: Record<string, number> = { "warehouse.txt": Number(ENV.MEMO_WAREHOUSE_SECONDS ?? 30) };
 
 const REFERENCE = Object.fromEntries(
   Object.entries(import.meta.glob("../play/bugmaps/reference/*.txt", { query: "?raw", import: "default", eager: true }) as Record<string, string>).map(([k, v]) => [k.split("/").pop()!, v]),
 );
-/** Reference maps where every kept answer is used: own-12-big (lines sharing track, trains of other lines running among them), wren (laps). */
-const MAPS = (ENV.MEMO_MAPS ?? "own-12-big.txt,wren.txt").split(",").filter((m) => REFERENCE[m]);
+REFERENCE["warehouse.txt"] = WAREHOUSE;
+/**
+ * Maps where every kept answer is used: own-12-big (lines sharing track, trains of other lines running among them),
+ * wren (laps), warehouse (46 lines, 18 trains, 61 yards: trains over yards every tick).
+ */
+const MAPS = (ENV.MEMO_MAPS ?? "own-12-big.txt,wren.txt,warehouse.txt").split(",").filter((m) => REFERENCE[m]);
+
+/** Everything kept (and verified), or nothing. */
+function keep(on: boolean): void {
+  for (const memo of [SECTIONS_MEMO, ECONOMY_MEMO, SIM_MEMO]) {
+    memo.on = on;
+    memo.verify = on;
+  }
+}
 
 afterEach(() => {
-  SECTIONS_MEMO.on = true;
-  SECTIONS_MEMO.verify = false;
+  for (const memo of [SECTIONS_MEMO, ECONOMY_MEMO, SIM_MEMO]) {
+    memo.on = true;
+    memo.verify = false;
+  }
 });
 
 /** FNV-1a over a string, onto `h`. */
@@ -43,19 +65,17 @@ function fnv(s: string, h: number): number {
 }
 
 function harness(sc: Scenario, on: boolean): { trajectory: string; arrivals: number[] } {
-  SECTIONS_MEMO.on = on;
-  SECTIONS_MEMO.verify = on;
+  keep(on);
   const r = new HarnessRun(new Layout(), sc).run(SECONDS);
   return { trajectory: r.trajectory, arrivals: r.arrivals };
 }
 
 async function map(name: string, on: boolean): Promise<{ hash: number; stops: number }> {
-  SECTIONS_MEMO.on = on;
-  SECTIONS_MEMO.verify = on;
+  keep(on);
   const { world } = await loadBugMap(REFERENCE[name]);
   let hash = 0x811c9dc5;
   const r = replayBugMap(world, {
-    seconds: MAP_SECONDS,
+    seconds: SECONDS_OF[name] ?? MAP_SECONDS,
     stopAtFirst: false,
     onTick: (w) => {
       let s = "";
@@ -69,7 +89,7 @@ async function map(name: string, on: boolean): Promise<{ hash: number; stops: nu
   return { hash, stops: [...r.arrivals.values()].reduce((a, b) => a + b, 0) };
 }
 
-describe("sections' kept answers are the fresh ones (SECTIONS_MEMO)", () => {
+describe("the sim tick's kept answers are the fresh ones (SECTIONS_MEMO, ECONOMY_MEMO, SIM_MEMO)", () => {
   // (Small maps: their lines mostly one network with every train in it, nothing kept is used much. The runs are the
   // same all the same; the reference maps below are where the kept answers are used.)
   it("on the fuzz (with and without signals, and hand-run trains round a ring): the same runs as with nothing kept", () => {
@@ -82,6 +102,8 @@ describe("sections' kept answers are the fresh ones (SECTIONS_MEMO)", () => {
   it("on the reference maps: verified at every use, and the same runs as with nothing kept", async () => {
     expect(MAPS.length).toBeGreaterThan(0);
     const hits0 = { ...SECTIONS_MEMO.hits };
+    const economy0 = { ...ECONOMY_MEMO.hits };
+    const sim0 = { ...SIM_MEMO.hits };
     for (const m of MAPS) {
       const kept = await map(m, true);
       const fresh = await map(m, false);
@@ -89,10 +111,17 @@ describe("sections' kept answers are the fresh ones (SECTIONS_MEMO)", () => {
       expect(kept.stops, `${m}: trains ran`).toBeGreaterThan(0);
     }
     console.log("sections memo hits", Object.fromEntries(Object.entries(SECTIONS_MEMO.hits).map(([k, v]) => [k, v - hits0[k as keyof typeof hits0]])));
+    console.log("economy memo hits", Object.fromEntries(Object.entries(ECONOMY_MEMO.hits).map(([k, v]) => [k, v - economy0[k as keyof typeof economy0]])), "sim", SIM_MEMO.hits.car - sim0.car);
     expect(SECTIONS_MEMO.hits.zone - hits0.zone).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.regions - hits0.regions).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.oneWay - hits0.oneWay).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.lap - hits0.lap).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.circuit - hits0.circuit).toBeGreaterThan(0);
+    expect(SECTIONS_MEMO.hits.loops - hits0.loops).toBeGreaterThan(0);
+    expect(SECTIONS_MEMO.hits.live - hits0.live).toBeGreaterThan(0);
+    expect(ECONOMY_MEMO.hits.service - economy0.service).toBeGreaterThan(0);
+    expect(ECONOMY_MEMO.hits.picks - economy0.picks).toBeGreaterThan(0);
+    expect(ECONOMY_MEMO.hits.lines - economy0.lines).toBeGreaterThan(0);
+    expect(SIM_MEMO.hits.car - sim0.car).toBeGreaterThan(0);
   }, 600_000);
 });

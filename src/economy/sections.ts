@@ -64,7 +64,7 @@ export const DISP_SECTIONS = { on: ((globalThis as { process?: { env: Record<str
  * worked out afresh per line per tick. `on` off: every one worked out afresh (for comparisons). `verify`: each kept one
  * is worked out afresh too, and a difference throws (src/economy/sections-memo.test.ts).
  */
-export const SECTIONS_MEMO = { on: true, verify: false, hits: { zone: 0, regions: 0, oneWay: 0, lap: 0, circuit: 0 } };
+export const SECTIONS_MEMO = { on: true, verify: false, hits: { zone: 0, regions: 0, oneWay: 0, lap: 0, circuit: 0, loops: 0, live: 0 } };
 
 export const STAND_SHORT = 6;
 /** A loop road must be this much (mm) longer than a train for the train to stand on it, clear of both switches. */
@@ -4066,10 +4066,15 @@ export class Sections {
     // (A line of one train with only signals' waiting points on its ways, sharing a network with a line managed here: it
     // takes its turns with theirs (`turns`). Else it was a train not on their line, never asked to wait, and one of
     // theirs whose way it kept crossing waited for good: 2026-11-06, a mill's hopper shuttle and a towns line.)
-    const turns = (l: number) => !!net && this.host.live(l).length === 1 && net.lines.some((x) => x !== l && this.loopsOn(x, topo) >= 0);
-    const loops = engines.length >= 2 || net || (this.shared && engines.length === 1 && this.sim.trainCount > 1) ? this.loopsOn(lineId, topo, turns(lineId)) : -1;
+    // (Each line's trains and loops looked up once in this call, not again for every peer's `turns`: `keptLoops`.)
+    this.keptLive.clear();
+    this.keptLoops.clear();
+    const turns = (l: number) => !!net && this.liveNow(l).length === 1 && net.lines.some((x) => x !== l && this.loopsNow(x, topo) >= 0);
+    const loops = engines.length >= 2 || net || (this.shared && engines.length === 1 && this.sim.trainCount > 1) ? this.loopsNow(lineId, topo, turns(lineId)) : -1;
     const peers: number[] = [];
-    if (net && loops >= 0) for (const l of net.lines) if (l !== lineId && this.loopsOn(l, topo, turns(l)) >= 0) peers.push(...this.host.live(l));
+    if (net && loops >= 0) for (const l of net.lines) if (l !== lineId && this.loopsNow(l, topo, turns(l)) >= 0) peers.push(...this.liveNow(l));
+    this.keptLive.clear();
+    this.keptLoops.clear();
     // (Trains on no line with their levers on, on the network's slots and sections: they work its single track too.)
     // (And those about to come onto them, short of the points: `comesInto`.)
     const loose: number[] = [];
@@ -4943,6 +4948,46 @@ export class Sections {
   private pinnedLoopOn(engine: number): boolean {
     return this.loopCount.get(this.host.lineOf(engine))?.pinnedLoop ?? false;
   }
+
+  /**
+   * `loopsOn` within one `line` call: looked up (its stops asked for and compared) once, then each ask only sets which
+   * count it last gave (`passingLoops` reads that), as `loopsOn` does. Nothing it's worked out from changes within the
+   * call. (`SECTIONS_MEMO`; `verify`: asked afresh too.)
+   */
+  private loopsNow(lineId: number, topo: Topology, shared = false): number {
+    if (!SECTIONS_MEMO.on) return this.loopsOn(lineId, topo, shared);
+    const hit = this.keptLoops.get(lineId);
+    if (hit && hit.topo === topo) {
+      hit.n = shared ? hit.withSignals : hit.plain;
+      if (SECTIONS_MEMO.verify) {
+        SECTIONS_MEMO.hits.loops++;
+        const fresh = this.loopsOn(lineId, topo, shared);
+        if (fresh !== hit.n || this.loopCount.get(lineId) !== hit) throw new Error(`SECTIONS_MEMO: loopsOn(${lineId}) kept ${hit.n}, fresh ${fresh}`);
+      }
+      return hit.n;
+    }
+    const n = this.loopsOn(lineId, topo, shared);
+    this.keptLoops.set(lineId, this.loopCount.get(lineId)!);
+    return n;
+  }
+  private readonly keptLoops = new Map<number, { topo: Topology; n: number; plain: number; withSignals: number }>();
+
+  /** The host's `live` within one `line` call: asked once a line (it goes over every routed engine). */
+  private liveNow(lineId: number): readonly number[] {
+    if (!SECTIONS_MEMO.on) return this.host.live(lineId);
+    const hit = this.keptLive.get(lineId);
+    if (hit) {
+      if (SECTIONS_MEMO.verify) {
+        SECTIONS_MEMO.hits.live++;
+        if (!sameNumbers(hit, this.host.live(lineId))) throw new Error(`SECTIONS_MEMO: live(${lineId}) kept ${hit}`);
+      }
+      return hit;
+    }
+    const live = this.host.live(lineId);
+    this.keptLive.set(lineId, live);
+    return live;
+  }
+  private readonly keptLive = new Map<number, readonly number[]>();
 
   /**
    * Passing loops on a line's ways between its stops (−1: none of its ways touch a slot: it's left alone). `shared`:

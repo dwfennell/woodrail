@@ -18,6 +18,13 @@ import { cleanEngineName, pickEngineName } from "./engine-names";
 import { ACCELERATION, brakeTo, ENGINE_SPEED, stopDistance } from "./brakes";
 import { driveOf, hasEngine, trainLength } from "./train-cars";
 
+/**
+ * `findCar` remembers where it last found each car and looks there first (`on` off: it searches every train, for
+ * comparisons). `verify`: each remembered answer is searched for too, and a difference throws
+ * (src/economy/sections-memo.test.ts).
+ */
+export const SIM_MEMO = { on: true, verify: false, hits: { car: 0 } };
+
 export const SIM_HZ = 120;
 export const SIM_DT = 1 / SIM_HZ;
 /** How long (ticks) a call-on past a signal is remembered for the invariants (`Sim.calledOn`). */
@@ -410,12 +417,38 @@ export class Sim {
   }
 
   findCar(carId: number): { train: Train; index: number } | undefined {
+    // (Where it was last found, if it's still there: that train still on the track, the car still at that place in it.
+    // A car is in one train, so that's the train a search would find. Asked hundreds of times a tick by the economy
+    // (a car's goods, its line's trains), the search went over every car on the map. `SIM_MEMO`.)
+    const kept = SIM_MEMO.on ? this.carAt.get(carId) : undefined;
+    if (kept && kept.train.cars[kept.index]?.id === carId && this.byId.get(kept.train.id) === kept.train) {
+      if (SIM_MEMO.verify) {
+        SIM_MEMO.hits.car++;
+        const fresh = this.searchCar(carId);
+        if (fresh?.train !== kept.train || fresh.index !== kept.index) throw new Error(`SIM_MEMO: car ${carId} kept in train ${kept.train.id} at ${kept.index}, found ${fresh ? `in ${fresh.train.id} at ${fresh.index}` : "nowhere"}`);
+      }
+      return { train: kept.train, index: kept.index };
+    }
+    const found = this.searchCar(carId);
+    if (!SIM_MEMO.on) return found;
+    // (A car gone from the track is forgotten: what's kept holds no train taken off.)
+    if (!found) this.carAt.delete(carId);
+    else if (kept) {
+      kept.train = found.train;
+      kept.index = found.index;
+    } else this.carAt.set(carId, { train: found.train, index: found.index });
+    return found;
+  }
+
+  private searchCar(carId: number): { train: Train; index: number } | undefined {
     for (const train of this.byId.values()) {
       const index = train.cars.findIndex((c) => c.id === carId);
       if (index !== -1) return { train, index };
     }
     return undefined;
   }
+  /** Where each car was last found (`findCar`): checked before it's used, never trusted. */
+  private readonly carAt = new Map<number, { train: Train; index: number }>();
 
   drainEvents(): SimEvent[] {
     const e = this.events;
