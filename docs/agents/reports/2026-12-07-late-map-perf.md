@@ -63,4 +63,53 @@ and invariants behind it (`docs/agents/routing-cases.md`): a branch of its own. 
 do, but the pegs are placed in part (`placePegs(ids)`), so it needs its own care. Trees far off (789k at 9 m): their
 low-detail shapes use other materials (a look change), so a far version needs its own shapes.
 
-Numbers before and after: see *After* below.
+### The sim tick, headless (`TICK_FILE=tools/perf/maps/warehouse.txt npm run bench:tick`)
+
+**1,774 µs a tick** on this map (18 trains), against 15–170 µs on the bug maps and 707 µs on the biggest of them
+(`dandelion-red-signal`, 9 trains): it grows faster than the trains. At 120 ticks a second that's ~21% of a core of
+this machine at 1× and ~64% at 3×, unthrottled; on a phone a few times that. (The harness's 4× page shows less of it
+only because SwiftShader's 1 s frames hold the game's clock back.) Where (`node --cpu-prof`, 30 s of game time):
+`Sections.line` 3.8 s of the 7.4 s (52%): its own 1.1 s, of which most is the loop over the foreign trains calling
+`zoneOf` (1.1 s more), for every managed line, every tick, though lines sharing a network share its topology; and the
+network's regions gathered again per line. Lead for the routing branch: `zoneOf(t, topo)` is a function of the train's
+bogies' pieces, its front cursor and drive sign, the topology and the layout, so a cache keyed on those (and the
+layout's revision and switches) gives the same zones; a turntable deck's turning (`Layout.setDeckTurning`) bumps no
+version yet, so it needs one first.
+
+## After (`claude/late-map-perf` against main, the same machine, an hour apart)
+
+`run.mjs --maps warehouse,fresh --profile`, unminified builds of main (`cf26322`) and the branch, 4× CPU, DPR 2.
+
+| warehouse | main | branch | |
+|---|---|---|---|
+| a full frame (shadow pass in): triangles | 2,812k | **2,199k** | −22% |
+| a full frame: draw calls | 504 | **427** | −15% |
+| playing (idle stretch): triangles a frame | 2,848k | **2,232k** | −22% |
+| panning: triangles a frame (p50) | 2,832k | **2,152k** | −24% |
+| panning: draw calls (p50) | 515 | **413** | −20% |
+| paused: main thread | 36.2% | **19.6%** | script 28.6 → 13.5% |
+| load, first visit: ready | 56.1 s | **41.5 s** | −26% |
+| load, reload: ready | 60.9 s | **50.8 s** | −17%; `Game` 23.4 → 10.5 s, no carving left in it |
+| the frame's own JS (idle p50, pan p50) | 156, 169 ms | 175, 174 ms | noise: the sim's share moved (1.7 → 2.1 s in the idle stretch); `cullUnits` 39 ms in the whole pan (0.3 ms a frame) |
+| tray drag pointer move p95 | 1.1 ms | 0.6 ms | |
+
+The fresh map (no yards, no joins): the same triangles and draw calls (1,160k, 297), ready 23.3 → 21.8 s (noise).
+
+Pictures (`node tools/shots/geometry-diff.mjs --before <main> --after <branch> --map warehouse`: paused from the start,
+trains hidden, 390×844 at DPR 2), in this folder as `2026-12-07-late-map-perf-<view>-{before,after}.webp`, and
+`2026-12-07-late-map-perf-geometry-diff.json`:
+
+| view | triangles, main → branch | pixels differing by > 24 of 255 | > 8 |
+|---|---|---|---|
+| town close (0.45 m) | 2,434k → 1,796k | 0% | 0% |
+| town normal (1.2 m) | 2,855k → 2,157k | 0% | 0.16% |
+| town low | 3,182k → 2,706k | 0% | 0% |
+| industry close | 1,906k → 1,258k | 0% | 0% |
+| industry normal | 2,120k → 1,476k | 0% | 0.10% |
+| wide (3.5 m) | 4,036k → 3,779k | 0.10% | 0.31% |
+| far (9 m) | 5,891k → 5,890k | 0.06% | 0.09% |
+
+What differs, looked at: in *wide*, a wagon load stood further along its track (the trains are hidden, their loads
+aren't, and where a train stands after a load varies) and a river barge moved; elsewhere single pixels of edges. Two
+runs of one build differ as much (perf.md's audit: 0.29% wide, 0.07% far). Nothing pops: the goods are drawn where they
+can be seen, as they were.

@@ -2,7 +2,7 @@
   "about": "Budgets for npm run perf:check (tools/perf/check.mjs; docs/agents/perf.md). A measure fails when it is over max by more than its kind's margin. --update writes each max afresh from a run (value x headroom, or value + floor, whichever is more).",
   "run": [
     "--maps",
-    "fresh,sandbox,features",
+    "fresh,sandbox,features,warehouse",
     "--throttle",
     "2",
     "--dpr",
@@ -384,6 +384,54 @@
     "features.spots.craneWork.away.framesDrawn": {
       "kind": "frames",
       "max": 2
+    },
+    "warehouse.paused.framesDrawn": {
+      "kind": "frames",
+      "max": 0
+    },
+    "warehouse.paused.mainThreadPct": {
+      "kind": "time",
+      "max": 0
+    },
+    "warehouse.idle.mainThreadPct": {
+      "kind": "time",
+      "max": 0
+    },
+    "warehouse.fast.mainThreadPct": {
+      "kind": "time",
+      "max": 0
+    },
+    "warehouse.fast.simMs": {
+      "kind": "time",
+      "max": 0
+    },
+    "warehouse.frame.drawCalls": {
+      "kind": "count",
+      "max": 0
+    },
+    "warehouse.frame.triangles": {
+      "kind": "count",
+      "max": 0
+    },
+    "warehouse.frame.programs": {
+      "kind": "count",
+      "max": 0
+    },
+    "warehouse.heapMB": {
+      "kind": "count",
+      "max": 0
+    },
+    "warehouse.load.cold.readyMs": {
+      "kind": "time",
+      "max": 0
+    },
+    "warehouse.ops.autosave.avg": {
+      "kind": "time",
+      "max": 0
+    },
+    "warehouse.ops.trayDrag.pointermove.p95": {
+      "kind": "time",
+      "max": 0
     }
   }
 }
