@@ -48,6 +48,13 @@ const MAP_DEFS = {
     mode: "game",
     load: "late-game.txt",
   },
+  // A player's own late map (docs/agents/reports/2026-12-06-warehouse-lines-here.txt): Game mode, 46 lines, 18
+  // trains, a City, 29 plots of land around. The biggest map we have from a player.
+  warehouse: {
+    label: "player's late Game map (46 lines, 18 trains, a City, 29 plots around)",
+    mode: "game",
+    load: "warehouse.txt",
+  },
   sandbox: {
     label: "big Sandbox map (277 pieces, 16 trains)",
     mode: "sandbox",
