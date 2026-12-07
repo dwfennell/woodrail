@@ -497,14 +497,16 @@ async function runMap(id) {
     await page.waitForFunction(() => window.woodrail?.title && (window.woodrail.title.shown || window.__perf.readyAt !== null), null, { timeout: 300000 });
     // Past the title (a new game, or Continue), as a player's tap is.
     await page.evaluate(
-      (fresh) => {
+      ([fresh, mode]) => {
         if (!window.woodrail.title.shown) return;
-        const buttons = [...document.querySelectorAll(fresh ? ".title-card.mode-game button" : ".title-card button")];
+        // (The map's own mode's card: on a reload the title shows both, and the first primary button was Sandbox's
+        // New map, so a reloaded Game map was measured as a new Sandbox map.)
+        const buttons = [...document.querySelectorAll(`.title-card.mode-${mode} button`)];
         buttons.find((x) => !x.hidden && x.offsetParent && x.classList.contains("primary"))?.click();
         // (New game opens the new-game sheet: Hilly, the land this was written on, and Start.)
         (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click());
       },
-      def.mode === "game" && !def.load,
+      [def.mode === "game" && !def.load, def.mode],
     );
     await page.waitForFunction(() => window.__perf.readyAt !== null, null, {
       timeout: 300000,
