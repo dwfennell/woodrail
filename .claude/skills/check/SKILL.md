@@ -91,7 +91,10 @@ npm run e2e:affected -- --run                        # signals, depot-tracks, sa
 And, by what moved:
 
 - **Routing or the sim's train rules** (routing/, sim/, signals, points, levers): the long fuzz. For a branch,
-  `npm run fuzz:long -- --seeds 40 --seconds 600` (a fifteenth of the full run's game time; note how long it took);
+  `npm run fuzz:long -- --seeds 40 --seconds 600` (a fifteenth of the full run's game time; note how long it took).
+  Not optional: a branch that changes routing/ or sim/ reports this run in its hand-over, never "not run" (2026-12-06:
+  the one-way signal planning landed without it, and its seed churn first showed at the release). A counted kind's swap
+  (it prints "a swap … update the list") is fine: update the list on the branch, and say so in the hand-over;
   the full `npm run fuzz:long` (200 seeds × 30 game minutes, hours) at release points. A bug a player reported: `npm run replay -- <file>` for its map, and add it to
   `src/play/bugmaps/` so it stays fixed.
 - **Economy numbers** (prices, rates, rewards, research costs, growth): `npm run balance:sweep -- --from 0 --to 40
