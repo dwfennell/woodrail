@@ -139,3 +139,4 @@ runs of the branch each; each max is the highest of the three with its kind's he
     as perf.md says (idle ~110% in a cloud container); main: 105–118%.
   - `bundle.entryJsKB` 1,778 against 1,681 (+5% margin): main is at 1,776 already (the entry's growth since the
     budget was set, not this branch: +2 KB here, the culling).
+- `npm run e2e:affected -- --run` (against `origin/main`): 19 of 19 suites passed.
