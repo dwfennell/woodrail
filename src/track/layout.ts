@@ -346,9 +346,14 @@ export class Layout {
   }
 
   setDeckTurning(pieceId: number, on: boolean): void {
+    const was = this.turning.size;
     if (on) this.turning.add(pieceId);
     else this.turning.delete(pieceId);
+    if (this.turning.size !== was) this.decksVersion++;
   }
+
+  /** Bumped whenever a deck starts or stops turning (`deckTurning`: the ways out of it change). For caches keyed by them. */
+  decksVersion = 0;
 
   /** Seat a free connector on a free one within the joint tolerance, if there is one (a near miss just closed). */
   seatFree(ref: number): boolean {
