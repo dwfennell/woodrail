@@ -113,3 +113,29 @@ What differs, looked at: in *wide*, a wagon load stood further along its track (
 aren't, and where a train stands after a load varies) and a river barge moved; elsewhere single pixels of edges. Two
 runs of one build differ as much (perf.md's audit: 0.29% wide, 0.07% far). Nothing pops: the goods are drawn where they
 can be seen, as they were.
+
+## Budgets for the warehouse map
+
+`perf:check` runs it now (`budgets.json`'s run), and `perf:memory` has a `warehouse` tier (the phone page on it). Three
+runs of the branch each; each max is the highest of the three with its kind's headroom (perf.md):
+
+| measure | runs | max |
+|---|---|---|
+| paused frames, main thread | 0, 0, 0; 7.9, 8.7, 8.2% | 2; 11% |
+| a full frame: draw calls, triangles | 415/425/415; 2,163k/2,159k/2,163k | 447; 2,280k |
+| ready (first visit, 2× CPU, DPR 1) | 40.4, 35.2, 33.2 s | 50.6 s |
+| tray drag pointer move p95 | 33.7, 20.5, 27.4 ms | 43 ms |
+| memory (phone): GPU, of it geometry | 225.3–226.1 MB, 97.1–97.9 MB | 240, 104 MB |
+| memory (phone): JS heap, ArrayBuffers | 66.3–66.4 MB, 252.9–254.7 MB | 71, 270 MB |
+| memory (phone): geometries, WebGL buffers | 936–938, 4,531–4,539 | 985, 4,766 |
+
+## Checks
+
+- `npm test`: 473 files, 8,540 tests passed (119 skipped). `npm run typecheck`, `npm run lint`: clean.
+- `perf:memory` (in `perf:check`): within budget, every tier, the warehouse one too.
+- `perf:check`, the branch: 5 over, all shared with main run on the same machine just after (main: the same 5, and the
+  warehouse map's frame budgets: 499 draw calls, 2,788k triangles, which this branch's fixes are what bring under):
+  - `sandbox`/`features` `idle` and `fast` `mainThreadPct` (106–118% against 3–6): this container's SwiftShader,
+    as perf.md says (idle ~110% in a cloud container); main: 105–118%.
+  - `bundle.entryJsKB` 1,778 against 1,681 (+5% margin): main is at 1,776 already (the entry's growth since the
+    budget was set, not this branch: +2 KB here, the culling).
