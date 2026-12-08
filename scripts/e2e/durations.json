@@ -47,7 +47,7 @@
   "learn-more": 106,
   "life": 166,
   "low-bridge": 720,
-  "depot-tracks": 449,
+  "depot-tracks": 600,
   "post": 226,
   "gl-lost": 228,
   "gl-lost-desktop": 70,
@@ -71,7 +71,7 @@
   "new-game": 900,
   "rotate": 246,
   "flip": 480,
-  "tray-shelves": 600,
+  "tray-shelves": 700,
   "yard-machines": 170,
   "halt-names": 730,
   "research-wide": 600,
@@ -102,6 +102,13 @@
   "history": 700
  },
  "groups": {
+  "signals": {
+   "pairs": 460,
+   "one-way": 260,
+   "one-way-mouse": 180,
+   "one-way-route": 220,
+   "forgiving": 270
+  },
   "sky": {
    "no-summit": 650,
    "older-map": 650,

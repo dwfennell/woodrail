@@ -76,7 +76,7 @@ export const SUITES = {
   "hopper-load": { script: "e2e:hopper-load", minutes: 1.5 },
   locked: { script: "e2e:locked", minutes: 6 },
   "phone-room": { script: "e2e:phone-room", minutes: 4 },
-  signals: { script: "e2e:signals", minutes: 17 },
+  signals: { script: "e2e:signals", groups: true, minutes: 19 },
   "learn-more": { script: "e2e:learn-more", minutes: 2 },
   life: { script: "e2e:life", minutes: 4 },
   "low-bridge": { script: "e2e:low-bridge", groups: true },
