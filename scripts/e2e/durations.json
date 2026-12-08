@@ -102,6 +102,13 @@
   "history": 700
  },
  "groups": {
+  "sky": {
+   "no-summit": 650,
+   "older-map": 650,
+   "summit-for-sale": 650,
+   "summit-found": 650,
+   "user": 650
+  },
   "touch": {
    "sandbox-shelves": 51,
    "map-taps": 26,
