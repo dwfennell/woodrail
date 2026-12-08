@@ -3241,6 +3241,17 @@ export class Economy {
   }
 
   /**
+   * The depots whose crane may be moving now (`craneMove` can say yes only for these: a train halted there with a car
+   * being worked), into `out` (cleared first). One look at the services, for a caller asking about every depot each
+   * tick: a late map's 61 depots each looked through every service, paused too.
+   */
+  craneDepots(out: Set<number>): Set<number> {
+    out.clear();
+    for (const s of this.services.values()) if (s.phase === HALTED && s.carId !== -1) out.add(s.depotId);
+    return out;
+  }
+
+  /**
    * What the crane at a depot is carrying right now: the cargo, which way (from the wagon to a pile, or the other
    * way), the car, and progress 0–1, written into `out`; or, running along a standing train to its next wagon, that
    * wagon and the run's progress (`run`; `phase` −1), with what it will move there. False when the crane is idle or

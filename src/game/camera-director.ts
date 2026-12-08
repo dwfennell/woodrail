@@ -390,8 +390,37 @@ export class CameraDirector {
     const w = this.viewW;
     const h = this.viewH;
     if (w <= 0 || h <= 0) return out.copy(target);
-    return aimInRoom(target, s.radius, s.phi, s.theta, this.camera, w, h, room, out);
+    // (Asked every tick by `constrain`, with the camera still as often as not: worked out again only when what it's
+    // worked from changed (the target, the view's angles and distance, the screen, the room, the lens).)
+    const now = this.aimNow;
+    const e = this.camera.projectionMatrix.elements;
+    now[0] = target.x;
+    now[1] = target.y;
+    now[2] = target.z;
+    now[3] = s.radius;
+    now[4] = s.phi;
+    now[5] = s.theta;
+    now[6] = w;
+    now[7] = h;
+    now[8] = room.left;
+    now[9] = room.top;
+    now[10] = room.right;
+    now[11] = room.bottom;
+    for (let i = 0; i < 16; i++) now[12 + i] = e[i];
+    let same = this.aimKeyed;
+    for (let i = 0; same && i < 28; i++) if (now[i] !== this.aimKey[i]) same = false;
+    if (same) return out.copy(this.aimWas);
+    this.aimKeyed = true;
+    this.aimKey.set(now);
+    aimInRoom(target, s.radius, s.phi, s.theta, this.camera, w, h, room, out);
+    this.aimWas.copy(out);
+    return out;
   }
+  /** `aimed`'s inputs when last worked out, and what it gave. */
+  private readonly aimKey = new Float64Array(28);
+  private readonly aimNow = new Float64Array(28);
+  private aimKeyed = false;
+  private readonly aimWas = new Vector3();
   private viewW = 0;
   private viewH = 0;
   private readonly followAim = new Vector3();

@@ -2103,12 +2103,15 @@ export class Hud {
 
   /** The time control's clock: shown (`open`: more than 1× can be had), and the speed it's at. */
   setSpeed(speed: number, open: boolean, next: number): void {
-    this.speedBtn.hidden = !open;
+    if (this.speedBtn.hidden !== !open) this.speedBtn.hidden = !open;
     const label = `${speed}×`;
     if (this.speedBtn.textContent !== label) this.speedBtn.textContent = label;
     const title = next === 1 ? "Back to normal speed" : `Run at ${next}×`;
-    this.speedBtn.title = title;
-    this.speedBtn.setAttribute("aria-label", title);
+    // (Asked four times a second: written only when it changes, or every ask was two DOM writes.)
+    if (this.speedBtn.title !== title) {
+      this.speedBtn.title = title;
+      this.speedBtn.setAttribute("aria-label", title);
+    }
     this.speedBtn.classList.toggle("active", speed > 1);
   }
 

@@ -749,6 +749,14 @@ interface CraneParts {
   stowT: number;
 }
 
+/** A layout's pile kinds, in `CARGO_KINDS` order (made once a layout: asked for each depot every tick). */
+const pileKinds = new WeakMap<DepotLayout["piles"], readonly CargoKind[]>();
+function pileKindsOf(layout: DepotLayout): readonly CargoKind[] {
+  let kinds = pileKinds.get(layout.piles);
+  if (!kinds) pileKinds.set(layout.piles, (kinds = CARGO_KINDS.filter((k) => !!layout.piles[k])));
+  return kinds;
+}
+
 interface Site {
   depot: DepotState;
   pose: SitePose;
@@ -2239,8 +2247,9 @@ export class DepotView {
     const drag = this.dragging;
     let anyMoving = false;
     this.simNow = simSeconds;
+    const working = economy.craneDepots(this.craneScratch);
     for (const site of this.sites) {
-      site.moving = economy.craneMove(site.depot.id, site.move);
+      site.moving = working.has(site.depot.id) && economy.craneMove(site.depot.id, site.move);
       // (Going home counts as moving: it's placed, and drawn, till it's there.)
       const stowing = !site.moving && site.crane.hook.distanceToSquared(site.crane.home) > 0.01;
       if (site.moving || stowing) anyMoving = true;
@@ -2341,6 +2350,9 @@ export class DepotView {
    */
   harbourBoat: ((depotId: number) => { x: number; z: number; heading: number; len: number } | null) | null = null;
 
+  /** `update`'s scratch: the depots whose crane may be working (`Economy.craneDepots`). */
+  private readonly craneScratch = new Set<number>();
+
   /** Would a pile be drawn with another count than when last placed (`Site.piles`)? No units placed. */
   private pilesChanged(drag: CargoSlot | null): boolean {
     for (const site of this.sites) if (this.pileSig(site, drag) !== site.piles) return true;
@@ -2350,10 +2362,7 @@ export class DepotView {
   /** A site's piles as counts drawn (a unit on the hook or in a hand not counted), as one number. */
   private pileSig(site: Site, drag: CargoSlot | null): number {
     let sig = 0;
-    for (const kind of CARGO_KINDS) {
-      if (!site.layout.piles[kind]) continue;
-      sig = sig * 257 + this.pileCount(site, kind, drag) + 1;
-    }
+    for (const kind of pileKindsOf(site.layout)) sig = sig * 257 + this.pileCount(site, kind, drag) + 1;
     return sig;
   }
 

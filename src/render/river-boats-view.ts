@@ -36,6 +36,37 @@ export function bargeUnits(b: BoatState): CargoKind[][] {
   return out;
 }
 
+/** Are a boat's barges and loads what `keepLoads` kept? */
+function sameLoads(kept: readonly number[], b: BoatState): boolean {
+  if (kept.length !== BARGE_GOODS.length + 1 || kept[0] !== b.barges) return false;
+  for (let i = 0; i < BARGE_GOODS.length; i++) if (kept[i + 1] !== (b.load[BARGE_GOODS[i]] ?? 0)) return false;
+  return true;
+}
+function keepLoads(kept: number[], b: BoatState): void {
+  kept.length = BARGE_GOODS.length + 1;
+  kept[0] = b.barges;
+  for (let i = 0; i < BARGE_GOODS.length; i++) kept[i + 1] = b.load[BARGE_GOODS[i]] ?? 0;
+}
+/**
+ * Is a boat under way placed from what `keepMove` kept: how far along, the extra time, its leg and route (each stop's
+ * dock), its barges, the pieces and the ground (its way on the water follows both)?
+ */
+function sameMove(kept: readonly number[], b: BoatState, extra: number, piecesVersion: number, groundVersion: number): boolean {
+  if (kept.length !== 6 + b.stops.length || kept[0] !== b.t || kept[1] !== extra || kept[2] !== b.from || kept[3] !== b.barges || kept[4] !== piecesVersion || kept[5] !== groundVersion) return false;
+  for (let i = 0; i < b.stops.length; i++) if (kept[6 + i] !== b.stops[i].depotId) return false;
+  return true;
+}
+function keepMove(kept: number[], b: BoatState, extra: number, piecesVersion: number, groundVersion: number): void {
+  kept.length = 6 + b.stops.length;
+  kept[0] = b.t;
+  kept[1] = extra;
+  kept[2] = b.from;
+  kept[3] = b.barges;
+  kept[4] = piecesVersion;
+  kept[5] = groundVersion;
+  for (let i = 0; i < b.stops.length; i++) kept[6 + i] = b.stops[i].depotId;
+}
+
 /** Does a barge with these loads show them as units on its deck (any made good among them), not as a heap? */
 const onDeck = (units: readonly CargoKind[]): boolean => units.some((k) => !isBulk(k));
 
@@ -93,6 +124,10 @@ interface Shown {
   parts: Object3D[];
   /** Where it was last placed (a signature), so a still boat isn't placed again. */
   placed: string;
+  /** Its barges and loads (each of `BARGE_GOODS`) when its looks were last worked out: again only when they change. */
+  loads: number[];
+  /** A boat under way: what its poses were last worked out from (`fleet.poses`), so a paused one isn't again. */
+  movedFrom: number[];
   /** Was it in view at the last frame (its leaving the view is drawn too)? */
   seen: boolean;
   /** Where a boat under way last had its tug (x, z, heading): placed and drawn again only once that moves. */
@@ -145,7 +180,7 @@ export class RiverBoatsView implements BoatLoads {
    * Make, change and place the boats: `extra` seconds of game time since the fleet's last tick. True if a moving one is
    * in view (a frame should be drawn).
    */
-  update(fleet: Fleet, boats: ReadonlyMap<number, BoatState>, extra: number, camera: Camera, eye: AmbientEye | null, piecesVersion = 0): boolean {
+  update(fleet: Fleet, boats: ReadonlyMap<number, BoatState>, extra: number, camera: Camera, eye: AmbientEye | null, piecesVersion = 0, groundVersion = 0): boolean {
     if (boats.size === 0 && this.shown.size === 0) return false;
     // Gone.
     for (const [id, s] of this.shown) {
@@ -158,29 +193,38 @@ export class RiverBoatsView implements BoatLoads {
     let draw = false;
     let frustumSet = false;
     for (const b of boats.values()) {
-      const looks = bargeLooks(b);
-      const key = `${TUG}|${looks.join(",")}`;
-      const units = bargeUnits(b);
-      const decks = units.map((mine) => (onDeck(mine) ? mine : []));
-      const deckKey = decks.some((d) => d.length > 0) ? decks.map((d) => d.join("+")).join(",") : "";
       let s = this.shown.get(b.id);
-      if (!s || s.key !== key) {
-        if (s) this.group.remove(s.root);
-        if (s?.deckKey) this.loadsVersion++;
-        s = { root: new Group(), key, parts: [], placed: "", seen: true, at: [Number.NaN, 0, 0], decks: [], deckKey: "" };
-        s.root.name = `boat-${b.id}`;
-        s.root.userData.boatId = b.id;
-        this.shown.set(b.id, s);
-        this.group.add(s.root);
-        void this.build(s, [TUG, ...looks]);
-      }
-      if (s.deckKey !== deckKey) {
-        s.decks = decks;
-        s.deckKey = deckKey;
-        this.loadsVersion++;
+      // (What it carries, worked out into models and deck loads only when its loads changed: each tick, paused too, it
+      // was strings and arrays for every boat.)
+      if (!s || !sameLoads(s.loads, b)) {
+        const looks = bargeLooks(b);
+        const key = `${TUG}|${looks.join(",")}`;
+        const units = bargeUnits(b);
+        const decks = units.map((mine) => (onDeck(mine) ? mine : []));
+        const deckKey = decks.some((d) => d.length > 0) ? decks.map((d) => d.join("+")).join(",") : "";
+        if (!s || s.key !== key) {
+          if (s) this.group.remove(s.root);
+          if (s?.deckKey) this.loadsVersion++;
+          s = { root: new Group(), key, parts: [], placed: "", loads: [], movedFrom: [], seen: true, at: [Number.NaN, 0, 0], decks: [], deckKey: "" };
+          s.root.name = `boat-${b.id}`;
+          s.root.userData.boatId = b.id;
+          this.shown.set(b.id, s);
+          this.group.add(s.root);
+          void this.build(s, [TUG, ...looks]);
+        }
+        if (s.deckKey !== deckKey) {
+          s.decks = decks;
+          s.deckKey = deckKey;
+          this.loadsVersion++;
+        }
+        keepLoads(s.loads, b);
       }
       if (s.parts.length === 0) continue;
       const moving = !b.docked && b.going && b.stops.length >= 2;
+      // Under way, from just what it was placed from last (the game paused: the fleet doesn't tick, and `extra` holds):
+      // where it was, as below, without working its poses out again.
+      if (moving && s.placed === "" && !Number.isNaN(s.at[0]) && sameMove(s.movedFrom, b, extra, piecesVersion, groundVersion)) continue;
+      if (moving) keepMove(s.movedFrom, b, extra, piecesVersion, groundVersion);
       // A still boat is placed again only when where it lies may have changed (its stop, its route, the pieces).
       const sig = moving ? "" : `${b.from}|${b.docked}|${b.t > 0 ? 1 : 0}|${b.stops.length}|${b.going}|${piecesVersion}`;
       if (!moving && sig === s.placed) continue;

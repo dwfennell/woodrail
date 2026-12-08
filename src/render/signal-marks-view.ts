@@ -5,7 +5,7 @@
  * block tint shown while a signal is held or its card is open: one mesh, built when its joint changes.
  */
 import { BoxGeometry, ExtrudeGeometry, Shape, BufferAttribute, BufferGeometry, Color, ConeGeometry, CylinderGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, Object3D, Vector3, type Camera, type Material } from "three";
-import { createSample, getPieceDef, pathLength, pieceOfRef, samplePath, type Layout, type PieceTypeId } from "../track";
+import { createSample, getPieceDef, pathLength, pieceOfRef, samplePath, type Layout, type PieceTypeId, type Signal } from "../track";
 import { POST_BACK, POST_SIDE, standAt, type Block, type MarkStand } from "../game/signal-place";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { kitModelKey } from "./props/library";
@@ -304,18 +304,12 @@ export class SignalMarksView {
     return b;
   }
 
-  /**
-   * Bring the drawing up to date; true if anything changed (redraw). Cheap when nothing did: one string compare. Marks,
-   * track and aspects worked out again only on a change; an aspect change starts its arm's glide (`animate`).
-   */
-  sync(): boolean {
-    const L = this.layout;
-    const key = `${L.signalsVersion}:${L.revision}:${this.sim.signalsVersion}:${this.hidden.join(",")}:${L.signalCount}:${this.groundKey?.() ?? ""}`;
-    if (key === this.key) return false;
-    this.key = key;
-    const was = this.byId;
-    this.shown = [];
-    this.byId = new Map();
+  /** `sync`'s marks, their stands and their pairs, and the key they were worked out for (all but the aspects). */
+  private standKey = "";
+  private stands: { marks: Signal[]; poses: Map<number, MarkStand>; partner: Map<number, number> } | null = null;
+
+  /** The marks shown, where each stands, and which pair up side by side (`sync`). */
+  private standsOf(L: Layout): { marks: Signal[]; poses: Map<number, MarkStand>; partner: Map<number, number> } {
     const marks = [...L.signals()].filter((m) => !this.hidden.includes(m.id) && !L.isLifted(pieceOfRef(m.at)));
     const poses = new Map<number, MarkStand>();
     for (const m of marks) {
@@ -339,6 +333,30 @@ export class SignalMarksView {
           partner.set(b.id, a.id);
         }
       }
+    return { marks, poses, partner };
+  }
+
+  /**
+   * Bring the drawing up to date; true if anything changed (redraw). Cheap when nothing did: one string compare. Marks,
+   * track and aspects worked out again only on a change; an aspect change starts its arm's glide (`animate`).
+   */
+  sync(): boolean {
+    const L = this.layout;
+    const standKey = `${L.signalsVersion}:${L.revision}:${this.hidden.join(",")}:${L.signalCount}:${this.groundKey?.() ?? ""}`;
+    const key = `${standKey}:${this.sim.signalsVersion}`;
+    if (key === this.key) return false;
+    this.key = key;
+    const was = this.byId;
+    this.shown = [];
+    this.byId = new Map();
+    // Where the marks stand, and which pair up: worked out again only when the track, the marks or the ground changed,
+    // not on an aspect alone (`standAt` looks for room beside the line among the track, the props and the yards: a
+    // late map's 2 s in 20 at 4× CPU, every time a signal changed aspect as its trains ran).
+    if (standKey !== this.standKey) {
+      this.standKey = standKey;
+      this.stands = this.standsOf(L);
+    }
+    const { marks, poses, partner } = this.stands!;
     for (const m of marks) {
       const j = poses.get(m.id);
       if (!j) continue;

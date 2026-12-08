@@ -332,6 +332,8 @@ describe("depot tracks: one crane, each track in turn", () => {
       let moving = 0;
       for (const p of [w.ids[w.millAt], roadOf(w, 0)]) if (w.economy.craneMove(w.mill.id, move, p)) moving++;
       expect(moving).toBeLessThanOrEqual(1);
+      // (`craneDepots` names every depot `craneMove` says yes for: the depot view asks only those.)
+      if (w.economy.craneMove(w.mill.id, move)) expect(w.economy.craneDepots(new Set()).has(w.mill.id)).toBe(true);
       if (w.economy.craneMove(w.mill.id, move) && move.carId !== last) {
         last = move.carId;
         order.push(a.cars.some((c) => c.id === move.carId) ? 0 : 1);
