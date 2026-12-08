@@ -5,6 +5,12 @@
 // than 24 (of 255) in a channel, by more than 8, and the triangles of one full frame in each build.
 //
 //   node tools/shots/geometry-diff.mjs --before <dir with dist/> --after <dir with dist/> [--out <dir>] [--map late]
+//   [--trains]
+//
+// `--trains`: for changes to when frames are drawn as trains move. The trains, boats and road vehicles stay in sight,
+// the views are a train close up and at a normal distance and the map far out, and before each picture the sim is
+// stepped a tick a frame for 40 frames (paused: the same steps in both builds) with the camera still, then left to
+// settle: a frame a build skipped, or one it owed and didn't draw, is a train drawn where it isn't.
 //
 // PNGs in <out> (default e2e-out/geometry-diff), and geometry-diff.json. Run the same build twice for the noise floor.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -21,6 +27,7 @@ const opt = (name, d) => {
 const BEFORE = opt("before", ROOT);
 const AFTER = opt("after", ROOT);
 const OUT = opt("out", "e2e-out/geometry-diff");
+const TRAINS = args.includes("--trains");
 const MAP_FILE = { late: "late-game.txt", sandbox: "big-sandbox.txt", warehouse: "warehouse.txt" }[opt("map", "late")];
 mkdirSync(OUT, { recursive: true });
 const MAP = readFileSync(`${ROOT}/tools/perf/maps/${MAP_FILE}`, "utf8").trim();
@@ -34,6 +41,11 @@ const VIEWS = [
   { name: "industry-normal", on: "industry", dist: 1200, phi: 0.8, theta: 1.4 },
   { name: "wide", on: "middle", dist: 3500, phi: 0.7, theta: 0.6 },
   { name: "far", on: "middle", dist: 9000, phi: 0.5, theta: 0.6 },
+];
+const TRAIN_VIEWS = [
+  { name: "train-close", on: "train", dist: 450, phi: 0.85, theta: 0.6 },
+  { name: "train-normal", on: "train", dist: 1500, phi: 0.8, theta: 0.6 },
+  { name: "train-far", on: "middle", dist: 12000, phi: 0.5, theta: 0.6 },
 ];
 
 const browser = await chromium.launch({
@@ -65,14 +77,14 @@ async function shoot(root, tag) {
   await p.evaluate(() => Promise.race([window.woodrail.settled(5), new Promise((r) => setTimeout(r, 60000))]));
   await p.keyboard.press("Escape");
   await p.addStyleTag({ content: "body > *:not(#scene) { visibility: hidden !important }" });
-  const spots = await p.evaluate(() => {
+  const spots = await p.evaluate((keepTrains) => {
     const w = window.woodrail;
     w.paused = true;
     // The full resolution throughout: the governor would draw slow frames (a busy machine) coarser, every edge apart.
     w.resolution.frameDrawn = () => null;
     w.resolution.ratio = 2;
     w.renderer.setPixelRatio(2);
-    for (const g of [w.trainView.group, w.boats.group, w.roadVehiclesView.group]) if (g) g.visible = false;
+    if (!keepTrains) for (const g of [w.trainView.group, w.boats.group, w.roadVehiclesView.group]) if (g) g.visible = false;
     const land = w.landscapeView.land;
     const towns = [...land.towns].sort((a, b) => b.houses?.length - a.houses?.length || a.id - b.id);
     const town = towns[0].centre;
@@ -80,18 +92,26 @@ async function shoot(root, tag) {
     const ind = ps.filter((q) => /sawmill|mill|mine|quarry|farm|forest|dairy|bakery/.test(q.type)).sort((a, b) => a.id - b.id)[0] ?? ps[0];
     const mx = ps.reduce((s, q) => s + q.pose.x, 0) / ps.length;
     const mz = ps.reduce((s, q) => s + q.pose.z, 0) / ps.length;
-    return { town: { x: town.x, z: town.z }, industry: { x: ind.pose.x, z: ind.pose.z, type: ind.type }, middle: { x: mx, z: mz } };
-  });
+    // (A train with its lever set: the lowest id's engine.)
+    const running = w.sim.trainIds().map((id) => w.sim.getTrain(id)).filter((t) => t.cars.some((c) => c.kind === "engine" && c.lever !== 0)).sort((a, b) => a.id - b.id)[0];
+    const train = running ? { x: running.world[0].x, z: running.world[0].z } : { x: mx, z: mz };
+    return { town: { x: town.x, z: town.z }, industry: { x: ind.pose.x, z: ind.pose.z, type: ind.type }, middle: { x: mx, z: mz }, train };
+  }, TRAINS);
   const out = {};
-  for (const v of VIEWS) {
+  for (const v of TRAINS ? TRAIN_VIEWS : VIEWS) {
     const c = spots[v.on];
     const info = await p.evaluate(
-      async ({ v, c }) => {
+      async ({ v, c, trains }) => {
         const w = window.woodrail;
+        // (A train view: on where its train is now, the steps before having moved it on.)
+        if (v.on === "train") {
+          const t = w.sim.trainIds().map((id) => w.sim.getTrain(id)).filter((t) => t.cars.some((k) => k.kind === "engine" && k.lever !== 0)).sort((a, b) => a.id - b.id)[0];
+          if (t) c = { x: t.world[0].x, z: t.world[0].z };
+        }
         w.director.glideTo(new w.camera.position.constructor(c.x, 0, c.z), v.dist, { duration: 0.05, phi: v.phi, theta: v.theta });
         await new Promise((r) => setTimeout(r, 400));
         await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 30000))]);
-        for (const g of [w.trainView.group, w.boats.group, w.roadVehiclesView.group]) if (g) g.visible = false;
+        if (!trains) for (const g of [w.trainView.group, w.boats.group, w.roadVehiclesView.group]) if (g) g.visible = false;
         if (w.renderer.getPixelRatio() !== 2) throw new Error(`drawn at ${w.renderer.getPixelRatio()}, not 2`);
         // One full frame's triangles (shadows too), drawn again until they stop changing: far versions are made when the
         // page is idle after the first frame that wants them, and drawn on the next.
@@ -125,9 +145,20 @@ async function shoot(root, tag) {
           triangles = n;
         }
         await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 30000))]);
+        if (trains) {
+          // The sim stepped a tick a frame (paused: these steps only), the camera still; then left to come to rest.
+          const dt = 1 / 30;
+          for (let k = 0; k < 40; k++) {
+            w.sim.tick();
+            w.economy.tick();
+            w.simSeconds += dt;
+            await new Promise((r) => requestAnimationFrame(r));
+          }
+          await Promise.race([w.settled(5), new Promise((r) => setTimeout(r, 30000))]);
+        }
         return { triangles };
       },
-      { v, c },
+      { v, c, trains: TRAINS },
     );
     const file = `${OUT}/${v.name}-${tag}.png`;
     const png = await p.screenshot({ path: file, timeout: 0, animations: "allow", caret: "initial" });
@@ -142,7 +173,7 @@ const before = await shoot(BEFORE, "before");
 const after = await shoot(AFTER, "after");
 const page = await browser.newPage();
 const results = { spots: before.spots, views: {} };
-for (const v of VIEWS) {
+for (const v of TRAINS ? TRAIN_VIEWS : VIEWS) {
   const a = before.shots[v.name];
   const b = after.shots[v.name];
   const diff = await page.evaluate(
