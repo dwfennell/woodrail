@@ -343,17 +343,44 @@ await frames();
 await settle();
 const cardNow = await p.evaluate(() => ({ mode: window.woodrail.interaction.mode.kind, open: window.woodrail.hud.depotCardOpen, button: !document.querySelector(".depot-line")?.hidden, title: document.querySelector(".depot-card .card-title, .depot-card h2, .depot-card h3")?.textContent ?? null }));
 check("a tap on the entrance opens the stop's card, with Show the line", cardNow.open && cardNow.button, JSON.stringify(cardNow));
+// (The page's own clock: when the line was shown and when it was hidden, watched from inside. Its few seconds are a
+// wall-clock timer, and a slow runner's screenshots between here and the check below (CI: over 12 s) outlasted it.)
+await p.evaluate(() => {
+  const line = window.woodrail.metroLine;
+  const T = (window.__line = { shownAt: null, hiddenAt: null, closedAt: null });
+  const show = line.show.bind(line);
+  const hide = line.hide.bind(line);
+  // (show hides what was shown before it: the time it's hidden is the one after.)
+  line.show = (...a) => {
+    const r = show(...a);
+    T.shownAt = performance.now();
+    T.hiddenAt = null;
+    return r;
+  };
+  line.hide = (...a) => ((T.hiddenAt ??= performance.now()), hide(...a));
+});
 await pressAt(".depot-line");
 await settle();
 const shown = await p.evaluate(() => ({ shown: window.woodrail.metroLine.shown, pieces: window.woodrail.metroLine.pieces.length }));
 check("Show the line draws the line through the ground: the stop, the track under the town, the mouths", shown.shown && shown.pieces >= setup.n + 2, JSON.stringify({ shown, n: setup.n }));
 await p.screenshot({ path: `${OUT}/metro-card.jpg`, type: "jpeg", quality: 80 });
+// (A slow runner's picture can outlast the line's few seconds with the card still open: then Show the line again, as a
+// player would, so what's checked below is the card's closing, not the picture's time.)
+if (!(await p.evaluate(() => window.woodrail.metroLine.shown))) {
+  console.log("  (the line's few seconds ran out during the card's picture: Show the line pressed again)");
+  await pressAt(".depot-line");
+}
 // (The card closed: the line stays drawn a while, the map in view.)
 await p.keyboard.press("Escape");
+await p.evaluate(() => (window.__line.closedAt = performance.now()));
 await look((setup.pair[0].pose.x + setup.pair[1].pose.x) / 2 + 108, setup.z, [0.05, 1.6, 1], 1300, 0);
+const lineNow = await p.evaluate(() => ({ shown: window.woodrail.metroLine.shown, ...window.__line }));
 await p.screenshot({ path: `${OUT}/metro-show-line.jpg`, type: "jpeg", quality: 80 });
-const stillShown = await p.evaluate(() => window.woodrail.metroLine.shown);
-check("…shown on the map once the card's closed", stillShown, `${stillShown}`);
+// Still drawn after the card closed: shown now, or hidden only by its own timer (its few seconds from Show the line,
+// none of them by the card's closing), which a slow runner's pictures may have outlasted.
+const byTimer = lineNow.hiddenAt !== null && lineNow.shownAt !== null && lineNow.hiddenAt - lineNow.shownAt >= 11000 && lineNow.hiddenAt > lineNow.closedAt;
+const ms = (t) => (t === null ? null : Math.round(t - lineNow.shownAt));
+check("…shown on the map once the card's closed", lineNow.shown || byTimer, JSON.stringify({ shown: lineNow.shown, closedAfterMs: ms(lineNow.closedAt), hiddenAfterMs: ms(lineNow.hiddenAt) }));
 const gone = await p.evaluate(async () => {
   await new Promise((r) => setTimeout(r, 13000));
   return window.woodrail.metroLine.shown;

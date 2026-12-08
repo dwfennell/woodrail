@@ -141,7 +141,14 @@ check("…a tap on Lower: what unlocks it, and Show in Research", !!note && note
 const notChosen = await p.evaluate(() => !document.querySelector(".tray-tool.active") && document.querySelector(".land-card").hidden);
 check("…and the tool isn't taken up (no card, no cursor)", notChosen);
 await shot("0a-locked");
-await tapButton({ text: "📘 Show in Research" });
+// (The note goes after 9 s on its own: a slow runner's picture above can outlast it (CI). Then it's opened again as a
+// player would, with a tap on the locked tile, before its Show in Research is tapped.)
+if ((await lockNote()) === null) {
+  console.log("  (the note had gone by itself during the picture: Lower tapped again)");
+  await tapTool("lower");
+}
+const tappedShow = await tapButton({ text: "📘 Show in Research" });
+if (!tappedShow) console.log("  (no Show in Research button on screen to tap)");
 const board = await p
   .waitForFunction(() => {
     const b = document.querySelector(".board-panel");
@@ -149,7 +156,7 @@ const board = await p
   }, null, { timeout: 20000, polling: 200 })
   .then(() => true)
   .catch(() => false);
-check("…Show in Research opens the research board", board);
+check("…Show in Research opens the research board", board, JSON.stringify({ tapped: tappedShow }));
 await p.keyboard.press("Escape");
 await p.waitForTimeout(500);
 await p.evaluate(() => document.querySelector(".board-panel:not([hidden]) button.close")?.click());
