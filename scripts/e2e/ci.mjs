@@ -50,14 +50,25 @@ function parseUnits(text) {
 }
 const unitText = (suite, groups) => (groups === "all" ? suite : `${suite}:${[...groups].join(",")}`);
 
-/** A grouped suite's groups in a full run (its `--list`, leaving out those run only when named). */
+/**
+ * A grouped suite's groups in a full run (its `--list`, leaving out those run only when named). A suite whose `--list`
+ * fails here (one that opens its page and lays its scene at the top, before its groups are added: this job has no
+ * browser) is planned by the groups durations.json times for it, in that order; with none there, it fails as before.
+ */
 function groupsOf(suites, suite) {
   const script = pkg().scripts[suites[suite].script];
   const file = script.match(/(\S+\.mjs)\s*$/)[1];
-  return execFileSync("node", [file, "--list"], { cwd: CWD, encoding: "utf8" })
-    .split("\n")
-    .filter((l) => l.trim() && !l.includes("(only when named)"))
-    .map((l) => l.split("\t")[0].trim());
+  try {
+    return execFileSync("node", [file, "--list"], { cwd: CWD, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
+      .split("\n")
+      .filter((l) => l.trim() && !l.includes("(only when named)"))
+      .map((l) => l.split("\t")[0].trim());
+  } catch (e) {
+    const known = Object.keys(durations().groups?.[suite] ?? {});
+    if (known.length === 0) throw e;
+    console.error(`(${suite} --list failed here: planned by its groups in durations.json, ${known.join(", ")})`);
+    return known;
+  }
 }
 
 async function plan() {
