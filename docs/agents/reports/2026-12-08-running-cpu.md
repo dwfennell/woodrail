@@ -175,7 +175,19 @@ So the kept-and-copied shadows are the whole pass's shadows. Pictures: `2026-12-
 - `npm run perf:check` (the memory budgets moved): `perf:memory` within budget. Over: `bundle.entryJsKB` 1783 against
   1681 (+5%): main is the same, 1781 KB (built minified on this machine); this branch adds 2 KB. And `mainThreadPct`
   (sandbox, features: 105–110%), SwiftShader in this container, as every run here. `budgets.json` not moved.
-- e2e: RESULT_E2E
+- e2e (`e2e:affected`: 33 suites, about 285 min one after another here): run by CI's e2e workflow on the branch, in
+  12 shards; locally `gl-lost` 28/28 (the second depth target made again after a lost context) and `station-touches`
+  20/20.
+  - Run 48073216866 (at `776d04f`): unit, lint, plan and 11 of 12 shards passed. Failed: `plots-ready` ("the chosen
+    plot is drawn within 10 s of the tap": 19.2 and 16.9 s), the CI flake the idle-cpu report names (10.3–26.5 s on
+    other branches' runs).
+  - Run 48090399524 (at `1d144a3`): unit, lint, plan and 10 of 12 shards passed. Failed: `plots-ready` again (10.9 and
+    11.4 s), and touch `map-taps` (twice: after a tap on an engine just put down, its card didn't open within 60 s; the
+    page navigated again 31 s into the group). `map-taps` passed in run 1 (67 s).
+  - Locally, main and the branch alternating (E2E_RESUME=0): `plots-ready` main 3.8 / 3.8 / 5.3 / 3.8 s (first check)
+    against the branch 3.7 / 3.3 / 4.8 / 4.1 s, all pass; touch `map-taps` main 39 / 41 s, the branch 42 / 43 s, all
+    pass. This session can't re-run failed jobs (403).
+  RESULT_E2E
 
 ## Commits
 
