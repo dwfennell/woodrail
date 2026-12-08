@@ -42,11 +42,6 @@ const SIZES = {
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
 };
 
-const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5491, strictPort: false }, logLevel: "error" });
-await server.listen();
-const PAGE = server.resolvedUrls.local[0];
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 const errors = [];
 const results = [];
 const check = (what, ok, detail = "") => {
@@ -207,6 +202,14 @@ for (const c of CASES)
       await ctx.close();
     }
   }, { about: `${c.size}${c.sandbox ? ", a new Sandbox" : `, ${c.map}`}` });
+// (The server and the browser after the groups are added: `--list`, CI's planner asking for them, needs neither, and
+// its runner has no browser installed. The groups use them only as they run.)
+if (process.argv.includes("--list")) await suite.run();
+const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5491, strictPort: false }, logLevel: "error" });
+await server.listen();
+const PAGE = server.resolvedUrls.local[0];
+const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
+const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
 try {
   await suite.run();
   check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
