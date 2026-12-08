@@ -1425,7 +1425,9 @@ export class Game {
     if (drew) this.lastDrewAt = now;
     // (Work still to land (carving, the land around, models): looked at only while someone waits: idle, nothing.)
     // (A camera glide still running is motion to come too: a slow machine's frames can be farther apart than the quiet.)
-    const coming = this.settling.length > 0 && (piecesWanted() || this.aroundPreparing || this.propLibrary.loading > 0 || this.director.busy);
+    // (And trains moving out of sight, or by less than a pixel, that draw nothing yet: `trainsShown`. Still means the
+    // whole map still, as when any moving car drew.)
+    const coming = this.settling.length > 0 && (piecesWanted() || this.aroundPreparing || this.propLibrary.loading > 0 || this.director.busy || this.trainsUnseen || this.trainsOwed);
     const quiet = !drew && !coming && now - this.lastDrewAt >= SETTLE_QUIET_MS;
     this.settling = this.settling.filter((w) => {
       w.still = drew || coming ? 0 : w.still + 1;
@@ -2280,6 +2282,7 @@ export class Game {
       this.trainsOwed = false;
     }
     this.trainsShown = shown;
+    this.trainsUnseen = changed && !shown;
     return changed;
   }
 
@@ -2290,6 +2293,8 @@ export class Game {
    * follows them, loads and touches, is still placed each tick).
    */
   private trainsShown = false;
+  /** Cars moved this tick without a frame for it (out of sight, or by less than a pixel): `settled` waits for them. */
+  private trainsUnseen = false;
   /** Cars moved in sight by less than a pixel since the last frame drawn: a frame is drawn once they stop. */
   private trainsOwed = false;
   /** The cars where the last frame drew them (`snapshot.transforms`), and how many. */
