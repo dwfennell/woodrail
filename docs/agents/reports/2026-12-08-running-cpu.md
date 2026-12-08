@@ -188,11 +188,16 @@ So the kept-and-copied shadows are the whole pass's shadows. Pictures: `2026-12-
   - Locally, main and the branch alternating (E2E_RESUME=0): `plots-ready` main 3.8 / 3.8 / 5.3 / 3.8 s (first check)
     against the branch 3.7 / 3.3 / 4.8 / 4.1 s, all pass; touch `map-taps` main 39 / 41 s, the branch 42 / 43 s, all
     pass. This session can't re-run failed jobs (403).
-  RESULT_E2E
+  - (A docs-only push runs no e2e: the workflow ignores `docs/**`; `eb30a08` started none.)
+  - **Green: run 48106320615** (at `7e7c5b4`): unit, lint, plan and all 12 shards passed, none on a retry;
+    `plots-ready` 8.5 s, touch `map-taps` 48 s.
 
 ## Commits
 
 - `2ada819` Sim tick: oneWayRound kept per pair of circuits; lapFor and line() without per-tick strings.
 - `776d04f` Shadows: trains' frames draw only what moves over the still casters' depth kept; signal aspects re-pose only their signals.
 - `27f71d2` Shadow split only for shadow maps up to 2048² (phones, lean tiers).
-- RESULT_COMMITS
+- `1d144a3` Memory budgets: the shadow split's kept depth (+20 MB on the mobile tier); report.
+- `eb30a08` Report: CI's first two runs, local plots-ready and map-taps against main.
+- `7e7c5b4` TrackView: a test that an aspect change moves only its signal's arm, as a whole sync would.
+- This report: the green run.
