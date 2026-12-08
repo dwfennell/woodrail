@@ -56,7 +56,8 @@ export interface Stage {
  * and what moves with the trains (their cars, the goods riding on them: `movers`) drawn over a copy of it. A frame
  * where only trains moved draws the trains' shadows alone, not the whole map again (a late map's shadow pass was about
  * a third of a frame's JS with trains in sight). The picture is the same: the same casters, drawn the same way, into
- * the same depth map (`movers` drawn after the rest, in a depth test, is as drawn among them).
+ * the same depth map (`movers` drawn after the rest, in a depth test, is as drawn among them). Only for a map up to a
+ * phone's (`SPLIT_MAX_SIZE`): the kept depth is a second map's memory.
  */
 export interface ShadowSplit {
   /**
@@ -115,6 +116,9 @@ export function shadowTarget(size: number): WebGLRenderTarget {
   return target;
 }
 
+/** The largest shadow map (px a side) drawn in two parts (`ShadowSplit`): the mobile tier's. */
+const SPLIT_MAX_SIZE = 2048;
+
 /** The environment map's cube face size (px): three's default, and on the mobile tier. */
 const ENV_SIZE = 256;
 const ENV_SIZE_MOBILE = 128;
@@ -161,9 +165,13 @@ export function createStage(scene: Scene, renderer: WebGLRenderer, quality: Qual
   // (Allocated now, so the first frame binds it: an unallocated one binds as nothing.)
   renderer.initRenderTarget(shadowMap);
   // The still casters' depth, kept between passes (`ShadowSplit`): the same size and format, so it's copied in whole.
-  const stillMap = shadowTarget(quality.shadowMapSize);
-  stillMap.depthTexture!.name = "sun.shadowMap.still";
-  renderer.initRenderTarget(stillMap);
+  // (Only up to a phone's map, 2048²: 20 MB more on the GPU there, where the shadow pass costs most of the CPU. A
+  // desktop's 4096² would be 80 MB more, for a pass its CPU draws quickly: there it's drawn whole, as before.)
+  const stillMap = quality.shadowMapSize <= SPLIT_MAX_SIZE ? shadowTarget(quality.shadowMapSize) : null;
+  if (stillMap) {
+    stillMap.depthTexture!.name = "sun.shadowMap.still";
+    renderer.initRenderTarget(stillMap);
+  }
   /** Does `stillMap` hold the still casters as the shadow camera sees them now? */
   let stillKept = false;
   const split: ShadowSplit = { mode: "all", movers: null, passes: { all: 0, movers: 0 } };
@@ -198,7 +206,7 @@ export function createStage(scene: Scene, renderer: WebGLRenderer, quality: Qual
       camera.layers.enable(SHADOW_PROXY_LAYER);
       try {
         const drawing = shadows.enabled && (shadows.autoUpdate || shadows.needsUpdate);
-        const movers = drawing && split.movers && lights.length === 1 && lights[0] === sun && sun.shadow.map === shadowMap ? [...split.movers()] : null;
+        const movers = drawing && stillMap && split.movers && lights.length === 1 && lights[0] === sun && sun.shadow.map === shadowMap ? [...split.movers()] : null;
         if (!movers) {
           if (drawing) stillKept = false;
           renderShadows(lights, scene, camera);
@@ -206,7 +214,7 @@ export function createStage(scene: Scene, renderer: WebGLRenderer, quality: Qual
         }
         if (split.mode === "movers" && stillKept) {
           // Only the movers moved: the kept still casters copied in, the movers over them.
-          renderer.copyTextureToTexture(stillMap.depthTexture!, shadowMap.depthTexture!);
+          renderer.copyTextureToTexture(stillMap!.depthTexture!, shadowMap.depthTexture!);
           split.passes.movers++;
         } else {
           // Everything but the movers, kept; then the movers over it.
@@ -220,7 +228,7 @@ export function createStage(scene: Scene, renderer: WebGLRenderer, quality: Qual
           } finally {
             for (let i = 0; i < movers.length; i++) movers[i].visible = shown[i];
           }
-          renderer.copyTextureToTexture(shadowMap.depthTexture!, stillMap.depthTexture!);
+          renderer.copyTextureToTexture(shadowMap.depthTexture!, stillMap!.depthTexture!);
           stillKept = true;
           split.passes.all++;
         }
@@ -271,7 +279,7 @@ export function createStage(scene: Scene, renderer: WebGLRenderer, quality: Qual
     environment = null;
     renewEnvironment();
     if (sun.shadow.map === shadowMap) renderer.initRenderTarget(shadowMap);
-    renderer.initRenderTarget(stillMap);
+    if (stillMap) renderer.initRenderTarget(stillMap);
     stillKept = false;
     patchShadows();
   };
