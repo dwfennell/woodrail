@@ -64,7 +64,7 @@ export const DISP_SECTIONS = { on: ((globalThis as { process?: { env: Record<str
  * worked out afresh per line per tick. `on` off: every one worked out afresh (for comparisons). `verify`: each kept one
  * is worked out afresh too, and a difference throws (src/economy/sections-memo.test.ts).
  */
-export const SECTIONS_MEMO = { on: true, verify: false, hits: { zone: 0, regions: 0, oneWay: 0, lap: 0, circuit: 0, loops: 0, live: 0 } };
+export const SECTIONS_MEMO = { on: true, verify: false, hits: { zone: 0, regions: 0, oneWay: 0, lap: 0, circuit: 0, loops: 0, live: 0, pair: 0 } };
 
 export const STAND_SHORT = 6;
 /** A loop road must be this much (mm) longer than a train for the train to stand on it, clear of both switches. */
@@ -267,6 +267,15 @@ interface Circuit {
   outs: ReadonlySet<number>;
 }
 const NOT_CIRCLING: Circuit = { yes: false, ins: new Set(), outs: new Set() };
+
+/** `Sections.oneWayPair`, worked out: does neither circuit come in by an end the other goes out by (bar dead ends)? */
+function oneWayPairOf(a: Circuit, b: Circuit, ends: ReturnType<typeof deadEndsOf>): boolean {
+  // (Not in a dead end, nor at its mouth: one train at a time goes in and out there (`circuitFrom`).)
+  const single = (x: number) => ends.regionOf.has(x >> 3) || ends.intoAt.has(x);
+  for (const x of a.ins) if (b.outs.has(x) && !single(x)) return false;
+  for (const x of b.ins) if (a.outs.has(x) && !single(x)) return false;
+  return true;
+}
 const NO_AIMS: readonly number[] = [];
 
 /** A way through a section (`Sections.wayOn`): its steps, the slot it ends at (or −1: full; `DEAD_END`), and why not. */
@@ -727,7 +736,10 @@ export class Sections {
   /** The trains each line has room for (kept: see `line`). */
   private readonly admitted = new Map<number, Set<number>>();
   /** Per line: what `line` last worked out of its room (see there), and for what. */
-  private readonly slow = new Map<number, { key: string; topo: Topology; blocked: ReadonlySet<number>; more: number; spareCut: boolean; parked: boolean; other: boolean; oneWay: boolean }>();
+  /** `line`'s scratch: the trains of the line and its peers (by train id), and its `slow` key. */
+  private readonly mineScratch = new Set<number>();
+  private readonly slowKey: number[] = [];
+  private readonly slow = new Map<number, { key: readonly number[]; topo: Topology; blocked: ReadonlySet<number>; more: number; spareCut: boolean; parked: boolean; other: boolean; oneWay: boolean }>();
   /** When each engine was first seen on its line (for the room rule: the first ones are let run). */
   private readonly firstSeen = new Map<number, number>();
   /**
@@ -2154,15 +2166,32 @@ export class Sections {
 
   /** `oneWayRound` of these circuits. */
   private oneWayOf(cs: readonly Circuit[], ends: ReturnType<typeof deadEndsOf>): boolean {
-    // (Not in a dead end, nor at its mouth: one train at a time goes in and out there (`circuitFrom`).)
-    const single = (x: number) => ends.regionOf.has(x >> 3) || ends.intoAt.has(x);
-    for (let a = 0; a < cs.length; a++)
-      for (let b = a + 1; b < cs.length; b++) {
-        for (const x of cs[a].ins) if (cs[b].outs.has(x) && !single(x)) return false;
-        for (const x of cs[b].ins) if (cs[a].outs.has(x) && !single(x)) return false;
-      }
+    for (let a = 0; a < cs.length; a++) for (let b = a + 1; b < cs.length; b++) if (!this.oneWayPair(cs[a], cs[b], ends)) return false;
     return true;
   }
+
+  /**
+   * Do circuits `a` and `b` never run a piece the other way round from one another (`oneWayOf`, for one pair)? Kept by
+   * the two circuits (`circuitOf` keeps each by its train's front, the track, the points and its aims: most ticks the
+   * same objects) and the dead ends: one train's circuit changed, only its pairs are looked at again, not every pair.
+   */
+  private oneWayPair(a: Circuit, b: Circuit, ends: ReturnType<typeof deadEndsOf>): boolean {
+    if (!SECTIONS_MEMO.on) return oneWayPairOf(a, b, ends);
+    let byB = this.pairMemo.get(a);
+    if (!byB || byB.ends !== ends) this.pairMemo.set(a, (byB = { ends, yes: new WeakMap() }));
+    const hit = byB.yes.get(b);
+    if (hit !== undefined) {
+      if (SECTIONS_MEMO.verify) {
+        SECTIONS_MEMO.hits.pair++;
+        if (oneWayPairOf(a, b, ends) !== hit) throw new Error("sections memo: a pair of circuits' one-way answer differs");
+      }
+      return hit;
+    }
+    const yes = oneWayPairOf(a, b, ends);
+    byB.yes.set(b, yes);
+    return yes;
+  }
+  private readonly pairMemo = new WeakMap<Circuit, { ends: object; yes: WeakMap<Circuit, boolean> }>();
 
   /**
    * Is train `u` going the same way along `along` (piece → the end it's come onto by) ahead: its front on it, not heading
@@ -4082,8 +4111,19 @@ export class Sections {
     if (this.shared && loops >= 0 && this.sim.trainCount > engines.length + peers.length) {
       const regions = this.regionsOn(lineId, net);
       for (const t of this.sim.trains()) {
-        if (t.derailed || this.host.drive(t) === 0 || !t.cars.some((c) => c.kind === "engine")) continue;
-        if (t.cars.some((c) => c.kind === "engine" && this.host.lineOf(c.id) >= 0)) continue;
+        // (An engine, none of its engines on a line, and driven: the cheap looks first, in one pass over its cars.)
+        if (t.derailed) continue;
+        let engine = false;
+        let onLine = false;
+        for (const c of t.cars) {
+          if (c.kind !== "engine") continue;
+          engine = true;
+          if (this.host.lineOf(c.id) >= 0) {
+            onLine = true;
+            break;
+          }
+        }
+        if (!engine || onLine || this.host.drive(t) === 0) continue;
         if (!t.bogies.some((b) => regions.has(regionOf(topo, b.pieceId) ?? NaN)) && !this.comesInto(t, topo, regions)) continue;
         loose.push(engineOf(t));
         looseTrains.push(t);
@@ -4100,7 +4140,10 @@ export class Sections {
     let oneWay = false;
     if (managed) {
       // Every other train on the track (another line's, or one standing on its own) is in the way where it stands.
-      const mine = new Set([...engines, ...peers].map((e) => this.sim.findCar(e)?.train.id ?? -1));
+      const mine = this.mineScratch;
+      mine.clear();
+      for (const e of engines) mine.add(this.sim.findCar(e)?.train.id ?? -1);
+      for (const e of peers) mine.add(this.sim.findCar(e)?.train.id ?? -1);
       for (const t of looseTrains) mine.add(t.id);
       for (const t of this.sim.trains()) if (!t.derailed && !mine.has(t.id)) foreign.push(t);
       // Which trains it has room for: kept once given (a train is never left without room mid-way), more let in as
@@ -4112,9 +4155,13 @@ export class Sections {
       for (const e of [...admitted]) if (!engines.includes(e)) admitted.delete(e);
       // (Worked out afresh every `CHECK_TICKS`, or as soon as a train comes onto or leaves the line, or the track or the
       // trains not on the line change; in between, as last worked out.)
-      const key = `${engines.join(",")}|${foreign.map((t) => t.id).join(",")}`;
+      // (As numbers: how many engines, the engines, then the other trains' ids. Not a string built every tick.)
+      const key = this.slowKey;
+      key.length = 0;
+      key.push(engines.length, ...engines);
+      for (const t of foreign) key.push(t.id);
       const last = this.slow.get(lineId);
-      if (last && last.key === key && last.topo === topo && this.sim.ticks % CHECK_TICKS !== 0) {
+      if (last && last.topo === topo && this.sim.ticks % CHECK_TICKS !== 0 && sameNumbers(last.key, key)) {
         blocked = last.blocked;
         more = last.more;
         spareCut = last.spareCut;
@@ -4122,6 +4169,8 @@ export class Sections {
         other = last.other;
         oneWay = last.oneWay;
       } else {
+        // (Copied now: the scratch is `line`'s, and what follows may ask for another line.)
+        const kept = [...key];
         const order = [...engines].sort((a, b) => this.firstSeen.get(a)! - this.firstSeen.get(b)!);
         // (The loops whose roads hold a train standing that has no room (`adm`: those with room), or one not on the line.)
         // (Only its own loops: one on another line's way is none of its room.)
@@ -4298,7 +4347,7 @@ export class Sections {
         if (engines.length > admitted.size) more = toLay(held.gone);
         parked = held.gone > 0;
         other = parked && !byParked;
-        this.slow.set(lineId, { key, topo, blocked, more, spareCut, parked, other, oneWay });
+        this.slow.set(lineId, { key: kept, topo, blocked, more, spareCut, parked, other, oneWay });
       }
       // Trains gone from the line give up what they held.
       for (const [e, st] of this.states) if (this.host.lineOf(e) === lineId && !engines.includes(e)) this.states.delete(st.engine);
@@ -4742,15 +4791,18 @@ export class Sections {
     if (lineId < 0) return undefined;
     // (Lines sharing its track (`network`) go round one lap: the user's (a) is about trains on one track, not line labels.)
     const lines = this.network().get(lineId)?.lines ?? [lineId];
-    const first = Math.min(...lines);
+    let first = lines[0];
+    for (let i = 1; i < lines.length; i++) if (lines[i] < first) first = lines[i];
     const hit = this.laps.get(first);
-    if (hit && hit.revision === this.layout.revision && hit.lines === lines.join(",") && (hit.lap || this.sim.ticks === hit.at)) return hit.lap ?? undefined;
+    // (Its lines compared as numbers, not a string joined at every ask.)
+    const same = !!hit && hit.revision === this.layout.revision && sameNumbers(hit.lines, lines);
+    if (same && (hit.lap || this.sim.ticks === hit.at)) return hit.lap ?? undefined;
     const engines: number[] = [];
     for (const l of lines) engines.push(...this.host.live(l));
     // (None found: looked for again each tick, as its trains move onto the ring. Kept by what `findLap` walks from: the
     // lines' ways, the dead ends, the points and decks, and each train's front and the way it's driven.)
     const from = SECTIONS_MEMO.on && engines.length >= 2 ? this.lapFrom(lines, engines) : null;
-    if (from && hit && !hit.lap && hit.revision === this.layout.revision && hit.lines === lines.join(",") && hit.from && sameRefs(hit.from.refs, from.refs) && sameNumbers(hit.from.nums, from.nums)) {
+    if (from && same && !hit.lap && hit.from && sameRefs(hit.from.refs, from.refs) && sameNumbers(hit.from.nums, from.nums)) {
       if (SECTIONS_MEMO.verify) {
         SECTIONS_MEMO.hits.lap++;
         if (this.findLap(lines, engines) !== null) throw new Error(`sections memo: lap of lines ${lines} differs`);
@@ -4759,10 +4811,10 @@ export class Sections {
       return undefined;
     }
     const lap = engines.length < 2 ? null : this.findLap(lines, engines);
-    this.laps.set(first, { revision: this.layout.revision, lines: lines.join(","), at: this.sim.ticks, lap, from });
+    this.laps.set(first, { revision: this.layout.revision, lines: [...lines], at: this.sim.ticks, lap, from });
     return lap ?? undefined;
   }
-  private readonly laps = new Map<number, { revision: number; lines: string; at: number; lap: Lap | null; from: { refs: readonly object[]; nums: readonly number[] } | null }>();
+  private readonly laps = new Map<number, { revision: number; lines: readonly number[]; at: number; lap: Lap | null; from: { refs: readonly object[]; nums: readonly number[] } | null }>();
 
   /** What `findLap(lines, engines)` is worked out from, besides the track's revision (see `lapFor`). */
   private lapFrom(lines: readonly number[], engines: readonly number[]): { refs: readonly object[]; nums: readonly number[] } {

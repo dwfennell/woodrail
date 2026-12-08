@@ -10,7 +10,7 @@ import WAREHOUSE from "../../tools/perf/maps/warehouse.txt?raw";
 
 /**
  * Sections keeps what `line` works out of the track and the trains' places (`SECTIONS_MEMO`: a running train's zone,
- * the regions a line's network runs through, whether its trains go round one way, a line's loops and trains within a
+ * the regions a line's network runs through, whether its trains go round one way (and each pair of their circuits), a line's loops and trains within a
  * `line` call) by what it's worked out from, not afresh per line per tick; the economy keeps a car's crane work and a
  * stop's pick-up rule within one `depotCap` call and each line's engines by its lines' changes (`ECONOMY_MEMO`); the
  * sim where it last found each car (`SIM_MEMO`). This holds them to the fresh answer: fuzzed runs
@@ -119,6 +119,7 @@ describe("the sim tick's kept answers are the fresh ones (SECTIONS_MEMO, ECONOMY
     expect(SECTIONS_MEMO.hits.circuit - hits0.circuit).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.loops - hits0.loops).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.live - hits0.live).toBeGreaterThan(0);
+    expect(SECTIONS_MEMO.hits.pair - hits0.pair).toBeGreaterThan(0);
     expect(ECONOMY_MEMO.hits.service - economy0.service).toBeGreaterThan(0);
     expect(ECONOMY_MEMO.hits.picks - economy0.picks).toBeGreaterThan(0);
     expect(ECONOMY_MEMO.hits.lines - economy0.lines).toBeGreaterThan(0);
