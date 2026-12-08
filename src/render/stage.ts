@@ -18,6 +18,7 @@ import {
   UnsignedIntType,
   WebGLRenderTarget,
   type Camera,
+  type Object3D,
   type WebGLRenderer,
 } from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
@@ -46,6 +47,28 @@ export interface Stage {
   renewEnvironment(): void;
   /** After a lost context is back (three's new shadow map renderer): the environment map made again, shadows as before. */
   restored(): void;
+  /** How the next shadow pass is drawn: the still casters kept, the moving ones drawn over them (`ShadowSplit`). */
+  readonly shadowSplit: ShadowSplit;
+}
+
+/**
+ * The sun's shadow map in two parts: what stands still (the track, the land, buildings, trees) drawn once and kept,
+ * and what moves with the trains (their cars, the goods riding on them: `movers`) drawn over a copy of it. A frame
+ * where only trains moved draws the trains' shadows alone, not the whole map again (a late map's shadow pass was about
+ * a third of a frame's JS with trains in sight). The picture is the same: the same casters, drawn the same way, into
+ * the same depth map (`movers` drawn after the rest, in a depth test, is as drawn among them).
+ */
+export interface ShadowSplit {
+  /**
+   * The next shadow pass: `"all"` (the still casters drawn again and kept, the movers over them), or `"movers"` (the
+   * kept still ones copied in, the movers drawn over them; as `"all"` if none are kept). Set by the game each frame it
+   * draws the shadow map.
+   */
+  mode: "all" | "movers";
+  /** The casters that move with the trains (each a root: all under it moves). Not kept with the still ones. */
+  movers: (() => Iterable<Object3D>) | null;
+  /** Shadow passes of each kind (the perf tools' counts). */
+  readonly passes: { all: number; movers: number };
 }
 
 /** A sky dome coloured by elevation: haze at and below the horizon, rising to pale blue. */
@@ -137,18 +160,71 @@ export function createStage(scene: Scene, renderer: WebGLRenderer, quality: Qual
   sun.shadow.map = shadowMap;
   // (Allocated now, so the first frame binds it: an unallocated one binds as nothing.)
   renderer.initRenderTarget(shadowMap);
+  // The still casters' depth, kept between passes (`ShadowSplit`): the same size and format, so it's copied in whole.
+  const stillMap = shadowTarget(quality.shadowMapSize);
+  stillMap.depthTexture!.name = "sun.shadowMap.still";
+  renderer.initRenderTarget(stillMap);
+  /** Does `stillMap` hold the still casters as the shadow camera sees them now? */
+  let stillKept = false;
+  const split: ShadowSplit = { mode: "all", movers: null, passes: { all: 0, movers: 0 } };
   // The shadow camera also sees the shadow-only stand-ins (see SHADOW_PROXY_LAYER).
   sun.shadow.camera.layers.enable(SHADOW_PROXY_LAYER);
   // three tests a caster's layers against the view's camera, not the shadow camera: during the shadow pass only, the
   // view's camera sees the stand-ins too. (They still never reach the screen: its list is made before the shadow pass.)
   // (Installed again after a lost context comes back: three makes a new shadow map renderer then.)
   const patchShadows = () => {
-    const renderShadows = renderer.shadowMap.render.bind(renderer.shadowMap);
+    const shadows = renderer.shadowMap;
+    const renderShadows = shadows.render.bind(shadows);
+    // (The movers, drawn over what's in the map: a holder whose children are they, not their parent (nothing is moved
+    // from where it hangs: three's pass reads only `children` and each one's own world matrix); three's clear of the
+    // map is skipped for it.)
+    const holder = new Group();
+    const noClear = () => {};
+    const drawMovers = (lights: Parameters<typeof renderShadows>[0], camera: Camera, list: Object3D[]) => {
+      holder.children = list;
+      const clear = renderer.clear;
+      renderer.clear = noClear;
+      shadows.needsUpdate = true;
+      try {
+        renderShadows(lights, holder as unknown as Scene, camera);
+      } finally {
+        renderer.clear = clear;
+        holder.children = [];
+      }
+    };
+    const shown: boolean[] = [];
     renderer.shadowMap.render = (lights, scene, camera) => {
       const had = camera.layers.isEnabled(SHADOW_PROXY_LAYER);
       camera.layers.enable(SHADOW_PROXY_LAYER);
       try {
-        renderShadows(lights, scene, camera);
+        const drawing = shadows.enabled && (shadows.autoUpdate || shadows.needsUpdate);
+        const movers = drawing && split.movers && lights.length === 1 && lights[0] === sun && sun.shadow.map === shadowMap ? [...split.movers()] : null;
+        if (!movers) {
+          if (drawing) stillKept = false;
+          renderShadows(lights, scene, camera);
+          return;
+        }
+        if (split.mode === "movers" && stillKept) {
+          // Only the movers moved: the kept still casters copied in, the movers over them.
+          renderer.copyTextureToTexture(stillMap.depthTexture!, shadowMap.depthTexture!);
+          split.passes.movers++;
+        } else {
+          // Everything but the movers, kept; then the movers over it.
+          shown.length = 0;
+          for (const m of movers) {
+            shown.push(m.visible);
+            m.visible = false;
+          }
+          try {
+            renderShadows(lights, scene, camera);
+          } finally {
+            for (let i = 0; i < movers.length; i++) movers[i].visible = shown[i];
+          }
+          renderer.copyTextureToTexture(shadowMap.depthTexture!, stillMap.depthTexture!);
+          stillKept = true;
+          split.passes.all++;
+        }
+        drawMovers(lights, camera, movers);
       } finally {
         if (!had) camera.layers.disable(SHADOW_PROXY_LAYER);
       }
@@ -166,6 +242,8 @@ export function createStage(scene: Scene, renderer: WebGLRenderer, quality: Qual
   const sunDir = { x: (0.72 / bearing) * Math.cos(SUN_ELEVATION), y: Math.sin(SUN_ELEVATION), z: (0.48 / bearing) * Math.cos(SUN_ELEVATION) };
   const shadowFit = { x: 0, z: 0, radius: 2000 };
   const fitShadow = (x: number, z: number, radius: number) => {
+    // (The shadow camera moves: the still casters kept are seen from where it was.)
+    stillKept = false;
     shadowFit.x = x;
     shadowFit.z = z;
     shadowFit.radius = radius;
@@ -193,8 +271,10 @@ export function createStage(scene: Scene, renderer: WebGLRenderer, quality: Qual
     environment = null;
     renewEnvironment();
     if (sun.shadow.map === shadowMap) renderer.initRenderTarget(shadowMap);
+    renderer.initRenderTarget(stillMap);
+    stillKept = false;
     patchShadows();
   };
 
-  return { group, sun, fitShadow, shadowFit, update, renewEnvironment, restored };
+  return { group, sun, fitShadow, shadowFit, update, renewEnvironment, restored, shadowSplit: split };
 }

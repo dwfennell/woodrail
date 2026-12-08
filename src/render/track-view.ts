@@ -1573,6 +1573,7 @@ export class TrackView {
 
   private syncLevers(swing?: (pieceId: number) => boolean): void {
     const live = new Set<number>();
+    this.signalPieces.length = 0;
     for (const id of this.layout.pieceIds()) {
       const p = this.layout.getPiece(id)!;
       const def = getPieceDef(p.type, p.flipped);
@@ -1581,6 +1582,7 @@ export class TrackView {
         // (A signal skin's post is its kit's model, drawn by `KitView`, its aspect shown by its moving parts.)
         if (kitOf(p.type)) continue;
         live.add(id);
+        this.signalPieces.push(id);
         // A signal piece: its post beside the far end on the right of the way it guards (clear of a road where
         // there's room), the arm up at clear and level at red.
         const signal = this.signalPost(id);
@@ -1692,6 +1694,27 @@ export class TrackView {
     const [a, b] = w.arrows;
     const arrows = a.map((v, i) => (i % 3 === 2 ? lerpAngle(v, b[i], ka) : v + (b[i] - v) * ka));
     return { lean: w.lean[0].map((l, i) => l + ((w.lean[1][i] ?? l) - l) * kl), arm: w.arm[0] + (w.arm[1] - w.arm[0]) * ka, arrows };
+  }
+
+  /** The signal pieces drawn here (not a kit's skin), as the last `syncLevers` found them: their arms show the aspect. */
+  private readonly signalPieces: number[] = [];
+
+  /**
+   * Set the signal pieces' arms to their aspects (`signalClear`): all an aspect change alone changes here
+   * (`syncSwitches` places every lever and post again). Into `out`: the pieces whose arm moved.
+   */
+  syncSignalArms(out: number[]): number[] {
+    out.length = 0;
+    for (const id of this.signalPieces) {
+      const signal = this.signals.get(id);
+      if (!signal) continue;
+      const x = this.signalClear?.(id) === false ? 0 : -SIGNAL_RAISED;
+      if (signal.arm.rotation.x === x) continue;
+      signal.arm.rotation.x = x;
+      signal.root.updateMatrixWorld(true);
+      out.push(id);
+    }
+    return out;
   }
 
   /** Draw a switch's lever and signal arm as they stand now (part way over, while swinging). */

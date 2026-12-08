@@ -97,6 +97,33 @@ describe("signal marks' drawing", () => {
     expect(view.animate(0.016)).toBe(false);
   });
 
+  it("says what changed: the marks (they cast shadows), or only an aspect (which marks); an unseen glide asks for no frame", () => {
+    const layout = new Layout();
+    const ids = chain(layout, [S, S, S, S]);
+    const sim = aspects();
+    const view = new SignalMarksView(layout, sim, mats, fakeModels());
+    const a = layout.addSignal(connectorRef(ids[0], 1), "semaphore");
+    layout.addSignal(connectorRef(ids[2], 1), "semaphore");
+    expect(view.sync()).toBe(true);
+    expect(view.changedLayout).toBe(true);
+    // An aspect alone: the one mark, by its post top.
+    sim.clear.set(a, false);
+    sim.signalsVersion++;
+    expect(view.sync()).toBe(true);
+    expect(view.changedLayout).toBe(false);
+    expect(view.changedTops).toHaveLength(1);
+    expect(view.changedTops[0].x).toBeLessThan(216 + 1);
+    // Gliding out of sight: moved on (drawn as it stands when next drawn), no frame asked for.
+    const from = view.shownOf(a)!.angle;
+    expect(view.animate(0.1, () => false)).toBe(false);
+    expect(view.shownOf(a)!.angle).not.toBe(from);
+    expect(view.animate(0.016, () => true)).toBe(true);
+    // A mark taken away: the marks changed.
+    layout.removeSignal(a);
+    expect(view.sync()).toBe(true);
+    expect(view.changedLayout).toBe(true);
+  });
+
   it("two signals side by side on double track, the same way: a gantry over both", () => {
     const layout = new Layout();
     const [a, b] = chain(layout, ["double-straight", "double-straight"]);

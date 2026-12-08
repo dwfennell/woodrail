@@ -1111,6 +1111,14 @@ export class DepotView {
     this.cargoMeshes = this.allUnits.flatMap((u) => u.parts);
   }
 
+  /**
+   * The goods' and heaps' instanced meshes: wagons' loads ride in them with the piles (one buffer a kind), so they move
+   * with the trains (the sun's shadow map draws them over the still casters kept: `ShadowSplit`).
+   */
+  get shadowMovers(): readonly Object3D[] {
+    return this.cargoMeshes;
+  }
+
   /** A crane frame part's paint. */
   private frameMat(part: FramePart): Material {
     return part === "foot" || part === "mast" ? this.mats.naturalWood : this.mats.lacquer(part === "cap" ? "#c8442f" : "#2f6db5");

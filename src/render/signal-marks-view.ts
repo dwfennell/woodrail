@@ -346,6 +346,10 @@ export class SignalMarksView {
     const key = `${standKey}:${this.sim.signalsVersion}`;
     if (key === this.key) return false;
     this.key = key;
+    // (What changed, for the game: the marks themselves (where they stand, their look), or only aspects (arms and lamps,
+    // which cast no shadow: the marks that changed, `changedTops`).)
+    this.changedLayout = this.standKey !== standKey || this.stands === null;
+    this.changedTops.length = 0;
     const was = this.byId;
     this.shown = [];
     this.byId = new Map();
@@ -357,9 +361,11 @@ export class SignalMarksView {
       this.stands = this.standsOf(L);
     }
     const { marks, poses, partner } = this.stands!;
+    let count = 0;
     for (const m of marks) {
       const j = poses.get(m.id);
       if (!j) continue;
+      count++;
       const other = partner.get(m.id) ?? -1;
       let look: Look = other !== -1 ? "gantry" : m.style;
       let road = 0;
@@ -385,6 +391,8 @@ export class SignalMarksView {
       const target = arm ? (clear ? arm.clear! : arm.red!) : 0;
       const top = this.topIn(look, world, road);
       const s: MarkShown = { id: m.id, look, world, mirrored, road, clear, held: m.held, angle: target, from: target, to: target, t: 1, top, partner: look === "gantry" ? other : -1 };
+      if (!prior || prior.look !== look || prior.mirrored !== mirrored || prior.road !== road || prior.partner !== s.partner || !prior.world.equals(world)) this.changedLayout = true;
+      else if (prior.clear !== clear || prior.held !== m.held) this.changedTops.push(top);
       // (Its aspect changed while drawn the same: its arm glides there from where it was.)
       if (prior && prior.look === look && prior.to !== target) {
         s.angle = prior.angle;
@@ -394,9 +402,18 @@ export class SignalMarksView {
       this.shown.push(s);
       this.byId.set(m.id, s);
     }
+    // (A mark gone: its drawing went with it.)
+    if (count !== was.size) this.changedLayout = true;
     this.draw();
     return true;
   }
+
+  /**
+   * What the last `sync` that changed anything changed: the marks themselves (where they stand, their look: their posts
+   * cast shadows), else only aspects, of the marks whose post tops are in `changedTops` (arms and lamps: no shadow).
+   */
+  changedLayout = true;
+  readonly changedTops: Vector3[] = [];
 
   /** Where a look's post top (a gantry's head over `road`) stands, in the world. */
   private topIn(look: Look, world: Matrix4, road: number): Vector3 {
@@ -446,17 +463,20 @@ export class SignalMarksView {
    * Arms gliding to a new aspect (`ARM_GLIDE_S`): moved on by `dt` seconds. True while any is still on its way (the
    * caller draws a frame); nothing to do (false) once all are at rest. Arms cast no shadow, so a glide never redraws them.
    */
-  animate(dt: number): boolean {
+  animate(dt: number, seen?: (top: Vector3) => boolean): boolean {
     let moving = false;
+    // (With `seen`: true only while an arm it sees is gliding. One out of sight glides on unseen, asking for no frame.)
+    let shown = !seen;
     for (const s of this.shown) {
       if (s.t >= 1) continue;
       s.t = Math.min(1, s.t + dt / ARM_GLIDE_S);
       const e = s.t * s.t * (3 - 2 * s.t);
       s.angle = s.from + (s.to - s.from) * e;
       moving = true;
+      if (!shown && seen!(s.top)) shown = true;
     }
     if (moving) this.draw();
-    return moving;
+    return moving && shown;
   }
 
   /** Is any arm still gliding? */

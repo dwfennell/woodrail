@@ -466,6 +466,13 @@ export class Game {
     this.scene.add(this.tunnelsView.group);
     this.scene.add(this.metroLine.group);
     this.depotView = new DepotView(this.mats);
+    // (What moves with the trains, for the sun's shadow map: drawn over the still casters' depth, kept between passes.)
+    const movers: Object3D[] = [];
+    this.stage.shadowSplit.movers = () => {
+      movers.length = 0;
+      movers.push(this.trainView.group, ...this.depotView.shadowMovers, this.riverBoats.group, this.turbinesView.group, this.stationTouches.group, this.touches.group);
+      return movers;
+    };
     this.scene.add(this.depotView.group);
     this.depotView.setWorld(this.economy, this.layout);
     this.ruinsView = new RuinsView(this.mats, this.depotView);
@@ -1543,14 +1550,21 @@ export class Game {
     // A signal changed aspect: its arm moves (nothing else is redrawn).
     // Signal marks: worked out again only when a mark, the track or an aspect changed.
     if (this.marksView.sync()) {
-      this.invalidate();
+      // (The marks themselves changed (where they stand, their look): drawn, shadows too. Only aspects: their arms and
+      // lamps cast no shadow, and are drawn only if one that changed is in view (last frame's camera: a camera move
+      // draws anyway).)
+      if (this.marksView.changedLayout) this.invalidate();
+      else if (this.marksView.changedTops.some(this.markSeen)) this.redraw();
       // (An open signal card says what it shows now: told only on a change.)
       this.onMarksChanged?.();
     }
     if (this.sim.signalsVersion !== this.signalsShown) {
       this.signalsShown = this.sim.signalsVersion;
-      this.trackView.syncSwitches();
-      this.invalidate();
+      // (An aspect changed: only the signal pieces' arms are posed again (the levers and posts stand as the track's last
+      // sync put them: every piece was looked at again, a late map's 696 several times a second). A frame, with its
+      // shadows (an arm casts one), only for an arm that moved in view or in the sun's shadow box.)
+      const moved = this.trackView.syncSignalArms(this.armsMoved);
+      if (moved.some(this.armSeen)) this.invalidate();
     }
     // The stations' touches: stepped only on a frame with station events (a halt, someone on or off, a train off) or
     // while something of theirs moves; the big stations' guards and boards set again only when pieces or routes change.
@@ -1590,11 +1604,17 @@ export class Game {
     // (a camera move draws anyway, and the next frame looks again).
     this.ambientEye.set(this.camera, this.sizedH);
     let ambient = false;
+    // (Of those, what moves with the trains' kind of thing, drawn over the still casters' shadows kept (`ShadowSplit`,
+    // `movers`): the trains and their loads, the boats on the rivers, the turbines' rotors, the people at the stations
+    // and beside the track.)
+    let moversActive = false;
+    let moversAmbient = false;
     // Signal arms gliding to a new aspect (about 0.3 s): frames only while they do.
-    if (this.marksView.animate(dt)) active = true;
+    // (Arms cast no shadow: drawn, the shadow map kept; and only while one gliding is in view.)
+    if (this.marksView.animate(dt, this.markSeen)) this.redraw();
     // The player's boats: placed by game time since the fleet's last tick (still while paused). Before the depots: the
     // made goods on their decks are drawn with the depots' loads, where the barges are this frame.
-    if (this.riverBoats.update(this.fleet, this.economy.boats, Math.min(2, Math.max(0, this.simSeconds - this.fleet.tickedAt)), this.camera, this.ambientEye, this.layout.piecesVersion, this.landscape.grid.revision)) ambient = true;
+    if (this.riverBoats.update(this.fleet, this.economy.boats, Math.min(2, Math.max(0, this.simSeconds - this.fleet.tickedAt)), this.camera, this.ambientEye, this.layout.piecesVersion, this.landscape.grid.revision)) moversAmbient = true;
     // Depots' cranes and saws move by the game's time (paused, they hold still), and ask for frames only in view.
     const trainsMoved = this.trainsChanged();
     const depots = this.depotView.update(this.economy, this.snapshot.ids, this.snapshot.count, (id) => this.trainView.carObject(id), this.simSeconds, this.paused, trainsMoved || tipping || this.trainView.hoisted, this.ambientEye);
@@ -1610,7 +1630,10 @@ export class Game {
     }
     // (Trains moving only out of sight and out of the sun's shadow box, or by less than a drawn pixel, draw nothing
     // yet: `trainsShown`.)
-    if (this.trainsShown || tipping || this.flourishes.casting > 0 || this.touchesMoving) active = true;
+    // (Trains alone moving: their shadows are drawn over the still casters' kept (`ShadowSplit`), not the whole map's.)
+    const trainsShown = this.trainsShown;
+    if (tipping || this.flourishes.casting > 0) active = true;
+    if (this.touchesMoving) moversActive = true;
     // Flourishes that move nothing casting a shadow (draw's ghosts catching up with the line): drawn every frame, as
     // the rest, but the shadow map isn't drawn again for them.
     const shownOnly = this.flourishes.count > 0;
@@ -1619,7 +1642,7 @@ export class Game {
     // look for trains only on frames where trains moved, or while one waves.
     this.syncTouches();
     if (trainsMoved) this.noteFirstTrain();
-    if ((trainsMoved || this.touches.waving) && this.touches.update(this.snapshot, dt, this.camera)) active = true;
+    if ((trainsMoved || this.touches.waving) && this.touches.update(this.snapshot, dt, this.camera)) moversActive = true;
     // Kits' moving parts (doors, cranes, spouts, a turntable's deck, a signal's arm or lamps): looked at only on frames
     // where trains moved, one halted, a switch was thrown (a deck turns), a signal changed aspect or a ride moved on
     // (a lift's platform: only as the sim ticks, so never while paused), or while one is
@@ -1661,10 +1684,17 @@ export class Game {
     if (yards === "sliding") active = true;
     else if (yards === "sailing") ambient = true;
     // Wind turbines' rotors: turning only in view and near enough to see, never while paused.
-    if (this.turbinesView.update(dt, this.paused, this.ambientEye)) ambient = true;
-    // Things casting shadows have moved (the camera alone doesn't change the shadow map).
-    const shadowsMoved = active || ambient || this.shadowsMoving;
+    if (this.turbinesView.update(dt, this.paused, this.ambientEye)) moversAmbient = true;
+    // Things casting shadows have moved (the camera alone doesn't change the shadow map): still ones (anything but the
+    // trains and the goods they carry), or the trains.
+    const stillsMoved = active || ambient || this.shadowsMoving;
+    const shadowsMoved = stillsMoved || trainsShown || moversActive || moversAmbient || this.moversMoving;
+    // (What was skipped for an ambient frame (below) and owed now: a still caster's, or only a mover's.)
+    const stillAmbient = ambient;
+    if (trainsShown || moversActive) active = true;
+    if (moversAmbient) ambient = true;
     this.shadowsMoving = false;
+    this.moversMoving = false;
     // Road vehicles moving in view: drawn, but they cast no shadows (their blob is baked), so no shadow pass for them.
     if (this.roadVehiclesView.update(this.economy.roadVehicles, this.camera, this.ambientEye)) ambient = true;
     this.onFrame?.(dt);
@@ -1727,8 +1757,9 @@ export class Game {
     // moves is posed by the clock, so the next frame drawn shows it where it is then.
     if (ambient && !active && !shownOnly && !this.dirty && !this.redrawn && (now - this.lastDrawnAt) * 1000 < AMBIENT_FRAME_MS - FRAME_SLACK_MS) {
       this.drewLastTick = false;
-      // (Its shadows are drawn on the next frame drawn.)
-      this.shadowsMoving = true;
+      // (Its shadows are drawn on the next frame drawn: the still casters' again, or only the movers'.)
+      if (stillAmbient) this.shadowsMoving = true;
+      if (moversAmbient) this.moversMoving = true;
       return;
     }
     // (No drawing while the context is lost: the frame stays wanted, for when it's back.)
@@ -1760,6 +1791,8 @@ export class Game {
     const pixelsHigh = this.sizedH * Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio);
     this.trackView.setDetail(this.camera.position, pixelsHigh / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
     if (shadowsMoved || once || refit || culled || this.carvedUnseen) this.renderer.shadowMap.needsUpdate = true;
+    // (Only the trains moved: the still casters' depth kept from the last pass, the trains drawn over it.)
+    this.stage.shadowSplit.mode = stillsMoved || once || refit || culled || this.carvedUnseen ? "all" : "movers";
     this.carvedUnseen = false;
     // The very first frame draws no shadows (it's behind the loading screen), and the next one does: three draws the
     // shadow pass before it sets the frame's lights up, so on a scene's first frame its depth shaders were compiled for
@@ -2198,6 +2231,8 @@ export class Game {
   /** Picks the drawing resolution (see `resolution.ts`). */
   private readonly resolution: ResolutionGovernor;
   private shadowsMoving = false;
+  /** Only movers (`ShadowSplit.movers`) moved for an ambient frame skipped: their shadows drawn on the next one drawn. */
+  private moversMoving = false;
   /** Pieces out of view took their carved geometry: the shadow map is drawn again with the next frame drawn. */
   private carvedUnseen = false;
   private readonly lastCamera = new Float64Array(12);
@@ -2319,6 +2354,23 @@ export class Game {
     return this.ambientEye.pixels(t[o], t[o + 1], t[o + 2], mm);
   }
 
+  /** Signal pieces whose arm the last aspect change moved (`TrackView.syncSignalArms`'s scratch). */
+  private readonly armsMoved: number[] = [];
+
+  /** Is a mark's post top in view (last frame's camera)? Its arm and lamps cast no shadow: only the view counts. */
+  private readonly markSeen = (top: Vector3): boolean => this.ambientEye.sees(top.x, top.y, top.z, MARK_REACH, 0);
+
+  /**
+   * Is a signal piece's arm (it casts a shadow) in view, or in the sun's shadow box (as `carSeen`)? Out of both, its
+   * aspect changing draws nothing: neither the picture nor the shadow map shows it.
+   */
+  private readonly armSeen = (pieceId: number): boolean => {
+    const p = this.layout.getPiece(pieceId);
+    if (!p) return true;
+    const fit = this.stage.shadowFit;
+    return this.carSeen(p.pose.x, p.y, p.pose.z, fit, fit.radius * Math.SQRT2 + CAR_REACH);
+  };
+
   private carSeen(x: number, y: number, z: number, fit: { x: number; z: number }, shadowReach: number): boolean {
     if (this.ambientEye.sees(x, y, z, CAR_REACH, 0)) return true;
     const dx = x - fit.x;
@@ -2331,8 +2383,11 @@ const NO_EVENTS: readonly never[] = [];
 
 /** How far from a car's middle it, what rides on it, and what's drawn with it reach (mm): a long coach is ~150. */
 const CAR_REACH = 160;
+/** How far from a signal mark's post top it reaches (mm): a gantry's head, or a post with its arm. */
+const MARK_REACH = 120;
 
 /** Halfway between two points (a car's bogies). */
 function midpoint(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
 }
+
