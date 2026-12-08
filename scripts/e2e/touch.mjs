@@ -1445,11 +1445,29 @@ function mapHelpers(p) {
   }, what);
   const onScreen = async (what) => {
     const v = await worldAt(what);
-    return p.evaluate((v) => {
+    const at = await p.evaluate((v) => {
       const w = window.woodrail;
       const c = new w.camera.position.constructor(v.x, v.y, v.z).project(w.camera);
       return [((c.x + 1) / 2) * innerWidth, ((1 - c.y) / 2) * innerHeight];
     }, v);
+    if (what.engine === undefined) return at;
+    // An engine is tapped where it's seen, as a player does: its middle at rail height unless something stands in front
+    // of it there (a depot's shed it waits under: the game gives the tap to the shed, so its card opened, not the
+    // engine's), then along its length and up its body, the first point the game's own pick says is this engine.
+    return p.evaluate(([e, at]) => {
+      const w = window.woodrail;
+      const mine = (x, y) => { const k = w.interaction.pick(x, y, true); return k?.kind === "car" && k.carId === e; };
+      if (mine(at[0], at[1])) return at;
+      const t = w.sim.findCar(e)?.train;
+      if (!t) return at;
+      const [a, b] = [t.world[0], t.world[1]];
+      for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) for (const up of [0, 15, 30, 45]) {
+        const c = new w.camera.position.constructor(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f + up, a.z + (b.z - a.z) * f).project(w.camera);
+        const xy = [((c.x + 1) / 2) * innerWidth, ((1 - c.y) / 2) * innerHeight];
+        if (mine(xy[0], xy[1])) return xy;
+      }
+      return at;
+    }, [what.engine, at]);
   };
   const still = async () => {
     await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
@@ -1598,15 +1616,16 @@ async function twoRoutes(ctx, p) {
   const lines = () => p.evaluate((E) => E.map((e) => { const w = window.woodrail; const id = w.economy.lineIdOf.get(e); return { line: id === undefined ? null : w.economy.lines.get(id)?.name ?? null, stops: w.economy.routeOf(e)?.stops.map((s) => s.depotId) ?? null }; }), setup.engines);
   const afterHold = await lines();
   check("routes: a train picked up and moved keeps its route, and the other keeps its own (#4)", lifted === "drag-train" && moved && afterHold.every((x, k) => JSON.stringify(x.stops) === JSON.stringify(setup.places[k])) && afterHold[0].line === planned[0].line && afterHold[1].line === planned[1].line, JSON.stringify({ lifted, moved, afterHold, pressed }));
-  // Each card shows its own line.
+  // Each card shows its own line: the card a tap on each engine opens is that engine's (not left closed, its line read
+  // from the last card's hidden row), and its line is the one planned for it.
   const cards = [];
   for (const e of setup.engines) {
     await tapOn({ engine: e });
     await frames(p);
-    cards.push(await lineText());
+    cards.push({ open: await p.evaluate(() => window.woodrail.interaction.openEngineCarId), line: await lineText() });
     await p.keyboard.press("Escape");
   }
-  check("routes: each train's card shows its own line", cards[0] === planned[0].line && cards[1] === planned[1].line, JSON.stringify(cards));
+  check("routes: each train's card shows its own line", cards.every((c, k) => c.open === setup.engines[k] && c.line === planned[k].line), JSON.stringify({ cards, engines: setup.engines }));
   // The payoff: each train runs its own route, logs from its forest to its sawmill.
   const goods = await p.evaluate((mills) => window.__run2(90, mills), setup.places.map((pl) => pl[1]));
   check("routes: both trains deliver on their own routes (goods at each one's sawmill in 90 s)", goods.every((n) => n >= 2), JSON.stringify(goods));
