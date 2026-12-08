@@ -1347,7 +1347,11 @@ export class Game {
   /** The view may look steeper than `MIN_PITCH` (the map view, which looks nearly straight down). */
   steepAllowed = false;
 
-  /** The canvas box's size the drawing was last sized to (see `resize`). */
+  /**
+   * The canvas box's size the drawing was last sized to (`resize`, on a resize event or a change its ResizeObserver
+   * sees): what a frame reads for its size. (Read from the box, `clientWidth` and `clientHeight`, each tick: a forced
+   * layout whenever the HUD had written anything since, 30 times a second, paused too.)
+   */
   private sizedW = 0;
   private sizedH = 0;
 
@@ -1582,13 +1586,13 @@ export class Game {
     // Ambient motion (an industry's saw and motes, boats, road vehicles) asks for frames only on screen and big enough
     // to see (`AmbientEye`), and alone is drawn at the ambient rate (`AMBIENT_FRAME_MS`). Its view: last frame's camera
     // (a camera move draws anyway, and the next frame looks again).
-    this.ambientEye.set(this.camera, this.canvas.clientHeight);
+    this.ambientEye.set(this.camera, this.sizedH);
     let ambient = false;
     // Signal arms gliding to a new aspect (about 0.3 s): frames only while they do.
     if (this.marksView.animate(dt)) active = true;
     // The player's boats: placed by game time since the fleet's last tick (still while paused). Before the depots: the
     // made goods on their decks are drawn with the depots' loads, where the barges are this frame.
-    if (this.riverBoats.update(this.fleet, this.economy.boats, Math.min(2, Math.max(0, this.simSeconds - this.fleet.tickedAt)), this.camera, this.ambientEye, this.layout.piecesVersion)) ambient = true;
+    if (this.riverBoats.update(this.fleet, this.economy.boats, Math.min(2, Math.max(0, this.simSeconds - this.fleet.tickedAt)), this.camera, this.ambientEye, this.layout.piecesVersion, this.landscape.grid.revision)) ambient = true;
     // Depots' cranes and saws move by the game's time (paused, they hold still), and ask for frames only in view.
     const trainsMoved = this.trainsChanged();
     const depots = this.depotView.update(this.economy, this.snapshot.ids, this.snapshot.count, (id) => this.trainView.carObject(id), this.simSeconds, this.paused, trainsMoved || tipping || this.trainView.hoisted, this.ambientEye);
@@ -1602,7 +1606,9 @@ export class Game {
     if (this.economy.breakdown.busy || this.cranesPosed.size > 0) {
       if (this.poseCranes()) active = true;
     }
-    if (trainsMoved || tipping || this.flourishes.casting > 0 || this.touchesMoving) active = true;
+    // (Trains moving only out of sight and out of the sun's shadow box, or by less than a drawn pixel, draw nothing
+    // yet: `trainsShown`.)
+    if (this.trainsShown || tipping || this.flourishes.casting > 0 || this.touchesMoving) active = true;
     // Flourishes that move nothing casting a shadow (draw's ghosts catching up with the line): drawn every frame, as
     // the rest, but the shadow map isn't drawn again for them.
     const shownOnly = this.flourishes.count > 0;
@@ -1665,7 +1671,7 @@ export class Game {
     if (this.director.busy) this.touchCamera.gestures.stop();
     else if (!this.touchCamera.touching) this.touchCamera.gestures.glide(dt);
     this.keyPan(dt);
-    this.director.update(dt, this.canvas.clientWidth, this.canvas.clientHeight, elapsed);
+    this.director.update(dt, this.sizedW, this.sizedH, elapsed);
     // The pitch cap, but not for the map view or a glide (to the map's view, or back from it): the controls would clamp
     // them every update.
     this.controls.minPolarAngle = this.steepAllowed || this.director.busy ? 0 : MIN_PITCH;
@@ -1749,7 +1755,7 @@ export class Game {
     const culled = cullTiles([this.depotView.group, this.ruinsView.group, this.touches.group], this.camera, reach, detail) || landCulled;
     // Track too small to see its carving is drawn in its far version (a tenth of the triangles). (Not the shadows':
     // they're cast by plain blocks either way.)
-    const pixelsHigh = this.canvas.clientHeight * Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio);
+    const pixelsHigh = this.sizedH * Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio);
     this.trackView.setDetail(this.camera.position, pixelsHigh / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
     if (shadowsMoved || once || refit || culled || this.carvedUnseen) this.renderer.shadowMap.needsUpdate = true;
     this.carvedUnseen = false;
@@ -1763,7 +1769,7 @@ export class Game {
     // Far off, static meshes and props are drawn in their far versions (the same within half a millimetre, in a
     // fraction of the triangles), where a millimetre is under half a pixel: made once the camera's moved out there. Their shadows are drawn from whichever is
     // drawn when they're next drawn (a camera move alone doesn't redraw them).
-    const pxScale = (this.canvas.clientHeight * Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio)) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
+    const pxScale = (this.sizedH * Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio)) / (2 * Math.tan((this.camera.fov * Math.PI) / 360));
     updateFarDetail(this.camera.position, pxScale, moved);
     this.propsView.setDetail(this.camera.position, pxScale, moved);
     this.secretsView.setDetail(this.camera.position, pxScale, moved);
@@ -1784,6 +1790,7 @@ export class Game {
     this.post.setFocus(dist);
     this.post.render(now);
     this.framesDrawn++;
+    this.trainsDrawn();
     // A picture of this frame wanted (a debug report): taken now, while the drawing buffer still holds it.
     if (this.grabs.length > 0) {
       const takes = this.grabs.splice(0);
@@ -2234,21 +2241,91 @@ export class Game {
     if (this.lastTrains.length < n + snap.count) this.lastTrains = new Float32Array((n + snap.count) * 2);
     const last = this.lastTrains;
     let changed = snap.count !== this.lastTrainCount;
+    // (Any car added, taken off or changed other than by moving: shown, whatever's in view.)
+    let shown = changed;
     this.lastTrainCount = snap.count;
-    for (let i = 0; i < n; i++) {
-      if (last[i] !== snap.transforms[i]) changed = true;
-      last[i] = snap.transforms[i];
+    const fit = this.stage.shadowFit;
+    // (Beyond this from the shadow camera's middle, a car is outside its box, whichever way the sun looks: no shadow
+    // of it is drawn into the map.)
+    const shadowReach = fit.radius * Math.SQRT2 + CAR_REACH;
+    // (A drawn pixel, in the eye's CSS pixels.)
+    const pixel = 1 / Math.max(0.25, this.renderer.getPixelRatio());
+    const drawn = this.drawnTrains;
+    const drawnSame = this.drawnTrainCount === snap.count;
+    const t = snap.transforms;
+    let seen = false;
+    for (let o = 0; o < n; o += 6) {
+      if (last[o] === t[o] && last[o + 1] === t[o + 1] && last[o + 2] === t[o + 2] && last[o + 3] === t[o + 3] && last[o + 4] === t[o + 4] && last[o + 5] === t[o + 5]) continue;
+      changed = true;
+      // A car moved: it shows if where it was or where it is now is in view, or in the sun's shadow box (its shadow),
+      // and it's moved a drawn pixel or more since the last frame drawn (far out, a train creeps a fraction of one a
+      // tick: drawn as it moves on by a pixel, not every tick).
+      if (!shown && (this.carSeen(last[o], last[o + 1], last[o + 2], fit, shadowReach) || this.carSeen(t[o], t[o + 1], t[o + 2], fit, shadowReach))) {
+        seen = true;
+        if (!drawnSame || this.carMovedPixels(t, drawn, o) >= pixel) shown = true;
+      }
+      for (let k = 0; k < 6; k++) last[o + k] = t[o + k];
     }
     for (let i = 0; i < snap.count; i++) {
       const v = snap.levers[i] * 2 + snap.derailed[i] + snap.ids[i] * 4;
-      if (last[n + i] !== v) changed = true;
+      if (last[n + i] !== v) changed = shown = true;
       last[n + i] = v;
     }
+    if (shown) this.trainsOwed = false;
+    // Moved in sight by less than a pixel: owed a frame, drawn once none in sight moves (or as soon as one's gone a
+    // pixel).
+    else if (seen) this.trainsOwed = true;
+    else if (this.trainsOwed) {
+      shown = true;
+      this.trainsOwed = false;
+    }
+    this.trainsShown = shown;
     return changed;
+  }
+
+  /**
+   * Did the last `trainsChanged` see a change that shows: a car moving in view (by last frame's camera: a camera move
+   * draws anyway) or in the sun's shadow box by a drawn pixel or more since the last frame, or cars put on, taken off
+   * or changed. Trains moving only out of sight, or by less than a pixel, ask for no frame and no shadow pass (what
+   * follows them, loads and touches, is still placed each tick).
+   */
+  private trainsShown = false;
+  /** Cars moved in sight by less than a pixel since the last frame drawn: a frame is drawn once they stop. */
+  private trainsOwed = false;
+  /** The cars where the last frame drew them (`snapshot.transforms`), and how many. */
+  private drawnTrains = new Float32Array(0);
+  private drawnTrainCount = -1;
+
+  /** A frame was drawn: the cars are where it drew them. */
+  private trainsDrawn(): void {
+    const snap = this.snapshot;
+    const n = snap.count * 6;
+    if (this.drawnTrains.length < n) this.drawnTrains = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) this.drawnTrains[i] = snap.transforms[i];
+    this.drawnTrainCount = snap.count;
+    this.trainsOwed = false;
+  }
+
+  /** How far (CSS pixels, at its distance from the eye) the car at `o` has moved since `drawn`: its middle, and its ends turning. */
+  private carMovedPixels(t: Float32Array, drawn: Float32Array, o: number): number {
+    let turn = Math.abs(t[o + 3] - drawn[o + 3]) % (2 * Math.PI);
+    if (turn > Math.PI) turn = 2 * Math.PI - turn;
+    const mm = Math.hypot(t[o] - drawn[o], t[o + 1] - drawn[o + 1], t[o + 2] - drawn[o + 2]) + (turn + Math.abs(t[o + 4] - drawn[o + 4]) + Math.abs(t[o + 5] - drawn[o + 5])) * CAR_REACH;
+    return this.ambientEye.pixels(t[o], t[o + 1], t[o + 2], mm);
+  }
+
+  private carSeen(x: number, y: number, z: number, fit: { x: number; z: number }, shadowReach: number): boolean {
+    if (this.ambientEye.sees(x, y, z, CAR_REACH, 0)) return true;
+    const dx = x - fit.x;
+    const dz = z - fit.z;
+    return dx * dx + y * y + dz * dz <= shadowReach * shadowReach;
   }
 }
 
 const NO_EVENTS: readonly never[] = [];
+
+/** How far from a car's middle it, what rides on it, and what's drawn with it reach (mm): a long coach is ~150. */
+const CAR_REACH = 160;
 
 /** Halfway between two points (a car's bogies). */
 function midpoint(a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
