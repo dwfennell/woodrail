@@ -167,7 +167,8 @@ So the kept-and-copied shadows are the whole pass's shadows. Pictures: `2026-12-
 ## Checks
 
 - `npm test`: 474 files passed, 8 skipped (8539 tests; the memo test now also asks for pair hits, the marks test for what
-  changed and an unseen glide). `npm run typecheck`, `npm run lint`: clean.
+  changed and an unseen glide; `track-view-signal-arms.test.ts`: an aspect change moves only that signal's arm,
+  to where `syncSwitches` puts it, and nothing else). `npm run typecheck`, `npm run lint`: clean.
 - `npm run jams`, `npm run fuzz:long -- --seeds 40 --seconds 600`: the same as main (above).
 - `npm run perf:memory`: the mobile tier's render targets +21.9 MB (109.5 → 131.4), warehouse's +20.0 (111.4 → 131.4),
   GPU totals 181.4 → 197.7 and 226.1 → 246.1; desktop unchanged (272.9 against 276.7). The four budgets moved by hand
