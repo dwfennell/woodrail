@@ -1,0 +1,98 @@
+{
+ "spots": {
+  "town": {
+   "x": -540,
+   "z": 108
+  },
+  "industry": {
+   "x": -792,
+   "z": 1278,
+   "type": "depot-sawmill"
+  },
+  "middle": {
+   "x": -375.9318093803907,
+   "z": 477.7599632997654
+  },
+  "train": {
+   "x": 1063.0808792135228,
+   "z": 60.576604196914815
+  }
+ },
+ "views": {
+  "train-close": {
+   "name": "train-close",
+   "on": "train",
+   "dist": 450,
+   "phi": 0.85,
+   "theta": 0.6,
+   "settledVsRedrawn": {
+    "before": {
+     "over24Pct": 0,
+     "over8Pct": 0,
+     "max": 5
+    },
+    "after": {
+     "over24Pct": 0,
+     "over8Pct": 0,
+     "max": 5
+    }
+   },
+   "files": [
+    "perf-out/gd-trains/train-close-before.png",
+    "perf-out/gd-trains/train-close-before-redrawn.png",
+    "perf-out/gd-trains/train-close-after.png",
+    "perf-out/gd-trains/train-close-after-redrawn.png"
+   ]
+  },
+  "train-normal": {
+   "name": "train-normal",
+   "on": "train",
+   "dist": 1500,
+   "phi": 0.8,
+   "theta": 0.6,
+   "settledVsRedrawn": {
+    "before": {
+     "over24Pct": 0,
+     "over8Pct": 0,
+     "max": 5
+    },
+    "after": {
+     "over24Pct": 0,
+     "over8Pct": 0,
+     "max": 5
+    }
+   },
+   "files": [
+    "perf-out/gd-trains/train-normal-before.png",
+    "perf-out/gd-trains/train-normal-before-redrawn.png",
+    "perf-out/gd-trains/train-normal-after.png",
+    "perf-out/gd-trains/train-normal-after-redrawn.png"
+   ]
+  },
+  "train-far": {
+   "name": "train-far",
+   "on": "middle",
+   "dist": 12000,
+   "phi": 0.5,
+   "theta": 0.6,
+   "settledVsRedrawn": {
+    "before": {
+     "over24Pct": 0,
+     "over8Pct": 0,
+     "max": 5
+    },
+    "after": {
+     "over24Pct": 0,
+     "over8Pct": 0,
+     "max": 5
+    }
+   },
+   "files": [
+    "perf-out/gd-trains/train-far-before.png",
+    "perf-out/gd-trains/train-far-before-redrawn.png",
+    "perf-out/gd-trains/train-far-after.png",
+    "perf-out/gd-trains/train-far-after-redrawn.png"
+   ]
+  }
+ }
+}

@@ -44,9 +44,9 @@
     "mobile.gpu.totalMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 181.4,
-      "max": 192.3,
-      "why": "Tightened on 2026-11-14: towns in rows draw about a third of the triangles the houses did."
+      "measured": 197.7,
+      "max": 209.6,
+      "why": "+20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%. Before: Tightened on 2026-11-14: towns in rows draw about a third of the triangles the houses did."
     },
     "mobile.gpu.geometryMB": {
       "kind": "size",
@@ -64,8 +64,9 @@
     "mobile.gpu.targetsMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 109.5,
-      "max": 117
+      "measured": 131.4,
+      "max": 139.3,
+      "why": "+20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%."
     },
     "mobile.gpu.canvasMB": {
       "kind": "size",
@@ -230,9 +231,9 @@
     "warehouse.gpu.totalMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 226.1,
-      "max": 240,
-      "why": "The phone page on a player's late map (tools/perf/maps/warehouse.txt), 2026-12-07: three runs' highest plus the margin."
+      "measured": 246.1,
+      "max": 260.9,
+      "why": "+20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%. Before: The phone page on a player's late map (tools/perf/maps/warehouse.txt), 2026-12-07: three runs' highest plus the margin."
     },
     "warehouse.gpu.geometryMB": {
       "kind": "size",
@@ -249,8 +250,9 @@
     "warehouse.gpu.targetsMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 111.4,
-      "max": 119
+      "measured": 131.4,
+      "max": 139.3,
+      "why": "+20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%."
     },
     "warehouse.gpu.canvasMB": {
       "kind": "size",

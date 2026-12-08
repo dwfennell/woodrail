@@ -1,0 +1,163 @@
+{
+ "spots": {
+  "town": {
+   "x": -540,
+   "z": 108
+  },
+  "industry": {
+   "x": -792,
+   "z": 1278,
+   "type": "depot-sawmill"
+  },
+  "middle": {
+   "x": -375.9318093803907,
+   "z": 477.7599632997654
+  },
+  "train": {
+   "x": 1086.6397866135933,
+   "z": 24.43271859655892
+  }
+ },
+ "views": {
+  "town-close": {
+   "name": "town-close",
+   "on": "town",
+   "dist": 450,
+   "phi": 0.85,
+   "theta": 0.6,
+   "triangles": {
+    "before": 1794352,
+    "after": 1794352
+   },
+   "pixelsDiffering": {
+    "over24Pct": 0,
+    "over8Pct": 0,
+    "max": 5
+   },
+   "files": [
+    "perf-out/gd/town-close-before.png",
+    "perf-out/gd/town-close-after.png"
+   ]
+  },
+  "town-normal": {
+   "name": "town-normal",
+   "on": "town",
+   "dist": 1200,
+   "phi": 0.8,
+   "theta": 0.6,
+   "triangles": {
+    "before": 2174700,
+    "after": 2244731
+   },
+   "pixelsDiffering": {
+    "over24Pct": 0,
+    "over8Pct": 0.127,
+    "max": 28
+   },
+   "files": [
+    "perf-out/gd/town-normal-before.png",
+    "perf-out/gd/town-normal-after.png"
+   ]
+  },
+  "town-low": {
+   "name": "town-low",
+   "on": "town",
+   "dist": 900,
+   "phi": 1.15,
+   "theta": 2.2,
+   "triangles": {
+    "before": 2704096,
+    "after": 2705252
+   },
+   "pixelsDiffering": {
+    "over24Pct": 0,
+    "over8Pct": 0.363,
+    "max": 67
+   },
+   "files": [
+    "perf-out/gd/town-low-before.png",
+    "perf-out/gd/town-low-after.png"
+   ]
+  },
+  "industry-close": {
+   "name": "industry-close",
+   "on": "industry",
+   "dist": 500,
+   "phi": 0.85,
+   "theta": 1.4,
+   "triangles": {
+    "before": 1257903,
+    "after": 1257903
+   },
+   "pixelsDiffering": {
+    "over24Pct": 0,
+    "over8Pct": 0,
+    "max": 12
+   },
+   "files": [
+    "perf-out/gd/industry-close-before.png",
+    "perf-out/gd/industry-close-after.png"
+   ]
+  },
+  "industry-normal": {
+   "name": "industry-normal",
+   "on": "industry",
+   "dist": 1200,
+   "phi": 0.8,
+   "theta": 1.4,
+   "triangles": {
+    "before": 1476324,
+    "after": 1476324
+   },
+   "pixelsDiffering": {
+    "over24Pct": 0.001,
+    "over8Pct": 0.012,
+    "max": 60
+   },
+   "files": [
+    "perf-out/gd/industry-normal-before.png",
+    "perf-out/gd/industry-normal-after.png"
+   ]
+  },
+  "wide": {
+   "name": "wide",
+   "on": "middle",
+   "dist": 3500,
+   "phi": 0.7,
+   "theta": 0.6,
+   "triangles": {
+    "before": 3749591,
+    "after": 3769887
+   },
+   "pixelsDiffering": {
+    "over24Pct": 0.016,
+    "over8Pct": 0.211,
+    "max": 157
+   },
+   "files": [
+    "perf-out/gd/wide-before.png",
+    "perf-out/gd/wide-after.png"
+   ]
+  },
+  "far": {
+   "name": "far",
+   "on": "middle",
+   "dist": 9000,
+   "phi": 0.5,
+   "theta": 0.6,
+   "triangles": {
+    "before": 5890126,
+    "after": 5890126
+   },
+   "pixelsDiffering": {
+    "over24Pct": 0.036,
+    "over8Pct": 0.116,
+    "max": 121
+   },
+   "files": [
+    "perf-out/gd/far-before.png",
+    "perf-out/gd/far-after.png"
+   ]
+  }
+ }
+}
