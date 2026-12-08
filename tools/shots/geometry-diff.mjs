@@ -9,8 +9,10 @@
 //
 // `--trains`: for changes to when frames are drawn as trains move. The trains, boats and road vehicles stay in sight,
 // the views are a train close up and at a normal distance and the map far out, and before each picture the sim is
-// stepped a tick a frame for 40 frames (paused: the same steps in both builds) with the camera still, then left to
-// settle: a frame a build skipped, or one it owed and didn't draw, is a train drawn where it isn't.
+// stepped a tick a frame for 40 frames with the camera still, then left to settle; then a full frame (and shadow pass)
+// is asked for. In each build, the settled picture against the redrawn one: a frame the build skipped, or one it owed
+// and didn't draw, is a train drawn where it isn't. (Across builds the trains aren't comparable: where they stand after
+// a load depends on its first ticks.)
 //
 // PNGs in <out> (default e2e-out/geometry-diff), and geometry-diff.json. Run the same build twice for the noise floor.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -163,6 +165,20 @@ async function shoot(root, tag) {
     const file = `${OUT}/${v.name}-${tag}.png`;
     const png = await p.screenshot({ path: file, timeout: 0, animations: "allow", caret: "initial" });
     out[v.name] = { ...info, file, png: png.toString("base64") };
+    if (TRAINS) {
+      // The same view drawn again in full (a frame and its shadow pass asked for), the sim still: what the settled
+      // picture should already show. A frame the build skipped or owed and didn't draw differs here.
+      await p.evaluate(async () => {
+        const w = window.woodrail;
+        const f0 = w.framesDrawn;
+        w.renderer.shadowMap.needsUpdate = true;
+        w.invalidate();
+        while (w.framesDrawn === f0) await new Promise((r) => requestAnimationFrame(r));
+        await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 30000))]);
+      });
+      const redrawn = `${OUT}/${v.name}-${tag}-redrawn.png`;
+      out[v.name].redrawn = { file: redrawn, png: (await p.screenshot({ path: redrawn, timeout: 0, animations: "allow", caret: "initial" })).toString("base64") };
+    }
   }
   await ctx.close();
   await server.close();
@@ -173,10 +189,9 @@ const before = await shoot(BEFORE, "before");
 const after = await shoot(AFTER, "after");
 const page = await browser.newPage();
 const results = { spots: before.spots, views: {} };
-for (const v of TRAINS ? TRAIN_VIEWS : VIEWS) {
-  const a = before.shots[v.name];
-  const b = after.shots[v.name];
-  const diff = await page.evaluate(
+/** Pixels differing between two pictures (PNG, base64). */
+const differ = (a, b) =>
+  page.evaluate(
     async ({ a, b }) => {
       const load = async (b64) => {
         const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
@@ -198,8 +213,19 @@ for (const v of TRAINS ? TRAIN_VIEWS : VIEWS) {
       const n = x.length / 4;
       return { over24Pct: Math.round((over24 / n) * 100000) / 1000, over8Pct: Math.round((over8 / n) * 100000) / 1000, max };
     },
-    { a: a.png, b: b.png },
+    { a, b },
   );
+for (const v of TRAINS ? TRAIN_VIEWS : VIEWS) {
+  const a = before.shots[v.name];
+  const b = after.shots[v.name];
+  const diff = await differ(a.png, b.png);
+  if (TRAINS) {
+    // (Across two loads the trains stand where each load's first ticks left them: only within one page is it exact.)
+    const own = { before: await differ(a.png, a.redrawn.png), after: await differ(b.png, b.redrawn.png) };
+    results.views[v.name] = { ...v, settledVsRedrawn: own, files: [a.file, a.redrawn.file, b.file, b.redrawn.file] };
+    console.log(`${v.name.padEnd(16)} settled vs redrawn: before >24 ${own.before.over24Pct}% (max ${own.before.max}), after >24 ${own.after.over24Pct}% (max ${own.after.max})`);
+    continue;
+  }
   results.views[v.name] = { ...v, triangles: { before: a.triangles, after: b.triangles }, pixelsDiffering: diff, files: [a.file, b.file] };
   console.log(`${v.name.padEnd(16)} triangles ${a.triangles} -> ${b.triangles}; pixels differing >24: ${diff.over24Pct}%, >8: ${diff.over8Pct}%, max ${diff.max}`);
 }
