@@ -73,8 +73,18 @@ export async function runUnits(units, { root, jobs, logDir, retries = 1, timeout
   const t0 = Date.now();
   const results = new Map();
   const children = new Set();
+  // A unit side by side runs in its own process group: a kill reaches the suite's node under npm, and its Chrome and
+  // Vite (killing npm alone left node holding the log's pipes, and the runner waiting on it for hours, 2026-12-09).
+  const kill = (c, sig) => {
+    try {
+      if (inline) c.kill(sig);
+      else process.kill(-c.pid, sig);
+    } catch {
+      /* gone already */
+    }
+  };
   const stop = () => {
-    for (const c of children) c.kill("SIGTERM");
+    for (const c of children) kill(c, "SIGTERM");
     process.exit(130);
   };
   process.once("SIGINT", stop);
@@ -87,7 +97,7 @@ export async function runUnits(units, { root, jobs, logDir, retries = 1, timeout
       const started = Date.now();
       if (!inline) print(`  ▶ ${u.label}${attempt > 1 ? ` (again, alone: try ${attempt})` : ""}`);
       else print(`\n=== ${commandOf(u)}`);
-      const child = spawn("npm", ["run", "-s", u.script], { cwd: root, env, stdio: inline ? "inherit" : ["ignore", "pipe", "pipe"] });
+      const child = spawn("npm", ["run", "-s", u.script], { cwd: root, env, stdio: inline ? "inherit" : ["ignore", "pipe", "pipe"], detached: !inline });
       children.add(child);
       let tail = "";
       if (!inline) {
@@ -104,8 +114,8 @@ export async function runUnits(units, { root, jobs, logDir, retries = 1, timeout
       const limit = timeoutMinutes(u) * 60000;
       const timer = setTimeout(() => {
         tail += `\n(killed: over ${Math.round(limit / 60000)} min)`;
-        child.kill("SIGTERM");
-        setTimeout(() => child.kill("SIGKILL"), 10000).unref();
+        kill(child, "SIGTERM");
+        setTimeout(() => kill(child, "SIGKILL"), 10000).unref();
       }, limit);
       child.on("close", (code) => {
         clearTimeout(timer);

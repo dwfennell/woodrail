@@ -257,7 +257,8 @@ function write() {
         let blob = null;
         try {
           // (Written into git's objects, so a later diff can carry these line numbers forward.)
-          blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: ROOT, input: info.orig, encoding: "utf8" }).trim();
+          // (Never empty, and timed: git once waited on a stdin node never closed, and the suite with it for 8 h.)
+          if (info.orig) blob = execFileSync("git", ["hash-object", "-w", "--stdin"], { cwd: ROOT, input: info.orig, encoding: "utf8", timeout: 20000 }).trim();
         } catch {
           /* not a checkout */
         }
