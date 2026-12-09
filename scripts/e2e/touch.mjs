@@ -1531,7 +1531,10 @@ function mapHelpers(p) {
       throw new Error(`${e.message.split("\n")[0]} ${JSON.stringify({ what, ...under })}`);
     }
   };
-  const tapButton = async (sel) => {
+  // (`tag`: run before each look for it, to mark it again: a row the Lines list built again (its line or trains
+  // changed: CI, route-share, 2026-12-09) has lost the mark put on the old one.)
+  const tapButton = async (sel, tag = async () => {}) => {
+    await tag();
     await p.waitForFunction((sel) => { const b = document.querySelector(sel); return !!b && b.offsetParent !== null; }, sel, { timeout: 30000 });
     // (A stop's chip scrolled out of the strip (it shows whole chips from the start of the one in view) is swiped into
     // view first, as a player does.)
@@ -1539,7 +1542,15 @@ function mapHelpers(p) {
     await p.evaluate((sel) => { const b = document.querySelector(sel); if (b.closest(".route-stops, .ls-body, .lines-list")) b.scrollIntoView({ block: "nearest", inline: "nearest" }); }, sel);
     await frames(p);
     await p.waitForTimeout(250);
-    const [x, y] = await p.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, sel);
+    // (Where it is now: built again meanwhile, marked again and looked for again, a few frames at most.)
+    let at = null;
+    for (let k = 0; k < 10 && !at; k++) {
+      await tag();
+      at = await p.evaluate((sel) => { const b = document.querySelector(sel); if (!b || b.offsetParent === null) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, sel);
+      if (!at) await frames(p);
+    }
+    if (!at) throw new Error(`tapButton: ${sel} gone`);
+    const [x, y] = at;
     await tapped(p, () => p.touchscreen.tap(x, y));
   };
   return { worldAt, onScreen, still, showing, tapOn, tapButton };
@@ -4925,11 +4936,14 @@ async function routeShare(ctx, p) {
   // A line's action, by its words: its row tapped in the Lines list (the row by the line's name), then the sheet's ⋯.
   // (Reverse: the sheet then Done, back to the list.)
   const tapAction = async (lineName, words) => {
-    await p.evaluate((n) => {
-      document.querySelectorAll("[data-e2e-act]").forEach((b) => b.removeAttribute("data-e2e-act"));
-      [...document.querySelectorAll(".lines-row")].find((r) => r.querySelector(".lines-name")?.textContent === n)?.setAttribute("data-e2e-act", "1");
-    }, lineName);
-    await tapButton("[data-e2e-act='1']");
+    const tag = () =>
+      p.evaluate((n) => {
+        const row = [...document.querySelectorAll(".lines-row")].find((r) => r.querySelector(".lines-name")?.textContent === n);
+        if (row?.getAttribute("data-e2e-act") === "1") return;
+        document.querySelectorAll("[data-e2e-act]").forEach((b) => b.removeAttribute("data-e2e-act"));
+        row?.setAttribute("data-e2e-act", "1");
+      }, lineName);
+    await tapButton("[data-e2e-act='1']", tag);
     await tapButton(".line-sheet .ls-more");
     await tapButton(words === "Copy" ? ".line-sheet .ls-copy" : ".line-sheet .ls-reverse");
     if (words === "Reverse") await tapButton(".line-sheet .route-plan.on");
