@@ -2990,6 +2990,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const t = techOf(id)!;
     // Signals bring a second engine (into the toy box): a passing loop with signals lets two trains share the line.
     const gift = learnGift(progress, id);
+    // (The HUD's clock, if this opens a speed (Clockmaker): shown now, not at the once-a-second sync, which a slow page's
+    // frames starve: on CI it came more than 5 s after.)
+    syncSpeed();
     // A College or a University (tech tree 3): a school may have just become one (`schoolLandmarks`).
     if (mode === "game" && (id === "college" || id === "university")) syncLandmarks();
     const present = gift.length > 0 ? ` · Present: ${describeThings(gift)}` : "";

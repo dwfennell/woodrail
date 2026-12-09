@@ -370,21 +370,28 @@ if (!setup.error) {
   await tapButton(".engine-card .chip.go");
   const from = await p.evaluate((e) => window.woodrail.sim.findCar(e)?.train.world[0]?.x ?? null, engine);
   await p.waitForFunction((e) => window.woodrail.sim.findCar(e)?.train.speed > 0, engine, { timeout: 30000 }).catch(() => {});
+  // (Watched each animation frame for 3 s: whether it went, not whether it's moving at the end, when it may have come
+  // to a stand again (at the yard, or the track's end: CI once saw it there, standing, x moved on). A timer would be
+  // starved by a slow page's frames and see little of it.)
   const left = await p.evaluate(
-    async ({ engine, wagon }) => {
-      const w = window.woodrail;
-      let most = 0;
-      const t0 = performance.now();
-      while (performance.now() - t0 < 3000) {
-        most = Math.max(most, w.economy.cargoOf(wagon).count);
-        await new Promise((r) => setTimeout(r, 100));
-      }
-      const t = w.sim.findCar(engine)?.train;
-      return { moving: (t?.speed ?? 0) > 0, x: t?.world[0]?.x ?? null, most, count: w.economy.cargoOf(wagon).count };
-    },
+    ({ engine, wagon }) =>
+      new Promise((done) => {
+        const w = window.woodrail;
+        let most = 0;
+        let went = false;
+        const t0 = performance.now();
+        const look = () => {
+          most = Math.max(most, w.economy.cargoOf(wagon).count);
+          went ||= (w.sim.findCar(engine)?.train.speed ?? 0) > 0;
+          if (performance.now() - t0 < 3000) return void requestAnimationFrame(look);
+          const t = w.sim.findCar(engine)?.train;
+          done({ went, speed: t?.speed ?? null, x: t?.world[0]?.x ?? null, most, count: w.economy.cargoOf(wagon).count });
+        };
+        requestAnimationFrame(look);
+      }),
     { engine, wagon },
   );
-  check("…and stay gone: the wagon empty standing, and as Go sends the train off", stood === 0 && left.moving && left.x !== from && left.most === 0 && left.count === 0, JSON.stringify({ stood, from, ...left }));
+  check("…and stay gone: the wagon empty standing, and as Go sends the train off", stood === 0 && left.went && left.x !== from && left.most === 0 && left.count === 0, JSON.stringify({ stood, from, ...left }));
 }
 
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
