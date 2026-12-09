@@ -150,10 +150,18 @@ BENCH
 
 ## Checks
 
-- `npm test` on `0661488`: 480 files passed (8 skipped), 8591 tests passed (119 skipped); the test added after it
-  passes.
-- CI: e2e run 48252535681 green on `08ee966` (main merged in).
-- Local `e2e:affected --run` on the merged head: `e2e:signals` pass, `e2e:click` (routes, desktop, model-train) pass,
+- `npm test`: CI's four unit shards pass on `cb81959` (the final code, with the new test), and lint.
+- CI e2e on `cb81959`, run 48348787031 (affected suites, 12 shards, merged with main): 11 shards pass; shard 5 failed
+  before running a test, installing Playwright's system packages on its runner (`apt`: "Unable to locate package
+  fonts-unifont" and others). GitHub refuses a re-run or a dispatch from this session (403). Shard 5's units run
+  locally with CI's own runner (`ci.mjs run --shard 5`) on `cb81959`: 5/5 suites pass (`signals:pairs,forgiving`
+  100/100, `station-touches`, `growth`, `touch:wait,stuck-lines,double-three-way` 21/21, `not-loading`).
+- Earlier CI: 48252535681 green on `08ee966`; 48282502638 on `0fb33af` failed `wonders` on `blockOne` (the points-exit
+  rule's bug, fixed in `0661488`); 48308953331 on `0661488` failed only `not-loading` (below).
+- Local `e2e:affected --run` on `4120015` (= `0661488`'s code), stopped after 9 of its 49 suites (about 5.5 h one
+  after another, all also in CI's shards): `touch` 240/240, `click` 39/39, decks, kits, kits-game, yard-machines,
+  big-stations, landscaping and plots-ready all pass.
+- Local `e2e:affected --run` on the earlier merged head: `e2e:signals` pass, `e2e:click` (routes, desktop, model-train) pass,
   `e2e:dispatcher` pass. `e2e:touch` 235/236: `route-share` failed at "ran to the end" (a Lines row built again while
   being tapped, `tapButton`). That is main's flake too: three runs alone on this branch failed 2, three on main
   (`aae9d8c`) failed 2, at the same step, with the machine loaded by the fuzz. CI passes it.
