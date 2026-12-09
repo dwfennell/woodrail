@@ -2269,17 +2269,13 @@ export class Sim {
       const within = this.standsWithin(train);
       if (within !== Infinity && (this.straddlesPoints(train) || (g.markId !== -1 && g.exit >= 0 && !this.waitPoint(connectorRef(g.pieceId, g.exit), trainLength(train))))) stand = Math.max(0, within - dist);
     }
-    // (Standing at it, held there by the router short of points beyond (its wait, §3.3): red for it, its way through
-    // the points not yet its. Not for the router's own ask, `locks` off: that's what it waits on.)
-    const routed = locks && dist >= 0 && dist < 1 && this.waitsAt ? this.waitsAt(train) : -1;
-    const cacheKey = `${train.id}:${g.key}:${locks ? 1 : 0}${stand === Infinity ? "" : `:${Math.round(stand)}`}${routed === -1 ? "" : `:r${routed}`}`;
+    const cacheKey = `${train.id}:${g.key}:${locks ? 1 : 0}${stand === Infinity ? "" : `:${Math.round(stand)}`}`;
     const hit = this.bookCache.get(cacheKey);
     if (hit) return hit;
     let r: Booked;
     const owns = this.signalOwner && g.exit >= 0 ? this.signalOwner.clearFor(connectorRef(g.pieceId, g.exit), train.id) : null;
     if (this.isHeld(g)) r = HELD;
     else if (owns === false) r = TURN;
-    else if (routed !== -1) r = POINTS;
     else if (owns === true) r = BOOKED;
     else r = this.wayPast(train, g, locks, stand);
     this.bookCache.set(cacheKey, r);
@@ -2441,7 +2437,11 @@ export class Sim {
       return null;
     }
     const r = this.bookedPast(train, g, true, Math.max(0, dist));
-    this.comingTo(g.key, r.why === "turn" ? { clear: false, by: train.id, why: "turn" } : r, dist);
+    // (Standing at it, held there by the router short of points beyond (its wait, §3.3): shown red, its way through the
+    // points not yet its. Shown only: the router holds it already, and a red it acted on too cost throughput (rowan's
+    // pairs held each other on sections' waits, 2026-12-09 jams: −209 stops over 24 maps).)
+    const routed = r.clear && dist < 1 && this.waitsAt !== null && this.waitsAt(train) !== -1;
+    this.comingTo(g.key, routed ? POINTS : r.why === "turn" ? { clear: false, by: train.id, why: "turn" } : r, dist);
     return r.clear ? null : { by: r.by };
   }
 
