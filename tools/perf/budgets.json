@@ -407,7 +407,7 @@
     },
     "warehouse.frame.drawCalls": {
       "kind": "count",
-      "max": 447
+      "max": 390
     },
     "warehouse.frame.triangles": {
       "kind": "count",
