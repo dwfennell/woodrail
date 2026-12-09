@@ -1193,6 +1193,40 @@ function branchOff(P: Player, type: PieceTypeId, cells: number[], after?: PieceT
 }
 
 /**
+ * Is there room on `ref` (a free end) for a ramp up, a bridge and a ramp down, as the bridge goal lays them on the
+ * siding's end (`bridgeOnSiding`)? Tried on the layout and taken up again.
+ */
+function bridgeRoom(P: Player, ref: number): boolean {
+  const L = P.w.layout;
+  const laid: number[] = [];
+  let at = ref;
+  let ok = true;
+  for (const [type, test] of [["ramp", (y0: number, y1: number) => y1 > y0 + 1], ["bridge", () => true], ["ramp", (y0: number, y1: number) => y1 < y0 - 1]] as const) {
+    let found = false;
+    for (const flipped of [false, true]) {
+      for (let ci = 0; ci < 2 && !found; ci++) {
+        const id = appendPiece(L, type, flipped, at, ci);
+        const y = L.worldConnector(connectorRef(id, ci), peg).y;
+        const endY = L.worldConnector(connectorRef(id, 1 - ci), peg).y;
+        const q = L.getPiece(id)!;
+        if (L.joinedConnector(connectorRef(id, ci)) !== -1 && test(y, endY) && !rulesFor(P.w)(type, flipped, q.pose, q.y, id)) {
+          laid.push(id);
+          at = connectorRef(id, 1 - ci);
+          found = true;
+        } else L.removePiece(id);
+      }
+      if (found) break;
+    }
+    if (!found) {
+      ok = false;
+      break;
+    }
+  }
+  for (const id of laid.reverse()) L.removePiece(id);
+  return ok;
+}
+
+/**
  * The switch goal's switch, as a player lays it into the line (the goal asks for it joined at all three ends): a
  * straight of the line, away from its ends and not under a train, becomes the switch and a short straight, as
  * `branchOff` does, and a straight goes on its branch: a short siding. Kept to the main road (set and pinned), so
@@ -1214,8 +1248,11 @@ function siding(P: Player): number | null {
         P.editor.remove(s);
         sw = P.editor.place("switch", p.pose, p.y, flipped);
         placeOn(P, connectorRef(sw, 1), "straight-72");
-        placeOn(P, connectorRef(sw, 2), "straight-216");
+        const spur = placeOn(P, connectorRef(sw, 2), "straight-216");
         ok = [0, 1, 2].every((c) => L.joinedConnector(connectorRef(sw, c)) !== -1);
+        // (With room past the siding's end for the bridge goal's ramps and bridge, laid there later.)
+        const end = [0, 1].map((c) => connectorRef(spur, c)).find((r) => L.joinedConnector(r) === -1);
+        ok &&= end !== undefined && bridgeRoom(P, end);
       });
       if (ok && P.settle()) {
         L.setSwitchState(sw, 0);
@@ -1231,65 +1268,61 @@ function siding(P: Player): number | null {
 }
 
 /**
- * The bridge goal's bridge when the line crosses no river, as a player lays one into the line (the goal asks for it
- * joined at both ends; a bridge on the ground is refused, "unsupported"): three straights of the line in a row, away
- * from its ends and not under a train, swapped for a ramp up, the bridge, a ramp down and a short straight (the same
- * length). The bridge, or null with the line as it was.
+ * Lays `type` on `ref` (an end of the track), either way round and by either of its ends, as the tray snaps it: the
+ * first that joins there and passes `test` (its near and far ends' heights). Its piece and its far end's ref, or null.
  */
-function bridgeInLine(P: Player): number | null {
+function layOn(P: Player, ref: number, type: PieceTypeId, test: (y: number, endY: number) => boolean = () => true): { id: number; far: number } | null {
+  const L = P.w.layout;
+  for (const flipped of [false, true]) {
+    const ends = getPieceDef(type, flipped).connectors.length;
+    for (let ci = 0; ci < ends; ci++) {
+      const tmp = appendPiece(L, type, flipped, ref, ci);
+      const joins = L.joinedConnector(connectorRef(tmp, ci)) !== -1;
+      // (`worldConnector` fills `peg` in: the heights are read out before the next call.)
+      const y = L.worldConnector(connectorRef(tmp, ci), peg).y;
+      const endY = L.worldConnector(connectorRef(tmp, 1 - ci), peg).y;
+      const q = L.getPiece(tmp)!;
+      L.removePiece(tmp);
+      if (!joins || !test(y, endY)) continue;
+      const id = P.editor.place(type, q.pose, q.y, flipped);
+      return { id, far: connectorRef(id, 1 - ci) };
+    }
+  }
+  return null;
+}
+
+/**
+ * The bridge goal's bridge when the line crosses no river, as a player lays one (the goal asks for it joined at both
+ * ends; a bridge on the ground is refused, "unsupported"): a ramp up, the bridge and a ramp down on the end of the
+ * switch goal's siding, off the line trains run on (so none climbs it). The bridge, or null with the track as it was.
+ */
+function bridgeOnSiding(P: Player, sw: number): number | null {
   const w = P.w;
   const L = w.layout;
-  const plain = (id: number) => !P.fixed.has(id) && L.getPiece(id)?.type === "straight-216" && !w.sim.pieceOccupied(id);
-  // Lays `type` on `ref` (an end of the track), either way round and by either of its ends, as the tray snaps it:
-  // the first that joins there and passes `test`. Its piece and its far end's ref, or null.
-  const lay = (ref: number, type: PieceTypeId, test: (y: number, endY: number) => boolean = () => true): { id: number; far: number } | null => {
-    for (const flipped of [false, true]) {
-      const ends = getPieceDef(type, flipped).connectors.length;
-      for (let ci = 0; ci < ends; ci++) {
-        const tmp = appendPiece(L, type, flipped, ref, ci);
-        const joins = L.joinedConnector(connectorRef(tmp, ci)) !== -1;
-        // (`worldConnector` fills `peg` in: the heights are read out before the next call.)
-        const at = { y: L.worldConnector(connectorRef(tmp, ci), peg).y };
-        const far = { y: L.worldConnector(connectorRef(tmp, 1 - ci), peg).y };
-        const q = L.getPiece(tmp)!;
-        L.removePiece(tmp);
-        if (!joins || !test(at.y, far.y)) continue;
-        const id = P.editor.place(type, q.pose, q.y, flipped);
-        return { id, far: connectorRef(id, 1 - ci) };
-      }
-    }
-    return null;
-  };
-  // (Those nearest a line's end first, as for the siding.)
-  const line = [...L.pieceIds()].filter((id) => plain(id) && !nearEnd(P, id, 5));
-  line.sort((a, b) => Number(!nearEnd(P, a, 9)) - Number(!nearEnd(P, b, 9)));
-  for (const mid of line.slice(0, 16)) {
-    const [a, b] = [0, 1].map((c) => L.joinedConnector(connectorRef(mid, c)));
-    if (a === -1 || b === -1 || !plain(pieceOfRef(a)) || !plain(pieceOfRef(b))) continue;
-    // The ends beyond the three: on the pieces either side of them.
-    const outer = (ref: number) => L.joinedConnector(connectorRef(pieceOfRef(ref), 1 - indexOfRef(ref)));
-    const [x, y] = [outer(a), outer(b)];
-    if (x === -1 || y === -1) continue;
-    let bridge = -1;
-    let ok = false;
-    const edited = P.editor.group(() => {
-      for (const id of [pieceOfRef(a), mid, pieceOfRef(b)]) P.editor.remove(id);
-      const up = lay(x, "ramp", (y0, y1) => y1 > y0 + 1);
-      const span = up && lay(up.far, "bridge");
-      const down = span && lay(span.far, "ramp", (y0, y1) => y1 < y0 - 1);
-      const fill = down && lay(down.far, "straight-144");
-      if (!span || !fill) return;
-      bridge = span.id;
-      ok = L.joinedConnector(fill.far) !== -1 && [0, 1].every((c) => L.joinedConnector(connectorRef(bridge, c)) !== -1);
-      ok &&= [up!.id, bridge, down!.id, fill.id].every((id) => { const q = L.getPiece(id)!; return !rulesFor(w)(q.type, q.flipped, q.pose, q.y, id); });
-    });
-    if (ok && P.settle()) {
-      w.sim.trackChanged();
-      return bridge;
-    }
-    const undone = !edited || P.editor.undo();
-    expect(undone, "a failed bridge try is undone").toBe(true);
+  const branch = L.joinedConnector(connectorRef(sw, 2));
+  if (branch === -1) return null;
+  const end = L.joinedConnector(connectorRef(pieceOfRef(branch), 1 - indexOfRef(branch))) === -1 ? connectorRef(pieceOfRef(branch), 1 - indexOfRef(branch)) : -1;
+  if (end === -1) return null;
+  let bridge = -1;
+  let ok = false;
+  const edited = P.editor.group(() => {
+    const up = layOn(P, end, "ramp", (y0, y1) => y1 > y0 + 1);
+    const span = up && layOn(P, up.far, "bridge");
+    const down = span && layOn(P, span.far, "ramp", (y0, y1) => y1 < y0 - 1);
+    if (!span || !down) return;
+    bridge = span.id;
+    ok = [0, 1].every((c) => L.joinedConnector(connectorRef(bridge, c)) !== -1) &&
+      [up!.id, bridge, down.id].every((id) => {
+        const q = L.getPiece(id)!;
+        return !rulesFor(w)(q.type, q.flipped, q.pose, q.y, id);
+      });
+  });
+  if (ok && P.settle()) {
+    w.sim.trackChanged();
+    return bridge;
   }
+  const undone = !edited || P.editor.undo();
+  expect(undone, "a failed bridge try is undone").toBe(true);
   return null;
 }
 
@@ -1899,6 +1932,8 @@ class Playthrough {
   postoffice = -1;
   halt = -1;
   switchLaid = false;
+  /** The switch goal's switch (its siding off the line), for the bridge goal's bridge on the siding's end. */
+  siding = -1;
   joinedThird = false;
   lines = false;
   sawn = 0;
@@ -2413,6 +2448,7 @@ class Playthrough {
       if (!why) {
         const sw = siding(P);
         this.switchLaid = sw !== null;
+        if (sw !== null) this.siding = sw;
         P.note(sw !== null ? "laid a switch into the line, a short siding off it, for the goal" : "COULDN'T lay a switch into the line");
         if (sw !== null) P.happened++;
       } else this.why = `a switch: ${why}`;
@@ -2447,8 +2483,8 @@ class Playthrough {
     if (goal === "build-bridge" && s.learned.has("bridges") && (this.joinedThird || this.idle > 3)) {
       const why = P.make(new Map([["piece:bridge", 1], ["piece:ramp", 2]]));
       if (!why) {
-        const b = bridgeInLine(P);
-        P.note(b !== null ? "laid a bridge into the line for the goal (the line didn't cross a river)" : "COULDN'T lay a bridge into the line");
+        const b = this.siding === -1 ? null : bridgeOnSiding(P, this.siding);
+        P.note(b !== null ? "laid a bridge on the siding's end for the goal (the line didn't cross a river)" : "COULDN'T lay a bridge on the siding");
         if (b !== null) P.happened++;
       } else this.why = `a bridge for the goal: ${why}`;
     }
