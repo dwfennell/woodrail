@@ -2326,7 +2326,13 @@ export class Sim {
     if (exit < 0) return r;
     const start = connectorRef(at, exit);
     const length = trainLength(train);
-    let plain = -1;
+    // (A signal on points' exit (a loop's entry): its train has crossed them once past it, so the plain track from the
+    // joint counts to the clear point, as the router asks. Counted only from the next points, the booking ran on over
+    // a loop road the train fits on, past a mark beyond the far points too short to wait at, into the line end there:
+    // red for a train sections would let onto the road (fuzz seed 85 with signals, 2026-12-09).)
+    const own = this.layout.getPiece(at);
+    const ownDef = own ? getPieceDef(own.type, own.flipped) : null;
+    let plain = ownDef && ownDef.isSwitch && !ownDef.gated && !ownDef.signal ? 0 : -1;
     let walked = 0;
     // (Past a mark it can't wait at, or coming to one: the clear point is no end, it would stand at that mark.)
     let noWait = false;
