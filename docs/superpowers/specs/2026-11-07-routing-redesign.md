@@ -22,8 +22,8 @@ another train's car are refused). The shared modules: `track/points.ts`, `sim/tr
 **Built (2026-12-09, step 4, branch `claude/routing-step-4`):** signals show the table (§4.4). Each train gets one
 answer at a signal (`Sim.bookedPast`), from sections' or the dispatcher's leave and its own way past; a signal it can't
 wait at clear of points is passed and its card says why. The gate, `pathFor`, `STAND_SLOP`, `MARK_STAND` and
-`loop-signal.ts` are gone. Jams against main: dispatcher off −0.9% stops, dispatcher on identical; fuzz seed for seed
-as main in both modes. What was built differs from the plan in two places (§4.4, "As built"); numbers in
+`loop-signal.ts` are gone. Jams against main: dispatcher off −0.2% stops, dispatcher on identical; fuzz seed for seed
+as main in both modes. What was built differs from the plan in three places (§4.4, "As built"); numbers in
 `docs/agents/reports/2026-12-09-routing-step-4.md`.
 
 **Sources.** OpenTTD's source on GitHub (master, read 2026-11-07 through raw.githubusercontent.com): `src/pbs.cpp`,
@@ -762,14 +762,18 @@ town-ring fuzz, bug maps, `signals-mill`); `fuzz:long` 40 × 600 s and the full 
 may only shrink; every changed seed explained); jams against main on one machine; `shadow:report`; `balance:sweep`;
 `e2e:affected --run` (e2e:signals, the touch routing groups, click:routes); a green CI e2e run.
 
-**As built (2026-12-09).** Two changes from the plan:
+**As built (2026-12-09).** Three changes from the plan:
 - **The router's hold is shown, not acted on.** A train standing at a signal while the router holds it short of points
   beyond reads red there (no `greenHeld`), but the red is display only (`redFor`), not part of `bookedPast`. Made part
   of the answer it cost −209 stops in the jams with the dispatcher off (rowan's pairs held each other on sections'
-  waits); shown only, −66 (−0.9%).
+  waits); shown only, −66 (−0.9%). With the points-exit rule below, −13 (−0.2%).
 - **The clear point past points ends a booking** unless the booking has passed a signal the train can't wait at, or
   comes to one on the plain track past it: then it goes on to the next place it can wait. Going on past every clear
   point made path signals' blocks whole ones (routing case `ring1 3×one same sig:loopEnds` waited at red).
+- **A signal on points' exit counts the plain track from its joint** to the clear point, when its block has points in
+  it (a passing loop's entry): its train has crossed those points once past it. Counted only from the next points, the
+  booking ran on over a loop road the train fits on into the line end beyond (fuzz seed 85 with signals). A plain
+  block's signal (no points in its block) books its whole block wherever it stands (`blockOne`).
 - Found by the jams: a train took goods back on the visit it left them (a warehouse's buffer). It no longer does.
 
 ## 5. Summary for a non-programmer

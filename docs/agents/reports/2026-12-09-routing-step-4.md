@@ -16,6 +16,10 @@ on** (☰ "Train dispatcher (beta)").
   on to the next place it can wait, and a train following it waits at the last good signal. The signal's card says why
   ("too close to the points for a train to wait"). The old stuck warning, its tip and its red tint on the track are
   gone: the case no longer happens.
+- **A train coming to a signal on a passing loop's points gets green when it fits on the loop's road**, even if the
+  track past the loop's far points ends at a signal too close to them to wait at. Before, the booking ran on past that
+  signal to the line end beyond, and showed red while anything stood there (fuzz seed 85 with signals). Only where the
+  block past the signal has points in it: a plain block's signal still waits for its whole block to be empty.
 - **A train the router holds short of points beyond a signal** shows red at that signal while it stands there (it
   showed green before: `greenHeld`). This is display only; see "The variant" below.
 - **A lone signal on a ring** (merged in from `claude/lone-signal-ring`) is green for the one train coming round to it,
@@ -43,8 +47,20 @@ through the same per-train path now.
 The first build also made a router hold at a signal part of the train's answer (red it acted on). With the dispatcher
 off that cost **−209 stops** over the 24 jam maps (7730 → 7521), most of it on rowan-1/2, where pairs held each other
 on sections' waits. A variant that only shows that red (`e20cdd6`) brought the five worst maps back to main's level:
-**7664, −66 (−0.9%)**. The rest of the gap is rowan-2 and own-11 (below). With the dispatcher on, the variant changed
-nothing (main 8847 = branch 8847 either way, event logs identical).
+**7664, −66 (−0.9%)**. With the dispatcher on, the variant changed nothing (main 8847 = branch 8847 either way, event
+logs identical). The final head (`0661488`, with the points-exit rule below) is at **7717, −13 (−0.2%)**.
+
+## Found by the gates: seed 85, and a fix that went too far
+
+The full fuzz on `e20cdd6` broke one new seed with the dispatcher off: seed 85 with signals, `heldFree`. A signal on
+a passing loop's entry points counted its clear point only from the next points, at the loop's far end, so the
+booking ran on over the loop road, past a mark beyond the far points too short to wait at, into the line end there.
+Red for a train sections would let onto the road. The fix (`0fb33af`) counts the plain track from the signal's own
+joint when it stands on points' exit. That went too far: on a plain block (no points in it) the booking ended a train's
+length past the signal, so a second train came into a block with one in it (`blockOne`, 19 of the 72 jams runs with
+the dispatcher off; CI's `wonders` e2e caught it too). `0661488` keeps the rule for junction blocks only, where the
+router asks for the clear point; a plain block's signal books its whole block, as before. Seed 85 passes in both modes
+on it, and the jams' breaks are main's again.
 
 ## Numbers
 
@@ -54,13 +70,19 @@ nothing (main 8847 = branch 8847 either way, event logs identical).
 |---|---|---|---|
 | main | 7730 | 381.7 | 8847 |
 | branch, first build (`6285e25`) | 7521 | 390.0 | 8841 |
-| **branch (`e20cdd6`)** | **7664** | **384.3** | **8847** |
+| branch, router red display-only (`e20cdd6`) | 7664 | 384.3 | 8847 |
+| branch, points-exit rule for every block (`0fb33af`) | 7734 | 385.7 | 8853 |
+| **branch (`0661488`)** | **7717** | **383.7** | **8847** |
 
-Dispatcher off, by map (branch − main, three seeds summed): rowan-2 −56 (434/602/436 against 473–674), own-11 −20,
-rowan-1 −10, dandelion +26, every other map within ±6. Breaks are the same as main's: complex-2 `wrongRoad` 1 of 3
-seeds on both, own-12 `oneOwner` 3/3 on both. No `greenHeld` anywhere.
+`0fb33af`'s stops don't count: 19 of its 72 runs with the dispatcher off let two trains into one block (above).
 
-Dispatcher on: all 72 runs' event logs are identical to main's.
+Dispatcher off on `0661488`, by map (branch − main, mean of three seeds): dandelion +27, rowan-3 +25, complex-2 +8,
+own-12 +4; rowan-1 −21, own-11 −20, complex-1 −13, rowan-2 −12, clover-pink3 −12; every other map within ±3. These
+maps' three seeds spread far wider than that on main (rowan-2 473–674, own-11 111–229, dandelion 586–693). Breaks are
+the same as main's: complex-2 `wrongRoad` 1 of 3 seeds on both, own-12 `lockRun` 3/3 on both. No `greenHeld` or
+`blockOne` anywhere.
+
+Dispatcher on: 8847 = 8847, every map the same as main's.
 
 **§14.4 of the dispatcher spec (the default-on question):**
 complex-3, own-07, own-08, own-10 and complex-1, the maps where the dispatcher loses to sections, lose by exactly what
@@ -78,24 +100,43 @@ question either way.
 | failed chunks | none | 11, 21, 31: on main too |
 | seed 39 | | stalls, in-way 594 s, as on main |
 
-Seed for seed, the branch is the same as main in both modes; no known list grew.
+Seed for seed, the branch (`0661488`) is the same as main in both modes; no known list grew.
 
 ### fuzz:long, 200 seeds × 1800 s
 
-FULL-FUZZ
+On `0661488`, against main (`c84d26d` merged as above):
+
+| | dispatcher off | dispatcher on |
+|---|---|---|
+| heldFree, plain | broke the 18 listed seeds (= main) | broke 47 seeds (= main) |
+| heldFree, signals | broke the 19 listed seeds (= main) | broke 26 seeds (= main) |
+| failed chunks | none (main: none) | 13 of 20, the same 13 as main |
+| seed 85 with signals | passes (on `e20cdd6`: new `heldFree`) | passes |
+| seed 39 | | stalls, in-way 1794 s, as on main |
+
+The known lists are written for the dispatcher off; with it on, main fails 13 chunks on `heldFree` and the branch
+fails the same 13, seed for seed. Two seeds' lines differ from main's, both listed and breaking the same number of
+times:
+- seed 126 with signals, dispatcher off: its one `heldFree` comes at 16.5 s (engine 4), the same moment as the run
+  without signals; on main the marks put it off to 43.0 s (engine 7).
+- seed 171 with signals, dispatcher on: deadlock, `greenHeld` ×78 and `heldFree` ×39 on both; the first `greenHeld`
+  is one tick later (27.6 s against 27.5 s).
 
 ### shadow:report (dispatcher off)
 
 | | main | branch |
 |---|---|---|
-| held-free | 190 | 182 |
-| ran-unbooked | 29 | 28 |
-| shared-piece | 186 | 181 |
-| green-unbooked | 91 | 92 |
-| red-booked | 261 | 249 |
-| held-on-points | 33 | 29 |
-| follow-close | 149 | 145 |
-| cost per booking | 52.0 µs | 50.7 µs |
+| held-free | 190 | 177 |
+| ran-unbooked | 29 | 30 |
+| shared-piece | 186 | 191 |
+| green-unbooked | 91 | 91 |
+| red-booked | 261 | 246 |
+| held-on-points | 33 | 28 |
+| follow-close | 149 | 143 |
+
+The map section (10 runs) on `0661488`. Its fuzz section is identical to main's; with signals, green-unbooked 293 →
+249, held-on-points 4 → 2, ran-unbooked 86 → 97, follow-close 240 → 265; the ring is identical. Cost per booking isn't
+compared: the two ran under different loads.
 
 ### balance:sweep
 
@@ -107,8 +148,7 @@ BENCH
 
 ## Checks
 
-- `npm test` on `e20cdd6`: 478 files passed (8 skipped), 8586 tests passed (119 skipped). `boxed.test.ts` timed out at
-  5 s once while the fuzz ran alongside; alone it passes 9/9.
+- `npm test` on `0661488`: 480 files passed (8 skipped), 8591 tests passed (119 skipped).
 - CI: e2e run 48252535681 green on `08ee966` (main merged in).
 - Local `e2e:affected --run` on the merged head: `e2e:signals` pass, `e2e:click` (routes, desktop, model-train) pass,
   `e2e:dispatcher` pass. `e2e:touch` 235/236: `route-share` failed at "ran to the end" (a Lines row built again while
@@ -119,5 +159,8 @@ BENCH
 
 - The merge of main `08ee966` has git's default message without this session's trailers. Amending it would have
   needed a force push, which isn't done on this branch.
-- What's still lost with the dispatcher off (−66 stops, −0.9%) is mostly rowan-2 (−56) and own-11 (−20); the other
-  22 maps sum to +10. It isn't traced further here. Those are the maps to look at first in step 5.
+- What's still lost with the dispatcher off (−13 stops, −0.2%) is within the maps' seed spread; rowan-1 (−21) and
+  own-11 (−20) lose most. It isn't traced further here. Those are the maps to look at first in step 5.
+- CI's `not-loading` e2e failed twice on `0661488` ("the workshop is full" read "Starting"). Locally it failed once
+  on main (`aae9d8c`) under the fuzz's load, then passed 3/3 on main and 3/3 on this branch merged with main: a load
+  flake, main's too.
