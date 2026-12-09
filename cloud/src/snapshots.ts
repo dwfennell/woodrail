@@ -18,8 +18,9 @@
  * R2 keys: `snapshots/<id>/<at>.txt` (the map, its summary in its metadata) and `snapshots-index/<at>-<id>` (empty,
  * the same metadata) for the latest across devices. `<at>` counts down with time, so a list comes newest first.
  *
- * Limits: a body of 1 MB at most (413); a few a minute per IP (429); `MAX_PER_DEVICE` a device, then turned away
- * (429; the game stops at fewer).
+ * Limits: a body of 1 MB at most (413); a few a minute per IP (429). A device's newest `KEEP_PER_DEVICE` are kept:
+ * past that, each new one deletes the oldest (and its index entry), so a keen player's latest railway is always here.
+ * (The game sends 8 a day at most.)
  */
 
 import { readCapped } from "./body";
@@ -27,8 +28,11 @@ import type { FeedbackEnv } from "./feedback";
 
 /** A snapshot's largest body (bytes): a big railway's map gzips to well under 200 KB. */
 export const MAX_SNAPSHOT_BYTES = 1024 * 1024;
-/** Snapshots kept a device at most (the game sends 20 at most). */
-export const MAX_PER_DEVICE = 30;
+/**
+ * A device's snapshots kept, its newest: about a week of a keen player's (the game sends 8 a day at most). A map is
+ * 14 KB on average, 50 KB for a big one: 3 MB a device at most.
+ */
+export const KEEP_PER_DEVICE = 60;
 /** The admin lists' length. */
 const LIST_SIZE = 100;
 /** Larger than any time in ms for a long while: `MAX_TIME - now`, zero-padded, sorts newest first. */
@@ -93,13 +97,15 @@ async function post(request: Request, env: FeedbackEnv, cors: Record<string, str
   const got = parseSnapshot(raw);
   if (typeof got === "string") return json(400, { error: got }, cors);
   const dir = `snapshots/${got.id}/`;
-  const kept = await env.SAVES.list({ prefix: dir, limit: MAX_PER_DEVICE });
-  if (kept.objects.length >= MAX_PER_DEVICE) return json(429, { error: "enough from this device" }, cors);
   const now = Date.now();
   const at = String(MAX_TIME - now).padStart(13, "0");
   const meta = { at: new Date(now).toISOString(), goals: String(got.goals), why: got.why, build: got.build, host: got.host, device: got.device, bytes: String(got.map.length) };
   await env.SAVES.put(`${dir}${at}.txt`, got.map, { httpMetadata: { contentType: "text/plain; charset=utf-8" }, customMetadata: meta });
   await env.SAVES.put(`snapshots-index/${at}-${got.id}`, "", { customMetadata: meta });
+  // The oldest past the newest `KEEP_PER_DEVICE` go (a list is newest first). One comes at a time, so a page holds them.
+  const kept = await env.SAVES.list({ prefix: dir, limit: KEEP_PER_DEVICE + 100 });
+  const old = kept.objects.slice(KEEP_PER_DEVICE).map((o) => o.key.slice(dir.length, -".txt".length));
+  if (old.length > 0) await env.SAVES.delete(old.flatMap((k) => [`${dir}${k}.txt`, `snapshots-index/${k}-${got.id}`]));
   return json(201, { at }, cors);
 }
 

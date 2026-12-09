@@ -1,7 +1,7 @@
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import worker from "../src/index";
-import { MAX_PER_DEVICE, MAX_SNAPSHOT_BYTES, parseSnapshot } from "../src/snapshots";
+import { KEEP_PER_DEVICE, MAX_SNAPSHOT_BYTES, parseSnapshot } from "../src/snapshots";
 
 const BASE = "https://cloud.test";
 const MAP = "woodrail-map:1:H4sIAAAAAAAAA6tWKkotLs3JUbJSSs7PS8tMLy1KLVLSUUpJLElUslIqS8wpTtVRSs7PS0nNA4qVFqUCAJ8V0mExAAAA";
@@ -54,14 +54,27 @@ describe("snapshots: the endpoint", () => {
     expect((await get(`/v1/snapshots/${id}`, { Authorization: "Bearer wrong" })).status).toBe(401);
   });
 
-  it("turns away a page from elsewhere, a bad body, a big one, and a device past its share", async () => {
+  it("turns away a page from elsewhere, a bad body and a big one", async () => {
     expect((await post(snap(device()), "https://evil.example")).status).toBe(403);
     expect((await post("not json")).status).toBe(400);
     expect((await post(snap("zz")))).toHaveProperty("status", 400);
     expect((await post(snap(device()), undefined, String(MAX_SNAPSHOT_BYTES + 1))).status).toBe(413);
+  });
+
+  it(`keeps a device's newest ${KEEP_PER_DEVICE}, and takes more: the oldest go, from the latest list too`, async () => {
     const id = device();
-    for (let i = 0; i < MAX_PER_DEVICE; i++) expect((await post(snap(id, { goals: i }))).status).toBe(201);
-    expect((await post(snap(id))).status).toBe(429);
+    const extra = 3;
+    for (let i = 0; i < KEEP_PER_DEVICE + extra; i++) {
+      expect((await post(snap(id, { goals: i }))).status).toBe(201);
+      // (Keys are by the millisecond: a tick between, so none share one.)
+      await new Promise((r) => setTimeout(r, 2));
+    }
+    const mine = (await (await get(`/v1/snapshots/${id}`)).json()) as { key: string; goals: string }[];
+    expect(mine.length).toBe(KEEP_PER_DEVICE);
+    expect(mine[0].goals).toBe(String(KEEP_PER_DEVICE + extra - 1));
+    expect(mine.at(-1)?.goals).toBe(String(extra));
+    const index = await E.SAVES.list({ prefix: "snapshots-index/" });
+    expect(index.objects.filter((o) => o.key.endsWith(`-${id}`)).length).toBe(KEEP_PER_DEVICE);
   });
 
   it("answers a preflight from itch, and leaves the saves' origin check as it was", async () => {

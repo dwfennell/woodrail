@@ -78,9 +78,14 @@ The game's side is `src/stats/snapshots.ts`; the Worker's is `cloud/src/snapshot
 
 - **Game mode only**, and only once **Join two towns** and **Put an engine on the track** are both done: someone who
   opens the game and doesn't play sends none.
-- Then one as each goal ticks (the first as the engine goes on), and one a minute into a stretch of building, at most
-  every 15 minutes. 20 a device in all (`woodrail.stats.maps.sent`); the Worker keeps 30 a device at most. Nothing on
-  a timer of its own: an idle game sends nothing.
+- Then one a minute after a goal ticks (the first as the engine goes on), of the railway then: goals ticked within
+  that minute share one, since a new game ticks several in seconds. And one a minute into a stretch of building, at
+  most every 15 minutes. **8 in any 24 hours** a device (the times in `woodrail.stats.maps.times`), counted only when
+  the Worker took one (a 2xx: one its per-IP limit turned away isn't counted), so a player who keeps playing keeps
+  sending. The Worker keeps a device's **newest 60** (about a week of a keen player's; a map is 14 KB on average, 50 KB
+  for a big one, so 3 MB a device at most): each past that deletes the oldest. Nothing on a timer of its own: an idle
+  game sends nothing. (Until 2026-12 it was 20 a device for life and the Worker refused past 30, so the players who
+  played most went quiet after their first two hours.)
 - What's sent: the "Copy map for a bug report" text (Game mode's save: the railway, its session, goals, stickers and
   progress; gzipped), the goals done, why (`goal:<id>` or `building`), the stats' device id, build, host and device.
   The save holds the town names the game gave them, never the player's.
@@ -139,9 +144,9 @@ itch.io's own analytics (views, browser plays, referrers) count everyone who ope
 ## Tests
 
 - `npm test` (`src/stats/stats.test.ts`, `snapshots.test.ts`): consent (and the second question), batching, caps;
-  snapshots' gate, building and cap.
+  snapshots' gate, goals in a minute sharing one, building, the day's cap, and counting only what the Worker took.
 - `npm --prefix cloud test` (`cloud/test/stats.test.ts`, `snapshots.test.ts`): the endpoints, their checks, the admin
-  reads, the per-device cap, and that saves' CORS is unchanged.
+  reads, keeping a device's newest 60, and that saves' CORS is unchanged.
 - `npm run e2e:stats`: on a phone, a game past its first delivery, the next goal, the question, a yes, the batch the Worker reads (a `goal` point
   for join-two), no snapshot yet; an engine dragged from the tray, and the snapshot the Worker's check takes, which
   reads back as the railway; the menu's Stop sharing, and no question after a reload.
