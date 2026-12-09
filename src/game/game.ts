@@ -1397,6 +1397,14 @@ export class Game {
 
   /** Frames drawn since start (for tests and measuring: an idle game should add none). */
   framesDrawn = 0;
+  /**
+   * Why frames were drawn, and the game's ticks, since start (for measuring: `tools/perf`). Counts only: `ticks` (calls
+   * of the loop's frame), and each drawn frame under the first of `invalidate` (a change), `redraw` (one that casts no
+   * shadow), `active` (trains, the camera, a flourish, something easing), `ambient` (ambient motion alone) or `tail`
+   * (the moment after something stopped); `trains` (frames with trains in view, of any cause), `shadows` (frames that
+   * drew the shadow pass: `shadowsMovers` of them only the trains').
+   */
+  readonly frameWhy = { ticks: 0, invalidate: 0, redraw: 0, active: 0, ambient: 0, tail: 0, trains: 0, shadows: 0, shadowsMovers: 0 };
 
   /** What's drawn up in the sky, or deep under the ground, over a sliver of the screen (for checks: `skyIntruders`). */
   skyIntruders(): SkyIntruder[] {
@@ -1525,6 +1533,7 @@ export class Game {
   onMarksChanged: (() => void) | null = null;
 
   private frame(): void {
+    this.frameWhy.ticks++;
     const elapsed = this.clock.getDelta();
     const dt = Math.min(elapsed * this.e2eSpeed, this.maxFrameDt);
     const t0 = performance.now();
@@ -1825,6 +1834,19 @@ export class Game {
     this.post.setFocus(dist);
     this.post.render(now);
     this.framesDrawn++;
+    {
+      const why = this.frameWhy;
+      if (once) why.invalidate++;
+      else if (shown) why.redraw++;
+      else if (active) why.active++;
+      else if (ambient) why.ambient++;
+      else why.tail++;
+      if (trainsShown) why.trains++;
+      if (shadowCamera) {
+        why.shadows++;
+        if (this.stage.shadowSplit.mode === "movers") why.shadowsMovers++;
+      }
+    }
     this.trainsDrawn();
     // A picture of this frame wanted (a debug report): taken now, while the drawing buffer still holds it.
     if (this.grabs.length > 0) {
