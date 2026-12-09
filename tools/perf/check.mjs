@@ -3,8 +3,11 @@
 // (exit 1) when a measure is over its budget by more than its margin, or over a memory budget. Run after
 // `npm run build` (it measures dist/). See docs/agents/perf.md.
 //
-//   npm run perf:check [-- --update] [-- --from perf-out/check/perf.json] [-- --no-memory]
+//   npm run perf:check [-- --update] [-- --from perf-out/check/perf.json] [-- --no-memory] [-- --maps fresh,sandbox]
 //
+// Where WebGL is software (SwiftShader, in a cloud container), budgets marked `gpuOnly` (the main thread's share of
+// wall time) are skipped, said so; the game's own JavaScript (`jsPct`, `jsMsPerFrame`: tools/perf/own-js.mjs), the
+// frames drawn and why, shadow passes, DOM writes, draw calls and triangles are checked on any machine.
 // `--no-memory` leaves the memory check out (`--from` and `--update` do too: they're about the run's own budgets).
 // `--update` writes the budgets afresh from this run (each budget its value with the headroom below, rounded up):
 // for after a change that rightly costs more (say why in the commit), or that saved a lot (tighten them).
@@ -23,9 +26,16 @@ const opt = (name) => {
 const budgets = JSON.parse(readFileSync(BUDGETS, "utf8"));
 const OUT = "perf-out/check";
 
+// `--maps fresh,sandbox`: only those maps (the run's others' budgets are left out, said so): quicker, for a change that
+// only they cover, or while working on one. The full check (every map) is what the release gate runs.
+const onlyMaps = opt("maps")?.split(",") ?? null;
+const runArgs = [...budgets.run];
+if (onlyMaps) runArgs[runArgs.indexOf("--maps") + 1] = onlyMaps.join(",");
+// `--root <dir>`: measure the build in <dir>/dist instead of ./dist (another build of the game, side by side).
+if (opt("root")) runArgs.push("--root", opt("root"));
 let file = opt("from");
 if (!file) {
-  const r = spawnSync("node", [`${HERE}/run.mjs`, "--quick", ...budgets.run, "--out", OUT], { stdio: ["ignore", "inherit", "inherit"] });
+  const r = spawnSync("node", [`${HERE}/run.mjs`, "--quick", ...runArgs, "--out", OUT], { stdio: ["ignore", "inherit", "inherit"] });
   if (r.status !== 0) {
     console.error("perf:check: the run failed");
     process.exit(2);
@@ -71,7 +81,13 @@ const software = run.gl?.software === true;
 let failed = 0;
 let skipped = 0;
 const rows = [];
+let notRun = 0;
 for (const [key, b] of Object.entries(budgets.budgets)) {
+  const head = key.split(".")[0];
+  if (head !== "bundle" && !run.maps[head]) {
+    notRun++;
+    continue;
+  }
   const v = value(key);
   const kind = budgets.kinds[b.kind];
   const limit = b.max * (1 + kind.margin);
@@ -92,6 +108,7 @@ for (const [key, b] of Object.entries(budgets.budgets)) {
 }
 console.log(`\n| measure | this run | budget | |\n|---|---|---|---|\n${rows.join("\n")}`);
 for (const [id, m] of Object.entries(run.maps)) if (m.errors?.length) console.log(`\n${id}: page errors: ${m.errors.slice(0, 3).join(" | ")}`);
+if (notRun) console.log(`\nperf:check: ${notRun} budgets of maps not in this run left out (${Object.keys(run.maps).join(", ")} run): not the full check.`);
 if (skipped) console.log(`\nperf:check: WebGL here is ${run.gl.renderer} (software): ${skipped} GPU-only measures (main thread %) skipped, not passed; the game's own JavaScript is checked instead (the \`js\` budgets). Run on a machine with a GPU to check them.`);
 console.log(failed ? `\nperf:check: ${failed} over budget (see docs/agents/perf.md)` : "\nperf:check: within budget");
 

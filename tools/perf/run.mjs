@@ -169,11 +169,11 @@ async function stretch(page, cdp, seconds, during, profileName) {
       longtasks: [],
       dom: 0,
     });
-    return { ...(window.woodrail.frameWhy ?? {}) };
+    return { why: { ...(window.woodrail.frameWhy ?? {}) }, f: window.woodrail.framesDrawn };
   });
   const m0 = await metrics(cdp);
   const c0 = treeCpu();
-  const f0 = await page.evaluate(() => window.woodrail.framesDrawn);
+  const f0 = before.f;
   const t0 = Date.now();
   if (during) await during();
   const left = seconds * 1000 - (Date.now() - t0);
@@ -202,7 +202,7 @@ async function stretch(page, cdp, seconds, during, profileName) {
       why: { ...(window.woodrail.frameWhy ?? {}) },
     };
   });
-  const why = Object.fromEntries(Object.keys(p.why).map((k) => [k, p.why[k] - (before[k] ?? 0)]));
+  const why = Object.fromEntries(Object.keys(p.why).map((k) => [k, p.why[k] - (before.why[k] ?? 0)]));
   const ticks = why.ticks ?? 0;
   const framesDrawn = p.frames - f0;
   const drawnCb = p.raf.filter((x) => x[2] > 0).map((x) => x[1]);
@@ -231,6 +231,8 @@ async function stretch(page, cdp, seconds, during, profileName) {
     jsMsPerFrame: framesDrawn > 0 ? r2(own.own / framesDrawn) : null,
     // Of the frames drawn, the share that drew the shadow pass (a camera move alone shouldn't: AGENTS.md, Shadows).
     shadowPct: framesDrawn > 0 && why.shadows !== undefined ? Math.round((100 * why.shadows) / framesDrawn) : null,
+    // ...and that drew it for every caster (not only the trains': the shadow split's "movers" pass), the costly kind.
+    shadowAllPct: framesDrawn > 0 && why.shadows !== undefined ? Math.round((100 * (why.shadows - why.shadowsMovers)) / framesDrawn) : null,
     // DOM writes (a MutationObserver's records over the page) a second.
     domPerS: r1(p.dom / wall),
     scriptPct: r1(((m1.ScriptDuration - m0.ScriptDuration) / wall) * 100),
