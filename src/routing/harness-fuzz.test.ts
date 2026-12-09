@@ -198,7 +198,7 @@ describe(`routing fuzz with signals: ${SEEDS} seeds${FIRST !== 1 ? ` from ${FIRS
   for (const inv of INVARIANTS)
     it(inv, () => checkKnown(run(), inv, (r) => r.marked.broke[inv], (r) => r.marked.name, KNOWN_NEW_SIGNALS, "signals"), timeout);
   it("a stall only with a signal ring (or where the seed stalls without signals)", () => {
-    const odd = (r: { plain: Report; marked: Report }) => r.marked.stalls.begun > 0 && r.plain.stalls.begun === 0 && r.marked.stalls.why.some((w) => w !== null && w !== "signals" && w !== "loop-signal");
+    const odd = (r: { plain: Report; marked: Report }) => r.marked.stalls.begun > 0 && r.plain.stalls.begun === 0 && r.marked.stalls.why.some((w) => w !== null && w !== "signals");
     const known = (r: { marked: Report }) => seedOfName(r.marked.name) in KNOWN_SIGNAL_STALLS;
     expect(run().filter((r) => odd(r) && !known(r)).map((r) => `${r.marked.name}: ${r.marked.stalls.why.join("/")}`)).toEqual([]);
     expect(run().filter((r) => known(r) && !odd(r)).map((r) => r.marked.name), "known ones that no longer stall so (take them off)").toEqual([]);

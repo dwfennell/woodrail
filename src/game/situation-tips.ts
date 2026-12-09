@@ -394,33 +394,6 @@ export const JAM_SIGNALS: Detector = {
   },
 };
 
-/** A signal inside a loop (detector #3, issue #31): a train stands at it with its tail over the loop's points. */
-export const JAM_LOOP_SIGNAL: Detector = {
-  id: "jam-loop-signal",
-  every: 3,
-  hold: 6,
-  linger: 60,
-  look(w) {
-    for (const { engine, why } of stuckEngines(w)) {
-      if (why?.kind !== "loop-signal" || !w.layout.getSignal(why.mark)) continue;
-      return {
-        id: "jam-loop-signal",
-        key: `loop-signal:${why.mark}`,
-        title: "A signal is in the way",
-        short: "Signal in the way",
-        text: "A train waits at a signal inside the passing loop, its tail over the points, so nothing gets in. Move the signal to the loop's end.",
-        toast: "A signal inside a loop is holding trains up",
-        more: "signals",
-        fixed: "✓ The loop is clear now",
-        markId: why.mark,
-        pieces: [frontPiece(w, why.by)].filter((p) => p >= 0),
-        engine: engine.id,
-      };
-    }
-    return null;
-  },
-};
-
 /** A card looked at this recently (game s) already says what's wrong: no tip for that train. */
 export const CARD_SEEN_S = 60;
 /** Each routed engine's line and next stop (a depot), with its line's name. */
@@ -573,7 +546,7 @@ export const TOO_LONG: Detector = {
 };
 
 /** The detectors, first first: the one shown is the first found (and held) of them. */
-export const DETECTORS: readonly Detector[] = [SHORT_BLOCKS, JAM_LOOP_SIGNAL, JAM_SIGNALS, JAM_LOOP, JAM_FOLLOW, UNREACHABLE, TOO_LONG];
+export const DETECTORS: readonly Detector[] = [SHORT_BLOCKS, JAM_SIGNALS, JAM_LOOP, JAM_FOLLOW, UNREACHABLE, TOO_LONG];
 
 /** When the tips may speak at all. */
 export interface SituationGate {

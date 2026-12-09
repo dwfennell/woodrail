@@ -17,10 +17,10 @@ import { fuzz, ringFuzz } from "./scenarios";
  *   its block (but a block that loops back to its signal, as a ring with one, holding only the train coming round to
  *   it: its own tail).
  * - **redForNothing:** a train never stands at a plain block's red for more than two ticks with its block clear of other
- *   trains, the signal not held, and no grant it waits for (`Sections.gateAt`).
+ *   trains, the signal not held, and no leave past it it waits for (`Sections.mayPass`).
  * - Every harness invariant (`redRun`: no train runs a red; `deadlock`), and a stall only with a signal ring or where the
- *   seed stalls without signals. (A ring through a signal laid inside a passing loop's road, a train held at it with its
- *   tail over the loop's points, is said "loop-signal": that signal is the one to move. Ring fuzz seeds 2 and 6.)
+ *   seed stalls without signals. (A signal laid inside a passing loop's road, too close to the points for a train to wait
+ *   at clear of them, is passed (routing redesign §4.4): ring fuzz seeds 2 and 6 no longer stand there.)
  *
  * Waits at a waiting point for a grant with nothing on the block (`gatedEmpty`) are a line's trains keeping to single-line
  * working beyond the block, not a fault in themselves: the longest is reported (`SIGNAL_FUZZ_SHOW=1`), not checked.
@@ -130,7 +130,7 @@ function watched(sc: Scenario, seed: number, found: Found): Scenario {
             gatedSince.delete(id);
             continue;
           }
-          if (sections.gateAt(m.at) !== -1) {
+          if (!sections.mayPass(m.at, id)) {
             redRun.delete(id);
             const since = gatedSince.get(id) ?? tick;
             gatedSince.set(id, since);
@@ -185,7 +185,7 @@ describe(`signal fuzz: pairs laid as a player does, ${SEEDS} + ${SEEDS} seeds ×
     // `KNOWN_SIGNAL_STALLS`, 2026-11-13, the user's (a)).)
     const KNOWN_SIGNAL_STALLS: Record<number, string> = { 7: "a convoy into a line end a signal guards" };
     const seedOfName = (name: string): number => Number(/seed (\d+)/.exec(name)?.[1] ?? -1);
-    const odd = (r: { plain: Report; marked: Report }) => r.marked.stalls.begun > 0 && r.plain.stalls.begun === 0 && r.marked.stalls.why.some((w) => w !== null && w !== "signals" && w !== "loop-signal");
+    const odd = (r: { plain: Report; marked: Report }) => r.marked.stalls.begun > 0 && r.plain.stalls.begun === 0 && r.marked.stalls.why.some((w) => w !== null && w !== "signals");
     const known = (r: { marked: Report }) => seedOfName(r.marked.name) in KNOWN_SIGNAL_STALLS;
     expect(run().filter((r) => odd(r) && !known(r)).map((r) => `${r.marked.name}: ${r.marked.stalls.why.join("/")}`)).toEqual([]);
   }, timeout);
