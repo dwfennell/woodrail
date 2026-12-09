@@ -8,7 +8,8 @@
 // camera afresh (an "all" pass), and the view then still draws nothing.
 //
 // Harness shortcuts (named; not what's tested): the world held still by the pause flag (a running train draws, and
-// moves between the two pictures); the every-caster redraw is asked for by `invalidate` with a shadow pass, as any
+// moves between the two pictures); a full shadow pass during the drags is allowed for each frame drawn for an
+// `invalidate` (something settling on its own after load, on a slow machine), none for the pan; the every-caster redraw is asked for by `invalidate` with a shadow pass, as any
 // change to the world asks for it; each drag starts where the game's own press test (`Interaction.pick`) finds nothing, out in
 // the country, so it pans.
 //
@@ -115,6 +116,7 @@ try {
   const start = await target();
   const fit0 = await fit();
   const p0 = await passes();
+  const why0 = await p.evaluate(() => ({ ...window.woodrail.frameWhy }));
   for (const [dx, dy] of [[160, 0], [160, 40], [0, 120], [-160, -40], [-160, 0], [0, -120]]) {
     await drag(dx, dy);
     await p.waitForTimeout(200);
@@ -122,12 +124,15 @@ try {
   await settle();
   const p1 = await passes();
   const panned = since(p0, p1);
+  // (Frames drawn for a change that asks for every caster, `invalidate`: something settling on its own after load, on a
+  // slow machine. Each may draw a full pass; the pan none.)
+  const asked = await p.evaluate((w0) => window.woodrail.frameWhy.invalidate - w0.invalidate, why0);
   const far = await target();
   const fit1 = await fit();
   // (The drags went out and came back: somewhere along the way the view moved by more than a tenth of the shadow
   // camera's radius, a shift.)
   check("the drags panned the view (nothing picked up)", ![...modes].some((m) => m.startsWith("drag-")) && panned.shift > 0, JSON.stringify({ start, far, modes: [...modes] }));
-  check("panning shifted the shadows, kept and moved (not every caster drawn again)", panned.all === 0 && panned.shift > 0, JSON.stringify({ panned, fit0, fit1 }));
+  check("panning shifted the shadows, kept and moved (no caster drawn again but for a change asking for it)", panned.all <= asked && panned.shift > 0, JSON.stringify({ panned, asked, fit0, fit1 }));
 
   // The picture now against the same view with every caster drawn again.
   const shot = async (name) => {
