@@ -2980,6 +2980,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (id === "vans") deliveryVans.sync();
     if (id === "buses") buses.sync();
     if (id === "tunnels") game.setTunnels(true);
+    // (The HUD's clock, if this opens a speed (Clockmaker): shown now, not at the once-a-second sync, which a slow page's
+    // frames starve: on CI it came more than 5 s after.)
+    syncSpeed();
     const makes = unlocksOf(id).filter((t) => !isGift(t) && !isFree(t)).map((t) => ruleOf(t)!.label);
     const t = techOf(id)!;
     // Signals bring a second engine (into the toy box): a passing loop with signals lets two trains share the line.
