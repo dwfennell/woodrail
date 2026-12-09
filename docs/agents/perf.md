@@ -8,7 +8,7 @@ Woodrail runs on phones. AGENTS.md's "Performance" section has the rules; this i
 | Tool | What it does |
 |---|---|
 | `npm run perf -- [options]` (`tools/perf/run.mjs`) | Loads representative maps in a 390×844 phone page (DPR 2, CPU throttled 4×) and measures what a player pays for. Writes `perf.json` and `perf.md` (a table) to `--out` (default `perf-out/<time>`). |
-| `npm run perf:check` (`tools/perf/check.mjs`) | A short run checked against `tools/perf/budgets.json`: `--quick` with the options in `budgets.json`'s `run` (the fresh, Sandbox and features maps, CPU 2×, DPR 1, a first visit only, short stretches, 3 s a spot), then `perf:memory`. Exit 1 when a measure is over budget by more than its margin, or over a memory budget. About 16 min (11 the run, the features map most of it; 4.5 memory). `--no-memory` leaves the memory check out. Each map's time by phase is printed (`perf: <map> phases`) and kept (`phases`). |
+| `npm run perf:check` (`tools/perf/check.mjs`) | A short run checked against `tools/perf/budgets.json`: `--quick` with the options in `budgets.json`'s `run` (the fresh, Sandbox and features maps, CPU 2×, DPR 1, a first visit only, short stretches, 3 s a spot), then `perf:memory`. Exit 1 when a measure is over budget by more than its margin, or over a memory budget. About 20 min in a cloud container (15.5 the run, the features map 8 of it; 4.5 memory). `--no-memory` leaves the memory check out; `--maps fresh,sandbox` checks only those maps (about 4.5 min for those two: for working on a change, not the gate); `--root <dir>` checks the build in `<dir>/dist`. Where WebGL is software (SwiftShader) the GPU-only budgets (main thread %) are skipped, each said so in its row and in a note at the end: see Budgets. Each map's time by phase is printed (`perf: <map> phases`) and kept (`phases`). |
 | `npm run perf:memory` (`tools/perf/memory-check.mjs`) | The memory budget check (below, Memory budgets): the features map on a Pixel-10-like phone and a desktop page, checked against `tools/perf/memory-budgets.json`. About 4.5 min. `--suggest` prints the budgets this run would give; `--from <memory.json>` checks a run already made. |
 | `node tools/perf/compare.mjs <before.json> <after.json>` | Two runs side by side, the main measures per map with the change: for a commit message. |
 | `node tools/perf/profile-top.mjs <file.cpuprofile> [<regex>]` | The top functions of a `--profile` CPU profile, by total and self time. |
@@ -46,10 +46,21 @@ moves on (an old save is turned away), and say so in the commit: numbers before 
 
 - **Load**: a first visit (nothing cached) to ready (the loading cover gone, in play), the first visit's own work after
   that (tray pictures, track carving: cached per build), then a reload to ready (a returning player).
-- **Idle**: 20 s with nothing touched: frames drawn, main-thread time (% of wall time, throttled), the browser's CPU
-  (every process: SwiftShader's drawing lands here), rAF callback time a second, timers (`interval:5000` is the
-  autosave, `interval:1000` the HUD's once a second). On a map whose trains run this is the steady state, and a
-  **paused** stretch follows (the floor: should draw nothing).
+- **Idle**: 20 s with nothing touched: frames drawn and why, main-thread time (% of wall time, throttled), the game's
+  own JavaScript (below), the browser's CPU (every process: SwiftShader's drawing lands here), rAF callback time a
+  second, DOM writes a second, timers (`interval:5000` is the autosave, `interval:1000` the HUD's once a second). On a
+  map whose trains run this is the steady state, and a **paused** stretch follows (the floor: should draw nothing).
+- **In every stretch** (idle, 3×, paused, pan, each spot's): a CPU profile (a sample a millisecond), split by
+  `tools/perf/own-js.mjs` into the game's own JavaScript (its scripts, three's included, and the native calls they
+  make: WebGL, the DOM), GC, the browser's own main-thread work (`(program)`: SwiftShader's share where it draws in
+  software) and other scripts (the harness's). Kept as `jsPct` and `gcPct` (% of wall time), `jsSplit` (ms each),
+  `jsMsPerTick` and `jsMsPerFrame` (the game's JS over the loop's ticks, and over the frames drawn). `why` is
+  `Game.frameWhy` over the stretch: the loop's `ticks`, each frame drawn under its first cause (`invalidate`,
+  `redraw`, `active`: trains, the camera, a flourish, something easing; `ambient`, `tail`), `trains` (frames with
+  trains in view), `shadows` (frames that drew the shadow pass; `shadowsMovers` of them only the trains'). From it
+  `shadowPct` and `shadowAllPct` (the share of frames drawn that drew the shadow pass at all, and for every caster).
+  `domPerS`: DOM writes a second (a MutationObserver's records). The run's `gl` names the WebGL renderer, and whether
+  it's software.
 - **Pan**: drags and wheel zooms for up to 40 s: frame cost (the rAF callback of each drawn frame: the game's frame and
   three's render calls), the gap between drawn frames, pointer-move handler cost, long tasks, draw calls and triangles
   of the frames drawn (the camera moving doesn't redraw shadows).
@@ -76,8 +87,15 @@ Chrome performance trace of the pan.
 The browser here draws with SwiftShader (software WebGL), so the GPU's work is CPU work in the GPU process, and frames
 come slowly (a second or two at DPR 2). So:
 
-- Compare **main-thread** numbers (frame ms, pointer-move ms, main thread %, timers) between runs: they're the game's
-  own JavaScript, throttled as a phone's slower CPU.
+- **Main thread %** here is mostly the browser's own work for SwiftShader, not the game's: 100–110% on a map with
+  trains in view, where the game's own JavaScript (`jsPct`) is 5–13% (`jsSplit.programMs` is the rest). Read `jsPct`,
+  `jsMsPerFrame` and `jsMsPerTick` for the game's work. Where nothing is drawn (paused, a map with no trains) main
+  thread % is the game's again (~5–9%, about twice `jsPct`: the browser's timers and tasks around it).
+- With SwiftShader the game's loop waits on each frame drawn: a map with trains in view ticks ~3 times a second, not
+  30, so its JS a second depends on how fast SwiftShader draws. Compare those by `jsMsPerFrame` (the JS a frame,
+  whatever the frame rate), and `jsPct` only where nothing is drawn (the loop ticks 30 a second on any machine).
+- Compare frame ms, pointer-move ms and timers between runs: they're the game's own JavaScript, throttled as a phone's
+  slower CPU.
 - Counts (frames drawn, draw calls, triangles, programs, geometries, heap) are exact and the same from run to run.
 - Wall times to a paint, fps and browser CPU are SwiftShader's, not a phone GPU's: compare them only run to run on one
   machine, and only for big moves.
@@ -86,18 +104,34 @@ come slowly (a second or two at DPR 2). So:
 ## Budgets (`tools/perf/budgets.json`)
 
 The check's numbers are for its own settings (CPU 2×, DPR 1, a first visit), not the full run's: compare like with like.
-Each measure has a `max` and a kind: `frames` (idle frames: no margin), `count` (draw calls, triangles, programs,
-heap: 10%), `size` (bundle KB: 5%), `time` (main-thread timings: 50%, they're noisy). `perf:check` fails
-when a measure is over `max × (1 + margin)`.
+Each measure has a `max` and a kind: `frames` (frames drawn where none should be: no margin), `count` (draw calls,
+triangles, programs, heap, DOM writes a second: 10%), `size` (bundle KB: 5%), `time` (main-thread timings: 50%,
+they're noisy), `js` (the game's JS, % of wall time, where nothing is drawn: 20%, and a max at least 1.5 points over
+the most of three runs), `jsFrame` (the game's JS a frame drawn, ms: 15%, a max 25% over the most of three runs),
+`share` (`shadowAllPct`: the max 15 points over the most of three runs, no margin). `perf:check` fails when a measure
+is over `max × (1 + margin)`. Each kind's `about` in `budgets.json` says what three runs moved it by.
 
-Idle main thread in a cloud container: about 110% on the Sandbox map (and more on the features map), on old main
-(eaec78e5) and new (d0f31b0) alike, almost all of it Chromium's own "(program)" time (SwiftShader drawing in software),
-the game's own script under a second of 24. The idle `mainThreadPct` budgets are from a machine with a GPU: in a
-container, compare idle only with another run on the same machine (old main and new, one after the other).
+**A machine without a GPU** (a cloud container: Chromium draws with SwiftShader, software WebGL): the main thread's
+share of wall time is mostly SwiftShader's (100–110% on a map with trains, the game's own JS 5–13% of it), so the
+`mainThreadPct` budgets (marked `gpuOnly`, set on a machine with a GPU) are skipped there: each row says
+`skipped: software WebGL`, and a note at the end names the renderer and how many were skipped. They're not passed:
+run on a machine with a GPU to check them. What holds the game's work everywhere: `jsPct` where nothing is drawn
+(paused maps, the fresh map, the features map's spots still), `jsMsPerFrame` where trains run (idle, 3×, pan), frames
+drawn while paused, `shadowAllPct` (a camera move or a train alone shouldn't redraw every caster's shadow), DOM writes
+a second, draw calls, triangles, programs.
+
+What the budgets catch (2026-12-09, `docs/agents/reports/2026-12-09-perf-check.md`, a build with each put in and the
+check run on the fresh and Sandbox maps): 2 ms of busy work every tick (the paused and fresh maps' `jsPct` about
+doubles), 10 ms every frame drawn (`jsMsPerFrame`), an `invalidate()` every tick (frames drawn while paused, and
+`jsPct`), the shadow pass drawn for every caster every frame (`shadowAllPct`). Smaller per-frame costs sit inside
+SwiftShader's run-to-run noise (5–30% of a frame's JS): measure those before and after with `--profile`.
 
 A change that rightly costs more (a new kind of thing on the map, a bigger feature): `npm run perf:check -- --update`
-writes the budgets from that run; commit them with the reason and the numbers. A change that saves a lot: update them
-too, so the saving is kept.
+writes the budgets from that run; commit them with the reason and the numbers. Better, from three runs on one machine
+(each budget from the most of them, so it sits above the noise): `npm run perf:check -- --update --from a/perf.json
+--from b/perf.json --from c/perf.json` (runs made with `node tools/perf/run.mjs --quick` and the options in
+`budgets.json`'s `run`), and `--only <regex>` to write only the budgets the change moved. A change that saves a lot:
+update them too, so the saving is kept.
 
 ## Memory
 

@@ -73,8 +73,13 @@ Escalate to **wide** when: `src/main.ts`'s wiring, `src/ui/hud.ts`'s structure o
 npm run typecheck && npm run lint
 npm test                                             # includes the model tests (model-overlaps, buildability)
 npm run e2e:affected -- --run                        # picks the visual suites (kits, life, low-bridge, gl-lost, …)
-npm run build && npm run perf:check                  # ~16 min: frames, draw calls, memory against the budgets
+npm run build && npm run perf:check                  # ~20 min: the game's JS, frames, draw calls, memory against the budgets
 ```
+
+In a cloud container (no GPU: SwiftShader) perf:check skips the main-thread % budgets and says so; the game's own
+JavaScript (`jsPct`, `jsMsPerFrame`), frames drawn and shadow passes are checked instead, so it passes or fails on
+what the game does. While working on a change, `npm run perf:check -- --maps fresh,sandbox --no-memory` (~4.5 min)
+checks the maps it touches; run the full check before handing over. (docs/agents/perf.md, Budgets.)
 
 Add `npm run e2e:kits` (~12 min) and `npm run e2e:life` (~4 min) when a model, prop or ambient motion changed and
 they weren't picked. A new material or a geometry change that rightly costs more: update the budgets in the same commit

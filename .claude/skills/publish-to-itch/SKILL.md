@@ -44,7 +44,7 @@ Run these from a clean worktree of `$C`, not a tree you're editing:
 - `npm test`, `npm run typecheck`, `npm run build`
 - `npm run fuzz:long`: the routing fuzz with every train invariant (about 30 min). It must pass with `KNOWN_WORSE`
   as it is on main. Never add seeds to `KNOWN_WORSE` to make a release pass.
-- `npm run perf:check` after the build (about 16 min): the frame, draw-call, bundle and memory budgets.
+- `npm run perf:check` after the build (about 20 min): the game's own JS, frame, draw-call, bundle and memory budgets.
 - For a release that touched balance, also `npm run balance:sweep`.
 - `npm run wiki:pictures` after the build: the wiki's pictures drawn again from this build's models. If any changed
   (`git status src/wiki/pictures`), commit them to main with the devlog: the wiki shows them once that's deployed.

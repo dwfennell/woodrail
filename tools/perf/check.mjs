@@ -11,7 +11,8 @@
 // `--no-memory` leaves the memory check out (`--from` and `--update` do too: they're about the run's own budgets).
 // `--update` writes the budgets afresh from this run (each budget its value with the headroom below, rounded up):
 // for after a change that rightly costs more (say why in the commit), or that saved a lot (tighten them).
-// `--from` checks a run already made instead of making one.
+// `--from` checks a run already made instead of making one. `--update --from a --from b --from c` writes each budget
+// from the most of three runs (above the run-to-run noise); `--only <regex>` writes only the budgets it matches.
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -45,24 +46,33 @@ if (!file) {
 const run = JSON.parse(readFileSync(file, "utf8"));
 
 const get = (o, path) => path.split(".").reduce((x, k) => (x === null || x === undefined ? x : x[k]), o);
-/** A measure's value in this run: `bundle.…` from the run's bundle, else `<map>.<path>` from that map's results. */
-const value = (key) => {
+/** A measure's value in a run: `bundle.…` from the run's bundle, else `<map>.<path>` from that map's results. */
+const valueIn = (r, key) => {
   const [head, ...rest] = key.split(".");
-  if (head === "bundle") return get(run.bundle, rest.join("."));
-  const m = run.maps[head];
+  if (head === "bundle") return get(r.bundle, rest.join("."));
+  const m = r.maps[head];
   if (!m || m.failed) return undefined;
   return get(m, rest.join("."));
 };
+const value = (key) => valueIn(run, key);
 
 if (args.includes("--update")) {
+  // From every `--from` given (each measure its most over the runs: `--from a --from b --from c`, three runs on one
+  // machine, so a budget sits above the run-to-run noise), else from this run.
+  const froms = args.flatMap((a, i) => (a === "--from" ? [args[i + 1]] : []));
+  const runs = froms.length > 1 ? froms.map((f) => JSON.parse(readFileSync(f, "utf8"))) : [run];
+  // `--only <regex>`: only the budgets whose key it matches (say, the ones a change moved), the rest kept.
+  const only = opt("only") ? new RegExp(opt("only")) : null;
   for (const [key, b] of Object.entries(budgets.budgets)) {
-    const v = value(key);
-    if (typeof v !== "number") continue;
+    if (only && !only.test(key)) continue;
+    const vs = runs.map((r) => valueIn(r, key)).filter((x) => typeof x === "number");
+    if (vs.length === 0) continue;
+    const v = Math.max(...vs);
     const kind = budgets.kinds[b.kind];
     b.max = roundUp(Math.max(v * kind.headroom, v + kind.floor));
   }
   writeFileSync(BUDGETS, JSON.stringify(budgets, null, 2) + "\n");
-  console.log(`perf:check: budgets written from ${file}`);
+  console.log(`perf:check: budgets written from ${runs.length > 1 ? froms.join(", ") : file}`);
   process.exit(0);
 }
 
