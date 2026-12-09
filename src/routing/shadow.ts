@@ -12,11 +12,13 @@
  * 2. Trains in turn (moving ones first, as the core would keep what it had granted them; then those standing longest)
  *    book on from their front along their way, all or nothing, to the first waiting point (§3.3): the end of a slot
  *    they fit in (a loop road, a line end, a signal's waiting point going its way: `topologyOf`), the end of the
- *    track, or (rule 3) a joint on one-way track with a train's length of it behind, clear of points: track every train
- *    seen on it so far has run the same way (a circuit all go round one way; `dirs`). Not past a piece another train holds, a signal held at red (unless it's the waiting point's own), or
- *    `MAX_WALK` pieces. At points, a routed train's way (`planWay` to its target; another road that costs nearly as
- *    much if that one's held: a loop's other road), a hand-run one's as they lie. A train its line has no room for
- *    (the room rule, `heldForRoom`) books nothing: the rule stays in the core.
+ *    track. (Rule 3, a joint on one-way track with a train's length of it behind, learned from the ways trains had run
+ *    (`dirs`), is off since step 5: §6 F9, `LEARNED_ONE_WAY`.) Not past a piece another train holds, a signal held at
+ *    red (unless it's the waiting point's own), or `MAX_WALK` pieces. At points, a routed train's way (`planWay` to its
+ *    target; another road that costs nearly as much if that one's held: a loop's other road), a hand-run one's as they
+ *    lie. A train sections hold by a rule of their own (`Sections.policyHold`: the room rule, a loop's last road, a
+ *    convoy, the swap planner, a dead end one train at a time, single-line working past a signal...) books nothing:
+ *    those rules stay in the core (routing redesign §4.5).
  *
  * Disagreements (`Kind`), each counted once an episode (a stand, a run, a sharing):
  * - **held-free:** a lever-on train standing `HELD_FREE_S`, not busy at a stop, that the core would let go (its booking
@@ -48,6 +50,13 @@ import type { InvariantWorld } from "../sim/invariants";
 import { waysFrom } from "./graph";
 import { planChoice, planWay, ROUTE_COSTS } from "./plan";
 
+/**
+ * Rule 3 learned from the ways trains have been seen to run (`dirs`). Off (routing redesign §4.5, step 5): §6 F9 rules
+ * learning out (it booked trains onto single track a train coming the other way needed: fuzz seeds 34, 68, 69, 74, 127,
+ * 183). Rule 3 comes back with step 6, declared from the routes.
+ */
+const LEARNED_ONE_WAY = false;
+
 export const KINDS = ["held-free", "ran-unbooked", "shared-points", "shared-piece", "green-unbooked", "red-booked", "held-on-points", "follow-close", "strayed"] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -67,7 +76,7 @@ export const ON_POINTS_S = 2;
 const MAX_STEPS = 400;
 
 /** Why a booking failed: a piece another train holds (`by`, its key), a signal held at red, too far, or nowhere to go. */
-export type Refusal = { kind: "train"; by: number; pieceId: number; entry: number } | { kind: "signal"; pieceId: number } | { kind: "far" } | { kind: "room" };
+export type Refusal = { kind: "train"; by: number; pieceId: number; entry: number } | { kind: "signal"; pieceId: number } | { kind: "far" } | { kind: "room"; why?: string };
 
 /** One train's booking this check. */
 export interface Booking {
@@ -211,8 +220,11 @@ export class ReservationShadow {
   book(t: Train, key: number, engine: number): Booking {
     const out: Booking = { key, trainId: t.id, pieces: [], ok: false, refusal: null, reach: 0 };
     const { sections, layout } = this.world;
-    if (sections.heldForRoom(engine)) {
-      out.refusal = { kind: "room" };
+    // (Held by a rule of sections' the core keeps (routing redesign §4.5): the room rule, a loop's last road, a convoy, the
+    // swap planner, single-line working past a signal... Not for want of track: it books nothing, as for the room rule.)
+    const policy = sections.policyHold(engine);
+    if (policy) {
+      out.refusal = { kind: "room", why: policy };
       return out;
     }
     const topo = topologyOf(layout, trainLength(t));
@@ -228,8 +240,8 @@ export class ReservationShadow {
     const target = routed ? this.world.target(engine) : -1;
     const walk: Walk = { steps: 0, refusal: null, length: trainLength(t) };
     // (Rule 3: a train standing wholly on one-way plain track has its length of it behind its front already.)
-    let run = walk.length;
-    for (const id of this.world.sim.piecesUnder(t.id)) if (!this.oneWayPlain(id)) run = 0;
+    let run = LEARNED_ONE_WAY ? walk.length : 0;
+    if (LEARNED_ONE_WAY) for (const id of this.world.sim.piecesUnder(t.id)) if (!this.oneWayPlain(id)) run = 0;
     const path: { pieceId: number; path: number }[] = [];
     const reach = { mm: forward ? len - b.s : b.s };
     const done = this.walkOn(topo, key, b.pieceId, b.pathIndex, reversed, startSlot, target, path, walk, reach, 0, run);
@@ -253,7 +265,7 @@ export class ReservationShadow {
     if (exit === -1) return true;
     const ref = connectorRef(pieceId, exit);
     // (Rule 3: one-way plain track, a train's length of it behind this joint: a waiting point.)
-    if (depth > 0) {
+    if (depth > 0 && LEARNED_ONE_WAY) {
       run = def.paths.length === 1 && !def.gated && this.dirs.get(pieceId) === 1 << exit ? run + pathLength(def.paths[pathIndex].geom) : 0;
       if (run >= walk.length) return this.joinFree(ref, key, walk);
     }

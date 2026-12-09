@@ -6,6 +6,7 @@ import { stubRule, type StubRule } from "../routing/stubs";
 import type { AvoidTest } from "../routing/router";
 import { deadEndsOf, mouthWay } from "../routing/dead-ends";
 import { engineOf, trainLength } from "../sim/train-cars";
+import { bookingsOf, type Booked, type TrackBookings } from "../routing/bookings";
 import { elemsByLength, type OracleSearch } from "../routing/oracle";
 import { planOf, runFromAt, stateOf, swapSearch, type PlannedMove, type PlanTrain, type SwapPlan } from "../routing/swap-planner";
 
@@ -208,6 +209,10 @@ interface Move {
  * (`Way.deadEnd`) can't be reached while the line is full (`unreachable`).
  */
 const DEAD_END = -2;
+const DBG_ENV = (globalThis as any).process?.env ?? {};
+const DBG = { noBook: DBG_ENV.NOBOOK === "1", noCut: DBG_ENV.NOCUT === "1", oldUser: DBG_ENV.OLDUSER === "1", cutMoves: DBG_ENV.CUTMOVES === "1", noLever: DBG_ENV.NOLEVER === "1" };
+/** `sectionUser` with a way known counts only what another train holds on that way (step 5; SECTION_ALONG=0: anywhere in the section). */
+const SECTION_ALONG = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).SECTION_ALONG === "1";
 /** How far on (pieces) a train whose front is off another's way is followed, to see if it comes onto it head on (`sameWayAhead`). */
 const FOLLOW_LOOK = 48;
 /** `sameWayAhead` takes a train with an axle on the way going against it as in the way, not ahead: on (TAIL_AGAINST=0: off). */
@@ -289,6 +294,8 @@ interface Way {
   deadEnd?: ReadonlySet<number>;
   /** Stopped at a dead end's mouth (another train in there): it may come up to the points outside, and stand short. */
   mouth?: boolean;
+  /** `dest` −1 by a rule of sections' own, not a full slot: which (`hold`'s `policy`). */
+  policy?: string;
 }
 
 interface TrainState {
@@ -351,6 +358,10 @@ interface TrainState {
    * piece → the end it's come onto by, in order), for its card (`singleTrack`). Let go with any other hold.
    */
   stretch?: ReadonlyMap<number, number>;
+  /** Held by a rule of sections' own, not for want of track (`hold`): which (null: its way is taken). */
+  policy?: string | null;
+  /** The tick sections last limited it (`capOf`): a train they've stopped limiting gives back its booking (`sweepBooked`). */
+  capAt?: number;
 }
 
 // --- Topology ---------------------------------------------------------------------------------------------------
@@ -783,13 +794,19 @@ export class Sections {
   capMs = 0;
   capCalls = 0;
 
+  /** The booking table shared with the router (routing redesign step 5): a granted move is booked in it. */
+  private readonly books: TrackBookings;
+
   constructor(
     private readonly layout: Layout,
     private readonly sim: Sim,
     private readonly host: SectionsHost,
   ) {
-    // (A turn round ends a train's stand here: looked at afresh, its clear-ahead hold gone, as with a new id.)
+    this.books = bookingsOf(layout, sim);
+    // (A turn round ends a train's stand here: looked at afresh, its clear-ahead hold gone, as with a new id. What it
+    // had booked ahead the way it faced goes back: it asks afresh the other way.)
     sim.onTurnedRound?.((id) => {
+      this.books.unbook(id);
       this.clearHeld.delete(id);
       this.clearBy.delete(id);
       for (const st of this.states.values()) if (st.trainId === id) st.trainId = -1;
@@ -875,7 +892,7 @@ export class Sections {
       const working = this.shared && this.sim.trainCount > 1 ? this.workingFor(train) : null;
       if (!working) {
         // (Taken off its line: what it held, and why it waited, are forgotten.)
-        for (const car of train.cars) if (car.kind === "engine") this.states.delete(car.id);
+        for (const car of train.cars) if (car.kind === "engine") this.forget(car.id);
         return this.sim.ticks - this.managedTick <= 1 ? this.clearCap(train) : Infinity;
       }
       const c = this.clearCap(train);
@@ -884,7 +901,7 @@ export class Sections {
     }
     const info = this.line(lineId);
     if (!info.managed) {
-      this.states.delete(engine);
+      this.forget(engine);
       return Infinity;
     }
     return this.capOf(train, engine, info);
@@ -930,17 +947,27 @@ export class Sections {
     this.stands.delete(train.id);
     const net = this.host.drive(train);
     // (Turning back: the sim counts it down standing; a limit of 0 then would read as a crane holding it.)
-    if (net === 0 || train.turnback >= 0) return Infinity;
+    if (net === 0 || train.turnback >= 0) {
+      // (Its lever off: what it booked ahead goes back, and with it the move (F11: a parked train holds no far track).)
+      if (net === 0 && train.turnback < 0 && !DBG.noLever) {
+        const was = this.states.get(engine);
+        if (was?.move) this.dropMove(was);
+        else this.books.unbook(train.id);
+      }
+      return Infinity;
+    }
+    this.sweepBooked();
     let st = this.states.get(engine);
     if (!st) {
       st = { engine, trainId: train.id, frontKey: -1, tailPiece: -1, slot: -1, beyond: Infinity, exitPiece: -1, exitEntry: -1, move: null, wait: null, askedAt: -Infinity, waitSince: -1, outBy: -1, topo: info.topo, ahead: new Set(), facedAt: -Infinity, faceHold: false, faceShort: false, lastDead: null, edge: Infinity, nearAsked: -1, claim: -1, claimAt: -Infinity, aside: null, lettingBy: -1, lettingSlot: -1 };
       this.states.set(engine, st);
     }
+    st.capAt = this.sim.ticks;
     const topo = info.topo;
     // (The track changed: where everything is, worked out afresh; a move on the old track is given up.)
     if (st.topo !== topo) {
       st.topo = topo;
-      { st.move = null; this.movesVer++; }
+      this.dropMove(st);
       st.frontKey = -1;
     }
     const front = this.front(train, net < 0);
@@ -950,7 +977,7 @@ export class Sections {
     if (st.move && info.loose.includes(engine) && st.moveSw !== this.layout.switchesVersion) {
       st.moveSw = this.layout.switchesVersion;
       if (!this.liesAsMove(st.move, front.pieceId)) {
-        { st.move = null; this.movesVer++; }
+        this.dropMove(st);
         st.askedAt = -Infinity;
         st.frontKey = -1;
       }
@@ -1001,7 +1028,7 @@ export class Sections {
     // 3×one opposed, the one it let by waiting for a third that came up the other leg, and none could ever move again.)
     // (Waiting for that train, as a hold: the planner sees the line stalled when it is (`stalledForSwap`).)
     if (this.waitsAside(st, train)) {
-      if (!st.asideHeld) this.hold(st, { kind: "slot", engine: st.lettingBy });
+      if (!st.asideHeld) this.hold(st, { kind: "slot", engine: st.lettingBy }, "aside");
       st.asideHeld = true;
       return 0;
     }
@@ -1106,7 +1133,7 @@ export class Sections {
         continue;
       }
       st.faceHold = true;
-      this.hold(st, why({ kind: "facing", engine: u }));
+      this.hold(st, why({ kind: "facing", engine: u }), "facing");
       return true;
     }
     if (st.wait?.kind === "facing") st.wait = null;
@@ -1185,11 +1212,12 @@ export class Sections {
       if (slot !== undefined) {
         // At its move's far slot: the move is over. (Its tail still in the section keeps others out:
         // they look at where trains stand, too.) Back in the slot it set out from (turned round): given up.
-        if (slot === m.dest || !this.onWay(m, front.pieceId)) { st.move = null; this.movesVer++; }
+        if (slot === m.dest) this.dropMove(st, true);
+        else if (!this.onWay(m, front.pieceId)) this.dropMove(st);
       } else {
         // In the section, off its way, or going the other way along it (turned round): given up; it asks afresh.
         const entry = front.reversed ? (path.to ?? -1) : path.from;
-        if (!m.steps.some((s) => s.pieceId === front.pieceId && s.entry === entry)) { st.move = null; this.movesVer++; }
+        if (!m.steps.some((s) => s.pieceId === front.pieceId && s.entry === entry)) this.dropMove(st);
       }
     }
     st.ahead.clear();
@@ -1407,7 +1435,9 @@ export class Sections {
             const pieces = ends.mouths[r].pieces;
             if (!this.sim.findCar(u)?.train.bogies.some((b) => pieces.has(b.pieceId))) u = -1;
           }
-          if (u !== -1 && !this.followsIntoRegion(info, r, st.engine, u)) return { steps, sections, through, dest: -1, outBy: -1, blockedBy: u, mouth: true };
+          if (u !== -1 && !this.followsIntoRegion(info, r, st.engine, u)) {
+            return { steps, sections, through, dest: -1, outBy: -1, blockedBy: u, mouth: true, policy: "dead-end" };
+          }
           // (Free: it's going in. Claimed while it asks again on its way there, so no other goes in meanwhile.)
           st.claim = r;
           st.claimAt = this.sim.ticks;
@@ -1427,7 +1457,7 @@ export class Sections {
           if (way && (!own || s.length + this.plainBehind(steps, through, topo) >= trainLength(own) + ROAD_MARGIN)) {
             if (u !== -1) return { steps, sections, through, dest: -1, outBy: -1, blockedBy: u };
             const c = this.convoy(st, info, way);
-            return { steps, sections, through, dest: c === -1 ? slot : -1, outBy: -1, blockedBy: c };
+            return { steps, sections, through, dest: c === -1 ? slot : -1, outBy: -1, blockedBy: c, ...(c === -1 ? {} : { policy: "convoy" }) };
           }
           // Against it: through it, holding it and the sections either side as one move, to the slot after.
           if (u !== -1 && depth === 0) return { steps, sections, through, dest: -1, outBy: -1, blockedBy: u };
@@ -1456,6 +1486,7 @@ export class Sections {
         const outBy = prev?.pieceId === loop.a ? loop.b : loop.a;
         let blockedBy = -1;
         let keepSameWay = false;
+        let sameWay = false;
         // A loop with a train the line has no room for standing on one road: no passing place. It runs through by the
         // other road, holding it and the section beyond as one move, to the slot after.
         if (info.blocked.has(s.loop)) {
@@ -1526,6 +1557,7 @@ export class Sections {
           // they'd stand for good. It comes in beside it, and the one there goes on into the loop this one has left.)
           if (o !== -1 && this.outByOf(o, other) === outBy && !this.waitsFor(o, st.engine)) {
             blockedBy = o;
+            sameWay = true;
             // (A train going out the same way, standing on either road, is named over one passing through (`fair`):
             // it's what the wait is really on, and naming it lets `waitsFor` see two such trains each waiting for the
             // other's loop.)
@@ -1553,7 +1585,7 @@ export class Sections {
           const u = this.slotUser(info, slot, st.engine, outBy);
           return u === -1 ? { steps, sections, through, dest: slot, outBy, blockedBy: -1 } : { steps, sections, through, dest: -1, outBy, blockedBy: u };
         }
-        return { steps, sections, through, dest: -1, outBy, blockedBy };
+        return { steps, sections, through, dest: -1, outBy, blockedBy, ...(sameWay ? { policy: "loop-same-way" } : {}) };
       }
       const sec = topo.sectionOf.get(at.pieceId);
       if (sec !== undefined && !sections.includes(sec)) sections.push(sec);
@@ -1812,7 +1844,7 @@ export class Sections {
       if (t && t.bogies.some((x) => ahead.has(x.pieceId) && !own.has(x.pieceId))) return null;
     }
     // (What it waits for, on its card and for the wait chains: the one coming in behind it.)
-    if (!st.wait || !("engine" in st.wait) || st.wait.engine !== coming) this.hold(st, { kind: "slot", engine: coming });
+    if (!st.wait || !("engine" in st.wait) || st.wait.engine !== coming || st.policy !== "convoy") this.hold(st, { kind: "slot", engine: coming }, "convoy");
     // (That one up close behind it: it stands still now, for the sim to turn that one round behind it.)
     const ct = this.sim.findCar(coming)?.train;
     if (turning || (ct && this.sim.heldBy(ct.id) === train.id)) return 0;
@@ -2691,12 +2723,20 @@ export class Sections {
       if (dw) {
         // (Where its way through the section is known (`along`), only on that: a section can be most of the map.)
         for (const p of dw) if (info.topo.sectionOf.get(p) === section && (!along || along.has(p))) return u;
-      } else {
+        const t = this.sim.findCar(u)?.train;
+        if (t && t.bogies.some((b) => info.topo.sectionOf.get(b.pieceId) === section)) return u;
+        continue;
+      }
+      // (Read from the booking table (routing redesign step 5): what it's booked ahead, and what's under its cars.)
+      if (DBG.oldUser) {
         const m = this.states.get(u)?.move;
         if (m && m.sections.includes(section)) return u;
+        const t0 = this.sim.findCar(u)?.train;
+        if (t0 && t0.bogies.some((b) => info.topo.sectionOf.get(b.pieceId) === section)) return u;
+        continue;
       }
       const t = this.sim.findCar(u)?.train;
-      if (t && t.bogies.some((b) => info.topo.sectionOf.get(b.pieceId) === section)) return u;
+      if (t && this.holdsIn(t.id, section, info.topo, SECTION_ALONG ? along : undefined)) return u;
     }
     // (A train not working the track (standing, on no line or another's): in the way only on its way, once that's
     // known (`along`). A section can be most of the map: #29, "blocked by a train all the way on the other side".)
@@ -2725,7 +2765,7 @@ export class Sections {
     // no section between.)
     if (section === undefined && topo.slotOf.get(st.exitPiece) === undefined) return true;
     if (!this.hasRoom(info, st.engine)) {
-      this.hold(st, this.roomWait(st, info));
+      this.hold(st, this.roomWait(st, info), "room");
       return false;
     }
     let u = section === undefined ? -1 : this.sectionUser(info, section, st.engine);
@@ -2785,20 +2825,20 @@ export class Sections {
     if (!way) return true;
     if (way.dest === -1) {
       if (this.stepAside(st, info, way.blockedBy)) return true;
-      this.hold(st, { kind: "slot", engine: way.blockedBy });
+      this.hold(st, { kind: "slot", engine: way.blockedBy }, way.policy ?? null);
       return false;
     }
     // (A loop's last free road is kept for a train coming the other way: `lastRoadFor`.)
     const other = this.lastRoadFor(st, info, way);
     if (other !== -1) {
-      this.hold(st, { kind: "section", engine: other });
+      this.hold(st, { kind: "section", engine: other }, "last-road");
       return false;
     }
     // (Round its line's lap, into a dead end off the ring: after any line-mate still going round the other way, which
     // turns there to go round with it (`lapYield`).)
     const against = this.lapYield(st, info, way);
     if (against !== -1) {
-      this.hold(st, { kind: "slot", engine: against });
+      this.hold(st, { kind: "slot", engine: against }, "lap");
       return false;
     }
     // (Single-line working through waiting points: into a signal's waiting point only while no train comes at it along
@@ -2813,12 +2853,9 @@ export class Sections {
         // (The other way round, where the points it leaves by give one that also reaches its stop: it follows round
         // behind, not meeting it (`otherWayRound`).)
         const alt = this.otherWayRound(st, info, way);
-        if (alt) {
-          this.grant(st, alt);
-          return true;
-        }
+        if (alt && this.grant(st, alt, info)) return true;
         if (this.stepAside(st, info, v)) return true;
-        this.hold(st, { kind: "section", engine: v });
+        this.hold(st, { kind: "section", engine: v }, "single-line");
         st.stretch = onward;
         return false;
       }
@@ -2827,18 +2864,17 @@ export class Sections {
     if (info.topo.slots[way.dest]?.kind === "signal") {
       const stuck = this.feasible(st, info, way);
       if (stuck !== -1) {
-        this.hold(st, { kind: "section", engine: stuck });
+        this.hold(st, { kind: "section", engine: stuck }, "feasible");
         return false;
       }
     }
     // (First come, first served: a train that has waited long for this stretch or this loop goes first.)
     const first = this.firstCome(st, info, way);
     if (first !== -1) {
-      this.hold(st, { kind: "section", engine: first });
+      this.hold(st, { kind: "section", engine: first }, "first-come");
       return false;
     }
-    this.grant(st, way);
-    return true;
+    return this.grant(st, way, info);
   }
 
   /**
@@ -2867,8 +2903,7 @@ export class Sections {
       // (Its way to the refuge free: no other train of the line on it (in a section, the one it's in counts only ahead).)
       const ahead = new Set(way?.steps.map((x) => x.pieceId) ?? []);
       const clear = !!way && (from ? !info.users.some((u) => u !== st.engine && this.sim.findCar(u)?.train.bogies.some((b) => ahead.has(b.pieceId) && !own.bogies.some((o) => o.pieceId === b.pieceId))) : way.sections.every((x) => this.sectionUser(info, x, st.engine) === -1));
-      if (way && way.dest === r && clear) {
-        this.grant(st, way);
+      if (way && way.dest === r && clear && this.grant(st, way, info)) {
         st.lettingBy = by;
         st.lettingSlot = r;
         st.lettingAt = this.sim.ticks;
@@ -3001,12 +3036,12 @@ export class Sections {
     if (sw.moves.length === 0) return train.speed >= 1 ? Infinity : 0;
     // (The plan has the line: no move of the line's own rules kept, so the router lets go points it held for one (a train
     // standing by the points held them against the one the plan sends over them).)
-    { st.move = null; this.movesVer++; }
+    this.dropMove(st);
     const mv = sw.moves.find((x) => x.engine === st.engine);
     // (Not one of the moves: it stands where it is, for those moving.)
     if (!mv) {
       const by = sw.moves[0].engine;
-      if (!st.wait || !("engine" in st.wait) || st.wait.engine !== by) this.hold(st, { kind: "slot", engine: by });
+      if (!st.wait || !("engine" in st.wait) || st.wait.engine !== by) this.hold(st, { kind: "slot", engine: by }, "swap");
       return 0;
     }
     st.wait = null;
@@ -3538,21 +3573,20 @@ export class Sections {
       // routed one standing in a loop road, it waiting for the last of them to clear the loop's far points).)
       if (LOOSE_PASS && info.loose.includes(st.engine) && by !== -1 && this.host.dispatchedWay?.(by)) return true;
       if (this.stepAside(st, info, by, { pieceId: front.pieceId, entry, path: front.pathIndex })) return true;
-      return this.recoverWait(st, by, info);
+      return this.recoverWait(st, by, info, way.policy ?? null);
     }
     // (A loop's last free road is kept for a train coming the other way: `lastRoadFor`.)
     const keep = this.lastRoadFor(st, info, way);
-    if (keep !== -1) return this.recoverWait(st, keep, info);
+    if (keep !== -1) return this.recoverWait(st, keep, info, "last-road");
     // (Round its line's lap into a dead end: after a line-mate going round the other way, as `ask`.)
     const against = this.lapYield(st, info, way);
-    if (against !== -1) return this.recoverWait(st, against, info);
+    if (against !== -1) return this.recoverWait(st, against, info, "lap");
     // (Not a move after which the trains about could no longer all make their next moves, as `ask`.)
     if (info.topo.slots[way.dest]?.kind === "signal") {
       const stuck = this.feasible(st, info, way);
-      if (stuck !== -1) return this.recoverWait(st, stuck, info);
+      if (stuck !== -1) return this.recoverWait(st, stuck, info, "feasible");
     }
-    this.grant(st, way);
-    return true;
+    return this.grant(st, way, info);
   }
 
   /**
@@ -3573,7 +3607,7 @@ export class Sections {
   private deadEndWait(st: TrainState, info: LineInfo, way: Way): false {
     st.lastDead = way.deadEnd ?? null;
     // (One the line has no room for is held for that: its card says how many loops to lay.)
-    this.hold(st, this.hasRoom(info, st.engine) ? { kind: "slot", engine: way.blockedBy } : this.roomWait(st, info));
+    this.hold(st, this.hasRoom(info, st.engine) ? { kind: "slot", engine: way.blockedBy } : this.roomWait(st, info), this.hasRoom(info, st.engine) ? "dead-end" : "room");
     return false;
   }
 
@@ -3610,17 +3644,22 @@ export class Sections {
     return false;
   }
 
-  private recoverWait(st: TrainState, u: number, info?: LineInfo): boolean {
+  private recoverWait(st: TrainState, u: number, info?: LineInfo, policy: string | null = null): boolean {
     // (A train the line has no room for stays where it is, held: the others treat it as the end of the line.)
     if (info && !this.hasRoom(info, st.engine)) {
-      this.hold(st, this.roomWait(st, info));
+      this.hold(st, this.roomWait(st, info), "room");
       return false;
     }
-    this.hold(st, { kind: "section", engine: u });
+    this.hold(st, { kind: "section", engine: u }, policy);
     return false;
   }
 
-  private hold(st: TrainState, wait: BlockWait): void {
+  /**
+   * Hold a train (`wait`: what it waits for). `policy`: held by a rule of sections' own (the room rule, a loop's last road,
+   * a convoy, the swap planner, single-line working past a signal...: `policyHold`), not because its way is taken.
+   */
+  private hold(st: TrainState, wait: BlockWait, policy: string | null = null): void {
+    st.policy = policy;
     if (!st.wait) {
       st.waitSince = this.sim.ticks;
       st.passedBy?.clear();
@@ -3634,7 +3673,25 @@ export class Sections {
     this.refused++;
   }
 
-  private grant(st: TrainState, way: Way): void {
+  /**
+   * Grant a move by booking it (routing redesign step 5, §4.5): its pieces and paths (`movePieces`) taken in the shared
+   * table all or none. Another train holding a road on it that fouls (under its cars, or booked) refuses it: the train
+   * waits for that one, and false. Passed over: a train it may follow going the same way (`sharesWith`), as sections
+   * always let it.
+   */
+  private grant(st: TrainState, way: Way, info: LineInfo): boolean {
+    const pieces = this.movePieces(st, way, info.topo);
+    if (st.trainId >= 0 && this.sim.trainCount > 1 && !DBG.noBook) {
+      const along = this.alongOf(way.steps, info.topo);
+      const by = this.books.blockerOf(st.trainId, pieces, (id) => this.sharesWith(st, info, way, along, id));
+      if (by !== -1) {
+        this.bookRefused++;
+        if (DBG_ENV.CUTLOG) console.log(`REFUSE t=${this.sim.ticks} e${st.engine} by train ${by} pieces=${pieces.map((x) => x.pieceId).join(",")} theirs=${[...this.books.now().piecesOf(by)].map((p) => `${p}${this.books.now().holdsOn(p).filter((h) => h.key === by).map((h) => h.kind[0]).join("")}`).join(",")}`);
+        const t = this.sim.getTrain(by);
+        this.hold(st, { kind: "section", engine: t ? this.engineOfTrain(t) : -1 });
+        return false;
+      }
+    }
     const keys = new Set(way.steps.map((s) => s.pieceId * 8 + s.path));
     let aim = way.steps.length > 0 ? way.steps[way.steps.length - 1].pieceId : -1;
     if (way.dest >= 0)
@@ -3644,10 +3701,124 @@ export class Sections {
       }
     this.movesVer++;
     st.move = { sections: way.sections, through: way.through, dest: way.dest, outBy: way.outBy, steps: way.steps, follow: (pieceId, path) => keys.has(pieceId * 8 + path), aim, since: this.sim.ticks };
+    if (st.trainId >= 0) this.books.book(st.trainId, pieces);
+    if (DBG_ENV.CUTLOG) console.log(`GRANT t=${this.sim.ticks} e${st.engine} dest=${way.dest} pieces=${pieces.map((x) => x.pieceId).join(",")}`);
     st.wait = null;
     st.waitSince = -1;
     this.granted++;
     this.steerSoon.add(st.engine);
+    return true;
+  }
+
+  /**
+   * Held by a rule of sections' own (see `hold`), not because its way is taken: which (null: not so held). The booking
+   * core keeps these rules (routing redesign §4.5), so its shadow takes them as given, as the room rule.
+   */
+  policyHold(engine: number): string | null {
+    if (this.heldForRoom(engine)) return "room";
+    if (this.swapping(engine)) return "swap";
+    const st = this.states.get(engine);
+    if (!st) return null;
+    if (st.lettingBy !== -1 && st.asideHeld) return "aside";
+    return st.wait ? (st.policy ?? null) : null;
+  }
+
+  /** Asks refused by the booking (a piece on the move held by another train), for tests and reports. */
+  bookRefused = 0;
+
+  /**
+   * A move's pieces and paths in the order the train comes to them: its steps, and on into the slot it goes to (the one
+   * road there) to that slot's end.
+   */
+  private movePieces(st: TrainState, way: Way, topo: Topology): Booked[] {
+    const out: Booked[] = way.steps.map((s) => ({ pieceId: s.pieceId, path: s.path }));
+    if (way.dest < 0) return out;
+    const last = way.steps[way.steps.length - 1];
+    let at = last ? next(this.layout, last.pieceId, this.exitOf(last)) : st.exitPiece >= 0 ? { pieceId: st.exitPiece, entry: st.exitEntry } : null;
+    for (let k = 0; at && k < SEARCH && topo.slotOf.get(at.pieceId) === way.dest; k++) {
+      const ways = waysFrom(this.layout, at.pieceId, at.entry);
+      if (ways.length !== 1) break;
+      out.push({ pieceId: at.pieceId, path: ways[0].path });
+      if (ways[0].exit < 0) break;
+      at = next(this.layout, at.pieceId, ways[0].exit);
+    }
+    return out;
+  }
+
+  /**
+   * May `st`'s train share track on its move with train `otherId` (by id), as sections let it: one ahead of it
+   * going the same way that it may follow (`follows`, or coming out of a dead end), or a line-mate into the line end it
+   * goes to, to turn behind it (§16 Q9, `followsInto`).
+   */
+  private sharesWith(st: TrainState, info: LineInfo, way: Way, along: ReadonlyMap<number, number>, otherId: number): boolean {
+    const t = this.sim.getTrain(otherId);
+    if (!t) return true;
+    const u = this.engineOfTrain(t);
+    if (way.dest >= 0 && info.topo.slots[way.dest]?.kind === "end" && info.users.includes(u) && this.followsInto(info, way.dest, st.engine, u)) return true;
+    if (!this.sameWayAhead(u, along, st.engine)) return false;
+    return this.follows(info, st.engine, u) || this.comingOut(st.engine) || info.loose.includes(st.engine) || info.loose.includes(u);
+  }
+
+  /**
+   * Once a tick: the table brought up to date (`TrackBookings.now`), and the booking of a train sections no longer limit (the dispatcher took it back, it left its line) goes
+   * back. Its move, if any, stays as it was for the dispatcher's reading (`DISP_SECTIONS`).
+   */
+  private sweepBooked(): void {
+    const now = this.sim.ticks;
+    if (this.sweptAt === now) return;
+    this.sweptAt = now;
+    // (The table kept up every tick while anything is booked, so a booking goes back piece by piece behind each tail,
+    // none missed between asks.)
+    if (this.books.anyBooked()) this.books.now();
+    if (!this.books.anyBooked()) return;
+    for (const id of [...this.books.bookedTrains()]) {
+      const t = this.sim.getTrain(id);
+      const st = t ? this.stateOfTrain(id) : undefined;
+      // (Gone, its lever off and not turning (F11: a parked train holds no far track), not limited by sections for two
+      // ticks (the dispatcher's again, off its line): given back.)
+      if (DBG_ENV.SWEEPLOG && now % 120 === 0) console.log(`SWEEP t=${now} id=${id} st=${!!st} drive=${t ? this.host.drive(t) : "-"} capAt=${st?.capAt} booked=${this.books.bookedOf(id).map((b) => b.pieceId).join(",")}`);
+      if (!t || !st || (this.host.drive(t) === 0 && t.turnback < 0) || now - (st.capAt ?? now) > 2) {
+        this.books.unbook(id);
+        if (st?.move && t && this.host.drive(t) === 0 && t.speed < 1) this.dropMove(st);
+      }
+    }
+  }
+  private sweptAt = -1;
+
+  /** Does train `trainId` hold (booked ahead, or under its cars) a piece of `section`; with `along`, one on that way? */
+  private holdsIn(trainId: number, section: number, topo: Topology, along?: ReadonlyMap<number, number>): boolean {
+    const table = this.books.now();
+    for (const p of table.piecesOf(trainId)) if (topo.sectionOf.get(p) === section && (!along || along.has(p))) return true;
+    // (Alone on the map, nothing is kept under it: its axles.)
+    if (this.sim.trainCount < 2) {
+      const t = this.sim.getTrain(trainId);
+      return !!t && t.bogies.some((b) => topo.sectionOf.get(b.pieceId) === section && (!along || along.has(b.pieceId)));
+    }
+    return false;
+  }
+
+  /** Forget an engine's state, and give back what it booked. */
+  private forget(engine: number): void {
+    const st = this.states.get(engine);
+    if (!st) return;
+    if (st.trainId >= 0) this.books.unbook(st.trainId);
+    this.states.delete(engine);
+  }
+
+  /** The engine sections know a train by: its line's engine, else its first engine. */
+  private engineOfTrain(t: Train): number {
+    for (const car of t.cars) if (car.kind === "engine" && this.states.has(car.id)) return car.id;
+    return engineOf(t);
+  }
+
+  /**
+   * A move given up (off its way, turned, the track or its lever changed): its booking goes back (all but what's under
+   * it). `arrived`: come to its far slot, the booking left to go back behind its tail.
+   */
+  private dropMove(st: TrainState, arrived = false): void {
+    st.move = null;
+    this.movesVer++;
+    if (!arrived && st.trainId >= 0) this.books.unbook(st.trainId);
   }
 
   /**
@@ -4097,8 +4268,7 @@ export class Sections {
       // though it stood nowhere on its way.)
       const st = t && t.speed < 1 ? this.states.get(e) : undefined;
       if (st?.move && this.host.drive(t!) === 0) {
-        st.move = null;
-        this.movesVer++;
+        this.dropMove(st);
         st.askedAt = -Infinity;
         st.frontKey = -1;
       }
@@ -4365,7 +4535,7 @@ export class Sections {
         this.slow.set(lineId, { key: kept, topo, blocked, more, spareCut, parked, other, oneWay });
       }
       // Trains gone from the line give up what they held.
-      for (const [e, st] of this.states) if (this.host.lineOf(e) === lineId && !engines.includes(e)) this.states.delete(st.engine);
+      for (const [e, st] of this.states) if (this.host.lineOf(e) === lineId && !engines.includes(e)) this.forget(st.engine);
     }
     const zone = managed ? this.zoneFor(lineId, foreign, topo) : NO_ZONE;
     info = { engines, users: peers.length + loose.length > 0 ? [...engines, ...peers, ...loose] : engines, loose, topo, loops, admitted, managed, blocked, more, oneWay, foreign, spareCut, parked, other, zone };
@@ -4719,13 +4889,16 @@ export class Sections {
    * held ones (they stop where they are): a granted way has no other train of the line with room moving on it, and one
    * not on the line moving is waited for elsewhere.
    */
+  /**
+   * A move given up for a train standing on its way ahead (a line-mate it was let follow that has stopped, one the line
+   * has no room for, one put down there, a train on no line): it asks again (§6 F11). Since step 5 nothing else takes
+   * a booking back: the zones guessed for trains not on the line (their running into a move's way) no longer cut it,
+   * the booking keeps it. Checked every 3 ticks.
+   */
   private cutMoves(info: LineInfo): void {
     let any = false;
     const movers = info.loose.length > 0 ? [...info.admitted, ...info.loose] : info.admitted;
-    for (const e of movers) {
-      const m = this.states.get(e)?.move;
-      if (m) any = true;
-    }
+    for (const e of movers) if (this.states.get(e)?.move) any = true;
     if (!any) return;
     const standing: Train[] = [];
     // (One of its own with no room counts moving or not: it's held, and stops where it is.)
@@ -4734,8 +4907,7 @@ export class Sections {
       if (t && (t.speed < 1 || !this.hasRoom(info, e))) standing.push(t);
     }
     for (const t of info.foreign) if (t.speed < 1) standing.push(t);
-    const zoned = info.zone.slots.size + info.zone.sections.size > 0;
-    if (standing.length === 0 && !zoned) return;
+    if (standing.length === 0) return;
     for (const e of movers) {
       const st = this.states.get(e);
       const m = st?.move;
@@ -4754,10 +4926,8 @@ export class Sections {
       for (let k = from; k < m.steps.length; k++) if (!mine.has(m.steps[k].pieceId)) ahead.add(m.steps[k].pieceId);
       if (m.dest >= 0) for (const p of st.topo.slots[m.dest]?.pieces ?? []) if (!mine.has(p)) ahead.add(p);
       if (ahead.size === 0) continue;
-      // (Or a train not on the line running into its way: the slot it's going to, or a section it holds.)
-      const intoZone = zoned && ((m.dest >= 0 && info.zone.slots.has(m.dest)) || m.sections.some((x) => info.zone.sections.has(x)) || m.through.some((x) => info.zone.slots.has(x)));
-      if (!intoZone && !standing.some((t) => t !== own && t.bogies.some((b) => ahead.has(b.pieceId)))) continue;
-      { st.move = null; this.movesVer++; }
+      if (!standing.some((t) => t !== own && t.bogies.some((b) => ahead.has(b.pieceId)))) continue;
+      this.dropMove(st);
       st.askedAt = -Infinity;
       st.frontKey = -1;
       this.cut++;
@@ -5161,7 +5331,7 @@ export class Sections {
 
   /** Forget engines no longer routed (the economy prunes). */
   prune(engines: ReadonlySet<number>): void {
-    for (const e of [...this.states.keys()]) if (!engines.has(e)) this.states.delete(e);
+    for (const e of [...this.states.keys()]) if (!engines.has(e)) this.forget(e);
     // (A wait on a train taken off the track (put away, say) is over: it asks again at once.)
     for (const st of this.states.values())
       if (st.wait && "engine" in st.wait && st.wait.engine >= 0 && !this.sim.findCar(st.wait.engine)) {
