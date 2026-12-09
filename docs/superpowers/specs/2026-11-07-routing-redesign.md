@@ -776,6 +776,69 @@ may only shrink; every changed seed explained); jams against main on one machine
   block's signal (no points in its block) books its whole block wherever it stands (`blockOne`).
 - Found by the jams: a train took goods back on the visit it left them (a warehouse's buffer). It no longer does.
 
+### 4.5 Step 5: sections grant by booking (plan, 2026-12-10)
+
+Written before the code. Main at `74ecc01` (step 4).
+
+**What it builds:**
+- **One table for both.** The router's booking table (step 3: what's under each train, end to end) moves to a shared
+  `TrackBookings` that the router and sections both use. Sections write a granted move into it as the train's `ahead`
+  holds.
+- **A grant is a booking.** `grant` takes the move's pieces and paths in the table, from the first piece past its slot to
+  the end of the slot it's going to, all or none. A piece another train holds on a road that fouls refuses the move, and
+  that train is named. The one exception is today's deliberate sharing: a train sections let follow another going the
+  same way (a one-way circuit, a hand-run train, a line-mate turning behind one at a line end, Q9). Its booking takes
+  the pieces up to the train ahead, and the rest as that train gives them back, so it follows as it does now.
+- **`sectionUser` reads owners.** A section is in a train's way when another train holds a piece of it, on its way where
+  that way is known. Today it's any move through the section or any axle in it. Moves then hold only their own road
+  through a section, not all of it (a junction inside a section can serve two moves that don't foul).
+- **Release follows the tail (F8).** An `ahead` hold goes as the train's last car leaves the piece. It also goes when the
+  move is given up: the train turns, comes off its way, its lever goes off (F11: a parked train holds no far track) or it
+  leaves the track.
+- **`cutMoves` goes.** A booking is never taken back, and a route change never shortens one (F11).
+
+**From §6.3, and what waits:**
+- F1's "safety by holding what's under the train" is in already: step 3's under holds.
+- F6's 1 s retry: sections still ask every `CHECK_TICKS` (0.1 s), so no wake can be lost yet. It comes with event-driven
+  asks.
+- F7: a save round-trip test mid-stretch (two trains on one single line, saved while the first is in it). If sections'
+  `recover` already gives the line back to the train in it, the booking needs no save format. If not, the booking is
+  saved.
+- Waits for steps 6–8: F1's fit by half a car and the long-train card, F5's one entry point, F9's rule 3, and F10's
+  booked-track penalty (one case of it is below).
+
+**What players will notice:**
+- Two trains whose ways through one stretch of plain track and points don't meet go at once. Before, the first one's move
+  held the whole stretch, junctions and all, until it was through.
+- A train waiting behind another for the same track gets it piece by piece as the other's tail clears, not when the
+  other has reached its next loop. Closer following on single track needs step 6's waiting points: a booking still has to
+  reach a loop, a line end or a signal.
+- No train stops short because its grant was taken back mid-way.
+- Throughput is judged by the jams (24 maps × 3 seeds, both modes) and `balance:sweep`.
+
+**The fuzz's FREE seeds, looked at before the code.** At each seed's first `heldFree`, 21 seed-variants were traced:
+- In 12 of them the shadow's booking is one the spec rules out. Rule 3 is *learned* from the way trains have run (F9:
+  never). It books a train onto single track that a train coming the other way needs (34, 68, 69, 74, 127, 183; with
+  signals 34, 68, 69, 77, 127, 171).
+- In 5 the shadow fills a loop's last road, or a signal's waiting point, while the one train that must come the other way
+  is still at the line end past it. That's a deadlock sections' policy is there to avoid (104, 113; with signals 89,
+  113, 152).
+- In 2 it's a convoy hold, listed as FREE by mistake (126 and 136 with signals: the same hold as plain 126).
+- In 2 the shadow is right: a train waits for a line end that's taken when the other line end at the same points is free
+  for it to turn in (22, plain and with signals).
+
+So the step makes two changes besides the table:
+1. The shadow models the core as built. No learned rule 3 until step 6 declares it. A train sections hold by policy (the
+   room rule as now, a loop's last road, a convoy, the swap planner, single-line working past a signal) is the core's
+   own hold, not a lost wake. `heldFree` then flags only bookings refused though the way is free.
+2. Sections send a train for its turn to another line end at the same points when the planned one is taken (the loop
+   roads' free-road rule, for line ends). Each seed's change is explained in the report.
+
+**Gates (both modes, against main):** `npm test`, typecheck and lint; routing cases; fz40 and the full fuzz (known lists
+only shrink); jams 24 × 3 (`oneOwner` everywhere, no new `blockOne` or `greenHeld`); `shadow:report`; `balance:sweep`;
+`bench:tick`; `e2e:affected --run`; a green CI e2e run. The sim-tick caches (`SECTIONS_MEMO`) stay held to the fresh
+answer by `sections-memo.test.ts`.
+
 ## 5. Summary for a non-programmer
 
 - Today five different parts of the game each have their own opinion about which train may use which bit of track, and
