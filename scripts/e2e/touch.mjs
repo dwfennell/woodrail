@@ -900,7 +900,7 @@ async function shortUnderCar(ctx, p) {
     const t = w.controls.target;
     const o = await window.__openGround(window.__runFootprint(480));
     const g = o && t.clone().set(o.x, 0, o.z);
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     const x0 = g.x;
     const run = w.editor().placeRun([
       { type: "straight-216", pose: { x: x0, z: g.z, heading: 0 }, y: 0, flipped: false },
@@ -1306,6 +1306,8 @@ function openGroundScript() {
     const t = opts.from ?? w.controls.target;
     const b = w.director.bounds;
     const reach = Math.max(...[[b.x0, b.z0], [b.x0, b.z1], [b.x1, b.z0], [b.x1, b.z1]].map(([x, z]) => Math.hypot(x - t.x, z - t.z)));
+    // (What the search had, for a failure to say: CI once found none at once, restore after dead-end, 2026-12-09.)
+    window.__openGroundLast = { from: [t.x, t.z].map(Math.round), bounds: [b.x0, b.x1, b.z0, b.z1].map(Math.round), reach: Math.round(reach), points: points.length };
     for (let d = 0; d <= Math.min(reach, 40000); d += 54) {
       const n = d === 0 ? 1 : Math.max(8, Math.round((2 * Math.PI * d) / 54));
       for (let a = 0; a < n; a++) {
@@ -1557,7 +1559,7 @@ async function twoRoutes(ctx, p) {
     // (Open, flat ground for two runs side by side, anywhere the view can go: window.__openGround.)
     const o = await window.__openGround(window.__runFootprint(1080, [0, 500]));
     const g = o;
-    if (!g) throw new Error("no open ground for the runs");
+    if (!g) throw new Error(`no open ground for the runs ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): two runs laid through the editor, as dropping the pieces would, a
     // forest at one end and a sawmill at the other, and a train on each put down in code, as the tray would.
     const types = ["depot-sawmill", "straight-216", "straight-216", "straight-216", "depot-forest"];
@@ -1834,7 +1836,7 @@ async function routeRestore(ctx, p) {
     // (Open, flat ground for the run, anywhere the view can go: window.__openGround.)
     const o = await window.__openGround(window.__runFootprint(1656, [0, 400]));
     const g = o;
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): the run laid through the editor, as dropping the pieces would:
     // forest, three straights, points (their straight road on to the sawmill, their curve left open), two straights,
     // sawmill; a train put down in code on the first straights, as the tray would.
@@ -2001,7 +2003,7 @@ async function forwardRoute(ctx, p) {
     const ids = [...scratch.pieceIds()];
     const local = ids.map((i) => scratch.getPiece(i).pose);
     const g = await window.__openGround(local.map((q) => [q.x, q.z]), { pieceGap: 500 });
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     const t = built.trains[0];
     // (The harness's stops are all forest depots' pieces, plain track to it: the second is a sawmill's here.)
     const placed = w.editor().placeRun(ids.map((i) => {
@@ -2127,7 +2129,7 @@ async function viaRoute(ctx, p) {
     const built = scenario.build(scratch);
     const ids = [...scratch.pieceIds()];
     const g = await window.__openGround(ids.map((i) => [scratch.getPiece(i).pose.x, scratch.getPiece(i).pose.z]), { pieceGap: 500 });
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     const t = built.trains[0];
     const placed = w.editor().placeRun(ids.map((i) => {
       const q = scratch.getPiece(i);
@@ -2270,7 +2272,7 @@ async function routeWait(ctx, p) {
     // (Open, flat ground for the run, anywhere the view can go: window.__openGround.)
     const o = await window.__openGround(poses.flatMap((q) => [0, 108, 216].map((d) => [q.pose.x + d * Math.cos(q.pose.heading), q.pose.z + d * Math.sin(q.pose.heading)])));
     const g = o;
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): the run laid through the editor, as dropping the pieces would; two
     // trains put down in code on the trunk, as the tray would, their timber wagons full of logs (as from the forest).
     const ids = w.editor().placeRun(poses.map((q) => ({ type: q.type, pose: { x: g.x + q.pose.x, z: g.z + q.pose.z, heading: q.pose.heading }, y: 0, flipped: q.flipped })));
@@ -2537,7 +2539,7 @@ async function handWait(ctx, p) {
     const order = [...trunk, points, ...a, ...b];
     const poses = order.map((id) => s.getPiece(id));
     const g = await window.__openGround(poses.flatMap((q) => [0, 108, 216].map((d) => [q.pose.x + d * Math.cos(q.pose.heading), q.pose.z + d * Math.sin(q.pose.heading)])));
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): the run laid through the editor, as dropping the pieces would; the
     // trains put down in code, as the tray would, the routed one's timber wagons full of logs (as from the forest).
     const ids = w.editor().placeRun(poses.map((q) => ({ type: q.type, pose: { x: g.x + q.pose.x, z: g.z + q.pose.z, heading: q.pose.heading }, y: 0, flipped: q.flipped })));
@@ -2676,7 +2678,7 @@ async function leaveNowWait(ctx, p) {
     const reach = [[0, 0], [0, 120], [0, 240], [-240, 0], [240, 0], [-170, 170], [170, 170]].map(([dx, dz]) => [ym0.x + dx, ym0.z + dz]);
     const squares = (x, z) => reach.every(([dx, dz]) => w.landscape.grid.cellAtWorld(x + dx, z + dz) !== -1);
     const g = await window.__openGround(run, { ok: squares });
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): the run laid through the editor, as dropping the pieces would; the
     // train put down in code, as the tray would; the forest set to wait for a full load (its card's switch; e2e:touch
     // "wait" tests that).
@@ -2843,7 +2845,7 @@ async function deadEndContinue(p) {
     const t = w.controls.target;
     const o = await window.__openGround(window.__runFootprint(1600));
     const g = o && t.clone().set(o.x, 0, o.z);
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcuts, for setup only (not what's tested): the track laid and the route set straight through the
     // editor and economy, as dropping pieces and planning the route on the card would.
     const types = ["depot-sawmill", "straight-216", "straight-216", "straight-216", "straight-216", "depot-forest"];
@@ -3581,7 +3583,7 @@ async function followGap(ctx, p, tapSel) {
         });
       g = await window.__openGround([...L.pieceIds()].flatMap(pts), { pieceGap: 450, propGap: 350, ok });
     }
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     const scratch = [...L.pieceIds()];
     const at = (q) => { const t = turned(q, turn); return { x: g.x + t.x, z: g.z + t.z, heading: t.heading }; };
     const run = w.editor().placeRun(scratch.map((id) => { const q = L.getPiece(id); return { type: q.type, pose: at(q.pose), y: 0, flipped: q.flipped }; }));
