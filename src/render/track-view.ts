@@ -214,9 +214,12 @@ function carveSoon(): void {
     // (Not in the first download: carved once it's in.)
     if (carving.awaitingCarver) return;
     carving.awaitingCarver = true;
-    // (Its code couldn't be fetched: stand-ins stay, and the next carve asks again.)
+    // (Its code couldn't be fetched: stand-ins stay, and the next carve asks again. What waits on a piece, the
+    // loading screen most of all, goes on with its stand-in rather than waiting for good.)
     void loadCarver().then(() => {
-      if (!carverNow()) carving.awaitingCarver = false;
+      if (carverNow()) return;
+      carving.awaitingCarver = false;
+      for (const waiting of carving.wanted.values()) for (const f of waiting.splice(0)) f();
     });
     whenCarver(() => {
       carving.awaitingCarver = false;
