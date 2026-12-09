@@ -68,7 +68,13 @@ accepted by name: a new player must never meet a stall today's game gets right.
 
 - **ring** (18): the user's question: two trains the same way round a ring cut into three blocks, by pairs or by
   single signals, on one line, own lines, or a routed train with a hand-run one. Plus three trains, one per block, and
-  two facing each other.
+  two facing each other. And one lone one-way signal (`oneway1`, 2026-12-09): on a plain ring its block is the whole
+  ring, the train's own tail in it (it ran a red each lap and shared the block with itself: `redRun`, `blockOne`; now
+  a plain block only the train coming to its signal is in shows green for it). One train laps (routed, hand-run, or
+  put down facing against it: no line end to turn at, so on against it, the one-way rule a preference); two can't
+  (one block: the stuck card). A ring with a loop and a ring with a branch (a path signal: points in its block), one
+  train and two; and facing against it with a branch's end to turn at (`place: against`, `stops:far`), it turns there
+  and never runs against it (`src/routing/lone-signal.test.ts` checks the laps and the crossings).
 - **trains** (188): every track × 1 train up to one more than it can hold × the same way or opposed × one line, own
   lines, hand-run, or one routed among hand-run. The tracks:
   - a plain line, and lines with 1, 2 and 3 passing loops;

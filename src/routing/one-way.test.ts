@@ -61,11 +61,11 @@ describe("one-way signals: a routed train goes round rather than against one", {
 
 /**
  * An oval: forest ══ ══ (round) sawmill ══ ══ (round), a train on the straight past the forest facing the sawmill. With
- * `oneWay`, two one-way signals facing round the other way (a one-way ring of two blocks: one alone makes its block the
- * whole ring, the train's own tail in it, which the sim's block working trips on as it stands, a train running with it
- * or not), one past each stop.
+ * `oneWay`, two one-way signals facing round the other way (a one-way ring of two blocks), one past each stop; `lone`,
+ * only the one past the sawmill (its block the whole ring, the train's own tail in it: lone-signal.test.ts), facing round
+ * the other way or (`with`) the train's way.
  */
-function ovalEconomy(oneWay: boolean) {
+function ovalEconomy(oneWay: boolean, lone: "" | "against" | "with" = "") {
   const layout = new Layout();
   const S: PieceTypeId = "straight-216";
   const C: PieceTypeId = "curve-large";
@@ -74,8 +74,8 @@ function ovalEconomy(oneWay: boolean) {
   // (Past the sawmill, guarding trains coming round the other way: on round from the sawmill to the forest is against it.)
   const cut = connectorRef(ids[9], 0);
   if (oneWay) {
-    layout.addSignal(cut);
-    layout.addSignal(connectorRef(ids[3], 0));
+    layout.addSignal(lone === "with" ? layout.joinedConnector(cut) : cut);
+    if (!lone) layout.addSignal(connectorRef(ids[3], 0));
   }
   const sim = new Sim(layout);
   const economy = new Economy(layout, sim);
@@ -115,5 +115,17 @@ describe("one-way signals on a ring, in the economy", { timeout: 120_000 }, () =
     expect(one.forest).toBeGreaterThanOrEqual(2);
     expect(one.mill).toBeGreaterThanOrEqual(2);
     expect(one.forest).toBeGreaterThanOrEqual(plain.forest - 1);
+  });
+
+  it("one lone signal, the ring one block, facing either way: the train runs on round, both stops served, no invariant broken", () => {
+    const plain = ovalEconomy(false);
+    for (const lone of ["against", "with"] as const) {
+      const one = ovalEconomy(true, lone);
+      expect(one.broke, lone).toEqual([]);
+      // (The joint is crossed only the train's way round: against the signal, or with it.)
+      expect(one.crossed, lone).toBe(one.against);
+      expect(one.forest, lone).toBeGreaterThanOrEqual(plain.forest - 1);
+      expect(one.mill, lone).toBeGreaterThanOrEqual(plain.mill - 1);
+    }
   });
 });

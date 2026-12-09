@@ -2249,7 +2249,10 @@ export class Sim {
       const byBlock = !this.isHeld(g) && by === -1 && this.gatedFor(g) === -1;
       this.blockClear.set(g.key, byBlock);
       const owned = this.signalOwner && g.exit >= 0 && !this.isHeld(g) ? this.signalOwner.aspect(connectorRef(g.pieceId, g.exit)) : null;
-      const clear = owned ?? byBlock;
+      // (Shown green for the one train in its block that's coming to it: its block loops back to it, as a ring with one
+      // signal, and that train's own tail is all that's in it (`ownBlock`, which lets it on). Red there, it ran a red
+      // every lap: redRun. `blockClear` stays false, so any other train coming to it is held all the same.)
+      const clear = owned ?? (byBlock || (by !== -1 && this.ownBlock(this.byId.get(by)!, g) && this.comingInto(by, g)));
       if (this.aspects.get(g.key) !== clear) {
         this.aspects.set(g.key, clear);
         this.signalsVersion++;
@@ -2273,6 +2276,33 @@ export class Sim {
    */
   private ownBlock(train: Train, g: SignalAt): boolean {
     return this.blockBy.get(g.key) === train.id && !this.isHeld(g) && this.gatedFor(g) === -1 && this.blockOccupant(g, train.id) === -1;
+  }
+
+  /**
+   * Is train `id` running toward plain signal `g` from inside its block: ahead of its front axle, as the track lies,
+   * `g`'s joint comes before the block ends? (A block that loops back to its own signal: a ring, or a loop of plain
+   * track, with one signal.) A train running the other way round meets the signal's back and isn't coming to it.
+   */
+  private comingInto(id: number, g: SignalAt): boolean {
+    const t = this.byId.get(id);
+    if (!t || t.derailed || g.exit < 0) return false;
+    const target = connectorRef(g.pieceId, g.exit);
+    const b = t.bogies[0];
+    let at = b.pieceId;
+    let path = b.pathIndex;
+    let reversed = b.reversed;
+    for (let n = 0; n <= g.block.size + 1; n++) {
+      const p = this.layout.getPiece(at);
+      if (!p || (at !== g.pieceId && !g.block.has(at))) return false;
+      const exit = pathExitConnector(getPieceDef(p.type, p.flipped), path, reversed);
+      if (exit === -1) return false;
+      if (connectorRef(at, exit) === target) return true;
+      if (!routeFrom(this.layout, at, exit, sightStep)) return false;
+      at = sightStep.pieceId;
+      path = sightStep.pathIndex;
+      reversed = sightStep.reversed;
+    }
+    return false;
   }
 
   private blockOccupant(g: SignalAt, self: number): number {
