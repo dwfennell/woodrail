@@ -36,6 +36,7 @@ import { loadCached, saveCached } from "./piece-cache";
 import { drainQueue } from "./worker-queue";
 import { mergedMesh, mergeInstances, type MergePart } from "./track-merge";
 import { gpuOnlyGeometry } from "./gpu-only";
+import { still, stillRoot, stillTree } from "./still";
 import { nonIndexed } from "./non-indexed";
 import { carverNow, loadCarver, whenCarver } from "./carver";
 
@@ -973,6 +974,34 @@ const FAR_MERGE_BUDGET_MS = 4;
 const TRACK_TILE_WIDTH = PLOT_WIDTH;
 const TRACK_TILE_DEPTH = PLOT_DEPTH;
 
+/** The parts of a switch's lever and semaphore, each drawn for every switch by one instanced mesh (`drawSwitchParts`). */
+const SWITCH_PARTS = ["lever", "pin", "base", "post", "cap", "arm", "stripe"] as const;
+type SwitchPart = (typeof SWITCH_PARTS)[number];
+
+/** Two 32-bit FNV-1a hashes of numbers (their 64 bits) and text, for a merge's key (`TrackView.casterSigOf`). */
+class SigHash {
+  private static readonly f64 = new Float64Array(1);
+  private static readonly u32 = new Uint32Array(SigHash.f64.buffer);
+  private a = 0x811c9dc5;
+  private b = 0x01000193;
+  private word(w: number): void {
+    this.a = Math.imul(this.a ^ w, 0x01000193);
+    this.b = Math.imul(this.b ^ w, 0x5bd1e995) ^ (this.b >>> 15);
+  }
+  number(x: number): void {
+    SigHash.f64[0] = x;
+    this.word(SigHash.u32[0]);
+    this.word(SigHash.u32[1]);
+  }
+  text(t: string): void {
+    for (let i = 0; i < t.length; i++) this.word(t.charCodeAt(i));
+    this.word(0xffff);
+  }
+  digest(): string {
+    return `${(this.a >>> 0).toString(36)}.${(this.b >>> 0).toString(36)}`;
+  }
+}
+
 /** A tile mesh: one kind of piece on a tile (see `TrackView.sync`), drawn carved or in its far version. */
 interface TileMesh {
   mesh: InstancedMesh;
@@ -989,7 +1018,9 @@ interface TileMesh {
  * the shadow pass for the tile, where it was one a kind of piece), and while the tile is drawn far, its pieces' far
  * versions into another (a draw for the wood and one for the grooves, where it was one a kind of piece). Each kept
  * across syncs while what it holds (`casterSig`, `farSig`) is the same: an edit rebuilds only the tiles it touches.
- * While pieces on it are pulled along (`moveInstances`, till the next sync) the tile is drawn unmerged (`split`).
+ * While pieces on it are pulled along (`moveInstances`, till the next sync) the tile is drawn unmerged (`split`). A
+ * merge is made on a drawn frame, a frame's share at a time (`applyDetail`), not in the edit: till then the tile's
+ * casters are a mesh a kind, its far pieces their own meshes (the same picture).
  */
 interface TrackTile {
   /** Its tile meshes with a far version. */
@@ -1004,6 +1035,8 @@ interface TrackTile {
   casterIds: Map<string, number[]>;
   casterMerged: InstancedMesh | null;
   casterSig: string;
+  /** Its casters a mesh a kind for now (in `TrackView.casterMeshes`): split, or made again and not yet merged. */
+  casterKinds: boolean;
   split: boolean;
 }
 
@@ -1071,7 +1104,7 @@ export class TrackView {
   /** Is this spot on a road (or lane)? A switch's lever and signal stand clear of roads where there's room. */
   onRoad: ((x: number, z: number) => boolean) | null = null;
   /** A toy semaphore signal beside each switch: arm level for the straight route, raised for the branch. */
-  private signals = new Map<number, { root: Group; arm: Group }>();
+  private signals = new Map<number, { root: Group; arm: Group; parts: Mesh[] }>();
   private readonly signalParts = {
     base: new CylinderGeometry(5, 6, 3, 16).translate(0, 1.5, 0),
     post: new CylinderGeometry(1.7, 1.9, SIGNAL_HEIGHT, 10).translate(0, SIGNAL_HEIGHT / 2, 0),
@@ -1106,7 +1139,11 @@ export class TrackView {
     private readonly archFloors: (piece: PlacedPiece, levels: number) => number[] | null = () => null,
     /** A placed raised piece's end piers left out, where something lower stands under them (`openEnds`). */
     private readonly openEnds: (piece: PlacedPiece, id: number, levels: number) => number = () => 0,
-  ) {}
+  ) {
+    // (Its group never moves, and nothing in it does by its own matrix but the signals' posts and arms, composed again
+    // where they move: see `still.ts`.)
+    stillRoot(this.group);
+  }
 
   /** A piece's colour: its own slight tint, or the selection's while it's picked. */
   private colourOf(id: number): Color {
@@ -1240,7 +1277,7 @@ export class TrackView {
       if (was && was.casterSig === tile.casterSig && was.casterMerged) {
         tile.casterMerged = was.casterMerged;
         was.casterMerged = null;
-      } else this.mergeCasters(tile);
+      } else this.casterKindsOf(tile);
       if (was && was.farSig === tile.farSig && was.farMerged && !was.farDirty) {
         tile.farMerged = was.farMerged;
         was.farMerged = null;
@@ -1248,7 +1285,9 @@ export class TrackView {
       }
     }
     for (const was of tilesWere.values()) this.freeTile(was);
-    if (this.detailScale > 0) this.applyDetail();
+    // (Merges made on the next frames drawn, not now.)
+    if (this.detailScale > 0) this.applyDetail(false);
+    else this.detailPending = true;
 
     if (bufferIds.length > 0) {
       // Plain buffers are red; turnback buffers yellow, each with a red flag on a white pole.
@@ -1291,6 +1330,7 @@ export class TrackView {
     this.syncEndBoards();
     this.syncOutline();
     this.syncTunnelGhosts();
+    stillTree(this.group);
   }
 
   // ---- track in tunnels: seen through the ground while track is held, or when selected --------------------------
@@ -1421,6 +1461,7 @@ export class TrackView {
       // Not something to pick: a tap there is a tap on the ground (or the track's end).
       mesh.raycast = () => {};
       mesh.computeBoundingSphere();
+      still(mesh);
       this.group.add(mesh);
       this.endBoards.push(mesh);
     }
@@ -1581,7 +1622,7 @@ export class TrackView {
   setDetail(eye: Vector3, scale: number): boolean {
     this.detailEye.copy(eye);
     this.detailScale = scale;
-    return this.applyDetail();
+    return this.applyDetail(true);
   }
 
   /**
@@ -1589,11 +1630,18 @@ export class TrackView {
    * comes), and a far tile drawn by its merged mesh (made now if it hasn't one, or a colour in it changed). True if
    * anything drawn changed.
    */
-  private applyDetail(): boolean {
+  private applyDetail(merge: boolean): boolean {
     let changed = false;
-    const until = performance.now() + FAR_MERGE_BUDGET_MS;
+    const until = merge ? performance.now() + FAR_MERGE_BUDGET_MS : 0;
     this.detailPending = false;
     for (const tile of this.tiles.values()) {
+      // Its casters merged (made again, or new).
+      if (tile.casterKinds && !tile.split) {
+        if (performance.now() < until) {
+          this.mergeCasters(tile);
+          this.dropCasterKinds(tile);
+        } else this.detailPending = true;
+      }
       if (tile.farEntries.length === 0) continue;
       let d = Infinity;
       for (const { mesh } of tile.farEntries) {
@@ -1648,28 +1696,45 @@ export class TrackView {
   private trackTile(key: string): TrackTile {
     let t = this.tiles.get(key);
     if (!t) {
-      t = { farEntries: [], isFar: false, farMerged: null, farSig: "", farDirty: false, casterIds: new Map(), casterMerged: null, casterSig: "", split: false };
+      t = { farEntries: [], isFar: false, farMerged: null, farSig: "", farDirty: false, casterIds: new Map(), casterMerged: null, casterSig: "", casterKinds: false, split: false };
       this.tiles.set(key, t);
     }
     return t;
   }
 
-  /** Where each piece stands, for a merge's key: a piece moved or turned is a different merge. */
-  private poseSig(id: number): string {
-    const p = this.layout.getPiece(id)!;
-    return `${id}@${p.pose.x},${p.y},${p.pose.z},${p.pose.heading}`;
-  }
-
+  /**
+   * What a tile's casters, or far pieces, hold (their kinds, each piece and where it stands, and for the far pieces
+   * their colours), hashed: a piece moved, turned, added, taken or recoloured is a different merge. (Strings of it
+   * all were a few milliseconds a sync on the warehouse map at 4× CPU.)
+   */
   private casterSigOf(tile: TrackTile): string {
-    let sig = "";
-    for (const [k, ids] of tile.casterIds) sig += `${k}:${ids.map((id) => this.poseSig(id)).join(";")}/`;
-    return sig;
+    const h = new SigHash();
+    for (const [k, ids] of tile.casterIds) {
+      h.text(k);
+      for (const id of ids) this.hashPose(h, id);
+    }
+    return h.digest();
   }
 
   private farSigOf(tile: TrackTile): string {
-    let sig = "";
-    for (const { far, ids } of tile.farEntries) sig += `${far!.uuid}:${ids.map((id) => `${this.poseSig(id)}#${this.colourOf(id).getHex()}`).join(";")}/`;
-    return sig;
+    const h = new SigHash();
+    for (const { far, ids } of tile.farEntries) {
+      h.text(far!.uuid);
+      for (const id of ids) {
+        this.hashPose(h, id);
+        h.number(this.colourOf(id).getHex());
+      }
+    }
+    return h.digest();
+  }
+
+  private hashPose(h: SigHash, id: number): void {
+    const p = this.layout.getPiece(id)!;
+    h.number(id);
+    h.number(p.pose.x);
+    h.number(p.y);
+    h.number(p.pose.z);
+    h.number(p.pose.heading);
   }
 
   /** A tile's plain pieces' shadow casters, merged into one mesh (seen by the shadow camera only). */
@@ -1751,6 +1816,16 @@ export class TrackView {
     const tile = this.tiles.get(key);
     if (!tile || tile.split) return;
     tile.split = true;
+    if (!tile.casterKinds) this.casterKindsOf(tile);
+    if (tile.casterMerged) tile.casterMerged.visible = false;
+    if (tile.farMerged) tile.farMerged.visible = false;
+    for (const { mesh } of tile.farEntries) mesh.visible = true;
+  }
+
+  /** A tile's casters a mesh a kind of piece (`casterMeshes`), for now: see `TrackTile.casterKinds`. */
+  private casterKindsOf(tile: TrackTile): void {
+    if (tile.casterIds.size === 0) return;
+    tile.casterKinds = true;
     const m = new Matrix4();
     for (const [casterKey, ids] of tile.casterIds) {
       const [type, flipped] = casterKey.split("|");
@@ -1761,12 +1836,22 @@ export class TrackView {
       shadow.castShadow = true;
       shadow.layers.set(SHADOW_PROXY_LAYER);
       shadow.raycast = () => {};
+      still(shadow);
       this.group.add(shadow);
       this.casterMeshes.set(casterKey, { mesh: shadow, ids });
     }
-    if (tile.casterMerged) tile.casterMerged.visible = false;
-    if (tile.farMerged) tile.farMerged.visible = false;
-    for (const { mesh } of tile.farEntries) mesh.visible = true;
+  }
+
+  /** A tile's casters a mesh a kind gone (merged now). */
+  private dropCasterKinds(tile: TrackTile): void {
+    tile.casterKinds = false;
+    for (const casterKey of tile.casterIds.keys()) {
+      const entry = this.casterMeshes.get(casterKey);
+      if (!entry) continue;
+      this.group.remove(entry.mesh);
+      entry.mesh.dispose();
+      this.casterMeshes.delete(casterKey);
+    }
   }
 
   private readonly outlines: Mesh[] = [];
@@ -1793,6 +1878,7 @@ export class TrackView {
       if (!outline) {
         outline = new Mesh(geometry, this.outlineMaterial);
         outline.matrixAutoUpdate = false;
+        outline.userData.ownMatrix = true;
         outline.renderOrder = 2;
         this.group.add(outline);
         this.outlines.push(outline);
@@ -1810,6 +1896,7 @@ export class TrackView {
         .multiply(new Matrix4().makeScale((size.x + grow * 2) / size.x, (size.y + grow) / size.y, (size.z + grow * 2) / size.z))
         .multiply(new Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z));
       outline.matrix.copy(pieceMatrix(p.pose.x, p.y, p.pose.z, p.pose.heading)).multiply(scale);
+      outline.matrixWorldNeedsUpdate = true;
     }
     // Spare outlines are kept for the next selection, hidden.
     for (let i = n; i < this.outlines.length; i++) this.outlines[i].visible = false;
@@ -1839,7 +1926,9 @@ export class TrackView {
         const along = Math.abs(def.connectors[1].pose.x);
         post.position.set(this.clearX(p, [along - 20, along - 44, along - 68], SWITCH_LEVER_OFFSET + 4), 0, SWITCH_LEVER_OFFSET + 4);
         post.rotation.y = 0;
+        post.updateMatrix();
         signal.arm.rotation.x = this.signalClear?.(id) === false ? 0 : -SIGNAL_RAISED;
+        signal.arm.updateMatrix();
         signal.root.matrix.copy(pieceMatrix(p.pose.x, p.y, p.pose.z, p.pose.heading));
         signal.root.updateMatrixWorld(true);
         continue;
@@ -1850,9 +1939,10 @@ export class TrackView {
       if (!levers) this.levers.set(id, (levers = []));
       // (A tap on one says which: `corner`, for a wye's.)
       for (let k = levers.length; k < leverCount(def); k++) {
+        // (Not drawn itself: see `drawSwitchParts`.)
         const lever = new Mesh(this.leverGeometry, this.mats.lacquer("#e6b52c"));
-        lever.castShadow = true;
-        lever.userData = { kind: "switch-lever", pieceId: id, corner: k };
+        lever.visible = false;
+        lever.userData = { kind: "switch-lever", pieceId: id, corner: k, ownMatrix: true };
         lever.matrixAutoUpdate = false;
         this.group.add(lever);
         levers.push(lever);
@@ -1886,6 +1976,7 @@ export class TrackView {
       post.position.set(this.clearX(p, [6, 54, 84, 114, 144].filter((x) => x < trunk - 10), postSide * (SWITCH_LEVER_OFFSET + 4)), 0, postSide * (SWITCH_LEVER_OFFSET + 4));
       // Arm geometry points along +z; turn it to reach away from the track, then raise it for the branch.
       post.rotation.y = postSide < 0 ? Math.PI : 0;
+      post.updateMatrix();
       signal.root.matrix.copy(piece);
 
       // Two-way: leans toward the route set. Three-way: upright for straight on, leaning toward a curve. The chevrons
@@ -1932,6 +2023,8 @@ export class TrackView {
         this.signals.delete(id);
       }
     }
+    this.partsDirty = true;
+    this.drawSwitchParts();
   }
 
   /** Where a swing has got to: the lean, arm and chevrons drawn now. */
@@ -1960,9 +2053,12 @@ export class TrackView {
       const x = this.signalClear?.(id) === false ? 0 : -SIGNAL_RAISED;
       if (signal.arm.rotation.x === x) continue;
       signal.arm.rotation.x = x;
+      signal.arm.updateMatrix();
       signal.root.updateMatrixWorld(true);
       out.push(id);
+      this.partsDirty = true;
     }
+    this.drawSwitchParts();
     return out;
   }
 
@@ -1980,7 +2076,9 @@ export class TrackView {
     }
     signal.root.matrix.copy(s.piece);
     signal.arm.rotation.x = at.arm;
+    signal.arm.updateMatrix();
     signal.root.updateMatrixWorld(true);
+    this.partsDirty = true;
   }
 
   /** Show or hide a switch's pin pegs, one in each lever (made the first time it's pinned): a pin holds all its levers. */
@@ -1990,12 +2088,13 @@ export class TrackView {
     if (!pegs) this.pins.set(id, (pegs = []));
     for (let k = pegs.length; k < levers.length; k++) {
       const peg = new Mesh(this.pinGeometry, this.mats.lacquer("#c8442f"));
-      peg.castShadow = true;
       peg.userData = { ...levers[k].userData };
+      still(peg);
       levers[k].add(peg);
       pegs.push(peg);
     }
     for (const peg of pegs) peg.visible = pinned;
+    this.partsDirty = true;
   }
 
   /**
@@ -2085,6 +2184,7 @@ export class TrackView {
       mesh.frustumCulled = false;
       mesh.raycast = () => {};
       mesh.userData.kind = "switch-arrows";
+      still(mesh);
       this.group.add(mesh);
       this.arrowMesh = mesh;
     }
@@ -2123,6 +2223,7 @@ export class TrackView {
       this.poseLever(id);
       this.placeArrows(id);
     }
+    this.drawSwitchParts();
     return this.swings.size > 0;
   }
 
@@ -2134,24 +2235,29 @@ export class TrackView {
       this.poseLever(id);
       this.placeArrows(id);
     }
+    this.drawSwitchParts();
   }
 
   /** A piece's semaphore (a switch's, or a signal piece's), made the first time it's wanted. */
-  private signalPost(id: number): { root: Group; arm: Group } {
+  private signalPost(id: number): { root: Group; arm: Group; parts: Mesh[] } {
     let signal = this.signals.get(id);
     if (signal) return signal;
     const root = new Group();
     root.matrixAutoUpdate = false;
+    root.userData.ownMatrix = true;
     const parts = this.signalParts;
     const post = new Group();
-    post.add(this.part(parts.base, this.mats.naturalWood, id), this.part(parts.post, this.mats.lacquer("#f6f1e6"), id), this.part(parts.cap, this.mats.magnet, id));
+    const drawn = [this.part(parts.base, this.mats.naturalWood, id, "base"), this.part(parts.post, this.mats.lacquer("#f6f1e6"), id, "post"), this.part(parts.cap, this.mats.magnet, id, "cap")];
+    post.add(...drawn);
     const arm = new Group();
     arm.position.y = SIGNAL_HEIGHT - 8;
-    arm.add(this.part(parts.arm, this.mats.lacquer("#c8442f"), id), this.part(parts.stripe, this.mats.lacquer("#f6f1e6"), id));
+    const arms = [this.part(parts.arm, this.mats.lacquer("#c8442f"), id, "arm"), this.part(parts.stripe, this.mats.lacquer("#f6f1e6"), id, "stripe")];
+    arm.add(...arms);
     post.add(arm);
     root.add(post);
     this.group.add(root);
-    signal = { root, arm };
+    signal = { root, arm, parts: [...drawn, ...arms] };
+    stillTree(root);
     this.signals.set(id, signal);
     return signal;
   }
@@ -2187,12 +2293,107 @@ export class TrackView {
     return xs.find((x) => !onRoad(p.pose.x + c * x - s * z, p.pose.z + s * x + c * z)) ?? xs[0];
   }
 
-  /** A signal part; tapping it flips the switch, like the lever (a signal piece's: holds it at red, or lets it go). */
-  private part(geometry: BufferGeometry, material: Material, pieceId: number): Mesh {
+  /**
+   * A signal part; tapping it flips the switch, like the lever (a signal piece's: holds it at red, or lets it go). Not
+   * drawn itself: picked, and posed, and drawn with every other signal's (`drawSwitchParts`).
+   */
+  private part(geometry: BufferGeometry, material: Material, pieceId: number, part: SwitchPart): Mesh {
     const m = new Mesh(geometry, material);
-    m.castShadow = true;
-    m.userData = { kind: "switch-lever", pieceId };
+    m.visible = false;
+    m.userData = { kind: "switch-lever", pieceId, part };
     return m;
+  }
+
+  /**
+   * The switches' levers, pin pegs and semaphores as drawn: an instanced mesh a part for all of them on a track tile
+   * (a draw each in the main and shadow passes, where each switch drew six: zoomed out on a big map, a third of the
+   * track's draws; a tile out of view, or out of the shadow camera's, draws none). Their own meshes (`levers`, `pins`,
+   * `signals`) stay, unseen: what a tap hits, and what's posed; their world matrices are copied in here when any moved
+   * (`partsDirty`: a sync, a swing's step, an aspect, a pull-along).
+   */
+  private readonly partMeshes = new Map<string, InstancedMesh>();
+  private partsDirty = false;
+  private readonly partLists = new Map<string, Object3D[]>();
+
+  private drawSwitchParts(): void {
+    if (!this.partsDirty) return;
+    this.partsDirty = false;
+    for (const list of this.partLists.values()) list.length = 0;
+    const listOf = (id: number, part: SwitchPart) => {
+      const p = this.layout.getPiece(id)!;
+      const key = `${part}|${Math.floor(p.pose.x / TRACK_TILE_WIDTH)},${Math.floor(p.pose.z / TRACK_TILE_DEPTH)}`;
+      let list = this.partLists.get(key);
+      if (!list) this.partLists.set(key, (list = []));
+      return list;
+    };
+    for (const [id, levers] of this.levers) {
+      for (const lever of levers) {
+        lever.updateMatrixWorld(true);
+        listOf(id, "lever").push(lever);
+        for (const pin of lever.children) if (pin.visible) listOf(id, "pin").push(pin);
+      }
+    }
+    for (const [id, signal] of this.signals) {
+      if (!signal.root.visible) continue;
+      signal.root.updateMatrixWorld(true);
+      for (const part of signal.parts) listOf(id, part.userData.part as SwitchPart).push(part);
+    }
+    for (const [key, list] of this.partLists) {
+      let mesh = this.partMeshes.get(key);
+      if (list.length === 0) {
+        this.partLists.delete(key);
+        if (mesh) {
+          this.group.remove(mesh);
+          mesh.dispose();
+          this.partMeshes.delete(key);
+        }
+        continue;
+      }
+      if (!mesh || mesh.instanceMatrix.count < list.length) {
+        if (mesh) {
+          this.group.remove(mesh);
+          mesh.dispose();
+        }
+        mesh = this.partMesh(key.split("|")[0] as SwitchPart, Math.max(4, Math.ceil(list.length * 1.5)));
+        this.partMeshes.set(key, mesh);
+        this.group.add(mesh);
+      }
+      mesh.count = list.length;
+      for (let i = 0; i < list.length; i++) mesh.setMatrixAt(i, list[i].matrixWorld);
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
+  }
+
+  /**
+   * One part's instanced mesh, room for `n`. The lacquered parts are drawn white with their colour per instance (as the
+   * buffer stops are: the same shader program), the wood one too (as the track: its program).
+   */
+  private partMesh(part: SwitchPart, n: number): InstancedMesh {
+    const sp = this.signalParts;
+    const white = this.mats.lacquer("#ffffff");
+    const [geometry, material, colour] = (
+      {
+        lever: [this.leverGeometry, white, "#e6b52c"],
+        pin: [this.pinGeometry, white, "#c8442f"],
+        base: [sp.base, this.mats.naturalWood, "#ffffff"],
+        post: [sp.post, white, "#f6f1e6"],
+        cap: [sp.cap, this.mats.magnet, null],
+        arm: [sp.arm, white, "#c8442f"],
+        stripe: [sp.stripe, white, "#f6f1e6"],
+      } as const
+    )[part];
+    const mesh = new InstancedMesh(geometry, material, n);
+    if (colour) {
+      const c = new Color(colour);
+      for (let i = 0; i < n; i++) mesh.setColorAt(i, c);
+    }
+    // (As their own meshes were: casting shadows, not taking them.)
+    mesh.castShadow = true;
+    still(mesh);
+    mesh.raycast = () => {};
+    mesh.userData.kind = "switch-parts";
+    return mesh;
   }
 
   /**
@@ -2248,6 +2449,7 @@ export class TrackView {
       this.poseLever(id);
       this.placeArrows(id);
     }
+    this.drawSwitchParts();
     this.syncOutline();
   }
 
@@ -2320,6 +2522,8 @@ export class TrackView {
     this.casterMeshes.clear();
     for (const tile of this.tiles.values()) this.freeTile(tile);
     this.tiles.clear();
+    for (const mesh of this.partMeshes.values()) mesh.dispose();
+    this.partMeshes.clear();
     this.bufferMesh?.mesh.dispose();
     this.bufferMesh = null;
     for (const { mesh } of this.pegMeshes.values()) mesh.dispose();

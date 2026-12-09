@@ -276,6 +276,10 @@ export const RULES = [
   ["src/render/station-touches.ts", ["station-touches"]],
   [["src/render/kit-*", "src/render/loop-show.ts"], ["kits", "loop", "lift", "decks"]],
   ["src/render/signal-marks-view.ts", ["signals"]],
+  // The track's tiles merged far off, the switches' levers and semaphores instanced (taps, throws, signal arms).
+  [["src/render/track-view.ts", "src/render/track-merge.ts"], ["signals", "touch:select-drag,tight-curves"]],
+  // Matrices composed only where things move: the track's levers and arms, trains and their cranes, the land.
+  ["src/render/still.ts", ["signals", "crane", "sky", "plots-ready", "touch:select-drag,tight-curves"]],
   ["src/render/telegraph-wires.ts", ["kits-game", "research"]],
   ["src/render/route-view.ts", [TOUCH_ROUTES, "click:routes"]],
   [["src/render/depot-view.ts", "src/render/industry-*", "src/render/touches-view.ts", "src/render/flourishes.ts"], ["life", "kits-game", "station-upgrade"]],

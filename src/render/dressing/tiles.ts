@@ -1,5 +1,6 @@
 import { Box3, Frustum, Matrix4, Object3D, type Camera, type Vector3 } from "three";
 import { PLOT_CELLS, PLOT_DEPTH, PLOT_WIDTH, type Town } from "../../landscape";
+import { still as stillObject, stillTree } from "../still";
 
 /**
  * Scenery is drawn in tiles of 2 × 2 plots, each its own meshes, so the camera skips the tiles out of view (three
@@ -126,7 +127,9 @@ export const detailReach = (cameraDistance: number): number => Math.max(MIN_DETA
  * shows are culled in turn; one with `userData.coarse = { reach, set }` too has its `far` drawn coarser beyond `reach`
  (trees: `SetCoarse`). One marked `userData.nearOnly` is shown only within `detail` (see `detailReach`), one
  * with `userData.maxDistance` only within that. Returns true if any changed (their shadows need drawing again). A box
- * test or two per tile, only on frames that are drawn.
+ * test or two per tile, only on frames that are drawn. `still`: nothing in the roots' tiles moves by its objects' own
+ * transforms (nor the roots, nor anything else in them): their matrices are composed once (`still.ts`), and a hidden
+ * tile's world matrices are kept (`stillWhileHidden`).
  */
 export function cullTiles(roots: readonly Object3D[], camera: Camera, reach: number, detail: number, still = false): boolean {
   viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
@@ -162,10 +165,17 @@ function cullChildren(roots: readonly Object3D[], eye: Vector3, reach: number, d
     changed = true;
   };
   for (const root of roots) {
+    if (still && root.matrixAutoUpdate) stillObject(root);
     for (const tile of root.children) {
+      // (Still: what's in it doesn't move by its own transform either, so its matrices are composed once, as it's
+      // first culled and as anything new comes into it: see `still.ts`.)
+      if (still && tile.matrixAutoUpdate) stillObject(tile);
       const boxes = tile.userData.cullBoxes as Box3[] | undefined;
       if (!boxes) continue;
-      if (still) stillWhileHidden(tile);
+      if (still) {
+        stillWhileHidden(tile);
+        for (const c of tile.children) if (c.matrixAutoUpdate) stillTree(c);
+      }
       let near = Infinity;
       for (const box of boxes) {
         const d = box.distanceToPoint(eye);

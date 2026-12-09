@@ -17,14 +17,15 @@ export interface MergePart {
  * Bake `parts` into one geometry: positions (and normals and uvs where `full`), the instances' colours as a 16-bit
  * `instanceColor` attribute per vertex where `full` (drawn by `mergedMesh`), its index grouped by material (each group
  * of the parts' geometries keeps its `materialIndex`; a part with no groups is all of material 0). Not `full`: only
- * positions and normals, one group (a shadow caster: depth only; its normals kept so it's drawn by the depth program
- * the instanced casters were, not one more to compile).
+ * positions, one group (a shadow caster: depth only), and normals as bytes left zero, unread by the depth pass, there
+ * so it's drawn by the depth program the instanced casters were (not one more to compile).
  */
 export function mergeInstances(parts: readonly MergePart[], full: boolean): BufferGeometry {
   let vertices = 0;
   for (const { geometry: g, matrices } of parts) vertices += g.attributes.position.count * matrices.length;
   const position = new Float32Array(vertices * 3);
-  const normal = new Float32Array(vertices * 3);
+  // (A caster's normals aren't read by the depth pass, only there: bytes, left zero, not worked out.)
+  const normal = full ? new Float32Array(vertices * 3) : new Int8Array(vertices * 3);
   const uv = full ? new Float32Array(vertices * 2) : null;
   const colour = full ? new Uint16Array(vertices * 3) : null;
   // Index runs by material: how many each takes, then where each starts.
@@ -48,7 +49,7 @@ export function mergeInstances(parts: readonly MergePart[], full: boolean): Buff
   let base = 0;
   for (const { geometry: g, matrices, colours } of parts) {
     const pos = floats(g.attributes.position as BufferAttribute);
-    const nor = g.attributes.normal ? floats(g.attributes.normal as BufferAttribute) : null;
+    const nor = full && g.attributes.normal ? floats(g.attributes.normal as BufferAttribute) : null;
     const tex = uv && g.attributes.uv ? floats(g.attributes.uv as BufferAttribute) : null;
     const n = g.attributes.position.count;
     const ix = g.index;
@@ -72,7 +73,7 @@ export function mergeInstances(parts: readonly MergePart[], full: boolean): Buff
           const nx = ne[0] * a + ne[3] * b + ne[6] * c;
           const ny = ne[1] * a + ne[4] * b + ne[7] * c;
           const nz = ne[2] * a + ne[5] * b + ne[8] * c;
-          const l = Math.hypot(nx, ny, nz) || 1;
+          const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
           normal[o] = nx / l;
           normal[o + 1] = ny / l;
           normal[o + 2] = nz / l;
@@ -103,7 +104,7 @@ export function mergeInstances(parts: readonly MergePart[], full: boolean): Buff
   }
   const out = new BufferGeometry();
   out.setAttribute("position", new BufferAttribute(position, 3));
-  out.setAttribute("normal", new BufferAttribute(normal, 3));
+  out.setAttribute("normal", new BufferAttribute(normal, 3, !full));
   if (uv) out.setAttribute("uv", new BufferAttribute(uv, 2));
   if (colour) out.setAttribute("instanceColor", new BufferAttribute(colour, 3, true));
   out.setIndex(new BufferAttribute(index, 1));

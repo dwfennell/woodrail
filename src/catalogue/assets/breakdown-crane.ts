@@ -90,4 +90,8 @@ export function poseCrane(root: Object3D, slew: number, rope: number): void {
   parts.turret.rotation.y = slew;
   parts.rope.scale.y = Math.max(1, rope);
   parts.hook.position.y = CRANE_TIP.y - Math.max(1, rope);
+  // (Composed now: a car's parts don't compose their own every frame, see render/still.ts.)
+  parts.turret.updateMatrix();
+  parts.rope.updateMatrix();
+  parts.hook.updateMatrix();
 }
