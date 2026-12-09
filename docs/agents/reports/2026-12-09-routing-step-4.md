@@ -40,7 +40,8 @@ through the same per-train path now.
   `STAND_SLOP`, `MARK_STAND`, `GREEN_NEAR`, `SHOWN_RED`/`HELD_RED` (`Sim.shownRed`), the dispatcher's `gateAt` (folded
   into its owner), and `loop-signal.ts` with its stuck kind, card, tip and tint. The sim and sections share one stand
   distance (`STAND_SHORT`).
-- `src/sim/signal-booking.test.ts`: leave past a signal, `standRoom`, a follower waiting at the last signal it can.
+- `src/sim/signal-booking.test.ts`: leave past a signal, `standRoom`, a follower waiting at the last signal it can; a plain block's
+  signal on points' exit, red while a train stands far along its block (fails under `0fb33af`'s rule).
 
 ## The variant: the router's red, shown and not acted on
 
@@ -140,7 +141,8 @@ compared: the two ran under different loads.
 
 ### balance:sweep
 
-BALANCE
+On `0661488`: 201 seeds, 6 missed a band: 38, 39, 48, 73, 84, 191. Main: the same 6 seeds, the same bands (coins at
+180: 38; City by minute 60: 39; research stall: 48, 73, 84, 191).
 
 ### bench:tick
 
@@ -148,7 +150,8 @@ BENCH
 
 ## Checks
 
-- `npm test` on `0661488`: 480 files passed (8 skipped), 8591 tests passed (119 skipped).
+- `npm test` on `0661488`: 480 files passed (8 skipped), 8591 tests passed (119 skipped); the test added after it
+  passes.
 - CI: e2e run 48252535681 green on `08ee966` (main merged in).
 - Local `e2e:affected --run` on the merged head: `e2e:signals` pass, `e2e:click` (routes, desktop, model-train) pass,
   `e2e:dispatcher` pass. `e2e:touch` 235/236: `route-share` failed at "ran to the end" (a Lines row built again while

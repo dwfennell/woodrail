@@ -98,4 +98,25 @@ describe("signals show the table (routing redesign §4.4)", () => {
     run(sim, 10);
     expect(sim.getTrain(behind.trainId)!.bogies[0].pieceId).not.toBe(b);
   });
+
+  it("a plain block's signal on points' exit books its whole block: red while a train stands far along it", () => {
+    // a ══ b | switch | M ══ c ══ d ══ e ══ f   (no points past M: a plain block, to the line end)
+    const { layout, ids } = line(["straight-216", "straight-216", "switch", "straight-216", "straight-216", "straight-216", "straight-216"] as PieceTypeId[]);
+    const [, b, sw, , , , f] = ids;
+    const sim = new Sim(layout);
+    const m = layout.addSignal(connectorRef(sw, 1));
+    // The one in the block stands on its last piece, well over a train's length past M.
+    const inBlock = put(sim, ["engine", "passenger"], f, 100);
+    const behind = put(sim, ["engine", "passenger"], b, 20);
+    expect(trainLength(sim.getTrain(behind.trainId)!) + ROAD_MARGIN).toBeLessThan(3 * 216);
+    sim.setLever(behind.engine, 1);
+    run(sim, 10);
+    // Red for the one coming (a booking that ended a train's length past M let it in with the other there: `blockOne`,
+    // 0fb33af4); it stands at M, never past it.
+    const t = sim.getTrain(behind.trainId)!;
+    expect(t.speed).toBe(0);
+    expect(sim.atRedSignal(behind.trainId)).toBe(true);
+    expect(sim.markWhy(m)).toMatchObject({ clear: false, why: "train", by: inBlock.trainId });
+    expect(t.bogies.every((x) => x.pieceId === b || x.pieceId === sw || x.pieceId === ids[0])).toBe(true);
+  });
 });
