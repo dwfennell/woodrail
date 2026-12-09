@@ -41,6 +41,7 @@ function toastHud(): { hud: Hud; shown: string[] } {
     toastShowing: null,
     toastWaitsForCard: false,
     lastButtonAt: -Infinity,
+    answering: false,
     heldRefusal: null,
   });
   return { hud, shown };
@@ -120,6 +121,16 @@ describe("toasts", () => {
     expect(shown.at(-1)).toBe("Mill has 2 tracks now: join the new one to the line with points");
     vi.advanceTimersByTime(30000);
     expect(shown).toEqual(["Drag to move · drag elsewhere to look", "Mill has 2 tracks now: join the new one to the line with points"]);
+  });
+
+  it("a toast said while a button's click is handled answers it, however long since the touch (e2e:depot-tracks)", () => {
+    const { hud, shown } = toastHud();
+    hud.toast("Drag to move · drag elsewhere to look", false, 3600);
+    (hud as unknown as { lastButtonAt: number }).lastButtonAt = performance.now();
+    vi.advanceTimersByTime(2000);
+    (hud as unknown as { answering: boolean }).answering = true;
+    hud.toast("Mill has 2 tracks now: join the new one to the line with points", false, 3600);
+    expect(shown.at(-1)).toBe("Mill has 2 tracks now: join the new one to the line with points");
   });
 
   it("a button's answer over a hint only just come on: the hint shows again after it", () => {

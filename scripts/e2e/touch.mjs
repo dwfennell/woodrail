@@ -1493,8 +1493,18 @@ function mapHelpers(p) {
         return d.__tapGlide.call(this, target, distance, opts);
       };
     });
-    await showing(what);
-    const [x, y] = await onScreen(what);
+    // (Framed, then looked at: the game can glide once more after `still()` saw it at rest (the line sheet framing the
+    // planning again, `frameInRoom`), leaving the place off the page: a tap at 529,82 on a 360-wide page, under load,
+    // 2026-12-09. Framed again till it's on the map, as a player would look again.)
+    let x = 0;
+    let y = 0;
+    for (let k = 0; k < 3; k++) {
+      await showing(what);
+      [x, y] = await onScreen(what);
+      const onMap = await p.evaluate(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight && document.elementFromPoint(x, y)?.tagName === "CANVAS", [x, y]);
+      if (onMap) break;
+      console.log(`(tapOn ${JSON.stringify(what)}: ${Math.round(x)},${Math.round(y)} isn't on the map; framed again)`);
+    }
     try {
       await tapped(p, () => p.touchscreen.tap(x, y));
     } catch (e) {
