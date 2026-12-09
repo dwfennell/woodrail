@@ -41,13 +41,14 @@ const BOUND_S = 10;
  */
 const BOUND_FRAMES = 6;
 /**
- * This page's time per drawn frame (ms) in the 8 s before `tap` (the page's clock), from the drawn frames noted since
- * the load (`notePace`): the median between them, or null with fewer than 3. The machine's speed, for the bound, taken
+ * This page's time per drawn frame (ms) just before `tap` (the page's clock), from the drawn frames noted since the
+ * load (`notePace`): the median of the last five gaps between them in the minute before it, or null with fewer than
+ * two. (CI drew a frame every 4 to 6 s: an 8 s window held fewer than three.) The machine's speed, for the bound, taken
  * from what was drawn anyway, not from a wait (the land around would go on being made meanwhile).
  */
 const framePace = (tap) =>
   p.evaluate((tap) => {
-    const ts = window.__drawn.filter((t) => t < tap && t > tap - 8000);
+    const ts = window.__drawn.filter((t) => t < tap && t > tap - 60000).slice(-6);
     const gaps = ts.slice(1).map((t, i) => t - ts[i]).sort((a, b) => a - b);
     return gaps.length >= 2 ? Math.round(gaps[gaps.length >> 1]) : null;
   }, tap);
