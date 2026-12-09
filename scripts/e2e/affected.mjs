@@ -760,7 +760,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       extraEnv: (slot, u) => ({
         ...(jobs > 1 ? { E2E_VITE_CACHE: `node_modules/.vite-e2e/${slot}` } : {}),
         // (--record-coverage: each suite records what it runs, group by group, every group run afresh: lib/coverage-record.mjs.)
-        ...(record ? { E2E_COVERAGE: covDir, E2E_COVERAGE_SUITE: u.suite, E2E_RESUME: "0", NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${join(ROOT, "scripts/e2e/lib/coverage-record.mjs")}`.trim() } : {}),
+        // (Not a suite marked coverage: false: it runs on a build, and the recorder only gets in its way.)
+        ...(record && SUITES[u.suite]?.coverage !== false ? { E2E_COVERAGE: covDir, E2E_COVERAGE_SUITE: u.suite, E2E_RESUME: "0", NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${join(ROOT, "scripts/e2e/lib/coverage-record.mjs")}`.trim() } : {}),
       }),
     });
     console.log(summary(run, { jobs }));
