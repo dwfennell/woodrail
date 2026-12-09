@@ -63,14 +63,23 @@ function roundUp(x) {
   return Math.ceil(x / p) * p;
 }
 
+// Where WebGL draws in software (SwiftShader in a cloud container: no GPU), the main thread's time is mostly the
+// browser's own work for it, not the game's (~110% idle on the Sandbox map, the game's JS a few % of it): a measure
+// only meaningful with a GPU (`gpuOnly` in budgets.json) is skipped there, said so in its row and at the end, and the
+// game's own work is held by the `js` budgets (its JavaScript from a CPU profile), which mean the same on any machine.
+const software = run.gl?.software === true;
 let failed = 0;
+let skipped = 0;
 const rows = [];
 for (const [key, b] of Object.entries(budgets.budgets)) {
   const v = value(key);
   const kind = budgets.kinds[b.kind];
   const limit = b.max * (1 + kind.margin);
   let verdict;
-  if (typeof v !== "number") {
+  if (b.gpuOnly && software) {
+    verdict = "skipped: software WebGL (held by the js budgets)";
+    skipped++;
+  } else if (typeof v !== "number") {
     verdict = run.maps[key.split(".")[0]]?.failed ? "FAIL (map failed)" : "missing";
     if (verdict.startsWith("FAIL")) failed++;
   } else if (v > limit) {
@@ -83,6 +92,7 @@ for (const [key, b] of Object.entries(budgets.budgets)) {
 }
 console.log(`\n| measure | this run | budget | |\n|---|---|---|---|\n${rows.join("\n")}`);
 for (const [id, m] of Object.entries(run.maps)) if (m.errors?.length) console.log(`\n${id}: page errors: ${m.errors.slice(0, 3).join(" | ")}`);
+if (skipped) console.log(`\nperf:check: WebGL here is ${run.gl.renderer} (software): ${skipped} GPU-only measures (main thread %) skipped, not passed; the game's own JavaScript is checked instead (the \`js\` budgets). Run on a machine with a GPU to check them.`);
 console.log(failed ? `\nperf:check: ${failed} over budget (see docs/agents/perf.md)` : "\nperf:check: within budget");
 
 // Memory (its own budgets and table: tools/perf/memory-check.mjs).
