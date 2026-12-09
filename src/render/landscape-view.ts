@@ -405,7 +405,8 @@ export class LandscapeView {
    * again).
    */
   cull(camera: Camera, reach: number, detail: number): boolean {
-    return cullTiles([this.group, this.treeGroup, this.aroundGroup, this.cuts.group, ...this.feltGroup.children], camera, reach, detail);
+    // (Still: the land's tiles move nothing by their objects' transforms; trees step aside by their instances.)
+    return cullTiles([this.group, this.treeGroup, this.aroundGroup, this.cuts.group, ...this.feltGroup.children], camera, reach, detail, true);
   }
 
   /** Is this the land shown around the world now? */

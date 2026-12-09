@@ -1,4 +1,4 @@
-import { Box3, Frustum, Matrix4, type Camera, type Object3D, type Vector3 } from "three";
+import { Box3, Frustum, Matrix4, Object3D, type Camera, type Vector3 } from "three";
 import { PLOT_CELLS, PLOT_DEPTH, PLOT_WIDTH, type Town } from "../../landscape";
 
 /**
@@ -123,17 +123,38 @@ export const detailReach = (cameraDistance: number): number => Math.max(MIN_DETA
  * Show the tiles (children of `roots` with cull boxes) the camera sees within `reach`, and hide the rest. A tile with
  * `userData.lod = { near, far }` (two ways of drawing the same thing: one split up finer, culled better close up, one
  * in fewer draws) shows `near` within `userData.lodReach` of the camera, else `far`, and the tiles inside whichever it
- * shows are culled in turn. One marked `userData.nearOnly` is shown only within `detail` (see `detailReach`), one
+ * shows are culled in turn; one with `userData.coarse = { reach, set }` too has its `far` drawn coarser beyond `reach`
+ (trees: `SetCoarse`). One marked `userData.nearOnly` is shown only within `detail` (see `detailReach`), one
  * with `userData.maxDistance` only within that. Returns true if any changed (their shadows need drawing again). A box
  * test or two per tile, only on frames that are drawn.
  */
-export function cullTiles(roots: readonly Object3D[], camera: Camera, reach: number, detail: number): boolean {
+export function cullTiles(roots: readonly Object3D[], camera: Camera, reach: number, detail: number, still = false): boolean {
   viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   frustum.setFromProjectionMatrix(viewProjection);
-  return cullChildren(roots, camera.position, reach, detail);
+  return cullChildren(roots, camera.position, reach, detail, still);
 }
 
-function cullChildren(roots: readonly Object3D[], eye: Vector3, reach: number, detail: number): boolean {
+const updateMatrixWorld = Object3D.prototype.updateMatrixWorld;
+/**
+ * A still tile (`cullTiles`' `still`: nothing in it moves by its objects' own transforms) hidden by the cull keeps the
+ * world matrices it has: three's matrix update each frame goes through every object in the scene, hidden or not (on a
+ * late map a third of the land's ~1,500 were hidden at a normal view). Once more after it's hidden (so one built and
+ * hidden in the same frame has them right), then not till it's shown again.
+ */
+function stillWhileHidden(tile: Object3D): void {
+  if (tile.userData.stillWhileHidden) return;
+  tile.userData.stillWhileHidden = true;
+  let kept = false;
+  tile.updateMatrixWorld = function (this: Object3D, force?: boolean) {
+    if (!this.visible) {
+      if (kept) return;
+      kept = true;
+    } else kept = false;
+    updateMatrixWorld.call(this, force);
+  };
+}
+
+function cullChildren(roots: readonly Object3D[], eye: Vector3, reach: number, detail: number, still: boolean): boolean {
   let changed = false;
   const show = (o: Object3D, on: boolean) => {
     if (o.visible === on) return;
@@ -144,6 +165,7 @@ function cullChildren(roots: readonly Object3D[], eye: Vector3, reach: number, d
     for (const tile of root.children) {
       const boxes = tile.userData.cullBoxes as Box3[] | undefined;
       if (!boxes) continue;
+      if (still) stillWhileHidden(tile);
       let near = Infinity;
       for (const box of boxes) {
         const d = box.distanceToPoint(eye);
@@ -160,7 +182,14 @@ function cullChildren(roots: readonly Object3D[], eye: Vector3, reach: number, d
       const fine = closest < ((tile.userData.lodReach as number | undefined) ?? detail);
       show(lod.near, fine);
       show(lod.far, !fine);
-      if (cullChildren([fine ? lod.near : lod.far], eye, reach, detail)) changed = true;
+      // (Further still, the far version drawn coarser: see trees' `SetCoarse`.)
+      const coarse = tile.userData.coarse as { reach: number; set(on: boolean): boolean } | undefined;
+      if (coarse && !fine && coarse.set(closest >= coarse.reach)) changed = true;
+      if (still) {
+        stillWhileHidden(lod.near);
+        stillWhileHidden(lod.far);
+      }
+      if (cullChildren([fine ? lod.near : lod.far], eye, reach, detail, still)) changed = true;
     }
   }
   return changed;
