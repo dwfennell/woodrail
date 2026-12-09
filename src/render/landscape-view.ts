@@ -63,6 +63,7 @@ import { Batcher } from "./dressing/batcher";
 import { buildBlocks, type BlockInstanceRef } from "./dressing/blocks";
 import { HillCutsView } from "./dressing/hill-cuts";
 import { gpuOnly } from "./gpu-only";
+import { stillRoot } from "./still";
 import { buildShed, buildStation, buildTown, buildWaiting, MAX_WAITING_DOLLS, stationClockAt } from "./dressing/buildings";
 import { buildContactShadows, type Footprint } from "./dressing/contact";
 import { buildFeltGround, buildFeltTiles, buildMeadowPatchTiles, type FeltTiles, type MeadowPatchTiles } from "./dressing/felt";
@@ -235,6 +236,9 @@ export class LandscapeView {
   }
 
   private build(): void {
+    // (The land doesn't move, nor anything in it by its own transform but the trees, by their instances: its matrices
+    // are composed once, see `cull` and `still.ts`.)
+    stillRoot(this.group);
     const g = this.land.grid;
     this.group.add(this.feltGroup, this.treeGroup, this.aroundGroup, this.saleGroup);
     g.plots.forEach((_, slot) => this.buildPlot(slot));

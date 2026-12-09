@@ -79,3 +79,58 @@ describe("a selected car's shells", () => {
     }
   });
 });
+
+describe("a car's matrices, composed only where it moves", () => {
+  it("a moving car, its wheels, a crane posed and its shells: world matrices right after each frame's update", async () => {
+    await loadBlenderModels();
+    const { createSnapshot, CAR_BY_INDEX } = await import("../sim");
+    const { poseCrane } = await import("../catalogue/assets/breakdown-crane");
+    const { staleMatrices } = await import("./still");
+    const { Scene } = await import("three");
+    const view = new TrainView(stableMaterials());
+    view.nameOf = () => "";
+    const scene = new Scene().add(view.group);
+    const snap = createSnapshot(4);
+    const kinds = (["engine", "crane", "van"] as const).map((k) => CAR_BY_INDEX.indexOf(k));
+    snap.count = 3;
+    kinds.forEach((k, i) => {
+      snap.ids[i] = i + 1;
+      snap.kinds[i] = k;
+      snap.trainIds[i] = 1;
+    });
+    const place = (x: number, heading: number) => {
+      for (let i = 0; i < snap.count; i++) snap.transforms.set([x + i * 100, 0, 50, heading, 0, 0], i * 6);
+    };
+    const check = () => {
+      scene.updateMatrixWorld();
+      expect(staleMatrices(view.group)).toEqual([]);
+      const local = new Matrix4();
+      const want = new Matrix4();
+      view.group.traverse((o) => {
+        if (o === view.group) return;
+        local.copy(o.userData.ownMatrix ? o.matrix : local.compose(o.position, o.quaternion, o.scale));
+        want.multiplyMatrices(o.parent!.matrixWorld, local);
+        for (let i = 0; i < 16; i++) expect(o.matrixWorld.elements[i]).toBeCloseTo(want.elements[i], 2);
+      });
+    };
+    place(0, 0);
+    view.update(snap, 1 / 30);
+    check();
+    // Every part of a car keeps its matrix (it moves with the car).
+    let composing = 0;
+    view.group.traverse((o) => (composing += o !== view.group && o.matrixAutoUpdate ? 1 : 0));
+    expect(composing).toBe(0);
+    // Running: moved and turned, its wheels round.
+    place(300, 0.4);
+    view.update(snap, 1 / 30);
+    check();
+    // A crane slewed, its rope paid out.
+    const crane = view.carObject(snap.ids[1])!;
+    poseCrane(crane, 0.7, 120);
+    check();
+    // Its card open: its train's shells, where its parts are.
+    view.setSelected(snap.ids[0]);
+    view.update(snap, 1 / 30);
+    check();
+  });
+});

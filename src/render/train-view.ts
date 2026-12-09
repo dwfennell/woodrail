@@ -2,6 +2,7 @@ import { BackSide, Box3, Color, GreaterDepth, Group, Matrix4, Mesh, MeshBasicMat
 import { CAR_BY_INDEX, type CarLook, type SimSnapshot } from "../sim";
 import type { Materials } from "./materials";
 import { OUTLINE_TONES } from "./track-view";
+import { still, stillRoot, stillTree } from "./still";
 import { NamePlates } from "./name-plates";
 import { buildCarModel, carVariant, disposeObject, WHEEL_RADIUS, type CarModel } from "./train-models";
 
@@ -118,7 +119,10 @@ export class TrainView {
   // A car in a tunnel, seen through what hides it: a pale silhouette, only where something is in front of it.
   private readonly ghost = new MeshBasicMaterial({ color: new Color("#eedfc2"), depthWrite: false, depthFunc: GreaterDepth });
 
-  constructor(private readonly mats: Materials) {}
+  constructor(private readonly mats: Materials) {
+    // (Its group never moves; a car's matrices are composed when it moves, below, not every frame: see `still.ts`.)
+    stillRoot(this.group);
+  }
 
   /**
    * Flash the train of this car (−1: none) at this strength (0 to 1). Its shells show from the next `update`; the
@@ -165,6 +169,8 @@ export class TrainView {
         }
         model.root.traverse((obj) => (obj.userData.carId = id));
         if (model.lamp) model.lamp.userData.ownsMaterial = true;
+        // Composed where it moves (below), its wheels as they turn, a crane's parts as it's posed (`poseCrane`).
+        stillTree(model.root);
         this.group.add(model.root);
         entry = { livery: livery?.id ?? "", look, model, lastX: x, lastZ: z, lastY: 0, lastHeading: 0, lastPitch: 0, lastLever: -9, spin: 0, tip: 0, hoist: 0, shells: null, shown: 0, ghosts: null, inTunnel: false };
         this.cars.set(id, entry);
@@ -192,7 +198,10 @@ export class TrainView {
       const dz = z - entry.lastZ;
       const along = dx * Math.cos(heading) + dz * Math.sin(heading);
       entry.spin -= along / WHEEL_RADIUS;
-      for (const w of entry.model.wheels) w.rotation.z = entry.spin;
+      for (const w of entry.model.wheels) {
+        w.rotation.z = entry.spin;
+        w.updateMatrix();
+      }
       entry.lastX = x;
       entry.lastZ = z;
 
@@ -208,6 +217,7 @@ export class TrainView {
       entry.hoist = hoist;
       root.rotation.x = entry.tip * (Math.PI / 2) * (id % 2 ? 1 : -1);
       root.position.y = y + entry.tip * 12 + hoist * HOIST_HEIGHT;
+      root.updateMatrix();
 
       // (Only a car that moved can have gone into or out of a tunnel.)
       const under = this.underground ? this.underground(x, y, z) : false;
@@ -342,6 +352,8 @@ export class TrainView {
           const sized = (by: number) => shellMatrix(at, centre, size, scale, by);
           const shell = new Mesh(geometry, this.shellTrain);
           shell.matrixAutoUpdate = false;
+          shell.userData.ownMatrix = true;
+          shell.matrixWorldNeedsUpdate = true;
           shell.userData.trainMatrix = sized(by);
           shell.userData.carMatrix = sized(byCar);
           shell.matrix.copy(shell.userData.trainMatrix);
@@ -373,6 +385,7 @@ export class TrainView {
       g.castShadow = false;
       g.receiveShadow = false;
       g.raycast = () => {};
+      still(g);
       part.add(g);
       return g;
     });
