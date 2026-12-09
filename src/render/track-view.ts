@@ -214,7 +214,10 @@ function carveSoon(): void {
     // (Not in the first download: carved once it's in.)
     if (carving.awaitingCarver) return;
     carving.awaitingCarver = true;
-    void loadCarver();
+    // (Its code couldn't be fetched: stand-ins stay, and the next carve asks again.)
+    void loadCarver().then(() => {
+      if (!carverNow()) carving.awaitingCarver = false;
+    });
     whenCarver(() => {
       carving.awaitingCarver = false;
       carveSoon();
