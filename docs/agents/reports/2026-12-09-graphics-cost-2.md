@@ -134,7 +134,16 @@ more of a pan.
   (`3cc4bfe`). Over, as on main in this container: `bundle.entryJsKB` 1,795 / `firstJsKB` 2,935 (+9 kB of this
   branch's code; main was already over here), `mainThreadPct` (SwiftShader). `fresh.frame.drawCalls` 295 against
   293 (within its margin): main measures 300 here.
-- E2E: see the end of this report.
+- E2E on GitHub CI: run 48254504966 at `3cc4bfe`, all 19 jobs green. The run before it (48250096187) failed only
+  `plots-ready` on a time limit; locally that suite takes 2.7–4.0 s on both main and this branch, and it passed on
+  the re-run.
+- E2E locally (`npm run e2e:affected -- --run`, 26 suites, about 224 min): every suite's log ends in a pass (touch
+  63/63, click 34/34, names, tray, decks, kits, kits-game, yard-machines, landscaping, plots-ready, town-drag,
+  moved-house, sites 64/64, engine-names, civic 25/25, paint-picker, hopper-load, locked, signals 147/147, life,
+  gl-lost, gl-lost-desktop, clockmaker, sky 40/40, crane, swap-engine), but the runner counted 25/26. Its log is
+  garbled in places (cut lines, a header printed twice), so the non-zero exit couldn't be placed. The eight suites
+  with garbled output (kits, kits-game, yard-machines, landscaping, town-drag, moved-house, engine-names, civic)
+  were re-run one at a time: all exit 0.
 
 ## Commits
 
