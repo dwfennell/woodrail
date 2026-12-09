@@ -182,8 +182,12 @@ suite, or a grouped suite's group) whose recording ran one of the diff's lines.
   that bind names, types) pick nothing. A recording of an older commit has its lines carried to the merge base's
   through git's diff of the two blobs; where the two differ, or the blob is gone, the recording's function names
   stand in (the units that ran that function at all).
-- **Lines nearly every suite runs** (the boot, the frame: run by half the recorded suites or more) pick the smoke set
-  and the 3 quickest units that ran them, not all of them: any of them tests such a line as well as another.
+- **Lines many suites run** (the boot, the frame, a hot path such as `Economy.work`'s yard loop: run by 35% of the
+  recorded suites or more) pick the smoke set and the 3 units that ran the most of the code around them (25 lines
+  either side, in the same function, a line fewer units ran counting more), not all of them: a one-line change to
+  the yard loop is about 50 suites and 4½ hours of their own time otherwise. The nightly job runs every suite behind
+  them. `E2E_COMMON_SHARE=1 npm run e2e:affected` picks every unit that ran such a line (`0.5`, half the suites, and so
+  on).
 - **Floor and fallbacks.** Any code change still gets `SMOKE`. `RULES` still pick for a file no recording ran, a new
   file, a non-code file (CSS, models, `public/`), an e2e script, and, for a recorded file, the suites and groups no
   recording has. The comments / words / paint classification comes first, as before.

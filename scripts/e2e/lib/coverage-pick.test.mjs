@@ -170,7 +170,7 @@ describe("unitsTouching", () => {
 });
 
 describe("targetsOf", () => {
-  it("a line most suites ran: the smoke set and the quickest that ran it", () => {
+  it("a line most suites ran, nothing known of who tests it closest: the smoke set and the quickest that ran it", () => {
     const line = lineOf(FILE, "this.n += c");
     const units = ["a", "b", "c", "d", "e"];
     const cov = coverageOf(Object.fromEntries(units.map((u) => [u, [line]])), { suites: ["f", "g"] });
@@ -179,6 +179,22 @@ describe("targetsOf", () => {
     const { targets, common } = targetsOf(cov, hits, { smoke: ["touch:map-taps"], minutesOf: (u) => minutes[u] });
     expect(common).toEqual([line]);
     expect([...targets].sort()).toEqual(["b", "c", "d", "touch:map-taps"]);
+  });
+  it("a line most suites ran: the smoke set and those that ran most of the code around it, rarer lines counting most", () => {
+    const line = lineOf(FILE, "this.n += c");
+    const units = ["a", "b", "c", "d", "e"];
+    const cov = coverageOf(Object.fromEntries(units.map((u) => [u, [line]])), { suites: ["f", "g"] });
+    const depth = new Map([["a", 3], ["e", 2.5], ["c", 0.5]]);
+    const minutes = { a: 9, b: 1, c: 5, d: 2, e: 7 };
+    const { targets } = targetsOf(cov, { perLine: [{ line, units: new Set(units), depth }], byScope: [] }, { smoke: ["s"], minutesOf: (u) => minutes[u] });
+    expect([...targets].sort()).toEqual(["a", "c", "e", "s"]);
+  });
+  it("depth: the units that ran the lines near a changed one, in its function, a line run by fewer counting more", () => {
+    // crane ran the loop and the line; life the loop only: both near, crane deeper.
+    const cov = coverageOf({ crane: [lineOf(FILE, "for (const c"), lineOf(FILE, "this.n += c")], life: [lineOf(FILE, "for (const c")] });
+    const { after, hunks } = edit(FILE, "this.n += c;", "        this.n += c * 2;");
+    const [hit] = unitsTouching(cov, "src/yard.ts", FILE, after, hunks, () => null).perLine;
+    expect(hit.depth.get("crane")).toBeGreaterThan(hit.depth.get("life") ?? 0);
   });
   it("a line a few ran: those", () => {
     const line = lineOf(FILE, "this.n += c");

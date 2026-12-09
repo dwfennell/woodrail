@@ -13,7 +13,9 @@
 //
 // A line nearly every suite runs (the boot, the frame) would pick nearly all of them, and any one of them tests it as
 // well as another: such a line (run by at least COMMON_SHARE of the recorded suites) picks the smoke set and the
-// QUICKEST quickest units that ran it, not all of them.
+// COMMON_PICKS units that ran the most of the code around it (NEAR lines, its rarer lines counting most), not all of
+// them. A hot path (Economy.work, a tick) is run by about half the suites: those few, and the nightly run of every
+// suite, stand for the rest. E2E_COMMON_SHARE=1 picks every unit that ran it.
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -21,8 +23,10 @@ import { join } from "node:path";
 import { MODULE, lineScopes, quietLines, runtimeLines, scopesOf } from "./scopes.mjs";
 import { unpackLines } from "./sourcemap.mjs";
 
-export const COMMON_SHARE = 0.5;
-export const QUICKEST = 3;
+export const COMMON_SHARE = Number(process.env.E2E_COMMON_SHARE) || 0.35;
+export const COMMON_PICKS = 3;
+/** A common line's neighbourhood, for who tests it most closely (lines either side, in its function). */
+export const NEAR = 25;
 
 /**
  * Where recordings live: E2E_COVERAGE_DIR, else `e2e-coverage/` in git's own directory (the main checkout's .git: one
@@ -186,8 +190,10 @@ export function gitBlobHunks(root) {
 }
 
 /**
- * The units that ran a changed file's touched code: { perLine: [{ line, scope, units }], byScope: [{ scope, units }],
- * added, units: Set }. `blobHunks(recordedBlob, baseBlob)`: the diff from a recording's copy to the base's (hunks or
+ * The units that ran a changed file's touched code: { perLine: [{ line, scope, units, depth }], byScope: [{ scope,
+ * units }], added, units: Set }. `depth`: unit → how much of the code around the line it ran (NEAR lines either
+ * side, in its function), its rarer lines counting most (each 1 / the units that ran it): who tests this code most
+ * closely, for a line too many units run (`targetsOf`). `blobHunks(recordedBlob, baseBlob)`: the diff from a recording's copy to the base's (hunks or
  * null).
  */
 export function unitsTouching(cov, path, before, after, hunks, blobHunks) {
@@ -195,21 +201,44 @@ export function unitsTouching(cov, path, before, after, hunks, blobHunks) {
   const base = blobId(before);
   const recs = cov.byFile.get(path) ?? [];
   const perLine = [];
+  // (A recording's line for a base line: the same if it's of the base's copy, else carried by git's diff; null if
+  // git can't say.)
+  const mappers = new Map();
+  const atOf = (r, line) => {
+    if (r.blob === base) return line;
+    if (!mappers.has(r)) {
+      const h = r.blob ? blobHunks(r.blob, base) : null;
+      mappers.set(r, h ? lineMapper(h) : null);
+    }
+    const m = mappers.get(r);
+    return m ? m(line) : null;
+  };
+  const depthOf = new Map();
+  const depth = (line, scope) => {
+    if (!depthOf.has(line)) {
+      const runs = new Map();
+      for (let L = Math.max(1, line - NEAR); L <= line + NEAR && L < t.beforeScopes.length; L++) {
+        if (t.beforeScopes[L] !== scope) continue;
+        const by = [];
+        for (const r of recs) {
+          const at = atOf(r, L);
+          if (at != null && r.lines.has(at)) by.push(r.unit);
+        }
+        for (const u of by) runs.set(u, (runs.get(u) ?? 0) + 1 / by.length);
+      }
+      depthOf.set(line, runs);
+    }
+    return depthOf.get(line);
+  };
+  for (const r of recs) r.lines ??= unpackLines(r.packed);
   for (const line of [...t.lines].sort((a, b) => a - b)) {
     const scope = t.beforeScopes[line];
     const units = new Set();
     for (const r of recs) {
-      r.lines ??= unpackLines(r.packed);
-      let ran;
-      if (r.blob === base) ran = r.lines.has(line);
-      else {
-        const h = r.blob ? blobHunks(r.blob, base) : null;
-        const at = h ? lineMapper(h)(line) : null;
-        ran = at != null ? r.lines.has(at) : r.names.has(scope);
-      }
-      if (ran) units.add(r.unit);
+      const at = atOf(r, line);
+      if (at != null ? r.lines.has(at) : r.names.has(scope)) units.add(r.unit);
     }
-    perLine.push({ line, scope, units });
+    perLine.push({ line, scope, units, depth: depth(line, scope) });
   }
   const byScope = [...t.scopes].map((scope) => ({ scope, units: new Set(recs.filter((r) => r.names.has(scope)).map((r) => r.unit)) }));
   return { perLine, byScope, added: [...t.added], units: new Set([...perLine, ...byScope].flatMap((x) => [...x.units])) };
@@ -217,8 +246,8 @@ export function unitsTouching(cov, path, before, after, hunks, blobHunks) {
 
 /**
  * Units → targets for affected.mjs ("suite" or "suite:group"), with the common lines' rule: a line (or function) run by
- * COMMON_SHARE of the recorded suites gets `smoke` and its QUICKEST quickest units (`minutesOf(unit)`). Returns
- * { targets: Set, common: [line or scope, …] }.
+ * COMMON_SHARE of the recorded suites gets `smoke` and the COMMON_PICKS units that test its function most closely
+ * (`depth`; the quickest first among equals, `minutesOf(unit)`). Returns { targets: Set, common: [line or scope, …] }.
  */
 export function targetsOf(cov, hits, { smoke, minutesOf }) {
   const targets = new Set();
@@ -229,7 +258,8 @@ export function targetsOf(cov, hits, { smoke, minutesOf }) {
     if (suitesRecorded && suites.size >= Math.max(2, COMMON_SHARE * suitesRecorded)) {
       common.push(h.line ?? h.scope);
       smoke.forEach((s) => targets.add(s));
-      [...h.units].sort((a, b) => minutesOf(a) - minutesOf(b) || a.localeCompare(b)).slice(0, QUICKEST).forEach((u) => targets.add(u));
+      const d = (u) => h.depth?.get(u) ?? 0;
+      [...h.units].sort((a, b) => d(b) - d(a) || minutesOf(a) - minutesOf(b) || a.localeCompare(b)).slice(0, COMMON_PICKS).forEach((u) => targets.add(u));
     } else h.units.forEach((u) => targets.add(u));
   }
   return { targets, common };

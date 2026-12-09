@@ -28,8 +28,8 @@ npm run e2e:affected                                       # the suites it picks
 - **paint only**: a CSS colour, background or shadow in an existing rule. It picks the suites that name the rule's
   classes, plus `COPY_SMOKE`.
 - **N changed lines ran by …** (a code file under `src/` with recorded coverage): the suites and groups whose
-  recording ran those lines, plus the smoke set; lines nearly every suite runs (the boot) get the smoke set and the
-  quickest few that ran them. "Not run by any" lines are worth a look: no suite exercises them (an e2e for the
+  recording ran those lines, plus the smoke set; lines many suites run (the boot, a hot path; 35% or more) get the smoke set and the
+  3 that ran the most of the code around them (`E2E_COMMON_SHARE=1` for all of them). "Not run by any" lines are worth a look: no suite exercises them (an e2e for the
   feature may be missing). With no recordings (`No coverage recorded`), it picks by RULES; recording every suite is
   `npm run e2e:affected -- --all --record-coverage --run` (a few hours, docs/agents/e2e.md "Picked by coverage").
 - Anything else is code and gets the full rules, as before. A changed class name, key or event name in a string is
