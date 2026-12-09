@@ -57,12 +57,29 @@ const tap = async (selector) => {
   }, selector);
   if (!at) return false;
   await p.waitForTimeout(250);
-  // (Scrolled: its place again.)
-  const again = await p.evaluate((selector) => {
-    const el = [...document.querySelectorAll(selector)].find((e) => e.getBoundingClientRect().width > 0);
-    const r = el.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  }, selector);
+  // (Scrolled: its place again, once the button has stood still a few frames. A card still growing moves it, and the
+  // HUD drops a tap on a button that has just moved (`CARD_MOVED_MS`, stamped as a frame lays it out): on a loaded
+  // runner a frame is seconds long, and the Park's tap was dropped so, its card still filling in (CI, 2026-11-30).)
+  const again = await p.evaluate(
+    (selector) =>
+      new Promise((done) => {
+        let last = "";
+        let still = 0;
+        const t0 = performance.now();
+        const look = () => {
+          const el = [...document.querySelectorAll(selector)].find((e) => e.getBoundingClientRect().width > 0);
+          const r = el.getBoundingClientRect();
+          const key = `${r.x},${r.y},${r.width},${r.height}`;
+          still = key === last ? still + 1 : 0;
+          last = key;
+          if (still >= 3 || performance.now() - t0 > 15000) done({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+    selector,
+  );
+  await p.waitForTimeout(200);
   await p.touchscreen.tap(again.x, again.y);
   await p.waitForTimeout(600);
   return true;
@@ -212,6 +229,8 @@ const wantsBefore = await p.evaluate(async (id) => {
   return statusOf(window.woodrail.world, id).wants;
 }, town.id);
 await tap('.place-btn[data-place="park"]');
+const parkPlan = await p.evaluate((id) => window.woodrail.world.economy.placePlans.get(id) ?? null, town.id);
+check("3. Build: the park is under way", parkPlan?.id === "park", JSON.stringify(parkPlan));
 await bringPlanks(4);
 const park = await p.evaluate(async (id) => {
   const { townSmiles, townPlaces } = await import("/src/game/places.ts");
