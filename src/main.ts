@@ -5376,6 +5376,8 @@ requestAnimationFrame(() =>
       texturesKept,
       schemas(),
     ]).then(async ([, thumbs]) => {
+      // (What's left is mostly building the map, in long tasks the bar can't be redrawn in: it creeps on by itself.)
+      loadBar.creep(0.96);
       // The cloud check, under way all this while: waited for only a little longer than the rest took.
       const cloudNotes = { ...takeCloudNote(), ...((await Promise.race([cloudStarted, sleep(CLOUD_WAIT_MS).then(() => ({}))])) as CloudNotes) };
       cloud?.cutoff();

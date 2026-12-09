@@ -30,13 +30,16 @@ export function offerRetry(again: () => void): void {
 
 /**
  * The loading bar: each part of the loading has a share of it (the track pieces by how many are carved). It stops just
- * short of the end until the game is built.
+ * short of the end until the game is built. It never goes back.
  */
 export const loadBar = (() => {
   const bar = loading?.querySelector<HTMLElement>(".load-bar");
   const shares = { trains: 0.15, dressing: 0.15, thumbnails: 0.05, pieces: 0.55 };
   const done: Record<keyof typeof shares, number> = { trains: 0, dressing: 0, thumbnails: 0, pieces: 0 };
+  let shown = 0;
   const show = (p: number) => {
+    if (p <= shown) return;
+    shown = p;
     bar?.style.setProperty("--p", p.toFixed(3));
     bar?.setAttribute("aria-valuenow", String(Math.round(p * 100)));
   };
@@ -46,7 +49,20 @@ export const loadBar = (() => {
       done[part] = Math.max(done[part], fraction);
       show((Object.keys(shares) as (keyof typeof shares)[]).reduce((p, k) => p + shares[k] * done[k], 0));
     },
-    finish: () => show(1),
+    /**
+     * The map's about to be built: seconds of work in one go (two tasks of ~4.7 s each on a phone at 4× CPU), when the
+     * page can't redraw the bar, so it stood still at three quarters. Sent on its way to `to` now, slowly and slowing
+     * (index.html's `.creep`: a transform, which the compositor carries on moving while the page is busy), it's still
+     * moving when the build ends; `finish` then takes it to the end quickly. One CSS transition, done when it's there.
+     */
+    creep(to: number): void {
+      bar?.classList.add("creep");
+      show(to);
+    },
+    finish: () => {
+      bar?.classList.remove("creep");
+      show(1);
+    },
   };
 })();
 

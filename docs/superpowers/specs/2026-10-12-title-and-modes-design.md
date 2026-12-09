@@ -37,10 +37,14 @@ The UI takes on a toy wooden-block theme:
 - **Big words** are spelled in alphabet blocks: one beech cube per letter, the letter painted in a framed face in a
   toy lacquer colour (red, blue, yellow, green), each set down slightly askew. They're drawn in CSS (no images), by
   `blockWord()` in `src/ui/blocks.ts`.
-- **Loading screen:** the same blocks spell "Woodrail" and hop in a wave while the pieces are carved. Its styles are
-  in `index.html`, so it shows before the scripts load.
-- **Panels** (title cards, help card) are pale beech boards with a faint grain and their thickness showing along the
-  bottom edge (`--wood-panel`, `--wood-panel-edge`).
+- **Loading screen:** the same blocks spell "Woodrail" and hop in a wave while the pieces are carved, over a blue sky.
+  Its styles are in `index.html`, so it shows before the scripts load.
+- **Colour (2026-12-09, the user's call: "mostly brown" before):** the sky fades at the title and the map, already built
+  and drawn, shows behind it from above, under a sky tint at the top and a pale haze at the edges. Wood is the accent
+  (blocks, load bar, buttons), not the backdrop. No frame is drawn for it: the map's last frame is what shows.
+- **Panels:** the title cards are pale painted maple with each mode's name in its lacquer (Sandbox blue, Game red); the
+  new-game and Your games pages a light sky over pale maple. Other panels (help card, HUD) are pale beech boards with a
+  faint grain and their thickness showing along the bottom edge (`--wood-panel`, `--wood-panel-edge`).
 
 ## 3. Modes and saves
 
