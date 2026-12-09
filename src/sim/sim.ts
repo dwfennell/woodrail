@@ -2269,13 +2269,17 @@ export class Sim {
       const within = this.standsWithin(train);
       if (within !== Infinity && (this.straddlesPoints(train) || (g.markId !== -1 && g.exit >= 0 && !this.waitPoint(connectorRef(g.pieceId, g.exit), trainLength(train))))) stand = Math.max(0, within - dist);
     }
-    const cacheKey = stand === Infinity ? `${train.id}:${g.key}:${locks ? 1 : 0}` : `${train.id}:${g.key}:${locks ? 1 : 0}:${Math.round(stand)}`;
+    // (Standing at it, held there by the router short of points beyond (its wait, §3.3): red for it, its way through
+    // the points not yet its. Not for the router's own ask, `locks` off: that's what it waits on.)
+    const routed = locks && dist >= 0 && dist < 1 && this.waitsAt ? this.waitsAt(train) : -1;
+    const cacheKey = `${train.id}:${g.key}:${locks ? 1 : 0}${stand === Infinity ? "" : `:${Math.round(stand)}`}${routed === -1 ? "" : `:r${routed}`}`;
     const hit = this.bookCache.get(cacheKey);
     if (hit) return hit;
     let r: Booked;
     const owns = this.signalOwner && g.exit >= 0 ? this.signalOwner.clearFor(connectorRef(g.pieceId, g.exit), train.id) : null;
     if (this.isHeld(g)) r = HELD;
     else if (owns === false) r = TURN;
+    else if (routed !== -1) r = POINTS;
     else if (owns === true) r = BOOKED;
     else r = this.wayPast(train, g, locks, stand);
     this.bookCache.set(cacheKey, r);
@@ -2285,8 +2289,9 @@ export class Sim {
   /**
    * A train's way past a signal (`bookedPast`): as the points lie, or as the router has them for it, up to the first
    * place it may wait (routing redesign §4.4): the next mark facing its way that it fits behind clear of points
-   * (`waitPoint`; one it doesn't fit behind is passed), a mark facing back, the clear point past the last points (plain
-   * track as long as it, as the router asks), or `stand` mm past the joint. Free if no other train's car is on it
+   * (`waitPoint`; one it doesn't fit behind is passed), a mark facing back, more points past the clear point past the
+   * last points (plain track as long as it: it can't be held there but at a signal, so the walk goes on over that plain
+   * track to the next signal), or `stand` mm past the joint. Free if no other train's car is on it
    * (Always green: not looked for) and, with `locks`, the router has its points with a choice locked for it
    * (`pathLocks`: a routed train must hold every points with a choice on it; any train, none locked for another's road).
    */
@@ -2305,7 +2310,7 @@ export class Sim {
     const length = trainLength(train);
     let plain = -1;
     let walked = 0;
-    for (let n = 0; n < MAX_BLOCK && plain < length && walked < stand; n++) {
+    for (let n = 0; n < MAX_BLOCK && walked < stand; n++) {
       const ref = connectorRef(at, exit);
       // (A mark facing on: its booking ends at one it may wait at (or back round at its own); one it can't wait at,
       // clear of points, is passed.)
@@ -2317,6 +2322,9 @@ export class Sim {
       const id = pathStep.pieceId;
       const p = this.layout.getPiece(id)!;
       const def = getPieceDef(p.type, p.flipped);
+      // (Past the clear point (plain track as long as it past the last points): it goes on to the next signal, where
+      // it may be held, over the plain track there; not onto more points, the router's to ask for.)
+      if (plain >= length && def.paths.length > 1) break;
       // (Points with a choice: a routed train's way is the router's, not as they lie.)
       if (this.pathLocks && def.isSwitch && !def.gated) {
         const way = this.pathLocks.way(train, id, indexOfRef(next));
@@ -3090,6 +3098,7 @@ interface Booked {
 const BOOKED: Booked = { clear: true, by: -1, why: "clear" };
 const HELD: Booked = { clear: false, by: -1, why: "held" };
 const TURN: Booked = { clear: false, by: -1, why: "turn" };
+const POINTS: Booked = { clear: false, by: -1, why: "points" };
 
 const pathStep: RouteStep = { pieceId: -1, pathIndex: 0, reversed: false };
 const sightStep: RouteStep = { pieceId: -1, pathIndex: 0, reversed: false };
