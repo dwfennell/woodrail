@@ -3994,7 +3994,8 @@ export class Economy {
       if (s.waitUp && !s.served && s.still <= STUCK_TICKS) continue;
       // People get off every coach, then on, by themselves (no crane), all at once.
       const riders = this.ridersStep(s, train, d);
-      if (s.carId !== -1 && (s.done.has(s.carId) || !this.sim.findCar(s.carId))) {
+      // (A wagon taken off this train, uncoupled into one of its own too, is let go: crash report 2026-12-08.)
+      if (s.carId !== -1 && (s.done.has(s.carId) || !train.cars.some((c) => c.id === s.carId))) {
         s.carId = -1;
         s.ticks = 0;
       }

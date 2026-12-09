@@ -110,10 +110,23 @@ async function mapTaps(p) {
       w.invalidate();
       return r?.kind ?? "no track";
     }, [sx, sy]);
+  // (The view still first: a glide under way (keeping the piece's card clear of it, on a timer a loaded page runs late)
+  // would carry the engine away from under the finger.)
+  await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 60000 });
+  await settle();
   check("an engine goes on the track", (await addEngineAt(195, 300)) === "placed");
   await settle();
   await tapped(p, () => p.touchscreen.tap(195, 300));
-  await p.waitForFunction(() => !document.querySelector(".engine-card").hidden, null, { timeout: 60000 });
+  await p.waitForFunction(() => !document.querySelector(".engine-card").hidden, null, { timeout: 60000 }).catch(async (e) => {
+    // (What the tap met instead: the game's pick there now, the cards open, the camera.)
+    const why = await p.evaluate(() => {
+      const w = window.woodrail;
+      const k = w.interaction.pick(195, 300, true);
+      const t = w.controls.target;
+      return { pick: k && { kind: k.kind, carId: k.carId, pieceId: k.pieceId }, cards: [...document.querySelectorAll(".hud .card")].filter((c) => !c.hidden).map((c) => c.className.split(" ").slice(0, 2).join(".")), busy: w.director.busy, target: [Math.round(t.x), Math.round(t.z)], mode: w.interaction.mode?.kind };
+    });
+    throw new Error(`${e.message.split("\n")[0]} ${JSON.stringify(why)}`);
+  });
   const [rx, ry] = await rectOf(".engine-card .go");
   await p.keyboard.press("Escape");
   await placeAt(rx, ry);
@@ -887,7 +900,7 @@ async function shortUnderCar(ctx, p) {
     const t = w.controls.target;
     const o = await window.__openGround(window.__runFootprint(480));
     const g = o && t.clone().set(o.x, 0, o.z);
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     const x0 = g.x;
     const run = w.editor().placeRun([
       { type: "straight-216", pose: { x: x0, z: g.z, heading: 0 }, y: 0, flipped: false },
@@ -1293,6 +1306,8 @@ function openGroundScript() {
     const t = opts.from ?? w.controls.target;
     const b = w.director.bounds;
     const reach = Math.max(...[[b.x0, b.z0], [b.x0, b.z1], [b.x1, b.z0], [b.x1, b.z1]].map(([x, z]) => Math.hypot(x - t.x, z - t.z)));
+    // (What the search had, for a failure to say: CI once found none at once, restore after dead-end, 2026-12-09.)
+    window.__openGroundLast = { from: [t.x, t.z].map(Math.round), bounds: [b.x0, b.x1, b.z0, b.z1].map(Math.round), reach: Math.round(reach), points: points.length };
     for (let d = 0; d <= Math.min(reach, 40000); d += 54) {
       const n = d === 0 ? 1 : Math.max(8, Math.round((2 * Math.PI * d) / 54));
       for (let a = 0; a < n; a++) {
@@ -1476,6 +1491,12 @@ function mapHelpers(p) {
   // A thing tapped as a player does: the view panned to it first (the steps before, and planning's own framing, may
   // have left it off screen), then a tap where it's seen.
   const showing = async (what) => {
+    // (First the game's own answer to what was just done: a card or line sheet whose subject changed frames it, seen a
+    // frame on and glided to the frame after (main's keepCardSubjectInView). Frames are seconds apart on a loaded
+    // runner, so that glide used to come after this one, the place tapped then off screen (CI: route-ux-more, a tap
+    // at x 529 on a 360 px page). Two frames for it to start, then till it's done, as a player's eye waits for it.)
+    await frames(p);
+    await still();
     const v = await worldAt(what);
     // (Planning, in the map's room above the line sheet: centred, a place could sit under it.)
     await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, v.y, v.z), 1500, { duration: 0.2, inRoom: !!document.querySelector(".line-sheet:not([hidden])") }), v);
@@ -1510,7 +1531,10 @@ function mapHelpers(p) {
       throw new Error(`${e.message.split("\n")[0]} ${JSON.stringify({ what, ...under })}`);
     }
   };
-  const tapButton = async (sel) => {
+  // (`tag`: run before each look for it, to mark it again: a row the Lines list built again (its line or trains
+  // changed: CI, route-share, 2026-12-09) has lost the mark put on the old one.)
+  const tapButton = async (sel, tag = async () => {}) => {
+    await tag();
     await p.waitForFunction((sel) => { const b = document.querySelector(sel); return !!b && b.offsetParent !== null; }, sel, { timeout: 30000 });
     // (A stop's chip scrolled out of the strip (it shows whole chips from the start of the one in view) is swiped into
     // view first, as a player does.)
@@ -1518,7 +1542,15 @@ function mapHelpers(p) {
     await p.evaluate((sel) => { const b = document.querySelector(sel); if (b.closest(".route-stops, .ls-body, .lines-list")) b.scrollIntoView({ block: "nearest", inline: "nearest" }); }, sel);
     await frames(p);
     await p.waitForTimeout(250);
-    const [x, y] = await p.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, sel);
+    // (Where it is now: built again meanwhile, marked again and looked for again, a few frames at most.)
+    let at = null;
+    for (let k = 0; k < 10 && !at; k++) {
+      await tag();
+      at = await p.evaluate((sel) => { const b = document.querySelector(sel); if (!b || b.offsetParent === null) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, sel);
+      if (!at) await frames(p);
+    }
+    if (!at) throw new Error(`tapButton: ${sel} gone`);
+    const [x, y] = at;
     await tapped(p, () => p.touchscreen.tap(x, y));
   };
   return { worldAt, onScreen, still, showing, tapOn, tapButton };
@@ -1538,7 +1570,7 @@ async function twoRoutes(ctx, p) {
     // (Open, flat ground for two runs side by side, anywhere the view can go: window.__openGround.)
     const o = await window.__openGround(window.__runFootprint(1080, [0, 500]));
     const g = o;
-    if (!g) throw new Error("no open ground for the runs");
+    if (!g) throw new Error(`no open ground for the runs ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): two runs laid through the editor, as dropping the pieces would, a
     // forest at one end and a sawmill at the other, and a train on each put down in code, as the tray would.
     const types = ["depot-sawmill", "straight-216", "straight-216", "straight-216", "depot-forest"];
@@ -1815,7 +1847,7 @@ async function routeRestore(ctx, p) {
     // (Open, flat ground for the run, anywhere the view can go: window.__openGround.)
     const o = await window.__openGround(window.__runFootprint(1656, [0, 400]));
     const g = o;
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): the run laid through the editor, as dropping the pieces would:
     // forest, three straights, points (their straight road on to the sawmill, their curve left open), two straights,
     // sawmill; a train put down in code on the first straights, as the tray would.
@@ -1982,7 +2014,7 @@ async function forwardRoute(ctx, p) {
     const ids = [...scratch.pieceIds()];
     const local = ids.map((i) => scratch.getPiece(i).pose);
     const g = await window.__openGround(local.map((q) => [q.x, q.z]), { pieceGap: 500 });
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     const t = built.trains[0];
     // (The harness's stops are all forest depots' pieces, plain track to it: the second is a sawmill's here.)
     const placed = w.editor().placeRun(ids.map((i) => {
@@ -2108,7 +2140,7 @@ async function viaRoute(ctx, p) {
     const built = scenario.build(scratch);
     const ids = [...scratch.pieceIds()];
     const g = await window.__openGround(ids.map((i) => [scratch.getPiece(i).pose.x, scratch.getPiece(i).pose.z]), { pieceGap: 500 });
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     const t = built.trains[0];
     const placed = w.editor().placeRun(ids.map((i) => {
       const q = scratch.getPiece(i);
@@ -2251,7 +2283,7 @@ async function routeWait(ctx, p) {
     // (Open, flat ground for the run, anywhere the view can go: window.__openGround.)
     const o = await window.__openGround(poses.flatMap((q) => [0, 108, 216].map((d) => [q.pose.x + d * Math.cos(q.pose.heading), q.pose.z + d * Math.sin(q.pose.heading)])));
     const g = o;
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): the run laid through the editor, as dropping the pieces would; two
     // trains put down in code on the trunk, as the tray would, their timber wagons full of logs (as from the forest).
     const ids = w.editor().placeRun(poses.map((q) => ({ type: q.type, pose: { x: g.x + q.pose.x, z: g.z + q.pose.z, heading: q.pose.heading }, y: 0, flipped: q.flipped })));
@@ -2518,7 +2550,7 @@ async function handWait(ctx, p) {
     const order = [...trunk, points, ...a, ...b];
     const poses = order.map((id) => s.getPiece(id));
     const g = await window.__openGround(poses.flatMap((q) => [0, 108, 216].map((d) => [q.pose.x + d * Math.cos(q.pose.heading), q.pose.z + d * Math.sin(q.pose.heading)])));
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): the run laid through the editor, as dropping the pieces would; the
     // trains put down in code, as the tray would, the routed one's timber wagons full of logs (as from the forest).
     const ids = w.editor().placeRun(poses.map((q) => ({ type: q.type, pose: { x: g.x + q.pose.x, z: g.z + q.pose.z, heading: q.pose.heading }, y: 0, flipped: q.flipped })));
@@ -2657,7 +2689,7 @@ async function leaveNowWait(ctx, p) {
     const reach = [[0, 0], [0, 120], [0, 240], [-240, 0], [240, 0], [-170, 170], [170, 170]].map(([dx, dz]) => [ym0.x + dx, ym0.z + dz]);
     const squares = (x, z) => reach.every(([dx, dz]) => w.landscape.grid.cellAtWorld(x + dx, z + dz) !== -1);
     const g = await window.__openGround(run, { ok: squares });
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): the run laid through the editor, as dropping the pieces would; the
     // train put down in code, as the tray would; the forest set to wait for a full load (its card's switch; e2e:touch
     // "wait" tests that).
@@ -2824,7 +2856,7 @@ async function deadEndContinue(p) {
     const t = w.controls.target;
     const o = await window.__openGround(window.__runFootprint(1600));
     const g = o && t.clone().set(o.x, 0, o.z);
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcuts, for setup only (not what's tested): the track laid and the route set straight through the
     // editor and economy, as dropping pieces and planning the route on the card would.
     const types = ["depot-sawmill", "straight-216", "straight-216", "straight-216", "straight-216", "depot-forest"];
@@ -3562,7 +3594,7 @@ async function followGap(ctx, p, tapSel) {
         });
       g = await window.__openGround([...L.pieceIds()].flatMap(pts), { pieceGap: 450, propGap: 350, ok });
     }
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     const scratch = [...L.pieceIds()];
     const at = (q) => { const t = turned(q, turn); return { x: g.x + t.x, z: g.z + t.z, heading: t.heading }; };
     const run = w.editor().placeRun(scratch.map((id) => { const q = L.getPiece(id); return { type: q.type, pose: at(q.pose), y: 0, flipped: q.flipped }; }));
@@ -4904,11 +4936,14 @@ async function routeShare(ctx, p) {
   // A line's action, by its words: its row tapped in the Lines list (the row by the line's name), then the sheet's ⋯.
   // (Reverse: the sheet then Done, back to the list.)
   const tapAction = async (lineName, words) => {
-    await p.evaluate((n) => {
-      document.querySelectorAll("[data-e2e-act]").forEach((b) => b.removeAttribute("data-e2e-act"));
-      [...document.querySelectorAll(".lines-row")].find((r) => r.querySelector(".lines-name")?.textContent === n)?.setAttribute("data-e2e-act", "1");
-    }, lineName);
-    await tapButton("[data-e2e-act='1']");
+    const tag = () =>
+      p.evaluate((n) => {
+        const row = [...document.querySelectorAll(".lines-row")].find((r) => r.querySelector(".lines-name")?.textContent === n);
+        if (row?.getAttribute("data-e2e-act") === "1") return;
+        document.querySelectorAll("[data-e2e-act]").forEach((b) => b.removeAttribute("data-e2e-act"));
+        row?.setAttribute("data-e2e-act", "1");
+      }, lineName);
+    await tapButton("[data-e2e-act='1']", tag);
     await tapButton(".line-sheet .ls-more");
     await tapButton(words === "Copy" ? ".line-sheet .ls-copy" : ".line-sheet .ls-reverse");
     if (words === "Reverse") await tapButton(".line-sheet .route-plan.on");

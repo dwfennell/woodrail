@@ -140,12 +140,14 @@ const snap = async (name) => {
  * A place for a case: where the game's own track rules clear the ground line and the ramp (a setup shortcut: where
  * to build). `lower`: the ground line's pieces relative to (X, Z); `ramp`: the ramp's pose relative to (X, Z).
  */
-const build = (lower, ramp, extra = [], clear = [], dig = []) =>
+const build = (lower, ramp, extra = [], clear = [], dig = [], digTop = null) =>
   p.evaluate(
-    async ([lower, ramp, extra, clear, dig]) => {
+    async ([lower, ramp, extra, clear, dig, digTop]) => {
       const w = window.woodrail;
       const { trackBlock } = await import("/src/game/track-rules.ts");
       const { planUnderpass } = await import("/src/game/underpass-dig.ts");
+      const { getPieceDef } = await import("/src/track/pieces.ts");
+      const { transformPose } = await import("/src/track/math.ts");
       const rules = w.interaction.rules;
       const at = (q, X, Z) => ({ ...q, pose: { x: X + q.pose.x, z: Z + q.pose.z, heading: q.pose.heading }, y: q.y ?? 0, flipped: q.flipped ?? false });
       const t = w.controls.target;
@@ -165,10 +167,19 @@ const build = (lower, ramp, extra = [], clear = [], dig = []) =>
           // (Where the case digs an underpass, the game's own plan for it there (flat open ground under the bridge, by
           // the line just laid): else taken up again and the next spot tried. Without it, the spot found depended on
           // where the groups before had left the camera, and on CI after diagonal's it was rough ground: refused.)
-          const ok = dig.every((q) => {
-            const b = at(q, X, Z);
-            return planUnderpass(rules, b.type, b.flipped, b.pose, b.y, -1)?.kind === "dig";
-          });
+          // (`digTop`: the same for a bridge of that type laid on at the ramp's top, as `crossing` lays it.)
+          const top = () => {
+            const q = w.layout.getPiece(r);
+            const k = getPieceDef(q.type, q.flipped).connectors[1];
+            const e = transformPose(q.pose, k.pose, { x: 0, z: 0, heading: 0 });
+            return planUnderpass(rules, digTop, false, { x: e.x, z: e.z, heading: e.heading }, q.y + k.y, -1)?.kind === "dig";
+          };
+          const ok =
+            dig.every((q) => {
+              const b = at(q, X, Z);
+              return planUnderpass(rules, b.type, b.flipped, b.pose, b.y, -1)?.kind === "dig";
+            }) &&
+            (digTop === null || (typeof r === "number" && r >= 0 && top()));
           if (!ok) {
             for (const id of [...more, r, ...lo].reverse()) if (typeof id === "number" && id >= 0) w.editor().remove(id);
             continue;
@@ -178,7 +189,7 @@ const build = (lower, ramp, extra = [], clear = [], dig = []) =>
       }
       return null;
     },
-    [lower, ramp, extra, clear, dig],
+    [lower, ramp, extra, clear, dig, digTop],
   );
 
 /** The ramp's top end, in the world. */
@@ -237,8 +248,13 @@ const LINE = [0, 216, 432, 648, 864].map((x) => ({ type: "straight-216", pose: {
  * One case: the line, a ramp up to where the bridge goes, the bridge from the tray onto the ramp's top. `ramp` is the
  * ramp's pose relative to the line's start; the crossing is near (X + 540, Z).
  */
-async function crossing(name, key, lower, ramp, before = async () => {}, clear = []) {
-  const at = await build(lower, ramp, [], clear);
+/**
+ * `digs`: the case expects the bridge laid at the ramp's top to dig an underpass there (once whatever `before` puts in
+ * the way is moved): the spot found is one where the game's own plan digs, not rough ground, which refuses it for
+ * another reason ("needs flat open ground": CI, the train case, 2026-11-29 and 2026-12-07, passing on retry).
+ */
+async function crossing(name, key, lower, ramp, before = async () => {}, clear = [], digs = false) {
+  const at = await build(lower, ramp, [], clear, [], digs ? key.replace(/^piece:/, "") : null);
   if (!at) {
     check(`${name}: room for it`, false, "no open ground");
     return null;
@@ -259,7 +275,7 @@ async function crossing(name, key, lower, ramp, before = async () => {}, clear =
 
 // 1. Square on: a Bridge onto a ramp up across the line.
 suite.add("square", async () => {
-  const c = await crossing("square on", "piece:bridge", LINE, { type: "ramp", pose: { x: 540, z: -252, heading: Math.PI / 2 } });
+  const c = await crossing("square on", "piece:bridge", LINE, { type: "ramp", pose: { x: 540, z: -252, heading: Math.PI / 2 } }, undefined, [], true);
   if (c) {
     check("square on: the bridge goes down one level up", c.r.id !== null && c.after.bridgeY === 48, JSON.stringify({ id: c.r.id, ghost: c.r.ghost, msgs: c.msgs }));
     check("square on: an underpass is dug under it", c.after.underpasses.length === c.before.underpasses.length + 1, JSON.stringify(c.after.underpasses));
@@ -404,7 +420,7 @@ suite.add("train", async () => {
       const t = w.sim.addTrainAround(["engine", "hopper"], { pieceId: lo, pathIndex: 0, s: 108, reversed: false });
       window.__standing = t.kind === "placed" ? t.trainId : null;
     }, at.lo[2]);
-  });
+  }, [], true);
   if (c) {
     check("train on it: no underpass dug, no bridge put down over the line", c.after.underpasses.length === c.before.underpasses.length && c.r.id === null, JSON.stringify({ id: c.r.id, ghost: c.r.ghost }));
     check("train on it: it says a train's on the track under the bridge", c.msgs.some((m) => /A train's on the track under the bridge/.test(m)), JSON.stringify(c.msgs));
@@ -424,7 +440,7 @@ suite.add("signal", async () => {
       const { connectorRef } = await import("/src/track/layout.ts");
       window.woodrail.editor().addSignal(connectorRef(lo, 0));
     }, at.lo[2]);
-  });
+  }, [], true);
   if (c) {
     check("signal on it: no underpass dug", c.after.underpasses.length === c.before.underpasses.length && c.r.id === null, JSON.stringify({ id: c.r.id }));
     check("signal on it: it says to move the signal off", c.msgs.some((m) => /A signal is on the track under the bridge/.test(m)), JSON.stringify(c.msgs));

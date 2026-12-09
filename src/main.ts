@@ -111,6 +111,8 @@ import { costTag, refundText, trayCostTag } from "./ui/cost-tag";
 import { GOODS_ICON, type CargoKind } from "./economy/cargo";
 import { noteContextLost, qualityFor, saveQualityOverride } from "./render/quality";
 import { ContextLostCard } from "./ui/context-lost";
+import { showNoWebgl, webglWorks } from "./ui/no-webgl";
+import { onCarverFailed } from "./render/carver";
 import { DepotCardsController } from "./game/depot-cards-controller";
 import { RoutesController } from "./game/routes-controller";
 import { crashReportsOff, setCrashReportsOff } from "./feedback/crash";
@@ -216,6 +218,10 @@ import { LinesViewController } from "./game/lines-view-controller";
 import { entryPlayed, loadBar, loading, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
+
+/** Why the track carver's code couldn't be fetched while loading (the game, once built, says so), or null. */
+let carverFailedLoading: unknown = null;
+onCarverFailed((e) => (carverFailedLoading = e));
 
 startLog();
 /** Where "Send to Claude" reports go (the dev server, or the claude.ai page), or null: no menu item. */
@@ -2984,6 +2990,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const t = techOf(id)!;
     // Signals bring a second engine (into the toy box): a passing loop with signals lets two trains share the line.
     const gift = learnGift(progress, id);
+    // (The HUD's clock, if this opens a speed (Clockmaker): shown now, not at the once-a-second sync, which a slow page's
+    // frames starve: on CI it came more than 5 s after.)
+    syncSpeed();
     // A College or a University (tech tree 3): a school may have just become one (`schoolLandmarks`).
     if (mode === "game" && (id === "college" || id === "university")) syncLandmarks();
     const present = gift.length > 0 ? ` · Present: ${describeThings(gift)}` : "";
@@ -4103,6 +4112,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     crashes?.report("rejection", e);
     hud.toast("Couldn't fetch that part of the game. Tap here to reload.", false, 6000, () => location.reload());
   }
+  // The track carver's code too (pieces show as stand-ins without it), from now on, and if it failed while loading.
+  onCarverFailed(lazyFailed);
+  if (carverFailedLoading !== null) lazyFailed(carverFailedLoading);
 
   // Engine & wagon card controller: src/game/engine-card-controller.ts
   const engineCard = new EngineCardController({
@@ -5335,6 +5347,11 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 // Let the loading screen paint, carve the track pieces in background workers (several at once), then build the rest.
 requestAnimationFrame(() =>
   setTimeout(() => {
+    // No 3D drawing in this browser: nothing could be drawn, so say so and what to try, and load nothing more.
+    if (!webglWorks()) {
+      showNoWebgl();
+      return;
+    }
     const t0 = performance.now();
     // The trains and the map's building parts are needed before anything is built: the loading screen stays until
     // they're in (each fetch retries), and offers to try again if they can't be had.

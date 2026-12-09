@@ -4,7 +4,8 @@
 //   (`woodrail.framesDrawn` went up), and its draw calls and triangles;
 // - input handlers, per event: the sum of every listener's time for one pointermove (or down, up, wheel, click, key);
 // - setInterval and setTimeout callbacks, summed by their delay (5000: the autosave; 1000: the HUD's once-a-second);
-// - long tasks (over 50 ms).
+// - long tasks (over 50 ms);
+// - DOM writes (`dom`: a MutationObserver's records).
 // It also stamps when the game was first ready to play (`__perf.readyAt`, ms since navigation).
 (() => {
   const P = (window.__perf = {
@@ -13,6 +14,7 @@
     events: [],
     timers: {},
     longtasks: [],
+    dom: 0,
     readyAt: null,
   });
   const now = () => performance.now();
@@ -104,6 +106,13 @@
       if (P.rec) for (const e of l.getEntries()) P.longtasks.push([e.startTime, e.duration]);
     }).observe({ type: "longtask", buffered: false });
   } catch {}
+
+  // DOM writes: a MutationObserver's records over the page (attributes, text, children), while recording.
+  addEventListener("DOMContentLoaded", () =>
+    new MutationObserver((ms) => {
+      if (P.rec) P.dom += ms.length;
+    }).observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true }),
+  );
 
   // Ready to play: the game's object, its mode, no title, and the loading cover gone.
   const ready = () => {

@@ -18,9 +18,24 @@ const waiting: (() => void)[] = [];
 /** The carver, if it's in (else null: `loadCarver`). */
 export const carverNow = (): Carver | null => carver;
 
-/** Load the carver (once). */
-export function loadCarver(): Promise<void> {
-  return (loading ??= import("./piece-carve").then((m) => setCarver(m)));
+/** Told when the carver's code couldn't be fetched (`onCarverFailed`). */
+let failed: ((e: unknown) => void) | null = null;
+
+/**
+ * Load the carver (once). If its code can't be fetched (offline, or a tab older than the build now served: its file
+ * is gone), `onCarverFailed` is told and the promise still resolves: what waits on it carries on with stand-ins, and
+ * the next ask tries again.
+ */
+export function loadCarver(load: () => Promise<Carver> = () => import("./piece-carve")): Promise<void> {
+  return (loading ??= load().then(setCarver, (e: unknown) => {
+    loading = null;
+    failed?.(e);
+  }));
+}
+
+/** Who's told when the carver's code couldn't be fetched (the page: a toast to reload). */
+export function onCarverFailed(f: (e: unknown) => void): void {
+  failed = f;
 }
 
 /** Carve with this from now on (the real one, as loaded; a test's quicker stand-in). */
