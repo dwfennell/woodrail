@@ -119,6 +119,7 @@
     "e2e:secrets": "node scripts/e2e/lib/run.mjs tools/e2e/secrets.mjs",
     "e2e:post": "node scripts/e2e/lib/run.mjs tools/e2e/post.mjs",
     "e2e:gl-lost": "node scripts/e2e/lib/run.mjs tools/e2e/gl-lost.mjs",
+    "e2e:shadow-pan": "node scripts/e2e/lib/run.mjs tools/e2e/shadow-pan.mjs",
     "e2e:gl-lost-desktop": "node scripts/e2e/lib/run.mjs tools/e2e/gl-lost-desktop.mjs",
     "e2e:leftovers": "node scripts/e2e/lib/run.mjs tools/e2e/leftovers.mjs",
     "e2e:feature-tips": "node scripts/e2e/lib/run.mjs tools/e2e/feature-tips.mjs",

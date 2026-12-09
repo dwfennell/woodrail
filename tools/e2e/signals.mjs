@@ -1188,14 +1188,15 @@ suite.add(
     });
     await touch("touchEnd", 0, 0, (t += 0.05));
     // (The toast is up for a few seconds (`toastMs`): found and read at once, before the slower checks; a slow
-    // machine's settle used to outlast it.)
+    // machine's settle used to outlast it. Looked for each frame: a numeric polling runs on a page timer, which slow
+    // frames starve, and found it late, its seconds nearly gone by the tap (CI: the tap turned nothing, 4 branches).)
     const toast = await p
       .waitForFunction(() => {
         const e = [...document.querySelectorAll(".toast")].find((x) => x.classList.contains("show") && x.textContent?.includes("One-way signal placed"));
         if (!e) return null;
         const r = e.getBoundingClientRect();
         return r.width > 0 ? [r.x + r.width / 2, r.y + r.height / 2] : null;
-      }, null, { timeout: 8000, polling: 50 })
+      }, null, { timeout: 8000, polling: "raf" })
       .then((h) => h.jsonValue())
       .catch(() => null);
     // (What showed instead, if it never came: another toast ahead of it in the queue, or none.)
@@ -1208,6 +1209,19 @@ suite.add(
     const j1 = await onJoint(at);
     // (A frame and a moment first, as a player's tap comes: tapped the instant the toast showed, the tap's click could
     // reach the click shield before its press did, and be taken for the signal drag's (a press on the map: dropped).)
+    // (What the tap's press met, seen by the page as it came: the toast still up, or what was there instead.)
+    await p.evaluate(() => {
+      window.__toastTap = null;
+      window.addEventListener(
+        "pointerdown",
+        (e) => {
+          const t = window.woodrail.hud.toastShowing;
+          const el = document.elementFromPoint(e.clientX, e.clientY);
+          window.__toastTap = { up: !!document.querySelector(".toast.show"), showing: t?.message ?? null, under: el ? `${el.tagName}.${String(el.className).split(" ").join(".")}` : null, t: Math.round(e.timeStamp) };
+        },
+        { capture: true, once: true },
+      );
+    });
     if (toast) {
       await frames();
       await p.waitForTimeout(500);
@@ -1223,7 +1237,7 @@ suite.add(
     check("one-way: let go: one signal on the joint, facing on, none the other way", j1.here !== -1 && j1.other === -1 && j1.count === 1, JSON.stringify(j1));
     const said = await p.evaluate(() => window.__said.splice(0));
     check("one-way: …its toast offers to turn it round", said.includes("One-way signal placed. Tap here to turn it round"), JSON.stringify(said));
-    check("one-way: a tap on the toast turns it round", !!toast && j2.here === -1 && j2.other === j1.here, JSON.stringify({ toast, seen, ...j2 }));
+    check("one-way: a tap on the toast turns it round", !!toast && j2.here === -1 && j2.other === j1.here, JSON.stringify({ toast, seen, ...j2, press: await p.evaluate(() => window.__toastTap) }));
     // (Undo only when the toast turned it: else Undo would take the signal itself away.)
     if (toast) await undo();
     const j3 = await onJoint(at);

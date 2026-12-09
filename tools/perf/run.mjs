@@ -15,6 +15,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { preview } from "vite";
 import { firstDownload } from "./first-download.mjs";
+import { ownJs } from "./own-js.mjs";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const args = process.argv.slice(2);
@@ -80,6 +81,7 @@ const server = await preview({
   logLevel: "warn",
 });
 const BASE = server.resolvedUrls.local[0];
+const ORIGIN = new URL(BASE).origin;
 const browser = await chromium.launch({
   executablePath: process.env.CHROMIUM_PATH ?? "/opt/pw-browsers/chromium",
   headless: false,
@@ -149,36 +151,41 @@ function topOf(profile, n = 30) {
   };
 }
 
-/** Measure a stretch: what the page's main thread, the frames and the input handlers cost in it. */
+/**
+ * Measure a stretch: what the page's main thread, the frames and the input handlers cost in it. Every stretch is
+ * CPU-profiled (a sample a millisecond; every 0.2 ms, and saved, with `--profile`), for the game's own JavaScript in it
+ * (`js`: tools/perf/own-js.mjs), whatever draws the frames.
+ */
 async function stretch(page, cdp, seconds, during, profileName) {
-  if (PROFILE && profileName) {
-    await cdp.send("Profiler.enable");
-    await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
-    await cdp.send("Profiler.start");
-  }
-  await page.evaluate(() =>
+  await cdp.send("Profiler.enable");
+  await cdp.send("Profiler.setSamplingInterval", { interval: PROFILE && profileName ? 200 : 1000 });
+  await cdp.send("Profiler.start");
+  const before = await page.evaluate(() => {
     Object.assign(window.__perf, {
       rec: true,
       raf: [],
       events: [],
       timers: {},
       longtasks: [],
-    }),
-  );
+      dom: 0,
+    });
+    return { why: { ...(window.woodrail.frameWhy ?? {}) }, f: window.woodrail.framesDrawn };
+  });
   const m0 = await metrics(cdp);
   const c0 = treeCpu();
-  const f0 = await page.evaluate(() => window.woodrail.framesDrawn);
+  const f0 = before.f;
   const t0 = Date.now();
   if (during) await during();
   const left = seconds * 1000 - (Date.now() - t0);
   if (left > 0) await sleep(left);
   const wall = (Date.now() - t0) / 1000;
   let profile = null;
+  const { profile: prof } = await cdp.send("Profiler.stop");
   if (PROFILE && profileName) {
-    const { profile: prof } = await cdp.send("Profiler.stop");
     writeFileSync(`${OUT}/${profileName}.cpuprofile`, JSON.stringify(prof));
     profile = topOf(prof);
   }
+  const own = ownJs(prof, ORIGIN);
   const c1 = treeCpu();
   const m1 = await metrics(cdp);
   const p = await page.evaluate(() => {
@@ -189,10 +196,15 @@ async function stretch(page, cdp, seconds, during, profileName) {
       events: P.events.map((e) => [e.type, e.ms]),
       timers: P.timers,
       longtasks: P.longtasks,
+      dom: P.dom,
       frames: window.woodrail.framesDrawn,
       simMs: window.woodrail.simMs,
+      why: { ...(window.woodrail.frameWhy ?? {}) },
     };
   });
+  const why = Object.fromEntries(Object.keys(p.why).map((k) => [k, p.why[k] - (before.why[k] ?? 0)]));
+  const ticks = why.ticks ?? 0;
+  const framesDrawn = p.frames - f0;
   const drawnCb = p.raf.filter((x) => x[2] > 0).map((x) => x[1]);
   const drawnAt = p.raf.filter((x) => x[2] > 0).map((x) => x[0]);
   const gaps = drawnAt.slice(1).map((t, i) => t - drawnAt[i]);
@@ -202,10 +214,27 @@ async function stretch(page, cdp, seconds, during, profileName) {
   const timers = Object.fromEntries(Object.entries(p.timers).map(([k, t]) => [k, { perSecond: r2(t.ms / wall), avg: r2(t.ms / t.n), max: r1(t.max) }]));
   return {
     seconds: r1(wall),
-    framesDrawn: p.frames - f0,
-    fps: r1((p.frames - f0) / wall),
-    // Main-thread time, as a share of wall time (throttled: a phone's slower CPU).
+    framesDrawn,
+    fps: r1(framesDrawn / wall),
+    // Why they were drawn (Game.frameWhy), and the game's ticks (its loop's frames, drawn or not).
+    why,
+    // Main-thread time, as a share of wall time (throttled: a phone's slower CPU). Where WebGL is SwiftShader (software)
+    // this is mostly the browser's own work for it (`jsSplit.program`), not the game's: read `js` there.
     mainThreadPct: r1(((m1.TaskDuration - m0.TaskDuration) / wall) * 100),
+    // The game's own JavaScript (its code and the native calls it makes: three's render calls included), as a share
+    // of wall time (throttled), from the CPU profile; GC apart. The same measure whatever draws.
+    jsPct: r1((own.own / 1000 / wall) * 100),
+    gcPct: r1((own.gc / 1000 / wall) * 100),
+    jsSplit: { ownMs: r1(own.own), gcMs: r1(own.gc), programMs: r1(own.program), otherMs: r1(own.other) },
+    // The game's JS a tick of its loop, and a frame drawn (all of the stretch's JS over its frames: an upper bound).
+    jsMsPerTick: ticks > 0 ? r2(own.own / ticks) : null,
+    jsMsPerFrame: framesDrawn > 0 ? r2(own.own / framesDrawn) : null,
+    // Of the frames drawn, the share that drew the shadow pass (a camera move alone shouldn't: AGENTS.md, Shadows).
+    shadowPct: framesDrawn > 0 && why.shadows !== undefined ? Math.round((100 * why.shadows) / framesDrawn) : null,
+    // ...and that drew it for every caster (not only the trains': the shadow split's "movers" pass), the costly kind.
+    shadowAllPct: framesDrawn > 0 && why.shadows !== undefined ? Math.round((100 * (why.shadows - why.shadowsMovers)) / framesDrawn) : null,
+    // DOM writes (a MutationObserver's records over the page) a second.
+    domPerS: r1(p.dom / wall),
     scriptPct: r1(((m1.ScriptDuration - m0.ScriptDuration) / wall) * 100),
     layoutStylePct: r1(((m1.LayoutDuration - m0.LayoutDuration + (m1.RecalcStyleDuration - m0.RecalcStyleDuration)) / wall) * 100),
     // The whole browser (GPU process: SwiftShader's drawing too), % of one core.
@@ -407,6 +436,19 @@ async function frameInfo(page) {
   });
 }
 
+/**
+ * What draws the page's WebGL: the renderer string, and whether it's software (SwiftShader, llvmpipe: the GPU's work
+ * done on the CPU, so main-thread and browser CPU times are mostly its, not the game's: perf:check reads `js` there).
+ */
+async function glRenderer(page) {
+  return page.evaluate(() => {
+    const gl = window.woodrail.renderer.getContext();
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    const renderer = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    return { renderer, software: /swiftshader|llvmpipe|softpipe|software/i.test(renderer) };
+  });
+}
+
 async function heap(cdp, gc = true) {
   if (gc) await cdp.send("HeapProfiler.collectGarbage");
   const h = await cdp.send("Runtime.getHeapUsage");
@@ -545,6 +587,8 @@ async function runMap(id) {
     }
   }
   result.load = { cold, warm };
+  result.gl = await glRenderer(page);
+  run.gl ??= result.gl;
   phase("load");
   await page.keyboard.press("Escape");
   await settle(page, 20000);
@@ -717,11 +761,11 @@ async function runMap(id) {
         r.frame = { drawCalls: f.drawCalls, triangles: f.triangles, programs: f.programs, geometries: f.geometries };
         const run = await stretch(page, cdp, SPOT_S, null, PROFILE ? `${id}-${spot.id}-run` : null);
         phase("spots: running");
-        r.running = { framesDrawn: run.framesDrawn, fps: run.fps, mainThreadPct: run.mainThreadPct, frameMs: run.frameMs, rafMsPerSecond: run.rafMsPerSecond };
+        r.running = { framesDrawn: run.framesDrawn, fps: run.fps, why: run.why, mainThreadPct: run.mainThreadPct, jsPct: run.jsPct, jsMsPerFrame: run.jsMsPerFrame, frameMs: run.frameMs, rafMsPerSecond: run.rafMsPerSecond };
         await page.evaluate(() => (window.woodrail.paused = true));
         await settle(page, 5000);
         const pz = await stretch(page, cdp, Math.min(SPOT_S, 4), null, null);
-        r.paused = { framesDrawn: pz.framesDrawn, mainThreadPct: pz.mainThreadPct, rafMsPerSecond: pz.rafMsPerSecond };
+        r.paused = { framesDrawn: pz.framesDrawn, why: pz.why, mainThreadPct: pz.mainThreadPct, jsPct: pz.jsPct, rafMsPerSecond: pz.rafMsPerSecond };
         phase("spots: paused");
         r.changes = await spotChanges(page, spot);
         phase("spots: changes");
@@ -739,7 +783,7 @@ async function runMap(id) {
     await settleView(page, 8000);
     const aw = await stretch(page, cdp, SPOT_S, null, null);
     phase("away");
-    result.spots.away = { running: { framesDrawn: aw.framesDrawn, mainThreadPct: aw.mainThreadPct, rafMsPerSecond: aw.rafMsPerSecond } };
+    result.spots.away = { running: { framesDrawn: aw.framesDrawn, why: aw.why, mainThreadPct: aw.mainThreadPct, jsPct: aw.jsPct, rafMsPerSecond: aw.rafMsPerSecond } };
     // Every train stopped (levers to 0, as a player stops them; the game running): what's left moving is ambient
     // motion (a pumpjack, a saw, road vehicles), which asks for frames only where it's seen. Each spot again, and away.
     await page.evaluate(() => {
@@ -754,7 +798,7 @@ async function runMap(id) {
         await settleView(page, 6000);
         const st = await stretch(page, cdp, SPOT_S, null, null);
         phase("spots: still");
-        result.spots[spot.id].still = { framesDrawn: st.framesDrawn, mainThreadPct: st.mainThreadPct, frameMs: st.frameMs, rafMsPerSecond: st.rafMsPerSecond };
+        result.spots[spot.id].still = { framesDrawn: st.framesDrawn, why: st.why, mainThreadPct: st.mainThreadPct, jsPct: st.jsPct, frameMs: st.frameMs, rafMsPerSecond: st.rafMsPerSecond };
       } catch (e) {
         result.spots[spot.id].still = { failed: String(e).slice(0, 200) };
       }
@@ -765,7 +809,7 @@ async function runMap(id) {
       await settleView(page, 6000);
       const st = await stretch(page, cdp, SPOT_S, null, null);
       phase("away still");
-      result.spots.awayStill = { framesDrawn: st.framesDrawn, mainThreadPct: st.mainThreadPct, rafMsPerSecond: st.rafMsPerSecond };
+      result.spots.awayStill = { framesDrawn: st.framesDrawn, why: st.why, mainThreadPct: st.mainThreadPct, jsPct: st.jsPct, rafMsPerSecond: st.rafMsPerSecond };
     }
     // A breakdown crane at work (crane spot): sent to lift the train nearest it off the line, watched once it's there,
     // then paused, then with the camera away (it works on unseen: no frames). Last, as it takes a train off the map.
@@ -797,15 +841,15 @@ async function runMap(id) {
         const at = await page.evaluate((c) => { const o = window.woodrail.trainView.carObject(c); return o && { x: o.position.x, z: o.position.z }; }, crane.crane);
         if (at) await lookAt(page, at.x, at.z, crane.dist ?? 800);
         const work = await stretch(page, cdp, SPOT_S, null, PROFILE ? `${id}-crane-work` : null);
-        r.working = { framesDrawn: work.framesDrawn, mainThreadPct: work.mainThreadPct, frameMs: work.frameMs, phase: await page.evaluate((c) => window.woodrail.economy.breakdown.jobOf(c)?.phase ?? null, crane.crane) };
+        r.working = { framesDrawn: work.framesDrawn, why: work.why, mainThreadPct: work.mainThreadPct, jsPct: work.jsPct, frameMs: work.frameMs, phase: await page.evaluate((c) => window.woodrail.economy.breakdown.jobOf(c)?.phase ?? null, crane.crane) };
         await page.evaluate(() => (window.woodrail.paused = true));
         const pz = await stretch(page, cdp, Math.min(SPOT_S, 4), null, null);
-        r.paused = { framesDrawn: pz.framesDrawn, mainThreadPct: pz.mainThreadPct, busy: await page.evaluate(() => window.woodrail.economy.breakdown.busy) };
+        r.paused = { framesDrawn: pz.framesDrawn, why: pz.why, mainThreadPct: pz.mainThreadPct, jsPct: pz.jsPct, busy: await page.evaluate(() => window.woodrail.economy.breakdown.busy) };
         await page.evaluate(() => (window.woodrail.paused = false));
         await lookAt(page, (at?.x ?? 0) + 30000, (at?.z ?? 0) + 30000, 900);
         await settleView(page, 4000);
         const aw = await stretch(page, cdp, Math.min(SPOT_S, 4), null, null);
-        r.away = { framesDrawn: aw.framesDrawn, mainThreadPct: aw.mainThreadPct, busy: await page.evaluate(() => window.woodrail.economy.breakdown.busy) };
+        r.away = { framesDrawn: aw.framesDrawn, why: aw.why, mainThreadPct: aw.mainThreadPct, jsPct: aw.jsPct, busy: await page.evaluate(() => window.woodrail.economy.breakdown.busy) };
       } catch (e) {
         r.failed = String(e).slice(0, 300);
         await page.evaluate(() => (window.woodrail.paused = false)).catch(() => {});
@@ -939,13 +983,18 @@ function table(run) {
     ["load: reload, ready (ms)", "load.warm.readyMs"],
     ["idle: frames drawn", "idle.framesDrawn"],
     ["idle: main thread %", "idle.mainThreadPct"],
+    ["idle: the game's JS % / GC %", (m) => fmt2(get(m, "idle.jsPct"), get(m, "idle.gcPct"))],
+    ["idle: ticks / frames (why)", (m) => (m.idle?.why ? `${m.idle.why.ticks} / ${m.idle.framesDrawn} (${whyOf(m.idle.why)})` : "–")],
+    ["idle: DOM writes a second", "idle.domPerS"],
     ["idle: browser CPU % of a core", "idle.browserCpuPct"],
     ["idle: frame ms p50 / p95", (m) => fmt2(get(m, "idle.frameMs.p50"), get(m, "idle.frameMs.p95"))],
     ["idle: sim ms (last frame)", "idle.simMs"],
     ["3×: main thread %", "fast.mainThreadPct"],
+    ["3×: the game's JS % / GC %", (m) => fmt2(get(m, "fast.jsPct"), get(m, "fast.gcPct"))],
     ["3×: frame ms p50 / p95", (m) => fmt2(get(m, "fast.frameMs.p50"), get(m, "fast.frameMs.p95"))],
     ["3×: sim ms (last frame)", "fast.simMs"],
-    ["paused: frames / main thread %", (m) => (m.paused ? `${m.paused.framesDrawn} / ${m.paused.mainThreadPct}` : "–")],
+    ["paused: frames / main thread % / the game's JS %", (m) => (m.paused ? `${m.paused.framesDrawn} / ${m.paused.mainThreadPct} / ${m.paused.jsPct}` : "–")],
+    ["pan: the game's JS ms a frame drawn", "pan.jsMsPerFrame"],
     ["pan: fps", "pan.fps"],
     ["pan: frame ms p50 / p95", (m) => fmt2(get(m, "pan.frameMs.p50"), get(m, "pan.frameMs.p95"))],
     ["pan: frame gap ms p50 / p95", (m) => fmt2(get(m, "pan.frameGapMs.p50"), get(m, "pan.frameGapMs.p95"))],
@@ -967,10 +1016,14 @@ function table(run) {
     ["soak: heap growth (MB)", "soak.heapGrowthMB"],
     ["page errors", (m) => (m.errors ? m.errors.length : "–")],
   ];
+  function whyOf(w) {
+    const parts = ["invalidate", "redraw", "active", "ambient", "tail"].filter((k) => w[k] > 0).map((k) => `${k} ${w[k]}`);
+    return `${parts.join(", ") || "none"}; shadows ${w.shadows ?? 0}`;
+  }
   function fmt2(a, b) {
     return a === undefined || a === null ? "–" : `${a} / ${b}`;
   }
-  const head = `Perf run ${run.when} (${run.commit ?? "?"}), throttle ${run.settings.throttle}×, DPR ${run.settings.dpr}, 390×844; bundle JS ${run.bundle.jsKB} KB (entry ${run.bundle.entryJsKB} KB, first download ${run.bundle.firstJsKB} KB)\n\n`;
+  const head = `Perf run ${run.when} (${run.commit ?? "?"}), WebGL ${run.gl?.renderer ?? "?"}${run.gl?.software ? " (software)" : ""}, throttle ${run.settings.throttle}×, DPR ${run.settings.dpr}, 390×844; bundle JS ${run.bundle.jsKB} KB (entry ${run.bundle.entryJsKB} KB, first download ${run.bundle.firstJsKB} KB)\n\n`;
   let s = head + `| | ${ids.map((i) => run.maps[i].label ?? i).join(" | ")} |\n|---|${ids.map(() => "---").join("|")}|\n`;
   for (const [name, path] of rows) {
     const cells = ids.map((i) => {

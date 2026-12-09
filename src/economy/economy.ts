@@ -84,6 +84,11 @@ interface Service {
   onPoints?: boolean;
   /** Cars already served (or sent on) during this visit. */
   readonly done: Set<number>;
+  /**
+   * Goods (a bit each, `CARGO[kind].index`) it has left at the depot this visit: it takes none of them back on the same
+   * visit, though the stops ahead found room meanwhile (a warehouse's buffer, `buffersAt` then `picksAt`).
+   */
+  dropped?: number;
   /** Has it halted at the depot this visit (a "halted" station event said so, and a "left" one is owed)? */
   halted?: boolean;
   /**
@@ -629,23 +634,6 @@ const NO_RIDERS: Riders = { count: 0, from: -1 };
 const NO_PLACES: readonly number[] = [];
 
 /**
- * The player is shown a signal red while the train standing at it is held there by the router or by sections
- * (`Sim.shownRed`; display only, the sim's aspect as it was): on (SHOWN_RED=0: off). Else, the dispatcher off, it
- * showed clear (its block free) with the train standing at it: greenHeld (18 breaks on eight reference maps).
- */
-export const SHOWN_RED = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).SHOWN_RED !== "0";
-/**
- * A signal shows red while the train standing at it is held there by the router or by sections, the dispatcher off
- * (`heldGateAt`): off (HELD_RED=1: on). Else it showed clear (its block free) with the train standing at it: greenHeld
- * (18 breaks on eight reference maps; 3 with it on). Off: the red is the sim's too, not only what the player sees, and
- * it holds trains: 3 seeds' means with it on, own-12 57 -> 10 stops, own-03 69 -> 25, complex-3 552 -> 516, rowan-1
- * 455 -> 420, rowan-2 547 -> 501. Wanted: the aspect shown, not the one the sim drives by.
- */
-export const HELD_RED = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HELD_RED === "1";
-/** How near (mm, nose to the joint, past the front axle's inset) a held train stands to a signal to be at it. */
-const HELD_RED_NEAR = 80;
-
-/**
  * A routed train pulls up at a stop its line ends at on through track even with nothing to do there, and turns
  * (`endsHere`): on (LINE_END_STOP=0: off). Else, run through, it went on round the loops beyond (the user's two-train
  * map: Conker's line, 5 stops in 10 minutes for 30 with the dispatcher on).
@@ -888,32 +876,8 @@ export class Economy {
     // (Path signals read the router's locks: signals spec §3.1.)
     const router = this.router;
     sim.pathLocks = { locks: (t, points, choice) => router.pathLocks(t, points, choice), way: (t, id, entry) => router.pathWay(t, id, entry), version: () => router.locksVersion };
-    // (And sections' waiting points: a mark shows clear for a line's train only once its move past it is granted.)
-    const sections = this.sections;
-    sim.signalGate = {
-      at: (ref) => {
-        // (The train held standing at it first: a path signal is red only for the train named, and sections' gate can
-        // name one further back in the slot while the one at the signal is held for another (own-12, 162 s).)
-        const h = HELD_RED ? this.heldGateAt(ref) : -1;
-        return h !== -1 ? h : sections.gateAt(ref);
-      },
-      // (Worked out first: the sim reads the gate only once its version changes.)
-      version: () => {
-        if (HELD_RED && this.heldGateTick !== this.sim.ticks) this.refreshHeldGate();
-        return sections.gateVersion() * 65536 + (HELD_RED ? this.heldGateVer : 0);
-      },
-      callOn: (ref, trainId) => sections.callOnAt(ref, trainId),
-    };
-    // (Shown red, display only: the train held standing at a signal: `SHOWN_RED`.)
-    sim.shownRed = SHOWN_RED
-      ? {
-          at: (ref) => this.heldGateAt(ref),
-          version: () => {
-            if (this.heldGateTick !== this.sim.ticks) this.refreshHeldGate();
-            return this.heldGateVer;
-          },
-        }
-      : null;
+    // (And sections' leave: a signal shows clear for a line's train only once its move past it is granted (§R 4.4).)
+    sim.signalOwner = this.sections.signalOwner();
     this.stalls = new Stalls(sim, this.sections, {
       lineOf: (engine) => this.lineIdOf.get(engine) ?? -1,
       routeWait: (engine) => this.dispatcher?.waitingOn(engine) ?? this.router.waitingOn(engine),
@@ -1522,6 +1486,11 @@ export class Economy {
     }
     const net = this.networkOf(found.train.bogies[0].pieceId);
     return this.allDepots().some((d) => (d.role === "town" || (schools && d.role === "school" && !d.takesAll)) && d.auto && this.networkOf(d.pieceId) === net && (!this.accepts || this.accepts(d, kind)));
+  }
+
+  /** Are these two pieces on one network of track joined to one another? */
+  onSameTrack(a: number, b: number): boolean {
+    return this.networkOf(a) === this.networkOf(b);
   }
 
   /**
@@ -2731,6 +2700,12 @@ export class Economy {
    */
   private picksUpAt(d: DepotState, route: Route | null, kind: CargoKind, train: Train | null = null): boolean {
     if (!route) return !RECIPES[d.role].routedOnly;
+    // (Left here this visit: not taken back on it (the bakery ahead found room for flour while it stood at the
+    // warehouse that kept its extra: the user's 2026-11-27 map).)
+    if (train) {
+      const sv = this.services.get(train.id);
+      if (sv && sv.depotId === d.id && ((sv.dropped ?? 0) >> CARGO[kind].index) & 1) return false;
+    }
     // (Asked once a car, the same for every car of the train: kept for the `depotCap` call, `ECONOMY_MEMO`.)
     if (!ECONOMY_MEMO.on || !train || train !== this.serviceScope) return this.picksAt(route, d, kind, train);
     if (route !== this.picksRoute) {
@@ -3554,8 +3529,8 @@ export class Economy {
         swapping: (engine) => this.sections.swapping(engine),
           couldSwap: (engine) => this.sections.couldSwap(engine),
           couldStepAside: (engine) => this.sections.couldStepAside(engine),
-          sectionsGate: (ref) => this.sections.gateAt(ref),
-          sectionsGateVersion: () => this.sections.gateVersion(),
+          sectionsMayPass: (ref, id) => this.sections.mayPass(ref, id),
+          sectionsPassVersion: () => this.sections.passVersion(),
           asideNow: (engine) => this.sections.asideNow(engine),
           swapFailed: (engine) => this.sections.swapFailed(engine),
         pointsWaitBy: (engine) => {
@@ -3567,73 +3542,16 @@ export class Economy {
       // (A move past a plain signal still needs its whole block free: without it, trains ran deep into single track and
       // met head on further than a decision looks (eight maps: 22-30 jams against main's 6-7).)
       BLOCK_RULE.on = true;
-      this.gateBefore = sim.signalGate;
-      sim.signalGate = { at: (ref) => d.gateAt(ref), version: () => d.gateVersion() };
-      // (The signals are its holds (routing redesign §3.6).)
-      // (What its signals show (routing redesign §3.6). Who goes on past them is still the gate's and the blocks': the
-      // owner deciding that too (`clearFor`) ran trains deep into single track, 22-30 jams against 0-3 on three maps.)
-      // (§13.5 step 2: the path signals too, for the trains it holds: green iff its hold runs past.)
-      sim.signalOwner = { clearFor: (ref, id) => (OWNER.on ? d.clearFor(ref, id) : null), aspect: (ref) => d.aspect(ref), version: () => d.ownerVersion() };
+      // (The signals are its holds (routing redesign §3.6, §4.4): its leave past them, and what they show at rest. Who
+      // goes on past is its holds' and the blocks': the owner deciding that alone (`OWNER` off) ran trains deep into
+      // single track, 22-30 jams against 0-3 on three maps.)
+      sim.signalOwner = d.signalOwner(OWNER.on);
     } else {
       this.dispatcher?.dispose();
       this.dispatcher = null;
       BLOCK_RULE.on = false;
-      sim.signalGate = this.gateBefore;
-      sim.signalOwner = null;
+      sim.signalOwner = this.sections.signalOwner();
     }
-  }
-  private gateBefore: Sim["signalGate"] = null;
-
-  /** Signals (`Signal.at`) a train stands at held by the router or sections (`HELD_RED`): the train's id. */
-  private heldGate = new Map<number, number>();
-  private heldGateNext = new Map<number, number>();
-  private heldGateTick = -1;
-  private heldGateVer = 0;
-  /**
-   * The train standing at the signal at `ref` (its nose at the mark's stop point, facing it), held there by the router
-   * (short of points set or locked for another train) or by sections (a line's wait), or −1. With the dispatcher off the
-   * sim showed such a signal clear, its block free, while the train stood at it: greenHeld (eight reference maps).
-   * Worked out once a tick, from the waits; a map lookup a signal after.
-   */
-  private heldGateAt(ref: number): number {
-    if (this.heldGateTick !== this.sim.ticks) this.refreshHeldGate();
-    return this.heldGate.get(ref) ?? -1;
-  }
-  private refreshHeldGate(): void {
-    this.heldGateTick = this.sim.ticks;
-    const now = this.heldGateNext;
-    now.clear();
-    // (With the dispatcher on, its own aspects say it: `Sim.signalOwner`.)
-    if (this.layout.signalCount > 0 && !this.dispatcher && (this.routes.size > 0 || this.sections.enabled))
-      for (const t of this.sim.trains()) {
-        if (t.speed !== 0 || t.derailed || t.bogies.length === 0) continue;
-        const net = this.drive(t);
-        if (net === 0) continue;
-        let held = false;
-        for (const c of t.cars) if (c.kind === "engine" && (this.router.waitOf(c.id) || this.sections.waitOf(c.id))) held = true;
-        if (!held) continue;
-        const forward = net > 0;
-        const b = forward ? t.bogies[0] : t.bogies[t.bogies.length - 1];
-        const p = this.layout.getPiece(b.pieceId);
-        if (!p) continue;
-        const def = getPieceDef(p.type, p.flipped);
-        const exit = pathExitConnector(def, b.pathIndex, forward ? b.reversed : !b.reversed);
-        if (exit === -1) continue;
-        const ref = connectorRef(b.pieceId, exit);
-        const mark = this.layout.signalAt(ref);
-        if (!mark || mark.held || mark.forced) continue;
-        const len = pathLength(def.paths[b.pathIndex].geom);
-        const toJoint = forward ? len - b.s : b.s;
-        const inset = CAR_SPECS[(forward ? t.cars[0] : t.cars[t.cars.length - 1]).kind].bogieInset;
-        if (toJoint > HELD_RED_NEAR + inset) continue;
-        now.set(mark.at, t.id);
-      }
-    let same = now.size === this.heldGate.size;
-    if (same) for (const [k, v] of now) if (this.heldGate.get(k) !== v) same = false;
-    if (same) return;
-    this.heldGateNext = this.heldGate;
-    this.heldGate = now;
-    this.heldGateVer++;
   }
 
   /**
@@ -4037,6 +3955,7 @@ export class Economy {
     s.run = -1;
     s.riderTicks = 0;
     s.extra = -1;
+    s.dropped = 0;
     s.done.clear();
   }
 
@@ -4080,7 +3999,8 @@ export class Economy {
       if (s.waitUp && !s.served && s.still <= STUCK_TICKS) continue;
       // People get off every coach, then on, by themselves (no crane), all at once.
       const riders = this.ridersStep(s, train, d);
-      if (s.carId !== -1 && (s.done.has(s.carId) || !this.sim.findCar(s.carId))) {
+      // (A wagon taken off this train, uncoupled into one of its own too, is let go: crash report 2026-12-08.)
+      if (s.carId !== -1 && (s.done.has(s.carId) || !train.cars.some((c) => c.id === s.carId))) {
         s.carId = -1;
         s.ticks = 0;
       }
@@ -4155,6 +4075,7 @@ export class Economy {
           this.events.push({ kind: "unloaded", depotId: d.id, cargo: kind });
           const lineId = this.lineOfTrain(train);
           if (lineId !== -1) this.lineLoads.add(lineId, this.ticksRun);
+          s.dropped = (s.dropped ?? 0) | (1 << CARGO[kind].index);
           this.unloadOne(d, s.carId);
           this.history.dropped(trainKey(train), s.carId, d.id, kind, this.cargoOf(s.carId).count === 0, d.role === "town" ? d.townId : -1);
         } else if (this.loadKind(d, s.carId) !== null) {

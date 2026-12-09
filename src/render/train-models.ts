@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, Color, CylinderGeometry, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, type BufferGeometry, type InterleavedBufferAttribute, type Material, type Object3D } from "three";
+import { Box3, BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, type BufferGeometry, type InterleavedBufferAttribute, type Material, type Object3D } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CarKind, CarLook } from "../sim";
 import { TRACK_THICKNESS } from "../track";
@@ -18,6 +18,7 @@ import { compact, weld } from "./compact";
 import { floatVertices } from "./compact-vertices";
 import { nonIndexed } from "./non-indexed";
 import { gpuOnlyGeometry } from "./gpu-only";
+import { farIndexLater } from "./far-detail";
 import { SHADOW_PROXY_LAYER } from "./dressing/blocks";
 import { Batcher } from "./dressing/batcher";
 import type { Materials } from "./materials";
@@ -252,6 +253,26 @@ function plainFloats(g: BufferGeometry): BufferGeometry {
   return floatVertices(out);
 }
 
+/**
+ * How far a car's shadow stand-in may stray from the car (mm) once simplified (`simplerCaster`): a shadow map's texel is
+ * 0.6 mm at the closest view, 1.5 mm at a normal one, and its edges are blurred over 2.5 texels.
+ */
+const CASTER_ERROR = 0.25;
+
+/**
+ * A car's shadow stand-in in fewer triangles: the same outline within `CASTER_ERROR` (its rivets, the insides of its
+ * wheels and lamps, the steps of its curves gone), made by the far worker and swapped in when it's done (an index of
+ * its own over the same vertices; till then, the whole car). It's drawn in every shadow pass a train moves in sight.
+ */
+function simplerCaster(shadow: BufferGeometry): void {
+  let freed = false;
+  shadow.addEventListener("dispose", () => (freed = true));
+  void farIndexLater(shadow, CASTER_ERROR).then((index) => {
+    if (!index || freed) return;
+    shadow.setIndex(new BufferAttribute(shadow.getAttribute("position").count <= 65535 ? Uint16Array.from(index) : index, 1));
+  });
+}
+
 function mergeBlenderCar(root: Group, mats: Materials, key: string): void {
   root.updateMatrixWorld(true);
   const toLocal = root.matrixWorld.clone().invert();
@@ -292,7 +313,10 @@ function mergeBlenderCar(root: Group, mats: Materials, key: string): void {
     // (Only drawn, shared by the copies and freed with the last: their arrays go once they're uploaded. The paint is
     // tapped on, so its positions stay; the selection's rims are drawn from the parts it was made of.)
     if (paint) gpuOnlyGeometry(paint, { pickable: true });
-    if (shadow) gpuOnlyGeometry(shadow);
+    if (shadow) {
+      simplerCaster(shadow);
+      gpuOnlyGeometry(shadow);
+    }
     byKey.set(key, (entry = { paint, shadow, copies: 0 }));
   }
   const of = entry;

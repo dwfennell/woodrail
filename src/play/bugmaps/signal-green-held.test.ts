@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { World } from "../../game/world";
-import { loopSignalHold } from "../../economy/loop-signal";
-import { ADV_OK, advanceCursor, createAdvance, SIM_HZ } from "../../sim";
+import { ADV_OK, advanceCursor, createAdvance, markKey, SIM_HZ } from "../../sim";
 import { connectorRef } from "../../track";
 import { describeBreak, loadBugMap, replayBugMap } from "../bugmap";
 import MAP from "./signal-green-held.txt?raw";
@@ -32,7 +31,11 @@ function countTurns(world: World): () => number {
  *
  * Sections stand a held train with its nose exactly at the signal's stop point; its last braking step, or the first tick
  * after a load, can leave it a hair past. The sim read that as passing the signal: it showed the path signal clear for
- * it, while sections held it. Now a standing train that little past a stop point is at it (`STAND_SLOP`): red.
+ * it, while sections held it. Now a standing train is at a signal till its front axle crosses the joint (routing
+ * redesign §6 F2), and the signal is red for it while sections give it no leave past (§4.4).
+ *
+ * And since a signal a train can't wait at clear of points is passed (§4.4: the one inside the loop road is too close to
+ * the loop's points for Teasel), no train stands at it with its tail over the points.
  */
 describe("issue #31: the user's map, a signal inside the passing loop", () => {
   it("the ring doesn't form: every routed train comes to its stops, none turning round", async () => {
@@ -43,7 +46,8 @@ describe("issue #31: the user's map, a signal inside the passing loop", () => {
     world.sim.tick();
     world.economy.tick();
     const inLoop = world.layout.signalAt(connectorRef(19, 0))!;
-    expect(loopSignalHold(world.layout, world.sim, inLoop.id)).toBeNull();
+    const standsAt = () => [...world.sim.trains()].filter((t) => t.speed < 1 && world.sim.redSignalKeyAhead(t.id) === markKey(inLoop.id)).length;
+    expect(standsAt()).toBe(0);
     const r = replayBugMap(world, { seconds: 300, stopAtFirst: false });
     for (const engine of world.economy.lineIdOf.keys()) expect(r.arrivals.get(engine) ?? 0, `engine ${engine}`).toBeGreaterThanOrEqual(4);
     for (const [engine, s] of r.longestStand) expect(s, `engine ${engine}`).toBeLessThan(120);

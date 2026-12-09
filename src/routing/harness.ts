@@ -331,8 +331,8 @@ export class HarnessRun implements InvariantWorld {
           swapping: (engine) => this.sections.swapping(engine),
           couldSwap: (engine) => this.sections.couldSwap(engine),
           couldStepAside: (engine) => this.sections.couldStepAside(engine),
-          sectionsGate: (ref) => this.sections.gateAt(ref),
-          sectionsGateVersion: () => this.sections.gateVersion(),
+          sectionsMayPass: (ref, id) => this.sections.mayPass(ref, id),
+          sectionsPassVersion: () => this.sections.passVersion(),
           asideNow: (engine) => this.sections.asideNow(engine),
           swapFailed: (engine) => this.sections.swapFailed(engine),
         })
@@ -364,10 +364,9 @@ export class HarnessRun implements InvariantWorld {
     // (Path signals read the router's locks, as the economy wires them.)
     const router = this.router;
     sim.pathLocks = { locks: (t, points, choice) => router.pathLocks(t, points, choice), way: (t, id, entry) => router.pathWay(t, id, entry), version: () => router.locksVersion };
-    // (And sections' waiting points: a mark shows clear for a line's train only once its move past it is granted.)
-    const sections = this.sections;
-    sim.signalGate = d ? { at: (ref) => d.gateAt(ref), version: () => d.gateVersion() } : { at: (ref) => sections.gateAt(ref), version: () => sections.gateVersion(), callOn: (ref, trainId) => sections.callOnAt(ref, trainId) };
-    sim.signalOwner = d ? { clearFor: (ref, id) => (OWNER.on ? d.clearFor(ref, id) : null), aspect: (ref) => d.aspect(ref), version: () => d.ownerVersion() } : null;
+    // (And the leave past signals (§R 4.4): sections' (a line's train only once its move past is granted), or the
+    // dispatcher's holds.)
+    sim.signalOwner = d ? d.signalOwner(OWNER.on) : this.sections.signalOwner();
     this.stalls = new Stalls(sim, this.sections, {
       lineOf: (engine) => (this.routes.has(engine) ? (this.lineOf.get(engine) ?? -1) : -1),
       routeWait: (engine) => d?.waitingOn(engine) ?? this.router.waitingOn(engine),

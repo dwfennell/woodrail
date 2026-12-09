@@ -133,6 +133,13 @@ describe("industries near their resource", () => {
     syncIndustries(w, true);
     const d = w.economy.depotAtPiece(id)!;
     expect([d.role, d.townId, depotName(w, d)]).toEqual(["school", town.id, `${town.name} school`]);
+    // Set to Research first: trains leave it what its research lacks even with its town before it on the line (the
+    // snapshots of 2026-12: on sharing, a school past its town got 1 plank in 15 minutes and the player gave up).
+    expect(d.takesAll).toBe(true);
+    // One the player sets back to sharing stays so (syncing again doesn't turn it back on).
+    w.economy.setTakesAll(d.id, false);
+    syncIndustries(w, true);
+    expect(w.economy.depotAtPiece(id)!.takesAll).toBe(false);
     // A second at the same town is refused; the one being moved doesn't count against itself.
     const has = (t: number) => schoolOf(w, t);
     expect(siteWhy(land, "depot-school", beside, has)).toBe(`${town.name} has a school`);

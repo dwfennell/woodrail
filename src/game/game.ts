@@ -61,7 +61,7 @@ import { detectQuality, type QualitySettings } from "../render/quality";
 import { createStage, type Stage } from "../render/stage";
 import { skyIntruders, type SkyIntruder } from "../render/sky-check";
 import { MetroLineView } from "../render/metro-line-view";
-import { shadowRadiusForView, shouldRefit } from "../render/shadow-fit";
+import { shadowRadiusForView } from "../render/shadow-fit";
 import { arrowScaleFor, onPiecesBuilt, piecesWanted, TrackView } from "../render/track-view";
 import { TrainView } from "../render/train-view";
 import type { Economy } from "../economy";
@@ -197,6 +197,11 @@ function isTyping(target: EventTarget | null): boolean {
 
 /** Cheap pieces of making the land around (a plot's land, its scenery) share a slice up to this long (ms). */
 const AROUND_SLICE_MS = 8;
+/**
+ * A plot chosen in Add land, not all drawn yet: its pieces (its land, scenery, felt, the draw, its ruins) run on in one
+ * frame up to this long (ms), dear or not, rather than a dear one a frame.
+ */
+const AROUND_CHOSEN_MS = 500;
 /** Plots of the land around are drawn at most this many at a time (batches grow to it: see `prepareAround`). */
 const AROUND_BATCH = 8;
 
@@ -953,13 +958,21 @@ export class Game {
       view().prepareAround({ ...next, land: landForSale(land, next.px, next.pz) });
       return "cheap";
     };
+    // A slice each frame (`frame`), not on a timer: a timer starves on a slow machine, where each frame is long and
+    // the browser, a frame always wanted (`setAnimationLoop`), runs the next frame first (on CI a chosen plot, drawn in
+    // 3 s here, took 10 to 26 s, a slice every few seconds).
     const step = () => {
-      if (token !== this.aroundToken) return;
-      if (land !== this.landscape) return void (this.aroundPreparing = false);
+      if (token !== this.aroundToken) return void (this.aroundSlice = null);
+      if (land !== this.landscape) {
+        this.aroundSlice = null;
+        this.aroundPreparing = false;
+        return;
+      }
       const t0 = performance.now();
       for (;;) {
         const r = work();
         if (r === "done") {
+          this.aroundSlice = null;
           this.aroundPreparing = false;
           // (The summit's site, on the land around now made: the camera may look that far.)
           this.fitBounds();
@@ -967,12 +980,17 @@ export class Game {
           this.invalidate();
           return;
         }
-        if (r === "dear" || performance.now() - t0 >= AROUND_SLICE_MS) break;
+        // A plot chosen in Add land and not all drawn yet (it, then its ruins): its pieces go on in this frame, dear or
+        // not, up to `AROUND_CHOSEN_MS` (it's what the player is looking at). Otherwise a dear piece ends the slice.
+        const chosen = this.aroundFirst !== null || this.aroundRuinsNow || ruins;
+        const spent = performance.now() - t0;
+        if (chosen ? spent >= AROUND_CHOSEN_MS : r === "dear" || spent >= AROUND_SLICE_MS) break;
       }
-      setTimeout(step, 16);
     };
-    setTimeout(step, 16);
+    this.aroundSlice = step;
   }
+  /** The land around's next slice of work (`prepareAround`), run once a frame while it's being made; null when not. */
+  private aroundSlice: (() => void) | null = null;
 
   /** How many riser heights a placed bridge's arches reach down to the ground (0 for other pieces). */
   readonly bridgeLevelsOf = (p: PlacedPiece): number =>
@@ -1397,6 +1415,14 @@ export class Game {
 
   /** Frames drawn since start (for tests and measuring: an idle game should add none). */
   framesDrawn = 0;
+  /**
+   * Why frames were drawn, and the game's ticks, since start (for measuring: `tools/perf`). Counts only: `ticks` (calls
+   * of the loop's frame), and each drawn frame under the first of `invalidate` (a change), `redraw` (one that casts no
+   * shadow), `active` (trains, the camera, a flourish, something easing), `ambient` (ambient motion alone) or `tail`
+   * (the moment after something stopped); `trains` (frames with trains in view, of any cause), `shadows` (frames that
+   * drew the shadow pass: `shadowsMovers` of them only the trains').
+   */
+  readonly frameWhy = { ticks: 0, invalidate: 0, redraw: 0, active: 0, ambient: 0, tail: 0, trains: 0, shadows: 0, shadowsMovers: 0, shadowsShift: 0, shadowsAdded: 0 };
 
   /** What's drawn up in the sky, or deep under the ground, over a sliver of the screen (for checks: `skyIntruders`). */
   skyIntruders(): SkyIntruder[] {
@@ -1525,6 +1551,7 @@ export class Game {
   onMarksChanged: (() => void) | null = null;
 
   private frame(): void {
+    this.frameWhy.ticks++;
     const elapsed = this.clock.getDelta();
     const dt = Math.min(elapsed * this.e2eSpeed, this.maxFrameDt);
     const t0 = performance.now();
@@ -1697,6 +1724,8 @@ export class Game {
     this.moversMoving = false;
     // Road vehicles moving in view: drawn, but they cast no shadows (their blob is baked), so no shadow pass for them.
     if (this.roadVehiclesView.update(this.economy.roadVehicles, this.camera, this.ambientEye)) ambient = true;
+    // The land around being made (`prepareAround`): a slice of it, before this frame is drawn.
+    this.aroundSlice?.();
     this.onFrame?.(dt);
     this.flourishes.update(dt);
     // A finger fling glides on between touches (a director glide or zoom takes over from it).
@@ -1776,23 +1805,32 @@ export class Game {
     }
     this.lastDrawnAt = now;
     if (this.settling.length > 0) this.settleWaiters(true);
-    const radius = shadowRadiusForView(this.camera, t);
-    const refit = shouldRefit(this.stage.shadowFit, t.x, t.z, radius);
-    if (refit) this.stage.fitShadow(t.x, t.z, radius);
-    // Only the parts of the world in view are drawn; parts coming into view bring their shadows.
+    // The shadow camera follows the view: fitted afresh on a zoom (`refit`: every caster drawn again), moved across the
+    // light by whole texels on a pan (`shifted`: the still casters' depth kept moves with it, and only the strips it
+    // uncovers are drawn: `ShadowPass`).
+    const follow = this.stage.followShadow(t.x, t.z, shadowRadiusForView(this.camera, t));
+    const refit = follow === "refit";
+    // Only the parts of the world in view are drawn; parts coming into view bring their shadows (drawn over the still
+    // casters' depth kept: `ShadowSplit.added`). Parts leaving it take nothing: their shadows, out of view, stay.
     this.camera.updateMatrixWorld();
     const reach = viewReach(dist);
     setHazeReach(this.scene.fog as Fog, reach);
     const detail = detailReach(dist);
-    const landCulled = this.landscapeView.cull(this.camera, reach, detail);
-    const culled = cullTiles([this.depotView.group, this.ruinsView.group, this.touches.group], this.camera, reach, detail) || landCulled;
+    const added = this.stage.shadowSplit.added;
+    const addedBefore = added.length;
+    this.landscapeView.cull(this.camera, reach, detail, added);
+    cullTiles([this.depotView.group, this.ruinsView.group, this.touches.group], this.camera, reach, detail, false, added);
+    const culled = added.length > addedBefore;
     // Track too small to see its carving is drawn in its far version (a tenth of the triangles). (Not the shadows':
     // they're cast by plain blocks either way.)
     const pixelsHigh = this.sizedH * Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio);
     this.trackView.setDetail(this.camera.position, pixelsHigh / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
-    if (shadowsMoved || once || refit || culled || this.carvedUnseen) this.renderer.shadowMap.needsUpdate = true;
-    // (Only the trains moved: the still casters' depth kept from the last pass, the trains drawn over it.)
-    this.stage.shadowSplit.mode = stillsMoved || once || refit || culled || this.carvedUnseen ? "all" : "movers";
+    // (Far tiles' track still to be merged, a frame's share at a time: another frame, till they are.)
+    if (this.trackView.detailPending) this.redraw();
+    if (shadowsMoved || once || follow !== "kept" || culled || this.carvedUnseen) this.renderer.shadowMap.needsUpdate = true;
+    // (Only the trains moved, the view panned, or parts came into view: the still casters' depth kept from the last
+    // pass, moved with the shadow camera and with what's new drawn over it, the trains over that.)
+    this.stage.shadowSplit.mode = stillsMoved || once || refit || this.carvedUnseen ? "all" : "movers";
     this.carvedUnseen = false;
     // The very first frame draws no shadows (it's behind the loading screen), and the next one does: three draws the
     // shadow pass before it sets the frame's lights up, so on a scene's first frame its depth shaders were compiled for
@@ -1812,6 +1850,7 @@ export class Game {
     // Yards' goods: only those in view, and those the sun's shadow camera sees when its shadow map is drawn this frame
     // (else the map drawn before stands, drawn from what its camera saw then).
     let shadowCamera = null;
+    const shadowPlan = this.stage.shadowSplit.plan();
     if (this.renderer.shadowMap.needsUpdate) {
       const sun = this.stage.sun;
       sun.updateMatrixWorld();
@@ -1819,12 +1858,30 @@ export class Game {
       sun.shadow.updateMatrices(sun);
       shadowCamera = sun.shadow.camera;
     }
-    this.depotView.cullUnits(this.camera, shadowCamera);
+    this.depotView.cullUnits(this.camera, shadowCamera, pxScale);
     this.stage.update(this.camera);
     pulseBeacons(this.mats, now);
     this.post.setFocus(dist);
     this.post.render(now);
     this.framesDrawn++;
+    {
+      const why = this.frameWhy;
+      if (once) why.invalidate++;
+      else if (shown) why.redraw++;
+      else if (active) why.active++;
+      else if (ambient) why.ambient++;
+      else why.tail++;
+      if (trainsShown) why.trains++;
+      if (shadowCamera) {
+        why.shadows++;
+        // (Those that didn't draw every caster: `ShadowPass`. As planned when the frame began: the perf tools' no-draw
+        // runs skip the pass itself.)
+        const pass = shadowPlan;
+        if (pass !== "all") why.shadowsMovers++;
+        if (pass === "shift") why.shadowsShift++;
+        else if (pass === "added") why.shadowsAdded++;
+      }
+    }
     this.trainsDrawn();
     // A picture of this frame wanted (a debug report): taken now, while the drawing buffer still holds it.
     if (this.grabs.length > 0) {
@@ -2141,10 +2198,10 @@ export class Game {
   private markAspects(): { markClear(id: number): boolean; readonly signalsVersion: number } {
     const game = this;
     return {
-      // (As the player is shown them: a train held standing at one shows it red, `Sim.shownRed`.)
-      markClear: (id) => game.sim.markShown(id),
+      // (Each shows the answer for the train coming to it: red for one held there, routing redesign §4.4.)
+      markClear: (id) => game.sim.markClear(id),
       get signalsVersion() {
-        return game.sim.shownVersion;
+        return game.sim.signalsVersion;
       },
     };
   }

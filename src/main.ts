@@ -69,7 +69,7 @@ import type { Stuck } from "./economy/stalls";
 import type { BlueprintBoardHandlers, Station } from "./ui/blueprint-board";
 import { needCount, needMet, seenOf, TECHS, techOf, unlocksOf } from "./game/tech";
 import { attachResearch, costOf as costOfResearch, dequeue, detachResearch, wants as researchWants, queuePlace, setSpeed, startNow, toggleQueue, simElapsed, type StudyClock, tick as researchTick } from "./game/research";
-import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pillKey, pillResearch, pillView, removedText, researchCard, schoolCard, schoolCardKey, showMePick, unlockHow, unlocksWords } from "./game/research-text";
+import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pillKey, pillResearch, pillView, removedText, researchCard, schoolCard, schoolCardKey, showMePick, pickAfterTick, unlockHow, unlocksWords } from "./game/research-text";
 import { TelegraphWires } from "./render/telegraph-wires";
 import { machineNote } from "./game/yard-machine-words";
 import { applyCranes, boostOf, Counters, machinesFor, upgradeKey } from "./game/upgrades";
@@ -111,6 +111,8 @@ import { costTag, refundText, trayCostTag } from "./ui/cost-tag";
 import { GOODS_ICON, type CargoKind } from "./economy/cargo";
 import { noteContextLost, qualityFor, saveQualityOverride } from "./render/quality";
 import { ContextLostCard } from "./ui/context-lost";
+import { showNoWebgl, webglWorks } from "./ui/no-webgl";
+import { onCarverFailed } from "./render/carver";
 import { DepotCardsController } from "./game/depot-cards-controller";
 import { RoutesController } from "./game/routes-controller";
 import { crashReportsOff, setCrashReportsOff } from "./feedback/crash";
@@ -178,6 +180,8 @@ const PLACE_MARGIN = 140;
 const THUMBNAIL_BATCH = 8;
 /** How long (ms) a batch of tray pictures waits for the scene to be still before it's drawn anyway. */
 const THUMBNAIL_STILL_WAIT_MS = 1500;
+/** How long after "Place a school" ticks (its toast first) the research picker opens on the next goal's research. */
+const PICK_AFTER_TICK_MS = 2200;
 /**
  * How long (ms) a frame may spend drawing pictures asked for on demand (a shelf's, a blueprint ticket's) before the rest
  * wait for the next frame: a few a frame on a phone, so a ticket's fill in at once without a frame dropped for it.
@@ -216,6 +220,10 @@ import { LinesViewController } from "./game/lines-view-controller";
 import { entryPlayed, loadBar, loading, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
+
+/** Why the track carver's code couldn't be fetched while loading (the game, once built, says so), or null. */
+let carverFailedLoading: unknown = null;
+onCarverFailed((e) => (carverFailedLoading = e));
 
 startLog();
 /** Where "Send to Claude" reports go (the dev server, or the claude.ai page), or null: no menu item. */
@@ -1450,8 +1458,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       save();
       return mapText("game");
     },
-    // (Not keepalive: a map can be past its 64 KB. text/plain keeps it a simple request, no preflight.)
-    send: (to, body) => void fetch(to, { method: "POST", body, headers: { "Content-Type": "text/plain" } }).catch(() => {}),
+    // (Not keepalive: a map can be past its 64 KB. text/plain keeps it a simple request, no preflight. Counted only
+    // when the Worker took it: one its per-IP limit turned away doesn't use up the day.)
+    send: (to, body) =>
+      fetch(to, { method: "POST", body, headers: { "Content-Type": "text/plain" } }).then(
+        (r) => r.ok,
+        () => false,
+      ),
     now: () => Date.now(),
     later: (fn, ms) => setTimeout(fn, ms),
   });
@@ -2347,10 +2360,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       if (announce) {
         for (const g of fresh) {
           stats.record({ e: "goal", id: g.id, n: goals.doneCount });
-          snapshots.goal(g.id, goalDone, goals.doneCount);
+          snapshots.goal(g.id, goalDone, () => goals.doneCount);
         }
         // The first goods delivered: a moment later (after its toast), the one-time "Help improve" question.
         if (stats.shouldAsk && askAfterGoals((id) => goals.isDone(id))) statsAskTimer = window.setTimeout(askStats, 3600);
+        // The first school placed: a moment later (after its toast), the picker open on the research the next goal asks
+        // for, so its pick is found.
+        const firstPick = pickAfterTick(fresh.map((g) => g.id), goals.current()?.blueprint, progress, hasSchool());
+        if (firstPick) window.setTimeout(() => !progress.research.current && setBoardOpen(true, firstPick), PICK_AFTER_TICK_MS);
         const titles = fresh.map(goalTickTitle);
         const tick = goalsDoneText(titles, TOAST_TITLES);
         if (growth && joins(growth, game.simSeconds, performance.now(), GROWTH_JOIN_S)) {
@@ -2984,6 +3001,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const t = techOf(id)!;
     // Signals bring a second engine (into the toy box): a passing loop with signals lets two trains share the line.
     const gift = learnGift(progress, id);
+    // (The HUD's clock, if this opens a speed (Clockmaker): shown now, not at the once-a-second sync, which a slow page's
+    // frames starve: on CI it came more than 5 s after.)
+    syncSpeed();
     // A College or a University (tech tree 3): a school may have just become one (`schoolLandmarks`).
     if (mode === "game" && (id === "college" || id === "university")) syncLandmarks();
     const present = gift.length > 0 ? ` · Present: ${describeThings(gift)}` : "";
@@ -4103,6 +4123,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     crashes?.report("rejection", e);
     hud.toast("Couldn't fetch that part of the game. Tap here to reload.", false, 6000, () => location.reload());
   }
+  // The track carver's code too (pieces show as stand-ins without it), from now on, and if it failed while loading.
+  onCarverFailed(lazyFailed);
+  if (carverFailedLoading !== null) lazyFailed(carverFailedLoading);
 
   // Engine & wagon card controller: src/game/engine-card-controller.ts
   const engineCard = new EngineCardController({
@@ -5335,6 +5358,11 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 // Let the loading screen paint, carve the track pieces in background workers (several at once), then build the rest.
 requestAnimationFrame(() =>
   setTimeout(() => {
+    // No 3D drawing in this browser: nothing could be drawn, so say so and what to try, and load nothing more.
+    if (!webglWorks()) {
+      showNoWebgl();
+      return;
+    }
     const t0 = performance.now();
     // The trains and the map's building parts are needed before anything is built: the loading screen stays until
     // they're in (each fetch retries), and offers to try again if they can't be had.
@@ -5359,6 +5387,8 @@ requestAnimationFrame(() =>
       texturesKept,
       schemas(),
     ]).then(async ([, thumbs]) => {
+      // (What's left is mostly building the map, in long tasks the bar can't be redrawn in: it creeps on by itself.)
+      loadBar.creep(0.96);
       // The cloud check, under way all this while: waited for only a little longer than the rest took.
       const cloudNotes = { ...takeCloudNote(), ...((await Promise.race([cloudStarted, sleep(CLOUD_WAIT_MS).then(() => ({}))])) as CloudNotes) };
       cloud?.cutoff();

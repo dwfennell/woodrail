@@ -66,9 +66,9 @@ export const DISP_SECTIONS = { on: ((globalThis as { process?: { env: Record<str
  */
 export const SECTIONS_MEMO = { on: true, verify: false, hits: { zone: 0, regions: 0, oneWay: 0, lap: 0, circuit: 0, loops: 0, live: 0, pair: 0 } };
 
-export const STAND_SHORT = 6;
-/** A loop road must be this much (mm) longer than a train for the train to stand on it, clear of both switches. */
-export const ROAD_MARGIN = 2 * STAND_SHORT;
+/** How far short of a slot's end a train stands, and how much shorter than a road it must be: the sim's (§R F2, one each). */
+export { ROAD_MARGIN, STAND_SHORT } from "../sim";
+import { ROAD_MARGIN, STAND_SHORT } from "../sim";
 /** A train asks for its move this far (mm) before it would start to brake for the slot's end. */
 const ASK_LOOK = 24;
 /** A train waiting this long (s) at its slot's end keeps what it waits for from later askers (`firstCome`). */
@@ -1013,7 +1013,7 @@ export class Sections {
     // (Going to the end of a line end with a line-mate following it in: it stands short of the buffer, not turning till
     // that one has turned behind it (`followsInto`): turned, it would meet it nose to nose.)
     const hold = this.convoyHold(st, info, train, front);
-    // (Standing so, at a signal on its way to the buffer: that signal shows red to it (`refreshGate`). Only standing:
+    // (Standing so, at a signal on its way to the buffer: that signal shows red to it (`mayPass`). Only standing:
     // with ground still to cover, a signal inside the line end short of where it stands held it there, too far from the
     // buffer for the one behind to turn behind it (fuzz seed 52 with signals).)
     if (hold !== null && hold <= CONVOY_NEAR) this.convoyMarks.set(st.engine, { mark: this.markAhead(front), trainId: train.id });
@@ -3651,14 +3651,92 @@ export class Sections {
   }
 
   /**
-   * The train standing in (or coming to) the waiting point of the signal at this joint end (`Signal.at`), going its way,
-   * with no move granted on past it: −1 if none. The sim shows that signal red then, so the green the player sees is
-   * sections' grant (signals spec §3.2). Worked out once a tick, from where trains are as sections last looked.
+   * Has train `trainId` leave from sections to go on past the signal at this joint end (`Signal.at`)? Its part of the
+   * train's booking past it (routing redesign §4.4): the sim shows the signal red for it without it, whatever the way.
+   * Yes for a train sections don't hold (none of theirs, or running free); for one of theirs, if its move runs past the
+   * joint, or the joint is inside the slot it's in (a signal inside a loop road or a line end: it goes on to its end),
+   * or it's in a slot with no end ahead. Not at a mark it's held at short of the buffer for a line-mate following it in
+   * (`convoyHold`): standing so, at a signal on its way to the buffer, it waits there (fuzz seed 52 with signals).
    */
-  gateAt(ref: number): number {
-    this.refreshGate();
-    return this.gate.get(ref) ?? -1;
+  mayPass(ref: number, trainId: number): boolean {
+    if (!this.enabled || this.layout.signalCount === 0) return true;
+    const st = this.stateOfTrain(trainId);
+    // (Moved by the swap planner: its planned way is its leave.)
+    if (!st || this.swapping(st.engine)) return true;
+    const c = this.convoyMarks.get(st.engine);
+    if (c && c.mark === ref && c.trainId === trainId) return false;
+    const past = this.layout.joinedConnector(ref);
+    if (past === -1) return true;
+    const q = pieceOfRef(past);
+    const m = st.move;
+    if (m) {
+      const entry = indexOfRef(past);
+      if (m.steps.some((x) => x.pieceId === q && x.entry === entry)) return true;
+      const dest = m.dest >= 0 ? st.topo.slots[m.dest] : undefined;
+      if (dest?.pieces.has(q)) return true;
+    }
+    if (st.slot >= 0) {
+      const sl = st.topo.slots[st.slot];
+      if (sl && sl.pieces.has(q) && sl.pieces.has(pieceOfRef(ref))) return true;
+      return !m && st.beyond === Infinity;
+    }
+    // (In a section: held there with no move, it stands short of the points ahead; with none and not held, it runs free.
+    // With a move, only as far as it runs.)
+    return !m && !st.wait;
   }
+
+  /**
+   * Sections as the sim's signal owner (`Sim.signalOwner`, routing redesign §4.4): no leave past a signal (`mayPass`),
+   * red for that train; else no say, its way past decides. Call-ons (`callOnAt`) as the user said yes to (2026-11-14).
+   */
+  signalOwner(): NonNullable<Sim["signalOwner"]> {
+    return {
+      clearFor: (ref, id) => (this.mayPass(ref, id) ? null : false),
+      callOn: (ref, id) => this.callOnAt(ref, id),
+      version: () => this.passVersion(),
+    };
+  }
+
+  /** The sections state of the train with this id (a lookup kept a tick). */
+  private stateOfTrain(trainId: number): TrainState | undefined {
+    if (this.byTrainTick !== this.sim.ticks || this.byTrainSize !== this.states.size) {
+      this.byTrainTick = this.sim.ticks;
+      this.byTrainSize = this.states.size;
+      this.byTrain.clear();
+      for (const st of this.states.values()) this.byTrain.set(st.trainId, st);
+    }
+    const st = this.byTrain.get(trainId);
+    return st && st.trainId === trainId ? st : undefined;
+  }
+  private readonly byTrain = new Map<number, TrainState>();
+  private byTrainTick = -1;
+  private byTrainSize = -1;
+
+  /**
+   * Goes up whenever `mayPass` could answer differently: a move granted or ended, a train into or out of a slot or a
+   * wait, a convoy hold (the sim's aspects are worked out again only then). A signature, worked out once a tick.
+   */
+  passVersion(): number {
+    if (this.passTick === this.sim.ticks) return this.passVer;
+    this.passTick = this.sim.ticks;
+    let h = this.movesVer | 0;
+    if (this.enabled && this.layout.signalCount > 0) {
+      for (const st of this.states.values()) {
+        h = (Math.imul(h, 0x01000193) ^ (st.trainId * 4096 + (st.slot + 1) * 8 + (st.beyond === Infinity ? 4 : 0) + (st.wait ? 2 : 0) + (st.move ? 1 : 0))) | 0;
+      }
+      for (const [e, c] of this.convoyMarks) h = (Math.imul(h, 0x01000193) ^ (e * 31 + c.mark)) | 0;
+      h = (Math.imul(h, 0x01000193) ^ (this.swaps.size * 7 + this.swapSearches.size)) | 0;
+    }
+    if (h !== this.passSig) {
+      this.passSig = h;
+      this.passVer++;
+    }
+    return this.passVer;
+  }
+  private passTick = -1;
+  private passSig = 0;
+  private passVer = 0;
+  private movesVer = 0;
 
   /**
    * Is train `trainId` called on past the signal at `ref` (a connector at its mark's way out)? Its move granted into a line
@@ -3713,69 +3791,6 @@ export class Sections {
   }
   private callOnTick = -1;
   private readonly callOns = new Map<number, { sl: Slot; m: Move; refs?: number[] }>();
-
-  /** Goes up whenever `gateAt` would answer differently, or a move is granted or ends (the sim's aspects are worked out again only then). */
-  gateVersion(): number {
-    this.refreshGate();
-    // (And whenever a move is granted or ends: the router's way over points for a path signal follows the grant
-    // (`Router.pathWay`), so a train's path is worked out again then, though no train moved. Before, a train regranted
-    // onto a free loop road while every train stood kept the red its old way showed, for good (ring1, blocks2).)
-    return this.gateVer + this.movesVer;
-  }
-  private movesVer = 0;
-
-  private refreshGate(): void {
-    if (this.gateTick === this.sim.ticks) return;
-    this.gateTick = this.sim.ticks;
-    const now = this.gateNext;
-    now.clear();
-    if (this.enabled && this.layout.signalCount > 0) {
-      // (A mark a train in front owns, its move granted past it: not gated for one behind it in the same waiting point,
-      // which a plain signal would show red to all, the one in front too (a user's map, 2026-11-16: Dandelion, its move
-      // granted, stood for good at a red kept for the train following it into the sawmill's waiting point, which waited
-      // on it). The sim keeps the one behind back from it; once it's gone from the waiting point, the gate is set again.)
-      const owned = this.gateOwned;
-      owned.clear();
-      for (const st of this.states.values()) {
-        const mark = this.gateMark(st);
-        if (mark !== -1 && this.ownsAhead(st)) owned.add(mark);
-      }
-      for (const st of this.states.values()) {
-        const mark = this.gateMark(st);
-        if (mark === -1 || owned.has(mark) || this.ownsAhead(st)) continue;
-        const sl = st.topo.slots[st.slot];
-        const t = this.sim.getTrain(st.trainId);
-        if (!t || t.derailed || !t.bogies.some((b) => sl.pieces.has(b.pieceId))) continue;
-        now.set(mark, t.id);
-      }
-    }
-    if (this.enabled && this.layout.signalCount > 0) for (const c of this.convoyMarks.values()) if (c.mark !== -1 && !now.has(c.mark)) now.set(c.mark, c.trainId);
-    let same = now.size === this.gate.size;
-    if (same) for (const [k, v] of now) if (this.gate.get(k) !== v) same = false;
-    if (same) return;
-    this.gateNext = this.gate;
-    this.gate = now;
-    this.gateVer++;
-  }
-  private readonly gateOwned = new Set<number>();
-
-  /**
-   * The signal a train in a slot is held at the end of (a connector ref; −1: none): a waiting point's signal at its way
-   * out; or a signal the player put at the far end of another slot (a loop road's, a line end's), facing out of it: held
-   * at its end, the train is held at that signal too, and it shows red to it.
-   */
-  private gateMark(st: TrainState): number {
-    if (st.slot < 0 || st.exitPiece < 0) return -1;
-    const sl = st.topo.slots[st.slot];
-    if (!sl) return -1;
-    if (sl.kind === "signal") return signalWayOut(sl, connectorRef(st.exitPiece, st.exitEntry))?.mark ?? -1;
-    const at = this.layout.joinedConnector(connectorRef(st.exitPiece, st.exitEntry));
-    return at !== -1 && sl.pieces.has(pieceOfRef(at)) && this.layout.signalAt(at) ? at : -1;
-  }
-  private gateTick = -1;
-  private gateVer = 0;
-  private gate = new Map<number, number>();
-  private gateNext = new Map<number, number>();
 
   /**
    * Where a signal would let a line's trains follow each other (signals spec §7): a train of a line standing at its

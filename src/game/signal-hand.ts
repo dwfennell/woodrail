@@ -1,5 +1,4 @@
 import { Matrix4, type Group, type Vector3 } from "three";
-import { loopSignalHold } from "../economy/loop-signal";
 import { ROAD_MARGIN, topologyOf, trainLength } from "../economy/sections";
 import type { Editor } from "../editor/editor";
 import { inTunnel, tunnelsOn } from "../landscape";
@@ -924,9 +923,6 @@ export class SignalHand {
   private markTitle(id: number): string {
     const g = this.host.game;
     const w = g.sim.markWhy(id);
-    // (Inside a passing loop's road, holding a train with its tail over the loop's points: no train gets into the loop
-    // past it (issue #31). Said first: it's what to change.)
-    if (!w.clear && w.why !== "held" && loopSignalHold(g.layout, g.sim, id)) return "Signal · red: inside the passing loop, a train's tail is over the points. Move it to the loop's end";
     switch (w.why) {
       case "held":
         return "Signal · red: held here";
@@ -938,8 +934,16 @@ export class SignalHand {
         return "Signal · red: a train waits here for its turn";
       case "points":
         return "Signal · red: a train's way through the points isn't set";
-      default:
+      default: {
+        // (Too close behind points for a train to wait at, clear of them: trains run on past it to the next place they
+        // can (routing redesign §4.4). Said for the trains on the track; with none, for an engine alone.)
+        const lengths = [...g.sim.trains()].map((t) => trainLength(t));
+        if (lengths.length === 0) lengths.push(CAR_SPECS.engine.length);
+        const short = lengths.filter((l) => w.room < l + ROAD_MARGIN).length;
+        if (short === lengths.length) return "Signal · green: too close to the points for a train to wait here";
+        if (short > 0) return "Signal · green: too close to the points for long trains to wait here";
         return "Signal · green: the line ahead is clear";
+      }
     }
   }
 

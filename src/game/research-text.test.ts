@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { Progress } from "./progress";
 import { costOf, deliver, pick, startNow, tick, toggleQueue } from "./research";
 import * as text from "./research-text";
-import { cardState, chipsText, removedText, costWords, unlocksWords, goalPick, IdleNotice, idleText, pickerKey, pillCount, pillKey, pillResearch, pillText, pillView, researchCard, researchChips, schoolCard, schoolCardKey, shortLabel, showMePick } from "./research-text";
+import { cardState, chipsText, removedText, costWords, unlocksWords, goalPick, IdleNotice, idleText, pickerKey, pillCount, pillKey, pillResearch, pillText, pillView, researchCard, researchChips, schoolCard, schoolCardKey, shortLabel, showMePick, pickAfterTick } from "./research-text";
+import mainSrc from "../main.ts?raw";
 import { seenOf, TECHS } from "./tech";
 
 const SCHOOL = "Larkfield school";
@@ -279,6 +280,29 @@ describe("the goal's pre-pick", () => {
     expect(showMePick(q, "switches", true)).toBeNull();
     q.learned.add("bridges");
     expect(showMePick(q, "bridges", true)).toBeNull();
+  });
+});
+
+describe("the picker opens by itself once the first school is placed (snapshots 2026-12: a player placed it and never found where to pick)", () => {
+  it("when Place a school ticks and the next goal's research can start, on that research", () => {
+    expect(pickAfterTick(["place-school"], "switches", Progress.fresh(), true)).toBe("switches");
+    // Ticked with others in the same check: still.
+    expect(pickAfterTick(["grow-town", "place-school"], "switches", Progress.fresh(), true)).toBe("switches");
+  });
+
+  it("not for any other goal, nor when something is already under way, nor without a school", () => {
+    expect(pickAfterTick(["grow-town"], "switches", Progress.fresh(), true)).toBeNull();
+    const busy = Progress.fresh();
+    pick(busy, "bridges");
+    expect(pickAfterTick(["place-school"], "switches", busy, true)).toBeNull();
+    expect(pickAfterTick(["place-school"], "switches", Progress.fresh(), false)).toBeNull();
+    expect(pickAfterTick(["place-school"], undefined, Progress.fresh(), true)).toBeNull();
+  });
+
+  it("the game asks it as goals tick, and opens the board on the pick", () => {
+    const at = mainSrc.indexOf("pickAfterTick(");
+    expect(at).toBeGreaterThan(0);
+    expect(mainSrc.slice(at, at + 400)).toContain("setBoardOpen(true,");
   });
 });
 

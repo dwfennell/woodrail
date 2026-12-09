@@ -427,6 +427,16 @@ export function showMePick(p: Progress, blueprint: string | undefined, hasSchool
   return canResearch(p, blueprint) ? blueprint : null;
 }
 
+/**
+ * The research to open the picker on by itself as goals tick, or null: once "Place a school" ticks, with nothing under
+ * way or up next and the next goal's research ready to start (`showMePick`). Players who placed their first school
+ * didn't find where to pick its research (snapshots 2026-12).
+ */
+export function pickAfterTick(ticked: readonly string[], blueprint: string | undefined, p: Progress, hasSchool: boolean): string | null {
+  if (!ticked.includes("place-school") || p.research.current || p.research.next) return null;
+  return showMePick(p, blueprint, hasSchool);
+}
+
 /** A key that changes whenever the school's card would (cheap enough to ask every frame the card is open). */
 export const schoolCardKey = (p: Progress): number => p.research.version * 4 + (p.research.current ? 1 : 0) + (p.research.next ? 2 : 0);
 

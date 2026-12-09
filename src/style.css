@@ -801,7 +801,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* ---- title screen ---------------------------------------------------------------------------------------- */
 .mode-tag.mode-game { background: var(--mottle); color: var(--stamp-green-ink); box-shadow: inset 0 0 0 1.5px var(--stamp-green); }
 .beta { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; background: #c8442f; color: #fff; vertical-align: 2px; }
-.title-screen { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(16px, 4vh, 36px); padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: radial-gradient(ellipse at 50% 45%, rgba(40, 28, 16, 0) 30%, rgba(40, 28, 16, 0.45)); overflow-y: auto; }
+.title-screen { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(16px, 4vh, 36px); padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: linear-gradient(180deg, rgba(126, 196, 236, 0.85) 0%, rgba(168, 219, 244, 0.45) 22%, rgba(214, 238, 248, 0) 42%), radial-gradient(ellipse 85% 75% at 50% 52%, rgba(234, 246, 242, 0) 55%, rgba(222, 240, 246, 0.8) 100%); overflow-y: auto; }
 .title-screen[hidden] { display: none; }
 .title-screen:not([hidden]) { animation: title-in 0.5s ease-out; }
 @keyframes title-in { from { opacity: 0; } }
@@ -810,9 +810,12 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .title-logo .wb { animation: wb-drop 0.55s cubic-bezier(0.3, 1.5, 0.5, 1) calc(0.45s + var(--i) * 0.07s) backwards; }
 @keyframes wb-drop { from { translate: 0 -1.4em; opacity: 0; } 40% { opacity: 1; } }
 .title-cards { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; width: min(720px, 100%); }
-.title-card { flex: 1 1 260px; max-width: 340px; border-radius: 12px; padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 4px; background: var(--wood-panel); box-shadow: var(--wood-panel-edge), var(--board-drop); }
+/* (Pale maple, painted near white, over the map: its colour shows round them; each mode's name in its own lacquer.) */
+.title-card { flex: 1 1 260px; max-width: 340px; border-radius: 12px; padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 4px; background: linear-gradient(180deg, #fffdf8, #f8eedd); box-shadow: inset 0 1px 0 #fff, inset 0 -6px 0 var(--maple-cut), var(--board-drop); }
+.title-card.mode-sandbox h2 { color: var(--blue-cut); }
+.title-card.mode-game h2 { color: var(--red-cut); }
 .title-card h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 28px; letter-spacing: 0.02em; display: flex; align-items: center; gap: 8px; }
-.title-card p { margin: 0 0 10px; line-height: 1.45; color: #5c4632; }
+.title-card p { margin: 0 0 10px; line-height: 1.45; color: #4a3624; }
 .title-art { width: 84px; height: 84px; border-radius: 8px; background: var(--maple) center / 112% no-repeat; box-shadow: var(--tile-face), var(--tile-drop); margin-bottom: 6px; }
 .title-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
 .title-buttons .chip { flex: 1; justify-content: center; }
@@ -855,7 +858,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* The new-game screen (src/ui/new-game.ts): a page of its own over the title or the map, as the title is. Back top
    left; the rows (a row a choice) in the middle, scrolling if they ever outgrow it; Start at the foot, in a thumb's
    reach. Its own wood, opaque: the map behind it doesn't show through. */
-.new-game-sheet { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: var(--wood-panel); padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.new-game-sheet { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: linear-gradient(180deg, #bfe4f6 0, #e6f3f4 160px, #fbf4e6 100%); padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 .new-game-sheet[hidden] { display: none; }
 .new-game-sheet:not([hidden]) { animation: title-in 0.25s ease-out; }
 .new-game-head { flex: none; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; width: min(560px, 100%); margin: 0 auto; }
@@ -912,7 +915,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 }
 @media (prefers-reduced-motion: reduce) { .new-game-sheet:not([hidden]) { animation: none; } }
 /* Your games (ui/games-sheet.ts): a page as the new-game screen is, a row a game, the last played first. */
-.games-sheet { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: var(--wood-panel); padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.games-sheet { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: linear-gradient(180deg, #bfe4f6 0, #e6f3f4 160px, #fbf4e6 100%); padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 .games-sheet[hidden] { display: none; }
 .games-sheet:not([hidden]) { animation: title-in 0.25s ease-out; }
 .games-sheet .games-back { height: 48px; min-width: 104px; padding: 0 16px 0 12px; }

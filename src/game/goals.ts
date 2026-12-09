@@ -1,7 +1,7 @@
 import { connectedPairs, frameOf, frameToWorld, PLOT_DEPTH, PLOT_WIDTH, START_REGION, SURF_RIVER, type Landscape, type LandscapeGrid } from "../landscape";
 import { stagesDone, wonderOf, wonderSite } from "./wonders";
 import { acrossRiver, type AcrossRiver } from "./across-river";
-import { getPieceDef, isBridge, type PieceTypeId } from "../track";
+import { connectorRef, getPieceDef, isBridge, type PieceTypeId } from "../track";
 import { BLUEPRINTS } from "./blueprints";
 import { workshops, workshopStock } from "./crafting";
 import { THING_RULES, type ThingId } from "./things";
@@ -355,6 +355,29 @@ const hasPiece = (w: World, test: (type: PieceTypeId, flipped: boolean) => boole
     return test(p.type, p.flipped);
   });
 
+/**
+ * A piece passing `test` laid: "joined" if one is joined at every end (into the line: a switch at all three, a bridge
+ * at both), "loose" if one is on the map but not so joined, else "none". Laid on their own, a switch and a bridge
+ * taught nothing, and players broke their line rebuilding round them (snapshots 2026-12).
+ */
+const pieceJoined = (w: World, test: (type: PieceTypeId, flipped: boolean) => boolean): "joined" | "loose" | "none" => {
+  let found: "loose" | "none" = "none";
+  for (const id of w.layout.pieceIds()) {
+    const p = w.layout.getPiece(id)!;
+    if (!test(p.type, p.flipped)) continue;
+    const ends = getPieceDef(p.type, p.flipped).connectors.length;
+    let joined = true;
+    for (let i = 0; i < ends && joined; i++) joined = w.layout.joinedConnector(connectorRef(id, i)) !== -1;
+    if (joined) return "joined";
+    found = "loose";
+  }
+  return found;
+};
+
+export const SAWMILL_JOIN_HINT = "Logs go to the sawmill: lay track from your line to its yard.";
+export const SWITCH_JOIN_HINT = "Join your switch into the line at all three ends: track on from each.";
+export const BRIDGE_JOIN_HINT = "Join your bridge into the line at both ends.";
+
 const stationPieces = (w: World) => new Set(w.stations.values());
 
 /** The Game mode's goals, worked through in order. */
@@ -471,7 +494,17 @@ export const GOALS: readonly Goal[] = [
     // The first goal whose line has to turn a corner (QA: a player on a tablet laid only straights toward the town
     // and left): the hint says so, and Show me opens the Curve shelf and lights up Draw.
     hint: "Take logs to the sawmill, then carry its planks to a town's station. To turn a corner, lay a Curve, or tap ✎ Draw and draw the line.",
-    check: (w) => ({ done: deliveredTotal(w) > 0 }),
+    check: (w) => {
+      if (deliveredTotal(w) > 0) return { done: true };
+      // Logs aboard and no sawmill on that train's track: say where they go (players left the sawmill off the line and
+      // stopped there: snapshots 2026-12).
+      const mills = w.economy.allDepots().filter((d) => d.role === "sawmill");
+      for (const t of w.sim.trains()) {
+        if (mills.length === 0 || !t.cars.some((c) => w.economy.cargoOf(c.id).kind === "log")) continue;
+        if (!mills.some((m) => w.economy.onSameTrack(m.pieceId, t.bogies[0].pieceId))) return { done: false, hint: SAWMILL_JOIN_HINT };
+      }
+      return { done: false };
+    },
     guide: (w) => ({ ...guideDepot(w, "sawmill"), tab: "track", shelf: "Curve", draw: true }),
   },
   {
@@ -550,8 +583,11 @@ export const GOALS: readonly Goal[] = [
   {
     id: "lay-switch",
     title: "Lay a switch",
-    hint: "Lay your switch from the Switch shelf on the Track tab.",
-    check: (w) => ({ done: hasPiece(w, (type, flipped) => getPieceDef(type, flipped).isSwitch) }),
+    hint: "Lay your switch from the Switch shelf on the Track tab, joined into your line at all three ends.",
+    check: (w) => {
+      const laid = pieceJoined(w, (type, flipped) => getPieceDef(type, flipped).isSwitch);
+      return laid === "loose" ? { done: false, hint: SWITCH_JOIN_HINT } : { done: laid === "joined" };
+    },
     guide: (w) => guideTrains(w, "track", "Switch"),
   },
   // Once Farming is learned: the old farm by the start to restore (Show me opens its card), or a farm yard of one's own.
@@ -562,7 +598,9 @@ export const GOALS: readonly Goal[] = [
     title: "Build a bridge",
     hint: "Research bridges, make one at your workshop, then take your track over a river.",
     check: (w, ctx = NO_CONTEXT) => {
-      if (hasPiece(w, (type) => isBridge(type))) return { done: true };
+      const laid = pieceJoined(w, (type) => isBridge(type));
+      if (laid === "joined") return { done: true };
+      if (laid === "loose") return { done: false, hint: BRIDGE_JOIN_HINT };
       // (Bridges learned already: the hints skip the learning.)
       const known = ctx.learned.has("bridges");
       if (riverPoints(w.landscape.grid).length > 0 && !bridgeTarget(w)) return { done: false, hint: known ? NOTHING_ACROSS_KNOWN : NOTHING_ACROSS_HINT };

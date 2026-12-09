@@ -19,6 +19,13 @@ liveness check, known lists) and step 2 (the reservation table in shadow, `src/r
 another train's car are refused). The shared modules: `track/points.ts`, `sim/track-walk.ts`, `sim/occupancy.ts`,
 `routing/bookings.ts`, and `walkOn` in `routing/graph.ts`. What each found is in §4.2.
 
+**Built (2026-12-09, step 4, branch `claude/routing-step-4`):** signals show the table (§4.4). Each train gets one
+answer at a signal (`Sim.bookedPast`), from sections' or the dispatcher's leave and its own way past; a signal it can't
+wait at clear of points is passed and its card says why. The gate, `pathFor`, `STAND_SLOP`, `MARK_STAND` and
+`loop-signal.ts` are gone. Jams against main: dispatcher off −0.2% stops, dispatcher on identical; fuzz seed for seed
+as main in both modes. What was built differs from the plan in three places (§4.4, "As built"); numbers in
+`docs/agents/reports/2026-12-09-routing-step-4.md`.
+
 **Sources.** OpenTTD's source on GitHub (master, read 2026-11-07 through raw.githubusercontent.com): `src/pbs.cpp`,
 `src/pbs.h`, `src/signal.cpp`, `src/train_cmd.cpp`, `src/pathfinder/yapf/yapf_rail.cpp`,
 `src/pathfinder/yapf/yapf_costrail.hpp`, `src/pathfinder/follow_track.hpp`, and
@@ -689,6 +696,85 @@ line end or far waiting point.
 `bench:tick`: a probe past a signal that reaches no slot walks its whole search; asked far more often now, it cost
 about +25% on #32 until kept for 2 s (`probedNone`). After: within the bench's noise (signal maps −15% to +14%,
 maps with no signals ±30%).
+
+### 4.4 Step 4: signals show the table (plan, 2026-12-09)
+
+Written before the code. Main at `c84d26d` (since 2026-11-09: one-way signals as a planning cost `0087959`/`331f402`;
+the sim-tick caches `c8a1107`/`6ed641f`/`2ada819` with `SECTIONS_MEMO`; aspects re-posing only their signals `776d04f`;
+none of it changes what a signal shows). Steps 5 and 6 aren't built, so at this step a train's **booking past a
+signal** is three things, all read, none new:
+
+1. **Its leave to go on.** Sections' granted move runs past the joint, or the joint is inside the slot it stands in
+   (a signal inside a loop road or a line end it's in). With the dispatcher on, its hold, as now. A train neither
+   manages (hand-run, lineless) needs none: that's step 6.
+2. **Its way past the joint is free,** up to the first place it may wait: the next signal that is a waiting point for
+   it, or the clear point past points (as the router asks). Free: no other train's car on it, and points on it with a
+   choice locked for it by the router.
+3. **Not held by hand.**
+
+**What changes:**
+- One answer for a train at a signal (`Sim.bookedPast`), for plain and path signals alike. It replaces `pathFor`, the
+  plain block's aspect for a train, and the gate. A signal shows the answer for the nearest train coming to it; with
+  none coming, green while the track up to the next signal is free and it isn't held (as now).
+- Sections give (1) as an owner: `Sim.signalOwner.clearFor` says false (no move past) or nothing. `Sections.gateAt`,
+  `refreshGate`, `gateMark`, `Sim.signalGate` and its version go. The dispatcher's gate folds into its owner the same
+  way (its `gateAt`/`refreshGate` go too).
+- **A signal is a waiting point for a train** if the plain track behind its joint, back to points, fits the train
+  (length + `ROAD_MARGIN`: sections' `plainBehind` test, so both agree). One that doesn't is passed: the train's booking
+  runs through it to the next waiting point, it shows green for the train once that's free, and its card says why
+  ("too close to the points for a train to wait"). That fixes B5 and #31 by rule, so `loop-signal.ts` (its stuck kind,
+  card, tip and tint) goes.
+- **F2:** "at the signal" is "standing with its front axle short of the joint". `STAND_SLOP` and `MARK_STAND` go; the sim
+  and sections share one stand distance (`STAND_SHORT`, now the sim's). `greenHeld` drops `GREEN_NEAR` the same way.
+- `SHOWN_RED` (`Sim.shownRed`, red painted over a green for a held train) goes: the aspect is red for it.
+- `blockOne` doesn't count a train against its own tail (a lone signal on a ring: the block is the whole ring).
+
+**In each mode** (the dispatcher spec, `2026-11-18-dispatcher.md` §13–15):
+- *Dispatcher off (new games' default: sections and the router).* Leave past a signal is sections' (`Sections.mayPass`:
+  the train's move runs past the joint, or the joint is inside the slot it stands in). The owner says false or nothing,
+  never true, so the way past is always checked as well (sections' grants aren't exclusive: followers share a section
+  block by block).
+- *Dispatcher on (☰ "Train dispatcher (beta)").* Its signal reading of its holds stays as it was, but goes through the
+  same owner. The gate's hold-ends (`gateAt`, renamed `holdEndAt`) answer false for the train whose hold ends at that
+  signal. `clearFor` (`OWNER`) answers true past a hold, so the dispatcher vouches for the way. A train handed to
+  sections (`ASIDE_GATE`) gets sections' `mayPass`. Trains it doesn't hold get its null and the way check, as before.
+  `aspect` gives the rest aspect as before.
+- Either way the sim has one answer per train (`bookedPast`); only the owner differs. Every gate below runs both ways:
+  routing cases with `ROUTING_DISPATCHER` off and on (`known.ts`, `known-on.ts` may only shrink), fuzz on and off, and
+  jams 24 maps × 3 seeds on and off, against main.
+
+**What players will see:**
+- A train waiting for its turn on its line stands at a red signal, always (before: painted red over a green the sim
+  kept, and not for every kind of wait).
+- Plain signals answer per train, as path signals already do. At rest nothing changes: green while the line ahead is
+  clear.
+- A signal laid where a train can't wait clear of points (inside a passing loop's road, just past points) no longer
+  stops a train there with its tail over the points. The train runs on to the next place it can wait, so a train
+  following it waits at the last good signal instead. Its card says the signal is too close to the points.
+
+**Risk.** `HELD_RED` (§15.2 of the dispatcher spec) made the sim's aspect red for any held train and cost own-12 57 → 10
+stops. There the router's own holds fed a red that stopped the router locking, a ring. Here only sections' and the
+dispatcher's leave makes red; the router's locks stay part of the way, as now. Per-train walks for plain signals cost a
+walk per train coming per change: `bench:tick` on the signal maps.
+
+**Gate** (§4 and the task): `npm test` (harness fuzz, signal fuzz with `greenOnTrain`/`redForNothing`/`greenHeld`,
+town-ring fuzz, bug maps, `signals-mill`); `fuzz:long` 40 × 600 s and the full 200 × 1800 s against main (known lists
+may only shrink; every changed seed explained); jams against main on one machine; `shadow:report`; `balance:sweep`;
+`e2e:affected --run` (e2e:signals, the touch routing groups, click:routes); a green CI e2e run.
+
+**As built (2026-12-09).** Three changes from the plan:
+- **The router's hold is shown, not acted on.** A train standing at a signal while the router holds it short of points
+  beyond reads red there (no `greenHeld`), but the red is display only (`redFor`), not part of `bookedPast`. Made part
+  of the answer it cost −209 stops in the jams with the dispatcher off (rowan's pairs held each other on sections'
+  waits); shown only, −66 (−0.9%). With the points-exit rule below, −13 (−0.2%).
+- **The clear point past points ends a booking** unless the booking has passed a signal the train can't wait at, or
+  comes to one on the plain track past it: then it goes on to the next place it can wait. Going on past every clear
+  point made path signals' blocks whole ones (routing case `ring1 3×one same sig:loopEnds` waited at red).
+- **A signal on points' exit counts the plain track from its joint** to the clear point, when its block has points in
+  it (a passing loop's entry): its train has crossed those points once past it. Counted only from the next points, the
+  booking ran on over a loop road the train fits on into the line end beyond (fuzz seed 85 with signals). A plain
+  block's signal (no points in its block) books its whole block wherever it stands (`blockOne`).
+- Found by the jams: a train took goods back on the visit it left them (a warehouse's buffer). It no longer does.
 
 ## 5. Summary for a non-programmer
 

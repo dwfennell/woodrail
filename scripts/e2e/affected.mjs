@@ -88,6 +88,7 @@ export const SUITES = {
   post: { script: "e2e:post", minutes: 5 },
   "gl-lost": { script: "e2e:gl-lost", minutes: 4 },
   "gl-lost-desktop": { script: "e2e:gl-lost-desktop", minutes: 2 },
+  "shadow-pan": { script: "e2e:shadow-pan", minutes: 6 },
   leftovers: { script: "e2e:leftovers", minutes: 14 },
   "sandbox-chains": { script: "e2e:sandbox-chains" },
   airport: { script: "e2e:airport", minutes: 8 },
@@ -289,6 +290,12 @@ export const RULES = [
   ["src/render/station-touches.ts", ["station-touches"]],
   [["src/render/kit-*", "src/render/loop-show.ts"], ["kits", "loop", "lift", "decks"]],
   ["src/render/signal-marks-view.ts", ["signals"]],
+  // The track's tiles merged far off, the switches' levers and semaphores instanced (taps, throws, signal arms).
+  [["src/render/track-view.ts", "src/render/track-merge.ts"], ["signals", "touch:select-drag,tight-curves"]],
+  // Matrices composed only where things move: the track's levers and arms, trains and their cranes, the land.
+  ["src/render/still.ts", ["signals", "crane", "sky", "plots-ready", "touch:select-drag,tight-curves"]],
+  // The shadow camera following a pan by whole texels, its kept depth moved with it; what the cull shows drawn over it.
+  [["src/render/stage.ts", "src/render/shadow-fit.ts", "src/render/dressing/tiles.ts", "src/game/game.ts", "tools/e2e/shadow-pan.mjs"], ["shadow-pan"]],
   ["src/render/telegraph-wires.ts", ["kits-game", "research"]],
   ["src/render/route-view.ts", [TOUCH_ROUTES, "click:routes"]],
   [["src/render/depot-view.ts", "src/render/industry-*", "src/render/touches-view.ts", "src/render/flourishes.ts"], ["life", "kits-game", "station-upgrade"]],

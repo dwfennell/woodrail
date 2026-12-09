@@ -1,5 +1,5 @@
-import { Box3, Color, Group, MeshStandardMaterial, PerspectiveCamera, Quaternion, Vector3, type Mesh, type Object3D } from "three";
-import { describe, expect, it } from "vitest";
+import { Box3, Color, Group, MeshStandardMaterial, PerspectiveCamera, Quaternion, SphereGeometry, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type Object3D } from "three";
+import { describe, expect, it, vi } from "vitest";
 import { CARGO, Economy } from "../economy";
 import { Sim, SIM_DT } from "../sim";
 import { Layout } from "../track";
@@ -384,6 +384,37 @@ describe("DepotView: the yards' goods are drawn only in view (cullUnits)", () =>
     w.look(108, 60);
     w.view.cullUnits(w.camera, null);
     expect(logs.count).toBe(6);
+  });
+});
+
+describe("DepotView: goods drawn small enough are drawn in their far versions", () => {
+  it("made once wanted; drawn far while every unit in view is under half a pixel a millimetre, near again closer", { timeout: 15000 }, async () => {
+    const w = world();
+    w.view.update(w.economy, [], 0, () => undefined, 0, true, false);
+    const logs = w.view.group.children.find((o) => (o as { isInstancedMesh?: boolean }).isInstancedMesh && (o as { count: number }).count > 0) as unknown as InstancedMesh;
+    // (A fine ball stands in for the log: Sandbox's plain cylinders, their caps and sides apart, have no far version;
+    // Game mode's modelled goods do.)
+    const units = (w.view as unknown as { units: Record<string, { parts: InstancedMesh[]; near: BufferGeometry[] }> }).units.log;
+    const near = new SphereGeometry(5, 32, 24);
+    units.near[units.parts.indexOf(logs)] = near;
+    logs.geometry = near;
+    const tris = () => logs.geometry.index!.count / 3;
+    // Close (the yard ~1.1 m off, ~2 px a mm at a phone's scale): near.
+    w.view.cullUnits(w.camera, null, 2400);
+    expect(logs.geometry).toBe(near);
+    // Drawn tiny (0.1 px a mm): asked for, near till it's made, then far.
+    w.view.cullUnits(w.camera, null, 110);
+    expect(logs.geometry).toBe(near);
+    await vi.waitFor(() => {
+      w.view.cullUnits(w.camera, null, 110);
+      expect(logs.geometry).not.toBe(near);
+    }, { timeout: 8000, interval: 50 });
+    expect(tris()).toBeLessThan(near.index!.count / 3);
+    expect(logs.geometry.getAttribute("position")).toBe(near.getAttribute("position"));
+    expect(logs.count).toBe(6);
+    // Close again: near.
+    w.view.cullUnits(w.camera, null, 2400);
+    expect(logs.geometry).toBe(near);
   });
 });
 

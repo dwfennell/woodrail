@@ -47,7 +47,7 @@ Run these from a clean worktree of `$C`, not a tree you're editing:
   A counted kind of break (`COUNTED` in `src/routing/harness-fuzz.test.ts`, heldFree today) passes when the same
   number of seeds break as are listed, even if they're different seeds: it prints the swap, and you may update the list
   to match on main. More seeds than listed is a regression; fewer means taking the seeds that came off off the list.
-- `npm run perf:check` after the build (about 16 min): the frame, draw-call, bundle and memory budgets.
+- `npm run perf:check` after the build (about 20 min): the game's own JS, frame, draw-call, bundle and memory budgets.
 - For a release that touched balance, also `npm run balance:sweep`.
 - `npm run wiki:pictures` after the build: the wiki's pictures drawn again from this build's models. If any changed
   (`git status src/wiki/pictures`), commit them to main with the devlog: the wiki shows them once that's deployed.
