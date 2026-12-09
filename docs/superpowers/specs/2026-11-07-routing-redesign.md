@@ -722,6 +722,20 @@ signal** is three things, all read, none new:
 - `SHOWN_RED` (`Sim.shownRed`, red painted over a green for a held train) goes: the aspect is red for it.
 - `blockOne` doesn't count a train against its own tail (a lone signal on a ring: the block is the whole ring).
 
+**In each mode** (the dispatcher spec, `2026-11-18-dispatcher.md` §13–15):
+- *Dispatcher off (new games' default: sections and the router).* Leave past a signal is sections' (`Sections.mayPass`:
+  the train's move runs past the joint, or the joint is inside the slot it stands in). The owner says false or nothing,
+  never true, so the way past is always checked as well (sections' grants aren't exclusive: followers share a section
+  block by block).
+- *Dispatcher on (☰ "Train dispatcher (beta)").* Its signal reading of its holds stays as it was, but goes through the
+  same owner. The gate's hold-ends (`gateAt`, renamed `holdEndAt`) answer false for the train whose hold ends at that
+  signal. `clearFor` (`OWNER`) answers true past a hold, so the dispatcher vouches for the way. A train handed to
+  sections (`ASIDE_GATE`) gets sections' `mayPass`. Trains it doesn't hold get its null and the way check, as before.
+  `aspect` gives the rest aspect as before.
+- Either way the sim has one answer per train (`bookedPast`); only the owner differs. Every gate below runs both ways:
+  routing cases with `ROUTING_DISPATCHER` off and on (`known.ts`, `known-on.ts` may only shrink), fuzz on and off, and
+  jams 24 maps × 3 seeds on and off, against main.
+
 **What players will see:**
 - A train waiting for its turn on its line stands at a red signal, always (before: painted red over a green the sim
   kept, and not for every kind of wait).
