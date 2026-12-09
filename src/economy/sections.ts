@@ -2736,7 +2736,13 @@ export class Sections {
         continue;
       }
       const t = this.sim.findCar(u)?.train;
-      if (t && this.holdsIn(t.id, section, info.topo, SECTION_ALONG ? along : undefined)) return u;
+      if (DBG_ENV.USERLOG && t) {
+        const m = this.states.get(u)?.move;
+        const old = !!(m && m.sections.includes(section)) || t.bogies.some((b) => info.topo.sectionOf.get(b.pieceId) === section);
+        const nw = this.holdsIn(t.id, section, info.topo, SECTION_ALONG ? along : undefined, u);
+        if (old !== nw) console.log(`USER t=${this.sim.ticks} asker e${engine} u e${u} section ${section} old=${old} new=${nw} move=${m ? `${m.dest}:${m.sections}` : "-"} booked=${this.books.bookedOf(t.id).map((b) => b.pieceId).join(",")} capAt=${this.states.get(u)?.capAt} disp=${!!this.host.dispatchedWay?.(u)}`);
+      }
+      if (t && this.holdsIn(t.id, section, info.topo, SECTION_ALONG ? along : undefined, u)) return u;
     }
     // (A train not working the track (standing, on no line or another's): in the way only on its way, once that's
     // known (`along`). A section can be most of the map: #29, "blocked by a train all the way on the other side".)
@@ -3785,14 +3791,26 @@ export class Sections {
   }
   private sweptAt = -1;
 
-  /** Does train `trainId` hold (booked ahead, or under its cars) a piece of `section`; with `along`, one on that way? */
-  private holdsIn(trainId: number, section: number, topo: Topology, along?: ReadonlyMap<number, number>): boolean {
+  /**
+   * Does train `trainId` stand in `section` (an axle there, as before) or hold a piece of it booked ahead (routing
+   * redesign step 5); with `along`, on that way? (By axles, not the cars' ends: a nose overhanging the first piece past
+   * a slot doesn't take the section; the booking's own check goes by cars and paths, `grant`.)
+   */
+  private holdsIn(trainId: number, section: number, topo: Topology, along?: ReadonlyMap<number, number>, engine = -1): boolean {
+    const t = this.sim.getTrain(trainId);
+    if (t?.bogies.some((b) => topo.sectionOf.get(b.pieceId) === section && (!along || along.has(b.pieceId)))) return true;
+    const booked = this.books.bookedOf(trainId);
+    if (booked.length === 0) {
+      // (Not limited by sections now (the dispatcher's again): its last move still counts, as before step 5.)
+      const st = engine >= 0 ? this.states.get(engine) : this.stateOfTrain(trainId);
+      return !!st?.move && st.move.sections.includes(section);
+    }
     const table = this.books.now();
-    for (const p of table.piecesOf(trainId)) if (topo.sectionOf.get(p) === section && (!along || along.has(p))) return true;
-    // (Alone on the map, nothing is kept under it: its axles.)
-    if (this.sim.trainCount < 2) {
-      const t = this.sim.getTrain(trainId);
-      return !!t && t.bogies.some((b) => topo.sectionOf.get(b.pieceId) === section && (!along || along.has(b.pieceId)));
+    for (const b of booked) {
+      if (topo.sectionOf.get(b.pieceId) !== section || (along && !along.has(b.pieceId))) continue;
+      // (Booked and over it now, by a car's overhang alone: where it stands, counted by its axles above.)
+      if (table.holdsOn(b.pieceId).some((h) => h.key === trainId && h.kind === "under")) continue;
+      return true;
     }
     return false;
   }
