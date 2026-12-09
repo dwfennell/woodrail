@@ -9,7 +9,8 @@
 //
 // Harness shortcuts (named; not what's tested): the world held still by the pause flag (a running train draws, and
 // moves between the two pictures); the every-caster redraw is asked for by `invalidate` with a shadow pass, as any
-// change to the world asks for it.
+// change to the world asks for it; each drag starts where the game's own press test (`Interaction.pick`) finds nothing,
+// so it pans rather than picks something up.
 //
 // Usage: npm run e2e:shadow-pan [-- <out dir>]   (default out: e2e-out/shadow-pan). Starts its own dev server.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -61,16 +62,34 @@ try {
   const fit = () => p.evaluate(() => ({ ...window.woodrail.stage.shadowFit }));
   const target = () => p.evaluate(() => window.woodrail.controls.target.toArray().map(Math.round));
 
-  // A finger's drags across the map, high on the screen (clear of anything a phone shows over its middle).
+  // A finger's drags across the map, from bare ground (a drag from a piece, a train or a prop picks it up instead: the
+  // start found by the game's own press test, `Interaction.pick`), in the upper part of the screen (clear of anything
+  // a phone shows over its middle). Each drag's mode is looked at halfway: the view's, not something held.
   const vp = p.viewportSize();
+  const modes = new Set();
   const drag = async (dx, dy) => {
-    const x = vp.width / 2 - dx / 2;
-    const y = vp.height * 0.3 - dy / 2;
+    const at = await p.evaluate(
+      ({ w0, h0, dx, dy }) => {
+        const it = window.woodrail.interaction;
+        for (let j = 0; j < 12; j++)
+          for (let i = 0; i < 8; i++) {
+            const x = w0 * (0.15 + 0.1 * i);
+            const y = h0 * (0.12 + 0.04 * j);
+            const ok = (px, py) => px > 10 && py > 60 && px < w0 - 10 && py < h0 * 0.6;
+            if (ok(x, y) && ok(x + dx, y + dy) && !it.pick(x, y, true)) return [x, y];
+          }
+        return null;
+      },
+      { w0: vp.width, h0: vp.height, dx, dy },
+    );
+    if (!at) throw new Error("no bare ground to start a drag from");
+    const [x, y] = at;
     await p.mouse.move(x, y);
     await p.mouse.down();
     for (let i = 1; i <= 12; i++) {
       await p.mouse.move(x + (dx * i) / 12, y + (dy * i) / 12);
       await p.waitForTimeout(30);
+      if (i === 6) modes.add(await p.evaluate(() => window.woodrail.interaction.mode.kind));
     }
     await p.mouse.up();
   };
@@ -88,7 +107,7 @@ try {
   const fit1 = await fit();
   // (The drags went out and came back: somewhere along the way the view moved by more than a tenth of the shadow
   // camera's radius, a shift.)
-  check("the drags panned the view", JSON.stringify(start) !== JSON.stringify(far) || panned.shift > 0, JSON.stringify({ start, far }));
+  check("the drags panned the view (nothing picked up)", ![...modes].some((m) => m.startsWith("drag-")) && panned.shift > 0, JSON.stringify({ start, far, modes: [...modes] }));
   check("panning shifted the shadows, kept and moved (not every caster drawn again)", panned.all === 0 && panned.shift > 0, JSON.stringify({ panned, fit0, fit1 }));
 
   // The picture now against the same view with every caster drawn again.
