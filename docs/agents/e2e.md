@@ -124,7 +124,12 @@ leaves it out; `--list` marks it "(only when named)".
 ```
 npm run e2e:affected                 # against origin/main
 npm run e2e:affected -- HEAD~3       # against another base
-npm run e2e:affected -- --run        # and run them, one after another
+npm run e2e:affected -- --run        # and run them, side by side (a job for every 4 cores)
+npm run e2e:affected -- --run --jobs 1   # one after another, output in the terminal as before
+npm run e2e:affected -- --suites "crane touch:blocker,defaults" --run   # just these (CI's form)
+npm run e2e:affected -- --all --run  # every suite
+npm run e2e:affected -- --no-coverage    # by RULES alone, as before recordings
+npm run e2e:affected -- --all --record-coverage --run   # every suite, recording what each runs (a few hours)
 npm run e2e:affected -- --json
 npm run e2e:affected -- --check      # every rule names a real suite and group
 ```
@@ -133,7 +138,8 @@ It diffs the working tree (commits, staged, unstaged, new files) against the mer
 `RULES` in `scripts/e2e/affected.mjs`: a glob (or list of them) and what it affects, `"suite"` or
 `"suite:group,group"`. Rules add up. An e2e script maps to its own suite; touch.mjs's own changes to the groups whose
 functions they're in (`touchGroupsOf`: a change to a shared helper, the boot or `openMode` is the whole suite).
-`IGNORE` (docs, `*.md`, unit tests, tools that aren't e2e) maps to nothing. **A path no rule matches gets `SMOKE`**, a
+`IGNORE` (docs, `*.md`, unit tests, tools that aren't e2e) maps to nothing. Where coverage has been recorded, a
+code file under `src/` is picked by what the suites ran instead (below, "Picked by coverage"). **A path no rule matches gets `SMOKE`**, a
 few quick touch groups across the game and click's `desktop` (about 6 min), and is listed as unmapped: add a rule for
 it. So do the paths that reach everywhere (src/main.ts, game.ts, the build, the harness's lib).
 
@@ -154,6 +160,63 @@ e2e:affected -- --nightly --run` (about 80 min), so what the narrowed selection 
 The estimate it prints is from each group's measured time (`GROUP_SECONDS`; else the suite's minutes shared out). The map is by hand, from what each suite's header says it drives; when you add a suite, add it to
 `SUITES` and give it rules for the code it's there to cover; when you add a module, a rule saves every later branch the
 core set's hour.
+
+### Picked by coverage: what each suite ran
+
+A code file under `src/` that some recording ran is picked by what the suites ran, not by `RULES`: the units (a
+suite, or a grouped suite's group) whose recording ran one of the diff's lines.
+
+- **Recording.** `--record-coverage` with `--run` has each suite record V8's block coverage of every page and worker
+  it opens (CDP `Profiler.startPreciseCoverage`, `scripts/e2e/lib/coverage-record.mjs`, loaded with `--import` as
+  `profile.mjs` is), mapped through the dev server's source maps to lines of `src/`, and those lines to the functions
+  they're in (`scripts/e2e/lib/scopes.mjs`: `Economy.work`, `carAlong`, `hud.onTap`, `boot.on(resize)`, `<module>`).
+  Each group of a grouped suite records alone (its suite's boot counts for every group; `groups.mjs` marks them),
+  every group runs afresh (`E2E_RESUME=0`). It writes `<suite>/<group>.json` (`all.json` without groups) into
+  `.git/e2e-coverage/` of the main checkout: one place for every worktree, never committed (`E2E_COVERAGE_DIR` moves
+  it). `--all --record-coverage --run --jobs 4` records every suite (a few hours); the nightly
+  `--nightly --record-coverage --run` keeps touch's and click's fresh. A suite on a build (`tray`, `prefetch`:
+  `coverage: false`) can't be mapped to `src/` and stays on `RULES`.
+- **Selection** (`scripts/e2e/lib/coverage-pick.mjs`). A line of the merge base taken out or changed picks the units
+  that ran it. Code put in picks the units that ran the lines either side of it in the same function. A function the
+  base hadn't got picks nothing by itself: what calls it is a changed line too. Lines with no code (comments, imports
+  that bind names, types) pick nothing. A recording of an older commit has its lines carried to the merge base's
+  through git's diff of the two blobs; where the two differ, or the blob is gone, the recording's function names
+  stand in (the units that ran that function at all).
+- **Lines many suites run** (the boot, the frame, a hot path such as `Economy.work`'s yard loop: run by 35% of the
+  recorded suites or more) pick the smoke set and the 3 units that ran the most of the code around them (25 lines
+  either side, in the same function, a line fewer units ran counting more), not all of them: a one-line change to
+  the yard loop is about 50 suites and 4½ hours of their own time otherwise. The nightly job runs every suite behind
+  them. `E2E_COMMON_SHARE=1 npm run e2e:affected` picks every unit that ran such a line (`0.5`, half the suites, and so
+  on).
+- **Floor and fallbacks.** Any code change still gets `SMOKE`. `RULES` still pick for a file no recording ran, a new
+  file, a non-code file (CSS, models, `public/`), an e2e script, and, for a recorded file, the suites and groups no
+  recording has, or whose recording run failed (it may have stopped short). The comments / words / paint
+  classification comes first, as before.
+- **Recording is slow for some suites.** V8's block coverage counts in the bytecode, so code that runs hot runs
+  several times slower: situation-help took 22 min recorded, 2 without, and history failed recorded and passes
+  without. Their recordings are kept as partial (`passed: false`), and RULES pick them as well.
+
+The output says, for each such file, how many lines changed, which units ran them, which are common, which no suite
+ran, and the new functions. `--json` has it under `light` (kind `coverage`).
+
+### Side by side: `--jobs`
+
+`--run` runs the selection `--jobs N` at a time (default: one for every 4 cores, so 4 on a 16-core Mac; `E2E_JOBS`
+sets it too). Each suite is a headless Chrome on SwiftShader and a Vite dev server of its own, about 2–3 cores while it
+draws; ports are free ones, and each job slot keeps its own Vite dependency cache (`E2E_VITE_CACHE`,
+`node_modules/.vite-e2e/<slot>`). `scripts/e2e/lib/parallel.mjs` does it:
+
+- **Units.** A suite is a unit; a grouped suite whose selection is over 8 minutes is cut into `E2E_SHARD` slices (at
+  most twice the jobs), each with the same `E2E_ONLY`, so touch's or draw's groups run side by side too. Slices of one
+  suite share its checkpoint file (`groups.mjs` merges what the others wrote). Longest first.
+- **Output.** With more than one job each unit's output goes to `e2e-out/affected-run/<unit>.log`; the terminal gets a
+  line as each ends (and a failed one's last 25 lines at once). At the end, a table: each unit's result, time and pass
+  line, the wall time, and the units' times added up.
+- **Retries.** A unit that failed runs again on its own once the rest are done (`--retries=N`, default 1; its groups
+  that passed are cached, so only the failed ones run again). A pass then is marked **flaky** in the table: a suite that
+  is flaky under load either waits on wall-clock time where it should wait on game time (`testClockIn`, below), or, if
+  it can't, is marked `alone: true` in `SUITES` and runs after the rest with nothing beside it.
+- A unit is killed past 3× its estimate (at least 20 min).
 
 ## Pictures: `scripts/e2e/lib/shot.mjs`
 

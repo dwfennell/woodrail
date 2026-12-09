@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
 import { pinClocksIn, stillIndustriesIn } from "../../scripts/e2e/pin-clocks.mjs";
+import { quiet } from "../../scripts/e2e/lib/shot.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OUT = process.argv[2] ?? "e2e-out/workshop";
@@ -161,6 +162,9 @@ await shot("01-shares-with-towns");
 // Takes all planks: only the card changes. The map isn't drawn again for it (no `invalidate`); a touch anywhere wakes
 // the loop for a frame or two all the same, as a tap on the line under the choice does (counted to compare).
 const tapFrames = async (selector) => {
+  // (Counted from a still page (`quiet`): a loaded machine's last frames of the step before landed in the count, 5 to a
+  // plain tap's 3, with no invalidate.)
+  await quiet(p, 20000);
   const f0 = await p.evaluate(() => {
     const w = window.woodrail;
     window.__inval = 0;

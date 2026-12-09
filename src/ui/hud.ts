@@ -529,6 +529,8 @@ export class Hud {
   private readonly toastQueue: { message: string; celebrate: boolean; ms: number; urgent: boolean; tap?: () => void }[] = [];
   /** When a button of the HUD was last pressed: a toast soon after answers it (it shows even over a card). */
   private lastButtonAt = -Infinity;
+  /** A HUD button's click is being handled (set as it's dispatched, cleared after): a toast now answers it. */
+  private answering = false;
   /** A toast waits for an open card to close (there was no room for it above the card). */
   private toastWaitsForCard = false;
   /** The toast on screen, from the queue (null: none, or a held piece's refusal). */
@@ -561,6 +563,17 @@ export class Hud {
       if (t.closest("button") && !t.closest(".tray-item")) h.buttonTap();
       if (t.closest("button")) this.lastButtonAt = performance.now();
     });
+    // A toast said while a button's click is handled answers it, however long the tap and the work took (a phone, or
+    // SwiftShader: "…has 2 tracks now" came 0.6 s after the touch, a plain hint, and waited for the card to close).
+    this.root.addEventListener(
+      "click",
+      (e) => {
+        if (!(e.target as HTMLElement).closest?.("button")) return;
+        this.answering = true;
+        setTimeout(() => (this.answering = false), 0);
+      },
+      { capture: true },
+    );
 
     const top = el("header", "topbar");
     const brand = el("div", "brand");
@@ -3384,7 +3397,7 @@ export class Hud {
    * waiting, a few wait at most, and the same message isn't queued twice.
    */
   toast(message: string, celebrate = false, ms = 2200, tap?: () => void): void {
-    this.queueToast(message, celebrate, ms, performance.now() - this.lastButtonAt < TOAST_ANSWER_MS, tap);
+    this.queueToast(message, celebrate, ms, this.answering || performance.now() - this.lastButtonAt < TOAST_ANSWER_MS, tap);
   }
 
   /** Is toast `message` showing, or waiting its turn (not yet gone)? */
@@ -3458,8 +3471,12 @@ export class Hud {
     const plain = celebrate || urgent ? this.toastQueue.findIndex((q) => !q.celebrate && !q.urgent) : -1;
     if (plain !== -1) this.toastQueue.splice(plain, 0, t);
     else this.toastQueue.push(t);
+    // (Too many waiting: the oldest plain one goes (a hint, news), never an answer to what the player just did while a
+    // plain one waits. The oldest non-celebration was dropped before: Leave line's "…is off Red line (Undo puts it
+    // back)", at the queue's front behind a goal's celebration, went when the next hint came, and was never shown.)
     while (this.toastQueue.length > TOAST_QUEUE) {
-      const old = this.toastQueue.findIndex((q) => !q.celebrate);
+      const plain = this.toastQueue.findIndex((q) => !q.celebrate && !q.urgent);
+      const old = plain !== -1 ? plain : this.toastQueue.findIndex((q) => !q.celebrate);
       this.toastQueue.splice(old === -1 ? 0 : old, 1);
     }
     this.flushToasts();

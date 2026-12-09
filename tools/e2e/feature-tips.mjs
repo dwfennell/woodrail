@@ -479,10 +479,21 @@ if (!setup.error) {
       };
     }
   });
-  const f0 = await p.evaluate(() => window.woodrail.framesDrawn);
-  await p.waitForTimeout(2000);
-  const idle = (await p.evaluate(() => window.woodrail.framesDrawn)) - f0;
-  check("idle: no frames drawn over 2 s", idle === 0, `${idle} frames ${JSON.stringify(await p.evaluate(() => ({ asked: window.woodrail.__asked, speeds: window.woodrail.sim.trainIds().map((id) => window.woodrail.sim.getTrain(id).speed) })))}`);
+  // (The quietest of three 2 s spells, as e2e:rack: the game runs on, and an industry in view adding to its pile is a
+  // real change, drawn once (`DepotView.update` "changed"; CI, about one run in two, 2026-12-09). A tip asking for frames
+  // would draw in every spell.)
+  const spells = [];
+  for (let k = 0; k < 3; k++) {
+    const f0 = await p.evaluate(() => {
+      window.woodrail.__asked.length = 0;
+      return window.woodrail.framesDrawn;
+    });
+    await p.waitForTimeout(2000);
+    spells.push(await p.evaluate((f) => ({ frames: window.woodrail.framesDrawn - f, asked: [...window.woodrail.__asked] }), f0));
+    if (spells.at(-1).frames === 0) break;
+  }
+  const idle = Math.min(...spells.map((s) => s.frames));
+  check("idle: no frames drawn over 2 s (the quietest of three spells)", idle === 0, `${idle} frames ${JSON.stringify({ spells, speeds: await p.evaluate(() => window.woodrail.sim.trainIds().map((id) => window.woodrail.sim.getTrain(id).speed)) })}`);
 }
 
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));

@@ -88,13 +88,28 @@ async function phone() {
     await h.tapped(() => p.touchscreen.tap(at.x, at.y));
     return true;
   };
+  /**
+   * A town's growth offer ("… grew! Pick one") that came up while the trains ran is closed by its ✕, as a player would
+   * before tapping a train: it takes the card's place at the foot of the screen, and a tap meant for the card lands on
+   * it (2026-12-09: History tapped on the offer, the sheet never opened). It stays waiting on its badge.
+   */
+  h.closeOffers = async () => {
+    // (Paused first: no town grows between the ✕ and the tap that follows.)
+    await p.evaluate(() => (window.woodrail.paused = true));
+    await h.frames();
+    for (let k = 0; k < 3; k++) {
+      const up = await p.evaluate(() => [...document.querySelectorAll(".growth-sheet")].some((g) => !g.hidden && g.getBoundingClientRect().width > 0));
+      if (!up) return;
+      await h.tap(".growth-sheet:not([hidden]) .close");
+    }
+  };
   h.glide = async (v, dist) => {
     await p.evaluate(([v, dist]) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, v.y ?? 0, v.z), dist, { duration: 0.2, inRoom: true }), [v, dist]);
     await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
     await h.frames();
   };
   /** Tap a car object (an engine, by car id) or a tug (by boat id) where the game's own pick finds it, paused. */
-  h.tapThing = async (what, isOpen, dist = 900) => {
+  h.tapThing = async (what, isOpen, dist = 900, { keepPaused = false } = {}) => {
     await p.evaluate(() => (window.woodrail.paused = true));
     try {
       for (let k = 0; k < 4; k++) {
@@ -130,7 +145,7 @@ async function phone() {
       }
       return false;
     } finally {
-      await p.evaluate(() => (window.woodrail.paused = false));
+      if (!keepPaused) await p.evaluate(() => (window.woodrail.paused = false));
     }
   };
   /** Play on (the game's own frames, on the test clock) until `fn(arg)` is truthy, or `seconds` of game time pass. */
@@ -200,9 +215,11 @@ async function phone() {
   return h;
 }
 
-const box = (p, sel) => p.evaluate((sel) => {
+// (Measured once its card has finished coming on: `card-in` grows it from 0.96, so a 44 px button reads 42.8 mid-way.)
+const box = (p, sel) => p.evaluate(async (sel) => {
   const e = [...document.querySelectorAll(sel)].find((x) => x.getBoundingClientRect().width > 0);
   if (!e) return null;
+  await Promise.all((e.closest(".card")?.getAnimations() ?? []).map((a) => a.finished.catch(() => {})));
   const r = e.getBoundingClientRect();
   return { w: r.width, h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right };
 }, sel);
@@ -298,7 +315,10 @@ await group("train", async () => {
   );
   check("train: it carries logs to the sawmill and planks to the town, which pays (the payoff, in its log)", !!ran, JSON.stringify(ran));
   // Its card by a tap, History on it.
-  const opened = await h.tapThing({ engine: setup.engine }, () => window.woodrail.hud.engineCardOpen);
+  await h.closeOffers();
+  // (Left paused with its card open: running on while the card's measured and pictured, the train reached the town under
+  // load, the town grew, and its growth offer took the card's place before History was tapped.)
+  const opened = await h.tapThing({ engine: setup.engine }, () => window.woodrail.hud.engineCardOpen, 900, { keepPaused: true });
   check("train: a tap on the engine opens its card", opened);
   const btn = await box(p, ".engine-card:not([hidden]) .train-history");
   check("train: History on its card, 44 px", !!btn && btn.h >= 44 && btn.w >= 44, JSON.stringify(btn));
@@ -424,7 +444,8 @@ await group("boat", async () => {
     900,
   );
   check("boat: it sails and drops the logs at the second landing (the payoff, in its log)", !!dropped);
-  const opened = await h.tapThing({ boat: setup.boat }, () => document.querySelector(".boat-card")?.hidden === false, 800);
+  await h.closeOffers();
+  const opened = await h.tapThing({ boat: setup.boat }, () => document.querySelector(".boat-card")?.hidden === false, 800, { keepPaused: true });
   check("boat: a tap on the boat opens its card", opened);
   const btn = await box(p, ".boat-card:not([hidden]) .boat-history");
   check("boat: History on its card, 44 px", !!btn && btn.h >= 44, JSON.stringify(btn));
