@@ -2,10 +2,11 @@
 // was made and swapped in together, about 75 s on SwiftShader for the late map's 29). On the user's late map, on a
 // phone, by taps, straight after it loads:
 //   1. Add land opens.
-//   2. Chosen first: a plot for sale not drawn yet, chosen by a tap on its badge, is drawn within `BOUND_S` of the tap,
+//   2. Chosen first: a plot for sale not drawn yet, chosen by a tap on its badge, is drawn within the bound of the tap
+//      (`BOUND_S`, or `BOUND_FRAMES` of the page's drawn frames where they're slow),
 //      while the rest of the land around is still being made (ahead of them, not in turn).
 //   3. The old harbour's plot (-2, -2: far from the start, a harbour, a river and hills), chosen by a tap on its badge,
-//      is drawn within `BOUND_S` as it would be if bought (the payoff): the plot shown in the land around, its harbour
+//      is drawn within the bound as it would be if bought (the payoff): the plot shown in the land around, its harbour
 //      ruin built (the ruins view's tile for it, as land around), and its river's felt drawn.
 //   4. The land around is made once: all 29 plots drawn in the end, and not made again for the same map
 //      (`aroundToken` steps once a load).
@@ -25,11 +26,49 @@ const USER_MAP = readFileSync(`${ROOT}/docs/agents/reports/2026-12-06-warehouse-
 /** The old harbour's plot: far from the start, with a harbour, a river and hills. */
 const PLOT = { px: -2, pz: -2 };
 /**
- * The chosen plot is drawn within this long of the tap (s, the page's clock). Measured on the dev server (SwiftShader,
- * no throttling): 2.8 s, where before it waited for all 29 plots, about 75 s; set at about three and a half times that,
- * to hold on a slow runner and still fail if it's made in turn again.
+ * The chosen plot is drawn within this long of the tap (s, the page's clock), or `BOUND_FRAMES` of this page's drawn
+ * frames if that's longer. Measured on the dev server (SwiftShader, no throttling): 2.8 s, where before it waited for
+ * all 29 plots, about 75 s; set at about three and a half times that, to still fail if it's made in turn again.
  */
 const BOUND_S = 10;
+/**
+ * …or this many of the page's drawn frames, on a machine where they're slow. Headless Chrome composites in software:
+ * each drawn frame's commit reads the WebGL canvas back and waits for SwiftShader to finish it (a trace: ~0.85 s of each
+ * ~0.95 s frame here in `GLES2::ReadPixels`), so on a loaded CI runner a frame of the late map, zoomed out over a plot,
+ * takes seconds, and the tap, the glide and the plot drawn are two or three of them (CI, 2026-12-09: 13.4 s, the plot
+ * drawn before its tap, no frame for all of it, no shader made). A phone composites on its GPU. Made in turn, as before,
+ * is tens of frames: still a failure.
+ */
+const BOUND_FRAMES = 6;
+/**
+ * This page's time per drawn frame (ms) in the 8 s before `tap` (the page's clock), from the drawn frames noted since
+ * the load (`notePace`): the median between them, or null with fewer than 3. The machine's speed, for the bound, taken
+ * from what was drawn anyway, not from a wait (the land around would go on being made meanwhile).
+ */
+const framePace = (tap) =>
+  p.evaluate((tap) => {
+    const ts = window.__drawn.filter((t) => t < tap && t > tap - 8000);
+    const gaps = ts.slice(1).map((t, i) => t - ts[i]).sort((a, b) => a - b);
+    return gaps.length >= 2 ? Math.round(gaps[gaps.length >> 1]) : null;
+  }, tap);
+/** Note when each frame is drawn (`framesDrawn` stepping), watched each animation frame (a timer would starve). */
+const notePace = () =>
+  p.evaluate(() => {
+    const w = window.woodrail;
+    const drawn = (window.__drawn = []);
+    let f = w.framesDrawn;
+    const look = (t) => {
+      if (w.framesDrawn !== f) {
+        f = w.framesDrawn;
+        drawn.push(t);
+        if (drawn.length > 200) drawn.shift();
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+/** The bound (s) for a page drawing a frame every `ms` (null: not measured, `BOUND_S`). */
+const boundFor = (ms) => Math.max(BOUND_S, ms === null ? 0 : Math.round(BOUND_FRAMES * ms) / 1000);
 const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5476, strictPort: false }, logLevel: "error" });
 await server.listen();
 await server.warmupRequest("/src/main.ts");
@@ -53,6 +92,7 @@ await p.addInitScript(() => {
 await p.goto(`${PAGE}#load=${encodeURIComponent(USER_MAP)}`);
 await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 300000 });
 const runs0 = await p.evaluate(() => window.woodrail.aroundToken);
+await notePace();
 
 // 1. Straight after the load: Add land (by its button, or on a phone ☰ and then it), and the harbour plot's badge.
 await p.keyboard.press("Escape");
@@ -125,11 +165,13 @@ if (other && (await p.evaluate(() => window.woodrail.aroundPreparing))) {
     requestAnimationFrame(look);
   }, other);
   await p.touchscreen.tap(other.x, other.y);
-  await p.waitForFunction(() => window.__other.at !== null, null, { timeout: BOUND_S * 1000 * 10, polling: 500 }).catch(() => {});
+  await p.waitForFunction(() => window.__other.at !== null, null, { timeout: BOUND_S * 1000 * 30, polling: 500 }).catch(() => {});
   const o = await p.evaluate(() => window.__other);
+  const pace2 = await framePace(o.tap ?? Number.POSITIVE_INFINITY);
+  const bound2 = boundFor(pace2);
   const s2 = o.at === null ? null : Math.round(o.at) / 1000;
   console.log("  a plot not drawn at its tap:", JSON.stringify({ plot: [other.px, other.pz], s: s2, preparing: o.preparing }));
-  check(`a plot not drawn yet, chosen, is drawn within ${BOUND_S} s of the tap (took ${s2} s), ahead of the rest`, s2 !== null && s2 <= BOUND_S && o.preparing === true, JSON.stringify(o));
+  check(`a plot not drawn yet, chosen, is drawn within ${bound2} s of the tap (took ${s2} s), ahead of the rest`, s2 !== null && s2 <= bound2 && o.preparing === true, JSON.stringify({ ...o, msPerFrame: pace2 }));
 } else console.log("  (every plot for sale drawn already, or none on screen: no second plot chosen)");
 
 // 3. The harbour plot (far from the start: a harbour, a river and hills), by a tap on its badge.
@@ -162,6 +204,33 @@ await p.evaluate(async ({ px, pz }) => {
   const { landForSale } = await import("/src/game/world.ts");
   const { tileAt } = await import("/src/render/dressing/tiles.ts");
   const { SURF_RIVER } = await import("/src/landscape/index.ts");
+  // (For the log: what ran long around the tap: the game's frame, the land around's pieces, the ruins, timed in place.)
+  const long = (window.__long = []);
+  const time = (o, name, label) => {
+    const f = o[name].bind(o);
+    o[name] = (...a) => {
+      const t = performance.now();
+      try {
+        return f(...a);
+      } finally {
+        const d = performance.now() - t;
+        if (d > 250) long.push([t, label, d]);
+      }
+    };
+  };
+  for (const [o, name, label] of [[w, "frame", "frame"], [w, "syncRuins", "ruins"], [w.landscapeView, "prepareAround", "scenery"], [w.landscapeView, "warmAround", "felt"], [w.landscapeView, "showAround", "draw"], [w.landscapeView, "prepareBackdrop", "backdrop"], [w.renderer, "render", "render"]]) time(o, name, label);
+  // (And the frames' pace before the tap, and the main thread's long tasks: a gap with the thread idle is the GPU's.)
+  const beats = (window.__beats = []);
+  const beat = (t) => {
+    beats.push(t);
+    if (beats.length > 400) beats.shift();
+    requestAnimationFrame(beat);
+  };
+  requestAnimationFrame(beat);
+  const busy = (window.__busy = []);
+  new PerformanceObserver((l) => {
+    for (const e of l.getEntries()) busy.push([e.startTime, e.duration]);
+  }).observe({ type: "longtask" });
   const W = (window.__plot = { tap: null, seen: {}, preparingWhenDrawn: null, last: null, gap: 0, gapAt: null, programs: w.renderer.info.programs?.length ?? null, programsSeen: null });
   window.addEventListener("pointerdown", (e) => (W.tap ??= e.timeStamp), { capture: true });
   const land = landForSale(w.world.landscape, px, pz);
@@ -199,15 +268,29 @@ check("the card says what's on it: an old harbour and a river", /old harbour/i.t
 
 // …drawn: in the land around, its harbour ruin built, its river's felt drawn. Timed by the page's own clock (from the
 // tap's pointerdown to the first look that saw each): a busy page answers the test late, not the player.
-await p.waitForFunction(() => ["shown", "ruin", "river"].every((k) => window.__plot.seen[k] !== undefined), null, { timeout: BOUND_S * 1000 * 10, polling: 500 }).catch(() => {});
+await p.waitForFunction(() => ["shown", "ruin", "river"].every((k) => window.__plot.seen[k] !== undefined), null, { timeout: BOUND_S * 1000 * 30, polling: 500 }).catch(() => {});
+const pace3 = await framePace(await p.evaluate(() => window.__plot.tap ?? Number.POSITIVE_INFINITY));
+const bound3 = boundFor(pace3);
+console.log("  the page's time per drawn frame before the tap (ms):", pace3, "so the bound:", bound3, "s");
 const got = await p.evaluate(() => {
   const W = window.__plot;
   const at = (k) => (W.seen[k] === undefined ? null : Math.round(W.seen[k] - W.tap) / 1000);
   return { shown: at("shown"), ruin: at("ruin"), river: at("river"), preparing: window.woodrail.aroundPreparing, preparingWhenDrawn: W.preparingWhenDrawn, longestFrameGap: Math.round(W.gap) / 1000, gapFrom: Math.round(W.gapAt) / 1000, programs: [W.programs, W.programsSeen] };
 });
 const took = Math.max(got.shown ?? Infinity, got.ruin ?? Infinity, got.river ?? Infinity);
+const longs = await p.evaluate(() => window.__long.filter(([t]) => t > window.__plot.tap - 5000 && t < window.__plot.tap + 30000).map(([t, what, d]) => `${what} ${((t - window.__plot.tap) / 1000).toFixed(2)}s +${(d / 1000).toFixed(2)}s`));
+console.log("  long around the tap (from the tap):", longs.join(", ") || "none");
+const pace = await p.evaluate((took) => {
+  const { tap } = window.__plot;
+  const before = window.__beats.filter((t) => t < tap && t > tap - 8000);
+  const gaps = before.slice(1).map((t, i) => t - before[i]).sort((a, b) => a - b);
+  const end = tap + took * 1000;
+  const busyMs = window.__busy.reduce((m, [t, d]) => m + Math.max(0, Math.min(t + d, end) - Math.max(t, tap)), 0);
+  return { framesBefore: gaps.length, medianFrameBefore: Math.round(gaps[gaps.length >> 1] ?? -1), worstBefore: Math.round(gaps.at(-1) ?? -1), mainThreadBusyAfterTap: Math.round(busyMs) };
+}, Number.isFinite(took) ? took : 30);
+console.log("  frames before the tap, and the main thread after it (ms):", JSON.stringify(pace));
 console.log("  drawn after the tap (s, the page's clock):", JSON.stringify(got));
-check(`the chosen plot is drawn within ${BOUND_S} s of the tap (took ${took} s)`, got.shown !== null && took <= BOUND_S, JSON.stringify(got));
+check(`the chosen plot is drawn within ${bound3} s of the tap (took ${took} s)`, got.shown !== null && took <= bound3, JSON.stringify({ ...got, msPerFrame: pace3 }));
 check("…its harbour ruin is built, as land around", got.ruin !== null, JSON.stringify(got));
 check("…its river's felt is drawn", got.river !== null, JSON.stringify(got));
 await p.waitForTimeout(800);
