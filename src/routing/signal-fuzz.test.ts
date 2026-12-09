@@ -14,7 +14,8 @@ import { fuzz, ringFuzz } from "./scenarios";
  * blocks worked out apart from the sim (the tint's, `blocksOf`):
  *
  * - **greenOnTrain:** a plain block's signal (working by itself) never shows clear for two ticks running with a train on
- *   its block.
+ *   its block (but a block that loops back to its signal, as a ring with one, holding only the train coming round to
+ *   it: its own tail).
  * - **redForNothing:** a train never stands at a plain block's red for more than two ticks with its block clear of other
  *   trains, the signal not held, and no grant it waits for (`Sections.gateAt`).
  * - Every harness invariant (`redRun`: no train runs a red; `deadlock`), and a stall only with a signal ring or where the
@@ -107,8 +108,11 @@ function watched(sc: Scenario, seed: number, found: Found): Scenario {
         for (const m of layout.signals()) {
           const g = blocks.get(m.id);
           if (!g || g.junction || m.held || m.forced) continue;
+          // (Not its own tail: a block that loops back to its signal (a ring with one) holding only one train, the one
+          // coming round to it, is clear for it.)
           const by = on(g.block, -1);
-          const n = by !== -1 && sim.markClear(m.id) ? (greenRun.get(m.id) ?? 0) + 1 : 0;
+          const own = by !== -1 && g.block.has(pieceOfRef(m.at)) && on(g.block, by) === -1;
+          const n = by !== -1 && !own && sim.markClear(m.id) ? (greenRun.get(m.id) ?? 0) + 1 : 0;
           greenRun.set(m.id, n);
           if (n === 3) found.greenOnTrain.push(`${sc.name}: signal ${m.id} (piece ${pieceOfRef(m.at)}) green with train ${by} on its block, tick ${tick}`);
         }
