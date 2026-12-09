@@ -1,4 +1,3 @@
-import { loopSignalHold } from "./loop-signal";
 import { trainKey, type Sim, type Train } from "../sim";
 import { CHECK_TICKS, type Sections } from "./sections";
 import { driveOf, engineOf } from "../sim/train-cars";
@@ -75,13 +74,7 @@ export type Stuck =
    * two of its trains face each other (one waits on a train whose front comes toward it), where no signal helps: moving
    * one does, or (`loop`: another line's train, or one on no line) a passing loop there.
    */
-  | { kind: "signals"; by: number; headOn?: { loop: boolean; pair?: readonly [number, number] } }
-  /**
-   * In a ring of waits where a train (`by`) stands at a signal inside a passing loop's road, its tail over the loop's
-   * points (`loopSignalHold`, issue #31): no train gets into the loop past it. Moving that signal (`mark`) to the loop
-   * road's end is the fix.
-   */
-  | { kind: "loop-signal"; by: number; mark: number };
+  | { kind: "signals"; by: number; headOn?: { loop: boolean; pair?: readonly [number, number] } };
 
 /** What stalls read of the economy (or the harness). */
 export interface StallsHost {
@@ -295,9 +288,8 @@ export class Stalls {
         if (by && engine >= 0 && now - (this.waiting.get(start) ?? now) >= STARVED_S * 120) found.set(engine, { kind: "in-way", by: nameOf(by), loop: this.loopFixes(engine, by) });
         continue;
       }
-      // (A ring with a train at a signal inside a passing loop, its tail over the points: that signal, to move. Else a
-      // ring with a red signal in it: too many trains for the signals.)
-      const inLoop = why === "ring" ? this.loopSignalIn(chain) : null;
+      // (A ring with a red signal in it: too many trains for the signals. (A signal inside a passing loop's road no
+      // longer holds a train with its tail over the points: one too close to the points to wait at is passed, §R 4.4.))
       const signals = why === "ring" && chain.some((id) => sim.heldHow(id) === "signal");
       // (Two of its trains facing each other: no signal lets them pass; moving one is the fix, or a passing loop there.)
       const headOn = signals ? this.headOn(chain, on) : null;
@@ -313,7 +305,7 @@ export class Stalls {
         const [ha, hb] = headOn?.pair ?? [];
         const own = headOn && (headOn.mutual ? t === ha || t === hb : this.faces(t, by));
         const facing = headOn && (own ? { loop: this.loopFixes(engine, by) } : { loop: this.loopFixes(this.lineEngine(ha!), hb!), pair: [nameOf(ha!), nameOf(hb!)] as const });
-        found.set(engine, inLoop ? { kind: "loop-signal", ...inLoop } : signals ? { kind: "signals", by: nameOf(by), ...(facing ? { headOn: facing } : {}) } : why === "ring" ? { kind: "in-way", by: nameOf(by), loop: this.loopFixes(engine, by) } : why === "parked" ? { kind: "parked", by: nameOf(parked!) } : { kind: "too-many", lineId: why });
+        found.set(engine, signals ? { kind: "signals", by: nameOf(by), ...(facing ? { headOn: facing } : {}) } : why === "ring" ? { kind: "in-way", by: nameOf(by), loop: this.loopFixes(engine, by) } : why === "parked" ? { kind: "parked", by: nameOf(parked!) } : { kind: "too-many", lineId: why });
       }
     }
     // (Rings that have held `YIELD_S`: one of their trains gives way, where one can. Its ring's trains aren't stuck.)
@@ -396,20 +388,6 @@ export class Stalls {
         if (e >= 0) found.delete(e);
       }
     }
-  }
-
-  /** A train of these standing at a signal inside a passing loop, its tail over the loop's points: it and the signal. */
-  private loopSignalIn(ids: readonly number[]): { by: number; mark: number } | null {
-    const { sim } = this;
-    if (sim.layout.signalCount === 0) return null;
-    for (const id of ids) {
-      const key = sim.redSignalKeyAhead(id);
-      // (A mark's key: −1 − its id. An old signal piece stands where it's laid, not at a joint inside a road.)
-      if (key >= 0 || key === -1) continue;
-      const hold = loopSignalHold(sim.layout, sim, -1 - key);
-      if (hold && hold.trainId === id) return { by: nameOf(sim.getTrain(id)!), mark: -1 - key };
-    }
-    return null;
   }
 
   /** How far a train has got: its goal (a routed one's next stop or aim; −1: none) and its last end-of-line turn (tick). */

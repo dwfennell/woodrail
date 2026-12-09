@@ -62,7 +62,6 @@ export type TrainState =
   | { kind: "stuck"; why: "parked"; by?: number }
   | { kind: "stuck"; why: "signals"; by: number; headOn?: { loop: boolean; pair?: readonly [number, number] } }
   /** A train (`by`, maybe this one) at a signal inside a passing loop, its tail over the points (`mark`: that signal). */
-  | { kind: "stuck"; why: "loop-signal"; by: number; mark: number }
   /**
    * Kept waiting by trains coming at it on a long single track with no passing place, used by `lines` lines (sections'
    * `singleTrack`): `by`, the one it waits for now; `from` and `to`, the first and last stops on that track as it would
@@ -182,7 +181,6 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
       }
       if (s.kind === "parked") return { kind: "stuck", why: "parked", by: s.by };
       if (s.kind === "signals") return { kind: "stuck", why: "signals", by: s.by, headOn: s.headOn };
-      if (s.kind === "loop-signal") return { kind: "stuck", why: "loop-signal", by: s.by, mark: s.mark };
       // (Kept waiting on a long single track that lines share, with nowhere on it to pass: that, and where it runs.)
       const single = economy.sections.singleTrack(car.id);
       if (single) {
@@ -521,7 +519,6 @@ export function apartText(apart: { depotId: number; none?: true }, nameOf: (depo
 }
 
 /** The fix for a signal inside a passing loop holding a train over the points (issue #31): the engine and signal cards. */
-export const LOOP_SIGNAL_FIX = "Move that signal to the loop's end";
 /** The fix for a train kept waiting on a long single track lines share (`single-track`): somewhere to pass. */
 export const SINGLE_TRACK_FIX = "A passing loop in the middle lets trains pass";
 
@@ -610,7 +607,7 @@ export function engineView(
     }
   }
   // (Itself the train at the signal inside the loop: nobody else to show.)
-  const blocker = s.kind === "stuck" && s.why === "loop-signal" && sim.findCar(s.by)?.train === found.train ? null : blockerOf(sim, economy, s);
+  const blocker = blockerOf(sim, economy, s);
   // (Where it is, asked only for one with no line to be named by: a train on a line is named by that.)
   const place = blocker && blocker.car >= 0 && (!blocker.line || blocker.how === "parked" || blocker.how === "stopped") ? placeOf(blocker.car) : "";
   // A line with a train too many (no passing loop for it): a loop is the lasting fix, but taking a train off the track
@@ -730,12 +727,6 @@ function statusText(sim: Sim, economy: Economy, engineCarId: number, s: TrainSta
         return s.headOn.pair[0] === s.by ? `Stuck behind ${ahead}, which faces ${b} between the signals. ${fix}` : `Stuck: ${a} and ${b} face each other between the signals ahead. ${fix}`;
       }
       if (s.why === "signals") return "Stuck: too many trains for these signals. Add a signal";
-      // (Issue #31: a signal inside a passing loop's road holds a train with its tail over the loop's points; no train
-      // gets into the loop past it. Named: the train (this one or another), the fix the signal's own card says too.)
-      if (s.why === "loop-signal") {
-        const own = sim.findCar(engineCarId)?.train === sim.findCar(s.by)?.train;
-        return `Stuck: ${own ? "it stands" : `${trainLabel(sim, s.by)} stands`} at a signal inside the passing loop, its tail over the points. ${LOOP_SIGNAL_FIX}`;
-      }
       if (s.why === "single-track") {
         const from = placeLabel(nameOf, s.from);
         const to = placeLabel(nameOf, s.to);

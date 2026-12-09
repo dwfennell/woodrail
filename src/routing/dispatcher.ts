@@ -10,10 +10,10 @@
  *   (`search`, `withDetours`) decides, the trains granted counted where their holds end and the track up to there taken.
  *   A grant moves its hold's end to the move's waiting point (a detour or a loop's other road steered by `steerHint`'s
  *   aim), fair turns as the shadow's.
- * - **Signals** read the holds (§R 3.6): a signal at a train's hold's end shows red (`gateAt`).
+ * - **Signals** read the holds (§R 3.6): a signal at a train's hold's end shows red (`holdEndAt`, through `signalOwner`).
  *
  * What it replaces while on: sections' cap, steering hint and signal gate (`Economy.capFor`, the router's `granted`,
- * `Sim.signalGate`). What stays: the depot's and kit stops' caps, the router's points waits and the sim's signal blocks
+ * `Sim.signalOwner`). What stays: the depot's and kit stops' caps, the router's points waits and the sim's signal blocks
  * (a safety net), stall detection, line ends turning. Hand-run and parked trains are never held or steered (§4.4): they
  * stand in the search as track that's taken. Back-ups are not acted on yet.
  *
@@ -319,9 +319,9 @@ export interface DispatcherHost {
   couldSwap?(engine: number): boolean;
   /** `ASIDE`: a spare end on this train's line to step aside into (sections' `couldStepAside`), and is it aside now. */
   couldStepAside?(engine: number): boolean;
-  /** Sections' signal gate (the train each holds a signal red for, −1: none) and its version: for trains handed to them (`ASIDE`). */
-  sectionsGate?(ref: number): number;
-  sectionsGateVersion?(): number;
+  /** Sections' leave past a signal (`Sections.mayPass`) and its version: for trains handed to them (`ASIDE`). */
+  sectionsMayPass?(ref: number, trainId: number): boolean;
+  sectionsPassVersion?(): number;
   asideNow?(engine: number): boolean;
   /** Did the swap planner search its line, as laid, and find no plan? Not handed over again then. */
   swapFailed?(engine: number): boolean;
@@ -449,7 +449,7 @@ export class Dispatcher {
     return this.handedOff.has(engine);
   }
   private sigs = new Map<number, string>();
-  /** The signal at each held train's hold's end (joint ref → train id), for `gateAt`. */
+  /** The signal at each held train's hold's end (joint ref → train id), for `holdEndAt`. */
   private gate = new Map<number, number>();
   private gateVer = 0;
   /** The sim's trains (ids) at the last look: one new since (put down by hand, or made by a coupling) cuts back any hold over it. */
@@ -620,7 +620,7 @@ export class Dispatcher {
       }
     // (No event: but a train asking that hasn't been decided for `RETRY_TICKS` asks again (a detour's or a fair turn's
     // time may have come; nothing else changes while every train stands).)
-    this.refreshGate();
+    this.refreshHoldEnds();
     if (asking.length === 0) return;
     if (!changed && !asking.some((e) => sim.ticks - (this.holdsBy.get(e)?.decided ?? -Infinity) >= RETRY_TICKS)) return;
     // The event: each asking train decided, longest waiter first.
@@ -629,7 +629,7 @@ export class Dispatcher {
     this.oneWay = oneWayOf(ts);
     asking.sort((a, b) => (this.holdsBy.get(a)?.stood ?? Infinity) - (this.holdsBy.get(b)?.stood ?? Infinity) || a - b);
     for (const e of asking) this.decide(ts, snaps, e);
-    this.refreshGate();
+    this.refreshHoldEnds();
   }
 
   /**
@@ -2705,22 +2705,31 @@ export class Dispatcher {
   }
 
   /** The train held at the signal at this joint (its hold ends there), or −1: signals read the holds (§R 3.6). */
-  gateAt(ref: number): number {
-    const own = this.gate.get(ref) ?? -1;
-    if (own !== -1 || this.handedOff.size === 0 || !ASIDE_GATE || !this.host.sectionsGate) return own;
-    // (`ASIDE_GATE`: a train handed to sections (`ASIDE`) held at a signal by them: that signal red for it, as with the
-    // dispatcher off (fuzz seed 7 with signals: one held at its stop beside a green signal while the other stepped aside).)
-    const by = this.host.sectionsGate(ref);
-    if (by === -1) return -1;
-    for (const e of this.handedOff.keys()) if (this.host.sim.findCar(e)?.train.id === by) return by;
-    return -1;
+  holdEndAt(ref: number): number {
+    return this.gate.get(ref) ?? -1;
   }
 
-  gateVersion(): number {
-    return this.handedOff.size > 0 && ASIDE_GATE ? this.gateVer * 65536 + (this.host.sectionsGateVersion?.() ?? 0) + 1 : this.gateVer * 65536;
+  /**
+   * The dispatcher as the sim's signal owner (`Sim.signalOwner`, routing redesign §3.6, §4.4): red for a train at its
+   * hold's end; for a train handed to sections (`ASIDE_GATE`), sections' leave (fuzz seed 7 with signals: one held at
+   * its stop beside a green signal while the other stepped aside); else green iff its hold runs past (`clearFor`,
+   * `OWNER`), null for a train it doesn't hold.
+   */
+  signalOwner(owner: boolean): NonNullable<Sim["signalOwner"]> {
+    return {
+      clearFor: (ref, id) => {
+        if (this.holdEndAt(ref) === id) return false;
+        if (ASIDE_GATE && this.handedOff.size > 0 && this.host.sectionsMayPass && !this.host.sectionsMayPass(ref, id)) {
+          for (const e of this.handedOff.keys()) if (this.host.sim.findCar(e)?.train.id === id) return false;
+        }
+        return owner ? this.clearFor(ref, id) : null;
+      },
+      aspect: (ref) => this.aspect(ref),
+      version: () => (this.handedOff.size > 0 && ASIDE_GATE ? (this.host.sectionsPassVersion?.() ?? 0) * 7 + 1 : 0) + this.gateVer * 65536 + this.holdVer * 31,
+    };
   }
 
-  private refreshGate(): void {
+  private refreshHoldEnds(): void {
     const { layout, sim } = this.host;
     const next = new Map<number, number>();
     if (layout.signalCount > 0)

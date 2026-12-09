@@ -55,7 +55,9 @@ describe("the engine card's status line", () => {
       sim.tick();
       economy.tick();
       const t = sim.findCar(dandelion)!.train;
-      if (k % 60 === 0) said.add(engineStatus(sim, economy, dandelion, () => "?"));
+      // (From its first look on: the tick it's loaded, before sections have looked at it, it has no leave past yet and
+      // the signal is red for it (routing redesign §4.4), for that tick.)
+      if (k % 60 === 0 && k > 0) said.add(engineStatus(sim, economy, dandelion, () => "?"));
       if (!t.bogies.some((b) => b.pieceId === 13 || b.pieceId === 299)) left = k / 120;
     }
     expect(left).toBeGreaterThanOrEqual(0);

@@ -34,7 +34,7 @@
  *
  * Checks read state only: running them never changes how a train moves (trajectory hashes identical with them on).
  */
-import { SIM_HZ, type Sim, type Train, type TurnSeen } from "./sim";
+import { SIM_HZ, STAND_SHORT, type Sim, type Train, type TurnSeen } from "./sim";
 import { CAR_SPECS } from "./cars";
 import type { Cursor } from "./cursor";
 import { connectorRef, doubleTrack, getPieceDef, pathsFoul, pathExitConnector, pathLength, pieceOfRef, type Layout } from "../track";
@@ -143,8 +143,6 @@ const GHOST_TICKS = SIM_HZ;
 const SPLIT_DEPTH = 6;
 /** greenHeld: how long (s) a train may stand at a clear signal it faces before it's a break. */
 export const GREEN_HELD_S = 5;
-/** greenHeld: how far past a mark's stop point (mm, front axle to the joint) a train still stands "at" it. */
-const GREEN_NEAR = 30;
 /** netActed: how long (s) a granted train may stand held by another train's guards before it's a break. */
 export const NET_S = 1;
 
@@ -420,7 +418,7 @@ export class Invariants {
 
   /**
    * greenHeld: a lever-on train standing at a signal (a mark) it faces, its front axle within its stop point and
-   * `GREEN_NEAR` past it, the signal clear, not busy at a stop, for `GREEN_HELD_S`: said once a stand.
+   * its joint (routing redesign §6 F2: at it, not a distance past it), the signal clear, not busy at a stop, for `GREEN_HELD_S`: said once a stand.
    */
   private checkGreen(t: Train, key: number, engine: number, m: TrainMemo): void {
     const { sim, layout } = this.world;
@@ -431,8 +429,8 @@ export class Invariants {
       return;
     }
     const at = this.signalFaced(t, net > 0);
-    // (As the player is shown it: red for a train held standing at it, `Sim.shownRed`.)
-    if (at === null || !sim.signalList().find((g) => g.key === at)?.clear || sim.shownRedAt(at)) {
+    // (As the player is shown it: the answer for the train coming to it, this one, §R 4.4.)
+    if (at === null || !sim.signalList().find((g) => g.key === at)?.clear) {
       m.green = 0;
       m.greenSaid = false;
       return;
@@ -444,7 +442,7 @@ export class Invariants {
     }
   }
 
-  /** The signal (its key, a mark's) a train's leading axle stands at, facing it (within `GREEN_NEAR` of its stop point); or null. */
+  /** The signal (its key, a mark's) a train's leading axle stands at, facing it (at or past its stop point, short of its joint); or null. */
   private signalFaced(t: Train, forward: boolean): number | null {
     const { layout } = this.world;
     const b = forward ? t.bogies[0] : t.bogies[t.bogies.length - 1];
@@ -460,8 +458,9 @@ export class Invariants {
     const len = pathLength(def.paths[b.pathIndex].geom);
     const toJoint = forward ? len - b.s : b.s;
     const inset = CAR_SPECS[(forward ? t.cars[0] : t.cars[t.cars.length - 1]).kind].bogieInset;
-    // (The mark's stop point: the nose 6 mm short of the joint, its axle the bogie's inset further.)
-    return toJoint <= 6 + inset + GREEN_NEAR ? -1 - mark.id : null;
+    // (The mark's stop point: the nose `STAND_SHORT` short of the joint, its axle the bogie's inset further; a hair's
+    // slack for where braking left it.)
+    return toJoint <= STAND_SHORT + inset + 0.5 ? -1 - mark.id : null;
   }
 
   /**
@@ -686,7 +685,9 @@ export class Invariants {
       if (sim.signalOwner && sim.signalOwner.clearFor(connectorRef(was.pieceId, exit), id) !== null) continue;
       let inBlock = this.entered.get(g.key);
       if (!inBlock) this.entered.set(g.key, (inBlock = new Set()));
-      if (inBlock.size > 0 && !late) this.break("blockOne", `${nameOf(id)} came into signal ${g.key}'s block with ${[...inBlock].map(nameOf).join(",")} in it`, n?.engine, g.pieceId);
+      // (Not against its own tail: a lone signal on a ring has the whole ring for its block, the train's tail in it.)
+      const others = [...inBlock].filter((x) => x !== id);
+      if (others.length > 0 && !late) this.break("blockOne", `${nameOf(id)} came into signal ${g.key}'s block with ${others.map(nameOf).join(",")} in it`, n?.engine, g.pieceId);
       inBlock.add(id);
     }
   }

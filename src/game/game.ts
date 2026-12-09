@@ -2141,10 +2141,10 @@ export class Game {
   private markAspects(): { markClear(id: number): boolean; readonly signalsVersion: number } {
     const game = this;
     return {
-      // (As the player is shown them: a train held standing at one shows it red, `Sim.shownRed`.)
-      markClear: (id) => game.sim.markShown(id),
+      // (Each shows the answer for the train coming to it: red for one held there, routing redesign §4.4.)
+      markClear: (id) => game.sim.markClear(id),
       get signalsVersion() {
-        return game.sim.shownVersion;
+        return game.sim.signalsVersion;
       },
     };
   }
