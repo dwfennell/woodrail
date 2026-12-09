@@ -2,7 +2,7 @@ import { InstancedMesh, Matrix4, MeshStandardMaterial } from "three";
 import { describe, expect, it } from "vitest";
 import { CELL, FEAT_TREE, generateLandscape } from "../../landscape";
 import type { Materials } from "../materials";
-import { buildTrees, MAX_LEAN, PLANTED_KINDS, TREE_KINDS, treeKind, treePlacements, type PlaceTrees, type TreePlacement } from "./trees";
+import { buildTrees, MAX_LEAN, PLANTED_KINDS, TREE_KINDS, treeKind, treePlacements, type PlaceTrees, type SetCoarse, type TreePlacement } from "./trees";
 
 describe("treePlacements", () => {
   const land = generateLandscape(11);
@@ -67,6 +67,23 @@ describe("buildTrees", () => {
     expect(meshesOf(buildTrees(placements, mats))).toHaveLength(11);
     expect(meshesOf(buildTrees(placements, mats, true))).toHaveLength(10); // no bases
     expect(meshesOf(buildTrees(placements.filter((t) => t.kind === "rock"), mats))).toHaveLength(1);
+  });
+
+  it("a far set's coarse shapes: the same meshes, materials and instances, about half the triangles", () => {
+    const g = buildTrees(placements, mats, false, true);
+    const meshes = meshesOf(g);
+    const tris = () => meshes.reduce((n, m) => n + (m.geometry.index ? m.geometry.index.count : m.geometry.getAttribute("position").count) / 3, 0);
+    const full = tris();
+    const geometries = meshes.map((m) => m.geometry);
+    const setCoarse = g.userData.setCoarse as SetCoarse;
+    expect(setCoarse(true)).toBe(true);
+    expect(setCoarse(true)).toBe(false);
+    expect(tris()).toBeLessThan(full * 0.7);
+    for (const m of meshes) for (const name of Object.keys(geometries[meshes.indexOf(m)].attributes)) expect(m.geometry.getAttribute(name)).toBeTruthy();
+    expect(setCoarse(false)).toBe(true);
+    expect(meshes.map((m) => m.geometry)).toEqual(geometries);
+    // (Only far sets have them.)
+    expect(buildTrees(placements, mats).userData.setCoarse).toBeUndefined();
   });
 
   it("hides and shows every part of every kind as trees step aside", () => {

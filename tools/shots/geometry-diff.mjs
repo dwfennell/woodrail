@@ -14,6 +14,9 @@
 // and didn't draw, is a train drawn where it isn't. (Across builds the trains aren't comparable: where they stand after
 // a load depends on its first ticks.)
 //
+// `--show-trains`: the trains' views, the trains kept in sight where the save puts them (paused from the start, the sim
+// never stepped), compared across builds as the static views are: for changes to how trains are drawn or cast shadows.
+//
 // PNGs in <out> (default e2e-out/geometry-diff), and geometry-diff.json. Run the same build twice for the noise floor.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -30,6 +33,8 @@ const BEFORE = opt("before", ROOT);
 const AFTER = opt("after", ROOT);
 const OUT = opt("out", "e2e-out/geometry-diff");
 const TRAINS = args.includes("--trains");
+const SHOW_TRAINS = args.includes("--show-trains");
+const KEEP_TRAINS = TRAINS || SHOW_TRAINS;
 const MAP_FILE = { late: "late-game.txt", sandbox: "big-sandbox.txt", warehouse: "warehouse.txt" }[opt("map", "late")];
 mkdirSync(OUT, { recursive: true });
 const MAP = readFileSync(`${ROOT}/tools/perf/maps/${MAP_FILE}`, "utf8").trim();
@@ -98,12 +103,12 @@ async function shoot(root, tag) {
     const running = w.sim.trainIds().map((id) => w.sim.getTrain(id)).filter((t) => t.cars.some((c) => c.kind === "engine" && c.lever !== 0)).sort((a, b) => a.id - b.id)[0];
     const train = running ? { x: running.world[0].x, z: running.world[0].z } : { x: mx, z: mz };
     return { town: { x: town.x, z: town.z }, industry: { x: ind.pose.x, z: ind.pose.z, type: ind.type }, middle: { x: mx, z: mz }, train };
-  }, TRAINS);
+  }, KEEP_TRAINS);
   const out = {};
-  for (const v of TRAINS ? TRAIN_VIEWS : VIEWS) {
+  for (const v of KEEP_TRAINS ? TRAIN_VIEWS : VIEWS) {
     const c = spots[v.on];
     const info = await p.evaluate(
-      async ({ v, c, trains }) => {
+      async ({ v, c, trains, step }) => {
         const w = window.woodrail;
         // (A train view: on where its train is now, the steps before having moved it on.)
         if (v.on === "train") {
@@ -147,7 +152,7 @@ async function shoot(root, tag) {
           triangles = n;
         }
         await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 30000))]);
-        if (trains) {
+        if (step) {
           // The sim stepped a tick a frame (paused: these steps only), the camera still; then left to come to rest.
           const dt = 1 / 30;
           for (let k = 0; k < 40; k++) {
@@ -160,7 +165,7 @@ async function shoot(root, tag) {
         }
         return { triangles };
       },
-      { v, c, trains: TRAINS },
+      { v, c, trains: KEEP_TRAINS, step: TRAINS },
     );
     const file = `${OUT}/${v.name}-${tag}.png`;
     const png = await p.screenshot({ path: file, timeout: 0, animations: "allow", caret: "initial" });
@@ -215,7 +220,7 @@ const differ = (a, b) =>
     },
     { a, b },
   );
-for (const v of TRAINS ? TRAIN_VIEWS : VIEWS) {
+for (const v of KEEP_TRAINS ? TRAIN_VIEWS : VIEWS) {
   const a = before.shots[v.name];
   const b = after.shots[v.name];
   const diff = await differ(a.png, b.png);

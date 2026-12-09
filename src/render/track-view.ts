@@ -991,11 +991,16 @@ export class TrackView {
   private readonly endSwaps = new Map<number, number>();
   /** Raised pieces with an end pier left out (`openEnds`), as of the last sync. */
   private readonly openIds = new Map<number, number>();
-  /** One projecting tongue per joint and per free male end. */
-  private pegMesh: InstancedMesh | null = null;
-  /** Each peg's piece and end, by instance. */
+  /**
+   * One projecting tongue per joint and per free male end: a mesh per tile (the track's tiles, by the peg's piece), so
+   * a tile out of view, or out of the shadow camera's, draws none of its pegs. (One mesh for the whole map drew all of
+   * a big map's pegs in every frame and shadow pass: ~1,000, 96k triangles each time.)
+   */
+  private readonly pegMeshes = new Map<string, { mesh: InstancedMesh; pegs: number[] }>();
+  /** Each peg's piece and end, and where it's drawn (its tile's mesh and instance), by peg. */
   private pegOwners: number[] = [];
   private pegEnds: number[] = [];
+  private pegDrawn: { mesh: InstancedMesh; k: number }[] = [];
   /** Turnback flag: a pole standing on the buffer block and a pennant, in piece-local space. */
   private readonly flagParts = turnbackFlagParts();
   /** Each switch's levers (one; a wye's three, one at each corner: `PieceDef.cornerLevers`), by piece id. */
@@ -1080,10 +1085,12 @@ export class TrackView {
         entry.mesh.setColorAt(i, this.colourOf(id));
         if (entry.mesh.instanceColor) entry.mesh.instanceColor.needsUpdate = true;
       }
-      const pegs = this.pegMesh;
-      if (!pegs) continue;
-      this.pegOwners.forEach((owner, i) => owner === id && pegs.setColorAt(i, this.colourOf(id)));
-      if (pegs.instanceColor) pegs.instanceColor.needsUpdate = true;
+      this.pegOwners.forEach((owner, i) => {
+        if (owner !== id) return;
+        const { mesh, k } = this.pegDrawn[i];
+        mesh.setColorAt(k, this.colourOf(id));
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      });
     }
   }
 
@@ -1423,45 +1430,71 @@ export class TrackView {
     }
     this.pegOwners = owners;
     this.pegEnds = ends;
-    // The mesh is kept while it has room (a sync on every edit needn't make a new one), with some to spare when it grows.
-    let mesh = this.pegMesh;
-    if (!mesh || mesh.instanceMatrix.count < owners.length) {
-      if (mesh) {
-        this.group.remove(mesh);
-        mesh.dispose();
-      }
-      mesh = new InstancedMesh(pegTongue(), this.mats.track, Math.max(16, Math.ceil(owners.length * 1.5)));
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.userData.kind = "track";
-      this.pegMesh = mesh;
-      this.group.add(mesh);
+    // By tile.
+    const byTile = new Map<string, number[]>();
+    owners.forEach((id, i) => {
+      const p = this.layout.getPiece(id)!;
+      const tile = `${Math.floor(p.pose.x / TRACK_TILE_WIDTH)},${Math.floor(p.pose.z / TRACK_TILE_DEPTH)}`;
+      let list = byTile.get(tile);
+      if (!list) byTile.set(tile, (list = []));
+      list.push(i);
+    });
+    for (const [tile, entry] of this.pegMeshes) {
+      if (byTile.has(tile)) continue;
+      this.group.remove(entry.mesh);
+      entry.mesh.dispose();
+      this.pegMeshes.delete(tile);
     }
-    mesh.count = owners.length;
-    mesh.visible = owners.length > 0;
-    owners.forEach((id, i) => mesh.setColorAt(i, this.colourOf(id)));
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    this.pegDrawn = new Array(owners.length);
+    for (const [tile, pegs] of byTile) {
+      // A tile's mesh is kept while it has room (a sync on every edit needn't make a new one), with some to spare when it grows.
+      let entry = this.pegMeshes.get(tile);
+      if (!entry || entry.mesh.instanceMatrix.count < pegs.length) {
+        if (entry) {
+          this.group.remove(entry.mesh);
+          entry.mesh.dispose();
+        }
+        const mesh = new InstancedMesh(pegTongue(), this.mats.track, Math.max(8, Math.ceil(pegs.length * 1.5)));
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.userData.kind = "track";
+        mesh.name = "pegs";
+        this.group.add(mesh);
+        entry = { mesh, pegs };
+        this.pegMeshes.set(tile, entry);
+      }
+      entry.pegs = pegs;
+      const mesh = entry.mesh;
+      mesh.count = pegs.length;
+      pegs.forEach((i, k) => {
+        this.pegDrawn[i] = { mesh, k };
+        mesh.setColorAt(k, this.colourOf(owners[i]));
+      });
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
     this.placePegs(null);
   }
 
   /** Put the pegs where their pieces are (only those of `ids`, or all). */
   private placePegs(ids: ReadonlySet<number> | null): void {
-    const mesh = this.pegMesh;
-    if (!mesh) return;
     const m = new Matrix4();
     const local = new Matrix4();
-    let moved = false;
+    const moved = new Set<InstancedMesh>();
     this.pegOwners.forEach((id, i) => {
       if (ids && !ids.has(id)) return;
       const p = this.layout.getPiece(id);
-      if (!p) return;
+      const at = this.pegDrawn[i];
+      if (!p || !at) return;
       const c = getPieceDef(p.type, p.flipped).connectors[this.pegEnds[i]];
-      mesh.setMatrixAt(i, pieceMatrix(p.pose.x, p.y, p.pose.z, p.pose.heading, m).multiply(pegMatrix(c, local)));
-      moved = true;
+      at.mesh.setMatrixAt(at.k, pieceMatrix(p.pose.x, p.y, p.pose.z, p.pose.heading, m).multiply(pegMatrix(c, local)));
+      moved.add(at.mesh);
     });
-    if (!moved) return;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
+    // (A piece dragged off its tile takes its pegs along in its old tile's mesh, its bounds grown to hold them, until
+    // the next sync puts them in the new tile's.)
+    for (const mesh of moved) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
   }
 
   /**
@@ -2057,7 +2090,7 @@ export class TrackView {
     for (const { mesh, ids } of this.meshes.values()) if (mesh === object && instanceId !== undefined) return ids[instanceId];
     if (this.bufferMesh && this.bufferMesh.mesh === object && instanceId !== undefined) return this.bufferMesh.ids[instanceId];
     if (this.flagMeshes.includes(object as InstancedMesh) && instanceId !== undefined) return this.flagIds[instanceId];
-    if (this.pegMesh && this.pegMesh === object && instanceId !== undefined) return this.pegOwners[instanceId];
+    if (instanceId !== undefined) for (const { mesh, pegs } of this.pegMeshes.values()) if (mesh === object) return this.pegOwners[pegs[instanceId]];
     return -1;
   }
 
@@ -2069,8 +2102,8 @@ export class TrackView {
     this.casterMeshes.clear();
     this.bufferMesh?.mesh.dispose();
     this.bufferMesh = null;
-    this.pegMesh?.dispose();
-    this.pegMesh = null;
+    for (const { mesh } of this.pegMeshes.values()) mesh.dispose();
+    this.pegMeshes.clear();
     this.leverGeometry.dispose();
     this.arrowMesh?.dispose();
     this.arrowMesh = null;
