@@ -10,17 +10,42 @@ const P = (x: number, z: number, heading = 0) => ({ x, z, heading });
 
 /** The view's pegs: where each stands (its end face, in world space) and whose piece it is. */
 function pegsOf(view: TrackView) {
-  const mesh = view.group.children.find((c): c is InstancedMesh => c instanceof InstancedMesh && c.material === mats.track);
-  if (!mesh) return [];
   const m = new Matrix4();
-  return Array.from({ length: mesh.count }, (_, i) => {
-    mesh.getMatrixAt(i, m);
-    const at = new Vector3().setFromMatrixPosition(m);
-    return { x: Math.round(at.x), z: Math.round(at.z), piece: view.pieceAt(mesh, i) };
-  });
+  return pegMeshes(view).flatMap((mesh) =>
+    Array.from({ length: mesh.count }, (_, i) => {
+      mesh.getMatrixAt(i, m);
+      const at = new Vector3().setFromMatrixPosition(m);
+      return { x: Math.round(at.x), z: Math.round(at.z), piece: view.pieceAt(mesh, i) };
+    }),
+  );
 }
+/** The view's peg meshes (one a tile). */
+const pegMeshes = (view: TrackView) => view.group.children.filter((c): c is InstancedMesh => c instanceof InstancedMesh && c.material === mats.track);
 
 describe("TrackView pegs", () => {
+  it("are drawn a mesh a tile: a tile out of view draws none of its pegs, and a tap on one finds its piece", () => {
+    const layout = new Layout();
+    const a = layout.addPiece("straight-144", P(0, 0));
+    const b = layout.addPiece("straight-144", P(144, 0));
+    // Far off, in a tile of its own.
+    const c = layout.addPiece("straight-144", P(20000, 20000));
+    const view = new TrackView(layout, mats);
+    view.sync();
+    const meshes = pegMeshes(view);
+    expect(meshes).toHaveLength(2);
+    for (const mesh of meshes) {
+      expect(mesh.frustumCulled).toBe(true);
+      mesh.computeBoundingSphere();
+      expect(mesh.boundingSphere!.radius).toBeLessThan(1000);
+    }
+    expect(pegsOf(view).map((p) => p.piece).sort()).toEqual([a, b, c].sort());
+    // Taken up: its tile's mesh goes.
+    layout.removePiece(c);
+    view.sync();
+    expect(pegMeshes(view)).toHaveLength(1);
+    expect(pegsOf(view).map((p) => p.piece)).toEqual([a, b]);
+  });
+
   it("one at each joint, in the peg end's piece, and one in each free peg end; a free hole has none", () => {
     const layout = new Layout();
     const a = layout.addPiece("straight-144", P(0, 0));

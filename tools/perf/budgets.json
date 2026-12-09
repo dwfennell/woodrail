@@ -527,7 +527,7 @@
     },
     "warehouse.frame.triangles": {
       "kind": "count",
-      "max": 2280000
+      "max": 2195000
     },
     "warehouse.frame.programs": {
       "kind": "count",
