@@ -42,8 +42,11 @@ If `git log origin/itch..$C` is empty, there's nothing new to release. Say so an
 Run these from a clean worktree of `$C`, not a tree you're editing:
 
 - `npm test`, `npm run typecheck`, `npm run build`
-- `npm run fuzz:long`: the routing fuzz with every train invariant (about 30 min). It must pass with `KNOWN_WORSE`
-  as it is on main. Never add seeds to `KNOWN_WORSE` to make a release pass.
+- `npm run fuzz:long`: the routing fuzz with every train invariant (about 30 min). It must pass with the known lists
+  (`KNOWN_WORSE`, `KNOWN_NEW`, `KNOWN_NEW_SIGNALS`) as they are on main. Never add seeds to them to make a release pass.
+  A counted kind of break (`COUNTED` in `src/routing/harness-fuzz.test.ts`, heldFree today) passes when the same
+  number of seeds break as are listed, even if they're different seeds: it prints the swap, and you may update the list
+  to match on main. More seeds than listed is a regression; fewer means taking the seeds that came off off the list.
 - `npm run perf:check` after the build (about 16 min): the frame, draw-call, bundle and memory budgets.
 - For a release that touched balance, also `npm run balance:sweep`.
 - `npm run wiki:pictures` after the build: the wiki's pictures drawn again from this build's models. If any changed
