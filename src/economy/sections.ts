@@ -209,9 +209,7 @@ interface Move {
  * (`Way.deadEnd`) can't be reached while the line is full (`unreachable`).
  */
 const DEAD_END = -2;
-const DBG_ENV = (globalThis as any).process?.env ?? {};
-const DBG = { noBook: DBG_ENV.NOBOOK === "1", noCut: DBG_ENV.NOCUT === "1", oldUser: DBG_ENV.OLDUSER === "1", cutMoves: DBG_ENV.CUTMOVES === "1", noLever: DBG_ENV.NOLEVER === "1" };
-/** `sectionUser` with a way known counts only what another train holds on that way (step 5; SECTION_ALONG=0: anywhere in the section). */
+/** `sectionUser` with a way known counts only what another train holds on that way (SECTION_ALONG=1, measuring only; off: anywhere in the section, as before step 5). */
 const SECTION_ALONG = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).SECTION_ALONG === "1";
 /** How far on (pieces) a train whose front is off another's way is followed, to see if it comes onto it head on (`sameWayAhead`). */
 const FOLLOW_LOOK = 48;
@@ -949,7 +947,7 @@ export class Sections {
     // (Turning back: the sim counts it down standing; a limit of 0 then would read as a crane holding it.)
     if (net === 0 || train.turnback >= 0) {
       // (Its lever off: what it booked ahead goes back, and with it the move (F11: a parked train holds no far track).)
-      if (net === 0 && train.turnback < 0 && !DBG.noLever) {
+      if (net === 0 && train.turnback < 0) {
         const was = this.states.get(engine);
         if (was?.move) this.dropMove(was);
         else this.books.unbook(train.id);
@@ -2727,21 +2725,8 @@ export class Sections {
         if (t && t.bogies.some((b) => info.topo.sectionOf.get(b.pieceId) === section)) return u;
         continue;
       }
-      // (Read from the booking table (routing redesign step 5): what it's booked ahead, and what's under its cars.)
-      if (DBG.oldUser) {
-        const m = this.states.get(u)?.move;
-        if (m && m.sections.includes(section)) return u;
-        const t0 = this.sim.findCar(u)?.train;
-        if (t0 && t0.bogies.some((b) => info.topo.sectionOf.get(b.pieceId) === section)) return u;
-        continue;
-      }
+      // (Its axles in the section, or a piece of it booked ahead (routing redesign step 5: `holdsIn`).)
       const t = this.sim.findCar(u)?.train;
-      if (DBG_ENV.USERLOG && t) {
-        const m = this.states.get(u)?.move;
-        const old = !!(m && m.sections.includes(section)) || t.bogies.some((b) => info.topo.sectionOf.get(b.pieceId) === section);
-        const nw = this.holdsIn(t.id, section, info.topo, SECTION_ALONG ? along : undefined, u);
-        if (old !== nw) console.log(`USER t=${this.sim.ticks} asker e${engine} u e${u} section ${section} old=${old} new=${nw} move=${m ? `${m.dest}:${m.sections}` : "-"} booked=${this.books.bookedOf(t.id).map((b) => b.pieceId).join(",")} capAt=${this.states.get(u)?.capAt} disp=${!!this.host.dispatchedWay?.(u)}`);
-      }
       if (t && this.holdsIn(t.id, section, info.topo, SECTION_ALONG ? along : undefined, u)) return u;
     }
     // (A train not working the track (standing, on no line or another's): in the way only on its way, once that's
@@ -3687,12 +3672,11 @@ export class Sections {
    */
   private grant(st: TrainState, way: Way, info: LineInfo): boolean {
     const pieces = this.movePieces(st, way, info.topo);
-    if (st.trainId >= 0 && this.sim.trainCount > 1 && !DBG.noBook) {
+    if (st.trainId >= 0 && this.sim.trainCount > 1) {
       const along = this.alongOf(way.steps, info.topo);
       const by = this.books.blockerOf(st.trainId, pieces, (id) => this.sharesWith(st, info, way, along, id));
       if (by !== -1) {
         this.bookRefused++;
-        if (DBG_ENV.CUTLOG) console.log(`REFUSE t=${this.sim.ticks} e${st.engine} by train ${by} pieces=${pieces.map((x) => x.pieceId).join(",")} theirs=${[...this.books.now().piecesOf(by)].map((p) => `${p}${this.books.now().holdsOn(p).filter((h) => h.key === by).map((h) => h.kind[0]).join("")}`).join(",")}`);
         const t = this.sim.getTrain(by);
         this.hold(st, { kind: "section", engine: t ? this.engineOfTrain(t) : -1 });
         return false;
@@ -3708,7 +3692,6 @@ export class Sections {
     this.movesVer++;
     st.move = { sections: way.sections, through: way.through, dest: way.dest, outBy: way.outBy, steps: way.steps, follow: (pieceId, path) => keys.has(pieceId * 8 + path), aim, since: this.sim.ticks };
     if (st.trainId >= 0) this.books.book(st.trainId, pieces);
-    if (DBG_ENV.CUTLOG) console.log(`GRANT t=${this.sim.ticks} e${st.engine} dest=${way.dest} pieces=${pieces.map((x) => x.pieceId).join(",")}`);
     st.wait = null;
     st.waitSince = -1;
     this.granted++;
@@ -3782,7 +3765,6 @@ export class Sections {
       const st = t ? this.stateOfTrain(id) : undefined;
       // (Gone, its lever off and not turning (F11: a parked train holds no far track), not limited by sections for two
       // ticks (the dispatcher's again, off its line): given back.)
-      if (DBG_ENV.SWEEPLOG && now % 120 === 0) console.log(`SWEEP t=${now} id=${id} st=${!!st} drive=${t ? this.host.drive(t) : "-"} capAt=${st?.capAt} booked=${this.books.bookedOf(id).map((b) => b.pieceId).join(",")}`);
       if (!t || !st || (this.host.drive(t) === 0 && t.turnback < 0) || now - (st.capAt ?? now) > 2) {
         this.books.unbook(id);
         if (st?.move && t && this.host.drive(t) === 0 && t.speed < 1) this.dropMove(st);

@@ -42,17 +42,10 @@ describe("the user's Fern map: a train stopped by the player holds no move", () 
       const t = sim.findCar(FERN)!.train;
       if ([...new Set(t.bogies.map((b) => b.pieceId))].join(",") !== at) moved = true;
       said.add(engineStatus(sim, economy, FERN, () => "?"));
-      if (process.env.SHOW && i % (5 * SIM_HZ) === 0) {
-        const m = sim.findCar(MARIGOLD)!.train;
-        const f = sim.findCar(FERN)!.train;
-        const tb = (economy.sections as any).books.now();
-        console.log(`t=${i / SIM_HZ} fern ${f.id} v${f.speed.toFixed(0)} ${JSON.stringify(economy.sections.stateOf(FERN))} wait=${JSON.stringify((economy.sections as any).states.get(FERN)?.wait)} | marigold ${m.id} v${m.speed.toFixed(0)} ${JSON.stringify(economy.sections.stateOf(MARIGOLD))} holds=${[...tb.piecesOf(m.id)].map((p: number) => p + tb.holdsOn(p).filter((h: any) => h.key === m.id).map((h: any) => h.kind[0]).join("")).join(",")}`);
-      }
     }
     expect(sim.findCar(MARIGOLD)!.train.speed).toBeLessThan(1);
     expect(economy.sections.stateOf(MARIGOLD)?.move ?? null).toBeNull();
     expect(moved).toBe(true);
-    if (process.env.SHOW) console.log([...said]);
     expect([...said].filter((s) => s.startsWith("Stuck"))).toEqual([]);
   }, 60_000);
 });
