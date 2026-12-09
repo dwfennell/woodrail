@@ -34,6 +34,8 @@ import type { PieceJob, PieceResult } from "./piece-worker";
 import pieceWorkerUrl from "./piece-worker.ts?worker-chunk";
 import { loadCached, saveCached } from "./piece-cache";
 import { drainQueue } from "./worker-queue";
+import { mergedMesh, mergeInstances, type MergePart } from "./track-merge";
+import { gpuOnlyGeometry } from "./gpu-only";
 import { nonIndexed } from "./non-indexed";
 import { carverNow, loadCarver, whenCarver } from "./carver";
 
@@ -956,6 +958,8 @@ function carvedOfKey(key: string): BufferGeometry {
  */
 export const FAR_TRACK_PX_PER_MM = 0.5;
 const FAR_TRACK_HYSTERESIS = 1.1;
+/** How long a frame spends merging far tiles' track (ms; see `TrackView.detailPending`). */
+const FAR_MERGE_BUDGET_MS = 4;
 
 /**
  * Draws a Layout with one InstancedMesh per piece variant. Call `sync()` after the layout changes.
@@ -969,12 +973,49 @@ const FAR_TRACK_HYSTERESIS = 1.1;
 const TRACK_TILE_WIDTH = PLOT_WIDTH;
 const TRACK_TILE_DEPTH = PLOT_DEPTH;
 
+/** A tile mesh: one kind of piece on a tile (see `TrackView.sync`), drawn carved or in its far version. */
+interface TileMesh {
+  mesh: InstancedMesh;
+  ids: number[];
+  far: BufferGeometry | null;
+  isFar: boolean;
+  /** Its key in `TrackView.meshes`, and its tile's. */
+  key: string;
+  tile: string;
+}
+
+/**
+ * A track tile's merged meshes (`track-merge.ts`): its plain pieces' shadow casters baked into one mesh (one draw in
+ * the shadow pass for the tile, where it was one a kind of piece), and while the tile is drawn far, its pieces' far
+ * versions into another (a draw for the wood and one for the grooves, where it was one a kind of piece). Each kept
+ * across syncs while what it holds (`casterSig`, `farSig`) is the same: an edit rebuilds only the tiles it touches.
+ * While pieces on it are pulled along (`moveInstances`, till the next sync) the tile is drawn unmerged (`split`).
+ */
+interface TrackTile {
+  /** Its tile meshes with a far version. */
+  farEntries: TileMesh[];
+  /** Drawn far (all its far-capable kinds together), as of the last `setDetail`. */
+  isFar: boolean;
+  /** The far versions merged, while far (else freed); `farDirty` once a colour in it changed. */
+  farMerged: InstancedMesh | null;
+  farSig: string;
+  farDirty: boolean;
+  /** Its plain pieces' casters by kind (`type|flipped|tile`), and merged. */
+  casterIds: Map<string, number[]>;
+  casterMerged: InstancedMesh | null;
+  casterSig: string;
+  split: boolean;
+}
+
 export class TrackView {
   readonly group = new Group();
-  private meshes = new Map<string, { mesh: InstancedMesh; ids: number[]; far: BufferGeometry | null; isFar: boolean }>();
+  private meshes = new Map<string, TileMesh>();
+  /** The track's tiles' merged meshes, by tile (`TrackTile`). */
+  private tiles = new Map<string, TrackTile>();
   /**
    * Plain pieces' shadow casters, a mesh for each kind of piece on a tile (`type|flipped|tile`): one for all its tile
-   * meshes, which its ends' sockets split (see `swappedEndsOf`), as its caster has none. Seen by the shadow camera only.
+   * meshes, which its ends' sockets split (see `swappedEndsOf`), as its caster has none. Seen by the shadow camera
+   * only. Only for a tile drawn unmerged (`TrackTile.split`: pieces on it pulled along); else its casters are merged.
    */
   private casterMeshes = new Map<string, { mesh: InstancedMesh; ids: number[] }>();
   /** Where the camera was and its pixels at a unit distance, as last set (`setDetail`): sync's new meshes use it. */
@@ -1084,6 +1125,8 @@ export class TrackView {
         if (i === -1) continue;
         entry.mesh.setColorAt(i, this.colourOf(id));
         if (entry.mesh.instanceColor) entry.mesh.instanceColor.needsUpdate = true;
+        const tile = entry.far ? this.tiles.get(entry.tile) : undefined;
+        if (tile?.farMerged) tile.farDirty = true;
       }
       this.pegOwners.forEach((owner, i) => {
         if (owner !== id) return;
@@ -1113,11 +1156,9 @@ export class TrackView {
       mesh.dispose();
     }
     this.meshes.clear();
-    for (const { mesh } of this.casterMeshes.values()) {
-      this.group.remove(mesh);
-      mesh.dispose();
-    }
-    this.casterMeshes.clear();
+    this.dropCasterMeshes();
+    const tilesWere = this.tiles;
+    this.tiles = new Map();
     if (this.bufferMesh) {
       this.group.remove(this.bufferMesh.mesh);
       this.bufferMesh.mesh.dispose();
@@ -1153,7 +1194,6 @@ export class TrackView {
 
     const m = new Matrix4();
     const bufferIds: number[] = [];
-    const casterIds = new Map<string, number[]>();
     for (const [key, ids] of groups) {
       const [type, flipped, levels] = key.split("|") as [PieceTypeId, string, string];
       const unseen = modelRails(type);
@@ -1174,37 +1214,41 @@ export class TrackView {
       // Shadows from a plain block in each piece's place (half or less of its triangles; the shadow map draws every
       // piece again), one mesh for the kind on its tile (below).
       const caster = Number(levels) === 0 && !unseen ? casterGeometry(type, flipped === "1") : null;
+      const tileKey = key.split("|")[4];
+      const tile = this.trackTile(tileKey);
       if (caster) {
         mesh.castShadow = false;
-        const tile = key.split("|")[4];
-        const casterKey = `${type}|${flipped}|${tile}`;
-        const list = casterIds.get(casterKey);
+        const casterKey = `${type}|${flipped}|${tileKey}`;
+        const list = tile.casterIds.get(casterKey);
         if (list) list.push(...ids);
-        else casterIds.set(casterKey, [...ids]);
+        else tile.casterIds.set(casterKey, [...ids]);
       }
       this.group.add(mesh);
-      const entry = { mesh, ids, far, isFar: false };
+      const entry: TileMesh = { mesh, ids, far, isFar: false, key, tile: tileKey };
       this.meshes.set(key, entry);
-      if (far && this.detailScale > 0) this.detailOf(key, entry);
+      if (far) tile.farEntries.push(entry);
       // (A kit's model draws its own buffer stops, where its roads end.)
       if (bufferBlock(type) && !kitOf(type)) bufferIds.push(...ids);
     }
 
-    for (const [casterKey, ids] of casterIds) {
-      const [type, flipped] = casterKey.split("|");
-      const shadow = new InstancedMesh(casterGeometry(type as PieceTypeId, flipped === "1")!, this.casterMaterial, ids.length);
-      ids.forEach((id, i) => {
-        const p = this.layout.getPiece(id)!;
-        shadow.setMatrixAt(i, pieceMatrix(p.pose.x, p.y, p.pose.z, p.pose.heading, m));
-      });
-      shadow.instanceMatrix.needsUpdate = true;
-      shadow.computeBoundingSphere();
-      shadow.castShadow = true;
-      shadow.layers.set(SHADOW_PROXY_LAYER);
-      shadow.raycast = () => {};
-      this.group.add(shadow);
-      this.casterMeshes.set(casterKey, { mesh: shadow, ids });
+    // Each tile's merged meshes: kept where what they hold is the same (an edit touches a tile or two), else made
+    // again (the casters now, the far versions when next drawn far).
+    for (const [key, tile] of this.tiles) {
+      const was = tilesWere.get(key);
+      tile.casterSig = this.casterSigOf(tile);
+      tile.farSig = this.farSigOf(tile);
+      if (was && was.casterSig === tile.casterSig && was.casterMerged) {
+        tile.casterMerged = was.casterMerged;
+        was.casterMerged = null;
+      } else this.mergeCasters(tile);
+      if (was && was.farSig === tile.farSig && was.farMerged && !was.farDirty) {
+        tile.farMerged = was.farMerged;
+        was.farMerged = null;
+        tile.isFar = was.isFar;
+      }
     }
+    for (const was of tilesWere.values()) this.freeTile(was);
+    if (this.detailScale > 0) this.applyDetail();
 
     if (bufferIds.length > 0) {
       // Plain buffers are red; turnback buffers yellow, each with a red flag on a white pole.
@@ -1528,29 +1572,201 @@ export class TrackView {
    * drawing's height in pixels over twice the tangent of half the fov). On the frames drawn; a distance a tile mesh.
    * Returns true if any changed.
    */
+  /**
+   * Far tiles still to be merged (`applyDetail` makes a frame's share: zooming out past `FAR_TRACK_PX_PER_MM` makes
+   * them all at once, ~70 ms at 4× CPU on the warehouse map): draw another frame. They're drawn unmerged meanwhile.
+   */
+  detailPending = false;
+
   setDetail(eye: Vector3, scale: number): boolean {
     this.detailEye.copy(eye);
     this.detailScale = scale;
+    return this.applyDetail();
+  }
+
+  /**
+   * Each tile drawn carved or far by the last `setDetail` (all its kinds of piece together, by the nearest any of them
+   * comes), and a far tile drawn by its merged mesh (made now if it hasn't one, or a colour in it changed). True if
+   * anything drawn changed.
+   */
+  private applyDetail(): boolean {
     let changed = false;
-    for (const [key, entry] of this.meshes) if (entry.far && this.detailOf(key, entry)) changed = true;
+    const until = performance.now() + FAR_MERGE_BUDGET_MS;
+    this.detailPending = false;
+    for (const tile of this.tiles.values()) {
+      if (tile.farEntries.length === 0) continue;
+      let d = Infinity;
+      for (const { mesh } of tile.farEntries) {
+        const sphere = mesh.boundingSphere;
+        if (sphere) d = Math.min(d, this.detailEye.distanceTo(sphere.center) - sphere.radius);
+      }
+      const pxPerMm = this.detailScale / Math.max(1, d);
+      const far = pxPerMm < FAR_TRACK_PX_PER_MM * (tile.isFar ? FAR_TRACK_HYSTERESIS : 1);
+      tile.isFar = far;
+      for (const entry of tile.farEntries) if (this.detailOf(entry, far)) changed = true;
+      let merged = far && !tile.split;
+      if (merged && (!tile.farMerged || tile.farDirty)) {
+        // (A frame's share: the rest drawn unmerged till the next frames, as asked for by `detailPending`.)
+        if (performance.now() < until) {
+          this.mergeFar(tile);
+          changed = true;
+        } else {
+          this.detailPending = true;
+          merged = tile.farMerged !== null && !tile.farDirty;
+        }
+      } else if (!far && tile.farMerged) {
+        // (Back near: its far merge freed, made again when it's next far.)
+        this.freeFar(tile);
+        changed = true;
+      }
+      if (tile.farMerged && tile.farMerged.visible !== merged) {
+        tile.farMerged.visible = merged;
+        changed = true;
+      }
+      for (const { mesh } of tile.farEntries) {
+        if (mesh.visible === merged) {
+          mesh.visible = !merged;
+          changed = true;
+        }
+      }
+    }
     return changed;
   }
 
-  /** Swap a tile mesh to its far version or back, by the last `setDetail`. True if it changed. */
-  private detailOf(key: string, entry: { mesh: InstancedMesh; far: BufferGeometry | null; isFar: boolean }): boolean {
-    const sphere = entry.mesh.boundingSphere;
-    if (!sphere || !entry.far) return false;
-    // (The nearest the tile's pieces come: all of them change together.)
-    const d = Math.max(1, this.detailEye.distanceTo(sphere.center) - sphere.radius);
-    const pxPerMm = this.detailScale / d;
-    const far = pxPerMm < FAR_TRACK_PX_PER_MM * (entry.isFar ? FAR_TRACK_HYSTERESIS : 1);
-    if (far === entry.isFar) return false;
+  /** Swap a tile mesh to its far version or back. True if it changed. */
+  private detailOf(entry: TileMesh, far: boolean): boolean {
+    if (!entry.far || far === entry.isFar) return false;
     entry.isFar = far;
     const sphereWas = entry.mesh.boundingSphere;
-    entry.mesh.geometry = far ? entry.far : carvedOfKey(key);
+    entry.mesh.geometry = far ? entry.far : carvedOfKey(entry.key);
     // (Its bounding sphere stays: it's the instances', the same either way, and its shadow caster shares it.)
     entry.mesh.boundingSphere = sphereWas;
     return true;
+  }
+
+  /** A tile's merged meshes' state, made the first time a sync meets it. */
+  private trackTile(key: string): TrackTile {
+    let t = this.tiles.get(key);
+    if (!t) {
+      t = { farEntries: [], isFar: false, farMerged: null, farSig: "", farDirty: false, casterIds: new Map(), casterMerged: null, casterSig: "", split: false };
+      this.tiles.set(key, t);
+    }
+    return t;
+  }
+
+  /** Where each piece stands, for a merge's key: a piece moved or turned is a different merge. */
+  private poseSig(id: number): string {
+    const p = this.layout.getPiece(id)!;
+    return `${id}@${p.pose.x},${p.y},${p.pose.z},${p.pose.heading}`;
+  }
+
+  private casterSigOf(tile: TrackTile): string {
+    let sig = "";
+    for (const [k, ids] of tile.casterIds) sig += `${k}:${ids.map((id) => this.poseSig(id)).join(";")}/`;
+    return sig;
+  }
+
+  private farSigOf(tile: TrackTile): string {
+    let sig = "";
+    for (const { far, ids } of tile.farEntries) sig += `${far!.uuid}:${ids.map((id) => `${this.poseSig(id)}#${this.colourOf(id).getHex()}`).join(";")}/`;
+    return sig;
+  }
+
+  /** A tile's plain pieces' shadow casters, merged into one mesh (seen by the shadow camera only). */
+  private mergeCasters(tile: TrackTile): void {
+    const parts: MergePart[] = [];
+    const m = new Matrix4();
+    for (const [casterKey, ids] of tile.casterIds) {
+      const [type, flipped] = casterKey.split("|");
+      const geometry = casterGeometry(type as PieceTypeId, flipped === "1")!;
+      parts.push({ geometry, matrices: ids.map((id) => this.pieceMatrixOf(id, m).clone()) });
+    }
+    if (parts.length === 0) return;
+    const g = mergeInstances(parts, false);
+    gpuOnlyGeometry(g);
+    const mesh = mergedMesh(g, this.casterMaterial);
+    mesh.castShadow = true;
+    mesh.layers.set(SHADOW_PROXY_LAYER);
+    mesh.userData.kind = "track-caster";
+    this.group.add(mesh);
+    tile.casterMerged = mesh;
+  }
+
+  /** A far tile's pieces' far versions merged into one mesh, in each piece's colour. */
+  private mergeFar(tile: TrackTile): void {
+    this.freeFar(tile);
+    const m = new Matrix4();
+    const parts: MergePart[] = tile.farEntries.map(({ ids, far }) => ({
+      geometry: far!,
+      matrices: ids.map((id) => this.pieceMatrixOf(id, m).clone()),
+      colours: ids.map((id) => this.colourOf(id)),
+    }));
+    const g = mergeInstances(parts, true);
+    gpuOnlyGeometry(g);
+    const mesh = mergedMesh(g, [this.mats.track, this.mats.trackCut]);
+    mesh.receiveShadow = true;
+    mesh.userData.kind = "track-far";
+    this.group.add(mesh);
+    tile.farMerged = mesh;
+    tile.farSig = this.farSigOf(tile);
+    tile.farDirty = false;
+  }
+
+  private pieceMatrixOf(id: number, m: Matrix4): Matrix4 {
+    const p = this.layout.getPiece(id)!;
+    return pieceMatrix(p.pose.x, p.y, p.pose.z, p.pose.heading, m);
+  }
+
+  private freeFar(tile: TrackTile): void {
+    if (!tile.farMerged) return;
+    this.group.remove(tile.farMerged);
+    tile.farMerged.geometry.dispose();
+    tile.farMerged.dispose();
+    tile.farMerged = null;
+  }
+
+  private freeTile(tile: TrackTile): void {
+    this.freeFar(tile);
+    if (tile.casterMerged) {
+      this.group.remove(tile.casterMerged);
+      tile.casterMerged.geometry.dispose();
+      tile.casterMerged.dispose();
+      tile.casterMerged = null;
+    }
+  }
+
+  private dropCasterMeshes(): void {
+    for (const { mesh } of this.casterMeshes.values()) {
+      this.group.remove(mesh);
+      mesh.dispose();
+    }
+    this.casterMeshes.clear();
+  }
+
+  /**
+   * Draw a tile unmerged till the next sync (pieces on it pulled along: `moveInstances` moves instances, which merged
+   * meshes don't have): its casters a mesh a kind again, its far pieces by their own meshes.
+   */
+  private splitTile(key: string): void {
+    const tile = this.tiles.get(key);
+    if (!tile || tile.split) return;
+    tile.split = true;
+    const m = new Matrix4();
+    for (const [casterKey, ids] of tile.casterIds) {
+      const [type, flipped] = casterKey.split("|");
+      const shadow = new InstancedMesh(casterGeometry(type as PieceTypeId, flipped === "1")!, this.casterMaterial, ids.length);
+      ids.forEach((id, i) => shadow.setMatrixAt(i, this.pieceMatrixOf(id, m)));
+      shadow.instanceMatrix.needsUpdate = true;
+      shadow.computeBoundingSphere();
+      shadow.castShadow = true;
+      shadow.layers.set(SHADOW_PROXY_LAYER);
+      shadow.raycast = () => {};
+      this.group.add(shadow);
+      this.casterMeshes.set(casterKey, { mesh: shadow, ids });
+    }
+    if (tile.casterMerged) tile.casterMerged.visible = false;
+    if (tile.farMerged) tile.farMerged.visible = false;
+    for (const { mesh } of tile.farEntries) mesh.visible = true;
   }
 
   private readonly outlines: Mesh[] = [];
@@ -2009,6 +2225,8 @@ export class TrackView {
     const m = new Matrix4();
     const moved = new Set(ids);
     this.placeEndBoards(moved);
+    // (Their tiles drawn unmerged till the next sync: a merged mesh has no instances to move.)
+    for (const entry of this.meshes.values()) if (!this.tiles.get(entry.tile)?.split && entry.ids.some((id) => moved.has(id))) this.splitTile(entry.tile);
     for (const id of moved) {
       const p = this.layout.getPiece(id);
       if (!p) continue;
@@ -2100,6 +2318,8 @@ export class TrackView {
     this.meshes.clear();
     for (const { mesh } of this.casterMeshes.values()) mesh.dispose();
     this.casterMeshes.clear();
+    for (const tile of this.tiles.values()) this.freeTile(tile);
+    this.tiles.clear();
     this.bufferMesh?.mesh.dispose();
     this.bufferMesh = null;
     for (const { mesh } of this.pegMeshes.values()) mesh.dispose();

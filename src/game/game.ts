@@ -1790,6 +1790,8 @@ export class Game {
     // they're cast by plain blocks either way.)
     const pixelsHigh = this.sizedH * Math.min(window.devicePixelRatio || 1, this.quality.maxPixelRatio);
     this.trackView.setDetail(this.camera.position, pixelsHigh / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
+    // (Far tiles' track still to be merged, a frame's share at a time: another frame, till they are.)
+    if (this.trackView.detailPending) this.redraw();
     if (shadowsMoved || once || refit || culled || this.carvedUnseen) this.renderer.shadowMap.needsUpdate = true;
     // (Only the trains moved: the still casters' depth kept from the last pass, the trains drawn over it.)
     this.stage.shadowSplit.mode = stillsMoved || once || refit || culled || this.carvedUnseen ? "all" : "movers";
