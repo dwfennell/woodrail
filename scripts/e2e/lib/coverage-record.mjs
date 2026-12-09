@@ -227,7 +227,7 @@ async function mark(name) {
 }
 
 /** Write each group's file (sync: on exit). */
-function write() {
+function write(passed) {
   const setup = buckets.get(null) ?? new Map();
   const groups = marked ? [...buckets.keys()].filter((g) => g !== null) : ["all"];
   if (!marked && buckets.size) buckets.set("all", setup);
@@ -270,7 +270,7 @@ function write() {
     if (!Object.keys(files).length) continue;
     const out = join(DIR, SUITE, `${g}.json`);
     mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(`${out}.${process.pid}.tmp`, JSON.stringify({ suite: SUITE, group: g, at: new Date().toISOString(), commit, files }));
+    writeFileSync(`${out}.${process.pid}.tmp`, JSON.stringify({ suite: SUITE, group: g, at: new Date().toISOString(), commit, passed, files }));
     renameSync(`${out}.${process.pid}.tmp`, out);
   }
   console.log(`(coverage: ${groups.length} group${groups.length === 1 ? "" : "s"} of ${SUITE} written to ${DIR}${skipped ? `; ${skipped} scripts skipped, their text not the page's` : ""})`);
@@ -292,5 +292,6 @@ if (DIR && SUITE && isSuite) {
     exiting = true;
     void Promise.race([take(), new Promise((r) => setTimeout(r, 20_000))]).finally(() => exit(code));
   };
-  process.on("exit", () => write());
+  // (Whether the suite passed: one that failed may have stopped short of what it runs, so `RULES` pick it too.)
+  process.on("exit", (code) => write(code === 0));
 }

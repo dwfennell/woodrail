@@ -75,8 +75,16 @@ export function loadCoverage(dir, suites) {
 export function addRecord(cov, rec) {
   const unit = rec.group === "all" ? rec.suite : `${rec.suite}:${rec.group}`;
   cov.units.set(unit, { suite: rec.suite, group: rec.group, at: rec.at });
-  if (!cov.recorded.has(rec.suite)) cov.recorded.set(rec.suite, new Set());
-  cov.recorded.get(rec.suite).add(rec.group);
+  // (A recording of a run that failed may have stopped short: what it ran counts, but it isn't taken for the whole of
+  // what the suite runs, so `RULES` pick it too. Under the recorder's block counters a suite that waits on game time
+  // runs several times slower: situation-help 22 min, not 2, and history failed.)
+  if (rec.passed === false) {
+    if (!cov.failed) cov.failed = new Set();
+    cov.failed.add(unit);
+  } else {
+    if (!cov.recorded.has(rec.suite)) cov.recorded.set(rec.suite, new Set());
+    cov.recorded.get(rec.suite).add(rec.group);
+  }
   for (const [path, f] of Object.entries(rec.files)) {
     if (!cov.byFile.has(path)) cov.byFile.set(path, []);
     cov.byFile.get(path).push({ unit, blob: f.blob, packed: f.lines, lines: null, names: new Set(f.names) });

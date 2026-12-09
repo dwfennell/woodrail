@@ -190,7 +190,11 @@ suite, or a grouped suite's group) whose recording ran one of the diff's lines.
   on).
 - **Floor and fallbacks.** Any code change still gets `SMOKE`. `RULES` still pick for a file no recording ran, a new
   file, a non-code file (CSS, models, `public/`), an e2e script, and, for a recorded file, the suites and groups no
-  recording has. The comments / words / paint classification comes first, as before.
+  recording has, or whose recording run failed (it may have stopped short). The comments / words / paint
+  classification comes first, as before.
+- **Recording is slow for some suites.** V8's block coverage counts in the bytecode, so code that runs hot runs
+  several times slower: situation-help took 22 min recorded, 2 without, and history failed recorded and passes
+  without. Their recordings are kept as partial (`passed: false`), and RULES pick them as well.
 
 The output says, for each such file, how many lines changed, which units ran them, which are common, which no suite
 ran, and the new functions. `--json` has it under `light` (kind `coverage`).

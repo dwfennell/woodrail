@@ -229,6 +229,18 @@ describe("affected, with a coverage map", () => {
     expect(want.get("depot-tracks")).toBe("all");
     expect(want.has("crane")).toBe(false);
   });
+  it("a recording of a run that failed: what it ran picks it, and rules pick it too", () => {
+    const cov = { units: new Map(), byFile: new Map(), recorded: new Map() };
+    const scopes = lineScopes("src/yard.ts", FILE);
+    const line = lineOf(FILE, "this.n += c");
+    addRecord(cov, { suite: "depot-tracks", group: "all", at: "2026-12-08T00:00:00Z", passed: false, files: { "src/economy/yard.ts": { blob: blobId(FILE), lines: packLines([line]), names: [scopes[line]] } } });
+    expect(cov.recorded.has("depot-tracks")).toBe(false);
+    const { after } = edit(FILE, "this.n += c;", "        this.n += c * 2;");
+    const rd = { before: () => FILE, after: () => after, hunks: readers(after).hunks };
+    const { want, light } = affected(["src/economy/yard.ts"], null, rd, { coverage: cov, blobHunks: () => [] });
+    expect(want.get("depot-tracks")).toBe("all");
+    expect(light[0].ruled).toContain("depot-tracks");
+  });
   it("a file no recording ran: rules, as before", () => {
     const cov = coverageOf({ crane: [1] });
     const { want } = affected(["src/sim/new-thing.ts"], null, { before: () => null, after: () => "export const x = 1;\n", hunks: () => [] }, { coverage: cov, blobHunks: () => [] });
