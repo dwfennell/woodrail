@@ -69,7 +69,7 @@ import type { Stuck } from "./economy/stalls";
 import type { BlueprintBoardHandlers, Station } from "./ui/blueprint-board";
 import { needCount, needMet, seenOf, TECHS, techOf, unlocksOf } from "./game/tech";
 import { attachResearch, costOf as costOfResearch, dequeue, detachResearch, wants as researchWants, queuePlace, setSpeed, startNow, toggleQueue, simElapsed, type StudyClock, tick as researchTick } from "./game/research";
-import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pillKey, pillResearch, pillView, removedText, researchCard, schoolCard, schoolCardKey, showMePick, unlockHow, unlocksWords } from "./game/research-text";
+import { cardState, costWords, goalPick, IdleNotice, learnedText, pickerKey, pillKey, pillResearch, pillView, removedText, researchCard, schoolCard, schoolCardKey, showMePick, pickAfterTick, unlockHow, unlocksWords } from "./game/research-text";
 import { TelegraphWires } from "./render/telegraph-wires";
 import { machineNote } from "./game/yard-machine-words";
 import { applyCranes, boostOf, Counters, machinesFor, upgradeKey } from "./game/upgrades";
@@ -178,6 +178,8 @@ const PLACE_MARGIN = 140;
 const THUMBNAIL_BATCH = 8;
 /** How long (ms) a batch of tray pictures waits for the scene to be still before it's drawn anyway. */
 const THUMBNAIL_STILL_WAIT_MS = 1500;
+/** How long after "Place a school" ticks (its toast first) the research picker opens on the next goal's research. */
+const PICK_AFTER_TICK_MS = 2200;
 /**
  * How long (ms) a frame may spend drawing pictures asked for on demand (a shelf's, a blueprint ticket's) before the rest
  * wait for the next frame: a few a frame on a phone, so a ticket's fill in at once without a frame dropped for it.
@@ -2351,6 +2353,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         }
         // The first goods delivered: a moment later (after its toast), the one-time "Help improve" question.
         if (stats.shouldAsk && askAfterGoals((id) => goals.isDone(id))) statsAskTimer = window.setTimeout(askStats, 3600);
+        // The first school placed: a moment later (after its toast), the picker open on the research the next goal asks
+        // for, so its pick is found.
+        const firstPick = pickAfterTick(fresh.map((g) => g.id), goals.current()?.blueprint, progress, hasSchool());
+        if (firstPick) window.setTimeout(() => !progress.research.current && setBoardOpen(true, firstPick), PICK_AFTER_TICK_MS);
         const titles = fresh.map(goalTickTitle);
         const tick = goalsDoneText(titles, TOAST_TITLES);
         if (growth && joins(growth, game.simSeconds, performance.now(), GROWTH_JOIN_S)) {
