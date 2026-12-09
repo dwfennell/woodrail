@@ -36,7 +36,7 @@
       "floor": 1
     },
     "js": {
-      "about": "the game's own JS, % of wall time, where nothing is drawn (paused; a map with no trains): ~2.5-4.7, three runs moved by up to 1.6 points",
+      "about": "the game's own JS, % of wall time, where nothing is drawn (paused; the fresh map at 3x): ~2.2-4.7, three runs moved by up to 1.6 points. Not the fresh map's idle stretch: it comes straight after load, and moved 2.5-7.3 over seven runs with nothing changed",
       "margin": 0.2,
       "headroom": 1.3,
       "floor": 1.5
@@ -125,10 +125,6 @@
       "kind": "time",
       "max": 6
     },
-    "fresh.idle.jsPct": {
-      "kind": "js",
-      "max": 4.9
-    },
     "fresh.fast.jsPct": {
       "kind": "js",
       "max": 5.3
@@ -143,7 +139,7 @@
     },
     "fresh.idle.domPerS": {
       "kind": "count",
-      "max": 33
+      "max": 2
     },
     "fresh.fast.framesDrawn": {
       "kind": "frames",

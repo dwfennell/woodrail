@@ -2449,7 +2449,9 @@ export class Hud {
 
   /** The menu's Lines item, where there are lines to show (and routes are allowed). */
   setLinesAvailable(on: boolean): void {
-    this.linesItem.hidden = !on;
+    // (Called every frame: written only when it changes. Setting `hidden` to what it is still writes the attribute,
+    // 30 DOM writes a second on a Game map before routes are learned.)
+    if (this.linesItem.hidden !== !on) this.linesItem.hidden = !on;
   }
 
   get engineCardOpen(): boolean {

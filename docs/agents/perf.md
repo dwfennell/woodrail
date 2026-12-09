@@ -120,11 +120,13 @@ run on a machine with a GPU to check them. What holds the game's work everywhere
 drawn while paused, `shadowAllPct` (a camera move or a train alone shouldn't redraw every caster's shadow), DOM writes
 a second, draw calls, triangles, programs.
 
-What the budgets catch (2026-12-09, `docs/agents/reports/2026-12-09-perf-check.md`, a build with each put in and the
-check run on the fresh and Sandbox maps): 2 ms of busy work every tick (the paused and fresh maps' `jsPct` about
-doubles), 10 ms every frame drawn (`jsMsPerFrame`), an `invalidate()` every tick (frames drawn while paused, and
-`jsPct`), the shadow pass drawn for every caster every frame (`shadowAllPct`). Smaller per-frame costs sit inside
-SwiftShader's run-to-run noise (5–30% of a frame's JS): measure those before and after with `--profile`.
+What the budgets catch (2026-12-09, `docs/agents/reports/2026-12-09-perf-check.md`: a build with each put in, the
+check on the fresh and Sandbox maps, each failed): 2 ms of busy work every tick (`jsPct` paused and on the fresh map
+at 3×: ~2.5–3.8% to 8.6–9.7%), 10 ms every frame drawn (`jsMsPerFrame`: the Sandbox map's 19 ms to 31), an
+`invalidate()` every tick (frames drawn while paused: 0 to 17–21; `shadowAllPct` 100), the shadow pass drawn for
+every caster every frame (`shadowAllPct`: 0–4% to 100). Smaller per-frame costs sit inside SwiftShader's run-to-run
+noise (5–30% of a frame's JS): measure those before and after with `--profile`. The fresh map's idle stretch has no
+`jsPct` budget: it comes straight after load, and moved 2.5–7.3% over seven runs with nothing changed.
 
 A change that rightly costs more (a new kind of thing on the map, a bigger feature): `npm run perf:check -- --update`
 writes the budgets from that run; commit them with the reason and the numbers. Better, from three runs on one machine
