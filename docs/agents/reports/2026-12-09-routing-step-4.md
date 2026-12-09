@@ -146,7 +146,26 @@ On `0661488`: 201 seeds, 6 missed a band: 38, 39, 48, 73, 84, 191. Main: the sam
 
 ### bench:tick
 
-BENCH
+The sim + economy tick on the 10 bug maps, µs a tick, two runs each, alternating, on a quiet machine. Main is
+`aae9d8c`; the branch is `cb81959`:
+
+| map | trains | main | branch |
+|---|---|---|---|
+| dandelion-red-signal | 9 | 345, 293 | 304, 284 |
+| far-train | 4 | 27, 29 | 39, 31 |
+| goals-long-ran-through-stop | 1 | 13, 14 | 18, 20 |
+| hand-made-shuttle | 1 | 7, 7 | 9, 8 |
+| issue-31-green-ahead | 5 | 82, 88 | 94, 77 |
+| issue-32-signal-added | 5 | 96, 104 | 74, 102 |
+| route-stuck | 4 | 31, 52 | 39, 41 |
+| signal-added-still-stuck | 5 | 85, 74 | 82, 87 |
+| signal-green-held | 5 | 83, 77 | 88, 93 |
+| signals-mill-wait | 4 | 59, 57 | 71, 74 |
+| **sum** | | **827, 795** | **818, 817** |
+
+Summed over the maps, the same within noise (main's own two runs differ by 4%). Per map, signals-mill-wait (+25%,
+about 15 µs) and signal-green-held (+13%) cost more in both runs: each train's answer at a signal is worked out per
+train (cached per train and signal while nothing changes). The one-train maps differ by 1 to 6 µs. dandelion, the biggest, is lower. At 120 ticks a second the dearest map is about 3.5% of a core either way.
 
 ## Checks
 
