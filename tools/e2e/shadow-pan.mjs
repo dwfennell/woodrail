@@ -9,8 +9,8 @@
 //
 // Harness shortcuts (named; not what's tested): the world held still by the pause flag (a running train draws, and
 // moves between the two pictures); the every-caster redraw is asked for by `invalidate` with a shadow pass, as any
-// change to the world asks for it; each drag starts where the game's own press test (`Interaction.pick`) finds nothing
-// a drag picks up, so it pans.
+// change to the world asks for it; each drag starts where the game's own press test (`Interaction.pick`) finds nothing, out in
+// the country, so it pans.
 //
 // Usage: npm run e2e:shadow-pan [-- <out dir>]   (default out: e2e-out/shadow-pan). Starts its own dev server.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -62,7 +62,7 @@ try {
   const fit = () => p.evaluate(() => ({ ...window.woodrail.stage.shadowFit }));
   const target = () => p.evaluate(() => window.woodrail.controls.target.toArray().map(Math.round));
 
-  // A finger's drags across the map, from bare ground, a road or a yard (a drag from a piece, a train, a load or a prop picks it up instead: the
+  // A finger's drags across the map, from bare ground (a drag from a piece, a road, a train, a load or a prop picks it up instead: the
   // start found by the game's own press test, `Interaction.pick`), in the upper part of the screen (clear of anything
   // a phone shows over its middle). Each drag's mode is looked at halfway: the view's, not something held.
   const vp = p.viewportSize();
@@ -76,9 +76,7 @@ try {
             const x = w0 * (0.15 + 0.1 * i);
             const y = h0 * (0.12 + 0.04 * j);
             const ok = (px, py) => px > 10 && py > 60 && px < w0 - 10 && py < h0 * 0.6;
-            // (Bare ground, a road or a yard: none of them is picked up by a drag.)
-            const press = ok(x, y) && ok(x + dx, y + dy) ? it.pick(x, y, true) : { kind: "edge" };
-            if (!press || press.kind === "road" || press.kind === "depot") return [x, y];
+            if (ok(x, y) && ok(x + dx, y + dy) && !it.pick(x, y, false) && !it.pick(x, y, true)) return [x, y];
           }
         return null;
       },
@@ -95,6 +93,25 @@ try {
     }
     await p.mouse.up();
   };
+  // Out in the country (the spot in the map's bounds farthest from its track), where a drag finds bare ground to start
+  // from; at the view's own distance and tilt.
+  await p.evaluate(async () => {
+    const w = window.woodrail;
+    const b = w.director.bounds;
+    const ps = [...w.layout.pieceIds()].map((id) => w.layout.getPiece(id).pose);
+    let best = null;
+    for (let i = 1; i < 20; i++)
+      for (let j = 1; j < 20; j++) {
+        const x = b.x0 + ((b.x1 - b.x0) * i) / 20;
+        const z = b.z0 + ((b.z1 - b.z0) * j) / 20;
+        const d = Math.min(...ps.map((q) => Math.hypot(q.x - x, q.z - z)));
+        if (!best || d > best.d) best = { x, z, d };
+      }
+    const t = w.controls.target;
+    w.director.glideTo(new t.constructor(best.x, 0, best.z), w.camera.position.distanceTo(t), { duration: 0.05 });
+    await new Promise((r) => setTimeout(r, 400));
+  });
+  await settle();
   const start = await target();
   const fit0 = await fit();
   const p0 = await passes();
