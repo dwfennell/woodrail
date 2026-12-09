@@ -136,7 +136,7 @@ export async function runUnits(units, { root, jobs, logDir, retries = 1, timeout
         const u = queue.shift();
         const slot = free.shift();
         running++;
-        runOne(u, slot, 1).then((r) => {
+        void runOne(u, slot, 1).then((r) => {
           results.set(u, { unit: u, ...r, attempts: 1, flaky: false });
           report(u, r, 1);
           free.push(slot);

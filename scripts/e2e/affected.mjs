@@ -8,12 +8,13 @@
 // suite to SUITES. A path no rule matches gets SMOKE (and is listed as unmapped, so the map can be filled in), unless
 // IGNORE matches it. Rules are additive: a path matching several gets all of them. A whole suite wins over its groups.
 // See docs/agents/e2e.md.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { classify, refersToClasses, refersToWords } from "./lib/diff-kind.mjs";
 import { ROOT } from "./lib/groups.mjs";
 import { defaultJobs, planUnits, runUnits, summary } from "./lib/parallel.mjs";
+import { coverageDir, gitBlobHunks, hunksOf, loadCoverage, targetsOf, unitsTouching } from "./lib/coverage-pick.mjs";
 
 /** Each suite: its npm script, and whether it has groups (E2E_ONLY, --list, resume through scripts/e2e/lib/groups.mjs). */
 export const SUITES = {
@@ -28,7 +29,8 @@ export const SUITES = {
   rotate: { script: "e2e:rotate", groups: true, minutes: 6 },
   flip: { script: "e2e:flip", groups: true, minutes: 8 },
   ramps: { script: "e2e:ramps", groups: true },
-  tray: { script: "e2e:tray", groups: true },
+  // (coverage: false: it runs on a build (dist/), whose code a recording can't map to src/: always picked by RULES.)
+  tray: { script: "e2e:tray", groups: true, coverage: false },
   decks: { script: "e2e:decks" },
   kits: { script: "e2e:kits", minutes: 12 },
   "kits-game": { script: "e2e:kits-game" },
@@ -46,7 +48,7 @@ export const SUITES = {
   loop: { script: "e2e:loop" },
   research: { script: "e2e:research", minutes: 3 },
   "research-wide": { script: "e2e:research-wide", minutes: 2 },
-  prefetch: { script: "e2e:prefetch", groups: true, minutes: 1 },
+  prefetch: { script: "e2e:prefetch", groups: true, minutes: 1, coverage: false },
   growth: { script: "e2e:growth" },
   "copy-map": { script: "e2e:copy-map", minutes: 2 },
   "boot-retry": { script: "e2e:boot-retry", minutes: 1 },
@@ -160,7 +162,7 @@ export function estimate(want) {
 export const SMOKE = ["touch:sandbox-shelves,map-taps,toast-through,trap,train-card,game-shelves", "click:desktop"];
 
 /** Paths that can't change what an e2e sees. */
-export const IGNORE = ["docs/**", "**/*.md", "biome.json", "src/**/*.test.ts", "src/game/harbours-testing.ts", "src/routing/cases/**", "tools/cases-*.mjs", "src/**/fixtures/**", "tools/blender/**", "tools/shots/**", "tools/perf/**", "tools/design/**", "bench/**", ".claude/**", "catalogue/**/*.blend", ".gitignore", "scripts/e2e/lib/diff-kind.mjs", "scripts/e2e/lib/parallel.mjs", "scripts/**/*.test.mjs",
+export const IGNORE = ["docs/**", "**/*.md", "biome.json", "src/**/*.test.ts", "src/game/harbours-testing.ts", "src/routing/cases/**", "tools/cases-*.mjs", "src/**/fixtures/**", "tools/blender/**", "tools/shots/**", "tools/perf/**", "tools/design/**", "bench/**", ".claude/**", "catalogue/**/*.blend", ".gitignore", "scripts/e2e/lib/diff-kind.mjs", "scripts/e2e/lib/parallel.mjs", "scripts/e2e/lib/coverage-pick.mjs", "scripts/e2e/lib/scopes.mjs", "scripts/e2e/lib/sourcemap.mjs", "scripts/**/*.test.mjs",
   // The Android/iOS apps alone (docs/native-builds.md): never in the web build the suites run.
   "android/**", "ios/**", "assets/**", "capacitor.config.ts", "src/native/**", "scripts/native-build.mjs"];
 
@@ -553,8 +555,28 @@ export function gitReaders(base) {
   return {
     before: (path) => { try { return execFileSync("git", ["show", `${base}:${path}`], { cwd: ROOT, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 1 << 28 }); } catch { return null; } },
     after: (path) => (existsSync(join(ROOT, path)) ? readFileSync(join(ROOT, path), "utf8") : null),
+    hunks: (path) => hunksOf(execFileSync("git", ["diff", "-U0", "--no-color", base, "--", path], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28 })),
   };
 }
+
+/**
+ * A RULES target, less what the recordings already cover: the target if its suite has none, else its groups that have
+ * none (a suite recorded whole, or every group named recorded: nothing).
+ */
+export function unrecorded(cov, target) {
+  const [suite, gl] = target.split(":");
+  const recorded = cov.recorded.get(suite);
+  if (!recorded) return [target];
+  if (!gl) return [];
+  const rest = gl.split(",").filter((g) => !recorded.has(g));
+  return rest.length ? [`${suite}:${rest.join(",")}`] : [];
+}
+
+/** A unit's minutes ("suite" or "suite:group"), for the quickest units that ran a common line. */
+export const unitMinutes = (unit) => {
+  const [suite, group] = unit.split(":");
+  return estimate(new Map([[suite, group ? new Set([group]) : "all"]]));
+};
 
 /**
  * Paths → { want: Map<suite, Set<group> | "all">, unmapped: [], light: [{ path, kind, … }] }. `base`: the merge base,
@@ -566,7 +588,7 @@ export function gitReaders(base) {
  * rules. An e2e script's own words-only change still runs its own suite (its words are what it asserts). Anything
  * else is code, and gets the rules as before.
  */
-export function affected(paths, base = null, readers = base ? gitReaders(base) : null) {
+export function affected(paths, base = null, readers = base ? gitReaders(base) : null, { coverage = null, blobHunks = gitBlobHunks(ROOT) } = {}) {
   const want = new Map();
   const add = (target) => {
     const [suite, groupList] = target.split(":");
@@ -605,6 +627,20 @@ export function affected(paths, base = null, readers = base ? gitReaders(base) :
       if (own && !hits.some((h) => h.split(":")[0] === own)) (add(own), hits.push(own));
       COPY_SMOKE.forEach(add);
       light.push({ path, kind: change.kind, ...(change.strings ? { strings: change.strings } : { classes: change.classes }), suites: hits });
+      continue;
+    }
+    // (Code under src/ that a recording ran: the units that ran the changed lines, lib/coverage-pick.mjs; RULES only for
+    // the suites and groups no recording has; and the smoke set, whatever changed.)
+    const before = coverage && !own && /^src\/.+\.(ts|tsx|js|mjs)$/.test(path) && coverage.byFile.has(path) && readers?.hunks ? readers.before(path) : null;
+    const after = before != null ? readers.after(path) : null;
+    if (before != null && after != null) {
+      const hits = unitsTouching(coverage, path, before, after, readers.hunks(path), blobHunks);
+      const { targets, common } = targetsOf(coverage, hits, { smoke: SMOKE, minutesOf: unitMinutes });
+      targets.forEach(add);
+      const ruled = [];
+      for (const [globs, ts] of RULES) if (matches(globs, path)) for (const t of ts) for (const u of unrecorded(coverage, t)) (add(u), ruled.push(u));
+      SMOKE.forEach(add);
+      light.push({ path, kind: "coverage", lines: hits.perLine.length, units: [...targets].sort(), common, added: hits.added, uncovered: hits.perLine.filter((h) => !h.units.size).map((h) => h.line), ruled });
       continue;
     }
     let hit = false;
@@ -669,7 +705,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const given = args.includes("--suites") ? args[args.indexOf("--suites") + 1] : null;
   const fixed = nightly ? CORE : all ? Object.keys(SUITES) : given ? given.split(/[\s]+/).filter(Boolean) : null;
   const paths = fixed ? [] : changedPaths(base);
-  const { want, unmapped, light } = fixed ? { want: wantOf(fixed), unmapped: [], light: [] } : affected(paths, mergeBase(base));
+  // (Recordings of what each suite ran, lib/coverage-pick.mjs: --no-coverage picks by RULES alone.)
+  const covDir = coverageDir(ROOT);
+  const coverage = fixed || args.includes("--no-coverage") ? null : loadCoverage(covDir, SUITES);
+  const { want, unmapped, light } = fixed ? { want: wantOf(fixed), unmapped: [], light: [] } : affected(paths, mergeBase(base), undefined, { coverage: coverage?.units.size ? coverage : null });
   const order = Object.keys(SUITES).filter((s) => want.has(s));
   const cmd = (s) => {
     const g = want.get(s);
@@ -681,7 +720,20 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(0);
   }
   console.log(`${paths.length} paths changed against ${base}.`);
+  if (coverage?.units.size) {
+    const ats = [...coverage.units.values()].map((u) => u.at).sort();
+    console.log(`Picked by coverage where recorded: ${coverage.units.size} units of ${coverage.recorded.size} suites, recorded ${ats[0].slice(0, 10)} to ${ats.at(-1).slice(0, 10)} (${covDir}).`);
+  } else if (!fixed && !args.includes("--no-coverage")) console.log(`No coverage recorded (${covDir}): picked by RULES. \`-- --all --record-coverage --run\` records it.`);
   for (const l of light) {
+    if (l.kind === "coverage") {
+      const parts = [`${l.lines} changed line${l.lines === 1 ? "" : "s"} ran by ${l.units.length ? l.units.join(", ") : "no recorded suite"}`];
+      if (l.common.length) parts.push(`${l.common.length} run by most suites: the smoke set and the quickest that ran ${l.common.length === 1 ? "it" : "them"}`);
+      if (l.uncovered.length) parts.push(`not run by any: line${l.uncovered.length === 1 ? "" : "s"} ${l.uncovered.join(",")}`);
+      if (l.added.length) parts.push(`new: ${l.added.join(", ")} (picked by what calls ${l.added.length === 1 ? "it" : "them"})`);
+      if (l.ruled.length) parts.push(`rules for what isn't recorded: ${l.ruled.join(" ")}`);
+      console.log(`  ${l.path}: ${parts.join("; ")} + smoke`);
+      continue;
+    }
     const what = l.kind === "comment" ? "comments only: no suite" : l.kind === "copy" ? `words only (${l.strings.length} strings): ${l.suites.join(", ") || "no suite refers to them"} + smoke` : `paint only (.${l.classes.join(" .")}): ${l.suites.join(", ") || "no suite refers to them"} + smoke`;
     console.log(`  ${l.path}: ${what}`);
   }
@@ -695,6 +747,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const jobsArg = args.find((a) => a.startsWith("--jobs"));
     const jobs = jobsArg ? Number(jobsArg.split("=")[1] ?? args[args.indexOf(jobsArg) + 1]) : defaultJobs();
     const retriesArg = args.find((a) => a.startsWith("--retries="));
+    const record = args.includes("--record-coverage");
+    if (record) console.log(`Recording coverage into ${covDir}.`);
     const units = planUnits(want, { suites: SUITES, jobs, minutesOf: (s, g) => estimate(new Map([[s, g]])) });
     console.log(`\nRunning ${units.length} unit${units.length === 1 ? "" : "s"} with ${jobs} job${jobs === 1 ? "" : "s"}${jobs > 1 ? ` (logs in e2e-out/affected-run/)` : ""}:`);
     const run = await runUnits(units, {
@@ -703,7 +757,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       logDir: join(ROOT, "e2e-out", "affected-run"),
       retries: retriesArg ? Number(retriesArg.split("=")[1]) : 1,
       // (Each job slot its own Vite dependency cache: two dev servers optimizing into one cache at once trip each other.)
-      extraEnv: (slot) => (jobs > 1 ? { E2E_VITE_CACHE: `node_modules/.vite-e2e/${slot}` } : {}),
+      extraEnv: (slot, u) => ({
+        ...(jobs > 1 ? { E2E_VITE_CACHE: `node_modules/.vite-e2e/${slot}` } : {}),
+        // (--record-coverage: each suite records what it runs, group by group, every group run afresh: lib/coverage-record.mjs.)
+        ...(record ? { E2E_COVERAGE: covDir, E2E_COVERAGE_SUITE: u.suite, E2E_RESUME: "0", NODE_OPTIONS: `${process.env.NODE_OPTIONS ?? ""} --import=${join(ROOT, "scripts/e2e/lib/coverage-record.mjs")}`.trim() } : {}),
+      }),
     });
     console.log(summary(run, { jobs }));
     process.exit(run.results.every((r) => r.ok) ? 0 : 1);

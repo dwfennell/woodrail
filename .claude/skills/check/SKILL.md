@@ -27,6 +27,11 @@ npm run e2e:affected                                       # the suites it picks
   scripts refer to the old or new words, plus `COPY_SMOKE` (touch `game-shelves,train-card`, about 1.5 min).
 - **paint only**: a CSS colour, background or shadow in an existing rule. It picks the suites that name the rule's
   classes, plus `COPY_SMOKE`.
+- **N changed lines ran by …** (a code file under `src/` with recorded coverage): the suites and groups whose
+  recording ran those lines, plus the smoke set; lines nearly every suite runs (the boot) get the smoke set and the
+  quickest few that ran them. "Not run by any" lines are worth a look: no suite exercises them (an e2e for the
+  feature may be missing). With no recordings (`No coverage recorded`), it picks by RULES; recording every suite is
+  `npm run e2e:affected -- --all --record-coverage --run` (a few hours, docs/agents/e2e.md "Picked by coverage").
 - Anything else is code and gets the full rules, as before. A changed class name, key or event name in a string is
   code.
 
@@ -34,8 +39,10 @@ The tier is the highest one any file in the diff reaches. Pass `--tier` only to 
 
 ## 2. The tiers
 
-Rough durations are on a 4-core cloud box with SwiftShader. Run the e2e suites one at a time (they share the cores),
-and the unit tests before them: a unit failure is cheaper to find.
+Rough durations are on a 4-core cloud box with SwiftShader, one suite at a time. `e2e:affected -- --run` runs its
+suites side by side, a job for every 4 cores (`--jobs N`; 4 on a 16-core Mac, about 3–4× quicker than one at a time;
+`--jobs 1` on a 4-core box); each unit's log is in `e2e-out/affected-run/`, and the table at the end gives each one's
+result and time. Run the unit tests before them: a unit failure is cheaper to find.
 
 ### Copy: text, comments, CSS paint only
 
@@ -118,13 +125,15 @@ npm run build && npm run perf:check                  # if anything drawn or load
 ```
 
 A save format change: the suites that check their feature "kept after a reload" are the ones to watch, and an old
-save must still load (the save's unit tests). Plus the sim tier's fuzz and sweep if the sim or economy is in it. Expect 2-3 hours: say so at the start, and use
-`E2E_SHARD=i/n` to split touch over two processes.
+save must still load (the save's unit tests). Plus the sim tier's fuzz and sweep if the sim or economy is in it. Expect 2-3 hours one at a time (well under an
+hour with `--jobs 4`, which also cuts touch and click into `E2E_SHARD` slices): say so at the start.
 
 ## 3. Failures
 
 - A failure in what you changed is real: fix it, then rerun that suite (`E2E_ONLY=<group>` for the failed group;
   the passed groups are cached and skipped on the same code).
+- `--run` already reruns a failed unit once, alone, after the rest; the table marks a pass then **flaky**. Report it
+  as a flake with both results (the first run's log is the `<unit>.log`, the second `<unit>.try2.log`).
 - A failure that looks unrelated (a timeout, a tap that missed, nothing your diff touches): rerun **once**, that
   suite or group alone. If it passes, report it as a flake with both results. If it fails again, it's real: look at it,
   and if it's truly not yours, show that it fails the same on `origin/main` before calling it pre-existing.
