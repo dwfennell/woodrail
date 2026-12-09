@@ -127,6 +127,34 @@ describe("load in place", () => {
     expect(noseX({ ...w.train(), world: standing! } as Train, 1)).toBeLessThan(w.far);
   });
 
+  it("a wagon uncoupled while the crane works it: the crane turns to the wagons still on the train (crash report 2026-12-08)", () => {
+    const w = setup("sawmill", ["engine", "timber", "timber", "timber"]);
+    const engine = w.train().cars[0].id;
+    const wagons = w.train().cars.filter((c) => c.kind === "timber");
+    for (const car of wagons) w.economy.setCargo(car.id, "log", 3);
+    let taken = -1;
+    for (let i = 0; i < 60 * SIM_HZ && taken === -1; i++) {
+      w.step();
+      const car = w.economy.servicedCar(w.depot.id);
+      // The wagon the crane works, uncoupled (it and those behind it go): it's still in the sim, in a train of its own.
+      if (car !== -1 && car !== wagons[0].id && w.economy.cargoOf(car).count === 3) {
+        expect(w.sim.decouple(car).kind).toBe("decoupled");
+        taken = car;
+      }
+    }
+    expect(taken).not.toBe(-1);
+    const kept = w.sim.findCar(engine)!.train.cars.filter((c) => c.kind === "timber");
+    expect(kept.some((c) => c.id === taken)).toBe(false);
+    // It lets the wagon go at once (it used to keep working it, and, while it waited for its turn, crashed looking for
+    // it on the train: "reading 'pieceId'").
+    w.step();
+    expect(w.economy.servicedCar(w.depot.id)).not.toBe(taken);
+    for (let i = 0; i < 60 * SIM_HZ && kept.some((c) => w.economy.cargoOf(c.id).count > 0); i++) w.step();
+    for (const car of kept) expect(w.economy.cargoOf(car.id).count).toBe(0);
+    // The wagon that went keeps its load: the crane let it go.
+    expect(w.economy.cargoOf(taken).count).toBe(3);
+  });
+
   it("boards every coach at once", () => {
     const w = setup("town", ["engine", "passenger", "passenger", "passenger"]);
     w.economy.seatsOf = () => 4;
