@@ -137,3 +137,8 @@ On this branch (main's code plus the counters and the HUD fix), in this containe
 - `npm test`: 475 files, 8540 tests passed (123 skipped, as on main), 13 min.
 - `npm run typecheck`, `npm run lint`: clean.
 - The four injected regressions: each fails (above).
+
+After merging main (df5f6ce, its `warehouse.frame.triangles` budget of 2,195k kept): typecheck, lint, and `npm test`
+(8545 passed) clean. CI run 48232221121: lint, unit, and 11 of 12 e2e shards passed. Shard 5's `tray-shelves` passed
+every assertion it reached, but hit the 24-minute timeout twice, near its end. The suite's plan says 8 min, and locally
+on this branch's build it passed 50/50 in 10 min 11 s: a slow runner, not the change.
