@@ -2287,11 +2287,33 @@ export class Sim {
   }
 
   /**
+   * Is the next signal facing on along the plain track from this piece's end (`at`, `exit`) one a train of `length`
+   * can't wait at (`waitPoint`)? False at points, a mark facing back, a line end or its own signal (`start`) first.
+   */
+  private noWaitAhead(at: number, exit: number, length: number, start: number): boolean {
+    if (this.marksAt.size === 0) return false;
+    for (let n = 0; n < MAX_BLOCK; n++) {
+      const ref = connectorRef(at, exit);
+      if (this.marksAt.has(ref)) return ref !== start && !this.waitPoint(ref, length);
+      const next = this.layout.joinedConnector(ref);
+      if (next === -1 || this.marksAt.has(next) || !routeFrom(this.layout, at, exit, sightStep)) return false;
+      const p = this.layout.getPiece(sightStep.pieceId);
+      if (!p) return false;
+      const def = getPieceDef(p.type, p.flipped);
+      if (def.paths.length > 1 || def.signal) return false;
+      at = sightStep.pieceId;
+      exit = pathExitConnector(def, sightStep.pathIndex, sightStep.reversed);
+      if (exit === -1) return false;
+    }
+    return false;
+  }
+
+  /**
    * A train's way past a signal (`bookedPast`): as the points lie, or as the router has them for it, up to the first
    * place it may wait (routing redesign §4.4): the next mark facing its way that it fits behind clear of points
-   * (`waitPoint`; one it doesn't fit behind is passed), a mark facing back, more points past the clear point past the
-   * last points (plain track as long as it: it can't be held there but at a signal, so the walk goes on over that plain
-   * track to the next signal), or `stand` mm past the joint. Free if no other train's car is on it
+   * (`waitPoint`; one it doesn't fit behind is passed), a mark facing back, the clear point past the last points (plain
+   * track as long as it, as the router asks; but past or before a mark it can't wait at, on to the next it can, or to
+   * more points), or `stand` mm past the joint. Free if no other train's car is on it
    * (Always green: not looked for) and, with `locks`, the router has its points with a choice locked for it
    * (`pathLocks`: a routed train must hold every points with a choice on it; any train, none locked for another's road).
    */
@@ -2310,11 +2332,22 @@ export class Sim {
     const length = trainLength(train);
     let plain = -1;
     let walked = 0;
+    // (Past a mark it can't wait at, or coming to one: the clear point is no end, it would stand at that mark.)
+    let noWait = false;
     for (let n = 0; n < MAX_BLOCK && walked < stand; n++) {
+      // (At the clear point past the last points: its booking ends here, as the router asks, unless the next signal on
+      // this plain track is one it can't wait at.)
+      if (plain >= length && !noWait) {
+        if (!this.noWaitAhead(at, exit, length, start)) break;
+        noWait = true;
+      }
       const ref = connectorRef(at, exit);
       // (A mark facing on: its booking ends at one it may wait at (or back round at its own); one it can't wait at,
       // clear of points, is passed.)
-      if (n > 0 && marks && this.marksAt.has(ref) && (ref === start || this.waitPoint(ref, length))) break;
+      if (n > 0 && marks && this.marksAt.has(ref)) {
+        if (ref === start || this.waitPoint(ref, length)) break;
+        noWait = true;
+      }
       const next = this.layout.joinedConnector(ref);
       // (A mark facing back: its block ends there. Not at its own joint: a mark facing back there is its set partner.)
       if (next === -1 || (marks && n > 0 && this.marksAt.has(next))) break;
