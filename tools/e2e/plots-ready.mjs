@@ -162,7 +162,7 @@ await p.evaluate(async ({ px, pz }) => {
   const { landForSale } = await import("/src/game/world.ts");
   const { tileAt } = await import("/src/render/dressing/tiles.ts");
   const { SURF_RIVER } = await import("/src/landscape/index.ts");
-  const W = (window.__plot = { tap: null, seen: {}, preparingWhenDrawn: null });
+  const W = (window.__plot = { tap: null, seen: {}, preparingWhenDrawn: null, last: null, gap: 0, gapAt: null, programs: w.renderer.info.programs?.length ?? null, programsSeen: null });
   window.addEventListener("pointerdown", (e) => (W.tap ??= e.timeStamp), { capture: true });
   const land = landForSale(w.world.landscape, px, pz);
   const harbour = (land.sites ?? []).find((s) => s.role === "harbour");
@@ -179,6 +179,14 @@ await p.evaluate(async ({ px, pz }) => {
     const now = { shown: v.aroundShown(px, pz), ruin: !!harbour && [...w.ruinsView.tiles.values()].some((t) => t.key.includes(`harbour@${harbour.centre.x},${harbour.centre.z},`) && t.key.includes("+")), river };
     for (const [k, on] of Object.entries(now)) if (on && W.tap !== null) W.seen[k] ??= performance.now();
     if (now.shown && W.tap !== null) W.preparingWhenDrawn ??= w.aroundPreparing;
+    // (For the log: the longest wait between frames since the tap, and the shader programs made meanwhile.)
+    const t = performance.now();
+    if (W.tap !== null) {
+      const from = W.last ?? W.tap;
+      if (t - from > W.gap) [W.gap, W.gapAt] = [t - from, from - W.tap];
+      W.last = t;
+      if (now.shown) W.programsSeen ??= w.renderer.info.programs?.length ?? null;
+    }
     if (!["shown", "ruin", "river"].every((k) => W.seen[k] !== undefined)) requestAnimationFrame(look);
   };
   // (Each animation frame, as the game draws: a timer starves while frames are slow, as on CI.)
@@ -195,7 +203,7 @@ await p.waitForFunction(() => ["shown", "ruin", "river"].every((k) => window.__p
 const got = await p.evaluate(() => {
   const W = window.__plot;
   const at = (k) => (W.seen[k] === undefined ? null : Math.round(W.seen[k] - W.tap) / 1000);
-  return { shown: at("shown"), ruin: at("ruin"), river: at("river"), preparing: window.woodrail.aroundPreparing, preparingWhenDrawn: W.preparingWhenDrawn };
+  return { shown: at("shown"), ruin: at("ruin"), river: at("river"), preparing: window.woodrail.aroundPreparing, preparingWhenDrawn: W.preparingWhenDrawn, longestFrameGap: Math.round(W.gap) / 1000, gapFrom: Math.round(W.gapAt) / 1000, programs: [W.programs, W.programsSeen] };
 });
 const took = Math.max(got.shown ?? Infinity, got.ruin ?? Infinity, got.river ?? Infinity);
 console.log("  drawn after the tap (s, the page's clock):", JSON.stringify(got));
