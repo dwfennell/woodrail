@@ -197,6 +197,11 @@ function isTyping(target: EventTarget | null): boolean {
 
 /** Cheap pieces of making the land around (a plot's land, its scenery) share a slice up to this long (ms). */
 const AROUND_SLICE_MS = 8;
+/**
+ * A plot chosen in Add land, not all drawn yet: its pieces (its land, scenery, felt, the draw, its ruins) run on in one
+ * frame up to this long (ms), dear or not, rather than a dear one a frame.
+ */
+const AROUND_CHOSEN_MS = 500;
 /** Plots of the land around are drawn at most this many at a time (batches grow to it: see `prepareAround`). */
 const AROUND_BATCH = 8;
 
@@ -953,13 +958,21 @@ export class Game {
       view().prepareAround({ ...next, land: landForSale(land, next.px, next.pz) });
       return "cheap";
     };
+    // A slice each frame (`frame`), not on a timer: a timer starves on a slow machine, where each frame is long and
+    // the browser, a frame always wanted (`setAnimationLoop`), runs the next frame first (on CI a chosen plot, drawn in
+    // 3 s here, took 10 to 26 s, a slice every few seconds).
     const step = () => {
-      if (token !== this.aroundToken) return;
-      if (land !== this.landscape) return void (this.aroundPreparing = false);
+      if (token !== this.aroundToken) return void (this.aroundSlice = null);
+      if (land !== this.landscape) {
+        this.aroundSlice = null;
+        this.aroundPreparing = false;
+        return;
+      }
       const t0 = performance.now();
       for (;;) {
         const r = work();
         if (r === "done") {
+          this.aroundSlice = null;
           this.aroundPreparing = false;
           // (The summit's site, on the land around now made: the camera may look that far.)
           this.fitBounds();
@@ -967,12 +980,17 @@ export class Game {
           this.invalidate();
           return;
         }
-        if (r === "dear" || performance.now() - t0 >= AROUND_SLICE_MS) break;
+        // A plot chosen in Add land and not all drawn yet (it, then its ruins): its pieces go on in this frame, dear or
+        // not, up to `AROUND_CHOSEN_MS` (it's what the player is looking at). Otherwise a dear piece ends the slice.
+        const chosen = this.aroundFirst !== null || this.aroundRuinsNow || ruins;
+        const spent = performance.now() - t0;
+        if (chosen ? spent >= AROUND_CHOSEN_MS : r === "dear" || spent >= AROUND_SLICE_MS) break;
       }
-      setTimeout(step, 16);
     };
-    setTimeout(step, 16);
+    this.aroundSlice = step;
   }
+  /** The land around's next slice of work (`prepareAround`), run once a frame while it's being made; null when not. */
+  private aroundSlice: (() => void) | null = null;
 
   /** How many riser heights a placed bridge's arches reach down to the ground (0 for other pieces). */
   readonly bridgeLevelsOf = (p: PlacedPiece): number =>
@@ -1697,6 +1715,8 @@ export class Game {
     this.moversMoving = false;
     // Road vehicles moving in view: drawn, but they cast no shadows (their blob is baked), so no shadow pass for them.
     if (this.roadVehiclesView.update(this.economy.roadVehicles, this.camera, this.ambientEye)) ambient = true;
+    // The land around being made (`prepareAround`): a slice of it, before this frame is drawn.
+    this.aroundSlice?.();
     this.onFrame?.(dt);
     this.flourishes.update(dt);
     // A finger fling glides on between touches (a director glide or zoom takes over from it).

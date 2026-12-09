@@ -114,14 +114,15 @@ if (other && (await p.evaluate(() => window.woodrail.aroundPreparing))) {
   await p.evaluate(({ px, pz }) => {
     const W = (window.__other = { tap: null, px, pz, at: null, preparing: null });
     window.addEventListener("pointerdown", (e) => (W.tap ??= e.timeStamp), { capture: true, once: true });
-    const watch = setInterval(() => {
-      if (W.tap === null || W.at !== null) return;
-      if (window.woodrail.landscapeView.aroundShown(px, pz)) {
+    // (Looked at each animation frame, as the game draws: a timer starves while frames are slow, as on CI, and would
+    // time the test's own lateness.)
+    const look = () => {
+      if (W.tap !== null && window.woodrail.landscapeView.aroundShown(px, pz)) {
         W.at = performance.now() - W.tap;
         W.preparing = window.woodrail.aroundPreparing;
-        clearInterval(watch);
-      }
-    }, 50);
+      } else requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
   }, other);
   await p.touchscreen.tap(other.x, other.y);
   await p.waitForFunction(() => window.__other.at !== null, null, { timeout: BOUND_S * 1000 * 10, polling: 500 }).catch(() => {});
@@ -163,23 +164,25 @@ await p.evaluate(async ({ px, pz }) => {
   const { SURF_RIVER } = await import("/src/landscape/index.ts");
   const W = (window.__plot = { tap: null, seen: {}, preparingWhenDrawn: null });
   window.addEventListener("pointerdown", (e) => (W.tap ??= e.timeStamp), { capture: true });
+  const land = landForSale(w.world.landscape, px, pz);
+  const harbour = (land.sites ?? []).find((s) => s.role === "harbour");
+  const g = land.grid;
+  let cell = null;
+  g.forEachCell((i, c, r) => {
+    if (!cell && g.surface[i] === SURF_RIVER) cell = { x: g.centreX(c), z: g.centreZ(r) };
+  });
   const look = () => {
     const v = w.landscapeView;
-    const land = landForSale(w.world.landscape, px, pz);
-    const harbour = (land.sites ?? []).find((s) => s.role === "harbour");
-    const g = land.grid;
-    let cell = null;
-    g.forEachCell((i, c, r) => {
-      if (!cell && g.surface[i] === SURF_RIVER) cell = { x: g.centreX(c), z: g.centreZ(r) };
-    });
     const tile = cell ? v.feltTiles.river.get(tileAt(cell.x, cell.z)) : null;
     let river = false;
     if (tile?.geometry) v.feltGroup.traverse((o) => (river ||= o.isMesh && o.geometry === tile.geometry));
     const now = { shown: v.aroundShown(px, pz), ruin: !!harbour && [...w.ruinsView.tiles.values()].some((t) => t.key.includes(`harbour@${harbour.centre.x},${harbour.centre.z},`) && t.key.includes("+")), river };
     for (const [k, on] of Object.entries(now)) if (on && W.tap !== null) W.seen[k] ??= performance.now();
     if (now.shown && W.tap !== null) W.preparingWhenDrawn ??= w.aroundPreparing;
+    if (!["shown", "ruin", "river"].every((k) => W.seen[k] !== undefined)) requestAnimationFrame(look);
   };
-  setInterval(look, 50);
+  // (Each animation frame, as the game draws: a timer starves while frames are slow, as on CI.)
+  requestAnimationFrame(look);
 }, PLOT);
 await p.touchscreen.tap(at.x, at.y);
 await p.waitForFunction(() => !!document.querySelector(".land-card .land-facts"), null, { timeout: 30000, polling: 100 }).catch(() => {});
