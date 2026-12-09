@@ -6,7 +6,11 @@
 // Views (the phone page, 390×844 at DPR 2, the drawing ratio held at 2): `close` (450 mm over the biggest town),
 // `normal` (1.2 m over it), `wide` (3.5 m over the track's middle), `far` (9 m), all paused with trains as they stand;
 // and `running` (the view the map opens with, the game running at 1×, trains in sight) and `running-far` (the same,
-// zoomed out to 95% of the farthest).
+// zoomed out to 95% of the farthest). Gestures, paused, from the opening view, a step every frame drawn (as a phone
+// drawing every frame of a finger's move, whatever SwiftShader's frames cost here): `pan` (across the screen, a fiftieth
+// of the shadow camera's radius a frame, curving a little), `zoom` (out by 2% a frame, then back in), `--gesture-frames`
+// frames each: renderer JS a frame, shadow passes by kind (`ShadowSplit.passes`), and the shadow pass's draws and
+// triangles a frame (counted in a second run of the same gesture, the counting's cost kept out of the profile).
 //
 // For each: one full frame (its shadow pass drawn) counted draw by draw (three's `renderBufferDirect` and `info.update`
 // wrapped for that frame only): triangles and draw calls in the shadow pass and the main pass, the programs each uses,
@@ -37,7 +41,9 @@ const THROTTLE = Number(opt("throttle", 4));
 const FRAMES = Number(opt("frames", 6));
 const SECONDS = Number(opt("seconds", 20));
 const OUT = opt("out", null);
-const WANT = opt("views", "close,normal,wide,far,running,running-far").split(",");
+const WANT = opt("views", "close,normal,wide,far,running,running-far,pan,zoom").split(",");
+/** Frames drawn in a gesture (`pan`, `zoom`). */
+const GESTURE_FRAMES = Number(opt("gesture-frames", 40));
 
 const STATIC = [
   { name: "close", on: "town", dist: 450, phi: 0.85, theta: 0.6 },
@@ -337,6 +343,84 @@ for (const name of ["running", "running-far"].filter((n) => WANT.includes(n))) {
   });
   await page.evaluate(() => (window.woodrail.paused = true));
   report(name, { view: { name, dist: Math.round(dist) }, frame, js });
+}
+
+for (const name of ["pan", "zoom"].filter((n) => WANT.includes(n))) {
+  const o = spots.opening;
+  /** The gesture, from the opening view: a step a frame drawn. `count`: the shadow pass's draws counted. */
+  const gesture = (count) =>
+    page.evaluate(
+      async ({ o, name, n, count }) => {
+        const w = window.woodrail;
+        const C = window.__count;
+        w.paused = true;
+        const V = w.camera.position.constructor;
+        const t0 = new V(o.x, 0, o.z);
+        const dir = w.camera.position.clone().sub(w.controls.target).normalize();
+        const put = (t, dist) => {
+          w.controls.target.copy(t);
+          w.camera.position.copy(t).addScaledVector(dir, dist);
+          w.camera.lookAt(t);
+          w.controls.update?.();
+        };
+        const frame = async () => {
+          const f0 = w.framesDrawn;
+          w.invalidate();
+          while (w.framesDrawn === f0) await new Promise((r) => requestAnimationFrame(r));
+        };
+        put(t0, o.dist);
+        w.renderer.shadowMap.needsUpdate = true;
+        await frame();
+        await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 30000))]);
+        w.camera.updateMatrixWorld();
+        const right = new V().setFromMatrixColumn(w.camera.matrixWorld, 0);
+        right.y = 0;
+        right.normalize();
+        const ahead = new V(-right.z, 0, right.x);
+        const radius = w.stage.shadowFit.radius;
+        const passes0 = { ...w.stage.shadowSplit.passes };
+        const why0 = { ...w.frameWhy };
+        if (count) {
+          C.wrapShadow();
+          C.rows = [];
+          C.on = true;
+        }
+        const f0 = w.framesDrawn;
+        for (let k = 1; k <= n; k++) {
+          // (Moved, then a frame: the move draws it, as a finger's would, with no shadow pass asked for.)
+          const f = w.framesDrawn;
+          if (name === "pan") put(t0.clone().addScaledVector(right, radius * 0.02 * k).addScaledVector(ahead, radius * 0.1 * Math.sin(k / 8)), o.dist);
+          else put(t0, o.dist * 1.02 ** (k <= n / 2 ? k : n - k));
+          while (w.framesDrawn === f) await new Promise((r) => requestAnimationFrame(r));
+        }
+        const frames = w.framesDrawn - f0;
+        C.on = false;
+        C.obj = null;
+        const passes = Object.fromEntries(Object.entries(w.stage.shadowSplit.passes).map(([k, v]) => [k, v - (passes0[k] ?? 0)]));
+        const why = Object.fromEntries(Object.entries(w.frameWhy).map(([k, v]) => [k, v - (why0[k] ?? 0)]));
+        const shadowRows = count ? C.rows.filter((x) => x[0] === "shadow") : [];
+        return {
+          frames,
+          passes,
+          why,
+          shadowCallsPerFrame: count ? Math.round((shadowRows.length / frames) * 10) / 10 : null,
+          shadowTrianglesKPerFrame: count ? Math.round(shadowRows.reduce((s, x) => s + x[3], 0) / frames / 100) / 10 : null,
+        };
+      },
+      { o, name, n: GESTURE_FRAMES, count },
+    );
+  const counted = await gesture(true);
+  let info = null;
+  const js = await profileFrames(async () => {
+    info = await gesture(false);
+    return info.frames;
+  });
+  results.views[name] = { view: { name, frames: GESTURE_FRAMES }, counted, info, js };
+  console.log(`\n== ${name}: ${info.frames} frames; shadow passes ${JSON.stringify(info.passes)}; why ${JSON.stringify(info.why)}`);
+  console.log(`   shadow pass a frame (counted run: passes ${JSON.stringify(counted.passes)}): ${counted.shadowCallsPerFrame} calls, ${counted.shadowTrianglesKPerFrame}k triangles`);
+  console.log(`   renderer JS per frame (${js.frames} frames, ${THROTTLE}×):`, JSON.stringify(js.perFrame));
+  console.log("   renderer self (ms/frame):");
+  for (const [k, v] of js.top.slice(0, 12)) console.log(`     ${String(v).padStart(6)}  ${k}`);
 }
 
 if (OUT) writeFileSync(OUT, JSON.stringify(results, null, 1));

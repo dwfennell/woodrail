@@ -20,6 +20,7 @@ import {
   type Camera,
   type InstancedMesh,
   type Material,
+  type Object3D,
 } from "three";
 import {
   CELL,
@@ -406,11 +407,11 @@ export class LandscapeView {
   /**
    * Show only the plots and tiles of trees, felt and scenery the camera sees within `reach`, in the detail their
    * distance calls for (see `cullTiles`). Call before drawing a frame; true if any changed (their shadows need drawing
-   * again).
+   * again). `shown`: as `cullTiles`'.
    */
-  cull(camera: Camera, reach: number, detail: number): boolean {
+  cull(camera: Camera, reach: number, detail: number, shown?: Object3D[]): boolean {
     // (Still: the land's tiles move nothing by their objects' transforms; trees step aside by their instances.)
-    return cullTiles([this.group, this.treeGroup, this.aroundGroup, this.cuts.group, ...this.feltGroup.children], camera, reach, detail, true);
+    return cullTiles([this.group, this.treeGroup, this.aroundGroup, this.cuts.group, ...this.feltGroup.children], camera, reach, detail, true, shown);
   }
 
   /** Is this the land shown around the world now? */

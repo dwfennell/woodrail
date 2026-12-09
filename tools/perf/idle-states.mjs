@@ -1,6 +1,6 @@
 // What the game costs while the player does nothing, on a map (default: the warehouse map), with the camera still and no
 // input: paused, running at 1× (trains moving, the view the map opens with), running zoomed out (the trains small),
-// and running with the camera over the spot farthest from every train. For each: frames drawn a second and why
+// and running with the camera over the spot farthest from every train; then paused, a pan and a zoom (gestures). For each: frames drawn a second and why
 // (`woodrail.frameWhy`, when the build counts them: a temporary counter, not in the game), shadow passes a second, the main thread's JS by function (self time, from a CPU profile), GC, timers, and DOM
 // writes a second by where they land (a MutationObserver over the page). Run after a build (unminified for names):
 //   npx vite build --minify false --outDir perf-out/b/dist && node tools/perf/idle-states.mjs --root perf-out/b
@@ -119,7 +119,7 @@ function topSelf(profile, seconds, n = 20) {
   return { jsMsPerS: r1(js / seconds), gcMsPerS: r1(gc / seconds), programMsPerS: r1(program / seconds), top };
 }
 
-async function measure(name) {
+async function measure(name, gesture = null) {
   await cdp.send("Profiler.enable");
   await cdp.send("Profiler.setSamplingInterval", { interval: 200 });
   await cdp.send("HeapProfiler.collectGarbage");
@@ -132,7 +132,8 @@ async function measure(name) {
   });
   await cdp.send("Profiler.start");
   const t0 = Date.now();
-  await page.waitForTimeout(SECONDS * 1000);
+  if (gesture) await gesture();
+  else await page.waitForTimeout(SECONDS * 1000);
   const { profile } = await cdp.send("Profiler.stop");
   const wall = (Date.now() - t0) / 1000;
   const after = await page.evaluate(() => {
@@ -142,14 +143,16 @@ async function measure(name) {
   });
   const why = {};
   for (const [k, v] of Object.entries(after.why)) if (v - (before.why[k] ?? 0) > 0) why[k] = r1((v - (before.why[k] ?? 0)) / wall);
-  const shadowsPerS = r1(Object.entries(why).filter(([k]) => k.startsWith("s:")).reduce((s, [, v]) => s + v, 0));
+  const shadowsPerS = why.shadows ?? 0;
+  // (Shadow passes that drew every caster: not the shadow split's cheaper kinds, `ShadowPass`.)
+  const shadowsAllPerS = r1((why.shadows ?? 0) - (why.shadowsMovers ?? 0));
   const dom = Object.entries(after.dom).sort((a, b) => b[1] - a[1]);
   const domPerS = r1(dom.reduce((s, [, v]) => s + v, 0) / wall);
   const timers = Object.fromEntries(Object.entries(after.timers).map(([k, v]) => [k, r1(v / wall)]));
   const prof = topSelf(profile, wall);
   if (OUT) writeFileSync(OUT.replace(/\.json$/, `-${name.replace(/ /g, "-")}.cpuprofile`), JSON.stringify(profile));
-  const res = { name, seconds: r1(wall), framesPerS: r1((after.f - before.f) / wall), why, shadowsPerS, domPerS, dom: dom.slice(0, 15).map(([k, v]) => [k, r1(v / wall)]), timers, ...prof };
-  console.log(`\n== ${name}: ${why.tick ?? "?"} ticks/s, ${res.framesPerS} frames/s, shadows ${shadowsPerS}/s, JS ${prof.jsMsPerS} ms/s, GC ${prof.gcMsPerS} ms/s, DOM ${domPerS} writes/s`);
+  const res = { name, seconds: r1(wall), framesPerS: r1((after.f - before.f) / wall), why, shadowsPerS, shadowsAllPerS, domPerS, dom: dom.slice(0, 15).map(([k, v]) => [k, r1(v / wall)]), timers, ...prof };
+  console.log(`\n== ${name}: ${why.ticks ?? "?"} ticks/s, ${res.framesPerS} frames/s, shadows ${shadowsPerS}/s (all ${shadowsAllPerS}/s), JS ${prof.jsMsPerS} ms/s, GC ${prof.gcMsPerS} ms/s, DOM ${domPerS} writes/s`);
   console.log("why:", JSON.stringify(why));
   console.log("timers:", JSON.stringify(timers));
   console.log("dom:", JSON.stringify(res.dom));
@@ -157,7 +160,22 @@ async function measure(name) {
   return res;
 }
 
-if (NO_DRAW) await page.evaluate(() => (window.woodrail.post.render = () => {}));
+// (A shadow pass asked for is taken as drawn, as three's would clear the ask, and what it keeps kept: `ShadowSplit.skip`.)
+if (NO_DRAW)
+  await page.evaluate(() => {
+    const w = window.woodrail;
+    w.post.render = () => {
+      const sm = w.renderer.shadowMap;
+      if (!sm.needsUpdate) return;
+      w.stage.shadowSplit.skip?.();
+      sm.needsUpdate = false;
+    };
+  });
+// The view the map opens with (the gestures start from it).
+const opening = await page.evaluate(() => {
+  const w = window.woodrail;
+  return { t: w.controls.target.toArray(), p: w.camera.position.toArray() };
+});
 const results = { noDraw: NO_DRAW, map: MAP, root: ROOT, throttle: THROTTLE, dpr: DPR, errors, states: [] };
 const shot = async (n) => SHOTS && (mkdirSync(SHOTS, { recursive: true }), await page.screenshot({ path: `${SHOTS}/${n}.png` }));
 // 1. Paused.
@@ -209,6 +227,49 @@ await page.evaluate(() => {
 await page.waitForTimeout(4000);
 results.states.push(await measure("away"));
 await shot("away");
+// 5. Gestures, paused, from the opening view: a finger's drags (pan), then wheel steps in and out (zoom), at a
+// finger's pace (a pointer move every 16 ms, a wheel step every 120 ms). As `run.mjs`'s pan, split in two and paced.
+const fromOpening = async () => {
+  await page.evaluate((o) => {
+    const w = window.woodrail;
+    w.paused = true;
+    w.controls.target.fromArray(o.t);
+    w.camera.position.fromArray(o.p);
+    w.camera.lookAt(w.controls.target);
+    w.controls.update?.();
+    w.invalidate();
+  }, opening);
+  await page.waitForTimeout(3000);
+};
+const cx = 195;
+const cy = 420;
+await fromOpening();
+results.states.push(
+  await measure("pan", async () => {
+    for (let k = 0; k < 4; k++) {
+      await page.mouse.move(cx - 120, cy);
+      await page.mouse.down();
+      for (let i = 0; i <= 60; i++) {
+        await page.mouse.move(cx - 120 + i * 4 * (k % 2 ? -1 : 1) + (k % 2 ? 240 : 0), cy + Math.sin(i / 10) * 80 * (k < 2 ? 1 : -1));
+        await page.waitForTimeout(16);
+      }
+      await page.mouse.up();
+      await page.waitForTimeout(300);
+    }
+    await page.waitForTimeout(1000);
+  }),
+);
+await fromOpening();
+results.states.push(
+  await measure("zoom", async () => {
+    await page.mouse.move(cx, cy);
+    for (let k = 0; k < 24; k++) {
+      await page.mouse.wheel(0, Math.floor(k / 6) % 2 ? 120 : -120);
+      await page.waitForTimeout(120);
+    }
+    await page.waitForTimeout(1000);
+  }),
+);
 if (OUT) writeFileSync(OUT, JSON.stringify(results, null, 1));
 console.log("\ntrains running:", results.trainsRunning, "errors:", errors.length ? errors : "none");
 await browser.close();
