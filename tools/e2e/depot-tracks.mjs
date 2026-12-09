@@ -29,6 +29,7 @@ import { chromium } from "playwright-core";
 import { createServer } from "vite";
 import { pinClocksIn, stillIndustriesIn } from "../../scripts/e2e/pin-clocks.mjs";
 import { dragPointsOnto } from "../../scripts/e2e/lib/points-onto-line.mjs";
+import { shownToast, toastLogIn, toastMark, toastsSince } from "../../scripts/e2e/lib/toasts.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OUT = process.argv[2] ?? "e2e-out/depot-tracks";
@@ -43,6 +44,8 @@ const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, arg
 pinClocksIn(b);
 stillIndustriesIn(b);
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+// (Every toast kept as it shows: one up for its few seconds of wall-clock time can be gone by the time a slow page is read.)
+await toastLogIn(ctx);
 await ctx.addInitScript(() => {
   localStorage.setItem("woodrail.helpSeen", "1");
   window.__allClicks = 0;
@@ -251,6 +254,7 @@ if (!setup.error) {
 
   // 2. A tap: a second track beside it, only that; undo takes it back with its planks; a tap lays it again.
   const before = s.pieces;
+  const tracksMark = await toastMark(p);
   await tapButton(".depot-tracks-btn");
   await p.waitForTimeout(600);
   s = await state();
@@ -259,8 +263,8 @@ if (!setup.error) {
   check("…the crane's gantry spans both tracks (its middle moved over the line)", s.crane?.l === 6, JSON.stringify(s.crane));
   check("…the card says to join it with a Split at each end, the track lit on the map", /Join the second track to the line: drag a Split from the Switch shelf/.test(s.join ?? "") && s.lit.length === 1, JSON.stringify(s));
   check("…and offers a third for 12 planks and 10 stone", /2 tracks/.test(s.row ?? "") && /Third track · 12/.test(s.button ?? "") && /10/.test(s.button ?? ""), JSON.stringify(s));
-  const toastOk = await p.evaluate(() => [...document.querySelectorAll(".toast")].some((t) => /has 2 tracks now/.test(t.textContent)));
-  check("…with a toast", toastOk);
+  const tracksSaid = await shownToast(p, /has 2 tracks now/, { from: tracksMark });
+  check("…with a toast", !!tracksSaid, tracksSaid ? "" : await toastsSince(p, tracksMark));
   await showing({ depot: mill, across: -40 }, 1250, { phi: 0.8, theta: Math.PI / 2 + 0.45, inRoom: true });
   await settle();
   await shot("2-two-tracks-unjoined");

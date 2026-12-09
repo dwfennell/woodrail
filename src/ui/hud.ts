@@ -3469,8 +3469,12 @@ export class Hud {
     const plain = celebrate || urgent ? this.toastQueue.findIndex((q) => !q.celebrate && !q.urgent) : -1;
     if (plain !== -1) this.toastQueue.splice(plain, 0, t);
     else this.toastQueue.push(t);
+    // (Too many waiting: the oldest plain one goes (a hint, news), never an answer to what the player just did while a
+    // plain one waits. The oldest non-celebration was dropped before: Leave line's "…is off Red line (Undo puts it
+    // back)", at the queue's front behind a goal's celebration, went when the next hint came, and was never shown.)
     while (this.toastQueue.length > TOAST_QUEUE) {
-      const old = this.toastQueue.findIndex((q) => !q.celebrate);
+      const plain = this.toastQueue.findIndex((q) => !q.celebrate && !q.urgent);
+      const old = plain !== -1 ? plain : this.toastQueue.findIndex((q) => !q.celebrate);
       this.toastQueue.splice(old === -1 ? 0 : old, 1);
     }
     this.flushToasts();
