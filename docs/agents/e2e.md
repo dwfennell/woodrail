@@ -124,7 +124,10 @@ leaves it out; `--list` marks it "(only when named)".
 ```
 npm run e2e:affected                 # against origin/main
 npm run e2e:affected -- HEAD~3       # against another base
-npm run e2e:affected -- --run        # and run them, one after another
+npm run e2e:affected -- --run        # and run them, side by side (a job for every 4 cores)
+npm run e2e:affected -- --run --jobs 1   # one after another, output in the terminal as before
+npm run e2e:affected -- --suites "crane touch:blocker,defaults" --run   # just these (CI's form)
+npm run e2e:affected -- --all --run  # every suite
 npm run e2e:affected -- --json
 npm run e2e:affected -- --check      # every rule names a real suite and group
 ```
@@ -154,6 +157,25 @@ e2e:affected -- --nightly --run` (about 80 min), so what the narrowed selection 
 The estimate it prints is from each group's measured time (`GROUP_SECONDS`; else the suite's minutes shared out). The map is by hand, from what each suite's header says it drives; when you add a suite, add it to
 `SUITES` and give it rules for the code it's there to cover; when you add a module, a rule saves every later branch the
 core set's hour.
+
+### Side by side: `--jobs`
+
+`--run` runs the selection `--jobs N` at a time (default: one for every 4 cores, so 4 on a 16-core Mac; `E2E_JOBS`
+sets it too). Each suite is a headless Chrome on SwiftShader and a Vite dev server of its own, about 2–3 cores while it
+draws; ports are free ones, and each job slot keeps its own Vite dependency cache (`E2E_VITE_CACHE`,
+`node_modules/.vite-e2e/<slot>`). `scripts/e2e/lib/parallel.mjs` does it:
+
+- **Units.** A suite is a unit; a grouped suite whose selection is over 8 minutes is cut into `E2E_SHARD` slices (at
+  most twice the jobs), each with the same `E2E_ONLY`, so touch's or draw's groups run side by side too. Slices of one
+  suite share its checkpoint file (`groups.mjs` merges what the others wrote). Longest first.
+- **Output.** With more than one job each unit's output goes to `e2e-out/affected-run/<unit>.log`; the terminal gets a
+  line as each ends (and a failed one's last 25 lines at once). At the end, a table: each unit's result, time and pass
+  line, the wall time, and the units' times added up.
+- **Retries.** A unit that failed runs again on its own once the rest are done (`--retries=N`, default 1; its groups
+  that passed are cached, so only the failed ones run again). A pass then is marked **flaky** in the table: a suite that
+  is flaky under load either waits on wall-clock time where it should wait on game time (`testClockIn`, below), or, if
+  it can't, is marked `alone: true` in `SUITES` and runs after the rest with nothing beside it.
+- A unit is killed past 3× its estimate (at least 20 min).
 
 ## Pictures: `scripts/e2e/lib/shot.mjs`
 

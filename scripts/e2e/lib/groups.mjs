@@ -93,8 +93,16 @@ export function groups(suite, { results, errors = [], check }) {
   }
   const save = () => {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file + ".tmp", JSON.stringify(state, null, 1));
-    renameSync(file + ".tmp", file);
+    // (Slices of one suite run side by side (E2E_SHARD, lib/parallel.mjs) write the same file: keep what the others
+    // wrote since, and write through a file of this process's own.)
+    try {
+      const disk = JSON.parse(readFileSync(file, "utf8"));
+      if (disk.key === key) state.groups = { ...disk.groups, ...state.groups };
+    } catch {
+      /* none yet, or half-written */
+    }
+    writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify(state, null, 1));
+    renameSync(`${file}.${process.pid}.tmp`, file);
   };
   let cachedChecks = 0;
   const started = Date.now();

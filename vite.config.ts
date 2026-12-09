@@ -58,6 +58,9 @@ function bootGuard(): Plugin {
 }
 
 export default defineConfig(({ command }) => ({
+  // An e2e job slot's own dependency cache (scripts/e2e/lib/parallel.mjs: dev servers started side by side would
+  // optimize into one cache at once). Unset: Vite's own, node_modules/.vite.
+  ...(process.env.E2E_VITE_CACHE ? { cacheDir: process.env.E2E_VITE_CACHE } : {}),
   // "Send to Claude" reports from the dev server, written to .reports/.
   plugins: [bootGuard(), debugReports(), versionFile(), workerChunks(), homeScreenApp(), ...(nativeBuild() ? [nativePage()] : [])],
   define: {

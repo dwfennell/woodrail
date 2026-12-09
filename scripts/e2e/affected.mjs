@@ -1,7 +1,8 @@
 // Which end-to-end suites (and groups) a change may affect: `npm run e2e:affected [-- <base-ref>] [--run] [--json]`.
 // Diffs the working tree (committed, staged, unstaged and new files) against the merge base with <base-ref> (default
 // origin/main), maps each changed path through RULES below, and prints the suites to run, as commands. --run runs them
-// one after another (with E2E_ONLY for a suite narrowed to groups), and stops at none: it prints each one's last line.
+// (with E2E_ONLY for a suite narrowed to groups), `--jobs N` side by side (default one for every 4 cores: lib/parallel.mjs),
+// and stops at none: a table at the end gives each one's result and time.
 //
 // To extend: add a rule to RULES (a glob or a list of them, and what it affects: "suite" or "suite:group,group"), or a
 // suite to SUITES. A path no rule matches gets SMOKE (and is listed as unmapped, so the map can be filled in), unless
@@ -12,6 +13,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { classify, refersToClasses, refersToWords } from "./lib/diff-kind.mjs";
 import { ROOT } from "./lib/groups.mjs";
+import { defaultJobs, planUnits, runUnits, summary } from "./lib/parallel.mjs";
 
 /** Each suite: its npm script, and whether it has groups (E2E_ONLY, --list, resume through scripts/e2e/lib/groups.mjs). */
 export const SUITES = {
@@ -131,11 +133,20 @@ const GROUP_SECONDS = {
 };
 const GROUP_COUNT = { touch: 39, click: 8 };
 
-/** Rough minutes for what `want` selects (a suite whole: its minutes, else 5; groups: theirs). */
+/** CI's measured seconds a suite (scripts/e2e/durations.json), for a suite with no minutes of its own here. */
+const DURATIONS = (() => {
+  try {
+    return JSON.parse(readFileSync(join(ROOT, "scripts/e2e/durations.json"), "utf8")).suites ?? {};
+  } catch {
+    return {};
+  }
+})();
+
+/** Rough minutes for what `want` selects (a suite whole: its minutes, else CI's measure, else 5; groups: theirs). */
 export function estimate(want) {
   let total = 0;
   for (const [suite, g] of want) {
-    const whole = SUITES[suite].minutes ?? 5;
+    const whole = SUITES[suite].minutes ?? (DURATIONS[suite] ? DURATIONS[suite] / 60 : 5);
     if (g === "all") total += whole;
     else for (const name of g) total += (GROUP_SECONDS[suite]?.[name] ?? (whole * 60) / (GROUP_COUNT[suite] ?? 1)) / 60;
   }
@@ -149,7 +160,7 @@ export function estimate(want) {
 export const SMOKE = ["touch:sandbox-shelves,map-taps,toast-through,trap,train-card,game-shelves", "click:desktop"];
 
 /** Paths that can't change what an e2e sees. */
-export const IGNORE = ["docs/**", "**/*.md", "biome.json", "src/**/*.test.ts", "src/game/harbours-testing.ts", "src/routing/cases/**", "tools/cases-*.mjs", "src/**/fixtures/**", "tools/blender/**", "tools/shots/**", "tools/perf/**", "tools/design/**", "bench/**", ".claude/**", "catalogue/**/*.blend", ".gitignore", "scripts/e2e/lib/diff-kind.mjs", "scripts/**/*.test.mjs",
+export const IGNORE = ["docs/**", "**/*.md", "biome.json", "src/**/*.test.ts", "src/game/harbours-testing.ts", "src/routing/cases/**", "tools/cases-*.mjs", "src/**/fixtures/**", "tools/blender/**", "tools/shots/**", "tools/perf/**", "tools/design/**", "bench/**", ".claude/**", "catalogue/**/*.blend", ".gitignore", "scripts/e2e/lib/diff-kind.mjs", "scripts/e2e/lib/parallel.mjs", "scripts/**/*.test.mjs",
   // The Android/iOS apps alone (docs/native-builds.md): never in the web build the suites run.
   "android/**", "ios/**", "assets/**", "capacitor.config.ts", "src/native/**", "scripts/native-build.mjs"];
 
@@ -606,6 +617,18 @@ export function affected(paths, base = null, readers = base ? gitReaders(base) :
   return { want, unmapped, light };
 }
 
+/** Targets ("suite" or "suite:group,group") → the selection affected() makes, Map suite → Set of groups | "all". */
+export function wantOf(targets) {
+  const want = new Map();
+  for (const t of targets) {
+    const [suite, gl] = t.split(":");
+    if (!SUITES[suite]) throw new Error(`affected.mjs: no suite ${suite}`);
+    if (!gl) want.set(suite, "all");
+    else if (want.get(suite) !== "all") want.set(suite, new Set([...(want.get(suite) ?? []), ...gl.split(",")]));
+  }
+  return want;
+}
+
 function mergeBase(base) {
   return execFileSync("git", ["merge-base", base, "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim();
 }
@@ -636,12 +659,17 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     console.log(bad.length ? [...new Set(bad)].join("\n") : "affected.mjs: every rule names a real suite and group");
     process.exit(bad.length ? 1 : 0);
   }
-  const base = args.find((a) => !a.startsWith("--")) ?? "origin/main";
+  const valued = new Set(["--suites", "--jobs"].map((f) => args.indexOf(f) + 1).filter((i) => i > 0));
+  const base = args.find((a, i) => !a.startsWith("--") && !valued.has(i)) ?? "origin/main";
   // (--nightly: touch and click whole, whatever changed: the periodic run that covers what the per-landing selection,
   // narrowed to groups and a smoke set, leaves out.)
   const nightly = args.includes("--nightly");
-  const paths = nightly ? [] : changedPaths(base);
-  const { want, unmapped, light } = nightly ? { want: new Map(CORE.map((s) => [s, "all"])), unmapped: [], light: [] } : affected(paths, mergeBase(base));
+  // (--all: every suite whole. --suites "crane touch:blocker,defaults": just those, in the form CI takes.)
+  const all = args.includes("--all");
+  const given = args.includes("--suites") ? args[args.indexOf("--suites") + 1] : null;
+  const fixed = nightly ? CORE : all ? Object.keys(SUITES) : given ? given.split(/[\s]+/).filter(Boolean) : null;
+  const paths = fixed ? [] : changedPaths(base);
+  const { want, unmapped, light } = fixed ? { want: wantOf(fixed), unmapped: [], light: [] } : affected(paths, mergeBase(base));
   const order = Object.keys(SUITES).filter((s) => want.has(s));
   const cmd = (s) => {
     const g = want.get(s);
@@ -660,19 +688,24 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (unmapped.length) console.log(`Unmapped (given the smoke set; add a rule in scripts/e2e/affected.mjs): ${unmapped.join(" ")}`);
   if (!order.length) console.log("No e2e suite affected.");
   const mins = estimate(want);
-  if (order.length) console.log(`Suites (${order.length}, roughly ${Math.round(mins)} min, one after another):`);
+  if (order.length) console.log(`Suites (${order.length}, roughly ${Math.round(mins)} min one after another):`);
   for (const s of order) console.log(`  ${cmd(s)}`);
   if (args.includes("--run")) {
-    let bad = 0;
-    for (const s of order) {
-      const g = want.get(s);
-      const env = { ...process.env };
-      if (g !== "all" && SUITES[s].groups) env.E2E_ONLY = [...g].join(",");
-      console.log(`\n=== ${cmd(s)}`);
-      const r = spawnSync("npm", ["run", SUITES[s].script], { cwd: ROOT, env, stdio: "inherit" });
-      if (r.status !== 0) bad++;
-    }
-    console.log(`\n${order.length - bad}/${order.length} suites passed`);
-    process.exit(bad ? 1 : 0);
+    // (--jobs N: suites side by side, N at a time; default one for every 4 cores. lib/parallel.mjs.)
+    const jobsArg = args.find((a) => a.startsWith("--jobs"));
+    const jobs = jobsArg ? Number(jobsArg.split("=")[1] ?? args[args.indexOf(jobsArg) + 1]) : defaultJobs();
+    const retriesArg = args.find((a) => a.startsWith("--retries="));
+    const units = planUnits(want, { suites: SUITES, jobs, minutesOf: (s, g) => estimate(new Map([[s, g]])) });
+    console.log(`\nRunning ${units.length} unit${units.length === 1 ? "" : "s"} with ${jobs} job${jobs === 1 ? "" : "s"}${jobs > 1 ? ` (logs in e2e-out/affected-run/)` : ""}:`);
+    const run = await runUnits(units, {
+      root: ROOT,
+      jobs,
+      logDir: join(ROOT, "e2e-out", "affected-run"),
+      retries: retriesArg ? Number(retriesArg.split("=")[1]) : 1,
+      // (Each job slot its own Vite dependency cache: two dev servers optimizing into one cache at once trip each other.)
+      extraEnv: (slot) => (jobs > 1 ? { E2E_VITE_CACHE: `node_modules/.vite-e2e/${slot}` } : {}),
+    });
+    console.log(summary(run, { jobs }));
+    process.exit(run.results.every((r) => r.ok) ? 0 : 1);
   }
 }
