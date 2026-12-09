@@ -121,6 +121,11 @@ export class TrackBookings {
   readonly table: BookingTable;
   private readonly underCache = new UnderCache();
   private at = -1;
+  /**
+   * The tick a fresh look was last taken (`now(true)`): sections look during the sim's tick, before the trains move;
+   * the router after, and must see where they are now (as it did with a table of its own before step 5).
+   */
+  private freshAt = -1;
   /** Per train (id): the stamp its under holds were worked out for (`coverStamp`). */
   private readonly stamps = new Map<number, number>();
   /** Per train (id): its booking ahead, in order, from the first piece it hasn't yet left behind. */
@@ -137,12 +142,14 @@ export class TrackBookings {
    * The table as of this sim tick: the track under every train (none with no other train about), and what's booked
    * ahead, given back behind each tail. Per train, its under holds are worked out again only when what its cover
    * depends on has changed (`coverStamp`): its axles' pieces and paths, a nose or tail near enough a joint for its
-   * overhang to reach over, the track and the switches.
+   * overhang to reach over, the track and the switches. `fresh`: looked at again if not yet since the trains moved this
+   * tick (see `freshAt`).
    */
-  now(): BookingTable {
+  now(fresh = false): BookingTable {
     const { sim, layout } = this;
-    if (this.at === sim.ticks) return this.table;
+    if (this.at === sim.ticks && !(fresh && this.freshAt !== sim.ticks)) return this.table;
     this.at = sim.ticks;
+    if (fresh) this.freshAt = sim.ticks;
     const stamps = this.stamps;
     if (sim.trainCount < 2) {
       if (stamps.size > 0) {

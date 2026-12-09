@@ -260,9 +260,9 @@ export class Router {
     });
   }
 
-  /** The shared table as of this sim tick (`TrackBookings.now`). */
+  /** The shared table as of now, the trains moved this tick (`TrackBookings.now`, fresh). */
   private underNow(): BookingTable {
-    return this.bookings.now();
+    return this.bookings.now(true);
   }
 
   /**
