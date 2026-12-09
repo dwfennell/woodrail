@@ -1450,8 +1450,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       save();
       return mapText("game");
     },
-    // (Not keepalive: a map can be past its 64 KB. text/plain keeps it a simple request, no preflight.)
-    send: (to, body) => void fetch(to, { method: "POST", body, headers: { "Content-Type": "text/plain" } }).catch(() => {}),
+    // (Not keepalive: a map can be past its 64 KB. text/plain keeps it a simple request, no preflight. Counted only
+    // when the Worker took it: one its per-IP limit turned away doesn't use up the day.)
+    send: (to, body) =>
+      fetch(to, { method: "POST", body, headers: { "Content-Type": "text/plain" } }).then(
+        (r) => r.ok,
+        () => false,
+      ),
     now: () => Date.now(),
     later: (fn, ms) => setTimeout(fn, ms),
   });
@@ -2347,7 +2352,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       if (announce) {
         for (const g of fresh) {
           stats.record({ e: "goal", id: g.id, n: goals.doneCount });
-          snapshots.goal(g.id, goalDone, goals.doneCount);
+          snapshots.goal(g.id, goalDone, () => goals.doneCount);
         }
         // The first goods delivered: a moment later (after its toast), the one-time "Help improve" question.
         if (stats.shouldAsk && askAfterGoals((id) => goals.isDone(id))) statsAskTimer = window.setTimeout(askStats, 3600);

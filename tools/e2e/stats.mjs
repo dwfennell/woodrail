@@ -4,8 +4,8 @@
 // "Help improve Woodrail?" question; still nothing under an id. They tap "Yes, share"; on
 // leaving the page the batch goes up under an id holding the goal, and the
 // Worker's own reading of it (cloud/src/stats.ts `points`) makes a "goal" data point for join-two. No railway snapshot
-// yet: then they drag an engine from the tray onto their line, "Put an engine on the track" ticks, and a snapshot goes
-// up that the Worker's own check takes (cloud/src/snapshots.ts `parseSnapshot`) and that reads back as their railway,
+// yet: then they drag an engine from the tray onto their line, "Put an engine on the track" ticks, and a minute on a
+// snapshot goes up that the Worker's own check takes (cloud/src/snapshots.ts `parseSnapshot`) and that reads back as their railway,
 // engine and all. The ☰ menu shows the choice, and "Stop sharing" turns it off (plain counts go on, with no id);
 // "Stop counting" turns those off too, and nothing more is sent; a reload doesn't ask again.
 //
@@ -236,7 +236,8 @@ if (linePose) {
 }
 await p.waitForFunction(() => window.woodrail.goals().isDone("place-train"), null, { timeout: 30000, polling: 500 }).catch(() => {});
 check("the player drags an engine onto the line: “Put an engine on the track” done", await p.evaluate(() => window.woodrail.goals().isDone("place-train")));
-for (let i = 0; i < 40 && snaps.length === 0; i++) await p.waitForTimeout(250);
+// (It waits a minute after the goal, so goals ticked together share one: src/stats/snapshots.ts SETTLE_MS.)
+for (let i = 0; i < 360 && snaps.length === 0; i++) await p.waitForTimeout(250);
 const snap = snaps[0];
 check("a railway snapshot sent, and the Worker's check takes it", snaps.length === 1 && typeof snap === "object", JSON.stringify(snaps).slice(0, 200));
 if (typeof snap === "object") {
@@ -248,6 +249,9 @@ if (typeof snap === "object") {
     return { mode: copy?.mode, keys: Object.keys(copy?.keys ?? {}).length, goals: all.includes('"place-train"'), hasEngine: all.includes('"engine"') };
   }, snap.map);
   check("…and its map reads back as this railway, engine and all", back.mode === "game" && back.keys > 0 && back.goals && back.hasEngine, JSON.stringify(back));
+  await p.waitForTimeout(500);
+  const times = await p.evaluate(() => JSON.parse(localStorage.getItem("woodrail.stats.maps.times") ?? "[]"));
+  check("…counted toward the day's, the Worker having taken it", times.length === 1, JSON.stringify(times));
 }
 
 // 4. The ☰ menu: the choice, and Stop sharing.
