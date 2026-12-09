@@ -39,19 +39,12 @@ const FAILS: Partial<Record<Invariant, string>> = {};
 // (From the long fuzz on 2026-11-07, 200 seeds × 1800 s: the old invariants held on every seed; oneOwner and netActed
 // broke on none. Each break here comes within the first 30 s of its seed, so a run of 30 s or more sees it.)
 // (midTurn's 11 seeds came off with step 1: nothing turns a train round mid-line now.)
-// (heldFree, added with step 2b: from the full `npm run fuzz:long` (200 seeds × 1800 s), 2026-11-07. Each a train held by
-// sections' slot wait though the booking core would book it a way on: holds too big, step 5's.)
-const FREE = "held by sections' slot wait though the booking core would let it go (redesign step 5: sections grant by booking)";
-// (2026-11-13, the user's (a): a train stands at a line end for a line-mate following it in to turn behind it
-// (`Sections.convoyHold`); the core, foreseeing nothing, would book it on. The full long fuzz against lever-regrant,
-// seed for seed: 7, 38, 66, 76, 116, 126, 149 and 165 went on, each its convoy hold (logged: the held engine and its
-// time). 152 came off (it no longer stands where the core would book it on). With signals: since the call-on (2026-11-14, the user's yes), a signal guarding a line end lets the one behind
-// in (`Sections.callOnAt`): with signals 7, 38, 66, 76, 116, 149 and 165 went on (the full long fuzz, seed for
-// seed), the same convoy holds as without.)
-// (2026-11-14, the swap planner overruling the room rule (fuzz 19): 19 went on, a train waiting its turn in the plan
-// at 22.5 s, the planner's first moves, which the core, planning nothing, would book on.)
-const SWAP = "waiting its turn in the swap planner's plan (the user's (a)), the core planning nothing";
-const CONVOY = "held at a line end for a line-mate following it in to turn behind it (the user's (a)), the core foreseeing nothing";
+// (heldFree, added with step 2b; its FREE, CONVOY and SWAP seeds all came off with step 5 (2026-12-10, routing redesign
+// §4.5): the full long fuzz on the step-5 branch broke heldFree on no seed, plain or with signals, the same 21 seeds
+// stalling as on main cause for cause. FREE's seeds were the shadow's: its rule 3 learned from history (§6 F9) booked
+// trains onto single track a train coming the other way needed, or it filled a loop's last road; the shadow now learns
+// nothing and takes sections' own rules (the room rule, a loop's last road, convoys, the swap planner, a dead end one
+// train at a time) as the core's (`Sections.policyHold`), as it took the room rule. CONVOY's and SWAP's are such holds.)
 /**
  * Seeds that stall with signals where they no longer do without: 19 and 90 (below). The convoys into a line end a signal guards
  * that stalled (7, 52, 93, 100, 105, 149, 151, 158, 189, 192, 197: the full long fuzz) run since the call-on (2026-11-14,
@@ -69,27 +62,17 @@ const KNOWN_SIGNAL_STALLS: Record<number, string> = { 19: SIGNAL_ROOM, 90: SIGNA
 const seedOfName = (name: string): number => Number(/seed (\d+)/.exec(name)?.[1] ?? -1);
 
 const KNOWN_NEW: Partial<Record<Invariant, Record<number, string>>> = {
-  // (2026-11-11, the room counting a line's ends (3 trains on one loop run): the full long fuzz against main, seed for
-  // seed: 37, 91, 112, 132, 134, 145, 186 and 188 came off (their third train no longer held), nothing went on.)
-  heldFree: { 7: CONVOY, 19: SWAP, 22: FREE, 34: FREE, 38: CONVOY, 66: CONVOY, 68: FREE, 69: FREE, 74: FREE, 76: CONVOY, 104: FREE, 113: FREE, 116: CONVOY, 126: CONVOY, 127: FREE, 149: CONVOY, 165: CONVOY, 183: FREE },
+  // (2026-11-11, the room counting a line's ends (3 trains on one loop run): 37, 91, 112, 132, 134, 145, 186 and 188 came
+  // off. 2026-12-10, step 5: the rest came off (see above).)
+  heldFree: {},
 };
 const KNOWN_NEW_SIGNALS: Partial<Record<Invariant, Record<number, string>>> = {
-  // (2026-11-09, booking to the next signal (every signal of a pair a waiting point, sized per train): the full long
-  // fuzz, against main seed for seed: 74 came off, 165 went on. The same 53 seeds stalled; nothing else moved.)
-  // (2026-11-11, the room counting a line's ends: 37, 91, 112, 132, 134, 145, 165, 186 and 188 came off; 136 went on,
-  // a seed that stands still on main too, its three trains in a ring of signals, before and after.)
-  // (2026-11-13, a loop's last free road kept for a train coming the other way: 111, 126 and 165 run (no longer three
-  // trains standing for good, the loop filled one way); 126 went on: a train held 5 s for the one coming at the loop,
-  // which the core, foreseeing nothing, would book on.)
-  // (2026-12-06, one-way signals a strong preference in planning: the full long fuzz against v1.1.10, seed for seed: 104
-  // came off, 171 went on (a train held 5 s on piece 7, the core booking it 3 pieces on). The same count.)
-  heldFree: { 7: CONVOY, 22: FREE, 34: FREE, 38: CONVOY, 66: CONVOY, 68: FREE, 69: FREE, 76: CONVOY, 77: FREE, 89: FREE, 113: FREE, 116: CONVOY, 126: FREE, 127: FREE, 136: FREE, 149: CONVOY, 152: FREE, 165: CONVOY, 171: FREE },
-  // (14, 30, 76 and 160 came off on the merged base, before step 3 (2026-11-07, the full long fuzz on both).)
-  // (2026-11-11, the room counting a line's ends: 37 came off; 165 went on. On main 165 stood still from the start (1, 0
-  // and 0 stops in 30 min, the third train held); now its three run (46, 44, 44 stops), now and then held by sections
-  // at a signal showing clear.)
-  // (2026-11-13, a train held at its slot's end shows that slot's own signal red (a loop road's, a line end's, not
-  // only a waiting point's): 66, 69, 105, 119, 165, 174 and 192 came off, the list with them.)
+  // (History: 2026-11-09 booking to the next signal, 74 off and 165 on; 2026-11-11 the room counting a line's ends;
+  // 2026-11-13 a loop's last free road kept; 2026-12-06 one-way signals in planning, 104 off and 171 on; 2026-12-10,
+  // step 5: every seed came off (see above).)
+  heldFree: {},
+  // (greenHeld: 14, 30, 76 and 160 came off on the merged base, before step 3; 37 with the room counting a line's ends;
+  // 66, 69, 105, 119, 165, 174 and 192 on 2026-11-13, when a held train came to show its slot's own signal red.)
 };
 
 /**
