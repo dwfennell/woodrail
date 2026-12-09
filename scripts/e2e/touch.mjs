@@ -110,10 +110,23 @@ async function mapTaps(p) {
       w.invalidate();
       return r?.kind ?? "no track";
     }, [sx, sy]);
+  // (The view still first: a glide under way (keeping the piece's card clear of it, on a timer a loaded page runs late)
+  // would carry the engine away from under the finger.)
+  await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 60000 });
+  await settle();
   check("an engine goes on the track", (await addEngineAt(195, 300)) === "placed");
   await settle();
   await tapped(p, () => p.touchscreen.tap(195, 300));
-  await p.waitForFunction(() => !document.querySelector(".engine-card").hidden, null, { timeout: 60000 });
+  await p.waitForFunction(() => !document.querySelector(".engine-card").hidden, null, { timeout: 60000 }).catch(async (e) => {
+    // (What the tap met instead: the game's pick there now, the cards open, the camera.)
+    const why = await p.evaluate(() => {
+      const w = window.woodrail;
+      const k = w.interaction.pick(195, 300, true);
+      const t = w.controls.target;
+      return { pick: k && { kind: k.kind, carId: k.carId, pieceId: k.pieceId }, cards: [...document.querySelectorAll(".hud .card")].filter((c) => !c.hidden).map((c) => c.className.split(" ").slice(0, 2).join(".")), busy: w.director.busy, target: [Math.round(t.x), Math.round(t.z)], mode: w.interaction.mode?.kind };
+    });
+    throw new Error(`${e.message.split("\n")[0]} ${JSON.stringify(why)}`);
+  });
   const [rx, ry] = await rectOf(".engine-card .go");
   await p.keyboard.press("Escape");
   await placeAt(rx, ry);
@@ -1476,6 +1489,12 @@ function mapHelpers(p) {
   // A thing tapped as a player does: the view panned to it first (the steps before, and planning's own framing, may
   // have left it off screen), then a tap where it's seen.
   const showing = async (what) => {
+    // (First the game's own answer to what was just done: a card or line sheet whose subject changed frames it, seen a
+    // frame on and glided to the frame after (main's keepCardSubjectInView). Frames are seconds apart on a loaded
+    // runner, so that glide used to come after this one, the place tapped then off screen (CI: route-ux-more, a tap
+    // at x 529 on a 360 px page). Two frames for it to start, then till it's done, as a player's eye waits for it.)
+    await frames(p);
+    await still();
     const v = await worldAt(what);
     // (Planning, in the map's room above the line sheet: centred, a place could sit under it.)
     await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, v.y, v.z), 1500, { duration: 0.2, inRoom: !!document.querySelector(".line-sheet:not([hidden])") }), v);
