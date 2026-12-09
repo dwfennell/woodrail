@@ -2,9 +2,10 @@
 // - its card shows Shares with towns (on) / Takes all planks, with a line under them;
 // - a tap on Takes all planks switches it (the line says so) and draws no frames of the map (only the card changes);
 // - it's still Takes all planks after a reload; a tap on Shares with towns switches it back;
-// - with a school placed, Takes all's line is the same (nothing is held back for the school); both fit at 360 and 390 px;
-// - the school's card has a choice too, Shares with towns (on) / Research first: a tap switches it, kept on reload, and the
-//   workshop's Takes all line then says the school comes first;
+// - with a school placed (a new school starts on Research first), Takes all's line says the school comes first; both fit
+//   at 360 and 390 px;
+// - the school's card has a choice too, Shares with towns / Research first (on): a tap switches it and back, kept on reload,
+//   and the workshop's Takes all line says the school comes first while it's set so;
 // - the card says how planks get there (a train on a route drops them only if the workshop is one of its stops);
 // - while it shares, a stepper sets how many planks it keeps (the crane's rule reads it), kept on reload; Auto goes back.
 //
@@ -244,7 +245,8 @@ k = await keep();
 check("Takes all planks: no stepper (it fills its yard)", k.shown === null, JSON.stringify(k));
 await tapChip('.yard-mode [data-yard="share"]');
 
-// A school on the map: Takes all's line is unchanged (no hidden priority for the school). Both fit, at 390 and 360 px.
+// A school on the map: a new one starts on Research first, so Takes all's line says the school comes first. Both fit,
+// at 390 and 360 px.
 let school = await p.evaluate(() => {
   const w = window.woodrail;
   const s1 = w.world.layout.getPiece(w.world.stations.get(w.world.landscape.towns[1].id)).pose;
@@ -273,7 +275,7 @@ for (const width of [390, 360]) {
     await tapChip(`.yard-mode [data-yard="${mode}"]`);
     c = await card();
     const f = await fits();
-    const want = mode === "all" ? ALL_HINT : SHARES_HINT;
+    const want = mode === "all" ? `${ALL_HINT}, after your school's research (it's set to Research first)` : SHARES_HINT;
     check(`${width} px, ${c.on}: its line`, c.hint === want, String(c.hint));
     check(`${width} px, ${c.on}: how planks get there`, c.help === SHOP_HELP, String(c.help));
     check(`${width} px, ${c.on}: the card in view, chips unclipped, clear of the Automatic row`, f.inView && f.chipsFit && f.gap >= 14, JSON.stringify(f));
@@ -300,11 +302,15 @@ const openSchool = async () => {
 await p.setViewportSize({ width: 390, height: 844 });
 await openSchool();
 let sc = await schoolCard();
-check("the school's card: Shares with towns (on) / Research first", sc.on === "Shares with towns" && JSON.stringify(sc.chips) === JSON.stringify(["Shares with towns", "Research first"]) && sc.takesAll === false, JSON.stringify(sc));
-check("…its line", sc.hint === "Trains drop goods at each stop in turn; here, a share when a town further on wants them too", String(sc.hint));
+const FIRST_HINT = "Trains keep what its research needs for it, past towns and the workshop. On a route, up to one wagon";
+check("the school's card: Shares with towns / Research first (on: a new school starts so)", sc.on === "Research first" && JSON.stringify(sc.chips) === JSON.stringify(["Shares with towns", "Research first"]) && sc.takesAll === true, JSON.stringify(sc));
+check("…its line", sc.hint === FIRST_HINT, String(sc.hint));
+await tapChip('.depot-card [data-school="share"]');
+sc = await schoolCard();
+check("a tap on Shares with towns switches it", sc.on === "Shares with towns" && sc.takesAll === false && sc.hint === "Trains drop goods at each stop in turn; here, a share when a town further on wants them too", JSON.stringify(sc));
 await tapChip('.depot-card [data-school="first"]');
 sc = await schoolCard();
-check("a tap on Research first switches it", sc.on === "Research first" && sc.takesAll === true && sc.hint === "Trains keep what its research needs for it, past towns and the workshop. On a route, up to one wagon", JSON.stringify(sc));
+check("a tap on Research first switches it back", sc.on === "Research first" && sc.takesAll === true && sc.hint === FIRST_HINT, JSON.stringify(sc));
 await shot("school-research-first");
 await openCard();
 await tapChip('.yard-mode [data-yard="all"]');

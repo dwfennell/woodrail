@@ -238,7 +238,11 @@ export function syncIndustries(world: World, halts = false): boolean {
       if (role === "school" && have.townId !== school) have.townId = school;
       continue;
     }
-    world.economy.addDepot(role, id, school);
+    const d = world.economy.addDepot(role, id, school);
+    // A new school is set to Research first: trains leave it what its research lacks, even past its own town (on
+    // sharing, a school behind its town got next to nothing, and players stalled at their first research: the
+    // snapshots of 2026-12). Its card sets it back. (A saved school keeps its own setting: it's loaded, not added here.)
+    if (role === "school") world.economy.setTakesAll(d.id, true);
     added = true;
   }
   return added;

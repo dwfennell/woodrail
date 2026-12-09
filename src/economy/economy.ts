@@ -1524,6 +1524,11 @@ export class Economy {
     return this.allDepots().some((d) => (d.role === "town" || (schools && d.role === "school" && !d.takesAll)) && d.auto && this.networkOf(d.pieceId) === net && (!this.accepts || this.accepts(d, kind)));
   }
 
+  /** Are these two pieces on one network of track joined to one another? */
+  onSameTrack(a: number, b: number): boolean {
+    return this.networkOf(a) === this.networkOf(b);
+  }
+
   /**
    * Which track network (pieces joined to one another) a piece is on: a number shared by every piece of it. Worked out
    * again only when joints are made or parted, or pieces come or go.

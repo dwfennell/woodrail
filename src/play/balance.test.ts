@@ -31,7 +31,7 @@ import { placeOf, townPlaces } from "../game/places";
 import { startPlace } from "../game/place-row";
 import { applyCranes, boostOf, Counters } from "../game/upgrades";
 import { buildStarterWorld, plotsForSale, unlockPlot, haltTown, haltWhy, INDUSTRY_ROLE, syncIndustries, type World, fixedPieces } from "../game/world";
-import { DEFAULT_HILLS, FEAT_FIELD, FEAT_TREE, isHilliness, isWater, looseHeight, PLOT_DEPTH, PLOT_WIDTH, type Hilliness, type SiteRole } from "../landscape";
+import { DEFAULT_HILLS, FEAT_FIELD, FEAT_TREE, isHilliness, isWater, PLOT_DEPTH, PLOT_WIDTH, type Hilliness, type SiteRole } from "../landscape";
 import { gamePayment, nearestRuin, restoreRuin } from "../game/restore";
 import { restorePrice, restoredType } from "../game/map-sites";
 import { LandEditor } from "../landscape/edit";
@@ -1192,6 +1192,140 @@ function branchOff(P: Player, type: PieceTypeId, cells: number[], after?: PieceT
   return null;
 }
 
+/**
+ * Is there room on `ref` (a free end) for a ramp up, a bridge and a ramp down, as the bridge goal lays them on the
+ * siding's end (`bridgeOnSiding`)? Tried on the layout and taken up again.
+ */
+function bridgeRoom(P: Player, ref: number): boolean {
+  const L = P.w.layout;
+  const laid: number[] = [];
+  let at = ref;
+  let ok = true;
+  for (const [type, test] of [["ramp", (y0: number, y1: number) => y1 > y0 + 1], ["bridge", () => true], ["ramp", (y0: number, y1: number) => y1 < y0 - 1]] as const) {
+    let found = false;
+    for (const flipped of [false, true]) {
+      for (let ci = 0; ci < 2 && !found; ci++) {
+        const id = appendPiece(L, type, flipped, at, ci);
+        const y = L.worldConnector(connectorRef(id, ci), peg).y;
+        const endY = L.worldConnector(connectorRef(id, 1 - ci), peg).y;
+        const q = L.getPiece(id)!;
+        if (L.joinedConnector(connectorRef(id, ci)) !== -1 && test(y, endY) && !rulesFor(P.w)(type, flipped, q.pose, q.y, id)) {
+          laid.push(id);
+          at = connectorRef(id, 1 - ci);
+          found = true;
+        } else L.removePiece(id);
+      }
+      if (found) break;
+    }
+    if (!found) {
+      ok = false;
+      break;
+    }
+  }
+  for (const id of laid.reverse()) L.removePiece(id);
+  return ok;
+}
+
+/**
+ * The switch goal's switch, as a player lays it into the line (the goal asks for it joined at all three ends): a
+ * straight of the line, away from its ends and not under a train, becomes the switch and a short straight, as
+ * `branchOff` does, and a straight goes on its branch: a short siding. Kept to the main road (set and pinned), so
+ * trains run on past it. The switch, or null with the line as it was.
+ */
+function siding(P: Player): number | null {
+  const w = P.w;
+  const L = w.layout;
+  // (Those nearest a line's end first: the middle of the line is where a passing loop goes later.)
+  const line = [...L.pieceIds()].filter((id) => !P.fixed.has(id) && L.getPiece(id)!.type === "straight-216" && !nearEnd(P, id, 4));
+  line.sort((a, b) => Number(!nearEnd(P, a, 8)) - Number(!nearEnd(P, b, 8)));
+  for (const s of line.slice(0, 12)) {
+    if ([0, 1].some((c) => L.joinedConnector(connectorRef(s, c)) === -1) || w.sim.pieceOccupied(s)) continue;
+    const p = L.getPiece(s)!;
+    for (const flipped of [false, true]) {
+      let sw = -1;
+      let ok = false;
+      const edited = P.editor.group(() => {
+        P.editor.remove(s);
+        sw = P.editor.place("switch", p.pose, p.y, flipped);
+        placeOn(P, connectorRef(sw, 1), "straight-72");
+        const spur = placeOn(P, connectorRef(sw, 2), "straight-216");
+        ok = [0, 1, 2].every((c) => L.joinedConnector(connectorRef(sw, c)) !== -1);
+        // (With room past the siding's end for the bridge goal's ramps and bridge, laid there later.)
+        const end = [0, 1].map((c) => connectorRef(spur, c)).find((r) => L.joinedConnector(r) === -1);
+        ok &&= end !== undefined && bridgeRoom(P, end);
+      });
+      if (ok && P.settle()) {
+        L.setSwitchState(sw, 0);
+        L.setPinned(sw, true);
+        w.sim.trackChanged();
+        return sw;
+      }
+      const undone = !edited || P.editor.undo();
+      expect(undone, "a failed siding try is undone").toBe(true);
+    }
+  }
+  return null;
+}
+
+/**
+ * Lays `type` on `ref` (an end of the track), either way round and by either of its ends, as the tray snaps it: the
+ * first that joins there and passes `test` (its near and far ends' heights). Its piece and its far end's ref, or null.
+ */
+function layOn(P: Player, ref: number, type: PieceTypeId, test: (y: number, endY: number) => boolean = () => true): { id: number; far: number } | null {
+  const L = P.w.layout;
+  for (const flipped of [false, true]) {
+    const ends = getPieceDef(type, flipped).connectors.length;
+    for (let ci = 0; ci < ends; ci++) {
+      const tmp = appendPiece(L, type, flipped, ref, ci);
+      const joins = L.joinedConnector(connectorRef(tmp, ci)) !== -1;
+      // (`worldConnector` fills `peg` in: the heights are read out before the next call.)
+      const y = L.worldConnector(connectorRef(tmp, ci), peg).y;
+      const endY = L.worldConnector(connectorRef(tmp, 1 - ci), peg).y;
+      const q = L.getPiece(tmp)!;
+      L.removePiece(tmp);
+      if (!joins || !test(y, endY)) continue;
+      const id = P.editor.place(type, q.pose, q.y, flipped);
+      return { id, far: connectorRef(id, 1 - ci) };
+    }
+  }
+  return null;
+}
+
+/**
+ * The bridge goal's bridge when the line crosses no river, as a player lays one (the goal asks for it joined at both
+ * ends; a bridge on the ground is refused, "unsupported"): a ramp up, the bridge and a ramp down on the end of the
+ * switch goal's siding, off the line trains run on (so none climbs it). The bridge, or null with the track as it was.
+ */
+function bridgeOnSiding(P: Player, sw: number): number | null {
+  const w = P.w;
+  const L = w.layout;
+  const branch = L.joinedConnector(connectorRef(sw, 2));
+  if (branch === -1) return null;
+  const end = L.joinedConnector(connectorRef(pieceOfRef(branch), 1 - indexOfRef(branch))) === -1 ? connectorRef(pieceOfRef(branch), 1 - indexOfRef(branch)) : -1;
+  if (end === -1) return null;
+  let bridge = -1;
+  let ok = false;
+  const edited = P.editor.group(() => {
+    const up = layOn(P, end, "ramp", (y0, y1) => y1 > y0 + 1);
+    const span = up && layOn(P, up.far, "bridge");
+    const down = span && layOn(P, span.far, "ramp", (y0, y1) => y1 < y0 - 1);
+    if (!span || !down) return;
+    bridge = span.id;
+    ok = [0, 1].every((c) => L.joinedConnector(connectorRef(bridge, c)) !== -1) &&
+      [up!.id, bridge, down.id].every((id) => {
+        const q = L.getPiece(id)!;
+        return !rulesFor(w)(q.type, q.flipped, q.pose, q.y, id);
+      });
+  });
+  if (ok && P.settle()) {
+    w.sim.trackChanged();
+    return bridge;
+  }
+  const undone = !edited || P.editor.undo();
+  expect(undone, "a failed bridge try is undone").toBe(true);
+  return null;
+}
+
 /** The most pieces a spur to an old industry's stub may take: a short one, as a player lays to a ruin by the line. */
 const SPUR_PIECES = Number(ENV.BALANCE_SPUR_PIECES ?? 24);
 
@@ -1680,11 +1814,14 @@ function goalsPlay(minutes: number, allowed: Readonly<Record<string, string>>, p
   // 2026-11-16, with load in place and the old farm's spur kept through a wait for planks (`spurLaid`): this seed's
   // railway is 39 pieces at minute 175 now, not 65, and one town a city (at minute 67, not 96).)
   expect(P.p.stickers.ids(), "stickers earned by playing").toEqual(expect.arrayContaining(["first-city", "busy-loads", "delivered-some"]));
-  // Circus's two places at Town size, counted as the player's places grow (each at the furthest it grew: `grew`). It
-  // could never be met before 2026-11-30 (only the biggest place was kept). Measured: Larkfield a town at minute 5,
-  // Elderwick at 26. (Circus itself is past these parts' research: its Goods engine, First class and a College.)
+  // Circus's three places at City size, counted as the player's places grow (each at the furthest it grew: `grew`). It
+  // could never be met before 2026-11-30 (only the biggest place was kept). In the long part: the fast part's 175
+  // minutes met it by 4 (Elderwick a city at 171) until the switch and bridge goals asked for them joined into the line
+  // (2026-12-08: the bridge's ramps cost planks, and the second train came at 66 minutes, not 34). Measured in the long
+  // part: Larkfield a city at 35, Thimble Cross at 244, Elderwick at 274. (Circus itself is past these parts' research:
+  // its Goods engine, First class and a College.)
   const places = techOf("circus")!.requires.find((n) => n.kind === "level")!;
-  expect(needMet(P.p.progress, places), `Circus's places at Town size${needCount(P.p.progress, places)}`).toBe(true);
+  if (part === "long") expect(needMet(P.p.progress, places), `Circus's places at City size${needCount(P.p.progress, places)}`).toBe(true);
   return P;
 }
 
@@ -1795,6 +1932,8 @@ class Playthrough {
   postoffice = -1;
   halt = -1;
   switchLaid = false;
+  /** The switch goal's switch (its siding off the line), for the bridge goal's bridge on the siding's end. */
+  siding = -1;
   joinedThird = false;
   lines = false;
   sawn = 0;
@@ -2302,26 +2441,16 @@ class Playthrough {
       P.note("ordered a switch at the workshop for the goal");
     }
 
-    // The switch goal: a switch on the map (there's nothing to branch to yet: it goes down beside the line).
+    // The switch goal: a switch joined into the line at all three ends (there's nothing to branch to yet: a short
+    // siding off it).
     if (!this.switchLaid && s.learned.has("switches") && goal === "lay-switch") {
       const why = P.make(new Map([["piece:switch", 1]]));
       if (!why) {
-        const c = w.landscape.towns[1].centre;
-        let ok = false;
-        for (let r = 1; r < 12 && !ok; r++)
-          for (let k = 0; k < 8 && !ok; k++) {
-            const a = (k / 8) * Math.PI * 2;
-            const pose = { x: Math.round((c.x + Math.cos(a) * r * 72) / 18) * 18, z: Math.round((c.z + 400 + Math.sin(a) * r * 72) / 18) * 18, heading: 0 };
-            const cell = g.cellAtWorld(pose.x, pose.z);
-            if (cell === -1) continue;
-            const y = g.groundY(cell);
-            if (rulesFor(w)("switch", false, pose, y, -1)) continue;
-            P.editor.place("switch", pose, y, false);
-            ok = true;
-          }
-        this.switchLaid = ok;
-        P.note(ok ? "laid a switch beside the line for the goal (nothing to branch to yet)" : "COULDN'T lay a switch");
-        if (ok) P.happened++;
+        const sw = siding(P);
+        this.switchLaid = sw !== null;
+        if (sw !== null) this.siding = sw;
+        P.note(sw !== null ? "laid a switch into the line, a short siding off it, for the goal" : "COULDN'T lay a switch into the line");
+        if (sw !== null) P.happened++;
       } else this.why = `a switch: ${why}`;
     }
 
@@ -2350,27 +2479,13 @@ class Playthrough {
       }
       if (!this.joinedThird) this.why = "couldn't join a third town yet";
     }
-    // The bridge goal, if joining towns didn't need one: a bridge by itself.
+    // The bridge goal, if joining towns didn't need one: a bridge laid into the line (it must be joined at both ends).
     if (goal === "build-bridge" && s.learned.has("bridges") && (this.joinedThird || this.idle > 3)) {
-      const why = P.make(new Map([["piece:bridge", 1]]));
+      const why = P.make(new Map([["piece:bridge", 1], ["piece:ramp", 2]]));
       if (!why) {
-        // Beside the line near Larkfield, at the height the game gives a bridge dropped there (up on its arches).
-        const c = w.landscape.towns[0].centre;
-        let laid = false;
-        for (let r = 2; r < 14 && !laid; r++)
-          for (let k = 0; k < 8 && !laid; k++) {
-            const a = (k / 8) * Math.PI * 2;
-            const pose = { x: Math.round((c.x + Math.cos(a) * r * 72) / 18) * 18, z: Math.round((c.z - 400 + Math.sin(a) * r * 72) / 18) * 18, heading: 0 };
-            const y = looseHeight(w.landscape, w.layout, "bridge", false, pose, -1);
-            const id = w.layout.addPiece("bridge", pose, y, false);
-            const bad = rulesFor(w)("bridge", false, pose, y, id);
-            w.layout.removePiece(id);
-            if (bad) continue;
-            P.editor.place("bridge", pose, y, false);
-            laid = true;
-          }
-        P.note(laid ? "put a bridge down by itself for the goal (the line didn't cross a river)" : "COULDN'T put a bridge down");
-        if (laid) P.happened++;
+        const b = this.siding === -1 ? null : bridgeOnSiding(P, this.siding);
+        P.note(b !== null ? "laid a bridge on the siding's end for the goal (the line didn't cross a river)" : "COULDN'T lay a bridge on the siding");
+        if (b !== null) P.happened++;
       } else this.why = `a bridge for the goal: ${why}`;
     }
 
