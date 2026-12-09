@@ -27,6 +27,41 @@ describe("culling tiles", () => {
     expect(plot.visible).toBe(false);
   });
 
+  it("lists what it showed that was hidden, not what it hid (for the shadow pass to draw over its kept depth)", () => {
+    const root = new Group();
+    const plot = new Group();
+    setCullRects(plot, [plotRect({ px: 0, pz: 0 })], 100);
+    root.add(plot);
+    const shown: Group[] = [];
+    cullTiles([root], cameraOver(PLOT_WIDTH * 1.6, PLOT_DEPTH / 2, 1500), 5000, detailReach(1500), false, shown);
+    expect(plot.visible).toBe(false);
+    expect(shown).toEqual([]);
+    cullTiles([root], cameraOver(PLOT_WIDTH / 2, PLOT_DEPTH / 2, 1500), 5000, detailReach(1500), false, shown);
+    expect(shown).toEqual([plot]);
+    // Seen still: nothing new.
+    cullTiles([root], cameraOver(PLOT_WIDTH / 2, PLOT_DEPTH / 2, 1500), 5000, detailReach(1500), false, shown);
+    expect(shown).toEqual([plot]);
+  });
+
+  it("lists the version of a tile it switched to", () => {
+    const root = new Group();
+    const tile = new Group();
+    const near = new Group();
+    const far = new Group();
+    far.visible = false;
+    tile.add(near, far);
+    tile.userData.lod = { near, far };
+    tile.userData.lodReach = 3000;
+    setCullRects(tile, [plotRect({ px: 0, pz: 0 })], 100);
+    root.add(tile);
+    const shown: Group[] = [];
+    cullTiles([root], cameraOver(PLOT_WIDTH / 2, PLOT_DEPTH / 2, 1500), 50000, detailReach(1500), false, shown);
+    expect(shown).toEqual([]);
+    cullTiles([root], cameraOver(PLOT_WIDTH / 2, PLOT_DEPTH / 2, 8000), 50000, detailReach(1500), false, shown);
+    expect(far.visible).toBe(true);
+    expect(shown).toEqual([far]);
+  });
+
   it("shows things only seen close up within the detail reach, which grows with the zoom", () => {
     const root = new Group();
     const core = new Group();

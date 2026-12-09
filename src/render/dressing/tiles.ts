@@ -129,12 +129,15 @@ export const detailReach = (cameraDistance: number): number => Math.max(MIN_DETA
  * with `userData.maxDistance` only within that. Returns true if any changed (their shadows need drawing again). A box
  * test or two per tile, only on frames that are drawn. `still`: nothing in the roots' tiles moves by its objects' own
  * transforms (nor the roots, nor anything else in them): their matrices are composed once (`still.ts`), and a hidden
- * tile's world matrices are kept (`stillWhileHidden`).
+ * tile's world matrices are kept (`stillWhileHidden`). `shown`: what this cull showed that was hidden (a tile, or the
+ * version of one it switched to, or a tile of trees drawn coarser or finer) is added to it, for the shadow pass to draw
+ * over the still casters' depth kept (`ShadowSplit.added`): what it hid needs nothing there (its shadow kept in the
+ * map is out of view, and as true as it was).
  */
-export function cullTiles(roots: readonly Object3D[], camera: Camera, reach: number, detail: number, still = false): boolean {
+export function cullTiles(roots: readonly Object3D[], camera: Camera, reach: number, detail: number, still = false, shown?: Object3D[]): boolean {
   viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
   frustum.setFromProjectionMatrix(viewProjection);
-  return cullChildren(roots, camera.position, reach, detail, still);
+  return cullChildren(roots, camera.position, reach, detail, still, shown);
 }
 
 const updateMatrixWorld = Object3D.prototype.updateMatrixWorld;
@@ -157,12 +160,13 @@ function stillWhileHidden(tile: Object3D): void {
   };
 }
 
-function cullChildren(roots: readonly Object3D[], eye: Vector3, reach: number, detail: number, still: boolean): boolean {
+function cullChildren(roots: readonly Object3D[], eye: Vector3, reach: number, detail: number, still: boolean, shown: Object3D[] | undefined): boolean {
   let changed = false;
   const show = (o: Object3D, on: boolean) => {
     if (o.visible === on) return;
     o.visible = on;
     changed = true;
+    if (on) shown?.push(o);
   };
   for (const root of roots) {
     if (still && root.matrixAutoUpdate) stillObject(root);
@@ -194,12 +198,15 @@ function cullChildren(roots: readonly Object3D[], eye: Vector3, reach: number, d
       show(lod.far, !fine);
       // (Further still, the far version drawn coarser: see trees' `SetCoarse`.)
       const coarse = tile.userData.coarse as { reach: number; set(on: boolean): boolean } | undefined;
-      if (coarse && !fine && coarse.set(closest >= coarse.reach)) changed = true;
+      if (coarse && !fine && coarse.set(closest >= coarse.reach)) {
+        changed = true;
+        shown?.push(lod.far);
+      }
       if (still) {
         stillWhileHidden(lod.near);
         stillWhileHidden(lod.far);
       }
-      if (cullChildren([fine ? lod.near : lod.far], eye, reach, detail, still)) changed = true;
+      if (cullChildren([fine ? lod.near : lod.far], eye, reach, detail, still, shown)) changed = true;
     }
   }
   return changed;
