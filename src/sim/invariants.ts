@@ -685,7 +685,8 @@ export class Invariants {
       if (sim.signalOwner && sim.signalOwner.clearFor(connectorRef(was.pieceId, exit), id) !== null) continue;
       let inBlock = this.entered.get(g.key);
       if (!inBlock) this.entered.set(g.key, (inBlock = new Set()));
-      // (Not against its own tail: a lone signal on a ring has the whole ring for its block, the train's tail in it.)
+      // (Its own tail isn't another train: a block that loops back to its signal, a ring with one, holds the train
+      // coming round to it.)
       const others = [...inBlock].filter((x) => x !== id);
       if (others.length > 0 && !late) this.break("blockOne", `${nameOf(id)} came into signal ${g.key}'s block with ${others.map(nameOf).join(",")} in it`, n?.engine, g.pieceId);
       inBlock.add(id);

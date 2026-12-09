@@ -66,9 +66,15 @@ accepted by name: a new player must never meet a stall today's game gets right.
 
 ## The families (generated, not hand-picked: `cases/cases.ts`)
 
-- **ring** (18): the user's question: two trains the same way round a ring cut into three blocks, by pairs or by
+- **ring** (29): the user's question: two trains the same way round a ring cut into three blocks, by pairs or by
   single signals, on one line, own lines, or a routed train with a hand-run one. Plus three trains, one per block, and
-  two facing each other.
+  two facing each other. And one lone one-way signal (`oneway1`, 2026-12-09): on a plain ring its block is the whole
+  ring, the train's own tail in it (it ran a red each lap and shared the block with itself: `redRun`, `blockOne`; now
+  a plain block only the train coming to its signal is in shows green for it). One train laps (routed, hand-run, or
+  put down facing against it: no line end to turn at, so on against it, the one-way rule a preference); two can't
+  (one block: the stuck card). A ring with a loop and a ring with a branch (a path signal: points in its block), one
+  train and two; and facing against it with a branch's end to turn at (`place: against`, `stops:far`), it turns there
+  and never runs against it (`src/routing/lone-signal.test.ts` checks the laps and the crossings).
 - **trains** (188): every track × 1 train up to one more than it can hold × the same way or opposed × one line, own
   lines, hand-run, or one routed among hand-run. The tracks:
   - a plain line, and lines with 1, 2 and 3 passing loops;
@@ -399,33 +405,42 @@ Every case: the oracle's verdict (trains that can keep running of all; "own ends
 and pass / known.
 
 <!-- cases table: node tools/cases-report.mjs -->
-484 cases; 1 mismatched.
+499 cases; 0 mismatched.
 
 | Family | Cases | Mismatched | By kind |
 |---|---|---|---|
-| ring | 18 | 0 | – |
+| ring | 29 | 0 | – |
 | trains | 258 | 0 | – |
-| signals | 104 | 1 | stalls-live 1 |
+| signals | 104 | 0 | – |
 | placement | 30 | 0 | – |
 | stops | 50 | 0 | – |
 | lengths | 6 | 0 | – |
-| fuzz | 18 | 0 | – |
+| fuzz | 22 | 0 | – |
 
-### ring (18 cases, 0 mismatched)
+### ring (29 cases, 0 mismatched)
 
 | Case | Oracle | Game (stops per train; hand-run: metres) | Result |
 |---|---|---|---|
+| branch 1×one against sig:oneway1 stops:far | live (1/1) | 10 | pass |
+| branch 1×one sig:oneway1 | live (1/1) | 15 | pass |
+| branch 2×one same sig:oneway1 | live (2/2) | 13 / 12 | pass |
+| ring0 1×hand sig:oneway1 | live (1/1) | 18 m | pass |
+| ring0 1×one against sig:oneway1 | live (1/1) | 12 | pass |
+| ring0 1×one sig:oneway1 | live (1/1) | 13 | pass |
 | ring0 2×mix opposed sig:blocks3 | dead (0/2; no signals 0) | stall at 13 s (signals, signals); 1 / 0.4 m | pass |
 | ring0 2×mix opposed sig:oneway3 | dead (0/2; no signals 0) | stall at 11 s (in-way, in-way); 1 / 0.6 m | pass |
 | ring0 2×mix same sig:blocks3 | live (2/2) | 13 / 18 m | pass |
 | ring0 2×mix same sig:oneway3 | live (2/2) | 13 / 18 m | pass |
 | ring0 2×one opposed sig:blocks3 | dead (0/2; no signals 0) | stall at 13 s (signals, signals); 1 / 0 | pass |
+| ring0 2×one opposed sig:oneway1 | dead (0/2; no signals 0) | stall at 11 s (in-way, in-way); 1 / 0 | pass |
 | ring0 2×one opposed sig:oneway3 | dead (0/2; no signals 0) | stall at 11 s (in-way, in-way); 1 / 0 | pass |
 | ring0 2×one same sig:blocks3 | live (2/2) | 13 / 12 | pass |
+| ring0 2×one same sig:oneway1 | dead (0/2; no signals 2) | stall at 23 s (signals, signals); 1 / 1 | pass |
 | ring0 2×one same sig:oneway3 | live (2/2) | 13 / 12 | pass |
 | ring0 2×own opposed sig:blocks3 | dead (0/2; no signals 0) | stall at 13 s (signals, signals); 1 / 0 | pass |
 | ring0 2×own opposed sig:oneway3 | dead (0/2; no signals 0) | stall at 11 s (in-way, in-way); 1 / 0 | pass |
 | ring0 2×own same sig:blocks3 | live (2/2) | 13 / 12 | pass |
+| ring0 2×own same sig:oneway1 | dead (0/2; no signals 2) | stall at 23 s (signals, signals); 1 / 1 | pass |
 | ring0 2×own same sig:oneway3 | live (2/2) | 13 / 12 | pass |
 | ring0 3×mix same sig:blocks3 | dead (0/3; no signals 3) | stall at 7 s (signals, signals, signals); 0 / 0.1 m / 0 m | pass |
 | ring0 3×mix same sig:oneway3 | dead (0/3; no signals 3) | stall at 7 s (signals, signals, signals); 0 / 0.1 m / 0 m | pass |
@@ -433,6 +448,8 @@ and pass / known.
 | ring0 3×one same sig:oneway3 | dead (0/3; no signals 3) | stall at 7 s (signals, signals, signals); 0 / 1 / 0 | pass |
 | ring0 3×own same sig:blocks3 | dead (0/3; no signals 3) | stall at 7 s (signals, signals, signals); 0 / 1 / 0 | pass |
 | ring0 3×own same sig:oneway3 | dead (0/3; no signals 3) | stall at 7 s (signals, signals, signals); 0 / 1 / 0 | pass |
+| ring1 1×one sig:oneway1 | live (1/1) | 11 | pass |
+| ring1 2×one same sig:oneway1 | live (2/2) | 11 / 10 | pass |
 
 ### trains (258 cases, 0 mismatched)
 
@@ -697,7 +714,7 @@ and pass / known.
 | wye-spare 3×one opposed | live (3/3) | 8 / 8 / 9 | pass |
 | wye-spare 3×one same | live (3/3) | 10 / 8 / 9 | pass |
 
-### signals (104 cases, 1 mismatched)
+### signals (104 cases, 0 mismatched)
 
 | Case | Oracle | Game (stops per train; hand-run: metres) | Result |
 |---|---|---|---|
@@ -798,7 +815,7 @@ and pass / known.
 | ring1 3×one opposed sig:oneway3 | dead (0/3; no signals 0) | stall at 11 s (in-way, in-way, –); 0 / 0 / 0 | pass |
 | ring1 3×one opposed sig:pair | dead (0/3; no signals 0) | stall at 7 s (in-way, in-way, –); 0 / 0 / 0 | pass |
 | ring1 3×one same sig:beforePoints | live (3/3) | 11 / 11 / 10 | pass |
-| ring1 3×one same sig:blocks2 | live (3/3) | stall at 27 s (signals, signals, signals); 1 / 1 / 0 | known: stalls-live (two trains fill the loop's roads, the third waits at the signal into their block, and they wait to leave into the block it stands in; the oracle runs them by letting a second train follow into that block behind the one at its far signal (permissive working), which today's block signals don't. The user said yes (2026-11-14) to the narrow form: one extra train, behind one standing at the block's far signal, fitting clear of the entry signal and of points: its own branch, last) |
+| ring1 3×one same sig:blocks2 | live (3/3) | 7 / 8 / 6 | pass |
 | ring1 3×one same sig:blocks3 | live (3/3) | 10 / 10 / 9 | pass |
 | ring1 3×one same sig:blocks4 | live (3/3) | 10 / 10 / 9 | pass |
 | ring1 3×one same sig:inLoop | live (3/3) | 11 / 11 / 10 | pass |
@@ -907,12 +924,16 @@ and pass / known.
 | ring1 2×one opposed long | dead (0/2) | stall at 14 s (in-way, in-way); 1 / 0 | pass |
 | ring1 2×one opposed short | live (2/2) | 6 / 5 | pass |
 
-### fuzz (18 cases, 0 mismatched)
+### fuzz (22 cases, 0 mismatched)
 
 | Case | Oracle | Game (stops per train; hand-run: metres) | Result |
 |---|---|---|---|
+| fuzz seed 4 | live (3/3) | 6 / 7 / 7 | pass |
 | fuzz seed 7 | live (2/2) | 10 / 10 | pass |
-| fuzz seed 19 | live (2/2) | 19 / 21 | **fixed?** |
+| fuzz seed 17, 600 s | live (3/3) | 15 / 14 / 16 | pass |
+| fuzz seed 19 | live (2/2) | 19 / 21 | pass |
+| fuzz seed 22 | live (3/3) | 8 / 5 / 8 | pass |
+| fuzz seed 22, 600 s | live (3/3) | 16 / 9 / 17 | pass |
 | fuzz seed 34 | live (3/3) | 7 / 7 / 7 | pass |
 | fuzz seed 37 | live (3/3) | 7 / 8 / 7 | pass |
 | fuzz seed 42 | dead (0/2) | stall at 6 s (in-way, in-way); 0 / 0 | pass |

@@ -1,6 +1,6 @@
-import { Box3, BoxGeometry, type Camera, ConeGeometry, Frustum, CylinderGeometry, TorusGeometry, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, Mesh, Object3D, Plane, Quaternion, Sphere, SphereGeometry, Vector2, Vector3, type Ray, type BufferGeometry, type Material } from "three";
+import { Box3, BoxGeometry, type Camera, ConeGeometry, Frustum, CylinderGeometry, TorusGeometry, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, Mesh, Object3D, Plane, Quaternion, Sphere, SphereGeometry, Vector2, Vector3, type Ray, BufferAttribute, BufferGeometry, type Material } from "three";
 import { compact } from "./compact";
-import { useFarDetail } from "./far-detail";
+import { FAR_HYSTERESIS, FAR_PX_PER_MM, farIndexLater, useFarDetail } from "./far-detail";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CARGO, CARGO_KINDS, type CargoKind, type CargoSlot, type CraneMove, type DepotRole, type DepotState, type Economy } from "../economy";
@@ -829,6 +829,35 @@ interface UnitMeshes {
   radius: number;
   /** Instances last sent to the GPU. */
   sent: number;
+  /** Its parts' own geometry, and their far versions (`farUnitGeometry`: undefined till made, null if none). */
+  near: BufferGeometry[];
+  far: (BufferGeometry | null | undefined)[];
+  /** Drawn in the far versions (every unit in view small enough: see `drawUnits`). */
+  isFar: boolean;
+}
+
+/** Far versions of goods' geometry, by the real one (made once asked for: `farUnitGeometry`). */
+const farUnits = new WeakMap<BufferGeometry, Promise<BufferGeometry | null>>();
+/**
+ * A goods part's far version (as `far-detail.ts`'s for static meshes: the same surface within `FAR_ERROR`, an index of
+ * its own over the same vertices), made off the main thread the first time it's wanted. Null if it saves too little.
+ */
+function farUnitGeometry(near: BufferGeometry): Promise<BufferGeometry | null> {
+  let made = farUnits.get(near);
+  if (!made) {
+    made = farIndexLater(near).then((index) => {
+      if (!index) return null;
+      const far = new BufferGeometry();
+      for (const name of Object.keys(near.attributes)) far.setAttribute(name, near.getAttribute(name));
+      far.setIndex(new BufferAttribute(near.getAttribute("position").count <= 65535 ? Uint16Array.from(index) : index, 1));
+      if (!near.boundingSphere) near.computeBoundingSphere();
+      far.boundingSphere = near.boundingSphere;
+      far.boundingBox = near.boundingBox;
+      return far;
+    });
+    farUnits.set(near, made);
+  }
+  return made;
 }
 
 /** One kind of goods (its parts) as drawn: one instance matrix buffer shared by its parts, and its bounding radius. */
@@ -840,7 +869,7 @@ function unitMeshes(parts: InstancedMesh[], carried: Group): UnitMeshes {
     radius = Math.max(radius, b.center.length() + b.radius);
   }
   for (const p of parts.slice(1)) p.instanceMatrix = parts[0].instanceMatrix;
-  return { parts, owners: [], carried, n: 0, src: new Float32Array((parts[0]?.instanceMatrix.count ?? 0) * 16), drawn: null, radius, sent: -1 };
+  return { parts, owners: [], carried, n: 0, src: new Float32Array((parts[0]?.instanceMatrix.count ?? 0) * 16), drawn: null, radius, sent: -1, near: parts.map((p) => p.geometry), far: parts.map(() => undefined), isFar: false };
 }
 const _viewFrustum = new Frustum();
 const _shadowFrustum = new Frustum();
@@ -2615,19 +2644,28 @@ export class DepotView {
   private unitsPlaced = true;
   /** The game culls units for its view (`cullUnits`): placing them leaves the drawing to it. */
   private cullsUnits = false;
-  /** The view's and the shadow camera's matrices `cullUnits` last culled for. */
-  private readonly culledFor = new Float32Array(33);
+  /** The view's and the shadow camera's matrices `cullUnits` last culled for, its pixel scale, and `farsMade`. */
+  private readonly culledFor = new Float64Array(35);
+  /** The camera `cullUnits` last culled for, and its pixels a millimetre at a millimetre away (0: no far versions). */
+  private readonly eye = new Vector3();
+  private pxScale = 0;
+  /** Goods' far versions made so far (one landing culls again, to draw it). */
+  private farsMade = 0;
 
   /**
    * Draw only the units whose bounds meet the view, or the sun's shadow camera when its shadow map is drawn this frame
    * (`shadow`; null when it isn't, and the map drawn before stands: it was drawn from the units its camera saw then).
    * Call before each frame drawn. Nothing done when nothing's been placed and neither camera moved.
    */
-  cullUnits(view: Camera, shadow: Camera | null): void {
+  cullUnits(view: Camera, shadow: Camera | null, pxScale = 0): void {
     this.cullsUnits = true;
     _vp.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse);
     const key = this.culledFor;
-    let same = !this.unitsPlaced && key[32] === (shadow ? 1 : 0);
+    let same = !this.unitsPlaced && key[32] === (shadow ? 1 : 0) && key[33] === pxScale && key[34] === this.farsMade;
+    key[33] = pxScale;
+    key[34] = this.farsMade;
+    this.pxScale = pxScale;
+    this.eye.setFromMatrixPosition(view.matrixWorld);
     for (let i = 0; i < 16; i++) if (key[i] !== _vp.elements[i]) ((same = false), (key[i] = _vp.elements[i]));
     _viewFrustum.setFromProjectionMatrix(_vp);
     if (shadow) {
@@ -2643,6 +2681,30 @@ export class DepotView {
   }
   /** Whether `drawUnits` keeps units the shadow camera sees too. */
   private cullShadow = false;
+
+  /**
+   * A kind's goods drawn in their far versions where every unit of it in view is small enough (a millimetre at the
+   * nearest under `FAR_PX_PER_MM` pixels: the far version's half-millimetre error under a quarter of a pixel), near again
+   * 10% nearer; asked for the first time they're wanted (off the main thread: drawn near till they're made). Those only
+   * in the sun's shadow camera don't count: a shadow map's texel is a millimetre or more.
+   */
+  private farUnits(u: UnitMeshes, nearest: number): void {
+    const wantFar = this.pxScale > 0 && nearest < Infinity && this.pxScale / Math.max(1, nearest) < FAR_PX_PER_MM * (u.isFar ? FAR_HYSTERESIS : 1);
+    // (None in view: as they were, so a kind seen again close by isn't drawn far for a frame.)
+    if (nearest === Infinity) return;
+    u.isFar = wantFar;
+    u.parts.forEach((p, i) => {
+      if (wantFar && u.far[i] === undefined) {
+        u.far[i] = null;
+        void farUnitGeometry(u.near[i]).then((far) => {
+          u.far[i] = far;
+          if (far) this.farsMade++;
+        });
+      }
+      const g = (wantFar && u.far[i]) || u.near[i];
+      if (p.geometry !== g) p.geometry = g;
+    });
+  }
   private readonly unitSphere = new Sphere();
 
   /** Put a kind's units in its instance matrices (all, or `cull`: those in view) and send what changed to the GPU. */
@@ -2662,6 +2724,7 @@ export class DepotView {
     } else {
       if (!u.drawn || u.drawn.length < u.n) u.drawn = new Int32Array(Math.max(u.n, DepotView.START_UNITS));
       const sphere = this.unitSphere;
+      let nearest = Infinity;
       for (let i = 0; i < u.n; i++) {
         const e = u.src;
         const o = i * 16;
@@ -2671,10 +2734,12 @@ export class DepotView {
         const sz = e[o + 8] * e[o + 8] + e[o + 9] * e[o + 9] + e[o + 10] * e[o + 10];
         sphere.center.set(e[o + 12], e[o + 13], e[o + 14]);
         sphere.radius = u.radius * Math.sqrt(Math.max(sx, sy, sz));
-        if (!_viewFrustum.intersectsSphere(sphere) && !(this.cullShadow && _shadowFrustum.intersectsSphere(sphere))) continue;
+        if (_viewFrustum.intersectsSphere(sphere)) nearest = Math.min(nearest, this.eye.distanceTo(sphere.center) - sphere.radius);
+        else if (!(this.cullShadow && _shadowFrustum.intersectsSphere(sphere))) continue;
         out.set(e.subarray(o, o + 16), k * 16);
         u.drawn[k++] = i;
       }
+      this.farUnits(u, nearest);
     }
     for (const p of u.parts) {
       p.count = k;

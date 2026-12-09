@@ -14,12 +14,13 @@ import { fuzz, ringFuzz } from "./scenarios";
  * blocks worked out apart from the sim (the tint's, `blocksOf`):
  *
  * - **greenOnTrain:** a plain block's signal (working by itself) never shows clear for two ticks running with a train on
- *   its block.
+ *   its block (but a block that loops back to its signal, as a ring with one, holding only the train coming round to
+ *   it: its own tail).
  * - **redForNothing:** a train never stands at a plain block's red for more than two ticks with its block clear of other
  *   trains, the signal not held, and no leave past it it waits for (`Sections.mayPass`).
  * - Every harness invariant (`redRun`: no train runs a red; `deadlock`), and a stall only with a signal ring or where the
- *   seed stalls without signals. (A ring through a signal laid inside a passing loop's road, a train held at it with its
- *   tail over the loop's points, is said "loop-signal": that signal is the one to move. Ring fuzz seeds 2 and 6.)
+ *   seed stalls without signals. (A signal laid inside a passing loop's road, too close to the points for a train to wait
+ *   at clear of them, is passed (routing redesign §4.4): ring fuzz seeds 2 and 6 no longer stand there.)
  *
  * Waits at a waiting point for a grant with nothing on the block (`gatedEmpty`) are a line's trains keeping to single-line
  * working beyond the block, not a fault in themselves: the longest is reported (`SIGNAL_FUZZ_SHOW=1`), not checked.
@@ -107,8 +108,11 @@ function watched(sc: Scenario, seed: number, found: Found): Scenario {
         for (const m of layout.signals()) {
           const g = blocks.get(m.id);
           if (!g || g.junction || m.held || m.forced) continue;
+          // (Not its own tail: a block that loops back to its signal (a ring with one) holding only one train, the one
+          // coming round to it, is clear for it.)
           const by = on(g.block, -1);
-          const n = by !== -1 && sim.markClear(m.id) ? (greenRun.get(m.id) ?? 0) + 1 : 0;
+          const own = by !== -1 && g.block.has(pieceOfRef(m.at)) && on(g.block, by) === -1;
+          const n = by !== -1 && !own && sim.markClear(m.id) ? (greenRun.get(m.id) ?? 0) + 1 : 0;
           greenRun.set(m.id, n);
           if (n === 3) found.greenOnTrain.push(`${sc.name}: signal ${m.id} (piece ${pieceOfRef(m.at)}) green with train ${by} on its block, tick ${tick}`);
         }

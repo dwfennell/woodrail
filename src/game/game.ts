@@ -1819,7 +1819,7 @@ export class Game {
       sun.shadow.updateMatrices(sun);
       shadowCamera = sun.shadow.camera;
     }
-    this.depotView.cullUnits(this.camera, shadowCamera);
+    this.depotView.cullUnits(this.camera, shadowCamera, pxScale);
     this.stage.update(this.camera);
     pulseBeacons(this.mats, now);
     this.post.setFocus(dist);
