@@ -131,4 +131,9 @@ before routes are learned. Now it's written only when it changes (src/ui/hud.ts)
 
 ## Gates
 
-FINAL
+On this branch (main's code plus the counters and the HUD fix), in this container:
+
+- `npm run perf:check`: **all within budget**, memory within budget, exit 0, **19 min 23 s**. Its 10 `mainThreadPct` rows say `skipped: software WebGL`, and the closing note names SwiftShader. Over budget but within margin, as on main: fresh draw calls 295 (293), heap fresh 36.9 (36), Sandbox 48.1 (46).
+- `npm test`: 475 files, 8540 tests passed (123 skipped, as on main), 13 min.
+- `npm run typecheck`, `npm run lint`: clean.
+- The four injected regressions: each fails (above).
