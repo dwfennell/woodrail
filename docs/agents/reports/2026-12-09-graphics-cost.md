@@ -200,6 +200,10 @@ Pictures: `2026-12-09-graphics-cost-{town-close,town-normal,far,train-normal,tra
   12 shards passed; failed `plots-ready` ("the chosen plot is drawn within 10 s of the tap": 16.0 and 11.4 s), the CI
   flake both earlier reports name. Locally, main and the branch alternating: main 7.3 / 6.0 s, the branch 4.9 / 3.2 s,
   all pass.
+- **Green: run 48227064644** (at `d88b8ec`, the code as reported; later commits are docs): unit, lint, plan and all
+  12 shards passed; `plots-ready` 8.7 s. One suite passed on its retry: `civic` (first try: the park not standing
+  after a test train brought its planks, a delivery on the runner's clock; its retry 25/25). Locally `civic` 25/25
+  twice on the branch and once on main; nothing in its path is drawn differently here.
 
 ## Commits
 
@@ -210,3 +214,4 @@ Pictures: `2026-12-09-graphics-cost-{town-close,town-normal,far,train-normal,tra
 - `b85fdb9` `geometry-diff --show-trains`; perf.md: `view-cost.mjs`.
 - `4a20a87` Report pictures.
 - `d88b8ec` Budgets: warehouse frame triangles 2,280k → 2,195k.
+- `a643aa8` This report; then the green run.
