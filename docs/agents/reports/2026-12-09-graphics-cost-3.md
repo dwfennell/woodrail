@@ -88,8 +88,8 @@ the split already had (16 MB each at 2048² on the mobile tier).
 
 ## Checks
 
-- `npm test`: 480 files passed, 8 skipped (8,601 tests); one failed under load, `clearance.test.ts`'s `inRiver` timing
-  (0.028 ms a call against 0.02, with two SwiftShader runs beside it), passing alone (210/210). New:
+- `npm test`: 481 files passed, 8 skipped (8,602 tests), on a quiet machine. (An earlier run beside two SwiftShader
+  runs failed only `clearance.test.ts`'s `inRiver` timing, 0.028 ms a call against 0.02.) New:
   `shadow-fit.test.ts` (the axes three's `lookAt` makes; fits over the point; shifts by whole texels keep every depth;
   refits; the ground stays in the depth range), `tiles.test.ts` (what the cull shows is listed, not what it hides; a
   switched-to version).
@@ -105,7 +105,10 @@ the split already had (16 MB each at 2048² on the mobile tier).
   minified builds back to back: warehouse idle 611 ms a frame on main, 1,014 on the branch, from 9 and 6 frames
   drawn; features pan 124 and 122): the machine, not the branch. No budget tightened: the shadow budgets are
   `perf run`'s pan, which this doesn't reach on SwiftShader (above), and the JS ones are over on main here.
-- `e2e:affected --run`: see below.
+- `e2e:affected --run` (16 suites, about 4 h here): 15 passed (touch, click, tray, yard-machines, landscaping,
+  plots-ready, town-drag, moved-house, sites, locked, life, gl-lost, gl-lost-desktop, shadow-pan, clockmaker); `sky`
+  39/40: its `user` group's pinch out with a card open stopped at 3,062 mm of 14,000 (nothing in the sky). Run again on
+  its own: 9/9, out to 14,000; on CI (48302060699) the same group passed at this branch's code.
 
 ## Not done, and why
 
