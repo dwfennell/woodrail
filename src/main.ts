@@ -111,6 +111,7 @@ import { costTag, refundText, trayCostTag } from "./ui/cost-tag";
 import { GOODS_ICON, type CargoKind } from "./economy/cargo";
 import { noteContextLost, qualityFor, saveQualityOverride } from "./render/quality";
 import { ContextLostCard } from "./ui/context-lost";
+import { showNoWebgl, webglWorks } from "./ui/no-webgl";
 import { DepotCardsController } from "./game/depot-cards-controller";
 import { RoutesController } from "./game/routes-controller";
 import { crashReportsOff, setCrashReportsOff } from "./feedback/crash";
@@ -5335,6 +5336,11 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 // Let the loading screen paint, carve the track pieces in background workers (several at once), then build the rest.
 requestAnimationFrame(() =>
   setTimeout(() => {
+    // No 3D drawing in this browser: nothing could be drawn, so say so and what to try, and load nothing more.
+    if (!webglWorks()) {
+      showNoWebgl();
+      return;
+    }
     const t0 = performance.now();
     // The trains and the map's building parts are needed before anything is built: the loading screen stays until
     // they're in (each fetch retries), and offers to try again if they can't be had.
