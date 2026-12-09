@@ -2329,8 +2329,9 @@ export class Sim {
     // (A signal on points' exit (a loop's entry): its train has crossed them once past it, so the plain track from the
     // joint counts to the clear point, as the router asks. Counted only from the next points, the booking ran on over
     // a loop road the train fits on, past a mark beyond the far points too short to wait at, into the line end there:
-    // red for a train sections would let onto the road (fuzz seed 85 with signals, 2026-12-09).)
-    const own = this.layout.getPiece(at);
+    // red for a train sections would let onto the road (fuzz seed 85 with signals, 2026-12-09). Only for a junction
+    // block, one with points in it: a plain block's signal books its whole block (`blockOne`), wherever it stands.)
+    const own = g.junction ? this.layout.getPiece(at) : undefined;
     const ownDef = own ? getPieceDef(own.type, own.flipped) : null;
     let plain = ownDef && ownDef.isSwitch && !ownDef.gated && !ownDef.signal ? 0 : -1;
     let walked = 0;
