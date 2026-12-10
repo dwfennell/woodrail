@@ -143,3 +143,68 @@ not run.
 
 `npx vitest run src/play`: 22 files passed, 6 skipped (96 tests), run on the first version of this fix (before the
 hopper-only change). `npm run typecheck` and `npm run lint`: clean on the current code.
+
+## Second follow-up: feeding the research first, and stalls against main (head aba3b47)
+
+Asked for: no new misses against main on 0–40 (dispatcher off and on), and no seed's longest stall more than about
+5 minutes worse than main's, exempt or not. **Not reached.** Where it stands:
+
+**What changed in the play-through (`src/play/balance.test.ts`):**
+- `starved()`: a good the research waits on is *starved* when the industry that makes it has none of it and none of
+  its input, and a stop that gives the input sits full (the mill empty, the farm at 12 grain). Seeds 3 and 35
+  double-headed 3 minutes into the Goods engine with the mill holding flour. The hopper's 3 planks and the longer lap
+  then left the research short of planks 15 and 40 minutes longer. Both triggers now wait for starved, and seeds 3
+  and 35 are back to main's stall exactly (10.6).
+- `doubleHeadFor`: after 3 starved minutes (`DOUBLE_HEAD_WAIT`).
+- `feedFirst`: after 5 starved minutes (`FEED_FIRST_WAIT`). The stops whose goods ride in the input's cars (the
+  quarry) are set to "Only drop". A car of the input still holding those goods is emptied (its card's Empty). The
+  input loads at every visit again (not only the one `unstick` chose), and `unstick` leaves it so. All set back once
+  the research has the good. `BALANCE_NOFEEDFIRST=1` turns it off. It never pauses the stops that make the starved
+  good: a first version paused the sawmill while the research waited on planks, and seed 3's stall went to 106.
+
+**Sweep, 0–40, dispatcher off.** Longest stall per seed, only where one is >5 min worse than main or misses:
+
+| seed | main | bridge fix only (flour rules off) | first double-heading (9bc75fa) | now (aba3b47) |
+|---|---|---|---|---|
+| 3 | 10.6 | 10.6 | 25.4 | 10.6 |
+| 4 | 10.5 | 16.6 | 14.7 | 16.4 |
+| 8 | 12.9 | 12.9 | 11.9 | **25.6** |
+| 9 | 19.0 | **24.0 miss** | 16.3 | 16.3 |
+| 13 | 10.2 | 10.2 | 12.4 | **19.3** |
+| 15 | 9.0 | **40.4 miss** | 17.1 | **42.2 miss** |
+| 17 | 14.2 | **49.9 miss** | **51.9 miss** | **37.0 miss** |
+| 20 | 9.7 | 14.9 | 14.9 | 14.9 |
+| 21 | 19.0 | **24.0 miss** | 16.3 | 16.3 |
+| 22 | 9.3 | 19.7 | 11.7 | 19.7 |
+| 23 | 13.1 | 13.1 | 11.9 | **25.5** |
+| 27 | 10.5 | 16.6 | 14.7 | 16.4 |
+| 28 | 12.4 | 12.4 | 39.1 | 12.4 |
+| 32 | 6.8 | 23.6 | 23.6 | 23.6 |
+| 35 | 10.6 | 10.6 | 52.0 | 10.6 |
+| 37 | 11.7 | 11.7 | 36.8 | 11.7 |
+| 38 | 10.3 | 15.7 | 11.7 | 12.3 |
+
+The other 24 seeds are within 5 minutes of main in every column. "Now": 2 misses (15, 17), 21 seeds with main's stall
+exactly.
+
+**Read it this way:**
+1. **The bridge fix alone already makes five seeds' stalls more than 5 min worse** (4, 20, 22, 27, 32; 32 goes from
+   6.8 to 23.6), besides the four flour misses. None of the flour rules touch those five. The 5-minute bar needs a
+   look at the bridge fix's own wait (`BRIDGE_ORDER_WAIT` = 3), or the bar for them, not only the flour.
+2. **The flour rules fix 9 and 21** (16.3, under main's 19.0), **and keep 3, 28, 35, 37 at main's** (the first
+   double-heading's regressions are gone). **They make 8, 13 and 23 worse by 7–12 min**, and 15 still misses.
+3. **Seed 17's real cause is the line's stop order, not the stone.** With the quarry paused, the hopper loads 3 grain
+   at the farm at 137.1. At 138.0 it runs through the mill's depot at full speed and drops nothing: the track passes
+   the mill several times a lap, but the line (`mill → town → … → farm → quarry and back`) stops there only once, as
+   stop 0. Flour comes once a lap. The player choice that fits is to add a mill stop just after the farm while flour is
+   starved (the line sheet's stops). I didn't write it in the time box. It isn't a game issue: the game lets the
+   player add the stop.
+
+**Not run:** the dispatcher-on sweep on aba3b47 (on every earlier version, on and off gave identical BANDS), and
+`src/play` on the final code (aba3b47). Typecheck and lint: clean.
+
+**Recommendation:** don't land as is. The next steps, in order:
+1. Seed 17: the mill stop after the farm while flour is starved.
+2. Seeds 8, 13, 23: see which of feedFirst and doubleHeadFor moves them (`BALANCE_NOFEEDFIRST=1` /
+   `BALANCE_NODOUBLE=1` on those three).
+3. Seeds 4, 20, 22, 27, 32: these come from the bridge fix.
