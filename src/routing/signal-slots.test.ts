@@ -251,6 +251,7 @@ describe("signals: sections' waiting points (step 3)", { timeout: 120_000 }, () 
       economy: {
         sections: run.sections,
         stalls: { stuckOf: () => null },
+        traffic: { intentOf: () => ({ stuck: null }) },
         lineIdOf: new Map(run.engines.map((e) => [e, 1])),
         lines: new Map([[1, { id: 1, name: "Red line" }]]),
         routeOf: () => ({ stops: [{ depotId: 1 }, { depotId: 2 }], next: 1 }),
@@ -264,7 +265,7 @@ describe("signals: sections' waiting points (step 3)", { timeout: 120_000 }, () 
     expect(sit?.engine).toBe(found!.engine);
     // Not before Signals is learned; not for a train the stall classifier says is stuck (another fix).
     expect(JAM_FOLLOW.look(w, { ...ctx, learned: new Set() })).toBeNull();
-    const stuck = { ...w, economy: { ...(w as unknown as { economy: object }).economy, stalls: { stuckOf: () => ({ kind: "in-way", by: 0, loop: true }) } } } as unknown as World;
+    const stuck = { ...w, economy: { ...(w as unknown as { economy: object }).economy, stalls: { stuckOf: () => ({ kind: "in-way", by: 0, loop: true }) }, traffic: { intentOf: () => ({ stuck: { kind: "in-way", by: 0, loop: true } }) } } } as unknown as World;
     expect(JAM_FOLLOW.look(stuck, ctx)).toBeNull();
   });
 

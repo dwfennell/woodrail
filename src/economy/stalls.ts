@@ -3,6 +3,7 @@ import { CHECK_TICKS, type Sections } from "./sections";
 import { driveOf, engineOf } from "../sim/train-cars";
 import { getPieceDef } from "../track";
 import { next, waysFrom } from "../routing/graph";
+import { waitedOn, type TrainIntent } from "../routing/intent";
 
 /**
  * Stalls: trains stuck for good, said on their cards (routing spec §16 Q3). Nothing turns a train back short of the end
@@ -80,15 +81,12 @@ export type Stuck =
 export interface StallsHost {
   /** The line an engine runs (−1: none). */
   lineOf(engine: number): number;
-  /** The train (an engine) a routed engine waits for short of points (`Router.waitingOn`); null: none. */
-  routeWait(engine: number): { engine: number } | null;
+  /** A train's intent (routing/intent.ts): who runs it and why it waits (`Traffic.intentOf`). */
+  intentOf(engine: number): TrainIntent;
+  /** The train (its id) a train stands behind: the sim's word, or short of a line's (`Traffic.behindOf`); null: none. */
+  behind(trainId: number): number | null;
   /** Is this engine run by a route (else, its lever on, it's hand-run: it goes anywhere)? Absent: nobody gives way. */
   routed?(engine: number): boolean;
-  /**
-   * Are this engine's waits the dispatcher's (it holds the train: routing/dispatcher.ts)? Then sections' are none of it
-   * (left as they stood, stale), and `routeWait` says whom it waits for. Absent: never.
-   */
-  dispatched?(engine: number): boolean;
   /** The piece a routed engine heads for next (its stop, or the via point it's aimed at); −1: none on the map. */
   goal?(engine: number): number;
   /**
@@ -319,7 +317,7 @@ export class Stalls {
       const s = this.since.get(e);
       // (A dispatched train's stand goes on through a change of kind: held by the dispatcher, then by the red signal its
       // grant meets, and back, every few seconds, it was never said stuck at all (dandelion, 1644 s).)
-      if (!s || (s.why.kind !== why.kind && !this.host.dispatched?.(e))) this.since.set(e, { tick: now, why });
+      if (!s || (s.why.kind !== why.kind && this.host.intentOf(e).controller !== "dispatcher")) this.since.set(e, { tick: now, why });
       else s.why = why;
       if (now - this.since.get(e)!.tick < STUCK_S * 120) continue;
       stuck.set(e, why);
@@ -399,21 +397,7 @@ export class Stalls {
 
   /** The train (its id) a standing train waits for: its line's, the router's, the sim's, or short of one ahead. */
   private waitOf(t: Train): number | null {
-    const { sim } = this;
-    for (const car of t.cars) {
-      if (car.kind !== "engine") continue;
-      const w = this.host.dispatched?.(car.id) ? null : this.sections.waitOf(car.id);
-      if (w && "engine" in w && w.engine >= 0) {
-        const by = sim.findCar(w.engine)?.train;
-        if (by) return by.id;
-      }
-      const r = this.host.routeWait(car.id);
-      if (r && r.engine >= 0) {
-        const by = sim.findCar(r.engine)?.train;
-        if (by) return by.id;
-      }
-    }
-    return sim.heldBy(t.id) ?? this.sections.clearWait(t.id);
+    return waitedOn(this.sim, t, (e) => this.host.intentOf(e), (id) => this.host.behind(id));
   }
 
   /**

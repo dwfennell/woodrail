@@ -41,6 +41,7 @@ import { connectorRef, doubleTrack, getPieceDef, pathsFoul, pathExitConnector, p
 import type { Sections } from "../economy/sections";
 import type { Stalls } from "../economy/stalls";
 import type { Router } from "../routing/router";
+import type { TrainIntent } from "../routing/intent";
 import { next, waysFrom } from "../routing/graph";
 import { planChoice, planWay, ROUTE_COSTS } from "../routing/plan";
 import { outOfShort, stubRule } from "../routing/stubs";
@@ -65,6 +66,8 @@ export interface InvariantWorld {
   readonly sections: Sections;
   readonly router: Router;
   readonly stalls: Stalls;
+  /** A train's intent: who runs it and why it waits (`Traffic.intentOf`, routing/intent.ts). The waits are read here. */
+  intentOf(engine: number): TrainIntent;
   /** Has this engine a route (the router steers it)? */
   routed(engine: number): boolean;
   /** Where a routed engine is going: its next stop's piece (standing at it, the next different one); −1: none. */
@@ -470,9 +473,9 @@ export class Invariants {
    * a train going its way is the rule on circuits): said once a stand.
    */
   private checkNet(t: Train, key: number, engine: number, m: TrainMemo): void {
-    const { sim, sections, router } = this.world;
+    const { sim, sections } = this.world;
     const how = t.speed === 0 ? sim.heldHow(t.id) : null;
-    const granted = how !== null && how !== "follow" && how !== "turn" && how !== "signal" && !!sections.stateOf(engine)?.move && router.waitOf(engine) === null;
+    const granted = how !== null && how !== "follow" && how !== "turn" && how !== "signal" && !!sections.stateOf(engine)?.move && this.world.intentOf(engine).points === null;
     if (!granted) {
       m.netHeld = 0;
       m.netSaid = false;
@@ -777,10 +780,11 @@ export class Invariants {
    * names a train that's there.
    */
   private checkStill(t: Train, key: number, engine: number, m: TrainMemo): void {
-    const { sim, sections, router, stalls } = this.world;
+    const { sim, sections } = this.world;
     const net = this.world.drive(t);
-    const stuck = stalls.stuckOf(engine);
-    const excused = this.opts.excused ? this.opts.excused(t, engine) : !!stuck || sections.heldForRoom(engine) || router.waitOf(engine)?.kind === "pinned" || sections.swapHolds(engine);
+    const intent = this.world.intentOf(engine);
+    const stuck = intent.stuck;
+    const excused = this.opts.excused ? this.opts.excused(t, engine) : !!stuck || sections.heldForRoom(engine) || intent.points?.kind === "pinned" || sections.swapHolds(engine);
     if (net !== 0 && t.speed === 0 && !excused) {
       const was = m.still;
       m.still += this.every;
@@ -788,8 +792,8 @@ export class Invariants {
     } else m.still = 0;
     // (A wait naming a train that isn't there: said once it has lasted `GHOST_TICKS`, once a wait; a stall's at once
     // (stalls drop a train taken off the track at once, though they look only every `CHECK_TICKS`).)
-    const wait = sections.waitOf(engine);
-    const rw = router.waitOf(engine);
+    const wait = intent.block;
+    const rw = intent.points;
     let ghost: string | null = null;
     let at: number | undefined;
     let grace = GHOST_TICKS;

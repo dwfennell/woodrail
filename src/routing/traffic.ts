@@ -1,10 +1,13 @@
 import type { Layout } from "../track";
 import type { Sim, Train } from "../sim";
 import { Sections, type SectionsHost } from "../economy/sections";
-import { Stalls } from "../economy/stalls";
+import { Stalls, type Stuck } from "../economy/stalls";
+import type { BlockWait } from "../economy/sections";
 import { Router, type RouterHost } from "./router";
 import { Dispatcher, OWNER, type DispatcherHost } from "./dispatcher";
 import type { RouteView } from "./stretch";
+import type { TrainIntent } from "./intent";
+import type { RouteWait } from "./router";
 
 /**
  * What differs between the worlds that run the routing stack (the game's `Economy`, the routing harness): where
@@ -97,11 +100,8 @@ export class Traffic {
     sim.signalOwner = this.sections.signalOwner();
     this.stalls = new Stalls(sim, this.sections, {
       lineOf: (engine) => host.lineOf(engine),
-      routeWait: (engine) => this.dispatcher?.waitingOn(engine) ?? this.router.waitingOn(engine),
-      dispatched: (engine) => {
-        const t = this.dispatcher ? sim.findCar(engine)?.train : undefined;
-        return !!t && this.dispatcher!.holds(t);
-      },
+      intentOf: (engine) => this.intentOf(engine),
+      behind: (trainId) => this.behindOf(trainId),
       // (A train with no stops goes anywhere: it gives way first.)
       routed: (engine) => host.routed(engine),
       goal: (engine) => host.goal(engine, 0),
@@ -122,6 +122,24 @@ export class Traffic {
     if (extra === 0) return 0;
     const held = this.dispatcher?.holds(train) ? this.dispatcher.cap(train) : this.sections.cap(train);
     return Math.min(extra, held, this.router.speedCap(train));
+  }
+
+  /** A train's intent (routing/intent.ts): who runs it, where it's going, why it waits. A view: fields read when asked. */
+  intentOf(engine: number): TrainIntent {
+    return new Intent(this, this.host, engine);
+  }
+
+  /** Is the dispatcher on (it holds routed trains; sections hold no one then)? */
+  get dispatching(): boolean {
+    return this.dispatcher !== null;
+  }
+
+  /**
+   * The train (its id) a train stands behind, by the sim's word (`Sim.heldBy`: short of a crossing or switch another is
+   * on, close behind it, nose to nose) or, for a lineless train, short of a line's (`Sections.clearWait`); null: none.
+   */
+  behindOf(trainId: number): number | null {
+    return this.host.sim.heldBy(trainId) ?? this.sections.clearWait(trainId);
   }
 
   /** Where a routed train is steered: the dispatcher's grant for a train it holds, else sections'. */
@@ -180,5 +198,51 @@ export class Traffic {
     this.dispatcher?.tick();
     // Trains stuck for good, for their cards (every CHECK_TICKS, with two trains or more).
     this.stalls.tick();
+  }
+}
+
+/** `Traffic.intentOf`'s view: each field asked of its source when read (`TrainIntent`). */
+class Intent implements TrainIntent {
+  constructor(
+    private readonly traffic: Traffic,
+    private readonly host: TrafficHost,
+    readonly engine: number,
+  ) {}
+
+  get controller(): TrainIntent["controller"] {
+    const d = this.traffic.dispatcher;
+    const t = d ? this.host.sim.findCar(this.engine)?.train : undefined;
+    if (t && d!.holds(t)) return "dispatcher";
+    return this.host.routed(this.engine) ? "sections" : "hand";
+  }
+
+  get aim(): number {
+    return this.host.goal(this.engine, 0);
+  }
+
+  get stuck(): Stuck | null {
+    return this.traffic.stalls.stuckOf(this.engine);
+  }
+
+  get held(): { by: number; single: boolean } | null {
+    const d = this.traffic.dispatcher;
+    const w = d ? d.waitingOn(this.engine) : null;
+    return w ? { by: w.engine, single: d!.singleLineWait(this.engine) === w.engine } : null;
+  }
+
+  get noWay(): boolean {
+    return !!this.traffic.dispatcher?.noWayOn(this.engine);
+  }
+
+  get points(): RouteWait | null {
+    return this.traffic.router.waitOf(this.engine);
+  }
+
+  get block(): BlockWait | null {
+    return this.traffic.sections.waitOf(this.engine);
+  }
+
+  get aside(): number {
+    return this.traffic.sections.lettingBy(this.engine);
   }
 }

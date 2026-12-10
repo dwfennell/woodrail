@@ -24,6 +24,7 @@ export function economyWorld(economy: Economy): InvariantWorld {
     target: (engine) => economy.routeTarget(engine),
     owner: (engine) => economy.ownerOf(engine),
     steerHint: (engine) => economy.traffic.steerHint(engine),
+    intentOf: (engine) => economy.traffic.intentOf(engine),
     dispatched: (train) => !!economy.dispatcher?.holds(train),
     heldEngines: () => economy.dispatcher?.heldEngines() ?? [],
     drive: (train) => economy.drive(train),
