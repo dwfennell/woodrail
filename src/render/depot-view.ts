@@ -2307,22 +2307,31 @@ export class DepotView {
     // (A crane caught mid-work by a pause holds still: placed once at this game time, it isn't placed again till the
     // game runs on. A late map's 61 depots were placed every tick while paused: 1.4 s in 10 s at 4× CPU.)
     const held = paused && simSeconds === this.placedAtSim;
-    // (Only trains moved: just the loads they carry, and the cranes, which may be working at one, are placed again,
-    // and not until a frame is drawn (`cullUnits`): trains moving out of sight draw nothing, and place nothing.)
-    const placeAll =
-      drag !== null ||
-      ((anyMoving || !this.atRest) && !held) ||
-      this.shape !== this.shapeSeen ||
-      this.framesDirty ||
-      (this.layout?.revision ?? 0) !== this.revisionSeen ||
-      economy.wagonCapacity !== this.capacitySeen ||
-      (this.boatLoads?.loadsVersion ?? -1) !== this.boatLoadsSeen ||
-      this.pilesChanged(drag) ||
-      this.wagonsKey(economy, carIds, carCount, drag) !== this.wagonsSeen;
-    if (placeAll) {
+    // The piles (most of the units: ~2000 in a late map's 61 yards) are placed again only when one of them is drawn
+    // with another count, a unit is in a hand, or the sites or the track changed. Trains moving, a crane working or a
+    // wagon's load changing place only the loads (on wagons and barges, after the piles in each kind's buffer) and the
+    // cranes at work: the cranes now, the loads not until a frame is drawn (`cullUnits`), so trains moving out of
+    // sight place nothing. (Every pile was placed again every tick a train moved or any crane on the map worked.)
+    const pilesStale = drag !== null || this.shape !== this.shapeSeen || (this.layout?.revision ?? 0) !== this.revisionSeen || this.pilesChanged(drag);
+    const wagons = pilesStale ? 0 : this.wagonsKey(economy, carIds, carCount, drag);
+    const loadsStale =
+      !pilesStale &&
+      (trainsMoved ||
+        ((anyMoving || !this.atRest) && !held) ||
+        this.framesDirty ||
+        economy.wagonCapacity !== this.capacitySeen ||
+        (this.boatLoads?.loadsVersion ?? -1) !== this.boatLoadsSeen ||
+        wagons !== this.wagonsSeen);
+    if (pilesStale) {
       this.placeAll(economy, carIds, carCount, carObject, drag);
       this.placedAtSim = simSeconds;
-    } else if (trainsMoved) {
+    } else if (loadsStale) {
+      this.placeCranes(economy, carObject, false, null);
+      if (wagons !== this.wagonsSeen) {
+        this.wagonsSeen = wagons;
+        this.placedChanged = true;
+      }
+      this.capacitySeen = economy.wagonCapacity;
       const l = this.loads;
       l.economy = economy;
       l.carIds = carIds;
@@ -2465,7 +2474,8 @@ export class DepotView {
     for (const kind of CARGO_KINDS) this.units[kind].piles = this.units[kind].n;
     this.pilesPlaced = true;
     this.loadsStale = false;
-    this.placeLoadsAndCranes(economy, carIds, carCount, carObject, drag);
+    this.placeLoadUnits(economy, carIds, carCount, carObject, drag);
+    this.placeCranes(economy, carObject, true, drag);
     const wagons = this.wagonsKey(economy, carIds, carCount, drag);
     if (wagons !== this.wagonsSeen) {
       this.wagonsSeen = wagons;
@@ -2476,33 +2486,30 @@ export class DepotView {
     this.capacitySeen = economy.wagonCapacity;
   }
 
-  /** What `placeLoads` places when only trains moved (as `update` was given them). */
+  /** What `placeLoads` places at the next frame drawn (as `update` was last given them). */
   private readonly loads: { economy: Economy | null; carIds: ArrayLike<number>; carCount: number; carObject: (id: number) => Object3D | undefined } = {
     economy: null,
     carIds: [],
     carCount: 0,
     carObject: () => undefined,
   };
-  /** Only trains moved since the units were last placed: their loads and the cranes are placed at the next frame drawn. */
+  /** Only loads changed or moved since the units were last placed: they're placed at the next frame drawn. */
   private loadsStale = false;
   /** The piles were placed since the last cull (`cullUnits` culls them again, not only the loads after them). */
   private pilesPlaced = true;
 
-  /** Place the wagons' (and barges') loads and the cranes again, the piles kept: only trains moved (see `update`). */
+  /** Place the wagons' (and barges') loads again, the piles kept (see `update`). */
   private placeLoads(): void {
     this.loadsStale = false;
     const l = this.loads;
     if (!l.economy) return;
-    for (const kind of CARGO_KINDS) this.units[kind].n = this.units[kind].piles;
-    this.placeLoadsAndCranes(l.economy, l.carIds, l.carCount, l.carObject, null);
+    this.placeLoadUnits(l.economy, l.carIds, l.carCount, l.carObject, null);
   }
 
-  /** Place the loads after the piles (each kind's units from `piles` on), then every crane; draw them unless culled. */
-  private placeLoadsAndCranes(economy: Economy, carIds: ArrayLike<number>, carCount: number, carObject: (id: number) => Object3D | undefined, drag: CargoSlot | null): void {
+  /** Place the loads after the piles (each kind's units from `piles` on); draw them unless culled. */
+  private placeLoadUnits(economy: Economy, carIds: ArrayLike<number>, carCount: number, carObject: (id: number) => Object3D | undefined, drag: CargoSlot | null): void {
     for (const k of HEAP_KINDS) this.heaps[k].n = 0;
-    for (const kind of CARGO_KINDS) this.units[kind].carried.visible = false;
-    let anyMoving = false;
-    for (const site of this.sites) if (site.moving) anyMoving = true;
+    for (const kind of CARGO_KINDS) this.units[kind].n = this.units[kind].piles;
 
     // Wagon loads.
     for (let i = 0; i < carCount; i++) {
@@ -2525,17 +2532,26 @@ export class DepotView {
       this.boatLoads.forEachLoad(this.putBoat);
       this.boatLoadsSeen = this.boatLoads.loadsVersion;
     }
-
-    // Cranes, and their frames where they've run to (or a crane on its way home).
-    for (const site of this.sites) {
-      this.updateCrane(site, economy, carObject);
-      if (site.crane.stowFrom) anyMoving = true;
-    }
-    this.placeFrames();
-
     // (Drawn as placed, all of them, until the game culls them for its view: `cullUnits`, on the next frame drawn.)
     this.unitsPlaced = true;
     if (!this.cullsUnits) for (const u of this.allUnits) this.drawUnits(u, false, false);
+  }
+
+  /**
+   * Place the cranes, and their frames where they've run to (or a crane on its way home): `all`, or only those not at
+   * rest (working, going home, or just stopped: a crane at rest at home stands as it was last placed).
+   */
+  private placeCranes(economy: Economy, carObject: (id: number) => Object3D | undefined, all: boolean, drag: CargoSlot | null): void {
+    for (const kind of CARGO_KINDS) this.units[kind].carried.visible = false;
+    let anyMoving = false;
+    for (const site of this.sites) {
+      const crane = site.crane;
+      if (site.moving) anyMoving = true;
+      if (!all && !site.moving && crane.leg === -1 && !crane.stowFrom && crane.hook.distanceToSquared(crane.home) <= 0.01) continue;
+      this.updateCrane(site, economy, carObject);
+      if (crane.stowFrom) anyMoving = true;
+    }
+    this.placeFrames();
     this.atRest = !anyMoving && drag === null;
   }
 

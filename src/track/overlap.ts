@@ -2,7 +2,7 @@ import { ARCH_CROWN_DROP, RISER_HEIGHT, TRACK_THICKNESS, TRACK_WIDTH, TRAIN_HEAD
 import type { Layout, PlacedPiece } from "./layout";
 import type { Pose } from "./math";
 import { createSample, pathLength, samplePath } from "./path";
-import { archesOf, getPieceDef, PIECE_TYPES, type PieceDef, type PieceTypeId } from "./pieces";
+import { archesOf, getPieceDef, type PieceDef, type PieceTypeId } from "./pieces";
 
 /**
  * A piece's footprint as a chain of discs along its track (piece-local), each with the height band it occupies.
@@ -101,11 +101,23 @@ function footprintOf(def: PieceDef): Footprint {
   return f;
 }
 
-/** The most any piece's footprint reaches (mm): pieces farther than a footprint's reach and this can't touch it. */
-let maxReach = -1;
-function largestReach(): number {
-  if (maxReach < 0) for (const t of PIECE_TYPES) for (const f of [false, true]) maxReach = Math.max(maxReach, footprint(t, f).reach);
-  return maxReach;
+/**
+ * The most a footprint of a piece on the layout reaches (mm): pieces farther than a footprint's reach and this can't
+ * touch it. Found again only when a piece is added, taken away or put down (`Layout.revision`), from the footprints of the
+ * kinds there (a check makes those anyway).
+ */
+const reachOf = new WeakMap<Layout, { version: number; reach: number }>();
+function largestReach(layout: Layout): number {
+  let r = reachOf.get(layout);
+  if (r?.version === layout.revision) return r.reach;
+  let reach = 0;
+  for (const id of layout.pieceIds()) {
+    const p = layout.getPiece(id)!;
+    reach = Math.max(reach, footprint(p.type, p.flipped).reach);
+  }
+  r = { version: layout.revision, reach };
+  reachOf.set(layout, r);
+  return reach;
 }
 
 /**
@@ -114,7 +126,7 @@ function largestReach(): number {
  * finds what a scan of every piece would, and the same one first. (1 mm over, for rounding.)
  */
 function nearPieces(layout: Layout, mine: Footprint, pose: Pose, out: number[]): number[] {
-  layout.queryPieces(pose.x, pose.z, mine.reach + largestReach() + 1, out);
+  layout.queryPieces(pose.x, pose.z, mine.reach + largestReach(layout) + 1, out);
   return out;
 }
 
