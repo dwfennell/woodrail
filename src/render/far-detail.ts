@@ -185,7 +185,15 @@ interface Entry {
 const farOf = new WeakMap<BufferGeometry, BufferGeometry | null>();
 const pendingFor = new WeakSet<BufferGeometry>();
 const watched = new WeakSet<BufferGeometry>();
-const entries = new Map<Mesh, Entry>();
+/**
+ * Meshes with a far version, held weakly: an owner that drops a mesh (or a whole tile's group, its meshes still its
+ * children) without freeing its geometry (shared with a cache, as the felt's tiles are) lets it go, as it would
+ * without far detail. Held strongly, they and their groups were kept for good (19 MB on the big sandbox at load).
+ */
+const entries = new Map<WeakRef<Mesh>, Entry>();
+const refOf = new WeakMap<Mesh, WeakRef<Mesh>>();
+/** A mesh let go: its entry goes too, so its geometry isn't kept by it till the next frame drawn. */
+const forget = typeof FinalizationRegistry === "undefined" ? null : new FinalizationRegistry<WeakRef<Mesh>>((ref) => entries.delete(ref) && version++);
 /** Bumped when a mesh with a far version comes or goes, or a far version's made: `updateFarDetail` runs again. */
 let version = 0;
 /** What `updateFarDetail` saw last, to skip a frame when nothing it looks at has changed. */
@@ -199,7 +207,12 @@ export function useFarDetail(mesh: Mesh): Mesh {
   const g = mesh.geometry;
   if (!g.index || g.groups.length > 0 || Array.isArray(mesh.material)) return mesh;
   if (drawnOnly.has(g)) return mesh;
-  entries.set(mesh, { near: g, far: farOf.get(g), isFar: false, wanted: 0, box: null });
+  let ref = refOf.get(mesh);
+  if (!ref) {
+    refOf.set(mesh, (ref = new WeakRef(mesh)));
+    forget?.register(mesh, ref);
+  }
+  entries.set(ref, { near: g, far: farOf.get(g), isFar: false, wanted: 0, box: null });
   version++;
   if (!watched.has(g)) {
     watched.add(g);
@@ -225,11 +238,12 @@ export function updateFarDetail(eye: Vector3, pxScale: number, moving = true): n
   // A still camera, and nothing added, freed or made since: as last time (a train running costs nothing here).
   if (!moving && version === seen.version && pxScale === seen.pxScale) return seen.far;
   let far = 0;
-  for (const [mesh, e] of entries) {
-    // Gone: taken out of the world (a tile built again), or its geometry freed or swapped by its owner.
-    if (!mesh.parent || (mesh.geometry !== e.near && mesh.geometry !== e.far)) {
-      if (mesh.geometry === e.far) mesh.geometry = e.near;
-      entries.delete(mesh);
+  for (const [ref, e] of entries) {
+    const mesh = ref.deref();
+    // Gone: let go by its owner, taken out of the world (a tile built again), or its geometry freed or swapped.
+    if (!mesh || !mesh.parent || (mesh.geometry !== e.near && mesh.geometry !== e.far)) {
+      if (mesh && mesh.geometry === e.far) mesh.geometry = e.near;
+      entries.delete(ref);
       continue;
     }
     // (A draw range shows part of it: the far version can't.)
@@ -268,10 +282,11 @@ export function updateFarDetail(eye: Vector3, pxScale: number, moving = true): n
 export function farBeforeFree(g: BufferGeometry): void {
   if (!watched.has(g)) return;
   drawnOnly.add(g);
-  for (const [m, e] of entries) {
+  for (const [ref, e] of entries) {
     if (e.near !== g) continue;
-    if (m.geometry === e.far) m.geometry = g;
-    entries.delete(m);
+    const m = ref.deref();
+    if (m && m.geometry === e.far) m.geometry = g;
+    entries.delete(ref);
   }
   version++;
 }
