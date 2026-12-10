@@ -24,10 +24,13 @@
 //   stillIndustries    off by default: true holds the industries' axes and saws still (e2e:life tests them)
 //   helpSeen: true     the first-run help card not shown
 //   ignoreConsole      a RegExp of console errors that aren't the page's (a resource the suite means to be missing)
+//   browser            "chromium" (default), or "webkit": Playwright's WebKit, Safari's engine (e2e:webkit, the iPhone's
+//                      smoke; its own software GL, no CDP: a suite on it taps and clicks, it doesn't drag by touch).
+//                      WEBKIT_PATH points at a WebKit of your own; else Playwright's (`npx playwright-core install webkit`)
 // The env knobs of lib/fast.mjs (E2E_CLOCK=0, E2E_SPEED, E2E_SAVER=0, E2E_PHONE_DPR) still turn each back.
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { chromium } from "playwright-core";
+import { chromium, webkit } from "playwright-core";
 import { pinClocksIn, stillIndustriesIn } from "../pin-clocks.mjs";
 import { batterySaverIn, testClockIn } from "./fast.mjs";
 import { groups, ROOT } from "./groups.mjs";
@@ -74,7 +77,7 @@ export function boot(name, opts = {}) {
       const server = await createServer({ root: ROOT, configFile: join(ROOT, "vite.config.ts"), server: { port: o.port ?? 5400, strictPort: false }, logLevel: "error" });
       await server.listen();
       watchServer(server);
-      const browser = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: LAUNCH_ARGS });
+      const browser = o.browser === "webkit" ? await webkit.launch({ executablePath: process.env.WEBKIT_PATH, headless: true }) : await chromium.launch({ executablePath: CHROMIUM, headless: false, args: LAUNCH_ARGS });
       watchBrowser(browser);
       if (o.clock) testClockIn(browser, o.clock === true ? {} : o.clock);
       if (o.saver) batterySaverIn(browser);

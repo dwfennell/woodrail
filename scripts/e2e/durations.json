@@ -68,6 +68,8 @@
   "metro": 257,
   "feature-tips": 360,
   "tech-tree-5": 494,
+  "places": 510,
+  "webkit": 390,
   "new-game": 411,
   "rotate": 246,
   "flip": 480,
@@ -244,6 +246,16 @@
   "grand": {
    "exhibition": 191,
    "projects": 445
+  },
+  "places": {
+   "smiles": 170,
+   "visitors": 110,
+   "seasons": 110,
+   "bank-fair": 120
+  },
+  "webkit": {
+   "sandbox": 240,
+   "phone": 150
   },
   "water": {
    "river": 424,

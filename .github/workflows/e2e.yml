@@ -127,13 +127,24 @@ jobs:
       # the first time. The same packages as `--with-deps`, so text widths don't move.
       - name: Playwright's Chromium (download skipped when cached)
         run: npx playwright-core install chromium
+      # WebKit (e2e:webkit, Safari's engine) only on the shard that runs it: cached apart from Chromium's (that cache's
+      # key is saved by every shard, Chromium alone in it), its system packages with Chromium's below.
+      - if: matrix.webkit
+        uses: actions/cache@v4
+        with: { path: ~/.cache/ms-playwright/webkit-*, key: "pw-webkit-${{ runner.os }}-${{ steps.pw.outputs.version }}" }
+      - if: matrix.webkit
+        name: Playwright's WebKit (download skipped when cached)
+        run: npx playwright-core install webkit
       - id: deps
-        name: Playwright's Chromium, its system packages missing here
+        name: Playwright's browsers, their system packages missing here
+        env:
+          BROWSERS: ${{ matrix.webkit && 'chromium webkit' || 'chromium' }}
         run: |
           set -uo pipefail
           # (Exit 1 when anything is missing: kept, not fatal; Actions runs bash with -e.)
           code=0
-          out=$(npx playwright-core install-deps --dry-run chromium 2>&1) || code=$?
+          # shellcheck disable=SC2086
+          out=$(npx playwright-core install-deps --dry-run $BROWSERS 2>&1) || code=$?
           echo "$out"
           if [ "$code" = 0 ]; then exit 0; fi
           # "Missing system dependencies (n):" then a package a line; nothing listed: the simulation itself failed.
@@ -150,19 +161,22 @@ jobs:
           key: "debs-${{ env.ImageOS }}-pw${{ steps.pw.outputs.version }}-${{ steps.deps.outputs.key }}"
           restore-keys: "debs-${{ env.ImageOS }}-pw${{ steps.pw.outputs.version }}-"
       - if: steps.deps.outputs.missing != ''
-        name: Playwright's Chromium, its system packages (cached .debs; apt only when the cache missed)
+        name: Playwright's browsers, their system packages (cached .debs; apt only when the cache missed)
         env:
           MISSING: ${{ steps.deps.outputs.missing }}
           HIT: ${{ steps.debs.outputs.cache-hit }}
+          BROWSERS: ${{ matrix.webkit && 'chromium webkit' || 'chromium' }}
         run: |
           set -euo pipefail
           # The cached .debs, when they're this list's (HIT) or the list is unknown ("all"): whatever cache was restored.
+          # shellcheck disable=SC2086
           if { [ "$HIT" = true ] || [ "$MISSING" = all ]; } && ls ~/apt-debs/*.deb > /dev/null 2>&1 && sudo dpkg -i ~/apt-debs/*.deb; then
-            if [ "$MISSING" != all ] || npx playwright-core install-deps --dry-run chromium; then exit 0; fi
+            if [ "$MISSING" != all ] || npx playwright-core install-deps --dry-run $BROWSERS; then exit 0; fi
             echo "::warning::installed the cached .debs, but apt can't say whether anything is still missing here"
             exit 0
           fi
-          if [ "$MISSING" = all ]; then npx playwright-core install-deps chromium; exit 0; fi
+          # shellcheck disable=SC2086
+          if [ "$MISSING" = all ]; then npx playwright-core install-deps $BROWSERS; exit 0; fi
           echo "::notice::installing $MISSING from apt (cached for the next shard on this image)"
           rm -rf ~/apt-debs && mkdir -p ~/apt-debs/partial
           sudo apt-get update

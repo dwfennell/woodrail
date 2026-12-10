@@ -101,6 +101,20 @@ to read its tabs (K1 compares them).
 can run alone; each run starts its own Worker on a free port (`CLOUD_PORT` to pin one), so `E2E_SHARD=1/2` and `2/2`
 can run side by side. As one group, a gate's 1700 s timeout fell on step 10 with every check before it passing.
 
+**places** (`tools/e2e/places.mjs`, about 7 min; review T10): the late game's town places, each built as a player
+builds it (its card's Build, its goods by train) and paying off, on the prepared `late` map: `smiles` (Larkfield's
+civic and smiling places, the cap of 4, the hospital's and clock tower's room, a reload), `visitors` (Elderwick's
+museum, theatre and stadium: riders by train pay ×1.5, ×2, ×2.5), `seasons` (cinema, golf, beach, sailing in January
+and July), `bank-fair` (the bank's cheaper land bought by taps, the funfair's bread and riders, the treats). Each on a
+page of its own.
+
+**webkit** (`scripts/e2e/webkit.mjs`, a few minutes): a smoke in Playwright's WebKit (Safari's engine): `sandbox` (a
+mouse: straights and an engine placed by click-and-click, its card, Go, a reload) and `phone` (an iPhone's page: Game
+mode, Research and the goals by taps, idle frames, a reload). `boot(name, { browser: "webkit" })` in lib/boot.mjs;
+`E2E_BROWSER=chromium` runs it in Chromium. WebKit has no CDP: no touch drags. CI installs WebKit and its system
+packages only on the shard that runs it (`webkit` in ci.mjs's plan); locally, `npx playwright-core install webkit`
+(and `install-deps webkit`) where the network allows it.
+
 **A group that runs only when named:** `suite.add(name, fn, { extra: true, about: "…" })`. A full run (no `E2E_ONLY`)
 leaves it out; `--list` marks it "(only when named)".
 
@@ -279,7 +293,7 @@ Larkfield a City ★, tiers 1-2 learned, 1 500 coins) and `late` (every research
 around bought, 20 000 coins). They're in the unit save corpus, so a save version change that stops one loading fails
 `npm test`: make them again. AGENTS.md's rule holds: where the player's path is the subject, the suite walks it; a
 prepared map stands in only for what comes before. A suite that opens one adds itself to the `tools/e2e/maps/**` rule
-in affected.mjs. (Used by: grand's `projects` when it runs alone.)
+in affected.mjs. (Used by: grand's `projects` when it runs alone; every group of `places`.)
 
 ## CI: the suites on GitHub Actions (`.github/workflows/e2e.yml`)
 
