@@ -187,7 +187,18 @@ so memory is a budget like frame time. Measure with `tools/perf/memory.mjs` (abo
   old index on it (three frees that and the binding states, keeps the vertices' buffers) and then sets the new one.
   Use it for any index swapped into a geometry that may be drawn already. Geometries and ArrayBuffers now hold level
   round to round (the Game's count moves by a few with what's drawn far, 501–506 from the second round, no trend);
-  the JS heap creeps about 0.4 MB a round in a cloud container, before and after these, not chased.
+  the JS heap creeps about 0.4 MB a round in a cloud container for the first rounds, and then stops: that's V8
+  compiling the game, not a leak (claude/switch-heap, 2026-12-10). Fourteen rounds, the late Game after each (heap MB,
+  unminified build): 44.5, 45.1, 45.1, 46.1, 46.7, 46.9, 47.2, 47.2, 47.6, 47.8, 47.9, 47.9, 47.5, 47.3; ArrayBuffers
+  114 MB and geometries 475–485 throughout. Snapshots split by what holds the bytes (`tools/perf/switch-snapshots.mjs`
+  writes them between rounds, `tools/perf/heap-split.mjs` splits and diffs them): the game's own JS objects
+  21.71 → 21.73 MB from round 2 to 5, 21.32 → 21.34 from 5 to 9 and 21.34 → 21.34 from 9 to 14, while V8's code
+  (machine code, bytecode, feedback) grew 19.35 → 21.39 MB, then 20.81 → 21.63, then 21.63 → 21.53. What a round adds
+  is machine code for functions that run once a load (`attemptRegion`, `generateSurroundings`, `buildTopology`, the
+  track's `sync`): each switch runs them again, so they get hot enough to be optimised a tier higher, a few rounds
+  later at the top tier, and then nothing more. The new objects in a later snapshot are the current game's (its scene,
+  its matrices), with as many gone of the old one. To check a future creep: two snapshots a few rounds apart, and
+  `heap-split.mjs`; growth in `js` is a leak to chase, growth only in `code` that slows to nothing is not.
 - **What grows after load is the map finishing itself** (the land around, props, track carving), not a leak: it levels
   off within a minute. `--early` shows the curve.
 
