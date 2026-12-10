@@ -306,7 +306,11 @@ export const RULES = [
   [["src/render/kit-*", "src/render/loop-show.ts"], ["kits", "loop", "lift", "decks"]],
   ["src/render/signal-marks-view.ts", ["signals"]],
   // The track's tiles merged far off, the switches' levers and semaphores instanced (taps, throws, signal arms).
-  [["src/render/track-view.ts", "src/render/track-merge.ts"], ["signals", "touch:select-drag,tight-curves"]],
+  // (Split from track-view.ts: a switch's chevron burns; the pieces' carving and caches, which `TrackView` draws from.)
+  [["src/render/track-view.ts", "src/render/track-merge.ts", "src/render/switch-burns.ts", "src/render/piece-carving.ts"], ["signals", "touch:select-drag,tight-curves"]],
+  // Pieces carved in workers with stand-ins meanwhile, or here once the carver's in; the pegged lone pieces (held, the
+  // tray's pictures) kept across games.
+  ["src/render/piece-carving.ts", ["tray", "joints", "low-bridge", "saves"]],
   // Matrices composed only where things move: the track's levers and arms, trains and their cranes, the land.
   ["src/render/still.ts", ["signals", "crane", "sky", "plots-ready", "touch:select-drag,tight-curves"]],
   // The shadow camera following a pan by whole texels, its kept depth moved with it; what the cull shows drawn over it.
