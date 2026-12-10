@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { AutosaveGate, autosaveKey } from "./autosave-gate";
 
 // The 5 s autosave writes only when something changed (AGENTS.md: "no saving what hasn't changed"; report P2).
-const parts = { mode: "game", slot: "g1", ticks: 100, clock: 50.5, paused: true, revision: 7 };
+const parts = { mode: "game", slot: "g1", ticks: 100, clock: 50.5, paused: true, revision: 7, progress: '{"coins":10}' };
 const sim = {};
 
 describe("AutosaveGate", () => {
@@ -13,8 +13,8 @@ describe("AutosaveGate", () => {
     gate.saved(key, sim);
     for (let i = 0; i < 10; i++) expect(gate.due(autosaveKey(parts), sim)).toBe(false);
   });
-  it("writes again when the sim ran, the clock or pause moved, the track changed, or another game or mode is open", () => {
-    const changed = [{ ticks: 101 }, { clock: 50.6 }, { paused: false }, { revision: 8 }, { slot: "g2" }, { slot: null }, { mode: "sandbox" }];
+  it("writes again when the sim ran, the clock or pause moved, the track or progress changed, or another game or mode is open", () => {
+    const changed = [{ ticks: 101 }, { clock: 50.6 }, { paused: false }, { revision: 8 }, { slot: "g2" }, { slot: null }, { mode: "sandbox" }, { progress: '{"coins":65}' }];
     for (const c of changed) {
       const gate = new AutosaveGate();
       gate.saved(autosaveKey(parts), sim);

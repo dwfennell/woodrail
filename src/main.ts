@@ -1500,8 +1500,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   let switching = false;
   /** Whether the 5 s autosave has anything to write (paused or idle: nothing, `AutosaveGate`). */
   const autosaveGate = new AutosaveGate();
-  const autosaveNow = () =>
-    autosaveKey({ mode, slot: slots.openId, ticks: game.sim.ticks, clock: game.simSeconds, paused: game.paused, revision: game.layout.revision });
+  const autosaveNow = (progressText = mode === "game" ? JSON.stringify(progress.toJSON()) : "") =>
+    autosaveKey({ mode, slot: slots.openId, ticks: game.sim.ticks, clock: game.simSeconds, paused: game.paused, revision: game.layout.revision, progress: progressText });
   /** When Your games' goals and coins for the open game were last noted (`save`). */
   let factsAt = -Infinity;
   const FACTS_EVERY_MS = 30_000;
@@ -1552,6 +1552,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // (A drawn line lifted just before, waiting a frame to go down: down first, and saved with the rest.)
     interaction.flushDraw();
     const session = { clock: game.simSeconds, paused: game.paused, journal: journal.toJSON() };
+    let progressText = "";
     if (mode !== "game") {
       saveToStorage(game.world, mode);
       saveSession(mode, session);
@@ -1569,9 +1570,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       const sig = JSON.stringify(data);
       if (progressSig !== null && sig !== progressSig) cloud?.edited("game", "progress");
       progressSig = sig;
+      progressText = sig;
     }
     // (Written, unless a kept copy is being made first: then the next autosave writes.)
-    if (!saveSafety.pending) autosaveGate.saved(autosaveNow(), game.sim);
+    if (!saveSafety.pending) autosaveGate.saved(autosaveNow(progressText), game.sim);
   }
 
   /** The railway's date in the top bar (Game mode), from the game's clock: shown as it turns (asked about once a second). */
@@ -1642,7 +1644,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   // Save train positions periodically and when the page is hidden; paused or idle, only when something changed
   // (`AutosaveGate`: the sim ran, the track or the pause changed, a save was asked for, or the player clicked or typed).
   setInterval(() => {
-    if (autosaveGate.due(autosaveNow(), game.sim)) save();
+    // (Only while playing, as `save` itself: the key reads Game mode's progress, set up after this.)
+    if (playing && !switching && autosaveGate.due(autosaveNow(), game.sim)) save();
   }, 5000);
   for (const type of ["click", "keydown", "change"]) window.addEventListener(type, () => autosaveGate.touch(), { capture: true, passive: true });
   // Hidden, or leaving the page (closed, reloaded: some browsers report only one of the two, Chrome both): saved

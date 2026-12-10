@@ -4,7 +4,7 @@
  * every 5 s.
  *
  * What moves without anyone saying so goes in the key (`autosaveKey`: the sim's ticks and clock, the pause, the
- * layout's revision, the mode and game open; and the sim, which a new world replaces). Everything else that changes
+ * layout's revision, the mode and game open, Game mode's progress; and the sim, which a new world replaces). Everything else that changes
  * saved state says so with `touch()`: a `scheduleSave`, and the player's input (a click, a key: a card's toggle that
  * forgets to schedule a save is still saved within 5 s, as before). The other saves (after an edit, leaving the page, switching games, copying the map)
  * write whatever this says.
@@ -35,7 +35,11 @@ export class AutosaveGate {
   }
 }
 
-/** What a save reads that changes without a `touch`: the running sim, the pause, the track, the mode and game open. */
-export function autosaveKey(parts: { mode: string; slot: string | null; ticks: number; clock: number; paused: boolean; revision: number }): string {
-  return `${parts.mode}|${parts.slot ?? ""}|${parts.ticks}|${parts.clock}|${parts.paused ? 1 : 0}|${parts.revision}`;
+/**
+ * What a save reads that changes without a `touch`: the running sim, the pause, the track, the mode and game open, and
+ * Game mode's progress as text (`progress`: coins, offers, research; a cloud merge or the game can change them while
+ * paused, and the save stringifies them anyway: a few KB, not the world).
+ */
+export function autosaveKey(parts: { mode: string; slot: string | null; ticks: number; clock: number; paused: boolean; revision: number; progress: string }): string {
+  return `${parts.mode}|${parts.slot ?? ""}|${parts.ticks}|${parts.clock}|${parts.paused ? 1 : 0}|${parts.revision}|${parts.progress}`;
 }
