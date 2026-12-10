@@ -1,7 +1,9 @@
 import { installTooltips, type Tooltips } from "./tooltip";
 import { placeCardInfo, trayInfo } from "./piece-info";
-import { storeHtml, type StoreView } from "./store-rows";
-import { WAGON_NONE, WAGON_SAME } from "../game/warehouse-text";
+import type { StoreView } from "./store-rows";
+import { DepotCard } from "./depot-card";
+import { TrainCards } from "./train-cards";
+import { button, el, shiftClick } from "./hud-dom";
 import type { CargoKind, StoreMode } from "../economy";
 import type { GameMode } from "../game/modes";
 import { blockWord } from "./blocks";
@@ -10,13 +12,13 @@ import { pieceIcon, signalIcon, trainIcon, uiIcon } from "./icons";
 import { fullscreenAvailable, HOME_SCREEN_HOW, homeScreenOffered, onFullscreenChange, toggleFullscreen } from "./fullscreen";
 import { roadIcon } from "./road-icons";
 import { isKit } from "../track";
-import { MAX_ENGINE_NAME } from "../sim/engine-names";
 import { crossingStyleOf } from "../landscape/crossing-styles";
 import { canFavourite, DEFAULT_FAVOURITES, favouriteItems, propGroups, shownGroups, toggleFavourite, trayKey, trayTabs, type LandTool, type TrayGroup, type TrayItem, type TrayTab } from "./tray-catalogue";
 import { loadFavourites, loadTrayFolded, saveFavourites, saveTrayFolded } from "./prefs";
 import { pillCount, pillText, type PillView } from "../game/research-text";
 
 export { trayKey, type TrayItem } from "./tray-catalogue";
+export { depotModeText } from "./depot-card";
 import { ControlsTutorial, type ViewState } from "./controls-tutorial";
 import { Toasts } from "./toasts";
 import type { CreditsSheet } from "./credits-sheet";
@@ -194,83 +196,6 @@ export interface HudOptions {
 }
 
 
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", html = ""): HTMLElementTagNameMap[K] => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (html) e.innerHTML = html;
-  return e;
-};
-
-/** How long a menu item that asks first (New game) waits for the second tap (ms). */
-const ASK_MS = 4000;
-
-/** Was Shift held on the last button clicked (a finer turn: Turn and Rotate read it)? */
-let shiftClick = false;
-
-function button(label: string, title: string, onClick: () => void | Promise<void>, cls = "chip"): HTMLButtonElement {
-  const b = el("button", cls, label);
-  b.title = title;
-  b.setAttribute("aria-label", title);
-  b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    // Greyed for now (see `setRefused`): it would only be refused.
-    if (b.getAttribute("aria-disabled") === "true") return;
-    shiftClick = e.shiftKey;
-    void onClick();
-  });
-  return b;
-}
-
-const SWAP_TITLE = "Move the engine to the other end of its train";
-const ENGINE_DECOUPLE_TITLE = "Uncouple the engine from its cars";
-const ENGINE_SWAP_TITLE = "Swap this engine for another kind: the train keeps its line, cars and name";
-const CAR_DECOUPLE_TITLE = "Uncouple this wagon (and those behind it) from the cars on the engine's side";
-const EMPTY_CAR_TITLE = "Tip this wagon's goods out (they're thrown away)";
-const EMPTY_TRAIN_TITLE = "Delete every wagon's cargo (it's gone: not unloaded anywhere). Tap, then tap again";
-const EMPTY_TRAIN_LABEL = "🗑 Delete cargo";
-
-/**
- * Grey a button that would only be refused now (`why` says why, as its tooltip), or bring it back (`why` ""). It stays
- * in the tab order and keeps its place; a tap does nothing. Set only when it changes.
- */
-function setRefused(b: HTMLButtonElement, why: string, title: string): void {
-  const off = why !== "";
-  if ((b.getAttribute("aria-disabled") === "true") === off && (!off || b.title === why)) return;
-  if (off) b.setAttribute("aria-disabled", "true");
-  else b.removeAttribute("aria-disabled");
-  b.title = off ? why : title;
-}
-
-/** A switch: a label and a pill with a knob, on or off (role="switch"). Its name is its label; `title` is the tooltip. */
-function toggle(label: string, title: string, onClick: () => void): HTMLButtonElement {
-  const b = el("button", "chip text toggle");
-  b.title = title;
-  b.setAttribute("role", "switch");
-  b.setAttribute("aria-checked", "false");
-  b.append(el("span", "toggle-label", label), el("span", "toggle-pill"));
-  b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onClick();
-  });
-  return b;
-}
-
-function setToggle(b: HTMLButtonElement, on: boolean): void {
-  b.classList.toggle("active", on);
-  b.setAttribute("aria-checked", String(on));
-}
-
-/** A little camera (Follow). */
-const CAMERA_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 8h3l1.6-2h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.4" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
-/** History: a clock whose hand winds back (the log of what a train or boat did). */
-const HISTORY_ICON = `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4.6 12a7.6 7.6 0 1 0 2.2-5.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M6.2 3.6v3.4h3.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8v4.3l2.8 1.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-/** The way arrow, pointing right before it's turned. */
-const WAY_ARROW = `<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M4 12h13M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-
-/** `angle` (degrees), plus or minus whole turns, nearest `from`. */
-function nearestTurn(from: number, angle: number): number {
-  return from + ((((angle - from) % 360) + 540) % 360) - 180;
-}
 
 /** A tap coming down this soon after a card changed size is dropped (see the cards' ResizeObserver). */
 const CARD_MOVED_MS = 150;
@@ -294,11 +219,8 @@ export class Hud {
   /** A newer build is out (`showUpdate`): Update, on the bar till it's tapped. */
   private readonly updateBtn: HTMLButtonElement;
   private readonly soundBtn: HTMLButtonElement;
-  private readonly engineCard = el("div", "card engine-card");
-  /** The engine card's title: the engine's name, a tap to rename it (`engineNameInput` in its place meanwhile). */
-  private readonly engineTitle = el("button", "card-title engine-name");
-  private readonly engineNameInput = el("input", "card-title engine-name-input");
-  private readonly carCard = el("div", "card car-card");
+  /** The engine and wagon cards (train-cards.ts). */
+  private readonly trains: TrainCards;
   private readonly pieceCard = el("div", "card piece-card");
   private tips!: Tooltips;
   private readonly pieceTitle = el("div", "card-title", "Track piece");
@@ -322,36 +244,8 @@ export class Hud {
   private readonly selectMoreBtn: HTMLButtonElement;
   private readonly joinedBtn: HTMLButtonElement;
   private rotateBtn!: HTMLButtonElement;
-  private readonly depotCard = el("div", "card depot-card");
-  /** Below a depot card's switches: filled by the game for some depots (Game mode's workshop), else hidden. */
-  readonly depotExtra = el("div", "depot-extra");
-  /** A place's routes (audit F12): the lines that call there, and "New route from here" (filled by main). */
-  readonly depotRoutes = el("div", "depot-routes");
-  /** Game mode's power on a depot card (src/game/power.ts): a power station's sparks, or a yard's Power it. Filled by main. */
-  readonly depotPower = el("div", "depot-power");
-  /** A depot card's yard machines (Game mode): one line each, what it speeds (`setDepotMachines`). */
-  private readonly depotMachines = el("div", "depot-machines");
-  private depotMachinesKey = "";
-  /** What the yard machines' lines were drawn from (the game's; `showDepotCard` clears it, to draw them again). */
-  depotMachinesFor: object | null = null;
-  /** The depot card's choice of how it shares (the workshop's planks): beside the extra, its own so it can move up. */
-  readonly depotYard = el("div", "depot-yard");
-  /** Room on the engine card for Game mode's own rows (where the train delivers), filled by main. */
-  readonly engineExtra = el("div", "engine-extra");
-  /** The train summary under the status: cars, speed, line; and what's on board (two lines, each cut with "…"). */
-  /** The load row under the engine's name: the summary and Delete cargo. */
-  private readonly engineLoad = el("div", "engine-load");
-  private readonly engineSummary = el("div", "engine-summary");
-  private readonly summaryAbout = el("div", "summary-about");
-  private readonly summaryLoad = el("div", "summary-load");
-  /** A wagon's (or coach's) load, on its card. */
-  private readonly carLoad = el("div", "car-load");
-  /** Empty (the wagon card, beside its load) and Empty all (the engine card, beside the train's): see `setEmpty`. */
-  private readonly emptyCarBtn: HTMLButtonElement;
-  private readonly emptyTrainBtn: HTMLButtonElement;
-  /** A wagon's goods, on or off each (`setCarGoods`), as the warehouse's rows. */
-  private readonly carGoods = el("div", "depot-store car-goods");
-  private carGoodsShown = "";
+  /** A place's card (depot-card.ts). Its rooms the game fills are reached through Hud (`depotExtra` and the rest). */
+  private readonly depot: DepotCard;
   /** While choosing land to add: what the chosen plot brings, and a button to add it. */
   private readonly landCard = el("div", "card land-card");
   /** An old industry's ruin: its card (tap a ruin). */
@@ -372,23 +266,6 @@ export class Hud {
   private fullItem!: HTMLButtonElement;
   private redoItem!: HTMLButtonElement;
   private landItem!: HTMLButtonElement;
-  private readonly depotTitle = el("div", "card-title");
-  /** Under a place's name, what kind of place it is where the name doesn't say ("River landing"). */
-  private readonly depotKind = el("div", "card-sub depot-kind");
-  private readonly depotStock = el("div", "depot-stock");
-  /** What the depot card's goods line last drew (`updateDepotCard`). */
-  private depotStockKey = "";
-  /** How to use this depot, under its goods (a warehouse's: what it's for), or hidden. */
-  private readonly depotHelp = el("div", "card-hint depot-help");
-  /**
-   * The industry's page on the wiki (`setDepotWiki`), or hidden (a town, a station): in the title's row, across from
-   * ✕, so the card is no taller (a taller card leaves less map above it for Show to frame things in).
-   */
-  private readonly depotWiki = Object.assign(el("a", "learn-more wiki-link", "Wiki"), { target: "_blank", rel: "noopener", title: "This industry on the Woodrail wiki" });
-  /** What the crane's toggles do now, in words (their tooltips never show on a phone). */
-  private readonly depotModeHint = el("div", "card-hint depot-mode-hint");
-  /** Sandbox's chain hints on a depot card: how it's doing, and where its goods come from and go (`setDepotChain`). */
-  private readonly depotChain = el("div", "depot-chain");
   /** The ☰ menu's Chain hints switch (Sandbox only). */
   private readonly chainItem: HTMLButtonElement;
   /** ☰ Tips: on/off (Game mode). */
@@ -396,65 +273,10 @@ export class Hud {
   /** ☰ Train dispatcher (beta): on/off, this game's; its words in `dispatcherWords`, a line of help under them. */
   private readonly dispatcherItem: HTMLButtonElement;
   private readonly dispatcherWords = el("span", "", "Train dispatcher (beta): off");
-  /** A warehouse's goods, each with what it lets trains do with it (`StoreView`), or hidden. */
-  private readonly depotStore = el("div", "depot-store");
-  /** What the warehouse rows show now (drawn again only when it changes), and its "+ Add a good" picker open. */
-  private storeShown = "";
-  private storeView: StoreView | null = null;
-  private storeAdding = false;
-  /** A school's card with nothing under way or up next: a button for the Research picker. */
-  private readonly depotPickBtn: HTMLButtonElement;
-  private depotAutoBtn!: HTMLButtonElement;
-  private depotWaitBtn!: HTMLButtonElement;
   private readonly flipBtn: HTMLButtonElement;
-  /** The engine card: Go/Stop, the way it goes (an arrow as on screen), what it's doing, and the rest tucked away. */
-  private readonly goBtn: HTMLButtonElement;
-  /**
-   * Who's in the way (see `setBlocker`): Show. (No button here puts that train away: beside Remove it read as this
-   * one's. The player taps the other train, or picks it up, and does it there: the user, 2026-11-01.)
-   */
-  private readonly blockerRow = el("div", "engine-blocker");
-  private readonly showBlockerBtn: HTMLButtonElement;
-  /** Signal: the red signal the open engine stands at (see `setWaitSignal`). */
-  private readonly showSignalBtn: HTMLButtonElement;
-  private readonly sendCraneBtn: HTMLButtonElement;
-  /** The engine card's Remove (marked as the quick fix while its line has a train too many: `setCrowded`). */
-  private engineRemoveBtn!: HTMLButtonElement;
-  /** 🎨 Paint, on an engine's card (shown by the game once the paint shop is open: `paintBtn.hidden`). */
-  readonly paintBtn = el("button", "chip text paint-engine");
-  /** 👑 To the shed, on the Royal Train's engine card (game/royal.ts: `setRoyalShed`). */
-  readonly toShedBtn = el("button", "chip text to-shed");
   /** 👑 Bring out, on the Royal shed's card (`showShedRow`). */
   readonly bringOutBtn = el("button", "chip text bring-out");
   private bringOutTap: (() => void) | null = null;
-  /** 🔧 Overhaul, on an engine's card (its text and whether it's shown set by the game: `setOverhaul`). */
-  readonly overhaulBtn = el("button", "chip text overhaul");
-  private crowdShown = false;
-  private readonly wayBtn: HTMLButtonElement;
-  /** Continue (see `setContinue`): a row of its own under Go, so both stay a thumb's size at 360 px. */
-  private readonly continueBtn: HTMLButtonElement;
-  /** Leave now (see `setLeaveNow`): a train waiting for a full load goes with what it has. Continue's row and look. */
-  private readonly leaveNowBtn: HTMLButtonElement;
-  /** Swap ends and Decouple (the engine card's), and the wagon card's Decouple: greyed where they'd be refused. */
-  private readonly swapBtn: HTMLButtonElement;
-  /** Engine (the engine card's): swap the engine for another kind, in place. */
-  readonly engineSwapBtn: HTMLButtonElement;
-  /** History, on an engine's card: what the train picked up and dropped off (ui/history-sheet.ts). */
-  readonly engineHistoryBtn: HTMLButtonElement;
-  private readonly engineDecoupleBtn: HTMLButtonElement;
-  private readonly carDecoupleBtn: HTMLButtonElement;
-  private readonly engineStatus = el("div", "engine-status");
-  private readonly followBtn: HTMLButtonElement;
-  /** The engine's lever as last shown, and the way Go will send it (+1: its own front first). */
-  private engineLever = 0;
-  /** The train is held at its stop for spacing: Go reads "Go now" (see `setGoNow`). */
-  private goNow = false;
-  private engineWay: 1 | -1 = 1;
-  /** Shown status and arrow angle (degrees), to touch the page only when they change. */
-  private shownStatus = "";
-  private shownAngle = NaN;
-  /** The arrow's angle as last set, unwrapped (it runs on past ±180°), kept when the shown one is forgotten. */
-  private wayAngle = 0;
   /** The toasts (toasts.ts): their element goes beside the HUD's root. Held while the help card or the coach is up. */
   readonly toasts = new Toasts({ root: this.root, tray: this.tray, held: () => !this.help.hidden || this.coach.shown });
   private readonly menu = el("div", "menu");
@@ -523,6 +345,8 @@ export class Hud {
 
   constructor(parent: HTMLElement, h: HudHandlers, qualityLabel: () => string, opts: HudOptions) {
     this.handlers = h;
+    this.trains = new TrainCards(h, { root: this.root, hideCards: () => this.hideCards(), resized: () => this.onCardResize?.(), shown: () => this.onEngineCardShown?.() });
+    this.depot = new DepotCard(h, { showLine: () => this.onShowLine?.(), resized: () => this.onCardResize?.() });
     this.thumbs = new Map(opts.thumbnails ?? []);
     parent.appendChild(this.root);
     this.root.addEventListener("pointerdown", (e) => {
@@ -627,7 +451,7 @@ export class Hud {
         this.toasts.refit();
         this.onCardResize?.();
       });
-      for (const c of [this.engineCard, this.carCard, this.pieceCard, this.depotCard]) {
+      for (const c of [this.trains.engineCard, this.trains.carCard, this.pieceCard, this.depot.card]) {
         refit.observe(c);
         // A tap that came down on a button that had just moved there (the card changed size under the finger: Rail and
         // road, a card growing upward on a slow phone) does nothing: the finger was meant for what was there before.
@@ -766,132 +590,8 @@ export class Hud {
     this.buildReportCard();
     this.root.appendChild(this.menu);
 
-    // Engine card
-    this.engineCard.hidden = true;
-    this.buildEngineTitle(h);
-    // Follow (the camera rides along) in the top corner.
-    this.followBtn = button("", "Follow this train with the camera", h.follow, "corner follow");
-    this.followBtn.innerHTML = CAMERA_ICON;
-    this.engineCard.append(this.followBtn);
-    // History (what it picked up and dropped off, stop by stop: ui/history-sheet.ts), the card's other tool, beside the
-    // camera: the tools row under the line is full once Paint shows.
-    this.engineHistoryBtn = button("", "History: what this train picked up and dropped off lately", () => h.history?.(), "corner train-history");
-    this.engineHistoryBtn.innerHTML = HISTORY_ICON;
-    this.engineCard.append(this.engineHistoryBtn);
-    // Top to bottom by purpose (impeccable critique of 2026-11-05, the user's layout B): what it carries, a line under
-    // its name; what it's doing and the fix for it; Go or Stop, Leave now and the way; its line; the train's own tools.
-    // What it carries, in one line, and Delete cargo beside it (two taps: the goods are gone, not unloaded anywhere).
-    this.emptyTrainBtn = button(EMPTY_TRAIN_LABEL, EMPTY_TRAIN_TITLE, () => this.askEmpty(h.emptyTrain), "chip text empty-all");
-    this.emptyTrainBtn.hidden = true;
-    this.engineSummary.append(this.summaryAbout, this.summaryLoad);
-    this.engineSummary.hidden = true;
-    this.engineLoad.hidden = true;
-    this.engineLoad.append(this.engineSummary, this.emptyTrainBtn);
-    this.engineCard.appendChild(this.engineLoad);
-    // What it's doing, and beside it the fix (Show who's in the way, Send the crane): a row a thumb tall, so the card
-    // keeps its height as the train goes from moving to stuck to waiting.
-    this.engineStatus.setAttribute("aria-live", "polite");
-    this.showBlockerBtn = button("Show", "Show the train in the way", h.showBlocker, "chip text show-blocker");
-    this.sendCraneBtn = button("Send the crane", "The breakdown crane drives out and lifts the train in the way off the line", h.sendCrane, "chip text send-crane");
-    this.sendCraneBtn.hidden = true;
-    this.showSignalBtn = button("Signal", "Show the signal it's waiting at, and the line it guards", h.showWaitSignal, "chip text show-signal");
-    this.showSignalBtn.hidden = true;
-    this.showBlockerBtn.hidden = true;
-    this.blockerRow.append(this.showBlockerBtn, this.showSignalBtn, this.sendCraneBtn);
-    this.blockerRow.hidden = true;
-    const statusRow = el("div", "engine-status-row");
-    statusRow.append(this.engineStatus, this.blockerRow);
-    this.engineCard.appendChild(statusRow);
-    const controls = el("div", "engine-controls");
-    // One big button: Go (the way the arrow shows) or Stop.
-    // (Held at its stop for spacing: "Go now" sends it on with one tap, the lever as it is.)
-    this.goBtn = button("", "Go", () => h.lever(this.goNow && this.engineLever !== 0 ? (this.engineLever as -1 | 1) : this.engineLever !== 0 ? 0 : this.engineWay), "chip go");
-    // Which way: the arrow points where the train will go on screen; a tap turns it round (at once, if it's moving).
-    this.wayBtn = button("", "Which way it goes: tap to change", () => {
-      this.engineWay = this.engineWay === 1 ? -1 : 1;
-      if (this.engineLever !== 0) h.lever(this.engineWay);
-      else this.drawEngine();
-    }, "chip way");
-    this.wayBtn.innerHTML = `<span class="way-arrow">${WAY_ARROW}</span><span class="way-hint" aria-hidden="true">⇄</span>`;
-    // Setting off: beside Go or Stop, where departing belongs (the row keeps its height; Go makes room).
-    this.continueBtn = button("Continue ▸", "Turn round now and go on to the next stop, engine first", h.continueOn, "chip text primary continue");
-    this.continueBtn.hidden = true;
-    this.leaveNowBtn = button("Leave now ▸", "Go on from this stop now, with what it has (this stop only)", h.leaveNow, "chip text primary leave-now");
-    this.leaveNowBtn.hidden = true;
-    // Swap ends, Decouple, Paint and Remove, always shown (they were behind a ⋯, a tap more than a player wanted): a
-    // quieter row of their own under the line, Remove last and set apart.
-    this.swapBtn = button("Swap ends", SWAP_TITLE, h.swapEnds, "chip text swap-ends");
-    this.engineDecoupleBtn = button("Decouple", ENGINE_DECOUPLE_TITLE, h.decouple, "chip text decouple");
-    this.engineSwapBtn = button("Engine", ENGINE_SWAP_TITLE, () => h.swapEngine?.(), "chip text swap-engine");
-    const engineActions = el("div", "engine-actions");
-    engineActions.append(
-      this.swapBtn,
-      this.engineDecoupleBtn,
-      this.engineSwapBtn,
-      this.paintBtn,
-      el("i", "engine-actions-gap"),
-      (this.engineRemoveBtn = button("Remove", "Put this train back in the box", h.removeTrain, "chip text danger remove")),
-    );
-    this.paintBtn.type = "button";
-    this.paintBtn.textContent = "🎨 Paint";
-    this.paintBtn.title = "Paint this engine in your own colours";
-    this.paintBtn.hidden = true;
-    this.paintBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      h.paint?.();
-    });
-    this.overhaulBtn.type = "button";
-    this.overhaulBtn.hidden = true;
-    this.overhaulBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      h.overhaul?.();
-    });
-    controls.append(this.goBtn, this.continueBtn, this.leaveNowBtn, this.wayBtn);
-    this.engineCard.appendChild(controls);
-    // (Overhaul on a row of its own: its words are long, and the actions' row is full on a phone.)
-    const overhaulRow = el("div", "engine-overhaul");
-    overhaulRow.append(this.overhaulBtn, this.toShedBtn);
-    this.toShedBtn.type = "button";
-    this.toShedBtn.hidden = true;
-    this.toShedBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      h.toShed?.();
-    });
-    this.engineCard.appendChild(overhaulRow);
-    this.engineExtra.hidden = true;
-    this.engineCard.appendChild(this.engineExtra);
-    this.engineCard.appendChild(engineActions);
-    this.engineCard.appendChild(button("✕", "Close", h.closeCards, "close"));
-    this.root.appendChild(this.engineCard);
-
-    // Wagon card
-    this.carCard.hidden = true;
-    this.carCard.appendChild(el("div", "card-title", "Wagon"));
-    this.carLoad.hidden = true;
-    this.emptyCarBtn = button("Empty", EMPTY_CAR_TITLE, h.emptyCar, "chip text empty-car");
-    this.emptyCarBtn.hidden = true;
-    const carLoadRow = el("div", "car-load-row");
-    carLoadRow.append(this.carLoad, this.emptyCarBtn);
-    this.carCard.appendChild(carLoadRow);
-    this.carDecoupleBtn = button("Decouple", CAR_DECOUPLE_TITLE, h.decouple, "chip text decouple");
-    this.carGoods.hidden = true;
-    this.carGoods.addEventListener("click", (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
-      if (!b) return;
-      e.stopPropagation();
-      if (b.dataset.same !== undefined) h.carGoodsSame();
-      else if (b.dataset.mode && b.dataset.kind && b.getAttribute("aria-pressed") !== "true") h.carGoods(b.dataset.kind as CargoKind, b.dataset.mode === "both");
-    });
-    this.carCard.appendChild(this.carGoods);
-    const carRow = el("div", "card-row");
-    carRow.append(
-      button("Turn around", "Flip the wagon so its other magnet leads", h.turnCar, "chip text"),
-      this.carDecoupleBtn,
-      button("Remove", "Put this train back in the box", h.removeTrain, "chip text danger"),
-    );
-    this.carCard.appendChild(carRow);
-    this.carCard.appendChild(button("✕", "Close", h.closeCards, "close"));
-    this.root.appendChild(this.carCard);
+    this.root.appendChild(this.trains.engineCard);
+    this.root.appendChild(this.trains.carCard);
 
     // Piece card
     this.pieceCard.hidden = true;
@@ -927,26 +627,7 @@ export class Hud {
     this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.bringOutBtn, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, this.haltRow, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
     this.root.appendChild(this.pieceCard);
 
-    // Depot card: what's on its piles, and how it treats trains.
-    this.depotCard.hidden = true;
-    this.depotAutoBtn = toggle("Automatic", "The crane loads and unloads trains by itself", h.depotAuto);
-    this.depotWaitBtn = toggle("Wait for a full load", "Trains wait under the crane until each wagon is full", h.depotWaitFull);
-    const depotRow = el("div", "card-row");
-    depotRow.append(this.depotAutoBtn, this.depotWaitBtn);
-    this.depotExtra.hidden = true;
-    this.depotPickBtn = button("📘 Research", "Pick what the school learns next", () => h.toggleBoard(true), "chip text primary depot-pick");
-    this.depotPickBtn.hidden = true;
-    // (A metro stop's card: its line, shown through the ground for a moment. Main sets `onShowLine`.)
-    this.depotLineBtn = button("Show the line", "Show the metro line under the town", () => this.onShowLine?.(), "chip text primary depot-line");
-    this.depotLineBtn.hidden = true;
-    this.depotYard.hidden = true;
-    this.depotChain.hidden = true;
-    this.depotStore.hidden = true;
-    this.depotStore.addEventListener("click", (e) => this.storeClick(e));
-    this.depotCard.append(this.depotTitle, this.depotKind, this.depotChain, this.depotStock, this.depotHelp, this.depotStore, this.depotPickBtn, this.depotLineBtn, depotRow, this.depotModeHint, this.depotYard, this.depotMachines, this.depotPower, this.depotExtra, this.depotRoutes, this.depotWiki, button("✕", "Close", h.closeCards, "close"));
-    this.depotRoutes.hidden = true;
-    this.depotPower.hidden = true;
-    this.root.appendChild(this.depotCard);
+    this.root.appendChild(this.depot.card);
 
     // Land card: shown while choosing a plot to add.
     this.landCard.hidden = true;
@@ -2177,72 +1858,137 @@ export class Hud {
     }
   }
 
-  /** The engine card's title, the engine's name: tapped, a little text box to rename it (Enter or tapping away keeps it). */
-  private buildEngineTitle(h: HudHandlers): void {
-    const title = this.engineTitle;
-    const input = this.engineNameInput;
-    title.type = "button";
-    title.title = "Rename this engine";
-    input.type = "text";
-    input.maxLength = MAX_ENGINE_NAME;
-    input.hidden = true;
-    input.setAttribute("aria-label", "Engine's name");
-    input.autocomplete = "off";
-    input.spellcheck = false;
-    input.enterKeyHint = "done";
-    let editing = false;
-    const finish = (keep: boolean) => {
-      if (!editing) return;
-      editing = false;
-      if (keep && input.value.trim() !== "" && input.value !== title.textContent) this.setEngineName(h.renameEngine(input.value));
-      input.hidden = true;
-      title.hidden = false;
-    };
-    title.addEventListener("click", (e) => {
-      e.stopPropagation();
-      editing = true;
-      input.value = title.textContent ?? "";
-      title.hidden = true;
-      input.hidden = false;
-      input.focus();
-      input.select();
-    });
-    input.addEventListener("keydown", (e) => {
-      e.stopPropagation();
-      if (e.key === "Enter") input.blur();
-      if (e.key === "Escape") {
-        finish(false);
-      }
-    });
-    input.addEventListener("blur", () => finish(true));
-    for (const type of ["pointerdown", "click"]) input.addEventListener(type, (e) => e.stopPropagation());
-    this.engineCard.append(title, input);
-  }
-
   /** The name the engine card's title shows. */
   setEngineName(name: string): void {
-    this.engineTitle.textContent = name || "Engine";
-    this.engineTitle.setAttribute("aria-label", `${name || "Engine"}: tap to rename`);
+    this.trains.setEngineName(name);
   }
 
   showEngineCard(lever: number, following: boolean, name = ""): void {
-    // (A rename still being typed on the card before is kept.)
-    if (!this.engineNameInput.hidden) this.engineNameInput.blur();
-    this.setEngineName(name);
-    this.hideCards();
-    this.stopEmptyAsk();
-    this.engineCard.hidden = false;
-    this.root.classList.add("card-open");
-    this.shownStatus = "";
-    this.shownAngle = NaN;
-    this.engineLever = Number.NaN;
-    // A new card starts the engine's own front first (a way turned round on another engine's card isn't carried over).
-    this.engineWay = 1;
-    this.updateEngineCard(lever, following);
-    // Its route filled in now, as it opens, not on the next frame: the card grew upward a frame or two later on a slow
-    // phone, Put away, Continue and Go moving up under the finger (Rail and road).
-    this.onEngineCardShown?.();
+    this.trains.showEngineCard(lever, following, name);
   }
+
+  updateEngineCard(lever: number, following: boolean): void {
+    this.trains.updateEngineCard(lever, following);
+  }
+
+  /** The engine's lever as the card shows it (to notice the train changing it by itself, turning back). */
+  get engineLeverShown(): number {
+    return this.trains.engineLeverShown;
+  }
+
+  /** Stopped: Go sends it this way (main picks the open way when one end is up against a buffer). */
+  setEngineWay(way: 1 | -1): void {
+    this.trains.setEngineWay(way);
+  }
+
+  /**
+   * What the engine's doing ("Waiting at a red signal"), and which way its own front points on screen (degrees,
+   * clockwise from screen right): the way arrow turns to match. Only what changed is redrawn.
+   */
+  setEngineView(status: string, frontAngle: number): void {
+    this.trains.setEngineView(status, frontAngle);
+  }
+
+  /**
+   * Something's in the open engine's way (`show`): Show takes the camera there. `what`: what Show shows ("train",
+   * "points"), for its title.
+   */
+  setBlocker(show: boolean, what: "train" | "points" = "train"): void {
+    this.trains.setBlocker(show, what);
+  }
+
+  /** The open engine stands at a red signal: Signal shows, beside Show (signals audit U3). */
+  setWaitSignal(show: boolean): void {
+    this.trains.setWaitSignal(show);
+  }
+
+  /** A breakdown crane could lift the train in the open engine's way off the line: Send the crane shows. */
+  setSendCrane(show: boolean): void {
+    this.trains.setSendCrane(show);
+  }
+
+  /**
+   * The open engine's line has a train too many (`engineView`'s `crowded`): its Remove is marked as the quick fix the
+   * status names ("…, or remove a train"). (Leaving the line wouldn't do: the train still stands on its one track.)
+   */
+  setCrowded(on: boolean): void {
+    this.trains.setCrowded(on);
+  }
+
+  setGoNow(on: boolean): void {
+    this.trains.setGoNow(on);
+  }
+
+  /** Waiting to turn back where the track ends (see `canContinue`): Continue shows. */
+  setContinue(on: boolean): void {
+    this.trains.setContinue(on);
+  }
+
+  /**
+   * The engine card's Overhaul: hidden (`label` ""), its words, and whether a tap would do it (`ready`; otherwise
+   * greyed, `why` its tooltip). Set only when it changes.
+   */
+  setRoyalShed(label: string, ready: boolean, why = ""): void {
+    this.trains.setRoyalShed(label, ready, why);
+  }
+
+  setOverhaul(label: string, ready: boolean, why = ""): void {
+    this.trains.setOverhaul(label, ready, why);
+  }
+
+  /** Waiting under the crane for a full load (`Economy.waitingToFill`): Leave now shows. */
+  setLeaveNow(on: boolean): void {
+    this.trains.setLeaveNow(on);
+  }
+
+  /**
+   * Why the open card's Swap ends, Decouple and Engine would be refused now ("" for none): greyed with that as the
+   * tooltip. Main sets it as the train starts and stops (set only on change). `swap` and `engine` are the engine card's.
+   */
+  setCardRefusals(swap: string, decouple: string, engine = ""): void {
+    this.trains.setCardRefusals(swap, decouple, engine);
+  }
+
+  get engineCardOpen(): boolean {
+    return this.trains.engineCardOpen;
+  }
+
+  /** The train summary on the engine card ("" hides it); set only when it changes (see main's `showSummary`). */
+  setEngineSummary(about: string, load: string): void {
+    this.trains.setEngineSummary(about, load);
+  }
+
+  /**
+   * Empty (the wagon card) and Delete cargo (the engine card): shown while there are goods to tip out, greyed with `why`
+   * ("Stop the train first") while they'd be refused, "" for not. Main sets it only when that changes.
+   */
+  setEmpty(car: { shown: boolean; why: string }, train: { shown: boolean; why: string }): void {
+    this.trains.setEmpty(car, train);
+  }
+
+  /** What the open wagon carries ("" hides it). */
+  setCarLoad(text: string): void {
+    this.trains.setCarLoad(text);
+  }
+
+  /**
+   * The open wagon's goods (null hides them): on or off for each it can carry, "Carries nothing (all switched off)"
+   * when none is on, and (`same`: its train has other wagons like it) a button to set them all the same. Drawn again
+   * only when it changes.
+   */
+  setCarGoods(view: { rows: { kind: CargoKind; on: boolean }[]; same: boolean } | null): void {
+    this.trains.setCarGoods(view);
+  }
+
+  get carCardOpen(): boolean {
+    return this.trains.carCardOpen;
+  }
+
+  showCarCard(): void {
+    this.trains.showCarCard();
+  }
+
+
   /**
    * Where each of a card's buttons was when the card last changed size, and when one last moved (more than a few px)
    * with it; whether the tap now coming down is on one that just moved. Read when a card's size changes, not per frame.
@@ -2265,111 +2011,16 @@ export class Hud {
   /** The engine card has just opened (see `showEngineCard`): what's drawn into it from outside goes in at once. */
   onEngineCardShown: (() => void) | null = null;
 
-  updateEngineCard(lever: number, following: boolean): void {
-    // Moving: Go keeps going that way. Stopped: the way it last went (or forward).
-    if (lever !== 0) this.engineWay = lever > 0 ? 1 : -1;
-    this.engineLever = lever;
-    this.followBtn.classList.toggle("active", following);
-    this.followBtn.title = following ? "Following this train (tap to stop)" : "Follow this train with the camera";
-    this.drawEngine();
-  }
 
-  /** The engine's lever as the card shows it (to notice the train changing it by itself, turning back). */
-  get engineLeverShown(): number {
-    return this.engineLever;
-  }
 
-  /** Stopped: Go sends it this way (main picks the open way when one end is up against a buffer). */
-  setEngineWay(way: 1 | -1): void {
-    if (this.engineLever !== 0 || way === this.engineWay) return;
-    this.engineWay = way;
-    this.drawEngine();
-  }
 
-  /**
-   * What the engine's doing ("Waiting at a red signal"), and which way its own front points on screen (degrees,
-   * clockwise from screen right): the way arrow turns to match. Only what changed is redrawn.
-   */
-  setEngineView(status: string, frontAngle: number): void {
-    if (status !== this.shownStatus) {
-      this.shownStatus = status;
-      this.engineStatus.textContent = status;
-    }
-    const a = frontAngle + (this.engineWay === 1 ? 0 : 180);
-    // Turned the short way from the angle shown (not round the long way when it passes ±180°): the angle set is
-    // unwrapped, so the arrow's turn eases straight there.
-    const target = nearestTurn(this.wayAngle, a);
-    if (Number.isNaN(this.shownAngle) || Math.abs(target - this.shownAngle) >= 4) {
-      this.shownAngle = this.wayAngle = target;
-      this.wayBtn.style.setProperty("--way", `${target.toFixed(0)}deg`);
-    }
-  }
 
-  /** The open engine's train is (or isn't) held at its stop for spacing: Go reads "Go now", and one tap sends it on. */
-  /**
-   * Something's in the open engine's way (`show`): Show takes the camera there. `what`: what Show shows ("train",
-   * "points"), for its title.
-   */
-  setBlocker(show: boolean, what: "train" | "points" = "train"): void {
-    if (this.showBlockerBtn.hidden === !show && this.showBlockerBtn.dataset.what === what) return;
-    this.showBlockerBtn.hidden = !show;
-    this.blockerRow.hidden = !show && this.showSignalBtn.hidden;
-    this.showBlockerBtn.dataset.what = what;
-    const title = what === "points" ? "Show the points it's waiting at" : "Show the train in the way";
-    this.showBlockerBtn.title = title;
-    this.showBlockerBtn.setAttribute("aria-label", title);
-  }
 
-  /** The open engine stands at a red signal: Signal shows, beside Show (signals audit U3). */
-  setWaitSignal(show: boolean): void {
-    if (this.showSignalBtn.hidden === !show) return;
-    this.showSignalBtn.hidden = !show;
-    this.blockerRow.hidden = !show && this.showBlockerBtn.hidden;
-  }
 
-  /** A breakdown crane could lift the train in the open engine's way off the line: Send the crane shows. */
-  setSendCrane(show: boolean): void {
-    if (this.sendCraneBtn.hidden === !show) return;
-    this.sendCraneBtn.hidden = !show;
-  }
 
-  /**
-   * The open engine's line has a train too many (`engineView`'s `crowded`): its Remove is marked as the quick fix the
-   * status names ("…, or remove a train"). (Leaving the line wouldn't do: the train still stands on its one track.)
-   */
-  setCrowded(on: boolean): void {
-    if (on === this.crowdShown) return;
-    this.crowdShown = on;
-    this.engineRemoveBtn.classList.toggle("suggested", on);
-  }
 
-  setGoNow(on: boolean): void {
-    if (on === this.goNow) return;
-    this.goNow = on;
-    this.drawEngine();
-  }
 
-  /** Waiting to turn back where the track ends (see `canContinue`): Continue shows. */
-  setContinue(on: boolean): void {
-    if (on === !this.continueBtn.hidden) return;
-    this.continueBtn.hidden = !on;
-  }
 
-  /**
-   * The engine card's Overhaul: hidden (`label` ""), its words, and whether a tap would do it (`ready`; otherwise
-   * greyed, `why` its tooltip). Set only when it changes.
-   */
-  setRoyalShed(label: string, ready: boolean, why = ""): void {
-    const b = this.toShedBtn;
-    const key = `${label}|${ready}|${why}`;
-    if (b.dataset.key === key) return;
-    b.dataset.key = key;
-    b.hidden = label === "";
-    b.textContent = label;
-    b.classList.toggle("refused", !ready);
-    b.setAttribute("aria-disabled", String(!ready));
-    b.title = why || "Park the Royal Train in its shed: off the track and its line till you bring it out";
-  }
 
   /** The Royal shed's row on its piece card: Bring out (`label`, `ready`), or hidden (`label` ""). */
   showShedRow(label: string, ready: boolean, onTap: () => void): void {
@@ -2380,45 +2031,9 @@ export class Hud {
     this.bringOutTap = ready ? onTap : null;
   }
 
-  setOverhaul(label: string, ready: boolean, why = ""): void {
-    const b = this.overhaulBtn;
-    const key = `${label}|${ready}|${why}`;
-    if (b.dataset.key === key) return;
-    b.dataset.key = key;
-    b.hidden = label === "";
-    b.textContent = label;
-    b.classList.toggle("refused", !ready);
-    b.setAttribute("aria-disabled", String(!ready));
-    b.title = why || "Overhaul this engine at the engine shed: it stands in the works for a while, then runs better";
-  }
 
-  /** Waiting under the crane for a full load (`Economy.waitingToFill`): Leave now shows. */
-  setLeaveNow(on: boolean): void {
-    if (on === !this.leaveNowBtn.hidden) return;
-    this.leaveNowBtn.hidden = !on;
-  }
 
-  /**
-   * Why the open card's Swap ends, Decouple and Engine would be refused now ("" for none): greyed with that as the
-   * tooltip. Main sets it as the train starts and stops (set only on change). `swap` and `engine` are the engine card's.
-   */
-  setCardRefusals(swap: string, decouple: string, engine = ""): void {
-    setRefused(this.swapBtn, swap, SWAP_TITLE);
-    setRefused(this.engineSwapBtn, engine, ENGINE_SWAP_TITLE);
-    setRefused(this.engineDecoupleBtn, decouple, ENGINE_DECOUPLE_TITLE);
-    setRefused(this.carDecoupleBtn, decouple, CAR_DECOUPLE_TITLE);
-  }
 
-  private drawEngine(): void {
-    const moving = this.engineLever !== 0;
-    const now = moving && this.goNow;
-    this.goBtn.classList.toggle("stop", moving && !now);
-    // Go goes the way the arrow beside it shows (no triangle of its own pointing elsewhere).
-    this.goBtn.innerHTML = now ? "Go now" : moving ? `<span class="go-icon">■</span>Stop` : "Go";
-    this.goBtn.title = now ? "Go now, without waiting to space out" : moving ? "Stop" : "Go";
-    // The arrow's angle depends on the way chosen: redrawn on the next view update.
-    this.shownAngle = NaN;
-  }
 
   /** Planning a train's route: the engine card slims to its route, and the tray is put away (see style.css). */
   setPlanning(on: boolean): void {
@@ -2440,96 +2055,14 @@ export class Hud {
     if (this.linesItem.hidden !== !on) this.linesItem.hidden = !on;
   }
 
-  get engineCardOpen(): boolean {
-    return !this.engineCard.hidden;
-  }
 
-  /** The train summary on the engine card ("" hides it); set only when it changes (see main's `showSummary`). */
-  setEngineSummary(about: string, load: string): void {
-    this.engineSummary.hidden = !about && !load;
-    if (this.summaryAbout.textContent !== about) this.summaryAbout.textContent = about;
-    if (this.summaryLoad.textContent !== load) this.summaryLoad.textContent = load;
-    this.summaryLoad.hidden = !load;
-    this.engineLoad.hidden = this.engineSummary.hidden && this.emptyTrainBtn.hidden;
-  }
 
-  /** Delete cargo asking ("Delete cargo? Tap again"), and the timer that stops it asking. */
-  private emptyAsk = 0;
-  /**
-   * Delete cargo (the engine card): the first tap asks, a second while it asks throws the goods away (`act`). As New game
-   * and the line's Forget ask: the goods are gone, and there's no undo for them.
-   */
-  private askEmpty(act: () => void): void {
-    const b = this.emptyTrainBtn;
-    if (!b.classList.contains("asking")) {
-      b.classList.add("asking");
-      b.textContent = "Delete cargo? Tap again";
-      window.clearTimeout(this.emptyAsk);
-      this.emptyAsk = window.setTimeout(() => this.stopEmptyAsk(), ASK_MS);
-      return;
-    }
-    this.stopEmptyAsk();
-    act();
-  }
 
-  private stopEmptyAsk(): void {
-    window.clearTimeout(this.emptyAsk);
-    const b = this.emptyTrainBtn;
-    if (!b.classList.contains("asking")) return;
-    b.classList.remove("asking");
-    b.textContent = EMPTY_TRAIN_LABEL;
-  }
 
-  /**
-   * Empty (the wagon card) and Delete cargo (the engine card): shown while there are goods to tip out, greyed with `why`
-   * ("Stop the train first") while they'd be refused, "" for not. Main sets it only when that changes.
-   */
-  setEmpty(car: { shown: boolean; why: string }, train: { shown: boolean; why: string }): void {
-    if (this.emptyCarBtn.hidden === car.shown) this.emptyCarBtn.hidden = !car.shown;
-    if (this.emptyTrainBtn.hidden === train.shown) this.emptyTrainBtn.hidden = !train.shown;
-    // (Asking stops when there's nothing left to throw away, or it would be refused now: the train set off.)
-    if (!train.shown || train.why) this.stopEmptyAsk();
-    this.engineLoad.hidden = this.engineSummary.hidden && this.emptyTrainBtn.hidden;
-    setRefused(this.emptyCarBtn, car.why, EMPTY_CAR_TITLE);
-    setRefused(this.emptyTrainBtn, train.why, EMPTY_TRAIN_TITLE);
-  }
 
-  /** What the open wagon carries ("" hides it). */
-  setCarLoad(text: string): void {
-    this.carLoad.hidden = !text;
-    if (this.carLoad.textContent !== text) this.carLoad.textContent = text;
-  }
 
-  /**
-   * The open wagon's goods (null hides them): on or off for each it can carry, "Carries nothing (all switched off)"
-   * when none is on, and (`same`: its train has other wagons like it) a button to set them all the same. Drawn again
-   * only when it changes.
-   */
-  setCarGoods(view: { rows: { kind: CargoKind; on: boolean }[]; same: boolean } | null): void {
-    const key = view ? JSON.stringify(view) : "";
-    if (key === this.carGoodsShown) return;
-    this.carGoodsShown = key;
-    this.carGoods.hidden = !view;
-    if (!view) {
-      this.carGoods.innerHTML = "";
-      return;
-    }
-    const rows = storeHtml({ wagon: true, others: null, addable: [], rows: view.rows.map((r) => ({ kind: r.kind, count: 0, cap: 0, mode: r.on ? "both" : "off", listed: true })) }, false);
-    const none = view.rows.every((r) => !r.on) ? `<div class="car-goods-none">${WAGON_NONE}</div>` : "";
-    const same = view.same ? `<button class="chip text car-goods-same" data-same>${WAGON_SAME}</button>` : "";
-    this.carGoods.innerHTML = rows + none + same;
-    this.onCardResize?.();
-  }
 
-  get carCardOpen(): boolean {
-    return !this.carCard.hidden;
-  }
 
-  showCarCard(): void {
-    this.hideCards();
-    this.carCard.hidden = false;
-    this.root.classList.add("card-open");
-  }
 
   /** The card for a selected track piece, or (with a title, and no Flip) a prop, or (no Rotate either) scenery. */
   showPieceCard(flippable: boolean, title = "Track piece", canFlip = true, canRotate = true, canGroup = false, detail = ""): void {
@@ -2900,100 +2433,24 @@ export class Hud {
 
   /** The open industry card's wiki page (`wiki-link.ts`), or null: none for it. */
   setDepotWiki(url: string | null): void {
-    this.depotWiki.hidden = !url;
-    if (url) this.depotWiki.href = url;
-    this.depotWiki.setAttribute("aria-label", "This industry on the Woodrail wiki");
+    this.depot.setWiki(url);
   }
 
   /** The open depot card's yard machines, a line each ("🏗 Coal chute: coal and ore 2× as fast"); none hides it. */
   setDepotMachines(lines: readonly string[]): void {
-    const key = lines.join("\u0001");
-    if (key === this.depotMachinesKey) return;
-    this.depotMachinesKey = key;
-    this.depotMachines.replaceChildren(
-      ...lines.map((l) => {
-        const e = el("div", "machine-line");
-        e.textContent = `🏗 ${l}`;
-        return e;
-      }),
-    );
-    this.depotMachines.hidden = lines.length === 0;
+    this.depot.setMachines(lines);
   }
 
   /** A place's card: its name, and (where the name doesn't say) what kind of place it is under it. */
   showDepotCard(title: string, kind = ""): void {
     this.hideCards();
-    this.depotTitle.textContent = title;
-    this.depotKind.textContent = kind;
-    this.depotKind.hidden = kind === "";
-    this.depotLineBtn.hidden = true;
-    this.depotExtra.hidden = true;
-    this.depotExtra.innerHTML = "";
-    this.depotYard.hidden = true;
-    this.depotYard.innerHTML = "";
-    this.setDepotChain(null);
-    this.setStore(null);
-    this.storeAdding = false;
-    // (Back to a depot's own: a town's ledger, once drawn here, marks it.)
-    this.depotExtra.className = "depot-extra";
-    this.depotRoutes.hidden = true;
-    this.depotRoutes.innerHTML = "";
-    this.depotPower.hidden = true;
-    this.depotPower.innerHTML = "";
-    this.setDepotMachines([]);
-    this.depotMachinesFor = null;
-    this.depotCard.hidden = false;
-    // (A card scrolled on a phone opens at its top again: its title and ✕ in view.)
-    this.depotCard.scrollTop = 0;
+    this.depot.show(title, kind);
     this.root.classList.add("card-open");
   }
 
-  /**
-   * Refresh the open depot card: one line per pile ("Logs ●●●○○…  5"), and the two switches. `waitFull` is null
-   * where it doesn't apply (a depot that gives nothing). `idle`: a school with nothing to research (its line in amber,
-   * and a button for the picker).
-   */
+  /** Refresh the open depot card (`DepotCard.update`, depot-card.ts). */
   updateDepotCard(piles: { label: string; count: number; cap: number; wagon?: string }[], auto: boolean, waitFull: boolean | null, note = "", idle = false, help = "", warn = ""): void {
-    // Each good with the wagon that carries it ("🪨 Stone 3/12 · 🚃 Hopper"), kept together on a line; then the note,
-    // and (a train standing here with the wrong wagons) what it needs, in amber. Redrawn only when the words change.
-    const key = [...piles.map((p) => `${p.label} ${p.count}/${p.cap}|${p.wagon ?? ""}`), note, warn].join("\u0001");
-    if (this.depotStockKey !== key) {
-      this.depotStockKey = key;
-      const parts: Node[] = [];
-      const sep = () => parts.push(document.createTextNode("   ·   "));
-      for (const p of piles) {
-        if (parts.length) sep();
-        const good = el("span", "depot-good");
-        good.textContent = `${p.label} ${p.count}/${p.cap}`;
-        if (p.wagon) {
-          const w = el("span", "depot-wagon");
-          w.textContent = p.wagon;
-          good.append(" ", w);
-        }
-        parts.push(good);
-      }
-      if (note) {
-        if (parts.length) sep();
-        parts.push(document.createTextNode(note));
-      }
-      if (warn) {
-        const n = el("span", "depot-needs");
-        n.textContent = warn;
-        parts.push(n);
-      }
-      this.depotStock.replaceChildren(...parts);
-    }
-    if (this.depotHelp.textContent !== help) this.depotHelp.textContent = help;
-    this.depotHelp.hidden = !help;
-    this.depotStock.classList.toggle("idle", idle);
-    this.depotPickBtn.hidden = !idle;
-    setToggle(this.depotAutoBtn, auto);
-    this.depotWaitBtn.hidden = waitFull === null;
-    setToggle(this.depotWaitBtn, !!waitFull);
-    this.depotWaitBtn.disabled = !auto;
-    const mode = depotModeText(auto, waitFull);
-    if (this.depotModeHint.textContent !== mode) this.depotModeHint.textContent = mode;
-    this.depotModeHint.hidden = !mode;
+    this.depot.update(piles, auto, waitFull, note, idle, help, warn);
   }
 
   /** The ☰ Tips item's words. */
@@ -3012,74 +2469,15 @@ export class Hud {
     this.chainItem.textContent = on ? "Chain hints: on" : "Chain hints: off";
   }
 
-  /** What the depot card's chain block last showed (redrawn only when it changes). */
-  private chainShown = "";
-
-  /**
-   * The depot card's chain block (Sandbox's chain hints), or none (null): how the industry is doing (`state`: its
-   * tone colours it), then a row per good in and out, each with a Show button for the place it names (−1: none).
-   */
+  /** The depot card's chain block (Sandbox's chain hints), or none (null): `DepotCard.setChain`. */
   setDepotChain(chain: { status: string; tone: "working" | "waiting" | "full" | null; rows: readonly { text: string; show: number }[] } | null): void {
-    const key = chain ? JSON.stringify(chain) : "";
-    if (key === this.chainShown) return;
-    this.chainShown = key;
-    this.depotChain.innerHTML = "";
-    this.depotChain.hidden = !chain || (!chain.status && chain.rows.length === 0);
-    if (!chain) return;
-    if (chain.status) {
-      const st = el("div", `chain-status${chain.tone ? ` ${chain.tone}` : ""}`);
-      st.textContent = chain.status;
-      st.setAttribute("aria-live", "polite");
-      this.depotChain.append(st);
-    }
-    for (const r of chain.rows) {
-      const row = el("div", "chain-row");
-      const text = el("span", "chain-text");
-      text.textContent = r.text;
-      row.append(text);
-      if (r.show >= 0) {
-        const show = button("Show", `Show on the map: ${r.text}`, () => this.handlers.showPlace?.(r.show), "chip text chain-show");
-        show.dataset.depot = String(r.show);
-        row.append(show);
-      }
-      this.depotChain.append(row);
-    }
+    this.depot.setChain(chain);
   }
 
-  /**
-   * A warehouse's goods on its card (null: hide them): a row per good it lists or holds, its count and a four-way choice
-   * (Takes and gives, Takes only, Gives only, Closed); "Any other goods"; and "+ Add a good" with the goods to list.
-   * Drawn again only when what it shows changes (cheap to call every frame the card is open).
-   */
+  /** A warehouse's goods on its card (null: hide them): `DepotCard.setStore`. */
   setStore(view: StoreView | null): void {
-    const key = view ? JSON.stringify(view) + this.storeAdding : "";
-    if (key === this.storeShown) return;
-    this.storeShown = key;
-    this.storeView = view;
-    this.depotStore.hidden = !view;
-    this.depotStore.innerHTML = view ? storeHtml(view, this.storeAdding) : "";
-    if (view) this.onCardResize?.();
+    this.depot.setStore(view);
   }
-
-  private storeClick(e: MouseEvent): void {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
-    if (!b || !this.storeView) return;
-    e.stopPropagation();
-    const kind = (b.dataset.kind || null) as CargoKind | null;
-    if (b.dataset.mode) {
-      if (b.getAttribute("aria-pressed") !== "true") this.handlers.storeMode(kind, b.dataset.mode as StoreMode);
-    } else if (b.dataset.add !== undefined) {
-      this.storeAdding = !this.storeAdding;
-      const v = this.storeView;
-      this.storeShown = "";
-      this.setStore(v);
-    } else if (b.dataset.list) {
-      this.storeAdding = false;
-      this.handlers.storeMode(b.dataset.list as CargoKind, "both");
-    } else if (b.dataset.unlist) this.handlers.storeUnlist(b.dataset.unlist as CargoKind);
-    else if (b.dataset.stock && !b.disabled) this.handlers.storeStock(b.dataset.stock as CargoKind, b.dataset.step === "-1" ? -1 : 1);
-  }
-
   /** Show the land card (its contents: `LandView`, src/ui/land-card.ts), or hide it (null). Built only on change. */
   setLandCard(view: LandView | null): void {
     this.landBtn.classList.toggle("active", view?.job === "add");
@@ -3119,8 +2517,71 @@ export class Hud {
     return !this.ruinCard.hidden;
   }
 
+  /** Room on the engine card for Game mode's own rows (where the train delivers), filled by main. */
+  get engineExtra(): HTMLElement {
+    return this.trains.engineExtra;
+  }
+
+  /** 🎨 Paint, on an engine's card (shown by the game once the paint shop is open: `paintBtn.hidden`). */
+  get paintBtn(): HTMLButtonElement {
+    return this.trains.paintBtn;
+  }
+
+  /** 👑 To the shed, on the Royal Train's engine card (game/royal.ts: `setRoyalShed`). */
+  get toShedBtn(): HTMLButtonElement {
+    return this.trains.toShedBtn;
+  }
+
+  /** 🔧 Overhaul, on an engine's card (`setOverhaul`). */
+  get overhaulBtn(): HTMLButtonElement {
+    return this.trains.overhaulBtn;
+  }
+
+  /** Engine (the engine card's): swap the engine for another kind, in place. */
+  get engineSwapBtn(): HTMLButtonElement {
+    return this.trains.engineSwapBtn;
+  }
+
+  /** History, on an engine's card: what the train picked up and dropped off (ui/history-sheet.ts). */
+  get engineHistoryBtn(): HTMLButtonElement {
+    return this.trains.engineHistoryBtn;
+  }
+
   get depotCardOpen(): boolean {
-    return !this.depotCard.hidden;
+    return this.depot.open;
+  }
+
+  /** Below a depot card's switches: filled by the game for some depots (Game mode's workshop), else hidden. */
+  get depotExtra(): HTMLElement {
+    return this.depot.extra;
+  }
+
+  /** A place's routes (audit F12): the lines that call there, and "New route from here" (filled by main). */
+  get depotRoutes(): HTMLElement {
+    return this.depot.routes;
+  }
+
+  /** Game mode's power on a depot card (src/game/power.ts). Filled by main. */
+  get depotPower(): HTMLElement {
+    return this.depot.power;
+  }
+
+  /** The depot card's choice of how it shares (the workshop's planks). */
+  get depotYard(): HTMLElement {
+    return this.depot.yard;
+  }
+
+  /** What the yard machines' lines were drawn from (the game's; `showDepotCard` clears it, to draw them again). */
+  get depotMachinesFor(): object | null {
+    return this.depot.machinesFor;
+  }
+  set depotMachinesFor(v: object | null) {
+    this.depot.machinesFor = v;
+  }
+
+  /** The depot card's Show the line (a metro stop's). */
+  get depotLineBtn(): HTMLButtonElement {
+    return this.depot.lineBtn;
   }
 
   /**
@@ -3128,7 +2589,7 @@ export class Hud {
    * boat's, a secret's). What the player is reading: a growth sheet waits for it (main.ts, `grew`).
    */
   get cardOpen(): boolean {
-    return !this.depotCard.hidden || !this.engineCard.hidden || !this.carCard.hidden || !this.pieceCard.hidden || !this.ruinCard.hidden || !this.landCard.hidden || this.ownCards.some((c) => !c.hidden);
+    return !this.depot.card.hidden || !this.trains.engineCard.hidden || !this.trains.carCard.hidden || !this.pieceCard.hidden || !this.ruinCard.hidden || !this.landCard.hidden || this.ownCards.some((c) => !c.hidden);
   }
 
   /** Called when a card changes size (as it opens, as its rows fill in): the view may make room for what it's for. */
@@ -3137,16 +2598,15 @@ export class Hud {
   onShowLine: (() => void) | null = null;
   /** A "Learn more" sheet opened (the stats' `explainer:` step). */
   onExplainerShown: ((id: ExplainerId) => void) | null = null;
-  readonly depotLineBtn: HTMLButtonElement;
 
   /** The depot card's Show the line button: shown on a metro stop's card. */
   setDepotLine(shown: boolean): void {
-    this.depotLineBtn.hidden = !shown;
+    this.depot.lineBtn.hidden = !shown;
   }
 
   /** Where the open card for one thing (an engine, a car, a piece, a depot) is on screen, or null. */
   openCardRect(): DOMRect | null {
-    for (const c of [this.engineCard, this.carCard, this.pieceCard, this.depotCard, this.ruinCard]) {
+    for (const c of [this.trains.engineCard, this.trains.carCard, this.pieceCard, this.depot.card, this.ruinCard]) {
       if (!c.hidden && !c.classList.contains("group") && c.offsetParent !== null) return c.getBoundingClientRect();
     }
     return null;
@@ -3174,14 +2634,14 @@ export class Hud {
 
   hideCards(): void {
     for (const c of this.ownCards) if (!c.hidden) c.hidden = true;
-    if (!this.depotCard.hidden) this.onDepotCardClosed?.();
+    if (!this.depot.card.hidden) this.onDepotCardClosed?.();
     // A toast waiting for room: once the cards are put away (and any card opening in their place is up), it comes on.
     if (this.toasts.waitsForCard) requestAnimationFrame(() => this.toasts.flush());
     this.root.classList.remove("card-open");
-    this.depotCard.hidden = true;
+    this.depot.card.hidden = true;
     this.ruinCard.hidden = true;
-    this.engineCard.hidden = true;
-    this.carCard.hidden = true;
+    this.trains.engineCard.hidden = true;
+    this.trains.carCard.hidden = true;
     this.pieceCard.hidden = true;
     this.pieceCard.classList.remove("group");
     this.root.classList.remove("picking");
@@ -3412,16 +2872,6 @@ export class Hud {
     const r = this.tray.getBoundingClientRect();
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   }
-}
-
-/**
- * The line under a depot card's toggles saying what they do now (playthrough: "Wait for a full load" went unexplained
- * as you got going). Only where the card has both toggles (an industry that gives goods).
- */
-export function depotModeText(auto: boolean, waitFull: boolean | null): string {
-  if (waitFull === null) return "";
-  if (!auto) return "Trains run straight through; move cargo by hand.";
-  return waitFull ? "Trains wait under the crane till every wagon is full." : "Trains take what's ready and go on.";
 }
 
 /**
