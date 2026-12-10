@@ -1346,7 +1346,9 @@ function bridgeOnSiding(P: Player, sw: number): number | null {
  */
 const BRIDGE_ORDER_WAIT = 3;
 /** Minutes the research waits on a good before the player double-heads the goods train for it (`doubleHeadFor`). */
-const DOUBLE_HEAD_WAIT = Number(ENV.BALANCE_DOUBLE_HEAD_WAIT ?? 3);
+const DOUBLE_HEAD_WAIT = Number(ENV.BALANCE_DOUBLE_HEAD_WAIT ?? 10);
+/** Minutes a research good is starved (`starved`) before the player pauses what crowds out its input (`feedFirst`). */
+const FEED_FIRST_WAIT = Number(ENV.BALANCE_FEED_FIRST_WAIT ?? 5);
 
 /** The most pieces a spur to an old industry's stub may take: a short one, as a player lays to a ruin by the line. */
 const SPUR_PIECES = Number(ENV.BALANCE_SPUR_PIECES ?? 24);
@@ -2028,8 +2030,11 @@ class Playthrough {
     const P = this.p;
     const s = P.progress;
     if (ENV.BALANCE_NODOUBLE || s.research.current === null || studying(s)) return false;
-    if ((P.tick - P.researchFed) / SIM_HZ / 60 < DOUBLE_HEAD_WAIT) return false;
-    const lacks = CARGO_KINDS.filter((k) => researchLacking(s, k) > 0);
+    // (Only for a good that's truly starved (`starved`), not one the train is still bringing round: seeds 3 and 35
+    // double-headed 3 minutes into the Goods engine with the mill holding flour, and the hopper's 3 planks and the
+    // longer lap left the research short of planks 15 and 40 minutes longer than main.)
+    if (!this.starvedOn || this.starvedLooks < DOUBLE_HEAD_WAIT) return false;
+    const lacks = [this.starvedOn.good];
     const feeds = (car: CarKind, k: CargoKind) => canCarry(car, k) || Object.values(RECIPES).some((r) => r.gives.includes(k) && Object.keys(r.cycle?.uses ?? {}).some((u) => canCarry(car, u as CargoKind)));
     const on = lacks.find((k) => cut.some((car) => feeds(car, k)));
     if (!on) return false;
@@ -2421,6 +2426,7 @@ class Playthrough {
     }
     this.build();
     this.unstick();
+    this.feedFirst();
     this.roomForMine();
     this.clearUnwanted();
     if (!this.why) {
@@ -3645,6 +3651,84 @@ class Playthrough {
   /** Looks (a minute apart) a wagon has carried goods no stop takes, by car id (`clearUnwanted`). */
   readonly unwantedFor = new Map<number, number>();
 
+  /**
+   * A good the research waits on that's starved on the line: the research lacks it, the industry that makes it has
+   * none of it and none of its input, and a stop that gives the input sits full (the Goods engine's flour: the mill
+   * empty, the farm at 12 grain). The good, its input and the stops; null if none.
+   */
+  starved(): { good: CargoKind; input: CargoKind } | null {
+    const P = this.p;
+    const w = P.w;
+    const s = P.progress;
+    const line = this.lineId >= 0 ? w.economy.lines.get(this.lineId) : undefined;
+    if (!line || s.research.current === null || studying(s)) return null;
+    const depots = [...new Set(line.stops.map((st) => w.economy.depot(st.depotId)))].filter((d) => !!d);
+    for (const k of CARGO_KINDS) {
+      if (researchLacking(s, k) <= 0) continue;
+      for (const m of depots) {
+        const cycle = RECIPES[m!.role].cycle;
+        if (!RECIPES[m!.role].gives.includes(k) || !cycle || m!.piles[CARGO[k].index] > 0) continue;
+        for (const u of Object.keys(cycle.uses) as CargoKind[]) {
+          if (m!.piles[CARGO[u].index] > 0) continue;
+          if (depots.some((g) => RECIPES[g!.role].gives.includes(u) && g!.piles[CARGO[u].index] >= capAt(g!))) return { good: k, input: u };
+        }
+      }
+    }
+    return null;
+  }
+  /** The good `starved` found last look, and for how many looks (minutes) in a row. */
+  starvedOn: { good: CargoKind; input: CargoKind } | null = null;
+  starvedLooks = 0;
+  /** Stops set to "Only drop" so the cars have room for a starved research good's input (`feedFirst`), by depot id. */
+  readonly paused = new Set<number>();
+  pausedFor: CargoKind | null = null;
+
+  /**
+   * Feed the research first: once a good it waits on has been starved (`starved`) for `FEED_FIRST_WAIT` minutes and
+   * the cars that would bring its input come by loaded with something else, the player sets the stops that give that
+   * something else to "Only drop" (the engine card's stops), so the cars reach the input with room: the quarry, while
+   * the Goods engine waits on flour and the hoppers pass the farm full of stone (seed 17: the quarry the stop before
+   * the farm on the way to the mill). Set back to as they were once the research has that good. Kept when the line is
+   * laid out again (`routeGoods`).
+   */
+  feedFirst(): void {
+    const P = this.p;
+    const w = P.w;
+    if (ENV.BALANCE_NOUNSTICK || ENV.BALANCE_NOFEEDFIRST) return;
+    const now = this.starved();
+    if (now && this.starvedOn && now.good === this.starvedOn.good && now.input === this.starvedOn.input) this.starvedLooks++;
+    else this.starvedLooks = now ? 1 : 0;
+    this.starvedOn = now;
+    if (this.pausedFor && researchLacking(P.progress, this.pausedFor) <= 0) {
+      const back = this.pausedFor;
+      this.paused.clear();
+      this.pausedFor = null;
+      this.routeGoods();
+      P.happened++;
+      P.note(`FEED FIRST: the research has its ${back}; the paused stops give again`);
+      return;
+    }
+    if (!now || this.pausedFor || this.starvedLooks < FEED_FIRST_WAIT) return;
+    const line = this.lineId >= 0 ? w.economy.lines.get(this.lineId) : undefined;
+    const found = w.sim.findCar(this.timber);
+    if (!line || !found) return;
+    const cars = found.train.cars.filter((c) => canCarry(c.kind, now.input));
+    const loads = new Set(cars.map((c) => w.economy.cargoOf(c.id).kind).filter((g): g is CargoKind => !!g && g !== now.input));
+    if (cars.length === 0 || loads.size === 0) return;
+    const givers = [...new Set(line.stops.map((st) => st.depotId))].filter((id) => {
+      const d = w.economy.depot(id);
+      return !!d && [...loads].some((g) => RECIPES[d.role].gives.includes(g)) && !RECIPES[d.role].gives.includes(now.input);
+    });
+    if (givers.length === 0) return;
+    for (const id of givers) this.paused.add(id);
+    this.pausedFor = now.good;
+    editLine(w.economy, this.timber, (stops) => {
+      for (const st of stops) if (this.paused.has(st.depotId)) st.action = "drop";
+    });
+    P.happened++;
+    P.note(`FEED FIRST: the research waits on ${now.good}, the cars come by full of ${[...loads].join(", ")}: ${givers.map((id) => w.economy.depot(id)!.role).join(", ")} set to Only drop`);
+  }
+
   /** Has the stop before the mine been set so the hoppers reach it with room (`roomForMine`)? */
   mineRoom = false;
 
@@ -3853,6 +3937,7 @@ class Playthrough {
     const back = order.slice(1, -1).reverse();
     const stops: RouteStopDef[] = [...order, ...back].map((depotId) => ({ depotId, action: "auto" as const }));
     for (const kind of this.nearestPickup) onlyNearestPickup(w, stops, kind);
+    for (const st of stops) if (this.paused.has(st.depotId)) st.action = "drop";
     // One line for every train (with routes-lines' auto-spacing to spread them out); its stops follow the track.
     // (Not the people train on a line of its own: `peopleLine`.)
     const live = [...this.trains.keys()].filter((e) => w.sim.findCar(e) && !(this.trains.get(e) === "people" && this.lineId >= 0 && (w.economy.lineIdOf.get(e) ?? this.lineId) !== this.lineId));
