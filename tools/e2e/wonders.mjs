@@ -78,8 +78,8 @@ const look = async (v, dist, phi) => {
     },
     [v, dist, phi],
   );
-  await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
-  await settle();
+  // (The view at rest, not the whole scene: the line's trains run in view, and a full settle ran out its 20 s.)
+  await e2e.viewStill(p);
 };
 /** A button by selector, once it's drawn and has stood still past the card tap guard: tapped by touch. */
 const tap = async (sel) => {
@@ -811,7 +811,8 @@ suite.add("user-map", async () => {
   p = await e2e.page({ query: "?map=user", hash: `#load=${encodeURIComponent(text)}` });
   // (A #load= link opens straight into its game, no title: as e2e:copy-map waits for it.)
   await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 240000 });
-  await settle();
+  // (Its eleven lines' trains run: the view at rest, not the whole scene.)
+  await e2e.viewStill(p);
   await p.keyboard.press("Escape");
   const before = await p.evaluate(async () => {
     const w = window.woodrail;
@@ -824,7 +825,6 @@ suite.add("user-map", async () => {
   await clearUi();
   check("10. ☰ Lines, + New line: the line sheet open", await newLine(), JSON.stringify(await linesState()));
   await look(await sitePoint(), 900, 0.6);
-  await settle();
   {
     const [x, y] = await screenOf(await sitePoint(0, -40));
     await p.touchscreen.tap(x, y);

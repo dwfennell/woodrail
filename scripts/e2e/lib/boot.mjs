@@ -146,6 +146,15 @@ export function boot(name, opts = {}) {
     },
     /** Wait for the scene to be still `ticks` ticks running (the game's `settled`), at most `ms`. */
     settle: (p, ticks = 3, ms = 20000) => p.evaluate(({ ticks, ms }) => Promise.race([window.woodrail.settled(ticks), new Promise((r) => setTimeout(r, ms))]), { ticks, ms }),
+    /**
+     * The view at rest: the camera's glide over, the land around made, models fetched, then two frames. Not the whole
+     * scene still (`settle`): where trains run in view that never comes, and `settle` runs out its time. For a tap aimed
+     * at a point of the map.
+     */
+    viewStill: async (p, ms = 60000) => {
+      await e2e.until(p, () => { const w = window.woodrail; return !w.director.busy && !w.aroundPreparing && !(w.propLibrary?.loading > 0); }, null, ms);
+      await e2e.frames(p);
+    },
     /** The title up (the game loaded). */
     titleShown: (p, ms = 240000) => p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: ms }),
     /** In play in `mode` ("game" or "sandbox"): the title gone, the loading bar done. */
