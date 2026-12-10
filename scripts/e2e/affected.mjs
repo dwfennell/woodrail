@@ -248,6 +248,8 @@ export const RULES = [
   ["src/sim/decks.ts", ["touch:turntable-taps", "tech-tree-5"]],
   // (Lift bridges, raised for boats: tech tree 5's lift bridge.)
   ["src/sim/bridges.ts", ["tech-tree-5"]],
+  // (Lifts: a train carried up or down, held at a closed end, and Lift and load.)
+  ["src/sim/lifts.ts", ["tech-tree-5"]],
   // (The look ahead the sim, its bridges and lifts share.)
   ["src/sim/look.ts", ["rack", "tech-tree-5"]],
   // (The engines' plates share their atlas with halts' boards.)
