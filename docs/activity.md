@@ -8,7 +8,7 @@ A private claude.ai dashboard of how Woodrail is doing: https://claude.ai/artifa
 - Bug reports and ideas, railway snapshots, open issues, and releases marked on the charts.
 
 It holds only totals: no device ids, no maps. Its numbers are files attached to it, refreshed by hand, ask Claude to
-"refresh the activity dashboard". The steps:
+"refresh the activity dashboard" or run `/refresh-activity` (`.claude/skills/refresh-activity/SKILL.md`). The steps:
 
 1. **itch.io** (it has no API for these): open https://itch.io/game/summary/5284263 signed in. The page's
    `R.GameEdit.Analytics({...})` script holds `views` and `plays` by day (the last 30 days); the totals and the
