@@ -1348,7 +1348,7 @@ const BRIDGE_ORDER_WAIT = 3;
 /** Minutes the research waits on a good before the player double-heads the goods train for it (`doubleHeadFor`). */
 const DOUBLE_HEAD_WAIT = Number(ENV.BALANCE_DOUBLE_HEAD_WAIT ?? 3);
 /** Minutes a research good is starved (`starved`) before the player pauses what crowds out its input (`feedFirst`). */
-const FEED_FIRST_WAIT = Number(ENV.BALANCE_FEED_FIRST_WAIT ?? 5);
+const FEED_FIRST_WAIT = Number(ENV.BALANCE_FEED_FIRST_WAIT ?? 2);
 
 /** The most pieces a spur to an old industry's stub may take: a short one, as a player lays to a ruin by the line. */
 const SPUR_PIECES = Number(ENV.BALANCE_SPUR_PIECES ?? 24);
@@ -2567,7 +2567,9 @@ class Playthrough {
       const waiting = s.orders.some((id) => needs.has(id));
       let why = waiting ? "waiting on the workshop's orders" : P.make(needs);
       if (why?.startsWith("needs") && this.bridgeShortFrom < 0) this.bridgeShortFrom = P.minute;
-      if (why?.startsWith("needs") && !waiting && !this.bridgeOrdered && P.minute - this.bridgeShortFrom >= BRIDGE_ORDER_WAIT) {
+      // (Not while the research waits on planks: the orders would take them first. BALANCE_BRIDGE_ANYTIME=1: as before.)
+      const researchFree = !!ENV.BALANCE_BRIDGE_ANYTIME || researchLacking(s, "planks") <= 0;
+      if (why?.startsWith("needs") && !waiting && !this.bridgeOrdered && researchFree && P.minute - this.bridgeShortFrom >= BRIDGE_ORDER_WAIT) {
         for (const [id, n] of lacking(w, s, needs)) for (let i = 0; i < n; i++) P.crafting.order(id);
         this.bridgeOrdered = true;
         P.happened++;
@@ -3760,7 +3762,7 @@ class Playthrough {
     P.happened++;
     const maker = w.economy.depot(now.maker)!.role;
     const giver = w.economy.depot(now.giver)!.role;
-    P.note(`FEED FIRST: the research waits on ${now.good}: a ${maker} stop after each ${giver} stop${givers.length ? `; the cars come by full of ${[...loads].join(", ")}: ${givers.map((id) => w.economy.depot(id)!.role).join(", ")} set to Only drop` : ""}`);
+    P.note(`FEED FIRST: the research waits on ${now.good}: a ${maker} stop and a school stop after each ${giver} stop${givers.length ? `; the cars come by full of ${[...loads].join(", ")}: ${givers.map((id) => w.economy.depot(id)!.role).join(", ")} set to Only drop` : ""}`);
   }
 
   /** Has the stop before the mine been set so the hoppers reach it with room (`roomForMine`)? */
@@ -3974,7 +3976,13 @@ class Playthrough {
     for (const st of stops) if (this.paused.has(st.depotId)) st.action = "drop";
     // (`feedFirst`: the maker's stop straight after each of the giver's, so the input is dropped where it's made.)
     const via = this.feedVia;
-    if (via) for (let i = stops.length - 1; i >= 0; i--) if (stops[i].depotId === via.giver && stops[(i + 1) % stops.length].depotId !== via.maker) stops.splice(i + 1, 0, { depotId: via.maker, action: "auto" });
+    // (Then the school's, where the research takes it.)
+    const school = via ? stops.find((st) => w.economy.depot(st.depotId)?.role === "school")?.depotId : undefined;
+    if (via)
+      for (let i = stops.length - 1; i >= 0; i--) {
+        if (stops[i].depotId !== via.giver || stops[(i + 1) % stops.length].depotId === via.maker) continue;
+        stops.splice(i + 1, 0, { depotId: via.maker, action: "auto" }, ...(school !== undefined ? [{ depotId: school, action: "auto" as const }] : []));
+      }
     // One line for every train (with routes-lines' auto-spacing to spread them out); its stops follow the track.
     // (Not the people train on a line of its own: `peopleLine`.)
     const live = [...this.trains.keys()].filter((e) => w.sim.findCar(e) && !(this.trains.get(e) === "people" && this.lineId >= 0 && (w.economy.lineIdOf.get(e) ?? this.lineId) !== this.lineId));
