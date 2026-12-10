@@ -115,8 +115,8 @@ trap too; on main's paths the stall just stays under 15 minutes.
 | sweep | main (9c81fde) | branch, bridge fix only (af90846, from the section above) | branch + double-heading |
 |---|---|---|---|
 | 0–40, dispatcher off | 0 misses | 4 misses (9, 15, 17, 21) | **1 miss: seed 17** (stall 51.9, Goods engine, flour) |
-| 0–40, dispatcher on | (running) | — | (running) |
-| 49, 53, 74, 75, 91, 106, 176 (dispatcher off) | 49 misses the stall band; 53–176 miss City by 90 (the 0–200 sweep) | 49 misses | 49, 53 ok; the rest running |
+| 0–40, dispatcher on | 0 misses (BANDS identical to off) | 4 misses (9, 15, 17, 21, from the section above) | **1 miss: seed 17** (BANDS identical to off on all 41) |
+| 49, 53, 74, 75, 91, 106, 176 (dispatcher off) | 49 misses the stall band; 53–176 miss City by 90 (the 0–200 sweep) | 49 misses | **all ok**: 49 stall 16.3 (exempt); 53, 74, 75, 91, 106, 176 City 73 |
 
 - Seeds 9, 15 and 21 pass. Their longest stall is now 16–17 minutes on Junctions or Goods engine, with planks short,
   which the band exempts as the plank famine. Seed 49 is the same (16.3).
@@ -132,9 +132,14 @@ trap too; on main's paths the stall just stays under 15 minutes.
      125 to 180.
 
   A player could set the quarry's stop to "Only drop" while the research waits on flour. The engine card's stop
-  actions are per stop, so stone would stop for that time. The play-through doesn't do that yet: the time box ran
-  out. It's a play-through choice, not a game issue, and the next thing to try for this seed. A small game change would
-  also cover it, without the player having to know the trick: a car that comes to a stop full could pick up first the
-  good the research is waiting on.
+  actions are per stop, so stone would stop for that time. The play-through doesn't do that yet: the time box ran out.
+  It's a play-through choice, not a game issue, and the next thing to try for this seed. A small game change would also
+  cover it, without the player having to know the trick: a hopper could prefer the good the research is waiting on
+  when it has a choice of loads.
 
-`npx vitest run src/play`: 22 files passed, 6 skipped (96 tests). `npm run typecheck`, `npm run lint`: clean.
+**Net:** on 0–40, main has no misses and this branch has one (seed 17), with the dispatcher off and on. The six City
+seeds and seed 49 are fixed. By the "zero new misses" bar it isn't ready to land until seed 17 is dealt with. 0–200
+not run.
+
+`npx vitest run src/play`: 22 files passed, 6 skipped (96 tests), run on the first version of this fix (before the
+hopper-only change). `npm run typecheck` and `npm run lint`: clean on the current code.
