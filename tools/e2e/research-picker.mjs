@@ -126,7 +126,87 @@ const select = async (name) => {
 };
 
 // 1. A new game: the line between the first two towns laid, and the school placed where Show me points.
-suite.add("all", async () => {
+/** The ticket last read (sections share it). */
+let t;
+/** Whether this run's `picker` group got to its end on the page it leaves open: `trees` goes on there. */
+let pickerDone = false;
+
+// The bar, with the pill: nothing overlaps, everything a finger's size.
+const bar = async () =>
+  p.evaluate(() => {
+    const r = (el) => {
+      const b = el.getBoundingClientRect();
+      return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), h: Math.round(b.height), w: Math.round(b.width) };
+    };
+    const coins = document.querySelector(".brand");
+    const pill = document.querySelector(".research-pill");
+    const buttons = [...document.querySelectorAll(".topbar .actions > .chip")].filter((x) => x.getBoundingClientRect().width > 0);
+    // (Every button at least 44 x 44 drawn, Pause among them: QA had it at 40 x 40.)
+    const small = buttons.filter((x) => x.getBoundingClientRect().width < 44 || x.getBoundingClientRect().height < 44).map((x) => x.title);
+    return { coins: r(coins), pill: r(pill), first: r(buttons[0]), last: r(buttons.at(-1)), width: innerWidth, small, clipped: pill.querySelector(".rp-name").scrollWidth > pill.querySelector(".rp-name").clientWidth };
+  });
+
+const fits = (m) => m.pill.l >= m.coins.r + 4 && m.pill.r <= m.first.l - 4 && m.pill.h >= 44 && m.last.r <= m.width && m.small.length === 0;
+
+const queuedButtons = (t) => (t?.buttons ?? []).map((x) => x.text).join("|");
+
+const queued = () => p.evaluate(() => { const r = window.woodrail.progress().research; return [r.current, r.next, ...r.later].filter((x) => x !== null); });
+
+const webTag = (name) => p.evaluate((name) => [...document.querySelectorAll(".board-body .bp-node")].find((n) => n.querySelector(".bp-name")?.textContent === name)?.querySelector(".bp-tag")?.textContent ?? null, name);
+
+const pillMore = () => p.evaluate(() => document.querySelector(".research-pill")?.getAttribute("data-more") ?? null);
+
+const deliver = (n) =>
+  p.evaluate((n) => {
+    const w = window.woodrail;
+    const school = w.economy.allDepots().find((d) => d.role === "school");
+    for (let i = 0; i < n; i++) w.economy.intoSink(school, "planks");
+  }, n);
+
+// cost line names every good the chips count (same amounts) and the coins the chips show short; the tag's tooltip
+// (a hover on desktop) says the same.
+const words = async (name) => {
+  await select(name);
+  return p.evaluate(() => {
+    const t = document.querySelector(".board-sheet .bp-ticket");
+    const r = t?.getBoundingClientRect();
+    const node = document.querySelector(".board-body .bp-node.selected");
+    return t && {
+      name: t.querySelector("b")?.textContent,
+      unlocks: t.querySelector(".bp-makes") ? `${t.querySelector(".bp-makes-head")?.textContent} ${[...t.querySelectorAll(".bp-make")].map((m) => m.querySelector(":scope > span:last-child")?.textContent.trim()).join(", ")}` : undefined,
+      cost: t.querySelector(".bp-full-cost")?.textContent.replace(/\s+/g, " ").trim(),
+      chips: [...t.querySelectorAll(".bp-chip:not(.study)")].map((c) => ({ text: c.textContent, title: c.title })),
+      title: node?.title,
+      fits: r.left >= 0 && r.right <= window.innerWidth && t.scrollWidth <= t.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth,
+    };
+  });
+};
+
+// QA 2026-11-03 #3: on a phone the ticket's facts are folded under one line, so the list keeps most of the board, the
+// picked tag in view above the ticket; a tap on the line unfolds them (the ticket scrolls in itself), another folds.
+const room = () => p.evaluate(() => {
+  const body = document.querySelector(".board-body").getBoundingClientRect();
+  const sel = document.querySelector(".board-body .bp-node.selected")?.getBoundingClientRect();
+  const more = document.querySelector(".board-sheet .bp-more");
+  return { list: Math.round(body.height), inView: !!sel && sel.top >= body.top - 1 && sel.bottom <= body.bottom + 1, folded: !!more && !more.open, facts: !!more?.querySelector(".bp-makes")?.checkVisibility(), summary: more?.querySelector("summary")?.textContent.trim() };
+});
+
+// Every chip's amount appears in the cost line, its good named: "\uE000 0/5" → "5 \uE000 planks"; "🪙 40" → "40 🪙 coins".
+const chipsInWords = (w) => !!w && w.chips.length > 0 && w.chips.every((c) => {
+  const m = c.text.match(/^(\S+) (?:\d+\/)?(\d+)$/);
+  return m && w.cost.includes(`${m[2]} ${m[1]} `) && c.title.length > 0;
+});
+
+// says so once (a tap opens the picker), the school's card says Idle with a button for the picker, and 30 s idle with
+// the dot pulsing draws no frames (it's CSS over the canvas).
+const boardOpen = () => p.evaluate(() => !!document.querySelector(".board-open"));
+
+const pillIdle = () => p.evaluate(() => {
+  const el = document.querySelector(".research-pill");
+  return { cls: el.className, text: `📘 ${el.querySelector(".rp-name").textContent} ${el.querySelector(".rp-count").textContent}`, dot: getComputedStyle(el, "::after").animationName, bg: getComputedStyle(el).backgroundColor };
+});
+
+suite.add("picker", async () => {
 p = await e2e.page();
 await enterGame();
 check("a new game, no school: no pill", (await pill()) === null, String(await pill()));
@@ -157,21 +237,6 @@ await enterGame();
 await e2e.pass(p);
 const goalNow = await p.evaluate(() => document.querySelector(".goals-now")?.textContent);
 check("the goal now is Research switches", goalNow === "Research switches", String(goalNow));
-// The bar, with the pill: nothing overlaps, everything a finger's size.
-const bar = async () =>
-  p.evaluate(() => {
-    const r = (el) => {
-      const b = el.getBoundingClientRect();
-      return { l: Math.round(b.left), r: Math.round(b.right), t: Math.round(b.top), h: Math.round(b.height), w: Math.round(b.width) };
-    };
-    const coins = document.querySelector(".brand");
-    const pill = document.querySelector(".research-pill");
-    const buttons = [...document.querySelectorAll(".topbar .actions > .chip")].filter((x) => x.getBoundingClientRect().width > 0);
-    // (Every button at least 44 x 44 drawn, Pause among them: QA had it at 40 x 40.)
-    const small = buttons.filter((x) => x.getBoundingClientRect().width < 44 || x.getBoundingClientRect().height < 44).map((x) => x.title);
-    return { coins: r(coins), pill: r(pill), first: r(buttons[0]), last: r(buttons.at(-1)), width: innerWidth, small, clipped: pill.querySelector(".rp-name").scrollWidth > pill.querySelector(".rp-name").clientWidth };
-  });
-const fits = (m) => m.pill.l >= m.coins.r + 4 && m.pill.r <= m.first.l - 4 && m.pill.h >= 44 && m.last.r <= m.width && m.small.length === 0;
 let m = await bar();
 check("the pill sits between the coins and the buttons, 44 px tall", fits(m), JSON.stringify(m));
 await shot("01-pill-pick-research");
@@ -210,7 +275,7 @@ await shot("01-pill-pick-research");
 // 3. Show me for Research switches: the picker, open on Switches, its Research ringed; nothing picked.
 await tap(".goals-show-icon");
 await e2e.pass(p);
-let t = await ticket();
+t = await ticket();
 check("Show me opens the picker on Switches, Research ringed for the goal", t?.name === "Switches" && t.buttons.length === 1 && t.buttons[0].text === "Research" && t.buttons[0].goal && t.buttons[0].h >= 44, JSON.stringify(t));
 check("…and nothing is picked", (await p.evaluate(() => window.woodrail.progress().research.current)) === null);
 await shot("02-show-me-opens-switches");
@@ -233,18 +298,14 @@ check("a ready card while one is under way: one button, Add to queue", t?.state 
 // The queue (#14), by taps: Bridges, then Farming, lined up behind Switches.
 await tap(".board-sheet button[data-act=pick]", "Add to queue");
 t = await ticket();
-const queuedButtons = (t) => (t?.buttons ?? []).map((x) => x.text).join("|");
 check("Add to queue: Bridges waits after Switches, with Remove and Research now, each 44 px", t?.state === "next" && /Next up, after Switches/.test(t.foot) && queuedButtons(t) === "✕ Remove|Research now" && t.buttons.every((x) => x.h >= 44), JSON.stringify(t));
 await shot("05-next-up");
 await select("Farming");
 await tap(".board-sheet button[data-act=pick]", "Add to queue");
 t = await ticket();
 check("a second tap on another: Farming 2nd in line, after Bridges", t?.state === "next" && /2nd in line, after Bridges/.test(t.foot) && queuedButtons(t) === "✕ Remove|Research now", JSON.stringify(t));
-const queued = () => p.evaluate(() => { const r = window.woodrail.progress().research; return [r.current, r.next, ...r.later].filter((x) => x !== null); });
 check("…the queue is Switches, then Bridges, then Farming", JSON.stringify(await queued()) === JSON.stringify(["switches", "bridges", "farming"]), JSON.stringify(await queued()));
-const webTag = (name) => p.evaluate((name) => [...document.querySelectorAll(".board-body .bp-node")].find((n) => n.querySelector(".bp-name")?.textContent === name)?.querySelector(".bp-tag")?.textContent ?? null, name);
 check("…the web's tags say Next up and In line: 2", (await webTag("Bridges and ramps")) === "Next up" && (await webTag("Farming")) === "In line: 2", `${await webTag("Bridges and ramps")} / ${await webTag("Farming")}`);
-const pillMore = () => p.evaluate(() => document.querySelector(".research-pill")?.getAttribute("data-more") ?? null);
 check("…the pill shows +2 waiting", (await pillMore()) === "+2", String(await pillMore()));
 await shot("05b-queue-two");
 // Tap again: out of the queue, and back in.
@@ -263,12 +324,6 @@ await tap(".board-sheet button[data-act=now]", "Research now");
 await board(false);
 
 // 5. Deliveries move the pill (planks into the school, as a train's crane brings them).
-const deliver = (n) =>
-  p.evaluate((n) => {
-    const w = window.woodrail;
-    const school = w.economy.allDepots().find((d) => d.role === "school");
-    for (let i = 0; i < n; i++) w.economy.intoSink(school, "planks");
-  }, n);
 const before = await pill();
 await shot("06-pill-before-delivery");
 await deliver(2);
@@ -335,24 +390,6 @@ check("ready: chips, study time, one 44 px button", states.ready?.state === "rea
 check("locked: what it waits for", states.locked?.state === "locked" && states.locked.buttons.length === 0, JSON.stringify(states.locked));
 check("no coming-soon cards on the board", soonOnBoard === 0, String(soonOnBoard));
 // 6b. A tap on a card says what it unlocks and everything it costs, in words (#11), fitting a 360 px phone: the
-// cost line names every good the chips count (same amounts) and the coins the chips show short; the tag's tooltip
-// (a hover on desktop) says the same.
-const words = async (name) => {
-  await select(name);
-  return p.evaluate(() => {
-    const t = document.querySelector(".board-sheet .bp-ticket");
-    const r = t?.getBoundingClientRect();
-    const node = document.querySelector(".board-body .bp-node.selected");
-    return t && {
-      name: t.querySelector("b")?.textContent,
-      unlocks: t.querySelector(".bp-makes") ? `${t.querySelector(".bp-makes-head")?.textContent} ${[...t.querySelectorAll(".bp-make")].map((m) => m.querySelector(":scope > span:last-child")?.textContent.trim()).join(", ")}` : undefined,
-      cost: t.querySelector(".bp-full-cost")?.textContent.replace(/\s+/g, " ").trim(),
-      chips: [...t.querySelectorAll(".bp-chip:not(.study)")].map((c) => ({ text: c.textContent, title: c.title })),
-      title: node?.title,
-      fits: r.left >= 0 && r.right <= window.innerWidth && t.scrollWidth <= t.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth,
-    };
-  });
-};
 await p.setViewportSize({ width: 360, height: 780 });
 await e2e.frames(p);
 const routesWords = await words("Signals and routes");
@@ -361,14 +398,6 @@ const learnedWords = await words("Switches");
 await shot("09b-card-words-360");
 await p.setViewportSize({ width: 390, height: 844 });
 await e2e.frames(p);
-// QA 2026-11-03 #3: on a phone the ticket's facts are folded under one line, so the list keeps most of the board, the
-// picked tag in view above the ticket; a tap on the line unfolds them (the ticket scrolls in itself), another folds.
-const room = () => p.evaluate(() => {
-  const body = document.querySelector(".board-body").getBoundingClientRect();
-  const sel = document.querySelector(".board-body .bp-node.selected")?.getBoundingClientRect();
-  const more = document.querySelector(".board-sheet .bp-more");
-  return { list: Math.round(body.height), inView: !!sel && sel.top >= body.top - 1 && sel.bottom <= body.bottom + 1, folded: !!more && !more.open, facts: !!more?.querySelector(".bp-makes")?.checkVisibility(), summary: more?.querySelector("summary")?.textContent.trim() };
-});
 await select("Signals and routes");
 const roomFolded = await room();
 await shot("09c-ticket-folded-390");
@@ -409,11 +438,6 @@ await shot("09e-web-sideways");
 check("on its side (844×390) the web opens on the picked tag, no card cut at its left edge", !!sideways && sideways.cut === 0 && sideways.selInView, JSON.stringify(sideways));
 await p.setViewportSize({ width: 390, height: 844 });
 await e2e.frames(p);
-// Every chip's amount appears in the cost line, its good named: "\uE000 0/5" → "5 \uE000 planks"; "🪙 40" → "40 🪙 coins".
-const chipsInWords = (w) => !!w && w.chips.length > 0 && w.chips.every((c) => {
-  const m = c.text.match(/^(\S+) (?:\d+\/)?(\d+)$/);
-  return m && w.cost.includes(`${m[2]} ${m[1]} `) && c.title.length > 0;
-});
 check("tap Signals and routes: it says what it unlocks, and its full cost (goods and coins) in words", /^Unlocks: Signal, .*Routes on the engine card/.test(routesWords?.unlocks ?? "") && /^Costs: \d+ \uE000 planks, 30 🪙 coins$/.test(routesWords?.cost ?? "") && chipsInWords(routesWords), JSON.stringify(routesWords));
 check("tap Bridges (under way): unlocks named, every good it needs in the cost line", /^Unlocks: \S/.test(bridgesWords?.unlocks ?? "") && /^Costs: 10 \uE000 planks/.test(bridgesWords?.cost ?? "") && chipsInWords(bridgesWords), JSON.stringify(bridgesWords));
 check("a learned card names what it unlocked, and no cost", /^Unlocks: Switch, Y switch/.test(learnedWords?.unlocks ?? "") && learnedWords.cost === undefined, JSON.stringify(learnedWords));
@@ -593,9 +617,6 @@ check("idle with the pill showing: no frames drawn in 30 s", idle.frames === 0, 
 await shot("12-idle-pill");
 
 // 9. A research learned with nothing in Next up: the school is idle. The pill turns amber with a pulsing dot, a toast
-// says so once (a tap opens the picker), the school's card says Idle with a button for the picker, and 30 s idle with
-// the dot pulsing draws no frames (it's CSS over the canvas).
-const boardOpen = () => p.evaluate(() => !!document.querySelector(".board-open"));
 await p.evaluate(() => {
   const w = window.woodrail;
   const r = w.progress().research;
@@ -608,10 +629,6 @@ await p.evaluate(() => {
     if (t.classList.contains("show") && window.__toasts.at(-1) !== t.textContent) window.__toasts.push(t.textContent);
     if (!t.classList.contains("show")) window.__toasts.push("");
   }).observe(t, { attributes: true, attributeFilter: ["class"] });
-});
-const pillIdle = () => p.evaluate(() => {
-  const el = document.querySelector(".research-pill");
-  return { cls: el.className, text: `📘 ${el.querySelector(".rp-name").textContent} ${el.querySelector(".rp-count").textContent}`, dot: getComputedStyle(el, "::after").animationName, bg: getComputedStyle(el).backgroundColor };
 });
 check("…before it's learned: not idle", !(await pillIdle()).cls.includes("idle"), JSON.stringify(await pillIdle()));
 await deliver(10);
@@ -683,6 +700,44 @@ await p.emulateMedia({ reducedMotion: "reduce" });
 const still = await p.evaluate(() => getComputedStyle(document.querySelector(".research-pill"), "::after").animationName);
 check("…with reduced motion the dot doesn't pulse", still === "none", still);
 await p.emulateMedia({ reducedMotion: "no-preference" });
+
+  pickerDone = true;
+});
+
+/**
+ * The trees' group run without the picker's before it on this page (alone: E2E_ONLY, a CI shard, a retry): a new game
+ * as section 1 makes it (the line between the first two towns laid by the play-through's player, the school placed),
+ * and where section 9 leaves it, as setup shortcuts: Switches and Bridges learned, nothing under way, 1 250 coins, the
+ * toasts noted.
+ */
+async function treesSetup() {
+  if (p) await e2e.close(p);
+  p = await e2e.page();
+  await enterGame();
+  const ready = await p.evaluate(async () => {
+    const { play } = await import("/src/play/player.ts");
+    const { rulesFor, schoolOn } = await import("/src/play/rules.ts");
+    const { connectorRef } = await import("/src/track/layout.ts");
+    const w = window.woodrail;
+    const st = (i) => w.world.stations.get(w.world.landscape.towns[i].id);
+    const r = play(w.world.layout, w.editor(), connectorRef(st(0), 1), connectorRef(st(1), 0), { blocked: rulesFor(w.world), maxPieces: 60, fiddle: 3 });
+    const school = schoolOn(w.world, w.editor(), new Set());
+    for (const id of ["switches", "bridges"]) w.learn(id);
+    w.progress().coins = 1250;
+    w.hud.setCoins(1250);
+    const h = w.hud;
+    const toast = h.toast.bind(h);
+    window.__toasts = [];
+    h.toast = (m, ...a) => (window.__toasts.push(m), toast(m, ...a));
+    w.invalidate();
+    return { joined: r.ok, school };
+  });
+  check("(setup) the line laid and the school placed, Switches and Bridges learned", ready.joined && typeof ready.school === "number", JSON.stringify(ready));
+  await e2e.pass(p);
+}
+
+suite.add("trees", async () => {
+  if (!pickerDone) await treesSetup();
 
 // 10. Chains (a research that needs one not learned yet): Mills needs Farming. Queued in one tap, Farming first; never
 // "Research now" while Farming isn't learned, "Research Farming now" instead; taking Farming out takes Mills too, with
