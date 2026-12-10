@@ -37,6 +37,11 @@ export class GamesController {
   /** Paused or not when Your games was opened in play (it pauses the game: nothing's drawn behind it). */
   private gamesPaused = false;
 
+  /** Your games is open. */
+  get open(): boolean {
+    return this.sheet.shown;
+  }
+
   constructor(private readonly host: GamesHost) {
     const { game, hud, title } = host;
     /** Your games: every Game-mode game kept on the device. */

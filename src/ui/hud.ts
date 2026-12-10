@@ -291,6 +291,8 @@ export class Hud {
   /** The time control (src/game/time-scale.ts): "1×", "2×", "3×"; hidden till Clockmaker is learned. */
   private readonly speedBtn: HTMLButtonElement;
   private readonly rerailBtn: HTMLButtonElement;
+  /** A newer build is out (`showUpdate`): Update, on the bar till it's tapped. */
+  private readonly updateBtn: HTMLButtonElement;
   private readonly soundBtn: HTMLButtonElement;
   private readonly engineCard = el("div", "card engine-card");
   /** The engine card's title: the engine's name, a tap to rename it (`engineNameInput` in its place meanwhile). */
@@ -580,6 +582,8 @@ export class Hud {
     this.speedBtn.hidden = true;
     this.rerailBtn = button("Re-rail", "Put derailed trains back on the track", h.rerailAll, "chip text attention");
     this.rerailBtn.hidden = true;
+    this.updateBtn = button("Update", "A newer version of Woodrail is ready: saves, then reloads", () => this.onUpdate?.(), "chip text update-chip");
+    this.updateBtn.hidden = true;
     this.soundBtn = button(uiIcon(opts.muted ? "mute" : "sound"), opts.muted ? "Sound on" : "Sound off", h.toggleSound);
     this.landBtn = button(uiIcon("land"), "Add land", h.toggleExpand);
     this.mapBtn = button(uiIcon("map"), "Map: what's where", h.toggleMap);
@@ -591,7 +595,7 @@ export class Hud {
     this.fullBtn = button(uiIcon("fullscreen"), "Fullscreen", toggleFullscreen, "chip fullscreen-btn");
     this.fullBtn.hidden = !fullscreenAvailable();
     for (const b of [this.landBtn, this.redoBtn, this.soundBtn, this.fullBtn]) b.classList.add("wide-only");
-    actions.append(this.rerailBtn, this.boardBtn, this.mapBtn, this.landBtn, this.undoBtn, this.redoBtn, this.speedBtn, this.pauseBtn, this.soundBtn, this.fullBtn);
+    actions.append(this.updateBtn, this.rerailBtn, this.boardBtn, this.mapBtn, this.landBtn, this.undoBtn, this.redoBtn, this.speedBtn, this.pauseBtn, this.soundBtn, this.fullBtn);
     this.menuBtn = button(uiIcon("menu"), "Menu", () => this.toggleMenu());
     actions.append(this.menuBtn);
     top.appendChild(actions);
@@ -1990,19 +1994,25 @@ export class Hud {
     this.researchPill.classList.toggle("active", open);
   }
 
+  /** What Update does (`showUpdate`), or undefined: no newer build yet. */
+  private onUpdate: (() => void) | undefined;
+
   /**
-   * A newer build is out: offered in the menu (its button gets a dot) and said once in a toast. Nothing new on the map
-   * or over the tray, so it never covers a control or a card, on a phone or not.
+   * A newer build is out: Update on the bar, there till it's tapped (on a phone under the goals bar at the right, as
+   * Re-rail; under Re-rail when both show), in the menu too, and said once in a toast. Before, it was only in the menu
+   * with a dot on its button, and the toast went in 6 s: easy to miss, and players stayed on old builds.
    */
   showUpdate(onTap: () => void): void {
-    if (this.menu.querySelector(".menu-update")) return;
-    const item = button("New version · Update", "A newer version of Woodrail is ready: saves, then reloads", () => {
+    if (this.onUpdate) return;
+    this.onUpdate = () => {
       this.menu.hidden = true;
       onTap();
-    }, "menu-item menu-update");
+    };
+    const item = button("New version · Update", "A newer version of Woodrail is ready: saves, then reloads", this.onUpdate, "menu-item menu-update");
     this.menu.prepend(item);
-    this.menuBtn.classList.add("icon-btn-alert");
-    this.toast("A new version is ready: Update is in the menu", false, 6000);
+    this.updateBtn.hidden = false;
+    this.watchChips();
+    this.toast("A new version of Woodrail is ready: tap Update", false, 6000);
   }
 
   /** The map view is open: its button lit, the goals and tray put away. */
@@ -2113,32 +2123,49 @@ export class Hud {
   setRerailVisible(visible: boolean): void {
     if (this.rerailBtn.hidden === !visible) return;
     this.rerailBtn.hidden = !visible;
-    // On a phone it hangs under the goals bar, whose height is its goal's (one line or two, in the display face): kept
-    // under its foot while it shows (QA: at a fixed 112 px it overlapped a one-line goal's foot by 3 px, a two-line
-    // goal's by 12). Watched only while it shows; nothing per frame.
-    this.rerailWatch?.disconnect();
-    this.rerailWatch = undefined;
-    if (!visible) return;
-    this.placeRerail();
-    const goals = this.root.querySelector<HTMLElement>(".goals");
-    if (goals) (this.rerailWatch = new ResizeObserver(() => this.placeRerail())).observe(goals);
+    this.watchChips();
   }
 
-  private rerailWatch: ResizeObserver | undefined;
+  private chipsWatch: ResizeObserver | undefined;
 
-  /** Re-rail on a phone (`.actions > .chip.attention`, absolute): its top clear of the goals bar's foot, if under it. */
-  private placeRerail(): void {
-    const b = this.rerailBtn;
-    b.style.top = "";
-    if (b.hidden || getComputedStyle(b).position !== "absolute") return;
+  /**
+   * On a phone Re-rail and Update hang under the goals bar, whose height is its goal's (one line or two, in the display
+   * face): kept under its foot while either shows (QA: at a fixed 112 px Re-rail overlapped a one-line goal's foot by
+   * 3 px, a two-line goal's by 12). Watched only while one shows; nothing per frame.
+   */
+  private watchChips(): void {
+    this.chipsWatch?.disconnect();
+    this.chipsWatch = undefined;
+    this.placeChips();
+    if (this.rerailBtn.hidden && this.updateBtn.hidden) return;
     const goals = this.root.querySelector<HTMLElement>(".goals");
-    if (!goals || goals.hidden) return;
-    const g = goals.getBoundingClientRect();
-    const c = b.getBoundingClientRect();
-    // (Clear of it already: the bar short of the chip's left, or put away.)
-    if (g.height === 0 || g.right <= c.left || g.bottom + 4 <= c.top) return;
-    const base = (b.offsetParent ?? document.body).getBoundingClientRect().top;
-    b.style.top = `${Math.ceil(g.bottom + 4 - base)}px`;
+    if (goals) (this.chipsWatch = new ResizeObserver(() => this.placeChips())).observe(goals);
+  }
+
+  /**
+   * Re-rail and Update on a phone (absolute, `.actions > .chip.attention` and `.update-chip`): their tops clear of the
+   * goals bar's foot, if under it; Update under Re-rail when both show.
+   */
+  private placeChips(): void {
+    let below = -Infinity;
+    for (const b of [this.rerailBtn, this.updateBtn]) {
+      b.style.top = "";
+      if (b.hidden || getComputedStyle(b).position !== "absolute") continue;
+      const base = (b.offsetParent ?? document.body).getBoundingClientRect().top;
+      let c = b.getBoundingClientRect();
+      if (c.top < below) {
+        b.style.top = `${Math.ceil(below - base)}px`;
+        c = b.getBoundingClientRect();
+      }
+      const goals = this.root.querySelector<HTMLElement>(".goals");
+      const g = goals && !goals.hidden ? goals.getBoundingClientRect() : null;
+      // (Clear of it already: the bar short of the chip's left, or put away.)
+      if (g && g.height > 0 && g.right > c.left && g.bottom + 4 > c.top) {
+        b.style.top = `${Math.ceil(g.bottom + 4 - base)}px`;
+        c = b.getBoundingClientRect();
+      }
+      below = c.bottom + 6;
+    }
   }
 
   /** A short buzz on phones that support it. */
