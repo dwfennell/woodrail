@@ -246,6 +246,10 @@ export const RULES = [
   // suites); the decks, turntables' and transfer tables' turns and a lift's ride (the turntable taps, Lift and load).
   ["src/sim/clock.ts", ["rack", "tech-tree-5"]],
   ["src/sim/decks.ts", ["touch:turntable-taps", "tech-tree-5"]],
+  // (Lift bridges, raised for boats: tech tree 5's lift bridge.)
+  ["src/sim/bridges.ts", ["tech-tree-5"]],
+  // (The look ahead the sim, its bridges and lifts share.)
+  ["src/sim/look.ts", ["rack", "tech-tree-5"]],
   // (The engines' plates share their atlas with halts' boards.)
   [["src/render/name-plates.ts", "src/render/train-view.ts"], ["engine-names"]],
   // Town places, treats and the paint shop (spec 2026-11-04-civic-leisure-design.md).
