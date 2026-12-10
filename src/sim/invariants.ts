@@ -44,6 +44,7 @@ import type { Router } from "../routing/router";
 import { next, waysFrom } from "../routing/graph";
 import { planChoice, planWay, ROUTE_COSTS } from "../routing/plan";
 import { outOfShort, stubRule } from "../routing/stubs";
+import { mouthWay } from "../routing/dead-ends";
 import { trainLength } from "./train-cars";
 import { ReservationShadow } from "../routing/shadow";
 
@@ -896,7 +897,10 @@ export class Invariants {
       // a track edit made another shorter.)
       const keep = this.world.owner !== undefined ? this.world.router.ways.get(this.world.owner(engine), b.pieceId, entry, aim) : undefined;
       const kept = keep?.way?.option === taken.option && planWay(layout, b.pieceId, entry, ways, aim, undefined, keep, undefined, undefined, stubs) === taken.option;
-      wrong = !(costs[taken.option] <= costs[best]) && !kept;
+      // (Or, coming out of a dead end, the road no train faces it on, as the router takes it (routing spec §5 rule 8,
+      // `mouthWay`; rowan-1 seed 2 on the routing redesign's step 5, a train facing it on the planned road).)
+      const out = !lap && !kept ? mouthWay(layout, this.world.sim, t, b.pieceId, entry, ways, best, (x) => planWay(layout, b.pieceId, entry, [{ option: 0, path: x.path, exit: x.exit }], aim, undefined, undefined, undefined, undefined, stubs) !== -1) : best;
+      wrong = !(costs[taken.option] <= costs[best]) && !kept && out !== taken.option;
     }
     if (wrong) this.break("wrongRoad", `${this.name(key, engine)} took road ${taken.option} at points ${b.pieceId} (${followed.length === 1 ? "not the way granted" : `not its way to ${target}`})`, engine, b.pieceId);
   }

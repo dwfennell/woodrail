@@ -15,7 +15,7 @@
  */
 import { connectorRef, getPieceDef, junction, leverPoints, masksFoul, overlaps, pairLeverState, pathLength, pointsStateFor, pointsWayFrom, type Layout } from "../track";
 import { ACCELERATION, CAR_SPECS, CoverIndex, engineOf, flipCursor, stopDistance, trainKey, trainOn, UnderCache, type Cursor, type Sim, type Train } from "../sim";
-import { BookingTable } from "./bookings";
+import { bookingsOf, type BookingTable, type TrackBookings } from "./bookings";
 import { STAND_SHORT } from "../economy/sections";
 import { next, walkOn, waysFrom, type PinnedTest } from "./graph";
 import { planWay, WayMemory, type Lap } from "./plan";
@@ -242,13 +242,10 @@ export class Router {
    * another train's car on a road that fouls the one asked for are refused: the train waits short of them instead of
    * running onto them (where the sim's crossing guard used to stop it, on them).
    */
-  readonly bookings: BookingTable;
+  readonly bookings: TrackBookings;
   private readonly underCache = new UnderCache();
   /** `behind` and `keep`'s copy of a train's cover (a release may ask for others' while they read it). */
   private readonly ownUnder = new Map<number, number>();
-  private underAt = -1;
-  /** Per train (id): the stamp its holds in `bookings` were worked out for (`coverStamp`). */
-  private readonly underStamps = new Map<number, number>();
   /** Asks refused because another train's car was over the points or crossing on a road that fouls (`fouledUnder`). */
   refusedUnder = 0;
 
@@ -256,50 +253,16 @@ export class Router {
   private engineOfWalk = -1;
 
   constructor(private readonly host: RouterHost) {
-    this.bookings = new BookingTable(host.layout);
+    this.bookings = bookingsOf(host.layout, host.sim);
     // (Points thrown for a train that then turns round weren't taken: they go back, as when a turn gave a new id.)
     host.sim.onTurnedRound?.((id) => {
       for (const t of this.thrownAt.values()) if (t.train === id) t.train = -1;
     });
   }
 
-  /**
-   * The table as of this sim tick: the track under every train (none with no other train about). Per train, its holds
-   * are worked out again only when what its cover depends on has changed (`coverStamp`): its axles' pieces and paths,
-   * a nose or tail near enough a joint for its overhang to reach over, the track and the switches.
-   */
+  /** The shared table as of now, the trains moved this tick (`TrackBookings.now`, fresh). */
   private underNow(): BookingTable {
-    const { sim, layout } = this.host;
-    if (this.underAt === sim.ticks) return this.bookings;
-    this.underAt = sim.ticks;
-    const stamps = this.underStamps;
-    if (sim.trainCount < 2) {
-      if (stamps.size > 0) {
-        this.bookings.clear();
-        stamps.clear();
-      }
-      return this.bookings;
-    }
-    for (const t of sim.trains()) {
-      const id = t.id;
-      const stamp = t.derailed ? 0 : coverStamp(layout, t);
-      if (stamps.get(id) === stamp) continue;
-      this.bookings.releaseAll(id, "under");
-      if (stamp === 0) {
-        stamps.delete(id);
-        continue;
-      }
-      stamps.set(id, stamp);
-      for (const [p, m] of this.underCache.of(layout, t)) this.bookings.hold(p, id, m, "under");
-    }
-    if (stamps.size > sim.trainCount)
-      for (const id of [...stamps.keys()])
-        if (!sim.getTrain(id)) {
-          this.bookings.releaseAll(id, "under");
-          stamps.delete(id);
-        }
-    if (sim.ticks % 600 === 0) this.underCache.prune((id) => !!sim.getTrain(id));
-    return this.bookings;
+    return this.bookings.now(true);
   }
 
   /**
@@ -316,7 +279,8 @@ export class Router {
     const path = w.ways > 1 ? waysFrom(layout, w.pieceId, w.entry)[w.state]?.path : w.path;
     if (path === undefined) return -1;
     for (const h of this.underNow().holdsOn(w.pieceId)) {
-      if (h.key === trainId) continue;
+      // (Under a car only: sections' bookings ahead (step 5) are theirs to keep, the router's locks its own.)
+      if (h.key === trainId || h.kind !== "under") continue;
       const others = h.mask & ~(1 << path);
       if (others === 0 || !masksFoul(def, others, 1 << path)) continue;
       const t = sim.getTrain(h.key);
@@ -1447,29 +1411,6 @@ export class Router {
 
 
 const NO_HOLDERS: ReadonlySet<number> = new Set();
-
-/** More than any car's overhang past its end axle (mm): a nose or tail within it of a joint may reach over it. */
-const OVERHANG = 24;
-
-/** The length of the path a cursor is on. */
-function pathEnd(layout: Layout, c: Cursor): number {
-  const p = layout.getPiece(c.pieceId);
-  return p ? pathLength(getPieceDef(p.type, p.flipped).paths[c.pathIndex].geom) : 0;
-}
-
-/**
- * What a train's cover (`UnderCache`) depends on, as a number (never 0): its axles' pieces and paths, whether its nose
- * or tail is within an overhang of a joint, the track's revision and the switches.
- */
-function coverStamp(layout: Layout, t: Train): number {
-  let stamp = (Math.imul(layout.revision, 31) ^ layout.switchesVersion ^ (t.cars.length << 20)) | 0;
-  for (const x of t.bogies) stamp = (Math.imul(stamp, 0x01000193) ^ (x.pieceId * 16 + x.pathIndex)) | 0;
-  const f = t.bogies[0];
-  const r = t.bogies[t.bogies.length - 1];
-  const near = (pathEnd(layout, f) - f.s < OVERHANG ? 1 : 0) | (r.s < OVERHANG ? 2 : 0);
-  stamp = (Math.imul(stamp, 0x01000193) ^ near) | 0;
-  return stamp === 0 ? 1 : stamp;
-}
 
 /** The cursor `speedCap` works with (no allocation per call). */
 const capAt: Cursor = { pieceId: -1, pathIndex: 0, reversed: false, s: 0 };
