@@ -7,7 +7,8 @@
 // phone on its side (844×390) the same screen with everything in reach; Mountainous and Start: a map with more hills than
 // before, kept after a reload; Sandbox's New map asks too ("Make the map"). Then the starting area of the first game
 // (the starter map, one seed) at each step, a picture each: Hilly (the land as it was), Gentle, Flat and Mountainous,
-// each with the hills its step says, fewest to most (about 5 min).
+// each with the hills its step says, fewest to most. Last, every chip's name fits it (none spilling out, each row in a
+// line) on its side at 844×390, 740×360, 667×375 and 932×430, upright at 390×844 and 360×740, and at 1280×800 (about 5 min).
 //
 // Usage: npm run e2e:new-game [-- <out dir>]   (default out: e2e-out/new-game)
 // Starts its own dev server (on 5398, or the next free port). Chromium: $CHROMIUM_PATH, else /opt/pw-browsers/chromium
@@ -88,7 +89,14 @@ const sheet = (p) =>
       const r = e.getBoundingClientRect();
       return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), w: Math.round(r.width), h: Math.round(r.height) };
     };
-    const chipsOf = (row) => [...s.querySelectorAll(`.row-${row} .new-game-step`)].map((c) => ({ value: c.dataset[row], hills: c.dataset.hills, label: c.textContent.trim(), on: c.getAttribute("aria-checked") === "true", ...box(c) }));
+    // (`spill`: how far a chip's picture or name runs past its sides, in px: 0 when it fits. "Mountainous" once ran 8 px
+    // out of its chip at 740×360 and 17 px at 667×375.)
+    const spillOf = (c) => {
+      const r = c.getBoundingClientRect();
+      const parts = [...c.children].map((e) => e.getBoundingClientRect());
+      return Math.max(0, ...parts.map((q) => Math.round(Math.max(r.left - q.left, q.right - r.right))), c.scrollWidth - c.clientWidth);
+    };
+    const chipsOf = (row) => [...s.querySelectorAll(`.row-${row} .new-game-step`)].map((c) => ({ value: c.dataset[row], hills: c.dataset.hills, label: c.textContent.trim(), on: c.getAttribute("aria-checked") === "true", spill: spillOf(c), ...box(c) }));
     const chips = chipsOf("hills");
     const water = chipsOf("water");
     const coast = chipsOf("coast");
@@ -160,6 +168,7 @@ const land = (p) =>
   const small = [...s.all, s.start, s.back, s.seed, s.dice].filter((c) => c.h < 44 || c.w < 44);
   check("…every chip and button 44 px or more each way", small.length === 0, JSON.stringify(small));
   check("…a page of its own: the whole window, Back at the top left, Start at the foot", s.card.l === 0 && s.card.t === 0 && s.card.w === 390 && s.card.h === 844 && s.back.l < 40 && s.back.t < 70 && s.start.b > 844 - 90 && s.start.b <= 844, JSON.stringify({ card: s.card, back: s.back, start: s.start }));
+  check("…every chip's picture and name inside it", s.all.every((c) => c.spill === 0), JSON.stringify(s.all.filter((c) => c.spill).map((c) => [c.label, c.spill])));
   check("…all on the screen, no sideways scroll", s.scrollW <= 390 && s.all.every((c) => c.l >= 0 && c.r <= 390 && c.b <= s.start.t), JSON.stringify({ scrollW: s.scrollW, scroll: s.bodyScroll }));
   check("…Start says Start", s.start.text === "Start", s.start.text);
   await p.waitForTimeout(600);
@@ -361,6 +370,19 @@ const wet = (p) =>
   check("on its side from the title (844×390): every row and Start on it without a scroll", s.open && side.length === 0 && s.bodyScroll <= 1, JSON.stringify({ side, scroll: s.bodyScroll }));
   await p.waitForTimeout(600);
   await picture(p, `${OUT}/new-game-1c-sideways.png`);
+  // Every chip's name fits it, on phones on their side and upright and on a desktop: each row's steps in a line on
+  // its side (upright, the four hills two by two), none spilling out of its chip, none under 44 px.
+  for (const [w, h] of [[844, 390], [740, 360], [667, 375], [932, 430], [390, 844], [360, 740], [1280, 800]]) {
+    await p.setViewportSize({ width: w, height: h });
+    await p.waitForTimeout(400);
+    await p.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
+    s = await sheet(p);
+    const lines = (cs) => new Set(cs.map((c) => c.t)).size;
+    const spilt = s.all.filter((c) => c.spill > 0 || c.w < 44 || c.h < 44 || c.l < 0 || c.r > w);
+    const want = w <= 440 ? [2, 1, 1] : [1, 1, 1];
+    const got = [lines(s.chips), lines(s.water), lines(s.coast)];
+    check(`at ${w}×${h}: every chip's name fits it (Mountainous too), each row's steps ${want.join("/")} line(s)`, spilt.length === 0 && got.join() === want.join() && s.scrollW <= w, JSON.stringify({ spilt: spilt.map((c) => [c.label, c.spill, c.w]), got, scrollW: s.scrollW }));
+  }
   await ctx.close();
 }
 
