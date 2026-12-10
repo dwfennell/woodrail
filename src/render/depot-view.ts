@@ -818,6 +818,14 @@ interface UnitMeshes {
   /** Units placed so far (`src`). */
   n: number;
   /**
+   * Of those, the yards' piles: the first `piles` (placed first, by `placeAll`). What follows, the loads on wagons and
+   * barges, is placed again alone when only trains moved (`placeLoads`), the piles kept.
+   */
+  piles: number;
+  /** The piles drawn at the last cull (the first `pilesDrawn` instances), and the nearest of them in view (mm). */
+  pilesDrawn: number;
+  pilesNearest: number;
+  /**
    * Every unit placed (`n` matrices), in view or not. What's drawn is in its parts' instance matrices (one buffer, shared
    * by its parts): all of these, or once `cullUnits` is called, those whose bounds meet the view or the sun's shadow
    * camera (on a late map, ~2000 units in 61 yards were 315k triangles in every frame, a few yards in view).
@@ -869,7 +877,7 @@ function unitMeshes(parts: InstancedMesh[], carried: Group): UnitMeshes {
     radius = Math.max(radius, b.center.length() + b.radius);
   }
   for (const p of parts.slice(1)) p.instanceMatrix = parts[0].instanceMatrix;
-  return { parts, owners: [], carried, n: 0, src: new Float32Array((parts[0]?.instanceMatrix.count ?? 0) * 16), drawn: null, radius, sent: -1, near: parts.map((p) => p.geometry), far: parts.map(() => undefined), isFar: false };
+  return { parts, owners: [], carried, n: 0, piles: 0, pilesDrawn: 0, pilesNearest: Infinity, src: new Float32Array((parts[0]?.instanceMatrix.count ?? 0) * 16), drawn: null, radius, sent: -1, near: parts.map((p) => p.geometry), far: parts.map(() => undefined), isFar: false };
 }
 const _viewFrustum = new Frustum();
 const _shadowFrustum = new Frustum();
@@ -2299,8 +2307,9 @@ export class DepotView {
     // (A crane caught mid-work by a pause holds still: placed once at this game time, it isn't placed again till the
     // game runs on. A late map's 61 depots were placed every tick while paused: 1.4 s in 10 s at 4× CPU.)
     const held = paused && simSeconds === this.placedAtSim;
+    // (Only trains moved: just the loads they carry, and the cranes, which may be working at one, are placed again,
+    // and not until a frame is drawn (`cullUnits`): trains moving out of sight draw nothing, and place nothing.)
     const placeAll =
-      trainsMoved ||
       drag !== null ||
       ((anyMoving || !this.atRest) && !held) ||
       this.shape !== this.shapeSeen ||
@@ -2313,6 +2322,16 @@ export class DepotView {
     if (placeAll) {
       this.placeAll(economy, carIds, carCount, carObject, drag);
       this.placedAtSim = simSeconds;
+    } else if (trainsMoved) {
+      const l = this.loads;
+      l.economy = economy;
+      l.carIds = carIds;
+      l.carCount = carCount;
+      l.carObject = carObject;
+      this.loadsStale = true;
+      this.placedAtSim = simSeconds;
+      // (Nothing culls for a view, so nothing would place them at a frame drawn: placed now, as everything is.)
+      if (!this.cullsUnits) this.placeLoads();
     }
     const changed = this.placedChanged;
     this.placedChanged = false;
@@ -2423,16 +2442,9 @@ export class DepotView {
 
   /** Place every pile's and wagon load's units, and every crane (`site.moving` set for this update). */
   private placeAll(economy: Economy, carIds: ArrayLike<number>, carCount: number, carObject: (id: number) => Object3D | undefined, drag: CargoSlot | null): void {
-    for (const k of HEAP_KINDS) this.heaps[k].n = 0;
-    for (const kind of CARGO_KINDS) {
-      const u = this.units[kind];
-      u.n = 0;
-      u.carried.visible = false;
-    }
-    let anyMoving = false;
+    for (const kind of CARGO_KINDS) this.units[kind].n = 0;
     // Piles.
     for (const site of this.sites) {
-      if (site.moving) anyMoving = true;
       for (const kind of CARGO_KINDS) {
         if (!site.layout.piles[kind]) continue;
         const count = this.pileCount(site, kind, drag);
@@ -2450,6 +2462,47 @@ export class DepotView {
         if (site.crane.trolley.visible) this.placedChanged = true;
       }
     }
+    for (const kind of CARGO_KINDS) this.units[kind].piles = this.units[kind].n;
+    this.pilesPlaced = true;
+    this.loadsStale = false;
+    this.placeLoadsAndCranes(economy, carIds, carCount, carObject, drag);
+    const wagons = this.wagonsKey(economy, carIds, carCount, drag);
+    if (wagons !== this.wagonsSeen) {
+      this.wagonsSeen = wagons;
+      this.placedChanged = true;
+    }
+    this.shapeSeen = this.shape;
+    this.revisionSeen = this.layout?.revision ?? 0;
+    this.capacitySeen = economy.wagonCapacity;
+  }
+
+  /** What `placeLoads` places when only trains moved (as `update` was given them). */
+  private readonly loads: { economy: Economy | null; carIds: ArrayLike<number>; carCount: number; carObject: (id: number) => Object3D | undefined } = {
+    economy: null,
+    carIds: [],
+    carCount: 0,
+    carObject: () => undefined,
+  };
+  /** Only trains moved since the units were last placed: their loads and the cranes are placed at the next frame drawn. */
+  private loadsStale = false;
+  /** The piles were placed since the last cull (`cullUnits` culls them again, not only the loads after them). */
+  private pilesPlaced = true;
+
+  /** Place the wagons' (and barges') loads and the cranes again, the piles kept: only trains moved (see `update`). */
+  private placeLoads(): void {
+    this.loadsStale = false;
+    const l = this.loads;
+    if (!l.economy) return;
+    for (const kind of CARGO_KINDS) this.units[kind].n = this.units[kind].piles;
+    this.placeLoadsAndCranes(l.economy, l.carIds, l.carCount, l.carObject, null);
+  }
+
+  /** Place the loads after the piles (each kind's units from `piles` on), then every crane; draw them unless culled. */
+  private placeLoadsAndCranes(economy: Economy, carIds: ArrayLike<number>, carCount: number, carObject: (id: number) => Object3D | undefined, drag: CargoSlot | null): void {
+    for (const k of HEAP_KINDS) this.heaps[k].n = 0;
+    for (const kind of CARGO_KINDS) this.units[kind].carried.visible = false;
+    let anyMoving = false;
+    for (const site of this.sites) if (site.moving) anyMoving = true;
 
     // Wagon loads.
     for (let i = 0; i < carCount; i++) {
@@ -2472,11 +2525,6 @@ export class DepotView {
       this.boatLoads.forEachLoad(this.putBoat);
       this.boatLoadsSeen = this.boatLoads.loadsVersion;
     }
-    const wagons = this.wagonsKey(economy, carIds, carCount, drag);
-    if (wagons !== this.wagonsSeen) {
-      this.wagonsSeen = wagons;
-      this.placedChanged = true;
-    }
 
     // Cranes, and their frames where they've run to (or a crane on its way home).
     for (const site of this.sites) {
@@ -2487,10 +2535,7 @@ export class DepotView {
 
     // (Drawn as placed, all of them, until the game culls them for its view: `cullUnits`, on the next frame drawn.)
     this.unitsPlaced = true;
-    if (!this.cullsUnits) for (const u of this.allUnits) this.drawUnits(u, false);
-    this.shapeSeen = this.shape;
-    this.revisionSeen = this.layout?.revision ?? 0;
-    this.capacitySeen = economy.wagonCapacity;
+    if (!this.cullsUnits) for (const u of this.allUnits) this.drawUnits(u, false, false);
     this.atRest = !anyMoving && drag === null;
   }
 
@@ -2659,9 +2704,11 @@ export class DepotView {
    */
   cullUnits(view: Camera, shadow: Camera | null, pxScale = 0): void {
     this.cullsUnits = true;
+    // (Trains moved since: their loads and the cranes placed now, for this frame.)
+    if (this.loadsStale) this.placeLoads();
     _vp.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse);
     const key = this.culledFor;
-    let same = !this.unitsPlaced && key[32] === (shadow ? 1 : 0) && key[33] === pxScale && key[34] === this.farsMade;
+    let same = key[32] === (shadow ? 1 : 0) && key[33] === pxScale && key[34] === this.farsMade;
     key[33] = pxScale;
     key[34] = this.farsMade;
     this.pxScale = pxScale;
@@ -2674,10 +2721,13 @@ export class DepotView {
       _shadowFrustum.setFromProjectionMatrix(_vp);
     }
     key[32] = shadow ? 1 : 0;
-    if (same) return;
+    if (same && !this.unitsPlaced) return;
+    // (The same view, and only loads placed again: the piles drawn last time stand, and only the loads are culled.)
+    const keepPiles = same && !this.pilesPlaced;
     this.unitsPlaced = false;
+    this.pilesPlaced = false;
     this.cullShadow = !!shadow;
-    for (const u of this.allUnits) this.drawUnits(u, true);
+    for (const u of this.allUnits) this.drawUnits(u, true, keepPiles);
   }
   /** Whether `drawUnits` keeps units the shadow camera sees too. */
   private cullShadow = false;
@@ -2707,26 +2757,48 @@ export class DepotView {
   }
   private readonly unitSphere = new Sphere();
 
-  /** Put a kind's units in its instance matrices (all, or `cull`: those in view) and send what changed to the GPU. */
-  private drawUnits(u: UnitMeshes, cull: boolean): void {
+  /**
+   * Put a kind's units in its instance matrices (all, or `cull`: those in view) and send what changed to the GPU.
+   * `keepPiles` (culling for the view last culled for, the piles not placed since): the piles drawn then stand, and
+   * only the units after them (the loads) are culled and sent.
+   */
+  private drawUnits(u: UnitMeshes, cull: boolean, keepPiles: boolean): void {
     if (u.parts.length === 0) return;
     let attr = u.parts[0].instanceMatrix;
     if (attr.count < u.n) {
       attr = new InstancedBufferAttribute(new Float32Array(Math.min(DepotView.MAX_UNITS, Math.max(u.n, attr.count * 2)) * 16), 16);
       for (const p of u.parts) p.instanceMatrix = attr;
+      // (A new buffer holds no piles yet.)
+      keepPiles = false;
     }
     const out = attr.array as Float32Array;
     let k = 0;
+    // The first instance sent this time (all of them, unless the piles drawn before stand).
+    let from = 0;
     if (!cull) {
       out.set(u.src.subarray(0, u.n * 16));
       k = u.n;
       u.drawn = null;
     } else {
-      if (!u.drawn || u.drawn.length < u.n) u.drawn = new Int32Array(Math.max(u.n, DepotView.START_UNITS));
+      if (!u.drawn || u.drawn.length < u.n) {
+        const drawn = new Int32Array(Math.max(u.n, DepotView.START_UNITS));
+        if (u.drawn) drawn.set(u.drawn.subarray(0, Math.min(u.drawn.length, drawn.length)));
+        u.drawn = drawn;
+      }
       const sphere = this.unitSphere;
       let nearest = Infinity;
-      for (let i = 0; i < u.n; i++) {
-        const e = u.src;
+      let i = 0;
+      if (keepPiles && u.drawn) {
+        i = u.piles;
+        k = from = u.pilesDrawn;
+        nearest = u.pilesNearest;
+      }
+      const e = u.src;
+      for (; i < u.n; i++) {
+        if (i === u.piles) {
+          u.pilesDrawn = k;
+          u.pilesNearest = nearest;
+        }
         const o = i * 16;
         // (Its scale, the longest of its axes: a wagon's load may be stretched.)
         const sx = e[o] * e[o] + e[o + 1] * e[o + 1] + e[o + 2] * e[o + 2];
@@ -2736,8 +2808,14 @@ export class DepotView {
         sphere.radius = u.radius * Math.sqrt(Math.max(sx, sy, sz));
         if (_viewFrustum.intersectsSphere(sphere)) nearest = Math.min(nearest, this.eye.distanceTo(sphere.center) - sphere.radius);
         else if (!(this.cullShadow && _shadowFrustum.intersectsSphere(sphere))) continue;
-        out.set(e.subarray(o, o + 16), k * 16);
+        // (Copied value by value: a view of `src` per unit was an allocation per unit per frame.)
+        const d = k * 16;
+        for (let j = 0; j < 16; j++) out[d + j] = e[o + j];
         u.drawn[k++] = i;
+      }
+      if (u.n <= u.piles) {
+        u.pilesDrawn = k;
+        u.pilesNearest = nearest;
       }
       this.farUnits(u, nearest);
     }
@@ -2751,9 +2829,11 @@ export class DepotView {
     // now as before, sends nothing.
     if (k === 0 && u.sent === 0) return;
     u.sent = k;
+    // (Ranges still there weren't sent: its parts weren't drawn since. Everything drawn goes up then, piles too.)
+    if (attr.updateRanges.length > 0) from = 0;
     attr.clearUpdateRanges();
-    if (k > 0) {
-      attr.addUpdateRange(0, k * 16);
+    if (k > from) {
+      attr.addUpdateRange(from * 16, (k - from) * 16);
       attr.needsUpdate = true;
     }
   }
