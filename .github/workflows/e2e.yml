@@ -149,7 +149,7 @@ jobs:
           printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/args"\n' "$shim" > "$shim/apt-get" && chmod +x "$shim/apt-get"
           # shellcheck disable=SC2086
           PATH="$shim:$PATH" npx playwright-core install-deps --dry-run $BROWSERS
-          image="${ImageOS:-$(. /etc/os-release && echo "$ID$VERSION_ID")}"
+          image="${ImageOS:-$(. /etc/os-release && echo "$ID$VERSION_ID")}${ImageVersion:+-$ImageVersion}"
           echo "image=$image" >> "$GITHUB_OUTPUT"
           if [ ! -s "$shim/args" ]; then
             echo "::warning::Playwright named no packages for this platform: its install-deps, from Ubuntu's archive alone"
@@ -161,8 +161,10 @@ jobs:
           echo "Missing system dependencies: $missing"
           echo "missing=$missing" >> "$GITHUB_OUTPUT"
           echo "key=$(printf %s "$missing" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      # Keyed by the image and the exact list, no restore-keys: another list's .debs (a WebKit shard's, or another
-      # image's) don't install here (run 48556377460, shard 7: dpkg's dependency problems).
+      # Keyed by the image's version and the exact list, no restore-keys: another list's .debs (a WebKit shard's, or
+      # another image's) don't install here (run 48556377460, shard 7: dpkg's dependency problems). The version, not
+      # just the OS: apt fetches only what the image lacks, so a newer image of the same OS can lack a dependency the
+      # cached set left out (run 48643814626, shard 1: libjson-glib-1.0-0, on 20261207.23 with .debs from 20261129.15).
       - if: steps.deps.outputs.missing != ''
         id: debs
         uses: actions/cache@v4
@@ -182,17 +184,21 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$HIT" = true ]; then
-            # Only the .debs of packages not installed here: dpkg -i of one the image has newer would downgrade it.
+            # The .debs of packages not installed here, or installed older: apt fetched upgrades too when a new
+            # package needed them (libgbm1 for libegl-mesa0, run 48641685729 shard 1), and skipping those leaves the
+            # new one unconfigured. One the image has at the same version or newer is left out: no downgrade.
             debs=()
             for d in ~/apt-debs/*.deb; do
               [ -e "$d" ] || continue
-              p=$(dpkg-deb -f "$d" Package)
-              [ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null)" = "ii " ] || debs+=("$d")
+              p=$(dpkg-deb -f "$d" Package) v=$(dpkg-deb -f "$d" Version)
+              have=$(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' "$p" 2>/dev/null || true)
+              case "$have" in "ii "*) dpkg --compare-versions "${have#ii  }" lt "$v" || continue ;; esac
+              debs+=("$d")
             done
             if [ ${#debs[@]} = 0 ] || sudo dpkg -i "${debs[@]}"; then
               echo "::notice::installed ${#debs[@]} cached .debs (no apt)"; exit 0
             fi
-            echo "::warning::the cached .debs didn't install; apt, from Ubuntu's archive"
+            echo "::warning::the cached .debs didn't install; apt, from Ubuntu's archive (fixing what dpkg left unconfigured)"
           fi
           # Ubuntu's archive, as the image names it (its mirror list) or the public one; its keyring, when the image has it.
           . /etc/os-release
@@ -212,8 +218,10 @@ jobs:
           echo "::notice::installing $MISSING from apt (cached for the next shard on this image)"
           rm -rf ~/apt-debs && mkdir -p ~/apt-debs/partial
           "${apt[@]}" apt-get update || echo "::warning::apt-get update failed (Ubuntu's archive only); trying the install"
+          # --fix-broken: after .debs that didn't install, apt finishes what dpkg left half-configured (and fetches what
+          # they lacked) rather than refusing on its "unmet dependencies" (run 48643814626, shard 1).
           # shellcheck disable=SC2086
-          "${apt[@]}" apt-get install -y --no-install-recommends -o Dir::Cache::archives="$HOME/apt-debs" -o APT::Keep-Downloaded-Packages=true $MISSING
+          "${apt[@]}" apt-get install -y --fix-broken --no-install-recommends -o Dir::Cache::archives="$HOME/apt-debs" -o APT::Keep-Downloaded-Packages=true $MISSING
           sudo rm -rf ~/apt-debs/partial ~/apt-debs/lock && sudo chown -R "$USER" ~/apt-debs && ls ~/apt-debs
       - if: matrix.dist
         uses: actions/download-artifact@v4
