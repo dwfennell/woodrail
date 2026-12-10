@@ -301,8 +301,12 @@ const CLEAR_POINTS = ((globalThis as { process?: { env: Record<string, string | 
 /** Rule 3 declared: a line whose trains run only one-way track needs no passing loops (§4.6): on (ROOM3=0: off). */
 const ROOM3 = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROOM3 !== "0";
 
-/** Rule 3 declared from routes and the points (routing redesign §4.6): trains follow on one-way track: on (RULE3=0: off). */
-const RULE3 = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).RULE3 !== "0";
+/**
+ * Rule 3 declared from routes and the points (routing redesign §4.6): trains follow on one-way track. Off unless RULE3=1:
+ * on the jams (24 maps × 3 seeds, dispatcher off) it cost 106 stops (rowan-2 −75, user-2026-11-21 −20, dandelion −18;
+ * jams 367 → 376), against 7835 without it; the coordinator's call (report 2026-12-10, step 6).
+ */
+const RULE3 = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).RULE3 === "1";
 
 /** `Sections.oneWayPair`, worked out: does neither circuit come in by an end the other goes out by (bar dead ends)? */
 function oneWayPairOf(a: Circuit, b: Circuit, ends: ReturnType<typeof deadEndsOf>): boolean {
