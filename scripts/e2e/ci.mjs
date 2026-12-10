@@ -143,7 +143,9 @@ async function plan() {
         })
         .join(" ");
       const dist = [...bySuite.keys()].some((suite) => /^npm run build && /.test(pkg().scripts[suites[suite].script]));
-      return { shard: String(i + 1), units: text, minutes: Math.round(s.load / 6) / 10, dist };
+      // (A shard with a suite in WebKit (e2e:webkit) installs it and its system packages; the rest, Chromium alone.)
+      const webkit = [...bySuite.keys()].some((suite) => suites[suite].browser === "webkit");
+      return { shard: String(i + 1), units: text, minutes: Math.round(s.load / 6) / 10, dist, webkit };
     });
   const out = { source, shards: include.length, work_minutes: Math.round(work / 6) / 10, units: [...want].map(([s, g]) => unitText(s, g)), include };
   console.log(JSON.stringify(out, null, flag("pretty") ? 1 : 0));
@@ -258,7 +260,12 @@ function summary() {
   const tree = process.env.E2E_TREE || trees[0] || "";
   const failed = results.filter((r) => r.result === "fail" || r.result === "missing");
   const treeOk = trees.length <= 1 && (!process.env.E2E_TREE || trees.every((t) => t === process.env.E2E_TREE));
-  const ok = failed.length === 0 && treeOk && results.length > 0 === planned.include.length > 0;
+  // The sibling jobs this check also gates on (their `needs.<job>.result`; unset when run by hand: not checked).
+  const jobs = Object.entries({ unit: process.env.E2E_UNIT, lint: process.env.E2E_LINT })
+    .filter(([, result]) => result !== undefined && result !== "")
+    .map(([job, result]) => ({ job, result }));
+  const jobsOk = jobs.every((j) => j.result === "success");
+  const ok = failed.length === 0 && treeOk && jobsOk && results.length > 0 === planned.include.length > 0;
   // Measured seconds a suite or group, to refresh durations.json (a unit of one group: that group's).
   const measured = { suites: {}, groups: {} };
   for (const r of results) {
@@ -275,6 +282,7 @@ function summary() {
     main: process.env.E2E_MAIN ?? "",
     source: planned.source,
     units: planned.units,
+    jobs,
     runner_seconds: results.reduce((t, r) => t + r.seconds, 0),
     results: results.map(({ attempts, ...r }) => ({ ...r, attempts: attempts?.length ?? 0, last: attempts?.at(-1)?.last ?? "" })),
     measured,
@@ -287,6 +295,7 @@ function summary() {
     `Tested tree \`${tree}\` (${process.env.E2E_REF ?? ""} merged with main \`${(process.env.E2E_MAIN ?? "").slice(0, 10)}\`). Selection: ${planned.source}; ${planned.include.length} shards, ${planned.work_minutes} min estimated.`,
     treeOk ? "" : `\n**Shards tested different trees: ${trees.join(", ")}**`,
     "",
+    ...(jobs.length ? ["| job | result |", "|---|---|", ...jobs.map((j) => `| ${j.job} | ${j.result === "success" ? "✅ success" : `❌ ${j.result}`} |`), ""] : []),
     "| suite | result | seconds | shard |",
     "|---|---|---:|---:|",
     ...results.sort((a, b) => (a.result === "pass") - (b.result === "pass") || b.seconds - a.seconds).map((r) => `| \`${r.unit}\` | ${icon[r.result]} | ${r.seconds} | ${r.shard} |`),

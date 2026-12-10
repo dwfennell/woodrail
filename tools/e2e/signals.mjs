@@ -15,52 +15,35 @@
 // onto a passing loop's main road; its payoff, the line's train coming back by the side road, never against it.
 //
 // Usage: npm run e2e:signals [-- <out dir>]   (default out: e2e-out/signals)
-import { existsSync, mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
-import { pinClocksIn, stillIndustriesIn } from "../../scripts/e2e/pin-clocks.mjs";
-import { groups } from "../../scripts/e2e/lib/groups.mjs";
+import { boot } from "../../scripts/e2e/lib/boot.mjs";
+import { still } from "../../scripts/e2e/lib/still.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const OUT = process.argv[2] ?? "e2e-out/signals";
-mkdirSync(OUT, { recursive: true });
-const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5396, strictPort: false }, logLevel: "error" });
-await server.listen();
-await server.warmupRequest("/src/main.ts");
-const PAGE = server.resolvedUrls.local[0];
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-// (Clocks held still: this counts idle frames, and a clock in view draws one at each minute; e2e:station-clock tests that.)
-pinClocksIn(b);
-// (Industries' axes and saws held still: not what this tests, and in view they keep `settled()` and idle counts waiting.)
-stillIndustriesIn(b);
-const errors = [];
+// On lib/boot.mjs's defaults: the test clock (the line's two trains run on game time between steps; the one-way payoff
+// puts them back where they began before each of its runs, so where they'd got to doesn't count), DPR 1 (the checks are
+// of the game's state and boxes in CSS pixels), Battery saver on the 1440×900 page (none looks at its pixels), the
+// clocks held still (this counts idle frames, and a clock in view draws one at each minute; e2e:station-clock tests
+// that). And the industries' axes and saws held still: not what this tests, and in view they keep `settled()` and idle
+// counts waiting.
+const e2e = boot("signals", { out: process.argv[2], stillIndustries: true });
+const { check, suite } = e2e;
 /** A page of its own (each group's: a new game), a phone with touch or a desktop page with a mouse. */
 const open = async ({ phone = true } = {}) => {
-  const ctx = await b.newContext(phone ? { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true } : { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
-  await ctx.addInitScript(() => {
-    localStorage.setItem("woodrail.helpSeen", "1");
-    window.__allClicks = 0;
-    window.addEventListener("click", () => window.__allClicks++, { capture: true });
+  const page = await e2e.page({
+    ...(phone ? {} : { viewport: { width: 1440, height: 900 }, touch: false }),
+    goto: false,
+    init: () => {
+      window.__allClicks = 0;
+      window.addEventListener("click", () => window.__allClicks++, { capture: true });
+    },
   });
-  const page = await ctx.newPage();
-  page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => {
-    if (m.type() === "error") errors.push(`console: ${m.text()}`);
-  });
-  return { ctx, page, session: await ctx.newCDPSession(page) };
+  return { ctx: page.context(), page, session: await page.context().newCDPSession(page) };
 };
-let { ctx, page: p, session: cdp } = await open();
-const results = [];
-const check = (what, ok, detail = "") => {
-  results.push({ name: what, ok: !!ok });
-  console.log(ok ? "PASS" : "FAIL", what, detail);
-};
-const suite = groups("signals", { results, errors, check });
-const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png`, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
+let ctx = null;
+let p = null;
+let cdp = null;
+const shot = (n) => e2e.shot(p, n, { type: "png" });
 const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-const settle = () => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
+const settle = () => e2e.settle(p);
 /** A tap, then its click seen (the click shield counts it too) and a frame after. */
 const tapped = async (act) => {
   const before = await p.evaluate(() => window.__allClicks);
@@ -87,7 +70,7 @@ const glideTo = async (v, dist = 900) => {
 const tapChip = async (text, sel = ".lever-chip") => {
   await p.waitForFunction(([t, sel]) => [...document.querySelectorAll(`.piece-card ${sel}`)].some((e) => e.getBoundingClientRect().width > 0 && e.textContent === t), [text, sel], { timeout: 20000 });
   await frames();
-  await p.waitForTimeout(400);
+  await still(p, `.piece-card ${sel}`, text);
   const [x, y] = await p.evaluate(([t, sel]) => {
     const r = [...document.querySelectorAll(`.piece-card ${sel}`)].find((e) => e.getBoundingClientRect().width > 0 && e.textContent === t).getBoundingClientRect();
     return [r.left + r.width / 2, r.top + r.height / 2];
@@ -322,7 +305,8 @@ const layLoopLine = () => p.evaluate(async () => {
 
 suite.add("pairs", async () => {
 // A new game.
-await p.goto(PAGE);
+({ ctx, page: p, session: cdp } = await open());
+await p.goto(await e2e.url());
 await start();
 await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
 
@@ -506,7 +490,6 @@ if (!setup.error) {
         return [r.x + r.width / 2, r.y + r.height / 2];
       });
       await tapAt(...undoAt);
-      await p.waitForTimeout(300);
       const back = await p.evaluate(([id, partner, at]) => {
         const L = window.woodrail.layout;
         return { a: L.getSignal(id)?.at, b: L.getSignal(partner)?.at, other: L.joinedConnector(at) };
@@ -563,16 +546,13 @@ if (!setup.error) {
     // A tap on its post opens its card (signals audit U5); Always red holds it at red, Auto lets it go.
     const [qx, qy] = await screenOf({ x: top0.x, y: top0.y - 20, z: top0.z });
     await tapAt(qx, qy);
-    await p.waitForTimeout(500);
     const tapCard = await p.evaluate(() => document.querySelector(".piece-card:not([hidden]) .card-title")?.textContent ?? null);
     check("a tap on its post opens its card (and holds nothing)", tapCard?.startsWith("Signal · ") === true && (await marks())[0]?.held === false, JSON.stringify(tapCard));
     await tapChip("Always red", ".signal-mode");
-    await p.waitForTimeout(300);
     const heldTitle = await p.evaluate(() => document.querySelector(".piece-card:not([hidden]) .card-title")?.textContent ?? null);
     check("Always red on it holds it at red, and its title says so", (await marks())[0]?.held === true && (await p.evaluate((id) => !window.woodrail.sim.markClear(id), id)) && heldTitle === "Signal · red: held here", JSON.stringify(heldTitle));
     await shot("5-held");
     await tapChip("Auto", ".signal-mode");
-    await p.waitForTimeout(300);
     check("Auto lets it go", (await marks())[0]?.held === false);
     await p.evaluate(() => window.woodrail.hud.hideCards?.());
     await p.evaluate(() => window.woodrail.interaction.clearSelection());
@@ -599,7 +579,6 @@ if (!setup.error) {
     await settle();
     const [sx, sy] = await screenOf(second);
     await tapAt(sx, sy);
-    await p.waitForTimeout(300);
     check("…a tap on the track puts another pair down", (await marks()).length === 3, JSON.stringify(await marks()));
     await shot("6-tool");
     // A drag along the track with the tool on: a signal at joints a train's length or more apart, one undo step.
@@ -645,7 +624,6 @@ if (!setup.error) {
         return [r.x + r.width / 2, r.y + r.height / 2];
       });
       await tapAt(...undoAt);
-      await p.waitForTimeout(300);
       check("…one Undo takes the whole run away", (await marks()).length === before, JSON.stringify(await marks()));
     } else check("a run of joints along the line to drag over", false, JSON.stringify(run));
     // Undo (the toolbar's): the last one taken away.
@@ -656,7 +634,6 @@ if (!setup.error) {
       return [r.x + r.width / 2, r.y + r.height / 2];
     });
     if (undo) await tapAt(...undo);
-    await p.waitForTimeout(300);
     check("Undo takes the last pair away", (await marks()).length === 1, JSON.stringify(await marks()));
   }
 }
@@ -684,7 +661,6 @@ if (!setup.error) {
     return { n, count: w.layout.signalCount };
   });
   // (The kits' models load, the arms glide to their aspects: then nothing.)
-  await p.waitForTimeout(3000);
   await settle();
   const f0 = await p.evaluate(() => window.woodrail.framesDrawn);
   await p.waitForTimeout(4000);
@@ -706,6 +682,8 @@ if (!setup.error) {
   // The Signal dragged from the tray onto the middle of the long stretch, along it the way the trains go.
   const placedAt = await dragSignal(line.joint);
   check("4. the Signal dragged onto the middle of the long stretch", placedAt === line.at, JSON.stringify({ placedAt, want: line.at }));
+  // (The trains put back where the line began them, as for the run without it: they ran on while it was dragged.)
+  await p.evaluate(() => window.__lineTrains());
   const withSignal = await p.evaluate(() => window.__lineRun(240));
   check("4. the follower leaves its loop while the leader is still in the stretch", withSignal.together > 120 * 5, JSON.stringify(withSignal));
   check("4. both trains deliver", (withSignal.arrived[0] ?? 0) > 0 && (withSignal.arrived[1] ?? 0) > 0, JSON.stringify(withSignal));
@@ -794,7 +772,7 @@ if (!setup.error) {
     await p.waitForTimeout(800);
     await touch("touchEnd", 0, 0, Date.now() / 1000);
     // (Measured once the card has popped in, not mid-way through its grow.)
-    await p.waitForTimeout(600);
+    await e2e.calm(p);
     await frames();
     return p.evaluate(() => {
       const e = [...document.querySelectorAll(".piece-card:not([hidden]) button")].find((b) => b.textContent === "Remove signals" && b.getBoundingClientRect().width > 0);
@@ -808,10 +786,9 @@ if (!setup.error) {
   check("4. its card has Remove signals, a finger's height", !!del && del[2] >= 44, JSON.stringify(del));
   await shot("11-card-remove");
   if (del) {
-    await p.waitForTimeout(400);
+    await e2e.calm(p);
     await tapAt(del[0], del[1]);
   }
-  await p.waitForTimeout(600);
   const g1 = await gone();
   check("4. Remove signals on its card takes the set away, both", !g1.here && !g1.other && g1.count === 0, JSON.stringify(g1));
   const undoBtn = await p.evaluate(() => {
@@ -819,7 +796,6 @@ if (!setup.error) {
     return [r.x + r.width / 2, r.y + r.height / 2];
   });
   await tapAt(...undoBtn);
-  await p.waitForTimeout(400);
   const g2 = await gone();
   check("4. …one Undo brings both back", g2.here && g2.other && g2.count === 2, JSON.stringify(g2));
   // Clear (the tray's eraser) swept over a post takes the set too, one Undo brings it back.
@@ -834,7 +810,6 @@ if (!setup.error) {
     const [cx, cy] = await postScreen();
     // (A tap with Clear on, on the post: as a sweep's first point.)
     await tapAt(cx, cy);
-    await p.waitForTimeout(400);
     const g3 = await gone();
     const track = await p.evaluate((at) => !!window.woodrail.layout.getPiece(Math.floor(at / 8)), line.at);
     check("4. Clear tapped on a post takes the set away, its track stays", !g3.here && !g3.other && track, JSON.stringify({ ...g3, track }));
@@ -851,20 +826,18 @@ if (!setup.error) {
     for (let k = 0; k < 2 && (await p.evaluate(() => window.woodrail.interaction.isErasing)); k++) {
       const c = await at(".tray-erase");
       if (c) await tapAt(...c);
-      await p.waitForTimeout(600);
     }
     const before = await p.evaluate(() => ({ erasing: window.woodrail.interaction.isErasing, mode: window.woodrail.interaction.mode.kind }));
     check("4. Clear put away", !before.erasing, JSON.stringify(before));
     const u = await at('button[aria-label="Undo (Ctrl+Z)"]');
     if (u) await tapAt(...u);
-    await p.waitForTimeout(600);
     const g4 = await gone();
     if (!g4.here) console.log("(after Clear's Undo:", JSON.stringify({ before, mode: await p.evaluate(() => window.woodrail.interaction.mode.kind), history: await p.evaluate(() => document.querySelector('button[aria-label="Undo (Ctrl+Z)"]')?.disabled) }), ")");
     check("4. …one Undo brings both back", g4.here && g4.other, JSON.stringify(g4));
   } else check("4. the tray's Clear", false);
   del = await openCard();
   if (del) {
-    await p.waitForTimeout(400);
+    await e2e.calm(p);
     await tapAt(del[0], del[1]);
   }
   check("4. removed again: the line has no signal", await p.evaluate((at) => !window.woodrail.layout.signalAt(window.woodrail.layout.joinedConnector(at)) && window.woodrail.layout.signalCount === 0, line.at));
@@ -1063,7 +1036,7 @@ if (!setup.error) {
     let at = await dragSignal(raised.joint);
     if (lastHeld?.kind !== "drag-signal") {
       await p.keyboard.press("Escape");
-      await p.waitForTimeout(2500);
+      await settle();
       at = await dragSignal(raised.joint);
     }
     const said = await p.evaluate(() => window.__said.splice(0));
@@ -1082,9 +1055,9 @@ if (!setup.error) {
 
 /** A new game on a fresh page (a phone by touch, or a 1440×900 desktop page by mouse), and the line to the forest. */
 const freshGame = async (phone) => {
-  await ctx.close().catch(() => {});
+  await ctx?.close().catch(() => {});
   ({ ctx, page: p, session: cdp } = await open({ phone }));
-  await p.goto(PAGE);
+  await p.goto(await e2e.url());
   await start();
   await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
   return layLine();
@@ -1126,7 +1099,6 @@ const undo = async (mouse = false) => {
   });
   if (mouse) await tapped(() => p.mouse.click(...u));
   else await tapAt(...u);
-  await p.waitForTimeout(300);
 };
 /** A card's lever chips, by their words. */
 const levers = () => p.evaluate(() => [...document.querySelectorAll(".piece-card:not([hidden]) .lever-chip")].filter((e) => e.getBoundingClientRect().width > 0).map((e) => e.textContent));
@@ -1224,7 +1196,7 @@ suite.add(
     });
     if (toast) {
       await frames();
-      await p.waitForTimeout(500);
+      await e2e.calm(p);
       await tapAt(...toast);
     }
     // (Till it has turned, 10 s at most: the click counted by `tapped` can be an earlier one delivered late, a frame
@@ -1254,7 +1226,6 @@ suite.add(
     const tapPost = async (id) => {
       const top = await p.evaluate((id) => window.woodrail.marksView.topOf(id), id);
       await tapAt(...(await screenOf({ x: top.x, y: top.y - 20, z: top.z })));
-      await p.waitForTimeout(500);
     };
     await tapPost(j1.here);
     const l1 = await levers();
@@ -1307,7 +1278,6 @@ suite.add(
       await settle();
       const n0 = (await marks()).length;
       await tapAt(...(await screenOf(backOf(second, 40))));
-      await p.waitForTimeout(300);
       const ms2 = await marks();
       const lone = ms2.find((m) => m.id !== j1.here);
       check("one-way: …a tap on the track puts one down", ms2.length === n0 + 1 && !!lone, JSON.stringify(ms2));
@@ -1326,6 +1296,9 @@ suite.add(
     const placedAt = await dragSignal(line.joint, "signal:one-way");
     const lj = await onJoint(line.at);
     check("one-way: dragged onto the stretch the way the trains go: one signal, facing them", placedAt === line.at && lj.other === -1 && lj.count === 1, JSON.stringify({ placedAt, want: line.at, ...lj }));
+    // (The trains put back where the line began them first, as for the run without it below: they ran on while the
+    // signal was dragged, and how far depends on the machine's frames. Both runs then start from the same place.)
+    await p.evaluate(() => window.__lineTrains());
     const withSignal = await p.evaluate(() => window.__lineRun(240));
     await shot("ow-6-following");
     check("one-way: payoff, the train behind leaves its loop while the one ahead is still in the stretch", withSignal.together > 120 * 5, JSON.stringify(withSignal));
@@ -1345,7 +1318,6 @@ suite.add(
       w.paused = true;
       w.invalidate();
     }, line.at);
-    await p.waitForTimeout(2000);
     await settle();
     const f0 = await p.evaluate(() => window.woodrail.framesDrawn);
     await p.waitForTimeout(4000);
@@ -1744,7 +1716,6 @@ suite.add(
       await shot("fg-3b-hover");
       check("forgiving: the mouse 12 px off a signal's post: it's lit (a hand, its line tinted)", lit.id === j4.here && lit.cursor === "pointer" && lit.tint, JSON.stringify({ ...lit, want: j4.here }));
       await tapped(() => p.mouse.click(px + 12, py));
-      await p.waitForTimeout(400);
       const sel = await p.evaluate(() => window.woodrail.interaction.selectedMark);
       check("forgiving: …a click there opens its card", sel === j4.here, JSON.stringify({ sel, want: j4.here }));
       await p.keyboard.press("Escape");
@@ -1783,7 +1754,6 @@ suite.add(
       const top = await p.evaluate((id) => window.woodrail.marksView.topOf(id), ph2.other);
       const [px, py] = await screenOf({ x: top.x, y: top.y - 12, z: top.z });
       await tapAt(px + 18, py);
-      await p.waitForTimeout(500);
       const sel = await p.evaluate(() => window.woodrail.interaction.selectedMark);
       await shot("fg-5-card");
       check("forgiving by touch: a tap 18 px off a signal's post opens its card", sel === ph2.other, JSON.stringify({ sel, want: ph2.other }));
@@ -1792,8 +1762,4 @@ suite.add(
   { about: "Forgiving placing and picking: zoomed out by mouse, the tool's preview off the track and its click there, a click to turn a one-way round, R, clicks all round a joint, a refusal pointing at the nearest spot; a shelf drag facing the way trains run, R while held; by touch, the preview as the finger goes down" },
 );
 
-await suite.run();
-check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
-await b.close();
-await server.close();
-suite.finish();
+await e2e.finish();

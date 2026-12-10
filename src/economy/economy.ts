@@ -737,7 +737,9 @@ export class Economy {
   /** Engine car id → its train's route (see `Route`). Trains with none are served at any depot they pass. */
   private readonly routes = new CountedMap<number, Route>();
   /** Lines by id (see `Line`), and the line each engine runs. */
-  readonly lines = new Map<number, Line>();
+  readonly lines: Map<number, Line> = new CountedMap<number, Line>();
+  /** Edits to a line in place (its stops, its colour): `src/game/lines.ts` counts them, for `linesVersion`. */
+  linesEdited = 0;
   /** The player's boats, by id (Game mode's River barges: src/game/boats.ts). */
   readonly boats = new Map<number, BoatState>();
   /** Loads boats have dropped at a dock other than where they picked them up (the goal "Float goods down the river"). */
@@ -753,6 +755,13 @@ export class Economy {
   shipLoads = 0;
   /** Engine car id → its line's id (counted: `lineEngines`'s index is kept by its `changes`). */
   readonly lineIdOf: Map<number, number> = new CountedMap<number, number>();
+  /**
+   * Changes when any line is made, edited (stops, colour), deleted, or a train joins or leaves one: what the line pegs
+   * on station signs are drawn from (`src/game/line-pegs.ts`). Three numbers added: cheap to compare every frame.
+   */
+  get linesVersion(): number {
+    return (this.lines as CountedMap<number, Line>).changes + (this.lineIdOf as CountedMap<number, number>).changes + this.linesEdited;
+  }
   /** Town id → plank bundles delivered there (by train or by hand). */
   readonly delivered = new Map<number, number>();
   /** Town id → everything delivered there, by kind (planks are counted in `delivered` too). */
