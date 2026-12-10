@@ -200,18 +200,24 @@ for (const c of CASES)
       await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 60000 }).catch(() => {});
       // (Paused above, as the pause button does: the engine stays where it's seen on a slow headless frame.)
       await settle(p);
-      const at = await p.evaluate((id) => {
-        const w = window.woodrail;
-        const o = w.trainView.carObject(id);
-        const v = o.getWorldPosition(w.camera.position.clone());
-        v.y += 20;
-        const c = v.project(w.camera);
-        const r = w.canvas.getBoundingClientRect();
-        return [r.left + ((c.x + 1) / 2) * r.width, r.top + ((1 - c.y) / 2) * r.height];
-      }, engine.id);
-      if (c.size === "phone") await p.touchscreen.tap(at[0], at[1]);
-      else await p.mouse.click(at[0], at[1]);
-      const open = await p.waitForFunction(() => window.woodrail.hud.engineCardOpen, null, { timeout: 30000 }).then(() => true, () => false);
+      // (Tapped again, aimed afresh, if its card didn't open, as a player taps again when nothing happens: a phone's tap
+      // was once lost on a slow frame with the world paused and the view at rest. At most three taps.)
+      let open = false;
+      for (let attempt = 0; attempt < 3 && !open; attempt++) {
+        await cameraStill(p);
+        const at = await p.evaluate((id) => {
+          const w = window.woodrail;
+          const o = w.trainView.carObject(id);
+          const v = o.getWorldPosition(w.camera.position.clone());
+          v.y += 20;
+          const c = v.project(w.camera);
+          const r = w.canvas.getBoundingClientRect();
+          return [r.left + ((c.x + 1) / 2) * r.width, r.top + ((1 - c.y) / 2) * r.height];
+        }, engine.id);
+        if (c.size === "phone") await p.touchscreen.tap(at[0], at[1]);
+        else await p.mouse.click(at[0], at[1]);
+        open = await p.waitForFunction(() => window.woodrail.hud.engineCardOpen, null, { timeout: 10000 }).then(() => true, () => false);
+      }
       check(`${c.name}: an engine's card opened by a tap on it${engine.merged ? " (a merged Blender model)" : ""}`, open, JSON.stringify(engine));
       const far = await zoomOut(p, c.size === "phone");
       const still = await p.evaluate(() => window.woodrail.hud.engineCardOpen);
