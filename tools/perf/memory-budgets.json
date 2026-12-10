@@ -44,16 +44,16 @@
     "mobile.gpu.totalMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 197.7,
-      "max": 209.6,
-      "why": "+20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%. Before: Tightened on 2026-11-14: towns in rows draw about a third of the triangles the houses did."
+      "measured": 192.5,
+      "max": 205,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 200.7, branch 192.5; max from one run, max = measured + the kind's margin. Before: +20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%. Before: Tightened on 2026-11-14: towns in rows draw about a third of the triangles the houses did."
     },
     "mobile.gpu.geometryMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 52.2,
-      "max": 56,
-      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
+      "measured": 47.1,
+      "max": 50,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 55.3, branch 47.1; max from one run, max = measured + the kind's margin. Before: Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "mobile.gpu.texturesMB": {
       "kind": "size",
@@ -84,15 +84,16 @@
     "mobile.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 133.3,
-      "max": 142,
-      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
+      "measured": 122.6,
+      "max": 130,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 137.2, branch 122.6; max from one run, max = measured + the kind's margin. Before: Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "mobile.counts.geometries": {
       "kind": "count",
       "unit": "",
-      "measured": 711,
-      "max": 754
+      "measured": 575,
+      "max": 604,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 670, branch 575; max from one run, max = measured + the kind's margin."
     },
     "mobile.counts.textures": {
       "kind": "count",
@@ -110,8 +111,9 @@
     "mobile.counts.glBuffers": {
       "kind": "count",
       "unit": "",
-      "measured": 3135,
-      "max": 3324
+      "measured": 2594,
+      "max": 2724,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 2923, branch 2594; max from one run, max = measured + the kind's margin."
     },
     "mobile.counts.glTextures": {
       "kind": "count",
@@ -153,16 +155,16 @@
     "desktop.gpu.totalMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 276.7,
-      "max": 293.3,
-      "why": "Tightened on 2026-11-14: towns in rows draw about a third of the triangles the houses did."
+      "measured": 266.6,
+      "max": 285,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 274.8, branch 266.6; max from one run, max = measured + the kind's margin. Before: Tightened on 2026-11-14: towns in rows draw about a third of the triangles the houses did."
     },
     "desktop.gpu.geometryMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 55.3,
-      "max": 59,
-      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
+      "measured": 49.9,
+      "max": 53,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 58.1, branch 49.9; max from one run, max = measured + the kind's margin. Before: Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "desktop.gpu.texturesMB": {
       "kind": "size",
@@ -192,15 +194,16 @@
     "desktop.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 145.3,
-      "max": 155,
-      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
+      "measured": 137.9,
+      "max": 147,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 151.4, branch 137.9; max from one run, max = measured + the kind's margin. Before: Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "desktop.counts.geometries": {
       "kind": "count",
       "unit": "",
-      "measured": 739,
-      "max": 784
+      "measured": 598,
+      "max": 628,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 699, branch 598; max from one run, max = measured + the kind's margin."
     },
     "desktop.counts.textures": {
       "kind": "count",
@@ -218,8 +221,9 @@
     "desktop.counts.glBuffers": {
       "kind": "count",
       "unit": "",
-      "measured": 3252,
-      "max": 3448
+      "measured": 2742,
+      "max": 2880,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 3109, branch 2742; max from one run, max = measured + the kind's margin."
     },
     "desktop.counts.glTextures": {
       "kind": "count",
@@ -231,15 +235,16 @@
     "warehouse.gpu.totalMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 246.1,
-      "max": 260.9,
-      "why": "+20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%. Before: The phone page on a player's late map (tools/perf/maps/warehouse.txt), 2026-12-07: three runs' highest plus the margin."
+      "measured": 242,
+      "max": 260,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 252.5, branch 242; max from one run, max = measured + the kind's margin. Before: +20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%. Before: The phone page on a player's late map (tools/perf/maps/warehouse.txt), 2026-12-07: three runs' highest plus the margin."
     },
     "warehouse.gpu.geometryMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 97.9,
-      "max": 104
+      "measured": 93.8,
+      "max": 100,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 104.3, branch 93.8; max from one run, max = measured + the kind's margin."
     },
     "warehouse.gpu.texturesMB": {
       "kind": "size",
@@ -263,20 +268,23 @@
     "warehouse.js.heapMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 66.4,
-      "max": 71
+      "measured": 61.1,
+      "max": 65,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 66.5, branch 61.1; max from one run, max = measured + the kind's margin."
     },
     "warehouse.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 254.7,
-      "max": 270
+      "measured": 190.1,
+      "max": 205,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 256.3, branch 190.1; max from one run, max = measured + the kind's margin."
     },
     "warehouse.counts.geometries": {
       "kind": "count",
       "unit": "",
-      "measured": 938,
-      "max": 985
+      "measured": 841,
+      "max": 884,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 953, branch 841; max from one run, max = measured + the kind's margin."
     },
     "warehouse.counts.textures": {
       "kind": "count",
@@ -293,8 +301,9 @@
     "warehouse.counts.glBuffers": {
       "kind": "count",
       "unit": "",
-      "measured": 4539,
-      "max": 4766
+      "measured": 4144,
+      "max": 4352,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies and one-placement pieces bounded, noise tables, touches and tunnels gpuOnly). Main the same day 4556, branch 4144; max from one run, max = measured + the kind's margin."
     },
     "warehouse.counts.glTextures": {
       "kind": "count",
