@@ -321,6 +321,9 @@ export const RULES = [
 
   // UI.
   ["src/ui/**", [...SMOKE, TOUCH_UI, "click:touch-tray"]],
+  // The toasts (split from hud.ts): queued and timed, held for the help card and the coach, waiting for a card, placed
+  // clear of the goals, cards, tray and map labels, and a tap on one. Toast-heavy suites, beside src/ui/**'s.
+  [["src/ui/toasts.ts", "src/ui/toast-room.ts"], ["touch:toast-through", "growth", "grand", "history", "feature-tips", "learn-more", "signals", "depot-tracks", "warehouse"]],
   [["src/ui/hud.ts", "src/ui/tray-catalogue.ts"], ["names", "locked", "focus-ring", "research", "tray", "sandbox-chains", "touch:tabs-reach", "phone-room", "tray-shelves"]],
   // The Industries tab's shelves (spec 2026-12-01-tray-shelves.md): every suite that taps one by name, and Show me's guides to them.
   [["src/ui/tray-catalogue.ts", "src/game/goals.ts", "src/game/feature-tips.ts"], ["tray-shelves", "kits-game", "water", "halt-names", "post", "grand", "yard-machines", "roads", "leftovers", "feature-tips"]],

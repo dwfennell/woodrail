@@ -1176,7 +1176,7 @@ suite.add(
       ? null
       : await p.evaluate(() => {
           const h = window.woodrail.hud;
-          return { els: [...document.querySelectorAll(".toast")].map((x) => `${x.className}: ${x.textContent}`), queue: (h.toastQueue ?? []).map((q) => q.message), showing: h.toastShowing?.message ?? null, waitsForCard: h.toastWaitsForCard, help: !h.help?.hidden, coach: !!h.coach?.shown };
+          return { els: [...document.querySelectorAll(".toast")].map((x) => `${x.className}: ${x.textContent}`), queue: (h.toasts?.queue ?? []).map((q) => q.message), showing: h.toasts?.showing?.message ?? null, waitsForCard: h.toasts?.waitsForCard, help: !h.help?.hidden, coach: !!h.coach?.shown };
         });
     const j1 = await onJoint(at);
     // (A frame and a moment first, as a player's tap comes: tapped the instant the toast showed, the tap's click could
@@ -1187,7 +1187,7 @@ suite.add(
       window.addEventListener(
         "pointerdown",
         (e) => {
-          const t = window.woodrail.hud.toastShowing;
+          const t = window.woodrail.hud.toasts.showing;
           const el = document.elementFromPoint(e.clientX, e.clientY);
           window.__toastTap = { up: !!document.querySelector(".toast.show"), showing: t?.message ?? null, under: el ? `${el.tagName}.${String(el.className).split(" ").join(".")}` : null, t: Math.round(e.timeStamp) };
         },
