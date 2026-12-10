@@ -276,6 +276,14 @@
   },
   "seaport": {
    "all": 224
+  },
+  "depot-tracks": {
+   "mill-tracks": 600
+  },
+  "kits-game": {
+   "kits": 219,
+   "dairy": 120,
+   "next-nodes": 160
   }
  }
 }

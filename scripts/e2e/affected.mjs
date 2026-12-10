@@ -30,7 +30,7 @@ export const SUITES = {
   tray: { script: "e2e:tray", groups: true },
   decks: { script: "e2e:decks" },
   kits: { script: "e2e:kits" },
-  "kits-game": { script: "e2e:kits-game" },
+  "kits-game": { script: "e2e:kits-game", groups: true },
   "tray-shelves": { script: "e2e:tray-shelves" },
   "yard-machines": { script: "e2e:yard-machines" },
   "station-clock": { script: "e2e:station-clock" },
@@ -82,7 +82,7 @@ export const SUITES = {
   "learn-more": { script: "e2e:learn-more" },
   life: { script: "e2e:life" },
   "low-bridge": { script: "e2e:low-bridge", groups: true },
-  "depot-tracks": { script: "e2e:depot-tracks" },
+  "depot-tracks": { script: "e2e:depot-tracks", groups: true },
   post: { script: "e2e:post" },
   "gl-lost": { script: "e2e:gl-lost" },
   "gl-lost-desktop": { script: "e2e:gl-lost-desktop" },
@@ -204,7 +204,7 @@ export const RULES = [
   // The suites themselves, and what they share.
   ["scripts/e2e/lib/**", SMOKE],
   // (The shared start-up: the suites built on it. Add each suite moved onto it.)
-  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial", "halt-names", "seaport", "sites", "places", "webkit", "sky", "click"]],
+  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial", "halt-names", "seaport", "sites", "places", "webkit", "sky", "click", "depot-tracks", "kits-game"]],
   ["scripts/e2e/feedback-flow.mjs", ["touch:feedback", "click:feedback"]],
   ["scripts/e2e/pin-clocks.mjs", [...SMOKE, "station-clock", "signals", "life", "gl-lost"]],
   ["scripts/e2e/affected.mjs", []],
