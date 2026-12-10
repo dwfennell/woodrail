@@ -46,6 +46,7 @@ function harnessRun(name: string, h: HarnessRun, seconds: number): void {
     busy: (t, e) => h.busy(t, e),
     stuck: (e) => !!h.stalls.stuckOf(e),
     why: (t, e) => harnessWhy(h, t, e),
+    blockRule: () => !!h.dispatcher,
   });
   h.afterStep = () => shadow.tick();
   const t0 = performance.now();

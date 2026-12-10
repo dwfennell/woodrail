@@ -16,8 +16,8 @@ import { Stalls } from "./stalls";
 import { Breakdown } from "./breakdown";
 import { next as nextPiece, SEARCH, waysFrom } from "../routing/graph";
 import { Router } from "../routing/router";
-import { Dispatcher, OWNER } from "../routing/dispatcher";
-import { BLOCK_RULE } from "../routing/stretch";
+import { Dispatcher } from "../routing/dispatcher";
+import { Traffic } from "../routing/traffic";
 import { aimOf, lapAims, passVias, ranOnto, resetVias, skipVias, viaDone } from "../routing/via";
 import { RoadVehicles } from "../roads/vehicles";
 import { driveOf, trainLength } from "../sim/train-cars";
@@ -874,90 +874,66 @@ export class Economy {
     // (The history's game time: the ticks run, till the game puts its session clock in.)
     this.history.clock = () => this.ticksRun * SIM_DT;
     this.kitStops.onStop = (kind, pieceId, trainId) => this.stationNote(kind, pieceId, trainId, -1);
-    sim.speedCap = (train) => this.capFor(train);
-    // (A train the router holds short of points claims nothing there: routing spec §13 step 7.)
-    sim.waitsAt = (train) => this.router.waitsAt(train);
-    sim.standsWithin = (train) => this.sections.standsWithin(train);
-    sim.turnsNose = (train) => this.sections.turnsNose(train) || !!this.dispatcher?.q9Turns(train);
-    this.sections = new Sections(layout, sim, {
-      dispatchedWay: (engine) => this.dispatcher?.grantedWay(engine)?.pieces,
-      lineOf: (engine) => {
-        const id = this.lineIdOf.get(engine);
-        return id !== undefined && this.lines.has(id) && this.routes.has(engine) ? id : -1;
-      },
-      live: (lineId) => this.lineEngines(lineId),
-      target: (engine) => this.headingFor(engine),
-      lap: (engine) => this.lapOf(engine),
-      stopPieces: (lineId) => {
-        const line = this.lines.get(lineId);
-        const out: number[] = [];
-        for (const st of line?.stops ?? []) {
-          const d = this.depots[st.depotId];
-          if (d && this.onMap(d) && out[out.length - 1] !== d.pieceId) out.push(d.pieceId);
-        }
-        if (out.length > 1 && out[0] === out[out.length - 1]) out.pop();
-        return out;
-      },
-      drive: (train) => this.drive(train),
-      skipStops: (engine, pieces) => {
-        const r = this.routes.get(engine);
-        if (!r || r.stops.length === 0 || r.at) return;
-        // (Aimed at via points on those pieces: they're passed, this time.)
-        if (skipVias(r, r.stops.length, (k) => r.stops[k].via, pieces)) return;
-        // (On to the first stop not on those pieces; all of them on it: as it was.)
-        let i = r.next % r.stops.length;
-        for (let k = 0; k < r.stops.length; k++) {
-          const d = this.depots[r.stops[i].depotId];
-          if (!d || !pieces.has(d.pieceId)) {
-            if (r.next !== i) this.nextStamp++;
-            r.next = i;
-            return;
-          }
-          i = (i + 1) % r.stops.length;
-        }
-      },
-      restsAt: (pieceId) => this.router.defaultOf(pieceId),
-      sameDepot: (a, b) => this.sameDepot(a, b),
-      keep: (engine) => this.router.ways.of(this.ownerOf(engine)),
-    });
-    this.router = new Router({
+    // (The routing stack: sections, the router, stalls and the dispatcher where it's on, wired once (routing/traffic.ts),
+    // with the economy's routes, lines and depots as its host.)
+    this.traffic = new Traffic({
       layout,
       sim,
-      routed: this.routes,
-      // (Where it's heading: at a stop, the one after, as sections have it, or a via point on the way there. Not the stop
-      // it's at: leaving a stop right before points, it would ask for nothing and run over them as they lie, set for the
-      // train ahead.)
-      goal: (engine) => this.goalOf(engine, 0),
-      then: (engine) => this.goalOf(engine, 1),
-      lapRule: (engine) => this.sections.lapRule(engine),
-      owner: (engine) => this.ownerOf(engine),
+      routes: this.routes,
       drive: (train) => this.drive(train),
-      // (A train the dispatcher handed to sections (`HANDOFF`): sections' steering.)
-      granted: (engine) => (this.dispatcher && !this.dispatcher.released(engine) ? this.dispatcher.steerHint(engine) : this.sections.steerHint(engine)),
-      awaitingGrant: (engine) => (this.dispatcher && !this.dispatcher.released(engine) ? this.dispatcher.awaiting(engine) : this.sections.awaitingGrant(engine)),
-      grantedWay: (engine) => (this.dispatcher && OWNER.on ? this.dispatcher.grantedWay(engine) : null),
-      soon: this.sections.steerSoon,
+      sections: {
+        lineOf: (engine) => {
+          const id = this.lineIdOf.get(engine);
+          return id !== undefined && this.lines.has(id) && this.routes.has(engine) ? id : -1;
+        },
+        live: (lineId) => this.lineEngines(lineId),
+        target: (engine) => this.headingFor(engine),
+        lap: (engine) => this.lapOf(engine),
+        stopPieces: (lineId) => {
+          const line = this.lines.get(lineId);
+          const out: number[] = [];
+          for (const st of line?.stops ?? []) {
+            const d = this.depots[st.depotId];
+            if (d && this.onMap(d) && out[out.length - 1] !== d.pieceId) out.push(d.pieceId);
+          }
+          if (out.length > 1 && out[0] === out[out.length - 1]) out.pop();
+          return out;
+        },
+        skipStops: (engine, pieces) => {
+          const r = this.routes.get(engine);
+          if (!r || r.stops.length === 0 || r.at) return;
+          // (Aimed at via points on those pieces: they're passed, this time.)
+          if (skipVias(r, r.stops.length, (k) => r.stops[k].via, pieces)) return;
+          // (On to the first stop not on those pieces; all of them on it: as it was.)
+          let i = r.next % r.stops.length;
+          for (let k = 0; k < r.stops.length; k++) {
+            const d = this.depots[r.stops[i].depotId];
+            if (!d || !pieces.has(d.pieceId)) {
+              if (r.next !== i) this.nextStamp++;
+              r.next = i;
+              return;
+            }
+            i = (i + 1) % r.stops.length;
+          }
+        },
+        sameDepot: (a, b) => this.sameDepot(a, b),
+      },
+      goal: (engine, skip) => this.goalOf(engine, skip),
+      owner: (engine) => this.ownerOf(engine),
       fullAt: (engine) => this.fullAt(engine),
-    });
-    // (Path signals read the router's locks: signals spec §3.1.)
-    const router = this.router;
-    sim.pathLocks = { locks: (t, points, choice) => router.pathLocks(t, points, choice), way: (t, id, entry) => router.pathWay(t, id, entry), version: () => router.locksVersion };
-    // (And sections' leave: a signal shows clear for a line's train only once its move past it is granted (§R 4.4).)
-    sim.signalOwner = this.sections.signalOwner();
-    this.stalls = new Stalls(sim, this.sections, {
       lineOf: (engine) => this.lineIdOf.get(engine) ?? -1,
-      routeWait: (engine) => this.dispatcher?.waitingOn(engine) ?? this.router.waitingOn(engine),
-      dispatched: (engine) => {
-        const t = this.dispatcher ? this.sim.findCar(engine)?.train : undefined;
-        return !!t && this.dispatcher!.holds(t);
-      },
-      // (A train with no stops goes anywhere: it gives way first.)
       routed: (engine) => (this.routes.get(engine)?.stops.length ?? 0) > 0,
-      goal: (engine) => this.goalOf(engine, 0),
-      otherRoad: (id, by) => {
-        const t = sim.getTrain(id);
-        return !!t && this.router.giveWayRoad(t, sim.piecesUnder(by));
-      },
+      route: (e) => this.dispatchRoute(e),
+      // (Busy: the depot or a kit's stop holds it (working, its dwell), or it's turning back: it asks for nothing.)
+      busy: (train) => train.turnback >= 0 || this.depotCap(train) === 0 || this.kitStops.cap(train) === 0,
+      extraCap: (train) => this.extraCap(train),
+      dispatcherExtras: (traffic) => ({
+        overruled: (train) => (traffic.router.speedCap(train) < 1 ? "points" : this.sim.heldHow(train.id)),
+        pointsWaitBy: (engine) => {
+          const w = traffic.router.waitOf(engine);
+          return w && w.kind === "points" && typeof w.by === "number" ? w.by : -1;
+        },
+      }),
     });
     this.breakdown = new Breakdown(layout, sim, {
       onLine: (engine) => this.lineIdOf.has(engine),
@@ -1225,15 +1201,23 @@ export class Economy {
     return this.lineIdOf.get(engine) ?? -(engine + 1);
   }
 
+  /** The routing stack (routing/traffic.ts): sections, the router, stalls and the dispatcher, wired once. */
+  readonly traffic: Traffic;
   /**
    * Trains of a line that wait for each other (see sections.ts): a train in a slot (a passing loop's road, a line end)
    * goes on into the single track ahead only holding it and a slot at its far end.
    */
-  readonly sections: Sections;
+  get sections(): Sections {
+    return this.traffic.sections;
+  }
   /** Which way routed trains go, and the points set for them (and lever taps on points): see routing/router.ts. */
-  readonly router: Router;
+  get router(): Router {
+    return this.traffic.router;
+  }
   /** Trains stuck for good (a ring of waits, or a line's held train in the way), for their cards: see stalls.ts. */
-  readonly stalls: Stalls;
+  get stalls(): Stalls {
+    return this.traffic.stalls;
+  }
   /** Breakdown cranes at work (Game mode's Breakdown crane: src/economy/breakdown.ts). */
   readonly breakdown: Breakdown;
 
@@ -3547,101 +3531,68 @@ export class Economy {
    * The sim's speed limit for a powered train: a depot's (see `depotCap`), and a kit's stop's (a platform: see
    * `KitStops`), whichever is lower.
    */
-  private capFor(train: Train): number {
-    // Held where it stands (a train gone abroad on the ferry: src/game/ferry.ts): by any of its cars, so it stays held
-    // through turning round.
+  /**
+   * The economy's caps on a train before sections' (or the dispatcher's) and the router's (`Traffic.cap`): held where
+   * it stands (a train gone abroad on the ferry: src/game/ferry.ts) by any of its cars, so it stays held through turning
+   * round; a depot's; a kit's stop's. 0 holds it.
+   */
+  private extraCap(train: Train): number {
     if (this.held.size > 0) for (const c of train.cars) if (this.held.has(c.id)) return 0;
     const depot = this.depotCap(train);
     if (depot === 0) return 0;
     const kit = this.kitStops.cap(train);
     if (kit === 0) return 0;
-    // (With the dispatcher on (§8 step 2), its holds in place of sections'.)
-    // (Trains it doesn't hold (hand-run, parked) keep sections' cap: it never grants them anything.)
-    const held = this.dispatcher?.holds(train) ? this.dispatcher.cap(train) : this.sections.cap(train);
-    return Math.min(depot, kit, held, this.router.speedCap(train));
+    return Math.min(depot, kit);
   }
+
 
   /**
    * The dispatcher (routing/dispatcher.ts, dispatcher spec §8 step 2): behind a setting, off by default. On, it grants
    * track to routed trains in place of sections' holds, steering hints and signal gate; off, as before.
    */
-  dispatcher: Dispatcher | null = null;
+  get dispatcher(): Dispatcher | null {
+    return this.traffic.dispatcher;
+  }
 
   useDispatcher(on: boolean): void {
-    if (on === !!this.dispatcher) return;
-    const sim = this.sim;
-    if (on) {
-      const d = new Dispatcher({
-        layout: this.layout,
-        sim,
-        giveWayAhead: (t, into) => this.router.giveWayRoad(t, new Set(into.keys()), into),
-        route: (e) => {
-          const route = this.routeOf(e);
-          if (!route || route.stops.length === 0) return null;
-          // (A depot of several tracks: its next stop is the track it's sent to (`trackFor`, as the router and sections
-          // steer for), or stands on; as its own piece, own-10's Logs one was planned onto the sawmill's track a Planks
-          // train stood on, with its second track free, and the four trains knotted in 10 s.)
-          const n = route.stops.length;
-          const i = route.next % n;
-          // (Not a stop on another railway than the train's: no way leads there (`skipApart`), and planned round by it
-          // the train was held for good on the mill's track, the user's 2026-11-26 map with the dispatcher on. Its next
-          // is the next stop kept.)
-          const t = this.sim.findCar(e)?.train;
-          const net = t ? this.networkOf(t.bogies[0].pieceId) : -1;
-          const kept = (k: number) => net === -1 || this.stopOnRailway(route.stops[k].depotId, net);
-          const stops: number[] = [];
-          let next = -1;
-          for (let j = 0; j < n && next === -1; j++) if (kept((i + j) % n)) next = (i + j) % n;
-          if (next === -1) return null;
-          let at = 0;
-          for (let k = 0; k < n; k++) {
-            if (!kept(k)) continue;
-            if (k === next) at = stops.length;
-            const d = this.depots[route.stops[k].depotId];
-            if (!d || !this.onMap(d)) return null;
-            // (A further stop of several tracks: one of them on the train's railway, where its own isn't (the user's
-            // 2026-11-26 map: Warehouse 1's own track on the main line, its second on the green line Pink line 3 and
-            // Teal line 3 run on; planned round by its own, they stood for good).
-            const own = k !== i && this.tracks.has(d.id) && net !== -1 && this.networkOf(d.pieceId) !== net ? this.reachableTracks(d).find((p) => this.networkOf(p) === net) : undefined;
-            stops.push(own !== undefined ? own : k !== i || !TRACKS_IN_DISPATCH.on || !this.tracks.has(d.id) ? d.pieceId : route.at ? this.trackAt(e, d) : this.trackFor(e, d));
-          }
-          // (All kept, as nearly always: as before, its own next.)
-          return { stops, next: stops.length === n ? route.next : at, at: !!route.at && next === i };
-        },
-        // (Busy: the depot or a kit's stop holds it (working, its dwell), or it's turning back: it asks for nothing.)
-        busy: (train) => train.turnback >= 0 || this.depotCap(train) === 0 || this.kitStops.cap(train) === 0,
-        drive: (train) => this.drive(train),
-        // (A grant steers it at once, as a sections grant does: the router sets the points ahead.)
-        granted: (engine) => this.sections.steerSoon.add(engine),
-        overruled: (train) => (this.router.speedCap(train) < 1 ? "points" : this.sim.heldHow(train.id)),
-        lineOf: (engine) => this.lineIdOf.get(engine) ?? -1,
-        swapping: (engine) => this.sections.swapping(engine),
-          couldSwap: (engine) => this.sections.couldSwap(engine),
-          couldStepAside: (engine) => this.sections.couldStepAside(engine),
-          sectionsMayPass: (ref, id) => this.sections.mayPass(ref, id),
-          sectionsPassVersion: () => this.sections.passVersion(),
-          asideNow: (engine) => this.sections.asideNow(engine),
-          swapFailed: (engine) => this.sections.swapFailed(engine),
-        pointsWaitBy: (engine) => {
-          const w = this.router.waitOf(engine);
-          return w && w.kind === "points" && typeof w.by === "number" ? w.by : -1;
-        },
-      });
-      this.dispatcher = d;
-      // (A move past a plain signal still needs its whole block free: without it, trains ran deep into single track and
-      // met head on further than a decision looks (eight maps: 22-30 jams against main's 6-7).)
-      BLOCK_RULE.on = true;
-      // (The signals are its holds (routing redesign §3.6, §4.4): its leave past them, and what they show at rest. Who
-      // goes on past is its holds' and the blocks': the owner deciding that alone (`OWNER` off) ran trains deep into
-      // single track, 22-30 jams against 0-3 on three maps.)
-      sim.signalOwner = d.signalOwner(OWNER.on);
-    } else {
-      this.dispatcher?.dispose();
-      this.dispatcher = null;
-      BLOCK_RULE.on = false;
-      sim.signalOwner = this.sections.signalOwner();
-    }
+    this.traffic.useDispatcher(on);
   }
+
+  /** The dispatcher's view of a routed train's stops (`useDispatcher`). */
+  private dispatchRoute(e: number): { stops: number[]; next: number; at: boolean } | null {
+    const route = this.routeOf(e);
+    if (!route || route.stops.length === 0) return null;
+    // (A depot of several tracks: its next stop is the track it's sent to (`trackFor`, as the router and sections
+    // steer for), or stands on; as its own piece, own-10's Logs one was planned onto the sawmill's track a Planks
+    // train stood on, with its second track free, and the four trains knotted in 10 s.)
+    const n = route.stops.length;
+    const i = route.next % n;
+    // (Not a stop on another railway than the train's: no way leads there (`skipApart`), and planned round by it
+    // the train was held for good on the mill's track, the user's 2026-11-26 map with the dispatcher on. Its next
+    // is the next stop kept.)
+    const t = this.sim.findCar(e)?.train;
+    const net = t ? this.networkOf(t.bogies[0].pieceId) : -1;
+    const kept = (k: number) => net === -1 || this.stopOnRailway(route.stops[k].depotId, net);
+    const stops: number[] = [];
+    let next = -1;
+    for (let j = 0; j < n && next === -1; j++) if (kept((i + j) % n)) next = (i + j) % n;
+    if (next === -1) return null;
+    let at = 0;
+    for (let k = 0; k < n; k++) {
+      if (!kept(k)) continue;
+      if (k === next) at = stops.length;
+      const d = this.depots[route.stops[k].depotId];
+      if (!d || !this.onMap(d)) return null;
+      // (A further stop of several tracks: one of them on the train's railway, where its own isn't (the user's
+      // 2026-11-26 map: Warehouse 1's own track on the main line, its second on the green line Pink line 3 and
+      // Teal line 3 run on; planned round by its own, they stood for good).
+      const own = k !== i && this.tracks.has(d.id) && net !== -1 && this.networkOf(d.pieceId) !== net ? this.reachableTracks(d).find((p) => this.networkOf(p) === net) : undefined;
+      stops.push(own !== undefined ? own : k !== i || !TRACKS_IN_DISPATCH.on || !this.tracks.has(d.id) ? d.pieceId : route.at ? this.trackAt(e, d) : this.trackFor(e, d));
+    }
+    // (All kept, as nearly always: as before, its own next.)
+    return { stops, next: stops.length === n ? route.next : at, at: !!route.at && next === i };
+  }
+
 
   /**
    * The speed limit a depot puts on a powered train: on an automatic depot where one of its cars has work, it pulls up
@@ -4244,12 +4195,9 @@ export class Economy {
     if (this.routes.size > 0) this.turnAtLineEnds();
     // (Trains taken off their line, stopping once clear of points.)
     if (this.stopsClear.size > 0) for (const engine of [...this.stopsClear.keys()]) this.stopIfClear(engine);
-    // Switches ahead of routed trains (routing/router.ts; nothing with none).
-    this.router.tick();
-    // (The dispatcher, where it's on: grants on events.)
-    this.dispatcher?.tick();
-    // Trains stuck for good, for their cards (every CHECK_TICKS, with two trains or more).
-    this.stalls.tick();
+    // Switches ahead of routed trains (routing/router.ts; nothing with none), the dispatcher's grants where it's on, and
+    // trains stuck for good, for their cards (routing/traffic.ts).
+    this.traffic.tick();
     // Breakdown cranes driving out and lifting trains (a look every half second with none at work).
     this.breakdown.tick();
     // (The invariants, where they're on: they only read.)

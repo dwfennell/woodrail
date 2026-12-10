@@ -107,16 +107,16 @@ describe.skipIf(!ENV.JAMS)("the jams bar: the reference maps, each jam cleared a
           const snaps = snapOf(world.layout, world.sim, world.economy);
           // (A dispatcher's decision here: its trains built (the dispatcher keeps them, cached), then one search at its cap.)
           const t0 = performance.now();
-          const trains = snaps.map((x) => buildTrain(world.layout, x));
+          const trains = snaps.map((x) => buildTrain(world.layout, x, undefined, undefined, !!world.economy.dispatcher));
           const t1 = performance.now();
           const k = trains.findIndex((t) => t.key === engine);
           const d = k < 0 ? null : search(trains, stretchOf(trains, k), { cap: DISPATCH_STATES, backUps: true });
           const t2 = performance.now();
           const decide = d ? { build: t1 - t0, ms: t2 - t1, states: d.states, capped: d.capped, trains: stretchOf(trains, k).length, value: d.value, of: d.of } : undefined;
-          const j = judgeStretch(world.layout, snaps, engine);
+          const j = judgeStretch(world.layout, snaps, engine, undefined, undefined, undefined, undefined, !!world.economy.dispatcher);
           const then = kept.get(since - BEFORE_S);
           const all = (x: StretchJudgement | null) => !!x && x.value >= x.of;
-          const b = !j || all(j) || !then ? null : judgeStretch(world.layout, then, engine, j.keys);
+          const b = !j || all(j) || !then ? null : judgeStretch(world.layout, then, engine, j.keys, undefined, undefined, undefined, !!world.economy.dispatcher);
           const verdict = !j ? "none" : all(j) ? (j.plain >= j.of ? "resolvable" : "detour") : all(b) ? "avoidable" : j.backUp && j.backUp.value > j.value ? "backup" : j.capped || b?.capped ? "unknown" : "layout";
           stretch.push({ at: now, engine, verdict, now: j, before: b, decide, ...(ENV.JAMS_STRETCH_DUMP ? { snaps } : {}) });
         };
@@ -142,6 +142,7 @@ describe.skipIf(!ENV.JAMS)("the jams bar: the reference maps, each jam cleared a
             const st = trainState(eco.sim, eco, t, found ? found.train.cars[found.index].lever : 0);
             return st.kind === "stuck" ? `stuck:${st.why}` : st.kind;
           },
+          blockRule: () => !!eco.dispatcher,
         });
         const tick = hooks.tick;
         hooks.tick = () => {

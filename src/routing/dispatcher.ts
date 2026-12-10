@@ -886,7 +886,7 @@ export class Dispatcher {
       // (own-10: Logs two, granted loop 2's free road as it left the sawmill, was built afresh as its route moved on,
       // its way the booked road with Planks two on it; it stood on the loop's points for good).)
       const onDetour = KEEP_DETOUR.on && !!h && !!h.t.avoid && h.path.some((n) => h.t.detour[n] === 1);
-      const t = onDetour ? buildTrain(layout, s, undefined, h!.t.avoid) : buildTrain(layout, s);
+      const t = onDetour ? buildTrain(layout, s, undefined, h!.t.avoid, true) : buildTrain(layout, s, undefined, undefined, true);
       if (!s.stops || !s.lever || this.handedOff.has(s.key)) return t;
       const trainId = sim.findCar(s.key)?.train.id ?? -1;
       if (h) {
@@ -1182,7 +1182,7 @@ export class Dispatcher {
     else if (r.plain < r.of && h.stood >= 0 && this.host.sim.ticks - h.stood >= ((DETOUR_SOON.on && r.first[0] < 0 && r.plain === 0) || (DETOUR_KNOT.on && r.first[0] < 0 && (KNOT_ANY || members.length === 2) && this.knotted(engine, h)) ? DETOUR_SOON_S : REROUTE_AFTER_S) * 120 && r.states < DISPATCH_STATES && this.host.sim.ticks - (h.detourAt ?? -Infinity) >= DETOUR_EVERY_S * 120) {
       h.detourAt = this.host.sim.ticks;
       // (Stuck: with detours.)
-      const dt = withDetours(this.host.layout, snaps, placed, members);
+      const dt = withDetours(this.host.layout, snaps, placed, members, undefined, true);
       if (dt) {
         const rd = search(dt, members, { cap: DISPATCH_STATES - r.states, backUps: false, order, taken, takenFirst: transit ?? TAKEN_FIRST.on, detours: true, weights, oneWay: this.oneWay });
         if (rd.detourValue > r.plain && rd.firstD[0] >= rd.detourValue && rd.firstToD[0] >= 0) {
