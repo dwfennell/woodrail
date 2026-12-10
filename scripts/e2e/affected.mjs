@@ -202,8 +202,9 @@ export const RULES = [
   ["scripts/e2e/feedback-flow.mjs", ["touch:feedback", "click:feedback"]],
   ["scripts/e2e/pin-clocks.mjs", [...SMOKE, "station-clock", "signals", "life", "gl-lost"]],
   ["scripts/e2e/affected.mjs", []],
-  // CI's planner and runner (.github/workflows/e2e.yml): no suite of its own; the workflow's own run is its test.
-  [["scripts/e2e/ci.mjs", "scripts/e2e/durations.json", ".github/**"], []],
+  // CI's planner and runner (.github/workflows/e2e.yml), its unit shards by time and its timings: no suite of their
+  // own; the workflow's own run is their test.
+  [["scripts/e2e/ci.mjs", "scripts/e2e/durations.json", ".github/**", "scripts/unit-shards.mjs", "scripts/unit-durations.json", "tools/ci-times.mjs"], []],
   // The Pages deploy's keeping of old builds' files: its unit test (scripts/pages-keep-assets.test.mjs); nothing in the game.
   [["scripts/pages-keep-assets.mjs", "scripts/pages-keep-assets.test.mjs"], []],
   ["scripts/e2e/phone-audit.mjs", []],
@@ -523,6 +524,13 @@ function changedLines(base, path) {
  */
 export const COPY_SMOKE = ["touch:game-shelves,train-card"];
 
+/**
+ * What a layout-only CSS change gets on top of the suites whose scripts name the changed rules' classes
+ * (lib/diff-kind.mjs, "layout"): SMOKE, the game's main screens at a phone's size and a desktop's, by touch and mouse,
+ * so a change that moves a neighbour out of reach on a screen no suite names is still caught somewhere.
+ */
+export const LAYOUT_SMOKE = SMOKE;
+
 /** A suite's e2e script and the local scripts it imports (not lib/), as [path, source]. */
 function suiteSources(suite, read) {
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -559,8 +567,10 @@ export function gitReaders(base) {
  *
  * A file whose change is only comments maps to nothing; only words ("copy", see lib/diff-kind.mjs) or only paint
  * (CSS colours, shadows) maps to the suites that refer to those words or classes, and COPY_SMOKE, instead of its
- * rules. An e2e script's own words-only change still runs its own suite (its words are what it asserts). Anything
- * else is code, and gets the rules as before.
+ * rules. Only class-scoped CSS layout ("layout": every rule changed is scoped by classes that aren't utilities) maps
+ * to the suites whose scripts name those classes, and LAYOUT_SMOKE; with no suite naming them, to its rules. An e2e
+ * script's own words-only change still runs its own suite (its words are what it asserts). Anything else is code, and
+ * gets the rules as before.
  */
 export function affected(paths, base = null, readers = base ? gitReaders(base) : null) {
   const want = new Map();
@@ -582,7 +592,7 @@ export function affected(paths, base = null, readers = base ? gitReaders(base) :
     const own = /^(scripts|tools)\/e2e\/[^/]+\.mjs$/.test(path) && suiteOfScript(path);
     const change = readers ? classify(path, readers.before(path), readers.after(path)) : { kind: "code" };
     if (change.kind === "same" || change.kind === "comment") { light.push({ path, kind: change.kind === "same" ? "comment" : change.kind }); continue; }
-    if (change.kind === "copy" || change.kind === "paint") {
+    if (change.kind === "copy" || change.kind === "paint" || change.kind === "layout") {
       const hits = [];
       for (const [suite, files] of allSources()) {
         for (const [file, src] of files) {
@@ -598,8 +608,15 @@ export function affected(paths, base = null, readers = base ? gitReaders(base) :
           break;
         }
       }
+      if (change.kind === "layout" && !hits.length) {
+        // (A layout change no suite looks at: the rules, as code. When in doubt, broad.)
+        for (const [globs, targets] of RULES) if (matches(globs, path)) targets.forEach(add);
+        if (own) add(own);
+        light.push({ path, kind: "layout", classes: change.classes, suites: [], ruled: true });
+        continue;
+      }
       if (own && !hits.some((h) => h.split(":")[0] === own)) (add(own), hits.push(own));
-      COPY_SMOKE.forEach(add);
+      (change.kind === "layout" ? LAYOUT_SMOKE : COPY_SMOKE).forEach(add);
       light.push({ path, kind: change.kind, ...(change.strings ? { strings: change.strings } : { classes: change.classes }), suites: hits });
       continue;
     }
@@ -661,7 +678,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   console.log(`${paths.length} paths changed against ${base}.`);
   for (const l of light) {
-    const what = l.kind === "comment" ? "comments only: no suite" : l.kind === "copy" ? `words only (${l.strings.length} strings): ${l.suites.join(", ") || "no suite refers to them"} + smoke` : `paint only (.${l.classes.join(" .")}): ${l.suites.join(", ") || "no suite refers to them"} + smoke`;
+    const what =
+      l.kind === "comment" ? "comments only: no suite"
+      : l.kind === "copy" ? `words only (${l.strings.length} strings): ${l.suites.join(", ") || "no suite refers to them"} + smoke`
+      : l.kind === "layout" ? (l.ruled ? `layout only (.${l.classes.join(" .")}), but no suite names them: its rules` : `layout only (.${l.classes.join(" .")}): ${l.suites.join(", ")} + smoke`)
+      : `paint only (.${l.classes.join(" .")}): ${l.suites.join(", ") || "no suite refers to them"} + smoke`;
     console.log(`  ${l.path}: ${what}`);
   }
   if (unmapped.length) console.log(`Unmapped (given the smoke set; add a rule in scripts/e2e/affected.mjs): ${unmapped.join(" ")}`);

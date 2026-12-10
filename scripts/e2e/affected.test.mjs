@@ -66,10 +66,23 @@ describe("classifyCss", () => {
   it("a colour: paint, naming the rule's classes", () => {
     expect(classifyCss(before, before.replace("#333", "#6a4a2c"))).toEqual({ kind: "paint", classes: ["card"] });
   });
-  it("a size, a new rule or a changed selector is code", () => {
-    expect(classifyCss(before, before.replace("4px", "6px")).kind).toBe("code");
-    expect(classifyCss(before, before + ".x { color: red; }").kind).toBe("code");
-    expect(classifyCss(before, before.replace(".card {", ".card2 {")).kind).toBe("code");
+  it("a size, a new rule or a changed selector, scoped by classes: layout, naming them", () => {
+    expect(classifyCss(before, before.replace("4px", "6px"))).toEqual({ kind: "layout", classes: ["card", "b"] });
+    expect(classifyCss(before, before + ".x { color: red; }")).toEqual({ kind: "layout", classes: ["x"] });
+    expect(classifyCss(before, before.replace(".card {", ".card2 {"))).toEqual({ kind: "layout", classes: ["card", "card2"] });
+    expect(classifyCss(before, before + ".card:not(:has(> :nth-child(4))) { gap: 2px; }")).toEqual({ kind: "layout", classes: ["card"] });
+  });
+  it("layout not scoped by a class is code: :root, a bare element, *, :not() alone, a @keyframes, a utility", () => {
+    expect(classifyCss(before, before + ":root { --gap: 4px; }").kind).toBe("code");
+    expect(classifyCss(before, before + "button { padding: 2px; }").kind).toBe("code");
+    expect(classifyCss(before, before + ".card, p { margin: 0; }").kind).toBe("code");
+    expect(classifyCss(before, before + ".card * { margin: 0; }").kind).toBe("code");
+    expect(classifyCss(before, before + "div:not(.card) { margin: 0; }").kind).toBe("code");
+    expect(classifyCss(before, before + "@keyframes k { 50% { width: 2px; } }").kind).toBe("code");
+    const util = Array.from({ length: 21 }, (_, i) => `.chip.u${i} { color: red; }`).join("\n");
+    expect(classifyCss(before + util, before + util + "\n.chip { height: 40px; }").kind).toBe("code");
+    // (A utility beside a rarer class: the rarer one scopes it.)
+    expect(classifyCss(before + util, before + util + "\n.chip.card { height: 40px; }")).toEqual({ kind: "layout", classes: ["card"] });
   });
 });
 
@@ -97,6 +110,21 @@ describe("affected, on real commits", { timeout: 60_000 }, () => {
     const code = affected(paths, null, readers).light.filter((l) => l.kind !== "comment").map((l) => l.path);
     expect(code.filter((p) => p.startsWith("src/"))).toEqual([]);
     expect(pick("1364338^", "1364338").suites.signals).toBe("all");
+  });
+  it.skipIf(!has("54db7a5"))("54db7a5 (the new game's chips: .new-game-* layout only): new-game and the smoke, not style.css's 13 suites", () => {
+    const { suites, light } = pick("54db7a5~1", "54db7a5");
+    expect(light.find((l) => l.path === "src/style.css")?.kind).toBe("layout");
+    expect(suites["new-game"]).toBe("all");
+    for (const s of ["phone-room", "learn-more", "situation-loops", "lines-here", "wonders", "yard-machines", "power", "locked", "names", "focus-ring"]) expect(suites[s]).toBeUndefined();
+    for (const t of SMOKE) expect(suites[t.split(":")[0]]).toBeDefined();
+    // (As code, before the layout kind: 13 suites.)
+    expect(Object.keys(pick("54db7a5~1", "54db7a5", { classify: false }).suites).length).toBeGreaterThanOrEqual(13);
+  });
+  it("a layout change no suite names: style.css's rules, as code", () => {
+    const css = ".zz-nowhere-a { display: flex; }\n";
+    const { want, light } = affected(["src/style.css"], null, { before: () => css, after: (p) => (p === "src/style.css" ? css.replace("flex", "grid") : git("show", `HEAD:${p}`)) });
+    expect(light[0]).toMatchObject({ kind: "layout", ruled: true });
+    for (const s of ["phone-room", "locked", "names", "focus-ring", "wonders", "power"]) expect(want.has(s)).toBe(true);
   });
   it("an unmapped path still gets the full smoke set", () => {
     const { want } = affected(["src/nowhere/new.ts"], null, { before: () => null, after: () => "export const a = 1;" });

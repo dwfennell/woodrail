@@ -143,7 +143,12 @@ comments changed: no suite. Only strings changed, and every changed string reads
 "…", sentence punctuation; not a lowercase name, class list or selector): the suites whose scripts hold those words
 (old or new; touch narrowed to the groups whose lines hold them), plus `COPY_SMOKE` (touch `game-shelves,train-card`).
 Only paint-only declarations (colours, backgrounds, shadows) in existing CSS rules: the suites naming the rules'
-classes, plus `COPY_SMOKE`. Anything else, or a file it can't read for sure, gets the rules. The output prints a line
+classes, plus `COPY_SMOKE`. Only class-scoped layout ("layout": every CSS rule changed, added or removed has, in each of
+its selectors, a class outside `:not()`/`:is()`/`:has()` that isn't a utility named in more than 20 rules, like
+`.chip`; inside `@media`, `@supports` or `@container` at most): the suites naming those classes, plus `LAYOUT_SMOKE`
+(`SMOKE`); if no suite names them, the file's rules. `:root`, a bare element, `*`, `@keyframes`, a rule of
+utilities: code. (54db7a5, `.new-game-*` only: `new-game` and the smoke, about 16 min, against style.css's 13 suites
+and 72.) Anything else, or a file it can't read for sure, gets the rules. The output prints a line
 for each such file. Tests: `scripts/e2e/affected.test.mjs` (real past commits). Which tier of checks a branch needs
 overall: the `/check` skill.
 
@@ -216,13 +221,19 @@ The jobs:
   split by its groups (`E2E_ONLY`); a shard's units of one suite run as one invocation. Durations are rough, from
   `scripts/e2e/durations.json`. It also runs `npm run build` (typecheck + vite) once; a shard that needs `dist/`
   (e2e:tray) downloads it instead of building.
-- **shard N**: one runner a shard (4 cores, SwiftShader, Playwright's own Chromium, cached): each suite as the gate
+- **shard N**: one runner a shard (4 cores, SwiftShader, Playwright's own Chromium, cached; no `apt`: the system
+  packages Chromium needs that the runner image lacks, fonts mostly, come from `.deb`s cached per image version, and
+  from apt only the first time on a new image or Playwright): each suite as the gate
   runs it (`npm run -s e2e:<suite>`, `E2E_ONLY=…` for groups); it passes on exit 0 and the gate's pass line. A failure
   is retried once (the groups that passed are cached, so only the failed ones run again); a second failure is real.
   A suite is killed past 2.5× its estimate (15–55 min).
-- **unit 1/4 … 4/4**: vitest, `--shard`.
+- **unit 1/4 … 4/4**: vitest, the files dealt by measured time (`scripts/unit-shards.mjs`, `--plan 4` prints the
+  shards; times in `scripts/unit-durations.json`, refreshed with `--write` from a Vitest JSON report: each unit job
+  uploads its own as `unit-times-<i>`). A new file counts as the median.
+- **lint**: Biome.
 - **e2e**: the one check to gate on. It passes only when every shard reported and every suite passed (a flaky pass,
-  green on its retry, counts as a pass and is marked ⚠️).
+  green on its retry, counts as a pass and is marked ⚠️), and the unit and lint jobs passed (rows of their own in its
+  table, and `jobs` in `e2e-results.json`).
 
 **Reading results.** The `e2e` job's summary has a table: suite (and groups), result, seconds, shard. The artifact
 `e2e-results` holds `e2e-results.json`: `ok`, `tree` (the tested merge's `git rev-parse HEAD^{tree}`: match it against

@@ -27,6 +27,9 @@ npm run e2e:affected                                       # the suites it picks
   scripts refer to the old or new words, plus `COPY_SMOKE` (touch `game-shelves,train-card`, about 1.5 min).
 - **paint only**: a CSS colour, background or shadow in an existing rule. It picks the suites that name the rule's
   classes, plus `COPY_SMOKE`.
+- **layout only**: CSS sizes, gaps, display and the like, in rules scoped by classes that aren't utilities (see
+  `docs/agents/e2e.md`). It picks the suites that name those classes, plus `SMOKE`; if none names them, style.css's
+  rules. This is the UI tier, not copy: look at the screen at 360 px.
 - Anything else is code and gets the full rules, as before. A changed class name, key or event name in a string is
   code.
 
