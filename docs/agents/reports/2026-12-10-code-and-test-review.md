@@ -45,7 +45,7 @@ numbers are T3 (copy and layout tier: 72 → about 15 min), T4 (unit: see below)
 ### How long things take today (measured)
 
 **Unit suite** (`npx vitest run --reporter=json`, then `node tools/unit-times.mjs`): 491 files, 8,739 tests (8,616
-passed, 123 skipped). Wall time **19.7 min** on this box (with three readers grepping beside it). The files' own times add up to **50.7 min**; 4 cores can't do better
+passed, 123 skipped). Wall time **20.0 min** on this box, run twice (19.7 and 20.0; the second with nothing beside it, its files' times 52.6 min: the figures below are the first run's). The files' own times add up to **50.7 min**; 4 cores can't do better
 than 12.7 min, and no better than the slowest file.
 
 | | min | share |
@@ -267,8 +267,9 @@ things it leaves: `src/track/**` and `src/landscape/**` pull draw (90 min) and s
   bundle would save perhaps 10 min of the 50. M, and fiddly (mocks, source maps); T4 and P1 are cheaper for the same
   minutes. Noted so nobody is surprised that a tick optimisation shows smaller in `npm test` than in the bench.
 - **Docs say ~6 and ~12 min for `npm test`** (`check` skill: "~6 min"; its sample hand-over: 6,136 tests, 5m41s).
-  It was 19.7 min here for 8,739 tests, and the files' times alone are 12.7 min over four cores: say "12–20 min
-  on a 4-core box" and let the hand-over's own time speak.
+  It was 20 min here for 8,739 tests, twice. The files' times over the wall time is 2.6, on 4 cores: part is the
+  tail (the last 10 min is `sections-qa` alone on one worker: T4), part may be Vitest's worker count (not checked:
+  try `--maxWorkers=4` and compare). Say "12–20 min on a 4-core box" in the docs.
 - **A new file under `tools/` that isn't an e2e script is "unmapped"** and gets the smoke set (this branch's two
   scripts do). `IGNORE` lists such tools one by one; a `tools/*.mjs` entry would do.
 - **`.e2e-cache` isn't kept between CI jobs**, so "Re-run failed jobs" reruns a whole shard, not its failed groups.
