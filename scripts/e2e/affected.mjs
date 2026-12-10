@@ -447,6 +447,8 @@ export const RULES = [
   ["src/game/save-controller.ts", ["saves", "lost-save", "save-safety", "cloud", "stats", "new-game", "gl-lost"]],
   // Your games: its sheet, a game opened or made beside the others, Continue, an earlier version restored.
   ["src/game/games-controller.ts", ["saves", "lost-save", "save-safety", "new-game", "cloud"]],
+  // The title's cloud offers and Continue from cloud; the opening screen at start-up (the title over the loading screen).
+  ["src/game/title-controller.ts", [...SMOKE, "cloud", "boot-retry", "saves", "phone-room"]],
   // The debug handle (window.woodrail): how every suite drives the game. Its check has no suite of its own (it runs in
   // e2e:affected --check and CI's lint job).
   ["src/debug/debug-handle.ts", SMOKE],

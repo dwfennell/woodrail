@@ -19,7 +19,7 @@ import { mapCode } from "./landscape/water";
 import { loadLastBuilt, saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
 import { loadLinkedMap, mapText } from "./persist/bug-map";
 import { loadSaveSchemas } from "./persist/schemas";
-import { hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadSteps, loadStickers, loadStickersSeen, loadTips, OLDER_SAVE, SAVE_VERSION, saveGoals, saveProgress, saveSteps, saveStickers, saveStickersSeen, saveTips, serializeWorld } from "./persist/save";
+import { hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadSteps, loadStickers, loadStickersSeen, loadTips, OLDER_SAVE, saveGoals, saveProgress, saveSteps, saveStickers, saveStickersSeen, saveTips, serializeWorld } from "./persist/save";
 import type { EditKind } from "./persist/cloud";
 import { recentErrors, reporter, startLog, type Reporter } from "./debug/report";
 import { GoalTracker, goalTickTitle, payGoal, secondEngineTip, type GoalGuide } from "./game/goals";
@@ -130,7 +130,6 @@ import { installClickShield } from "./ui/click-shield";
 import { startUpdateCheck } from "./ui/update-check";
 import { installFocusRing } from "./ui/focus-ring";
 import { CloudCard } from "./ui/cloud-card";
-import { titleOffers, type TitleOffer } from "./persist/cloud-known";
 import { Snapshots } from "./stats/snapshots";
 import { askAfterGoals, SANDBOX_ASK_MS } from "./stats/stats";
 import { StepTracker, worldSteps } from "./stats/steps";
@@ -205,7 +204,8 @@ import { SecondTick } from "./game/second-tick";
 import { installDebugHandle } from "./debug/debug-handle";
 import { SaveController } from "./game/save-controller";
 import { GamesController } from "./game/games-controller";
-import { entryPlayed, loadBar, loading, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
+import { TitleController } from "./game/title-controller";
+import { entryPlayed, loadBar, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
 
@@ -1353,7 +1353,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     {
       play: (next, fresh) => (fresh ? askNewMap(next, undefined, (c, seed) => (next === "game" ? void newGameBeside(c, seed) : play(next, true, c, seed))) : next === "game" ? continueGame() : play(next, false)),
       loadCloud,
-      continueCloud: cloud ? continueCloud : undefined,
+      continueCloud: cloud ? (offer) => titleCtl.continueCloud(offer) : undefined,
       games: () => openGames(),
     },
     { thumbnails, cloudNote: cloud && cloudWhere.mayForget ? "Been here before? On iPhone and iPad, itch.io forgets your railway when you leave: load it again with your code." : undefined },
@@ -1389,165 +1389,26 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   const continueGame = () => games.continueGame();
   const newGameBeside = (c: NewGameChoices, seed: number) => games.newGameBeside(c, seed);
 
-  /** The cloud railways the title offers (cloud-known.ts), from what's remembered: no waiting on the cloud. */
-  function showCloudOffers(): void {
-    if (cloud) title.setCloudOffers(titleOffers(cloud.known.list(), cloud.currentCode(), SAVE_VERSION));
-  }
-  /** The remembered codes asked of the cloud again, once a page, in the background: the offers redrawn if they changed. */
-  let knownRefreshed = false;
-  function refreshCloudOffers(): void {
-    showCloudOffers();
-    if (!cloud || knownRefreshed) return;
-    knownRefreshed = true;
-    void cloud.refreshKnown().then((changed) => changed && title.shown && showCloudOffers(), () => {});
-  }
-
-  /**
-   * The title's "Continue from cloud": under the code in use, the mode's copy checked again with the start-up check's
-   * rules (newer wins, the other kept as the backup); under a code used before, that code taken up again (this device's
-   * railways kept as backups), as the cloud card's Load does. Either way the game starts again on what storage holds.
-   */
-  async function continueCloud(offer: TitleOffer): Promise<string | void> {
-    if (!cloud) return;
-    const offline = "Can't reach the cloud right now. Try again soon.";
-    if (offer.current) {
-      const res = await cloud.takeNewer(offer.mode);
-      if (!res.ok) return res.error === "offline" ? offline : res.error === "newer" ? "Saved by a newer Woodrail: reload the page to update, then try again" : "Still saving: try again in a moment";
-      if (res.changed) {
-        try {
-          if (res.note) sessionStorage.setItem(CLOUD_NOTE_KEY, JSON.stringify({ mode: offer.mode, note: res.note }));
-        } catch {
-          // (Not said.)
-        }
-        reloadInto(offer.mode);
-        return;
-      }
-      // (This device's own was the later: nothing taken, nothing lost.)
-      if (res.note) cloudNotes[offer.mode] = res.note;
-      play(offer.mode, false);
-      return;
-    }
-    const res = await cloud.useCode(offer.code);
-    if (res.ok) {
-      reloadInto(res.took.includes(offer.mode) ? offer.mode : (res.took[0] ?? offer.mode));
-      return;
-    }
-    if (res.error === "nothing") {
-      cloud.known.forget(offer.code);
-      // (Redrawn a moment later: the message is read first.)
-      setTimeout(showCloudOffers, 4000);
-      return "That railway isn't saved online any more";
-    }
-    return res.error === "newer" ? "Saved by a newer Woodrail: reload the page to update, then try again" : res.error === "tries" ? "Too many tries from here: wait a minute, then try again" : offline;
-  }
+  // The title's cloud offers and its Continue from cloud, and the opening screen at start-up (the title over the loading
+  // screen, laid out, and the loading screen let go): src/game/title-controller.ts.
+  const titleCtl = new TitleController({
+    title,
+    cloudNotes,
+    showTitleCards: () => showTitleCards(),
+    play: (next, fresh) => play(next, fresh),
+  });
 
   /** Paused or not when the title came up (the game pauses behind the title, so the still backdrop costs nothing). */
   let pausedBeforeTitle = false;
 
-  /** The title is up over the opening screen (at start-up), not over the map: the map shows once a mode is chosen. */
-  let overOpening = false;
-  /** A mode was chosen on the opening screen, and the map is about to be built. */
-  let leaving = false;
-
   /** At start-up: the title over the opening screen (its toys behind the cards), the map built and waiting unseen. */
   function showTitleOverOpening(): void {
-    overOpening = true;
+    titleCtl.overOpening = true;
     playing = false;
     hud.setVisible(false);
     pausedBeforeTitle = game.paused;
     game.paused = true;
-    loading?.classList.add("behind-title");
-    title.root.classList.add("over-opening");
-    // (Its cards wait unseen, and can't be pressed, till they're placed: moved under a finger, a tap on Continue
-    // ended on the card round it and did nothing (QA).)
-    title.root.classList.add("placing");
-    showTitleCards();
-    refreshCloudOffers();
-    // Of the loading screen's toys, just the train stays, right where it is, under the name: the cards come in below it.
-    toys?.showTrainOnly();
-    settleHop();
-    placeCards();
-    addEventListener("resize", refreshToys);
-  }
-  /** Loaded: the name's letters stop hopping (each finishes the hop it's in), so the title screen sits still. */
-  function settleHop(): void {
-    for (const block of loading?.querySelectorAll<HTMLElement>(".wb") ?? []) {
-      for (const a of block.getAnimations()) {
-        const done = a.effect?.getComputedTiming().currentIteration;
-        if (typeof done === "number") a.effect?.updateTiming({ iterations: done + 1 });
-      }
-    }
-  }
-  /**
-   * The title over the opening screen, laid out once the train's drawn (the next frame): the name, the train and the
-   * cards as one group in the middle of the screen. The name and the train glide there (moved whole: the train is
-   * never drawn afresh); the cards fade in below.
-   */
-  const glide: { name: number; train: number } = { name: 0, train: 0 };
-  function placeCards(): void {
-    requestAnimationFrame(() =>
-      requestAnimationFrame(() => {
-        if (!overOpening) return;
-        const name = loading?.querySelector<HTMLElement>("h1");
-        const canvas = loading?.querySelector<HTMLElement>(".loading-toys");
-        const span = toys?.trainSpan;
-        const cards = title.root.querySelector<HTMLElement>(".title-cards");
-        if (!name || !canvas || !span || !cards) {
-          title.root.style.paddingTop = `${Math.round(innerHeight * 0.4)}px`;
-          title.root.classList.remove("placing");
-          return;
-        }
-        // Where they'd be unmoved.
-        const n = name.getBoundingClientRect();
-        const nameTop = n.top - glide.name;
-        const trainTop = span.top - glide.train;
-        const trainH = span.bottom - span.top;
-        const gap = Math.min(28, innerHeight * 0.03);
-        // On a short screen (a phone on its side) the train gives up its place, so the cards' buttons stay on screen.
-        const withTrain = n.height + gap + trainH + gap + cards.offsetHeight <= innerHeight - 12;
-        const trainSlot = withTrain ? trainH + gap : 0;
-        const total = n.height + gap + trainSlot + cards.offsetHeight;
-        const top = Math.max(12, (innerHeight - total) / 2);
-        glide.name = top - nameTop;
-        glide.train = top + n.height + gap - trainTop;
-        for (const [el, dy] of [
-          [name, glide.name],
-          [canvas, glide.train],
-        ] as const) {
-          el.style.transition = "transform 0.7s cubic-bezier(0.3, 0.7, 0.2, 1), opacity 0.4s";
-          el.style.transform = `translateY(${Math.round(dy)}px)`;
-        }
-        canvas.style.opacity = withTrain ? "" : "0";
-        title.root.style.paddingTop = `${Math.round(top + n.height + gap + trainSlot)}px`;
-        title.root.classList.remove("placing");
-      }),
-    );
-  }
-  const refreshToys = () => {
-    toys?.refresh();
-    placeCards();
-  };
-
-  /**
-   * The loading screen fades out (0.6 s) and is then taken out of the page, its toys and its letters' hop with it
-   * (left in, merely transparent, the hop would keep the page restyling every frame).
-   */
-  function dismissLoading(): void {
-    loading?.classList.add("done");
-    setTimeout(() => {
-      toys?.stop();
-      if (loading) loading.style.display = "none";
-    }, 700);
-  }
-
-  /** The opening screen goes (fading over the map) once a mode is chosen. */
-  function leaveOpening(): void {
-    if (!overOpening) return;
-    overOpening = false;
-    title.root.classList.remove("over-opening", "placing");
-    title.root.style.paddingTop = "";
-    dismissLoading();
-    removeEventListener("resize", refreshToys);
+    titleCtl.showOverOpening();
   }
 
   /** Save, then show the title over a still, wide view of the map. */
@@ -1582,7 +1443,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       setTimeout(shoot, 250);
     }
     showTitleCards();
-    refreshCloudOffers();
+    titleCtl.refreshCloudOffers();
   }
 
   // Game mode's goals: checked about once a second and after every change to the track.
@@ -3340,9 +3201,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function play(next: GameMode, fresh: boolean, choices: NewGameChoices = DEFAULT_CHOICES, seed?: number): void {
     // From the opening screen: its toys go first, and the screen paints without them before a map is built (building
     // holds the page for a moment, and a toy canvas left showing through it can flash white).
-    if (overOpening) {
-      if (leaving) return;
-      leaving = true;
+    if (titleCtl.overOpening) {
+      if (titleCtl.leaving) return;
+      titleCtl.leaving = true;
       toys?.stop();
       requestAnimationFrame(() => setTimeout(() => begin(next, fresh, choices, seed), 0));
       return;
@@ -3353,7 +3214,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   /** Load or make the mode's world, and play. */
   function begin(next: GameMode, fresh: boolean, choices: NewGameChoices = DEFAULT_CHOICES, seed?: number): void {
     interaction.guideSpots = [];
-    leaving = false;
+    titleCtl.leaving = false;
     if (fresh && next === "game") resetGoals();
     if (fresh) saveLastBuilt(next, null);
     if (fresh) {
@@ -3430,7 +3291,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       bootState.olderSave = false;
       hud.toast("Your last map was saved by an older version of the game (it's kept aside): here's a fresh one", false, 6000);
     }
-    leaveOpening();
+    titleCtl.leaveOpening();
     // The first frames after the map appears (or changes) are slow while it settles: not a reason to draw coarser.
     game.settleResolution();
     game.director.cancel();
@@ -4078,7 +3939,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       enter(mode);
       openingView();
     } else showTitleOverOpening();
-    if (!overOpening) dismissLoading();
+    if (!titleCtl.overOpening) titleCtl.dismissLoading();
     // The game's save couldn't be opened (kept in Your games): said there, over the title, with the game in view.
     if (!opening.linked && bootState.unreadableNote !== null) {
       openGames(bootState.unreadableNote);
