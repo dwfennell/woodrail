@@ -213,7 +213,12 @@ The shadow itself changed (above), so its counts aren't like for like with main'
 
 ### balance:sweep
 
-Main and branch, 201 seeds each: see "Checks" below.
+Main and branch, 201 seeds each: the same. 34 seeds miss a band on both, the same seeds for the same bands:
+- 33 with no planks into a town for 45 min;
+- 6 without a City by minute 90 (53, 74, 75, 91, 106, 176);
+- 181 under 100 coins at minute 180.
+
+All 201 seed lines (research, City minute, gap, stall, coins) are identical between the two logs. It took 101.4 min on main and 101.7 min on the branch.
 
 ## What it changes for the dispatcher default-on question (§14.4 of the dispatcher spec)
 
