@@ -21,7 +21,7 @@ export const SUITES = {
   roads: { script: "e2e:roads", groups: true },
   names: { script: "e2e:names", minutes: 12 },
   cloud: { script: "e2e:cloud", groups: true, minutes: 20 },
-  tutorial: { script: "e2e:tutorial" },
+  tutorial: { script: "e2e:tutorial", groups: true },
   joints: { script: "e2e:joints", groups: true },
   rotate: { script: "e2e:rotate", groups: true, minutes: 6 },
   flip: { script: "e2e:flip", groups: true, minutes: 8 },
@@ -42,7 +42,7 @@ export const SUITES = {
   "station-touches": { script: "e2e:station-touches", minutes: 5 },
   lift: { script: "e2e:lift" },
   loop: { script: "e2e:loop" },
-  research: { script: "e2e:research", minutes: 3 },
+  research: { script: "e2e:research", groups: true, minutes: 3 },
   "research-wide": { script: "e2e:research-wide", minutes: 2 },
   prefetch: { script: "e2e:prefetch", groups: true, minutes: 1 },
   growth: { script: "e2e:growth" },
@@ -200,7 +200,7 @@ export const RULES = [
   // The suites themselves, and what they share.
   ["scripts/e2e/lib/**", SMOKE],
   // (The shared start-up: the suites built on it. Add each suite moved onto it.)
-  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals"]],
+  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial"]],
   ["scripts/e2e/feedback-flow.mjs", ["touch:feedback", "click:feedback"]],
   ["scripts/e2e/pin-clocks.mjs", [...SMOKE, "station-clock", "signals", "life", "gl-lost"]],
   ["scripts/e2e/affected.mjs", []],

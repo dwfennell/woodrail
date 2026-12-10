@@ -95,15 +95,16 @@ export function boot(name, opts = {}) {
     url: async () => (await start()).url,
     /**
      * A new page in a context of its own. `phone` (default) is 390×844 with touch at DPR `o.dpr`; `desktop` is
-     * 1200×800 with a mouse; or give `viewport` (and `touch`). `deviceScaleFactor` overrides the scale (say why).
+     * 1200×800 with a mouse; or give `viewport` (and `touch`; a page with touch is a phone's, `isMobile`, unless
+     * `mobile: false`). `deviceScaleFactor` overrides the scale (say why).
      * `init`: a function (and `arg`) run in the page before the game loads. The page's errors go to `errors`.
      */
-    async page({ desktop = false, viewport, touch, deviceScaleFactor, init, arg, goto = true, hash = "", query = "" } = {}) {
+    async page({ desktop = false, viewport, touch, mobile, deviceScaleFactor, init, arg, goto = true, hash = "", query = "" } = {}) {
       const { browser, url } = await start();
       const phone = !desktop && !viewport;
       const hasTouch = touch ?? phone;
       const dpr = deviceScaleFactor ?? (phone ? Number(process.env.E2E_PHONE_DPR ?? o.dpr) : 1);
-      const ctx = await browser.newContext({ viewport: viewport ?? (desktop ? DESKTOP : PHONE), deviceScaleFactor: dpr, hasTouch, isMobile: hasTouch && phone });
+      const ctx = await browser.newContext({ viewport: viewport ?? (desktop ? DESKTOP : PHONE), deviceScaleFactor: dpr, hasTouch, isMobile: mobile ?? hasTouch });
       const p = await ctx.newPage();
       pages.add(p);
       if (hasTouch) touchPages.add(p);
@@ -113,6 +114,27 @@ export function boot(name, opts = {}) {
         if (m.type() === "error" && !(o.ignoreConsole && o.ignoreConsole.test(m.text()))) errors.push(`console: ${m.text()}`);
       });
       if (o.helpSeen) await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
+      // (The game's interval timers counted by period as they run (main.ts: every 250 ms the research pill, the study
+      // clock and rewards; every second the toasts kept), so a check can wait for the next pass (`pass`) instead of a
+      // guessed time.)
+      await p.addInitScript(() => {
+        const set = window.setInterval.bind(window);
+        const passes = (window.__e2ePasses = {});
+        window.setInterval = (fn, ms, ...a) =>
+          set(
+            typeof fn === "function"
+              ? (...b) => {
+                  try {
+                    fn(...b);
+                  } finally {
+                    passes[ms] = (passes[ms] ?? 0) + 1;
+                  }
+                }
+              : fn,
+            ms,
+            ...a,
+          );
+      });
       if (init) await p.addInitScript(init, arg);
       if (goto) await p.goto(`${url}${query}${hash}`);
       return p;
@@ -211,6 +233,24 @@ export function boot(name, opts = {}) {
         () => false,
       ),
     sleep,
+    /**
+     * The game's `every`-ms interval run `n` more times from now (default: main.ts's 250 ms pass, which writes the
+     * research pill, runs the study clock and the rewards). After a change the HUD shows on its next pass.
+     */
+    pass: (p, { every = 250, n = 1 } = {}) =>
+      p
+        .evaluate(
+          ({ every, n }) =>
+            new Promise((done) => {
+              const count = () => window.__e2ePasses?.[every] ?? 0;
+              const want = count() + n;
+              const end = performance.now() + 10000 + every * n * 4;
+              const look = () => (count() >= want || performance.now() > end ? done() : requestAnimationFrame(look));
+              look();
+            }),
+          { every, n },
+        )
+        .catch(() => {}),
     /** `n` animation frames drawn by the browser (layout after a resize, a class set: what a frame shows). */
     frames: (p, n = 2) => p.evaluate((n) => new Promise((done) => { const f = (k) => (k ? requestAnimationFrame(() => f(k - 1)) : done()); f(n); }), n),
     /** Every CSS animation on the page at rest (at most `ms`): before a picture of something that pops in. */

@@ -20,46 +20,18 @@
 // the pill lists each, or the one most lacking and "+N", at 360, 390 and 1440 px.
 // Starts its own dev server (on 5381, or the next free port). Chromium: $CHROMIUM_PATH, else /opt/pw-browsers/chromium
 // if present, else Playwright's own.
-import { existsSync, mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
-import { pinClocksIn, stillIndustriesIn } from "../../scripts/e2e/pin-clocks.mjs";
-import { testClockIn } from "../../scripts/e2e/lib/fast.mjs";
+import { boot } from "../../scripts/e2e/lib/boot.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const OUT = process.argv[2] ?? "e2e-out/research";
-mkdirSync(OUT, { recursive: true });
-const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5381, strictPort: false }, logLevel: "error" });
-await server.listen();
-const PAGE = server.resolvedUrls.local[0];
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-// (Clocks held still: this counts idle frames, and a clock in view draws one at each minute; e2e:station-clock tests that.)
-pinClocksIn(b);
-// (The game's test clock: animations keep up with real time under SwiftShader, where a frame is a second and the sim
-// went at a fifteenth of it; and game time 4× real time: a lesson studies 20 or 45 s of game time, and the run waited
-// out 17 of them (12 min). The check that the pill counts a study down looks 1.3 s after its goods are in: 5 s of a
-// 20 s study. lib/fast.mjs.)
-testClockIn(b, { speed: 4 });
-// (Industries' axes and saws held still: not what this tests, and in view they keep `settled()` and idle counts waiting.)
-stillIndustriesIn(b);
-// (At a device scale of 1, not 2: the checks read the layout (CSS pixels either way) and the game's state, not pixels,
-// and a frame at 2 costs SwiftShader half as much again. E2E_PHONE_DPR=2: as before.)
-const p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: Number(process.env.E2E_PHONE_DPR ?? 1), hasTouch: true, isMobile: true });
-const errors = [];
-p.on("pageerror", (e) => errors.push(e.message));
-p.on("console", (m) => {
-  if (m.type() === "error") errors.push(`console: ${m.text()}`);
-});
-await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-let failures = 0;
-const check = (what, ok, detail = "") => {
-  if (!ok) failures++;
-  console.log(ok ? "PASS" : "FAIL", what, detail);
-};
-const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png`, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
-const settle = () => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
+// On lib/boot.mjs's defaults (DPR 1: the checks read the layout, in CSS pixels, and the game's state; the clocks held
+// still: this counts idle frames). The test clock at 4× real time: a lesson studies 20 or 45 s of game time, and the run
+// waited out 17 of them (12 min). The check that the pill counts a study down looks 1.3 s after its goods are in: 5 s
+// of a 20 s study. The industries' axes and saws held still: not what this tests, and in view they keep `settled()`
+// and idle counts waiting.
+const e2e = boot("research", { out: process.argv[2], clock: { speed: 4 }, stillIndustries: true });
+const { check, suite, errors } = e2e;
+let p;
+const shot = (n) => e2e.shot(p, n, { type: "png" });
+const settle = () => e2e.settle(p);
 const enterGame = async () => {
   await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
   await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
@@ -82,7 +54,7 @@ const tap = async (selector, text) => {
     return el.contains(document.elementFromPoint(at.x, at.y)) ? at : null;
   };
   const box = await p
-    .waitForFunction(find, { selector, text }, { timeout: 10000, polling: 200 })
+    .waitForFunction(find, { selector, text }, { timeout: 10000 })
     .then((h) => h.jsonValue())
     .catch(() => null);
   if (!box) {
@@ -90,7 +62,7 @@ const tap = async (selector, text) => {
     return false;
   }
   await p.touchscreen.tap(box.x, box.y);
-  await p.waitForTimeout(400);
+  await e2e.pass(p);
   return true;
 };
 /**
@@ -107,7 +79,7 @@ const board = async (open) => {
       return false;
     }
     const done = await p
-      .waitForFunction((o) => !!document.querySelector(".board-open") === o, open, { timeout: 5000, polling: 200 })
+      .waitForFunction((o) => !!document.querySelector(".board-open") === o, open, { timeout: 5000 })
       .then(() => true)
       .catch(() => false);
     if (done) return true;
@@ -141,20 +113,21 @@ const select = async (name) => {
           return el.contains(document.elementFromPoint(at.x, at.y)) ? at : null;
         },
         name,
-        { timeout: 10000, polling: 200 },
+        { timeout: 10000 },
       )
       .then((h) => h.jsonValue())
       .catch(() => null);
     if (!box) return false;
     await p.touchscreen.tap(box.x, box.y);
-    await p.waitForTimeout(400);
+    await e2e.pass(p);
     if ((await ticket())?.name === name) return true;
   }
   return false;
 };
 
 // 1. A new game: the line between the first two towns laid, and the school placed where Show me points.
-await p.goto(PAGE);
+suite.add("all", async () => {
+p = await e2e.page();
 await enterGame();
 check("a new game, no school: no pill", (await pill()) === null, String(await pill()));
 const placed = await p.evaluate(async () => {
@@ -169,7 +142,7 @@ const placed = await p.evaluate(async () => {
   return { joined: r.ok, school };
 });
 check("the line laid and the school placed beside a town", placed.joined && typeof placed.school === "number", JSON.stringify(placed));
-await p.waitForTimeout(600);
+await e2e.pass(p);
 check("with a school and nothing picked, the pill says Pick research", (await pill()) === "📘 Pick research", String(await pill()));
 
 // 2. Back with the goals done up to Research switches (a reload: Continue): right after placing the school (spec §4).
@@ -181,7 +154,7 @@ let boardRefused = 0;
 await p.route(boardRoute, (r) => (boardRefused++, r.abort("internetdisconnected")));
 await p.reload();
 await enterGame();
-await p.waitForTimeout(600);
+await e2e.pass(p);
 const goalNow = await p.evaluate(() => document.querySelector(".goals-now")?.textContent);
 check("the goal now is Research switches", goalNow === "Research switches", String(goalNow));
 // The bar, with the pill: nothing overlaps, everything a finger's size.
@@ -210,13 +183,13 @@ await shot("01-pill-pick-research");
   const route = boardRoute;
   const toast = () => p.evaluate(() => (document.querySelector(".toast:not([hidden])")?.getBoundingClientRect().height ? document.querySelector(".toast").textContent : ""));
   await tap(".research-pill");
-  await p.waitForTimeout(800);
+  await e2e.pass(p);
   const said = await toast();
   const shut = await p.evaluate(() => !document.querySelector(".board-open"));
   check("the picker's code not fetched: the tap says so, with a tap to reload, and it stays shut", boardRefused > 0 && shut && /Couldn't fetch .*reload/.test(said), JSON.stringify({ refused: boardRefused, shut, said }));
   await p.waitForFunction(() => !document.querySelector(".toast")?.getBoundingClientRect().height, null, { timeout: 15000 }).catch(() => null);
   await tap(".research-pill");
-  await p.waitForTimeout(800);
+  await e2e.pass(p);
   const again = await toast();
   check("…the next tap says so again (never nothing at all)", /Couldn't fetch/.test(again), JSON.stringify(again));
   // (Refused till the reload, as a deploy's deleted chunk stays gone: a browser that tries a failed import() again,
@@ -226,7 +199,7 @@ await shot("01-pill-pick-research");
   await tap(".toast");
   check("…a tap on the toast reloads the page", await reloaded);
   await enterGame();
-  await p.waitForTimeout(600);
+  await e2e.pass(p);
   const opened = await board(true);
   check("…and then the pill opens the picker", opened && !!(await ticket()), String(opened));
   await board(false);
@@ -236,7 +209,7 @@ await shot("01-pill-pick-research");
 
 // 3. Show me for Research switches: the picker, open on Switches, its Research ringed; nothing picked.
 await tap(".goals-show-icon");
-await p.waitForTimeout(500);
+await e2e.pass(p);
 let t = await ticket();
 check("Show me opens the picker on Switches, Research ringed for the goal", t?.name === "Switches" && t.buttons.length === 1 && t.buttons[0].text === "Research" && t.buttons[0].goal && t.buttons[0].h >= 44, JSON.stringify(t));
 check("…and nothing is picked", (await p.evaluate(() => window.woodrail.progress().research.current)) === null);
@@ -299,7 +272,7 @@ const deliver = (n) =>
 const before = await pill();
 await shot("06-pill-before-delivery");
 await deliver(2);
-await p.waitForTimeout(300);
+await e2e.pass(p);
 const after = await pill();
 check("a delivery moves the pill", before === "📘 Switches \uE0000/3" && after === "📘 Switches \uE0002/3", `${before} → ${after}`);
 await shot("07-pill-after-delivery");
@@ -310,7 +283,7 @@ check("goods all in: the pill counts the study down", /^📘 Switches ⏱ \d+ s$
 await shot("08-pill-studying");
 // Learned (20 s), and Bridges starts from the queue by itself; Farming moves up to Next up.
 await p.waitForFunction(() => window.woodrail.progress().learned.has("switches"), null, { timeout: 60000 });
-await p.waitForTimeout(600);
+await e2e.pass(p);
 check("Switches learned, Bridges started by itself from the queue", (await pill()) === "📘 Bridges \uE0000/10", String(await pill()));
 check("…Farming moved up to Next up, the pill +1", JSON.stringify(await queued()) === JSON.stringify(["bridges", "farming"]) && (await pillMore()) === "+1", JSON.stringify([await queued(), await pillMore()]));
 // …and the school now takes Bridges' planks (the payoff: goods go to the one that started).
@@ -327,7 +300,7 @@ const saved = await p
   .waitForFunction(() => {
     const r = JSON.parse(localStorage.getItem("woodrail.game.progress.v1") ?? "null")?.research;
     return r?.current === "bridges" && r.next === "farming" ? r : null;
-  }, null, { timeout: 15000, polling: 250 })
+  }, null, { timeout: 15000 })
   .then((h) => h.jsonValue())
   .catch(() => p.evaluate(() => JSON.parse(localStorage.getItem("woodrail.game.progress.v1") ?? "null")?.research ?? null));
 check("…saved with its queue", saved?.current === "bridges" && saved?.next === "farming", JSON.stringify(saved));
@@ -381,13 +354,13 @@ const words = async (name) => {
   });
 };
 await p.setViewportSize({ width: 360, height: 780 });
-await p.waitForTimeout(400);
+await e2e.frames(p);
 const routesWords = await words("Signals and routes");
 const bridgesWords = await words("Bridges and ramps");
 const learnedWords = await words("Switches");
 await shot("09b-card-words-360");
 await p.setViewportSize({ width: 390, height: 844 });
-await p.waitForTimeout(400);
+await e2e.frames(p);
 // QA 2026-11-03 #3: on a phone the ticket's facts are folded under one line, so the list keeps most of the board, the
 // picked tag in view above the ticket; a tap on the line unfolds them (the ticket scrolls in itself), another folds.
 const room = () => p.evaluate(() => {
@@ -422,8 +395,8 @@ const legendGone = await p.evaluate(() => document.querySelector(".board-panel >
 check("the ⓘ at 390: a strip above the list (covering none of it), each key with its word on one line; a tap closes it", legend.shown && legend.items === 6 && legend.oneLine && legend.above && legendGone, JSON.stringify({ ...legend, legendGone }));
 // QA 2026-11-03 #8: a phone on its side opens the web scrolled to the picked tag from a column's edge, no card cut.
 await p.setViewportSize({ width: 844, height: 390 });
-await p.waitForFunction(() => !!document.querySelector(".bp-web-scroll .bp-node.selected"), null, { timeout: 20000, polling: 200 }).catch(() => {});
-await p.waitForTimeout(500);
+await p.waitForFunction(() => !!document.querySelector(".bp-web-scroll .bp-node.selected"), null, { timeout: 20000 }).catch(() => {});
+await e2e.frames(p);
 const sideways = await p.evaluate(() => {
   const pane = document.querySelector(".bp-web-scroll");
   if (!pane) return null;
@@ -435,7 +408,7 @@ const sideways = await p.evaluate(() => {
 await shot("09e-web-sideways");
 check("on its side (844×390) the web opens on the picked tag, no card cut at its left edge", !!sideways && sideways.cut === 0 && sideways.selInView, JSON.stringify(sideways));
 await p.setViewportSize({ width: 390, height: 844 });
-await p.waitForTimeout(800);
+await e2e.frames(p);
 // Every chip's amount appears in the cost line, its good named: "\uE000 0/5" → "5 \uE000 planks"; "🪙 40" → "40 🪙 coins".
 const chipsInWords = (w) => !!w && w.chips.length > 0 && w.chips.every((c) => {
   const m = c.text.match(/^(\S+) (?:\d+\/)?(\d+)$/);
@@ -496,7 +469,7 @@ await p.evaluate(() => {
   r.version++;
   w.hud.setCoins(10);
 });
-await p.waitForTimeout(700);
+await e2e.pass(p);
 check("nothing under way, Signals and routes waiting for coins: the pill shows them", (await pill()) === "📘 Signals and routes 🪙10/30", String(await pill()));
 await board(true);
 await select("Junctions and loops");
@@ -519,7 +492,7 @@ await p.evaluate(() => {
   r.version++;
   w.hud.setCoins(1000);
 });
-await p.waitForTimeout(700);
+await e2e.pass(p);
 
 // 7. The bar with the pill under way (it stands in for the Research button on a phone), with a four-figure purse. (A
 // town's reward no longer glows here: it waits in the growth sheet, with its own badge. See e2e:growth.)
@@ -532,7 +505,7 @@ await p.evaluate(() => {
   window.woodrail.progress().coins = 1250;
   window.woodrail.hud.setCoins(1250);
 });
-await p.waitForTimeout(300);
+await e2e.pass(p);
 m = await bar();
 check("…with 1250 coins showing", fits(m) && !m.clipped, JSON.stringify(m));
 
@@ -541,7 +514,8 @@ check("…with 1250 coins showing", fits(m) && !m.clipped, JSON.stringify(m));
 // if it's cut, 50 px of it).
 for (const [width, height, whole] of [[360, 740, false], [414, 896, true], [844, 390, true]]) {
   await p.setViewportSize({ width, height });
-  await p.waitForTimeout(1500);
+  await e2e.frames(p);
+  await e2e.calm(p);
   const d = await p.evaluate(() => {
     const brand = document.querySelector(".brand").getBoundingClientRect();
     const date = document.querySelector(".game-date");
@@ -568,7 +542,8 @@ await p.evaluate(async () => {
 });
 for (const [width, height, all] of [[360, 740, false], [390, 844, false], [1440, 900, true]]) {
   await p.setViewportSize({ width, height });
-  await p.waitForTimeout(1800);
+  await e2e.frames(p);
+  await e2e.calm(p);
   const c = await p.evaluate(async () => {
     const { costOf } = await import("/src/game/research.ts");
     const { GOODS_ICON } = await import("/src/economy/cargo.ts");
@@ -596,7 +571,7 @@ await p.evaluate(async () => {
   window.woodrail.progress().research.version++;
 });
 await p.setViewportSize({ width: 390, height: 844 });
-await p.waitForTimeout(800);
+await e2e.frames(p);
 
 // 8. Idle with the pill showing (research waiting on goods, no trains): no frames in 30 s.
 const idle = await p.evaluate(async () => {
@@ -637,7 +612,7 @@ const pillIdle = () => p.evaluate(() => {
 check("…before it's learned: not idle", !(await pillIdle()).cls.includes("idle"), JSON.stringify(await pillIdle()));
 await deliver(10);
 await p.waitForFunction(() => window.woodrail.progress().learned.has("bridges"), null, { timeout: 180000 });
-await p.waitForTimeout(800);
+await e2e.pass(p);
 const idlePill = await pillIdle();
 check("Bridges learned with nothing up next: the pill says Pick research, amber, its dot pulsing", idlePill.text === "📘 Pick research" && /\bidle\b/.test(idlePill.cls) && idlePill.dot === "idle-pulse" && idlePill.bg === "rgb(244, 182, 26)", JSON.stringify(idlePill));
 // The toast, after the Learned one: "<school> is idle: pick what to learn next".
@@ -645,25 +620,24 @@ const idleToast = await p
   .waitForFunction(() => {
     const t = document.querySelector(".toast");
     return t.classList.contains("show") && / is idle: pick what to learn next$/.test(t.textContent) ? t.textContent : null;
-  }, null, { timeout: 30000, polling: 100 })
+  }, null, { timeout: 30000 })
   .then((h) => h.jsonValue())
   .catch(() => null);
 check("…a toast says the school is idle", /^[A-Z].* is idle: pick what to learn next$/.test(idleToast ?? ""), String(idleToast));
-await p.waitForTimeout(500);
 await shot("13-idle-toast");
 await shot("13-idle-pill");
 await tap(".toast");
-await p.waitForTimeout(600);
+await e2e.pass(p);
 check("…tapping the toast opens the picker", await boardOpen(), "");
 await board(false);
-await p.waitForTimeout(600);
+await e2e.pass(p);
 check("…closed again", !(await boardOpen()), "");
 // The school's card: Idle, and a button for the picker.
 await p.evaluate(() => {
   const w = window.woodrail;
   w.interaction.trainHand.openDepot(w.economy.allDepots().find((x) => x.role === "school").id);
 });
-await p.waitForTimeout(800);
+await e2e.pass(p);
 const card = await p.evaluate(() => {
   const c = document.querySelector(".depot-card");
   const btn = c.querySelector(".depot-pick");
@@ -672,17 +646,17 @@ const card = await p.evaluate(() => {
 check("…the school's card says Idle: pick research, with a Research button", card.shown && card.stock === "Idle: pick research" && card.idle && card.button === "📘 Research" && card.h >= 44, JSON.stringify(card));
 await shot("14-idle-school-card");
 await tap(".depot-card .depot-pick");
-await p.waitForTimeout(600);
+await e2e.pass(p);
 check("…its button opens the picker", await boardOpen(), "");
 await board(false);
-await p.waitForTimeout(600);
+await e2e.pass(p);
 // Once per finish: a while later (the workshop's clock asks every second), the toast hasn't come again.
 await p.waitForTimeout(8000);
 const toasts = await p.evaluate(() => window.__toasts.filter((t) => / is idle: /.test(t)));
 check("…the idle toast showed once", toasts.length === 1, JSON.stringify(toasts));
 // Tapping the pill opens the picker too; closed with nothing picked, the dot pulses again (a few times, then rests).
 await board(true);
-await p.waitForTimeout(600);
+await e2e.pass(p);
 check("…and so does the pill", await boardOpen(), "");
 await board(false);
 // Idle 30 s from there, the dot pulsing: no frames drawn.
@@ -729,7 +703,7 @@ const savedChain = await p
   .waitForFunction(() => {
     const r = JSON.parse(localStorage.getItem("woodrail.game.progress.v1") ?? "null")?.research;
     return r?.next === "farming" && r.later?.[0] === "mills" ? r : null;
-  }, null, { timeout: 15000, polling: 250 })
+  }, null, { timeout: 15000 })
   .then((h) => h.jsonValue())
   .catch(() => null);
 check("…saved in order, Farming before Mills", savedChain !== null, JSON.stringify(savedChain));
@@ -740,7 +714,7 @@ const removedToast = await p
   .waitForFunction(() => {
     const t = document.querySelector(".toast");
     return t.classList.contains("show") && /^Removed /.test(t.textContent) ? t.textContent : null;
-  }, null, { timeout: 10000, polling: 100 })
+  }, null, { timeout: 10000 })
   .then((h) => h.jsonValue())
   .catch(() => null);
 check("removing Farming takes Mills out too, with a toast", JSON.stringify(await queued()) === JSON.stringify(["junctions"]) && removedToast === "Removed Mills too", JSON.stringify([await queued(), removedToast]));
@@ -763,7 +737,7 @@ const deliverGoods = (bag) =>
   }, bag);
 await deliverGoods({ planks: 6 });
 await p.waitForFunction(() => window.woodrail.progress().learned.has("farming"), null, { timeout: 90000 }).catch(() => null);
-await p.waitForTimeout(600);
+await e2e.pass(p);
 check("Farming learned; Junctions started from the queue, Mills next", JSON.stringify(await queued()) === JSON.stringify(["junctions", "mills"]), JSON.stringify(await queued()));
 await board(true);
 await select("Mills");
@@ -789,12 +763,12 @@ await p.evaluate(() => {
 // (Opened by the pill and waited for, as `board` does: a tap that lands while a toast goes may not open it.)
 await board(true);
 await p.setViewportSize({ width: 360, height: 780 });
-await p.waitForTimeout(400);
+await e2e.frames(p);
 const juiceWords = await words("Juice works");
 check("Juice works: unlocks the juice works, costs 8 planks and 120 coins, in words, fitting 360 px", /^Unlocks: Juice works/.test(juiceWords?.unlocks ?? "") && /^Costs: 8 \uE000 planks, 120 🪙 coins$/.test(juiceWords?.cost ?? "") && chipsInWords(juiceWords) && juiceWords.fits, JSON.stringify(juiceWords));
 await shot("19-juice-works-360");
 await p.setViewportSize({ width: 390, height: 844 });
-await p.waitForTimeout(400);
+await e2e.frames(p);
 await board(false);
 // Creamery (shown: Dairy farm is learned) by taps, Research now, its goods brought: learned. Only then is the Cold van
 // shown by name (a "?" while what it needs isn't learned), and it's researched the same way.
@@ -854,11 +828,11 @@ await p.evaluate(() => {
 });
 await growSchoolTown(4, 0);
 await p.waitForFunction(() => !window.woodrail.progress().landmarks.has("college-school"), null, { timeout: 30000 }).catch(() => {});
-await p.waitForTimeout(1200);
+await e2e.pass(p);
 // (The setup's learns raise toasts, and growth a sheet: let them go before tapping, as a player would.)
 const quiet = async () => {
   await p.evaluate(() => document.querySelector(".growth-sheet .close")?.click());
-  await p.waitForFunction(() => !document.querySelector(".toast.show"), null, { timeout: 20000, polling: 250 }).catch(() => {});
+  await p.waitForFunction(() => !document.querySelector(".toast.show"), null, { timeout: 20000 }).catch(() => {});
 };
 /** Open the picker on a card by its name: tried again (closed and opened) if the first go doesn't show it. */
 const openOn = async (name) => {
@@ -891,7 +865,7 @@ await growSchoolTown(26, 6);
 const college = await p
   .waitForFunction(() => ["college-school", "city-school"].every((id) => window.woodrail.progress().landmarks.has(id)), null, { timeout: 30000 })
   .then(() => true, () => false);
-await p.waitForTimeout(1200);
+await e2e.pass(p);
 await p.evaluate(() => document.querySelector(".growth-sheet .close")?.click());
 check("grown to a city, the school is a College (and has its library wing)", college);
 await openOn("Dock sheds");
@@ -1073,8 +1047,6 @@ for (const [name, id, goods] of [
   check(`${name}: researched by taps and learned`, r.first?.name === name && learned, JSON.stringify(r));
 }
 
-check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
-console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`);
-await b.close();
-await server.close();
-process.exit(failures === 0 ? 0 : 1);
+});
+
+await e2e.finish();
