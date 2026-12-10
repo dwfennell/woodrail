@@ -135,53 +135,85 @@ jobs:
       - if: matrix.webkit
         name: Playwright's WebKit (download skipped when cached)
         run: npx playwright-core install webkit
+      # What's missing is read from dpkg, not apt: Playwright's own package list (its `install-deps --dry-run`, with an
+      # `apt-get` on PATH that only writes down what it was asked for) less what's installed. So no apt index is read
+      # and no apt source is touched here: an image with stale lists, none, or no Ubuntu archive at all (runs
+      # 48490206938 and 48560110187: "Unable to locate package fonts-unifont") says the same as any other.
       - id: deps
         name: Playwright's browsers, their system packages missing here
         env:
           BROWSERS: ${{ matrix.webkit && 'chromium webkit' || 'chromium' }}
         run: |
-          set -uo pipefail
-          # (Exit 1 when anything is missing: kept, not fatal; Actions runs bash with -e.)
-          code=0
+          set -euo pipefail
+          shim="$RUNNER_TEMP/apt-shim" && mkdir -p "$shim"
+          printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/args"\n' "$shim" > "$shim/apt-get" && chmod +x "$shim/apt-get"
           # shellcheck disable=SC2086
-          out=$(npx playwright-core install-deps --dry-run $BROWSERS 2>&1) || code=$?
-          echo "$out"
-          if [ "$code" = 0 ]; then exit 0; fi
-          # "Missing system dependencies (n):" then a package a line; nothing listed: the simulation itself failed.
-          pkgs=$(printf '%s\n' "$out" | sed -n 's/^  \([a-z0-9][a-z0-9.+:-]*\)$/\1/p' | sort -u | tr '\n' ' ')
-          echo "missing=${pkgs:-all}" >> "$GITHUB_OUTPUT"
-          echo "key=$(printf %s "${pkgs:-all}" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      # (Keyed by the packages, restored by the OS and Playwright alone too: an image that can't say what it lacks, as
-      # one with no Ubuntu archive configured (run 48490206938, shard 10), still gets the .debs another shard fetched.)
+          PATH="$shim:$PATH" npx playwright-core install-deps --dry-run $BROWSERS
+          image="${ImageOS:-$(. /etc/os-release && echo "$ID$VERSION_ID")}"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          if [ ! -s "$shim/args" ]; then
+            echo "::warning::Playwright named no packages for this platform: its install-deps, from Ubuntu's archive alone"
+            echo "missing=all" >> "$GITHUB_OUTPUT"; echo "key=all" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          missing=$(grep -v '^-\|^install$' "$shim/args" | sort -u | while read -r p; do
+            [ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null)" = "ii " ] || echo "$p"; done | tr '\n' ' ')
+          if [ -z "$missing" ]; then echo "All system dependencies are installed."; exit 0; fi
+          echo "Missing system dependencies: $missing"
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+          echo "key=$(printf %s "$missing" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      # Keyed by the image and the exact list, no restore-keys: another list's .debs (a WebKit shard's, or another
+      # image's) don't install here (run 48556377460, shard 7: dpkg's dependency problems).
       - if: steps.deps.outputs.missing != ''
         id: debs
         uses: actions/cache@v4
         with:
           path: ~/apt-debs
-          key: "debs-${{ env.ImageOS }}-pw${{ steps.pw.outputs.version }}-${{ steps.deps.outputs.key }}"
-          restore-keys: "debs-${{ env.ImageOS }}-pw${{ steps.pw.outputs.version }}-"
+          key: "debs-${{ steps.deps.outputs.image }}-pw${{ steps.pw.outputs.version }}-${{ steps.deps.outputs.key }}"
+      # A hit is dpkg alone: no apt-get update, no network. A miss (or .debs that won't install) asks apt, with Ubuntu's
+      # archive as its only source and lists of its own: the image's third-party sources (packages.microsoft.com's
+      # 403, "no longer signed", run 48555828349 shard 6) are never read, and a failed update is a warning: the install
+      # after it says whether what it needs was fetched.
       - if: steps.deps.outputs.missing != ''
-        name: Playwright's browsers, their system packages (cached .debs; apt only when the cache missed)
+        name: Playwright's browsers, their system packages (cached .debs; apt, Ubuntu's archive only, when the cache missed)
         env:
           MISSING: ${{ steps.deps.outputs.missing }}
           HIT: ${{ steps.debs.outputs.cache-hit }}
           BROWSERS: ${{ matrix.webkit && 'chromium webkit' || 'chromium' }}
         run: |
           set -euo pipefail
-          # The cached .debs, when they're this list's (HIT) or the list is unknown ("all"): whatever cache was restored.
-          # shellcheck disable=SC2086
-          if { [ "$HIT" = true ] || [ "$MISSING" = all ]; } && ls ~/apt-debs/*.deb > /dev/null 2>&1 && sudo dpkg -i ~/apt-debs/*.deb; then
-            if [ "$MISSING" != all ] || npx playwright-core install-deps --dry-run $BROWSERS; then exit 0; fi
-            echo "::warning::installed the cached .debs, but apt can't say whether anything is still missing here"
-            exit 0
+          if [ "$HIT" = true ]; then
+            # Only the .debs of packages not installed here: dpkg -i of one the image has newer would downgrade it.
+            debs=()
+            for d in ~/apt-debs/*.deb; do
+              [ -e "$d" ] || continue
+              p=$(dpkg-deb -f "$d" Package)
+              [ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null)" = "ii " ] || debs+=("$d")
+            done
+            if [ ${#debs[@]} = 0 ] || sudo dpkg -i "${debs[@]}"; then
+              echo "::notice::installed ${#debs[@]} cached .debs (no apt)"; exit 0
+            fi
+            echo "::warning::the cached .debs didn't install; apt, from Ubuntu's archive"
           fi
+          # Ubuntu's archive, as the image names it (its mirror list) or the public one; its keyring, when the image has it.
+          . /etc/os-release
+          dir="$RUNNER_TEMP/apt-ubuntu" && mkdir -p "$dir/lists/partial" "$dir/parts"
+          key=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+          opt="" && if [ -f "$key" ]; then opt="[signed-by=$key] "; fi
+          if [ -f /etc/apt/apt-mirrors.txt ]; then main="mirror+file:/etc/apt/apt-mirrors.txt" sec="$main"
+          else main="http://archive.ubuntu.com/ubuntu" sec="http://security.ubuntu.com/ubuntu"; fi
+          c="$VERSION_CODENAME" comps="main restricted universe multiverse"
+          printf 'deb %s%s %s %s\n' "$opt" "$main" "$c" "$comps" "$opt" "$main" "$c-updates" "$comps" "$opt" "$sec" "$c-security" "$comps" > "$dir/ubuntu.list"
+          cat "$dir/ubuntu.list"
+          printf '%s "%s";\n' Dir::Etc::sourcelist "$dir/ubuntu.list" Dir::Etc::sourceparts "$dir/parts" \
+            Dir::State::Lists "$dir/lists" Acquire::Retries 3 > "$dir/apt.conf"
+          apt=(sudo env APT_CONFIG="$dir/apt.conf")
           # shellcheck disable=SC2086
-          if [ "$MISSING" = all ]; then npx playwright-core install-deps $BROWSERS; exit 0; fi
+          if [ "$MISSING" = all ]; then "${apt[@]}" PATH="$PATH" npx playwright-core install-deps $BROWSERS; exit 0; fi
           echo "::notice::installing $MISSING from apt (cached for the next shard on this image)"
           rm -rf ~/apt-debs && mkdir -p ~/apt-debs/partial
-          sudo apt-get update
+          "${apt[@]}" apt-get update || echo "::warning::apt-get update failed (Ubuntu's archive only); trying the install"
           # shellcheck disable=SC2086
-          sudo apt-get install -y --no-install-recommends -o Dir::Cache::archives="$HOME/apt-debs" -o APT::Keep-Downloaded-Packages=true $MISSING
+          "${apt[@]}" apt-get install -y --no-install-recommends -o Dir::Cache::archives="$HOME/apt-debs" -o APT::Keep-Downloaded-Packages=true $MISSING
           sudo rm -rf ~/apt-debs/partial ~/apt-debs/lock && sudo chown -R "$USER" ~/apt-debs && ls ~/apt-debs
       - if: matrix.dist
         uses: actions/download-artifact@v4
