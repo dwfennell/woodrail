@@ -1,5 +1,5 @@
 {
- "_about": "Seconds per unit test file on CI's runners (each unit job's own time for it), for CI's unit shards (scripts/unit-shards.mjs, which adds PER_FILE seconds a file for its worker's start and imports). From run 48484851043. Refresh: node scripts/unit-shards.mjs --write <vitest json report>... (CI's unit-times-<i> artifacts together; a local run's times differ: bugmaps.test.ts 142 s here, 258 there).",
+ "_about": "Seconds per unit test file on CI's runners (each unit job's own time for it), for CI's unit shards (scripts/unit-shards.mjs, which adds PER_FILE seconds a file for its worker's start and imports). From run 48484851043. Refresh: node scripts/unit-shards.mjs --write <vitest json report>... (CI's unit-times-<i> artifacts together; a local run's times differ: bugmaps.test.ts 142 s here, 258 there). sections-qa.test.ts's 326.9 s split over its four parts by their local times (report T4).",
  "files": {
   "scripts/activity-weeks.test.mjs": 0.0,
   "scripts/e2e/affected.test.mjs": 55.4,
@@ -40,7 +40,10 @@
   "src/economy/ring-line.test.ts": 0.0,
   "src/economy/scenario.test.ts": 1.9,
   "src/economy/sections-memo.test.ts": 70.6,
-  "src/economy/sections-qa.test.ts": 326.9,
+  "src/economy/sections-qa-b4.test.ts": 88.1,
+  "src/economy/sections-qa-b5.test.ts": 87.8,
+  "src/economy/sections-qa-putdowns.test.ts": 69.5,
+  "src/economy/sections-qa.test.ts": 81.5,
   "src/economy/sections.test.ts": 25.8,
   "src/economy/service.test.ts": 3.6,
   "src/economy/spacing.test.ts": 3.5,
