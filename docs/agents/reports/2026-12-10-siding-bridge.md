@@ -83,3 +83,58 @@ the final version: I stopped the first one (on the no-wait version) after seeds 
 together with a fix for that trap, not alone.
 
 `npx vitest run src/play`: 22 files passed, 6 skipped (96 tests passed). `npm run typecheck` and `npm run lint`: clean.
+
+## Follow-up: the Goods engine flour trap (double-heading)
+
+**Verdict: a player can get out, so this is the play-through's choice, not a game issue.** A classic engine pulls 4
+cars. Once the quarry opens, the play-through's goods train wants flatbed, flatbed, hopper (farm), van (mill), hopper
+(quarry), and the quarry's hopper is the one left off. So one hopper carries grain and stone, and the Goods engine
+research (6 planks + 6 flour) waits on flour. But the player has spare engines in the toy box: Routes' present at 43.5
+and a reward card's engine at about 80 on these seeds, or 6 planks at the workshop. The game sums the pulls of a train's
+engines (`load`, `src/game/engines.ts`), so two classic engines pull 8. The engine card's "Too heavy: … Add an engine
+or take a car off" message points the player to it.
+
+**Fix (`src/play/balance.test.ts` only): `doubleHeadFor`.** The player puts a second engine at the front of the goods
+train when all of these hold:
+- the research has waited `DOUBLE_HEAD_WAIT` = 3 minutes on a good;
+- a car the one engine leaves off carries that good, or carries what an industry makes it from (the hopper carries
+  grain, which the mill turns into flour);
+- the extra engine and cars can be had now, from the box or the workshop's yard.
+
+The train takes the left-off cars only up to the one the research needs: the hopper, not the two coaches after it.
+Taking the coaches too cost 8 planks the yard didn't have on seeds 15 and 17, and put the second engine off by 40
+minutes. The train goes through the same make-and-recompose path as before, with the game's prices, so no state is
+written. The second engine goes back to the box when the goods engine is learned. `BALANCE_NODOUBLE=1` turns it off.
+The log line is `DOUBLE-HEAD: the research waits on flour, …`.
+
+It fires on 36 of 41 seeds (0–40), always for flour and the quarry's hopper, at minute 80–160. So main has the same
+trap too; on main's paths the stall just stays under 15 minutes.
+
+### Proof (after merging origin/main at 9c81fde; branch head 9bc75fa)
+
+| sweep | main (9c81fde) | branch, bridge fix only (af90846, from the section above) | branch + double-heading |
+|---|---|---|---|
+| 0–40, dispatcher off | 0 misses | 4 misses (9, 15, 17, 21) | **1 miss: seed 17** (stall 51.9, Goods engine, flour) |
+| 0–40, dispatcher on | (running) | — | (running) |
+| 49, 53, 74, 75, 91, 106, 176 (dispatcher off) | 49 misses the stall band; 53–176 miss City by 90 (the 0–200 sweep) | 49 misses | 49, 53 ok; the rest running |
+
+- Seeds 9, 15 and 21 pass. Their longest stall is now 16–17 minutes on Junctions or Goods engine, with planks short,
+  which the band exempts as the plank famine. Seed 49 is the same (16.3).
+- **The other bands move as well.** More seeds' longest stall is now the plank famine (exempt): 0, 3, 6, 15, 16, 21,
+  26, 28, 32, 34, 35, 37 and 40, among others. On seed 3 it went from 10.6 to 25.4 minutes, on seed 35 from 10.6 to
+  52.0. The second hopper costs 3 planks, and an 8-car train runs a slower lap. City comes the same or earlier (several
+  at 68), and coins at 180 are mostly up. No band is newly missed apart from seed 17. Still, the plank famine
+  exemption now covers more seeds than before, and that's worth knowing when the planks economy is next looked at.
+- **Seed 17 still misses.** The Goods engine waits from 122 to 174, for two reasons:
+  1. The yard holds only 1–2 planks from 120 to 160, so the second hopper (3 planks) can't be made until minute 160.
+  2. After that the two hoppers still bring no grain. On that line the quarry is the stop just before the farm on the
+     way to the mill, so both hoppers fill with stone at the quarry and pass the farm full. The mill stays empty from
+     125 to 180.
+
+  A player could set the quarry's stop to "Only drop" while the research waits on flour. The engine card's stop
+  actions are per stop, so stone would stop for that time. The play-through doesn't do that yet: the time box ran
+  out. It's a play-through choice, not a game issue, and the next thing to try for this seed. A small game change would
+  also cover it, without the player having to know the trick: a car that comes to a stop full could pick up first the
+  good the research is waiting on.
+
+`npx vitest run src/play`: 22 files passed, 6 skipped (96 tests). `npm run typecheck`, `npm run lint`: clean.
