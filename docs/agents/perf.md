@@ -165,8 +165,11 @@ so memory is a budget like frame time. Measure with `tools/perf/memory.mjs` (abo
   cache alone often frees nothing). Arrays it finds no owner for are mostly geometry let go without `dispose()`: three's
   binding states keep its attributes, and its GPU buffers stay. Module caches keep a bound: the track's pieces made
   for one placement (`track-view.ts`: beyond 24, those its pieces aren't drawn from go at the end of a sync, never
-  part-way through one; they, the pegged copies and finished stand-ins go between games: `TrackView.trimCaches`), the land's noise tables. The pegged copies (one a kind, for the tray's pictures and the
-  held piece) are drawn-only but for positions and index (their bounds are read); kept to the last few instead, a tray drag's first move made its piece's again (57 ms). Far detail holds its meshes weakly, so a tile group dropped without freeing its shared geometry goes.
+  part-way through one; they and finished stand-ins go between games: `TrackView.trimCaches`), the land's noise
+  tables. The pegged copies (one a kind, for the tray's pictures and the held piece) are drawn-only but for positions
+  and index (their bounds are read), and never freed: a mesh drawing one may outlive its game, and drawn-only
+  geometry can't be uploaded again (freed between games, the held piece's warm-up drew nothing: e2e:saves). Kept to
+  the last few instead, a tray drag's first move made its piece's again (57 ms). Far detail holds its meshes weakly, so a tile group dropped without freeing its shared geometry goes.
 - **Switching games**: `SWITCHES=4 node tools/perf/heap-growth.mjs <root> late 5` switches Sandbox and back four times
   the player's way and prints what each round leaves (heap, ArrayBuffers, three's geometries). A round leaving more
   than the last, after the first, is a leak (2026-12-10: three's geometries +17, +9, +6 a round, as models and pictures are made

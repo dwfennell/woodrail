@@ -194,7 +194,7 @@ function usedVariant(key: string): void {
 /**
  * Let go of the least recently used variants, down to `keep`: at the end of a view's sync (`MAX_VARIANTS`), when what
  * its pieces are drawn from is whole, never one it does, nor one with a pegged copy (a held piece may be drawing it:
- * drawn-only, it couldn't be uploaded again); between games (`all`), every one. (Trimmed as each was used, a sync
+ * drawn-only, it couldn't be uploaded again); between games (`all`), every one but those. (Trimmed as each was used, a sync
  * part-way through let go of pieces it hadn't come to yet, and they were carved again, over and over: a full shadow
  * pass every frame on a map with more than `MAX_VARIANTS` of them, e2e:shadow-pan.)
  */
@@ -204,12 +204,12 @@ function trimVariants(keep: number, all = false): void {
   for (const key of [...variants]) {
     if (variants.size <= keep) return;
     const g = geometryCache.get(key);
-    if (g && !all && drawn(g)) continue;
+    // (Nor, ever, one with a pegged copy: see `trimCaches`.)
+    if (g && (peggedCache.has(g) || (!all && drawn(g)))) continue;
     variants.delete(key);
     if (!g) continue;
     geometryCache.delete(key);
     carving.saved.delete(key);
-    forgetPegged(g);
     g.dispose();
   }
 }
@@ -384,18 +384,12 @@ function onScaffolding(shown: BufferGeometry, def: PieceDef, bottom: number, top
  * Lone pieces' geometry with their own pegs on, by the carved geometry (or stand-in) they were made from. Each is a
  * whole copy of its piece, and the tray's pictures ask for every kind once: 7 MB of arrays on a phone, kept for good.
  * They're drawn (a held piece, one settling, the tray's pictures) and their bounds read, so drawn-only but for
- * positions and index (`gpuOnly`, `pickable`: on a phone their normals and uvs go once uploaded), and made again only for a piece made for one placement let
- * go (`trimVariants`), or between games (`TrackView.trimCaches`), when nothing draws them. (Kept to the few used last
- * instead, a held piece's was made again on a tray drag's first move: 57 ms at 4× CPU.)
+ * positions and index (`gpuOnly`, `pickable`: on a phone their normals and uvs go once uploaded). Never freed: one
+ * drawn can't be uploaded again, and a mesh drawing it may outlive the game it was made in (freed between games, the
+ * held piece's warm-up drew nothing after: e2e:saves). One a kind of piece. (Kept to the few used last instead, a held
+ * piece's was made again on a tray drag's first move: 57 ms at 4× CPU.)
  */
 const peggedCache = new Map<BufferGeometry, BufferGeometry>();
-
-function forgetPegged(carved: BufferGeometry): void {
-  const g = peggedCache.get(carved);
-  if (!g) return;
-  peggedCache.delete(carved);
-  if (g !== carved) g.dispose();
-}
 
 /**
  * A lone piece's geometry, as it comes, with a peg in each of its peg ends (a held piece, a piece settling, the tray's
@@ -1264,12 +1258,13 @@ export class TrackView {
 
   /**
    * Between games (the old view disposed, the next not made yet): let go of what was made for the last one's pieces
-   * alone (variants: `MAX_VARIANTS`), the pegged copies, and stand-ins whose piece is carved. The kinds of piece, carved
-   * ahead for the tray, are kept.
+   * alone (variants: `MAX_VARIANTS`, but those with a pegged copy) and stand-ins whose piece is carved. The kinds of
+   * piece, carved ahead for the tray, and the pegged copies are kept.
    */
   static trimCaches(): void {
     trimVariants(0, true);
-    for (const carved of [...peggedCache.keys()]) forgetPegged(carved);
+    // (Not the pegged copies: drawn-only, one drawn already can't be uploaded again, and a mesh drawing it may outlive
+    // the game (the held piece's warm-up, the tray's). Freed here, it drew nothing after: e2e:saves. One a kind.)
     // (A stand-in on scaffolding with none to add is the piece it stands for: that's the cache's, or another stand-in.)
     const cached = new Set(geometryCache.values());
     for (const [key, g] of [...standIns]) {
