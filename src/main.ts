@@ -118,10 +118,8 @@ import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
 import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
-import { GAME_INDUSTRY_TAB, INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type LandTool, type TrayItem } from "./ui/tray-catalogue";
+import { GAME_INDUSTRY_TAB, INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type TrayItem } from "./ui/tray-catalogue";
 import { ROAD_TECH, roadsOnMap } from "./game/road-box";
-import { LAND_MESSAGES, plotSlotOf, setHeights } from "./landscape/edit";
-import { LANDSCAPING, lowerPrice, lowerRefusal, raisePrice, raiseRefusal } from "./game/landscaping";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { hintSeen, loadChainHints, loadMuted, loadTipsOn, markHintSeen, saveChainHints, saveMuted, saveTipsOn } from "./ui/prefs";
 import { SituationTracker, type Situation } from "./game/situation-tips";
@@ -210,6 +208,7 @@ import { TrayGate } from "./game/tray-gate";
 import { RoomFraming } from "./game/room-framing";
 import { TownCardController } from "./game/town-card-controller";
 import { RuinsController } from "./game/ruins-controller";
+import { LandscapingController } from "./game/landscaping-controller";
 import { entryPlayed, loadBar, loading, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -422,11 +421,11 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       },
       trayPointerDown: (item, e) => {
         // (Game mode's Raise or Lower in use, on the Track tab: a piece taken out puts it away.)
-        if (mode === "game" && landTool) hud.chooseLandTool(null);
+        if (mode === "game" && landscaping.tool) hud.chooseLandTool(null);
         if (tray.allowed(item)) interaction.startTrayDrag(item, e);
       },
       trayTap: (item, pointerType) => {
-        if (mode === "game" && landTool) hud.chooseLandTool(null);
+        if (mode === "game" && landscaping.tool) hud.chooseLandTool(null);
         // A click (a mouse or pen) on a piece, a model or a train carries it, for clicks on the map to put down (or puts
         // it away, if it was carried). Saying why if it can't come out: the toy box is asked again as each goes down.
         if ((item.kind === "piece" || item.kind === "prop" || item.kind === "train") && pointerType !== "touch") {
@@ -536,7 +535,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // The pill opens the picker on the research it shows (QA P5: "Routes 10/40🪙", up next, opened on another).
       toggleBoard: (pill) => setBoardOpen(!board.open, (pill && pillResearch(progress)) || undefined),
       buyLand: () => buyLand(),
-      shapeLand: () => shapeChosen(),
+      shapeLand: () => landscaping.shapeChosen(),
       clearRuin: () => ruins.clearShownRuin(),
       restoreRuin: () => ruins.restoreShownRuin(),
       // (What `newGame` really resets, `resetGoals` and a fresh map: the map, its track and trains, and the progress
@@ -605,7 +604,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       needThumbnails: (items) => wantPictures(items, "tray"),
       flipSignal: () => interaction.flipSignalTool(),
       kitsShown: (items) => interaction.warmKits(items),
-      landTool: (tool) => setLandTool(tool),
+      landTool: (tool) => landscaping.setLandTool(tool),
       sendReport: async (text) => {
         if (!reports) throw new Error("reports aren't available here");
         const picture = await game.capture();
@@ -1001,92 +1000,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 
   // ---- Landscaping (Game mode): the tray's Raise and Lower tools (Track tab), a step at a time, for coins ----------
 
-  const canLandscape = () => mode === "game" && progress.learned.has(LANDSCAPING);
-  /** The square chosen to raise or lower (−1: none yet). */
-  let shapeAt = -1;
-  /** Game mode's Raise or Lower in use (Sandbox's tools are free and act at once: `editSquare`). */
-  const shaping = () => mode === "game" && (landTool === "raise" || landTool === "lower");
-
-  /** The tool's card: a step's price from each level, or the square chosen (its level, price, steps to flat). */
-  function shapeCard(note: string | null = null): void {
-    const up = landTool === "raise";
-    const bank = hasBank(game.landscape);
-    const view: LandView = { job: up ? "raise" : "lower", coins: progress.coins, note, plot: null, price: null, square: null, steps: [1, 2, 3].map((h) => (up ? raisePrice(h, bank) : lowerPrice(h, bank))) };
-    if (shapeAt !== -1) {
-      const h = game.landscape.grid.height[shapeAt];
-      let total = 0;
-      for (let k = 1; k <= h; k++) total += lowerPrice(k, bank);
-      view.square = { height: h, price: up ? raisePrice(h + 1, bank) : lowerPrice(h, bank), total };
-    } else view.note ??= up ? "Tap a square on your land to raise it a step." : "Tap a hill square on your land to lower it a step.";
-    hud.setLandCard(view);
-  }
-
-  /** Why square `i` can't go a step now, coins aside (null: it can). */
-  const shapeRefusal = (i: number) =>
-    landTool === "raise" ? raiseRefusal(game.landscape, interaction.landEditor(), i, Number.POSITIVE_INFINITY, hasBank(game.landscape)) : lowerRefusal(game.landscape, interaction.landEditor(), i, Number.POSITIVE_INFINITY, hasBank(game.landscape));
-
-  /**
-   * A tap with Raise or Lower: choose the square (its level and price on the card), or say why not. A second tap on the
-   * square chosen pays, as the card's button does.
-   */
-  function chooseShape(x: number, y: number): void {
-    const i = interaction.squareAt(x, y);
-    if (i !== -1 && i === shapeAt) {
-      shapeChosen();
-      return;
-    }
-    shapeAt = -1;
-    if (i === -1) {
-      interaction.showSquare(-1);
-      shapeCard("That's not your land. Tap a square on it.");
-      return;
-    }
-    interaction.showSquare(i);
-    // (Coins short: still chosen, its price shown against the coins, the button greyed.)
-    const why = shapeRefusal(i);
-    if (why) {
-      shapeCard(why);
-      audio.refuse();
-      hud.haptic("refuse");
-    } else {
-      shapeAt = i;
-      shapeCard();
-      audio.tap();
-    }
-    game.invalidate();
-  }
-
-  /** Raise it / Lower it: pay, the square a step up or down, its plot redrawn (not undoable: the coins are spent). */
-  function shapeChosen(): void {
-    const i = shapeAt;
-    if (i === -1 || !shaping()) return;
-    const up = landTool === "raise";
-    const editor = interaction.landEditor();
-    const bank = hasBank(game.landscape);
-    const why = up ? raiseRefusal(game.landscape, editor, i, progress.coins, bank) : lowerRefusal(game.landscape, editor, i, progress.coins, bank);
-    if (why) {
-      shapeCard(why);
-      audio.refuse();
-      return;
-    }
-    const h0 = game.landscape.grid.height[i];
-    const price = up ? raisePrice(h0 + 1, bank) : lowerPrice(h0, bank);
-    if (editor.apply(i, up ? 1 : -1)) return;
-    progress.coins -= price;
-    hud.setCoins(progress.coins);
-    const t0 = performance.now();
-    game.editLand([plotSlotOf(i)]);
-    console.info(`Woodrail: land ${up ? "raised" : "lowered"}, redrawn in ${Math.round(performance.now() - t0)} ms`);
-    audio.putdown(true);
-    // (Still able to go another step: kept chosen, for the next; else why not, as a tap there would say.)
-    const next = shapeRefusal(i);
-    shapeAt = next === null ? i : -1;
-    const h = game.landscape.grid.height[i];
-    const done = up ? `Raised a step, for ${price} coins.` : h > 0 ? `Lowered a step, for ${price} coins.` : "Lowered: it's flat now.";
-    shapeCard(next === null ? done : `${done} ${h === 0 && !up ? "Tap another hill square." : `${next}.`}`);
-    interaction.showSquare(i);
-    scheduleSave();
-  }
+  // The land tools (the Land tab's, and Game mode's Raise and Lower for coins): src/game/landscaping-controller.ts.
+  const landscaping = new LandscapingController({
+    ...ctx,
+    editor: () => editor,
+    expanding: () => expanding,
+    setExpanding: (on) => setExpanding(on),
+  });
+  const canLandscape = landscaping.canLandscape;
 
   /** The plot whose + badge is drawn at this screen point (they float above the ground), if any. */
   function badgeAt(x: number, y: number, plots: readonly PlotCoord[]): PlotCoord | null {
@@ -1106,59 +1027,17 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     return best;
   }
 
-  // Land editing (the Land tab): a tool chosen, and taps on the land use it.
-  let landTool: LandTool | null = null;
-  function setLandTool(tool: LandTool | null): void {
-    const was = shaping();
-    landTool = tool;
-    if (tool && expanding) setExpanding(false);
-    shapeAt = -1;
-    interaction.landCursor = tool === "raise" ? "#7ddc58" : tool === "lower" ? "#ffd27a" : null;
-    interaction.landMove = tool === "move";
-    if (tool !== "raise" && tool !== "lower") interaction.showSquare(-1);
-    if (tool !== "move") {
-      interaction.clearSelection();
-      hud.hideCards();
-    }
-    // Game mode's Raise and Lower: their card, with the prices (put away: the card goes with them).
-    if (shaping()) shapeCard();
-    else if (was && !expanding) hud.setLandCard(null);
-  }
-
-  /** Raise or lower the square at a screen point a block (one undo step), or say why not. */
-  function editSquare(x: number, y: number): void {
-    const i = interaction.squareAt(x, y);
-    if (i === -1 || (landTool !== "raise" && landTool !== "lower")) return;
-    const step = landTool === "raise" ? 1 : -1;
-    const g = game.landscape.grid;
-    const before = g.height[i];
-    const why = interaction.landEditor().apply(i, step);
-    if (why) {
-      hud.toast(LAND_MESSAGES[why]);
-      audio.refuse();
-      hud.haptic("refuse");
-      return;
-    }
-    const slots = [plotSlotOf(i)];
-    const t0 = performance.now();
-    game.editLand(slots);
-    console.info(`Woodrail: land edit redrawn in ${Math.round(performance.now() - t0)} ms`);
-    editor.recordLand({ do: () => setHeights(game.landscape, new Map([[i, before + step]])), undo: () => setHeights(game.landscape, new Map([[i, before]])), slots: () => slots });
-    audio.putdown(true);
-    interaction.showSquare(i);
-  }
-
   interaction.onFloorTap = (ground, x, y) => {
-    if (landTool === "move") {
+    if (landscaping.tool === "move") {
       interaction.selectSceneryAt(x, y);
       return true;
     }
-    if (shaping()) {
-      chooseShape(x, y);
+    if (landscaping.shaping()) {
+      landscaping.chooseShape(x, y);
       return true;
     }
-    if (landTool) {
-      editSquare(x, y);
+    if (landscaping.tool) {
+      landscaping.editSquare(x, y);
       return true;
     }
     if (!expanding) {

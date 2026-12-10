@@ -425,6 +425,8 @@ export const RULES = [
   ["src/game/town-card-controller.ts", [...TOWNS, "civic", "fairs", "post", "grand", "locked", "station-touches", "big-stations"]],
   // Old industries' ruins: a ruin's card, Clear and Restore, track held over one, the toast a blueprint's ruin gets.
   ["src/game/ruins-controller.ts", ["sites"]],
+  // The land tools: the Land tab's (Sandbox's free edit of a square, one undo step), Game mode's Raise and Lower.
+  ["src/game/landscaping-controller.ts", ["landscaping", "low-bridge", "tunnels", "rack"]],
   [["src/game/warehouse-text.ts", "src/game/cargo-drop.ts", "src/game/supply.ts"], ["warehouse", "stock-levels", "train-summary"]],
   [["src/game/map-sites.ts", "src/game/restore.ts", "src/game/across-river.ts", "src/game/map-markers.ts", "src/game/landmarks.ts", "src/game/harbours.ts"], ["sites"]],
   [["src/game/road-*", "src/game/town-cars.ts", "src/game/buses.ts", "src/game/delivery-vans.ts", "src/game/vans.ts"], ["roads", "post"]],
