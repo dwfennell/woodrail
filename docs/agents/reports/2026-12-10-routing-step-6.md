@@ -260,7 +260,7 @@ own-09, own-12 and own-01, so the gaps the dispatcher must close stay as they we
   - `step6.test.ts` passes.
 - **CI e2e:**
   - Run 48486644320 on `09cf813` (the affected suites) is green.
-  - Run 48532516139 on `ed2e768`: unit 4/4, lint, build and 11 of 12 e2e shards green when this was written.
+  - Run 48532516139 on `ed2e768` (the affected suites, 12 shards, unit 4/4) is green.
   - Run 48476018745 on `8259fc3`, an earlier commit, failed unit shard 2/4 (`wrongRoad`, `greenOnTrain`, ring of
     waits, and 5 s timeouts). The code changed after it (`94b6e2a`, `7aa94b4`, `09cf813`). The runs on `7aa94b4` and
     `09cf813` are green.
