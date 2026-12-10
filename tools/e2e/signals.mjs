@@ -18,14 +18,13 @@
 import { boot } from "../../scripts/e2e/lib/boot.mjs";
 import { still } from "../../scripts/e2e/lib/still.mjs";
 
-// On lib/boot.mjs's defaults but the test clock: DPR 1 (the checks are of the game's state and boxes in CSS pixels),
-// Battery saver on the 1440×900 page (none looks at its pixels), the clocks held still (this counts idle frames, and a
-// clock in view draws one at each minute; e2e:station-clock tests that). And the industries' axes and saws held still:
-// not what this tests, and in view they keep `settled()` and idle counts waiting.
-// Not the test clock (`clock: false`): the line's two trains run on game time between the steps, and the one-way
-// payoffs (`__lineRun`) measure from where they then stand. On the test clock they ran 15 times as far meanwhile, and
-// "the train behind leaves its loop while the one ahead is still in the stretch" failed on CI (2026-12-10).
-const e2e = boot("signals", { out: process.argv[2], stillIndustries: true, clock: false });
+// On lib/boot.mjs's defaults: the test clock (the line's two trains run on game time between steps; the one-way payoff
+// puts them back where they began before each of its runs, so where they'd got to doesn't count), DPR 1 (the checks are
+// of the game's state and boxes in CSS pixels), Battery saver on the 1440×900 page (none looks at its pixels), the
+// clocks held still (this counts idle frames, and a clock in view draws one at each minute; e2e:station-clock tests
+// that). And the industries' axes and saws held still: not what this tests, and in view they keep `settled()` and idle
+// counts waiting.
+const e2e = boot("signals", { out: process.argv[2], stillIndustries: true });
 const { check, suite } = e2e;
 /** A page of its own (each group's: a new game), a phone with touch or a desktop page with a mouse. */
 const open = async ({ phone = true } = {}) => {
@@ -683,6 +682,8 @@ if (!setup.error) {
   // The Signal dragged from the tray onto the middle of the long stretch, along it the way the trains go.
   const placedAt = await dragSignal(line.joint);
   check("4. the Signal dragged onto the middle of the long stretch", placedAt === line.at, JSON.stringify({ placedAt, want: line.at }));
+  // (The trains put back where the line began them, as for the run without it: they ran on while it was dragged.)
+  await p.evaluate(() => window.__lineTrains());
   const withSignal = await p.evaluate(() => window.__lineRun(240));
   check("4. the follower leaves its loop while the leader is still in the stretch", withSignal.together > 120 * 5, JSON.stringify(withSignal));
   check("4. both trains deliver", (withSignal.arrived[0] ?? 0) > 0 && (withSignal.arrived[1] ?? 0) > 0, JSON.stringify(withSignal));
@@ -1295,6 +1296,9 @@ suite.add(
     const placedAt = await dragSignal(line.joint, "signal:one-way");
     const lj = await onJoint(line.at);
     check("one-way: dragged onto the stretch the way the trains go: one signal, facing them", placedAt === line.at && lj.other === -1 && lj.count === 1, JSON.stringify({ placedAt, want: line.at, ...lj }));
+    // (The trains put back where the line began them first, as for the run without it below: they ran on while the
+    // signal was dragged, and how far depends on the machine's frames. Both runs then start from the same place.)
+    await p.evaluate(() => window.__lineTrains());
     const withSignal = await p.evaluate(() => window.__lineRun(240));
     await shot("ow-6-following");
     check("one-way: payoff, the train behind leaves its loop while the one ahead is still in the stretch", withSignal.together > 120 * 5, JSON.stringify(withSignal));
