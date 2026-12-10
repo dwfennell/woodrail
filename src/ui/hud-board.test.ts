@@ -38,12 +38,11 @@ describe("the ☰ menu", () => {
     Object.assign(hud, {
       menu,
       newGameItem: { classList: noop, textContent: "" },
-      toastEl: { classList: noop },
+      toasts: { refit: () => {} },
       boardBtn: { classList: noop },
       researchPill: { classList: noop },
       mapBtn: { classList: noop },
       root: { classList: noop },
-      refitToast: () => {},
     });
     expect(hud.menuOpen).toBe(true);
     hud.setBoardButton(true);
