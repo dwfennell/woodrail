@@ -3423,35 +3423,56 @@ export class Economy {
    * first where any of its wagons has work (it's coming up to the crane), else the first.
    */
   private depotUnder(train: Train): DepotState | undefined {
-    // (Asked by itself, not from `depotCap`: what it keeps is for this call alone.)
-    if (this.serviceScope !== train) {
-      this.serviceScope = train;
-      try {
-        return this.depotUnder(train);
-      } finally {
-        this.serviceScope = null;
-        this.forgetServiceNeeds();
-      }
+    // (None under it, the most trains a tick: nothing asked, nothing kept.)
+    const bogies = train.bogies;
+    let k = 0;
+    for (; k < bogies.length; k++) {
+      const d = this.byPiece.get(bogies[k].pieceId);
+      if (d?.auto) break;
     }
+    if (k === bogies.length) return undefined;
+    // (Asked by itself, not from `depotCap`: what it keeps is for this call alone.)
+    if (this.serviceScope === train) return this.depotUnderFrom(train, k);
+    this.serviceScope = train;
+    try {
+      return this.depotUnderFrom(train, k);
+    } finally {
+      this.serviceScope = null;
+      this.forgetServiceNeeds();
+    }
+  }
+
+  /** `depotUnder`, from bogie `from` (the first over an automatic depot). Plain loops: no closure a call. */
+  private depotUnderFrom(train: Train, from: number): DepotState | undefined {
     const s = this.services.get(train.id);
     let first: DepotState | undefined;
     let here: DepotState | undefined;
     let work: DepotState | undefined;
     /** The depot last asked whether any wagon has work there (bogies on one depot come together: asked once). */
     let asked: DepotState | undefined;
-    const undone = (d: DepotState, carId: number) => !(s && s.depot === d && s.done.has(carId)) && this.serviceNeeded(d, carId);
-    for (let k = 0; k < train.bogies.length; k++) {
+    const cars = train.cars;
+    for (let k = from; k < train.bogies.length; k++) {
       const d = this.byPiece.get(train.bogies[k].pieceId);
       if (!d || !d.auto) continue;
       if (s && s.phase === HALTED && s.depot === d) return d;
       first ??= d;
-      if (!here && undone(d, train.cars[k >> 1].id)) here = d;
+      if (!here && this.undone(s, d, cars[k >> 1].id)) here = d;
       if (!work && d !== asked) {
         asked = d;
-        if (train.cars.some((c) => undone(d, c.id))) work = d;
+        for (let c = 0; c < cars.length; c++) {
+          if (this.undone(s, d, cars[c].id)) {
+            work = d;
+            break;
+          }
+        }
       }
     }
     return here ?? work ?? first;
+  }
+
+  /** Would the crane do anything for this car at this depot, it not done with already this visit (`depotUnder`)? */
+  private undone(s: Service | undefined, d: DepotState, carId: number): boolean {
+    return !(s && s.depot === d && s.done.has(carId)) && this.serviceNeeded(d, carId);
   }
 
   /**
@@ -3611,7 +3632,14 @@ export class Economy {
     // `servingDepot`).
     // (A routed train's stop where it would neither drop nor pick up anything is run through: "skip if nothing to do",
     // decided afresh each tick as it comes up to the stop, so a pile that fills meanwhile is seen.)
-    if (!train.cars.some((car) => !s.done.has(car.id) && this.serviceNeeded(d, car.id))) {
+    let work = false;
+    for (const car of train.cars) {
+      if (!s.done.has(car.id) && this.serviceNeeded(d, car.id)) {
+        work = true;
+        break;
+      }
+    }
+    if (!work) {
       // But a routed train's "Wait here till full" stop never is: it pulls up (goods may yet come), while a wagon could
       // take some. (Pulled up, with none coming (the depot idle), it goes on.)
       // (Nor is a stop its line ends at on through track (`turnAtLineEnds`, `LINE_END_STOP`): it pulls up to turn there,
