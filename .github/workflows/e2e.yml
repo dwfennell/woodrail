@@ -198,7 +198,8 @@ jobs:
             if [ ${#debs[@]} = 0 ] || sudo dpkg -i "${debs[@]}"; then
               echo "::notice::installed ${#debs[@]} cached .debs, $up of them upgrades (no apt)"; exit 0
             fi
-            echo "::warning::the cached .debs didn't install; apt, from Ubuntu's archive (fixing what dpkg left unconfigured)"
+            # (An exact hit isn't saved over: every shard on this image comes here until its next version.)
+            echo "::warning::the cached .debs for ${{ steps.deps.outputs.image }} didn't install; apt, from Ubuntu's archive (fixing what dpkg left unconfigured), and every shard on this image until its next version"
           fi
           # Ubuntu's archive, as the image names it (its mirror list) or the public one; its keyring, when the image has it.
           . /etc/os-release
