@@ -2011,6 +2011,8 @@ class Playthrough {
   doubled = false;
   /** What the research waited on when the player double-headed the goods train (for its note). */
   doubleFor = "";
+  /** The cut cars the second engine is for: those up to the one the research needs (`doubleHeadFor`). */
+  doubleCars = 0;
   /**
    * Should the player double-head the goods train: put a second engine at its front (`car:engine`, 6 planks, or the
    * one Routes gives), so it pulls 8 cars, as the engine card's "Too heavy … Add an engine" says? Once a classic
@@ -2018,7 +2020,9 @@ class Playthrough {
    * good one of them carries, or carries what an industry makes it from: the Goods engine's flour, the quarry's hopper
    * cut, the one hopper coming by full of stone and the farm full of grain (seeds 9, 15, 17, 21 and 49 on 0–49, the
    * siding-bridge report). The second hopper otherwise comes only with the goods engine, the very research that waits.
-   * Only when the cars can be had now (the box or the workshop's yard): it doesn't hold up the train for them.
+   * Only the cut cars up to the one it needs (not the coaches after it, 8 planks the yard hadn't: seeds 15 and 17 put
+   * it off 40 minutes), and only when they can be had now (the box or the workshop's yard): it doesn't hold up the
+   * train for them.
    */
   doubleHeadFor(cut: readonly CarKind[]): boolean {
     const P = this.p;
@@ -2029,17 +2033,19 @@ class Playthrough {
     const feeds = (car: CarKind, k: CargoKind) => canCarry(car, k) || Object.values(RECIPES).some((r) => r.gives.includes(k) && Object.keys(r.cycle?.uses ?? {}).some((u) => canCarry(car, u as CargoKind)));
     const on = lacks.find((k) => cut.some((car) => feeds(car, k)));
     if (!on) return false;
+    const upTo = cut.findIndex((car) => feeds(car, on)) + 1;
     const found = P.w.sim.findCar(this.timber);
     if (!found) return false;
     // (What it needs beyond its own cars, which come back to the box as it's picked up: the engine and the cut cars.)
     const had = found.train.cars.map((c) => c.kind);
     const short = new Map<ThingId, number>();
-    for (const [id, n] of thingsFor({ kind: "train", cars: ["engine", "engine", ...had.filter((k) => k !== "engine"), ...cut.slice(0, 4)] })) {
+    for (const [id, n] of thingsFor({ kind: "train", cars: ["engine", "engine", ...had.filter((k) => k !== "engine"), ...cut.slice(0, upTo)] })) {
       const k = n - P.progress.available(P.w, id) - had.filter((c) => `car:${c}` === id).length;
       if (k > 0) short.set(id, k);
     }
     if (short.size > 0 && craftShort(P.w, s, short) !== null) return false;
     this.doubleFor = on;
+    this.doubleCars = upTo;
     return true;
   }
   /** Minutes in a row with nothing new. */
@@ -2769,10 +2775,10 @@ class Playthrough {
     // Double-heading (`doubleHeadFor`): a second engine at the front, so the train pulls 8 before the goods engine.
     if (!goodsLook && !this.doubled && found && want.length > pulls && this.doubleHeadFor(want.slice(pulls))) {
       this.doubled = true;
-      P.note(`DOUBLE-HEAD: the research waits on ${this.doubleFor}, and the ${want.slice(pulls).join(", ")} it needs doesn't fit behind one engine: a second engine for the goods train`);
+      P.note(`DOUBLE-HEAD: the research waits on ${this.doubleFor}, and the ${want.slice(pulls, pulls + this.doubleCars).join(", ")} it needs doesn't fit behind one engine: a second engine for the goods train`);
     }
     const heads: CarKind[] = this.doubled && !goodsLook ? ["engine", "engine"] : ["engine"];
-    const kinds: CarKind[] = [...heads, ...want.slice(0, pulls * heads.length)];
+    const kinds: CarKind[] = [...heads, ...want.slice(0, heads.length > 1 ? pulls + this.doubleCars : pulls)];
     const current = found?.train.cars.map((c) => c.kind).sort().join(",");
     const look = found ? w.sim.lookOf(this.timber) : "classic";
     if (found && (current !== [...kinds].sort().join(",") || (goodsLook && look !== "goods")) && P.minute - this.recomposed >= 3) {
