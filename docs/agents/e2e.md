@@ -204,6 +204,32 @@ wait is two. Three things made that worse than it has to be, and `lib/fast.mjs` 
   the layout is in CSS pixels either way), and the desktop page as "Battery saver" (`batterySaverIn`: the mobile tier,
   no ambient occlusion or depth of field, which cost a desktop frame several seconds). `E2E_SAVER=0`: high, as before.
 
+**What boot.mjs and its defaults bought** (2026-12-10; a 4-core cloud container, two suites at once; seconds, the
+mean of three or more passing runs; before = the same suite on main, one run, profiled):
+
+| suite | before | after | groups now |
+|---|---|---|---|
+| water | 1151 | 995 | river, sea |
+| signals | 1033 | 799 | pairs, one-way, one-way-mouse, one-way-route, forgiving |
+| grand | 938 | 549 | exhibition, projects |
+| seaport | 713 | 224 | all (on the test clock at 4×) |
+| research | 710 | 704 | picker, trees |
+| wonders | 574 | 449 | summit, user-map |
+| new-game | 564 | 411 | sheet, seed-water, water-steps, hill-steps |
+| halt-names | 508 | 405 | new-game, user-map |
+| sites | 463 | 470 | ruins, sandbox, phone-side, map-view, map-side, big-map |
+| tutorial | 312 | 221 | desktop, phone-360, phone-667 |
+| **total** | **6966 (116 min)** | **5227 (87 min, −25%)** | |
+
+Where it came from: the test clock where a suite waited on game time (seaport, grand), DPR 1 and Battery saver (cheaper
+frames everywhere), waits on the game's own state in place of sleeps (about 25–160 s a suite), and `viewStill` in
+place of a full `settle` where trains run in view (wonders spent 206 s of its 559 in settles that ran out their 20 s).
+research and sites were already on the clock at DPR 1 and gained little; research's time is its studies' game time.
+Splitting doesn't shorten a full run, but CI now shards every one of these by group, and a retry reruns one group.
+Two things the conversion found, worth knowing for the next one: a group run alone must set up what an earlier group
+used to leave (water's sea group needed Train routes learned, and its tray turned nowhere), and a payoff measured from
+where running trains have got to depends on the clock and the frame rate (signals: now from where the line began them).
+
 To see where a suite's time goes: `E2E_PROFILE=1 npm run e2e:<suite>` (`lib/profile.mjs`) times every Playwright call
 by the line of the suite that made it (inclusive up its own call chain), and prints the top lines after each group and
 for the run (`E2E_PROFILE_TOP=n` lines). A helper's line (`settled`, `boot`, `drag`) shows everything through it.
