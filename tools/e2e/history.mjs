@@ -56,7 +56,13 @@ async function phone() {
     window.__lastDown = null;
     window.__lastClick = null;
     window.addEventListener("pointerdown", (e) => (window.__lastDown = { at: Math.round(performance.now()), on: desc(e.target), x: Math.round(e.clientX), y: Math.round(e.clientY) }), { capture: true });
-    window.addEventListener("click", (e) => (window.__lastClick = { at: Math.round(performance.now()), on: desc(e.target), dropped: e.defaultPrevented }), { capture: true });
+    window.addEventListener("click", (e) => (window.__lastClick = { at: Math.round(performance.now()), on: desc(e.target) }), { capture: true });
+    // (Bubbling: only the clicks the game's click shield let through.)
+    window.__clicksThrough = [];
+    window.addEventListener("click", (e) => {
+      window.__clicksThrough.push(`${Math.round(performance.now())} ${desc(e.target)}`);
+      if (window.__clicksThrough.length > 6) window.__clicksThrough.shift();
+    });
   });
   const p = await ctx.newPage();
   const errors = [];
@@ -186,6 +192,23 @@ async function phone() {
     await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
     await h.settle();
   };
+  /** From now on, each card closed or selection cleared is noted with where from (`h.why` prints the last few). */
+  h.watchCloses = () =>
+    p.evaluate(() => {
+      const w = window.woodrail;
+      window.__closes = [];
+      for (const [o, k] of [
+        [w.hud, "hideCards"],
+        [w.interaction, "clearSelection"],
+      ]) {
+        const f = o[k].bind(o);
+        o[k] = (...a) => {
+          window.__closes.push(`${k} @ ${Math.round(performance.now())} < ${new Error().stack.split("\n").slice(2, 7).map((l) => l.trim().replace(/^at /, "").replace(/\(?https?:\/\/[^/]+/, "").replace(/\?[^:]*:/, ":")).join(" < ")}`);
+          if (window.__closes.length > 6) window.__closes.shift();
+          return f(...a);
+        };
+      }
+    });
   /**
    * Why a tap on `selector` opened nothing (printed to the job log, for a failure seen only on CI): the element's rect,
    * state and neighbours, what's on top at its middle, the last press and click, the open engine, the History sheet
@@ -219,6 +242,8 @@ async function phone() {
         openEngine: w.interaction.openEngineCarId,
         sheets: [...document.querySelectorAll(".history-sheet")].map((s) => ({ hidden: s.hidden, cls: s.className })),
         paused: w.paused,
+        clicksThrough: window.__clicksThrough,
+        closes: window.__closes ?? null,
       };
     }, selector);
     console.log(`(why: ${selector}, tapped at ${tappedAt ?? "?"} ms) ${JSON.stringify(page)}`);
@@ -354,6 +379,7 @@ await group("train", async () => {
   );
   check("train: it carries logs to the sawmill and planks to the town, which pays (the payoff, in its log)", !!ran, JSON.stringify(ran));
   // Its card by a tap, History on it.
+  await h.watchCloses();
   const opened = await h.tapThing({ engine: setup.engine }, () => window.woodrail.hud.engineCardOpen);
   check("train: a tap on the engine opens its card", opened);
   const btn = await box(p, ".engine-card:not([hidden]) .train-history");
