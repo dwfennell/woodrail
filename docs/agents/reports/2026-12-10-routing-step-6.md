@@ -2,7 +2,7 @@
 
 Branch `claude/routing-step-6`. The plan is §4.6 of `docs/superpowers/specs/2026-11-07-routing-redesign.md`. It was
 written before the code, and its "As built" list records what changed from the plan. Main for every comparison is
-`8f2cba9` (step 5). The code is `09cf813`; later commits are docs only. Both modes are gated:
+`8f2cba9` (step 5). The gates ran on `09cf813`. `ed2e768` adds one change on top, a cache (`leaveMemo`, under bench:tick), which leaves every answer the same: `SECTIONS_MEMO` verify holds it to the fresh walk, and it changes no train's run. Both modes are gated:
 - **dispatcher off:** new games' default, sections and the router;
 - **dispatcher on:** ☰ "Train dispatcher (beta)".
 
@@ -251,7 +251,7 @@ own-09, own-12 and own-01, so the gaps the dispatcher must close stay as they we
 ## Checks
 
 - **Unit:**
-  - `npm test` passes on `09cf813`: 8625 tests passed, 123 skipped (484 files).
+  - `npm test` passes on `09cf813` and on `ed2e768`: 8625 tests passed, 123 skipped (484 files).
   - `npm run typecheck` and `npm run lint` are clean.
   - The routing cases pass with the dispatcher off and on (`cases-*.test.ts`, `cases-on-*.test.ts`), with the known
     lists unchanged.
@@ -260,6 +260,7 @@ own-09, own-12 and own-01, so the gaps the dispatcher must close stay as they we
   - `step6.test.ts` passes.
 - **CI e2e:**
   - Run 48486644320 on `09cf813` (the affected suites) is green.
+  - Run 48532516139 on `ed2e768`: unit 4/4, lint, build and 11 of 12 e2e shards green when this was written.
   - Run 48476018745 on `8259fc3`, an earlier commit, failed unit shard 2/4 (`wrongRoad`, `greenOnTrain`, ring of
     waits, and 5 s timeouts). The code changed after it (`94b6e2a`, `7aa94b4`, `09cf813`). The runs on `7aa94b4` and
     `09cf813` are green.
