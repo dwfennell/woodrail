@@ -119,6 +119,9 @@ export const SUITES = {
   "swap-engine": { script: "e2e:swap-engine" },
   history: { script: "e2e:history" },
   "tech-tree-5": { script: "e2e:tech-tree-5" },
+  places: { script: "e2e:places", groups: true },
+  // (In Playwright's WebKit: CI installs it on the shard that runs it, scripts/e2e/ci.mjs `webkit`.)
+  webkit: { script: "e2e:webkit", groups: true, browser: "webkit" },
 };
 
 /** What an unmapped path gets: the suites that touch the most of the game. */
@@ -201,7 +204,7 @@ export const RULES = [
   // The suites themselves, and what they share.
   ["scripts/e2e/lib/**", SMOKE],
   // (The shared start-up: the suites built on it. Add each suite moved onto it.)
-  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial", "halt-names", "seaport", "sites"]],
+  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial", "halt-names", "seaport", "sites", "places", "webkit"]],
   ["scripts/e2e/feedback-flow.mjs", ["touch:feedback", "click:feedback"]],
   ["scripts/e2e/pin-clocks.mjs", [...SMOKE, "station-clock", "signals", "life", "gl-lost"]],
   ["scripts/e2e/affected.mjs", []],
@@ -213,13 +216,15 @@ export const RULES = [
   ["scripts/e2e/phone-audit.mjs", []],
   ["scripts/e2e/track-pieces.mjs", [TOUCH_PIECES]],
   // The prepared maps (tools/e2e/make-maps.mjs writes them): the suites that open them. The maker itself is run by hand.
-  ["tools/e2e/maps/**", ["grand:projects"]],
+  ["tools/e2e/maps/**", ["grand:projects", "places"]],
   ["tools/e2e/make-maps.mjs", []],
   ["tools/e2e/**", []], // (each file maps to its own suite: see suiteOfScript)
 
   // Build and page.
   [["package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "index.html", "public/**"], [...SMOKE, "tray"]],
   [["src/main.ts", "src/game/boot-env.ts", "src/game/loading-screen.ts"], SMOKE],
+  // In WebKit (Safari's engine, an iPhone's): the page, the start-up, the renderer and its tier, saves and storage.
+  [["package.json", "package-lock.json", "vite.config.ts", "index.html", "src/main.ts", "src/boot-guard.ts", "src/game/boot-env.ts", "src/game/game.ts", "src/render/quality.ts", "src/persist/save.ts", "src/persist/slots.ts", "src/persist/startup.ts", "src/persist/storage-life.ts", "src/persist/write-guard.ts", "src/persist/autosave-gate.ts"], ["webkit"]],
   // The boot guard: a script that won't load reloads the page, then asks (inlined into index.html by vite.config.ts).
   [["src/boot-guard.ts", "scripts/boot-guard-inline.mjs", "vite.config.ts", "index.html"], ["boot-retry"]],
   // (boot-env.ts: the start-up that was main.ts's: Your games' slots, save safety and the unreadable save kept, the
@@ -240,7 +245,7 @@ export const RULES = [
   // (The engines' plates share their atlas with halts' boards.)
   [["src/render/name-plates.ts", "src/render/train-view.ts"], ["engine-names"]],
   // Town places, treats and the paint shop (spec 2026-11-04-civic-leisure-design.md).
-  [["src/game/places.ts", "src/game/place-row.ts", "src/game/paint-shop.ts", "src/ui/places-row.ts", "src/ui/paint-sheet.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/render/train-models.ts", "src/render/train-view.ts"], ["civic", "paint-picker"]],
+  [["src/game/places.ts", "src/game/place-row.ts", "src/game/paint-shop.ts", "src/ui/places-row.ts", "src/ui/paint-sheet.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/render/train-models.ts", "src/render/train-view.ts"], ["civic", "paint-picker", "places"]],
   ["src/routing/**", [TOUCH_ROUTES, "click:routes", "signals", "warehouse", "stock-levels", "depot-tracks"]],
   ["src/track/**", [TOUCH_TRACK, CLICK_INPUT, "draw", "joints", "ramps", "kits", "decks", "lift", "loop", "low-bridge"]],
   ["src/track/underpass.ts", ["low-bridge"]],
@@ -434,7 +439,9 @@ export const RULES = [
   // while planning, a plot for sale, the room on a phone.
   ["src/game/room-framing.ts", [...SMOKE, "touch:routes", "phone-room", "plots-ready", "route-insert"]],
   // A town's card: its ledger and tabs, Next up, its Places and Treats, its fairs, its station's upgrades.
-  ["src/game/town-card-controller.ts", [...TOWNS, "civic", "fairs", "post", "grand", "locked", "station-touches", "big-stations"]],
+  ["src/game/town-card-controller.ts", [...TOWNS, "civic", "fairs", "post", "grand", "locked", "station-touches", "big-stations", "places"]],
+  // The late game's places' payoffs (e2e:places): visitors' fares, the funfair's food, the bank's land, the treats.
+  [["src/game/passengers.ts", "src/game/rewards.ts", "src/game/landscaping.ts", "src/ui/land-card.ts", "src/game/landmarks.ts"], ["places"]],
   // Old industries' ruins: a ruin's card, Clear and Restore, track held over one, the toast a blueprint's ruin gets.
   ["src/game/ruins-controller.ts", ["sites"]],
   // The land tools: the Land tab's (Sandbox's free edit of a square, one undo step), Game mode's Raise and Lower.
