@@ -179,8 +179,15 @@ so memory is a budget like frame time. Measure with `tools/perf/memory.mjs` (abo
   taking the old one's caches over), so three uploaded them again, and kept them for good once that felt went.
   **Free nothing a mesh in the scene still draws**: a geometry freed under a mesh is uploaded again on the next frame,
   and then only a second `dispose()` frees it. A cache retires what it lets go and frees it once the group drawn from
-  it is swapped out (`freeRetired`, felt.ts). Still left, small: a car's shadow stand-in's index swapped in after it's
-  uploaded (`simplerCaster`: the old index's GPU buffer stays) and a box and a cylinder every other round.
+  it is swapped out (`freeRetired`, felt.ts). The last two (claude/switch-leak-2): the turnback flags' pole and
+  pennant, a cylinder and a box `TrackView.dispose` didn't free (two geometries a round, 499 → 513 in the Sandbox over
+  six rounds; now level at the Sandbox's own count from the second round), and a car's shadow stand-in's simpler index,
+  swapped in after the first was uploaded: `setIndex` alone leaves the old index's GPU buffer for good, as three frees
+  an attribute's buffer only with its geometry, so `swapIndex` (train-models.ts) disposes the geometry with only its
+  old index on it (three frees that and the binding states, keeps the vertices' buffers) and then sets the new one.
+  Use it for any index swapped into a geometry that may be drawn already. Geometries and ArrayBuffers now hold level
+  round to round (the Game's count moves by a few with what's drawn far, 501–506 from the second round, no trend);
+  the JS heap creeps about 0.4 MB a round in a cloud container, before and after these, not chased.
 - **What grows after load is the map finishing itself** (the land around, props, track carving), not a leak: it levels
   off within a minute. `--early` shows the curve.
 

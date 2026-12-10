@@ -2661,6 +2661,12 @@ export class TrackView {
     this.partMeshes.clear();
     this.bufferMesh?.mesh.dispose();
     this.bufferMesh = null;
+    // (The turnback flags' meshes and their pole and pennant: left, a box and a cylinder stayed on the GPU a game
+    // switched from a map with turnbacks.)
+    for (const f of this.flagMeshes) f.dispose();
+    this.flagMeshes = [];
+    this.flagParts.pole.dispose();
+    this.flagParts.flag.dispose();
     for (const { mesh } of this.pegMeshes.values()) mesh.dispose();
     this.pegMeshes.clear();
     this.leverGeometry.dispose();
