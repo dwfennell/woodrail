@@ -292,8 +292,8 @@ function coverMap(cs: readonly Circuit[]): Map<number, number> {
   return out;
 }
 
-/** Following on two-way single track behind a train whose route never comes back over the way (§4.6): on (FOLLOW2=0: off). */
-const FOLLOW2 = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).FOLLOW2 !== "0";
+/** Rule 3 into a loop road or waiting point a train ahead stands in (`followsIn`): on (FOLLOW_IN=0: off). */
+const FOLLOW_IN = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).FOLLOW_IN !== "0";
 
 /** A held train with points under it steps on clear of them where it can (§6 F5, §4.6): on (CLEAR_POINTS=0: off). */
 const CLEAR_POINTS = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).CLEAR_POINTS !== "0";
@@ -2242,36 +2242,8 @@ export class Sections {
     }
     // (Rule 3, declared (routing redesign §4.6): its way, into the slot it goes to, is all track every train working the
     // network runs one way only, the way it does. Nobody comes at it there, and the one ahead never turns back on it.)
-    if (!RULE3 || !along || !info.users.includes(u)) return false;
-    if (this.oneWayAlong(info, along)) {
-      this.rule3Follows++;
-      return true;
-    }
-    // (Closer following on single track (§4.6): behind a line's train going its way on a granted move that doesn't stop
-    // or turn on this one's way (`leaderGoesOn`). Nobody comes at the two while either is on the stretch: it's held by
-    // them both, as single-line working holds it for one. The one ahead turns only at a line end past it, and coming
-    // back is a move of its own, granted once this one is out.)
-    if (FOLLOW2 && this.leaderGoesOn(info, u, along)) {
-      this.follow2++;
-      return true;
-    }
-    return false;
-  }
-  /** Times a train was let follow another on two-way single track (`leaderGoesOn`), for tests and reports. */
-  follow2 = 0;
-
-  /**
-   * Is train `u` a line's train (sections', not the dispatcher's) with a move granted that it runs on past `along`
-   * (piece → the end it comes onto it by): its next stop not on it (it may turn there, or stand there long), and its
-   * move not ending in a line end on it (it turns there)?
-   */
-  private leaderGoesOn(info: LineInfo, u: number, along: ReadonlyMap<number, number>): boolean {
-    if (this.host.lineOf(u) < 0 || this.host.dispatchedWay?.(u)) return false;
-    const m = this.states.get(u)?.move;
-    if (!m) return false;
-    if (along.has(this.host.target(u))) return false;
-    const d = m.dest >= 0 ? info.topo.slots[m.dest] : undefined;
-    if (d?.kind === "end") for (const p of d.pieces) if (along.has(p)) return false;
+    if (!RULE3 || !along || !info.users.includes(u) || !this.oneWayAlong(info, along)) return false;
+    this.rule3Follows++;
     return true;
   }
 
@@ -2281,13 +2253,13 @@ export class Sections {
   /** Could `engine`, asking with train `u` in its way, follow it (so it's worth working out its way: `follows`)? */
   private mayFollow(info: LineInfo, engine: number, u: number): boolean {
     if (info.loose.length > 0) return true;
-    if (RULE3 && u >= 0 && info.users.includes(u) && (FOLLOW2 || this.coverOfNet(info) !== null)) return true;
+    if (RULE3 && u >= 0 && info.users.includes(u) && this.coverOfNet(info) !== null) return true;
     return info.oneWay && u >= 0 && info.users.includes(u) && this.circling(engine) && this.circling(u);
   }
 
   /** Is rule 3 on anywhere on `info`'s network (every train working it has a cover: `coverOfNet`)? */
   private rule3On(info: LineInfo): boolean {
-    return RULE3 && info.users.length > 1 && (FOLLOW2 || this.coverOfNet(info) !== null);
+    return RULE3 && info.users.length > 1 && this.coverOfNet(info) !== null;
   }
 
   /**
@@ -2412,7 +2384,7 @@ export class Sections {
    */
   private followsIn(info: LineInfo, slot: number, engine: number, u: number): boolean {
     if (!RULE3 || !info.users.includes(u) || !this.hasRoom(info, engine) || !this.hasRoom(info, u)) return false;
-    if (!this.oneWaySlot(info, slot)) return false;
+    if (!FOLLOW_IN || !this.oneWaySlot(info, slot)) return false;
     const a = this.sim.findCar(engine)?.train;
     const b = this.sim.findCar(u)?.train;
     if (!a || !b || trainLength(a) + trainLength(b) + FOLLOW_ROOM > info.topo.slots[slot].length) return false;

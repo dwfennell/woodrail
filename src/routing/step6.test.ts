@@ -38,11 +38,13 @@ describe("step 6: a dead end that branches takes a train per line end (§3.9 cha
 });
 
 
-describe("step 6: closer following on single track", () => {
-  it("the second train follows the first onto the single line, not waiting for it to reach the next loop", () => {
+describe("step 6: two trains of a line going the same way on two-way single track", () => {
+  // (Following on two-way track was tried (FOLLOW2, behind a train going on past the way): a loop holds two trains only
+  // to pass, so the one behind still waited for the next loop, and on rowan-1 it let a train into a signal's block with
+  // one in it (blockOne). Two-way single track stays slot to slot: §3.3.)
+  it("both run, nothing broken", () => {
     const h = new HarnessRun(new Layout(), twoFollowing);
     const r = h.run(300);
-    expect(h.sections.follow2).toBeGreaterThan(0);
     expect(broken(h)).toEqual([]);
     expect(r.arrivals.every((n) => n >= 3), r.arrivals.join("/")).toBe(true);
   }, 120_000);
