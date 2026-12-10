@@ -3,6 +3,7 @@ import { TOY, type Kit } from "../kit";
 import type { Asset } from "../types";
 import { buildTrackCleaner } from "./track-cleaner";
 import { LIFT_BRIDGE_LENGTH, LIFT_BRIDGE_RISE, LIFT_LENGTH, LIFT_RISE } from "../../track/kits";
+import { smoothstep } from "../../lib/ease";
 
 /** Working mechanisms (cranes, signals, crossings, turntables) and bridges & tunnels. */
 
@@ -66,17 +67,13 @@ function strutZ(k: Kit, mat: Material, z1: number, y1: number, z2: number, y2: n
   return k.at(k.group(strut(k, mat, -z1, y1, -z2, y2, 0, t, tx)), x, 0, 0, Math.PI / 2);
 }
 
-function ease(u: number): number {
-  return u * u * (3 - 2 * u);
-}
-
 /** 0 → 1 → 0 over `period` seconds, holding at each end. */
 function cycle(t: number, period: number): number {
   const p = (((t / period) % 1) + 1) % 1;
   if (p < 0.15) return 0;
-  if (p < 0.35) return ease((p - 0.15) / 0.2);
+  if (p < 0.35) return smoothstep((p - 0.15) / 0.2);
   if (p < 0.65) return 1;
-  if (p < 0.85) return 1 - ease((p - 0.65) / 0.2);
+  if (p < 0.85) return 1 - smoothstep((p - 0.65) / 0.2);
   return 0;
 }
 
@@ -324,7 +321,7 @@ const mechanisms: Asset[] = [
       const phase = t * 0.25;
       const whole = Math.floor(phase);
       const f = phase - whole;
-      part(root, "deck").rotation.y = (whole + (f < 0.5 ? 0 : ease(f * 2 - 1))) * (Math.PI / 4);
+      part(root, "deck").rotation.y = (whole + (f < 0.5 ? 0 : smoothstep(f * 2 - 1))) * (Math.PI / 4);
     },
   },
   {
@@ -360,7 +357,7 @@ const mechanisms: Asset[] = [
       const stop = [-60, 0, 60, 0][Math.floor(p)];
       const next = [0, 60, 0, -60][Math.floor(p)];
       const f = p % 1;
-      part(root, "deck").position.z = f < 0.5 ? stop : stop + (next - stop) * ease(f * 2 - 1);
+      part(root, "deck").position.z = f < 0.5 ? stop : stop + (next - stop) * smoothstep(f * 2 - 1);
     },
   },
   {
