@@ -151,6 +151,7 @@ import { startUpdateCheck } from "./ui/update-check";
 import { installFocusRing } from "./ui/focus-ring";
 import { CloudCard, keepCodeText } from "./ui/cloud-card";
 import { titleOffers, type TitleOffer } from "./persist/cloud-known";
+import { ActiveClock } from "./stats/active";
 import { Snapshots } from "./stats/snapshots";
 import { askAfterGoals, SANDBOX_ASK_MS } from "./stats/stats";
 import { StepTracker, worldSteps } from "./stats/steps";
@@ -1621,13 +1622,20 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   /** A stretch of play over (left for the title, or the page hidden): how long it was, in the stats. */
   function endStretch(): void {
     if (stretchFrom === null) return;
-    const ms = performance.now() - stretchFrom;
+    const now = performance.now();
+    const ms = now - stretchFrom;
     const minutes = Math.round(ms / 6000) / 10;
+    // (Of those, the time someone was at it: not a game left open in view; `ActiveClock`.)
+    const active = Math.min(minutes, Math.round(activeClock.end(now, stretchFrom) / 6000) / 10);
     stretchFrom = null;
     // (Your games: the time played, and when.)
     if (mode === "game") slots.noteOpen({ addMs: ms, played: Date.now() });
-    if (minutes > 0) stats.record(mode === "game" ? { e: "end", mode, minutes, goals: goals.doneCount } : { e: "end", mode, minutes });
+    if (minutes > 0) stats.record(mode === "game" ? { e: "end", mode, minutes, active, goals: goals.doneCount } : { e: "end", mode, minutes, active });
   }
+  /** Inputs, for the stats' active minutes (src/stats/active.ts): a subtraction each, nothing kept. */
+  const activeClock = new ActiveClock();
+  const noteInput = (): void => activeClock.input(performance.now(), stretchFrom);
+  for (const type of ["pointerdown", "pointermove", "keydown", "wheel"] as const) addEventListener(type, noteInput, { capture: true, passive: true });
   /** Asked once (see `askStats`): in Game mode once the first goods are delivered; in Sandbox after a while of play. */
   let statsAskTimer = 0;
 

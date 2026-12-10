@@ -26,7 +26,8 @@ const num = (v: unknown): number => (typeof v === "number" && Number.isFinite(v)
 
 /**
  * One data point per event. blobs: [event, mode, detail (goal or step id, or error), build, host, device]; doubles:
- * [value (goal count, minutes), fresh (1/0) on a start, goals done on an end]; index: the device's random id (so players can be counted, and sampled
+ * [value (goal count, minutes), fresh (1/0) on a start, goals done on an end, active minutes on an end, 1 when an end
+ * carries active minutes (builds before them send none)]; index: the device's random id (so players can be counted, and sampled
  * together), or "anon" for plain counts.
  */
 export function points(batch: unknown): AnalyticsEngineDataPoint[] | null {
@@ -54,9 +55,14 @@ export function points(batch: unknown): AnalyticsEngineDataPoint[] | null {
         out.push({ indexes: [index], blobs: ["step", "game", word(ev.id, 48), ...common], doubles: [0, 0] });
         break;
       case "end":
-        // (doubles[1]: the goals done by then, Game mode: where a stretch of play stopped.)
-        out.push({ indexes: [index], blobs: ["end", word(ev.mode), "", ...common], doubles: [Math.min(num(ev.minutes), 24 * 60), Math.min(num(ev.goals), 200)] });
+      {
+        // (doubles[1]: the goals done by then, Game mode: where a stretch of play stopped. doubles[2]: of the minutes,
+        // the time someone was at it; doubles[3] says the build sent it, so an older build's 0 isn't read as idle.)
+        const minutes = Math.min(num(ev.minutes), 24 * 60);
+        const sent = typeof ev.active === "number" && Number.isFinite(ev.active);
+        out.push({ indexes: [index], blobs: ["end", word(ev.mode), "", ...common], doubles: [minutes, Math.min(num(ev.goals), 200), sent ? Math.max(0, Math.min(num(ev.active), minutes)) : 0, sent ? 1 : 0] });
         break;
+      }
       case "error":
         if (anon) break; // (not a count)
         out.push({ indexes: [index], blobs: ["error", "", word(ev.msg, 200), ...common], doubles: [0, 0] });
