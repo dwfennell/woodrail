@@ -542,6 +542,9 @@ export class DepotView {
       }
       const mesh = new InstancedMesh(FRAME_GEOMETRY[part](), this.frameMat(part), room);
       mesh.count = 0;
+      // (Hidden while empty, as `placeFrames` keeps it: three sets up an empty instanced mesh's program and uniforms
+      // in both passes, every frame drawn, before drawing nothing.)
+      mesh.visible = false;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       mesh.frustumCulled = false;
@@ -575,6 +578,7 @@ export class DepotView {
     for (const part of FRAME_PARTS) {
       const mesh = this.frames[part];
       mesh.count = counts[part];
+      mesh.visible = counts[part] > 0;
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
     }
@@ -585,6 +589,10 @@ export class DepotView {
     // for 2048 each were 7 MB of instance matrices on the GPU, nearly all empty.
     const mesh = new InstancedMesh(g, m, DepotView.START_UNITS);
     mesh.count = 0;
+    // Hidden while none are drawn (`drawUnits` keeps it so, before each frame): three would still set up an empty
+    // instanced mesh's program and uniforms in the main pass and the shadow pass, every frame drawn, to draw nothing.
+    // (Most kinds of goods are in no yard and on no wagon.)
+    mesh.visible = false;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
@@ -2125,6 +2133,7 @@ export class DepotView {
     }
     for (const p of u.parts) {
       p.count = k;
+      p.visible = k > 0;
       // Units move: let the next raycast recompute the bounds it tests first.
       p.boundingSphere = null;
       p.boundingBox = null;
