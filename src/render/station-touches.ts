@@ -6,6 +6,7 @@ import type { BoardRow } from "../game/departures";
 import { partPieces } from "./blender-models";
 import { PLATFORM_Y, pegLook, stationPoint, waitingSpots, type PegLook } from "./dressing/buildings";
 import type { Materials } from "./materials";
+import { smoothstepClamped } from "../lib/ease";
 
 /**
  * The stations' little touches, drawn apart from the batched scenery because they move:
@@ -241,7 +242,7 @@ export class StationTouchesView {
       // Reduced motion: up and down, no swing or wave.
       if (calm) b.flag.rotation.z = t < FLAG_UP_S + FLAG_HOLD_S ? FLAG_RAISED : FLAG_DOWN;
       else {
-        const up = t < FLAG_UP_S ? ease(t / FLAG_UP_S) : t < FLAG_UP_S + FLAG_HOLD_S ? 1 : 1 - ease((t - FLAG_UP_S - FLAG_HOLD_S) / FLAG_DOWN_S);
+        const up = t < FLAG_UP_S ? smoothstepClamped(t / FLAG_UP_S) : t < FLAG_UP_S + FLAG_HOLD_S ? 1 : 1 - smoothstepClamped((t - FLAG_UP_S - FLAG_HOLD_S) / FLAG_DOWN_S);
         b.flag.rotation.z = FLAG_DOWN + (FLAG_RAISED - FLAG_DOWN) * up;
         b.cloth.rotation.y = up > 0.9 ? Math.sin(t * 13) * 0.35 : 0;
       }
@@ -516,14 +517,9 @@ function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function ease(u: number): number {
-  const x = Math.max(0, Math.min(1, u));
-  return x * x * (3 - 2 * x);
-}
-
 /** A doll `u` (0–1) of the way along its hop, arcing up; getting on, it shrinks into the coach at the end. */
 function hopTo(d: Doll, u: number, shrink: boolean): void {
-  const e = ease(u);
+  const e = smoothstepClamped(u);
   d.root.position.set(d.from.x + (d.to.x - d.from.x) * e, d.from.y + (d.to.y - d.from.y) * e + Math.sin(Math.PI * u) * HOP_UP, d.from.z + (d.to.z - d.from.z) * e);
   d.root.rotation.x = 0;
   d.root.scale.setScalar(shrink ? (u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4 * 0.8) : u < 0.25 ? 0.3 + (u / 0.25) * 0.7 : 1);

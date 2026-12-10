@@ -201,6 +201,13 @@ export interface PieceDef {
   readonly slip?: boolean;
 }
 
+/** The paths (a bit each) of a piece that end at its connector. */
+export function pathsAt(def: PieceDef, connector: number): number {
+  let bits = 0;
+  for (let i = 0; i < def.paths.length; i++) if (def.paths[i].from === connector || def.paths[i].to === connector) bits |= 1 << i;
+  return bits;
+}
+
 /**
  * Which of the roads from end `entry` (`count` of them, as `routeFrom` counts them) points in `state` give: the state
  * mod the count; for points with a lever at each end (`cornerLevers`), that end's own bit.
