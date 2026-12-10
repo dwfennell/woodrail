@@ -2489,6 +2489,11 @@ export class Interaction {
   placeWhyIgnoring(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignore: Ignore): string | null {
     return this.placeRules.placeWhyIgnoring(type, flipped, pose, y, ignore);
   }
+
+  /** What a player is told for a placement's block reason (e2e map-sites reads it). */
+  blockMessage(reason: PlaceBlock): string {
+    return this.placeRules.blockMessage(reason);
+  }
   /** The name of a fixed piece (a town's station or a depot), or null for ordinary track. */
   fixedLabel(pieceId: number): string | null {
     return this.placeRules.fixedLabel(pieceId);
