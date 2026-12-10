@@ -31,6 +31,9 @@ import { boot } from "../../scripts/e2e/lib/boot.mjs";
 import { mouseMoves, steps } from "../../scripts/e2e/lib/fast.mjs";
 import { still } from "../../scripts/e2e/lib/still.mjs";
 
+// Groups: `exhibition` (sections 1-5) and `projects` (6-10). In a full run `projects` goes on on the exhibition's page;
+// run alone it first builds the exhibition in a City ★ Larkfield on a page of its own (`projectsSetup`).
+//
 // On lib/boot.mjs's defaults: the test clock (the trains here are run by ticks of the game's own sim, paused, so its
 // clock is only the animations' and a month's tickets), Battery saver, DPR 1 (the checks read layout in CSS pixels and
 // the game's state, not pixels), the clocks held still (this counts idle frames, and a clock in view draws one at each
@@ -71,94 +74,30 @@ const openGame = async () => {
 /** Close whatever a growth put up (its reward cards). */
 const closeSheets = () => p.evaluate(() => document.querySelectorAll(".growth-sheet:not([hidden]) .close").forEach((x) => x.click()));
 
-suite.add("all", async () => {
-p = await e2e.page();
-await openGame();
+/** Larkfield (town 0): its id, name, station and depot (section 1's, or the projects' setup's). */
+let town;
+/** The page's CDP session (a finger's touches). */
+let cdp;
+/** The project site the camera looks at (`lookAtSite`). */
+let site = { x: 0, z: 0 };
+/** Whether this run's `exhibition` group got to its end on the page it leaves open: `projects` goes on there. */
+let exhibitionDone = false;
 
-// ---- 1. Larkfield a City ★; the Journal's Achievements tab --------------------------------------------------------
-const town = await p.evaluate(() => {
-  const w = window.woodrail;
-  const t = w.world.landscape.towns[0];
-  return { id: t.id, name: t.name, station: w.world.stations.get(t.id), depot: w.world.economy.depotAtPiece(w.world.stations.get(t.id)).id };
-});
-for (let level = 1; level <= 4; level++) {
-  await p.evaluate(
-    async ({ level, id }) => {
-      const { townLevel } = await import("/src/game/towns.ts");
-      const w = window.woodrail;
-      const bag = {};
-      for (let k = 0; k < level; k++) for (const [g, n] of Object.entries(townLevel(k).wants)) bag[g] = (bag[g] ?? 0) + n;
-      w.economy.delivered.set(id, bag.planks ?? 0);
-      w.economy.deliveredGoods.set(id, bag);
-      w.invalidate();
-    },
-    { level, id: town.id },
-  );
-  await p.waitForFunction((l) => window.woodrail.progress().bestLevel >= l, level, { timeout: 30000 }).catch(() => console.log(`(level ${level} not seen)`));
-  await e2e.frames(p);
-  await closeSheets();
-}
-await p.evaluate(() => {
-  const w = window.woodrail;
-  const pr = w.progress();
-  pr.coins = 1000;
-  w.hud.setCoins(pr.coins);
-});
-await e2e.frames(p);
-await p.keyboard.press("Escape");
+
 const levels = () =>
   p.evaluate(async () => {
     const { statusOf } = await import("/src/game/town-life.ts");
     const w = window.woodrail;
     return w.world.landscape.towns.map((t) => ({ id: t.id, level: statusOf(w.world, t.id).level, fill: statusOf(w.world, t.id).fill }));
   });
-const levels0 = await levels();
-check("1. Larkfield is a City ★", levels0.find((t) => t.id === town.id)?.level === 4, JSON.stringify(levels0));
-
 // The Journal: open it, then its 🥇 tab.
 const openJournal = async () => {
   if (await p.evaluate(() => document.querySelector(".goals")?.classList.contains("collapsed"))) await tap(".goals-top > button");
 };
-await openJournal();
-const tabShown = await p.evaluate(() => [...document.querySelectorAll(".goals-tab")].some((t) => t.getAttribute("aria-label") === "Achievements" && !t.hidden));
-check("1. the Journal has an Achievements tab", tabShown);
-await tap('.goals-tab[aria-label="Achievements"]');
 const row = () => p.evaluate(() => {
   const r = document.querySelector('.ach-row[data-id="exhibition"]');
   return r ? { text: r.textContent, got: r.closest(".ach-item").classList.contains("got"), pips: r.querySelector(".ach-pips")?.textContent } : null;
 });
-const r1 = await row();
-check("1. it lists the Great Exhibition with its reward, and \"Pick a City ★ to build it in\"", !!r1 && /Great Exhibition/.test(r1.text) && /Every town grows a step/.test(r1.text) && /Pick a City ★ to build it in/.test(r1.text), JSON.stringify(r1));
-const tabsFit = await p.evaluate(() => {
-  const tabs = document.querySelector(".goals-tabs").getBoundingClientRect();
-  return [...document.querySelectorAll(".goals-tabs > *")].filter((e) => !e.hidden).every((e) => e.getBoundingClientRect().right <= tabs.right + 1 && e.getBoundingClientRect().height >= 40);
-});
-check("1. the Journal's tabs fit at 390 px, 44 px tall", tabsFit);
-await tap('.ach-row[data-id="exhibition"]');
-check("1. a tap on it shows its four stages and their goods", (await p.evaluate(() => document.querySelectorAll(".ach-item.open .ach-stages li").length)) === 4);
-// The player picks the city: "Build it in" lists Larkfield, ready, first (the game never picks one for them).
-const cities = await p.evaluate(() => [...document.querySelectorAll(".ach-item.open .ach-city")].map((c) => ({ town: Number(c.dataset.town), ready: c.classList.contains("ready"), text: c.textContent, h: c.getBoundingClientRect().height })));
-check("1. Build it in: Larkfield first, ready, 44 px or more", cities[0]?.town === town.id && cities[0].ready && /Ready: start it for 400/.test(cities[0].text) && cities.every((c) => c.h >= 44), JSON.stringify(cities));
-await shot("1-achievements");
-
-// ---- 2. Build it from Larkfield's card, reached from the Journal -------------------------------------------------
-// The city's row: the Journal closes (a phone), the card opens on Projects, the Exhibition's ticket, its Start ringed.
-await tap(`.ach-item.open .ach-city[data-town="${town.id}"]`);
-await p.waitForFunction(() => !!document.querySelector(".depot-card:not([hidden]) .grand-ticket"), null, { timeout: 20000 }).catch(() => {});
-await still(p, ".grand-ticket .grand-start");
-const landed = await p.evaluate(() => ({
-  depot: window.woodrail.interaction.openDepotId,
-  tab: document.querySelector(".town-card")?.dataset.tab,
-  ticket: document.querySelector(".grand-ticket")?.dataset.grand,
-  ringed: !!document.querySelector(".grand-ticket .grand-start.ringed"),
-  journal: document.querySelector(".goals")?.classList.contains("collapsed"),
-}));
-check("2. the row opens Larkfield's card on Projects, the Exhibition's Start ringed", landed.depot === town.depot && landed.tab === "projects" && landed.ticket === "exhibition" && landed.ringed, JSON.stringify(landed));
-const tileState = () => p.evaluate(() => [...(document.querySelector('.grand-tile[data-grand="exhibition"]')?.classList ?? [])].find((c) => !["place-tile", "grand-tile", "grand-ticket", "grand-row"].includes(c)) ?? null);
-check("2. Larkfield's card offers the Great Exhibition", (await tileState()) === "build", String(await tileState()));
-await shot("2-card");
-const coins0 = await p.evaluate(() => window.woodrail.progress().coins);
-const cdp = await p.context().newCDPSession(p);
 const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
 const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 /** A point of the world (y: up from the ground) on screen. */
@@ -174,12 +113,6 @@ const siteNow = () => p.evaluate(() => {
   const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
   const q = w.world.props.get(plan.prop);
   return { prop: plan.prop, x: q.x, z: q.z, heading: q.heading };
-});
-await p.evaluate(() => {
-  window.__said = [];
-  const h = window.woodrail.hud;
-  const f = h.toast.bind(h);
-  h.toast = (m, ...a) => (m && window.__said.push(m), f(m, ...a));
 });
 const said = () => p.evaluate(() => window.__said.splice(0));
 /**
@@ -225,7 +158,6 @@ const undoButton = (which) => p.evaluate((which) => {
   u?.click();
   return on;
 }, which);
-
 /**
  * Where a site can go: the nearest clear spot 150–500 mm away by the game's own rules (the props' rule, the yards, its
  * city's rule as the drag asks it: `Interaction.siteMove`), turned as it is; away from the station first (so it leaves
@@ -262,8 +194,6 @@ const startSiting = async () => {
   }
   await settle();
 };
-// Start: placing, before paying (spec 2026-11-22-grand-placement.md, step 2).
-await startSiting();
 /** The site being placed (the interaction's pending prop), the bar and what's paid. */
 const siting = () => p.evaluate(async () => {
   const w = window.woodrail;
@@ -287,124 +217,13 @@ const siting = () => p.evaluate(async () => {
     tray: getComputedStyle(document.querySelector(".tray")).visibility,
   };
 });
-const s0 = await siting();
-check("2. Start: the plot stands by the city as a draft, not paid for, not saved", s0.at?.asset === "grand-exhibition-0" && s0.at.draft && s0.saved === false && !s0.plan && s0.coins === coins0, JSON.stringify(s0));
-check("2. …a bar at the foot says to drag it, with ⟳, Cancel and Build here · 🪙 400, each 44 px, the tray put away", s0.bar && /Drag the Great Exhibition/.test(s0.text ?? "") && /Build here · 🪙 400/.test(s0.build ?? "") && s0.buttons.every((b) => b && b.h >= 44 && b.b <= 844) && s0.tray === "hidden", JSON.stringify(s0));
-await shot("2-siting");
-await said();
-await tap(".site-turn");
-await frames();
-const s1 = await siting();
-const turnSaid = await said();
-check("2. ⟳ turns it a quarter (or says why it can't there)", (Math.abs(Math.abs(s1.at.heading - s0.at.heading) - Math.PI / 2) < 0.01 && s1.at.x === s0.at.x) || turnSaid.length > 0, JSON.stringify({ s1: s1.at, turnSaid }));
-await tap(".site-cancel");
-await frames();
-const s2 = await p.evaluate((id) => ({ prop: !!window.woodrail.world.props.get(id), pending: window.woodrail.interaction.sitePending, plan: [...window.woodrail.world.economy.grandPlans.values()].some((g) => g.id === "exhibition"), coins: window.woodrail.progress().coins, bar: !document.querySelector(".site-bar")?.hidden, tray: getComputedStyle(document.querySelector(".tray")).visibility }), s0.prop);
-check("2. Cancel: no plot, no coins paid, the bar gone and the tray back", !s2.prop && s2.pending === -1 && !s2.plan && s2.coins === coins0 && !s2.bar && s2.tray === "visible", JSON.stringify(s2));
-// Start again, and the plot dragged by a finger (no rest needed) to a clear spot, then Build here.
-await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), town.depot);
-await p.waitForFunction(() => document.querySelector(".town-tab")?.getBoundingClientRect().width > 0, null, { timeout: 20000 }).catch(() => {});
-if (await p.evaluate(() => document.querySelector(".town-card")?.dataset.tab !== "projects")) await tap('.town-tab[data-tab="projects"]');
-if (await p.evaluate(() => !document.querySelector('.grand-ticket[data-grand="exhibition"]'))) await tap('.grand-row[data-grand="exhibition"]');
-await startSiting();
-const s3 = await siting();
-const draftSpot = await clearSpotNear({ prop: s3.prop, ...s3.at });
-check("2. there's a clear spot by Larkfield to drag it to", !!draftSpot, JSON.stringify(draftSpot));
-const between = { x: (s3.at.x + (draftSpot?.x ?? s3.at.x)) / 2, z: (s3.at.z + (draftSpot?.z ?? s3.at.z)) / 2 };
-await p.evaluate(([v]) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), 1500, { duration: 0.2, phi: 0.95, theta: 0.7 }), [between]);
-await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
-await settle();
-const dragged = await siteDrag({ to: draftSpot, from: s3.at, hold: 60 });
-const s4 = await siting();
-check("2. a finger drags it straight away (no rest), whole and green", dragged.kind === "drag-prop" && dragged.site && dragged.blocked === null, JSON.stringify(dragged));
-check("2. …let go, it stands there, still a draft and unpaid", s4.prop === s3.prop && Math.hypot(s4.at.x - draftSpot.x, s4.at.z - draftSpot.z) < 10 && s4.at.draft && s4.coins === coins0, JSON.stringify({ s4, draftSpot }));
-await shot("2-siting-dragged");
-await tap(".site-build");
-await p.waitForFunction(() => [...window.woodrail.world.economy.grandPlans.values()].some((g) => g.id === "exhibition"), null, { timeout: 30000 }).catch(() => {});
-const started = await p.evaluate(() => {
-  const w = window.woodrail;
-  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
-  const prop = plan ? w.world.props.get(plan.prop) : null;
-  return { plan: plan ? { ...plan } : null, prop: prop ? { asset: prop.asset, x: prop.x, z: prop.z, scale: prop.scale } : null, coins: w.progress().coins };
-});
-check("2. Build: it's under way in Larkfield, its 400 coins paid", started.plan?.townId === town.id && started.plan?.stage === 0 && started.coins === coins0 - 400, JSON.stringify(started));
-check("2. its plot stands on the map by the city", started.prop?.asset === "grand-exhibition-0", JSON.stringify(started.prop));
-const builtAt = await p.evaluate(async () => {
-  const w = window.woodrail;
-  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
-  const q = plan && w.world.props.get(plan.prop);
-  const { serializeWorld } = await import("/src/persist/save.ts");
-  return q ? { x: q.x, z: q.z, draft: !!q.draft, saved: serializeWorld(w.world).props.some((s) => s.id === q.id), bar: !document.querySelector(".site-bar")?.hidden, tray: getComputedStyle(document.querySelector(".tray")).visibility } : null;
-});
-// Trees: none left standing inside the plot's fence (they step aside from it as from track, or go).
-await e2e.frames(p);
-const treesIn = await p.evaluate(async () => {
-  const w = window.woodrail;
-  const { inFootprint } = await import("/src/props/placement.ts");
-  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
-  const q = w.world.props.get(plan.prop);
-  const fp = w.interaction.siteMove(plan.prop)?.fp;
-  const a = w.landscapeView.treeAnim;
-  if (!fp || !a) return null;
-  const at = (t) => inFootprint(fp, q, t.x, t.z);
-  return { grew: a.to.length, inside: a.to.filter((t) => t.s > 0 && at(t)).length };
-});
-check("2. no tree stands inside the plot", treesIn && treesIn.inside === 0, JSON.stringify(treesIn));
-check("2. …where the finger left it, no longer a draft (saved), the bar gone and the tray back", builtAt && Math.hypot(builtAt.x - s4.at.x, builtAt.z - s4.at.z) < 1 && !builtAt.draft && builtAt.saved && !builtAt.bar && builtAt.tray === "visible", JSON.stringify(builtAt));
-let site = { x: started.prop?.x ?? 0, z: started.prop?.z ?? 0 };
-await shot("2-after-build");
-const card2 = await p.evaluate(() => ({ open: window.woodrail.hud.depotCardOpen, depot: window.woodrail.interaction.openDepotId, next: document.querySelector(".town-pane-projects .town-next")?.textContent ?? null, now: document.querySelector('.grand-ticket[data-grand="exhibition"] .grand-stages li.now')?.textContent ?? null }));
-check("2. the card says stage 1 of 4, the foundations under way", /stage 1 of 4/.test(card2.next ?? "") && /foundations/.test(card2.now ?? ""), JSON.stringify(card2));
-
 /** The camera on the site, from the south-east, a little above. */
 const lookAtSite = async (dist = 1100) => {
   await p.evaluate(() => window.woodrail.hud.hideCards?.());
   await p.evaluate(([v, dist]) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), dist, { duration: 0.2, phi: 0.95, theta: 0.7 }), [site, dist]);
-  await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
-  await settle();
+  // (The view at rest, for its picture: a line's trains running in view keep the whole scene from ever being still.)
+  await e2e.viewStill(p);
 };
-await lookAtSite();
-await shot("3-stage-0");
-
-// ---- 2b. The site moved by a finger (spec 2026-11-22-grand-placement.md, step 1) ---------------------------------------
-const site0 = await siteNow();
-const target = await clearSpotNear(site0);
-check("2b. there's a clear spot by Larkfield to move the plot to", !!target, JSON.stringify(target));
-site = { x: (site0.x + (target?.x ?? site0.x)) / 2, z: (site0.z + (target?.z ?? site0.z)) / 2 };
-await lookAtSite(1500);
-await said();
-const moved = await siteDrag({ to: target });
-const site1 = await siteNow();
-check("2b. a finger resting on the plot takes hold of it, whole (its city's rule), green where it's going", moved.kind === "drag-prop" && moved.site && moved.blocked === null, JSON.stringify(moved));
-check("2b. let go, the plot stands there (the same project's prop)", site1.prop === site0.prop && Math.hypot(site1.x - target.x, site1.z - target.z) < 10, JSON.stringify({ site0, site1, target }));
-await shot("2b-moved");
-const undone = await undoButton("Undo");
-await frames();
-const site2 = await siteNow();
-check("2b. Undo puts it back where it was", undone && site2.x === site0.x && site2.z === site0.z, JSON.stringify(site2));
-const redone = await undoButton("Redo");
-await frames();
-const site3 = await siteNow();
-check("2b. Redo moves it again", redone && site3.x === site1.x && site3.z === site1.z, JSON.stringify(site3));
-// Refused: onto Larkfield's station (track and the station), and onto the tray (never into the toy box).
-const stationAt = await p.evaluate((id) => window.woodrail.world.layout.getPiece(id).pose, town.station);
-await said();
-const onStation = await siteDrag({ to: { x: stationAt.x, z: stationAt.z } });
-const site4 = await siteNow();
-const told4 = await said();
-check("2b. held over the station it's red, told why, and let go there it stays where it was", onStation.blocked !== null && told4.length > 0 && site4.x === site1.x && site4.z === site1.z, JSON.stringify({ onStation, told4, site4 }));
-// (The view back on the site: the drag to the station may have panned it at the screen's edge.)
-await lookAtSite(1500);
-const tray = await p.evaluate(() => {
-  const r = document.querySelector(".tray")?.getBoundingClientRect();
-  return r ? [r.left + r.width / 2, r.top + Math.min(40, r.height / 2)] : null;
-});
-const onTray = tray ? await siteDrag({ toScreen: tray }) : null;
-const site5 = await siteNow();
-const told5 = await said();
-check("2b. let go on the tray, it isn't put in the box: back where it stood, told so", !!tray && site5.prop === site0.prop && site5.x === site1.x && site5.z === site1.z && told5.some((m) => /stay on the map/.test(m)), JSON.stringify({ onTray, told5, site5 }));
-site = { x: site1.x, z: site1.z };
-
 // ---- 3. Each stage's goods by train ---------------------------------------------------------------------------------
 /**
  * Bring `n` of `kind` to Larkfield's station by train: a train of the wagons that carry it driven in along a short line
@@ -483,88 +302,11 @@ const bring = async (kind, n, station = town.station) =>
     },
     { station, kind, n },
   );
-
 const growthNow = () =>
   p.evaluate(async (id) => {
     const { receivedBy } = await import("/src/game/town-life.ts");
     return receivedBy(window.woodrail.world, id);
   }, town.id);
-const stages = await p.evaluate(async () => {
-  const { grandOf } = await import("/src/game/grand.ts");
-  return grandOf("exhibition").stages.map((s) => ({ name: s.name, goods: s.goods }));
-});
-const levelsBefore = await levels();
-for (const [i, stage] of stages.entries()) {
-  const before = await growthNow();
-  const results = [];
-  for (const [kind, n] of Object.entries(stage.goods)) results.push({ kind, ...(await bring(kind, n)) });
-  await p.waitForFunction((s) => ([...window.woodrail.world.economy.grandPlans.values()].find((g) => g.id === "exhibition")?.stage ?? 0) > s, i, { timeout: 30000 }).catch(() => console.log(`(stage ${i + 1} not done within 30 s)`));
-  await e2e.frames(p);
-  await closeSheets();
-  const now = await p.evaluate(() => {
-    const w = window.woodrail;
-    const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
-    return { stage: plan.stage, asset: w.world.props.get(plan.prop)?.asset };
-  });
-  check(`3. trains brought ${stage.name.toLowerCase()}'s goods`, results.every((r) => r.brought === stage.goods[r.kind]), JSON.stringify(results));
-  check(`3. ${stage.name} done: stage ${i + 1} of 4, the site shows it`, now.stage === i + 1 && now.asset === `grand-exhibition-${i + 1}`, JSON.stringify(now));
-  if (i < stages.length - 1) {
-    const after = await growthNow();
-    const counted = Object.keys(stage.goods).filter((k) => (after[k] ?? 0) !== (before[k] ?? 0));
-    check(`3. ${stage.name}'s goods went into it, not toward Larkfield's growth`, counted.length === 0, `${JSON.stringify(before)} → ${JSON.stringify(after)}`);
-  }
-  await lookAtSite();
-  await shot(`3-stage-${i + 1}`);
-}
-
-// ---- 4. The payoff: earned, and every town grows a step ---------------------------------------------------------------
-await e2e.until(p, () => window.woodrail.stickers().ids().includes("grand-exhibition"), null, 30000);
-await e2e.frames(p);
-await closeSheets();
-const levels1 = await levels();
-const grew = levels1.filter((t) => t.id !== town.id).map((t) => t.level - levelsBefore.find((x) => x.id === t.id).level);
-check("4. every other town grew a level", grew.length > 0 && grew.every((d) => d === 1), JSON.stringify({ before: levelsBefore, after: levels1 }));
-const lark0 = levelsBefore.find((t) => t.id === town.id);
-const lark1 = levels1.find((t) => t.id === town.id);
-check("4. Larkfield's next star is a quarter filled (or more)", lark1.level > lark0.level || lark1.fill >= lark0.fill + 0.2, `${JSON.stringify(lark0)} → ${JSON.stringify(lark1)}`);
-const news = await p.evaluate(() => (window.woodrail.journal.toJSON().entries ?? []).map((e) => e.text).slice(0, 12));
-check("4. the News says it opened", news.some((t) => /Great Exhibition opens/.test(t)), JSON.stringify(news.slice(0, 5)));
-const sticker = await p.evaluate(() => window.woodrail.stickers().ids());
-check("4. its sticker is earned", sticker.includes("grand-exhibition"), JSON.stringify(sticker));
-await openJournal();
-await tap('.goals-tab[aria-label="Achievements"]');
-const r4 = await row();
-check("4. the Achievements tab: ✓ Earned, all four stages", !!r4 && r4.got && /Earned/.test(r4.text) && r4.pips === "●●●●", JSON.stringify(r4));
-await shot("4-earned");
-await p.evaluate(() => document.querySelector(".goals-close")?.click());
-
-// ---- 5. Idle frames, then a reload ----------------------------------------------------------------------------------
-await lookAtSite(900);
-await shot("5-finished");
-const idle = await p.evaluate(async () => {
-  const w = window.woodrail;
-  await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 20000))]);
-  const n0 = w.framesDrawn;
-  await new Promise((r) => setTimeout(r, 3000));
-  return w.framesDrawn - n0;
-});
-check("5. 0 frames drawn idle with the finished hall in view", idle === 0, `${idle} frames`);
-await p.reload();
-await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
-await settle();
-const back = await p.evaluate(async () => {
-  const w = window.woodrail;
-  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
-  const q = plan ? w.world.props.get(plan.prop) : null;
-  return { stage: plan?.stage, asset: q?.asset ?? null, x: q?.x, z: q?.z };
-});
-check("5. after a reload: the hall where the finger moved it", back.x === site.x && back.z === site.z, JSON.stringify({ back, site }));
-const levels2 = await levels();
-check("5. after a reload: the finished hall, earned", back.stage === 4 && back.asset === "grand-exhibition-4", JSON.stringify(back));
-check("5. after a reload: the towns as big as they grew", JSON.stringify(levels2.map((t) => t.level)) === JSON.stringify(levels1.map((t) => t.level)), `${JSON.stringify(levels1)} → ${JSON.stringify(levels2)}`);
-
 // ---- 6–8. The other grand projects, each in a City ★ of its own, by taps and trains --------------------------------
 /** Town `i` a City ★ (setup shortcut, as section 1), and its station. */
 const cityStar = async (i) => {
@@ -663,6 +405,299 @@ const buildByTrain = async (t, id, label, coins = 1500) => {
   await closeSheets();
   return { paid: coins0 - plan0.coins, stages: stagesOf };
 };
+
+suite.add("exhibition", async () => {
+p = await e2e.page();
+await openGame();
+
+// ---- 1. Larkfield a City ★; the Journal's Achievements tab --------------------------------------------------------
+town = await p.evaluate(() => {
+  const w = window.woodrail;
+  const t = w.world.landscape.towns[0];
+  return { id: t.id, name: t.name, station: w.world.stations.get(t.id), depot: w.world.economy.depotAtPiece(w.world.stations.get(t.id)).id };
+});
+for (let level = 1; level <= 4; level++) {
+  await p.evaluate(
+    async ({ level, id }) => {
+      const { townLevel } = await import("/src/game/towns.ts");
+      const w = window.woodrail;
+      const bag = {};
+      for (let k = 0; k < level; k++) for (const [g, n] of Object.entries(townLevel(k).wants)) bag[g] = (bag[g] ?? 0) + n;
+      w.economy.delivered.set(id, bag.planks ?? 0);
+      w.economy.deliveredGoods.set(id, bag);
+      w.invalidate();
+    },
+    { level, id: town.id },
+  );
+  await p.waitForFunction((l) => window.woodrail.progress().bestLevel >= l, level, { timeout: 30000 }).catch(() => console.log(`(level ${level} not seen)`));
+  await e2e.frames(p);
+  await closeSheets();
+}
+await p.evaluate(() => {
+  const w = window.woodrail;
+  const pr = w.progress();
+  pr.coins = 1000;
+  w.hud.setCoins(pr.coins);
+});
+await e2e.frames(p);
+await p.keyboard.press("Escape");
+const levels0 = await levels();
+check("1. Larkfield is a City ★", levels0.find((t) => t.id === town.id)?.level === 4, JSON.stringify(levels0));
+
+await openJournal();
+const tabShown = await p.evaluate(() => [...document.querySelectorAll(".goals-tab")].some((t) => t.getAttribute("aria-label") === "Achievements" && !t.hidden));
+check("1. the Journal has an Achievements tab", tabShown);
+await tap('.goals-tab[aria-label="Achievements"]');
+const r1 = await row();
+check("1. it lists the Great Exhibition with its reward, and \"Pick a City ★ to build it in\"", !!r1 && /Great Exhibition/.test(r1.text) && /Every town grows a step/.test(r1.text) && /Pick a City ★ to build it in/.test(r1.text), JSON.stringify(r1));
+const tabsFit = await p.evaluate(() => {
+  const tabs = document.querySelector(".goals-tabs").getBoundingClientRect();
+  return [...document.querySelectorAll(".goals-tabs > *")].filter((e) => !e.hidden).every((e) => e.getBoundingClientRect().right <= tabs.right + 1 && e.getBoundingClientRect().height >= 40);
+});
+check("1. the Journal's tabs fit at 390 px, 44 px tall", tabsFit);
+await tap('.ach-row[data-id="exhibition"]');
+check("1. a tap on it shows its four stages and their goods", (await p.evaluate(() => document.querySelectorAll(".ach-item.open .ach-stages li").length)) === 4);
+// The player picks the city: "Build it in" lists Larkfield, ready, first (the game never picks one for them).
+const cities = await p.evaluate(() => [...document.querySelectorAll(".ach-item.open .ach-city")].map((c) => ({ town: Number(c.dataset.town), ready: c.classList.contains("ready"), text: c.textContent, h: c.getBoundingClientRect().height })));
+check("1. Build it in: Larkfield first, ready, 44 px or more", cities[0]?.town === town.id && cities[0].ready && /Ready: start it for 400/.test(cities[0].text) && cities.every((c) => c.h >= 44), JSON.stringify(cities));
+await shot("1-achievements");
+
+// ---- 2. Build it from Larkfield's card, reached from the Journal -------------------------------------------------
+// The city's row: the Journal closes (a phone), the card opens on Projects, the Exhibition's ticket, its Start ringed.
+await tap(`.ach-item.open .ach-city[data-town="${town.id}"]`);
+await p.waitForFunction(() => !!document.querySelector(".depot-card:not([hidden]) .grand-ticket"), null, { timeout: 20000 }).catch(() => {});
+await still(p, ".grand-ticket .grand-start");
+const landed = await p.evaluate(() => ({
+  depot: window.woodrail.interaction.openDepotId,
+  tab: document.querySelector(".town-card")?.dataset.tab,
+  ticket: document.querySelector(".grand-ticket")?.dataset.grand,
+  ringed: !!document.querySelector(".grand-ticket .grand-start.ringed"),
+  journal: document.querySelector(".goals")?.classList.contains("collapsed"),
+}));
+check("2. the row opens Larkfield's card on Projects, the Exhibition's Start ringed", landed.depot === town.depot && landed.tab === "projects" && landed.ticket === "exhibition" && landed.ringed, JSON.stringify(landed));
+const tileState = () => p.evaluate(() => [...(document.querySelector('.grand-tile[data-grand="exhibition"]')?.classList ?? [])].find((c) => !["place-tile", "grand-tile", "grand-ticket", "grand-row"].includes(c)) ?? null);
+check("2. Larkfield's card offers the Great Exhibition", (await tileState()) === "build", String(await tileState()));
+await shot("2-card");
+const coins0 = await p.evaluate(() => window.woodrail.progress().coins);
+cdp = await p.context().newCDPSession(p);
+await p.evaluate(() => {
+  window.__said = [];
+  const h = window.woodrail.hud;
+  const f = h.toast.bind(h);
+  h.toast = (m, ...a) => (m && window.__said.push(m), f(m, ...a));
+});
+
+// Start: placing, before paying (spec 2026-11-22-grand-placement.md, step 2).
+await startSiting();
+const s0 = await siting();
+check("2. Start: the plot stands by the city as a draft, not paid for, not saved", s0.at?.asset === "grand-exhibition-0" && s0.at.draft && s0.saved === false && !s0.plan && s0.coins === coins0, JSON.stringify(s0));
+check("2. …a bar at the foot says to drag it, with ⟳, Cancel and Build here · 🪙 400, each 44 px, the tray put away", s0.bar && /Drag the Great Exhibition/.test(s0.text ?? "") && /Build here · 🪙 400/.test(s0.build ?? "") && s0.buttons.every((b) => b && b.h >= 44 && b.b <= 844) && s0.tray === "hidden", JSON.stringify(s0));
+await shot("2-siting");
+await said();
+await tap(".site-turn");
+await frames();
+const s1 = await siting();
+const turnSaid = await said();
+check("2. ⟳ turns it a quarter (or says why it can't there)", (Math.abs(Math.abs(s1.at.heading - s0.at.heading) - Math.PI / 2) < 0.01 && s1.at.x === s0.at.x) || turnSaid.length > 0, JSON.stringify({ s1: s1.at, turnSaid }));
+await tap(".site-cancel");
+await frames();
+const s2 = await p.evaluate((id) => ({ prop: !!window.woodrail.world.props.get(id), pending: window.woodrail.interaction.sitePending, plan: [...window.woodrail.world.economy.grandPlans.values()].some((g) => g.id === "exhibition"), coins: window.woodrail.progress().coins, bar: !document.querySelector(".site-bar")?.hidden, tray: getComputedStyle(document.querySelector(".tray")).visibility }), s0.prop);
+check("2. Cancel: no plot, no coins paid, the bar gone and the tray back", !s2.prop && s2.pending === -1 && !s2.plan && s2.coins === coins0 && !s2.bar && s2.tray === "visible", JSON.stringify(s2));
+// Start again, and the plot dragged by a finger (no rest needed) to a clear spot, then Build here.
+await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), town.depot);
+await p.waitForFunction(() => document.querySelector(".town-tab")?.getBoundingClientRect().width > 0, null, { timeout: 20000 }).catch(() => {});
+if (await p.evaluate(() => document.querySelector(".town-card")?.dataset.tab !== "projects")) await tap('.town-tab[data-tab="projects"]');
+if (await p.evaluate(() => !document.querySelector('.grand-ticket[data-grand="exhibition"]'))) await tap('.grand-row[data-grand="exhibition"]');
+await startSiting();
+const s3 = await siting();
+const draftSpot = await clearSpotNear({ prop: s3.prop, ...s3.at });
+check("2. there's a clear spot by Larkfield to drag it to", !!draftSpot, JSON.stringify(draftSpot));
+const between = { x: (s3.at.x + (draftSpot?.x ?? s3.at.x)) / 2, z: (s3.at.z + (draftSpot?.z ?? s3.at.z)) / 2 };
+await p.evaluate(([v]) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), 1500, { duration: 0.2, phi: 0.95, theta: 0.7 }), [between]);
+await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
+await settle();
+const dragged = await siteDrag({ to: draftSpot, from: s3.at, hold: 60 });
+const s4 = await siting();
+check("2. a finger drags it straight away (no rest), whole and green", dragged.kind === "drag-prop" && dragged.site && dragged.blocked === null, JSON.stringify(dragged));
+check("2. …let go, it stands there, still a draft and unpaid", s4.prop === s3.prop && Math.hypot(s4.at.x - draftSpot.x, s4.at.z - draftSpot.z) < 10 && s4.at.draft && s4.coins === coins0, JSON.stringify({ s4, draftSpot }));
+await shot("2-siting-dragged");
+await tap(".site-build");
+await p.waitForFunction(() => [...window.woodrail.world.economy.grandPlans.values()].some((g) => g.id === "exhibition"), null, { timeout: 30000 }).catch(() => {});
+const started = await p.evaluate(() => {
+  const w = window.woodrail;
+  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
+  const prop = plan ? w.world.props.get(plan.prop) : null;
+  return { plan: plan ? { ...plan } : null, prop: prop ? { asset: prop.asset, x: prop.x, z: prop.z, scale: prop.scale } : null, coins: w.progress().coins };
+});
+check("2. Build: it's under way in Larkfield, its 400 coins paid", started.plan?.townId === town.id && started.plan?.stage === 0 && started.coins === coins0 - 400, JSON.stringify(started));
+check("2. its plot stands on the map by the city", started.prop?.asset === "grand-exhibition-0", JSON.stringify(started.prop));
+const builtAt = await p.evaluate(async () => {
+  const w = window.woodrail;
+  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
+  const q = plan && w.world.props.get(plan.prop);
+  const { serializeWorld } = await import("/src/persist/save.ts");
+  return q ? { x: q.x, z: q.z, draft: !!q.draft, saved: serializeWorld(w.world).props.some((s) => s.id === q.id), bar: !document.querySelector(".site-bar")?.hidden, tray: getComputedStyle(document.querySelector(".tray")).visibility } : null;
+});
+// Trees: none left standing inside the plot's fence (they step aside from it as from track, or go).
+await e2e.frames(p);
+const treesIn = await p.evaluate(async () => {
+  const w = window.woodrail;
+  const { inFootprint } = await import("/src/props/placement.ts");
+  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
+  const q = w.world.props.get(plan.prop);
+  const fp = w.interaction.siteMove(plan.prop)?.fp;
+  const a = w.landscapeView.treeAnim;
+  if (!fp || !a) return null;
+  const at = (t) => inFootprint(fp, q, t.x, t.z);
+  return { grew: a.to.length, inside: a.to.filter((t) => t.s > 0 && at(t)).length };
+});
+check("2. no tree stands inside the plot", treesIn && treesIn.inside === 0, JSON.stringify(treesIn));
+check("2. …where the finger left it, no longer a draft (saved), the bar gone and the tray back", builtAt && Math.hypot(builtAt.x - s4.at.x, builtAt.z - s4.at.z) < 1 && !builtAt.draft && builtAt.saved && !builtAt.bar && builtAt.tray === "visible", JSON.stringify(builtAt));
+site = { x: started.prop?.x ?? 0, z: started.prop?.z ?? 0 };
+await shot("2-after-build");
+const card2 = await p.evaluate(() => ({ open: window.woodrail.hud.depotCardOpen, depot: window.woodrail.interaction.openDepotId, next: document.querySelector(".town-pane-projects .town-next")?.textContent ?? null, now: document.querySelector('.grand-ticket[data-grand="exhibition"] .grand-stages li.now')?.textContent ?? null }));
+check("2. the card says stage 1 of 4, the foundations under way", /stage 1 of 4/.test(card2.next ?? "") && /foundations/.test(card2.now ?? ""), JSON.stringify(card2));
+
+await lookAtSite();
+await shot("3-stage-0");
+
+// ---- 2b. The site moved by a finger (spec 2026-11-22-grand-placement.md, step 1) ---------------------------------------
+const site0 = await siteNow();
+const target = await clearSpotNear(site0);
+check("2b. there's a clear spot by Larkfield to move the plot to", !!target, JSON.stringify(target));
+site = { x: (site0.x + (target?.x ?? site0.x)) / 2, z: (site0.z + (target?.z ?? site0.z)) / 2 };
+await lookAtSite(1500);
+await said();
+const moved = await siteDrag({ to: target });
+const site1 = await siteNow();
+check("2b. a finger resting on the plot takes hold of it, whole (its city's rule), green where it's going", moved.kind === "drag-prop" && moved.site && moved.blocked === null, JSON.stringify(moved));
+check("2b. let go, the plot stands there (the same project's prop)", site1.prop === site0.prop && Math.hypot(site1.x - target.x, site1.z - target.z) < 10, JSON.stringify({ site0, site1, target }));
+await shot("2b-moved");
+const undone = await undoButton("Undo");
+await frames();
+const site2 = await siteNow();
+check("2b. Undo puts it back where it was", undone && site2.x === site0.x && site2.z === site0.z, JSON.stringify(site2));
+const redone = await undoButton("Redo");
+await frames();
+const site3 = await siteNow();
+check("2b. Redo moves it again", redone && site3.x === site1.x && site3.z === site1.z, JSON.stringify(site3));
+// Refused: onto Larkfield's station (track and the station), and onto the tray (never into the toy box).
+const stationAt = await p.evaluate((id) => window.woodrail.world.layout.getPiece(id).pose, town.station);
+await said();
+const onStation = await siteDrag({ to: { x: stationAt.x, z: stationAt.z } });
+const site4 = await siteNow();
+const told4 = await said();
+check("2b. held over the station it's red, told why, and let go there it stays where it was", onStation.blocked !== null && told4.length > 0 && site4.x === site1.x && site4.z === site1.z, JSON.stringify({ onStation, told4, site4 }));
+// (The view back on the site: the drag to the station may have panned it at the screen's edge.)
+await lookAtSite(1500);
+const tray = await p.evaluate(() => {
+  const r = document.querySelector(".tray")?.getBoundingClientRect();
+  return r ? [r.left + r.width / 2, r.top + Math.min(40, r.height / 2)] : null;
+});
+const onTray = tray ? await siteDrag({ toScreen: tray }) : null;
+const site5 = await siteNow();
+const told5 = await said();
+check("2b. let go on the tray, it isn't put in the box: back where it stood, told so", !!tray && site5.prop === site0.prop && site5.x === site1.x && site5.z === site1.z && told5.some((m) => /stay on the map/.test(m)), JSON.stringify({ onTray, told5, site5 }));
+site = { x: site1.x, z: site1.z };
+
+
+const stages = await p.evaluate(async () => {
+  const { grandOf } = await import("/src/game/grand.ts");
+  return grandOf("exhibition").stages.map((s) => ({ name: s.name, goods: s.goods }));
+});
+const levelsBefore = await levels();
+for (const [i, stage] of stages.entries()) {
+  const before = await growthNow();
+  const results = [];
+  for (const [kind, n] of Object.entries(stage.goods)) results.push({ kind, ...(await bring(kind, n)) });
+  await p.waitForFunction((s) => ([...window.woodrail.world.economy.grandPlans.values()].find((g) => g.id === "exhibition")?.stage ?? 0) > s, i, { timeout: 30000 }).catch(() => console.log(`(stage ${i + 1} not done within 30 s)`));
+  await e2e.frames(p);
+  await closeSheets();
+  const now = await p.evaluate(() => {
+    const w = window.woodrail;
+    const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
+    return { stage: plan.stage, asset: w.world.props.get(plan.prop)?.asset };
+  });
+  check(`3. trains brought ${stage.name.toLowerCase()}'s goods`, results.every((r) => r.brought === stage.goods[r.kind]), JSON.stringify(results));
+  check(`3. ${stage.name} done: stage ${i + 1} of 4, the site shows it`, now.stage === i + 1 && now.asset === `grand-exhibition-${i + 1}`, JSON.stringify(now));
+  if (i < stages.length - 1) {
+    const after = await growthNow();
+    const counted = Object.keys(stage.goods).filter((k) => (after[k] ?? 0) !== (before[k] ?? 0));
+    check(`3. ${stage.name}'s goods went into it, not toward Larkfield's growth`, counted.length === 0, `${JSON.stringify(before)} → ${JSON.stringify(after)}`);
+  }
+  await lookAtSite();
+  await shot(`3-stage-${i + 1}`);
+}
+
+// ---- 4. The payoff: earned, and every town grows a step ---------------------------------------------------------------
+await e2e.until(p, () => window.woodrail.stickers().ids().includes("grand-exhibition"), null, 30000);
+await e2e.frames(p);
+await closeSheets();
+const levels1 = await levels();
+const grew = levels1.filter((t) => t.id !== town.id).map((t) => t.level - levelsBefore.find((x) => x.id === t.id).level);
+check("4. every other town grew a level", grew.length > 0 && grew.every((d) => d === 1), JSON.stringify({ before: levelsBefore, after: levels1 }));
+const lark0 = levelsBefore.find((t) => t.id === town.id);
+const lark1 = levels1.find((t) => t.id === town.id);
+check("4. Larkfield's next star is a quarter filled (or more)", lark1.level > lark0.level || lark1.fill >= lark0.fill + 0.2, `${JSON.stringify(lark0)} → ${JSON.stringify(lark1)}`);
+const news = await p.evaluate(() => (window.woodrail.journal.toJSON().entries ?? []).map((e) => e.text).slice(0, 12));
+check("4. the News says it opened", news.some((t) => /Great Exhibition opens/.test(t)), JSON.stringify(news.slice(0, 5)));
+const sticker = await p.evaluate(() => window.woodrail.stickers().ids());
+check("4. its sticker is earned", sticker.includes("grand-exhibition"), JSON.stringify(sticker));
+await openJournal();
+await tap('.goals-tab[aria-label="Achievements"]');
+const r4 = await row();
+check("4. the Achievements tab: ✓ Earned, all four stages", !!r4 && r4.got && /Earned/.test(r4.text) && r4.pips === "●●●●", JSON.stringify(r4));
+await shot("4-earned");
+await p.evaluate(() => document.querySelector(".goals-close")?.click());
+
+// ---- 5. Idle frames, then a reload ----------------------------------------------------------------------------------
+await lookAtSite(900);
+await shot("5-finished");
+const idle = await p.evaluate(async () => {
+  const w = window.woodrail;
+  await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 20000))]);
+  const n0 = w.framesDrawn;
+  await new Promise((r) => setTimeout(r, 3000));
+  return w.framesDrawn - n0;
+});
+check("5. 0 frames drawn idle with the finished hall in view", idle === 0, `${idle} frames`);
+await p.reload();
+await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
+await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
+await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
+await settle();
+const back = await p.evaluate(async () => {
+  const w = window.woodrail;
+  const plan = [...w.world.economy.grandPlans.values()].find((g) => g.id === "exhibition");
+  const q = plan ? w.world.props.get(plan.prop) : null;
+  return { stage: plan?.stage, asset: q?.asset ?? null, x: q?.x, z: q?.z };
+});
+check("5. after a reload: the hall where the finger moved it", back.x === site.x && back.z === site.z, JSON.stringify({ back, site }));
+const levels2 = await levels();
+check("5. after a reload: the finished hall, earned", back.stage === 4 && back.asset === "grand-exhibition-4", JSON.stringify(back));
+check("5. after a reload: the towns as big as they grew", JSON.stringify(levels2.map((t) => t.level)) === JSON.stringify(levels1.map((t) => t.level)), `${JSON.stringify(levels1)} → ${JSON.stringify(levels2)}`);
+
+
+  exhibitionDone = true;
+});
+
+/**
+ * The projects' group run without the exhibition's before it on this page (alone: E2E_ONLY, a shard, a retry): a new
+ * game, Larkfield a City ★ (as section 1), and the Great Exhibition built in it by taps and trains (the map's projects
+ * count toward the sixth's price in section 10). Setup, but by the same steps section 2-3 checks.
+ */
+async function projectsSetup() {
+  if (p) await e2e.close(p);
+  p = await e2e.page();
+  cdp = await p.context().newCDPSession(p);
+  await openGame();
+  town = await cityStar(0);
+  await buildByTrain(town, "exhibition", "(setup) the Great Exhibition", 1000);
+  await closeSheets();
+}
+
+suite.add("projects", async () => {
+  if (!exhibitionDone) await projectsSetup();
 
 // 6. The Royal Train in Elderwick: finished, it's in the toy box (a tray tile on the Trains tab), the only train in that
 //    look.
