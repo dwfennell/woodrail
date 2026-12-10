@@ -334,6 +334,14 @@ export const RULES = [
   // The toasts (split from hud.ts): queued and timed, held for the help card and the coach, waiting for a card, placed
   // clear of the goals, cards, tray and map labels, and a tap on one. Toast-heavy suites, beside src/ui/**'s.
   [["src/ui/toasts.ts", "src/ui/toast-room.ts"], ["touch:toast-through", "growth", "grand", "history", "feature-tips", "learn-more", "signals", "depot-tracks", "warehouse"]],
+  // A place's card (split from hud.ts): goods and wagons, the crane's switches, chain hints, a warehouse's goods, and the
+  // rooms the game fills (a school's Research, a metro stop's line, the workshop's yard, machines, power, routes).
+  ["src/ui/depot-card.ts", ["depot-tracks", "warehouse", "stock-levels", "sandbox-chains", "seaport", "yard-machines", "power", "metro", "school"]],
+  // A train's cards (split from hud.ts): the engine card (name, load, status and its fix, Go and the way, Overhaul, the
+  // Royal shed, Paint, History) and the wagon card (load, Empty, goods). The engine card's suites, as engine-status's.
+  ["src/ui/train-cards.ts", ["touch:train-card,blocker", "train-summary", "not-loading", "train-parts", "engine-names", "swap-engine", "paint-picker", "crane", "overhauls", "history", "grand"]],
+  // The HUD's buttons and switches (split from hud.ts): every card's, so hud.ts's suites, and Rotate's Shift.
+  ["src/ui/hud-dom.ts", ["names", "locked", "focus-ring", "research", "tray", "sandbox-chains", "touch:tabs-reach", "phone-room", "tray-shelves", "rotate", "flip"]],
   [["src/ui/hud.ts", "src/ui/tray-catalogue.ts"], ["names", "locked", "focus-ring", "research", "tray", "sandbox-chains", "touch:tabs-reach", "phone-room", "tray-shelves"]],
   // The Industries tab's shelves (spec 2026-12-01-tray-shelves.md): every suite that taps one by name, and Show me's guides to them.
   [["src/ui/tray-catalogue.ts", "src/game/goals.ts", "src/game/feature-tips.ts"], ["tray-shelves", "kits-game", "water", "halt-names", "post", "grand", "yard-machines", "roads", "leftovers", "feature-tips"]],
