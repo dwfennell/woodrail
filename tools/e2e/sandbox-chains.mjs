@@ -355,7 +355,6 @@ try {
           break;
         }
       }
-      w.changed?.();
       const { CARGO } = await import("/src/economy/cargo.ts");
       window.__CARGO = CARGO;
       window.__run = (secs) => {

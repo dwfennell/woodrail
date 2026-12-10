@@ -172,7 +172,8 @@ for (const along of [130, 190]) {
           ([x, y, id]) => {
             const w = window.woodrail;
             const g = w;
-            const it = w.interaction;
+            // (Picking is the interaction's picker's: its ray, and what a hit lifts.)
+            const it = w.interaction.picker;
             it.setNdc(x, y);
             const piece = w.layout.getPiece(id);
             const hits = it.raycaster.intersectObjects([g.trainView.group, g.trackView.group, g.depotView.group, g.propsView.group, g.kitView.group, g.crossingsView.group], true);
