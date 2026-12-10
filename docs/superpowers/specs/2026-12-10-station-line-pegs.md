@@ -135,3 +135,8 @@ The user picked the recommendations: pegs on both the boards and the Map view, n
   `pegsHtml` draws the full and the compact row and css shows the one for the band; the colours read out in the
   marker's `aria-label`.
 - Checks: `line-pegs.test.ts`, `town-sign.test.ts`, `map-view.test.ts`; `npm run e2e:line-pegs` (33 checks).
+- Perf (`node tools/perf/run.mjs --maps fresh,late`, 390×844, 4× throttle, SwiftShader; origin/main → this branch):
+  draw calls a frame 299 / 288 → 299 / 288 (fresh / late); triangles 1160k / 1255k → 1160k / 1254k; programs 38 / 53
+  → 38 / 54, textures 33 / 30 → 33 / 36 (late: a run-to-run difference in what's in view, not new materials: the pegs
+  are pixels of each board's existing texture); heap after GC 32.7 / 41.9 → 32.7 / 42.1 MB; idle frames drawn 0 / 43
+  → 0 / 45 (late: trains running), paused 0 frames, idle DOM writes 0; HUD timer 0.46 / 1.73 → 0.47 / 1.72 ms.
