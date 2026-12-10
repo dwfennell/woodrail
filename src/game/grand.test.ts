@@ -624,7 +624,7 @@ describe("the glassworks", () => {
 });
 
 describe("the Royal Train", () => {
-  it("finished, its engine and two saloons are a gift (never made), and its riders pay double", () => {
+  it("finished, its engine and two saloons are a gift (never made), and its riders pay three times the fare", () => {
     const { w, life, p } = game();
     const city = w.landscape.towns[0];
     growTo(w, life, city.id, GRAND_LEVEL);

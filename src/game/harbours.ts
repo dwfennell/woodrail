@@ -19,7 +19,7 @@ import { addTo, describe as describeGoods, total } from "../economy/goods";
 export const BOAT_LOADS = 6;
 /**
  * Fish a boat lands at a harbour each visit once Fishing boats is learned (tech tree 3): free, for trains to take to
- * towns (they buy it at full pay). Only while the quay has room for them.
+ * towns (a staple: they buy it at half price, `payFor`). Only while the quay has room for them.
  */
 export const FISH_CATCH = 3;
 /**
