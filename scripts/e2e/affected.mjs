@@ -469,6 +469,10 @@ export const RULES = [
   ["src/game/games-controller.ts", ["saves", "lost-save", "save-safety", "new-game", "cloud"]],
   // The title's cloud offers and Continue from cloud; the opening screen at start-up (the title over the loading screen).
   ["src/game/title-controller.ts", [...SMOKE, "cloud", "boot-retry", "saves", "phone-room"]],
+  // Sandbox's chain hints: an industry's card's chain, rings round a held one's partners, its Show buttons, ☰'s switch.
+  ["src/game/chain-hints-controller.ts", ["sandbox-chains"]],
+  // Research: the picker, the pill, a blueprint learned (its toast, the goals it opens), the growth sheet's rewards.
+  ["src/game/research-controller.ts", ["research", "research-wide", "locked", "growth", "school", "feature-tips"]],
   // The debug handle (window.woodrail): how every suite drives the game. Its check has no suite of its own (it runs in
   // e2e:affected --check and CI's lint job).
   ["src/debug/debug-handle.ts", SMOKE],
