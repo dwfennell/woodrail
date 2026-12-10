@@ -82,11 +82,13 @@ export default defineConfig(({ command }) => ({
     setupFiles: ["src/test-setup.ts"],
     // A worker per core, not Vitest's default of one fewer: the suite is CPU-bound sim runs and the main process sits
     // mostly idle (about a third of a core), so the last core was going spare. On a 4-core cloud container `npm test`
-    // went from about 1,020 s to about 800 s (with the order below); CI's unit shards run on 4-core runners too.
-    maxWorkers: availableParallelism(),
+    // went from about 1,050 s to about 870 s (with the order below). Not on CI: its 4-vCPU runners slowed each file
+    // by about a third with a fourth worker (src/sim/grade-guard.test.ts 88 s → over its 120 s timeout), for shards
+    // no shorter, so CI keeps Vitest's default.
+    maxWorkers: process.env.CI ? undefined : availableParallelism(),
     // Vitest's defaults (5 s a test, 10 s a hook) are a hang guard, not a speed check (those say what they time), and
     // are too tight for a CPU-bound file on a busy runner: src/render/landscape-view-around.test.ts took 4.75 s on CI
-    // with three workers and timed out with four. A test that needs longer still says so itself.
+    // and timed out there with a worker a core. A test that needs longer still says so itself.
     testTimeout: 20_000,
     hookTimeout: 30_000,
     // Longest files first by CI's measured times (scripts/unit-sequencer.mjs): Vitest's own order needs a results cache
