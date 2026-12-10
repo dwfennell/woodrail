@@ -91,6 +91,7 @@
     "e2e:lost-save": "node scripts/e2e/lib/run.mjs tools/e2e/lost-save.mjs",
     "e2e:save-safety": "node scripts/e2e/lib/run.mjs tools/e2e/save-safety.mjs",
     "e2e:civic": "node scripts/e2e/lib/run.mjs tools/e2e/civic.mjs",
+    "e2e:webkit": "node scripts/e2e/webkit.mjs",
     "e2e:paint-picker": "node scripts/e2e/lib/run.mjs tools/e2e/paint-picker.mjs",
     "e2e:stickers": "node scripts/e2e/lib/run.mjs tools/e2e/stickers.mjs",
     "e2e:stats": "node scripts/e2e/lib/run.mjs tools/e2e/stats.mjs",

@@ -143,7 +143,9 @@ async function plan() {
         })
         .join(" ");
       const dist = [...bySuite.keys()].some((suite) => /^npm run build && /.test(pkg().scripts[suites[suite].script]));
-      return { shard: String(i + 1), units: text, minutes: Math.round(s.load / 6) / 10, dist };
+      // (A shard with a suite in WebKit (e2e:webkit) installs it and its system packages; the rest, Chromium alone.)
+      const webkit = [...bySuite.keys()].some((suite) => suites[suite].browser === "webkit");
+      return { shard: String(i + 1), units: text, minutes: Math.round(s.load / 6) / 10, dist, webkit };
     });
   const out = { source, shards: include.length, work_minutes: Math.round(work / 6) / 10, units: [...want].map(([s, g]) => unitText(s, g)), include };
   console.log(JSON.stringify(out, null, flag("pretty") ? 1 : 0));
