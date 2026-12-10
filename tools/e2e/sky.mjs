@@ -122,6 +122,9 @@ async function zoomOut(p, touch) {
         { x: cx - gap / 2, y: cy, id: 1 },
         { x: cx + gap / 2, y: cy, id: 2 },
       ];
+      // (On open map, as a player pinches: a toast (a game tip) standing where the fingers go took the pinch, and two
+      // pinches that moved nothing looked like the limit (summit-found, 4000 of 14000). Waited for, at most 30 s.)
+      await e2e.until(p, (pts) => pts.every(({ x, y }) => document.elementFromPoint(x, y)?.tagName === "CANVAS"), at(240), 30000);
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(240) });
       for (let g = 220; g >= 60; g -= 20) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(g) });
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
