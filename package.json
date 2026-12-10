@@ -59,6 +59,7 @@
     "e2e:big-stations": "node scripts/e2e/lib/run.mjs tools/e2e/big-stations.mjs",
     "e2e:halt-names": "node scripts/e2e/lib/run.mjs tools/e2e/halt-names.mjs",
     "e2e:lines-here": "node scripts/e2e/lib/run.mjs tools/e2e/lines-here.mjs",
+    "e2e:line-pegs": "node scripts/e2e/lib/run.mjs tools/e2e/line-pegs.mjs",
     "e2e:landscaping": "node scripts/e2e/lib/run.mjs tools/e2e/landscaping.mjs",
     "e2e:plots-ready": "node scripts/e2e/lib/run.mjs tools/e2e/plots-ready.mjs",
     "e2e:station-upgrade": "node scripts/e2e/lib/run.mjs tools/e2e/station-upgrade.mjs",

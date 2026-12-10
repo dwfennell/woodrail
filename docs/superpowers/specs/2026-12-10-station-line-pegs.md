@@ -117,3 +117,21 @@ Nothing touches `src/routing` or `src/economy/sections.ts`.
    here?), and only towns get them on a 3D board, since only stations have one.
 5. **A tap on a peg?** *Recommend no:* pegs are 11 px, under the 44 px target; the label's tap already goes to the
    place, and its town card's Station tab lists the lines as chips that open the Lines view.
+
+## As built (2026-12-10, `claude/line-pegs`)
+
+The user picked the recommendations: pegs on both the boards and the Map view, none until a line's first train, and
+5 / 4 / 3 before "+N".
+
+- `src/game/line-pegs.ts`: `callsAt(economy)` (depot id → the lines calling there, by line id: with a train, not a
+  call home, a via not counted), `pegRow(colours, max)` and `pegKey`; `BOARD_PEGS` 5, `LABEL_PEGS` 4, `COMPACT_PEGS` 3.
+- `Economy.linesVersion` (not saved): `lines` and `lineIdOf` are counted maps, and `editLineById`, `recolourLine` and
+  `renameLine` count their edits in place (`linesEdited`).
+- The boards: `drawSign(…, pegs)` paints the pegs under the name (the name a little smaller and higher with them);
+  `LandscapeView.setSignPegs` repaints a sign only when its row's key changed. `Game.paintLinePegs`, each frame,
+  compares `linesVersion`, the economy, the landscape view and the station count, and only on a change works the rows
+  out again and asks for a frame with `redraw()`.
+- The Map view: `MapMarker.lines` / `lineNames` from `callsAt` (cached by `linesVersion` in the map view controller),
+  `pegsHtml` draws the full and the compact row and css shows the one for the band; the colours read out in the
+  marker's `aria-label`.
+- Checks: `line-pegs.test.ts`, `town-sign.test.ts`, `map-view.test.ts`; `npm run e2e:line-pegs` (33 checks).
