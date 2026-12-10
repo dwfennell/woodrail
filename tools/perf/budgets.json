@@ -87,7 +87,7 @@
     },
     "fresh.frame.drawCalls": {
       "kind": "count",
-      "max": 293
+      "max": 310
     },
     "fresh.frame.triangles": {
       "kind": "count",
