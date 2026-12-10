@@ -1,4 +1,4 @@
-import { type SignalMode, connectorRef, doubleTrack, junction, overlaps, isRack, routeFrom, type RouteStep, DECK_GLIDE_S, getPieceDef, indexOfRef, pairLeverState, MAX_CONNECTORS, normalizeAngle, pathExitConnector, pathLength, pathsAt, pieceOfRef, type Layout, type PieceDef } from "../track";
+import { type SignalMode, connectorRef, doubleTrack, junction, overlaps, isRack, routeFrom, type RouteStep, getPieceDef, indexOfRef, pairLeverState, MAX_CONNECTORS, pathExitConnector, pathLength, pathsAt, pieceOfRef, type Layout, type PieceDef } from "../track";
 import { CAR_SPECS, COUPLER_GAP, opposite, type CarKind, type CarLook, type Pole } from "./cars";
 import {
   ADV_BUFFER,
@@ -15,8 +15,13 @@ import {
 } from "./cursor";
 import { nearestCursor } from "./nearest";
 import { cleanEngineName, pickEngineName } from "./engine-names";
-import { ACCELERATION, brakeTo, ENGINE_SPEED, stopDistance } from "./brakes";
+import { ACCELERATION, ENGINE_SPEED, stopDistance } from "./brakes";
 import { driveOf, hasEngine, trainLength } from "./train-cars";
+import { SIM_DT, SIM_HZ } from "./clock";
+import { Decks, type DeckRefusal } from "./decks";
+import { Bridges } from "./bridges";
+import { Lifts } from "./lifts";
+import { lookAdv } from "./look";
 
 /**
  * `findCar` remembers where it last found each car and looks there first; and each train's end faces, and a box round
@@ -28,8 +33,7 @@ import { driveOf, hasEngine, trainLength } from "./train-cars";
  */
 export const SIM_MEMO = { on: true, verify: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).MEMO_VERIFY === "1", hits: { car: 0, faces: 0 } };
 
-export const SIM_HZ = 120;
-export const SIM_DT = 1 / SIM_HZ;
+export { SIM_DT, SIM_HZ } from "./clock";
 /** How long (ticks) a call-on past a signal is remembered for the invariants (`Sim.calledOn`). */
 const CALL_ON_KEEP = 10 * SIM_HZ;
 /** A train stopped at the end of the line waits this long (2 s) before driving back. */
@@ -51,8 +55,6 @@ const FOLLOW_LOOK_PAST = 24;
  * trains side by side on a loop's two roads (72 mm apart) never count.
  */
 const CONTACT_FOLLOW = 4;
-/** For this long (2 s) after coming off a lift, a train still has the right of way over one coming toward it. */
-const LIFT_GRACE = 2 * SIM_HZ;
 /** Slower than this (mm/s) a train is standing: it doesn't move (or ask for frames) at all. */
 const MIN_SPEED = 0.01;
 
@@ -263,7 +265,6 @@ interface Cover {
   switches: number;
   pieces: ReadonlySet<number>;
 }
-const lookAdv = createAdvance();
 const crossAdv = createAdvance();
 const crossAt: Cursor = { pieceId: -1, pathIndex: 0, reversed: false, s: 0 };
 const face = { x: 0, y: 0, z: 0 };
@@ -300,8 +301,10 @@ export class Sim {
   private nextTrainId = 1;
   private nextCarId = 1;
   /** The trains by id, in the order they were put on (`trains()`): one turned round, split or re-railed goes to the end. */
-  private readonly byId = new Map<number, Train>();
-  private events: SimEvent[] = [];
+  /** The trains by id. (Not private: the sim's parts, decks.ts, bridges.ts and lifts.ts, read it.) */
+  readonly byId = new Map<number, Train>();
+  /** (Not private: the lifts say what they refuse.) */
+  events: SimEvent[] = [];
   /**
    * Optional speed limit for a powered train this tick (mm/s), set by the economy so trains crawl through depots and
    * halt with a wagon under the crane. Infinity for no limit; 0 holds the train where it is.
@@ -723,7 +726,7 @@ export class Sim {
   turnBackHere(trainId: number, pieceId: number): boolean {
     const t = this.byId.get(trainId);
     if (!t || t.derailed || t.speed >= 1 || t.turnback >= 0 || t.bogies.length === 0) return false;
-    if (this.rides.size > 0 && this.riding(t)) return false;
+    if (this.decks.rides.size > 0 && this.decks.riding(t)) return false;
     t.speed = 0;
     t.turnback = TURNBACK_TICKS;
     t.lastTurn = { cause: "stop", pieceId, tick: this.ticks };
@@ -738,7 +741,7 @@ export class Sim {
   turnNow(trainId: number): Train | null {
     const t = this.byId.get(trainId);
     if (!t || t.derailed || t.speed >= 1 || t.bogies.length === 0) return null;
-    if (this.rides.size > 0 && this.riding(t)) return null;
+    if (this.decks.rides.size > 0 && this.decks.riding(t)) return null;
     const atLineEnd = this.onTurn !== null && this.endAhead(t, LINE_END_NEAR) !== null;
     const turned = this.turnAround(t);
     if (!turned) return null;
@@ -759,7 +762,7 @@ export class Sim {
     const t = this.byId.get(trainId);
     if (!t || t.bogies.length === 0) return { kind: "none" };
     if (t.derailed) return { kind: "derailed" };
-    if (this.rides.size > 0 && this.riding(t)) return { kind: "riding" };
+    if (this.decks.rides.size > 0 && this.decks.riding(t)) return { kind: "riding" };
     const atLineEnd = this.onTurn !== null && this.endAhead(t, LINE_END_NEAR) !== null;
     const turned = this.turnAround(t);
     if (!turned) return { kind: "no-room", by: this.turnBlocker(t) };
@@ -796,7 +799,7 @@ export class Sim {
     if (!found || found.train.derailed) return "none";
     const t = found.train;
     // Riding a turning deck: it's moving.
-    if (this.rides.size > 0 && this.riding(t)) return "moving";
+    if (this.decks.rides.size > 0 && this.decks.riding(t)) return "moving";
     // Only turning it (see `runAround`): fine moving or not.
     if (this.runAroundOnlyTurns(t, found.index)) return null;
     return t.speed > 0 ? "moving" : null;
@@ -886,7 +889,7 @@ export class Sim {
     if (!found || found.train.derailed) return "none";
     const t = found.train;
     // Riding a turning deck: it's moving.
-    if (this.rides.size > 0 && this.riding(t)) return "moving";
+    if (this.decks.rides.size > 0 && this.decks.riding(t)) return "moving";
     const k = this.decoupleAt(t, found.index);
     if (k <= 0 || k >= t.cars.length) return "alone";
     return t.speed > 0 ? "moving" : null;
@@ -952,7 +955,7 @@ export class Sim {
   trackChanged(moved: readonly number[] = []): void {
     // Signals are found again (their aspects worked out on the next tick).
     this.signals = null;
-    this.lifts = null;
+    this.lifts.trackChanged();
     for (const train of this.byId.values()) {
       if (train.derailed) continue;
       for (const b of train.bogies) {
@@ -1098,41 +1101,16 @@ export class Sim {
     }
     const routes = !def ? 2 : def.gated ? def.paths.length : def.paths.filter((p) => p.from === 0).length;
     const was = this.layout.switchState(pieceId);
-    if (def?.gated) return this.turnDeck(pieceId, def, (was + 1) % routes, false);
+    if (def?.gated) return this.decks.turnDeck(pieceId, def, (was + 1) % routes, false);
     this.layout.setSwitchState(pieceId, (was + 1) % Math.max(2, routes));
     // A signal held or let go shows it at once (even paused).
     this.updateSignals();
     return true;
   }
 
-  /**
-   * Turn a deck (a turntable's, a transfer table's: not a lift) straight to road `road` (Turntable controls: a tap on a
-   * road turns the deck to it), over one glide however far round, carrying any train standing wholly on it. False if
-   * it can't turn now (`deckRefusal`), it isn't a deck, or it lies along that road already.
-   */
+  /** Turn a deck straight to road `road` (see `Decks.turnDeckTo`). */
   turnDeckTo(pieceId: number, road: number): boolean {
-    const piece = this.layout.getPiece(pieceId);
-    const def = piece ? getPieceDef(piece.type, piece.flipped) : null;
-    if (!def?.gated || def.lift || this.deckRefusal(pieceId)) return false;
-    const to = ((road % def.paths.length) + def.paths.length) % def.paths.length;
-    if (this.layout.switchState(pieceId) % def.paths.length === to) return false;
-    // (Its model always turns on round the same way, `KitStateMotion.round`: a train on it goes round with it.)
-    return this.turnDeck(pieceId, def, to, true);
-  }
-
-  /**
-   * A deck set to road `to`: it joins nothing till it's there, and carries round any train standing on it (`forward`:
-   * round the way its model turns, however far, rather than the nearer way).
-   */
-  private turnDeck(pieceId: number, def: PieceDef, to: number, forward: boolean): boolean {
-    const was = this.layout.switchState(pieceId);
-    this.layout.setSwitchState(pieceId, to);
-    this.layout.setDeckTurning(pieceId, true);
-    const done = this.ticks + Math.round(DECK_GLIDE_S * SIM_HZ);
-    this.decksTurning.set(pieceId, done);
-    this.startRide(pieceId, was % def.paths.length, to, done, forward);
-    this.updateSignals();
-    return true;
+    return this.decks.turnDeckTo(pieceId, road);
   }
 
   /**
@@ -1146,448 +1124,95 @@ export class Sim {
     return !!def?.isSwitch && !def.gated && !def.signal && this.pieceOccupied(pieceId);
   }
 
-  /**
-   * Why a deck (a turntable's) can't turn now: a train partly on it (it would be torn apart), or one on it that's
-   * moving or waiting to turn back, or it's still carrying one round. Null if it can: empty, or carrying trains
-   * standing wholly on it (they turn with it: an engine turned round).
-   */
+  /** Why a deck (a turntable's, a lift's) can't turn now, or null if it can (see `Decks.deckRefusal`). */
   deckRefusal(pieceId: number): DeckRefusal | null {
-    // (Points: see `pointsHeld`. Signals are thrown whatever stands on them.)
-    const piece = this.layout.getPiece(pieceId);
-    const def = piece && getPieceDef(piece.type, piece.flipped);
-    if (!def?.gated) return null;
-    if (this.rides.has(pieceId) || (def.lift && this.layout.deckTurning(pieceId))) return "turning";
-    for (const t of this.byId.values()) {
-      if (t.derailed) continue;
-      let on = 0;
-      for (const b of t.bogies) if (b.pieceId === pieceId) on++;
-      if (on === 0) continue;
-      if (on < t.bogies.length) return "partly";
-      if (t.speed > 0 || t.turnback >= 0) return "moving";
-    }
-    // A lift waits for a train coming in to its open end (it would run off the end of the line).
-    if (def.lift && this.approaching(pieceId)) return "approaching";
-    return null;
+    return this.decks.deckRefusal(pieceId);
   }
 
   /** Ticks run so far (for how long ago something happened). */
   ticks = 0;
 
-  /** Decks turning (see `toggleSwitch`): the tick each is at its next road. */
-  private readonly decksTurning = new Map<number, number>();
+  /** The decks (turntables, transfer tables, lifts' platforms) and the trains riding them: decks.ts. */
+  private readonly decks: Decks = new Decks(this);
 
-  /**
-   * Trains riding a turning deck, by deck: held still, set on the deck's new road at once (their axles), but drawn
-   * carried round from where they stood (`world`), over the deck's glide: a turn by `angle` about (cx, cz), or a slide
-   * by (dx, dz) where the deck slides.
-   */
-  private readonly rides = new Map<
-    number,
-    { trainIds: number[]; from: WorldSample[][]; angle: number; cx: number; cz: number; dx: number; dz: number; dy: number; start: number; done: number }
-  >();
-
-  /**
-   * A deck turned from road `from` to `to`: the trains standing on it go with it. Each axle goes to the same place on
-   * the new road (its start is the old one's turned or slid there); on a turntable turned past half round the new road
-   * points the other way, so the train runs along it the other way.
-   */
-  private startRide(pieceId: number, from: number, to: number, done: number, forward = false): void {
-    const piece = this.layout.getPiece(pieceId)!;
-    const def = getPieceDef(piece.type, piece.flipped);
-    const riders = [...this.byId.values()].filter((t) => !t.derailed && t.bogies.length > 0 && t.bogies.every((b) => b.pieceId === pieceId));
-    if (riders.length === 0 || from === to) return;
-    const a = def.paths[from].geom;
-    const b = def.paths[to].geom;
-    if (a.kind !== "line" || b.kind !== "line") return;
-    // The old road's start, turned onto the new road's: by the angle between them, or half round more if that's
-    // nearer (then the new road runs the other way).
-    let angle = normalizeAngle(b.start.heading - a.start.heading);
-    // (Turned straight to a road, `turnDeckTo`, the deck goes on round the way its model turns, up to half round, its
-    // road the same either way along: so does the train, the new road then run the other way if the turn's back.)
-    const flip = forward ? angle < -1e-9 : Math.abs(angle) > Math.PI / 2;
-    if (flip) angle = normalizeAngle(angle + Math.PI);
-    const from0 = riders.map((t) => t.world.map((w) => ({ ...w })));
-    for (const t of riders) {
-      for (const c of t.bogies) {
-        c.pathIndex = to;
-        // (A cursor's `s` is from where it starts travelling: the same distance from the turned start, on the new
-        // road run the other way.)
-        if (flip) c.reversed = !c.reversed;
-      }
-      t.memory.clear();
-      this.refreshWorld(t);
-    }
-    // The move as the world sees it: one axle from where it stood to where it is now gives the turn's centre (or, no
-    // turn, the slide).
-    const p = from0[0][0];
-    const q = riders[0].world[0];
-    const ch = Math.cos(angle);
-    const sh = Math.sin(angle);
-    let cx = 0;
-    let cz = 0;
-    if (Math.abs(angle) > 1e-9) {
-      // q − c = R(p − c): c = (I − R)⁻¹ (q − R p).
-      const rx = q.x - (ch * p.x - sh * p.z);
-      const rz = q.z - (sh * p.x + ch * p.z);
-      const m00 = 1 - ch;
-      const m01 = sh;
-      const m10 = -sh;
-      const m11 = 1 - ch;
-      const det = m00 * m11 - m01 * m10;
-      cx = (m11 * rx - m01 * rz) / det;
-      cz = (-m10 * rx + m00 * rz) / det;
-    }
-    this.rides.set(pieceId, { trainIds: riders.map((t) => t.id), from: from0, angle, cx, cz, dx: q.x - p.x, dz: q.z - p.z, dy: 0, start: this.ticks, done });
-    for (let i = 0; i < riders.length; i++) this.drawCarried(riders[i], from0[i], 0, angle, cx, cz, q.x - p.x, q.z - p.z, 0);
-  }
-
-  /** A riding train drawn `e` (0 to 1) of the way round (or across, or up) from where it stood. */
-  private drawCarried(t: Train, from: readonly WorldSample[], e: number, angle: number, cx: number, cz: number, dx: number, dz: number, dy: number): void {
-    const turn = Math.abs(angle) > 1e-9;
-    const ch = Math.cos(angle * e);
-    const sh = Math.sin(angle * e);
-    for (let i = 0; i < t.world.length && i < from.length; i++) {
-      const f = from[i];
-      const w = t.world[i];
-      if (turn) {
-        w.x = cx + ch * (f.x - cx) - sh * (f.z - cz);
-        w.z = cz + sh * (f.x - cx) + ch * (f.z - cz);
-        w.heading = normalizeAngle(f.heading + angle * e);
-      } else {
-        w.x = f.x + dx * e;
-        w.z = f.z + dz * e;
-        w.heading = f.heading;
-      }
-      w.y = f.y + dy * e;
-      w.slope = f.slope;
-    }
-  }
-
-  /** Riding trains carried on with their decks; a ride over, they're drawn where they now stand. */
-  private updateRides(): void {
-    this.ridesVersion++;
-    for (const [id, r] of this.rides) {
-      const over = this.ticks >= r.done;
-      const u = over ? 1 : (this.ticks - r.start) / (r.done - r.start);
-      const e = u * u * (3 - 2 * u);
-      r.trainIds.forEach((tid, i) => {
-        const t = this.byId.get(tid);
-        // (One that came off the rails meanwhile, a deck picked up under it, lies where it fell.)
-        if (!t || t.derailed) return;
-        if (over) this.refreshWorld(t);
-        else this.drawCarried(t, r.from[i], e, r.angle, r.cx, r.cz, r.dx, r.dz, r.dy);
-      });
-      if (over) this.rides.delete(id);
-    }
+  /** The deck the train with this car stands still wholly on, or -1 (see `Decks.deckUnder`). */
+  deckUnder(carId: number): number {
+    return this.decks.deckUnder(carId);
   }
 
   /** Is a train standing on this deck (one it would carry round if it turned)? */
-  /**
-   * The deck (a turntable's: a gated piece) the train with this car stands still wholly on, or -1: moving or waiting to
-   * turn back, partly on, derailed, or on ordinary track. (A tap there is the deck's: see `Interaction.pick`.)
-   */
-  deckUnder(carId: number): number {
-    const found = this.findCar(carId);
-    if (!found) return -1;
-    const t = found.train;
-    if (t.derailed || t.speed > 0 || t.turnback >= 0 || t.bogies.length === 0) return -1;
-    const pieceId = t.bogies[0].pieceId;
-    if (t.bogies.some((b) => b.pieceId !== pieceId)) return -1;
-    const piece = this.layout.getPiece(pieceId);
-    return piece && getPieceDef(piece.type, piece.flipped).gated ? pieceId : -1;
-  }
-
   deckCarries(pieceId: number): boolean {
-    for (const t of this.byId.values()) if (!t.derailed && t.bogies.some((b) => b.pieceId === pieceId)) return true;
-    return false;
+    return this.decks.deckCarries(pieceId);
   }
 
   /** Is this train standing: not moving, nor riding a turning deck? (What a wagon card's Empty needs.) */
   standing(train: Train): boolean {
-    return train.speed <= 0 && !(this.rides.size > 0 && this.riding(train));
-  }
-
-  /** Is this train riding a turning deck (held still)? */
-  private riding(train: Train): boolean {
-    for (const r of this.rides.values()) if (r.trainIds.includes(train.id)) return true;
-    return false;
+    return train.speed <= 0 && !(this.decks.rides.size > 0 && this.decks.riding(train));
   }
 
   // ---- lifts (a train lift: `PieceDef.lift`) ------------------------------------------------------------------
 
   /** Goes up on every tick a deck or lift is carrying (or moving empty), so its moving parts are redrawn only then. */
-  ridesVersion = 0;
-  /** The lifts on the layout (found again after the track changes), or null till then. */
-  private lifts: number[] | null = null;
-  /** Ticks each lift's been ready to go (a train halted on it, or one waiting at its far end): its dwell. */
-  private readonly liftWaits = new Map<number, number>();
-  /** Lifts a train is waiting at the far (closed) end of this tick: they come for it once empty. */
-  private readonly liftCalls = new Set<number>();
-  /** Trains told they're too long for a lift (once each time they come onto one). */
-  private readonly liftRefused = new Set<number>();
+  get ridesVersion(): number {
+    return this.decks.version;
+  }
 
-  /**
-   * The new move: carry the trains standing wholly on a deck from the road it lies on (end A) to road `to` (end B)
-   * over `seconds`. Each axle goes at once to the same spot on the new road (straight roads: the spot across, or above,
-   * from where it stood), running the same way, so a train driving in drives on out at the far end with its lever
-   * left on; the trains are drawn carried there over the time (`ridesVersion`), held still, nothing coupling to them.
-   * The deck joins nothing meanwhile (`Layout.deckTurning`: the far end holds trains like a red signal). It moves only
-   * as the sim ticks, so paused, a ride holds where it is. A lift's tap, and its own ride once a train's halted on it,
-   * come here. The riders' ids, or null if it can't (`deckRefusal`, or not straight roads).
-   */
+  /** Carry the trains standing wholly on a deck to road `to` over `seconds` (see `Decks.carry`): their ids, or null. */
   carry(pieceId: number, to: number, seconds: number): number[] | null {
-    const piece = this.layout.getPiece(pieceId);
-    const def = piece && getPieceDef(piece.type, piece.flipped);
-    if (!def?.gated || this.deckRefusal(pieceId)) return null;
-    const from = this.layout.switchState(pieceId) % def.paths.length;
-    const a = def.paths[from]?.geom;
-    const b = def.paths[to]?.geom;
-    if (from === to || a?.kind !== "line" || b?.kind !== "line") return null;
-    const done = this.ticks + Math.max(1, Math.round(seconds * SIM_HZ));
-    this.layout.setSwitchState(pieceId, to);
-    this.layout.setDeckTurning(pieceId, true);
-    this.decksTurning.set(pieceId, done);
-    const riders = [...this.byId.values()].filter((t) => !t.derailed && t.bogies.length > 0 && t.bogies.every((c) => c.pieceId === pieceId));
-    const from0 = riders.map((t) => t.world.map((w) => ({ ...w })));
-    const lenA = a.length;
-    const lenB = b.length;
-    const bh = b.start.heading;
-    for (const t of riders) {
-      for (const c of t.bogies) {
-        // Where it stands in the piece, and which way it runs; then the same on the new road.
-        const u = c.reversed ? lenA - c.s : c.s;
-        const px = a.start.x + u * Math.cos(a.start.heading);
-        const pz = a.start.z + u * Math.sin(a.start.heading);
-        const way = a.start.heading + (c.reversed ? Math.PI : 0);
-        const ub = Math.min(lenB, Math.max(0, (px - b.start.x) * Math.cos(bh) + (pz - b.start.z) * Math.sin(bh)));
-        c.pathIndex = to;
-        c.reversed = Math.cos(way - bh) < 0;
-        c.s = c.reversed ? lenB - ub : ub;
-      }
-      t.memory.clear();
-      this.refreshWorld(t);
-    }
-    // The move as the world sees it (one axle from where it stood to where it is now; empty, the roads' own).
-    const p = from0[0]?.[0];
-    const q = riders[0]?.world[0];
-    const dx = p && q ? q.x - p.x : 0;
-    const dz = p && q ? q.z - p.z : 0;
-    const dy = p && q ? q.y - p.y : b.y0 - a.y0;
-    this.rides.set(pieceId, { trainIds: riders.map((t) => t.id), from: from0, angle: 0, cx: 0, cz: 0, dx, dz, dy, start: this.ticks, done });
-    for (let i = 0; i < riders.length; i++) this.drawCarried(riders[i], from0[i], 0, 0, 0, 0, dx, dz, dy);
-    this.updateSignals();
-    return riders.map((t) => t.id);
+    return this.decks.carry(pieceId, to, seconds);
   }
 
-  /**
-   * Where a lift's platform stands: 0 at its first end (path 0), 1 at its second, between while it's carrying (eased,
-   * as its riders are drawn). Its switch state for any other piece.
-   */
-  liftPosition(pieceId: number): number {
-    const piece = this.layout.getPiece(pieceId);
-    const def = piece && getPieceDef(piece.type, piece.flipped);
-    if (!def) return 0;
-    if (def.drawbridge) return this.bridgePosition(pieceId);
-    const at = this.layout.switchState(pieceId) % Math.max(1, def.paths.length);
-    const r = this.rides.get(pieceId);
-    if (!r || !def.lift) return at;
-    const u = Math.min(1, Math.max(0, (this.ticks - r.start) / (r.done - r.start)));
-    const e = u * u * (3 - 2 * u);
-    return 1 - at + (2 * at - 1) * e;
-  }
+  /** The lift bridges, raised for boats: bridges.ts. */
+  private readonly bridges: Bridges = new Bridges(this, this.decks);
 
-  private readonly ridingOut: number[] = [];
-
-  /**
-   * The lifts riding now (carrying a train, or going empty), for their sound: none (a comparison) while nothing rides.
-   * The list is reused: read it before the next call.
-   */
-  ridingLifts(): readonly number[] {
-    this.ridingOut.length = 0;
-    if (this.rides.size === 0) return this.ridingOut;
-    for (const id of this.rides.keys()) if (this.liftDef(id)) this.ridingOut.push(id);
-    return this.ridingOut;
-  }
-
-  /**
-   * May this lift be taken up, moved, turned or flipped now? Not while it's carrying a train or going (it would leave
-   * the train in mid-air), nor with a train on it: false then. True for any other piece.
-   */
-  liftFree(pieceId: number): boolean {
-    if (!this.liftDef(pieceId)) return true;
-    return !this.rides.has(pieceId) && !this.layout.deckTurning(pieceId) && !this.pieceOccupied(pieceId);
-  }
-
-  /** The lifts that mustn't be taken up or moved now (`liftFree`): none, at once, on a layout without a lift. */
-  heldLifts(): number[] {
-    if (this.lifts !== null && this.lifts.length === 0) return [];
-    const out: number[] = [];
-    for (const id of this.lifts ?? this.layout.pieceIds()) if (this.liftDef(id) && !this.liftFree(id)) out.push(id);
-    return out;
-  }
-
-  /** A train at a lift, for its engine's card: being carried, waiting at it (held at its far end, or on it), or null. */
-  liftState(trainId: number): "riding" | "waiting" | null {
-    const t = this.byId.get(trainId);
-    if (!t || t.derailed || !this.lifts || this.lifts.length === 0) return null;
-    for (const [id, r] of this.rides) if (r.trainIds.includes(t.id) && this.liftDef(id)) return "riding";
-    return t.speed < 1 && driveOf(t) !== 0 && this.liftCap(t, false) === 0 ? "waiting" : null;
-  }
-
-  /**
-   * Lift bridges up (or on their way up or down), by piece id: the tick each began to rise. It rises over
-   * `BRIDGE_RISE_S`, stays up `BRIDGE_UP_S`, comes down over `BRIDGE_RISE_S`, and joins nothing meanwhile
-   * (`Layout.deckTurning`): trains coming to it halt at its end, as at a closed lift. Not saved: a loaded bridge is down.
-   */
-  private readonly raised = new Map<number, number>();
-
-  /** A lift bridge's def, or undefined. */
-  private bridgeDef(pieceId: number): PieceDef | undefined {
-    const p = this.layout.getPiece(pieceId);
-    const def = p && getPieceDef(p.type, p.flipped);
-    return def?.drawbridge ? def : undefined;
-  }
-
-  /**
-   * Raise a lift bridge for a boat (the water's hook, or a tap): up, a while, and down by itself. Refused (false) with
-   * a train on it or coming in within its braking distance, or while it's already up: the boat waits and asks again.
-   */
+  /** Raise a lift bridge for a boat (see `Bridges.raise`): false if it can't now. */
   raiseBridge(pieceId: number): boolean {
-    if (!this.bridgeDef(pieceId) || this.raised.has(pieceId) || this.pieceOccupied(pieceId) || this.approaching(pieceId)) return false;
-    this.raised.set(pieceId, this.ticks);
-    this.layout.setDeckTurning(pieceId, true);
-    this.ridesVersion++;
-    return true;
+    return this.bridges.raise(pieceId);
   }
 
   /** Is this lift bridge up (or moving): a boat may pass under it while `bridgeOpen`. */
   bridgeRaised(pieceId: number): boolean {
-    return this.raised.has(pieceId);
+    return this.bridges.isRaised(pieceId);
   }
 
   /** Is this lift bridge all the way up now (a boat under it passes)? */
   bridgeOpen(pieceId: number): boolean {
-    const at = this.raised.get(pieceId);
-    if (at === undefined) return false;
-    const t = (this.ticks - at) / SIM_HZ;
-    return t >= BRIDGE_RISE_S && t <= BRIDGE_RISE_S + BRIDGE_UP_S;
-  }
-
-  /** How high a raised bridge's span stands: 0 down, 1 up, eased between. */
-  private bridgePosition(pieceId: number): number {
-    const at = this.raised.get(pieceId);
-    if (at === undefined) return 0;
-    const t = (this.ticks - at) / SIM_HZ;
-    const u = t < BRIDGE_RISE_S ? t / BRIDGE_RISE_S : t <= BRIDGE_RISE_S + BRIDGE_UP_S ? 1 : Math.max(0, 1 - (t - BRIDGE_RISE_S - BRIDGE_UP_S) / BRIDGE_RISE_S);
-    return u * u * (3 - 2 * u);
-  }
-
-  /** Each raised bridge, once a tick: its span moving (redrawn) or held up, and down again in the end. */
-  private updateBridges(): void {
-    for (const [id, at] of this.raised) {
-      const t = (this.ticks - at) / SIM_HZ;
-      if (!this.bridgeDef(id) || t >= 2 * BRIDGE_RISE_S + BRIDGE_UP_S) {
-        this.raised.delete(id);
-        this.layout.setDeckTurning(id, false);
-        this.ridesVersion++;
-      } else if (t < BRIDGE_RISE_S || t > BRIDGE_RISE_S + BRIDGE_UP_S) this.ridesVersion++;
-    }
-  }
-
-  /**
-   * How fast a train may go for a raised lift bridge ahead: to halt with its front face at the joint, as at a closed
-   * lift. Infinity otherwise (and at once with none up).
-   */
-  private bridgeCap(train: Train): number {
-    if (this.raised.size === 0) return Infinity;
-    const lead = train.bogies[0];
-    const inset = CAR_SPECS[train.cars[0].kind].bogieInset;
-    const v = train.speed;
-    const c: Cursor = { ...lead };
-    advanceCursor(this.layout, c, stopDistance(v) + 2 * v * SIM_DT + LIFT_LOOK + inset, null, lookAdv);
-    if (lookAdv.status !== ADV_OPEN_END) return Infinity;
-    const p = this.layout.getPiece(c.pieceId)!;
-    const exit = pathExitConnector(getPieceDef(p.type, p.flipped), c.pathIndex, c.reversed);
-    const joined = exit < 0 ? -1 : this.layout.joinedConnector(connectorRef(c.pieceId, exit));
-    if (joined === -1 || !this.raised.has(pieceOfRef(joined))) return Infinity;
-    return brakeTo(lookAdv.moved - inset - LIFT_FACE_GAP);
+    return this.bridges.open(pieceId);
   }
 
   /** A train held at a raised lift bridge, for its engine's card. */
   bridgeWait(trainId: number): boolean {
-    const t = this.byId.get(trainId);
-    return !!t && !t.derailed && t.speed < 1 && driveOf(t) !== 0 && this.bridgeCap(t) === 0;
+    return this.bridges.wait(trainId);
   }
 
-  /** A lift piece's def, or undefined. */
-  private liftDef(pieceId: number): PieceDef | undefined {
-    const p = this.layout.getPiece(pieceId);
-    const def = p && getPieceDef(p.type, p.flipped);
-    return def?.lift ? def : undefined;
+  /** The lifts: lifts.ts. */
+  private readonly lifts: Lifts = new Lifts(this, this.decks, this.bridges);
+
+  /** Where a lift's platform stands, 0 to 1 (a lift bridge's span: how high); its switch state for any other piece. */
+  liftPosition(pieceId: number): number {
+    return this.lifts.position(pieceId);
   }
 
-  /**
-   * How fast a train may go for the lifts: on a platform, coming in, to halt with its front just short of its end (if
-   * it fits: else it runs on to the end and turns back, told so once); coming up to a lift's end that's closed (its
-   * platform away or moving) or busy (another train on it), to halt with its front face at the joint, as at a red
-   * signal (and, standing there, it calls the platform: `record`). Infinity otherwise.
-   */
-  private liftCap(train: Train, record: boolean): number {
-    const lead = train.bogies[0];
-    const def = this.liftDef(lead.pieceId);
-    if (def) {
-      // Heading out (carried, or turned back at the end): away it goes.
-      if (lead.reversed) return Infinity;
-      const len = pathLength(def.paths[lead.pathIndex].geom);
-      if (trainLength(train) > len - 2 * LIFT_FACE_GAP) {
-        if (record && !this.liftRefused.has(train.id)) {
-          this.liftRefused.add(train.id);
-          this.events.push({ kind: "lift-refused", trainId: train.id, pieceId: lead.pieceId, carIds: train.cars.map((c) => c.id) });
-        }
-        return Infinity;
-      }
-      return brakeTo(len - LIFT_FACE_GAP - CAR_SPECS[train.cars[0].kind].bogieInset - lead.s);
-    }
-    if (record && this.liftRefused.size > 0) this.liftRefused.delete(train.id);
-    const inset = CAR_SPECS[train.cars[0].kind].bogieInset;
-    const v = train.speed;
-    const look = stopDistance(v) + 2 * v * SIM_DT + LIFT_LOOK + inset;
-    const c: Cursor = { ...lead };
-    advanceCursor(this.layout, c, look, null, lookAdv);
-    let liftId = -1;
-    let dist = 0;
-    let on: Train | null = null;
-    if (lookAdv.status === ADV_OPEN_END) {
-      // The end it runs to: a lift's, closed?
-      const p = this.layout.getPiece(c.pieceId)!;
-      const exit = pathExitConnector(getPieceDef(p.type, p.flipped), c.pathIndex, c.reversed);
-      const joined = exit < 0 ? -1 : this.layout.joinedConnector(connectorRef(c.pieceId, exit));
-      if (joined === -1 || !this.liftDef(pieceOfRef(joined))) return Infinity;
-      liftId = pieceOfRef(joined);
-      dist = lookAdv.moved;
-    } else if (c.pieceId !== lead.pieceId && this.liftDef(c.pieceId) && (on = this.liftUser(c.pieceId, train))) {
-      liftId = c.pieceId;
-      dist = lookAdv.moved - c.s;
-    } else return Infinity;
-    const room = dist - inset - LIFT_FACE_GAP;
-    if (record && v < 1 && room < 1) {
-      this.liftCalls.add(liftId);
-      // (Another train on the lift: it waits for that one, however long, saying who for.)
-      if (on) this.holdBy(train, on, "follow");
-    }
-    return brakeTo(room);
+  /** The lifts riding now, for their sound (see `Lifts.riding`: the list is reused). */
+  ridingLifts(): readonly number[] {
+    return this.lifts.riding();
   }
 
-  /** Is this train coming off a lift: on its platform, or off it within the last `LIFT_GRACE` ticks? */
-  private comingOffLift(t: Train): boolean {
-    if (!this.lifts || this.lifts.length === 0) return false;
-    if (this.onLift(t)) return true;
-    const off = this.offLift.get(t.id);
-    return off !== undefined && this.ticks - off < LIFT_GRACE;
+  /** May this lift be taken up, moved, turned or flipped now? True for any other piece (see `Lifts.free`). */
+  liftFree(pieceId: number): boolean {
+    return this.lifts.free(pieceId);
   }
 
-  /** When each train was last on a lift (`Sim.ticks`), for `comingOffLift`: kept a moment, then forgotten. */
-  private readonly offLift = new Map<number, number>();
+  /** The lifts that mustn't be taken up or moved now (`liftFree`): none, at once, on a layout without a lift. */
+  heldLifts(): number[] {
+    return this.lifts.held();
+  }
+
+  /** A train at a lift, for its engine's card: being carried, waiting at it (held at its far end, or on it), or null. */
+  liftState(trainId: number): "riding" | "waiting" | null {
+    return this.lifts.state(trainId);
+  }
+
   /**
    * Who's on the way onto each piece where paths meet, by the path it'll take (`pieceId * MAX_PATHS + path`): the train,
    * and the tick it said so (good that tick and the next). See `crossCap`.
@@ -1646,7 +1271,7 @@ export class Sim {
     if (!h || (h.how !== "follow" && (h.how !== "nose" || !this.turnsNose?.(train))) || h.tick !== this.ticks) return;
     const b = this.trainByKey(h.by);
     // (Not a train on a lift or a turntable's deck: that's a ride, waited for, not the end of the line.)
-    if (!b || b.derailed || b.speed > 0 || this.onLift(b) || (this.rides.size > 0 && this.riding(b))) return;
+    if (!b || b.derailed || b.speed > 0 || this.lifts.onLift(b) || (this.decks.rides.size > 0 && this.decks.riding(b))) return;
     const net = driveOf(train);
     if (net <= 0) return;
     let len = 0;
@@ -1708,7 +1333,8 @@ export class Sim {
     return h && h.tick >= this.ticks - 1 && this.trainByKey(h.by) ? h.how : null;
   }
 
-  private holdBy(train: Train, by: Train, how: HeldHow): void {
+  /** (Not private: the lifts call it.) */
+  holdBy(train: Train, by: Train, how: HeldHow): void {
     const key = trainKey(train);
     const h = this.held.get(key);
     if (h) {
@@ -1722,114 +1348,27 @@ export class Sim {
     if (this.held.size > 4 * this.byId.size) for (const [k, x] of this.held) if (x.tick < this.ticks - 1 || !this.trainByKey(k)) this.held.delete(k);
   }
 
-  /** Is any of this train on a lift's platform? */
-  private onLift(t: Train): boolean {
-    if (!this.lifts || this.lifts.length === 0) return false;
-    for (const b of t.bogies) if (this.liftDef(b.pieceId)) return true;
-    return false;
-  }
-
-  /** A train other than `me` on this lift, or null. */
-  private liftUser(pieceId: number, me: Train): Train | null {
-    for (const t of this.byId.values()) {
-      if (t === me || t.derailed) continue;
-      for (const b of t.bogies) if (b.pieceId === pieceId) return t;
-    }
-    return null;
-  }
-
   /**
-   * Is a train coming in to this lift within its braking distance (and a margin), so that if the lift went now it
-   * would run up to the end it closes? Trains on it are looked at by the caller.
+   * Is a train coming in to this piece within its braking distance (and a margin)? (See `Lifts.approaching`. Not
+   * private: the decks and bridges ask it.)
    */
-  private approaching(pieceId: number): boolean {
-    for (const t of this.byId.values()) {
-      if (t.derailed || t.bogies.length === 0 || t.bogies.some((b) => b.pieceId === pieceId)) continue;
-      const net = driveOf(t);
-      if (t.speed === 0 && net === 0) continue;
-      // Standing, held at a lift's end (waiting behind the train it's carrying) or at a red signal: it isn't coming.
-      if (t.speed === 0 && (this.liftCap(t, false) === 0 || this.signalCap(t) === 0 || this.bridgeCap(t) === 0)) continue;
-      // Standing, about to set off backwards: its back leads.
-      const back = t.speed === 0 && net < 0;
-      const c: Cursor = { ...(back ? t.bogies[t.bogies.length - 1] : t.bogies[0]) };
-      if (back) flipCursor(this.layout, c);
-      const inset = CAR_SPECS[t.cars[back ? t.cars.length - 1 : 0].kind].bogieInset;
-      advanceCursor(this.layout, c, stopDistance(t.speed) + LIFT_LOOK + inset, null, lookAdv);
-      if (c.pieceId === pieceId) return true;
-    }
-    return false;
-  }
-
-  /**
-   * Each lift, once a tick: a train halted on its platform (its lever on), or one waiting at its far end while it
-   * stands empty, makes it ready; ready for `LIFT_DWELL` ticks, and no train coming in, it goes (`carry`).
-   */
-  private updateLifts(): void {
-    if (this.lifts === null) {
-      this.lifts = [];
-      for (const id of this.layout.pieceIds()) if (this.liftDef(id)) this.lifts.push(id);
-      for (const id of this.liftWaits.keys()) if (!this.lifts.includes(id)) this.liftWaits.delete(id);
-    }
-    for (const id of this.liftRefused) if (!this.byId.has(id)) this.liftRefused.delete(id);
-    for (const id of this.lifts) {
-      const def = this.liftDef(id);
-      if (!def || this.layout.isLifted(id) || this.rides.has(id)) {
-        this.liftWaits.delete(id);
-        continue;
-      }
-      const at = this.layout.switchState(id) % def.paths.length;
-      let partly = false;
-      let ridersReady = true;
-      let riders = 0;
-      let halted = false;
-      for (const t of this.byId.values()) {
-        if (t.derailed) continue;
-        let on = 0;
-        for (const b of t.bogies) if (b.pieceId === id) on++;
-        if (on === 0) continue;
-        if (on < t.bogies.length) partly = true;
-        riders++;
-        if (t.speed !== 0 || t.turnback >= 0) ridersReady = false;
-        const lead = t.bogies[0];
-        if (driveOf(t) !== 0 && !lead.reversed && lead.pathIndex === at && this.liftCap(t, false) === 0) halted = true;
-      }
-      const ready = !partly && (riders > 0 ? ridersReady && halted : this.liftCalls.has(id));
-      if (!ready) {
-        this.liftWaits.delete(id);
-        continue;
-      }
-      const n = (this.liftWaits.get(id) ?? 0) + 1;
-      this.liftWaits.set(id, n);
-      if (n < LIFT_DWELL || this.approaching(id)) continue;
-      this.liftWaits.delete(id);
-      this.carry(id, (at + 1) % def.paths.length, def.lift!.seconds);
-    }
-    this.liftCalls.clear();
+  approaching(pieceId: number): boolean {
+    return this.lifts.approaching(pieceId);
   }
 
   tick(): void {
     this.ticks++;
-    if (this.rides.size > 0) this.updateRides();
-    if (this.raised.size > 0) this.updateBridges();
-    if (this.lifts === null || this.lifts.length > 0) {
-      this.updateLifts();
-      // (Who's on a lift now, for `comingOffLift`; those long off it forgotten.)
-      for (const t of this.byId.values()) if (!t.derailed && this.onLift(t)) this.offLift.set(t.id, this.ticks);
-      for (const [id, at] of this.offLift) if (this.ticks - at >= LIFT_GRACE || !this.byId.has(id)) this.offLift.delete(id);
-    }
-    if (this.decksTurning.size > 0) {
-      for (const [id, done] of this.decksTurning)
-        if (done <= this.ticks) {
-          this.layout.setDeckTurning(id, false);
-          this.decksTurning.delete(id);
-        }
-    }
+    if (this.decks.rides.size > 0) this.decks.updateRides();
+    if (this.bridges.raised.size > 0) this.bridges.update();
+    // (Each lift's dwell and ride, and who's on a lift now, for `Lifts.comingOff`.)
+    this.lifts.tick();
+    this.decks.updateTurning();
     this.updateSignals();
     if (this.signals !== null && this.signals.length > 0) this.showSignals();
     for (const train of this.byId.values()) {
       if (train.derailed) continue;
       // Riding a turning deck: held where it stands till the deck's there.
-      if (this.rides.size > 0 && this.riding(train)) continue;
+      if (this.decks.rides.size > 0 && this.decks.riding(train)) continue;
       // Waiting at the end of the line beside a crane with work for it (a depot at the line's end): it turns round only
       // once the crane's done (it's asked each tick, as when moving, so it can see the train has stopped). Its wait
       // counts down meanwhile (load in place: it stood there loading; the wait was held till the crane was done).
@@ -2170,7 +1709,8 @@ export class Sim {
    * A signal piece has a signal on each of its paths (`PieceDef.signal`): a plain signal one, a gantry over two roads
    * two, each guarding its own road from the path's `from` end to its `to` end, with a block of its own beyond.
    */
-  private updateSignals(force = false): void {
+  /** (Not private: the sim's parts call it.) */
+  updateSignals(force = false): void {
     this.findSignals();
     const list = this.signals!;
     if (list.length === 0) return;
@@ -2424,7 +1964,8 @@ export class Sim {
    * How fast a train may go so as to stop at the next signal ahead showing red (its stop point, just short of the post),
    * braking as it does at the end of the line: Infinity when there's none within sight.
    */
-  private signalCap(train: Train): number {
+  /** (Not private: the lifts call it.) */
+  signalCap(train: Train): number {
     const red = this.redAhead(train);
     if (red === null || red.dist >= 0.5) this.redSince.delete(train.id);
     if (red === null) return Infinity;
@@ -2631,7 +2172,7 @@ export class Sim {
     let target = net === 0 ? 0 : Math.sign(net) * (this.topSpeed ? this.topSpeed(train) : ENGINE_SPEED);
     // (A rack engine's train climbs a rack slowly, its cog clacking round.)
     if (target !== 0 && this.mayRack !== null && this.onRack(train)) target *= RACK_SLOW;
-    const cap = net !== 0 ? Math.min(this.speedCap ? this.speedCap(train) : Infinity, this.signalCap(train), this.lifts && this.lifts.length > 0 ? this.liftCap(train, true) : Infinity, this.bridgeCap(train)) : Infinity;
+    const cap = net !== 0 ? Math.min(this.speedCap ? this.speedCap(train) : Infinity, this.signalCap(train), this.lifts.any() ? this.lifts.cap(train, true) : Infinity, this.bridges.cap(train)) : Infinity;
     if (target > cap) target = cap;
     let v = train.speed;
     const step = ACCELERATION * (this.quickness ? this.quickness(train) : 1) * SIM_DT;
@@ -2716,8 +2257,7 @@ export class Sim {
       return null;
     }
     // (This run's state, kept by id, ends with the turn, as it did when a turn gave a new id.)
-    this.liftRefused.delete(train.id);
-    this.offLift.delete(train.id);
+    this.lifts.forget(train.id);
     this.redSince.delete(train.id);
     this.rackStops.delete(train.id);
     this.covers.delete(train.id);
@@ -2763,7 +2303,8 @@ export class Sim {
     this.events.push({ kind: "derailed", trainId: train.id });
   }
 
-  private refreshWorld(train: Train): void {
+  /** (Not private: the sim's parts call it.) */
+  refreshWorld(train: Train): void {
     for (let i = 0; i < train.bogies.length; i++) cursorWorld(this.layout, train.bogies[i], train.world[i]);
     this.keepFaces(train);
   }
@@ -2846,7 +2387,7 @@ export class Sim {
   }
 
   private resolveContacts(): void {
-    const riding = this.rides.size > 0;
+    const riding = this.decks.rides.size > 0;
     const kept = SIM_MEMO.on;
     for (const a of this.byId.values()) {
       if (a.derailed || a.speed <= 0) continue;
@@ -2858,7 +2399,7 @@ export class Sim {
       } else this.endFace(a, true, face);
       for (const b of this.byId.values()) {
         // (A train riding a turning deck is swept round past the roads' ends: nothing couples to it till it's there.)
-        if (b === a || b.derailed || !this.byId.has(a.id) || (riding && this.riding(b))) continue;
+        if (b === a || b.derailed || !this.byId.has(a.id) || (riding && this.decks.riding(b))) continue;
         const reach = Math.max(4, a.speed * SIM_DT + 2);
         // (Further from b's box than its ends are reached (reach and a follower's gap) or its side is hit: neither, as
         // below. A millimetre over, so rounding never decides it.)
@@ -2884,13 +2425,13 @@ export class Sim {
           if (front && hasEngine(a) && hasEngine(b)) {
             // One of them coming off a lift (on it, or just off it): both stop, and the one coming off keeps its right of
             // way while it waits. Neither turns back (§16 Q3): they stand till one is moved.
-            const aOff = this.comingOffLift(a);
-            if (aOff !== this.comingOffLift(b)) {
+            const aOff = this.lifts.comingOff(a);
+            if (aOff !== this.lifts.comingOff(b)) {
               const yields = aOff ? b : a;
               const keeps = aOff ? a : b;
               keeps.speed = 0;
               // (Waiting for the other to go, it keeps its right of way however long that takes.)
-              if (this.offLift.has(keeps.id)) this.offLift.set(keeps.id, this.ticks);
+              this.lifts.keepRightOfWay(keeps.id);
               this.meet(yields, keeps);
               continue;
             }
@@ -3208,18 +2749,10 @@ export class Sim {
   }
 }
 
-/** Why a deck (or a lift) won't go now: see `Sim.deckRefusal`. */
-export type DeckRefusal = "partly" | "moving" | "turning" | "approaching";
+export type { DeckRefusal } from "./decks";
 
-/** A lift waits this long (ticks) with a train halted on it, or called, before it goes: a moment's pause. */
-export const LIFT_DWELL = SIM_HZ;
-/** How far (mm) short of a lift's platform end, or of a closed lift's end, a train's front face halts. */
-const LIFT_FACE_GAP = 2;
-/** How far (mm) past its braking distance a train looks for a lift's end, and counts as coming in to one. */
-const LIFT_LOOK = 24;
-/** A lift bridge rises (or comes down) over this many seconds, and stays up this long. */
-export const BRIDGE_RISE_S = 2;
-export const BRIDGE_UP_S = 5;
+export { LIFT_DWELL } from "./lifts";
+export { BRIDGE_RISE_S, BRIDGE_UP_S } from "./bridges";
 
 
 

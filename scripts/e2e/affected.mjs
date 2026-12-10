@@ -242,6 +242,16 @@ export const RULES = [
   // Simulation and routing.
   ["src/sim/**", [TOUCH_TRAINS, TOUCH_ROUTES, "click:model-train,routes", "signals", "train-summary", "train-parts", "lift", "loop", "kits", "decks"]],
   ["src/sim/engine-names.ts", ["engine-names"]],
+  // The sim's parts split out of sim.ts (src/sim/** above covers them too): its clock, read by all of it (sim.ts's own
+  // suites); the decks, turntables' and transfer tables' turns and a lift's ride (the turntable taps, Lift and load).
+  ["src/sim/clock.ts", ["rack", "tech-tree-5"]],
+  ["src/sim/decks.ts", ["touch:turntable-taps", "tech-tree-5"]],
+  // (Lift bridges, raised for boats: tech tree 5's lift bridge.)
+  ["src/sim/bridges.ts", ["tech-tree-5"]],
+  // (Lifts: a train carried up or down, held at a closed end, and Lift and load.)
+  ["src/sim/lifts.ts", ["tech-tree-5"]],
+  // (The look ahead the sim, its bridges and lifts share.)
+  ["src/sim/look.ts", ["rack", "tech-tree-5"]],
   // (The engines' plates share their atlas with halts' boards.)
   [["src/render/name-plates.ts", "src/render/train-view.ts"], ["engine-names"]],
   // Town places, treats and the paint shop (spec 2026-11-04-civic-leisure-design.md).
