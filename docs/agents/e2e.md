@@ -279,3 +279,18 @@ balance). A failed shard uploads `e2e-logs-<N>`: `e2e-logs/<suite>.log` (both at
 In the shard's own log each suite is a folded group; a failed one says `::error::<unit> failed twice`.
 
 Locally: `node scripts/e2e/ci.mjs plan --pretty [--all | --suites "…"]` prints the shards without running anything.
+
+## The debug handle (`window.woodrail`)
+
+The suites drive the game through `window.woodrail`: the `Game` itself with what `boot()` adds (the HUD, the
+interaction, `progress()`, `mode()`, `learn`, …), made by one function, `installDebugHandle` in
+`src/debug/debug-handle.ts`, whose `DebugHandle` type lists it. A script can name the type through JSDoc:
+`/** @type {import("./lib/woodrail").DebugHandle} */` (`scripts/e2e/lib/woodrail.d.ts`).
+
+`npm run check:handle` (also in `npm run e2e:affected -- --check` and CI's lint job) checks every `woodrail.…` path the
+scripts in scripts/e2e and tools/e2e use against that type, in a couple of seconds: a rename in `Game`, `Interaction` or
+`Hud` that breaks a suite fails there, naming the script and line, not in a 40-minute run. A private member a suite
+reads counts; a union's (`interaction.mode`) kinds' members all count. Paths the game has never had (a suite's
+`hud.closeCards?.()`, a no-op) are listed in the check's `NEVER_THERE` with why; one put right comes off the list.
+Not seen: a handle kept in a variable (`const w = window.woodrail; w.hud`). A suite's own scratch on the handle goes
+under a name starting `__` (`__toasts`, `__asked`).
