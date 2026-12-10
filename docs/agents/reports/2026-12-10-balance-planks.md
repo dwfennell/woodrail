@@ -34,18 +34,34 @@ the play-through's player making a poor but legal choice, a map shape the game h
   no town growing for a quarter of an hour while the engine card says "Keeping planks for the school". Seeds 12 and
   36: gap **45.6 → 35.4 min**, with research by 180 the same as main. Before/after sweeps are below.
 
-## The 34 misses on 0-200 (main)
+## The 34 misses on 0-200, and the branch's
 
-From the step 5 and step 6 reports (main and branch the same, the dispatcher off and on the same):
+Main's misses are from the step 5 and step 6 reports (main and branch the same there, the dispatcher off and on the
+same). The branch's are from this branch's own 0-200 sweep, dispatcher off:
 
-| band | seeds |
-|---|---|
-| no planks into a town for 45 min | 33 |
-| City by minute 90 | 6 (53, 74, 75, 91, 106, 176) |
-| coins at 180 at least 100 | 1 (181) |
+| band | main (0-200) | branch (0-200, dispatcher off) |
+|---|---|---|
+| no planks into a town for 45 min | 33 seeds | **6**: 53, 74, 75, 91, 106, 176 |
+| City by minute 90 | 6: 53, 74, 75, 91, 106, 176 | 6: the same |
+| coins at 180 at least 100 | 1: 181 | 0 |
+| no research stall over 15 min | 0 | 1: **49** (new) |
+| seeds missing a band | **34** | **7** |
 
-(Some seeds miss two bands, so the 34 seeds have 40 misses between them. A full 0-200 sweep didn't fit the time box,
-so the seed list for the plank band isn't here.)
+(Main's 34 seeds have 40 misses between them, since some miss two bands. I didn't run main's 0-200 here; its plank
+seeds aren't listed in those reports.)
+
+**The six left (53, 74, 75, 91, 106, 176)** are another case, the same on main and the branch: City at 93, gap
+47.7 min (seeds 53 and 74, run on main here, have identical BANDS). On these seeds the bridge goal never completes.
+It's the current goal from about minute 35, and the log says "COULDN'T lay a bridge on the siding" at 93 or 147 min.
+Thimble Cross sits at 8/14 as on seeds 12 and 36, but the new rule never fires there; I haven't traced why. That's the
+next thing to look at: why the bridge on the siding fails on these seeds (`bridgeRoom` passed when the siding went in),
+and whether the school's rule sees a held plank there.
+
+**Seed 49 (new miss):** the longest stall goes 14.0 → 24.0 min, on Goods engine from minute 99.8 to 124.5. That
+research was waiting on **flour**, with the school on Research first all that time, so the stall isn't a plank famine
+and isn't exempt. The new rule fired once, at 62 min (7 min of sharing). After that the play diverges, and the stall
+comes from that divergence, not from the school sharing at the time. On main, seed 49's longest stall is 14.0 min,
+just under the band.
 
 ## Seed 12, step by step (main, dispatcher off)
 
