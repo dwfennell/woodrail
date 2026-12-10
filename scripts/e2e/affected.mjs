@@ -265,6 +265,8 @@ export const RULES = [
   ["src/play/bugmaps/**", []],
   // Our own reference maps' builder (src/play/own-maps) and the jams bar's runner: headless, no page.
   ["src/play/own-maps/**", []],
+  // The placement checks as they were, kept as overlap-index.test.ts's oracle: a unit test's, no page.
+  ["src/play/overlap-scan.ts", []],
   ["scripts/jams.mjs", []],
 
   // Rendering.
