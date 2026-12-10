@@ -27,66 +27,37 @@
 //     town; the News says so, and the achievement lists both cities.
 //
 // Usage: npm run e2e:grand [-- <out dir>]   (default out: e2e-out/grand)
-import { existsSync, mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
-import { pinClocksIn } from "../../scripts/e2e/pin-clocks.mjs";
+import { boot } from "../../scripts/e2e/lib/boot.mjs";
+import { mouseMoves, steps } from "../../scripts/e2e/lib/fast.mjs";
+import { still } from "../../scripts/e2e/lib/still.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const OUT = process.argv[2] ?? "e2e-out/grand";
-mkdirSync(OUT, { recursive: true });
-const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5402, strictPort: false }, logLevel: "error" });
-await server.listen();
-const PAGE = server.resolvedUrls.local[0];
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-// (Clocks held still: this counts idle frames, and a clock in view draws one at each minute.)
-pinClocksIn(b);
-const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
-const p = await ctx.newPage();
-const errors = [];
-p.on("pageerror", (e) => errors.push(e.message));
-p.on("console", (m) => {
-  if (m.type() === "error") errors.push(`console: ${m.text()}`);
-});
-await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-let failures = 0;
-let checks = 0;
-const check = (what, ok, detail = "") => {
-  checks++;
-  if (!ok) failures++;
-  console.log(ok ? "PASS" : "FAIL", what, detail);
+// On lib/boot.mjs's defaults: the test clock (the trains here are run by ticks of the game's own sim, paused, so its
+// clock is only the animations' and a month's tickets), Battery saver, DPR 1 (the checks read layout in CSS pixels and
+// the game's state, not pixels), the clocks held still (this counts idle frames, and a clock in view draws one at each
+// minute).
+const e2e = boot("grand", { out: process.argv[2] });
+const { check, suite } = e2e;
+let p;
+const shot = (n) => e2e.shot(p, n);
+const settle = () => e2e.settle(p);
+/** Tap the middle of the first visible element matching `selector`: scrolled into view, once it stands still. */
+const tap = (selector) => e2e.tap(p, selector);
+/** A city card open and drawn (its tabs laid out). */
+const cardUp = async () => {
+  await e2e.until(p, () => document.querySelector(".town-card .town-tab")?.getBoundingClientRect().width > 0, null, 20000);
+  await e2e.frames(p);
 };
-const shot = (n) => p.screenshot({ path: `${OUT}/${n}.jpg`, type: "jpeg", quality: 82, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
-const settle = () => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
-
-/** Tap the middle of the first visible element matching `selector` (scrolled into view first). */
-const tap = async (selector) => {
-  // (Found again after its scroll: a card redraws a row when what it shows changes (coins, a month on), and the button
-  // found before may have gone. A few tries, then false: the caller's own wait says what didn't happen.)
-  for (let attempt = 0; attempt < 4; attempt++) {
-    const at = await p.evaluate((selector) => {
-      const el = [...document.querySelectorAll(selector)].find((e) => e.getBoundingClientRect().width > 0);
-      if (!el) return null;
-      el.scrollIntoView({ block: "center" });
-      return true;
-    }, selector);
-    if (!at) return false;
-    await p.waitForTimeout(250);
-    const again = await p.evaluate((selector) => {
-      const el = [...document.querySelectorAll(selector)].find((e) => e.getBoundingClientRect().width > 0);
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    }, selector);
-    if (!again) continue;
-    await p.touchscreen.tap(again.x, again.y);
-    await p.waitForTimeout(600);
-    return true;
-  }
-  return false;
-};
+/** Town `i` at `level` or more (growth is the economy's, on its next tick). */
+const levelAtLeast = (i, level) =>
+  p.evaluate(
+    async ({ i, level }) => {
+      const { statusOf } = await import("/src/game/town-life.ts");
+      const w = window.woodrail;
+      const end = performance.now() + 30000;
+      while (statusOf(w.world, w.world.landscape.towns[i].id).level < level && performance.now() < end) await new Promise((r) => requestAnimationFrame(r));
+    },
+    { i, level },
+  );
 
 const openGame = async () => {
   await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
@@ -100,7 +71,8 @@ const openGame = async () => {
 /** Close whatever a growth put up (its reward cards). */
 const closeSheets = () => p.evaluate(() => document.querySelectorAll(".growth-sheet:not([hidden]) .close").forEach((x) => x.click()));
 
-await p.goto(PAGE);
+suite.add("all", async () => {
+p = await e2e.page();
 await openGame();
 
 // ---- 1. Larkfield a City ★; the Journal's Achievements tab --------------------------------------------------------
@@ -123,7 +95,7 @@ for (let level = 1; level <= 4; level++) {
     { level, id: town.id },
   );
   await p.waitForFunction((l) => window.woodrail.progress().bestLevel >= l, level, { timeout: 30000 }).catch(() => console.log(`(level ${level} not seen)`));
-  await p.waitForTimeout(1000);
+  await e2e.frames(p);
   await closeSheets();
 }
 await p.evaluate(() => {
@@ -132,7 +104,7 @@ await p.evaluate(() => {
   pr.coins = 1000;
   w.hud.setCoins(pr.coins);
 });
-await p.waitForTimeout(1500);
+await e2e.frames(p);
 await p.keyboard.press("Escape");
 const levels = () =>
   p.evaluate(async () => {
@@ -173,7 +145,7 @@ await shot("1-achievements");
 // The city's row: the Journal closes (a phone), the card opens on Projects, the Exhibition's ticket, its Start ringed.
 await tap(`.ach-item.open .ach-city[data-town="${town.id}"]`);
 await p.waitForFunction(() => !!document.querySelector(".depot-card:not([hidden]) .grand-ticket"), null, { timeout: 20000 }).catch(() => {});
-await p.waitForTimeout(600);
+await still(p, ".grand-ticket .grand-start");
 const landed = await p.evaluate(() => ({
   depot: window.woodrail.interaction.openDepotId,
   tab: document.querySelector(".town-card")?.dataset.tab,
@@ -186,7 +158,7 @@ const tileState = () => p.evaluate(() => [...(document.querySelector('.grand-til
 check("2. Larkfield's card offers the Great Exhibition", (await tileState()) === "build", String(await tileState()));
 await shot("2-card");
 const coins0 = await p.evaluate(() => window.woodrail.progress().coins);
-const cdp = await ctx.newCDPSession(p);
+const cdp = await p.context().newCDPSession(p);
 const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
 const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 /** A point of the world (y: up from the ground) on screen. */
@@ -365,7 +337,7 @@ const builtAt = await p.evaluate(async () => {
   return q ? { x: q.x, z: q.z, draft: !!q.draft, saved: serializeWorld(w.world).props.some((s) => s.id === q.id), bar: !document.querySelector(".site-bar")?.hidden, tray: getComputedStyle(document.querySelector(".tray")).visibility } : null;
 });
 // Trees: none left standing inside the plot's fence (they step aside from it as from track, or go).
-await p.waitForTimeout(1500);
+await e2e.frames(p);
 const treesIn = await p.evaluate(async () => {
   const w = window.woodrail;
   const { inFootprint } = await import("/src/props/placement.ts");
@@ -380,7 +352,6 @@ const treesIn = await p.evaluate(async () => {
 check("2. no tree stands inside the plot", treesIn && treesIn.inside === 0, JSON.stringify(treesIn));
 check("2. …where the finger left it, no longer a draft (saved), the bar gone and the tray back", builtAt && Math.hypot(builtAt.x - s4.at.x, builtAt.z - s4.at.z) < 1 && !builtAt.draft && builtAt.saved && !builtAt.bar && builtAt.tray === "visible", JSON.stringify(builtAt));
 let site = { x: started.prop?.x ?? 0, z: started.prop?.z ?? 0 };
-await p.waitForTimeout(600);
 await shot("2-after-build");
 const card2 = await p.evaluate(() => ({ open: window.woodrail.hud.depotCardOpen, depot: window.woodrail.interaction.openDepotId, next: document.querySelector(".town-pane-projects .town-next")?.textContent ?? null, now: document.querySelector('.grand-ticket[data-grand="exhibition"] .grand-stages li.now')?.textContent ?? null }));
 check("2. the card says stage 1 of 4, the foundations under way", /stage 1 of 4/.test(card2.next ?? "") && /foundations/.test(card2.now ?? ""), JSON.stringify(card2));
@@ -391,7 +362,6 @@ const lookAtSite = async (dist = 1100) => {
   await p.evaluate(([v, dist]) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), dist, { duration: 0.2, phi: 0.95, theta: 0.7 }), [site, dist]);
   await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
   await settle();
-  await p.waitForTimeout(1200);
 };
 await lookAtSite();
 await shot("3-stage-0");
@@ -529,7 +499,7 @@ for (const [i, stage] of stages.entries()) {
   const results = [];
   for (const [kind, n] of Object.entries(stage.goods)) results.push({ kind, ...(await bring(kind, n)) });
   await p.waitForFunction((s) => ([...window.woodrail.world.economy.grandPlans.values()].find((g) => g.id === "exhibition")?.stage ?? 0) > s, i, { timeout: 30000 }).catch(() => console.log(`(stage ${i + 1} not done within 30 s)`));
-  await p.waitForTimeout(800);
+  await e2e.frames(p);
   await closeSheets();
   const now = await p.evaluate(() => {
     const w = window.woodrail;
@@ -548,7 +518,8 @@ for (const [i, stage] of stages.entries()) {
 }
 
 // ---- 4. The payoff: earned, and every town grows a step ---------------------------------------------------------------
-await p.waitForTimeout(2000);
+await e2e.until(p, () => window.woodrail.stickers().ids().includes("grand-exhibition"), null, 30000);
+await e2e.frames(p);
 await closeSheets();
 const levels1 = await levels();
 const grew = levels1.filter((t) => t.id !== town.id).map((t) => t.level - levelsBefore.find((x) => x.id === t.id).level);
@@ -578,7 +549,6 @@ const idle = await p.evaluate(async () => {
   return w.framesDrawn - n0;
 });
 check("5. 0 frames drawn idle with the finished hall in view", idle === 0, `${idle} frames`);
-await p.waitForTimeout(3000); // (saved)
 await p.reload();
 await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
 await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
@@ -611,7 +581,8 @@ const cityStar = async (i) => {
     w.invalidate();
     return { id: t.id, name: t.name, station: w.world.stations.get(t.id), depot: w.world.economy.depotAtPiece(w.world.stations.get(t.id)).id };
   }, i);
-  await p.waitForTimeout(2500);
+  await levelAtLeast(i, 4);
+  await e2e.frames(p);
   await closeSheets();
   return t;
 };
@@ -641,7 +612,7 @@ const buildByTrain = async (t, id, label, coins = 1500) => {
   const mine = (id, townId) => [...window.woodrail.world.economy.grandPlans.values()].find((g) => g.id === id && g.townId === townId);
   await p.evaluate((src) => (window.__mine = new Function(`return ${src}`)()), mine.toString());
   await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), t.depot);
-  await p.waitForTimeout(900);
+  await cardUp();
   const state = await p.evaluate((id) => [...(document.querySelector(`.grand-tile[data-grand="${id}"]`)?.classList ?? [])].find((c) => !["place-tile", "grand-tile", "grand-ticket", "grand-row"].includes(c)) ?? null, id);
   check(`${label}: ${t.name}'s card offers it`, state === "build", String(state));
   // (A growth's reward sheet may come up late, over the card: shut first, the card opened again; tapped again if the
@@ -649,7 +620,7 @@ const buildByTrain = async (t, id, label, coins = 1500) => {
   for (let attempt = 0; attempt < 2; attempt++) {
     await closeSheets();
     await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), t.depot);
-    await p.waitForTimeout(700);
+    await cardUp();
     await startOnCard(id);
     // (Its models are fetched before its site is found: slow on a busy machine. Then it's placed where the game
     // suggests, and Build here pays: spec 2026-11-22-grand-placement.md, step 2.)
@@ -681,14 +652,14 @@ const buildByTrain = async (t, id, label, coins = 1500) => {
     const got = [];
     for (const [kind, n] of Object.entries(goods)) got.push({ kind, ...(await bring(kind, n, t.station)) });
     await p.waitForFunction(([id, townId, s]) => (window.__mine(id, townId)?.stage ?? 0) > s, [id, t.id, i], { timeout: 30000 }).catch(() => console.log(`(${id} stage ${i + 1} not done within 30 s)`));
-    await p.waitForTimeout(600);
+    await e2e.frames(p);
     await closeSheets();
     const asset = await p.evaluate(([id, townId]) => window.woodrail.world.props.get(window.__mine(id, townId).prop)?.asset, [id, t.id]);
     check(`${label}: stage ${i + 1} of ${stagesOf.length} done by train, the site shows it`, asset === `grand-${id}-${i + 1}`, `${asset} ${JSON.stringify(got)}`);
     await lookAtSite(1300);
     await shot(`${id}-${t.id}-stage-${i + 1}`);
   }
-  await p.waitForTimeout(1500);
+  await e2e.frames(p);
   await closeSheets();
   return { paid: coins0 - plan0.coins, stages: stagesOf };
 };
@@ -733,7 +704,7 @@ const shedTile = async () => {
         { selector, text },
       );
       if (at) await p.touchscreen.tap(at.x, at.y);
-      await p.waitForTimeout(600);
+      await e2e.frames(p);
     }
     const at = await p.evaluate(() => {
       const el = document.querySelector(".tray-item[data-key='piece:kit-royal-shed']");
@@ -780,16 +751,13 @@ if (shedSpot) {
     }, shedSpot);
     await p.mouse.move(from.x, from.y);
     await p.mouse.down();
-    for (let k = 1; k <= 24; k++) {
-      await p.mouse.move(from.x + ((to.x - from.x) * k) / 24, from.y + ((to.y - from.y) * k) / 24);
-      await p.waitForTimeout(40);
-    }
-    await p.waitForTimeout(500);
+    await mouseMoves(p, steps([from.x, from.y], [to.x, to.y], 24));
+    await e2e.frames(p);
     await p.mouse.up();
   }
 }
 await p.waitForFunction(() => window.woodrail.world.sim.trains && [...window.woodrail.sim.trains()].some((t) => t.cars.some((c) => c.kind === "engine" && window.woodrail.sim.lookOf(c.id) === "royal")), null, { timeout: 20000 }).catch(() => {});
-await p.waitForTimeout(1200);
+await e2e.frames(p);
 const out1 = await p.evaluate(async () => {
   const { royalEngine, shedPiece } = await import("/src/game/royal.ts");
   const w = window.woodrail;
@@ -909,14 +877,14 @@ await p.evaluate((engine) => {
 const idleOut = { playing: await idleFrames(false), paused: await idleFrames(true) };
 console.log(`6b. (before) idle frames with the Royal Train standing on its line: ${JSON.stringify(idleOut)}`);
 await p.evaluate((engine) => window.woodrail.interaction.openEngineCard(engine), joined.engine);
-await p.waitForTimeout(1000);
+await e2e.until(p, () => !!document.querySelector(".engine-card .to-shed"), null, 20000);
 const toShedBtn = await p.evaluate(() => {
   const b = document.querySelector(".engine-card .to-shed");
   return b ? { text: b.textContent, hidden: b.hidden, h: b.offsetHeight, refused: b.classList.contains("refused") } : null;
 });
 check("6b. its card's 👑 To the shed (44 px)", toShedBtn && !toShedBtn.hidden && toShedBtn.text === "👑 To the shed" && toShedBtn.h >= 44 && !toShedBtn.refused, JSON.stringify(toShedBtn));
 await tap(".engine-card .to-shed");
-await p.waitForTimeout(1000);
+await e2e.until(p, () => window.woodrail.world.economy.royalShed?.name === "Sovereign" && !document.querySelector(".engine-card .to-shed:not([hidden])"), null, 20000);
 const stored = await p.evaluate(async () => {
   const { royalEngine, inShed } = await import("/src/game/royal.ts");
   const w = window.woodrail;
@@ -927,7 +895,6 @@ check("6b. tapped: the Royal Train in its shed, off the track and its line, its 
 const idleShed = { paused: await idleFrames(true), playing: await idleFrames(false) };
 check("6b. 0 frames drawn idle (paused) with the Royal Train stored", idleShed.paused.frames === 0, JSON.stringify({ stored: idleShed, before: idleOut }));
 // A reload: still in the shed.
-await p.waitForTimeout(3000); // (saved)
 await p.reload();
 await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
 await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click());
@@ -966,7 +933,7 @@ for (let attempt = 0; attempt < 3 && !(await p.evaluate(() => !document.querySel
     return { x: r.left + ((c.x + 1) / 2) * r.width, y: r.top + ((1 - c.y) / 2) * r.height };
   }, shedAt);
   await p.touchscreen.tap(sc.x, sc.y + attempt * 6);
-  await p.waitForTimeout(900);
+  await e2e.until(p, () => !document.querySelector(".piece-card")?.hidden, null, 3000);
 }
 const bringBtn = await p.evaluate(() => {
   const b = document.querySelector(".piece-card .bring-out");
@@ -974,7 +941,7 @@ const bringBtn = await p.evaluate(() => {
 });
 check("6b. a tap on the shed: its card's 👑 Bring out the Royal Train (44 px)", bringBtn && !bringBtn.hidden && bringBtn.text === "👑 Bring out the Royal Train" && bringBtn.h >= 44, JSON.stringify(bringBtn));
 await tap(".piece-card .bring-out");
-await p.waitForTimeout(1200);
+await e2e.until(p, () => [...window.woodrail.sim.trains()].some((t) => t.cars.some((c) => c.kind === "engine" && window.woodrail.sim.lookOf(c.id) === "royal")), null, 20000);
 const back2 = await p.evaluate(async (line) => {
   const { royalEngine, shedPiece } = await import("/src/game/royal.ts");
   const w = window.woodrail;
@@ -1042,12 +1009,11 @@ const turning = await p.evaluate(async () => {
 });
 check("8. Ferris wheel: it turns in view (frames drawn), and draws nothing paused", turning.running > 0 && turning.paused === 0 && turning.turned > 0, JSON.stringify(turning));
 const coinsW0 = await p.evaluate(() => window.woodrail.progress().coins);
-await p.waitForTimeout(2500);
 await p.evaluate(async () => {
   const { MONTH_S } = await import("/src/game/calendar.ts");
   window.woodrail.simSeconds += MONTH_S;
 });
-await p.waitForTimeout(3000);
+await e2e.until(p, (c) => window.woodrail.progress().coins >= c + 60, coinsW0, 30000);
 const coinsW1 = await p.evaluate(() => window.woodrail.progress().coins);
 check("8. Ferris wheel: a month on, its tickets pay 60 coins", coinsW1 - coinsW0 >= 60, `${coinsW0} → ${coinsW1}`);
 await openJournal();
@@ -1073,14 +1039,14 @@ await p.evaluate(() => {
   h.toast = (m, ...a) => (m && window.__said.push(m), f(m, ...a));
 });
 await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), town.depot);
-await p.waitForTimeout(900);
+await cardUp();
 check("9. Grand Central: Larkfield's card offers it", (await p.evaluate(() => !!document.querySelector('.grand-tile.build[data-grand="central"]'))) === true);
 // (As the other projects: a sheet come up late over the card (the wheel's month on) is shut, and the tap made again.)
 for (let attempt = 0; attempt < 2; attempt++) {
   if (attempt > 0) {
     await closeSheets();
     await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), town.depot);
-    await p.waitForTimeout(900);
+    await cardUp();
   }
   await startOnCard("central");
   if (await p.waitForFunction(() => [...window.woodrail.world.economy.grandPlans.values()].some((g) => g.id === "central"), null, { timeout: 30000 }).then(() => true, () => false)) break;
@@ -1103,7 +1069,7 @@ await p.evaluate(() => window.woodrail.hud.hideCards?.());
     return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
   });
   if (toastAt) await p.touchscreen.tap(toastAt.x, toastAt.y);
-  await p.waitForTimeout(1200);
+  await e2e.until(p, () => document.querySelector(".tray-item[data-key='piece:kit-grand-central-1']")?.getBoundingClientRect().width > 0, null, 10000);
   const shown = await p.evaluate(() => {
     const el = document.querySelector(".tray-item[data-key='piece:kit-grand-central-1']");
     const r = el?.getBoundingClientRect();
@@ -1113,7 +1079,7 @@ await p.evaluate(() => window.woodrail.hud.hideCards?.());
   await shot("central-toast-tray");
 }
 await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), town.depot);
-await p.waitForTimeout(900);
+await cardUp();
 {
   const next = await centralNote();
   check("9. …its card says what's next: place it by Larkfield's line, from the tray's Industries tab, Stations", next.startsWith("Place Grand Central by") && next.includes("Industries tab, Stations"), next);
@@ -1132,7 +1098,7 @@ const clickText = async (selector, text) => {
     { selector, text },
   );
   if (at) await p.touchscreen.tap(at.x, at.y);
-  await p.waitForTimeout(600);
+  await e2e.frames(p);
   return !!at;
 };
 await clickText(".tabs button", "Industries");
@@ -1186,13 +1152,10 @@ if (spot && from) {
   }, spot);
   await p.mouse.move(from.x, from.y);
   await p.mouse.down();
-  for (let k = 1; k <= 24; k++) {
-    await p.mouse.move(from.x + ((to.x - from.x) * k) / 24, from.y + ((to.y - from.y) * k) / 24);
-    await p.waitForTimeout(40);
-  }
-  await p.waitForTimeout(500);
+  await mouseMoves(p, steps([from.x, from.y], [to.x, to.y], 24));
+  await e2e.frames(p);
   await p.mouse.up();
-  await p.waitForTimeout(1200);
+  await e2e.until(p, () => window.woodrail.layout.pieceIds().some((id) => window.woodrail.layout.getPiece(id).type === "kit-grand-central-1"), null, 15000);
 }
 const placed = await p.evaluate(() => {
   const w = window.woodrail;
@@ -1204,7 +1167,7 @@ check("9. Grand Central: dragged from the tray, it stands by Larkfield, one of i
 if (placed) {
   // Placed: the card says to put it on a line, and the tray's ring is gone.
   await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), town.depot);
-  await p.waitForTimeout(900);
+  await cardUp();
   const next = await centralNote();
   const ringed = await p.evaluate(() => !!document.querySelector(".tray-item[data-key='piece:kit-grand-central-1'].attention"));
   check("9. …placed: its card says to put it on a line, the tray's ring gone", next.startsWith("Put Grand Central on a line") && !ringed, JSON.stringify({ next, ringed }));
@@ -1212,7 +1175,7 @@ if (placed) {
   // On a line, by taps: ☰ Lines, + New line, Grand Central tapped, Larkfield's station tapped, Done. (Lines come with
   // Routes: learned here, research isn't what's tested.)
   await p.evaluate(() => window.woodrail.learn("routes"));
-  await p.waitForTimeout(600);
+  await e2e.frames(p);
   const menuItem = async (text) => {
     const at = await p.evaluate((text) => {
       const b = [...document.querySelectorAll(".menu button")].find((x) => x.getBoundingClientRect().width > 0 && x.textContent.trim().startsWith(text));
@@ -1224,7 +1187,7 @@ if (placed) {
     return !!at;
   };
   await tap('button[aria-label="Menu"]');
-  await p.waitForTimeout(500);
+  await still(p, ".menu button");
   const linesOpened = (await menuItem("Lines")) && (await p.waitForFunction(() => !!document.querySelector(".lines-view:not([hidden])"), null, { timeout: 15000 }).then(() => true, () => false));
   if (linesOpened) await tap(".lines-new");
   const sheet = await p.waitForFunction(() => !!document.querySelector(".line-sheet:not([hidden])"), null, { timeout: 15000 }).then(() => true, () => false);
@@ -1238,7 +1201,7 @@ if (placed) {
     await settle();
     const [x, y] = await screenOf({ x: v.x, y: 0, z: v.z });
     await p.touchscreen.tap(x, y);
-    await p.waitForTimeout(700);
+    await e2e.frames(p);
   };
   const sheetStops = () => p.evaluate(() => {
     const w = window.woodrail;
@@ -1260,12 +1223,12 @@ if (placed) {
   const stops = await sheetStops();
   check("9. …Grand Central tapped, then Larkfield's station: both stops on the line", stops.includes(ids.central) && stops.includes(town.depot), JSON.stringify({ stops, ids, larkfield: town.depot }));
   if (sheet) await tap(".ls-done");
-  await p.waitForTimeout(800);
+  await e2e.frames(p);
   await closeSheets();
   await p.evaluate(() => window.woodrail.hud.hideCards?.());
   await p.keyboard.press("Escape");
   await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), town.depot);
-  await p.waitForTimeout(900);
+  await cardUp();
   const after = await centralNote();
   check("9. …on a line: its card's next step done (goods by train)", after.startsWith("Trains bring"), after);
   await p.evaluate(() => window.woodrail.hud.hideCards?.());
@@ -1291,7 +1254,7 @@ for (const [i, st] of centralStages.entries()) {
     }, { n: st.riders, townId: town.id });
   }
   await p.waitForFunction((s) => ([...window.woodrail.world.economy.grandPlans.values()].find((g) => g.id === "central")?.stage ?? 0) > s, i, { timeout: 30000 }).catch(() => console.log(`(central stage ${i + 1} not done within 30 s)`));
-  await p.waitForTimeout(1200);
+  await e2e.frames(p);
   await closeSheets();
   const now = await p.evaluate(() => {
     const w = window.woodrail;
@@ -1301,7 +1264,7 @@ for (const [i, st] of centralStages.entries()) {
   const want = ["kit-grand-central-2", "kit-grand-central-3", "kit-grand-central-3"][i];
   check(`9. Grand Central: stage ${i + 1} of 3 done, its kit on the map now ${want}`, now.stage === i + 1 && now.type === want, JSON.stringify(now));
   // (The last stage's toast gone first: its day's is a long one.)
-  if (i === centralStages.length - 1) await p.waitForTimeout(6500);
+  if (i === centralStages.length - 1) await e2e.until(p, () => !document.querySelector(".toast.show"), null, 20000);
   await lookAtSite(1200);
   await shot(`central-stage-${i + 1}`);
 }
@@ -1344,7 +1307,7 @@ check("9. Grand Central: earned", (await p.evaluate(async () => (await import("/
     await p.evaluate(() => window.woodrail.hud.hideCards?.());
     await p.keyboard.press("Escape");
     await tap('button[aria-label="Menu"]');
-    await p.waitForTimeout(500);
+    await still(p, ".menu button");
     const at = await p.evaluate(() => {
       const b = [...document.querySelectorAll(".menu button")].find((x) => x.getBoundingClientRect().width > 0 && x.textContent.trim().startsWith("Lines"));
       if (!b) return null;
@@ -1368,7 +1331,7 @@ check("9. Grand Central: earned", (await p.evaluate(async () => (await import("/
       await settle();
       const [x, y] = await screenOf({ x: v.x, y: 0, z: v.z });
       await p.touchscreen.tap(x, y);
-      await p.waitForTimeout(700);
+      await e2e.frames(p);
       const stops = await p.evaluate(() => {
         const w = window.woodrail;
         const l = w.economy.lines.get(w.lines?.sheetLine?.() ?? -1);
@@ -1378,7 +1341,7 @@ check("9. Grand Central: earned", (await p.evaluate(async () => (await import("/
     }
     await shot("station-kits-line");
     await tap(".ls-done");
-    await p.waitForTimeout(800);
+    await e2e.frames(p);
     await closeSheets();
     await p.evaluate(() => window.woodrail.hud.hideCards?.());
     await p.keyboard.press("Escape");
@@ -1390,7 +1353,7 @@ check("9. Grand Central: earned", (await p.evaluate(async () => (await import("/
 const before10 = await levels();
 const tile10 = await p.evaluate(async (d) => {
   window.woodrail.interaction.openDepotCard(d);
-  await new Promise((r) => setTimeout(r, 900));
+  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   const { grandCoins, grandOf } = await import("/src/game/grand.ts");
   return { plans: window.woodrail.world.economy.grandPlans.size, price: grandCoins(window.woodrail.world, grandOf("exhibition")) };
 }, t1.depot);
@@ -1399,7 +1362,8 @@ await closeSheets();
 const second = await buildByTrain(t1, "exhibition", "10. a second Great Exhibition", 4500);
 check("10. Build here took 4 000 coins", second?.paid === 4000, JSON.stringify(second?.paid));
 check("10. half again the goods: its foundations 30 stone and 30 planks (the first's 20 and 20)", second?.stages?.[0]?.stone === 30 && second?.stages?.[0]?.planks === 30, JSON.stringify(second?.stages?.[0]));
-await p.waitForTimeout(6500);
+await e2e.until(p, () => !document.querySelector(".toast.show"), null, 20000);
+await e2e.frames(p);
 const after10 = await levels();
 const grew10 = (id) => {
   const a = before10.find((x) => x.id === id);
@@ -1420,9 +1384,6 @@ const ach10 = await p.evaluate(async () => {
 check("10. its achievement lists both cities, both earned", ach10.length === 2 && ach10.every((x) => x.earned) && ach10[1].townId === t1.id, JSON.stringify(ach10));
 await lookAtSite(1300);
 await shot("exhibition-second");
-check("no errors on the page", errors.length === 0, errors.slice(0, 3).join(" | "));
+});
 
-console.log(`${checks - failures}/${checks} passed`);
-await b.close();
-await server.close();
-process.exit(failures > 0 ? 1 : 0);
+await e2e.finish();

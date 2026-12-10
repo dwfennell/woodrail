@@ -200,6 +200,41 @@ To see where a suite's time goes: `E2E_PROFILE=1 npm run e2e:<suite>` (`lib/prof
 by the line of the suite that made it (inclusive up its own call chain), and prints the top lines after each group and
 for the run (`E2E_PROFILE_TOP=n` lines). A helper's line (`settled`, `boot`, `drag`) shows everything through it.
 
+## Writing a suite on `scripts/e2e/lib/boot.mjs`
+
+New suites, and old ones as they're touched, start up through `boot.mjs` instead of their own 50–75 lines of vite,
+Chromium, `check`, `settle` and `tap`:
+
+```js
+import { boot } from "../../scripts/e2e/lib/boot.mjs";
+const e2e = boot("my-suite", { out: process.argv[2] });  // nothing started yet: `-- --list` starts nothing
+const { check, suite } = e2e;
+suite.add("first", async () => {
+  const p = await e2e.page();                  // a 390×844 phone, touch, DPR 1 (`{ desktop: true }`: 1200×800, mouse)
+  await e2e.openGame(p);                       // the title's first button, the coach skipped, settled
+  await e2e.tap(p, ".goals-tab", "Journal");   // scrolled to, stood still (lib/still.mjs), a finger at its middle
+  check("…", ok, detail);
+  await e2e.idleCheck(p, "0 frames drawn idle");
+  await e2e.reload(p);                         // saved on the way out (pagehide), as any reload, and Continue
+  await e2e.close(p);
+});
+await e2e.finish();                            // the groups, "no page errors", N/N passed, exit
+```
+
+- **On by default:** the test clock, Battery saver on desktop pages, phone pages at DPR 1, the clocks held still, the
+  help card seen. Turn one off (`boot(name, { clock: false })`, `dpr: 2`, …) only with a comment saying why: a check
+  that looks at pixels at DPR 2, something watched mid-way through game time. `clock: { speed: 4 }` runs game time
+  faster, for a suite that waits on it (say why, and check nothing it looks at mid-way is over first).
+- **Waits are on the game's state**, not the clock on the wall: `e2e.until(p, fn, arg, ms)` (false, not thrown, if it
+  never holds), `e2e.settle(p)` (the scene still), `e2e.frames(p, n)` (layout after a resize or a class set),
+  `e2e.calm(p)` (CSS animations at rest, before a picture), `still()` before a tap. A `waitForTimeout` is left only
+  where time is what's measured (an idle count's window, a held press), with a comment. No `polling: <ms>`: a page
+  timer starves on a loaded runner; the default polls each frame.
+- **No "(saved)" sleep before a reload:** the game saves on `pagehide`, synchronously, as a player's reload does.
+- **Groups:** each `suite.add` sets up its own page, so it runs alone (`E2E_ONLY`) and CI can shard and retry it alone.
+  Split a suite over 8 minutes. package.json calls the script directly; `groups: true` in affected.mjs's `SUITES`.
+- **Measure it:** `E2E_PROFILE=1 E2E_RESUME=0 npm run e2e:<suite>` before and after, and run it three times.
+
 ## CI: the suites on GitHub Actions (`.github/workflows/e2e.yml`)
 
 Every push to a `claude/**` branch (not one that touches only `docs/**`) runs the e2e suites in parallel on GitHub's
