@@ -208,3 +208,65 @@ exactly.
 2. Seeds 8, 13, 23: see which of feedFirst and doubleHeadFor moves them (`BALANCE_NOFEEDFIRST=1` /
    `BALANCE_NODOUBLE=1` on those three).
 3. Seeds 4, 20, 22, 27, 32: these come from the bridge fix.
+
+## Third follow-up: the mill stop, the plank-spare rule, and the bridge order (head 5104cfd)
+
+Same bar (0–40, dispatcher off and on, no new misses against main, no longest stall >5 min worse than main's). **Still
+not reached;** stopped at the 90-minute box as asked.
+
+**Changes since aba3b47 (`src/play/balance.test.ts`):**
+- **feedFirst, step 1:** while the research's good is starved and its input's cars come by loaded with something
+  else, the player also adds the maker's stop, then the school's, straight after each of the giver's stops (farm →
+  mill → school). It starts after 2 starved minutes (`FEED_FIRST_WAIT`). A version without the "loaded with something
+  else" condition also fired for planks (a sawmill stop after each forest stop). That made 13 seeds worse, so it
+  isn't kept.
+- **doubleHeadFor, step 2:** the second engine goes on only when the yard keeps its spare (`WORKSHOP_SPARE`, 7
+  planks) after paying for the cars. Seeds 8, 13 and 23 had put the hopper's 3 planks in with the yard at 6. With
+  this rule they're within 5 min of main (8 and 13 exactly main's, 23 at 12.1). Runs with each rule off confirmed it
+  was the second engine, not feedFirst, on 8 and 13.
+- **The bridge order, step 3:** the bridge is ordered only while the research isn't short of planks
+  (`BALANCE_BRIDGE_ANYTIME=1`: as before). **It changes nothing on 0–40.** Seventeen seeds still order at about
+  minute 15, when no research is waiting on planks. See the bridge seeds below for why.
+
+**Sweep, 0–40 (dispatcher off and on: BANDS identical on all 41).** Longest stall, where any column is >5 min worse
+than main or misses:
+
+| seed | main | bridge fix only | now (5104cfd) |
+|---|---|---|---|
+| 4 | 10.5 | 16.6 | 16.4 |
+| 9 | 19.0 | 24.0 miss | 15.7 |
+| 15 | 9.0 | 40.4 miss | **26.6 miss** |
+| 17 | 14.2 | 49.9 miss | **26.2 miss** |
+| 20 | 9.7 | 14.9 | 14.9 |
+| 21 | 19.0 | 24.0 miss | 15.7 |
+| 22 | 9.3 | 19.7 | 19.7 |
+| 27 | 10.5 | 16.6 | 16.4 |
+| 32 | 6.8 | 23.6 | 23.6 |
+| 38 | 10.3 | 15.7 | 12.1 |
+
+Main: 0 misses. Now: 2 misses (15, 17), and 7 seeds >5 min worse (4, 15, 17, 20, 22, 27, 32). 22 of 41 have main's
+stall exactly. Against the bridge fix alone, the flour rules turn 4 misses into 2 and make no stall worse.
+
+**Seeds 15 and 17: where the time goes now.** Seed 17: the flour is starved from 122, the stops are set at 127, and
+the hopper's last stone is emptied at 135 (its card's Empty works only while the train stands). Grain first reaches
+the mill at 142, and flour then comes 3 a lap from the one hopper, until 148. The second engine and hopper can't be
+had: the yard holds 2 planks from 110 to 180, as the towns take every plank. A player on that map with one hopper and
+2 planks has no quicker way to 6 flour that I could find. Main's path for this seed doesn't hit the trap at all,
+because its cards and choices differ from minute 4. Seed 15 is the same story (5 planks in the yard).
+
+**The bridge seeds (4, 20, 22, 27, 32) are path effects, not a plank fight.** On these seeds the bridge fix's run
+splits from main's at the reward cards in minutes 4–5, before any bridge order. The stall that grows is a later
+research, mostly the Goods engine, which the branch reaches earlier. On seed 4 it reaches it at 137 against main's
+168, so main's wait there is cut off by minute 180. Seed 32's grows on Quarries, from 95. None of them is waiting on
+planks the bridge took, which is why ordering it only when the research isn't short of planks changes nothing. Making
+these five pass the 5-minute bar means taking the bridge fix out (`BALANCE_BRIDGE_ORDER_WAIT`-style tuning moved
+seeds 7 and 8 before, see above), or judging them by the bands rather than by main's exact stall.
+
+**Checks:** typecheck and lint are clean. `npx vitest run src/play` on 5104cfd: see below.
+
+**Where it stands:** the City seeds (53, 74, 75, 91, 106, 176) and the flour trap on 9, 21 and 49 are fixed. Two
+flour misses are left (15, 17), with no player move found that fits a 2-plank yard. Five seeds' stalls are 6–17 min
+longer than main's from the bridge fix's path, not from planks it takes. Whether to land a partial version is the
+lander's call. Two partial versions are possible:
+- the bridge fix with the flour rules: 2 misses, 7 seeds slower;
+- the flour rules alone, without the bridge fix: not swept on its own; the six City seeds would miss again.
