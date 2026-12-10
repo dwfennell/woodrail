@@ -43,7 +43,7 @@ The game's side is `src/stats/stats.ts`; the Worker's is `cloud/src/stats.ts`.
 | `start` | a mode opened | mode, a new game or carried on |
 | `goal` | a goal ticked (Game mode) | the goal's id, how many are done |
 | `step` | a moment between goals reached, once a railway (Game mode; below) | the step's id |
-| `end` | a stretch of play over (back to the title, or the page hidden) | mode, minutes; in Game mode the goals done by then |
+| `end` | a stretch of play over (back to the title, or the page hidden) | mode, minutes; active minutes (of those, the time between inputs, each gap counted up to 3 minutes: not a game left open in view; `src/stats/active.ts`); in Game mode the goals done by then |
 | `error` | an uncaught error (3 a session at most) | its message, cut to 200 characters |
 
 A shared batch also carries a random id made on the device on a yes (dropped on a no); a counts batch carries
@@ -120,6 +120,8 @@ from one shared origin). Each event is a data point in Workers Analytics Engine,
 | `blob6` | device |
 | `double1` | goals done (`goal`), minutes (`end`) |
 | `double2` | 1 for a new game (`start`); the goals done by then (`end`, Game mode) |
+| `double3` | active minutes (`end`) |
+| `double4` | 1 when an `end` carries active minutes (builds before 2026-12-10 send none) |
 
 The game sends to `VITE_STATS_URL`, or else `VITE_CLOUD_URL`. The GitHub Pages build has `VITE_CLOUD_URL` (the
 `WOODRAIL_CLOUD_URL` repository variable). The itch release workflow passes the same variable as both

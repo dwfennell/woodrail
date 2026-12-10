@@ -6,6 +6,7 @@ import { saveSession, saveToStorage } from "../persist/save";
 import { nameOfLand, PICTURE_MAX_CHARS } from "../persist/slots";
 import { autosaveGame } from "../persist/startup";
 import { showCode } from "../persist/sync-code";
+import { ActiveClock } from "../stats/active";
 import { keepCodeText } from "../ui/cloud-card";
 import { smallPicture } from "../ui/games-sheet";
 import type { AppContext } from "./app-context";
@@ -58,6 +59,8 @@ export class SaveController {
   namePending: string | null = null;
   /** When this stretch of play began (in view, a mode open), for the stats' "end" (ms), or null: not playing. */
   stretchFrom: number | null = null;
+  /** Inputs, for the stats' active minutes (src/stats/active.ts): a subtraction each, nothing kept. */
+  private readonly activeClock = new ActiveClock();
   /** Saved on the way out of the page already: not again till it's back in view. */
   private savedOnLeaving = false;
 
@@ -168,13 +171,16 @@ export class SaveController {
   /** A stretch of play over (left for the title, or the page hidden): how long it was, in the stats. */
   endStretch(): void {
     if (this.stretchFrom === null) return;
-    const ms = performance.now() - this.stretchFrom;
+    const now = performance.now();
+    const ms = now - this.stretchFrom;
     const minutes = Math.round(ms / 6000) / 10;
+    // (Of those, the time someone was at it: not a game left open in view; `ActiveClock`.)
+    const active = Math.min(minutes, Math.round(this.activeClock.end(now, this.stretchFrom) / 6000) / 10);
     this.stretchFrom = null;
     const mode = this.host.mode();
     // (Your games: the time played, and when.)
     if (mode === "game") slots.noteOpen({ addMs: ms, played: Date.now() });
-    if (minutes > 0) stats.record(mode === "game" ? { e: "end", mode, minutes, goals: this.host.goalsDone() } : { e: "end", mode, minutes });
+    if (minutes > 0) stats.record(mode === "game" ? { e: "end", mode, minutes, active, goals: this.host.goalsDone() } : { e: "end", mode, minutes, active });
   }
 
   /** Hidden, or leaving the page: saved once on the way out, and again only after the page has been back in view. */
@@ -200,6 +206,8 @@ export class SaveController {
       if (this.host.playing() && !this.host.switching() && this.autosaveGate.due(this.autosaveNow(), game.sim)) this.save();
     }, 5000);
     for (const type of ["click", "keydown", "change"]) window.addEventListener(type, () => this.autosaveGate.touch(), { capture: true, passive: true });
+    const noteInput = (): void => this.activeClock.input(performance.now(), this.stretchFrom);
+    for (const type of ["pointerdown", "pointermove", "keydown", "wheel"] as const) addEventListener(type, noteInput, { capture: true, passive: true });
     // Hidden, or leaving the page (closed, reloaded: some browsers report only one of the two, Chrome both): saved
     // once on the way out, and again only after the page has been back in view.
     document.addEventListener("visibilitychange", () => {
