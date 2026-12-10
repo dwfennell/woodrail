@@ -2049,6 +2049,11 @@ class Playthrough {
       if (k > 0) short.set(id, k);
     }
     if (short.size > 0 && craftShort(P.w, s, short) !== null) return false;
+    // (Not with planks the research still needs: seeds 8, 13 and 23 put the hopper's 3 planks in with the yard at 6,
+    // and the Goods engine then waited on planks 7 to 12 minutes longer than main. Seed 9 had 23 in the yard.)
+    const cost = [...short].reduce((n, [id, k]) => n + k * (ruleOf(id)?.cost.planks ?? 0), 0);
+    // (The yard keeps its spare (`WORKSHOP_SPARE`) after them, or what the research lacks if more.)
+    if (cost > 0 && P.planks() - cost < Math.max(WORKSHOP_SPARE, researchLacking(s, "planks"))) return false;
     this.doubleFor = on;
     this.doubleCars = upTo;
     return true;
