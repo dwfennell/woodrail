@@ -412,6 +412,12 @@ export const RULES = [
   // A moved house or street and what's left behind: the undo guard, the save's heal, the town's tile redrawn.
   [["src/game/road-hand.ts", "src/props/towns.ts", "src/render/dressing/tiles.ts", "src/editor/editor.ts", "src/persist/save.ts", "src/landscape/clearance.ts"], ["moved-house", "town-drag"]],
   [["src/game/crafting.ts", "src/game/workshop-text.ts"], ["workshop", "growth"]],
+  // Slices pulled out of main.ts's boot() (review C3), each mapped to its screens instead of all that names main.ts.
+  // (app-context.ts: types only, what the slices share; tsc checks every slice against it.)
+  ["src/game/app-context.ts", []],
+  // The tray's gating in Game mode: what comes out (locked, made on the spot at the workshop, given back), its badges,
+  // road squares bought, Raise and Lower locked till Landscaping, a drawn line's stock.
+  ["src/game/tray-gate.ts", ["touch:game-shelves", "locked", "workshop", "roads", "kits-game", "landscaping", "growth"]],
   [["src/game/warehouse-text.ts", "src/game/cargo-drop.ts", "src/game/supply.ts"], ["warehouse", "stock-levels", "train-summary"]],
   [["src/game/map-sites.ts", "src/game/restore.ts", "src/game/across-river.ts", "src/game/map-markers.ts", "src/game/landmarks.ts", "src/game/harbours.ts"], ["sites"]],
   [["src/game/road-*", "src/game/town-cars.ts", "src/game/buses.ts", "src/game/delivery-vans.ts", "src/game/vans.ts"], ["roads", "post"]],

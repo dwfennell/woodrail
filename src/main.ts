@@ -25,7 +25,7 @@ import { deserializeWorld, GAME_SLOT_KEYS, hasOlderSave, hasSave, loadFromStorag
 import type { EditKind } from "./persist/cloud";
 import { showCode } from "./persist/sync-code";
 import { recentErrors, reporter, startLog, type Reporter } from "./debug/report";
-import { GoalTracker, goalTickTitle, payGoal, secondEngineTip, trayRing, type GoalGuide } from "./game/goals";
+import { GoalTracker, goalTickTitle, payGoal, secondEngineTip, type GoalGuide } from "./game/goals";
 import { StickerTracker } from "./game/stickers";
 import { signalStylesFor } from "./game/signal-hand";
 import { makesLine } from "./game/learn-text";
@@ -46,11 +46,10 @@ import { firstFoodNews } from "./game/food-text";
 import { cardView, deliveredAll, deliveredSoFar, describeThings, firstLoadsNews, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, learnGift, offerOnGrowth, payDelivery, redrawOldOffers, takeCard } from "./game/rewards";
 import { atSchool, landmarkOf, schoolTakesFor, schoolHowTo, landmarksAt, placedSchools, researchSpeed, schoolGrade, schoolGradesKey } from "./game/landmarks";
 import { GrowthSheet, sheetTitle } from "./ui/growth-sheet";
-import { inUse, Progress } from "./game/progress";
-import { costOf, craftNow, craftShort, Crafting, keepsForOrder, lacking, madeText, makeNote, shopOwes, shopOwing, shopSpare, uncraft, workshops, workshopStock, yardKeeps } from "./game/crafting";
-import { pieceStock as supplyOf, pieceUnlearned as unlearnedOf } from "./game/supply";
+import { Progress } from "./game/progress";
+import { craftNow, Crafting, keepsForOrder, lacking, madeText, shopOwes, shopOwing, shopSpare, workshops, workshopStock, yardKeeps } from "./game/crafting";
 import { swapRefusal, SWAP_WHY } from "./game/swap-engine";
-import { costText, isFree, isGift, LOOK_TECH, pieceThing, ruleOf, thingsFor, type ThingId, type ThingItem } from "./game/things";
+import { costText, isFree, isGift, pieceThing, ruleOf, thingsFor, type ThingId } from "./game/things";
 import { HALT_KITS, HALT_REACH, haltTown, haltWhy, isSightStop, METRO_KIT, syncIndustries, INDUSTRY_ROLE } from "./game/world";
 import { digWhy, metroDraw, settleDigging, squaresDugUnder } from "./game/metro";
 import { HaltReachView } from "./render/halt-reach-view";
@@ -107,7 +106,7 @@ import { frameOf, frameToWorld } from "./landscape/secrets";
 import { defaultPick, drawGrandRow } from "./ui/grand-row";
 import { retireStyles } from "./props/storeys";
 import { aOrAn, describe as describeGoods, total, type Bag } from "./economy/goods";
-import { costTag, refundText, trayCostTag } from "./ui/cost-tag";
+import { costTag } from "./ui/cost-tag";
 import { GOODS_ICON, type CargoKind } from "./economy/cargo";
 import { noteContextLost, qualityFor, saveQualityOverride } from "./render/quality";
 import { ContextLostCard } from "./ui/context-lost";
@@ -123,13 +122,13 @@ import { loadCached, saveCached } from "./render/piece-cache";
 import { forgetTextureCache, texturesMade } from "./render/textures";
 import { onPiecesBuilt, TrackView } from "./render/track-view";
 import { connectorRef, createWorldConnector, getPieceDef, ignores, isLift, kitOf, PIECE_TYPES, type PieceTypeId } from "./track";
-import { flipCursor, trainKey, type CarLook, type Cursor } from "./sim";
+import { flipCursor, trainKey, type Cursor } from "./sim";
 import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
 import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
 import { GAME_INDUSTRY_TAB, INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, shelfOf, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type LandTool, type TrayItem } from "./ui/tray-catalogue";
-import { ROAD_COINS, ROAD_TECH, roadShortText, roadsOnMap, roadsPrice, roadsSpare } from "./game/road-box";
+import { ROAD_TECH, roadsOnMap } from "./game/road-box";
 import { LAND_MESSAGES, plotSlotOf, setHeights } from "./landscape/edit";
 import { LANDSCAPING, lowerPrice, lowerRefusal, raisePrice, raiseRefusal } from "./game/landscaping";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
@@ -217,6 +216,8 @@ import { GrandController } from "./game/grand-controller";
 import { MapViewController } from "./game/map-view-controller";
 import { EngineCardController } from "./game/engine-card-controller";
 import { LinesViewController } from "./game/lines-view-controller";
+import type { AppContext } from "./game/app-context";
+import { TrayGate } from "./game/tray-gate";
 import { entryPlayed, loadBar, loading, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -321,7 +322,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     ed.onRoadsChange = (slots, trees) => {
       game.roadsEdited(slots, trees);
       // Game mode: road squares beyond the box are bought now they're down; the tray's road counts follow.
-      if (mode === "game") settleRoads();
+      if (mode === "game") tray.settleRoads();
       hud.setHistory(ed.canUndo, ed.canRedo);
       scheduleSave();
     };
@@ -430,22 +431,22 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       trayPointerDown: (item, e) => {
         // (Game mode's Raise or Lower in use, on the Track tab: a piece taken out puts it away.)
         if (mode === "game" && landTool) hud.chooseLandTool(null);
-        if (trayAllowed(item)) interaction.startTrayDrag(item, e);
+        if (tray.allowed(item)) interaction.startTrayDrag(item, e);
       },
       trayTap: (item, pointerType) => {
         if (mode === "game" && landTool) hud.chooseLandTool(null);
         // A click (a mouse or pen) on a piece, a model or a train carries it, for clicks on the map to put down (or puts
         // it away, if it was carried). Saying why if it can't come out: the toy box is asked again as each goes down.
         if ((item.kind === "piece" || item.kind === "prop" || item.kind === "train") && pointerType !== "touch") {
-          if (interaction.isCarried(item) || trayAllowed(item, false)) interaction.carryTrayItem(item);
+          if (interaction.isCarried(item) || tray.allowed(item, false)) interaction.carryTrayItem(item);
           return;
         }
         // A tap on a piece only puts the ready one away (or says why it can't come out); on a train, only says why. It
         // never makes anything: that's for a drag out of the tray.
         if (item.kind === "piece") {
-          if (!interaction.isArmed(item)) trayAllowed(item, false);
+          if (!interaction.isArmed(item)) tray.allowed(item, false);
           interaction.tapTrayPiece(item);
-        } else if (trayAllowed(item, item.kind !== "train")) interaction.tapTrayPiece(item);
+        } else if (tray.allowed(item, item.kind !== "train")) interaction.tapTrayPiece(item);
       },
       showResearch: (id) => setBoardOpen(true, id),
       trayTabChanged: () => interaction.arm(null),
@@ -775,6 +776,16 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   }
 
   interaction = new Interaction(game, hud, () => editor, () => onChange());
+  /** What the slices pulled out of boot() share (src/game/app-context.ts). */
+  const ctx: AppContext = {
+    game,
+    hud,
+    interaction,
+    audio,
+    progress: () => progress,
+    mode: () => mode,
+    scheduleSave: (kind) => scheduleSave(kind),
+  };
   // (An open signal card says what the signal shows now, as its aspect changes.)
   game.onMarksChanged = () => interaction?.marksChanged();
   game.keysTaken = () => interaction.piecesTakeKeys;
@@ -2559,198 +2570,17 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   /** The workshop's card lists what it makes under the tray's names: Track, Trains, then the Industries tab's shelves. */
   const shelfOfThing = new Map(GAME_INDUSTRY_TAB.flatMap((g) => g.items.flatMap((i) => (i.kind === "piece" || i.kind === "prop" ? [...thingsFor(i).keys()].map((id) => [id, g.label] as const) : []))));
 
-  /**
-   * Game mode: can this tray item come out (known, and enough of it in the toy box)? Says why not if not. What's
-   * missing is made on the spot, unless `make` is false (only asking).
-   */
-  interaction.trayAllowed = (item) => trayAllowed(item);
-  interaction.trayCanCarry = (item) => trayAllowed(item, false);
-  // After the last of something in the toy box goes down, no next one waits at its end.
-  interaction.trayHas = (item) => mode !== "game" || item.kind !== "piece" || progress.hasAnother(game.world, item);
-  function trayAllowed(item: ThingItem | { kind: string }, make = true): boolean {
-    // Not learned yet: how to unlock it, in plain words ("Switch: Research Switches to unlock"); a tap on the toast
-    // opens Research there. (A tap on a locked tile shows its note instead: Hud.lockedTap. This is a drag out of it.)
-    // A signal mark too, till Signals is learned (then it's free: no piece from the toy box, signals spec §4).
-    const lock = lockOf(item);
-    if (lock) {
-      const how = unlockHow(progress, lock.tech);
-      const jump = how.jump;
-      hud.toast(`${lock.label}: ${how.text}`, false, 3600, jump ? () => setBoardOpen(true, jump) : undefined);
-      return false;
-    }
-    if (mode !== "game" || (item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop")) return true;
-    // (A new take: whatever an earlier one made is settled, or never was.)
-    if (make) trainMade = pieceMade = null;
-    const needs = thingsFor(item as ThingItem);
-    // None left of something it takes: all of what's missing is made on the spot from the workshop's yard, or none.
-    const lack = lacking(game.world, progress, needs);
-    if (lack.size === 0) return true;
-    // One thing short: by its own name; more (a train's wagons): by the tray item's.
-    const one = lack.size === 1 ? [...lack.values()][0] : 0;
-    const label = one === 1 ? ruleOf([...lack.keys()][0])!.label : "label" in item && typeof item.label === "string" ? item.label : "That";
-    // (A second engine before Signals: what it can't do yet, said as it's made. Asked before it's owned.)
-    const engineNote = lack.has("car:engine") ? makeNote(progress, "car:engine") : null;
-    const why = make ? craftNow(game.world, progress, lack) : craftShort(game.world, progress, lack);
-    if (why === "no-workshop") {
-      hud.toast(`No ${label.toLowerCase()} left. Place your workshop (Industries tab) to make more`, false, 3600);
-      return false;
-    }
-    if (why) {
-      const short = [total(why.goods) > 0 ? `${costTag(why.goods)} more at the workshop` : "", why.coins > 0 ? `${costTag({}, why.coins)} more` : ""].filter(Boolean).join(" and ");
-      hud.toast(`${label}: needs ${short}`, false, 3600);
-      return false;
-    }
-    if (!make) return true;
-    // A train's cars are made as it's taken out: kept to be given back if it's dropped off the track.
-    trainMade = item.kind === "train" ? lack : null;
-    // A piece's is given back if it isn't put down (a first switch dragged out and let go where it can't go).
-    pieceMade = item.kind === "piece" ? lack : null;
-    const cost = costOf(lack);
-    pieceRefund = pieceMade ? refundText(one === 1 ? label : describeThings([...lack]), cost.goods, cost.coins) : "";
-    // "a switch", "3 flatbed wagons", or a whole train by its name.
-    const made = one === 1 ? aOrAn(label.toLowerCase()) : one > 1 ? describeThings([...lack]).toLowerCase() : label.toLowerCase();
-    const said = `Made ${made}: ${[total(cost.goods) > 0 ? `${costTag(cost.goods)} from the workshop` : "", cost.coins > 0 ? costTag({}, cost.coins) : ""].filter(Boolean).join(" and ")}${engineNote ? `. ${engineNote}` : ""}`;
-    // A train's is said once it's on the track (dropped off it, nothing's made after all).
-    if (trainMade) trainSaid = said;
-    else if (pieceMade) pieceSaid = said;
-    else hud.toast(said, false, 2600);
-    afterCraft();
-    return true;
-  }
-
-  /** What was made for the piece in hand (taken from the tray), until it's put down. */
-  let pieceMade: Map<ThingId, number> | null = null;
-  let pieceSaid = "";
-  /** ...and what's said if it's given back ("Switch back in the box, 3\uE000 returned"). */
-  let pieceRefund = "";
-  interaction.onTrayPieceDropped = (placed) => {
-    const made = pieceMade;
-    const said = pieceSaid;
-    const refund = pieceRefund;
-    pieceMade = null;
-    pieceSaid = pieceRefund = "";
-    if (!made || mode !== "game") return;
-    if (placed) {
-      hud.toast(said, false, 2600);
-      return;
-    }
-    uncraft(game.world, progress, made);
-    afterCraft();
-    hud.toast(refund, false, 2600);
-  };
-  /** The cars made for the train in hand (taken from the tray), until it's put down. */
-  let trainMade: Map<ThingId, number> | null = null;
-  let trainSaid = "";
-  interaction.onTrayTrainDropped = (placed) => {
-    if (placed) hud.trayPlaced();
-    const made = trainMade;
-    const said = trainSaid;
-    trainMade = null;
-    trainSaid = "";
-    if (!made || mode !== "game") return;
-    if (placed) {
-      hud.toast(said, false, 2600);
-      return;
-    }
-    // Missed the track (or back over the tray): nothing was used, so nothing's spent.
-    uncraft(game.world, progress, made);
-    afterCraft();
-  };
-
-  /** Something was made from the tray: the toy box's counts and the coins change. */
-  function afterCraft(): void {
-    hud.setCoins(progress.coins);
-    hud.refreshTrayBadges();
-    showWorkshop(true);
-    scheduleSave();
-  }
-
-  /**
-   * What keeps a tray item locked (Game mode): the blueprint to learn, and the name to say it by (the train's look, or
-   * the thing not known yet: "Switch"), or null if it isn't locked.
-   */
-  function lockOf(item: ThingItem | TrayItem | { kind: string }): { tech: string; label: string } | null {
-    // (A signal mark: locked till Signals is learned, as its tray badge says; its note and toast open Research there.)
-    if (mode === "game" && item.kind === "signal") return progress.knows("piece:signal") ? null : { tech: ruleOf("piece:signal")!.tech!, label: ruleOf("piece:signal")!.label };
-    // (Raise and Lower, the Track tab's Landscaping shelf: locked till Landscaping is learned.)
-    if (mode === "game" && item.kind === "tool") return canLandscape() ? null : { tech: LANDSCAPING, label: techOf(LANDSCAPING)!.label };
-    if (mode !== "game" || (item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop")) return null;
-    const look = lockedLook(item);
-    if (look) return { tech: look, label: "label" in item && typeof item.label === "string" ? item.label : techOf(look)!.label };
-    for (const id of thingsFor(item as ThingItem).keys()) {
-      const tech = ruleOf(id)?.tech;
-      if (tech && !progress.knows(id)) return { tech, label: ruleOf(id)!.label };
-    }
-    return null;
-  }
-
-  /** A train item in a look whose blueprint isn't learned yet (a dining car, an express engine): that blueprint. */
-  function lockedLook(item: { kind: string; looks?: readonly CarLook[] }): string | null {
-    if (item.kind !== "train") return null;
-    for (const look of item.looks ?? []) {
-      const tech = LOOK_TECH[look];
-      if (tech && !progress.learned.has(tech)) return tech;
-    }
-    return null;
-  }
-
-  /** Game mode: how many of a track piece the player could put down now (0 if not learned); see `pieceStock`. */
-  const pieceStock = (type: PieceTypeId): number => supplyOf(progress, game.world, type);
-  /** Game mode: a track piece not learned yet, as the tray says it, or null. */
-  const pieceUnlearned = (type: PieceTypeId): string | null => unlearnedOf(progress, type);
-
-  /** Why `added` more road squares can't go down now (coins short for those beyond the box), or null. */
-  function roadRefusal(added: number): string | null {
-    const price = roadsPrice(progress.roads, roadsOnMap(game.landscape.grid), added);
-    return price > progress.coins ? roadShortText(price, progress.coins) : null;
-  }
-
-  /**
-   * Road squares on the map beyond those owned are bought (`ROAD_COINS` each), after a road edit, its undo or redo
-   * (each checked first: `roadRefusal`). Taken up, they go back in the box, free to lay again, as track does.
-   */
-  function settleRoads(): void {
-    const buy = roadsOnMap(game.landscape.grid) - progress.roads;
-    if (buy > 0) {
-      progress.roads += buy;
-      progress.coins = Math.max(0, progress.coins - buy * ROAD_COINS);
-      hud.setCoins(progress.coins);
-      hud.toast(`Laid ${buy === 1 ? "a square of road" : `${buy} squares of road`}: ${buy * ROAD_COINS}🪙`, false, 2200);
-    }
-    hud.refreshTrayBadges();
-  }
-
-  /** The toy box on the tray (Game mode): how many of each are left. */
-  function trayBadge(item: ThingItem | TrayItem | { kind: string }): { text: string; empty: boolean; attention?: boolean; craft?: boolean; locked?: boolean } | null {
-    // A road piece: the squares in the box, or (none left) what the next one costs.
-    if (item.kind === "road") {
-      const spare = roadsSpare(progress.roads, roadsOnMap(game.landscape.grid));
-      return spare > 0 ? { text: String(spare), empty: false } : { text: `${ROAD_COINS}🪙`, empty: false, craft: true };
-    }
-    // (A signal mark: free once Signals is learned, signals spec §4.)
-    if (item.kind === "signal") return progress.knows("piece:signal") ? null : { text: "Locked", empty: true, locked: true };
-    if (item.kind === "tool") return lockOf(item) ? { text: "Locked", empty: true, locked: true } : null;
-    if (item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop") return null;
-    const needs = thingsFor(item as ThingItem);
-    if ([...needs.keys()].some((id) => !progress.knows(id)) || lockedLook(item)) return { text: "Locked", empty: true, locked: true };
-    // (Free things, a crossing style among them once it's learned: no count.)
-    if ([...needs.keys()].every(isFree)) return null;
-    let n = Infinity;
-    for (const [id, k] of needs) n = Math.min(n, Math.floor(progress.available(game.world, id) / k));
-    // What the current goal asks to place, while none is on the map (the school for "Place a school by a town").
-    // And a gift kit given and not on the map yet (Grand Central's, the Royal shed: a user couldn't find Grand Central's,
-    // 2026-11-30): ringed till it's placed.
-    const attention = n > 0 && "type" in item && (item.type === trayRing(goals.current(), game.world) || [...needs.keys()].some((id) => isGift(id) && inUse(game.world, id) === 0));
-    // None left, but a workshop to make more: what one costs (taken from its yard on the spot).
-    if (n === 0 && workshops(game.world).length > 0) {
-      const lack = lacking(game.world, progress, needs);
-      if (lack.size > 0) {
-        const cost = costOf(lack);
-        return { text: trayCostTag(cost.goods, cost.coins), empty: false, craft: true };
-      }
-    }
-    return { text: String(n), empty: n === 0, ...(attention ? { attention } : {}) };
-  }
+  // Game mode's tray gating (what comes out of the tray, what's made for it, its badges and locks, road squares
+  // bought): src/game/tray-gate.ts. It sets the interaction's tray hooks here, as boot() did.
+  const tray = new TrayGate({
+    ...ctx,
+    currentGoal: () => goals.current(),
+    canLandscape: () => canLandscape(),
+    setBoardOpen: (open, on) => setBoardOpen(open, on),
+    showWorkshop: (force) => showWorkshop(force),
+  });
+  const pieceStock = tray.pieceStock;
+  const pieceUnlearned = tray.pieceUnlearned;
 
   /**
    * A school's yard wears what it has grown into with its town (spec §1): a schoolhouse; a college once College is
@@ -3948,7 +3778,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         audio.refuse();
         return;
       }
-      afterCraft();
+      tray.afterCraft();
     }
     const land = upgradeLand(game.world, plan);
     land.do();
@@ -4753,7 +4583,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // A tap on a road turns a turntable to it (Game mode: once Turntable and roundhouse is learned; Sandbox, always).
     interaction.deckRoads = () => mode !== "game" || progress.learned.has(TURNTABLE_CONTROLS);
     // Road squares cost coins (Game mode's Roads blueprint): a square beyond those in the box is bought as it goes down.
-    interaction.roadTill = mode === "game" ? { refuse: (added) => roadRefusal(added) } : null;
+    interaction.roadTill = mode === "game" ? { refuse: (added) => tray.roadRefusal(added) } : null;
     if (mode === "game") {
       ensureGameModels();
       syncPlaceStyles();
@@ -4770,9 +4600,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // (A save from before the first-flour bonus whose towns have had flour: it's had its first.)
       flourBefore(progress, game.world);
       syncLandmarks();
-      hud.trayBadge = trayBadge;
+      hud.trayBadge = tray.badge;
       hud.trayLock = (item) => {
-        const lock = lockOf(item);
+        const lock = tray.lockOf(item);
         return lock && unlockHow(progress, lock.tech);
       };
       hud.trayKnown = (item) => (item.kind === "road" ? progress.learned.has(ROAD_TECH[item.piece]) : item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop" ? true : [...thingsFor(item).keys()].every((id) => progress.knows(id) && (!isGift(id) || (progress.owned.get(id) ?? 0) > 0)));
