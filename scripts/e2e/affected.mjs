@@ -34,7 +34,7 @@ export const SUITES = {
   "yard-machines": { script: "e2e:yard-machines", minutes: 4 },
   "station-clock": { script: "e2e:station-clock" },
   "big-stations": { script: "e2e:big-stations" },
-  "halt-names": { script: "e2e:halt-names", minutes: 12 },
+  "halt-names": { script: "e2e:halt-names", groups: true, minutes: 12 },
   "lines-here": { script: "e2e:lines-here", minutes: 3 },
   landscaping: { script: "e2e:landscaping", minutes: 3 },
   "plots-ready": { script: "e2e:plots-ready", minutes: 5 },
@@ -71,7 +71,7 @@ export const SUITES = {
   warehouse: { script: "e2e:warehouse", minutes: 6 },
   "stock-levels": { script: "e2e:stock-levels", minutes: 5 },
   water: { script: "e2e:water", groups: true, minutes: 8 },
-  seaport: { script: "e2e:seaport", minutes: 8 },
+  seaport: { script: "e2e:seaport", groups: true, minutes: 8 },
   "focus-ring": { script: "e2e:focus-ring", minutes: 4 },
   "hopper-load": { script: "e2e:hopper-load", minutes: 1.5 },
   locked: { script: "e2e:locked", minutes: 6 },
@@ -200,7 +200,7 @@ export const RULES = [
   // The suites themselves, and what they share.
   ["scripts/e2e/lib/**", SMOKE],
   // (The shared start-up: the suites built on it. Add each suite moved onto it.)
-  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial"]],
+  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial", "halt-names", "seaport"]],
   ["scripts/e2e/feedback-flow.mjs", ["touch:feedback", "click:feedback"]],
   ["scripts/e2e/pin-clocks.mjs", [...SMOKE, "station-clock", "signals", "life", "gl-lost"]],
   ["scripts/e2e/affected.mjs", []],
