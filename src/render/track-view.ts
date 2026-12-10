@@ -376,8 +376,8 @@ function onScaffolding(shown: BufferGeometry, def: PieceDef, bottom: number, top
 /**
  * Lone pieces' geometry with their own pegs on, by the carved geometry (or stand-in) they were made from. Each is a
  * whole copy of its piece, and the tray's pictures ask for every kind once: 7 MB of arrays on a phone, kept for good.
- * They're only drawn (a held piece, one settling, the tray's pictures; read for their bounds alone), so drawn-only
- * (`gpuOnly`: on a phone their arrays go once uploaded), and made again only for a piece made for one placement let
+ * They're drawn (a held piece, one settling, the tray's pictures) and their bounds read, so drawn-only but for
+ * positions and index (`gpuOnly`, `pickable`: on a phone their normals and uvs go once uploaded), and made again only for a piece made for one placement let
  * go (`trimVariants`), or between games (`TrackView.trimCaches`), when nothing draws them. (Kept to the few used last
  * instead, a held piece's was made again on a tray drag's first move: 57 ms at 4× CPU.)
  */
@@ -401,8 +401,9 @@ export function pieceGeometry(type: PieceTypeId, flipped: boolean, levels = 0, f
   let g = peggedCache.get(carved);
   if (!g) {
     peggedCache.set(carved, (g = withPegs(carved, getPieceDef(type, flipped))));
-    // (Without pegs to add, it's the carved piece itself: the cache's, not to be freed.)
-    if (g !== carved) gpuOnlyGeometry(g);
+    // (Without pegs to add, it's the carved piece itself: the cache's, not to be freed. Positions and index kept: a
+    // held piece's bounds are read, and may be measured again.)
+    if (g !== carved) gpuOnlyGeometry(g, { pickable: true });
   }
   return g;
 }
