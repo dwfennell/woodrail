@@ -636,6 +636,8 @@ export class Game {
     this.syncSiteTrees();
     this.scene.remove(this.trackView.group);
     this.trackView.dispose();
+    // (Between games: what the last one's pieces alone needed goes, before the next is drawn.)
+    TrackView.trimCaches();
     (this as { trackView: TrackView }).trackView = new TrackView(this.layout, this.mats, this.bridgeLevelsOf, this.archFloorsOf, this.openEndsOf);
     this.trackView.onRoad = this.onRoad;
     this.trackView.signalClear = (id) => this.sim.signalClear(id);

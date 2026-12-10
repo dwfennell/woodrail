@@ -87,9 +87,11 @@ const carving = {
   joins: new Set<PieceTypeId>(),
   /** Kinds of piece moved up the queue (with their other heights). */
   hurried: new Set<PieceTypeId>(),
-  /** Carved in workers this visit (with those loaded from the last), kept for the next. */
-  pieces: [] as PieceResult[],
-  arches: [] as PieceResult[],
+  /**
+   * Carved in workers this visit (with those loaded from the last), kept for the next: their keys (their geometry is
+   * the cache's: `savePieces`). Results themselves were kept here before, a second hold on arrays the cache had already.
+   */
+  saved: new Set<string>(),
   listeners: new Set<() => void>(),
   notifyScheduled: false,
 };
@@ -139,9 +141,75 @@ const openKey = (openEnds: number | undefined): string => (openEnds ? `^${openEn
 /** A key's part for arch floors (none where every opening reaches all the way down). */
 const floorsKey = (floors: readonly number[] | null | undefined): string => (floors ? `/${floors.join(",")}` : "");
 
+/** What's carved for the next visit (`carving.saved`), from the cache: the base pieces and the taller arches apart. */
+function savePieces(): void {
+  const pieces: PieceResult[] = [];
+  const arches: PieceResult[] = [];
+  for (const key of carving.saved) {
+    const g = geometryCache.get(key);
+    if (!g) {
+      carving.saved.delete(key);
+      continue;
+    }
+    const job = jobOfKey(key);
+    (job.levels > baseLevels(job.type) ? arches : pieces).push(resultOf(job, g));
+  }
+  void saveCached("pieces", __BUILD_ID__, pieces);
+  void saveCached("arches", __BUILD_ID__, arches);
+}
+
+/** A carved piece as a worker sends it (`geometryOf` back), sharing its arrays. */
+function resultOf(job: PieceJob, g: BufferGeometry): PieceResult {
+  const attributes = Object.entries(g.attributes).map(([name, a]) => ({ name, array: a.array as Float32Array, itemSize: a.itemSize }));
+  const groups = g.groups.map((gr) => ({ start: gr.start, count: gr.count, materialIndex: gr.materialIndex ?? 0 }));
+  return { ...job, flipped: !!job.flipped, attributes, index: (g.index?.array as Uint16Array | Uint32Array | undefined) ?? null, groups };
+}
+
+/** Into the cache; a piece made for one placement (`isVariant`) counted among the few kept. */
+function cache(key: string, g: BufferGeometry): void {
+  geometryCache.set(key, g);
+  if (isVariant(key)) usedVariant(key);
+}
+
+/**
+ * Live views (the game's): what they draw isn't let go (`trimVariants`). A piece's geometry is drawn by its tile's
+ * instanced mesh as it is, from the cache.
+ */
+const liveViews = new Set<TrackView>();
+
+/**
+ * Pieces made for one placement: arches over a hill's edge (`floors`), ends swapped, end piers left out. Unlike the
+ * kinds of piece (a few hundred at most, carved ahead for the tray), there's no end to them over a game's edits, nor
+ * across games: the most recently used are kept, and those no view draws let go beyond that. Oldest use first.
+ */
+const variants = new Set<string>();
+const MAX_VARIANTS = 24;
+const isVariant = (key: string): boolean => /[/~^]/.test(key);
+
+function usedVariant(key: string): void {
+  variants.delete(key);
+  variants.add(key);
+  if (variants.size > MAX_VARIANTS) trimVariants(MAX_VARIANTS);
+}
+
+/** Let go of the least recently used variants no view draws, down to `keep`. */
+function trimVariants(keep: number): void {
+  for (const key of [...variants]) {
+    if (variants.size <= keep) return;
+    const g = geometryCache.get(key);
+    if (g && [...liveViews].some((v) => v.draws(g))) continue;
+    variants.delete(key);
+    if (!g) continue;
+    geometryCache.delete(key);
+    carving.saved.delete(key);
+    forgetPegged(g);
+    g.dispose();
+  }
+}
+
 /** Carved (by a worker, or here): into the cache, anyone waiting told (swaps batched to once a tick). */
 function built(key: string, g: BufferGeometry): void {
-  if (!geometryCache.has(key)) geometryCache.set(key, g);
+  if (!geometryCache.has(key)) cache(key, g);
   const waiting = carving.wanted.get(key);
   if (!waiting) return;
   carving.wanted.delete(key);
@@ -170,8 +238,8 @@ function startWorkers(count: number): void {
       carving.queue,
       (r) => {
         const key = resultKey(r);
-        (r.levels > baseLevels(r.type) ? carving.arches : carving.pieces).push(r);
         if (!geometryCache.has(key)) built(key, geometryOf(r));
+        carving.saved.add(key);
       },
       WORKER_PATIENCE_MS,
       // Carved here meanwhile: not needed.
@@ -183,10 +251,7 @@ function startWorkers(count: number): void {
       if (carving.running > 0) return;
       // All done: anything still waited for (a job lost with a worker) is carved here; what was made is kept.
       for (const key of carving.wanted.keys()) if (!geometryCache.has(key)) localJob(jobOfKey(key), false);
-      if (!carving.local) {
-        void saveCached("pieces", __BUILD_ID__, carving.pieces);
-        void saveCached("arches", __BUILD_ID__, carving.arches);
-      }
+      if (!carving.local) savePieces();
     });
   }
 }
@@ -308,8 +373,21 @@ function onScaffolding(shown: BufferGeometry, def: PieceDef, bottom: number, top
   return merged;
 }
 
-/** Lone pieces' geometry with their own pegs on, by the carved geometry (or stand-in) they were made from. */
-const peggedCache = new WeakMap<BufferGeometry, BufferGeometry>();
+/**
+ * Lone pieces' geometry with their own pegs on, by the carved geometry (or stand-in) they were made from: the few
+ * most recently used (a held piece, one settling, the crossing's pieces warmed for drawing). Each is a whole copy of
+ * its piece, and the tray's pictures ask for every kind once: kept for good, that was 7 MB on a phone. One let go is
+ * freed (made again, a few milliseconds, if it's wanted: drawn meanwhile, it's uploaded again).
+ */
+const peggedCache = new Map<BufferGeometry, BufferGeometry>();
+const MAX_PEGGED = 8;
+
+function forgetPegged(carved: BufferGeometry): void {
+  const g = peggedCache.get(carved);
+  if (!g) return;
+  peggedCache.delete(carved);
+  if (g !== carved) g.dispose();
+}
 
 /**
  * A lone piece's geometry, as it comes, with a peg in each of its peg ends (a held piece, a piece settling, the tray's
@@ -320,7 +398,10 @@ const peggedCache = new WeakMap<BufferGeometry, BufferGeometry>();
 export function pieceGeometry(type: PieceTypeId, flipped: boolean, levels = 0, floors: readonly number[] | null = null): BufferGeometry {
   const carved = carvedGeometry(type, flipped, levels, floors);
   let g = peggedCache.get(carved);
-  if (!g) peggedCache.set(carved, (g = withPegs(carved, getPieceDef(type, flipped))));
+  if (g) peggedCache.delete(carved);
+  else g = withPegs(carved, getPieceDef(type, flipped));
+  peggedCache.set(carved, g);
+  if (peggedCache.size > MAX_PEGGED) forgetPegged(peggedCache.keys().next().value!);
   return g;
 }
 
@@ -330,7 +411,8 @@ function carvedGeometry(type: PieceTypeId, flipped: boolean, levels = 0, floors:
   const plain = def === getPieceDef(type, false);
   const key = `${type}:${plain ? "n" : "f"}:${levels}${floorsKey(floors)}${swappedEnds ? "~" + swappedEnds : ""}${openKey(openEnds)}`;
   let g = geometryCache.get(key);
-  if (!g && modelRails(type)) geometryCache.set(key, (g = buildPieceStandIn(def)));
+  if (g && isVariant(key)) usedVariant(key);
+  if (!g && modelRails(type)) cache(key, (g = buildPieceStandIn(def)));
   if (!g && carving.started && !carving.broken && carvedByWorker(type)) {
     // Not carved yet: next in line, and a stand-in meanwhile. (A mirrored piece is made here once the plain one's in.)
     const job = jobFor(type, flipped, levels, floors, swappedEnds, openEnds);
@@ -353,7 +435,7 @@ function carvedGeometry(type: PieceTypeId, flipped: boolean, levels = 0, floors:
     // A mirrored piece is its plain shape reflected across its centre line: no need to carve it again.
     // A piece whose flip swaps its ends' peg and hole is carved as it is.
     g = plain || flipSwapsEnds(type) ? compactPiece(carver.buildPieceGeometry(def, levels, floors, swappedEnds, openEnds)) : mirrored(carvedGeometry(type, false, levels, floors, swappedEnds, openEnds));
-    geometryCache.set(key, g);
+    cache(key, g);
     // Its stand-in was shown before the carver was in: swapped now, and no longer waited for (`piecesWanted`).
     if (carving.wanted.has(key)) built(key, g);
   }
@@ -1149,6 +1231,31 @@ export class TrackView {
     // (Its group never moves, and nothing in it does by its own matrix but the signals' posts and arms, composed again
     // where they move: see `still.ts`.)
     stillRoot(this.group);
+    liveViews.add(this);
+  }
+
+  /** Does this view draw this piece geometry (close up or far, in a tile's instances)? */
+  draws(g: BufferGeometry): boolean {
+    for (const { mesh } of this.meshes.values()) if (mesh.geometry === g) return true;
+    return false;
+  }
+
+  /**
+   * Between games (the old view disposed, the next not made yet): let go of what was made for the last one's pieces
+   * alone (variants: `MAX_VARIANTS`), the pegged copies, and stand-ins whose piece is carved. The kinds of piece, carved
+   * ahead for the tray, are kept.
+   */
+  static trimCaches(): void {
+    trimVariants(0);
+    for (const carved of [...peggedCache.keys()]) forgetPegged(carved);
+    // (A stand-in on scaffolding with none to add is the piece it stands for: that's the cache's, or another stand-in.)
+    const cached = new Set(geometryCache.values());
+    for (const [key, g] of [...standIns]) {
+      const [type, side, levels] = key.split(":");
+      if (!geometryCache.has(`${type}:${side}:${levels ?? baseLevels(type as PieceTypeId)}`)) continue;
+      standIns.delete(key);
+      if (!cached.has(g) && ![...standIns.values()].includes(g)) g.dispose();
+    }
   }
 
   /** A piece's colour: its own slight tint, or the selection's while it's picked. */
@@ -2522,6 +2629,7 @@ export class TrackView {
 
   /** Free this view's GPU buffers (piece geometry is a shared cache and is kept). */
   dispose(): void {
+    liveViews.delete(this);
     for (const { mesh } of this.meshes.values()) mesh.dispose();
     this.meshes.clear();
     for (const { mesh } of this.casterMeshes.values()) mesh.dispose();
@@ -2535,6 +2643,11 @@ export class TrackView {
     for (const { mesh } of this.pegMeshes.values()) mesh.dispose();
     this.pegMeshes.clear();
     this.leverGeometry.dispose();
+    // (Its own parts for signals and end boards: left, they stayed on the GPU a game switched.)
+    for (const mesh of this.endBoards) mesh.dispose();
+    this.endBoards = [];
+    for (const g of Object.values(this.endParts)) g.dispose();
+    for (const g of Object.values(this.signalParts)) g.dispose();
     this.arrowMesh?.dispose();
     this.arrowMesh = null;
     for (const g of this.arrowGeometries) g.dispose();
@@ -2553,10 +2666,10 @@ export class TrackView {
    * (and hurries) the ones wanted now.
    */
   static async carveInBackground(types: readonly PieceTypeId[]): Promise<void> {
-    for (const [store, list] of [["pieces", carving.pieces], ["arches", carving.arches]] as const) {
+    for (const store of ["pieces", "arches"] as const) {
       for (const r of (await loadCached<PieceResult[]>(store, __BUILD_ID__)) ?? []) {
-        if (!geometryCache.has(resultKey(r))) geometryCache.set(resultKey(r), geometryOf(r));
-        list.push(r);
+        if (!geometryCache.has(resultKey(r))) cache(resultKey(r), geometryOf(r));
+        carving.saved.add(resultKey(r));
       }
     }
     // No workers: pieces are carved when first wanted (as before).

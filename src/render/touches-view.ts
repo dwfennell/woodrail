@@ -1,3 +1,4 @@
+import { gpuOnly } from "./gpu-only";
 import { BoxGeometry, ConeGeometry, CylinderGeometry, ExtrudeGeometry, Frustum, Shape, Group, InstancedMesh, Matrix4, Quaternion, SphereGeometry, Vector3, type BufferGeometry, type Camera } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { Landscape, Town } from "../landscape";
@@ -128,6 +129,8 @@ export class TouchesView {
       });
       setCullBox(g, at, 40);
       g.userData.maxDistance = TOUCH_REACH;
+      // Only drawn (picking doesn't look here): its arrays freed once uploaded, on a phone.
+      gpuOnly(g);
       this.group.add(g);
       this.statics.set(tile, { key: tileKey, group: g });
     }
@@ -168,6 +171,7 @@ export class TouchesView {
     b.build(g);
     g.traverse((o) => (o.castShadow = true));
     g.name = "first-train-mark";
+    gpuOnly(g);
     this.mark = g;
     this.group.add(g);
   }
