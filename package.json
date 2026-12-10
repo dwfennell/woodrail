@@ -35,6 +35,7 @@
     "e2e:draw": "node scripts/e2e/draw.mjs",
     "e2e:touch": "node scripts/e2e/touch.mjs",
     "e2e:affected": "node scripts/e2e/affected.mjs",
+    "check:handle": "node scripts/e2e/debug-handle-check.mjs",
     "e2e:click": "node scripts/e2e/click-place.mjs",
     "e2e:names": "node scripts/e2e/lib/run.mjs scripts/e2e/piece-names.mjs",
     "e2e:cloud": "node scripts/e2e/cloud.mjs",

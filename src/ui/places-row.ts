@@ -2,6 +2,7 @@ import { CARGO, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { kindsOf, type Bag } from "../economy/goods";
 import type { PlaceRowView, PlaceTile } from "../game/place-row";
 import { FAIR_FARE, type FairTile } from "../game/fairs";
+import { el } from "./dom";
 
 /** What the rows' buttons do. */
 export interface PlaceActions {
@@ -10,13 +11,6 @@ export interface PlaceActions {
   treat(id: string): void;
   /** Hold a fair (game/fairs.ts). */
   fair(): void;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
 }
 
 /** "10 🪵 6 🪨" (each good as count and icon, its name in the title). */
@@ -114,4 +108,3 @@ function fairRow(f: FairTile, on: PlaceActions): HTMLElement {
   sec.append(grid);
   return sec;
 }
-

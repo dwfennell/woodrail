@@ -1,4 +1,4 @@
-import { type SignalMode, connectorRef, doubleTrack, junction, overlaps, isRack, routeFrom, type RouteStep, DECK_GLIDE_S, getPieceDef, indexOfRef, pairLeverState, MAX_CONNECTORS, normalizeAngle, pathExitConnector, pathLength, pieceOfRef, type Layout, type PieceDef } from "../track";
+import { type SignalMode, connectorRef, doubleTrack, junction, overlaps, isRack, routeFrom, type RouteStep, DECK_GLIDE_S, getPieceDef, indexOfRef, pairLeverState, MAX_CONNECTORS, normalizeAngle, pathExitConnector, pathLength, pathsAt, pieceOfRef, type Layout, type PieceDef } from "../track";
 import { CAR_SPECS, COUPLER_GAP, opposite, type CarKind, type CarLook, type Pole } from "./cars";
 import {
   ADV_BUFFER,
@@ -3262,15 +3262,6 @@ const POINTS: Booked = { clear: false, by: -1, why: "points" };
 const pathStep: RouteStep = { pieceId: -1, pathIndex: 0, reversed: false };
 const sightStep: RouteStep = { pieceId: -1, pathIndex: 0, reversed: false };
 const signalPiece = (key: number): number => Math.floor(key / MAX_CONNECTORS);
-
-/** The paths (a bit each) that end at a piece's connector. */
-function pathsAt(def: PieceDef, connector: number): number {
-  let bits = 0;
-  def.paths.forEach((p, i) => {
-    if (p.from === connector || p.to === connector) bits |= 1 << i;
-  });
-  return bits;
-}
 
 /** Does the cursor's path come onto its piece at an end with a choice of way (facing points; not a turntable's deck)? */
 function facingChoice(def: PieceDef, c: Cursor): boolean {
