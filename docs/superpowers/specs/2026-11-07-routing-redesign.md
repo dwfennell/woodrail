@@ -863,6 +863,59 @@ answer by `sections-memo.test.ts`.
 - **`wrongRoad` knows `mouthWay`'s road** out of a dead end: found by the jams (rowan-1 seed 2).
 - **F7 needs no save format:** the save test passes, since sections' `recover` gives a stretch back to the train in it.
 
+### 4.6 Step 6: one-way stretches, dead-end trees, clear of the points (plan, 2026-12-10)
+
+Written before the code. Main at `8f2cba9` (step 5). What step 5 left for it: F1 and F5 with the one-way waiting
+points, rule 3 declared (the shadow learns nothing since step 5), closer following on single track. Decided by the
+coordinator (the user having left it to them): one train per line end in a dead end that branches (§3.9, fuzz seed 22).
+Firm rules: no turn but at the end of a line; never planned against a one-way signal when there's another way.
+
+**What it builds:**
+1. **Rule 3, declared (F9).** A piece is one-way when every train working its network runs it one way only: a routed
+   train by its route (the plan's way to each stop in turn, a lap, turning only at line ends), a hand-run train by the
+   points as they lie. Worked out from routes, points and track, never from where trains have run; kept by those, so a
+   route edit, a lever or a points tap changes it at once. Today's test is the whole network's (`oneWayRound`: every
+   train goes round a circuit). The new one is per move.
+2. **Following on one-way track.** A move whose whole way lies on one-way pieces, and doesn't end at a line end (trains
+   turn there), may follow a train going the same way: its booking takes the track up to that train's tail and the rest
+   as it gives it back (step 5's `sharesWith`). Every joint on it is in effect a waiting point (§3.3 rule 3). So a train
+   no longer waits at a loop or a signal until the one ahead has reached the next one. On two-way track nothing changes:
+   slots only.
+3. **Dead-end trees (§3.9 changed).** A dead end that branches past its mouth into several line ends takes one train per
+   line end, not one for the whole tree. A train going in books the stem and its own line end; one coming out books the
+   stem back to the mouth; the table keeps them apart on the stem, and the stem goes back behind each tail. A train going
+   in only to turn takes a free line end at the same points when its planned one is taken (as a loop's free road is
+   taken), never against a one-way signal.
+4. **Clear of the points (F5).** A train standing with points or a crossing under it whose move is refused books just
+   far enough on to clear them, if that track is free and nobody's booked it: never past a red or held signal, never
+   onto a slot another train holds, never turning. It then stands clear and the points are free for everyone else; its
+   card still says what it waits for. The same for a train put down, loaded or coupled there (one entry point: where it
+   stands, then its booking on).
+5. **The long train (F1).** A train held with its tail over points (it doesn't fit where it stands, and there's no
+   clear place) keeps those points, as it does today, and its card says so ("Long train: its tail is over the points")
+   with the fix (a longer loop or siding, or a shorter train).
+6. **The shadow** books rule 3 as declared (the same function), so `heldFree` judges followers the way the core lets
+   them run.
+
+**What players will notice:**
+- On a one-way circuit, a one-way loop road and any stretch all routes run the same way, trains follow each other close,
+  instead of one waiting at the loop or signal until the one ahead is through to the next.
+- In a branching siding (two line ends past one set of points), a train turns or calls in the free line end while
+  another stands in the other, instead of waiting at the loop.
+- A train left standing on points steps forward off them when it can, so the train it blocked gets by.
+- Two-way single track works as before: passing at loops, waiting at line ends and signals.
+
+**Kept for later steps, and why:** deleting `foreign`, `zoneOf`, `clearCap` and `capWith` needs every hand-run train
+booking its own way to the next waiting point; hand-run trains are kept apart today by the sim's following and the
+router's hand rule, and a ring of two hand-run trains with one loop would hold each other at the loop under slot-only
+booking (F9 takes their rule 3 off). Done here only if the gates allow; else step 7 with the one cap. F6's 1 s retry
+waits for event-driven asks (sections still ask every 0.1 s).
+
+**Gates (both modes, against main):** `npm test`, typecheck, lint; routing cases; fz40 and the full fuzz (known lists
+only shrink; every changed seed explained); jams 24 × 3 (`oneOwner` everywhere; no new `blockOne`, `greenHeld` or
+`lockRun`); `shadow:report`; `balance:sweep`; `bench:tick` (no dearer); `e2e:affected --run`; a green CI e2e run.
+`SECTIONS_MEMO` caches stay held to the fresh answer (`sections-memo.test.ts`), and any new cache joins them.
+
 ## 5. Summary for a non-programmer
 
 - Today five different parts of the game each have their own opinion about which train may use which bit of track, and
