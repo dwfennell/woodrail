@@ -40,7 +40,7 @@ import { propsInRect, type Footprint } from "../props/placement";
 import { fieldPrice, fieldSpot, plantField } from "../game/fields";
 import { rng } from "../lib/rng";
 import { CAR_SPECS, COUPLER_GAP, SIM_HZ, type CarKind } from "../sim";
-import { appendPiece, connectorRef, getPieceDef, indexOfRef, pieceOfRef, type PieceTypeId, type Pose } from "../track";
+import { appendPiece, connectorRef, findLowCrossing, getPieceDef, indexOfRef, pieceOfRef, type PieceTypeId, type Pose } from "../track";
 import { legFromCursor, lineLegs, runsLength } from "../game/route-path";
 import { topologyOf, trainLength } from "../economy/sections";
 import { play, type Blocked } from "./player";
@@ -1269,9 +1269,11 @@ function siding(P: Player): number | null {
 
 /**
  * Lays `type` on `ref` (an end of the track), either way round and by either of its ends, as the tray snaps it: the
- * first that joins there and passes `test` (its near and far ends' heights). Its piece and its far end's ref, or null.
+ * first that joins there and passes `test` (its near and far ends' heights), and with `legal`, the game's placement
+ * rules (as the tray's drag shows a way round it refuses: the player turns the piece). Its piece and its far end's
+ * ref, or null.
  */
-function layOn(P: Player, ref: number, type: PieceTypeId, test: (y: number, endY: number) => boolean = () => true): { id: number; far: number } | null {
+function layOn(P: Player, ref: number, type: PieceTypeId, test: (y: number, endY: number) => boolean = () => true, legal = false): { id: number; far: number } | null {
   const L = P.w.layout;
   for (const flipped of [false, true]) {
     const ends = getPieceDef(type, flipped).connectors.length;
@@ -1282,8 +1284,9 @@ function layOn(P: Player, ref: number, type: PieceTypeId, test: (y: number, endY
       const y = L.worldConnector(connectorRef(tmp, ci), peg).y;
       const endY = L.worldConnector(connectorRef(tmp, 1 - ci), peg).y;
       const q = L.getPiece(tmp)!;
+      const refused = legal && joins && rulesFor(P.w)(type, flipped, q.pose, q.y, tmp) !== null;
       L.removePiece(tmp);
-      if (!joins || !test(y, endY)) continue;
+      if (!joins || refused || !test(y, endY)) continue;
       const id = P.editor.place(type, q.pose, q.y, flipped);
       return { id, far: connectorRef(id, 1 - ci) };
     }
@@ -1306,9 +1309,20 @@ function bridgeOnSiding(P: Player, sw: number): number | null {
   let bridge = -1;
   let ok = false;
   const edited = P.editor.group(() => {
-    const up = layOn(P, end, "ramp", (y0, y1) => y1 > y0 + 1);
-    const span = up && layOn(P, up.far, "bridge");
-    const down = span && layOn(P, span.far, "ramp", (y0, y1) => y1 < y0 - 1);
+    const up = layOn(P, end, "ramp", (y0, y1) => y1 > y0 + 1, true);
+    const span = up && layOn(P, up.far, "bridge", undefined, true);
+    const down = span && layOn(P, span.far, "ramp", (y0, y1) => y1 < y0 - 1, true);
+    // (BALANCE_BRIDGE_TRACE=1: each try's pieces, what refused them, and what a ramp's headroom ran into.)
+    if (ENV.BALANCE_BRIDGE_TRACE) {
+      const e = L.worldConnector(end, peg);
+      P.note(`  bridge trace: siding's end at ${Math.round(e.x)},${Math.round(e.z)}; up ${up ? "ok" : "no"}, span ${span ? "ok" : "no"}, down ${down ? "ok" : "no"}`);
+      for (const x of [up, span, down]) {
+        if (!x) continue;
+        const q = L.getPiece(x.id)!;
+        const lc = findLowCrossing(L, q.type, q.flipped, q.pose, q.y, x.id);
+        P.note(`    ${q.type} at ${Math.round(q.pose.x)},${Math.round(q.pose.z)}: ${rulesFor(w)(q.type, q.flipped, q.pose, q.y, x.id) ?? "fine"}${lc === -1 ? "" : `, under piece ${lc} (${L.getPiece(lc)!.type})`}`);
+      }
+    }
     if (!span || !down) return;
     bridge = span.id;
     ok = [0, 1].every((c) => L.joinedConnector(connectorRef(bridge, c)) !== -1) &&
@@ -1325,6 +1339,12 @@ function bridgeOnSiding(P: Player, sw: number): number | null {
   expect(undone, "a failed bridge try is undone").toBe(true);
   return null;
 }
+
+/**
+ * Minutes the bridge goal waits for the workshop's yard to hold a bridge and its two ramps' planks at once (8; a
+ * planks card can fill it) before ordering them at the workshop instead.
+ */
+const BRIDGE_ORDER_WAIT = 3;
 
 /** The most pieces a spur to an old industry's stub may take: a short one, as a player lays to a ruin by the line. */
 const SPUR_PIECES = Number(ENV.BALANCE_SPUR_PIECES ?? 24);
@@ -1932,6 +1952,10 @@ class Playthrough {
   postoffice = -1;
   halt = -1;
   switchLaid = false;
+  /** The bridge goal's bridge and ramps were ordered at the workshop (the yard couldn't make all three at once). */
+  bridgeOrdered = false;
+  /** When the bridge goal first found the yard short of its planks (−1: not yet). */
+  bridgeShortFrom = -1;
   /** The switch goal's switch (its siding off the line), for the bridge goal's bridge on the siding's end. */
   siding = -1;
   joinedThird = false;
@@ -2481,7 +2505,21 @@ class Playthrough {
     }
     // The bridge goal, if joining towns didn't need one: a bridge laid into the line (it must be joined at both ends).
     if (goal === "build-bridge" && s.learned.has("bridges") && (this.joinedThird || this.idle > 3)) {
-      const why = P.make(new Map([["piece:bridge", 1], ["piece:ramp", 2]]));
+      const needs = new Map<ThingId, number>([["piece:bridge", 1], ["piece:ramp", 2]]);
+      // Made at once from the tray when the yard holds all 8 planks. It keeps only 7 (`WORKSHOP_SPARE`) while a town
+      // on the line wants planks, so after a few minutes' wait (a planks card may fill it) they're ordered at the
+      // workshop's card, made one at a time (as "Make a switch"), and laid from the toy box once all three are made.
+      // (Seeds 53, 74, 75, 91, 106 and 176 waited 2 hours for 8 planks: docs/agents/reports/2026-12-10-siding-bridge.md.)
+      const waiting = s.orders.some((id) => needs.has(id));
+      let why = waiting ? "waiting on the workshop's orders" : P.make(needs);
+      if (why?.startsWith("needs") && this.bridgeShortFrom < 0) this.bridgeShortFrom = P.minute;
+      if (why?.startsWith("needs") && !waiting && !this.bridgeOrdered && P.minute - this.bridgeShortFrom >= BRIDGE_ORDER_WAIT) {
+        for (const [id, n] of lacking(w, s, needs)) for (let i = 0; i < n; i++) P.crafting.order(id);
+        this.bridgeOrdered = true;
+        P.happened++;
+        P.note(`ordered a bridge and its ramps at the workshop for the goal (${why})`);
+        why = "waiting on the workshop's orders";
+      }
       if (!why) {
         const b = this.siding === -1 ? null : bridgeOnSiding(P, this.siding);
         P.note(b !== null ? "laid a bridge on the siding's end for the goal (the line didn't cross a river)" : "COULDN'T lay a bridge on the siding");
