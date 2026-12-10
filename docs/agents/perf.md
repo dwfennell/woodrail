@@ -314,8 +314,9 @@ Open ones, biggest first:
   draws 0–3 frames in 6 s (SwiftShader: a frame a second or two at DPR 2), the most at the gantry (its sawmill's saw)
   and the telegraph, and away from them all none. Left: a track change
   rebuilds every piece's instances (`TrackView.sync`, ~50 ms at 4× on this map); an underpass laid or taken up
-  rebuilds the whole felt sheet (`LandscapeView.setFeltHoles`); the depots' piles are placed again on every frame a
-  train moves (their CPU part; the upload is now only what's placed).
+  rebuilds the whole felt sheet (`LandscapeView.setFeltHoles`). (The depots' piles, placed again on every tick a train
+  moved or any crane worked, are now kept while only loads and cranes move: `DepotView`'s `piles` watermark, loads
+  placed at the next frame drawn. Warehouse, `idle-states.mjs` running: 97 → 45 ms in 20 s; away 322 → 106.)
 - **Idle tick**: `Game.frame` and `onFrame` cost ~1.3 ms a tick at 4× when nothing draws (~4% of the main thread),
   many small checks; nothing large left.
 

@@ -115,6 +115,7 @@ export function editLineById(economy: Economy, id: number, edit: (stops: RouteSt
     return { engine, route, heading: route ? line!.stops[route.next % Math.max(1, line!.stops.length)] : undefined, at: route?.next ?? 0 };
   });
   edit(line.stops);
+  economy.linesEdited++;
   if (line.stops.length === 0) {
     deleteLine(economy, line.id);
     return null;
@@ -232,6 +233,7 @@ export function renameLine(economy: Economy, id: number, name: string): void {
   const line = economy.lines.get(id);
   const n = name.trim().slice(0, LINE_NAME_MAX);
   if (line && n) line.name = n;
+  economy.linesEdited++;
 }
 
 /** Longest a line's name may be. */
@@ -249,6 +251,7 @@ export function recolourLine(economy: Economy, id: number, colour: string): void
     line.name = freeName(economy, to.name);
   }
   line.colour = colour;
+  economy.linesEdited++;
 }
 
 /**

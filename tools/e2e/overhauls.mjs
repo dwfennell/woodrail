@@ -138,7 +138,7 @@ const idle = await p.evaluate(async () => {
 check("4. 0 frames drawn idle with the card open", idle === 0, `${idle} frames`);
 
 // 5. A reload keeps the grade.
-await p.evaluate(() => window.woodrail.hud.closeCards?.());
+await p.evaluate(() => window.woodrail.hud.hideCards());
 await p.waitForTimeout(3000); // (saved)
 await p.reload();
 await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });

@@ -94,6 +94,7 @@ import { liveryOf } from "./paint-shop";
 import { hasLandForSale, keepLandForSale, landForSale, plotsAround, plotsForSale, prepareLandForSale, summitPoint, unlockPlot, type World } from "./world";
 import { plotKey, type PlotCoord } from "../landscape/grid";
 import { TrafficLog } from "./traffic";
+import { BOARD_PEGS, callsAt, pegRow } from "./line-pegs";
 
 /** The station house clock's hands' key in `ClockView` (a map part's, not a prop's). */
 const STATION_CLOCK_HANDS = "map:station-clock";
@@ -305,6 +306,8 @@ export class Game {
   private stationHands: ClockHands | undefined;
   /** A prop being moved by hand: not drawn where it stood. */
   private hiddenProp = -1;
+  /** The lines (`Economy.linesVersion`) and the signs (their view) the line pegs were last painted from. */
+  private pegsFrom: { version: number; economy: Economy | null; view: LandscapeView | null; stations: number } = { version: -1, economy: null, view: null, stations: -1 };
   paused = false;
   /** Which way trains run over each joint (`TrafficLog`): a one-way signal put down faces that way. */
   readonly traffic = new TrafficLog();
@@ -1728,6 +1731,7 @@ export class Game {
     if (this.roadVehiclesView.update(this.economy.roadVehicles, this.camera, this.ambientEye)) ambient = true;
     // The land around being made (`prepareAround`): a slice of it, before this frame is drawn.
     this.aroundSlice?.();
+    this.paintLinePegs();
     this.onFrame?.(dt);
     this.flourishes.update(dt);
     // A finger fling glides on between touches (a director glide or zoom takes over from it).
@@ -2136,6 +2140,27 @@ export class Game {
   /** How many people wait on a town's platform (Game mode's passengers; null: its usual few). Cheap when unchanged. */
   setWaiting(townId: number, count: number | null): void {
     if (this.landscapeView.setWaiting(townId, count)) this.invalidate();
+  }
+
+  /**
+   * The line pegs on the towns' name boards (spec 2026-12-10-station-line-pegs.md), painted again only when the lines
+   * changed (`Economy.linesVersion`), a town's station did, or the signs were made again (a new map or a load): a few
+   * numbers compared a frame, nothing else. A new picture casts no new shadow: `redraw()`, not `invalidate()`.
+   */
+  private paintLinePegs(): void {
+    const f = this.pegsFrom;
+    const version = this.economy.linesVersion;
+    if (f.version === version && f.economy === this.economy && f.view === this.landscapeView && f.stations === this.stations.size) return;
+    this.pegsFrom = { version, economy: this.economy, view: this.landscapeView, stations: this.stations.size };
+    const calls = callsAt(this.economy);
+    let painted = false;
+    for (const t of this.landscape.towns) {
+      const piece = this.stations.get(t.id);
+      const depot = piece === undefined ? undefined : this.economy.depotAtPiece(piece);
+      const colours = depot ? calls.get(depot.id) : undefined;
+      if (this.landscapeView.setSignPegs(t.id, colours ? pegRow(colours.map((l) => l.colour), BOARD_PEGS) : null)) painted = true;
+    }
+    if (painted) this.redraw();
   }
 
   /** What a town's sign shows beside its name (Game mode: what it wants; see `SignBadge`). */

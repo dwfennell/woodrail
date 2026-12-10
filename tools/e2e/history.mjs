@@ -159,9 +159,8 @@ async function phone() {
     await p.keyboard.press("Escape");
     await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
   };
-  /** Save, reload the page and open the game again (Continue). */
+  /** Reload the page and open the game again (Continue). The game saves on its way out (pagehide), as a player's does. */
   h.reload = async () => {
-    await p.evaluate(() => window.woodrail.saveNow?.());
     await p.waitForTimeout(3000);
     await p.reload();
     await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });

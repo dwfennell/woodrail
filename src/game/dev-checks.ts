@@ -1,8 +1,8 @@
 /**
  * The train invariants (src/sim/invariants.ts) on an `Economy`: the game's own world, as the dev builds, sections QA and
  * the play-throughs run it. `installDevChecks` is the dev builds' (`?dev`, or the dev server): main.ts calls it only
- * then, so a production build without `?dev` runs none of it. (A static import: a dynamic one split a 211 KB shared
- * chunk off the main bundle, one more fetch at every start; this way it's 8.9 KB, 3.4 KB gzipped, of the bundle.)
+ * then, so a production build without `?dev` runs none of it. (A dynamic import, `import("./game/dev-checks")`: its own
+ * chunk, dev-checks-*.js, about 28 KB, fetched only by a dev build and not part of the bundle every start fetches.)
  */
 import type { Economy } from "../economy";
 import type { Train } from "../sim";

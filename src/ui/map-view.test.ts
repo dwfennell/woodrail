@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { MapMarker } from "../game/map-markers";
-import { COMPACT_BAND, LOCK_OUT, compactBand, layoutMarkers, type MarkerSpot } from "./map-view";
+import { COMPACT_BAND, LOCK_OUT, compactBand, layoutMarkers, pegsHtml, type MarkerSpot } from "./map-view";
 
 const marker = (key: string, kind: MapMarker["kind"]): MapMarker => ({ key, kind, x: 0, z: 0, title: key, detail: "" });
 const LABEL = { w: 190, h: 52 };
@@ -158,5 +158,36 @@ describe("a ruin's lock", () => {
     const spots = layoutMarkers(m, pts, [{ w: 28 + LOCK_OUT, h: 28 + LOCK_OUT }, LABEL], 390, 72, 760);
     expectClear(spots, 390, 72, 760);
     expect(spots[0]).not.toBeNull();
+  });
+});
+
+describe("a map label's line pegs (spec 2026-12-10-station-line-pegs.md)", () => {
+  const c = ["#e0533d", "#2f6db5", "#e6b52c", "#3c9a5f", "#8a4fb5", "#e07b2e"];
+  const pegs = (html: string, cls: string) => {
+    const row = new RegExp(`<span class="map-pegs ${cls}"[^>]*>(.*?)</span>`).exec(html);
+    return row ? { colours: [...row[1].matchAll(/background-color:(#[0-9a-f]+)/g)].map((m) => m[1]), more: /\+(\d+)/.exec(row[1])?.[1] ?? null } : null;
+  };
+
+  it("draws nothing for a stop no line calls at", () => {
+    expect(pegsHtml(undefined)).toBe("");
+    expect(pegsHtml([])).toBe("");
+  });
+
+  it("draws one row, for both bands, when the lines fit the compact label", () => {
+    expect(pegs(pegsHtml(c.slice(0, 3)), "all")).toEqual({ colours: c.slice(0, 3), more: null });
+    expect(pegs(pegsHtml(c.slice(0, 3)), "full")).toBe(null);
+  });
+
+  it("collapses to +N past 4 on a full label and past 3 on a compact one", () => {
+    expect(pegs(pegsHtml(c.slice(0, 4)), "full")).toEqual({ colours: c.slice(0, 4), more: null });
+    expect(pegs(pegsHtml(c.slice(0, 4)), "short")).toEqual({ colours: c.slice(0, 2), more: "2" });
+    expect(pegs(pegsHtml(c), "full")).toEqual({ colours: c.slice(0, 3), more: "3" });
+    expect(pegs(pegsHtml(c), "short")).toEqual({ colours: c.slice(0, 2), more: "4" });
+  });
+
+  it("writes only a hex colour into the markup (a save's colour is any short string)", () => {
+    const html = pegsHtml(['red"><img src=x onerror=alert(1)>']);
+    expect(html).not.toContain("<img");
+    expect(html).toContain("background-color:#8a7a66");
   });
 });

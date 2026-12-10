@@ -6,6 +6,7 @@ import { siteWhy } from "./industries";
 import { editLine } from "./lines";
 import { BRIDGE_JOIN_HINT, BRIDGE_KNOWN_HINT, BUY_LAND_COINS, BUY_LAND_HINT, goalTickTitle, GOALS, payGoal, plotsBought, GoalTracker, NOTHING_ACROSS_HINT, NOTHING_ACROSS_KNOWN, MAKE_SWITCH_HINT, OPEN_INDUSTRY_GOALS, secondEngineTip, SAWMILL_JOIN_HINT, SWITCH_JOIN_HINT, SWITCH_ORDERED_HINT, TWO_TRAINS_HINT, trayRing } from "./goals";
 import mainSrc from "../main.ts?raw";
+import traySrc from "./tray-gate.ts?raw";
 import panelSrc from "../ui/workshop-panel.ts?raw";
 import { Crafting, keepsForOrder } from "./crafting";
 import { buildStarterWorld, createWorld, fixedPieces, plotsForSale, STARTER_SEED, syncIndustries, unlockPlot, type World } from "./world";
@@ -436,8 +437,10 @@ describe("GoalTracker", () => {
     expect(trayRing(goal("learn-switches"), w)).toBe(null);
     expect(trayRing(goal("place-workshop"), w)).toBe("depot-workshop");
     // The tray's ring follows the current goal (not "a workshop while none is placed"), redrawn when one ticks.
-    expect(mainSrc).toMatch(/item\.type === trayRing\(goals\.current\(\), game\.world\)/);
-    expect(mainSrc).not.toMatch(/item\.type === "depot-workshop" && workshops\(game\.world\)\.length === 0/);
+    // (The tray's gating is src/game/tray-gate.ts; main.ts hands it the current goal.)
+    expect(traySrc).toMatch(/item\.type === trayRing\(this\.host\.currentGoal\(\), game\.world\)/);
+    expect(mainSrc).toMatch(/currentGoal: \(\) => goals\.current\(\)/);
+    for (const src of [mainSrc, traySrc]) expect(src).not.toMatch(/item\.type === "depot-workshop" && workshops\(game\.world\)\.length === 0/);
   });
 
   it("research switches: done once learned; with no school, the hint says to place one", () => {

@@ -12,133 +12,137 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { classify, refersToClasses, refersToWords } from "./lib/diff-kind.mjs";
 import { ROOT } from "./lib/groups.mjs";
+import { checkHandle } from "./debug-handle-check.mjs";
 
 /** Each suite: its npm script, and whether it has groups (E2E_ONLY, --list, resume through scripts/e2e/lib/groups.mjs). */
 export const SUITES = {
-  touch: { script: "e2e:touch", groups: true, minutes: 40 },
-  click: { script: "e2e:click", groups: true, minutes: 40 },
-  draw: { script: "e2e:draw", groups: true, minutes: 90 },
+  touch: { script: "e2e:touch", groups: true },
+  click: { script: "e2e:click", groups: true },
+  draw: { script: "e2e:draw", groups: true },
   roads: { script: "e2e:roads", groups: true },
-  names: { script: "e2e:names", minutes: 12 },
-  cloud: { script: "e2e:cloud", groups: true, minutes: 20 },
-  tutorial: { script: "e2e:tutorial" },
+  names: { script: "e2e:names" },
+  cloud: { script: "e2e:cloud", groups: true },
+  tutorial: { script: "e2e:tutorial", groups: true },
   joints: { script: "e2e:joints", groups: true },
-  rotate: { script: "e2e:rotate", groups: true, minutes: 6 },
-  flip: { script: "e2e:flip", groups: true, minutes: 8 },
+  rotate: { script: "e2e:rotate", groups: true },
+  flip: { script: "e2e:flip", groups: true },
   ramps: { script: "e2e:ramps", groups: true },
   tray: { script: "e2e:tray", groups: true },
   decks: { script: "e2e:decks" },
-  kits: { script: "e2e:kits", minutes: 12 },
+  kits: { script: "e2e:kits" },
   "kits-game": { script: "e2e:kits-game" },
-  "tray-shelves": { script: "e2e:tray-shelves", minutes: 8 },
-  "yard-machines": { script: "e2e:yard-machines", minutes: 4 },
+  "tray-shelves": { script: "e2e:tray-shelves" },
+  "yard-machines": { script: "e2e:yard-machines" },
   "station-clock": { script: "e2e:station-clock" },
   "big-stations": { script: "e2e:big-stations" },
-  "halt-names": { script: "e2e:halt-names", minutes: 12 },
-  "lines-here": { script: "e2e:lines-here", minutes: 3 },
-  landscaping: { script: "e2e:landscaping", minutes: 3 },
-  "plots-ready": { script: "e2e:plots-ready", minutes: 5 },
-  "station-upgrade": { script: "e2e:station-upgrade", minutes: 5 },
-  "station-touches": { script: "e2e:station-touches", minutes: 5 },
+  "halt-names": { script: "e2e:halt-names", groups: true },
+  "lines-here": { script: "e2e:lines-here" },
+  "line-pegs": { script: "e2e:line-pegs" },
+  landscaping: { script: "e2e:landscaping" },
+  "plots-ready": { script: "e2e:plots-ready" },
+  "station-upgrade": { script: "e2e:station-upgrade" },
+  "station-touches": { script: "e2e:station-touches" },
   lift: { script: "e2e:lift" },
   loop: { script: "e2e:loop" },
-  research: { script: "e2e:research", minutes: 3 },
-  "research-wide": { script: "e2e:research-wide", minutes: 2 },
-  prefetch: { script: "e2e:prefetch", groups: true, minutes: 1 },
+  research: { script: "e2e:research", groups: true },
+  "research-wide": { script: "e2e:research-wide" },
+  prefetch: { script: "e2e:prefetch", groups: true },
   growth: { script: "e2e:growth" },
-  "copy-map": { script: "e2e:copy-map", minutes: 2 },
-  "boot-retry": { script: "e2e:boot-retry", minutes: 1 },
-  "town-drag": { script: "e2e:town-drag", minutes: 4 },
-  "moved-house": { script: "e2e:moved-house", minutes: 5 },
-  "town-shape": { script: "e2e:town-shape", minutes: 2 },
+  "copy-map": { script: "e2e:copy-map" },
+  "boot-retry": { script: "e2e:boot-retry" },
+  "town-drag": { script: "e2e:town-drag" },
+  "moved-house": { script: "e2e:moved-house" },
+  "town-shape": { script: "e2e:town-shape" },
   school: { script: "e2e:school" },
-  sites: { script: "e2e:sites", groups: true, minutes: 37 },
+  sites: { script: "e2e:sites", groups: true },
   "train-parts": { script: "e2e:train-parts" },
-  "train-summary": { script: "e2e:train-summary", minutes: 8 },
-  "not-loading": { script: "e2e:not-loading", minutes: 3 },
-  "load-in-place": { script: "e2e:load-in-place", minutes: 4 },
-  "engine-names": { script: "e2e:engine-names", minutes: 2 },
-  dispatcher: { script: "e2e:dispatcher", minutes: 10 },
-  "new-game": { script: "e2e:new-game", minutes: 8 },
-  saves: { script: "e2e:saves", minutes: 6 },
-  "lost-save": { script: "e2e:lost-save", minutes: 3 },
-  "save-safety": { script: "e2e:save-safety", minutes: 5 },
-  civic: { script: "e2e:civic", minutes: 5 },
-  "paint-picker": { script: "e2e:paint-picker", minutes: 4 },
+  "train-summary": { script: "e2e:train-summary" },
+  "not-loading": { script: "e2e:not-loading" },
+  "load-in-place": { script: "e2e:load-in-place" },
+  "engine-names": { script: "e2e:engine-names" },
+  dispatcher: { script: "e2e:dispatcher" },
+  "new-game": { script: "e2e:new-game", groups: true },
+  saves: { script: "e2e:saves" },
+  "lost-save": { script: "e2e:lost-save" },
+  "save-safety": { script: "e2e:save-safety" },
+  civic: { script: "e2e:civic" },
+  "paint-picker": { script: "e2e:paint-picker" },
   stickers: { script: "e2e:stickers" },
-  stats: { script: "e2e:stats", minutes: 2 },
+  stats: { script: "e2e:stats" },
   workshop: { script: "e2e:workshop" },
-  warehouse: { script: "e2e:warehouse", minutes: 6 },
-  "stock-levels": { script: "e2e:stock-levels", minutes: 5 },
-  water: { script: "e2e:water", minutes: 8 },
-  seaport: { script: "e2e:seaport", minutes: 8 },
-  "focus-ring": { script: "e2e:focus-ring", minutes: 4 },
-  "hopper-load": { script: "e2e:hopper-load", minutes: 1.5 },
-  locked: { script: "e2e:locked", minutes: 6 },
-  "phone-room": { script: "e2e:phone-room", minutes: 4 },
-  signals: { script: "e2e:signals", groups: true, minutes: 19 },
-  "learn-more": { script: "e2e:learn-more", minutes: 2 },
-  life: { script: "e2e:life", minutes: 4 },
+  warehouse: { script: "e2e:warehouse" },
+  "stock-levels": { script: "e2e:stock-levels" },
+  water: { script: "e2e:water", groups: true },
+  seaport: { script: "e2e:seaport", groups: true },
+  "focus-ring": { script: "e2e:focus-ring" },
+  "hopper-load": { script: "e2e:hopper-load" },
+  locked: { script: "e2e:locked" },
+  "phone-room": { script: "e2e:phone-room" },
+  signals: { script: "e2e:signals", groups: true },
+  "learn-more": { script: "e2e:learn-more" },
+  life: { script: "e2e:life" },
   "low-bridge": { script: "e2e:low-bridge", groups: true },
-  "depot-tracks": { script: "e2e:depot-tracks", minutes: 6 },
-  post: { script: "e2e:post", minutes: 5 },
-  "gl-lost": { script: "e2e:gl-lost", minutes: 4 },
-  "gl-lost-desktop": { script: "e2e:gl-lost-desktop", minutes: 2 },
-  "shadow-pan": { script: "e2e:shadow-pan", minutes: 6 },
-  leftovers: { script: "e2e:leftovers", minutes: 14 },
+  "depot-tracks": { script: "e2e:depot-tracks" },
+  post: { script: "e2e:post" },
+  "gl-lost": { script: "e2e:gl-lost" },
+  "gl-lost-desktop": { script: "e2e:gl-lost-desktop" },
+  "shadow-pan": { script: "e2e:shadow-pan" },
+  leftovers: { script: "e2e:leftovers" },
   "sandbox-chains": { script: "e2e:sandbox-chains" },
-  airport: { script: "e2e:airport", minutes: 8 },
-  destinations: { script: "e2e:destinations", minutes: 5 },
-  airship: { script: "e2e:airship", minutes: 8 },
-  circus: { script: "e2e:circus", minutes: 6 },
-  fairs: { script: "e2e:fairs", minutes: 4 },
-  overhauls: { script: "e2e:overhauls", minutes: 3 },
-  grand: { script: "e2e:grand", minutes: 6 },
-  clockmaker: { script: "e2e:clockmaker", minutes: 4 },
-  power: { script: "e2e:power", minutes: 6 },
-  radio: { script: "e2e:radio", minutes: 6 },
-  secrets: { script: "e2e:secrets", minutes: 6 },
-  wonders: { script: "e2e:wonders", minutes: 6 },
-  sky: { script: "e2e:sky", groups: true, minutes: 50 },
-  crane: { script: "e2e:crane", minutes: 4 },
-  tunnels: { script: "e2e:tunnels", minutes: 6 },
-  rack: { script: "e2e:rack", minutes: 3 },
-  metro: { script: "e2e:metro", minutes: 3 },
-  "feature-tips": { script: "e2e:feature-tips", minutes: 6 },
-  "situation-help": { script: "e2e:situation-help", minutes: 8 },
-  "situation-blocks": { script: "e2e:situation-blocks", minutes: 8 },
-  "situation-loops": { script: "e2e:situation-loops", minutes: 8 },
-  "situation-paused": { script: "e2e:situation-paused", minutes: 3 },
-  "situation-yard": { script: "e2e:situation-yard", minutes: 8 },
-  "routes-ux": { script: "e2e:routes-ux", minutes: 6 },
-  "route-insert": { script: "e2e:route-insert", minutes: 4 },
-  "train-off-line": { script: "e2e:train-off-line", minutes: 4 },
-  "line-details": { script: "e2e:line-details", minutes: 8 },
-  "swap-engine": { script: "e2e:swap-engine", minutes: 4 },
-  history: { script: "e2e:history", minutes: 6 },
-  "tech-tree-5": { script: "e2e:tech-tree-5", minutes: 4 },
+  airport: { script: "e2e:airport" },
+  destinations: { script: "e2e:destinations" },
+  airship: { script: "e2e:airship" },
+  circus: { script: "e2e:circus" },
+  fairs: { script: "e2e:fairs" },
+  overhauls: { script: "e2e:overhauls" },
+  grand: { script: "e2e:grand", groups: true },
+  clockmaker: { script: "e2e:clockmaker" },
+  power: { script: "e2e:power" },
+  radio: { script: "e2e:radio" },
+  secrets: { script: "e2e:secrets" },
+  wonders: { script: "e2e:wonders", groups: true },
+  sky: { script: "e2e:sky", groups: true },
+  crane: { script: "e2e:crane" },
+  tunnels: { script: "e2e:tunnels" },
+  rack: { script: "e2e:rack" },
+  metro: { script: "e2e:metro" },
+  "feature-tips": { script: "e2e:feature-tips" },
+  "situation-help": { script: "e2e:situation-help" },
+  "situation-blocks": { script: "e2e:situation-blocks" },
+  "situation-loops": { script: "e2e:situation-loops" },
+  "situation-paused": { script: "e2e:situation-paused" },
+  "situation-yard": { script: "e2e:situation-yard" },
+  "routes-ux": { script: "e2e:routes-ux" },
+  "route-insert": { script: "e2e:route-insert" },
+  "train-off-line": { script: "e2e:train-off-line" },
+  "line-details": { script: "e2e:line-details" },
+  "swap-engine": { script: "e2e:swap-engine" },
+  history: { script: "e2e:history" },
+  "tech-tree-5": { script: "e2e:tech-tree-5" },
+  places: { script: "e2e:places", groups: true },
+  // (In Playwright's WebKit: CI installs it on the shard that runs it, scripts/e2e/ci.mjs `webkit`.)
+  webkit: { script: "e2e:webkit", groups: true, browser: "webkit" },
 };
 
 /** What an unmapped path gets: the suites that touch the most of the game. */
 /** touch and click whole: the nightly run (`npm run e2e:affected -- --nightly`), and what a change to them selects. */
 export const CORE = ["touch", "click"];
 
-/**
- * Seconds a group takes, for the estimate (a suite's groups not here: its minutes shared out evenly). touch: a full run
- * on 4 cores with SwiftShader, 2026-11-05 (claude/qa-speed).
- */
-const GROUP_SECONDS = {
-  touch: { "sandbox-shelves": 39, "map-taps": 20, "select-drag": 165, redrawn: 7, flick: 12, "lever-pins": 49, "under-car": 10, "toast-through": 2, trap: 36, "dead-end": 13, routes: 125, defaults: 43, restore: 125, wait: 58, wye: 59, stuck: 109, "stuck-lines": 103, forward: 28, "hand-wait": 33, "leave-now": 17, via: 47, follow: 12, "route-keep": 35, "tight-curves": 105, blocker: 50, "train-card": 33, "place-facing": 27, "front-join": 24, "tabs-reach": 46, feedback: 19, "route-ux": 100, "route-ux-more": 72, "route-reorder": 95, "route-share": 61, "route-ring": 75, slips: 116, "double-three-way": 62, "turntable-taps": 87, "game-shelves": 51 },
-};
-const GROUP_COUNT = { touch: 39, click: 8 };
+/** CI's duration table (scripts/e2e/durations.json): seconds a suite and a group. The one table (report T8). */
+export function durationTable() {
+  return JSON.parse(readFileSync(join(ROOT, "scripts/e2e/durations.json"), "utf8"));
+}
 
-/** Rough minutes for what `want` selects (a suite whole: its minutes, else 5; groups: theirs). */
-export function estimate(want) {
+/**
+ * Rough minutes for what `want` selects, from durations.json (a suite whole: its seconds; a group: its own, else its
+ * suite's shared out over the groups the table knows for it). `--check` fails on a suite without an entry.
+ */
+export function estimate(want, d = durationTable()) {
   let total = 0;
   for (const [suite, g] of want) {
-    const whole = SUITES[suite].minutes ?? 5;
-    if (g === "all") total += whole;
-    else for (const name of g) total += (GROUP_SECONDS[suite]?.[name] ?? (whole * 60) / (GROUP_COUNT[suite] ?? 1)) / 60;
+    const whole = d.suites[suite] ?? 300;
+    if (g === "all") total += whole / 60;
+    else for (const name of g) total += (d.groups?.[suite]?.[name] ?? whole / Math.max(1, Object.keys(d.groups?.[suite] ?? {}).length)) / 60;
   }
   return total;
 }
@@ -199,20 +203,28 @@ export const RULES = [
   ],
   // The suites themselves, and what they share.
   ["scripts/e2e/lib/**", SMOKE],
+  // (The shared start-up: the suites built on it. Add each suite moved onto it.)
+  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial", "halt-names", "seaport", "sites", "places", "webkit"]],
   ["scripts/e2e/feedback-flow.mjs", ["touch:feedback", "click:feedback"]],
   ["scripts/e2e/pin-clocks.mjs", [...SMOKE, "station-clock", "signals", "life", "gl-lost"]],
   ["scripts/e2e/affected.mjs", []],
-  // CI's planner and runner (.github/workflows/e2e.yml): no suite of its own; the workflow's own run is its test.
-  [["scripts/e2e/ci.mjs", "scripts/e2e/durations.json", ".github/**"], []],
+  // CI's planner and runner (.github/workflows/e2e.yml), its unit shards by time and its timings: no suite of their
+  // own; the workflow's own run is their test.
+  [["scripts/e2e/ci.mjs", "scripts/e2e/durations.json", ".github/**", "scripts/unit-shards.mjs", "scripts/unit-durations.json", "tools/ci-times.mjs", "scripts/e2e/fold-durations.mjs"], []],
   // The Pages deploy's keeping of old builds' files: its unit test (scripts/pages-keep-assets.test.mjs); nothing in the game.
   [["scripts/pages-keep-assets.mjs", "scripts/pages-keep-assets.test.mjs"], []],
   ["scripts/e2e/phone-audit.mjs", []],
   ["scripts/e2e/track-pieces.mjs", [TOUCH_PIECES]],
+  // The prepared maps (tools/e2e/make-maps.mjs writes them): the suites that open them. The maker itself is run by hand.
+  ["tools/e2e/maps/**", ["grand:projects", "places"]],
+  ["tools/e2e/make-maps.mjs", []],
   ["tools/e2e/**", []], // (each file maps to its own suite: see suiteOfScript)
 
   // Build and page.
   [["package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "index.html", "public/**"], [...SMOKE, "tray"]],
   [["src/main.ts", "src/game/boot-env.ts", "src/game/loading-screen.ts"], SMOKE],
+  // In WebKit (Safari's engine, an iPhone's): the page, the start-up, the renderer and its tier, saves and storage.
+  [["package.json", "package-lock.json", "vite.config.ts", "index.html", "src/main.ts", "src/boot-guard.ts", "src/game/boot-env.ts", "src/game/game.ts", "src/render/quality.ts", "src/persist/save.ts", "src/persist/slots.ts", "src/persist/startup.ts", "src/persist/storage-life.ts", "src/persist/write-guard.ts", "src/persist/autosave-gate.ts"], ["webkit"]],
   // The boot guard: a script that won't load reloads the page, then asks (inlined into index.html by vite.config.ts).
   [["src/boot-guard.ts", "scripts/boot-guard-inline.mjs", "vite.config.ts", "index.html"], ["boot-retry"]],
   // (boot-env.ts: the start-up that was main.ts's: Your games' slots, save safety and the unreadable save kept, the
@@ -233,7 +245,7 @@ export const RULES = [
   // (The engines' plates share their atlas with halts' boards.)
   [["src/render/name-plates.ts", "src/render/train-view.ts"], ["engine-names"]],
   // Town places, treats and the paint shop (spec 2026-11-04-civic-leisure-design.md).
-  [["src/game/places.ts", "src/game/place-row.ts", "src/game/paint-shop.ts", "src/ui/places-row.ts", "src/ui/paint-sheet.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/render/train-models.ts", "src/render/train-view.ts"], ["civic", "paint-picker"]],
+  [["src/game/places.ts", "src/game/place-row.ts", "src/game/paint-shop.ts", "src/ui/places-row.ts", "src/ui/paint-sheet.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/render/train-models.ts", "src/render/train-view.ts"], ["civic", "paint-picker", "places"]],
   ["src/routing/**", [TOUCH_ROUTES, "click:routes", "signals", "warehouse", "stock-levels", "depot-tracks"]],
   ["src/track/**", [TOUCH_TRACK, CLICK_INPUT, "draw", "joints", "ramps", "kits", "decks", "lift", "loop", "low-bridge"]],
   ["src/track/underpass.ts", ["low-bridge"]],
@@ -263,6 +275,8 @@ export const RULES = [
   ["src/play/bugmaps/**", []],
   // Our own reference maps' builder (src/play/own-maps) and the jams bar's runner: headless, no page.
   ["src/play/own-maps/**", []],
+  // The placement checks as they were, kept as overlap-index.test.ts's oracle: a unit test's, no page.
+  ["src/play/overlap-scan.ts", []],
   ["scripts/jams.mjs", []],
 
   // Rendering.
@@ -384,6 +398,9 @@ export const RULES = [
   [["src/game/lines-view-controller.ts", "src/game/routes-controller.ts"], ["route-insert", "train-off-line", "destinations"]],
   // "Lines here" on a place's card (2026-12-06): a row a line, its trains and their cars, on the user's warehouse.
   [["src/game/lines-here.ts", "src/game/lines-view-controller.ts", "src/game/lines.ts", "src/game/train-summary.ts", "src/economy/wagons.ts", "src/ui/hud.ts", "src/style.css", "tools/e2e/lines-here.mjs", "docs/agents/reports/2026-12-06-warehouse-lines-here.txt"], ["lines-here"]],
+  // Line pegs on station signs (spec 2026-12-10-station-line-pegs.md): a peg per line on the towns' boards and the
+  // Map view's labels, made, recoloured and taken off by taps.
+  [["src/game/line-pegs.ts", "src/game/lines.ts", "src/game/map-markers.ts", "src/game/map-view-controller.ts", "src/render/town-sign.ts", "src/render/landscape-view.ts", "src/ui/map-view.ts", "src/ui/line-sheet.ts", "src/game/game.ts", "tools/e2e/line-pegs.mjs"], ["line-pegs"]],
   ["src/game/engine-card-controller.ts", ["feature-tips", "train-off-line", "situation-yard"]],
   ["src/game/depot-cards-controller.ts", ["depot-tracks", "seaport", "yard-machines", "radio", "airship", "airport"]],
   [["src/game/signal-place.ts", "src/game/signal-hand.ts", "src/game/traffic.ts"], ["signals"]],
@@ -412,6 +429,37 @@ export const RULES = [
   // A moved house or street and what's left behind: the undo guard, the save's heal, the town's tile redrawn.
   [["src/game/road-hand.ts", "src/props/towns.ts", "src/render/dressing/tiles.ts", "src/editor/editor.ts", "src/persist/save.ts", "src/landscape/clearance.ts"], ["moved-house", "town-drag"]],
   [["src/game/crafting.ts", "src/game/workshop-text.ts"], ["workshop", "growth"]],
+  // Slices pulled out of main.ts's boot() (review C3), each mapped to its screens instead of all that names main.ts.
+  // (app-context.ts: types only, what the slices share; tsc checks every slice against it.)
+  ["src/game/app-context.ts", []],
+  // The tray's gating in Game mode: what comes out (locked, made on the spot at the workshop, given back), its badges,
+  // road squares bought, Raise and Lower locked till Landscaping, a drawn line's stock.
+  ["src/game/tray-gate.ts", ["touch:game-shelves", "locked", "workshop", "roads", "kits-game", "landscaping", "growth"]],
+  // The map's room and framing in it: a card's subject kept clear of the card (the train card, a place's), a line's stops
+  // while planning, a plot for sale, the room on a phone.
+  ["src/game/room-framing.ts", [...SMOKE, "touch:routes", "phone-room", "plots-ready", "route-insert"]],
+  // A town's card: its ledger and tabs, Next up, its Places and Treats, its fairs, its station's upgrades.
+  ["src/game/town-card-controller.ts", [...TOWNS, "civic", "fairs", "post", "grand", "locked", "station-touches", "big-stations", "places"]],
+  // The late game's places' payoffs (e2e:places): visitors' fares, the funfair's food, the bank's land, the treats.
+  [["src/game/passengers.ts", "src/game/rewards.ts", "src/game/landscaping.ts", "src/ui/land-card.ts", "src/game/landmarks.ts"], ["places"]],
+  // Old industries' ruins: a ruin's card, Clear and Restore, track held over one, the toast a blueprint's ruin gets.
+  ["src/game/ruins-controller.ts", ["sites"]],
+  // The land tools: the Land tab's (Sandbox's free edit of a square, one undo step), Game mode's Raise and Lower.
+  ["src/game/landscaping-controller.ts", ["landscaping", "low-bridge", "tunnels", "rack"]],
+  // The once-a-second tick: the workshop's keeps, a warehouse's toast, harbours, airships, planes, barges, people, the
+  // circus, fairs, overhauls, the Royal Train, power, the metro, buses, the platforms' people.
+  ["src/game/second-tick.ts", ["workshop", "warehouse", "stock-levels", "seaport", "water", "airport", "airship", "circus", "fairs", "overhauls", "power", "radio", "metro", "grand"]],
+  // Saving: a save after a change, the 5 s autosave, on the way out of the page (pagehide), Your games' facts and picture,
+  // cloud saves coming on, the stats' stretch of play, the drawing lost.
+  ["src/game/save-controller.ts", ["saves", "lost-save", "save-safety", "cloud", "stats", "new-game", "gl-lost"]],
+  // Your games: its sheet, a game opened or made beside the others, Continue, an earlier version restored.
+  ["src/game/games-controller.ts", ["saves", "lost-save", "save-safety", "new-game", "cloud"]],
+  // The title's cloud offers and Continue from cloud; the opening screen at start-up (the title over the loading screen).
+  ["src/game/title-controller.ts", [...SMOKE, "cloud", "boot-retry", "saves", "phone-room"]],
+  // The debug handle (window.woodrail): how every suite drives the game. Its check has no suite of its own (it runs in
+  // e2e:affected --check and CI's lint job).
+  ["src/debug/debug-handle.ts", SMOKE],
+  ["scripts/e2e/debug-handle-check.mjs", []],
   [["src/game/warehouse-text.ts", "src/game/cargo-drop.ts", "src/game/supply.ts"], ["warehouse", "stock-levels", "train-summary"]],
   [["src/game/map-sites.ts", "src/game/restore.ts", "src/game/across-river.ts", "src/game/map-markers.ts", "src/game/landmarks.ts", "src/game/harbours.ts"], ["sites"]],
   [["src/game/road-*", "src/game/town-cars.ts", "src/game/buses.ts", "src/game/delivery-vans.ts", "src/game/vans.ts"], ["roads", "post"]],
@@ -470,6 +518,8 @@ export const RULES = [
 
 // A tiny glob: ** any depth, * within a path segment.
 const globRe = (g) => new RegExp("^" + g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?/g, "\0").replace(/\*/g, "[^/]*").replace(/\0/g, ".*") + "$");
+/** Maps under docs/ that e2e suites load (report T7): not ignored with the rest of docs/. */
+export const REPORT_MAPS = ["docs/agents/reports/*.txt"];
 const matches = (globs, path) => (Array.isArray(globs) ? globs : [globs]).some((g) => globRe(g).test(path));
 
 /** An e2e script's own suite: the suite whose npm script runs it. */
@@ -523,6 +573,13 @@ function changedLines(base, path) {
  */
 export const COPY_SMOKE = ["touch:game-shelves,train-card"];
 
+/**
+ * What a layout-only CSS change gets on top of the suites whose scripts name the changed rules' classes
+ * (lib/diff-kind.mjs, "layout"): SMOKE, the game's main screens at a phone's size and a desktop's, by touch and mouse,
+ * so a change that moves a neighbour out of reach on a screen no suite names is still caught somewhere.
+ */
+export const LAYOUT_SMOKE = SMOKE;
+
 /** A suite's e2e script and the local scripts it imports (not lib/), as [path, source]. */
 function suiteSources(suite, read) {
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -559,8 +616,10 @@ export function gitReaders(base) {
  *
  * A file whose change is only comments maps to nothing; only words ("copy", see lib/diff-kind.mjs) or only paint
  * (CSS colours, shadows) maps to the suites that refer to those words or classes, and COPY_SMOKE, instead of its
- * rules. An e2e script's own words-only change still runs its own suite (its words are what it asserts). Anything
- * else is code, and gets the rules as before.
+ * rules. Only class-scoped CSS layout ("layout": every rule changed is scoped by classes that aren't utilities) maps
+ * to the suites whose scripts name those classes, and LAYOUT_SMOKE; with no suite naming them, to its rules. An e2e
+ * script's own words-only change still runs its own suite (its words are what it asserts). Anything else is code, and
+ * gets the rules as before.
  */
 export function affected(paths, base = null, readers = base ? gitReaders(base) : null) {
   const want = new Map();
@@ -578,11 +637,22 @@ export function affected(paths, base = null, readers = base ? gitReaders(base) :
   let sources = null;
   const allSources = () => (sources ??= Object.keys(SUITES).map((s) => [s, suiteSources(s, readers.after)]));
   for (const path of paths) {
+    // A map a suite loads (docs/agents/reports/*.txt, under docs/** otherwise ignored): the suites whose scripts name
+    // it, and any rule naming it (report T7). One no suite names is the unit corpus's alone (corpus.test.ts).
+    if (matches(REPORT_MAPS, path)) {
+      const name = path.split("/").pop();
+      const read = readers?.after ?? ((p) => (existsSync(join(ROOT, p)) ? readFileSync(join(ROOT, p), "utf8") : null));
+      const hits = Object.keys(SUITES).filter((s) => suiteSources(s, read).some(([, src]) => src.includes(name)));
+      hits.forEach(add);
+      for (const [globs, targets] of RULES) if (matches(globs, path)) targets.forEach(add);
+      light.push({ path, kind: "map", suites: hits });
+      continue;
+    }
     if (matches(IGNORE, path)) continue;
     const own = /^(scripts|tools)\/e2e\/[^/]+\.mjs$/.test(path) && suiteOfScript(path);
     const change = readers ? classify(path, readers.before(path), readers.after(path)) : { kind: "code" };
     if (change.kind === "same" || change.kind === "comment") { light.push({ path, kind: change.kind === "same" ? "comment" : change.kind }); continue; }
-    if (change.kind === "copy" || change.kind === "paint") {
+    if (change.kind === "copy" || change.kind === "paint" || change.kind === "layout") {
       const hits = [];
       for (const [suite, files] of allSources()) {
         for (const [file, src] of files) {
@@ -598,8 +668,15 @@ export function affected(paths, base = null, readers = base ? gitReaders(base) :
           break;
         }
       }
+      if (change.kind === "layout" && !hits.length) {
+        // (A layout change no suite looks at: the rules, as code. When in doubt, broad.)
+        for (const [globs, targets] of RULES) if (matches(globs, path)) targets.forEach(add);
+        if (own) add(own);
+        light.push({ path, kind: "layout", classes: change.classes, suites: [], ruled: true });
+        continue;
+      }
       if (own && !hits.some((h) => h.split(":")[0] === own)) (add(own), hits.push(own));
-      COPY_SMOKE.forEach(add);
+      (change.kind === "layout" ? LAYOUT_SMOKE : COPY_SMOKE).forEach(add);
       light.push({ path, kind: change.kind, ...(change.strings ? { strings: change.strings } : { classes: change.classes }), suites: hits });
       continue;
     }
@@ -640,7 +717,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         lists[suite] ??= execFileSync("node", [file, "--list"], { cwd: ROOT, encoding: "utf8" }).split("\n").map((l) => l.split("\t")[0]);
         for (const g of gl.split(",")) if (!lists[suite].includes(g)) bad.push(`${suite} has no group ${g}`);
       }
-    console.log(bad.length ? [...new Set(bad)].join("\n") : "affected.mjs: every rule names a real suite and group");
+    // Every suite has a time in durations.json (CI's shard balance and kill time, and the estimate here: report T8).
+    const table = durationTable();
+    for (const suite of Object.keys(SUITES)) if (typeof table.suites[suite] !== "number") bad.push(`${suite} has no seconds in scripts/e2e/durations.json`);
+    console.log(bad.length ? [...new Set(bad)].join("\n") : "affected.mjs: every rule names a real suite and group, and every suite has a duration");
+    // And every `woodrail.…` path the suites use is one the debug handle declares (scripts/e2e/debug-handle-check.mjs).
+    const handle = checkHandle();
+    if (handle.failures.length > 0) bad.push(...handle.failures);
+    console.log(handle.failures.length ? `debug handle: undeclared paths:\n  ${handle.failures.join("\n  ")}` : `debug handle: all ${handle.paths} paths the suites use are declared`);
     process.exit(bad.length ? 1 : 0);
   }
   const base = args.find((a) => !a.startsWith("--")) ?? "origin/main";
@@ -661,7 +745,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   }
   console.log(`${paths.length} paths changed against ${base}.`);
   for (const l of light) {
-    const what = l.kind === "comment" ? "comments only: no suite" : l.kind === "copy" ? `words only (${l.strings.length} strings): ${l.suites.join(", ") || "no suite refers to them"} + smoke` : `paint only (.${l.classes.join(" .")}): ${l.suites.join(", ") || "no suite refers to them"} + smoke`;
+    const what =
+      l.kind === "comment" ? "comments only: no suite"
+      : l.kind === "map" ? `a map suites load: ${l.suites.join(", ") || "no suite loads it (the unit corpus does)"}`
+      : l.kind === "copy" ? `words only (${l.strings.length} strings): ${l.suites.join(", ") || "no suite refers to them"} + smoke`
+      : l.kind === "layout" ? (l.ruled ? `layout only (.${l.classes.join(" .")}), but no suite names them: its rules` : `layout only (.${l.classes.join(" .")}): ${l.suites.join(", ")} + smoke`)
+      : `paint only (.${l.classes.join(" .")}): ${l.suites.join(", ") || "no suite refers to them"} + smoke`;
     console.log(`  ${l.path}: ${what}`);
   }
   if (unmapped.length) console.log(`Unmapped (given the smoke set; add a rule in scripts/e2e/affected.mjs): ${unmapped.join(" ")}`);

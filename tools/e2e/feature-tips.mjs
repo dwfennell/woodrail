@@ -443,8 +443,7 @@ if (!setup.error) {
   check("Reverse turns the train round on the ring (the payoff), and the tip goes", !!turned && (await tipGone("ring-reverse")), JSON.stringify({ turned, beforeDir }));
   await p.keyboard.press("Escape");
 
-  // 8. Reloaded: the tips used or tapped away stay gone.
-  await p.evaluate(() => window.woodrail.save?.());
+  // 8. Reloaded: the tips used or tapped away stay gone. (Saved on the way out, pagehide, as a player's reload is.)
   await p.waitForTimeout(1500);
   await p.reload();
   await enterGame();

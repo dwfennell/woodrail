@@ -5,6 +5,7 @@ import type { DepotRole } from "../economy";
 import { PAD_H, type PlaceFn } from "./industry-dressing";
 import type { Materials } from "./materials";
 import { nonIndexed } from "./non-indexed";
+import { smoothstep } from "../lib/ease";
 
 /**
  * Busy industries' small looping motions, the saw's cousins: while an industry works (it has what it uses and room for
@@ -67,7 +68,6 @@ export const MOTE_SIZE: Record<MoteKind, number> = { axe: 16, pig: 12, tub: 18, 
 
 export const MOTE_PERIOD: Record<MoteKind, number> = { axe: 1.4, pig: 40 * Math.PI, tub: 9, cap: 1.25, hammer: 0.8, saw: 0.7 };
 
-const smooth = (x: number) => x * x * (3 - 2 * x);
 const _q = new Quaternion();
 const _p = new Vector3();
 const _s = new Vector3(1, 1, 1);
@@ -84,7 +84,7 @@ export function moteMatrix(kind: MoteKind, time: number, out: Matrix4): Matrix4 
     case "axe": {
       // Raised slowly, brought down fast onto the block.
       const p = (time / MOTE_PERIOD.axe) % 1;
-      const a = p < 0.7 ? -0.35 + 1.65 * smooth(p / 0.7) : 1.3 - 1.65 * smooth((p - 0.7) / 0.3);
+      const a = p < 0.7 ? -0.35 + 1.65 * smoothstep(p / 0.7) : 1.3 - 1.65 * smoothstep((p - 0.7) / 0.3);
       return out.makeRotationAxis(_z, a);
     }
     case "pig": {
@@ -99,7 +99,7 @@ export function moteMatrix(kind: MoteKind, time: number, out: Matrix4): Matrix4 
     case "tub": {
       // Along the rails and back, waiting a moment at each end.
       const p = ((time % MOTE_PERIOD.tub) + MOTE_PERIOD.tub) % MOTE_PERIOD.tub;
-      const s = p < 1 ? 0 : p < 4 ? smooth((p - 1) / 3) : p < 5.5 ? 1 : p < 8.5 ? 1 - smooth((p - 5.5) / 3) : 0;
+      const s = p < 1 ? 0 : p < 4 ? smoothstep((p - 1) / 3) : p < 5.5 ? 1 : p < 8.5 ? 1 - smoothstep((p - 5.5) / 3) : 0;
       return out.makeTranslation(-TUB_RUN + 2 * TUB_RUN * s, 0, 0);
     }
     case "cap": {
@@ -112,7 +112,7 @@ export function moteMatrix(kind: MoteKind, time: number, out: Matrix4): Matrix4 
     case "hammer": {
       // Up, then down onto the anvil.
       const p = (time / MOTE_PERIOD.hammer) % 1;
-      const a = p < 0.65 ? 0.32 - 1.2 * smooth(p / 0.65) : -0.88 + 1.2 * smooth((p - 0.65) / 0.35);
+      const a = p < 0.65 ? 0.32 - 1.2 * smoothstep(p / 0.65) : -0.88 + 1.2 * smoothstep((p - 0.65) / 0.35);
       return out.makeRotationAxis(_z, a);
     }
     case "saw": {

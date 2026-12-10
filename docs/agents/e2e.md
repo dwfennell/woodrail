@@ -27,7 +27,8 @@ The helper is `scripts/e2e/lib/groups.mjs` (suites split into groups use it dire
 | `rm -rf .e2e-cache` | forget every checkpoint |
 
 **The key** (`sourceKey()` in groups.mjs) is git's index (every tracked file's blob id) plus the content of every
-changed or new file, leaving out `docs/**` and `*.md`. Any change to code, assets, package.json or the e2e scripts runs
+changed or new file, leaving out `docs/**` (but not the maps suites load, `docs/agents/reports/*.txt`) and `*.md`;
+and the knobs that change what a pass means, `E2E_CLOCK`, `E2E_SPEED`, `E2E_PHONE_DPR` and `E2E_CPU`. Any change to code, assets, package.json or the e2e scripts runs
 everything again; editing a doc doesn't. Not a git checkout: no key, nothing skipped.
 
 **A group passes** when every check it made passed and the page threw nothing while it ran. A failed group isn't
@@ -100,6 +101,20 @@ to read its tabs (K1 compares them).
 can run alone; each run starts its own Worker on a free port (`CLOUD_PORT` to pin one), so `E2E_SHARD=1/2` and `2/2`
 can run side by side. As one group, a gate's 1700 s timeout fell on step 10 with every check before it passing.
 
+**places** (`tools/e2e/places.mjs`, about 7 min; review T10): the late game's town places, each built as a player
+builds it (its card's Build, its goods by train) and paying off, on the prepared `late` map: `smiles` (Larkfield's
+civic and smiling places, the cap of 4, the hospital's and clock tower's room, a reload), `visitors` (Elderwick's
+museum, theatre and stadium: riders by train pay ×1.5, ×2, ×2.5), `seasons` (cinema, golf, beach, sailing in January
+and July), `bank-fair` (the bank's cheaper land bought by taps, the funfair's bread and riders, the treats). Each on a
+page of its own.
+
+**webkit** (`scripts/e2e/webkit.mjs`, a few minutes): a smoke in Playwright's WebKit (Safari's engine): `sandbox` (a
+mouse: straights and an engine placed by click-and-click, its card, Go, a reload) and `phone` (an iPhone's page: Game
+mode, Research and the goals by taps, idle frames, a reload). `boot(name, { browser: "webkit" })` in lib/boot.mjs;
+`E2E_BROWSER=chromium` runs it in Chromium. WebKit has no CDP: no touch drags. CI installs WebKit and its system
+packages only on the shard that runs it (`webkit` in ci.mjs's plan); locally, `npx playwright-core install webkit`
+(and `install-deps webkit`) where the network allows it.
+
 **A group that runs only when named:** `suite.add(name, fn, { extra: true, about: "…" })`. A full run (no `E2E_ONLY`)
 leaves it out; `--list` marks it "(only when named)".
 
@@ -143,7 +158,12 @@ comments changed: no suite. Only strings changed, and every changed string reads
 "…", sentence punctuation; not a lowercase name, class list or selector): the suites whose scripts hold those words
 (old or new; touch narrowed to the groups whose lines hold them), plus `COPY_SMOKE` (touch `game-shelves,train-card`).
 Only paint-only declarations (colours, backgrounds, shadows) in existing CSS rules: the suites naming the rules'
-classes, plus `COPY_SMOKE`. Anything else, or a file it can't read for sure, gets the rules. The output prints a line
+classes, plus `COPY_SMOKE`. Only class-scoped layout ("layout": every CSS rule changed, added or removed has, in each of
+its selectors, a class outside `:not()`/`:is()`/`:has()` that isn't a utility named in more than 20 rules, like
+`.chip`; inside `@media`, `@supports` or `@container` at most): the suites naming those classes, plus `LAYOUT_SMOKE`
+(`SMOKE`); if no suite names them, the file's rules. `:root`, a bare element, `*`, `@keyframes`, a rule of
+utilities: code. (54db7a5, `.new-game-*` only: `new-game` and the smoke, about 16 min, against style.css's 13 suites
+and 72.) Anything else, or a file it can't read for sure, gets the rules. The output prints a line
 for each such file. Tests: `scripts/e2e/affected.test.mjs` (real past commits). Which tier of checks a branch needs
 overall: the `/check` skill.
 
@@ -151,7 +171,9 @@ touch and click are selected by group: `TOUCH_INPUT` (presses, holds, drags and 
 points), `TOUCH_TRAINS` and `TOUCH_ROUTES` (the sim, routing), `TOUCH_UI` (the HUD), `CLICK_INPUT`; a rule for a file
 names the ones it exercises. Neither is run whole on a landing any more: **run them whole nightly**, `npm run
 e2e:affected -- --nightly --run` (about 80 min), so what the narrowed selection leaves out is still run every day.
-The estimate it prints is from each group's measured time (`GROUP_SECONDS`; else the suite's minutes shared out). The map is by hand, from what each suite's header says it drives; when you add a suite, add it to
+The estimate it prints is from `scripts/e2e/durations.json`, the one duration table (CI's too): each suite's and
+group's seconds, else the suite's shared out over its groups there. A suite needs an entry: `--check` fails without
+one. A changed map under `docs/agents/reports/*.txt` picks the suites whose scripts name it (`REPORT_MAPS`). The map is by hand, from what each suite's header says it drives; when you add a suite, add it to
 `SUITES` and give it rules for the code it's there to cover; when you add a module, a rule saves every later branch the
 core set's hour.
 
@@ -196,13 +218,87 @@ wait is two. Three things made that worse than it has to be, and `lib/fast.mjs` 
   the layout is in CSS pixels either way), and the desktop page as "Battery saver" (`batterySaverIn`: the mobile tier,
   no ambient occlusion or depth of field, which cost a desktop frame several seconds). `E2E_SAVER=0`: high, as before.
 
+**What boot.mjs and its defaults bought** (2026-12-10; a 4-core cloud container, two suites at once; seconds, the
+mean of three or more passing runs; before = the same suite on main, one run, profiled):
+
+| suite | before | after | groups now |
+|---|---|---|---|
+| water | 1151 | 995 | river, sea |
+| signals | 1033 | 799 | pairs, one-way, one-way-mouse, one-way-route, forgiving |
+| grand | 938 | 549 | exhibition, projects |
+| seaport | 713 | 224 | all (on the test clock at 4×) |
+| research | 710 | 690 | picker (246), trees (444; 487 alone) |
+| wonders | 574 | 449 | summit, user-map |
+| new-game | 564 | 411 | sheet, seed-water, water-steps, hill-steps |
+| halt-names | 508 | 405 | new-game, user-map |
+| sites | 463 | 482 | ruins, sandbox, phone-side, map-view, map-side, big-map |
+| tutorial | 312 | 221 | desktop, phone-360, phone-667 |
+| **total** | **6966 (116 min)** | **5225 (87 min, −25%)** | |
+
+Where it came from: the test clock where a suite waited on game time (seaport, grand), DPR 1 and Battery saver (cheaper
+frames everywhere), waits on the game's own state in place of sleeps (about 25–160 s a suite), and `viewStill` in
+place of a full `settle` where trains run in view (wonders spent 206 s of its 559 in settles that ran out their 20 s).
+research and sites were already on the clock at DPR 1 and gained little; research's time is its studies' game time.
+Splitting doesn't shorten a full run, but CI now shards every one of these by group, and a retry reruns one group.
+Two things the conversion found, worth knowing for the next one: a group run alone must set up what an earlier group
+used to leave (water's sea group needed Train routes learned, and its tray turned nowhere), and a payoff measured from
+where running trains have got to depends on the clock and the frame rate (signals: now from where the line began them).
+
 To see where a suite's time goes: `E2E_PROFILE=1 npm run e2e:<suite>` (`lib/profile.mjs`) times every Playwright call
 by the line of the suite that made it (inclusive up its own call chain), and prints the top lines after each group and
 for the run (`E2E_PROFILE_TOP=n` lines). A helper's line (`settled`, `boot`, `drag`) shows everything through it.
 
+## Writing a suite on `scripts/e2e/lib/boot.mjs`
+
+New suites, and old ones as they're touched, start up through `boot.mjs` instead of their own 50–75 lines of vite,
+Chromium, `check`, `settle` and `tap`:
+
+```js
+import { boot } from "../../scripts/e2e/lib/boot.mjs";
+const e2e = boot("my-suite", { out: process.argv[2] });  // nothing started yet: `-- --list` starts nothing
+const { check, suite } = e2e;
+suite.add("first", async () => {
+  const p = await e2e.page();                  // a 390×844 phone, touch, DPR 1 (`{ desktop: true }`: 1200×800, mouse)
+  await e2e.openGame(p);                       // the title's first button, the coach skipped, settled
+  await e2e.tap(p, ".goals-tab", "Journal");   // scrolled to, stood still (lib/still.mjs), a finger at its middle
+  check("…", ok, detail);
+  await e2e.idleCheck(p, "0 frames drawn idle");
+  await e2e.reload(p);                         // saved on the way out (pagehide), as any reload, and Continue
+  await e2e.close(p);
+});
+await e2e.finish();                            // the groups, "no page errors", N/N passed, exit
+```
+
+- **On by default:** the test clock, Battery saver on desktop pages, phone pages at DPR 1, the clocks held still, the
+  help card seen. Turn one off (`boot(name, { clock: false })`, `dpr: 2`, …) only with a comment saying why: a check
+  that looks at pixels at DPR 2, something watched mid-way through game time. `clock: { speed: 4 }` runs game time
+  faster, for a suite that waits on it (say why, and check nothing it looks at mid-way is over first).
+- **Waits are on the game's state**, not the clock on the wall: `e2e.until(p, fn, arg, ms)` (false, not thrown, if it
+  never holds), `e2e.settle(p)` (the scene still), `e2e.frames(p, n)` (layout after a resize or a class set),
+  `e2e.calm(p)` (CSS animations at rest, before a picture), `still()` before a tap. A `waitForTimeout` is left only
+  where time is what's measured (an idle count's window, a held press), with a comment. No `polling: <ms>`: a page
+  timer starves on a loaded runner; the default polls each frame.
+- **No "(saved)" sleep before a reload:** the game saves on `pagehide`, synchronously, as a player's reload does.
+- **Groups:** each `suite.add` sets up its own page, so it runs alone (`E2E_ONLY`) and CI can shard and retry it alone.
+  Split a suite over 8 minutes. package.json calls the script directly; `groups: true` in affected.mjs's `SUITES`.
+- **Measure it:** `E2E_PROFILE=1 E2E_RESUME=0 npm run e2e:<suite>` before and after, and run it three times.
+
+### Prepared maps: `tools/e2e/maps/`
+
+Set-up that isn't what a suite tests can start from a prepared Game-mode save instead of being built through the
+harness each time: `await e2e.openMap(page, "city")` opens it as the dev-only `#load=` link does and waits till it's in
+play with the view at rest. `npm run e2e:make-maps` (tools/e2e/make-maps.mjs, about 2 min) writes them: `starter-line`
+(the starter map, Larkfield to Elderwick laid by the play-through's player, a coach train on a line), `city` (that, and
+Larkfield a City ★, tiers 1-2 learned, 1 500 coins) and `late` (every research learned, every town a City ★, the land
+around bought, 20 000 coins). They're in the unit save corpus, so a save version change that stops one loading fails
+`npm test`: make them again. AGENTS.md's rule holds: where the player's path is the subject, the suite walks it; a
+prepared map stands in only for what comes before. A suite that opens one adds itself to the `tools/e2e/maps/**` rule
+in affected.mjs. (Used by: grand's `projects` when it runs alone; every group of `places`.)
+
 ## CI: the suites on GitHub Actions (`.github/workflows/e2e.yml`)
 
-Every push to a `claude/**` branch (not one that touches only `docs/**`) runs the e2e suites in parallel on GitHub's
+Every push to a `claude/**` branch (not one that touches only `docs/**`, unless a map suites load,
+`docs/agents/reports/*.txt`) runs the e2e suites in parallel on GitHub's
 runners, on **the branch merged with main**, so a green run holds for what would land. A newer push to the same branch
 cancels the older run. To run it on demand: Actions → e2e → Run workflow, with `ref` (a branch or sha), and either
 `suites` (the gate's form: `signals touch:blocker,defaults click:desktop`) or `all`. A push whose head commit's message has the line `[e2e all]` runs every suite too (for a release point, or
@@ -216,19 +312,40 @@ The jobs:
   split by its groups (`E2E_ONLY`); a shard's units of one suite run as one invocation. Durations are rough, from
   `scripts/e2e/durations.json`. It also runs `npm run build` (typecheck + vite) once; a shard that needs `dist/`
   (e2e:tray) downloads it instead of building.
-- **shard N**: one runner a shard (4 cores, SwiftShader, Playwright's own Chromium, cached): each suite as the gate
+- **shard N**: one runner a shard (4 cores, SwiftShader, Playwright's own Chromium, cached; no `apt`: the system
+  packages Chromium needs that the runner image lacks, fonts mostly, come from `.deb`s cached per image version, and
+  from apt only the first time on a new image or Playwright): each suite as the gate
   runs it (`npm run -s e2e:<suite>`, `E2E_ONLY=…` for groups); it passes on exit 0 and the gate's pass line. A failure
   is retried once (the groups that passed are cached, so only the failed ones run again); a second failure is real.
-  A suite is killed past 2.5× its estimate (15–55 min).
-- **unit 1/4 … 4/4**: vitest, `--shard`.
+  A suite is killed past 2× its estimate (10–40 min).
+- **unit 1/4 … 4/4**: vitest, the files dealt by measured time (`scripts/unit-shards.mjs`, `--plan 4` prints the
+  shards; times in `scripts/unit-durations.json`, refreshed with `--write` from a Vitest JSON report: each unit job
+  uploads its own as `unit-times-<i>`). A new file counts as the median.
+- **lint**: Biome.
 - **e2e**: the one check to gate on. It passes only when every shard reported and every suite passed (a flaky pass,
-  green on its retry, counts as a pass and is marked ⚠️).
+  green on its retry, counts as a pass and is marked ⚠️), and the unit and lint jobs passed (rows of their own in its
+  table, and `jobs` in `e2e-results.json`).
 
 **Reading results.** The `e2e` job's summary has a table: suite (and groups), result, seconds, shard. The artifact
 `e2e-results` holds `e2e-results.json`: `ok`, `tree` (the tested merge's `git rev-parse HEAD^{tree}`: match it against
 what you land), `sha` (the ref), `main` (the main merged in), each unit's result, seconds and pass line, and
-`measured` (seconds per suite or one-group unit: copy them into `durations.json` when the shards drift out of
-balance). A failed shard uploads `e2e-logs-<N>`: `e2e-logs/<suite>.log` (both attempts) and `e2e-out/` (screenshots).
+`measured` (seconds per suite or one-group unit: `node scripts/e2e/fold-durations.mjs <e2e-results.json>...
+[--dry-run]` folds them into `durations.json`, the median of several runs, when the shards drift out of balance). A failed shard uploads `e2e-logs-<N>`: `e2e-logs/<suite>.log` (both attempts) and `e2e-out/` (screenshots).
 In the shard's own log each suite is a folded group; a failed one says `::error::<unit> failed twice`.
 
 Locally: `node scripts/e2e/ci.mjs plan --pretty [--all | --suites "…"]` prints the shards without running anything.
+
+## The debug handle (`window.woodrail`)
+
+The suites drive the game through `window.woodrail`: the `Game` itself with what `boot()` adds (the HUD, the
+interaction, `progress()`, `mode()`, `learn`, …), made by one function, `installDebugHandle` in
+`src/debug/debug-handle.ts`, whose `DebugHandle` type lists it. A script can name the type through JSDoc:
+`/** @type {import("./lib/woodrail").DebugHandle} */` (`scripts/e2e/lib/woodrail.d.ts`).
+
+`npm run check:handle` (also in `npm run e2e:affected -- --check` and CI's lint job) checks every `woodrail.…` path the
+scripts in scripts/e2e and tools/e2e use against that type, in a couple of seconds: a rename in `Game`, `Interaction` or
+`Hud` that breaks a suite fails there, naming the script and line, not in a 40-minute run. A private member a suite
+reads counts; a union's (`interaction.mode`) kinds' members all count. Paths the game has never had (a suite's
+`hud.closeCards?.()`, a no-op) are listed in the check's `NEVER_THERE` with why; one put right comes off the list.
+Not seen: a handle kept in a variable (`const w = window.woodrail; w.hud`). A suite's own scratch on the handle goes
+under a name starting `__` (`__toasts`, `__asked`).
