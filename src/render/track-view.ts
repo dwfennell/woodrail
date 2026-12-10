@@ -189,15 +189,22 @@ const isVariant = (key: string): boolean => /[/~^]/.test(key);
 function usedVariant(key: string): void {
   variants.delete(key);
   variants.add(key);
-  if (variants.size > MAX_VARIANTS) trimVariants(MAX_VARIANTS);
 }
 
-/** Let go of the least recently used variants no view draws, down to `keep`. */
-function trimVariants(keep: number): void {
+/**
+ * Let go of the least recently used variants, down to `keep`: at the end of a view's sync (`MAX_VARIANTS`), when what
+ * its pieces are drawn from is whole, never one it does, nor one with a pegged copy (a held piece may be drawing it:
+ * drawn-only, it couldn't be uploaded again); between games (`all`), every one. (Trimmed as each was used, a sync
+ * part-way through let go of pieces it hadn't come to yet, and they were carved again, over and over: a full shadow
+ * pass every frame on a map with more than `MAX_VARIANTS` of them, e2e:shadow-pan.)
+ */
+function trimVariants(keep: number, all = false): void {
+  if (variants.size <= keep) return;
+  const drawn = (g: BufferGeometry) => peggedCache.has(g) || [...liveViews].some((v) => v.draws(g));
   for (const key of [...variants]) {
     if (variants.size <= keep) return;
     const g = geometryCache.get(key);
-    if (g && [...liveViews].some((v) => v.draws(g))) continue;
+    if (g && !all && drawn(g)) continue;
     variants.delete(key);
     if (!g) continue;
     geometryCache.delete(key);
@@ -1237,10 +1244,22 @@ export class TrackView {
     liveViews.add(this);
   }
 
-  /** Does this view draw this piece geometry (close up or far, in a tile's instances)? */
+  /**
+   * The carved geometry its pieces are drawn from (`near`), since the last sync: a tile drawn far, or merged, draws
+   * something else, but its pieces' carved geometry is what it's made from again.
+   */
+  private carved = new Set<BufferGeometry>();
+
+  /** The carved geometry (or stand-in) a tile mesh of this key draws close up, noted as this view's (`draws`). */
+  private near(key: string): BufferGeometry {
+    const g = carvedOfKey(key);
+    this.carved.add(g);
+    return g;
+  }
+
+  /** Is this piece geometry one this view's pieces are drawn from (`trimVariants` keeps it)? */
   draws(g: BufferGeometry): boolean {
-    for (const { mesh } of this.meshes.values()) if (mesh.geometry === g) return true;
-    return false;
+    return this.carved.has(g);
   }
 
   /**
@@ -1249,7 +1268,7 @@ export class TrackView {
    * ahead for the tray, are kept.
    */
   static trimCaches(): void {
-    trimVariants(0);
+    trimVariants(0, true);
     for (const carved of [...peggedCache.keys()]) forgetPegged(carved);
     // (A stand-in on scaffolding with none to add is the piece it stands for: that's the cache's, or another stand-in.)
     const cached = new Set(geometryCache.values());
@@ -1309,6 +1328,7 @@ export class TrackView {
       mesh.dispose();
     }
     this.meshes.clear();
+    this.carved = new Set();
     this.dropCasterMeshes();
     const tilesWere = this.tiles;
     this.tiles = new Map();
@@ -1350,7 +1370,7 @@ export class TrackView {
     for (const [key, ids] of groups) {
       const [type, flipped, levels] = key.split("|") as [PieceTypeId, string, string];
       const unseen = modelRails(type);
-      const near = carvedOfKey(key);
+      const near = this.near(key);
       const far = Number(levels) === 0 && !unseen ? farGeometry(type, flipped === "1") : null;
       const mesh = new InstancedMesh(near, unseen ? this.unseenMaterial : [this.mats.track, this.mats.trackCut, this.mats.bridgePaint, this.mats.viaductStone], ids.length);
       mesh.castShadow = !unseen;
@@ -1447,6 +1467,9 @@ export class TrackView {
     this.syncOutline();
     this.syncTunnelGhosts();
     stillTree(this.group);
+    // (What this view's pieces are drawn from is whole now: pieces made for one placement beyond the few kept, and
+    // drawn by none, go.)
+    trimVariants(MAX_VARIANTS);
   }
 
   // ---- track in tunnels: seen through the ground while track is held, or when selected --------------------------
@@ -1710,7 +1733,7 @@ export class TrackView {
     let unseen = false;
     for (const [key, { mesh, isFar }] of this.meshes) {
       if (isFar) continue;
-      const g = carvedOfKey(key);
+      const g = this.near(key);
       if (mesh.geometry !== g) {
         mesh.geometry = g;
         mesh.computeBoundingSphere();
@@ -1802,7 +1825,7 @@ export class TrackView {
     if (!entry.far || far === entry.isFar) return false;
     entry.isFar = far;
     const sphereWas = entry.mesh.boundingSphere;
-    entry.mesh.geometry = far ? entry.far : carvedOfKey(entry.key);
+    entry.mesh.geometry = far ? entry.far : this.near(entry.key);
     // (Its bounding sphere stays: it's the instances', the same either way, and its shadow caster shares it.)
     entry.mesh.boundingSphere = sphereWas;
     return true;

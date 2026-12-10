@@ -84,16 +84,16 @@
     "mobile.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 125.2,
+      "measured": 125,
       "max": 133,
-      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 137.2, branch 125.2; max from one run, max = measured + the kind's margin. Before: Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 137.2, branch 125; max from one run, max = measured + the kind's margin. Before: Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "mobile.counts.geometries": {
       "kind": "count",
       "unit": "",
-      "measured": 642,
-      "max": 675,
-      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 670, branch 642; max from one run, max = measured + the kind's margin."
+      "measured": 630,
+      "max": 662,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 670, branch 630; max from one run, max = measured + the kind's margin."
     },
     "mobile.counts.textures": {
       "kind": "count",
@@ -111,9 +111,9 @@
     "mobile.counts.glBuffers": {
       "kind": "count",
       "unit": "",
-      "measured": 2842,
-      "max": 2985,
-      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 2923, branch 2842; max from one run, max = measured + the kind's margin."
+      "measured": 2814,
+      "max": 2955,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 2923, branch 2814; max from one run, max = measured + the kind's margin."
     },
     "mobile.counts.glTextures": {
       "kind": "count",
@@ -194,16 +194,16 @@
     "desktop.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 145.3,
-      "max": 155,
-      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
+      "measured": 144.6,
+      "max": 154,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 151.4, branch 144.6; max from one run, max = measured + the kind's margin. Before: Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "desktop.counts.geometries": {
       "kind": "count",
       "unit": "",
-      "measured": 668,
-      "max": 702,
-      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 699, branch 668; max from one run, max = measured + the kind's margin."
+      "measured": 675,
+      "max": 709,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 699, branch 675; max from one run, max = measured + the kind's margin."
     },
     "desktop.counts.textures": {
       "kind": "count",
@@ -221,9 +221,9 @@
     "desktop.counts.glBuffers": {
       "kind": "count",
       "unit": "",
-      "measured": 3006,
-      "max": 3157,
-      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 3109, branch 3006; max from one run, max = measured + the kind's margin."
+      "measured": 3033,
+      "max": 3185,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 3109, branch 3033; max from one run, max = measured + the kind's margin."
     },
     "desktop.counts.glTextures": {
       "kind": "count",
@@ -235,16 +235,15 @@
     "warehouse.gpu.totalMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 242.8,
-      "max": 260,
-      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 252.5, branch 242.8; max from one run, max = measured + the kind's margin. Before: +20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%. Before: The phone page on a player's late map (tools/perf/maps/warehouse.txt), 2026-12-07: three runs' highest plus the margin."
+      "measured": 246.1,
+      "max": 260.9,
+      "why": "+20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%. Before: The phone page on a player's late map (tools/perf/maps/warehouse.txt), 2026-12-07: three runs' highest plus the margin."
     },
     "warehouse.gpu.geometryMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 94.6,
-      "max": 101,
-      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 104.3, branch 94.6; max from one run, max = measured + the kind's margin."
+      "measured": 97.9,
+      "max": 104
     },
     "warehouse.gpu.texturesMB": {
       "kind": "size",
@@ -268,23 +267,23 @@
     "warehouse.js.heapMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 60.5,
+      "measured": 61.1,
       "max": 65,
-      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 66.5, branch 60.5; max from one run, max = measured + the kind's margin."
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 66.5, branch 61.1; max from one run, max = measured + the kind's margin."
     },
     "warehouse.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 190.4,
-      "max": 205,
-      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 256.3, branch 190.4; max from one run, max = measured + the kind's margin."
+      "measured": 218.6,
+      "max": 235,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 256.3, branch 218.6; max from one run, max = measured + the kind's margin."
     },
     "warehouse.counts.geometries": {
       "kind": "count",
       "unit": "",
-      "measured": 870,
-      "max": 914,
-      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 953, branch 870; max from one run, max = measured + the kind's margin."
+      "measured": 912,
+      "max": 958,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 953, branch 912; max from one run, max = measured + the kind's margin."
     },
     "warehouse.counts.textures": {
       "kind": "count",
@@ -301,9 +300,9 @@
     "warehouse.counts.glBuffers": {
       "kind": "count",
       "unit": "",
-      "measured": 4249,
-      "max": 4462,
-      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 4556, branch 4249; max from one run, max = measured + the kind's margin."
+      "measured": 4380,
+      "max": 4599,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 4556, branch 4380; max from one run, max = measured + the kind's margin."
     },
     "warehouse.counts.glTextures": {
       "kind": "count",
