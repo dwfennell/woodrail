@@ -57,12 +57,6 @@ async function phone() {
     window.__lastClick = null;
     window.addEventListener("pointerdown", (e) => (window.__lastDown = { at: Math.round(performance.now()), on: desc(e.target), x: Math.round(e.clientX), y: Math.round(e.clientY) }), { capture: true });
     window.addEventListener("click", (e) => (window.__lastClick = { at: Math.round(performance.now()), on: desc(e.target) }), { capture: true });
-    // (Bubbling: only the clicks the game's click shield let through.)
-    window.__clicksThrough = [];
-    window.addEventListener("click", (e) => {
-      window.__clicksThrough.push(`${Math.round(performance.now())} ${desc(e.target)}`);
-      if (window.__clicksThrough.length > 6) window.__clicksThrough.shift();
-    });
   });
   const p = await ctx.newPage();
   const errors = [];
@@ -117,8 +111,11 @@ async function phone() {
     await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
     await h.frames();
   };
-  /** Tap a car object (an engine, by car id) or a tug (by boat id) where the game's own pick finds it, paused. */
-  h.tapThing = async (what, isOpen, dist = 900) => {
+  /**
+   * Tap a car object (an engine, by car id) or a tug (by boat id) where the game's own pick finds it, paused (and left
+   * paused if `keepPaused`: what follows reads the card, and the game going on could close it).
+   */
+  h.tapThing = async (what, isOpen, dist = 900, keepPaused = false) => {
     await p.evaluate(() => (window.woodrail.paused = true));
     try {
       for (let k = 0; k < 4; k++) {
@@ -154,7 +151,7 @@ async function phone() {
       }
       return false;
     } finally {
-      await p.evaluate(() => (window.woodrail.paused = false));
+      if (!keepPaused) await p.evaluate(() => (window.woodrail.paused = false));
     }
   };
   /** Play on (the game's own frames, on the test clock) until `fn(arg)` is truthy, or `seconds` of game time pass. */
@@ -242,7 +239,6 @@ async function phone() {
         openEngine: w.interaction.openEngineCarId,
         sheets: [...document.querySelectorAll(".history-sheet")].map((s) => ({ hidden: s.hidden, cls: s.className })),
         paused: w.paused,
-        clicksThrough: window.__clicksThrough,
         closes: window.__closes ?? null,
       };
     }, selector);
@@ -380,7 +376,9 @@ await group("train", async () => {
   check("train: it carries logs to the sawmill and planks to the town, which pays (the payoff, in its log)", !!ran, JSON.stringify(ran));
   // Its card by a tap, History on it.
   await h.watchCloses();
-  const opened = await h.tapThing({ engine: setup.engine }, () => window.woodrail.hud.engineCardOpen);
+  // (Kept paused from the tap on: on CI the town the train has just paid grew a level while the card's picture was
+  // taken, and its growth sheet, which comes up by itself, closed the card before History was tapped. 2026-12-10.)
+  const opened = await h.tapThing({ engine: setup.engine }, () => window.woodrail.hud.engineCardOpen, 900, true);
   check("train: a tap on the engine opens its card", opened);
   const btn = await box(p, ".engine-card:not([hidden]) .train-history");
   check("train: History on its card, 44 px", !!btn && btn.h >= 44 && btn.w >= 44, JSON.stringify(btn));
