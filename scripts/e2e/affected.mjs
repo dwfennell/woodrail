@@ -442,6 +442,9 @@ export const RULES = [
   // The once-a-second tick: the workshop's keeps, a warehouse's toast, harbours, airships, planes, barges, people, the
   // circus, fairs, overhauls, the Royal Train, power, the metro, buses, the platforms' people.
   ["src/game/second-tick.ts", ["workshop", "warehouse", "stock-levels", "seaport", "water", "airport", "airship", "circus", "fairs", "overhauls", "power", "radio", "metro", "grand"]],
+  // Saving: a save after a change, the 5 s autosave, on the way out of the page (pagehide), Your games' facts and picture,
+  // cloud saves coming on, the stats' stretch of play, the drawing lost.
+  ["src/game/save-controller.ts", ["saves", "lost-save", "save-safety", "cloud", "stats", "new-game", "gl-lost"]],
   // The debug handle (window.woodrail): how every suite drives the game. Its check has no suite of its own (it runs in
   // e2e:affected --check and CI's lint job).
   ["src/debug/debug-handle.ts", SMOKE],

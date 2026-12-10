@@ -19,9 +19,8 @@ import { mapCode } from "./landscape/water";
 import { loadLastBuilt, saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
 import { loadLinkedMap, mapText, readMapText } from "./persist/bug-map";
 import { loadSaveSchemas } from "./persist/schemas";
-import { deserializeWorld, GAME_SLOT_KEYS, hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadSteps, loadStickers, loadStickersSeen, loadTips, OLDER_SAVE, SAVE_VERSION, saveGoals, saveProgress, saveSession, saveSteps, saveStickers, saveStickersSeen, saveTips, saveToStorage, serializeWorld } from "./persist/save";
+import { deserializeWorld, GAME_SLOT_KEYS, hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadSteps, loadStickers, loadStickersSeen, loadTips, OLDER_SAVE, SAVE_VERSION, saveGoals, saveProgress, saveSteps, saveStickers, saveStickersSeen, saveTips, serializeWorld } from "./persist/save";
 import type { EditKind } from "./persist/cloud";
-import { showCode } from "./persist/sync-code";
 import { recentErrors, reporter, startLog, type Reporter } from "./debug/report";
 import { GoalTracker, goalTickTitle, payGoal, secondEngineTip, type GoalGuide } from "./game/goals";
 import { StickerTracker } from "./game/stickers";
@@ -127,14 +126,11 @@ import { chainOf, chainRows, partnersOf, stateWords, type PlaceOf } from "./game
 import { ChainHintsView, type HintLine, type HintRing } from "./render/chain-hints-view";
 import { TITLE_ART_PIECE, TITLE_ART_TRAIN, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
-import { nameOfLand, PICTURE_MAX_CHARS } from "./persist/slots";
-import { autosaveGame } from "./persist/startup";
-import { AutosaveGate, autosaveKey } from "./persist/autosave-gate";
-import { GamesSheet, smallPicture } from "./ui/games-sheet";
+import { GamesSheet } from "./ui/games-sheet";
 import { installClickShield } from "./ui/click-shield";
 import { startUpdateCheck } from "./ui/update-check";
 import { installFocusRing } from "./ui/focus-ring";
-import { CloudCard, keepCodeText } from "./ui/cloud-card";
+import { CloudCard } from "./ui/cloud-card";
 import { titleOffers, type TitleOffer } from "./persist/cloud-known";
 import { Snapshots } from "./stats/snapshots";
 import { askAfterGoals, SANDBOX_ASK_MS } from "./stats/stats";
@@ -210,6 +206,7 @@ import { RuinsController } from "./game/ruins-controller";
 import { LandscapingController } from "./game/landscaping-controller";
 import { SecondTick } from "./game/second-tick";
 import { installDebugHandle } from "./debug/debug-handle";
+import { SaveController } from "./game/save-controller";
 import { entryPlayed, loadBar, loading, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -347,7 +344,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     return ed;
   };
   let editor = makeEditor();
-  let saveTimer = 0;
   let interaction: Interaction;
   /** River barges on screen (made once the HUD and interaction are: `attachWater`). */
   let water: WaterControls | null = null;
@@ -545,7 +541,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       yourGames: () => openGames(),
       openLines: () => linesCtrl.openLines(),
       titleScreen: () => showTitle(),
-      copyMap: () => void copyMap(),
+      copyMap: () => void saving.copyMap(),
       mapCode: () => mapCode(mapSettingsOf(game.landscape)),
       copyMapCode: () => {
         const code = mapCode(mapSettingsOf(game.landscape));
@@ -559,7 +555,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         saveQualityOverride(game.quality.tier === "high" ? "mobile" : "high");
         // Back into the game after the reload, not the title (saved on the way out).
         if (playing) {
-          saveOnLeaving();
+          saving.saveOnLeaving();
           reloadInto(mode);
         } else location.reload();
       },
@@ -1222,110 +1218,29 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   });
   const goalDone = (id: string) => goals.isDone(id);
   /** Game mode's progress as last saved (null: not yet, in this mode's railway), to tell when it's changed. */
-  let progressSig: string | null = null;
-
-  /**
-   * Save soon after a change. `kind`: the player's edit (`layout`), or the game's progress (deliveries, research,
-   * boats, growth): what the cloud sends, and which wins a conflict (`CloudSync`). The 5 s save of the clock and the
-   * trains rolling on isn't an edit.
-   */
+  // Saving (a save soon after a change, the save itself, the 5 s autosave, on the way out of the page, the stretch of
+  // play the stats count): src/game/save-controller.ts.
+  const saving = new SaveController({
+    ...ctx,
+    playing: () => playing,
+    switching: () => switching,
+    editor: () => editor,
+    journal: () => journal,
+    situations: () => situations,
+    openCloudCard: () => openCloudCard?.(),
+    snapshotEdited: () => snapshots.edited(goalDone, () => goals.doneCount),
+    goalsDone: () => goals.doneCount,
+  });
+  /** Save soon after a change (`SaveController.scheduleSave`). */
   function scheduleSave(kind: EditKind = "layout"): void {
-    // (The first time the player builds, cloud saves come on by themselves, unless they turned them off: an edit of
-    // theirs, one they could undo. A new map, the game's own deliveries and growth, aren't.)
-    // Said once, with the code: it's the way back to the railway, and where the browser may forget it, the only way.
-    if (kind === "layout" && editor.canUndo && cloud?.autoOn() && cloud.code) {
-      const said = `Your railway now saves online. Your code: ${showCode(cloud.code)}. ${cloudWhere.mayForget ? keepCodeText(cloudWhere) : "It's in ☰ Cloud save."}`;
-      hud.toast(said, false, cloudWhere.mayForget ? 15000 : 8000, () => openCloudCard?.());
-    }
-    cloud?.edited(mode, kind);
-    autosaveGate.touch();
-    if (kind === "layout" && mode === "game") {
-      snapshots.edited(goalDone, () => goals.doneCount);
-      if (performance.now() - pictureAt > PICTURE_EVERY_MS) void takePicture(false);
-    }
-    clearTimeout(saveTimer);
-    saveTimer = window.setTimeout(save, 600);
+    saving.scheduleSave(kind);
   }
-
+  /** Save the railway under its mode now (`SaveController.save`). */
+  function save(): void {
+    saving.save();
+  }
   /** Another game is being opened or made (Your games): nothing's saved meanwhile, its keys are being written. */
   let switching = false;
-  /** Whether the 5 s autosave has anything to write (paused or idle: nothing, `AutosaveGate`). */
-  const autosaveGate = new AutosaveGate();
-  const autosaveNow = (progressText = mode === "game" ? JSON.stringify(progress.toJSON()) : "") =>
-    autosaveKey({ mode, slot: slots.openId, ticks: game.sim.ticks, clock: game.simSeconds, paused: game.paused, revision: game.layout.revision, progress: progressText });
-  /** When Your games' goals and coins for the open game were last noted (`save`). */
-  let factsAt = -Infinity;
-  const FACTS_EVERY_MS = 30_000;
-  /** When the open game's picture was last asked for (after a layout edit: at most this often). */
-  let pictureAt = -Infinity;
-  const PICTURE_EVERY_MS = 120_000;
-  /** A game just made (`newGameBeside`), named after its map once that's made. */
-  let namePending: string | null = null;
-
-  /**
-   * Your games' picture of the open game: a small copy of the next frame drawn (`draw`: one drawn for it now; else the
-   * next one drawn anyway, which costs nothing while nothing moves). At most a moment's wait.
-   */
-  async function takePicture(draw: boolean): Promise<void> {
-    const id = slots.openId;
-    if (!id || mode !== "game") return;
-    pictureAt = performance.now();
-    const shot = game.grabSmall(192, 108, draw);
-    const c = draw ? await Promise.race([shot, sleep(500).then(() => null)]) : await shot;
-    const url = c ? smallPicture(c, PICTURE_MAX_CHARS) : null;
-    if (url && slots.openId === id) slots.setPicture(id, url);
-  }
-
-  /** The name a new game takes: its map's ("Starter map", or its code). */
-  function nameNewGame(): void {
-    if (namePending === null || namePending !== slots.openId) return;
-    slots.rename(namePending, nameOfLand(game.landscape));
-    namePending = null;
-    // (Its own picture with its first edit.)
-    pictureAt = -Infinity;
-  }
-
-  /** The menu's "Copy map for a bug report": saved first, then the mode's save as text on the clipboard. */
-  async function copyMap(): Promise<void> {
-    save();
-    try {
-      await navigator.clipboard.writeText(await mapText(mode));
-      hud.toast("Copied — paste it to us");
-    } catch {
-      hud.toast("Couldn't copy the map here");
-    }
-  }
-
-  /** Save the railway under its mode (not while the title screen shows it turning behind: nothing is being played). */
-  function save(): void {
-    // (Not while another game is being opened or made: its keys are being written.)
-    if (!playing || switching) return;
-    // (A drawn line lifted just before, waiting a frame to go down: down first, and saved with the rest.)
-    interaction.flushDraw();
-    const session = { clock: game.simSeconds, paused: game.paused, journal: journal.toJSON() };
-    let progressText = "";
-    if (mode !== "game") {
-      saveToStorage(game.world, mode);
-      saveSession(mode, session);
-    } else {
-      // (The railway, its session tagged with the open game, and its progress: `autosaveGame`.)
-      const data = progress.toJSON();
-      autosaveGame(game.world, slots, { ...session, situations: situations.toJSON() }, data, saveSafety);
-      // (Your games' goals and coins for it: now and then.)
-      if (performance.now() - factsAt > FACTS_EVERY_MS) {
-        factsAt = performance.now();
-        slots.noteOpen();
-      }
-      // Progress the game made on its own (a delivery's coins, research studied, the first flour): an edit, of the
-      // progress kind, though nothing called for a save (QA: delivery coins never went up).
-      const sig = JSON.stringify(data);
-      if (progressSig !== null && sig !== progressSig) cloud?.edited("game", "progress");
-      progressSig = sig;
-      progressText = sig;
-    }
-    // (Written, unless a kept copy is being made first: then the next autosave writes.)
-    if (!saveSafety.pending) autosaveGate.saved(autosaveNow(progressText), game.sim);
-  }
 
   /** The railway's date in the top bar (Game mode), from the game's clock: shown as it turns (asked about once a second). */
   function showDate(): void {
@@ -1377,62 +1292,17 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   }
   /** False while the title is up. */
   let playing = false;
-  /** When this stretch of play began (in view, a mode open), for the stats' "end" (ms), or null: not playing. */
-  let stretchFrom: number | null = null;
-  /** A stretch of play over (left for the title, or the page hidden): how long it was, in the stats. */
-  function endStretch(): void {
-    if (stretchFrom === null) return;
-    const ms = performance.now() - stretchFrom;
-    const minutes = Math.round(ms / 6000) / 10;
-    stretchFrom = null;
-    // (Your games: the time played, and when.)
-    if (mode === "game") slots.noteOpen({ addMs: ms, played: Date.now() });
-    if (minutes > 0) stats.record(mode === "game" ? { e: "end", mode, minutes, goals: goals.doneCount } : { e: "end", mode, minutes });
-  }
   /** Asked once (see `askStats`): in Game mode once the first goods are delivered; in Sandbox after a while of play. */
   let statsAskTimer = 0;
 
-  // Save train positions periodically and when the page is hidden; paused or idle, only when something changed
-  // (`AutosaveGate`: the sim ran, the track or the pause changed, a save was asked for, or the player clicked or typed).
-  setInterval(() => {
-    // (Only while playing, as `save` itself: the key reads Game mode's progress, set up after this.)
-    if (playing && !switching && autosaveGate.due(autosaveNow(), game.sim)) save();
-  }, 5000);
-  for (const type of ["click", "keydown", "change"]) window.addEventListener(type, () => autosaveGate.touch(), { capture: true, passive: true });
-  // Hidden, or leaving the page (closed, reloaded: some browsers report only one of the two, Chrome both): saved
-  // once on the way out, and again only after the page has been back in view.
-  let savedOnLeaving = false;
-  const saveOnLeaving = () => {
-    if (savedOnLeaving) return;
-    savedOnLeaving = true;
-    save();
-    void cloud?.flush(true);
-    endStretch();
-    stats.flush(true);
-  };
-  document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") saveOnLeaving();
-    else {
-      savedOnLeaving = false;
-      if (playing) stretchFrom = performance.now();
-    }
-  });
-  addEventListener("pagehide", saveOnLeaving);
-  // Back (a page kept by the browser, shown again: pagehide ended its stretch of play): a new stretch, as when it's
-  // shown again after hiding. (Only on visibilitychange before: play after a pagehide and pageshow wasn't counted, and
-  // e2e:stats' last plain count hung on whether the browser also sent a visibilitychange, 2026-11-27 CI.)
-  addEventListener("pageshow", () => {
-    savedOnLeaving = false;
-    if (playing && stretchFrom === null) stretchFrom = performance.now();
-  });
-  // Back online: what's waiting goes up.
-  addEventListener("online", () => void cloud?.flush());
+  // The 5 s autosave, and saved on the way out of the page (src/game/save-controller.ts).
+  saving.listen();
 
   // The drawing lost (WebGL context: on a phone, most often short of memory): saved at once, lean from the next load
   // (render/quality.ts), and if it isn't back in a moment, a card to reload (the railway kept).
   const lostCard = new ContextLostCard(() => {
     if (playing) {
-      saveOnLeaving();
+      saving.saveOnLeaving();
       reloadInto(mode);
     } else location.reload();
   });
@@ -1582,7 +1452,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (!isOpen) return { ok: true, say: "Replaced. What it was is kept as an earlier version." };
     cloud?.edited("game");
     playing = false;
-    clearTimeout(saveTimer);
+    saving.cancelPending();
     saveLastMode("game");
     reloadInto("game");
     return { ok: true, say: "" };
@@ -1623,21 +1493,21 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
     if (inPlay) {
       save();
-      await takePicture(true);
-      endStretch();
+      await saving.takePicture(true);
+      saving.endStretch();
     }
     await flushCloud();
     switching = true;
     const r = await slots.open(id);
     if (!r.ok) {
       switching = false;
-      if (inPlay) stretchFrom = performance.now();
+      if (inPlay) saving.stretchFrom = performance.now();
       return r.error;
     }
     // (The game opened goes up to the cloud: it carries the game played last.)
     cloud?.edited("game");
     playing = false;
-    clearTimeout(saveTimer);
+    saving.cancelPending();
     saveLastMode("game");
     reloadInto("game");
   }
@@ -1650,7 +1520,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const inPlay = playing && mode === "game";
     if (inPlay) {
       save();
-      await takePicture(true);
+      await saving.takePicture(true);
     }
     await flushCloud();
     switching = true;
@@ -1660,10 +1530,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       openGames(r.error);
       return;
     }
-    namePending = r.value;
+    saving.namePending = r.value;
     if (inPlay) {
-      endStretch();
-      stretchFrom = performance.now();
+      saving.endStretch();
+      saving.stretchFrom = performance.now();
       newGame(c, seed);
     } else play("game", true, c, seed);
   }
@@ -1831,7 +1701,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 
   /** Save, then show the title over a still, wide view of the map. */
   function showTitle(): void {
-    endStretch();
+    saving.endStretch();
     clearTimeout(statsAskTimer);
     mapCtrl.close(false);
     setBoardOpen(false);
@@ -1839,7 +1709,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     sheet.setWaiting(0);
     save();
     playing = false;
-    clearTimeout(saveTimer);
+    saving.cancelPending();
     interaction.clearSelection();
     hud.hideCards();
     hud.setVisible(false);
@@ -1856,7 +1726,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       const shoot = () => {
         if (!title.shown || mode !== "game") return;
         if (game.director.busy) setTimeout(shoot, 250);
-        else void takePicture(true);
+        else void saving.takePicture(true);
       };
       setTimeout(shoot, 250);
     }
@@ -3606,7 +3476,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     resetGoals();
     saveLastBuilt("game", null);
     setWorld(freshGameWorld(Math.random, choices, seed));
-    nameNewGame();
+    saving.nameNewGame();
     townCards.syncPlaceStyles();
     townLife.reset();
     passengersOn();
@@ -3639,7 +3509,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // An older save (the title offers only a fresh start for it): loading it keeps it aside before the new map's autosave.
       if (hasOlderSave(next)) loadFromStorage(next);
       setWorld(next === "game" ? freshGameWorld(Math.random, choices, seed ?? newMapSeed(true)) : createWorld(seed ?? newMapSeed(false), false, true, false, choices));
-      if (next === "game") nameNewGame();
+      if (next === "game") saving.nameNewGame();
       restoreSession(next, false);
       cloud?.edited(next);
     } else if (next !== mode) {
@@ -3686,7 +3556,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function enter(next: GameMode, fresh = false): void {
     linesCtrl.close();
     mode = next;
-    progressSig = null;
+    saving.progressSig = null;
     saveLastMode(mode);
     title.hide();
     // What the start-up cloud check did to this mode's railway.
@@ -3738,7 +3608,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       setTimeout(() => void interaction.warmHeld(), 1500);
     }
     stats.record({ e: "start", mode, fresh });
-    stretchFrom = performance.now();
+    saving.stretchFrom = performance.now();
     clearTimeout(statsAskTimer);
     if (mode === "sandbox" && stats.shouldAsk) statsAskTimer = window.setTimeout(askStats, SANDBOX_ASK_MS);
     save();
@@ -4291,7 +4161,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // Other railways are in storage now: the game starts again on them, without saving this one over them.
       reload: () => {
         playing = false;
-        clearTimeout(saveTimer);
+        saving.cancelPending();
         reloadInto(mode);
       },
       toast: (m) => hud.toast(m),
@@ -4308,7 +4178,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       if (m !== "game" || mode !== "game") return;
       progress = Progress.fromJSON(loadProgress());
       progress.coverMap(game.world);
-      progressSig = JSON.stringify(progress.toJSON());
+      saving.progressSig = JSON.stringify(progress.toJSON());
       crafting.setProgress(progress);
       goals = new GoalTracker(loadGoals());
       steps = new StepTracker(loadSteps());
@@ -4328,7 +4198,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         // (Not said.)
       }
       playing = false;
-      clearTimeout(saveTimer);
+      saving.cancelPending();
       reloadInto(mode);
     };
   }
@@ -4342,7 +4212,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       currentBuild: __BUILD_ID__,
       onNewVersion: (build) =>
         hud.showUpdate(() => {
-          saveOnLeaving();
+          saving.saveOnLeaving();
           const url = `${location.pathname}?v=${encodeURIComponent(build)}${location.hash}`;
           if (playing) reloadInto(mode, url);
           else location.replace(url);
