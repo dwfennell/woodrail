@@ -36,6 +36,8 @@ const newGame = async () => {
     },
   });
   cdp = await p.context().newCDPSession(p);
+  // (A new page's tray is turned nowhere yet.)
+  trayTurns = 0;
   await e2e.openGame(p);
 };
 const shot = (n) => e2e.shot(p, n, { quality: 85 });

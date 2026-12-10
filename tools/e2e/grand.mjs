@@ -690,12 +690,10 @@ async function projectsSetup() {
   if (p) await e2e.close(p);
   p = await e2e.page({ goto: false });
   cdp = await p.context().newCDPSession(p);
-  // (The prepared map with Larkfield a City ★: tools/e2e/maps/city.txt. Its coach train stopped: its fares would move
-  // the coins sections 8 and 10 count.)
+  // (The prepared map with Larkfield a City ★ and no track laid: tools/e2e/maps/city.txt.)
   await e2e.openMap(p, "city");
   town = await p.evaluate(() => {
     const w = window.woodrail;
-    for (const id of w.sim.trainIds()) for (const c of w.sim.getTrain(id).cars) if (c.kind === "engine") w.sim.setLever(c.id, 0);
     const t = w.world.landscape.towns[0];
     return { id: t.id, name: t.name, station: w.world.stations.get(t.id), depot: w.world.economy.depotAtPiece(w.world.stations.get(t.id)).id };
   });

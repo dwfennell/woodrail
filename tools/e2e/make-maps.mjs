@@ -6,8 +6,8 @@
 //   starter-line  the starter map (seed 7): Passengers and Routes learned; Larkfield to Elderwick laid by the
 //                 play-through's player (`play`, the game's own placement rules), a line between their stations, a
 //                 coach train on it, running.
-//   city          the starter line, and Larkfield a City ★ (its deliveries written, as e2e:grand and e2e:civic do),
-//                 the first tiers' research learned, 1 500 coins.
+//   city          a new game on the starter map (no track laid: a suite lays its own), Larkfield a City ★ (its
+//                 deliveries written, as e2e:grand and e2e:civic do), tiers 1-2 of research learned, 1 500 coins.
 //   late          the city, every research learned, every town a City ★, the land around the start bought, 20 000
 //                 coins.
 //
@@ -29,44 +29,10 @@ const copied = (p) =>
     return mapText("game");
   });
 
-suite.add("all", async () => {
+suite.add("city-late", async () => {
   mkdirSync(DIR, { recursive: true });
   const p = await e2e.page();
   await e2e.openGame(p);
-  const line = await p.evaluate(async () => {
-    const { play } = await import("/src/play/player.ts");
-    const { rulesFor } = await import("/src/play/rules.ts");
-    const { connectorRef } = await import("/src/track/layout.ts");
-    const { createLine, joinLine } = await import("/src/game/lines.ts");
-    const w = window.woodrail;
-    for (const id of ["passengers", "routes"]) w.learn(id);
-    const st = (i) => w.world.stations.get(w.landscape.towns[i].id);
-    const before = new Set(w.layout.pieceIds());
-    const r = play(w.world.layout, w.editor(), connectorRef(st(0), 1), connectorRef(st(1), 0), { blocked: rulesFor(w.world), maxPieces: 60, fiddle: 3 });
-    w.trackChanged();
-    const laid = [...w.layout.pieceIds()].filter((id) => !before.has(id));
-    let placed = null;
-    for (const pieceId of laid) {
-      const t = w.sim.addTrain(["engine", "passenger", "passenger"], { pieceId, pathIndex: 0, reversed: false, s: 60 });
-      if (t.kind === "placed") {
-        placed = t;
-        break;
-      }
-    }
-    if (!placed) return { ok: false, why: `laid ${laid.length}, ${r.how}` };
-    const e = w.economy;
-    const a = e.depotAtPiece(st(0));
-    const b = e.depotAtPiece(st(1));
-    const made = createLine(e, [{ depotId: a.id, action: "both" }, { depotId: b.id, action: "both" }]);
-    const engine = w.sim.getTrain(placed.trainId).cars[0].id;
-    joinLine(e, engine, made.id);
-    w.sim.setLever(engine, 1);
-    w.invalidate();
-    return { ok: r.ok, laid: laid.length, line: made.id, engine };
-  });
-  check("starter-line: Larkfield to Elderwick laid by the player, a coach train on a line", line.ok, JSON.stringify(line));
-  writeFileSync(`${DIR}/starter-line.txt`, (await copied(p)) + "\n");
-
   // A City ★ Larkfield and the first tiers learned.
   const grow = (ids) =>
     p.evaluate(async (ids) => {
@@ -112,6 +78,47 @@ suite.add("all", async () => {
   await p.evaluate(() => document.querySelectorAll(".growth-sheet:not([hidden]) .close").forEach((x) => x.click()));
   check("late: every research learned, the land around bought", late.learned >= late.of && late.bought > 0, JSON.stringify(late));
   writeFileSync(`${DIR}/late.txt`, (await copied(p)) + "\n");
+  await e2e.close(p);
+});
+
+suite.add("starter-line", async () => {
+  mkdirSync(DIR, { recursive: true });
+  const p = await e2e.page();
+  await e2e.openGame(p);
+  const line = await p.evaluate(async () => {
+    const { play } = await import("/src/play/player.ts");
+    const { rulesFor } = await import("/src/play/rules.ts");
+    const { connectorRef } = await import("/src/track/layout.ts");
+    const { createLine, joinLine } = await import("/src/game/lines.ts");
+    const w = window.woodrail;
+    for (const id of ["passengers", "routes"]) w.learn(id);
+    const st = (i) => w.world.stations.get(w.landscape.towns[i].id);
+    const before = new Set(w.layout.pieceIds());
+    const r = play(w.world.layout, w.editor(), connectorRef(st(0), 1), connectorRef(st(1), 0), { blocked: rulesFor(w.world), maxPieces: 60, fiddle: 3 });
+    w.trackChanged();
+    const laid = [...w.layout.pieceIds()].filter((id) => !before.has(id));
+    let placed = null;
+    for (const pieceId of laid) {
+      const t = w.sim.addTrain(["engine", "passenger", "passenger"], { pieceId, pathIndex: 0, reversed: false, s: 60 });
+      if (t.kind === "placed") {
+        placed = t;
+        break;
+      }
+    }
+    if (!placed) return { ok: false, why: `laid ${laid.length}, ${r.how}` };
+    const e = w.economy;
+    const a = e.depotAtPiece(st(0));
+    const b = e.depotAtPiece(st(1));
+    const made = createLine(e, [{ depotId: a.id, action: "both" }, { depotId: b.id, action: "both" }]);
+    const engine = w.sim.getTrain(placed.trainId).cars[0].id;
+    joinLine(e, engine, made.id);
+    w.sim.setLever(engine, 1);
+    w.invalidate();
+    return { ok: r.ok, laid: laid.length, line: made.id, engine };
+  });
+  check("starter-line: Larkfield to Elderwick laid by the player, a coach train on a line", line.ok, JSON.stringify(line));
+  writeFileSync(`${DIR}/starter-line.txt`, (await copied(p)) + "\n");
+
   await e2e.close(p);
 });
 
