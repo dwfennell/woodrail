@@ -674,12 +674,7 @@ if (!night.error) {
   const done = () => gameWait(() => (window.woodrail.landscape.secrets.find((x) => x.kind === "summit").stage ?? 0) >= 4, null, 240);
   let built = await done();
   if (!built) {
-    // (Not there yet: it went the other way. Turned round as its card's way arrow does: the engine's lever the other way.)
-    await p.evaluate((id) => {
-      const w = window.woodrail;
-      const f = w.sim.findCar(id);
-      if (f) w.sim.setLever(id, f.train.cars[f.index].lever === -1 ? 1 : -1);
-    }, night.engine);
+    // (Not there yet: waited for again. Not turned round: on the hill that sends it away, and the month turns.)
     built = await done();
   }
   // The day plays at once: fireworks over the hotel, frames drawn for it. Read once the show is over (its fireworks
@@ -813,12 +808,7 @@ if (!night.error) {
     const paid = () => gameWait((c0) => window.woodrail.progress().coins >= c0 + 300, order.coins, 110);
     let got = await paid();
     if (!got) {
-      // (Not there yet: it went the other way. Turned round as its card's way arrow does: the engine's lever the other way.)
-      await p.evaluate((id) => {
-        const w = window.woodrail;
-        const f = w.sim.findCar(id);
-        if (f) w.sim.setLever(id, f.train.cars[f.index].lever === -1 ? 1 : -1);
-      }, order.engine);
+      // (Not there yet: waited for again. Not turned round: on the hill that sends it away, and the month turns.)
       got = await paid();
     }
     const m = await said();
