@@ -7,6 +7,7 @@ import type { Hud } from "../ui/hud";
 import type { Game } from "./game";
 import type { Interaction } from "./interaction";
 import type { GameMode } from "./modes";
+import { GOALS, type Goal } from "./goals";
 import { Progress } from "./progress";
 import { ROAD_COINS, roadsOnMap } from "./road-box";
 import { TrayGate } from "./tray-gate";
@@ -16,7 +17,7 @@ const TURNBACK = { kind: "piece", type: "buffer-turnback", label: "Turnback" } a
 const SWITCH = { kind: "piece", type: "switch", label: "Switch" } as const;
 
 /** A tray gate over the starter map, with a HUD and an interaction that only record what they're told. */
-function gate(mode: GameMode = "game", progress = Progress.fresh(), w: World = buildStarterWorld()) {
+function gate(mode: GameMode = "game", progress = Progress.fresh(), w: World = buildStarterWorld(), current: Goal | null = null) {
   const toasts: string[] = [];
   const calls: string[] = [];
   const hud = {
@@ -35,7 +36,7 @@ function gate(mode: GameMode = "game", progress = Progress.fresh(), w: World = b
     progress: () => progress,
     mode: () => mode,
     scheduleSave: () => calls.push("save"),
-    currentGoal: () => null,
+    currentGoal: () => current,
     canLandscape: () => false,
     setBoardOpen: () => {},
     showWorkshop: () => calls.push("workshop"),
@@ -86,6 +87,13 @@ describe("the tray's gate", () => {
     expect(g.allowed(TURNBACK)).toBe(true);
     expect(toasts).toEqual([]);
     expect(g.badge(TURNBACK)).toEqual({ text: String(left), empty: false });
+  });
+
+  it("rings the tile the current goal asks to place, and only that one (QA P4)", () => {
+    const WORKSHOP = { kind: "piece", type: "depot-workshop", label: "Workshop" } as const;
+    const placeWorkshop = GOALS.find((g) => g.id === "place-workshop")!;
+    expect(gate("game", Progress.fresh(), buildStarterWorld(), placeWorkshop).g.badge(WORKSHOP)).toMatchObject({ attention: true });
+    expect(gate().g.badge(WORKSHOP)).not.toHaveProperty("attention");
   });
 
   it("with none left and no workshop, says to place one", () => {
