@@ -596,7 +596,8 @@ const sea = await p.evaluate(async () => {
   const { QUAY } = await import("/src/game/harbours.ts");
   const coast = w.world.landscape.coast;
   for (const q of plotsForSale(w.world.landscape)) if ((coast.side === "s" && q.pz === coast.plot) || (coast.side === "n" && q.pz === -coast.plot) || (coast.side === "e" && q.px === coast.plot) || (coast.side === "w" && q.px === -coast.plot)) w.unlockPlot(q.px, q.pz);
-  for (const r of ["warehouses", "bridges", "harbours", "shipyards", "lighthouse", "junctions", "ferry"]) w.learn(r);
+  // (Train routes too, as the river group learns them: the ferry's train plans its route by taps. A page of its own.)
+  for (const r of ["routes", "warehouses", "bridges", "harbours", "shipyards", "lighthouse", "junctions", "ferry"]) w.learn(r);
   w.progress().add("piece:kit-shipyard", 1);
   w.progress().add("prop:bldg-lighthouse", 1);
   w.progress().add("piece:kit-ferry-slip", 1);

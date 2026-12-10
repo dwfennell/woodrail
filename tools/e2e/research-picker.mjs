@@ -515,6 +515,7 @@ check("…with 1250 coins showing", fits(m) && !m.clipped, JSON.stringify(m));
 for (const [width, height, whole] of [[360, 740, false], [414, 896, true], [844, 390, true]]) {
   await p.setViewportSize({ width, height });
   await e2e.frames(p);
+  await e2e.pass(p);
   await e2e.calm(p);
   const d = await p.evaluate(() => {
     const brand = document.querySelector(".brand").getBoundingClientRect();
@@ -540,9 +541,12 @@ await p.evaluate(async () => {
   goods.iron = 10;
   window.woodrail.progress().research.version++;
 });
+// (The pill writes the new cost on the HUD's next pass.)
+await e2e.pass(p);
 for (const [width, height, all] of [[360, 740, false], [390, 844, false], [1440, 900, true]]) {
   await p.setViewportSize({ width, height });
   await e2e.frames(p);
+  await e2e.pass(p);
   await e2e.calm(p);
   const c = await p.evaluate(async () => {
     const { costOf } = await import("/src/game/research.ts");
