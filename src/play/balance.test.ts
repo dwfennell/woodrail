@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { serializeWorld } from "../persist/save";
 import { writeMapFile } from "./perf-map-file";
 import { Editor } from "../editor/editor";
-import { CARGO, canCarry, POSTAL, type CargoKind } from "../economy/cargo";
+import { CARGO, CARGO_KINDS, canCarry, POSTAL, type CargoKind } from "../economy/cargo";
 import { capAt, givesChoice, RECIPES, storeModeOf, type RouteStopDef } from "../economy/economy";
 import { describe as describeGoods, total, type Bag } from "../economy/goods";
 import { HarbourTrade } from "../game/harbours";
@@ -1345,6 +1345,8 @@ function bridgeOnSiding(P: Player, sw: number): number | null {
  * planks card can fill it) before ordering them at the workshop instead.
  */
 const BRIDGE_ORDER_WAIT = 3;
+/** Minutes the research waits on a good before the player double-heads the goods train for it (`doubleHeadFor`). */
+const DOUBLE_HEAD_WAIT = Number(ENV.BALANCE_DOUBLE_HEAD_WAIT ?? 3);
 
 /** The most pieces a spur to an old industry's stub may take: a short one, as a player lays to a ruin by the line. */
 const SPUR_PIECES = Number(ENV.BALANCE_SPUR_PIECES ?? 24);
@@ -2005,6 +2007,41 @@ class Playthrough {
   /** Where trains were last stuck, the card saying to add a loop there. */
   stuckAt: { x: number; z: number } | null = null;
   recomposed = -99;
+  /** Has the goods train a second engine (`doubleHeadFor`), until the goods engine pulls 8 alone? */
+  doubled = false;
+  /** What the research waited on when the player double-headed the goods train (for its note). */
+  doubleFor = "";
+  /**
+   * Should the player double-head the goods train: put a second engine at its front (`car:engine`, 6 planks, or the
+   * one Routes gives), so it pulls 8 cars, as the engine card's "Too heavy … Add an engine" says? Once a classic
+   * engine's 4 cars leave out cars the line wants (`cut`), and the research has waited `DOUBLE_HEAD_WAIT` minutes on a
+   * good one of them carries, or carries what an industry makes it from: the Goods engine's flour, the quarry's hopper
+   * cut, the one hopper coming by full of stone and the farm full of grain (seeds 9, 15, 17, 21 and 49 on 0–49, the
+   * siding-bridge report). The second hopper otherwise comes only with the goods engine, the very research that waits.
+   * Only when the cars can be had now (the box or the workshop's yard): it doesn't hold up the train for them.
+   */
+  doubleHeadFor(cut: readonly CarKind[]): boolean {
+    const P = this.p;
+    const s = P.progress;
+    if (ENV.BALANCE_NODOUBLE || s.research.current === null || studying(s)) return false;
+    if ((P.tick - P.researchFed) / SIM_HZ / 60 < DOUBLE_HEAD_WAIT) return false;
+    const lacks = CARGO_KINDS.filter((k) => researchLacking(s, k) > 0);
+    const feeds = (car: CarKind, k: CargoKind) => canCarry(car, k) || Object.values(RECIPES).some((r) => r.gives.includes(k) && Object.keys(r.cycle?.uses ?? {}).some((u) => canCarry(car, u as CargoKind)));
+    const on = lacks.find((k) => cut.some((car) => feeds(car, k)));
+    if (!on) return false;
+    const found = P.w.sim.findCar(this.timber);
+    if (!found) return false;
+    // (What it needs beyond its own cars, which come back to the box as it's picked up: the engine and the cut cars.)
+    const had = found.train.cars.map((c) => c.kind);
+    const short = new Map<ThingId, number>();
+    for (const [id, n] of thingsFor({ kind: "train", cars: ["engine", "engine", ...had.filter((k) => k !== "engine"), ...cut.slice(0, 4)] })) {
+      const k = n - P.progress.available(P.w, id) - had.filter((c) => `car:${c}` === id).length;
+      if (k > 0) short.set(id, k);
+    }
+    if (short.size > 0 && craftShort(P.w, s, short) !== null) return false;
+    this.doubleFor = on;
+    return true;
+  }
   /** Minutes in a row with nothing new. */
   idle = 0;
   readonly idleStretches: { from: number; to: number; why: string }[] = [];
@@ -2727,8 +2764,15 @@ class Playthrough {
     if (this.farm < 0 && !s.learned.has("passengers")) want.push("timber");
     // (A goods engine's spare pull, once it has one: a third flatbed, for more logs a lap. P5: the one train saws only
     // what its flatbeds bring, round a line of 20 stops or more.)
-    if (!ENV.BALANCE_NOFILL && goodsLook && want.length < pulls) want.push("timber");    const kinds: CarKind[] = ["engine", ...want.slice(0, pulls)];
+    if (!ENV.BALANCE_NOFILL && goodsLook && want.length < pulls) want.push("timber");
     const found = w.sim.findCar(this.timber);
+    // Double-heading (`doubleHeadFor`): a second engine at the front, so the train pulls 8 before the goods engine.
+    if (!goodsLook && !this.doubled && found && want.length > pulls && this.doubleHeadFor(want.slice(pulls))) {
+      this.doubled = true;
+      P.note(`DOUBLE-HEAD: the research waits on ${this.doubleFor}, and the ${want.slice(pulls).join(", ")} it needs doesn't fit behind one engine: a second engine for the goods train`);
+    }
+    const heads: CarKind[] = this.doubled && !goodsLook ? ["engine", "engine"] : ["engine"];
+    const kinds: CarKind[] = [...heads, ...want.slice(0, pulls * heads.length)];
     const current = found?.train.cars.map((c) => c.kind).sort().join(",");
     const look = found ? w.sim.lookOf(this.timber) : "classic";
     if (found && (current !== [...kinds].sort().join(",") || (goodsLook && look !== "goods")) && P.minute - this.recomposed >= 3) {
