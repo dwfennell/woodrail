@@ -408,8 +408,14 @@ if (!train.error) {
   await p.keyboard.press("Escape");
   let built = await p.waitForFunction(() => (window.woodrail.landscape.secrets.find((x) => x.kind === "summit").stage ?? 0) >= 1, null, { timeout: 240000, polling: 1000 }).then(() => true, () => false);
   if (!built) {
-    // (It went the other way, down the hill: Reverse on its card, and on up.)
-    await p.evaluate((id) => window.woodrail.sim.reverse?.(window.woodrail.sim.findCar(id).train.id), train.engine);
+    // (It went the other way, down the hill: its card's way arrow turns it round (at once if it's moving; stood at the
+    // end of the line, Go then sets it off), and on up.)
+    await p.evaluate((id) => window.woodrail.interaction.openEngineCard(id), train.engine);
+    await p.waitForFunction(() => window.woodrail.hud.engineCardOpen, null, { timeout: 20000 }).catch(() => {});
+    await tap(".engine-card .chip.way");
+    const stood = await p.evaluate((id) => !(window.woodrail.sim.findCar(id)?.train.speed > 0), train.engine);
+    if (stood) await tap(".engine-card .chip.go");
+    await p.keyboard.press("Escape");
     built = await p.waitForFunction(() => (window.woodrail.landscape.secrets.find((x) => x.kind === "summit").stage ?? 0) >= 1, null, { timeout: 240000, polling: 1000 }).then(() => true, () => false);
   }
   const s = await summit();
@@ -668,7 +674,12 @@ if (!night.error) {
   const done = () => gameWait(() => (window.woodrail.landscape.secrets.find((x) => x.kind === "summit").stage ?? 0) >= 4, null, 240);
   let built = await done();
   if (!built) {
-    await p.evaluate((id) => window.woodrail.sim.reverse?.(id), night.train);
+    // (Not there yet: it went the other way. Turned round as its card's way arrow does: the engine's lever the other way.)
+    await p.evaluate((id) => {
+      const w = window.woodrail;
+      const f = w.sim.findCar(id);
+      if (f) w.sim.setLever(id, f.train.cars[f.index].lever === -1 ? 1 : -1);
+    }, night.engine);
     built = await done();
   }
   // The day plays at once: fireworks over the hotel, frames drawn for it. Read once the show is over (its fireworks
@@ -802,7 +813,12 @@ if (!night.error) {
     const paid = () => gameWait((c0) => window.woodrail.progress().coins >= c0 + 300, order.coins, 110);
     let got = await paid();
     if (!got) {
-      await p.evaluate((id) => window.woodrail.sim.reverse?.(id), order.train);
+      // (Not there yet: it went the other way. Turned round as its card's way arrow does: the engine's lever the other way.)
+      await p.evaluate((id) => {
+        const w = window.woodrail;
+        const f = w.sim.findCar(id);
+        if (f) w.sim.setLever(id, f.train.cars[f.index].lever === -1 ? 1 : -1);
+      }, order.engine);
       got = await paid();
     }
     const m = await said();

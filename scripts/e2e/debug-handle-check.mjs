@@ -19,21 +19,12 @@ const DIRS = ["scripts/e2e", "tools/e2e"];
  * found when this check was added (2026-12-10). Listed so they stay seen; one put right comes off the list. A new path
  * that isn't declared fails, whatever it is.
  */
-export const NEVER_THERE = new Map([
-  ["interaction.pressAt", "touch.mjs: Interaction has no pressAt (SignalHand does): `pressAt?.()` is null, so the check reads no kind"],
-  ["interaction.dragKind", "power.mjs: a console.log of a member Interaction doesn't have (always null)"],
-  ["interaction.signals.signalCramped", "signals.mjs: SignalHand has no signalCramped (always undefined in the result)"],
-  ["hud.closeCards", "civic.mjs: Hud has no closeCards (its handlers' `h.closeCards` is the HUD's caller's): `closeCards?.()` does nothing"],
-  ["sim.reverse", "wonders.mjs: Sim has no reverse: `reverse?.()` does nothing"],
-  ["save", "feature-tips.mjs: the handle has no save: `save?.()` does nothing"],
-  ["flushSave", "life.mjs: the handle has no flushSave: `flushSave?.()` does nothing"],
-  ["saveNow", "the handle has no saveNow: `saveNow?.()` does nothing"],
-]);
+export const NEVER_THERE = new Map([]);
 
 /** A path on the handle, in code (not a storage key in a string: `"woodrail.helpSeen"`). */
 const PATH = /(?<!["'`\w$-])woodrail\??\.([A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*)/g;
 
-/** Each path the suites use, with the first place it's used. */
+/** Each path the suites use, with every place it's used ("file:line, file:line"). */
 export function suitePaths(root = ROOT) {
   const found = new Map();
   const walk = (dir) => {
@@ -45,7 +36,7 @@ export function suitePaths(root = ROOT) {
         lines.forEach((text, i) => {
           for (const m of text.matchAll(PATH)) {
             const path = m[1].replace(/\?\./g, ".");
-            if (!found.has(path)) found.set(path, `${rel}:${i + 1}`);
+            found.set(path, found.has(path) ? `${found.get(path)}, ${rel}:${i + 1}` : `${rel}:${i + 1}`);
           }
         });
       }

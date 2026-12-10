@@ -137,7 +137,7 @@ const dragSignal = async (joint, key = "signal") => {
   // (Where the preview's posts stood just before it was let go: each ghost model's foot, world plan x, z.)
   lastHeld = await p.evaluate(() => {
     const m = window.woodrail.interaction.mode;
-    return { kind: m.kind, target: m.target, overTray: m.overTray, cramped: window.woodrail.interaction.signals.signalCramped };
+    return { kind: m.kind, target: m.target, overTray: m.overTray, why: m.why };
   });
   lastFeet = await p.evaluate(() => {
     const w = window.woodrail;
@@ -186,7 +186,7 @@ const openSignalsShelf = async (mouse = false) => {
 const alongBack = (j) => ({ x: j.x - Math.cos(j.heading) * 75, y: j.y, z: j.z - Math.sin(j.heading) * 75 });
 /** The preview's posts' feet as `dragSignal` last let go (null each where it wasn't shown). */
 let lastFeet = [null, null];
-/** The drag as `dragSignal` last let go: its mode, target joint, over the tray, the joint it found cramped. */
+/** The drag as `dragSignal` last let go: its mode, target joint, over the tray, why it would be refused there (`why`). */
 let lastHeld = null;
 let midHeld = null;
 
