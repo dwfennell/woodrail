@@ -226,11 +226,6 @@ function swOf(layout: Layout, p: number): boolean {
   return v;
 }
 
-/**
- * The block rule (a move past a plain signal needs its whole block free): on where the sim's blocks decide the signals
- * (today's), off where the dispatcher owns them (`Sim.signalOwner`: a signal is its hold).
- */
-export const BLOCK_RULE = { on: false };
 /** A train on points plans on from the road it's on (`buildTrain`); PLAN_FROM_ROAD=0: from the points. */
 export const PLAN_FROM_ROAD = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).PLAN_FROM_ROAD !== "0" };
 
@@ -254,8 +249,12 @@ export const ROAD_SLACK = 2000;
 /** The most pieces a loop's other road runs before it joins the booked way again. */
 const ROAD_MAX = 24;
 
-/** Train `s` along its booked way (`horizon`: its goal, stops ahead; `BOOKED`). */
-export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: ReadonlySet<number>): DTrain {
+/**
+ * Train `s` along its booked way (`horizon`: its goal, stops ahead; `BOOKED`). `blockRule`: a move past a plain signal
+ * needs its whole block free, as where the dispatcher owns the signals (`Sim.signalOwner`: a signal is its hold; the
+ * dispatcher's own trains always, a shadow's where its world's dispatcher is on). Off: the sim's blocks decide them.
+ */
+export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: ReadonlySet<number>, blockRule = false): DTrain {
   const L = s.length;
   const pos: number[][] = [];
   const rest: boolean[] = [];
@@ -608,7 +607,7 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
   // train's own stop, a turn or the end of its way. The sim lets a train past a path signal only with its way to the
   // next signal free; a grant ending inside the block was never let through, and the train it waited on waited on it:
   // rowan-3's -67, a block of 19 pieces.)
-  if (BLOCK_RULE.on && layout.signalCount > 0) {
+  if (blockRule && layout.signalCount > 0) {
     const inPath = new Uint8Array(n);
     const pathSig = (ref: number) => ref >= 0 && !!layout.signalAt(ref) && plainBlock(layout, ref) === null;
     for (let i = at + 1; i < n; i++) {
@@ -642,7 +641,7 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
     frontEn: Int32Array.from(frontEn),
     frontLen: Float64Array.from(frontLen),
     frontRef: Int32Array.from(frontRef),
-    blockAfter: frontRef.map((ref) => (BLOCK_RULE.on && ref >= 0 && layout.signalAt(ref) ? plainBlock(layout, ref) : null)),
+    blockAfter: frontRef.map((ref) => (blockRule && ref >= 0 && layout.signalAt(ref) ? plainBlock(layout, ref) : null)),
     turned: Uint8Array.from(turned, (b) => (b ? 1 : 0)),
     maxPiece: pos.reduce((m, ps) => ps.reduce((a, p) => (p > a ? p : a), m), 0),
     detour: Uint8Array.from({ length: n }, (_, i) => (i >= detourFrom && extra.length > 0 ? 1 : 0)),
@@ -659,7 +658,7 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
  */
 const detourCaches = new WeakMap<Layout, Map<string, DTrain>>();
 
-export function withDetours(layout: Layout, snaps: readonly Snap[], trains: readonly DTrain[], members: readonly number[], horizon = HORIZON): DTrain[] | null {
+export function withDetours(layout: Layout, snaps: readonly Snap[], trains: readonly DTrain[], members: readonly number[], horizon = HORIZON, blockRule = false): DTrain[] | null {
   const out = trains.slice();
   let any = false;
   for (const k of members) {
@@ -676,13 +675,13 @@ export function withDetours(layout: Layout, snaps: readonly Snap[], trains: read
     if (!s) continue;
     // (Cached by where it stands, its route and what it avoids: a jam that lasts plans its detours once.)
     const f = s.elems[s.elems.length - 1];
-    const ck = `${s.key}.${f.p}.${f.en}.${s.next}.${s.at ? 1 : 0}.${horizon}.${[...avoid].sort((a, b) => a - b).join(",")}`;
+    const ck = `${s.key}.${f.p}.${f.en}.${s.next}.${s.at ? 1 : 0}.${horizon}.${blockRule ? 1 : 0}.${[...avoid].sort((a, b) => a - b).join(",")}`;
     // (Per layout: one shared across worlds (a test run's maps, its seeds) handed one world's way to another.)
     let detourCache = detourCaches.get(layout);
     if (!detourCache) detourCaches.set(layout, (detourCache = new Map()));
     let d = detourCache.get(ck);
     if (!d) {
-      d = buildTrain(layout, s, horizon, avoid);
+      d = buildTrain(layout, s, horizon, avoid, blockRule);
       if (detourCache.size > 4000) detourCache.clear();
       detourCache.set(ck, d);
     }
@@ -1500,9 +1499,9 @@ export interface StretchJudgement {
  * The judge: the stretch round train `key` (and any of `also`, trains judged with it before), its goal `horizon` stops
  * ahead, searched to the end (`cap` large).
  */
-export function judgeStretch(layout: Layout, snaps: readonly Snap[], key: number, also: readonly number[] = [], cap = JUDGE_STATES, backUps = true, horizon = 2): StretchJudgement | null {
+export function judgeStretch(layout: Layout, snaps: readonly Snap[], key: number, also: readonly number[] = [], cap = JUDGE_STATES, backUps = true, horizon = 2, blockRule = false): StretchJudgement | null {
   const t0 = performance.now();
-  const trains = snaps.map((s) => buildTrain(layout, s, horizon));
+  const trains = snaps.map((s) => buildTrain(layout, s, horizon, undefined, blockRule));
   const k = trains.findIndex((t) => t.key === key);
   if (k < 0) return null;
   const members = stretchOf(trains, k);
@@ -1512,7 +1511,7 @@ export function judgeStretch(layout: Layout, snaps: readonly Snap[], key: number
   }
   let r = search(trains, members, { cap, backUps: false });
   if (r.value < r.of) {
-    const dt = withDetours(layout, snaps, trains, members, horizon);
+    const dt = withDetours(layout, snaps, trains, members, horizon, blockRule);
     if (dt) {
       const plain = r.plain;
       r = search(dt, members, { cap, backUps: false });

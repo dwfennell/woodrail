@@ -1,0 +1,184 @@
+import type { Layout } from "../track";
+import type { Sim, Train } from "../sim";
+import { Sections, type SectionsHost } from "../economy/sections";
+import { Stalls } from "../economy/stalls";
+import { Router, type RouterHost } from "./router";
+import { Dispatcher, OWNER, type DispatcherHost } from "./dispatcher";
+import type { RouteView } from "./stretch";
+
+/**
+ * What differs between the worlds that run the routing stack (the game's `Economy`, the routing harness): where
+ * trains are going, their lines, and what else holds a train (review 2026-12-10 C1). Everything else is `Traffic`'s.
+ */
+export interface TrafficHost {
+  readonly layout: Layout;
+  readonly sim: Sim;
+  /** The routed engines' routes, in the order they're steered (the router's `routed`). */
+  readonly routes: RouterHost["routed"];
+  /** A train's net drive toward its front. */
+  drive(train: Train): number;
+  /** Sections' own view of the lines (the rest of `SectionsHost` is wired here). */
+  readonly sections: Pick<SectionsHost, "lineOf" | "live" | "target" | "stopPieces" | "skipStops" | "lap" | "sameDepot">;
+  /** Where a routed engine is heading (`skip` 0), or after that (1): the router's goal and then, stalls' goal. */
+  goal(engine: number, skip: number): number;
+  /** Whose ways a train keeps (its line's, or its own). */
+  owner(engine: number): number;
+  /** A depot's tracks all full, for the router (the game's). */
+  readonly fullAt?: RouterHost["fullAt"];
+  /** The line an engine runs, for stalls and the dispatcher (−1: none). */
+  lineOf(engine: number): number;
+  /** Is it a routed train, for stalls? */
+  routed(engine: number): boolean;
+  /** The dispatcher's view of a train's stops. */
+  readonly route: RouteView;
+  /** Busy where it stands (it asks the dispatcher for nothing). */
+  busy(train: Train, engine: number): boolean;
+  /**
+   * Other caps on a train before sections' or the dispatcher's and the router's (the game's depots, kits' stops and
+   * held trains): 0 holds it, and nothing else is asked. None: no other cap.
+   */
+  extraCap?(train: Train): number;
+  /** More of the dispatcher's host (the game's: what overrules it, and a points wait's train). */
+  dispatcherExtras?(traffic: Traffic): Partial<DispatcherHost>;
+}
+
+/**
+ * The routing stack on one sim, wired once for every world that runs it (review 2026-12-10 C1: the game and the
+ * harness wired it by hand, apart, and drifted): sections, the router, stalls and the dispatcher where it's on, the
+ * sim's hooks into them, and their tick.
+ */
+export class Traffic {
+  readonly sections: Sections;
+  readonly router: Router;
+  readonly stalls: Stalls;
+  /** The dispatcher (routing/dispatcher.ts), behind a setting, off by default: `useDispatcher`. */
+  dispatcher: Dispatcher | null = null;
+  /** Time the router's tick (`routerMs`), for the harness's report. */
+  timeRouter = false;
+  routerMs = 0;
+
+  constructor(private readonly host: TrafficHost) {
+    const { layout, sim } = host;
+    sim.speedCap = (train) => this.cap(train);
+    // (A train the router holds short of points claims nothing there: routing spec §13 step 7.)
+    sim.waitsAt = (train) => this.router.waitsAt(train);
+    sim.standsWithin = (train) => this.sections.standsWithin(train);
+    sim.turnsNose = (train) => this.sections.turnsNose(train) || !!this.dispatcher?.q9Turns(train);
+    this.sections = new Sections(layout, sim, {
+      ...host.sections,
+      dispatchedWay: (engine) => this.dispatcher?.grantedWay(engine)?.pieces,
+      drive: (train) => host.drive(train),
+      restsAt: (pieceId) => this.router.defaultOf(pieceId),
+      keep: (engine) => this.router.ways.of(host.owner(engine)),
+    });
+    this.router = new Router({
+      layout,
+      sim,
+      routed: host.routes,
+      // (Where it's heading: at a stop, the one after, as sections have it, or a via point on the way there. Not the stop
+      // it's at: leaving a stop right before points, it would ask for nothing and run over them as they lie, set for the
+      // train ahead.)
+      goal: (engine) => host.goal(engine, 0),
+      then: (engine) => host.goal(engine, 1),
+      lapRule: (engine) => this.sections.lapRule(engine),
+      owner: (engine) => host.owner(engine),
+      drive: (train) => host.drive(train),
+      // (A train the dispatcher handed to sections (`HANDOFF`): sections' steering.)
+      granted: (engine) => this.steerHint(engine),
+      awaitingGrant: (engine) => (this.dispatcher && !this.dispatcher.released(engine) ? this.dispatcher.awaiting(engine) : this.sections.awaitingGrant(engine)),
+      grantedWay: (engine) => (this.dispatcher && OWNER.on ? this.dispatcher.grantedWay(engine) : null),
+      soon: this.sections.steerSoon,
+      ...(host.fullAt ? { fullAt: host.fullAt } : {}),
+    });
+    // (Path signals read the router's locks: signals spec §3.1.)
+    const router = this.router;
+    sim.pathLocks = { locks: (t, points, choice) => router.pathLocks(t, points, choice), way: (t, id, entry) => router.pathWay(t, id, entry), version: () => router.locksVersion };
+    // (And sections' leave: a signal shows clear for a line's train only once its move past it is granted (§R 4.4).)
+    sim.signalOwner = this.sections.signalOwner();
+    this.stalls = new Stalls(sim, this.sections, {
+      lineOf: (engine) => host.lineOf(engine),
+      routeWait: (engine) => this.dispatcher?.waitingOn(engine) ?? this.router.waitingOn(engine),
+      dispatched: (engine) => {
+        const t = this.dispatcher ? sim.findCar(engine)?.train : undefined;
+        return !!t && this.dispatcher!.holds(t);
+      },
+      // (A train with no stops goes anywhere: it gives way first.)
+      routed: (engine) => host.routed(engine),
+      goal: (engine) => host.goal(engine, 0),
+      otherRoad: (id, by) => {
+        const t = sim.getTrain(id);
+        return !!t && this.router.giveWayRoad(t, sim.piecesUnder(by));
+      },
+    });
+  }
+
+  /**
+   * A train's speed cap: the host's other caps first (0 holds it there), then sections' (the dispatcher's for a train it
+   * holds; trains it doesn't hold, hand-run or parked, keep sections': it never grants them anything), and the router's
+   * (short of points it waits for, §3.3).
+   */
+  cap(train: Train): number {
+    const extra = this.host.extraCap ? this.host.extraCap(train) : Infinity;
+    if (extra === 0) return 0;
+    const held = this.dispatcher?.holds(train) ? this.dispatcher.cap(train) : this.sections.cap(train);
+    return Math.min(extra, held, this.router.speedCap(train));
+  }
+
+  /** Where a routed train is steered: the dispatcher's grant for a train it holds, else sections'. */
+  steerHint(engine: number): { follow: (pieceId: number, path: number) => boolean; aim: number } | undefined {
+    return this.dispatcher && !this.dispatcher.released(engine) ? this.dispatcher.steerHint(engine) : this.sections.steerHint(engine);
+  }
+
+  /**
+   * The dispatcher (dispatcher spec §8 step 2) on or off. On, it grants track to routed trains in place of sections'
+   * holds, steering hints and signal gate; off, as before.
+   */
+  useDispatcher(on: boolean): void {
+    if (on === !!this.dispatcher) return;
+    const { host } = this;
+    const sim = host.sim;
+    if (on) {
+      const d = new Dispatcher({
+        layout: host.layout,
+        sim,
+        giveWayAhead: (t, into) => this.router.giveWayRoad(t, new Set(into.keys()), into),
+        route: host.route,
+        busy: (train, engine) => host.busy(train, engine),
+        drive: (train) => host.drive(train),
+        // (A grant steers it at once, as a sections grant does: the router sets the points ahead.)
+        granted: (engine) => this.sections.steerSoon.add(engine),
+        lineOf: (engine) => host.lineOf(engine),
+        swapping: (engine) => this.sections.swapping(engine),
+        couldSwap: (engine) => this.sections.couldSwap(engine),
+        couldStepAside: (engine) => this.sections.couldStepAside(engine),
+        sectionsMayPass: (ref, id) => this.sections.mayPass(ref, id),
+        sectionsPassVersion: () => this.sections.passVersion(),
+        asideNow: (engine) => this.sections.asideNow(engine),
+        swapFailed: (engine) => this.sections.swapFailed(engine),
+        ...host.dispatcherExtras?.(this),
+      });
+      this.dispatcher = d;
+      // (The signals are its holds (routing redesign §3.6, §4.4): its leave past them, and what they show at rest. Who
+      // goes on past is its holds' and the blocks' (the dispatcher's block rule, `buildTrain`): the owner deciding that
+      // alone (`OWNER` off) ran trains deep into single track, 22-30 jams against 0-3 on three maps.)
+      sim.signalOwner = d.signalOwner(OWNER.on);
+    } else {
+      this.dispatcher?.dispose();
+      this.dispatcher = null;
+      sim.signalOwner = this.sections.signalOwner();
+    }
+  }
+
+  /** One tick, after the sim's and the routes': the points ahead of routed trains, the dispatcher's grants, stalls. */
+  tick(): void {
+    if (this.timeRouter) {
+      const t0 = performance.now();
+      this.router.tick();
+      this.routerMs += performance.now() - t0;
+    } else this.router.tick();
+    // (The dispatcher, where it's on: grants on events.)
+    this.dispatcher?.tick();
+    // Trains stuck for good, for their cards (every CHECK_TICKS, with two trains or more).
+    this.stalls.tick();
+  }
+}
