@@ -51,14 +51,30 @@ async function phone() {
     localStorage.setItem("woodrail.helpSeen", "1");
     window.__allClicks = 0;
     window.addEventListener("click", () => window.__allClicks++, { capture: true });
+    // (For a tap that does nothing: what the last press and click landed on, and when. See `h.why`.)
+    const desc = (e) => (e && e.nodeType === 1 ? `${e.tagName.toLowerCase()}${e.id ? `#${e.id}` : ""}${typeof e.className === "string" && e.className ? `.${e.className.trim().split(/\s+/).join(".")}` : ""}` : String(e));
+    window.__lastDown = null;
+    window.__lastClick = null;
+    window.addEventListener("pointerdown", (e) => (window.__lastDown = { at: Math.round(performance.now()), on: desc(e.target), x: Math.round(e.clientX), y: Math.round(e.clientY) }), { capture: true });
+    window.addEventListener("click", (e) => (window.__lastClick = { at: Math.round(performance.now()), on: desc(e.target), dropped: e.defaultPrevented }), { capture: true });
   });
   const p = await ctx.newPage();
   const errors = [];
   p.on("pageerror", (e) => errors.push(e.message));
+  /** The last console lines and the History sheet chunk's requests, with times (ms since the page's start): `h.why`. */
+  const said = [];
+  const chunk = [];
+  const t0 = Date.now();
   p.on("console", (m) => {
     if (m.type() === "error") errors.push(`console: ${m.text()}`);
+    said.push(`${Date.now() - t0} ${m.type()}: ${m.text().slice(0, 160)}`);
+    if (said.length > 12) said.shift();
   });
-  const h = { p, ctx, errors };
+  for (const ev of ["request", "requestfinished", "requestfailed"])
+    p.on(ev, (r) => {
+      if (/history-sheet/.test(r.url())) chunk.push(`${Date.now() - t0} ${ev} ${r.url().replace(/^https?:\/\/[^/]+/, "")}${ev === "requestfailed" ? ` (${r.failure()?.errorText})` : ""}`);
+    });
+  const h = { p, ctx, errors, said, chunk, t0 };
   h.shot = (n) => p.screenshot({ path: `${OUT}/history-${n}.jpg`, type: "jpeg", quality: 84, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
   h.frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   h.settle = () => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
@@ -167,6 +183,45 @@ async function phone() {
     await h.start();
     await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
     await h.settle();
+  };
+  /**
+   * Why a tap on `selector` opened nothing (printed to the job log, for a failure seen only on CI): the element's rect,
+   * state and neighbours, what's on top at its middle, the last press and click, the open engine, the History sheet
+   * chunk's requests and the last console lines, with times.
+   */
+  h.why = async (selector, tappedAt) => {
+    const page = await p.evaluate((selector) => {
+      const desc = (e) => (e && e.nodeType === 1 ? `${e.tagName.toLowerCase()}${typeof e.className === "string" && e.className ? `.${e.className.trim().split(/\s+/).join(".")}` : ""}` : String(e));
+      const el = [...document.querySelectorAll(selector)].find((e) => e.getBoundingClientRect().width > 0) ?? document.querySelector(selector);
+      const r = el?.getBoundingClientRect();
+      const mid = r ? [r.x + r.width / 2, r.y + r.height / 2] : null;
+      const top = mid ? document.elementFromPoint(mid[0], mid[1]) : null;
+      const cs = el ? getComputedStyle(el) : null;
+      const w = window.woodrail;
+      return {
+        now: Math.round(performance.now()),
+        found: !!el,
+        rect: r && { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) },
+        disabled: el?.disabled ?? null,
+        hidden: el?.hidden ?? null,
+        style: cs && { display: cs.display, visibility: cs.visibility, pointerEvents: cs.pointerEvents, opacity: cs.opacity },
+        card: el?.closest(".card") ? { cls: el.closest(".card").className, hidden: el.closest(".card").hidden } : null,
+        siblings: el?.parentElement ? [...el.parentElement.children].slice(0, 14).map(desc) : null,
+        onTop: desc(top),
+        hits: !!(top && el && (top === el || el.contains(top))),
+        stack: mid ? document.elementsFromPoint(mid[0], mid[1]).slice(0, 6).map(desc) : null,
+        lastDown: window.__lastDown,
+        lastClick: window.__lastClick,
+        clicks: window.__allClicks,
+        engineOpen: w.hud.engineCardOpen,
+        openEngine: w.interaction.openEngineCarId,
+        sheets: [...document.querySelectorAll(".history-sheet")].map((s) => ({ hidden: s.hidden, cls: s.className })),
+        paused: w.paused,
+      };
+    }, selector);
+    console.log(`(why: ${selector}, tapped at ${tappedAt ?? "?"} ms) ${JSON.stringify(page)}`);
+    console.log(`(why: the History sheet chunk) ${JSON.stringify(chunk)}`);
+    console.log(`(why: the last console lines) ${JSON.stringify(said)}`);
   };
   /** The open History sheet as shown: its title, sub, summary, and each row's stop, time and lines. */
   h.sheet = () =>
@@ -303,8 +358,10 @@ await group("train", async () => {
   check("train: History on its card, 44 px", !!btn && btn.h >= 44 && btn.w >= 44, JSON.stringify(btn));
   await h.shot("1-card");
   await p.evaluate(() => (window.woodrail.paused = true));
+  const tappedAt = await p.evaluate(() => Math.round(performance.now()));
   await h.tap(".engine-card:not([hidden]) .train-history");
-  await p.waitForSelector(".history-sheet:not([hidden]) .history-visit", { timeout: 20000 }).catch(() => {});
+  const sheetUp = await p.waitForSelector(".history-sheet:not([hidden]) .history-visit", { timeout: 20000 }).then(() => true, () => false);
+  if (!sheetUp) await h.why(".engine-card:not([hidden]) .train-history", tappedAt);
   await p.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
   const s = await h.sheet();
   const { forest, sawmill, station } = setup.names;
