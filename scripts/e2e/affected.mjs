@@ -269,6 +269,10 @@ export const RULES = [
   ["src/roads/**", ["roads"]],
   ["src/roads/place.ts", ["low-bridge"]],
   ["src/economy/**", ["crane", "depot-tracks", "load-in-place", "sandbox-chains", TOUCH_ROUTES, "click:routes", "warehouse", "stock-levels", "train-summary", "not-loading", "workshop", "big-stations", "station-touches", "kits-game", "research", "school", "growth"]],
+  // The passengers split out of economy.ts (src/economy/** above covers them too): riders on coaches, who gets off and
+  // on, the places they want, lookouts, metro stops and airports' and masts' lounges (the suites economy.ts's rules for
+  // riders name).
+  ["src/economy/riders.ts", ["rack", "metro", "tech-tree-5", "airship", "destinations", "airport"]],
   ["src/props/**", [...TOWNS, "click:model-train"]],
   ["src/persist/**", ["cloud", "copy-map", "joints", "engine-names", "touch:defaults"]],
   ["src/persist/bug-map.ts", ["copy-map", "touch:feedback", "click:feedback"]],
