@@ -561,7 +561,7 @@ check("7. after a reload: found, its foundations built, its halt there", !!back 
       const f = w.sim.findCar(engine);
       const t = f?.train;
       const d = w.economy.depot(town);
-      return { paused: w.paused, speed: t?.speed, lever: t?.cars[0]?.lever, piece: t?.bogies?.[0]?.pieceId, line: w.economy.lineIdOf.get(engine), next: w.economy.nextStopOf?.(engine), waiting: d?.waiting?.length ?? d?.people?.length, sim: w.simSeconds };
+      return { paused: w.paused, speed: t?.speed, lever: t?.cars[0]?.lever, piece: t?.bogies?.[0]?.pieceId, line: w.economy.lineIdOf.get(engine), waiting: d?.waiting?.length ?? d?.people?.length, sim: w.simSeconds };
     }, ready);
     check("7b. the line runs: riders get off at the Summit halt, opening night's riders counting up (the payoff)", riders > 0, JSON.stringify({ riders, diag }));
     await look(await sitePoint(), 900, 0.6);

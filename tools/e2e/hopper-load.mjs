@@ -83,7 +83,6 @@ try {
     const w = window.woodrail;
     const r = w.sim.addTrain(["engine", "hopper", "hopper", "hopper", "hopper", "hopper", "hopper", "hopper"], { pieceId: ids[4], pathIndex: 0, reversed: false, s: 200 });
     if (r.kind !== "placed") return null;
-    w.changed?.();
     w.invalidate();
     return w.sim.getTrain(w.sim.trainIds().at(-1)).cars.filter((c) => c.kind === "hopper").map((c) => c.id);
   }, built.ids);

@@ -372,5 +372,8 @@ scripts in scripts/e2e and tools/e2e use against that type, in a couple of secon
 `Hud` that breaks a suite fails there, naming the script and line, not in a 40-minute run. A private member a suite
 reads counts; a union's (`interaction.mode`) kinds' members all count. Paths the game has never had (a suite's
 `hud.closeCards?.()`, a no-op) are listed in the check's `NEVER_THERE` with why; one put right comes off the list.
-Not seen: a handle kept in a variable (`const w = window.woodrail; w.hud`). A suite's own scratch on the handle goes
-under a name starting `__` (`__toasts`, `__asked`).
+A name that holds the handle or a path on it is followed in its scope (`const w = window.woodrail; w.hud`, `const it =
+w.interaction; it.blockMessage(r)`, `const { interaction } = window.woodrail`), so a method moved out of `Interaction`
+fails here, not in CI's e2e. Not seen: a name set from a call or an index (`const s = w.debugState()`), or one passed
+to a function. A suite's own scratch on the handle, or on anything under it (`hud.__wyeSpy`), goes under a name
+starting `__` (`__toasts`, `__asked`), and isn't checked.
