@@ -62,3 +62,25 @@ describe("pieces made for one placement (track-view.ts variants)", () => {
     expect(freed).toBe(4);
   });
 });
+
+describe("a view's own parts between games", () => {
+  // (Left, the turnback flag's pole and pennant stayed on the GPU each game switched from a map with turnbacks.)
+  it("frees the turnback flags' pole and pennant with the view (TrackView.dispose)", () => {
+    const layout = new Layout();
+    layout.addPiece("buffer-turnback", { x: 0, z: 0, heading: 0 });
+    const view = new TrackView(layout, mats, () => 2);
+    view.sync();
+    // (The pole's a cylinder, the pennant a box: three's own shapes, made by the view.)
+    const parts = new Set(
+      view.group.children.flatMap((c) => {
+        const g = (c as unknown as { geometry?: BufferGeometry }).geometry;
+        return g && (g.type === "CylinderGeometry" || g.type === "BoxGeometry") ? [g] : [];
+      }),
+    );
+    let freed = 0;
+    for (const g of parts) g.addEventListener("dispose", () => freed++);
+    expect(parts.size).toBe(2);
+    view.dispose();
+    expect(freed).toBe(parts.size);
+  });
+});
