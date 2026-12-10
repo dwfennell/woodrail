@@ -118,6 +118,11 @@ packages only on the shard that runs it (`webkit` in ci.mjs's plan); locally, `n
 **A group that runs only when named:** `suite.add(name, fn, { extra: true, about: "…" })`. A full run (no `E2E_ONLY`)
 leaves it out; `--list` marks it "(only when named)".
 
+**`--list` starts nothing.** CI's plan job (`ci.mjs plan`) runs every grouped suite's `--list` with no browser
+installed, so a suite builds, serves and launches lazily, with the first page a group opens (lib/boot.mjs does this;
+prefetch.mjs has its own `start()`). A suite that launched at the top failed the plan of a `[e2e all]` push (run
+48566014020); give each suite's groups seconds in durations.json too, which plan falls back on.
+
 ## Splitting another suite into groups
 
 1. `import { groups } from "./lib/groups.mjs"` (from tools/e2e: `"../../scripts/e2e/lib/groups.mjs"`), and
