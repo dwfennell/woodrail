@@ -3657,7 +3657,7 @@ class Playthrough {
    * none of it and none of its input, and a stop that gives the input sits full (the Goods engine's flour: the mill
    * empty, the farm at 12 grain). The good, its input and the stops; null if none.
    */
-  starved(): { good: CargoKind; input: CargoKind } | null {
+  starved(): { good: CargoKind; input: CargoKind; maker: number; giver: number } | null {
     const P = this.p;
     const w = P.w;
     const s = P.progress;
@@ -3671,14 +3671,17 @@ class Playthrough {
         if (!RECIPES[m!.role].gives.includes(k) || !cycle || m!.piles[CARGO[k].index] > 0) continue;
         for (const u of Object.keys(cycle.uses) as CargoKind[]) {
           if (m!.piles[CARGO[u].index] > 0) continue;
-          if (depots.some((g) => RECIPES[g!.role].gives.includes(u) && g!.piles[CARGO[u].index] >= capAt(g!))) return { good: k, input: u };
+          const g = depots.find((g) => RECIPES[g!.role].gives.includes(u) && g!.piles[CARGO[u].index] >= capAt(g!));
+          if (g) return { good: k, input: u, maker: m!.id, giver: g.id };
         }
       }
     }
     return null;
   }
   /** The good `starved` found last look, and for how many looks (minutes) in a row. */
-  starvedOn: { good: CargoKind; input: CargoKind } | null = null;
+  starvedOn: { good: CargoKind; input: CargoKind; maker: number; giver: number } | null = null;
+  /** While feeding the research first: the maker's stop added after each of the giver's (`feedFirst`). */
+  feedVia: { giver: number; maker: number } | null = null;
   starvedLooks = 0;
   /** Stops set to "Only drop" so the cars have room for a starved research good's input (`feedFirst`), by depot id. */
   readonly paused = new Set<number>();
@@ -3708,6 +3711,7 @@ class Playthrough {
       this.paused.clear();
       this.pausedFor = null;
       if (this.pausedNearest) this.nearestPickup.add(this.pausedNearest);
+      this.feedVia = null;
       this.pausedNearest = null;
       this.pausedLoads.clear();
       this.routeGoods();
@@ -3731,20 +3735,24 @@ class Playthrough {
     if (!line || !found) return;
     const cars = found.train.cars.filter((c) => canCarry(c.kind, now.input));
     const loads = new Set(cars.map((c) => w.economy.cargoOf(c.id).kind).filter((g): g is CargoKind => !!g && g !== now.input && g !== now.good && researchLacking(P.progress, g) <= 0));
-    if (cars.length === 0 || loads.size === 0) return;
-    const givers = [...new Set(line.stops.map((st) => st.depotId))].filter((id) => {
+    if (cars.length === 0) return;
+    const givers = loads.size === 0 ? [] : [...new Set(line.stops.map((st) => st.depotId))].filter((id) => {
       const d = w.economy.depot(id);
       return !!d && [...loads].some((g) => RECIPES[d.role].gives.includes(g)) && !RECIPES[d.role].gives.includes(now.input) && !RECIPES[d.role].gives.includes(now.good);
     });
-    if (givers.length === 0) return;
     for (const id of givers) this.paused.add(id);
     this.pausedFor = now.good;
     for (const g of loads) this.pausedLoads.add(g);
     // (And the input picked up at every visit again, not only the one nearest its taker (`unstick`), until then.)
     if (this.nearestPickup.delete(now.input)) this.pausedNearest = now.input;
+    // (And a stop at the maker straight after the giver: seed 17's line stopped at the mill once a lap, as its stop 0,
+    // and the hoppers ran through it full of grain from the farm, the track passing it several times a lap.)
+    this.feedVia = { giver: now.giver, maker: now.maker };
     this.routeGoods();
     P.happened++;
-    P.note(`FEED FIRST: the research waits on ${now.good}, the cars come by full of ${[...loads].join(", ")}: ${givers.map((id) => w.economy.depot(id)!.role).join(", ")} set to Only drop`);
+    const maker = w.economy.depot(now.maker)!.role;
+    const giver = w.economy.depot(now.giver)!.role;
+    P.note(`FEED FIRST: the research waits on ${now.good}: a ${maker} stop after each ${giver} stop${givers.length ? `; the cars come by full of ${[...loads].join(", ")}: ${givers.map((id) => w.economy.depot(id)!.role).join(", ")} set to Only drop` : ""}`);
   }
 
   /** Has the stop before the mine been set so the hoppers reach it with room (`roomForMine`)? */
@@ -3956,6 +3964,9 @@ class Playthrough {
     const stops: RouteStopDef[] = [...order, ...back].map((depotId) => ({ depotId, action: "auto" as const }));
     for (const kind of this.nearestPickup) onlyNearestPickup(w, stops, kind);
     for (const st of stops) if (this.paused.has(st.depotId)) st.action = "drop";
+    // (`feedFirst`: the maker's stop straight after each of the giver's, so the input is dropped where it's made.)
+    const via = this.feedVia;
+    if (via) for (let i = stops.length - 1; i >= 0; i--) if (stops[i].depotId === via.giver && stops[(i + 1) % stops.length].depotId !== via.maker) stops.splice(i + 1, 0, { depotId: via.maker, action: "auto" });
     // One line for every train (with routes-lines' auto-spacing to spread them out); its stops follow the track.
     // (Not the people train on a line of its own: `peopleLine`.)
     const live = [...this.trains.keys()].filter((e) => w.sim.findCar(e) && !(this.trains.get(e) === "people" && this.lineId >= 0 && (w.economy.lineIdOf.get(e) ?? this.lineId) !== this.lineId));
