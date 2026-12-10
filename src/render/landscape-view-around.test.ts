@@ -56,4 +56,24 @@ describe("the land around, the same map set again", () => {
     expect((next as unknown as Inside).backdrop).toBe(backdrop);
     next.dispose();
   });
+
+  it("keeps what the new view draws already: nothing under its meshes is freed by taking the old one's over", () => {
+    const mats = createMaterials(1, true);
+    const w = createWorld(31);
+    const first = new LandscapeView(w.landscape, mats, true);
+    const next = new LandscapeView(again(w).landscape, mats, true);
+    // (Freed under a mesh, a geometry is uploaded again when it's drawn, and three keeps it for good once it's let go.)
+    const drawn = new Set<{ addEventListener: (t: "dispose", f: () => void) => void }>();
+    next.group.traverse((o) => {
+      const g = (o as { geometry?: { addEventListener: (t: "dispose", f: () => void) => void } }).geometry;
+      if (g) drawn.add(g);
+    });
+    expect(drawn.size).toBeGreaterThan(0);
+    let freed = 0;
+    for (const g of drawn) g.addEventListener("dispose", () => freed++);
+    next.adoptAround(first);
+    first.dispose();
+    expect(freed).toBe(0);
+    next.dispose();
+  });
 });
