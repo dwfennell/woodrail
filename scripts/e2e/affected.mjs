@@ -427,6 +427,9 @@ export const RULES = [
   ["src/game/ruins-controller.ts", ["sites"]],
   // The land tools: the Land tab's (Sandbox's free edit of a square, one undo step), Game mode's Raise and Lower.
   ["src/game/landscaping-controller.ts", ["landscaping", "low-bridge", "tunnels", "rack"]],
+  // The once-a-second tick: the workshop's keeps, a warehouse's toast, harbours, airships, planes, barges, people, the
+  // circus, fairs, overhauls, the Royal Train, power, the metro, buses, the platforms' people.
+  ["src/game/second-tick.ts", ["workshop", "warehouse", "stock-levels", "seaport", "water", "airport", "airship", "circus", "fairs", "overhauls", "power", "radio", "metro", "grand"]],
   [["src/game/warehouse-text.ts", "src/game/cargo-drop.ts", "src/game/supply.ts"], ["warehouse", "stock-levels", "train-summary"]],
   [["src/game/map-sites.ts", "src/game/restore.ts", "src/game/across-river.ts", "src/game/map-markers.ts", "src/game/landmarks.ts", "src/game/harbours.ts"], ["sites"]],
   [["src/game/road-*", "src/game/town-cars.ts", "src/game/buses.ts", "src/game/delivery-vans.ts", "src/game/vans.ts"], ["roads", "post"]],

@@ -44,11 +44,11 @@ import { cardView, deliveredAll, deliveredSoFar, describeThings, firstLoadsNews,
 import { atSchool, landmarkOf, schoolTakesFor, schoolHowTo, landmarksAt, placedSchools, researchSpeed, schoolGrade, schoolGradesKey } from "./game/landmarks";
 import { GrowthSheet, sheetTitle } from "./ui/growth-sheet";
 import { Progress } from "./game/progress";
-import { Crafting, keepsForOrder, madeText, shopOwes, shopOwing, shopSpare, workshops, workshopStock, yardKeeps } from "./game/crafting";
+import { Crafting, madeText } from "./game/crafting";
 import { swapRefusal, SWAP_WHY } from "./game/swap-engine";
 import { isFree, isGift, ruleOf, thingsFor, type ThingId } from "./game/things";
 import { HALT_KITS, HALT_REACH, haltTown, haltWhy, isSightStop, METRO_KIT, syncIndustries, INDUSTRY_ROLE } from "./game/world";
-import { digWhy, metroDraw, settleDigging, squaresDugUnder } from "./game/metro";
+import { digWhy, settleDigging, squaresDugUnder } from "./game/metro";
 import { HaltReachView } from "./render/halt-reach-view";
 import { WhistleCalls, WhistlePosts } from "./game/lineside";
 import { plantedCells, schoolOf, siteWhy, updateRates } from "./game/industries";
@@ -57,8 +57,7 @@ import { lostStopName, placeName, routeStops } from "./game/route-stops";
 import { TipTracker, tipFor, type TipContext, type TipGuide } from "./game/feature-tips";
 import { isRingLine, trainsOn } from "./game/lines";
 import { FOLLOW_TIP, fullLineToast, headOnTip, trainsForReport } from "./game/engine-status";
-import { STORE_NO_ROUTE, WAGON_SAME_DONE } from "./game/warehouse-text";
-import { keptText } from "./game/workshop-text";
+import { WAGON_SAME_DONE } from "./game/warehouse-text";
 import { LIFT_TIP, liftHeldMessage, liftTipSeen, markLiftTipSeen, TooLongNotice, TOO_LONG_MESSAGE } from "./game/lift-notice";
 import { capAt, type DepotState } from "./economy";
 import type { Stuck } from "./economy/stalls";
@@ -70,11 +69,10 @@ import { TelegraphWires } from "./render/telegraph-wires";
 import { machineNote } from "./game/yard-machine-words";
 import { applyCranes, boostOf, Counters, machinesFor, upgradeKey } from "./game/upgrades";
 import { BIG_TOP, bigTopSpot, CIRCUS_FARE, circusTick } from "./game/circus";
-import { fairsCounting } from "./game/fairs";
 import { bringOut, grantOld, inShed, royalAt, royalEngine, ROYAL_SHED, shedPiece, toShed, toShedWhy, visitTick } from "./game/royal";
-import { anyInWorks, GRADES, gradeOf, overhaulTick, overhaulView, startOverhaul } from "./game/overhauls";
+import { GRADES, gradeOf, overhaulTick, overhaulView, startOverhaul } from "./game/overhauls";
 import { nextSpeed, slower, speedsOpen } from "./game/time-scale";
-import { attachEngines, detachEngines, tooHeavy } from "./game/engines";
+import { attachEngines, detachEngines } from "./game/engines";
 import { Airports, airportsOf, planePose } from "./game/airports";
 import { Airships, mastsOf, TOUR_HEIGHT, TOUR_RADIUS, tourSights } from "./game/airship";
 import type { MastAt } from "./render/airship-view";
@@ -86,7 +84,7 @@ import { CARGO, CARRIES } from "./economy/cargo";
 import { BOAT_SAIL, HarbourTrade } from "./game/harbours";
 import { CRANE_TICKS, WAGON_CAPACITY } from "./economy/constants";
 import { BRANCHES, COLLEGE_SCHOOL_ID, describeNeed as describeNeedWords, needTag, RENAMED, SCHOOL_NEED, UNIVERSITY_SCHOOL_ID, type Need } from "./game/blueprints";
-import { attachPassengers, detachPassengers, peopleArrive, waitingCap } from "./game/passengers";
+import { attachPassengers, detachPassengers, waitingCap } from "./game/passengers";
 import { attachWater, type WaterControls } from "./ui/water-controls";
 import { attachSecrets, type SecretControls } from "./ui/secret-controls";
 import { secretOfStop } from "./game/secrets";
@@ -96,7 +94,7 @@ import { WONDERS, wonderAt, wonderSite, wonderTapId, type WonderId } from "./gam
 import { WonderDay } from "./game/wonder-day";
 import { frameOf, frameToWorld } from "./landscape/secrets";
 import { retireStyles } from "./props/storeys";
-import { aOrAn, describe as describeGoods, total, type Bag } from "./economy/goods";
+import { aOrAn, type Bag } from "./economy/goods";
 import { costTag } from "./ui/cost-tag";
 import { GOODS_ICON, type CargoKind } from "./economy/cargo";
 import { noteContextLost, qualityFor, saveQualityOverride } from "./render/quality";
@@ -209,6 +207,7 @@ import { RoomFraming } from "./game/room-framing";
 import { TownCardController } from "./game/town-card-controller";
 import { RuinsController } from "./game/ruins-controller";
 import { LandscapingController } from "./game/landscaping-controller";
+import { SecondTick } from "./game/second-tick";
 import { entryPlayed, loadBar, loading, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -2468,7 +2467,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const cap = capAt(d);
     const rows: KeepRow[] = [];
     const planks = d.keeps[CARGO.planks.index];
-    rows.push({ kind: "planks", label: "planks", n: Math.min(cap, planks ?? yardSpare.planks), set: planks !== null, max: cap, auto: "Auto" });
+    rows.push({ kind: "planks", label: "planks", n: Math.min(cap, planks ?? secondTick.yardSpare.planks), set: planks !== null, max: cap, auto: "Auto" });
     if (progress.knows("piece:depot-foundry") || d.piles[CARGO.iron.index] > 0) {
       const iron = d.keeps[CARGO.iron.index];
       rows.push({ kind: "iron", label: "iron", n: iron ?? cap, set: iron !== null, max: cap, auto: "All" });
@@ -2863,7 +2862,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   // blueprints is learned as you carry more.
   const peopleClock = new Map<number, number>();
   const counters = new Counters();
-  const warnedHeavy = new Set<number>();
   // Harbours (Game mode): boats call by themselves and buy what's on the quay.
   const harbourTrade = new HarbourTrade();
   // Airports' planes (late-game spec A1): their clocks are game time, moved on once a second; the view poses the
@@ -3003,165 +3001,37 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       () => dateOf(game.simSeconds).year,
     );
   }
-  /** Planks kept for the workshop: it holds fewer than its waiting tray order needs (`orderPlanks`; worked out once a second). */
-  let planksKept = false;
-  const keepPlanks = (kind: string) => kind === "planks" && planksKept;
-  /** Planks the yard keeps with no order: enough for the next industry (`shopSpare`; worked out once a second). */
-  let yardSpare = shopSpare(progress);
-  /** What the workshop's yard takes while a town on the line wants planks: its order's, or the spare (`yardKeeps`). */
-  /**
-   * The yard's own keep amount (its card's stepper, `DepotState.keeps`) or, not set, the game's: planks, the spare; other
-   * goods, none (it takes them all). A waiting order's planks still come first (`yardKeeps`).
-   */
-  const shopKeeps = (kind: CargoKind, d: DepotState) => {
-    const set = d.keeps[CARGO[kind].index];
-    return kind === "planks" ? yardKeeps(progress, set ?? yardSpare.planks) : set;
-  };
-  /** Stone the workshop takes from trains: only as much as a harbour's price still needs there (`shopOwes`). */
-  const owes = (kind: CargoKind) => shopOwes(game.world, progress, kind);
-  /** Was some owed at the last look (routed lines plan again when that changes: a blueprint learned, a price paid, a harbour built or restored). */
-  let owing = false;
-  function updatePlanksKept(): void {
-    game.economy.reserved = mode === "game" ? keepPlanks : null;
-    game.economy.shopKeeps = mode === "game" ? shopKeeps : null;
-    game.economy.owes = mode === "game" ? owes : null;
-    const owingNow = mode === "game" && shopOwing(game.world, progress);
-    if (owingNow !== owing) {
-      owing = owingNow;
-      game.economy.acceptsChanged();
-    }
-    if (mode !== "game" || workshops(game.world).length === 0) {
-      planksKept = false;
-      return;
-    }
-    planksKept = keepsForOrder(progress, workshopStock(game.world).planks ?? 0);
-    // (Cached by its inputs: blueprints learned, the map's pieces, the goal, the research.)
-    yardSpare = shopSpare(progress, game.world, goals.current()?.id ?? null);
-  }
-
-  setInterval(() => {
-    updatePlanksKept();
-    if (playing && !game.paused) storeToasts();
-    // Delivery vans' runs: worked out again only after the land, the track or what's learned changed.
-    deliveryVans.sync();
-    const sailed = simElapsed(harbourClock, game.simSeconds);
-    if (mode !== "game" || !playing || game.paused || sailed <= 0) return;
-    for (const e of harbourTrade.update(game.world, progress, sailed)) {
-      if (e.kind === "arrive") game.boats.arrive(e.depotId, e.way, e.seconds ?? BOAT_SAIL, e.ship, e.after ?? 0);
-      else if (e.kind === "leave") game.boats.leave(e.depotId, e.way, BOAT_SAIL);
-      else if (e.kind === "gone") game.boats.remove(e.depotId);
-      else if (e.kind === "bought") {
-        hud.setCoins(progress.coins);
-        const why = e.short === "room" ? "the quay was full" : "too few coins";
-        const got = `A boat brought ${describeGoods(e.goods)}: −${e.coins} coins`;
-        // An order that all went back is a refusal (a plain toast); a delivery is logged quietly.
-        // (A standing order that went back again for the same reason isn't said again: the card says it.)
-        if (total(e.goods) === 0) {
-          if (!e.quiet) hud.toast(`Your order went back: ${why}`, false, 3200);
-        }
-        // (A full order is routine, not news: only one cut short is, as a problem to see to.)
-        else if (e.short) note({ kind: "event", key: `bought:${e.depotId}`, qty: e.coins, text: "", place: depotPlace(e.depotId), format: () => `${got} (the rest went back: ${why})` });
-        scheduleSave("progress");
-      } else if (e.kind === "caught") {
-        // (A catch is routine, as a delivery is: the fish on the quay show it.)
-        scheduleSave("progress");
-      } else if (e.kind === "sold") {
-        hud.setCoins(progress.coins);
-        // (Goods sold to a boat are routine, as deliveries are: the coins show it, the News doesn't.)
-        scheduleSave("progress");
-      }
-    }
-    // Airships take off with their riders, and land: each rider pays the tour's fare.
-    for (const t of airships.update(game.world, progress, game.simSeconds, sightsOf)) {
-      hud.setCoins(progress.coins);
-      note({ kind: "event", key: `tour:${t.depotId}`, qty: t.paid, text: "", place: depotPlace(t.depotId), format: () => `An airship tour landed: ${t.riders} rider${t.riders === 1 ? "" : "s"}, +${t.paid} coins` });
-      scheduleSave("progress");
-    }
-    // Planes land at airports: the lounge flies off (paying), visitors get off for the trains.
-    for (const v of airports.update(game.world, progress, game.simSeconds)) {
-      if (v.paid > 0) {
-        hud.setCoins(progress.coins);
-        note({ kind: "event", key: `flew:${v.depotId}`, qty: v.paid, text: "", place: depotPlace(v.depotId), format: () => `A plane took ${v.flew} rider${v.flew === 1 ? "" : "s"}: +${v.paid} coins` });
-      }
-      if (v.paid > 0 || v.visitors > 0) scheduleSave("progress");
-    }
-    // The player's boats move on, drop and pick up.
-    water?.tick(sailed);
-    // What's been done (logs cut, loads moved, goods delivered) toward the blueprints that ask for it.
-    // (The picker shows the counts only as requirements met, or riders: the workshop's clock sees those in its key.)
-    counters.collect(game.economy, progress);
-    // A train set going that's too heavy for its engines says so, once.
-    for (const t of game.sim.trains()) {
-      const id = t.id;
-      const why = t.cars.some((c) => c.kind === "engine" && c.lever !== 0) ? tooHeavy(game.world, t) : null;
-      if (why && !warnedHeavy.has(id)) hud.toast(why, false, 4200);
-      if (why) warnedHeavy.add(id);
-      else warnedHeavy.delete(id);
-    }
-    // (On game time: at 2× people come twice as fast, as everything else does.)
-    const gameSeconds = simElapsed(peopleSeconds, game.simSeconds);
-    // (A town with a powered radio mast sends more: src/game/radio.ts. The towns counted again only when the power or
-    // the props change.)
-    peopleArrive(game.world, progress, gameSeconds, peopleClock, radioBoost());
-    // Secrets: midsummer at the stones, an open card's trips.
-    secrets?.tick();
-    // The circus (late-game spec K1): a show opens where its train stands at a town, and closes after three months.
-    if (mode === "game" && progress.learned.has("circus")) tickCircus();
-    // Town fairs: a month of stalls, a year of its smile, counted on game time (src/game/fairs.ts).
-    if (mode === "game" && fairsCounting(game.world)) townCards.tickFairs(sailed);
-    // Engines in the works for an overhaul, counted on game time (src/game/overhauls.ts).
-    if (mode === "game" && anyInWorks(game.world)) tickOverhauls(sailed);
-    // The Royal Train: its shed, and its visits to Cities, on game time (src/game/royal.ts).
-    // (Only once a grand project's on the map: the Royal Train is one's reward. A few pieces and trains looked at.)
-    if (mode === "game" && (game.economy.royalShed || game.economy.grandPlans.size > 0 || game.economy.royalVisits.size > 0)) tickRoyal(sailed);
-    // The World's Fair wheel's tickets, each month, and its fair week (src/game/grand.ts).
-    if (mode === "game" && game.economy.grandPlans.size > 0) grand.tick();
-    // Sparks: a power station's coal may have run out (or come), a train put on or away (src/game/power.ts).
-    syncPower();
-    // Metro trains draw power: a coal from a power station now and then, as they run (not while paused: they stand,
-    // though they keep their speed for after). On game time too.
-    if (!game.paused) metroDraw(game.world, gameSeconds, metroClock);
-    // (A town grown out over a line two levels down: those squares weren't dug for it, so nothing's paid.)
-    if (mode === "game") settleDigging(progress, squaresDugUnder(game.world), false);
-    // A bus at a station's stop goes for the people waiting in its town off the line.
-    if (mode === "game" && !game.paused) buses.update();
-    // (Placed again only when what the towns have had or the land changed: a key compared, else nothing.)
-    townCars.sync();
-    // (Nothing else may be drawing: new arrivals redraw their platform themselves.)
-    showWaiting();
-  }, 1000);
-
-  /** Warehouses a hand-run train has been told about (this session): each says why it trades nothing, once. */
-  const storesTold = new Set<number>();
-  /** Workshops a routed train passing with planks (no stop there) has been told about (this session), once each. */
-  const shopsTold = new Set<number>();
-  /**
-   * A hand-run train with wagons beside a warehouse: it trades nothing there (only routed trains do), so a toast says
-   * why and what to do, once per warehouse; and a routed train passing a workshop that isn't one of its stops, with
-   * planks the workshop would take, once per workshop. Once a second: a lookup per bogie of each train.
-   */
-  function storeToasts(): void {
-    for (const t of game.sim.trains()) {
-      const d = game.economy.storeItSkips(t.id);
-      if (!d || storesTold.has(d.id) || game.economy.routeOfTrain(t)) continue;
-      storesTold.add(d.id);
-      hud.toast(STORE_NO_ROUTE, false, 4200);
-    }
-    // A routed train passing the workshop with planks, no stop there: it keeps them (once per workshop).
-    for (const { id } of game.sim.trains()) {
-      const kept = game.economy.keptAt(id);
-      if (!kept || kept.why !== "not-stop" || kept.depot.role !== "workshop" || shopsTold.has(kept.depot.id)) continue;
-      shopsTold.add(kept.depot.id);
-      hud.toast(keptText(kept.why, kept.kind, "workshop", "the workshop"), false, 4200);
-    }
-  }
-
-  /** The peg dolls on each platform are the people waiting (Game mode, once coaches are known; else the usual few). */
-  function showWaiting(): void {
-    const live = mode === "game" && progress.learned.has("passengers");
-    // (At its station: a halt's people aren't drawn.)
-    for (const d of game.economy.allDepots()) if (d.role === "town" && game.world.stations.get(d.townId) === d.pieceId) game.setWaiting(d.townId, live ? d.waiting : null);
-  }
+  // The once-a-second tick (the workshop's yard keeps, harbours, airships, planes, barges, people, the circus, fairs,
+  // overhauls, the Royal Train, power, buses, the platforms' people): src/game/second-tick.ts.
+  const secondTick = new SecondTick({
+    ...ctx,
+    playing: () => playing,
+    goal: () => goals.current(),
+    deliveryVans,
+    buses,
+    townCars,
+    harbourTrade,
+    airships,
+    airports,
+    counters,
+    peopleClock,
+    metroClock,
+    harbourClock,
+    peopleSeconds,
+    water: () => water,
+    secrets: () => secrets,
+    grand: () => grand,
+    sightsOf,
+    depotPlace,
+    note: (n, ms, hold) => note(n, ms, hold),
+    radioBoost: () => radioBoost(),
+    syncPower: () => syncPower(),
+    tickCircus: () => tickCircus(),
+    tickFairs: (seconds) => townCards.tickFairs(seconds),
+    tickOverhauls: (seconds) => tickOverhauls(seconds),
+    tickRoyal: (seconds) => tickRoyal(seconds),
+  });
+  setInterval(secondTick.second, 1000);
 
   // A town's card (Game mode): its ledger and tabs, Next up, its places and treats, its fairs, its station's upgrades:
   // src/game/town-card-controller.ts. Made here, before the grand projects, which share its tab and pick.
@@ -3261,7 +3131,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     mode: () => mode,
     progress: () => progress,
     crafting: () => crafting,
-    yardSpare: () => yardSpare,
+    yardSpare: () => secondTick.yardSpare,
     sightsOf,
     keepRowsOf,
     thingLabel,
@@ -3916,7 +3786,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       game.economy.craneLoads = 1;
       game.economy.wagonCapacity = WAGON_CAPACITY;
       game.economy.yardMachines = false;
-      showWaiting();
+      secondTick.showWaiting();
       shownDelivered = new Map();
       hud.trayBadge = null;
       hud.trayLock = null;
@@ -4313,7 +4183,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       showPower();
       showYardMachines();
       showTracks();
-      showWaiting();
+      secondTick.showWaiting();
     } else game.economy.delivered.forEach(showDelivered);
     showOnPoints();
     // Goals after the towns: a delivery that grows a town is announced (with its tick folded in) before the poll could
