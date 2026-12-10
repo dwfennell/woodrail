@@ -172,7 +172,7 @@ suite.add("sheet", async () => {
   check("…no hills at its start", flat.middle === 0, JSON.stringify(flat));
   const goals = await p.evaluate(() => document.querySelector(".goals-panel, .goals")?.textContent ?? "");
   check("…the first goal is up (Join two towns)", /Join two towns/.test(goals), goals.slice(0, 80));
-  await p.evaluate(() => window.woodrail.save?.());
+  // (Saved on the way out, pagehide, as a player's reload is.)
   await p.reload();
   await titleUp(p);
   check("after a reload, Continue (no sheet: it's the same game)", await tap(p, ".title-card.mode-game .title-buttons .chip", "Continue"));
@@ -294,7 +294,7 @@ suite.add("seed-water", async () => {
   const codeItem = await p.evaluate(() => [...document.querySelectorAll(".menu .menu-item")].find((b) => /Map seed/.test(b.textContent))?.textContent ?? "");
   check("☰ shows the map's seed as a code to share: 4242-gentle-water-none-nocoast", codeItem === "Map seed: 4242-gentle-water-none-nocoast", codeItem);
   await p.keyboard.press("Escape");
-  await p.evaluate(() => window.woodrail.save?.());
+  // (Saved on the way out, pagehide, as a player's reload is.)
   await p.reload();
   await titleUp(p);
   await tap(p, ".title-card.mode-game .title-buttons .chip", "Continue");
