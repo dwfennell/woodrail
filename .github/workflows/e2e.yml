@@ -130,7 +130,9 @@ jobs:
         name: Playwright's Chromium, its system packages missing here
         run: |
           set -uo pipefail
-          out=$(npx playwright-core install-deps --dry-run chromium 2>&1); code=$?
+          # (Exit 1 when anything is missing: kept, not fatal; Actions runs bash with -e.)
+          code=0
+          out=$(npx playwright-core install-deps --dry-run chromium 2>&1) || code=$?
           echo "$out"
           if [ "$code" = 0 ]; then exit 0; fi
           # "Missing system dependencies (n):" then a package a line; nothing listed: the simulation itself failed.
