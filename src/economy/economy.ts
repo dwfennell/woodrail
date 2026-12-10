@@ -648,6 +648,37 @@ export const LINE_END_STOP = ((globalThis as { process?: { env: Record<string, s
  * to `lineIdOf` and `routes`. `on` off: asked afresh each time (for comparisons). `verify`:
  * each kept answer is asked afresh too, and a difference throws (src/economy/sections-memo.test.ts).
  */
+/**
+ * As of what a routed engine was last looked at, once a visit, by `skipShort` and `turnAtLineEnds` (its next stop, the
+ * layout's revision, its last turn's tick, the way it's driven), and what `turnAtLineEnds` found (`state`). Kept in
+ * place, compared field by field (a string key made a string a train a tick).
+ */
+type Looked = { next: number; revision: number; turn: number; sign: number; state: number };
+/** Looked at (`Looked.state`): nothing found. */
+const LOOKED = 0;
+/** Looked at: its line ends here on through track, and it turns here once its work is done. */
+const TURNS = 1;
+/** Looked at, and it turned here. */
+const TURNED = 2;
+/** Are these the same number (NaN as NaN, as a string key had it)? */
+function sameNumber(a: number, b: number): boolean {
+  return a === b || (Number.isNaN(a) && Number.isNaN(b));
+}
+/** Was `was` looked at as of these? */
+function lookedAt(was: Looked, next: number, revision: number, turn: number, sign: number): boolean {
+  return sameNumber(was.next, next) && sameNumber(was.revision, revision) && sameNumber(was.turn, turn) && sameNumber(was.sign, sign);
+}
+/** `was` (or a new one), now as of these. */
+function looked(was: Looked | undefined, next: number, revision: number, turn: number, sign: number, state: number): Looked {
+  const l = was ?? { next, revision, turn, sign, state };
+  l.next = next;
+  l.revision = revision;
+  l.turn = turn;
+  l.sign = sign;
+  l.state = state;
+  return l;
+}
+
 export const ECONOMY_MEMO = { on: true, verify: false, hits: { service: 0, picks: 0, lines: 0 } };
 
 /** A Map that counts its changes (`changes`: bumped by every set, delete and clear), for what's kept by its contents. */
@@ -3180,11 +3211,12 @@ export class Economy {
     const route = this.routeOfTrain(found.train);
     if (!(route ? this.waitFillAt(route, d.id) : d.waitFull) || this.canUnload(d, carId)) return false;
     const done = this.services.get(found.train.id)?.done;
-    if (found.train.cars.some((o) => o.id !== carId && !done?.has(o.id) && this.canUnload(d, o.id))) return false;
+    for (const o of found.train.cars) if (o.id !== carId && !done?.has(o.id) && this.canUnload(d, o.id)) return false;
     const car = found.train.cars[found.index].kind;
-    const kind = RECIPES[d.role].gives.find((k) => (c.kind === null || c.kind === k) && canCarry(car, k) && storeLetsOut(d, k) && this.carTakes(carId, k) && this.picksUpAt(d, route, k, found.train));
-    if (kind === undefined) return false;
-    return d.piles[CARGO[kind].index] > 0 || this.working(d);
+    for (const k of RECIPES[d.role].gives) {
+      if ((c.kind === null || c.kind === k) && canCarry(car, k) && storeLetsOut(d, k) && this.carTakes(carId, k) && this.picksUpAt(d, route, k, found.train)) return d.piles[CARGO[k].index] > 0 || this.working(d);
+    }
+    return false;
   }
 
   /**
@@ -3482,7 +3514,7 @@ export class Economy {
   private capFor(train: Train): number {
     // Held where it stands (a train gone abroad on the ferry: src/game/ferry.ts): by any of its cars, so it stays held
     // through turning round.
-    if (this.held.size > 0 && train.cars.some((c) => this.held.has(c.id))) return 0;
+    if (this.held.size > 0) for (const c of train.cars) if (this.held.has(c.id)) return 0;
     const depot = this.depotCap(train);
     if (depot === 0) return 0;
     const kit = this.kitStops.cap(train);
@@ -4611,10 +4643,9 @@ export class Economy {
         continue;
       }
       const net = this.drive(t);
-      const key = `${r.next}:${this.layout.revision}:${t.lastTurn?.tick ?? -1}:${Math.sign(net)}`;
       const was = this.shortLooked.get(engine);
-      if (was === key) continue;
-      this.shortLooked.set(engine, key);
+      if (was && lookedAt(was, r.next, this.layout.revision, t.lastTurn?.tick ?? -1, Math.sign(net))) continue;
+      this.shortLooked.set(engine, looked(was, r.next, this.layout.revision, t.lastTurn?.tick ?? -1, Math.sign(net), LOOKED));
       if (net === 0) continue;
       // (Set going again after standing for none of its stops: looked at afresh.)
       if (this.shortSkips.get(engine)?.stood) this.shortSkips.delete(engine);
@@ -4655,7 +4686,7 @@ export class Economy {
       this.nextStamp++;
       resetVias(r);
       this.shortSkips.set(engine, { depotId: stop.depotId, next: i, at });
-      this.shortLooked.set(engine, `${r.next}:${this.layout.revision}:${t.lastTurn?.tick ?? -1}:${Math.sign(net)}`);
+      this.shortLooked.set(engine, looked(this.shortLooked.get(engine), r.next, this.layout.revision, t.lastTurn?.tick ?? -1, Math.sign(net), LOOKED));
     }
   }
   /**
@@ -4672,7 +4703,7 @@ export class Economy {
    */
   private endsHere(train: Train): boolean {
     if (this.turnLooked.size === 0) return false;
-    let was: string | undefined;
+    let was: Looked | undefined;
     let r: Route | undefined;
     for (const car of train.cars) {
       was = this.turnLooked.get(car.id);
@@ -4681,9 +4712,9 @@ export class Economy {
         break;
       }
     }
-    if (was === undefined || !was.endsWith(":turn") || !r?.at) return false;
+    if (was === undefined || was.state !== TURNS || !r?.at) return false;
     const net = this.drive(train);
-    return was === `${r.next}:${this.layout.revision}:${train.lastTurn?.tick ?? -1}:${Math.sign(net)}:turn`;
+    return lookedAt(was, r.next, this.layout.revision, train.lastTurn?.tick ?? -1, Math.sign(net));
   }
   private turnAtLineEnds(): void {
     for (const [engine, r] of this.routes) {
@@ -4695,9 +4726,10 @@ export class Economy {
       if (!t || t.derailed || t.turnback >= 0) continue;
       const net = this.drive(t);
       if (net === 0) continue;
-      const key = `${r.next}:${this.layout.revision}:${t.lastTurn?.tick ?? -1}:${Math.sign(net)}`;
       const was = this.turnLooked.get(engine);
-      if (was === undefined || (was !== key && was !== `${key}:turn`)) {
+      let key = was;
+      if (key === undefined || !lookedAt(key, r.next, this.layout.revision, t.lastTurn?.tick ?? -1, Math.sign(net)) || key.state === TURNED) {
+        key = looked(was, r.next, this.layout.revision, t.lastTurn?.tick ?? -1, Math.sign(net), LOOKED);
         this.turnLooked.set(engine, key);
         const stop = r.stops[r.next % r.stops.length];
         let j = r.next % r.stops.length;
@@ -4711,12 +4743,15 @@ export class Economy {
         if (ahead && (ahead.pieceId === d.pieceId || plan(this.layout, ahead, d.pieceId, ROUTE_COSTS))) continue;
         const behind = this.frontOn(t, -net);
         if (!behind || (behind.pieceId !== d.pieceId && !plan(this.layout, behind, d.pieceId, ROUTE_COSTS))) continue;
-        this.turnLooked.set(engine, `${key}:turn`);
-      } else if (was !== `${key}:turn`) continue;
+        key.state = TURNS;
+      } else if (key.state !== TURNS) continue;
       // (Standing, its work here done: it turns back, as at a buffer, and its card says the line ends here.)
       if (t.speed >= 1 || this.depotCap(t) === 0 || this.kitStops.cap(t) === 0) continue;
       const here = this.liveDepot(r.stops[r.next % r.stops.length].depotId);
-      if (here && this.sim.turnBackHere(t.id, here.pieceId)) this.turnLooked.set(engine, `${key}:turned`);
+      if (here && this.sim.turnBackHere(t.id, here.pieceId)) {
+        key.state = TURNED;
+        this.turnLooked.set(engine, key);
+      }
     }
   }
   /**
@@ -4817,8 +4852,10 @@ export class Economy {
     return this.networkOf(pieceId);
   }
 
-  private readonly turnLooked = new Map<number, string>();
-  private readonly shortLooked = new Map<number, string>();
+  /** What `turnAtLineEnds` last found for each routed engine, and as of what (`Looked`). */
+  private readonly turnLooked = new Map<number, Looked>();
+  /** As of what `skipShort` last looked at each routed engine (`Looked`). */
+  private readonly shortLooked = new Map<number, Looked>();
   private readonly shortSkips = new Map<number, { depotId: number; next: number; at: number; stood?: true }>();
 
   /**
@@ -4849,6 +4886,11 @@ export class Economy {
     return n ? { pieceId: n.pieceId, entry: n.entry, lead: true } : null;
   }
 
+  /** The route `viasOfRoute` reads, for `passVias` in `advanceRoutes`. */
+  private viaRoute: Route | null = null;
+  private readonly viasOfRoute = (k: number): readonly number[] | undefined => this.viaRoute!.stops[k].via;
+  private readonly pieceOnMap = (pieceId: number): boolean => !!this.layout.getPiece(pieceId);
+
   /** A routed train that has been at its next stop and left it heads for the one after. */
   private advanceRoutes(): void {
     for (const [engine, r] of this.routes) {
@@ -4863,12 +4905,23 @@ export class Economy {
         r.at = false;
         continue;
       }
-      const on = found.train.bogies.some((b) => b.pieceId === d.pieceId || this.byPiece.get(b.pieceId)?.id === d.id);
+      let on = false;
+      for (const b of found.train.bogies) {
+        if (b.pieceId === d.pieceId || this.byPiece.get(b.pieceId)?.id === d.id) {
+          on = true;
+          break;
+        }
+      }
       // (Via points on the way: passed when its leading axle comes to them.)
       if (!on && !r.at) {
         const net = this.drive(found.train);
         const t = found.train;
-        if (net !== 0) passVias(r, r.stops.length, (k) => r.stops[k].via, (p) => !!this.layout.getPiece(p), (net > 0 ? t.bogies[0] : t.bogies[t.bogies.length - 1]).pieceId);
+        if (net !== 0) {
+          // (The route's vias and the layout's pieces asked through two functions made once, not two a train a tick.)
+          this.viaRoute = r;
+          passVias(r, r.stops.length, this.viasOfRoute, this.pieceOnMap, (net > 0 ? t.bogies[0] : t.bogies[t.bogies.length - 1]).pieceId);
+          this.viaRoute = null;
+        }
       }
       const lineId = this.lineIdOf.get(engine);
       const line = lineId === undefined ? undefined : this.lines.get(lineId);
