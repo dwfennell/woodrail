@@ -1,7 +1,7 @@
 import { MeshBasicMaterial, Raycaster, Vector3, type Mesh } from "three";
 import { describe, expect, it } from "vitest";
 import { CELL, generateLandscape, gridWithPlots, SURF_RIVER, SURF_ROAD, SURF_SAND, SURF_SEA, type LandscapeGrid } from "../../landscape";
-import { buildFeltTiles, buildMeadowPatchTiles, clipLoop, type FeltTiles, type MeadowPatchTiles } from "./felt";
+import { buildFeltTiles, buildMeadowPatchTiles, clipLoop, freeRetired, type FeltTiles, type MeadowPatchTiles } from "./felt";
 
 /** A river wandering diagonally across the tile edge at x = 0. */
 function riverGrid(): LandscapeGrid {
@@ -59,6 +59,23 @@ describe("felt in tiles", () => {
     const changed = [...cache].filter(([k, t]) => before.get(k) !== t.geometry).map(([k]) => k);
     expect(changed).toHaveLength(1);
     expect(CELL).toBe(72);
+  });
+
+  it("frees a tile's old geometry only once the felt drawn from it is gone (freeRetired), not under it", () => {
+    const cache: FeltTiles = new Map();
+    const g = riverGrid();
+    const shown = buildFeltTiles([g], [SURF_RIVER], new MeshBasicMaterial(), () => 1.6, cache);
+    let freed = 0;
+    for (const m of shown.children as Mesh[]) m.geometry.addEventListener("dispose", () => freed++);
+    // Built again (a warm-up, or ahead of its swap): one tile made again, the shown felt still drawing the old one.
+    // (The river narrowed in the left tile, well inside it.)
+    const r = 11 + Math.round(-10 * 0.2 + Math.sin(-10 / 3) * 2);
+    g.surface[g.index(-10, r)] = 0;
+    buildFeltTiles([g], [SURF_RIVER], new MeshBasicMaterial(), () => 1.6, cache);
+    expect(freed).toBe(0);
+    // The shown felt swapped out: what it drew that the cache let go is freed now.
+    freeRetired(cache);
+    expect(freed).toBe(1);
   });
 
   it("has no zero-length normals (they light as NaN: dark or bright specks far out)", () => {

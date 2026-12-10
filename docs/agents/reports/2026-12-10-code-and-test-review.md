@@ -340,6 +340,21 @@ left for now is P1.
 - **Not worth it (measured):** `getPieceDef` reads as hot in the browser profiles of 12-08 (first by self time in the
   "away" table), but is 0.8% self in the tick bench. Storing the def on `PlacedPiece` touches 372 call sites: only if
   a browser profile after steps 6–7 still shows it.
+- **Done (claude/perf-p1), measured:** results identical to main in both modes (routing cases, fz40, jams 24×3,
+  balance sweep 0–40, sections-memo with the kept faces verified; the fuzz run with `MEMO_VERIFY=1`).
+  - Item 2 (kept faces, box reject): `resolveContacts` + `followCap` 12.0% → 2.6% of the warehouse tick; `Math.hypot`'s
+    garbage 312 → 6 MB per 30 s of game.
+  - Item 3: the listed sites' garbage mostly gone (`depotUnder` 45 → 0 MB, `waitsForLoad` 18 → 4, `turnAtLineEnds`
+    10.5 → 4.5, `advanceRoutes` 19.5 → 11, per 30 s of warehouse).
+  - Item 4: recipes' cycles by index (`CYCLES`); `Sections.workingFor` is in sections.ts, left for step 6.
+  - Item 1: plain loops only, no change (14.4% → 14.2%). The memo suggested above isn't exact: `needsService` reads
+    other depots' piles (`roomAhead`, `townWantsAhead`), the game's callbacks (`accepts`, `owes`, `reserved`,
+    `shopKeeps`) and riders waiting, none of which a depot's pile version and the train's load version cover (piles
+    are written from src/game too); and `passOf` records a train's on-board count the first time it's asked, so a
+    skipped call can move that record. A real gain there needs a version every pile writer bumps.
+  - The warehouse tick (`bench:tick`, this box noisy to ±10%): 12–22% less over interleaved runs (pinned to one core,
+    best of 8: 1,669 → 1,396 µs); dandelion and the small maps within noise. In the browser (`perf:check --maps
+    warehouse`, one run each): fast `jsMsPerFrame` 63.5 → 61.6, `simMs` 22.6 → 21.0: budgets left as they are.
 
 ### P2. Autosave runs every 5 s whatever happened (S, low–medium risk)
 

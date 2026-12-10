@@ -245,7 +245,13 @@ export class IndustryMotes {
    * Each starts at rest. `heading` turns the depot frame as `DepotView` does (t along `heading`).
    */
   place(sites: readonly { role: DepotRole; x: number; y: number; z: number; heading: number }[]): Placed[][] {
-    for (const list of this.meshes.values()) for (const mesh of list) mesh.dispose();
+    // (Each world's parts are made afresh (`moteParts`): the last world's geometry goes with its instances, which
+    // `InstancedMesh.dispose` alone leaves on the GPU, a set a game switched.)
+    for (const list of this.meshes.values())
+      for (const mesh of list) {
+        mesh.geometry.dispose();
+        mesh.dispose();
+      }
     this.group.clear();
     this.meshes.clear();
     this.dirty.clear();

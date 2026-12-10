@@ -68,7 +68,7 @@ import { gpuOnly } from "./gpu-only";
 import { stillRoot } from "./still";
 import { buildShed, buildStation, buildTown, buildWaiting, MAX_WAITING_DOLLS, stationClockAt } from "./dressing/buildings";
 import { buildContactShadows, type Footprint } from "./dressing/contact";
-import { buildFeltGround, buildFeltTiles, buildMeadowPatchTiles, type FeltTiles, type MeadowPatchTiles } from "./dressing/felt";
+import { buildFeltGround, buildFeltTiles, buildMeadowPatchTiles, freeRetired, type FeltTiles, type MeadowPatchTiles } from "./dressing/felt";
 import { buildHillGrounding } from "./dressing/grounding";
 import { buildRoadTiles, roadMaterials, type RoadTiles } from "./dressing/roads";
 import { buildScenery, disposeSceneryPart, sceneryPart, splitSurroundings, type SceneryPart } from "./dressing/surroundings";
@@ -227,6 +227,7 @@ export class LandscapeView {
       for (const t of cache.values()) {
         t.geometry?.dispose();
       }
+      freeRetired(cache);
     }
     for (const t of this.meadowPatchTiles.values()) {
       t.felt?.dispose();
@@ -559,6 +560,8 @@ export class LandscapeView {
     disposeTree(this.feltGroup);
     this.feltGroup = group;
     this.group.add(group);
+    // (What the caches let go while the old felt still drew it: freed now it's gone. See `freeRetired`.)
+    for (const cache of Object.values(this.feltTiles)) freeRetired(cache);
   }
 
   /**
@@ -1208,12 +1211,17 @@ function plotFrame(w: number, h: number, band: number): ShapeGeometry {
   return new ShapeGeometry(outer);
 }
 
-/** Move a cache's entries to another, freeing what the other had under the same keys. */
+/**
+ * Move a cache's entries to another, but for keys it has already: its own entry is kept and the one moved is freed.
+ * (Its own was made for the land as it is, and may be drawn already: freed under its meshes, the felt's tiles were
+ * uploaded again on the next frame, then let go without being freed when they were built again, and three kept them
+ * on the GPU and in its binding states for good: 3.5 MB and 14 geometries every game switched.)
+ */
 function moveCache<T>(from: Map<number, T>, to: Map<number, T>, free: (entry: T) => void): void {
   for (const [key, entry] of from) {
     const had = to.get(key);
-    if (had && had !== entry) free(had);
-    to.set(key, entry);
+    if (had === undefined) to.set(key, entry);
+    else if (had !== entry) free(entry);
   }
   from.clear();
 }

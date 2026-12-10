@@ -1639,9 +1639,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         refreshBoard();
         scheduleSave("progress");
       }
-      // The sheet comes up for it, unless a finger's on the map (a drag isn't cut short) or a panel's open: then the
-      // toast and the badge wait for a tap.
-      if (offer && !interaction.busy && !board.open && !mapCtrl.open && !sheet.open) openRewards();
+      // The sheet comes up for it, unless a finger's on the map (a drag isn't cut short), a panel's open, or a card is
+      // (a train's, a place's: what the player is reading isn't snatched away): then the toast and the badge wait for a
+      // tap (a toast with no room above the card comes on as the card closes).
+      if (offer && !interaction.busy && !board.open && !mapCtrl.open && !sheet.open && !hud.cardOpen) openRewards();
       else refreshRewards();
       game.flourishes.add(game.landscapeView.flash([town.id]));
       const grid = game.landscape.grid;
