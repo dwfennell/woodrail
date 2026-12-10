@@ -1,24 +1,24 @@
 {
- "_about": "Seconds per e2e suite (and per group for the split suites), for CI's shard balancing (scripts/e2e/ci.mjs): from CI's all-suites run of 2026-11-07 on GitHub's 4-core runners (touch: affected.mjs's GROUP_SECONDS × 1.3, its measured ratio there). Refresh from a run's e2e-results.json ('measured'). A suite missing here: 300. A group missing: its suite's seconds shared out over its groups. Suites added since (rotate … history, 2026-12-05): their seconds in a full run in a loaded 4-core cloud container (two suites at once), rounded up; flip from its 8 min estimate. Without an entry a suite was given 300 s, and so CI's 10 min kill (twice the estimate, at least 10 min): halt-names (730 s), seaport (700), tray-shelves (600) and history (700) timed out. One table (report T8): affected.mjs's estimate reads it too, and `e2e:affected -- --check` fails on a suite without an entry. Refresh with node scripts/e2e/fold-durations.mjs <e2e-results.json>... The suites moved onto scripts/e2e/lib/boot.mjs (2026-12-10: new-game, grand, wonders, water, signals, research, tutorial, halt-names, seaport, sites): their whole-run and per-group seconds measured on that branch in a 4-core cloud container, two suites at once, the mean of three or more passing runs (grand's projects alone, with its setup). Batch 3 (sky, cloud, click, depot-tracks, kits-game, station-upgrade, tech-tree-5, tray-shelves) measured the same way.",
+ "_about": "Seconds per e2e suite (and per group for the split suites), for CI's shard balancing (scripts/e2e/ci.mjs): from CI's all-suites run of 2026-11-07 on GitHub's 4-core runners (touch: affected.mjs's GROUP_SECONDS × 1.3, its measured ratio there). Refresh from a run's e2e-results.json ('measured'). A suite missing here: 300. A group missing: its suite's seconds shared out over its groups. Suites added since (rotate … history, 2026-12-05): their seconds in a full run in a loaded 4-core cloud container (two suites at once), rounded up; flip from its 8 min estimate. Without an entry a suite was given 300 s, and so CI's 10 min kill (twice the estimate, at least 10 min): halt-names (730 s), seaport (700), tray-shelves (600) and history (700) timed out. One table (report T8): affected.mjs's estimate reads it too, and `e2e:affected -- --check` fails on a suite without an entry. Refresh with node scripts/e2e/fold-durations.mjs <e2e-results.json>... The suites moved onto scripts/e2e/lib/boot.mjs (2026-12-10: new-game, grand, wonders, water, signals, research, tutorial, halt-names, seaport, sites): their whole-run and per-group seconds measured on that branch in a 4-core cloud container, two suites at once, the mean of three or more passing runs (grand's projects alone, with its setup). Batch 3 (sky, cloud, click, depot-tracks, kits-game, station-upgrade, tech-tree-5, tray-shelves) measured the same way. For batch 3 each group's figure is the larger of that and its time in CI's run 48538996474 (GitHub's runners drew sky's wide pages three times as slowly as the container did), as ci.mjs kills a unit at twice its estimate.",
  "overhead": 30,
  "suites": {
   "touch": 2400,
-  "click": 539,
+  "click": 891,
   "draw": 5400,
   "roads": 600,
   "names": 293,
-  "cloud": 965,
+  "cloud": 1822,
   "tutorial": 221,
   "joints": 600,
   "ramps": 700,
   "tray": 268,
   "decks": 242,
   "kits": 222,
-  "kits-game": 178,
+  "kits-game": 350,
   "station-clock": 225,
   "big-stations": 118,
   "landscaping": 86,
-  "station-upgrade": 117,
+  "station-upgrade": 226,
   "station-touches": 222,
   "lift": 212,
   "loop": 284,
@@ -47,7 +47,7 @@
   "learn-more": 106,
   "life": 166,
   "low-bridge": 720,
-  "depot-tracks": 265,
+  "depot-tracks": 326,
   "post": 226,
   "gl-lost": 228,
   "gl-lost-desktop": 70,
@@ -67,13 +67,13 @@
   "rack": 308,
   "metro": 257,
   "feature-tips": 360,
-  "tech-tree-5": 150,
+  "tech-tree-5": 279,
   "places": 510,
   "webkit": 390,
   "new-game": 411,
   "rotate": 246,
   "flip": 480,
-  "tray-shelves": 605,
+  "tray-shelves": 1101,
   "yard-machines": 170,
   "halt-names": 405,
   "research-wide": 600,
@@ -91,7 +91,7 @@
   "destinations": 220,
   "fairs": 110,
   "overhauls": 60,
-  "sky": 1108,
+  "sky": 3525,
   "situation-help": 160,
   "situation-blocks": 125,
   "situation-loops": 170,
@@ -117,11 +117,11 @@
    "pairs": 216
   },
   "sky": {
-   "no-summit": 48,
-   "older-map": 325,
-   "summit-for-sale": 343,
-   "summit-found": 193,
-   "user": 200
+   "no-summit": 218,
+   "older-map": 1084,
+   "summit-for-sale": 1174,
+   "summit-found": 453,
+   "user": 596
   },
   "touch": {
    "sandbox-shelves": 51,
@@ -215,26 +215,26 @@
    "points": 34
   },
   "cloud": {
-   "sandbox": 254,
-   "game-sync": 292,
-   "game-rewards": 218,
-   "auto": 148,
-   "itch": 53
+   "sandbox": 461,
+   "game-sync": 476,
+   "game-rewards": 469,
+   "auto": 292,
+   "itch": 124
   },
   "roads": {
    "sandbox": 442,
    "game": 429
   },
   "click": {
-   "desktop": 88,
-   "model-train": 98,
-   "tight-curves": 85,
-   "feedback": 38,
-   "fullscreen": 32,
-   "game-engine": 27,
-   "touch-tray": 41,
-   "routes": 65,
-   "plan-keys": 66
+   "desktop": 151,
+   "model-train": 168,
+   "tight-curves": 145,
+   "feedback": 53,
+   "fullscreen": 56,
+   "game-engine": 40,
+   "touch-tray": 70,
+   "routes": 91,
+   "plan-keys": 117
   },
   "new-game": {
    "hill-steps": 114,
@@ -281,26 +281,26 @@
    "all": 224
   },
   "depot-tracks": {
-   "mill-tracks": 265
+   "mill-tracks": 326
   },
   "kits-game": {
-   "kits": 74,
-   "dairy": 100,
+   "kits": 88,
+   "dairy": 118,
    "next-nodes": 144
   },
   "station-upgrade": {
-   "upgrade": 63,
+   "upgrade": 92,
    "moves-houses": 134
   },
   "tech-tree-5": {
-   "hilltop": 115,
-   "river": 155
+   "hilltop": 119,
+   "river": 160
   },
   "tray-shelves": {
-   "phone": 193,
-   "phone-fit": 159,
-   "phone-360": 141,
-   "desktop": 112
+   "phone": 286,
+   "phone-fit": 206,
+   "phone-360": 305,
+   "desktop": 304
   }
  }
 }
