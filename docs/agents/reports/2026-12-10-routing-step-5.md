@@ -264,4 +264,11 @@ left it to them):** yes, one train per line end in a branching dead end, in step
 - **Bug maps:** heldFree came off #31's map (`issue-31-green-ahead.txt`) and route-stuck's known lists (`bugmaps.test.ts`).
 - **CI e2e:** run 48416908238 on `16cc9cf` (the affected suites, 12 shards) is green. Run 48407393090 on `14061d9`
   was green too.
-- **Local `e2e:affected` groups:** see the addendum below.
+- **Local `e2e:affected` groups**, on `16cc9cf`'s code, all pass:
+  - touch, the 23 routing groups (trap, dead-end, routes, defaults, restore, wait, wye, stuck, stuck-lines, forward,
+    hand-wait, via, follow, route-keep, blocker, route-ux, route-ux-more, route-reorder, route-share, route-ring, slips,
+    double-three-way, split): 172 of 172 checks, 23.9 min;
+  - `e2e:click` routes: 6 of 6;
+  - `e2e:signals`: 147 of 147, 17.4 min.
+  - No page errors in any of them. The dev server's console logs "ResizeObserver loop" notices during touch.
+- **balance:sweep:** main and branch the same (above).
