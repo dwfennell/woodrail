@@ -20,6 +20,7 @@ import { Stalls, type Stuck } from "../economy/stalls";
 import { Router } from "./router";
 import type { Dispatcher } from "./dispatcher";
 import { Traffic } from "./traffic";
+import type { TrainIntent } from "./intent";
 import { aimOf, lapAims, passVias, ranOnto, resetVias, skipVias, viaDone, type ViaProgress } from "./via";
 import { INVARIANTS, Invariants, type Invariant, type InvariantWorld } from "../sim/invariants";
 import { driveOf } from "../sim/train-cars";
@@ -361,6 +362,10 @@ export class HarnessRun implements InvariantWorld {
 
   steerHint(engine: number): { follow: (pieceId: number, path: number) => boolean; aim: number } | undefined {
     return this.traffic.steerHint(engine);
+  }
+
+  intentOf(engine: number): TrainIntent {
+    return this.traffic.intentOf(engine);
   }
 
   drive(train: Train): number {
