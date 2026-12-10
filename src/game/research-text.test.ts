@@ -4,6 +4,8 @@ import { costOf, deliver, pick, startNow, tick, toggleQueue } from "./research";
 import * as text from "./research-text";
 import { cardState, chipsText, removedText, costWords, unlocksWords, goalPick, IdleNotice, idleText, pickerKey, pillCount, pillKey, pillResearch, pillText, pillView, researchCard, researchChips, schoolCard, schoolCardKey, shortLabel, showMePick, pickAfterTick } from "./research-text";
 import mainSrc from "../main.ts?raw";
+// (The research picker, a blueprint learned and the growth sheet: src/game/research-controller.ts, out of main.ts.)
+import researchSrc from "./research-controller.ts?raw";
 import { seenOf, TECHS } from "./tech";
 
 const SCHOOL = "Larkfield school";
@@ -594,6 +596,6 @@ describe("a research learned, said once", () => {
   });
   it("main.ts makes no second Learned toast", async () => {
     const main = (await import("../main.ts?raw")).default;
-    expect(main.match(/`Learned /g) ?? []).toHaveLength(0);
+    for (const src of [main, researchSrc]) expect(src.match(/`Learned /g) ?? []).toHaveLength(0);
   });
 });
