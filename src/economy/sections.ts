@@ -2464,6 +2464,8 @@ export class Sections {
     const ends = aims.length > 0 || cover ? deadEndsOf(layout) : null;
     let turned = false;
     let turnedIn = -1;
+    // (Aims come to, for a cover: `cover`.)
+    let reached = 0;
     // (Round a lap: the walk's steps, in and out, two numbers a step, and where each key's step is.)
     const seq: number[] = [];
     const seqAt = new Map<number, number>();
@@ -2480,11 +2482,17 @@ export class Sections {
       }
       if (!n) return NOT_CIRCLING;
       // (Come to its aim: on toward the one after.)
-      for (let s = 0; s < aims.length && aims[j] === n.pieceId; s++) j = (j + 1) % aims.length;
+      for (let s = 0; s < aims.length && aims[j] === n.pieceId; s++) {
+        j = (j + 1) % aims.length;
+        reached++;
+      }
       const ways = waysFrom(layout, n.pieceId, n.entry);
       if (ways.length === 0) return NOT_CIRCLING;
       const key = (n.pieceId * 8 + n.entry) * n0 + j;
       if (seen.has(key)) {
+        // (A cover must come to every aim in turn: one it never comes to going on, it turns for at a stop on through
+        // track (`Economy.turnAtLineEnds`), which this walk doesn't follow. No cover then: rule 3 off there.)
+        if (cover && aims.length > 0 && reached < aims.length) return NOT_CIRCLING;
         // (Turned back somewhere: it circles only if, off the dead ends, it never runs a piece both ways (a ring with a
         // branch it goes up and back, not a line it shuttles along, through its loops either way).)
         // (Round its line's lap: what it runs once it's going round (from where it first came back to), not on its way
@@ -2511,6 +2519,9 @@ export class Sections {
       let w = ways[0];
       if (ways.length > 1) {
         const best = target < 0 ? -1 : planWay(layout, n.pieceId, n.entry, ways, target, undefined, undefined, undefined, lap);
+        // (Its aim no way on from here: it turns somewhere short of it (a stop that ends its line on through track),
+        // which this walk doesn't follow. No cover.)
+        if (cover && target >= 0 && best === -1) return NOT_CIRCLING;
         w = best === -1 ? (ways[pointsWayFrom(layout, n.pieceId, n.entry, ways.length)] ?? ways[0]) : ways[best];
       }
       if (w.exit < 0) return NOT_CIRCLING;
