@@ -13,7 +13,7 @@ import WAREHOUSE from "../../tools/perf/maps/warehouse.txt?raw";
  * the regions a line's network runs through, whether its trains go round one way (and each pair of their circuits), a line's loops and trains within a
  * `line` call) by what it's worked out from, not afresh per line per tick; the economy keeps a car's crane work and a
  * stop's pick-up rule within one `depotCap` call and each line's engines by its lines' changes (`ECONOMY_MEMO`); the
- * sim where it last found each car (`SIM_MEMO`). This holds them to the fresh answer: fuzzed runs
+ * sim where it last found each car, and each train's end faces and box (`SIM_MEMO`). This holds them to the fresh answer: fuzzed runs
  * (src/routing/scenarios.ts `fuzz`, with and without signals, and `ringFuzz`) and the reference maps (the jams bar's,
  * src/play/bugmaps/reference, and the perf harness's late map, tools/perf/maps/warehouse.txt), each run twice:
  *
@@ -111,7 +111,7 @@ describe("the sim tick's kept answers are the fresh ones (SECTIONS_MEMO, ECONOMY
       expect(kept.stops, `${m}: trains ran`).toBeGreaterThan(0);
     }
     console.log("sections memo hits", Object.fromEntries(Object.entries(SECTIONS_MEMO.hits).map(([k, v]) => [k, v - hits0[k as keyof typeof hits0]])));
-    console.log("economy memo hits", Object.fromEntries(Object.entries(ECONOMY_MEMO.hits).map(([k, v]) => [k, v - economy0[k as keyof typeof economy0]])), "sim", SIM_MEMO.hits.car - sim0.car);
+    console.log("economy memo hits", Object.fromEntries(Object.entries(ECONOMY_MEMO.hits).map(([k, v]) => [k, v - economy0[k as keyof typeof economy0]])), "sim", SIM_MEMO.hits.car - sim0.car, "faces", SIM_MEMO.hits.faces - sim0.faces);
     expect(SECTIONS_MEMO.hits.zone - hits0.zone).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.regions - hits0.regions).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.oneWay - hits0.oneWay).toBeGreaterThan(0);
@@ -124,5 +124,6 @@ describe("the sim tick's kept answers are the fresh ones (SECTIONS_MEMO, ECONOMY
     expect(ECONOMY_MEMO.hits.picks - economy0.picks).toBeGreaterThan(0);
     expect(ECONOMY_MEMO.hits.lines - economy0.lines).toBeGreaterThan(0);
     expect(SIM_MEMO.hits.car - sim0.car).toBeGreaterThan(0);
+    expect(SIM_MEMO.hits.faces - sim0.faces).toBeGreaterThan(0);
   }, 600_000);
 });
