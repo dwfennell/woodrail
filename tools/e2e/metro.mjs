@@ -176,7 +176,6 @@ const setup = await p.evaluate(async () => {
       }
       const house = deep.find((q) => !metroTown(w.landscape, q.pose));
       const coins = progress.coins;
-      w.said = [];
       const ids = w.editor().placeRun(run);
       // A power station off to the side, with coal (setup).
       return { before, after, town: { id: town.id, name: town.name, centre: town.centre }, z, W, E, ids, pair, house: house?.pose ?? null, coins, n };
@@ -246,7 +245,7 @@ const putStop = async (pose) => {
   await frames();
   const held = await p.evaluate(() => {
     const m = window.woodrail.interaction.preview;
-    return m ? { blocked: m.blocked ?? null, snap: m.snap?.kind ?? null, y: m.y ?? null } : null;
+    return m ? { blocked: m.blocked ?? null, snap: m.snap?.kind ?? null, looseY: m.looseY ?? null } : null;
   });
   await p.mouse.click(at[0], at[1]);
   await frames();

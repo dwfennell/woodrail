@@ -481,7 +481,6 @@ if (!setup.error) {
     const b = put(window.__ids[1], ["engine", "hopper", "hopper"]);
     for (const e of [a, b]) if (e !== -1) for (const c of w.sim.findCar(e).train.cars) if (c.kind === "hopper") w.economy.setCargo(c.id, "grain", 3);
     w.economy.depot(window.__mill).piles[CARGO.grain.index] = 0;
-    w.trainView?.sync?.();
     w.invalidate();
     return { a, b };
   });
