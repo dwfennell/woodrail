@@ -140,10 +140,15 @@ jobs:
           pkgs=$(printf '%s\n' "$out" | sed -n 's/^  \([a-z0-9][a-z0-9.+:-]*\)$/\1/p' | sort -u | tr '\n' ' ')
           echo "missing=${pkgs:-all}" >> "$GITHUB_OUTPUT"
           echo "key=$(printf %s "${pkgs:-all}" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
-      - if: steps.deps.outputs.missing != '' && steps.deps.outputs.missing != 'all'
+      # (Keyed by the packages, restored by the OS and Playwright alone too: an image that can't say what it lacks, as
+      # one with no Ubuntu archive configured (run 48490206938, shard 10), still gets the .debs another shard fetched.)
+      - if: steps.deps.outputs.missing != ''
         id: debs
         uses: actions/cache@v4
-        with: { path: ~/apt-debs, key: "debs-${{ env.ImageOS }}-${{ env.ImageVersion }}-${{ steps.deps.outputs.key }}" }
+        with:
+          path: ~/apt-debs
+          key: "debs-${{ env.ImageOS }}-pw${{ steps.pw.outputs.version }}-${{ steps.deps.outputs.key }}"
+          restore-keys: "debs-${{ env.ImageOS }}-pw${{ steps.pw.outputs.version }}-"
       - if: steps.deps.outputs.missing != ''
         name: Playwright's Chromium, its system packages (cached .debs; apt only when the cache missed)
         env:
@@ -151,8 +156,13 @@ jobs:
           HIT: ${{ steps.debs.outputs.cache-hit }}
         run: |
           set -euo pipefail
+          # The cached .debs, when they're this list's (HIT) or the list is unknown ("all"): whatever cache was restored.
+          if { [ "$HIT" = true ] || [ "$MISSING" = all ]; } && ls ~/apt-debs/*.deb > /dev/null 2>&1 && sudo dpkg -i ~/apt-debs/*.deb; then
+            if [ "$MISSING" != all ] || npx playwright-core install-deps --dry-run chromium; then exit 0; fi
+            echo "::warning::installed the cached .debs, but apt can't say whether anything is still missing here"
+            exit 0
+          fi
           if [ "$MISSING" = all ]; then npx playwright-core install-deps chromium; exit 0; fi
-          if [ "$HIT" = true ] && sudo dpkg -i ~/apt-debs/*.deb; then exit 0; fi
           echo "::notice::installing $MISSING from apt (cached for the next shard on this image)"
           rm -rf ~/apt-debs && mkdir -p ~/apt-debs/partial
           sudo apt-get update
