@@ -7,15 +7,13 @@ import { Group, Mesh, Spherical, Vector3 } from "three";
 import { ENGINE_SOUNDS, type EngineSound, engineSound, ToyAudio } from "./audio/audio";
 import { CrossingBells } from "./audio/crossing-bell";
 import { hear, type SoundKind } from "./audio/hearing";
-import { Editor, pieceCentre, poseCentre, TRAIN_ON_TRACK } from "./editor/editor";
-import { FAR_EDGE_SLACK, fitToRect, frameAlong, frameDistance, type ViewRoom } from "./game/camera-director";
-import { viewRoom } from "./ui/view-room";
+import { Editor, pieceCentre, TRAIN_ON_TRACK } from "./editor/editor";
+import { FAR_EDGE_SLACK, fitToRect, frameAlong, frameDistance } from "./game/camera-director";
 import { Game, type GameWorld } from "./game/game";
 import { Interaction } from "./game/interaction";
 import { buildStarterWorld, createWorld, freshGameWorld, landForSale, newMapSeed, plotsForSale, syncMapDepots } from "./game/world";
-import { landFacts, ruinCard, ruinInWay, ruinNear, siteBlueprint } from "./game/map-sites";
+import { landFacts } from "./game/map-sites";
 import type { LandView } from "./ui/land-card";
-import { clearPayment, clearRuinEdit, gamePayment, nearestRuin, knowsRole, restoredText, restoreRuin, RUIN_NO_WAY, ruinName, trackCanReach, type RestoreOptions } from "./game/restore";
 import { connectedPairs, mapSettingsOf, PLOT_DEPTH, PLOT_WIDTH, type PlotCoord } from "./landscape";
 import { mapCode } from "./landscape/water";
 import { loadLastBuilt, saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
@@ -25,7 +23,7 @@ import { deserializeWorld, GAME_SLOT_KEYS, hasOlderSave, hasSave, loadFromStorag
 import type { EditKind } from "./persist/cloud";
 import { showCode } from "./persist/sync-code";
 import { recentErrors, reporter, startLog, type Reporter } from "./debug/report";
-import { GoalTracker, goalTickTitle, payGoal, secondEngineTip, trayRing, type GoalGuide } from "./game/goals";
+import { GoalTracker, goalTickTitle, payGoal, secondEngineTip, type GoalGuide } from "./game/goals";
 import { StickerTracker } from "./game/stickers";
 import { signalStylesFor } from "./game/signal-hand";
 import { makesLine } from "./game/learn-text";
@@ -40,29 +38,26 @@ import { DeliveryVans } from "./game/delivery-vans";
 import { Buses } from "./game/buses";
 import { TownCars } from "./game/town-cars";
 import { plotPrice } from "./game/towns";
-import { hasBank, PLACES, type Place } from "./game/places";
-import type { Town } from "./landscape";
+import { hasBank } from "./game/places";
 import { firstFoodNews } from "./game/food-text";
 import { cardView, deliveredAll, deliveredSoFar, describeThings, firstLoadsNews, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, learnGift, offerOnGrowth, payDelivery, redrawOldOffers, takeCard } from "./game/rewards";
 import { atSchool, landmarkOf, schoolTakesFor, schoolHowTo, landmarksAt, placedSchools, researchSpeed, schoolGrade, schoolGradesKey } from "./game/landmarks";
 import { GrowthSheet, sheetTitle } from "./ui/growth-sheet";
-import { inUse, Progress } from "./game/progress";
-import { costOf, craftNow, craftShort, Crafting, keepsForOrder, lacking, madeText, makeNote, shopOwes, shopOwing, shopSpare, uncraft, workshops, workshopStock, yardKeeps } from "./game/crafting";
-import { pieceStock as supplyOf, pieceUnlearned as unlearnedOf } from "./game/supply";
+import { Progress } from "./game/progress";
+import { Crafting, madeText } from "./game/crafting";
 import { swapRefusal, SWAP_WHY } from "./game/swap-engine";
-import { costText, isFree, isGift, LOOK_TECH, pieceThing, ruleOf, thingsFor, type ThingId, type ThingItem } from "./game/things";
+import { isFree, isGift, ruleOf, thingsFor, type ThingId } from "./game/things";
 import { HALT_KITS, HALT_REACH, haltTown, haltWhy, isSightStop, METRO_KIT, syncIndustries, INDUSTRY_ROLE } from "./game/world";
-import { digWhy, metroDraw, settleDigging, squaresDugUnder } from "./game/metro";
+import { digWhy, settleDigging, squaresDugUnder } from "./game/metro";
 import { HaltReachView } from "./render/halt-reach-view";
 import { WhistleCalls, WhistlePosts } from "./game/lineside";
-import { plantedCells, schoolOf, siteWhy, updateRates, yardMiddle } from "./game/industries";
+import { plantedCells, schoolOf, siteWhy, updateRates } from "./game/industries";
 import { WorkshopPanel, type KeepRow } from "./ui/workshop-panel";
 import { lostStopName, placeName, routeStops } from "./game/route-stops";
 import { TipTracker, tipFor, type TipContext, type TipGuide } from "./game/feature-tips";
 import { isRingLine, trainsOn } from "./game/lines";
 import { FOLLOW_TIP, fullLineToast, headOnTip, trainsForReport } from "./game/engine-status";
-import { STORE_NO_ROUTE, WAGON_SAME_DONE } from "./game/warehouse-text";
-import { keptText } from "./game/workshop-text";
+import { WAGON_SAME_DONE } from "./game/warehouse-text";
 import { LIFT_TIP, liftHeldMessage, liftTipSeen, markLiftTipSeen, TooLongNotice, TOO_LONG_MESSAGE } from "./game/lift-notice";
 import { capAt, type DepotState } from "./economy";
 import type { Stuck } from "./economy/stalls";
@@ -74,11 +69,10 @@ import { TelegraphWires } from "./render/telegraph-wires";
 import { machineNote } from "./game/yard-machine-words";
 import { applyCranes, boostOf, Counters, machinesFor, upgradeKey } from "./game/upgrades";
 import { BIG_TOP, bigTopSpot, CIRCUS_FARE, circusTick } from "./game/circus";
-import { FAIR_FARE, FAIR_PROPS, fairSpots, fairsCounting, fairTick, holdFair } from "./game/fairs";
 import { bringOut, grantOld, inShed, royalAt, royalEngine, ROYAL_SHED, shedPiece, toShed, toShedWhy, visitTick } from "./game/royal";
-import { anyInWorks, GRADES, gradeOf, overhaulTick, overhaulView, startOverhaul } from "./game/overhauls";
+import { GRADES, gradeOf, overhaulTick, overhaulView, startOverhaul } from "./game/overhauls";
 import { nextSpeed, slower, speedsOpen } from "./game/time-scale";
-import { attachEngines, detachEngines, tooHeavy } from "./game/engines";
+import { attachEngines, detachEngines } from "./game/engines";
 import { Airports, airportsOf, planePose } from "./game/airports";
 import { Airships, mastsOf, TOUR_HEIGHT, TOUR_RADIUS, tourSights } from "./game/airship";
 import type { MastAt } from "./render/airship-view";
@@ -90,24 +84,18 @@ import { CARGO, CARRIES } from "./economy/cargo";
 import { BOAT_SAIL, HarbourTrade } from "./game/harbours";
 import { CRANE_TICKS, WAGON_CAPACITY } from "./economy/constants";
 import { BRANCHES, COLLEGE_SCHOOL_ID, describeNeed as describeNeedWords, needTag, RENAMED, SCHOOL_NEED, UNIVERSITY_SCHOOL_ID, type Need } from "./game/blueprints";
-import { attachPassengers, detachPassengers, peopleArrive, waitingCap } from "./game/passengers";
-import { ledgerKey, townLedger, type LedgerContext, type TownLedger } from "./game/town-ledger";
-import { drawLedger, type NextUpView, type TownTabView } from "./ui/town-ledger";
-import { nextUp, type NextUp, type TownTab } from "./game/town-next";
+import { attachPassengers, detachPassengers, waitingCap } from "./game/passengers";
 import { attachWater, type WaterControls } from "./ui/water-controls";
 import { attachSecrets, type SecretControls } from "./ui/secret-controls";
 import { secretOfStop } from "./game/secrets";
 import { isSecretKit } from "./track";
-import { drawPlaceRows } from "./ui/places-row";
-import { buyTreat, placeRow, placeRowKey, startPlace, stopPlace } from "./game/place-row";
-import { centralWhy, countRider, earned, GRAND_LEVEL, grandRow, grandRowKey, type GrandId, type GrandTile } from "./game/grand";
+import { centralWhy, countRider, earned } from "./game/grand";
 import { WONDERS, wonderAt, wonderSite, wonderTapId, type WonderId } from "./game/wonders";
 import { WonderDay } from "./game/wonder-day";
 import { frameOf, frameToWorld } from "./landscape/secrets";
-import { defaultPick, drawGrandRow } from "./ui/grand-row";
 import { retireStyles } from "./props/storeys";
-import { aOrAn, describe as describeGoods, total, type Bag } from "./economy/goods";
-import { costTag, refundText, trayCostTag } from "./ui/cost-tag";
+import { aOrAn, type Bag } from "./economy/goods";
+import { costTag } from "./ui/cost-tag";
 import { GOODS_ICON, type CargoKind } from "./economy/cargo";
 import { noteContextLost, qualityFor, saveQualityOverride } from "./render/quality";
 import { ContextLostCard } from "./ui/context-lost";
@@ -123,18 +111,14 @@ import { loadCached, saveCached } from "./render/piece-cache";
 import { forgetTextureCache, texturesMade } from "./render/textures";
 import { onPiecesBuilt, TrackView } from "./render/track-view";
 import { connectorRef, createWorldConnector, getPieceDef, ignores, isLift, kitOf, PIECE_TYPES, type PieceTypeId } from "./track";
-import { flipCursor, trainKey, type CarLook, type Cursor } from "./sim";
+import { trainKey } from "./sim";
 import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
 import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
-import { GAME_INDUSTRY_TAB, INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, shelfOf, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type LandTool, type TrayItem } from "./ui/tray-catalogue";
-import { ROAD_COINS, ROAD_TECH, roadShortText, roadsOnMap, roadsPrice, roadsSpare } from "./game/road-box";
-import { LAND_MESSAGES, plotSlotOf, setHeights } from "./landscape/edit";
-import { LANDSCAPING, lowerPrice, lowerRefusal, raisePrice, raiseRefusal } from "./game/landscaping";
+import { GAME_INDUSTRY_TAB, INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type TrayItem } from "./ui/tray-catalogue";
+import { ROAD_TECH, roadsOnMap } from "./game/road-box";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
-import { planUpgrade, STATION_UPGRADES, UPGRADE_NAMES, UPGRADE_UNDO_REFUSED, upgradeLand, type StationUpgrade } from "./game/station-upgrade";
-import { checkProp, TrackIndex } from "./props/placement";
 import { hintSeen, loadChainHints, loadMuted, loadTipsOn, markHintSeen, saveChainHints, saveMuted, saveTipsOn } from "./ui/prefs";
 import { SituationTracker, type Situation } from "./game/situation-tips";
 import { PAUSED, PausedTip } from "./game/paused-tip";
@@ -217,6 +201,14 @@ import { GrandController } from "./game/grand-controller";
 import { MapViewController } from "./game/map-view-controller";
 import { EngineCardController } from "./game/engine-card-controller";
 import { LinesViewController } from "./game/lines-view-controller";
+import type { AppContext } from "./game/app-context";
+import { TrayGate } from "./game/tray-gate";
+import { RoomFraming } from "./game/room-framing";
+import { TownCardController } from "./game/town-card-controller";
+import { RuinsController } from "./game/ruins-controller";
+import { LandscapingController } from "./game/landscaping-controller";
+import { SecondTick } from "./game/second-tick";
+import { installDebugHandle } from "./debug/debug-handle";
 import { entryPlayed, loadBar, loading, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -321,7 +313,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     ed.onRoadsChange = (slots, trees) => {
       game.roadsEdited(slots, trees);
       // Game mode: road squares beyond the box are bought now they're down; the tray's road counts follow.
-      if (mode === "game") settleRoads();
+      if (mode === "game") tray.settleRoads();
       hud.setHistory(ed.canUndo, ed.canRedo);
       scheduleSave();
     };
@@ -429,23 +421,23 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       },
       trayPointerDown: (item, e) => {
         // (Game mode's Raise or Lower in use, on the Track tab: a piece taken out puts it away.)
-        if (mode === "game" && landTool) hud.chooseLandTool(null);
-        if (trayAllowed(item)) interaction.startTrayDrag(item, e);
+        if (mode === "game" && landscaping.tool) hud.chooseLandTool(null);
+        if (tray.allowed(item)) interaction.startTrayDrag(item, e);
       },
       trayTap: (item, pointerType) => {
-        if (mode === "game" && landTool) hud.chooseLandTool(null);
+        if (mode === "game" && landscaping.tool) hud.chooseLandTool(null);
         // A click (a mouse or pen) on a piece, a model or a train carries it, for clicks on the map to put down (or puts
         // it away, if it was carried). Saying why if it can't come out: the toy box is asked again as each goes down.
         if ((item.kind === "piece" || item.kind === "prop" || item.kind === "train") && pointerType !== "touch") {
-          if (interaction.isCarried(item) || trayAllowed(item, false)) interaction.carryTrayItem(item);
+          if (interaction.isCarried(item) || tray.allowed(item, false)) interaction.carryTrayItem(item);
           return;
         }
         // A tap on a piece only puts the ready one away (or says why it can't come out); on a train, only says why. It
         // never makes anything: that's for a drag out of the tray.
         if (item.kind === "piece") {
-          if (!interaction.isArmed(item)) trayAllowed(item, false);
+          if (!interaction.isArmed(item)) tray.allowed(item, false);
           interaction.tapTrayPiece(item);
-        } else if (trayAllowed(item, item.kind !== "train")) interaction.tapTrayPiece(item);
+        } else if (tray.allowed(item, item.kind !== "train")) interaction.tapTrayPiece(item);
       },
       showResearch: (id) => setBoardOpen(true, id),
       trayTabChanged: () => interaction.arm(null),
@@ -543,9 +535,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // The pill opens the picker on the research it shows (QA P5: "Routes 10/40🪙", up next, opened on another).
       toggleBoard: (pill) => setBoardOpen(!board.open, (pill && pillResearch(progress)) || undefined),
       buyLand: () => buyLand(),
-      shapeLand: () => shapeChosen(),
-      clearRuin: () => clearShownRuin(),
-      restoreRuin: () => restoreShownRuin(),
+      shapeLand: () => landscaping.shapeChosen(),
+      clearRuin: () => ruins.clearShownRuin(),
+      restoreRuin: () => ruins.restoreShownRuin(),
       // (What `newGame` really resets, `resetGoals` and a fresh map: the map, its track and trains, and the progress
       // (coins, research, things owned), goals, stickers, tips and the Journal. Nothing of the game is kept.)
       newGame: () => askNewMap("game", NEW_GAME_WARNING, (c, seed) => void newGameBeside(c, seed)),
@@ -612,7 +604,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       needThumbnails: (items) => wantPictures(items, "tray"),
       flipSignal: () => interaction.flipSignalTool(),
       kitsShown: (items) => interaction.warmKits(items),
-      landTool: (tool) => setLandTool(tool),
+      landTool: (tool) => landscaping.setLandTool(tool),
       sendReport: async (text) => {
         if (!reports) throw new Error("reports aren't available here");
         const picture = await game.capture();
@@ -775,6 +767,19 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   }
 
   interaction = new Interaction(game, hud, () => editor, () => onChange());
+  /** What the slices pulled out of boot() share (src/game/app-context.ts). */
+  const ctx: AppContext = {
+    game,
+    hud,
+    interaction,
+    audio,
+    progress: () => progress,
+    mode: () => mode,
+    scheduleSave: (kind) => scheduleSave(kind),
+  };
+  // The map's room (beside or above an open card) and framing things in it: src/game/room-framing.ts.
+  const framing = new RoomFraming(ctx);
+  const { pieceSpot, frameInRoom, plotFrame, inRoom, showWithEngine, trainFront, trainSpot } = framing;
   // (An open signal card says what the signal shows now, as its aspect changes.)
   game.onMarksChanged = () => interaction?.marksChanged();
   game.keysTaken = () => interaction.piecesTakeKeys;
@@ -995,92 +1000,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 
   // ---- Landscaping (Game mode): the tray's Raise and Lower tools (Track tab), a step at a time, for coins ----------
 
-  const canLandscape = () => mode === "game" && progress.learned.has(LANDSCAPING);
-  /** The square chosen to raise or lower (−1: none yet). */
-  let shapeAt = -1;
-  /** Game mode's Raise or Lower in use (Sandbox's tools are free and act at once: `editSquare`). */
-  const shaping = () => mode === "game" && (landTool === "raise" || landTool === "lower");
-
-  /** The tool's card: a step's price from each level, or the square chosen (its level, price, steps to flat). */
-  function shapeCard(note: string | null = null): void {
-    const up = landTool === "raise";
-    const bank = hasBank(game.landscape);
-    const view: LandView = { job: up ? "raise" : "lower", coins: progress.coins, note, plot: null, price: null, square: null, steps: [1, 2, 3].map((h) => (up ? raisePrice(h, bank) : lowerPrice(h, bank))) };
-    if (shapeAt !== -1) {
-      const h = game.landscape.grid.height[shapeAt];
-      let total = 0;
-      for (let k = 1; k <= h; k++) total += lowerPrice(k, bank);
-      view.square = { height: h, price: up ? raisePrice(h + 1, bank) : lowerPrice(h, bank), total };
-    } else view.note ??= up ? "Tap a square on your land to raise it a step." : "Tap a hill square on your land to lower it a step.";
-    hud.setLandCard(view);
-  }
-
-  /** Why square `i` can't go a step now, coins aside (null: it can). */
-  const shapeRefusal = (i: number) =>
-    landTool === "raise" ? raiseRefusal(game.landscape, interaction.landEditor(), i, Number.POSITIVE_INFINITY, hasBank(game.landscape)) : lowerRefusal(game.landscape, interaction.landEditor(), i, Number.POSITIVE_INFINITY, hasBank(game.landscape));
-
-  /**
-   * A tap with Raise or Lower: choose the square (its level and price on the card), or say why not. A second tap on the
-   * square chosen pays, as the card's button does.
-   */
-  function chooseShape(x: number, y: number): void {
-    const i = interaction.squareAt(x, y);
-    if (i !== -1 && i === shapeAt) {
-      shapeChosen();
-      return;
-    }
-    shapeAt = -1;
-    if (i === -1) {
-      interaction.showSquare(-1);
-      shapeCard("That's not your land. Tap a square on it.");
-      return;
-    }
-    interaction.showSquare(i);
-    // (Coins short: still chosen, its price shown against the coins, the button greyed.)
-    const why = shapeRefusal(i);
-    if (why) {
-      shapeCard(why);
-      audio.refuse();
-      hud.haptic("refuse");
-    } else {
-      shapeAt = i;
-      shapeCard();
-      audio.tap();
-    }
-    game.invalidate();
-  }
-
-  /** Raise it / Lower it: pay, the square a step up or down, its plot redrawn (not undoable: the coins are spent). */
-  function shapeChosen(): void {
-    const i = shapeAt;
-    if (i === -1 || !shaping()) return;
-    const up = landTool === "raise";
-    const editor = interaction.landEditor();
-    const bank = hasBank(game.landscape);
-    const why = up ? raiseRefusal(game.landscape, editor, i, progress.coins, bank) : lowerRefusal(game.landscape, editor, i, progress.coins, bank);
-    if (why) {
-      shapeCard(why);
-      audio.refuse();
-      return;
-    }
-    const h0 = game.landscape.grid.height[i];
-    const price = up ? raisePrice(h0 + 1, bank) : lowerPrice(h0, bank);
-    if (editor.apply(i, up ? 1 : -1)) return;
-    progress.coins -= price;
-    hud.setCoins(progress.coins);
-    const t0 = performance.now();
-    game.editLand([plotSlotOf(i)]);
-    console.info(`Woodrail: land ${up ? "raised" : "lowered"}, redrawn in ${Math.round(performance.now() - t0)} ms`);
-    audio.putdown(true);
-    // (Still able to go another step: kept chosen, for the next; else why not, as a tap there would say.)
-    const next = shapeRefusal(i);
-    shapeAt = next === null ? i : -1;
-    const h = game.landscape.grid.height[i];
-    const done = up ? `Raised a step, for ${price} coins.` : h > 0 ? `Lowered a step, for ${price} coins.` : "Lowered: it's flat now.";
-    shapeCard(next === null ? done : `${done} ${h === 0 && !up ? "Tap another hill square." : `${next}.`}`);
-    interaction.showSquare(i);
-    scheduleSave();
-  }
+  // The land tools (the Land tab's, and Game mode's Raise and Lower for coins): src/game/landscaping-controller.ts.
+  const landscaping = new LandscapingController({
+    ...ctx,
+    editor: () => editor,
+    expanding: () => expanding,
+    setExpanding: (on) => setExpanding(on),
+  });
+  const canLandscape = landscaping.canLandscape;
 
   /** The plot whose + badge is drawn at this screen point (they float above the ground), if any. */
   function badgeAt(x: number, y: number, plots: readonly PlotCoord[]): PlotCoord | null {
@@ -1100,59 +1027,17 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     return best;
   }
 
-  // Land editing (the Land tab): a tool chosen, and taps on the land use it.
-  let landTool: LandTool | null = null;
-  function setLandTool(tool: LandTool | null): void {
-    const was = shaping();
-    landTool = tool;
-    if (tool && expanding) setExpanding(false);
-    shapeAt = -1;
-    interaction.landCursor = tool === "raise" ? "#7ddc58" : tool === "lower" ? "#ffd27a" : null;
-    interaction.landMove = tool === "move";
-    if (tool !== "raise" && tool !== "lower") interaction.showSquare(-1);
-    if (tool !== "move") {
-      interaction.clearSelection();
-      hud.hideCards();
-    }
-    // Game mode's Raise and Lower: their card, with the prices (put away: the card goes with them).
-    if (shaping()) shapeCard();
-    else if (was && !expanding) hud.setLandCard(null);
-  }
-
-  /** Raise or lower the square at a screen point a block (one undo step), or say why not. */
-  function editSquare(x: number, y: number): void {
-    const i = interaction.squareAt(x, y);
-    if (i === -1 || (landTool !== "raise" && landTool !== "lower")) return;
-    const step = landTool === "raise" ? 1 : -1;
-    const g = game.landscape.grid;
-    const before = g.height[i];
-    const why = interaction.landEditor().apply(i, step);
-    if (why) {
-      hud.toast(LAND_MESSAGES[why]);
-      audio.refuse();
-      hud.haptic("refuse");
-      return;
-    }
-    const slots = [plotSlotOf(i)];
-    const t0 = performance.now();
-    game.editLand(slots);
-    console.info(`Woodrail: land edit redrawn in ${Math.round(performance.now() - t0)} ms`);
-    editor.recordLand({ do: () => setHeights(game.landscape, new Map([[i, before + step]])), undo: () => setHeights(game.landscape, new Map([[i, before]])), slots: () => slots });
-    audio.putdown(true);
-    interaction.showSquare(i);
-  }
-
   interaction.onFloorTap = (ground, x, y) => {
-    if (landTool === "move") {
+    if (landscaping.tool === "move") {
       interaction.selectSceneryAt(x, y);
       return true;
     }
-    if (shaping()) {
-      chooseShape(x, y);
+    if (landscaping.shaping()) {
+      landscaping.chooseShape(x, y);
       return true;
     }
-    if (landTool) {
-      editSquare(x, y);
+    if (landscaping.tool) {
+      landscaping.editSquare(x, y);
       return true;
     }
     if (!expanding) {
@@ -1193,158 +1078,24 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 
   // ---- old industries' ruins (map sites) -------------------------------------------------------------------------
 
-  /** The ruin whose card is open (site id), or −1. */
-  let ruinShown = -1;
-
-  /** Open an old industry's card: what's around it, what opens it, and Clear the ruin. */
-  function openRuin(siteId: number): void {
-    const site = game.landscape.sites?.[siteId];
-    // (Sandbox has no ruins: none is ever made there.)
-    if (!site || site.cleared || mode !== "game") return;
-    interaction.clearSelection();
-    ruinShown = siteId;
-    hud.showRuinCard({ ...ruinCard(game.landscape, site, mode, (id) => progress.learned.has(id), workshopStock(game.world)), reach: canReach(siteId) ? null : RUIN_NO_WAY });
-    audio.tap();
-  }
-  interaction.onRuinTap = openRuin;
+  // Old industries' ruins: their cards, Clear and Restore, and what's said of them: src/game/ruins-controller.ts. It
+  // sets the interaction's ruin hooks here, as boot() did.
+  const ruins = new RuinsController({
+    ...ctx,
+    editor: () => editor,
+    showWorkshop: (force) => showWorkshop(force),
+    flyTo: (place) => flyTo(place),
+    newsEvent: (text, place) => {
+      journal.add({ kind: "event", text, place });
+      goalsPanel.newsChanged();
+    },
+  });
+  const openRuin = ruins.openRuin;
   // A halt's town chosen on its card: it's named afresh, so its board is painted again (lines, markers and toasts read
   // the name as they're drawn: `placeName`).
   interaction.onHaltRenamed = () => game.syncHaltBoards();
   // Game mode's yard machines: a placed machine's card says the yard and goods it speeds, or why none.
   interaction.pieceNote = (id) => (mode === "game" ? machineNote(game.world, id) : null);
-
-  /**
-   * Can track be laid to this ruin from the line (`trackCanReach`: a flood fill of the land)? Worked out as its card
-   * opens, and again only when the land or the pieces have changed since.
-   */
-  let reachShown = { key: "", yes: true };
-  function canReach(siteId: number): boolean {
-    const key = `${siteId}:${game.landscape.grid.revision}:${game.layout.piecesVersion}`;
-    if (key !== reachShown.key) reachShown = { key, yes: trackCanReach(game.world, siteId) };
-    return reachShown.yes;
-  }
-
-  /** Can this ruin (a site of the map shown) be restored now (its card offers Restore)? Kept till a blueprint is learned. */
-  const restorable = new WeakMap<object, { learned: number; yes: boolean }>();
-  // Track held over a ruin: which, and what a tap on it offers ("An old farm is in the way: tap it to restore or
-  // clear it"). Only while a piece is refused for a ruin; a few dozen squares looked at.
-  interaction.ruinMessage = (type, flipped, pose) => {
-    const c = poseCentre(type, flipped, pose);
-    const site = game.landscape.sites?.[ruinNear(game.landscape, c.x, c.z)];
-    if (!site || site.cleared) return null;
-    let r = restorable.get(site);
-    if (r?.learned !== progress.learned.size) {
-      r = { learned: progress.learned.size, yes: mode === "game" && ruinCard(game.landscape, site, mode, (id) => progress.learned.has(id)).restore !== null };
-      restorable.set(site, r);
-    }
-    return ruinInWay(site, r.yes);
-  };
-
-  /** "Clear the ruin": a few coins (Game mode) take it and its stub away, for track or an industry of your own. */
-  function clearShownRuin(): void {
-    if (ruinShown === -1) return;
-    const t0 = performance.now();
-    // (One undo step, as Restore is: undone, the ruin and its stub come back and the coins are given back.)
-    const done = clearRuinEdit(game.world, editor, ruinShown, {
-      pay: mode === "game" ? clearPayment(progress) : undefined,
-      changed: () => {
-        game.syncRuins();
-        if (mode === "game") hud.setCoins(progress.coins);
-      },
-    });
-    if ("why" in done) {
-      hud.toast(done.why);
-      audio.refuse();
-      return;
-    }
-    ruinShown = -1;
-    hud.hideCards();
-    console.info(`Woodrail: ruin cleared in ${Math.round(performance.now() - t0)} ms`);
-    hud.toast("Cleared");
-    audio.putdown(true);
-  }
-
-  /**
-   * How a restore is paid for and redrawn: Game mode's price (planks from the workshop's yard, coins from hand, as a new
-   * industry's are), nothing in Sandbox; the ruins redrawn, and the coins, as it's done, undone or redone.
-   */
-  function restoreOptions(role: Parameters<typeof gamePayment>[2]): RestoreOptions {
-    return {
-      pay: mode === "game" ? gamePayment(game.world, progress, role) : undefined,
-      footprint: game.propLibrary.footprint,
-      changed: () => {
-        game.syncRuins();
-        if (mode !== "game") return;
-        hud.setCoins(progress.coins);
-        showWorkshop(true);
-      },
-    };
-  }
-
-  /** "Restore": the ruin's stub becomes its industry, in place (one undoable edit), for about half a new one's price. */
-  function restoreShownRuin(): void {
-    const site = ruinShown === -1 ? undefined : game.landscape.sites?.[ruinShown];
-    if (!site) return;
-    const t0 = performance.now();
-    const done = restoreRuin(game.world, editor, site.id, restoreOptions(site.role));
-    if ("why" in done) {
-      hud.toast(done.why, false, 3200);
-      audio.refuse();
-      return;
-    }
-    const ms = performance.now() - t0;
-    ruinShown = -1;
-    hud.hideCards();
-    console.info(`Woodrail: ruin restored in ${ms.toFixed(1)} ms (ruins tile rebuilt in ${game.ruinsView.lastBuildMs.toFixed(1)} ms)`);
-    // What it makes, what to do next and where its goods go (from the recipes), once; a tap frames it.
-    const at = game.layout.getPiece(done.pieceId)?.pose;
-    // (Naming only the industries the player knows: learned, or one on the map.)
-    const said = restoredText(site.role, (r) => knowsRole(r, progress.learned, (role) => game.economy.allDepots().some((d) => d.role === role)));
-    hud.toast(said, true, 6000, at ? () => showSpot(yardMiddle(at)) : undefined);
-    audio.putdown(true);
-    if (mode === "game") {
-      hud.refreshTrayBadges();
-      scheduleSave();
-    }
-  }
-
-  /**
-   * A blueprint just learned opens old industries' ruins (Farming, an old farm): the one nearest the player's line is
-   * named, in a toast that frames it when tapped ("Old farm by Larkfield can be restored").
-   */
-  function ruinOpened(tech: string): void {
-    const sites = (game.landscape.sites ?? []).filter((s) => !s.cleared && siteBlueprint(s.role)?.id === tech);
-    if (sites.length === 0) return;
-    const fixed = new Set([...game.stations.values(), ...game.depots.values(), ...game.ruins.values()]);
-    const line = [...game.layout.pieceIds()].filter((id) => !fixed.has(id)).map((id) => game.layout.getPiece(id)!.pose);
-    const site = nearestRuin(game.landscape, sites[0].role, line.length > 0 ? line : game.landscape.towns.map((t) => t.station));
-    if (!site) return;
-    const place = { x: site.centre.x, z: site.centre.z };
-    const text = `${ruinName(game.landscape, site)} can be restored`;
-    journal.add({ kind: "event", text, place });
-    goalsPanel.newsChanged();
-    hud.toast(text, true, 4200, () => showRuin(site.id));
-  }
-
-  /** Frame a spot and ring it (a tapped toast: an old industry just restored). */
-  function showSpot(at: { x: number; z: number }): void {
-    flyTo({ x: at.x, z: at.z });
-    const i = game.landscape.grid.cellAtWorld(at.x, at.z);
-    const marks = goalMarks(game.scene, [{ x: at.x, y: i < 0 ? 0 : game.landscape.grid.groundY(i), z: at.z }]);
-    if (marks) game.flourishes.add(marks);
-    game.invalidate();
-  }
-
-  /** Frame a ruin and ring it (a tapped toast: "Old farm by Larkfield can be restored"). */
-  function showRuin(siteId: number): void {
-    const site = game.landscape.sites?.[siteId];
-    if (!site || site.cleared) return;
-    flyTo({ x: site.centre.x, z: site.centre.z });
-    const i = game.landscape.grid.cellAtWorld(site.centre.x, site.centre.z);
-    const marks = goalMarks(game.scene, [{ x: site.centre.x, y: i < 0 ? 0 : game.landscape.grid.groundY(i), z: site.centre.z }]);
-    if (marks) game.flourishes.add(marks);
-    game.invalidate();
-  }
 
   function buyLand(): void {
     if (!chosen) return;
@@ -2224,7 +1975,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     vanYard: (d) => deliveryVans.yardFilled(d),
     vanShare: (d) => deliveryVans.share(d),
     // A place's last goods are in (or a treat bought): it stands in the town now (game/places.ts).
-    placeBuilt: (town, place, at) => placeUp(town, place, at),
+    placeBuilt: (town, place, at) => townCards.placeUp(town, place, at),
     placeStuck: (town, place) => hud.toast(`${place.name}: no room in ${town.name} yet. It goes up as soon as there is.`, false, 4200),
     // A city's grand project had goods: a stage may be done (src/game/grand.ts).
     grandGoods: () => grand.advance(),
@@ -2559,198 +2310,17 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   /** The workshop's card lists what it makes under the tray's names: Track, Trains, then the Industries tab's shelves. */
   const shelfOfThing = new Map(GAME_INDUSTRY_TAB.flatMap((g) => g.items.flatMap((i) => (i.kind === "piece" || i.kind === "prop" ? [...thingsFor(i).keys()].map((id) => [id, g.label] as const) : []))));
 
-  /**
-   * Game mode: can this tray item come out (known, and enough of it in the toy box)? Says why not if not. What's
-   * missing is made on the spot, unless `make` is false (only asking).
-   */
-  interaction.trayAllowed = (item) => trayAllowed(item);
-  interaction.trayCanCarry = (item) => trayAllowed(item, false);
-  // After the last of something in the toy box goes down, no next one waits at its end.
-  interaction.trayHas = (item) => mode !== "game" || item.kind !== "piece" || progress.hasAnother(game.world, item);
-  function trayAllowed(item: ThingItem | { kind: string }, make = true): boolean {
-    // Not learned yet: how to unlock it, in plain words ("Switch: Research Switches to unlock"); a tap on the toast
-    // opens Research there. (A tap on a locked tile shows its note instead: Hud.lockedTap. This is a drag out of it.)
-    // A signal mark too, till Signals is learned (then it's free: no piece from the toy box, signals spec §4).
-    const lock = lockOf(item);
-    if (lock) {
-      const how = unlockHow(progress, lock.tech);
-      const jump = how.jump;
-      hud.toast(`${lock.label}: ${how.text}`, false, 3600, jump ? () => setBoardOpen(true, jump) : undefined);
-      return false;
-    }
-    if (mode !== "game" || (item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop")) return true;
-    // (A new take: whatever an earlier one made is settled, or never was.)
-    if (make) trainMade = pieceMade = null;
-    const needs = thingsFor(item as ThingItem);
-    // None left of something it takes: all of what's missing is made on the spot from the workshop's yard, or none.
-    const lack = lacking(game.world, progress, needs);
-    if (lack.size === 0) return true;
-    // One thing short: by its own name; more (a train's wagons): by the tray item's.
-    const one = lack.size === 1 ? [...lack.values()][0] : 0;
-    const label = one === 1 ? ruleOf([...lack.keys()][0])!.label : "label" in item && typeof item.label === "string" ? item.label : "That";
-    // (A second engine before Signals: what it can't do yet, said as it's made. Asked before it's owned.)
-    const engineNote = lack.has("car:engine") ? makeNote(progress, "car:engine") : null;
-    const why = make ? craftNow(game.world, progress, lack) : craftShort(game.world, progress, lack);
-    if (why === "no-workshop") {
-      hud.toast(`No ${label.toLowerCase()} left. Place your workshop (Industries tab) to make more`, false, 3600);
-      return false;
-    }
-    if (why) {
-      const short = [total(why.goods) > 0 ? `${costTag(why.goods)} more at the workshop` : "", why.coins > 0 ? `${costTag({}, why.coins)} more` : ""].filter(Boolean).join(" and ");
-      hud.toast(`${label}: needs ${short}`, false, 3600);
-      return false;
-    }
-    if (!make) return true;
-    // A train's cars are made as it's taken out: kept to be given back if it's dropped off the track.
-    trainMade = item.kind === "train" ? lack : null;
-    // A piece's is given back if it isn't put down (a first switch dragged out and let go where it can't go).
-    pieceMade = item.kind === "piece" ? lack : null;
-    const cost = costOf(lack);
-    pieceRefund = pieceMade ? refundText(one === 1 ? label : describeThings([...lack]), cost.goods, cost.coins) : "";
-    // "a switch", "3 flatbed wagons", or a whole train by its name.
-    const made = one === 1 ? aOrAn(label.toLowerCase()) : one > 1 ? describeThings([...lack]).toLowerCase() : label.toLowerCase();
-    const said = `Made ${made}: ${[total(cost.goods) > 0 ? `${costTag(cost.goods)} from the workshop` : "", cost.coins > 0 ? costTag({}, cost.coins) : ""].filter(Boolean).join(" and ")}${engineNote ? `. ${engineNote}` : ""}`;
-    // A train's is said once it's on the track (dropped off it, nothing's made after all).
-    if (trainMade) trainSaid = said;
-    else if (pieceMade) pieceSaid = said;
-    else hud.toast(said, false, 2600);
-    afterCraft();
-    return true;
-  }
-
-  /** What was made for the piece in hand (taken from the tray), until it's put down. */
-  let pieceMade: Map<ThingId, number> | null = null;
-  let pieceSaid = "";
-  /** ...and what's said if it's given back ("Switch back in the box, 3\uE000 returned"). */
-  let pieceRefund = "";
-  interaction.onTrayPieceDropped = (placed) => {
-    const made = pieceMade;
-    const said = pieceSaid;
-    const refund = pieceRefund;
-    pieceMade = null;
-    pieceSaid = pieceRefund = "";
-    if (!made || mode !== "game") return;
-    if (placed) {
-      hud.toast(said, false, 2600);
-      return;
-    }
-    uncraft(game.world, progress, made);
-    afterCraft();
-    hud.toast(refund, false, 2600);
-  };
-  /** The cars made for the train in hand (taken from the tray), until it's put down. */
-  let trainMade: Map<ThingId, number> | null = null;
-  let trainSaid = "";
-  interaction.onTrayTrainDropped = (placed) => {
-    if (placed) hud.trayPlaced();
-    const made = trainMade;
-    const said = trainSaid;
-    trainMade = null;
-    trainSaid = "";
-    if (!made || mode !== "game") return;
-    if (placed) {
-      hud.toast(said, false, 2600);
-      return;
-    }
-    // Missed the track (or back over the tray): nothing was used, so nothing's spent.
-    uncraft(game.world, progress, made);
-    afterCraft();
-  };
-
-  /** Something was made from the tray: the toy box's counts and the coins change. */
-  function afterCraft(): void {
-    hud.setCoins(progress.coins);
-    hud.refreshTrayBadges();
-    showWorkshop(true);
-    scheduleSave();
-  }
-
-  /**
-   * What keeps a tray item locked (Game mode): the blueprint to learn, and the name to say it by (the train's look, or
-   * the thing not known yet: "Switch"), or null if it isn't locked.
-   */
-  function lockOf(item: ThingItem | TrayItem | { kind: string }): { tech: string; label: string } | null {
-    // (A signal mark: locked till Signals is learned, as its tray badge says; its note and toast open Research there.)
-    if (mode === "game" && item.kind === "signal") return progress.knows("piece:signal") ? null : { tech: ruleOf("piece:signal")!.tech!, label: ruleOf("piece:signal")!.label };
-    // (Raise and Lower, the Track tab's Landscaping shelf: locked till Landscaping is learned.)
-    if (mode === "game" && item.kind === "tool") return canLandscape() ? null : { tech: LANDSCAPING, label: techOf(LANDSCAPING)!.label };
-    if (mode !== "game" || (item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop")) return null;
-    const look = lockedLook(item);
-    if (look) return { tech: look, label: "label" in item && typeof item.label === "string" ? item.label : techOf(look)!.label };
-    for (const id of thingsFor(item as ThingItem).keys()) {
-      const tech = ruleOf(id)?.tech;
-      if (tech && !progress.knows(id)) return { tech, label: ruleOf(id)!.label };
-    }
-    return null;
-  }
-
-  /** A train item in a look whose blueprint isn't learned yet (a dining car, an express engine): that blueprint. */
-  function lockedLook(item: { kind: string; looks?: readonly CarLook[] }): string | null {
-    if (item.kind !== "train") return null;
-    for (const look of item.looks ?? []) {
-      const tech = LOOK_TECH[look];
-      if (tech && !progress.learned.has(tech)) return tech;
-    }
-    return null;
-  }
-
-  /** Game mode: how many of a track piece the player could put down now (0 if not learned); see `pieceStock`. */
-  const pieceStock = (type: PieceTypeId): number => supplyOf(progress, game.world, type);
-  /** Game mode: a track piece not learned yet, as the tray says it, or null. */
-  const pieceUnlearned = (type: PieceTypeId): string | null => unlearnedOf(progress, type);
-
-  /** Why `added` more road squares can't go down now (coins short for those beyond the box), or null. */
-  function roadRefusal(added: number): string | null {
-    const price = roadsPrice(progress.roads, roadsOnMap(game.landscape.grid), added);
-    return price > progress.coins ? roadShortText(price, progress.coins) : null;
-  }
-
-  /**
-   * Road squares on the map beyond those owned are bought (`ROAD_COINS` each), after a road edit, its undo or redo
-   * (each checked first: `roadRefusal`). Taken up, they go back in the box, free to lay again, as track does.
-   */
-  function settleRoads(): void {
-    const buy = roadsOnMap(game.landscape.grid) - progress.roads;
-    if (buy > 0) {
-      progress.roads += buy;
-      progress.coins = Math.max(0, progress.coins - buy * ROAD_COINS);
-      hud.setCoins(progress.coins);
-      hud.toast(`Laid ${buy === 1 ? "a square of road" : `${buy} squares of road`}: ${buy * ROAD_COINS}🪙`, false, 2200);
-    }
-    hud.refreshTrayBadges();
-  }
-
-  /** The toy box on the tray (Game mode): how many of each are left. */
-  function trayBadge(item: ThingItem | TrayItem | { kind: string }): { text: string; empty: boolean; attention?: boolean; craft?: boolean; locked?: boolean } | null {
-    // A road piece: the squares in the box, or (none left) what the next one costs.
-    if (item.kind === "road") {
-      const spare = roadsSpare(progress.roads, roadsOnMap(game.landscape.grid));
-      return spare > 0 ? { text: String(spare), empty: false } : { text: `${ROAD_COINS}🪙`, empty: false, craft: true };
-    }
-    // (A signal mark: free once Signals is learned, signals spec §4.)
-    if (item.kind === "signal") return progress.knows("piece:signal") ? null : { text: "Locked", empty: true, locked: true };
-    if (item.kind === "tool") return lockOf(item) ? { text: "Locked", empty: true, locked: true } : null;
-    if (item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop") return null;
-    const needs = thingsFor(item as ThingItem);
-    if ([...needs.keys()].some((id) => !progress.knows(id)) || lockedLook(item)) return { text: "Locked", empty: true, locked: true };
-    // (Free things, a crossing style among them once it's learned: no count.)
-    if ([...needs.keys()].every(isFree)) return null;
-    let n = Infinity;
-    for (const [id, k] of needs) n = Math.min(n, Math.floor(progress.available(game.world, id) / k));
-    // What the current goal asks to place, while none is on the map (the school for "Place a school by a town").
-    // And a gift kit given and not on the map yet (Grand Central's, the Royal shed: a user couldn't find Grand Central's,
-    // 2026-11-30): ringed till it's placed.
-    const attention = n > 0 && "type" in item && (item.type === trayRing(goals.current(), game.world) || [...needs.keys()].some((id) => isGift(id) && inUse(game.world, id) === 0));
-    // None left, but a workshop to make more: what one costs (taken from its yard on the spot).
-    if (n === 0 && workshops(game.world).length > 0) {
-      const lack = lacking(game.world, progress, needs);
-      if (lack.size > 0) {
-        const cost = costOf(lack);
-        return { text: trayCostTag(cost.goods, cost.coins), empty: false, craft: true };
-      }
-    }
-    return { text: String(n), empty: n === 0, ...(attention ? { attention } : {}) };
-  }
+  // Game mode's tray gating (what comes out of the tray, what's made for it, its badges and locks, road squares
+  // bought): src/game/tray-gate.ts. It sets the interaction's tray hooks here, as boot() did.
+  const tray = new TrayGate({
+    ...ctx,
+    currentGoal: () => goals.current(),
+    canLandscape: () => canLandscape(),
+    setBoardOpen: (open, on) => setBoardOpen(open, on),
+    showWorkshop: (force) => showWorkshop(force),
+  });
+  const pieceStock = tray.pieceStock;
+  const pieceUnlearned = tray.pieceUnlearned;
 
   /**
    * A school's yard wears what it has grown into with its town (spec §1): a schoolhouse; a college once College is
@@ -2898,7 +2468,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const cap = capAt(d);
     const rows: KeepRow[] = [];
     const planks = d.keeps[CARGO.planks.index];
-    rows.push({ kind: "planks", label: "planks", n: Math.min(cap, planks ?? yardSpare.planks), set: planks !== null, max: cap, auto: "Auto" });
+    rows.push({ kind: "planks", label: "planks", n: Math.min(cap, planks ?? secondTick.yardSpare.planks), set: planks !== null, max: cap, auto: "Auto" });
     if (progress.knows("piece:depot-foundry") || d.piles[CARGO.iron.index] > 0) {
       const iron = d.keeps[CARGO.iron.index];
       rows.push({ kind: "iron", label: "iron", n: iron ?? cap, set: iron !== null, max: cap, auto: "All" });
@@ -3021,7 +2591,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (goalLine) note({ kind: "milestone", text: goalLine }, 0, true);
     if (mode === "game") hud.toast(said.toast, true, goalLine || next || said.tipped ? 5200 : 3800);
     // A place's blueprint: plain buildings already standing in its model become it, free (game/places.ts).
-    if (mode === "game") openPlaces(id);
+    if (mode === "game") townCards.openPlaces(id);
     // An upgrade takes effect at once: industries' rates and the cranes.
     applyCranes(game.economy, progress);
     industriesChanged();
@@ -3033,7 +2603,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // The goals card at once: a goal it opened counts (and "Research Signals to unlock a goal" goes).
     if (opened.length > 0) checkGoals(true);
     // Old industries' ruins it opens: the nearest is named, to restore.
-    ruinOpened(id);
+    ruins.ruinOpened(id);
     save();
     cloud?.edited(mode, "progress");
   }
@@ -3293,7 +2863,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   // blueprints is learned as you carry more.
   const peopleClock = new Map<number, number>();
   const counters = new Counters();
-  const warnedHeavy = new Set<number>();
   // Harbours (Game mode): boats call by themselves and buy what's on the quay.
   const harbourTrade = new HarbourTrade();
   // Airports' planes (late-game spec A1): their clocks are game time, moved on once a second; the view poses the
@@ -3433,406 +3002,56 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       () => dateOf(game.simSeconds).year,
     );
   }
-  /** Planks kept for the workshop: it holds fewer than its waiting tray order needs (`orderPlanks`; worked out once a second). */
-  let planksKept = false;
-  const keepPlanks = (kind: string) => kind === "planks" && planksKept;
-  /** Planks the yard keeps with no order: enough for the next industry (`shopSpare`; worked out once a second). */
-  let yardSpare = shopSpare(progress);
-  /** What the workshop's yard takes while a town on the line wants planks: its order's, or the spare (`yardKeeps`). */
-  /**
-   * The yard's own keep amount (its card's stepper, `DepotState.keeps`) or, not set, the game's: planks, the spare; other
-   * goods, none (it takes them all). A waiting order's planks still come first (`yardKeeps`).
-   */
-  const shopKeeps = (kind: CargoKind, d: DepotState) => {
-    const set = d.keeps[CARGO[kind].index];
-    return kind === "planks" ? yardKeeps(progress, set ?? yardSpare.planks) : set;
-  };
-  /** Stone the workshop takes from trains: only as much as a harbour's price still needs there (`shopOwes`). */
-  const owes = (kind: CargoKind) => shopOwes(game.world, progress, kind);
-  /** Was some owed at the last look (routed lines plan again when that changes: a blueprint learned, a price paid, a harbour built or restored). */
-  let owing = false;
-  function updatePlanksKept(): void {
-    game.economy.reserved = mode === "game" ? keepPlanks : null;
-    game.economy.shopKeeps = mode === "game" ? shopKeeps : null;
-    game.economy.owes = mode === "game" ? owes : null;
-    const owingNow = mode === "game" && shopOwing(game.world, progress);
-    if (owingNow !== owing) {
-      owing = owingNow;
-      game.economy.acceptsChanged();
-    }
-    if (mode !== "game" || workshops(game.world).length === 0) {
-      planksKept = false;
-      return;
-    }
-    planksKept = keepsForOrder(progress, workshopStock(game.world).planks ?? 0);
-    // (Cached by its inputs: blueprints learned, the map's pieces, the goal, the research.)
-    yardSpare = shopSpare(progress, game.world, goals.current()?.id ?? null);
-  }
+  // The once-a-second tick (the workshop's yard keeps, harbours, airships, planes, barges, people, the circus, fairs,
+  // overhauls, the Royal Train, power, buses, the platforms' people): src/game/second-tick.ts.
+  const secondTick = new SecondTick({
+    ...ctx,
+    playing: () => playing,
+    goal: () => goals.current(),
+    deliveryVans,
+    buses,
+    townCars,
+    harbourTrade,
+    airships,
+    airports,
+    counters,
+    peopleClock,
+    metroClock,
+    harbourClock,
+    peopleSeconds,
+    water: () => water,
+    secrets: () => secrets,
+    grand: () => grand,
+    sightsOf,
+    depotPlace,
+    note: (n, ms, hold) => note(n, ms, hold),
+    radioBoost: () => radioBoost(),
+    syncPower: () => syncPower(),
+    tickCircus: () => tickCircus(),
+    tickFairs: (seconds) => townCards.tickFairs(seconds),
+    tickOverhauls: (seconds) => tickOverhauls(seconds),
+    tickRoyal: (seconds) => tickRoyal(seconds),
+  });
+  setInterval(secondTick.second, 1000);
 
-  setInterval(() => {
-    updatePlanksKept();
-    if (playing && !game.paused) storeToasts();
-    // Delivery vans' runs: worked out again only after the land, the track or what's learned changed.
-    deliveryVans.sync();
-    const sailed = simElapsed(harbourClock, game.simSeconds);
-    if (mode !== "game" || !playing || game.paused || sailed <= 0) return;
-    for (const e of harbourTrade.update(game.world, progress, sailed)) {
-      if (e.kind === "arrive") game.boats.arrive(e.depotId, e.way, e.seconds ?? BOAT_SAIL, e.ship, e.after ?? 0);
-      else if (e.kind === "leave") game.boats.leave(e.depotId, e.way, BOAT_SAIL);
-      else if (e.kind === "gone") game.boats.remove(e.depotId);
-      else if (e.kind === "bought") {
-        hud.setCoins(progress.coins);
-        const why = e.short === "room" ? "the quay was full" : "too few coins";
-        const got = `A boat brought ${describeGoods(e.goods)}: −${e.coins} coins`;
-        // An order that all went back is a refusal (a plain toast); a delivery is logged quietly.
-        // (A standing order that went back again for the same reason isn't said again: the card says it.)
-        if (total(e.goods) === 0) {
-          if (!e.quiet) hud.toast(`Your order went back: ${why}`, false, 3200);
-        }
-        // (A full order is routine, not news: only one cut short is, as a problem to see to.)
-        else if (e.short) note({ kind: "event", key: `bought:${e.depotId}`, qty: e.coins, text: "", place: depotPlace(e.depotId), format: () => `${got} (the rest went back: ${why})` });
-        scheduleSave("progress");
-      } else if (e.kind === "caught") {
-        // (A catch is routine, as a delivery is: the fish on the quay show it.)
-        scheduleSave("progress");
-      } else if (e.kind === "sold") {
-        hud.setCoins(progress.coins);
-        // (Goods sold to a boat are routine, as deliveries are: the coins show it, the News doesn't.)
-        scheduleSave("progress");
-      }
-    }
-    // Airships take off with their riders, and land: each rider pays the tour's fare.
-    for (const t of airships.update(game.world, progress, game.simSeconds, sightsOf)) {
-      hud.setCoins(progress.coins);
-      note({ kind: "event", key: `tour:${t.depotId}`, qty: t.paid, text: "", place: depotPlace(t.depotId), format: () => `An airship tour landed: ${t.riders} rider${t.riders === 1 ? "" : "s"}, +${t.paid} coins` });
-      scheduleSave("progress");
-    }
-    // Planes land at airports: the lounge flies off (paying), visitors get off for the trains.
-    for (const v of airports.update(game.world, progress, game.simSeconds)) {
-      if (v.paid > 0) {
-        hud.setCoins(progress.coins);
-        note({ kind: "event", key: `flew:${v.depotId}`, qty: v.paid, text: "", place: depotPlace(v.depotId), format: () => `A plane took ${v.flew} rider${v.flew === 1 ? "" : "s"}: +${v.paid} coins` });
-      }
-      if (v.paid > 0 || v.visitors > 0) scheduleSave("progress");
-    }
-    // The player's boats move on, drop and pick up.
-    water?.tick(sailed);
-    // What's been done (logs cut, loads moved, goods delivered) toward the blueprints that ask for it.
-    // (The picker shows the counts only as requirements met, or riders: the workshop's clock sees those in its key.)
-    counters.collect(game.economy, progress);
-    // A train set going that's too heavy for its engines says so, once.
-    for (const t of game.sim.trains()) {
-      const id = t.id;
-      const why = t.cars.some((c) => c.kind === "engine" && c.lever !== 0) ? tooHeavy(game.world, t) : null;
-      if (why && !warnedHeavy.has(id)) hud.toast(why, false, 4200);
-      if (why) warnedHeavy.add(id);
-      else warnedHeavy.delete(id);
-    }
-    // (On game time: at 2× people come twice as fast, as everything else does.)
-    const gameSeconds = simElapsed(peopleSeconds, game.simSeconds);
-    // (A town with a powered radio mast sends more: src/game/radio.ts. The towns counted again only when the power or
-    // the props change.)
-    peopleArrive(game.world, progress, gameSeconds, peopleClock, radioBoost());
-    // Secrets: midsummer at the stones, an open card's trips.
-    secrets?.tick();
-    // The circus (late-game spec K1): a show opens where its train stands at a town, and closes after three months.
-    if (mode === "game" && progress.learned.has("circus")) tickCircus();
-    // Town fairs: a month of stalls, a year of its smile, counted on game time (src/game/fairs.ts).
-    if (mode === "game" && fairsCounting(game.world)) tickFairs(sailed);
-    // Engines in the works for an overhaul, counted on game time (src/game/overhauls.ts).
-    if (mode === "game" && anyInWorks(game.world)) tickOverhauls(sailed);
-    // The Royal Train: its shed, and its visits to Cities, on game time (src/game/royal.ts).
-    // (Only once a grand project's on the map: the Royal Train is one's reward. A few pieces and trains looked at.)
-    if (mode === "game" && (game.economy.royalShed || game.economy.grandPlans.size > 0 || game.economy.royalVisits.size > 0)) tickRoyal(sailed);
-    // The World's Fair wheel's tickets, each month, and its fair week (src/game/grand.ts).
-    if (mode === "game" && game.economy.grandPlans.size > 0) grand.tick();
-    // Sparks: a power station's coal may have run out (or come), a train put on or away (src/game/power.ts).
-    syncPower();
-    // Metro trains draw power: a coal from a power station now and then, as they run (not while paused: they stand,
-    // though they keep their speed for after). On game time too.
-    if (!game.paused) metroDraw(game.world, gameSeconds, metroClock);
-    // (A town grown out over a line two levels down: those squares weren't dug for it, so nothing's paid.)
-    if (mode === "game") settleDigging(progress, squaresDugUnder(game.world), false);
-    // A bus at a station's stop goes for the people waiting in its town off the line.
-    if (mode === "game" && !game.paused) buses.update();
-    // (Placed again only when what the towns have had or the land changed: a key compared, else nothing.)
-    townCars.sync();
-    // (Nothing else may be drawing: new arrivals redraw their platform themselves.)
-    showWaiting();
-  }, 1000);
-
-  /** Warehouses a hand-run train has been told about (this session): each says why it trades nothing, once. */
-  const storesTold = new Set<number>();
-  /** Workshops a routed train passing with planks (no stop there) has been told about (this session), once each. */
-  const shopsTold = new Set<number>();
-  /**
-   * A hand-run train with wagons beside a warehouse: it trades nothing there (only routed trains do), so a toast says
-   * why and what to do, once per warehouse; and a routed train passing a workshop that isn't one of its stops, with
-   * planks the workshop would take, once per workshop. Once a second: a lookup per bogie of each train.
-   */
-  function storeToasts(): void {
-    for (const t of game.sim.trains()) {
-      const d = game.economy.storeItSkips(t.id);
-      if (!d || storesTold.has(d.id) || game.economy.routeOfTrain(t)) continue;
-      storesTold.add(d.id);
-      hud.toast(STORE_NO_ROUTE, false, 4200);
-    }
-    // A routed train passing the workshop with planks, no stop there: it keeps them (once per workshop).
-    for (const { id } of game.sim.trains()) {
-      const kept = game.economy.keptAt(id);
-      if (!kept || kept.why !== "not-stop" || kept.depot.role !== "workshop" || shopsTold.has(kept.depot.id)) continue;
-      shopsTold.add(kept.depot.id);
-      hud.toast(keptText(kept.why, kept.kind, "workshop", "the workshop"), false, 4200);
-    }
-  }
-
-  /** The peg dolls on each platform are the people waiting (Game mode, once coaches are known; else the usual few). */
-  function showWaiting(): void {
-    const live = mode === "game" && progress.learned.has("passengers");
-    // (At its station: a halt's people aren't drawn.)
-    for (const d of game.economy.allDepots()) if (d.role === "town" && game.world.stations.get(d.townId) === d.pieceId) game.setWaiting(d.townId, live ? d.waiting : null);
-  }
-
-  // A town's card (Game mode): its ledger (src/game/town-ledger.ts), drawn again only when its key changes. Its station
-  // row says who is waiting for a coach.
-  const ledgerContext: LedgerContext = { learned: progress.learned, room: null, carried: 0, van: { line: (d) => deliveryVans.cardLine(d), key: (d) => deliveryVans.cardKey(d) }, bus: { line: (d) => buses.cardLine(d), key: (d) => buses.cardKey(d) } };
-  const ledgerOf = (): LedgerContext => {
-    ledgerContext.learned = progress.learned;
-    ledgerContext.carried = progress.riders;
-    ledgerContext.room = progress.learned.has("passengers") ? waitingCap(progress) : null;
-    return ledgerContext;
-  };
-  const townCard = {
-    // (Its station's upgrade row follows the track, the land and what's learned: drawn again when they change.)
-    key: (d: DepotState) => {
-      const town = townOfDepot(d);
-      const places = town ? Math.imul(placeRowKey(game.world, progress, town), 31) + grandRowKey(game.world, progress, town.id) : 0;
-      return (Math.imul(Math.imul(ledgerKey(game.world, d, ledgerOf()), 31) + (canUpgrade(d) ? game.layout.revision * 7919 + game.landscape.grid.revision : 0), 31) + places) | 0;
-    },
-    show: (d: DepotState) => showTownCard(d),
-  };
-
-  /**
-   * The open town card's tab, the project picked on its Projects pane, and whether its Start is ringed (the Journal
-   * brought the player here for it): kept while the card's drawn again, set afresh when a card opens (`want`: what the
-   * Journal asked for, else the tab of its Next up). See docs/agents/city-card-proposals.md, direction B.
-   */
-  const townView = { depot: -1, tab: "grow" as TownTab, pick: null as string | null, ring: false, want: null as { depot: number; tab: TownTab; pick?: string; ring?: boolean } | null };
-
-  /** Draw a town's card: its header and tabs (Grow, Build, Projects, Station), Next up, and each tab's pane. */
-  function showTownCard(d: DepotState): void {
-    const v = townLedger(game.world, d, ledgerOf());
-    if (!v) return;
-    const town = townOfDepot(d);
-    // (A card just opened is empty: `showDepotCard` cleared it. One drawn again keeps its tab.)
-    const fresh = hud.depotExtra.childElementCount === 0 || townView.depot !== d.id;
-    const level = town ? statusOf(game.world, town.id).level : 0;
-    const game_ = mode === "game" && !!town;
-    const places = game_ ? placeRow(game.world, progress, town!, level) : null;
-    const grandOn = game_ && (level >= GRAND_LEVEL - 1 || [...game.economy.grandPlans.values()].some((p) => p.townId === town!.id));
-    const tiles = grandOn ? grandRow(game.world, progress, town!, level) : null;
-    const hall = places?.tiles.find((t) => t.id === "town-hall");
-    const n = nextUp({
-      underway: !!tiles?.some((t) => t.state === "building"),
-      canStartGrand: !!tiles?.some((t) => t.state === "build"),
-      routes: progress.learned.has("routes"),
-      lines: v.lines.length,
-      missing: v.missing ? { tech: v.missing.tech } : null,
-      hallReady: hall?.state === "build",
-    });
-    const hasBuild = !!places && (places.tiles.length > 0 || !!places.plan || !!places.treats || !!places.fair);
-    const tabs: TownTabView[] = [
-      { id: "grow", label: "Grow", ready: false },
-      ...(hasBuild ? [{ id: "build" as const, label: "Build", ready: !!places!.tiles.some((t) => t.state === "build") }] : []),
-      ...(tiles ? [{ id: "projects" as const, label: "Projects", ready: tiles.some((t) => t.state === "build") }] : []),
-      { id: "station", label: "Station", ready: false },
-    ];
-    if (fresh) {
-      const want = townView.want?.depot === d.id ? townView.want : null;
-      townView.want = null;
-      townView.depot = d.id;
-      townView.tab = want?.tab ?? n.tab;
-      townView.pick = want?.pick ?? null;
-      townView.ring = !!want?.ring;
-    }
-    if (!tabs.some((t) => t.id === townView.tab)) townView.tab = "grow";
-    hud.depotExtra.hidden = false;
-    const panes = drawLedger(hud.depotExtra, v, tabs, townView.tab, nextView(n, v, d, tiles), {
-      school: (id) => interaction.openDepotCard(id),
-      lines: () => linesCtrl.openLines(),
-      tab: (t) => (townView.tab = t),
-      findMaker: (key) => findOnTray(key),
-      research: (tech) => setBoardOpen(true, tech),
-    });
-    if (places && panes.build) drawPlaces(panes.build, d);
-    if (tiles && panes.projects) {
-      drawGrandRow(panes.projects, tiles, townView.pick ?? defaultPick(tiles), townView.ring, {
-        build: (id) => void grand.build(town!, id as GrandId),
-        show: (id) => grand.showSite(id),
-        pick: (id) => {
-          townView.pick = id;
-          townView.ring = false;
-          interaction.redrawDepotCard();
-        },
-      });
-      if (townView.ring) requestAnimationFrame(() => panes.projects.querySelector(".ringed")?.scrollIntoView({ block: "nearest" }));
-    }
-    // Station: New route from here (the card's own; its routes row is hidden on a town's card), then the upgrades.
-    // (Not twice: when no line calls, it's Next up's painted button already.)
-    if (progress.learned.has("routes") && n.kind !== "route") {
-      const add = document.createElement("button");
-      add.className = "chip text route-new-here";
-      add.textContent = "New route from here";
-      add.title = "The nearest train with no line plans a route, starting here";
-      add.addEventListener("click", (e) => {
-        e.stopPropagation();
-        linesCtrl.newRouteFrom(d.id);
-      });
-      panes.station.append(add);
-    }
-    if (canUpgrade(d)) drawUpgrades(panes.station, d);
-  }
-
-  /** The words and button of a town card's Next up (`nextUp`), or null when its tab says it already. */
-  function nextView(n: NextUp, v: TownLedger, d: DepotState, tiles: readonly GrandTile[] | null): NextUpView | null {
-    const m = v.missing;
-    const good = m ? v.goods.find((g) => g.kind === m.kind) : undefined;
-    switch (n.kind) {
-      case "underway": {
-        const t = tiles?.find((x) => x.state === "building");
-        if (!t?.stage) return null;
-        return { tab: "projects", title: `${t.icon} ${t.name}: stage ${t.stage.n} of ${t.stage.of}`, sub: `${t.stage.name}. Trains bring its goods to the station` };
-      }
-      case "route":
-        return { tab: "station", title: `No trains call at ${v.name} yet`, sub: "A line brings it the goods it needs to grow", button: { label: "New route from here", paint: "go", cls: "town-next-route route-new-here", act: () => linesCtrl.newRouteFrom(d.id) } };
-      case "maker":
-        return m ? { tab: "grow", title: `Bring ${m.icon} ${m.label.toLowerCase()}: nothing makes it yet`, sub: `A ${m.makerName.toLowerCase()} does${good ? ` (${good.have} of ${good.need} here)` : ""}. Build one and join it to the line`, button: { label: `Find a ${m.makerName.toLowerCase()} on the tray\u00a0›`, paint: "blue", cls: "town-next-find", act: () => findOnTray(m.maker) } } : null;
-      case "research":
-        return m && m.tech ? { tab: "grow", title: `Bring ${m.icon} ${m.label.toLowerCase()}: learn ${m.techName} first`, sub: `A ${m.makerName.toLowerCase()} makes it. Learn it at a school`, button: { label: `${m.techName} in Research\u00a0›`, paint: "blue", cls: "town-next-learn", act: () => setBoardOpen(true, m.tech!) } } : null;
-      case "hall":
-        return { tab: "build", title: "A town hall plans this town's places", sub: "Parks and more: each one helps it grow on fewer goods" };
-      default:
-        return null;
-    }
-  }
-
-  /** A good nothing makes: the tray's Industries at its maker, the tile pointed at (the card put away, to drag it out). */
-  function findOnTray(key: string): void {
-    hud.hideCards();
-    interaction.clearSelection();
-    hud.openTray("industries", shelfOf(key));
-    hud.pointAtTile(key);
-  }
-
-  // ---- a town's places and treats (spec 2026-11-04-civic-leisure-design.md): src/game/places.ts -----------------
-
-  /** The town of a town card's depot. */
-  const townOfDepot = (d: DepotState) => game.landscape.towns.find((t) => t.id === d.townId);
-
-  /** The Places and Treats rows on a town's card (Game mode): its Build tab's pane. */
-  function drawPlaces(box: HTMLElement, d: DepotState): void {
-    const town = townOfDepot(d);
-    if (!town || mode !== "game") return;
-    const level = statusOf(game.world, town.id).level;
-    drawPlaceRows(box, placeRow(game.world, progress, town, level), {
-      build: (id) => {
-        const r = startPlace(game.world, townLife, progress, town, level, id);
-        const place = PLACES.find((p) => p.id === id)!;
-        if (r === "no-room") {
-          hud.toast(`No room in ${town.name} for a ${place.name.toLowerCase()} just now`, false, 3600);
-          audio.refuse();
-          return;
-        }
-        if (r === "not-now") return audio.refuse();
-        hud.setCoins(progress.coins);
-        if (r === "started") hud.toast(`${place.icon} ${place.name} for ${town.name}: trains bring its goods to the station`, false, 4200);
-        audio.tap();
-        scheduleSave();
-        scheduleSave("progress");
-      },
-      stop: () => {
-        const place = stopPlace(game.world, progress, town);
-        if (!place) return;
-        hud.setCoins(progress.coins);
-        hud.toast(`Stopped the ${place.name.toLowerCase()}: ${place.coins} 🪙 back`, false, 3200);
-        scheduleSave();
-        scheduleSave("progress");
-      },
-      fair: () => void holdTownFair(town),
-      treat: (id) => {
-        const r = buyTreat(game.world, townLife, progress, town, level, id);
-        const treat = PLACES.find((p) => p.id === id)!;
-        if (r === "no-room") {
-          hud.toast(`No room in ${town.name} for a ${treat.name.toLowerCase()} just now`, false, 3600);
-          audio.refuse();
-          return;
-        }
-        if (r === "not-now") return audio.refuse();
-        hud.setCoins(progress.coins);
-        scheduleSave("progress");
-      },
-    });
-  }
-
-  // ---- town fairs (spec 2026-11-28-late-game-coin-sinks.md, C): src/game/fairs.ts -----------------------------------
-
-  /**
-   * Hold a fair in `town` from its card: its props' models loaded (their footprints find them room), its coins paid,
-   * bunting, a stall and a kiosk put up by its station where they fit, and the toast and News.
-   */
-  async function holdTownFair(town: Town): Promise<void> {
-    try {
-      await Promise.all(FAIR_PROPS.map((a) => game.propLibrary.load(a)));
-    } catch {
-      // (Without their models the fair goes on, its props where a guess at their size fits.)
-    }
-    const level = statusOf(game.world, town.id).level;
-    const station = game.layout.getPiece(game.stations.get(town.id) ?? -1)?.pose ?? town.centre;
-    const ctx = { land: game.landscape, track: new TrackIndex(game.layout), props: game.props, footprint: game.propLibrary.footprint };
-    const held = holdFair(game.world, progress, town, level, () => {
-      const ids: number[] = [];
-      // (Each put up as it's found, so the next is checked against it.)
-      fairSpots(station, (asset, pose) => {
-        const fp = game.propLibrary.footprint(asset) ?? { cx: 0, cz: 0, hw: 24, hd: 24 };
-        const c = checkProp(ctx, fp, pose, "land");
-        if (c.kind !== "clear") return null;
-        ids.push(game.props.add(asset, { ...pose, y: c.y }).id);
-        return c.y;
-      });
-      if (ids.length > 0) game.propsChanged();
-      return ids;
-    });
-    if (!held) return audio.refuse();
-    hud.setCoins(progress.coins);
-    // (Its smile for the year: towns' wants looked at again.)
-    townLife.rewardsChanged();
-    note({ kind: "milestone", text: `🎠 A fair in ${town.name}! Riders there pay ${FAIR_FARE}× for a month, and it keeps a 😊 for the year`, place: { x: town.centre.x, z: town.centre.z } }, 4200, true);
-    audio.chime();
-    checkGoals(false);
-    interaction.redrawDepotCard();
-    scheduleSave();
-    scheduleSave("progress");
-    game.invalidate();
-  }
-
-  /** The fairs' second of game time: one over takes its stalls down, a year up takes its smile (src/game/fairs.ts). */
-  function tickFairs(seconds: number): void {
-    const { closed, yearUp } = fairTick(game.world, seconds, (prop) => {
-      if (!game.props.get(prop)) return;
-      game.props.remove(prop);
-      game.propsChanged();
-    });
-    for (const id of closed) {
-      const t = game.landscape.towns.find((x) => x.id === id);
-      if (t) hud.toast(`The fair in ${t.name} is over. Its 😊 stays for the year`, false, 3600);
-    }
-    if (yearUp.length > 0) townLife.rewardsChanged();
-    if (closed.length > 0 || yearUp.length > 0) {
-      interaction.redrawDepotCard();
-      scheduleSave();
-      game.invalidate();
-    }
-  }
+  // A town's card (Game mode): its ledger and tabs, Next up, its places and treats, its fairs, its station's upgrades:
+  // src/game/town-card-controller.ts. Made here, before the grand projects, which share its tab and pick.
+  const townCards = new TownCardController({
+    ...ctx,
+    deliveryVans,
+    buses,
+    townLife,
+    cloud,
+    editor: () => editor,
+    grand: () => grand,
+    openLines: () => linesCtrl.openLines(),
+    newRouteFrom: (depotId) => linesCtrl.newRouteFrom(depotId),
+    setBoardOpen: (open, on) => setBoardOpen(open, on),
+    note: (n, ms, hold) => note(n, ms, hold),
+    checkGoals: (announce) => checkGoals(announce),
+    industriesChanged: () => industriesChanged(),
+    afterCraft: () => tray.afterCraft(),
+  });
 
   // ---- grand projects (spec 2026-11-05-character-and-goals.md): src/game/grand-controller.ts ------------------
 
@@ -3843,7 +3062,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     interaction,
     goalsPanel,
     cloud,
-    townView,
+    townView: townCards.view,
     mode: () => mode,
     progress: () => progress,
     townLife: () => townLife,
@@ -3853,120 +3072,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     scheduleSave,
     industriesChanged,
   });
-
-  /** A place stands in a town now: the News, a chime, the goals, and saved. */
-  function placeUp(town: Town, place: Place, at: { x: number; z: number }): void {
-    const what = place.kind === "treat" ? "" : place.smile ? " +1 😊: it needs fewer goods to grow" : place.visitors ? ": visitors come by coach" : `: ${place.blurb}`;
-    note({ kind: "milestone", text: `${place.icon} ${town.name} has a new ${place.name.toLowerCase()}!${what}`, place: at }, 4200);
-    game.flourishes.add(game.landscapeView.flash([town.id]));
-    game.touchLevelsVersion++;
-    audio.chime();
-    checkGoals(true);
-    scheduleSave();
-    scheduleSave("progress");
-    cloud?.edited(mode, "progress");
-    game.invalidate();
-  }
-
-  /** Blueprint `id` learned: plain look-alikes of its places open, free; and growth stops building plain ones. */
-  function openPlaces(id: string): void {
-    for (const place of PLACES) {
-      if (place.tech !== id) continue;
-      const towns = townLife.openFree(place);
-      if (towns.length > 0) note({ kind: "milestone", text: `${place.icon} ${towns.map((t) => t.name).join(" and ")}: the ${place.name.toLowerCase()} opens!${place.smile ? " +1 😊" : ""}` }, 4200);
-    }
-    syncPlaceStyles();
-    if (game.landscape.towns.length > 0) scheduleSave();
-  }
-
-  /** Models that are places once their blueprint is learned aren't built as plain houses any more. */
-  function syncPlaceStyles(): void {
-    retireStyles(mode === "game" ? PLACES.flatMap((p) => (p.opensFree && p.tech && progress.learned.has(p.tech) ? [p.opensFree] : [])) : []);
-  }
-
-  // ---- a town's station upgraded in place (Big stations learned): src/game/station-upgrade.ts ------------------
-
-  /** Does this town card's station offer upgrades: Game mode, Big stations learned, its station still the plain one? */
-  function canUpgrade(d: DepotState): boolean {
-    return mode === "game" && progress.learned.has("big-stations") && game.economy.stationPieces.has(d.pieceId) && game.layout.getPiece(d.pieceId)?.type === "station";
-  }
-
-  /** A town station's upgrade row on its card: a button per big station that fits (its price, the houses it moves), or why not. */
-  function drawUpgrades(into: HTMLElement, d: DepotState): void {
-    const box = document.createElement("div");
-    box.className = "station-upgrade";
-    const title = document.createElement("div");
-    title.className = "station-waiting";
-    title.textContent = "Upgrade the station";
-    box.append(title);
-    for (const type of STATION_UPGRADES) {
-      const plan = planUpgrade(game.world, d.townId, type, interaction.landEditor(), (t, pose, y, ignore) => interaction.placeWhy(t, pose, y, ignore));
-      const name = UPGRADE_NAMES[type];
-      if (typeof plan === "string") {
-        const why = document.createElement("div");
-        why.className = "station-waiting";
-        why.textContent = `${name}: ${plan}`;
-        box.append(why);
-        continue;
-      }
-      const rule = ruleOf(pieceThing(type))!;
-      const moves = plan.moves.length;
-      const b = document.createElement("button");
-      b.className = "chip text station-upgrade-btn";
-      b.dataset.upgrade = type;
-      b.textContent = `⬆ ${name} · ${costText(rule)}${moves ? ` (moves ${moves} house${moves === 1 ? "" : "s"})` : ""}`;
-      b.title = `Upgrade to a ${name.toLowerCase()} on the same spot: its trains, routes and lines stay`;
-      b.addEventListener("click", (e) => {
-        e.stopPropagation();
-        upgradeStation(d, type);
-      });
-      box.append(b);
-    }
-    into.append(box);
-  }
-
-  /** Upgrade town depot `d`'s station to `type`: the kit from the toy box (or made at the workshop), houses moved, one undo step. */
-  function upgradeStation(d: DepotState, type: StationUpgrade): void {
-    const plan = planUpgrade(game.world, d.townId, type, interaction.landEditor(), (t, pose, y, ignore) => interaction.placeWhy(t, pose, y, ignore));
-    const name = UPGRADE_NAMES[type];
-    if (typeof plan === "string") {
-      hud.toast(plan, false, 3600);
-      audio.refuse();
-      return;
-    }
-    // The kit, as any piece put down: one from the toy box, or made now from the workshop's planks.
-    const lack = lacking(game.world, progress, new Map([[pieceThing(type), 1]]));
-    if (lack.size > 0) {
-      const why = craftNow(game.world, progress, lack);
-      if (why === "no-workshop") {
-        hud.toast(`${name}: place your workshop (Industries tab) to make one`, false, 3600);
-        audio.refuse();
-        return;
-      }
-      if (why) {
-        hud.toast(`${name}: needs ${costTag(why.goods, why.coins)} more at the workshop`, false, 3600);
-        audio.refuse();
-        return;
-      }
-      afterCraft();
-    }
-    const land = upgradeLand(game.world, plan);
-    land.do();
-    if (!editor.retype(plan.stationId, type, land, UPGRADE_UNDO_REFUSED)) {
-      land.undo();
-      hud.toast("The station can't be upgraded just now", false, 3600);
-      audio.refuse();
-      return;
-    }
-    game.editLand(land.slots());
-    void game.kitView.load(type).then(() => game.syncKits(true));
-    industriesChanged();
-    const town = game.landscape.towns.find((t) => t.id === d.townId)?.name ?? "The town";
-    hud.toast(`${town} has a ${name.toLowerCase()} now${plan.moves.length ? `: ${plan.moves.length} house${plan.moves.length === 1 ? "" : "s"} moved along` : ""}`, false, 3600);
-    audio.chime();
-    interaction.openDepotCard(d.id);
-    scheduleSave();
-  }
 
   /** The circus's second of play: its big top put up or taken down, and what's said (src/game/circus.ts). */
   function tickCircus(): void {
@@ -4027,7 +3132,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     mode: () => mode,
     progress: () => progress,
     crafting: () => crafting,
-    yardSpare: () => yardSpare,
+    yardSpare: () => secondTick.yardSpare,
     sightsOf,
     keepRowsOf,
     thingLabel,
@@ -4274,90 +3379,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     showRoyalShed();
   };
 
-  function measureRoom(): (ViewRoom & { width: number; height: number }) | null {
-    const r = game.canvas.getBoundingClientRect();
-    const rel = (e: Element) => {
-      const b = e.getBoundingClientRect();
-      return { left: b.left - r.left, top: b.top - r.top, right: b.right - r.left, bottom: b.bottom - r.top };
-    };
-    const room = viewRoom(r.width, r.height, [...document.querySelectorAll(".hud .brand, .hud .actions, .hud .goals")].map(rel), [...document.querySelectorAll(".hud .tray, .hud .tray-draw, .hud .tray-orient, .hud .card, .hud .coach")].map(rel));
-    return room && { ...room, width: r.width, height: r.height };
-  }
-  function mapRoom(): ViewRoom & { width: number; height: number } {
-    const room = measureRoom();
-    if (room) return room;
-    const r = game.canvas.getBoundingClientRect();
-    return { left: 0, top: 0, right: r.width, bottom: r.height, width: r.width, height: r.height };
-  }
-
-  /** A piece's middle, on the ground. */
-  const pieceSpot = (pieceId: number): Vector3 | null => {
-    const p = game.layout.getPiece(pieceId);
-    return p ? new Vector3(p.pose.x, p.y, p.pose.z) : null;
-  };
-
-  /**
-   * Glide the view to show `points` in the map's room (above the card), at the camera's angle, `minDistance` to
-   * `maxDistance` mm away (the furthest of `points`, last, are left out where they'd need it further, down to `fewest`).
-   */
-  function frameInRoom(points: Vector3[], minDistance: number, maxDistance = game.controls.maxDistance, mustShow = 0, theta?: number, fewest = 2): void {
-    const room = mapRoom();
-    const now = new Spherical().setFromVector3(game.camera.position.clone().sub(game.controls.target));
-    // (Facing as asked: along a goal's places, as Show me does.)
-    if (theta !== undefined) now.theta = theta;
-    const fitOf = (ps: Vector3[], min = minDistance, max = game.controls.maxDistance) => fitToRect(ps, game.camera, now.phi, now.theta, room, room.width, room.height, 32, min, max);
-    // Too far out to show them all: the last (furthest) points go, down to the first two, so what's shown is near. The
-    // first `mustShow` never go: they're shown however far out that takes (a line's stops: QA, planning zoomed in on
-    // the train and left them off screen).
-    let shown = points;
-    let fit = fitOf(shown);
-    while (fit.distance > maxDistance && shown.length > Math.max(fewest, mustShow)) fit = fitOf((shown = shown.slice(0, -1)));
-    const cap = mustShow > 0 && shown.length <= mustShow ? Math.max(maxDistance, fit.distance) : maxDistance;
-    const distance = Math.min(Math.max(fit.distance, minDistance), cap, game.controls.maxDistance);
-    // (Held back from the fit's distance: where to look worked out again at the distance it's glided to.)
-    if (Math.abs(distance - fit.distance) > 1) fit = fitOf(shown, distance, distance);
-    game.follow(-1);
-    game.director.glideTo(fit.target, distance, { theta: now.theta, duration: 0.7 });
-  }
-
-  /** A plot's corners on the ground and its badge (`showForSale`'s, 320 mm up): what framing a plot shows. */
-  function plotFrame(p: { px: number; pz: number }): Vector3[] {
-    const x0 = p.px * PLOT_WIDTH;
-    const z0 = p.pz * PLOT_DEPTH;
-    return [
-      new Vector3(x0, 0, z0),
-      new Vector3(x0 + PLOT_WIDTH, 0, z0),
-      new Vector3(x0, 0, z0 + PLOT_DEPTH),
-      new Vector3(x0 + PLOT_WIDTH, 0, z0 + PLOT_DEPTH),
-      new Vector3(x0 + PLOT_WIDTH / 2, 320, z0 + PLOT_DEPTH / 2),
-    ];
-  }
-
-  /** Are these points on screen in the map's room (with a margin), as the camera is now? */
-  function inRoom(points: readonly Vector3[], margin = 24): boolean {
-    const room = mapRoom();
-    const v = new Vector3();
-    return points.every((p) => {
-      v.copy(p).project(game.camera);
-      const x = ((v.x + 1) / 2) * room.width;
-      const y = ((1 - v.y) / 2) * room.height;
-      return v.z < 1 && x >= room.left + margin && x <= room.right - margin && y >= room.top + margin && y <= room.bottom - margin;
-    });
-  }
-
-  /** The open engine's card shows something on the map: the engine (both ends, and its top) and those points framed in the
-   * map's room (between the bar at the top and the card), if they aren't all there now. Not zoomed in. */
-  function showWithEngine(carId: number, points: Vector3[]): void {
-    const found = carId !== -1 ? game.sim.findCar(carId) : undefined;
-    const ends = found ? [found.train.world[2 * found.index], found.train.world[2 * found.index + 1]].filter((w) => w) : [];
-    const engine = ends.flatMap((w) => [new Vector3(w.x, 0, w.z), new Vector3(w.x, ENGINE_TOP, w.z)]);
-    const all = [...engine, ...points];
-    // (Followed, the camera keeps it in the room and goes on following: the way ahead isn't worth stopping that for.
-    // QA: opening its card in landscape stopped following it, the Follow button still lit.)
-    if (game.following === carId) return;
-    if (all.length === 0 || inRoom(all)) return;
-    frameInRoom(all, Math.min(game.camera.position.distanceTo(game.controls.target), 900));
-  }
   /**
    * The open card's subject kept clear of the card (docs/agents/card-system.md): a place's, a signal's or a boat's card
    * (and each stop a boat's route gains while it's planned), an engine's card (its train), or a line's sheet (its stops,
@@ -4411,27 +3432,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       frameInRoom(points, game.camera.position.distanceTo(game.controls.target), game.controls.maxDistance, points.length);
     });
   }
-  /** About how tall an engine stands (mm), to keep its top in view as well as its wheels. */
-  const ENGINE_TOP = 70;
-
-  /** The front of an engine's train, the way it's going (or, standing, the way its front faces), as a cursor. */
-  function trainFront(carId: number): Cursor | null {
-    const found = carId !== -1 ? game.sim.findCar(carId) : undefined;
-    if (!found) return null;
-    const t = found.train;
-    const engine = t.cars[found.index];
-    const way = (engine.lever || 1) * engine.facing;
-    const front: Cursor = { ...(way > 0 ? t.bogies[0] : t.bogies[t.bogies.length - 1]) };
-    if (way < 0) flipCursor(game.layout, front);
-    return front;
-  }
-
-  /** The open engine's train's middle, on the ground. */
-  function trainSpot(carId: number): Vector3 | null {
-    const found = carId !== -1 ? game.sim.findCar(carId) : undefined;
-    const w = found?.train.world[2 * found.index];
-    return w ? new Vector3(w.x, 0, w.z) : null;
-  }
 
   /**
    * Planning starts framing the train with its nearest places: those within `NEAR_PLACES` mm (up to `NEAR_COUNT`), and
@@ -4439,13 +3439,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
    */
 
   // What the map shows (between the top bar and the tray, beside or above an open card or sheet): the game's glides
-  // and a followed train centre their target there, not behind a card (QA: an engine glided to sat under the card
-  // that was open). Measured when any of these changes size, never per frame.
-  game.director.roomOf = () => measureRoom();
-  {
-    const changed = new ResizeObserver(() => game.director.roomChanged());
-    for (const e of document.querySelectorAll(".hud .tray, .hud .card, .hud .goals, .topbar")) changed.observe(e);
-  }
+  // and a followed train centre their target there, not behind a card. Measured when any of these changes size, never
+  // per frame: src/game/room-framing.ts.
+  framing.attach();
   // The Lines view (☰ Lines), all-lines ribbons, and place route chips: src/game/lines-view-controller.ts
   const linesCtrl = new LinesViewController({
     game,
@@ -4596,7 +3592,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     saveLastBuilt("game", null);
     setWorld(freshGameWorld(Math.random, choices, seed));
     nameNewGame();
-    syncPlaceStyles();
+    townCards.syncPlaceStyles();
     townLife.reset();
     passengersOn();
     save();
@@ -4717,7 +3713,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     hideChainHints();
     if (mode === "sandbox" && game.economy.allDepots().some((d) => INDUSTRY_ROLE[game.layout.getPiece(d.pieceId)?.type ?? "straight-216"] && d.role !== "forest" && d.role !== "sawmill")) ensureGameModels();
     // (A town's card: its ledger in Game mode, its goods in Sandbox.)
-    interaction.townCard = mode === "game" ? townCard : null;
+    interaction.townCard = mode === "game" ? townCards.townCard : null;
     interaction.extraStops = mode === "game";
     hud.setVisible(true);
     playing = true;
@@ -4753,10 +3749,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // A tap on a road turns a turntable to it (Game mode: once Turntable and roundhouse is learned; Sandbox, always).
     interaction.deckRoads = () => mode !== "game" || progress.learned.has(TURNTABLE_CONTROLS);
     // Road squares cost coins (Game mode's Roads blueprint): a square beyond those in the box is bought as it goes down.
-    interaction.roadTill = mode === "game" ? { refuse: (added) => roadRefusal(added) } : null;
+    interaction.roadTill = mode === "game" ? { refuse: (added) => tray.roadRefusal(added) } : null;
     if (mode === "game") {
       ensureGameModels();
-      syncPlaceStyles();
+      townCards.syncPlaceStyles();
       townLife.reset();
       passengersOn();
       progress.coverMap(game.world);
@@ -4770,9 +3766,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       // (A save from before the first-flour bonus whose towns have had flour: it's had its first.)
       flourBefore(progress, game.world);
       syncLandmarks();
-      hud.trayBadge = trayBadge;
+      hud.trayBadge = tray.badge;
       hud.trayLock = (item) => {
-        const lock = lockOf(item);
+        const lock = tray.lockOf(item);
         return lock && unlockHow(progress, lock.tech);
       };
       hud.trayKnown = (item) => (item.kind === "road" ? progress.learned.has(ROAD_TECH[item.piece]) : item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop" ? true : [...thingsFor(item).keys()].every((id) => progress.knows(id) && (!isGift(id) || (progress.owned.get(id) ?? 0) > 0)));
@@ -4791,7 +3787,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       game.economy.craneLoads = 1;
       game.economy.wagonCapacity = WAGON_CAPACITY;
       game.economy.yardMachines = false;
-      showWaiting();
+      secondTick.showWaiting();
       shownDelivered = new Map();
       hud.trayBadge = null;
       hud.trayLock = null;
@@ -5188,7 +4184,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       showPower();
       showYardMachines();
       showTracks();
-      showWaiting();
+      secondTick.showWaiting();
     } else game.economy.delivered.forEach(showDelivered);
     showOnPoints();
     // Goals after the towns: a delivery that grows a town is announced (with its tick folded in) before the poll could
@@ -5230,7 +4226,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   hud.setHistory(false, false);
   updateConnections(false);
 
-  (window as unknown as { woodrail: unknown }).woodrail = Object.assign(game, { airports, airships, harbours: harbourTrade, editor: () => editor, hud, interaction, title, mode: () => mode, progress: () => progress, journal, note, audio, learn: (id: string) => ((id = RENAMED[id] ?? id), progress.learned.add(id), learned(id)), showMe: () => showGoal(), goals: () => goals, stickers: () => stickers, tips: () => tips, situations: () => situations, trayThumbnailsSaved: () => trayThumbnailsSaved, routeShown: () => routesCtrl.routeViewShown, routeLanes: () => routesCtrl.routeViewLaneLength, linesShared: () => linesCtrl.sharedLength, lines: { sheetLine: () => routesCtrl.sheetLine, sheetEngine: () => routesCtrl.sheetEngine, open: (id: number) => openLineSheet(id) }, chainHints, mapSettled: () => mapCtrl.settled, slots });
+  // The debug handle the e2e suites drive the game by (src/debug/debug-handle.ts: every member they use is typed there).
+  const debugHandle = installDebugHandle(game, { airports, airships, harbours: harbourTrade, editor: () => editor, hud, interaction, title, mode: () => mode, progress: () => progress, journal, note, audio, learn: (id: string) => ((id = RENAMED[id] ?? id), progress.learned.add(id), learned(id)), showMe: () => showGoal(), goals: () => goals, stickers: () => stickers, tips: () => tips, situations: () => situations, trayThumbnailsSaved: () => trayThumbnailsSaved, routeShown: () => routesCtrl.routeViewShown, routeLanes: () => routesCtrl.routeViewLaneLength, linesShared: () => linesCtrl.sharedLength, lines: { sheetLine: () => routesCtrl.sheetLine, sheetEngine: () => routesCtrl.sheetEngine, open: (id: number) => openLineSheet(id) }, chainHints, mapSettled: () => mapCtrl.settled, slots });
   // (Its code is loaded the first time it's shown.)
   const statsCard = stats.available ? lazy(async () => new (await loadStatsCard()).StatsCard(hud.root, stats, (m) => hud.toast(m)), lazyFailed) : null;
   if (statsCard) hud.addStatsItem(() => statsCard.use((c) => c.show()));
@@ -5262,8 +4259,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const loads: Load[] = [loadBlueprintBoard, loadExplainerSheet, loadPaintSheet, loadCreditsSheet];
     if (statsCard) loads.push(loadStatsCard);
     if (feedbackUrl) loads.push(loadFeedbackSheet);
-    const w = (window as unknown as { woodrail: { prefetched?: boolean } }).woodrail;
-    if (!import.meta.env.DEV) void prefetchWhenIdle(loads).then(() => (w.prefetched = true));
+    if (!import.meta.env.DEV) void prefetchWhenIdle(loads).then(() => (debugHandle.prefetched = true));
   }
   /** The one-time "Help improve Woodrail?" question: put off while something else is being done. */
   function askStats(): void {
