@@ -258,16 +258,19 @@ async function phone() {
         rows: [...s.querySelectorAll(".history-visit")].map((v) => ({ stop: v.querySelector(".history-stop-name")?.textContent, h: v.querySelector(".history-stop").getBoundingClientRect().height, ago: v.querySelector(".history-ago")?.textContent, lines: [...v.querySelectorAll(".history-line")].map((l) => l.textContent) })),
       };
     });
-  /** Frames drawn in 2.5 s, paused and settled (`framesDrawn`). */
+  /** Frames drawn in 2.5 s, paused and settled (`framesDrawn`); the pause left as it was. */
   h.idle = () =>
     p.evaluate(async () => {
       const w = window.woodrail;
+      // (Paused before, it stays paused: on CI a train still unloading went on while the next steps ran, and the rows
+      // read before a reload weren't the rows it saved. 2026-12-10.)
+      const was = w.paused;
       w.paused = true;
       await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 20000))]);
       const n0 = w.framesDrawn;
       await new Promise((r) => setTimeout(r, 2500));
       const n = w.framesDrawn - n0;
-      w.paused = false;
+      w.paused = was;
       return n;
     });
   h.done = async (what) => {
@@ -435,7 +438,7 @@ await group("train", async () => {
   }, setup);
   check("train: after a reload the train is there", back);
   await p.evaluate(() => (window.woodrail.paused = true));
-  const reopened = await h.tapThing({ engine: setup.engine }, () => window.woodrail.hud.engineCardOpen);
+  const reopened = await h.tapThing({ engine: setup.engine }, () => window.woodrail.hud.engineCardOpen, 900, true);
   if (reopened) await h.tap(".engine-card:not([hidden]) .train-history");
   await p.evaluate(() => (window.woodrail.paused = true));
   await p.waitForSelector(".history-sheet:not([hidden]) .history-visit", { timeout: 20000 }).catch(() => {});
