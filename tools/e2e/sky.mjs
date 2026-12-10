@@ -158,6 +158,9 @@ for (const c of CASES)
     // paint merged), and out again with the card open.
     const engine = await p.evaluate(() => {
       const w = window.woodrail;
+      // (Harness shortcut, not what's tested: the world held still before the view goes to the engine, so it's where
+      // the glide ends when it's tapped. On the test clock a train runs on a long way while the camera glides.)
+      w.paused = true;
       const ids = [...w.sim.trainIds()].flatMap((t) => w.sim.getTrain(t).cars.filter((c) => c.kind === "engine").map((c) => c.id));
       const id = ids.find((i) => w.trainView.carObject(i)?.getObjectByName("paint")?.userData.shellParts) ?? ids[0] ?? -1;
       const o = id === -1 ? null : w.trainView.carObject(id);
@@ -169,11 +172,7 @@ for (const c of CASES)
     if (c.sandbox) check(`${c.name}: a new Sandbox, no summit and no trains (no card to open)`, !summit && !engine, JSON.stringify({ summit, engine }));
     else if (engine) {
       await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 60000 }).catch(() => {});
-      // (Harness shortcut, not what's tested: the world held still while it's tapped, so the engine stays where it's
-      // seen on a slow headless frame. The pause button does the same.)
-      await p.evaluate(() => {
-        window.woodrail.paused = true;
-      });
+      // (Paused above, as the pause button does: the engine stays where it's seen on a slow headless frame.)
       await settle(p);
       const at = await p.evaluate((id) => {
         const w = window.woodrail;
