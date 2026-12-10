@@ -916,6 +916,12 @@ only shrink; every changed seed explained); jams 24 × 3 (`oneOwner` everywhere;
 `lockRun`); `shadow:report`; `balance:sweep`; `bench:tick` (no dearer); `e2e:affected --run`; a green CI e2e run.
 `SECTIONS_MEMO` caches stay held to the fresh answer (`sections-memo.test.ts`), and any new cache joins them.
 
+**Decided during the step (2026-12-10, the coordinator):** §6 F9 changed. A hand-run train's way is declared by the
+points as they lie (state, not history), so rule 3 holds where every train, routed by its route and hand-run by the
+points, runs a piece one way; a lever reversal or a points tap is worked out again the same tick. F9 as written (any
+hand-run train takes rule 3 off its network) would have held two hand-run trains on a ring with one loop at the loop for
+each other. Proved by `ringTwoHandRun`, `ringRoutedAmongHandRun` and `ringLeverReversed` (`step6.test.ts`, both modes).
+
 ## 5. Summary for a non-programmer
 
 - Today five different parts of the game each have their own opinion about which train may use which bit of track, and
