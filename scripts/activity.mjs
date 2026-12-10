@@ -57,7 +57,7 @@ const minutesAll = num(await sql(`SELECT ${DAY}, ROUND(SUM(_sample_interval * do
 const stretches = num(await sql(`SELECT ${DAY}, ROUND(double1 * 10) AS m10, SUM(_sample_interval) AS n FROM woodrail_stats WHERE blob1 = 'end' AND ${SINCE} GROUP BY day, m10`), "m10", "n").map((r) => ({ day: r.day, minutes: r.m10 / 10, n: r.n }));
 const perDevice = num(await sql(`SELECT ${DAY}, index1 AS id, SUM(_sample_interval * double1) AS minutes FROM woodrail_stats WHERE blob1 = 'end' AND ${SHARED} AND ${SINCE} GROUP BY day, id`), "minutes");
 const playerNo = new Map();
-const byPlayer = perDevice.map((r) => ({ day: r.day, player: playerNo.get(r.id) ?? playerNo.set(r.id, playerNo.size + 1).get(r.id), minutes: r.minutes }));
+const minutesByPlayer = perDevice.map((r) => ({ day: r.day, player: playerNo.get(r.id) ?? playerNo.set(r.id, playerNo.size + 1).get(r.id), minutes: r.minutes }));
 const active = num(await sql(`SELECT ${DAY}, SUM(_sample_interval * double3) AS active_minutes, SUM(_sample_interval * double1) AS active_of_minutes FROM woodrail_stats WHERE blob1 = 'end' AND double4 = 1 AND ${SINCE} GROUP BY day ORDER BY day`), "active_minutes", "active_of_minutes");
 const [totals] = num(await sql(`SELECT COUNT(DISTINCT index1) AS players, SUM(_sample_interval) AS sessions FROM woodrail_stats WHERE blob1 = 'start' AND ${SHARED} AND ${SINCE}`), "players", "sessions");
 const [totalsAll] = num(await sql(`SELECT SUM(_sample_interval) AS games, SUM(_sample_interval * double2) AS new_games FROM woodrail_stats WHERE blob1 = 'start' AND ${SINCE}`), "games", "new_games");
@@ -149,6 +149,6 @@ const today = new Date().toISOString().slice(0, 10);
 // (itch's numbers only where the hand-copied itch file has them: elsewhere unknown, not 0.)
 const itchDays = itchDaily.map((r) => r.day).sort();
 const itchSpan = itchDays.length ? { from: itchDays[0], through: itchDays[itchDays.length - 1] } : { from: "9999-12-31", through: "0000-01-01" };
-write("weekly", weekly(daily, goalsDaily, today, { itch: itchSpan, stretches, byPlayer }));
-write("compare", compare(daily, goalsDaily, today, { everyoneSince: EVERYONE_SINCE, itch: itchSpan, stretches, byPlayer }));
+write("weekly", weekly(daily, goalsDaily, today, { itch: itchSpan, stretches, byPlayer: minutesByPlayer }));
+write("compare", compare(daily, goalsDaily, today, { everyoneSince: EVERYONE_SINCE, itch: itchSpan, stretches, byPlayer: minutesByPlayer }));
 write("summary", [{ as_of: new Date().toISOString().slice(0, 10), days: DAYS, players: totals?.players ?? 0, sessions: totals?.sessions ?? 0, minutes: played?.minutes ?? 0, games: totalsAll?.games ?? 0, new_games_all: totalsAll?.new_games ?? 0, minutes_all: playedAll?.minutes ?? 0, errors: errors?.times ?? 0, snapshots: snapshots.length, snapshot_players: new Set(snapshots.map((s) => s.id)).size, crashes: theirs(crashes).length, crashes_ours: crashes.filter(ours).length, crashes_webgl: theirs(crashes).filter((c) => c.kind === "context-lost").length, feedback: feedback.filter((f) => !ours(f)).length, feedback_ours: feedback.filter(ours).length, open_issues: issues.length, itch_as_of: itch.as_of ?? "", itch_window: itch.window ?? "", itch_views: itch.views ?? 0, itch_plays: itch.browser_plays ?? 0, itch_downloads: itch.downloads ?? 0, itch_collections: itch.collections ?? 0, itch_ratings: itch.ratings ?? 0, itch_impressions_7d: itch.impressions_7d ?? 0, itch_ctr_7d: itch.ctr_7d ?? 0 }]);
