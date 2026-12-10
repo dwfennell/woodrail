@@ -120,6 +120,7 @@ describe("the sim tick's kept answers are the fresh ones (SECTIONS_MEMO, ECONOMY
     expect(SECTIONS_MEMO.hits.loops - hits0.loops).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.live - hits0.live).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.pair - hits0.pair).toBeGreaterThan(0);
+    expect(SECTIONS_MEMO.hits.leave - hits0.leave).toBeGreaterThan(0);
     expect(ECONOMY_MEMO.hits.service - economy0.service).toBeGreaterThan(0);
     expect(ECONOMY_MEMO.hits.picks - economy0.picks).toBeGreaterThan(0);
     expect(ECONOMY_MEMO.hits.lines - economy0.lines).toBeGreaterThan(0);

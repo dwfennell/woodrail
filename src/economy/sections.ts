@@ -77,7 +77,7 @@ export const DISP_SECTIONS = { on: ((globalThis as { process?: { env: Record<str
  * worked out afresh per line per tick. `on` off: every one worked out afresh (for comparisons). `verify`: each kept one
  * is worked out afresh too, and a difference throws (src/economy/sections-memo.test.ts).
  */
-export const SECTIONS_MEMO = { on: true, verify: false, hits: { zone: 0, regions: 0, oneWay: 0, lap: 0, circuit: 0, loops: 0, live: 0, pair: 0, cover: 0 } };
+export const SECTIONS_MEMO = { on: true, verify: false, hits: { zone: 0, regions: 0, oneWay: 0, lap: 0, circuit: 0, loops: 0, live: 0, pair: 0, cover: 0, leave: 0 } };
 
 /** How far short of a slot's end a train stands, and how much shorter than a road it must be: the sim's (§R F2, one each). */
 export { ROAD_MARGIN, STAND_SHORT } from "../sim";
@@ -1256,17 +1256,19 @@ export class Sections {
     const c: Cursor = net < 0 ? { ...train.bogies[0] } : { ...train.bogies[train.bogies.length - 1] };
     if (net < 0) flipCursor(layout, c);
     const span = trainLength(train) - inset - rearInset;
-    let walked = 0;
-    let leave = -1;
-    let on = c.pieceId;
-    for (let k = 0; walked < span && k < 4096; k++) {
-      advanceCursor(layout, c, CLEAR_STEP, null, clearAdv);
-      walked += clearAdv.moved;
-      if (c.pieceId !== on) {
-        if (blockEdge(layout, on)) leave = walked;
-        on = c.pieceId;
+    // (Where it leaves them: kept while it stands, its length and the track the same (a held train asks every tick).)
+    const hit = this.leaveMemo.get(train.id);
+    let leave: number;
+    if (SECTIONS_MEMO.on && hit && hit.piece === c.pieceId && hit.path === c.pathIndex && hit.s === c.s && hit.reversed === c.reversed && hit.span === span && hit.revision === layout.revision) {
+      leave = hit.leave;
+      if (SECTIONS_MEMO.verify) {
+        SECTIONS_MEMO.hits.leave++;
+        if (this.leaveOf(c, span) !== leave) throw new Error(`sections memo: points under train ${train.id} differ`);
       }
-      if (clearAdv.status !== ADV_OK || clearAdv.moved === 0) return 0;
+    } else {
+      const at = { piece: c.pieceId, path: c.pathIndex, s: c.s, reversed: c.reversed };
+      leave = this.leaveOf(c, span);
+      this.leaveMemo.set(train.id, { ...at, span, revision: layout.revision, leave });
     }
     if (leave < 0) return 0;
     // (Points under its front too: no step clears them.)
@@ -1291,6 +1293,27 @@ export class Sections {
     this.clearedPoints++;
     return Math.sqrt(2 * ACCELERATION * need);
   }
+  /**
+   * Walked from a train's rear axle `c` (facing the way it runs; moved) over `span` to its front axle: how far on it
+   * last leaves points or a crossing (−1: none under it, or the track ends: `clearPointsCap` then does nothing).
+   */
+  private leaveOf(c: Cursor, span: number): number {
+    const { layout } = this;
+    let walked = 0;
+    let leave = -1;
+    let on = c.pieceId;
+    for (let k = 0; walked < span && k < 4096; k++) {
+      advanceCursor(layout, c, CLEAR_STEP, null, clearAdv);
+      walked += clearAdv.moved;
+      if (c.pieceId !== on) {
+        if (blockEdge(layout, on)) leave = walked;
+        on = c.pieceId;
+      }
+      if (clearAdv.status !== ADV_OK || clearAdv.moved === 0) return -1;
+    }
+    return leave;
+  }
+  private readonly leaveMemo = new Map<number, { piece: number; path: number; s: number; reversed: boolean; span: number; revision: number; leave: number }>();
   /** Ticks a held train stepped on clear of points (`clearPointsCap`), for tests and reports. */
   clearedPoints = 0;
 

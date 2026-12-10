@@ -166,7 +166,32 @@ main.
 
 ### bench:tick (the sim + economy tick, µs; main and branch alternately)
 
-BENCH_TABLE
+| Map | Trains | main, median | branch, median |
+|---|---|---|---|
+| dandelion-red-signal | 9 | 377 | 366 |
+| far-train | 4 | 51 | 45 |
+| goals-long-ran-through-stop | 1 | 22 | 21 |
+| hand-made-shuttle | 1 | 9 | 9 |
+| issue-31-green-ahead | 5 | 121 | 131 |
+| issue-32-signal-added | 5 | 118 | 128 |
+| route-stuck | 4 | 54 | 48 |
+| signal-added-still-stuck | 5 | 106 | 107 |
+| signal-green-held | 5 | 92 | 106 |
+| signals-mill-wait | 4 | 85 | 93 |
+| **sum of medians** | | **1034** | **1053** |
+
+Six runs each, alternating, on an idle machine. The run sums were 1043, 1048, 1003, 1067, 1045, 1158 on main and
+1085, 1099, 1024, 1029, 1062, 1088 on the branch.
+- **The difference is within the noise.** By median the branch is 1.8% higher. A single run's sum moves by up to 11%,
+  and the earlier rounds showed the same spread.
+- **A CPU profile of one bench run each found no cost from the new code.**
+  - None of the new functions (`regionWay`, `inRegionWay`, `clearPointsCap`, `leaveOf`, `coverOf`) appears in the
+    samples.
+  - The whole tick came to 15.1 s on the branch against 17.0 s on main, and sections' `capOf` to 3.09 s against 3.53 s.
+- **One cost was found and taken out.** A held train looked for points under itself again every tick (`clearPointsCap`),
+  walking its whole length. Where it leaves them is now kept while it stands (`leaveMemo`, keyed by its rear axle, its
+  length and the layout revision). It is held to the fresh answer under `SECTIONS_MEMO` verify (`hits.leave`, 10,799
+  in `sections-memo.test.ts`, which now expects it).
 
 ### shadow:report (dispatcher off)
 
@@ -192,7 +217,12 @@ The maps' 26 held-on-points, by what holds the train: `held-up` 13, `line-wait` 
 
 ### balance:sweep
 
-BALANCE_TEXT
+Main and branch, 201 seeds each: the same. 34 seeds miss a band on both, the same seeds for the same bands:
+- 33 with no planks into a town for 45 min;
+- 6 without a City by minute 90 (53, 74, 75, 91, 106, 176);
+- 181 under 100 coins at minute 180.
+
+All 201 seed lines (research, City minute, gap, stall, coins) are identical between the two logs. It took 56.8 min on main and 50.3 min on the branch.
 
 ## What it changes for the dispatcher default-on question (§14.4 of the dispatcher spec)
 
