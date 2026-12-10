@@ -2,7 +2,7 @@ import { ARCH_CROWN_DROP, RISER_HEIGHT, TRACK_THICKNESS, TRACK_WIDTH, TRAIN_HEAD
 import type { Layout, PlacedPiece } from "./layout";
 import type { Pose } from "./math";
 import { createSample, pathLength, samplePath } from "./path";
-import { archesOf, getPieceDef, type PieceTypeId } from "./pieces";
+import { archesOf, getPieceDef, PIECE_TYPES, type PieceDef, type PieceTypeId } from "./pieces";
 
 /**
  * A piece's footprint as a chain of discs along its track (piece-local), each with the height band it occupies.
@@ -40,13 +40,27 @@ const WALL_STEP = 3;
 /** Bands that overlap by less than this still count as clear (pieces resting on a riser touch it). */
 const SLACK = 2;
 
-const cache = new Map<string, { discs: Disc[]; arches: ArchDisc[]; reach: number }>();
+interface Footprint {
+  discs: Disc[];
+  arches: ArchDisc[];
+  /** How far from the piece's pose its discs reach (mm). */
+  reach: number;
+  /** A riser (no track): a block, its full height. */
+  riser: boolean;
+  /** Carries trains: not a riser, nor a joiner. */
+  track: boolean;
+}
 
-function footprint(type: PieceTypeId, flipped: boolean): { discs: Disc[]; arches: ArchDisc[]; reach: number } {
-  const key = `${type}:${flipped ? 1 : 0}`;
-  let f = cache.get(key);
-  if (f) return f;
+/** Footprints by the piece's def (`getPieceDef`'s object: one per type, and one per flippable type mirrored). */
+const cache = new Map<PieceDef, Footprint>();
+
+function footprint(type: PieceTypeId, flipped: boolean): Footprint {
   const def = getPieceDef(type, flipped);
+  return cache.get(def) ?? footprintOf(def);
+}
+
+function footprintOf(def: PieceDef): Footprint {
+  const type = def.type;
   const discs: Disc[] = [];
   const arches: ArchDisc[] = [];
   if (def.paths.length === 0) {
@@ -81,10 +95,31 @@ function footprint(type: PieceTypeId, flipped: boolean): { discs: Disc[]; arches
   }
   let reach = 0;
   for (const d of discs) reach = Math.max(reach, Math.hypot(d.x, d.z) + RADIUS);
-  f = { discs, arches, reach };
-  cache.set(key, f);
+  const riser = def.paths.length === 0;
+  const f: Footprint = { discs, arches, reach, riser, track: !riser && type !== "joiner" };
+  cache.set(def, f);
   return f;
 }
+
+/** The most any piece's footprint reaches (mm): pieces farther than a footprint's reach and this can't touch it. */
+let maxReach = -1;
+function largestReach(): number {
+  if (maxReach < 0) for (const t of PIECE_TYPES) for (const f of [false, true]) maxReach = Math.max(maxReach, footprint(t, f).reach);
+  return maxReach;
+}
+
+/**
+ * The pieces near a footprint at `pose` that could touch it (every one whose own footprint might reach it), in the
+ * layout's order (`Layout.queryPieces`): a superset of what the circles' broad phase keeps, so a check over them
+ * finds what a scan of every piece would, and the same one first. (1 mm over, for rounding.)
+ */
+function nearPieces(layout: Layout, mine: Footprint, pose: Pose, out: number[]): number[] {
+  layout.queryPieces(pose.x, pose.z, mine.reach + largestReach() + 1, out);
+  return out;
+}
+
+const nearOverlap: number[] = [];
+const nearLow: number[] = [];
 
 // World-space discs of the piece being tested (reused between calls).
 const placed: Disc[] = [];
@@ -158,8 +193,8 @@ export function findOverlap(layout: Layout, type: PieceTypeId, flipped: boolean,
   toWorld(mine.discs, pose, y, placed);
   wallToWorld(mine.arches, pose, y, arches?.mine ?? 0, myWall);
   const limit = (2 * RADIUS) ** 2;
-  const isRiser = getPieceDef(type, flipped).paths.length === 0;
-  for (const id of layout.pieceIds()) {
+  const isRiser = mine.riser;
+  for (const id of nearPieces(layout, mine, pose, nearOverlap)) {
     if (ignores(ignoreId, id) || layout.isLifted(id)) continue;
     const other = layout.getPiece(id)!;
     const theirs = footprint(other.type, other.flipped);
@@ -168,8 +203,7 @@ export function findOverlap(layout: Layout, type: PieceTypeId, flipped: boolean,
     toWorld(theirs.discs, other.pose, other.y, theirDeck);
     if (anyTouch(placed, theirDeck, limit)) return id;
     // Viaducts against track (risers, which stand by bridge ends, are left out).
-    const otherIsRiser = getPieceDef(other.type, other.flipped).paths.length === 0;
-    if (!otherIsRiser && myWall.length > 0 && anyTouch(myWall, theirDeck, limit)) return id;
+    if (!theirs.riser && myWall.length > 0 && anyTouch(myWall, theirDeck, limit)) return id;
     if (!isRiser && arches) {
       wallToWorld(theirs.arches, other.pose, other.y, arches.of(other), theirWall);
       if (theirWall.length > 0 && anyTouch(placed, theirWall, limit)) return id;
@@ -191,10 +225,17 @@ export function findLowCrossing(layout: Layout, type: PieceTypeId, flipped: bool
 /** Every piece `findLowCrossing` would find (or only the first, with `first`). */
 export function lowCrossings(layout: Layout, type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignoreId: Ignore, first = false): number[] {
   const found: number[] = [];
-  if (getPieceDef(type, flipped).paths.length === 0 || type === "joiner") return found;
-  for (const id of layout.pieceIds()) {
+  const mine = footprint(type, flipped);
+  if (!mine.track) return found;
+  // (The piece's own discs placed once, for every piece it's tested against.)
+  toWorld(mine.discs, pose, y, lowMine);
+  for (const id of nearPieces(layout, mine, pose, nearLow)) {
     if (ignores(ignoreId, id) || layout.isLifted(id)) continue;
-    if (crossesLow({ type, flipped, pose, y }, layout.getPiece(id)!)) {
+    const other = layout.getPiece(id)!;
+    const theirs = footprint(other.type, other.flipped);
+    if (!theirs.track || Math.hypot(other.pose.x - pose.x, other.pose.z - pose.z) > mine.reach + theirs.reach) continue;
+    toWorld(theirs.discs, other.pose, other.y, theirDeck);
+    if (tooLow(lowMine, theirDeck, type === "underpass" || other.type === "underpass")) {
       found.push(id);
       if (first) break;
     }
@@ -202,16 +243,24 @@ export function lowCrossings(layout: Layout, type: PieceTypeId, flipped: boolean
   return found;
 }
 
+// The piece being tested's discs, for `lowCrossings` (reused).
+const lowMine: Disc[] = [];
+
 /** Do these two pieces (placed, or where they'd go) cross too close, one over the other, for a train to fit under? */
 export function crossesLow(a: Pick<PlacedPiece, "type" | "flipped" | "pose" | "y">, b: Pick<PlacedPiece, "type" | "flipped" | "pose" | "y">): boolean {
-  for (const q of [a, b]) if (getPieceDef(q.type, q.flipped).paths.length === 0 || q.type === "joiner") return false;
   const mine = footprint(a.type, a.flipped);
   const theirs = footprint(b.type, b.flipped);
+  if (!mine.track || !theirs.track) return false;
   if (Math.hypot(b.pose.x - a.pose.x, b.pose.z - a.pose.z) > mine.reach + theirs.reach) return false;
   toWorld(mine.discs, a.pose, a.y, placed);
   toWorld(theirs.discs, b.pose, b.y, theirDeck);
+  return tooLow(placed, theirDeck, a.type === "underpass" || b.type === "underpass");
+}
+
+/** Do two pieces' placed discs pass one over the other too close for a train between? `under`: either is an underpass. */
+function tooLow(placed: readonly Disc[], theirDeck: readonly Disc[], under: boolean): boolean {
   // Over an underpass, the deck must clear the whole car under it: half a deck and half a car between their lines.
-  const limit = (a.type === "underpass" || b.type === "underpass" ? UNDER_REACH : 2 * RADIUS) ** 2;
+  const limit = (under ? UNDER_REACH : 2 * RADIUS) ** 2;
   for (const p of placed) {
     for (const q of theirDeck) {
       const dx = p.x - q.x;
