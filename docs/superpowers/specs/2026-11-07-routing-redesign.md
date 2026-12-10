@@ -922,6 +922,28 @@ points, runs a piece one way; a lever reversal or a points tap is worked out aga
 hand-run train takes rule 3 off its network) would have held two hand-run trains on a ring with one loop at the loop for
 each other. Proved by `ringTwoHandRun`, `ringRoutedAmongHandRun` and `ringLeverReversed` (`step6.test.ts`, both modes).
 
+**As built (2026-12-10).** Changes from the plan:
+- **Rule 3's following is off by default** (`RULE3=1` turns it on; the coordinator's call). Built as planned (each
+  train's cover from its route, or the points as they lie; a move all one-way may follow a train going its way), it
+  cost the jams (24 maps × 3 seeds, dispatcher off, `7aa94b4`): 7729 stops and 376.0 jams with it, against main's 7829
+  and 371.3, and 7835 and 367.0 without it (rowan-2 −75, jams 18 → 27; user-2026-11-21 −20; dandelion −18). Traced on
+  rowan-2 seed 2, no follow was wrong: the traffic runs differently after one early follow and sticks in an ordinary
+  sections ring. To be tried again after step 7's one cap. Off, the shadow books no rule 3, as in step 5.
+- **Following on two-way single track** (behind a train going on past the way) was tried and taken out: a loop holds
+  two trains only to pass, so the one behind still waited for the next loop, and on rowan-1 it let a train into a
+  signal's block with one in it (`blockOne`). Two-way single track stays slot to slot (§3.3).
+- **A cover must come to every aim going on.** A route that turns at a stop on through track (`turnAtLineEnds`) has no
+  cover (rule 3 off there): the walk doesn't follow that turn.
+- **Room for every train of a line that runs only one-way track** (`ROOM3`, with rule 3): no change on any map (own-11's
+  Branch train runs part of its ring the other way).
+- **Stepping aside** into a refuge in a branching dead end still needs the whole dead end free (the boxed-in loop line:
+  else the train stepped aside where the one in the other line end would have come out anyway).
+- **F5** is in for a train held in a section with no points ahead to stand short of (`clearPointsCap`): held elsewhere,
+  sections already stand a train short of the next points, so it moves off those behind. One entry point for put down,
+  load and coupled, and F1's long-train card, are left for later.
+- **The dispatcher** keeps its own dead-end rule (`deadEndBy`, by single-line segments); with it on, sections' dead-end
+  change applies to the trains it doesn't hold.
+
 ## 5. Summary for a non-programmer
 
 - Today five different parts of the game each have their own opinion about which train may use which bit of track, and
