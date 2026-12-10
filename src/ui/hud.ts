@@ -3137,6 +3137,14 @@ export class Hud {
     return !this.depotCard.hidden;
   }
 
+  /**
+   * A card is up: a place's, a train's or car's, a track piece's, a ruin's, the land card, or another module's (a
+   * boat's, a secret's). What the player is reading: a growth sheet waits for it (main.ts, `grew`).
+   */
+  get cardOpen(): boolean {
+    return !this.depotCard.hidden || !this.engineCard.hidden || !this.carCard.hidden || !this.pieceCard.hidden || !this.ruinCard.hidden || !this.landCard.hidden || this.ownCards.some((c) => !c.hidden);
+  }
+
   /** Called when a card changes size (as it opens, as its rows fill in): the view may make room for what it's for. */
   onCardResize: (() => void) | null = null;
   /** The depot card's Show the line (a metro stop's): main draws its line through the ground. */
