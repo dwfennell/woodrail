@@ -37,6 +37,7 @@ export const SUITES = {
   "big-stations": { script: "e2e:big-stations" },
   "halt-names": { script: "e2e:halt-names", minutes: 12 },
   "lines-here": { script: "e2e:lines-here", minutes: 3 },
+  "line-pegs": { script: "e2e:line-pegs", minutes: 6 },
   landscaping: { script: "e2e:landscaping", minutes: 3 },
   "plots-ready": { script: "e2e:plots-ready", minutes: 5 },
   "station-upgrade": { script: "e2e:station-upgrade", minutes: 5 },
@@ -385,6 +386,9 @@ export const RULES = [
   [["src/game/lines-view-controller.ts", "src/game/routes-controller.ts"], ["route-insert", "train-off-line", "destinations"]],
   // "Lines here" on a place's card (2026-12-06): a row a line, its trains and their cars, on the user's warehouse.
   [["src/game/lines-here.ts", "src/game/lines-view-controller.ts", "src/game/lines.ts", "src/game/train-summary.ts", "src/economy/wagons.ts", "src/ui/hud.ts", "src/style.css", "tools/e2e/lines-here.mjs", "docs/agents/reports/2026-12-06-warehouse-lines-here.txt"], ["lines-here"]],
+  // Line pegs on station signs (spec 2026-12-10-station-line-pegs.md): a peg per line on the towns' boards and the
+  // Map view's labels, made, recoloured and taken off by taps.
+  [["src/game/line-pegs.ts", "src/game/lines.ts", "src/game/map-markers.ts", "src/game/map-view-controller.ts", "src/render/town-sign.ts", "src/render/landscape-view.ts", "src/ui/map-view.ts", "src/ui/line-sheet.ts", "src/game/game.ts", "tools/e2e/line-pegs.mjs"], ["line-pegs"]],
   ["src/game/engine-card-controller.ts", ["feature-tips", "train-off-line", "situation-yard"]],
   ["src/game/depot-cards-controller.ts", ["depot-tracks", "seaport", "yard-machines", "radio", "airship", "airport"]],
   [["src/game/signal-place.ts", "src/game/signal-hand.ts", "src/game/traffic.ts"], ["signals"]],
