@@ -295,6 +295,9 @@ function coverMap(cs: readonly Circuit[]): Map<number, number> {
 /** Following on two-way single track behind a train whose route never comes back over the way (§4.6): on (FOLLOW2=0: off). */
 const FOLLOW2 = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).FOLLOW2 !== "0";
 
+/** A held train with points under it steps on clear of them where it can (§6 F5, §4.6): on (CLEAR_POINTS=0: off). */
+const CLEAR_POINTS = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).CLEAR_POINTS !== "0";
+
 /** Rule 3 declared: a line whose trains run only one-way track needs no passing loops (§4.6): on (ROOM3=0: off). */
 const ROOM3 = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROOM3 !== "0";
 
@@ -1031,10 +1034,19 @@ export class Sections {
       const room = st.edge === Infinity ? Infinity : lengthOfPath(this.layout, front.pieceId, front.pathIndex) - front.s + st.edge - CAR_SPECS[lead.kind].bogieInset - STAND_SHORT;
       const short = (r: number) => (r === Infinity ? 0 : r > 0 ? Math.sqrt(2 * ACCELERATION * r) : 0);
       const near = room <= stopDistance(train.speed) + ASK_LOOK;
-      if (now - st.askedAt < CHECK_TICKS && !(near && !st.wait && st.nearAsked !== st.frontKey)) return st.wait ? short(room) : Infinity;
+      // (Held with points behind under it, and no points ahead to stand short of: it steps on just clear of them, over
+      // free track nobody's booked, so they're free for everyone else (§6 F5, routing redesign §4.6).)
+      const held = () => {
+        if (room === Infinity && CLEAR_POINTS) {
+          const c = this.clearPointsCap(train, net, front);
+          if (c > 0) return c;
+        }
+        return short(room);
+      };
+      if (now - st.askedAt < CHECK_TICKS && !(near && !st.wait && st.nearAsked !== st.frontKey)) return st.wait ? held() : Infinity;
       st.askedAt = now;
       if (near) st.nearAsked = st.frontKey;
-      if (!this.recover(st, info, train, front)) return short(room);
+      if (!this.recover(st, info, train, front)) return held();
       // (Nothing in its way now: what it last waited for is over. Kept, it held the train between looks for good (a
       // train on no line going round a ring, its way no slot: `recover` let it go, the old wait stood it still; 2026-11-05).)
       if (st.wait && !st.move) {
@@ -1224,6 +1236,59 @@ export class Sections {
     if (back) flipCursor(this.layout, c);
     return c;
   }
+
+  /**
+   * F5's step clear of the points (§4.6): for a train held in a section with points or a crossing under it behind its
+   * front axle, the speed to run on just far enough for its last car to be off them, if the track that takes is plain,
+   * free and booked by nobody else (then booked for it). 0: nothing to clear, or it can't.
+   */
+  private clearPointsCap(train: Train, net: number, front: Cursor): number {
+    const { layout } = this;
+    const lead = net < 0 ? train.cars[train.cars.length - 1] : train.cars[0];
+    const tail = net < 0 ? train.cars[0] : train.cars[train.cars.length - 1];
+    const inset = CAR_SPECS[lead.kind].bogieInset;
+    const rearInset = CAR_SPECS[tail.kind].bogieInset;
+    // (Its rear axle, facing the way it runs; walked on to its front axle: where it last leaves points.)
+    const c: Cursor = net < 0 ? { ...train.bogies[0] } : { ...train.bogies[train.bogies.length - 1] };
+    if (net < 0) flipCursor(layout, c);
+    const span = trainLength(train) - inset - rearInset;
+    let walked = 0;
+    let leave = -1;
+    let on = c.pieceId;
+    for (let k = 0; walked < span && k < 4096; k++) {
+      advanceCursor(layout, c, CLEAR_STEP, null, clearAdv);
+      walked += clearAdv.moved;
+      if (c.pieceId !== on) {
+        if (blockEdge(layout, on)) leave = walked;
+        on = c.pieceId;
+      }
+      if (clearAdv.status !== ADV_OK || clearAdv.moved === 0) return 0;
+    }
+    if (leave < 0) return 0;
+    // (Points under its front too: no step clears them.)
+    if (blockEdge(layout, front.pieceId)) return 0;
+    const need = leave + rearInset + COUPLER_GAP;
+    // (The track it runs onto: plain, and free.)
+    const ahead: Booked[] = [];
+    const a: Cursor = { ...front };
+    let d = 0;
+    for (let k = 0; d < need + inset && k < 4096; k++) {
+      advanceCursor(layout, a, CLEAR_STEP, null, clearAdv);
+      d += clearAdv.moved;
+      if (ahead[ahead.length - 1]?.pieceId !== a.pieceId) {
+        if (blockEdge(layout, a.pieceId)) return 0;
+        ahead.push({ pieceId: a.pieceId, path: a.pathIndex });
+      }
+      if (clearAdv.status !== ADV_OK || clearAdv.moved === 0) return 0;
+    }
+    if (this.books.blockerOf(train.id, ahead) !== -1) return 0;
+    for (const t of this.sim.trains()) if (t !== train && t.bogies.some((b) => ahead.some((x) => x.pieceId === b.pieceId))) return 0;
+    if (this.books.bookedOf(train.id).length === 0) this.books.book(train.id, ahead);
+    this.clearedPoints++;
+    return Math.sqrt(2 * ACCELERATION * need);
+  }
+  /** Ticks a held train stepped on clear of points (`clearPointsCap`), for tests and reports. */
+  clearedPoints = 0;
 
   /** Its front came onto another piece: where it is, how far to its slot's end, and whether its move is over. */
   private look(st: TrainState, topo: Topology, front: Cursor): void {
@@ -2182,34 +2247,34 @@ export class Sections {
       this.rule3Follows++;
       return true;
     }
-    // (Closer following on single track (§4.6): behind a train going its way whose own route never comes back over
-    // its way here (`leaderOneWay`). Nobody else comes at the two while either is on the stretch: it's held by them
-    // both, as single-line working holds it for one, so to them it's one-way.)
-    if (FOLLOW2 && this.leaderOneWay(u, along)) {
+    // (Closer following on single track (§4.6): behind a line's train going its way on a granted move that doesn't stop
+    // or turn on this one's way (`leaderGoesOn`). Nobody comes at the two while either is on the stretch: it's held by
+    // them both, as single-line working holds it for one. The one ahead turns only at a line end past it, and coming
+    // back is a move of its own, granted once this one is out.)
+    if (FOLLOW2 && this.leaderGoesOn(info, u, along)) {
       this.follow2++;
       return true;
     }
     return false;
   }
-  /** Times a train was let follow another on two-way single track (`leaderOneWay`), for tests and reports. */
+  /** Times a train was let follow another on two-way single track (`leaderGoesOn`), for tests and reports. */
   follow2 = 0;
 
   /**
-   * Does train `u`'s route (its cover, `coverOf`) only ever come onto the pieces of `along` it runs at all by the end
-   * `along` comes onto each by? Then, going that way ahead, it never turns back on a train following it there.
+   * Is train `u` a line's train (sections', not the dispatcher's) with a move granted that it runs on past `along`
+   * (piece → the end it comes onto it by): its next stop not on it (it may turn there, or stand there long), and its
+   * move not ending in a line end on it (it turns there)?
    */
-  private leaderOneWay(u: number, along: ReadonlyMap<number, number>): boolean {
-    const c = this.coverOf(u);
-    if (!c?.yes || c === EMPTY_COVER) return false;
-    let mask = this.coverMasks.get(c);
-    if (!mask) this.coverMasks.set(c, (mask = coverMap([c])));
-    for (const [p, e] of along) {
-      const m = mask.get(p);
-      if (m !== undefined && m !== 1 << e) return false;
-    }
+  private leaderGoesOn(info: LineInfo, u: number, along: ReadonlyMap<number, number>): boolean {
+    if (this.host.lineOf(u) < 0 || this.host.dispatchedWay?.(u)) return false;
+    const m = this.states.get(u)?.move;
+    if (!m) return false;
+    if (along.has(this.host.target(u))) return false;
+    const d = m.dest >= 0 ? info.topo.slots[m.dest] : undefined;
+    if (d?.kind === "end") for (const p of d.pieces) if (along.has(p)) return false;
     return true;
   }
-  private readonly coverMasks = new WeakMap<Circuit, Map<number, number>>();
+
   /** Times rule 3 let a train follow another (`follows`, `followsIn`), for tests and reports. */
   rule3Follows = 0;
 

@@ -586,6 +586,56 @@ export const ringLinesBothWays: Scenario = {
   },
 };
 
+/** (Routing redesign step 6, §4.6.) `⊐ A ══ (loop 1) ══ ══ ══ ══ (loop 2) ══ B ⊐`: two trains of one line, both bound for B, one behind the other. */
+export const twoFollowing: Scenario = {
+  name: "two trains of a line going the same way over single track",
+  seconds: 300,
+  build: (layout) => {
+    const [a, , w2] = chain(layout, [STOP, S, S]);
+    appendPiece(layout, BUFFER, false, connectorRef(a, 0));
+    const l1 = loopOn(layout, connectorRef(w2, 1), [S, S], [S]);
+    const mid = chain(layout, [S, S, S, S, S, S], connectorRef(l1.s2, 0));
+    const l2 = loopOn(layout, connectorRef(mid[5], 1), [S, S], [S]);
+    const [, , b] = chain(layout, [S, S, STOP], connectorRef(l2.s2, 0));
+    appendPiece(layout, BUFFER, false, connectorRef(b, 1));
+    return {
+      trains: [
+        { pieceId: l1.main[1], stops: [a, b], next: 1, line: 1, cars: CARS },
+        { pieceId: l1.side[0], stops: [a, b], next: 1, line: 1, cars: CARS },
+      ],
+    };
+  },
+};
+/**
+ * (Routing redesign step 6, §6 F5.) `⊐ A ══ ══ (loop) ══ ══ ══ ══ B ⊐`: a routed train put down just past the loop with
+ * its tail over the loop's far points, bound for B, where a parked train stands. Held for it, it steps on clear of the
+ * points; the loop is free for a train going round it.
+ */
+export const heldOnPoints: Scenario = {
+  name: "a train held with its tail over points",
+  seconds: 60,
+  build: (layout) => {
+    const [a, , w2] = chain(layout, [STOP, S, S]);
+    appendPiece(layout, BUFFER, false, connectorRef(a, 0));
+    const l = loopOn(layout, connectorRef(w2, 1), [S, S], [S]);
+    // (A long single line on, with a siding's points at its far end: the line end B past them.)
+    const m = chain(layout, [S, S, S, S, S, S, S, S], connectorRef(l.s2, 0));
+    const sw = appendPiece(layout, "switch", false, connectorRef(m[7], 1));
+    appendPiece(layout, BUFFER, false, connectorRef(chain(layout, [C, S], connectorRef(sw, 2), [true])[1], 1));
+    const [, b] = chain(layout, [S, STOP], connectorRef(sw, 1));
+    appendPiece(layout, BUFFER, false, connectorRef(b, 1));
+    // (Its line's other train, bound for A: two trains, so its line is managed.)
+    return {
+      trains: [
+        { pieceId: m[0], s: 30, stops: [a, b], next: 1, line: 1, cars: CARS },
+        { pieceId: b, lever: 0, cars: CARS },
+        { pieceId: w2, reversed: true, stops: [a, b], next: 0, line: 1, cars: CARS },
+      ],
+      watch: [l.s2],
+    };
+  },
+};
+
 export const SHARED: readonly Scenario[] = [twoLinesOneLoop, twoLinesNoLoop, threeLinesTwoLoops, twoLinesThreeTrains, linelessWithLine, ringRoutedAmongHandRun, ringLineOfThree];
 
 /** The branch delivery, with the player doing `what` once the wye is set for the siding and the train is coming to it. */
