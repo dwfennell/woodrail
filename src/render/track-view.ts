@@ -374,13 +374,14 @@ function onScaffolding(shown: BufferGeometry, def: PieceDef, bottom: number, top
 }
 
 /**
- * Lone pieces' geometry with their own pegs on, by the carved geometry (or stand-in) they were made from: the few
- * most recently used (a held piece, one settling, the crossing's pieces warmed for drawing). Each is a whole copy of
- * its piece, and the tray's pictures ask for every kind once: kept for good, that was 7 MB on a phone. One let go is
- * freed (made again, a few milliseconds, if it's wanted: drawn meanwhile, it's uploaded again).
+ * Lone pieces' geometry with their own pegs on, by the carved geometry (or stand-in) they were made from. Each is a
+ * whole copy of its piece, and the tray's pictures ask for every kind once: 7 MB of arrays on a phone, kept for good.
+ * They're only drawn (a held piece, one settling, the tray's pictures; read for their bounds alone), so drawn-only
+ * (`gpuOnly`: on a phone their arrays go once uploaded), and made again only for a piece made for one placement let
+ * go (`trimVariants`), or between games (`TrackView.trimCaches`), when nothing draws them. (Kept to the few used last
+ * instead, a held piece's was made again on a tray drag's first move: 57 ms at 4× CPU.)
  */
 const peggedCache = new Map<BufferGeometry, BufferGeometry>();
-const MAX_PEGGED = 8;
 
 function forgetPegged(carved: BufferGeometry): void {
   const g = peggedCache.get(carved);
@@ -398,10 +399,11 @@ function forgetPegged(carved: BufferGeometry): void {
 export function pieceGeometry(type: PieceTypeId, flipped: boolean, levels = 0, floors: readonly number[] | null = null): BufferGeometry {
   const carved = carvedGeometry(type, flipped, levels, floors);
   let g = peggedCache.get(carved);
-  if (g) peggedCache.delete(carved);
-  else g = withPegs(carved, getPieceDef(type, flipped));
-  peggedCache.set(carved, g);
-  if (peggedCache.size > MAX_PEGGED) forgetPegged(peggedCache.keys().next().value!);
+  if (!g) {
+    peggedCache.set(carved, (g = withPegs(carved, getPieceDef(type, flipped))));
+    // (Without pegs to add, it's the carved piece itself: the cache's, not to be freed.)
+    if (g !== carved) gpuOnlyGeometry(g);
+  }
   return g;
 }
 
