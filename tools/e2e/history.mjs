@@ -67,6 +67,8 @@ async function phone() {
   const t0 = Date.now();
   p.on("console", (m) => {
     if (m.type() === "error") errors.push(`console: ${m.text()}`);
+    // (Not three.js's notes on cloning a model's buffers: hundreds at load, they'd push out what matters.)
+    if (m.text().startsWith("THREE.")) return;
     said.push(`${Date.now() - t0} ${m.type()}: ${m.text().slice(0, 160)}`);
     if (said.length > 12) said.shift();
   });
