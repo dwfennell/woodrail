@@ -261,6 +261,37 @@ export const RECIPES: Record<DepotRole, Recipe> = {
   unloader: { takes: [...CARGO_KINDS], gives: [], sink: true },
 };
 
+/**
+ * Each role's cycle (`Recipe.cycle`) by goods' indices, worked out once (`working` and `Economy.tick` ask every depot
+ * every tick): what it takes (for `eats`), and what it uses and makes, each with its count, in the recipe's order.
+ */
+type CycleIndex = {
+  readonly takes: readonly number[];
+  readonly uses: readonly number[];
+  readonly usesN: readonly number[];
+  readonly makes: readonly CargoKind[];
+  readonly makesAt: readonly number[];
+  readonly makesN: readonly number[];
+};
+const CYCLES = Object.fromEntries(
+  (Object.keys(RECIPES) as DepotRole[]).map((role): [DepotRole, CycleIndex] => {
+    const r = RECIPES[role];
+    const uses = (r.cycle ? Object.keys(r.cycle.uses) : []) as CargoKind[];
+    const makes = (r.cycle ? Object.keys(r.cycle.makes) : []) as CargoKind[];
+    return [
+      role,
+      {
+        takes: r.takes.map((k) => CARGO[k].index),
+        uses: uses.map((k) => CARGO[k].index),
+        usesN: uses.map((k) => r.cycle!.uses[k]!),
+        makes,
+        makesAt: makes.map((k) => CARGO[k].index),
+        makesN: makes.map((k) => r.cycle!.makes[k]!),
+      },
+    ];
+  }),
+) as Record<DepotRole, CycleIndex>;
+
 /** A store: keeps goods for routed trains, its Takes set on its card (a warehouse, a river landing). */
 export const isStore = (role: DepotRole): boolean => role === "warehouse" || role === "landing";
 
@@ -2343,15 +2374,16 @@ export class Economy {
   working(d: DepotState): boolean {
     const cycle = RECIPES[d.role].cycle;
     if (!cycle || d.rate <= 0) return false;
-    if (cycle.eats) return RECIPES[d.role].takes.some((k) => d.piles[CARGO[k].index] > 0);
-    for (const k in cycle.uses) if (d.piles[CARGO[k as CargoKind].index] < cycle.uses[k as CargoKind]!) return false;
-    let made = false;
-    for (const k in cycle.makes) {
-      made = true;
-      if (roomFor(d, k as CargoKind, cycle.makes[k as CargoKind]!) > 0) return true;
+    // (By goods' indices, worked out once: `CYCLES`.)
+    const c = CYCLES[d.role];
+    if (cycle.eats) {
+      for (const i of c.takes) if (d.piles[i] > 0) return true;
+      return false;
     }
+    for (let k = 0; k < c.uses.length; k++) if (d.piles[c.uses[k]] < c.usesN[k]) return false;
+    for (let k = 0; k < c.makes.length; k++) if (roomFor(d, c.makes[k], c.makesN[k]) > 0) return true;
     // (A cycle that makes nothing, as a power station's, runs on its inputs alone.)
-    return !made;
+    return c.makes.length === 0;
   }
 
   /** `needsService`, kept from a `depotUnder` call through the `depotCap` that made it (`ECONOMY_MEMO`). */
@@ -4229,18 +4261,19 @@ export class Economy {
       const cycle = RECIPES[d.role].cycle!;
       if (d.timer < cycleTicks(cycle.seconds, d.rate)) continue;
       d.timer = 0;
+      const c = CYCLES[d.role];
       if (cycle.eats) {
-        for (const k of RECIPES[d.role].takes) if (d.piles[CARGO[k].index] > 0) d.piles[CARGO[k].index]--;
+        for (const i of c.takes) if (d.piles[i] > 0) d.piles[i]--;
         continue;
       }
-      for (const k in cycle.uses) d.piles[CARGO[k as CargoKind].index] -= cycle.uses[k as CargoKind]!;
+      for (let k = 0; k < c.uses.length; k++) d.piles[c.uses[k]] -= c.usesN[k];
       // Only what fits is made: a full pile's share of the cycle isn't (a mine full of ore makes coal), and a pile
       // with room for less than the cycle makes is topped up to its cap.
-      for (const k in cycle.makes) {
-        const n = roomFor(d, k as CargoKind, cycle.makes[k as CargoKind]!);
+      for (let k = 0; k < c.makes.length; k++) {
+        const n = roomFor(d, c.makes[k], c.makesN[k]);
         if (n === 0) continue;
-        d.piles[CARGO[k as CargoKind].index] += n;
-        this.made[CARGO[k as CargoKind].index] += n;
+        d.piles[c.makesAt[k]] += n;
+        this.made[c.makesAt[k]] += n;
       }
     }
     // Towns post mail (Game mode's Post office), looked at once a second.
