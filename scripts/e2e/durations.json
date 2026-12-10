@@ -1,5 +1,5 @@
 {
- "_about": "Seconds per e2e suite (and per group for the split suites), for CI's shard balancing (scripts/e2e/ci.mjs): from CI's all-suites run of 2026-11-07 on GitHub's 4-core runners (touch: affected.mjs's GROUP_SECONDS × 1.3, its measured ratio there). Refresh from a run's e2e-results.json ('measured'). A suite missing here: 300. A group missing: its suite's seconds shared out over its groups. Suites added since (rotate … history, 2026-12-05): their seconds in a full run in a loaded 4-core cloud container (two suites at once), rounded up; flip from its 8 min estimate. Without an entry a suite was given 300 s, and so CI's 10 min kill (twice the estimate, at least 10 min): halt-names (730 s), seaport (700), tray-shelves (600) and history (700) timed out. One table (report T8): affected.mjs's estimate reads it too, and `e2e:affected -- --check` fails on a suite without an entry. Refresh with node scripts/e2e/fold-durations.mjs <e2e-results.json>... The suites moved onto scripts/e2e/lib/boot.mjs (2026-12-10: new-game, grand, wonders, water, signals, research, tutorial, halt-names, seaport, sites): their whole-run and per-group seconds measured on that branch in a 4-core cloud container, two suites at once, the mean of three or more passing runs (grand's projects alone, with its setup).",
+ "_about": "Seconds per e2e suite (and per group for the split suites), for CI's shard balancing (scripts/e2e/ci.mjs): from CI's all-suites run of 2026-11-07 on GitHub's 4-core runners (touch: affected.mjs's GROUP_SECONDS × 1.3, its measured ratio there). Refresh from a run's e2e-results.json ('measured'). A suite missing here: 300. A group missing: its suite's seconds shared out over its groups. Suites added since (rotate … history, 2026-12-05): their seconds in a full run in a loaded 4-core cloud container (two suites at once), rounded up; flip from its 8 min estimate. Without an entry a suite was given 300 s, and so CI's 10 min kill (twice the estimate, at least 10 min): halt-names (730 s), seaport (700), tray-shelves (600) and history (700) timed out. One table (report T8): affected.mjs's estimate reads it too, and `e2e:affected -- --check` fails on a suite without an entry. Refresh with node scripts/e2e/fold-durations.mjs <e2e-results.json>... The suites moved onto scripts/e2e/lib/boot.mjs (2026-12-10: new-game, grand, wonders, water, signals, research, tutorial, halt-names, seaport, sites): their whole-run and per-group seconds measured on that branch in a 4-core cloud container, two suites at once, the mean of three or more passing runs (grand's projects alone, with its setup). Batch 3 (sky, cloud, click, depot-tracks, kits-game, station-upgrade, tech-tree-5, tray-shelves) measured the same way.",
  "overhead": 30,
  "suites": {
   "touch": 2400,
@@ -91,7 +91,7 @@
   "destinations": 220,
   "fairs": 110,
   "overhauls": 60,
-  "sky": 3140,
+  "sky": 1108,
   "situation-help": 160,
   "situation-blocks": 125,
   "situation-loops": 170,
@@ -117,11 +117,11 @@
    "pairs": 216
   },
   "sky": {
-   "no-summit": 650,
-   "older-map": 650,
-   "summit-for-sale": 650,
-   "summit-found": 650,
-   "user": 650
+   "no-summit": 48,
+   "older-map": 325,
+   "summit-for-sale": 343,
+   "summit-found": 193,
+   "user": 200
   },
   "touch": {
    "sandbox-shelves": 51,
