@@ -14,50 +14,37 @@
 // Then 360×740 (the row still scrolls cleanly, tiles still 44 px or more) and desktop (hover says the shelf's line and
 // what's in it), each with step 6's fit across the three tabs.
 //
-// Starts its own dev server (5392, or the next free port). Chromium: $CHROMIUM_PATH, else /opt/pw-browsers/chromium.
-import { existsSync, mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
+// Groups, each on a page of its own (a new game): `phone` (1-4), `phone-fit` (5-6: everything learned and one of each
+// industry in the toy box, as 2 and 4 leave it), `phone-360` and `desktop`.
+//
+// On lib/boot.mjs's defaults: the test clock (nothing here runs on game time: the tray's taps, a drag, a long press
+// decided by the page's own timer), Battery saver on the desktop page (the quality tier is the scene's: the tray's tiles
+// and tooltips are laid out the same), the clocks held still. Phone pages at DPR 1 for `phone` (its checks read boxes
+// in CSS pixels, the game's state and the tooltip's words), but at DPR 2, as a phone is, where a check fits names
+// inside their tiles (`phone-fit`, `phone-360`): a label's wrap and line height come from the text's layout, which can
+// round differently at a device scale of 1 than on a phone. The desktop page at 1280×800, DPR 1, as before. The tray's
+// pictures are only measured as boxes (in their slot, not stretched, not a speck), never compared as pixels.
+import { boot } from "../../scripts/e2e/lib/boot.mjs";
+import { still } from "../../scripts/e2e/lib/still.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const OUT = process.argv[2] ?? "e2e-out/tray-shelves";
-mkdirSync(OUT, { recursive: true });
-const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5392, strictPort: false }, logLevel: "error" });
-await server.listen();
-const PAGE = server.resolvedUrls.local[0];
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const errors = [];
-let failures = 0;
-let checks = 0;
-const check = (what, ok, detail = "") => {
-  checks++;
-  if (!ok) failures++;
-  console.log(ok ? "PASS" : "FAIL", what, ok ? "" : detail);
-};
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const e2e = boot("tray-shelves", { out: process.argv[2], ignoreConsole: /ResizeObserver/ });
+const { check, suite } = e2e;
 const SHELVES = ["Wood & crafts", "Farms & food", "Mines & works", "Town & power", "Stations", "Loading", "Engine sheds", "Sea & air", "Signal boxes", "Scenery"];
+/** (A label's text layout as a phone's: see the header.) */
+const PHONE_DPR = 2;
 
-/** A page at `view`, in a new Game, with CDP touches (a phone) or the mouse (desktop). */
-async function open(view) {
-  const ctx = await b.newContext(view);
-  const p = await ctx.newPage();
-  p.on("pageerror", (e) => errors.push(e.message));
-  p.on("console", (m) => {
-    if (m.type() === "error" && !/ResizeObserver/.test(m.text())) errors.push(`console: ${m.text()}`);
-  });
-  await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-  const cdp = view.hasTouch ? await ctx.newCDPSession(p) : null;
+/** A page (`opts` as e2e.page's), in a new Game, with CDP touches (a page with touch) or the mouse (desktop). */
+async function open(opts) {
+  const p = await e2e.page(opts);
+  const cdp = opts.touch === false ? null : await p.context().newCDPSession(p);
   const now = () => Date.now() / 1000;
   const touch = (type, x, y, t = now()) => cdp.send("Input.dispatchTouchEvent", { type, timestamp: t, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
-  const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const frames = () => e2e.frames(p);
   const tap = async (x, y) => {
     const t = now();
     await touch("touchStart", x, y, t);
     await touch("touchEnd", x, y, t + 0.08);
     await frames();
-    await sleep(200);
   };
   /** A finger from `a` to `to`: up out of the tray first (as a pick-up is), then across, held still, lifted. */
   const drag = async (a, to) => {
@@ -74,7 +61,6 @@ async function open(view) {
     }
     await touch("touchEnd", to[0], to[1], t + 0.03 * steps + 0.4);
     await frames();
-    await sleep(400);
   };
   /** The centre of the first shown element matching `selector` (its text starting `text`), scrolled into view, or null. */
   const centre = (selector, text) =>
@@ -88,40 +74,50 @@ async function open(view) {
       },
       { selector, text },
     );
+  /** Tap (or click) the element: scrolled into view, once it stands still (lib/still.mjs), at its middle; then two frames. */
   const tapEl = async (selector, text) => {
     if (!(await centre(selector, text))) return false;
-    await frames();
+    await still(p, selector, text, 15000);
     const at = await centre(selector, text);
+    if (!at) return false;
     if (cdp) await tap(...at);
-    else await p.mouse.click(...at);
-    await sleep(250);
+    else {
+      await p.mouse.click(...at);
+      await frames();
+    }
     return true;
   };
   const shelfTile = (name) => `.scroller .tray-group[data-shelf="${name}"]`;
   const shelves = () => p.evaluate(() => [...document.querySelectorAll(".scroller .tray-group")].map((g) => g.dataset.shelf));
-  const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png`, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
-  const settle = () => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
+  const shot = (n) => e2e.shot(p, n, { type: "png" });
+  const settle = () => e2e.settle(p);
+  /** The tray tab `id` open (its button marked): at most 5 s. */
+  const tabOpen = (id) => e2e.until(p, (id) => !!document.querySelector(`.tabs [data-tab="${id}"].active`), id, 5000);
+  /** The element scrolled into view and standing still: its centre. */
+  const steady = async (selector) => {
+    await centre(selector);
+    await still(p, selector, undefined, 15000);
+    return centre(selector);
+  };
+  /** The tray's top level showing `n` shelves (after everything's learned): at most 10 s. */
+  const shelvesShown = (n) => e2e.until(p, (n) => document.querySelectorAll(".scroller .tray-group").length >= n, n, 10000);
 
-  await p.goto(PAGE);
-  await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-  await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((b) => !b.hidden && b.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-  await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 240000 });
-  await settle();
-  await p.keyboard.press("Escape");
-  // (The coach's first steps out of the way: not what's tested.)
-  await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
+  await e2e.openGame(p);
   /** Learn every blueprint (setup shortcut), the tray told as a finished study tells it. */
-  const learnAll = () =>
-    p.evaluate(async () => {
+  const learnAll = async () => {
+    await p.evaluate(async () => {
       const { BLUEPRINTS } = await import("/src/game/blueprints.ts");
       const w = window.woodrail;
       for (const bp of BLUEPRINTS) w.learn(bp.id);
       w.hud.refreshTrayBadges();
       w.hud.trayLearned();
     });
+    // (The tray drawn again with its new tabs and shelves.)
+    await frames();
+  };
   /** The tray tab named `name` tapped, found by its id (its word shows as a picture on a narrow phone). */
   const tab = (name) => tapEl(`.tabs [data-tab="${name.toLowerCase()}"]`);
-  return { p, ctx, tap, drag, centre, tapEl, tab, shelfTile, shelves, shot, settle, frames, learnAll, cdp };
+  return { p, tap, drag, centre, steady, tabOpen, tapEl, tab, shelfTile, shelves, shelvesShown, shot, settle, frames, learnAll, cdp };
 }
 
 /**
@@ -176,21 +172,35 @@ async function fitTab(P, tabName, tag) {
     if (await P.centre(".scroller .tray-back")) await P.tapEl(".scroller .tray-back");
     await P.tapEl(P.shelfTile(name));
     await P.frames();
-    // (Item pictures come as they're drawn: a moment for this shelf's.)
-    await sleep(300);
+    // (Item pictures come as they're drawn, a few a frame (main.ts, `wantPictures`): this shelf's in, each one's image
+    // loaded, before they're measured. At most 5 s: a picture still to come is left out of the check, as before.)
+    await e2e.until(P.p, () => !document.querySelector(".tray .scroller [data-thumb]") && [...document.querySelectorAll(".tray .scroller .icon img")].every((i) => i.complete), null, 5000);
     n += await P.p.evaluate(() => document.querySelectorAll(".tray .scroller .tray-item").length);
     bad.push(...(await misfits(P.p)).map((m) => ({ at: name, ...m })));
   }
   check(`${tag}: ${tabName} tab, every shelf's and item's name and picture inside its tile (${n} tiles)`, n > 0 && bad.length === 0, JSON.stringify(bad.slice(0, 6)));
 }
 
+/** One of each industry the Industries tab shows put in the toy box (setup shortcut, not under test: a drop then needs no workshop or coins). The catalogue's keys, shelf by shelf. */
+const stockIndustries = (p) =>
+  p.evaluate(async () => {
+    const { GAME_INDUSTRY_TAB, shownGroups, trayKey } = await import("/src/ui/tray-catalogue.ts");
+    const w = window.woodrail;
+    const shown = shownGroups(GAME_INDUSTRY_TAB, w.hud.trayKnown);
+    for (const g of shown) for (const i of g.items) w.progress().add(trayKey(i), 1);
+    w.hud.refreshTrayBadges();
+    // (The gifts, Grand Central and the Royal shed, show once given: not here.)
+    return Object.fromEntries(shown.map((g) => [g.label, g.items.map(trayKey)]));
+  });
+
 // ---- the phone, 390×844 ----------------------------------------------------------------------------------------
-{
-  const P = await open({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+suite.add("phone", async () => {
+  const P = await open({});
   const { p } = P;
 
   // 1. A new game: straight onto Town & power's items.
   await P.tapEl(".tabs button", "Industries");
+  await P.tabOpen("industries");
   const fresh = await p.evaluate(() => ({ shelves: document.querySelectorAll(".scroller .tray-group").length, keys: [...document.querySelectorAll(".scroller .tray-item[data-key]")].map((e) => e.dataset.key) }));
   check(
     "1. a new game's Industries tab opens straight onto the workshop's shelf: workshop and school, no shelf to pick, no kits",
@@ -201,8 +211,8 @@ async function fitTab(P, tabName, tag) {
 
   // 2. Everything learned: the ten shelves, in order, each a good target, the row scrolling in the tray.
   await P.learnAll();
-  await sleep(600);
   await P.tapEl(".tabs button", "Industries");
+  await P.shelvesShown(SHELVES.length);
   check("2. everything learned: the ten shelves, in order", JSON.stringify(await P.shelves()) === JSON.stringify(SHELVES), JSON.stringify(await P.shelves()));
   const fit = await p.evaluate(() => {
     const s = document.querySelector(".tray .scroller");
@@ -216,38 +226,31 @@ async function fitTab(P, tabName, tag) {
 
   // 3. A long press on a shelf: its name and its line.
   {
-    const at = await P.centre(P.shelfTile("Loading"));
+    const at = await P.steady(P.shelfTile("Loading"));
     const t = Date.now() / 1000;
     await P.cdp.send("Input.dispatchTouchEvent", { type: "touchStart", timestamp: t, touchPoints: [{ x: at[0], y: at[1], id: 1 }] });
     // (Shown at TRAY_INFO_MS by the page's timer: waited for, as a slow SwiftShader frame can be late.)
-    await p.waitForFunction(() => { const e = document.querySelector(".tooltip"); return !!e && !e.hidden; }, null, { timeout: 5000, polling: 100 }).catch(() => {});
+    await e2e.until(p, () => { const e = document.querySelector(".tooltip"); return !!e && !e.hidden; }, null, 5000);
     const tip = await p.evaluate(() => {
       const e = document.querySelector(".tooltip");
       return e && !e.hidden ? { name: e.querySelector(".tip-name")?.textContent, detail: e.querySelector(".tip-detail")?.textContent } : null;
     });
     await P.shot("3-long-press-390");
     await P.cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", timestamp: t + 0.9, touchPoints: [] });
-    await sleep(300);
+    // (The lift handled, and what it might have opened drawn.)
+    await P.frames();
     check("3. a long press on Loading says what it's for", tip?.name === "Loading" && /warehouse/i.test(tip?.detail ?? "") && /load trains faster/.test(tip?.detail ?? ""), JSON.stringify(tip));
-    const still = await p.evaluate(() => !!document.querySelector(".scroller .tray-back"));
-    check("3. …and opens nothing (the press only showed its line)", !still);
+    const opened = await p.evaluate(() => !!document.querySelector(".scroller .tray-back"));
+    check("3. …and opens nothing (the press only showed its line)", !opened);
     await p.evaluate(() => window.woodrail.hud.tips?.hide?.());
   }
 
   // 4. Each shelf: its items, and one put on the map from it.
-  // (Setup shortcuts, not under test: one of each in the toy box, so a drop needs no workshop or coins.)
-  const expected = await p.evaluate(async () => {
-    const { GAME_INDUSTRY_TAB, shownGroups, trayKey } = await import("/src/ui/tray-catalogue.ts");
-    const w = window.woodrail;
-    const shown = shownGroups(GAME_INDUSTRY_TAB, w.hud.trayKnown);
-    for (const g of shown) for (const i of g.items) w.progress().add(trayKey(i), 1);
-    w.hud.refreshTrayBadges();
-    // (The gifts, Grand Central and the Royal shed, show once given: not here.)
-    return Object.fromEntries(shown.map((g) => [g.label, g.items.map(trayKey)]));
-  });
-  await sleep(400);
+  const expected = await stockIndustries(p);
+  await P.frames();
   for (const [k, name] of SHELVES.entries()) {
     await P.tapEl(".tabs button", "Industries");
+    await P.tabOpen("industries");
     if (await P.centre(".scroller .tray-back")) await P.tapEl(".scroller .tray-back");
     const badge = await p.evaluate((sel) => document.querySelector(sel)?.querySelector(".count")?.textContent ?? null, P.shelfTile(name));
     const opened = await P.tapEl(P.shelfTile(name));
@@ -298,7 +301,7 @@ async function fitTab(P, tabName, tag) {
     await P.frames();
     await P.settle();
     const was = await p.evaluate(() => ({ pieces: [...window.woodrail.layout.pieceIds()], props: [...window.woodrail.props.all()].map((q) => q.id) }));
-    const from = await P.centre(`.scroller .tray-item[data-key="${spot.key}"]`);
+    const from = await P.steady(`.scroller .tray-item[data-key="${spot.key}"]`);
     const to = await p.evaluate(({ x, z }) => {
       const w = window.woodrail;
       const v = new w.camera.position.constructor(x, 0, z).project(w.camera);
@@ -322,11 +325,22 @@ async function fitTab(P, tabName, tag) {
     // (The tray's next one waits ready: put away with a tap on Back.)
     await p.evaluate(() => window.woodrail.interaction.clearSelection?.());
   }
+  await e2e.close(p);
+});
+
+// ---- the phone, 390×844, at a phone's DPR: Show me's way in, and names and pictures inside their tiles -------------
+suite.add("phone-fit", async () => {
+  const P = await open({ deviceScaleFactor: PHONE_DPR });
+  const { p } = P;
+  // (Setup, as `phone` leaves it: everything learned, one of each industry in the toy box.)
+  await P.learnAll();
+  await stockIndustries(p);
+  await P.frames();
 
   // 5. Show me's way in: the Grand Central toast's tap opens "Industries tab, Stations".
   await P.tapEl(".tabs button", "Track");
   await p.evaluate(() => window.woodrail.hud.openTray("industries", "Stations"));
-  await sleep(400);
+  await e2e.until(p, () => document.querySelector(".tray")?.dataset.shelf === "Stations", null, 5000);
   const onStations = await p.evaluate(() => document.querySelector(".tray")?.dataset.shelf);
   check("5. a guide opening \"Industries tab, Stations\" lands on the Stations shelf", onStations === "Stations", String(onStations));
 
@@ -334,16 +348,16 @@ async function fitTab(P, tabName, tag) {
   for (const tab of ["Industries", "Track", "Trains"]) await fitTab(P, tab, "6. 390");
   await P.tab("Industries");
   await P.shot("6-fit-390");
-  await P.ctx.close();
-}
+  await e2e.close(p);
+});
 
 // ---- the small phone, 360×740 ----------------------------------------------------------------------------------
-{
-  const P = await open({ viewport: { width: 360, height: 740 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
+suite.add("phone-360", async () => {
+  const P = await open({ viewport: { width: 360, height: 740 }, touch: true, deviceScaleFactor: PHONE_DPR });
   const { p } = P;
   await P.learnAll();
-  await sleep(600);
   await P.tapEl(".tabs button", "Industries");
+  await P.shelvesShown(SHELVES.length);
   const fit = await p.evaluate(() => {
     const s = document.querySelector(".tray .scroller");
     const tiles = [...s.querySelectorAll(".tray-group")].map((g) => g.getBoundingClientRect());
@@ -353,25 +367,25 @@ async function fitTab(P, tabName, tag) {
   check("360: the ten shelves, 44 px or more, scrolling in the tray (not the page), no name cut off", fit.n === 10 && fit.min >= 44 && fit.scrolls && fit.page && fit.cut.length === 0, JSON.stringify(fit));
   await P.shot("6-shelves-360");
   await p.evaluate(() => (document.querySelector(".tray .scroller").scrollLeft = 1e5));
-  await sleep(300);
+  await P.frames();
   await P.shot("6-shelves-360-end");
   // The last shelf, scrolled to and tapped: open.
   await P.tapEl(P.shelfTile("Scenery"));
   check("360: the last shelf, scrolled to, opens with a tap", (await p.evaluate(() => document.querySelector(".tray")?.dataset.shelf)) === "Scenery");
   for (const tab of ["Industries", "Track", "Trains"]) await fitTab(P, tab, "360");
-  await P.ctx.close();
-}
+  await e2e.close(p);
+});
 
 // ---- desktop ---------------------------------------------------------------------------------------------------
-{
-  const P = await open({ viewport: { width: 1280, height: 800 } });
+suite.add("desktop", async () => {
+  const P = await open({ viewport: { width: 1280, height: 800 }, touch: false });
   const { p } = P;
   await P.learnAll();
-  await sleep(600);
   await P.tapEl(".tabs button", "Industries");
-  const at = await P.centre(P.shelfTile("Signal boxes"));
+  await P.shelvesShown(SHELVES.length);
+  const at = await P.steady(P.shelfTile("Signal boxes"));
   await p.mouse.move(at[0], at[1]);
-  await p.waitForFunction(() => { const e = document.querySelector(".tooltip"); return !!e && !e.hidden; }, null, { timeout: 5000, polling: 100 }).catch(() => {});
+  await e2e.until(p, () => { const e = document.querySelector(".tooltip"); return !!e && !e.hidden; }, null, 5000);
   const tip = await p.evaluate(() => {
     const e = document.querySelector(".tooltip");
     return e && !e.hidden ? { name: e.querySelector(".tip-name")?.textContent, detail: e.querySelector(".tip-detail")?.textContent, use: e.querySelector(".tip-use")?.textContent } : null;
@@ -380,11 +394,7 @@ async function fitTab(P, tabName, tag) {
   await P.shot("7-desktop-hover");
   await p.mouse.move(5, 5);
   for (const tab of ["Industries", "Track", "Trains"]) await fitTab(P, tab, "desktop");
-  await P.ctx.close();
-}
+  await e2e.close(p);
+});
 
-check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
-console.log(`${checks - failures}/${checks} passed`);
-await b.close();
-await server.close();
-process.exit(failures > 0 ? 1 : 0);
+await e2e.finish();

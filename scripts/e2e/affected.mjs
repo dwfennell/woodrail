@@ -31,7 +31,7 @@ export const SUITES = {
   decks: { script: "e2e:decks" },
   kits: { script: "e2e:kits" },
   "kits-game": { script: "e2e:kits-game", groups: true },
-  "tray-shelves": { script: "e2e:tray-shelves" },
+  "tray-shelves": { script: "e2e:tray-shelves", groups: true },
   "yard-machines": { script: "e2e:yard-machines" },
   "station-clock": { script: "e2e:station-clock" },
   "big-stations": { script: "e2e:big-stations" },
@@ -40,7 +40,7 @@ export const SUITES = {
   "line-pegs": { script: "e2e:line-pegs" },
   landscaping: { script: "e2e:landscaping" },
   "plots-ready": { script: "e2e:plots-ready" },
-  "station-upgrade": { script: "e2e:station-upgrade" },
+  "station-upgrade": { script: "e2e:station-upgrade", groups: true },
   "station-touches": { script: "e2e:station-touches" },
   lift: { script: "e2e:lift" },
   loop: { script: "e2e:loop" },
@@ -118,7 +118,7 @@ export const SUITES = {
   "line-details": { script: "e2e:line-details" },
   "swap-engine": { script: "e2e:swap-engine" },
   history: { script: "e2e:history" },
-  "tech-tree-5": { script: "e2e:tech-tree-5" },
+  "tech-tree-5": { script: "e2e:tech-tree-5", groups: true },
   places: { script: "e2e:places", groups: true },
   // (In Playwright's WebKit: CI installs it on the shard that runs it, scripts/e2e/ci.mjs `webkit`.)
   webkit: { script: "e2e:webkit", groups: true, browser: "webkit" },
@@ -204,7 +204,7 @@ export const RULES = [
   // The suites themselves, and what they share.
   ["scripts/e2e/lib/**", SMOKE],
   // (The shared start-up: the suites built on it. Add each suite moved onto it.)
-  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial", "halt-names", "seaport", "sites", "places", "webkit", "sky", "click", "depot-tracks", "kits-game"]],
+  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial", "halt-names", "seaport", "sites", "places", "webkit", "sky", "click", "depot-tracks", "kits-game", "station-upgrade", "tech-tree-5", "tray-shelves"]],
   ["scripts/e2e/feedback-flow.mjs", ["touch:feedback", "click:feedback"]],
   ["scripts/e2e/pin-clocks.mjs", [...SMOKE, "station-clock", "signals", "life", "gl-lost"]],
   ["scripts/e2e/affected.mjs", []],

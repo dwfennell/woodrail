@@ -284,6 +284,20 @@
    "kits": 219,
    "dairy": 120,
    "next-nodes": 160
+  },
+  "station-upgrade": {
+   "upgrade": 270,
+   "moves-houses": 228
+  },
+  "tech-tree-5": {
+   "hilltop": 296,
+   "river": 346
+  },
+  "tray-shelves": {
+   "phone": 245,
+   "phone-fit": 280,
+   "phone-360": 140,
+   "desktop": 140
   }
  }
 }
