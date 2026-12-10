@@ -3602,13 +3602,25 @@ class Playthrough {
    * planks for the school". Back to Research first once the starved towns have had some, or after `SCHOOL_SHARE_FOR`
    * minutes (left sharing until a 22-plank city had a quarter of them, research stalled 24-25 min on seeds 1, 3 and 4).
    * With BALANCE_SCHOOL=share or =first, the school is left as set.
+   *
+   * So are the towns that want planks when none of them has had any for `STARVED` minutes, as `shopThrough` counts it:
+   * no town on the line growing for a quarter of an hour, their bars standing still. Sweep 2026-12-10, seeds 12 and 36:
+   * Thimble Cross, past the sawmill on a 16-stop line, sat at 8/14 from minute 33 to 79 while the planks went to the
+   * school's research and the workshop's spare before the train came round to it; at 0 it would have tripped this in 5
+   * minutes. (Any one town stuck, not all of them, cost seeds 0, 5, 6 and 8 a third of their research: a city's bar is
+   * often still for 15 min with the others fed.)
    */
   schoolThrough(towns: number[]): void {
     const P = this.p;
     const w = P.w;
     const school = w.economy.depotAtPiece(this.school);
     if (!school || ENV.BALANCE_SCHOOL === "share" || ENV.BALANCE_SCHOOL === "first") return;
-    const starving = towns.filter((t) => (this.emptyFor.get(t) ?? 0) >= SCHOOL_STARVED);
+    // (Counted again from the school's last set back, as `emptyFor` is: one shared for and still stuck waits its quarter
+    // of an hour again, so the research isn't left sharing ten minutes in every twelve.)
+    const stuck = (t: number) => P.minute - Math.max(this.planksIn.get(t)?.at ?? P.minute, this.backAt.get(t) ?? 0) >= STARVED;
+    const wanting = towns.filter((t) => P.town.wants(t, "planks"));
+    const still = wanting.length > 0 && wanting.every(stuck) ? wanting : [];
+    const starving = towns.filter((t) => (this.emptyFor.get(t) ?? 0) >= SCHOOL_STARVED || still.includes(t));
     // (What the player sees on the engine card: "Keeping n planks for the school".)
     const found = w.sim.findCar(this.timber);
     const held = !!found && researchLacking(P.progress, "planks") > 0 && found.train.cars.some((c) => w.economy.cargoOf(c.id).kind === "planks");
@@ -3619,10 +3631,13 @@ class Playthrough {
       this.sharedAt = P.minute;
       P.happened++;
       const names = starving.map((t) => w.landscape.towns.find((x) => x.id === t)?.name ?? "?").join(", ");
-      P.note(`no planks for ${SCHOOL_STARVED} min at ${names}, which wants them, and the goods train keeps planks for the school: the school set to Shares with towns`);
-    } else if (!school.takesAll && (P.minute - this.sharedAt >= SCHOOL_SHARE_FOR || this.sharedFor.every((t) => !P.town.wants(t, "planks") || (P.town.status(t).got.planks ?? 0) > 0))) {
+      P.note(`no planks for ${starving.some((t) => !still.includes(t)) ? SCHOOL_STARVED : STARVED} min at ${names}, which wants them, and the goods train keeps planks for the school: the school set to Shares with towns`);
+    } else if (!school.takesAll && (P.minute - this.sharedAt >= SCHOOL_SHARE_FOR || this.sharedFor.every((t) => !P.town.wants(t, "planks") || ((P.town.status(t).got.planks ?? 0) > 0 && (this.planksIn.get(t)?.at ?? P.minute) >= this.sharedAt)))) {
       w.economy.setTakesAll(school.id, true);
-      for (const t of this.sharedFor) this.emptyFor.set(t, 0);
+      for (const t of this.sharedFor) {
+        this.emptyFor.set(t, 0);
+        this.backAt.set(t, P.minute);
+      }
       P.happened++;
       P.note(`the school back to Research first (${P.minute - this.sharedAt} min after)`);
     }
@@ -3665,6 +3680,8 @@ class Playthrough {
   private sharedAt = 0;
   /** Minutes in a row each town on the line has sat at 0 of the planks it wants (`schoolThrough`). */
   private readonly emptyFor = new Map<number, number>();
+  /** The minute the school was last set back to Research first after sharing for each town (`schoolThrough`). */
+  private readonly backAt = new Map<number, number>();
   /** Times the school was set to Shares with towns for a starving town. */
   schoolShared = 0;
 
