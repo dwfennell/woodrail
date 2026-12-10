@@ -13,7 +13,8 @@ name: e2e
 on:
   push:
     branches: ["claude/**"]
-    paths-ignore: ["docs/**"]
+    # Not for docs alone, but for the maps under docs/agents/reports/*.txt: suites load them (report T7).
+    paths: ["**", "!docs/**", "docs/agents/reports/*.txt"]
   workflow_dispatch:
     inputs:
       ref:

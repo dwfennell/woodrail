@@ -27,7 +27,8 @@ The helper is `scripts/e2e/lib/groups.mjs` (suites split into groups use it dire
 | `rm -rf .e2e-cache` | forget every checkpoint |
 
 **The key** (`sourceKey()` in groups.mjs) is git's index (every tracked file's blob id) plus the content of every
-changed or new file, leaving out `docs/**` and `*.md`. Any change to code, assets, package.json or the e2e scripts runs
+changed or new file, leaving out `docs/**` (but not the maps suites load, `docs/agents/reports/*.txt`) and `*.md`;
+and the knobs that change what a pass means, `E2E_CLOCK`, `E2E_SPEED`, `E2E_PHONE_DPR` and `E2E_CPU`. Any change to code, assets, package.json or the e2e scripts runs
 everything again; editing a doc doesn't. Not a git checkout: no key, nothing skipped.
 
 **A group passes** when every check it made passed and the page threw nothing while it ran. A failed group isn't
@@ -156,7 +157,9 @@ touch and click are selected by group: `TOUCH_INPUT` (presses, holds, drags and 
 points), `TOUCH_TRAINS` and `TOUCH_ROUTES` (the sim, routing), `TOUCH_UI` (the HUD), `CLICK_INPUT`; a rule for a file
 names the ones it exercises. Neither is run whole on a landing any more: **run them whole nightly**, `npm run
 e2e:affected -- --nightly --run` (about 80 min), so what the narrowed selection leaves out is still run every day.
-The estimate it prints is from each group's measured time (`GROUP_SECONDS`; else the suite's minutes shared out). The map is by hand, from what each suite's header says it drives; when you add a suite, add it to
+The estimate it prints is from `scripts/e2e/durations.json`, the one duration table (CI's too): each suite's and
+group's seconds, else the suite's shared out over its groups there. A suite needs an entry: `--check` fails without
+one. A changed map under `docs/agents/reports/*.txt` picks the suites whose scripts name it (`REPORT_MAPS`). The map is by hand, from what each suite's header says it drives; when you add a suite, add it to
 `SUITES` and give it rules for the code it's there to cover; when you add a module, a rule saves every later branch the
 core set's hour.
 
@@ -207,7 +210,8 @@ for the run (`E2E_PROFILE_TOP=n` lines). A helper's line (`settled`, `boot`, `dr
 
 ## CI: the suites on GitHub Actions (`.github/workflows/e2e.yml`)
 
-Every push to a `claude/**` branch (not one that touches only `docs/**`) runs the e2e suites in parallel on GitHub's
+Every push to a `claude/**` branch (not one that touches only `docs/**`, unless a map suites load,
+`docs/agents/reports/*.txt`) runs the e2e suites in parallel on GitHub's
 runners, on **the branch merged with main**, so a green run holds for what would land. A newer push to the same branch
 cancels the older run. To run it on demand: Actions → e2e → Run workflow, with `ref` (a branch or sha), and either
 `suites` (the gate's form: `signals touch:blocker,defaults click:desktop`) or `all`. A push whose head commit's message has the line `[e2e all]` runs every suite too (for a release point, or
@@ -226,7 +230,7 @@ The jobs:
   from apt only the first time on a new image or Playwright): each suite as the gate
   runs it (`npm run -s e2e:<suite>`, `E2E_ONLY=…` for groups); it passes on exit 0 and the gate's pass line. A failure
   is retried once (the groups that passed are cached, so only the failed ones run again); a second failure is real.
-  A suite is killed past 2.5× its estimate (15–55 min).
+  A suite is killed past 2× its estimate (10–40 min).
 - **unit 1/4 … 4/4**: vitest, the files dealt by measured time (`scripts/unit-shards.mjs`, `--plan 4` prints the
   shards; times in `scripts/unit-durations.json`, refreshed with `--write` from a Vitest JSON report: each unit job
   uploads its own as `unit-times-<i>`). A new file counts as the median.
@@ -238,8 +242,8 @@ The jobs:
 **Reading results.** The `e2e` job's summary has a table: suite (and groups), result, seconds, shard. The artifact
 `e2e-results` holds `e2e-results.json`: `ok`, `tree` (the tested merge's `git rev-parse HEAD^{tree}`: match it against
 what you land), `sha` (the ref), `main` (the main merged in), each unit's result, seconds and pass line, and
-`measured` (seconds per suite or one-group unit: copy them into `durations.json` when the shards drift out of
-balance). A failed shard uploads `e2e-logs-<N>`: `e2e-logs/<suite>.log` (both attempts) and `e2e-out/` (screenshots).
+`measured` (seconds per suite or one-group unit: `node scripts/e2e/fold-durations.mjs <e2e-results.json>...
+[--dry-run]` folds them into `durations.json`, the median of several runs, when the shards drift out of balance). A failed shard uploads `e2e-logs-<N>`: `e2e-logs/<suite>.log` (both attempts) and `e2e-out/` (screenshots).
 In the shard's own log each suite is a folded group; a failed one says `::error::<unit> failed twice`.
 
 Locally: `node scripts/e2e/ci.mjs plan --pretty [--all | --suites "…"]` prints the shards without running anything.
