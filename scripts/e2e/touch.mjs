@@ -928,7 +928,7 @@ async function shortUnderCar(ctx, p) {
     const v = new V(piece.pose.x + 18, piece.y + 4, piece.pose.z + 18).project(w.camera);
     return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight];
   }, ids.run[1]);
-  const what = await p.evaluate(([x, y]) => window.woodrail.interaction.pressAt?.(x, y)?.kind ?? null, [x, y]);
+  const what = await p.evaluate(([x, y]) => window.woodrail.interaction.pick(x, y, true)?.kind ?? null, [x, y]);
   await p.evaluate(() => window.addEventListener("pointerdown", () => (window.__downAt = performance.now()), { capture: true, once: true }));
   await touch("touchStart", x, y, Date.now() / 1000);
   const held = await p.evaluate(() => new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {

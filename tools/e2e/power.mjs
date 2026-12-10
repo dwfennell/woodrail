@@ -156,7 +156,7 @@ const dragTurbine = async (at) => {
   await frames();
   if (process.env.E2E_DEBUG) {
     await shot(`held-${Math.round(at.x)}`);
-    console.log("held:", JSON.stringify(await p.evaluate(() => ({ drag: window.woodrail.interaction.dragKind ?? null, toast: [...document.querySelectorAll(".toast")].map((e) => e.textContent) }))));
+    console.log("held:", JSON.stringify(await p.evaluate(() => ({ drag: window.woodrail.interaction.mode.kind, toast: [...document.querySelectorAll(".toast")].map((e) => e.textContent) }))));
   }
   await touch("touchEnd", 0, 0, (t += 0.05));
   await p.waitForTimeout(600);
