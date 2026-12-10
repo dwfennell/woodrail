@@ -41,13 +41,12 @@ import {
   Scene,
   SRGBColorSpace,
   Sphere,
-  Spherical,
   Vector3,
   WebGLRenderer,
   WebGLRenderTarget,
 } from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
-import { LandscapeView, type AroundPlot } from "../render/landscape-view";
+import { LandscapeView } from "../render/landscape-view";
 import { updateFarDetail } from "../render/far-detail";
 import { BIG_STATIONS, StationTouchesView } from "../render/station-touches";
 import { departures } from "./departures";
@@ -89,10 +88,12 @@ import { firstTrainMark, TOUCH_TRACK_CLEARANCE } from "./touches";
 import { nearTrack } from "../landscape/trees-aside";
 import { hillsOf } from "../landscape/hill-shape";
 import { TouchCamera } from "./touch-camera";
+import { KeyCamera } from "./key-camera";
+import { LandAround } from "./land-around";
 import { setGpuOnlyEnabled } from "../render/gpu-only";
 import { liveryOf } from "./paint-shop";
-import { hasLandForSale, keepLandForSale, landForSale, plotsAround, plotsForSale, prepareLandForSale, summitPoint, unlockPlot, type World } from "./world";
-import { plotKey, type PlotCoord } from "../landscape/grid";
+import { keepLandForSale, summitPoint, unlockPlot, type World } from "./world";
+import type { PlotCoord } from "../landscape/grid";
 import { TrafficLog } from "./traffic";
 import { BOARD_PEGS, callsAt, pegRow } from "./line-pegs";
 
@@ -147,26 +148,6 @@ const FRAME_MS = 1000 / 30;
 /** Vsync timestamps jitter: a frame due within this much of its slot still runs. */
 const FRAME_SLACK_MS = 2;
 
-/** Keys that pan the view, and which way. */
-type PanKey = "f" | "b" | "l" | "r" | "ccw" | "cw" | "up" | "down" | "fast";
-
-const PAN_KEYS: Record<string, PanKey> = {
-  w: "f",
-  s: "b",
-  a: "l",
-  d: "r",
-  arrowup: "f",
-  arrowdown: "b",
-  arrowleft: "l",
-  arrowright: "r",
-  // Q and E turn the view round the point it looks at.
-  q: "ccw",
-  e: "cw",
-  // R and F tilt it (when they aren't turning or flipping a selected piece: see `keysTaken`).
-  r: "up",
-  f: "down",
-  shift: "fast",
-};
 /** Camera distance (mm) beyond which wood and paint drop the grain, bumps and clear coat too small to see. */
 const FAR_DETAIL = 1800;
 /**
@@ -175,36 +156,12 @@ const FAR_DETAIL = 1800;
  */
 const HEM_FAR = 5000;
 
-/** Key panning covers this many camera-distances a second (so it feels the same at any zoom), easing in this long (s). */
-const KEY_PAN_SPEED = 0.9;
-const KEY_PAN_EASE = 0.12;
-/** Q / E turning speed (radians per second; Shift for faster). */
-const KEY_TURN_SPEED = 1.6;
-/** R / F tilting speed (radians per second), and the most top-down it goes (as a finger tilt). */
-const KEY_TILT_SPEED = 0.8;
-const KEY_TILT_MIN = 0.12;
 /**
  * The steepest a player may tilt the view (polar angle from straight down). Nearer top-down, trees and buildings at the
  * screen's top edge drew 1.5-2x their length in the middle and those at the bottom 0.15-0.33x, leaning and squashed
  * (QA, a phone held upright); at this, 1.33x and 0.53x. The map view and the director's glides may go steeper.
  */
 export const MIN_PITCH = 0.45;
-
-/** Is the user typing into a text field (where keys aren't for the game)? */
-function isTyping(target: EventTarget | null): boolean {
-  const el = target as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
-}
-
-/** Cheap pieces of making the land around (a plot's land, its scenery) share a slice up to this long (ms). */
-const AROUND_SLICE_MS = 8;
-/**
- * A plot chosen in Add land, not all drawn yet: its pieces (its land, scenery, felt, the draw, its ruins) run on in one
- * frame up to this long (ms), dear or not, rather than a dear one a frame.
- */
-const AROUND_CHOSEN_MS = 500;
-/** Plots of the land around are drawn at most this many at a time (batches grow to it: see `prepareAround`). */
-const AROUND_BATCH = 8;
 
 export class Game {
   readonly renderer: WebGLRenderer;
@@ -344,6 +301,8 @@ export class Game {
   private readonly e2eSpeed = e2eSpeed();
   private readonly maxSteps = this.maxFrameDt > MAX_FRAME_DT ? Math.ceil(this.maxFrameDt / SIM_DT) + 2 : MAX_STEPS_PER_FRAME;
   private followCarId = -1;
+  /** The view moved by keys (desktop: see `KeyCamera`). */
+  private readonly keyCamera: KeyCamera;
 
   constructor(
     readonly canvas: HTMLCanvasElement,
@@ -574,21 +533,10 @@ export class Game {
     }
     // Any input may change what's drawn, and set things easing (a held piece after the finger, a selection).
     for (const type of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown"]) window.addEventListener(type, () => (this.woken = true), { passive: true });
-    // WASD / arrow keys pan the view (desktop).
-    window.addEventListener("keydown", (e) => {
-      const key = PAN_KEYS[e.key.toLowerCase()];
-      if (!key || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
-      if ((key === "up" || key === "down") && this.keysTaken()) return;
-      e.preventDefault(); // arrows would scroll the page
-      this.panKeys.add(key);
-      // Panning leaves a followed train; turning keeps following it.
-      if (this.followCarId !== -1 && (key === "f" || key === "b" || key === "l" || key === "r")) this.follow(-1);
+    // WASD / arrow keys pan the view (desktop). Panning leaves a followed train; turning keeps following it.
+    this.keyCamera = new KeyCamera(this.camera, this.controls, this.director, () => this.keysTaken(), () => {
+      if (this.followCarId !== -1) this.follow(-1);
     });
-    window.addEventListener("keyup", (e) => {
-      const key = PAN_KEYS[e.key.toLowerCase()];
-      if (key) this.panKeys.delete(key);
-    });
-    window.addEventListener("blur", () => this.panKeys.clear());
     this.resize();
     this.frameLayout();
   }
@@ -729,7 +677,7 @@ export class Game {
     if (!bought) return null;
     this.invalidate();
     const t0 = performance.now();
-    this.landscapeView.addPlots(bought.slots, this.aroundReady());
+    this.landscapeView.addPlots(bought.slots, this.landAround.ready());
     this.trackChanged();
     this.depotView.setWorld(this.economy, this.layout);
     // (The plot bought is no longer around: its ruins are the land's now.)
@@ -816,7 +764,7 @@ export class Game {
   private landChanged(): void {
     this.fitBounds();
     setHazeLand(this.scene.fog as Fog, this.landscape.grid.extent());
-    this.prepareAround();
+    this.landAround.prepare();
   }
 
   /** Where the camera may look: half a plot past the land, and as far as the summit's site (`summitPoint`). */
@@ -839,18 +787,23 @@ export class Game {
     this.heldInset = -1;
   }
 
-  private aroundToken = 0;
-  /** The land around is being made ready, a slice at a time (`prepareAround`): its frames still to come, for `settled`. */
-  private aroundPreparing = false;
-  /** A plot of the land around wanted first (the one chosen in Add land: `wantAround`), or null. */
-  private aroundFirst: PlotCoord | null = null;
-
-  /** The land around that has been generated already, to show around the world. */
-  private aroundReady(): AroundPlot[] {
-    const land = this.landscape;
-    return plotsAround(land)
-      .filter((p) => hasLandForSale(land, p.px, p.pz))
-      .map((p) => ({ ...p, land: landForSale(land, p.px, p.pz) }));
+  /** The land around, made a slice a frame (see `LandAround`). */
+  private readonly landAround = new LandAround(
+    this,
+    (around) => (this.around = around),
+    () => {
+      this.fitBounds();
+      this.syncRuins();
+      this.invalidate();
+    },
+  );
+  /** The land around is being made ready (`LandAround.preparing`): its frames still to come, for `settled`. */
+  private get aroundPreparing(): boolean {
+    return this.landAround.preparing;
+  }
+  /** How many times the land around has been set making (for checks: `LandAround.runs`). */
+  get aroundToken(): number {
+    return this.landAround.runs;
   }
 
   /**
@@ -858,144 +811,8 @@ export class Game {
    * the rest. Nothing to do if it's drawn already.
    */
   wantAround(p: PlotCoord): void {
-    const drawn = this.landscapeView.aroundShown(p.px, p.pz);
-    this.aroundFirst = this.aroundPreparing && !drawn ? p : null;
-    // (Drawn already in a batch, its ruins waiting for the end with the rest's: they're built next.)
-    this.aroundRuinsNow = this.aroundPreparing && drawn;
+    this.landAround.want(p);
   }
-  /** The ruins of the land around drawn so far are wanted in the next slice (a plot chosen: `wantAround`). */
-  private aroundRuinsNow = false;
-
-  /**
-   * The land around in the order it's made: a plot wanted first (`wantAround`), then the plots for sale (beside the
-   * land: what Add land offers), then the rest, each nearest the point the camera looks at first.
-   */
-  private aroundOrder(all: readonly PlotCoord[]): PlotCoord[] {
-    const t = this.controls.target;
-    const far = (p: PlotCoord) => Math.hypot((p.px + 0.5) * PLOT_WIDTH - t.x, (p.pz + 0.5) * PLOT_DEPTH - t.z);
-    return [...all].sort((a, b) => this.aroundOrderRank(a) - this.aroundOrderRank(b) || far(a) - far(b));
-  }
-
-  /** A plot of the land around's place in `aroundOrder`: 0 wanted first, 1 for sale, 2 the rest. */
-  private aroundOrderRank(p: PlotCoord): number {
-    const first = this.aroundFirst;
-    if (first && p.px === first.px && p.pz === first.pz) return 0;
-    const g = this.landscape.grid;
-    if (this.saleKeys?.of !== g || this.saleKeys.plots !== g.plots.length) this.saleKeys = { of: g, plots: g.plots.length, keys: new Set(plotsForSale(this.landscape).map((q) => plotKey(q.px, q.pz))) };
-    return this.saleKeys.keys.has(plotKey(p.px, p.pz)) ? 1 : 2;
-  }
-  /** The plots for sale (`plotsForSale`), for `aroundOrderRank`: worked out again when the land's plots change. */
-  private saleKeys: { of: unknown; plots: number; keys: Set<number> } | null = null;
-
-  /**
-   * Make the land around the world and draw it, a piece of work a slice between frames (so nothing stalls), each plot
-   * drawn as soon as it's ready: the countryside beyond first (round all the land around there will be), then plot by
-   * plot (`aroundOrder`: one chosen in Add land first, then those for sale, nearest the view first), its land generated,
-   * its scenery made, then it and any others ready drawn together (`LandscapeView.showAround`: only their tiles built
-   * again). Does nothing more once it's all there; the same map set again finds it all made (`Game.setWorld`).
-   */
-  private prepareAround(): void {
-    const land = this.landscape;
-    const token = ++this.aroundToken;
-    this.aroundPreparing = true;
-    const all = plotsAround(land);
-    const view = () => this.landscapeView;
-    const key = (p: PlotCoord) => plotKey(p.px, p.pz);
-    const ready = (p: PlotCoord) => hasLandForSale(land, p.px, p.pz) && view().aroundReady(p.px, p.pz);
-    const shown = new Set<number>();
-    let backdrop = false;
-    /** The plots whose felt was extruded last (`warmAround`): drawn in the slice after. */
-    let warmed = "";
-    let ruins = false;
-    /** Draws of the land around so far (`showAround`): batches grow with them. */
-    let draws = 0;
-    /** One piece of work: "dear" ends the slice, "cheap" leaves room for more in it, "done" when there's no more. */
-    const work = (): "dear" | "cheap" | "done" => {
-      // The countryside beyond, round all of it (kept for the same land around).
-      if (!backdrop) {
-        backdrop = true;
-        view().prepareBackdrop(all);
-        return "dear";
-      }
-      // The ruins and secrets on plots just drawn (their models, by tile), a slice after them.
-      if (ruins || this.aroundRuinsNow) {
-        ruins = this.aroundRuinsNow = false;
-        this.syncRuins();
-        return "dear";
-      }
-      const next = this.aroundOrder(all).find((p) => !shown.has(key(p)) && !ready(p));
-      // Draw what's ready and not drawn, a few plots at a time (each plot drawn on its own builds its neighbours' felt
-      // again: a few at once build it once), its felt extruded in one slice, then drawn in the next.
-      const waiting = all.filter((p) => !shown.has(key(p)) && ready(p));
-      // When: the plot chosen in Add land at once; otherwise a batch at a time, the first one plot and each after twice
-      // the last (up to `AROUND_BATCH`): a plot soon, and few draws in all.
-      const chosen = waiting.some((p) => this.aroundOrderRank(p) === 0);
-      const flush = !next || chosen || waiting.length >= Math.min(AROUND_BATCH, 2 ** draws);
-      if (waiting.length > 0 && flush) {
-        const around = all.filter((p) => shown.has(key(p)) || ready(p)).map((p) => ({ ...p, land: landForSale(land, p.px, p.pz) }));
-        const now = around.map(key).join(",");
-        if (warmed !== now) {
-          warmed = now;
-          view().warmAround(around, all);
-          return "dear";
-        }
-        for (const p of waiting) shown.add(key(p));
-        draws++;
-        view().showAround(around, all);
-        this.around = around;
-        if (this.aroundFirst && shown.has(key(this.aroundFirst))) this.aroundFirst = null;
-        // (The chosen plot's ruins and secrets drawn a slice after, if it has any; the rest's all at once at the end.)
-        ruins =
-          chosen &&
-          waiting.some((p) => {
-            const l = landForSale(land, p.px, p.pz);
-            return (l.sites ?? []).length > 0 || (l.secrets ?? []).length > 0;
-          });
-        this.invalidate();
-        return "dear";
-      }
-      if (!next) return "done";
-      // The next plot's land (the plot, then its extras), then its scenery.
-      if (!hasLandForSale(land, next.px, next.pz)) {
-        prepareLandForSale(land, next.px, next.pz);
-        return "cheap";
-      }
-      view().prepareAround({ ...next, land: landForSale(land, next.px, next.pz) });
-      return "cheap";
-    };
-    // A slice each frame (`frame`), not on a timer: a timer starves on a slow machine, where each frame is long and
-    // the browser, a frame always wanted (`setAnimationLoop`), runs the next frame first (on CI a chosen plot, drawn in
-    // 3 s here, took 10 to 26 s, a slice every few seconds).
-    const step = () => {
-      if (token !== this.aroundToken) return void (this.aroundSlice = null);
-      if (land !== this.landscape) {
-        this.aroundSlice = null;
-        this.aroundPreparing = false;
-        return;
-      }
-      const t0 = performance.now();
-      for (;;) {
-        const r = work();
-        if (r === "done") {
-          this.aroundSlice = null;
-          this.aroundPreparing = false;
-          // (The summit's site, on the land around now made: the camera may look that far.)
-          this.fitBounds();
-          this.syncRuins();
-          this.invalidate();
-          return;
-        }
-        // A plot chosen in Add land and not all drawn yet (it, then its ruins): its pieces go on in this frame, dear or
-        // not, up to `AROUND_CHOSEN_MS` (it's what the player is looking at). Otherwise a dear piece ends the slice.
-        const chosen = this.aroundFirst !== null || this.aroundRuinsNow || ruins;
-        const spent = performance.now() - t0;
-        if (chosen ? spent >= AROUND_CHOSEN_MS : r === "dear" || spent >= AROUND_SLICE_MS) break;
-      }
-    };
-    this.aroundSlice = step;
-  }
-  /** The land around's next slice of work (`prepareAround`), run once a frame while it's being made; null when not. */
-  private aroundSlice: (() => void) | null = null;
 
   /** How many riser heights a placed bridge's arches reach down to the ground (0 for other pieces). */
   readonly bridgeLevelsOf = (p: PlacedPiece): number =>
@@ -1729,15 +1546,15 @@ export class Game {
     this.moversMoving = false;
     // Road vehicles moving in view: drawn, but they cast no shadows (their blob is baked), so no shadow pass for them.
     if (this.roadVehiclesView.update(this.economy.roadVehicles, this.camera, this.ambientEye)) ambient = true;
-    // The land around being made (`prepareAround`): a slice of it, before this frame is drawn.
-    this.aroundSlice?.();
+    // The land around being made (`LandAround.prepare`): a slice of it, before this frame is drawn.
+    this.landAround.frame();
     this.paintLinePegs();
     this.onFrame?.(dt);
     this.flourishes.update(dt);
     // A finger fling glides on between touches (a director glide or zoom takes over from it).
     if (this.director.busy) this.touchCamera.gestures.stop();
     else if (!this.touchCamera.touching) this.touchCamera.gestures.glide(dt);
-    this.keyPan(dt);
+    this.keyCamera.step(dt);
     this.director.update(dt, this.sizedW, this.sizedH, elapsed);
     // The pitch cap, but not for the map view or a glide (to the map's view, or back from it): the controls would clamp
     // them every update.
@@ -1951,91 +1768,8 @@ export class Game {
     });
   }
 
-  /** Pan keys held now (forward, back, left, right), and the pan's current velocity (world mm/s). */
-  private readonly panKeys = new Set<PanKey>();
-  private turnVelocity = 0;
-  private tiltVelocity = 0;
   /** Are R and F wanted for something else just now (a selected or held piece)? Set by the app. */
   keysTaken: () => boolean = () => false;
-  private readonly panVelocity = new Vector3();
-  private readonly panDir = new Vector3();
-  private readonly panSide = new Vector3();
-
-  /** Move the view along the ground with the pan keys: easing up to speed and back to rest, faster zoomed out. */
-  private keyPan(dt: number): void {
-    this.keyTurn(dt);
-    this.keyTilt(dt);
-    const k = this.panKeys;
-    const forward = (k.has("f") ? 1 : 0) - (k.has("b") ? 1 : 0);
-    const side = (k.has("r") ? 1 : 0) - (k.has("l") ? 1 : 0);
-    if (forward === 0 && side === 0 && this.panVelocity.lengthSq() < 1) {
-      this.panVelocity.set(0, 0, 0);
-      return;
-    }
-    if (forward !== 0 || side !== 0) this.director.cancel();
-    // Forward is the way the camera looks, flattened onto the ground.
-    this.camera.getWorldDirection(this.panDir);
-    this.panDir.y = 0;
-    if (this.panDir.lengthSq() < 1e-6) this.panDir.set(0, 0, -1);
-    this.panDir.normalize();
-    this.panSide.set(-this.panDir.z, 0, this.panDir.x);
-    const speed = KEY_PAN_SPEED * this.camera.position.distanceTo(this.controls.target) * (k.has("fast") ? 2.5 : 1);
-    const goalX = (this.panDir.x * forward + this.panSide.x * side) * speed;
-    const goalZ = (this.panDir.z * forward + this.panSide.z * side) * speed;
-    const ease = 1 - Math.exp(-dt / KEY_PAN_EASE);
-    this.panVelocity.x += (goalX - this.panVelocity.x) * ease;
-    this.panVelocity.z += (goalZ - this.panVelocity.z) * ease;
-    const dx = this.panVelocity.x * dt;
-    const dz = this.panVelocity.z * dt;
-    this.controls.target.x += dx;
-    this.controls.target.z += dz;
-    this.camera.position.x += dx;
-    this.camera.position.z += dz;
-  }
-
-  /** Turn the view round the point it looks at with Q and E, easing up to speed and back to rest. */
-  private keyTurn(dt: number): void {
-    const k = this.panKeys;
-    const turn = (k.has("cw") ? 1 : 0) - (k.has("ccw") ? 1 : 0);
-    if (turn === 0 && Math.abs(this.turnVelocity) < 1e-3) {
-      this.turnVelocity = 0;
-      return;
-    }
-    if (turn !== 0) this.director.cancel();
-    const goal = turn * KEY_TURN_SPEED * (k.has("fast") ? 2 : 1);
-    this.turnVelocity += (goal - this.turnVelocity) * (1 - Math.exp(-dt / KEY_PAN_EASE));
-    const a = this.turnVelocity * dt;
-    const t = this.controls.target;
-    const dx = this.camera.position.x - t.x;
-    const dz = this.camera.position.z - t.z;
-    const c = Math.cos(a);
-    const s = Math.sin(a);
-    this.camera.position.x = t.x + dx * c + dz * s;
-    this.camera.position.z = t.z - dx * s + dz * c;
-    this.camera.lookAt(t);
-  }
-
-  /** Tilt the view with R (toward looking straight down) and F (toward the horizon), within the camera's limits. */
-  private keyTilt(dt: number): void {
-    const k = this.panKeys;
-    const tilt = (k.has("down") ? 1 : 0) - (k.has("up") ? 1 : 0);
-    if (tilt === 0 && Math.abs(this.tiltVelocity) < 1e-3) {
-      this.tiltVelocity = 0;
-      return;
-    }
-    if (tilt !== 0) this.director.cancel();
-    const goal = tilt * KEY_TILT_SPEED * (k.has("fast") ? 2 : 1);
-    this.tiltVelocity += (goal - this.tiltVelocity) * (1 - Math.exp(-dt / KEY_PAN_EASE));
-    const t = this.controls.target;
-    this.tiltOffset.subVectors(this.camera.position, t);
-    this.tiltSph.setFromVector3(this.tiltOffset);
-    this.tiltSph.phi = Math.min(this.controls.maxPolarAngle, Math.max(KEY_TILT_MIN, this.controls.minPolarAngle, this.tiltSph.phi + this.tiltVelocity * dt));
-    this.tiltOffset.setFromSpherical(this.tiltSph);
-    this.camera.position.copy(t).add(this.tiltOffset);
-    this.camera.lookAt(t);
-  }
-  private readonly tiltOffset = new Vector3();
-  private readonly tiltSph = new Spherical();
 
   /** Something changed that the frame loop can't see (track, scenery, a selection, a resize): draw it (once). */
   /**
