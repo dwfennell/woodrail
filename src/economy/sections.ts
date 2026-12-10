@@ -2253,8 +2253,12 @@ export class Sections {
   /** Could `engine`, asking with train `u` in its way, follow it (so it's worth working out its way: `follows`)? */
   private mayFollow(info: LineInfo, engine: number, u: number): boolean {
     if (info.loose.length > 0) return true;
-    if (RULE3 && u >= 0 && info.users.includes(u) && this.coverOfNet(info) !== null) return true;
     return info.oneWay && u >= 0 && info.users.includes(u) && this.circling(engine) && this.circling(u);
+  }
+
+  /** Is a way all one-way for its network (rule 3: `oneWayAlong`, into the slot it goes to)? */
+  private oneWayWay(info: LineInfo, way: Way): boolean {
+    return this.rule3On(info) && this.oneWayAlong(info, this.alongOf(way.steps, info.topo));
   }
 
   /** Is rule 3 on anywhere on `info`'s network (every train working it has a cover: `coverOfNet`)? */
@@ -3133,7 +3137,20 @@ export class Sections {
     // (Trains on no line about: those in it going its way ahead of it, it may follow (`follows`).)
     let along: Map<number, number> | undefined;
     let ahead: Way | null = null;
-    if (u !== -1 && !short && (this.mayFollow(info, st.engine, u) || this.comingOut(st.engine) || !info.users.includes(u) || this.waitsHere(u, st.engine))) {
+    // (Rule 3 (§4.6): its way into the slot it goes to all one-way for the network, a train ahead going its way it
+    // follows. Only then is its way weighed for it: else as before, the section whole.)
+    if (u !== -1 && !short && RULE3 && info.users.includes(u) && this.rule3On(info)) {
+      const w = this.wayOn(st, info, { pieceId: st.exitPiece, entry: st.exitEntry });
+      if (w && w.dest !== DEAD_END) {
+        const al = this.alongOf(w.steps, topo);
+        if (this.oneWayAlong(info, al)) {
+          ahead = w;
+          along = al;
+          u = this.sectionUser(info, section!, st.engine, along);
+        }
+      }
+    }
+    if (u !== -1 && !short && !along && (this.mayFollow(info, st.engine, u) || this.comingOut(st.engine) || !info.users.includes(u) || this.waitsHere(u, st.engine))) {
       ahead = this.wayOn(st, info, { pieceId: st.exitPiece, entry: st.exitEntry });
       if (ahead && ahead.dest !== DEAD_END) {
         along = this.alongOf(ahead.steps, topo);
@@ -3165,7 +3182,7 @@ export class Sections {
     // (Running through a loop that's no passing place: the sections beyond it must be free too.)
     if (way && way.dest !== -1)
       for (const x of way.sections) {
-        const v = x === section ? -1 : this.sectionUser(info, x, st.engine, along ?? (info.loose.length > 0 || (info.oneWay && this.circling(st.engine)) || this.rule3On(info) ? (along = this.alongOf(way.steps, topo)) : undefined));
+        const v = x === section ? -1 : this.sectionUser(info, x, st.engine, along ?? (info.loose.length > 0 || (info.oneWay && this.circling(st.engine)) || this.oneWayWay(info, way) ? (along = this.alongOf(way.steps, topo)) : undefined));
         if (v !== -1) {
           this.hold(st, { kind: "section", engine: v });
           return false;
@@ -3887,7 +3904,7 @@ export class Sections {
     if (!way) return info.users.length < 2 || !this.headOnAlong(st, info, train, { pieceId: front.pieceId, entry });
     if (way.dest === DEAD_END) return this.deadEndWait(st, info, way);
     const ahead = new Set(way.steps.map((s) => s.pieceId));
-    let along = info.loose.length > 0 || (info.oneWay && this.circling(st.engine)) || this.rule3On(info) ? this.alongOf(way.steps, info.topo) : null;
+    let along = info.loose.length > 0 || (info.oneWay && this.circling(st.engine)) || this.oneWayWay(info, way) ? this.alongOf(way.steps, info.topo) : null;
     for (const u of info.users) {
       if (u === st.engine) continue;
       const t = this.sim.findCar(u)?.train;
