@@ -1,5 +1,6 @@
 import type { TownLedger } from "../game/town-ledger";
 import type { TownTab } from "../game/town-next";
+import { el } from "./dom";
 
 /** What the card's rows and buttons do when tapped. */
 export interface LedgerActions {
@@ -28,13 +29,6 @@ export interface NextUpView {
   title: string;
   sub: string;
   button?: { label: string; paint: "go" | "blue"; cls: string; act(): void };
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
 }
 
 /** A row of the ledger: what it is on the left, a word on it on the right (a button if it goes somewhere). */
