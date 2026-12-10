@@ -262,7 +262,7 @@ planks the bridge took, which is why ordering it only when the research isn't sh
 these five pass the 5-minute bar means taking the bridge fix out (`BALANCE_BRIDGE_ORDER_WAIT`-style tuning moved
 seeds 7 and 8 before, see above), or judging them by the bands rather than by main's exact stall.
 
-**Checks:** typecheck and lint are clean. `npx vitest run src/play` on 5104cfd: see below.
+**Checks:** typecheck and lint are clean. `npx vitest run src/play` on 5104cfd: 96 passed, 46 skipped.
 
 **Where it stands:** the City seeds (53, 74, 75, 91, 106, 176) and the flour trap on 9, 21 and 49 are fixed. Two
 flour misses are left (15, 17), with no player move found that fits a 2-plank yard. Five seeds' stalls are 6–17 min
