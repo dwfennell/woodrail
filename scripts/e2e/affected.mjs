@@ -421,6 +421,8 @@ export const RULES = [
   // The map's room and framing in it: a card's subject kept clear of the card (the train card, a place's), a line's stops
   // while planning, a plot for sale, the room on a phone.
   ["src/game/room-framing.ts", [...SMOKE, "touch:routes", "phone-room", "plots-ready", "route-insert"]],
+  // A town's card: its ledger and tabs, Next up, its Places and Treats, its fairs, its station's upgrades.
+  ["src/game/town-card-controller.ts", [...TOWNS, "civic", "fairs", "post", "grand", "locked", "station-touches", "big-stations"]],
   [["src/game/warehouse-text.ts", "src/game/cargo-drop.ts", "src/game/supply.ts"], ["warehouse", "stock-levels", "train-summary"]],
   [["src/game/map-sites.ts", "src/game/restore.ts", "src/game/across-river.ts", "src/game/map-markers.ts", "src/game/landmarks.ts", "src/game/harbours.ts"], ["sites"]],
   [["src/game/road-*", "src/game/town-cars.ts", "src/game/buses.ts", "src/game/delivery-vans.ts", "src/game/vans.ts"], ["roads", "post"]],
