@@ -22,6 +22,14 @@ export function isNewer(current: string, fetched: VersionInfo | null | undefined
   return typeof build === "string" && build !== "" && build !== current;
 }
 
+/**
+ * A newer build found: take it at once, with no ask? Only on the title screen with nothing open over it (Your games, the
+ * new-game page): no game to save, and nothing the player was in the middle of. In play, Update is offered instead.
+ */
+export function updateQuietly(at: { playing: boolean; titleShown: boolean; sheetOpen: boolean }): boolean {
+  return !at.playing && at.titleShown && !at.sheetOpen;
+}
+
 export interface UpdateCheckOptions {
   currentBuild: string;
   /** Called once, with the new build's id. */
