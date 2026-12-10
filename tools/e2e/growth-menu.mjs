@@ -374,16 +374,17 @@ await p.waitForTimeout(800);
 s = await sheet();
 const held = await p.evaluate(() => ({ card: window.woodrail.hud.depotCardOpen, offers: window.woodrail.progress().offers.length }));
 check(`${card.name} grew with its card open: the card stays, no sheet over it`, held.card && !s.open && held.offers === 1, JSON.stringify({ ...held, sheet: s.open }));
-await p.waitForFunction(() => { const b = document.querySelector(".reward-badge"); return !!b && !b.hidden && b.getBoundingClientRect().width > 0; }, null, { timeout: 10000, polling: 100 }).catch(() => {});
-s = await sheet();
-check("…the badge says an offer waits", !!s.badge, JSON.stringify(s.badge));
-// (The toast comes on over the card where there's room, else as the card closes: either way it's said.)
+// (The toast comes on over the card where there's room, else as the card closes: either way it's said. The badge is put
+// away under an open card on a phone: it's looked for once the card's closed.)
 const pick = new RegExp(`^${card.name} is a village! Pick a reward`);
 const shownNow = toasts.some((t) => pick.test(t));
 await shot("09-grew-with-card-open");
 await tap(".depot-card .close");
 const said = shownNow || (await toastCame(pick, 15000));
 check("…and its toast says to pick a reward (over the card, or as it closes)", said, JSON.stringify({ shownNow, toasts }));
+await p.waitForFunction(() => { const b = document.querySelector(".reward-badge"); return !!b && !b.hidden && b.getBoundingClientRect().width > 0; }, null, { timeout: 10000, polling: 100 }).catch(() => {});
+s = await sheet();
+check("the card closed, the badge says the offer waits", !!s.badge && s.badge.box.w > 0, JSON.stringify(s.badge));
 await tap(".reward-badge");
 await p.waitForTimeout(400);
 s = await sheet();
