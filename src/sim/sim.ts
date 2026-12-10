@@ -1,4 +1,4 @@
-import { type SignalMode, connectorRef, doubleTrack, junction, overlaps, isRack, routeFrom, type RouteStep, DECK_GLIDE_S, getPieceDef, indexOfRef, pairLeverState, MAX_CONNECTORS, normalizeAngle, pathExitConnector, pathLength, pieceOfRef, type Layout, type PieceDef } from "../track";
+import { type SignalMode, connectorRef, doubleTrack, junction, overlaps, isRack, routeFrom, type RouteStep, DECK_GLIDE_S, getPieceDef, indexOfRef, pairLeverState, MAX_CONNECTORS, normalizeAngle, pathExitConnector, pathLength, pathsAt, pieceOfRef, type Layout, type PieceDef } from "../track";
 import { CAR_SPECS, COUPLER_GAP, opposite, type CarKind, type CarLook, type Pole } from "./cars";
 import {
   ADV_BUFFER,
@@ -19,11 +19,14 @@ import { ACCELERATION, brakeTo, ENGINE_SPEED, stopDistance } from "./brakes";
 import { driveOf, hasEngine, trainLength } from "./train-cars";
 
 /**
- * `findCar` remembers where it last found each car and looks there first (`on` off: it searches every train, for
- * comparisons). `verify`: each remembered answer is searched for too, and a difference throws
+ * `findCar` remembers where it last found each car and looks there first; and each train's end faces, and a box round
+ * it, are kept as its axles' world places are worked out (`keepFaces`), for the contact checks (`resolveContacts`,
+ * `followCap`: every pair of trains a tick) to read, and to pass over a pair too far apart to touch. `on` off: it
+ * searches every train, and works every face out afresh, for comparisons. `verify` (or `MEMO_VERIFY=1` in the
+ * environment, for the long fuzz): each remembered answer is worked out afresh too, and a difference throws
  * (src/economy/sections-memo.test.ts).
  */
-export const SIM_MEMO = { on: true, verify: false, hits: { car: 0 } };
+export const SIM_MEMO = { on: true, verify: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).MEMO_VERIFY === "1", hits: { car: 0, faces: 0 } };
 
 export const SIM_HZ = 120;
 export const SIM_DT = 1 / SIM_HZ;
@@ -267,6 +270,31 @@ const face = { x: 0, y: 0, z: 0 };
 const otherFace = { x: 0, y: 0, z: 0 };
 const followFace = { x: 0, y: 0, z: 0 };
 const followOther = { x: 0, y: 0, z: 0 };
+/** `keepFaces`' and `facesOf`'s scratch face. */
+const keptFace = { x: 0, y: 0, z: 0 };
+/**
+ * A train's kept faces (`Sim.keepFaces`), in a Float64Array: its front face's x, y, z (`F_X`…), its rear face's
+ * (`R_X`…), and the box (x and z) round its axles and both faces (`MIN_X`…). Every point the contact checks measure
+ * to (an end face, or a point along a car between its axles) is in the box.
+ */
+const F_X = 0;
+const F_Y = 1;
+const F_Z = 2;
+const R_X = 3;
+const R_Y = 4;
+const R_Z = 5;
+const MIN_X = 6;
+const MIN_Z = 7;
+const MAX_X = 8;
+const MAX_Z = 9;
+const FACES = 10;
+/**
+ * Is (x, z) further than `far` (mm) from kept faces `k`'s box, in x or in z, so further than that from every point in
+ * it? (A NaN anywhere reads as near: the pair is looked at as before.)
+ */
+function farFrom(k: Float64Array, x: number, z: number, far: number): boolean {
+  return k[MIN_X] - x > far || x - k[MAX_X] > far || k[MIN_Z] - z > far || z - k[MAX_Z] > far;
+}
 
 export class Sim {
   private nextTrainId = 1;
@@ -2737,7 +2765,67 @@ export class Sim {
 
   private refreshWorld(train: Train): void {
     for (let i = 0; i < train.bogies.length; i++) cursorWorld(this.layout, train.bogies[i], train.world[i]);
+    this.keepFaces(train);
   }
+
+  /**
+   * Work out and keep this train's end faces and the box round it (`FACES`), from its axles' world places and its end
+   * cars: wherever those change (`refreshWorld`, which a move, a flip, a turn, a split and a rerail end with, and
+   * `couple`). `SIM_MEMO`.
+   */
+  private keepFaces(train: Train): void {
+    let k = this.faces.get(train);
+    if (!k) this.faces.set(train, (k = new Float64Array(FACES)));
+    this.endFace(train, true, keptFace);
+    k[F_X] = keptFace.x;
+    k[F_Y] = keptFace.y;
+    k[F_Z] = keptFace.z;
+    this.endFace(train, false, keptFace);
+    k[R_X] = keptFace.x;
+    k[R_Y] = keptFace.y;
+    k[R_Z] = keptFace.z;
+    let minX = Math.min(k[F_X], k[R_X]);
+    let maxX = Math.max(k[F_X], k[R_X]);
+    let minZ = Math.min(k[F_Z], k[R_Z]);
+    let maxZ = Math.max(k[F_Z], k[R_Z]);
+    for (const w of train.world) {
+      minX = Math.min(minX, w.x);
+      maxX = Math.max(maxX, w.x);
+      minZ = Math.min(minZ, w.z);
+      maxZ = Math.max(maxZ, w.z);
+    }
+    k[MIN_X] = minX;
+    k[MIN_Z] = minZ;
+    k[MAX_X] = maxX;
+    k[MAX_Z] = maxZ;
+  }
+
+  /**
+   * This train's kept faces (`keepFaces`), kept now if they weren't. `SIM_MEMO.verify`: each worked out afresh too, and
+   * a difference throws.
+   */
+  private facesOf(train: Train): Float64Array {
+    let k = this.faces.get(train);
+    if (!k) {
+      this.keepFaces(train);
+      k = this.faces.get(train)!;
+    } else if (SIM_MEMO.verify) {
+      SIM_MEMO.hits.faces++;
+      for (const front of [true, false]) {
+        this.endFace(train, front, keptFace);
+        const o = front ? F_X : R_X;
+        if (!Object.is(k[o], keptFace.x) || !Object.is(k[o + 1], keptFace.y) || !Object.is(k[o + 2], keptFace.z)) {
+          throw new Error(`SIM_MEMO: train ${train.id}'s ${front ? "front" : "rear"} face kept at ${k[o]},${k[o + 1]},${k[o + 2]}, fresh ${keptFace.x},${keptFace.y},${keptFace.z}`);
+        }
+      }
+      for (const w of train.world) {
+        if (w.x < k[MIN_X] || w.x > k[MAX_X] || w.z < k[MIN_Z] || w.z > k[MAX_Z]) throw new Error(`SIM_MEMO: train ${train.id}'s axle at ${w.x},${w.z} outside its kept box`);
+      }
+    }
+    return k;
+  }
+  /** Each train's kept faces (`keepFaces`). */
+  private readonly faces = new WeakMap<Train, Float64Array>();
 
   /** End face of a train: its front (car 0, train-front side) or rear (last car, train-rear side). */
   private endFace(train: Train, front: boolean, out: { x: number; y: number; z: number }): Pole {
@@ -2759,18 +2847,33 @@ export class Sim {
 
   private resolveContacts(): void {
     const riding = this.rides.size > 0;
+    const kept = SIM_MEMO.on;
     for (const a of this.byId.values()) {
       if (a.derailed || a.speed <= 0) continue;
-      this.endFace(a, true, face);
+      if (kept) {
+        const k = this.facesOf(a);
+        face.x = k[F_X];
+        face.y = k[F_Y];
+        face.z = k[F_Z];
+      } else this.endFace(a, true, face);
       for (const b of this.byId.values()) {
         // (A train riding a turning deck is swept round past the roads' ends: nothing couples to it till it's there.)
         if (b === a || b.derailed || !this.byId.has(a.id) || (riding && this.riding(b))) continue;
         const reach = Math.max(4, a.speed * SIM_DT + 2);
+        // (Further from b's box than its ends are reached (reach and a follower's gap) or its side is hit: neither, as
+        // below. A millimetre over, so rounding never decides it.)
+        const kb = kept ? this.facesOf(b) : null;
+        if (kb && farFrom(kb, face.x, face.z, Math.max(reach + CONTACT_FOLLOW, SIDE_HIT_DISTANCE) + 1)) continue;
         // End to end (meeting, or touching as they part): not a blow to b's side.
         let ends = false;
         for (let side = 0; side < 2; side++) {
           const front = side === 1;
-          this.endFace(b, front, otherFace);
+          if (kb) {
+            const o = front ? F_X : R_X;
+            otherFace.x = kb[o];
+            otherFace.y = kb[o + 1];
+            otherFace.z = kb[o + 2];
+          } else this.endFace(b, front, otherFace);
           // An engine behind another train's engine holds back a little short of touching (it follows, it doesn't
           // couple), so it waits smoothly rather than stopping and starting.
           const follow = !front && hasEngine(a) && hasEngine(b) ? CONTACT_FOLLOW : 0;
@@ -2823,7 +2926,13 @@ export class Sim {
    * an engine runs onto them and couples (`resolveContacts`). With no room left, it's held by that train (`heldBy`).
    */
   private followCap(train: Train, v: number): number {
-    this.endFace(train, true, followFace);
+    const kept = SIM_MEMO.on;
+    if (kept) {
+      const k = this.facesOf(train);
+      followFace.x = k[F_X];
+      followFace.y = k[F_Y];
+      followFace.z = k[F_Z];
+    } else this.endFace(train, true, followFace);
     const look = FOLLOW_GAP + stopDistance(v) + 2 * v * SIM_DT + 8;
     let cap = Infinity;
     let least = Infinity;
@@ -2831,9 +2940,17 @@ export class Sim {
     let nose = false;
     for (const b of this.byId.values()) {
       if (b === train || b.derailed || !hasEngine(b)) continue;
+      // (Neither end within `look` of its box: passed over, as below. A millimetre over, so rounding never decides it.)
+      const kb = kept ? this.facesOf(b) : null;
+      if (kb && farFrom(kb, followFace.x, followFace.z, look + 1)) continue;
       for (let side = 0; side < 2; side++) {
         const front = side === 1;
-        this.endFace(b, front, followOther);
+        if (kb) {
+          const o = front ? F_X : R_X;
+          followOther.x = kb[o];
+          followOther.y = kb[o + 1];
+          followOther.z = kb[o + 2];
+        } else this.endFace(b, front, followOther);
         if (Math.abs(followFace.y - followOther.y) > 20) continue;
         const d = Math.hypot(followFace.x - followOther.x, followFace.z - followOther.z);
         if (d > look) continue;
@@ -3082,6 +3199,8 @@ export class Sim {
     b.cars = [...b.cars, ...a.cars];
     b.bogies = [...b.bogies, ...a.bogies];
     b.world = [...b.world, ...a.world];
+    // (Its rear car is a's now, and its box round both.)
+    this.keepFaces(b);
     for (const [k, m] of a.memory) if (!b.memory.has(k)) b.memory.set(k, m);
     b.speed = v;
     this.byId.delete(a.id);
@@ -3143,15 +3262,6 @@ const POINTS: Booked = { clear: false, by: -1, why: "points" };
 const pathStep: RouteStep = { pieceId: -1, pathIndex: 0, reversed: false };
 const sightStep: RouteStep = { pieceId: -1, pathIndex: 0, reversed: false };
 const signalPiece = (key: number): number => Math.floor(key / MAX_CONNECTORS);
-
-/** The paths (a bit each) that end at a piece's connector. */
-function pathsAt(def: PieceDef, connector: number): number {
-  let bits = 0;
-  def.paths.forEach((p, i) => {
-    if (p.from === connector || p.to === connector) bits |= 1 << i;
-  });
-  return bits;
-}
 
 /** Does the cursor's path come onto its piece at an end with a choice of way (facing points; not a turntable's deck)? */
 function facingChoice(def: PieceDef, c: Cursor): boolean {

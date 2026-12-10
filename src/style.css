@@ -1243,6 +1243,16 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .map-text span { font-size: 12px; font-weight: 700; color: #6a5340; line-height: 1.25; }
 .map-fill { display: block; height: 5px; margin-top: 3px; border-radius: 3px; background: #e7d6b8; overflow: hidden; }
 .map-fill i { display: block; height: 100%; background: #e2a12b; }
+/* Line pegs after a stop's name (spec 2026-12-10-station-line-pegs.md): a painted dome per line calling there, in its
+   colour, light at its top left and cut dark round its foot (the toy box's pegs), then a stamped "+N" for the rest. The
+   full label's row (up to 4) or the compact one's (up to 3) shows, by the band. */
+.map-text .map-pegs { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; vertical-align: middle; line-height: 1; font-size: 10px; }
+.map-text .map-pegs.short { display: none; }
+.map-view.compact .map-text .map-pegs.full { display: none; }
+.map-view.compact .map-text .map-pegs.short { display: inline-flex; }
+.map-view.compact .map-text .map-pegs { margin-left: 5px; }
+.map-peg { flex: none; width: 11px; height: 11px; border-radius: 50%; background-image: radial-gradient(circle at 38% 32%, rgba(255, 255, 255, 0.6) 0 16%, rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.22) 100%); box-shadow: 0 1px 1px rgba(40, 22, 6, 0.45); }
+.map-pegs-more { font-style: normal; font-weight: 900; font-size: 10px; line-height: 1; padding: 1px 2px; border: 1.5px solid var(--stamp-brown, #5a3a1a); border-radius: 3px; color: var(--stamp-brown, #5a3a1a); transform: rotate(-2deg); }
 /* A depot's goods icon beside its name: on a compact label only (the full one lists its piles under the name). */
 .map-glyph { display: none; font-style: normal; }
 /* Compact labels (a short band between the bars, `COMPACT_BAND` in map-view.ts: a phone on its side): the name alone,

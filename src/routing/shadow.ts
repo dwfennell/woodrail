@@ -12,8 +12,9 @@
  * 2. Trains in turn (moving ones first, as the core would keep what it had granted them; then those standing longest)
  *    book on from their front along their way, all or nothing, to the first waiting point (§3.3): the end of a slot
  *    they fit in (a loop road, a line end, a signal's waiting point going its way: `topologyOf`), the end of the
- *    track. (Rule 3, a joint on one-way track with a train's length of it behind, learned from the ways trains had run
- *    (`dirs`), is off since step 5: §6 F9, `LEARNED_ONE_WAY`.) Not past a piece another train holds, a signal held at
+ *    track. (Rule 3, a joint on one-way track with a train's length of it behind: declared since step 6, on a move the
+ *    core lets the train follow on (`Sections.followsOneWay`); learned from the ways trains had run (`dirs`) it's off,
+ *    §6 F9, `LEARNED_ONE_WAY`.) Not past a piece another train holds, a signal held at
  *    red (unless it's the waiting point's own), or `MAX_WALK` pieces. At points, a routed train's way (`planWay` to its
  *    target; another road that costs nearly as much if that one's held: a loop's other road), a hand-run one's as they
  *    lie. A train sections hold by a rule of their own (`Sections.policyHold`: the room rule, a loop's last road, a
@@ -53,7 +54,7 @@ import { planChoice, planWay, ROUTE_COSTS } from "./plan";
 /**
  * Rule 3 learned from the ways trains have been seen to run (`dirs`). Off (routing redesign §4.5, step 5): §6 F9 rules
  * learning out (it booked trains onto single track a train coming the other way needed: fuzz seeds 34, 68, 69, 74, 127,
- * 183). Rule 3 comes back with step 6, declared from the routes.
+ * 183). Rule 3 came back with step 6, declared from the routes (`Sections.followsOneWay`).
  */
 const LEARNED_ONE_WAY = false;
 
@@ -238,7 +239,7 @@ export class ReservationShadow {
     const startSlot = topo.slotOf.get(b.pieceId) ?? -1;
     const routed = this.world.routed(engine);
     const target = routed ? this.world.target(engine) : -1;
-    const walk: Walk = { steps: 0, refusal: null, length: trainLength(t) };
+    const walk: Walk = { steps: 0, refusal: null, length: trainLength(t), engine };
     // (Rule 3: a train standing wholly on one-way plain track has its length of it behind its front already.)
     let run = LEARNED_ONE_WAY ? walk.length : 0;
     if (LEARNED_ONE_WAY) for (const id of this.world.sim.piecesUnder(t.id)) if (!this.oneWayPlain(id)) run = 0;
@@ -265,8 +266,9 @@ export class ReservationShadow {
     if (exit === -1) return true;
     const ref = connectorRef(pieceId, exit);
     // (Rule 3: one-way plain track, a train's length of it behind this joint: a waiting point.)
-    if (depth > 0 && LEARNED_ONE_WAY) {
-      run = def.paths.length === 1 && !def.gated && this.dirs.get(pieceId) === 1 << exit ? run + pathLength(def.paths[pathIndex].geom) : 0;
+    if (depth > 0 && (LEARNED_ONE_WAY || walk.engine !== undefined)) {
+      const oneWay = LEARNED_ONE_WAY ? this.dirs.get(pieceId) === 1 << exit : this.world.sections.followsOneWay(walk.engine!, pieceId, exit);
+      run = def.paths.length === 1 && !def.gated && oneWay ? run + pathLength(def.paths[pathIndex].geom) : 0;
       if (run >= walk.length) return this.joinFree(ref, key, walk);
     }
     const mark = layout.signalAt(ref);
@@ -578,6 +580,8 @@ interface Walk {
   refusal: Refusal | null;
   /** The train's length (mm): rule 3's run of one-way track behind a joint. */
   length: number;
+  /** Its engine: rule 3 declared (routing redesign §4.6, `Sections.followsOneWay`). */
+  engine?: number;
 }
 
 function refusalText(r: Refusal | null): string {

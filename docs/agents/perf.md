@@ -159,6 +159,28 @@ so memory is a budget like frame time. Measure with `tools/perf/memory.mjs` (abo
   tier, and the env map is 128 a face there with its generator freed. The beech stays full size. Compare pictures
   with the drawing resolution pinned: the resolution governor steps down on a busy machine, which softens a
   picture more than any of this.
+- **Who holds the ArrayBuffers**: `node tools/perf/buffer-owners.mjs <snapshot>` (a `memory.mjs --snapshots`
+  snapshot of an unminified build) names each array's nearest owner (a view's property, a module's variable), and
+  `--freed "var a+var b,…"` what letting go would really free (caches share arrays with what's drawn from them, so a
+  cache alone often frees nothing). Arrays it finds no owner for are mostly geometry let go without `dispose()`: three's
+  binding states keep its attributes, and its GPU buffers stay. Module caches keep a bound: the track's pieces made
+  for one placement (`track-view.ts`: beyond 24, those its pieces aren't drawn from go at the end of a sync, never
+  part-way through one; they and finished stand-ins go between games: `TrackView.trimCaches`), the land's noise
+  tables. The pegged copies (one a kind, for the tray's pictures and the held piece) are drawn-only but for positions
+  and index (their bounds are read), and never freed: a mesh drawing one may outlive its game, and drawn-only
+  geometry can't be uploaded again (freed between games, the held piece's warm-up drew nothing: e2e:saves). Kept to
+  the last few instead, a tray drag's first move made its piece's again (57 ms). Far detail holds its meshes weakly, so a tile group dropped without freeing its shared geometry goes.
+- **Switching games**: `SWITCHES=4 node tools/perf/heap-growth.mjs <root> late 5` switches Sandbox and back four times
+  the player's way and prints what each round leaves (heap, ArrayBuffers, three's geometries). A round leaving more
+  than the last, after the first, is a leak. Since 2026-12-10 (claude/switch-leak) the rounds hold level: the Game
+  at 104 MB of ArrayBuffers and 440 geometries, eight rounds or one. Before, each round left 3.5 MB and 14 geometries
+  (and 30 before the motes' and the track view's own parts were freed), all in three's binding states and on the GPU:
+  the felt's tiles, freed by their cache while the felt on screen still drew them (a warm-up's build, or a new view
+  taking the old one's caches over), so three uploaded them again, and kept them for good once that felt went.
+  **Free nothing a mesh in the scene still draws**: a geometry freed under a mesh is uploaded again on the next frame,
+  and then only a second `dispose()` frees it. A cache retires what it lets go and frees it once the group drawn from
+  it is swapped out (`freeRetired`, felt.ts). Still left, small: a car's shadow stand-in's index swapped in after it's
+  uploaded (`simplerCaster`: the old index's GPU buffer stays) and a box and a cylinder every other round.
 - **What grows after load is the map finishing itself** (the land around, props, track carving), not a leak: it levels
   off within a minute. `--early` shows the curve.
 
@@ -302,8 +324,9 @@ Open ones, biggest first:
   draws 0–3 frames in 6 s (SwiftShader: a frame a second or two at DPR 2), the most at the gantry (its sawmill's saw)
   and the telegraph, and away from them all none. Left: a track change
   rebuilds every piece's instances (`TrackView.sync`, ~50 ms at 4× on this map); an underpass laid or taken up
-  rebuilds the whole felt sheet (`LandscapeView.setFeltHoles`); the depots' piles are placed again on every frame a
-  train moves (their CPU part; the upload is now only what's placed).
+  rebuilds the whole felt sheet (`LandscapeView.setFeltHoles`). (The depots' piles, placed again on every tick a train
+  moved or any crane worked, are now kept while only loads and cranes move: `DepotView`'s `piles` watermark, loads
+  placed at the next frame drawn. Warehouse, `idle-states.mjs` running: 97 → 45 ms in 20 s; away 322 → 106.)
 - **Idle tick**: `Game.frame` and `onFrame` cost ~1.3 ms a tick at 4× when nothing draws (~4% of the main thread),
   many small checks; nothing large left.
 

@@ -17,7 +17,7 @@ if (!script) {
   process.exit(2);
 }
 const file = resolve(ROOT, script);
-const own = readFileSync(file, "utf8").includes("lib/groups.mjs");
+const own = /lib\/(groups|boot)\.mjs/.test(readFileSync(file, "utf8"));
 const suite = basename(file, ".mjs");
 // The line a gate greps for (scripts/e2e/README: `all passed$|ALL PASS|^N/N passed$|^N/N PASS`).
 const PASS_LINE = /all passed$|ALL PASS|^([0-9]+)\/\1 passed$|^([0-9]+)\/\2 PASS/i;

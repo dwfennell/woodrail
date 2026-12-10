@@ -19,7 +19,7 @@ import { addTo, describe as describeGoods, total } from "../economy/goods";
 export const BOAT_LOADS = 6;
 /**
  * Fish a boat lands at a harbour each visit once Fishing boats is learned (tech tree 3): free, for trains to take to
- * towns (they buy it at full pay). Only while the quay has room for them.
+ * towns (a staple: they buy it at half price, `payFor`). Only while the quay has room for them.
  */
 export const FISH_CATCH = 3;
 /**
@@ -241,16 +241,19 @@ function seaward(land: Landscape): { dc: number; dr: number } {
   }
 }
 
-/** Rounded corners (one pass of corner cutting), keeping the ends. */
-function smooth(pts: { x: number; z: number }[]): { x: number; z: number }[] {
-  if (pts.length < 3) return pts;
-  const out = [pts[0]];
-  for (let k = 0; k < pts.length - 1; k++) {
-    const a = pts[k];
-    const b = pts[k + 1];
-    out.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 });
+/** Rounded corners (`passes` passes of corner cutting, one by default), keeping the ends. Boats' ways use two. */
+export function smooth(pts: { x: number; z: number }[], passes = 1): { x: number; z: number }[] {
+  let out = pts;
+  for (let pass = 0; pass < passes && out.length >= 3; pass++) {
+    const next = [out[0]];
+    for (let k = 0; k < out.length - 1; k++) {
+      const a = out[k];
+      const b = out[k + 1];
+      next.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 });
+    }
+    next.push(out[out.length - 1]);
+    out = next;
   }
-  out.push(pts[pts.length - 1]);
   return out;
 }
 

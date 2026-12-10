@@ -17,11 +17,19 @@ import { groups } from "../../scripts/e2e/lib/groups.mjs";
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 // (Its own build of the tree as it is, so never a stale dist/: vite alone, about 10 s.)
 const OUT_DIR = "dist-e2e-prefetch";
-await build({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, build: { outDir: OUT_DIR, emptyOutDir: true }, logLevel: "warn" });
-const server = await preview({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, build: { outDir: OUT_DIR }, preview: { port: 0 }, logLevel: "warn" });
-const PAGE = server.resolvedUrls.local[0];
 const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+// Built, served and launched with the first page a group opens, so `--list` (ci.mjs's plan job: no browser) and a
+// run whose groups are all cached start nothing.
+let server;
+let PAGE;
+let b;
+async function start() {
+  if (b) return;
+  await build({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, build: { outDir: OUT_DIR, emptyOutDir: true }, logLevel: "warn" });
+  server = await preview({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, build: { outDir: OUT_DIR }, preview: { port: 0 }, logLevel: "warn" });
+  PAGE = server.resolvedUrls.local[0];
+  b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+}
 
 const results = [];
 const errors = [];
@@ -35,6 +43,7 @@ const lazyName = (url) => LAZY.find((n) => new RegExp(`/assets/${n}-[^/]+\\.js$`
 
 /** A fresh phone page, with `before(page)` run before the game loads (to set up the network). */
 async function phone(before = async () => {}) {
+  await start();
   const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
   const p = await ctx.newPage();
   p.on("pageerror", (e) => errors.push(e.message));
@@ -93,6 +102,6 @@ suite.add("refused", async () => {
 
 await suite.run();
 // (The refused group's failed fetch is reported as an error by the game on purpose: not counted here.)
-await b.close();
-await server.close();
+await b?.close();
+await server?.close();
 suite.finish();

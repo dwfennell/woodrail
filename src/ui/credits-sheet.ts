@@ -1,3 +1,5 @@
+import { el } from "./dom";
+
 /**
  * ☰ Credits: the things Woodrail is made with that ask to be named. The EFF's word list (CC BY 3.0, for the cloud
  * save's code words) needs its attribution and licence link somewhere a player can find it; the font and the
@@ -50,13 +52,6 @@ export const CREDITS: readonly Credit[] = [
   { what: "Zod", by: "Colin McDonnell", use: "Checking saves as they load", licence: "MIT", link: "https://github.com/colinhacks/zod/blob/main/LICENSE" },
   { what: "Capacitor", by: "Ionic", use: "The Android and iPhone apps", licence: "MIT", link: "https://github.com/ionic-team/capacitor/blob/main/LICENSE" },
 ];
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
 
 function link(href: string, text: string): HTMLAnchorElement {
   const a = el("a", "credits-link", text);

@@ -4,7 +4,8 @@
 // (no confirm); every kind of card is taken in turn (planks, coins, a crate, a wagon, a research boost, rare cargo) and
 // checked to have done what it says; the town's houses rise a storey at a village and two at its middle as a town; an offer closed (✕, or a tap on the shade) keeps waiting with a badge, and comes
 // back from the badge and from the growth toast; no blueprint is learned by growth; no frames drawn while the sheet or
-// the badge sits there.
+// the badge sits there; a town growing while a card is open leaves the card up, the toast and badge waiting, and the
+// badge opens the offer once the card's closed.
 //
 // Usage: npm run e2e:growth [-- <out dir>]   (default out: e2e-out/growth)
 // Starts its own dev server (on 5382, or the next free port). Chromium: $CHROMIUM_PATH, else /opt/pw-browsers/chromium
@@ -340,6 +341,55 @@ await tap(".growth-sheet .close");
 await p.waitForTimeout(6000); // (the badge's few bobs are over)
 check("idle with the badge waiting: no frames in 20 s", (await idle()) === 0);
 await shot("08-idle-badge");
+
+// 7. A card open as a town grows: the card stays (what the player's reading isn't snatched away), the toast and the
+// badge wait, and once the card's closed the badge opens the offer. (Larkfield's offer taken first: the badge opens the
+// first one waiting.)
+await tap(".reward-badge");
+await p.waitForTimeout(400);
+await take((await sheet()).cards[0]?.kind ?? "coins");
+await p.waitForFunction(() => window.woodrail.progress().offers.length === 0, null, { timeout: 10000 }).catch(() => {});
+st = await state();
+check("Larkfield's offer taken: none waiting", st.offers === 0, JSON.stringify({ offers: st.offers }));
+// Setup (not what's tested): Elderwick's town card open, as a tap on its station opens it.
+const card = await p.evaluate(() => {
+  const w = window.woodrail;
+  const t = w.world.landscape.towns[1];
+  const d = w.economy.allDepots().find((x) => x.role === "town" && x.townId === t.id && w.world.stations.get(t.id) === x.pieceId);
+  if (d) w.interaction.openDepotCard(d.id);
+  return { name: t.name, open: w.hud.depotCardOpen };
+});
+check(`${card.name}'s card open`, card.open, JSON.stringify(card));
+toasts.length = 0;
+// It grows to a village (its planks delivered, as a train's would be).
+await p.evaluate(() => {
+  const w = window.woodrail;
+  const t = w.world.landscape.towns[1];
+  w.economy.delivered.set(t.id, 4);
+  w.economy.deliveredGoods.set(t.id, { ...(w.economy.deliveredGoods.get(t.id) ?? {}), planks: 4 });
+  w.invalidate();
+});
+await p.waitForFunction(() => window.woodrail.progress().offers.length > 0, null, { timeout: 30000 }).catch(() => {});
+await p.waitForTimeout(800);
+s = await sheet();
+const held = await p.evaluate(() => ({ card: window.woodrail.hud.depotCardOpen, offers: window.woodrail.progress().offers.length }));
+check(`${card.name} grew with its card open: the card stays, no sheet over it`, held.card && !s.open && held.offers === 1, JSON.stringify({ ...held, sheet: s.open }));
+// (The toast comes on over the card where there's room, else as the card closes: either way it's said. The badge is put
+// away under an open card on a phone: it's looked for once the card's closed.)
+const pick = new RegExp(`^${card.name} is a village! Pick a reward`);
+const shownNow = toasts.some((t) => pick.test(t));
+await shot("09-grew-with-card-open");
+await tap(".depot-card .close");
+const said = shownNow || (await toastCame(pick, 15000));
+check("…and its toast says to pick a reward (over the card, or as it closes)", said, JSON.stringify({ shownNow, toasts }));
+await p.waitForFunction(() => { const b = document.querySelector(".reward-badge"); return !!b && !b.hidden && b.getBoundingClientRect().width > 0; }, null, { timeout: 10000, polling: 100 }).catch(() => {});
+s = await sheet();
+check("the card closed, the badge says the offer waits", !!s.badge && s.badge.box.w > 0, JSON.stringify(s.badge));
+await tap(".reward-badge");
+await p.waitForTimeout(400);
+s = await sheet();
+check(`the card closed, the badge opens ${card.name}'s offer`, s.open && s.title === `${card.name} grew! Pick one` && s.cards.length === 3, JSON.stringify({ open: s.open, title: s.title }));
+await shot("10-sheet-after-card");
 
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
 console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`);

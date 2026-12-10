@@ -4,15 +4,17 @@
 #           push whose head commit message has a line [e2e all]) and split them into shards
 #           balanced by rough duration (scripts/e2e/ci.mjs, scripts/e2e/durations.json); build dist/ once
 #   shard   one per runner: its suites as the landing gate runs them, one retry each
-#   unit    vitest, sharded
+#   unit    vitest, in four shards balanced by measured time (scripts/unit-shards.mjs)
 #   lint    Biome's correctness rules (npm run lint), a couple of seconds
-#   e2e     the one check: passes only when every shard did; a table in the job summary and e2e-results.json
+#   e2e     the one check: passes only when every shard, every unit shard and lint did; a table in the job summary
+#           and e2e-results.json
 name: e2e
 
 on:
   push:
     branches: ["claude/**"]
-    paths-ignore: ["docs/**"]
+    # Not for docs alone, but for the maps under docs/agents/reports/*.txt: suites load them (report T7).
+    paths: ["**", "!docs/**", "docs/agents/reports/*.txt"]
   workflow_dispatch:
     inputs:
       ref:
@@ -119,8 +121,100 @@ jobs:
         run: echo "version=$(node -p 'require("playwright-core/package.json").version')" >> "$GITHUB_OUTPUT"
       - uses: actions/cache@v4
         with: { path: ~/.cache/ms-playwright, key: "pw-${{ runner.os }}-${{ steps.pw.outputs.version }}" }
-      - name: Playwright's Chromium (download skipped when cached) and its system libraries
-        run: npx playwright-core install --with-deps chromium
+      # No apt on a shard that needs none (report T2: `--with-deps` ran apt-get update and install on every shard,
+      # median 18 s, up to 22 min on a slow mirror, and failed a run on a missing package). The runner image has
+      # Chromium's libraries; what it lacks (fonts, mostly) comes from .debs cached for that image, and from apt only
+      # the first time. The same packages as `--with-deps`, so text widths don't move.
+      - name: Playwright's Chromium (download skipped when cached)
+        run: npx playwright-core install chromium
+      # WebKit (e2e:webkit, Safari's engine) only on the shard that runs it: cached apart from Chromium's (that cache's
+      # key is saved by every shard, Chromium alone in it), its system packages with Chromium's below.
+      - if: matrix.webkit
+        uses: actions/cache@v4
+        with: { path: ~/.cache/ms-playwright/webkit-*, key: "pw-webkit-${{ runner.os }}-${{ steps.pw.outputs.version }}" }
+      - if: matrix.webkit
+        name: Playwright's WebKit (download skipped when cached)
+        run: npx playwright-core install webkit
+      # What's missing is read from dpkg, not apt: Playwright's own package list (its `install-deps --dry-run`, with an
+      # `apt-get` on PATH that only writes down what it was asked for) less what's installed. So no apt index is read
+      # and no apt source is touched here: an image with stale lists, none, or no Ubuntu archive at all (runs
+      # 48490206938 and 48560110187: "Unable to locate package fonts-unifont") says the same as any other.
+      - id: deps
+        name: Playwright's browsers, their system packages missing here
+        env:
+          BROWSERS: ${{ matrix.webkit && 'chromium webkit' || 'chromium' }}
+        run: |
+          set -euo pipefail
+          shim="$RUNNER_TEMP/apt-shim" && mkdir -p "$shim"
+          printf '#!/bin/sh\nprintf "%%s\\n" "$@" > "%s/args"\n' "$shim" > "$shim/apt-get" && chmod +x "$shim/apt-get"
+          # shellcheck disable=SC2086
+          PATH="$shim:$PATH" npx playwright-core install-deps --dry-run $BROWSERS
+          image="${ImageOS:-$(. /etc/os-release && echo "$ID$VERSION_ID")}"
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          if [ ! -s "$shim/args" ]; then
+            echo "::warning::Playwright named no packages for this platform: its install-deps, from Ubuntu's archive alone"
+            echo "missing=all" >> "$GITHUB_OUTPUT"; echo "key=all" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          missing=$(grep -v '^-\|^install$' "$shim/args" | sort -u | while read -r p; do
+            [ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null)" = "ii " ] || echo "$p"; done | tr '\n' ' ')
+          if [ -z "$missing" ]; then echo "All system dependencies are installed."; exit 0; fi
+          echo "Missing system dependencies: $missing"
+          echo "missing=$missing" >> "$GITHUB_OUTPUT"
+          echo "key=$(printf %s "$missing" | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      # Keyed by the image and the exact list, no restore-keys: another list's .debs (a WebKit shard's, or another
+      # image's) don't install here (run 48556377460, shard 7: dpkg's dependency problems).
+      - if: steps.deps.outputs.missing != ''
+        id: debs
+        uses: actions/cache@v4
+        with:
+          path: ~/apt-debs
+          key: "debs-${{ steps.deps.outputs.image }}-pw${{ steps.pw.outputs.version }}-${{ steps.deps.outputs.key }}"
+      # A hit is dpkg alone: no apt-get update, no network. A miss (or .debs that won't install) asks apt, with Ubuntu's
+      # archive as its only source and lists of its own: the image's third-party sources (packages.microsoft.com's
+      # 403, "no longer signed", run 48555828349 shard 6) are never read, and a failed update is a warning: the install
+      # after it says whether what it needs was fetched.
+      - if: steps.deps.outputs.missing != ''
+        name: Playwright's browsers, their system packages (cached .debs; apt, Ubuntu's archive only, when the cache missed)
+        env:
+          MISSING: ${{ steps.deps.outputs.missing }}
+          HIT: ${{ steps.debs.outputs.cache-hit }}
+          BROWSERS: ${{ matrix.webkit && 'chromium webkit' || 'chromium' }}
+        run: |
+          set -euo pipefail
+          if [ "$HIT" = true ]; then
+            # Only the .debs of packages not installed here: dpkg -i of one the image has newer would downgrade it.
+            debs=()
+            for d in ~/apt-debs/*.deb; do
+              [ -e "$d" ] || continue
+              p=$(dpkg-deb -f "$d" Package)
+              [ "$(dpkg-query -W -f='${db:Status-Abbrev}' "$p" 2>/dev/null)" = "ii " ] || debs+=("$d")
+            done
+            if [ ${#debs[@]} = 0 ] || sudo dpkg -i "${debs[@]}"; then
+              echo "::notice::installed ${#debs[@]} cached .debs (no apt)"; exit 0
+            fi
+            echo "::warning::the cached .debs didn't install; apt, from Ubuntu's archive"
+          fi
+          # Ubuntu's archive, as the image names it (its mirror list) or the public one; its keyring, when the image has it.
+          . /etc/os-release
+          dir="$RUNNER_TEMP/apt-ubuntu" && mkdir -p "$dir/lists/partial" "$dir/parts"
+          key=/usr/share/keyrings/ubuntu-archive-keyring.gpg
+          opt="" && if [ -f "$key" ]; then opt="[signed-by=$key] "; fi
+          if [ -f /etc/apt/apt-mirrors.txt ]; then main="mirror+file:/etc/apt/apt-mirrors.txt" sec="$main"
+          else main="http://archive.ubuntu.com/ubuntu" sec="http://security.ubuntu.com/ubuntu"; fi
+          c="$VERSION_CODENAME" comps="main restricted universe multiverse"
+          printf 'deb %s%s %s %s\n' "$opt" "$main" "$c" "$comps" "$opt" "$main" "$c-updates" "$comps" "$opt" "$sec" "$c-security" "$comps" > "$dir/ubuntu.list"
+          cat "$dir/ubuntu.list"
+          printf '%s "%s";\n' Dir::Etc::sourcelist "$dir/ubuntu.list" Dir::Etc::sourceparts "$dir/parts" \
+            Dir::State::Lists "$dir/lists" Acquire::Retries 3 > "$dir/apt.conf"
+          apt=(sudo env APT_CONFIG="$dir/apt.conf")
+          # shellcheck disable=SC2086
+          if [ "$MISSING" = all ]; then "${apt[@]}" PATH="$PATH" npx playwright-core install-deps $BROWSERS; exit 0; fi
+          echo "::notice::installing $MISSING from apt (cached for the next shard on this image)"
+          rm -rf ~/apt-debs && mkdir -p ~/apt-debs/partial
+          "${apt[@]}" apt-get update || echo "::warning::apt-get update failed (Ubuntu's archive only); trying the install"
+          # shellcheck disable=SC2086
+          "${apt[@]}" apt-get install -y --no-install-recommends -o Dir::Cache::archives="$HOME/apt-debs" -o APT::Keep-Downloaded-Packages=true $MISSING
+          sudo rm -rf ~/apt-debs/partial ~/apt-debs/lock && sudo chown -R "$USER" ~/apt-debs && ls ~/apt-debs
       - if: matrix.dist
         uses: actions/download-artifact@v4
         with: { name: dist, path: dist }
@@ -154,7 +248,21 @@ jobs:
         with: { path: node_modules, key: "nm-${{ runner.os }}-node${{ env.NODE_VERSION }}-${{ hashFiles('package-lock.json') }}" }
       - if: steps.nm.outputs.cache-hit != 'true'
         run: npm ci --no-audit --no-fund
-      - run: npx vitest run --shard=${{ matrix.shard }}/4
+      # Files dealt by measured time (scripts/unit-shards.mjs, scripts/unit-durations.json; report T4: `--shard` deals by
+      # name, and the shard with sections-qa took 2.5× the others). A tree without the dealer: by name, as before.
+      - name: vitest, shard ${{ matrix.shard }}/4 by time
+        run: |
+          set -euo pipefail
+          if [ -f scripts/unit-shards.mjs ]; then
+            mapfile -t files < <(node scripts/unit-shards.mjs --shard ${{ matrix.shard }}/4)
+            echo "${#files[@]} files"
+            npx vitest run --reporter=default --reporter=json --outputFile=unit-times.json "${files[@]}"
+          else
+            npx vitest run --shard=${{ matrix.shard }}/4
+          fi
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: "unit-times-${{ matrix.shard }}", path: unit-times.json, retention-days: 14, if-no-files-found: ignore }
 
   lint:
     name: lint
@@ -175,10 +283,12 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Biome lint (biome.json; a GitHub annotation on each finding)
         run: npx biome lint --reporter=github --max-diagnostics=none .
+      - name: The debug handle declares every path the e2e suites use (scripts/e2e/debug-handle-check.mjs)
+        run: npm run check:handle
 
   e2e:
     name: e2e
-    needs: [plan, shard]
+    needs: [plan, shard, unit, lint]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -200,6 +310,9 @@ jobs:
           E2E_MAIN: ${{ needs.plan.outputs.main }}
           E2E_SHA: ${{ needs.plan.outputs.sha }}
           E2E_REF: ${{ inputs.ref || github.ref_name }}
+          # Unit and lint gate this check too (a run green at e2e with a unit shard red was a hole: report T1).
+          E2E_UNIT: ${{ needs.unit.result }}
+          E2E_LINT: ${{ needs.lint.result }}
         run: node scripts/e2e/ci.mjs summary results --plan plan.json
       - if: always() && needs.plan.result == 'success'
         uses: actions/upload-artifact@v4

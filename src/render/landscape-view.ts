@@ -59,6 +59,7 @@ import {
 import { RISER_HEIGHT } from "../track";
 import type { Layout } from "../track";
 import { drawSign, iconFontReady, loadIconFont, sameBadge, type SignBadge } from "./town-sign";
+import { pegKey, type PegRow } from "../game/line-pegs";
 import { SIGN_HEIGHT, SIGN_THICKNESS, SIGN_WIDTH, SIGN_Y, signPose, STATION_ROOF_TOP } from "../landscape/sign";
 import { Batcher } from "./dressing/batcher";
 import { buildBlocks, type BlockInstanceRef } from "./dressing/blocks";
@@ -67,7 +68,7 @@ import { gpuOnly } from "./gpu-only";
 import { stillRoot } from "./still";
 import { buildShed, buildStation, buildTown, buildWaiting, MAX_WAITING_DOLLS, stationClockAt } from "./dressing/buildings";
 import { buildContactShadows, type Footprint } from "./dressing/contact";
-import { buildFeltGround, buildFeltTiles, buildMeadowPatchTiles, type FeltTiles, type MeadowPatchTiles } from "./dressing/felt";
+import { buildFeltGround, buildFeltTiles, buildMeadowPatchTiles, freeRetired, type FeltTiles, type MeadowPatchTiles } from "./dressing/felt";
 import { buildHillGrounding } from "./dressing/grounding";
 import { buildRoadTiles, roadMaterials, type RoadTiles } from "./dressing/roads";
 import { buildScenery, disposeSceneryPart, sceneryPart, splitSurroundings, type SceneryPart } from "./dressing/surroundings";
@@ -169,6 +170,8 @@ export class LandscapeView {
   private readonly signNames = new Map<number, string>();
   /** What each town's sign shows beside its name (see `SignBadge`). */
   private readonly badges = new Map<number, SignBadge>();
+  /** The line pegs under each town's name (spec 2026-12-10-station-line-pegs.md). */
+  private readonly pegs = new Map<number, PegRow>();
   private connected = new Set<number>();
   /** People waiting on each town's platform (null: the town's usual few), and the peg dolls drawn for them. */
   private readonly waiting = new Map<number, number | null>();
@@ -224,6 +227,7 @@ export class LandscapeView {
       for (const t of cache.values()) {
         t.geometry?.dispose();
       }
+      freeRetired(cache);
     }
     for (const t of this.meadowPatchTiles.values()) {
       t.felt?.dispose();
@@ -556,6 +560,8 @@ export class LandscapeView {
     disposeTree(this.feltGroup);
     this.feltGroup = group;
     this.group.add(group);
+    // (What the caches let go while the old felt still drew it: freed now it's gone. See `freeRetired`.)
+    for (const cache of Object.values(this.feltTiles)) freeRetired(cache);
   }
 
   /**
@@ -915,7 +921,7 @@ export class LandscapeView {
     this.signs.get(town.id)?.map?.dispose();
     this.signs.get(town.id)?.dispose();
     // (Built again when its plot is: it keeps the count it showed.)
-    const sign = this.makeSign(town.name, this.badges.get(town.id) ?? null);
+    const sign = this.makeSign(town.name, this.badges.get(town.id) ?? null, this.pegs.get(town.id) ?? null);
     this.signNames.set(town.id, town.name);
     // Wood round the edges, the name on both faces: two draws (a box's own six groups would be six).
     const boardGeometry = new BoxGeometry(SIGN_WIDTH, SIGN_HEIGHT, SIGN_THICKNESS);
@@ -1015,13 +1021,35 @@ export class LandscapeView {
     return this.paintSign(townId);
   }
 
+  /**
+   * The line pegs under a town's name (null or none: no pegs). Repaints only that sign's picture, and only when its
+   * pegs changed. True if it was painted (draw a frame: a new picture casts no new shadow).
+   */
+  setSignPegs(townId: number, pegs: PegRow | null): boolean {
+    if (pegKey(this.pegs.get(townId) ?? null) === pegKey(pegs)) return false;
+    if (pegs && pegKey(pegs)) this.pegs.set(townId, pegs);
+    else this.pegs.delete(townId);
+    return this.paintSign(townId);
+  }
+
+  /** The pegs a town's sign shows now (for tests and the e2e's read-back). */
+  signPegs(townId: number): PegRow | null {
+    return this.pegs.get(townId) ?? null;
+  }
+
+  /** A town's sign's picture (its canvas), or null: for the e2e's read-back of what's painted. */
+  signCanvas(townId: number): HTMLCanvasElement | null {
+    const m = this.signs.get(townId);
+    return m?.map instanceof CanvasTexture ? (m.map.image as HTMLCanvasElement) : null;
+  }
+
   /** Paint a sign's picture again (its name and badge); false if it has none. */
   private paintSign(townId: number): boolean {
     const m = this.signs.get(townId);
     const name = this.signNames.get(townId);
     if (!m || !name || !(m.map instanceof CanvasTexture)) return false;
     const badge = this.badges.get(townId) ?? null;
-    drawSign(m.map.image as HTMLCanvasElement, name, badge);
+    drawSign(m.map.image as HTMLCanvasElement, name, badge, this.pegs.get(townId) ?? null);
     m.map.needsUpdate = true;
     if (badge) this.repaintWithFont();
     return true;
@@ -1042,11 +1070,11 @@ export class LandscapeView {
     });
   }
 
-  private makeSign(name: string, badge: SignBadge | null): MeshStandardMaterial {
+  private makeSign(name: string, badge: SignBadge | null, pegs: PegRow | null): MeshStandardMaterial {
     const canvas = document.createElement("canvas");
     canvas.width = 512;
     canvas.height = 128;
-    drawSign(canvas, name, badge);
+    drawSign(canvas, name, badge, pegs);
     if (badge) this.repaintWithFont();
     const tex = new CanvasTexture(canvas);
     tex.colorSpace = SRGBColorSpace;
@@ -1183,12 +1211,17 @@ function plotFrame(w: number, h: number, band: number): ShapeGeometry {
   return new ShapeGeometry(outer);
 }
 
-/** Move a cache's entries to another, freeing what the other had under the same keys. */
+/**
+ * Move a cache's entries to another, but for keys it has already: its own entry is kept and the one moved is freed.
+ * (Its own was made for the land as it is, and may be drawn already: freed under its meshes, the felt's tiles were
+ * uploaded again on the next frame, then let go without being freed when they were built again, and three kept them
+ * on the GPU and in its binding states for good: 3.5 MB and 14 geometries every game switched.)
+ */
 function moveCache<T>(from: Map<number, T>, to: Map<number, T>, free: (entry: T) => void): void {
   for (const [key, entry] of from) {
     const had = to.get(key);
-    if (had && had !== entry) free(had);
-    to.set(key, entry);
+    if (had === undefined) to.set(key, entry);
+    else if (had !== entry) free(entry);
   }
   from.clear();
 }

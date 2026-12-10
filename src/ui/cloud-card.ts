@@ -1,6 +1,7 @@
 import type { GameMode } from "../game/modes";
 import { statusText, type CloudSync, type UseCodeResult } from "../persist/cloud";
 import { showCode } from "../persist/sync-code";
+import { chip, el } from "./dom";
 
 /** How long Turn off waits for its second tap (ms). */
 const ASK_MS = 4000;
@@ -39,23 +40,6 @@ export function keepCodeText(where: CloudCardHandlers["where"]): string {
   if (where?.mayForget) return "Write this code down! On iPhone and iPad, itch.io forgets your railway when you leave. Load with this code to get it back.";
   if (where?.itch) return "Keep this code somewhere safe: if this browser forgets your railway, Load with a code brings it back.";
   return "Keep this code somewhere safe: it's the way back to your railway on any device.";
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-
-function chip(label: string, cls: string, onClick: () => void | Promise<void>): HTMLButtonElement {
-  const b = el("button", `chip text ${cls}`.trim(), label);
-  b.type = "button";
-  b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    void onClick();
-  });
-  return b;
 }
 
 /**
