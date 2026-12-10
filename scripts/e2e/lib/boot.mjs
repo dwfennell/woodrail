@@ -245,7 +245,7 @@ export function boot(name, opts = {}) {
       }
     },
     /** A picture under OUT (never a check: lib/shot.mjs bounds it and carries on). */
-    shot: (p, n, opts = {}) => takeShot(p, `${OUT}/${n}.${opts.type === "png" ? "png" : "jpg"}`, { type: "jpeg", quality: 82, ...opts }),
+    shot: (p, n, opts = {}) => takeShot(p, `${OUT}/${n}.${opts.type === "png" ? "png" : "jpg"}`, opts.type === "png" ? opts : { type: "jpeg", quality: 82, ...opts }),
     /** Wait in the page for `fn(arg)` to be truthy, at most `ms`: false (not thrown) if it never is. */
     until: (p, fn, arg, ms = 30000) =>
       p.waitForFunction(fn, arg, { timeout: ms }).then(

@@ -225,6 +225,39 @@
    "game-engine": 45,
    "model-train": 266,
    "tight-curves": 292
+  },
+  "new-game": {
+   "sheet": 110,
+   "seed-water": 100,
+   "water-steps": 95,
+   "hill-steps": 115
+  },
+  "wonders": {
+   "summit": 380,
+   "user-map": 190
+  },
+  "grand": {
+   "exhibition": 360,
+   "projects": 450
+  },
+  "water": {
+   "river": 440,
+   "sea": 700
+  },
+  "research": {
+   "all": 750
+  },
+  "tutorial": {
+   "desktop": 420,
+   "phone-360": 250,
+   "phone-667": 150
+  },
+  "halt-names": {
+   "new-game": 500,
+   "user-map": 240
+  },
+  "seaport": {
+   "all": 700
   }
  }
 }

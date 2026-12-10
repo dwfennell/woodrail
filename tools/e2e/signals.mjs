@@ -18,13 +18,14 @@
 import { boot } from "../../scripts/e2e/lib/boot.mjs";
 import { still } from "../../scripts/e2e/lib/still.mjs";
 
-// On lib/boot.mjs's defaults: the test clock (the payoffs' trains are run by ticks of the game's own sim, in the page;
-// the line's two trains otherwise run on as they would, and every wait here is on the game's state, not on how far they
-// have got), DPR 1 (the checks are of the game's state and boxes in CSS pixels), Battery saver on the 1440×900 page
-// (none looks at its pixels), the clocks held still (this counts idle frames, and a clock in view draws one at each
-// minute; e2e:station-clock tests that). And the industries' axes and saws held still: not what this tests, and in view
-// they keep `settled()` and idle counts waiting.
-const e2e = boot("signals", { out: process.argv[2], stillIndustries: true });
+// On lib/boot.mjs's defaults but the test clock: DPR 1 (the checks are of the game's state and boxes in CSS pixels),
+// Battery saver on the 1440×900 page (none looks at its pixels), the clocks held still (this counts idle frames, and a
+// clock in view draws one at each minute; e2e:station-clock tests that). And the industries' axes and saws held still:
+// not what this tests, and in view they keep `settled()` and idle counts waiting.
+// Not the test clock (`clock: false`): the line's two trains run on game time between the steps, and the one-way
+// payoffs (`__lineRun`) measure from where they then stand. On the test clock they ran 15 times as far meanwhile, and
+// "the train behind leaves its loop while the one ahead is still in the stretch" failed on CI (2026-12-10).
+const e2e = boot("signals", { out: process.argv[2], stillIndustries: true, clock: false });
 const { check, suite } = e2e;
 /** A page of its own (each group's: a new game), a phone with touch or a desktop page with a mouse. */
 const open = async ({ phone = true } = {}) => {
