@@ -210,6 +210,9 @@ export const RULES = [
   [["scripts/pages-keep-assets.mjs", "scripts/pages-keep-assets.test.mjs"], []],
   ["scripts/e2e/phone-audit.mjs", []],
   ["scripts/e2e/track-pieces.mjs", [TOUCH_PIECES]],
+  // The prepared maps (tools/e2e/make-maps.mjs writes them): the suites that open them. The maker itself is run by hand.
+  ["tools/e2e/maps/**", ["grand:projects"]],
+  ["tools/e2e/make-maps.mjs", []],
   ["tools/e2e/**", []], // (each file maps to its own suite: see suiteOfScript)
 
   // Build and page.

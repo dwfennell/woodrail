@@ -235,6 +235,18 @@ await e2e.finish();                            // the groups, "no page errors", 
   Split a suite over 8 minutes. package.json calls the script directly; `groups: true` in affected.mjs's `SUITES`.
 - **Measure it:** `E2E_PROFILE=1 E2E_RESUME=0 npm run e2e:<suite>` before and after, and run it three times.
 
+### Prepared maps: `tools/e2e/maps/`
+
+Set-up that isn't what a suite tests can start from a prepared Game-mode save instead of being built through the
+harness each time: `await e2e.openMap(page, "city")` opens it as the dev-only `#load=` link does and waits till it's in
+play with the view at rest. `npm run e2e:make-maps` (tools/e2e/make-maps.mjs, about 2 min) writes them: `starter-line`
+(the starter map, Larkfield to Elderwick laid by the play-through's player, a coach train on a line), `city` (that, and
+Larkfield a City ★, tiers 1-2 learned, 1 500 coins) and `late` (every research learned, every town a City ★, the land
+around bought, 20 000 coins). They're in the unit save corpus, so a save version change that stops one loading fails
+`npm test`: make them again. AGENTS.md's rule holds: where the player's path is the subject, the suite walks it; a
+prepared map stands in only for what comes before. A suite that opens one adds itself to the `tools/e2e/maps/**` rule
+in affected.mjs. (Used by: grand's `projects` when it runs alone.)
+
 ## CI: the suites on GitHub Actions (`.github/workflows/e2e.yml`)
 
 Every push to a `claude/**` branch (not one that touches only `docs/**`) runs the e2e suites in parallel on GitHub's

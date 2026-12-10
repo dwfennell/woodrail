@@ -25,7 +25,7 @@
 //   helpSeen: true     the first-run help card not shown
 //   ignoreConsole      a RegExp of console errors that aren't the page's (a resource the suite means to be missing)
 // The env knobs of lib/fast.mjs (E2E_CLOCK=0, E2E_SPEED, E2E_SAVER=0, E2E_PHONE_DPR) still turn each back.
-import { existsSync, mkdirSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { pinClocksIn, stillIndustriesIn } from "../pin-clocks.mjs";
@@ -154,6 +154,17 @@ export function boot(name, opts = {}) {
     viewStill: async (p, ms = 60000) => {
       await e2e.until(p, () => { const w = window.woodrail; return !w.director.busy && !w.aroundPreparing && !(w.propLibrary?.loading > 0); }, null, ms);
       await e2e.frames(p);
+    },
+    /**
+     * Open prepared map `name` (tools/e2e/maps/<name>.txt: tools/e2e/make-maps.mjs) in `p`, as the dev-only `#load=` link
+     * opens a copied map, and wait till it's in play with the view at rest. For set-up that isn't what's tested.
+     */
+    async openMap(p, name) {
+      const text = readFileSync(join(ROOT, "tools/e2e/maps", `${name}.txt`), "utf8").trim();
+      await p.goto(`${await e2e.url()}?map=${name}#load=${encodeURIComponent(text)}`);
+      await e2e.inPlay(p, "game", 240000);
+      await e2e.viewStill(p);
+      await p.keyboard.press("Escape");
     },
     /** The title up (the game loaded). */
     titleShown: (p, ms = 240000) => p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: ms }),

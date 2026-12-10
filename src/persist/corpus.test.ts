@@ -2,7 +2,8 @@
  * The save corpus gate (spec docs/superpowers/specs/2026-11-26-save-safety.md, layer 3): every save in the repo loads on
  * this code and round-trips. It must load with nothing clamped or dropped (`LoadReport`). It's saved and loaded again,
  * also with nothing clamped or dropped, and saved again the same as the first time. Its session must read. The corpus:
- * the persist fixtures, the bug maps and the reference maps, the user's report maps (docs/agents/reports), and a save
+ * the persist fixtures, the bug maps and the reference maps, the user's report maps (docs/agents/reports), the e2e
+ * suites' prepared maps (tools/e2e/maps: tools/e2e/make-maps.mjs), and a save
  * of every older version that still loads (`MIGRATES_FROM` on).
  *
  * A feature that adds saved state adds a fixture at its maximum (AGENTS.md); save-maxima.test.ts builds one in code.
@@ -19,6 +20,7 @@ const TEXTS = [
   ...glob(import.meta.glob("./fixtures/*.txt", { query: "?raw", import: "default", eager: true })),
   ...glob(import.meta.glob("../play/bugmaps/**/*.txt", { query: "?raw", import: "default", eager: true })),
   ...glob(import.meta.glob("../../docs/agents/reports/*.txt", { query: "?raw", import: "default", eager: true })),
+  ...glob(import.meta.glob("../../tools/e2e/maps/*.txt", { query: "?raw", import: "default", eager: true })),
 ];
 /** Older versions' saves, as JSON: a save, or `{ save }` beside what it was recorded with. */
 const JSONS = [
@@ -67,7 +69,7 @@ export function firstDiff(a: unknown, b: unknown, at = ""): string | null {
 describe("the save corpus: every save in the repo loads and round-trips", () => {
   it("is all there: the fixtures, bug maps, reference maps and report maps", () => {
     expect(TEXTS.length).toBeGreaterThan(40);
-    for (const dir of ["./fixtures/", "../play/bugmaps/reference/", "../play/bugmaps/reports/", "../../docs/agents/reports/"]) expect(TEXTS.some(([f]) => f.startsWith(dir)), dir).toBe(true);
+    for (const dir of ["./fixtures/", "../play/bugmaps/reference/", "../play/bugmaps/reports/", "../../docs/agents/reports/", "../../tools/e2e/maps/"]) expect(TEXTS.some(([f]) => f.startsWith(dir)), dir).toBe(true);
   });
 
   it("holds Game-mode progress from before the signal skins went (feature audit 2026-11-29): their kits in its toy box", () => {

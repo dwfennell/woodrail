@@ -683,15 +683,22 @@ check("5. after a reload: the towns as big as they grew", JSON.stringify(levels2
 
 /**
  * The projects' group run without the exhibition's before it on this page (alone: E2E_ONLY, a shard, a retry): a new
- * game, Larkfield a City ★ (as section 1), and the Great Exhibition built in it by taps and trains (the map's projects
+ * game with Larkfield a City ★ (the prepared map `city`), and the Great Exhibition built in it by taps and trains (the map's projects
  * count toward the sixth's price in section 10). Setup, but by the same steps section 2-3 checks.
  */
 async function projectsSetup() {
   if (p) await e2e.close(p);
-  p = await e2e.page();
+  p = await e2e.page({ goto: false });
   cdp = await p.context().newCDPSession(p);
-  await openGame();
-  town = await cityStar(0);
+  // (The prepared map with Larkfield a City ★: tools/e2e/maps/city.txt. Its coach train stopped: its fares would move
+  // the coins sections 8 and 10 count.)
+  await e2e.openMap(p, "city");
+  town = await p.evaluate(() => {
+    const w = window.woodrail;
+    for (const id of w.sim.trainIds()) for (const c of w.sim.getTrain(id).cars) if (c.kind === "engine") w.sim.setLever(c.id, 0);
+    const t = w.world.landscape.towns[0];
+    return { id: t.id, name: t.name, station: w.world.stations.get(t.id), depot: w.world.economy.depotAtPiece(w.world.stations.get(t.id)).id };
+  });
   await buildByTrain(town, "exhibition", "(setup) the Great Exhibition", 1000);
   await closeSheets();
 }
