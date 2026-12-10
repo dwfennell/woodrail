@@ -1,4 +1,5 @@
 import { GOODS_ICON, type CargoKind } from "../economy/cargo";
+import type { PegRow } from "../game/line-pegs";
 
 /**
  * Beside a town's name: a count of plank bundles delivered (Sandbox), or what the town wants now with a bar filling
@@ -56,11 +57,55 @@ export function loadIconFont(): Promise<unknown> {
   return fontLoad;
 }
 
+/** The line pegs' radius and the gap between them on the board (canvas px), and the height of their centres. */
+const PEG_R = 13;
+const PEG_GAP = 8;
+const PEG_Y = 94;
+/** With pegs under it, the name's middle and its largest size (it moves up to make room). */
+const PEGGED_NAME_Y = 50;
+const PEGGED_NAME_MAX = 52;
+
+/**
+ * Paint a row of line pegs centred on `cx` (spec 2026-12-10-station-line-pegs.md): each a painted dome in its line's
+ * colour, light at its top left and cut dark round its edge, then "+N" for the lines past them.
+ */
+function drawPegs(ctx: CanvasRenderingContext2D, pegs: PegRow, cx: number): void {
+  const more = pegs.more > 0 ? `+${pegs.more}` : "";
+  ctx.font = NAME_FONT(30);
+  const moreW = more ? ctx.measureText(more).width + PEG_GAP : 0;
+  const n = pegs.colours.length;
+  const width = n * 2 * PEG_R + Math.max(0, n - 1) * PEG_GAP + moreW;
+  let x = cx - width / 2 + PEG_R;
+  for (const colour of pegs.colours) {
+    ctx.fillStyle = colour;
+    ctx.beginPath();
+    ctx.arc(x, PEG_Y, PEG_R, 0, Math.PI * 2);
+    ctx.fill();
+    // Its lacquer's sheen, then its cut edge.
+    const sheen = ctx.createRadialGradient(x - 4, PEG_Y - 5, 1, x - 2, PEG_Y - 3, PEG_R);
+    sheen.addColorStop(0, "rgba(255, 255, 255, 0.6)");
+    sheen.addColorStop(0.45, "rgba(255, 255, 255, 0)");
+    sheen.addColorStop(1, "rgba(0, 0, 0, 0.25)");
+    ctx.fillStyle = sheen;
+    ctx.fill();
+    ctx.strokeStyle = "rgba(20, 30, 20, 0.55)";
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    x += 2 * PEG_R + PEG_GAP;
+  }
+  if (more) {
+    ctx.fillStyle = "#f8efdc";
+    ctx.textAlign = "left";
+    ctx.fillText(more, x - PEG_R, PEG_Y + 1);
+  }
+}
+
 /**
  * Paint a town's name board: its name, and its badge (see `SignBadge`): the good's icon, its count, and in Game mode
- * a bar. Each part is sized to stay inside the cream rim, whatever the count ("0/10", "33/33", "120/150").
+ * a bar; and under the name, a peg for each line that calls (`pegs`). Each part is sized to stay inside the cream rim,
+ * whatever the count ("0/10", "33/33", "120/150").
  */
-export function drawSign(canvas: HTMLCanvasElement, name: string, badge: SignBadge | null): void {
+export function drawSign(canvas: HTMLCanvasElement, name: string, badge: SignBadge | null, pegs: PegRow | null = null): void {
   const ctx = canvas.getContext("2d")!;
   ctx.fillStyle = "#2f5d3a";
   ctx.fillRect(0, 0, W, H);
@@ -69,17 +114,23 @@ export function drawSign(canvas: HTMLCanvasElement, name: string, badge: SignBad
   ctx.strokeRect(10, 10, W - 20, H - 20);
   ctx.fillStyle = "#f8efdc";
   ctx.textBaseline = "middle";
+  const pegged = !!pegs && (pegs.colours.length > 0 || pegs.more > 0);
   if (!badge) {
     ctx.textAlign = "center";
-    fit(ctx, name, NAME_FONT, 64, 40, W - 2 * RIM - 28);
-    ctx.fillText(name, W / 2, 68, W - 2 * RIM - 28);
+    fit(ctx, name, NAME_FONT, pegged ? PEGGED_NAME_MAX : 64, pegged ? 36 : 40, W - 2 * RIM - 28);
+    ctx.fillText(name, W / 2, pegged ? PEGGED_NAME_Y : 68, W - 2 * RIM - 28);
+    if (pegged) drawPegs(ctx, pegs, W / 2);
     return;
   }
   // The name in the left part, a faint rule, the badge in the right.
   const nameRoom = RULE_X - RIM - 24;
   ctx.textAlign = "center";
-  fit(ctx, name, NAME_FONT, 64, 40, nameRoom);
-  ctx.fillText(name, (RIM + RULE_X) / 2, 68, nameRoom);
+  fit(ctx, name, NAME_FONT, pegged ? PEGGED_NAME_MAX : 64, pegged ? 36 : 40, nameRoom);
+  ctx.fillText(name, (RIM + RULE_X) / 2, pegged ? PEGGED_NAME_Y : 68, nameRoom);
+  if (pegged) {
+    drawPegs(ctx, pegs, (RIM + RULE_X) / 2);
+    ctx.textAlign = "center";
+  }
   ctx.fillStyle = "rgba(243, 227, 195, 0.35)";
   ctx.fillRect(RULE_X - 2, 28, 4, H - 56);
 

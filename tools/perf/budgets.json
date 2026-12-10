@@ -119,7 +119,7 @@
     },
     "fresh.ops.trayDrag.pointermove.p95": {
       "kind": "time",
-      "max": 61
+      "max": 28
     },
     "fresh.ops.autosave.avg": {
       "kind": "time",
