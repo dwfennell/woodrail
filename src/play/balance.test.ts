@@ -1346,7 +1346,7 @@ function bridgeOnSiding(P: Player, sw: number): number | null {
  */
 const BRIDGE_ORDER_WAIT = 3;
 /** Minutes the research waits on a good before the player double-heads the goods train for it (`doubleHeadFor`). */
-const DOUBLE_HEAD_WAIT = Number(ENV.BALANCE_DOUBLE_HEAD_WAIT ?? 10);
+const DOUBLE_HEAD_WAIT = Number(ENV.BALANCE_DOUBLE_HEAD_WAIT ?? 3);
 /** Minutes a research good is starved (`starved`) before the player pauses what crowds out its input (`feedFirst`). */
 const FEED_FIRST_WAIT = Number(ENV.BALANCE_FEED_FIRST_WAIT ?? 5);
 
@@ -3682,6 +3682,9 @@ class Playthrough {
   /** Stops set to "Only drop" so the cars have room for a starved research good's input (`feedFirst`), by depot id. */
   readonly paused = new Set<number>();
   pausedFor: CargoKind | null = null;
+  /** The goods the paused stops give (emptied from the input's cars), and the input taken off `nearestPickup`. */
+  readonly pausedLoads = new Set<CargoKind>();
+  pausedNearest: CargoKind | null = null;
 
   /**
    * Feed the research first: once a good it waits on has been starved (`starved`) for `FEED_FIRST_WAIT` minutes and
@@ -3703,10 +3706,23 @@ class Playthrough {
       const back = this.pausedFor;
       this.paused.clear();
       this.pausedFor = null;
+      if (this.pausedNearest) this.nearestPickup.add(this.pausedNearest);
+      this.pausedNearest = null;
+      this.pausedLoads.clear();
       this.routeGoods();
       P.happened++;
       P.note(`FEED FIRST: the research has its ${back}; the paused stops give again`);
       return;
+    }
+    // (While paused: a car that would carry the input, still holding the paused goods, emptied (its card's Empty).)
+    if (this.pausedFor) {
+      const train = w.sim.findCar(this.timber)?.train;
+      for (const car of train?.cars ?? []) {
+        const c = w.economy.cargoOf(car.id);
+        if (!now || !canCarry(car.kind, now.input) || c.kind === null || c.count <= 0 || !this.pausedLoads.has(c.kind)) continue;
+        const out = w.economy.dump(car.id);
+        if (out) P.note(`FEED FIRST: emptied a ${car.kind} of ${out.count} ${out.kind}, for the ${now.input}`);
+      }
     }
     if (!now || this.pausedFor || this.starvedLooks < FEED_FIRST_WAIT) return;
     const line = this.lineId >= 0 ? w.economy.lines.get(this.lineId) : undefined;
@@ -3722,9 +3738,10 @@ class Playthrough {
     if (givers.length === 0) return;
     for (const id of givers) this.paused.add(id);
     this.pausedFor = now.good;
-    editLine(w.economy, this.timber, (stops) => {
-      for (const st of stops) if (this.paused.has(st.depotId)) st.action = "drop";
-    });
+    for (const g of loads) this.pausedLoads.add(g);
+    // (And the input picked up at every visit again, not only the one nearest its taker (`unstick`), until then.)
+    if (this.nearestPickup.delete(now.input)) this.pausedNearest = now.input;
+    this.routeGoods();
     P.happened++;
     P.note(`FEED FIRST: the research waits on ${now.good}, the cars come by full of ${[...loads].join(", ")}: ${givers.map((id) => w.economy.depot(id)!.role).join(", ")} set to Only drop`);
   }
