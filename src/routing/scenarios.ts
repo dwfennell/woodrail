@@ -636,6 +636,40 @@ export const heldOnPoints: Scenario = {
   },
 };
 
+/**
+ * (Routing redesign step 6, §4.6: rule 3 with hand-run trains, the coordinator's A.) Two hand-run trains following each
+ * other round a ring with one loop, the loop's points as they lie: they go round and round, as before step 6.
+ */
+export const ringTwoHandRun: Scenario = {
+  name: "two hand-run trains following each other round a ring with one loop",
+  seconds: 300,
+  build: (layout) => {
+    const r = ringWithLoop(layout);
+    return { trains: [{ pieceId: r.north[1], cars: CARS }, { pieceId: r.round[2], cars: CARS }] };
+  },
+};
+
+/**
+ * (Step 6, §4.6.) A line's two trains and a hand-run one following each other round a ring with one loop; at 60 s the
+ * player reverses the hand-run train's lever, so the stretch it's on is run both ways at once. Nothing may run into it:
+ * the trains following stand or book afresh (a jam the player made is theirs, said stuck, never a collision).
+ */
+export const ringLeverReversed: Scenario = {
+  name: "trains following round a ring, one hand-run train's lever reversed",
+  seconds: 300,
+  build: (layout) => {
+    const r = ringWithLoop(layout);
+    return {
+      trains: [
+        { pieceId: r.loop.main[0], stops: [r.a, r.b], next: 0, line: 1, cars: CARS },
+        { pieceId: r.north[1], cars: CARS },
+        { pieceId: r.round[2], stops: [r.a, r.b], next: 1, line: 1, cars: CARS },
+      ],
+      events: [{ at: 60, do: (run) => run.sim.setLever(run.engines[1], -1) }],
+    };
+  },
+};
+
 export const SHARED: readonly Scenario[] = [twoLinesOneLoop, twoLinesNoLoop, threeLinesTwoLoops, twoLinesThreeTrains, linelessWithLine, ringRoutedAmongHandRun, ringLineOfThree];
 
 /** The branch delivery, with the player doing `what` once the wye is set for the siding and the train is coming to it. */

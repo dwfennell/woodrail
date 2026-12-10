@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Layout } from "../track";
 import { deadEndsOf } from "./dead-ends";
 import { HarnessRun } from "./harness";
-import { fuzz, heldOnPoints, twoFollowing } from "./scenarios";
+import { fuzz, heldOnPoints, ringLeverReversed, ringRoutedAmongHandRun, ringTwoHandRun, twoFollowing } from "./scenarios";
 import { INVARIANTS } from "../sim/invariants";
 
 /**
@@ -59,3 +59,54 @@ describe("step 6: a held train steps clear of the points under it (§6 F5)", () 
     expect(broken(h)).toEqual([]);
   });
 });
+
+/** Each train's front pieces come onto, over a run (how far it got round). */
+function frontMoves(h: HarnessRun): number[] {
+  const last = new Map<number, number>();
+  const moves = h.engines.map(() => 0);
+  h.afterStep = (run) => {
+    run.engines.forEach((e, k) => {
+      const t = run.sim.findCar(e)?.train;
+      if (!t) return;
+      const p = t.bogies[0].pieceId;
+      if (last.get(e) !== p) moves[k]++;
+      last.set(e, p);
+    });
+  };
+  return moves;
+}
+
+for (const dispatch of [false, true])
+  describe(`step 6: hand-run trains on a ring keep circling (the points as they lie are their way), dispatcher ${dispatch ? "on" : "off"}`, () => {
+    const run = (sc: typeof ringTwoHandRun, seconds: number) => {
+      const was = HarnessRun.dispatch;
+      HarnessRun.dispatch = dispatch;
+      try {
+        const h = new HarnessRun(new Layout(), sc);
+        const moves = frontMoves(h);
+        const r = h.run(seconds);
+        return { h, r, moves };
+      } finally {
+        HarnessRun.dispatch = was;
+      }
+    };
+    it("two hand-run trains round a ring with one loop: both go round, never stuck", () => {
+      const { h, r, moves } = run(ringTwoHandRun, 300);
+      // (The ring is 19 pieces: 3 laps or more each in 5 minutes.)
+      for (const m of moves) expect(m).toBeGreaterThan(3 * 19);
+      expect(r.stalls.begun).toBe(0);
+      expect(broken(h)).toEqual([]);
+    }, 60_000);
+    it("a routed train among hand-run ones: all go round", () => {
+      const { h, moves } = run(ringRoutedAmongHandRun, 300);
+      for (const m of moves) expect(m).toBeGreaterThan(3 * 19);
+      expect(broken(h)).toEqual([]);
+    }, 60_000);
+    it("a hand-run train's lever reversed while trains follow it: nothing runs into anything", () => {
+      const { h } = run(ringLeverReversed, 300);
+      // (The player's reversal mid-ring is theirs: the trains may stand, said stuck. Never two on one piece, or a
+      // train let go into one standing nose to nose with it.)
+      const b = broken(h).filter((x) => !x.startsWith("deadlock") && !x.startsWith("midTurn"));
+      expect(b).toEqual([]);
+    }, 60_000);
+  });
