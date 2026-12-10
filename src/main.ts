@@ -208,6 +208,7 @@ import { TownCardController } from "./game/town-card-controller";
 import { RuinsController } from "./game/ruins-controller";
 import { LandscapingController } from "./game/landscaping-controller";
 import { SecondTick } from "./game/second-tick";
+import { installDebugHandle } from "./debug/debug-handle";
 import { entryPlayed, loadBar, loading, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -4225,7 +4226,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   hud.setHistory(false, false);
   updateConnections(false);
 
-  (window as unknown as { woodrail: unknown }).woodrail = Object.assign(game, { airports, airships, harbours: harbourTrade, editor: () => editor, hud, interaction, title, mode: () => mode, progress: () => progress, journal, note, audio, learn: (id: string) => ((id = RENAMED[id] ?? id), progress.learned.add(id), learned(id)), showMe: () => showGoal(), goals: () => goals, stickers: () => stickers, tips: () => tips, situations: () => situations, trayThumbnailsSaved: () => trayThumbnailsSaved, routeShown: () => routesCtrl.routeViewShown, routeLanes: () => routesCtrl.routeViewLaneLength, linesShared: () => linesCtrl.sharedLength, lines: { sheetLine: () => routesCtrl.sheetLine, sheetEngine: () => routesCtrl.sheetEngine, open: (id: number) => openLineSheet(id) }, chainHints, mapSettled: () => mapCtrl.settled, slots });
+  // The debug handle the e2e suites drive the game by (src/debug/debug-handle.ts: every member they use is typed there).
+  const debugHandle = installDebugHandle(game, { airports, airships, harbours: harbourTrade, editor: () => editor, hud, interaction, title, mode: () => mode, progress: () => progress, journal, note, audio, learn: (id: string) => ((id = RENAMED[id] ?? id), progress.learned.add(id), learned(id)), showMe: () => showGoal(), goals: () => goals, stickers: () => stickers, tips: () => tips, situations: () => situations, trayThumbnailsSaved: () => trayThumbnailsSaved, routeShown: () => routesCtrl.routeViewShown, routeLanes: () => routesCtrl.routeViewLaneLength, linesShared: () => linesCtrl.sharedLength, lines: { sheetLine: () => routesCtrl.sheetLine, sheetEngine: () => routesCtrl.sheetEngine, open: (id: number) => openLineSheet(id) }, chainHints, mapSettled: () => mapCtrl.settled, slots });
   // (Its code is loaded the first time it's shown.)
   const statsCard = stats.available ? lazy(async () => new (await loadStatsCard()).StatsCard(hud.root, stats, (m) => hud.toast(m)), lazyFailed) : null;
   if (statsCard) hud.addStatsItem(() => statsCard.use((c) => c.show()));
@@ -4257,8 +4259,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const loads: Load[] = [loadBlueprintBoard, loadExplainerSheet, loadPaintSheet, loadCreditsSheet];
     if (statsCard) loads.push(loadStatsCard);
     if (feedbackUrl) loads.push(loadFeedbackSheet);
-    const w = (window as unknown as { woodrail: { prefetched?: boolean } }).woodrail;
-    if (!import.meta.env.DEV) void prefetchWhenIdle(loads).then(() => (w.prefetched = true));
+    if (!import.meta.env.DEV) void prefetchWhenIdle(loads).then(() => (debugHandle.prefetched = true));
   }
   /** The one-time "Help improve Woodrail?" question: put off while something else is being done. */
   function askStats(): void {
