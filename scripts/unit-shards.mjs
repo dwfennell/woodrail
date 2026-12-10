@@ -27,11 +27,17 @@ export function testFiles() {
     .sort();
 }
 
-/** `files` dealt into `n` shards by `seconds` (path → s; missing: the median), longest first. */
-export function deal(files, seconds, n) {
+/**
+ * A file's cost beyond its own time: its worker's start, the setup file and its imports (CI run 48484851043: the
+ * shard of 257 small files took 490 s for 1,071 s of files' time, the others about 2.7 s of files' time a second).
+ */
+export const PER_FILE = 1;
+
+/** `files` dealt into `n` shards by `seconds` (path → s; missing: the median) plus PER_FILE each, longest first. */
+export function deal(files, seconds, n, perFile = PER_FILE) {
   const known = files.map((f) => seconds[f]).filter((s) => typeof s === "number").sort((a, b) => a - b);
   const median = known.length ? known[Math.floor(known.length / 2)] : 1;
-  const timed = files.map((f) => ({ file: f, s: seconds[f] ?? median })).sort((a, b) => b.s - a.s || (a.file < b.file ? -1 : 1));
+  const timed = files.map((f) => ({ file: f, s: (seconds[f] ?? median) + perFile })).sort((a, b) => b.s - a.s || (a.file < b.file ? -1 : 1));
   const shards = Array.from({ length: n }, () => ({ files: [], seconds: 0 }));
   for (const t of timed) {
     const least = shards.reduce((m, s) => (s.seconds < m.seconds ? s : m));
@@ -54,7 +60,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       for (const r of report.testResults) files[relative(ROOT, r.name)] = Math.round((r.endTime - r.startTime) / 100) / 10;
     }
     const sorted = Object.fromEntries(Object.entries(files).sort((a, b) => (a[0] < b[0] ? -1 : 1)));
-    const about = "Seconds per unit test file, for CI's unit shards (scripts/unit-shards.mjs). Refresh: node scripts/unit-shards.mjs --write <vitest json report>... (a whole run's, or CI's unit-times-<i> artifacts together).";
+    const about = JSON.parse(readFileSync(DURATIONS, "utf8"))._about;
     writeFileSync(DURATIONS, `${JSON.stringify({ _about: about, files: sorted }, null, 1)}\n`);
     console.log(`${Object.keys(sorted).length} files, ${Math.round(Object.values(sorted).reduce((a, b) => a + b, 0))} s: ${relative(ROOT, DURATIONS)}`);
   } else if (opt("shard")) {

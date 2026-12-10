@@ -6,14 +6,18 @@ import { deal } from "./unit-shards.mjs";
 describe("deal", () => {
   it("puts every file in exactly one shard, longest first to the emptiest", () => {
     const files = ["a", "b", "c", "d", "e", "f"];
-    const shards = deal(files, { a: 10, b: 6, c: 5, d: 4, e: 1, f: 1 }, 2);
+    const shards = deal(files, { a: 10, b: 6, c: 5, d: 4, e: 1, f: 1 }, 2, 0);
     expect(shards.flatMap((s) => s.files).sort()).toEqual(files);
     expect(shards.map((s) => s.seconds).sort()).toEqual([13, 14]);
     expect(shards.map((s) => s.files)).toEqual([["a", "d"], ["b", "c", "e", "f"]]);
   });
   it("a file with no time counts as the median file", () => {
-    const shards = deal(["x", "y", "z", "new"], { x: 9, y: 3, z: 1 }, 2);
+    const shards = deal(["x", "y", "z", "new"], { x: 9, y: 3, z: 1 }, 2, 0);
     expect(shards.reduce((t, s) => t + s.seconds, 0)).toBe(16);
+  });
+  it("each file costs PER_FILE more: many small files weigh as they run", () => {
+    const shards = deal(["big", ...Array.from({ length: 10 }, (_, i) => `s${i}`)], { big: 10, ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`s${i}`, 0])) }, 2, 1);
+    expect(shards.map((s) => s.seconds).sort((a, b) => a - b)).toEqual([10, 11]);
   });
   it("more shards than files: the rest empty", () => {
     expect(deal(["a"], {}, 3).map((s) => s.files.length)).toEqual([1, 0, 0]);
