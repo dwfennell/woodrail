@@ -26,6 +26,12 @@ wait at clear of points is passed and its card says why. The gate, `pathFor`, `S
 as main in both modes. What was built differs from the plan in three places (§4.4, "As built"); numbers in
 `docs/agents/reports/2026-12-09-routing-step-4.md`.
 
+**Built (2026-12-10, step 5, branch `claude/routing-step-5`):** sections grant by booking (§4.5). A granted move is
+booked in the table the router and sections share, all or none, and given back behind the tail; `sectionUser` reads it.
+With the dispatcher off, the full fuzz breaks no invariant (heldFree's known lists are empty) and the jams make 1.5% more
+stops with fewer jams; with it on, everything is as main. The shadow now models the core as built. Where it differs from
+the plan: §4.5, "As built"; numbers in `docs/agents/reports/2026-12-10-routing-step-5.md`.
+
 **Sources.** OpenTTD's source on GitHub (master, read 2026-11-07 through raw.githubusercontent.com): `src/pbs.cpp`,
 `src/pbs.h`, `src/signal.cpp`, `src/train_cmd.cpp`, `src/pathfinder/yapf/yapf_rail.cpp`,
 `src/pathfinder/yapf/yapf_costrail.hpp`, `src/pathfinder/follow_track.hpp`, and
@@ -838,6 +844,24 @@ So the step makes two changes besides the table:
 only shrink); jams 24 × 3 (`oneOwner` everywhere, no new `blockOne` or `greenHeld`); `shadow:report`; `balance:sweep`;
 `bench:tick`; `e2e:affected --run`; a green CI e2e run. The sim-tick caches (`SECTIONS_MEMO`) stay held to the fresh
 answer by `sections-memo.test.ts`.
+
+**As built (2026-12-10).** Changes from the plan:
+- **`cutMoves` is narrowed, not gone.** A train standing on a granted move's way still makes it give the move up and
+  ask again: a stopped train it was let follow, one with no room, one put down there. Without that, the town-ring fuzz
+  with depots and the `branch 2×own` routing cases jammed: a followed train stood waiting for what its follower had
+  booked past it. Its guessed zones for trains not on the line went.
+- **`sectionUser` counts axles, plus what's booked ahead.** Counted by cars, a nose overhanging the first piece past a
+  slot took the section (Fern's map).
+- **The table is kept up every tick while anything is booked,** and gives back in order (a piece once the train has
+  been over it and is off it, after every piece before it). Worked out only when asked, a booking was never given back
+  past a piece no one looked at while the train was on it. Given back by "before the first piece it's over", a move
+  round a balloon back to its own slot lost its way.
+- **The router takes a fresh look after the trains move.** Sections look during the sim's tick, before they move.
+- **No other line end in a dead-end tree.** Seed 22's free line end sits in one dead-end region with the taken one
+  (§3.9), so the plan's second change never fired and was taken out. It's a decision for the user (the report).
+- **The FREE seeds** came off with the shadow modelling the core as built (as planned), and so did CONVOY's and SWAP's.
+- **`wrongRoad` knows `mouthWay`'s road** out of a dead end: found by the jams (rowan-1 seed 2).
+- **F7 needs no save format:** the save test passes, since sections' `recover` gives a stretch back to the train in it.
 
 ## 5. Summary for a non-programmer
 
