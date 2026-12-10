@@ -79,6 +79,32 @@ const settle = (p) => e2e.settle(p, 3, 60000);
  * scene: on a Game map the trains run in view and it never is (each wait ran out its 60 s).
  */
 const viewStill = (p) => e2e.viewStill(p);
+/**
+ * The camera itself at rest: the view at rest (above), then its position the same over three frames running (at most
+ * 30 s). A pinch's or the wheel's zoom eases over frames without a glide, and a distance read mid-ease looked like the
+ * limit to `zoomOut` (summit-found stopped at 4000 of 14000).
+ */
+const cameraStill = async (p) => {
+  await viewStill(p);
+  await p.evaluate(
+    () =>
+      new Promise((done) => {
+        const w = window.woodrail;
+        const end = performance.now() + 30000;
+        let last = "";
+        let same = 0;
+        const look = () => {
+          const c = w.camera.position;
+          const k = `${c.x.toFixed(1)},${c.y.toFixed(1)},${c.z.toFixed(1)}`;
+          same = k === last ? same + 1 : 0;
+          last = k;
+          if (same >= 3 || performance.now() > end) done();
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+};
 
 /** Out to the limit as a player would: the wheel over the map, or two fingers pinching in, until it goes no further. */
 async function zoomOut(p, touch) {
@@ -103,7 +129,7 @@ async function zoomOut(p, touch) {
       await p.mouse.move(vp.width / 2, vp.height * 0.45);
       for (let n = 0; n < 4; n++) await p.mouse.wheel(0, 400);
     }
-    await viewStill(p);
+    await cameraStill(p);
     const v = await view(p);
     if (v.d >= v.max * 0.98 || v.d === last) return v;
     last = v.d;
@@ -150,7 +176,7 @@ for (const c of CASES)
     check(`${c.name} (${c.size}${summit ? ", summit at " + [summit.x, summit.z].map(Math.round) : ", no summit"}): pulled out to the limit, nothing in the sky`, out.d >= out.max * 0.98 && out.sky.length === 0, JSON.stringify(out));
     for (const theta of [0.6, 2.2, 3.8, 5.4]) {
       await turn(p, theta);
-      await viewStill(p);
+      await cameraStill(p);
       const v = await view(p);
       check(`${c.name}: turned to ${theta}, as low as it goes: held to the far view, nothing in the sky`, v.d <= v.max + 1 && v.phi <= v.maxPhi + 0.01 && v.sky.length === 0, JSON.stringify(v));
     }
