@@ -120,7 +120,14 @@ let hilltopDone = false;
 /** A phone-sized page (a mouse, no touch, as the tray's clicks want) in a new game on seed 24, what the HUD says kept. */
 async function openPage() {
   p = await e2e.page({ viewport: { width: 390, height: 844 }, touch: false, hash: "#seed-24" });
-  await e2e.openGame(p);
+  // (A #seed- link: the title's buttons come up without the title counting as shown (`e2e.openGame` waits for that),
+  // so its first button is waited for and pressed as before, then into play, the coach skipped.)
+  await p.waitForFunction(() => !!window.woodrail && document.querySelector(".title-card.mode-game .title-buttons .primary") !== null, null, { timeout: 240000 });
+  await p.evaluate(() => document.querySelector(".title-card.mode-game .title-buttons .primary").click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
+  await e2e.inPlay(p, "game");
+  await e2e.settle(p);
+  await p.keyboard.press("Escape");
+  await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
   await p.evaluate(() => {
     const h = window.woodrail.hud;
     window.__said = [];
