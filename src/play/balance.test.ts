@@ -3527,7 +3527,8 @@ class Playthrough {
         const loads = found.train.cars.filter((c) => canCarry(c.kind, k)).map((c) => w.economy.cargoOf(c.id).kind);
         if (loads.length === 0 || loads.some((g) => g === null || g === k)) continue;
         if (loads.some((g) => via.some((m) => RECIPES[m!.role].gives.includes(g!)))) continue;
-        for (const g of loads) if (g && !this.nearestPickup.has(g)) blocking.add(g);
+        // (Not the input `feedFirst` lets load at every visit while it feeds the research.)
+        for (const g of loads) if (g && !this.nearestPickup.has(g) && g !== this.pausedNearest) blocking.add(g);
       }
     }
     if (blocking.size === 0) {
