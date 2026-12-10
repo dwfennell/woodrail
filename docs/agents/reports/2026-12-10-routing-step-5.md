@@ -245,7 +245,8 @@ in (fuzz seed 22). Splitting it to one train per line end is safe with bookings:
 line end, and the stem is given back behind its tail. Players would see trains turn in the free siding instead of
 waiting.
 
-**Recommendation:** yes, in step 6, with the waiting points.
+**Recommendation:** yes, in step 6, with the waiting points. **Decided (2026-12-10, the coordinator, the user having
+left it to them):** yes, one train per line end in a branching dead end, in step 6.
 
 ## Checks
 
