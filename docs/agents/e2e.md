@@ -235,6 +235,26 @@ mean of three or more passing runs; before = the same suite on main, one run, pr
 | tutorial | 312 | 221 | desktop, phone-360, phone-667 |
 | **total** | **6966 (116 min)** | **5225 (87 min, −25%)** | |
 
+**Batch 3** (the same way, 2026-12-10/11; touch left off the test clock, as its own comment says why, and not moved):
+
+| suite | before | after | groups now |
+|---|---|---|---|
+| sky | 2633 | 1108 | no-summit, older-map, summit-for-sale, summit-found, user |
+| cloud | 1150 | 965 | sandbox, game-sync, game-rewards, auto, itch |
+| click | 765 | 539 | its nine, as before |
+| tray-shelves | 602 | 605 | phone, phone-fit, phone-360, desktop |
+| depot-tracks | 454 | 265 | mill-tracks |
+| station-upgrade | 329 | 117 | upgrade, moves-houses |
+| kits-game | 299 | 178 | kits, dairy, next-nodes |
+| tech-tree-5 | 212 | 150 | hilltop, river |
+| **total** | **6444 (107 min)** | **3927 (65 min, −39%)** | |
+
+sky's wide pages were on the high tier (ambient occlusion and depth of field) and each zoom step waited out a 60 s
+settle while trains ran in view; tray-shelves now waits for a shelf's pictures to load before it measures them, where
+300 ms measured few. Two more things the conversion found: on the test clock a game tip's toast comes up sooner and can
+stand where a pinch goes down (sky: pinch on open map), and a train runs on while the camera glides to it (sky: pause
+first, as a player's pause button does).
+
 Where it came from: the test clock where a suite waited on game time (seaport, grand), DPR 1 and Battery saver (cheaper
 frames everywhere), waits on the game's own state in place of sleeps (about 25–160 s a suite), and `viewStill` in
 place of a full `settle` where trains run in view (wonders spent 206 s of its 559 in settles that ran out their 20 s).
