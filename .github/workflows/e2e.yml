@@ -187,16 +187,16 @@ jobs:
             # The .debs of packages not installed here, or installed older: apt fetched upgrades too when a new
             # package needed them (libgbm1 for libegl-mesa0, run 48641685729 shard 1), and skipping those leaves the
             # new one unconfigured. One the image has at the same version or newer is left out: no downgrade.
-            debs=()
+            debs=() up=0
             for d in ~/apt-debs/*.deb; do
               [ -e "$d" ] || continue
               p=$(dpkg-deb -f "$d" Package) v=$(dpkg-deb -f "$d" Version)
               have=$(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' "$p" 2>/dev/null || true)
-              case "$have" in "ii "*) dpkg --compare-versions "${have#ii  }" lt "$v" || continue ;; esac
+              case "$have" in "ii "*) dpkg --compare-versions "${have#ii  }" lt "$v" || continue; up=$((up + 1)) ;; esac
               debs+=("$d")
             done
             if [ ${#debs[@]} = 0 ] || sudo dpkg -i "${debs[@]}"; then
-              echo "::notice::installed ${#debs[@]} cached .debs (no apt)"; exit 0
+              echo "::notice::installed ${#debs[@]} cached .debs, $up of them upgrades (no apt)"; exit 0
             fi
             echo "::warning::the cached .debs didn't install; apt, from Ubuntu's archive (fixing what dpkg left unconfigured)"
           fi
