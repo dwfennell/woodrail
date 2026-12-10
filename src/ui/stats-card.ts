@@ -1,21 +1,5 @@
 import type { Stats } from "../stats/stats";
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-
-function chip(label: string, cls: string, onClick: () => void): HTMLButtonElement {
-  const b = el("button", `chip text ${cls}`.trim(), label);
-  b.type = "button";
-  b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onClick();
-  });
-  return b;
-}
+import { chip, el } from "./dom";
 
 const WHAT = "Share your play stats under a random number made on this device, so we can see how a player gets on (which goals, how long, any errors), and now and then a copy of your railway, to see what people build. No names, nothing that says who you are.";
 /** Plain counts (on unless turned off), said in the menu's card. */

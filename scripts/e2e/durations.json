@@ -1,5 +1,5 @@
 {
- "_about": "Seconds per e2e suite (and per group for the split suites), for CI's shard balancing (scripts/e2e/ci.mjs): from CI's all-suites run of 2026-11-07 on GitHub's 4-core runners (touch: affected.mjs's GROUP_SECONDS × 1.3, its measured ratio there). Refresh from a run's e2e-results.json ('measured'). A suite missing here: 300. A group missing: its suite's seconds shared out over its groups. Suites added since (rotate … history, 2026-12-05): their seconds in a full run in a loaded 4-core cloud container (two suites at once), rounded up; flip from its 8 min estimate. Without an entry a suite was given 300 s, and so CI's 10 min kill (twice the estimate, at least 10 min): halt-names (730 s), seaport (700), tray-shelves (600) and history (700) timed out.",
+ "_about": "Seconds per e2e suite (and per group for the split suites), for CI's shard balancing (scripts/e2e/ci.mjs): from CI's all-suites run of 2026-11-07 on GitHub's 4-core runners (touch: affected.mjs's GROUP_SECONDS × 1.3, its measured ratio there). Refresh from a run's e2e-results.json ('measured'). A suite missing here: 300. A group missing: its suite's seconds shared out over its groups. Suites added since (rotate … history, 2026-12-05): their seconds in a full run in a loaded 4-core cloud container (two suites at once), rounded up; flip from its 8 min estimate. Without an entry a suite was given 300 s, and so CI's 10 min kill (twice the estimate, at least 10 min): halt-names (730 s), seaport (700), tray-shelves (600) and history (700) timed out. One table (report T8): affected.mjs's estimate reads it too, and `e2e:affected -- --check` fails on a suite without an entry. Refresh with node scripts/e2e/fold-durations.mjs <e2e-results.json>...",
  "overhead": 30,
  "suites": {
   "touch": 2400,
@@ -68,6 +68,8 @@
   "metro": 257,
   "feature-tips": 360,
   "tech-tree-5": 494,
+  "places": 510,
+  "webkit": 390,
   "new-game": 900,
   "rotate": 246,
   "flip": 480,
@@ -82,7 +84,7 @@
   "dispatcher": 190,
   "saves": 250,
   "lost-save": 90,
-  "save-safety": 480,
+  "save-safety": 560,
   "stock-levels": 250,
   "seaport": 700,
   "phone-room": 210,
@@ -99,7 +101,12 @@
   "route-insert": 140,
   "train-off-line": 270,
   "swap-engine": 140,
-  "history": 700
+  "history": 700,
+  "line-pegs": 360,
+  "lines-here": 180,
+  "plots-ready": 300,
+  "shadow-pan": 360,
+  "line-details": 480
  },
  "groups": {
   "signals": {
@@ -225,6 +232,49 @@
    "game-engine": 45,
    "model-train": 266,
    "tight-curves": 292
+  },
+  "new-game": {
+   "sheet": 110,
+   "seed-water": 100,
+   "water-steps": 95,
+   "hill-steps": 115
+  },
+  "wonders": {
+   "summit": 380,
+   "user-map": 190
+  },
+  "grand": {
+   "exhibition": 360,
+   "projects": 450
+  },
+  "places": {
+   "smiles": 170,
+   "visitors": 110,
+   "seasons": 110,
+   "bank-fair": 120
+  },
+  "webkit": {
+   "sandbox": 240,
+   "phone": 150
+  },
+  "water": {
+   "river": 440,
+   "sea": 700
+  },
+  "research": {
+   "all": 750
+  },
+  "tutorial": {
+   "desktop": 420,
+   "phone-360": 250,
+   "phone-667": 150
+  },
+  "halt-names": {
+   "new-game": 500,
+   "user-map": 240
+  },
+  "seaport": {
+   "all": 700
   }
  }
 }

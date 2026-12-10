@@ -6,6 +6,7 @@ import { DECK_GLIDE_S, kitOf, type KitDef, type Layout, type PieceTypeId } from 
 import { motionOf, type KitMotion, type MotionParts } from "./kit-motions";
 import { kitModelKey, partsOf, type PropLibrary, type PropModel } from "./props/library";
 import { PropsView } from "./props/props-view";
+import { smoothstep } from "../lib/ease";
 
 /** A kit piece whose model moves (`KitDef.moves`), and how far into its motion it is. */
 interface Mover {
@@ -45,7 +46,6 @@ const UP = new Vector3(0, 1, 0);
 const ONE = new Vector3(1, 1, 1);
 
 /** Smoothstep, for easing a motion in and out. */
-const smooth = (u: number) => u * u * (3 - 2 * u);
 
 /**
  * Draws the kit pieces' models (src/track/kits.ts) where their pieces stand, as `DepotView` draws depots' buildings:
@@ -268,7 +268,7 @@ export class KitView {
         if (m.on > 0) m.t += dt;
       }
       const holding = m.on === 1 && wasOn === 1 && !!m.motion.holds;
-      if (!holding) m.motion.pose(m.parts!, smooth(m.on), m.t);
+      if (!holding) m.motion.pose(m.parts!, smoothstep(m.on), m.t);
       if (m.on === 0) {
         this.rest(m);
         swapped = true;
@@ -314,7 +314,7 @@ export class KitView {
     // Over the time the sim keeps the deck closed: it opens as it gets there. (A lamp's is at once.)
     const glide = motion.glide ?? DECK_GLIDE_S;
     m.u = m.to === m.from || glide <= 0 ? 1 : Math.min(1, m.u + dt / glide);
-    m.value = m.from + (m.to - m.from) * smooth(m.u);
+    m.value = m.from + (m.to - m.from) * smoothstep(m.u);
     motion.pose(m.parts!, m.value);
     m.still = m.u >= 1;
     return "moved";

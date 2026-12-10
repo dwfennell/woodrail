@@ -24,6 +24,7 @@ import { driveOf, trainLength } from "../sim/train-cars";
 import { plan, ROUTE_COSTS } from "../routing/plan";
 import { stubRule } from "../routing/stubs";
 import { addTo } from "./goods";
+import type { DepotRole, KitDepotRole } from "../lib/depot-role";
 import { hasYardCrane, yardMachinesOn, type YardBoosts, type YardIn } from "./yard-machines";
 
 /** The dispatcher plans a train into the depot track it's sent to (`trackFor`), not the depot's own piece; `YARD_TRACKS=0` off, to measure. */
@@ -98,7 +99,7 @@ interface Service {
   turnAt?: number;
 }
 
-export type DepotRole = "forest" | "sawmill" | "town" | "workshop" | "farm" | "mill" | "quarry" | "warehouse" | "mine" | "foundry" | "carpenter" | "smithy" | "power" | "harbour" | "school" | "dairy" | "bakery" | "orchard" | "juicer" | "creamery" | "icecream" | "brickworks" | "carworks" | "oilwell" | "waterpump" | "beetfield" | "jamworks" | "chocworks" | "flowerfield" | "dyeworks" | "glassworks" | "toyworks" | "postoffice" | "landing" | "slip" | "boatyard" | "shipyard" | "airport" | "mast" | KitDepotRole;
+export type { DepotRole, KitDepotRole } from "../lib/depot-role";
 
 /** Most riders waiting in an airport's lounge for a plane (Game mode: src/game/airports.ts). Full, coaches keep them. */
 export const AIRPORT_LOUNGE = 12;
@@ -109,12 +110,6 @@ export const AIRSHIP_SEATS = 8;
 export function loungeCap(d: Pick<DepotState, "role">): number {
   return d.role === "airport" ? AIRPORT_LOUNGE : d.role === "mast" ? AIRSHIP_SEATS : 0;
 }
-
-/**
- * Sandbox's cargo machines (kit pieces with a `depot`: src/track/kits.ts): a loader with an endless heap of one good,
- * and an unloader whose goods vanish into it. Sandbox has no industries to feed, so one of each makes a goods line.
- */
-export type KitDepotRole = "loader-log" | "loader-grain" | "loader-coal" | "loader-planks" | "unloader";
 
 /** The kit depot roles (for saves, and to tell them from industries'). */
 export const KIT_DEPOT_ROLES: readonly KitDepotRole[] = ["loader-log", "loader-grain", "loader-coal", "loader-planks", "unloader"];
@@ -680,7 +675,9 @@ export class Economy {
   /** Engine car id → its train's route (see `Route`). Trains with none are served at any depot they pass. */
   private readonly routes = new CountedMap<number, Route>();
   /** Lines by id (see `Line`), and the line each engine runs. */
-  readonly lines = new Map<number, Line>();
+  readonly lines: Map<number, Line> = new CountedMap<number, Line>();
+  /** Edits to a line in place (its stops, its colour): `src/game/lines.ts` counts them, for `linesVersion`. */
+  linesEdited = 0;
   /** The player's boats, by id (Game mode's River barges: src/game/boats.ts). */
   readonly boats = new Map<number, BoatState>();
   /** Loads boats have dropped at a dock other than where they picked them up (the goal "Float goods down the river"). */
@@ -696,6 +693,13 @@ export class Economy {
   shipLoads = 0;
   /** Engine car id → its line's id (counted: `lineEngines`'s index is kept by its `changes`). */
   readonly lineIdOf: Map<number, number> = new CountedMap<number, number>();
+  /**
+   * Changes when any line is made, edited (stops, colour), deleted, or a train joins or leaves one: what the line pegs
+   * on station signs are drawn from (`src/game/line-pegs.ts`). Three numbers added: cheap to compare every frame.
+   */
+  get linesVersion(): number {
+    return (this.lines as CountedMap<number, Line>).changes + (this.lineIdOf as CountedMap<number, number>).changes + this.linesEdited;
+  }
   /** Town id → plank bundles delivered there (by train or by hand). */
   readonly delivered = new Map<number, number>();
   /** Town id → everything delivered there, by kind (planks are counted in `delivered` too). */
