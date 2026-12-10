@@ -292,6 +292,12 @@ function coverMap(cs: readonly Circuit[]): Map<number, number> {
   return out;
 }
 
+/** Following on two-way single track behind a train whose route never comes back over the way (§4.6): on (FOLLOW2=0: off). */
+const FOLLOW2 = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).FOLLOW2 !== "0";
+
+/** Rule 3 declared: a line whose trains run only one-way track needs no passing loops (§4.6): on (ROOM3=0: off). */
+const ROOM3 = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROOM3 !== "0";
+
 /** Rule 3 declared from routes and the points (routing redesign §4.6): trains follow on one-way track: on (RULE3=0: off). */
 const RULE3 = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).RULE3 !== "0";
 
@@ -2171,19 +2177,52 @@ export class Sections {
     }
     // (Rule 3, declared (routing redesign §4.6): its way, into the slot it goes to, is all track every train working the
     // network runs one way only, the way it does. Nobody comes at it there, and the one ahead never turns back on it.)
-    return RULE3 && !!along && info.users.includes(u) && this.oneWayAlong(info, along);
+    if (!RULE3 || !along || !info.users.includes(u)) return false;
+    if (this.oneWayAlong(info, along)) {
+      this.rule3Follows++;
+      return true;
+    }
+    // (Closer following on single track (§4.6): behind a train going its way whose own route never comes back over
+    // its way here (`leaderOneWay`). Nobody else comes at the two while either is on the stretch: it's held by them
+    // both, as single-line working holds it for one, so to them it's one-way.)
+    if (FOLLOW2 && this.leaderOneWay(u, along)) {
+      this.follow2++;
+      return true;
+    }
+    return false;
   }
+  /** Times a train was let follow another on two-way single track (`leaderOneWay`), for tests and reports. */
+  follow2 = 0;
+
+  /**
+   * Does train `u`'s route (its cover, `coverOf`) only ever come onto the pieces of `along` it runs at all by the end
+   * `along` comes onto each by? Then, going that way ahead, it never turns back on a train following it there.
+   */
+  private leaderOneWay(u: number, along: ReadonlyMap<number, number>): boolean {
+    const c = this.coverOf(u);
+    if (!c?.yes || c === EMPTY_COVER) return false;
+    let mask = this.coverMasks.get(c);
+    if (!mask) this.coverMasks.set(c, (mask = coverMap([c])));
+    for (const [p, e] of along) {
+      const m = mask.get(p);
+      if (m !== undefined && m !== 1 << e) return false;
+    }
+    return true;
+  }
+  private readonly coverMasks = new WeakMap<Circuit, Map<number, number>>();
+  /** Times rule 3 let a train follow another (`follows`, `followsIn`), for tests and reports. */
+  rule3Follows = 0;
 
   /** Could `engine`, asking with train `u` in its way, follow it (so it's worth working out its way: `follows`)? */
   private mayFollow(info: LineInfo, engine: number, u: number): boolean {
     if (info.loose.length > 0) return true;
-    if (RULE3 && u >= 0 && info.users.includes(u) && this.coverOfNet(info) !== null) return true;
+    if (RULE3 && u >= 0 && info.users.includes(u) && (FOLLOW2 || this.coverOfNet(info) !== null)) return true;
     return info.oneWay && u >= 0 && info.users.includes(u) && this.circling(engine) && this.circling(u);
   }
 
   /** Is rule 3 on anywhere on `info`'s network (every train working it has a cover: `coverOfNet`)? */
   private rule3On(info: LineInfo): boolean {
-    return RULE3 && info.users.length > 1 && this.coverOfNet(info) !== null;
+    return RULE3 && info.users.length > 1 && (FOLLOW2 || this.coverOfNet(info) !== null);
   }
 
   /**
@@ -2240,6 +2279,30 @@ export class Sections {
   }
   private readonly netCoverMemo = new WeakMap<LineInfo, { cs: readonly Circuit[]; cover: ReadonlyMap<number, number> }>();
 
+  /**
+   * Do the trains `engines` run only one-way track, one-way for all of `users` (rule 3's cover: `coverOfNet`)? Never
+   * for a train with no cover, or none at all (a lever off: it may run anywhere once set going).
+   */
+  private lineOneWay(engines: readonly number[], users: readonly number[]): boolean {
+    const cs: Circuit[] = [];
+    for (const u of users) {
+      const c = this.coverOf(u);
+      if (!c) continue;
+      if (!c.yes || (c === EMPTY_COVER && engines.includes(u))) return false;
+      cs.push(c);
+    }
+    const cover = coverMap(cs);
+    for (const e of engines) {
+      const c = this.coverOf(e);
+      if (!c) continue;
+      for (const x of c.ins) {
+        const m = cover.get(x >> 3) ?? 0;
+        if ((m & (m - 1)) !== 0) return false;
+      }
+    }
+    return true;
+  }
+
   /** Train `u`'s cover (`circuitFrom`'s walk, `cover`): null if no train; a lever off covers nothing. */
   private coverOf(u: number): Circuit | null {
     const t = this.sim.findCar(u)?.train;
@@ -2287,7 +2350,9 @@ export class Sections {
     if (!this.oneWaySlot(info, slot)) return false;
     const a = this.sim.findCar(engine)?.train;
     const b = this.sim.findCar(u)?.train;
-    return !!a && !!b && trainLength(a) + trainLength(b) + FOLLOW_ROOM <= info.topo.slots[slot].length;
+    if (!a || !b || trainLength(a) + trainLength(b) + FOLLOW_ROOM > info.topo.slots[slot].length) return false;
+    this.rule3Follows++;
+    return true;
   }
 
   /**
@@ -4675,6 +4740,9 @@ export class Sections {
         // one loop was held "too many", though they could just follow round). Else a train more than its loops, and
         // one more for its ends.)
         oneWay = this.oneWayRound([...engines, ...peers, ...loose], lineId);
+        // (Rule 3 declared (§4.6): every piece the line's own trains run is one-way for every train working the network.
+        // They can never meet a train head on, so they need no passing places either: room for all of them.)
+        if (!oneWay && RULE3 && ROOM3) oneWay = this.lineOneWay(engines, [...engines, ...peers, ...loose]);
         // (The line's two ends are waiting places too, where its longest train fits in each: with a passing loop, they
         // make room for a train more (3 trains on one loop: 4 places, the free one moving round like the gap in a
         // sliding puzzle; stalls-verify 2026-11-10). Not with no loop: no train passes then. Nor with a loop pinned so
