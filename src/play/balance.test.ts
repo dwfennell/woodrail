@@ -3735,11 +3735,14 @@ class Playthrough {
     if (!line || !found) return;
     const cars = found.train.cars.filter((c) => canCarry(c.kind, now.input));
     const loads = new Set(cars.map((c) => w.economy.cargoOf(c.id).kind).filter((g): g is CargoKind => !!g && g !== now.input && g !== now.good && researchLacking(P.progress, g) <= 0));
-    if (cars.length === 0) return;
-    const givers = loads.size === 0 ? [] : [...new Set(line.stops.map((st) => st.depotId))].filter((id) => {
+    // (Only when those cars come by loaded with something else: a sawmill stop after each forest stop whenever the
+    // research waited on planks cost laps on 13 seeds of 0–40.)
+    if (cars.length === 0 || loads.size === 0) return;
+    const givers = [...new Set(line.stops.map((st) => st.depotId))].filter((id) => {
       const d = w.economy.depot(id);
       return !!d && [...loads].some((g) => RECIPES[d.role].gives.includes(g)) && !RECIPES[d.role].gives.includes(now.input) && !RECIPES[d.role].gives.includes(now.good);
     });
+    if (givers.length === 0) return;
     for (const id of givers) this.paused.add(id);
     this.pausedFor = now.good;
     for (const g of loads) this.pausedLoads.add(g);
