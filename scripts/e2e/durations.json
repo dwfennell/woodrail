@@ -22,13 +22,13 @@
   "station-touches": 222,
   "lift": 212,
   "loop": 284,
-  "research": 704,
+  "research": 690,
   "growth": 185,
   "copy-map": 111,
   "town-drag": 242,
   "town-shape": 136,
   "school": 347,
-  "sites": 470,
+  "sites": 482,
   "train-parts": 275,
   "train-summary": 358,
   "not-loading": 50,
@@ -179,12 +179,12 @@
    "specials": 346
   },
   "sites": {
-   "big-map": 112,
-   "map-side": 78,
-   "map-view": 84,
-   "phone-side": 42,
    "ruins": 134,
-   "sandbox": 16
+   "sandbox": 17,
+   "phone-side": 41,
+   "map-view": 82,
+   "map-side": 75,
+   "big-map": 132
   },
   "ramps": {
    "wide": 240,
@@ -250,8 +250,8 @@
    "sea": 570
   },
   "research": {
-   "picker": 380,
-   "trees": 420
+   "picker": 246,
+   "trees": 487
   },
   "tutorial": {
    "desktop": 150,

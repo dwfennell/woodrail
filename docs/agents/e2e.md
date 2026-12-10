@@ -213,13 +213,13 @@ mean of three or more passing runs; before = the same suite on main, one run, pr
 | signals | 1033 | 799 | pairs, one-way, one-way-mouse, one-way-route, forgiving |
 | grand | 938 | 549 | exhibition, projects |
 | seaport | 713 | 224 | all (on the test clock at 4×) |
-| research | 710 | 704 | picker, trees |
+| research | 710 | 690 | picker (246), trees (444; 487 alone) |
 | wonders | 574 | 449 | summit, user-map |
 | new-game | 564 | 411 | sheet, seed-water, water-steps, hill-steps |
 | halt-names | 508 | 405 | new-game, user-map |
-| sites | 463 | 470 | ruins, sandbox, phone-side, map-view, map-side, big-map |
+| sites | 463 | 482 | ruins, sandbox, phone-side, map-view, map-side, big-map |
 | tutorial | 312 | 221 | desktop, phone-360, phone-667 |
-| **total** | **6966 (116 min)** | **5227 (87 min, −25%)** | |
+| **total** | **6966 (116 min)** | **5225 (87 min, −25%)** | |
 
 Where it came from: the test clock where a suite waited on game time (seaport, grand), DPR 1 and Battery saver (cheaper
 frames everywhere), waits on the game's own state in place of sleeps (about 25–160 s a suite), and `viewStill` in
