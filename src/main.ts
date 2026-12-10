@@ -7,14 +7,13 @@ import { Group, Mesh, Spherical, Vector3 } from "three";
 import { ENGINE_SOUNDS, type EngineSound, engineSound, ToyAudio } from "./audio/audio";
 import { CrossingBells } from "./audio/crossing-bell";
 import { hear, type SoundKind } from "./audio/hearing";
-import { Editor, pieceCentre, poseCentre, TRAIN_ON_TRACK } from "./editor/editor";
+import { Editor, pieceCentre, TRAIN_ON_TRACK } from "./editor/editor";
 import { FAR_EDGE_SLACK, fitToRect, frameAlong, frameDistance } from "./game/camera-director";
 import { Game, type GameWorld } from "./game/game";
 import { Interaction } from "./game/interaction";
 import { buildStarterWorld, createWorld, freshGameWorld, landForSale, newMapSeed, plotsForSale, syncMapDepots } from "./game/world";
-import { landFacts, ruinCard, ruinInWay, ruinNear, siteBlueprint } from "./game/map-sites";
+import { landFacts } from "./game/map-sites";
 import type { LandView } from "./ui/land-card";
-import { clearPayment, clearRuinEdit, gamePayment, nearestRuin, knowsRole, restoredText, restoreRuin, RUIN_NO_WAY, ruinName, trackCanReach, type RestoreOptions } from "./game/restore";
 import { connectedPairs, mapSettingsOf, PLOT_DEPTH, PLOT_WIDTH, type PlotCoord } from "./landscape";
 import { mapCode } from "./landscape/water";
 import { loadLastBuilt, saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
@@ -52,7 +51,7 @@ import { HALT_KITS, HALT_REACH, haltTown, haltWhy, isSightStop, METRO_KIT, syncI
 import { digWhy, metroDraw, settleDigging, squaresDugUnder } from "./game/metro";
 import { HaltReachView } from "./render/halt-reach-view";
 import { WhistleCalls, WhistlePosts } from "./game/lineside";
-import { plantedCells, schoolOf, siteWhy, updateRates, yardMiddle } from "./game/industries";
+import { plantedCells, schoolOf, siteWhy, updateRates } from "./game/industries";
 import { WorkshopPanel, type KeepRow } from "./ui/workshop-panel";
 import { lostStopName, placeName, routeStops } from "./game/route-stops";
 import { TipTracker, tipFor, type TipContext, type TipGuide } from "./game/feature-tips";
@@ -210,6 +209,7 @@ import type { AppContext } from "./game/app-context";
 import { TrayGate } from "./game/tray-gate";
 import { RoomFraming } from "./game/room-framing";
 import { TownCardController } from "./game/town-card-controller";
+import { RuinsController } from "./game/ruins-controller";
 import { entryPlayed, loadBar, loading, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -537,8 +537,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       toggleBoard: (pill) => setBoardOpen(!board.open, (pill && pillResearch(progress)) || undefined),
       buyLand: () => buyLand(),
       shapeLand: () => shapeChosen(),
-      clearRuin: () => clearShownRuin(),
-      restoreRuin: () => restoreShownRuin(),
+      clearRuin: () => ruins.clearShownRuin(),
+      restoreRuin: () => ruins.restoreShownRuin(),
       // (What `newGame` really resets, `resetGoals` and a fresh map: the map, its track and trains, and the progress
       // (coins, research, things owned), goals, stickers, tips and the Journal. Nothing of the game is kept.)
       newGame: () => askNewMap("game", NEW_GAME_WARNING, (c, seed) => void newGameBeside(c, seed)),
@@ -1199,158 +1199,24 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 
   // ---- old industries' ruins (map sites) -------------------------------------------------------------------------
 
-  /** The ruin whose card is open (site id), or −1. */
-  let ruinShown = -1;
-
-  /** Open an old industry's card: what's around it, what opens it, and Clear the ruin. */
-  function openRuin(siteId: number): void {
-    const site = game.landscape.sites?.[siteId];
-    // (Sandbox has no ruins: none is ever made there.)
-    if (!site || site.cleared || mode !== "game") return;
-    interaction.clearSelection();
-    ruinShown = siteId;
-    hud.showRuinCard({ ...ruinCard(game.landscape, site, mode, (id) => progress.learned.has(id), workshopStock(game.world)), reach: canReach(siteId) ? null : RUIN_NO_WAY });
-    audio.tap();
-  }
-  interaction.onRuinTap = openRuin;
+  // Old industries' ruins: their cards, Clear and Restore, and what's said of them: src/game/ruins-controller.ts. It
+  // sets the interaction's ruin hooks here, as boot() did.
+  const ruins = new RuinsController({
+    ...ctx,
+    editor: () => editor,
+    showWorkshop: (force) => showWorkshop(force),
+    flyTo: (place) => flyTo(place),
+    newsEvent: (text, place) => {
+      journal.add({ kind: "event", text, place });
+      goalsPanel.newsChanged();
+    },
+  });
+  const openRuin = ruins.openRuin;
   // A halt's town chosen on its card: it's named afresh, so its board is painted again (lines, markers and toasts read
   // the name as they're drawn: `placeName`).
   interaction.onHaltRenamed = () => game.syncHaltBoards();
   // Game mode's yard machines: a placed machine's card says the yard and goods it speeds, or why none.
   interaction.pieceNote = (id) => (mode === "game" ? machineNote(game.world, id) : null);
-
-  /**
-   * Can track be laid to this ruin from the line (`trackCanReach`: a flood fill of the land)? Worked out as its card
-   * opens, and again only when the land or the pieces have changed since.
-   */
-  let reachShown = { key: "", yes: true };
-  function canReach(siteId: number): boolean {
-    const key = `${siteId}:${game.landscape.grid.revision}:${game.layout.piecesVersion}`;
-    if (key !== reachShown.key) reachShown = { key, yes: trackCanReach(game.world, siteId) };
-    return reachShown.yes;
-  }
-
-  /** Can this ruin (a site of the map shown) be restored now (its card offers Restore)? Kept till a blueprint is learned. */
-  const restorable = new WeakMap<object, { learned: number; yes: boolean }>();
-  // Track held over a ruin: which, and what a tap on it offers ("An old farm is in the way: tap it to restore or
-  // clear it"). Only while a piece is refused for a ruin; a few dozen squares looked at.
-  interaction.ruinMessage = (type, flipped, pose) => {
-    const c = poseCentre(type, flipped, pose);
-    const site = game.landscape.sites?.[ruinNear(game.landscape, c.x, c.z)];
-    if (!site || site.cleared) return null;
-    let r = restorable.get(site);
-    if (r?.learned !== progress.learned.size) {
-      r = { learned: progress.learned.size, yes: mode === "game" && ruinCard(game.landscape, site, mode, (id) => progress.learned.has(id)).restore !== null };
-      restorable.set(site, r);
-    }
-    return ruinInWay(site, r.yes);
-  };
-
-  /** "Clear the ruin": a few coins (Game mode) take it and its stub away, for track or an industry of your own. */
-  function clearShownRuin(): void {
-    if (ruinShown === -1) return;
-    const t0 = performance.now();
-    // (One undo step, as Restore is: undone, the ruin and its stub come back and the coins are given back.)
-    const done = clearRuinEdit(game.world, editor, ruinShown, {
-      pay: mode === "game" ? clearPayment(progress) : undefined,
-      changed: () => {
-        game.syncRuins();
-        if (mode === "game") hud.setCoins(progress.coins);
-      },
-    });
-    if ("why" in done) {
-      hud.toast(done.why);
-      audio.refuse();
-      return;
-    }
-    ruinShown = -1;
-    hud.hideCards();
-    console.info(`Woodrail: ruin cleared in ${Math.round(performance.now() - t0)} ms`);
-    hud.toast("Cleared");
-    audio.putdown(true);
-  }
-
-  /**
-   * How a restore is paid for and redrawn: Game mode's price (planks from the workshop's yard, coins from hand, as a new
-   * industry's are), nothing in Sandbox; the ruins redrawn, and the coins, as it's done, undone or redone.
-   */
-  function restoreOptions(role: Parameters<typeof gamePayment>[2]): RestoreOptions {
-    return {
-      pay: mode === "game" ? gamePayment(game.world, progress, role) : undefined,
-      footprint: game.propLibrary.footprint,
-      changed: () => {
-        game.syncRuins();
-        if (mode !== "game") return;
-        hud.setCoins(progress.coins);
-        showWorkshop(true);
-      },
-    };
-  }
-
-  /** "Restore": the ruin's stub becomes its industry, in place (one undoable edit), for about half a new one's price. */
-  function restoreShownRuin(): void {
-    const site = ruinShown === -1 ? undefined : game.landscape.sites?.[ruinShown];
-    if (!site) return;
-    const t0 = performance.now();
-    const done = restoreRuin(game.world, editor, site.id, restoreOptions(site.role));
-    if ("why" in done) {
-      hud.toast(done.why, false, 3200);
-      audio.refuse();
-      return;
-    }
-    const ms = performance.now() - t0;
-    ruinShown = -1;
-    hud.hideCards();
-    console.info(`Woodrail: ruin restored in ${ms.toFixed(1)} ms (ruins tile rebuilt in ${game.ruinsView.lastBuildMs.toFixed(1)} ms)`);
-    // What it makes, what to do next and where its goods go (from the recipes), once; a tap frames it.
-    const at = game.layout.getPiece(done.pieceId)?.pose;
-    // (Naming only the industries the player knows: learned, or one on the map.)
-    const said = restoredText(site.role, (r) => knowsRole(r, progress.learned, (role) => game.economy.allDepots().some((d) => d.role === role)));
-    hud.toast(said, true, 6000, at ? () => showSpot(yardMiddle(at)) : undefined);
-    audio.putdown(true);
-    if (mode === "game") {
-      hud.refreshTrayBadges();
-      scheduleSave();
-    }
-  }
-
-  /**
-   * A blueprint just learned opens old industries' ruins (Farming, an old farm): the one nearest the player's line is
-   * named, in a toast that frames it when tapped ("Old farm by Larkfield can be restored").
-   */
-  function ruinOpened(tech: string): void {
-    const sites = (game.landscape.sites ?? []).filter((s) => !s.cleared && siteBlueprint(s.role)?.id === tech);
-    if (sites.length === 0) return;
-    const fixed = new Set([...game.stations.values(), ...game.depots.values(), ...game.ruins.values()]);
-    const line = [...game.layout.pieceIds()].filter((id) => !fixed.has(id)).map((id) => game.layout.getPiece(id)!.pose);
-    const site = nearestRuin(game.landscape, sites[0].role, line.length > 0 ? line : game.landscape.towns.map((t) => t.station));
-    if (!site) return;
-    const place = { x: site.centre.x, z: site.centre.z };
-    const text = `${ruinName(game.landscape, site)} can be restored`;
-    journal.add({ kind: "event", text, place });
-    goalsPanel.newsChanged();
-    hud.toast(text, true, 4200, () => showRuin(site.id));
-  }
-
-  /** Frame a spot and ring it (a tapped toast: an old industry just restored). */
-  function showSpot(at: { x: number; z: number }): void {
-    flyTo({ x: at.x, z: at.z });
-    const i = game.landscape.grid.cellAtWorld(at.x, at.z);
-    const marks = goalMarks(game.scene, [{ x: at.x, y: i < 0 ? 0 : game.landscape.grid.groundY(i), z: at.z }]);
-    if (marks) game.flourishes.add(marks);
-    game.invalidate();
-  }
-
-  /** Frame a ruin and ring it (a tapped toast: "Old farm by Larkfield can be restored"). */
-  function showRuin(siteId: number): void {
-    const site = game.landscape.sites?.[siteId];
-    if (!site || site.cleared) return;
-    flyTo({ x: site.centre.x, z: site.centre.z });
-    const i = game.landscape.grid.cellAtWorld(site.centre.x, site.centre.z);
-    const marks = goalMarks(game.scene, [{ x: site.centre.x, y: i < 0 ? 0 : game.landscape.grid.groundY(i), z: site.centre.z }]);
-    if (marks) game.flourishes.add(marks);
-    game.invalidate();
-  }
 
   function buyLand(): void {
     if (!chosen) return;
@@ -2858,7 +2724,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // The goals card at once: a goal it opened counts (and "Research Signals to unlock a goal" goes).
     if (opened.length > 0) checkGoals(true);
     // Old industries' ruins it opens: the nearest is named, to restore.
-    ruinOpened(id);
+    ruins.ruinOpened(id);
     save();
     cloud?.edited(mode, "progress");
   }
