@@ -1,25 +1,26 @@
 import { installTooltips, type Tooltips } from "./tooltip";
 import { placeCardInfo, trayInfo } from "./piece-info";
-import { storeHtml, type StoreView } from "./store-rows";
-import { WAGON_NONE, WAGON_SAME } from "../game/warehouse-text";
+import type { StoreView } from "./store-rows";
+import { DepotCard } from "./depot-card";
+import { TrainCards } from "./train-cards";
+import { button, el, shiftClick } from "./hud-dom";
 import type { CargoKind, StoreMode } from "../economy";
 import type { GameMode } from "../game/modes";
-import { note } from "../debug/report";
 import { blockWord } from "./blocks";
 import { costTagSize } from "./cost-tag";
 import { pieceIcon, signalIcon, trainIcon, uiIcon } from "./icons";
 import { fullscreenAvailable, HOME_SCREEN_HOW, homeScreenOffered, onFullscreenChange, toggleFullscreen } from "./fullscreen";
 import { roadIcon } from "./road-icons";
 import { isKit } from "../track";
-import { MAX_ENGINE_NAME } from "../sim/engine-names";
 import { crossingStyleOf } from "../landscape/crossing-styles";
 import { canFavourite, DEFAULT_FAVOURITES, favouriteItems, propGroups, shownGroups, toggleFavourite, trayKey, trayTabs, type LandTool, type TrayGroup, type TrayItem, type TrayTab } from "./tray-catalogue";
 import { loadFavourites, loadTrayFolded, saveFavourites, saveTrayFolded } from "./prefs";
 import { pillCount, pillText, type PillView } from "../game/research-text";
 
 export { trayKey, type TrayItem } from "./tray-catalogue";
+export { depotModeText } from "./depot-card";
 import { ControlsTutorial, type ViewState } from "./controls-tutorial";
-import { clearSpot, leastCovered, type Label, type Spot } from "./toast-room";
+import { Toasts } from "./toasts";
 import type { CreditsSheet } from "./credits-sheet";
 import type { ExplainerSheet } from "./explainer-sheet";
 import { loadCreditsSheet, loadExplainerSheet } from "./lazy-chunks";
@@ -195,106 +196,9 @@ export interface HudOptions {
 }
 
 
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", html = ""): HTMLElementTagNameMap[K] => {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (html) e.innerHTML = html;
-  return e;
-};
 
-/** How long a menu item that asks first (New game) waits for the second tap (ms). */
-const ASK_MS = 4000;
-
-/** Was Shift held on the last button clicked (a finer turn: Turn and Rotate read it)? */
-let shiftClick = false;
-
-function button(label: string, title: string, onClick: () => void | Promise<void>, cls = "chip"): HTMLButtonElement {
-  const b = el("button", cls, label);
-  b.title = title;
-  b.setAttribute("aria-label", title);
-  b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    // Greyed for now (see `setRefused`): it would only be refused.
-    if (b.getAttribute("aria-disabled") === "true") return;
-    shiftClick = e.shiftKey;
-    void onClick();
-  });
-  return b;
-}
-
-const SWAP_TITLE = "Move the engine to the other end of its train";
-const ENGINE_DECOUPLE_TITLE = "Uncouple the engine from its cars";
-const ENGINE_SWAP_TITLE = "Swap this engine for another kind: the train keeps its line, cars and name";
-const CAR_DECOUPLE_TITLE = "Uncouple this wagon (and those behind it) from the cars on the engine's side";
-const EMPTY_CAR_TITLE = "Tip this wagon's goods out (they're thrown away)";
-const EMPTY_TRAIN_TITLE = "Delete every wagon's cargo (it's gone: not unloaded anywhere). Tap, then tap again";
-const EMPTY_TRAIN_LABEL = "🗑 Delete cargo";
-
-/**
- * Grey a button that would only be refused now (`why` says why, as its tooltip), or bring it back (`why` ""). It stays
- * in the tab order and keeps its place; a tap does nothing. Set only when it changes.
- */
-function setRefused(b: HTMLButtonElement, why: string, title: string): void {
-  const off = why !== "";
-  if ((b.getAttribute("aria-disabled") === "true") === off && (!off || b.title === why)) return;
-  if (off) b.setAttribute("aria-disabled", "true");
-  else b.removeAttribute("aria-disabled");
-  b.title = off ? why : title;
-}
-
-/** A switch: a label and a pill with a knob, on or off (role="switch"). Its name is its label; `title` is the tooltip. */
-function toggle(label: string, title: string, onClick: () => void): HTMLButtonElement {
-  const b = el("button", "chip text toggle");
-  b.title = title;
-  b.setAttribute("role", "switch");
-  b.setAttribute("aria-checked", "false");
-  b.append(el("span", "toggle-label", label), el("span", "toggle-pill"));
-  b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onClick();
-  });
-  return b;
-}
-
-function setToggle(b: HTMLButtonElement, on: boolean): void {
-  b.classList.toggle("active", on);
-  b.setAttribute("aria-checked", String(on));
-}
-
-/** A little camera (Follow). */
-const CAMERA_ICON = `<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 8h3l1.6-2h6.8L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.4" fill="none" stroke="currentColor" stroke-width="2"/></svg>`;
-/** History: a clock whose hand winds back (the log of what a train or boat did). */
-const HISTORY_ICON = `<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4.6 12a7.6 7.6 0 1 0 2.2-5.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M6.2 3.6v3.4h3.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M12 8v4.3l2.8 1.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-/** The way arrow, pointing right before it's turned. */
-const WAY_ARROW = `<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M4 12h13M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-
-/** `angle` (degrees), plus or minus whole turns, nearest `from`. */
-function nearestTurn(from: number, angle: number): number {
-  return from + ((((angle - from) % 360) + 540) % 360) - 180;
-}
-
-/**
- * How long a toast stays up (ms), and before the next replaces it: long enough to read, at least 3 s (a celebration
- * 4 s), longer for longer text. One timing for every toast. Tapping one dismisses it early.
- */
-export function toastMs(message: string, celebrate: boolean, ms = 0): number {
-  return Math.max(ms, celebrate ? 4000 : 3000, 1200 + message.length * 45);
-}
-/** Toasts waiting their turn at most (a busy moment drops the oldest plain ones). */
-const TOAST_QUEUE = 3;
-/** A toast this soon after a HUD button is pressed answers it (ms). */
-const TOAST_ANSWER_MS = 600;
-/** A toast that came on less than this before a refusal pushed it off (ms) shows again after the refusal. */
-const REFUSAL_BUMP_MS = 1000;
-/**
- * A toast up this long (ms) has been read: a card opening over it puts it away for good, not back to wait (QA: a goal's
- * tick shown, then shown again whole once the workshop's card closed).
- */
-const TOAST_SEEN_MS = 1500;
 /** A tap coming down this soon after a card changed size is dropped (see the cards' ResizeObserver). */
 const CARD_MOVED_MS = 150;
-/** How far above its place a toast starts its slide in (px: `.toast` in style.css, translate −14 px till shown). */
-const TOAST_SLIDE = 14;
 /** The help card's tips drawn with tray pictures: the picture's key, and the tip's art. */
 const HELP_ART: Record<string, string> = { "piece:curve-large": ".art-build", "train:Full train": ".art-run" };
 
@@ -312,12 +216,11 @@ export class Hud {
   /** The time control (src/game/time-scale.ts): "1×", "2×", "3×"; hidden till Clockmaker is learned. */
   private readonly speedBtn: HTMLButtonElement;
   private readonly rerailBtn: HTMLButtonElement;
+  /** A newer build is out (`showUpdate`): Update, on the bar till it's tapped. */
+  private readonly updateBtn: HTMLButtonElement;
   private readonly soundBtn: HTMLButtonElement;
-  private readonly engineCard = el("div", "card engine-card");
-  /** The engine card's title: the engine's name, a tap to rename it (`engineNameInput` in its place meanwhile). */
-  private readonly engineTitle = el("button", "card-title engine-name");
-  private readonly engineNameInput = el("input", "card-title engine-name-input");
-  private readonly carCard = el("div", "card car-card");
+  /** The engine and wagon cards (train-cards.ts). */
+  private readonly trains: TrainCards;
   private readonly pieceCard = el("div", "card piece-card");
   private tips!: Tooltips;
   private readonly pieceTitle = el("div", "card-title", "Track piece");
@@ -341,36 +244,8 @@ export class Hud {
   private readonly selectMoreBtn: HTMLButtonElement;
   private readonly joinedBtn: HTMLButtonElement;
   private rotateBtn!: HTMLButtonElement;
-  private readonly depotCard = el("div", "card depot-card");
-  /** Below a depot card's switches: filled by the game for some depots (Game mode's workshop), else hidden. */
-  readonly depotExtra = el("div", "depot-extra");
-  /** A place's routes (audit F12): the lines that call there, and "New route from here" (filled by main). */
-  readonly depotRoutes = el("div", "depot-routes");
-  /** Game mode's power on a depot card (src/game/power.ts): a power station's sparks, or a yard's Power it. Filled by main. */
-  readonly depotPower = el("div", "depot-power");
-  /** A depot card's yard machines (Game mode): one line each, what it speeds (`setDepotMachines`). */
-  private readonly depotMachines = el("div", "depot-machines");
-  private depotMachinesKey = "";
-  /** What the yard machines' lines were drawn from (the game's; `showDepotCard` clears it, to draw them again). */
-  depotMachinesFor: object | null = null;
-  /** The depot card's choice of how it shares (the workshop's planks): beside the extra, its own so it can move up. */
-  readonly depotYard = el("div", "depot-yard");
-  /** Room on the engine card for Game mode's own rows (where the train delivers), filled by main. */
-  readonly engineExtra = el("div", "engine-extra");
-  /** The train summary under the status: cars, speed, line; and what's on board (two lines, each cut with "…"). */
-  /** The load row under the engine's name: the summary and Delete cargo. */
-  private readonly engineLoad = el("div", "engine-load");
-  private readonly engineSummary = el("div", "engine-summary");
-  private readonly summaryAbout = el("div", "summary-about");
-  private readonly summaryLoad = el("div", "summary-load");
-  /** A wagon's (or coach's) load, on its card. */
-  private readonly carLoad = el("div", "car-load");
-  /** Empty (the wagon card, beside its load) and Empty all (the engine card, beside the train's): see `setEmpty`. */
-  private readonly emptyCarBtn: HTMLButtonElement;
-  private readonly emptyTrainBtn: HTMLButtonElement;
-  /** A wagon's goods, on or off each (`setCarGoods`), as the warehouse's rows. */
-  private readonly carGoods = el("div", "depot-store car-goods");
-  private carGoodsShown = "";
+  /** A place's card (depot-card.ts). Its rooms the game fills are reached through Hud (`depotExtra` and the rest). */
+  private readonly depot: DepotCard;
   /** While choosing land to add: what the chosen plot brings, and a button to add it. */
   private readonly landCard = el("div", "card land-card");
   /** An old industry's ruin: its card (tap a ruin). */
@@ -391,23 +266,6 @@ export class Hud {
   private fullItem!: HTMLButtonElement;
   private redoItem!: HTMLButtonElement;
   private landItem!: HTMLButtonElement;
-  private readonly depotTitle = el("div", "card-title");
-  /** Under a place's name, what kind of place it is where the name doesn't say ("River landing"). */
-  private readonly depotKind = el("div", "card-sub depot-kind");
-  private readonly depotStock = el("div", "depot-stock");
-  /** What the depot card's goods line last drew (`updateDepotCard`). */
-  private depotStockKey = "";
-  /** How to use this depot, under its goods (a warehouse's: what it's for), or hidden. */
-  private readonly depotHelp = el("div", "card-hint depot-help");
-  /**
-   * The industry's page on the wiki (`setDepotWiki`), or hidden (a town, a station): in the title's row, across from
-   * ✕, so the card is no taller (a taller card leaves less map above it for Show to frame things in).
-   */
-  private readonly depotWiki = Object.assign(el("a", "learn-more wiki-link", "Wiki"), { target: "_blank", rel: "noopener", title: "This industry on the Woodrail wiki" });
-  /** What the crane's toggles do now, in words (their tooltips never show on a phone). */
-  private readonly depotModeHint = el("div", "card-hint depot-mode-hint");
-  /** Sandbox's chain hints on a depot card: how it's doing, and where its goods come from and go (`setDepotChain`). */
-  private readonly depotChain = el("div", "depot-chain");
   /** The ☰ menu's Chain hints switch (Sandbox only). */
   private readonly chainItem: HTMLButtonElement;
   /** ☰ Tips: on/off (Game mode). */
@@ -415,66 +273,12 @@ export class Hud {
   /** ☰ Train dispatcher (beta): on/off, this game's; its words in `dispatcherWords`, a line of help under them. */
   private readonly dispatcherItem: HTMLButtonElement;
   private readonly dispatcherWords = el("span", "", "Train dispatcher (beta): off");
-  /** A warehouse's goods, each with what it lets trains do with it (`StoreView`), or hidden. */
-  private readonly depotStore = el("div", "depot-store");
-  /** What the warehouse rows show now (drawn again only when it changes), and its "+ Add a good" picker open. */
-  private storeShown = "";
-  private storeView: StoreView | null = null;
-  private storeAdding = false;
-  /** A school's card with nothing under way or up next: a button for the Research picker. */
-  private readonly depotPickBtn: HTMLButtonElement;
-  private depotAutoBtn!: HTMLButtonElement;
-  private depotWaitBtn!: HTMLButtonElement;
   private readonly flipBtn: HTMLButtonElement;
-  /** The engine card: Go/Stop, the way it goes (an arrow as on screen), what it's doing, and the rest tucked away. */
-  private readonly goBtn: HTMLButtonElement;
-  /**
-   * Who's in the way (see `setBlocker`): Show. (No button here puts that train away: beside Remove it read as this
-   * one's. The player taps the other train, or picks it up, and does it there: the user, 2026-11-01.)
-   */
-  private readonly blockerRow = el("div", "engine-blocker");
-  private readonly showBlockerBtn: HTMLButtonElement;
-  /** Signal: the red signal the open engine stands at (see `setWaitSignal`). */
-  private readonly showSignalBtn: HTMLButtonElement;
-  private readonly sendCraneBtn: HTMLButtonElement;
-  /** The engine card's Remove (marked as the quick fix while its line has a train too many: `setCrowded`). */
-  private engineRemoveBtn!: HTMLButtonElement;
-  /** 🎨 Paint, on an engine's card (shown by the game once the paint shop is open: `paintBtn.hidden`). */
-  readonly paintBtn = el("button", "chip text paint-engine");
-  /** 👑 To the shed, on the Royal Train's engine card (game/royal.ts: `setRoyalShed`). */
-  readonly toShedBtn = el("button", "chip text to-shed");
   /** 👑 Bring out, on the Royal shed's card (`showShedRow`). */
   readonly bringOutBtn = el("button", "chip text bring-out");
   private bringOutTap: (() => void) | null = null;
-  /** 🔧 Overhaul, on an engine's card (its text and whether it's shown set by the game: `setOverhaul`). */
-  readonly overhaulBtn = el("button", "chip text overhaul");
-  private crowdShown = false;
-  private readonly wayBtn: HTMLButtonElement;
-  /** Continue (see `setContinue`): a row of its own under Go, so both stay a thumb's size at 360 px. */
-  private readonly continueBtn: HTMLButtonElement;
-  /** Leave now (see `setLeaveNow`): a train waiting for a full load goes with what it has. Continue's row and look. */
-  private readonly leaveNowBtn: HTMLButtonElement;
-  /** Swap ends and Decouple (the engine card's), and the wagon card's Decouple: greyed where they'd be refused. */
-  private readonly swapBtn: HTMLButtonElement;
-  /** Engine (the engine card's): swap the engine for another kind, in place. */
-  readonly engineSwapBtn: HTMLButtonElement;
-  /** History, on an engine's card: what the train picked up and dropped off (ui/history-sheet.ts). */
-  readonly engineHistoryBtn: HTMLButtonElement;
-  private readonly engineDecoupleBtn: HTMLButtonElement;
-  private readonly carDecoupleBtn: HTMLButtonElement;
-  private readonly engineStatus = el("div", "engine-status");
-  private readonly followBtn: HTMLButtonElement;
-  /** The engine's lever as last shown, and the way Go will send it (+1: its own front first). */
-  private engineLever = 0;
-  /** The train is held at its stop for spacing: Go reads "Go now" (see `setGoNow`). */
-  private goNow = false;
-  private engineWay: 1 | -1 = 1;
-  /** Shown status and arrow angle (degrees), to touch the page only when they change. */
-  private shownStatus = "";
-  private shownAngle = NaN;
-  /** The arrow's angle as last set, unwrapped (it runs on past ±180°), kept when the shown one is forgotten. */
-  private wayAngle = 0;
-  private readonly toastEl = el("div", "toast");
+  /** The toasts (toasts.ts): their element goes beside the HUD's root. Held while the help card or the coach is up. */
+  readonly toasts = new Toasts({ root: this.root, tray: this.tray, held: () => !this.help.hidden || this.coach.shown });
   private readonly menu = el("div", "menu");
   private menuBtn!: HTMLButtonElement;
   private readonly help = el("div", "help");
@@ -525,19 +329,6 @@ export class Hud {
   private readonly sandboxItems: HTMLButtonElement[];
   private readonly gameItems: HTMLButtonElement[];
   readonly perf = el("div", "perf");
-  private toastTimer = 0;
-  private readonly toastQueue: { message: string; celebrate: boolean; ms: number; urgent: boolean; tap?: () => void }[] = [];
-  /** When a button of the HUD was last pressed: a toast soon after answers it (it shows even over a card). */
-  private lastButtonAt = -Infinity;
-  /** A toast waits for an open card to close (there was no room for it above the card). */
-  private toastWaitsForCard = false;
-  /** The toast on screen, from the queue (null: none, or a held piece's refusal). */
-  private toastShowing: { message: string; celebrate: boolean; ms: number; urgent: boolean; tap?: () => void } | null = null;
-  /** Until when (performance.now) the message showing may not be replaced. */
-  private toastHeldUntil = 0;
-  /** When (performance.now) the toast showing came on. */
-  private toastShownAt = 0;
-  private toastFlushTimer = 0;
 
   private readonly handlers: HudHandlers;
   private readonly mapBtn: HTMLButtonElement;
@@ -554,12 +345,14 @@ export class Hud {
 
   constructor(parent: HTMLElement, h: HudHandlers, qualityLabel: () => string, opts: HudOptions) {
     this.handlers = h;
+    this.trains = new TrainCards(h, { root: this.root, hideCards: () => this.hideCards(), resized: () => this.onCardResize?.(), shown: () => this.onEngineCardShown?.() });
+    this.depot = new DepotCard(h, { showLine: () => this.onShowLine?.(), resized: () => this.onCardResize?.() });
     this.thumbs = new Map(opts.thumbnails ?? []);
     parent.appendChild(this.root);
     this.root.addEventListener("pointerdown", (e) => {
       const t = e.target as HTMLElement;
       if (t.closest("button") && !t.closest(".tray-item")) h.buttonTap();
-      if (t.closest("button")) this.lastButtonAt = performance.now();
+      if (t.closest("button")) this.toasts.lastButtonAt = performance.now();
     });
 
     const top = el("header", "topbar");
@@ -613,6 +406,8 @@ export class Hud {
     this.speedBtn.hidden = true;
     this.rerailBtn = button("Re-rail", "Put derailed trains back on the track", h.rerailAll, "chip text attention");
     this.rerailBtn.hidden = true;
+    this.updateBtn = button("Update", "A newer version of Woodrail is ready: saves, then reloads", () => this.onUpdate?.(), "chip text update-chip");
+    this.updateBtn.hidden = true;
     this.soundBtn = button(uiIcon(opts.muted ? "mute" : "sound"), opts.muted ? "Sound on" : "Sound off", h.toggleSound);
     this.landBtn = button(uiIcon("land"), "Add land", h.toggleExpand);
     this.mapBtn = button(uiIcon("map"), "Map: what's where", h.toggleMap);
@@ -624,7 +419,7 @@ export class Hud {
     this.fullBtn = button(uiIcon("fullscreen"), "Fullscreen", toggleFullscreen, "chip fullscreen-btn");
     this.fullBtn.hidden = !fullscreenAvailable();
     for (const b of [this.landBtn, this.redoBtn, this.soundBtn, this.fullBtn]) b.classList.add("wide-only");
-    actions.append(this.rerailBtn, this.boardBtn, this.mapBtn, this.landBtn, this.undoBtn, this.redoBtn, this.speedBtn, this.pauseBtn, this.soundBtn, this.fullBtn);
+    actions.append(this.updateBtn, this.rerailBtn, this.boardBtn, this.mapBtn, this.landBtn, this.undoBtn, this.redoBtn, this.speedBtn, this.pauseBtn, this.soundBtn, this.fullBtn);
     this.menuBtn = button(uiIcon("menu"), "Menu", () => this.toggleMenu());
     actions.append(this.menuBtn);
     top.appendChild(actions);
@@ -653,10 +448,10 @@ export class Hud {
     if (typeof ResizeObserver !== "undefined") {
       const refit = new ResizeObserver((entries) => {
         for (const e of entries) this.noteMovedButtons(e.target as HTMLElement);
-        this.refitToast();
+        this.toasts.refit();
         this.onCardResize?.();
       });
-      for (const c of [this.engineCard, this.carCard, this.pieceCard, this.depotCard]) {
+      for (const c of [this.trains.engineCard, this.trains.carCard, this.pieceCard, this.depot.card]) {
         refit.observe(c);
         // A tap that came down on a button that had just moved there (the card changed size under the finger: Rail and
         // road, a card growing upward on a slow phone) does nothing: the finger was meant for what was there before.
@@ -795,132 +590,8 @@ export class Hud {
     this.buildReportCard();
     this.root.appendChild(this.menu);
 
-    // Engine card
-    this.engineCard.hidden = true;
-    this.buildEngineTitle(h);
-    // Follow (the camera rides along) in the top corner.
-    this.followBtn = button("", "Follow this train with the camera", h.follow, "corner follow");
-    this.followBtn.innerHTML = CAMERA_ICON;
-    this.engineCard.append(this.followBtn);
-    // History (what it picked up and dropped off, stop by stop: ui/history-sheet.ts), the card's other tool, beside the
-    // camera: the tools row under the line is full once Paint shows.
-    this.engineHistoryBtn = button("", "History: what this train picked up and dropped off lately", () => h.history?.(), "corner train-history");
-    this.engineHistoryBtn.innerHTML = HISTORY_ICON;
-    this.engineCard.append(this.engineHistoryBtn);
-    // Top to bottom by purpose (impeccable critique of 2026-11-05, the user's layout B): what it carries, a line under
-    // its name; what it's doing and the fix for it; Go or Stop, Leave now and the way; its line; the train's own tools.
-    // What it carries, in one line, and Delete cargo beside it (two taps: the goods are gone, not unloaded anywhere).
-    this.emptyTrainBtn = button(EMPTY_TRAIN_LABEL, EMPTY_TRAIN_TITLE, () => this.askEmpty(h.emptyTrain), "chip text empty-all");
-    this.emptyTrainBtn.hidden = true;
-    this.engineSummary.append(this.summaryAbout, this.summaryLoad);
-    this.engineSummary.hidden = true;
-    this.engineLoad.hidden = true;
-    this.engineLoad.append(this.engineSummary, this.emptyTrainBtn);
-    this.engineCard.appendChild(this.engineLoad);
-    // What it's doing, and beside it the fix (Show who's in the way, Send the crane): a row a thumb tall, so the card
-    // keeps its height as the train goes from moving to stuck to waiting.
-    this.engineStatus.setAttribute("aria-live", "polite");
-    this.showBlockerBtn = button("Show", "Show the train in the way", h.showBlocker, "chip text show-blocker");
-    this.sendCraneBtn = button("Send the crane", "The breakdown crane drives out and lifts the train in the way off the line", h.sendCrane, "chip text send-crane");
-    this.sendCraneBtn.hidden = true;
-    this.showSignalBtn = button("Signal", "Show the signal it's waiting at, and the line it guards", h.showWaitSignal, "chip text show-signal");
-    this.showSignalBtn.hidden = true;
-    this.showBlockerBtn.hidden = true;
-    this.blockerRow.append(this.showBlockerBtn, this.showSignalBtn, this.sendCraneBtn);
-    this.blockerRow.hidden = true;
-    const statusRow = el("div", "engine-status-row");
-    statusRow.append(this.engineStatus, this.blockerRow);
-    this.engineCard.appendChild(statusRow);
-    const controls = el("div", "engine-controls");
-    // One big button: Go (the way the arrow shows) or Stop.
-    // (Held at its stop for spacing: "Go now" sends it on with one tap, the lever as it is.)
-    this.goBtn = button("", "Go", () => h.lever(this.goNow && this.engineLever !== 0 ? (this.engineLever as -1 | 1) : this.engineLever !== 0 ? 0 : this.engineWay), "chip go");
-    // Which way: the arrow points where the train will go on screen; a tap turns it round (at once, if it's moving).
-    this.wayBtn = button("", "Which way it goes: tap to change", () => {
-      this.engineWay = this.engineWay === 1 ? -1 : 1;
-      if (this.engineLever !== 0) h.lever(this.engineWay);
-      else this.drawEngine();
-    }, "chip way");
-    this.wayBtn.innerHTML = `<span class="way-arrow">${WAY_ARROW}</span><span class="way-hint" aria-hidden="true">⇄</span>`;
-    // Setting off: beside Go or Stop, where departing belongs (the row keeps its height; Go makes room).
-    this.continueBtn = button("Continue ▸", "Turn round now and go on to the next stop, engine first", h.continueOn, "chip text primary continue");
-    this.continueBtn.hidden = true;
-    this.leaveNowBtn = button("Leave now ▸", "Go on from this stop now, with what it has (this stop only)", h.leaveNow, "chip text primary leave-now");
-    this.leaveNowBtn.hidden = true;
-    // Swap ends, Decouple, Paint and Remove, always shown (they were behind a ⋯, a tap more than a player wanted): a
-    // quieter row of their own under the line, Remove last and set apart.
-    this.swapBtn = button("Swap ends", SWAP_TITLE, h.swapEnds, "chip text swap-ends");
-    this.engineDecoupleBtn = button("Decouple", ENGINE_DECOUPLE_TITLE, h.decouple, "chip text decouple");
-    this.engineSwapBtn = button("Engine", ENGINE_SWAP_TITLE, () => h.swapEngine?.(), "chip text swap-engine");
-    const engineActions = el("div", "engine-actions");
-    engineActions.append(
-      this.swapBtn,
-      this.engineDecoupleBtn,
-      this.engineSwapBtn,
-      this.paintBtn,
-      el("i", "engine-actions-gap"),
-      (this.engineRemoveBtn = button("Remove", "Put this train back in the box", h.removeTrain, "chip text danger remove")),
-    );
-    this.paintBtn.type = "button";
-    this.paintBtn.textContent = "🎨 Paint";
-    this.paintBtn.title = "Paint this engine in your own colours";
-    this.paintBtn.hidden = true;
-    this.paintBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      h.paint?.();
-    });
-    this.overhaulBtn.type = "button";
-    this.overhaulBtn.hidden = true;
-    this.overhaulBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      h.overhaul?.();
-    });
-    controls.append(this.goBtn, this.continueBtn, this.leaveNowBtn, this.wayBtn);
-    this.engineCard.appendChild(controls);
-    // (Overhaul on a row of its own: its words are long, and the actions' row is full on a phone.)
-    const overhaulRow = el("div", "engine-overhaul");
-    overhaulRow.append(this.overhaulBtn, this.toShedBtn);
-    this.toShedBtn.type = "button";
-    this.toShedBtn.hidden = true;
-    this.toShedBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      h.toShed?.();
-    });
-    this.engineCard.appendChild(overhaulRow);
-    this.engineExtra.hidden = true;
-    this.engineCard.appendChild(this.engineExtra);
-    this.engineCard.appendChild(engineActions);
-    this.engineCard.appendChild(button("✕", "Close", h.closeCards, "close"));
-    this.root.appendChild(this.engineCard);
-
-    // Wagon card
-    this.carCard.hidden = true;
-    this.carCard.appendChild(el("div", "card-title", "Wagon"));
-    this.carLoad.hidden = true;
-    this.emptyCarBtn = button("Empty", EMPTY_CAR_TITLE, h.emptyCar, "chip text empty-car");
-    this.emptyCarBtn.hidden = true;
-    const carLoadRow = el("div", "car-load-row");
-    carLoadRow.append(this.carLoad, this.emptyCarBtn);
-    this.carCard.appendChild(carLoadRow);
-    this.carDecoupleBtn = button("Decouple", CAR_DECOUPLE_TITLE, h.decouple, "chip text decouple");
-    this.carGoods.hidden = true;
-    this.carGoods.addEventListener("click", (e) => {
-      const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
-      if (!b) return;
-      e.stopPropagation();
-      if (b.dataset.same !== undefined) h.carGoodsSame();
-      else if (b.dataset.mode && b.dataset.kind && b.getAttribute("aria-pressed") !== "true") h.carGoods(b.dataset.kind as CargoKind, b.dataset.mode === "both");
-    });
-    this.carCard.appendChild(this.carGoods);
-    const carRow = el("div", "card-row");
-    carRow.append(
-      button("Turn around", "Flip the wagon so its other magnet leads", h.turnCar, "chip text"),
-      this.carDecoupleBtn,
-      button("Remove", "Put this train back in the box", h.removeTrain, "chip text danger"),
-    );
-    this.carCard.appendChild(carRow);
-    this.carCard.appendChild(button("✕", "Close", h.closeCards, "close"));
-    this.root.appendChild(this.carCard);
+    this.root.appendChild(this.trains.engineCard);
+    this.root.appendChild(this.trains.carCard);
 
     // Piece card
     this.pieceCard.hidden = true;
@@ -956,26 +627,7 @@ export class Hud {
     this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.bringOutBtn, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, this.haltRow, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
     this.root.appendChild(this.pieceCard);
 
-    // Depot card: what's on its piles, and how it treats trains.
-    this.depotCard.hidden = true;
-    this.depotAutoBtn = toggle("Automatic", "The crane loads and unloads trains by itself", h.depotAuto);
-    this.depotWaitBtn = toggle("Wait for a full load", "Trains wait under the crane until each wagon is full", h.depotWaitFull);
-    const depotRow = el("div", "card-row");
-    depotRow.append(this.depotAutoBtn, this.depotWaitBtn);
-    this.depotExtra.hidden = true;
-    this.depotPickBtn = button("📘 Research", "Pick what the school learns next", () => h.toggleBoard(true), "chip text primary depot-pick");
-    this.depotPickBtn.hidden = true;
-    // (A metro stop's card: its line, shown through the ground for a moment. Main sets `onShowLine`.)
-    this.depotLineBtn = button("Show the line", "Show the metro line under the town", () => this.onShowLine?.(), "chip text primary depot-line");
-    this.depotLineBtn.hidden = true;
-    this.depotYard.hidden = true;
-    this.depotChain.hidden = true;
-    this.depotStore.hidden = true;
-    this.depotStore.addEventListener("click", (e) => this.storeClick(e));
-    this.depotCard.append(this.depotTitle, this.depotKind, this.depotChain, this.depotStock, this.depotHelp, this.depotStore, this.depotPickBtn, this.depotLineBtn, depotRow, this.depotModeHint, this.depotYard, this.depotMachines, this.depotPower, this.depotExtra, this.depotRoutes, this.depotWiki, button("✕", "Close", h.closeCards, "close"));
-    this.depotRoutes.hidden = true;
-    this.depotPower.hidden = true;
-    this.root.appendChild(this.depotCard);
+    this.root.appendChild(this.depot.card);
 
     // Land card: shown while choosing a plot to add.
     this.landCard.hidden = true;
@@ -1456,15 +1108,7 @@ export class Hud {
     addEventListener("resize", this.fitTrayRoom);
 
     // Beside the HUD, not in it, so a toast shows over the panels opened over the HUD too (the Blueprints board).
-    this.root.after(this.toastEl);
-    // A tap dismisses a toast early (and the next waiting comes on); one with something to open opens it.
-    this.toastEl.addEventListener("click", (e) => {
-      e.stopPropagation();
-      const t = this.toastShowing;
-      const tap = t && this.toastEl.textContent === t.message ? t.tap : undefined;
-      this.dismissToast();
-      tap?.();
-    });
+    this.root.after(this.toasts.el);
 
     this.help.hidden = true;
     this.help.innerHTML = `
@@ -1497,7 +1141,7 @@ export class Hud {
     if (look) look.innerHTML = `<svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="#6a4a2c" stroke-width="3" stroke-linecap="round"><circle cx="21" cy="21" r="11"/><path d="m29.5 29.5 9 9"/><path d="M21 16v10M16 21h10"/></svg>`;
     const ok = button("Let's play", "Close help", () => {
       this.help.hidden = true;
-      this.flushToasts();
+      this.toasts.flush();
       try {
         localStorage.setItem("woodrail.helpSeen", "1");
       } catch {
@@ -1523,7 +1167,7 @@ export class Hud {
       } catch {
         // storage unavailable
       }
-      this.flushToasts();
+      this.toasts.flush();
       h.tutorialDone?.(skipped);
     };
     this.coach.onMoreHelp = () => this.showHelp();
@@ -1560,7 +1204,7 @@ export class Hud {
     if (on === this.mapTaps.has(why)) return;
     if (on) this.mapTaps.add(why);
     else this.mapTaps.delete(why);
-    this.toastEl.classList.toggle("taps-through", this.mapTaps.size > 0);
+    this.toasts.el.classList.toggle("taps-through", this.mapTaps.size > 0);
   }
 
   /** Light up the Draw chip a moment (a goal's Show me: the line can be drawn). */
@@ -2031,19 +1675,25 @@ export class Hud {
     this.researchPill.classList.toggle("active", open);
   }
 
+  /** What Update does (`showUpdate`), or undefined: no newer build yet. */
+  private onUpdate: (() => void) | undefined;
+
   /**
-   * A newer build is out: offered in the menu (its button gets a dot) and said once in a toast. Nothing new on the map
-   * or over the tray, so it never covers a control or a card, on a phone or not.
+   * A newer build is out: Update on the bar, there till it's tapped (on a phone under the goals bar at the right, as
+   * Re-rail; under Re-rail when both show), in the menu too, and said once in a toast. Before, it was only in the menu
+   * with a dot on its button, and the toast went in 6 s: easy to miss, and players stayed on old builds.
    */
   showUpdate(onTap: () => void): void {
-    if (this.menu.querySelector(".menu-update")) return;
-    const item = button("New version · Update", "A newer version of Woodrail is ready: saves, then reloads", () => {
+    if (this.onUpdate) return;
+    this.onUpdate = () => {
       this.menu.hidden = true;
       onTap();
-    }, "menu-item menu-update");
+    };
+    const item = button("New version · Update", "A newer version of Woodrail is ready: saves, then reloads", this.onUpdate, "menu-item menu-update");
     this.menu.prepend(item);
-    this.menuBtn.classList.add("icon-btn-alert");
-    this.toast("A new version is ready: Update is in the menu", false, 6000);
+    this.updateBtn.hidden = false;
+    this.watchChips();
+    this.toast("A new version of Woodrail is ready: tap Update", false, 6000);
   }
 
   /** The map view is open: its button lit, the goals and tray put away. */
@@ -2054,13 +1704,13 @@ export class Hud {
     this.root.classList.toggle("map-open", open);
     // A toast up as it opens or closes goes where it should now (the goals put away or back); again once the view has
     // glided to the whole map (`mapSettled`: the labels it keeps clear of have moved).
-    this.refitToast();
+    this.toasts.refit();
   }
 
   /** Hide or show the whole play overlay (the title screen covers the game). */
   setVisible(visible: boolean): void {
     this.root.hidden = !visible;
-    this.toastEl.hidden = !visible;
+    this.toasts.el.hidden = !visible;
     if (!visible) this.menu.hidden = true;
     else requestAnimationFrame(() => this.fitTrayLabels());
   }
@@ -2090,7 +1740,7 @@ export class Hud {
     if (!this.menu.hidden) this.menu.scrollTop = 0;
     if (!this.menu.hidden) this.mapCodeItem.textContent = `Map seed: ${this.handlers.mapCode()}`;
     // The toast showing is over the menu's top items: it goes (the next waiting, if any, comes on under the menu).
-    if (!this.menu.hidden && this.toastEl.classList.contains("show")) this.dismissToast();
+    if (!this.menu.hidden && this.toasts.up) this.toasts.dismiss();
   }
 
   setHistory(canUndo: boolean, canRedo: boolean): void {
@@ -2154,32 +1804,49 @@ export class Hud {
   setRerailVisible(visible: boolean): void {
     if (this.rerailBtn.hidden === !visible) return;
     this.rerailBtn.hidden = !visible;
-    // On a phone it hangs under the goals bar, whose height is its goal's (one line or two, in the display face): kept
-    // under its foot while it shows (QA: at a fixed 112 px it overlapped a one-line goal's foot by 3 px, a two-line
-    // goal's by 12). Watched only while it shows; nothing per frame.
-    this.rerailWatch?.disconnect();
-    this.rerailWatch = undefined;
-    if (!visible) return;
-    this.placeRerail();
-    const goals = this.root.querySelector<HTMLElement>(".goals");
-    if (goals) (this.rerailWatch = new ResizeObserver(() => this.placeRerail())).observe(goals);
+    this.watchChips();
   }
 
-  private rerailWatch: ResizeObserver | undefined;
+  private chipsWatch: ResizeObserver | undefined;
 
-  /** Re-rail on a phone (`.actions > .chip.attention`, absolute): its top clear of the goals bar's foot, if under it. */
-  private placeRerail(): void {
-    const b = this.rerailBtn;
-    b.style.top = "";
-    if (b.hidden || getComputedStyle(b).position !== "absolute") return;
+  /**
+   * On a phone Re-rail and Update hang under the goals bar, whose height is its goal's (one line or two, in the display
+   * face): kept under its foot while either shows (QA: at a fixed 112 px Re-rail overlapped a one-line goal's foot by
+   * 3 px, a two-line goal's by 12). Watched only while one shows; nothing per frame.
+   */
+  private watchChips(): void {
+    this.chipsWatch?.disconnect();
+    this.chipsWatch = undefined;
+    this.placeChips();
+    if (this.rerailBtn.hidden && this.updateBtn.hidden) return;
     const goals = this.root.querySelector<HTMLElement>(".goals");
-    if (!goals || goals.hidden) return;
-    const g = goals.getBoundingClientRect();
-    const c = b.getBoundingClientRect();
-    // (Clear of it already: the bar short of the chip's left, or put away.)
-    if (g.height === 0 || g.right <= c.left || g.bottom + 4 <= c.top) return;
-    const base = (b.offsetParent ?? document.body).getBoundingClientRect().top;
-    b.style.top = `${Math.ceil(g.bottom + 4 - base)}px`;
+    if (goals) (this.chipsWatch = new ResizeObserver(() => this.placeChips())).observe(goals);
+  }
+
+  /**
+   * Re-rail and Update on a phone (absolute, `.actions > .chip.attention` and `.update-chip`): their tops clear of the
+   * goals bar's foot, if under it; Update under Re-rail when both show.
+   */
+  private placeChips(): void {
+    let below = -Infinity;
+    for (const b of [this.rerailBtn, this.updateBtn]) {
+      b.style.top = "";
+      if (b.hidden || getComputedStyle(b).position !== "absolute") continue;
+      const base = (b.offsetParent ?? document.body).getBoundingClientRect().top;
+      let c = b.getBoundingClientRect();
+      if (c.top < below) {
+        b.style.top = `${Math.ceil(below - base)}px`;
+        c = b.getBoundingClientRect();
+      }
+      const goals = this.root.querySelector<HTMLElement>(".goals");
+      const g = goals && !goals.hidden ? goals.getBoundingClientRect() : null;
+      // (Clear of it already: the bar short of the chip's left, or put away.)
+      if (g && g.height > 0 && g.right > c.left && g.bottom + 4 > c.top) {
+        b.style.top = `${Math.ceil(g.bottom + 4 - base)}px`;
+        c = b.getBoundingClientRect();
+      }
+      below = c.bottom + 6;
+    }
   }
 
   /** A short buzz on phones that support it. */
@@ -2191,72 +1858,137 @@ export class Hud {
     }
   }
 
-  /** The engine card's title, the engine's name: tapped, a little text box to rename it (Enter or tapping away keeps it). */
-  private buildEngineTitle(h: HudHandlers): void {
-    const title = this.engineTitle;
-    const input = this.engineNameInput;
-    title.type = "button";
-    title.title = "Rename this engine";
-    input.type = "text";
-    input.maxLength = MAX_ENGINE_NAME;
-    input.hidden = true;
-    input.setAttribute("aria-label", "Engine's name");
-    input.autocomplete = "off";
-    input.spellcheck = false;
-    input.enterKeyHint = "done";
-    let editing = false;
-    const finish = (keep: boolean) => {
-      if (!editing) return;
-      editing = false;
-      if (keep && input.value.trim() !== "" && input.value !== title.textContent) this.setEngineName(h.renameEngine(input.value));
-      input.hidden = true;
-      title.hidden = false;
-    };
-    title.addEventListener("click", (e) => {
-      e.stopPropagation();
-      editing = true;
-      input.value = title.textContent ?? "";
-      title.hidden = true;
-      input.hidden = false;
-      input.focus();
-      input.select();
-    });
-    input.addEventListener("keydown", (e) => {
-      e.stopPropagation();
-      if (e.key === "Enter") input.blur();
-      if (e.key === "Escape") {
-        finish(false);
-      }
-    });
-    input.addEventListener("blur", () => finish(true));
-    for (const type of ["pointerdown", "click"]) input.addEventListener(type, (e) => e.stopPropagation());
-    this.engineCard.append(title, input);
-  }
-
   /** The name the engine card's title shows. */
   setEngineName(name: string): void {
-    this.engineTitle.textContent = name || "Engine";
-    this.engineTitle.setAttribute("aria-label", `${name || "Engine"}: tap to rename`);
+    this.trains.setEngineName(name);
   }
 
   showEngineCard(lever: number, following: boolean, name = ""): void {
-    // (A rename still being typed on the card before is kept.)
-    if (!this.engineNameInput.hidden) this.engineNameInput.blur();
-    this.setEngineName(name);
-    this.hideCards();
-    this.stopEmptyAsk();
-    this.engineCard.hidden = false;
-    this.root.classList.add("card-open");
-    this.shownStatus = "";
-    this.shownAngle = NaN;
-    this.engineLever = Number.NaN;
-    // A new card starts the engine's own front first (a way turned round on another engine's card isn't carried over).
-    this.engineWay = 1;
-    this.updateEngineCard(lever, following);
-    // Its route filled in now, as it opens, not on the next frame: the card grew upward a frame or two later on a slow
-    // phone, Put away, Continue and Go moving up under the finger (Rail and road).
-    this.onEngineCardShown?.();
+    this.trains.showEngineCard(lever, following, name);
   }
+
+  updateEngineCard(lever: number, following: boolean): void {
+    this.trains.updateEngineCard(lever, following);
+  }
+
+  /** The engine's lever as the card shows it (to notice the train changing it by itself, turning back). */
+  get engineLeverShown(): number {
+    return this.trains.engineLeverShown;
+  }
+
+  /** Stopped: Go sends it this way (main picks the open way when one end is up against a buffer). */
+  setEngineWay(way: 1 | -1): void {
+    this.trains.setEngineWay(way);
+  }
+
+  /**
+   * What the engine's doing ("Waiting at a red signal"), and which way its own front points on screen (degrees,
+   * clockwise from screen right): the way arrow turns to match. Only what changed is redrawn.
+   */
+  setEngineView(status: string, frontAngle: number): void {
+    this.trains.setEngineView(status, frontAngle);
+  }
+
+  /**
+   * Something's in the open engine's way (`show`): Show takes the camera there. `what`: what Show shows ("train",
+   * "points"), for its title.
+   */
+  setBlocker(show: boolean, what: "train" | "points" = "train"): void {
+    this.trains.setBlocker(show, what);
+  }
+
+  /** The open engine stands at a red signal: Signal shows, beside Show (signals audit U3). */
+  setWaitSignal(show: boolean): void {
+    this.trains.setWaitSignal(show);
+  }
+
+  /** A breakdown crane could lift the train in the open engine's way off the line: Send the crane shows. */
+  setSendCrane(show: boolean): void {
+    this.trains.setSendCrane(show);
+  }
+
+  /**
+   * The open engine's line has a train too many (`engineView`'s `crowded`): its Remove is marked as the quick fix the
+   * status names ("…, or remove a train"). (Leaving the line wouldn't do: the train still stands on its one track.)
+   */
+  setCrowded(on: boolean): void {
+    this.trains.setCrowded(on);
+  }
+
+  setGoNow(on: boolean): void {
+    this.trains.setGoNow(on);
+  }
+
+  /** Waiting to turn back where the track ends (see `canContinue`): Continue shows. */
+  setContinue(on: boolean): void {
+    this.trains.setContinue(on);
+  }
+
+  /**
+   * The engine card's Overhaul: hidden (`label` ""), its words, and whether a tap would do it (`ready`; otherwise
+   * greyed, `why` its tooltip). Set only when it changes.
+   */
+  setRoyalShed(label: string, ready: boolean, why = ""): void {
+    this.trains.setRoyalShed(label, ready, why);
+  }
+
+  setOverhaul(label: string, ready: boolean, why = ""): void {
+    this.trains.setOverhaul(label, ready, why);
+  }
+
+  /** Waiting under the crane for a full load (`Economy.waitingToFill`): Leave now shows. */
+  setLeaveNow(on: boolean): void {
+    this.trains.setLeaveNow(on);
+  }
+
+  /**
+   * Why the open card's Swap ends, Decouple and Engine would be refused now ("" for none): greyed with that as the
+   * tooltip. Main sets it as the train starts and stops (set only on change). `swap` and `engine` are the engine card's.
+   */
+  setCardRefusals(swap: string, decouple: string, engine = ""): void {
+    this.trains.setCardRefusals(swap, decouple, engine);
+  }
+
+  get engineCardOpen(): boolean {
+    return this.trains.engineCardOpen;
+  }
+
+  /** The train summary on the engine card ("" hides it); set only when it changes (see main's `showSummary`). */
+  setEngineSummary(about: string, load: string): void {
+    this.trains.setEngineSummary(about, load);
+  }
+
+  /**
+   * Empty (the wagon card) and Delete cargo (the engine card): shown while there are goods to tip out, greyed with `why`
+   * ("Stop the train first") while they'd be refused, "" for not. Main sets it only when that changes.
+   */
+  setEmpty(car: { shown: boolean; why: string }, train: { shown: boolean; why: string }): void {
+    this.trains.setEmpty(car, train);
+  }
+
+  /** What the open wagon carries ("" hides it). */
+  setCarLoad(text: string): void {
+    this.trains.setCarLoad(text);
+  }
+
+  /**
+   * The open wagon's goods (null hides them): on or off for each it can carry, "Carries nothing (all switched off)"
+   * when none is on, and (`same`: its train has other wagons like it) a button to set them all the same. Drawn again
+   * only when it changes.
+   */
+  setCarGoods(view: { rows: { kind: CargoKind; on: boolean }[]; same: boolean } | null): void {
+    this.trains.setCarGoods(view);
+  }
+
+  get carCardOpen(): boolean {
+    return this.trains.carCardOpen;
+  }
+
+  showCarCard(): void {
+    this.trains.showCarCard();
+  }
+
+
   /**
    * Where each of a card's buttons was when the card last changed size, and when one last moved (more than a few px)
    * with it; whether the tap now coming down is on one that just moved. Read when a card's size changes, not per frame.
@@ -2279,111 +2011,16 @@ export class Hud {
   /** The engine card has just opened (see `showEngineCard`): what's drawn into it from outside goes in at once. */
   onEngineCardShown: (() => void) | null = null;
 
-  updateEngineCard(lever: number, following: boolean): void {
-    // Moving: Go keeps going that way. Stopped: the way it last went (or forward).
-    if (lever !== 0) this.engineWay = lever > 0 ? 1 : -1;
-    this.engineLever = lever;
-    this.followBtn.classList.toggle("active", following);
-    this.followBtn.title = following ? "Following this train (tap to stop)" : "Follow this train with the camera";
-    this.drawEngine();
-  }
 
-  /** The engine's lever as the card shows it (to notice the train changing it by itself, turning back). */
-  get engineLeverShown(): number {
-    return this.engineLever;
-  }
 
-  /** Stopped: Go sends it this way (main picks the open way when one end is up against a buffer). */
-  setEngineWay(way: 1 | -1): void {
-    if (this.engineLever !== 0 || way === this.engineWay) return;
-    this.engineWay = way;
-    this.drawEngine();
-  }
 
-  /**
-   * What the engine's doing ("Waiting at a red signal"), and which way its own front points on screen (degrees,
-   * clockwise from screen right): the way arrow turns to match. Only what changed is redrawn.
-   */
-  setEngineView(status: string, frontAngle: number): void {
-    if (status !== this.shownStatus) {
-      this.shownStatus = status;
-      this.engineStatus.textContent = status;
-    }
-    const a = frontAngle + (this.engineWay === 1 ? 0 : 180);
-    // Turned the short way from the angle shown (not round the long way when it passes ±180°): the angle set is
-    // unwrapped, so the arrow's turn eases straight there.
-    const target = nearestTurn(this.wayAngle, a);
-    if (Number.isNaN(this.shownAngle) || Math.abs(target - this.shownAngle) >= 4) {
-      this.shownAngle = this.wayAngle = target;
-      this.wayBtn.style.setProperty("--way", `${target.toFixed(0)}deg`);
-    }
-  }
 
-  /** The open engine's train is (or isn't) held at its stop for spacing: Go reads "Go now", and one tap sends it on. */
-  /**
-   * Something's in the open engine's way (`show`): Show takes the camera there. `what`: what Show shows ("train",
-   * "points"), for its title.
-   */
-  setBlocker(show: boolean, what: "train" | "points" = "train"): void {
-    if (this.showBlockerBtn.hidden === !show && this.showBlockerBtn.dataset.what === what) return;
-    this.showBlockerBtn.hidden = !show;
-    this.blockerRow.hidden = !show && this.showSignalBtn.hidden;
-    this.showBlockerBtn.dataset.what = what;
-    const title = what === "points" ? "Show the points it's waiting at" : "Show the train in the way";
-    this.showBlockerBtn.title = title;
-    this.showBlockerBtn.setAttribute("aria-label", title);
-  }
 
-  /** The open engine stands at a red signal: Signal shows, beside Show (signals audit U3). */
-  setWaitSignal(show: boolean): void {
-    if (this.showSignalBtn.hidden === !show) return;
-    this.showSignalBtn.hidden = !show;
-    this.blockerRow.hidden = !show && this.showBlockerBtn.hidden;
-  }
 
-  /** A breakdown crane could lift the train in the open engine's way off the line: Send the crane shows. */
-  setSendCrane(show: boolean): void {
-    if (this.sendCraneBtn.hidden === !show) return;
-    this.sendCraneBtn.hidden = !show;
-  }
 
-  /**
-   * The open engine's line has a train too many (`engineView`'s `crowded`): its Remove is marked as the quick fix the
-   * status names ("…, or remove a train"). (Leaving the line wouldn't do: the train still stands on its one track.)
-   */
-  setCrowded(on: boolean): void {
-    if (on === this.crowdShown) return;
-    this.crowdShown = on;
-    this.engineRemoveBtn.classList.toggle("suggested", on);
-  }
 
-  setGoNow(on: boolean): void {
-    if (on === this.goNow) return;
-    this.goNow = on;
-    this.drawEngine();
-  }
 
-  /** Waiting to turn back where the track ends (see `canContinue`): Continue shows. */
-  setContinue(on: boolean): void {
-    if (on === !this.continueBtn.hidden) return;
-    this.continueBtn.hidden = !on;
-  }
 
-  /**
-   * The engine card's Overhaul: hidden (`label` ""), its words, and whether a tap would do it (`ready`; otherwise
-   * greyed, `why` its tooltip). Set only when it changes.
-   */
-  setRoyalShed(label: string, ready: boolean, why = ""): void {
-    const b = this.toShedBtn;
-    const key = `${label}|${ready}|${why}`;
-    if (b.dataset.key === key) return;
-    b.dataset.key = key;
-    b.hidden = label === "";
-    b.textContent = label;
-    b.classList.toggle("refused", !ready);
-    b.setAttribute("aria-disabled", String(!ready));
-    b.title = why || "Park the Royal Train in its shed: off the track and its line till you bring it out";
-  }
 
   /** The Royal shed's row on its piece card: Bring out (`label`, `ready`), or hidden (`label` ""). */
   showShedRow(label: string, ready: boolean, onTap: () => void): void {
@@ -2394,45 +2031,9 @@ export class Hud {
     this.bringOutTap = ready ? onTap : null;
   }
 
-  setOverhaul(label: string, ready: boolean, why = ""): void {
-    const b = this.overhaulBtn;
-    const key = `${label}|${ready}|${why}`;
-    if (b.dataset.key === key) return;
-    b.dataset.key = key;
-    b.hidden = label === "";
-    b.textContent = label;
-    b.classList.toggle("refused", !ready);
-    b.setAttribute("aria-disabled", String(!ready));
-    b.title = why || "Overhaul this engine at the engine shed: it stands in the works for a while, then runs better";
-  }
 
-  /** Waiting under the crane for a full load (`Economy.waitingToFill`): Leave now shows. */
-  setLeaveNow(on: boolean): void {
-    if (on === !this.leaveNowBtn.hidden) return;
-    this.leaveNowBtn.hidden = !on;
-  }
 
-  /**
-   * Why the open card's Swap ends, Decouple and Engine would be refused now ("" for none): greyed with that as the
-   * tooltip. Main sets it as the train starts and stops (set only on change). `swap` and `engine` are the engine card's.
-   */
-  setCardRefusals(swap: string, decouple: string, engine = ""): void {
-    setRefused(this.swapBtn, swap, SWAP_TITLE);
-    setRefused(this.engineSwapBtn, engine, ENGINE_SWAP_TITLE);
-    setRefused(this.engineDecoupleBtn, decouple, ENGINE_DECOUPLE_TITLE);
-    setRefused(this.carDecoupleBtn, decouple, CAR_DECOUPLE_TITLE);
-  }
 
-  private drawEngine(): void {
-    const moving = this.engineLever !== 0;
-    const now = moving && this.goNow;
-    this.goBtn.classList.toggle("stop", moving && !now);
-    // Go goes the way the arrow beside it shows (no triangle of its own pointing elsewhere).
-    this.goBtn.innerHTML = now ? "Go now" : moving ? `<span class="go-icon">■</span>Stop` : "Go";
-    this.goBtn.title = now ? "Go now, without waiting to space out" : moving ? "Stop" : "Go";
-    // The arrow's angle depends on the way chosen: redrawn on the next view update.
-    this.shownAngle = NaN;
-  }
 
   /** Planning a train's route: the engine card slims to its route, and the tray is put away (see style.css). */
   setPlanning(on: boolean): void {
@@ -2454,96 +2055,14 @@ export class Hud {
     if (this.linesItem.hidden !== !on) this.linesItem.hidden = !on;
   }
 
-  get engineCardOpen(): boolean {
-    return !this.engineCard.hidden;
-  }
 
-  /** The train summary on the engine card ("" hides it); set only when it changes (see main's `showSummary`). */
-  setEngineSummary(about: string, load: string): void {
-    this.engineSummary.hidden = !about && !load;
-    if (this.summaryAbout.textContent !== about) this.summaryAbout.textContent = about;
-    if (this.summaryLoad.textContent !== load) this.summaryLoad.textContent = load;
-    this.summaryLoad.hidden = !load;
-    this.engineLoad.hidden = this.engineSummary.hidden && this.emptyTrainBtn.hidden;
-  }
 
-  /** Delete cargo asking ("Delete cargo? Tap again"), and the timer that stops it asking. */
-  private emptyAsk = 0;
-  /**
-   * Delete cargo (the engine card): the first tap asks, a second while it asks throws the goods away (`act`). As New game
-   * and the line's Forget ask: the goods are gone, and there's no undo for them.
-   */
-  private askEmpty(act: () => void): void {
-    const b = this.emptyTrainBtn;
-    if (!b.classList.contains("asking")) {
-      b.classList.add("asking");
-      b.textContent = "Delete cargo? Tap again";
-      window.clearTimeout(this.emptyAsk);
-      this.emptyAsk = window.setTimeout(() => this.stopEmptyAsk(), ASK_MS);
-      return;
-    }
-    this.stopEmptyAsk();
-    act();
-  }
 
-  private stopEmptyAsk(): void {
-    window.clearTimeout(this.emptyAsk);
-    const b = this.emptyTrainBtn;
-    if (!b.classList.contains("asking")) return;
-    b.classList.remove("asking");
-    b.textContent = EMPTY_TRAIN_LABEL;
-  }
 
-  /**
-   * Empty (the wagon card) and Delete cargo (the engine card): shown while there are goods to tip out, greyed with `why`
-   * ("Stop the train first") while they'd be refused, "" for not. Main sets it only when that changes.
-   */
-  setEmpty(car: { shown: boolean; why: string }, train: { shown: boolean; why: string }): void {
-    if (this.emptyCarBtn.hidden === car.shown) this.emptyCarBtn.hidden = !car.shown;
-    if (this.emptyTrainBtn.hidden === train.shown) this.emptyTrainBtn.hidden = !train.shown;
-    // (Asking stops when there's nothing left to throw away, or it would be refused now: the train set off.)
-    if (!train.shown || train.why) this.stopEmptyAsk();
-    this.engineLoad.hidden = this.engineSummary.hidden && this.emptyTrainBtn.hidden;
-    setRefused(this.emptyCarBtn, car.why, EMPTY_CAR_TITLE);
-    setRefused(this.emptyTrainBtn, train.why, EMPTY_TRAIN_TITLE);
-  }
 
-  /** What the open wagon carries ("" hides it). */
-  setCarLoad(text: string): void {
-    this.carLoad.hidden = !text;
-    if (this.carLoad.textContent !== text) this.carLoad.textContent = text;
-  }
 
-  /**
-   * The open wagon's goods (null hides them): on or off for each it can carry, "Carries nothing (all switched off)"
-   * when none is on, and (`same`: its train has other wagons like it) a button to set them all the same. Drawn again
-   * only when it changes.
-   */
-  setCarGoods(view: { rows: { kind: CargoKind; on: boolean }[]; same: boolean } | null): void {
-    const key = view ? JSON.stringify(view) : "";
-    if (key === this.carGoodsShown) return;
-    this.carGoodsShown = key;
-    this.carGoods.hidden = !view;
-    if (!view) {
-      this.carGoods.innerHTML = "";
-      return;
-    }
-    const rows = storeHtml({ wagon: true, others: null, addable: [], rows: view.rows.map((r) => ({ kind: r.kind, count: 0, cap: 0, mode: r.on ? "both" : "off", listed: true })) }, false);
-    const none = view.rows.every((r) => !r.on) ? `<div class="car-goods-none">${WAGON_NONE}</div>` : "";
-    const same = view.same ? `<button class="chip text car-goods-same" data-same>${WAGON_SAME}</button>` : "";
-    this.carGoods.innerHTML = rows + none + same;
-    this.onCardResize?.();
-  }
 
-  get carCardOpen(): boolean {
-    return !this.carCard.hidden;
-  }
 
-  showCarCard(): void {
-    this.hideCards();
-    this.carCard.hidden = false;
-    this.root.classList.add("card-open");
-  }
 
   /** The card for a selected track piece, or (with a title, and no Flip) a prop, or (no Rotate either) scenery. */
   showPieceCard(flippable: boolean, title = "Track piece", canFlip = true, canRotate = true, canGroup = false, detail = ""): void {
@@ -2914,100 +2433,24 @@ export class Hud {
 
   /** The open industry card's wiki page (`wiki-link.ts`), or null: none for it. */
   setDepotWiki(url: string | null): void {
-    this.depotWiki.hidden = !url;
-    if (url) this.depotWiki.href = url;
-    this.depotWiki.setAttribute("aria-label", "This industry on the Woodrail wiki");
+    this.depot.setWiki(url);
   }
 
   /** The open depot card's yard machines, a line each ("🏗 Coal chute: coal and ore 2× as fast"); none hides it. */
   setDepotMachines(lines: readonly string[]): void {
-    const key = lines.join("\u0001");
-    if (key === this.depotMachinesKey) return;
-    this.depotMachinesKey = key;
-    this.depotMachines.replaceChildren(
-      ...lines.map((l) => {
-        const e = el("div", "machine-line");
-        e.textContent = `🏗 ${l}`;
-        return e;
-      }),
-    );
-    this.depotMachines.hidden = lines.length === 0;
+    this.depot.setMachines(lines);
   }
 
   /** A place's card: its name, and (where the name doesn't say) what kind of place it is under it. */
   showDepotCard(title: string, kind = ""): void {
     this.hideCards();
-    this.depotTitle.textContent = title;
-    this.depotKind.textContent = kind;
-    this.depotKind.hidden = kind === "";
-    this.depotLineBtn.hidden = true;
-    this.depotExtra.hidden = true;
-    this.depotExtra.innerHTML = "";
-    this.depotYard.hidden = true;
-    this.depotYard.innerHTML = "";
-    this.setDepotChain(null);
-    this.setStore(null);
-    this.storeAdding = false;
-    // (Back to a depot's own: a town's ledger, once drawn here, marks it.)
-    this.depotExtra.className = "depot-extra";
-    this.depotRoutes.hidden = true;
-    this.depotRoutes.innerHTML = "";
-    this.depotPower.hidden = true;
-    this.depotPower.innerHTML = "";
-    this.setDepotMachines([]);
-    this.depotMachinesFor = null;
-    this.depotCard.hidden = false;
-    // (A card scrolled on a phone opens at its top again: its title and ✕ in view.)
-    this.depotCard.scrollTop = 0;
+    this.depot.show(title, kind);
     this.root.classList.add("card-open");
   }
 
-  /**
-   * Refresh the open depot card: one line per pile ("Logs ●●●○○…  5"), and the two switches. `waitFull` is null
-   * where it doesn't apply (a depot that gives nothing). `idle`: a school with nothing to research (its line in amber,
-   * and a button for the picker).
-   */
+  /** Refresh the open depot card (`DepotCard.update`, depot-card.ts). */
   updateDepotCard(piles: { label: string; count: number; cap: number; wagon?: string }[], auto: boolean, waitFull: boolean | null, note = "", idle = false, help = "", warn = ""): void {
-    // Each good with the wagon that carries it ("🪨 Stone 3/12 · 🚃 Hopper"), kept together on a line; then the note,
-    // and (a train standing here with the wrong wagons) what it needs, in amber. Redrawn only when the words change.
-    const key = [...piles.map((p) => `${p.label} ${p.count}/${p.cap}|${p.wagon ?? ""}`), note, warn].join("\u0001");
-    if (this.depotStockKey !== key) {
-      this.depotStockKey = key;
-      const parts: Node[] = [];
-      const sep = () => parts.push(document.createTextNode("   ·   "));
-      for (const p of piles) {
-        if (parts.length) sep();
-        const good = el("span", "depot-good");
-        good.textContent = `${p.label} ${p.count}/${p.cap}`;
-        if (p.wagon) {
-          const w = el("span", "depot-wagon");
-          w.textContent = p.wagon;
-          good.append(" ", w);
-        }
-        parts.push(good);
-      }
-      if (note) {
-        if (parts.length) sep();
-        parts.push(document.createTextNode(note));
-      }
-      if (warn) {
-        const n = el("span", "depot-needs");
-        n.textContent = warn;
-        parts.push(n);
-      }
-      this.depotStock.replaceChildren(...parts);
-    }
-    if (this.depotHelp.textContent !== help) this.depotHelp.textContent = help;
-    this.depotHelp.hidden = !help;
-    this.depotStock.classList.toggle("idle", idle);
-    this.depotPickBtn.hidden = !idle;
-    setToggle(this.depotAutoBtn, auto);
-    this.depotWaitBtn.hidden = waitFull === null;
-    setToggle(this.depotWaitBtn, !!waitFull);
-    this.depotWaitBtn.disabled = !auto;
-    const mode = depotModeText(auto, waitFull);
-    if (this.depotModeHint.textContent !== mode) this.depotModeHint.textContent = mode;
-    this.depotModeHint.hidden = !mode;
+    this.depot.update(piles, auto, waitFull, note, idle, help, warn);
   }
 
   /** The ☰ Tips item's words. */
@@ -3026,74 +2469,15 @@ export class Hud {
     this.chainItem.textContent = on ? "Chain hints: on" : "Chain hints: off";
   }
 
-  /** What the depot card's chain block last showed (redrawn only when it changes). */
-  private chainShown = "";
-
-  /**
-   * The depot card's chain block (Sandbox's chain hints), or none (null): how the industry is doing (`state`: its
-   * tone colours it), then a row per good in and out, each with a Show button for the place it names (−1: none).
-   */
+  /** The depot card's chain block (Sandbox's chain hints), or none (null): `DepotCard.setChain`. */
   setDepotChain(chain: { status: string; tone: "working" | "waiting" | "full" | null; rows: readonly { text: string; show: number }[] } | null): void {
-    const key = chain ? JSON.stringify(chain) : "";
-    if (key === this.chainShown) return;
-    this.chainShown = key;
-    this.depotChain.innerHTML = "";
-    this.depotChain.hidden = !chain || (!chain.status && chain.rows.length === 0);
-    if (!chain) return;
-    if (chain.status) {
-      const st = el("div", `chain-status${chain.tone ? ` ${chain.tone}` : ""}`);
-      st.textContent = chain.status;
-      st.setAttribute("aria-live", "polite");
-      this.depotChain.append(st);
-    }
-    for (const r of chain.rows) {
-      const row = el("div", "chain-row");
-      const text = el("span", "chain-text");
-      text.textContent = r.text;
-      row.append(text);
-      if (r.show >= 0) {
-        const show = button("Show", `Show on the map: ${r.text}`, () => this.handlers.showPlace?.(r.show), "chip text chain-show");
-        show.dataset.depot = String(r.show);
-        row.append(show);
-      }
-      this.depotChain.append(row);
-    }
+    this.depot.setChain(chain);
   }
 
-  /**
-   * A warehouse's goods on its card (null: hide them): a row per good it lists or holds, its count and a four-way choice
-   * (Takes and gives, Takes only, Gives only, Closed); "Any other goods"; and "+ Add a good" with the goods to list.
-   * Drawn again only when what it shows changes (cheap to call every frame the card is open).
-   */
+  /** A warehouse's goods on its card (null: hide them): `DepotCard.setStore`. */
   setStore(view: StoreView | null): void {
-    const key = view ? JSON.stringify(view) + this.storeAdding : "";
-    if (key === this.storeShown) return;
-    this.storeShown = key;
-    this.storeView = view;
-    this.depotStore.hidden = !view;
-    this.depotStore.innerHTML = view ? storeHtml(view, this.storeAdding) : "";
-    if (view) this.onCardResize?.();
+    this.depot.setStore(view);
   }
-
-  private storeClick(e: MouseEvent): void {
-    const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
-    if (!b || !this.storeView) return;
-    e.stopPropagation();
-    const kind = (b.dataset.kind || null) as CargoKind | null;
-    if (b.dataset.mode) {
-      if (b.getAttribute("aria-pressed") !== "true") this.handlers.storeMode(kind, b.dataset.mode as StoreMode);
-    } else if (b.dataset.add !== undefined) {
-      this.storeAdding = !this.storeAdding;
-      const v = this.storeView;
-      this.storeShown = "";
-      this.setStore(v);
-    } else if (b.dataset.list) {
-      this.storeAdding = false;
-      this.handlers.storeMode(b.dataset.list as CargoKind, "both");
-    } else if (b.dataset.unlist) this.handlers.storeUnlist(b.dataset.unlist as CargoKind);
-    else if (b.dataset.stock && !b.disabled) this.handlers.storeStock(b.dataset.stock as CargoKind, b.dataset.step === "-1" ? -1 : 1);
-  }
-
   /** Show the land card (its contents: `LandView`, src/ui/land-card.ts), or hide it (null). Built only on change. */
   setLandCard(view: LandView | null): void {
     this.landBtn.classList.toggle("active", view?.job === "add");
@@ -3133,8 +2517,79 @@ export class Hud {
     return !this.ruinCard.hidden;
   }
 
+  /** Room on the engine card for Game mode's own rows (where the train delivers), filled by main. */
+  get engineExtra(): HTMLElement {
+    return this.trains.engineExtra;
+  }
+
+  /** 🎨 Paint, on an engine's card (shown by the game once the paint shop is open: `paintBtn.hidden`). */
+  get paintBtn(): HTMLButtonElement {
+    return this.trains.paintBtn;
+  }
+
+  /** 👑 To the shed, on the Royal Train's engine card (game/royal.ts: `setRoyalShed`). */
+  get toShedBtn(): HTMLButtonElement {
+    return this.trains.toShedBtn;
+  }
+
+  /** 🔧 Overhaul, on an engine's card (`setOverhaul`). */
+  get overhaulBtn(): HTMLButtonElement {
+    return this.trains.overhaulBtn;
+  }
+
+  /** Engine (the engine card's): swap the engine for another kind, in place. */
+  get engineSwapBtn(): HTMLButtonElement {
+    return this.trains.engineSwapBtn;
+  }
+
+  /** History, on an engine's card: what the train picked up and dropped off (ui/history-sheet.ts). */
+  get engineHistoryBtn(): HTMLButtonElement {
+    return this.trains.engineHistoryBtn;
+  }
+
   get depotCardOpen(): boolean {
-    return !this.depotCard.hidden;
+    return this.depot.open;
+  }
+
+  /** Below a depot card's switches: filled by the game for some depots (Game mode's workshop), else hidden. */
+  get depotExtra(): HTMLElement {
+    return this.depot.extra;
+  }
+
+  /** A place's routes (audit F12): the lines that call there, and "New route from here" (filled by main). */
+  get depotRoutes(): HTMLElement {
+    return this.depot.routes;
+  }
+
+  /** Game mode's power on a depot card (src/game/power.ts). Filled by main. */
+  get depotPower(): HTMLElement {
+    return this.depot.power;
+  }
+
+  /** The depot card's choice of how it shares (the workshop's planks). */
+  get depotYard(): HTMLElement {
+    return this.depot.yard;
+  }
+
+  /** What the yard machines' lines were drawn from (the game's; `showDepotCard` clears it, to draw them again). */
+  get depotMachinesFor(): object | null {
+    return this.depot.machinesFor;
+  }
+  set depotMachinesFor(v: object | null) {
+    this.depot.machinesFor = v;
+  }
+
+  /** The depot card's Show the line (a metro stop's). */
+  get depotLineBtn(): HTMLButtonElement {
+    return this.depot.lineBtn;
+  }
+
+  /**
+   * A card is up: a place's, a train's or car's, a track piece's, a ruin's, the land card, or another module's (a
+   * boat's, a secret's). What the player is reading: a growth sheet waits for it (main.ts, `grew`).
+   */
+  get cardOpen(): boolean {
+    return !this.depot.card.hidden || !this.trains.engineCard.hidden || !this.trains.carCard.hidden || !this.pieceCard.hidden || !this.ruinCard.hidden || !this.landCard.hidden || this.ownCards.some((c) => !c.hidden);
   }
 
   /** Called when a card changes size (as it opens, as its rows fill in): the view may make room for what it's for. */
@@ -3143,16 +2598,15 @@ export class Hud {
   onShowLine: (() => void) | null = null;
   /** A "Learn more" sheet opened (the stats' `explainer:` step). */
   onExplainerShown: ((id: ExplainerId) => void) | null = null;
-  readonly depotLineBtn: HTMLButtonElement;
 
   /** The depot card's Show the line button: shown on a metro stop's card. */
   setDepotLine(shown: boolean): void {
-    this.depotLineBtn.hidden = !shown;
+    this.depot.lineBtn.hidden = !shown;
   }
 
   /** Where the open card for one thing (an engine, a car, a piece, a depot) is on screen, or null. */
   openCardRect(): DOMRect | null {
-    for (const c of [this.engineCard, this.carCard, this.pieceCard, this.depotCard, this.ruinCard]) {
+    for (const c of [this.trains.engineCard, this.trains.carCard, this.pieceCard, this.depot.card, this.ruinCard]) {
       if (!c.hidden && !c.classList.contains("group") && c.offsetParent !== null) return c.getBoundingClientRect();
     }
     return null;
@@ -3180,14 +2634,14 @@ export class Hud {
 
   hideCards(): void {
     for (const c of this.ownCards) if (!c.hidden) c.hidden = true;
-    if (!this.depotCard.hidden) this.onDepotCardClosed?.();
+    if (!this.depot.card.hidden) this.onDepotCardClosed?.();
     // A toast waiting for room: once the cards are put away (and any card opening in their place is up), it comes on.
-    if (this.toastWaitsForCard) requestAnimationFrame(() => this.flushToasts());
+    if (this.toasts.waitsForCard) requestAnimationFrame(() => this.toasts.flush());
     this.root.classList.remove("card-open");
-    this.depotCard.hidden = true;
+    this.depot.card.hidden = true;
     this.ruinCard.hidden = true;
-    this.engineCard.hidden = true;
-    this.carCard.hidden = true;
+    this.trains.engineCard.hidden = true;
+    this.trains.carCard.hidden = true;
     this.pieceCard.hidden = true;
     this.pieceCard.classList.remove("group");
     this.root.classList.remove("picking");
@@ -3339,7 +2793,7 @@ export class Hud {
     // Closed: a toast put at the sheet's foot (no room above it) goes where it would now, not left over the place card
     // under it (e2e:learn-more: a tap on its Learn more went to the toast).
     const closed = () => {
-      this.refitToast();
+      this.toasts.refit();
       onClose?.();
     };
     const open = (sheet: ExplainerSheet) => sheet.show(id, closed);
@@ -3376,448 +2830,41 @@ export class Hud {
   }
 
   /**
-   * Show a message. A celebration stays up long enough to read: messages that come while it's fresh wait their turn
-   * (several things often happen at once: a connection, a goal done, a hint). A plain message gives way at once.
-   */
-  /**
    * Show a message. Toasts come one at a time, each up long enough to read; celebrations go ahead of plain ones
-   * waiting, a few wait at most, and the same message isn't queued twice.
+   * waiting, a few wait at most, and the same message isn't queued twice (see toasts.ts).
    */
   toast(message: string, celebrate = false, ms = 2200, tap?: () => void): void {
-    this.queueToast(message, celebrate, ms, performance.now() - this.lastButtonAt < TOAST_ANSWER_MS, tap);
+    this.toasts.toast(message, celebrate, ms, tap);
   }
 
   /** Is toast `message` showing, or waiting its turn (not yet gone)? */
   hasToast(message: string): boolean {
-    if (this.toastQueue.some((t) => t.message === message)) return true;
-    const t = this.toastShowing;
-    return !!t && t.message === message && this.toastEl.classList.contains("show") && this.toastEl.textContent === message;
+    return this.toasts.has(message);
   }
 
   /** Take toast `message` back, showing or waiting (what it said was undone): the next waiting comes on. */
   withdrawToast(message: string): void {
-    const i = this.toastQueue.findIndex((t) => t.message === message);
-    if (i >= 0) this.toastQueue.splice(i, 1);
-    const t = this.toastShowing;
-    if (t && t.message === message && this.toastEl.classList.contains("show") && this.toastEl.textContent === message) {
-      this.toastShowing = null;
-      this.dismissToast();
-    }
+    this.toasts.withdraw(message);
   }
 
-  /**
-   * Say `message` in place of toast `old` (several goals ticked together become one line): changed where it shows or
-   * waits, its time to read starting again; a plain toast if `old` has gone.
-   */
+  /** Say `message` in place of toast `old` (several goals ticked together become one line): see `Toasts.retoast`. */
   retoast(old: string, message: string, celebrate = false, ms = 2200): void {
-    const queued = this.toastQueue.find((t) => t.message === old);
-    if (queued) {
-      queued.message = message;
-      return;
-    }
-    const t = this.toastShowing;
-    if (t && t.message === old && this.toastEl.classList.contains("show") && this.toastEl.textContent === old) {
-      note("toast", message);
-      t.message = message;
-      this.showToast(message, celebrate, ms, t.urgent);
-      this.toastShownAt = performance.now();
-      this.toastHeldUntil = this.toastShownAt + toastMs(message, celebrate, ms);
-      return;
-    }
-    this.toast(message, celebrate, ms);
+    this.toasts.retoast(old, message, celebrate, ms);
   }
 
-  /**
-   * `urgent`: it answers what the player just did (a refusal, a button's "can't"): it shows at once, even over an open
-   * card. Anything else (a hint, news of the world) waits while an open card leaves it no room (see `placeToast`).
-   */
-  private queueToast(message: string, celebrate: boolean, ms: number, urgent: boolean, tap?: () => void): void {
-    note("toast", message);
-    const showing = this.toastHeldUntil > performance.now() && this.toastEl.textContent === message;
-    if (showing || this.toastQueue.some((t) => t.message === message)) return;
-    const t = { message, celebrate, ms, urgent, ...(tap ? { tap } : {}) };
-    if (urgent && !celebrate) {
-      // It answers a button just pressed: a plain toast showing (a hint, news) gives way to it now, not after its
-      // time to read ("…has 2 tracks now" waited 3.6 s behind the drag hint the depot's tap brought up). One that had
-      // only just come on shows again after it; one up long enough to read (`TOAST_SEEN_MS`) just goes.
-      const now = performance.now();
-      const was = this.toastShowing;
-      if (was && !was.celebrate && !was.urgent && this.toastHeldUntil > now && this.toastEl.textContent === was.message) {
-        const back = now - this.toastShownAt < TOAST_SEEN_MS ? [was] : [];
-        this.toastQueue.splice(0, 0, t, ...back);
-        this.toastShowing = null;
-        this.toastHeldUntil = 0;
-        clearTimeout(this.toastTimer);
-        this.toastEl.classList.remove("show");
-        while (this.toastQueue.length > TOAST_QUEUE) this.toastQueue.pop();
-        this.flushToasts();
-        return;
-      }
-    }
-    // (Never ahead of a refusal: that answers what was just done. An answer goes ahead of plain ones waiting.)
-    const plain = celebrate || urgent ? this.toastQueue.findIndex((q) => !q.celebrate && !q.urgent) : -1;
-    if (plain !== -1) this.toastQueue.splice(plain, 0, t);
-    else this.toastQueue.push(t);
-    while (this.toastQueue.length > TOAST_QUEUE) {
-      const old = this.toastQueue.findIndex((q) => !q.celebrate);
-      this.toastQueue.splice(old === -1 ? 0 : old, 1);
-    }
-    this.flushToasts();
-  }
-
-  /** The toast showing goes now, and the next waiting comes on. */
-  private dismissToast(): void {
-    clearTimeout(this.toastTimer);
-    this.toastEl.classList.remove("show");
-    this.toastHeldUntil = 0;
-    this.heldRefusal = null;
-    this.flushToasts();
-  }
-
-  private flushToasts(): void {
-    clearTimeout(this.toastFlushTimer);
-    // Held while the help card or the camera tutorial is up (they'd cover each other); closing it lets them through.
-    if (!this.help.hidden || this.coach.shown) return;
-    const wait = this.toastHeldUntil - performance.now();
-    if (wait > 0) {
-      this.toastFlushTimer = window.setTimeout(() => this.flushToasts(), wait);
-      return;
-    }
-    if (this.toastQueue.length === 0) return;
-    // The first that may show: one with no room (a card open) waits till the cards close (`hideCards`), and lets one
-    // that answers the player go ahead of it.
-    const i = this.toastQueue.findIndex((q) => this.placeToast(q.message, q.urgent));
-    this.toastWaitsForCard = i === -1;
-    if (i === -1) return;
-    const [next] = this.toastQueue.splice(i, 1);
-    this.showToast(next.message, next.celebrate, next.ms, next.urgent);
-    this.toastShowing = next;
-    this.toastShownAt = performance.now();
-    this.toastHeldUntil = this.toastShownAt + toastMs(next.message, next.celebrate, next.ms);
-    if (this.toastQueue.length > 0) this.flushToasts();
-  }
-
-  /**
-   * A card changed size under the toast showing: move it clear, or, with no room left, put it back to wait for the
-   * cards to close if it had only just come on; one up long enough to read (`TOAST_SEEN_MS`) just goes, so it isn't
-   * shown twice.
-   */
-  private refitToast(): void {
-    const t = this.toastShowing;
-    if (!t || !this.toastEl.classList.contains("show") || this.toastEl.textContent !== t.message) return;
-    if (this.placeToast(t.message, t.urgent)) return;
-    clearTimeout(this.toastTimer);
-    this.toastEl.classList.remove("show");
-    this.toastShowing = null;
-    this.toastHeldUntil = 0;
-    if (performance.now() - this.toastShownAt >= TOAST_SEEN_MS) {
-      this.flushToasts();
-      return;
-    }
-    this.toastQueue.unshift(t);
-    this.toastWaitsForCard = true;
-  }
-
-  /** The refusal showing while a held piece is over where it can't go (kept up until it can, or it's put down). */
-  private heldRefusal: string | null = null;
-
-  /**
-   * Why the piece in hand can't go where it is (null: it can now). Stays on screen as long as that's so, rather than
-   * flashing by; once it can go, it goes after a short while (it may still be being read).
-   */
+  /** Why the piece in hand can't go where it is (null: it can now): see `Toasts.setRefusal`. */
   setRefusal(message: string | null): void {
-    if (message === this.heldRefusal) return;
-    this.heldRefusal = message;
-    if (message) {
-      this.toastQueue.length = 0;
-      this.toastShowing = null;
-      this.showToast(message, false, 600000, true);
-      this.toastHeldUntil = performance.now() + toastMs(message, false);
-    } else if (this.toastEl.classList.contains("show")) {
-      clearTimeout(this.toastTimer);
-      // (Quickly: the piece in hand now shows it can go, so the old reason reads as stale if it lingers.)
-      this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove("show"), 400);
-      // It no longer holds the toast: what comes next (the drop's "Joined", a hint) may show at once.
-      this.toastHeldUntil = 0;
-    }
+    this.toasts.setRefusal(message);
   }
 
-  /**
-   * A refusal when something's put down where it can't go: up long enough to read (`toastMs`, as every toast). It
-   * answers what was just done, so it goes first, never waiting behind another toast (the "Made a switch" of the same
-   * drop). One that had only just come on (or a celebration) shows again after it.
-   */
+  /** A refusal when something's put down where it can't go: it goes first (see `Toasts.refuse`). */
   refuse(message: string): void {
-    this.heldRefusal = null;
-    note("toast", message);
-    const now = performance.now();
-    const ms = 2200;
-    const up = this.toastEl.classList.contains("show") && this.toastEl.textContent === message;
-    if (up) {
-      // Already showing (it was the held refusal): it stays up long enough to read from now.
-      this.toastQueue.splice(0, this.toastQueue.length, ...this.toastQueue.filter((q) => q.message !== message));
-      clearTimeout(this.toastTimer);
-      this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove("show"), toastMs(message, false, ms));
-      this.toastShowing = { message, celebrate: false, ms, urgent: true };
-      this.toastShownAt = now;
-      this.toastHeldUntil = now + toastMs(message, false, ms);
-      return;
-    }
-    const queue = this.toastQueue.filter((q) => q.message !== message);
-    const was = this.toastShowing;
-    if (was && this.toastHeldUntil > now && this.toastEl.textContent === was.message && (was.celebrate || now - this.toastShownAt < REFUSAL_BUMP_MS)) queue.unshift(was);
-    this.toastQueue.splice(0, this.toastQueue.length, { message, celebrate: false, ms, urgent: true }, ...queue.slice(0, TOAST_QUEUE));
-    this.toastShowing = null;
-    this.toastHeldUntil = 0;
-    this.flushToasts();
-  }
-
-  private showToast(message: string, celebrate: boolean, ms: number, urgent = false): void {
-    this.toastEl.textContent = message;
-    this.toastEl.classList.toggle("celebrate", celebrate);
-    this.toastEl.classList.remove("show");
-    this.placeToast(message, urgent);
-    // Restart the slide-in even when a toast is already showing.
-    void this.toastEl.offsetWidth;
-    this.toastEl.classList.add("show");
-    clearTimeout(this.toastTimer);
-    this.toastTimer = window.setTimeout(() => this.toastEl.classList.remove("show"), toastMs(message, celebrate, ms));
-  }
-
-  /**
-   * Put the toast (with `message`) clear of what's pinned under the top bar (the goals; the picking card): below it if
-   * they'd overlap (on a phone they always do). Clear of an open card too: beside it if there's room (a phone on its
-   * side), else just above it. False if a card leaves it no room (it'd cover the card's top rows). Measured when a toast
-   * shows, not per frame.
-   */
-  private placeToast(message: string, urgent = false): boolean {
-    if (!this.fitToast(message, urgent)) return false;
-    // Wherever it went, clear of the tray (QA, 667x375: a three-line toast beside a docked card reached 2 px into it).
-    const t = this.toastEl;
-    const floor = this.toastFloor();
-    if (t.offsetTop + t.offsetHeight > floor) t.style.top = `${Math.max(this.toastAbove, Math.round(floor - t.offsetHeight))}px`;
-    return true;
-  }
-
-  /** How high the tray's clamp may lift the toast: clear of the goals it was put under (see `fitToast`). */
-  private toastAbove = 8;
-
-  /**
-   * In the room left of a docked card (`card`), down to `floor`: the highest place clear of what's pinned under the
-   * top bar (the goals: below them or beside them), at the width it has there, else narrower a step at a time down to
-   * 200 px (more lines). False if none: it's left as it was. A few layouts, as it shows.
-   */
-  private besideNarrower(card: DOMRect, floor: number): boolean {
-    const t = this.toastEl;
-    const was = [t.style.left, t.style.top, t.style.maxWidth];
-    const pinned = [...this.root.querySelectorAll<HTMLElement>(".goals, .piece-card.group")]
-      .filter((p) => !p.hidden && p.offsetParent !== null && getComputedStyle(p).visibility !== "hidden")
-      .map((p) => p.getBoundingClientRect())
-      .filter((q) => q.width > 0)
-      // (8 px kept from them, as under them: `clearSpot` keeps 4 of its own.)
-      .map((q) => ({ left: q.left - 4, top: q.top - 4, right: q.right + 4, bottom: q.bottom + 4 }));
-    t.style.top = t.style.left = "";
-    const area = { left: 0, right: card.left - 8, top: t.offsetTop, bottom: floor };
-    const widest = Math.round(card.left - 24);
-    const widths: number[] = [];
-    for (let w = widest; w > 200 && widths.length < 6; w *= 0.85) widths.push(Math.round(w));
-    widths.push(200);
-    for (const width of widths) {
-      t.style.maxWidth = `${width}px`;
-      const spot = clearSpot(pinned, t.offsetWidth, t.offsetHeight, area);
-      if (spot) {
-        t.style.left = `${spot.x}px`;
-        t.style.top = `${spot.top}px`;
-        this.toastAbove = spot.top;
-        return true;
-      }
-    }
-    [t.style.left, t.style.top, t.style.maxWidth] = was;
-    return false;
-  }
-
-  /**
-   * How low the toast as laid out may reach: clear of the tray by 6 px (or of the screen's foot), less what its tilt
-   * takes. One rule, for beside a card as anywhere (QA: beside a card wanted 10 px, the clamp 6, so a toast between
-   * the two went over the engine card's Go). By layout, not its box: the toast slides in, its box a little higher till
-   * it's shown; shown, it's tilted 0.8°, a corner that much lower (QA: a wide one cleared the tray by 1-2 px).
-   */
-  private toastFloor(): number {
-    const t = this.toastEl;
-    const tilt = Math.ceil((t.offsetWidth * Math.sin((0.8 * Math.PI) / 180)) / 2);
-    const tray = this.tray.getBoundingClientRect();
-    const out = tray.height > 0 && getComputedStyle(this.tray).visibility !== "hidden";
-    return (out ? tray.top - 6 : window.innerHeight - 8) - tilt;
-  }
-
-  /**
-   * The toast over a docked card (`card`, at `box`; `below`: the foot of the goals, 0 if none): under the goals at its
-   * own width if that covers none of the card's controls; else as wide as the card, over its title or text, on the
-   * first rows that keep its controls clear; else where it covers fewest, its main button (Go) counting most (QA: a
-   * toast over the engine card hid Go). Measured when it shows: a few layouts.
-   */
-  private overCard(card: HTMLElement, box: DOMRect, below: number): void {
-    const t = this.toastEl;
-    const controls = [...card.querySelectorAll<HTMLElement>("button, input, select, .chip, [role=switch]")]
-      .filter((c) => c.offsetParent !== null)
-      .map((c) => ({ q: c.getBoundingClientRect(), main: c.classList.contains("primary") || c.classList.contains("go") }));
-    // (By layout, not its box, which is higher while it slides in: its middle across is `offsetLeft`, as it's centred.)
-    const cost = () => {
-      const l = t.offsetLeft - t.offsetWidth / 2;
-      const r = l + t.offsetWidth;
-      const top = t.offsetTop;
-      const bottom = top + t.offsetHeight;
-      let n = 0;
-      for (const { q, main } of controls) if (q.right > l && q.left < r && q.bottom > top && q.top < bottom) n += main ? 10 : 1;
-      return n;
-    };
-    const floor = this.toastFloor();
-    // Under the goals, at its own width.
-    t.style.top = t.style.left = t.style.maxWidth = "";
-    if (below > 0) t.style.top = `${Math.round(below + 22)}px`;
-    let best = { cost: cost(), left: "", maxWidth: "", top: t.style.top };
-    if (best.cost === 0) return;
-    // Over the card, as wide as it: from its top, then under each of its controls.
-    t.style.left = `${Math.round((box.left + box.right) / 2)}px`;
-    t.style.maxWidth = `${Math.round(box.width - 16)}px`;
-    const h = t.offsetHeight;
-    const tops = [box.top + 4, ...controls.map(({ q }) => q.bottom + 4)].filter((y) => y + h <= floor).sort((a, b) => a - b);
-    for (const y of tops) {
-      t.style.top = `${Math.round(y)}px`;
-      const c = cost();
-      if (c < best.cost) best = { cost: c, left: t.style.left, maxWidth: t.style.maxWidth, top: t.style.top };
-      if (c === 0) break;
-    }
-    t.style.left = best.left;
-    t.style.maxWidth = best.maxWidth;
-    t.style.top = best.top;
-  }
-
-  /** Where a toast goes (see `placeToast`): false if there's no room for it now. */
-  private fitToast(message: string, urgent: boolean): boolean {
-    const t = this.toastEl;
-    t.textContent = message;
-    t.style.top = t.style.left = t.style.maxWidth = "";
-    this.toastAbove = 8;
-    let r = t.getBoundingClientRect();
-    const cardEls = [...this.root.querySelectorAll<HTMLElement>(".card")].filter((c) => !c.hidden && c.offsetParent !== null && !c.classList.contains("group"));
-    const cards = cardEls.map((c) => c.getBoundingClientRect());
-    const over = (q: DOMRect) => !(q.right < r.left || q.left > r.right || q.bottom < r.top || q.top > r.bottom);
-    // Beside a card (on a phone on its side, cards dock at the right, under the top bar): in the room to its left.
-    const beside = cards.find((q) => over(q) && q.left >= 200);
-    if (beside) {
-      t.style.left = `${Math.round(beside.left / 2)}px`;
-      t.style.maxWidth = `${Math.round(beside.left - 24)}px`;
-      r = t.getBoundingClientRect();
-    }
-    // Below what's pinned under the top bar where it would be.
-    const underPinned = () => {
-      let below = 0;
-      for (const p of this.root.querySelectorAll<HTMLElement>(".goals, .piece-card.group")) {
-        // (Put away by the map or the board, the goals keep their box: QA, the toast went under them, over the map's labels.)
-        if (p.hidden || p.offsetParent === null || getComputedStyle(p).visibility === "hidden") continue;
-        const q = p.getBoundingClientRect();
-        if (q.width === 0 || q.right < r.left || q.left > r.right || q.bottom < r.top) continue;
-        below = Math.max(below, q.bottom);
-      }
-      if (below > 0) {
-        t.style.top = `${Math.round(below + 22)}px`;
-        r = t.getBoundingClientRect();
-      }
-      // (The tray's clamp never lifts it back into them: QA, a toast over a docked card went up into the goals pill.)
-      this.toastAbove = below > 0 ? below + 8 : 8;
-      return below;
-    };
-    const below = underPinned();
-    if (beside) {
-      const floor = this.toastFloor();
-      if (t.offsetTop + t.offsetHeight <= floor) return true;
-      // Short of room down to the tray: nearer the goals, down to 8 px under them (QA, 740x360: two lines missed by a
-      // pixel and went over the engine card's Go).
-      if (below > 0 && floor - t.offsetHeight >= below + 8) {
-        t.style.top = `${Math.round(floor - t.offsetHeight)}px`;
-        return true;
-      }
-      // Narrower, more lines, anywhere in the room left of the card clear of the goals (beside them too), down to
-      // 200 px (QA: three lines at 740x360 went over the card's Go).
-      if (this.besideNarrower(beside, floor)) return true;
-      // Nowhere there (QA, 667 wide: six lines, pushed up off the tray over the goals and the date): over the card
-      // instead, where it covers none of its controls if it can (see `overCard`).
-      this.overCard(cardEls[cards.indexOf(beside)], beside, below);
-      return true;
-    }
-    if (this.root.classList.contains("map-open")) {
-      this.fitToastOnMap();
-      return true;
-    }
-    // Over a card (a tall one, on a phone held upright): just above its top edge if it fits there, else no room.
-    const card = cards.find(over);
-    if (!card) return true;
-    const h = t.offsetHeight;
-    if (card.top - t.offsetTop >= h + 8) {
-      t.style.top = `${Math.round(card.top - h - 8)}px`;
-      return true;
-    }
-    // No room above it: a toast that answers the player (urgent) shows now all the same, at the card's foot, just
-    // above the tray (QA: over its top it hid the card's ✕ and title); any other waits for the card to close.
-    if (!urgent) return false;
-    t.style.top = `${Math.round(card.bottom - h - 10)}px`;
-    return true;
-  }
-
-  /**
-   * The map open: the toast clear of its labels and badges (QA: it covered the top ones), between the top bar and the
-   * map's bar. The highest clear place, in the middle or at a side; else made narrower (more lines) and tried again;
-   * else wherever it hides least, never a badge if a label will do (see `leastCovered`). Measured as it shows (and again
-   * once the view settles: `mapSettled`), a few layouts, nothing per frame.
-   */
-  private fitToastOnMap(): void {
-    const t = this.toastEl;
-    const labels: Label[] = [...this.root.querySelectorAll<HTMLElement>(".map-marker:not(.off)")].map((m) => {
-      const q = m.getBoundingClientRect();
-      return { left: q.left, top: q.top, right: q.right, bottom: q.bottom, badge: m.classList.contains("kind-ruin") };
-    });
-    const bar = this.root.querySelector<HTMLElement>(".map-bar")?.getBoundingClientRect();
-    const vw = document.documentElement.clientWidth;
-    const top = t.offsetTop;
-    const bottom = bar && bar.height > 0 ? bar.top - 12 : window.innerHeight - 12;
-    const natural = t.offsetWidth;
-    // (Narrower a step at a time, more lines each, down to a readable 220 px: a gap between labels is found at most a
-    // step's width short. Each is one layout.)
-    const widths = [0];
-    for (let w = natural * 0.85; w > 220 && widths.length < 7; w *= 0.85) widths.push(Math.round(w));
-    if (natural > 220) widths.push(220);
-    // Clear of the labels through its slide in too (it starts `TOAST_SLIDE` px higher), if there's room for that at any
-    // width; else clear once it's in (QA: reserving the slide, a toast fell back to covering a label by 10 px when it
-    // fitted clear without).
-    for (const slide of [TOAST_SLIDE, 0]) {
-      const area = { left: 0, right: vw, top: top - slide, bottom };
-      for (const width of widths) {
-        t.style.maxWidth = width ? `${width}px` : "";
-        const spot = clearSpot(labels, t.offsetWidth, t.offsetHeight + slide, area);
-        if (spot) {
-          t.style.left = `${spot.x}px`;
-          t.style.top = `${spot.top + slide}px`;
-          return;
-        }
-      }
-    }
-    // Nowhere clear: where it hides least (see `leastCovered`), once it's in.
-    let fallback: { width: number; spot: Spot; cost: number } | null = null;
-    for (const width of widths) {
-      t.style.maxWidth = width ? `${width}px` : "";
-      const least = leastCovered(labels, t.offsetWidth, t.offsetHeight, { left: 0, right: vw, top, bottom });
-      if (!fallback || least.cost < fallback.cost) fallback = { width, spot: least, cost: least.cost };
-    }
-    if (!fallback) return;
-    t.style.maxWidth = fallback.width ? `${fallback.width}px` : "";
-    t.style.left = `${fallback.spot.x}px`;
-    t.style.top = `${fallback.spot.top}px`;
+    this.toasts.refuse(message);
   }
 
   /** The map's view has settled (its glide done): a toast up goes where it's clear of the labels where they are now. */
   mapSettled(): void {
-    this.refitToast();
+    this.toasts.refit();
   }
 
   /** Is the screen point over the tray (dropping there cancels / deletes)? */
@@ -3825,16 +2872,6 @@ export class Hud {
     const r = this.tray.getBoundingClientRect();
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   }
-}
-
-/**
- * The line under a depot card's toggles saying what they do now (playthrough: "Wait for a full load" went unexplained
- * as you got going). Only where the card has both toggles (an industry that gives goods).
- */
-export function depotModeText(auto: boolean, waitFull: boolean | null): string {
-  if (waitFull === null) return "";
-  if (!auto) return "Trains run straight through; move cargo by hand.";
-  return waitFull ? "Trains wait under the crane till every wagon is full." : "Trains take what's ready and go on.";
 }
 
 /**

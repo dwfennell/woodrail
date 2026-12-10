@@ -159,6 +159,46 @@ so memory is a budget like frame time. Measure with `tools/perf/memory.mjs` (abo
   tier, and the env map is 128 a face there with its generator freed. The beech stays full size. Compare pictures
   with the drawing resolution pinned: the resolution governor steps down on a busy machine, which softens a
   picture more than any of this.
+- **Who holds the ArrayBuffers**: `node tools/perf/buffer-owners.mjs <snapshot>` (a `memory.mjs --snapshots`
+  snapshot of an unminified build) names each array's nearest owner (a view's property, a module's variable), and
+  `--freed "var a+var b,…"` what letting go would really free (caches share arrays with what's drawn from them, so a
+  cache alone often frees nothing). Arrays it finds no owner for are mostly geometry let go without `dispose()`: three's
+  binding states keep its attributes, and its GPU buffers stay. Module caches keep a bound: the track's pieces made
+  for one placement (`track-view.ts`: beyond 24, those its pieces aren't drawn from go at the end of a sync, never
+  part-way through one; they and finished stand-ins go between games: `TrackView.trimCaches`), the land's noise
+  tables. The pegged copies (one a kind, for the tray's pictures and the held piece) are drawn-only but for positions
+  and index (their bounds are read), and never freed: a mesh drawing one may outlive its game, and drawn-only
+  geometry can't be uploaded again (freed between games, the held piece's warm-up drew nothing: e2e:saves). Kept to
+  the last few instead, a tray drag's first move made its piece's again (57 ms). Far detail holds its meshes weakly, so a tile group dropped without freeing its shared geometry goes.
+- **Switching games**: `SWITCHES=4 node tools/perf/heap-growth.mjs <root> late 5` switches Sandbox and back four times
+  the player's way and prints what each round leaves (heap, ArrayBuffers, three's geometries). A round leaving more
+  than the last, after the first, is a leak. Since 2026-12-10 (claude/switch-leak) the rounds hold level: the Game
+  at 104 MB of ArrayBuffers and 440 geometries, eight rounds or one. Before, each round left 3.5 MB and 14 geometries
+  (and 30 before the motes' and the track view's own parts were freed), all in three's binding states and on the GPU:
+  the felt's tiles, freed by their cache while the felt on screen still drew them (a warm-up's build, or a new view
+  taking the old one's caches over), so three uploaded them again, and kept them for good once that felt went.
+  **Free nothing a mesh in the scene still draws**: a geometry freed under a mesh is uploaded again on the next frame,
+  and then only a second `dispose()` frees it. A cache retires what it lets go and frees it once the group drawn from
+  it is swapped out (`freeRetired`, felt.ts). The last two (claude/switch-leak-2): the turnback flags' pole and
+  pennant, a cylinder and a box `TrackView.dispose` didn't free (two geometries a round, 499 → 513 in the Sandbox over
+  six rounds; now level at the Sandbox's own count from the second round), and a car's shadow stand-in's simpler index,
+  swapped in after the first was uploaded: `setIndex` alone leaves the old index's GPU buffer for good, as three frees
+  an attribute's buffer only with its geometry, so `swapIndex` (train-models.ts) disposes the geometry with only its
+  old index on it (three frees that and the binding states, keeps the vertices' buffers) and then sets the new one.
+  Use it for any index swapped into a geometry that may be drawn already. Geometries and ArrayBuffers now hold level
+  round to round (the Game's count moves by a few with what's drawn far, 501–506 from the second round, no trend);
+  the JS heap creeps about 0.4 MB a round in a cloud container for the first rounds, and then stops: that's V8
+  compiling the game, not a leak (claude/switch-heap, 2026-12-10). Fourteen rounds, the late Game after each (heap MB,
+  unminified build): 44.5, 45.1, 45.1, 46.1, 46.7, 46.9, 47.2, 47.2, 47.6, 47.8, 47.9, 47.9, 47.5, 47.3; ArrayBuffers
+  114 MB and geometries 475–485 throughout. Snapshots split by what holds the bytes (`tools/perf/switch-snapshots.mjs`
+  writes them between rounds, `tools/perf/heap-split.mjs` splits and diffs them): the game's own JS objects
+  21.71 → 21.73 MB from round 2 to 5, 21.32 → 21.34 from 5 to 9 and 21.34 → 21.34 from 9 to 14, while V8's code
+  (machine code, bytecode, feedback) grew 19.35 → 21.39 MB, then 20.81 → 21.63, then 21.63 → 21.53. What a round adds
+  is machine code for functions that run once a load (`attemptRegion`, `generateSurroundings`, `buildTopology`, the
+  track's `sync`): each switch runs them again, so they get hot enough to be optimised a tier higher, a few rounds
+  later at the top tier, and then nothing more. The new objects in a later snapshot are the current game's (its scene,
+  its matrices), with as many gone of the old one. To check a future creep: two snapshots a few rounds apart, and
+  `heap-split.mjs`; growth in `js` is a leak to chase, growth only in `code` that slows to nothing is not.
 - **What grows after load is the map finishing itself** (the land around, props, track carving), not a leak: it levels
   off within a minute. `--early` shows the curve.
 

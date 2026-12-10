@@ -33,7 +33,7 @@ describe("compare", () => {
 
   it("sums the 7 days to yesterday against the 7 before, leaving today out", () => {
     const c = compare(daily, [{ day: "2026-12-10", goal: "deliver-planks", ticks: 2 }, { day: "2026-12-03", goal: "deliver-planks", ticks: 1 }], "2026-12-15");
-    expect(c.map((r) => r.measure)).toEqual(["new_games", "itch_plays", "itch_views", "minutes", "minutes_per_game", "first_delivery", "two_trains", "train_running"]);
+    expect(c.map((r) => r.measure)).toEqual(["new_games", "itch_plays", "itch_views", "minutes", "minutes_per_game", "first_delivery", "two_trains", "train_running", "typical_minutes", "minutes_without_busiest", "busiest_share", "active_share"]);
     const by = Object.fromEntries(c.map((r) => [r.measure, r]));
     expect(by.new_games).toMatchObject({ this_week: 14, last_week: 7 });
     expect(by.minutes).toMatchObject({ this_week: 70, last_week: 70 });
@@ -83,3 +83,37 @@ describe("what can't be compared", () => {
 });
 
 it("knows when the game began counting everyone", () => expect(EVERYONE_SINCE).toBe("2026-11-25"));
+
+describe("how legible the minutes are", () => {
+  // (Mon 2026-11-30 to Sun 2026-12-06, a full week.)
+  const daily = [day("2026-12-01", { minutes_all: 600, active_minutes: 40, active_of_minutes: 200 }), day("2026-12-03", { minutes_all: 400 })];
+
+  it("a typical stretch is the median, weighted by how many there were", () => {
+    const stretches = [{ day: "2026-12-01", minutes: 2, n: 5 }, { day: "2026-12-02", minutes: 4.5, n: 1 }, { day: "2026-12-03", minutes: 300, n: 3 }];
+    const [w] = weekly(daily, [], "2026-12-08", { stretches });
+    expect(w.typical_minutes).toBe(2);
+    // (Without stretches: nothing to say.)
+    expect(weekly(daily, [], "2026-12-08")[0].typical_minutes).toBeNull();
+  });
+
+  it("the busiest sharing player's minutes over the week, left out and as a share", () => {
+    const byPlayer = [{ day: "2026-12-01", player: 1, minutes: 300 }, { day: "2026-12-03", player: 1, minutes: 400 }, { day: "2026-12-02", player: 2, minutes: 100 }];
+    const [w] = weekly(daily, [], "2026-12-08", { byPlayer });
+    expect(w).toMatchObject({ minutes: 1000, minutes_without_busiest: 300, busiest_share: 0.7 });
+    // (No sharing player: all the minutes, none of them one player's.)
+    expect(weekly(daily, [], "2026-12-08")[0]).toMatchObject({ minutes_without_busiest: 1000, busiest_share: 0 });
+  });
+
+  it("active share only from the minutes of builds that measure it", () => {
+    const [w] = weekly(daily, [], "2026-12-08");
+    expect(w.active_share).toBe(0.2);
+    expect(weekly([day("2026-12-01", { minutes_all: 50 })], [], "2026-12-08")[0].active_share).toBeNull();
+  });
+
+  it("compare: says why active share is missing", () => {
+    const rows = [];
+    for (let d = 1; d <= 15; d++) rows.push(day(`2026-12-${String(d).padStart(2, "0")}`, { minutes_all: 10 }));
+    const c = compare(rows, [], "2026-12-15", { everyoneSince: "2026-11-25" });
+    expect(c.find((r) => r.measure === "active_share")).toMatchObject({ this_week: null, last_week: null, why: "active" });
+  });
+});

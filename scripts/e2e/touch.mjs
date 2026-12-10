@@ -2836,7 +2836,7 @@ async function toastTapsThrough(p) {
     w.interaction.doneSelecting();
     await later();
     const after = at();
-    w.hud.dismissToast();
+    w.hud.toasts.dismiss();
     return { idle, drawing, picking, after };
   });
   check("a toast takes a tap, but lets it through to the map (the canvas) while picking pieces or drawing (QA)", r.idle === "toast" && r.drawing === "CANVAS" && r.picking === "CANVAS" && r.after === "toast", JSON.stringify(r));

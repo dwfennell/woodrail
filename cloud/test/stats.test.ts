@@ -40,9 +40,21 @@ describe("stats", () => {
     const f = fake();
     await post(batch([{ e: "step", id: "learn:switches", t: 1 }, { e: "end", mode: "game", minutes: 3, goals: 7, t: 2 }, { e: "step", id: 5, t: 3 }], { id: undefined, anon: true }), f.env);
     expect(f.written[0]).toEqual({ indexes: ["anon"], blobs: ["step", "game", "learn:switches", "b1", "itch", "phone"], doubles: [0, 0] });
-    expect(f.written[1].doubles).toEqual([3, 7]);
+    // (An older build's end: no active minutes, marked as not sent.)
+    expect(f.written[1].doubles).toEqual([3, 7, 0, 0]);
     // (A step with no id is skipped.)
     expect(f.written.length).toBe(2);
+  });
+
+  it("an end's active minutes: kept with a mark that they were sent, never more than its minutes", async () => {
+    const f = fake();
+    await post(batch([{ e: "end", mode: "game", minutes: 60, active: 4.5, goals: 3, t: 1 }, { e: "end", mode: "sandbox", minutes: 2, active: 0, t: 2 }, { e: "end", mode: "game", minutes: 1, active: 9, t: 3 }, { e: "end", mode: "game", minutes: 5, active: "lots", t: 4 }]), f.env);
+    expect(f.written.map((p) => p.doubles)).toEqual([
+      [60, 3, 4.5, 1],
+      [2, 0, 0, 1],
+      [1, 0, 1, 1],
+      [5, 0, 0, 0],
+    ]);
   });
 
   it("takes plain counts with no id, under one shared index, and no errors", async () => {

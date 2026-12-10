@@ -30,8 +30,8 @@ export const SUITES = {
   tray: { script: "e2e:tray", groups: true },
   decks: { script: "e2e:decks" },
   kits: { script: "e2e:kits" },
-  "kits-game": { script: "e2e:kits-game" },
-  "tray-shelves": { script: "e2e:tray-shelves" },
+  "kits-game": { script: "e2e:kits-game", groups: true },
+  "tray-shelves": { script: "e2e:tray-shelves", groups: true },
   "yard-machines": { script: "e2e:yard-machines" },
   "station-clock": { script: "e2e:station-clock" },
   "big-stations": { script: "e2e:big-stations" },
@@ -40,7 +40,7 @@ export const SUITES = {
   "line-pegs": { script: "e2e:line-pegs" },
   landscaping: { script: "e2e:landscaping" },
   "plots-ready": { script: "e2e:plots-ready" },
-  "station-upgrade": { script: "e2e:station-upgrade" },
+  "station-upgrade": { script: "e2e:station-upgrade", groups: true },
   "station-touches": { script: "e2e:station-touches" },
   lift: { script: "e2e:lift" },
   loop: { script: "e2e:loop" },
@@ -82,7 +82,7 @@ export const SUITES = {
   "learn-more": { script: "e2e:learn-more" },
   life: { script: "e2e:life" },
   "low-bridge": { script: "e2e:low-bridge", groups: true },
-  "depot-tracks": { script: "e2e:depot-tracks" },
+  "depot-tracks": { script: "e2e:depot-tracks", groups: true },
   post: { script: "e2e:post" },
   "gl-lost": { script: "e2e:gl-lost" },
   "gl-lost-desktop": { script: "e2e:gl-lost-desktop" },
@@ -118,7 +118,7 @@ export const SUITES = {
   "line-details": { script: "e2e:line-details" },
   "swap-engine": { script: "e2e:swap-engine" },
   history: { script: "e2e:history" },
-  "tech-tree-5": { script: "e2e:tech-tree-5" },
+  "tech-tree-5": { script: "e2e:tech-tree-5", groups: true },
   places: { script: "e2e:places", groups: true },
   // (In Playwright's WebKit: CI installs it on the shard that runs it, scripts/e2e/ci.mjs `webkit`.)
   webkit: { script: "e2e:webkit", groups: true, browser: "webkit" },
@@ -198,18 +198,20 @@ export const RULES = [
   ],
   // Tech tree 5: the viaduct, the lift bridge, Lift and load, the sleeper and observation car, the observatory.
   [
-    ["src/sim/sim.ts", "src/track/pieces.ts", "src/track/kits.ts", "src/track/constants.ts", "src/track/overlap.ts", "src/landscape/support.ts", "src/landscape/clearance.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/things.ts", "src/game/blueprints.ts", "src/game/upgrades.ts", "src/game/lift-bridges.ts", "src/game/engine-status.ts", "src/economy/economy.ts", "src/render/track-geometry.ts", "src/render/kit-motions.ts", "src/render/depot-view.ts", "src/render/train-models.ts", "src/catalogue/assets/observatory.ts", "src/catalogue/assets/observation-car.ts", "src/catalogue/assets/mechanisms.ts", "src/ui/tray-catalogue.ts"],
+    ["src/sim/sim.ts", "src/track/pieces.ts", "src/track/kits.ts", "src/track/constants.ts", "src/track/overlap.ts", "src/landscape/support.ts", "src/landscape/clearance.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/things.ts", "src/game/blueprints.ts", "src/game/upgrades.ts", "src/game/lift-bridges.ts", "src/game/engine-status.ts", "src/economy/economy.ts", "src/render/track-geometry.ts", "src/render/kit-motions.ts", "src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts", "src/render/train-models.ts", "src/catalogue/assets/observatory.ts", "src/catalogue/assets/observation-car.ts", "src/catalogue/assets/mechanisms.ts", "src/ui/tray-catalogue.ts"],
     ["tech-tree-5"],
   ],
   // The suites themselves, and what they share.
   ["scripts/e2e/lib/**", SMOKE],
   // (The shared start-up: the suites built on it. Add each suite moved onto it.)
-  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial", "halt-names", "seaport", "sites", "places", "webkit"]],
+  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial", "halt-names", "seaport", "sites", "places", "webkit", "sky", "click", "depot-tracks", "kits-game", "station-upgrade", "tech-tree-5", "tray-shelves", "cloud"]],
   ["scripts/e2e/feedback-flow.mjs", ["touch:feedback", "click:feedback"]],
   ["scripts/e2e/pin-clocks.mjs", [...SMOKE, "station-clock", "signals", "life", "gl-lost"]],
   ["scripts/e2e/affected.mjs", []],
   // CI's planner and runner (.github/workflows/e2e.yml), its unit shards by time and its timings: no suite of their
   // own; the workflow's own run is their test.
+  // (The workflow's set-up of WebKit and its system packages is its own, run only on the shard with e2e:webkit.)
+  [".github/workflows/e2e.yml", ["webkit"]],
   [["scripts/e2e/ci.mjs", "scripts/e2e/durations.json", ".github/**", "scripts/unit-shards.mjs", "scripts/unit-durations.json", "tools/ci-times.mjs", "scripts/e2e/fold-durations.mjs"], []],
   // The Pages deploy's keeping of old builds' files: its unit test (scripts/pages-keep-assets.test.mjs); nothing in the game.
   [["scripts/pages-keep-assets.mjs", "scripts/pages-keep-assets.test.mjs"], []],
@@ -242,6 +244,16 @@ export const RULES = [
   // Simulation and routing.
   ["src/sim/**", [TOUCH_TRAINS, TOUCH_ROUTES, "click:model-train,routes", "signals", "train-summary", "train-parts", "lift", "loop", "kits", "decks"]],
   ["src/sim/engine-names.ts", ["engine-names"]],
+  // The sim's parts split out of sim.ts (src/sim/** above covers them too): its clock, read by all of it (sim.ts's own
+  // suites); the decks, turntables' and transfer tables' turns and a lift's ride (the turntable taps, Lift and load).
+  ["src/sim/clock.ts", ["rack", "tech-tree-5"]],
+  ["src/sim/decks.ts", ["touch:turntable-taps", "tech-tree-5"]],
+  // (Lift bridges, raised for boats: tech tree 5's lift bridge.)
+  ["src/sim/bridges.ts", ["tech-tree-5"]],
+  // (Lifts: a train carried up or down, held at a closed end, and Lift and load.)
+  ["src/sim/lifts.ts", ["tech-tree-5"]],
+  // (The look ahead the sim, its bridges and lifts share.)
+  ["src/sim/look.ts", ["rack", "tech-tree-5"]],
   // (The engines' plates share their atlas with halts' boards.)
   [["src/render/name-plates.ts", "src/render/train-view.ts"], ["engine-names"]],
   // Town places, treats and the paint shop (spec 2026-11-04-civic-leisure-design.md).
@@ -259,6 +271,10 @@ export const RULES = [
   ["src/roads/**", ["roads"]],
   ["src/roads/place.ts", ["low-bridge"]],
   ["src/economy/**", ["crane", "depot-tracks", "load-in-place", "sandbox-chains", TOUCH_ROUTES, "click:routes", "warehouse", "stock-levels", "train-summary", "not-loading", "workshop", "big-stations", "station-touches", "kits-game", "research", "school", "growth"]],
+  // The passengers split out of economy.ts (src/economy/** above covers them too): riders on coaches, who gets off and
+  // on, the places they want, lookouts, metro stops and airports' and masts' lounges (the suites economy.ts's rules for
+  // riders name).
+  ["src/economy/riders.ts", ["rack", "metro", "tech-tree-5", "airship", "destinations", "airport"]],
   ["src/props/**", [...TOWNS, "click:model-train"]],
   ["src/persist/**", ["cloud", "copy-map", "joints", "engine-names", "touch:defaults"]],
   ["src/persist/bug-map.ts", ["copy-map", "touch:feedback", "click:feedback"]],
@@ -292,15 +308,19 @@ export const RULES = [
   [["src/render/kit-*", "src/render/loop-show.ts"], ["kits", "loop", "lift", "decks"]],
   ["src/render/signal-marks-view.ts", ["signals"]],
   // The track's tiles merged far off, the switches' levers and semaphores instanced (taps, throws, signal arms).
-  [["src/render/track-view.ts", "src/render/track-merge.ts"], ["signals", "touch:select-drag,tight-curves"]],
+  // (Split from track-view.ts: a switch's chevron burns; the pieces' carving and caches, which `TrackView` draws from.)
+  [["src/render/track-view.ts", "src/render/track-merge.ts", "src/render/switch-burns.ts", "src/render/piece-carving.ts"], ["signals", "touch:select-drag,tight-curves"]],
+  // Pieces carved in workers with stand-ins meanwhile, or here once the carver's in; the pegged lone pieces (held, the
+  // tray's pictures) kept across games.
+  ["src/render/piece-carving.ts", ["tray", "joints", "low-bridge", "saves"]],
   // Matrices composed only where things move: the track's levers and arms, trains and their cranes, the land.
   ["src/render/still.ts", ["signals", "crane", "sky", "plots-ready", "touch:select-drag,tight-curves"]],
   // The shadow camera following a pan by whole texels, its kept depth moved with it; what the cull shows drawn over it.
   [["src/render/stage.ts", "src/render/shadow-fit.ts", "src/render/dressing/tiles.ts", "src/game/game.ts", "tools/e2e/shadow-pan.mjs"], ["shadow-pan"]],
   ["src/render/telegraph-wires.ts", ["kits-game", "research"]],
   ["src/render/route-view.ts", [TOUCH_ROUTES, "click:routes"]],
-  [["src/render/depot-view.ts", "src/render/industry-*", "src/render/touches-view.ts", "src/render/flourishes.ts"], ["life", "kits-game", "station-upgrade"]],
-  ["src/render/depot-view.ts", ["depot-tracks", "load-in-place"]],
+  [["src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts", "src/render/industry-*", "src/render/touches-view.ts", "src/render/flourishes.ts"], ["life", "kits-game", "station-upgrade"]],
+  [["src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts"], ["depot-tracks", "load-in-place"]],
   ["src/game/depot-tracks.ts", ["depot-tracks"]],
   [["src/render/road-vehicles-view.ts", "src/render/crossings-view.ts"], ["roads"]],
   ["src/render/ambient.ts", ["life", "roads"]],
@@ -318,9 +338,24 @@ export const RULES = [
   // The land around (plots for sale drawn as they'd be): made and drawn a plot at a time, kept for the same map set
   // again; its felt (rivers, sand, the sea) by tile.
   [["src/render/landscape-view.ts", "src/render/dressing/felt.ts", "src/game/world.ts", "src/game/game.ts", "tools/e2e/plots-ready.mjs"], ["plots-ready", "landscaping", "sites"]],
+  // The land around made a slice a frame (split from game.ts), and the view moved by keys (desktop; R / F give way to
+  // a selected piece's rotate and flip).
+  ["src/game/land-around.ts", [...SMOKE, "plots-ready", "landscaping", "sites"]],
+  ["src/game/key-camera.ts", [...SMOKE, "rotate", "flip", "focus-ring"]],
 
   // UI.
   ["src/ui/**", [...SMOKE, TOUCH_UI, "click:touch-tray"]],
+  // The toasts (split from hud.ts): queued and timed, held for the help card and the coach, waiting for a card, placed
+  // clear of the goals, cards, tray and map labels, and a tap on one. Toast-heavy suites, beside src/ui/**'s.
+  [["src/ui/toasts.ts", "src/ui/toast-room.ts"], ["touch:toast-through", "growth", "grand", "history", "feature-tips", "learn-more", "signals", "depot-tracks", "warehouse"]],
+  // A place's card (split from hud.ts): goods and wagons, the crane's switches, chain hints, a warehouse's goods, and the
+  // rooms the game fills (a school's Research, a metro stop's line, the workshop's yard, machines, power, routes).
+  ["src/ui/depot-card.ts", ["depot-tracks", "warehouse", "stock-levels", "sandbox-chains", "seaport", "yard-machines", "power", "metro", "school"]],
+  // A train's cards (split from hud.ts): the engine card (name, load, status and its fix, Go and the way, Overhaul, the
+  // Royal shed, Paint, History) and the wagon card (load, Empty, goods). The engine card's suites, as engine-status's.
+  ["src/ui/train-cards.ts", ["touch:train-card,blocker", "train-summary", "not-loading", "train-parts", "engine-names", "swap-engine", "paint-picker", "crane", "overhauls", "history", "grand"]],
+  // The HUD's buttons and switches (split from hud.ts): every card's, so hud.ts's suites, and Rotate's Shift.
+  ["src/ui/hud-dom.ts", ["names", "locked", "focus-ring", "research", "tray", "sandbox-chains", "touch:tabs-reach", "phone-room", "tray-shelves", "rotate", "flip"]],
   [["src/ui/hud.ts", "src/ui/tray-catalogue.ts"], ["names", "locked", "focus-ring", "research", "tray", "sandbox-chains", "touch:tabs-reach", "phone-room", "tray-shelves"]],
   // The Industries tab's shelves (spec 2026-12-01-tray-shelves.md): every suite that taps one by name, and Show me's guides to them.
   [["src/ui/tray-catalogue.ts", "src/game/goals.ts", "src/game/feature-tips.ts"], ["tray-shelves", "kits-game", "water", "halt-names", "post", "grand", "yard-machines", "roads", "leftovers", "feature-tips"]],
@@ -341,7 +376,7 @@ export const RULES = [
   ["src/ui/lines-view.ts", ["touch:route-ux-more,route-share,route-ring", "routes-ux"]],
   // The routes UX (option B, 2026-11-06): the line sheet, its words, health, the rings round places to tap.
   [["src/ui/line-sheet.ts", "src/game/line-sheet-text.ts", "src/game/line-health.ts", "src/render/place-rings.ts", "src/economy/line-tally.ts"], ["routes-ux", TOUCH_ROUTES]],
-  [["src/game/lines.ts", "src/game/interaction.ts", "src/main.ts", "src/persist/save.ts", "src/render/depot-view.ts"], ["routes-ux"]],
+  [["src/game/lines.ts", "src/game/interaction.ts", "src/main.ts", "src/persist/save.ts", "src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts"], ["routes-ux"]],
   // A stop put into a running line (route-insert, 2026-11-16): where it fits, the sheet's and the card rail's +.
   [["src/game/lines.ts", "src/ui/line-sheet.ts", "src/main.ts"], ["route-insert"]],
   // The line sheet's details (2026-12-06): its summary, its trains' rows and car strips, an empty line's Add a train.
@@ -366,7 +401,10 @@ export const RULES = [
   [["src/game/game.ts", "src/game/interaction.ts", "src/game/world.ts", "src/game/modes.ts"], [...SMOKE, "locked", "life"]],
   // (interaction.ts: every press, hold, drag and drop; its wagon drop onto a train's ends is front-join. The route
   // groups' taps go through it too, and run when routing changes, and nightly.)
-  [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/interaction-pick.ts", "src/game/group-hand.ts", "src/game/tray-hand.ts", "src/game/piece-drag-hand.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts"], [TOUCH_INPUT, CLICK_INPUT]],
+  [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/interaction-pick.ts", "src/game/group-hand.ts", "src/game/tray-hand.ts", "src/game/piece-drag-hand.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts", "src/game/place-rules.ts"], [TOUCH_INPUT, CLICK_INPUT]],
+  // (place-rules.ts: where a piece or prop may go and what a refusal says: the Turn and Flip hints, an underpass or
+  // tunnel a drop digs, a depot's yard, a grand site's fit.)
+  [["src/game/place-rules.ts"], ["flip", "rotate", "low-bridge", "tunnels", "depot-tracks", "grand"]],
   [["src/game/interaction-pick.ts"], ["decks", "lift", "secrets", "signals", "routes-ux"]],
   [["src/game/tray-hand.ts", "src/game/piece-drag-hand.ts"], ["flip", "rotate", "roads", "signals"]],
   // (These reach into the picker itself: touch's defaults asks `picker.hiddenFromEye` why a lever wasn't picked,
@@ -456,6 +494,10 @@ export const RULES = [
   ["src/game/games-controller.ts", ["saves", "lost-save", "save-safety", "new-game", "cloud"]],
   // The title's cloud offers and Continue from cloud; the opening screen at start-up (the title over the loading screen).
   ["src/game/title-controller.ts", [...SMOKE, "cloud", "boot-retry", "saves", "phone-room"]],
+  // Sandbox's chain hints: an industry's card's chain, rings round a held one's partners, its Show buttons, ☰'s switch.
+  ["src/game/chain-hints-controller.ts", ["sandbox-chains"]],
+  // Research: the picker, the pill, a blueprint learned (its toast, the goals it opens), the growth sheet's rewards.
+  ["src/game/research-controller.ts", ["research", "research-wide", "locked", "growth", "school", "feature-tips"]],
   // The debug handle (window.woodrail): how every suite drives the game. Its check has no suite of its own (it runs in
   // e2e:affected --check and CI's lint job).
   ["src/debug/debug-handle.ts", SMOKE],
@@ -475,11 +517,11 @@ export const RULES = [
   ["src/game/piece-name.ts", ["names"]],
   ["src/game/dev-checks.ts", []],
   // The airship tour (late-game spec B1).
-  [["src/game/airship.ts", "src/game/passengers.ts", "src/render/airship-view.ts", "src/economy/economy.ts", "src/render/depot-view.ts", "src/main.ts"], ["airship"]],
+  [["src/game/airship.ts", "src/game/passengers.ts", "src/render/airship-view.ts", "src/economy/economy.ts", "src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts", "src/main.ts"], ["airship"]],
   // Passenger destinations (spec 2026-11-15-passenger-destinations.md).
   [["src/game/passengers.ts", "src/economy/economy.ts", "src/game/town-ledger.ts", "src/ui/town-ledger.ts", "src/game/train-summary.ts", "src/persist/save.ts"], ["destinations"]],
   // The airport (late-game spec A1).
-  [["src/game/airports.ts", "src/game/passengers.ts", "src/render/planes-view.ts", "src/economy/economy.ts", "src/render/depot-view.ts", "src/main.ts"], ["airport"]],
+  [["src/game/airports.ts", "src/game/passengers.ts", "src/render/planes-view.ts", "src/economy/economy.ts", "src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts", "src/main.ts"], ["airport"]],
   // Grand projects as achievements (spec 2026-11-05-character-and-goals.md): the projects, the city's card, the
   // Journal's Achievements tab, the stage models, rewards toward growth, and the site's prop.
   [["src/game/grand.ts", "src/game/grand-controller.ts", "src/ui/grand-row.ts", "src/ui/site-bar.ts", "src/ui/goals-panel.ts", "src/catalogue/assets/grand.ts", "src/catalogue/build-parts.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/game/stickers.ts", "src/game/interaction.ts", "src/persist/save.ts", "src/persist/save-schema.ts", "src/economy/economy.ts", "src/main.ts"], ["grand"]],

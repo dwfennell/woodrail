@@ -6,6 +6,8 @@ import { siteWhy } from "./industries";
 import { editLine } from "./lines";
 import { BRIDGE_JOIN_HINT, BRIDGE_KNOWN_HINT, BUY_LAND_COINS, BUY_LAND_HINT, goalTickTitle, GOALS, payGoal, plotsBought, GoalTracker, NOTHING_ACROSS_HINT, NOTHING_ACROSS_KNOWN, MAKE_SWITCH_HINT, OPEN_INDUSTRY_GOALS, secondEngineTip, SAWMILL_JOIN_HINT, SWITCH_JOIN_HINT, SWITCH_ORDERED_HINT, TWO_TRAINS_HINT, trayRing } from "./goals";
 import mainSrc from "../main.ts?raw";
+// (The research picker, a blueprint learned and the growth sheet: src/game/research-controller.ts, out of main.ts.)
+import researchSrc from "./research-controller.ts?raw";
 import traySrc from "./tray-gate.ts?raw";
 import panelSrc from "../ui/workshop-panel.ts?raw";
 import { Crafting, keepsForOrder } from "./crafting";
@@ -658,10 +660,10 @@ describe("place-workshop guide", () => {
     expect(secondEngineTip(0, 1)).toBe("Make an engine at the workshop");
     expect(secondEngineTip(0, 2)).toBe("");
     // The game's "Learned" toast folds them in; the News has them as two lines (what was learned, the new goal).
-    expect(mainSrc).toMatch(/goals\.openedBy\(id, progress\.learned\)/);
-    expect(mainSrc).toMatch(/note\(\{ kind: "milestone", text: goalLine \}/);
-    expect(mainSrc).toMatch(/learnedText\(\{[^}]*goal: goalLine/);
-    expect(mainSrc).toMatch(/hud\.toast\(said\.toast/);
+    expect(researchSrc).toMatch(/goals\(\)\.openedBy\(id, progress\.learned\)/);
+    expect(researchSrc).toMatch(/note\(\{ kind: "milestone", text: goalLine \}/);
+    expect(researchSrc).toMatch(/learnedText\(\{[^}]*goal: goalLine/);
+    expect(researchSrc).toMatch(/hud\.toast\(said\.toast/);
   });
 
   it("two trains at once, with one train on the map, says to put the second engine on first; Show me opens Engines", () => {

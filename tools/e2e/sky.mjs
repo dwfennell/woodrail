@@ -19,16 +19,18 @@
 //
 // Usage: npm run e2e:sky [-- <out dir>]   (default out: e2e-out/sky). Each map a group: -- --list, E2E_ONLY=<map,…>.
 // Starts its own dev server (on 5491, or the next free port).
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
-import { groups } from "../../scripts/e2e/lib/groups.mjs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { boot, ROOT } from "../../scripts/e2e/lib/boot.mjs";
+import { shot } from "../../scripts/e2e/lib/shot.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const OUT = process.argv[2] ?? "e2e-out/sky";
+// On lib/boot.mjs's defaults: the test clock (the glides and the far view's hold run on the game's own time; each
+// check waits for the view at rest), Battery saver on the wide pages (the mobile tier: no ambient occlusion or depth of
+// field, a smaller shadow map; the checks look at the meshes in the sky, `skyIntruders`, not at pixels), the phone at
+// DPR 1, the clocks held still (this counts idle frames).
+const e2e = boot("sky", { out: process.argv[2] });
+const { check, suite, OUT } = e2e;
 const SHOTS = process.env.SHOTS ? `${ROOT}/docs/agents/shots` : OUT;
-mkdirSync(OUT, { recursive: true });
+mkdirSync(SHOTS, { recursive: true });
 const CASES = [
   // (Every Game map has its summit: an older save's is planned as it loads. Sandbox has none: a new one, no trains.)
   { name: "no-summit", sandbox: true, size: "wide" },
@@ -38,19 +40,9 @@ const CASES = [
   { name: "user", map: "2026-12-01-sky-shapes-zoomed-out.txt", size: "phone" },
 ];
 const SIZES = {
-  wide: { viewport: { width: 2000, height: 1272 }, deviceScaleFactor: 1 },
-  phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
+  wide: { viewport: { width: 2000, height: 1272 }, touch: false },
+  phone: {},
 };
-
-const errors = [];
-const results = [];
-const check = (what, ok, detail = "") => {
-  results.push({ name: what, ok });
-  console.log(ok ? "PASS" : "FAIL", what, detail);
-};
-// (Each map a group of its own, on a page of its own: E2E_ONLY=<map,…>, and CI shards them (the suite whole is ~50 min
-// on a 4-core box, past ci.mjs's 40 min kill). scripts/e2e/lib/groups.mjs.)
-const suite = groups("sky", { results, errors, check });
 
 /** The view: its distance, tilt (from straight down) and heading, the far limits now, and what's up in the sky. */
 const view = (p) =>
@@ -71,15 +63,48 @@ const view = (p) =>
 
 /** Frames drawn while the page is left alone for `ms`. */
 const idleFrames = async (p, ms = 3000) => {
-  // (After the view's own settling, and a moment for a card's last layout frame: then nothing should be drawn.)
+  // (After the view's own settling, and a card's last layout frame: then nothing should be drawn.)
   await settle(p);
-  await p.waitForTimeout(1000);
+  await e2e.calm(p);
+  await e2e.frames(p);
   const f0 = await p.evaluate(() => window.woodrail.framesDrawn);
+  // (The window counted: time is what's measured here.)
   await p.waitForTimeout(ms);
   return (await p.evaluate(() => window.woodrail.framesDrawn)) - f0;
 };
-/** Wait for the view to come to rest (the frame loop's own settling). */
-const settle = (p) => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 60000))]));
+/** Wait for the whole scene to come to rest (the frame loop's own settling): before the idle count, the world paused. */
+const settle = (p) => e2e.settle(p, 3, 60000);
+/**
+ * Wait for the view to come to rest: the camera's glide done, the land around made, models fetched. Not the whole
+ * scene: on a Game map the trains run in view and it never is (each wait ran out its 60 s).
+ */
+const viewStill = (p) => e2e.viewStill(p);
+/**
+ * The camera itself at rest: the view at rest (above), then its position the same over three frames running (at most
+ * 30 s). A pinch's or the wheel's zoom eases over frames without a glide, and a distance read mid-ease looked like the
+ * limit to `zoomOut` (summit-found stopped at 4000 of 14000).
+ */
+const cameraStill = async (p) => {
+  await viewStill(p);
+  await p.evaluate(
+    () =>
+      new Promise((done) => {
+        const w = window.woodrail;
+        const end = performance.now() + 30000;
+        let last = "";
+        let same = 0;
+        const look = () => {
+          const c = w.camera.position;
+          const k = `${c.x.toFixed(1)},${c.y.toFixed(1)},${c.z.toFixed(1)}`;
+          same = k === last ? same + 1 : 0;
+          last = k;
+          if (same >= 3 || performance.now() > end) done();
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+  );
+};
 
 /** Out to the limit as a player would: the wheel over the map, or two fingers pinching in, until it goes no further. */
 async function zoomOut(p, touch) {
@@ -97,6 +122,9 @@ async function zoomOut(p, touch) {
         { x: cx - gap / 2, y: cy, id: 1 },
         { x: cx + gap / 2, y: cy, id: 2 },
       ];
+      // (On open map, as a player pinches: a toast (a game tip) standing where the fingers go took the pinch, and two
+      // pinches that moved nothing looked like the limit (summit-found, 4000 of 14000). Waited for, at most 30 s.)
+      await e2e.until(p, (pts) => pts.every(({ x, y }) => document.elementFromPoint(x, y)?.tagName === "CANVAS"), at(240), 30000);
       await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(240) });
       for (let g = 220; g >= 60; g -= 20) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(g) });
       await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -104,7 +132,7 @@ async function zoomOut(p, touch) {
       await p.mouse.move(vp.width / 2, vp.height * 0.45);
       for (let n = 0; n < 4; n++) await p.mouse.wheel(0, 400);
     }
-    await settle(p);
+    await cameraStill(p);
     const v = await view(p);
     if (v.d >= v.max * 0.98 || v.d === last) return v;
     last = v.d;
@@ -127,23 +155,21 @@ const turn = (p, theta) =>
 
 for (const c of CASES)
   suite.add(c.name, async () => {
-    const ctx = await b.newContext(SIZES[c.size]);
+    const p = await e2e.page({ ...SIZES[c.size], goto: false });
+    const ctx = p.context();
     // (Closed however the group ends: a group that throws leaves no page behind for the next.)
     try {
-    const p = await ctx.newPage();
-    p.on("pageerror", (e) => errors.push(`${c.name}: ${e.message}`));
-    await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
     if (c.sandbox) {
-      await p.goto(`${PAGE}?map=${c.name}`);
+      await p.goto(`${await e2e.url()}?map=${c.name}`);
       await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
       await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-sandbox button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
     } else {
       const text = readFileSync(`${ROOT}/docs/agents/reports/${c.map}`, "utf8").trim();
-      await p.goto(`${PAGE}?map=${c.name}#load=${encodeURIComponent(text)}`);
+      await p.goto(`${await e2e.url()}?map=${c.name}#load=${encodeURIComponent(text)}`);
     }
     const mode = c.sandbox ? "sandbox" : "game";
     await p.waitForFunction((mode) => window.woodrail?.mode?.() === mode && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), mode, { timeout: 240000 });
-    await settle(p);
+    await viewStill(p);
     await p.keyboard.press("Escape");
     const summit = await p.evaluate(async () => {
       const { summitPoint } = await import("/src/game/world.ts");
@@ -153,7 +179,7 @@ for (const c of CASES)
     check(`${c.name} (${c.size}${summit ? ", summit at " + [summit.x, summit.z].map(Math.round) : ", no summit"}): pulled out to the limit, nothing in the sky`, out.d >= out.max * 0.98 && out.sky.length === 0, JSON.stringify(out));
     for (const theta of [0.6, 2.2, 3.8, 5.4]) {
       await turn(p, theta);
-      await settle(p);
+      await cameraStill(p);
       const v = await view(p);
       check(`${c.name}: turned to ${theta}, as low as it goes: held to the far view, nothing in the sky`, v.d <= v.max + 1 && v.phi <= v.maxPhi + 0.01 && v.sky.length === 0, JSON.stringify(v));
     }
@@ -161,6 +187,9 @@ for (const c of CASES)
     // paint merged), and out again with the card open.
     const engine = await p.evaluate(() => {
       const w = window.woodrail;
+      // (Harness shortcut, not what's tested: the world held still before the view goes to the engine, so it's where
+      // the glide ends when it's tapped. On the test clock a train runs on a long way while the camera glides.)
+      w.paused = true;
       const ids = [...w.sim.trainIds()].flatMap((t) => w.sim.getTrain(t).cars.filter((c) => c.kind === "engine").map((c) => c.id));
       const id = ids.find((i) => w.trainView.carObject(i)?.getObjectByName("paint")?.userData.shellParts) ?? ids[0] ?? -1;
       const o = id === -1 ? null : w.trainView.carObject(id);
@@ -172,24 +201,26 @@ for (const c of CASES)
     if (c.sandbox) check(`${c.name}: a new Sandbox, no summit and no trains (no card to open)`, !summit && !engine, JSON.stringify({ summit, engine }));
     else if (engine) {
       await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 60000 }).catch(() => {});
-      // (Harness shortcut, not what's tested: the world held still while it's tapped, so the engine stays where it's
-      // seen on a slow headless frame. The pause button does the same.)
-      await p.evaluate(() => {
-        window.woodrail.paused = true;
-      });
+      // (Paused above, as the pause button does: the engine stays where it's seen on a slow headless frame.)
       await settle(p);
-      const at = await p.evaluate((id) => {
-        const w = window.woodrail;
-        const o = w.trainView.carObject(id);
-        const v = o.getWorldPosition(w.camera.position.clone());
-        v.y += 20;
-        const c = v.project(w.camera);
-        const r = w.canvas.getBoundingClientRect();
-        return [r.left + ((c.x + 1) / 2) * r.width, r.top + ((1 - c.y) / 2) * r.height];
-      }, engine.id);
-      if (c.size === "phone") await p.touchscreen.tap(at[0], at[1]);
-      else await p.mouse.click(at[0], at[1]);
-      const open = await p.waitForFunction(() => window.woodrail.hud.engineCardOpen, null, { timeout: 30000 }).then(() => true, () => false);
+      // (Tapped again, aimed afresh, if its card didn't open, as a player taps again when nothing happens: a phone's tap
+      // was once lost on a slow frame with the world paused and the view at rest. At most three taps.)
+      let open = false;
+      for (let attempt = 0; attempt < 3 && !open; attempt++) {
+        await cameraStill(p);
+        const at = await p.evaluate((id) => {
+          const w = window.woodrail;
+          const o = w.trainView.carObject(id);
+          const v = o.getWorldPosition(w.camera.position.clone());
+          v.y += 20;
+          const c = v.project(w.camera);
+          const r = w.canvas.getBoundingClientRect();
+          return [r.left + ((c.x + 1) / 2) * r.width, r.top + ((1 - c.y) / 2) * r.height];
+        }, engine.id);
+        if (c.size === "phone") await p.touchscreen.tap(at[0], at[1]);
+        else await p.mouse.click(at[0], at[1]);
+        open = await p.waitForFunction(() => window.woodrail.hud.engineCardOpen, null, { timeout: 10000 }).then(() => true, () => false);
+      }
       check(`${c.name}: an engine's card opened by a tap on it${engine.merged ? " (a merged Blender model)" : ""}`, open, JSON.stringify(engine));
       const far = await zoomOut(p, c.size === "phone");
       const still = await p.evaluate(() => window.woodrail.hud.engineCardOpen);
@@ -197,24 +228,9 @@ for (const c of CASES)
     } else check(`${c.name}: an engine to open the card of`, false);
     const idle = await idleFrames(p);
     check(`${c.name}: still, 0 frames drawn in 3 s`, idle === 0, `${idle} frames`);
-    await p.screenshot({ path: `${SHOTS}/sky-${c.name}-${c.size}.jpg`, quality: 70, timeout: 300000 });
+    await shot(p, `${SHOTS}/sky-${c.name}-${c.size}.jpg`, { type: "jpeg", quality: 70, timeout: 300000 });
     } finally {
       await ctx.close();
     }
   }, { about: `${c.size}${c.sandbox ? ", a new Sandbox" : `, ${c.map}`}` });
-// (The server and the browser after the groups are added: `--list`, CI's planner asking for them, needs neither, and
-// its runner has no browser installed. The groups use them only as they run.)
-if (process.argv.includes("--list")) await suite.run();
-const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5491, strictPort: false }, logLevel: "error" });
-await server.listen();
-const PAGE = server.resolvedUrls.local[0];
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-try {
-  await suite.run();
-  check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
-} finally {
-  await b.close();
-  await server.close();
-}
-suite.finish();
+await e2e.finish();

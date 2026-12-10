@@ -118,6 +118,11 @@ packages only on the shard that runs it (`webkit` in ci.mjs's plan); locally, `n
 **A group that runs only when named:** `suite.add(name, fn, { extra: true, about: "…" })`. A full run (no `E2E_ONLY`)
 leaves it out; `--list` marks it "(only when named)".
 
+**`--list` starts nothing.** CI's plan job (`ci.mjs plan`) runs every grouped suite's `--list` with no browser
+installed, so a suite builds, serves and launches lazily, with the first page a group opens (lib/boot.mjs does this;
+prefetch.mjs has its own `start()`). A suite that launched at the top failed the plan of a `[e2e all]` push (run
+48566014020); give each suite's groups seconds in durations.json too, which plan falls back on.
+
 ## Splitting another suite into groups
 
 1. `import { groups } from "./lib/groups.mjs"` (from tools/e2e: `"../../scripts/e2e/lib/groups.mjs"`), and
@@ -235,6 +240,26 @@ mean of three or more passing runs; before = the same suite on main, one run, pr
 | tutorial | 312 | 221 | desktop, phone-360, phone-667 |
 | **total** | **6966 (116 min)** | **5225 (87 min, −25%)** | |
 
+**Batch 3** (the same way, 2026-12-10/11; touch left off the test clock, as its own comment says why, and not moved):
+
+| suite | before | after | groups now |
+|---|---|---|---|
+| sky | 2633 | 1108 | no-summit, older-map, summit-for-sale, summit-found, user |
+| cloud | 1150 | 965 | sandbox, game-sync, game-rewards, auto, itch |
+| click | 765 | 539 | its nine, as before |
+| tray-shelves | 602 | 605 | phone, phone-fit, phone-360, desktop |
+| depot-tracks | 454 | 265 | mill-tracks |
+| station-upgrade | 329 | 117 | upgrade, moves-houses |
+| kits-game | 299 | 178 | kits, dairy, next-nodes |
+| tech-tree-5 | 212 | 150 | hilltop, river |
+| **total** | **6444 (107 min)** | **3927 (65 min, −39%)** | |
+
+sky's wide pages were on the high tier (ambient occlusion and depth of field) and each zoom step waited out a 60 s
+settle while trains ran in view; tray-shelves now waits for a shelf's pictures to load before it measures them, where
+300 ms measured few. Two more things the conversion found: on the test clock a game tip's toast comes up sooner and can
+stand where a pinch goes down (sky: pinch on open map), and a train runs on while the camera glides to it (sky: pause
+first, as a player's pause button does).
+
 Where it came from: the test clock where a suite waited on game time (seaport, grand), DPR 1 and Battery saver (cheaper
 frames everywhere), waits on the game's own state in place of sleeps (about 25–160 s a suite), and `viewStill` in
 place of a full `settle` where trains run in view (wonders spent 206 s of its 559 in settles that ran out their 20 s).
@@ -347,5 +372,8 @@ scripts in scripts/e2e and tools/e2e use against that type, in a couple of secon
 `Hud` that breaks a suite fails there, naming the script and line, not in a 40-minute run. A private member a suite
 reads counts; a union's (`interaction.mode`) kinds' members all count. Paths the game has never had (a suite's
 `hud.closeCards?.()`, a no-op) are listed in the check's `NEVER_THERE` with why; one put right comes off the list.
-Not seen: a handle kept in a variable (`const w = window.woodrail; w.hud`). A suite's own scratch on the handle goes
-under a name starting `__` (`__toasts`, `__asked`).
+A name that holds the handle or a path on it is followed in its scope (`const w = window.woodrail; w.hud`, `const it =
+w.interaction; it.blockMessage(r)`, `const { interaction } = window.woodrail`), so a method moved out of `Interaction`
+fails here, not in CI's e2e. Not seen: a name set from a call or an index (`const s = w.debugState()`), or one passed
+to a function. A suite's own scratch on the handle, or on anything under it (`hud.__wyeSpy`), goes under a name
+starting `__` (`__toasts`, `__asked`), and isn't checked.

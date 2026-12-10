@@ -1,33 +1,27 @@
 import { Euler, Matrix4, MOUSE, Plane, Vector3, Mesh, type Object3D } from "three";
-import { Editor, pieceCentre, poseCentre, poseForCentre, TRAIN_ON_TRACK, type Placement, type RiserAt } from "../editor/editor";
+import { Editor, pieceCentre, poseForCentre, TRAIN_ON_TRACK, type RiserAt } from "../editor/editor";
 import { disposeObject } from "../render/train-models";
 import { facingAlong, notePointer } from "./place-facing";
 import { settle, shrinkAway, turn, type Flourish, type PiecePose } from "../render/flourishes";
 import { ghostMesh } from "../render/track-view";
 import { damp } from "../lib/tween";
 import { createWorldSample, cursorWorld, flipCursor, nearestCursor } from "../sim";
-import { BLOCK_MESSAGES, tunnelsOn, hillMessage, levelsAbove, type BlockReason } from "../landscape";
-import { METRO_KIT, SPLICE_POINTS, DRAW_TYPES, connectorRef, gapFill, kitOf, Layout, lowCrossings, solveParentPose, findOverlap, findSnap, normalizeAngle, straightLength, TRACK_WIDTH, type Ignore, pieceOfRef, getPieceDef, isBridge, isLift, isPlainStraight, RISER_HEIGHT, SNAP_CAPTURE_RADIUS, type PieceTypeId, type Pose, type SnapResult, SIGNAL_STYLES, type SignalStyle } from "../track";
+import { kitOf, TRACK_WIDTH, type Ignore, getPieceDef, isLift, type PieceTypeId, type Pose, type SnapResult, SIGNAL_STYLES, type SignalStyle } from "../track";
 import type { Hud, TrayItem } from "../ui/hud";
-import { POST_ROOM } from "./signal-place";
 import { pieceInfo } from "../ui/piece-info";
 import { haltCard, pickHaltTown } from "./halt-card";
 import type { SiteMove } from "./grand";
-import { checkProp, inFootprint, PROP_MESSAGES, scaleFootprint, standsAside, TrackIndex, type Footprint, type PropBlock } from "../props/placement";
-import { findBuilding } from "../props/towns";
 import { streetTown } from "./street-moves";
 import { movableBuilding } from "./town-moves";
 import { LandEditor, sceneryCells } from "../landscape/edit";
-import { placeOn } from "../props/kinds";
 import type { PropPose } from "../props/store";
 import { isDoubleTap, type TapRecord } from "./camera-director";
-import { letGoRefusal, refusalText } from "./drop";
+import { letGoRefusal } from "./drop";
 import type { Game } from "./game";
 import { pointsSetFor } from "./engine-status";
-import { DEPOT_NAMES, INDUSTRY_ROLE, movableMapDepot } from "./world";
-import { ruinAt, SITE_NAMES } from "./map-sites";
-import { haltName, haltOfSite, secretOfPiece } from "./secrets";
-import { checkYard, flipHint, footprintInYards, hasFootprint, propPhrase, townMessage, inYardMessage, isYardBlock, placedYard, trackInYards, yardMessage, type PlacedYard, type YardBlock, type YardObstacle } from "./depot-footprint";
+import { INDUSTRY_ROLE } from "./world";
+import { ruinAt } from "./map-sites";
+import { haltOfSite, secretOfPiece } from "./secrets";
 import { RoadHand, type RoadTill } from "./road-hand";
 import { DrawHand } from "./draw-hand";
 import { EraseHand } from "./erase-hand";
@@ -38,12 +32,13 @@ import { InteractionPicker } from "./interaction-pick";
 import { GroupHand } from "./group-hand";
 import { TrayHand } from "./tray-hand";
 import { PieceDragHand } from "./piece-drag-hand";
+import { PlaceRules } from "./place-rules";
 import { branchesOff } from "./draw-junctions";
 import { deckLiesAlong, deckRoadAt } from "./deck-roads";
 import { pressDraws } from "./draw-press";
-import { trackBlock, trackSupport, type TrackRules } from "./track-rules";
-import { DIG_MESSAGES, DIG_TRAIN, planUnderpass, planUnderpassAhead, UNDER_BRIDGE, type DigPlan } from "./underpass-dig";
-import { planBore, planTunnel, TUNNEL_MESSAGES, type TunnelPlan } from "./tunnel-dig";
+import type { TrackRules } from "./track-rules";
+import { planUnderpassAhead, type DigPlan } from "./underpass-dig";
+import { planTunnel, type TunnelPlan } from "./tunnel-dig";
 
 import { warmDrawing } from "../track/draw-path";
 import { dragMoves, dragSlop } from "./drag-rule";
@@ -65,7 +60,6 @@ import {
   NO_MOUSE,
   NO_TOUCH,
   objectMiddle,
-  SPLICE_MESSAGES,
   TOUCH_LIFT_PX,
   TRAIN_DROP_RANGE,
   visualCentre,
@@ -74,7 +68,6 @@ import {
   type PlaceBlock,
   type Press,
 } from "./interaction-types";
-
 
 /** Pointer, touch and keyboard input: the object under the pointer decides what a gesture does. */
 export class Interaction {
@@ -203,6 +196,8 @@ export class Interaction {
   private readonly picker: InteractionPicker;
   private readonly trayHand: TrayHand;
   private readonly pieceDragHand: PieceDragHand;
+  /** Where a piece or prop may go, and what's said when it can't (src/game/place-rules.ts). */
+  private readonly placeRules: PlaceRules;
 
   constructor(
     private readonly game: Game,
@@ -212,7 +207,18 @@ export class Interaction {
   ) {
     const canvas = game.canvas;
     const c = game.controls;
-    game.postObstacle = (x, z) => this.postObstacle(x, z);
+    this.placeRules = new PlaceRules({
+      game,
+      hud,
+      holding: () => this.mode.kind === "drag-piece",
+      propsEditable: () => this.propsEditable,
+      tunnelStock: () => this.tunnelStock,
+      siteRule: () => this.siteRule,
+      ruinMessage: () => this.ruinMessage,
+      siteTown: () => this.siteTown,
+      siteMove: () => this.siteMove,
+    });
+    game.postObstacle = (x, z) => this.placeRules.postObstacle(x, z);
     this.propHand = new PropHand({
       game,
       hud,
@@ -227,17 +233,17 @@ export class Interaction {
       updateDrag: (x, y) => this.updateDrag(x, y),
       clearSelection: () => this.clearSelection(),
       hintDrag: () => this.hintDrag(),
-      townHouse: (id) => this.townHouse(id),
-      grandSite: (id) => this.grandSite(id),
+      townHouse: (id) => this.placeRules.townHouse(id),
+      grandSite: (id) => this.placeRules.grandSite(id),
       siteMove: (id) => this.siteMove?.(id),
       sitePending: () => this.sitePending,
       propsEditable: () => this.propsEditable,
       landCursor: () => this.landCursor,
       telegraph: () => this.telegraph?.() ?? false,
-      propInYard: (fp, pose) => this.propInYard(fp, pose),
-      propMessage: (reason) => this.propMessage(reason),
+      propInYard: (fp, pose) => this.placeRules.propInYard(fp, pose),
+      propMessage: (reason) => this.placeRules.propMessage(reason),
       setSiteWhyText: (why) => {
-        this.siteWhyText = why;
+        this.placeRules.siteWhyText = why;
       },
       setPropHeading: (h) => {
         this.propHeading = h;
@@ -262,7 +268,7 @@ export class Interaction {
       pick: (x, y) => this.pick(x, y),
       pieceCentre: (id) => this.pieceCentre(id),
       keepClearOfCard: (at) => this.keepClearOfCard(at),
-      movableIndustry: (depotId) => this.movableIndustry(depotId),
+      movableIndustry: (depotId) => this.placeRules.movableIndustry(depotId),
       hintDrag: () => this.hintDrag(),
       onPickup: () => this.onPickup?.(),
       onPlaced: (snapped) => this.onPlaced?.(snapped),
@@ -317,11 +323,11 @@ export class Interaction {
       selectedPiece: () => this.selectedPiece,
       armNone: () => this.arm(null),
       clearSelection: () => this.clearSelection(),
-      fixedLabel: (id) => this.fixedLabel(id),
-      blockedBy: (type, flipped, pose, y, ignore) => this.blockedBy(type, flipped, pose, y, ignore),
-      yardBlock: (type, pose, y, ignore) => this.yardBlock(type, pose, y, ignore),
-      inYard: (type, flipped, pose, y, ignore) => this.inYard(type, flipped, pose, y, ignore),
-      blockMessage: (reason) => this.blockMessage(reason),
+      fixedLabel: (id) => this.placeRules.fixedLabel(id),
+      blockedBy: (type, flipped, pose, y, ignore) => this.placeRules.blockedBy(type, flipped, pose, y, ignore),
+      yardBlock: (type, pose, y, ignore) => this.placeRules.yardBlock(type, pose, y, ignore),
+      inYard: (type, flipped, pose, y, ignore) => this.placeRules.inYard(type, flipped, pose, y, ignore),
+      blockMessage: (reason) => this.placeRules.blockMessage(reason),
       trainOn: (ids) => this.trainOn(ids),
       liftHeld: (id) => this.liftHeld(id),
       planeAt: (x, y, h) => this.planeAt(x, y, h),
@@ -359,8 +365,8 @@ export class Interaction {
       mirrorHeld: (m, flipped) => this.mirrorHeld(m, flipped),
       heldMesh: (type, flipped) => this.heldMesh(type, flipped),
       dropHeld: (mesh) => this.dropHeld(mesh),
-      splices: (type) => this.splices(type),
-      placement: (type, flipped, pose, y, ignore) => this.placement(type, flipped, pose, y, ignore),
+      splices: (type) => this.placeRules.splices(type),
+      placement: (type, flipped, pose, y, ignore) => this.placeRules.placement(type, flipped, pose, y, ignore),
       clearTreeKey: () => {
         this.treeKey = "";
       },
@@ -397,34 +403,32 @@ export class Interaction {
       isDrawing: () => this.drawing,
       isCarried: () => this.carried,
       clearSelection: () => this.clearSelection(),
-      clearYardMemo: () => {
-        this.yardMemo = [];
-      },
+      clearYardMemo: () => this.placeRules.clearYardMemo(),
       arm: (item) => this.arm(item),
       previewNextAt: (id) => this.previewNextAt(id),
       trayHas: (item) => this.trayHas?.(item) ?? true,
       trayCanCarry: (item) => this.trayCanCarry?.(item) ?? true,
-      splices: (type) => this.splices(type),
-      splicesIn: (type) => this.splicesIn(type),
-      inlineEnds: (pieceId) => this.inlineEnds(pieceId),
-      movesAsPlaced: (pieceId) => this.movesAsPlaced(pieceId),
-      mapDepotOf: (pieceId) => this.mapDepotOf(pieceId),
+      splices: (type) => this.placeRules.splices(type),
+      splicesIn: (type) => this.placeRules.splicesIn(type),
+      inlineEnds: (pieceId) => this.placeRules.inlineEnds(pieceId),
+      movesAsPlaced: (pieceId) => this.placeRules.movesAsPlaced(pieceId),
+      mapDepotOf: (pieceId) => this.placeRules.mapDepotOf(pieceId),
       planeAt: (x, y, h) => this.planeAt(x, y, h),
       captureRadius: (x, y) => this.captureRadius(x, y),
       ignoreFor: (m) => this.ignoreFor(m),
-      placement: (type, flipped, pose, y, ignore) => this.placement(type, flipped, pose, y, ignore),
-      blockedBy: (type, flipped, pose, y, ignore) => this.blockedBy(type, flipped, pose, y, ignore),
-      digPlan: (type, flipped, pose, y, ignore) => this.digPlan(type, flipped, pose, y, ignore),
-      aheadPlan: (type, flipped, pose, y) => this.aheadPlan(type, flipped, pose, y),
-      borePlan: (type, flipped, pose, y) => this.borePlan(type, flipped, pose, y),
-      turnedSeat: (type, flipped, snap, pieceId) => this.turnedSeat(type, flipped, snap, pieceId),
-      flipHint: (reason) => this.flipHint(reason),
-      depotFlipHint: (type, flipped, pose, y, ignore, reason) => this.depotFlipHint(type, flipped, pose, y, ignore, reason),
-      fitHint: (type, flipped, snap, pieceId) => this.fitHint(type, flipped, snap, pieceId),
-      turnHint: (type, flipped, pose, y, pieceId) => this.turnHint(type, flipped, pose, y, pieceId),
-      blockMessage: (reason) => this.blockMessage(reason),
+      placement: (type, flipped, pose, y, ignore) => this.placeRules.placement(type, flipped, pose, y, ignore),
+      blockedBy: (type, flipped, pose, y, ignore) => this.placeRules.blockedBy(type, flipped, pose, y, ignore),
+      digPlan: (type, flipped, pose, y, ignore) => this.placeRules.digPlan(type, flipped, pose, y, ignore),
+      aheadPlan: (type, flipped, pose, y) => this.placeRules.aheadPlan(type, flipped, pose, y),
+      borePlan: (type, flipped, pose, y) => this.placeRules.borePlan(type, flipped, pose, y),
+      turnedSeat: (type, flipped, snap, pieceId) => this.placeRules.turnedSeat(type, flipped, snap, pieceId),
+      flipHint: (reason) => this.placeRules.flipHint(reason),
+      depotFlipHint: (type, flipped, pose, y, ignore, reason) => this.placeRules.depotFlipHint(type, flipped, pose, y, ignore, reason),
+      fitHint: (type, flipped, snap, pieceId) => this.placeRules.fitHint(type, flipped, snap, pieceId),
+      turnHint: (type, flipped, pose, y, pieceId) => this.placeRules.turnHint(type, flipped, pose, y, pieceId),
+      blockMessage: (reason) => this.placeRules.blockMessage(reason),
       shrinkStandIn: (pieceId) => this.shrinkStandIn(pieceId),
-      fillFor: (m, pose, y) => this.fillFor(m, pose, y),
+      fillFor: (m, pose, y) => this.placeRules.fillFor(m, pose, y),
       onPickup: () => this.onPickup?.(),
       onPlaced: (snapped) => this.onPlaced?.(snapped),
       onRefused: () => this.onRefused?.(),
@@ -440,20 +444,20 @@ export class Interaction {
       markAt: (x, y, touch) => this.signals.markAt(x, y, touch),
       pickExact: (x, y) => this.pickExact(x, y),
       squareAt: (x, y) => this.squareAt(x, y),
-      fixedLabel: (id) => this.fixedLabel(id),
-      townHouse: (id) => this.townHouse(id),
-      grandSite: (id) => this.grandSite(id),
+      fixedLabel: (id) => this.placeRules.fixedLabel(id),
+      townHouse: (id) => this.placeRules.townHouse(id),
+      grandSite: (id) => this.placeRules.grandSite(id),
       withRisers: (ids) => this.groupHand.withRisers(ids),
       liftHeld: (id) => this.liftHeld(id),
       removeProps: (ids) => this.propHand.removeProps(ids),
     });
     this.draw = new DrawHand(game, editor, {
-      placement: (type, flipped, pose, y, ignore) => this.placement(type, flipped, pose, y, ignore ?? -1, false),
+      placement: (type, flipped, pose, y, ignore) => this.placeRules.placement(type, flipped, pose, y, ignore ?? -1, false),
       occupied: (id) => this.game.sim.pieceOccupied(id),
-      dig: (type, flipped, pose, y, ignore) => this.digPlan(type, flipped, pose, y, ignore ?? -1),
-      ahead: (type, pose, y, ignore) => planUnderpassAhead(this.rules, type, false, pose, y, ignore ?? -1, true),
-      tunnel: (end, ignore) => (this.tunnelStock && this.tunnelStock() < 2 ? null : planTunnel(this.rules, end, ignore ?? -1)),
-      message: (reason) => this.blockMessage(reason as PlaceBlock) ?? reason,
+      dig: (type, flipped, pose, y, ignore) => this.placeRules.digPlan(type, flipped, pose, y, ignore ?? -1),
+      ahead: (type, pose, y, ignore) => planUnderpassAhead(this.placeRules.rules, type, false, pose, y, ignore ?? -1, true),
+      tunnel: (end, ignore) => (this.tunnelStock && this.tunnelStock() < 2 ? null : planTunnel(this.placeRules.rules, end, ignore ?? -1)),
+      message: (reason) => this.placeRules.blockMessage(reason as PlaceBlock) ?? reason,
       planeAt: (x, y, h) => this.planeAt(x, y, h),
       toScreen: (v) => {
         const p = v.clone().project(game.camera);
@@ -978,12 +982,12 @@ export class Interaction {
     if (hit?.kind === "piece" && !this.picking && !place && !this.withinReach(hit.pieceId) && this.deckRoadMeant(hit)) hit = { ...hit, tapOnly: true };
     else if (hit?.kind === "piece" && !this.picking && !place && !this.withinReach(hit.pieceId)) {
       const p = this.drawsNow ? this.game.layout.getPiece(hit.pieceId) : undefined;
-      if (p && branchesOff(p.type) && this.fixedLabel(hit.pieceId) === null) far = true;
+      if (p && branchesOff(p.type) && this.placeRules.fixedLabel(hit.pieceId) === null) far = true;
       else hit = null;
     }
     // (In Game mode, the town's houses only to move them about their town: a landmark not at all.)
     // (A grand project's site is moved by its own rule, by its city: `siteMove`.)
-    if (hit?.kind === "prop" && ((this.townHouse(hit.propId) && !movableBuilding(this.game.landscape, this.game.props.get(hit.propId)?.building)) || (this.grandSite(hit.propId) && !this.siteMove) || !this.propHand.propWithinReach(hit.propId))) hit = null;
+    if (hit?.kind === "prop" && ((this.placeRules.townHouse(hit.propId) && !movableBuilding(this.game.landscape, this.game.props.get(hit.propId)?.building)) || (this.placeRules.grandSite(hit.propId) && !this.siteMove) || !this.propHand.propWithinReach(hit.propId))) hit = null;
     if (hit?.kind === "road" && !this.propHand.roadWithinReach(hit.cell)) hit = null;
     const ground = this.groundAt(e.clientX, e.clientY) ?? new Vector3();
     // By a free end, on nothing that can be taken hold of from here after all: it draws straight away.
@@ -1018,7 +1022,7 @@ export class Interaction {
     const press: Extract<Mode, { kind: "press" }> = { kind: "press", press: hit, pointerId: e.pointerId, pointerType: e.pointerType, x: e.clientX, y: e.clientY, ground, add: e.shiftKey, draws: drawsFromEnd };
     // Drawing, on a line's body (a plain straight, a large curve or a switch, not one of the map's own): a drag
     // branches off it.
-    if (this.drawsNow && !drawsFromEnd && !this.picking && hit.kind === "piece" && this.fixedLabel(hit.pieceId) === null) {
+    if (this.drawsNow && !drawsFromEnd && !this.picking && hit.kind === "piece" && this.placeRules.fixedLabel(hit.pieceId) === null) {
       const p = this.game.layout.getPiece(hit.pieceId);
       if (p && branchesOff(p.type)) {
         press.branch = hit.pieceId;
@@ -1059,7 +1063,7 @@ export class Interaction {
         // a mouse drags it.)
         // (A site still being placed, before it's paid for: any drag on it moves it, a finger needn't rest.)
         if (press.propId === this.sitePending) return true;
-        if (this.townHouse(press.propId) || this.grandSite(press.propId)) return pointerType === "mouse";
+        if (this.placeRules.townHouse(press.propId) || this.placeRules.grandSite(press.propId)) return pointerType === "mouse";
         return dragMoves("prop", press.propId === this.propHand.selectedProp, pointerType);
       case "road":
         // (A town's street, like its houses, is never selected: a finger rests on it, a mouse drags it.)
@@ -1230,9 +1234,9 @@ export class Interaction {
       return false;
     };
     // Stations and depots are part of the map and stay put (but the starter map's lumber yard and sawmill: `movableMapDepot`).
-    if (m.press.kind === "piece" && this.fixedLabel(m.press.pieceId) && !this.movesAsPlaced(m.press.pieceId)) return idle();
+    if (m.press.kind === "piece" && this.placeRules.fixedLabel(m.press.pieceId) && !this.placeRules.movesAsPlaced(m.press.pieceId)) return idle();
     // Track with a train on it stays put: lifted, it would derail the train (a turntable carrying an engine, say).
-    const lifts = m.press.kind === "piece" ? (this.picking ? (this.picked.has(m.press.pieceId) ? this.groupHand.pickedWithRisers() : []) : [m.press.pieceId]) : m.press.kind === "depot" ? [this.movableIndustry(m.press.depotId)] : [];
+    const lifts = m.press.kind === "piece" ? (this.picking ? (this.picked.has(m.press.pieceId) ? this.groupHand.pickedWithRisers() : []) : [m.press.pieceId]) : m.press.kind === "depot" ? [this.placeRules.movableIndustry(m.press.depotId)] : [];
     if (lifts.some((id) => id !== -1 && this.game.sim.pieceOccupied(id))) {
       this.hud.toast(TRAIN_ON_TRACK);
       return idle();
@@ -1247,7 +1251,7 @@ export class Interaction {
       if (!this.picked.has(m.press.pieceId)) return idle();
       this.groupHand.beginGroupMove(m.press.pieceId, m.pointerId, m.x, m.y);
     } else if (m.press.kind === "piece") this.beginPieceMove(m.press.pieceId, m.pointerId, m.ground);
-    else if (m.press.kind === "depot" && this.movableIndustry(m.press.depotId) !== -1) this.beginPieceMove(this.movableIndustry(m.press.depotId), m.pointerId, m.ground);
+    else if (m.press.kind === "depot" && this.placeRules.movableIndustry(m.press.depotId) !== -1) this.beginPieceMove(this.placeRules.movableIndustry(m.press.depotId), m.pointerId, m.ground);
     else if (m.press.kind === "cargo") this.trainHand.beginCargoDrag(m.press.slot, m.press.cargo, m.pointerId);
     else if (m.press.kind === "prop") this.propHand.beginPropMove(m.press.propId, m.pointerId, m.ground);
     else if (m.press.kind === "signal") {
@@ -1279,7 +1283,7 @@ export class Interaction {
     const k = m.press.kind;
     // (A town's house in Game mode is picked up as a piece is: a finger resting on it; a grand project's site too.)
     // (And a town's street, as its houses: issue #18.)
-    const house = (m.press.kind === "prop" && (this.townHouse(m.press.propId) || this.grandSite(m.press.propId))) || (m.press.kind === "road" && this.roads.townStreet(m.press.cell));
+    const house = (m.press.kind === "prop" && (this.placeRules.townHouse(m.press.propId) || this.placeRules.grandSite(m.press.propId))) || (m.press.kind === "road" && this.roads.townStreet(m.press.cell));
     const target = k === "piece" || k === "car" || k === "depot" || k === "cargo" ? k : house || k === "signal" ? "piece" : null;
     // Drawing, on a line's body: a drag draws a branch, so a long press (a mouse's too) is how the piece is picked up.
     // (Never while planning a route: then a press draws nothing, `drawsNow`, and a hold picks nothing up.)
@@ -1288,8 +1292,8 @@ export class Interaction {
     // Drawing is its own tool: a finger resting there neither picks anything up nor starts a line (Rail and road's).
     // (But a town's house, which no line is drawn from, lifts as it does with drawing off.)
     if (this.drawing && !branch && !house) return;
-    if (m.press.kind === "piece" && (this.picking || (this.fixedLabel(m.press.pieceId) && !this.movesAsPlaced(m.press.pieceId)))) return;
-    if (m.press.kind === "depot" && this.movableIndustry(m.press.depotId) === -1) return;
+    if (m.press.kind === "piece" && (this.picking || (this.placeRules.fixedLabel(m.press.pieceId) && !this.placeRules.movesAsPlaced(m.press.pieceId)))) return;
+    if (m.press.kind === "depot" && this.placeRules.movableIndustry(m.press.depotId) === -1) return;
     m.hold = { timer: window.setTimeout(() => this.holdFired(m), HOLD_MS), t, strayedAt: null };
     this.holdFrom = t;
   }
@@ -1736,7 +1740,7 @@ export class Interaction {
       if (m.pieceId !== -1 && m.from) this.game.layout.dropPiece(m.pieceId, m.from.pose, m.from.y);
       if (m.pieceId === -1) {
         // Let go of where it couldn't go: why, as a drop says it (then the game says it's back in the box).
-        const why = letGoRefusal({ isNew: true, overTray: m.overTray, blocked: m.blocked }, (b) => m.hint || this.blockMessage(b as PlaceBlock));
+        const why = letGoRefusal({ isNew: true, overTray: m.overTray, blocked: m.blocked }, (b) => m.hint || this.placeRules.blockMessage(b as PlaceBlock));
         if (why) this.hud.refuse(why);
         this.onTrayPieceDropped?.(false);
       }
@@ -1946,7 +1950,7 @@ export class Interaction {
       else if (ruin !== -1 && this.onRuinTap) {
         this.clearSelection();
         this.onRuinTap(ruin);
-      } else if (this.fixedLabel(p.pieceId)) this.hud.toast(this.fixedLabel(p.pieceId)!);
+      } else if (this.placeRules.fixedLabel(p.pieceId)) this.hud.toast(this.placeRules.fixedLabel(p.pieceId)!);
       else if (this.picking || add) this.groupHand.togglePick(p.pieceId);
       else this.selectPiece(p.pieceId);
       return;
@@ -1959,8 +1963,8 @@ export class Interaction {
       // (A site still being placed: a tap on it does nothing, its bar says what to do.)
       if (p.propId === this.sitePending) return;
       // (A town's house in Game mode isn't selected: a tap there opens its town's card.)
-      if (this.townHouse(p.propId) || this.grandSite(p.propId)) {
-        const station = this.townStation(p.propId);
+      if (this.placeRules.townHouse(p.propId) || this.placeRules.grandSite(p.propId)) {
+        const station = this.placeRules.townStation(p.propId);
         if (station !== -1 && this.townCard) this.trainHand.openDepot(station);
         else {
           this.hud.hideCards();
@@ -2067,7 +2071,7 @@ export class Interaction {
     // (The game's own rows on a piece's card: the Royal shed's Bring out, game/royal.ts.)
     this.onPieceCard?.(id);
     this.keepClearOfCard(() => this.pieceCentre(id));
-    if (!this.fixedLabel(id)) this.hintDrag();
+    if (!this.placeRules.fixedLabel(id)) this.hintDrag();
   }
 
   /** Game mode: a halt's card is an extra stop's (`haltCard`), with its name and town. */
@@ -2367,7 +2371,7 @@ export class Interaction {
     const c = pieceCentre(this.game.layout, id);
     const by = (fine ? nextFine(p.pose.heading) : nextCoarse(p.pose.heading)) - p.pose.heading;
     const pose = poseForCentre(p.type, p.flipped, c.x, c.z, p.pose.heading + by);
-    if (!this.allowed(id, p.type, p.flipped, pose, p.y)) {
+    if (!this.placeRules.allowed(id, p.type, p.flipped, pose, p.y)) {
       this.onRefused?.();
       return;
     }
@@ -2396,280 +2400,19 @@ export class Interaction {
     this.onTurned?.();
   }
 
-  /** Why a piece can't go here (the landscape, or another piece in the way), or null when it can (see `trackBlock`). */
-  private blockedBy(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignoreId: Ignore): BlockReason | null {
-    return trackBlock(this.rules, type, flipped, pose, y, ignoreId);
-  }
-
-  /** The track's own placement rules, on the map as it is now (see `TrackRules`). */
-  private readonly rules: TrackRules = ((self: Interaction): TrackRules => ({
-    // (Read when asked: a new map replaces the landscape and layout.)
-    get land() {
-      return self.game.landscape;
-    },
-    get layout() {
-      return self.game.layout;
-    },
-    get props() {
-      return self.game.props;
-    },
-    footprint: (asset: string) => self.game.propLibrary.footprint(asset),
-  }))(this);
-
-  /**
-   * Can a piece go here, and what holds it up: null and the risers to add under ends in the air, or why not (the
-   * landscape, another piece, nothing under an end, or no room for its risers).
-   */
-  private placement(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignoreId: Ignore, ahead = true): { reason: PlaceBlock | null; risers: RiserAt[] } {
-    let reason: PlaceBlock | null = this.blockedBy(type, flipped, pose, y, ignoreId);
-    // A bridge one level up over track: an underpass dug under it lets the trains through (`planUnderpass`).
-    if ((reason === "headroom" || reason === "piece") && isBridge(type)) {
-      const plan = this.digPlan(type, flipped, pose, y, ignoreId);
-      if (plan?.kind === "dig") {
-        // A train standing on the straights it would take up: not till it's moved.
-        if (plan.covers.some((id) => this.game.sim.pieceOccupied(id))) {
-          this.digWhy = DIG_TRAIN;
-          reason = "dig";
-        } else reason = null;
-      } else if (plan?.kind === "refused") {
-        this.digWhy = DIG_MESSAGES[plan.why];
-        reason = "dig";
-      }
-    }
-    // A new plain straight on the ground under a bridge one level up: straights on from its end to an underpass under
-    // the bridge go down in its place (`planUnderpassAhead`). An underpass laid by hand there: said where it goes.
-    // Draw (`ahead` false): its own plain pieces under a bridge are "under-bridge", for it to lay straights on to an
-    // underpass instead (`DrawLine.underBridge`; it asks `planUnderpassAhead` from the line's end).
-    // (A curve too: a line drawn at a slant zigzags, and the piece that meets the bridge may be one.)
-    if ((reason === "headroom" || reason === "piece") && !ahead && (isPlainStraight(type) || DRAW_TYPES.includes(type)) && this.underBridge(type, flipped, pose, y, ignoreId)) reason = "under-bridge";
-    if ((reason === "headroom" || reason === "piece") && ahead && ignoreId === -1 && isPlainStraight(type)) {
-      const plan = this.aheadPlan(type, flipped, pose, y);
-      if (plan?.kind === "dig") reason = null;
-      else if (plan?.kind === "refused") {
-        this.digWhy = DIG_MESSAGES[plan.why];
-        reason = "dig";
-      }
-    }
-    // A new plain straight on the felt run into a hill's side: a tunnel under the hill goes down in its place
-    // (`planBore`): straights, a short mouth down, track a level under, a mouth up out the far side.
-    if (reason === "hill" && ahead && ignoreId === -1 && tunnelsOn() && isPlainStraight(type)) {
-      const plan = this.borePlan(type, flipped, pose, y);
-      if (plan?.kind === "bore") {
-        const short = this.tunnelStock && this.tunnelStock() < 2;
-        if (short) {
-          this.digWhy = "A tunnel takes two short tunnel mouths: make them at the workshop";
-          reason = "dig";
-        } else {
-          // (The straight itself doesn't go down: the tunnel's pieces do, each checked as the plan was made.)
-          const site = this.siteRule?.(type, pose, ignoreId) ?? null;
-          if (!site) return { reason: null, risers: [] };
-          this.siteWhy = site;
-          return { reason: "site", risers: [] };
-        }
-      } else if (plan?.kind === "refused" && plan.why !== "none") {
-        this.digWhy = TUNNEL_MESSAGES[plan.why];
-        reason = "dig";
-      }
-    }
-    if (reason === "headroom" && type === "underpass") {
-      this.digWhy = "Put the underpass's middle under the bridge";
-      reason = "dig";
-    }
-    // A hill in the way: say how far up it is, and how to get there (only worked out when it's so).
-    if (reason === "hill") this.hillWhy = hillMessage(levelsAbove(this.game.landscape, type, flipped, pose, y));
-    // A depot is told it's the depot (its name, as its yard's messages say), not the track, that keeps out of town.
-    if (reason === "town") this.townWhy = townMessage(type);
-    // An old industry's ruin: which, and what a tap on it offers (only worked out when it's so).
-    if (reason === "ruin") this.ruinWhy = this.ruinMessage?.(type, flipped, pose) ?? BLOCK_MESSAGES.ruin;
-    if (reason) return { reason, risers: [] };
-    // A depot's yard and buildings beside its track need room too; other track keeps out of a player's depot's yard.
-    const yard = this.yardBlock(type, pose, y, ignoreId) ?? this.inYard(type, flipped, pose, y, ignoreId);
-    if (yard) return { reason: yard, risers: [] };
-    const s = trackSupport(this.rules, type, flipped, pose, y, ignoreId);
-    if (s.reason) return { reason: s.reason, risers: [] };
-    const site = this.siteRule?.(type, pose, ignoreId, y) ?? null;
-    if (site) {
-      this.siteWhy = site;
-      return { reason: "site", risers: [] };
-    }
-    return { reason: null, risers: s.risers };
-  }
-
-  /**
-   * The underpass a bridge put down here would dig (see `planUnderpass`), worked out once per spot and edit (it's asked
-   * on every move while a bridge is held over track).
-   */
-  digPlan(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignoreId: Ignore): DigPlan | null {
-    const ignore = typeof ignoreId === "number" ? String(ignoreId) : [...ignoreId].join(",");
-    const key = `${type}|${flipped}|${pose.x.toFixed(2)}|${pose.z.toFixed(2)}|${pose.heading.toFixed(4)}|${y}|${ignore}|${this.game.trackVersion}`;
-    if (this.digFor?.key !== key) this.digFor = { key, plan: planUnderpass(this.rules, type, flipped, pose, y, ignoreId) };
-    return this.digFor.plan;
-  }
-  private digFor: { key: string; plan: DigPlan | null } | null = null;
-
-  /** The straights and underpass a new straight under a bridge lays in its place (see `planUnderpassAhead`), once per spot and edit. */
-  aheadPlan(type: PieceTypeId, flipped: boolean, pose: Pose, y: number): DigPlan | null {
-    const key = `${type}|${flipped}|${pose.x.toFixed(2)}|${pose.z.toFixed(2)}|${pose.heading.toFixed(4)}|${y}|${this.game.trackVersion}`;
-    if (this.aheadFor?.key !== key) this.aheadFor = { key, plan: planUnderpassAhead(this.rules, type, flipped, pose, y, -1) };
-    return this.aheadFor.plan;
-  }
-  private aheadFor: { key: string; plan: DigPlan | null } | null = null;
-
-  /** The tunnel a new straight run into a hill's side lays in its place (see `planBore`), once per spot and edit. */
-  borePlan(type: PieceTypeId, flipped: boolean, pose: Pose, y: number): TunnelPlan | null {
-    const key = `${type}|${flipped}|${pose.x.toFixed(2)}|${pose.z.toFixed(2)}|${pose.heading.toFixed(4)}|${y}|${this.game.trackVersion}`;
-    if (this.boreFor?.key !== key) this.boreFor = { key, plan: planBore(this.rules, type, flipped, pose, y) };
-    return this.boreFor.plan;
-  }
-  private boreFor: { key: string; plan: TunnelPlan | null } | null = null;
   /** Game mode: how many short tunnel mouths the toy box has (a tunnel takes two); null for no limit. */
   tunnelStock: (() => number) | null = null;
-  /** Is a straight here on the ground under a bridge one level up (and only that in its way, a level up)? */
-  private underBridge(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignoreId: Ignore): boolean {
-    const layout = this.game.layout;
-    const lows = lowCrossings(layout, type, flipped, pose, y, ignoreId);
-    return lows.length === 1 && isBridge(layout.getPiece(lows[0])!.type) && Math.abs(layout.getPiece(lows[0])!.y - y - RISER_HEIGHT) < 1;
-  }
-
-  /** The message for the last "dig" refusal (why no underpass can go under the bridge). */
-  private digWhy = DIG_MESSAGES.busy;
-
   /**
    * A mode's own rule for where a piece may go, beyond the track's (Game mode: an industry stands near its resource),
    * as the message to show, or null. `ignoreId`: the piece being moved (it doesn't count against itself). Runs on
    * every move while a piece is held: keep it cheap.
    */
   siteRule: ((type: PieceTypeId, pose: Pose, ignoreId: Ignore, y?: number) => string | null) | null = null;
-  /** The message for the last "site" refusal. */
-  private siteWhy = "";
   /**
    * What to say when a piece meets an old industry's ruin ("An old farm is in the way: tap it to restore or clear
    * it"), or null for the plain message. Asked only while a piece is refused for a ruin.
    */
   ruinMessage: ((type: PieceTypeId, flipped: boolean, pose: Pose) => string | null) | null = null;
-  /** The message for the last "ruin" refusal. */
-  private ruinWhy = BLOCK_MESSAGES.ruin;
-
-  /**
-   * Is there room beside a depot piece's track for its yard (see `checkYard`)? Null for other pieces, and for a map's
-   * own depots (they stand where the map put them). While a depot is held, the last answer is kept for its pose.
-   */
-  private yardBlock(type: PieceTypeId, pose: Pose, y: number, ignoreId: Ignore): YardBlock | null {
-    // (A metro stop's footprint is its entrance, up on a town's green or street: its own rule, `metroTown`.)
-    if (!hasFootprint(type) || type === METRO_KIT) return null;
-    const own = typeof ignoreId === "number" ? ignoreId : (ignoreId.values().next().value ?? -1);
-    if (own !== -1 && this.fixedLabel(own) !== null && !this.movesAsPlaced(own)) return null;
-    const g = this.game;
-    const ignoreKey = typeof ignoreId === "number" ? ignoreId : [...ignoreId].join(",");
-    const key = `${type}|${pose.x}|${pose.z}|${pose.heading}|${y}|${ignoreKey}|${g.layout.pieceCount}|${g.landscape.grid.revision}|${g.props.version}`;
-    const held = this.mode.kind === "drag-piece";
-    const hit = held ? this.yardMemo.find((e) => e.key === key) : undefined;
-    if (hit) {
-      this.yardWhy = hit.message;
-      return hit.why;
-    }
-    const why = checkYard({ land: g.landscape, layout: g.layout, props: g.props, footprint: g.propLibrary.footprint }, type, pose, y, ignoreId, this.yardWhat);
-    if (why) this.yardWhy = yardMessage(type, why, this.yardWhat.what);
-    // (Two kept: held at a joint, both straights' places are checked on each move.)
-    this.yardMemo = held ? [{ key, why, message: this.yardWhy }, ...this.yardMemo.slice(0, 1)] : [];
-    return why;
-  }
-  /**
-   * Does a piece (not a depot: those check their own yard against others') run into a player's depot's yard? Then
-   * "in-yard", saying whose. Bounding boxes first, against the few player depots.
-   */
-  private inYard(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignoreId: Ignore): "in-yard" | null {
-    if (INDUSTRY_ROLE[type] || hasFootprint(type)) return null;
-    const yard = trackInYards(this.playerYards(), type, flipped, pose, y, ignoreId);
-    if (yard) this.inYardWhy = inYardMessage(yard.type);
-    return yard ? "in-yard" : null;
-  }
-  /** The message for the last "in-yard" refusal ("That's the workshop's yard"). */
-  private inYardWhy = "";
-
-  /**
-   * The yards of the depots the player placed (not the map's own, nor one in the hand), and the ground of the kit
-   * pieces on the map (also not one in the hand), with their bounding boxes: built again only when one of them is
-   * placed, moved or taken up (a key of their poses: a few numbers each).
-   */
-  private playerYards(): readonly PlacedYard[] {
-    const g = this.game;
-    const layout = g.layout;
-    let key = "";
-    for (const d of g.economy.allDepots()) {
-      const p = layout.getPiece(d.pieceId);
-      if (!p || !INDUSTRY_ROLE[p.type] || layout.isLifted(d.pieceId)) continue;
-      key += `${d.pieceId}:${p.pose.x}:${p.pose.z}:${p.pose.heading}:${p.y};`;
-    }
-    const kits = g.kitView.pieceIds();
-    for (const id of kits) {
-      const p = layout.getPiece(id);
-      if (!p || layout.isLifted(id)) continue;
-      key += `k${id}:${p.pose.x}:${p.pose.z}:${p.pose.heading}:${p.y};`;
-    }
-    // (The map's own depots have their squares on the map, but one moved: its yard is with the player's, by its piece.)
-    let moved = 0;
-    for (const d of g.landscape.depots) if (d.moved) moved++;
-    key += `m${moved}`;
-    if (this.yardsFor?.key === key) return this.yardsFor.yards;
-    const fixed = new Set([...g.depots].filter(([depotId]) => !g.landscape.depots[depotId]?.moved).map(([, id]) => id));
-    const yards: PlacedYard[] = [];
-    for (const d of g.economy.allDepots()) {
-      const p = layout.getPiece(d.pieceId);
-      // (A kit piece that's a cargo stop has its ground with the kits, below.)
-      if (!p || fixed.has(d.pieceId) || layout.isLifted(d.pieceId) || kitOf(p.type)) continue;
-      const yard = placedYard(d.pieceId, p.type, p.pose, p.y);
-      if (yard) yards.push(yard);
-    }
-    for (const id of kits) {
-      const p = layout.getPiece(id);
-      if (!p || layout.isLifted(id)) continue;
-      const yard = placedYard(id, p.type, p.pose, p.y);
-      if (yard) yards.push(yard);
-    }
-    this.yardsFor = { key, yards };
-    return yards;
-  }
-  private yardsFor: { key: string; yards: PlacedYard[] } | null = null;
-
-  /**
-   * What the player has put where a signal's post would stand at plan (x, z): a depot's or kit's yard pad, or a prop
-   * (a phrase: "a yard", "a red barn"), else null. The game's `PostGround` asks it after the landscape (`groundForPost`).
-   * A box test first: the post against each prop's footprint's reach.
-   */
-  postObstacle(x: number, z: number): string | null {
-    const post: Footprint = { cx: 0, cz: 0, hw: POST_ROOM / 2, hd: POST_ROOM / 2 };
-    if (footprintInYards(this.playerYards(), post, { x, z, heading: 0 })) return "a yard";
-    const g = this.game;
-    for (const prop of g.props.all()) {
-      // (A crossing's prop stands on its crossing's track: its look, not in anything's way.)
-      const fp = standsAside(prop.asset) ? undefined : scaleFootprint(g.propLibrary.footprint(prop.asset), prop.scale);
-      if (!fp) continue;
-      const reach = Math.abs(fp.cx) + Math.abs(fp.cz) + fp.hw + fp.hd + POST_ROOM;
-      if (Math.abs(prop.x - x) > reach || Math.abs(prop.z - z) > reach) continue;
-      if (inFootprint(fp, prop, x, z, POST_ROOM / 2)) return propPhrase(prop);
-    }
-    return null;
-  }
-
-  /** A prop's footprint in a player's depot's yard: "yard", the message saying whose. */
-  private propInYard(fp: Footprint, pose: Pick<Pose, "x" | "z" | "heading">): PropBlock | null {
-    const yard = footprintInYards(this.playerYards(), fp, pose);
-    if (yard) this.inYardWhy = inYardMessage(yard.type);
-    return yard ? "yard" : null;
-  }
-
-  /** The depot of the station of the town a building's prop is in, or −1. */
-  private townStation(propId: number): number {
-    const g = this.game;
-    const building = g.props.get(propId)?.building;
-    const found = building === undefined ? null : findBuilding(g.landscape, building);
-    // (A grand project's site: its city's.)
-    const site = this.grandSite(propId) ? (this.siteTown?.(propId) ?? -1) : -1;
-    const piece = found ? g.stations.get(found.town.id) : site >= 0 ? g.stations.get(site) : undefined;
-    return piece === undefined ? -1 : (g.economy.depotAtPiece(piece)?.id ?? -1);
-  }
-
   /**
    * The town a grand project's site stands for (Game mode, src/game/grand.ts: set by main), or −1 for any other prop.
    * Such a site is the city's: never lifted or taken up, and a tap opens its city's card.
@@ -2683,197 +2426,12 @@ export class Interaction {
   sitePending = -1;
   /** The pending site was let go somewhere it fits (main: the bar, the camera). */
   onSiteMoved: (() => void) | null = null;
-
-  /**
-   * Would grand site `propId` fit where it stands, turned to `heading`? The same rule as a drag's (`checkProp`, the
-   * yards, its city's `siteMove`). Its pose there, or why not.
-   */
-  siteFits(propId: number, heading: number): PropPose | string {
-    const g = this.game;
-    const p = g.props.get(propId);
-    const site = p ? this.siteMove?.(propId) : null;
-    if (!p || !site) return PROP_MESSAGES.site;
-    const pose = { x: p.x, z: p.z, heading };
-    const c = checkProp({ land: g.landscape, track: new TrackIndex(g.layout), props: g.props, footprint: g.propLibrary.footprint }, site.fp, pose, placeOn(p.asset), propId);
-    if (c.kind !== "clear") return this.propMessage(c.reason);
-    if (this.propInYard(site.fp, pose)) return this.propMessage("yard");
-    const why = site.why(pose);
-    return why ?? { ...pose, y: c.y };
-  }
-
-  /** Is this prop a grand project's site in Game mode? */
-  private grandSite(propId: number): boolean {
-    return !this.propsEditable && (this.siteTown?.(propId) ?? -1) >= 0;
-  }
-
-  /** Is this prop a town's building in Game mode (moved only about its town: see town-moves.ts)? */
-  private townHouse(propId: number): boolean {
-    return !this.propsEditable && this.game.props.get(propId)?.building !== undefined;
-  }
-
-  /** What to say for a prop that can't go somewhere. */
-  private propMessage(reason: PropBlock): string {
-    return reason === "yard" ? this.inYardWhy : reason === "site" ? this.siteWhyText : PROP_MESSAGES[reason];
-  }
-
   /**
    * Game mode: how a grand project's site moves (src/game/grand.ts, set by main), or null (not one: none can be lifted
    * without it). Its whole footprint, every stage's, and why a pose won't do beyond the props' own rule (its city's
    * reach, a road), or null. Asked once a lift; `why` on every move while it's held, so it must be cheap.
    */
   siteMove: ((propId: number) => SiteMove | null) | null = null;
-  /** Why the site held can't go where it is (`siteMove`'s `why`). */
-  private siteWhyText = "";
-
-  /** The last two yard checks while a depot was held, for their inputs (cleared when it's put down). */
-  private yardMemo: { key: string; why: YardBlock | null; message: string }[] = [];
-  /** The message for the last yard refusal ("The workshop's yard is on a hill"). */
-  private yardWhy = "";
-  /** What the last yard check found in the way (one object, reused on every move). */
-  private readonly yardWhat: YardObstacle = { what: null };
-
-  /**
-   * A depot refused (`reason`: no room for its yard, too few trees by it, the river under it): would it go turned right
-   * round (Flip), its yard on the other side of the line? Worked out only while it's refused, once per spot.
-   */
-  private depotFlipHint(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignoreId: Ignore, reason: PlaceBlock): string | null {
-    const ignoreKey = typeof ignoreId === "number" ? ignoreId : [...ignoreId].join(",");
-    const key = `flip|${type}|${flipped}|${pose.x}|${pose.z}|${pose.heading}|${y}|${ignoreKey}|${reason}|${this.game.layout.pieceCount}`;
-    if (this.hintFor?.key === key) return this.hintFor.hint;
-    const said = { memo: this.yardMemo, yard: this.yardWhy, site: this.siteWhy, hill: this.hillWhy, town: this.townWhy, ruin: this.ruinWhy, inYard: this.inYardWhy };
-    // Turned right round on the same track (where the splice puts it held the other way), all of it checked.
-    const hint = this.splices(type) ? flipHint(type, pose, (turned) => this.placement(type, flipped, turned, y, ignoreId).reason, reason) : null;
-    // (The turned-round check mustn't take the place of what's said, or remembered, for where it's held.)
-    this.yardMemo = said.memo;
-    this.yardWhy = said.yard;
-    this.siteWhy = said.site;
-    this.hillWhy = said.hill;
-    this.townWhy = said.town;
-    this.ruinWhy = said.ruin;
-    this.inYardWhy = said.inYard;
-    this.hintFor = { key, hint };
-    return hint;
-  }
-
-  /**
-   * A piece seated on an end where it can't go: would it go there by another of its ends (turned), or the other hand
-   * (flipped)? Then that's what to say, not why it can't go as it is. Kept for the seat it was worked out for (a few
-   * placement checks, only while it's refused).
-   */
-  private fitHint(type: PieceTypeId, flipped: boolean, snap: Extract<SnapResult, { kind: "snapped" }>, pieceId: number): string | null {
-    // (Seated on no end, e.g. taking straights' place: nothing to turn about.)
-    if (snap.target < 0) return null;
-    const key = `${type}|${flipped}|${snap.target}|${snap.connector}|${pieceId}|${this.game.layout.pieceCount}`;
-    if (this.hintFor?.key === key) return this.hintFor.hint;
-    const t = this.game.layout.worldConnector(snap.target, { x: 0, z: 0, heading: 0, y: 0, kind: "peg" });
-    const seat = { x: t.x, z: t.z, heading: t.heading + Math.PI };
-    const fits = (hand: boolean, skip: number) =>
-      getPieceDef(type, hand).connectors.some((c, k) => {
-        if (k === skip || Math.abs(t.y - (snap.y + c.y)) > 2) return false;
-        const pose = solveParentPose(c.pose, seat, { x: 0, z: 0, heading: 0 });
-        return this.placement(type, hand, pose, t.y - c.y, pieceId).reason === null;
-      });
-    const flippable = mirrors(type);
-    const hint = fits(flipped, snap.connector) ? "Turn it to fit (↻\u00a0Turn)" : flippable && fits(!flipped, -1) ? "Flip it to fit (⇋\u00a0Flip)" : null;
-    this.hintFor = { key, hint };
-    return hint;
-  }
-  private hintFor: { key: string; hint: string | null } | null = null;
-
-  /** A piece flipped by the player that can't go here as flipped: why, and that Flip puts it back. */
-  private flipHint(reason: PlaceBlock): string {
-    return `Flipped, it won't fit: ${this.blockMessage(reason)} (⇋\u00a0Flip back)`;
-  }
-
-  /**
-   * The same end, seated by another of the piece's ends, as held otherwise (not mirrored), where it can go: the one
-   * turning it least from how it's held. Null if none. Worked out once per seat while it's refused.
-   */
-  private turnedSeat(type: PieceTypeId, flipped: boolean, snap: Extract<SnapResult, { kind: "snapped" }>, pieceId: number): Extract<SnapResult, { kind: "snapped" }> | null {
-    const key = `${type}|${flipped}|${snap.target}|${snap.connector}|${pieceId}|${this.game.layout.pieceCount}`;
-    if (this.turnedFor?.key === key) return this.turnedFor.seat;
-    const t = this.game.layout.worldConnector(snap.target, { x: 0, z: 0, heading: 0, y: 0, kind: "peg" });
-    const at = { x: t.x, z: t.z, heading: t.heading + Math.PI };
-    let best: Extract<SnapResult, { kind: "snapped" }> | null = null;
-    let bestTurn = Infinity;
-    getPieceDef(type, flipped).connectors.forEach((c, k) => {
-      if (k === snap.connector || Math.abs(t.y - (snap.y + c.y)) > 2) return;
-      const pose = solveParentPose(c.pose, at, { x: 0, z: 0, heading: 0 });
-      const y = t.y - c.y;
-      if (this.placement(type, flipped, pose, y, pieceId).reason !== null) return;
-      const turn = Math.abs(normalizeAngle(pose.heading - snap.pose.heading));
-      if (turn >= bestTurn) return;
-      bestTurn = turn;
-      best = { ...snap, pose, y, connector: k };
-    });
-    this.turnedFor = { key, seat: best };
-    return best;
-  }
-  private turnedFor: { key: string; seat: Extract<SnapResult, { kind: "snapped" }> | null } | null = null;
-
-  /**
-   * A piece held loose where it can't go: would it seat clear on an end there, turned another way (an eighth of a turn
-   * at a time)? Then say "Turn it to fit". Worked out once per spot (to the nearest 12 mm) while it's refused.
-   */
-  private turnHint(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, pieceId: number): string | null {
-    const key = `loose|${type}|${flipped}|${Math.round(pose.x / 12)}|${Math.round(pose.z / 12)}|${pose.heading.toFixed(2)}|${y}|${this.game.layout.pieceCount}`;
-    if (this.hintFor?.key === key) return this.hintFor.hint;
-    let hint: string | null = null;
-    for (let k = 1; k < 8 && !hint; k++) {
-      // Turned about its middle, as Turn turns a held piece.
-      const centre = poseCentre(type, flipped, pose);
-      const at = poseForCentre(type, flipped, centre.x, centre.z, pose.heading + (k * Math.PI) / 4);
-      const s = findSnap(this.game.layout, type, flipped, at, y, pieceId, SNAP_CAPTURE_RADIUS);
-      if (s.kind === "snapped" && this.placement(type, s.flipped, s.pose, s.y, pieceId).reason === null) hint = "Turn it to fit (↻\u00a0Turn)";
-    }
-    this.hintFor = { key, hint };
-    return hint;
-  }
-
-  /**
-   * Why a piece of `type` can't go down at `pose` (as a drop would say it), with piece `ignoreId` not counted; null if
-   * it can (a town's station upgraded in place: src/game/station-upgrade.ts).
-   */
-  placeWhy(type: PieceTypeId, pose: Pose, y: number, ignoreId: number): string | null {
-    const r = this.placement(type, false, pose, y, ignoreId).reason;
-    return r ? this.blockMessage(r) : null;
-  }
-
-  /** As `placeWhy`, for a piece mirrored or not, leaving out of the checks the pieces `ignore` (ones about to be taken up). */
-  placeWhyIgnoring(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignore: Ignore): string | null {
-    const r = this.placement(type, flipped, pose, y, ignore).reason;
-    return r ? this.blockMessage(r) : null;
-  }
-
-  /** What to say for a piece refused for `reason` (never nothing: a refusal always says something). */
-  private blockMessage(reason: PlaceBlock): string {
-    return refusalText(this.blockWhy(reason));
-  }
-
-  private blockWhy(reason: PlaceBlock): string {
-    if (reason === "hill") return this.hillWhy;
-    if (reason === "town") return this.townWhy;
-    if (reason === "ruin") return this.ruinWhy;
-    if (reason === "splice-fit" || reason === "splice-busy" || reason === "splice-onto") return SPLICE_MESSAGES[reason];
-    if (isYardBlock(reason)) return this.yardWhy;
-    if (reason === "in-yard") return this.inYardWhy;
-    if (reason === "dig") return this.digWhy;
-    if (reason === "under-bridge") return UNDER_BRIDGE;
-    return reason === "site" ? this.siteWhy : BLOCK_MESSAGES[reason];
-  }
-
-  /** The message for the last "hill" refusal (how many levels up, and how to climb it). */
-  private hillWhy = BLOCK_MESSAGES.hill;
-  /** The message for the last "town" refusal (what keeps out of town: the track, or a depot by name). */
-  private townWhy = BLOCK_MESSAGES.town;
-
-  /** Check a would-be position for piece `id` (turned or flipped in place: no risers are added), explaining a refusal. */
-  private allowed(id: number, type: PieceTypeId, flipped: boolean, pose: Pose, y: number): boolean {
-    const p = this.placement(type, flipped, pose, y, id);
-    const reason = p.reason ?? (p.risers.length > 0 ? "unsupported" : null);
-    if (reason) this.hud.refuse(this.blockMessage(reason));
-    return reason === null;
-  }
 
   /** Is a placed piece close enough to pick up (big enough on screen to take hold of)? */
   private withinReach(pieceId: number): boolean {
@@ -2887,119 +2445,58 @@ export class Interaction {
     return GRAB_PIECE_MM * pxPerMm >= GRAB_MIN_PX;
   }
 
-  /**
-   * Is this a depot piece, or a kit that splices (`KitDef.splices`), which is dropped onto a straight of a line to take
-   * its place (and turns round to flip)?
-   */
-  private splices(type: PieceTypeId): boolean {
-    return (!!INDUSTRY_ROLE[type] || !!kitOf(type)?.splices) && straightLength(type, false) > 0;
-  }
-
-  /**
-   * Is it dropped onto a line's straights to take their place: a depot or splicing kit (`splices`), or points from the
-   * tray (`SPLICE_POINTS`: a split or a switch, its straight-on leg along the line, its branch to the side it's held;
-   * 2026-11-16, so a track laid beside a line can be joined to it). Points held at a line's open end still go on from it.
-   */
-  private splicesIn(type: PieceTypeId): boolean {
-    return this.splices(type) || SPLICE_POINTS.has(type);
-  }
-
-  /**
-   * The track ends a placed piece is joined to, from its first end's to its second's, if it's joined at both ends
-   * and only to plain track (not a station or a depot); else null.
-   */
-  private inlineEnds(pieceId: number): [number, number] | null {
-    const layout = this.game.layout;
-    const ends: number[] = [];
-    for (const i of [0, 1]) {
-      const partner = layout.joinedConnector(connectorRef(pieceId, i));
-      const q = partner === -1 ? undefined : layout.getPiece(pieceOfRef(partner));
-      if (!q || q.type === "station" || INDUSTRY_ROLE[q.type] || q.type.startsWith("depot-") || kitOf(q.type) || getPieceDef(q.type, q.flipped).paths.length === 0) return null;
-      ends.push(partner);
-    }
-    return [ends[0], ends[1]];
-  }
-
-  /**
-   * Straights to close the gap a depot moved off a line leaves (see `gapFill`), or none: none unless it was inline,
-   * the ends it was joined to are still free (it wasn't put back between them, nor onto them), and straights there
-   * would be clear of everything, the depot where it's going and its yard included.
-   */
-  private fillFor(m: Extract<Mode, { kind: "drag-piece" }>, pose: Pose, y: number): Placement[] {
-    if (!m.leaves || m.pieceId === -1) return [];
-    const g = this.game;
-    const [from, to] = m.leaves;
-    // (Moved onto the straight next to where it was: that straight goes, but the depot takes its place end for end,
-    // so the gap it leaves is the same, filled between the same ends.)
-    const fill = gapFill(g.layout, from, to);
-    if (!fill) return [];
-    // The depot where it's going, by itself: the fill mustn't run into it or its yard.
-    const alone = new Layout();
-    alone.addPiece(m.type, pose, y, m.flipped);
-    const yard = placedYard(m.pieceId, m.type, pose, y);
-    const ignore = new Set([m.pieceId, ...(m.covers ?? [])]);
-    for (const f of fill) {
-      if (findOverlap(alone, f.type, false, f.pose, f.y, -1) !== -1) return [];
-      if (yard && trackInYards([yard], f.type, false, f.pose, f.y, -1)) return [];
-      const p = this.placement(f.type, false, f.pose, f.y, ignore);
-      if (p.reason !== null || p.risers.length > 0) return [];
-    }
-    return fill.map((f) => ({ type: f.type, pose: f.pose, y: f.y }));
-  }
-
   /** What a held piece's placement checks leave out: itself, and the straights it would take the place of. */
   private ignoreFor(m: Extract<Mode, { kind: "drag-piece" }>): Ignore {
     return m.covers ? new Set([m.pieceId, ...m.covers]) : m.pieceId;
   }
 
-  /**
-   * The piece of an industry you placed, or the starter map's lumber yard or sawmill (a drag on its yard or buildings
-   * moves it), or −1 (another map's own depot).
-   */
-  private movableIndustry(depotId: number): number {
-    const d = this.game.economy.depot(depotId);
-    const p = d && this.game.layout.getPiece(d.pieceId);
-    if (!d || !p || !INDUSTRY_ROLE[p.type] || (this.fixedLabel(d.pieceId) && !this.movesAsPlaced(d.pieceId)) || this.game.sim.pieceOccupied(d.pieceId)) return -1;
-    return d.pieceId;
+  // Placement rules (src/game/place-rules.ts): the public names, as thin delegates.
+
+  /** The track's own placement rules, on the map as it is now (`TrackRules`; e2e and shot scripts read it). */
+  get rules(): TrackRules {
+    return this.placeRules.rules;
+  }
+  /** Can a piece go here, and what holds it up (`PlaceRules.placement`; e2e and shot scripts call it). */
+  placement(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignoreId: Ignore, ahead = true): { reason: PlaceBlock | null; risers: RiserAt[] } {
+    return this.placeRules.placement(type, flipped, pose, y, ignoreId, ahead);
   }
 
-  /** The map depot (`Landscape.depots` id) on this piece, or −1. */
-  private mapDepotOf(pieceId: number): number {
-    for (const [depotId, id] of this.game.depots) if (id === pieceId) return depotId;
-    return -1;
+  /** What the player has put where a signal's post would stand at plan (x, z), or null (`PlaceRules.postObstacle`). */
+  postObstacle(x: number, z: number): string | null {
+    return this.placeRules.postObstacle(x, z);
+  }
+  /** The underpass a bridge put down here would dig (`PlaceRules.digPlan`). */
+  digPlan(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignoreId: Ignore): DigPlan | null {
+    return this.placeRules.digPlan(type, flipped, pose, y, ignoreId);
+  }
+  /** The straights and underpass a new straight under a bridge lays in its place (`PlaceRules.aheadPlan`). */
+  aheadPlan(type: PieceTypeId, flipped: boolean, pose: Pose, y: number): DigPlan | null {
+    return this.placeRules.aheadPlan(type, flipped, pose, y);
+  }
+  /** The tunnel a new straight run into a hill's side lays in its place (`PlaceRules.borePlan`). */
+  borePlan(type: PieceTypeId, flipped: boolean, pose: Pose, y: number): TunnelPlan | null {
+    return this.placeRules.borePlan(type, flipped, pose, y);
+  }
+  /** Would grand site `propId` fit where it stands, turned to `heading`? (`PlaceRules.siteFits`). */
+  siteFits(propId: number, heading: number): PropPose | string {
+    return this.placeRules.siteFits(propId, heading);
+  }
+  /** Why a piece of `type` can't go down at `pose`, with piece `ignoreId` not counted; null if it can. */
+  placeWhy(type: PieceTypeId, pose: Pose, y: number, ignoreId: number): string | null {
+    return this.placeRules.placeWhy(type, pose, y, ignoreId);
+  }
+  /** As `placeWhy`, for a piece mirrored or not, leaving out of the checks the pieces `ignore`. */
+  placeWhyIgnoring(type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignore: Ignore): string | null {
+    return this.placeRules.placeWhyIgnoring(type, flipped, pose, y, ignore);
   }
 
-  /**
-   * Is this one of the map's own depots that moves as an industry you placed (the starter map's lumber yard and
-   * sawmill: `movableMapDepot`)? Still the map's own otherwise: not picked with others, nor put back in the box.
-   */
-  private movesAsPlaced(pieceId: number): boolean {
-    const id = this.mapDepotOf(pieceId);
-    return id !== -1 && movableMapDepot(this.game.landscape, id);
+  /** What a player is told for a placement's block reason (e2e map-sites reads it). */
+  blockMessage(reason: PlaceBlock): string {
+    return this.placeRules.blockMessage(reason);
   }
-
   /** The name of a fixed piece (a town's station or a depot), or null for ordinary track. */
   fixedLabel(pieceId: number): string | null {
-    // (A found secret's halt: the game laid it, where the secret is.)
-    const secret = secretOfPiece(this.game.world, pieceId);
-    if (secret) return haltName(secret);
-    for (const [siteId, id] of this.game.ruins) {
-      const site = this.game.landscape.sites?.[siteId];
-      if (id === pieceId && site) return `Old ${SITE_NAMES[site.role]}`;
-    }
-    for (const [townId, stationId] of this.game.stations) {
-      if (stationId === pieceId) {
-        const name = this.game.landscape.towns.find((t) => t.id === townId)?.name;
-        return name ? `${name} station` : null;
-      }
-    }
-    for (const [depotId, id] of this.game.depots) {
-      if (id === pieceId) {
-        const depot = this.game.landscape.depots.find((d) => d.id === depotId);
-        return depot ? DEPOT_NAMES[depot.kind] : null;
-      }
-    }
-    return null;
+    return this.placeRules.fixedLabel(pieceId);
   }
 
   /** Flip pressed for `m`: if it's a new piece seated on an end, keep it seated by the same of its ends (`flipSeat`). */
@@ -3013,7 +2510,7 @@ export class Interaction {
       const m = this.mode;
       if (!getPieceDef(m.type, false).flippable) {
         // A depot turns right round: the same track, its building on the other side of the line.
-        if (this.splices(m.type)) {
+        if (this.placeRules.splices(m.type)) {
           m.heading += Math.PI;
           this.updateDrag(this.lastX, this.lastY);
         }
@@ -3038,7 +2535,7 @@ export class Interaction {
     const p = id === -1 ? undefined : this.game.layout.getPiece(id);
     if (!p || this.trainOn([id])) return;
     const pose = this.editor().flippedPose(id) ?? p.pose;
-    if (!this.allowed(id, p.type, !p.flipped, pose, p.y)) {
+    if (!this.placeRules.allowed(id, p.type, !p.flipped, pose, p.y)) {
       this.onRefused?.();
       return;
     }
