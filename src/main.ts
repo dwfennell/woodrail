@@ -17,9 +17,9 @@ import type { LandView } from "./ui/land-card";
 import { connectedPairs, mapSettingsOf, PLOT_DEPTH, PLOT_WIDTH, type PlotCoord } from "./landscape";
 import { mapCode } from "./landscape/water";
 import { loadLastBuilt, saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
-import { loadLinkedMap, mapText, readMapText } from "./persist/bug-map";
+import { loadLinkedMap, mapText } from "./persist/bug-map";
 import { loadSaveSchemas } from "./persist/schemas";
-import { deserializeWorld, GAME_SLOT_KEYS, hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadSteps, loadStickers, loadStickersSeen, loadTips, OLDER_SAVE, SAVE_VERSION, saveGoals, saveProgress, saveSteps, saveStickers, saveStickersSeen, saveTips, serializeWorld } from "./persist/save";
+import { hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadSteps, loadStickers, loadStickersSeen, loadTips, OLDER_SAVE, SAVE_VERSION, saveGoals, saveProgress, saveSteps, saveStickers, saveStickersSeen, saveTips, serializeWorld } from "./persist/save";
 import type { EditKind } from "./persist/cloud";
 import { recentErrors, reporter, startLog, type Reporter } from "./debug/report";
 import { GoalTracker, goalTickTitle, payGoal, secondEngineTip, type GoalGuide } from "./game/goals";
@@ -126,7 +126,6 @@ import { chainOf, chainRows, partnersOf, stateWords, type PlaceOf } from "./game
 import { ChainHintsView, type HintLine, type HintRing } from "./render/chain-hints-view";
 import { TITLE_ART_PIECE, TITLE_ART_TRAIN, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
-import { GamesSheet } from "./ui/games-sheet";
 import { installClickShield } from "./ui/click-shield";
 import { startUpdateCheck } from "./ui/update-check";
 import { installFocusRing } from "./ui/focus-ring";
@@ -181,12 +180,10 @@ import {
   initialWorld,
   keepUnreadableGame,
   loadFlag,
-  MONTHS_SHORT,
   PICTURES_A_FRAME,
   reloadInto,
   RESUME_KEY,
   saveFlag,
-  saveSafety,
   setCrashDrawing,
   setSayToPlayer,
   slots,
@@ -207,6 +204,7 @@ import { LandscapingController } from "./game/landscaping-controller";
 import { SecondTick } from "./game/second-tick";
 import { installDebugHandle } from "./debug/debug-handle";
 import { SaveController } from "./game/save-controller";
+import { GamesController } from "./game/games-controller";
 import { entryPlayed, loadBar, loading, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
@@ -1374,169 +1372,22 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     setTimeout(() => void take().catch((e: unknown) => console.warn("Woodrail: the game's backup wasn't taken", e)), BACKUP_AFTER_MS);
   }
 
-  /** Your games: every Game-mode game kept on the device. */
-  const gamesSheet = new GamesSheet(document.body, {
-    list: () => slots.list(),
-    picture: (id) => slots.picture(id),
-    playing: () => (playing && mode === "game" ? slots.openId : null),
-    open: (id) => openGame(id),
-    rename: (id, name) => slots.rename(id, name),
-    copy: async (id) => {
-      // (The open game as it is now.)
-      if (playing && mode === "game" && id === slots.openId) save();
-      const r = await slots.copy(id);
-      return r.ok ? undefined : r.error;
-    },
-    remove: (id) => {
-      slots.remove(id);
-      saveSafety.backups.removeGame(id);
-      if (title.shown) showTitleCards();
-    },
-    addFromText: async (text) => {
-      const copy = await readMapText(text);
-      if (!copy) return { ok: false, say: "That isn't a copied map: paste the whole text, from woodrail-map:1: to its end." };
-      if (copy.mode !== "game") return { ok: false, say: "That's a Sandbox map: only Game maps can be added to Your games." };
-      const raw = copy.keys[GAME_SLOT_KEYS.save];
-      let loads: string | null = "it has no railway";
-      if (raw !== undefined)
-        try {
-          const r = deserializeWorld(JSON.parse(raw), { sandbox: false });
-          loads = r.ok ? null : r.error;
-        } catch {
-          loads = "it isn't valid";
-        }
-      if (loads !== null) return { ok: false, say: `This version of the game can't open that map (${loads}).` };
-      const r = await slots.add(copy.keys);
-      if (!r.ok) return { ok: false, say: r.error };
-      if (title.shown) showTitleCards();
-      return { ok: true, say: `Added “${r.value.name}”. Open it to play.` };
-    },
-    closed: () => {
-      if (playing) game.paused = gamesPaused;
-      hud.setPaused(game.paused);
-    },
-    earlier: (id) => saveSafety.backups.list(id),
-    restoreAsGame: async (id, n) => {
-      const keys = await saveSafety.backups.read(id, n);
-      if (!keys) return { ok: false, say: "That copy couldn't be read back." };
-      const at = saveSafety.backups.list(id).find((b) => b.n === n)?.at ?? Date.now();
-      const d = new Date(at);
-      const r = await slots.add(keys, `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
-      if (!r.ok) return { ok: false, say: r.error };
-      if (title.shown) showTitleCards();
-      return { ok: true, say: `Added “${r.value.name}”. Open it to play.` };
-    },
-    restoreOver: (id, n) => restoreOver(id, n),
+  // Your games (its sheet, a game opened or made beside the others, Continue, an earlier version restored):
+  // src/game/games-controller.ts. Made here: its sheet's place in the page.
+  const games = new GamesController({
+    ...ctx,
+    title,
+    saving,
+    playing: () => playing,
+    setPlaying: (on) => (playing = on),
+    setSwitching: (on) => (switching = on),
+    showTitleCards: () => showTitleCards(),
+    play: (next, fresh, choices, seed) => play(next, fresh, choices, seed),
+    newGame: (choices, seed) => newGame(choices, seed),
   });
-
-  /**
-   * Your games' Replace on an earlier version: the game as it is now kept as a `replaced` copy first (read back: with
-   * no room for it, nothing's replaced), then its keys written (the open game's page starting again on them).
-   */
-  async function restoreOver(id: string, n: number): Promise<{ ok: boolean; say: string }> {
-    const keys = await saveSafety.backups.read(id, n);
-    if (!keys) return { ok: false, say: "That copy couldn't be read back." };
-    const isOpen = id === slots.openId;
-    if (isOpen && playing && mode === "game") save();
-    const now = await slots.keysOf(id);
-    if (now && !(await saveSafety.backups.take(id, now, "replaced"))) return { ok: false, say: "No room to keep the game as it is now, so nothing was replaced: delete a game first." };
-    if (isOpen) {
-      await flushCloud();
-      switching = true;
-    }
-    const r = await slots.replace(id, keys);
-    if (!r.ok) {
-      switching = false;
-      return { ok: false, say: r.error };
-    }
-    if (!isOpen) return { ok: true, say: "Replaced. What it was is kept as an earlier version." };
-    cloud?.edited("game");
-    playing = false;
-    saving.cancelPending();
-    saveLastMode("game");
-    reloadInto("game");
-    return { ok: true, say: "" };
-  }
-  /** Paused or not when Your games was opened in play (it pauses the game: nothing's drawn behind it). */
-  let gamesPaused = false;
-  function openGames(note?: string): void {
-    if (playing) {
-      gamesPaused = game.paused;
-      game.paused = true;
-    }
-    gamesSheet.open();
-    if (note) gamesSheet.say(note);
-  }
-
-  /** Before another game takes the game's keys: the open one's edits not yet sent go up (a moment's wait at most). */
-  async function flushCloud(): Promise<void> {
-    if (cloud?.code) await Promise.race([cloud.flush().catch(() => {}), sleep(3000)]);
-  }
-
-  /** Game's Continue: the game played last (opened first if it isn't the one in the game's keys). */
-  function continueGame(): void {
-    const last = slots.list()[0];
-    if (!last || last.id === slots.openId) play("game", false);
-    else void openGame(last.id).then((said) => said && openGames(said));
-  }
-
-  /**
-   * Open a game from Your games: the one in play, saved, parked (its picture taken), the other's keys written in, and
-   * the page started again on it, straight into Game mode. A message back: it couldn't (nothing changed).
-   */
-  async function openGame(id: string): Promise<string | void> {
-    const inPlay = playing && mode === "game";
-    if (id === slots.openId) {
-      gamesSheet.close();
-      if (!inPlay) play("game", false);
-      return;
-    }
-    if (inPlay) {
-      save();
-      await saving.takePicture(true);
-      saving.endStretch();
-    }
-    await flushCloud();
-    switching = true;
-    const r = await slots.open(id);
-    if (!r.ok) {
-      switching = false;
-      if (inPlay) saving.stretchFrom = performance.now();
-      return r.error;
-    }
-    // (The game opened goes up to the cloud: it carries the game played last.)
-    cloud?.edited("game");
-    playing = false;
-    saving.cancelPending();
-    saveLastMode("game");
-    reloadInto("game");
-  }
-
-  /**
-   * New game (the title's, ☰'s): a new game beside the others, the one in play kept in Your games (parked, its picture
-   * taken). No room for it: nothing changes, and Your games says so (a game can be deleted there).
-   */
-  async function newGameBeside(c: NewGameChoices, seed: number): Promise<void> {
-    const inPlay = playing && mode === "game";
-    if (inPlay) {
-      save();
-      await saving.takePicture(true);
-    }
-    await flushCloud();
-    switching = true;
-    const r = await slots.beginNew("New game");
-    switching = false;
-    if (!r.ok) {
-      openGames(r.error);
-      return;
-    }
-    saving.namePending = r.value;
-    if (inPlay) {
-      saving.endStretch();
-      saving.stretchFrom = performance.now();
-      newGame(c, seed);
-    } else play("game", true, c, seed);
-  }
+  const openGames = (note?: string) => games.openGames(note);
+  const continueGame = () => games.continueGame();
+  const newGameBeside = (c: NewGameChoices, seed: number) => games.newGameBeside(c, seed);
 
   /** The cloud railways the title offers (cloud-known.ts), from what's remembered: no waiting on the cloud. */
   function showCloudOffers(): void {
