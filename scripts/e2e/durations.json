@@ -3,22 +3,22 @@
  "overhead": 30,
  "suites": {
   "touch": 2400,
-  "click": 2400,
+  "click": 539,
   "draw": 5400,
   "roads": 600,
   "names": 293,
-  "cloud": 1200,
+  "cloud": 965,
   "tutorial": 221,
   "joints": 600,
   "ramps": 700,
   "tray": 268,
   "decks": 242,
   "kits": 222,
-  "kits-game": 399,
+  "kits-game": 178,
   "station-clock": 225,
   "big-stations": 118,
   "landscaping": 86,
-  "station-upgrade": 415,
+  "station-upgrade": 117,
   "station-touches": 222,
   "lift": 212,
   "loop": 284,
@@ -47,7 +47,7 @@
   "learn-more": 106,
   "life": 166,
   "low-bridge": 720,
-  "depot-tracks": 600,
+  "depot-tracks": 265,
   "post": 226,
   "gl-lost": 228,
   "gl-lost-desktop": 70,
@@ -67,13 +67,13 @@
   "rack": 308,
   "metro": 257,
   "feature-tips": 360,
-  "tech-tree-5": 494,
+  "tech-tree-5": 150,
   "places": 510,
   "webkit": 390,
   "new-game": 411,
   "rotate": 246,
   "flip": 480,
-  "tray-shelves": 700,
+  "tray-shelves": 605,
   "yard-machines": 170,
   "halt-names": 405,
   "research-wide": 600,
@@ -215,23 +215,26 @@
    "points": 34
   },
   "cloud": {
-   "sandbox": 545,
-   "game-sync": 759,
-   "game-rewards": 489
+   "sandbox": 254,
+   "game-sync": 292,
+   "game-rewards": 218,
+   "auto": 148,
+   "itch": 53
   },
   "roads": {
    "sandbox": 442,
    "game": 429
   },
   "click": {
-   "desktop": 367,
-   "routes": 164,
-   "feedback": 131,
-   "fullscreen": 79,
-   "touch-tray": 49,
-   "game-engine": 45,
-   "model-train": 266,
-   "tight-curves": 292
+   "desktop": 88,
+   "model-train": 98,
+   "tight-curves": 85,
+   "feedback": 38,
+   "fullscreen": 32,
+   "game-engine": 27,
+   "touch-tray": 41,
+   "routes": 65,
+   "plan-keys": 66
   },
   "new-game": {
    "hill-steps": 114,
@@ -278,26 +281,26 @@
    "all": 224
   },
   "depot-tracks": {
-   "mill-tracks": 600
+   "mill-tracks": 265
   },
   "kits-game": {
-   "kits": 219,
-   "dairy": 120,
-   "next-nodes": 160
+   "kits": 74,
+   "dairy": 100,
+   "next-nodes": 144
   },
   "station-upgrade": {
-   "upgrade": 270,
-   "moves-houses": 228
+   "upgrade": 63,
+   "moves-houses": 134
   },
   "tech-tree-5": {
-   "hilltop": 296,
-   "river": 346
+   "hilltop": 115,
+   "river": 155
   },
   "tray-shelves": {
-   "phone": 245,
-   "phone-fit": 280,
-   "phone-360": 140,
-   "desktop": 140
+   "phone": 193,
+   "phone-fit": 159,
+   "phone-360": 141,
+   "desktop": 112
   }
  }
 }
