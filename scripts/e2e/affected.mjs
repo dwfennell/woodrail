@@ -273,6 +273,9 @@ export const RULES = [
   // on, the places they want, lookouts, metro stops and airports' and masts' lounges (the suites economy.ts's rules for
   // riders name).
   ["src/economy/riders.ts", ["rack", "metro", "tech-tree-5", "airship", "destinations", "airport"]],
+  // Production split out of economy.ts (src/economy/** above covers it too): the recipes, piles' caps, industries'
+  // cycles, the towns' mail and the sorting vans (the suites that watch goods made, mail posted and power burnt).
+  ["src/economy/production.ts", ["post", "leftovers", "life", "hopper-load", "power", "seaport"]],
   ["src/props/**", [...TOWNS, "click:model-train"]],
   ["src/persist/**", ["cloud", "copy-map", "joints", "engine-names", "touch:defaults"]],
   ["src/persist/bug-map.ts", ["copy-map", "touch:feedback", "click:feedback"]],
