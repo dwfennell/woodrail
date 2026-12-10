@@ -328,6 +328,10 @@ export const RULES = [
   // The land around (plots for sale drawn as they'd be): made and drawn a plot at a time, kept for the same map set
   // again; its felt (rivers, sand, the sea) by tile.
   [["src/render/landscape-view.ts", "src/render/dressing/felt.ts", "src/game/world.ts", "src/game/game.ts", "tools/e2e/plots-ready.mjs"], ["plots-ready", "landscaping", "sites"]],
+  // The land around made a slice a frame (split from game.ts), and the view moved by keys (desktop; R / F give way to
+  // a selected piece's rotate and flip).
+  ["src/game/land-around.ts", [...SMOKE, "plots-ready", "landscaping", "sites"]],
+  ["src/game/key-camera.ts", [...SMOKE, "rotate", "flip", "focus-ring"]],
 
   // UI.
   ["src/ui/**", [...SMOKE, TOUCH_UI, "click:touch-tray"]],
