@@ -344,11 +344,17 @@ const startOnCard = async (id) => {
  * topped up to `coins` first (setup); returns the coins Build here took.
  */
 const buildByTrain = async (t, id, label, coins = 1500) => {
-  const coins0 = await p.evaluate((coins) => {
+  await p.evaluate((coins) => {
     const w = window.woodrail;
     w.progress().coins = Math.max(w.progress().coins, coins);
     w.hud.setCoins(w.progress().coins);
-    return w.progress().coins;
+    // (What's spent, counted as it goes: trains still earn while the site's found, and a fare then made the coins' drop
+    // less than the price (routing step 7's CI run: 3 940 for 4 000).)
+    const pr = w.progress();
+    let v = pr.coins;
+    window.__spent = 0;
+    Object.defineProperty(pr, "coins", { configurable: true, enumerable: true, get: () => v, set: (x) => { if (x < v) window.__spent += v - x; v = x; } });
+    return pr.coins;
   }, coins);
   // (This city's plan of it: each City ★ builds each project once.)
   const mine = (id, townId) => [...window.woodrail.world.economy.grandPlans.values()].find((g) => g.id === id && g.townId === townId);
@@ -375,7 +381,13 @@ const buildByTrain = async (t, id, label, coins = 1500) => {
     const w = window.woodrail;
     const plan = window.__mine(id, townId);
     const prop = plan && w.world.props.get(plan.prop);
-    return plan ? { town: plan.townId, asset: prop?.asset, x: prop?.x, z: prop?.z, coins: w.progress().coins } : null;
+    const spent = window.__spent;
+    // (The coins a plain field again.)
+    const pr = w.progress();
+    const v = pr.coins;
+    delete pr.coins;
+    pr.coins = v;
+    return plan ? { town: plan.townId, asset: prop?.asset, x: prop?.x, z: prop?.z, coins: w.progress().coins, spent } : null;
   }, [id, t.id]);
   if (!plan0) await shot(`${id}-not-built`);
   const said = await p.evaluate(() => [...document.querySelectorAll(".toast")].map((x) => x.textContent).join(" | "));
@@ -403,7 +415,7 @@ const buildByTrain = async (t, id, label, coins = 1500) => {
   }
   await e2e.frames(p);
   await closeSheets();
-  return { paid: coins0 - plan0.coins, stages: stagesOf };
+  return { paid: plan0.spent, stages: stagesOf };
 };
 
 suite.add("exhibition", async () => {
