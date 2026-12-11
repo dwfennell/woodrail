@@ -16,6 +16,7 @@
 import { connectorRef, getPieceDef, junction, leverPoints, masksFoul, overlaps, pairLeverState, pathLength, pointsStateFor, pointsWayFrom, type Layout } from "../track";
 import { ACCELERATION, CAR_SPECS, CoverIndex, engineOf, flipCursor, stopDistance, trainKey, trainOn, UnderCache, type Cursor, type Sim, type Train } from "../sim";
 import { bookingsOf, type BookingTable, type TrackBookings } from "./bookings";
+import { holdsOf, type PointsHold } from "./holds";
 import { STAND_SHORT } from "../economy/sections";
 import { next, walkOn, waysFrom, type PinnedTest } from "./graph";
 import { planWay, WayMemory, type Lap } from "./plan";
@@ -61,16 +62,7 @@ export const THROWN_AGAIN_TICKS = 600;
 export type RouteWait = { kind: "points"; pieceId: number; by: number } | { kind: "pinned"; pieceId: number };
 
 /** A train's wait (see `RouteWait`), and where it stands for it. */
-interface Waiting {
-  wait: RouteWait;
-  /** The train (its key, `trainKey`: it lasts through a turn, a couple or a split) and which way it was driven. */
-  key: number;
-  sign: number;
-  /** Since when (sim tick of the look that refused it). */
-  since: number;
-  /** For each piece on its way up to the points: how far (mm) from that piece's far end to the points. */
-  rem: Map<number, number>;
-}
+type Waiting = PointsHold;
 
 /** Pieces and paths a train has been given (sections' granted way: `follow`). */
 export type AvoidTest = (pieceId: number, pathIndex: number) => boolean;
@@ -228,8 +220,8 @@ export class Router {
   private adopt = false;
   /** Points tapped while locked (§16 Q1): the lock they were tapped under (more taps on it go on round). */
   private readonly deferred = new Map<number, Lock>();
-  /** Trains waiting short of points (§3.3), by engine. */
-  private readonly waits = new Map<number, Waiting>();
+  /** Trains waiting short of points (§3.3), by engine: the hold table's row (routing/holds.ts). */
+  private readonly waits: Map<number, Waiting>;
   /** The pieces along a train's way as its last walk followed them, and how far (mm) from its front each one's far end is. */
   private readonly alongIds: number[] = [];
   /** Per piece, the train over it, worked out once a tick (`otherUnder`). */
@@ -254,6 +246,8 @@ export class Router {
 
   constructor(private readonly host: RouterHost) {
     this.bookings = bookingsOf(host.layout, host.sim);
+    this.waits = holdsOf(host.sim).points;
+    this.waits.clear();
     // (Points thrown for a train that then turns round weren't taken: they go back, as when a turn gave a new id.)
     host.sim.onTurnedRound?.((id) => {
       for (const t of this.thrownAt.values()) if (t.train === id) t.train = -1;

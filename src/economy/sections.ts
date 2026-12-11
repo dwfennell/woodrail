@@ -7,6 +7,7 @@ import type { AvoidTest } from "../routing/router";
 import { deadEndsOf, mouthWay } from "../routing/dead-ends";
 import { engineOf, trainLength } from "../sim/train-cars";
 import { bookingsOf, type Booked, type TrackBookings } from "../routing/bookings";
+import { holdsOf, type HoldTable } from "../routing/holds";
 import { elemsByLength, type OracleSearch } from "../routing/oracle";
 import { planOf, runFromAt, stateOf, swapSearch, type PlannedMove, type PlanTrain, type SwapPlan } from "../routing/swap-planner";
 
@@ -833,6 +834,8 @@ export class Sections {
 
   /** The booking table shared with the router (routing redesign step 5): a granted move is booked in it. */
   private readonly books: TrackBookings;
+  /** The hold table (routing redesign step 7): its trains' waits (`TrainState.wait`) are its `block` row. */
+  private readonly holds: HoldTable;
 
   constructor(
     private readonly layout: Layout,
@@ -840,6 +843,7 @@ export class Sections {
     private readonly host: SectionsHost,
   ) {
     this.books = bookingsOf(layout, sim);
+    this.holds = holdsOf(sim);
     // (A turn round ends a train's stand here: looked at afresh, its clear-ahead hold gone, as with a new id. What it
     // had booked ahead the way it faced goes back: it asks afresh the other way.)
     sim.onTurnedRound?.((id) => {
@@ -996,7 +1000,7 @@ export class Sections {
     this.sweepBooked();
     let st = this.states.get(engine);
     if (!st) {
-      st = { engine, trainId: train.id, frontKey: -1, tailPiece: -1, slot: -1, beyond: Infinity, exitPiece: -1, exitEntry: -1, move: null, wait: null, askedAt: -Infinity, waitSince: -1, outBy: -1, topo: info.topo, ahead: new Set(), facedAt: -Infinity, faceHold: false, faceShort: false, lastDead: null, edge: Infinity, nearAsked: -1, claim: -1, claimAt: -Infinity, aside: null, lettingBy: -1, lettingSlot: -1 };
+      st = this.stateFor({ engine, trainId: train.id, frontKey: -1, tailPiece: -1, slot: -1, beyond: Infinity, exitPiece: -1, exitEntry: -1, move: null, askedAt: -Infinity, waitSince: -1, outBy: -1, topo: info.topo, ahead: new Set(), facedAt: -Infinity, faceHold: false, faceShort: false, lastDead: null, edge: Infinity, nearAsked: -1, claim: -1, claimAt: -Infinity, aside: null, lettingBy: -1, lettingSlot: -1 } as Omit<TrainState, "wait">);
       this.states.set(engine, st);
     }
     st.capAt = this.sim.ticks;
@@ -4240,6 +4244,25 @@ export class Sections {
     if (!st) return;
     if (st.trainId >= 0) this.books.unbook(st.trainId);
     this.states.delete(engine);
+    this.holds.block.delete(engine);
+  }
+
+  /**
+   * A train's state, its `wait` the hold table's row (routing/holds.ts, routing redesign step 7): sections keep no wait
+   * of their own; the cards and stalls read it there.
+   */
+  private stateFor(st: Omit<TrainState, "wait">): TrainState {
+    const block = this.holds.block;
+    const e = st.engine;
+    block.delete(e);
+    return Object.defineProperty(st, "wait", {
+      get: () => block.get(e) ?? null,
+      set: (w: BlockWait | null) => {
+        if (w) block.set(e, w);
+        else block.delete(e);
+      },
+      enumerable: true,
+    }) as TrainState;
   }
 
   /** The engine sections know a train by: its line's engine, else its first engine. */
@@ -4654,12 +4677,15 @@ export class Sections {
     if (!this.enabled) return null;
     const w = this.states.get(engine)?.wait ?? null;
     // (Let in since it was held: no longer held for room, though it hasn't asked again yet.)
-    if (w?.kind === "room") {
-      const lineId = this.host.lineOf(engine);
-      if (lineId >= 0 && this.line(lineId).admitted.has(engine)) return null;
-    }
-    return w;
+    return w?.kind === "room" && this.admittedNow(engine) ? null : w;
   }
+
+  /** Has its line room for it now (let in since it was held for room)? */
+  admittedNow(engine: number): boolean {
+    const lineId = this.host.lineOf(engine);
+    return lineId >= 0 && this.line(lineId).admitted.has(engine);
+  }
+
 
   /**
    * How many other trains have held this one in its present wait and gone on since (the card: "Waiting for the line to

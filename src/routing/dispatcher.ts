@@ -25,6 +25,7 @@ import { ACCELERATION } from "../sim/brakes";
 import { connectorRef, getPieceDef, pathExitConnector, pathLength, pieceOfRef, indexOfRef, pointsWayFrom, type Layout } from "../track";
 import { next, waysFrom } from "./graph";
 import { isPoints } from "./router";
+import { holdsOf } from "./holds";
 import { passingOf } from "./blocks";
 import { STAND_SHORT } from "../economy/sections";
 import { q9Mirror, blockerOf, bodyOf, branchesOf, buildTrain, PLAN_FROM_ROAD, DISPATCH_STATES, FAIR_TURNS, relocate, REROUTE_AFTER_S, search, snapsOf, stretchOf, withDetours, type DTrain, type RouteView, type Snap } from "./stretch";
@@ -327,7 +328,7 @@ export interface DispatcherHost {
   swapFailed?(engine: number): boolean;
 }
 
-interface Hold {
+export interface Hold {
   /** Its booked way, as last built (or moved along). */
   t: DTrain;
   sig: string;
@@ -437,7 +438,8 @@ export class Dispatcher {
   /** Per train: grants, holds. */
   readonly perTrain = new Map<number, [number, number]>();
   readonly decisionMs: number[] = [];
-  private readonly holdsBy = new Map<number, Hold>();
+  /** Its holds, by engine: the hold table's row (routing/holds.ts), where the cards and stalls read why it holds a train. */
+  private readonly holdsBy: Map<number, Hold>;
   /** Trains handed to sections (`HANDOFF`): engine → when (tick). */
   /** `ASIDE`: groups (their engines, sorted) handed back with none got on, and the layout's revision then. */
   private readonly asideFailed = new Map<string, number>();
@@ -485,6 +487,9 @@ export class Dispatcher {
   }
 
   constructor(private readonly host: DispatcherHost) {
+    this.holdsBy = holdsOf<Hold>(host.sim).dispatched;
+    // (A table another dispatcher on this sim left: not its holds.)
+    this.holdsBy.clear();
     if (TURN_ASK.on && typeof host.sim.onTurnedRound === "function") this.unhookTurned = host.sim.onTurnedRound((id) => this.turnedIds.add(id));
   }
 
@@ -497,6 +502,8 @@ export class Dispatcher {
   dispose(): void {
     this.unhookTurned?.();
     this.unhookTurned = null;
+    // (Off: it holds nothing.)
+    this.holdsBy.clear();
   }
 
   /** Call after each sim tick. */
@@ -2606,7 +2613,7 @@ export class Dispatcher {
 
   singleLineWait(engine: number): number {
     const h = this.holdsBy.get(engine);
-    return h && h.end === h.t.at ? (h.singleWait ?? -1) : -1;
+    return h ? singleWaitOf(h) : -1;
   }
 
   /** The piece of the stop a routed train heads for (the one after, while it's at one), else `fallback`. */
@@ -2633,13 +2640,14 @@ export class Dispatcher {
    */
   noWayOn(engine: number): boolean {
     const h = this.holdsBy.get(engine);
-    return !!h && h.waitsOn < 0 && h.end === h.t.at && (h.t.succ[h.t.at]?.length ?? 0) === 0;
+    return !!h && noWayOf(h);
   }
 
   /** The train (its engine) a held train waits for, its move's way taken by it (stall detection's wait graph). */
   waitingOn(engine: number): { engine: number } | null {
     const h = this.holdsBy.get(engine);
-    return h && h.waitsOn >= 0 && h.stood >= 0 ? { engine: h.waitsOn } : null;
+    const by = h ? waitsOnOf(h) : -1;
+    return by >= 0 ? { engine: by } : null;
   }
 
   /**
@@ -2816,4 +2824,19 @@ function oneWayOf(ts: readonly DTrain[]): Uint8Array {
   const out = new Uint8Array(max + 1);
   for (let p = 0; p <= max; p++) out[p] = seen[p] !== -1 && !two[p] ? 1 : 0;
   return out;
+}
+
+/** The train (its engine) a held train waits for, standing, its move's way taken by it; −1: none (`waitingOn`). */
+export function waitsOnOf(h: Hold): number {
+  return h.waitsOn >= 0 && h.stood >= 0 ? h.waitsOn : -1;
+}
+
+/** Held where it stands for a train to clear the single line ahead (dispatcher spec §2.2a): that train; −1: not so. */
+export function singleWaitOf(h: Hold): number {
+  return h.end === h.t.at ? (h.singleWait ?? -1) : -1;
+}
+
+/** Held where it stands with no move on round its line at all (`noWayOn`). */
+export function noWayOf(h: Hold): boolean {
+  return h.waitsOn < 0 && h.end === h.t.at && (h.t.succ[h.t.at]?.length ?? 0) === 0;
 }

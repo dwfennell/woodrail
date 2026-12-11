@@ -4,7 +4,8 @@ import { Sections, type SectionsHost } from "../economy/sections";
 import { Stalls, type Stuck } from "../economy/stalls";
 import type { BlockWait } from "../economy/sections";
 import { Router, type RouterHost } from "./router";
-import { Dispatcher, OWNER, type DispatcherHost } from "./dispatcher";
+import { Dispatcher, noWayOf, OWNER, singleWaitOf, waitsOnOf, type DispatcherHost, type Hold } from "./dispatcher";
+import { holdsOf, type HoldTable } from "./holds";
 import type { RouteView } from "./stretch";
 import type { TrainIntent } from "./intent";
 import type { RouteWait } from "./router";
@@ -56,12 +57,15 @@ export class Traffic {
   readonly stalls: Stalls;
   /** The dispatcher (routing/dispatcher.ts), behind a setting, off by default: `useDispatcher`. */
   dispatcher: Dispatcher | null = null;
+  /** Every hold on a train, and why (routing redesign step 7, routing/holds.ts): sections', the router's and the dispatcher's rows. */
+  readonly holds: HoldTable<Hold>;
   /** Time the router's tick (`routerMs`), for the harness's report. */
   timeRouter = false;
   routerMs = 0;
 
   constructor(private readonly host: TrafficHost) {
     const { layout, sim } = host;
+    this.holds = holdsOf<Hold>(sim);
     sim.speedCap = (train) => this.cap(train);
     // (A train the router holds short of points claims nothing there: routing spec §13 step 7.)
     sim.waitsAt = (train) => this.router.waitsAt(train);
@@ -224,22 +228,26 @@ class Intent implements TrainIntent {
     return this.traffic.stalls.stuckOf(this.engine);
   }
 
+  // (The waits, from the hold table (routing/holds.ts): the dispatcher's, the router's and sections' rows.)
   get held(): { by: number; single: boolean } | null {
-    const d = this.traffic.dispatcher;
-    const w = d ? d.waitingOn(this.engine) : null;
-    return w ? { by: w.engine, single: d!.singleLineWait(this.engine) === w.engine } : null;
+    const h = this.traffic.dispatcher ? this.traffic.holds.dispatched.get(this.engine) : undefined;
+    const by = h ? waitsOnOf(h) : -1;
+    return by >= 0 ? { by, single: singleWaitOf(h!) === by } : null;
   }
 
   get noWay(): boolean {
-    return !!this.traffic.dispatcher?.noWayOn(this.engine);
+    const h = this.traffic.dispatcher ? this.traffic.holds.dispatched.get(this.engine) : undefined;
+    return !!h && noWayOf(h);
   }
 
   get points(): RouteWait | null {
-    return this.traffic.router.waitOf(this.engine);
+    return this.traffic.holds.points.get(this.engine)?.wait ?? null;
   }
 
   get block(): BlockWait | null {
-    return this.traffic.sections.waitOf(this.engine);
+    const w = this.traffic.sections.enabled ? (this.traffic.holds.block.get(this.engine) ?? null) : null;
+    // (Let in since it was held: no longer held for room, though it hasn't asked again yet.)
+    return w?.kind === "room" && this.traffic.sections.admittedNow(this.engine) ? null : w;
   }
 
   get aside(): number {
