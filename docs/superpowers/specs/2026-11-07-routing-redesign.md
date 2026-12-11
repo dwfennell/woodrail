@@ -40,6 +40,13 @@ are rows of one table that `TrainIntent` reads. `CLAIM_TICKS` and `capWith` are 
 with the dispatcher off +2 stops, +2 jams, on identical. Rule 3's following, retried, still loses (−107 stops) and stays
 off. Numbers in `docs/agents/reports/2026-12-11-routing-step-7.md`.
 
+**Built (2026-12-11, step 8, branch `claude/routing-step-8`):** one answer to who a train waits on (§4.8). The hold
+table gives it (`HoldTable.waitOn`, `TrainIntent.waitsOn`), and stall detection follows it. The four-source merge is
+gone, and sections' clear-ahead wait is a row of the table. No train runs differently. The give-way, `thrownTaken` and
+`boxed.ts` stay: each is needed until trains on no line book their own way (§3.10), which moves to step 9 with
+`foreign`, `zoneOf` and `clearReach`. F10's choice penalty needs its own A/B. Numbers in
+`docs/agents/reports/2026-12-11-routing-step-8.md`.
+
 **Sources.** OpenTTD's source on GitHub (master, read 2026-11-07 through raw.githubusercontent.com): `src/pbs.cpp`,
 `src/pbs.h`, `src/signal.cpp`, `src/train_cmd.cpp`, `src/pathfinder/yapf/yapf_rail.cpp`,
 `src/pathfinder/yapf/yapf_costrail.hpp`, `src/pathfinder/follow_track.hpp`, and
@@ -991,6 +998,45 @@ of a line; never planned against a one-way signal when there's another way.
 - **`crossCap` for holders keeps two limits,** each found by a test: facing points another train has just left still
   hold a holder (`oneOwner` on `route-stuck.txt` otherwise), and a train the dispatcher holds keeps `crossCap` whole
   (it books nothing in the table: fuzz seed 17, dispatcher on).
+
+### 4.8 Step 8: one answer to who a train waits on (2026-12-11)
+
+Written with the code (main `9b611f9`: step 7). Firm rules kept: no turn but at the end of a line; never planned against
+a one-way signal when there's another way.
+
+**What it builds:**
+1. **One answer (§3.11's detection).** Who a train waits on comes from the hold table (`HoldTable.waitOn`,
+   `routing/holds.ts`), served as `TrainIntent.waitsOn`. Stall detection follows its chains of that and nothing else.
+   For each of its engines it reads, in order:
+   - sections' wait naming a train (not for a train the dispatcher holds);
+   - then the dispatcher's hold or, with none, the router's wait short of points;
+   - else the sim's net (`heldBy`), or, for a train on no line, the line's train it stands short of.
+
+   The four-source merge (`waitedOn` in `intent.ts`, step 7's stand-in) is gone, and so are `StallsHost.behind` and
+   `Sections.clearWait`. What `clearWait` read, sections' own `clearBy`, is the table's `clear` row now. The order is the
+   one stall detection always took, so no train runs differently and no stall is said differently.
+2. **The cards keep their own order of the fields** (`held`, `points`, `block`). They say what kind of wait it is, not
+   only who: the dispatcher's hold first, then the points, then sections'. Where those disagree with `waitsOn`, a stuck
+   card still names the stall's `by`, which is `waitsOn`'s.
+
+**As built** (numbers in `docs/agents/reports/2026-12-11-routing-step-8.md`):
+- **Not deleted: the give-way (`Stalls.giveWay`, `Router.giveWayRoad`), `thrownTaken`, `boxed.ts`.** Each is needed
+  until trains on no line book their own way (§3.10):
+  - With giving way and the out-of-dead-end throws off, 17 tests fail. Among them are the user's 2026-11-05 sawmill
+    map (Willow and Clover jam on the points), `boxedOnLoopLine`, `boxedPastLoop`, the town-ring's all-hand-run seeds
+    6 and 12 and its seed 11 with a loop, and three dispatcher-on routing cases (`line1 3×mix opposed` and two like
+    it). The 24 reference maps don't notice (dispatcher off, 3 seeds: 7836.7 stops, 369.0 jams either way): the
+    give-way is for hand-run trains, which they barely have.
+  - `thrownTaken` also puts back the points `outOfDeadEnd` throws.
+  - Without `boxedConvoy`'s excuse, fuzz seeds 74 and 79 (1800 s) fail "a route never makes it worse": the user's
+    decision (4) still makes those stalls.
+- **Not built: §3.10, and with it deleting `foreign`, `zoneOf` and `clearReach`.** That's the same work the give-way
+  waits for, and the biggest behaviour change in the plan, so it goes to step 9 with them. One fact for it:
+  `clearReach`'s row never named a train in 300 s on any harness scenario or any of the 24 reference maps.
+- **Not built: F10's choice penalty (§6.3).** `planWay` is cached per layout and is the one choice for sections, the
+  router and the drawn line. A penalty for booked and occupied track makes it live (per tick, uncached: §3.13's CPU
+  budget) and changes every plan, so it needs its own A/B, as rule 3 had. Town-ring `AGAINST` (seed 9, with a loop)
+  stays on `KNOWN_LOOP` till then.
 
 ## 5. Summary for a non-programmer
 
