@@ -27,7 +27,7 @@ export interface LiftHost {
   readonly ticks: number;
   readonly events: SimEvent[];
   holdBy(train: Train, by: Train, how: HeldHow): void;
-  signalCap(train: Train): number;
+  signalReach(train: Train): number;
   pieceOccupied(pieceId: number): boolean;
 }
 
@@ -220,7 +220,7 @@ export class Lifts {
       const net = driveOf(t);
       if (t.speed === 0 && net === 0) continue;
       // Standing, held at a lift's end (waiting behind the train it's carrying) or at a red signal: it isn't coming.
-      if (t.speed === 0 && (this.cap(t, false) === 0 || this.sim.signalCap(t) === 0 || this.bridges.cap(t) === 0)) continue;
+      if (t.speed === 0 && (this.cap(t, false) === 0 || this.sim.signalReach(t) === 0 || this.bridges.cap(t) === 0)) continue;
       // Standing, about to set off backwards: its back leads.
       const back = t.speed === 0 && net < 0;
       const c: Cursor = { ...(back ? t.bogies[t.bogies.length - 1] : t.bogies[0]) };

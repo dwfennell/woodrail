@@ -1,5 +1,5 @@
 import { connectorRef, getPieceDef, indexOfRef, offersChoice, pathLength, pathLengthOf, pieceOfRef, pointsWayFrom, type Layout } from "../track";
-import { ACCELERATION, ADV_OK, advanceCursor, CAR_SPECS, COUPLER_GAP, createAdvance, flipCursor, SIM_HZ, stopDistance, trainOn, type Cursor, type Sim, type Train } from "../sim";
+import { ADV_OK, advanceCursor, CAR_SPECS, COUPLER_GAP, createAdvance, flipCursor, SIM_HZ, stopDistance, trainOn, type Cursor, type Sim, type Train } from "../sim";
 import { againstOneWay, next, SEARCH, walkOn, waysFrom } from "../routing/graph";
 import { plan, planWay, type KeepTest, type Lap } from "../routing/plan";
 import { stubRule, type StubRule } from "../routing/stubs";
@@ -64,8 +64,6 @@ interface RegionWay {
   against: boolean;
 }
 
-/** A dead end a train's way was found to go into, free, stays its claim this long (ticks) unless it asks again. */
-const CLAIM_TICKS = 3 * 12;
 /** How far ahead (mm) a train in a section looks for points to stand short of (`edgeAhead`). */
 const EDGE_LOOK = 600;
 /** A waiting train stands this far (mm) short of the end of its slot. */
@@ -237,15 +235,15 @@ const FEASIBLE_ON = 4;
 const FEASIBLE_STATES = 500;
 /** Answers `feasible` keeps for a track, at most (then begun again). */
 const FEASIBLE_KEEP = 512;
-/** How long (ticks) all a line's trains stand held for one another before the swap planner looks (`swapCap`). */
+/** How long (ticks) all a line's trains stand held for one another before the swap planner looks (`swapReach`). */
 const SWAP_AFTER = 3 * SIM_HZ;
 /** After a search that found no plan, how long (ticks) before the next (the track unchanged). */
 /** How long past `SWAP_AFTER` (ticks) Stalls hold off for a line the planner could take but hasn't started on (`swapHolds`). */
 const SWAP_GRACE = SIM_HZ;
 const SWAP_RETRY = 30 * SIM_HZ;
-/** How long (ticks) a plan may hold a line with none of its trains coming to a stop before it's given up (`swapCap`). */
+/** How long (ticks) a plan may hold a line with none of its trains coming to a stop before it's given up (`swapReach`). */
 const SWAP_STUCK = 180 * SIM_HZ;
-/** States the swap planner's search expands a tick (`swapCap`): under 2.5 ms here at worst, about 0.7 on average. */
+/** States the swap planner's search expands a tick (`swapReach`): under 2.5 ms here at worst, about 0.7 on average. */
 const SWAP_SLICE = 20;
 /** How often (ticks) a planned line looks for its next moves. */
 const SWAP_LOOK = SIM_HZ / 4;
@@ -258,7 +256,7 @@ interface SwapWay {
 }
 /** `began`: the tick the move was given (a turn is done once the train has turned since). */
 type SwapMove = PlannedMove & { engine: number; way: SwapWay | null; began: number; touches: Set<number> };
-/** A line the swap planner has (`swapCap`). */
+/** A line the swap planner has (`swapReach`). */
 interface SwapState {
   plan: SwapPlan;
   engines: number[];
@@ -398,7 +396,7 @@ interface TrainState {
   stretch?: ReadonlyMap<number, number>;
   /** Held by a rule of sections' own, not for want of track (`hold`): which (null: its way is taken). */
   policy?: string | null;
-  /** The tick sections last limited it (`capOf`): a train they've stopped limiting gives back its booking (`sweepBooked`). */
+  /** The tick sections last limited it (`reachOf`): a train they've stopped limiting gives back its booking (`sweepBooked`). */
   capAt?: number;
 }
 
@@ -816,18 +814,18 @@ export class Sections {
    * went with the turn-backs (routing §16 Q3); such a wait is a stall (stalls.ts). Kept at 0 for reports' columns.
    */
   readonly released = 0;
-  /** Trains on no line standing short of a train ahead (see `clearCap`): since when (tick). */
+  /** Trains on no line standing short of a train ahead (see `clearReach`): since when (tick). */
   private readonly clearHeld = new Map<number, number>();
   /** The train each of those stands short of (its id), and the tick it last did. */
   private readonly clearBy = new Map<number, { by: number; tick: number }>();
-  /** The last tick a line was managed (see `clearCap`). */
+  /** The last tick a line was managed (see `clearReach`). */
   private managedTick = -Infinity;
   /** Moves given up for a train come to stand on their way (see `cutMoves`). */
   cut = 0;
   /** Moves granted, and asks refused (counters for tests and the play-through). */
   granted = 0;
   refused = 0;
-  /** Time spent in `cap` (ms) and calls, when `timing` is on. */
+  /** Time spent in `reach` (ms) and calls, when `timing` is on. */
   timing = false;
   capMs = 0;
   capCalls = 0;
@@ -878,44 +876,25 @@ export class Sections {
   }
   private readonly stands = new Map<number, number>();
 
-  cap(train: Train): number {
+  /**
+   * How far (mm) ahead of its nose what sections hold for a powered train ends (Infinity: no end in sight): its part
+   * of the one cap (`Sim.reach`, routing redesign §3.5). The end of its booking on a move it's granted; else short of
+   * its slot's end, or the points or crossing it waits short of in a section; nearer for a hold of sections' own
+   * (facing, the convoy's mark, a swap, aside).
+   */
+  reach(train: Train): number {
     if (!this.enabled) return Infinity;
-    if (!this.timing) return this.capWith(train);
+    if (!this.timing) return this.reachIn(train);
     const t0 = performance.now();
     try {
-      return this.capWith(train);
+      return this.reachIn(train);
     } finally {
       this.capMs += performance.now() - t0;
       this.capCalls++;
     }
   }
 
-  /**
-   * `capIn`, and for a train of a managed line with trains not on it about: short of any of those ahead of it too. A
-   * train on no line goes where it likes, into a loop road the line's train is in: the line's slots don't keep them
-   * apart there, and they met head on (QA's N2).
-   */
-  private capWith(train: Train): number {
-    const c = this.capIn(train);
-    if (c === 0) return 0;
-    const lineId = this.lineIdOfTrain(train);
-    if (lineId < 0) return c;
-    const info = this.lineInfo.get(lineId);
-    if (!info?.managed || info.foreign.length === 0) return c;
-    return Math.min(c, this.clearCap(train, info.foreign, false));
-  }
-
-  /** The line of a train's first engine on one (−1: none). */
-  private lineIdOfTrain(train: Train): number {
-    for (const car of train.cars) {
-      if (car.kind !== "engine") continue;
-      const l = this.host.lineOf(car.id);
-      if (l >= 0) return l;
-    }
-    return -1;
-  }
-
-  private capIn(train: Train): number {
+  private reachIn(train: Train): number {
     let engine = -1;
     let lineId = -1;
     for (const car of train.cars) {
@@ -934,18 +913,18 @@ export class Sections {
       if (!working) {
         // (Taken off its line: what it held, and why it waited, are forgotten.)
         for (const car of train.cars) if (car.kind === "engine") this.forget(car.id);
-        return this.sim.ticks - this.managedTick <= 1 ? this.clearCap(train) : Infinity;
+        return this.sim.ticks - this.managedTick <= 1 ? this.clearReach(train) : Infinity;
       }
-      const c = this.clearCap(train);
+      const c = this.clearReach(train);
       if (c === 0) return 0;
-      return Math.min(c, this.capOf(train, working.engine, working.info));
+      return Math.min(c, this.reachOf(train, working.engine, working.info));
     }
     const info = this.line(lineId);
     if (!info.managed) {
       this.forget(engine);
       return Infinity;
     }
-    return this.capOf(train, engine, info);
+    return this.reachOf(train, engine, info);
   }
 
   /**
@@ -984,7 +963,7 @@ export class Sections {
   private linesNow: readonly number[] = [];
 
   /** Sections' limit for a train working a managed line's single track (its own, a line's sharing it, or on no line). */
-  private capOf(train: Train, engine: number, info: LineInfo): number {
+  private reachOf(train: Train, engine: number, info: LineInfo): number {
     this.stands.delete(train.id);
     const net = this.host.drive(train);
     // (Turning back: the sim counts it down standing; a limit of 0 then would read as a crane holding it.)
@@ -1030,23 +1009,23 @@ export class Sections {
       this.look(st, topo, front);
     }
     const now = this.sim.ticks;
-    // (Its line stalled and handed to the swap planner: its move, or standing still for another's: `swapCap`.)
-    const planned = this.swapCap(st, info, train, front);
+    // (Its line stalled and handed to the swap planner: its move, or standing still for another's: `swapReach`.)
+    const planned = this.swapReach(st, info, train, front);
     if (planned !== null) return planned;
     // In a section.
     if (st.slot === -1) {
-      if (st.move) return Infinity;
+      if (st.move) return this.bookedReach(st, train, front, net);
       // (Points or a crossing ahead: asked again as it comes up to them, and held, it stands short of them, never on
       // them (routing spec §5 rule 9: a train held on points is in the way of every train that goes over them).)
       const lead = net < 0 ? train.cars[train.cars.length - 1] : train.cars[0];
       const room = st.edge === Infinity ? Infinity : lengthOfPath(this.layout, front.pieceId, front.pathIndex) - front.s + st.edge - CAR_SPECS[lead.kind].bogieInset - STAND_SHORT;
-      const short = (r: number) => (r === Infinity ? 0 : r > 0 ? Math.sqrt(2 * ACCELERATION * r) : 0);
+      const short = (r: number) => (r === Infinity ? 0 : r > 0 ? r + STAND_SHORT : 0);
       const near = room <= stopDistance(train.speed) + ASK_LOOK;
       // (Held with points behind under it, and no points ahead to stand short of: it steps on just clear of them, over
       // free track nobody's booked, so they're free for everyone else (§6 F5, routing redesign §4.6).)
       const held = () => {
         if (room === Infinity && CLEAR_POINTS) {
-          const c = this.clearPointsCap(train, net, front);
+          const c = this.clearPointsReach(train, net, front);
           if (c > 0) return c;
         }
         return short(room);
@@ -1061,7 +1040,7 @@ export class Sections {
         st.wait = null;
         st.waitSince = -1;
       }
-      return Infinity;
+      return st.move ? this.bookedReach(st, train, front, net) : Infinity;
     }
     const lead = net < 0 ? train.cars[train.cars.length - 1] : train.cars[0];
     // In a slot, with a train of its line put down facing it on the way to the slot's end: one gives way. (With one
@@ -1069,10 +1048,10 @@ export class Sections {
     if (this.facing(st, info, train)) {
       if (!st.faceShort || st.beyond === Infinity) return 0;
       const r = lengthOfPath(this.layout, front.pieceId, front.pathIndex) - front.s + st.beyond - CAR_SPECS[lead.kind].bogieInset - OVERHANG_ROOM;
-      return r > 0 ? Math.sqrt(2 * ACCELERATION * r) : 0;
+      return r > 0 ? r + STAND_SHORT : 0;
     }
-    // In a slot, with its move on from it granted.
-    if (this.ownsAhead(st)) return Infinity;
+    // In a slot, with its move on from it granted: to its booking's end.
+    if (this.ownsAhead(st)) return this.bookedReach(st, train, front, net);
     // (Stepped aside and turned at the refuge's buffer: it stands there till the train it lets by has passed, gone on
     // from where it waited. Come up to the points first, it held the refuge's way in as well as its way out: wye-spare
     // 3×one opposed, the one it let by waiting for a third that came up the other leg, and none could ever move again.)
@@ -1097,7 +1076,7 @@ export class Sections {
     else this.convoyMarks.delete(st.engine);
     // (Near enough the buffer that the one behind turns behind it (the sim's end of the line behind a train, within its
     // length and a little): it stands there.)
-    if (hold !== null) return hold > CONVOY_NEAR ? Math.sqrt(2 * ACCELERATION * (hold - CONVOY_NEAR)) : 0;
+    if (hold !== null) return hold > CONVOY_NEAR ? hold - CONVOY_NEAR + STAND_SHORT : 0;
     if (st.beyond === Infinity) return Infinity;
     const room = lengthOfPath(this.layout, front.pieceId, front.pathIndex) - front.s + st.beyond - CAR_SPECS[lead.kind].bogieInset;
     // (Not a waiting point's: it waits at the signal there. And only where the train fits in its slot: pulled up to the
@@ -1113,12 +1092,87 @@ export class Sections {
       st.askedAt = now;
       if (this.ask(st, info)) {
         // (Nothing to ask for on this way: it isn't gated here.)
-        if (!st.move) st.beyond = Infinity;
-        return Infinity;
+        if (!st.move) {
+          st.beyond = Infinity;
+          return Infinity;
+        }
+        return this.bookedReach(st, train, front, net);
       }
     }
-    return room > 0 ? Math.sqrt(2 * ACCELERATION * room) : 0;
+    return room > 0 ? room + STAND_SHORT : 0;
   }
+
+  /**
+   * How far (mm) ahead of its nose a train's booking ends, on the move it's granted (routing redesign §3.5: the one
+   * cap's reach): from its front's piece (on the booking, or in the slot it sets out from, the booking from that slot's
+   * end on) along what it has booked. Its booking's pieces are kept as each one's distance from its end to the
+   * booking's (`remOf`), worked out once a booking. Infinity, as before step 7, where it has none or its front isn't on
+   * it (the next look sorts it; counted in `unbookedReach`).
+   */
+  private bookedReach(st: TrainState, train: Train, front: Cursor, net: number): number {
+    const list = this.books.bookedOf(train.id);
+    if (list.length === 0) {
+      this.unbookedReach++;
+      return Infinity;
+    }
+    const rem = this.remOf(list);
+    // (To the end of the track: no hold's end in sight.)
+    if (rem.size === 0) return Infinity;
+    const lead = net < 0 ? train.cars[train.cars.length - 1] : train.cars[0];
+    const rest = lengthOfPath(this.layout, front.pieceId, front.pathIndex) - front.s - CAR_SPECS[lead.kind].bogieInset;
+    // (In the slot it sets out from: its booking begins at the slot's end. First: a move round a ring back to this slot
+    // books its pieces again at the end.)
+    if (st.slot >= 0 && st.beyond !== Infinity && st.exitPiece === list[0].pieceId) return rest + st.beyond + STAND_SHORT + lengthOfPath(this.layout, list[0].pieceId, list[0].path) + rem.get(list[0].pieceId * 8 + list[0].path)!;
+    const here = rem.get(front.pieceId * 8 + front.pathIndex);
+    if (here !== undefined) return rest + here;
+    this.unbookedReach++;
+    return Infinity;
+  }
+
+  /**
+   * A booking's pieces (by piece × 8 + path), each with how far (mm) from its end the booking ends (a piece booked twice,
+   * a way round a ring: its first time). Kept by the booking: one given back behind the tail is the same list, shorter
+   * at its start, and what's left keeps its distances.
+   */
+  private remOf(list: readonly Booked[]): ReadonlyMap<number, number> {
+    const hit = this.rems.get(list);
+    if (hit) return hit;
+    const rem = new Map<number, number>();
+    // (Booked to the end of the track (a buffer, an open end): that's where it turns, not a hold's end. The sim brings it
+    // up to the buffer; the booking's end doesn't stand it short of it.)
+    if (this.endsTrack(list)) {
+      this.rems.set(list, rem);
+      return rem;
+    }
+    let acc = 0;
+    for (let i = list.length - 1; i >= 0; i--) {
+      rem.set(list[i].pieceId * 8 + list[i].path, acc);
+      acc += lengthOfPath(this.layout, list[i].pieceId, list[i].path);
+    }
+    this.rems.set(list, rem);
+    return rem;
+  }
+
+  /** Does a booking end at the end of the track: its last piece's way out (away from the piece before) goes nowhere? */
+  private endsTrack(list: readonly Booked[]): boolean {
+    const last = list[list.length - 1];
+    const piece = this.layout.getPiece(last.pieceId);
+    if (!piece) return false;
+    const path = getPieceDef(piece.type, piece.flipped).paths[last.path];
+    const to = path.to ?? -1;
+    if (to < 0) return true;
+    const prev = list.length > 1 ? list[list.length - 2].pieceId : -1;
+    for (const end of [path.from, to]) {
+      const n = next(this.layout, last.pieceId, end);
+      const other = end === path.from ? to : path.from;
+      // (Its way out is the end not toward the piece before (or, booked alone, either end with nothing on).)
+      if (!n && (prev < 0 || next(this.layout, last.pieceId, other)?.pieceId === prev)) return true;
+    }
+    return false;
+  }
+  private readonly rems = new WeakMap<readonly Booked[], Map<number, number>>();
+  /** Granted moves whose train had no booking to measure, or stood off it (`bookedReach`): for tests and reports. */
+  unbookedReach = 0;
 
   /**
    * A train of its line put down facing it in its slot, on the way to the slot's end (looked at every `CHECK_TICKS`):
@@ -1247,10 +1301,10 @@ export class Sections {
 
   /**
    * F5's step clear of the points (§4.6): for a train held in a section with points or a crossing under it behind its
-   * front axle, the speed to run on just far enough for its last car to be off them, if the track that takes is plain,
-   * free and booked by nobody else (then booked for it). 0: nothing to clear, or it can't.
+   * front axle, how far to run on (a reach) for its last car to be off them, if the track that takes is plain, free and
+   * booked by nobody else (then booked for it). 0: nothing to clear, or it can't.
    */
-  private clearPointsCap(train: Train, net: number, front: Cursor): number {
+  private clearPointsReach(train: Train, net: number, front: Cursor): number {
     const { layout } = this;
     const lead = net < 0 ? train.cars[train.cars.length - 1] : train.cars[0];
     const tail = net < 0 ? train.cars[0] : train.cars[train.cars.length - 1];
@@ -1295,11 +1349,11 @@ export class Sections {
     for (const t of this.sim.trains()) if (t !== train && t.bogies.some((b) => ahead.some((x) => x.pieceId === b.pieceId))) return 0;
     if (this.books.bookedOf(train.id).length === 0) this.books.book(train.id, ahead);
     this.clearedPoints++;
-    return Math.sqrt(2 * ACCELERATION * need);
+    return need + STAND_SHORT;
   }
   /**
    * Walked from a train's rear axle `c` (facing the way it runs; moved) over `span` to its front axle: how far on it
-   * last leaves points or a crossing (−1: none under it, or the track ends: `clearPointsCap` then does nothing).
+   * last leaves points or a crossing (−1: none under it, or the track ends: `clearPointsReach` then does nothing).
    */
   private leaveOf(c: Cursor, span: number): number {
     const { layout } = this;
@@ -1318,7 +1372,7 @@ export class Sections {
     return leave;
   }
   private readonly leaveMemo = new Map<number, { piece: number; path: number; s: number; reversed: boolean; span: number; revision: number; leave: number }>();
-  /** Ticks a held train stepped on clear of points (`clearPointsCap`), for tests and reports. */
+  /** Ticks a held train stepped on clear of points (`clearPointsReach`), for tests and reports. */
   clearedPoints = 0;
 
   /** Its front came onto another piece: where it is, how far to its slot's end, and whether its move is over. */
@@ -1460,10 +1514,22 @@ export class Sections {
     const now = this.sim.ticks;
     for (const [u, st] of this.states) {
       if (u === engine) continue;
-      if (st.claim === r && now - st.claimAt <= CLAIM_TICKS && this.sim.findCar(u)) return u;
+      if (this.claims(st, r, now)) return u;
       if (st.move?.steps.some((x) => pieces.has(x.pieceId))) return u;
     }
     return -1;
+  }
+
+  /**
+   * Does `st`'s train claim dead-end region `r`: found free on its way in at its last ask, and it hasn't asked again
+   * since, nor come onto another piece, nor stopped being sections' (routing redesign step 7: the claim lasts till its
+   * next look, not a time (`CLAIM_TICKS` as was): granted, its booking keeps it; refused, its next ask claims it again).
+   */
+  private claims(st: TrainState, r: number, now: number): boolean {
+    if (st.claim !== r) return false;
+    if (st.claimAt !== st.askedAt || now - (st.capAt ?? -Infinity) > 2) return false;
+    const t = this.sim.findCar(st.engine)?.train;
+    return !!t && this.host.drive(t) !== 0;
   }
 
   /**
@@ -1541,7 +1607,7 @@ export class Sections {
     const now = this.sim.ticks;
     for (const [u, st] of this.states) {
       if (u === engine) continue;
-      if (st.claim === r && now - st.claimAt <= CLAIM_TICKS && this.sim.findCar(u) && (!st.claimWay || [...st.claimWay].some((p) => pieces.has(p)))) return u;
+      if (this.claims(st, r, now) && (!st.claimWay || [...st.claimWay].some((p) => pieces.has(p)))) return u;
       if (st.move?.steps.some((x) => pieces.has(x.pieceId))) return u;
     }
     return -1;
@@ -3361,7 +3427,7 @@ export class Sections {
    * (null: not a line the planner has; its rules as always). A plan goes when the track, the line's trains or their
    * places stop matching it (then the line's rules again, and a new plan only after `SWAP_RETRY`).
    */
-  private swapCap(st: TrainState, info: LineInfo, train: Train, front: Cursor): number | null {
+  private swapReach(st: TrainState, info: LineInfo, train: Train, front: Cursor): number | null {
     const lineId = this.host.lineOf(st.engine);
     if (lineId < 0) return null;
     let sw = this.swaps.get(lineId);
@@ -3478,7 +3544,7 @@ export class Sections {
     d -= mv.to.fs + CAR_SPECS[lead.kind].bogieInset + STAND_SHORT;
     if (i < 0) d = 0;
     if (train.speed < 1 && (d <= 3 || this.sim.heldBy(train.id) !== null)) return done();
-    return d > 0 ? Math.sqrt(2 * ACCELERATION * d) : 0;
+    return d > 0 ? d + STAND_SHORT : 0;
   }
 
   /**
@@ -3685,7 +3751,7 @@ export class Sections {
   }
 
   /**
-   * The swap planner's plan for a line, if it still holds: every train it was made for still on the line. `swapCap`
+   * The swap planner's plan for a line, if it still holds: every train it was made for still on the line. `swapReach`
    * gives a plan up as the line's trains change, but only while it manages the line; one of two trains taken off (the
    * goals play-through's harness picked the people train up), the line was no longer managed and the plan stayed,
    * steering the other to the stop it was moving to then (`steerHint`) for good: it ran round at full speed for 137
@@ -4605,7 +4671,7 @@ export class Sections {
   }
 
   /**
-   * The train (its id) a train on no line stands short of where a line is managed (`clearCap`), waiting for it however
+   * The train (its id) a train on no line stands short of where a line is managed (`clearReach`), waiting for it however
    * long; null: none.
    */
   clearWait(trainId: number): number | null {
@@ -4725,7 +4791,7 @@ export class Sections {
       const t = this.sim.findCar(e)?.train;
       if (t) longest = Math.max(longest, trainLength(t));
       // (Stopped by the player, its levers off, and standing: a move it was granted is let go, and it asks again once
-      // it's sent on (`capOf` isn't asked for a train with no drive). Kept, it held the way it was granted for good: a
+      // it's sent on (`reachOf` isn't asked for a train with no drive). Kept, it held the way it was granted for good: a
       // user's map (2026-11-16), a hopper train stopped in a balloon loop by the quarry with its move to the forest yard
       // granted, and a timber train waited for it ever after, "Stuck: the train parked by the quarry is in the way",
       // though it stood nowhere on its way.)
@@ -5141,11 +5207,12 @@ export class Sections {
   private net: { key: readonly number[]; marks: string; of: ReadonlyMap<number, { topo: Topology; lines: readonly number[] }> } | null = null;
 
   /**
-   * The speed a train may run at to stop short of the nearest other train ahead of it (Infinity: none within its
-   * stopping distance). For trains on no line, where a line is managed: the line's trains keep out of its way, and it
-   * doesn't run into them while they do.
+   * How far (mm) ahead of its nose a train may run to stop short of the nearest other train ahead of it, as a reach
+   * (Infinity: none within its stopping distance). For trains on no line, where a line is managed: the line's trains
+   * keep out of its way, and it doesn't run into them while they do. (A line's own train has its slots and booking:
+   * since routing step 7 it isn't asked this of trains not on its line (`capWith` as was): that never held one first.)
    */
-  private clearCap(train: Train, among: readonly Train[] | null = null, own = true): number {
+  private clearReach(train: Train): number {
     const net = this.host.drive(train);
     if (net === 0 || train.turnback >= 0) return Infinity;
     const c = this.front(train, net < 0);
@@ -5153,13 +5220,10 @@ export class Sections {
     const gap = 2 * CAR_SPECS[lead.kind].bogieInset + COUPLER_GAP;
     const look = stopDistance(train.speed) + gap + 4 * CLEAR_STEP;
     const others: Train[] = [];
-    if (among) {
-      for (const t of among) if (t !== train && !t.derailed) others.push(t);
-    } else
-      for (const t of this.sim.trains()) if (t !== train && !t.derailed) others.push(t);
+    for (const t of this.sim.trains()) if (t !== train && !t.derailed) others.push(t);
     if (others.length === 0) return Infinity;
-    const held = own ? this.clearHeld.get(train.id) : undefined;
-    if (own) this.clearHeld.delete(train.id);
+    const held = this.clearHeld.get(train.id);
+    this.clearHeld.delete(train.id);
     let walked = 0;
     for (let k = 0; walked <= look; k++) {
       if (k > 0) {
@@ -5178,10 +5242,8 @@ export class Sections {
             if (room > CLEAR_STEP) {
               // (Edging up as the one ahead edges on, still close behind it: the wait goes on, since it began.)
               if (held !== undefined && room <= 2 * CLEAR_STEP) this.clearHeld.set(train.id, held);
-              return Math.sqrt(2 * ACCELERATION * (room - CLEAR_STEP));
+              return room - CLEAR_STEP + STAND_SHORT;
             }
-            // (A line's train: it waits there, its line's sections say when it goes.)
-            if (!own) return 0;
             // (A train on no line: it waits for that one, however long (routing spec §16 Q3), saying who for.)
             this.clearHeld.set(train.id, held ?? this.sim.ticks);
             this.clearBy.set(train.id, { by: t.id, tick: this.sim.ticks });
@@ -5957,6 +6019,6 @@ function regionOf(topo: Topology, pieceId: number): number | null {
   const sc = topo.sectionOf.get(pieceId);
   return sc !== undefined ? -1 - sc : null;
 }
-/** The step (mm) `clearCap` looks ahead by. */
+/** The step (mm) `clearReach` looks ahead by. */
 const CLEAR_STEP = 16;
 const clearAdv = createAdvance();

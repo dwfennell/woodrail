@@ -147,11 +147,11 @@ describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
     expect(r.released).toBe(0);
   });
   // (Cost: the look ahead of a running train on no line, among a managed line's trains, a call per tick each.)
-  it("clearCap: a running train off its line costs a few microseconds a tick", () => {
+  it("clearReach: a running train off its line costs a few microseconds a tick", () => {
     const { q, R3 } = two();
     scen(q, [{ ...R3[0], offAt: 20 }, R3[1], R3[2]], [q.a, q.b], 40, cars);
     const off = q.sim.findCar(q.sim.getTrain(q.sim.trainIds()[0])!.cars[0].id)!.train;
-    const cap = (q.economy.sections as unknown as { clearCap(t: typeof off): number }).clearCap.bind(q.economy.sections);
+    const cap = (q.economy.sections as unknown as { clearReach(t: typeof off): number }).clearReach.bind(q.economy.sections);
     for (let i = 0; i < 2000; i++) cap(off);
     const n = 20000;
     const t0 = performance.now();

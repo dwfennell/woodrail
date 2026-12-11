@@ -89,6 +89,16 @@ const SIGNAL_STEP = 12;
 export const STAND_SHORT = 6;
 /** A train fits a stretch (a loop road, a signal's waiting point) if it's this much (mm) shorter than it. */
 export const ROAD_MARGIN = 2 * STAND_SHORT;
+/**
+ * The one cap (routing redesign §3.5, step 7): how fast a train may run to stand `STAND_SHORT` short of where what it
+ * holds ends, `reach` mm ahead of its nose (its hold's end: a slot's end, a booking's last piece, points it waits for, a
+ * signal it holds no way past), braking as it does for anything. Infinity: nothing ahead ends its hold; 0: it's there.
+ */
+export function reachCap(reach: number): number {
+  if (reach === Infinity) return Infinity;
+  const d = reach - STAND_SHORT;
+  return d > 0 ? Math.sqrt(2 * ACCELERATION * d) : 0;
+}
 /** A block runs on through at most this many pieces (a loop with no signal in it ends somewhere). */
 const MAX_BLOCK = 64;
 /**
@@ -307,9 +317,16 @@ export class Sim {
   events: SimEvent[] = [];
   /**
    * Optional speed limit for a powered train this tick (mm/s), set by the economy so trains crawl through depots and
-   * halt with a wagon under the crane. Infinity for no limit; 0 holds the train where it is.
+   * halt with a wagon under the crane. Infinity for no limit; 0 holds the train where it is. Not routing's: its holds
+   * end where `reach` says.
    */
   speedCap: ((train: Train) => number) | null = null;
+  /**
+   * Optional: how far (mm) ahead of its nose what a powered train holds ends (routing redesign §3.5: sections' slot or
+   * booking, the dispatcher's grant, the router's points): Infinity for no end in sight. With the signals' (`signalReach`)
+   * it makes the one cap (`reachCap`).
+   */
+  reach: ((train: Train) => number) | null = null;
   /**
    * Optional: the points a train is held short of by routing (the router's wait, §3.3), or −1. It claims nothing there
    * (`crossCap`): it isn't coming onto them till they're its, and a claim would stop the train they're set for.
@@ -1466,7 +1483,7 @@ export class Sim {
   /** Is this train standing at a red signal, waiting for it to clear (for the engine card)? */
   atRedSignal(trainId: number): boolean {
     const t = this.byId.get(trainId);
-    return !!t && !t.derailed && t.speed < 1 && this.signalCap(t) === 0;
+    return !!t && !t.derailed && t.speed < 1 && this.signalReach(t) === 0;
   }
 
   /** Held at red by hand (a tap; saved with the switch states: a bit for each road), whatever the line ahead. */
@@ -1546,7 +1563,7 @@ export class Sim {
     return t ? (this.redAhead(t)?.key ?? -1) : -1;
   }
 
-  /** Since when (tick) each train (by id) has stood at a red signal, as `signalCap` stops it there. */
+  /** Since when (tick) each train (by id) has stood at a red signal, as `signalReach` stops it there. */
   private readonly redSince = new Map<number, number>();
 
   /** How long (s) a train has stood at a red signal: 0 if it isn't standing at one (signals spec §6). */
@@ -1961,15 +1978,17 @@ export class Sim {
   }
 
   /**
-   * How fast a train may go so as to stop at the next signal ahead showing red (its stop point, just short of the post),
-   * braking as it does at the end of the line: Infinity when there's none within sight.
+   * Where a train's hold ends at the next signal ahead showing red for it (it holds no way past: routing redesign §3.6),
+   * as a reach (`Sim.reach`): its stop point, just short of the post, `STAND_SHORT` on from the nose's stand there less
+   * half a mm, so `reachCap` brakes it to the stop point as it does at the end of the line. Infinity when there's none
+   * within sight; 0 standing at it.
    */
-  /** (Not private: the lifts call it.) */
-  signalCap(train: Train): number {
+  /** (Not private: the lifts ask.) */
+  signalReach(train: Train): number {
     const red = this.redAhead(train);
     if (red === null || red.dist >= 0.5) this.redSince.delete(train.id);
     if (red === null) return Infinity;
-    if (red.dist >= 0.5) return Math.sqrt(2 * ACCELERATION * (red.dist - 0.5));
+    if (red.dist >= 0.5) return red.dist - 0.5 + STAND_SHORT;
     if (!this.redSince.has(train.id)) this.redSince.set(train.id, this.ticks);
     // (Standing at it for a train on its block or way, or holding its points: held by that train, for wait chains.)
     const by = red.by >= 0 ? this.byId.get(red.by) : undefined;
@@ -2172,7 +2191,15 @@ export class Sim {
     let target = net === 0 ? 0 : Math.sign(net) * (this.topSpeed ? this.topSpeed(train) : ENGINE_SPEED);
     // (A rack engine's train climbs a rack slowly, its cog clacking round.)
     if (target !== 0 && this.mayRack !== null && this.onRack(train)) target *= RACK_SLOW;
-    const cap = net !== 0 ? Math.min(this.speedCap ? this.speedCap(train) : Infinity, this.signalCap(train), this.lifts.any() ? this.lifts.cap(train, true) : Infinity, this.bridges.cap(train)) : Infinity;
+    // (The one cap (routing redesign §3.5): to stand short of where its hold ends, routing's or a signal's; then the
+    // economy's cranes and depots, the lifts and bridges.)
+    // (A crane or depot holding it (0): routing's hold isn't asked, as when it was one cap with the economy's.)
+    let cap = Infinity;
+    if (net !== 0) {
+      const extra = this.speedCap ? this.speedCap(train) : Infinity;
+      const held = extra === 0 || !this.reach ? Infinity : this.reach(train);
+      cap = Math.min(extra, reachCap(Math.min(held, this.signalReach(train))), this.lifts.any() ? this.lifts.cap(train, true) : Infinity, this.bridges.cap(train));
+    }
     if (target > cap) target = cap;
     let v = train.speed;
     const step = ACCELERATION * (this.quickness ? this.quickness(train) : 1) * SIM_DT;

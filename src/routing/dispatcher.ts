@@ -3,7 +3,7 @@
  * (`Economy.useDispatcher`), off by default. With it on, the one place that grants track to routed trains:
  *
  * - **Holds.** Each routed, lever-on train has a hold: a node on its booked way (`stretch.ts`) it may run to. Its speed
- *   cap (`cap`) stands it `STAND_SHORT` short of the hold's end, braking as for anything. A hold never runs past a line
+ *   reach (`reach`, its part of the one cap) stands it `STAND_SHORT` short of the hold's end, braking as for anything. A hold never runs past a line
  *   end's turn (the sim turns it there), and v1 doesn't close up behind a tail (part pieces stay a judgement only).
  * - **Grants.** On an event (a train's piece, stand, stop or lever changed, as the shadow looks), each routed train
  *   standing at its hold's end, or coming within braking distance of it, not busy at a stop, asks: the per-stretch search
@@ -21,7 +21,6 @@
  * paused or idle game costs a signature compare a look.
  */
 import { CAR_SPECS, flipCursor, stopDistance, type Cursor, type Sim, type Train } from "../sim";
-import { ACCELERATION } from "../sim/brakes";
 import { connectorRef, getPieceDef, pathExitConnector, pathLength, pieceOfRef, indexOfRef, pointsWayFrom, type Layout } from "../track";
 import { next, waysFrom } from "./graph";
 import { isPoints } from "./router";
@@ -1749,13 +1748,16 @@ export class Dispatcher {
     return !!set && set.exit === ex;
   }
 
-  /** The speed limit a routed train's hold puts on it (Infinity: none: hand-run, parked, or not held). */
-  cap(train: Train): number {
+  /**
+   * How far (mm) ahead of its nose a routed train's hold ends (Infinity: none: hand-run, parked, or not held): its
+   * part of the one cap (`Sim.reach`, routing redesign §3.5).
+   */
+  reach(train: Train): number {
     const engine = train.cars.find((c) => c.kind === "engine");
     const h = engine ? this.holdsBy.get(engine.id) : undefined;
     if (!h || engine!.lever === 0) return Infinity;
     const room = this.gapTo(train, h);
-    return room === Infinity ? room : room > 0 ? Math.sqrt(2 * ACCELERATION * room) : 0;
+    return room === Infinity ? room : room > 0 ? room + STAND_SHORT : 0;
   }
 
   /** The router's steer for a train granted a loop road or detour: aim at a piece on it till it's passed. */

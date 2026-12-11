@@ -5,7 +5,7 @@
  * shares a lock; each is let go behind the last axle, and the points then go back to the player's default (§3.4). The way
  * at each points is the plan's (`planWay`), or sections' granted way inside a granted move.
  * Step 5 (§3.3): waits. A train refused its points (set or held for another train's road, or pinned against its way)
- * stops `STAND_SHORT` + `OVERLAP` short of them (`speedCap`) and waits, naming who it waits for (`waitOf`); it never runs
+ * stops `STAND_SHORT` + `OVERLAP` short of them (`reach`) and waits, naming who it waits for (`waitOf`); it never runs
  * over points set against it.
  * Step 7 (§13, §16 Q5, Q6): hand-run trains (lever on, no route) respect locks. With another train about, each looks at
  * the points just ahead of it (braking distance + `HAND_LOOK`) as they lie: free, it locks them as they lie (nothing is
@@ -14,7 +14,7 @@
  * back. A lever tap on points only hand-run trains hold moves them at once (§16 Q1).
  */
 import { connectorRef, getPieceDef, junction, leverPoints, masksFoul, overlaps, pairLeverState, pathLength, pointsStateFor, pointsWayFrom, type Layout } from "../track";
-import { ACCELERATION, CAR_SPECS, CoverIndex, engineOf, flipCursor, stopDistance, trainKey, trainOn, UnderCache, type Cursor, type Sim, type Train } from "../sim";
+import { CAR_SPECS, CoverIndex, engineOf, flipCursor, stopDistance, trainKey, trainOn, UnderCache, type Cursor, type Sim, type Train } from "../sim";
 import { bookingsOf, type BookingTable, type TrackBookings } from "./bookings";
 import { holdsOf, type PointsHold } from "./holds";
 import { STAND_SHORT } from "../economy/sections";
@@ -407,13 +407,13 @@ export class Router {
   }
 
   /**
-   * The speed a train may run at to stand `STAND_SHORT` + `OVERLAP` short of the points it waits for (§3.3), braking as
-   * it would for anything; Infinity: it isn't waiting. Composed into the sim's speed cap. No waits: one size check.
+   * How far (mm) ahead of its nose a train's hold ends at the points it waits for (§3.3): `OVERLAP` short of them, so
+   * the one cap (`Sim.reach`, routing redesign §3.5) stands it `STAND_SHORT` + `OVERLAP` short. Infinity: it isn't
+   * waiting. No waits: one size check.
    */
-  speedCap(train: Train): number {
+  reach(train: Train): number {
     if (this.waits.size === 0) return Infinity;
-    const room = this.gapTo(train) - STAND_SHORT - OVERLAP;
-    return room === Infinity ? room : room > 0 ? Math.sqrt(2 * ACCELERATION * room) : 0;
+    return this.gapTo(train) - OVERLAP;
   }
 
   /** How far (mm) a waiting train's nose is from the points it waits for; Infinity: it isn't waiting (or is past them). */
@@ -689,7 +689,7 @@ export class Router {
   }
 
   /**
-   * It waits short of these points (§3.3): `speedCap` stands it `STAND_SHORT` + `OVERLAP` short of them, measured along
+   * It waits short of these points (§3.3): `reach` stands it `STAND_SHORT` + `OVERLAP` short of them, measured along
    * the way its last walk followed (`along`).
    */
   private wait(engine: number, train: Train, sign: number, wait: RouteWait, at: Want): void {
@@ -1406,5 +1406,5 @@ export class Router {
 
 const NO_HOLDERS: ReadonlySet<number> = new Set();
 
-/** The cursor `speedCap` works with (no allocation per call). */
+/** The cursor `reach` works with (no allocation per call). */
 const capAt: Cursor = { pieceId: -1, pathIndex: 0, reversed: false, s: 0 };

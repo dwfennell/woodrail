@@ -1,5 +1,5 @@
 import { connectorRef, DOUBLE_TRACK_SPACING, getPieceDef, indexOfRef, isKit, MAX_CONNECTORS, pathExitConnector, pathLength, pieceOfRef, pointsWayFrom, type Layout } from "../track";
-import { ACCELERATION, ADV_OK, brakeTo, CAR_SPECS, COUPLER_GAP, flipCursor, SIM_DT, SIM_HZ, trainKey, walkTrack, type Cursor, type Sim, type Train } from "../sim";
+import { ACCELERATION, ADV_OK, brakeTo, CAR_SPECS, COUPLER_GAP, flipCursor, reachCap, SIM_DT, SIM_HZ, trainKey, walkTrack, type Cursor, type Sim, type Train } from "../sim";
 import { HaulLog } from "./history";
 import { LineTally } from "./line-tally";
 
@@ -740,7 +740,7 @@ export class Economy {
       busy: (train) => train.turnback >= 0 || this.depotCap(train) === 0 || this.kitStops.cap(train) === 0,
       extraCap: (train) => this.extraCap(train),
       dispatcherExtras: (traffic) => ({
-        overruled: (train) => (traffic.router.speedCap(train) < 1 ? "points" : this.sim.heldHow(train.id)),
+        overruled: (train) => (reachCap(traffic.router.reach(train)) < 1 ? "points" : this.sim.heldHow(train.id)),
         pointsWaitBy: (engine) => {
           const w = traffic.router.waitOf(engine);
           return w && w.kind === "points" && typeof w.by === "number" ? w.by : -1;

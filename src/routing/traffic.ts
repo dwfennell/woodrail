@@ -38,8 +38,8 @@ export interface TrafficHost {
   /** Busy where it stands (it asks the dispatcher for nothing). */
   busy(train: Train, engine: number): boolean;
   /**
-   * Other caps on a train before sections' or the dispatcher's and the router's (the game's depots, kits' stops and
-   * held trains): 0 holds it, and nothing else is asked. None: no other cap.
+   * Other caps on a train before routing's reach (the game's depots, kits' stops and held trains): 0 holds it, and
+   * routing isn't asked. None: no other cap.
    */
   extraCap?(train: Train): number;
   /** More of the dispatcher's host (the game's: what overrules it, and a points wait's train). */
@@ -66,7 +66,11 @@ export class Traffic {
   constructor(private readonly host: TrafficHost) {
     const { layout, sim } = host;
     this.holds = holdsOf<Hold>(sim);
-    sim.speedCap = (train) => this.cap(train);
+    // (The host's other caps (cranes, depots, kit stops: 0 holds a train, and routing isn't asked), and routing's one
+    // reach (routing redesign §3.5): the sim brakes it to stand short of the nearer of that and a signal's.)
+    const extra = host.extraCap;
+    sim.speedCap = extra ? (train) => extra.call(host, train) : null;
+    sim.reach = (train) => this.reach(train);
     // (A train the router holds short of points claims nothing there: routing spec §13 step 7.)
     sim.waitsAt = (train) => this.router.waitsAt(train);
     sim.standsWithin = (train) => this.sections.standsWithin(train);
@@ -117,15 +121,14 @@ export class Traffic {
   }
 
   /**
-   * A train's speed cap: the host's other caps first (0 holds it there), then sections' (the dispatcher's for a train it
-   * holds; trains it doesn't hold, hand-run or parked, keep sections': it never grants them anything), and the router's
-   * (short of points it waits for, §3.3).
+   * Where a train's hold ends, as how far (mm) ahead of its nose (routing redesign §3.5, the one cap; Infinity: no end
+   * in sight): sections' (the dispatcher's for a train it holds; trains it doesn't hold, hand-run or parked, keep
+   * sections': it never grants them anything), and the router's (short of points it waits for, §3.3). The sim makes it
+   * the cap with a signal's (`Sim.signalReach`, `reachCap`); the host's other caps come first (`extraCap`).
    */
-  cap(train: Train): number {
-    const extra = this.host.extraCap ? this.host.extraCap(train) : Infinity;
-    if (extra === 0) return 0;
-    const held = this.dispatcher?.holds(train) ? this.dispatcher.cap(train) : this.sections.cap(train);
-    return Math.min(extra, held, this.router.speedCap(train));
+  reach(train: Train): number {
+    const held = this.dispatcher?.holds(train) ? this.dispatcher.reach(train) : this.sections.reach(train);
+    return Math.min(held, this.router.reach(train));
   }
 
   /** A train's intent (routing/intent.ts): who runs it, where it's going, why it waits. A view: fields read when asked. */
