@@ -816,8 +816,6 @@ export class Sections {
   readonly released = 0;
   /** Trains on no line standing short of a train ahead (see `clearReach`): since when (tick). */
   private readonly clearHeld = new Map<number, number>();
-  /** The train each of those stands short of (its id), and the tick it last did. */
-  private readonly clearBy = new Map<number, { by: number; tick: number }>();
   /** The last tick a line was managed (see `clearReach`). */
   private managedTick = -Infinity;
   /** Moves given up for a train come to stand on their way (see `cutMoves`). */
@@ -847,7 +845,7 @@ export class Sections {
     sim.onTurnedRound?.((id) => {
       this.books.unbook(id);
       this.clearHeld.delete(id);
-      this.clearBy.delete(id);
+      this.holds.clear.delete(id);
       for (const st of this.states.values()) if (st.trainId === id) st.trainId = -1;
     });
   }
@@ -4670,14 +4668,6 @@ export class Sections {
     return st.lastDead.has(target);
   }
 
-  /**
-   * The train (its id) a train on no line stands short of where a line is managed (`clearReach`), waiting for it however
-   * long; null: none.
-   */
-  clearWait(trainId: number): number | null {
-    const c = this.clearBy.get(trainId);
-    return c && c.tick >= this.sim.ticks - 1 && this.sim.getTrain(c.by) ? c.by : null;
-  }
 
   /** Why a train is held (null: it isn't). */
   /**
@@ -5246,8 +5236,10 @@ export class Sections {
             }
             // (A train on no line: it waits for that one, however long (routing spec §16 Q3), saying who for.)
             this.clearHeld.set(train.id, held ?? this.sim.ticks);
-            this.clearBy.set(train.id, { by: t.id, tick: this.sim.ticks });
-            if (this.clearBy.size > 4 * this.sim.trainCount) for (const [id, c] of this.clearBy) if (c.tick < this.sim.ticks - 1) this.clearBy.delete(id);
+            // (The train it stands short of: the hold table's `clear` row, read as its wait (`HoldTable.waitOn`).)
+            const clear = this.holds.clear;
+            clear.set(train.id, { by: t.id, tick: this.sim.ticks });
+            if (clear.size > 4 * this.sim.trainCount) for (const [id, c] of clear) if (c.tick < this.sim.ticks - 1) clear.delete(id);
             return 0;
           }
         }

@@ -67,6 +67,8 @@ export class Traffic {
   constructor(private readonly host: TrafficHost) {
     const { layout, sim } = host;
     this.holds = holdsOf<Hold>(sim);
+    // (The dispatcher's rows name the train each waits on so: `HoldTable.waitOn` reads them.)
+    this.holds.dispatchedOn = waitsOnOf;
     // (The host's other caps (cranes, depots, kit stops: 0 holds a train, and routing isn't asked), and routing's one
     // reach (routing redesign §3.5): the sim brakes it to stand short of the nearer of that and a signal's.)
     const extra = host.extraCap;
@@ -114,7 +116,6 @@ export class Traffic {
     this.stalls = new Stalls(sim, this.sections, {
       lineOf: (engine) => host.lineOf(engine),
       intentOf: (engine) => this.intentOf(engine),
-      behind: (trainId) => this.behindOf(trainId),
       // (A train with no stops goes anywhere: it gives way first.)
       routed: (engine) => host.routed(engine),
       goal: (engine) => host.goal(engine, 0),
@@ -148,10 +149,16 @@ export class Traffic {
 
   /**
    * The train (its id) a train stands behind, by the sim's word (`Sim.heldBy`: short of a crossing or switch another is
-   * on, close behind it, nose to nose) or, for a lineless train, short of a line's (`Sections.clearWait`); null: none.
+   * on, close behind it, nose to nose) or, for a lineless train, short of a line's (the hold table's `clear`); null: none.
    */
   behindOf(trainId: number): number | null {
-    return this.host.sim.heldBy(trainId) ?? this.sections.clearWait(trainId);
+    return this.holds.behind(this.host.sim, trainId);
+  }
+
+  /** The train (its id) a train waits on: the hold table's one answer (`HoldTable.waitOn`, routing redesign step 8). */
+  waitOn(train: Train): number | null {
+    const d = this.dispatcher;
+    return this.holds.waitOn(this.host.sim, train, (t) => !!d && d.holds(t), this.sections.enabled);
   }
 
   /** Where a routed train is steered: the dispatcher's grant for a train it holds, else sections'. */
@@ -260,5 +267,10 @@ class Intent implements TrainIntent {
 
   get aside(): number {
     return this.traffic.sections.lettingBy(this.engine);
+  }
+
+  get waitsOn(): number | null {
+    const t = this.host.sim.findCar(this.engine)?.train;
+    return t ? this.traffic.waitOn(t) : null;
   }
 }

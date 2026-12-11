@@ -55,7 +55,7 @@ function runFor(w: World, seconds: number, engine: number, trace = false) {
     w.sim.tick();
     w.economy.tick();
     if (w.economy.stalls.count > 0) stuck++;
-    if (trace && i % 240 === 0) console.log("T", i / 120, w.sim.trainIds().map((id) => { const t = w.sim.getTrain(id)!; const e = t.cars[0].id; return `e${e} ${t.speed.toFixed(0)}@${t.bogies[0].pieceId}/${t.bogies[t.bogies.length - 1].pieceId} lev${t.cars[0].lever}f${t.cars[0].facing} sw${JSON.stringify(w.economy.sections.waitOf(e))} rw${JSON.stringify(w.economy.router.waitOf(e))} h${w.sim.heldHow(id)} cw${w.economy.sections.clearWait(id)} st${w.economy.stalls.stuckOf(e)?.kind} at${w.economy.routeOf(e)?.at} g${w.economy.routeOf(e)?.next}`; }).join(" | "));
+    if (trace && i % 240 === 0) console.log("T", i / 120, w.sim.trainIds().map((id) => { const t = w.sim.getTrain(id)!; const e = t.cars[0].id; return `e${e} ${t.speed.toFixed(0)}@${t.bogies[0].pieceId}/${t.bogies[t.bogies.length - 1].pieceId} lev${t.cars[0].lever}f${t.cars[0].facing} sw${JSON.stringify(w.economy.sections.waitOf(e))} rw${JSON.stringify(w.economy.router.waitOf(e))} h${w.sim.heldHow(id)} cw${w.economy.traffic.holds.clear.get(id)?.by} st${w.economy.stalls.stuckOf(e)?.kind} at${w.economy.routeOf(e)?.at} g${w.economy.routeOf(e)?.next}`; }).join(" | "));
     const r = w.economy.routeOf(engine);
     if (r?.at && !at) stops++;
     at = !!r?.at;
