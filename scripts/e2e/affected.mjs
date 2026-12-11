@@ -357,6 +357,12 @@ export const RULES = [
   // A train's cards (split from hud.ts): the engine card (name, load, status and its fix, Go and the way, Overhaul, the
   // Royal shed, Paint, History) and the wagon card (load, Empty, goods). The engine card's suites, as engine-status's.
   ["src/ui/train-cards.ts", ["touch:train-card,blocker", "train-summary", "not-loading", "train-parts", "engine-names", "swap-engine", "paint-picker", "crane", "overhauls", "history", "grand"]],
+  // The piece card (split from hud.ts): a piece's Rotate, Flip, Delete and Select more, the card while picking several,
+  // a signal's modes and Learn more, a signal box's levers and trains in reach, a halt's towns, the Royal shed's Bring out.
+  ["src/ui/piece-card.ts", ["names", "rotate", "flip", "signals", "halt-names", "learn-more", "leftovers", "grand", "focus-ring", "touch:select-drag,train-card"]],
+  // The tray's notes (split from hud.ts): the place card over a ready tile (Learn more, a one-way signal's Flip) and a
+  // locked tile's note (Show in Research).
+  ["src/ui/tray-notes.ts", ["click:desktop,game-engine,touch-tray", "learn-more", "locked", "landscaping", "feature-tips", "tray"]],
   // The HUD's buttons and switches (split from hud.ts): every card's, so hud.ts's suites, and Rotate's Shift.
   ["src/ui/hud-dom.ts", ["names", "locked", "focus-ring", "research", "tray", "sandbox-chains", "touch:tabs-reach", "phone-room", "tray-shelves", "rotate", "flip"]],
   [["src/ui/hud.ts", "src/ui/tray-catalogue.ts"], ["names", "locked", "focus-ring", "research", "tray", "sandbox-chains", "touch:tabs-reach", "phone-room", "tray-shelves"]],

@@ -1,7 +1,9 @@
 import { installTooltips, type Tooltips } from "./tooltip";
-import { placeCardInfo, trayInfo } from "./piece-info";
+import { trayInfo } from "./piece-info";
 import type { StoreView } from "./store-rows";
 import { DepotCard } from "./depot-card";
+import { PieceCard } from "./piece-card";
+import { TrayNotes } from "./tray-notes";
 import { TrainCards } from "./train-cards";
 import { button, el, shiftClick } from "./hud-dom";
 import type { CargoKind, StoreMode } from "../economy";
@@ -19,12 +21,13 @@ import { pillCount, pillText, type PillView } from "../game/research-text";
 
 export { trayKey, type TrayItem } from "./tray-catalogue";
 export { depotModeText } from "./depot-card";
+export { setStatedTitle } from "./piece-card";
 import { ControlsTutorial, type ViewState } from "./controls-tutorial";
 import { Toasts } from "./toasts";
 import type { CreditsSheet } from "./credits-sheet";
 import type { ExplainerSheet } from "./explainer-sheet";
 import { loadCreditsSheet, loadExplainerSheet } from "./lazy-chunks";
-import { EXPLAINER_TITLES, explainerIdFor, type ExplainerId } from "./explainer-keys";
+import type { ExplainerId } from "./explainer-keys";
 import { WIKI_URL } from "./wiki-link";
 import { landCardKey, renderLandCard, type LandAct, type LandView } from "./land-card";
 import type { SparkView } from "../game/spark-text";
@@ -221,29 +224,11 @@ export class Hud {
   private readonly soundBtn: HTMLButtonElement;
   /** The engine and wagon cards (train-cards.ts). */
   private readonly trains: TrainCards;
-  private readonly pieceCard = el("div", "card piece-card");
+  /** The piece card (piece-card.ts): a selected piece's, a group's, a signal's rows. */
+  private readonly piece: PieceCard;
+  /** The tray's place card and locked tile's note (tray-notes.ts). */
+  private readonly notes: TrayNotes;
   private tips!: Tooltips;
-  private readonly pieceTitle = el("div", "card-title", "Track piece");
-  /** Under the piece card's title: what the piece does (see piece-info.ts). Hidden for props, scenery and groups. */
-  private readonly pieceDetail = el("div", "card-hint piece-detail");
-  private readonly groupHint = el("div", "card-hint");
-  private readonly groupRow = el("div", "card-row");
-  private readonly pieceRow = el("div", "card-row");
-  /** A signal box's or lever frame's card: the points and signals near it, each a chip to throw (see `showLevers`). */
-  private readonly leverList = el("div", "card-row lever-list");
-  /** A signal's card: how it works, Auto, Always red or Always green, one pressed (see `showSignalModes`). */
-  private readonly signalModes = el("div", "card-row signal-modes");
-  /** On a signal's card, under its modes: Learn more (the Signals explainer). */
-  private readonly signalLearn = el("button", "learn-more card-learn", "Learn more about signals");
-  /** A signal box's card with the Telegraph: the trains in its reach, each with Call home (see `showReachTrains`). */
-  private readonly reachList = el("div", "card-row reach-list");
-  /** On an extra stop's card (Game mode's halts): a line of help, and a chip for each other town it could serve. */
-  private readonly haltRow = el("div", "card-row halt-row");
-  private readonly doneBtn: HTMLButtonElement;
-  private readonly deleteBtn: HTMLButtonElement;
-  private readonly selectMoreBtn: HTMLButtonElement;
-  private readonly joinedBtn: HTMLButtonElement;
-  private rotateBtn!: HTMLButtonElement;
   /** A place's card (depot-card.ts). Its rooms the game fills are reached through Hud (`depotExtra` and the rest). */
   private readonly depot: DepotCard;
   /** While choosing land to add: what the chosen plot brings, and a button to add it. */
@@ -273,10 +258,6 @@ export class Hud {
   /** ☰ Train dispatcher (beta): on/off, this game's; its words in `dispatcherWords`, a line of help under them. */
   private readonly dispatcherItem: HTMLButtonElement;
   private readonly dispatcherWords = el("span", "", "Train dispatcher (beta): off");
-  private readonly flipBtn: HTMLButtonElement;
-  /** 👑 Bring out, on the Royal shed's card (`showShedRow`). */
-  readonly bringOutBtn = el("button", "chip text bring-out");
-  private bringOutTap: (() => void) | null = null;
   /** The toasts (toasts.ts): their element goes beside the HUD's root. Held while the help card or the coach is up. */
   readonly toasts = new Toasts({ root: this.root, tray: this.tray, held: () => !this.help.hidden || this.coach.shown });
   private readonly menu = el("div", "menu");
@@ -346,6 +327,15 @@ export class Hud {
   constructor(parent: HTMLElement, h: HudHandlers, qualityLabel: () => string, opts: HudOptions) {
     this.handlers = h;
     this.trains = new TrainCards(h, { root: this.root, hideCards: () => this.hideCards(), resized: () => this.onCardResize?.(), shown: () => this.onEngineCardShown?.() });
+    this.piece = new PieceCard(h, { root: this.root, hideCards: () => this.hideCards(), showExplainer: (id) => this.showExplainer(id) });
+    this.notes = new TrayNotes(h, {
+      tray: this.tray,
+      trayLock: () => this.trayLock,
+      armedKey: () => this.armedKey,
+      trayMode: () => this.trayMode,
+      hideTips: () => this.tips.hide(),
+      showExplainer: (id, onClose) => this.showExplainer(id, onClose),
+    });
     this.depot = new DepotCard(h, { showLine: () => this.onShowLine?.(), resized: () => this.onCardResize?.() });
     this.thumbs = new Map(opts.thumbnails ?? []);
     parent.appendChild(this.root);
@@ -451,7 +441,7 @@ export class Hud {
         this.toasts.refit();
         this.onCardResize?.();
       });
-      for (const c of [this.trains.engineCard, this.trains.carCard, this.pieceCard, this.depot.card]) {
+      for (const c of [this.trains.engineCard, this.trains.carCard, this.piece.card, this.depot.card]) {
         refit.observe(c);
         // A tap that came down on a button that had just moved there (the card changed size under the finger: Rail and
         // road, a card growing upward on a slow phone) does nothing: the finger was meant for what was there before.
@@ -592,40 +582,7 @@ export class Hud {
 
     this.root.appendChild(this.trains.engineCard);
     this.root.appendChild(this.trains.carCard);
-
-    // Piece card
-    this.pieceCard.hidden = true;
-    this.flipBtn = button("Flip", "Mirror this piece (F)", h.flip, "chip text");
-    const pieceRow = this.pieceRow;
-    this.rotateBtn = button("Rotate", "Rotate 45° (R; Shift for 15°)", () => h.rotate(shiftClick), "chip text");
-    this.deleteBtn = button("Delete", "Remove this piece (Del)", h.deletePiece, "chip text danger");
-    pieceRow.append(this.rotateBtn, this.flipBtn, this.deleteBtn);
-    // Picking several pieces: from a single piece's card, or Shift+click.
-    this.selectMoreBtn = button("Select more", "Pick more track to move together (or Shift+click)", h.selectMore, "chip text select-more");
-    this.joinedBtn = button("Joined track", "Add all the track joined to these pieces", h.selectJoined, "chip text");
-    this.doneBtn = button("Done", "Finish picking", h.doneSelecting, "chip text primary");
-    this.groupRow.append(this.joinedBtn, this.doneBtn);
-    this.leverList.hidden = true;
-    this.reachList.hidden = true;
-    this.haltRow.hidden = true;
-    this.signalModes.hidden = true;
-    this.signalModes.setAttribute("role", "group");
-    this.signalModes.setAttribute("aria-label", "How this signal works");
-    this.signalLearn.type = "button";
-    this.signalLearn.hidden = true;
-    this.signalLearn.dataset.explainer = "signals";
-    this.signalLearn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.showExplainer("signals");
-    });
-    this.bringOutBtn.type = "button";
-    this.bringOutBtn.hidden = true;
-    this.bringOutBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      this.bringOutTap?.();
-    });
-    this.pieceCard.append(this.pieceTitle, this.pieceDetail, this.bringOutBtn, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, this.haltRow, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
-    this.root.appendChild(this.pieceCard);
+    this.root.appendChild(this.piece.card);
 
     this.root.appendChild(this.depot.card);
 
@@ -805,7 +762,7 @@ export class Hud {
           e.preventDefault();
           this.trayPress(e, scroller, {
             tap: () => {
-              if (this.lockedTap(b, item)) return;
+              if (this.notes.lockedTap(b, item)) return;
               this.chooseLandTool(this.landTool === tool && !this.landTabOpen ? null : tool);
             },
             details,
@@ -822,7 +779,7 @@ export class Hud {
         b.title = "Drag onto the map, or click then click the map";
         b.addEventListener("pointerdown", (e) => {
           e.preventDefault();
-          this.trayPress(e, scroller, { pick: (move) => this.handlers.trayPointerDown(item, move), tap: (up) => this.tapTrayItem(b, item, up, () => this.handlers.trayTap(item, up.pointerType)), details });
+          this.trayPress(e, scroller, { pick: (move) => this.handlers.trayPointerDown(item, move), tap: (up) => this.notes.tapTrayItem(b, item, up, () => this.handlers.trayTap(item, up.pointerType)), details });
         });
       } else {
         // A crossing's style (barriers, gates) only goes on a level crossing: it says it needs a road.
@@ -843,7 +800,7 @@ export class Hud {
             pick: (move) => this.handlers.trayPointerDown(item, move),
             // (On touch a tap carries nothing: the place card shows what it is a moment, with its Game-mode note.)
             tap: (up) =>
-              this.tapTrayItem(b, item, up, () => {
+              this.notes.tapTrayItem(b, item, up, () => {
                 if (up.pointerType !== "touch") this.handlers.trayTap(item, up.pointerType);
                 else if (crossing) this.toast(tip);
               }),
@@ -1345,82 +1302,9 @@ export class Hud {
    * picker can open on (null: none). Set by the game (Game mode).
    */
   trayLock: ((item: TrayItem) => { text: string; jump: string | null } | null) | null = null;
-  private lockNoteEl: HTMLElement | null = null;
-  private lockNoteTimer = 0;
-  private lockNoteOff: (() => void) | null = null;
-
-  /**
-   * A tap (or click) on a locked tray tile: a note over it says how to unlock it, with "Show in Research" to open the
-   * picker on that blueprint. Nothing is picked up. Returns false if the tile isn't locked (the tap goes on as usual).
-   */
-  private lockedTap(b: HTMLElement, item: TrayItem): boolean {
-    if (!b.classList.contains("locked")) return false;
-    const lock = this.trayLock?.(item);
-    if (!lock) return false;
-    this.showLockNote(b, item.label, lock);
-    return true;
-  }
-
-  private showLockNote(b: HTMLElement, name: string, lock: { text: string; jump: string | null }): void {
-    this.hideLockNote();
-    this.handlers.buttonTap();
-    const note = (this.lockNoteEl ??= el("div", "lock-note"));
-    note.setAttribute("role", "status");
-    note.innerHTML = "";
-    const title = el("div", "lock-note-name");
-    title.textContent = `🔒 ${name}`;
-    const how = el("div", "lock-note-how");
-    how.textContent = lock.text;
-    note.append(title, how);
-    if (lock.jump && this.handlers.showResearch) {
-      const id = lock.jump;
-      const go = button(`<span aria-hidden="true">📘</span> Show in Research`, "Open Research on what unlocks it", () => {
-        this.hideLockNote();
-        this.handlers.showResearch!(id);
-      }, "chip text primary lock-note-go");
-      note.appendChild(go);
-    }
-    document.body.appendChild(note);
-    note.hidden = false;
-    // Over the tile (the tray is at the bottom), its notch pointing at it, kept on the screen.
-    const r = b.getBoundingClientRect();
-    const w = note.offsetWidth;
-    const x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
-    note.style.left = `${Math.round(x)}px`;
-    note.style.bottom = `${Math.round(window.innerHeight - r.top + 10)}px`;
-    note.style.setProperty("--notch", `${Math.round(Math.min(Math.max(16, r.left + r.width / 2 - x), w - 16))}px`);
-    note.classList.remove("in");
-    void note.offsetWidth;
-    note.classList.add("in");
-    // Gone with a tap anywhere else, the tray scrolled, a key, or after a while (long enough to read and tap).
-    const away = (e: Event) => {
-      if (e.target instanceof Node && (note.contains(e.target) || b.contains(e.target))) return;
-      this.hideLockNote();
-    };
-    const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape") this.hideLockNote();
-    };
-    const scroll = () => this.hideLockNote();
-    const scroller = b.closest(".scroller");
-    document.addEventListener("pointerdown", away, true);
-    document.addEventListener("keydown", key);
-    scroller?.addEventListener("scroll", scroll, { passive: true });
-    window.addEventListener("resize", scroll);
-    this.lockNoteOff = () => {
-      document.removeEventListener("pointerdown", away, true);
-      document.removeEventListener("keydown", key);
-      scroller?.removeEventListener("scroll", scroll);
-      window.removeEventListener("resize", scroll);
-    };
-    this.lockNoteTimer = window.setTimeout(() => this.hideLockNote(), 9000);
-  }
-
   /** Take the locked tile's note away (if it's up). */
   hideLockNote(): void {
-    clearTimeout(this.lockNoteTimer);
-    this.lockNoteOff?.();
-    this.lockNoteOff = null;
-    if (this.lockNoteEl) this.lockNoteEl.hidden = true;
+    this.notes.hideLockNote();
   }
 
   refreshTrayBadges(): void {
@@ -2022,13 +1906,14 @@ export class Hud {
 
 
 
+  /** 👑 Bring out, on the Royal shed's card (`showShedRow`). */
+  get bringOutBtn(): HTMLButtonElement {
+    return this.piece.bringOutBtn;
+  }
+
   /** The Royal shed's row on its piece card: Bring out (`label`, `ready`), or hidden (`label` ""). */
   showShedRow(label: string, ready: boolean, onTap: () => void): void {
-    this.bringOutBtn.hidden = label === "";
-    this.bringOutBtn.textContent = label;
-    this.bringOutBtn.classList.toggle("refused", !ready);
-    this.bringOutBtn.setAttribute("aria-disabled", String(!ready));
-    this.bringOutTap = ready ? onTap : null;
+    this.piece.showShedRow(label, ready, onTap);
   }
 
 
@@ -2066,149 +1951,47 @@ export class Hud {
 
   /** The card for a selected track piece, or (with a title, and no Flip) a prop, or (no Rotate either) scenery. */
   showPieceCard(flippable: boolean, title = "Track piece", canFlip = true, canRotate = true, canGroup = false, detail = ""): void {
-    this.hideCards();
-    this.pieceCard.hidden = false;
-    this.root.classList.add("card-open");
-    setStatedTitle(this.pieceTitle, title);
-    this.pieceDetail.textContent = detail;
-    this.pieceDetail.hidden = detail === "";
-    this.bringOutBtn.hidden = true;
-    this.pieceDetail.classList.remove("warn");
-    this.flipBtn.hidden = !canFlip;
-    this.rotateBtn.hidden = !canRotate;
-    this.flipBtn.disabled = !flippable;
-    if (this.rotateBtn.parentElement !== this.pieceRow) this.pieceRow.append(this.rotateBtn, this.flipBtn, this.deleteBtn);
-    this.pieceRow.hidden = false;
-    this.rotateBtn.textContent = "Rotate";
-    this.rotateBtn.disabled = false;
-    this.deleteBtn.disabled = false;
-    this.deleteBtn.textContent = "Delete";
-    this.deleteBtn.title = "Remove this piece (Del)";
-    this.selectMoreBtn.hidden = !canGroup;
-    this.groupHint.hidden = true;
-    this.groupRow.hidden = true;
-    this.leverList.hidden = true;
-    this.reachList.hidden = true;
-    this.haltRow.hidden = true;
-    this.signalModes.hidden = true;
-    this.signalLearn.hidden = true;
-    this.pieceCard.classList.remove("group");
+    this.piece.showPieceCard(flippable, title, canFlip, canRotate, canGroup, detail);
   }
 
-  /**
-   * On the open piece card, an extra stop's (Game mode's halts): its detail said as a warning when it serves no town
-   * (`none`), a line of help (`help`, or none), and a chip for each other town it could serve (`others`); a tap calls
-   * `onPick` with its index. Built on the tap and after a pick, never per frame.
-   */
+  /** On the open piece card, an extra stop's (Game mode's halts): its help and a chip for each other town it could serve. */
   showHaltCard(none: boolean, help: string, others: readonly { label: string; title: string }[], onPick: (i: number) => void): void {
-    this.pieceDetail.classList.toggle("warn", none);
-    const rows: HTMLElement[] = [];
-    if (help) rows.push(el("div", "card-hint halt-help", help));
-    for (const [i, o] of others.entries()) rows.push(button(o.label, o.title, () => onPick(i), "chip text halt-town"));
-    this.haltRow.replaceChildren(...rows);
-    this.haltRow.hidden = rows.length === 0;
+    this.piece.showHaltCard(none, help, others, onPick);
   }
 
-  /**
-   * On the open piece card (a signal box or lever frame's): the points and signals near it, each a chip saying which
-   * way it's set; a tap throws it (`onThrow` with its index). An empty list says there are none near.
-   */
   /** The open piece card's title, changed in place (a signal's: what it shows now, as its aspect changes). */
   setPieceTitle(title: string): void {
-    if (this.pieceTitle.textContent !== title) setStatedTitle(this.pieceTitle, title);
+    this.piece.setPieceTitle(title);
   }
 
   /** The open piece card's detail line said as a warning (`warn-ink`: a signal too short to wait at). */
   setPieceDetailWarn(warn: boolean): void {
-    this.pieceDetail.classList.toggle("warn", warn);
+    this.piece.setPieceDetailWarn(warn);
   }
 
   /** The open piece card's delete button said otherwise (a signal's: "Remove signals"); `showPieceCard` sets it back. */
   setDeleteLabel(label: string, title: string): void {
-    this.deleteBtn.textContent = label;
-    this.deleteBtn.title = title;
+    this.piece.setDeleteLabel(label, title);
   }
 
-  /**
-   * On a signal's card: its modes, each a chip (`modes`, the one `on` pressed); a tap on another calls `onPick` with its
-   * index. Built when the card is shown or changes, never per frame.
-   */
+  /** On a signal's card: its modes, each a chip (`modes`, the one `on` pressed); a tap on another calls `onPick`. */
   showSignalModes(modes: readonly { label: string; title: string; lamps: readonly ("red" | "green")[] }[], on: number, onPick: (i: number) => void): void {
-    this.signalModes.replaceChildren(
-      ...modes.map((m, i) => {
-        const b = button("", m.title, () => {
-          if (i !== on) onPick(i);
-        }, `chip text signal-mode${i === on ? " active" : ""}`);
-        // (Its lamps as the signal shows them: round lights drawn in CSS, not emoji the font hasn't got.)
-        const lamps = el("span", "signal-mode-lamps");
-        lamps.append(...m.lamps.map((c) => el("span", `signal-lamp ${c}`)));
-        b.append(lamps, el("span", "signal-mode-name", m.label));
-        b.setAttribute("aria-pressed", String(i === on));
-        // (Said by its name, as it reads, its description after: WCAG 2.5.3.)
-        b.setAttribute("aria-label", m.label);
-        b.setAttribute("aria-description", m.title);
-        b.dataset.mode = String(i);
-        return b;
-      }),
-    );
-    this.signalModes.hidden = false;
-    this.signalLearn.hidden = false;
+    this.piece.showSignalModes(modes, on, onPick);
   }
 
+  /** On a signal box or lever frame's card: the points and signals near it, each a chip to throw (`onThrow`). */
   showLevers(levers: readonly { label: string; title: string }[], onThrow: (i: number) => void): void {
-    this.leverList.replaceChildren(
-      ...(levers.length === 0 ? [el("div", "card-hint", "No points or signals near: put it by a junction")] : levers.map((l, i) => button(l.label, l.title, () => onThrow(i), "chip text lever-chip"))),
-    );
-    this.leverList.hidden = false;
+    this.piece.showLevers(levers, onThrow);
   }
 
-  /**
-   * On a signal box's card, with the Telegraph: the trains in its reach (`trains`, nearest first), each a row with its
-   * name and Call home (`onCall` with its index); `called` marks those already on their way. Built on the tap and after
-   * each call, never per frame. An empty list says none are near.
-   */
+  /** On a signal box's card, with the Telegraph: the trains in its reach, each with Call home (`onCall`). */
   showReachTrains(trains: readonly { name: string; called: boolean }[], onCall: (i: number) => void): void {
-    const head = el("div", "reach-head", `🔔 Trains in reach (${trains.length})`);
-    const rows =
-      trains.length === 0
-        ? [el("div", "card-hint", "No trains near: wire telegraph poles along the line to see further")]
-        : trains.map((t, i) => {
-            const row = el("div", "reach-row");
-            const call = button(t.called ? "Coming home" : "Call home", `Call ${t.name} home`, () => onCall(i), "chip text reach-call");
-            call.disabled = t.called;
-            row.append(el("span", "reach-name", `🚂 ${t.name}`), call);
-            return row;
-          });
-    this.reachList.replaceChildren(head, ...rows);
-    this.reachList.hidden = false;
+    this.piece.showReachTrains(trains, onCall);
   }
 
   /** The card while picking several pieces: how many, what a tap and a drag do, and what can be done to them all. */
   showGroupCard(count: number, canAddJoined: boolean): void {
-    if (this.pieceCard.hidden || !this.pieceCard.classList.contains("group")) {
-      this.hideCards();
-      this.pieceCard.hidden = false;
-      this.root.classList.add("card-open");
-      this.pieceCard.classList.add("group");
-      this.root.classList.add("picking");
-    }
-    this.pieceDetail.hidden = true;
-    this.pieceTitle.textContent = count === 1 ? "1 piece picked" : `${count} pieces picked`;
-    this.groupHint.textContent = count === 0 ? "Tap track to pick it" : "Tap track to pick more · drag to move together";
-    // One row: what to do to them all, then Done.
-    if (this.rotateBtn.parentElement !== this.groupRow) this.groupRow.insertBefore(this.rotateBtn, this.doneBtn);
-    this.groupRow.insertBefore(this.deleteBtn, this.doneBtn);
-    this.pieceRow.hidden = true;
-    this.groupHint.hidden = false;
-    this.groupRow.hidden = false;
-    this.flipBtn.hidden = true;
-    this.rotateBtn.hidden = false;
-    this.rotateBtn.textContent = "Turn";
-    this.rotateBtn.disabled = count === 0;
-    this.deleteBtn.disabled = count === 0;
-    this.deleteBtn.title = "Remove these pieces (Del)";
-    this.joinedBtn.disabled = !canAddJoined;
-    this.selectMoreBtn.hidden = true;
+    this.piece.showGroupCard(count, canAddJoined);
   }
 
   /**
@@ -2589,7 +2372,7 @@ export class Hud {
    * boat's, a secret's). What the player is reading: a growth sheet waits for it (main.ts, `grew`).
    */
   get cardOpen(): boolean {
-    return !this.depot.card.hidden || !this.trains.engineCard.hidden || !this.trains.carCard.hidden || !this.pieceCard.hidden || !this.ruinCard.hidden || !this.landCard.hidden || this.ownCards.some((c) => !c.hidden);
+    return !this.depot.card.hidden || !this.trains.engineCard.hidden || !this.trains.carCard.hidden || !this.piece.card.hidden || !this.ruinCard.hidden || !this.landCard.hidden || this.ownCards.some((c) => !c.hidden);
   }
 
   /** Called when a card changes size (as it opens, as its rows fill in): the view may make room for what it's for. */
@@ -2606,7 +2389,7 @@ export class Hud {
 
   /** Where the open card for one thing (an engine, a car, a piece, a depot) is on screen, or null. */
   openCardRect(): DOMRect | null {
-    for (const c of [this.trains.engineCard, this.trains.carCard, this.pieceCard, this.depot.card, this.ruinCard]) {
+    for (const c of [this.trains.engineCard, this.trains.carCard, this.piece.card, this.depot.card, this.ruinCard]) {
       if (!c.hidden && !c.classList.contains("group") && c.offsetParent !== null) return c.getBoundingClientRect();
     }
     return null;
@@ -2642,148 +2425,21 @@ export class Hud {
     this.ruinCard.hidden = true;
     this.trains.engineCard.hidden = true;
     this.trains.carCard.hidden = true;
-    this.pieceCard.hidden = true;
-    this.pieceCard.classList.remove("group");
+    this.piece.hide();
     this.root.classList.remove("picking");
   }
 
-  /**
-   * The place card: an item's name, what it does and what sets it apart (piece-info's `placeCardInfo`), docked above
-   * the tray over the item while it's ready to place (clicked, or a road tapped), so the choice is explained without
-   * covering the map's middle. On touch, a tap that makes nothing ready (a train, a piece) shows it a moment instead
-   * (`timed`). A locked tile's tap shows its lock note instead (`lockedTap`). `pointer-events: none`: it never takes a drop or a
-   * click. Built only when it's shown for a new item (a selection change), never per frame or pointer move.
-   */
-  private placeCard: { el: HTMLElement | null; key: string | null; timed: boolean; timer: number } = { el: null, key: null, timed: false, timer: 0 };
-
-  /** A tap on a tray item: `run` does what a tap does; then the place card for what it made ready, or a moment's. */
-  private tapTrayItem(b: HTMLElement, item: TrayItem, up: PointerEvent, run: () => void): void {
-    const key = b.dataset.key ?? null;
-    // (Whatever card was up gives way to this tap's.)
-    if (this.placeCard.key !== key) this.hidePlaceCard();
-    // Locked: its note says how to unlock it, with Show in Research (and nothing is picked up).
-    if (this.lockedTap(b, item)) return;
-    const before = this.armedKey;
-    run();
-    if (key && this.armedKey === key && before !== key) this.showPlaceCard(b, item, false);
-    else if (up.pointerType === "touch" && before !== key && this.placeCard.key !== key) this.showPlaceCard(b, item, true);
-    else this.hidePlaceCard();
-  }
-
   /** How long a place card shown by a tap that made nothing ready stays up (ms). */
-  static readonly PLACE_CARD_MS = 3500;
-
-  private showPlaceCard(b: HTMLElement, item: TrayItem, timed: boolean): void {
-    const card = this.placeCard;
-    clearTimeout(card.timer);
-    if (!card.el) {
-      card.el = el("div", "place-card");
-      card.el.setAttribute("role", "status");
-      card.el.hidden = true;
-      document.body.appendChild(card.el);
-      // Kept over its item when the screen changes (a turn of the phone).
-      window.addEventListener("resize", () => {
-        if (card.key === null) return;
-        const at = this.tray.querySelector<HTMLElement>(`.tray-item[data-key="${CSS.escape(card.key)}"]`);
-        if (at) this.placeCardAt(at);
-        else this.hidePlaceCard();
-      });
-    }
-    const info = placeCardInfo(item);
-    const line = (cls: string, text: string) => {
-      const d = el("div", cls);
-      d.textContent = text;
-      return d;
-    };
-    const lines: HTMLElement[] = [line("pc-name", info.name), line("pc-what", info.detail), ...info.facts.map((f) => line("pc-fact", f))];
-    // What it does in Game mode (a caboose: makes its train a bit faster).
-    if (item.kind === "train" && this.trayMode === "game" && item.gameDetail) lines.push(line("pc-fact", item.gameDetail));
-    // Learn more, for an item with an explainer (a signal): a short sheet on how it works. Placing goes on after.
-    const more = explainerIdFor(item);
-    const canFlip = item.kind === "signal" && !!item.oneWay && !!this.handlers.flipSignal;
-    if (more || canFlip) {
-      const actions = el("div", "pc-actions");
-      if (more) {
-        const b = el("button", "learn-more pc-learn", "Learn more");
-        b.type = "button";
-        b.dataset.explainer = more;
-        b.setAttribute("aria-label", `Learn more about ${EXPLAINER_TITLES[more].toLowerCase()}`);
-        b.addEventListener("pointerdown", (e) => e.stopPropagation());
-        b.addEventListener("click", (e) => {
-          e.stopPropagation();
-          // (Put by while its sheet is open, and back after, over its item, if it's still that item's: placing goes on.
-          // A moment's card has its moment again.)
-          clearTimeout(card.timer);
-          const key = card.key;
-          card.el!.hidden = true;
-          this.showExplainer(more, () => {
-            if (card.key === null || card.key !== key) return;
-            const at = this.tray.querySelector<HTMLElement>(`.tray-item[data-key="${CSS.escape(card.key)}"]`);
-            if (at) this.placeCardAt(at);
-            else this.hidePlaceCard();
-            if (card.timed) card.timer = window.setTimeout(() => this.hidePlaceCard(), Hud.PLACE_CARD_MS);
-          });
-        });
-        actions.append(b);
-      }
-      if (canFlip) {
-        const flip = el("button", "chip text pc-flip", "⇄ Flip direction");
-        flip.type = "button";
-        flip.title = "Flip which way the next one-way signal faces (R)";
-        flip.setAttribute("aria-pressed", "false");
-        flip.addEventListener("pointerdown", (e) => e.stopPropagation());
-        flip.addEventListener("click", (e) => {
-          e.stopPropagation();
-          const flipped = this.handlers.flipSignal?.() ?? false;
-          flip.classList.toggle("on", flipped);
-          flip.setAttribute("aria-pressed", String(flipped));
-        });
-        actions.append(flip);
-      }
-      lines.push(actions);
-    }
-    card.el.replaceChildren(...lines);
-    this.hideLockNote();
-    this.tray.querySelector(".tray-item.has-card")?.classList.remove("has-card");
-    b.classList.add("has-card");
-    card.key = b.dataset.key ?? null;
-    card.timed = timed;
-    // (Its details from a hover or long press would sit in the same place, saying less.)
-    this.tips.hide();
-    this.placeCardAt(b);
-    if (timed) card.timer = window.setTimeout(() => this.hidePlaceCard(), Hud.PLACE_CARD_MS);
-  }
-
-  /** Dock the place card above the tray, over item `b` (kept on the screen). */
-  private placeCardAt(b: HTMLElement): void {
-    const c = this.placeCard.el!;
-    c.hidden = false;
-    const r = b.getBoundingClientRect();
-    // Over the tray and anything standing on it (Clear, Turn and Flip), so nothing of the tray is hidden.
-    let top = Math.min(r.top, this.tray.getBoundingClientRect().top);
-    for (const t of this.tray.querySelectorAll<HTMLElement>(".tray-tools > *")) {
-      const box = t.getBoundingClientRect();
-      if (box.height > 0 && box.right > 0) top = Math.min(top, box.top);
-    }
-    const w = c.offsetWidth;
-    const x = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
-    c.style.left = `${Math.round(x)}px`;
-    c.style.bottom = `${Math.round(window.innerHeight - top + 8)}px`;
-  }
+  static readonly PLACE_CARD_MS = TrayNotes.PLACE_CARD_MS;
 
   /** The place card taken away (placing ended, or its moment is up). */
   hidePlaceCard(): void {
-    const card = this.placeCard;
-    clearTimeout(card.timer);
-    if (card.key === null) return;
-    card.key = null;
-    card.el!.hidden = true;
-    this.tray.querySelector(".tray-item.has-card")?.classList.remove("has-card");
+    this.notes.hidePlaceCard();
   }
 
   /** Something from the tray was put down: the item's card has said its piece (the next goes down without it). */
   trayPlaced(): void {
-    if (this.placeCard.key !== null && !this.placeCard.timed) this.hidePlaceCard();
+    this.notes.trayPlaced();
   }
 
   /** Open the "Learn more" sheet for explainer `id` (`onClose` once it's closed). */
@@ -2809,7 +2465,7 @@ export class Hud {
 
   /** The key of the item whose place card is up, or null (for tests). */
   get placeCardShown(): string | null {
-    return this.placeCard.key;
+    return this.notes.placeCardShown;
   }
 
   /** The tray piece readied for placing with taps (`trayKey`), or null. */
@@ -2820,7 +2476,8 @@ export class Hud {
   setArmed(key: string | null, carried = false): void {
     if (key === this.armedKey && carried === this.armedCarried) return;
     // Placing ended (put away, or something else made ready): its card goes too.
-    if (this.placeCard.key !== null && key !== this.placeCard.key) this.hidePlaceCard();
+    const shown = this.notes.placeCardShown;
+    if (shown !== null && key !== shown) this.notes.hidePlaceCard();
     this.armedKey = key;
     this.armedCarried = carried;
     this.tray.querySelectorAll<HTMLElement>(".tray-item[data-key]").forEach((b) => {
@@ -2872,27 +2529,4 @@ export class Hud {
     const r = this.tray.getBoundingClientRect();
     return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   }
-}
-
-/**
- * A card's title that says a state after a " · " ("Signal · red: a train is on the line ahead"): the name stays the
- * title, one line, and the state goes on its own line under it in body type (docs/agents/card-system.md: a title never
- * wraps into a paragraph). The text is kept whole (the " · " hidden, not dropped), so the title reads as before.
- */
-export function setStatedTitle(el: HTMLElement, title: string): void {
-  const at = title.indexOf(" · ");
-  if (at < 0) {
-    el.textContent = title;
-    return;
-  }
-  const main = document.createElement("span");
-  main.className = "title-main";
-  main.textContent = title.slice(0, at);
-  const sep = document.createElement("span");
-  sep.className = "title-sep";
-  sep.textContent = " · ";
-  const state = document.createElement("span");
-  state.className = "title-state";
-  state.textContent = title.slice(at + 3);
-  el.replaceChildren(main, sep, state);
 }
