@@ -11,7 +11,6 @@ import type { Hud, TrayItem } from "../ui/hud";
 import { pieceInfo } from "../ui/piece-info";
 import { haltCard, pickHaltTown } from "./halt-card";
 import type { SiteMove } from "./grand";
-import { streetTown } from "./street-moves";
 import { movableBuilding } from "./town-moves";
 import { LandEditor, sceneryCells } from "../landscape/edit";
 import type { PropPose } from "../props/store";
@@ -21,7 +20,6 @@ import type { Game } from "./game";
 import { pointsSetFor } from "./engine-status";
 import { INDUSTRY_ROLE } from "./world";
 import { ruinAt } from "./map-sites";
-import { haltOfSite, secretOfPiece } from "./secrets";
 import { RoadHand, type RoadTill } from "./road-hand";
 import { DrawHand } from "./draw-hand";
 import { EraseHand } from "./erase-hand";
@@ -33,8 +31,9 @@ import { GroupHand } from "./group-hand";
 import { TrayHand } from "./tray-hand";
 import { PieceDragHand } from "./piece-drag-hand";
 import { PlaceRules } from "./place-rules";
+import { PressHold } from "./press-hold";
+import { TapHand } from "./tap-hand";
 import { branchesOff } from "./draw-junctions";
-import { deckLiesAlong, deckRoadAt } from "./deck-roads";
 import { pressDraws } from "./draw-press";
 import type { TrackRules } from "./track-rules";
 import { planUnderpassAhead, type DigPlan } from "./underpass-dig";
@@ -42,12 +41,12 @@ import { planTunnel, type TunnelPlan } from "./tunnel-dig";
 
 import { warmDrawing } from "../track/draw-path";
 import { dragMoves, dragSlop } from "./drag-rule";
-import { PinHint, type PinHintState } from "./switch-pin";
-import { branchStrayed, decideHold, HOLD_MS, HOLD_SLOP, holdPicksUp, PIN_HOLD_MS, undoesHold } from "./touch-hold";
+import { PinHint } from "./switch-pin";
+import { decideHold, HOLD_MS, HOLD_SLOP, PIN_HOLD_MS, undoesHold } from "./touch-hold";
 import { hintSeen, markHintSeen } from "../ui/prefs";
 import type { CargoKind, StoreMode } from "../economy";
 import { nextCoarse, nextFine, twistHeading } from "./headings";
-import { leverSlackOnPress, pressPins, slackTapThrows } from "./touch-pick";
+import { leverSlackOnPress, slackTapThrows } from "./touch-pick";
 import { LIFT_NAME, liftHeldMessage } from "./lift-notice";
 import {
   angleDelta,
@@ -198,6 +197,10 @@ export class Interaction {
   private readonly pieceDragHand: PieceDragHand;
   /** Where a piece or prop may go, and what's said when it can't (src/game/place-rules.ts). */
   private readonly placeRules: PlaceRules;
+  /** What a tap does, by what's under it (src/game/tap-hand.ts). */
+  private readonly taps: TapHand;
+  /** A press's timers: a finger resting picks up (a hold), or pins a lever (src/game/press-hold.ts). */
+  private readonly holds: PressHold;
 
   constructor(
     private readonly game: Game,
@@ -309,7 +312,7 @@ export class Interaction {
       routeGroup: () => this.routeGroup,
       hasTapStopDisc: () => !!this.onTapStopDisc,
       hasTapInsertDisc: () => !!this.onTapInsertDisc,
-      deckRoadMeant: (p) => this.deckRoadMeant(p),
+      deckRoadMeant: (p) => this.taps.deckRoadMeant(p),
       onSpan: (pieceId, x, z) => this.onSpan(pieceId, x, z),
       squareAt: (x, y) => this.squareAt(x, y),
     });
@@ -468,6 +471,64 @@ export class Interaction {
       toast: (text) => hud.toast(text),
       onGrow: () => this.onDrawGrow?.(),
       onPlaced: (i) => this.onDrawLaid?.(i),
+    });
+    this.taps = new TapHand({
+      game,
+      hud,
+      roads: this.roads,
+      signals: this.signals,
+      trainHand: this.trainHand,
+      propHand: this.propHand,
+      groupHand: this.groupHand,
+      placeRules: this.placeRules,
+      picking: () => this.picking,
+      sitePending: () => this.sitePending,
+      townCard: () => this.townCard,
+      selectedCar: () => this.selectedCar,
+      setSelectedCar: (id) => {
+        this.selectedCar = id;
+      },
+      onPickPlace: () => this.onPickPlace,
+      onNoStation: () => this.onNoStation,
+      onSecretTap: () => this.onSecretTap,
+      onTapStopDisc: () => this.onTapStopDisc,
+      onTapInsertDisc: () => this.onTapInsertDisc,
+      onPickVia: () => this.onPickVia,
+      onLeavePlanning: () => this.onLeavePlanning,
+      onRuinTap: () => this.onRuinTap,
+      onPlaced: () => this.onPlaced,
+      deckRoads: () => this.deckRoads,
+      changed: () => this.changed(),
+      clearSelection: () => this.clearSelection(),
+      selectPiece: (id) => this.selectPiece(id),
+      hintDrag: () => this.hintDrag(),
+      keepClearOfCard: (at) => this.keepClearOfCard(at),
+      throwLever: (pieceId, road, corner, deckTo) => this.throwLever(pieceId, road, corner, deckTo),
+    });
+    this.holds = new PressHold({
+      game,
+      hud,
+      roads: this.roads,
+      draw: this.draw,
+      placeRules: this.placeRules,
+      pinHint: this.pinHint,
+      touches: this.touches,
+      getMode: () => this.mode,
+      setMode: (m) => {
+        this.mode = m;
+      },
+      drawing: () => this.drawing,
+      drawsNow: () => this.drawsNow,
+      picking: () => this.picking,
+      onPickPlace: () => this.onPickPlace,
+      dragsWhatsPressed: (press, pointerType) => this.dragsWhatsPressed(press, pointerType),
+      startDrag: (m) => this.startDrag(m),
+      updateDrag: (x, y) => this.updateDrag(x, y),
+      updateDrawFrom: (e) => this.updateDrawFrom(e),
+      cancel: () => this.cancel(),
+      clearSelection: () => this.clearSelection(),
+      selectMark: (id) => this.selectMark(id),
+      togglePin: (pieceId, cue) => this.togglePin(pieceId, cue),
     });
     // A left drag pans through TouchCamera, like one finger (the ground stays under the pointer); OrbitControls keeps
     // the right button (turn and tilt) and the middle (zoom).
@@ -843,7 +904,7 @@ export class Interaction {
     if (m.kind === "drag-prop" && m.town) return false;
     // A second finger that came down before a hold had picked the piece up (a busy phone runs the hold's timer before
     // it hands over the finger) cancels it, as a second finger during a hold always has: two fingers move the view.
-    if (this.holdFrom !== null && e.timeStamp < this.holdFrom + HOLD_MS) return false;
+    if (this.holds.holdFrom !== null && e.timeStamp < this.holds.holdFrom + HOLD_MS) return false;
     const start = this.twistAngle(e.clientX, e.clientY);
     if (start === null) return false;
     // (The camera keeps still under the second finger: a drag out of the tray leaves it free, the finger being off the map.)
@@ -979,7 +1040,7 @@ export class Interaction {
     let far = false;
     // (A tap on a road that turns a turntable to it, as a lever's, is from any zoom (`deckRoadMeant`): only a tap,
     // though: from out of reach the piece isn't held or dragged, a drag there pans.)
-    if (hit?.kind === "piece" && !this.picking && !place && !this.withinReach(hit.pieceId) && this.deckRoadMeant(hit)) hit = { ...hit, tapOnly: true };
+    if (hit?.kind === "piece" && !this.picking && !place && !this.withinReach(hit.pieceId) && this.taps.deckRoadMeant(hit)) hit = { ...hit, tapOnly: true };
     else if (hit?.kind === "piece" && !this.picking && !place && !this.withinReach(hit.pieceId)) {
       const p = this.drawsNow ? this.game.layout.getPiece(hit.pieceId) : undefined;
       if (p && branchesOff(p.type) && this.placeRules.fixedLabel(hit.pieceId) === null) far = true;
@@ -1026,7 +1087,7 @@ export class Interaction {
       const p = this.game.layout.getPiece(hit.pieceId);
       if (p && branchesOff(p.type)) {
         press.branch = hit.pieceId;
-        press.across = this.screenAcross(ground, p.pose.heading);
+        press.across = this.holds.screenAcross(ground, p.pose.heading);
         press.far = far;
       }
     }
@@ -1037,8 +1098,8 @@ export class Interaction {
       return;
     }
     this.mode = press;
-    this.armHold(press, e.timeStamp);
-    this.armPin(press, e.timeStamp);
+    this.holds.armHold(press, e.timeStamp);
+    this.holds.armPin(press, e.timeStamp);
   }
 
   /**
@@ -1128,7 +1189,7 @@ export class Interaction {
       this.applyTwist();
       return;
     }
-    if (this.vetoPin(e)) return;
+    if (this.holds.vetoPin(e)) return;
     if (m.kind === "idle" || m.pointerId !== e.pointerId) return;
     if (tw) {
       // The holding finger moved: the piece goes with it, and turns as the line between the fingers does.
@@ -1144,14 +1205,14 @@ export class Interaction {
       for (const c of coalesced(e)) this.signals.run(m, c.clientX, c.clientY);
       return;
     }
-    if (this.vetoHold(e)) return;
+    if (this.holds.vetoHold(e)) return;
     if (m.kind === "draw-track") {
-      this.feelBranch(e);
+      this.holds.feelBranch(e);
       this.updateDrawFrom(e);
       return;
     }
-    const still = this.heldStill;
-    if (still && still.pointerId === e.pointerId && Math.hypot(e.clientX - still.x, e.clientY - still.y) >= HOLD_SLOP) this.heldStill = null;
+    const still = this.holds.heldStill;
+    if (still && still.pointerId === e.pointerId && Math.hypot(e.clientX - still.x, e.clientY - still.y) >= HOLD_SLOP) this.holds.heldStill = null;
     if (m.kind === "press") {
       const travel = Math.hypot(e.clientX - m.x, e.clientY - m.y);
       if (m.pin) {
@@ -1173,7 +1234,7 @@ export class Interaction {
         let at = e.timeStamp - h.t;
         for (const c of coalesced(e)) {
           at = c.timeStamp - h.t;
-          if (h.strayedAt === null && this.strayed(m, c.clientX - m.x, c.clientY - m.y)) h.strayedAt = at;
+          if (h.strayedAt === null && this.holds.strayed(m, c.clientX - m.x, c.clientY - m.y)) h.strayedAt = at;
         }
         const outcome = decideHold(h.strayedAt, at, this.touches.size);
         // Still waiting, or held and not moved yet (the timer's frame picks it up; a held train waits for a move).
@@ -1182,7 +1243,7 @@ export class Interaction {
         m.hold = undefined;
         if (outcome === "hold") {
           // Rested long enough before it moved (the timer ran late, or a held train starts moving): picked up now.
-          if (!h.armed) this.holdCue();
+          if (!h.armed) this.holds.holdCue();
           if (!this.startDrag(m)) return;
           this.updateDrag(e.clientX, e.clientY);
           return;
@@ -1194,7 +1255,7 @@ export class Interaction {
           this.clearSelection();
           this.game.controls.enabled = false;
           this.mode = { kind: "draw-track", pointerId: m.pointerId };
-          this.feelBranch(e);
+          this.holds.feelBranch(e);
           this.updateDrawFrom(e);
         } else {
           this.mode = { kind: "idle" };
@@ -1272,99 +1333,6 @@ export class Interaction {
     return true;
   }
 
-  /**
-   * On touch, a press on something that isn't selected but a long press would pick up: wait to see whether the finger
-   * rests (a hold) or moves (a pan). The cue that it's been picked up is the thing lifting under the finger, and a short
-   * buzz where the phone has one.
-   */
-  private armHold(m: Extract<Mode, { kind: "press" }>, t: number): void {
-    // (Out of reach, a line's body is only branched off: see `far`. A road tapped to turn a deck, only tapped.)
-    if (m.far || (m.press.kind === "piece" && m.press.tapOnly)) return;
-    const k = m.press.kind;
-    // (A town's house in Game mode is picked up as a piece is: a finger resting on it; a grand project's site too.)
-    // (And a town's street, as its houses: issue #18.)
-    const house = (m.press.kind === "prop" && (this.placeRules.townHouse(m.press.propId) || this.placeRules.grandSite(m.press.propId))) || (m.press.kind === "road" && this.roads.townStreet(m.press.cell));
-    const target = k === "piece" || k === "car" || k === "depot" || k === "cargo" ? k : house || k === "signal" ? "piece" : null;
-    // Drawing, on a line's body: a drag draws a branch, so a long press (a mouse's too) is how the piece is picked up.
-    // (Never while planning a route: then a press draws nothing, `drawsNow`, and a hold picks nothing up.)
-    const branch = this.drawsNow && m.branch !== undefined;
-    if (!branch && (!target || this.onPickPlace || !holdPicksUp(target, m.pointerType) || this.dragsWhatsPressed(m.press, m.pointerType))) return;
-    // Drawing is its own tool: a finger resting there neither picks anything up nor starts a line (Rail and road's).
-    // (But a town's house, which no line is drawn from, lifts as it does with drawing off.)
-    if (this.drawing && !branch && !house) return;
-    if (m.press.kind === "piece" && (this.picking || (this.placeRules.fixedLabel(m.press.pieceId) && !this.placeRules.movesAsPlaced(m.press.pieceId)))) return;
-    if (m.press.kind === "depot" && this.placeRules.movableIndustry(m.press.depotId) === -1) return;
-    m.hold = { timer: window.setTimeout(() => this.holdFired(m), HOLD_MS), t, strayedAt: null };
-    this.holdFrom = t;
-  }
-
-  /** When (event time) the last press that may become a hold came down, till the gesture ends: see `beginTwist`. */
-  private holdFrom: number | null = null;
-
-  /**
-   * A press on a switch's lever (or its semaphore), with a finger or a mouse: if it rests `PIN_HOLD_MS`, the switch is
-   * pinned (or unpinned), and letting go doesn't flip it as well; a tap still flips it. Decided as a pickup's hold is,
-   * by when things happened (see `pinFired`, `vetoPin`). Not a signal's lever, nor a deck's (they've nothing to pin),
-   * and never while planning a route (a press there is a floor tap: nothing comes to this).
-   */
-  private armPin(m: Extract<Mode, { kind: "press" }>, t: number): void {
-    if (m.press.kind !== "lever" || m.press.road || this.onPickPlace || !pressPins(m.press.slack)) return;
-    const piece = this.game.layout.getPiece(m.press.pieceId);
-    const def = piece && getPieceDef(piece.type, piece.flipped);
-    if (!def?.isSwitch || def.gated || def.signal) return;
-    m.pin = { timer: window.setTimeout(() => this.pinFired(m), PIN_HOLD_MS), t, strayedAt: null };
-  }
-
-  /** The pin's time is up: a frame on (moves a slow phone queued are seen first), pin it, if the press still rests. */
-  private pinFired(m: Extract<Mode, { kind: "press" }>): void {
-    requestAnimationFrame(() => {
-      const pin = m.pin;
-      if (this.mode !== m || !pin || m.press.kind !== "lever") return;
-      if (decideHold(pin.strayedAt, performance.now() - pin.t, this.touches.size, PIN_HOLD_MS) !== "hold") return;
-      m.pin = undefined;
-      if (m.hold) clearTimeout(m.hold.timer);
-      // The press is used up: letting go doesn't flip it as well.
-      this.mode = { kind: "idle" };
-      this.game.controls.enabled = true;
-      const hints = this.pinHint.state();
-      const said = this.togglePin(m.press.pieceId);
-      this.pinUnsure = { pointerId: m.pointerId, t: pin.t, x: m.x, y: m.y, pieceId: m.press.pieceId, corner: m.press.corner, hints, said };
-    });
-  }
-
-  /**
-   * Pinned by the pin's timer, before any move had been seen: a slow phone may deliver the moves of a pan (or the lift
-   * of a tap) only now. Settled (null) by the first move from after the pin's time.
-   */
-  private pinUnsure: { pointerId: number; t: number; x: number; y: number; pieceId: number; corner?: number; hints: PinHintState; said: string | null } | null = null;
-
-  /**
-   * A pin the late moves or lift undid (`pinUnsure`): unpinned, quietly, and what it said taken back (its toast, and
-   * the hints as they were), so the tap it really was says how to pin if that's still to say.
-   */
-  private undoPin(u: NonNullable<Interaction["pinUnsure"]>): void {
-    this.togglePin(u.pieceId, false);
-    this.pinHint.restore(u.hints);
-    if (u.said) this.hud.withdrawToast(u.said);
-  }
-
-  /** True if late moves showed a pin was really a pan: it's unpinned again (the view has the gesture from here). */
-  private vetoPin(e: PointerEvent): boolean {
-    const u = this.pinUnsure;
-    if (!u || u.pointerId !== e.pointerId) return false;
-    for (const c of coalesced(e)) {
-      const at = c.timeStamp - u.t;
-      if (at >= PIN_HOLD_MS) break;
-      if (undoesHold(at, Math.hypot(c.clientX - u.x, c.clientY - u.y), false, PIN_HOLD_MS)) {
-        this.pinUnsure = null;
-        this.undoPin(u);
-        return true;
-      }
-    }
-    if (e.timeStamp - u.t >= PIN_HOLD_MS) this.pinUnsure = null;
-    return false;
-  }
-
   /** The pinning hints (how to, what a pin does, unpinned). */
   private readonly pinHint = new PinHint();
 
@@ -1388,129 +1356,12 @@ export class Interaction {
     g.switchesChanged();
     this.onSwitched?.();
     if (!cue) return null;
-    this.holdCue();
+    this.holds.holdCue();
     const hint = this.pinHint.next(on);
     if (hint) this.hud.toast(hint, false, on ? 4200 : 1400);
     return hint;
   }
 
-  /** The hold's buzz a frame on, if `still()` says the pickup still stands then. */
-  private holdCueIf(still: () => boolean): void {
-    requestAnimationFrame(() => {
-      if (still()) this.holdCue();
-    });
-  }
-
-  /** The cue that something's been taken hold of: a short buzz where the phone has one (the lift is the rest). */
-  private holdCue(): void {
-    try {
-      navigator.vibrate?.(15);
-    } catch {
-      // (Some browsers refuse it without a gesture of their own: the lift is cue enough.)
-    }
-  }
-
-  /** Picked up with a hold and not moved since: letting go puts it back as it was (and selects it, as a tap would). */
-  private heldStill: { pointerId: number; x: number; y: number; press: Press } | null = null;
-
-  /**
-   * The hold's time is up. Not decided here and now: moves the browser has queued (a slow phone) are seen first, a
-   * frame on, and they say whether the finger had already strayed (a pan) before the time was up.
-   */
-  private holdFired(m: Extract<Mode, { kind: "press" }>): void {
-    requestAnimationFrame(() => {
-      const h = m.hold;
-      if (this.mode !== m || !h || h.armed) return;
-      const outcome = decideHold(h.strayedAt, performance.now() - h.t, this.touches.size);
-      if (outcome !== "hold") return;
-      // A signal: a long press opens its card (signals spec §4); a drag then moves it.
-      if (m.press.kind === "signal") {
-        m.hold = undefined;
-        this.selectMark(m.press.markId);
-        this.mode = { kind: "idle" };
-        this.game.controls.enabled = true;
-        this.holdCueIf(() => true);
-        return;
-      }
-      // A train is picked up once the finger moves: let go here and it's selected, still running, as it was.
-      if (m.press.kind === "car") {
-        h.armed = true;
-        this.holdCueIf(() => this.mode === m && !!m.hold?.armed);
-        return;
-      }
-      m.hold = undefined;
-      if (!this.startDrag(m)) return;
-      this.heldStill = { pointerId: m.pointerId, x: m.x, y: m.y, press: m.press };
-      this.heldUnsure = { pointerId: m.pointerId, x: m.x, y: m.y, t: h.t, press: m };
-      this.updateDrag(m.x, m.y);
-      // (The buzz waits a frame: moves a slow phone delivers late may yet undo the pickup, and it shouldn't buzz then.)
-      const drag = this.mode;
-      this.holdCueIf(() => this.mode === drag);
-    });
-  }
-
-  /**
-   * Picked up by the hold's timer, before any move had been seen: a slow phone may deliver the moves of a pan only now.
-   * If the first moves to come say the finger had strayed before the hold's time was up, it was a pan: put it back.
-   * Settled (null) by the first move from after that time.
-   */
-  private heldUnsure: { pointerId: number; x: number; y: number; t: number; press: Extract<Mode, { kind: "press" }> } | null = null;
-
-  /**
-   * A branch waiting for its way: the moves a slow phone ran together into this event, in order, so the switch faces
-   * the way the finger set off (see `DrawHand.feel`), on the event that starts the branch as on every one after.
-   */
-  private feelBranch(e: PointerEvent): void {
-    if (this.draw.branchPending) for (const c of coalesced(e)) this.draw.feel(c.clientX, c.clientY);
-  }
-
-  /** Has a press's finger strayed from where it came down (a pan; drawing, on a line's body, a branch): see `armHold`. */
-  private strayed(m: Extract<Mode, { kind: "press" }>, dx: number, dy: number): boolean {
-    return m.branch !== undefined && this.drawsNow ? branchStrayed(dx, dy, m.across) : Math.hypot(dx, dy) >= HOLD_SLOP;
-  }
-
-  /** The screen's unit normal to a line through world point `at` running at `heading` (for `branchStrayed`), or undefined. */
-  private screenAcross(at: Vector3, heading: number): [number, number] | undefined {
-    const cam = this.game.camera;
-    const a = at.clone().project(cam);
-    const b = new Vector3(at.x + Math.cos(heading) * 50, at.y, at.z + Math.sin(heading) * 50).project(cam);
-    // (Screen y runs down; the normal's sign doesn't matter.)
-    const dx = b.x - a.x;
-    const dy = -(b.y - a.y);
-    const r = this.game.canvas.getBoundingClientRect();
-    const sx = (dx * r.width) / 2;
-    const sy = (dy * r.height) / 2;
-    const l = Math.hypot(sx, sy);
-    return l < 1e-6 ? undefined : [-sy / l, sx / l];
-  }
-
-  /** True if the late moves undid a pickup that was really a pan (the view takes the gesture from here). */
-  private vetoHold(e: PointerEvent): boolean {
-    const u = this.heldUnsure;
-    if (!u || u.pointerId !== e.pointerId) return false;
-    for (const c of coalesced(e)) {
-      const at = c.timeStamp - u.t;
-      if (at >= HOLD_MS) break;
-      // (Drawing, on a line's body: a few pixels across it is enough, and it was a branch, not a pan.)
-      const strayed = at < HOLD_MS && this.strayed(u.press, c.clientX - u.x, c.clientY - u.y);
-      if (strayed || undoesHold(at, Math.hypot(c.clientX - u.x, c.clientY - u.y), false)) {
-        this.heldUnsure = null;
-        this.heldStill = null;
-        this.cancel();
-        const b = u.press.branch;
-        if (b !== undefined && this.drawsNow && this.touches.size <= 1 && this.draw.beginBranch(u.x, u.y, b)) {
-          this.clearSelection();
-          this.game.controls.enabled = false;
-          this.mode = { kind: "draw-track", pointerId: e.pointerId };
-          this.feelBranch(e);
-          this.updateDrawFrom(e);
-        }
-        return true;
-      }
-    }
-    if (e.timeStamp - u.t >= HOLD_MS) this.heldUnsure = null;
-    return false;
-  }
 
   private onUp(e: PointerEvent): void {
     const right = this.rightDown;
@@ -1540,7 +1391,7 @@ export class Interaction {
         }
         // Planning, on a place (or a disc, or a train at its station): that's the tap.
         if (f.press) {
-          this.tap(f.press);
+          this.taps.tap(f.press);
           this.lastTap = null;
           return;
         }
@@ -1589,19 +1440,19 @@ export class Interaction {
         } else if (this.onPickPlace) {
           this.lastTap = null;
           // Planning, a tap on a yard's ground or a town's: that place (its station), or what it needs first.
-          if (ground) this.planAt(ground.x, ground.z);
+          if (ground) this.taps.planAt(ground.x, ground.z);
         }
         else if (ground && this.onFloorTap?.(ground, e.clientX, e.clientY)) this.lastTap = null;
         else if (this.noteTap(e) && ground) this.game.director.focus(ground, 260);
       } else this.lastTap = null;
     }
     // Pinned by the pin's timer, but the lever was let go before its time (its lift delivered late): a tap after all.
-    const pinned = this.pinUnsure;
+    const pinned = this.holds.pinUnsure;
     if (pinned && pinned.pointerId === e.pointerId) {
-      this.pinUnsure = null;
+      this.holds.pinUnsure = null;
       if (undoesHold(e.timeStamp - pinned.t, 0, true, PIN_HOLD_MS)) {
-        this.undoPin(pinned);
-        this.tap({ kind: "lever", pieceId: pinned.pieceId, ...(pinned.corner ? { corner: pinned.corner } : {}) });
+        this.holds.undoPin(pinned);
+        this.taps.tap({ kind: "lever", pieceId: pinned.pieceId, ...(pinned.corner ? { corner: pinned.corner } : {}) });
       }
       return;
     }
@@ -1613,16 +1464,16 @@ export class Interaction {
     const m = this.mode;
     if (m.kind === "idle" || m.pointerId !== e.pointerId) return;
     this.twist = null;
-    this.holdFrom = null;
+    this.holds.holdFrom = null;
     this.game.controls.enabled = true;
-    const still = this.heldStill;
-    const unsure = this.heldUnsure;
-    this.heldStill = null;
-    this.heldUnsure = null;
+    const still = this.holds.heldStill;
+    const unsure = this.holds.heldUnsure;
+    this.holds.heldStill = null;
+    this.holds.heldUnsure = null;
     if (still && unsure && unsure.pointerId === e.pointerId && undoesHold(e.timeStamp - unsure.t, 0, true) && m.kind !== "press") {
       // Picked up by the timer, but the finger was lifted before the hold's time (its lift delivered late): a tap.
       this.cancel();
-      this.tap(still.press);
+      this.taps.tap(still.press);
       return;
     }
     if (still && still.pointerId === e.pointerId && m.kind !== "press") {
@@ -1630,7 +1481,7 @@ export class Interaction {
       // (Selected only: held on a turntable's deck or a lift's platform, it isn't turned or sent as well.)
       this.cancel();
       const p = still.press;
-      this.tap(p.kind === "piece" && p.deck ? { kind: "piece", pieceId: p.pieceId } : p);
+      this.taps.tap(p.kind === "piece" && p.deck ? { kind: "piece", pieceId: p.pieceId } : p);
       return;
     }
     if (m.kind === "press") {
@@ -1661,7 +1512,7 @@ export class Interaction {
         if (!slackTapThrows(e.timeStamp - (m.press.at ?? e.timeStamp))) return;
       }
       if (m.press.kind !== "lever" && m.press.kind !== "cargo" && this.noteTap(e)) this.focusOn(m.press);
-      else this.tap(m.press, m.add);
+      else this.taps.tap(m.press, m.add);
       return;
     }
     if (m.kind === "erase") {
@@ -1723,15 +1574,15 @@ export class Interaction {
 
   private cancel(): void {
     this.twist = null;
-    this.holdFrom = null;
+    this.holds.holdFrom = null;
     this.game.director.setEdgePointer(null);
     this.hud.setRefusal(null);
     const m = this.mode;
     if (m.kind === "press" && m.hold) clearTimeout(m.hold.timer);
     if (m.kind === "press" && m.pin) clearTimeout(m.pin.timer);
-    this.heldStill = null;
-    this.heldUnsure = null;
-    this.pinUnsure = null;
+    this.holds.heldStill = null;
+    this.holds.heldUnsure = null;
+    this.holds.pinUnsure = null;
     this.game.controls.enabled = true;
     if (m.kind === "drag-signal") this.signals.letGo(m);
     if (m.kind === "signal-run") this.signals.clearRun(m);
@@ -1794,242 +1645,6 @@ export class Interaction {
     // edge band is narrower than for a held piece (a phone is narrow, and a line wants room to bend).
     this.game.director.setEdgePointer({ x: x - r.left, y: y - r.top, touch: this.lastPointerWasTouch, bottom: chipsTop, waitForExit: true, zone: this.lastPointerWasTouch ? 36 : 40 });
     this.draw.move(x, y);
-  }
-
-  // ---- taps -------------------------------------------------------------------------------------------------
-
-  /**
-   * Planning, a tap at a ground point that met no place itself: a yard there (its depot, a little past its edge), or a
-   * town's square (its station). True if it was one of those (added, or said why not).
-   */
-  private planAt(x: number, z: number): boolean {
-    const g = this.game;
-    const yard = g.depotView.depotAt(x, z, 30);
-    if (yard !== -1) {
-      this.onPickPlace?.(yard);
-      return true;
-    }
-    const cell = g.landscape.grid.cellAtWorld(x, z);
-    const town = cell === -1 ? undefined : g.landscape.towns.find((t) => t.cells.includes(cell));
-    return town ? this.planTown(town.id) : false;
-  }
-
-  /** Planning, a town tapped (its houses, its square): its station is the stop; none, it's said. */
-  private planTown(townId: number): boolean {
-    const g = this.game;
-    const town = g.landscape.towns.find((t) => t.id === townId);
-    if (!town) return false;
-    const station = g.economy.allDepots().find((d) => d.role === "town" && d.townId === townId);
-    if (station) this.onPickPlace?.(station.id);
-    else this.onNoStation?.(`${town.name} needs a station first`);
-    return true;
-  }
-
-  private tap(p: Press, add = false): void {
-    const g = this.game;
-    // Planning a route: a found secret (its site, or its halt) is a stop like any station, its halt's: picked, not its
-    // card (a user, 2026-11-30: the Summit's halt couldn't be picked). One not found yet: what to do first, said.
-    if (this.onPickPlace && (p.kind === "secret" || p.kind === "piece")) {
-      const site = p.kind === "secret" ? g.landscape.secrets?.find((s) => s.id === p.secretId) : secretOfPiece(g.world, p.pieceId);
-      if (p.kind === "secret" && !site) {
-        this.onNoStation?.("Add its land and lay track up to it first: its halt is laid when the track reaches it");
-        return;
-      }
-      if (site) {
-        const halt = haltOfSite(g.world, site);
-        const depot = halt === -1 ? undefined : g.economy.depotAtPiece(halt);
-        if (depot) this.onPickPlace(depot.id);
-        else this.onNoStation?.("Lay track up to it first: its halt is laid when the track reaches it");
-        return;
-      }
-    }
-    if (p.kind === "secret") {
-      this.clearSelection();
-      this.onSecretTap?.(p.secretId);
-      return;
-    }
-    // A found secret's halt (the site and its track): its card.
-    if (p.kind === "piece" && !this.picking && !add && this.onSecretTap) {
-      const site = secretOfPiece(g.world, p.pieceId);
-      if (site) {
-        this.clearSelection();
-        this.onSecretTap(site.id);
-        return;
-      }
-    }
-    if (p.kind === "signal") {
-      this.signals.tapMark(p.markId);
-      return;
-    }
-    if (p.kind === "route-stop") {
-      this.onTapStopDisc?.(p.index);
-      return;
-    }
-    if (p.kind === "route-insert") {
-      this.onTapInsertDisc?.(p.after);
-      return;
-    }
-    if (p.kind === "route-via") {
-      this.onPickVia?.(p.pieceId);
-      return;
-    }
-    // Planning a train's route: a station or depot tapped is a stop (see `onPickPlace`).
-    if (this.onPickPlace) {
-      // A train tapped: the station or depot it stands at (its engine's own station, the first stop of many a route).
-      const standsAt = (carId: number) => {
-        const t = g.sim.findCar(carId)?.train;
-        for (const b of t?.bogies ?? []) {
-          const d = g.economy.depotAtPiece(b.pieceId);
-          if (d) return d;
-        }
-        return undefined;
-      };
-      // (A yard's pile of goods: that yard. A full forest yard is mostly logs: a tap on them did nothing, bug 2026-11-30.)
-      const depot =
-        p.kind === "depot"
-          ? g.economy.depot(p.depotId)
-          : p.kind === "piece"
-            ? g.economy.depotAtPiece(p.pieceId)
-            : p.kind === "car"
-              ? standsAt(p.carId)
-              : p.kind === "cargo"
-                ? p.slot.kind === "pile"
-                  ? g.economy.depot(p.slot.depotId)
-                  : standsAt(p.slot.carId)
-                : undefined;
-      if (depot) {
-        this.onPickPlace(depot.id);
-        return;
-      }
-      // A town's house or shop: the town's station (the user, 2026-11-06: "click on the town/mill/etc").
-      if (p.kind === "prop") {
-        const prop = g.props.get(p.propId);
-        if (prop?.town !== undefined && this.planTown(prop.town)) return;
-        if (prop && this.planAt(prop.x, prop.z)) return;
-      }
-      // An old industry's ruin: not a stop till it's restored.
-      if (p.kind === "piece" && [...g.ruins.values()].includes(p.pieceId)) {
-        this.onNoStation?.("An old industry: restore it first, then it can be a stop");
-        return;
-      }
-      // Track that's a yard's or a town's ground under a model passed through: that place.
-      if (p.kind === "piece" && p.at && !g.economy.depotAtPiece(p.pieceId) && g.depotView.depotAt(p.at.x, p.at.z, 0) !== -1) {
-        this.onPickPlace(g.depotView.depotAt(p.at.x, p.at.z, 0));
-        return;
-      }
-      // Plain track: a via point, passed on the way to the next stop (see `onPickVia`).
-      if (p.kind === "piece" && this.onPickVia?.(p.pieceId)) return;
-      // Another train, out on the line: planning ends and its card opens, as a tap on it does (QA: it did nothing).
-      const other = p.kind === "car" && g.sim.findCar(p.carId)?.train !== g.sim.findCar(this.selectedCar)?.train;
-      if (!other) return;
-      // (Anything else tapped while planning does nothing: the engine's card stays open, Done ends planning.)
-      this.onLeavePlanning?.();
-    }
-    if (p.kind === "lever") {
-      this.throwLever(p.pieceId, p.road, p.corner);
-      return;
-    }
-    if (p.kind === "piece" && p.deck && !this.picking && !add) {
-      // (Turntable controls: a tap toward one of its roads turns it there; on its hub, or along the road it lies on,
-      // it steps round as before.)
-      if (this.turnDeckToRoad(p)) return;
-      this.throwLever(p.pieceId);
-      return;
-    }
-    // (A tap on a road leading off a turntable, or on its pit by a road, turns the deck to it: a second tap, the deck
-    // now lying along it, takes the road's piece as any tap does.)
-    if (p.kind === "piece" && !this.picking && !add && this.turnDeckToRoad(p)) return;
-    if (p.kind === "piece") {
-      const depot = g.economy.depotAtPiece(p.pieceId);
-      // (A cargo kit's depot, Sandbox's loaders and unloaders, has nothing to set: its piece is picked, as any kit's.)
-      // (A town's station upgraded to a big station's kit still opens its town's card.)
-      // (A metro stop opens its stop's card, with Show the line: its track is two levels down, out of sight.)
-      const kitDepot = !!depot && !!kitOf(g.layout.getPiece(p.pieceId)!.type) && !g.economy.stationPieces.has(p.pieceId) && !g.economy.isMetro(depot) && depot.role !== "landing" && depot.role !== "slip" && depot.role !== "boatyard" && depot.role !== "shipyard";
-      const ruin = this.ruinOf(p.pieceId);
-      if (depot && !kitDepot) this.trainHand.openDepot(depot.id);
-      else if (ruin !== -1 && this.onRuinTap) {
-        this.clearSelection();
-        this.onRuinTap(ruin);
-      } else if (this.placeRules.fixedLabel(p.pieceId)) this.hud.toast(this.placeRules.fixedLabel(p.pieceId)!);
-      else if (this.picking || add) this.groupHand.togglePick(p.pieceId);
-      else this.selectPiece(p.pieceId);
-      return;
-    }
-    if (p.kind === "depot") {
-      this.trainHand.openDepot(p.depotId);
-      return;
-    }
-    if (p.kind === "prop") {
-      // (A site still being placed: a tap on it does nothing, its bar says what to do.)
-      if (p.propId === this.sitePending) return;
-      // (A town's house in Game mode isn't selected: a tap there opens its town's card.)
-      if (this.placeRules.townHouse(p.propId) || this.placeRules.grandSite(p.propId)) {
-        const station = this.placeRules.townStation(p.propId);
-        if (station !== -1 && this.townCard) this.trainHand.openDepot(station);
-        else {
-          this.hud.hideCards();
-          this.clearSelection();
-        }
-      } else this.propHand.selectProp(p.propId);
-      return;
-    }
-    if (p.kind === "road" && this.roads.townStreet(p.cell)) {
-      // (A town's street, like its houses, isn't selected: a tap there opens its town's card.)
-      const town = streetTown(this.game.landscape, p.cell);
-      const piece = town ? this.game.stations.get(town.id) : undefined;
-      const station = piece === undefined ? -1 : (this.game.economy.depotAtPiece(piece)?.id ?? -1);
-      this.clearSelection();
-      if (station !== -1 && this.townCard) this.trainHand.openDepot(station);
-      else this.hud.hideCards();
-      return;
-    }
-    if (p.kind === "road") {
-      this.clearSelection();
-      this.roads.select(p.cell);
-      return;
-    }
-    if (p.kind === "cargo") {
-      // A tap on cargo moves it, if it can go somewhere by itself: from a pile onto a wagon standing beside it, or
-      // from a wagon onto the pile of the depot it's at. Else it opens whatever it's on: its depot, or its wagon.
-      const to = g.economy.tapTarget(p.slot);
-      if (to && g.economy.moveCargo(p.slot, to)) {
-        this.onPlaced?.(true);
-        this.changed();
-        return;
-      }
-      if (p.slot.kind === "pile") this.trainHand.openDepot(p.slot.depotId);
-      else this.tap({ kind: "car", carId: p.slot.carId });
-      return;
-    }
-    const found = g.sim.findCar(p.carId);
-    if (!found) return;
-    if (found.train.derailed) {
-      const back = g.rerail(found.train.id);
-      this.hud.toast(back === -1 ? "No track nearby to put it back on" : "Back on the rails");
-      this.changed();
-      return;
-    }
-    // A first tap on any car takes the whole train (its engine's card); once it's taken, a tap on one of its cars
-    // opens that car's own card. A train with no engine (wagons left standing) opens the car's card at once.
-    const taken = this.selectedCar !== -1 && g.sim.findCar(this.selectedCar)?.train === found.train;
-    const engine = found.train.cars.find((c) => c.kind === "engine");
-    const car = !taken && engine ? engine : found.train.cars[found.index];
-    this.clearSelection();
-    this.selectedCar = car.id;
-    g.trainView.setSelected(car.id);
-    g.invalidate();
-    if (car.kind === "engine") this.hud.showEngineCard(car.lever, g.following === car.id, g.sim.nameOf(car.id));
-    else this.hud.showCarCard();
-    // (The car tapped, kept in view: its engine's card may be what opens.)
-    const tapped = found.train.cars[found.index].id;
-    this.keepClearOfCard(() => g.trainView.carObject(tapped)?.getWorldPosition(new Vector3()) ?? null);
-    this.hintDrag();
-  }
-
-  /** The old industry's site whose stub piece this is, or −1. */
-  private ruinOf(pieceId: number): number {
-    for (const [siteId, id] of this.game.ruins) if (id === pieceId) return siteId;
-    return -1;
   }
 
   /**
@@ -2862,25 +2477,6 @@ export class Interaction {
   }
   /** A train was called home from a signal box's card (the Telegraph): the game saves its new line. */
   onCalledHome: (() => void) | null = null;
-
-  /** Does a tap on this piece mean a road of a deck to turn it to (Turntable controls; not the road it lies along)? */
-  private deckRoadMeant(p: { pieceId: number; at?: { x: number; z: number } }): boolean {
-    if (!p.at || !this.deckRoads?.()) return false;
-    const r = deckRoadAt(this.game.layout, p.pieceId, p.at.x, p.at.z);
-    return !!r && !deckLiesAlong(this.game.layout, r);
-  }
-
-  /**
-   * Turntable controls: a tap at `p.at` that means a road of a deck (`deckRoadAt`) turns the deck to it, or says why
-   * it can't. False (nothing done) if they aren't learned, the tap means no road, or the deck lies along it already.
-   */
-  private turnDeckToRoad(p: { pieceId: number; at?: { x: number; z: number } }): boolean {
-    if (!p.at || !this.deckRoads?.()) return false;
-    const r = deckRoadAt(this.game.layout, p.pieceId, p.at.x, p.at.z);
-    if (!r || deckLiesAlong(this.game.layout, r)) return false;
-    this.throwLever(r.deck, 0, 0, r.road);
-    return true;
-  }
 
   /**
    * Throw a switch's points, or hold or let go a signal (`road`: which of a signal piece's, a gantry's road): redrawn
