@@ -24,6 +24,8 @@ for (const [path, text] of Object.entries(MAPS)) {
   const f = path.split("/").pop()!;
   if (only && !f.includes(only)) continue;
   const { world } = await loadBugMap(text);
+  // (TICK_DISPATCHER=1: with the train dispatcher on, for routing's gates in both modes; else as the map's save says.)
+  if (ENV.TICK_DISPATCHER === "1") world.economy.useDispatcher(true);
   const trains = world.sim.trainIds().length;
   // (Warm up: the first ticks compile and fill caches.)
   for (let i = 0; i < SIM_HZ * 5; i++) {

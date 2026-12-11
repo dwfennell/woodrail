@@ -103,6 +103,11 @@ beforeAll(async () => {
   footprintOf = await loadFootprints(ENV.BALANCE_CIVIC ? ["bldg", "scene"] : ["bldg"]);
 }, 60_000);
 const RUN = !!ENV.BALANCE;
+/** BALANCE_DISPATCHER=1: the play-through with the train dispatcher on (☰ "Train dispatcher (beta)"), for routing's gates in both modes. */
+const withDispatcher = (w: World): World => {
+  if (ENV.BALANCE_DISPATCHER === "1") w.economy.useDispatcher(true);
+  return w;
+};
 /**
  * How hilly the starter map is (BALANCE_HILLS=flat|gentle|hilly|mountains, `landscape/hills.ts`): the new-game sheet's
  * default (`DEFAULT_HILLS`) unless set. Hilly is the land as it was before the choice.
@@ -1913,7 +1918,7 @@ class Playthrough {
     readonly spur = SPUR,
     readonly goalsFirst = false,
   ) {}
-  readonly p = new Player(buildStarterWorld(true, HILLS));
+  readonly p = new Player(withDispatcher(buildStarterWorld(true, HILLS)));
   shop = -1;
   /** The school's piece (−1: not placed yet). */
   school = -1;

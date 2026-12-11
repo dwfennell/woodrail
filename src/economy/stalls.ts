@@ -3,7 +3,7 @@ import { CHECK_TICKS, type Sections } from "./sections";
 import { driveOf, engineOf } from "../sim/train-cars";
 import { getPieceDef } from "../track";
 import { next, waysFrom } from "../routing/graph";
-import { waitedOn, type TrainIntent } from "../routing/intent";
+import type { TrainIntent } from "../routing/intent";
 
 /**
  * Stalls: trains stuck for good, said on their cards (routing spec §16 Q3). Nothing turns a train back short of the end
@@ -16,9 +16,10 @@ import { waitedOn, type TrainIntent } from "../routing/intent";
  *   line over room: "too many" for the line.
  * - **Parked:** a chain of waits ending at a train standing with its lever off (the player's own): only moving it helps.
  *
- * A wait is who a standing train with its lever on waits for: sections' wait (a train of its line, or one in its way),
- * the router's (points held for another train), or the sim's (`Sim.heldBy`: short of a crossing or switch another is on,
- * close behind it, nose to nose or against its side), or a lineless train's short of one ahead (`Sections.clearWait`).
+ * A wait is who a standing train with its lever on waits for, one answer read from the hold table (`TrainIntent.waitsOn`,
+ * routing/holds.ts `waitOn`): sections' wait (a train of its line, or one in its way), the dispatcher's or the router's
+ * (points held for another train), or the sim's (`Sim.heldBy`: short of a crossing or switch another is on, close
+ * behind it, nose to nose or against its side), or a lineless train's short of one ahead (the table's `clear` row).
  * A chain that ends anywhere else (a train under way, one at a stop, a signal held by hand) isn't a stall: it ends on
  * its own, or is the player's. Unless it doesn't: a train that has stood waiting `STARVED_S`, on a train under way, is
  * stuck "in the way" of that one (kept waiting by trains that come and go). One through a red signal goes on to the train in its block (`heldBy` "signal").
@@ -81,10 +82,8 @@ export type Stuck =
 export interface StallsHost {
   /** The line an engine runs (−1: none). */
   lineOf(engine: number): number;
-  /** A train's intent (routing/intent.ts): who runs it and why it waits (`Traffic.intentOf`). */
+  /** A train's intent (routing/intent.ts): who runs it and who it waits on (`Traffic.intentOf`, its `waitsOn`). */
   intentOf(engine: number): TrainIntent;
-  /** The train (its id) a train stands behind: the sim's word, or short of a line's (`Traffic.behindOf`); null: none. */
-  behind(trainId: number): number | null;
   /** Is this engine run by a route (else, its lever on, it's hand-run: it goes anywhere)? Absent: nobody gives way. */
   routed?(engine: number): boolean;
   /** The piece a routed engine heads for next (its stop, or the via point it's aimed at); −1: none on the map. */
@@ -395,9 +394,9 @@ export class Stalls {
     return { goal: routed && this.host.goal ? this.host.goal(e) : -1, turn: t.lastTurn?.tick ?? -1 };
   }
 
-  /** The train (its id) a standing train waits for: its line's, the router's, the sim's, or short of one ahead. */
+  /** The train (its id) a standing train waits for: the hold table's one answer (`TrainIntent.waitsOn`, step 8). */
   private waitOf(t: Train): number | null {
-    return waitedOn(this.sim, t, (e) => this.host.intentOf(e), (id) => this.host.behind(id));
+    return this.host.intentOf(engineOf(t)).waitsOn;
   }
 
   /**

@@ -296,7 +296,7 @@ export function scen(q: Q, trains: { p: number; next?: number; s?: number; rev?:
         const key = `${tr.speed < 1 ? [...new Set(tr.bogies.map((b) => b.pieceId))].join(",") : "m"} ${q.economy.routeOf(e)?.at ? "AT" : "->"}${q.economy.routeOf(e)?.next} ${JSON.stringify(q.economy.sections.stateOf(e))} ${JSON.stringify(q.economy.sectionWait(e))} ${tr.lastTurn?.cause ?? ""}${tr.turnback >= 0 ? " TB" : ""}`;
         if (traceLast.get(e) !== key) {
           traceLast.set(e, key);
-          console.log(`T ${(tick / SIM_HZ).toFixed(1)} e${e} v${tr.speed.toFixed(0)} ${key} held ${q.sim.heldBy(tr.id)}/${q.sim.heldHow(tr.id)} clear ${q.economy.sections.clearWait(tr.id)} stuck ${JSON.stringify(q.economy.stalls.stuckOf(e))} lever ${tr.cars.map((c) => c.lever).join("")} t${tr.id}`);
+          console.log(`T ${(tick / SIM_HZ).toFixed(1)} e${e} v${tr.speed.toFixed(0)} ${key} held ${q.sim.heldBy(tr.id)}/${q.sim.heldHow(tr.id)} clear ${q.economy.traffic.holds.clear.get(tr.id)?.by} stuck ${JSON.stringify(q.economy.stalls.stuckOf(e))} lever ${tr.cars.map((c) => c.lever).join("")} t${tr.id}`);
         }
       }
       if (tick % 30 === 0) {
