@@ -1,4 +1,4 @@
-import { trainKey, type Sim, type Train } from "../sim";
+import type { Sim, Train } from "../sim";
 import { CHECK_TICKS, type Sections } from "./sections";
 import { driveOf, engineOf } from "../sim/train-cars";
 import { getPieceDef } from "../track";
@@ -24,25 +24,20 @@ import type { TrainIntent } from "../routing/intent";
  * its own, or is the player's. Unless it doesn't: a train that has stood waiting `STARVED_S`, on a train under way, is
  * stuck "in the way" of that one (kept waiting by trains that come and go). One through a red signal goes on to the train in its block (`heldBy` "signal").
  *
- * Giving way (2026-11-05, the user: "so easy to get into a deadlock ... everything stops even though it could easily
- * keep going"): a ring that has held `YIELD_S` (before it's said) is broken where the track ahead allows: a hand-run
- * train in it (lever on, no route: it "goes anywhere") takes another road, going forwards, where the facing points just
- * ahead of it can be thrown to one that's free and holds it (`Router.giveWayRoad`; the points go back to the player's
- * way once it's passed, or if it doesn't take them). It then runs on as the points lie, as ever. (The user's map,
- * 2026-11-05: a hand-run train back from the forest yard stood at the points, which lay for the branch the routed train
- * waited on, while the mill spur on their other road was free.)
+ * No giving way here (routing redesign §3.10, §3.11, step 9). A hand-run train takes a free road where one is as it
+ * comes to the points (`Router.freeRoad`, and sections' booking of its way), not once a ring of waits has held: the
+ * user's 2026-11-05 map (a hand-run train back from the forest yard at points lying for the branch the routed train
+ * waited on, the mill spur on their other road free) runs so. Till step 9 a ring that had held 2 s was broken here, a
+ * hand-run train in it taking another road (`giveWay`, `Router.giveWayRoad`).
  *
  * Nothing turns a train round to give way (the user, firm, 2026-11-07: "trains should not turn around except at the end
  * of lines"): not a hand-run one, not a routed one. A train reverses only where its line ends (a buffer, track that
- * just stops, a terminus stop, a line's planned reverse). A ring with no road out ahead is said stuck, each card naming
- * the train in its way and the fix (a passing loop, or moving one). No livelock: a train that took another road doesn't
- * again to the same train till that one has got somewhere (come to its next stop, or turned at the end of the line);
- * one whose road didn't take (its way on held all the same) stands, said stuck. A ring through signals is said stuck
- * (adding a signal is the fix), as is a parked train's (the player's).
+ * just stops, a terminus stop, a line's planned reverse). A ring of waits is said stuck, each card naming the train in
+ * its way and the fix (a passing loop, or moving one). A ring through signals is said stuck (adding a signal is the
+ * fix), as is a parked train's (the player's).
  *
  * Cost: nothing per frame. Every `CHECK_TICKS`, with two or more trains, each standing train's chain is followed (each
- * waits on at most one, so O(trains)). A stall must hold `STUCK_S` before it's said, so ordinary meets never are. A ring
- * held `YIELD_S` tries its hand-run trains (a short walk ahead to points) at most every `YIELD_RETRY_S`.
+ * waits on at most one, so O(trains)). A stall must hold `STUCK_S` before it's said, so ordinary meets never are.
  */
 
 /** A wait that can't end must hold this long (s) before its trains are said to be stuck. */
@@ -52,10 +47,6 @@ export const STUCK_S = 5;
  * waiting by trains that come and go (one going round non-stop, taking what it waits for each time it comes by).
  */
 export const STARVED_S = 120;
-/** A ring of waits that has held this long (s) is broken by a train in it taking another road, where one can (above). */
-export const YIELD_S = 2;
-/** A ring nobody in could break is tried again this often (s): a train in it may have come off its cool-down. */
-export const YIELD_RETRY_S = 2;
 
 /** Why a train is stuck. */
 export type Stuck =
@@ -84,15 +75,6 @@ export interface StallsHost {
   lineOf(engine: number): number;
   /** A train's intent (routing/intent.ts): who runs it and who it waits on (`Traffic.intentOf`, its `waitsOn`). */
   intentOf(engine: number): TrainIntent;
-  /** Is this engine run by a route (else, its lever on, it's hand-run: it goes anywhere)? Absent: nobody gives way. */
-  routed?(engine: number): boolean;
-  /** The piece a routed engine heads for next (its stop, or the via point it's aimed at); −1: none on the map. */
-  goal?(engine: number): number;
-  /**
-   * A hand-run train (its id) giving way by another road: the facing points just ahead thrown to a free road clear of
-   * `by`'s train (`Router.giveWayRoad`). True if thrown.
-   */
-  otherRoad?(trainId: number, by: number): boolean;
 }
 
 /** A train's name in waits: its engine, or its first car if it has none (as sections name trains). */
@@ -108,15 +90,6 @@ export class Stalls {
   private readonly waiting = new Map<number, number>();
   /** Stalls begun (each a set of trains newly stuck at one check), for tests and the play-through. */
   begun = 0;
-  /** Trains that gave way (took another road ahead to break a ring), for tests and the play-through. */
-  gaveWay = 0;
-  /**
-   * Whom each train last gave way to, by `trainKey`: that train's key, and its goal and last end-of-line turn then (it
-   * has got somewhere once either has changed).
-   */
-  private readonly gaveTo = new Map<number, { by: number; goal: number; turn: number }>();
-  /** Rings nobody in could break, by their trains (sorted ids, joined): when last tried (tick). */
-  private readonly tried = new Map<string, number>();
   /** Told when trains come to be stuck (once a stall): their engines, and why the first is. */
   onStuck: ((engines: readonly number[], why: Stuck) => void) | null = null;
 
@@ -242,8 +215,6 @@ export class Stalls {
     for (const id of this.waiting.keys()) if (!on.has(id)) this.waiting.delete(id);
     for (const id of on.keys()) if (!this.waiting.has(id)) this.waiting.set(id, now);
     const found = new Map<number, Stuck>();
-    /** Rings of waits (signals' aside), by their trains (sorted ids, joined): their trains, in order of waiting. */
-    const rings = new Map<string, number[]>();
     for (const start of on.keys()) {
       const chain: number[] = [];
       let x = start;
@@ -261,9 +232,6 @@ export class Stalls {
         }
         if (chain.includes(y)) {
           why = "ring";
-          const ring = chain.slice(chain.indexOf(y));
-          const key = [...ring].sort((a, b) => a - b).join(",");
-          if (!rings.has(key)) rings.set(key, ring);
           break;
         }
         if (!standing.has(y)) {
@@ -305,9 +273,6 @@ export class Stalls {
         found.set(engine, signals ? { kind: "signals", by: nameOf(by), ...(facing ? { headOn: facing } : {}) } : why === "ring" ? { kind: "in-way", by: nameOf(by), loop: this.loopFixes(engine, by) } : why === "parked" ? { kind: "parked", by: nameOf(parked!) } : { kind: "too-many", lineId: why });
       }
     }
-    // (Rings that have held `YIELD_S`: one of their trains gives way, where one can. Its ring's trains aren't stuck.)
-    if (rings.size > 0) this.giveWay(rings, on, found, now);
-    else if (this.tried.size > 0) this.tried.clear();
     // (Said once it has held `STUCK_S`.)
     for (const e of this.since.keys()) if (!found.has(e)) this.since.delete(e);
     const stuck = new Map<number, Stuck>();
@@ -327,71 +292,6 @@ export class Stalls {
       this.begun++;
       this.onStuck?.(fresh, stuck.get(fresh[0])!);
     }
-  }
-
-  /**
-   * Each ring of waits (not through signals) that has held `YIELD_S`: a hand-run train in it takes another road at the
-   * facing points just ahead, going forwards (`StallsHost.otherRoad`), unless it gave way to the same train already and
-   * that one has got nowhere since. Never by turning round: a train reverses only where its line ends. Broken, its
-   * trains are dropped from `found` (not stuck). Nobody able: tried again `YIELD_RETRY_S` on, and said stuck at `STUCK_S`.
-   */
-  private giveWay(rings: Map<string, number[]>, on: Map<number, number>, found: Map<number, Stuck>, now: number): void {
-    const { sim, host } = this;
-    if (!host.routed || !host.otherRoad) return;
-    for (const k of this.tried.keys()) if (!rings.has(k)) this.tried.delete(k);
-    if (this.gaveTo.size > 0) for (const [k, g] of this.gaveTo) if (!sim.trainByKey(k) || !sim.trainByKey(g.by)) this.gaveTo.delete(k);
-    for (const [key, ring] of rings) {
-      // (Held long enough: since its first train was found in it. Through a red signal: adding a signal is the fix.)
-      let held = Infinity;
-      let signals = false;
-      for (const id of ring) {
-        if (sim.heldHow(id) === "signal") signals = true;
-        const t = sim.getTrain(id);
-        const s = t && this.since.get(this.lineEngine(t));
-        held = Math.min(held, s ? now - s.tick : 0);
-      }
-      if (signals || held < YIELD_S * 120) continue;
-      const last = this.tried.get(key);
-      if (last !== undefined && now - last < YIELD_RETRY_S * 120) continue;
-      let gave: Train | null = null;
-      for (const id of ring) {
-        const t = sim.getTrain(id);
-        if (!t) continue;
-        const engine = this.lineEngine(t);
-        // (Only a hand-run train: a routed one keeps to its way, waiting.)
-        if (engine < 0 || host.routed(engine)) continue;
-        const by = sim.getTrain(on.get(id)!);
-        if (!by) continue;
-        const byKey = trainKey(by);
-        const progress = this.progressOf(by);
-        const was = this.gaveTo.get(trainKey(t));
-        // (Given way to it already, and it's got nowhere since: the road didn't let it go (its way on held all the same),
-        // or it would only come back. It waits, said stuck.)
-        if (was && was.by === byKey && was.goal === progress.goal && was.turn === progress.turn) continue;
-        if (!host.otherRoad(id, by.id)) continue;
-        gave = t;
-        this.gaveTo.set(trainKey(t), { by: byKey, ...progress });
-        break;
-      }
-      if (!gave) {
-        this.tried.set(key, now);
-        continue;
-      }
-      this.gaveWay++;
-      this.tried.delete(key);
-      for (const id of ring) {
-        const t = sim.getTrain(id);
-        const e = t ? this.lineEngine(t) : -1;
-        if (e >= 0) found.delete(e);
-      }
-    }
-  }
-
-  /** How far a train has got: its goal (a routed one's next stop or aim; −1: none) and its last end-of-line turn (tick). */
-  private progressOf(t: Train): { goal: number; turn: number } {
-    const e = this.lineEngine(t);
-    const routed = e >= 0 && !!this.host.routed?.(e);
-    return { goal: routed && this.host.goal ? this.host.goal(e) : -1, turn: t.lastTurn?.tick ?? -1 };
   }
 
   /** The train (its id) a standing train waits for: the hold table's one answer (`TrainIntent.waitsOn`, step 8). */

@@ -45,22 +45,27 @@ function routeOn(w: World, engine: number, stops: { depotId: number; action: Sto
   w.economy.routeOf(engine)!.next = next;
 }
 
-/** Run, logs topped up at the forest yard: seconds said stuck (any train), and stops come to by `engine` (its route's). */
-function runFor(w: World, seconds: number, engine: number, trace = false) {
+/**
+ * Run, logs topped up at the forest yard: seconds said stuck (any train), stops come to by `engine` (its route's), and
+ * the engines that came onto any of `watch`'s pieces.
+ */
+function runFor(w: World, seconds: number, engine: number, trace = false, watch: ReadonlySet<number> = new Set()) {
   let stuck = 0;
   let stops = 0;
   let at = false;
+  const onWatched = new Set<number>();
   for (let i = 0; i < seconds * SIM_HZ; i++) {
     if (w.dx) w.dx.piles[0] = Math.max(w.dx.piles[0], 6);
     w.sim.tick();
     w.economy.tick();
     if (w.economy.stalls.count > 0) stuck++;
+    if (watch.size > 0) for (const t of w.sim.trains()) if (t.bogies.some((b) => watch.has(b.pieceId))) onWatched.add(t.cars[0].id);
     if (trace && i % 240 === 0) console.log("T", i / 120, w.sim.trainIds().map((id) => { const t = w.sim.getTrain(id)!; const e = t.cars[0].id; return `e${e} ${t.speed.toFixed(0)}@${t.bogies[0].pieceId}/${t.bogies[t.bogies.length - 1].pieceId} lev${t.cars[0].lever}f${t.cars[0].facing} sw${JSON.stringify(w.economy.sections.waitOf(e))} rw${JSON.stringify(w.economy.router.waitOf(e))} h${w.sim.heldHow(id)} cw${w.economy.traffic.holds.clear.get(id)?.by} st${w.economy.stalls.stuckOf(e)?.kind} at${w.economy.routeOf(e)?.at} g${w.economy.routeOf(e)?.next}`; }).join(" | "));
     const r = w.economy.routeOf(engine);
     if (r?.at && !at) stops++;
     at = !!r?.at;
   }
-  return { stuck: stuck / SIM_HZ, stops };
+  return { stuck: stuck / SIM_HZ, stops, onWatched };
 }
 
 describe("the user's map, small (2026-11-05): a routed train behind a hand-run one at the sawmill", () => {
@@ -68,7 +73,9 @@ describe("the user's map, small (2026-11-05): a routed train behind a hand-run o
   // just ahead by the workshop, both heading out toward the points. Willow runs out to the forest yard and works there;
   // Clover follows to the points and waits for the yard's line end. Willow comes back to the points, which lie for the
   // branch Clover holds: each waited on the other for good, said stuck, though the mill spur on the points' other road
-  // was free. Now Willow gives way by the spur: the points are thrown for it, and back to the player's way after.
+  // was free. Willow gave way by the spur once that had held 2 s (stalls.ts); since 2026-12-11 (routing redesign step 9,
+  // §3.10) it takes the spur as it comes to the points, the road they lie for faced by Clover (`Router.freeRoad`): the
+  // points are thrown and held for it, and back to the player's way after.
   // (From 2026-11-07 to 11-11, Willow then came back out of the spur and stood with its front on the points, held by
   // sections for Clover at the forest yard, whose only way out is over them: nose to nose, said stuck. Now Willow asks
   // for the way short of the points it comes onto the line by (`Sections.comesInto`) and waits in the spur.)
@@ -78,13 +85,13 @@ describe("the user's map, small (2026-11-05): a routed train behind a hand-run o
       const { w, branch, sw } = m;
       const before = w.economy.router.defaultOf(sw);
       const clover = train(w, branch[4], true, CARS, 150);
-      train(w, branch[ahead], true, CARS, 150);
+      const willow = train(w, branch[ahead], true, CARS, 150);
       routeOn(w, clover, [{ depotId: m.depots.sawmill.id, action: "drop" }, { depotId: m.depots.forest.id, action: "pick" }, { depotId: m.depots.sawmill.id, action: "drop" }], 1);
-      const r = runFor(w, 180, clover);
+      const r = runFor(w, 180, clover, false, new Set(m.spur));
       expect(r.stops).toBeGreaterThanOrEqual(4);
       expect(r.stuck).toBe(0);
-      expect(w.economy.stalls.gaveWay).toBeGreaterThanOrEqual(1);
-      expect(w.economy.router.gaveWayThrows).toBeGreaterThanOrEqual(1);
+      // (Willow takes the spur; Clover never does: its stops are the sawmill and the forest yard.)
+      expect([...r.onWatched]).toEqual([willow]);
       // (The player's way at the points is still theirs.)
       expect(w.economy.router.defaultOf(sw)).toBe(before);
     });
@@ -177,9 +184,8 @@ const KNOWN: Record<number, string> = {
   23: ON_WYE,
   26: ON_WYE,
   30: ON_WYE,
-  // (2026-11-13, a hand-run train waits short of points with another hand-run one coming at them: all hand-run, the two
-  // put down facing each other on the ring now pass by the wye; with the route they stand as before, nose to nose on it.)
-  6: "the two put down facing each other on the ring: with the route, nose to nose on the wye, as before (all hand-run they now pass)",
+  // (6, the two put down facing each other on the ring, nose to nose on the wye with the route (2026-11-13), came off
+  // 2026-12-11 (routing redesign step 9): the hand-run one takes the free road as it comes to the wye.)
 };
 /** Of those: laid a loop, they never stall. */
 const LOOP_FIXES = [19, 22];

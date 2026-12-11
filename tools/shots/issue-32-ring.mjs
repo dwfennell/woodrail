@@ -31,7 +31,9 @@ try {
     const w = window.woodrail;
     w.paused = true;
     w.sim.turnNow = () => null;
+    // (No other road for a hand-run train: `giveWayRoad` before routing redesign step 9, `mayThrow` since.)
     w.economy.router.giveWayRoad = () => false;
+    w.economy.router.mayThrow = () => false;
     for (let i = 0; i < 30 * 120; i++) { w.sim.tick(); w.economy.tick(); }
     // (Framed over the four trains: the middle of their engines, from high up.)
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;

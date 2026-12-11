@@ -10,7 +10,7 @@ import WAREHOUSE from "../../tools/perf/maps/warehouse.txt?raw";
 import { QA_FULL } from "../test-sweep";
 
 /**
- * Sections keeps what `line` works out of the track and the trains' places (`SECTIONS_MEMO`: a running train's zone,
+ * Sections keeps what `line` works out of the track and the trains' places (`SECTIONS_MEMO`:
  * the regions a line's network runs through, whether its trains go round one way (and each pair of their circuits), a line's loops and trains within a
  * `line` call) by what it's worked out from, not afresh per line per tick; the economy keeps a car's crane work and a
  * stop's pick-up rule within one `depotCap` call and each line's engines by its lines' changes (`ECONOMY_MEMO`); the
@@ -117,7 +117,6 @@ describe("the sim tick's kept answers are the fresh ones (SECTIONS_MEMO, ECONOMY
     }
     console.log("sections memo hits", Object.fromEntries(Object.entries(SECTIONS_MEMO.hits).map(([k, v]) => [k, v - hits0[k as keyof typeof hits0]])));
     console.log("economy memo hits", Object.fromEntries(Object.entries(ECONOMY_MEMO.hits).map(([k, v]) => [k, v - economy0[k as keyof typeof economy0]])), "sim", SIM_MEMO.hits.car - sim0.car, "faces", SIM_MEMO.hits.faces - sim0.faces);
-    expect(SECTIONS_MEMO.hits.zone - hits0.zone).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.regions - hits0.regions).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.oneWay - hits0.oneWay).toBeGreaterThan(0);
     expect(SECTIONS_MEMO.hits.lap - hits0.lap).toBeGreaterThan(0);

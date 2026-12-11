@@ -77,7 +77,8 @@ export class Traffic {
     // (Points and crossings it has booked are its own: `crossCap` stands it short of them only for a train on them.)
     const books = bookingsOf(layout, sim);
     // (Sections' bookings: not a train the dispatcher holds, whatever sections last booked for it.)
-    sim.holdsAhead = (train, pieceId, path) => books.holdsAhead(train.id, pieceId, path) && !this.dispatcher?.holds(train);
+    // (Nor a train's own way (`Sections.ownWay`, §3.10): booked so others see it, it still stands short of their claims.)
+    sim.holdsAhead = (train, pieceId, path) => books.holdsAhead(train.id, pieceId, path) && !this.dispatcher?.holds(train) && !this.sections.ownWayOf(train.id);
     // (A train the router holds short of points claims nothing there: routing spec §13 step 7.)
     sim.waitsAt = (train) => this.router.waitsAt(train);
     sim.standsWithin = (train) => this.sections.standsWithin(train);
@@ -88,6 +89,7 @@ export class Traffic {
       drive: (train) => host.drive(train),
       restsAt: (pieceId) => this.router.defaultOf(pieceId),
       keep: (engine) => this.router.ways.of(host.owner(engine)),
+      mayThrow: (pieceId, engine) => this.router.mayThrow(pieceId, engine),
     });
     this.router = new Router({
       layout,
@@ -106,6 +108,7 @@ export class Traffic {
       awaitingGrant: (engine) => (this.dispatcher && !this.dispatcher.released(engine) ? this.dispatcher.awaiting(engine) : this.sections.awaitingGrant(engine)),
       grantedWay: (engine) => (this.dispatcher && OWNER.on ? this.dispatcher.grantedWay(engine) : null),
       soon: this.sections.steerSoon,
+      routedInto: () => this.dispatcher?.routedPieces() ?? null,
       ...(host.fullAt ? { fullAt: host.fullAt } : {}),
     });
     // (Path signals read the router's locks: signals spec §3.1.)
@@ -116,13 +119,6 @@ export class Traffic {
     this.stalls = new Stalls(sim, this.sections, {
       lineOf: (engine) => host.lineOf(engine),
       intentOf: (engine) => this.intentOf(engine),
-      // (A train with no stops goes anywhere: it gives way first.)
-      routed: (engine) => host.routed(engine),
-      goal: (engine) => host.goal(engine, 0),
-      otherRoad: (id, by) => {
-        const t = sim.getTrain(id);
-        return !!t && this.router.giveWayRoad(t, sim.piecesUnder(by));
-      },
     });
   }
 
@@ -178,7 +174,6 @@ export class Traffic {
       const d = new Dispatcher({
         layout: host.layout,
         sim,
-        giveWayAhead: (t, into) => this.router.giveWayRoad(t, new Set(into.keys()), into),
         route: host.route,
         busy: (train, engine) => host.busy(train, engine),
         drive: (train) => host.drive(train),

@@ -18,10 +18,10 @@ import { CAR_SPECS, CoverIndex, engineOf, flipCursor, stopDistance, trainKey, tr
 import { bookingsOf, type BookingTable, type TrackBookings } from "./bookings";
 import { holdsOf, type PointsHold } from "./holds";
 import { STAND_SHORT } from "../economy/sections";
-import { next, walkOn, waysFrom, type PinnedTest } from "./graph";
+import { againstOneWay, next, walkOn, waysFrom, type PinnedTest } from "./graph";
 import { planWay, WayMemory, type Lap } from "./plan";
 import { stubRule } from "./stubs";
-import { mouthWay } from "./dead-ends";
+import { mouthWay, roadFacing } from "./dead-ends";
 import { trainLength } from "../sim/train-cars";
 
 /** How often (sim ticks) routed trains ask for the points ahead. */
@@ -45,13 +45,12 @@ export const OVERLAP = 30;
  * standing behind another doesn't lock points beyond it.
  */
 export const HAND_LOOK = 80;
-/** How far ahead (mm) a hand-run train giving way looks for points to take another road at (`giveWayRoad`). */
-export const GIVE_WAY_LOOK = 700;
 /**
- * Points thrown for a hand-run train (giving way, or out of a dead end) go back if it stands this many ticks (half a
- * second) without having locked them (`thrownTaken`).
+ * Points thrown for a hand-run train (`freeRoad`, or its booked way) are its lock at once; standing, it keeps them this
+ * many ticks (half a second) to set off onto them, and then lets them go (`askHand`): back to the player's way.
  */
 export const THROWN_TAKE_TICKS = 60;
+const NO_PIECES: ReadonlySet<number> = new Set();
 /** Put back so, they aren't thrown again for that train while it stands for this many ticks (5 s): no flapping. */
 export const THROWN_AGAIN_TICKS = 600;
 
@@ -111,6 +110,12 @@ export interface RouterHost {
    * the "a train is coming" rule stands down there (the dispatcher has judged that).
    */
   grantedWay?(engine: number): { pieces: ReadonlySet<number>; exits: ReadonlyMap<number, number> } | null;
+  /**
+   * With the dispatcher on: the pieces routed trains it holds stand on (−1: met either way) or are granted, by the
+   * connector each front enters it by (`Dispatcher.routedPieces`). A hand-run train's road onto one of them, facing, is
+   * taken (`freeRoad`). Absent or null: none.
+   */
+  routedInto?(): ReadonlyMap<number, number> | null;
   /** Engines sections just granted a move (asked for at once, and cleared here). */
   readonly soon: Set<number>;
   /**
@@ -131,7 +136,7 @@ interface Lock {
 /** A routed train's side of its locks, and its way ahead as last seen. */
 interface Holding {
   /** The points it holds, and whether it has been on them yet (let go once its last axle is off them again). */
-  held: Map<number, { state: number; entered: boolean }>;
+  held: Map<number, { state: number; entered: boolean; thrown?: number }>;
   /** The points on its way ahead and the state it wants each in, from its last look (and as asked for: `asked`). */
   want: Map<number, number>;
   asked: Want[];
@@ -153,6 +158,8 @@ interface Want {
   seen?: boolean;
   /** Its road over them where it has no choice (`ways` 1: a crossing, trailing points), for `fouledUnder`. */
   path?: number;
+  /** A hand-run train's points booked for it against the way they lie that can't be thrown now: who it waits on. */
+  refuse?: number;
 }
 
 /**
@@ -180,17 +187,9 @@ export class Router {
   handLooks = 0;
   handMs = 0;
   handWaits = 0;
-  /** Points thrown for a hand-run train coming out of a dead end (`outOfDeadEnd`). */
-  outThrows = 0;
-  /** Points thrown for a hand-run train giving way (`giveWayRoad`). */
-  gaveWayThrows = 0;
-  /**
-   * Points thrown for a hand-run train (giving way, `giveWayRoad`; out of a dead end, `outOfDeadEnd`), not yet locked by
-   * it: for which train (`trainKey`, and its id then: turned round, it's another), and since when it has stood (sim tick).
-   * They're kept for it (`locked`) while it runs on to them; not taken, they go back to the player's way (`thrownTaken`).
-   */
-  private readonly thrownAt = new Map<number, { key: number; train: number; still: number }>();
-  /** Points put back so: for which train and when, not thrown for it again while it stands (`THROWN_AGAIN_TICKS`). */
+  /** Points thrown for a hand-run train: a free road (`freeRoad`), or its way as sections booked it (§3.10). */
+  freeRoads = 0;
+  /** Points thrown for a hand-run train and put back, not taken: for which train and when, not thrown for it again while it stands (`THROWN_AGAIN_TICKS`). */
   private readonly putBackFor = new Map<number, { tick: number; key: number }>();
   /**
    * Ticks counted for the looks: one count for routed and hand-run trains alike, so both look on the same tick, the
@@ -248,10 +247,6 @@ export class Router {
     this.bookings = bookingsOf(host.layout, host.sim);
     this.waits = holdsOf(host.sim).points;
     this.waits.clear();
-    // (Points thrown for a train that then turns round weren't taken: they go back, as when a turn gave a new id.)
-    host.sim.onTurnedRound?.((id) => {
-      for (const t of this.thrownAt.values()) if (t.train === id) t.train = -1;
-    });
   }
 
   /** The shared table as of now, the trains moved this tick (`TrackBookings.now`, fresh). */
@@ -295,7 +290,6 @@ export class Router {
   tick(): void {
     const due = ++this.ticks % STEER_TICKS === 0;
     this.tickRouted(due);
-    if (this.thrownAt.size > 0) this.thrownTaken();
     // (Hand-run trains, with another train about: the points just ahead, a few times a second, after the routed trains'
     // look that tick. A lone train: nothing.)
     if (due && (this.host.sim.trainCount >= 2 || this.hand.size > 0)) this.steerHand();
@@ -374,7 +368,7 @@ export class Router {
 
   /** Are these points locked for a train (set for its way, §3.2)? */
   locked(pieceId: number): boolean {
-    return this.locks.has(pieceId) || this.thrownAt.has(pieceId);
+    return this.locks.has(pieceId);
   }
 
   /** The trains (engines) holding the lock on these points; none: empty. */
@@ -469,7 +463,6 @@ export class Router {
     this.locks.clear();
     this.holding.clear();
     this.pending.clear();
-    this.thrownAt.clear();
     this.putBackFor.clear();
     this.waits.clear();
     this.deferred.clear();
@@ -720,7 +713,7 @@ export class Router {
       if (e === engine || o.want.get(pieceId) !== lock.state) continue;
       // (Not to a hand-run train: it takes points as they lie on its own look, once moving (`askHand`). Handed one while
       // standing, it let it go on its look, back to the first: two standing trains passed the lock to and fro, each
-      // waiting on the other, and the points could never be thrown for either (`giveWayRoad`).)
+      // waiting on the other, and the points could never be thrown for either.)
       if (this.hand.has(e)) continue;
       const asked = o.asked.find((w) => w.pieceId === pieceId);
       // (Only if the points give it its road as they lie: a wye's lever at another end may be set otherwise.)
@@ -825,7 +818,7 @@ export class Router {
         this.handLooks++;
         const h = this.holdingOf(engine);
         this.behind(engine, train, h);
-        const want = this.walkHand(train, net > 0);
+        const want = this.walkHand(train, net > 0, engine);
         h.want.clear();
         for (const w of want) h.want.set(w.pieceId, w.state);
         h.asked = want;
@@ -853,7 +846,7 @@ export class Router {
    * way it takes them as they lie (facing or trailing), up to the first piece another train is on. The pieces it follows
    * are kept in `along` (for `wait`).
    */
-  private walkHand(train: Train, forward: boolean): Want[] {
+  private walkHand(train: Train, forward: boolean, engine: number): Want[] {
     const layout = this.host.layout;
     const want: Want[] = [];
     this.alongIds.length = 0;
@@ -882,13 +875,28 @@ export class Router {
       const ways = waysFrom(layout, n.pieceId, n.entry);
       if (ways.length === 0) break;
       let option = ways.length > 1 ? pointsWayFrom(layout, n.pieceId, n.entry, ways.length) : 0;
-      // (Coming out of a dead end, the points as they lie for a road a train faces it on: thrown for a free one.)
-      if (ways.length > 1) option = this.outOfDeadEnd(train, n.pieceId, n.entry, ways, option);
+      // (Its way booked by sections (a train on no line working a line's track, §3.10): the points set for it, as it
+      // comes, where its booking takes them against the way they lie; not to be had (a car on them, another's lock), it
+      // waits short of them. Else, the points as they lie for a road a train faces it on: thrown for a free one.)
+      let refuse: number | undefined;
+      const booked = ways.length > 1 ? this.host.granted(engine) : undefined;
+      const mine = booked ? ways.find((x) => booked.follow(n.pieceId, x.path)) : undefined;
+      if (mine && mine.option !== option) {
+        if (this.locks.get(n.pieceId)?.holders.has(engine) && this.locks.get(n.pieceId)!.state === mine.option) option = mine.option;
+        else if (this.mayThrow(n.pieceId, engine)) {
+          this.throwFor(engine, n.pieceId, n.entry, mine.option);
+          option = mine.option;
+        } else {
+          const lock = this.locks.get(n.pieceId);
+          refuse = lock ? [...lock.holders].find((e) => e !== engine) ?? -1 : this.standingOn(n.pieceId);
+        }
+      } else if (!mine && ways.length > 1) option = this.freeRoad(train, n.pieceId, n.entry, ways, option);
       const w = ways[option] ?? ways[0];
       // (Another train on them: only looked at (locked against it, it waits for the one they're locked for); it
       // locks nothing there or beyond.)
       const occupied = this.otherOn(n.pieceId, train.id);
-      if (isPoints(layout, n.pieceId)) want.push({ pieceId: n.pieceId, state: option, ways: ways.length, entry: n.entry, d, seen: occupied || undefined, path: ways.length === 1 ? w.path : undefined });
+      if (isPoints(layout, n.pieceId)) want.push({ pieceId: n.pieceId, state: option, ways: ways.length, entry: n.entry, d, seen: occupied || undefined, path: ways.length === 1 ? w.path : undefined, ...(refuse !== undefined ? { refuse } : {}) });
+      if (refuse !== undefined) break;
       else if (ways.length === 1 && this.crossingFouled(n.pieceId, n.entry, w.path, train.id)) want.push({ pieceId: n.pieceId, state: 0, ways: 1, entry: n.entry, d, seen: true, path: w.path });
       if (occupied) break;
       const p = layout.getPiece(n.pieceId)!;
@@ -902,26 +910,97 @@ export class Router {
   }
 
   /**
-   * A hand-run train coming out of a dead end onto the points outside its mouth: if the road they lie for has a train
-   * facing it and another road hasn't (`mouthWay`), the points are thrown to that one (the player's way kept as their
-   * default, so they go back once it has passed, as for giving way). Not points pinned, locked for another train, or
-   * with a train on them. The option it'll take.
+   * A hand-run train's way at facing points (routing redesign §3.10, §3.3's free road taken at booking time): as they
+   * lie, unless a train stands or comes on the road they lie for facing it (`roadFacing`) and another road has none and
+   * is free for it, clear of the points (`roadFree`), not against a one-way signal: then that road, the points thrown
+   * and locked for it at once. Coming out of a dead end (`mouthWay`) the other road needs only no train facing it, as
+   * before. The lock is its hold: let go behind it, or once it has stood `THROWN_TAKE_TICKS` without coming onto them
+   * (`askHand`), and the points go back to the player's way (§3.4). Not points pinned, locked for another train, or
+   * with a car on them; not thrown again for a train that stands where they were put back (`THROWN_AGAIN_TICKS`).
+   * With the dispatcher on, a road onto track a routed train stands on or is granted, coming this way, is taken instead
+   * (`routedInto`; the dispatcher's own throw till step 9, `HAND_AHEAD`), and the other road must lead on to more points.
+   * Before, the free road was taken only once a ring of waits had held 2 s (`Stalls.giveWay`, `giveWayRoad`). The
+   * option it'll take.
    */
-  private outOfDeadEnd(train: Train, pieceId: number, entry: number, ways: readonly { option: number; path: number; exit: number }[], option: number): number {
+  private freeRoad(train: Train, pieceId: number, entry: number, ways: readonly { option: number; path: number; exit: number }[], option: number): number {
     const { layout, sim } = this.host;
-    const out = mouthWay(layout, sim, train, pieceId, entry, ways, option);
-    if (out === option || !isPoints(layout, pieceId) || layout.isPinned(pieceId) || sim.pointsHeld(pieceId)) return option;
-    const lock = this.locks.get(pieceId);
-    if (lock && [...lock.holders].some((e) => sim.findCar(e)?.train !== train)) return option;
-    // (Thrown for it and put back while it stood, not taken (`thrownTaken`): not again while it stands, for a while.)
+    const engine = engineOf(train);
+    if (!this.mayThrow(pieceId, engine)) return option;
     const back = this.putBackFor.get(pieceId);
     if (back && train.speed <= 0 && back.key === trainKey(train) && sim.ticks - back.tick < THROWN_AGAIN_TICKS) return option;
-    this.laid();
-    layout.setSwitchState(pieceId, pointsStateFor(layout, pieceId, entry, out));
-    if (!lock) this.thrownAt.set(pieceId, { key: trainKey(train), train: train.id, still: sim.ticks });
-    this.outThrows++;
-    this.onSwitch?.(pieceId);
+    let out = mouthWay(layout, sim, train, pieceId, entry, ways, option);
+    if (out === option) {
+      const now = ways.find((w) => w.option === option);
+      if (!now) return option;
+      // (With the dispatcher on, a road onto track a routed train stands on or is granted, coming this way, is taken too.)
+      const into = this.host.routedInto?.() ?? null;
+      const meets = (exit: number): boolean => {
+        if (!into || into.size === 0) return false;
+        let m = false;
+        walkOn(
+          layout,
+          pieceId,
+          exit,
+          (id, en) => {
+            const v = into.get(id);
+            if (v !== undefined && (v === -1 || v !== en)) m = true;
+            return !m;
+          },
+          WALK,
+        );
+        return m;
+      };
+      // (With the dispatcher on, only that: it plans round hand-run trains going the way the points lie, and a free road
+      // taken for one where a train faces it (dispatcher off) sent it into a leg the dispatcher then let a routed train
+      // into behind it: wye 2×mix, the two head on in the line end.)
+      const facing = !into && roadFacing(layout, sim, train, pieceId, now.exit);
+      const routed = !facing && meets(now.exit);
+      if (!facing && !routed) return option;
+      const need = trainLength(train) + 2 * STAND_SHORT;
+      const avoid = into && into.size > 0 ? new Set(into.keys()) : NO_PIECES;
+      for (const w of ways) {
+        if (w.option === option || againstOneWay(layout, pieceId, w.exit) || roadFacing(layout, sim, train, pieceId, w.exit) || meets(w.exit)) continue;
+        if (!this.roadFree(pieceId, w.exit, need, train.id, avoid)) continue;
+        // (Away from a routed train's grant: a road on to more points (a loop's other road), never into a dead end,
+        // where it would stand in the way of the routed train's stop there (wye 2×mix: sent up the branch, the routed
+        // one came to its stop on it, and the two stood nose to nose for good).)
+        if (routed && walkOn(layout, pieceId, w.exit, (id) => !isPoints(layout, id), WALK) === "end") continue;
+        out = w.option;
+        break;
+      }
+      if (out === option) return option;
+    }
+    this.throwFor(engine, pieceId, entry, out);
     return out;
+  }
+
+  /**
+   * May these points be thrown for a hand-run train (its engine) now: points, not pinned, no car on them, and locked
+   * for no other train? (`freeRoad`, and sections' booking of its way against them: `SectionsHost.mayThrow`.)
+   */
+  mayThrow(pieceId: number, engine: number): boolean {
+    const { layout, sim } = this.host;
+    if (!isPoints(layout, pieceId) || layout.isPinned(pieceId) || sim.pointsHeld(pieceId)) return false;
+    const lock = this.locks.get(pieceId);
+    return !lock || ![...lock.holders].some((e) => e !== engine);
+  }
+
+  /**
+   * Points thrown to `option` for a hand-run train (its engine), and locked for it at once (its hold: `thrown`, see
+   * `askHand`); the player's way stays their default (§3.4), and they go back to it once the lock is let go.
+   */
+  private throwFor(engine: number, pieceId: number, entry: number, option: number): void {
+    const { layout, sim } = this.host;
+    this.laid();
+    if (pointsWayFrom(layout, pieceId, entry, waysFrom(layout, pieceId, entry).length) !== option) {
+      layout.setSwitchState(pieceId, pointsStateFor(layout, pieceId, entry, option));
+      this.freeRoads++;
+      this.onSwitch?.(pieceId);
+    }
+    this.locks.set(pieceId, { state: option, entry, holders: new Set([engine]) });
+    this.locksVersion++;
+    this.holdingOf(engine).held.set(pieceId, { state: option, entered: false, thrown: sim.ticks });
+    this.pending.delete(pieceId);
   }
 
   /** Is another train (not `trainId`) on this piece, by an axle? */
@@ -939,11 +1018,25 @@ export class Router {
     const trainId = this.host.sim.findCar(engine)?.train.id ?? -1;
     for (let i = 0; i < want.length; i++) {
       const w = want[i];
+      if (w.refuse !== undefined) {
+        for (let j = i; j < want.length; j++) {
+          const l = h.held.get(want[j].pieceId);
+          if (l && !l.entered) this.release(engine, h, want[j].pieceId);
+        }
+        return { stop: w, by: w.refuse };
+      }
       const mine = h.held.get(w.pieceId);
       // (Standing (held by sections, or behind a train), it isn't coming onto them yet: it holds none ahead, so a train
       // they're needed for isn't kept waiting on one that waits itself. It still stands short of points locked against it.)
-      if (!moving && mine && !mine.entered) this.release(engine, h, w.pieceId);
-      else if (mine?.state === w.state) continue;
+      if (!moving && mine && !mine.entered) {
+        // (Points thrown for it (`freeRoad`): kept a moment for it to set off onto them; not taken, they go back, and
+        // aren't thrown for it again while it stands.)
+        if (mine.thrown !== undefined) {
+          if (this.host.sim.ticks - mine.thrown < THROWN_TAKE_TICKS) continue;
+          this.putBackFor.set(w.pieceId, { tick: this.host.sim.ticks, key: trainKey(this.host.sim.getTrain(trainId)!) });
+        }
+        this.release(engine, h, w.pieceId);
+      } else if (mine?.state === w.state) continue;
       // (A train keeps the track under it (step 3): another's car over them on a road that fouls its own. It waits.)
       const under = this.fouledUnder(w, trainId);
       if (under !== -1) {
@@ -1048,107 +1141,6 @@ export class Router {
       at = { p: n.pieceId, exit: on[0].exit };
     }
     return false;
-  }
-
-  /**
-   * Giving way (economy/stalls.ts), for a hand-run train in a ring of waits: the facing points just ahead of it (within
-   * `GIVE_WAY_LOOK`, no train before them) thrown to another road, free (no train on it, none of `avoid`'s pieces) and
-   * long enough to hold it clear of them, so the train in its way can pass on theirs. Only points no train holds, locked
-   * by nobody and not pinned; their default is kept (the player's), and they go back to it once it has passed (it locks
-   * them as they lie, step 7). True if thrown. Asked only when a ring has held, so a short walk is cheap.
-   */
-  giveWayRoad(train: Train, avoid: ReadonlySet<number>, onlyInto?: ReadonlyMap<number, number>): boolean {
-    const { layout, sim } = this.host;
-    const net = this.host.drive(train);
-    if (net === 0 || train.derailed || train.bogies.length === 0) return false;
-    const c: Cursor = { ...(net > 0 ? train.bogies[0] : train.bogies[train.bogies.length - 1]) };
-    if (net < 0) flipCursor(layout, c);
-    const piece = layout.getPiece(c.pieceId);
-    if (!piece) return false;
-    const path = getPieceDef(piece.type, piece.flipped).paths[c.pathIndex];
-    let exit = c.reversed ? path.from : (path.to ?? -1);
-    let at = c.pieceId;
-    let d = pathLength(path.geom) - c.s;
-    for (let k = 0; k < WALK && d <= GIVE_WAY_LOOK && exit >= 0; k++) {
-      const n = next(layout, at, exit);
-      if (!n || this.otherOn(n.pieceId, train.id) || avoid.has(n.pieceId)) return false;
-      const ways = waysFrom(layout, n.pieceId, n.entry);
-      if (ways.length === 0) return false;
-      if (ways.length > 1) {
-        if (!isPoints(layout, n.pieceId) || layout.isPinned(n.pieceId) || this.locks.has(n.pieceId) || sim.pointsHeld(n.pieceId)) return false;
-        const now = pointsWayFrom(layout, n.pieceId, n.entry, ways.length);
-        const need = trainLength(train) + 2 * STAND_SHORT;
-        // (`onlyInto`: thrown only where the road they lie for meets one of these pieces before the next points, entered
-        // from its other end (piece → the connector it's entered by there; −1: either way): a routed train standing on it,
-        // or granted it coming this way (the dispatcher's early give-way, `HAND_AHEAD`).)
-        if (onlyInto) {
-          const set = ways.find((w) => w.option === now);
-          if (!set) return false;
-          let meets = false;
-          walkOn(
-            layout,
-            n.pieceId,
-            set.exit,
-            (id, entry) => {
-              const v = onlyInto.get(id);
-              if (v !== undefined && (v === -1 || v !== entry)) meets = true;
-              return !meets;
-            },
-            WALK,
-          );
-          if (!meets) return false;
-        }
-        for (const w of ways) {
-          if (w.option === now || !this.roadFree(n.pieceId, w.exit, need, train.id, avoid)) continue;
-          // (Early (`onlyInto`): a road on to more points (a loop's other road), never into a dead end, where it would
-          // stand in the way of a routed train's stop there (wye 2×mix: sent up the branch, the routed one came to its
-          // stop on it, and the two stood nose to nose for good).)
-          if (onlyInto && walkOn(layout, n.pieceId, w.exit, (id) => !isPoints(layout, id), WALK) === "end") continue;
-          this.laid();
-          layout.setSwitchState(n.pieceId, pointsStateFor(layout, n.pieceId, n.entry, w.option));
-          this.gaveWayThrows++;
-          this.thrownAt.set(n.pieceId, { key: trainKey(train), train: train.id, still: sim.ticks });
-          this.onSwitch?.(n.pieceId);
-          return true;
-        }
-        return false;
-      }
-      const p = layout.getPiece(n.pieceId)!;
-      d += pathLength(getPieceDef(p.type, p.flipped).paths[ways[0].path].geom);
-      at = n.pieceId;
-      exit = ways[0].exit;
-    }
-    return false;
-  }
-
-  /**
-   * Points thrown for a hand-run train (`giveWayRoad`, `outOfDeadEnd`): once the train has locked them (it goes over them
-   * as they lie), they go back as any lock's do when it's let go. Till then they're kept for it while it runs on to them
-   * (a hand-run train locks points only within its stopping distance: thrown 600 mm ahead, it takes seconds to get
-   * there). Not taken (it has stood `THROWN_TAKE_TICKS`, turned round, or gone), the road didn't take: back to the
-   * player's way now. (Before 2026-11-06 they were left thrown till some train next locked them: giving way, the train's
-   * way on held all the same, or it turned round, or another broke the ring, fuzz seed 95 on cf529c9a, "points 11 left
-   * at 0 (default 1), no train on them"; out of a dead end, thrown by a train's look while it stood, held by sections,
-   * seed 77, "points 5 left at 1 (default 0)" for 2.9 s. Then, for a while, put back after half a second whatever the
-   * train did, before a train given a road far off could get to them: seeds 68 and 125.)
-   */
-  private thrownTaken(): void {
-    const { layout, sim } = this.host;
-    for (const [id, t] of this.thrownAt) {
-      if (!layout.getPiece(id) || this.locks.has(id)) {
-        this.thrownAt.delete(id);
-        this.putBackFor.delete(id);
-        continue;
-      }
-      const train = sim.trainByKey(t.key);
-      if (train && train.id === t.train && train.speed >= 1) t.still = sim.ticks;
-      else if (train && train.id === t.train && sim.ticks - t.still < THROWN_TAKE_TICKS) continue;
-      else {
-        this.thrownAt.delete(id);
-        this.putBack(id);
-        this.putBackFor.set(id, { tick: sim.ticks, key: t.key });
-      }
-    }
   }
 
   /**

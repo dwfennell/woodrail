@@ -197,7 +197,7 @@ const OTHERS: Case[] = [
         r.stalls.stuck.forEach((n) => expect(n).toBeGreaterThan(60 * SIM_HZ));
       },
       // (Giving way: a single line, neither has a way round to its stop, so neither turns.)
-      "nobody gives way: no road out ahead": (r) => expect(r.gaveWay).toEqual({ any: 0 }),
+      "no other road taken: none out ahead": (r) => expect(r.freeRoads).toBe(0),
     },
   },
   {
@@ -297,7 +297,7 @@ const SHARED: Case[] = [
         expect(r.stalls.begun).toBe(1);
       },
  
-      "nobody gives way: no road out ahead": (r) => expect(r.gaveWay).toEqual({ any: 0 }),
+      "no other road taken: none out ahead": (r) => expect(r.freeRoads).toBe(0),
     },
   },
 ];
@@ -314,7 +314,8 @@ const stuckSteadily = (n: number, s: number) => (r: Report) => {
   expect(r.stalls.begun).toBeLessThanOrEqual(n);
   r.stalls.stuck.forEach((t) => expect(t).toBeGreaterThan(s * SIM_HZ));
 };
-const nobodyGaveWay = (r: Report) => expect(r.gaveWay).toEqual({ any: 0 });
+/** No points thrown for a hand-run train to take another road (`Router.freeRoad`). */
+const noOtherRoad = (r: Report) => expect(r.freeRoads).toBe(0);
 const GIVE_WAY: Case[] = [
   {
     // (They met head on with nothing between them but the points the hand-run one stood on, held there by sections,
@@ -327,7 +328,7 @@ const GIVE_WAY: Case[] = [
         expect(r.turns[1].buffer).toBeGreaterThanOrEqual(10);
       },
       "never stuck": noStall,
-      "nobody gives way: no need": nobodyGaveWay,
+      "no other road taken: no need": noOtherRoad,
       "turns back only at the buffers": endsOnly,
     },
   },
@@ -336,14 +337,14 @@ const GIVE_WAY: Case[] = [
     scenario: S.routedHeadOnRing,
     checks: {
       "both stand, stuck in each other's way": stuckSteadily(1, 200),
-      "nobody gives way": nobodyGaveWay,
+      "no other road taken": noOtherRoad,
       "nobody turns back at an end (an oval has none)": (r) => expect(r.turns).toEqual(r.turns.map(() => ({ buffer: 0, "open-end": 0 }))),
     },
   },
   {
     scenario: S.handRunBoxedIn,
     checks: {
-      "nobody gives way: boxed in, no road out ahead": nobodyGaveWay,
+      "no other road taken: boxed in, none out ahead": noOtherRoad,
       "both said stuck in each other's way, steadily (one stall)": stuckSteadily(1, 80),
     },
   },
@@ -368,7 +369,7 @@ const GIVE_WAY: Case[] = [
     scenario: S.deadEndMouthThrown,
     checks: {
       "all stand, said stuck in the way": stuckSteadily(2, 100),
-      "nobody gives way": nobodyGaveWay,
+      "no other road taken": noOtherRoad,
     },
   },
   {

@@ -179,12 +179,12 @@ describe("trains of different lines joining at a switch (issue #2)", () => {
       // (Y is a dead end: a line end, one train in it at a time (single-line working, sections shared by the lines).
       // Two routed trains go in turn, the first back out before the second goes in. A hand-run one goes the way the
       // points lie (X's road), out of Y for X. X's routed, it waits there for P's hand-run one (on the routed one's
-      // way), which waits on it: the hand-run one gives way (stalls.ts), and both go in, in turn. (They stood, stuck,
-      // before 2026-11-05.) P's routed (step 7): X's hand-run one locks the points as
+      // way), which waits on it: the hand-run one gives way, and both go in, in turn. (They stood, stuck, before
+      // 2026-11-05; from then the hand-run one took P's road once the two had waited on each other 2 s, stalls.ts; since
+      // 2026-12-11, routing redesign step 9, it takes it as it comes to the points, `Router.freeRoad`.) P's routed (step 7): X's hand-run one locks the points as
       // they lie and goes in first, P's waiting short of them, and comes back out to X, so P's goes in after it.)
       expect(reached.size).toBe(2);
       expect([a, b].map((e) => w.economy.stalls.stuckOf(e)?.kind ?? null)).toEqual([null, null]);
-      if (routing === "one") expect(w.economy.stalls.gaveWay).toBeGreaterThanOrEqual(1);
       expect(s.overlaps).toBe(0);
       expect(s.together).toBe(0);
       expect(s.headOn).toBe(0);

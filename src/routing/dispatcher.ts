@@ -144,8 +144,6 @@ const ROAD_FREE_SLACK = Number(((globalThis as { process?: { env: Record<string,
 export const TAKEN_FIRST = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).TAKEN_FIRST === "1" };
 
 /** A train that has just turned round asks at once, its way built again from the way it now faces (`tick`): on (TURN_ASK=0: off). */
-/** A hand-run train's facing points thrown to a free road ahead of it, the road they lie for a routed train's (`tick`): on (HAND_AHEAD=0: off). */
-export const HAND_AHEAD = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_AHEAD !== "0" };
 /** A grant kept through a rebuild only onto pieces it was granted (`trainsOf`): on (KEEP_PIECES=0: off). */
 export const KEEP_PIECES = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).KEEP_PIECES !== "0" };
 /** A held train's blocker looked for where trains stand on its way on, a signal's block included (`blocker`): on (NAME_BLOCKER=0: off). */
@@ -299,11 +297,6 @@ export interface DispatcherHost {
   drive(train: Train): number;
   /** Told of each grant (the router steers it at once). */
   granted?(engine: number): void;
-  /**
-   * `HAND_AHEAD`: throw the facing points just ahead of a hand-run train to a free road, if the road they lie for runs
-   * onto one of `into` (the router's give-way, `Router.giveWayRoad`; put back once it's passed). True if thrown.
-   */
-  giveWayAhead?(train: Train, into: ReadonlyMap<number, number>): boolean;
   /**
    * What holds a train short of its grant, if anything does but the dispatcher: the router's points wait ("points"), or
    * the sim's own guards (its `HeldHow`: "signal", "follow", "nose", "side", "cross", "turn"); null: nothing seen. For
@@ -460,17 +453,17 @@ export class Dispatcher {
   private turnedIds = new Set<number>();
   private unhookTurned: (() => void) | null = null;
 
-  /** `HAND_AHEAD`: each hand-run train's front piece at its last look (looked again only on a new piece). */
-  private handFront = new Map<number, number>();
-  /** `HAND_AHEAD`'s throws. */
-  handThrows = 0;
-
   /**
-   * `HAND_AHEAD`: the pieces routed trains stand on (−1: met either way), and those granted them, by the connector each
-   * front enters it by on the way granted.
+   * The pieces routed trains it holds stand on (−1: met either way), and those granted them, by the connector each front
+   * enters it by on the way granted: a hand-run train's road onto one of them, facing, is taken (`Router.freeRoad`).
+   * Worked out once a tick.
    */
-  private routedPieces(): Map<number, number> {
+  routedPieces(): ReadonlyMap<number, number> {
+    if (this.routedAt === this.host.sim.ticks && this.routedVer === this.holdVer) return this.routedNow;
+    this.routedAt = this.host.sim.ticks;
+    this.routedVer = this.holdVer;
     const out = new Map<number, number>();
+    this.routedNow = out;
     for (const h of this.holdsBy.values())
       for (const n of h.path) {
         const ps = h.t.pos[n];
@@ -484,6 +477,9 @@ export class Dispatcher {
     }
     return out;
   }
+  private routedAt = -1;
+  private routedVer = -1;
+  private routedNow: ReadonlyMap<number, number> = new Map();
 
   constructor(private readonly host: DispatcherHost) {
     this.holdsBy = holdsOf<Hold>(host.sim).dispatched;
@@ -545,12 +541,6 @@ export class Dispatcher {
       }
       if (!r || engine.lever === 0 || busy) {
         if (h && r) h.stood = -1;
-        // (A hand-run train under way onto a new piece: points ahead lying for a road a routed train stands on or is
-        // granted, another road free, thrown for it (`HAND_AHEAD`).)
-        if (!r && HAND_AHEAD.on && engine.lever !== 0 && t.speed > 0 && this.host.giveWayAhead && this.handFront.get(engine.id) !== front) {
-          this.handFront.set(engine.id, front);
-          if (this.host.giveWayAhead(t, this.routedPieces())) this.handThrows++;
-        }
         continue;
       }
       if (this.handedOff.has(engine.id)) continue;
