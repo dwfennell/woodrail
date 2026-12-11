@@ -18,10 +18,10 @@ import { mapCode } from "./landscape/water";
 import { loadLastBuilt, saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
 import { loadLinkedMap, mapText } from "./persist/bug-map";
 import { loadSaveSchemas } from "./persist/schemas";
-import { hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadSteps, loadStickers, loadStickersSeen, loadTips, OLDER_SAVE, saveGoals, saveProgress, saveSteps, saveStickers, saveStickersSeen, saveTips, serializeWorld } from "./persist/save";
+import { hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadSteps, loadStickers, loadStickersSeen, OLDER_SAVE, saveGoals, saveProgress, saveSteps, saveStickers, saveStickersSeen, serializeWorld } from "./persist/save";
 import type { EditKind } from "./persist/cloud";
 import { recentErrors, reporter, startLog, type Reporter } from "./debug/report";
-import { GoalTracker, goalTickTitle, payGoal, type GoalGuide } from "./game/goals";
+import { GoalTracker, goalTickTitle, payGoal } from "./game/goals";
 import { StickerTracker } from "./game/stickers";
 import { signalStylesFor } from "./game/signal-hand";
 import { GoalTicks, goalsDoneText, GROWTH_JOIN_S, joins, TOAST_TITLES } from "./game/goal-ticks";
@@ -50,8 +50,6 @@ import { WhistleCalls, WhistlePosts } from "./game/lineside";
 import { plantedCells, schoolOf, siteWhy, updateRates } from "./game/industries";
 import { WorkshopPanel, type KeepRow } from "./ui/workshop-panel";
 import { lostStopName, routeStops } from "./game/route-stops";
-import { TipTracker, type TipContext, type TipGuide } from "./game/feature-tips";
-import { isRingLine, trainsOn } from "./game/lines";
 import { FOLLOW_TIP, fullLineToast, headOnTip, trainsForReport } from "./game/engine-status";
 import { WAGON_SAME_DONE } from "./game/warehouse-text";
 import { LIFT_TIP, liftHeldMessage, liftTipSeen, markLiftTipSeen, TooLongNotice, TOO_LONG_MESSAGE } from "./game/lift-notice";
@@ -63,8 +61,6 @@ import { TelegraphWires } from "./render/telegraph-wires";
 import { machineNote } from "./game/yard-machine-words";
 import { applyCranes, boostOf, Counters, machinesFor, upgradeKey } from "./game/upgrades";
 import { BIG_TOP, bigTopSpot, CIRCUS_FARE, circusTick } from "./game/circus";
-import { bringOut, grantOld, inShed, royalAt, royalEngine, ROYAL_SHED, shedPiece, toShed, toShedWhy, visitTick } from "./game/royal";
-import { GRADES, gradeOf, overhaulTick, overhaulView, startOverhaul } from "./game/overhauls";
 import { nextSpeed, slower, speedsOpen } from "./game/time-scale";
 import { attachEngines, detachEngines } from "./game/engines";
 import { Airports, airportsOf, planePose } from "./game/airports";
@@ -83,10 +79,12 @@ import { attachWater, type WaterControls } from "./ui/water-controls";
 import { attachSecrets, type SecretControls } from "./ui/secret-controls";
 import { secretOfStop } from "./game/secrets";
 import { isSecretKit } from "./track";
-import { centralWhy, countRider, earned } from "./game/grand";
+import { centralWhy, countRider } from "./game/grand";
 import { WONDERS, wonderAt, wonderSite, wonderTapId, type WonderId } from "./game/wonders";
 import { WonderDay } from "./game/wonder-day";
 import { ChainHintsController } from "./game/chain-hints-controller";
+import { GOAL_MARGIN, TipsController } from "./game/tips-controller";
+import { EngineWorksController } from "./game/engine-works-controller";
 import { describeNeed, ResearchController } from "./game/research-controller";
 import { frameOf, frameToWorld } from "./landscape/secrets";
 import { retireStyles } from "./props/storeys";
@@ -115,10 +113,7 @@ import { viewOf } from "./ui/controls-tutorial";
 import { GAME_INDUSTRY_TAB, INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type TrayItem } from "./ui/tray-catalogue";
 import { ROAD_TECH, roadsOnMap } from "./game/road-box";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
-import { loadMuted, loadTipsOn, saveMuted, saveTipsOn } from "./ui/prefs";
-import { SituationTracker, type Situation } from "./game/situation-tips";
-import { PAUSED, PausedTip } from "./game/paused-tip";
-import { postAt } from "./game/signal-place";
+import { loadMuted, saveMuted } from "./ui/prefs";
 import { TITLE_ART_PIECE, TITLE_ART_TRAIN, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
 import { installClickShield } from "./ui/click-shield";
@@ -140,8 +135,6 @@ installFocusRing(window, document.documentElement);
 
 /** How far (mm) the opening view stands from where track was last built: the middle of the zoom range. */
 const OPENING_DISTANCE = 1000;
-/** Room round the places a view frames for a goal (mm): a station and its town around it. */
-const GOAL_MARGIN = 260;
 /** Room round a news place made of several spots (new houses, a connection). */
 const PLACE_MARGIN = 140;
 
@@ -464,7 +457,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       sendCrane: () => engineCard.sendCrane(),
       showPlace: (id) => chainCtl.showPlace(id),
       toggleChainHints: () => chainCtl.set(!chainCtl.on),
-      toggleTips: () => setTipsOn(!tipsOn),
+      toggleTips: () => tipsCtl.setOn(!tipsCtl.on),
       toggleDispatcher: () => setDispatcherOn(!game.economy.dispatcher),
       tabOpened: (id) => {
         // Sandbox's Industries tab: the industries' models (Game mode's set) come in the first time it opens.
@@ -1118,7 +1111,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     switching: () => switching,
     editor: () => editor,
     journal: () => journal,
-    situations: () => situations,
+    situations: () => tipsCtl.situations,
     openCloudCard: () => openCloudCard?.(),
     snapshotEdited: () => snapshots.edited(goalDone, () => goals.doneCount),
     goalsDone: () => goals.doneCount,
@@ -1154,7 +1147,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (s) journal.restore(s.journal);
     else journal.clear();
     // This game's situation tips; an older session without them carries the device's "told once" for the follow tip.
-    situations = new SituationTracker(s?.situations ?? null);
+    const situations = tipsCtl.newSituations(s?.situations ?? null);
     if (s && !s.situations && oldFollowTold()) situations.markDone("jam-follow");
     if (s && !s.situations && oldToldOnce("woodrail.loopTip")) situations.markDone("jam-loop");
     // A v12 Game save's offers: drawn again as cards on its own map.
@@ -1355,21 +1348,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   /** The stickers seen in their tab (the chip's dot is for the rest), and whether the tab is out yet (core goals done). */
   let stickersSeen = new Set(loadStickersSeen());
   let stickersOpen = false;
-  /** Feature tips (src/game/feature-tips.ts): a 💡 row under the goals for a system just learned, till it's used. */
-  let tips = ((t) => new TipTracker(t.done, t.shown))(loadTips());
-  /** Situation tips (src/game/situation-tips.ts): a 💡 row for a jam on the map now. This game's: saved in its session. */
-  let situations = new SituationTracker();
-  /** ☰ Tips: on unless switched off (this device). Off, no 💡 row at all. */
-  let tipsOn = loadTipsOn();
-  /** Till when (performance.now) the chip says the situation tip, its toast up. */
-  let situationLoudUntil = 0;
-  /**
-   * The situation tip's toast, while the chip says it: also as long as that toast waits or shows (a toast queued
-   * behind a goal's on a slow page came up after the 8 s had gone, beside the goal's title: e2e:situation-help).
-   */
-  let situationToast: string | null = null;
-  /** "The game is paused" (on the wall clock: the tracker's stands still while paused), once a session. */
-  const pausedTip = new PausedTip();
   // The Journal: what happened (events: quiet, with an unread bell) and what was achieved (milestones: also toasted).
   // Refusals aren't logged: they stay plain `hud.toast`s.
   // On game time: "2 min ago" means two minutes of play (it stands still while paused).
@@ -1384,11 +1362,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         saveStickersSeen([...stickersSeen]);
         showStickers();
       },
-      showTip: () => showTip(),
-      learnMore: (id) => {
-        situations.looked(game.simSeconds);
-        hud.showExplainer(id);
-      },
+      showTip: () => tipsCtl.showTip(),
+      learnMore: (id) => tipsCtl.learnMore(id),
       showGrand: (id) => grand.showSite(id),
       // A wonder's row: the camera to its site and its card (on land for sale, where its plot is).
       showWonder: (id) => {
@@ -1399,20 +1374,23 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         secrets?.open(site ? site.id : wonderTapId(WONDERS.findIndex((w) => w.id === id)));
       },
       showGrandIn: (id, townId) => grand.showIn(id, townId),
-      tipDone: (id) => {
-        if (pausedTip.current()?.id === id) pausedTip.dismiss();
-        else if (situations.current()?.id === id) {
-          // (Kept with the game's session, saved with the next save or on leaving.)
-          situations.dismiss(id, game.simSeconds);
-        } else {
-          tips.finish(id);
-          saveTips(tips.toJSON());
-        }
-        checkGoals(false);
-      },
+      tipDone: (id) => tipsCtl.done(id),
     },
     journal,
   );
+  // Feature tips, situation tips and the paused tip, ☰ Tips, and a guide's Show me: src/game/tips-controller.ts.
+  const tipsCtl = new TipsController({
+    ...ctx,
+    goals: () => goals,
+    goalsPanel,
+    step: (id, send) => step(id, send),
+    checkGoals: (announce) => checkGoals(announce),
+    setBoardOpen: (open, on) => setBoardOpen(open, on),
+    openLineSheet: (id, opts) => openLineSheet(id, opts),
+    openLines: () => linesCtrl.openLines(),
+    openRuin: (pieceId) => openRuin(pieceId),
+    frameInRoom,
+  });
   /** Glide to a place (a News entry's, a toast's). Several spots (new houses, two stations) are framed together, closer than a lone spot. */
   function flyTo(place: JournalPlace): void {
     const spots = place.points ?? [place];
@@ -1632,87 +1610,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       }
     }
     checkStickers(announce, fresh.length > 0);
-    checkTips(announce);
+    tipsCtl.check(announce);
     grand.showAchievements();
     const current = goals.current();
     goalsPanel.show(goals.doneCount, current, current ? current.check(game.world, ctx) : null, goals.next(), goals.total, goals.lockedHint(), goals.lockedCount);
-  }
-
-  /** A ring line with a train on it (for its tip), by the lines' stops and the track: kept while they're the same. */
-  let ringSeen: { key: string; id: number | null } = { key: "", id: null };
-  function ringLineNow(): number | null {
-    const e = game.economy;
-    let key = `${game.layout.piecesVersion}`;
-    for (const [id, line] of e.lines) key += `|${id}:${line.stops.map((st) => st.depotId).join(",")}`;
-    if (key !== ringSeen.key) {
-      let id: number | null = null;
-      for (const [lineId, line] of e.lines) if (trainsOn(e, lineId).length > 0 && isRingLine(e, line.stops)) id = lineId;
-      ringSeen = { key, id };
-    }
-    // (A line's trains come and go without its stops changing: asked each time, cheap.)
-    return ringSeen.id !== null && trainsOn(e, ringSeen.id).length > 0 ? ringSeen.id : null;
-  }
-  /** A train waiting under a crane for a full load (its engine's car id), or null: Leave now's tip. */
-  function waitingEngineNow(): number | null {
-    for (const t of game.sim.trains()) {
-      const engine = t.cars.find((c) => c.kind === "engine");
-      if (engine && game.economy.waitingToFill(t.id)) return engine.id;
-    }
-    return null;
-  }
-  function tipContext(): TipContext {
-    return {
-      learned: progress.learned,
-      goalDone: (id) => goals.isDone(id),
-      queued: progress.research.next === null ? 0 : 1 + progress.research.later.length,
-      // (Only looked for while their tips may show.)
-      waitingEngine: tips.isDone("leave-now") ? null : waitingEngineNow(),
-      ringLine: tips.isDone("ring-reverse") ? null : ringLineNow(),
-    };
-  }
-  /**
-   * The tips, with the goals (never per frame): one used goes; the first left that's useful shows under the goals. A
-   * tip with no blueprint (Leave now, a ring line's Reverse) is toasted the first time it shows.
-   */
-  /** When (game s) each engine's card was last open: a card already says what a tip would. */
-  const cardSeenAt = new Map<number, number>();
-  function checkTips(announce: boolean): void {
-    if (interaction.openEngineCarId !== -1) cardSeenAt.set(interaction.openEngineCarId, game.simSeconds);
-    // (The card of the train a situation tip is about, or of one of its cars, open: the player is looking at it.)
-    const about = situations.current()?.engine;
-    if (about !== undefined) {
-      const open = interaction.openEngineCarId !== -1 ? interaction.openEngineCarId : interaction.openCarCardId;
-      const t = open !== -1 ? game.sim.findCar(open)?.train : undefined;
-      if (t && t === game.sim.findCar(about)?.train) situations.looked(game.simSeconds);
-    }
-    const { first, changed } = tips.update(game.world, tipContext());
-    if (changed) saveTips(tips.toJSON());
-    // Situation tips (a jam on the map now): never in the tutorial, nor with ☰ Tips off; one at a time, before a
-    // feature tip. Looked for on the game's clock (nothing while paused), from the goals' check, never per frame.
-    const sit = mode === "game" ? situations.update(game.world, { learned: progress.learned, nameOf: (id) => routeStops(game.world).find((st) => st.depotId === id)?.name ?? lostStopName(game.world, id), now: game.simSeconds, cardAt: (e) => cardSeenAt.get(e) }, { now: game.simSeconds, quiet: !tipsOn || goals.inTutorial() }) : null;
-    if (sit) for (const id of situations.lasting(game.simSeconds)) step(`jam:${id}`, announce);
-    if (sit?.fixed && announce) hud.toast(sit.fixed.fixed, true, 3200);
-    if (sit?.first && announce) {
-      situationLoudUntil = performance.now() + 8000;
-      situationToast = `💡 ${sit.first.toast} · Show where ›`;
-      hud.toast(situationToast, false, 8000, () => showSituation());
-    }
-    // Paused and wondering why nothing moves: on the wall clock (paused, the game's stands still), before the rest.
-    const paused =
-      mode === "game"
-        ? pausedTip.update({ now: performance.now() / 1000, paused: game.paused, card: interaction.openEngineCarId, track: game.layout.piecesVersion, quiet: !tipsOn || goals.inTutorial() })
-        : null;
-    if (paused?.first) {
-      situationLoudUntil = performance.now() + 8000;
-      situationToast = `💡 ${PAUSED.toast} · Show where ›`;
-      hud.toast(situationToast, false, 8000, () => showSituation());
-    }
-    if (first && announce && tipsOn) hud.toast(`💡 ${first.text}`, false, 6000, () => showTip());
-    const s = pausedTip.current() ?? situations.current();
-    const t = tips.current();
-    if (!tipsOn) goalsPanel.setTip(null);
-    else if (s) goalsPanel.setTip({ id: s.id, title: s.title, text: s.text, situation: { short: s.short, more: s.more } }, performance.now() < situationLoudUntil || (situationToast !== null && hud.hasToast(situationToast)));
-    else goalsPanel.setTip(t ? { id: t.id, title: t.title, text: t.text } : null);
   }
 
   /**
@@ -1724,73 +1625,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     hud.setDispatcher(on);
     hud.toast(on ? "Train dispatcher on: it plans who goes first" : "Train dispatcher off", false, 3000);
     scheduleSave();
-  }
-
-  /** ☰ Tips on or off (this device). Back on, the kinds hidden with Got it in this game may show again. */
-  function setTipsOn(on: boolean): void {
-    tipsOn = on;
-    saveTipsOn(on);
-    hud.setTips(on);
-    if (on) situations.showAgain();
-    else situations.hide();
-    checkGoals(false);
-  }
-
-  /**
-   * A situation tip's Show where: for a queue a signal would split, the waiting train and the spot framed together,
-   * the ghost signal and its block's tint there, "Put a signal here" over it, and the Signal ringed on its shelf.
-   */
-  function showSituation(): void {
-    // Paused: the ▶ on the bar pulsed (the camera stays where it is).
-    if (pausedTip.current()) {
-      situationLoudUntil = 0;
-      situationToast = null;
-      hud.pulsePause();
-      return;
-    }
-    const s: Situation | null = situations.current();
-    if (!s) return;
-    situations.looked(game.simSeconds);
-    situationLoudUntil = 0;
-    situationToast = null;
-    const trainAt = () => {
-      const b = s.engine === undefined ? undefined : game.sim.findCar(s.engine)?.train.bogies[0];
-      return b ? game.layout.getPiece(b.pieceId)?.pose : undefined;
-    };
-    // A block or loop too short for the line's trains: framed with the train waiting, and the signal's card open (its
-    // block tinted, "Too short for a train to wait here").
-    if (s.pieces && s.pieces.length > 0) {
-      const pts: Vector3[] = [];
-      for (const id of s.pieces) {
-        const q = game.layout.getPiece(id)?.pose;
-        if (q) pts.push(new Vector3(q.x, 0, q.z));
-      }
-      const t = trainAt();
-      if (t) pts.push(new Vector3(t.x, 0, t.z));
-      if (pts.length > 0) {
-        const f = frameAlong(pts.map((p) => ({ x: p.x, z: p.z })), game.camera.fov, game.camera.aspect, GOAL_MARGIN);
-        frameInRoom(pts, Math.min(f.distance, game.controls.maxDistance), game.controls.maxDistance, pts.length, f.theta ?? undefined);
-      }
-      if (s.markId !== undefined) interaction.selectMark(s.markId);
-      game.invalidate();
-      return;
-    }
-    if (s.signalAt === undefined) return;
-    const post = postAt(game.layout, s.signalAt);
-    if (!post) return;
-    interaction.showSignalSpot(s.signalAt);
-    const pts = [new Vector3(post.x, 0, post.z)];
-    const b = s.engine === undefined ? undefined : game.sim.findCar(s.engine)?.train.bogies[0];
-    const at = b ? game.layout.getPiece(b.pieceId)?.pose : undefined;
-    if (at) pts.push(new Vector3(at.x, 0, at.z));
-    const f = frameAlong(pts.map((p) => ({ x: p.x, z: p.z })), game.camera.fov, game.camera.aspect, GOAL_MARGIN);
-    frameInRoom(pts, Math.min(f.distance, game.controls.maxDistance), game.controls.maxDistance, pts.length, f.theta ?? undefined);
-    hud.openTray("track", "Signals");
-    hud.pointAtTile("signal");
-    // (Up longer than a goal's names: a moment to find the Signal on its shelf.)
-    const labels = goalLabels(game.camera, game.canvas, [{ x: post.x, y: post.y + 90, z: post.z, text: "Put a signal here" }], 10);
-    if (labels) game.flourishes.add(labels);
-    game.invalidate();
   }
 
   // Game mode's toy box and workshop: what you own (worked out against what's on the map), and what's being made.
@@ -2428,12 +2262,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     frameInRoom,
     inRoom,
     showWithEngine,
-    onRingReversed: () => {
-      if (!tips.isDone("ring-reverse")) {
-        tips.finish("ring-reverse");
-        saveTips(tips.toJSON());
-      }
-    },
+    onRingReversed: () => tipsCtl.ringReversed(),
     scheduleSave,
     loadFlag,
     saveFlag,
@@ -2468,7 +2297,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     editor: () => editor,
     mode: () => mode,
     progress: () => progress,
-    tips: () => tips,
+    tips: () => tipsCtl.tips,
     chainsShown: () => chainsShown(),
     showRoute: () => showRoute(),
     onChange: () => onChange(),
@@ -2476,135 +2305,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     lazyFailed,
   });
 
-  /** The open engine card's Overhaul, as it stands (game/overhauls.ts): hidden in Sandbox and before Engine shed. */
-  function showOverhaul(): void {
-    const id = interaction.openEngineCarId;
-    if (mode !== "game" || id === -1) return hud.setOverhaul("", false);
-    const v = overhaulView(game.world, progress, id, (game.sim.findCar(id)?.train.cars.some((c) => c.kind === "engine" && c.lever !== 0)) ?? false);
-    if (v.state === "closed" || v.state === "special") return hud.setOverhaul("", false);
-    const why = v.state === "moving" ? "Stop the train first: it goes into the works standing" : v.state === "saving" ? "Research is waiting for coins: it comes first" : v.state === "works" ? `In the works: back ${GRADES[v.grade]?.name ?? "better"} soon` : "";
-    hud.setOverhaul(v.label, v.state === "ready", why);
-  }
-
-  /** Overhaul the open engine: its coins paid, into the works (it stands), the toast. */
-  function overhaulOpen(): void {
-    const id = interaction.openEngineCarId;
-    if (id === -1) return;
-    const moving = game.sim.findCar(id)?.train.cars.some((c) => c.kind === "engine" && c.lever !== 0) ?? false;
-    const v = overhaulView(game.world, progress, id, moving);
-    if (!startOverhaul(game.world, progress, id, moving)) {
-      audio.refuse();
-      return showOverhaul();
-    }
-    hud.setCoins(progress.coins);
-    const next = GRADES[v.grade];
-    hud.toast(`🔧 ${game.sim.nameOf(id) ?? "The engine"} is in the works: back ${next.name} (${next.gives}) in a moment`, true, 4200);
-    audio.tap();
-    showOverhaul();
-    scheduleSave();
-    scheduleSave("progress");
-  }
-
-  // ---- the Royal Train's shed and visits (src/game/royal.ts) ----------------------------------------------------
-
-  /** The open engine card's To the shed: the Royal Train's only, once its shed's given. */
-  function showRoyalShed(): void {
-    const id = interaction.openEngineCarId;
-    if (mode !== "game" || id === -1 || game.sim.lookOf(id) !== "royal" || !game.economy.royalShed) return hud.setRoyalShed("", false);
-    const why = toShedWhy(game.world, id);
-    hud.setRoyalShed("👑 To the shed", why === "", why);
-  }
-
-  /** To the shed: the Royal Train parked off the track and its line, its cards closed, the toast. */
-  function royalToShed(): void {
-    const id = interaction.openEngineCarId;
-    if (id === -1) return;
-    const why = toShedWhy(game.world, id);
-    if (why) {
-      hud.toast(why, false, 3000);
-      return audio.refuse();
-    }
-    const name = game.sim.nameOf(id);
-    toShed(game.world, id);
-    hud.hideCards();
-    interaction.clearSelection();
-    hud.refreshTrayBadges();
-    hud.toast(`👑 ${name || "The Royal Train"} is in the Royal shed. Tap the shed to bring it out`, false, 3600);
-    audio.tap();
-    game.trackChanged();
-    scheduleSave();
-  }
-
-  /** Bring the Royal Train out of its shed: on the shed's road, coupled, on its line again; its card opened. */
-  function royalBringOut(): void {
-    const engine = bringOut(game.world, progress);
-    if (engine === -1) {
-      hud.toast("No room on the shed's road: clear it first", false, 3000);
-      return audio.refuse();
-    }
-    hud.refreshTrayBadges();
-    game.trackChanged();
-    interaction.openEngineCard(engine);
-    hud.toast(`👑 ${game.sim.nameOf(engine) || "The Royal Train"} is out of its shed`, false, 3200);
-    audio.chime();
-    scheduleSave();
-  }
-
-  /** The Royal shed's card: Bring out while the train's inside. */
-  interaction.onPieceCard = (pieceId) => {
-    if (mode !== "game" || game.layout.getPiece(pieceId)?.type !== ROYAL_SHED) return;
-    const inside = inShed(game.world, progress);
-    hud.showShedRow(inside ? "👑 Bring out the Royal Train" : royalEngine(game.world) !== -1 ? "The Royal Train is out" : "", inside, () => royalBringOut());
-  };
-
-  /** The Royal shed's piece last seen (−2: not looked yet): a shed newly laid with the train in it brings it out. */
-  let shedSeen = -2;
-  /** The Royal Train's second of game time: an old save's shed given, a new shed's train out, a City's visit. */
-  function tickRoyal(seconds: number): void {
-    if (!game.economy.royalShed && earned(game.world, "royal-train") && grantOld(game.world, progress, true)) {
-      hud.refreshTrayBadges();
-      hud.toast("👑 The Royal Train has a shed now: it's in the tray, Industries tab, Stations. Tap to see it", true, 6000, () => hud.openTray("industries", "Stations"));
-      hud.trayLearned();
-      scheduleSave();
-      scheduleSave("progress");
-    }
-    const shed = shedPiece(game.world);
-    if (shed !== shedSeen) {
-      const laid = shedSeen !== -2 && shed !== -1;
-      shedSeen = shed;
-      if (laid && inShed(game.world, progress)) royalBringOut();
-    }
-    const began = visitTick(game.world, seconds, royalAt(game.world), (townId) => statusOf(game.world, townId).level);
-    for (const id of began) {
-      const t = game.landscape.towns.find((x) => x.id === id);
-      if (t) note({ kind: "milestone", text: `👑 A royal visit to ${t.name}! The town keeps a 😊 for a month`, place: { x: t.centre.x, z: t.centre.z } }, 4200);
-    }
-    if (began.length > 0) {
-      townLife.rewardsChanged();
-      scheduleSave();
-    }
-  }
-
-  /** The works' second of game time: an engine out of its overhaul says so (src/game/overhauls.ts). */
-  function tickOverhauls(seconds: number): void {
-    const out = overhaulTick(game.world, seconds);
-    for (const id of out) {
-      const grade = gradeOf(game.world, id);
-      hud.toast(`✨ ${game.sim.nameOf(id) ?? "The engine"} is out of the works: ${GRADES[grade - 1].name}, ${GRADES[grade - 1].gives}`, true, 4200);
-    }
-    if (out.length > 0) {
-      showOverhaul();
-      scheduleSave();
-    }
-  }
-
-  // The engine card's own (src/game/engine-card-controller.ts), and its Overhaul and To the shed.
-  const cardShown = hud.onEngineCardShown;
-  hud.onEngineCardShown = () => {
-    cardShown?.();
-    showOverhaul();
-    showRoyalShed();
-  };
+  // The engine card's Overhaul and To the shed, the Royal shed's card, and their seconds of game time:
+  // src/game/engine-works-controller.ts (it sets the interaction's onPieceCard and wraps onEngineCardShown).
+  const works = new EngineWorksController({
+    ...ctx,
+    note: (n, ms, hold) => note(n, ms, hold),
+    rewardsChanged: () => townLife.rewardsChanged(),
+  });
+  const { showOverhaul, overhaulOpen, showRoyalShed, royalToShed, tickRoyal, tickOverhauls } = works;
 
   /**
    * The open card's subject kept clear of the card (docs/agents/card-system.md): a place's, a signal's or a boat's card
@@ -2725,64 +2433,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       setBoardOpen(true, pick);
       return;
     }
-    showGuide(goal.guide(game.world));
-  }
-
-  /** The tip's Show me: where to use it (an industry's card, a hill by the line, the tray's shelf, the research board). */
-  function showTip(): void {
-    if (pausedTip.current() || situations.current()) {
-      showSituation();
-      return;
-    }
-    const tip = tips.current();
-    if (!tip) return;
-    const guide: TipGuide = tip.guide(game.world, tipContext());
-    if (guide.board !== undefined) {
-      setBoardOpen(true, guide.board === true ? undefined : guide.board);
-      return;
-    }
-    if (guide.line !== undefined) {
-      if (game.economy.lines.has(guide.line)) openLineSheet(guide.line, { menu: true });
-      else linesCtrl.openLines();
-      return;
-    }
-    if (guide.engine !== undefined) interaction.openEngineCard(guide.engine);
-    showGuide(guide);
-  }
-
-  /** Glide to where a guide points, flash its towns, mark its places, open its tray tab and card. */
-  function showGuide(guide: GoalGuide): void {
-    interaction.guideSpots = guide.marks.map((p) => ({ x: p.x, z: p.z }));
-    if (guide.tab) hud.openTray(guide.tab, guide.shelf);
-    if (guide.draw) hud.nudgeDraw();
-    // The card to choose from ("Make a switch": the workshop's, its Switch row there to tap).
-    if (guide.card !== undefined) interaction.openDepotCard(guide.card);
-    // An old industry's ruin to restore ("Open a farm"): its card, with Restore on it.
-    if (guide.ruin !== undefined) openRuin(guide.ruin);
-    // The piece it asks for comes out of the tray the way it fits at the spot shown.
-    interaction.guideHeld(guide.held ?? null);
-    if (guide.points.length > 0) {
-      // The places along the screen's long side, with room round them for their surroundings (and for the goals card
-      // and the tray, which cover the top and the bottom of the screen).
-      // Fitted in the room the map has (QA: in landscape a marker sat behind the card, and a bridge's line under the
-      // goals); facing along the places, and no closer than their surroundings want (a lone spot).
-      const f = frameAlong(guide.points, game.camera.fov, game.camera.aspect, GOAL_MARGIN);
-      const pts = guide.points.map((q) => new Vector3(q.x, 0, q.z));
-      frameInRoom(pts, Math.min(f.distance, game.controls.maxDistance), game.controls.maxDistance, pts.length, f.theta ?? undefined);
-    }
-    if (guide.towns.length > 0) game.flourishes.add(game.landscapeView.flash(guide.towns));
-    const grid = game.landscape.grid;
-    const ground = (x: number, z: number) => {
-      const i = grid.cellAtWorld(x, z);
-      return i < 0 ? 0 : grid.groundY(i);
-    };
-    // The goal's towns get rings at their stations, and their names over them (they're small from far off).
-    const towns = guide.towns.map((id) => game.landscape.towns.find((t) => t.id === id)).filter((t) => !!t);
-    const marks = goalMarks(game.scene, [...guide.marks, ...towns.map((t) => t.station)].map((p) => ({ x: p.x, y: ground(p.x, p.z), z: p.z })));
-    if (marks) game.flourishes.add(marks);
-    const labels = goalLabels(game.camera, game.canvas, towns.map((t) => ({ x: t.station.x, y: ground(t.station.x, t.station.z) + 90, z: t.station.z, text: t.name })));
-    if (labels) game.flourishes.add(labels);
-    game.invalidate();
+    tipsCtl.showGuide(goal.guide(game.world));
   }
 
   function resetGoals(): void {
@@ -2803,9 +2454,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     stickersSeen = new Set();
     saveStickersSeen([]);
     stickersOpen = false;
-    tips = new TipTracker();
-    situations = new SituationTracker();
-    saveTips(tips.toJSON());
+    tipsCtl.reset();
     journal.clear();
     growth = null;
     ticks = new GoalTicks();
@@ -2935,7 +2584,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // Sandbox's chain hints (see `showDepotChain`); its own industries' models, if the map has any of Game mode's kinds.
     interaction.depotChain = chainsShown() ? chainCtl.showDepotChain : null;
     hud.setChainHints(chainCtl.on);
-    hud.setTips(tipsOn);
+    hud.setTips(tipsCtl.on);
     hud.setDispatcher(!!game.economy.dispatcher);
     hideChainHints();
     if (mode === "sandbox" && game.economy.allDepots().some((d) => INDUSTRY_ROLE[game.layout.getPiece(d.pieceId)?.type ?? "straight-216"] && d.role !== "forest" && d.role !== "sawmill")) ensureGameModels();
@@ -3454,7 +3103,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   updateConnections(false);
 
   // The debug handle the e2e suites drive the game by (src/debug/debug-handle.ts: every member they use is typed there).
-  const debugHandle = installDebugHandle(game, { airports, airships, harbours: harbourTrade, editor: () => editor, hud, interaction, title, mode: () => mode, progress: () => progress, journal, note, audio, learn: (id: string) => ((id = RENAMED[id] ?? id), progress.learned.add(id), learned(id)), showMe: () => showGoal(), goals: () => goals, stickers: () => stickers, tips: () => tips, situations: () => situations, trayThumbnailsSaved: () => trayThumbnailsSaved, routeShown: () => routesCtrl.routeViewShown, routeLanes: () => routesCtrl.routeViewLaneLength, linesShared: () => linesCtrl.sharedLength, lines: { sheetLine: () => routesCtrl.sheetLine, sheetEngine: () => routesCtrl.sheetEngine, open: (id: number) => openLineSheet(id) }, chainHints: chainCtl.view, mapSettled: () => mapCtrl.settled, slots });
+  const debugHandle = installDebugHandle(game, { airports, airships, harbours: harbourTrade, editor: () => editor, hud, interaction, title, mode: () => mode, progress: () => progress, journal, note, audio, learn: (id: string) => ((id = RENAMED[id] ?? id), progress.learned.add(id), learned(id)), showMe: () => showGoal(), goals: () => goals, stickers: () => stickers, tips: () => tipsCtl.tips, situations: () => tipsCtl.situations, trayThumbnailsSaved: () => trayThumbnailsSaved, routeShown: () => routesCtrl.routeViewShown, routeLanes: () => routesCtrl.routeViewLaneLength, linesShared: () => linesCtrl.sharedLength, lines: { sheetLine: () => routesCtrl.sheetLine, sheetEngine: () => routesCtrl.sheetEngine, open: (id: number) => openLineSheet(id) }, chainHints: chainCtl.view, mapSettled: () => mapCtrl.settled, slots });
   // (Its code is loaded the first time it's shown.)
   const statsCard = stats.available ? lazy(async () => new (await loadStatsCard()).StatsCard(hud.root, stats, (m) => hud.toast(m)), lazyFailed) : null;
   if (statsCard) hud.addStatsItem(() => statsCard.use((c) => c.show()));

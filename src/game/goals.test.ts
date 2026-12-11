@@ -6,6 +6,8 @@ import { siteWhy } from "./industries";
 import { editLine } from "./lines";
 import { BRIDGE_JOIN_HINT, BRIDGE_KNOWN_HINT, BUY_LAND_COINS, BUY_LAND_HINT, goalTickTitle, GOALS, payGoal, plotsBought, GoalTracker, NOTHING_ACROSS_HINT, NOTHING_ACROSS_KNOWN, MAKE_SWITCH_HINT, OPEN_INDUSTRY_GOALS, secondEngineTip, SAWMILL_JOIN_HINT, SWITCH_JOIN_HINT, SWITCH_ORDERED_HINT, TWO_TRAINS_HINT, trayRing } from "./goals";
 import mainSrc from "../main.ts?raw";
+// (A guide's Show me: src/game/tips-controller.ts, out of main.ts.)
+import tipsSrc from "./tips-controller.ts?raw";
 // (The research picker, a blueprint learned and the growth sheet: src/game/research-controller.ts, out of main.ts.)
 import researchSrc from "./research-controller.ts?raw";
 import traySrc from "./tray-gate.ts?raw";
@@ -464,7 +466,7 @@ describe("GoalTracker", () => {
     expect(g.hint).toBe(MAKE_SWITCH_HINT);
     // Show me: the workshop alone, its card opened to choose from (not the sawmill's planks).
     expect(g.guide(w)).toMatchObject({ points: [w.layout.getPiece(piece)!.pose], marks: [w.layout.getPiece(piece)!.pose], card: w.economy.depotAtPiece(piece)!.id });
-    expect(mainSrc).toMatch(/if \(guide\.card !== undefined\) interaction\.openDepotCard\(guide\.card\);/);
+    expect(tipsSrc).toMatch(/if \(guide\.card !== undefined\) interaction\.openDepotCard\(guide\.card\);/);
     // Nothing ordered: the workshop keeps no planks, and planks in its yard alone don't tick it.
     const p = Progress.fresh();
     p.learned.add("switches");

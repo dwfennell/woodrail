@@ -501,6 +501,11 @@ export const RULES = [
   ["src/game/chain-hints-controller.ts", ["sandbox-chains"]],
   // Research: the picker, the pill, a blueprint learned (its toast, the goals it opens), the growth sheet's rewards.
   ["src/game/research-controller.ts", ["research", "research-wide", "locked", "growth", "school", "feature-tips"]],
+  // Tips: feature tips, situation tips and the paused tip, their 💡 row and toasts, ☰ Tips, Show me / Show where, and
+  // a goal's or a tip's guide (its glide, marks and card).
+  ["src/game/tips-controller.ts", ["feature-tips", "situation-help", "situation-blocks", "situation-loops", "situation-paused", "situation-yard", "tutorial"]],
+  // The engine works and the Royal Train: the engine card's Overhaul and To the shed, the Royal shed's card, their ticks.
+  ["src/game/engine-works-controller.ts", ["overhauls", "grand"]],
   // The debug handle (window.woodrail): how every suite drives the game. Its check has no suite of its own (it runs in
   // e2e:affected --check and CI's lint job).
   ["src/debug/debug-handle.ts", SMOKE],

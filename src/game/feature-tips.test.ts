@@ -11,6 +11,8 @@ import mainSrc from "../main.ts?raw";
 // (The research picker, a blueprint learned and the growth sheet: src/game/research-controller.ts, out of main.ts.)
 import researchSrc from "./research-controller.ts?raw";
 import engineCardSrc from "./engine-card-controller.ts?raw";
+// (The tips, their check and Show me: src/game/tips-controller.ts, out of main.ts.)
+import tipsSrc from "./tips-controller.ts?raw";
 
 const ctx = (o: Partial<TipContext> = {}): TipContext => ({ learned: new Set(), goalDone: () => false, queued: 0, waitingEngine: null, ringLine: null, ...o });
 const learned = (...ids: string[]) => ctx({ learned: new Set(ids) });
@@ -174,10 +176,11 @@ describe("feature tips: light onboarding for the systems after the core goals", 
   });
 
   it("main checks the tips with the goals, not per frame, and says each blueprint's tip on its Learned toast", () => {
-    expect(mainSrc).toMatch(/checkStickers\(announce, fresh\.length > 0\);\s*checkTips\(announce\);/);
+    expect(mainSrc).toMatch(/checkStickers\(announce, fresh\.length > 0\);\s*tipsCtl\.check\(announce\);/);
     expect(researchSrc).toContain("tip: tipText");
     expect(engineCardSrc).toContain('tips.finish("leave-now")');
-    expect(mainSrc).toContain('tips.finish("ring-reverse")');
+    expect(mainSrc).toContain("onRingReversed: () => tipsCtl.ringReversed()");
+    expect(tipsSrc).toContain('tips.finish("ring-reverse")');
   });
 });
 
