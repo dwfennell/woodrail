@@ -944,6 +944,37 @@ each other. Proved by `ringTwoHandRun`, `ringRoutedAmongHandRun` and `ringLeverR
 - **The dispatcher** keeps its own dead-end rule (`deadEndBy`, by single-line segments); with it on, sections' dead-end
   change applies to the trains it doesn't hold.
 
+### 4.7 Step 7: one cap, one table of holds (2026-12-11)
+
+Written with the code (main `3a21d0d`: step 6, C1 `Traffic`, C2 `TrainIntent`). Firm rules kept: no turn but at the end
+of a line; never planned against a one-way signal when there's another way.
+
+**What it builds:**
+1. **One cap (§3.5).** Every hold now says where it ends, as a reach: how far (mm) ahead of the train's nose. Sections
+   (its slot's end; the points it waits short of; the end of its booking on a move it's granted; its own holds: facing,
+   the convoy's mark, a swap, aside), the dispatcher (its hold's end), the router (`OVERLAP` short of the points it waits
+   for) and a red signal (its stop point) each give theirs; the sim takes the nearest and brakes to stand `STAND_SHORT`
+   short of it: `reachCap(d) = sqrt(2·a·(d − STAND_SHORT))`, in one place (`sim.ts`). `Sections.cap`,
+   `Router.speedCap`, `Dispatcher.cap` and `Sim.signalCap` are gone as caps (`reach`, `signalReach`). The economy's
+   cranes, depots and kit stops stay a speed cap of their own (`extraCap`), as the lifts and bridges do: they aren't
+   holds.
+2. **A granted move runs to its booking's end.** Before, a train with its move granted ran with no cap at all until its
+   front came into the slot it was going to. Now its reach is the end of what it has booked (`bookedReach`: each booked
+   piece's distance to the booking's end, worked out once a booking). Booked to the end of the track (a line end's
+   buffer), it isn't a hold's end: the train runs up to the buffer and turns there, as before.
+3. **`crossCap` for holders.** A piece a train has booked ahead (sections' booking table) is its own: it doesn't stand
+   short of it for another train's claim, only for a train on it by a path that meets its own (the net). Facing points
+   another train has just left still hold it a moment, booked or not: the player's chance to throw them between the two
+   (the user, 2026-11-05). A train the dispatcher holds books nothing in the table, so it keeps `crossCap` whole.
+4. **One table of holds (`routing/holds.ts`).** Sections' waits (`block`), the router's waits short of points (`points`)
+   and the dispatcher's holds (`dispatched`, its `holdsBy`) are rows of one table, one per sim; each holder keeps no copy
+   of its own. `TrainIntent` (C2) reads its `held`, `noWay`, `points` and `block` from it. Step 8 replaces `waitedOn`.
+5. **`CLAIM_TICKS` is gone.** A dead end found free on a train's way in stays its claim until it asks again (or comes onto
+   another piece, or stops being sections'), not for 3 s: granted, its booking keeps it; refused, its next ask claims it
+   again.
+
+**As built** (numbers in `docs/agents/reports/2026-12-11-routing-step-7.md`): see the report.
+
 ## 5. Summary for a non-programmer
 
 - Today five different parts of the game each have their own opinion about which train may use which bit of track, and
