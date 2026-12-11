@@ -32,6 +32,14 @@ With the dispatcher off, the full fuzz breaks no invariant (heldFree's known lis
 stops with fewer jams; with it on, everything is as main. The shadow now models the core as built. Where it differs from
 the plan: §4.5, "As built"; numbers in `docs/agents/reports/2026-12-10-routing-step-5.md`.
 
+**Built (2026-12-11, step 7, branch `claude/routing-step-7`):** one cap and one table of holds (§4.7). Every hold says
+where it ends, and the sim brakes to stand `STAND_SHORT` short of the nearest (`reachCap`); a granted move runs to its
+booking's end; a piece a train has booked is its own for `crossCap`; sections', the router's and the dispatcher's holds
+are rows of one table that `TrainIntent` reads. `CLAIM_TICKS` and `capWith` are gone; `foreign`, `zoneOf` and
+`clearCap` wait for trains on no line to book their own way. Fuzz, fz40, shadow and balance as main in both modes; jams
+with the dispatcher off +2 stops, +2 jams, on identical. Rule 3's following, retried, still loses (−107 stops) and stays
+off. Numbers in `docs/agents/reports/2026-12-11-routing-step-7.md`.
+
 **Sources.** OpenTTD's source on GitHub (master, read 2026-11-07 through raw.githubusercontent.com): `src/pbs.cpp`,
 `src/pbs.h`, `src/signal.cpp`, `src/train_cmd.cpp`, `src/pathfinder/yapf/yapf_rail.cpp`,
 `src/pathfinder/yapf/yapf_costrail.hpp`, `src/pathfinder/follow_track.hpp`, and
@@ -973,7 +981,16 @@ of a line; never planned against a one-way signal when there's another way.
    another piece, or stops being sections'), not for 3 s: granted, its booking keeps it; refused, its next ask claims it
    again.
 
-**As built** (numbers in `docs/agents/reports/2026-12-11-routing-step-7.md`): see the report.
+**As built** (numbers in `docs/agents/reports/2026-12-11-routing-step-7.md`):
+- **Not deleted: `foreign`, `zoneOf`, `clearCap` (now `clearReach`).** They keep a line's trains clear of trains that
+  book nothing (trains on no line off its network, another line's train that isn't its peer, parked trains). Deleting
+  them needs those trains to book their own way to a waiting point (§3.10). Left for step 8 or 9.
+- **`capWith` is deleted:** with it off, the jams are identical with the dispatcher off, and fz40 never bound it.
+- **Rule 3's following stays off.** Retried after the one cap (`RULE3=1`), it loses as in step 6: 7730 stops and 378.0
+  jams against 7837 and 369.0 with the dispatcher off (rowan-2 −75); identical with it on.
+- **`crossCap` for holders keeps two limits,** each found by a test: facing points another train has just left still
+  hold a holder (`oneOwner` on `route-stuck.txt` otherwise), and a train the dispatcher holds keeps `crossCap` whole
+  (it books nothing in the table: fuzz seed 17, dispatcher on).
 
 ## 5. Summary for a non-programmer
 
