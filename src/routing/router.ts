@@ -21,7 +21,7 @@ import { STAND_SHORT } from "../economy/sections";
 import { againstOneWay, next, walkOn, waysFrom, type PinnedTest } from "./graph";
 import { planWay, WayMemory, type Lap } from "./plan";
 import { stubRule } from "./stubs";
-import { mouthWay, roadFacing } from "./dead-ends";
+import { mouthWay, roadFacing, roadFacingTrain } from "./dead-ends";
 import { trainLength } from "../sim/train-cars";
 
 /** How often (sim ticks) routed trains ask for the points ahead. */
@@ -116,6 +116,13 @@ export interface RouterHost {
    * taken (`freeRoad`). Absent or null: none.
    */
   routedInto?(): ReadonlyMap<number, number> | null;
+  /**
+   * A hand-run train's way as sections booked it (working a line's track, routing redesign §3.10: `Sections.steerHint`);
+   * undefined: none. Absent: `granted`'s.
+   */
+  bookedWay?(engine: number): { follow: AvoidTest } | undefined;
+  /** The train (its id) a train waits on, the hold table's one answer (`Traffic.waitOn`); null: none or not known. */
+  waitsOn?(train: Train): number | null;
   /** Engines sections just granted a move (asked for at once, and cleared here). */
   readonly soon: Set<number>;
   /**
@@ -879,7 +886,7 @@ export class Router {
       // comes, where its booking takes them against the way they lie; not to be had (a car on them, another's lock), it
       // waits short of them. Else, the points as they lie for a road a train faces it on: thrown for a free one.)
       let refuse: number | undefined;
-      const booked = ways.length > 1 ? this.host.granted(engine) : undefined;
+      const booked = ways.length > 1 ? (this.host.bookedWay ? this.host.bookedWay(engine) : this.host.granted(engine)) : undefined;
       const mine = booked ? ways.find((x) => booked.follow(n.pieceId, x.path)) : undefined;
       if (mine && mine.option !== option) {
         if (this.locks.get(n.pieceId)?.holders.has(engine) && this.locks.get(n.pieceId)!.state === mine.option) option = mine.option;
@@ -917,8 +924,10 @@ export class Router {
    * before. The lock is its hold: let go behind it, or once it has stood `THROWN_TAKE_TICKS` without coming onto them
    * (`askHand`), and the points go back to the player's way (§3.4). Not points pinned, locked for another train, or
    * with a car on them; not thrown again for a train that stands where they were put back (`THROWN_AGAIN_TICKS`).
-   * With the dispatcher on, a road onto track a routed train stands on or is granted, coming this way, is taken instead
-   * (`routedInto`; the dispatcher's own throw till step 9, `HAND_AHEAD`), and the other road must lead on to more points.
+   * With the dispatcher on, a road onto track a routed train stands on or is granted, coming this way, is taken too
+   * (`routedInto`; the dispatcher's own throw till step 9, `HAND_AHEAD`), the other road then leading on to more points;
+   * and a train facing it counts only when it waits on this one (the dispatcher plans round hand-run trains going as the
+   * points lie).
    * Before, the free road was taken only once a ring of waits had held 2 s (`Stalls.giveWay`, `giveWayRoad`). The
    * option it'll take.
    */
@@ -934,26 +943,14 @@ export class Router {
       if (!now) return option;
       // (With the dispatcher on, a road onto track a routed train stands on or is granted, coming this way, is taken too.)
       const into = this.host.routedInto?.() ?? null;
-      const meets = (exit: number): boolean => {
-        if (!into || into.size === 0) return false;
-        let m = false;
-        walkOn(
-          layout,
-          pieceId,
-          exit,
-          (id, en) => {
-            const v = into.get(id);
-            if (v !== undefined && (v === -1 || v !== en)) m = true;
-            return !m;
-          },
-          WALK,
-        );
-        return m;
-      };
-      // (With the dispatcher on, only that: it plans round hand-run trains going the way the points lie, and a free road
-      // taken for one where a train faces it (dispatcher off) sent it into a leg the dispatcher then let a routed train
-      // into behind it: wye 2×mix, the two head on in the line end.)
-      const facing = !into && roadFacing(layout, sim, train, pieceId, now.exit);
+      const meets = (exit: number): boolean => this.routedOn(pieceId, exit);
+      // (With the dispatcher on, a train facing it counts only if it waits on this one: the dispatcher plans round hand-run
+      // trains going the way the points lie, and a free road taken for one with a routed train standing at its stop on
+      // their road sent it into a leg the dispatcher then let that train into behind it (wye 2×mix: the two head on in
+      // the line end). Waiting on each other (fuzz seed 161: the routed train for it to clear the line end, it for the
+      // routed train), it takes the free road, as the give-way had it take after 2 s.)
+      const faced = roadFacingTrain(layout, sim, train, pieceId, now.exit);
+      const facing = !!faced && (!into || this.host.waitsOn?.(faced) === train.id);
       const routed = !facing && meets(now.exit);
       if (!facing && !routed) return option;
       const need = trainLength(train) + 2 * STAND_SHORT;
@@ -972,6 +969,29 @@ export class Router {
     }
     this.throwFor(engine, pieceId, entry, out);
     return out;
+  }
+
+  /**
+   * With the dispatcher on: does the road out of points `pieceId` by `exit` (as the points beyond lie) run onto track a
+   * routed train stands on, or is granted coming the other way (`routedInto`)? A hand-run train's road so is taken
+   * (`freeRoad`, and sections' booking of its way at a loop: `SectionsHost.routedOn`). False with the dispatcher off.
+   */
+  routedOn(pieceId: number, exit: number): boolean {
+    const into = this.host.routedInto?.() ?? null;
+    if (!into || into.size === 0) return false;
+    let m = false;
+    walkOn(
+      this.host.layout,
+      pieceId,
+      exit,
+      (id, en) => {
+        const v = into.get(id);
+        if (v !== undefined && (v === -1 || v !== en)) m = true;
+        return !m;
+      },
+      WALK,
+    );
+    return m;
   }
 
   /**

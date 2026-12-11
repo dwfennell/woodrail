@@ -90,6 +90,7 @@ export class Traffic {
       restsAt: (pieceId) => this.router.defaultOf(pieceId),
       keep: (engine) => this.router.ways.of(host.owner(engine)),
       mayThrow: (pieceId, engine) => this.router.mayThrow(pieceId, engine),
+      routedOn: (pieceId, exit) => this.router.routedOn(pieceId, exit),
     });
     this.router = new Router({
       layout,
@@ -109,6 +110,8 @@ export class Traffic {
       grantedWay: (engine) => (this.dispatcher && OWNER.on ? this.dispatcher.grantedWay(engine) : null),
       soon: this.sections.steerSoon,
       routedInto: () => this.dispatcher?.routedPieces() ?? null,
+      waitsOn: (train) => this.waitOn(train),
+      bookedWay: (engine) => this.sections.steerHint(engine),
       ...(host.fullAt ? { fullAt: host.fullAt } : {}),
     });
     // (Path signals read the router's locks: signals spec §3.1.)

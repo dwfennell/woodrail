@@ -366,10 +366,11 @@ const GIVE_WAY: Case[] = [
     // "131.4 s: points 5 left at 1 (default 0), no train on them". The routed train comes in behind the hand-run one in
     // the line's end, where they meet head on: no road out ahead, so they stand, and the third waits behind them. Before
     // 2026-11-07 the hand-run one turned round.)
+    // (Its points are thrown at the mouth for the train coming out (`Router.freeRoad`'s dead-end rule), and go back: no
+    // "no other road" check here. Till step 9 it checked that nobody gave way, which those throws weren't.)
     scenario: S.deadEndMouthThrown,
     checks: {
       "all stand, said stuck in the way": stuckSteadily(2, 100),
-      "no other road taken": noOtherRoad,
     },
   },
   {

@@ -193,6 +193,11 @@ export interface SectionsHost {
    * car on them, not locked for another train (the router's `mayThrow`)? Absent: never (they go the way they lie).
    */
   mayThrow?(pieceId: number, engine: number): boolean;
+  /**
+   * With the dispatcher on: does the road out of these points by `exit` run onto track a routed train stands on, or is
+   * granted coming the other way (the router's `routedOn`)? A train on no line is booked onto a loop's other road then.
+   */
+  routedOn?(pieceId: number, exit: number): boolean;
 }
 
 /** One step of a move's way: a piece, the path along it, and the end it comes in by. */
@@ -1849,8 +1854,18 @@ export class Sections {
         // (A train on no line goes the way the points lie: that road first. The other road too where the router may throw
         // the facing points for it (§3.10, the free road taken at booking: the user's 2026-11-05 "it could easily keep
         // going"; the give-way took it only once a ring of waits had held).)
+        // (With the dispatcher on, the other road first where the one they lie for runs onto a routed train's track,
+        // standing or granted coming this way: the dispatcher's own throw for it till step 9, `HAND_AHEAD`, done at
+        // booking.)
         const otherRoad = loop.roads[0] === slot ? loop.roads[1] : loop.roads[0];
-        let roads = loose ? (prev && !under.has(prev.pieceId) && this.host.mayThrow?.(prev.pieceId, st.engine) ? [slot, otherRoad] : [slot]) : calls !== undefined ? [calls] : s.road === 0 ? loop.roads : [loop.roads[1], loop.roads[0]];
+        let roads = calls !== undefined ? [calls] : s.road === 0 ? loop.roads : [loop.roads[1], loop.roads[0]];
+        if (loose) {
+          roads = [slot];
+          if (prev && !under.has(prev.pieceId) && this.host.mayThrow?.(prev.pieceId, st.engine)) {
+            const lie = waysFrom(layout, prev.pieceId, prev.entry).find((x) => topo.slotOf.get(next(layout, prev.pieceId, x.exit)?.pieceId ?? -1) === slot);
+            roads = lie && this.host.routedOn?.(prev.pieceId, lie.exit) ? [otherRoad, slot] : [slot, otherRoad];
+          }
+        }
         // (A train on no line about: the road it would come onto at the far end, the way those points rest, last. They
         // pass there, each on its own road.)
         if (!loose && roads.length === 2 && info.loose.length > 0 && this.restRoad(topo, loop, outBy) === roads[0]) roads = [roads[1], roads[0]];
@@ -4072,7 +4087,7 @@ export class Sections {
       const by = way.blockedBy !== -1 ? way.blockedBy : this.inWayOf(way, train, info);
       // (`LOOSE_PASS`: a train on no line, its way into a slot the dispatcher's train holds (the points ahead lying for
       // that road): not held here, however far back. It runs on to the points, where the router throws them for it to
-      // a free road (`HAND_AHEAD`) or stands it short (ring fuzz seed 12: three hand-run trains held round the ring for the
+      // a free road (`Router.freeRoad`; the dispatcher's `HAND_AHEAD` till step 9) or stands it short (ring fuzz seed 12: three hand-run trains held round the ring for the
       // routed one standing in a loop road, it waiting for the last of them to clear the loop's far points).)
       if (LOOSE_PASS && info.loose.includes(st.engine) && by !== -1 && this.host.dispatchedWay?.(by)) return true;
       if (this.stepAside(st, info, by, { pieceId: front.pieceId, entry, path: front.pathIndex })) return true;
@@ -5284,8 +5299,11 @@ export class Sections {
         const b = table.blocker(at, 1 << path, train.id, book ? undefined : "under");
         if (b !== -1) by = b;
       }
-      // (Another train's axle on its road here, ahead of it: up to that.)
-      const first = this.axleAhead(train, at, path, forward, k === 0 ? c.s : -Infinity, len);
+      // (Another train's axle on its road here, ahead of it: up to that. Not onto points or a crossing another train is
+      // on, behind it or not (§3.8: the piece is the unit there): short of them, so it never stands on them behind a
+      // train that stops with its tail on them (route-stuck.txt, two hand-run trains following round the ring).)
+      const plain = k === 0 || by === -1 || this.plainPiece(at);
+      const first = plain ? this.axleAhead(train, at, path, forward, k === 0 ? c.s : -Infinity, len) : null;
       if (first !== null) {
         by = first.trainId;
         reach = d + first.along - gap;
@@ -5343,6 +5361,12 @@ export class Sections {
       }
     }
     return best;
+  }
+
+  /** A piece with one path (not points, a crossing or a deck)? */
+  private plainPiece(pieceId: number): boolean {
+    const piece = this.layout.getPiece(pieceId);
+    return !!piece && getPieceDef(piece.type, piece.flipped).paths.length === 1;
   }
 
   /** Book a train's own way (`ownWay`): `list` in place of what it had, unless that's the same pieces. */
@@ -6003,6 +6027,6 @@ function regionOf(topo: Topology, pieceId: number): number | null {
   const sc = topo.sectionOf.get(pieceId);
   return sc !== undefined ? -1 - sc : null;
 }
-/** The step (mm) `clearReach` looks ahead by. */
+/** The step (mm) a train's own way stands it short of another's axle by, and `clearPointsReach` walks by (`ownWay`). */
 const CLEAR_STEP = 16;
 const clearAdv = createAdvance();
