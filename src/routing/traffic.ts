@@ -91,6 +91,7 @@ export class Traffic {
       keep: (engine) => this.router.ways.of(host.owner(engine)),
       mayThrow: (pieceId, engine) => this.router.mayThrow(pieceId, engine),
       routedOn: (pieceId, exit) => this.router.routedOn(pieceId, exit),
+      clearOfRouted: (pieceId, exit, trainId) => this.router.clearOfRouted(pieceId, exit, trainId),
     });
     this.router = new Router({
       layout,

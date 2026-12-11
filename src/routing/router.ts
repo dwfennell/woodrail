@@ -995,6 +995,18 @@ export class Router {
   }
 
   /**
+   * With the dispatcher on: is the road out of points `pieceId` by `exit` free for train `trainId`'s length and a little
+   * more (or up to the next points) of track routed trains stand on or are granted, and of other trains (`roadFree`,
+   * as `freeRoad` takes it)? True with the dispatcher off.
+   */
+  clearOfRouted(pieceId: number, exit: number, trainId: number): boolean {
+    const into = this.host.routedInto?.() ?? null;
+    if (!into || into.size === 0) return true;
+    const t = this.host.sim.getTrain(trainId);
+    return !!t && this.roadFree(pieceId, exit, trainLength(t) + 2 * STAND_SHORT, trainId, new Set(into.keys()));
+  }
+
+  /**
    * May these points be thrown for a hand-run train (its engine) now: points, not pinned, no car on them, and locked
    * for no other train? (`freeRoad`, and sections' booking of its way against them: `SectionsHost.mayThrow`.)
    */

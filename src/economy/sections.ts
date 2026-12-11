@@ -198,6 +198,8 @@ export interface SectionsHost {
    * granted coming the other way (the router's `routedOn`)? A train on no line is booked onto a loop's other road then.
    */
   routedOn?(pieceId: number, exit: number): boolean;
+  /** With the dispatcher on: is that road free of routed trains' track for train `trainId`'s length (the router's `clearOfRouted`)? */
+  clearOfRouted?(pieceId: number, exit: number, trainId: number): boolean;
 }
 
 /** One step of a move's way: a piece, the path along it, and the end it comes in by. */
@@ -1862,8 +1864,16 @@ export class Sections {
         if (loose) {
           roads = [slot];
           if (prev && !under.has(prev.pieceId) && this.host.mayThrow?.(prev.pieceId, st.engine)) {
-            const lie = waysFrom(layout, prev.pieceId, prev.entry).find((x) => topo.slotOf.get(next(layout, prev.pieceId, x.exit)?.pieceId ?? -1) === slot);
-            roads = lie && this.host.routedOn?.(prev.pieceId, lie.exit) ? [otherRoad, slot] : [slot, otherRoad];
+            const into = (road: number) => waysFrom(layout, prev.pieceId, prev.entry).find((x) => topo.slotOf.get(next(layout, prev.pieceId, x.exit)?.pieceId ?? -1) === road);
+            const routed = (road: number) => {
+              const w = into(road);
+              return !!w && !!this.host.routedOn?.(prev.pieceId, w.exit);
+            };
+            // (Never onto the other road where a routed train stands or is granted on it: fuzz seed 18, sent onto the road
+            // a routed train was granted coming the other way, the two head on in the loop.)
+            const other = into(otherRoad);
+            const clear = !!other && (this.host.clearOfRouted?.(prev.pieceId, other.exit, st.trainId) ?? true);
+            roads = !clear ? [slot] : routed(slot) ? [otherRoad, slot] : [slot, otherRoad];
           }
         }
         // (A train on no line about: the road it would come onto at the far end, the way those points rest, last. They
