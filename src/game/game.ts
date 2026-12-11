@@ -48,9 +48,7 @@ import {
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { LandscapeView } from "../render/landscape-view";
 import { updateFarDetail } from "../render/far-detail";
-import { BIG_STATIONS, StationTouchesView } from "../render/station-touches";
-import { departures } from "./departures";
-import { routeStops } from "./route-stops";
+import { StationTouchesView } from "../render/station-touches";
 import { pulseBeacons } from "../render/dressing/roads";
 import { createMaterials, type Materials } from "../render/materials";
 import { Flourishes } from "../render/flourishes";
@@ -65,37 +63,35 @@ import { arrowScaleFor, onPiecesBuilt, piecesWanted, TrackView } from "../render
 import { TrainView } from "../render/train-view";
 import type { Economy } from "../economy";
 import { CrossingsView } from "../render/crossings-view";
-import { DepotView, inStationFootprint } from "../render/depot-view";
+import { DepotView } from "../render/depot-view";
 import { RuinsView, type ShownRuin } from "../render/ruins-view";
 import { SecretsView, type ShownSecret } from "../render/secrets-view";
 import type { RuinOnMap } from "./map-markers";
 import { createSnapshot, SIM_DT, type Sim, type SimEvent, type SimSnapshot } from "../sim";
-import { inTunnel, setTunnels, tunnelsOn, archOpenings, bridgeLevels, plinthLevels, findCrossings, styleCrossings, FEAT_NONE, SURF_GRASS, SURF_LANE, syncCuttings, type HeldPiece, type KeepOff, type LevelCrossing, PLOT_DEPTH, PLOT_WIDTH, type Landscape, type SecretSite, type Town } from "../landscape";
+import { inTunnel, setTunnels, tunnelsOn, archOpenings, bridgeLevels, plinthLevels, SURF_LANE, syncCuttings, type HeldPiece, type KeepOff, type LevelCrossing, type Landscape, type SecretSite, type Town } from "../landscape";
 import { secretAt } from "./secrets";
-import type { Prop, PropPose } from "../props/store";
-import type { PropSource } from "../render/props/props-view";
+import type { PropPose } from "../props/store";
 import { setHazeLand, setHazeReach } from "../render/haze";
 import { cullTiles, detailReach, viewReach } from "../render/dressing/tiles";
 import { TunnelsView } from "../render/tunnels-view";
 import { connectorRef, getPieceDef, openEnds, overUnderpass, pathLength, underpassHoles, type KitDef, type Layout, type PlacedPiece } from "../track";
 import { roadUnder } from "../roads/under";
 import { GIRDER_FLOORS } from "../render/track-geometry";
-import { CameraDirector, NEAR_MAX_POLAR as NEAR_MAX_POLAR_ANGLE, farInset, heldBounds, landMaxDistance, maxPolarFor, nearPlaneFor, type ViewBounds } from "./camera-director";
+import { CameraDirector, NEAR_MAX_POLAR as NEAR_MAX_POLAR_ANGLE, nearPlaneFor } from "./camera-director";
 import { BlockTint, SignalMarksView } from "../render/signal-marks-view";
 import { groundForPost, setPostGround, type PostGround } from "./signal-place";
 import { TouchesView } from "../render/touches-view";
-import { firstTrainMark, TOUCH_TRACK_CLEARANCE } from "./touches";
-import { nearTrack } from "../landscape/trees-aside";
-import { hillsOf } from "../landscape/hill-shape";
 import { TouchCamera } from "./touch-camera";
 import { KeyCamera } from "./key-camera";
 import { LandAround } from "./land-around";
+import { MAX_DISTANCE, SUMMIT_ROOM_MM, ViewHold } from "./view-hold";
+import { TownTouches } from "./town-touches";
+import { CrossingProps } from "./crossing-props";
 import { setGpuOnlyEnabled } from "../render/gpu-only";
 import { liveryOf } from "./paint-shop";
-import { keepLandForSale, summitPoint, unlockPlot, type World } from "./world";
+import { keepLandForSale, unlockPlot, type World } from "./world";
 import type { PlotCoord } from "../landscape/grid";
 import { TrafficLog } from "./traffic";
-import { BOARD_PEGS, callsAt, pegRow } from "./line-pegs";
 
 /** The station house clock's hands' key in `ClockView` (a map part's, not a prop's). */
 const STATION_CLOCK_HANDS = "map:station-clock";
@@ -124,11 +120,7 @@ function e2eSpeed(): number {
   const c = (globalThis as { __e2eClock?: { speed?: number } }).__e2eClock;
   return typeof c?.speed === "number" && c.speed > 1 ? Math.min(c.speed, 8) : 1;
 }
-/**
- * How far the camera may pull back: the same however big the land grows, so (with the view's reach: see `viewReach`)
- * only so much of the world is ever drawn.
- */
-export const MAX_DISTANCE = 14000;
+export { MAX_DISTANCE } from "./view-hold";
 
 export type GameWorld = World;
 
@@ -191,14 +183,12 @@ export class Game {
   readonly ruinsView: RuinsView;
   /** Small touches of life: the towns' cats, washing and benches, the waving children, the first train's marker. */
   readonly touches: TouchesView;
+  /** Keeps the towns' and stations' touches, and the line pegs, placed as what they're placed from changes (see `TownTouches`). */
+  private readonly townTouches = new TownTouches(this);
   /** A town's level for its touches (Game mode's; null: by its size, as in Sandbox). */
   touchLevel: ((town: Town) => number) | null = null;
   /** Bump when a town's level may have changed (its touches are placed again). */
   touchLevelsVersion = 0;
-  /** What the touches were last placed from (see `syncTouches`). */
-  private touchesKey: number[] = [-1, -1, -1, -1, -1, -1, -1];
-  /** Bumped with each world, so the touches are placed afresh for it. */
-  private worldsSeen = 0;
   readonly post: Post;
   readonly snapshot: SimSnapshot = createSnapshot();
   /** Simulation events from the latest frame (derailments, couplings, …). */
@@ -263,8 +253,6 @@ export class Game {
   private stationHands: ClockHands | undefined;
   /** A prop being moved by hand: not drawn where it stood. */
   private hiddenProp = -1;
-  /** The lines (`Economy.linesVersion`) and the signs (their view) the line pegs were last painted from. */
-  private pegsFrom: { version: number; economy: Economy | null; view: LandscapeView | null; stations: number } = { version: -1, economy: null, view: null, stations: -1 };
   paused = false;
   /** Which way trains run over each joint (`TrafficLog`): a one-way signal put down faces that way. */
   readonly traffic = new TrafficLog();
@@ -283,9 +271,6 @@ export class Game {
   onGuardFlag: ((x: number, z: number) => void) | null = null;
   /** The stations' little touches: people turning to a train and getting on and off, guards' flags, departure boards. */
   readonly stationTouches: StationTouchesView;
-  /** The layout and routes the big stations' guards and boards were last set from (`syncStationTouches`). */
-  private touchesPieces = -1;
-  private touchesNext = -1;
   /** The camera moved since the last frame (called on such frames only: see `cameraMoved`). */
   onCameraMoved: (() => void) | null = null;
   /** Milliseconds spent simulating in the last frame (for the perf overlay). */
@@ -300,7 +285,6 @@ export class Game {
   /** The e2e tests' clock's game time to real time (`e2eSpeed`): 1 in play. Not the player's speed (`timeScale`). */
   private readonly e2eSpeed = e2eSpeed();
   private readonly maxSteps = this.maxFrameDt > MAX_FRAME_DT ? Math.ceil(this.maxFrameDt / SIM_DT) + 2 : MAX_STEPS_PER_FRAME;
-  private followCarId = -1;
   /** The view moved by keys (desktop: see `KeyCamera`). */
   private readonly keyCamera: KeyCamera;
 
@@ -373,7 +357,7 @@ export class Game {
     this.controls.maxPolarAngle = NEAR_MAX_POLAR_ANGLE;
     this.controls.screenSpacePanning = false;
     this.director = new CameraDirector(this.camera, this.controls);
-    this.director.boundsFor = (d) => this.boundsAt(d);
+    this.director.boundsFor = (d) => this.view.boundsAt(d);
     this.touchCamera = new TouchCamera(canvas, this.camera, this.controls.target, this.controls, () => this.controls.enabled, () => {
       // Same as the controls starting a drag: any glide or eased zoom gives way to the fingers.
       this.controls.dispatchEvent({ type: "start" });
@@ -449,7 +433,7 @@ export class Game {
     this.syncRuins();
     this.crossingsView = new CrossingsView(this.mats);
     this.scene.add(this.crossingsView.group);
-    this.crossingsChanged();
+    this.crossingProps.changed();
     this.propLibrary = new PropLibrary(this.mats);
     // (Signal marks draw their styles from the kits' models: signals spec §5.)
     this.marksView = new SignalMarksView(this.layout, this.markAspects(), this.mats, this.propLibrary);
@@ -484,13 +468,13 @@ export class Game {
       if (key.startsWith("kit:")) this.syncKits(true);
       else if (SecretsView.draws(key)) this.syncSecrets(true);
       else {
-        this.propsView.sync(this.shownProps(), this.hiddenProp, true);
+        this.propsView.sync(this.crossingProps.shown(), this.hiddenProp, true);
         this.clockView.sync(this.props, this.hiddenProp, true);
         this.turbinesView.sync(this.props, this.hiddenProp, true);
       }
       this.invalidate();
     };
-    this.propsView.sync(this.shownProps());
+    this.propsView.sync(this.crossingProps.shown());
     this.clockView.sync(this.props);
     this.turbinesView.sync(this.props);
     this.watchHidden();
@@ -515,7 +499,7 @@ export class Game {
     this.scene.add(this.roadVehiclesView.group);
     this.vans = new Vans(
       () => this,
-      () => this.crossingSquares,
+      () => this.crossingProps.squares,
     );
     this.watchRoadVehicles();
     this.post = createPost(this.renderer, this.scene, this.camera, this.quality, () => this.invalidate());
@@ -535,7 +519,7 @@ export class Game {
     for (const type of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown"]) window.addEventListener(type, () => (this.woken = true), { passive: true });
     // WASD / arrow keys pan the view (desktop). Panning leaves a followed train; turning keeps following it.
     this.keyCamera = new KeyCamera(this.camera, this.controls, this.director, () => this.keysTaken(), () => {
-      if (this.followCarId !== -1) this.follow(-1);
+      if (this.view.following !== -1) this.follow(-1);
     });
     this.resize();
     this.frameLayout();
@@ -547,7 +531,7 @@ export class Game {
     this.invalidate();
     this.flourishes.clear();
     this.stationTouches.clear();
-    this.touchesPieces = this.touchesNext = -1;
+    this.townTouches.newWorld();
     this.boats.clear();
     this.planesView.clear();
     this.airshipView.clear();
@@ -568,8 +552,7 @@ export class Game {
     this.props = world.props;
     this.hiddenProp = -1;
     this.trackVersion++;
-    this.worldsSeen++;
-    this.propsView.sync(this.shownProps(), -1, true);
+    this.propsView.sync(this.crossingProps.shown(), -1, true);
     this.clockView.sync(this.props, -1, true);
     this.turbinesView.sync(this.props, -1, true);
     // The same map set again (start-up's world loaded again for play, say): its land around, made already, is kept,
@@ -602,7 +585,7 @@ export class Game {
     this.blockTint.reset();
     this.watchHidden();
     this.syncKits(true);
-    this.crossingsChanged();
+    this.crossingProps.changed();
     this.depotView.setWorld(this.economy, this.layout);
     this.around = [];
     this.syncRuins();
@@ -691,100 +674,33 @@ export class Game {
   }
 
   /** Room round the summit's site the camera may look to (mm): the site and its peak's slopes. */
-  static readonly SUMMIT_ROOM_MM = 400;
+  static readonly SUMMIT_ROOM_MM = SUMMIT_ROOM_MM;
 
   /** How long the last plot took to add (ms), for the perf readout. */
   lastUnlockMs = 0;
+
+  /** Where the camera may look and how far out, and putting it on a view (see `ViewHold`). */
+  private readonly view = new ViewHold(this);
+
+  /**
+   * Add land is open: the look-at point may go a plot and a half past the land, not held in far out (see
+   * `ViewHold.choosingLand`). Back as it was when Add land closes.
+   */
+  get choosingLand(): boolean {
+    return this.view.choosingLand;
+  }
+  set choosingLand(on: boolean) {
+    this.view.choosingLand = on;
+  }
 
   /**
    * The land grew (or a new world): the camera may look a little past its edge (half a plot, so the land around can
    * be seen and bought), the haze sits round it, and the land around it is made ready.
    */
-  /** The land's bounds for the look-at point (half a plot past its edge), before the far view holds them in. */
-  private landBounds: ViewBounds = { x0: -Infinity, z0: -Infinity, x1: Infinity, z1: Infinity };
-  /** The zoom limit for this land (`landMaxDistance`); the map view may go out to `MAX_DISTANCE`. */
-  private landMax = MAX_DISTANCE;
-  /** The inset the bounds were last held in by (`farInset`, rounded): set again only when it changes. */
-  private heldInset = -1;
-
-  /**
-   * Far out, the view is held to the table (see `heldBounds` in camera-director.ts): the zoom limit, the tilt limit and
-   * the look-at point's bounds, for the view's distance now. Not for the map view (it looks straight down, as far out
-   * as it needs). A few multiplications a frame, no allocation.
-   */
-  /** The bounds a view `distance` mm out is held to (`CameraDirector.boundsFor`: a glide's goal), reused. */
-  private readonly glideBounds: ViewBounds = { x0: 0, z0: 0, x1: 0, z1: 0 };
-  private boundsAt(distance: number): ViewBounds {
-    if (this.choosingLand) return Object.assign(this.glideBounds, this.wideBounds());
-    const inset = this.steepAllowed ? 0 : Math.round(farInset(distance, this.camera.fov) / 10) * 10;
-    return heldBounds(this.landBounds, inset, this.glideBounds);
-  }
-
-  private choosingLandOn = false;
-  /**
-   * Add land is open: the look-at point may go a plot and a half past the land, not held in far out, so a plot for
-   * sale (beyond the land's edge) can be framed whole above the card. (QA: held in, a phone choosing a plot on the
-   * camera's side was left with it off the screen's edge.) Back as it was when Add land closes.
-   */
-  get choosingLand(): boolean {
-    return this.choosingLandOn;
-  }
-  set choosingLand(on: boolean) {
-    if (on === this.choosingLandOn) return;
-    this.choosingLandOn = on;
-    this.heldInset = -1;
-    this.holdFarView();
-  }
-
-  /** The land with a plot and a half round it (where the look-at point may go while choosing land). */
-  private wideBounds(): ViewBounds {
-    const e = this.landscape.grid.extent();
-    const m = 1.5 * PLOT_WIDTH;
-    return { x0: Math.min(this.landBounds.x0, e.x0 - m), z0: Math.min(this.landBounds.z0, e.z0 - m), x1: Math.max(this.landBounds.x1, e.x1 + m), z1: Math.max(this.landBounds.z1, e.z1 + m) };
-  }
-
-  private holdFarView(): void {
-    const map = this.steepAllowed;
-    this.controls.maxDistance = map ? MAX_DISTANCE : this.landMax;
-    const dist = this.camera.position.distanceTo(this.controls.target);
-    this.controls.maxPolarAngle = map ? NEAR_MAX_POLAR_ANGLE : maxPolarFor(dist);
-    if (this.choosingLandOn) {
-      // (−2: held wide while choosing land, set once.)
-      if (this.heldInset === -2) return;
-      this.heldInset = -2;
-      Object.assign(this.director.bounds, this.wideBounds());
-      return;
-    }
-    const inset = map ? 0 : Math.round(farInset(dist, this.camera.fov) / 10) * 10;
-    if (inset === this.heldInset) return;
-    this.heldInset = inset;
-    heldBounds(this.landBounds, inset, this.director.bounds);
-  }
-
   private landChanged(): void {
-    this.fitBounds();
+    this.view.fitBounds();
     setHazeLand(this.scene.fog as Fog, this.landscape.grid.extent());
     this.landAround.prepare();
-  }
-
-  /** Where the camera may look: half a plot past the land, and as far as the summit's site (`summitPoint`). */
-  private fitBounds(): void {
-    const e = this.landscape.grid.extent();
-    const m = PLOT_DEPTH / 2;
-    const b = { x0: e.x0 - m, z0: e.z0 - m, x1: e.x1 + m, z1: e.z1 + m };
-    // (And as far as the summit's site, on land for sale beside it: the game arc's first wonder, in view from the start.)
-    const top = summitPoint(this.landscape);
-    if (top) {
-      const r = Game.SUMMIT_ROOM_MM;
-      b.x0 = Math.min(b.x0, top.x - r);
-      b.z0 = Math.min(b.z0, top.z - r);
-      b.x1 = Math.max(b.x1, top.x + r);
-      b.z1 = Math.max(b.z1, top.z + r);
-    }
-    this.landBounds = b;
-    this.director.bounds = { ...b };
-    this.landMax = landMaxDistance(this.landBounds, this.camera.fov, MAX_DISTANCE);
-    this.heldInset = -1;
   }
 
   /** The land around, made a slice a frame (see `LandAround`). */
@@ -792,7 +708,7 @@ export class Game {
     this,
     (around) => (this.around = around),
     () => {
-      this.fitBounds();
+      this.view.fitBounds();
       this.syncRuins();
       this.invalidate();
     },
@@ -872,61 +788,6 @@ export class Game {
   /** Goes up whenever the track changes (or a new world is shown), for caches keyed by it (the whistle posts' near track). */
   trackVersion = 0;
 
-  /**
-   * Place the small touches again if anything they're placed from changed: the world, the track, the land (a town
-   * grew), the towns' levels, the props. Cheap when nothing did (a key of counters).
-   */
-  private syncTouches(): void {
-    const land = this.landscape;
-    let built = 0;
-    for (const t of land.towns) built += t.buildings.length + (t.upgraded ? 1 << 20 : 0);
-    const k = this.touchesKey;
-    let same = true;
-    const see = (i: number, v: number) => {
-      if (k[i] !== v) (k[i] = v), (same = false);
-    };
-    see(0, this.worldsSeen);
-    see(1, this.trackVersion);
-    see(2, land.grid.revision);
-    see(3, land.towns.length);
-    see(4, built);
-    see(5, this.touchLevelsVersion);
-    see(6, this.props.version);
-    if (same) return;
-    const key = k.join("|");
-    const track = this.landscapeView.trackBuckets;
-    const props = [...this.props.all()].map((p) => [p.x, p.z]);
-    const blocked = (x: number, z: number) => nearTrack(track, x, z, TOUCH_TRACK_CLEARANCE) || props.some(([px, pz]) => Math.abs(px - x) < 40 && Math.abs(pz - z) < 40);
-    if (this.touches.sync(land, key, this.touchLevel, blocked)) this.invalidate();
-    this.touches.setMark(land.firstTrain, (x, z) => hillsOf(land.grid).groundAt(x, z));
-  }
-
-  /**
-   * The first train's marker: the first time an engine runs on this map (a frame where trains moved and one has its
-   * lever on), where it is. A map with trains running before markers were made gets none (null).
-   */
-  private noteFirstTrain(): void {
-    const land = this.landscape;
-    if (land.firstTrain !== undefined) return;
-    const snap = this.snapshot;
-    for (let i = 0; i < snap.count; i++) {
-      if (snap.levers[i] === 0 || snap.derailed[i]) continue;
-      const o = i * 6;
-      const g = land.grid;
-      const track = this.landscapeView.trackBuckets;
-      // (On plain ground if a side has it, else anywhere but on a platform; never on other track.)
-      const open = (x: number, z: number) => {
-        if (nearTrack(track, x, z, 16) || land.towns.some((t) => inStationFootprint(t.station, x, z, 2))) return 0;
-        const i = g.cellAtWorld(x, z);
-        return i >= 0 && g.surface[i] === SURF_GRASS && g.feature[i] === FEAT_NONE ? 2 : 1;
-      };
-      land.firstTrain = firstTrainMark(snap.transforms[o], snap.transforms[o + 2], snap.transforms[o + 3], open);
-      this.touches.setMark(land.firstTrain, (x, z) => hillsOf(land.grid).groundAt(x, z));
-      this.invalidate();
-      return;
-    }
-  }
-
   /** Tunnels on or off (learned in Game mode, always in Sandbox): their rules, and the tunnels drawn again. */
   setTunnels(on: boolean): void {
     if (tunnelsOn() === on) return;
@@ -961,97 +822,22 @@ export class Game {
     const hop = this.landscapeView.syncTrees(this.layout, true);
     if (hop) this.flourishes.add(hop);
     this.economy.prune();
-    this.crossingsChanged();
+    this.crossingProps.changed();
   }
 
-  /** The level crossings as derived from the track and roads (`findCrossings`), before their styles. */
-  private crossings: LevelCrossing[] = [];
-  /** What the crossings' styles were last worked out from (the props' version, the prop in the hand). */
-  private stylesFor = "";
-  /** The crossing props drawn as their crossings' styles (not as props: see `styleCrossings`). */
-  private linkedProps: ReadonlySet<number> = new Set();
-  private linkedVersion = 0;
-  /** The props drawn by `propsView`: all but the linked crossing props. Its version: see `shownProps`. */
-  private readonly drawnProps = {
-    version: 0,
-    get: (id: number): Prop | undefined => (this.linkedProps.has(id) ? undefined : this.previewed(this.props.get(id))),
-    all: (): Iterable<Prop> => this.unlinkedProps(),
-  };
-  private drawnFor = "";
-
-  private *unlinkedProps(): Iterable<Prop> {
-    for (const p of this.props.all()) if (!this.linkedProps.has(p.id)) yield this.previewed(p)!;
-  }
-
-  /**
-   * Props drawn somewhere other than where they stand, for a moment (a town's house about to swap places with the one
-   * in the hand shows at its new lot: see `previewProp`). Only drawn so: the store, and so saves, keep where it stands.
-   */
-  private readonly previews = new Map<number, PropPose>();
-  private previewVersion = 0;
-
-  private previewed(p: Prop | undefined): Prop | undefined {
-    const at = p && this.previews.get(p.id);
-    return at ? { ...p, ...at } : p;
-  }
+  /** The level crossings, styled by the crossing props on them, and the props as drawn (see `CrossingProps`). */
+  private readonly crossingProps = new CrossingProps(this, () => this.hiddenProp);
 
   /** Draw prop `id` at `pose` for now (null: where it stands again). */
   previewProp(id: number, pose: PropPose | null): void {
-    if (pose) this.previews.set(id, pose);
-    else if (!this.previews.delete(id)) return;
-    this.previewVersion++;
-    this.propsChanged();
+    this.crossingProps.previewProp(id, pose);
   }
 
-  /** The props to draw (see `drawnProps`), its version brought up to date with the store's, the links' and previews'. */
-  private shownProps(): PropSource {
-    const key = `${this.props.version}|${this.linkedVersion}|${this.previewVersion}`;
-    if (key !== this.drawnFor) {
-      this.drawnFor = key;
-      this.drawnProps.version++;
-    }
-    return this.drawnProps;
-  }
-
-  /** The crossings' road squares, and a version that goes up as they're found again (road vehicles' paths key on it). */
-  private readonly crossingSquares = { version: 0, squares: new Set<number>(), has(i: number): boolean { return this.squares.has(i); } };
 
   /** Road vehicles wait at a crossing while its barriers say it's shut (the same answer they show). */
   private watchRoadVehicles(): void {
     this.economy.roadVehicles.shut = (i) => this.crossingsView.shutAt(i);
     void this.vans?.vehicles;
-  }
-
-  /** Track or roads changed (or a new world): the crossings are found again, and styled. */
-  private crossingsChanged(): void {
-    this.crossings = findCrossings(this.landscape, this.layout);
-    const squares = new Set<number>();
-    for (const c of this.crossings) for (const i of c.squares) squares.add(i);
-    const old = this.crossingSquares.squares;
-    if (squares.size !== old.size || [...squares].some((i) => !old.has(i))) {
-      this.crossingSquares.squares = squares;
-      this.crossingSquares.version++;
-    }
-    this.styleCrossings(true);
-  }
-
-  /**
-   * Each crossing's style, from the crossing props on it (`styleCrossings`): worked out again only when the props
-   * changed (or `force`: the crossings did). A prop that becomes linked, or stops being, is drawn again (or not).
-   */
-  private styleCrossings(force = false): void {
-    const key = `${this.props.version}|${this.hiddenProp}`;
-    if (!force && key === this.stylesFor) return;
-    this.stylesFor = key;
-    const { crossings, linked } = styleCrossings(this.crossings, this.props.all(), this.hiddenProp);
-    this.crossingsView.setCrossings(crossings);
-    this.invalidate();
-    const same = linked.size === this.linkedProps.size && [...linked].every((id) => this.linkedProps.has(id));
-    if (same) return;
-    this.linkedProps = linked;
-    this.linkedVersion++;
-    // (In the constructor, before the props are drawn at all.)
-    if (this.propsView) this.propsView.sync(this.shownProps(), this.hiddenProp);
   }
 
   /**
@@ -1123,32 +909,7 @@ export class Game {
 
   /** Point the camera at the layout from the current viewing direction, fitting it on screen. */
   frameLayout(): void {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minZ = Infinity;
-    let maxZ = -Infinity;
-    for (const id of this.layout.pieceIds()) {
-      const p = this.layout.getPiece(id)!;
-      minX = Math.min(minX, p.pose.x);
-      maxX = Math.max(maxX, p.pose.x);
-      minZ = Math.min(minZ, p.pose.z);
-      maxZ = Math.max(maxZ, p.pose.z);
-    }
-    // Always include the land.
-    const e = this.landscape.grid.extent();
-    minX = Math.min(minX, e.x0);
-    maxX = Math.max(maxX, e.x1);
-    minZ = Math.min(minZ, e.z0);
-    maxZ = Math.max(maxZ, e.z1);
-    const cx = (minX + maxX) / 2;
-    const cz = (minZ + maxZ) / 2;
-    const radius = Math.hypot(maxX - minX, maxZ - minZ) / 2;
-    const fov = (this.camera.fov * Math.PI) / 180;
-    const fit = radius / Math.tan(fov / 2) / Math.min(1, this.camera.aspect);
-    const dir = this.camera.position.clone().sub(this.controls.target).normalize();
-    this.controls.target.set(cx, 0, cz);
-    this.camera.position.set(cx, 0, cz).addScaledVector(dir, Math.min(fit * 0.62, this.controls.maxDistance));
-    this.controls.update();
+    this.view.frameLayout();
   }
 
   /**
@@ -1156,39 +917,16 @@ export class Game {
    * down, from the side it's on now.
    */
   lookAt(target: Vector3, distance: number, phi: number, theta: number | null = null): void {
-    const dir = this.camera.position.clone().sub(this.controls.target);
-    dir.y = 0;
-    if (theta !== null) dir.set(Math.sin(theta), 0, Math.cos(theta));
-    if (dir.lengthSq() < 1e-6) dir.set(0, 0, 1);
-    dir.normalize();
-    this.controls.target.copy(target);
-    this.camera.position.set(target.x + dir.x * Math.sin(phi) * distance, target.y + Math.cos(phi) * distance, target.z + dir.z * Math.sin(phi) * distance);
-    this.controls.update();
-    this.director.constrain();
-    this.invalidate();
+    this.view.lookAt(target, distance, phi, theta);
   }
 
   /** Follow a car with the camera (or stop following with −1). */
   follow(carId: number): void {
-    this.followCarId = carId;
-    const at = new Vector3();
-    this.director.follow(
-      carId === -1
-        ? null
-        : () => {
-            if (this.followCarId !== carId) return null;
-            const obj = this.trainView.carObject(carId);
-            if (!obj) {
-              this.followCarId = -1;
-              return null;
-            }
-            return at.set(obj.position.x, obj.position.y + 20, obj.position.z);
-          },
-    );
+    this.view.follow(carId);
   }
 
   get following(): number {
-    return this.followCarId;
+    return this.view.following;
   }
 
   /** The view may look steeper than `MIN_PITCH` (the map view, which looks nearly straight down). */
@@ -1417,7 +1155,7 @@ export class Game {
     }
     // The stations' touches: stepped only on a frame with station events (a halt, someone on or off, a train off) or
     // while something of theirs moves; the big stations' guards and boards set again only when pieces or routes change.
-    this.syncStationTouches();
+    this.townTouches.syncStations();
     // (Paused, they wait: a stop begun by sim steps taken while paused, as tests and the e2e take them, is seen after.)
     const stationEvents = this.paused ? NO_EVENTS : this.economy.drainStationEvents();
     if (!this.paused && (stationEvents.length > 0 || this.stationTouches.busy)) {
@@ -1489,8 +1227,8 @@ export class Game {
     this.touchesMoving = false;
     // Small touches: placed again only when what they stand beside changed (a few comparisons a frame); the children
     // look for trains only on frames where trains moved, or while one waves.
-    this.syncTouches();
-    if (trainsMoved) this.noteFirstTrain();
+    this.townTouches.sync();
+    if (trainsMoved) this.townTouches.noteFirstTrain();
     if ((trainsMoved || this.touches.waving) && this.touches.update(this.snapshot, dt, this.camera)) moversActive = true;
     // Kits' moving parts (doors, cranes, spouts, a turntable's deck, a signal's arm or lamps): looked at only on frames
     // where trains moved, one halted, a switch was thrown (a deck turns), a signal changed aspect or a ride moved on
@@ -1548,7 +1286,7 @@ export class Game {
     if (this.roadVehiclesView.update(this.economy.roadVehicles, this.camera, this.ambientEye)) ambient = true;
     // The land around being made (`LandAround.prepare`): a slice of it, before this frame is drawn.
     this.landAround.frame();
-    this.paintLinePegs();
+    this.townTouches.paintLinePegs();
     this.onFrame?.(dt);
     this.flourishes.update(dt);
     // A finger fling glides on between touches (a director glide or zoom takes over from it).
@@ -1559,7 +1297,7 @@ export class Game {
     // The pitch cap, but not for the map view or a glide (to the map's view, or back from it): the controls would clamp
     // them every update.
     this.controls.minPolarAngle = this.steepAllowed || this.director.busy ? 0 : MIN_PITCH;
-    this.holdFarView();
+    this.view.holdFarView();
     this.controls.update(dt);
     // After the controls' own pan, so the view never renders past the mat's edge.
     this.director.constrain();
@@ -1781,7 +1519,7 @@ export class Game {
     this.landscapeView.landEdited(slots);
     if (roads) {
       this.landscapeView.roadsEdited(false);
-      this.crossingsChanged();
+      this.crossingProps.changed();
       this.trackView.syncSwitches();
     }
     this.trackChanged();
@@ -1842,59 +1580,9 @@ export class Game {
 
   private touchesMoving = false;
 
-  /**
-   * The big stations' guards and departure boards: put on (or taken off) as those pieces come, go or move, and their
-   * boards' rows worked out again when a routed train's next stop changes. Idle, two comparisons.
-   */
-  private syncStationTouches(): void {
-    const pieces = this.layout.revision;
-    const next = this.economy.nextVersion;
-    if (pieces === this.touchesPieces && next === this.touchesNext) return;
-    if (pieces !== this.touchesPieces) {
-      const bigs = [];
-      for (const id of this.layout.pieceIds()) {
-        const p = this.layout.getPiece(id)!;
-        if (BIG_STATIONS.has(p.type)) bigs.push({ id, type: p.type, flipped: p.flipped, pose: p.pose, y: p.y });
-      }
-      if (this.stationTouches.syncBigs(bigs)) this.invalidate();
-    }
-    this.touchesPieces = pieces;
-    this.touchesNext = next;
-    const ids = this.stationTouches.bigPieces();
-    if (ids.length === 0) return;
-    let names: Map<number, string> | null = null;
-    for (const id of ids) {
-      const d = this.economy.depotAtPiece(id);
-      if (d) names ??= new Map(routeStops(this.world).map((s) => [s.depotId, s.name]));
-      const rows = d ? departures(this.economy, d.id, (to) => names!.get(to) ?? "?") : [];
-      if (this.stationTouches.setBoard(id, rows)) this.invalidate();
-    }
-  }
-
   /** How many people wait on a town's platform (Game mode's passengers; null: its usual few). Cheap when unchanged. */
   setWaiting(townId: number, count: number | null): void {
     if (this.landscapeView.setWaiting(townId, count)) this.invalidate();
-  }
-
-  /**
-   * The line pegs on the towns' name boards (spec 2026-12-10-station-line-pegs.md), painted again only when the lines
-   * changed (`Economy.linesVersion`), a town's station did, or the signs were made again (a new map or a load): a few
-   * numbers compared a frame, nothing else. A new picture casts no new shadow: `redraw()`, not `invalidate()`.
-   */
-  private paintLinePegs(): void {
-    const f = this.pegsFrom;
-    const version = this.economy.linesVersion;
-    if (f.version === version && f.economy === this.economy && f.view === this.landscapeView && f.stations === this.stations.size) return;
-    this.pegsFrom = { version, economy: this.economy, view: this.landscapeView, stations: this.stations.size };
-    const calls = callsAt(this.economy);
-    let painted = false;
-    for (const t of this.landscape.towns) {
-      const piece = this.stations.get(t.id);
-      const depot = piece === undefined ? undefined : this.economy.depotAtPiece(piece);
-      const colours = depot ? calls.get(depot.id) : undefined;
-      if (this.landscapeView.setSignPegs(t.id, colours ? pegRow(colours.map((l) => l.colour), BOARD_PEGS) : null)) painted = true;
-    }
-    if (painted) this.redraw();
   }
 
   /** What a town's sign shows beside its name (Game mode: what it wants; see `SignBadge`). */
@@ -1910,7 +1598,7 @@ export class Game {
   roadsEdited(slots: readonly number[], trees: boolean): void {
     for (const s of slots) this.landscape.grid.touch(s);
     this.landscapeView.roadsEdited(trees);
-    this.crossingsChanged();
+    this.crossingProps.changed();
     // Switch levers stand clear of the roads.
     this.trackView.syncSwitches();
     this.invalidate();
@@ -1935,8 +1623,8 @@ export class Game {
     this.clockView.sync(this.props, hidden);
     this.turbinesView.sync(this.props, hidden);
     // Crossing props style the crossings they're on (one in the hand doesn't, for now).
-    this.styleCrossings();
-    if (this.propsView.sync(this.shownProps(), hidden)) this.invalidate();
+    this.crossingProps.style();
+    if (this.propsView.sync(this.crossingProps.shown(), hidden)) this.invalidate();
   }
 
   /** This frame's view, for what's seen (and so heard: `hear`). */
@@ -1946,7 +1634,7 @@ export class Game {
 
   /** The level crossings on the map now, as found from track and roads (for placing a crossing prop on one). */
   get levelCrossings(): readonly LevelCrossing[] {
-    return this.crossings;
+    return this.crossingProps.levelCrossings;
   }
 
   /** The sim's signal aspects last drawn (see `Sim.signalsVersion`). */

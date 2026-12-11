@@ -345,6 +345,12 @@ export const RULES = [
   // a selected piece's rotate and flip).
   ["src/game/land-around.ts", [...SMOKE, "plots-ready", "landscaping", "sites"]],
   ["src/game/key-camera.ts", [...SMOKE, "rotate", "flip", "focus-ring"]],
+  // Split from game.ts too: the view held to the land (Add land's wider bounds, the summit in view), framing, looking
+  // at a point and following a car; the towns' touches, the big stations' guards and boards, and the line pegs; the
+  // level crossings styled by their props, and the props as drawn (linked crossing props, a house's preview).
+  ["src/game/view-hold.ts", [...SMOKE, "plots-ready", "sites", "touch:select-drag,tight-curves,routes,follow", "tutorial", "sky"]],
+  ["src/game/town-touches.ts", ["life", "station-touches", "big-stations", "line-pegs"]],
+  ["src/game/crossing-props.ts", [...SMOKE, "roads", "moved-house", "town-drag"]],
 
   // UI.
   ["src/ui/**", [...SMOKE, TOUCH_UI, "click:touch-tray"]],
