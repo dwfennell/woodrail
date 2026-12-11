@@ -4,7 +4,7 @@
 #           push whose head commit message has a line [e2e all]) and split them into shards
 #           balanced by rough duration (scripts/e2e/ci.mjs, scripts/e2e/durations.json); build dist/ once
 #   shard   one per runner: its suites as the landing gate runs them, one retry each
-#   unit    vitest, in four shards balanced by measured time (scripts/unit-shards.mjs)
+#   unit    vitest, in four shards balanced by measured time (scripts/unit-shards.mjs), the QA sweeps whole (QA_FULL=1)
 #   lint    Biome's correctness rules (npm run lint), a couple of seconds
 #   e2e     the one check: passes only when every shard, every unit shard and lint did; a table in the job summary
 #           and e2e-results.json
@@ -260,6 +260,8 @@ jobs:
       # Files dealt by measured time (scripts/unit-shards.mjs, scripts/unit-durations.json; report T4: `--shard` deals by
       # name, and the shard with sections-qa took 2.5× the others). A tree without the dealer: by name, as before.
       - name: vitest, shard ${{ matrix.shard }}/4 by time
+        # The long QA sweeps whole (src/test-sweep.ts): a local `npm test` runs a fixed subset of them.
+        env: { QA_FULL: "1" }
         run: |
           set -euo pipefail
           if [ -f scripts/unit-shards.mjs ]; then

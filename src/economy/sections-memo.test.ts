@@ -7,6 +7,7 @@ import { SECTIONS_MEMO } from "./sections";
 import { ECONOMY_MEMO } from "./economy";
 import { SIM_MEMO } from "../sim/sim";
 import WAREHOUSE from "../../tools/perf/maps/warehouse.txt?raw";
+import { QA_FULL } from "../test-sweep";
 
 /**
  * Sections keeps what `line` works out of the track and the trains' places (`SECTIONS_MEMO`: a running train's zone,
@@ -24,11 +25,15 @@ import WAREHOUSE from "../../tools/perf/maps/warehouse.txt?raw";
  */
 
 const ENV: Record<string, string | undefined> = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
-const SEEDS = Number(ENV.MEMO_FUZZ ?? 4);
+/**
+ * By default a shorter verify (src/test-sweep.ts): fuzz seeds 1 and 2, the maps' first 40 s (the late map's 12 s), every
+ * kept answer still used thousands of times on them. QA_FULL=1 (CI): 4 seeds, 90 s (30 s). The MEMO_* env wins over both.
+ */
+const SEEDS = Number(ENV.MEMO_FUZZ ?? (QA_FULL ? 4 : 2));
 const SECONDS = Number(ENV.MEMO_SECONDS ?? 120);
-const MAP_SECONDS = Number(ENV.MEMO_MAP_SECONDS ?? 90);
+const MAP_SECONDS = Number(ENV.MEMO_MAP_SECONDS ?? (QA_FULL ? 90 : 40));
 /** The late map's 18 trains over its yards use every kept answer within seconds; 90 s of it, verified, took ~100 s. */
-const SECONDS_OF: Record<string, number> = { "warehouse.txt": Number(ENV.MEMO_WAREHOUSE_SECONDS ?? 30) };
+const SECONDS_OF: Record<string, number> = { "warehouse.txt": Number(ENV.MEMO_WAREHOUSE_SECONDS ?? (QA_FULL ? 30 : 12)) };
 
 const REFERENCE = Object.fromEntries(
   Object.entries(import.meta.glob("../play/bugmaps/reference/*.txt", { query: "?raw", import: "default", eager: true }) as Record<string, string>).map(([k, v]) => [k.split("/").pop()!, v]),

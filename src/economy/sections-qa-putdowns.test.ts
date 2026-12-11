@@ -6,6 +6,7 @@ import { stopLine } from "../game/lines";
 import { topologyOf, trainLength } from "./sections";
 import { STUCK_S } from "./stalls";
 import { ENV, T, cars, clearTrains, line0, one, runsOrSays, scen, show, two, qaChecks } from "./sections-qa-kit";
+import { every, sweep } from "../test-sweep";
 
 describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
   // The invariant again, with two trains put down at random (seeded) on loop roads or line ends, and a spare among
@@ -13,8 +14,10 @@ describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
   // bumps another bar one put down in front of a moving one.
   it("random put-downs: no head-ons; a ring of waits that lasts is said on the cards", () => {
     const bad: string[] = [];
-    const seeds = Number(ENV.SEEDS ?? 24);
-    for (let seed = 1; seed <= seeds; seed++) {
+    // (By default 6 of the 24 seeds (src/test-sweep.ts): the first three, 9 and 16 (each named in a fix: a train split
+    // across a loop; a wait that named no one, its own case below) and the last. QA_FULL=1: all 24; SEEDS=n: 1 to n.)
+    const all = Array.from({ length: Number(ENV.SEEDS ?? 24) }, (_, k) => k + 1);
+    for (const seed of ENV.SEEDS ? all : sweep(all, [1, 2, 3, 9, 16, 24])) {
       let x = seed * 7919;
       const rnd = () => ((x = (x * 1103515245 + 12345) % 2147483648) / 2147483648);
       const { q, l0, l1, R3 } = two();
@@ -93,8 +96,13 @@ describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
   // (Each of the three taken off, at four times: 614de33 bumped 582 times over the twelve.)
   it("a running train taken off the line, any of them, any time: few bumps", () => {
     let bumps = 0;
+    let runs = 0;
+    // (By default every other time, staggered by train (src/test-sweep.ts): each train at two times, the three at all
+    // four between them, k1 at 80 s among them (it bumped once). QA_FULL=1: all twelve. The bar is per run.)
     for (const k of [0, 1, 2])
-      for (const at of [20, 40, 60, 80]) {
+      for (const [j, at] of [20, 40, 60, 80].entries()) {
+        if (!every(2, j + k)) continue;
+        runs++;
         const { q, R3 } = two();
         const tr = R3.map((t, i) => (i === k ? { ...t, offAt: at } : t));
         const r = scen(q, tr, [q.a, q.b], 300, cars);
@@ -102,7 +110,7 @@ describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
         bumps += r.meet;
         expect(r.released).toBe(0);
       }
-    expect(bumps).toBeLessThan(40);
+    expect(bumps).toBeLessThan((40 * runs) / 12);
   });
   // QA's stopLine repro (j_last.js): 1 loop, 3 trains, the third held on the loop's side road. At 90 s the first
   // train moving and not at a stop is taken off its line, lever left on; measured 90-300 s. 614de33: 0/8/10 arrivals,
@@ -216,7 +224,10 @@ describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
     const rows: string[] = [];
     for (const ends of ENV.ENDS ? [Number(ENV.ENDS)] : [1, 2])
       for (let p0 = ENV.P0 ? Number(ENV.P0) : 0; p0 < (ENV.P0 ? Number(ENV.P0) + 1 : 16); p0++)
-        for (const s0 of ENV.S0 ? [Number(ENV.S0)] : [20, 100, 180]) {
+        for (const [k, s0] of (ENV.S0 ? [Number(ENV.S0)] : [20, 100, 180]).entries()) {
+          // (By default one place along each piece, staggered by piece and ends (src/test-sweep.ts): every piece with
+          // both ends, all three places among them. QA_FULL=1, or S0 given: every place on every piece.)
+          if (!ENV.S0 && !every(3, k + p0 + ends)) continue;
           const q = line0({ loops: 1, ends });
           const piece = q.L.getPiece(p0);
           if (!piece || !/^(straight|depot|curve)/.test(piece.type)) continue;

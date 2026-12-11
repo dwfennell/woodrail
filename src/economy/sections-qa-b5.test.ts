@@ -5,6 +5,7 @@ import { SIM_HZ } from "../sim";
 import { topologyOf, trainLength } from "./sections";
 import { STUCK_S } from "./stalls";
 import { ENV, cars, clearTrains, idleOf, pin, runsOrSays, scen, show, two, qaChecks } from "./sections-qa-kit";
+import { every } from "../test-sweep";
 
 describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
   // B5, and the invariant again over a sequence of runs in one world (history mattered there: QA's sweep froze only
@@ -17,9 +18,12 @@ describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
     const ats = ENV.ATS ? ENV.ATS.split(",").map(Number) : [15, 30, 45, 60, 75, 90];
     // (Then the same with the other loop pinned to one road both ways, as Game Mode had it: no passing place there.)
     const kinds = ENV.KINDS ? ENV.KINDS.split(",") : ["spare", "line", "pinned"];
+    // (By default every 3rd time, staggered by road (src/test-sweep.ts): each kind on each road at 2 times, the four
+    // roads at all 6 between them, spare l0.side at 15 among them (it stood 121 s once). QA_FULL=1, or ATS given: all.)
     for (const kind of kinds)
-      for (const road of roads)
-        for (const at of ats) {
+      for (const [i, road] of roads.entries())
+        for (const [k, at] of ats.entries()) {
+          if (!ENV.ATS && !every(3, k + i)) continue;
           clearTrains(q);
           const l = road.startsWith("l0") ? l0 : l1;
           const p = road.endsWith("side") ? l.side[1] : l.main[0];
@@ -51,9 +55,13 @@ describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
     const { q, l0, l1, R3 } = two();
     if (idle) idleOf.add(q);
     const roads = ([["l0.main", l0.main], ["l0.side", l0.side], ["l1.main", l1.main]] as [string, readonly number[]][]).filter(([rn]) => !only || rn === only);
-    for (const [rn, pieces] of roads)
-      for (const T of [10, 20, 30, 45])
+    // (By default every other T, staggered by road (src/test-sweep.ts): l0.main and l1.main at T20 and T45, where
+    // each froze or met head on once (QA's l1.main T45 heading, Game Mode's l0.main T45), l0.side at T10 and T30; both
+    // modes. QA_FULL=1: all.)
+    for (const [i, [rn, pieces]] of roads.entries())
+      for (const [k, T] of [10, 20, 30, 45].entries())
         for (const mode of ["heading", "behind"] as const) {
+          if (!only && !every(2, k + i + 1)) continue;
           clearTrains(q);
           const when = (E: readonly number[]) => {
             if (q.sim.ticks - start < T * SIM_HZ) return false;

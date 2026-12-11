@@ -559,6 +559,8 @@ export const RULES = [
   [["src/persist/slots.ts", "src/persist/cloud.ts"], ["cloud", "new-game", "stats"]],
   // The tests' setup (what the game loads on its own, loaded before each test file).
   ["src/test-setup.ts", []],
+  // The unit suite's QA sweeps' size (a subset, or whole with QA_FULL=1): unit tests only, no page.
+  ["src/test-sweep.ts", []],
 ];
 
 // A tiny glob: ** any depth, * within a path segment.

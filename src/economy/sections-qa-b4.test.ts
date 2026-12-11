@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { STUCK_S } from "./stalls";
 import { ENV, cars, runsOrSays, scen, two, qaChecks } from "./sections-qa-kit";
+import { every } from "../test-sweep";
 
 describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
   // B4, and the invariant behind it: one train put down on any loop road at any moment, ahead of a runner or not. None
@@ -13,8 +14,11 @@ describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
     const bad: string[] = [];
     const roads = (ENV.ROADS ? ENV.ROADS.split(",") : ["l0.side", "l0.main", "l1.side", "l1.main"]) as readonly string[];
     const ats = ENV.ATS ? ENV.ATS.split(",").map(Number) : Array.from({ length: 24 }, (_, k) => 4 + k * 4);
-    for (const road of roads)
-      for (const at of ats) {
+    // (By default every 4th time, staggered by road (src/test-sweep.ts): each road at 6 times, the four at all 24
+    // between them. QA_FULL=1, or ATS given: every road at every time.)
+    for (const [i, road] of roads.entries())
+      for (const [k, at] of ats.entries()) {
+        if (!ENV.ATS && !every(4, k + i)) continue;
         const { q, l0, l1, R3 } = two();
         const l = road.startsWith("l0") ? l0 : l1;
         const p = road.endsWith("side") ? l.side[1] : l.main[0];

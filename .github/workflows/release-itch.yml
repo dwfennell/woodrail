@@ -65,6 +65,9 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+        env:
+          # The long QA sweeps whole (src/test-sweep.ts): a local `npm test` runs a fixed subset of them.
+          QA_FULL: "1"
       - run: npm run build:itch
         env:
           # Play stats and cloud saves go to the cloud Worker (docs/stats.md, docs/itch-builds.md); unset: neither.

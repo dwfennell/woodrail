@@ -92,7 +92,7 @@ with the numbers (AGENTS.md, Budgets). Take a look at the pictures the suites wr
 
 ```
 npm run typecheck && npm run lint
-npm test                                             # includes the harness fuzz (8 seeds) and src/play/bugmaps
+QA_FULL=1 npm test                                   # includes the harness fuzz (8 seeds), src/play/bugmaps and the QA sweeps whole
 npm run e2e:affected -- --run                        # signals, depot-tracks, sandbox-chains, touch's route groups, …
 ```
 

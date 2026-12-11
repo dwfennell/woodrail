@@ -5,7 +5,7 @@ A wooden toy railway game: TypeScript, Three.js, Vite (web, itch.io, and Capacit
 ## Commands
 
 - `npm run dev`: dev server
-- `npm test`: unit tests (Vitest, including the routing cases in `src/routing/cases/` and save corpus in `src/persist/corpus.test.ts`)
+- `npm test`: unit tests (Vitest, including the routing cases in `src/routing/cases/` and save corpus in `src/persist/corpus.test.ts`). The long sections QA sweeps (`sections-qa-b4`, `-b5`, `-putdowns`, `sections-memo`) run a fixed subset of their cases; `QA_FULL=1 npm test` runs them whole, as CI does (`src/test-sweep.ts`)
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run lint`: Biome (`biome.json`), about 2 s over src, cloud, scripts, tools, bench and catalogue: correctness rules only, at zero findings (unused variables, imports and private members, `==`, unsafe `?.`, floating or misused promises, `.only` left in a test), no style rules or formatter; CI's `lint` job runs it. An async handler is typed `() => void | Promise<void>` and called with `void`; a false positive gets `// biome-ignore lint/<group>/<rule>: <why>`
 - `npm run build`: typecheck + Vite build (`build:artifact`, `build:itch`, `build:native` for distribution targets)
