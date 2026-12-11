@@ -372,7 +372,9 @@ describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
       const q = line0({ loops: 1, ends: 2 });
       const told: string[] = [];
       q.economy.sections.onFull = (lineId, room, trains, more) => told.push(`${lineId}:${room}/${trains}/${more}`);
-      const r = scen(q, [{ p: q.west[0], next: 1, s: 200 }, { p: q.east[0], next: 0, s: 200 }, { p: q.loops[0].main[0], next: 0, s: 100 }, { p: q.west[1], next: 1, s: 100, at: 30 }], [q.a, q.b], secs, cars, events(q));
+      // (The fourth put down at 36 s, when west 1 is clear: since routing step 7 a train runs over points it's booked
+      // without waiting on a held train's claim, so at 30 s the third was still over it, and the put-down was refused.)
+      const r = scen(q, [{ p: q.west[0], next: 1, s: 200 }, { p: q.east[0], next: 0, s: 200 }, { p: q.loops[0].main[0], next: 0, s: 100 }, { p: q.west[1], next: 1, s: 100, at: 36 }], [q.a, q.b], secs, cars, events(q));
       return { q, r, told };
     };
     // (A plain 3-train run on the same line: the rate to match once the fourth is put away.)
@@ -385,7 +387,7 @@ describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
 
     it("the newest is held, and stays held: no hand-over moves its hold onto another (laden, where it can't be put away)", () => {
       const seen: string[] = [];
-      const { q, r } = n1((q) => [35, 60, 120, 200, 299].map((at) => ({ at, fn: (E: readonly number[]) => void seen.push(held(q, E)) })));
+      const { q, r } = n1((q) => [40, 60, 120, 200, 299].map((at) => ({ at, fn: (E: readonly number[]) => void seen.push(held(q, E)) })));
       if (ENV.SHOW) console.log(`TRAP held ${seen.join(" ; ")} goods ${r.goodsAt.length} (after 60 s ${goodsIn(r, 60, 300)})`);
       // (Nor do the two with room say they're on their way to a stop the held one stands at: they can't reach it.)
       expect(r.cardLog.filter((x) => x.t > 60 && x.e !== r.E[3] && /^On its way to forest/.test(x.c)).map((x) => x.c)).toEqual([]);

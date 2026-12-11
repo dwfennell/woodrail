@@ -211,6 +211,12 @@ export class TrackBookings {
     return this.ahead.size > 0;
   }
 
+  /** Does train `trainId` hold path `path` of this piece booked ahead? */
+  holdsAhead(trainId: number, pieceId: number, path: number): boolean {
+    for (const h of this.table.holdsOn(pieceId)) if (h.key === trainId && h.kind === "ahead" && (h.mask >> path) & 1) return true;
+    return false;
+  }
+
   /** The train's booking ahead still held (empty: none). */
   bookedOf(trainId: number): readonly Booked[] {
     return this.ahead.get(trainId) ?? NO_BOOKED;

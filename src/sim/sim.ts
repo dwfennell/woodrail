@@ -328,6 +328,12 @@ export class Sim {
    */
   reach: ((train: Train) => number) | null = null;
   /**
+   * Optional: does this train hold this piece's path booked ahead (routing's booking table)? Then the piece is its own
+   * (routing redesign §3.5, step 7): `crossCap` doesn't stand it short of it for another train coming onto it, or just
+   * off points there, only for one on it by a path that meets its own (the net).
+   */
+  holdsAhead: ((train: Train, pieceId: number, path: number) => boolean) | null = null;
+  /**
    * Optional: the points a train is held short of by routing (the router's wait, §3.3), or −1. It claims nothing there
    * (`crossCap`): it isn't coming onto them till they're its, and a claim would stop the train they're set for.
    */
@@ -2652,6 +2658,9 @@ export class Sim {
       // Facing points ahead (a choice of way from the end it comes in by) with another train on them, or just off them:
       // it stops short till they've been clear `POINTS_CLEAR_S`, so the player can throw them between the two (the user,
       // 2026-11-05: "this will let the player toggle the switch if they want the trains to go different directions").
+      // (Booked ahead for it: its own, the other trains keep off them by its booking and its claim. Facing points just
+      // left by another train still hold it the while, booked or not: the player's moment to throw them between the two.)
+      const mine = k > 0 && this.holdsAhead !== null && this.holdsAhead(train, c.pieceId, c.pathIndex);
       if (k > 0 && facingChoice(def, c)) {
         const by = this.onPoints(train, c.pieceId);
         if (by) {
@@ -2663,7 +2672,7 @@ export class Sim {
       const mask = overlaps(def)[c.pathIndex] ?? 0;
       if (mask !== 0) {
         // (On it already: it goes on over, saying so.)
-        const by = k === 0 ? null : this.crossHeld(train, c.pieceId, mask);
+        const by = k === 0 ? null : this.crossHeld(train, c.pieceId, mask, mine);
         if (by) {
           const room = dist - inset - CROSS_GAP;
           // (Claims long stale are forgotten now and then.)
@@ -2716,11 +2725,13 @@ export class Sim {
   }
 
   /** Another train on, or coming onto, a piece by one of the paths in `mask` (a bit each), or null. */
-  private crossHeld(train: Train, pieceId: number, mask: number): Train | null {
+  private crossHeld(train: Train, pieceId: number, mask: number, onOnly = false): Train | null {
     for (const t of this.byId.values()) {
       if (t === train || t.derailed) continue;
       for (const b of t.bogies) if (b.pieceId === pieceId && (mask >> b.pathIndex) & 1) return t;
     }
+    // (Its own, booked: only a train on it counts.)
+    if (onOnly) return null;
     for (let m = mask, p = 0; m !== 0; m >>= 1, p++) {
       if ((m & 1) === 0) continue;
       const claim = this.crossClaims.get(pieceId * MAX_PATHS + p);

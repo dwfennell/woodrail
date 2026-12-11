@@ -9,6 +9,7 @@ import { holdsOf, type HoldTable } from "./holds";
 import type { RouteView } from "./stretch";
 import type { TrainIntent } from "./intent";
 import type { RouteWait } from "./router";
+import { bookingsOf } from "./bookings";
 
 /**
  * What differs between the worlds that run the routing stack (the game's `Economy`, the routing harness): where
@@ -71,6 +72,10 @@ export class Traffic {
     const extra = host.extraCap;
     sim.speedCap = extra ? (train) => extra.call(host, train) : null;
     sim.reach = (train) => this.reach(train);
+    // (Points and crossings it has booked are its own: `crossCap` stands it short of them only for a train on them.)
+    const books = bookingsOf(layout, sim);
+    // (Sections' bookings: not a train the dispatcher holds, whatever sections last booked for it.)
+    sim.holdsAhead = (train, pieceId, path) => books.holdsAhead(train.id, pieceId, path) && !this.dispatcher?.holds(train);
     // (A train the router holds short of points claims nothing there: routing spec §13 step 7.)
     sim.waitsAt = (train) => this.router.waitsAt(train);
     sim.standsWithin = (train) => this.sections.standsWithin(train);
