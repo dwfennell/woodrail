@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { Layout } from "../track";
 import type { Train } from "../sim";
-import { HarnessRun } from "./harness";
+import { HarnessRun, type Scenario } from "./harness";
 import { holdsOf } from "./holds";
-import { fuzz, ringFuzz, type Scenario } from "./scenarios";
+import { fuzz, ringFuzz } from "./scenarios";
 
 /**
  * Routing redesign step 8: who a train waits on is one answer, read from the hold table (`HoldTable.waitOn`, served as
