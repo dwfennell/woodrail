@@ -56,6 +56,13 @@ and 79 still need it). Dispatcher off: jams −5 stops and −1.7 jams on one ma
 balance identical, fz200 5 fewer seeds break and one more stalls. Numbers in
 `docs/agents/reports/2026-12-11-routing-step-9.md`.
 
+**Built (2026-12-12, step 9's cleanup, branch `claude/sections-split`):** `sections.ts` split into modules, a pure move
+(§3.14's "rename what remains"): a 1,856-line coordinator (the trains' states, `line`, each train's reach, granting and
+holding, the public calls) and `waiting-points.ts` (the topology), `room.ts` (the room rule), `moves.ts` (what's left of
+the move logic: `wayOn`, `ask`, `recover`), `networks.ts`, `circuits.ts`, `swap-lines.ts`, `signal-pass.ts`,
+`feasible.ts`, `booked-reach.ts`, `own-way.ts` and `sections-memo.ts`. Trajectory hashes, fuzz, jams and balance
+identical to main in both modes. Numbers in `docs/agents/reports/2026-12-12-sections-split.md`.
+
 **Sources.** OpenTTD's source on GitHub (master, read 2026-11-07 through raw.githubusercontent.com): `src/pbs.cpp`,
 `src/pbs.h`, `src/signal.cpp`, `src/train_cmd.cpp`, `src/pathfinder/yapf/yapf_rail.cpp`,
 `src/pathfinder/yapf/yapf_costrail.hpp`, `src/pathfinder/follow_track.hpp`, and

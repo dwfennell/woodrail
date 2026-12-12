@@ -1,4 +1,4 @@
-import { type SignalMode, connectorRef, doubleTrack, junction, overlaps, isRack, routeFrom, type RouteStep, getPieceDef, indexOfRef, pairLeverState, MAX_CONNECTORS, pathExitConnector, pathLength, pathsAt, pieceOfRef, type Layout, type PieceDef } from "../track";
+import { type SignalMode, getPieceDef, pairLeverState, pathLength, type Layout } from "../track";
 import { CAR_SPECS, COUPLER_GAP, opposite, type CarKind, type CarLook, type Pole } from "./cars";
 import {
   ADV_BUFFER,
@@ -16,12 +16,14 @@ import {
 import { nearestCursor } from "./nearest";
 import { cleanEngineName, pickEngineName } from "./engine-names";
 import { ACCELERATION, ENGINE_SPEED, stopDistance } from "./brakes";
-import { driveOf, hasEngine, trainLength } from "./train-cars";
+import { driveOf, hasEngine, trainKey } from "./train-cars";
 import { SIM_DT, SIM_HZ } from "./clock";
 import { Decks, type DeckRefusal } from "./decks";
 import { Bridges } from "./bridges";
 import { Lifts } from "./lifts";
-import { lookAdv } from "./look";
+import { crossAdv, crossAt, lookAdv, MAX_BLOCK, STAND_SHORT } from "./look";
+import { Signals } from "./signals";
+import { TrackAhead } from "./track-ahead";
 
 /**
  * `findCar` remembers where it last found each car and looks there first; and each train's end faces, and a box round
@@ -34,8 +36,6 @@ import { lookAdv } from "./look";
 export const SIM_MEMO = { on: true, verify: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).MEMO_VERIFY === "1", hits: { car: 0, faces: 0 } };
 
 export { SIM_DT, SIM_HZ } from "./clock";
-/** How long (ticks) a call-on past a signal is remembered for the invariants (`Sim.calledOn`). */
-const CALL_ON_KEEP = 10 * SIM_HZ;
 /** A train stopped at the end of the line waits this long (2 s) before driving back. */
 export const TURNBACK_TICKS = 2 * SIM_HZ;
 /**
@@ -78,17 +78,7 @@ const END_BEHIND_SLACK = 120;
 // Motion tuning (mm, s). (Top speed and braking: ./brakes.)
 export { ACCELERATION, ENGINE_SPEED } from "./brakes";
 const SIDE_HIT_DISTANCE = 12;
-/** How far ahead (mm) a train looks for a signal at red, and in what steps: well past its stopping distance. */
-const SIGNAL_LOOK = 300;
-const SIGNAL_STEP = 12;
-/**
- * How far (mm) short of where it's held a train stands with its nose: a red mark's joint, a slot's end (sections). One
- * distance for the sim and sections (routing redesign §6 F2); "at a signal" is otherwise its front axle short of the
- * joint, not a distance.
- */
-export const STAND_SHORT = 6;
-/** A train fits a stretch (a loop road, a signal's waiting point) if it's this much (mm) shorter than it. */
-export const ROAD_MARGIN = 2 * STAND_SHORT;
+export { ROAD_MARGIN, STAND_SHORT } from "./look";
 /**
  * The one cap (routing redesign §3.5, step 7): how fast a train may run to stand `STAND_SHORT` short of where what it
  * holds ends, `reach` mm ahead of its nose (its hold's end: a slot's end, a booking's last piece, points it waits for, a
@@ -99,26 +89,9 @@ export function reachCap(reach: number): number {
   const d = reach - STAND_SHORT;
   return d > 0 ? Math.sqrt(2 * ACCELERATION * d) : 0;
 }
-/** A block runs on through at most this many pieces (a loop with no signal in it ends somewhere). */
-const MAX_BLOCK = 64;
-/**
- * Where paths meet (a crossing, a switch's roads by its stem: see `track/points.ts` `overlaps`): how far (mm) past its stopping
- * distance a train looks for a piece another train is on or coming onto by a path that meets its own, and how far
- * (mm) short of that piece its front face stops.
- */
-const CROSS_LOOK = 24;
-const CROSS_GAP = 4;
-/**
- * A train coming up to facing points that another train has just left waits this long (s) once they're clear before it
- * goes onto them: time for the player to throw them, so the two go different ways.
- */
-export const POINTS_CLEAR_S = 0.5;
-/** A train that may not climb a rack stops with its nose this far (mm) short of the rack's joint. */
-const RACK_GAP = 6;
+export { POINTS_CLEAR_S } from "./track-ahead";
 /** A train with a rack engine runs this much slower on a rack (its cog clacking round). */
 export const RACK_SLOW = 0.5;
-/** Paths a piece may have, for keying a piece's path (`crossClaims`). */
-const MAX_PATHS = 16;
 
 export interface Car {
   readonly id: number;
@@ -153,22 +126,7 @@ export interface Train {
   world: WorldSample[];
 }
 
-/**
- * A train's stable key: its lowest engine car id (else, with no engine, its lowest car id). `Train.id` changes when a
- * train turns round, couples or splits; this doesn't: a turned train keeps its cars, a coupled one keeps the key of
- * the part with the lowest engine, and of a split the part with that engine keeps it. Car ids last across a save (v14),
- * so the key does too. Per-train state that must outlive those changes is kept by it (`Sim.held`, `crossClaims`,
- * `turnBlocked`, `endBehind`; the router's waits).
- */
-export function trainKey(train: Train): number {
-  let engine = -1;
-  let any = -1;
-  for (const c of train.cars) {
-    if (c.kind === "engine" && (engine < 0 || c.id < engine)) engine = c.id;
-    if (any < 0 || c.id < any) any = c.id;
-  }
-  return engine >= 0 ? engine : any;
-}
+export { trainKey } from "./train-cars";
 
 /**
  * Why a train last turned back: a buffer, or track that just stops (an open end). Trains turn round only at the end of
@@ -275,8 +233,6 @@ interface Cover {
   switches: number;
   pieces: ReadonlySet<number>;
 }
-const crossAdv = createAdvance();
-const crossAt: Cursor = { pieceId: -1, pathIndex: 0, reversed: false, s: 0 };
 const face = { x: 0, y: 0, z: 0 };
 const otherFace = { x: 0, y: 0, z: 0 };
 const followFace = { x: 0, y: 0, z: 0 };
@@ -356,49 +312,7 @@ export class Sim {
    * of a rack's end and waits there (`rackHeld`); one that may runs `RACK_SLOW` on it. Null: any train may (Sandbox).
    */
   mayRack: ((train: Train) => boolean) | null = null;
-  /** The racks on the layout, found again when its pieces change (`Layout.piecesVersion`). */
-  private racks = new Set<number>();
-  private racksVersion = -1;
-  /** The tick each train (by id) last stood short of a rack it may not climb, and that rack. */
-  private readonly rackStops = new Map<number, { tick: number; pieceId: number }>();
 
-  /**
-   * The signals on the layout, found again after the track or the marks change (see `trackChanged`): old signal pieces
-   * (each road's, keyed by `signalKey`) and the player's marks on joints (`Layout.signals`, keyed by `markKey`), read as
-   * one list (signals spec §9: a piece is a mark at its far joint, with its stop point where it is on the piece).
-   */
-  private signals: SignalAt[] | null = null;
-  /** The marks' keys by the joint end they guard (`Signal.at`), for looks ahead and the ends of blocks. */
-  private readonly marksAt = new Map<number, number>();
-  /** `Layout.signalsVersion` the list was found at. */
-  private marksVersion = -1;
-  /** Signals by key, and by the joint end they guard (a connector ref: the way out of the piece trains come from). */
-  private readonly signalByKey = new Map<number, SignalAt>();
-  private readonly signalByExit = new Map<number, SignalAt>();
-  /** How many old signal pieces' roads there are (none, and no marks: a path-signal ask is one check). */
-  private legacySignals = 0;
-  /** The pieces signals guard trains coming from (each signal's `pieceId`). */
-  private readonly approaches = new Set<number>();
-  /** A stamp of what aspects depend on (trains' pieces, points, locks), as they were last worked out (`updateSignals`). */
-  private signalStamp = -1;
-  /** Pieces with a train on them, as of the last time aspects were worked out: the paths (a bit each) and one train. */
-  private readonly onPieces = new Map<number, { paths: number; trainId: number }>();
-  /** The train on each plain block (by key), −1: none. */
-  private readonly blockBy = new Map<number, number>();
-  /** Each train's answer at each signal it comes to (`bookedPast`), till something changes (`updateSignals`). */
-  private readonly bookCache = new Map<string, Booked>();
-  private readonly pathPoints: number[] = [];
-  private readonly pathChoice: boolean[] = [];
-  /** What the nearest train coming to each signal was answered this tick, and last tick (shown: `showSignals`). */
-  private comingNear = new Map<number, Booked>();
-  /** How far ahead of each the train it shows this tick (`comingNear`) has its stop point: the nearest one's shown. */
-  private readonly comingDist = new Map<number, number>();
-  /** Signals at rest (no train coming): clear while no train is on the block, not held (`updateSignals`). */
-  private readonly restClear = new Map<number, boolean>();
-  private comingSeen = new Map<number, Booked>();
-  /** The plain track (mm) behind each mark's joint, back to points (`standRoom`), as of `standRoomAt`. */
-  private readonly standRooms = new Map<number, number>();
-  private standRoomAt = -1;
   /**
    * The router's locks, for path signals (signals spec §3.1, §3.3): `locks` gives −2 if a train may go on over these
    * points (each with whether it has a choice of way there), else the engine holding them against it (−1: no one, it
@@ -419,14 +333,6 @@ export class Sim {
    * standing there (the user's yes, 2026-11-14). `version` moves whenever an answer would. Null: nobody grants track.
    */
   signalOwner: { clearFor(ref: number, trainId: number): boolean | null; aspect?(ref: number): boolean | null; callOn?(ref: number, trainId: number): boolean; version(): number } | null = null;
-  /**
-   * Call-ons (the user's yes, 2026-11-14): a signal passed at red by a line-mate let into the line end behind the train
-   * standing there, to turn behind it (`signalOwner.callOn`): by `${signal key}:${train id}`, the tick. For the invariants
-   * (`calledOn`).
-   */
-  private readonly callOns = new Map<string, number>();
-  /** Each signal's aspect as of this tick, by key (`signalKey`): true at clear (its block's free), false at red. */
-  private readonly aspects = new Map<number, boolean>();
   /** Goes up whenever a signal's aspect changes, so the view redraws only then. */
   signalsVersion = 0;
 
@@ -977,7 +883,7 @@ export class Sim {
    */
   trackChanged(moved: readonly number[] = []): void {
     // Signals are found again (their aspects worked out on the next tick).
-    this.signals = null;
+    this.signals.list = null;
     this.lifts.trackChanged();
     for (const train of this.byId.values()) {
       if (train.derailed) continue;
@@ -1237,10 +1143,6 @@ export class Sim {
   }
 
   /**
-   * Who's on the way onto each piece where paths meet, by the path it'll take (`pieceId * MAX_PATHS + path`): the train,
-   * and the tick it said so (good that tick and the next). See `crossCap`.
-   */
-  /**
    * Told of every turn round (`TurnSeen`), after it: the tests' and dev checks' `midTurn`. Null (the game's default):
    * nothing is worked out for it. Setting it changes no move.
    */
@@ -1260,9 +1162,6 @@ export class Sim {
       if (i >= 0) this.turnedHooks.splice(i, 1);
     };
   }
-  private readonly crossClaims = new Map<number, { key: number; tick: number }>();
-  /** Points a train coming up to them last saw another train on (`onPoints`), and when. */
-  private readonly pointsSeen = new Map<number, { key: number; tick: number }>();
   /**
    * Trains held where they stand by another train (`heldBy`): short of a piece where paths meet that it's on or coming
    * onto (`crossCap`), close behind it or nose to nose with it (`followCap`), or against its side; and the tick it was
@@ -1386,8 +1285,8 @@ export class Sim {
     // (Each lift's dwell and ride, and who's on a lift now, for `Lifts.comingOff`.)
     this.lifts.tick();
     this.decks.updateTurning();
-    this.updateSignals();
-    if (this.signals !== null && this.signals.length > 0) this.showSignals();
+    this.signals.updateSignals();
+    if (this.signals.list !== null && this.signals.list.length > 0) this.signals.showSignals();
     for (const train of this.byId.values()) {
       if (train.derailed) continue;
       // Riding a turning deck: held where it stands till the deck's there.
@@ -1440,34 +1339,121 @@ export class Sim {
     this.resolveContacts();
   }
 
-  // ---- signals: block working -----------------------------------------------------------------------------
+  // ---- signals (signals.ts) ---------------------------------------------------------------------------
 
-  /**
-   * Is this signal at clear (true), or red (false)? `road`: which of a signal piece's paths it guards (a gantry has one
-   * on each of its roads; a plain signal just the one). A signal not yet worked out shows clear.
-   */
+  /** The signals: their blocks, aspects and each train's answer at them (signals.ts). */
+  private readonly signals: Signals = new Signals(this);
+  /** What's on the track ahead that a train stands short of: points, crossings, racks (track-ahead.ts). */
+  private readonly ahead: TrackAhead = new TrackAhead(this);
+
+  /** Is this signal at clear (see `Signals.signalClear`)? */
   signalClear(pieceId: number, road = 0): boolean {
-    return this.aspects.get(signalKey(pieceId, road)) ?? true;
+    return this.signals.signalClear(pieceId, road);
   }
 
-  /**
-   * A signal piece's aspects as one number: a bit for each of its roads at red (road 0's is 1), so 0 when all are clear
-   * (a signal skin's model shows it: `KitStateMotion.source`). 0 for any other piece.
-   */
+  /** A signal piece's aspects as one number, a bit for each road at red (see `Signals.redSignals`). */
   redSignals(pieceId: number): number {
-    const p = this.layout.getPiece(pieceId);
-    const def = p && getPieceDef(p.type, p.flipped);
-    if (!def?.signal) return 0;
-    let red = 0;
-    for (let road = 0; road < def.paths.length; road++) if (!this.signalClear(pieceId, road)) red += 1 << road;
-    return red;
+    return this.signals.redSignals(pieceId);
   }
 
-  /** Hold one of a signal piece's signals at red by hand, or let it go (each road's hold is a bit of its state). */
+  /** Hold one of a signal piece's signals at red by hand, or let it go (see `Signals.toggleSignal`). */
   toggleSignal(pieceId: number, road = 0): void {
-    this.layout.setSwitchState(pieceId, this.layout.switchState(pieceId) ^ (1 << road));
-    // Shown at once (even paused).
-    this.updateSignals(true);
+    this.signals.toggleSignal(pieceId, road);
+  }
+
+  /** Is this train standing at a red signal, waiting for it to clear (for the engine card)? */
+  atRedSignal(trainId: number): boolean {
+    return this.signals.atRedSignal(trainId);
+  }
+
+  /** Held at red by hand (see `Signals.signalHeld`). */
+  signalHeld(pieceId: number, road = 0): boolean {
+    return this.signals.signalHeld(pieceId, road);
+  }
+
+  /** Is this mark (a `Layout` signal id) at clear (see `Signals.markClear`)? */
+  markClear(id: number): boolean {
+    return this.signals.markClear(id);
+  }
+
+  /** Why a mark shows what it shows, for its card (see `Signals.markWhy`). */
+  markWhy(id: number): { clear: boolean; why: "held" | "forced" | "train" | "turn" | "points" | "clear"; by: number; room: number } {
+    return this.signals.markWhy(id);
+  }
+
+  /** Set how a mark works (its card: Auto, Always red, Always green). Shown at once (even paused). */
+  setMarkMode(id: number, mode: SignalMode): void {
+    this.signals.setMarkMode(id, mode);
+  }
+
+  /** Hold a mark at red by hand, or let it go. Shown at once (even paused). */
+  toggleMark(id: number): void {
+    this.signals.toggleMark(id);
+  }
+
+  /** The signals as the sim reads them, for the harness and reports (see `Signals.signalList`). */
+  signalList(): readonly { key: number; pieceId: number; exit: number; clear: boolean; junction: boolean; forced: boolean }[] {
+    return this.signals.signalList();
+  }
+
+  /** The pieces of a signal's block (by key, as `signalList`). */
+  signalBlock(key: number): number[] {
+    return this.signals.signalBlock(key);
+  }
+
+  /** The red signal a train is held by or braking for, by key (`signalList`), or −1. */
+  redSignalKeyAhead(trainId: number): number {
+    return this.signals.redSignalKeyAhead(trainId);
+  }
+
+  /** How long (s) a train has stood at a red signal: 0 if it isn't standing at one (signals spec §6). */
+  redWaitSeconds(trainId: number): number {
+    return this.signals.redWaitSeconds(trainId);
+  }
+
+  /** Is the red signal a train stands at, or brakes for, held at red by hand? */
+  redHeldByHand(trainId: number): boolean {
+    return this.signals.redHeldByHand(trainId);
+  }
+
+  /** Are there any signals (marks or old signal pieces)? */
+  get hasSignals(): boolean {
+    return this.signals.hasSignals;
+  }
+
+  /** A signal guarding this joint end, and has this train leave and its way free past it (see `Signals.pathSignalAt`)? */
+  pathSignalAt(train: Train, ref: number): { free: boolean } | null {
+    return this.signals.pathSignalAt(train, ref);
+  }
+
+  /** Each signal's aspect, worked out again if what it depends on changed (see `Signals.updateSignals`). */
+  updateSignals(force = false): void {
+    this.signals.updateSignals(force);
+  }
+
+  /** The plain track (mm) behind a joint end, back to points (see `Signals.standRoom`). */
+  standRoom(ref: number): number {
+    return this.signals.standRoom(ref);
+  }
+
+  /** Where a train's hold ends at the next signal ahead showing red for it (see `Signals.signalReach`). */
+  signalReach(train: Train): number {
+    return this.signals.signalReach(train);
+  }
+
+  /** Was this train called on past this signal lately? */
+  calledOn(key: number, trainId: number): boolean {
+    return this.signals.calledOn(key, trainId);
+  }
+
+  /** Why the red signal a train is held by or braking for is red, for the engine card (see `Signals.redCause`). */
+  redCause(trainId: number): { by: number; gated: boolean } {
+    return this.signals.redCause(trainId);
+  }
+
+  /** The red signal (its piece) a train is held by or braking for, or −1 (for the engine card and reports). */
+  redSignalAhead(trainId: number): number {
+    return this.signals.redSignalAhead(trainId);
   }
 
   /**
@@ -1486,675 +1472,6 @@ export class Sim {
     return lookAdv.status === ADV_BUFFER || lookAdv.status === ADV_OPEN_END;
   }
 
-  /** Is this train standing at a red signal, waiting for it to clear (for the engine card)? */
-  atRedSignal(trainId: number): boolean {
-    const t = this.byId.get(trainId);
-    return !!t && !t.derailed && t.speed < 1 && this.signalReach(t) === 0;
-  }
-
-  /** Held at red by hand (a tap; saved with the switch states: a bit for each road), whatever the line ahead. */
-  signalHeld(pieceId: number, road = 0): boolean {
-    return ((this.layout.switchState(pieceId) >> road) & 1) === 1;
-  }
-
-  /** The layout's signals and track as the aspects were last worked out at (`updateSignals`). */
-  private aspectsAt = { signals: -1, revision: -1 };
-
-  /**
-   * Is this mark (a `Layout` signal id) at clear? Worked out first if signals or track changed since the aspects were
-   * (a signal just put down, moved or turned, even paused, with no tick to come: it shows what its block holds at once).
-   */
-  markClear(id: number): boolean {
-    if (this.aspectsAt.signals !== this.layout.signalsVersion || this.aspectsAt.revision !== this.layout.revision) this.updateSignals();
-    return this.aspects.get(markKey(id)) ?? true;
-  }
-
-  /**
-   * Why a mark shows what it shows, for its card (signals audit U6): held at red, set Always green, a train on the line
-   * ahead (`by`: its id), a train waiting here for its turn (no leave past it: `by`, that train), waiting for a train's
-   * way through the points, or clear. `room`: the plain track behind it (mm), back to points (`standRoom`): a train
-   * longer than that, less `ROAD_MARGIN`, can't wait at it clear of the points, and runs on past it (§4.4).
-   */
-  markWhy(id: number): { clear: boolean; why: "held" | "forced" | "train" | "turn" | "points" | "clear"; by: number; room: number } {
-    const clear = this.markClear(id);
-    const m = this.layout.getSignal(id);
-    const g = this.signalByKey.get(markKey(id));
-    if (!m || !g) return { clear, why: "clear", by: -1, room: Infinity };
-    const room = this.standRoom(m.at);
-    if (m.held) return { clear: false, why: "held", by: -1, room };
-    if (m.forced) return { clear, why: "forced", by: -1, room };
-    if (clear) return { clear, why: "clear", by: -1, room };
-    // (The nearest train coming to it: what it was answered.)
-    const near = this.comingSeen.get(g.key);
-    if (near && !near.clear) return { clear, why: near.why === "turn" ? "turn" : near.why === "points" ? "points" : "train", by: near.by, room };
-    const by = this.blockBy.get(g.key) ?? -1;
-    return { clear, why: by === -1 && g.junction ? "points" : "train", by, room };
-  }
-
-  /** Set how a mark works (its card: Auto, Always red, Always green). Shown at once (even paused). */
-  setMarkMode(id: number, mode: SignalMode): void {
-    if (!this.layout.getSignal(id)) return;
-    this.layout.setSignalMode(id, mode);
-    this.updateSignals(true);
-  }
-
-  /** Hold a mark at red by hand, or let it go (a tap on it: held, back to Auto). Shown at once (even paused). */
-  toggleMark(id: number): void {
-    const m = this.layout.getSignal(id);
-    if (!m) return;
-    this.layout.setSignalHeld(id, !m.held);
-    this.updateSignals(true);
-  }
-
-  /**
-   * The signals as the sim reads them (for the harness and reports): each one's key (`signalKey` for an old piece's
-   * road, `markKey` for a mark), the piece trains come from and the end of it they leave by, crossing the joint it
-   * guards, whether it's at clear, whether its block has points or a crossing in it (a path signal), and whether it's set
-   * Always green. Fresh as of the last tick.
-   */
-  signalList(): readonly { key: number; pieceId: number; exit: number; clear: boolean; junction: boolean; forced: boolean }[] {
-    this.findSignals();
-    return this.signals!.map((g) => ({ key: g.key, pieceId: g.pieceId, exit: g.exit, clear: this.aspects.get(g.key) ?? true, junction: g.junction, forced: this.isForced(g) }));
-  }
-
-  /** The pieces of a signal's block (by key, as `signalList`), in the order they were found (the harness's checks). */
-  signalBlock(key: number): number[] {
-    this.findSignals();
-    return [...(this.signalByKey.get(key)?.block.keys() ?? [])];
-  }
-
-  /** The red signal a train is held by or braking for, by key (`signalList`), or −1. */
-  redSignalKeyAhead(trainId: number): number {
-    const t = this.byId.get(trainId);
-    return t ? (this.redAhead(t)?.key ?? -1) : -1;
-  }
-
-  /** Since when (tick) each train (by id) has stood at a red signal, as `signalReach` stops it there. */
-  private readonly redSince = new Map<number, number>();
-
-  /** How long (s) a train has stood at a red signal: 0 if it isn't standing at one (signals spec §6). */
-  redWaitSeconds(trainId: number): number {
-    const t = this.byId.get(trainId);
-    const since = this.redSince.get(trainId);
-    if (!t || since === undefined || !this.atRedSignal(trainId)) return 0;
-    return (this.ticks - since) / SIM_HZ;
-  }
-
-  /** Is the red signal a train stands at, or brakes for, held at red by hand (a tap, or its card)? */
-  redHeldByHand(trainId: number): boolean {
-    const key = this.redSignalKeyAhead(trainId);
-    if (key === -1) return false;
-    const g = this.signals?.find((x) => x.key === key);
-    return !!g && this.isHeld(g);
-  }
-
-  /** Are there any signals (marks or old signal pieces)? (None: the router's walks ask nothing of them.) */
-  get hasSignals(): boolean {
-    if (this.layout.signalCount > 0) return true;
-    this.findSignals();
-    return this.legacySignals > 0;
-  }
-
-  /**
-   * Signals' aspects, each tick (routing redesign §3.6, §4.4): each shows what the nearest train coming to it last tick
-   * was answered (`bookedPast`, noted by `comingTo`); with none coming, its rest (`restClear`).
-   */
-  private showSignals(): void {
-    const seen = this.comingNear;
-    this.comingNear = this.comingSeen;
-    this.comingNear.clear();
-    this.comingDist.clear();
-    this.comingSeen = seen;
-    for (const g of this.signals!) {
-      const near = seen.get(g.key);
-      const clear = !this.isHeld(g) && (near ? near.clear : (this.restClear.get(g.key) ?? true));
-      if (this.aspects.get(g.key) !== clear) {
-        this.aspects.set(g.key, clear);
-        this.signalsVersion++;
-      }
-    }
-  }
-
-  /**
-   * Is there a signal guarding this joint end (a connector ref, the way out of a piece), and has this train leave and
-   * its way free past it (`bookedPast`, the router's locks aside: they're what the router asks for)? For the router
-   * (signals spec §3.3): within its set distance of one it asks for the locks beyond it; at one that holds it, it asks
-   * for nothing beyond. null: no signal there.
-   */
-  pathSignalAt(train: Train, ref: number): { free: boolean } | null {
-    if (this.layout.signalCount === 0 && this.legacySignals === 0) return null;
-    this.findSignals();
-    const g = this.signalByExit.get(ref);
-    if (!g) return null;
-    return { free: this.bookedPast(train, g, false, -1).clear };
-  }
-
-  /** The list of signals and their blocks, found again if the track or the marks changed since. */
-  private findSignals(): void {
-    if (this.signals !== null && this.marksVersion === this.layout.signalsVersion) return;
-    this.marksVersion = this.layout.signalsVersion;
-    const list: SignalAt[] = [];
-    let legacy = 0;
-    for (const id of this.layout.pieceIds()) {
-      const p = this.layout.getPiece(id)!;
-      const def = getPieceDef(p.type, p.flipped);
-      if (!def.signal) continue;
-      for (let road = 0; road < def.paths.length; road++) {
-        const far = def.paths[road].to;
-        list.push({ key: signalKey(id, road), pieceId: id, exit: far ?? -1, road, markId: -1, block: new Map(), junction: false });
-        legacy++;
-      }
-    }
-    this.legacySignals = legacy;
-    this.marksAt.clear();
-    for (const m of this.layout.signals()) {
-      const key = markKey(m.id);
-      list.push({ key, pieceId: pieceOfRef(m.at), exit: indexOfRef(m.at), road: -1, markId: m.id, block: new Map(), junction: false });
-      this.marksAt.set(m.at, key);
-    }
-    this.signalByKey.clear();
-    this.signalByExit.clear();
-    for (const g of list) {
-      this.findBlock(g);
-      this.signalByKey.set(g.key, g);
-      if (g.exit >= 0) this.signalByExit.set(connectorRef(g.pieceId, g.exit), g);
-    }
-    this.signals = list;
-    this.approaches.clear();
-    for (const g of list) this.approaches.add(g.pieceId);
-    this.signalStamp = -1;
-    for (const key of this.aspects.keys()) if (!this.signalByKey.has(key)) this.aspects.delete(key);
-  }
-
-  /**
-   * A signal's block (signals spec §3.1): the track reached from its far side, every way through points, till any signal
-   * (a mark facing either way: at its joint; a signal piece: on it), a buffer or an open end. Each piece with the paths
-   * of it the block takes (a bit each). A junction block has points or a crossing in it.
-   */
-  private findBlock(g: SignalAt): void {
-    g.block.clear();
-    g.junction = false;
-    // (A road that ends at a buffer in the piece has no block beyond it.)
-    if (g.exit < 0) return;
-    const marks = this.marksAt.size > 0;
-    const start = connectorRef(g.pieceId, g.exit);
-    const stack = [start];
-    const seen = new Set<number>();
-    while (stack.length > 0 && g.block.size < MAX_BLOCK) {
-      const ref = stack.pop()!;
-      // (A mark facing on at this joint: the block ends there.)
-      if (ref !== start && marks && this.marksAt.has(ref)) continue;
-      const next = this.layout.joinedConnector(ref);
-      // (A mark facing back at this joint: the block ends at it. Not at its own joint: there a mark facing back is its
-      // set partner, guarding the other way, and the block starts past it.)
-      if (next === -1 || seen.has(next) || (marks && ref !== start && this.marksAt.has(next))) continue;
-      seen.add(next);
-      const id = pieceOfRef(next);
-      if (id === g.pieceId && g.markId === -1) continue;
-      const p = this.layout.getPiece(id);
-      if (!p) continue;
-      const def = getPieceDef(p.type, p.flipped);
-      const entry = indexOfRef(next);
-      const ways = pathsAt(def, entry);
-      g.block.set(id, (g.block.get(id) ?? 0) | ways);
-      if (def.paths.length > 1 && !doubleTrack(def)) g.junction = true;
-      // (A signal piece ends it, on it.)
-      if (def.signal) continue;
-      def.paths.forEach((path, i) => {
-        if (((ways >> i) & 1) === 0) return;
-        const out = path.from === entry ? path.to : path.from;
-        if (out !== null && out !== undefined) stack.push(connectorRef(id, out));
-      });
-    }
-  }
-
-  private isHeld(g: SignalAt): boolean {
-    return g.markId === -1 ? this.signalHeld(g.pieceId, g.road) : !!this.layout.getSignal(g.markId)?.held;
-  }
-
-  /**
-   * Set Always green on its card (a mark's `forced`): never red for a train on its block or way. Safe all the same:
-   * trains keep their distance as on track with no signals (`followCap`: easing up behind one ahead, stopping short of
-   * it or of one met head on; `crossCap`: waiting at points or a crossing another is on), and the router's grants and
-   * locks still hold a train where they would (`gatedFor`, `pathLocks`).
-   */
-  private isForced(g: SignalAt): boolean {
-    return g.markId !== -1 && !!this.layout.getSignal(g.markId)?.forced;
-  }
-
-  /**
-   * Each signal's aspect (signals spec §3.1, §8). A plain block's signal: red while it's held, or while any train stands
-   * on its block. A path signal's (points in its block): red unless the train coming to it has its way through the block
-   * free and the router's locks on it (`pathLocks`): worked out for each train coming to it (`pathFor`), shown as the
-   * nearest one's. Worked out again only when something it depends on changed (a train onto or off a piece, points
-   * thrown, a hold, a lock): a tick with no change costs a few compares (`force`: a hold changed, show it now).
-   *
-   * A signal piece has a signal on each of its paths (`PieceDef.signal`): a plain signal one, a gantry over two roads
-   * two, each guarding its own road from the path's `from` end to its `to` end, with a block of its own beyond.
-   */
-  /** (Not private: the sim's parts call it.) */
-  updateSignals(force = false): void {
-    this.findSignals();
-    const list = this.signals!;
-    if (list.length === 0) return;
-    // Pieces with a train on them: which of their paths (a bit each); and a stamp of all of it.
-    let stamp = (this.layout.switchesVersion * 31 + this.byId.size) | 0;
-    for (const t of this.byId.values()) {
-      if (t.derailed) continue;
-      for (const b of t.bogies) stamp = (Math.imul(stamp, 0x01000193) ^ (b.pieceId * 16 + b.pathIndex)) | 0;
-    }
-    stamp = (Math.imul(stamp, 0x01000193) ^ (this.pathLocks ? this.pathLocks.version() : 0)) | 0;
-    stamp = (Math.imul(stamp, 0x01000193) ^ (this.signalOwner ? this.signalOwner.version() : 0)) | 0;
-    // (Signals placed, moved or turned, and track laid or taken up, change blocks: worked out again then too, though no
-    // train moved. Before, a signal put down beside a standing train showed clear, the default, till a train moved.)
-    stamp = (Math.imul(stamp, 0x01000193) ^ this.layout.signalsVersion) | 0;
-    stamp = (Math.imul(stamp, 0x01000193) ^ this.layout.revision) | 0;
-    this.aspectsAt = { signals: this.layout.signalsVersion, revision: this.layout.revision };
-    if (!force && stamp === this.signalStamp) return;
-    this.signalStamp = stamp;
-    this.bookCache.clear();
-    const occupied = this.onPieces;
-    occupied.clear();
-    for (const t of this.byId.values()) {
-      if (t.derailed) continue;
-      for (const b of t.bogies) {
-        const o = occupied.get(b.pieceId);
-        if (!o) occupied.set(b.pieceId, { paths: 1 << b.pathIndex, trainId: t.id });
-        else o.paths |= 1 << b.pathIndex;
-      }
-    }
-    for (const g of list) {
-      if (!this.layout.getPiece(g.pieceId) || this.layout.isLifted(g.pieceId)) continue;
-      // (At rest, no train coming: green while no train is on its block (Always green: whatever's there), unless the
-      // owner says (the dispatcher's holds). A train coming shows its own answer: `showSignals`. Worked out here, on a
-      // change, not every tick.)
-      const held = this.isHeld(g);
-      const by = held ? -1 : this.blockOccupant(g, -1);
-      this.blockBy.set(g.key, by);
-      const owned = this.signalOwner?.aspect && g.exit >= 0 && !held ? this.signalOwner.aspect(connectorRef(g.pieceId, g.exit)) : null;
-      const rest = owned ?? (!held && (by === -1 || this.isForced(g)));
-      this.restClear.set(g.key, rest);
-      if (!this.comingSeen.has(g.key) && this.aspects.get(g.key) !== rest) {
-        this.aspects.set(g.key, rest);
-        this.signalsVersion++;
-      }
-    }
-  }
-
-  /** The first train (its id) on a signal's block other than `self`, or −1. On double track only the block's road counts. */
-  private blockOccupant(g: SignalAt, self: number): number {
-    for (const [id, ways] of g.block) {
-      const o = this.onPieces.get(id);
-      if (!o || o.trainId === self) continue;
-      const p = this.layout.getPiece(id);
-      if (!p) continue;
-      const def = getPieceDef(p.type, p.flipped);
-      if (!doubleTrack(def) || (o.paths & ways) !== 0) return o.trainId;
-    }
-    return -1;
-  }
-
-  /** Is any of this train's bogies on points or a crossing? */
-  private straddlesPoints(train: Train): boolean {
-    for (const b of train.bogies) {
-      const p = this.layout.getPiece(b.pieceId);
-      if (p && getPieceDef(p.type, p.flipped).paths.length > 1) return true;
-    }
-    return false;
-  }
-
-  /**
-   * The plain track (mm) behind a joint end (a mark's `at`), back to the first points or crossing (`junction`), a buffer
-   * or an open end: where a train held at a signal there stands, clear of points (routing redesign §3.12a, §4.4).
-   * Worked out once per track revision.
-   */
-  standRoom(ref: number): number {
-    if (this.standRoomAt !== this.layout.revision) {
-      this.standRooms.clear();
-      this.standRoomAt = this.layout.revision;
-    }
-    const hit = this.standRooms.get(ref);
-    if (hit !== undefined) return hit;
-    let room = 0;
-    let id = pieceOfRef(ref);
-    let exit = indexOfRef(ref);
-    for (let k = 0; k < 4 * MAX_BLOCK; k++) {
-      const p = this.layout.getPiece(id);
-      if (!p) break;
-      const def = getPieceDef(p.type, p.flipped);
-      if (junction(def)) break;
-      const path = def.paths.find((x) => x.to === exit || x.from === exit);
-      if (!path) break;
-      room += pathLength(path.geom);
-      const back = path.to === exit ? path.from : path.to;
-      if (back === null || back === undefined) break;
-      const joined = this.layout.joinedConnector(connectorRef(id, back));
-      // (Round a ring of plain track back to the joint: all of it.)
-      if (joined === -1 || joined === ref) break;
-      id = pieceOfRef(joined);
-      exit = indexOfRef(joined);
-    }
-    this.standRooms.set(ref, room);
-    return room;
-  }
-
-  /** May a train of `length` (mm) wait at the mark at `ref`: does it fit behind it, clear of points (`standRoom`)? */
-  private waitPoint(ref: number, length: number): boolean {
-    return this.standRoom(ref) >= length + ROAD_MARGIN;
-  }
-
-  /**
-   * A train's booking past a signal (routing redesign §3.6, §4.4): what it's answered there, red or green, the same for
-   * a plain block's signal and a path signal. Red if it's held by hand; red if whoever grants it track gives it no leave
-   * past (`signalOwner.clearFor` false: `turn`); green if that one vouches for the way too (the dispatcher's holds);
-   * else green iff its way past is free (`wayPast`). `locks`: the router's locks on points with a choice count (not for
-   * the router's own ask, `pathSignalAt`). `dist`: how far ahead its stop point is (−1: not coming to it, the router's).
-   */
-  private bookedPast(train: Train, g: SignalAt, locks: boolean, dist: number): Booked {
-    // (Held by sections short of the end of the slot it's in (a loop road's, a line end's): it needs its way only up to
-    // where it will stand. Only for a train still on points behind the signal, or one too long to wait at it: pulling up
-    // clears the points for the trains that cross there (issue #31's tail on the loop's points); one clear of them
-    // waits at the signal as before.)
-    let stand = Infinity;
-    if (dist >= 0 && this.standsWithin) {
-      const within = this.standsWithin(train);
-      if (within !== Infinity && (this.straddlesPoints(train) || (g.markId !== -1 && g.exit >= 0 && !this.waitPoint(connectorRef(g.pieceId, g.exit), trainLength(train))))) stand = Math.max(0, within - dist);
-    }
-    const cacheKey = `${train.id}:${g.key}:${locks ? 1 : 0}${stand === Infinity ? "" : `:${Math.round(stand)}`}`;
-    const hit = this.bookCache.get(cacheKey);
-    if (hit) return hit;
-    let r: Booked;
-    const owns = this.signalOwner && g.exit >= 0 ? this.signalOwner.clearFor(connectorRef(g.pieceId, g.exit), train.id) : null;
-    if (this.isHeld(g)) r = HELD;
-    else if (owns === false) r = TURN;
-    else if (owns === true) r = BOOKED;
-    else r = this.wayPast(train, g, locks, stand);
-    this.bookCache.set(cacheKey, r);
-    return r;
-  }
-
-  /**
-   * Is the next signal facing on along the plain track from this piece's end (`at`, `exit`) one a train of `length`
-   * can't wait at (`waitPoint`)? False at points, a mark facing back, a line end or its own signal (`start`) first.
-   */
-  private noWaitAhead(at: number, exit: number, length: number, start: number): boolean {
-    if (this.marksAt.size === 0) return false;
-    for (let n = 0; n < MAX_BLOCK; n++) {
-      const ref = connectorRef(at, exit);
-      if (this.marksAt.has(ref)) return ref !== start && !this.waitPoint(ref, length);
-      const next = this.layout.joinedConnector(ref);
-      if (next === -1 || this.marksAt.has(next) || !routeFrom(this.layout, at, exit, sightStep)) return false;
-      const p = this.layout.getPiece(sightStep.pieceId);
-      if (!p) return false;
-      const def = getPieceDef(p.type, p.flipped);
-      if (def.paths.length > 1 || def.signal) return false;
-      at = sightStep.pieceId;
-      exit = pathExitConnector(def, sightStep.pathIndex, sightStep.reversed);
-      if (exit === -1) return false;
-    }
-    return false;
-  }
-
-  /**
-   * A train's way past a signal (`bookedPast`): as the points lie, or as the router has them for it, up to the first
-   * place it may wait (routing redesign §4.4): the next mark facing its way that it fits behind clear of points
-   * (`waitPoint`; one it doesn't fit behind is passed), a mark facing back, the clear point past the last points (plain
-   * track as long as it, as the router asks; but past or before a mark it can't wait at, on to the next it can, or to
-   * more points), or `stand` mm past the joint. Free if no other train's car is on it
-   * (Always green: not looked for) and, with `locks`, the router has its points with a choice locked for it
-   * (`pathLocks`: a routed train must hold every points with a choice on it; any train, none locked for another's road).
-   */
-  private wayPast(train: Train, g: SignalAt, locks: boolean, stand: number): Booked {
-    const points = this.pathPoints;
-    points.length = 0;
-    const choice = this.pathChoice;
-    choice.length = 0;
-    let r: Booked = BOOKED;
-    const forced = this.isForced(g);
-    const marks = this.marksAt.size > 0;
-    let at = g.pieceId;
-    let exit = g.exit;
-    if (exit < 0) return r;
-    const start = connectorRef(at, exit);
-    const length = trainLength(train);
-    // (A signal on points' exit (a loop's entry): its train has crossed them once past it, so the plain track from the
-    // joint counts to the clear point, as the router asks. Counted only from the next points, the booking ran on over
-    // a loop road the train fits on, past a mark beyond the far points too short to wait at, into the line end there:
-    // red for a train sections would let onto the road (fuzz seed 85 with signals, 2026-12-09). Only for a junction
-    // block, one with points in it: a plain block's signal books its whole block (`blockOne`), wherever it stands.)
-    const own = g.junction ? this.layout.getPiece(at) : undefined;
-    const ownDef = own ? getPieceDef(own.type, own.flipped) : null;
-    let plain = ownDef && ownDef.isSwitch && !ownDef.gated && !ownDef.signal ? 0 : -1;
-    let walked = 0;
-    // (Past a mark it can't wait at, or coming to one: the clear point is no end, it would stand at that mark.)
-    let noWait = false;
-    for (let n = 0; n < MAX_BLOCK && walked < stand; n++) {
-      // (At the clear point past the last points: its booking ends here, as the router asks, unless the next signal on
-      // this plain track is one it can't wait at.)
-      if (plain >= length && !noWait) {
-        if (!this.noWaitAhead(at, exit, length, start)) break;
-        noWait = true;
-      }
-      const ref = connectorRef(at, exit);
-      // (A mark facing on: its booking ends at one it may wait at (or back round at its own); one it can't wait at,
-      // clear of points, is passed.)
-      if (n > 0 && marks && this.marksAt.has(ref)) {
-        if (ref === start || this.waitPoint(ref, length)) break;
-        noWait = true;
-      }
-      const next = this.layout.joinedConnector(ref);
-      // (A mark facing back: its block ends there. Not at its own joint: a mark facing back there is its set partner.)
-      if (next === -1 || (marks && n > 0 && this.marksAt.has(next))) break;
-      if (!routeFrom(this.layout, at, exit, pathStep)) break;
-      const id = pathStep.pieceId;
-      const p = this.layout.getPiece(id)!;
-      const def = getPieceDef(p.type, p.flipped);
-      // (Past the clear point (plain track as long as it past the last points): it goes on to the next signal, where
-      // it may be held, over the plain track there; not onto more points, the router's to ask for.)
-      if (plain >= length && def.paths.length > 1) break;
-      // (Points with a choice: a routed train's way is the router's, not as they lie.)
-      if (this.pathLocks && def.isSwitch && !def.gated) {
-        const way = this.pathLocks.way(train, id, indexOfRef(next));
-        if (way >= 0 && way !== pathStep.pathIndex) {
-          pathStep.pathIndex = way;
-          pathStep.reversed = def.paths[way].to === indexOfRef(next);
-        }
-      }
-      const o = forced ? undefined : this.onPieces.get(id);
-      if (o && o.trainId !== train.id && (!doubleTrack(def) || ((o.paths >> pathStep.pathIndex) & 1) === 1)) {
-        r = { clear: false, by: o.trainId, why: "train" };
-        break;
-      }
-      if (def.isSwitch && !def.gated && !def.signal) {
-        points.push(id);
-        choice.push(pathsAt(def, indexOfRef(next)) !== 1 << pathStep.pathIndex);
-        plain = 0;
-      } else if (plain >= 0) plain += pathLength(def.paths[pathStep.pathIndex].geom);
-      if (def.signal) break;
-      exit = pathExitConnector(def, pathStep.pathIndex, pathStep.reversed);
-      if (exit === -1) break;
-      walked += pathLength(def.paths[pathStep.pathIndex].geom);
-      at = id;
-    }
-    if (r.clear && locks && this.pathLocks && points.length > 0) {
-      const by = this.pathLocks.locks(train, points, choice);
-      if (by !== -2) r = { clear: false, by: by >= 0 ? (this.findCar(by)?.train.id ?? -1) : -1, why: "points" };
-    }
-    return r;
-  }
-
-  /**
-   * Where a train's hold ends at the next signal ahead showing red for it (it holds no way past: routing redesign §3.6),
-   * as a reach (`Sim.reach`): its stop point, just short of the post, `STAND_SHORT` on from the nose's stand there less
-   * half a mm, so `reachCap` brakes it to the stop point as it does at the end of the line. Infinity when there's none
-   * within sight; 0 standing at it.
-   */
-  /** (Not private: the lifts ask.) */
-  signalReach(train: Train): number {
-    const red = this.redAhead(train);
-    if (red === null || red.dist >= 0.5) this.redSince.delete(train.id);
-    if (red === null) return Infinity;
-    if (red.dist >= 0.5) return red.dist - 0.5 + STAND_SHORT;
-    if (!this.redSince.has(train.id)) this.redSince.set(train.id, this.ticks);
-    // (Standing at it for a train on its block or way, or holding its points: held by that train, for wait chains.)
-    const by = red.by >= 0 ? this.byId.get(red.by) : undefined;
-    if (by && by !== train) this.holdBy(train, by, "signal");
-    return 0;
-  }
-
-  /** Was this train called on past this signal lately (`callOns`)? */
-  calledOn(key: number, trainId: number): boolean {
-    const at = this.callOns.get(`${key}:${trainId}`);
-    return at !== undefined && this.ticks - at <= CALL_ON_KEEP;
-  }
-
-  /**
-   * Why the red signal a train is held by or braking for is red (for the engine card): the train on its way past, or
-   * holding its points (a train id), or none (held by hand, waiting for its turn, or no red ahead). Each train is
-   * answered for itself (routing redesign §4.4), so it's never red for it for another train's turn: `gated` is false.
-   */
-  redCause(trainId: number): { by: number; gated: boolean } {
-    const t = this.byId.get(trainId);
-    const red = t ? this.redAhead(t) : null;
-    return { by: red && red.by !== trainId ? red.by : -1, gated: false };
-  }
-
-  /** The red signal (its piece) a train is held by or braking for, or −1 (for the engine card and reports). */
-  redSignalAhead(trainId: number): number {
-    const t = this.byId.get(trainId);
-    const red = t ? this.redAhead(t) : null;
-    return red === null ? -1 : red.key < 0 ? pieceOfRef(this.layout.getSignal(markOfKey(red.key))?.at ?? -1) : signalPiece(red.key);
-  }
-
-  /**
-   * Is this signal red for this train, its stop point `dist` ahead? Its own answer (`bookedPast`), noted as the train
-   * coming to it, for its aspect (`comingTo`).
-   */
-  private redFor(train: Train, g: SignalAt, dist: number): { by: number } | null {
-    // (Called on: let past it at red into the line end behind a line-mate standing there, to turn behind it.)
-    if (g.markId !== -1 && g.exit >= 0 && this.signalOwner?.callOn?.(connectorRef(g.pieceId, g.exit), train.id)) {
-      if (this.callOns.size > 64) for (const [k, at] of this.callOns) if (this.ticks - at > CALL_ON_KEEP) this.callOns.delete(k);
-      this.callOns.set(`${g.key}:${train.id}`, this.ticks);
-      return null;
-    }
-    const r = this.bookedPast(train, g, true, Math.max(0, dist));
-    // (Standing at it, held there by the router short of points beyond (its wait, §3.3): shown red, its way through the
-    // points not yet its. Shown only: the router holds it already, and a red it acted on too cost throughput (rowan's
-    // pairs held each other on sections' waits, 2026-12-09 jams: −209 stops over 24 maps).)
-    const routed = r.clear && dist < 1 && this.waitsAt !== null && this.waitsAt(train) !== -1;
-    this.comingTo(g.key, routed ? POINTS : r.why === "turn" ? { clear: false, by: train.id, why: "turn" } : r, dist);
-    return r.clear ? null : { by: r.by };
-  }
-
-  /**
-   * A train coming to a signal, its stop point `dist` ahead, was answered `r`: shown next tick if it's the nearest one
-   * coming. (By distance, not by who asked first: where two roads meet before a signal, a train held on one, moved
-   * first, showed its red to a train on the other running past on its way: a redRun, 2026-11-07.)
-   */
-  private comingTo(key: number, r: Booked, dist: number): void {
-    const near = this.comingDist.get(key);
-    if (near !== undefined && near <= dist) return;
-    this.comingNear.set(key, r);
-    this.comingDist.set(key, dist);
-  }
-
-  /** Is the piece some signal guards trains coming from (`SignalAt.pieceId`) within sight ahead of this train's front? */
-  private approachInSight(train: Train): boolean {
-    const b = train.bogies[0];
-    let at = b.pieceId;
-    let p = this.layout.getPiece(at);
-    if (!p) return false;
-    let def = getPieceDef(p.type, p.flipped);
-    let d = pathLength(def.paths[b.pathIndex].geom) - b.s;
-    let path = b.pathIndex;
-    let reversed = b.reversed;
-    for (let n = 0; n < MAX_BLOCK; n++) {
-      if (this.approaches.has(at)) return true;
-      if (d > SIGNAL_LOOK + SIGNAL_STEP) return false;
-      const exit = pathExitConnector(def, path, reversed);
-      if (exit === -1 || !routeFrom(this.layout, at, exit, sightStep)) return false;
-      at = sightStep.pieceId;
-      path = sightStep.pathIndex;
-      reversed = sightStep.reversed;
-      p = this.layout.getPiece(at)!;
-      def = getPieceDef(p.type, p.flipped);
-      d += pathLength(def.paths[path].geom);
-    }
-    return false;
-  }
-
-  /**
-   * Is a train past a signal's stop point passing it? Yes, but for one the owner holds short of it (its hold ends
-   * there: it stands past the stop point, held up close behind another): shown clear for it, it kept the signal green
-   * with it held (user-2026-11-21 seed 3: greenHeld).
-   */
-  private mayPass(train: Train, g: SignalAt): boolean {
-    if (!this.signalOwner || g.exit < 0) return true;
-    return this.signalOwner.clearFor(connectorRef(g.pieceId, g.exit), train.id) !== false;
-  }
-
-  /** A train is passing this signal (moving, past its stop point, short of its joint): shown clear while it does. */
-  private passing(key: number): void {
-    this.comingTo(key, BOOKED, -Infinity);
-  }
-
-  /** The red signal a train is running toward (by key), how far its stop point is ahead of the front axle, and who holds it; or null. */
-  private redAhead(train: Train): { key: number; dist: number; by: number } | null {
-    if (!this.signals || this.signals.length === 0) return null;
-    // (Every signal answers each train coming to it for itself, whatever it shows. First, piece by piece: no signal's approach piece within sight, nothing to look for.)
-    if (!this.approachInSight(train)) return null;
-    const marks = this.marksAt.size > 0;
-    // (A mark's stop point: the train's nose `STAND_SHORT` short of its joint.)
-    const markStand = STAND_SHORT + CAR_SPECS[train.cars[0].kind].bogieInset;
-    // Walk ahead of the front axle a step at a time, looking for the stop point of a red signal it's running toward.
-    const c: Cursor = { ...train.bogies[0] };
-    let walked = 0;
-    let passed = 0;
-    // (Standing short of a mark's joint, however far past its stop point: it's at that signal (§6 F2: "at" is a fact,
-    // its front axle not over the joint, not a distance). Moving past the stop point: too late to stand short, passing.)
-    const standing = Math.abs(train.speed) < 1;
-    for (let k = 0; walked <= SIGNAL_LOOK; k++) {
-      const piece = c.pieceId;
-      if (k > 0) {
-        advanceCursor(this.layout, c, SIGNAL_STEP, null, lookAdv);
-        walked += lookAdv.moved;
-      }
-      const p = this.layout.getPiece(c.pieceId);
-      const def = p ? getPieceDef(p.type, p.flipped) : undefined;
-      const stopAt = def?.signal?.stopAt;
-      if (stopAt !== undefined && !c.reversed) {
-        const g = this.signalByKey.get(signalKey(c.pieceId, c.pathIndex));
-        // Short of the stop point: brake to it. Stepped onto the piece already past it: it was within this step.
-        // (Already past it where the axle stands: that signal's behind; look on.)
-        let dist = -1;
-        if (c.s <= stopAt) dist = walked + stopAt - c.s;
-        else if (k > 0 && c.pieceId !== piece) dist = walked - (c.s - stopAt);
-        const red = g && dist >= 0 ? this.redFor(train, g, dist) : null;
-        if (red) return { key: g!.key, dist, by: red.by };
-        // (A signal it's passing, past its stop point: shown clear for it.)
-        if (g && dist < 0 && k === 0 && this.mayPass(train, g)) this.passing(g.key);
-      }
-      if (marks && def) {
-        const exit = pathExitConnector(def, c.pathIndex, c.reversed);
-        const key = exit === -1 ? undefined : this.marksAt.get(connectorRef(c.pieceId, exit));
-        if (key !== undefined && key !== passed) {
-          // (Past the stop point where the axle stands: it's too late to stand short; look on.)
-          const dist = walked + pathLength(def.paths[c.pathIndex].geom) - c.s - markStand;
-          if (k === 0 && dist < 0 && !standing) {
-            passed = key;
-            const pg = this.signalByKey.get(key)!;
-            if (this.mayPass(train, pg)) this.passing(key);
-          } else {
-            const red = this.redFor(train, this.signalByKey.get(key)!, dist);
-            if (red) return { key, dist: Math.max(0, dist), by: red.by };
-            passed = key;
-          }
-        }
-      }
-      if (k > 0 && (lookAdv.status !== ADV_OK || lookAdv.moved === 0)) return null;
-    }
-    return null;
-  }
 
   writeSnapshot(snap: SimSnapshot): SimSnapshot {
     let n = 0;
@@ -2196,7 +1513,7 @@ export class Sim {
     const net = driveOf(train);
     let target = net === 0 ? 0 : Math.sign(net) * (this.topSpeed ? this.topSpeed(train) : ENGINE_SPEED);
     // (A rack engine's train climbs a rack slowly, its cog clacking round.)
-    if (target !== 0 && this.mayRack !== null && this.onRack(train)) target *= RACK_SLOW;
+    if (target !== 0 && this.mayRack !== null && this.ahead.onRack(train)) target *= RACK_SLOW;
     // (The one cap (routing redesign §3.5): to stand short of where its hold ends, routing's or a signal's; then the
     // economy's cranes and depots, the lifts and bridges.)
     // (A crane or depot holding it (0): routing's hold isn't asked, as when it was one cap with the economy's.)
@@ -2220,9 +1537,9 @@ export class Sim {
     // each tick and be stopped after: a creep that reads as standing still).
     if (v > 0 && this.byId.size > 1 && hasEngine(train)) v = Math.min(v, this.followCap(train, v));
     // Coming to a crossing, or a switch, another train is on or coming onto by the other road: it stops short and waits.
-    if (v > 0 && this.byId.size > 1) v = Math.min(v, this.crossCap(train, v));
+    if (v > 0 && this.byId.size > 1) v = Math.min(v, this.ahead.crossCap(train, v));
     // Coming to a rack it has no rack engine for: it stops short and waits (Game mode).
-    if (v > 0 && this.mayRack !== null) v = Math.min(v, this.rackCap(train, v));
+    if (v > 0 && this.mayRack !== null) v = Math.min(v, this.ahead.rackCap(train, v));
     // (Too slow to see: standing.)
     if (v < MIN_SPEED) v = 0;
     train.speed = v;
@@ -2291,10 +1608,9 @@ export class Sim {
     }
     // (This run's state, kept by id, ends with the turn, as it did when a turn gave a new id.)
     this.lifts.forget(train.id);
-    this.redSince.delete(train.id);
-    this.rackStops.delete(train.id);
+    this.signals.forget(train.id);
+    this.ahead.forget(train.id);
     this.covers.delete(train.id);
-    this.bookCache.clear();
     for (const fn of this.turnedHooks) fn(train.id);
     const t = this.byId.get(placed.trainId)!;
     t.cars.forEach((car, i) => {
@@ -2573,173 +1889,9 @@ export class Sim {
     return false;
   }
 
-  /** The racks on the layout (piece ids), found again when its pieces change. */
-  private racksNow(): ReadonlySet<number> {
-    if (this.racksVersion !== this.layout.piecesVersion) {
-      this.racksVersion = this.layout.piecesVersion;
-      this.racks.clear();
-      for (const id of this.layout.pieceIds()) if (isRack(this.layout.getPiece(id)!.type)) this.racks.add(id);
-    }
-    return this.racks;
-  }
-
-  /** Is any of this train's axles on a rack? */
-  private onRack(train: Train): boolean {
-    const racks = this.racksNow();
-    if (racks.size === 0) return false;
-    for (const b of train.bogies) if (racks.has(b.pieceId)) return true;
-    return false;
-  }
-
-  /**
-   * The speed a train may run at to stop short of a rack ahead that it may not climb (`mayRack`): Infinity when it may,
-   * or there's none within its stopping distance. On one already (put down there), it goes on. A walk over the few
-   * pieces ahead, only while the layout has a rack.
-   */
-  private rackCap(train: Train, v: number): number {
-    const racks = this.racksNow();
-    if (racks.size === 0 || this.mayRack === null || this.mayRack(train)) return Infinity;
-    const inset = CAR_SPECS[train.cars[0].kind].bogieInset;
-    const look = stopDistance(v) + v * SIM_DT + CROSS_LOOK + inset + RACK_GAP;
-    const c = crossAt;
-    Object.assign(c, train.bogies[0]);
-    let dist = -c.s;
-    for (let k = 0; k < MAX_BLOCK; k++) {
-      const piece = this.layout.getPiece(c.pieceId);
-      if (!piece) break;
-      if (racks.has(c.pieceId)) {
-        if (k === 0) return Infinity;
-        const room = dist - inset - RACK_GAP;
-        if (room < 0.5) {
-          this.rackStops.set(train.id, { tick: this.ticks, pieceId: c.pieceId });
-          return 0;
-        }
-        return Math.sqrt(2 * ACCELERATION * (room - 0.5));
-      }
-      const len = pathLength(getPieceDef(piece.type, piece.flipped).paths[c.pathIndex].geom);
-      dist += len;
-      if (dist - inset - RACK_GAP > look) break;
-      advanceCursor(this.layout, c, len - c.s + 0.01, null, crossAdv);
-      if (crossAdv.status !== ADV_OK) break;
-      c.s = 0;
-    }
-    return Infinity;
-  }
-
   /** The rack a train stands short of, unable to climb it (no rack engine: `mayRack`), or −1. For its card. */
   rackHeld(trainId: number): number {
-    const r = this.rackStops.get(trainId);
-    if (!r) return -1;
-    if (r.tick < this.ticks - 2) {
-      this.rackStops.delete(trainId);
-      return -1;
-    }
-    return r.pieceId;
-  }
-
-  /**
-   * The speed a train may run at to stop short of the next piece where its path meets another's (a crossing, a
-   * switch's other road: `overlaps`) that another train is on, or is coming onto (it said so this tick or last, in
-   * `crossClaims`), by a path that meets its own: Infinity when there's none within its stopping distance. Else it
-   * says it's coming onto each such piece it'll reach, so the first to come near one goes over and the other waits
-   * (whichever lines they're on, or none). Only pieces where paths meet cost more than a lookup.
-   */
-  private crossCap(train: Train, v: number): number {
-    const inset = CAR_SPECS[train.cars[0].kind].bogieInset;
-    const look = stopDistance(v) + v * SIM_DT + CROSS_LOOK + inset + CROSS_GAP;
-    const c = crossAt;
-    Object.assign(c, train.bogies[0]);
-    // How far ahead of the front axle the start of the piece c is on.
-    let dist = -c.s;
-    for (let k = 0; k < MAX_BLOCK; k++) {
-      const piece = this.layout.getPiece(c.pieceId);
-      if (!piece) break;
-      const def = getPieceDef(piece.type, piece.flipped);
-      // Facing points ahead (a choice of way from the end it comes in by) with another train on them, or just off them:
-      // it stops short till they've been clear `POINTS_CLEAR_S`, so the player can throw them between the two (the user,
-      // 2026-11-05: "this will let the player toggle the switch if they want the trains to go different directions").
-      // (Booked ahead for it: its own, the other trains keep off them by its booking and its claim. Facing points just
-      // left by another train still hold it the while, booked or not: the player's moment to throw them between the two.)
-      const mine = k > 0 && this.holdsAhead !== null && this.holdsAhead(train, c.pieceId, c.pathIndex);
-      if (k > 0 && facingChoice(def, c)) {
-        const by = this.onPoints(train, c.pieceId);
-        if (by) {
-          const room = dist - inset - CROSS_GAP;
-          if (room < 0.5) this.holdBy(train, by, "follow");
-          return room < 0.5 ? 0 : Math.sqrt(2 * ACCELERATION * (room - 0.5));
-        }
-      }
-      const mask = overlaps(def)[c.pathIndex] ?? 0;
-      if (mask !== 0) {
-        // (On it already: it goes on over, saying so.)
-        const by = k === 0 ? null : this.crossHeld(train, c.pieceId, mask, mine);
-        if (by) {
-          const room = dist - inset - CROSS_GAP;
-          // (Claims long stale are forgotten now and then.)
-          if (this.crossClaims.size > 64) for (const [key, cl] of this.crossClaims) if (cl.tick < this.ticks - 1) this.crossClaims.delete(key);
-          if (room < 0.5) this.holdBy(train, by, "cross");
-          return room < 0.5 ? 0 : Math.sqrt(2 * ACCELERATION * (room - 0.5));
-        }
-        // (Held short of these points by routing: it isn't coming onto them yet, nor beyond.)
-        if (k > 0 && this.waitsAt !== null && this.waitsAt(train) === c.pieceId) break;
-        const key = c.pieceId * MAX_PATHS + c.pathIndex;
-        const claim = this.crossClaims.get(key);
-        if (claim) {
-          claim.key = trainKey(train);
-          claim.tick = this.ticks;
-        } else this.crossClaims.set(key, { key: trainKey(train), tick: this.ticks });
-      }
-      const len = pathLength(def.paths[c.pathIndex].geom);
-      dist += len;
-      if (dist - inset - CROSS_GAP > look) break;
-      // (Onto the next piece, a whisker in.)
-      advanceCursor(this.layout, c, len - c.s + 0.01, null, crossAdv);
-      if (crossAdv.status !== ADV_OK) break;
-      // (Measured from the piece's start.)
-      c.s = 0;
-    }
-    return Infinity;
-  }
-
-  /**
-   * Another train with an engine on these points, or one that was (seen by a train coming up to them) less than
-   * `POINTS_CLEAR_S` ago; else null. (Wagons with no engine on them aren't: an engine runs onto them and couples.)
-   */
-  private onPoints(train: Train, pieceId: number): Train | null {
-    for (const t of this.byId.values()) {
-      if (t === train || t.derailed || !hasEngine(t)) continue;
-      for (const b of t.bogies)
-        if (b.pieceId === pieceId) {
-          this.pointsSeen.set(pieceId, { key: trainKey(t), tick: this.ticks });
-          return t;
-        }
-    }
-    const seen = this.pointsSeen.get(pieceId);
-    if (!seen) return null;
-    if (this.ticks - seen.tick >= POINTS_CLEAR_S * SIM_HZ) {
-      this.pointsSeen.delete(pieceId);
-      return null;
-    }
-    const t = this.trainByKey(seen.key);
-    return t && t !== train && !t.derailed ? t : null;
-  }
-
-  /** Another train on, or coming onto, a piece by one of the paths in `mask` (a bit each), or null. */
-  private crossHeld(train: Train, pieceId: number, mask: number, onOnly = false): Train | null {
-    for (const t of this.byId.values()) {
-      if (t === train || t.derailed) continue;
-      for (const b of t.bogies) if (b.pieceId === pieceId && (mask >> b.pathIndex) & 1) return t;
-    }
-    // (Its own, booked: only a train on it counts.)
-    if (onOnly) return null;
-    for (let m = mask, p = 0; m !== 0; m >>= 1, p++) {
-      if ((m & 1) === 0) continue;
-      const claim = this.crossClaims.get(pieceId * MAX_PATHS + p);
-      if (!claim || claim.key === trainKey(train) || claim.tick < this.ticks - 1) continue;
-      const t = this.trainByKey(claim.key);
-      if (t && !t.derailed) return t;
-    }
-    return null;
+    return this.ahead.rackHeld(trainId);
   }
 
   /**
@@ -2791,58 +1943,6 @@ export type { DeckRefusal } from "./decks";
 
 export { LIFT_DWELL } from "./lifts";
 export { BRIDGE_RISE_S, BRIDGE_UP_S } from "./bridges";
+export { markKey, signalKey } from "./signals";
 
-
-
-
-
-/** A signal's key: its piece and which of the piece's paths (roads) it guards (as many as it has connectors, at most). */
-export const signalKey = (pieceId: number, road: number): number => pieceId * MAX_CONNECTORS + road;
-/** A signal mark's key (`Layout.signals`): below −1, so it never meets a signal piece's (nor −1, "none"). */
-export const markKey = (id: number): number => -1 - id;
-const markOfKey = (key: number): number => -1 - key;
-
-/** A signal as the sim reads it: an old signal piece's road, or a mark on a joint (`Sim.signals`). */
-interface SignalAt {
-  key: number;
-  /** The piece trains come from (a signal piece itself, or a mark's approach piece). */
-  pieceId: number;
-  /** The end of it they leave by, crossing into the block (−1: a road that ends in the piece). */
-  exit: number;
-  /** A signal piece's road (−1 for a mark). */
-  road: number;
-  /** A mark's id (−1 for a signal piece). */
-  markId: number;
-  /** Its block: each piece, with the paths (a bit each) the block takes through it (`findBlock`). */
-  block: Map<number, number>;
-  /** Points or a crossing in its block: a path signal. */
-  junction: boolean;
-}
-
-/** A train's answer at a signal (`bookedPast`): may it go on, and if not, the train it waits for (−1: none) and why. */
-interface Booked {
-  clear: boolean;
-  by: number;
-  why: "clear" | "held" | "turn" | "train" | "points";
-}
-const BOOKED: Booked = { clear: true, by: -1, why: "clear" };
-const HELD: Booked = { clear: false, by: -1, why: "held" };
-const TURN: Booked = { clear: false, by: -1, why: "turn" };
-const POINTS: Booked = { clear: false, by: -1, why: "points" };
-
-const pathStep: RouteStep = { pieceId: -1, pathIndex: 0, reversed: false };
-const sightStep: RouteStep = { pieceId: -1, pathIndex: 0, reversed: false };
-const signalPiece = (key: number): number => Math.floor(key / MAX_CONNECTORS);
-
-/** Does the cursor's path come onto its piece at an end with a choice of way (facing points; not a turntable's deck)? */
-function facingChoice(def: PieceDef, c: Cursor): boolean {
-  if (def.paths.length < 2 || def.gated) return false;
-  const path = def.paths[c.pathIndex];
-  if (!path) return false;
-  const entry = c.reversed ? path.to : path.from;
-  if (entry === null) return false;
-  let n = 0;
-  for (const p of def.paths) if ((p.from === entry && p.to !== null) || p.to === entry) n++;
-  return n > 1;
-}
 

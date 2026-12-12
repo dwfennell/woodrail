@@ -252,8 +252,12 @@ export const RULES = [
   ["src/sim/bridges.ts", ["tech-tree-5"]],
   // (Lifts: a train carried up or down, held at a closed end, and Lift and load.)
   ["src/sim/lifts.ts", ["tech-tree-5"]],
-  // (The look ahead the sim, its bridges and lifts share.)
+  // (The look ahead the sim, its bridges, lifts, signals and track ahead share.)
   ["src/sim/look.ts", ["rack", "tech-tree-5"]],
+  // (Signals, block working: their aspects and each train's answer at them; the lifts ask where a red stops a train.)
+  ["src/sim/signals.ts", ["signals", "tech-tree-5"]],
+  // (What a train stands short of on the track ahead: points, crossings, and a rack it may not climb.)
+  ["src/sim/track-ahead.ts", ["rack"]],
   // (The engines' plates share their atlas with halts' boards.)
   [["src/render/name-plates.ts", "src/render/train-view.ts"], ["engine-names"]],
   // Town places, treats and the paint shop (spec 2026-11-04-civic-leisure-design.md).
@@ -278,6 +282,11 @@ export const RULES = [
   // Production split out of economy.ts (src/economy/** above covers it too): the recipes, piles' caps, industries'
   // cycles, the towns' mail and the sorting vans (the suites that watch goods made, mail posted and power burnt).
   ["src/economy/production.ts", ["post", "leftovers", "life", "hopper-load", "power", "seaport"]],
+  // Sections (token working on single track) and the modules split out of sections.ts (src/economy/** above covers them
+  // too): the waiting points, the moves, the room rule, the lines' networks, circuits and laps, the swap planner's hold,
+  // what sections say to the signals, feasibility, where bookings end, trains' own ways (the suites src/routing/**
+  // names: they're the routing stack's).
+  [["src/economy/sections.ts", "src/economy/sections-memo.ts", "src/economy/waiting-points.ts", "src/economy/moves.ts", "src/economy/room.ts", "src/economy/networks.ts", "src/economy/circuits.ts", "src/economy/swap-lines.ts", "src/economy/signal-pass.ts", "src/economy/feasible.ts", "src/economy/booked-reach.ts", "src/economy/own-way.ts"], [TOUCH_ROUTES, "click:routes", "signals"]],
   ["src/props/**", [...TOWNS, "click:model-train"]],
   ["src/persist/**", ["cloud", "copy-map", "joints", "engine-names", "touch:defaults"]],
   ["src/persist/bug-map.ts", ["copy-map", "touch:feedback", "click:feedback"]],

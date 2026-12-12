@@ -30,3 +30,20 @@ export function hasEngine(t: Train): boolean {
   for (const c of t.cars) if (c.kind === "engine") return true;
   return false;
 }
+
+/**
+ * A train's stable key: its lowest engine car id (else, with no engine, its lowest car id). `Train.id` changes when a
+ * train turns round, couples or splits; this doesn't: a turned train keeps its cars, a coupled one keeps the key of
+ * the part with the lowest engine, and of a split the part with that engine keeps it. Car ids last across a save (v14),
+ * so the key does too. Per-train state that must outlive those changes is kept by it (`Sim.held`, `crossClaims`,
+ * `turnBlocked`, `endBehind`; the router's waits).
+ */
+export function trainKey(train: Train): number {
+  let engine = -1;
+  let any = -1;
+  for (const c of train.cars) {
+    if (c.kind === "engine" && (engine < 0 || c.id < engine)) engine = c.id;
+    if (any < 0 || c.id < any) any = c.id;
+  }
+  return engine >= 0 ? engine : any;
+}
