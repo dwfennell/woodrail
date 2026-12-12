@@ -46,16 +46,23 @@ The fz200 seeds the same fixes didn't clear, looked at one by one, gave four mor
   `DEAD_LOOP` judged at that place, and `DEAD_COME` judged only where it will stand (the train coming back is never
   granted over track this one is granted through).
 - **`DEAD_BACK` only for a train between this one and the line's end (`aheadToEnd`).**
-- **Head on both ways:** the other refused at its last decision as head on with this one (fresh), the search's plan with
-  this move first delivering as many as any: the longer waiter goes (by engine on a tie); the other then finds it on its
-  way and waits.
+- **Head on both ways:** the other refused at its last decision as head on with this one (fresh), both standing
+  `HEAD_TIE_S` (4 s), the search's plan with this move first delivering as many as any: the longer waiter goes (by engine
+  on a tie); the other then finds it on its way and waits. (Broken at once, it cost wren 37 stops of 561: most such
+  stand-offs end by themselves as a third train moves.)
 - **A loop's last road (`lastRoadBy`):** a move into a loop's road, every other road holding a train leaving by the points
-  this one leaves by, isn't granted while a train outside comes at the loop through those points (not one waiting on this
-  one). It takes "fuzz seed 22, 600 s" off `known-on.ts` (the loop knot: 16 / 10 / 14 stops, no stall).
+  this one leaves by, isn't granted while a train outside comes at the loop through those points: under way (moving, or
+  granted on), within `LAST_ROAD_NEAR` (12) nodes of them, not waiting on this one. It takes "fuzz seed 22, 600 s" off
+  `known-on.ts` (the loop knot: 16 / 10 / 14 stops, no stall). (Counting any train whose way passed the loop, own-03 lost
+  16 stops of 86 on a seed, 269 refusals in a run.)
 - **`grantedWay` from the train's front on:** what it stands on and its way on, not the track behind it.
-- **A way rebuilt as the front comes onto points keeps the old grant's entry for those points:** its steering hint was
-  dropped there, and `wrongRoad` judged it by the plan (own-10 seed 3, found by the jams once `lastRoadBy` moved the
-  timing).
+- **Points a running train is committed to keep their granted road in every new hold (`committedPoints`, `setHold`'s
+  `keep`):** those under its front, or the next on its granted way with its front within `COMMIT_MM` (40 mm: the router
+  looks again only every few ticks, too late to throw them). A hold rebuilt as its route moves on (it leaves its stop),
+  or a grant made a few mm short of points, could name their other road; the train ran over them as set, and `wrongRoad`
+  judged it by the new way (own-10 seeds 2 and 3, complex-1, rowan-1: latent on main, found by the jams as the timing
+  moved). And a line isn't taken back from sections (`handBack`) while one of its trains runs onto facing points
+  (own-10 seed 2: taken back as its front came onto points 92, which sections had set).
 - **`Dispatcher.policyHold`:** the search's order verdict (its move free, no hand rule against it, fewer delivering with it
   moving now: as sections' `feasible` and `first-come`) and a dead end one train at a time (as sections' `dead-end`), while
   freshly decided. Single-line, coming-back, head-on, nose-to-nose, locked-points and blocked holds stay checked.
@@ -76,6 +83,9 @@ Tried and dropped:
   the train in the near one faced out over them). Not landed.
 - **Counting a loop road as no way round while a third train is on it or granted over it:** it fixed 22 but broke 4 and
   37 again; `lastRoadBy` fixes 22 by its cause instead.
+- **Committed points by braking distance, or as the track has them for every hold:** the first kept far points of a way
+  that came back over the same points (complex-1 `wrongRoad` at 206) and points the router could still throw; the second
+  cost complex-1 35 stops and rowan-1 36 on a seed. Kept to under the front or within 40 mm, from the grant.
 
 Left, with cause, for the next stage: fz40 38 with signals (above); fz200 142 and 186 with signals (the block rule bars
 waiting at a path block's exit signal: tuned on rowan-3, not touched here); fz200 64 with signals and 113 (above); fz200
@@ -83,9 +93,10 @@ waiting at a path block's exit signal: tuned on rowan-3, not touched here); fz20
 
 ### Gates
 
-Main for every comparison is `e1727898`, run here the same way side by side (4 cores). Branch code at `d1cfe60`.
+Main for every comparison is `e1727898`, run here the same way side by side (4 cores).
 
-**Dispatcher off: identical to main.**
+**Dispatcher off: identical to main** (measured at `02267f8`; every later commit touches only `dispatcher.ts`, which
+isn't built with the dispatcher off).
 - Trajectory hashes (`scripts/trajectory/trajectory.mjs --base origin/main -- src/economy src/routing`, the dispatcher-on
   routing cases left out): 1341 sims, 288,583 simulated seconds; the 5 that differ are all tests that switch the
   dispatcher on (the knots' trap twice, step 6's hand-run ring, step 7's and step 8's dispatcher-on cases).
@@ -93,14 +104,15 @@ Main for every comparison is `e1727898`, run here the same way side by side (4 c
 - balance:sweep 0–40: all 41 seed lines identical (0 missed a band).
 - jams 24 × 3: every map's every field identical (7830.0 stops, 361.7 jams).
 
-**Dispatcher on.**
+**Dispatcher on**, branch at `4d7cd8a`:
 
 | | main | branch |
 |---|---|---|
 | fz40 | 13 broke (all `heldFree`), 3 stalled (22, 37, 39) | 1 broke (38 with signals, `heldFree`), 2 stalled (37, 39) |
-| jams 24 × 3: stops / jams | 8847.3 / 290.7 | 8892.3 / 282.0 |
-| balance 0–40 | 2 miss a band (9, 21) | every seed line identical |
-| routing cases on | known: 4 | known: 3 ("fuzz seed 22, 600 s" passes) |
+| jams 24 × 3: stops / jams | 8847.3 / 290.7 | 8889.7 / 285.0 |
+| jams: maps breaking an invariant | own-12 (`deadlock`, 3/3) | own-12, the same |
+| balance 0–40 (at `d1cfe60`) | 2 miss a band (9, 21) | every seed line identical |
+| routing cases (both modes, `src/routing/cases`) | dispatcher-on known: 4 | known: 3 ("fuzz seed 22, 600 s" passes); all pass |
 
 fz40's two stalls: 37 (4 s, as on main) and 39 (stalls with the dispatcher off too). Both fz40 runs fail the shard test
 "a stall only with a signal ring" on the same seeds (its stall list is the dispatcher-off one), main and branch alike.
@@ -111,15 +123,42 @@ Jams by map (means over seeds 1–3), the maps that moved:
 |---|---|---|
 | complex-2 | 464.7 → 470.3 | 6.0 → 6.3 |
 | complex-3 | 488.0 → 523.3 | 9.3 → 2.3 |
-| own-01-single-loops | 63.3 → 63.0 | 23.7 → 24.3 |
-| own-03-terminus | 83.7 → 74.0 | 25.7 → 23.7 |
-| own-04-wye | 107.0 → 110.0 | 15.3 → 14.0 |
+| own-01-single-loops | 63.3 → 63.7 | 23.7 → 23.7 |
+| own-03-terminus | 83.7 → 82.0 | 25.7 → 25.7 |
 | own-08-branch | 84.0 → 83.3 | 12.0 → 12.0 |
-| own-10-depots | 75.3 → 78.3 | 6.3 → 6.3 |
-| own-12-big | 91.7 → 88.7 (`deadlock` on 3/3, as main) | 28.7 → 31.0 |
-| rowan-1 | 493.0 → 504.7 | 26.3 → 24.7 |
+| own-10-depots | 75.3 → 71.3 | 6.3 → 6.7 |
+| rowan-1 | 493.0 → 500.3 | 26.3 → 27.0 |
 
-The rest identical. No map breaks an invariant it didn't on main. own-03 (−9.7 stops) and own-12 (−3 stops, +2.3 jams)
-are the two that lost; not yet traced to a change.
+The other 17 maps identical, field for field.
 
-(fz200, `npm test` with the dispatcher on, bench:tick and CI: below as they finish.)
+**fz200 (200 seeds × 1800 s), dispatcher on:**
+
+| | main | branch |
+|---|---|---|
+| broke an invariant | 53 seeds (`heldFree` 51 lines, `deadlock` 4, `greenHeld` 2) | 7 (`heldFree` 6, `greenHeld` 1) |
+| stalled (said stuck) | 36 | 31: every one also a stall on main; 22, 64, 69, 70, 171 came off, none went on |
+
+The 7 left: 113 (plain; its turn planned in the dead end another train stands in, a detour tried and dropped above), and
+with signals 38 (the single-line rule on the booked loop road, `ROAD_FREE_MAX`), 64, 142, 186 and 149 (the block rule:
+no waiting at a path block's exit signal), 66 (`greenHeld`).
+
+**`npm test` with `ROUTING_DISPATCHER=1` (the whole suite):** main 57 failed of 8871, branch 50 failed of 8883 (the 12 more
+are `dispatcher-clean.test.ts`). None fails on the branch that passes on main. The 7 that now pass: the §12 "follower
+needing the other road" payoff tests (four: crossover, plain, single-line working, wye), step 7's hand-run train at points
+set for a routed one, the fuzz's `heldFree` (8 seeds × 300 s), and the case "fuzz seed 22, 600 s".
+
+**bench:tick** (the sim and economy tick over the 10 bug maps, µs summed; main and branch alternately, six runs each, on an
+idle machine): dispatcher off, median 759.3 main / 730.6 branch; on, 589.7 / 591.7. Both inside a run's spread (off: main
+692–785, branch 689–794): noise.
+
+**CI:** run 49020749063 on `4d7cd8a` green: unit 4/4, lint, plan + build and the 12 e2e shards.
+
+**Checks:** `npm run typecheck` and `npm run lint` clean.
+
+A note on the history: the branch's first six commits (to `02267f8`) went up without the session trailer lines and two
+say "wip"; a squash-merge lands it cleanly.
+
+## Stage 1 in one line
+
+Dispatcher on: fz40 13 → 1 broke, fz200 53 → 7 broke and 36 → 31 stalled, `npm test` 57 → 50 failures, jams +42 stops
+−5.7 jams with no new break; dispatcher off identical to main; tick time unchanged.
