@@ -42,6 +42,8 @@ export const DEAD = { on: ((globalThis as { process?: { env: Record<string, stri
 export const SINGLE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).SINGLE !== "0" };
 /** The most pieces a single line runs (a longer run, or a ring of plain track with no points: not booked). */
 const SINGLE_MAX = 400;
+/** Head on both ways (each refused for the other): broken once both have stood this long (s); a stand-off that lasts. */
+const HEAD_TIE_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HEAD_TIE_S ?? 4);
 
 /** `headOnAhead`'s ways, per booked way (its `pos`, shared by the copies `relocate` makes) and node. */
 /** `deadTarget` per booked way and node. */
@@ -58,7 +60,7 @@ const CLAIM_AHEAD = Number(((globalThis as { process?: { env: Record<string, str
  */
 export const HELD_ONLY = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HELD_ONLY === "1" };
 /** How long a train stands refused by the reservation book before it goes anyway (§13.6.2). */
-const RESERVE_TIMEOUT_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).RESERVE_TIMEOUT_S ?? 10);
+const RESERVE_TIMEOUT_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).RESERVE_TIMEOUT_S ?? 4);
 /** §13.6.2's reservation book (`reservedBy`): off unless RESERVE=1 (a prototype under measure). */
 export const RESERVE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).RESERVE === "1" };
 /** §13.6's safety check over the stretch (`safeOrder`): off unless SAFE=1 (a prototype under measure). */
@@ -1450,14 +1452,15 @@ export class Dispatcher {
       const intoTurn = tt.turned[to] === 1 || this.pathTo(tt, to).some((n) => tt.turned[n] === 1);
       if (mi > 0 && r.first[mi] < 0 && r.order.length > 0 && members[r.order[0].k] === k && (intoTurn || !HEAD_TRUST_TURN)) headBy = -1;
     }
-    // (Head on both ways: the other refused at its last decision as head on with this one, so neither would ever go. The
-    // longer waiter goes (by engine on a tie), if the search's plan with this move first delivers as many as any: the other
-    // then finds it on its way and waits (fuzz seeds 89 and 182: two trains bound for one stop in a loop's road from
-    // either side, each refused for the other, for good).)
+    // (Head on both ways: the other refused at its last decision as head on with this one, so neither would ever go. Once
+    // both have stood `HEAD_TIE_S`, the longer waiter goes (by engine on a tie), if the search's plan with this move first
+    // delivers as many as any: the other then finds it on its way and waits (fuzz seed 89: two trains bound for one stop in
+    // a loop's road from either side, each refused for the other, for good). Not sooner: most such stand-offs end by
+    // themselves as a third train moves, and breaking them at once cost wren 37 stops of 561.)
     if (headBy >= 0 && r.first[0] > 0 && r.first[0] >= r.plain && ways === placed) {
       const oh = this.holdsBy.get(headBy);
       const now = this.host.sim.ticks;
-      if (oh && oh.headWait === engine && now - oh.decided <= RETRY_TICKS + LOOK_TICKS && h.stood >= 0) {
+      if (oh && oh.headWait === engine && now - oh.decided <= RETRY_TICKS + LOOK_TICKS && h.stood >= 0 && oh.stood >= 0 && now - Math.max(h.stood, oh.stood) >= HEAD_TIE_S * 120) {
         const mine = h.stood;
         const theirs = oh.stood < 0 ? Infinity : oh.stood;
         if (mine < theirs || (mine === theirs && engine < headBy)) headBy = -1;
