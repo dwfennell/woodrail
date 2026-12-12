@@ -252,8 +252,12 @@ export const RULES = [
   ["src/sim/bridges.ts", ["tech-tree-5"]],
   // (Lifts: a train carried up or down, held at a closed end, and Lift and load.)
   ["src/sim/lifts.ts", ["tech-tree-5"]],
-  // (The look ahead the sim, its bridges and lifts share.)
+  // (The look ahead the sim, its bridges, lifts, signals and track ahead share.)
   ["src/sim/look.ts", ["rack", "tech-tree-5"]],
+  // (Signals, block working: their aspects and each train's answer at them; the lifts ask where a red stops a train.)
+  ["src/sim/signals.ts", ["signals", "tech-tree-5"]],
+  // (What a train stands short of on the track ahead: points, crossings, and a rack it may not climb.)
+  ["src/sim/track-ahead.ts", ["rack"]],
   // (The engines' plates share their atlas with halts' boards.)
   [["src/render/name-plates.ts", "src/render/train-view.ts"], ["engine-names"]],
   // Town places, treats and the paint shop (spec 2026-11-04-civic-leisure-design.md).
