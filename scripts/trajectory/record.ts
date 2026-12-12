@@ -35,7 +35,8 @@ if (OUT) {
       all.push([`${test}#${n}`, lines]);
     }
     let s = "";
-    for (const [id, t] of this.trains as Map<number, any>) {
+    // (The trains by id: `byId` since the sim's trains became `trains()`; `trains` on a tree from before.)
+    for (const [id, t] of (this.byId ?? this.trains) as Map<number, any>) {
       // (TRAJ_IDS=0 leaves the train ids out: a load hands them out afresh, or from a saved counter (save v14), which
       // changes the ids, not where the trains run.)
       s += `T${process.env.TRAJ_IDS === "0" ? "" : id}:${t.speed}:${t.derailed ? 1 : 0}`;
