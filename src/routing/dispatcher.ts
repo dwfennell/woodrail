@@ -163,6 +163,9 @@ const ASIDE_MAX_S = 120;
 const ASIDE_GATE = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ASIDE_GATE !== "0";
 const ASIDE_ONE = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ASIDE_ONE !== "0";
 /** A move onto track a train in a dead end comes back over after its turn there not granted (`comingBackBy`): on (DEAD_COME=0: off). */
+/** The free road round a train standing on the booked loop road in any stretch, once the asker has stood this long (s). */
+const ROAD_FREE_WAIT_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROAD_FREE_WAIT_S ?? 3);
+export const ROAD_FREE_LATE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROAD_FREE_LATE !== "0" };
 /** `HAND_COME` counts every road from facing points a hand-run train comes to, not only the one they lie for; HAND_ANY=0 off, to measure. */
 export const HAND_ANY = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_ANY !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
@@ -1204,7 +1207,11 @@ export class Dispatcher {
     });
     for (const p of placed[k].pos[ts[k].at]) taken.delete(p);
     // (`pathTo` while this move is decided: round the others where they stand and where they're granted.)
-    if (ROAD_FREE.on && members.length <= ROAD_FREE_MAX) {
+    // (In a bigger stretch too, once it has stood `ROAD_FREE_WAIT_S` (`ROAD_FREE_LATE`): fuzz seeds 142 and 186 with
+    // signals, 38 at fz40, three trains, one standing on the loop's booked road, the asker behind it held for good with the
+    // other road free. At once in any stretch it cost own-01 and wren their stops (round 1, `ROAD_FREE_MAX` 9).)
+    const late = ROAD_FREE_LATE.on && h.stood >= 0 && this.host.sim.ticks - h.stood >= ROAD_FREE_WAIT_S * 120;
+    if (ROAD_FREE.on && (members.length <= ROAD_FREE_MAX || late)) {
       // (ROAD_FREE=2: round where they stand only, not where they're granted.)
       const avoid = new Set<number>(ROAD_FREE.stand ? [] : taken);
       ts.forEach((o, i) => {
