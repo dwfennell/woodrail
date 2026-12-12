@@ -11,6 +11,9 @@
  */
 export const SECTIONS_MEMO = { on: true, verify: false, hits: { regions: 0, oneWay: 0, lap: 0, circuit: 0, loops: 0, live: 0, pair: 0, cover: 0, leave: 0 } };
 
+/** How often (sim ticks) a waiting train asks again, and what sections keep is worked out afresh at the most. */
+export const CHECK_TICKS = 12;
+
 /** The same members. */
 export function sameSet(a: ReadonlySet<number>, b: ReadonlySet<number>): boolean {
   if (a.size !== b.size) return false;

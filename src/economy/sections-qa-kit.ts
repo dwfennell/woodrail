@@ -309,7 +309,7 @@ export function scen(q: Q, trains: { p: number; next?: number; s?: number; rev?:
         if (lastCard.has(e) && lastCard.get(e) !== c) flips.set(e, (flips.get(e) ?? 0) + 1);
         lastCard.set(e, c);
         // (A train with room showing the held train's card: QA saw one, just after admission changed.)
-        const adm = (q.economy.sections as unknown as { admitted: Map<number, Set<number>> }).admitted.get(lineId);
+        const adm = (q.economy.sections as unknown as { room: { admitted: Map<number, Set<number>> } }).room.admitted.get(lineId);
         if (c.startsWith("Waiting: lay") && adm?.has(e)) stale++;
       }
     }
