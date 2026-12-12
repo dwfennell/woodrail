@@ -160,7 +160,9 @@ describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
     const { q, R3 } = two();
     scen(q, [{ ...R3[0], offAt: 20 }, R3[1], R3[2]], [q.a, q.b], 40, cars);
     const off = q.sim.findCar(q.sim.getTrain(q.sim.trainIds()[0])!.cars[0].id)!.train;
-    const own = (q.economy.sections as unknown as { ownWay(t: typeof off, stand: boolean): number }).ownWay.bind(q.economy.sections);
+    // (Sections' own-way module, own-way.ts.)
+    const ways = (q.economy.sections as unknown as { own: { ownWay(t: typeof off, stand: boolean): number } }).own;
+    const own = ways.ownWay.bind(ways);
     const cap = (t: typeof off) => own(t, true);
     for (let i = 0; i < 2000; i++) cap(off);
     const n = 20000;
