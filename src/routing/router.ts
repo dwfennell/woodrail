@@ -1371,8 +1371,14 @@ export class Router {
         const cost = this.costOut;
         const lap = this.host.lapRule?.(this.engineOfWalk);
         let best = followed.length === 1 ? followed[0].option : planWay(layout, n.pieceId, n.entry, ways, target, undefined, this.ways.get(owner, n.pieceId, n.entry, target), cost, lap, stubs);
-        // (No way on leads there: nothing set, and nothing further asked for.)
-        if (best === -1) break;
+        // (No way on leads there: it goes on over them as they lie, and asks for them so, as a hand-run train's way is
+        // booked: shared with a train ahead on that road whose lock still holds them, else it waits short of them (a
+        // `points` hold naming the holder), never run onto them locked for another. Nothing set, nothing further asked
+        // for. own-12-big's `lockRun` at points 79: it asked for none and ran on under the lock of the train ahead.)
+        if (best === -1) {
+          want.push({ pieceId: n.pieceId, state: pointsWayFrom(layout, n.pieceId, n.entry, ways.length), ways: ways.length, entry: n.entry, d });
+          break;
+        }
         // (Coming out of a dead end: a road no train faces it on, if one still gets there (routing spec §5 rule 8), as
         // sections granted it.)
         if (followed.length !== 1 && !lap) {
