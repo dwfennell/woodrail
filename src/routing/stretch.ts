@@ -33,7 +33,7 @@
 import { connectorRef, getPieceDef, pathLength, type Layout } from "../track";
 import { blocksOf } from "../game/signal-place";
 import { againstOneWay, next, waysFrom } from "./graph";
-import { plan, ROUTE_COSTS, type PlanState } from "./plan";
+import { plan, planWay, ROUTE_COSTS, type KeepTest, type PlanState, type Step } from "./plan";
 import { elemsOf, isSwitch, piecesFor, type Elem } from "./oracle";
 import { trainLength } from "../sim/train-cars";
 import type { Sim } from "../sim";
@@ -87,13 +87,21 @@ export interface Snap {
   /** Its lever on (else parked: track that's taken). */
   lever: boolean;
   speed: number;
+  /**
+   * Via points (routing spec §3.5): per stop (as `stops`), the pieces passed on the way from it to the next; and how many
+   * of those into stop `next` it has passed. Its way is planned through them in order.
+   */
+  vias?: readonly (readonly number[] | undefined)[];
+  viaDone?: number;
+  /** Its line's kept ways (stickiness, routing spec §3.1: `WayMemory`), as the router plans by them. */
+  keep?: KeepTest;
 }
 
 /** `buildTrain` plans a way on again from a turned train's front where the plan's own way out can't be taken; `REPLAN_TURN=0` off, to measure. */
 export const REPLAN_TURN = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).REPLAN_TURN !== "0" };
 
 /** A routed train's stops (pieces) and where it is on them; null: hand-run. */
-export type RouteView = (engine: number) => { stops: number[]; next: number; at: boolean } | null;
+export type RouteView = (engine: number) => { stops: number[]; next: number; at: boolean; vias?: readonly (readonly number[] | undefined)[]; viaDone?: number; keep?: KeepTest } | null;
 
 export function snapOf(layout: Layout, sim: Sim, economy: Economy): Snap[] {
   return snapsOf(layout, sim, (e) => {
@@ -120,6 +128,8 @@ export function snapsOf(layout: Layout, sim: Sim, routeOf: RouteView): Snap[] {
       at: !!route?.at,
       lever: !!engine && engine.lever !== 0,
       speed: t.speed,
+      ...(route?.vias ? { vias: route.vias, viaDone: route.viaDone ?? 0 } : {}),
+      ...(route?.keep ? { keep: route.keep } : {}),
     });
   }
   return out;
@@ -254,6 +264,32 @@ const ROAD_MAX = 24;
  * needs its whole block free, as where the dispatcher owns the signals (`Sim.signalOwner`: a signal is its hold; the
  * dispatcher's own trains always, a shadow's where its world's dispatcher is on). Off: the sim's blocks decide them.
  */
+/**
+ * A planned leg's steps with its line's kept way (`keep`) taken at each points where it costs nearly the best
+ * (`planWay`'s stickiness): from the first such points, its kept road, and planned on from there. A few at most.
+ */
+function keptSteps(layout: Layout, steps: Step[], target: number, keep: KeepTest): Step[] {
+  let out = steps;
+  for (let q = 0, n = 0; q < out.length && n < 8; q++) {
+    const st = out[q];
+    if (st.reverse) continue;
+    const ways = waysFrom(layout, st.pieceId, st.entry);
+    if (ways.length < 2) continue;
+    const mine = ways.find((w) => w.exit === st.exit);
+    if (!mine) continue;
+    const o = planWay(layout, st.pieceId, st.entry, ways, target, undefined, keep(st.pieceId, st.entry, target));
+    if (o === mine.option || o < 0) continue;
+    const w = ways.find((x) => x.option === o);
+    const nx = w && w.exit >= 0 ? next(layout, st.pieceId, w.exit) : null;
+    if (!w || !nx) continue;
+    const rest = nx.pieceId === target ? { cost: 0, steps: [] } : plan(layout, { pieceId: nx.pieceId, entry: nx.entry, lead: true }, target, ROUTE_COSTS);
+    if (!rest) continue;
+    out = [...out.slice(0, q), { pieceId: st.pieceId, path: w.path, entry: st.entry, exit: w.exit }, ...rest.steps];
+    n++;
+  }
+  return out;
+}
+
 export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: ReadonlySet<number>, blockRule = false): DTrain {
   const L = s.length;
   const pos: number[][] = [];
@@ -358,11 +394,14 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
       }
       return true;
     };
-    for (let j = 0; j < BOOKED && state && pos.length < MAX_POSITIONS; j++) {
-      const target = stops[(first + j) % stops.length];
-      const p = plan(layout, state, target, ROUTE_COSTS);
-      if (!p) break;
+    // (Onto `target` by a plan from where its front is: false if it can't be. `state` then from its piece.)
+    const legTo = (target: number): boolean => {
+      const p = plan(layout, state!, target, ROUTE_COSTS);
+      if (!p) return false;
       let ok = true;
+      // (Its line's kept way at each points on it, where that costs nearly the best (stickiness, routing spec §3.1), as the
+      // router steers: else the grant and the router's way part there, and a small edit flips its road (route-edit).)
+      if (s.keep) p.steps = keptSteps(layout, p.steps, target, s.keep);
       // (Its way after a turn planned again from its front as it runs then: the plan turns a point, so a train turned at
       // a buffer with its tail still back over points (own-10: the forest's second track, turned at the main's buffer
       // beyond the split) is planned out by the points' other road, a way its train can't take; unbuilt, it stood held
@@ -385,16 +424,26 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
         state = { pieceId: f.p, entry: f.en, lead: true };
         ok = true;
       }
-      if (!ok) break;
-      // (Onto the stop's piece: arrived. The way through it, the next leg's.)
+      if (!ok) return false;
+      // (Onto the target's piece. The way through it, the next leg's.)
       const f = lane[lane.length - 1];
       if (f.p !== target) {
         const n = f.ex < 0 ? null : next(layout, f.p, f.ex);
-        if (!n || n.pieceId !== target) break;
+        if (!n || n.pieceId !== target) return false;
         const w = waysFrom(layout, n.pieceId, n.entry, () => true)[0];
-        if (!apply({ pieceId: n.pieceId, entry: n.entry, exit: w?.exit ?? -1 })) break;
+        if (!apply({ pieceId: n.pieceId, entry: n.entry, exit: w?.exit ?? -1 })) return false;
         state = { pieceId: n.pieceId, entry: n.entry, lead: true };
       }
+      return true;
+    };
+    for (let j = 0; j < BOOKED && state && pos.length < MAX_POSITIONS; j++) {
+      const k = (first + j) % stops.length;
+      const target = stops[k];
+      // (Through the vias into it first, in order (those into its next stop it has passed, not again); not stops.)
+      const vias = s.vias?.[(k - 1 + stops.length) % stops.length] ?? [];
+      let viaOk = true;
+      for (let v = j === 0 && !s.at ? (s.viaDone ?? 0) : 0; v < vias.length && viaOk; v++) if (layout.getPiece(vias[v])) viaOk = legTo(vias[v]);
+      if (!viaOk || !legTo(target)) break;
       const last = pos.length - 1;
       isStop[last] = true;
       rest[last] = true;
@@ -416,7 +465,9 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
   if (!fixed) {
     const nodeOf = new Map<string, number>();
     for (let i = at; i < main; i++) nodeOf.set(`${seg[i]}.${laneAt[i]}`, i);
+    // (Nor a via point bypassed.)
     const stopSet = new Set(s.stops!);
+    for (const v of s.vias ?? []) for (const p of v ?? []) stopSet.add(p);
     for (let i = at; i < main && pos.length < MAX_POSITIONS; i++) {
       if (turned[i]) continue;
       const ln = lanes[seg[i]];
