@@ -42,6 +42,8 @@ export const DEAD = { on: ((globalThis as { process?: { env: Record<string, stri
 export const SINGLE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).SINGLE !== "0" };
 /** The most pieces a single line runs (a longer run, or a ring of plain track with no points: not booked). */
 const SINGLE_MAX = 400;
+/** A running train's way rebuilt: the old grant's points within its braking distance and this (mm) are kept as granted. */
+const COMMIT_MM = 60;
 /** `lastRoadBy`: how near (nodes along its way, about a piece each) a train counts as coming at the loop. */
 const LAST_ROAD_NEAR = 12;
 /** Head on both ways (each refused for the other): broken once both have stood this long (s); a stand-off that lasts. */
@@ -914,7 +916,11 @@ export class Dispatcher {
       if (h) {
         const oldT = h.t;
         const oldPath = h.path;
-        const oldPoints = h.points;
+        // (The old grant's points it can't now stop short of, running (within its braking distance of their near end, or
+        // on them): it goes over them as they're set for that grant, whatever its way built afresh says.)
+        const ft = sim.findCar(s.key)?.train;
+        const oldGap = ft && ft.speed > 0 ? this.gapTo(ft, h) : -1;
+        const committed = oldGap < 0 ? [] : h.points.filter((q) => oldGap - q.from <= stopDistance(ft!.speed) + COMMIT_MM);
         h.t = t;
         h.sig = sig;
         h.trainId = trainId;
@@ -974,14 +980,13 @@ export class Dispatcher {
         // at the far end of, nose to nose for good); else kept along its booked road only, as before.)
         if (roads && kept.some((n) => n >= t.main) && this.singleLineBy(s.key, t, kept) >= 0) [end, kept] = keptEnd(false);
         this.setHold(h, end, end === t.at ? [] : this.pathTo(t, end));
-        // (The points its front is on, as its old grant had them: it's running over them by that road, granted, and
-        // can't be turned off it there. Dropped, the way it was steered was gone as it came onto them (own-10 seed 3:
-        // wrongRoad, judged by the plan, as its way was built afresh with its front on points 92).)
-        const ft = sim.findCar(s.key)?.train;
-        const fp = ft ? (this.host.drive(ft) >= 0 ? ft.bogies[0] : ft.bogies[ft.bogies.length - 1]).pieceId : -1;
-        const q = oldPoints.find((x) => x.p === fp);
-        if (q && !h.points.some((x) => x.p === fp)) {
-          h.points = [...h.points, { ...q, from: 0 }];
+        // (Each such points as its old grant had them: dropped or turned another way, the way it was steered was gone as it
+        // came onto them, and `wrongRoad` judged it by the plan or the new way (own-10 seed 3: rebuilt as it left its stop,
+        // its route on to the next, the new way out of points 39 by their other road, set and locked for the old grant
+        // with its front a piece short of them).)
+        if (committed.length > 0) {
+          const ps = new Set(committed.map((q) => q.p));
+          h.points = [...h.points.filter((q) => !ps.has(q.p)), ...committed.map((q) => ({ ...q, from: 0 }))];
           this.holdVer++;
         }
       } else {
