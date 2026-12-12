@@ -678,7 +678,7 @@ export class Dispatcher {
         const g = o.aside.group;
         const moved = g.some((x) => (this.host.route(x)?.next ?? -1) !== (this.handedOff.get(x)?.aside?.next ?? -1));
         const due = moved || o.rev !== rev || this.host.sim.ticks - o.at >= ASIDE_MAX_S * 120;
-        if (!due || g.some((x) => this.host.asideNow?.(x))) continue;
+        if (!due || g.some((x) => this.host.asideNow?.(x) || this.committedHere(x).length > 0)) continue;
         // (Back with none got on (sections couldn't step one aside either): not handed over again till the track changes,
         // else it goes round, the stall said and unsaid each time (fuzz seed 22).)
         if (!moved && o.rev === rev) this.asideFailed.set([...g].sort((a, b) => a - b).join(","), rev);
@@ -693,7 +693,9 @@ export class Dispatcher {
       const failed = mates.some((x) => this.host.swapFailed?.(x));
       if (o.rev === rev && !failed) continue;
       // (Its line's together: one back while another's still the planner's would put two owners on one line.)
-      if (mates.some((x) => this.host.swapping?.(x))) continue;
+      // (Nor while one runs onto points (`committedHere`): sections set them for it, and a grant now could lie another way,
+      // too late to throw them (own-10 seed 2: taken back as its front came onto points 92; wrongRoad).)
+      if (mates.some((x) => this.host.swapping?.(x) || this.committedHere(x).length > 0)) continue;
       for (const x of mates) this.handedOff.delete(x);
       this.gateVer++;
       if (failed) this.handOffFailed.set(line, rev);
@@ -978,16 +980,11 @@ export class Dispatcher {
         // waits to run along from its other end (user-2026-11-21, seed 1: kept past its stop onto the line Seven stood
         // at the far end of, nose to nose for good); else kept along its booked road only, as before.)
         if (roads && kept.some((n) => n >= t.main) && this.singleLineBy(s.key, t, kept) >= 0) [end, kept] = keptEnd(false);
-        this.setHold(h, end, end === t.at ? [] : this.pathTo(t, end));
         // (Each such points as its old grant had them: dropped or turned another way, the way it was steered was gone as it
         // came onto them, and `wrongRoad` judged it by the plan or the new way (own-10 seed 3: rebuilt as it left its stop,
         // its route on to the next, the new way out of points 39 by their other road, set and locked for the old grant
         // with its front a piece short of them).)
-        if (committed.length > 0) {
-          const ps = new Set(committed.map((q) => q.p));
-          h.points = [...h.points.filter((q) => !ps.has(q.p)), ...committed.map((q) => ({ ...q, from: 0 }))];
-          this.holdVer++;
-        }
+        this.setHold(h, end, end === t.at ? [] : this.pathTo(t, end), committed);
       } else {
         const nh: Hold = { t, sig, end: t.at, path: [], rem: new Map(), points: [], aim: -1, stood: -1, passed: 0, trainId, waitsOn: -1, decided: -Infinity, short: -1 };
         this.holdsBy.set(s.key, nh);
@@ -1037,7 +1034,11 @@ export class Dispatcher {
   }
 
   /** Set a hold to end at node `end` along `path` (from where the train stands): the run left beyond each front piece. */
-  private setHold(h: Hold, end: number, path: number[]): void {
+  /**
+   * `keep`: points it's committed to (`committedPoints`, from the hold as it was), kept in its new hold as they were
+   * granted, whatever the new way says: worked out here unless the caller replaced its way (`h.t`) before.
+   */
+  private setHold(h: Hold, end: number, path: number[], keep: Hold["points"] = this.committedPoints(h.t.key, h)): void {
     this.holdVer++;
     const t = h.t;
     // (Never past a turn: the run to the line end before it; the sim turns it there.)
@@ -1096,6 +1097,7 @@ export class Dispatcher {
       const fp = t.pos[i][t.pos[i].length - 1];
       if (i >= t.main && !mainPieces.has(fp) && waysFrom(this.host.layout, fp, t.frontEn[i]).length < 2) h.aim = fp;
     }
+    this.keepCommitted(h, keep);
   }
 
   private decide(tsIn: DTrain[], snaps: Snap[], engine: number): void {
@@ -1654,20 +1656,28 @@ export class Dispatcher {
     // (Grants cut back so this move could go (`clearsFirst`), still as they were when it was weighed.)
     for (const c of this.cuts) if (c.h.path === c.path) this.setHold(c.h, c.path[c.k], c.path.slice(0, c.k + 1));
     this.cuts.length = 0;
+    // (Points it's committed to, running (`committedPoints`, by its hold as it is), as they're set: a grant through them by
+    // another road comes too late to throw them (own-10 seed 2: granted out of points 39 by their other road with its front
+    // a few mm short).)
+    const committed = this.committedPoints(engine, h);
     // (Granted: its way (a detour's, if that's it) from where it stands to the move's waiting point.)
     const t = wayAt(ways[k], placed[k], ts[k]);
     // (Its way now a detour's, if that's what it's granted: moved along it from here on, its route the same.)
     if (t.pos !== h.t.pos) h.t = t;
     const path = this.pathTo(t, to);
     if (this.debug && this.notes.length < 400) this.notes.push(`${(this.host.sim.ticks / 120).toFixed(0)}s train ${engine} granted to ${to}: ${path.map((n) => t.pos[n][t.pos[n].length - 1]).join(",")}${ways !== placed ? " (detour)" : ""}`);
-    if (path.length > 0) this.setHold(h, to, path);
+    if (path.length > 0) this.setHold(h, to, path, committed);
+    else this.keepCommitted(h, committed);
     this.host.granted?.(engine);
   }
 
   /**
-   * `trainsOf`'s rebuild: the points of `h`'s grant (as it is, before the rebuild) that `engine`'s train, running, is
-   * committed to: under its front, or the next after its front piece on the granted way, its front within `COMMIT_MM` of
-   * them. Each as granted (first pass only, on a way that comes back over the same points).
+   * The points of `h`'s grant (as it is, before a new hold is set) that `engine`'s train, running, is committed to: under
+   * its front, or the next after its front piece on the granted way, its front within `COMMIT_MM` of them (the router looks
+   * again only every few ticks, too late to throw them). Each as granted (first pass only, on a way that comes back over the
+   * same points). A new hold keeps them so (`setHold`'s `keep`), whatever its way says: else the way it was steered was gone
+   * as it came onto them, and `wrongRoad` judged it by a way it couldn't take (own-10 seed 3: rebuilt as it left its stop,
+   * its route on to the next, the new way out of points 39 by their other road; seed 2: granted so a few mm short).
    */
   private committedPoints(engine: number, h: Hold): Hold["points"] {
     const train = this.host.sim.findCar(engine)?.train;
@@ -1693,6 +1703,46 @@ export class Dispatcher {
       return q ? [q] : [];
     }
     return [];
+  }
+
+  /**
+   * The points `engine`'s train, running, is committed to, by the road it takes over them, as the track has it: under its
+   * front (the road its axle is on), or the next ahead of its front piece, its front within `COMMIT_MM` of them (as they
+   * lie: the router looks again only every few ticks, too late to throw them). A line isn't taken back from sections while
+   * one of its trains runs onto points so (`handBack`).
+   */
+  private committedHere(engine: number): Hold["points"] {
+    const train = this.host.sim.findCar(engine)?.train;
+    if (!train || train.speed <= 0) return [];
+    const net = this.host.drive(train);
+    if (net === 0) return [];
+    const layout = this.host.layout;
+    const c = capAt;
+    Object.assign(c, net > 0 ? train.bogies[0] : train.bogies[train.bogies.length - 1]);
+    if (net < 0) flipCursor(layout, c);
+    const piece = layout.getPiece(c.pieceId);
+    if (!piece) return [];
+    const def = getPieceDef(piece.type, piece.flipped);
+    const path = def.paths[c.pathIndex];
+    const ex = pathExitConnector(def, c.pathIndex, c.reversed);
+    const en = ex === path.from ? path.to : path.from;
+    if (ex < 0 || en === undefined || en === null) return [];
+    if (waysFrom(layout, c.pieceId, en).length > 1) return [{ p: c.pieceId, en, ex, from: 0 }];
+    if (pathLength(path.geom) - c.s > COMMIT_MM) return [];
+    const nx = next(layout, c.pieceId, ex);
+    if (!nx) return [];
+    const ways = waysFrom(layout, nx.pieceId, nx.entry);
+    if (ways.length < 2) return [];
+    const w = ways.find((x) => x.option === pointsWayFrom(layout, nx.pieceId, nx.entry, ways.length));
+    return w && w.exit >= 0 ? [{ p: nx.pieceId, en: nx.entry, ex: w.exit, from: 0 }] : [];
+  }
+
+  /** Each of `committed` (`committedPoints`, before a new hold was set) into `h.points` as it was granted. */
+  private keepCommitted(h: Hold, committed: Hold["points"]): void {
+    if (committed.length === 0) return;
+    const ps = new Set(committed.map((q) => q.p));
+    h.points = [...h.points.filter((q) => !ps.has(q.p)), ...committed.map((q) => ({ ...q, from: 0 }))];
+    this.holdVer++;
   }
 
   /** The train in a held train's way: on its next move's track as it stands, where its hold ends, or on its way there. */
