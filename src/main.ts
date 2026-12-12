@@ -1,11 +1,8 @@
-import { ENGINE_SPEED } from "./sim/brakes";
 import { lazy } from "./lib/lazy";
 import { type Load, prefetchWhenIdle } from "./lib/prefetch";
 import { loadBlueprintBoard, loadCreditsSheet, loadExplainerSheet, loadFeedbackSheet, loadPaintSheet, loadStatsCard } from "./ui/lazy-chunks";
 import { Spherical, Vector3 } from "three";
-import { ENGINE_SOUNDS, type EngineSound, engineSound, ToyAudio } from "./audio/audio";
-import { CrossingBells } from "./audio/crossing-bell";
-import { hear, type SoundKind } from "./audio/hearing";
+import { ToyAudio } from "./audio/audio";
 import { Editor, pieceCentre, TRAIN_ON_TRACK } from "./editor/editor";
 import { FAR_EDGE_SLACK, frameAlong, frameDistance } from "./game/camera-director";
 import { Game, type GameWorld } from "./game/game";
@@ -28,7 +25,7 @@ import { GoalTicks, goalsDoneText, GROWTH_JOIN_S, joins, TOAST_TITLES } from "./
 import { GoalsPanel } from "./ui/goals-panel";
 import { dateOf, dateText } from "./game/calendar";
 import { Journal, type JournalEntry, type JournalPlace, type NoteInput } from "./game/journal";
-import { loadBlenderModels, loadGameModels, loadModelSet } from "./render/blender-models";
+import { loadBlenderModels, loadModelSet } from "./render/blender-models";
 import { goalMarks, SQUARE_RING } from "./render/goal-marks";
 import { statusOf, TownLife } from "./game/town-life";
 import { DeliveryVans } from "./game/delivery-vans";
@@ -38,39 +35,28 @@ import { plotPrice } from "./game/towns";
 import { hasBank } from "./game/places";
 import { firstFoodNews } from "./game/food-text";
 import { deliveredAll, deliveredSoFar, describeThings, firstLoadsNews, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, offerOnGrowth, payDelivery, redrawOldOffers } from "./game/rewards";
-import { landmarkOf, schoolTakesFor, landmarksAt, placedSchools, researchSpeed, schoolGrade, schoolGradesKey } from "./game/landmarks";
+import { landmarkOf, schoolTakesFor, placedSchools, schoolGrade } from "./game/landmarks";
 import { Progress } from "./game/progress";
-import { Crafting, madeText } from "./game/crafting";
+import { Crafting } from "./game/crafting";
 import { swapRefusal, SWAP_WHY } from "./game/swap-engine";
 import { isGift, ruleOf, thingsFor, type ThingId } from "./game/things";
-import { HALT_KITS, HALT_REACH, haltTown, haltWhy, isSightStop, METRO_KIT, syncIndustries, INDUSTRY_ROLE } from "./game/world";
+import { HALT_KITS, HALT_REACH, haltTown, haltWhy, isSightStop, METRO_KIT, INDUSTRY_ROLE } from "./game/world";
 import { digWhy, settleDigging, squaresDugUnder } from "./game/metro";
 import { HaltReachView } from "./render/halt-reach-view";
-import { WhistleCalls, WhistlePosts } from "./game/lineside";
-import { plantedCells, schoolOf, siteWhy, updateRates } from "./game/industries";
-import { WorkshopPanel, type KeepRow } from "./ui/workshop-panel";
+import { plantedCells, schoolOf, siteWhy } from "./game/industries";
 import { lostStopName, routeStops } from "./game/route-stops";
-import { FOLLOW_TIP, fullLineToast, headOnTip, trainsForReport } from "./game/engine-status";
+import { trainsForReport } from "./game/engine-status";
 import { WAGON_SAME_DONE } from "./game/warehouse-text";
-import { LIFT_TIP, liftHeldMessage, liftTipSeen, markLiftTipSeen, TooLongNotice, TOO_LONG_MESSAGE } from "./game/lift-notice";
-import { capAt, type DepotState } from "./economy";
-import type { Stuck } from "./economy/stalls";
-import { attachResearch, detachResearch, wants as researchWants, setSpeed, simElapsed, type StudyClock, tick as researchTick } from "./game/research";
+import { LIFT_TIP, liftHeldMessage, liftTipSeen, markLiftTipSeen } from "./game/lift-notice";
+import { attachResearch, detachResearch, wants as researchWants, type StudyClock } from "./game/research";
 import { pillResearch, schoolCard, schoolCardKey, showMePick, pickAfterTick, unlockHow } from "./game/research-text";
 import { TelegraphWires } from "./render/telegraph-wires";
 import { machineNote } from "./game/yard-machine-words";
-import { applyCranes, boostOf, Counters, machinesFor, upgradeKey } from "./game/upgrades";
+import { applyCranes, Counters } from "./game/upgrades";
 import { BIG_TOP, bigTopSpot, CIRCUS_FARE, circusTick } from "./game/circus";
-import { nextSpeed, slower, speedsOpen } from "./game/time-scale";
+import { nextSpeed, speedsOpen } from "./game/time-scale";
 import { attachEngines, detachEngines } from "./game/engines";
-import { Airports, airportsOf, planePose } from "./game/airports";
-import { Airships, mastsOf, TOUR_HEIGHT, TOUR_RADIUS, tourSights } from "./game/airship";
-import type { MastAt } from "./render/airship-view";
-import { MAST } from "./render/depot-view";
-import { depotPoint as yardPoint } from "./game/harbours";
-import type { AirportAt } from "./render/planes-view";
-import { POWERED_RATE, powerOf } from "./game/power";
-import { CARGO, CARRIES } from "./economy/cargo";
+import { CARRIES } from "./economy/cargo";
 import { BOAT_SAIL, HarbourTrade } from "./game/harbours";
 import { CRANE_TICKS, WAGON_CAPACITY } from "./economy/constants";
 import { RENAMED } from "./game/blueprints";
@@ -98,8 +84,6 @@ import { onCarverFailed } from "./render/carver";
 import { DepotCardsController } from "./game/depot-cards-controller";
 import { RoutesController } from "./game/routes-controller";
 import { crashReportsOff, setCrashReportsOff } from "./feedback/crash";
-import { drawnKey, modelKey, type PropModel } from "./render/props/library";
-import { CLOCK_ASSETS } from "./render/clock-hands";
 import { loadCached, saveCached } from "./render/piece-cache";
 import { forgetTextureCache, texturesMade } from "./render/textures";
 import { onPiecesBuilt, TrackView } from "./render/track-view";
@@ -178,6 +162,8 @@ import { TitleController } from "./game/title-controller";
 import { entryPlayed, loadBar, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
 import { TrayPictures } from "./game/tray-pictures";
 import { HomeViews } from "./game/home-views";
+import { TrainCalls } from "./game/train-calls";
+import { YardsController } from "./game/yards-controller";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
 
@@ -1466,158 +1452,46 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   const pieceStock = tray.pieceStock;
   const pieceUnlearned = tray.pieceUnlearned;
 
-  /**
-   * A school's yard wears what it has grown into with its town (spec §1): a schoolhouse; a college once College is
-   * learned and its town is a town; a library (its wing) beside a city. Each the catalogue's model, built on first ask
-   * and drawn at a size that fits the yard (the yards are drawn again once it's in, a stand-in till then). The yards are
-   * drawn again when a school's grade changes (`schoolGradesKey`), never per frame.
-   */
-  const SCHOOL_MODELS = { house: { asset: "bldg-school", scale: 1 }, college: { asset: "bldg-college", scale: 0.84 }, wing: { asset: "bldg-library", scale: 0.8 } };
-  function schoolHouse(role: string, depot?: DepotState): { parts: PropModel["parts"]; scale: number } | null | undefined {
-    if (role !== "school") return null;
-    const grade = depot && mode === "game" ? schoolGrade(game.world, depot, progress.learned) : null;
-    const { asset, scale } = grade?.wing ? SCHOOL_MODELS.wing : grade?.college ? SCHOOL_MODELS.college : SCHOOL_MODELS.house;
-    // (A clock's model bare of its hands: they're drawn apart, at the real time, by `ClockView`.)
-    const key = drawnKey(asset);
-    const m = game.propLibrary.model(key);
-    if (m === undefined)
-      void game.propLibrary.load(key).then(
-        () => {
-          game.depotView.setWorld(game.economy, game.layout);
-          game.invalidate();
-        },
-        () => {},
-      );
-    return m && { parts: m.parts, scale, ...(CLOCK_ASSETS.has(asset) ? { clock: modelKey(asset) } : {}) };
-  }
-
-  /**
-   * A catalogue model for an industry's yard (the dairy's, the bakery's, the orchard's trees): loaded on first use, then
-   * the yards are drawn again once (never per frame).
-   */
-  function yardModel(asset: string): { parts: PropModel["parts"] } | null | undefined {
-    const m = game.propLibrary.model(asset);
-    // (Each asset waited for once, however many yards ask for it while it loads; the yards drawn again once when the
-    // last of those loading is in, not once an asset and a yard: each `setWorld` builds every yard on the map.)
-    if (m === undefined && !yardsLoading.has(asset)) {
-      yardsLoading.add(asset);
-      const done = () => {
-        yardsLoading.delete(asset);
-        if (yardsLoading.size > 0) return;
-        game.depotView.setWorld(game.economy, game.layout);
-        game.invalidate();
-      };
-      void game.propLibrary.load(asset).then(done, done);
-    }
-    return m;
-  }
-  /** Catalogue models yards are waiting for (`yardModel`). */
-  const yardsLoading = new Set<string>();
-
-  /** Industries placed or moved: give new ones their depots, and redraw the yards where they stand. */
-  let industryKey = "";
-  /** How the yards look (`industriesChanged`), as last drawn: null, never drawn by it. */
-  let industryLook: string | null = null;
   /** Each metro train's seconds since it last drew a coal (metro.ts). */
   const metroClock = new Map<number, number>();
-  function industriesChanged(): void {
-    const added = syncIndustries(game.world, mode === "game");
-    let key = "";
-    for (const id of game.layout.pieceIds()) {
-      const p = game.layout.getPiece(id)!;
-      if (INDUSTRY_ROLE[p.type]) key += `${id}:${p.pose.x},${p.pose.z},${p.pose.heading};`;
-    }
-    // Upgrades put a machine in their yards (Game mode): the yards are drawn again when one is learned.
-    // Schools wear what they've grown into (a college, a library wing): drawn again only when that changes.
-    // (How every yard looks: all drawn again when it changes; a placement alone redraws only its own.)
-    const look = `#${mode === "game" ? upgradeKey(progress) : ""}#${mode === "game" ? schoolGradesKey(game.world, progress.learned) : ""}`;
-    key += look;
-    game.depotView.extras = mode === "game" ? (role) => machinesFor(progress, role) : null;
-    // A town's touches of life grow in number with its level (Game mode's; Sandbox's towns go by their size).
-    if ((game.touchLevel !== null) !== (mode === "game")) {
-      game.touchLevel = mode === "game" ? (town) => statusOf(game.world, town.id).level : null;
-      game.touchLevelsVersion++;
-    }
-    game.depotView.building = schoolHouse;
-    game.depotView.catalogueModel = yardModel;
-    if (added || key !== industryKey) {
-      if (look === industryLook) game.depotView.syncSites(game.economy, game.layout);
-      else game.depotView.setWorld(game.economy, game.layout);
-      industryLook = look;
-      // (An open card's chain names the nearest places: one placed or taken up may change them.)
-      if (key !== industryKey) interaction.redrawDepotCard();
-    }
-    // A town's station upgraded in place (or back, by undo): only its goods corner drawn again.
-    else if (game.depotView.syncStations(game.economy, game.layout)) game.invalidate();
-    // A depot given another track (or back, by undo): only its crane drawn again, spanning them all.
-    if (game.depotView.syncTracks(game.economy, game.layout)) game.invalidate();
-    // Halts named as they became stops (or named afresh for another town): their boards.
-    game.syncHaltBoards();
-    industryKey = key;
-    // Industries work as fast as what's around them allows: recounted when they move or the land changes.
-    // (Props too: trees planted from Nature count for a harvester.)
-    // (And powered yards, Game mode's sparks: a yard with one works `POWERED_RATE` times as fast.)
-    const grid = mode === "game" ? powerOf(game.world) : null;
-    const rateKey = `${key}#${game.landscape.grid.revision}#${game.world.props.version}#${mode === "game" ? upgradeKey(progress) : ""}#${grid ? [...grid.current.yardsOn].join(",") : ""}`;
-    if (rateKey !== rateKeyShown) {
-      rateKeyShown = rateKey;
-      if (updateRates(game.world, grid ? (role, d) => boostOf(progress, role) * (grid.yardOn(d.id) ? POWERED_RATE : 1) : undefined)) game.invalidate();
-    }
-    hud.refreshTrayBadges();
-    // A school placed (or taken up), or grown with its town: tier 3 may open, study may go faster, and the pill shows
-    // (or says to pick research), or goes.
-    if (mode === "game") syncLandmarks();
-    refreshPill();
-  }
-  let rateKeyShown = "";
-
-  const workshopPanel = new WorkshopPanel(hud.depotExtra, {
-    // (The goals hear of it at once: "Make a switch" says its planks are on their way, with nothing else to redraw.)
-    order: (id) => {
-      crafting.order(id);
-      showWorkshop(true);
-      checkGoals(true);
-      scheduleSave();
-    },
-    cancel: (id) => {
-      crafting.cancel(id);
-      showWorkshop(true);
-      checkGoals(true);
-      scheduleSave();
-    },
-    // Shares with towns / Takes all planks: only the card is drawn again (nothing on the map changes till a train comes).
-    takesAll: (on) => {
-      const id = interaction.openDepotId;
-      if (game.economy.depot(id)?.role !== "workshop") return;
-      game.economy.setTakesAll(id, on);
-      showWorkshop();
-      scheduleSave();
-    },
-    // Its keep steppers: a step from the number shown, or back to the game's own (Auto). Only the card is drawn again.
-    keep: (kind, step) => {
-      const d = game.economy.depot(interaction.openDepotId);
-      if (d?.role !== "workshop") return;
-      const row = keepRowsOf(d).find((r) => r.kind === kind);
-      if (!row) return;
-      game.economy.setKeep(d.id, kind, step === "auto" ? null : row.n + step);
-      showWorkshop();
-      scheduleSave();
-    },
-  }, hud.depotYard);
+  /** The research's study clock, on the world's game time (see `simElapsed`). */
+  const studyClock: StudyClock = { at: null };
   /**
-   * The workshop's keep steppers: planks (the game's own: its spare, `yardSpare`), and iron once a foundry's known or
-   * the yard holds some (the game's own: all of it).
+   * The workshop's and the harbour boats' clocks, on game time too: a hidden tab (no frames, so no game time) or a
+   * paused game makes nothing and trades nothing, as its trains deliver nothing (cloud saves: two devices both earning
+   * only when both are in view).
    */
-  function keepRowsOf(d: DepotState): KeepRow[] {
-    const cap = capAt(d);
-    const rows: KeepRow[] = [];
-    const planks = d.keeps[CARGO.planks.index];
-    rows.push({ kind: "planks", label: "planks", n: Math.min(cap, planks ?? secondTick.yardSpare.planks), set: planks !== null, max: cap, auto: "Auto" });
-    if (progress.knows("piece:depot-foundry") || d.piles[CARGO.iron.index] > 0) {
-      const iron = d.keeps[CARGO.iron.index];
-      rows.push({ kind: "iron", label: "iron", n: iron ?? cap, set: iron !== null, max: cap, auto: "All" });
-    }
-    return rows;
+  const craftClock: StudyClock = { at: null };
+  const harbourClock: StudyClock = { at: null };
+  // Game mode's yards (how they look, how fast they work), the workshop's card and keeps, the time control and the
+  // clock that moves the study and the workshop on: src/game/yards-controller.ts.
+  const yards = new YardsController({
+    ...ctx,
+    crafting,
+    thingLabel,
+    studyClock,
+    craftClock,
+    playing: () => playing,
+    showDate: () => showDate(),
+    showWorkshop: (force) => showWorkshop(force),
+    checkGoals: (announce) => checkGoals(announce),
+    drawIndustries: () => pictures.drawIndustries(),
+    yardSparePlanks: () => secondTick.yardSpare.planks,
+    refreshPill: () => refreshPill(),
+    refreshBoardIfChanged: () => research.refreshBoardIfChanged(),
+    refreshRewards: () => refreshRewards(),
+    researched: (id) => researched(id),
+  });
+  const workshopPanel = yards.workshopPanel;
+  const keepRowsOf = yards.keepRowsOf;
+  function industriesChanged(): void {
+    yards.industriesChanged();
+  }
+  function syncSpeed(): void {
+    yards.syncSpeed();
+  }
+  function syncLandmarks(): void {
+    yards.syncLandmarks();
   }
   // The Research picker, the research pill, a blueprint learned, and the growth sheet (a town's reward offers):
   // src/game/research-controller.ts.
@@ -1661,137 +1535,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
 
   /** People coming to stations, on game time (see `simElapsed`). */
   const peopleSeconds: StudyClock = { at: null };
-  /**
-   * The time control (src/game/time-scale.ts): the speeds open (Clockmaker, Clock tower), the HUD's clock showing the
-   * speed. Outside Game mode, or a speed no longer open, back to 1×. Cheap: called once a second and on a tap.
-   */
-  function syncSpeed(): void {
-    const open = mode === "game" ? speedsOpen(progress, game.landscape.towns) : [1 as const];
-    if (!open.includes(game.timeScale as 1)) game.timeScale = 1;
-    hud.setSpeed(game.timeScale, open.length > 1, nextSpeed(game.timeScale, open));
-  }
-  // A phone too slow for the speed: a speed slower, said.
-  game.onTooSlow = () => {
-    game.timeScale = slower(game.timeScale);
-    hud.toast(`Your phone is working hard: back to ${game.timeScale}×`, false, 3600);
-    syncSpeed();
-  };
-
-  // The workshop's clock: a few times a second, not every frame (it runs while nothing on screen moves).
-  const CRAFT_STEP = 0.25;
-  /** The research's study clock, on the world's game time (see `simElapsed`). */
-  const studyClock: StudyClock = { at: null };
-  /**
-   * The workshop's and the harbour boats' clocks, on game time too: a hidden tab (no frames, so no game time) or a
-   * paused game makes nothing and trades nothing, as its trains deliver nothing (cloud saves: two devices both earning
-   * only when both are in view).
-   */
-  const craftClock: StudyClock = { at: null };
-  const harbourClock: StudyClock = { at: null };
-  /**
-   * What the map gives research, from the map: the towns' landmarks, a school beside a city (tier 3), and how fast the
-   * schools study (a college: twice as fast). Asked when industries, towns or what's learned change, not per frame.
-   */
-  function syncLandmarks(): void {
-    progress.landmarks.clear();
-    for (const id of landmarksAt(game.world, progress.learned)) progress.landmarks.add(id);
-    setSpeed(progress, researchSpeed(game.world, progress.learned));
-  }
-  setInterval(() => {
-    syncSpeed();
-    if (mode === "game") research.refreshBoardIfChanged();
-    if (mode === "game") refreshPill();
-    showDate();
-    // The growth sheet, while it's open: its cards say what they'd give now (the yards fill, the research moves on);
-    // closed, the badge's count. (Written only when what they show changes.)
-    if (mode === "game") refreshRewards();
-    // Research: the study clock, and Next up starting once its coins are in (a few lookups when nothing happens). Study
-    // runs on game time (the trains' clock), not this timer's; read on every step so time off the game isn't counted.
-    const studied = simElapsed(studyClock, game.simSeconds);
-    if (mode === "game" && playing && !game.paused) {
-      const coins = progress.coins;
-      const was = progress.research.current;
-      const done = researchTick(progress, studied);
-      if (progress.coins !== coins) hud.setCoins(progress.coins);
-      if (done) researched(done);
-      else if (progress.research.current !== was) {
-        // Next up started (its coins came in): schools take its goods now.
-        game.economy.acceptsChanged();
-        scheduleSave("progress");
-      }
-    }
-    // (Read on every step, as the study clock is, so time off the game isn't counted.)
-    const crafted = simElapsed(craftClock, game.simSeconds);
-    if (mode !== "game" || !playing || game.paused || progress.orders.length === 0 || crafted <= 0) return;
-    const wasMaking = progress.making;
-    const coinsBefore = progress.coins;
-    const made = crafting.tick(game.world, crafted);
-    if (progress.coins !== coinsBefore) hud.setCoins(progress.coins);
-    showWorkshop();
-    // Planks leave the yard when an order starts: draw the pile going down (only then, not on every step).
-    if (made || progress.making !== wasMaking) game.invalidate();
-    if (!made) return;
-    // (A second engine before Signals: what it can't do yet, as when it's made from the tray.)
-    const said = madeText(progress, made, thingLabel(made));
-    hud.toast(said, true, said.length > 40 ? 3600 : 2400);
-    audio.chime();
-    hud.refreshTrayBadges();
-    scheduleSave("progress");
-  }, CRAFT_STEP * 1000);
   // Passengers (Game mode): people turn up at stations, coaches carry them, fares are paid, and the passenger line of
   // blueprints is learned as you carry more.
   const peopleClock = new Map<number, number>();
   const counters = new Counters();
   // Harbours (Game mode): boats call by themselves and buy what's on the quay.
   const harbourTrade = new HarbourTrade();
-  // Airports' planes (late-game spec A1): their clocks are game time, moved on once a second; the view poses the
-  // planes from them on frames drawn anyway.
-  const airports = new Airports();
-  /** The airports the view draws planes for, kept till the map's pieces change. */
-  let airportsAt: { key: string; list: AirportAt[] } = { key: "", list: [] };
-  game.planeSource = {
-    airports: () => {
-      if (mode !== "game") return [];
-      const key = `${game.layout.revision}|${game.economy.allDepots().length}`;
-      if (key !== airportsAt.key) {
-        const list: AirportAt[] = [];
-        for (const d of airportsOf(game.world)) {
-          const piece = game.layout.getPiece(d.pieceId)!;
-          list.push({ id: d.id, pose: piece.pose, y: piece.y });
-        }
-        airportsAt = { key, list };
-      }
-      return airportsAt.list;
-    },
-    phase: (id) => airports.phase(id, airports.lastUpdate < 0 ? 0 : game.simSeconds - airports.lastUpdate),
-    place: planePose,
-  };
-  // Airships at masts (late-game spec B1): their tours by the game's clock, moved on once a second.
-  const airships = new Airships();
-  let mastsAt: { key: string; list: MastAt[] } = { key: "", list: [] };
-  /** A mast's sights (counted as its tour takes off, and for its card while it's open). */
-  const sightsOf = (d: DepotState) => {
-    const piece = game.layout.getPiece(d.pieceId)!;
-    return tourSights(game.world, yardPoint(piece.pose, MAST.t, MAST.l));
-  };
-  game.shipSource = {
-    masts: () => {
-      if (mode !== "game") return [];
-      const key = `${game.layout.revision}|${game.economy.allDepots().length}`;
-      if (key !== mastsAt.key) {
-        const list: MastAt[] = [];
-        for (const d of mastsOf(game.world)) {
-          const piece = game.layout.getPiece(d.pieceId)!;
-          list.push({ id: d.id, pose: piece.pose, y: piece.y });
-        }
-        mastsAt = { key, list };
-      }
-      return mastsAt.list;
-    },
-    phase: (id) => airships.phase(id, airships.lastUpdate < 0 ? 0 : game.simSeconds - airships.lastUpdate),
-    radius: TOUR_RADIUS,
-    height: TOUR_HEIGHT,
-  };
+  // Airports' planes and airships at masts (their views' sources): src/game/yards-controller.ts.
+  const { airports, airships, sightsOf } = yards;
   // River barges (Game mode): the player's boats, their cards and planning (src/ui/water-controls.ts).
   water = attachWater({
     game,
@@ -2336,28 +2087,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     openingView();
   }
 
-  /**
-   * Game mode's models (its industries, upgrade machines and cargo loads: industry.glb), fetched the first time Game
-   * mode starts and never in Sandbox. Once in, the depots' goods and yards are rebuilt with them and the industries'
-   * tray pictures drawn; until then the depots show their stand-ins. A failed fetch is tried again on the next entry.
-   */
-  // biome-ignore lint/correctness/noUnusedVariables: read by `??=` below (Biome counts it as a write only)
-  let gameModels: Promise<void> | null = null;
+  // Game mode's models (industry.glb), fetched the first time Game mode starts: src/game/yards-controller.ts.
   function ensureGameModels(): void {
-    gameModels ??= loadGameModels().then(
-      () => {
-        game.depotView.rebuildUnits();
-        game.depotView.setWorld(game.economy, game.layout);
-        // (The ruins are the industries' models too.)
-        game.syncRuins(true);
-        pictures.drawIndustries();
-        game.invalidate();
-      },
-      (e: unknown) => {
-        console.warn("Woodrail: couldn't load Game mode's models", e);
-        gameModels = null;
-      },
-    );
+    yards.ensureGameModels();
   }
 
   /** Start playing a mode on the world now loaded. */
@@ -2498,44 +2230,11 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     hud.firstVisitHelp();
   }
 
-  const listen = (kind: SoundKind, x: number, z: number): [number, number] => {
-    // Volume follows what's seen (0 off screen or too small to see: `hear`); pan follows screen position.
-    const t = game.controls.target;
-    const volume = hear(game.eye, kind, x, 0, z);
-    const right = { x: Math.cos(game.camera.rotation.y), z: -Math.sin(game.camera.rotation.y) };
-    const pan = ((x - t.x) * right.x + (z - t.z) * right.z) / 900;
-    return [volume, pan];
-  };
-  // A big station's guard raises his flag as a train sets off: a soft whistle, heard from the camera as its trains are.
-  game.onGuardFlag = (x, z) => audio.guardWhistle(...listen("station", x, z));
-
-  const carPoint = (trainId: number, bogie = 0) => game.sim.getTrain(trainId)?.world[bogie];
-  const whistles = new WhistlePosts();
+  // What the trains make heard (each frame's sounds, the guard's whistle) and the toasts told once of them: src/game/train-calls.ts.
+  const trainCalls = new TrainCalls(ctx);
   // The Telegraph's wires from each signal box along its poles (built again only when the props change).
   const telegraphWires = new TelegraphWires(game.mats.lacquer("#3a3a3a"));
   game.scene.add(telegraphWires.mesh);
-  const crossingBells = new CrossingBells();
-  /**
-   * Which engine by a whistle post whistles in a frame, and how loud: heard from the camera as `listen` hears its
-   * clacks (louder the bigger it is on screen), the most audible train's whistle winning over a fainter one's (audibility saturates when close, and ties go to the first).
-   */
-  const whistleCalls = new WhistleCalls();
-  const playWhistle = (v: number, pan: number) => audio.whistle(v, pan);
-  const trainAlive = (id: number) => !!game.sim.getTrain(id);
-  const whistleFor = (trainId: number, v: number, pan: number) => {
-    const t = game.sim.getTrain(trainId);
-    if (!t || !whistles.has(t.bogies[0].pieceId) || !t.cars.some((c) => c.kind === "engine")) return;
-    whistleCalls.offer(trainId, v, pan, performance.now());
-  };
-  /** Where a depot's crane works (world plan point). */
-  const depotPoint = (depotId: number) => {
-    const d = game.economy.depot(depotId);
-    const p = d && game.layout.getPiece(d.pieceId);
-    if (!d || !p) return null;
-    return { x: p.pose.x + Math.cos(p.pose.heading) * d.craneAt, z: p.pose.z + Math.sin(p.pose.heading) * d.craneAt };
-  };
-  /** Each kind of engine sound's level and pace this frame (made once: filled every frame). */
-  const hums: Record<EngineSound, { level: number; pace: number }> = { steam: { level: 0, pace: 0 }, diesel: { level: 0, pace: 0 }, electric: { level: 0, pace: 0 } };
   let shownDelivered = new Map<number, number>();
   /** Update a town's sign when its delivery count changes (made once: called every frame). */
   const showDelivered = (n: number, townId: number) => {
@@ -2585,60 +2284,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   window.addEventListener("pointerdown", skipGlide, { capture: true });
   window.addEventListener("keydown", skipGlide, { capture: true });
 
-  /** Trains first stuck in each other's way (nose to nose on a single line, say): once, say how they could pass. */
-  let loopTipShown = (() => {
-    try {
-      return localStorage.getItem("woodrail.loopTip") === "1";
-    } catch {
-      return false;
-    }
-  })();
-  /**
-   * A line's trains waiting for each other on a long stretch (signals spec §7): once ever, after Signals is learned,
-   * say a signal would let them follow, and show where. Looked for once a game second till said.
-   */
-  let followTold = (() => {
-    try {
-      return localStorage.getItem("woodrail.followTip") === "1";
-    } catch {
-      return false;
-    }
-  })();
-  let followLooked = 0;
-  function lookForFollowers(): void {
-    // (Game mode: the situation tip says it, src/game/situation-tips.ts. Sandbox: this toast, once a device.)
-    if (mode === "game" || followTold || Math.abs(game.simSeconds - followLooked) < 1) return;
-    followLooked = game.simSeconds;
-    const at = game.economy.sections.followSpot();
-    if (at === -1) return;
-    followTold = true;
-    try {
-      localStorage.setItem("woodrail.followTip", "1");
-    } catch {
-      // storage unavailable: it may show again next visit
-    }
-    hud.toast(FOLLOW_TIP, false, 8000, () => interaction.showSignalSpot(at));
-  }
-
-  /** A train too long for a lift is told so once (for a few minutes), not on every approach. */
-  const tooLong = new TooLongNotice();
-  /** The lifts heard riding (for the clunk as each gets there), and where. */
-  const liftsHeard = new Map<number, { x: number; z: number }>();
-  const fullToast = (_lineId: number, room: number, trains: number, more: number) => hud.toast(fullLineToast(room, trains, more), false, 6000);
-  const stuckTip = (_engines: readonly number[], why: Stuck) => {
-    // (Game mode: the situation tip says it, with a passing loops sheet and Show where. Sandbox: this toast, once.)
-    if (why.kind === "in-way" && !loopTipShown && mode !== "game") showLoopTip();
-  };
-  function showLoopTip(): void {
-    loopTipShown = true;
-    try {
-      localStorage.setItem("woodrail.loopTip", "1");
-    } catch {
-      // storage unavailable: it may show again next visit
-    }
-    hud.toast(headOnTip(mode !== "game" ? null : progress.learned), false, 6000);
-  }
-
   // (The camera tutorial counts the player's own camera moves: told only on frames the camera moved.)
   game.onCameraMoved = () => hud.coach.cameraMoved();
   game.onFrame = (dt) => {
@@ -2653,87 +2298,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     interaction.tick(dt);
     const now = performance.now();
     mapCtrl.tick(now);
-    for (const kind of ENGINE_SOUNDS) hums[kind].level = hums[kind].pace = 0; // pace: the heard engines' speed, of top speed, weighted by how audible each is
-    // Whistle posts' near track: worked out again only when the props or the track change.
-    whistles.sync(game.layout, game.props, game.trackVersion);
     if (telegraphWires.sync(game.props, interaction.telegraph?.() ?? false)) game.invalidate();
-    for (const e of game.events) {
-      // A train too long for a lift's platform: it turns back at the end, and the player is told why (once).
-      // (Once a train, not on each approach: by its cars, as it comes back from turning round a new train.)
-      if (e.kind === "lift-refused") {
-        if (tooLong.shouldTell(e.carIds, now, e.trainId)) hud.toast(TOO_LONG_MESSAGE);
-      }
-      const p = carPoint(e.kind === "turned" ? e.newTrainId : e.trainId, e.kind === "joint" ? e.bogie : 0);
-      if (!p) continue;
-      if (e.kind === "turned") {
-        audio.rotate();
-        continue;
-      }
-      const [v, pan] = listen("car", p.x, p.z);
-      if (v === 0) continue; // not seen, so not heard: no sound to make
-      // (Wheels over joints make no sound of their own: cut by ear, 2026-11-27.)
-      if (e.kind === "joint") {
-        // An engine coming onto track near a whistle post whistles (once as it passes).
-        if (e.bogie === 0 && whistles.size > 0) whistleFor(e.trainId, v, pan);
-      } else if (e.kind === "coupled") audio.magnet(v, pan);
-      else if (e.kind === "derailed") audio.crash(v, pan);
-      else if (e.kind === "buffer") audio.magnet(v * 0.6, pan);
-    }
-    whistleCalls.flush(now, playWhistle, trainAlive);
-    // Level crossings: a soft "ding ding" as barriers come down, for one on the screen and big enough to see.
-    const rung = crossingBells.ring(game.crossingsView.closing, now, (x, z) => listen("crossing", x, z));
-    if (rung) audio.crossingBell(rung[0], rung[1]);
-    // Engines: each kind's sound (steam, diesel, electric) at its running, heard engines' summed level, by the look of
-    // the first engine pulling (a train's other engines sound the same).
-    for (const t of game.sim.trains()) {
-      if (t.derailed || t.speed < 5) continue;
-      let pulling = -1;
-      for (const c of t.cars) {
-        if (c.kind === "engine" && c.lever !== 0) {
-          pulling = c.id;
-          break;
-        }
-      }
-      if (pulling < 0) continue;
-      const heard = hear(game.eye, "car", t.world[0].x, 0, t.world[0].z);
-      if (heard === 0) continue;
-      const h = hums[engineSound(game.sim.lookOf(pulling))];
-      h.level += heard;
-      h.pace += heard * Math.min(1, t.speed / (game.sim.topSpeed ? game.sim.topSpeed(t) : ENGINE_SPEED));
-    }
-    for (const kind of ENGINE_SOUNDS) {
-      const h = hums[kind];
-      audio.setHum(game.paused ? 0 : h.level, h.level > 0 ? h.pace / h.level : 0, kind);
-    }
-    // Train lifts: a clunk as one sets off and as it gets there (its winding makes no sound: cut by ear, 2026-11-27).
-    // Nothing riding and none heard riding: one comparison.
-    const riding = game.sim.ridingLifts();
-    if (riding.length > 0 || liftsHeard.size > 0) {
-      for (const id of riding) {
-        const at = game.layout.getPiece(id) ? pieceCentre(game.layout, id) : null;
-        if (!at) continue;
-        const [v, pan] = listen("lift", at.x, at.z);
-        // Booked whether or not it's audible: a silent clunk (v = 0) is a no-op in `knock`, so no stale entry arises.
-        if (!liftsHeard.has(id)) {
-          liftsHeard.set(id, at);
-          audio.liftClunk(v, pan);
-        }
-      }
-      for (const [id, at] of liftsHeard) {
-        if (riding.includes(id)) continue;
-        liftsHeard.delete(id);
-        audio.liftClunk(...listen("lift", at.x, at.z));
-      }
-    }
-
-    // Cranes: a clunk per unit, and a chime when planks reach a town. (Sawmills make no sound: cut by ear, 2026-11-27.)
-    for (const e of game.economy.drainEvents()) {
-      const at = depotPoint(e.depotId);
-      if (!at) continue;
-      const [v, pan] = listen("crane", at.x, at.z);
-      if (v > 0) audio.clunk(v, pan); // the chime below isn't positional: it plays wherever the town is
-      if (e.kind === "unloaded" && game.economy.depot(e.depotId)?.role === "town") audio.chime();
-    }
+    trainCalls.frame(now);
     // Town signs: in Game mode what each town wants (and it grows when it gets it); in Sandbox, delivery counts.
     if (mode === "game") {
       if (playing) townLife.update();
@@ -2762,10 +2328,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     linesCtrl.show();
     linesCtrl.showPlaceRoutes();
     keepCardSubjectInView();
-    // (A train put on a line with no room for it: said once a line. Set on whichever economy the world has now.)
-    if (game.economy.sections.onFull !== fullToast) game.economy.sections.onFull = fullToast;
-    if (game.economy.stalls.onStuck !== stuckTip) game.economy.stalls.onStuck = stuckTip;
-    lookForFollowers();
+    trainCalls.tell();
     engineCard.showEngineView();
     engineCard.showSummary();
     engineCard.showRefusals();

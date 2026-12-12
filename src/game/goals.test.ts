@@ -12,6 +12,8 @@ import tipsSrc from "./tips-controller.ts?raw";
 import researchSrc from "./research-controller.ts?raw";
 import traySrc from "./tray-gate.ts?raw";
 import panelSrc from "../ui/workshop-panel.ts?raw";
+// (The workshop's card and its order handlers: src/game/yards-controller.ts, out of main.ts.)
+import yardsSrc from "./yards-controller.ts?raw";
 import { Crafting, keepsForOrder } from "./crafting";
 import { buildStarterWorld, createWorld, fixedPieces, plotsForSale, STARTER_SEED, syncIndustries, unlockPlot, type World } from "./world";
 import { Editor } from "../editor/editor";
@@ -494,7 +496,7 @@ describe("GoalTracker", () => {
     // The game passes the toy box and the orders to the goals.
     expect(mainSrc).toContain("const ctx = { learned: progress.learned, owned: progress.owned, orders: progress.orders };");
     // An order on the card is heard at once (when idle, no frame comes to poll the goals).
-    expect(mainSrc).toMatch(/crafting\.order\(id\);\s*showWorkshop\(true\);\s*checkGoals\(true\);/);
+    expect(yardsSrc).toMatch(/crafting\.order\(id\);\s*showWorkshop\(true\);\s*checkGoals\(true\);/);
   });
 
   it("switches learned by research tick neither workshop goal (QA: both ticked with no workshop placed)", () => {

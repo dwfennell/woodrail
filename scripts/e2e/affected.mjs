@@ -232,7 +232,7 @@ export const RULES = [
   // (boot-env.ts: the start-up that was main.ts's: Your games' slots, save safety and the unreadable save kept, the
   // cloud check, the crash reporter and play stats, all before the world loads.)
   ["src/game/boot-env.ts", ["saves", "lost-save", "save-safety", "cloud", "new-game", "stats", "gl-lost"]],
-  // The sound follows the view (`hear`, `listen` in main.ts): a whistle post whistles only for an engine on screen.
+  // The sound follows the view (`hear`, `listen` in src/game/train-calls.ts): a whistle post whistles only for an engine on screen.
   [["src/main.ts", "src/audio/hearing.ts"], ["kits"]],
   ["src/style.css", [...SMOKE, TOUCH_UI, "names", "locked", "focus-ring", "phone-room"]],
   // The home-screen app (manifest, icons, iPhone tags) and ☰'s Play full screen; the tray's pull (e2e:phone-room).
@@ -534,6 +534,12 @@ export const RULES = [
   ["src/game/tray-pictures.ts", [...SMOKE, "tray", "names", "tray-shelves", "research"]],
   // The opening view (the first towns, their names and hint, the old ruins slid on screen) and the brand's Back to the railway.
   ["src/game/home-views.ts", [...SMOKE, "tutorial", "new-game", "sites"]],
+  // The trains heard (a whistle post's whistle, a guard's, crossing bells, the engines' hum, a lift's and the cranes'
+  // clunks) and told once (too long for a lift, a line full, Sandbox's loop and follow tips).
+  ["src/game/train-calls.ts", [...SMOKE, "kits", "station-touches", "lift", "loop", "situation-yard", "signals"]],
+  // Game mode's yards (how they look, how fast they work), the workshop's card and keeps, the time control, the clock
+  // that moves the study and the workshop on, Game mode's models, and the planes over airports and airships at masts.
+  ["src/game/yards-controller.ts", [...SMOKE, "workshop", "research", "school", "growth", "clockmaker", "kits-game", "yard-machines", "power", "airport", "airship"]],
   // The engine works and the Royal Train: the engine card's Overhaul and To the shed, the Royal shed's card, their ticks.
   ["src/game/engine-works-controller.ts", ["overhauls", "grand"]],
   // The debug handle (window.woodrail): how every suite drives the game. Its check has no suite of its own (it runs in
