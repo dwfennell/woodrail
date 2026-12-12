@@ -335,7 +335,8 @@ export class HarnessRun implements InvariantWorld {
       routed: (engine) => this.routes.has(engine),
       route: (e) => {
         const r = this.routes.get(e);
-        return r && r.stops.length > 0 ? { stops: r.stops, next: r.next, at: r.at } : null;
+        if (!r || r.stops.length === 0) return null;
+        return { stops: r.stops, next: r.next, at: r.at, ...(r.vias ? { vias: r.vias, viaDone: viaDone(r, r.next % r.stops.length) } : {}) };
       },
       busy: (train) => train.turnback >= 0,
     });

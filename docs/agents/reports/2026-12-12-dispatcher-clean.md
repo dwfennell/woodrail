@@ -162,3 +162,61 @@ say "wip"; a squash-merge lands it cleanly.
 
 Dispatcher on: fz40 13 → 1 broke, fz200 53 → 7 broke and 36 → 31 stalled, `npm test` 57 → 50 failures, jams +42 stops
 −5.7 jams with no new break; dispatcher off identical to main; tick time unchanged.
+
+## Stage 2: the unit tests that fail with the dispatcher on
+
+Branch at `29a694b` (on top of stage 1). `npm test` with `ROUTING_DISPATCHER=1`: main 57 failed, stage 1 50, now **45**,
+none failing that passes on main.
+
+### Fixed (the tests were right)
+
+- **Via points (routing spec §3.5), never kept with the dispatcher on:** a train's booked way (`buildTrain`) was planned
+  to its stops only (via.test: Red, its via on the top road, ran the bottom one 91 times of 92; the lone train with a
+  via never took it). Each leg is now planned through its vias in order, from those not yet passed (the route view and
+  `Snap` carry them: the harness's and the economy's `dispatchRoute`), and a loop's other road never bypasses one. Fixes
+  via.test's two and route-edit's "a via point round the far end". The reference maps have no vias: jams identical.
+- **A signal's rest aspect from its holds (`Dispatcher.aspect`)** counted every joint on a hold's way, the hold not cut as
+  its train runs: a signal it had passed stayed green with that train in its block (signal-fuzz `greenOnTrain`: 72
+  finds; its seed 11: 35). From each train's front on now. Fixes both signal-fuzz tests.
+- (Stage 1 had fixed seven: the four §12 "follower needing the other road" payoffs, step 7's hand-run train at points set
+  for a routed one, the fuzz's `heldFree`, and the case "fuzz seed 22, 600 s".)
+
+Tried and taken back: **stickiness** (a line's kept way at each points, routing spec §3.1) in the booked way. It fixed
+route-edit's three, but the router records the road a dispatcher train was granted through a loop as the line's kept way,
+so the next booked way took whichever road it was last given, and the rules that read the booked way tied fz40 seeds 2, 4
+and 38 in stalls (500 s stuck each). It needs the dispatcher's choice of a loop road and the line's memory to be one
+thing; not done here.
+
+Gates (dispatcher on, `29a694b`): fz40 as stage 1 line for line; jams 24 × 3 identical to stage 1's head on every map
+(8889.7 stops, 285.0 jams); routing cases, `dispatcher-clean`, via, route-edit (off) and signal-fuzz (off) all pass. With
+the dispatcher off nothing here runs (`buildTrain`, the dispatcher's route view and `aspect` are the dispatcher's alone).
+
+### The 45 left, by kind
+
+**Tests of the old machinery, not of a rule** (they name sections' or the router's mechanism, or a list written for the
+dispatcher off). Not changed; listed so the decision on the default can weigh them:
+- `harness.test.ts` §12: "the follower waited at the points" (three: crossover, plain, wye), "the follower waited at its
+  slot's end, held by sections" (two), "#3: the second stops short of the points and waits" — the dispatcher holds a
+  follower at its own place, not at the router's points or sections' slot end; each case's payoff passes where it has one.
+- `harness.test.ts`: "the room rule stays: one held, said stuck too", "four trains on a line with one loop: those it has
+  room for stand stuck: too many trains" — sections' room rule and its card wording; the dispatcher has no room rule.
+- `signal-slots.test.ts` (five): sections' waiting points at signals, the follow hint and its situation tip
+  (`followWait`) — sections' own signal working and card text.
+- `signals.test.ts` "pathAtJunction: red then, green once its locks are granted" — the router's locks as the signal's
+  answer; the dispatcher's grant answers it.
+- `cases-3` "fuzz seed 37", "ring1 2×mix opposed", `cases-7` "fuzz seed 125": the dispatcher-off cases' known list; the
+  same cases are in `known-on.ts` and pass the dispatcher-on suite as known.
+- `signal-fuzz` "a stall only with a signal ring": its stall list is the dispatcher-off one.
+- `route-edit.test.ts` (three): stickiness, above — a rule, but one the dispatcher's design has no place for yet.
+
+**Real failures with the dispatcher on** (deadlocks, payoffs, stalls), for the next stage:
+- `harness.test.ts` "giving way" (nine: three layouts × never stuck / payoff / hand-run trains keep going): hand-run
+  trains boxing a routed one in a loop line, which sections' free-road and boxed-in rules untie and the dispatcher
+  doesn't.
+- `harness.test.ts` "two lines round a ring with two loops" (deadlock, never stuck, payoff), "a balloon behind points
+  with an open road" (deadlock, payoff), "pinned points on the route" (deadlock), "the stop taken up while points are
+  set" (deadlock, payoff), "a follower needing the same road" (payoff), "Red's two stand while Blue's runs" (stuck
+  wording/timing).
+- `booking-save.test.ts` (two): after a save, a train under way on single track stands facing the other.
+- `boxed.test.ts` "fuzz seed 125's layout: no stall now"; `step6.test.ts` "fuzz seed 22: more stops, nothing broken";
+  `signals.test.ts` "ovalConvoy: stuck, and nobody turns".

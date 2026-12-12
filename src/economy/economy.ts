@@ -2545,7 +2545,7 @@ export class Economy {
   }
 
   /** The dispatcher's view of a routed train's stops (`useDispatcher`). */
-  private dispatchRoute(e: number): { stops: number[]; next: number; at: boolean } | null {
+  private dispatchRoute(e: number): { stops: number[]; next: number; at: boolean; vias?: (readonly number[] | undefined)[]; viaDone?: number } | null {
     const route = this.routeOf(e);
     if (!route || route.stops.length === 0) return null;
     // (A depot of several tracks: its next stop is the track it's sent to (`trackFor`, as the router and sections
@@ -2575,8 +2575,10 @@ export class Economy {
       const own = k !== i && this.tracks.has(d.id) && net !== -1 && this.networkOf(d.pieceId) !== net ? this.reachableTracks(d).find((p) => this.networkOf(p) === net) : undefined;
       stops.push(own !== undefined ? own : k !== i || !TRACKS_IN_DISPATCH.on || !this.tracks.has(d.id) ? d.pieceId : route.at ? this.trackAt(e, d) : this.trackFor(e, d));
     }
-    // (All kept, as nearly always: as before, its own next.)
-    return { stops, next: stops.length === n ? route.next : at, at: !!route.at && next === i };
+    // (All kept, as nearly always: as before, its own next. Its via points then too (routing spec §3.5): its way planned
+    // through them, as the router steers (a stop left out: none, as before).)
+    const vias = stops.length === n && route.stops.some((x) => x.via && x.via.length > 0) ? route.stops.map((x) => x.via) : undefined;
+    return { stops, next: stops.length === n ? route.next : at, at: !!route.at && next === i, ...(vias ? { vias, viaDone: viaDone(route, route.next % n) } : {}) };
   }
 
 

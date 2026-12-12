@@ -87,13 +87,19 @@ export interface Snap {
   /** Its lever on (else parked: track that's taken). */
   lever: boolean;
   speed: number;
+  /**
+   * Via points (routing spec §3.5): per stop (as `stops`), the pieces passed on the way from it to the next; and how many
+   * of those into stop `next` it has passed. Its way is planned through them in order.
+   */
+  vias?: readonly (readonly number[] | undefined)[];
+  viaDone?: number;
 }
 
 /** `buildTrain` plans a way on again from a turned train's front where the plan's own way out can't be taken; `REPLAN_TURN=0` off, to measure. */
 export const REPLAN_TURN = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).REPLAN_TURN !== "0" };
 
 /** A routed train's stops (pieces) and where it is on them; null: hand-run. */
-export type RouteView = (engine: number) => { stops: number[]; next: number; at: boolean } | null;
+export type RouteView = (engine: number) => { stops: number[]; next: number; at: boolean; vias?: readonly (readonly number[] | undefined)[]; viaDone?: number } | null;
 
 export function snapOf(layout: Layout, sim: Sim, economy: Economy): Snap[] {
   return snapsOf(layout, sim, (e) => {
@@ -120,6 +126,7 @@ export function snapsOf(layout: Layout, sim: Sim, routeOf: RouteView): Snap[] {
       at: !!route?.at,
       lever: !!engine && engine.lever !== 0,
       speed: t.speed,
+      ...(route?.vias ? { vias: route.vias, viaDone: route.viaDone ?? 0 } : {}),
     });
   }
   return out;
@@ -358,10 +365,10 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
       }
       return true;
     };
-    for (let j = 0; j < BOOKED && state && pos.length < MAX_POSITIONS; j++) {
-      const target = stops[(first + j) % stops.length];
-      const p = plan(layout, state, target, ROUTE_COSTS);
-      if (!p) break;
+    // (Onto `target` by a plan from where its front is: false if it can't be. `state` then from its piece.)
+    const legTo = (target: number): boolean => {
+      const p = plan(layout, state!, target, ROUTE_COSTS);
+      if (!p) return false;
       let ok = true;
       // (Its way after a turn planned again from its front as it runs then: the plan turns a point, so a train turned at
       // a buffer with its tail still back over points (own-10: the forest's second track, turned at the main's buffer
@@ -385,16 +392,26 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
         state = { pieceId: f.p, entry: f.en, lead: true };
         ok = true;
       }
-      if (!ok) break;
-      // (Onto the stop's piece: arrived. The way through it, the next leg's.)
+      if (!ok) return false;
+      // (Onto the target's piece. The way through it, the next leg's.)
       const f = lane[lane.length - 1];
       if (f.p !== target) {
         const n = f.ex < 0 ? null : next(layout, f.p, f.ex);
-        if (!n || n.pieceId !== target) break;
+        if (!n || n.pieceId !== target) return false;
         const w = waysFrom(layout, n.pieceId, n.entry, () => true)[0];
-        if (!apply({ pieceId: n.pieceId, entry: n.entry, exit: w?.exit ?? -1 })) break;
+        if (!apply({ pieceId: n.pieceId, entry: n.entry, exit: w?.exit ?? -1 })) return false;
         state = { pieceId: n.pieceId, entry: n.entry, lead: true };
       }
+      return true;
+    };
+    for (let j = 0; j < BOOKED && state && pos.length < MAX_POSITIONS; j++) {
+      const k = (first + j) % stops.length;
+      const target = stops[k];
+      // (Through the vias into it first, in order (those into its next stop it has passed, not again); not stops.)
+      const vias = s.vias?.[(k - 1 + stops.length) % stops.length] ?? [];
+      let viaOk = true;
+      for (let v = j === 0 && !s.at ? (s.viaDone ?? 0) : 0; v < vias.length && viaOk; v++) if (layout.getPiece(vias[v])) viaOk = legTo(vias[v]);
+      if (!viaOk || !legTo(target)) break;
       const last = pos.length - 1;
       isStop[last] = true;
       rest[last] = true;
@@ -416,7 +433,9 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
   if (!fixed) {
     const nodeOf = new Map<string, number>();
     for (let i = at; i < main; i++) nodeOf.set(`${seg[i]}.${laneAt[i]}`, i);
+    // (Nor a via point bypassed.)
     const stopSet = new Set(s.stops!);
+    for (const v of s.vias ?? []) for (const p of v ?? []) stopSet.add(p);
     for (let i = at; i < main && pos.length < MAX_POSITIONS; i++) {
       if (turned[i]) continue;
       const ln = lanes[seg[i]];
