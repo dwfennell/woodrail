@@ -910,6 +910,7 @@ export class Dispatcher {
       if (h) {
         const oldT = h.t;
         const oldPath = h.path;
+        const oldPoints = h.points;
         h.t = t;
         h.sig = sig;
         h.trainId = trainId;
@@ -969,6 +970,16 @@ export class Dispatcher {
         // at the far end of, nose to nose for good); else kept along its booked road only, as before.)
         if (roads && kept.some((n) => n >= t.main) && this.singleLineBy(s.key, t, kept) >= 0) [end, kept] = keptEnd(false);
         this.setHold(h, end, end === t.at ? [] : this.pathTo(t, end));
+        // (The points its front is on, as its old grant had them: it's running over them by that road, granted, and
+        // can't be turned off it there. Dropped, the way it was steered was gone as it came onto them (own-10 seed 3:
+        // wrongRoad, judged by the plan, as its way was built afresh with its front on points 92).)
+        const ft = sim.findCar(s.key)?.train;
+        const fp = ft ? (this.host.drive(ft) >= 0 ? ft.bogies[0] : ft.bogies[ft.bogies.length - 1]).pieceId : -1;
+        const q = oldPoints.find((x) => x.p === fp);
+        if (q && !h.points.some((x) => x.p === fp)) {
+          h.points = [...h.points, { ...q, from: 0 }];
+          this.holdVer++;
+        }
       } else {
         const nh: Hold = { t, sig, end: t.at, path: [], rem: new Map(), points: [], aim: -1, stood: -1, passed: 0, trainId, waitsOn: -1, decided: -Infinity, short: -1 };
         this.holdsBy.set(s.key, nh);
