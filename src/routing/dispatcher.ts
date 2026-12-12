@@ -3012,10 +3012,24 @@ export class Dispatcher {
     let red = false;
     for (const h of this.holdsBy.values()) {
       const refs = this.pathRefs(h);
-      for (let k = 0; k < refs.length - 1; k++) if (refs[k] === ref) return true;
+      // (From its front on: the joints its hold ran past before it got there are behind it now, and green for them it
+      // showed a signal clear with the train in its block (signal-fuzz `greenOnTrain`: a hold isn't cut as it runs).)
+      for (let k = this.frontIndex(h); k < refs.length - 1; k++) if (refs[k] === ref) return true;
       if (h.t.frontRef[h.end] === ref) red = true;
     }
     return red ? false : null;
+  }
+
+  /** The index on `h.path` of the node its train's front is on now (its first; 0: not found, or no train). */
+  private frontIndex(h: Hold): number {
+    const train = this.host.sim.getTrain(h.trainId);
+    if (!train) return 0;
+    const fp = (this.host.drive(train) >= 0 ? train.bogies[0] : train.bogies[train.bogies.length - 1]).pieceId;
+    for (let q = 0; q < h.path.length; q++) {
+      const ps = h.t.pos[h.path[q]];
+      if (ps[ps.length - 1] === fp) return q;
+    }
+    return 0;
   }
 
   /** Goes up whenever a hold changes (the sim works its signals out again then). */
