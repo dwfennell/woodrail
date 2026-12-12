@@ -377,9 +377,10 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
       let steps = p.steps;
       let replans = 0;
       let sinceTurn = false;
+      let legTurned = false;
       for (let q = 0; q < steps.length; q++) {
         if ((ok = apply(steps[q]))) {
-          if (steps[q].reverse) sinceTurn = true;
+          if (steps[q].reverse) sinceTurn = legTurned = true;
           continue;
         }
         if (!REPLAN_TURN.on || !sinceTurn || replans++ >= 2) break;
@@ -401,6 +402,11 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
         const w = waysFrom(layout, n.pieceId, n.entry, () => true)[0];
         if (!apply({ pieceId: n.pieceId, entry: n.entry, exit: w?.exit ?? -1 })) return false;
         state = { pieceId: n.pieceId, entry: n.entry, lead: true };
+      } else if (legTurned) {
+        // (Turned onto the target itself (its stop at a line end its train fills, the buffer beyond): the next leg is
+        // planned from its front as it faces now. From where the leg began, it turned again where it stood, a move it
+        // never makes: the balance's goods train, eight cars, filled the farm's line end and stood there for good.)
+        state = { pieceId: f.p, entry: f.en, lead: true };
       }
       return true;
     };
