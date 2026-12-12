@@ -42,6 +42,8 @@ export const DEAD = { on: ((globalThis as { process?: { env: Record<string, stri
 export const SINGLE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).SINGLE !== "0" };
 /** The most pieces a single line runs (a longer run, or a ring of plain track with no points: not booked). */
 const SINGLE_MAX = 400;
+/** `lastRoadBy`: how near (nodes along its way, about a piece each) a train counts as coming at the loop. */
+const LAST_ROAD_NEAR = 12;
 /** Head on both ways (each refused for the other): broken once both have stood this long (s); a stand-off that lasts. */
 const HEAD_TIE_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HEAD_TIE_S ?? 4);
 
@@ -2245,18 +2247,25 @@ export class Dispatcher {
       const x = placed.find((o) => o.key !== engine && o.pos[o.at].some((p) => pieces.has(p)));
       if (!x || x.fixed || this.loopEnd(x, x.at, loop.a, loop.b) !== outBy) return -1;
     }
-    // (Outside the loop, coming at it by those points. Not one waiting on this one: holding for it would be a ring of waits.)
+    // (Outside the loop, coming at it by those points, near (`LAST_ROAD_NEAR` nodes along its way, as sections' `headsTo`
+    // looks 12 pieces): one further off isn't coming yet. Not one waiting on this one: holding for it would be a ring of
+    // waits.)
     for (const x of placed) {
       if (x.key === engine || x.fixed || inLoop(x.pos[x.at])) continue;
-      if (this.holdsBy.get(x.key)?.waitsOn === engine) continue;
-      if (this.loopEnd(x, x.at, loop.a, loop.b) === outBy) return x.key;
+      const xh = this.holdsBy.get(x.key);
+      if (xh?.waitsOn === engine) continue;
+      // (Under way: moving, or granted on from where it stands. One standing with nothing granted (held for another, at a
+      // stop) isn't coming yet: own-03 lost 15 stops of 86 holding trains out of its platforms' loop for one so.)
+      const xt = this.host.sim.findCar(x.key)?.train;
+      if (!xt || (xt.speed === 0 && (!xh || xh.end === xh.t.at))) continue;
+      if (this.loopEnd(x, x.at, loop.a, loop.b, LAST_ROAD_NEAR) === outBy) return x.key;
     }
     return -1;
   }
 
-  /** The first of points `a` and `b` a train's way from node `from` comes to, before it turns (−1: neither). */
-  private loopEnd(x: DTrain, from: number, a: number, b: number): number {
-    for (let i = from, n = 0; i >= 0 && n < 120; n++) {
+  /** The first of points `a` and `b` a train's way from node `from` comes to within `max` nodes, before it turns (−1: neither). */
+  private loopEnd(x: DTrain, from: number, a: number, b: number, max = 120): number {
+    for (let i = from, n = 0; i >= 0 && n < max; n++) {
       if (n > 0 && x.turned[i]) return -1;
       const f = x.pos[i][x.pos[i].length - 1];
       if (f === a || f === b) return f;

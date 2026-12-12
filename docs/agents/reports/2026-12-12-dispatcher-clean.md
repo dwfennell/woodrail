@@ -83,4 +83,43 @@ waiting at a path block's exit signal: tuned on rowan-3, not touched here); fz20
 
 ### Gates
 
-(Filled in as they finish.)
+Main for every comparison is `e1727898`, run here the same way side by side (4 cores). Branch code at `d1cfe60`.
+
+**Dispatcher off: identical to main.**
+- Trajectory hashes (`scripts/trajectory/trajectory.mjs --base origin/main -- src/economy src/routing`, the dispatcher-on
+  routing cases left out): 1341 sims, 288,583 simulated seconds; the 5 that differ are all tests that switch the
+  dispatcher on (the knots' trap twice, step 6's hand-run ring, step 7's and step 8's dispatcher-on cases).
+- fz40: the same lines (seed 39 stalls, too-many); 0 broke.
+- balance:sweep 0–40: all 41 seed lines identical (0 missed a band).
+- jams 24 × 3: every map's every field identical (7830.0 stops, 361.7 jams).
+
+**Dispatcher on.**
+
+| | main | branch |
+|---|---|---|
+| fz40 | 13 broke (all `heldFree`), 3 stalled (22, 37, 39) | 1 broke (38 with signals, `heldFree`), 2 stalled (37, 39) |
+| jams 24 × 3: stops / jams | 8847.3 / 290.7 | 8892.3 / 282.0 |
+| balance 0–40 | 2 miss a band (9, 21) | every seed line identical |
+| routing cases on | known: 4 | known: 3 ("fuzz seed 22, 600 s" passes) |
+
+fz40's two stalls: 37 (4 s, as on main) and 39 (stalls with the dispatcher off too). Both fz40 runs fail the shard test
+"a stall only with a signal ring" on the same seeds (its stall list is the dispatcher-off one), main and branch alike.
+
+Jams by map (means over seeds 1–3), the maps that moved:
+
+| map | stops main → branch | jams main → branch |
+|---|---|---|
+| complex-2 | 464.7 → 470.3 | 6.0 → 6.3 |
+| complex-3 | 488.0 → 523.3 | 9.3 → 2.3 |
+| own-01-single-loops | 63.3 → 63.0 | 23.7 → 24.3 |
+| own-03-terminus | 83.7 → 74.0 | 25.7 → 23.7 |
+| own-04-wye | 107.0 → 110.0 | 15.3 → 14.0 |
+| own-08-branch | 84.0 → 83.3 | 12.0 → 12.0 |
+| own-10-depots | 75.3 → 78.3 | 6.3 → 6.3 |
+| own-12-big | 91.7 → 88.7 (`deadlock` on 3/3, as main) | 28.7 → 31.0 |
+| rowan-1 | 493.0 → 504.7 | 26.3 → 24.7 |
+
+The rest identical. No map breaks an invariant it didn't on main. own-03 (−9.7 stops) and own-12 (−3 stops, +2.3 jams)
+are the two that lost; not yet traced to a change.
+
+(fz200, `npm test` with the dispatcher on, bench:tick and CI: below as they finish.)
