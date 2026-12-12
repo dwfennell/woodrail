@@ -360,6 +360,10 @@ export class HarnessRun implements InvariantWorld {
     return this.dispatcher?.heldEngines() ?? [];
   }
 
+  dispatcherPolicy(engine: number): string | null {
+    return this.dispatcher?.policyHold(engine) ?? null;
+  }
+
   steerHint(engine: number): { follow: (pieceId: number, path: number) => boolean; aim: number } | undefined {
     return this.traffic.steerHint(engine);
   }

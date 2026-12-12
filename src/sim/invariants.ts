@@ -86,6 +86,11 @@ export interface InvariantWorld {
    * it (`twoOwners`; the dispatcher's hand-off, `HANDOFF`). Default: never.
    */
   dispatched?(train: Train): boolean;
+  /**
+   * Held by a rule of the dispatcher's own, not for want of track (`Dispatcher.policyHold`): the reservation shadow takes
+   * it as given, as sections' (`Sections.policyHold`). Default: never.
+   */
+  dispatcherPolicy?(engine: number): string | null;
   /** The engines the dispatcher holds something for (`staleHold`). Default: none. */
   heldEngines?(): Iterable<number>;
   /** The steering hint a routed train runs by (default sections'; the dispatcher's when it's on). */
