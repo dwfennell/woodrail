@@ -100,10 +100,19 @@ six runs each, after every other gate, on an idle machine (`TICK_DISPATCHER=1` f
 
 - `npm run typecheck`, `npm run lint`: clean.
 - `node scripts/e2e/affected.mjs --check`: passes.
-- CI on `300dbbd` (the code's commit), run 48930632006: unit 4/4, lint, plan + build, and 11 of the 12 e2e shards
-  green. Shard 2 failed on `line-details`, which runs because this branch's rule for `route-advance.ts` names it (the
-  line sheet's Take off line goes through `stopClearOfPoints`): its setup step "the busy line's train taken off it,
-  free" failed twice. Run locally (`node tools/e2e/line-details.mjs`), it passes on the branch and on main alike,
-  taking the same path through that step.
+- CI: green on `9436ea2` (run 48954971895): unit 4/4, lint, plan + build, the 12 e2e shards. The commits after it
+  add only this report, which CI doesn't run for.
+- **`line-details` e2e, fixed on the way (`tools/e2e/line-details.mjs`).** The split's rule for `route-advance.ts`
+  brought this suite into the branch's CI (the line sheet's Take off line goes through `stopClearOfPoints`). There it
+  failed every time, 8 attempts of 8 over four pushes, at its setup step "the busy line's train taken off it, free".
+  Locally it failed 2 runs of 6 on the branch and passed both runs on main. The cause was the test, not the split: a detail added to the check
+  (what the click went to) showed the tap aimed at the Take off line button at y 774 and landing on the sheet there,
+  the button by then at 818 to 864. The sheet lays itself out again as the opened row fills, and the tap was aimed
+  300 ms before it landed. `tap()` now aims once the target's box has held still for 300 ms (up to 3 s), and taps
+  again, up to three times in all, when the click went to something else, saying so. Locally it then passed 3 runs of 3. In the green run it said so
+  for that tap, and for a Lines row that had moved. One more check of the suite's, "…and it runs: comes to a stop of
+  the line and goes on" (step 2, never reached in CI before), failed once there: the train came to the stop but
+  hadn't left it within the suite's time. CI's retry passed it. (A toast over the button was the first guess, at
+  `eee0ecd`; reverted at `6182a22` when CI failed the same way with no toast there.)
 - **Background runs:** each gate from a resumable script (each step marked done with its exit code), main's in a
   worktree of `9abef99` beside the branch's, waited on in the foreground.
