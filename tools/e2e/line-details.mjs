@@ -192,8 +192,14 @@ try {
     await openLines();
     await openLine(busy.id);
     await tap(`.line-sheet .ls-train[data-engine='${engine}'] .ls-train-main`);
+    // (What the row offers before the tap, for the detail when the check fails.)
+    const offered = await p.evaluate((e) => [...document.querySelectorAll(`.line-sheet .ls-train[data-engine='${e}'] .ls-acts .chip`)].map((x) => x.textContent), engine);
     await tap(`.line-sheet .ls-train[data-engine='${engine}'] .ls-train-off`);
-    check("2. (setup) the busy line's train taken off it, free", (await p.evaluate((e) => window.woodrail.economy.lineIdOf.get(e), engine)) === undefined);
+    const taken = await p.evaluate(
+      (e) => ({ line: window.woodrail.economy.lineIdOf.get(e), sheet: window.woodrail.lines.sheetLine(), sheetHidden: !!document.querySelector(".line-sheet")?.hidden, rows: [...document.querySelectorAll(".line-sheet .ls-train")].map((r) => r.dataset.engine), toast: document.querySelector(".toast")?.textContent ?? "" }),
+      engine,
+    );
+    check("2. (setup) the busy line's train taken off it, free", taken.line === undefined, JSON.stringify({ engine, busy: busy.id, offered, ...taken }));
     await tap(".line-sheet .ls-done");
     empty = await findEmpty();
   }
