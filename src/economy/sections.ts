@@ -60,6 +60,21 @@ export { marksKey, signalWayOut, topologyOf, type Loop, type SignalWay, type Slo
  * Cost: slots and sections are worked out once per layout revision (and routing version, and road length). Per tick,
  * a train of a managed line costs a few lookups: what's ahead of it is worked out again only when its front comes onto
  * another piece, and a waiting train asks again every `CHECK_TICKS`.
+ *
+ * Modules (split out of this file after routing redesign step 9; `Sections` is their coordinator: it makes each once,
+ * with a host of what it reads here, keeps the trains' states, works out each line once a tick (`line`), gives each
+ * train its reach, grants and holds, and keeps the public calls):
+ * - waiting-points.ts: the slots and sections (`topologyOf`);
+ * - moves.ts: the ways trains are granted, who's on them and who may follow whom (`wayOn`, `ask`, `recover`);
+ * - room.ts: the room rule (the lines' loops and refuges, the trains each has room for, places a save keeps);
+ * - networks.ts: the lines' ways, and the networks lines sharing track make;
+ * - circuits.ts: circuits, one way round, rule 3's cover, laps;
+ * - swap-lines.ts: the swap planner's hold on a line;
+ * - signal-pass.ts: what sections say to the signals;
+ * - feasible.ts: whether a way's trains can all move up through its waiting points;
+ * - booked-reach.ts: where a train's booking ends, and its step clear of the points;
+ * - own-way.ts: the ways trains sections book nothing for book of their own;
+ * - sections-memo.ts: what they keep (`SECTIONS_MEMO`), `CHECK_TICKS`, the key comparisons.
  */
 
 /** How far ahead (mm) a train in a section looks for points to stand short of (`edgeAhead`). */
