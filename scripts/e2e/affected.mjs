@@ -520,6 +520,11 @@ export const RULES = [
   // Tips: feature tips, situation tips and the paused tip, their 💡 row and toasts, ☰ Tips, Show me / Show where, and
   // a goal's or a tip's guide (its glide, marks and card).
   ["src/game/tips-controller.ts", ["feature-tips", "situation-help", "situation-blocks", "situation-loops", "situation-paused", "situation-yard", "tutorial"]],
+  // Tray pictures: the title's, the trays' after the title's up (saved for the next visit), the industries', and those a
+  // shelf or the blueprint board's open ticket asks for.
+  ["src/game/tray-pictures.ts", [...SMOKE, "tray", "names", "tray-shelves", "research"]],
+  // The opening view (the first towns, their names and hint, the old ruins slid on screen) and the brand's Back to the railway.
+  ["src/game/home-views.ts", [...SMOKE, "tutorial", "new-game", "sites"]],
   // The engine works and the Royal Train: the engine card's Overhaul and To the shed, the Royal shed's card, their ticks.
   ["src/game/engine-works-controller.ts", ["overhauls", "grand"]],
   // The debug handle (window.woodrail): how every suite drives the game. Its check has no suite of its own (it runs in

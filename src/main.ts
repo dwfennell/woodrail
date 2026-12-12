@@ -2,12 +2,12 @@ import { ENGINE_SPEED } from "./sim/brakes";
 import { lazy } from "./lib/lazy";
 import { type Load, prefetchWhenIdle } from "./lib/prefetch";
 import { loadBlueprintBoard, loadCreditsSheet, loadExplainerSheet, loadFeedbackSheet, loadPaintSheet, loadStatsCard } from "./ui/lazy-chunks";
-import { Group, Mesh, Spherical, Vector3 } from "three";
+import { Spherical, Vector3 } from "three";
 import { ENGINE_SOUNDS, type EngineSound, engineSound, ToyAudio } from "./audio/audio";
 import { CrossingBells } from "./audio/crossing-bell";
 import { hear, type SoundKind } from "./audio/hearing";
 import { Editor, pieceCentre, TRAIN_ON_TRACK } from "./editor/editor";
-import { FAR_EDGE_SLACK, fitToRect, frameAlong, frameDistance } from "./game/camera-director";
+import { FAR_EDGE_SLACK, frameAlong, frameDistance } from "./game/camera-director";
 import { Game, type GameWorld } from "./game/game";
 import { Interaction } from "./game/interaction";
 import { buildStarterWorld, createWorld, freshGameWorld, landForSale, newMapSeed, plotsForSale, syncMapDepots } from "./game/world";
@@ -15,7 +15,7 @@ import { landFacts } from "./game/map-sites";
 import type { LandView } from "./ui/land-card";
 import { connectedPairs, mapSettingsOf, PLOT_DEPTH, PLOT_WIDTH, type PlotCoord } from "./landscape";
 import { mapCode } from "./landscape/water";
-import { loadLastBuilt, saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
+import { saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
 import { loadLinkedMap, mapText } from "./persist/bug-map";
 import { loadSaveSchemas } from "./persist/schemas";
 import { hasOlderSave, hasSave, loadFromStorage, lockSaves, loadGoals, loadProgress, loadSession, loadSteps, loadStickers, loadStickersSeen, OLDER_SAVE, saveGoals, saveProgress, saveSteps, saveStickers, saveStickersSeen, serializeWorld } from "./persist/save";
@@ -29,7 +29,7 @@ import { GoalsPanel } from "./ui/goals-panel";
 import { dateOf, dateText } from "./game/calendar";
 import { Journal, type JournalEntry, type JournalPlace, type NoteInput } from "./game/journal";
 import { loadBlenderModels, loadGameModels, loadModelSet } from "./render/blender-models";
-import { goalLabels, goalMarks, SQUARE_RING } from "./render/goal-marks";
+import { goalMarks, SQUARE_RING } from "./render/goal-marks";
 import { statusOf, TownLife } from "./game/town-life";
 import { DeliveryVans } from "./game/delivery-vans";
 import { Buses } from "./game/buses";
@@ -100,21 +100,20 @@ import { RoutesController } from "./game/routes-controller";
 import { crashReportsOff, setCrashReportsOff } from "./feedback/crash";
 import { drawnKey, modelKey, type PropModel } from "./render/props/library";
 import { CLOCK_ASSETS } from "./render/clock-hands";
-import { renderThumbnails, renderThumbnailsAsync, ThumbnailStudio, type ThumbnailSubject } from "./render/thumbnails";
 import { loadCached, saveCached } from "./render/piece-cache";
 import { forgetTextureCache, texturesMade } from "./render/textures";
 import { onPiecesBuilt, TrackView } from "./render/track-view";
-import { connectorRef, createWorldConnector, getPieceDef, ignores, isLift, kitOf, PIECE_TYPES, type PieceTypeId } from "./track";
+import { ignores, isLift, PIECE_TYPES } from "./track";
 import { trainKey } from "./sim";
 import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
 import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
-import { GAME_INDUSTRY_TAB, INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type TrayItem } from "./ui/tray-catalogue";
+import { GAME_INDUSTRY_TAB, trayKey, type TrayItem } from "./ui/tray-catalogue";
 import { ROAD_TECH, roadsOnMap } from "./game/road-box";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { loadMuted, saveMuted } from "./ui/prefs";
-import { TITLE_ART_PIECE, TITLE_ART_TRAIN, TitleScreen } from "./ui/title";
+import { TITLE_ART_PIECE, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
 import { installClickShield } from "./ui/click-shield";
 import { startUpdateCheck, updateQuietly } from "./ui/update-check";
@@ -133,22 +132,11 @@ void document.fonts?.load('16px "Woodrail Icons"', GOODS_ICON.planks).catch(() =
 
 installFocusRing(window, document.documentElement);
 
-/** How far (mm) the opening view stands from where track was last built: the middle of the zoom range. */
-const OPENING_DISTANCE = 1000;
 /** Room round a news place made of several spots (new houses, a connection). */
 const PLACE_MARGIN = 140;
 
-/** Tray pictures drawn together, a batch a frame, after the title's up. */
-const THUMBNAIL_BATCH = 8;
-/** How long (ms) a batch of tray pictures waits for the scene to be still before it's drawn anyway. */
-const THUMBNAIL_STILL_WAIT_MS = 1500;
 /** How long after "Place a school" ticks (its toast first) the research picker opens on the next goal's research. */
 const PICK_AFTER_TICK_MS = 2200;
-/**
- * How long (ms) a frame may spend drawing pictures asked for on demand (a shelf's, a blueprint ticket's) before the rest
- * wait for the next frame: a few a frame on a phone, so a ticket's fill in at once without a frame dropped for it.
- */
-const PICTURE_BUDGET_MS = 7;
 import {
   BACKUP_AFTER_MS,
   bootState,
@@ -162,7 +150,6 @@ import {
   initialWorld,
   keepUnreadableGame,
   loadFlag,
-  PICTURES_A_FRAME,
   reloadInto,
   RESUME_KEY,
   saveFlag,
@@ -189,6 +176,8 @@ import { SaveController } from "./game/save-controller";
 import { GamesController } from "./game/games-controller";
 import { TitleController } from "./game/title-controller";
 import { entryPlayed, loadBar, offerRetry, sleep, texturesKept, toys } from "./game/loading-screen";
+import { TrayPictures } from "./game/tray-pictures";
+import { HomeViews } from "./game/home-views";
 
 const canvas = document.querySelector<HTMLCanvasElement>("#scene")!;
 
@@ -329,52 +318,12 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   const audio = new ToyAudio();
   let muted = loadMuted();
   audio.setMuted(muted);
-  // Tray pictures: saved from an earlier visit to this build, or drawn now (and saved for next time). The industries'
-  // wait for Game mode's models (`ensureGameModels`), so they're never drawn from stand-ins.
-  const industryItems = INDUSTRY_ITEMS;
-  const thumbnails = new Map(savedThumbnails ?? []);
-  /** Draw the tray pictures not drawn yet among `items`; returns the keys drawn. */
-  const subjectsOf = (items: readonly TrayItem[]): ThumbnailSubject[] =>
-    items
-      .filter((item) => !thumbnails.has(trayKey(item)))
-      .flatMap((item): ThumbnailSubject[] =>
-        item.kind === "piece"
-          ? [{ key: trayKey(item), kind: "piece" as const, type: item.type }]
-          : item.kind === "train"
-            ? [{ key: trayKey(item), kind: "train" as const, cars: item.cars, looks: item.looks }]
-            : item.kind === "signal"
-              ? [{ key: trayKey(item), kind: "signal" as const, oneWay: item.oneWay }]
-              : [],
-      );
-  const withPiece = (type: PieceTypeId) => (type === "signal" ? game.trackView.signalModel() : INDUSTRY_ROLE[type] ? game.depotView.model(INDUSTRY_ROLE[type]) : kitOf(type) ? game.kitView.model(type) : null);
-  const drawThumbnails = (items: readonly TrayItem[], save = true, studio?: ThumbnailStudio): string[] => {
-    const subjects = subjectsOf(items);
-    // (None on a lost drawing: they'd be blank, and kept. The tray shows the pieces' icons till they're drawn.)
-    if (subjects.length === 0 || game.drawingLost) return [];
-    const drawn = renderThumbnails(game.renderer, game.mats, subjects, withPiece, studio);
-    for (const [k, v] of drawn) thumbnails.set(k, v);
-    if (save) void saveCached("thumbnails", __BUILD_ID__, thumbnails);
-    return [...drawn.keys()];
-  };
-  /** As `drawThumbnails` (unsaved), read back without holding the main thread: the keys drawn, once they're in. */
-  const drawThumbnailsAsync = async (items: readonly TrayItem[], studio: ThumbnailStudio): Promise<string[]> => {
-    const subjects = subjectsOf(items);
-    if (subjects.length === 0 || game.drawingLost) return [];
-    const drawn = await renderThumbnailsAsync(studio, game.mats, subjects, withPiece);
-    for (const [k, v] of drawn) thumbnails.set(k, v);
-    return [...drawn.keys()];
-  };
-  // Only the title's pictures now; the tray's are drawn after the title's up (see drawTrayThumbnails), the tray
-  // showing each piece's drawn icon till then.
-  const isTitleArt = (item: TrayItem) => (item.kind === "piece" && item.type === TITLE_ART_PIECE) || (item.kind === "train" && trayKey(item) === `train:${TITLE_ART_TRAIN}`);
-  drawThumbnails([...TRACK_ITEMS, ...TRAIN_ITEMS].filter(isTitleArt));
-
-  /** A picture asked for: by the tray, the board, or both; `ready` once its model's fetched and built. */
-  type PictureJob = { item: TrayItem; tray: boolean; board: boolean; ready: boolean; model?: PropModel | null };
-  const pictureJobs = new Map<string, PictureJob>();
-  let pictureFrame = 0;
-  let studio: ThumbnailStudio | null = null;
-  let thumbSaveTimer = 0;
+  // Tray pictures: saved from an earlier visit to this build, or drawn now (and saved for next time), the title's now:
+  // src/game/tray-pictures.ts.
+  const pictures = new TrayPictures({ game, hud: () => hud, pictureCame: (key) => board.pictureCame(key) }, savedThumbnails);
+  const thumbnails = pictures.thumbnails;
+  const wantPictures = (items: readonly TrayItem[], from: "tray" | "board") => pictures.want(items, from);
+  pictures.drawTitleArt();
 
   // A tap that opens a card (or a tray shelf) under the finger mustn't also press what opened there.
   installClickShield(canvas);
@@ -606,138 +555,6 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (r) hud.enableReports();
   });
 
-  /**
-   * The track and train trays' pictures not saved from an earlier visit: drawn once the title's up, one a frame (each
-   * piece once it's carved), and saved together at the end.
-   */
-  async function drawTrayThumbnails(): Promise<void> {
-    const items = [...TRACK_ITEMS, SIGNAL_ITEM, ONE_WAY_SIGNAL_ITEM, ...TRAIN_ITEMS].filter((item) => !thumbnails.has(trayKey(item)));
-    if (items.length === 0) return;
-    // A few at a time in one studio, each batch once its pieces are carved: each picture is read back from the
-    // graphics card, which waits for what it's drawing, so pictures go in batches (one wait each). Preferably while
-    // nothing's moving on screen, but not waiting long for that (a train going round would hold them up for good).
-    // (Read back at once, not with shootAsync: here, between frames, that only made the batches finish later.)
-    const studio = new ThumbnailStudio(game.renderer);
-    for (let i = 0; i < items.length; i += THUMBNAIL_BATCH) {
-      const batch = items.slice(i, i + THUMBNAIL_BATCH);
-      await Promise.all(batch.map((item) => (item.kind === "piece" ? TrackView.whenBuilt(item.type) : null)));
-      await Promise.race([game.settled(10), sleep(THUMBNAIL_STILL_WAIT_MS)]);
-      for (const key of drawThumbnails(batch, false, studio)) pictureDrawn(key);
-      // Kept as they come (a visit cut short keeps what it drew).
-      saveThumbnailsSoon();
-    }
-    studio.dispose();
-    // All drawn: saved now rather than once the pause is up.
-    clearTimeout(thumbSaveTimer);
-    thumbSaveTimer = 0;
-    await saveCached("thumbnails", __BUILD_ID__, thumbnails);
-  }
-  /** Start-up's tray pictures, all drawn and saved (the e2e tests wait on it before reloading). */
-  let trayThumbnailsSaved: Promise<void> = Promise.resolve();
-
-  // Pictures drawn on demand: catalogue models' (a kit's, a prop's) when their shelf is first shown, and those the
-  // blueprint board's open ticket shows; then kept with the start-up pictures for the next visit. Every one's model is
-  // fetched as soon as it's asked for (all at once), and those ready are drawn a few a frame (PICTURES_A_FRAME, within
-  // PICTURE_BUDGET_MS), the open ticket's first, each read back without waiting for the graphics card and shown when
-  // its pixels are in. Nothing runs once none are waiting.
-  /**
-   * Save the tray pictures drawn so far, 2 s after the first not yet saved (not put off by more coming: a batch every
-   * second or so would put it off till the last, and a visit cut short would keep none).
-   */
-  function saveThumbnailsSoon(): void {
-    if (thumbSaveTimer) return;
-    thumbSaveTimer = window.setTimeout(() => {
-      thumbSaveTimer = 0;
-      void saveCached("thumbnails", __BUILD_ID__, thumbnails);
-    }, 2000);
-  }
-  /** A tray picture was drawn (and kept in `thumbnails`): the tray swaps it in, and the blueprint board if it waits for it. */
-  function pictureDrawn(key: string): void {
-    hud.setThumbnail(key, thumbnails.get(key)!);
-    board.pictureCame(key);
-  }
-  /**
-   * Pictures wanted by the tray (`from` "tray": added to what it asked for before) or by the board's open ticket
-   * ("board": replaces what it asked for before, so a ticket closed or left stops waiting for its own).
-   */
-  function wantPictures(items: readonly TrayItem[], from: "tray" | "board"): void {
-    if (from === "board") {
-      const keep = new Set(items.map(trayKey));
-      for (const [key, job] of pictureJobs) {
-        if (!job.board || keep.has(key)) continue;
-        job.board = false;
-        if (!job.tray) pictureJobs.delete(key);
-      }
-    }
-    for (const item of items) {
-      // A prop, a kit piece (its track and model), a signal or a train; other pieces are drawn at start-up.
-      if (!(item.kind === "prop" || item.kind === "train" || item.kind === "signal" || (item.kind === "piece" && kitOf(item.type)))) continue;
-      const key = trayKey(item);
-      const url = thumbnails.get(key);
-      if (url) {
-        if (from === "tray") hud.setThumbnail(key, url);
-        continue;
-      }
-      const had = pictureJobs.get(key);
-      if (had) {
-        had[from] = true;
-        continue;
-      }
-      const job: PictureJob = { item, tray: from === "tray", board: from === "board", ready: false };
-      pictureJobs.set(key, job);
-      // Its model fetched and built now, alongside the others'.
-      const loaded: Promise<unknown> =
-        item.kind === "prop" ? game.propLibrary.load(item.asset).then((m) => (job.model = m)) : item.kind === "piece" ? Promise.all([game.kitView.load(item.type), TrackView.whenBuilt(item.type)]) : Promise.resolve();
-      loaded.then(
-        () => {
-          job.ready = true;
-          if (pictureJobs.get(key) === job) schedulePictures();
-        },
-        // Not fetched: forgotten, so asking again (the shelf or ticket shown again) retries.
-        () => {
-          if (pictureJobs.get(key) === job) pictureJobs.delete(key);
-        },
-      );
-    }
-  }
-  function schedulePictures(): void {
-    if (!pictureFrame) pictureFrame = requestAnimationFrame(drawWantedPictures);
-  }
-  /** Draw the pictures ready, the board's first, as many as fit in this frame's budget (one at least). */
-  function drawWantedPictures(): void {
-    pictureFrame = 0;
-    const start = performance.now();
-    const ready = [...pictureJobs].filter(([, j]) => j.ready).sort(([, a], [, b]) => Number(b.board) - Number(a.board));
-    let drawn = 0;
-    for (const [key, job] of ready) {
-      // (Read back without waiting for the graphics card: a picture's main-thread cost is drawing it. A few a frame,
-      // so the card isn't handed a pile at once.)
-      if (drawn > 0 && (drawn >= PICTURES_A_FRAME || performance.now() - start > PICTURE_BUDGET_MS)) break;
-      pictureJobs.delete(key);
-      drawn++;
-      const shots = (studio ??= new ThumbnailStudio(game.renderer));
-      const { item } = job;
-      const came = (keys: string[]) => {
-        for (const k of keys) pictureDrawn(k);
-        if (keys.length > 0) saveThumbnailsSoon();
-      };
-      if (item.kind !== "prop") {
-        void drawThumbnailsAsync([item], shots).then(came);
-        continue;
-      }
-      // (A prop whose asset doesn't exist has no picture: its blank stays.)
-      if (!job.model) continue;
-      const subject = new Group();
-      for (const part of job.model.parts) subject.add(new Mesh(part.geometry, part.material));
-      subject.rotation.y = -0.6;
-      void shots.shootAsync(subject).then((url) => {
-        thumbnails.set(key, url);
-        came([key]);
-      });
-    }
-    // More ready than fitted: the rest next frame. (Those still loading schedule a frame when they're in.)
-    if (drawn < ready.length) schedulePictures();
-  }
 
   interaction = new Interaction(game, hud, () => editor, () => onChange());
   /** What the slices pulled out of boot() share (src/game/app-context.ts). */
@@ -753,6 +570,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   // The map's room (beside or above an open card) and framing things in it: src/game/room-framing.ts.
   const framing = new RoomFraming(ctx);
   const { pieceSpot, frameInRoom, plotFrame, inRoom, showWithEngine, trainFront, trainSpot } = framing;
+  const homeViews = new HomeViews({ ...ctx, isFixedPiece });
   // (An open signal card says what the signal shows now, as its aspect changes.)
   game.onMarksChanged = () => interaction?.marksChanged();
   game.keysTaken = () => interaction.piecesTakeKeys;
@@ -2532,7 +2350,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         game.depotView.setWorld(game.economy, game.layout);
         // (The ruins are the industries' models too.)
         game.syncRuins(true);
-        for (const key of drawThumbnails(industryItems)) pictureDrawn(key);
+        pictures.drawIndustries();
         game.invalidate();
       },
       (e: unknown) => {
@@ -2752,143 +2570,12 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       hud.setPaused(game.paused);
     }
   });
-  /**
-   * The opening view: a medium view of where track was last put down (else of the track built so far) or, on a bare
-   * map, the first two towns (in Game mode, with a hint to join them: Sandbox has no goals).
-   */
-  /**
-   * Back to the player's railway (the brand tapped): all the track they've laid, framed (or, before any, the first two
-   * towns), keeping the way the view faces.
-   */
+  // The opening view and the brand's Back to the railway: src/game/home-views.ts.
   function backToRailway(): void {
-    // The track, end to end (its pieces' ends and middles), or the first towns' stations if there's none yet.
-    const points: Vector3[] = [];
-    const end = createWorldConnector();
-    for (const id of game.layout.pieceIds()) {
-      const piece = game.layout.getPiece(id)!;
-      if (isFixedPiece(id) || piece.type === "riser") continue;
-      const c = pieceCentre(game.layout, id);
-      points.push(new Vector3(c.x, piece.y, c.z));
-      const n = getPieceDef(piece.type, piece.flipped).connectors.length;
-      for (let i = 0; i < n; i++) {
-        game.layout.worldConnector(connectorRef(id, i), end);
-        points.push(new Vector3(end.x, end.y, end.z));
-      }
-    }
-    if (points.length === 0) for (const t of game.landscape.towns.slice(0, 2)) points.push(new Vector3(t.station.x, 0, t.station.z));
-    if (points.length === 0) return;
-    // Facing along it (up a phone held upright), turned the shorter way round from where the view faces now.
-    const f = frameAlong(points, game.camera.fov, game.camera.aspect, GOAL_MARGIN);
-    const now = new Spherical().setFromVector3(game.camera.position.clone().sub(game.controls.target));
-    let theta = f.theta ?? now.theta;
-    if (Math.abs(Math.atan2(Math.sin(theta - now.theta), Math.cos(theta - now.theta))) > Math.PI / 2) theta += Math.PI;
-    // In the room the HUD leaves: below the top bar (and the goals), above the tray.
-    const r = game.canvas.getBoundingClientRect();
-    let top = 0;
-    for (const e of document.querySelectorAll(".hud .brand, .hud .actions, .hud .goals")) {
-      const b = e.getBoundingClientRect();
-      if (b.height > 0 && b.top < r.height / 3) top = Math.max(top, b.bottom - r.top);
-    }
-    // (Above the tools floating over the tray too, Draw and Turn, where they float: not on a phone, where they're in its row.)
-    let bottom = r.height;
-    for (const e of [hud.tray, ...document.querySelectorAll(".tray-draw, .tray-orient")]) {
-      const b = e.getBoundingClientRect();
-      if (b.height > 0) bottom = Math.min(bottom, b.top - r.top);
-    }
-    const fit = fitToRect(points, game.camera, now.phi, theta, { left: 0, top, right: r.width, bottom }, r.width, r.height, 24);
-    game.follow(-1);
-    game.director.glideTo(fit.target, Math.min(fit.distance, game.controls.maxDistance), { theta, duration: 0.9 });
+    homeViews.home();
   }
-
   function openingView(): void {
-    let at = loadLastBuilt(mode);
-    if (!at) {
-      // No note of it (an older save): the middle of the track built so far.
-      let n = 0;
-      let x = 0;
-      let z = 0;
-      for (const id of game.layout.pieceIds()) {
-        if (isFixedPiece(id) || game.layout.getPiece(id)!.type === "riser") continue;
-        const c = pieceCentre(game.layout, id);
-        x += c.x;
-        z += c.z;
-        n++;
-      }
-      if (n > 0) at = { x: x / n, z: z / n };
-    }
-    if (at) {
-      game.lookAt(new Vector3(at.x, 0, at.z), OPENING_DISTANCE, 1.0);
-      return;
-    }
-    const [a, b] = game.landscape.towns;
-    if (!a || !b) return;
-    // The two stations to join, along the screen's long side (up a phone held upright), close enough to see them.
-    const f = frameAlong([a.station, b.station], game.camera.fov, game.camera.aspect, GOAL_MARGIN);
-    game.lookAt(new Vector3(f.x, 0, f.z), f.distance, 0.95, f.theta);
-    // The hint toast shows across the top of the screen: the view leans toward the upper town (and stands back a
-    // little), so neither town is under it.
-    const up = [a.station, b.station].map((s) => new Vector3(s.x, 0, s.z).project(game.camera).y);
-    const top = up[0] > up[1] ? a.station : b.station;
-    const lean = 0.15;
-    game.lookAt(new Vector3(f.x + (top.x - f.x) * lean * 2, 0, f.z + (top.z - f.z) * lean * 2), f.distance * 1.3, 0.95, f.theta);
-    if (mode !== "game") return;
-    keepStartRuinsInView([a.station, b.station]);
-    // Their names over them for a while (as "Show me" does): the chip only says "Join two towns".
-    if (game.layout.pieceCount === game.stations.size + game.depots.size) {
-      const grid = game.landscape.grid;
-      const y = (p: { x: number; z: number }) => grid.groundY(Math.max(0, grid.cellAtWorld(p.x, p.z))) + 90;
-      const labels = goalLabels(game.camera, game.canvas, [a, b].map((t) => ({ x: t.station.x, y: y(t.station), z: t.station.z, text: t.name })), 9);
-      if (labels) game.flourishes.add(labels);
-    }
-    // A bare map: suggest the first job.
-    if (game.layout.pieceCount === game.stations.size + game.depots.size) {
-      window.setTimeout(() => {
-        if (game.layout.pieceCount === game.stations.size + game.depots.size) hud.toast(`Join ${a.name} and ${b.name} with track`, false, 6000);
-      }, 1200);
-    }
-  }
-  /**
-   * The opening view slid sideways (not drawn back) just enough that the old industries' ruins by the first towns are
-   * on the screen whole, their yards and buildings, if the towns' stations (`keep`) stay on it too. QA, 390 × 844: the
-   * starter's old farm stood at the screen's left edge, half off it. A few points projected, once, at the start.
-   */
-  function keepStartRuinsInView(keep: readonly { x: number; z: number }[]): void {
-    const mid = { x: keep.reduce((s, p) => s + p.x, 0) / keep.length, z: keep.reduce((s, p) => s + p.z, 0) / keep.length };
-    const span = Math.max(...keep.map((p) => Math.hypot(p.x - mid.x, p.z - mid.z)));
-    const ruins = (game.landscape.sites ?? []).filter((s) => !s.cleared && Math.hypot(s.centre.x - mid.x, s.centre.z - mid.z) < span * 1.5);
-    if (ruins.length === 0) return;
-    const margin = 12;
-    const width = game.canvas.getBoundingClientRect().width;
-    const sx = (x: number, y: number, z: number) => {
-      game.camera.updateMatrixWorld();
-      return ((new Vector3(x, y, z).project(game.camera).x + 1) / 2) * width;
-    };
-    // (A ruin's yard, buildings and stub: the box a tap on it finds it in, `ruinAt`'s.)
-    const corners = ruins.flatMap((s) => {
-      const c = Math.cos(s.piece.heading);
-      const n = Math.sin(s.piece.heading);
-      return [[-12, -30], [228, -30], [228, 130], [-12, 130]].map(([t, l]) => ({ x: s.piece.x + c * t - n * l, z: s.piece.z + n * t + c * l }));
-    });
-    for (let k = 0; k < 2; k++) {
-      const xs = corners.map((p) => sx(p.x, 30, p.z));
-      const lo = Math.min(...xs);
-      const hi = Math.max(...xs);
-      const dx = lo < margin ? margin - lo : hi > width - margin ? width - margin - hi : 0;
-      if (Math.abs(dx) < 1 || hi - lo > width - 2 * margin) return;
-      // The view's right, along the ground, and how many pixels a step of it moves the ground at the view's middle.
-      const target = game.controls.target.clone();
-      const right = new Vector3().setFromMatrixColumn(game.camera.matrixWorld, 0).setY(0).normalize();
-      const perMm = (sx(target.x + right.x * 100, 0, target.z + right.z * 100) - sx(target.x, 0, target.z)) / 100;
-      if (!(perMm > 0)) return;
-      const back = { target, distance: game.camera.position.distanceTo(target) };
-      const spherical = new Spherical().setFromVector3(game.camera.position.clone().sub(target));
-      game.lookAt(target.clone().addScaledVector(right, -dx / perMm), back.distance, spherical.phi, spherical.theta);
-      // (The first towns stay in view, or the view stays as it was.)
-      if (keep.some((p) => sx(p.x, 20, p.z) < margin || sx(p.x, 20, p.z) > width - margin)) {
-        game.lookAt(back.target, back.distance, spherical.phi, spherical.theta);
-        return;
-      }
-    }
+    homeViews.opening();
   }
 
 
@@ -3103,7 +2790,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   updateConnections(false);
 
   // The debug handle the e2e suites drive the game by (src/debug/debug-handle.ts: every member they use is typed there).
-  const debugHandle = installDebugHandle(game, { airports, airships, harbours: harbourTrade, editor: () => editor, hud, interaction, title, mode: () => mode, progress: () => progress, journal, note, audio, learn: (id: string) => ((id = RENAMED[id] ?? id), progress.learned.add(id), learned(id)), showMe: () => showGoal(), goals: () => goals, stickers: () => stickers, tips: () => tipsCtl.tips, situations: () => tipsCtl.situations, trayThumbnailsSaved: () => trayThumbnailsSaved, routeShown: () => routesCtrl.routeViewShown, routeLanes: () => routesCtrl.routeViewLaneLength, linesShared: () => linesCtrl.sharedLength, lines: { sheetLine: () => routesCtrl.sheetLine, sheetEngine: () => routesCtrl.sheetEngine, open: (id: number) => openLineSheet(id) }, chainHints: chainCtl.view, mapSettled: () => mapCtrl.settled, slots });
+  const debugHandle = installDebugHandle(game, { airports, airships, harbours: harbourTrade, editor: () => editor, hud, interaction, title, mode: () => mode, progress: () => progress, journal, note, audio, learn: (id: string) => ((id = RENAMED[id] ?? id), progress.learned.add(id), learned(id)), showMe: () => showGoal(), goals: () => goals, stickers: () => stickers, tips: () => tipsCtl.tips, situations: () => tipsCtl.situations, trayThumbnailsSaved: () => pictures.traySaved, routeShown: () => routesCtrl.routeViewShown, routeLanes: () => routesCtrl.routeViewLaneLength, linesShared: () => linesCtrl.sharedLength, lines: { sheetLine: () => routesCtrl.sheetLine, sheetEngine: () => routesCtrl.sheetEngine, open: (id: number) => openLineSheet(id) }, chainHints: chainCtl.view, mapSettled: () => mapCtrl.settled, slots });
   // (Its code is loaded the first time it's shown.)
   const statsCard = stats.available ? lazy(async () => new (await loadStatsCard()).StatsCard(hud.root, stats, (m) => hud.toast(m)), lazyFailed) : null;
   if (statsCard) hud.addStatsItem(() => statsCard.use((c) => c.show()));
@@ -3216,7 +2903,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   restoreSession(mode, opening.fromSave);
   // The loading screen's toys play their entry in full before it moves on (it's short, and capped).
   void entryPlayed().then(() => {
-    trayThumbnailsSaved = drawTrayThumbnails();
+    pictures.startTray();
     if (opening.linked) {
       enter(mode);
       openingView();
