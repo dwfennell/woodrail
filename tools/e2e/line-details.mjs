@@ -279,18 +279,21 @@ try {
       if (w.paused) w.paused = false;
       const e = w.economy;
       const r0 = e.routeOf(engine);
-      const start = { next: r0?.next ?? -1 };
+      const start = { next: r0?.next ?? -1, ticks: w.sim.ticks };
       let called = false;
       let left = false;
+      // (Done as soon as it has been to its stop and gone on. Else 240 game seconds, or 10 min on the clock: on CI's
+      // runner the game ran so slowly that 7 min (the old limit) ended before the train came to its stop, 2026-12-12.
+      // The suite's estimate in durations.json gives ci.mjs's kill (twice it) room for this.)
       const end = w.sim.ticks + 240 * 120;
-      const give = performance.now() + 420000;
+      const give = performance.now() + 600000;
       while (w.sim.ticks < end && performance.now() < give && !(called && left)) {
         const r = e.routeOf(engine);
         if (r?.at) called = true;
         else if (called) left = true;
         await new Promise((res) => setTimeout(res, 50));
       }
-      return { start, called, left, next: e.routeOf(engine)?.next ?? -1, ticks: w.sim.ticks };
+      return { start, called, left, next: e.routeOf(engine)?.next ?? -1, ticks: w.sim.ticks, ms: Math.round(performance.now() - (give - 600000)) };
     }, free);
     check("2. …and it runs: comes to a stop of the line and goes on", ran.called && ran.left, JSON.stringify(ran));
     await shot("5-running");
