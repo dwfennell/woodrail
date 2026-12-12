@@ -27,6 +27,7 @@ export function economyWorld(economy: Economy): InvariantWorld {
     intentOf: (engine) => economy.traffic.intentOf(engine),
     dispatched: (train) => !!economy.dispatcher?.holds(train),
     heldEngines: () => economy.dispatcher?.heldEngines() ?? [],
+    dispatcherPolicy: (engine) => economy.dispatcher?.policyHold(engine) ?? null,
     drive: (train) => economy.drive(train),
     busy: (train, engine) => {
       const found = economy.sim.findCar(engine);

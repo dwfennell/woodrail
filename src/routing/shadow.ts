@@ -223,7 +223,9 @@ export class ReservationShadow {
     const { sections, layout } = this.world;
     // (Held by a rule of sections' the core keeps (routing redesign §4.5): the room rule, a loop's last road, a convoy, the
     // swap planner, single-line working past a signal... Not for want of track: it books nothing, as for the room rule.)
-    const policy = sections.policyHold(engine);
+    // (With the dispatcher on, its own such rules (`Dispatcher.policyHold`: the search's order, a dead end one at a time),
+    // as sections'.)
+    const policy = sections.policyHold(engine) ?? this.world.dispatcherPolicy?.(engine) ?? null;
     if (policy) {
       out.refusal = { kind: "room", why: policy };
       return out;

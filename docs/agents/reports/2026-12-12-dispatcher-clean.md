@@ -1,0 +1,164 @@
+# Dispatcher clean-up: on toward the default (2026-12-12)
+
+Branch `claude/dispatcher-clean`, off main `e1727898`. A running report: each stage is a set of fixes landed together,
+with its gates. "On" is the dispatcher (`ROUTING_DISPATCHER=1 BALANCE_DISPATCHER=1 TICK_DISPATCHER=1 JAMS_DISPATCHER=1`),
+"off" is new games' default (sections and the router).
+
+Firm rules kept throughout: trains turn round only at line ends; never planned against a one-way signal where another
+way exists.
+
+Where main stood (on vs off): fz40 on 13 broke / 3 stalled, off 0 / 1; fz200 on 53 / 36, off 0 / 21; `npm test` on 57
+failures, off 0; balance:sweep 0–200 on 19 seeds miss a band, off 7; jams 24×3 on 8847.3 stops / 290.7 jams, off
+7830.0 / 361.7; bench:tick on ~743 µs, off ~954 µs.
+
+## Stage 1: fz40's breaks (all `heldFree`), and what they led to
+
+All 13 of main's fz40 breaks with the dispatcher on were `heldFree`: a train standing 5 s that the booking core in shadow
+would have booked on to a waiting point. Grouped by what held the train, and fixed by cause:
+
+| cause | seeds | kind |
+|---|---|---|
+| `DEAD_COME` followed only the booked road through a loop | fz40 21, 22, 34 | rule wrong |
+| `DEAD_COME` read two trains merging at points (both on trailing legs) as head on | fz40 21 | rule wrong |
+| `DEAD_COME` walked the other train's way back on past its own next turn, into another dead end | fz40 19 | rule wrong |
+| a move refused for where it ends (mid-line, or short of the loop it could wait in) while a later place on its way was free | fz40 4, 37 | rule too coarse |
+| the grant reported to sections (`grantedWay`) kept track the train had already left behind | fz40 18 | stale data |
+| the dispatcher's own order holds and dead-end holds, which the shadow takes as given from sections but didn't ask the dispatcher for | fz40 38; 13 and 30 with signals | the shadow's model |
+| the single-line rule judged a move by its booked loop road while another train stood on it (`ROAD_FREE` only for stretches of ≤ 2 trains) | fz40 38 with signals | left (see below) |
+
+The fz200 seeds the same fixes didn't clear, looked at one by one, gave four more:
+
+| cause | seeds | kind |
+|---|---|---|
+| sections read their own stale move for a train the dispatcher holds (`inDeadEnd`, `inRegionWay`, `slotUser`) | fz200 171 (`deadlock`, `heldFree`, `greenHeld`) | stale data |
+| `DEAD_BACK` (a train heading for the same buffer end turns and comes back) fired for the train *behind* | fz200 79 | rule wrong |
+| the head-on rule refused two trains each for the other, for good | fz200 89 | no tie-break |
+| no rule kept a loop's last road for a train coming the other way (sections' `lastRoadFor` has one) | fz40 22's stall, the routing case "fuzz seed 22, 600 s" | rule missing |
+
+### What changed (all with the dispatcher on only; off, nothing reads them)
+
+`src/routing/dispatcher.ts`:
+- **`DEAD_COME` (`comingBackBy`, its walk now `backMeets`):** at a loop's points the train coming back meets this move only
+  if every road does; on points, two ends that differ aren't head on (a merge) — a real meeting is on the plain track by
+  them; the walk stops at the other train's next turn (another dead end is that dead end's rule, §16 Q9).
+- **A move refused by `DEAD_COME` or the dead-end rule is tried on along its way (`onPast`):** to the first later place
+  it may rest at, its way there free (no other train standing on it or granted over it), past every single-line rule,
+  `DEAD_LOOP` judged at that place, and `DEAD_COME` judged only where it will stand (the train coming back is never
+  granted over track this one is granted through).
+- **`DEAD_BACK` only for a train between this one and the line's end (`aheadToEnd`).**
+- **Head on both ways:** the other refused at its last decision as head on with this one (fresh), both standing
+  `HEAD_TIE_S` (4 s), the search's plan with this move first delivering as many as any: the longer waiter goes (by engine
+  on a tie); the other then finds it on its way and waits. (Broken at once, it cost wren 37 stops of 561: most such
+  stand-offs end by themselves as a third train moves.)
+- **A loop's last road (`lastRoadBy`):** a move into a loop's road, every other road holding a train leaving by the points
+  this one leaves by, isn't granted while a train outside comes at the loop through those points: under way (moving, or
+  granted on), within `LAST_ROAD_NEAR` (12) nodes of them, not waiting on this one. It takes "fuzz seed 22, 600 s" off
+  `known-on.ts` (the loop knot: 16 / 10 / 14 stops, no stall). (Counting any train whose way passed the loop, own-03 lost
+  16 stops of 86 on a seed, 269 refusals in a run.)
+- **`grantedWay` from the train's front on:** what it stands on and its way on, not the track behind it.
+- **Points a running train is committed to keep their granted road in every new hold (`committedPoints`, `setHold`'s
+  `keep`):** those under its front, or the next on its granted way with its front within `COMMIT_MM` (40 mm: the router
+  looks again only every few ticks, too late to throw them). A hold rebuilt as its route moves on (it leaves its stop),
+  or a grant made a few mm short of points, could name their other road; the train ran over them as set, and `wrongRoad`
+  judged it by the new way (own-10 seeds 2 and 3, complex-1, rowan-1: latent on main, found by the jams as the timing
+  moved). And a line isn't taken back from sections (`handBack`) while one of its trains runs onto facing points
+  (own-10 seed 2: taken back as its front came onto points 92, which sections had set).
+- **`Dispatcher.policyHold`:** the search's order verdict (its move free, no hand rule against it, fewer delivering with it
+  moving now: as sections' `feasible` and `first-come`) and a dead end one train at a time (as sections' `dead-end`), while
+  freshly decided. Single-line, coming-back, head-on, nose-to-nose, locked-points and blocked holds stay checked.
+
+`src/routing/shadow.ts`, `src/sim/invariants.ts`, `src/routing/harness.ts`, `src/game/dev-checks.ts`: the shadow asks
+`dispatcherPolicy` beside `Sections.policyHold` (§4.5: the core keeps the holder's rules). This is the one change to how
+an invariant judges rather than how trains run; it covers only the two kinds sections already had exempted.
+
+`src/economy/moves.ts`: sections ask a dispatcher train's grant (`dispatchedWay`), not their own stale move, in
+`inDeadEnd`, `inRegionWay` (`moveOn`) and `slotUser`, as `sectionUser` already did. Off, `dispatchedWay` is undefined and
+the code is as before.
+
+Tried and dropped:
+- **`ROAD_FREE_MAX` 2 → 9** (the free road round a train standing on the booked loop road, in any stretch): it clears 38
+  with signals, but the jams split (own-01 +8 stops −10 jams, wren −14 stops); left at 2.
+- **A detour for a move refused by `DEAD_COME`** (fz200 113: its turn planned in the dead end another train stood in):
+  it made the short routing case "fuzz seed 22" stall in its 300 s (granted through points into the far dead end while
+  the train in the near one faced out over them). Not landed.
+- **Counting a loop road as no way round while a third train is on it or granted over it:** it fixed 22 but broke 4 and
+  37 again; `lastRoadBy` fixes 22 by its cause instead.
+- **Committed points by braking distance, or as the track has them for every hold:** the first kept far points of a way
+  that came back over the same points (complex-1 `wrongRoad` at 206) and points the router could still throw; the second
+  cost complex-1 35 stops and rowan-1 36 on a seed. Kept to under the front or within 40 mm, from the grant.
+
+Left, with cause, for the next stage: fz40 38 with signals (above); fz200 142 and 186 with signals (the block rule bars
+waiting at a path block's exit signal: tuned on rowan-3, not touched here); fz200 64 with signals and 113 (above); fz200
+66 with signals (`greenHeld`).
+
+### Gates
+
+Main for every comparison is `e1727898`, run here the same way side by side (4 cores).
+
+**Dispatcher off: identical to main** (measured at `02267f8`; every later commit touches only `dispatcher.ts`, which
+isn't built with the dispatcher off).
+- Trajectory hashes (`scripts/trajectory/trajectory.mjs --base origin/main -- src/economy src/routing`, the dispatcher-on
+  routing cases left out): 1341 sims, 288,583 simulated seconds; the 5 that differ are all tests that switch the
+  dispatcher on (the knots' trap twice, step 6's hand-run ring, step 7's and step 8's dispatcher-on cases).
+- fz40: the same lines (seed 39 stalls, too-many); 0 broke.
+- balance:sweep 0–40: all 41 seed lines identical (0 missed a band).
+- jams 24 × 3: every map's every field identical (7830.0 stops, 361.7 jams).
+
+**Dispatcher on**, branch at `4d7cd8a`:
+
+| | main | branch |
+|---|---|---|
+| fz40 | 13 broke (all `heldFree`), 3 stalled (22, 37, 39) | 1 broke (38 with signals, `heldFree`), 2 stalled (37, 39) |
+| jams 24 × 3: stops / jams | 8847.3 / 290.7 | 8889.7 / 285.0 |
+| jams: maps breaking an invariant | own-12 (`deadlock`, 3/3) | own-12, the same |
+| balance 0–40 (at `d1cfe60`) | 2 miss a band (9, 21) | every seed line identical |
+| routing cases (both modes, `src/routing/cases`) | dispatcher-on known: 4 | known: 3 ("fuzz seed 22, 600 s" passes); all pass |
+
+fz40's two stalls: 37 (4 s, as on main) and 39 (stalls with the dispatcher off too). Both fz40 runs fail the shard test
+"a stall only with a signal ring" on the same seeds (its stall list is the dispatcher-off one), main and branch alike.
+
+Jams by map (means over seeds 1–3), the maps that moved:
+
+| map | stops main → branch | jams main → branch |
+|---|---|---|
+| complex-2 | 464.7 → 470.3 | 6.0 → 6.3 |
+| complex-3 | 488.0 → 523.3 | 9.3 → 2.3 |
+| own-01-single-loops | 63.3 → 63.7 | 23.7 → 23.7 |
+| own-03-terminus | 83.7 → 82.0 | 25.7 → 25.7 |
+| own-08-branch | 84.0 → 83.3 | 12.0 → 12.0 |
+| own-10-depots | 75.3 → 71.3 | 6.3 → 6.7 |
+| rowan-1 | 493.0 → 500.3 | 26.3 → 27.0 |
+
+The other 17 maps identical, field for field.
+
+**fz200 (200 seeds × 1800 s), dispatcher on:**
+
+| | main | branch |
+|---|---|---|
+| broke an invariant | 53 seeds (`heldFree` 51 lines, `deadlock` 4, `greenHeld` 2) | 7 (`heldFree` 6, `greenHeld` 1) |
+| stalled (said stuck) | 36 | 31: every one also a stall on main; 22, 64, 69, 70, 171 came off, none went on |
+
+The 7 left: 113 (plain; its turn planned in the dead end another train stands in, a detour tried and dropped above), and
+with signals 38 (the single-line rule on the booked loop road, `ROAD_FREE_MAX`), 64, 142, 186 and 149 (the block rule:
+no waiting at a path block's exit signal), 66 (`greenHeld`).
+
+**`npm test` with `ROUTING_DISPATCHER=1` (the whole suite):** main 57 failed of 8871, branch 50 failed of 8883 (the 12 more
+are `dispatcher-clean.test.ts`). None fails on the branch that passes on main. The 7 that now pass: the §12 "follower
+needing the other road" payoff tests (four: crossover, plain, single-line working, wye), step 7's hand-run train at points
+set for a routed one, the fuzz's `heldFree` (8 seeds × 300 s), and the case "fuzz seed 22, 600 s".
+
+**bench:tick** (the sim and economy tick over the 10 bug maps, µs summed; main and branch alternately, six runs each, on an
+idle machine): dispatcher off, median 759.3 main / 730.6 branch; on, 589.7 / 591.7. Both inside a run's spread (off: main
+692–785, branch 689–794): noise.
+
+**CI:** run 49020749063 on `4d7cd8a` green: unit 4/4, lint, plan + build and the 12 e2e shards.
+
+**Checks:** `npm run typecheck` and `npm run lint` clean.
+
+A note on the history: the branch's first six commits (to `02267f8`) went up without the session trailer lines and two
+say "wip"; a squash-merge lands it cleanly.
+
+## Stage 1 in one line
+
+Dispatcher on: fz40 13 → 1 broke, fz200 53 → 7 broke and 36 → 31 stalled, `npm test` 57 → 50 failures, jams +42 stops
+−5.7 jams with no new break; dispatcher off identical to main; tick time unchanged.

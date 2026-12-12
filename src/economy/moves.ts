@@ -145,9 +145,23 @@ export class Moves {
     for (const [u, st] of this.h.states) {
       if (u === engine) continue;
       if (this.claims(st, r, now)) return u;
-      if (st.move?.steps.some((x) => pieces.has(x.pieceId))) return u;
+      if (this.moveOn(u, st, pieces)) return u;
     }
     return -1;
+  }
+
+  /**
+   * Is `u`'s move onto any of `pieces`: sections' own, or for a train the dispatcher holds its grant (`dispatchedWay`):
+   * sections' own move for it goes stale once the dispatcher takes it (fuzz seed 171, dispatcher on: a dead end taken as
+   * claimed for a minute by the routed train's move sections had made for it at the start, the train long gone).
+   */
+  private moveOn(u: number, st: TrainState, pieces: ReadonlySet<number>): boolean {
+    const dw = DISP_SECTIONS.on ? this.host.dispatchedWay?.(u) : undefined;
+    if (dw) {
+      for (const p of dw) if (pieces.has(p)) return true;
+      return false;
+    }
+    return !!st.move?.steps.some((x) => pieces.has(x.pieceId));
   }
 
   /**
@@ -238,7 +252,7 @@ export class Moves {
     for (const [u, st] of this.h.states) {
       if (u === engine) continue;
       if (this.claims(st, r, now) && (!st.claimWay || [...st.claimWay].some((p) => pieces.has(p)))) return u;
-      if (st.move?.steps.some((x) => pieces.has(x.pieceId))) return u;
+      if (this.moveOn(u, st, pieces)) return u;
     }
     return -1;
   }
@@ -836,8 +850,14 @@ export class Moves {
       // where the two fit (ring1, three trains, a pair of signals: the one at the signal waits for a loop road the one
       // behind can only leave into the waiting point).)
       if (sl.kind === "signal" && (this.follows(info, engine, u) || (!this.guardedIn(sl) && this.followsIn(info, slot, engine, u))) && this.fitBehind(info, sl, engine, u)) continue;
-      const m = this.h.states.get(u)?.move;
-      if (m && (m.dest === slot || m.through.includes(slot))) return u;
+      // (A train the dispatcher holds: on its grant into the slot (`moveOn`), not sections' stale move for it.)
+      const dw = DISP_SECTIONS.on ? this.host.dispatchedWay?.(u) : undefined;
+      if (dw) {
+        for (const p of dw) if (pieces.has(p)) return u;
+      } else {
+        const m = this.h.states.get(u)?.move;
+        if (m && (m.dest === slot || m.through.includes(slot))) return u;
+      }
       const t = this.sim.findCar(u)?.train;
       if (t && t.bogies.some((b) => pieces.has(b.pieceId))) return u;
     }

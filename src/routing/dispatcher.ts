@@ -26,7 +26,8 @@ import { next, waysFrom } from "./graph";
 import { isPoints } from "./router";
 import { holdsOf } from "./holds";
 import { passingOf } from "./blocks";
-import { STAND_SHORT } from "../economy/sections";
+import { STAND_SHORT, topologyOf } from "../economy/sections";
+import { trainLength } from "../sim/train-cars";
 import { q9Mirror, blockerOf, bodyOf, branchesOf, buildTrain, PLAN_FROM_ROAD, DISPATCH_STATES, FAIR_TURNS, relocate, REROUTE_AFTER_S, search, snapsOf, stretchOf, withDetours, type DTrain, type RouteView, type Snap } from "./stretch";
 
 /** §13.5 step 2, the dispatcher owning the points on its grants: on, unless OWNER=0 (for comparing runs). */
@@ -41,6 +42,12 @@ export const DEAD = { on: ((globalThis as { process?: { env: Record<string, stri
 export const SINGLE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).SINGLE !== "0" };
 /** The most pieces a single line runs (a longer run, or a ring of plain track with no points: not booked). */
 const SINGLE_MAX = 400;
+/** A running train's way rebuilt: the next points of its old grant, its front this near them (mm, about a router look's run), are kept as granted. */
+const COMMIT_MM = 40;
+/** `lastRoadBy`: how near (nodes along its way, about a piece each) a train counts as coming at the loop. */
+const LAST_ROAD_NEAR = 12;
+/** Head on both ways (each refused for the other): broken once both have stood this long (s); a stand-off that lasts. */
+const HEAD_TIE_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HEAD_TIE_S ?? 4);
 
 /** `headOnAhead`'s ways, per booked way (its `pos`, shared by the copies `relocate` makes) and node. */
 /** `deadTarget` per booked way and node. */
@@ -57,7 +64,7 @@ const CLAIM_AHEAD = Number(((globalThis as { process?: { env: Record<string, str
  */
 export const HELD_ONLY = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HELD_ONLY === "1" };
 /** How long a train stands refused by the reservation book before it goes anyway (§13.6.2). */
-const RESERVE_TIMEOUT_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).RESERVE_TIMEOUT_S ?? 10);
+const RESERVE_TIMEOUT_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).RESERVE_TIMEOUT_S ?? 4);
 /** §13.6.2's reservation book (`reservedBy`): off unless RESERVE=1 (a prototype under measure). */
 export const RESERVE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).RESERVE === "1" };
 /** §13.6's safety check over the stretch (`safeOrder`): off unless SAFE=1 (a prototype under measure). */
@@ -358,6 +365,14 @@ export interface Hold {
   waitWhy?: "single" | "blocked" | "other";
   /** …the single lines on it and the end it heads for on each (line → end ref). */
   wantLines?: Map<number, number>;
+  /**
+   * Held by a rule of the dispatcher's own, not for want of track (`policyHold`): "order" (the search's word: with its
+   * move free, the others delivering do better with it waiting, as sections' `feasible` and `first-come`), "dead-end" (a
+   * dead end one train at a time, as sections' `dead-end`). Undefined: not so held.
+   */
+  policy?: "order" | "dead-end";
+  /** Refused at its last decision as head on (`headOnAhead`) with that train (its engine; −1: not). */
+  headWait?: number;
 }
 
 /** §13.6: a train's way (piece → the end its front comes onto it by) along its booked way from node `from`, its next two legs. */
@@ -486,6 +501,19 @@ export class Dispatcher {
     // (A table another dispatcher on this sim left: not its holds.)
     this.holdsBy.clear();
     if (TURN_ASK.on && typeof host.sim.onTurnedRound === "function") this.unhookTurned = host.sim.onTurnedRound((id) => this.turnedIds.add(id));
+  }
+
+  /**
+   * Held by a rule of its own, not because its way is taken (`Hold.policy`): which (null: not so held). Only as last
+   * decided, and only while that's fresh (decided again within `RETRY_TICKS` and a look): a hold that's no longer
+   * looked at is a lost wake, and stays the shadow's to find. The booking core keeps the holder's rules (routing
+   * redesign §4.5), so its shadow takes these as given, as it takes sections' (`Sections.policyHold`).
+   */
+  policyHold(engine: number): string | null {
+    const h = this.holdsBy.get(engine);
+    if (!h?.policy || this.handedOff.has(engine)) return null;
+    if (this.host.sim.ticks - h.decided > RETRY_TICKS + LOOK_TICKS) return null;
+    return h.policy;
   }
 
   /** The engines it holds something for (`staleHold`: each a routed train on the track). */
@@ -650,7 +678,7 @@ export class Dispatcher {
         const g = o.aside.group;
         const moved = g.some((x) => (this.host.route(x)?.next ?? -1) !== (this.handedOff.get(x)?.aside?.next ?? -1));
         const due = moved || o.rev !== rev || this.host.sim.ticks - o.at >= ASIDE_MAX_S * 120;
-        if (!due || g.some((x) => this.host.asideNow?.(x))) continue;
+        if (!due || g.some((x) => this.host.asideNow?.(x) || this.committedHere(x).length > 0)) continue;
         // (Back with none got on (sections couldn't step one aside either): not handed over again till the track changes,
         // else it goes round, the stall said and unsaid each time (fuzz seed 22).)
         if (!moved && o.rev === rev) this.asideFailed.set([...g].sort((a, b) => a - b).join(","), rev);
@@ -665,7 +693,9 @@ export class Dispatcher {
       const failed = mates.some((x) => this.host.swapFailed?.(x));
       if (o.rev === rev && !failed) continue;
       // (Its line's together: one back while another's still the planner's would put two owners on one line.)
-      if (mates.some((x) => this.host.swapping?.(x))) continue;
+      // (Nor while one runs onto points (`committedHere`): sections set them for it, and a grant now could lie another way,
+      // too late to throw them (own-10 seed 2: taken back as its front came onto points 92; wrongRoad).)
+      if (mates.some((x) => this.host.swapping?.(x) || this.committedHere(x).length > 0)) continue;
       for (const x of mates) this.handedOff.delete(x);
       this.gateVer++;
       if (failed) this.handOffFailed.set(line, rev);
@@ -888,6 +918,10 @@ export class Dispatcher {
       if (h) {
         const oldT = h.t;
         const oldPath = h.path;
+        // (The old grant's points it's committed to, running: those under its front, or the next on its old way when its
+        // front is within `COMMIT_MM` of them (the router looks again only every few ticks, too late to throw them for a way
+        // built afresh): it goes over them as they're set for that grant, whatever the new way says.)
+        const committed = this.committedPoints(s.key, h);
         h.t = t;
         h.sig = sig;
         h.trainId = trainId;
@@ -946,7 +980,11 @@ export class Dispatcher {
         // waits to run along from its other end (user-2026-11-21, seed 1: kept past its stop onto the line Seven stood
         // at the far end of, nose to nose for good); else kept along its booked road only, as before.)
         if (roads && kept.some((n) => n >= t.main) && this.singleLineBy(s.key, t, kept) >= 0) [end, kept] = keptEnd(false);
-        this.setHold(h, end, end === t.at ? [] : this.pathTo(t, end));
+        // (Each such points as its old grant had them: dropped or turned another way, the way it was steered was gone as it
+        // came onto them, and `wrongRoad` judged it by the plan or the new way (own-10 seed 3: rebuilt as it left its stop,
+        // its route on to the next, the new way out of points 39 by their other road, set and locked for the old grant
+        // with its front a piece short of them).)
+        this.setHold(h, end, end === t.at ? [] : this.pathTo(t, end), committed);
       } else {
         const nh: Hold = { t, sig, end: t.at, path: [], rem: new Map(), points: [], aim: -1, stood: -1, passed: 0, trainId, waitsOn: -1, decided: -Infinity, short: -1 };
         this.holdsBy.set(s.key, nh);
@@ -996,7 +1034,11 @@ export class Dispatcher {
   }
 
   /** Set a hold to end at node `end` along `path` (from where the train stands): the run left beyond each front piece. */
-  private setHold(h: Hold, end: number, path: number[]): void {
+  /**
+   * `keep`: points it's committed to (`committedPoints`, from the hold as it was), kept in its new hold as they were
+   * granted, whatever the new way says: worked out here unless the caller replaced its way (`h.t`) before.
+   */
+  private setHold(h: Hold, end: number, path: number[], keep: Hold["points"] = this.committedPoints(h.t.key, h)): void {
     this.holdVer++;
     const t = h.t;
     // (Never past a turn: the run to the line end before it; the sim turns it there.)
@@ -1055,6 +1097,7 @@ export class Dispatcher {
       const fp = t.pos[i][t.pos[i].length - 1];
       if (i >= t.main && !mainPieces.has(fp) && waysFrom(this.host.layout, fp, t.frontEn[i]).length < 2) h.aim = fp;
     }
+    this.keepCommitted(h, keep);
   }
 
   private decide(tsIn: DTrain[], snaps: Snap[], engine: number): void {
@@ -1071,6 +1114,7 @@ export class Dispatcher {
     const k = ts.findIndex((t) => t.key === engine);
     if (!h || k < 0 || ts[k].fixed) return;
     h.decided = this.host.sim.ticks;
+    h.headWait = -1;
     const t0 = performance.now();
     // (A train with its front on points goes the way they lie: they can't be thrown under it. Its moves out by another
     // road aren't moves (own-01: granted off points lying the other way, it stood at the signal on their other exit for
@@ -1324,11 +1368,13 @@ export class Dispatcher {
     // is on, or is granted onto, heading for its other end, isn't granted; it waits where it is (its last place clear of
     // points before the line), and the longest waiter goes first (asks are decided longest waiter first).)
     let singleBy = -1;
+    let singleRule = "";
     if (to >= 0 && !q9 && OWNER.on && SINGLE.on) {
       const w = ways[k];
       const tt = wayAt(w, placed[k], ts[k]);
       const way = this.pathTo(tt, to);
       singleBy = this.singleLineBy(engine, tt, way);
+      if (singleBy >= 0) singleRule = "line";
       // (`SINGLE_CUT`: refused onto a single line, granted up to its last waiting place before it (a loop's road), not
       // held where it stands: fuzz seed 149, the east-bound train's move ran through the loop onto the line a west-bound one
       // came along; refused whole, it stood on the line before the loop, and that one and the train in the loop waited on it.)
@@ -1347,21 +1393,31 @@ export class Dispatcher {
       // loop's road), and never comes onto that one, isn't held for the train there: it waits in the loop (fuzz seed 149: held
       // in its dead end for good, the train in the other one waiting on it in turn).)
       if (singleBy < 0 && DEAD.on) {
-        const by = this.deadEndBy(engine, tt, ts);
-        let inLoop = false;
-        if (by >= 0 && DEAD_LOOP.on && tt.wait[to]) {
-          const s2 = this.deadTarget(tt, tt.at, true);
-          const seg = this.singleOf();
-          inLoop = s2 >= 0 && !this.pathTo(tt, to).some((n) => tt.pos[n].some((p) => seg.get(p) === s2));
-        }
-        if (!inLoop) singleBy = by;
+        singleBy = this.deadBy(engine, tt, ts, to);
+        if (singleBy >= 0) singleRule = "dead";
       }
       // (`DEAD_COME`: onto track a train in a dead end comes back over once it turns there (its way from its turn on to
       // its next waiting place), the other way: refused, as for one on that line already (line1+siding 3×one opposed: granted
       // out of the loop toward the junction while the one in the far dead end turned, the two met between; nose to nose).)
       // (Not with signals laid: there a move up to a signal's waiting point on the line is the signals' to keep apart, and
       // refused, the line1 sig cases stood for good.)
-      if (singleBy < 0 && DEAD_COME.on && this.host.layout.signalCount === 0) singleBy = this.comingBackBy(engine, tt, way, placed);
+      if (singleBy < 0 && DEAD_COME.on && this.host.layout.signalCount === 0) {
+        singleBy = this.comingBackBy(engine, tt, way, placed);
+        if (singleBy >= 0) singleRule = "come";
+      }
+      // (Refused by those two only for where the move ends (on the line between points, where the train coming back runs,
+      // or short of the loop it would wait in): on along its way to a later place its track is free to, past every
+      // single-line rule, it's out of that one's way; it goes there (fuzz seeds 4 and 37: held at the line's mouth for a
+      // train turning in the far dead end, while its own turn, in the near dead end, was free; 13 and 30 with signals:
+      // held in its dead end, its move ending on the line short of the loop it could wait in).)
+      if (singleBy >= 0 && (singleRule === "dead" || singleRule === "come")) {
+        const on = this.onPast(engine, tt, to, ts, placed, k, taken);
+        if (on >= 0) {
+          to = on;
+          singleBy = -1;
+          singleRule = "";
+        }
+      }
       if (singleBy >= 0) to = -1;
     }
     // (Points on the move the router has locked for another train, or another train is on: not granted; it waits on that
@@ -1404,7 +1460,33 @@ export class Dispatcher {
       const intoTurn = tt.turned[to] === 1 || this.pathTo(tt, to).some((n) => tt.turned[n] === 1);
       if (mi > 0 && r.first[mi] < 0 && r.order.length > 0 && members[r.order[0].k] === k && (intoTurn || !HEAD_TRUST_TURN)) headBy = -1;
     }
+    // (Head on both ways: the other refused at its last decision as head on with this one, so neither would ever go. Once
+    // both have stood `HEAD_TIE_S`, the longer waiter goes (by engine on a tie), if the search's plan with this move first
+    // delivers as many as any: the other then finds it on its way and waits (fuzz seed 89: two trains bound for one stop in
+    // a loop's road from either side, each refused for the other, for good). Not sooner: most such stand-offs end by
+    // themselves as a third train moves, and breaking them at once cost wren 37 stops of 561.)
+    if (headBy >= 0 && r.first[0] > 0 && r.first[0] >= r.plain && ways === placed) {
+      const oh = this.holdsBy.get(headBy);
+      const now = this.host.sim.ticks;
+      if (oh && oh.headWait === engine && now - oh.decided <= RETRY_TICKS + LOOK_TICKS && h.stood >= 0 && oh.stood >= 0 && now - Math.max(h.stood, oh.stood) >= HEAD_TIE_S * 120) {
+        const mine = h.stood;
+        const theirs = oh.stood < 0 ? Infinity : oh.stood;
+        if (mine < theirs || (mine === theirs && engine < headBy)) headBy = -1;
+      }
+    }
+    h.headWait = headBy;
     if (headBy >= 0) to = -1;
+    // (A loop's last free road kept for a train coming the other way (sections' `lastRoadFor`): a move into a loop's road,
+    // every other road of it taken by a train leaving by the points this one leaves by, isn't granted while another comes
+    // at the loop through those points: the loop full, neither could pass (fuzz seed 22: out of the stub into the loop's
+    // last road, the train in the other road bound out the same way, the third coming in along the line; for good).)
+    if (to >= 0 && !q9 && OWNER.on) {
+      const by = this.lastRoadBy(engine, wayAt(ways[k], placed[k], ts[k]), to, placed);
+      if (by >= 0) {
+        to = -1;
+        headBy = by;
+      }
+    }
     let noseBy = -1;
     // (Never to stand nose to nose: a move ending with its front against another lever-on train's front on the next piece
     // isn't granted (the sim keeps a gap there and holds it short: netActed; and two noses together is a head-on with
@@ -1553,11 +1635,19 @@ export class Dispatcher {
       }
     }
     if (to < 0 && (this.handOff(engine) || this.handAside(engine, members.map((m) => placed[m].key)))) return;
+    // (Why, for the reservation shadow (`policyHold`): the search's order with its move free and no other rule against it,
+    // or a dead end one train at a time; anything else (its way taken, a single line, head on, nose to nose, locked
+    // points) is checked against the core as a hold for want of track.)
+    h.policy = undefined;
+    if (to < 0 && turnBy < 0 && knotBy < 0 && headBy < 0 && lockedBy < 0 && noseBy < 0) {
+      if (singleBy >= 0 && singleRule === "dead") h.policy = "dead-end";
+      else if (singleBy < 0 && r.first[0] >= 0 && r.first[0] < r.plain) h.policy = "order";
+    }
     if (to < 0) {
       if (r.first[0] < 0) this.heldBlocked++;
       else this.heldOrder++;
       if (this.debug && this.notes.length < 400)
-        this.notes.push(`${(this.host.sim.ticks / 120).toFixed(0)}s train ${engine} held ${r.first[0] < 0 ? "blocked" : "order"}: at ${ts[k].at} end ${h.end} first ${r.first[0]} plain ${r.plain}/${r.of} members ${members.length} wait-ahead ${branchesSummary(placed[k])} taken-by ${takenBy(placed, k, this.holdsBy)} why t${turnBy} s${singleBy} l${lockedBy} h${headBy} n${noseBy} k${knotBy} u${unsafeBy} r${reservedBy} firstTo ${r.firstTo[0]} order ${r.order.map((m) => placed[members[m.k]].key + "@" + m.to).join(",")}`);
+        this.notes.push(`${(this.host.sim.ticks / 120).toFixed(0)}s train ${engine} held ${r.first[0] < 0 ? "blocked" : "order"}: at ${ts[k].at} end ${h.end} first ${r.first[0]} plain ${r.plain}/${r.of} members ${members.length} wait-ahead ${branchesSummary(placed[k])} taken-by ${takenBy(placed, k, this.holdsBy)} why t${turnBy} s${singleBy}${singleRule} l${lockedBy} h${headBy} n${noseBy} k${knotBy} u${unsafeBy} r${reservedBy} firstTo ${r.firstTo[0]} order ${r.order.map((m) => placed[members[m.k]].key + "@" + m.to).join(",")}`);
       return;
     }
     h.passed = 0;
@@ -1566,13 +1656,93 @@ export class Dispatcher {
     // (Grants cut back so this move could go (`clearsFirst`), still as they were when it was weighed.)
     for (const c of this.cuts) if (c.h.path === c.path) this.setHold(c.h, c.path[c.k], c.path.slice(0, c.k + 1));
     this.cuts.length = 0;
+    // (Points it's committed to, running (`committedPoints`, by its hold as it is), as they're set: a grant through them by
+    // another road comes too late to throw them (own-10 seed 2: granted out of points 39 by their other road with its front
+    // a few mm short).)
+    const committed = this.committedPoints(engine, h);
     // (Granted: its way (a detour's, if that's it) from where it stands to the move's waiting point.)
     const t = wayAt(ways[k], placed[k], ts[k]);
     // (Its way now a detour's, if that's what it's granted: moved along it from here on, its route the same.)
     if (t.pos !== h.t.pos) h.t = t;
     const path = this.pathTo(t, to);
-    if (path.length > 0) this.setHold(h, to, path);
+    if (this.debug && this.notes.length < 400) this.notes.push(`${(this.host.sim.ticks / 120).toFixed(0)}s train ${engine} granted to ${to}: ${path.map((n) => t.pos[n][t.pos[n].length - 1]).join(",")}${ways !== placed ? " (detour)" : ""}`);
+    if (path.length > 0) this.setHold(h, to, path, committed);
+    else this.keepCommitted(h, committed);
     this.host.granted?.(engine);
+  }
+
+  /**
+   * The points of `h`'s grant (as it is, before a new hold is set) that `engine`'s train, running, is committed to: under
+   * its front, or the next after its front piece on the granted way, its front within `COMMIT_MM` of them (the router looks
+   * again only every few ticks, too late to throw them). Each as granted (first pass only, on a way that comes back over the
+   * same points). A new hold keeps them so (`setHold`'s `keep`), whatever its way says: else the way it was steered was gone
+   * as it came onto them, and `wrongRoad` judged it by a way it couldn't take (own-10 seed 3: rebuilt as it left its stop,
+   * its route on to the next, the new way out of points 39 by their other road; seed 2: granted so a few mm short).
+   */
+  private committedPoints(engine: number, h: Hold): Hold["points"] {
+    const train = this.host.sim.findCar(engine)?.train;
+    if (!train || train.speed <= 0 || h.points.length === 0) return [];
+    const net = this.host.drive(train);
+    if (net === 0) return [];
+    const layout = this.host.layout;
+    const c = capAt;
+    Object.assign(c, net > 0 ? train.bogies[0] : train.bogies[train.bogies.length - 1]);
+    if (net < 0) flipCursor(layout, c);
+    const piece = layout.getPiece(c.pieceId);
+    if (!piece) return [];
+    const q0 = h.points.find((q) => q.p === c.pieceId);
+    if (q0) return [q0];
+    const left = pathLength(getPieceDef(piece.type, piece.flipped).paths[c.pathIndex].geom) - c.s;
+    if (left > COMMIT_MM) return [];
+    // (The next piece after its front piece along the granted way.)
+    for (let k = 0; k + 1 < h.path.length; k++) {
+      const a = h.t.pos[h.path[k]];
+      if (a[a.length - 1] !== c.pieceId) continue;
+      const b = h.t.pos[h.path[k + 1]];
+      const q = h.points.find((x) => x.p === b[b.length - 1]);
+      return q ? [q] : [];
+    }
+    return [];
+  }
+
+  /**
+   * The points `engine`'s train, running, is committed to, by the road it takes over them, as the track has it: under its
+   * front (the road its axle is on), or the next ahead of its front piece, its front within `COMMIT_MM` of them (as they
+   * lie: the router looks again only every few ticks, too late to throw them). A line isn't taken back from sections while
+   * one of its trains runs onto points so (`handBack`).
+   */
+  private committedHere(engine: number): Hold["points"] {
+    const train = this.host.sim.findCar(engine)?.train;
+    if (!train || train.speed <= 0) return [];
+    const net = this.host.drive(train);
+    if (net === 0) return [];
+    const layout = this.host.layout;
+    const c = capAt;
+    Object.assign(c, net > 0 ? train.bogies[0] : train.bogies[train.bogies.length - 1]);
+    if (net < 0) flipCursor(layout, c);
+    const piece = layout.getPiece(c.pieceId);
+    if (!piece) return [];
+    const def = getPieceDef(piece.type, piece.flipped);
+    const path = def.paths[c.pathIndex];
+    const ex = pathExitConnector(def, c.pathIndex, c.reversed);
+    const en = ex === path.from ? path.to : path.from;
+    if (ex < 0 || en === undefined || en === null) return [];
+    if (waysFrom(layout, c.pieceId, en).length > 1) return [{ p: c.pieceId, en, ex, from: 0 }];
+    if (pathLength(path.geom) - c.s > COMMIT_MM) return [];
+    const nx = next(layout, c.pieceId, ex);
+    if (!nx) return [];
+    const ways = waysFrom(layout, nx.pieceId, nx.entry);
+    if (ways.length < 2) return [];
+    const w = ways.find((x) => x.option === pointsWayFrom(layout, nx.pieceId, nx.entry, ways.length));
+    return w && w.exit >= 0 ? [{ p: nx.pieceId, en: nx.entry, ex: w.exit, from: 0 }] : [];
+  }
+
+  /** Each of `committed` (`committedPoints`, before a new hold was set) into `h.points` as it was granted. */
+  private keepCommitted(h: Hold, committed: Hold["points"]): void {
+    if (committed.length === 0) return;
+    const ps = new Set(committed.map((q) => q.p));
+    h.points = [...h.points.filter((q) => !ps.has(q.p)), ...committed.map((q) => ({ ...q, from: 0 }))];
+    this.holdVer++;
   }
 
   /** The train in a held train's way: on its next move's track as it stands, where its hold ends, or on its way there. */
@@ -1793,19 +1963,34 @@ export class Dispatcher {
   grantedWay(engine: number): { pieces: ReadonlySet<number>; exits: ReadonlyMap<number, number> } | null {
     const h = this.holdsBy.get(engine);
     if (!h) return null;
+    // (Only what it stands on and its way on from its front: the hold is built where it stood when granted and isn't cut
+    // as it runs, and the track it has left behind is free (fuzz seed 18: a hand-run train held by sections for good
+    // for the routed train's grant through the points behind it, the routed train far off toward its line's end).)
+    const train = this.host.sim.findCar(engine)?.train;
+    const fp = train ? (this.host.drive(train) >= 0 ? train.bogies[0] : train.bogies[train.bogies.length - 1]).pieceId : -1;
     const c = this.wayCache.get(engine);
-    if (c && c.ver === this.holdVer) return c.way;
+    if (c && c.ver === this.holdVer && c.front === fp) return c.way;
     const pieces = new Set<number>();
-    for (const i of h.path) for (const p of h.t.pos[i]) pieces.add(p);
-    for (const p of h.t.pos[h.t.at]) pieces.add(p);
+    let from = 0;
+    if (train)
+      for (let q = 0; q < h.path.length; q++) {
+        const ps = h.t.pos[h.path[q]];
+        if (ps[ps.length - 1] === fp) {
+          from = q;
+          break;
+        }
+      }
+    if (train && from > 0) for (const p of this.host.sim.piecesUnder(train.id)) pieces.add(p);
+    else for (const p of h.t.pos[h.t.at]) pieces.add(p);
+    for (let q = from; q < h.path.length; q++) for (const p of h.t.pos[h.path[q]]) pieces.add(p);
     // (How each points on it must lie: out by the exit its way takes.)
     const exits = new Map<number, number>();
     for (const q of h.points) exits.set(q.p, q.ex);
     const way = { pieces, exits };
-    this.wayCache.set(engine, { ver: this.holdVer, way });
+    this.wayCache.set(engine, { ver: this.holdVer, front: fp, way });
     return way;
   }
-  private readonly wayCache = new Map<number, { ver: number; way: { pieces: Set<number>; exits: Map<number, number> } }>();
+  private readonly wayCache = new Map<number, { ver: number; front: number; way: { pieces: Set<number>; exits: Map<number, number> } }>();
 
   /**
    * The single lines (§2.2a): each piece of plain track (no points, a crossing or a deck: one road through it) and the
@@ -2045,23 +2230,163 @@ export class Dispatcher {
         i = o.succ[i][0];
       }
       if (i < 0 || !o.turned[i]) continue;
-      // (Back from there to its next waiting place: onto a piece of this move, entered by the other end.)
-      let out = false;
-      for (let j = o.succ[i][0] ?? -1, m = 0; j >= 0 && m < 200; m++) {
-        const ps = o.pos[j];
-        const fp = ps[ps.length - 1];
-        const en = mine.get(fp);
-        if (en !== undefined && en !== o.frontEn[j]) return o.key;
-        if (isPoints(this.host.layout, fp)) out = true;
-        // (Waiting places in the dead end itself (its stop there) don't count: out past its points first.)
-        if (out && o.wait[j] && o.succ[j].length > 0 && !o.turned[j]) {
-          // (A waiting place in a passing loop's road or a yard: it waits there; on, past it, is another decision.)
-          if (o.pos[j].every((p) => !mine.has(p))) break;
-        }
-        j = o.succ[j][0] ?? -1;
-      }
+      // (Back from there to its next waiting place: onto a piece of this move, entered by the other end. At a loop's
+      // points (more than one way on) it meets this move only if every road does: it takes a free one (fuzz seed 21: held
+      // short of a loop for the train turning at the line's end beyond, its way planned by the road this one took, the
+      // other road free).)
+      if (this.backMeets(o, o.succ[i][0] ?? -1, false, mine, 0)) return o.key;
     }
     return -1;
+  }
+
+  /** `deadEndBy` for a move to node `to`, but for one that waits in a loop's road short of that dead end (`DEAD_LOOP`). */
+  private deadBy(engine: number, tt: DTrain, ts: readonly DTrain[], to: number): number {
+    const by = this.deadEndBy(engine, tt, ts);
+    if (by >= 0 && DEAD_LOOP.on && tt.wait[to]) {
+      const s2 = this.deadTarget(tt, tt.at, true);
+      const seg = this.singleOf();
+      if (s2 >= 0 && !this.pathTo(tt, to).some((n) => tt.pos[n].some((p) => seg.get(p) === s2))) return -1;
+    }
+    return by;
+  }
+
+  /**
+   * For a move to node `to` refused by `deadBy` or `comingBackBy`: the first place on along its way (its booked way's next
+   * nodes, to its turn at most) it may rest at, the way there free (no other train standing on it, nor granted over it)
+   * and refused by none of the single-line rules (−1: none).
+   */
+  private onPast(engine: number, tt: DTrain, to: number, ts: readonly DTrain[], placed: readonly DTrain[], k: number, taken: ReadonlySet<number>): number {
+    const busy = new Set(taken);
+    placed.forEach((o, i) => {
+      if (i !== k) for (const p of o.pos[o.at]) busy.add(p);
+    });
+    for (const p of tt.pos[tt.at]) busy.delete(p);
+    const come = DEAD_COME.on && this.host.layout.signalCount === 0;
+    let i = to;
+    for (let n = 0; n < 200 && !tt.turned[i]; n++) {
+      const j = tt.succ[i][0] ?? -1;
+      if (j < 0) return -1;
+      if (tt.pos[j].some((p) => busy.has(p))) return -1;
+      i = j;
+      if (!tt.rest[i]) continue;
+      const way = this.pathTo(tt, i);
+      if (way.length === 0) return -1;
+      if (this.singleLineBy(engine, tt, way) >= 0 || (DEAD.on && this.deadBy(engine, tt, ts, i) >= 0)) continue;
+      // (The train coming back is never granted over the track this one is granted through (it's taken), so only where
+      // it stands at the end counts for it: the nodes on the way whose front is under it there.)
+      if (come) {
+        const under = new Set(tt.pos[i]);
+        const stand = way.filter((m) => under.has(tt.pos[m][tt.pos[m].length - 1]));
+        if (this.comingBackBy(engine, tt, stand, placed) >= 0) continue;
+      }
+      return i;
+    }
+    return -1;
+  }
+
+  /**
+   * Walking in along single line `seg` from its end `end` (a ref, `singleEnd`): is train `o` met before any of `mine`
+   * (it's between those pieces and that end)?
+   */
+  private aheadToEnd(seg: Map<number, number>, end: number, o: Train, mine: ArrayLike<number>): boolean {
+    const own = new Set<number>(Array.from(mine));
+    const theirs = new Set(o.bogies.map((b) => b.pieceId));
+    const s = seg.get(pieceOfRef(end));
+    let cur = pieceOfRef(end);
+    let out = indexOfRef(end) === 0 ? 1 : 0;
+    for (let n = 0; n < SINGLE_MAX + 2; n++) {
+      if (own.has(cur)) return false;
+      if (theirs.has(cur)) return true;
+      const nx = next(this.host.layout, cur, out);
+      if (!nx || seg.get(nx.pieceId) !== s) return false;
+      cur = nx.pieceId;
+      out = nx.entry === 0 ? 1 : 0;
+    }
+    return false;
+  }
+
+  /** `lastRoadBy` above: the train (its engine) a move to node `to` would take a loop's last road from, or −1. */
+  private lastRoadBy(engine: number, tt: DTrain, to: number, placed: readonly DTrain[]): number {
+    const train = this.host.sim.findCar(engine)?.train;
+    if (!train) return -1;
+    const topo = topologyOf(this.host.layout, trainLength(train));
+    const ps = tt.pos[to];
+    const sid = topo.slotOf.get(ps[ps.length - 1]);
+    if (sid === undefined) return -1;
+    const d = topo.slots[sid];
+    if (d.kind !== "road" || d.loop < 0) return -1;
+    const loop = topo.loops[d.loop];
+    const outBy = this.loopEnd(tt, to, loop.a, loop.b);
+    if (outBy < 0) return -1;
+    const inLoop = (xs: ArrayLike<number>): boolean => {
+      for (let i = 0; i < xs.length; i++) {
+        const sl = topo.slotOf.get(xs[i]);
+        if (xs[i] === loop.a || xs[i] === loop.b || (sl !== undefined && (loop.roads as readonly number[]).includes(sl))) return true;
+      }
+      return false;
+    };
+    // (Every other road: a train in it leaving by the same points.)
+    for (const r of loop.roads) {
+      if (r === sid) continue;
+      const pieces = topo.slots[r].pieces;
+      const x = placed.find((o) => o.key !== engine && o.pos[o.at].some((p) => pieces.has(p)));
+      if (!x || x.fixed || this.loopEnd(x, x.at, loop.a, loop.b) !== outBy) return -1;
+    }
+    // (Outside the loop, coming at it by those points, near (`LAST_ROAD_NEAR` nodes along its way, as sections' `headsTo`
+    // looks 12 pieces): one further off isn't coming yet. Not one waiting on this one: holding for it would be a ring of
+    // waits.)
+    for (const x of placed) {
+      if (x.key === engine || x.fixed || inLoop(x.pos[x.at])) continue;
+      const xh = this.holdsBy.get(x.key);
+      if (xh?.waitsOn === engine) continue;
+      // (Under way: moving, or granted on from where it stands. One standing with nothing granted (held for another, at a
+      // stop) isn't coming yet: own-03 lost 15 stops of 86 holding trains out of its platforms' loop for one so.)
+      const xt = this.host.sim.findCar(x.key)?.train;
+      if (!xt || (xt.speed === 0 && (!xh || xh.end === xh.t.at))) continue;
+      if (this.loopEnd(x, x.at, loop.a, loop.b, LAST_ROAD_NEAR) === outBy) return x.key;
+    }
+    return -1;
+  }
+
+  /** The first of points `a` and `b` a train's way from node `from` comes to within `max` nodes, before it turns (−1: neither). */
+  private loopEnd(x: DTrain, from: number, a: number, b: number, max = 120): number {
+    for (let i = from, n = 0; i >= 0 && n < max; n++) {
+      if (n > 0 && x.turned[i]) return -1;
+      const f = x.pos[i][x.pos[i].length - 1];
+      if (f === a || f === b) return f;
+      i = x.succ[i][0] ?? -1;
+    }
+    return -1;
+  }
+
+  /** `comingBackBy`'s walk from node `j` (`out`: past its dead end's points yet): every way on meets `mine` the other way. */
+  private backMeets(o: DTrain, j: number, out: boolean, mine: ReadonlyMap<number, number>, m: number): boolean {
+    for (; j >= 0 && m < 200; m++) {
+      const ps = o.pos[j];
+      const fp = ps[ps.length - 1];
+      // (Entered by the other end: head on. Not on points, where two ends that differ may both be trailing legs, a merge
+      // the same way (fuzz seed 21: out of the dead end it turned in onto the line the other came along behind it); a train
+      // that meets this move head on meets it on the plain track by the points too.)
+      const points = isPoints(this.host.layout, fp);
+      const en = mine.get(fp);
+      // (Turned again: into another dead end, where it turns too. Whether it may go in there with this one about is that
+      // dead end's rule (one at a time, or close behind to turn: §16 Q9), not a meeting on the way back (fuzz seed 19:
+      // three dead ends off one set of points, the far train held from the turning stub both needed).)
+      if (o.turned[j]) return false;
+      if (en !== undefined && en !== o.frontEn[j] && !points) return true;
+      if (points) out = true;
+      // (Waiting places in the dead end itself (its stop there) don't count: out past its points first.)
+      if (out && o.wait[j] && o.succ[j].length > 0 && !o.turned[j]) {
+        // (A waiting place in a passing loop's road or a yard: it waits there; on, past it, is another decision.)
+        if (o.pos[j].every((p) => !mine.has(p))) return false;
+      }
+      if (o.succ[j].length > 1) {
+        for (let b = 0; b < o.succ[j].length; b++) if (!this.backMeets(o, o.succ[j][b], out, mine, m + 1)) return false;
+        return true;
+      }
+      j = o.succ[j][0] ?? -1;
+    }
+    return false;
   }
 
   /** Is `key`'s train the only other on single line `s`, none other granted onto it (one train to turn behind: §16 Q9)? */
@@ -2144,7 +2469,9 @@ export class Dispatcher {
         // at the buffer may stand there for good (wye 2×mix same: the routed one waited for it on the wye's points).)
         // (Not where this one heads there only to turn too (no stop of its own in it, `Q9`): the one ahead turns at the
         // buffer and this one close behind it (§16 Q9), and this one leads out; they never meet (fuzz seed 149).)
-        if (DEAD_BACK.on && (this.holdsBy.has(key) || o.speed !== 0) && this.endsDead(end) && !((Q9.on || (Q9S.on && Q9S_IN.on)) && this.holdsBy.has(key) && !(HANDOFF.on && this.host.couldSwap?.(engine)) && this.deadTarget(t, t.at, true) === s && (!Q9_WAIT.on || this.aloneOn(s, key, engine)))) return key;
+        // (Only one ahead of it, between it and that end: one behind follows it in (fuzz seed 79: two trains on a line with
+        // no points, both bound for the buffer end; the one in front held for the one behind).)
+        if (DEAD_BACK.on && (this.holdsBy.has(key) || o.speed !== 0) && this.endsDead(end) && this.aheadToEnd(seg, end, o, t.pos[t.at]) && !((Q9.on || (Q9S.on && Q9S_IN.on)) && this.holdsBy.has(key) && !(HANDOFF.on && this.host.couldSwap?.(engine)) && this.deadTarget(t, t.at, true) === s && (!Q9_WAIT.on || this.aloneOn(s, key, engine)))) return key;
         break;
       }
       // (Granted onto it, heading the other way.)
