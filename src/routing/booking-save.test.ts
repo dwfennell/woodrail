@@ -3,6 +3,8 @@ import { Layout } from "../track";
 import { SIM_HZ } from "../sim";
 import { HarnessRun, type Scenario } from "./harness";
 import { twoLinesOneLoop, twoTrainsOneLoop } from "./scenarios";
+import { topologyOf } from "../economy/waiting-points";
+import { driveOf, trainLength } from "../sim/train-cars";
 
 /**
  * A booking through a save (routing redesign §6 F7, step 5's test, §4.5): two trains on a line with one passing loop,
@@ -16,8 +18,18 @@ const AFTER_S = 300;
 
 function running(h: HarnessRun): boolean {
   return h.engines.some((e) => {
+    const t = h.sim.findCar(e)?.train;
+    if (!t || t.speed < 1) return false;
+    // (With the dispatcher on, sections keep no slot or move for a train it holds: the same moment by its grant, its front
+    // out of every slot (as sections' topology has them, `stateOf(e).slot` −1) with track granted on ahead of it.)
+    const way = h.dispatcher?.grantedWay(e);
+    if (way) {
+      const topo = topologyOf(h.layout, trainLength(t));
+      const front = driveOf(t) >= 0 ? t.bogies[0] : t.bogies[t.bogies.length - 1];
+      return !topo.slotOf.has(front.pieceId) && [...way.pieces].some((p) => !t.bogies.some((b) => b.pieceId === p));
+    }
     const st = h.sections.stateOf(e);
-    return !!st && st.slot === -1 && !!st.move && (h.sim.findCar(e)?.train.speed ?? 0) >= 1;
+    return !!st && st.slot === -1 && !!st.move;
   });
 }
 
