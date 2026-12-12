@@ -278,6 +278,13 @@ export const RULES = [
   // Production split out of economy.ts (src/economy/** above covers it too): the recipes, piles' caps, industries'
   // cycles, the towns' mail and the sorting vans (the suites that watch goods made, mail posted and power burnt).
   ["src/economy/production.ts", ["post", "leftovers", "life", "hopper-load", "power", "seaport"]],
+  // The second economy split (src/economy/** above covers these too): routes from stop to stop, skips and line ends'
+  // turns, the Telegraph's calls home (route-advance.ts: the routing stack's suites, and the Telegraph's); the intent
+  // rules, a line's plan and why a train isn't loading (stop-plan.ts, store-mode.ts: the warehouse, stock levels and
+  // route sheets' suites); where a train pulls up for the crane (pull-up.ts).
+  ["src/economy/route-advance.ts", [TOUCH_ROUTES, "click:routes", "signals", "leftovers", "line-details"]],
+  [["src/economy/stop-plan.ts", "src/economy/store-mode.ts"], ["warehouse", "stock-levels", "not-loading", "routes-ux", TOUCH_ROUTES, "click:routes"]],
+  ["src/economy/pull-up.ts", ["load-in-place", "crane", "depot-tracks"]],
   // Sections (token working on single track) and the modules split out of sections.ts (src/economy/** above covers them
   // too): the waiting points, the moves, the room rule, the lines' networks, circuits and laps, the swap planner's hold,
   // what sections say to the signals, feasibility, where bookings end, trains' own ways (the suites src/routing/**
