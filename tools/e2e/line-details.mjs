@@ -62,6 +62,19 @@ const tap = async (selector, text) => {
     return false;
   }
   await p.waitForTimeout(300);
+  // (Not through a toast: one that came meanwhile (a tip, a town's growth) takes a tap where it lies, and the tap meant
+  // for the sheet under it was lost (CI, 2026-12-12: Take off line under a tip, the train left on its line). Waited
+  // out, as a player would wait for it to go, up to 10 s.)
+  await p
+    .waitForFunction(
+      ({ x, y }) => {
+        const top = document.elementFromPoint(x, y);
+        return !top?.closest(".toast.show");
+      },
+      { x: at.x, y: at.y },
+      { timeout: 10000 },
+    )
+    .catch(() => console.log(`(a toast over ${selector}: tapped anyway)`));
   const before = await p.evaluate(() => window.__clicks);
   await p.touchscreen.tap(at.x, at.y);
   await p.waitForFunction((n) => window.__clicks > n, before, { timeout: 60000 }).catch(() => console.log(`(no click landed on ${selector})`));
