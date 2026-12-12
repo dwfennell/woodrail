@@ -58,9 +58,9 @@ export interface PassengerHost {
   routeOfCar(carId: number): Route | null;
   routeOfTrain(train: Train): Route | null;
   isHalt(d: DepotState): boolean;
-  /** Does a routed train drop riders at depot `d` now (`Economy.dropsAt`, no kind)? */
+  /** Does a routed train drop riders at depot `d` now (`StopPlan.dropsAt`, no kind)? */
   dropsRiders(route: Route, d: DepotState): boolean;
-  /** What a line's later stops are, from stop `i`, for riders (`Economy.laterOf`): a town among them, and their places. */
+  /** What a line's later stops are, from stop `i`, for riders (`StopPlan.laterOf`): a town among them, and their places. */
   laterOf(stops: readonly RouteStopDef[], i: number): { readonly town: boolean; readonly places: readonly number[] };
   /** A coach's riders changed (`Economy.loadsVersion`). */
   loaded(): void;

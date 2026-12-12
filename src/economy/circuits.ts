@@ -286,7 +286,7 @@ export class Circuits {
       const key = (n.pieceId * 8 + n.entry) * n0 + j;
       if (seen.has(key)) {
         // (A cover must come to every aim in turn: one it never comes to going on, it turns for at a stop on through
-        // track (`Economy.turnAtLineEnds`), which this walk doesn't follow. No cover then: rule 3 off there.)
+        // track (`RouteAdvance.turnAtLineEnds`), which this walk doesn't follow. No cover then: rule 3 off there.)
         if (cover && aims.length > 0 && reached < aims.length) return NOT_CIRCLING;
         // (Turned back somewhere: it circles only if, off the dead ends, it never runs a piece both ways (a ring with a
         // branch it goes up and back, not a line it shuttles along, through its loops either way).)
