@@ -178,11 +178,7 @@ export class Traffic {
       const d = new Dispatcher({
         layout: host.layout,
         sim,
-        // (With its line's kept ways (stickiness): its booked way planned by them, as the router steers.)
-        route: (e) => {
-          const r = host.route(e);
-          return r ? { ...r, keep: this.router.ways.of(host.owner(e)) } : null;
-        },
+        route: host.route,
         busy: (train, engine) => host.busy(train, engine),
         drive: (train) => host.drive(train),
         // (A grant steers it at once, as a sections grant does: the router sets the points ahead.)
