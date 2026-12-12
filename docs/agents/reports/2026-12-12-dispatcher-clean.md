@@ -208,6 +208,10 @@ dispatcher off). Not changed; listed so the decision on the default can weigh th
   same cases are in `known-on.ts` and pass the dispatcher-on suite as known.
 - `signal-fuzz` "a stall only with a signal ring": its stall list is the dispatcher-off one.
 - `route-edit.test.ts` (three): stickiness, above — a rule, but one the dispatcher's design has no place for yet.
+- `booking-save.test.ts` (two): it picks its moment to save (a train under way on single track) from sections' own
+  state for the train (`stateOf(e).slot`, `.move`), which sections don't keep for a train the dispatcher holds: it never
+  saves ("0 saves made"), so the rule (neither stands facing the other after the load) is never tried. A probe reading
+  the dispatcher's grant instead still found no moment (sections' `slot` isn't kept either); left as is.
 
 **Real failures with the dispatcher on** (deadlocks, payoffs, stalls), for the next stage:
 - `harness.test.ts` "giving way" (nine: three layouts × never stuck / payoff / hand-run trains keep going): hand-run
@@ -217,6 +221,39 @@ dispatcher off). Not changed; listed so the decision on the default can weigh th
   with an open road" (deadlock, payoff), "pinned points on the route" (deadlock), "the stop taken up while points are
   set" (deadlock, payoff), "a follower needing the same road" (payoff), "Red's two stand while Blue's runs" (stuck
   wording/timing).
-- `booking-save.test.ts` (two): after a save, a train under way on single track stands facing the other.
+  - "pinned points on the route", traced: the lone train stands held by the dispatcher with nothing granted (its way
+    runs over the pinned points), and nothing says why. With it off the router walks to the pins and waits "pinned" (the
+    card's reason, which excuses the stand); with it on the router doesn't walk for a train awaiting a grant
+    (`awaitingGrant`), so no wait is recorded and `deadlock` fires at 60 s. The fix is the dispatcher (or the router for
+    such a train) naming the pinned points as the reason; a walk each look for every waiting train has a cost to
+    measure first.
 - `boxed.test.ts` "fuzz seed 125's layout: no stall now"; `step6.test.ts` "fuzz seed 22: more stops, nothing broken";
   `signals.test.ts` "ovalConvoy: stuck, and nobody turns".
+
+## Stage 3: balance:sweep with the dispatcher on (looked at, not yet fixed)
+
+balance:sweep 0–200 with the dispatcher on, branch at `29a694b` and main side by side: **every one of the 201 seed lines
+identical** (19 miss a band: 9, 21, 53, 67, 74, 75, 80, 91, 93, 95, 106, 113, 119, 120, 137, 150, 171, 176, 183). Nothing
+in stages 1–2 reaches the balance play-through's runs. Against the dispatcher off (7 miss: 49, 53, 74, 75, 91, 106, 176),
+the 13 seeds that miss only with it on fall in two clusters, each one play path (the same numbers seed after seed):
+- **A research stall of 18.4 min** (band: none over 15 min) — 9, 21, 95, 120, 137, 171: researched 13, City 76, gap 24.8
+  min. Off, these seeds pass.
+- **No planks into a town for 45 min** — 67, 80, 93, 113, 150, 183 (gap 77.8 min, stall 72.5 min) and 119 (61.2 / 64.5):
+  the player's one goods train on a 20-stop line, the "plank famine" the stall band exempts but the plank band doesn't.
+
+Both read as the one goods train on the long line making its round slower with the dispatcher than with sections. Not
+traced yet: the next step is a balance run of seed 67 (or 9) with the dispatcher's debug notes on that train, against the
+same seed off.
+
+## Where it stands (all stages)
+
+| dispatcher on | main | branch (`29a694b`) |
+|---|---|---|
+| fz40 broke / stalled | 13 / 3 | 1 / 2 |
+| fz200 broke / stalled (at `4d7cd8a`) | 53 / 36 | 7 / 31 |
+| `npm test` failures | 57 | 45 (none new; about 18 test the old machinery, see stage 2) |
+| balance 0–200 seeds missing a band | 19 | 19 (identical) |
+| jams 24 × 3 stops / jams | 8847.3 / 290.7 | 8889.7 / 285.0, no new break |
+| bench:tick (µs) | ~590 | ~592 |
+
+Dispatcher off: identical to main throughout.
