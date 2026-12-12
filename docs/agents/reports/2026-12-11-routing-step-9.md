@@ -11,7 +11,8 @@ on one 4-core machine:
   `TICK_DISPATCHER=1`).
 
 Firm rules kept: trains turn round only at line ends; never planned against a one-way signal where another way exists
-(a free road is never one against a one-way signal).
+(the free road taken for a train facing a hand-run one is never against a one-way signal; out of a dead end's mouth it
+is as `mouthWay` had it before).
 
 ## What players see
 
