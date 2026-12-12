@@ -104,6 +104,8 @@ export interface RouterHost {
    * train sets points on its line, so trains of one line never contend for them.
    */
   awaitingGrant(engine: number): boolean;
+  /** Held by the dispatcher where it stands with no move on round its line at all (`Dispatcher.noWayOn`)? Absent: never. */
+  noWayOn?(engine: number): boolean;
   /**
    * The pieces of the way the dispatcher has granted a train it holds (dispatcher spec §13.5 step 2: one owner of the
    * track); null: it doesn't hold it (dispatcher off, hand-run, parked). Its walk asks for no points beyond them, and
@@ -505,6 +507,14 @@ export class Router {
           h.want.clear();
           h.asked = [];
           this.keep(engine, train, h, null);
+        }
+        // (Held by the dispatcher with no move on round its line at all (`noWayOn`): pinned points against its way, said
+        // as its wait (walked for that alone, nothing asked for), as a train walking to them says it. Unsaid, it stood
+        // with nothing to say why: "pinned points on the route", deadlock at 60 s. None with the dispatcher off.)
+        if (net !== 0 && goal !== -1 && this.host.noWayOn?.(engine)) {
+          const want = this.walk(layout, train, net > 0, goal, undefined, { held: new Map(), want: new Map(), asked: [], pinCheck: { key: "", blocked: false } }, this.host.owner?.(engine) ?? engine);
+          const pin = want.length > 0 && want[want.length - 1].pinned ? want[want.length - 1] : null;
+          if (pin) this.wait(engine, train, Math.sign(net), { kind: "pinned", pieceId: pin.pieceId }, pin);
         }
         continue;
       }

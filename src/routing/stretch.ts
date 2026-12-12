@@ -233,6 +233,9 @@ function swOf(layout: Layout, p: number): boolean {
   return v;
 }
 
+/** At its stop with that stop its next again, a train's way is planned round to it (`buildTrain`); AGAIN=0 off, to measure. */
+export const AGAIN = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).AGAIN !== "0" };
+
 /** A train on points plans on from the road it's on (`buildTrain`); PLAN_FROM_ROAD=0: from the points. */
 export const PLAN_FROM_ROAD = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).PLAN_FROM_ROAD !== "0" };
 
@@ -410,8 +413,25 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
       }
       return true;
     };
-    for (let j = 0; j < BOOKED && state && pos.length < MAX_POSITIONS; j++) {
-      const k = (first + j) % stops.length;
+    // (At its stop with that stop next again (one stop left on its route, the other taken up): planned from the piece
+    // beyond its front, so it goes round and calls again. From where it stood, the plan was there already: no way on, and
+    // it stood at its stop for good ("the stop taken up while points are set").)
+    // (Stops taken up (their piece gone) passed over, as its route passes over them: planned to one, its way ended there,
+    // and it stood for good.)
+    const gone = (k: number) => AGAIN.on && !layout.getPiece(stops[k % stops.length]);
+    let firstOn = first;
+    for (let q = 0; q < stops.length && gone(firstOn); q++) firstOn++;
+    if (AGAIN.on && s.at && stops[firstOn % stops.length] === stops[s.next % stops.length] && front.ex >= 0) {
+      const n = next(layout, front.p, front.ex);
+      if (n) state = { pieceId: n.pieceId, entry: n.entry, lead: true };
+    }
+    for (let j = 0, skipped = 0; j < BOOKED && state && pos.length < MAX_POSITIONS && skipped < stops.length; j++) {
+      const k = (first + j + skipped) % stops.length;
+      if (gone(k)) {
+        skipped++;
+        j--;
+        continue;
+      }
       const target = stops[k];
       // (Through the vias into it first, in order (those into its next stop it has passed, not again); not stops.)
       const vias = s.vias?.[(k - 1 + stops.length) % stops.length] ?? [];

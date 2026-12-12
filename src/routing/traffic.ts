@@ -108,6 +108,7 @@ export class Traffic {
       // (A train the dispatcher handed to sections (`HANDOFF`): sections' steering.)
       granted: (engine) => this.steerHint(engine),
       awaitingGrant: (engine) => (this.dispatcher && !this.dispatcher.released(engine) ? this.dispatcher.awaiting(engine) : this.sections.awaitingGrant(engine)),
+      noWayOn: (engine) => !!this.dispatcher && !this.dispatcher.released(engine) && this.dispatcher.noWayOn(engine),
       grantedWay: (engine) => (this.dispatcher && OWNER.on ? this.dispatcher.grantedWay(engine) : null),
       soon: this.sections.steerSoon,
       routedInto: () => this.dispatcher?.routedPieces() ?? null,

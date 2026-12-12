@@ -163,6 +163,10 @@ const ASIDE_MAX_S = 120;
 const ASIDE_GATE = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ASIDE_GATE !== "0";
 const ASIDE_ONE = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ASIDE_ONE !== "0";
 /** A move onto track a train in a dead end comes back over after its turn there not granted (`comingBackBy`): on (DEAD_COME=0: off). */
+/** `HAND_COME` counts every road from facing points a hand-run train comes to, not only the one they lie for; HAND_ANY=0 off, to measure. */
+export const HAND_ANY = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_ANY !== "0" };
+/** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
+export const HAND_BOXED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOXED !== "0" };
 export const DEAD_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME !== "0" };
 /** A line round to the same points at both ends: a train heading for its other end in the way only on this move's way (`singleLineBy`): on (LOOP_LINE=0: off). */
 export const LOOP_LINE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).LOOP_LINE !== "0" };
@@ -738,6 +742,7 @@ export class Dispatcher {
    * the spare siding, stood for good). Taken back by `handBack`. True if it was.
    */
   private handAside(engine: number, group: number[]): boolean {
+    if (HAND_BOXED.on && this.handBoxed(engine, group)) return true;
     if (!ASIDE.on || !this.host.couldStepAside?.(engine) || group.length < 2) return false;
     // (Trains of lines apart only: two of one line are the swap planner's (`HANDOFF`), and sections' stepping aside
     // let three of one line stand for good (terminus-spare 3×one same).)
@@ -757,6 +762,39 @@ export class Dispatcher {
     }
     for (const e of group) {
       this.handedOff.set(e, { at: now, rev: this.host.layout.revision, aside: { group, next: this.host.route(e)?.next ?? -1 } });
+      this.holdsBy.delete(e);
+      this.sigs.delete(e);
+    }
+    this.holdVer++;
+    this.gateVer++;
+    this.handOffs++;
+    return true;
+  }
+
+  /**
+   * `HAND_BOXED`: a routed train held again, boxed in by hand-run trains (its stretch has one or more, none of them the
+   * dispatcher's), every train of the stretch standing (the routed ones `ASIDE_S`): its routed trains handed to sections,
+   * whose rules for hand-run trains untie it as with the dispatcher off (a road given way at a loop, points kept for the
+   * boxed one, the routed one stepping aside into a spare end: the giving-way cases). Taken back as `ASIDE`'s are
+   * (`handBack`). Not where signals are laid: sections' signal working is theirs alone. True if it was.
+   */
+  private handBoxed(engine: number, group: number[]): boolean {
+    // (Only where sections have a spare end to step it aside into: else they can't untie it either, and handing it over
+    // only says the stall again (a dead end's mouth: two hand-run trains and the routed one, no road out ahead).)
+    if (group.length < 2 || this.host.layout.signalCount > 0 || !this.host.couldStepAside?.(engine)) return false;
+    const routed = group.filter((e) => this.holdsBy.has(e));
+    const hand = group.filter((e) => !this.holdsBy.has(e) && !this.handedOff.has(e) && !this.host.route(e));
+    if (hand.length === 0 || routed.length + hand.length !== group.length || !routed.includes(engine)) return false;
+    const key = [...routed].sort((a, b) => a - b).join(",");
+    if (this.asideFailed.get(key) === this.host.layout.revision) return false;
+    const now = this.host.sim.ticks;
+    for (const e of routed) {
+      const h = this.holdsBy.get(e)!;
+      if (h.stood < 0 || now - h.stood < ASIDE_S * 120) return false;
+    }
+    for (const e of hand) if ((this.host.sim.findCar(e)?.train.speed ?? 0) !== 0) return false;
+    for (const e of routed) {
+      this.handedOff.set(e, { at: now, rev: this.host.layout.revision, aside: { group: routed, next: this.host.route(e)?.next ?? -1 } });
       this.holdsBy.delete(e);
       this.sigs.delete(e);
     }
@@ -2493,6 +2531,18 @@ export class Dispatcher {
               if (!nx) return "end";
               const ways = waysFrom(layout, nx.pieceId, nx.entry);
               if (ways.length === 0) return "end";
+              // (`HAND_ANY`: facing points it comes to may be thrown for it (the router's free road, sections' booking of
+              // its way at a loop), so a road from them straight onto the line heading for its other end meets this
+              // move whichever way they lie now (boxed in on a loop line: granted onto the loop's free road as the
+              // hand-run train came to its far points, thrown for it that road a moment later; nose to nose for good).)
+              if (HAND_ANY.on && ways.length > 1 && !layout.isPinned(nx.pieceId))
+                for (const o2 of ways) {
+                  const n2 = o2.exit < 0 ? null : next(layout, nx.pieceId, o2.exit);
+                  const x2 = n2 ? seg.get(n2.pieceId) : undefined;
+                  if (!n2 || x2 === undefined || !mine.has(x2)) continue;
+                  const on = waysFrom(layout, n2.pieceId, n2.entry);
+                  if (on.length === 1 && on[0].exit >= 0 && this.singleEnd(seg, n2.pieceId, on[0].exit) !== mine.get(x2)) return "key";
+                }
               const w = ways.length > 1 ? ways.find((x) => x.option === pointsWayFrom(layout, nx.pieceId, nx.entry, ways.length)) : ways[0];
               if (!w) return "none";
               const x = seg.get(nx.pieceId);
