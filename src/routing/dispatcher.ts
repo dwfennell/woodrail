@@ -42,8 +42,8 @@ export const DEAD = { on: ((globalThis as { process?: { env: Record<string, stri
 export const SINGLE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).SINGLE !== "0" };
 /** The most pieces a single line runs (a longer run, or a ring of plain track with no points: not booked). */
 const SINGLE_MAX = 400;
-/** A running train's way rebuilt: the old grant's points within its braking distance and this (mm) are kept as granted. */
-const COMMIT_MM = 60;
+/** A running train's way rebuilt: the next points of its old grant, its front this near them (mm, about a router look's run), are kept as granted. */
+const COMMIT_MM = 40;
 /** `lastRoadBy`: how near (nodes along its way, about a piece each) a train counts as coming at the loop. */
 const LAST_ROAD_NEAR = 12;
 /** Head on both ways (each refused for the other): broken once both have stood this long (s); a stand-off that lasts. */
@@ -916,11 +916,10 @@ export class Dispatcher {
       if (h) {
         const oldT = h.t;
         const oldPath = h.path;
-        // (The old grant's points it can't now stop short of, running (within its braking distance of their near end, or
-        // on them): it goes over them as they're set for that grant, whatever its way built afresh says.)
-        const ft = sim.findCar(s.key)?.train;
-        const oldGap = ft && ft.speed > 0 ? this.gapTo(ft, h) : -1;
-        const committed = oldGap < 0 ? [] : h.points.filter((q) => oldGap - q.from <= stopDistance(ft!.speed) + COMMIT_MM);
+        // (The old grant's points it's committed to, running: those under its front, or the next on its old way when its
+        // front is within `COMMIT_MM` of them (the router looks again only every few ticks, too late to throw them for a way
+        // built afresh): it goes over them as they're set for that grant, whatever the new way says.)
+        const committed = this.committedPoints(s.key, h);
         h.t = t;
         h.sig = sig;
         h.trainId = trainId;
@@ -1663,6 +1662,37 @@ export class Dispatcher {
     if (this.debug && this.notes.length < 400) this.notes.push(`${(this.host.sim.ticks / 120).toFixed(0)}s train ${engine} granted to ${to}: ${path.map((n) => t.pos[n][t.pos[n].length - 1]).join(",")}${ways !== placed ? " (detour)" : ""}`);
     if (path.length > 0) this.setHold(h, to, path);
     this.host.granted?.(engine);
+  }
+
+  /**
+   * `trainsOf`'s rebuild: the points of `h`'s grant (as it is, before the rebuild) that `engine`'s train, running, is
+   * committed to: under its front, or the next after its front piece on the granted way, its front within `COMMIT_MM` of
+   * them. Each as granted (first pass only, on a way that comes back over the same points).
+   */
+  private committedPoints(engine: number, h: Hold): Hold["points"] {
+    const train = this.host.sim.findCar(engine)?.train;
+    if (!train || train.speed <= 0 || h.points.length === 0) return [];
+    const net = this.host.drive(train);
+    if (net === 0) return [];
+    const layout = this.host.layout;
+    const c = capAt;
+    Object.assign(c, net > 0 ? train.bogies[0] : train.bogies[train.bogies.length - 1]);
+    if (net < 0) flipCursor(layout, c);
+    const piece = layout.getPiece(c.pieceId);
+    if (!piece) return [];
+    const q0 = h.points.find((q) => q.p === c.pieceId);
+    if (q0) return [q0];
+    const left = pathLength(getPieceDef(piece.type, piece.flipped).paths[c.pathIndex].geom) - c.s;
+    if (left > COMMIT_MM) return [];
+    // (The next piece after its front piece along the granted way.)
+    for (let k = 0; k + 1 < h.path.length; k++) {
+      const a = h.t.pos[h.path[k]];
+      if (a[a.length - 1] !== c.pieceId) continue;
+      const b = h.t.pos[h.path[k + 1]];
+      const q = h.points.find((x) => x.p === b[b.length - 1]);
+      return q ? [q] : [];
+    }
+    return [];
   }
 
   /** The train in a held train's way: on its next move's track as it stands, where its hold ends, or on its way there. */
