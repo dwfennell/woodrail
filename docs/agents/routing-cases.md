@@ -49,7 +49,8 @@ two trains, the other granted into a dead end, are searched again with its grant
 29 since a train that has just turned round asks again at once (`TURN_ASK`: turned at a buffer that isn't its stop, it
 ran on past its grant: the wyes' mixes, fuzz seeds 13 and 37). 26 since a hand-run train's facing points are thrown to
 a free road on to more points when the road they lie for meets a routed train standing there or granted it coming the
-other way (`HAND_AHEAD`, the router's give-way done early: the line2/line3 mixes). 24 since sections weigh a train the
+other way (`HAND_AHEAD`, the router's give-way done early: the line2/line3 mixes; since routing redesign step 9 the
+router's own `freeRoad`, taken as the hand-run train comes to the points). 24 since sections weigh a train the
 dispatcher holds by its grant (`DISP_SECTIONS`: the crossing and ring2 mixes). 23 since a grant kept through a rebuild
 keeps only pieces it was granted (`KEEP_PIECES`: ring1 short). 14 since a stalled pair of trains of lines apart, a spare
 end on their line, is handed to sections to step one aside (`ASIDE`, the user's A1: the -spare 2×own set, fuzz seeds 94

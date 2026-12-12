@@ -936,7 +936,8 @@ export const handRunBoxedIn: Scenario = {
  * (`Router.thrownTaken`). And the road takes: the two hand-run trains, standing, passed the loop's points' lock to and
  * fro (`Router.release` handed it to whichever wanted them), each waiting on the other, so the free road could never be
  * given; a standing hand-run train isn't handed a lock now. (From ec76a224 till 2026-11-07 the one that gave way by a
- * road turned round at the next try instead.)
+ * road turned round at the next try instead.) Since routing redesign step 9 the free road is taken as the train comes to
+ * the points (`Router.freeRoad`), the points its lock at once, let go if it stands on short of them: no give-way.
  */
 export const handRunRoadHeld: Scenario = {
   name: "a hand-run train given way by a road that didn't take",

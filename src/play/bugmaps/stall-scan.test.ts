@@ -35,7 +35,7 @@ async function scan(text: string, routes: boolean) {
       at.set(e, now);
     }
   }
-  const gave = (eco.stalls as unknown as { gaveWay?: number }).gaveWay ?? 0;
+  const gave = eco.router.freeRoads;
   return { trains: world.sim.trainIds().length, routed: routed.length, stuck: stuck / SIM_HZ, begun: eco.stalls.begun, gave, stops };
 }
 

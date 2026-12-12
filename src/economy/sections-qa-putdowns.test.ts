@@ -154,18 +154,20 @@ describe("sections: QA's B2/B3 park cases", { timeout: 600_000 }, () => {
     expect(meets).toBeLessThanOrEqual(5);
     expect(r.released).toBe(0);
   });
-  // (Cost: the look ahead of a running train on no line, among a managed line's trains, a call per tick each.)
-  it("clearReach: a running train off its line costs a few microseconds a tick", () => {
+  // (Cost: the look ahead of a running train on no line, among a managed line's trains, booked as its own way (routing
+  // redesign §3.10; `clearReach` till step 9), a call per tick each.)
+  it("ownWay: a running train off its line books its way ahead in a few microseconds a tick", () => {
     const { q, R3 } = two();
     scen(q, [{ ...R3[0], offAt: 20 }, R3[1], R3[2]], [q.a, q.b], 40, cars);
     const off = q.sim.findCar(q.sim.getTrain(q.sim.trainIds()[0])!.cars[0].id)!.train;
-    const cap = (q.economy.sections as unknown as { clearReach(t: typeof off): number }).clearReach.bind(q.economy.sections);
+    const own = (q.economy.sections as unknown as { ownWay(t: typeof off, stand: boolean): number }).ownWay.bind(q.economy.sections);
+    const cap = (t: typeof off) => own(t, true);
     for (let i = 0; i < 2000; i++) cap(off);
     const n = 20000;
     const t0 = performance.now();
     for (let i = 0; i < n; i++) cap(off);
     const us = ((performance.now() - t0) * 1000) / n;
-    if (ENV.SHOW) console.log(`CLEARCAP ${us.toFixed(2)} us a call (speed ${off.speed.toFixed(0)})`);
+    if (ENV.SHOW) console.log(`OWNWAY ${us.toFixed(2)} us a call (speed ${off.speed.toFixed(0)})`);
     expect(us).toBeLessThan(50);
   });
   // unring once picked a train to turn back, and a train with one standing right behind it in its slot couldn't. Nothing

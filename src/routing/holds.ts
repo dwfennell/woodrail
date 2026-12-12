@@ -33,8 +33,9 @@ export class HoldTable<D = unknown> {
   /** The dispatcher's: the hold on each train it runs (where it may run to; what it waits on), by engine. */
   readonly dispatched = new Map<number, D>();
   /**
-   * Sections': a train on no line standing short of a train ahead where a line is managed (`clearReach`): that train
-   * (its id), and the tick it last did (good that tick and the next). By train id.
+   * Sections': a train on no line standing short of a train ahead where a line is managed (its own way booked up to
+   * that train's hold, `Sections.ownWay`; `clearReach` till routing redesign step 9): that train (its id), and the tick
+   * it last did (good that tick and the next). By train id.
    */
   readonly clear = new Map<number, { by: number; tick: number }>();
   /** The train (an engine; −1: none) a `dispatched` row says its train waits on: the dispatcher's word (`waitsOnOf`). */
