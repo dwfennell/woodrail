@@ -35,7 +35,16 @@ p.on("console", (m) => {
 await p.addInitScript(() => {
   localStorage.setItem("woodrail.helpSeen", "1");
   window.__clicks = 0;
-  document.addEventListener("click", () => window.__clicks++, true);
+  // (And what the last click went to, for a check's detail.)
+  document.addEventListener(
+    "click",
+    (e) => {
+      window.__clicks++;
+      const t = e.target;
+      window.__lastClick = t instanceof Element ? `${t.tagName.toLowerCase()}.${[...t.classList].join(".")} "${(t.textContent ?? "").trim().slice(0, 30)}" at ${Math.round(e.clientX)},${Math.round(e.clientY)}` : String(t);
+    },
+    true,
+  );
 });
 let failures = 0;
 const check = (what, ok, detail = "") => {
@@ -62,19 +71,6 @@ const tap = async (selector, text) => {
     return false;
   }
   await p.waitForTimeout(300);
-  // (Not through a toast: one that came meanwhile (a tip, a town's growth) takes a tap where it lies, and the tap meant
-  // for the sheet under it was lost (CI, 2026-12-12: Take off line under a tip, the train left on its line). Waited
-  // out, as a player would wait for it to go, up to 10 s.)
-  await p
-    .waitForFunction(
-      ({ x, y }) => {
-        const top = document.elementFromPoint(x, y);
-        return !top?.closest(".toast.show");
-      },
-      { x: at.x, y: at.y },
-      { timeout: 10000 },
-    )
-    .catch(() => console.log(`(a toast over ${selector}: tapped anyway)`));
   const before = await p.evaluate(() => window.__clicks);
   await p.touchscreen.tap(at.x, at.y);
   await p.waitForFunction((n) => window.__clicks > n, before, { timeout: 60000 }).catch(() => console.log(`(no click landed on ${selector})`));
@@ -209,7 +205,7 @@ try {
     const offered = await p.evaluate((e) => [...document.querySelectorAll(`.line-sheet .ls-train[data-engine='${e}'] .ls-acts .chip`)].map((x) => x.textContent), engine);
     await tap(`.line-sheet .ls-train[data-engine='${engine}'] .ls-train-off`);
     const taken = await p.evaluate(
-      (e) => ({ line: window.woodrail.economy.lineIdOf.get(e), sheet: window.woodrail.lines.sheetLine(), sheetHidden: !!document.querySelector(".line-sheet")?.hidden, rows: [...document.querySelectorAll(".line-sheet .ls-train")].map((r) => r.dataset.engine), toast: document.querySelector(".toast")?.textContent ?? "" }),
+      (e) => ({ line: window.woodrail.economy.lineIdOf.get(e), sheet: window.woodrail.lines.sheetLine(), sheetHidden: !!document.querySelector(".line-sheet")?.hidden, rows: [...document.querySelectorAll(".line-sheet .ls-train")].map((r) => r.dataset.engine), toast: document.querySelector(".toast.show")?.textContent ?? "", clicked: window.__lastClick, button: (() => { const r = document.querySelector(`.line-sheet .ls-train[data-engine='${e}'] .ls-train-off`)?.getBoundingClientRect(); return r ? `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}` : "none"; })() }),
       engine,
     );
     check("2. (setup) the busy line's train taken off it, free", taken.line === undefined, JSON.stringify({ engine, busy: busy.id, offered, ...taken }));
