@@ -5,7 +5,7 @@
  *
  * What stands in for the economy (harness-only, named here so it's never mistaken for the game):
  * - **Routes:** a list of stop pieces per engine. A train comes to a stop when any axle is on its piece and is on past it
- *   when none is (as `Economy.advanceRoutes`, without spacing). There are no depots, so nothing dwells: a train runs
+ *   when none is (as `RouteAdvance.advanceRoutes`, without spacing). There are no depots, so nothing dwells: a train runs
  *   through its stops, and turns back only where the track ends.
  * - **Lines:** trains given the same `line` share one (sections manage a line of two or more, as in the game).
  * - **Speed cap:** sections' only (no depot or kit stops).
@@ -590,7 +590,7 @@ export class HarnessRun implements InvariantWorld {
     if (this.tick % SIM_HZ === 0) this.record();
   }
 
-  /** As `Economy.advanceRoutes`: on a stop's piece, it's come to it; off it again, on to the next stop. */
+  /** As `RouteAdvance.advanceRoutes`: on a stop's piece, it's come to it; off it again, on to the next stop. */
   private advanceRoutes(): void {
     this.engines.forEach((engine, k) => {
       const r = this.routes.get(engine);

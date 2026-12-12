@@ -8,7 +8,7 @@ import type { DepotState } from "./economy";
 /**
  * What a warehouse lets trains do with a good (its card: a row per good, and one for any other): take it in and give it
  * out ("both", the default), only take it in ("in"), only give it out ("out"), or neither ("off"). It applies to every
- * train, beside a route stop's own Only drop / Only pick up: the stricter wins (`Economy.dropsAt` and `picksAt` say what
+ * train, beside a route stop's own Only drop / Only pick up: the stricter wins (`StopPlan.dropsAt` and `picksAt` say what
  * the route wants; the depot's mode is checked as the crane works: `takesNow`, `loadKind`).
  */
 export type StoreMode = "both" | "in" | "out" | "off";

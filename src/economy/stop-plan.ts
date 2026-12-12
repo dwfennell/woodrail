@@ -51,7 +51,7 @@ export interface StopPlanHost {
 /**
  * What a line's later stops take, seen from one of its stops: the line's other stops, round the line from it, leaving
  * out every stop at its own depot (a line doesn't pick up at A what only A takes). Cargo bitmasks by cargo index.
- * Only stops that may drop (not "pick") at automatic depots still on the map count. See `Economy.laterOf`.
+ * Only stops that may drop (not "pick") at automatic depots still on the map count. See `StopPlan.laterOf`.
  */
 export interface Later {
   /** Goods some later stop takes, a warehouse counting (it keeps whatever it's given). */
@@ -60,7 +60,7 @@ export interface Later {
   uses: number;
   /**
    * Goods the line's other stops give (an industry's by its recipe, a harbour's quay any): a store's line that brings
-   * them in itself gets only its stock over its level (`Economy.picksAt`), so it fills before it passes them on.
+   * them in itself gets only its stock over its level (`StopPlan.picksAt`), so it fills before it passes them on.
    */
   feeds: number;
   /** Goods a later store has a stock level for (`DepotState.stock`): a store with more than its own may pass the extra on. */
@@ -85,7 +85,7 @@ export interface Later {
   sharers: number;
 }
 
-/** `Later` for each stop of one stop list, and what it was worked out from (see `Economy.laterOf`). */
+/** `Later` for each stop of one stop list, and what it was worked out from (see `StopPlan.laterOf`). */
 interface LaterCache {
   stamp: number;
   wants: number;

@@ -942,7 +942,7 @@ export class Moves {
     }
     const m = this.h.states.get(u)?.move;
     if (m) return !m.steps.some((s) => along.get(s.pieceId) === this.exitOf(s));
-    // (`TAIL_AGAINST`: for an asker just turned at its line's end on through track (`Economy.turnAtLineEnds`: it faces
+    // (`TAIL_AGAINST`: for an asker just turned at its line's end on through track (`RouteAdvance.turnAtLineEnds`: it faces
     // back the way trains come in), a train running in with no move (its front just into its slot, a loop road beside)
     // with any of its axles behind on the way going against it (its tail still over the points and the track the way
     // runs out by) isn't ahead the same way, it's in the way. Else the asker was let out onto it, and stood held short of

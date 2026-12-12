@@ -137,7 +137,7 @@ export function givesChoice(role: DepotRole): boolean {
 /**
  * What a train does at a stop on its route: only drop goods off, only pick goods up, or ("auto", a line's default)
  * what the line's stops call for: it drops what this stop takes and picks up what a later stop takes (the intent
- * rules: `Economy.dropsAt`, `picksAt`). "both" (older routes) is "auto", as the engine card shows it.
+ * rules: `StopPlan.dropsAt`, `picksAt`). "both" (older routes) is "auto", as the engine card shows it.
  */
 export type StopAction = "auto" | "both" | "drop" | "pick";
 
