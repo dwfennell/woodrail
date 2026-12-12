@@ -179,7 +179,8 @@ if (line.pose) {
     return !!i && !i.hidden && document.activeElement === i && i.maxLength === 14;
   });
   check("a tap on the title gives a text box (14 letters at most), focused", boxShown);
-  await p.keyboard.press("Control+A");
+  // (ControlOrMeta: on a Mac, Ctrl+A moves to the line's start and selects nothing.)
+  await p.keyboard.press("ControlOrMeta+A");
   await p.keyboard.type("Sir Toppington Hat");
   await shot("3-renaming");
   await p.keyboard.press("Enter");
