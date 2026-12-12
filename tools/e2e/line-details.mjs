@@ -24,7 +24,9 @@ const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config
 await server.listen();
 const PAGE = server.resolvedUrls.local[0];
 const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = testClockIn(await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] }), { speed: 4 });
+// (A frame may step 2 s of game time, the most the game allows: on CI's runner a frame of this map took about 8 s, and at
+// 1 s a frame step 2's free train ran 77 game seconds in 10 min, short of its stop, 2026-12-12.)
+const b = testClockIn(await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] }), { speed: 4, maxDt: 2 });
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
 const p = await ctx.newPage();
 const errors = [];
@@ -282,19 +284,21 @@ try {
       const start = { next: r0?.next ?? -1, ticks: w.sim.ticks };
       let called = false;
       let left = false;
-      // (Done as soon as it has been to its stop and gone on. Else 240 game seconds, or 10 min on the clock: on CI's
-      // runner the game ran so slowly that 7 min (the old limit) ended before the train came to its stop, 2026-12-12.
-      // The suite's estimate in durations.json gives ci.mjs's kill (twice it) room for this.)
+      // (Done as soon as it has been to its stop and gone on: locally 44 game seconds, as many on the clock. Else 240
+      // game seconds, or 15 min on the clock: on CI's runner the game ran at about an eighth of real time, and 7 min
+      // (the old limit), then 10, ended before the train came to its stop, 2026-12-12. The suite's estimate in
+      // durations.json gives ci.mjs's kill (twice it) room for this.)
       const end = w.sim.ticks + 240 * 120;
-      const give = performance.now() + 600000;
+      const give = performance.now() + 900000;
       while (w.sim.ticks < end && performance.now() < give && !(called && left)) {
         const r = e.routeOf(engine);
         if (r?.at) called = true;
         else if (called) left = true;
         await new Promise((res) => setTimeout(res, 50));
       }
-      return { start, called, left, next: e.routeOf(engine)?.next ?? -1, ticks: w.sim.ticks, ms: Math.round(performance.now() - (give - 600000)) };
+      return { start, called, left, next: e.routeOf(engine)?.next ?? -1, ticks: w.sim.ticks, ms: Math.round(performance.now() - (give - 900000)) };
     }, free);
+    console.log(`(the free train's run: ${JSON.stringify(ran)})`);
     check("2. …and it runs: comes to a stop of the line and goes on", ran.called && ran.left, JSON.stringify(ran));
     await shot("5-running");
   }
