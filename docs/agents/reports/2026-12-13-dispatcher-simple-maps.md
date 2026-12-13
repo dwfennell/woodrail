@@ -11,7 +11,7 @@ dispatcher.
 **Not yet as good as off on simple maps. Where it differs, it's mostly worse, and the worst case is the one most players
 meet first.**
 
-- **One train: identical.** Every one-train map, hand-built or from the play-through (8 maps × 3 seeds), makes the same
+- **One train: identical.** Every one-train map, hand-built or from the play-through (7 maps × 3 seeds), makes the same
   stops, first delivery and stands, on and off.
 - **Two trains, plain cases: the same within ±1.3 stops.** An oval with a passing loop (with or without signals, one
   line or two), a 1- and a 2-platform terminus, farm → mill → bakery on a single line.
