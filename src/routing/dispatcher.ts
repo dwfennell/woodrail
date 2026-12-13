@@ -177,11 +177,12 @@ export const TURN_LINE = { on: ((globalThis as { process?: { env: Record<string,
  */
 export const LAST_ROAD_DEAD = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).LAST_ROAD_DEAD !== "0" };
 /**
- * `DEAD_COME` with signals laid, but not for a move on past a signal into a plain block (no points in it: the signal shows
- * red while the train coming back is anywhere in it), nor for a meeting past the second points the train coming back runs
- * over out of its dead end (a loop it can wait in is the signals' to keep apart: the line1 sig cases). own-10: Logs one
- * into the west yard's last road, its turn there, while Logs two turned at the line's end beyond with no signal between;
- * own-08: Onto the branch up to the junction while the shuttle came back out of the branch. DEAD_COME_SIGNALS=0 off.
+ * `DEAD_COME` with signals laid, where no signal stands on the way of the train coming back (from where it stands, through
+ * its turn, to the meeting), and not for a move on past a signal into a plain block (no points in it: the signal shows red
+ * while the train coming back is anywhere in it), nor for a meeting past the second points that train runs over out of its
+ * dead end (a loop it can wait in): there the signals keep them apart (the line1 sig cases; fuzz seed 30 with signals, a
+ * siding with signals in it). own-10: Logs one into the west yard's last road while Logs two turned at the line's end
+ * beyond, no signal between. DEAD_COME_SIGNALS=0 off.
  */
 export const DEAD_COME_SIGNALS = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME_SIGNALS !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
@@ -2309,6 +2310,12 @@ export class Dispatcher {
         i = o.succ[i][0];
       }
       if (i < 0 || !o.turned[i]) continue;
+      // (With signals: a signal on its way to its turn holds it short of this move, the signals' to keep apart.)
+      if (sigs) {
+        let sig = false;
+        for (let q = o.at; q >= 0 && q !== i; q = o.succ[q][0] ?? -1) if (o.frontRef[q] >= 0 && this.host.layout.signalAt(o.frontRef[q])) sig = true;
+        if (sig) continue;
+      }
       // (Back from there to its next waiting place: onto a piece of this move, entered by the other end. At a loop's
       // points (more than one way on) it meets this move only if every road does: it takes a free one (fuzz seed 21: held
       // short of a loop for the train turning at the line's end beyond, its way planned by the road this one took, the
@@ -2470,6 +2477,8 @@ export class Dispatcher {
   private backMeets(o: DTrain, j: number, out: boolean, mine: ReadonlyMap<number, number>, m: number, sigs = false, mouth = -1): boolean {
     for (; j >= 0 && m < 200; m++) {
       const ps = o.pos[j];
+      // (With signals: a signal on its way back first holds it there, the signals' to keep apart.)
+      if (sigs && o.frontRef[j] >= 0 && this.host.layout.signalAt(o.frontRef[j])) return false;
       const fp = ps[ps.length - 1];
       // (Entered by the other end: head on. Not on points, where two ends that differ may both be trailing legs, a merge
       // the same way (fuzz seed 21: out of the dead end it turned in onto the line the other came along behind it); a train
