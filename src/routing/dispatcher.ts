@@ -166,6 +166,8 @@ const ASIDE_ONE = ((globalThis as { process?: { env: Record<string, string | und
 /** The free road round a train standing on the booked loop road in any stretch, once the asker has stood this long (s). */
 const ROAD_FREE_WAIT_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROAD_FREE_WAIT_S ?? 3);
 export const ROAD_FREE_LATE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROAD_FREE_LATE !== "0" };
+/** `TURNS2` keeps a waiter its turn from every train of the line of the one it waits on (`waitsOnLine`); TURN_LINE=0 off. */
+export const TURN_LINE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).TURN_LINE !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
 export const HAND_BOXED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOXED !== "0" };
 export const DEAD_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME !== "0" };
@@ -772,6 +774,13 @@ export class Dispatcher {
     return true;
   }
 
+  /** `TURN_LINE`: is `on` (a train waited on) `engine`, or another train of `engine`'s line? */
+  private waitsOnLine(on: number, engine: number): boolean {
+    if (on < 0 || on === engine || !this.host.lineOf) return false;
+    const line = this.host.lineOf(engine);
+    return line >= 0 && this.host.lineOf(on) === line;
+  }
+
   /**
    * `HAND_BOXED`: a routed train held again, boxed in by hand-run trains (its stretch has one or more, none of them the
    * dispatcher's), every train of the stretch standing (the routed ones `ASIDE_S`): its routed trains handed to sections,
@@ -1367,11 +1376,17 @@ export class Dispatcher {
       for (const o of ts) {
         if (o.key === engine || o.fixed) continue;
         const oh = this.holdsBy.get(o.key);
-        if (!oh?.want || oh.waitsOn !== engine || oh.stood < 0 || now - oh.stood < TURN_S * 120 || oh.stood >= mine || oh.t.pos !== o.pos) continue;
+        // (`TURN_LINE`: waiting on a train of this one's line counts as on this one: two of a line going by a waiter by turns,
+        // it named one, then the other, and neither kept it its turn (a ring with two loops: Blue's lone train stood 30
+        // minutes in a loop as Red's two went round past it).)
+        const line = TURN_LINE.on && this.waitsOnLine(oh?.waitsOn ?? -1, engine);
+        if (!oh?.want || (oh.waitsOn !== engine && !line) || oh.stood < 0 || now - oh.stood < TURN_S * 120 || oh.stood >= mine || oh.t.pos !== o.pos) continue;
         // (Only where it waits its turn: refused onto a single line, or blocked by this one's grant. Held head-on, nose to nose
         // or at locked points by this one, this one goes first (complex-2: Willow held head-on by Tansy coming its way, Tansy
         // held for Willow's turn: the two waited on each other, jammed at 322 s).)
-        if (oh.waitWhy !== "single" && oh.waitWhy !== "blocked") continue;
+        // (Any wait, for one waiting on a train of this one's line (`TURN_LINE`): its wait names whichever comes next, held
+        // head on by it as often as not.)
+        if (oh.waitWhy !== "single" && oh.waitWhy !== "blocked" && !line) continue;
         const path = this.pathTo(tt, to);
         // (Onto one of its lines heading for the other end (toward it): following it the same way is one at a time per
         // direction as ever (§2.2a), and holding followers cost the complex maps 30-50 stops.)
