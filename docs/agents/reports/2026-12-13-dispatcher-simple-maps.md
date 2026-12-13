@@ -29,7 +29,8 @@ meet first.**
   jam 55 → 167 s).
 - **Totals, 22 maps × 3 seeds:** stops 2114.7 → 1804.7 (−14.7%), jams 40.3 → 46.0. The 17 hand-built maps alone:
   1545.3 → 1487.7 (−3.7%).
-- **No invariant breaks** in either mode.
+- **No invariant breaks** on the simple maps in either mode. The play-through with two trains a line does break one
+  (balance:sweep below): `twoOwners` on 3 of 20 seeds and `deadlock` on 1, with the dispatcher on; none off.
 - **Cards:** no train stood without a reason on its card in either mode (0 s "unexplained"). The on-mode standstill
   (cause 1) is explained, but wrongly: "Waiting for the line" on both trains, for good.
 - **Decision cost** (each map alone on an idle machine): p98 0.3–1.3 ms on the hand-built maps, under the 1.5 ms bar.
@@ -225,6 +226,16 @@ no signals. Trains Clover (engine 15, 5 cars) and Hazel (engine 20, 3 cars).
 
 With the dispatcher off, sections run the same start for 1800 s: 158 stops, longest stand 38 s, never a jam.
 
+**The same knot, sooner: balance-s3-t2-m65, seed 3 (0 stops in 1800 s).**
+- 5 s: Clover (next stop the farm) is granted one move of 11 pieces: 327098 → 327096 → 2384 → 2182 → 5 → 1865 → 1863 →
+  1861 → 1793 → 1885 → 1.
+- Hazel (next stop the mill) stands at 315777 / 316027 the other way, held from 8 s ("held blocked" by Clover's hold,
+  "plain 0/2": neither delivers).
+- 23 s: Clover stands at 1 / 1885 (by the school, as in seed 1), waiting on Hazel.
+- 25 s: `HANDOFF`. Both cards say "Waiting for the line" to the end.
+
+Seeds 1 and 2 of the same map stand for the last 1472 s (from about 330 s), after 35 stops each.
+
 **For the tuning session:**
 - (a) The grant at 445–446 s is the §13.6 kind: it lets Clover reach toward its goal and dooms Hazel's leg after the
   sawmill. Two stops on (sawmill, school) Hazel's way meets Clover's on single track with no passing place between.
@@ -323,7 +334,78 @@ Main `e265aa0b`, 3 seeds, 1800 s, the same tool.
 
 ## balance:sweep 0–200, off and on
 
-<!-- BALANCE -->
+`npm run balance:sweep` (seeds 0–200, 180 min, one train a line, the play-through's default), off and on, main
+`e265aa0b`.
+
+| | off | on |
+|---|---|---|
+| seeds missing a band | 7: 49, 53, 74, 75, 91, 106, 176 | 12: 9, 21, 53, 74, 75, 91, 95, 106, 120, 137, 171, 176 |
+| BANDS line identical | | 72 of 201 seeds |
+| City ★ (min), mean / median | 78.5 / 77 | 78.5 / 77 (identical on all 201) |
+| researched by 180, mean | 12.9 | 12.9 (on more on 17 seeds, fewer on 9) |
+| coins at 180, mean / median | 1228 / 1208 | 1206 / 1209 (on more on 71, fewer on 49) |
+| longest gap in planks to towns (min), mean | 26.0 | 25.9 |
+| longest research stall (min), mean | 15.6 | 14.7 |
+
+The misses:
+- Off's seven are the reference report's.
+- On's twelve are the reference report's round-2 twelve. Six are off's own (all but 49).
+- The other six (9, 21, 95, 120, 137, 171) are the research stall short of flour (18.4 min), which round 2 traced to a
+  run that is ahead of off, not a fault.
+
+**How long the goals take** (minute each goal was met; the 180-minute play reaches 20 of the 25):
+
+| goal | seeds reaching off / on | median min off → on | mean min off → on |
+|---|---|---|---|
+| Join two towns | 201 / 201 | 0.0 → 0.0 | 0.0 → 0.0 |
+| Put an engine on the track | 201 / 201 | 0.0 → 0.0 | 0.0 → 0.0 |
+| Get a train moving | 201 / 201 | 0.1 → 0.1 | 0.1 → 0.1 |
+| Run a train into a station | 201 / 201 | 0.1 → 0.1 | 0.1 → 0.1 |
+| Make up a flatbed train | 201 / 201 | 0.1 → 0.1 | 0.1 → 0.1 |
+| Load logs at the forest | 201 / 201 | 0.7 → 0.7 | 0.7 → 0.7 |
+| Deliver planks to a town | 201 / 201 | 2.5 → 2.5 | 2.5 → 2.5 |
+| Grow a town into a village | 201 / 201 | 3.7 → 3.7 | 3.7 → 3.7 |
+| Place a school by a town | 201 / 201 | 4.0 → 4.0 | 4.0 → 4.0 |
+| Deliver 10 bundles of planks | 201 / 201 | 4.9 → 4.9 | 4.9 → 4.9 |
+| Research switches | 201 / 201 | 6.5 → 6.5 | 6.5 → 6.5 |
+| Place your workshop | 201 / 201 | 7.0 → 7.0 | 7.0 → 7.0 |
+| Make a switch | 201 / 201 | 10.2 → 10.2 | 10.2 → 10.2 |
+| Lay a switch | 201 / 201 | 11.0 → 11.0 | 11.0 → 11.0 |
+| Connect three towns | 201 / 201 | 12.0 → 12.0 | 12.0 → 12.0 |
+| Build a bridge | 189 / 189 | 13.0 → 13.0 | 38.7 → 38.7 |
+| Open a farm | 201 / 201 | 31.0 → 31.0 | 31.0 → 31.0 |
+| Give a train a route | 201 / 201 | 46.0 → 46.0 | 45.9 → 45.9 |
+| Open a quarry | 197 / 200 | 116.0 → 116.0 | 116.4 → 117.5 |
+| Open a mine | 18 / 24 | 170.0 → 170.0 | 170.0 → 170.2 |
+
+Every goal up to "Give a train a route" (minute 46) is met at the same minute on all 201 seeds. That's everything a
+player does before a train has a route, so the dispatcher holds nothing until then. Past it, on is as quick or quicker:
+- the quarry: 197 → 200 seeds, median 116 min both;
+- the mine: 18 → 24 seeds by minute 180.
+
+**One train a line, then, the early game is the same; the sweep doesn't reach cause 1.** Its player runs one train a
+line (`BALANCE_TRAINS_PER_LINE=1`). Cause 1's knot needs the second train it adds with
+`BALANCE_TRAINS_PER_LINE=2`:
+
+`BALANCE_TRAINS_PER_LINE=2 npm run balance:sweep -- --from 0 --to 19`, off and on. The player lays a passing loop
+(9 pieces) and adds a second train at minute 44–70. (The bands aren't checked with two trains a line, so the sweep
+says "0 missed" either way.)
+
+| | off | on |
+|---|---|---|
+| "Run two trains at once" met | 17 of 20 (not 2, 10, 13) | **20 of 20** |
+| the second train jammed and picked up by the player | 20 of 20, 1–16 min after it was added | 20 of 20, 1–8 min after |
+| invariant breaks | none | **4 seeds:** `twoOwners` on 0 (×2), 8, 15; `deadlock` on 12 |
+| coins at 180, mean / median | 1043 / 999 | 1057 / 1017 (on more on 10 seeds, fewer on 7) |
+
+- **`twoOwners`** on seeds 0, 8 and 15, each at 129–144 min. For example seed 0, at 7740.3 s: "train 23 held by the
+  dispatcher while sections' swap planner has its line" (and train 31 at 8460.3 s). That's the `HANDOFF` of cause 1
+  seen from the other side: a line handed to sections, with one of its trains held by the dispatcher too.
+- **`deadlock`** on seed 12, at 4207.3 s (minute 70): "train 10 still for 60 s on piece 327039".
+- Off breaks none on these seeds.
+- The play-through's second train jams in both modes: its line is the 16-stop starter line with one passing loop.
+  The pick-up comes sooner on (seeds 5, 6, 9, 13 and 17 at minute 54 against 57).
+- The trajectories part at once: no seed's log is the same in the two modes past minute 44–70.
 
 ## e2e:dispatcher
 
