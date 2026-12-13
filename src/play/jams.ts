@@ -38,6 +38,9 @@ export interface JamsRun {
    */
   firstJam: number;
   stuckBefore: number;
+  /** Stands of `STANDSTILL_S` or more (a routed or hand-run lever-on train not busy, whatever its card says), and when the first began to count (s; null: none). */
+  standstills: number;
+  firstStandstill: number | null;
   /** The first invariant broken, as "name: what" (null: none). */
   firstBreak: string | null;
   /** Stops come to, by engine id (a train cleared from a jam and put back is a new engine; names are reused). */
@@ -209,5 +212,5 @@ export function runJams(world: World, seconds: number, hooks: JamsHooks = {}, se
   for (const n of r.arrivals.values()) arrivals += n;
   let longest = 0;
   for (const s of r.longestStand.values()) longest = Math.max(longest, s);
-  return { jams: log.length, arrivals, byEngine: Object.fromEntries(r.arrivals), names: Object.fromEntries([...r.arrivals.keys()].map((e) => [e, names.get(e) ?? (sim.nameOf(e) || String(e))])), longestStand: longest, firstJam: log.length > 0 ? log[0].at : seconds, stuckBefore, firstBreak: r.first ? `${r.first.invariant}: ${r.first.what}` : null, log, running, runningMean: runningN > 0 ? runningSum / runningN : 0, seconds };
+  return { jams: log.length, arrivals, byEngine: Object.fromEntries(r.arrivals), names: Object.fromEntries([...r.arrivals.keys()].map((e) => [e, names.get(e) ?? (sim.nameOf(e) || String(e))])), longestStand: longest, firstJam: log.length > 0 ? log[0].at : seconds, stuckBefore, standstills: r.standstills.length, firstStandstill: r.standstills.length > 0 ? r.standstills[0].at : null, firstBreak: r.first ? `${r.first.invariant}: ${r.first.what}` : null, log, running, runningMean: runningN > 0 ? runningSum / runningN : 0, seconds };
 }

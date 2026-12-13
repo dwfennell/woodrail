@@ -32,6 +32,12 @@
  * - **staleHold:** the dispatcher holding track a second for an engine that isn't a routed train on the track (taken
  *   off it, derailed, off its line): its grant would stand taken for every other train (the user, 2026-11-26).
  *
+ * - **standstill:** a routed lever-on train standing `STANDSTILL_S` (300 s), not busy by its own choice (at a stop,
+ *   turning back), not said stuck nor held for room, a swap or pinned points, whatever else its card says ("Waiting
+ *   for the line" too): a silent standstill
+ *   (the dispatcher simple-maps report, cause 1: two trains nose to nose, handed to sections, for good). Said once a
+ *   stand.
+ *
  * Checks read state only: running them never changes how a train moves (trajectory hashes identical with them on).
  */
 import { SIM_HZ, STAND_SHORT, type Sim, type Train, type TurnSeen } from "./sim";
@@ -49,7 +55,7 @@ import { mouthWay } from "../routing/dead-ends";
 import { trainLength } from "./train-cars";
 import { ReservationShadow } from "../routing/shadow";
 
-export const INVARIANTS = ["wrongRoad", "split", "underTrain", "pinned", "restore", "deadlock", "lockRun", "redRun", "blockOne", "oneOwner", "greenHeld", "midTurn", "netActed", "heldFree", "twoOwners", "staleHold"] as const;
+export const INVARIANTS = ["wrongRoad", "split", "underTrain", "pinned", "restore", "deadlock", "lockRun", "redRun", "blockOne", "oneOwner", "greenHeld", "midTurn", "netActed", "heldFree", "twoOwners", "staleHold", "standstill"] as const;
 
 /**
  * The invariants added by the routing redesign's step 0 (docs/superpowers/specs/2026-11-07-routing-redesign.md §4):
@@ -152,6 +158,8 @@ const GHOST_TICKS = SIM_HZ;
 const SPLIT_DEPTH = 6;
 /** greenHeld: how long (s) a train may stand at a clear signal it faces before it's a break. */
 export const GREEN_HELD_S = 5;
+/** standstill: how long (s) a routed train may stand, not busy and not said stuck, before it's a break. */
+export const STANDSTILL_S = 300;
 /** netActed: how long (s) a granted train may stand held by another train's guards before it's a break. */
 export const NET_S = 1;
 
@@ -164,6 +172,9 @@ interface TrainMemo {
   lockPiece: number;
   /** Ticks stood still unexplained. */
   still: number;
+  /** standstill: ticks stood (not busy, not said stuck), and said once a stand. */
+  stand?: number;
+  standSaid?: boolean;
   /** Since when (tick) a wait of its has named a train that isn't there (−1: none does); said once a wait. */
   ghostFrom: number;
   ghostSaid: boolean;
@@ -795,6 +806,19 @@ export class Invariants {
       m.still += this.every;
       if (was < this.maxStill && m.still >= this.maxStill) this.break("deadlock", `${this.name(key, engine)} still for ${this.maxStill / SIM_HZ} s on piece ${t.bogies[0].pieceId}`, engine, t.bogies[0].pieceId);
     } else m.still = 0;
+    // (standstill: whatever its card says, but said stuck, held for room (too many trains), in a swap plan or at pinned
+    // points: those the player is told, and can act on.)
+    const told = !!stuck || sections.heldForRoom(engine) || sections.swapHolds(engine) || intent.points?.kind === "pinned";
+    if (net !== 0 && t.speed === 0 && !told && this.world.routed(engine) && !this.world.busy?.(t, engine)) {
+      m.stand = (m.stand ?? 0) + this.every;
+      if (!m.standSaid && m.stand >= STANDSTILL_S * SIM_HZ) {
+        m.standSaid = true;
+        this.break("standstill", `${this.name(key, engine)} stood ${STANDSTILL_S} s on piece ${t.bogies[0].pieceId}, not said stuck`, engine, t.bogies[0].pieceId);
+      }
+    } else {
+      m.stand = 0;
+      m.standSaid = false;
+    }
     // (A wait naming a train that isn't there: said once it has lasted `GHOST_TICKS`, once a wait; a stall's at once
     // (stalls drop a train taken off the track at once, though they look only every `CHECK_TICKS`).)
     const wait = intent.block;

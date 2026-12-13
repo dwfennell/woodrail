@@ -19,7 +19,7 @@ import type { GameMode } from "../game/modes";
 import type { World } from "../game/world";
 import { rng } from "../lib/rng";
 import { SIM_HZ } from "../sim";
-import type { Break, Invariants } from "../sim/invariants";
+import { STANDSTILL_S, type Break, type Invariants } from "../sim/invariants";
 
 export interface BugMap {
   mode: GameMode;
@@ -46,6 +46,8 @@ export interface Replayed {
    * card counts, as the player sees a train that doesn't move.
    */
   longestStand: Map<number, number>;
+  /** Stands that reached `STANDSTILL_S` (whatever the train's card said): when (s) and the engine, a stand once. */
+  standstills: { at: number; engine: number }[];
 }
 
 /** A copied map's text read into a world, as the game loads its save. Throws if it isn't a map or doesn't load. */
@@ -76,6 +78,7 @@ export function replayBugMap(world: World, opts: { seconds?: number; seed?: numb
   const at = new Map<number, boolean>();
   const longestStand = new Map<number, number>();
   const standing = new Map<number, number>();
+  const standstills: { at: number; engine: number }[] = [];
   const live = economyWorld(world.economy);
   let ticks = 0;
   try {
@@ -91,18 +94,18 @@ export function replayBugMap(world: World, opts: { seconds?: number; seed?: numb
         at.set(engine, now);
       }
       opts.onTick?.(world);
-      if (ticks % SIM_HZ === 0) stands(world, live, standing, longestStand);
+      if (ticks % SIM_HZ === 0) stands(world, live, standing, longestStand, standstills, ticks / SIM_HZ);
       if (first && stopAtFirst) break;
     }
   } finally {
     Math.random = random;
     checks.off();
   }
-  return { first, seconds: ticks / SIM_HZ, arrivals, checks, longestStand };
+  return { first, seconds: ticks / SIM_HZ, arrivals, checks, longestStand, standstills };
 }
 
 /** Once a second: each lever-on train's stand (s) so far, not busy by its own choice; its longest kept. */
-function stands(world: World, live: ReturnType<typeof economyWorld>, standing: Map<number, number>, longest: Map<number, number>): void {
+function stands(world: World, live: ReturnType<typeof economyWorld>, standing: Map<number, number>, longest: Map<number, number>, standstills: { at: number; engine: number }[], now: number): void {
   const sim = world.sim;
   for (const t of sim.trains()) {
     const engine = t.cars.find((c) => c.kind === "engine");
@@ -110,6 +113,7 @@ function stands(world: World, live: ReturnType<typeof economyWorld>, standing: M
     const still = t.speed === 0 && !live.busy!(t, engine.id);
     const n = still ? (standing.get(engine.id) ?? 0) + 1 : 0;
     standing.set(engine.id, n);
+    if (n === STANDSTILL_S) standstills.push({ at: now, engine: engine.id });
     if (n > (longest.get(engine.id) ?? 0)) longest.set(engine.id, n);
     if (!longest.has(engine.id)) longest.set(engine.id, 0);
   }
