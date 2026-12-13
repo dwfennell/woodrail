@@ -176,12 +176,14 @@ export const TURN_LINE = { on: ((globalThis as { process?: { env: Record<string,
  * tie-break (`HEAD_TIE_S`), so the train in the dead end, held head on by this one, may go first. LAST_ROAD_DEAD=0 off.
  */
 export const LAST_ROAD_DEAD = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).LAST_ROAD_DEAD !== "0" };
+/** A train `lastRoadBy` refuses is held by policy, "last-road" (`policyHold`), as sections' `lastRoadFor`; LAST_ROAD_POLICY=0 off. */
+export const LAST_ROAD_POLICY = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).LAST_ROAD_POLICY !== "0" };
 /**
  * `DEAD_COME` with signals laid, where no signal stands on the way of the train coming back (from where it stands, through
  * its turn, to the meeting), and not for a move on past a signal into a plain block (no points in it: the signal shows red
  * while the train coming back is anywhere in it), nor for a meeting past the second points that train runs over out of its
- * dead end (a loop it can wait in): there the signals keep them apart (the line1 sig cases; fuzz seed 30 with signals, a
- * siding with signals in it). own-10: Logs one into the west yard's last road while Logs two turned at the line's end
+ * dead end (a loop it can wait in), nor for a move up to a signal facing its way (it waits there): there the signals keep
+ * them apart (the line1 sig cases; fuzz seed 30 with signals, a siding with signals in it; 152, a move up to a signal). own-10: Logs one into the west yard's last road while Logs two turned at the line's end
  * beyond, no signal between. DEAD_COME_SIGNALS=0 off.
  */
 export const DEAD_COME_SIGNALS = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME_SIGNALS !== "0" };
@@ -400,9 +402,10 @@ export interface Hold {
   /**
    * Held by a rule of the dispatcher's own, not for want of track (`policyHold`): "order" (the search's word: with its
    * move free, the others delivering do better with it waiting, as sections' `feasible` and `first-come`), "dead-end" (a
-   * dead end one train at a time, as sections' `dead-end`). Undefined: not so held.
+   * dead end one train at a time, as sections' `dead-end`), "last-road" (a loop's last road kept, `lastRoadBy`, as sections'
+   * `lastRoadFor`). Undefined: not so held.
    */
-  policy?: "order" | "dead-end";
+  policy?: "order" | "dead-end" | "last-road";
   /** Refused at its last decision as head on (`headOnAhead`) with that train (its engine; −1: not). */
   headWait?: number;
 }
@@ -1568,11 +1571,13 @@ export class Dispatcher {
     // every other road of it taken by a train leaving by the points this one leaves by, isn't granted while another comes
     // at the loop through those points: the loop full, neither could pass (fuzz seed 22: out of the stub into the loop's
     // last road, the train in the other road bound out the same way, the third coming in along the line; for good).)
+    let lastBy = -1;
     if (to >= 0 && !q9 && OWNER.on) {
       const by = this.lastRoadBy(engine, wayAt(ways[k], placed[k], ts[k]), to, placed);
       if (by >= 0) {
         to = -1;
         headBy = by;
+        lastBy = by;
         if (LAST_ROAD_DEAD.on) h.headWait = by;
       }
     }
@@ -1733,6 +1738,8 @@ export class Dispatcher {
       if (singleBy >= 0 && singleRule === "dead") h.policy = "dead-end";
       else if (singleBy < 0 && r.first[0] >= 0 && r.first[0] < r.plain) h.policy = "order";
     }
+    // (A loop's last road kept (`lastRoadBy`), as sections' `lastRoadFor` ("last-road"): the core keeps that rule too.)
+    if (to < 0 && lastBy >= 0 && LAST_ROAD_POLICY.on) h.policy = "last-road";
     if (to < 0) {
       if (r.first[0] < 0) this.heldBlocked++;
       else this.heldOrder++;
@@ -2307,6 +2314,8 @@ export class Dispatcher {
     if (mine.size === 0) return -1;
     // (With signals (`DEAD_COME_SIGNALS`): a move on past a signal into a plain block is the signal's to keep apart.)
     if (sigs) for (let q = 0; q < way.length - 1; q++) if (t.blockAfter[way[q]]) return -1;
+    // (…nor a move up to a signal facing its way: it waits at the signal, the signals' to keep apart.)
+    if (sigs && way.length > 0 && t.frontRef[way[way.length - 1]] >= 0 && this.host.layout.signalAt(t.frontRef[way[way.length - 1]])) return -1;
     const here = new Set(t.pos[t.at]);
     for (const o of placed) {
       if (o.key === engine || o.fixed) continue;
