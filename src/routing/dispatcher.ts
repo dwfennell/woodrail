@@ -168,6 +168,22 @@ const ROAD_FREE_WAIT_S = Number(((globalThis as { process?: { env: Record<string
 export const ROAD_FREE_LATE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROAD_FREE_LATE !== "0" };
 /** `TURNS2` keeps a waiter its turn from every train of the line of the one it waits on (`waitsOnLine`); TURN_LINE=0 off. */
 export const TURN_LINE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).TURN_LINE !== "0" };
+/**
+ * `lastRoadBy` also keeps a loop's last road for a train in a dead end beyond the points this move leaves by (on its single
+ * line, no other points between it and them), standing or not, waiting on this one or not: it can only come out through
+ * that loop (own-08: Through one into the east loop's last road while the shuttle stood at the line's end past it, then
+ * the shuttle out toward the full loop; own-10 likewise at the west loop). A refusal so counts as a head-on wait for the
+ * tie-break (`HEAD_TIE_S`), so the train in the dead end, held head on by this one, may go first. LAST_ROAD_DEAD=0 off.
+ */
+export const LAST_ROAD_DEAD = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).LAST_ROAD_DEAD !== "0" };
+/**
+ * `DEAD_COME` with signals laid, but not for a move on past a signal into a plain block (no points in it: the signal shows
+ * red while the train coming back is anywhere in it), nor for a meeting past the second points the train coming back runs
+ * over out of its dead end (a loop it can wait in is the signals' to keep apart: the line1 sig cases). own-10: Logs one
+ * into the west yard's last road, its turn there, while Logs two turned at the line's end beyond with no signal between;
+ * own-08: Onto the branch up to the junction while the shuttle came back out of the branch. DEAD_COME_SIGNALS=0 off.
+ */
+export const DEAD_COME_SIGNALS = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME_SIGNALS !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
 export const HAND_BOXED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOXED !== "0" };
 export const DEAD_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME !== "0" };
@@ -1457,10 +1473,12 @@ export class Dispatcher {
       // (`DEAD_COME`: onto track a train in a dead end comes back over once it turns there (its way from its turn on to
       // its next waiting place), the other way: refused, as for one on that line already (line1+siding 3×one opposed: granted
       // out of the loop toward the junction while the one in the far dead end turned, the two met between; nose to nose).)
-      // (Not with signals laid: there a move up to a signal's waiting point on the line is the signals' to keep apart, and
-      // refused, the line1 sig cases stood for good.)
-      if (singleBy < 0 && DEAD_COME.on && this.host.layout.signalCount === 0) {
-        singleBy = this.comingBackBy(engine, tt, way, placed);
+      // (With signals laid, only as `DEAD_COME_SIGNALS` says: a move up to a signal's waiting point on the line, the train
+      // coming back held at its own signal in a loop short of it, is the signals' to keep apart, and refused, the line1 sig
+      // cases stood for good.)
+      const sigs = this.host.layout.signalCount > 0;
+      if (singleBy < 0 && DEAD_COME.on && (!sigs || DEAD_COME_SIGNALS.on)) {
+        singleBy = this.comingBackBy(engine, tt, way, placed, sigs);
         if (singleBy >= 0) singleRule = "come";
       }
       // (Refused by those two only for where the move ends (on the line between points, where the train coming back runs,
@@ -1543,6 +1561,7 @@ export class Dispatcher {
       if (by >= 0) {
         to = -1;
         headBy = by;
+        if (LAST_ROAD_DEAD.on) h.headWait = by;
       }
     }
     let noseBy = -1;
@@ -2264,7 +2283,7 @@ export class Dispatcher {
    * `DEAD_COME`: a routed train whose way runs on (no points) to a turn at a line end, and from there back over any piece
    * of this move's way (`way`) the other way before its next waiting place: its key (−1: none).
    */
-  private comingBackBy(engine: number, t: DTrain, way: readonly number[], placed: readonly DTrain[]): number {
+  private comingBackBy(engine: number, t: DTrain, way: readonly number[], placed: readonly DTrain[], sigs: boolean): number {
     const mine = new Map<number, number>();
     for (const n of way) {
       const ps = t.pos[n];
@@ -2273,6 +2292,8 @@ export class Dispatcher {
     }
     for (const p of t.pos[t.at]) mine.delete(p);
     if (mine.size === 0) return -1;
+    // (With signals (`DEAD_COME_SIGNALS`): a move on past a signal into a plain block is the signal's to keep apart.)
+    if (sigs) for (let q = 0; q < way.length - 1; q++) if (t.blockAfter[way[q]]) return -1;
     const here = new Set(t.pos[t.at]);
     for (const o of placed) {
       if (o.key === engine || o.fixed) continue;
@@ -2292,7 +2313,7 @@ export class Dispatcher {
       // points (more than one way on) it meets this move only if every road does: it takes a free one (fuzz seed 21: held
       // short of a loop for the train turning at the line's end beyond, its way planned by the road this one took, the
       // other road free).)
-      if (this.backMeets(o, o.succ[i][0] ?? -1, false, mine, 0)) return o.key;
+      if (this.backMeets(o, o.succ[i][0] ?? -1, false, mine, 0, sigs)) return o.key;
     }
     return -1;
   }
@@ -2335,7 +2356,7 @@ export class Dispatcher {
       if (come) {
         const under = new Set(tt.pos[i]);
         const stand = way.filter((m) => under.has(tt.pos[m][tt.pos[m].length - 1]));
-        if (this.comingBackBy(engine, tt, stand, placed) >= 0) continue;
+        if (this.comingBackBy(engine, tt, stand, placed, false) >= 0) continue;
       }
       return i;
     }
@@ -2396,6 +2417,10 @@ export class Dispatcher {
     for (const x of placed) {
       if (x.key === engine || x.fixed || inLoop(x.pos[x.at])) continue;
       const xh = this.holdsBy.get(x.key);
+      // (In a dead end beyond those points (`LAST_ROAD_DEAD`), on its single line with no other points before them, its
+      // way out through them (by its turn, if it has one to make first): it can only come out through this loop, standing
+      // or not, waiting on this one or not. Not with points between (a spare siding there: it may pass in the dead end).)
+      if (LAST_ROAD_DEAD.on && this.onDeadLine(x) && this.loopEnd(x, x.at, loop.a, loop.b, LAST_ROAD_NEAR, true) === outBy && !this.pointsBefore(x, outBy)) return x.key;
       if (xh?.waitsOn === engine) continue;
       // (Under way: moving, or granted on from where it stands. One standing with nothing granted (held for another, at a
       // stop) isn't coming yet: own-03 lost 15 stops of 86 holding trains out of its platforms' loop for one so.)
@@ -2406,10 +2431,31 @@ export class Dispatcher {
     return -1;
   }
 
-  /** The first of points `a` and `b` a train's way from node `from` comes to within `max` nodes, before it turns (−1: neither). */
-  private loopEnd(x: DTrain, from: number, a: number, b: number, max = 120): number {
+  /** Does `x` stand on a dead end's single line (one end a buffer, or nothing)? */
+  private onDeadLine(x: DTrain): boolean {
+    const seg = this.singleOf();
+    for (const p of x.pos[x.at]) {
+      const q = seg.get(p);
+      if (q !== undefined && q >= 0 && this.deadEnd(q)) return true;
+    }
+    return false;
+  }
+
+  /** Does `x`'s way from where it stands come to points other than `to` (a piece) before it? */
+  private pointsBefore(x: DTrain, to: number): boolean {
+    for (let i = x.at, n = 0; i >= 0 && n < 120; n++) {
+      const f = x.pos[i][x.pos[i].length - 1];
+      if (f === to) return false;
+      if (isPoints(this.host.layout, f)) return true;
+      i = x.succ[i][0] ?? -1;
+    }
+    return false;
+  }
+
+  /** The first of points `a` and `b` a train's way from node `from` comes to within `max` nodes, before it turns (`turns`: or after) (−1: neither). */
+  private loopEnd(x: DTrain, from: number, a: number, b: number, max = 120, turns = false): number {
     for (let i = from, n = 0; i >= 0 && n < max; n++) {
-      if (n > 0 && x.turned[i]) return -1;
+      if (n > 0 && x.turned[i] && !turns) return -1;
       const f = x.pos[i][x.pos[i].length - 1];
       if (f === a || f === b) return f;
       i = x.succ[i][0] ?? -1;
@@ -2417,8 +2463,11 @@ export class Dispatcher {
     return -1;
   }
 
-  /** `comingBackBy`'s walk from node `j` (`out`: past its dead end's points yet): every way on meets `mine` the other way. */
-  private backMeets(o: DTrain, j: number, out: boolean, mine: ReadonlyMap<number, number>, m: number): boolean {
+  /**
+   * `comingBackBy`'s walk from node `j` (`out`: past its dead end's points yet, `mouth` the first it ran over; `sigs`:
+   * signals laid, `DEAD_COME_SIGNALS`): every way on meets `mine` the other way.
+   */
+  private backMeets(o: DTrain, j: number, out: boolean, mine: ReadonlyMap<number, number>, m: number, sigs = false, mouth = -1): boolean {
     for (; j >= 0 && m < 200; m++) {
       const ps = o.pos[j];
       const fp = ps[ps.length - 1];
@@ -2432,6 +2481,9 @@ export class Dispatcher {
       // three dead ends off one set of points, the far train held from the turning stub both needed).)
       if (o.turned[j]) return false;
       if (en !== undefined && en !== o.frontEn[j] && !points) return true;
+      // (With signals, past the second points out of its dead end it meets nobody: the loop between is where it waits.)
+      if (points && sigs && out && fp !== mouth) return false;
+      if (points && mouth < 0) mouth = fp;
       if (points) out = true;
       // (Waiting places in the dead end itself (its stop there) don't count: out past its points first.)
       if (out && o.wait[j] && o.succ[j].length > 0 && !o.turned[j]) {
@@ -2439,7 +2491,7 @@ export class Dispatcher {
         if (o.pos[j].every((p) => !mine.has(p))) return false;
       }
       if (o.succ[j].length > 1) {
-        for (let b = 0; b < o.succ[j].length; b++) if (!this.backMeets(o, o.succ[j][b], out, mine, m + 1)) return false;
+        for (let b = 0; b < o.succ[j].length; b++) if (!this.backMeets(o, o.succ[j][b], out, mine, m + 1, sigs, mouth)) return false;
         return true;
       }
       j = o.succ[j][0] ?? -1;
