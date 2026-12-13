@@ -543,3 +543,28 @@ Gates, main `e265aa0b` → branch `3f4c4c2`:
   branch (ranges 830–943 / 767–981); on 744 / 745 (666–803 / 668–880). Noise.
 - **CI:** green at `ec62848` (run 49102049831), `4c02db7` (49104181350), `83ba696` (49110877494), `3f4c4c2` (49123417824).
 - `npm run typecheck` and `npm run lint` clean.
+
+### Step 2: fz200 142 and 186 with signals (`f838029`)
+
+**142, fixed (`FREE_ROAD_WAIT`).** Both of the loop's roads carry one-way signals for the eastbound way; the westbound
+train's booked road through it is the main road, against them (no way round). The eastbound train is granted a waiting
+place on the main road itself (where it stops short of the westbound one), and the two stand head on. The search's
+choice of node is the main road's rest on its way, so steering the path (round 2) couldn't help. Now a granted waiting
+place in a loop's road that another routed train's booked way runs through the other way (coming at the loop by the
+points this one leaves by), while the loop's other road is one-way for this train's way, is moved to the last place this
+train may rest in the other road, its way there free (no train standing on it, nor granted over it). Its way through the
+other road never runs against a one-way signal (the booked way's other roads don't). Signal maps only. (A first cut
+without the one-way condition, in any loop, cost own-05 12 stops and own-10's first jam 1084 → 815 s.)
+
+**186, traced, left.** Not the same shape. Two westbound trains need the loop's main road (its other road is one-way
+against them) and the eastbound one, in the west dead end, must get out east through the loop and the single line
+beyond, where the second westbound train has just been granted to wait (from its turn at the east end). The loop can pass
+one westbound and one eastbound train at a time; here the order needs the eastbound train out before the second westbound
+one comes back onto the line, a single-line rule for a train in a dead end that hasn't asked yet. Not attempted.
+
+Gates, branch `3f4c4c2` → `f838029` (dispatcher on; off: trajectory hashes identical to main, 1852 sims; the change is in
+`dispatcher.ts` only): fz200 5 → **4** broke (142 off; 113, 64, 186 and 66 left), 30 stalled, main's seed for seed; fz40
+0 broke / 2 stalled; jams 24 × 3 identical to step 1 on every map (no reference map has such a loop); `npm test` 28 failed,
+the same as step 1; balance 0–200 every seed line identical (12 miss, main's); routing cases the three known.
+bench:tick (dispatcher on, 7 runs alternating, µs summed): main 801, branch with `FREE_ROAD_WAIT=0` 730, branch 683, the
+ranges overlapping (622–968): noise. CI run 49142144957 green.
