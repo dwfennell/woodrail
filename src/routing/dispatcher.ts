@@ -166,8 +166,6 @@ const ASIDE_ONE = ((globalThis as { process?: { env: Record<string, string | und
 /** The free road round a train standing on the booked loop road in any stretch, once the asker has stood this long (s). */
 const ROAD_FREE_WAIT_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROAD_FREE_WAIT_S ?? 3);
 export const ROAD_FREE_LATE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROAD_FREE_LATE !== "0" };
-/** `HAND_COME` counts every road from facing points a hand-run train comes to, not only the one they lie for; HAND_ANY=0 off, to measure. */
-export const HAND_ANY = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_ANY !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
 export const HAND_BOXED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOXED !== "0" };
 export const DEAD_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME !== "0" };
@@ -2538,18 +2536,6 @@ export class Dispatcher {
               if (!nx) return "end";
               const ways = waysFrom(layout, nx.pieceId, nx.entry);
               if (ways.length === 0) return "end";
-              // (`HAND_ANY`: facing points it comes to may be thrown for it (the router's free road, sections' booking of
-              // its way at a loop), so a road from them straight onto the line heading for its other end meets this
-              // move whichever way they lie now (boxed in on a loop line: granted onto the loop's free road as the
-              // hand-run train came to its far points, thrown for it that road a moment later; nose to nose for good).)
-              if (HAND_ANY.on && ways.length > 1 && !layout.isPinned(nx.pieceId))
-                for (const o2 of ways) {
-                  const n2 = o2.exit < 0 ? null : next(layout, nx.pieceId, o2.exit);
-                  const x2 = n2 ? seg.get(n2.pieceId) : undefined;
-                  if (!n2 || x2 === undefined || !mine.has(x2)) continue;
-                  const on = waysFrom(layout, n2.pieceId, n2.entry);
-                  if (on.length === 1 && on[0].exit >= 0 && this.singleEnd(seg, n2.pieceId, on[0].exit) !== mine.get(x2)) return "key";
-                }
               const w = ways.length > 1 ? ways.find((x) => x.option === pointsWayFrom(layout, nx.pieceId, nx.entry, ways.length)) : ways[0];
               if (!w) return "none";
               const x = seg.get(nx.pieceId);
