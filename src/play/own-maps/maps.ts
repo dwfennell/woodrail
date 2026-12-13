@@ -323,7 +323,7 @@ function hill(): Build {
  * end, dropped in place of the straight two out from each end of the yard. The line runs straight through the yard,
  * two straights each side at least.
  */
-function secondTrack(b: Build, depotPiece: number): void {
+export function secondTrack(b: Build, depotPiece: number): void {
   const w = b.w;
   const d = w.economy.depotAtPiece(depotPiece)!;
   // (The drop rule, `rulesFor`; its checks take a set to ignore as well as one piece.)

@@ -13,6 +13,8 @@
  *                                        (each map run with seeds 1…3 (src/play/jams.ts `startsOf`: its trains set going a
  *                                        few seconds apart; seed 1 is the map as saved): mean, min and max per map;
  *                                        `--out` writes them, `--against` a run written so compares its means)
+ *   npm run jams -- --set simple --seeds 3 (the simple maps, src/play/bugmaps/simple/, in place of the reference maps:
+ *                                        small layouts most players build, and the play-through's early track)
  */
 import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -23,7 +25,9 @@ const opt = (name, def) => {
   const i = args.indexOf(`--${name}`);
   return i === -1 ? def : args[i + 1];
 };
-const DIR = "src/play/bugmaps/reference";
+// (--set simple: the simple maps, src/play/bugmaps/simple/ (src/play/own-maps/simple.ts), in place of the reference maps.)
+const SET = opt("set", "reference");
+const DIR = SET === "simple" ? "src/play/bugmaps/simple" : "src/play/bugmaps/reference";
 const BASE = `${DIR}/baseline.json`;
 const SECONDS = Number(opt("seconds", 1800));
 const maps = (opt("maps", "") || readdirSync(DIR).filter((f) => f.endsWith(".txt")).sort().join(",")).split(",");
@@ -35,7 +39,7 @@ console.log(`jams: ${maps.length} maps${SEEDS > 1 ? ` × ${SEEDS} seeds` : ""} �
 
 function run(list) {
   return new Promise((resolve) => {
-    const env = { ...process.env, JAMS: "1", ...(SEEDS > 1 ? { JAMS_RUNS: list.join(",") } : { JAMS_MAPS: list.map((x) => x.split("@")[0]).join(",") }), JAMS_SECONDS: String(SECONDS), ...(args.includes("--shadow") ? { JAMS_SHADOW: "1" } : {}) };
+    const env = { ...process.env, JAMS: "1", ...(SEEDS > 1 ? { JAMS_RUNS: list.join(",") } : { JAMS_MAPS: list.map((x) => x.split("@")[0]).join(",") }), JAMS_SECONDS: String(SECONDS), ...(SET === "simple" ? { JAMS_SET: "simple" } : {}), ...(args.includes("--shadow") ? { JAMS_SHADOW: "1" } : {}) };
     const child = spawn("npx", ["vitest", "run", "--silent=false", "src/play/jams.test.ts"], { env, stdio: ["ignore", "pipe", "pipe"] });
     let log = "";
     child.stdout.on("data", (d) => (log += d));
@@ -60,7 +64,7 @@ if (SEEDS > 1) {
   })();
   const pad = (s, n) => String(s).padEnd(n);
   const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
-  console.log(`${pad("map", 30)}${pad("stops mean (min–max)", 26)}${against ? pad("vs", 14) : ""}${pad("trains", 8)}${pad("1st jam s", 14)}${pad("stuck s", 9)}${pad("jams mean", 11)}${pad("longest s", 11)}${pad("breaks", 8)}${process.env.JAMS_DISPATCHER && process.env.JAMS_DISPATCHER !== "0" ? pad("decide p98/max", 18) : ""}first break`);
+  console.log(`${pad("map", 36)}${pad("stops mean (min–max)", 26)}${against ? pad("vs", 14) : ""}${pad("trains", 8)}${pad("1st jam s", 14)}${pad("stuck s", 9)}${pad("jams mean", 11)}${pad("longest s", 11)}${pad("breaks", 8)}${process.env.JAMS_DISPATCHER && process.env.JAMS_DISPATCHER !== "0" ? pad("decide p98/max", 18) : ""}first break`);
   const out = {};
   let lower = 0;
   for (const [map, rs] of [...by].sort((a, b) => a[0].localeCompare(b[0]))) {
@@ -68,6 +72,18 @@ if (SEEDS > 1) {
     const ms = rs.map((r) => r.dispatcher?.ms).filter(Boolean);
     const fj = rs.map((r) => r.firstJam ?? SECONDS);
     const m = { stops: mean(st), min: Math.min(...st), max: Math.max(...st), firstJam: mean(fj), firstJamMin: Math.min(...fj), stuckBefore: mean(rs.map((r) => r.stuckBefore ?? 0)), jams: mean(rs.map((r) => r.jams)), longest: Math.max(...rs.map((r) => r.longestStand ?? 0)), running: Math.round(mean(rs.map((r) => r.runningMean ?? 0)) * 100) / 100, ...(ms.length ? { p98: Math.max(...ms.map((x) => x.p98)), maxMs: Math.max(...ms.map((x) => x.max)) } : {}), breaks: rs.filter((r) => r.firstBreak).length, firstBreak: rs.find((r) => r.firstBreak)?.firstBreak ?? null, seeds: rs.length, seconds: SECONDS };
+    // (The first goods unloaded (s, mean; the run's length where none), and the cards of standing trains: seconds a
+    // train stood with no reason given, the longest such stretch, and waits naming no train (jams.test.ts).)
+    m.firstDelivery = mean(rs.map((r) => r.firstDelivery ?? SECONDS));
+    m.noDelivery = rs.filter((r) => r.firstDelivery === null || r.firstDelivery === undefined).length;
+    m.unexplained = mean(rs.map((r) => r.cards?.unexplained ?? 0));
+    m.unexplainedLongest = Math.max(...rs.map((r) => r.cards?.unexplainedLongest ?? 0));
+    m.noTrainNamed = mean(rs.map((r) => r.cards?.noTrainNamed ?? 0));
+    const kinds = {};
+    for (const r of rs) for (const [k, v] of Object.entries(r.cards?.kinds ?? {})) kinds[k] = (kinds[k] ?? 0) + v / rs.length;
+    m.cardKinds = Object.fromEntries(Object.entries(kinds).map(([k, v]) => [k, Math.round(v)]));
+    m.unexplainedLog = rs.flatMap((r) => (r.cards?.unexplainedLog ?? []).map((x) => ({ seed: r.seed, ...x }))).slice(0, 12);
+    m.perSeed = rs.map((r) => ({ seed: r.seed, stops: r.arrivals, jams: r.jams, firstJam: r.firstJam, longest: r.longestStand, firstDelivery: r.firstDelivery ?? null, break: r.firstBreak, ...(r.dispatcher?.ms ? { p98: r.dispatcher.ms.p98 } : {}) }));
     // (Seconds granted trains stood short of their grants, by what held them, mean over seeds: §13.5 step 1.)
     const ov = {};
     for (const r of rs) for (const [k, v] of Object.entries(r.dispatcher?.overruled ?? {})) ov[k] = (ov[k] ?? 0) + v / rs.length;
@@ -80,12 +96,14 @@ if (SEEDS > 1) {
     const firstBar = opt("bar", "") === "first-jam";
     const flag = a && (firstBar ? m.firstJam < (a.firstJam ?? SECONDS) || m.min < a.min || m.breaks > a.breaks : d < 0 || m.breaks > a.breaks) ? "   LOWER" : "";
     if (flag) lower++;
-    console.log(`${pad(map, 30)}${pad(`${m.stops.toFixed(0)} (${m.min}–${m.max})`, 26)}${a ? pad(`${a.stops.toFixed(0)} ${d >= 0 ? "+" : ""}${d.toFixed(0)}`, 14) : ""}${pad(m.running.toFixed(1), 8)}${pad(`${m.firstJam.toFixed(0)}${a?.firstJam !== undefined ? ` (${a.firstJam.toFixed(0)})` : ""}`, 14)}${pad(m.stuckBefore.toFixed(0), 9)}${pad(m.jams.toFixed(1), 11)}${pad(m.longest, 11)}${pad(`${m.breaks}/${rs.length}`, 8)}${m.p98 !== undefined ? pad(`${m.p98}/${m.maxMs} ms`, 18) : ""}${m.firstBreak ?? "-"}${flag}`);
+    console.log(`${pad(map, 36)}${pad(`${m.stops.toFixed(0)} (${m.min}–${m.max})`, 26)}${a ? pad(`${a.stops.toFixed(0)} ${d >= 0 ? "+" : ""}${d.toFixed(0)}`, 14) : ""}${pad(m.running.toFixed(1), 8)}${pad(`${m.firstJam.toFixed(0)}${a?.firstJam !== undefined ? ` (${a.firstJam.toFixed(0)})` : ""}`, 14)}${pad(m.stuckBefore.toFixed(0), 9)}${pad(m.jams.toFixed(1), 11)}${pad(m.longest, 11)}${pad(`${m.breaks}/${rs.length}`, 8)}${m.p98 !== undefined ? pad(`${m.p98}/${m.maxMs} ms`, 18) : ""}${m.firstBreak ?? "-"}${flag}`);
   }
   if (Object.values(out).some((m) => m.overruled)) {
     console.log(`\ngrants overruled (s granted trains stood short, mean over seeds, by what held them)`);
-    for (const [map, m] of Object.entries(out)) if (m.overruled) console.log(`${pad(map, 30)}${Object.entries(m.overruled).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join("  ")}`);
+    for (const [map, m] of Object.entries(out)) if (m.overruled) console.log(`${pad(map, 36)}${Object.entries(m.overruled).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join("  ")}`);
   }
+  console.log(`\nfirst delivery and cards (means over seeds)\n${pad("map", 36)}${pad("1st delivery s", 16)}${pad("unexplained s", 15)}${pad("longest", 9)}${pad("no train named", 16)}`);
+  for (const [map, m] of Object.entries(out)) console.log(`${pad(map, 36)}${pad(`${m.firstDelivery.toFixed(0)}${m.noDelivery ? ` (${m.noDelivery} none)` : ""}`, 16)}${pad(m.unexplained.toFixed(0), 15)}${pad(m.unexplainedLongest, 9)}${pad(m.noTrainNamed.toFixed(0), 16)}`);
   console.log(`(${((Date.now() - t0) / 60000).toFixed(1)} min${against ? `; ${lower} map(s) lower on the mean, or more seeds broken, than ${opt("against", "")}` : ""})`);
   if (opt("out", "")) {
     writeFileSync(opt("out", ""), JSON.stringify(out, null, 1) + "\n");
