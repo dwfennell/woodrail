@@ -428,3 +428,23 @@ Gates (dispatcher on, at `623bf30`; `dispatcher.ts` only, so dispatcher off is a
 road itself, the road the westbound one needs, so steering the path round it can't help; it needs the search to prefer a
 waiting place on the free road. fz200 113 (plain): the routed train is held by `DEAD_COME`, the other train heading into
 a dead end to turn and come back, while the booking core books it 8 pieces on. 64 and 66 (with signals) not traced.
+
+### Round 2, step 5: own-12's deadlock, and the maps where on is worse (`cb6b8da`)
+
+**own-12-big, train 11 (deadlock 3/3 with the dispatcher on, none off), traced:** the map puts it down just past its next
+stop (the farm, 157), facing away, and no way leads back to it: `plan` from its front finds none, with one-way signals
+only a cost. With the dispatcher off it runs off round the map as the points lie (and is jammed by 48 s). With it on it is
+held where it stands, `noWayOn`, its card saying "Waiting: no track it can take leads to … from here". The game's
+deadlock check (`explained` in `dev-checks.ts`: the card's kind) took "held-up" with no train named as nothing said.
+**Fix:** a train the dispatcher holds with no way on is explained (`intent.noWay`, false with the dispatcher off). Jams
+24 × 3, dispatcher on: own-12 breaks 3/3 → 0/3; every map's stops and jams as before (8891.7 / 281.3). `npm test` on 29
+failures (as before), off 0. CI run 49086421896 green.
+
+**fz200 142/186, one more try (taken back):** a move to stand in a passing place on track an older standing waiter wants
+(its `want`) not granted (`LOOP_KEEP`). 142 unchanged; 186 broke plain too and stalled; fz40 38 broke again.
+
+**own-10-depots (on 71.3 stops, off 96.0), traced on seed 1:** not a deadlock. Planks two waits more than 30 s behind
+Planks one's long grant through its way (at 89 s), and the bar counts any 30 s wait as a jam and clears it as a player
+would (putting trains away): 8 jams with the dispatcher on, from 202 s; 2 off, from 854 s. After that the two runs have
+different trains, so the stops aren't like for like. Making it better means tuning how far the dispatcher grants a train
+through another's way; not attempted. own-07, own-08 and own-03 not traced.
