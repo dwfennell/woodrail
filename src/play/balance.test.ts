@@ -1773,6 +1773,19 @@ function writePerfMap(file: string, p: Player): void {
   perfMapWritten = writeMapFile(file, "game", keys);
 }
 
+/** `writePerfMap`'s keys, each write queued after the last (`BALANCE_MAP_AT` writes several in one run). */
+function writeEarlyMap(file: string, p: Player): void {
+  const keys: Record<string, string> = {
+    "woodrail.game.v2": JSON.stringify(serializeWorld(p.w)),
+    "woodrail.game.progress.v1": JSON.stringify(p.progress.toJSON()),
+    "woodrail.game.goals.v1": JSON.stringify(GOALS.filter((g) => p.goals.isDone(g.id)).map((g) => g.id)),
+    "woodrail.game.stickers.v1": JSON.stringify(p.stickers.ids()),
+    "woodrail.game.started": "1",
+  };
+  const before = perfMapWritten;
+  perfMapWritten = before.then(() => writeMapFile(file, "game", keys));
+}
+
 function goalsPlay(minutes: number, allowed: Readonly<Record<string, string>>, part: string): Playthrough {
   const P = new Playthrough(true, true);
   const t0 = performance.now();
@@ -2040,6 +2053,11 @@ class Playthrough {
       P.run(60);
       if (ENV.BALANCE_TRACE && minute >= Number(ENV.BALANCE_TRACE.split("-")[0]) && minute <= Number(ENV.BALANCE_TRACE.split("-")[1])) P.trains();
       this.decide();
+      // BALANCE_MAP_AT=<minutes,…> with BALANCE_MAP_DIR=<dir>: the player's world at the end of those minutes, written
+      // as copied maps (`balance-s<seed>-t<trains a line>-m<minute>.txt`): the early track a player has, for the jams
+      // bar's simple maps (src/play/bugmaps/simple/, docs/agents/reports/2026-12-13-dispatcher-simple-maps.md).
+      if (ENV.BALANCE_MAP_AT && ENV.BALANCE_MAP_DIR && ENV.BALANCE_MAP_AT.split(",").map(Number).includes(minute))
+        writeEarlyMap(`${ENV.BALANCE_MAP_DIR}/balance-s${ENV.BALANCE_SEED ?? 2027}-t${PER_LINE}-m${String(minute).padStart(2, "0")}.txt`, P);
       const s = P.progress;
       P.rows.push({
         minute,
