@@ -185,6 +185,12 @@ export const LAST_ROAD_DEAD = { on: ((globalThis as { process?: { env: Record<st
  * beyond, no signal between. DEAD_COME_SIGNALS=0 off.
  */
 export const DEAD_COME_SIGNALS = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME_SIGNALS !== "0" };
+/**
+ * `TURNS2` doesn't keep a waiter its turn from the train it waits on to come back out of a dead end (`Hold.come`, refused
+ * by `DEAD_COME`): that train's way out runs over the waiter's move (own-05: with `DEAD_COME_SIGNALS`, 81 stops, not 92,
+ * the two each waiting on the other till the jam was cleared). TURN_COME=0 off.
+ */
+export const TURN_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).TURN_COME !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
 export const HAND_BOXED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOXED !== "0" };
 export const DEAD_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME !== "0" };
@@ -387,6 +393,8 @@ export interface Hold {
   want?: Set<number>;
   /** Why it was last refused (`TURNS2`): onto a single line, its move's way taken, or another rule. */
   waitWhy?: "single" | "blocked" | "other";
+  /** …refused by `DEAD_COME`: it waits for that train (`waitsOn`) to come back out of its dead end (`TURN_COME`). */
+  come?: boolean;
   /** …the single lines on it and the end it heads for on each (line → end ref). */
   wantLines?: Map<number, number>;
   /**
@@ -1398,6 +1406,9 @@ export class Dispatcher {
         // minutes in a loop as Red's two went round past it).)
         const line = TURN_LINE.on && this.waitsOnLine(oh?.waitsOn ?? -1, engine);
         if (!oh?.want || (oh.waitsOn !== engine && !line) || oh.stood < 0 || now - oh.stood < TURN_S * 120 || oh.stood >= mine || oh.t.pos !== o.pos) continue;
+        // (`TURN_COME`: not from the train it waits on to come back out of its dead end (`DEAD_COME`): that one's way out
+        // runs over its move, and kept from it, each would wait on the other.)
+        if (TURN_COME.on && oh.come && oh.waitsOn === engine) continue;
         // (Only where it waits its turn: refused onto a single line, or blocked by this one's grant. Held head-on, nose to nose
         // or at locked points by this one, this one goes first (complex-2: Willow held head-on by Tansy coming its way, Tansy
         // held for Willow's turn: the two waited on each other, jammed at 322 s).)
@@ -1674,6 +1685,7 @@ export class Dispatcher {
     h.waitsOn = to >= 0 ? -1 : turnBy >= 0 ? turnBy : knotBy >= 0 ? knotBy : singleBy >= 0 ? singleBy : headBy >= 0 ? headBy : lockedBy >= 0 ? lockedBy : noseBy >= 0 ? noseBy : r.first[0] < 0 ? this.blocker(placed, k) : firstOther ? placed[members[firstOther.k]].key : -1;
     // (Its move as it waits (`TURNS2`): refused with a move free, the move; blocked, its way on to its next waiting place.)
     if (TURNS2.on) {
+      h.come = to < 0 && singleBy >= 0 && singleRule === "come";
       if (to >= 0) h.want = undefined;
       else {
         h.waitWhy = r.first[0] < 0 || (lockedBy >= 0 && headBy < 0 && noseBy < 0) ? "blocked" : singleBy >= 0 && headBy < 0 && noseBy < 0 ? "single" : "other";
