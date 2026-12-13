@@ -448,3 +448,98 @@ Planks one's long grant through its way (at 89 s), and the bar counts any 30 s w
 would (putting trains away): 8 jams with the dispatcher on, from 202 s; 2 off, from 854 s. After that the two runs have
 different trains, so the stops aren't like for like. Making it better means tuning how far the dispatcher grants a train
 through another's way; not attempted. own-07, own-08 and own-03 not traced.
+
+## Round 3 (2026-12-13)
+
+Branch `claude/dispatcher-clean-3`, off main `e265aa0b` (rounds 1 and 2 landed). Main for every comparison is `e265aa0b`,
+run here side by side (4 cores); "on" and "off" as above. Firm rules kept: trains turn round only at line ends; never
+planned against a one-way signal where another way exists.
+
+### Step 1: the small maps where on was worse (`ec62848`, `4c02db7`, `83ba696`, `3f4c4c2`)
+
+Traced on seed 1 (dispatcher on: every routed train each second with its hold and the dispatcher's notes; off: the same
+seed), with a schematic of each map from the loaded save. None of the four was the long grant round 2 guessed at for
+own-10: the first jams on own-10 and own-08 are knots at a line's end, and own-07's and own-03's first jams come at the
+same time on and off.
+
+- **own-08-branch** (first jam 137 s). Every train runs the whole main line to turn at its ends. Through two waits in the
+  east loop for the shuttle, standing at the east line's end. Through one is granted the loop's last road (123 s):
+  `lastRoadBy` kept a loop's last road only from a train *under way* toward it and *not waiting on this one*, and the
+  shuttle stood, waiting on Through one by the search's order. Fair turns then let the shuttle out onto the single line
+  toward the full loop (129 s): three trains knotted. **Fix (`LAST_ROAD_DEAD`):** `lastRoadBy` also counts a train in a
+  dead end beyond the points the move leaves by (on that dead end's single line, no other points between it and them),
+  standing or not, waiting on this one or not: it can only come out through the loop. That refusal counts as a head-on
+  wait for the tie-break (`HEAD_TIE_S`), so the train in the dead end, held head on by the one kept out, goes first. (Not
+  with points between: a spare siding there, it may pass in the dead end; "line1+siding-spare 3×one same" went wrong.)
+  The next jam on seed 1 (242 s) is at the junction: Onto the branch waits at the signal on the junction's stem, on the
+  shuttle's way back out of the branch. Not fixed (below).
+- **own-10-depots** (first jam 304 s): the same knot at the west end. Logs one is granted into the west yard (119 s) while
+  Logs two turns at the line's end beyond it; with Planks two in the yard's other road, Logs two has no way back. The
+  yard's roads are shorter than the trains (no loop in `topologyOf`), so `lastRoadBy` doesn't see it. `DEAD_COME` would,
+  but it stood down wherever signals are laid (own-10 has them at its loops; none at the west end). **Fix
+  (`DEAD_COME_SIGNALS`):** with signals laid, `DEAD_COME` applies where no signal stands on the coming-back train's way
+  (from where it stands, through its turn, to the meeting); and not for a move on past a signal into a plain block (the
+  signal is red while a train is anywhere in it), nor a move up to a signal facing its way, nor a meeting past the second
+  points that train runs over out of its dead end (a loop it waits in). Each narrowing has its case: applied with signals
+  unconditionally, five line1 sig routing cases stood; without the check on the way back, fz40 seed 30 with signals broke
+  (`heldFree`, then `deadlock`: a train held for one coming out of a siding with signals in it); without the one at a
+  signal, fz200 152 with signals broke (`heldFree`). **And (`TURN_COME`):** `TURNS2` no longer keeps a train refused by
+  `DEAD_COME` its turn from the very train it waits on, whose way out runs over its move: on own-05 the two waited on each
+  other (81 stops, not 92).
+- **own-07-ring-opposite:** identical on and off up to the first jam (168 s, the same 31 stuck-seconds before it): the map
+  jams there either way. What follows is a world the bar's clearing has reshuffled (a train put back at its first stop),
+  where on jams 19.3 times to off's 3.7. Not changed.
+- **own-03-terminus:** the first jam is the map's start (Logs two at the east line's end, both station roads taken): on
+  60 s, off 65 s, and on makes more stops (82 to 73). The second jam on seed 1 is own-08's knot again (Stone into the
+  station's last road while Logs two stands turned at the line's end), but the station's roads are shorter than the
+  trains, so neither new rule sees it. Not changed further.
+
+**fz200's three new breaks, and the policy hold.** The first full fz200 of these rules broke `heldFree` on 182 (plain),
+141 and 152 (signals), none on main. 182 and 141 were trains held by `lastRoadBy`. The booking core keeps a loop's last
+road as a rule of its own (sections' `lastRoadFor` holds with policy "last-road", which the shadow takes as given, §4.5);
+the dispatcher now says so too (`policyHold` "last-road", `LAST_ROAD_POLICY`), as it does for its order and dead-end
+holds. Like round 1's, this changes how the invariant judges, not how trains run, and only for a kind sections already
+have. 152: the move up to a signal, above.
+
+Tried and taken back: `DEAD_COME` with signals except a move ending at a signal alone (five line1 sig cases stood);
+`DEAD_COME` with signals stopping only at the coming-back train's signals (fz40 30 broke; own-08's first jam was 254 s with
+it); `DEAD_COME` with signals counting only meetings before the second points (own-03 broke `oneOwner` on a seed);
+`lastRoadBy` counting a dead-end train only once under way, or only when not waiting on this one (no map moved); `TURN_S`
+15 and 20 (no gain: own-10's remaining gap in stops is waits of 20 to 60 s at loops while the other train runs a whole
+single line toward it, the map making every train run the line end to end to turn: 89 stands over 20 s on, 14 off).
+
+The four maps, 3 seeds (stops / first jam s / jams):
+
+| map | off | main on | branch on |
+|---|---|---|---|
+| own-10-depots | 96.0 / 615 / 1.7 | 71.3 / 304 / 6.7 | 80.7 / 1084 / 1.7 |
+| own-08-branch | 105.7 / 693 / 4.0 | 83.3 / 137 / 12.0 | 82.7 / 171 / 11.7 |
+| own-07-ring-opposite | 140.3 / 168 / 3.7 | 121.7 / 168 / 19.3 | 121.7 / 168 / 19.3 |
+| own-03-terminus | 73.0 / 65 / 16.0 | 82.0 / 60 / 25.7 | 81.3 / 60 / 23.7 |
+
+Jams 24 × 3, dispatcher on, the maps that moved (the other 18 identical field for field, every big map among them: wren,
+user-2026-11-21, dandelion, rowan-1/2/3):
+
+| map | stops main → branch | jams main → branch | first jam s main → branch |
+|---|---|---|---|
+| own-01-single-loops | 65.7 → 67.0 | 20.0 → 20.0 | 42 → 42 |
+| own-03-terminus | 82.0 → 81.3 | 25.7 → 23.7 | 60 → 60 |
+| own-04-wye | 107.0 → 101.0 | 15.3 → 16.7 | 134 → 134 |
+| own-05-double-track | 93.0 → 92.0 | 28.0 → 31.0 | 66 → 66 |
+| own-08-branch | 83.3 → 82.7 | 12.0 → 11.7 | 137 → 171 |
+| own-10-depots | 71.3 → 80.7 | 6.7 → 1.7 | 304 → 1084 |
+
+Gates, main `e265aa0b` → branch `3f4c4c2`:
+- **Dispatcher off: identical to main.** Trajectory hashes (`--base origin/main -- src/economy src/routing`): 1852 sims,
+  351,055 simulated seconds, identical (at `4c02db7` and `3f4c4c2`). `npm test`: 0 failed of 8885. fz40: 0 broke, 1
+  stalled (39), as main. Every commit changes `dispatcher.ts` only, which nothing builds with the dispatcher off; jams,
+  balance and fz200 off weren't run again (main's off jams, 7830.0 / 361.7, are round 1's).
+- **Dispatcher on:** jams 24 × 3 **8891.7 → 8894.0 stops, 281.3 → 278.3 jams**, no map breaks an invariant. fz40: 0 broke,
+  2 stalled (37, 39), as main. fz200: 5 broke (113 plain; 64, 142, 186 with signals `heldFree`; 66 with signals
+  `greenHeld`) and 30 stalled, main's seed for seed (main run here alongside). `npm test`: 28 failed, main 29, none new
+  ("pathAtJunction" passes). balance:sweep 0–200: 12 miss a band, main's 12, every seed line as at `83ba696`. Routing
+  cases (`src/routing/cases`, dispatcher on): the three known, as main.
+- **bench:tick** (µs a tick summed over the 10 bug maps, 8 runs alternating main and branch): off median 902 main / 876
+  branch (ranges 830–943 / 767–981); on 744 / 745 (666–803 / 668–880). Noise.
+- **CI:** green at `ec62848` (run 49102049831), `4c02db7` (49104181350), `83ba696` (49110877494), `3f4c4c2` (49123417824).
+- `npm run typecheck` and `npm run lint` clean.
