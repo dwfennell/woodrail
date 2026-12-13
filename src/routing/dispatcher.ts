@@ -3497,11 +3497,22 @@ function takenBy(ts: DTrain[], k: number, holds: Map<number, Hold>): string {
  */
 /** Does `t`'s way from where it stands (its first ways on) end in a node of another road with nowhere on (`DEAD_BRANCH`)? */
 function deadBranch(t: DTrain): boolean {
+  let end = -1;
   for (let i = t.at, n = 0; i >= 0 && n < 400; n++) {
-    if (t.succ[i].length === 0) return i >= t.main;
     if (i < t.main) return false;
+    if (t.succ[i].length === 0) {
+      end = i;
+      break;
+    }
     i = t.succ[i][0];
   }
+  if (end < 0) return false;
+  // (Only where the booked way turns at a line's end just past where the road left it, and runs on after: the road cut off
+  // by that turn. A road off near the end of the way as built (its last stop booked) just ends with it.)
+  let from = end;
+  for (let n = 0; from >= t.main && n < 400; n++) from = t.prev[from];
+  if (from < 0) return false;
+  for (let k = from + 1; k < Math.min(t.main - 1, from + 80); k++) if (t.turned[k]) return true;
   return false;
 }
 
