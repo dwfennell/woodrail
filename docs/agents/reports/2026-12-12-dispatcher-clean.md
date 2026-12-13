@@ -404,3 +404,27 @@ Also left: fz200 64 with signals (`heldFree`, core 6 pieces on), 113 plain, and 
 Dispatcher on: balance 19 → 12 seeds missing a band (the 6 left beyond off's own are a flour stall where the run is
 ahead of off), fz40 1 → 0 broke, fz200 7 → 5 broke and 31 → 30 stalled, `npm test` 45 → 31 failures, jams +3.3 stops
 −4.7 jams; dispatcher off identical to main; tick time unchanged.
+
+### Round 2, step 4: the ring with two loops (`46a464d`)
+
+**Cause:** Blue's lone train waits in a loop for the single line while Red's two go round past it by turns. `TURNS2`
+(the turn kept whole) kept a waiter its move only from the one train its wait named, and only while its last refusal was
+single-line or blocked. Blue named one Red train, then the other, and was refused head on as often as not ("other").
+Neither Red train ever kept it its turn. **Fix (`TURN_LINE`, dispatcher on only):** a waiter's turn is also kept from
+any train of the line of the train it waits on, whatever its last refusal. (A first try at the head-on tie-break alone,
+under step 2, didn't move it.) The turn's 30 s wait stays: at 10 s the ring knotted (4/3/2 stops); 20 s is the same as 30.
+
+"Two lines round a ring with two loops": Blue 0 → 26 stops in 30 minutes, Red's two 127 → 105 each. Deadlock and
+never-stuck pass; the payoff (40 each) doesn't yet: Blue still waits its 30 s at each loop.
+
+Gates (dispatcher on, at `623bf30`; `dispatcher.ts` only, so dispatcher off is as before):
+- `npm test`: 31 → 29 failures, none new.
+- fz40: 0 broke / 2 stalled, as before. fz200: 5 broke / 30 stalled, seed for seed as before.
+- jams 24 × 3: 8893.0 / 280.3 → 8891.7 / 281.3. Only own-01 moved (67.0 → 65.7 stops, 19.0 → 20.0 jams).
+- balance 0–200: every seed line identical (12 miss).
+- CI run 49077200458 green.
+
+**Looked at, left:** fz200 142 and 186 (above). The search picks the eastbound train a waiting place on the loop's main
+road itself, the road the westbound one needs, so steering the path round it can't help; it needs the search to prefer a
+waiting place on the free road. fz200 113 (plain): the routed train is held by `DEAD_COME`, the other train heading into
+a dead end to turn and come back, while the booking core books it 8 pieces on. 64 and 66 (with signals) not traced.
