@@ -1214,8 +1214,8 @@ export class Dispatcher {
     });
     for (const p of placed[k].pos[ts[k].at]) taken.delete(p);
     // (`pathTo` while this move is decided: round the others where they stand and where they're granted.)
-    // (In a bigger stretch too, once it has stood `ROAD_FREE_WAIT_S` (`ROAD_FREE_LATE`): fuzz seeds 142 and 186 with
-    // signals, 38 at fz40, three trains, one standing on the loop's booked road, the asker behind it held for good with the
+    // (In a bigger stretch too, once it has stood `ROAD_FREE_WAIT_S` (`ROAD_FREE_LATE`): fuzz seed 149 with signals, 38
+    // at fz40, three trains, one standing on the loop's booked road, the asker behind it held for good with the
     // other road free. At once in any stretch it cost own-01 and wren their stops (round 1, `ROAD_FREE_MAX` 9).)
     const late = ROAD_FREE_LATE.on && h.stood >= 0 && this.host.sim.ticks - h.stood >= ROAD_FREE_WAIT_S * 120;
     if (ROAD_FREE.on && (members.length <= ROAD_FREE_MAX || late)) {
