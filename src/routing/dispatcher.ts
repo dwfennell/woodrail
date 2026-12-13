@@ -200,6 +200,16 @@ export const TURN_COME = { on: ((globalThis as { process?: { env: Record<string,
  * FREE_ROAD_WAIT=0 off.
  */
 export const FREE_ROAD_WAIT = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).FREE_ROAD_WAIT !== "0" };
+/**
+ * Into the dead ends beyond a passing loop's points (track that reaches no other loop: the loop its only way out), not
+ * while another routed train stands in them on this one's way in (its booked way, as far as it runs, staying on the track
+ * from the loop to that train, never off into a branch of its own first): with nowhere to pass, the two would meet
+ * (`deadTreeBy`). Not where the dead ends hold a spare siding (a buffer with no stop on its line), where one steps aside.
+ * The dispatcher simple-maps report's cause 1: on the play-through's first two-train line (one loop, the rest dead ends)
+ * Hazel was let out of the loop toward the single line Clover came back along, and the two stood nose to nose for good.
+ * Its refusal is a dead-end policy hold (`policyHold` "dead-end", as sections' dead end one train at a time). DEAD_TREE=0 off.
+ */
+export const DEAD_TREE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_TREE !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
 export const HAND_BOXED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOXED !== "0" };
 export const DEAD_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME !== "0" };
@@ -1509,6 +1519,13 @@ export class Dispatcher {
         singleBy = this.comingBackBy(engine, tt, way, placed, sigs);
         if (singleBy >= 0) singleRule = "come";
       }
+      // (`DEAD_TREE`: into the dead ends beyond a passing loop's points (no passing place, the loop the only way out) while
+      // another train stands there on this one's way in: they couldn't pass (the play-through's first two-train line: Hazel
+      // let out of the loop toward the single line Clover, turned at the line's end, came back along; nose to nose).)
+      if (singleBy < 0 && DEAD_TREE.on) {
+        singleBy = this.deadTreeBy(engine, tt, way, ts);
+        if (singleBy >= 0) singleRule = "tree";
+      }
       // (Refused by those two only for where the move ends (on the line between points, where the train coming back runs,
       // or short of the loop it would wait in): on along its way to a later place its track is free to, past every
       // single-line rule, it's out of that one's way; it goes there (fuzz seeds 4 and 37: held at the line's mouth for a
@@ -1748,7 +1765,7 @@ export class Dispatcher {
     // points) is checked against the core as a hold for want of track.)
     h.policy = undefined;
     if (to < 0 && turnBy < 0 && knotBy < 0 && headBy < 0 && lockedBy < 0 && noseBy < 0) {
-      if (singleBy >= 0 && singleRule === "dead") h.policy = "dead-end";
+      if (singleBy >= 0 && (singleRule === "dead" || singleRule === "tree")) h.policy = "dead-end";
       else if (singleBy < 0 && r.first[0] >= 0 && r.first[0] < r.plain) h.policy = "order";
     }
     // (A loop's last road kept (`lastRoadBy`), as sections' `lastRoadFor` ("last-road"): the core keeps that rule too.)
@@ -2531,6 +2548,127 @@ export class Dispatcher {
       if (best >= 0 && oneWay) return best;
     }
     return -1;
+  }
+
+  /**
+   * `DEAD_TREE`: a move along `way` from outside into a dead-end tree beyond a passing loop's points (`deadTrees`) while
+   * another routed train (lever on or off) stands in it or is granted into it: that train's engine (−1: none).
+   */
+  private deadTreeBy(engine: number, tt: DTrain, way: readonly number[], ts: readonly DTrain[]): number {
+    const train = this.host.sim.findCar(engine)?.train;
+    if (!train || way.length < 2) return -1;
+    const trees = this.deadTrees(topologyOf(this.host.layout, trainLength(train)));
+    if (trees.length === 0) return -1;
+    for (const tree of trees) {
+      if (tt.pos[tt.at].some((p) => tree.parent.has(p))) continue;
+      if (!way.some((n) => tt.pos[n].some((p) => tree.parent.has(p)))) continue;
+      for (const o of ts) {
+        // (Routed trains, lever on or off (one set going late, standing in it, comes out later): not hand-run ones.)
+        if (o.key === engine || (o.fixed && (this.host.lineOf?.(o.key) ?? -1) < 0)) continue;
+        if (!o.pos[o.at].some((p) => tree.parent.has(p))) continue;
+        // (The tree's track from its root to that train: this one's way in, as far as it's booked, running only along it
+        // up to that train (never off it into another branch first: a platform of its own, a spur), it would have to pass
+        // it with nowhere to.)
+        const there = new Set(o.pos[o.at]);
+        const toIt = new Set<number>();
+        for (const p of there) for (let q: number | undefined = p; q !== undefined && q >= 0 && !toIt.has(q); q = tree.parent.get(q)) toIt.add(q);
+        let meets = true;
+        for (let i = tt.at, n = 0; i >= 0 && n < 400; n++) {
+          if (n > 0 && tt.turned[i]) break;
+          const ps = tt.pos[i];
+          if (ps.some((p) => there.has(p))) break;
+          const fp = ps[ps.length - 1];
+          if (tree.parent.has(fp) && !toIt.has(fp)) {
+            meets = false;
+            break;
+          }
+          i = tt.succ[i][0] ?? -1;
+        }
+        if (meets) return o.key;
+      }
+    }
+    return -1;
+  }
+
+  /**
+   * The dead-end trees of a layout (per topology): from each passing loop's points, the track beyond them away from the
+   * loop, if it reaches no other loop, nor back to this one (no passing place in it: the loop is its only way out).
+   */
+  private deadTrees(topo: ReturnType<typeof topologyOf>): { parent: Map<number, number> }[] {
+    const hit = this.treesOf.get(topo);
+    if (hit) return hit;
+    const layout = this.host.layout;
+    const out: { parent: Map<number, number> }[] = [];
+    const inLoop = new Set<number>();
+    for (const l of topo.loops) {
+      inLoop.add(l.a);
+      inLoop.add(l.b);
+      for (const r of l.roads) for (const p of topo.slots[r].pieces) inLoop.add(p);
+    }
+    for (const l of topo.loops)
+      for (const end of [l.a, l.b]) {
+        const piece = layout.getPiece(end);
+        if (!piece) continue;
+        const n = getPieceDef(piece.type, piece.flipped).connectors.length;
+        for (let c = 0; c < n; c++) {
+          const nx = next(layout, end, c);
+          if (!nx || inLoop.has(nx.pieceId)) continue;
+          const tree = new Map<number, number>([[nx.pieceId, -1]]);
+          const todo = [nx.pieceId];
+          let ok = true;
+          while (todo.length > 0 && ok) {
+            const q = todo.pop()!;
+            const qp = layout.getPiece(q);
+            if (!qp) continue;
+            const m = getPieceDef(qp.type, qp.flipped).connectors.length;
+            for (let d = 0; d < m && ok; d++) {
+              const y = next(layout, q, d);
+              if (!y || tree.has(y.pieceId)) continue;
+              if (y.pieceId === end) continue;
+              if (inLoop.has(y.pieceId) || tree.size > 3000) ok = false;
+              else {
+                tree.set(y.pieceId, q);
+                todo.push(y.pieceId);
+              }
+            }
+          }
+          // (Not one with a spare siding in it (a buffer with no stop on its line): a train steps aside there to let
+          // another by (sections' step-aside; the routing cases' line1+siding-spare, fuzz seed 22).)
+          if (ok && !this.spareIn(tree)) out.push({ parent: tree });
+        }
+      }
+    this.treesOf.set(topo, out);
+    return out;
+  }
+  private readonly treesOf = new WeakMap<object, { parent: Map<number, number> }[]>();
+
+  /** Has `tree` a spare dead end: a buffer whose single line, up to its points, has no depot on it? */
+  private spareIn(tree: ReadonlyMap<number, number>): boolean {
+    const layout = this.host.layout;
+    for (const b of tree.keys()) {
+      const bp = layout.getPiece(b);
+      if (!bp || !bp.type.startsWith("buffer")) continue;
+      let depot = false;
+      const seen = new Set<number>([b]);
+      const todo = [b];
+      while (todo.length > 0 && !depot) {
+        const q = todo.pop()!;
+        const qp = layout.getPiece(q);
+        if (!qp) continue;
+        if (qp.type.startsWith("depot")) depot = true;
+        const def = getPieceDef(qp.type, qp.flipped);
+        if (q !== b && (def.connectors.length !== 2 || isPoints(layout, q))) continue;
+        for (let c = 0; c < def.connectors.length; c++) {
+          const y = next(layout, q, c);
+          if (y && !seen.has(y.pieceId) && !isPoints(layout, y.pieceId)) {
+            seen.add(y.pieceId);
+            todo.push(y.pieceId);
+          }
+        }
+      }
+      if (!depot) return true;
+    }
+    return false;
   }
 
   /** Does `x` stand on a dead end's single line (one end a buffer, or nothing)? */
