@@ -33,7 +33,7 @@
  *   off it, derailed, off its line): its grant would stand taken for every other train (the user, 2026-11-26).
  *
  * - **standstill:** a routed lever-on train standing `STANDSTILL_S` (300 s), not busy by its own choice (at a stop,
- *   turning back), not said stuck nor held for room, a swap or pinned points, whatever else its card says ("Waiting
+ *   turning back), not said stuck nor held for room or at pinned points, whatever else its card says ("Waiting
  *   for the line" too): a silent standstill
  *   (the dispatcher simple-maps report, cause 1: two trains nose to nose, handed to sections, for good). Said once a
  *   stand.
@@ -806,9 +806,9 @@ export class Invariants {
       m.still += this.every;
       if (was < this.maxStill && m.still >= this.maxStill) this.break("deadlock", `${this.name(key, engine)} still for ${this.maxStill / SIM_HZ} s on piece ${t.bogies[0].pieceId}`, engine, t.bogies[0].pieceId);
     } else m.still = 0;
-    // (standstill: whatever its card says, but said stuck, held for room (too many trains), in a swap plan or at pinned
-    // points: those the player is told, and can act on.)
-    const told = !!stuck || sections.heldForRoom(engine) || sections.swapHolds(engine) || intent.points?.kind === "pinned";
+    // (standstill: whatever its card says, but said stuck, held for room (too many trains) or at pinned points: those the
+    // player is told, and can act on. Not a swap plan's hold: a line handed to sections that stands is the case.)
+    const told = !!stuck || sections.heldForRoom(engine) || intent.points?.kind === "pinned";
     if (net !== 0 && t.speed === 0 && !told && this.world.routed(engine) && !this.world.busy?.(t, engine)) {
       m.stand = (m.stand ?? 0) + this.every;
       if (!m.standSaid && m.stand >= STANDSTILL_S * SIM_HZ) {
