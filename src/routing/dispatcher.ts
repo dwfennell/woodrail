@@ -210,6 +210,8 @@ export const FREE_ROAD_WAIT = { on: ((globalThis as { process?: { env: Record<st
  * Its refusal is a dead-end policy hold (`policyHold` "dead-end", as sections' dead end one train at a time). DEAD_TREE=0 off.
  */
 export const DEAD_TREE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_TREE !== "0" };
+/** A train whose way on is a loop's other road that never joins its booked way again has its way built afresh (`deadBranch`); DEAD_BRANCH=0 off. */
+export const DEAD_BRANCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_BRANCH !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
 export const HAND_BOXED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOXED !== "0" };
 export const DEAD_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME !== "0" };
@@ -987,7 +989,10 @@ export class Dispatcher {
         // way built afresh. Kept, it was never granted anything again: rowan-1's Pepper, "held up" by nobody, 60 s.)
         // (Its front on points, its way out by a road its axles aren't on: built afresh, from the road it's on
         // (`buildTrain`; complex-1: kept, it stood at the signal on its own road for 20 minutes).)
-        if (moved && moved.succ[moved.at].length > 0 && !(PLAN_FROM_ROAD.on && this.pinnedFront(moved) === null)) {
+        // (`DEAD_BRANCH`: nor where its way on from there is a loop's other road that never joins its booked way again (the
+        // loop's far points at its line's end, the train still in the road as it turns there): it was granted into the
+        // road and stood at its last rest for good (balance seed 12 with two trains a line, a deadlock at minute 70).)
+        if (moved && moved.succ[moved.at].length > 0 && !(PLAN_FROM_ROAD.on && this.pinnedFront(moved) === null) && !(DEAD_BRANCH.on && deadBranch(moved))) {
           h.t = moved;
           const k = h.path.indexOf(moved.at);
           if (k > 0) {
@@ -3490,6 +3495,16 @@ function takenBy(ts: DTrain[], k: number, holds: Map<number, Hold>): string {
  * end it comes onto them by), none of them under a train the dispatcher doesn't steer (hand-run, parked: who knows
  * which way it goes next).
  */
+/** Does `t`'s way from where it stands (its first ways on) end in a node of another road with nowhere on (`DEAD_BRANCH`)? */
+function deadBranch(t: DTrain): boolean {
+  for (let i = t.at, n = 0; i >= 0 && n < 400; n++) {
+    if (t.succ[i].length === 0) return i >= t.main;
+    if (i < t.main) return false;
+    i = t.succ[i][0];
+  }
+  return false;
+}
+
 function oneWayOf(ts: readonly DTrain[]): Uint8Array {
   let max = 0;
   for (const t of ts) if (t.maxPiece > max) max = t.maxPiece;
