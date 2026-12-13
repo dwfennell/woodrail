@@ -200,8 +200,6 @@ export const TURN_COME = { on: ((globalThis as { process?: { env: Record<string,
  * FREE_ROAD_WAIT=0 off.
  */
 export const FREE_ROAD_WAIT = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).FREE_ROAD_WAIT !== "0" };
-/** A train `DEAD_COME` refuses for one in the dead end it turns in next is held by policy, "dead-end" (`turnsWhereBy`); COME_DEAD_END=0 off. */
-export const COME_DEAD_END = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).COME_DEAD_END !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
 export const HAND_BOXED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOXED !== "0" };
 export const DEAD_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME !== "0" };
@@ -1751,9 +1749,6 @@ export class Dispatcher {
     h.policy = undefined;
     if (to < 0 && turnBy < 0 && knotBy < 0 && headBy < 0 && lockedBy < 0 && noseBy < 0) {
       if (singleBy >= 0 && singleRule === "dead") h.policy = "dead-end";
-      // (`COME_DEAD_END`: refused by `DEAD_COME` for a train in the very dead end this one turns in next: a dead end one
-      // train at a time, as sections' `dead-end`.)
-      else if (singleBy >= 0 && singleRule === "come" && COME_DEAD_END.on && this.turnsWhereBy(wayAt(ways[k], placed[k], ts[k]), singleBy, ts)) h.policy = "dead-end";
       else if (singleBy < 0 && r.first[0] >= 0 && r.first[0] < r.plain) h.policy = "order";
     }
     // (A loop's last road kept (`lastRoadBy`), as sections' `lastRoadFor` ("last-road"): the core keeps that rule too.)
@@ -2536,16 +2531,6 @@ export class Dispatcher {
       if (best >= 0 && oneWay) return best;
     }
     return -1;
-  }
-
-  /** Is train `by` (among `ts`) on the single line of the dead end `tt`'s way next turns in (`deadTarget`)? */
-  private turnsWhereBy(tt: DTrain, by: number, ts: readonly DTrain[]): boolean {
-    const s = this.deadTarget(tt, tt.at, true);
-    if (s < 0) return false;
-    const o = ts.find((x) => x.key === by);
-    if (!o) return false;
-    const seg = this.singleOf();
-    return o.pos[o.at].some((p) => seg.get(p) === s);
   }
 
   /** Does `x` stand on a dead end's single line (one end a buffer, or nothing)? */
