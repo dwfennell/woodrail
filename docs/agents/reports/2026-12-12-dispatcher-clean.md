@@ -257,3 +257,150 @@ same seed off.
 | bench:tick (µs) | ~590 | ~592 |
 
 Dispatcher off: identical to main throughout.
+
+## Round 2 (2026-12-13)
+
+Branch `claude/dispatcher-clean-2`, off main `6d495c6e` (round 1 landed). Main for every comparison is `6d495c6e`, run here
+side by side (4 cores); "on" and "off" as above. Firm rules kept: trains turn round only at line ends; never planned
+against a one-way signal where another way exists.
+
+### Step 1: the balance clusters (`045ad55`)
+
+**Seed 67, traced** (a balance run with the dispatcher's notes on, against the same seed off). At minute 108 the player
+makes the one goods train up to a goods engine and eight cars. It fills the farm's line end from the farm's halt to the
+buffer, where the forest's stop is (the line's 20 stops run … mill → farm → forest and back). It came in, stood on both
+stops at once and turned. The dispatcher's booked way (`buildTrain`) then had it turn *again* where it stood
+(nodes `8 T`, `9 T`, `10 T`, no move between). It was granted that turn, couldn't make it (it faced out, not at a line
+end that way), and stood from minute 117 to the end of the run: no planks sawn, the band's "no planks into a town for
+45 min". Off, sections run it out of the line end and back in for the forest, 2.3 minutes.
+
+**Cause:** each leg of the booked way is planned from `state`, which `legTo` set only when the leg ended short of its
+target. A leg whose last step was a turn onto the target itself (a stop at a buffer the train fills) left `state` where
+that leg began. The next leg was then planned from there, and turned again. **Fix:** after such a leg, `state` is the
+train's front as it faces. That cluster (67, 80, 93, 113, 119, 150, 183) was all this.
+
+**The research-stall cluster (9, 21, 95, 120, 137, 171) is a different cause, and not a fault.** Seed 9, on against off:
+identical to about minute 150, then the dispatcher's train is ahead (237 arrivals to 224, coins 976 to 932, the
+longest gap in planks to towns 24.8 min to 37.6). The research it stalls on is the goods engine, 5/6 flour from minute
+160 to 178: one flour short. Off, the stall falls on Junctions, short of planks, 19.0 min, and the band exempts that as
+the plank famine (`plankFamine`: one goods train, a long line, short of planks). On, the 18.4 min stall is short of
+flour, which the exemption doesn't name. Left as is: the band is the spec's, and the run with the dispatcher is the
+better one.
+
+### Step 2: the dispatcher-on test failures (`0e51fb5`, `3ed2a82`, `9c2cd1f`, `2ee332a`)
+
+Fixed (each dispatcher on only):
+- **Boxed in by hand-run trains** (`HAND_BOXED`, `handBoxed`): a routed train held again, its stretch's other trains all
+  hand-run and standing, a spare end on its line, no signals: its routed trains are handed to sections, whose
+  free-road, boxed-in and step-aside rules untie it as with the dispatcher off; taken back as `ASIDE`'s are. "Boxed in
+  past a passing loop" passes whole (it steps aside into the spare siding, as off), and so does boxed.test's "fuzz seed
+  125's layout". "A hand-run train given way by a road that didn't take" now passes never-stuck and hand-run-keep-going,
+  but not its payoff (the routed train makes 4 stops of 8).
+- **Pinned points on the route** (`noWayOn`): a train held with no way on round its line at all said nothing about why.
+  The router now walks for such a train alone, asking for nothing, and records the pinned points against its way as its
+  wait, as for a train walking up to them. Cost: one walk a look, only for a train with no way on at all. None with
+  the dispatcher off (`Traffic`'s `noWayOn` is false without a dispatcher).
+- **The stop taken up while points are set**, and **the balloon** (`AGAIN`, `buildTrain`): a stop whose piece is gone
+  is passed over, as the route passes over it. A planned way to it ended there, and the train stood for good. And a
+  train at its stop, with every stop left being that one (a route of one stop: the balloon's, or the other taken up),
+  has its way planned round from the piece beyond its front. Planned from where it stood, it was there already, with no
+  way on. (First cut, `0e51fb5`, also took two stops in a row at one depot for that: the same visit, so it sent trains
+  a lap for nothing, dandelion 823 → 532 stops on seed 1, rowan-3 and rowan-2 likewise. Found by the jams gate and fixed
+  in `9c2cd1f`.)
+- **booking-save** (test only, `3ed2a82`): it picked its moment to save from sections' state for the train, which they
+  don't keep for a train the dispatcher holds: 0 saves, its rule never tried. Now it reads the same moment from the
+  dispatcher's grant where it holds the train: front out of every slot, track granted on ahead. Both modes pass; off, it
+  reads sections as before.
+
+Tried and taken back:
+- **`HAND_ANY`** (`0e51fb5`, out in `2ee332a`): `HAND_COME` (a hand-run train coming at a move onto a single line)
+  counts only the road the facing points it comes to lie for. In "boxed in on a line with a passing loop" the router's
+  free road then threw them for the hand-run train onto the loop road just granted to the routed train, and the two
+  stood nose to nose (at 106 s). Counting every road from those points fixed that case's never-stuck and
+  hand-run-keep-going, but held fz200 seed 69's routed train for a hand-run one running into a line end (`heldFree` at
+  6.2 s, plain and with signals: the booking core saw a waiting place 3 pieces on). Narrowed to where the router's free
+  road would throw them (a train facing it on the road they lie for, or a routed train on it), it still did. Taken out:
+  a new invariant break on the fuzz outweighs two harness checks.
+- **"Two lines round a ring with two loops"**, traced: Blue's lone train waits in the north loop's road for the single
+  line, and Red's two go round past it by turns. Blue's wait names one Red train, then the other. The turn kept whole
+  (`TURNS2`) protects a waiter only from the train it names, and only while its last refusal was single-line or
+  blocked; Blue's flips to "other" whenever the next Red train stands at the far loop (held head on). Keeping the turn
+  against any train of the named one's line, and then also against a train it's held head on by (with the head-on
+  tie-break), didn't free it: Red's grants onto the line are made while Red runs, never standing. Left as is: 0 stops
+  for Blue in 30 minutes, as on main.
+
+Still failing with the dispatcher on, real (not old machinery): "boxed in on a line with a passing loop" (never stuck,
+payoff, hand-run keep going) and the other giving-way payoff; the ring with two loops
+(deadlock, never stuck, payoff); "a follower needing the same road" (payoff: a harness-only own-lines case, the
+dispatcher keeps the dead end one train at a time); step6 "fuzz seed 22: more stops" (40 of 48); signals "ovalConvoy"
+(the stall is said "in-way", the test wants "signals") and "Red's two stand…" (said stuck later than the test wants):
+wording and timing.
+
+### Step 3: fz200's breaks and fz40 seed 38 (`c4e3844`)
+
+**fz40 38 and fz200 149 (with signals):** the case round 1 named for 38. Three trains on a line with a loop, one
+standing on the loop's booked road; the train behind it is held for good, with the loop's other road free. `ROAD_FREE` (the free
+road round trains standing where they stand) applies only in a stretch of up to `ROAD_FREE_MAX` (2) trains; round 1
+found that 9 split the jams. **Fix (`ROAD_FREE_LATE`):** in a stretch of any size, once the asker has stood
+`ROAD_FREE_WAIT_S` (3 s). Clears fz40 38 and fz200 149; jams as below.
+
+**fz200 142 and 186 (with signals), traced, left:** not the path-block rule. Both of the loop's roads carry one-way
+signals for the eastbound way, so a westbound train's only way through runs against them. The dispatcher granted the
+eastbound train the loop's main road while the westbound one stood beyond the far points needing it; the two then stood
+head on. (Letting a train wait at a path block's exit signal, tried for these, changed nothing and was taken out.)
+Fixing it needs the eastbound train kept to the road the westbound one can't use, a planning rule not attempted here.
+Also left: fz200 64 with signals (`heldFree`, core 6 pieces on), 113 plain, and 66 (`greenHeld`).
+
+### Gates, main `6d495c6e` → branch
+
+**Dispatcher off: identical to main.**
+- Trajectory hashes (`--base origin/main -- src/economy src/routing`): at `045ad55` and at `0e51fb5` (which touches
+  `router.ts` and `traffic.ts`), 1852 sims and 350,830 simulated seconds. Every dispatcher-off sim is identical. At
+  `0e51fb5` the 28 that differ are all tests that switch the dispatcher on: its routing cases, mostly the mix cases with
+  hand-run trains, "dispatcher on: fuzz seeds the clean-up fixed > seed 171", and "on and off mid-game". The commits
+  after `0e51fb5` change only `dispatcher.ts`, `buildTrain`'s dispatcher-only paths, and a test.
+- fz40: 0 broke, 1 stalled (39), as main. jams 24 × 3: 7830.0 stops / 361.7 jams, main's totals (round 1). `npm test`:
+  0 failed of 8883 (at `0e51fb5` and `9c2cd1f`). balance:sweep 0–40: 0 miss a band.
+
+**Dispatcher on**, main → branch head (`2ee332a`):
+
+| | main `6d495c6e` | branch |
+|---|---|---|
+| fz40 broke / stalled | 1 (38 with signals) / 2 (37, 39) | **0** / 2 (37, 39) |
+| fz200 broke / stalled | 7 / 31 | **5** / **30** |
+| `npm test` failures (of 8883) | 45 | **31**, none new |
+| balance:sweep 0–200 seeds missing a band | 19 | **12** |
+| jams 24 × 3 stops / jams | 8889.7 / 285.0 | **8893.0 / 280.3**, no new break |
+| bench:tick µs (median, 8 runs alternating) | 707 | 693 |
+
+- **fz200** (200 seeds × 1800 s): main broke 113, 38 / 64 / 142 / 149 / 186 with signals (`heldFree`), 66 with signals
+  (`greenHeld`); the branch the same less 38 and 149, none new. Stalled: 95 came off, none went on. At `c4e3844` (with
+  `HAND_ANY`) seed 69 broke `heldFree`, plain and with signals: why `HAND_ANY` came out.
+- **fz40**: main's one break (38 with signals) is gone; the stalls are main's. The shard test "a stall only with a signal
+  ring" fails on three shards, main and branch alike (its stall list is the dispatcher-off one).
+- **npm test**: the 14 that pass now and failed on main: booking-save's two, boxed.test's "fuzz seed 125's layout",
+  giving way's "boxed in past a passing loop" (three) and "a hand-run train given way by a road that didn't take" (never
+  stuck, hand-run keep going), the balloon (two), pinned points, the stop taken up (two), and signal-fuzz's "a stall only
+  with a signal ring". Of the 31 left, 20 are tests of the old machinery as stage 2 listed them (the six follower-waited-at
+  checks, the room rule's two, signal-slots' five, `pathAtJunction`, the dispatcher-off cases' known list (three),
+  route-edit's three stickiness checks); the 11 real ones are listed under step 2.
+- **balance** (201 seeds): left 9, 21, 95, 120, 137, 171 (the research stall short of flour, step 1) and 53, 74, 75, 91,
+  106, 176, which miss with the dispatcher off too (off misses those six and 49). Every seed line at the head is identical
+  to step 1's: nothing in steps 2–3 reaches the play-through.
+- **jams** by map: only own-01-single-loops moved, 63.7 → 67.0 stops, 23.7 → 19.0 jams. Every other map is identical to
+  main field for field, own-12's deadlock (3/3) included, as on main.
+- **bench:tick** (the sim and economy tick over the 10 bug maps, µs summed). On: main 630–770, branch 623–743. Off:
+  ten alternating pairs, median 805 main / 834 branch, ranges 772–857 / 776–891. The off code path differs only by the
+  router's `noWayOn` call for a train awaiting a grant; with that call removed, eight more pairs put the branch at or
+  under main (the machine was noisier then: both 785–1085). Noise.
+
+**CI:** green at every pushed head: `045ad55` (run 49042157971), `3ed2a82` (49049546063), `9c2cd1f` (49057219581),
+`2ee332a` (49066018096); unit 4/4, lint, plan + build, the e2e shards.
+
+**Checks:** `npm run typecheck` and `npm run lint` clean.
+
+## Round 2 in one line
+
+Dispatcher on: balance 19 → 12 seeds missing a band (the 6 left beyond off's own are a flour stall where the run is
+ahead of off), fz40 1 → 0 broke, fz200 7 → 5 broke and 31 → 30 stalled, `npm test` 45 → 31 failures, jams +3.3 stops
+−4.7 jams; dispatcher off identical to main; tick time unchanged.
