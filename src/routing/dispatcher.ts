@@ -22,7 +22,7 @@
  */
 import { CAR_SPECS, flipCursor, stopDistance, type Cursor, type Sim, type Train } from "../sim";
 import { connectorRef, getPieceDef, pathExitConnector, pathLength, pieceOfRef, indexOfRef, pointsWayFrom, type Layout } from "../track";
-import { next, waysFrom } from "./graph";
+import { againstOneWay, next, waysFrom } from "./graph";
 import { isPoints } from "./router";
 import { holdsOf } from "./holds";
 import { passingOf } from "./blocks";
@@ -193,6 +193,13 @@ export const DEAD_COME_SIGNALS = { on: ((globalThis as { process?: { env: Record
  * the two each waiting on the other till the jam was cleared). TURN_COME=0 off.
  */
 export const TURN_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).TURN_COME !== "0" };
+/**
+ * A train waiting in a loop for one coming the other way, the loop's other road one-way for its own way, waits in that
+ * road, leaving the booked road to the one coming, which has no way through the other (`freeRoadFor`; fuzz seed 142 with
+ * signals: granted the main road, the westbound train beyond the far points needing it, the two stood head on).
+ * FREE_ROAD_WAIT=0 off.
+ */
+export const FREE_ROAD_WAIT = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).FREE_ROAD_WAIT !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
 export const HAND_BOXED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOXED !== "0" };
 export const DEAD_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME !== "0" };
@@ -1317,6 +1324,12 @@ export class Dispatcher {
     if (to < 0 && r.first[0] >= 0) {
       h.passed++;
       if (h.passed >= FAIR_TURNS && r.first[0] >= r.plain - Math.min(...weights) && r.first[0] > 0) to = r.firstTo[0];
+    }
+    // (`FREE_ROAD_WAIT`: its waiting place in a loop's road another train's booked way runs through the other way, the
+    // loop's other road one-way for this one's way (no way through it for the other): it waits in that road instead.)
+    if (to >= 0 && FREE_ROAD_WAIT.on && ways === placed) {
+      const alt = this.freeRoadFor(engine, wayAt(ways[k], placed[k], ts[k]), to, ts, taken);
+      if (alt >= 0) to = alt;
     }
     // (§16 Q9 planned by the search (`Q9S`): its move a turn close behind the train(s) filling its way to the line's end
     // (its path through them): granted as `Q9`'s grant, up to them, to turn there; else not. The checks below are for a
@@ -2455,6 +2468,67 @@ export class Dispatcher {
       const xt = this.host.sim.findCar(x.key)?.train;
       if (!xt || (xt.speed === 0 && (!xh || xh.end === xh.t.at))) continue;
       if (this.loopEnd(x, x.at, loop.a, loop.b, LAST_ROAD_NEAR) === outBy) return x.key;
+    }
+    return -1;
+  }
+
+  /**
+   * `FREE_ROAD_WAIT`: for a move to node `to`, a waiting place in a loop's road on its booked way, while another routed
+   * train's booked way comes at the loop by the points this one leaves by and runs on through that road, and the loop's
+   * other road is one-way this one's way (the other train has no way through it but against a one-way signal): the last
+   * place it may rest at in the other road, its way there free (no train standing on it, nor granted over it). −1: none.
+   */
+  private freeRoadFor(engine: number, tt: DTrain, to: number, ts: readonly DTrain[], taken: ReadonlySet<number>): number {
+    if (to >= tt.main || this.host.layout.signalCount === 0) return -1;
+    const train = this.host.sim.findCar(engine)?.train;
+    if (!train) return -1;
+    const bs = branchesOf(tt, tt.at);
+    const mine = bs.find((b) => b.nodes.includes(to));
+    if (!mine) return -1;
+    const topo = topologyOf(this.host.layout, trainLength(train));
+    const slotAt = (n: number) => topo.slotOf.get(tt.pos[n][tt.pos[n].length - 1]);
+    const sid = slotAt(to);
+    if (sid === undefined) return -1;
+    const d = topo.slots[sid];
+    if (d.kind !== "road" || d.loop < 0) return -1;
+    const loop = topo.loops[d.loop];
+    const outBy = this.loopEnd(tt, to, loop.a, loop.b);
+    if (outBy < 0) return -1;
+    // (Another train booked through this road toward it: coming at the loop by those points, its way on through the road.)
+    let needs = false;
+    for (const o of ts) {
+      if (o.key === engine || o.fixed) continue;
+      if (o.pos[o.at].some((p) => p === loop.a || p === loop.b || d.pieces.has(p))) continue;
+      if (this.loopEnd(o, o.at, loop.a, loop.b) !== outBy) continue;
+      for (let i = o.at, n = 0; i >= 0 && n < 200 && !needs; n++) {
+        if (n > 0 && o.turned[i]) break;
+        if (o.pos[i].some((p) => d.pieces.has(p))) needs = true;
+        i = o.succ[i][0] ?? -1;
+      }
+      if (needs) break;
+    }
+    if (!needs) return -1;
+    const standing = new Set<number>();
+    for (const o of ts) if (o.key !== engine) for (const p of o.pos[o.at]) standing.add(p);
+    const otherRoad = (n: number) => {
+      const s2 = slotAt(n);
+      return s2 !== undefined && s2 !== sid && topo.slots[s2].loop === d.loop && topo.slots[s2].kind === "road";
+    };
+    for (const b of bs) {
+      if (b === mine) continue;
+      let best = -1;
+      let oneWay = false;
+      for (let j = 0; j < b.nodes.length; j++) {
+        let free = true;
+        for (let q = b.off[j]; q < b.off[j + 1] && free; q++) if (taken.has(b.flat[q]) || standing.has(b.flat[q])) free = false;
+        if (!free) break;
+        const nd = b.nodes[j];
+        if (!otherRoad(nd)) continue;
+        if (tt.rest[nd]) best = nd;
+        const fp = tt.pos[nd][tt.pos[nd].length - 1];
+        if (againstOneWay(this.host.layout, fp, tt.frontEn[nd])) oneWay = true;
+      }
+      if (best >= 0 && oneWay) return best;
     }
     return -1;
   }
