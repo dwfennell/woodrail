@@ -245,6 +245,18 @@ Seeds 1 and 2 of the same map stand for the last 1472 s (from about 330 s), afte
   be said stuck) after a while. Today a hand-off that sections can't untie is a permanent, silent standstill. The
   jams bar, the `deadlock` invariant and the stalls all miss it.
 
+**A measure that catches a silent standstill (suggested, not built).** The jams bar counts a jam only when stalls say
+a train is stuck, and this standstill never is. The run already records the longest stand (`longestStand`: a lever-on
+train standing, not busy by its own choice, whatever its card says): 1351 s and 1792 s here, against 38 s off. So:
+- **A standstill:** any routed train standing over `STANDSTILL_S` (suggest 300 s: off, no simple map stands over 88 s and
+  no own map over 271 s, own-05/06) with its lever on, whatever its card says.
+- **In the bar:** counted per map beside jams (`standstills`, and the first's time), shown in `jams.mjs`'s table, and a
+  seed with one counted in `--against` as lower, as a break is.
+- **In play:** the same rule as an invariant (`standstill`, dev builds) would have flagged these runs and the
+  play-through. Unlike `deadlock`, it wouldn't take an explaining card as an excuse past that time.
+- **Data already in hand:** dispatcher on, the maps with a stand over 300 s are balance-s1-t2-m62, balance-s3-t2-m65
+  and own-12 (train 11, 1799 s, held with no way on: a real "can't go" the player must fix). Off, none.
+
 ### Cause 2: a 2-track yard serves one train at a time (simple-12-oval-yard: 106 → 66 stops)
 
 One line (forest → sawmill) with two trains. The forest is a 2-track yard: its main road (piece 53) and a second road
