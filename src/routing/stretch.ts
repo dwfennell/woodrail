@@ -419,9 +419,10 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
     // (Stops taken up (their piece gone) passed over, as its route passes over them: planned to one, its way ended there,
     // and it stood for good.)
     const gone = (k: number) => AGAIN.on && !layout.getPiece(stops[k % stops.length]);
-    let firstOn = first;
-    for (let q = 0; q < stops.length && gone(firstOn); q++) firstOn++;
-    if (AGAIN.on && s.at && stops[firstOn % stops.length] === stops[s.next % stops.length] && front.ex >= 0) {
+    // (Only where every stop left is that one: stops after it at the same depot are the same visit (its route passes on
+    // past them as it leaves), and planned round for them, dandelion's trains went a lap for nothing: 823 stops to 532.)
+    const here = stops[s.next % stops.length];
+    if (AGAIN.on && s.at && stops.every((p, k) => p === here || gone(k)) && front.ex >= 0) {
       const n = next(layout, front.p, front.ex);
       if (n) state = { pieceId: n.pieceId, entry: n.entry, lead: true };
     }
