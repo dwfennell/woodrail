@@ -214,6 +214,8 @@ export const DEAD_TREE = { on: ((globalThis as { process?: { env: Record<string,
 export const DEAD_BRANCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_BRANCH !== "0" };
 /** Two trains each refused onto a single line for the other, both standing, moving apart, a loop on the way: the longer waiter goes (`SINGLE_TIE`); SINGLE_TIE=0 off. */
 export const SINGLE_TIE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).SINGLE_TIE !== "0" };
+/** `headOnAhead` judges a train busy at its stop in a loop's or yard's road where it stands, not where its hold ends; HEAD_BUSY=0 off. */
+export const HEAD_BUSY = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HEAD_BUSY !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
 export const HAND_BOXED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOXED !== "0" };
 export const DEAD_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME !== "0" };
@@ -3003,7 +3005,19 @@ export class Dispatcher {
       if (!against) continue;
       // (And it stands on our way on, or its hold runs onto it, with no other road round it: a loop's other road
       // free, they pass there (own-07: refused onto the line into a loop as the other stood in the loop's main road).)
-      const stand = placed[m].pos[placed[m].at];
+      // (`HEAD_BUSY`: one busy at its stop (loading, its dwell) stands where it is: its grant on from there isn't run yet,
+      // and judged from its end it held this one off track it won't reach for a while (the dispatcher simple-maps report's
+      // cause 2: a two-road yard, the train worked on its second road granted on round to the loop beyond, the other held
+      // short of the yard all the while).)
+      const busyO = HEAD_BUSY.on && (() => {
+        const ot = this.host.sim.findCar(o.key)?.train;
+        if (!ot || !this.host.busy(ot, o.key)) return false;
+        // (Only standing wholly in a passing loop's road (a yard's second road too): there the other passes it.)
+        const topo = topologyOf(this.host.layout, trainLength(ot));
+        const sid = topo.slotOf.get(o.pos[o.at][0]);
+        return sid !== undefined && topo.slots[sid].kind === "road" && topo.slots[sid].loop >= 0 && o.pos[o.at].every((p) => topo.slotOf.get(p) === sid);
+      })();
+      const stand = busyO ? o.pos[o.at] : placed[m].pos[placed[m].at];
       if ((o.pos[o.at].some((p) => myAhead.has(p)) || stand.some((p) => myAhead.has(p))) && !this.wayRound(t, to, new Set([...o.pos[o.at], ...stand]))) {
         // (Timed (§13.6, complex-1: Bluebell held 20 s at a time at the school for trains half the map away): it goes
         // if it clears where their ways cross before the other could come to it, and the other's grant doesn't reach
