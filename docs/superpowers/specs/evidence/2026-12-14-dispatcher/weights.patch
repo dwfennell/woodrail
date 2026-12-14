@@ -1,0 +1,63 @@
+diff --git a/src/routing/dispatcher.ts b/src/routing/dispatcher.ts
+index f1e33b55..2a50d0be 100644
+--- a/src/routing/dispatcher.ts
++++ b/src/routing/dispatcher.ts
+@@ -220,6 +220,9 @@ export const DEAD_TREE = { on: ((globalThis as { process?: { env: Record<string,
+ export const BOOKED_TREE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).BOOKED_TREE !== "0" };
+ /** A routed train's way planned through its line's kept ways at points (the router's stickiness, `WayMemory`): ROUTE_KEEP=0 off. */
+ export const ROUTE_KEEP = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROUTE_KEEP !== "0" };
++/** The search weighs a train by how long since it last came to a stop too (`WEIGH_STOP_S` a step): WEIGH_STOP=1 on. */
++export const WEIGH_STOP = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).WEIGH_STOP === "1" };
++const WEIGH_STOP_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).WEIGH_STOP_S ?? 30);
+ /** A train whose way on is a loop's other road that never joins its booked way again has its way built afresh (`deadBranch`); DEAD_BRANCH=0 off. */
+ export const DEAD_BRANCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_BRANCH !== "0" };
+ /** Two trains each refused onto a single line for the other, both standing, moving apart, a loop on the way: the longer waiter goes (`SINGLE_TIE`); SINGLE_TIE=0 off. */
+@@ -355,7 +358,7 @@ const GIVE_BACK_S = 3;
+ /** A granted train standing short this long (s) has the signal it faces shown red (it isn't going yet). */
+ const GATE_SHORT_S = 2;
+ /** A waiting train counts once more in the search's goal for each this long (s) it has stood (fair turns). */
+-const WEIGH_S = 20;
++const WEIGH_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).WEIGH_S ?? 20);
+ /** A train asking, not decided this long (ticks), is decided again though nothing changed (2 s). */
+ const RETRY_TICKS = 240;
+ /** A train asks for its next move this far (mm) before it would have to brake for its hold's end. */
+@@ -532,6 +535,9 @@ export class Dispatcher {
+     return this.handedOff.has(engine);
+   }
+   private sigs = new Map<number, string>();
++  /** `WEIGH_STOP`: each routed engine's route `next` as last seen, and when it last changed (tick). */
++  private readonly lastNext = new Map<number, number>();
++  private readonly lastStop = new Map<number, number>();
+   /** The signal at each held train's hold's end (joint ref → train id), for `holdEndAt`. */
+   private gate = new Map<number, number>();
+   private gateVer = 0;
+@@ -618,6 +624,13 @@ export class Dispatcher {
+       const r = this.host.route(engine.id);
+       const front = (t.speed >= 0 ? t.bogies[0] : t.bogies[t.bogies.length - 1]).pieceId;
+       const busy = !!r && engine.lever !== 0 && this.host.busy(t, engine.id);
++      if (WEIGH_STOP.on && r) {
++        const nx = this.lastNext.get(engine.id);
++        if (nx !== r.next) {
++          this.lastNext.set(engine.id, r.next);
++          this.lastStop.set(engine.id, sim.ticks);
++        }
++      }
+       const sig = `${front}.${t.bogies[t.bogies.length - 1].pieceId}.${t.speed > 0 ? 1 : 0}.${r ? `${r.next}.${r.at ? 1 : 0}` : "-"}.${engine.lever}.${busy ? 1 : 0}`;
+       if (this.sigs.get(engine.id) !== sig) {
+         this.sigs.set(engine.id, sig);
+@@ -1308,7 +1321,14 @@ export class Dispatcher {
+     const now = this.host.sim.ticks;
+     const weights = members.map((i) => {
+       const st = this.holdsBy.get(placed[i].key)?.stood ?? -1;
+-      return st < 0 ? 1 : 1 + Math.floor((now - st) / (WEIGH_S * 120));
++      const w = st < 0 ? 1 : 1 + Math.floor((now - st) / (WEIGH_S * 120));
++      // (`WEIGH_STOP`: by how long since it last came to a stop, too: a train moved on bit by bit between waits, never
++      // standing long at once, but kept from its stops (two lines round a ring with two loops: the lone train going the
++      // other way, 26 stops to the pair's 105).)
++      if (!WEIGH_STOP.on) return w;
++      const last = this.lastStop.get(placed[i].key);
++      const ws = last === undefined ? 1 : 1 + Math.floor((now - last) / (WEIGH_STOP_S * 120));
++      return Math.max(w, ws);
+     });
+     let r = search(placed, members, { cap: DISPATCH_STATES, backUps: false, order, taken, takenFirst: TAKEN_FIRST_SHORT.on ? false : (transit ?? TAKEN_FIRST.on), weights, oneWay: this.oneWay, q9: Q9S.on, q9Turning });
+     // (`TAKEN_FIRST_SHORT`: short of all delivering with the track in transit taken for good, searched again with it taken

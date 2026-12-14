@@ -1,0 +1,79 @@
+diff --git a/src/economy/sections.ts b/src/economy/sections.ts
+index 2d90e888..1a55acc6 100644
+--- a/src/economy/sections.ts
++++ b/src/economy/sections.ts
+@@ -1452,6 +1452,29 @@ export class Sections {
+ 
+   private movesVer = 0;
+ 
++  /**
++   * The pieces of the ways sections have booked for trains on no line (hand-run trains: their moves' steps), by piece:
++   * the train (engine) booked over it. The dispatcher grants no road one of them is booked onto (`HAND_BOOKED`).
++   */
++  handBooked(): ReadonlyMap<number, number> {
++    const out = new Map<number, number>();
++    if (!this.enabled) return out;
++    for (const st of this.states.values()) {
++      if (!st.move || this.host.lineOf(st.engine) >= 0) continue;
++      for (const step of st.move.steps) if (!out.has(step.pieceId)) out.set(step.pieceId, st.engine);
++      // (Past the last step, by the road its path there takes: the points' road it's booked onto.)
++      const last = st.move.steps[st.move.steps.length - 1];
++      const lp = last ? this.layout.getPiece(last.pieceId) : undefined;
++      if (last && lp) {
++        const path = getPieceDef(lp.type, lp.flipped).paths[last.path];
++        const exit = path ? (path.from === last.entry ? path.to : path.from) : null;
++        const n = exit === null || exit === undefined || exit < 0 ? null : next(this.layout, last.pieceId, exit);
++        if (n && !out.has(n.pieceId)) out.set(n.pieceId, st.engine);
++      }
++    }
++    return out;
++  }
++
+   /** Steering for a train holding a move: its way (`follow`), aimed at a piece of the slot it goes to. */
+   steerHint(engine: number): { follow: AvoidTest; aim: number } | undefined {
+     if (!this.enabled) return undefined;
+diff --git a/src/routing/dispatcher.ts b/src/routing/dispatcher.ts
+index f1e33b55..2e5fe165 100644
+--- a/src/routing/dispatcher.ts
++++ b/src/routing/dispatcher.ts
+@@ -220,6 +220,8 @@ export const DEAD_TREE = { on: ((globalThis as { process?: { env: Record<string,
+ export const BOOKED_TREE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).BOOKED_TREE !== "0" };
+ /** A routed train's way planned through its line's kept ways at points (the router's stickiness, `WayMemory`): ROUTE_KEEP=0 off. */
+ export const ROUTE_KEEP = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROUTE_KEEP !== "0" };
++/** Hand-run trains' ways booked by sections taken in a decision, as grants are (`DispatcherHost.handBooked`): HAND_BOOKED=0 off. */
++export const HAND_BOOKED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOOKED === "1" };
+ /** A train whose way on is a loop's other road that never joins its booked way again has its way built afresh (`deadBranch`); DEAD_BRANCH=0 off. */
+ export const DEAD_BRANCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_BRANCH !== "0" };
+ /** Two trains each refused onto a single line for the other, both standing, moving apart, a loop on the way: the longer waiter goes (`SINGLE_TIE`); SINGLE_TIE=0 off. */
+@@ -366,6 +368,8 @@ export interface DispatcherHost {
+   readonly sim: Sim;
+   route: RouteView;
+   /** Busy where it stands by its own choice (at a stop loading, its dwell; turning back): it asks for nothing. */
++  /** Sections' booked ways for hand-run trains, piece → engine (`HAND_BOOKED`). */
++  handBooked?(): ReadonlyMap<number, number>;
+   /** A routed engine's line's kept ways at points (the router's `ways`), for its plan (`ROUTE_KEEP`). */
+   keep?(engine: number): KeepTest | undefined;
+   busy(train: Train, engine: number): boolean;
+@@ -1288,6 +1292,10 @@ export class Dispatcher {
+         if (memberSet?.has(i)) transit!.add(p);
+       }
+     });
++    // (`HAND_BOOKED`: a hand-run train's way booked by sections, taken as a grant is: the router throws its points for
++    // it as it comes (boxed in on a line with a passing loop: the routed train granted into the loop's side road, the
++    // hand-run one's way booked onto it from the other end, its points thrown; nose to nose).)
++    if (HAND_BOOKED.on && this.host.handBooked) for (const p of this.host.handBooked().keys()) taken.add(p);
+     for (const p of placed[k].pos[ts[k].at]) taken.delete(p);
+     // (`pathTo` while this move is decided: round the others where they stand and where they're granted.)
+     // (In a bigger stretch too, once it has stood `ROAD_FREE_WAIT_S` (`ROAD_FREE_LATE`): fuzz seed 149 with signals, 38
+diff --git a/src/routing/traffic.ts b/src/routing/traffic.ts
+index fea6930c..220d5fd6 100644
+--- a/src/routing/traffic.ts
++++ b/src/routing/traffic.ts
+@@ -184,6 +184,7 @@ export class Traffic {
+         busy: (train, engine) => host.busy(train, engine),
+         drive: (train) => host.drive(train),
+         keep: (engine) => this.router.ways.of(host.owner(engine)),
++        handBooked: () => this.sections.handBooked(),
+         // (A grant steers it at once, as a sections grant does: the router sets the points ahead.)
+         granted: (engine) => this.sections.steerSoon.add(engine),
+         lineOf: (engine) => host.lineOf(engine),
