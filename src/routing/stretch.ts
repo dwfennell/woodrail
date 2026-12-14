@@ -260,11 +260,12 @@ export const ROAD_SLACK = 2000;
 const ROAD_MAX = 24;
 
 /**
- * Train `s` along its booked way (`horizon`: its goal, stops ahead; `BOOKED`). `blockRule`: a move past a plain signal
+ * Train `s` along its booked way (`horizon`: its goal, stops ahead; `booked`: the stops ahead it runs to, `BOOKED`; the
+ * dispatcher's `BOOKED_TREE`). `blockRule`: a move past a plain signal
  * needs its whole block free, as where the dispatcher owns the signals (`Sim.signalOwner`: a signal is its hold; the
  * dispatcher's own trains always, a shadow's where its world's dispatcher is on). Off: the sim's blocks decide them.
  */
-export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: ReadonlySet<number>, blockRule = false): DTrain {
+export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: ReadonlySet<number>, blockRule = false, booked = BOOKED): DTrain {
   const L = s.length;
   const pos: number[][] = [];
   const rest: boolean[] = [];
@@ -426,7 +427,7 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
       const n = next(layout, front.p, front.ex);
       if (n) state = { pieceId: n.pieceId, entry: n.entry, lead: true };
     }
-    for (let j = 0, skipped = 0; j < BOOKED && state && pos.length < MAX_POSITIONS && skipped < stops.length; j++) {
+    for (let j = 0, skipped = 0; j < booked && state && pos.length < MAX_POSITIONS && skipped < stops.length; j++) {
       const k = (first + j + skipped) % stops.length;
       if (gone(k)) {
         skipped++;
@@ -577,7 +578,7 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
     };
     const front = lane[lane.length - 1];
     let state: PlanState | null = { pieceId: front.p, entry: front.en, lead: true };
-    for (leg = 0; leg < BOOKED - skip && state; leg++) {
+    for (leg = 0; leg < booked - skip && state; leg++) {
       const target = stops[(first + leg) % stops.length];
       const p = plan(layout, state, target, ROUTE_COSTS, undefined, leg === 0 ? offWay : undefined);
       if (!p) break;
@@ -704,7 +705,7 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
  */
 const detourCaches = new WeakMap<Layout, Map<string, DTrain>>();
 
-export function withDetours(layout: Layout, snaps: readonly Snap[], trains: readonly DTrain[], members: readonly number[], horizon = HORIZON, blockRule = false): DTrain[] | null {
+export function withDetours(layout: Layout, snaps: readonly Snap[], trains: readonly DTrain[], members: readonly number[], horizon = HORIZON, blockRule = false, booked = BOOKED): DTrain[] | null {
   const out = trains.slice();
   let any = false;
   for (const k of members) {
@@ -721,13 +722,13 @@ export function withDetours(layout: Layout, snaps: readonly Snap[], trains: read
     if (!s) continue;
     // (Cached by where it stands, its route and what it avoids: a jam that lasts plans its detours once.)
     const f = s.elems[s.elems.length - 1];
-    const ck = `${s.key}.${f.p}.${f.en}.${s.next}.${s.at ? 1 : 0}.${horizon}.${blockRule ? 1 : 0}.${[...avoid].sort((a, b) => a - b).join(",")}`;
+    const ck = `${s.key}.${f.p}.${f.en}.${s.next}.${s.at ? 1 : 0}.${horizon}.${blockRule ? 1 : 0}.${booked}.${[...avoid].sort((a, b) => a - b).join(",")}`;
     // (Per layout: one shared across worlds (a test run's maps, its seeds) handed one world's way to another.)
     let detourCache = detourCaches.get(layout);
     if (!detourCache) detourCaches.set(layout, (detourCache = new Map()));
     let d = detourCache.get(ck);
     if (!d) {
-      d = buildTrain(layout, s, horizon, avoid, blockRule);
+      d = buildTrain(layout, s, horizon, avoid, blockRule, booked);
       if (detourCache.size > 4000) detourCache.clear();
       detourCache.set(ck, d);
     }

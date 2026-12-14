@@ -676,3 +676,31 @@ trains run is unchanged.
 Where the simple set stands (dispatcher on, 3 seeds): 1804.7 at main `56adbe2` → **2057.0** (off 2114.7). Left behind
 off: balance-s1-t2-m62 139.7 / 158.0, balance-s3-t2-m65 146.0 / 159.7, simple-11 (figure of eight) 43.0 / 75.7,
 simple-15 63.3 / 67.0, simple-17 150.7 / 152.3.
+
+### The starter two-train line: `BOOKED_TREE`
+
+balance-s1-t2-m62 and -s3-t2-m65 are the play-through's first two-train line: one passing loop, and beyond its points a
+dead-end tree (the sawmill, the school, the farm's branch, the east end). Dispatcher on, they ran 139.7 and 146.0 stops
+(off 158.0, 159.7). Stood 15 s or more, seed 1, the whole run: on 29 times for 901 s, off 25 for 589 s, nearly all at
+the loop. No one rule's flag set off closed it (each flag off in turn: none moved either map but up into jams).
+
+What off does: Hazel reaches the loop bound for the east end while Clover stands at the farm, at the end of its branch.
+Sections let Hazel in; it runs past the farm's points before Clover comes out, and the two never meet. The dispatcher
+held Hazel 42 s (`DEAD_COME`: Clover turns at the farm and comes back over Hazel's way), and every later wait at the loop
+followed from that. `onPast` (granted on to a place past the meeting) could find none: Hazel's booked way, three stops
+(5, 1885, 1), ended at its stop short of the farm's points, so where it went on from there was not seen.
+
+Now a booked way that ends inside a dead-end tree beyond a loop's points is booked on one stop more (`BOOKED_TREE`,
+`endsInTree`): Hazel's way runs on past the farm's points, `onPast` grants it there, and Clover waits in its branch.
+Tried first: one more stop for every way (b62 154, b65 158, but the reference set 8954.7 → 8788.0: rowan-2 −80,
+complex-1 −27, rowan-1 −21, wren −20); and letting a train busy at its stop in a dead end not hold back a move that ends
+clear of its way out (`DEAD_COME`/`DEAD_TREE`): with the three-stop way it never applies, and judged on the way on alone
+it jammed both maps (Hazel let in while Clover stood at the east end).
+
+Dispatcher on, 3 seeds: b62 139.7 → **154.0**, b65 146.0 → **158.0** (off 158.0, 159.7); the rest of the simple set
+and the whole reference set identical on every map (simple 2057.0 → 2083.3, reference 8954.7).
+
+Gates (dispatcher on unless said): fz40 0 broke / 2 stalled (37, 39); fz200 3 broke (64, 66, 186 with signals), 30
+stalled, the same 33 seeds as before; `npm test` 27 failed, the same set; balance:sweep 0–200 every seed line identical
+(12 miss), invariants held. bench:tick, 5 rounds, median sum: on 759.7 ms both, off 859.4 / 861.7. Off: trajectory
+hashes identical (1852 sims), `npm test` 0 failed, simple set identical (2114.7).

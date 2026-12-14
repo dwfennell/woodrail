@@ -28,7 +28,7 @@ import { holdsOf } from "./holds";
 import { passingOf } from "./blocks";
 import { STAND_SHORT, topologyOf } from "../economy/sections";
 import { trainLength } from "../sim/train-cars";
-import { q9Mirror, blockerOf, bodyOf, branchesOf, buildTrain, PLAN_FROM_ROAD, DISPATCH_STATES, FAIR_TURNS, relocate, REROUTE_AFTER_S, search, snapsOf, stretchOf, withDetours, type DTrain, type RouteView, type Snap } from "./stretch";
+import { q9Mirror, blockerOf, bodyOf, BOOKED, branchesOf, buildTrain, PLAN_FROM_ROAD, DISPATCH_STATES, FAIR_TURNS, relocate, REROUTE_AFTER_S, search, snapsOf, stretchOf, withDetours, type DTrain, type RouteView, type Snap } from "./stretch";
 
 /** §13.5 step 2, the dispatcher owning the points on its grants: on, unless OWNER=0 (for comparing runs). */
 export const OWNER = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).OWNER !== "0" };
@@ -210,6 +210,13 @@ export const FREE_ROAD_WAIT = { on: ((globalThis as { process?: { env: Record<st
  * Its refusal is a dead-end policy hold (`policyHold` "dead-end", as sections' dead end one train at a time). DEAD_TREE=0 off.
  */
 export const DEAD_TREE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_TREE !== "0" };
+/**
+ * A train's booked way that ends in a dead-end tree beyond a loop's points (`deadTrees`) is booked on one stop more
+ * (`BOOKED` + 1), so where it goes on in the tree is seen: the play-through's two-train line, Hazel's way ended at its
+ * stop short of the farm's points, the way on past them unseen, and it was held at the loop while Clover stood at the
+ * farm (sections let it by). Not every way: one more stop for all cost the reference maps 167 stops. BOOKED_TREE=0 off.
+ */
+export const BOOKED_TREE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).BOOKED_TREE !== "0" };
 /** A train whose way on is a loop's other road that never joins its booked way again has its way built afresh (`deadBranch`); DEAD_BRANCH=0 off. */
 export const DEAD_BRANCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_BRANCH !== "0" };
 /** Two trains each refused onto a single line for the other, both standing, moving apart, a loop on the way: the longer waiter goes (`SINGLE_TIE`); SINGLE_TIE=0 off. */
@@ -1018,7 +1025,10 @@ export class Dispatcher {
       // (own-10: Logs two, granted loop 2's free road as it left the sawmill, was built afresh as its route moved on,
       // its way the booked road with Planks two on it; it stood on the loop's points for good).)
       const onDetour = KEEP_DETOUR.on && !!h && !!h.t.avoid && h.path.some((n) => h.t.detour[n] === 1);
-      const t = onDetour ? buildTrain(layout, s, undefined, h!.t.avoid, true) : buildTrain(layout, s, undefined, undefined, true);
+      let t = onDetour ? buildTrain(layout, s, undefined, h!.t.avoid, true) : buildTrain(layout, s, undefined, undefined, true);
+      // (`BOOKED_TREE`: a way that ends in a dead-end tree beyond a loop's points booked on a stop more, so where it
+      // goes on in the tree is seen (`DEAD_TREE`, `DEAD_COME`'s way on, `onPast`).)
+      if (BOOKED_TREE.on && this.endsInTree(t, s.key)) t = onDetour ? buildTrain(layout, s, undefined, h!.t.avoid, true, BOOKED + 1) : buildTrain(layout, s, undefined, undefined, true, BOOKED + 1);
       if (!s.stops || !s.lever || this.handedOff.has(s.key)) return t;
       const trainId = sim.findCar(s.key)?.train.id ?? -1;
       if (h) {
@@ -2620,6 +2630,17 @@ export class Dispatcher {
       }
     }
     return -1;
+  }
+
+  /** `BOOKED_TREE`: train `t`'s (engine `key`'s) booked way ends in a dead-end tree (`deadTrees`), not where it starts. */
+  private endsInTree(t: DTrain, key: number): boolean {
+    if (t.fixed || t.main < 1) return false;
+    const train = this.host.sim.findCar(key)?.train;
+    if (!train) return false;
+    const trees = this.deadTrees(topologyOf(this.host.layout, trainLength(train)));
+    const ps = t.pos[t.main - 1];
+    const fp = ps[ps.length - 1];
+    return trees.some((tree) => tree.parent.has(fp));
   }
 
   /**
