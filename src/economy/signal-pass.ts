@@ -135,15 +135,19 @@ export class SignalPass {
       this.callOns.clear();
       for (const st of this.h.states.values()) {
         const m = st.move;
-        if (!m || m.dest < 0) continue;
+        // (Or come into the line end already, its move done, a signal inside it on to the one ahead (fuzz seed 66 with
+        // signals: the signal on the plain track between them in the line end held it there for good).)
+        const inEnd = !m && st.slot >= 0 && st.topo.slots[st.slot]?.kind === "end";
+        if ((!m || m.dest < 0) && !inEnd) continue;
+        const dest = m ? m.dest : st.slot;
         const lineId = this.host.lineOf(st.engine);
         if (lineId < 0) continue;
         const info = this.h.line(lineId);
-        const sl = info.topo.slots[m.dest];
+        const sl = info.topo.slots[dest];
         if (!sl) continue;
         // (The user's narrow permissive working: into a waiting point behind the one train standing at its far signal,
         // past the signal at its way in only (`permits`).)
-        if (sl.kind === "signal" && this.h.guardedIn(sl)) {
+        if (m && sl.kind === "signal" && this.h.guardedIn(sl)) {
           for (const u of info.users) {
             if (u === st.engine || !this.h.follows(info, st.engine, u)) continue;
             const w = this.h.permits(info, sl, st.engine, u);
@@ -158,7 +162,7 @@ export class SignalPass {
         for (const u of info.users) {
           if (u === st.engine) continue;
           const b = this.sim.findCar(u)?.train;
-          if (b && b.bogies.some((x) => sl.pieces.has(x.pieceId)) && this.h.followsInto(info, m.dest, st.engine, u)) {
+          if (b && b.bogies.some((x) => sl.pieces.has(x.pieceId)) && this.h.followsInto(info, dest, st.engine, u)) {
             this.callOns.set(st.trainId, { sl, m });
             break;
           }
@@ -170,12 +174,12 @@ export class SignalPass {
     if (c.refs) return c.refs.includes(ref);
     const p = pieceOfRef(ref);
     const q = pieceOfRef(this.layout.joinedConnector(ref));
-    return c.sl.pieces.has(p) || c.sl.pieces.has(q) || c.m.steps.some((x) => x.pieceId === p || x.pieceId === q);
+    return c.sl.pieces.has(p) || c.sl.pieces.has(q) || !!c.m?.steps.some((x) => x.pieceId === p || x.pieceId === q);
   }
 
   private callOnTick = -1;
 
-  private readonly callOns = new Map<number, { sl: Slot; m: Move; refs?: number[] }>();
+  private readonly callOns = new Map<number, { sl: Slot; m: Move | null; refs?: number[] }>();
 
   /**
    * Where a signal would let a line's trains follow each other (signals spec §7): a train of a line standing at its

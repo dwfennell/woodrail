@@ -14,7 +14,7 @@ import { Feasible } from "./feasible";
 import { LIES, Moves } from "./moves";
 import { Circuits, RULE3 } from "./circuits";
 import { Networks } from "./networks";
-import { FOLLOW_ROOM, Room } from "./room";
+import { Room } from "./room";
 import { CHECK_TICKS } from "./sections-memo";
 import { blockEdge, lengthOfPath, regionOf, topologyOf, type Slot, type Topology } from "./waiting-points";
 
@@ -979,9 +979,11 @@ export class Sections {
         continue;
       }
       // (One standing aside in a refuge to let this one by: it comes out after it, and follows it in here to turn behind
-      // it (it gets by only so, the refuge off plain points). Held for it now: else this one turns first, and it can't.)
+      // it (it gets by only so, the refuge off plain points). Held for it now: else this one turns first, and it can't.
+      // Only where it may follow it in (`followsInto`, as its own ask weighs it): a hand-run train it may not follow
+      // (fuzz seed 66: held short of the buffer for the routed train in the siding, which waited on it for the slot).)
       const vs = this.states.get(v);
-      if (vs && vs.lettingBy === st.engine && !sl.pieces.has(this.host.target(v)) && trainLength(t) + trainLength(train) + FOLLOW_ROOM <= sl.length) {
+      if (vs && vs.lettingBy === st.engine && this.moves.followsInto(info, st.slot, v, st.engine)) {
         coming = v;
         continue;
       }
