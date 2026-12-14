@@ -568,3 +568,75 @@ Gates, branch `3f4c4c2` → `f838029` (dispatcher on; off: trajectory hashes ide
 the same as step 1; balance 0–200 every seed line identical (12 miss, main's); routing cases the three known.
 bench:tick (dispatcher on, 7 runs alternating, µs summed): main 801, branch with `FREE_ROAD_WAIT=0` 730, branch 683, the
 ranges overlapping (622–968): noise. CI run 49142144957 green.
+
+### Simple maps first (priorities changed, 2026-12-13 evening)
+
+Step 3 (fz200 113/64/66) was parked on the coordinator's word: the simple-maps report
+(`2026-12-13-dispatcher-simple-maps.md`) found the dispatcher behind off on small layouts, worst on the play-through's
+own first two-train line. Its one commit (`48f8927`, a policy label for 113's hold) is reverted (`d07fa52`); origin/main
+(`56adbe2`) merged.
+
+**The standstill measure (`a6abe92`, `65616ee`).** `STANDSTILL_S` = 300 s.
+- jams: per run, the stands that reached 300 s (any lever-on train not busy, whatever its card says) and the first's
+  time; a column in `jams.mjs` (`standstills`), and in `--against` a map with more seeds holding one is lower, as a break
+  is.
+- invariant `standstill` (`src/sim/invariants.ts`): a routed lever-on train standing 300 s, not busy, not said stuck nor
+  held for room or at pinned points (what the player is told and can act on). Not a swap plan's hold: a line handed to
+  sections that stands is the case it's for. (A first cut excused swap holds and missed exactly that.) Read only.
+- Off: 0 standstills on any simple map; src/routing, src/sim, src/economy, src/game pass (the QA park cases stand by the
+  room rule, excused).
+
+**Cause 1, the two-train standstill: `DEAD_TREE` (`e369f73`).** The play-through's line has one passing loop; beyond its
+points everything is dead ends (the long bottom line to the east end, the farm branch, a stub). Hazel was let out of the
+loop toward the single line Clover, already turned at the east end, was coming back along. No rule saw it: `DEAD_COME`
+covers a train still heading for its turn, the single-line rule only the plain stretch between two points, and a stop
+counts as a waiting place, so neither train's claim reached the other (the reservation book, `RESERVE=1`, with or without
+its timeout, didn't hold it either). Now: from each passing loop's points, the track beyond them away from the loop, if
+it reaches no other loop nor back to this one, is a dead-end tree. A move from outside into it isn't granted while
+another routed train (lever on or off: one set going late counts) stands in it on this one's way in: its booked way, as
+far as it runs, staying on the tree's track from the loop to that train, never off into a branch of its own first (a
+platform, a spur). Trees with a spare siding (a buffer with no stop on its line) are left out: trains step aside there
+(without that, "line1+siding-spare 3×one same" and "fuzz seed 22" stood). A dead-end policy hold (`policyHold`
+"dead-end", as sections' one at a time). The blunt first cut (no train at all in the tree) cost own-04 19 stops, own-03
+13 and own-01 8 (a terminus's platforms are one tree); the way-in test gives them back and more.
+
+**Balance seed 12's deadlock (two trains a line): `DEAD_BRANCH` (`1023eb0`, `6937c6e`).** There the player laid the
+passing loop just short of the line's end. Juniper was granted into the loop's other road; its way through that road
+never joins the booked way again (the train is still in the road as it turns at the end), so it stood at its last rest
+with no move, for good (deadlock at minute 70, the standstill at 74). A way moved along whose way on ends in another
+road's node is now built afresh from where the train stands, when the booked way turns at a line's end within 80 nodes
+of where the road left it. (Unnarrowed, every road off near the end of a way as built counted: complex-2 −33,
+complex-1 −16, complex-3 −15, rowan-1 −7. Narrowed, those are main's again.)
+
+**Cause 4 (simple-06, point to point), tried, not landed.** A tie-break for two trains each refused onto a single line
+for the other, both standing 4 s, the longer waiter going, only where the two moves themselves share no track
+(`SINGLE_TIE`): simple-06 79 → 82 stops and no jam (off 78.7), but routing cases "branch 2×one opposed" and "branch
+2×own opposed" went wrong (one train 1 stop of 12, a deadlock): there the moves run apart and the trains do meet on their
+next legs. It needs to tell "they meet later" from "they meet later where one can wait"; not done.
+
+**Cause 3 (simple-11, figure of eight), traced, not a grant rule.** A figure of eight has no passing place; the two
+trains start facing opposite ways round it, so they must meet head on in either mode (off jams first at 56 s, on at
+62 s). The 17-piece grant at 0 s decides only where. After the bar's put-backs, off's two end up running the same way
+round and settle; on's meet again. That turns on which trains the bar clears and how it puts them back. Not changed.
+
+Cause 2 (the 2-track yard) not reached.
+
+Simple set, 3 seeds (stops; standstills a seed), the maps that moved (the other 19 identical, field for field):
+
+| map | off | main on | branch on |
+|---|---|---|---|
+| balance-s1-t2-m62 | 158.0 | 42.0, 2.0 standstills | 139.7, 0.0 |
+| balance-s3-t2-m65 | 159.7 | 23.3, 2.0 standstills | 146.0, 0.0 |
+| **all 22** | 2114.7 | 1804.7 | 2025.0 |
+
+Gates, main `56adbe2` (step 2) → branch `6937c6e`:
+- **Dispatcher off: identical.** Trajectory hashes: 1852 sims, 351,055 s, identical. `npm test`: 0 failed of 8979. The
+  jams and invariant changes only read state.
+- **Dispatcher on:** simple set 1804.7 → **2025.0** stops (off 2114.7), standstills 4.0 → 0, no breaks. Reference jams
+  8894.0 → **8905.3** stops, 278.3 → **272.3** jams (own-04 101.0 → 110.3, own-01 67.0 → 68.3, own-03 81.3 → 82.0; the
+  other 21 identical, every big map among them). fz40 0 broke / 2 stalled. fz200 4 broke (64, 66, 113, 186, as step 2),
+  30 stalled, main's seeds. `npm test` 27 failed (main 29, none new: "convoyToLineEnd" and "pathAtJunction" pass).
+  balance:sweep 0–200 every seed line as step 2 (12 miss, main's), every seed's invariants held. Two trains a line
+  (`BALANCE_TRAINS_PER_LINE=2`, seeds 0–19): main breaks `twoOwners` on 0, 8, 15 and `deadlock` (and `standstill`) on
+  12; branch none. Routing cases: the three known.
+- CI green at `6937c6e` (run 49174729339).
