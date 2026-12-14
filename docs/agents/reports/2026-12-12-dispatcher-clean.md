@@ -640,3 +640,39 @@ Gates, main `56adbe2` (step 2) → branch `6937c6e`:
   (`BALANCE_TRAINS_PER_LINE=2`, seeds 0–19): main breaks `twoOwners` on 0, 8, 15 and `deadlock` (and `standstill`) on
   12; branch none. Routing cases: the three known.
 - CI green at `6937c6e` (run 49174729339).
+
+### Cause 4 and cause 2 (`7e44fc6`, `2d4b90e`)
+
+**Cause 4, point to point: `SINGLE_TIE` (`7e44fc6`).** Two trains back to back on the middle single line, each refused
+by the single-line rule for the other (each one's leg past its next stop comes back over the line), with no tie-break:
+a jam at 41 s. Now, both refused so for each other, freshly, both standing `HEAD_TIE_S` (4 s), their moves sharing no
+track (this one's way and the other's way to its next waiting place), and a passing loop's road on the mover's way on,
+the longer waiter goes. Without the loop condition the routing cases "branch 2×one opposed" and "branch 2×own opposed"
+(a ring and a stub, no loop) went wrong: one train 1 stop of 12, a deadlock; there the trains do meet on their next legs.
+Dispatcher on, 3 seeds: simple-06 79 → 82 stops, no jam (off 78.7). simple-17 160.3 → 150.7 (off 152.3): its first jam
+is as before (167 s); the runs part later in the bar's put-back world. Reference 8905.3 → **8954.7** stops, 272.3 →
+**256.0** jams: own-07 121.7 → 173.3, jams 19.3 → 2.3 (off 140.3 / 3.7), own-12 −2.4, the rest identical.
+
+**Cause 2, the two-road yard: `HEAD_BUSY` (`2d4b90e`).** simple-12's forest is a yard of two roads. Logs two, worked on
+the second road (loading, about 20 s), already held a grant on round the oval to the top loop's far end; `headOnAhead`
+judged it where its grant ended, on Logs one's way on, and held Logs one short of the yard each lap (about 30 s). Now a
+train busy at its stop (`busy`: loading, its dwell) standing wholly in a passing loop's or yard's road is judged where
+it stands: the other passes it there. Tried first: `headOnAhead` waived where a free passing loop lies on this one's way
+before the other train (`HEAD_LOOP`): simple-12 107, but own-10's first jam 1084 → 169 s, own-07 −17, simple-17 −22.
+And `HEAD_BUSY` for a train busy anywhere: wren −52. Narrowed to a passing place: simple-12 66.0 → **104.7** (off
+106.0), simple set 2018.3 → 2057.0, the reference set identical on every map.
+
+**Cause 3, figure of eight:** as above, left (no put-back-independent fix found).
+
+Gates, each step (dispatcher on unless said): fz40 0 broke / 2 stalled; fz200 4 broke (64, 66, 113, 186), 30 stalled,
+main's seeds; `npm test` 27 failed, the same set (none new against main's 29); balance:sweep 0–200 every seed line
+identical, every seed's invariants held; routing cases the three known. Off: trajectory hashes identical, `npm test` 0
+failed. CI green at `7e44fc6` (49191700499) and `2d4b90e` (49212711776).
+
+**fz200 113: `COME_DEAD_END` (`6f03a16`).** Re-applies the parked policy label (step 3 above): a `DEAD_COME` refusal for
+a train standing in the very dead end this one turns in next is a dead-end policy hold, as sections' one at a time. How
+trains run is unchanged.
+
+Where the simple set stands (dispatcher on, 3 seeds): 1804.7 at main `56adbe2` → **2057.0** (off 2114.7). Left behind
+off: balance-s1-t2-m62 139.7 / 158.0, balance-s3-t2-m65 146.0 / 159.7, simple-11 (figure of eight) 43.0 / 75.7,
+simple-15 63.3 / 67.0, simple-17 150.7 / 152.3.
