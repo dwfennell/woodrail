@@ -212,6 +212,8 @@ export const FREE_ROAD_WAIT = { on: ((globalThis as { process?: { env: Record<st
 export const DEAD_TREE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_TREE !== "0" };
 /** A train whose way on is a loop's other road that never joins its booked way again has its way built afresh (`deadBranch`); DEAD_BRANCH=0 off. */
 export const DEAD_BRANCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_BRANCH !== "0" };
+/** Two trains each refused onto a single line for the other, both standing, moving apart, a loop on the way: the longer waiter goes (`SINGLE_TIE`); SINGLE_TIE=0 off. */
+export const SINGLE_TIE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).SINGLE_TIE !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
 export const HAND_BOXED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOXED !== "0" };
 export const DEAD_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME !== "0" };
@@ -427,6 +429,8 @@ export interface Hold {
   policy?: "order" | "dead-end" | "last-road";
   /** Refused at its last decision as head on (`headOnAhead`) with that train (its engine; −1: not). */
   headWait?: number;
+  /** Refused at its last decision by the single-line rule for that train (its engine; −1: not; `SINGLE_TIE`). */
+  lineWait?: number;
 }
 
 /** §13.6: a train's way (piece → the end its front comes onto it by) along its booked way from node `from`, its next two legs. */
@@ -1213,6 +1217,7 @@ export class Dispatcher {
     if (!h || k < 0 || ts[k].fixed) return;
     h.decided = this.host.sim.ticks;
     h.headWait = -1;
+    h.lineWait = -1;
     const t0 = performance.now();
     // (A train with its front on points goes the way they lie: they can't be thrown under it. Its moves out by another
     // road aren't moves (own-01: granted off points lying the other way, it stood at the signal on their other exit for
@@ -1492,6 +1497,21 @@ export class Dispatcher {
       const way = this.pathTo(tt, to);
       singleBy = this.singleLineBy(engine, tt, way);
       if (singleBy >= 0) singleRule = "line";
+      // (`SINGLE_TIE`: refused onto a single line for a train refused onto it for this one, both standing `HEAD_TIE_S`,
+      // their moves running apart (this one's track and that one's way to its next waiting place share no piece), and a
+      // passing loop on this one's way on, where they can pass when they meet again: the longer waiter goes (by engine on a
+      // tie). Each one's leg past its next stop came back over the line, so each read the other as coming at it (the
+      // dispatcher simple-maps report's cause 4: point to point with a run-round loop at each end, a jam at 41 s). Not
+      // with no loop to pass at (the routing cases' branch: a ring and a stub, where the two do meet).)
+      if (singleBy >= 0 && SINGLE_TIE.on) {
+        const oh = this.holdsBy.get(singleBy);
+        const now = this.host.sim.ticks;
+        if (oh && oh.lineWait === engine && now - oh.decided <= RETRY_TICKS + LOOK_TICKS && h.stood >= 0 && oh.stood >= 0 && now - Math.max(h.stood, oh.stood) >= HEAD_TIE_S * 120 && (h.stood < oh.stood || (h.stood === oh.stood && engine < singleBy)) && this.apartWithLoop(engine, tt, way, oh)) {
+          singleBy = -1;
+          singleRule = "";
+        }
+      }
+      h.lineWait = singleRule === "line" ? singleBy : -1;
       // (`SINGLE_CUT`: refused onto a single line, granted up to its last waiting place before it (a loop's road), not
       // held where it stands: fuzz seed 149, the east-bound train's move ran through the loop onto the line a west-bound one
       // came along; refused whole, it stood on the line before the loop, and that one and the train in the loop waited on it.)
@@ -2672,6 +2692,27 @@ export class Dispatcher {
         }
       }
       if (!depot) return true;
+    }
+    return false;
+  }
+
+  /** `SINGLE_TIE`: this move's track and `oh`'s way to its next waiting place share no piece, and a passing loop's road is on `tt`'s way on. */
+  private apartWithLoop(engine: number, tt: DTrain, way: readonly number[], oh: Hold): boolean {
+    const theirs = new Set<number>();
+    for (let i = oh.t.at, n = 0; i >= 0 && n < 200; n++) {
+      for (const p of oh.t.pos[i]) theirs.add(p);
+      if (i !== oh.t.at && oh.t.wait[i]) break;
+      i = oh.t.succ[i][0] ?? -1;
+    }
+    if (way.some((n) => tt.pos[n].some((p) => theirs.has(p)))) return false;
+    const train = this.host.sim.findCar(engine)?.train;
+    if (!train) return false;
+    const topo = topologyOf(this.host.layout, trainLength(train));
+    if (topo.loops.length === 0) return false;
+    for (let i = tt.at, n = 0; i >= 0 && n < 400; n++) {
+      const sid = topo.slotOf.get(tt.pos[i][tt.pos[i].length - 1]);
+      if (sid !== undefined && topo.slots[sid].kind === "road" && topo.slots[sid].loop >= 0) return true;
+      i = tt.succ[i][0] ?? -1;
     }
     return false;
   }
