@@ -786,3 +786,47 @@ Where it stands, dispatcher on, 3 seeds (main `56adbe2` → branch `b4aacad`; of
 Open, with what's known: own-08's two knots (a stretch through a branch's points; the search's order against a
 single-line rule), own-10's throughput, simple-11, fz200 64/141 (`BLOCK_LOOP`), 186 (detours round one train in the
 way, and a search that values them), 66 (the hand-run train at the points, the aspect).
+
+## Round 4 (2026-12-14)
+
+Branch `claude/dispatcher-clean-4`, off main `9d65ff9`. Default-on needs `npm test` passing with the dispatcher on and
+the simple set within noise of off.
+
+### Step 1a: the 27 dispatcher-on test failures, sorted
+
+Each failure run on and off, the scenario traced on where the two differ:
+
+- **(a) real on-mode bugs, 13 tests:** the follower needing the same road (a deadlock: held at the dead end's mouth while
+  the first turned at the buffer, then granted onto the single line facing it; off, it runs in behind and turns at its
+  stop short of the first, §16 Q9); two lines round a ring with two loops (the lone train going the other way starved:
+  26 stops against 61/61/62 off); a hand-run train given way by a road that didn't take (routed 4 stops, 8 off); boxed
+  in on a line with a passing loop (3 tests: sections book the hand-run train's way through the loop's points onto the
+  side road the routed train was just granted, and the router throws them; nose to nose); route-edit's ring with two
+  loops (3 tests: the dispatcher's plan ignored route keep); step6 fuzz 22 (40 stops, ≥ 48); the three known routing
+  cases (ring1 2×mix opposed, fuzz 37, fuzz 125).
+- **(b) old-only machinery, 9 tests:** "the follower waited at the points" ×3 and #3's "stops short of the points and
+  waits" (the router's points wait: on, the dispatcher holds it before them, the router never needs to); "held by
+  sections" ×2; the follow hint ×2 (sections'); "fair off" (sections' `fair`).
+- **(c) expected changes, 5 tests:** stuck as off but said "in-way" where off says "too-many" (×2, no room rule) or
+  "signals" (ovalConvoy: the red signals are the dispatcher's holds); followers in a stretch without a signal (×2:
+  the dispatcher lets a follower run in behind a train going its way, signal or none).
+
+### Step 1b: route keep, and the (b)/(c) tests
+
+**`ROUTE_KEEP`.** The dispatcher planned each leg by cost alone (`plan`), so a road laid since that saved a little took
+a line off its way, where the router keeps it (`WayMemory`, `planWay`'s stickiness): route-edit's ring, the north loop's
+straight road laid, the lone train took it 75 times where it should keep its curved road. Now `buildTrain` plans
+through the line's kept way at points (`plan`'s new `choose`) where the track has been edited since that way was first
+kept (`KeptWay.rev`) and the plan would go another way; a dispatched train's followed grant is kept where nothing is kept
+yet (the router: `keepGranted`). With no edit since, the plan is as before (kept everywhere, it cost the reference set
+99 stops: a meeting's road kept as the line's way). Jams bar identical on every map (no edits there).
+
+**Tests (b)/(c)** assert the dispatcher's equivalent when it's on, off as before: the harness reports `dispatched`
+(ticks held where it stands, `Dispatcher.awaiting`) for "the follower waited" and "held by sections"; "in-way" for the
+room rule's and the signals' stalls; the follow hint skipped (no follower waits for a stretch); followers' stretch with
+no signal not asserted empty.
+
+Gates: `npm test` on 27 → **11** failed (the 10 (a) tests left, and "fair off" now asserting none starved, which waits on the ring with two loops); off 0 failed. fz40 0 broke / 2 stalled; fz200 the same 33 seeds; balance 0–200:
+61 seeds' lines differ (the play-through edits track), misses 12 → **6**, invariants held. bench:tick on/off within noise
+(6 rounds, medians 676/663 on, 842/856 off). Trajectory hashes off: 1852 sims, 1 differs, `dispatcher-setting.test.ts`'s
+"on and off mid-game" (its off part after 180 s on: the ways kept while on are the router's memory after).

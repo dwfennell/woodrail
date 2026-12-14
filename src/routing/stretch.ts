@@ -33,7 +33,7 @@
 import { connectorRef, getPieceDef, pathLength, type Layout } from "../track";
 import { blocksOf } from "../game/signal-place";
 import { againstOneWay, next, waysFrom } from "./graph";
-import { plan, ROUTE_COSTS, type PlanState } from "./plan";
+import { plan, planWay, ROUTE_COSTS, type KeepTest, type PlanState } from "./plan";
 import { elemsOf, isSwitch, piecesFor, type Elem } from "./oracle";
 import { trainLength } from "../sim/train-cars";
 import type { Sim } from "../sim";
@@ -93,6 +93,8 @@ export interface Snap {
    */
   vias?: readonly (readonly number[] | undefined)[];
   viaDone?: number;
+  /** Its line's kept ways at points (the router's stickiness, `WayMemory`): the dispatcher's plan keeps them (`ROUTE_KEEP`). */
+  keep?: KeepTest;
 }
 
 /** `buildTrain` plans a way on again from a turned train's front where the plan's own way out can't be taken; `REPLAN_TURN=0` off, to measure. */
@@ -266,6 +268,23 @@ const ROAD_MAX = 24;
  * dispatcher's own trains always, a shadow's where its world's dispatcher is on). Off: the sim's blocks decide them.
  */
 export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: ReadonlySet<number>, blockRule = false, booked = BOOKED): DTrain {
+  // (`Snap.keep`: at points its line keeps a way through toward the stop, that way (`planWay` with the keep), the others
+  // not planned.)
+  // (A kept way, the track edited since it was kept, only where the plan would go another way: a road laid since that
+  // saves a little doesn't take it off its way, as the router keeps a line's way.)
+  const keep = s.keep;
+  const keepChoose = (target: number) =>
+    keep
+      ? (pieceId: number, entry: number, ways: readonly { option: number; path: number; exit: number }[]) => {
+          const k0 = keep(pieceId, entry, target);
+          // (Kept across a track edit only: with none since, the plan's way is the line's.)
+          if (!k0?.way || k0.way.rev === undefined || k0.way.rev === layout.revision) return -1;
+          const k = k0;
+          const o = { cost: Infinity, best: Infinity };
+          const c = planWay(layout, pieceId, entry, ways, target, undefined, k, o);
+          return c >= 0 && o.cost > o.best ? c : -1;
+        }
+      : undefined;
   const L = s.length;
   const pos: number[][] = [];
   const rest: boolean[] = [];
@@ -371,7 +390,7 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
     };
     // (Onto `target` by a plan from where its front is: false if it can't be. `state` then from its piece.)
     const legTo = (target: number): boolean => {
-      const p = plan(layout, state!, target, ROUTE_COSTS);
+      const p = plan(layout, state!, target, ROUTE_COSTS, undefined, undefined, undefined, keepChoose(target));
       if (!p) return false;
       let ok = true;
       // (Its way after a turn planned again from its front as it runs then: the plan turns a point, so a train turned at
@@ -389,7 +408,7 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
         }
         if (!REPLAN_TURN.on || !sinceTurn || replans++ >= 2) break;
         const f = lane[lane.length - 1];
-        const again = plan(layout, { pieceId: f.p, entry: f.en, lead: true }, target, ROUTE_COSTS);
+        const again = plan(layout, { pieceId: f.p, entry: f.en, lead: true }, target, ROUTE_COSTS, undefined, undefined, undefined, keepChoose(target));
         if (!again) break;
         steps = again.steps;
         q = -1;
@@ -580,7 +599,7 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
     let state: PlanState | null = { pieceId: front.p, entry: front.en, lead: true };
     for (leg = 0; leg < booked - skip && state; leg++) {
       const target = stops[(first + leg) % stops.length];
-      const p = plan(layout, state, target, ROUTE_COSTS, undefined, leg === 0 ? offWay : undefined);
+      const p = plan(layout, state, target, ROUTE_COSTS, undefined, leg === 0 ? offWay : undefined, undefined, keepChoose(target));
       if (!p) break;
       let ok = true;
       for (const st of p.steps) if (!(ok = applyD(st))) break;
