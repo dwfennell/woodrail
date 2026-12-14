@@ -197,7 +197,7 @@ export interface Lap {
   against(pieceId: number, exit: number): boolean;
 }
 
-export function plan(layout: Layout, start: PlanState, target: number, costs: PlanCosts = ROUTE_COSTS, pinned?: PinnedTest, lap?: Lap, stubs?: StubRule): Plan | null {
+export function plan(layout: Layout, start: PlanState, target: number, costs: PlanCosts = ROUTE_COSTS, pinned?: PinnedTest, lap?: Lap, stubs?: StubRule, choose?: (pieceId: number, entry: number, ways: readonly { option: number; path: number; exit: number }[]) => number): Plan | null {
   planStats.searches++;
   if (start.pieceId === target) return { cost: 0, steps: [] };
   const best = new Map<number, number>();
@@ -235,7 +235,10 @@ export function plan(layout: Layout, start: PlanState, target: number, costs: Pl
     const outWays = waysFrom(layout, state.pieceId, state.entry, pinned);
     // (Starting out of a dead end too short for it at its mouth: the points lie for the road it came in by, `planWay`.)
     const lie = stubs && state === start && tag === 0 && outWays.length > 1 && outOfShort(stubs, state.pieceId, state.entry) ? pointsWayFrom(layout, state.pieceId, state.entry, outWays.length) : -1;
+    // (`choose`: the option a caller keeps at these points (its line's kept way), the others not planned.)
+    const chosen = choose && outWays.length > 1 && state.pieceId !== target ? choose(state.pieceId, state.entry, outWays) : -1;
     for (const w of outWays) {
+      if (chosen >= 0 && w.option !== chosen) continue;
       if (lap?.against(state.pieceId, w.exit)) continue;
       if (keepRoad !== -1 && w.path !== keepRoad) continue;
       if (lie !== -1 && w.option !== lie) continue;
@@ -401,8 +404,13 @@ export class WayMemory {
     return t;
   }
   /** The line took `option` at these points toward `target`, costing `cost` (mm) to get there by it, the best `best`. */
-  set(owner: number, pieceId: number, entry: number, target: number, option: number, cost = NaN, best = NaN): void {
-    this.of_(owner, target).at.set(pieceId * MAX_CONNECTORS + entry, { option, cost, best });
+  set(owner: number, pieceId: number, entry: number, target: number, option: number, cost = NaN, best = NaN, rev?: number): void {
+    const at = this.of_(owner, target).at;
+    const key = pieceId * MAX_CONNECTORS + entry;
+    // (`rev`: when this way was first kept, kept while the option stays the same.)
+    const had = at.get(key);
+    const r = rev === undefined ? undefined : had?.option === option && had.rev !== undefined ? had.rev : rev;
+    at.set(key, r === undefined ? { option, cost, best } : { option, cost, best, rev: r });
   }
   /** Its walk toward `target` ran onto this piece by `entry` (its trail). */
   ran(owner: number, pieceId: number, entry: number, target: number): void {
@@ -428,6 +436,8 @@ export interface KeptWay {
   option: number;
   cost: number;
   best?: number;
+  /** The layout's revision when this option was first kept here (`ROUTE_KEEP`: the dispatcher keeps to it only across a track edit since). */
+  rev?: number;
 }
 
 /**

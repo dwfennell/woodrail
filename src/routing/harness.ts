@@ -81,6 +81,8 @@ export interface Report {
   broke: Record<Invariant, { count: number; first: string[] }>;
   /** Per train: how long (ticks) it stood with its lever on, held by sections (`Sections.waitOf`). */
   held: number[];
+  /** Per train: how long (ticks) it stood with its lever on, held by the dispatcher where it stands (`Dispatcher.awaiting`). */
+  dispatched: number[];
   /** Per train (in `trains` order): stops come to, turn-backs, the longest stand-still (s). */
   arrivals: number[];
   /** Per train: whether it runs a route (has stops); a hand-run one comes to no stop, it shuttles end to end. */
@@ -264,6 +266,7 @@ export class HarnessRun implements InvariantWorld {
       trajectory: "",
       waited: this.specs.map(() => 0),
       held: this.specs.map(() => 0),
+      dispatched: this.specs.map(() => 0),
       stoodFrom: this.specs.map(() => ({ near: Infinity, far: -Infinity })),
       waits: 0,
       stalls: { begun: 0, stuck: this.specs.map(() => 0), why: this.specs.map(() => null) },
@@ -660,6 +663,7 @@ export class HarnessRun implements InvariantWorld {
       } else this.still[k] = 0;
       const wait = this.sections.waitOf(engine);
       if (wait && t.speed === 0 && net !== 0) this.report.held[k]++;
+      if (t.speed === 0 && net !== 0 && this.traffic.dispatcher?.awaiting(engine)) this.report.dispatched[k]++;
       const rw = this.router.waitOf(engine);
       if (rw?.kind === "points" && t.speed === 0 && net !== 0) {
         this.report.waited[k]++;

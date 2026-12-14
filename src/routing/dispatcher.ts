@@ -24,6 +24,7 @@ import { CAR_SPECS, flipCursor, stopDistance, type Cursor, type Sim, type Train 
 import { connectorRef, getPieceDef, pathExitConnector, pathLength, pieceOfRef, indexOfRef, pointsWayFrom, type Layout } from "../track";
 import { againstOneWay, next, waysFrom } from "./graph";
 import { isPoints } from "./router";
+import type { KeepTest } from "./plan";
 import { holdsOf } from "./holds";
 import { passingOf } from "./blocks";
 import { STAND_SHORT, topologyOf } from "../economy/sections";
@@ -217,6 +218,8 @@ export const DEAD_TREE = { on: ((globalThis as { process?: { env: Record<string,
  * farm (sections let it by). Not every way: one more stop for all cost the reference maps 167 stops. BOOKED_TREE=0 off.
  */
 export const BOOKED_TREE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).BOOKED_TREE !== "0" };
+/** A routed train's way planned through its line's kept ways at points (the router's stickiness, `WayMemory`): ROUTE_KEEP=0 off. */
+export const ROUTE_KEEP = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROUTE_KEEP !== "0" };
 /** A train whose way on is a loop's other road that never joins its booked way again has its way built afresh (`deadBranch`); DEAD_BRANCH=0 off. */
 export const DEAD_BRANCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_BRANCH !== "0" };
 /** Two trains each refused onto a single line for the other, both standing, moving apart, a loop on the way: the longer waiter goes (`SINGLE_TIE`); SINGLE_TIE=0 off. */
@@ -363,6 +366,8 @@ export interface DispatcherHost {
   readonly sim: Sim;
   route: RouteView;
   /** Busy where it stands by its own choice (at a stop loading, its dwell; turning back): it asks for nothing. */
+  /** A routed engine's line's kept ways at points (the router's `ways`), for its plan (`ROUTE_KEEP`). */
+  keep?(engine: number): KeepTest | undefined;
   busy(train: Train, engine: number): boolean;
   /** A train's net drive toward its front. */
   drive(train: Train): number;
@@ -718,6 +723,8 @@ export class Dispatcher {
     if (!changed && !asking.some((e) => sim.ticks - (this.holdsBy.get(e)?.decided ?? -Infinity) >= RETRY_TICKS)) return;
     // The event: each asking train decided, longest waiter first.
     const snaps = snapsOf(layout, sim, this.host.route);
+    // (`ROUTE_KEEP`: each line's kept ways at points (the router's stickiness): its way planned through them.)
+    if (ROUTE_KEEP.on && this.host.keep) for (const s of snaps) if (s.stops) s.keep = this.host.keep(s.key);
     const ts = this.trainsOf(snaps);
     this.oneWay = oneWayOf(ts);
     asking.sort((a, b) => (this.holdsBy.get(a)?.stood ?? Infinity) - (this.holdsBy.get(b)?.stood ?? Infinity) || a - b);

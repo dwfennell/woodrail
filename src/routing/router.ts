@@ -99,6 +99,8 @@ export interface RouterHost {
   drive(train: Train): number;
   /** Sections' hint for a train holding a move: its way (`follow`), aimed at a piece of the slot it goes to. */
   granted(engine: number): { follow: AvoidTest; aim: number } | undefined;
+  /** Its grant the dispatcher's (`ROUTE_KEEP`): the way it follows kept as its line's. */
+  keepGranted?(engine: number): boolean;
   /**
    * Is this a train of a line sections manage with no move granted (§5.2)? It takes no locks: only a granted move's
    * train sets points on its line, so trains of one line never contend for them.
@@ -251,6 +253,8 @@ export class Router {
 
   /** The engine `walk` is walking for (`steerTrains`), for its line's lap. */
   private engineOfWalk = -1;
+  /** The stop the walk's train heads for (its grant's aim may be short of it): what a followed grant's way is kept toward. */
+  private goalOfWalk = -1;
 
   constructor(private readonly host: RouterHost) {
     this.bookings = bookingsOf(host.layout, host.sim);
@@ -524,6 +528,7 @@ export class Router {
       this.looks++;
       const target = grant?.aim ?? goal;
       this.engineOfWalk = engine;
+      this.goalOfWalk = goal;
       const want = this.walk(layout, train, net > 0, target, grant?.follow, h, this.host.owner?.(engine) ?? engine, grant ? -1 : (this.host.then?.(engine) ?? -1));
       // (Held by the dispatcher: points on its granted way only. Beyond, they're the next grant's, not locked now against
       // trains the dispatcher may send over them first.)
@@ -1400,7 +1405,11 @@ export class Router {
             cost.cost = o.cost;
           }
         }
-        if (followed.length !== 1) this.ways.set(owner, n.pieceId, n.entry, target, best, cost.cost, cost.best);
+        if (followed.length !== 1) this.ways.set(owner, n.pieceId, n.entry, target, best, cost.cost, cost.best, layout.revision);
+        // (Following the dispatcher's grant: the way it takes kept too, as its line's (`ROUTE_KEEP`: the dispatcher plans
+        // through what's kept; nothing kept, a road laid since, a little shorter, took it off its way every lap).)
+        // (Only where nothing's kept yet: the road it's granted to pass another train by is that meeting's, not its way.)
+        else if (this.goalOfWalk >= 0 && this.host.keepGranted?.(this.engineOfWalk) && !this.ways.get(owner, n.pieceId, n.entry, this.goalOfWalk)?.way) this.ways.set(owner, n.pieceId, n.entry, this.goalOfWalk, best, NaN, NaN, layout.revision);
         want.push({ pieceId: n.pieceId, state: best, ways: ways.length, entry: n.entry, d });
         w = ways[best];
         clear = 0;

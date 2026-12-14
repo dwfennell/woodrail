@@ -4,7 +4,7 @@ import { Sections, type SectionsHost } from "../economy/sections";
 import { Stalls, type Stuck } from "../economy/stalls";
 import type { BlockWait } from "../economy/sections";
 import { Router, type RouterHost } from "./router";
-import { Dispatcher, noWayOf, OWNER, singleWaitOf, waitsOnOf, type DispatcherHost, type Hold } from "./dispatcher";
+import { Dispatcher, noWayOf, OWNER, ROUTE_KEEP, singleWaitOf, waitsOnOf, type DispatcherHost, type Hold } from "./dispatcher";
 import { holdsOf, type HoldTable } from "./holds";
 import type { RouteView } from "./stretch";
 import type { TrainIntent } from "./intent";
@@ -107,6 +107,7 @@ export class Traffic {
       drive: (train) => host.drive(train),
       // (A train the dispatcher handed to sections (`HANDOFF`): sections' steering.)
       granted: (engine) => this.steerHint(engine),
+      keepGranted: (engine) => !!this.dispatcher && !this.dispatcher.released(engine) && ROUTE_KEEP.on,
       awaitingGrant: (engine) => (this.dispatcher && !this.dispatcher.released(engine) ? this.dispatcher.awaiting(engine) : this.sections.awaitingGrant(engine)),
       noWayOn: (engine) => !!this.dispatcher && !this.dispatcher.released(engine) && this.dispatcher.noWayOn(engine),
       grantedWay: (engine) => (this.dispatcher && OWNER.on ? this.dispatcher.grantedWay(engine) : null),
@@ -182,6 +183,7 @@ export class Traffic {
         route: host.route,
         busy: (train, engine) => host.busy(train, engine),
         drive: (train) => host.drive(train),
+        keep: (engine) => this.router.ways.of(host.owner(engine)),
         // (A grant steers it at once, as a sections grant does: the router sets the points ahead.)
         granted: (engine) => this.sections.steerSoon.add(engine),
         lineOf: (engine) => host.lineOf(engine),
