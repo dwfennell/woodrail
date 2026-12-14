@@ -704,3 +704,85 @@ Gates (dispatcher on unless said): fz40 0 broke / 2 stalled (37, 39); fz200 3 br
 stalled, the same 33 seeds as before; `npm test` 27 failed, the same set; balance:sweep 0–200 every seed line identical
 (12 miss), invariants held. bench:tick, 5 rounds, median sum: on 759.7 ms both, off 859.4 / 861.7. Off: trajectory
 hashes identical (1852 sims), `npm test` 0 failed, simple set identical (2114.7).
+
+### simple-15 and simple-17: no step
+
+**simple-15** (63.3 on, 67.0 off): both modes jam about 17 times (two trains facing each other at the line's two
+stations). The gap is in when the jam is said, not in how trains run. A train held at its stop that tops up its load as
+goods come is `busy`, its `stood` goes back to −1, `waitsOnOf` drops, and `Stalls`' chain breaks: each deadlock was
+said stuck (and the bar's jam counted) only 30 s after the last top-up, about 20 s late a jam. Tried `BUSY_WAIT` (a busy
+train held where it stands keeps waiting on a train that waits on it in turn): simple-15 66.0, but the reference set
+−18 (rowan-1 −12, own-12 −4, own-03 −2). Not landed.
+
+**simple-17** (150.7, 152.3 off): per seed 148–156 on, 151–154 off; jams 7.7 and 8; on's first jam the later (167 s
+and 55 s). Put-back noise: no wait to fix.
+
+### fz200 64, 186 and 66: no step
+
+- **64 with signals** (`heldFree`): `BLOCK_LOOP` (a passing loop's road wholly inside a path block stays a waiting place,
+  `buildTrain`'s block rule) fixes it. Its rowan-1 cost was seed noise (8 seeds: 498.0 against 491.1, jams 23.5 against
+  25.75); reference set 3 seeds 8954.7 → 8938.0, simple set identical, `npm test` the same 27, fz40 the same. But fz200
+  141 with signals then breaks `heldFree`: it stalled at 30 s before; now train 1 waits in a loop's road inside a block,
+  refused head-on (`headOnAhead`) for train 4 about 34 s while the core books it on, and stalls at about 150 s. Breaks
+  stay three (64 out, 141 in): parked.
+- **186 with signals** (`heldFree`): three trains, one loop, a dead end each side. Both of the loop's roads are one-way
+  against train 7's way (pieces 6 and 8 toward the points), so the firm rule allows either; the core books the free one.
+  `withDetours` never plans it: the train standing in the far dead end is in every `avoid`, and no way round that exists,
+  so no detour is built at all. Planning round each train in the way alone (`DETOUR_SPLIT`) builds the detours into the
+  free road, but the search values them 0 (no stop reached in its few states) and doesn't take them. It stalls in both
+  modes; parked.
+- **66 with signals** (`greenHeld`): the same two-train stall off. The hand-run train stands short of the points for
+  good, no red ahead, not held by the sim's guards; the routed one waits on it at its signal. On, the signal it faces
+  (block: the points) shows clear (the dispatcher's `aspect` gives no answer for it, the sim's block is free): the break
+  is the aspect. The hand-run stand is the router's, not the dispatcher's.
+
+### own-08 and own-10: no step
+
+**own-08** (82.7 on, 105.7 off; jams 11.7, 4.0). Two knots, both seen on seeds 1–3:
+
+1. Through one stands west-bound at 35, both of loop 1's roads full; Onto the branch is granted out of loop 1 east to
+   31 to wait for the branch, where the shuttle turns; the shuttle's next leg comes out over 31; nose to nose. The
+   single-line rule splits the main at the branch's points, so Through one (east of them) isn't on Onto the branch's
+   line, and `headOnAhead` needs it on that one's way on (it turns into the branch). Sections own loop 1 to loop 2 as
+   one stretch.
+2. The shuttle, out of the branch to its waiting place by the points, is held by `DEAD` for the train bound into the
+   west dead end; the search's best order has the shuttle go first, so that train, and two more, are held for it
+   ("order"); held so for good.
+
+Tried: `LINE_THROUGH` (a single line runs on through points whose branch is a dead end, `throughOf`, for
+`singleLineBy`): own-08 82.7 → 77.0 (first jam 171 → 110; knot 2 comes first, and a loop-capacity knot after it),
+complex-1/own-07/own-10 identical. `ORDER_RULE` (the order's first train refused by a single-line rule for this one:
+this one goes): own-08 84.3, the rest identical; with `LINE_THROUGH` 75.0. `HEAD_END` (no move ends, outside a loop's
+road, on the way of a standing train facing it): far too broad (complex-1 −102). Parked
+(`linethrough-orderrule.patch`, `headend.patch` in the session's scratchpad).
+
+**own-10** (80.7 on, 96.0 off; jams 1.7 both). Throughput, not jams: seed 1, trains standing 2783 train-seconds on,
+1960 off. Every train runs the whole line (forest yard, loop, sawmill yard, loop, workshop) to turn at its ends; on,
+held "blocked" about 880 s and "other" 320 s in the first 1080 s (the rest busy at stops), spread over both loops and
+both yards (no one wait more than 61 s). No single rule stands out; not fixed.
+
+### Round 3 in one page
+
+Landed (each green on every gate, CI green, reported):
+
+| Step | Commit | What |
+|---|---|---|
+| 1 | `ec62848`…`3f4c4c2` | own-08/10/07/03 first knots: `LAST_ROAD_DEAD`, `LAST_ROAD_POLICY`, `DEAD_COME_SIGNALS`, `TURN_COME` |
+| 2 | `f838029` | fz200 142, 186 with signals: `FREE_ROAD_WAIT` |
+| simple | `c7cf3bf`, `7bf5924` | `standstill` invariant (`STANDSTILL_S`), jams bar column; `DEAD_TREE`, `DEAD_BRANCH` |
+| causes 4, 2 | `7e44fc6`, `2d4b90e` | `SINGLE_TIE` (point to point), `HEAD_BUSY` (two-road yard) |
+| 113 | `6f03a16` | `COME_DEAD_END` policy label |
+| b62/b65 | `b4aacad` | `BOOKED_TREE` |
+
+Where it stands, dispatcher on, 3 seeds (main `56adbe2` → branch `b4aacad`; off unchanged throughout):
+
+- Simple set 1804.7 → **2083.3** stops (off 2114.7). Left: simple-11 (figure of eight) 43.0 / 75.7, b62 154.0 / 158.0,
+  b65 158.0 / 159.7, simple-15 63.3 / 67.0 (jam timing), simple-17 150.7 / 152.3 (noise).
+- Reference set 8894.0 → **8954.7** stops, 278.3 → **256.0** jams (off 7830.0 / 361.7). Worse than off on two maps:
+  own-08 82.7 / 105.7, own-10 80.7 / 96.0.
+- fz200: 3 broke (64, 66, 186 with signals), 30 stalled; fz40 0 broke, 2 stalled. `npm test` on 27 failed (main 29).
+  Balance 0–200 identical; two trains a line, seeds 0–19, every invariant held (main broke four seeds).
+
+Open, with what's known: own-08's two knots (a stretch through a branch's points; the search's order against a
+single-line rule), own-10's throughput, simple-11, fz200 64/141 (`BLOCK_LOOP`), 186 (detours round one train in the
+way, and a search that values them), 66 (the hand-run train at the points, the aspect).
