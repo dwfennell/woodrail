@@ -890,8 +890,18 @@ export class Router {
     const sim = this.host.sim;
     const signals = sim.hasSignals;
     for (let k = 0; k < WALK && d <= reach; k++) {
-      // (A signal that holds it (held, its block or its way taken): it locks nothing beyond, standing at it.)
-      if (signals && exit !== null && exit >= 0 && sim.pathSignalAt(train, connectorRef(at, exit))?.free === false) break;
+      // (A signal that holds it (held, its block or its way taken): it locks nothing beyond, standing at it. Held there
+      // only by sections, for its way as the points just past lie: the free road there weighed still, as with no signal
+      // (`freeRoad`; fuzz seed 66 with signals: held at the signal for the routed train on the road the points lay for,
+      // the siding beside it free, the two waited on each other for good).)
+      if (signals && exit !== null && exit >= 0) {
+        const sig = sim.pathSignalAt(train, connectorRef(at, exit));
+        if (sig?.free === false) {
+          const past = sig.owned ? this.freeRoadPast(train, at, exit, engine, d) : null;
+          if (past) want.push(past);
+          break;
+        }
+      }
       const n = next(layout, at, exit);
       if (!n) break;
       const ways = waysFrom(layout, n.pieceId, n.entry);
@@ -929,6 +939,25 @@ export class Router {
       exit = w.exit;
     }
     return want;
+  }
+
+  /**
+   * At a signal sections hold a hand-run train at (`walkHand`): the free road at points just past it (`freeRoad`),
+   * where sections haven't booked its way there. Thrown for it, those points (`d` on from its front) are its want, the
+   * lock its hold, as at points it comes to with no signal; else nothing (null).
+   */
+  private freeRoadPast(train: Train, at: number, exit: number, engine: number, d: number): Want | null {
+    const layout = this.host.layout;
+    const n = next(layout, at, exit);
+    if (!n || !isPoints(layout, n.pieceId)) return null;
+    const ways = waysFrom(layout, n.pieceId, n.entry);
+    if (ways.length < 2) return null;
+    const booked = this.host.bookedWay ? this.host.bookedWay(engine) : this.host.granted(engine);
+    if (booked && ways.some((x) => booked.follow(n.pieceId, x.path))) return null;
+    const lies = pointsWayFrom(layout, n.pieceId, n.entry, ways.length);
+    const option = this.freeRoad(train, n.pieceId, n.entry, ways, lies);
+    if (option === lies && !this.holding.get(engine)?.held.has(n.pieceId)) return null;
+    return { pieceId: n.pieceId, state: option, ways: ways.length, entry: n.entry, d, seen: this.otherOn(n.pieceId, train.id) || undefined };
   }
 
   /**

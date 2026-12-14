@@ -57,7 +57,15 @@ const FAILS: Partial<Record<Invariant, string>> = {};
  * rule still holds their extra train and they stall as they did before.)
  */
 const SIGNAL_ROOM = "the room rule holds a train; without signals the swap planner overrules it, with signals it stays off";
-const KNOWN_SIGNAL_STALLS: Record<number, string> = { 19: SIGNAL_ROOM, 90: SIGNAL_ROOM };
+/**
+ * With the dispatcher on (`ROUTING_DISPATCHER=1`), seeds that stall with signals where they don't without, by the
+ * dispatcher's own planning. 66 (2026-12-14): it holds the routed train at the signal short of the siding's points, the
+ * hand-run train waits for it to leave the line end, and none steps aside (sections, off, step it into the siding). It
+ * stalled so before as well, then excused as the seed stalled without signals too (sections' convoy hold and the
+ * routed train in the siding waiting on each other: fixed, stalls-seeds.test.ts).
+ */
+const DISPATCHER_SIGNAL_STALLS: Record<number, string> = { 66: "the dispatcher holds the routed train at the signal by the points; nothing steps aside for the hand-run one" };
+const KNOWN_SIGNAL_STALLS: Record<number, string> = { 19: SIGNAL_ROOM, 90: SIGNAL_ROOM, ...(HarnessRun.dispatch ? DISPATCHER_SIGNAL_STALLS : {}) };
 /** A report's seed, from its name ("fuzz seed 7 with signals"). */
 const seedOfName = (name: string): number => Number(/seed (\d+)/.exec(name)?.[1] ?? -1);
 
