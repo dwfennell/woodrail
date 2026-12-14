@@ -255,7 +255,15 @@ export class Stalls {
       }
       // (A ring with a red signal in it: too many trains for the signals. (A signal inside a passing loop's road no
       // longer holds a train with its tail over the points: one too close to the points to wait at is passed, §R 4.4.))
-      const signals = why === "ring" && chain.some((id) => sim.heldHow(id) === "signal");
+      // (The dispatcher on, its trains: a red signal at its hold's end is its hold, the signal's all the same to the
+      // player; and a ring with a train its line has no room for (the room rule, sections' verdict, though the
+      // dispatcher holds none for it) is too many trains.)
+      const dispatched = why === "ring" && this.host.intentOf(this.lineEngine(sim.getTrain(start)!)).controller === "dispatcher";
+      if (dispatched) {
+        const crowded = chain.map((id) => this.lineEngine(sim.getTrain(id)!)).find((e) => e >= 0 && this.sections.heldForRoom(e));
+        if (crowded !== undefined) why = this.host.lineOf(crowded);
+      }
+      const signals = why === "ring" && chain.some((id) => sim.heldHow(id) === "signal" || (dispatched && sim.atRedSignal(id)));
       // (Two of its trains facing each other: no signal lets them pass; moving one is the fix, or a passing loop there.)
       const headOn = signals ? this.headOn(chain, on) : null;
       for (const id of chain) {

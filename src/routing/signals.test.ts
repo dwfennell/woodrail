@@ -215,8 +215,7 @@ describe("signals: blocks through points, aspects on events (step 2)", { timeout
     const r = new HarnessRun(new Layout(), ovalConvoy([2, 6, 9])).run(120);
     noBreaks(r);
     expect(r.stalls.begun).toBeGreaterThan(0);
-    // (The dispatcher on: the red signals are its holds, so each stands stuck in the next one's way.)
-    expect(r.stalls.why).toEqual(HarnessRun.dispatch ? ["in-way", "in-way", "in-way"] : ["signals", "signals", "signals"]);
+    expect(r.stalls.why).toEqual(["signals", "signals", "signals"]);
     for (const s of r.stalls.stuck) expect(s).toBeGreaterThan(100 * SIM_HZ);
     for (const t of r.turns) expect(t).toEqual({ buffer: 0, "open-end": 0 });
   });

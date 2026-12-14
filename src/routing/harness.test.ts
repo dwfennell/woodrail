@@ -180,8 +180,7 @@ const OTHERS: Case[] = [
       "turns back only at the buffers": endsOnly,
       "those it has room for stand stuck: too many trains": (r) => {
         // (Room handed to the held one now and then (`unring`'s hand-over) changes which one is held: any may be.)
-        // (The dispatcher on: no room rule, so no train held for room: all four stand, each stuck in another's way.)
-        expect(r.stalls.why.filter((w) => w === (HarnessRun.dispatch ? "in-way" : "too-many")).length).toBeGreaterThanOrEqual(2);
+        expect(r.stalls.why.filter((w) => w === "too-many").length).toBeGreaterThanOrEqual(2);
         expect(Math.min(...r.stalls.stuck.filter((n) => n > 0))).toBeGreaterThan(60 * SIM_HZ);
       },
     },
@@ -292,8 +291,7 @@ const SHARED: Case[] = [
     // (Three, one going the other way, one loop: a train too many, as before; said stuck, the fix a loop.)
     scenario: S.ringLineBothWays(true),
     checks: {
-      // (The dispatcher on: no room rule; they stand stuck in each other's way.)
-      "the room rule stays: one held, said stuck too-many": (r) => expect(r.stalls.why.filter((w) => w === (HarnessRun.dispatch ? "in-way" : "too-many")).length).toBeGreaterThan(0),
+      "the room rule stays: one held, said stuck too-many": (r) => expect(r.stalls.why.filter((w) => w === "too-many").length).toBeGreaterThan(0),
     },
   },
   {
