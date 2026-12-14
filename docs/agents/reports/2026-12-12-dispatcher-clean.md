@@ -621,7 +621,7 @@ round and settle; on's meet again. That turns on which trains the bar clears and
 
 Cause 2 (the 2-track yard) not reached.
 
-Simple set, 3 seeds (stops; standstills a seed), the maps that moved (the other 19 identical, field for field):
+Simple set, 3 seeds (stops; standstills a seed), the maps that moved (the other 20 identical, field for field):
 
 | map | off | main on | branch on |
 |---|---|---|---|
