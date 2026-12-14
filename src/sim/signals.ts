@@ -246,14 +246,16 @@ export class Signals {
    * Is there a signal guarding this joint end (a connector ref, the way out of a piece), and has this train leave and
    * its way free past it (`bookedPast`, the router's locks aside: they're what the router asks for)? For the router
    * (signals spec §3.3): within its set distance of one it asks for the locks beyond it; at one that holds it, it asks
-   * for nothing beyond. null: no signal there.
+   * for nothing beyond. `owned`: red only as the signal's owner holds the train there (`Sim.signalOwner`, sections),
+   * neither held by hand nor its way past taken. null: no signal there.
    */
-  pathSignalAt(train: Train, ref: number): { free: boolean } | null {
+  pathSignalAt(train: Train, ref: number): { free: boolean; owned: boolean } | null {
     if (this.sim.layout.signalCount === 0 && this.legacySignals === 0) return null;
     this.findSignals();
     const g = this.signalByExit.get(ref);
     if (!g) return null;
-    return { free: this.bookedPast(train, g, false, -1).clear };
+    const b = this.bookedPast(train, g, false, -1);
+    return { free: b.clear, owned: b === TURN };
   }
 
   /** The list of signals and their blocks, found again if the track or the marks changed since. */

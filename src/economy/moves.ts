@@ -727,7 +727,11 @@ export class Moves {
    */
   followsInto(info: LineInfo, slot: number, engine: number, u: number): boolean {
     // (Routed trains working the track together: a line's, or lines' sharing it (`network`), each going its own way.)
-    if (!info.users.includes(u) || !info.users.includes(engine) || info.loose.includes(u) || info.loose.includes(engine)) return false;
+    if (!info.users.includes(u) || !info.users.includes(engine) || info.loose.includes(engine)) return false;
+    // (A hand-run one ahead only where this one stood aside to let it by, or comes on after it so (`convoyHold` holding
+    // that one for it): it gets by only so, the refuge off plain points. Fuzz seed 66: refused it, the hand-run train
+    // held short of the buffer for it and it in the siding waiting on that one for the slot, for good.)
+    if (info.loose.includes(u) && !this.letsBy(engine, u)) return false;
     const sl = info.topo.slots[slot];
     // (A signal guarding it lets the one behind in, called on: `callOnAt`.)
     if (sl.kind !== "end") return false;
@@ -747,6 +751,14 @@ export class Moves {
       if (t && t.bogies.some((x) => sl.pieces.has(x.pieceId))) return false;
     }
     return true;
+  }
+
+  /** Is `engine`'s train following hand-run `u` out of the refuge it stood aside in for it (`followsInto`)? */
+  private letsBy(engine: number, u: number): boolean {
+    const st = this.h.states.get(engine);
+    if (st?.lettingBy === u) return true;
+    const w = this.h.states.get(u)?.wait;
+    return !!w && "engine" in w && w.engine === engine && this.h.states.get(u)?.policy === "convoy";
   }
 
   /** `followsInto` for a dead-end region (rule 8): its end slot, by its pieces. */

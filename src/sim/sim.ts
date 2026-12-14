@@ -1422,7 +1422,7 @@ export class Sim {
   }
 
   /** A signal guarding this joint end, and has this train leave and its way free past it (see `Signals.pathSignalAt`)? */
-  pathSignalAt(train: Train, ref: number): { free: boolean } | null {
+  pathSignalAt(train: Train, ref: number): { free: boolean; owned: boolean } | null {
     return this.signals.pathSignalAt(train, ref);
   }
 
