@@ -830,3 +830,18 @@ Gates: `npm test` on 27 → **11** failed (the 10 (a) tests left, and "fair off"
 61 seeds' lines differ (the play-through edits track), misses 12 → **6**, invariants held. bench:tick on/off within noise
 (6 rounds, medians 676/663 on, 842/856 off). Trajectory hashes off: 1852 sims, 1 differs, `dispatcher-setting.test.ts`'s
 "on and off mid-game" (its off part after 180 s on: the ways kept while on are the router's memory after).
+
+### Step 2: hand-run trains booked into a loop's road (`HAND_BOOKED`)
+
+The design note (`docs/superpowers/specs/2026-12-14-dispatcher-q9-stop-and-hand-run-owner.md`) traced: in "boxed in on a
+line with a passing loop" sections booked the westbound hand-run train's move (`moves.ts`, a train on no line at a
+loop) into the side road at 101.7 s, the main road held by the other hand-run train; at 102 s the dispatcher granted the
+routed train into that same side road from the other end. Now the dispatcher takes the loop road a hand-run train's move
+is booked into (`Sections.handBooked`: its move's slot when that's a loop's road, and the piece past its last step) as
+taken in its decisions, as a grant. Only loop roads: its whole booked way on a ring held the routed trains to half their
+stops (ring fuzz seeds 1, 6).
+
+`npm test` on 11 → **8** (boxed in on a line with a passing loop ×3 pass). Jams bar, simple and reference sets identical
+(no hand-run trains there). fz40 0 broke / 2 stalled; fz200 the same breaks (64, 186 with signals, + one), stalls as
+main's (66 gone, main's fix; 68 5 → 6 stalls, main's); balance 0–200 identical (6 miss). Off: `npm test` 0 failed;
+trajectory hashes 1854 sims, 7 differ, all dispatcher-on runs (cases-on, step6's dispatcher-on ring).

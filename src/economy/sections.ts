@@ -1452,6 +1452,35 @@ export class Sections {
 
   private movesVer = 0;
 
+  /**
+   * The pieces of the ways sections have booked for trains on no line (hand-run trains: their moves' steps), by piece:
+   * the train (engine) booked over it. The dispatcher grants no road one of them is booked onto (`HAND_BOOKED`).
+   */
+  handBooked(): ReadonlyMap<number, number> {
+    const out = new Map<number, number>();
+    if (!this.enabled) return out;
+    for (const st of this.states.values()) {
+      if (!st.move || this.host.lineOf(st.engine) >= 0) continue;
+      // (Only a loop's road it's booked into: there a routed train granted in would meet it with no way past. Its way on
+      // elsewhere, a ring's track it runs round ahead of a routed one, is no road taken (ring fuzz seeds 1 and 6: taken,
+      // the routed trains came to half their stops).)
+      const dest = st.move.dest >= 0 ? st.topo.slots[st.move.dest] : undefined;
+      if (!dest || dest.kind !== "road") continue;
+      // (The slot it's booked to (a loop's road), whole.)
+      if (st.move.dest >= 0) for (const p of st.topo.slots[st.move.dest]?.pieces ?? []) if (!out.has(p)) out.set(p, st.engine);
+      // (Past the last step, by the road its path there takes: the points' road it's booked onto.)
+      const last = st.move.steps[st.move.steps.length - 1];
+      const lp = last ? this.layout.getPiece(last.pieceId) : undefined;
+      if (last && lp) {
+        const path = getPieceDef(lp.type, lp.flipped).paths[last.path];
+        const exit = path ? (path.from === last.entry ? path.to : path.from) : null;
+        const n = exit === null || exit === undefined || exit < 0 ? null : next(this.layout, last.pieceId, exit);
+        if (n && !out.has(n.pieceId)) out.set(n.pieceId, st.engine);
+      }
+    }
+    return out;
+  }
+
   /** Steering for a train holding a move: its way (`follow`), aimed at a piece of the slot it goes to. */
   steerHint(engine: number): { follow: AvoidTest; aim: number } | undefined {
     if (!this.enabled) return undefined;

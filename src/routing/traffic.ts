@@ -184,6 +184,7 @@ export class Traffic {
         busy: (train, engine) => host.busy(train, engine),
         drive: (train) => host.drive(train),
         keep: (engine) => this.router.ways.of(host.owner(engine)),
+        handBooked: () => this.sections.handBooked(),
         // (A grant steers it at once, as a sections grant does: the router sets the points ahead.)
         granted: (engine) => this.sections.steerSoon.add(engine),
         lineOf: (engine) => host.lineOf(engine),
