@@ -30,7 +30,7 @@ the owner is the dispatcher, and it needs the hand-run train's next move before 
    lines), with its way as the points lie or as sections would book it, so it doesn't grant the loop's last free road
    to a routed train when the hand-run one needs it to pass (`lastRoadBy` for hand-run trains).
 
-(1) alone is small and stops the nose to nose; (2) is what stops the knot. Estimate: (1) a few lines in `moves.ts` plus
+(1) alone is small but, tried as written (`hand-refuse.patch`), changes nothing in the boxed case (the same 3 stops, stuck at 115 s): that booking doesn't come through the loop branch of `moves.ts` it changes, so the booking's path needs tracing first; it took the given-way case's routed train from 4 stops to 6 (8 wanted); (2) is what stops the knot. Estimate: (1) a few lines in `moves.ts` plus
 its tests; (2) a new member kind in `stretchOf`/`lastRoadBy`, medium.
 
 ## (a) Turning behind a train standing at the line's end, with a stop there (§16 Q9)

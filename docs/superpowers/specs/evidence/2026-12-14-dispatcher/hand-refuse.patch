@@ -1,0 +1,26 @@
+diff --git a/src/economy/moves.ts b/src/economy/moves.ts
+index 109c2540..6c212217 100644
+--- a/src/economy/moves.ts
++++ b/src/economy/moves.ts
+@@ -22,6 +22,9 @@ import { FOLLOW_ROOM, type Room } from "./room";
+ import { RULE3 } from "./circuits";
+ import type { BlockWait, LineInfo, SectionsHost, Step, TrainState, Way } from "./sections";
+ 
++/** A train on no line is never booked onto a loop's road a routed train stands on or is granted coming its way (`routedOn`, the dispatcher on): HAND_REFUSE=0 off. */
++const HAND_REFUSE = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_REFUSE !== "0";
++
+ /** A dead end that branches takes one train per line end, not one in all (routing redesign §4.6): on (PER_END=0: off). */
+ const PER_END = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).PER_END !== "0";
+ 
+@@ -492,7 +495,10 @@ export class Moves {
+             // a routed train was granted coming the other way, the two head on in the loop.)
+             const other = into(otherRoad);
+             const clear = !!other && (this.host.clearOfRouted?.(prev.pieceId, other.exit, st.trainId) ?? true);
+-            roads = !clear ? [slot] : routed(slot) ? [otherRoad, slot] : [slot, otherRoad];
++            // (`HAND_REFUSE`: never onto the road a routed train stands on or is granted coming this way, either: it
++            // waits short of the points (boxed in on a line with a passing loop: the other road held, booked onto the
++            // one the routed train was just granted into; nose to nose in the loop).)
++            roads = !clear ? [slot] : routed(slot) ? (HAND_REFUSE ? [otherRoad] : [otherRoad, slot]) : [slot, otherRoad];
+           }
+         }
+         // (A train on no line about: the road it would come onto at the far end, the way those points rest, last. They
