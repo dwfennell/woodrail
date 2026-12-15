@@ -896,3 +896,11 @@ of another line needing the same road (single-line working)", the same layout as
 the opposite: the follower waits for X's siding, which holds one train ([1, 0]; off, sections hold it at its slot's end).
 The dispatcher already does that. "A follower needing the same road" is harness-only (`ownLines`: nothing keeps the two
 apart), so off's run there isn't the game's. Not committed: the question is which off the dispatcher matches.
+
+### (d) step6 fuzz 22: traced, no step
+
+40 stops on, 51 off (48 wanted). The same layout family as given-way (A's dead end, a loop with a stop in its side road,
+the siding points, the siding and B), three routed trains. Off they go round with short waits; on, each in turn
+stands 15–43 s at the loop's stop, held "order": the search's best plan has it wait behind the other two (plain 0/3,
+1/3), not a single-line rule (`DEAD_COME` let past its way back to the siding changes nothing). The same ordering limit
+as (c), where reweighting changed nothing: no step without a deeper search.
