@@ -938,3 +938,38 @@ owed-turn alternative).
   routed stops): at those moments the routed one is refused by the loop's points, locked by the hand-run train passing
   through (`lockedBy`), not by `HAND_COME`. Needs the lock's release and sections' hold at the road's end traced
   together. Not committed.
+
+### Step 5: a hand-run train's turn, given and handed back (`HAND_TURN`, `DISP_TURN`)
+
+ring1 2×mix opposed (a ring with one loop, a routed train and a hand-run one going opposite ways round): only one can
+go round at a time. Off, sections alternate them (11 routed stops in 300 s, both moving about half the time). On, the
+routed one went round on grant after grant and the hand-run one stood in the loop for good (the deadlock break).
+
+- `HAND_TURN` (dispatcher): a hand-run train sections have held `HAND_TURN_S` (20 s) for a section the dispatched train
+  is named in gets it: that section is taken in the dispatched train's decisions while it stands off it, so it waits
+  short of it (`Sections.handWaits`: the section a hand-run train is held for, kept on its state as `waitSection`).
+  Alone, the hand-run train then kept the ring (3 routed stops).
+- `DISP_TURN` (sections, `moves.ts`): a train on no line at its loop road's end gives way to a train the dispatcher
+  holds in the loop's other road, waiting on it `DISP_TURN_S` (20 s, host `dispatchedStood`): it stands in its road,
+  off the line, and the routed one goes. The hand-back's other forms didn't take: letting the routed train past
+  `HAND_COME` while the hand-run one passed through the loop (refused at the loop's points, locked by it), a grant cut
+  short of locked points (the first locked point is the one in front of it).
+
+ring1 off `KNOWN_ON`: 12 routed stops in 300 s, both moving about half the time, no stall. Fair-off and the ring with
+two loops (all routed) unchanged: the routed form of the hand-back (`LOOP_TURN`, a train in a loop road held while one
+in the other road has waited on it) changed nothing there (the lone train's waits name the pair in turn).
+
+`npm test` on 6 → **5** failed (fuzz 37, 125, fair-off, ring with two loops, step6 fuzz 22); off 0 failed. Jams bar
+identical (simple 2083.3, reference 8957.7). fz40 as before (0 broke, 37 and 39 stalled), fz200 the same seeds, seed
+by seed. Balance 0–200 identical. bench:tick within noise (medians: branch 306 on / 341 off, main 312 / 331). Off:
+trajectory hashes 1854 sims, 2 differ, both ring1 dispatcher-on (its name and its run).
+
+### simple-11 (figure of eight): the jams bar's put-back
+
+Seed 1, 900 s: off 4 jams then settled (30 stops), on 7 and more (17). Both meet head on at the start (they start
+facing opposite ways round; no passing place). After each clear the bar puts the train back "at its line's first stop
+where it fits, else the next stop, either way round". Off, after the fourth clear the other train had just left the
+first stop: put back there, the same way round, and they run on behind each other. On, the other train stood at that
+stop a few seconds longer (its dwell, then the grant), so the cleared one went to the next stop, the other way round,
+and they met again. Not the dispatcher's: a put-back the way round its line's other trains run (`src/play/jams.ts`) would
+settle both, and changes off's numbers and the baselines too.

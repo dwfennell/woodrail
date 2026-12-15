@@ -5,8 +5,9 @@
  */
 // (2026-12-12, dispatcher-clean: fuzz seed 22, 600 s came off: a loop's last road kept for the train coming the other
 // way (`Dispatcher.lastRoadBy`), the loop knot gone: 16 / 10 / 14 stops, no stall.)
+// (2026-12-15, dispatcher-clean: ring1 2×mix opposed came off: the hand-run train given its lap (`HAND_TURN`) and the
+// turn handed back at its loop road's end (sections' `DISP_TURN`), the two alternate: 12 routed stops in 300 s, off 11.)
 export const KNOWN_ON: Record<string, string[]> = {
   "fuzz seed 37": ["stalls-live"],
   "fuzz seed 125": ["stalls-live"],
-  "ring1 2×mix opposed": ["break:deadlock"],
 };

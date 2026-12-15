@@ -144,6 +144,8 @@ export interface SectionsHost {
   dispatchedWay?(engine: number): ReadonlySet<number> | undefined;
   /** A train the dispatcher holds where it stands (its engine): the train it waits on (−1: none, or not the dispatcher's). */
   dispatchedWaitsOn?(engine: number): number;
+  /** A train the dispatcher holds where it stands (its engine): the tick it has stood since (−1: none). */
+  dispatchedStood?(engine: number): number;
   /**
    * May the router throw these points for a hand-run train's booking (routing redesign §3.10): points, not pinned, no
    * car on them, not locked for another train (the router's `mayThrow`)? Absent: never (they go the way they lie).
@@ -235,6 +237,8 @@ export interface TrainState {
   outBy: number;
   /** The topology its slot and move are on (another: worked out afresh). */
   topo: Topology;
+  /** Held for a section (`wait` "section"): which (`handWaits`); undefined: not so. */
+  waitSection?: number;
   /** In a slot: the pieces from its front on to the slot's end (to see a train put down facing it). */
   ahead: Set<number>;
   /** When it last looked for a train facing it, and whether it's holding for one. */
@@ -1253,6 +1257,7 @@ export class Sections {
    */
   private hold(st: TrainState, wait: BlockWait, policy: string | null = null): void {
     st.policy = policy;
+    st.waitSection = undefined;
     if (!st.wait) {
       st.waitSince = this.sim.ticks;
       st.passedBy?.clear();
@@ -1457,6 +1462,20 @@ export class Sections {
   /**
    * The pieces of the ways sections have booked for trains on no line (hand-run trains: their moves' steps), by piece:
    * the train (engine) booked over it. The dispatcher grants no road one of them is booked onto (`HAND_BOOKED`).
+   */
+  handWaits(): { engine: number; by: number; since: number; pieces: ReadonlySet<number> }[] {
+    const out: { engine: number; by: number; since: number; pieces: ReadonlySet<number> }[] = [];
+    if (!this.enabled) return out;
+    for (const st of this.states.values()) {
+      if (st.waitSection === undefined || st.wait?.kind !== "section" || st.waitSince < 0 || this.host.lineOf(st.engine) >= 0) continue;
+      out.push({ engine: st.engine, by: st.wait.engine, since: st.waitSince, pieces: sectionPieces(st.topo, st.waitSection) });
+    }
+    return out;
+  }
+
+  /**
+   * (`handWaits` above: trains on no line (hand-run) held by sections for a section, and the train (engine) named, since
+   * when (tick), the section's pieces. The dispatcher gives them a turn (`HAND_TURN`).)
    */
   handBooked(): ReadonlyMap<number, number> {
     const out = new Map<number, number>();
@@ -1887,3 +1906,19 @@ export class Sections {
 }
 
 const EMPTY: ReadonlySet<number> = new Set();
+
+const sectionPiecesOf = new WeakMap<Topology, Map<number, Set<number>>>();
+/** The pieces of section `s` of a topology (cached per topology). */
+function sectionPieces(topo: Topology, s: number): ReadonlySet<number> {
+  let m = sectionPiecesOf.get(topo);
+  if (!m) {
+    m = new Map();
+    for (const [p, x] of topo.sectionOf) {
+      let set = m.get(x);
+      if (!set) m.set(x, (set = new Set()));
+      set.add(p);
+    }
+    sectionPiecesOf.set(topo, m);
+  }
+  return m.get(s) ?? new Set();
+}

@@ -87,6 +87,7 @@ export class Traffic {
       ...host.sections,
       dispatchedWay: (engine) => this.dispatcher?.grantedWay(engine)?.pieces,
       dispatchedWaitsOn: (engine) => this.dispatcher?.waitsOnFor(engine) ?? -1,
+      dispatchedStood: (engine) => this.dispatcher?.stoodFor(engine) ?? -1,
       drive: (train) => host.drive(train),
       restsAt: (pieceId) => this.router.defaultOf(pieceId),
       keep: (engine) => this.router.ways.of(host.owner(engine)),
@@ -186,6 +187,7 @@ export class Traffic {
         drive: (train) => host.drive(train),
         keep: (engine) => this.router.ways.of(host.owner(engine)),
         handBooked: () => this.sections.handBooked(),
+        handWaits: () => this.sections.handWaits(),
         // (A grant steers it at once, as a sections grant does: the router sets the points ahead.)
         granted: (engine) => this.sections.steerSoon.add(engine),
         lineOf: (engine) => host.lineOf(engine),

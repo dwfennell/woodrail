@@ -42,6 +42,14 @@ interface RegionWay {
  * on (DISP_WAITS=0: off).
  */
 export const DISP_WAITS = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DISP_WAITS !== "0" };
+/**
+ * `DISP_TURN`: a train on no line at its loop road's end gives way to a train the dispatcher holds in the loop's other
+ * road, waiting on it `DISP_TURN_S` (ring1 2×mix opposed: the hand-run train ran on through the loop each lap, and the
+ * routed one, its way out onto the line the hand-run one was taking, never had a turn). It stands in its road, off the
+ * line; the routed one goes. DISP_TURN=0: off.
+ */
+export const DISP_TURN = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DISP_TURN !== "0" };
+const DISP_TURN_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DISP_TURN_S ?? 20);
 export const DISP_SECTIONS = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DISP_SECTIONS !== "0" };
 /** A train waiting this long (s) at its slot's end keeps what it waits for from later askers (`firstCome`). */
 export const FIRST_COME_S = 10;
@@ -1222,6 +1230,22 @@ export class Moves {
     return -1;
   }
 
+  /** `DISP_TURN`: a train the dispatcher holds in loop `loop`'s other road than `slot`, waiting on this one `DISP_TURN_S` (its engine; −1: none). */
+  private turnOwedBy(st: TrainState, topo: Topology, loop: number, slot: number): number {
+    for (const t of this.sim.trains()) {
+      const e = (t.cars.find((c) => c.kind === "engine") ?? t.cars[0]).id;
+      if (e === st.engine || this.host.dispatchedWaitsOn!(e) !== st.engine) continue;
+      const since = this.host.dispatchedStood?.(e) ?? -1;
+      if (since < 0 || this.sim.ticks - since < DISP_TURN_S * 120) continue;
+      const roads = new Set(t.bogies.map((b) => topo.slotOf.get(b.pieceId)));
+      if (roads.size !== 1) continue;
+      const r = [...roads][0];
+      if (r === undefined || r === slot || topo.slots[r].kind !== "road" || topo.slots[r].loop !== loop) continue;
+      return e;
+    }
+    return -1;
+  }
+
   /** Is train `u` under way (moving, or holding a move)? */
   private underWay(u: number): boolean {
     return (this.sim.findCar(u)?.train.speed ?? 0) >= 1 || !!this.h.states.get(u)?.move;
@@ -1318,6 +1342,13 @@ export class Moves {
       this.h.hold(st, this.h.roomWait(st, info), "room");
       return false;
     }
+    if (DISP_TURN.on && here?.kind === "road" && here.loop >= 0 && this.host.dispatchedWaitsOn && this.host.lineOf(st.engine) < 0) {
+      const d = this.turnOwedBy(st, topo, here.loop, st.slot);
+      if (d >= 0) {
+        this.h.hold(st, { kind: "section", engine: d }, "turn");
+        return false;
+      }
+    }
     let u = section === undefined ? -1 : this.sectionUser(info, section, st.engine);
     // (The dispatcher's train (`dispatchedWay`): weighed again along its way through the section, as for a train on no line.)
     let alongD: Map<number, number> | undefined;
@@ -1361,6 +1392,7 @@ export class Moves {
     if (u !== -1 && !short) {
       if (this.stepAside(st, info, u)) return true;
       this.h.hold(st, { kind: "section", engine: u });
+      st.waitSection = section;
       return false;
     }
     const way = ahead ?? this.wayOn(st, info, { pieceId: st.exitPiece, entry: st.exitEntry }, -1, short);

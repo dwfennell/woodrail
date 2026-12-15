@@ -221,6 +221,13 @@ export const BOOKED_TREE = { on: ((globalThis as { process?: { env: Record<strin
 /** A routed train's way planned through its line's kept ways at points (the router's stickiness, `WayMemory`): ROUTE_KEEP=0 off. */
 export const ROUTE_KEEP = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROUTE_KEEP !== "0" };
 /** Hand-run trains' ways booked by sections taken in a decision, as grants are (`DispatcherHost.handBooked`): HAND_BOOKED=0 off. */
+/**
+ * A hand-run train sections have held `HAND_TURN_S` for a section this train is named in (it goes round non-stop, taking
+ * the section each time: ring1 2×mix opposed, the hand-run one stood in the loop for good, a deadlock), its turn: that
+ * section is taken in this train's decisions while it stands off it, so it waits short of it. HAND_TURN=0: off.
+ */
+export const HAND_TURN = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_TURN !== "0" };
+const HAND_TURN_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_TURN_S ?? 20);
 export const HAND_BOOKED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOOKED !== "0" };
 /** A train whose way on is a loop's other road that never joins its booked way again has its way built afresh (`deadBranch`); DEAD_BRANCH=0 off. */
 export const DEAD_BRANCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_BRANCH !== "0" };
@@ -378,6 +385,8 @@ export interface DispatcherHost {
   /** Busy where it stands by its own choice (at a stop loading, its dwell; turning back): it asks for nothing. */
   /** Sections' booked ways for hand-run trains, piece → engine (`HAND_BOOKED`). */
   handBooked?(): ReadonlyMap<number, number>;
+  /** Hand-run trains sections hold for a section, the train named, since when, the section's pieces (`HAND_TURN`). */
+  handWaits?(): readonly { engine: number; by: number; since: number; pieces: ReadonlySet<number> }[];
   /** A routed engine's line's kept ways at points (the router's `ways`), for its plan (`ROUTE_KEEP`). */
   keep?(engine: number): KeepTest | undefined;
   busy(train: Train, engine: number): boolean;
@@ -1304,6 +1313,11 @@ export class Dispatcher {
     // it as it comes (boxed in on a line with a passing loop: the routed train granted into the loop's side road, the
     // hand-run one's way booked onto it from the other end, its points thrown; nose to nose).)
     if (HAND_BOOKED.on && this.host.handBooked) for (const p of this.host.handBooked().keys()) taken.add(p);
+    if (HAND_TURN.on && this.host.handWaits) {
+      const mine = placed[k].pos[ts[k].at];
+      for (const w of this.host.handWaits())
+        if (w.by === engine && this.host.sim.ticks - w.since >= HAND_TURN_S * 120 && !mine.some((p) => w.pieces.has(p))) for (const p of w.pieces) taken.add(p);
+    }
     for (const p of placed[k].pos[ts[k].at]) taken.delete(p);
     // (`pathTo` while this move is decided: round the others where they stand and where they're granted.)
     // (In a bigger stretch too, once it has stood `ROAD_FREE_WAIT_S` (`ROAD_FREE_LATE`): fuzz seed 149 with signals, 38
@@ -3466,6 +3480,12 @@ export class Dispatcher {
   awaiting(engine: number): boolean {
     const h = this.holdsBy.get(engine);
     return !!h && h.end === h.t.at;
+  }
+
+  /** The tick a train held where it stands has stood since (−1: none). */
+  stoodFor(engine: number): number {
+    const h = this.holdsBy.get(engine);
+    return h && h.end === h.t.at ? h.stood : -1;
   }
 
   /** The train (its engine) a train held where it stands waits on (`waitsOnOf`); −1: none, or not held so. */

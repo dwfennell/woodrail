@@ -14,7 +14,4 @@ export const REASONS: Record<string, string> = {
   "fuzz seed 125": QUEUED_TURN,
   // ("fuzz seed 22, 600 s", the loop knot, accepted 2026-12-04, came off 2026-12-12: the dispatcher keeps a loop's last
   // road for a train coming the other way, `Dispatcher.lastRoadBy`.)
-  // (A hand-run train sharing a single-line ring with a routed one: a rare mix, accepted 2026-11-30. If players meet it:
-  // cut the routed train's grant short at a loop's road while a hand-run train waits on it (dispatcher spec §14.2).)
-  "ring1 2×mix opposed": "accepted: a hand-run train starved by a routed one's grants round a ring with one loop (dispatcher spec §14.2)",
 };
