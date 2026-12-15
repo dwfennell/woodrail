@@ -79,7 +79,17 @@ const OTHERS: Case[] = [
   { scenario: S.loneUnrouted, checks: { "trajectory as at step 1": (r) => expect(r.trajectory).toBe(LONE_UNROUTED) } },
   // (Routed, its points now go back after it: the same moves, as the hash (trains only) shows.)
   { scenario: S.loneRouted, checks: { "trajectory as at step 1": (r) => expect(r.trajectory).toBe(LONE_ROUTED) } },
-  { scenario: S.followerSameRoad, checks: { "payoff: both at their stops": arrivals(1) } },
+  {
+    scenario: S.followerSameRoad,
+    // (Dispatcher on: as the game runs this layout (`followerSameRoadShared`, sections), the follower is held for X's
+    // siding, which holds one train, and stays out till the first is back out: [1, 0] in 15 s. Off here is harness-only
+    // (`ownLines`: nothing keeps the two apart), where the follower runs in behind the first to its stop short of it; the
+    // dispatcher matches the game's off, not this (2026-12-15; `Q9_IN`, the let-in that ran it so, broke the shared case:
+    // docs/superpowers/specs/evidence/2026-12-14-dispatcher/q9in.patch).)
+    checks: HarnessRun.dispatch
+      ? { "the first at its stop; the follower held for X's siding": (r) => expect(r.arrivals).toEqual([1, 0]), "the follower held by the dispatcher": followerHeld }
+      : { "payoff: both at their stops": arrivals(1) },
+  },
   // (Step 5: the follower stops short of the points set for the first train's road, and waits for them.)
   ...[S.followerOtherRoad, S.wyeFromBranch, S.crossoverAt3].map((scenario) => ({
     scenario,

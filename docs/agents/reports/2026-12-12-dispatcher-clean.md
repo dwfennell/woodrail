@@ -904,3 +904,9 @@ the siding points, the siding and B), three routed trains. Off they go round wit
 stands 15–43 s at the loop's stop, held "order": the search's best plan has it wait behind the other two (plain 0/3,
 1/3), not a single-line rule (`DEAD_COME` let past its way back to the siding changes nothing). The same ordering limit
 as (c), where reweighting changed nothing: no step without a deeper search.
+
+### Step 4: the follower needing the same road matches the game's off (test only)
+
+The coordinator's call on (a): match the game's off. "A follower needing the same road" (harness-only, `ownLines`)
+asserts with the dispatcher on what its game twin (single-line working, sections) does: the follower held for X's
+siding, stops [1, 0]. `Q9_IN` stays evidence only. `npm test` on 7 → **6** failed; off 0 failed. No behaviour change.
