@@ -1,0 +1,129 @@
+diff --git a/src/economy/sections.ts b/src/economy/sections.ts
+index e29ae4b8..52426607 100644
+--- a/src/economy/sections.ts
++++ b/src/economy/sections.ts
+@@ -1477,6 +1477,18 @@ export class Sections {
+    * (`handWaits` above: trains on no line (hand-run) held by sections for a section, and the train (engine) named, since
+    * when (tick), the section's pieces. The dispatcher gives them a turn (`HAND_TURN`).)
+    */
++  movesOf(engines: ReadonlySet<number>): ReadonlyMap<number, number> {
++    const out = new Map<number, number>();
++    if (!this.enabled || engines.size === 0) return out;
++    for (const st of this.states.values()) {
++      if (!st.move || !engines.has(st.engine)) continue;
++      for (const s of st.move.steps) if (!out.has(s.pieceId)) out.set(s.pieceId, st.engine);
++      if (st.move.dest >= 0) for (const p of st.topo.slots[st.move.dest]?.pieces ?? []) if (!out.has(p)) out.set(p, st.engine);
++    }
++    return out;
++  }
++
++  /** (`movesOf` above: the pieces of the moves sections hold for these trains (their steps and the slot each goes to), by piece: the train. For trains handed to sections (`STARVE`).) */
+   handBooked(): ReadonlyMap<number, number> {
+     const out = new Map<number, number>();
+     if (!this.enabled) return out;
+diff --git a/src/routing/dispatcher.ts b/src/routing/dispatcher.ts
+index 128a3f8d..ea4302a6 100644
+--- a/src/routing/dispatcher.ts
++++ b/src/routing/dispatcher.ts
+@@ -228,6 +228,13 @@ export const ROUTE_KEEP = { on: ((globalThis as { process?: { env: Record<string
+  */
+ export const HAND_TURN = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_TURN !== "0" };
+ const HAND_TURN_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_TURN_S ?? 20);
++/**
++ * A starvation backstop (`STARVE`): a train of the dispatcher's that has stood `STARVE_S` with no grant is handed to
++ * sections alone, to make its next move by their rules (as off would), that move taken in the dispatcher's decisions;
++ * back once its route has moved on to its next stop, or `ASIDE_MAX_S`, or the track changes. STARVE=1: on (measuring).
++ */
++export const STARVE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).STARVE === "1" };
++const STARVE_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).STARVE_S ?? 60);
+ export const HAND_BOOKED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOOKED !== "0" };
+ /** A train whose way on is a loop's other road that never joins its booked way again has its way built afresh (`deadBranch`); DEAD_BRANCH=0 off. */
+ export const DEAD_BRANCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_BRANCH !== "0" };
+@@ -385,6 +392,8 @@ export interface DispatcherHost {
+   /** Busy where it stands by its own choice (at a stop loading, its dwell; turning back): it asks for nothing. */
+   /** Sections' booked ways for hand-run trains, piece → engine (`HAND_BOOKED`). */
+   handBooked?(): ReadonlyMap<number, number>;
++  /** Sections' moves for these trains, piece → engine (`STARVE`). */
++  movesOf?(engines: ReadonlySet<number>): ReadonlyMap<number, number>;
+   /** Hand-run trains sections hold for a section, the train named, since when, the section's pieces (`HAND_TURN`). */
+   handWaits?(): readonly { engine: number; by: number; since: number; pieces: ReadonlySet<number> }[];
+   /** A routed engine's line's kept ways at points (the router's `ways`), for its plan (`ROUTE_KEEP`). */
+@@ -545,7 +554,7 @@ export class Dispatcher {
+   /** Trains handed to sections (`HANDOFF`): engine → when (tick). */
+   /** `ASIDE`: groups (their engines, sorted) handed back with none got on, and the layout's revision then. */
+   private readonly asideFailed = new Map<string, number>();
+-  private readonly handedOff = new Map<number, { at: number; rev: number; aside?: { group: number[]; next: number } }>();
++  private readonly handedOff = new Map<number, { at: number; rev: number; aside?: { group: number[]; next: number }; starve?: { next: number } }>();
+   /** Lines handed over that came back with no plan made: line → the layout's revision then (`handBack`). */
+   private readonly handOffFailed = new Map<number, number>();
+   /** Handed to sections (`HANDOFF`): it caps and steers this one, not the dispatcher. */
+@@ -770,6 +779,15 @@ export class Dispatcher {
+       }
+       // (`ASIDE`'s: back together once one of them has got on to its next stop, or the track changes, or `ASIDE_MAX_S`
+       // has gone, and none is stepped aside or letting another by just then (sections' run of it finished).)
++      if (o.starve) {
++        const moved = (this.host.route(e)?.next ?? -1) !== o.starve.next;
++        const due = moved || o.rev !== rev || this.host.sim.ticks - o.at >= ASIDE_MAX_S * 120;
++        if (!due || this.host.asideNow?.(e) || this.committedHere(e).length > 0) continue;
++        this.handedOff.delete(e);
++        this.gateVer++;
++        any = true;
++        continue;
++      }
+       if (o.aside) {
+         if (!this.handedOff.has(e)) continue;
+         const g = o.aside.group;
+@@ -964,6 +982,21 @@ export class Dispatcher {
+     return !!engine && !!this.holdsBy.get(engine.id)?.q9;
+   }
+ 
++  /** `STARVE`: this train, held again, has stood `STARVE_S`: handed to sections alone. True if it was. */
++  private handStarved(engine: number): boolean {
++    if (!STARVE.on) return false;
++    const h = this.holdsBy.get(engine);
++    const now = this.host.sim.ticks;
++    if (!h || h.stood < 0 || now - h.stood < STARVE_S * 120 || this.handedOff.has(engine)) return false;
++    this.handedOff.set(engine, { at: now, rev: this.host.layout.revision, starve: { next: this.host.route(engine)?.next ?? -1 } });
++    this.holdsBy.delete(engine);
++    this.sigs.delete(engine);
++    this.holdVer++;
++    this.gateVer++;
++    this.handOffs++;
++    return true;
++  }
++
+   /** Do all the stretch's members run one line (two at least)? */
+   /**
+    * `DEAD_SHORT`: two trains, the other granted on into a dead end, to turn at its end and come back (no points on from
+@@ -1313,6 +1346,10 @@ export class Dispatcher {
+     // it as it comes (boxed in on a line with a passing loop: the routed train granted into the loop's side road, the
+     // hand-run one's way booked onto it from the other end, its points thrown; nose to nose).)
+     if (HAND_BOOKED.on && this.host.handBooked) for (const p of this.host.handBooked().keys()) taken.add(p);
++    if (STARVE.on && this.host.movesOf) {
++      const starved = new Set([...this.handedOff].filter(([, o]) => o.starve).map(([e]) => e));
++      if (starved.size > 0) for (const p of this.host.movesOf(starved).keys()) taken.add(p);
++    }
+     if (HAND_TURN.on && this.host.handWaits) {
+       const mine = placed[k].pos[ts[k].at];
+       for (const w of this.host.handWaits())
+@@ -1835,7 +1872,7 @@ export class Dispatcher {
+         this.q9Grants++;
+       }
+     }
+-    if (to < 0 && (this.handOff(engine) || this.handAside(engine, members.map((m) => placed[m].key)))) return;
++    if (to < 0 && (this.handOff(engine) || this.handAside(engine, members.map((m) => placed[m].key)) || this.handStarved(engine))) return;
+     // (Why, for the reservation shadow (`policyHold`): the search's order with its move free and no other rule against it,
+     // or a dead end one train at a time; anything else (its way taken, a single line, head on, nose to nose, locked
+     // points) is checked against the core as a hold for want of track.)
+diff --git a/src/routing/traffic.ts b/src/routing/traffic.ts
+index 7f94d7db..3f4c471b 100644
+--- a/src/routing/traffic.ts
++++ b/src/routing/traffic.ts
+@@ -187,6 +187,7 @@ export class Traffic {
+         drive: (train) => host.drive(train),
+         keep: (engine) => this.router.ways.of(host.owner(engine)),
+         handBooked: () => this.sections.handBooked(),
++        movesOf: (engines) => this.sections.movesOf(engines),
+         handWaits: () => this.sections.handWaits(),
+         // (A grant steers it at once, as a sections grant does: the router sets the points ahead.)
+         granted: (engine) => this.sections.steerSoon.add(engine),

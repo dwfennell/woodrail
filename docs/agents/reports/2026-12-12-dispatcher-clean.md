@@ -1030,3 +1030,20 @@ npm run replay -- docs/superpowers/specs/evidence/2026-12-14-dispatcher/own-12-o
 
 `first break: oneOwner at 40.8 s: train 211 and train 206 both on points 33 (engine 211) (piece 33)`. Not traced
 further here.
+
+### A starvation backstop (`STARVE`): tried, no step
+
+`evidence/2026-12-14-dispatcher/starve.patch`: a dispatched train held with no grant `STARVE_S` is handed to sections
+alone (a third kind of `handedOff`, back when its route moves on, `ASIDE_MAX_S`, or the track changes), its sections
+move taken in the dispatcher's decisions (`Sections.movesOf`).
+
+| `STARVE_S` | the five failing tests | other harness/cases | own-08 / own-10 | simple set |
+|---|---|---|---|---|
+| off | 5 fail | — | 82.7 / 80.7 | 2184.3 stops, 28.0 jams |
+| 90 | the same 5, same numbers | + routedHeadOnRing (stalls begun 2, ≤ 1) | 81.0 / 80.7 | 2177.3, 20.0 |
+| 60 | the same 5, same numbers | + routedHeadOnRing (3) | 82.3 / 80.7 | 2179.7, 20.0 |
+| 30 | ring two loops 0 stops, fair-off 8 | 15 fail (deadlocks, beats-oracle on dead rings) | — | — |
+
+At 60 and 90 it never reaches the starving trains: the ring's lone train stands at most 55 s at a time, fuzz 22's waits
+are 15–43 s, fuzz 37's and 125's stalls come sooner. Shorter, it hands off trains the dispatcher was rightly holding,
+and they run into dead layouts or each other. Not committed.
