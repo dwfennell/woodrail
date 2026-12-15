@@ -268,8 +268,11 @@ export class Router {
   }
 
   /**
-   * Another train's car over these points or this crossing on a road that fouls the one `w` takes (not that road
-   * itself: a train on the same road, following or head on, is the locks' and the sim's business): its engine; −1: none.
+   * Another train's car over these points or this crossing on a road that fouls the one `w` takes, or on that road
+   * itself standing (points are never a place to wait: a train isn't let onto them behind, or at, one standing over
+   * them; own-12, points 33: a train standing at a red signal with its tail over the points it trailed through, the
+   * next on its road ran on up to its tail, onto them). On the same road moving, following it through or head on, it's
+   * the locks' and the sim's business. Its engine; −1: none.
    */
   private fouledUnder(w: Want, trainId: number): number {
     if (this.host.sim.trainCount < 2 || w.state < 0) return -1;
@@ -284,9 +287,10 @@ export class Router {
       // (Under a car only: sections' bookings ahead (step 5) are theirs to keep, the router's locks its own.)
       if (h.key === trainId || h.kind !== "under") continue;
       const others = h.mask & ~(1 << path);
-      if (others === 0 || !masksFoul(def, others, 1 << path)) continue;
+      const fouls = others !== 0 && masksFoul(def, others, 1 << path);
+      if (!fouls && !(h.mask & (1 << path))) continue;
       const t = sim.getTrain(h.key);
-      if (t) return engineOf(t);
+      if (t && (fouls || t.speed === 0)) return engineOf(t);
     }
     return -1;
   }
