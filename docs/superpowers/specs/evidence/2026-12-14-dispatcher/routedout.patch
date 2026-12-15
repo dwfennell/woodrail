@@ -1,0 +1,61 @@
+diff --git a/src/routing/dispatcher.ts b/src/routing/dispatcher.ts
+index 128a3f8d..9ed4a455 100644
+--- a/src/routing/dispatcher.ts
++++ b/src/routing/dispatcher.ts
+@@ -2421,6 +2421,19 @@ export class Dispatcher {
+     }
+     for (const p of t.pos[t.at]) mine.delete(p);
+     if (mine.size === 0) return -1;
++    if (process.env.ROUTED_OUT === "1") {
++      const into = this.deadTarget(t, t.at);
++      if (into >= 0)
++        for (const o of placed) {
++          if (o.key === engine || o.fixed) continue;
++          // (Bound into it, or in it already.)
++          const seg = this.singleOf();
++          if (this.deadTarget(o, o.at) !== into && !o.pos[o.at].some((p) => seg.get(p) === into)) continue;
++          // (Ahead of this one: not behind it on its way in.)
++          if (o.pos[o.at].some((p) => t.pos[t.at].includes(p))) continue;
++          if (this.mouthMeets(into, mine)) return o.key;
++        }
++    }
+     // (With signals (`DEAD_COME_SIGNALS`): a move on past a signal into a plain block is the signal's to keep apart.)
+     if (sigs) for (let q = 0; q < way.length - 1; q++) if (t.blockAfter[way[q]]) return -1;
+     // (…nor a move up to a signal facing its way: it waits at the signal, the signals' to keep apart.)
+@@ -2500,6 +2513,36 @@ export class Dispatcher {
+     return false;
+   }
+ 
++  /** Does the way out of dead end `s` (single line), from its points on by the one way to the next facing points, run over a piece of `mine` the other way (`ROUTED_OUT`)? */
++  private mouthMeets(s: number, mine: ReadonlyMap<number, number>): boolean {
++    const layout = this.host.layout;
++    const seg = this.singleOf();
++    let p0 = -1;
++    for (const [p, x] of seg)
++      if (x === s) {
++        p0 = p;
++        break;
++      }
++    if (p0 < 0) return false;
++    let mouth = -1;
++    for (let c = 0; c < 2 && mouth < 0; c++) {
++      const ref = this.singleEnd(seg, p0, c);
++      if (ref >= 0 && !this.endsDead(ref)) mouth = ref;
++    }
++    if (mouth < 0) return false;
++    let nx = next(layout, pieceOfRef(mouth), indexOfRef(mouth));
++    for (let n = 0; nx && n < SINGLE_MAX + 40; n++) {
++      const ways = waysFrom(layout, nx.pieceId, nx.entry, () => false);
++      if (ways.length !== 1 || ways[0].exit < 0) {
++        return false;
++      }
++      const en = mine.get(nx.pieceId);
++      if (en !== undefined && en !== nx.entry && !isPoints(layout, nx.pieceId)) return true;
++      nx = next(layout, nx.pieceId, ways[0].exit);
++    }
++    return false;
++  }
++
+   /** `deadEndBy` for a move to node `to`, but for one that waits in a loop's road short of that dead end (`DEAD_LOOP`). */
+   private deadBy(engine: number, tt: DTrain, ts: readonly DTrain[], to: number): number {
+     const by = this.deadEndBy(engine, tt, ts);

@@ -999,3 +999,19 @@ to their fields as before).
 One new break, off: own-12 (2 seeds of 3) breaks `oneOwner` at 779 s ("train 211 and train 206 both on points 33").
 Not a put-back: the last were 20 s before, elsewhere. A routing break off that this run reaches and the old didn't;
 on, own-12 breaks `standstill` as before.
+
+### own-08 at 62a6eaa: knot 1 again, a try, no step
+
+Seed 1 on: 11 jams (first at 272 s, all "signals"), off 4 (first at 688 s). The first is round 3's knot 1: Onto the
+branch granted east out of loop 1 to 31, bound for the branch, while the Shuttle is going in to it (or standing at its
+stop there); the Shuttle's way out of the branch runs back over 31; the two face each other at a block boundary, and
+Through one and Through two queue behind. own-08 has 22 signals, so `comingBackBy` leaves a move past a signal into a
+plain block to the signals, and `HAND_OUT` is for hand-run trains only.
+
+Tried `ROUTED_OUT` (`evidence/2026-12-14-dispatcher/routedout.patch`): for a train bound into a dead end, no move onto
+that dead end's way out (from its points by the one way on) the other way while another routed train is bound into it
+or standing in it, ahead of the signal rule. It refuses the grant at 222 s, but own-08 only goes 82.7 → 83.0 (jams 11.7
+→ 10.7): the next knots (round 3's knot 2, the Shuttle held "order" out of the branch) take its place. complex-1,
+own-07, own-10 identical. Not committed.
+
+own-10: round 3's finding stands (throughput over every wait, no single rule).
