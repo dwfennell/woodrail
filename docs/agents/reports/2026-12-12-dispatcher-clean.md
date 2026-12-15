@@ -1031,6 +1031,30 @@ npm run replay -- docs/superpowers/specs/evidence/2026-12-14-dispatcher/own-12-o
 `first break: oneOwner at 40.8 s: train 211 and train 206 both on points 33 (engine 211) (piece 33)`. Not traced
 further here.
 
+**Fixed** on `claude/oneowner-own12`. Train 206 (routed) trailed through points 33 (so it held no lock on them) and
+stood at a red signal (held by train 64) with its last car over them. Train 211 (routed), next on its road, ran on up to
+its tail and onto the points. The router's `fouledUnder` refused points only for a car on a road that *fouls* the one
+asked for; a car on that road itself was "the locks' and the sim's business", and the sim pulls a follower up close
+behind. Now a routed train's ask (`ask`, and `walk` at trailing points) is refused, too, by a train standing (speed 0)
+with a car over the points on that road. It waits short of them, naming that train, and follows it through once it
+moves, as before. Hand-run trains' asks are unchanged: refused there, a hand-run train stood back out of its short look,
+and the free road (`freeRoad`) that takes it round a routed train standing there was never thrown (step 6's "a routed
+train among hand-run ones", the dispatcher on, went 58+ moves to 1). Regression: `src/routing/standing-over-points.test.ts`
+(a parked train's tail over trailing points, a routed train behind; on main the follower stands on the points 2037
+ticks). The replay holds every invariant for 600 s.
+
+Gates (main `bd552c8` → branch, the dispatcher off unless said):
+- Trajectory hashes (`--base origin/main -- src/economy src/routing`): 1854 sims, all identical; the one more on the
+  branch is the new test.
+- `npm test`: off 0 failed (8854 passed). On: the same 5 fail on main and branch (cases fuzz seeds 37 and 125, harness's
+  "Red's two stand…" and "two lines round a ring with two loops" payoff, step 6's "fuzz seed 22").
+- fz40: 0 broke / 1 stalled (39), both. fz200: 0 broke / 20 stalled, seed for seed the same.
+- Jams, reference maps × 3 seeds: own-12-big breaks 2/3 → 0/3 (stops 74 → 75, jams 50.7 → 49.3); complex-2 456 →
+  473 stops (jams 16.7 → 15.7), dandelion 639 → 640; the other 21 identical. `--set simple`, 3 seeds: identical.
+- balance:sweep 0–200: every seed line identical (7 miss a band, on both).
+- bench:tick (µs/tick summed over the 10 bug maps, main and branch alternately): off, six runs each, median 1055.1 main /
+  1025.7 branch; on, four each, 884.8 / 891.6. Noise.
+
 ### A starvation backstop (`STARVE`): tried, no step
 
 `evidence/2026-12-14-dispatcher/starve.patch`: a dispatched train held with no grant `STARVE_S` is handed to sections
