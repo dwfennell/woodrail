@@ -875,3 +875,24 @@ fz200 the same seeds broke (64, 186 with signals, + 66's greenHeld) and stalled 
 before, one cycle sooner (stops 0/2/2 → 0/1/1). Balance 0–200 identical, seed by seed (6 miss). bench:tick within noise
 (6 rounds, last three maps' means summed, medians: branch 288 on / 316 off, main 281 / 310). Off: `npm test` 0 failed;
 trajectory hashes 1854 sims, 3 differ, all dispatcher-on routing cases (line1+siding 3×mix).
+
+### (a) The follower needing the same road: no step, a question
+
+Traced from `q9stop3.patch`. Off's follower doesn't turn short of its stop: X's stop is short of the buffer, the first
+calls and runs on to the buffer to turn, the follower runs in behind it, calls at X, and turns where it stands once the
+first faces it (the sim's follow turn), leading out. So the Q9 turn before an uncalled stop (`Q9_STOP_RUN`,
+`Q9_STOP_END`) isn't needed, and with the others it livelocked two trains of one line on a line with no passing place
+(line0/siding/double 2×own same, 39 cases: each turned behind the other short of its own stop, its stop kept, round
+for good, said nothing: "silent-dead"). What the case needs is the let in, to a stop short of the train ahead:
+
+- `Q9_IN` (`evidence/2026-12-14-dispatcher/q9in.patch`, one flag): `DEAD_BACK`'s Q9 exemption and `comingBackBy` let a
+  train in behind one in the dead end it goes in to when its next stop comes before that train (`stopShortOf`); the
+  search's buffer piece past a train turned there is no room (only past one turned already: fuzz seed 190, one still
+  facing the buffer at its stop, the other let in onto that stop, both stood unsaid); a turn behind one turned already is
+  safe where that one waits on this one.
+
+Routing cases with it: the known 3 only (37 and 63 with the earlier combinations). The follower passes. But "a follower
+of another line needing the same road (single-line working)", the same layout as the game runs it (sections), asserts
+the opposite: the follower waits for X's siding, which holds one train ([1, 0]; off, sections hold it at its slot's end).
+The dispatcher already does that. "A follower needing the same road" is harness-only (`ownLines`: nothing keeps the two
+apart), so off's run there isn't the game's. Not committed: the question is which off the dispatcher matches.
