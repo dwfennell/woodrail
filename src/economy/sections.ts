@@ -142,6 +142,8 @@ export interface SectionsHost {
    * it stands, only (`DISP_SECTIONS`).
    */
   dispatchedWay?(engine: number): ReadonlySet<number> | undefined;
+  /** A train the dispatcher holds where it stands (its engine): the train it waits on (−1: none, or not the dispatcher's). */
+  dispatchedWaitsOn?(engine: number): number;
   /**
    * May the router throw these points for a hand-run train's booking (routing redesign §3.10): points, not pinned, no
    * car on them, not locked for another train (the router's `mayThrow`)? Absent: never (they go the way they lie).

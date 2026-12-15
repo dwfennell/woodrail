@@ -86,6 +86,7 @@ export class Traffic {
     this.sections = new Sections(layout, sim, {
       ...host.sections,
       dispatchedWay: (engine) => this.dispatcher?.grantedWay(engine)?.pieces,
+      dispatchedWaitsOn: (engine) => this.dispatcher?.waitsOnFor(engine) ?? -1,
       drive: (train) => host.drive(train),
       restsAt: (pieceId) => this.router.defaultOf(pieceId),
       keep: (engine) => this.router.ways.of(host.owner(engine)),

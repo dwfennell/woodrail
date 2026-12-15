@@ -845,3 +845,33 @@ stops (ring fuzz seeds 1, 6).
 (no hand-run trains there). fz40 0 broke / 2 stalled; fz200 the same breaks (64, 186 with signals, + one), stalls as
 main's (66 gone, main's fix; 68 5 → 6 stalls, main's); balance 0–200 identical (6 miss). Off: `npm test` 0 failed;
 trajectory hashes 1854 sims, 7 differ, all dispatcher-on runs (cases-on, step6's dispatcher-on ring).
+
+### Step 3: a hand-run train coming back out of the dead end the routed one goes in to (`HAND_OUT`, `DISP_WAITS`)
+
+(b)(2) traced "a hand-run train given way by a road that didn't take" (6 stops of the 8 needed, dispatcher on). It isn't
+the loop's last road: off, the routed train waits in the loop's road while the hand-run one ahead of it goes in to B's
+dead end and comes back by the other road; on, it was granted out of the loop behind it onto the line before the
+siding points (the hand-run train still on that line, heading the same way, so no single-line rule refused it), met it
+coming back there, and dodged into the siding, then went back to A and turned behind the other at A's stop (Q9): a stop
+lost each cycle. The dispatcher sees a hand-run train only where it stands (`buildTrain`: no way ahead), so
+`comingBackBy` (`DEAD_COME`) passed it over, and `singleLineBy`'s `HAND_COME` looks 6 pieces ahead only.
+
+- `HAND_OUT` (dispatcher, in `comingBackBy`, no signals): a hand-run train on a dead end's single line, under way or
+  turning at its buffer, comes back out through its points and on by the one way from there to the next facing points;
+  a move onto that track the other way isn't granted, when the dead end is the one this train goes in to next
+  (`deadTarget`). Unrestricted, it held the routed train short of a stop right before points while a hand-run train was
+  in another dead end off them ("a stop right before points, a hand-run train…": 0 stops), and "boxed in" said stuck.
+- `DISP_WAITS` (sections, `moves.ts` `waitsFor`): with `HAND_OUT` the boxed-in scenario's timings moved and a ring held
+  5 s: a hand-run train kept off the loop's free road (`loop-same-way`) beside the routed train standing at its stop in
+  the other road, as going out the same way, while that one waited on it. Sections read the train standing there by
+  its sections row, which goes stale for a train the dispatcher holds. Now `waitsFor` reads that train (the one asked
+  of only) by the dispatcher's wait (`Dispatcher.waitsOnFor`, host `dispatchedWaitsOn`). Followed on through the chain,
+  it let the second hand-run train into the loop's last road while the routed one was still to come back out of B
+  (given way: all three stood for good).
+
+`npm test` on 8 → **7** (given way passes; the 3 known cases, fair off, ring with two loops, follower same road and
+step6 fuzz 22 left). Jams bar identical: simple 2083.3, reference 8957.7. fz40 as before (0 broke / 2 stalled, 37 and 39).
+fz200 the same seeds broke (64, 186 with signals, + 66's greenHeld) and stalled (29) as e3370b4; seed 92 stalls for good as
+before, one cycle sooner (stops 0/2/2 → 0/1/1). Balance 0–200 identical, seed by seed (6 miss). bench:tick within noise
+(6 rounds, last three maps' means summed, medians: branch 288 on / 316 off, main 281 / 310). Off: `npm test` 0 failed;
+trajectory hashes 1854 sims, 3 differ, all dispatcher-on routing cases (line1+siding 3×mix).

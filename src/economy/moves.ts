@@ -35,6 +35,13 @@ interface RegionWay {
 }
 
 /** Sections ask the dispatcher's grant for a train it holds, not their own move for it (`dispatchedWay`): on (DISP_SECTIONS=0: off). */
+/**
+ * `waitsFor` reads a train the dispatcher holds, the one asked of, by the dispatcher's wait (`dispatchedWaitsOn`), not sections' stale row
+ * (boxed in on a line with a passing loop, dispatcher on: a hand-run train kept off the loop's free road beside the
+ * routed one standing at its stop there, as going out the same way, while that one waited on it; a ring said stuck):
+ * on (DISP_WAITS=0: off).
+ */
+export const DISP_WAITS = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DISP_WAITS !== "0" };
 export const DISP_SECTIONS = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DISP_SECTIONS !== "0" };
 /** A train waiting this long (s) at its slot's end keeps what it waits for from later askers (`firstCome`). */
 export const FIRST_COME_S = 10;
@@ -1220,11 +1227,19 @@ export class Moves {
     return (this.sim.findCar(u)?.train.speed ?? 0) >= 1 || !!this.h.states.get(u)?.move;
   }
 
-  /** Does train `u` stand waiting, held by sections, on `engine` (directly, or along a chain of such waits)? */
+  /** Does train `u` stand waiting, held by sections (or the dispatcher: `DISP_WAITS`), on `engine` (directly, or along a chain of such waits)? */
   private waitsFor(u: number, engine: number): boolean {
     const seen = new Set<number>();
     for (let x = u; !seen.has(x); ) {
       seen.add(x);
+      // (Only the one asked of, standing there: followed on through others the dispatcher holds, a ring is seen where one
+      // of them is but coming out of a dead end, and the loop's last road given away (given way by a road that didn't take).)
+      const d = DISP_WAITS.on && x === u ? (this.host.dispatchedWaitsOn?.(x) ?? -1) : -1;
+      if (d >= 0) {
+        if (d === engine) return true;
+        x = d;
+        continue;
+      }
       const w = this.h.states.get(x);
       if (!w || w.move || !w.wait || !("engine" in w.wait)) return false;
       if (w.wait.engine === engine) return true;

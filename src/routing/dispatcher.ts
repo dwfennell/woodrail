@@ -232,6 +232,14 @@ export const HEAD_BUSY = { on: ((globalThis as { process?: { env: Record<string,
 export const COME_DEAD_END = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).COME_DEAD_END !== "0" };
 /** A routed train boxed in by hand-run trains handed to sections, which untie it (`handBoxed`); HAND_BOXED=0 off, to measure. */
 export const HAND_BOXED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOXED !== "0" };
+/**
+ * `DEAD_COME` for a hand-run train (`HAND_OUT`): one on a dead end's single line, under way or turning at its buffer, comes
+ * back out through the dead end's points and on by the one way from them to the next facing points; a move onto that
+ * track the other way isn't granted (given way by a road that didn't take: let out of the loop behind the hand-run train
+ * going in to the buffer beyond, the routed one met it coming back on the line between and dodged into a siding, 6 stops
+ * in 5 min, not off's 8, which waits in the loop's road). HAND_OUT=0: off.
+ */
+export const HAND_OUT = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_OUT !== "0" };
 export const DEAD_COME = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_COME !== "0" };
 /** A line round to the same points at both ends: a train heading for its other end in the way only on this move's way (`singleLineBy`): on (LOOP_LINE=0: off). */
 export const LOOP_LINE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).LOOP_LINE !== "0" };
@@ -2430,7 +2438,52 @@ export class Dispatcher {
       // other road free).)
       if (this.backMeets(o, o.succ[i][0] ?? -1, false, mine, 0, sigs)) return o.key;
     }
+    if (HAND_OUT.on && !sigs)
+      for (const o of placed) {
+        if (o.key === engine || !o.fixed || (this.host.lineOf?.(o.key) ?? -1) >= 0) continue;
+        if (this.handComesBack(o.key, mine, this.deadTarget(t, t.at))) return o.key;
+      }
     return -1;
+  }
+
+  /**
+   * `HAND_OUT`: hand-run train `key` stands on a dead end's single line, under way or turning at its buffer, and its way
+   * back out, from the dead end's points on by the one way to the next facing points, runs over a piece of `mine` (piece →
+   * the end this move enters it by) the other way; that dead end the one `into` (`deadTarget`) this move's train goes in to next.
+   */
+  private handComesBack(key: number, mine: ReadonlyMap<number, number>, into: number): boolean {
+    const o = this.host.sim.findCar(key)?.train;
+    if (!o || o.derailed || (o.speed === 0 && o.turnback < 0)) return false;
+    const layout = this.host.layout;
+    const seg = this.singleOf();
+    let s = -1;
+    for (const b of o.bogies) {
+      const q = seg.get(b.pieceId);
+      if (q !== undefined && q >= 0 && this.deadEnd(q)) {
+        s = q;
+        break;
+      }
+    }
+    // (Only the dead end this one's way goes in to next: one bound elsewhere is off its way (to another dead end off the
+    // same points, a stop right before them) before the hand-run one is back out.)
+    if (s < 0 || s !== into) return false;
+    // (The line's other end: its mouth.)
+    let mouth = -1;
+    const p0 = o.bogies.find((b) => seg.get(b.pieceId) === s)!.pieceId;
+    for (let c = 0; c < 2 && mouth < 0; c++) {
+      const ref = this.singleEnd(seg, p0, c);
+      if (ref >= 0 && !this.endsDead(ref)) mouth = ref;
+    }
+    if (mouth < 0) return false;
+    let nx = next(layout, pieceOfRef(mouth), indexOfRef(mouth));
+    for (let n = 0; nx && n < SINGLE_MAX + 40; n++) {
+      const ways = waysFrom(layout, nx.pieceId, nx.entry, () => false);
+      if (ways.length !== 1 || ways[0].exit < 0) return false;
+      const en = mine.get(nx.pieceId);
+      if (en !== undefined && en !== nx.entry && !isPoints(layout, nx.pieceId)) return true;
+      nx = next(layout, nx.pieceId, ways[0].exit);
+    }
+    return false;
   }
 
   /** `deadEndBy` for a move to node `to`, but for one that waits in a loop's road short of that dead end (`DEAD_LOOP`). */
@@ -3413,6 +3466,12 @@ export class Dispatcher {
   awaiting(engine: number): boolean {
     const h = this.holdsBy.get(engine);
     return !!h && h.end === h.t.at;
+  }
+
+  /** The train (its engine) a train held where it stands waits on (`waitsOnOf`); −1: none, or not held so. */
+  waitsOnFor(engine: number): number {
+    const h = this.holdsBy.get(engine);
+    return h && h.end === h.t.at ? waitsOnOf(h) : -1;
   }
 
   /**
