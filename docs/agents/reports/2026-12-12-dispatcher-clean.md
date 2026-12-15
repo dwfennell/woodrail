@@ -1047,3 +1047,64 @@ move taken in the dispatcher's decisions (`Sections.movesOf`).
 At 60 and 90 it never reaches the starving trains: the ring's lone train stands at most 55 s at a time, fuzz 22's waits
 are 15–43 s, fuzz 37's and 125's stalls come sooner. Shorter, it hands off trains the dispatcher was rightly holding,
 and they run into dead layouts or each other. Not committed.
+
+### Round 4 summary: the case for and against default-on (head 5145b45)
+
+On vs off, the same head (dispatcher code as 253a0d6, jams bar as 62a6eaa). Means of 3 seeds, 1800 s.
+
+**Stops and jams.**
+
+| set | off stops | on stops | off jams | on jams |
+|---|---|---|---|---|
+| simple (22 maps) | 2187.7 | 2184.3 (−0.2%) | 30.3 | 28.0 |
+| reference (24 maps) | 7890.7 | **8957.3** (+13.5%) | 364.0 | **254.7** (−30%) |
+
+Biggest gains on (reference): user-2026-11-21 313 → 536 (jams 20.3 → 0.7), wren 333 → 553 (18.3 → 0.3), dandelion
+639 → 817 (12.3 → 0), rowan-3 686 → 819, rowan-1 421 → 500, rowan-2 647 → 705, own-04 78 → 110, own-11 223 → 255.
+
+**Maps where on is worse** (more than 3% of stops): own-08 105.7 → 82.7 (jams 4.0 → 11.7: a head-on knot past a
+dead-end branch, then a shuttle held "order"); own-10 94.0 → 80.7 (throughput, no jams); complex-3 549.3 → 523.3 (fewer
+jams, 7.3 → 2.3); simple-11 85.0 → 79.3; simple-15 67.0 → 63.3.
+
+**Fuzz.** fz40: off 0 broke / 1 stalled, on 0 broke / 2 stalled (37, 39). fz200: off 0 broke / 20 stalled, on 3 broke /
+29 stalled. On's three breaks, all with signals: `heldFree` on 64 and 186 (a train stood 5 s where the booking core books
+it on: a shadow check, no trains meet) and `greenHeld` on 66 (a train stood 5 s at a signal showing clear).
+
+**Balance 0–200**: off 7 seeds miss a band (49, 53, 74, 75, 91, 106, 176), on 6 (the same less 49).
+
+**bench:tick** (CPU µs a tick, the bench's last three maps summed, median of 6 rounds): on 306, off 341.
+
+**`npm test` with the dispatcher on: 5 failures** (off: none). What a player would see:
+1. *fuzz seed 37*: three trains on a small branchy layout that could all keep running; two of them stop for good in
+   each other's way (a card says so) because one queued to turn short of a stop at the line's end.
+2. *fuzz seed 125*: the same shape: within 15 s two of three trains stand stuck in each other's way; one never reaches a
+   stop.
+3. *fair-off* (two lines round a ring with two loops, 5 min, sections' fairness off): the lone train makes 4 stops while
+   the other line's two go round; it sits in a loop.
+4. *the ring with two loops* (30 min): the same lone train makes 26 stops to the pair's 105 each (40 wanted); it isn't
+   said stuck, just keeps waiting in a loop.
+5. *step6 fuzz 22* (three trains, one loop and two dead ends, 10 min): nothing sticks, but each train in turn waits
+   15–43 s at the loop's stop; 40 stops to off's 51.
+
+**Safety invariants.** On, in the jams bar, the fuzz and balance runs: no `oneOwner`, no `wrongRoad`, no derail or
+collision break. own-12 on breaks `standstill` (a train stood 300 s unsaid; 3 of 3 seeds, as before this round). Off
+breaks `oneOwner` on own-12 (two trains on points 33: the safety bug written up above, replay file in evidence) and
+`wrongRoad` on complex-2.
+
+**The ordering limit, and what fixing it takes.** All five failures, own-08's second knot and fuzz 22 are trains the
+search's best plan puts last. Its objective is the most stops within the horizon (the next stop each); a train that is
+always the cheapest one to delay is delayed every decision, and nothing in the objective remembers that. Tried this
+round, and not enough: weights by time waited (no effect), a longer horizon (worse: 105/105/26 → 51/97/0 at horizon 2),
+owed turns as taken track (never fires at 60 s, jams at 30), a sections backstop (the same), `HAND_TURN`/`DISP_TURN`
+(fixed it for a hand-run train: ring1). The fix is an objective change in `search` (`src/routing/stretch.ts`): plans
+scored by fairness first, for example lexicographic on the worst-served member (its stops plus seconds waited, carried
+across decisions on the hold), then total stops. Size: medium. The value function and the three values built from it
+(`plain`, `first`, `detourValue`) change, and every rule that compares them (`first >= plain`, `FAIR_TURNS`,
+`TAKEN_FIRST_SHORT`, `HEAD_TRUST`, the knot check) needs reweighing. Then a full sweep (routing cases, both jams sets,
+fz200, balance), about a round. The risk is throughput: the reference maps' +13.5% is the search maximising stops.
+
+**The case.** For: on the reference maps the dispatcher delivers 13.5% more with 30% fewer jams, on the simple maps
+it's level with off, it's cheaper per tick, it misses one balance seed fewer, and it breaks no safety invariant where
+off breaks two. Against: five starvation and ordering cases in the test suite, where a player would see one train kept
+waiting (two of them said stuck); two reference maps 13–22% worse (own-08, own-10); more stalls in fz200 (29 vs 20)
+and three signal-check breaks there.
