@@ -268,13 +268,15 @@ export class Router {
   }
 
   /**
-   * Another train's car over these points or this crossing on a road that fouls the one `w` takes, or on that road
-   * itself standing (points are never a place to wait: a train isn't let onto them behind, or at, one standing over
-   * them; own-12, points 33: a train standing at a red signal with its tail over the points it trailed through, the
-   * next on its road ran on up to its tail, onto them). On the same road moving, following it through or head on, it's
-   * the locks' and the sim's business. Its engine; −1: none.
+   * Another train's car over these points or this crossing on a road that fouls the one `w` takes: its engine; −1:
+   * none. On that road itself, following or head on, it's the locks' and the sim's business, but for a routed train
+   * (`standing`) with the other one standing there: points are never a place to wait, so it isn't let onto them behind,
+   * or at, one standing over them (own-12, points 33, the dispatcher off: one stood at a red signal with its tail over
+   * the points it had trailed through, and the next on its road ran on up to its tail, onto them). Not for a hand-run
+   * train: refused, it stood back out of its short look, and the free road thrown for it past a routed train standing
+   * on the road the points lay for (`freeRoad`, the dispatcher on) never was (step 6's routed train among hand-run ones).
    */
-  private fouledUnder(w: Want, trainId: number): number {
+  private fouledUnder(w: Want, trainId: number, standing = false): number {
     if (this.host.sim.trainCount < 2 || w.state < 0) return -1;
     const { layout, sim } = this.host;
     const p = layout.getPiece(w.pieceId);
@@ -288,19 +290,19 @@ export class Router {
       if (h.key === trainId || h.kind !== "under") continue;
       const others = h.mask & ~(1 << path);
       const fouls = others !== 0 && masksFoul(def, others, 1 << path);
-      if (!fouls && !(h.mask & (1 << path))) continue;
+      if (!fouls && !(standing && h.mask & (1 << path))) continue;
       const t = sim.getTrain(h.key);
-      if (t && (fouls || t.speed === 0)) return engineOf(t);
+      if (t && (fouls || (standing && t.speed === 0))) return engineOf(t);
     }
     return -1;
   }
 
   /** A crossing (or points with no choice from here) whose road `path` another train's car fouls (`fouledUnder`)? */
-  private crossingFouled(pieceId: number, entry: number, path: number, trainId: number): boolean {
+  private crossingFouled(pieceId: number, entry: number, path: number, trainId: number, standing = false): boolean {
     if (this.host.sim.trainCount < 2) return false;
     const p = this.host.layout.getPiece(pieceId);
     if (!p || !junction(getPieceDef(p.type, p.flipped))) return false;
-    return this.fouledUnder({ pieceId, state: 0, ways: 1, entry, d: 0, path }, trainId) !== -1;
+    return this.fouledUnder({ pieceId, state: 0, ways: 1, entry, d: 0, path }, trainId, standing) !== -1;
   }
 
   /** One sim tick: routed trains ask for the points ahead, a few times a second (a train covers a few mm a tick). */
@@ -654,7 +656,7 @@ export class Router {
         break;
       }
       // (A train keeps the track under it (step 3): another's car over them on a road that fouls this one.)
-      const under = this.fouledUnder(w, trainId);
+      const under = this.fouledUnder(w, trainId, true);
       if (under !== -1) {
         by = under;
         this.refusedUnder++;
@@ -1408,7 +1410,7 @@ export class Router {
       if (ways.length === 1 && this.lockedForOthers(n.pieceId, h)) want.push({ pieceId: n.pieceId, state: 0, ways: 1, entry: n.entry, d });
       // (A crossing, or points it trails through, with another train's car over them on a road that fouls its own:
       // asked for, so it's refused and waits short of them, step 3.)
-      else if (ways.length === 1 && this.crossingFouled(n.pieceId, n.entry, ways[0].path, train.id)) want.push({ pieceId: n.pieceId, state: 0, ways: 1, entry: n.entry, d, path: ways[0].path });
+      else if (ways.length === 1 && this.crossingFouled(n.pieceId, n.entry, ways[0].path, train.id, true)) want.push({ pieceId: n.pieceId, state: 0, ways: 1, entry: n.entry, d, path: ways[0].path });
       // (Points it trails through, with a train coming at them on the single track beyond, for a routed train sections
       // don't hold: asked for, so it's refused and waits short of them, never on them (`ask`; ring1 with loops too short).)
       else if (ways.length === 1 && isPoints(layout, n.pieceId) && !this.host.granted(this.engineOfWalk) && this.comingAt({ pieceId: n.pieceId, state: ways[0].option, ways: 1, entry: n.entry, d }, train.id, ways[0].exit) !== -1) want.push({ pieceId: n.pieceId, state: ways[0].option, ways: 1, entry: n.entry, d });
