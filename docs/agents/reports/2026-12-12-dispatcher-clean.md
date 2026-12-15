@@ -973,3 +973,29 @@ first stop: put back there, the same way round, and they run on behind each othe
 stop a few seconds longer (its dwell, then the grant), so the cleared one went to the next stop, the other way round,
 and they met again. Not the dispatcher's: a put-back the way round its line's other trains run (`src/play/jams.ts`) would
 settle both, and changes off's numbers and the baselines too.
+
+### The jams bar puts a cleared train back the way round its line runs (`src/play/jams.ts`)
+
+A cleared train was put back "at its line's first stop where it fits, else the next stop, either way round": which way
+round turned on where the reset happened to land, and on a figure of eight (simple-11) that decided the run: put back
+facing the other train, the two met again each lap. Now the spots where the train, its way ahead by the points as they
+lie, would come onto one of its line's other trains head on (`facesMate`) are tried after the rest. The bar measures the
+routing, not the reset.
+
+Means, 3 seeds, both modes, before (253a0d6) → after:
+
+| set | off stops | on stops | off jams | on jams |
+|---|---|---|---|---|
+| simple (22 maps) | 2114.7 → **2187.7** | 2083.3 → **2184.3** | 40.3 → 30.3 | 43.3 → 28.0 |
+| reference (24 maps) | 7833.7 → **7890.7** | 8957.7 → **8957.3** | 361.7 → 364.0 | 256.0 → 254.7 |
+
+Moved: simple-11 off 75.7 → 85.0, on 43.0 → 79.3; simple-17 (chain oval) off 152.3 → 216.0, on 150.7 → 215.3;
+own-11 off 168.3 → 223.0; own-07 off 140.3 → 146.0, on 173.3 → 161.3; own-12 on 89.3 → 101.0. The simple set on is now
+3.4 stops of 2187.7 short of off.
+
+New baselines: `baseline.json` (`--update`), `baseline-off-seeds.json`, `baseline-on-seeds.json` (these two trimmed
+to their fields as before).
+
+One new break, off: own-12 (2 seeds of 3) breaks `oneOwner` at 779 s ("train 211 and train 206 both on points 33").
+Not a put-back: the last were 20 s before, elsewhere. A routing break off that this run reaches and the old didn't;
+on, own-12 breaks `standstill` as before.

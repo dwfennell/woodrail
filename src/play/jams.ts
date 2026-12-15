@@ -4,7 +4,9 @@
  *
  * A jam: a train stuck (stalls.ts) for `JAM_S` seconds, give or take a flicker (not stuck again within `FLICKER_S`).
  * The player's fix: that train taken off the track (`putAway`), and put back `BACK_S` later at its line's first stop
- * where it fits (else the next stop of its line, either way round), on its line, set going. (Stalls' "stuck" comes and goes every few seconds on some rings; counted from the first.)
+ * where it fits (else the next stop of its line, either way round), on its line, set going; the way round its line's
+ * other trains run where one fits so (`facesMate`), so the bar measures the routing, not where a reset happens to land
+ * (simple-11, a figure of eight: put back facing the other one, the two met again each lap). (Stalls' "stuck" comes and goes every few seconds on some rings; counted from the first.)
  *
  * Run by `npm run jams` (scripts/jams.mjs) over the maps in src/play/bugmaps/reference/; the numbers each map gave on
  * main are in its baseline.json, the floor a routing change must not fall below.
@@ -15,8 +17,9 @@ import type { World } from "../game/world";
 import { putAway } from "../game/put-away";
 import { editLine, joinLine } from "../game/lines";
 import { replayBugMap } from "./bugmap";
-import { next } from "../routing/graph";
-import { getPieceDef, pathLength } from "../track";
+import { next, waysFrom } from "../routing/graph";
+import { getPieceDef, pathExitConnector, pathLength, pointsWayFrom, type Layout } from "../track";
+import type { Sim } from "../sim";
 
 /** A train stuck this long (s) is a jam, and is cleared. */
 export const JAM_S = 30;
@@ -142,9 +145,11 @@ export function runJams(world: World, seconds: number, hooks: JamsHooks = {}, se
         if (now < q.at) continue;
         // (Its first stop first, facing either way (one way its cars run back onto a buffer: no room, own-01's forest,
         // never put back), then its line's other stops.)
-        const spots: { piece: number; reversed: boolean; s: number }[] = [];
-        for (const piece of q.pieces) for (const reversed of [false, true]) for (const s of [100, 300, 50, 500]) spots.push({ piece, reversed, s });
-        for (const { piece, reversed, s } of spots) {
+        // (Not facing one of its line's other trains along its way (`facesMate`) where a spot fits so; else as it fits.)
+        const spots: { piece: number; reversed: boolean; s: number; pass: number }[] = [];
+        for (const pass of [0, 1]) for (const piece of q.pieces) for (const reversed of [false, true]) for (const s of [100, 300, 50, 500]) spots.push({ piece, reversed, s, pass });
+        const mates = [...economy.lineIdOf].filter(([, l]) => l === q.lineId).map(([e]) => e);
+        for (const { piece, reversed, s, pass } of spots) {
           // (On the piece: a spot past its far end left the train's front on a cursor off it.)
           const pc = world.layout.getPiece(piece);
           if (!pc || s >= pathLength(getPieceDef(pc.type, pc.flipped).paths[0].geom)) continue;
@@ -163,7 +168,7 @@ export function runJams(world: World, seconds: number, hooks: JamsHooks = {}, se
             for (let c = 0; c < n; c++) if (mine.has(next(world.layout, f, c)?.pieceId ?? -1)) return true;
             return false;
           };
-          if ([...sim.trains()].some((o) => o.id !== placed.trainId && (o.bogies.some((b) => mine.has(b.pieceId)) || ahead(o)))) {
+          if ([...sim.trains()].some((o) => o.id !== placed.trainId && (o.bogies.some((b) => mine.has(b.pieceId)) || ahead(o))) || (pass === 0 && facesMate(world.layout, sim, placed.trainId, mates))) {
             putAway(sim, economy, sim.getTrain(placed.trainId)!.cars[0].id);
             continue;
           }
@@ -213,4 +218,42 @@ export function runJams(world: World, seconds: number, hooks: JamsHooks = {}, se
   let longest = 0;
   for (const s of r.longestStand.values()) longest = Math.max(longest, s);
   return { jams: log.length, arrivals, byEngine: Object.fromEntries(r.arrivals), names: Object.fromEntries([...r.arrivals.keys()].map((e) => [e, names.get(e) ?? (sim.nameOf(e) || String(e))])), longestStand: longest, firstJam: log.length > 0 ? log[0].at : seconds, stuckBefore, standstills: r.standstills.length, firstStandstill: r.standstills.length > 0 ? r.standstills[0].at : null, firstBreak: r.first ? `${r.first.invariant}: ${r.first.what}` : null, log, running, runningMean: runningN > 0 ? runningSum / runningN : 0, seconds };
+}
+
+/**
+ * Does train `trainId`, its way ahead by the points as they lie (up to 200 pieces), come onto a piece one of `mates`
+ * (engines: its line's other trains) is on head on: entered by the end that train runs off it by?
+ */
+function facesMate(layout: Layout, sim: Sim, trainId: number, mates: readonly number[]): boolean {
+  const me = sim.getTrain(trainId);
+  if (!me) return false;
+  const exitOf = (pieceId: number, pathIndex: number, reversed: boolean): number => {
+    const pc = layout.getPiece(pieceId);
+    return pc ? pathExitConnector(getPieceDef(pc.type, pc.flipped), pathIndex, reversed) : -1;
+  };
+  // (Each mate's pieces, and the end it runs off each by: its front's way, as the dispatcher reads a train's facing.)
+  const theirs = new Map<number, number>();
+  for (const e of mates) {
+    const t = sim.findCar(e)?.train;
+    if (!t || t.id === trainId) continue;
+    for (const b of t.bogies) theirs.set(b.pieceId, exitOf(b.pieceId, b.pathIndex, b.reversed));
+  }
+  if (theirs.size === 0) return false;
+  const f = me.bogies[0];
+  let at = f.pieceId;
+  let ex = exitOf(f.pieceId, f.pathIndex, f.reversed);
+  for (let n = 0; n < 200 && ex >= 0; n++) {
+    const nx = next(layout, at, ex);
+    if (!nx || nx.pieceId === f.pieceId) return false;
+    const out = theirs.get(nx.pieceId);
+    if (out !== undefined && out === nx.entry) return true;
+    if (out !== undefined) return false;
+    const ways = waysFrom(layout, nx.pieceId, nx.entry);
+    if (ways.length === 0) return false;
+    const w = ways.length > 1 ? ways.find((x) => x.option === pointsWayFrom(layout, nx.pieceId, nx.entry, ways.length)) : ways[0];
+    if (!w) return false;
+    at = nx.pieceId;
+    ex = w.exit;
+  }
+  return false;
 }
