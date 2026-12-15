@@ -923,3 +923,18 @@ siding, stops [1, 0]. `Q9_IN` stays evidence only. `npm test` on 7 → **6** fai
 
 Design note: `docs/superpowers/specs/2026-12-15-dispatcher-search-ordering.md` (cost of a deeper search, measured, and an
 owed-turn alternative).
+
+### Owed turns and the hand-back: tried, no step
+
+- **`OWED`** (`evidence/2026-12-14-dispatcher/owed.patch`, the design note's alternative, built the other way round:
+  the lone train's moves are refused by the safety rules (single line, head on) or taken, not by the search's order, so
+  an extra search for it can't help; instead the longest-stood train's way to its next passing place or stop is taken in
+  the others' decisions while nobody stands on it or is granted over it). Ring with two loops: at `OWED_S` 60 it never
+  fires (the lone train's longest stand is 55 s): 105/105/26 as before. At 30: 6/5/1. The way is free only in the
+  moments the pair are off it; one then stops just short of it on the ring, the lone one is still refused for the train
+  on its line, and the three stand. Fuzz 22, 37, 125: unchanged. Not committed.
+- **`HAND_TURN` with the hand-back** (`handturn2.patch`): the routed train let past `HAND_COME` once it has stood
+  `HAND_TURN_S` while the hand-run one is wholly in a loop's road with nothing booked on out of it. ring1 unchanged (3
+  routed stops): at those moments the routed one is refused by the loop's points, locked by the hand-run train passing
+  through (`lockedBy`), not by `HAND_COME`. Needs the lock's release and sections' hold at the road's end traced
+  together. Not committed.
