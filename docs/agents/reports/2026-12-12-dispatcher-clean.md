@@ -910,3 +910,16 @@ as (c), where reweighting changed nothing: no step without a deeper search.
 The coordinator's call on (a): match the game's off. "A follower needing the same road" (harness-only, `ownLines`)
 asserts with the dispatcher on what its game twin (single-line working, sections) does: the follower held for X's
 siding, stops [1, 0]. `Q9_IN` stays evidence only. `npm test` on 7 → **6** failed; off 0 failed. No behaviour change.
+
+### The 3 known cases and fair-off: traced, no step
+
+- fuzz 37, 125: a deeper search changes nothing (horizon 2, cap 2000: the same 44 and 41 stops); see the design note.
+- ring1 2×mix opposed and fair-off: a train the dispatcher doesn't run starved by one it does, going round. Off, sections
+  alternate them (ring1: 11 routed stops in 300 s, both moving about half the time). `HAND_TURN`
+  (`evidence/2026-12-14-dispatcher/handturn.patch`: a hand-run train sections have held 20 s for a section the
+  dispatched train is named in gets it, taken in that train's decisions while it stands off it) clears the deadlock break,
+  but the hand-run train then keeps the ring: 3 routed stops. Handing the turn back by letting the routed train past
+  `HAND_COME` once it had waited met the hand-run train head on. Not committed.
+
+Design note: `docs/superpowers/specs/2026-12-15-dispatcher-search-ordering.md` (cost of a deeper search, measured, and an
+owed-turn alternative).
