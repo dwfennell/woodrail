@@ -1015,3 +1015,18 @@ or standing in it, ahead of the signal rule. It refuses the grant at 222 s, but 
 own-07, own-10 identical. Not committed.
 
 own-10: round 3's finding stands (throughput over every wait, no single rule).
+
+### Safety bug, dispatcher off: two trains on points 33 at once (own-12)
+
+The default routing (dispatcher off) lets two trains onto the same points: `oneOwner` "train 211 and train 206 both on
+points 33". Found by the jams bar on own-12 (seeds 2 and 3, at 779 s, after the put-back change moved the run), but it
+needs no clearing to happen: a save of the seed 2 run at 740 s reaches it on a plain replay.
+
+Reproduce (7 trains, the break 40.8 s in):
+
+```
+npm run replay -- docs/superpowers/specs/evidence/2026-12-14-dispatcher/own-12-oneowner-points-33.txt
+```
+
+`first break: oneOwner at 40.8 s: train 211 and train 206 both on points 33 (engine 211) (piece 33)`. Not traced
+further here.
