@@ -145,16 +145,28 @@ One desktop core, with nothing else running. A phone is about 5 times slower.
 ## Gates
 
 - `tsc`, `biome lint src scripts tools`: clean.
-- `npm test`, dispatcher on: **0 failed** of 8,865 (5 before this branch). Four things in the tests were changed for it:
+- `npm test`, dispatcher on: **0 failed**, 8,867 passed (5 failed before this branch). Four things in the tests were changed for it:
   - fuzz 37 and 125 come off the known-wrong list (`cases/known-on.ts`);
   - `dispatcher-knots`, `swap-planner` and `step7` tests run with `PLAN_AHEAD` off, as they test what it replaces;
   - `pairedFollowers` compares signals with no signals by the dispatcher's rules in both;
   - the routing judge gives a line the swap planner could take its longer run when a plan runs it, as it does for the
     swap planner's.
-- `npm test`, dispatcher off: OFF_RESULT
+- `npm test`, dispatcher off: 0 failed, 8,869 passed.
 - Trajectory hashes, dispatcher off, against b8f51fa: 886 sims, 188,530 s, identical. Taken at b986621; since then only
   `plan-*.ts` and tests have changed, and none of `plan-*.ts` runs with the dispatcher off.
 - Not run: the browser suites (`e2e:dispatcher` is the one to run at landing) and `perf:check`.
+
+### After the turning rule was narrowed (0cebdf0)
+
+The numbers above are from before it, but for `npm test`, both ways, which ran on it. What it can change was rerun:
+
+- Graphs from each start, before and after: the same on 106 of the 110 fuzz seeds a plan could take, 165 of 187 routing
+  cases and 13 of 14 simple maps, simple-16 among them. No plan was lost.
+- Simple set, 3 seeds: every map the same, stops and jams (simple-16 95.3, 95-96; simple-08, whose graph changed, 96.3).
+- fz40: 0 broke, 1 stalled (39), as before. Of the later seeds whose graphs changed, 123 and 152 pass whole and 70 as before
+  (stalls only with signals).
+- Balance: seeds 0-200 again, dispatcher on: all 201 result lines the same, the same 6 missing a band.
+- The reference maps have no plan, so nothing there to change; the cost table wasn't taken again.
 
 ## Does it pass?
 
@@ -166,8 +178,7 @@ what today's dispatcher is short by. No map has more jams than today; simple-11 
 ## What next
 
 1. **Land it behind the switch.** It takes the last five test failures off the dispatcher's list.
-2. **One decision to confirm**: a train that can't make its rounds by its own and spare line ends may turn at any line's end.
-   It's what the game does, and simple-16 needs it.
+2. **Nothing left to decide on turning**: own, spare and routed ends only (A1), with a test.
 3. **Signals next** (unknown 4). 14 of 200 fuzz seeds stall only because signals keep the plan off, and simple-18 is
    the one simple map it isn't tried on for that. The oracle already has the block rule; one-way signals need the
    "only where no other way" rule.
