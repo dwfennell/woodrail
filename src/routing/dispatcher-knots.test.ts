@@ -17,6 +17,7 @@ import { appendPiece, connectorRef, Layout, type PieceTypeId } from "../track";
 import { chain, loopOn } from "../economy/loop-fixtures";
 import { HarnessRun } from "./harness";
 import { KNOT } from "./dispatcher";
+import { PLAN_AHEAD } from "./plan-ahead";
 import { allCases, scenarioOf } from "./cases/cases";
 
 const S: PieceTypeId = "straight-216";
@@ -24,12 +25,16 @@ const CARS: CarKind[] = ["engine", "timber", "timber"];
 
 describe("the dispatcher's knots", { timeout: 120_000 }, () => {
   let was = false;
+  const plan = PLAN_AHEAD.on;
   beforeEach(() => {
     was = HarnessRun.dispatch;
     HarnessRun.dispatch = true;
+    // (Its own rules, as on a network no plan runs: these small ones are run from a plan otherwise, `plan-ahead.test.ts`.)
+    PLAN_AHEAD.on = false;
   });
   afterEach(() => {
     HarnessRun.dispatch = was;
+    PLAN_AHEAD.on = plan;
   });
 
   const trap = () =>

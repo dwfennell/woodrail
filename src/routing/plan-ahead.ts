@@ -16,7 +16,7 @@
  *   detection read it as they do any other; the dispatcher's search and rules never see these trains.
  */
 import type { Layout } from "../track";
-import { SIM_HZ, stopDistance, type Sim, type Train } from "../sim";
+import { SIM_HZ, STAND_SHORT, stopDistance, type Sim, type Train } from "../sim";
 import { connectorRef, getPieceDef, pathLength } from "../track";
 import { ENGINE_SPEED, TURNBACK_TICKS } from "../sim/sim";
 import { trainLength } from "../sim/train-cars";
@@ -42,10 +42,12 @@ const AGAIN_S = 30;
 /** A move not granted this long (s) after the plan had it is late: planned again, at most every `LATE_EVERY_S`. */
 const LATE_S = 3;
 const LATE_EVERY_S = 5;
+/** A train standing this long (s) short of its grant ends the plan. */
+const SHORT_S = 10;
 /** While the next plan is made (a second or two, a slice a tick), the moves due within this (s) stand and go on. */
 const FIXED_S = 4;
-/** The timed search's (`TimedOptions`): nodes kept, evenness, how much what must clear its way counts. */
-const TIMED = { horizon: HORIZON_S, beam: 60, fair: 1, clear: 0.5 };
+/** The timed search's weights (`TimedOptions`), set on the failing cases, the spare-end cases and the simple maps. */
+const TIMED = { horizon: HORIZON_S, beam: 60, fair: 1, clear: 0.5, long: 0.05, due: 1 };
 /** Slices a tick: of states of the graph's search (each `GRAPH_SLICE`), and nodes of the timed one's. */
 const GRAPH_SLICE = 48;
 const TIMED_SLICE = 48;
@@ -57,6 +59,8 @@ const ASK_LOOK = 200;
 const TO_END = 1000;
 /** After a plan dropped, how long (ticks) before it's taken up again with nothing changed. */
 const RETRY = 10 * SIM_HZ;
+/** A graph found but the trains not to be found in it this long (ticks): searched afresh. */
+const TAKE_MAX = 20 * SIM_HZ;
 /** …after a search that found none from where they stood: doubled each time, to `NONE_MAX`. */
 const NONE = 60 * SIM_HZ;
 const NONE_MAX = 960 * SIM_HZ;
@@ -75,6 +79,8 @@ export interface PlanAheadHost {
   /** How far (mm) the train's nose is from its hold's end. */
   gapTo(train: Train, h: Hold): number;
   granted(engine: number): void;
+  /** Handed to sections by the dispatcher (its `released`)? */
+  released(engine: number): boolean;
 }
 
 /** One train on a planned network. */
@@ -96,6 +102,11 @@ interface Run {
   /** The stop it's at (−1: none), and how long (s) it has been worked there. */
   atStop: number;
   stood: number;
+  /** How long (s) it has stood waiting for its next grant; and short of the end of what it's granted (held by the sim's or the router's own guard). */
+  stands: number;
+  short: number;
+  /** When it was last at a stop (tick). */
+  served: number;
 }
 
 interface Planned {
@@ -129,6 +140,8 @@ interface Network {
   /** Not tried again before this tick with nothing changed. */
   retry: number;
   none: number;
+  /** Its graph found and its trains not yet in it, since (tick; −1: not so). */
+  since: number;
   dwell: number[][];
 }
 
@@ -186,7 +199,7 @@ export class PlanAhead {
         this.forget(id, n, "changed");
       }
     for (const [id, w] of nets)
-      if (!this.nets.has(id)) this.nets.set(id, { sig: w.sig, engines: w.engines, search: null, graph: null, ideal: null, idealOf: "", times: null, on: false, runs: [], list: [], making: null, from: 0, planned: -Infinity, until: 0, retry: 0, none: NONE, dwell: w.engines.map(() => []) });
+      if (!this.nets.has(id)) this.nets.set(id, { sig: w.sig, engines: w.engines, search: null, graph: null, ideal: null, idealOf: "", times: null, on: false, runs: [], list: [], making: null, from: 0, planned: -Infinity, until: 0, retry: 0, none: NONE, since: -1, dwell: w.engines.map(() => []) });
     return changed;
   }
 
@@ -294,6 +307,12 @@ export class PlanAhead {
     n.retry = this.host.sim.ticks + RETRY;
   }
 
+  /** Is a plan being worked out for this train's network, or one found and about to be taken up? */
+  awaited(engine: number): boolean {
+    for (const n of this.nets.values()) if (!n.on && (n.search || n.graph) && n.engines.includes(engine)) return true;
+    return false;
+  }
+
   /** Search for a network's plan, and take it over once there is one. */
   private take(n: Network, look: number): void {
     const { sim, layout } = this.host;
@@ -306,7 +325,7 @@ export class PlanAhead {
           const r = this.host.route(e)!;
           const lane = this.laneOf(e, t);
           if (!lane) return;
-          trains.push({ key: e, elems: lane, length: trainLength(t), stops: this.stopsOf(e, r.stops) });
+          trains.push({ key: e, elems: lane, length: this.needs(t), stops: this.stopsOf(e, r.stops) });
         }
         n.times = { speed: ENGINE_SPEED, turn: TURNBACK_TICKS / SIM_HZ, dwell: (k, i) => n.dwell[k][i] ?? 3 };
         n.search = planGraph(layout, trains, PLAN_STATES, n.times, GRAPH_SLICE);
@@ -329,6 +348,15 @@ export class PlanAhead {
       return;
     }
     if (look === 0) return;
+    if (n.engines.some((e) => this.host.released(e))) return;
+    // (Not found in it for a while (standing where it has no place, or none to go on from): looked for afresh.)
+    if (n.since < 0) n.since = sim.ticks;
+    else if (sim.ticks - n.since > TAKE_MAX) {
+      n.graph = null;
+      n.ideal = null;
+      n.since = -1;
+      return;
+    }
     // (Each train where its hold as it is now ends: its place in the graph.)
     const g = n.graph;
     const runs: Run[] = [];
@@ -340,20 +368,33 @@ export class PlanAhead {
       const f = this.frontOf(t);
       const at = lane.findIndex((x) => x.p * 8 + x.en === f);
       if (at < 0) return;
-      let place = g.placeOf(k, this.trim(lane, g.trains[k].length));
+      const es = this.trim(lane, g.trains[k].length);
+      const last = es[es.length - 1];
+      let place: number;
       let turning = -1;
-      if (place < 0) return;
-      // (Granted to the end of the line: it turns there, whatever is decided now.)
-      if (atEnd(layout, lane[lane.length - 1])) {
-        const m = g.places[k][place].moves.find((x) => x.turn && x.path.length === 0);
-        if (!m) return;
-        place = m.to;
+      let still = false;
+      if (atEnd(layout, last)) {
+        // (Granted to the end of the line: it turns there, whatever is decided now.)
+        place = g.placeOf(k, [...es].reverse().map((x) => ({ p: x.p, en: x.ex, ex: x.en })), last.p);
         turning = sim.ticks;
+      } else {
+        place = g.placeOf(k, es);
+        // (Turned at the end of the line, and standing there yet.)
+        const tail = { p: es[0].p, en: es[0].ex, ex: es[0].en };
+        if (t.speed === 0 && atEnd(layout, tail)) {
+          const at2 = g.placeOf(k, es, tail.p);
+          if (at2 >= 0) {
+            place = at2;
+            still = true;
+          }
+        }
       }
-      runs.push({ key: e, length: g.trains[k].length, lane, at, place, turning, still: false, behind: false, atStop: -1, stood: 0 });
+      if (place < 0) return;
+      runs.push({ key: e, length: g.trains[k].length, lane, at, place, turning, still, behind: false, atStop: -1, stood: 0, stands: 0, short: 0, served: sim.ticks });
     }
     if (g.safe(g.code(runs.map((r) => r.place))) < 0) return;
     n.runs = runs;
+    n.since = -1;
     n.on = true;
     n.planned = -Infinity;
     for (const r of runs) {
@@ -388,8 +429,35 @@ export class PlanAhead {
     return pathLength(path.geom);
   }
 
-  /** The track from under a train's tail to its hold's end as it is now; null: off its hold's way. */
+  /**
+   * The track from under a train's tail to its hold's end as it is now; null: off its hold's way. Never on a buffer: a
+   * train just turned at one, its tail over it still, has the pieces ahead it's as long as (as its place there).
+   */
   private laneOf(engine: number, t: Train): Elem[] | null {
+    const { layout } = this.host;
+    const lane = this.heldLane(engine, t);
+    if (!lane) return null;
+    while (lane.length > 1 && layout.getPiece(lane[lane.length - 1].p)?.type.startsWith("buffer")) lane.pop();
+    if (!atEnd(layout, { p: lane[0].p, en: lane[0].ex, ex: lane[0].en })) return lane;
+    let sum = 0;
+    for (const e of lane) sum += this.lenOf(e);
+    while (sum < this.needs(t)) {
+      const f = lane[lane.length - 1];
+      const nx = next(layout, f.p, f.ex);
+      const w = nx ? waysFrom(layout, nx.pieceId, nx.entry)[0] : undefined;
+      if (!nx || !w || w.exit < 0) break;
+      lane.push({ p: nx.pieceId, en: nx.entry, ex: w.exit });
+      sum += this.lenOf(lane[lane.length - 1]);
+    }
+    return lane;
+  }
+
+  /** The track a train needs clear: held, it stands `STAND_SHORT` short of a joint, its tail that much further back. */
+  private needs(t: Train): number {
+    return trainLength(t) + STAND_SHORT + 1;
+  }
+
+  private heldLane(engine: number, t: Train): Elem[] | null {
     const { layout } = this.host;
     const lane = elemsOf(layout, t, 16);
     if (lane.length === 0) return null;
@@ -544,12 +612,19 @@ export class PlanAhead {
       if (route.at) {
         if (r.atStop < 0) r.stood = 0;
         r.atStop = i;
+        r.served = sim.ticks;
         if (busy[k] && t.turnback < 0) r.stood += ticks / SIM_HZ;
       }
       const h = holds.get(r.key);
       if (h) {
         if (h.trainId !== t.id) h.trainId = t.id;
-        const waits = t.speed === 0 && !busy[k] && r.turning < 0 && this.host.gapTo(t, h) < 2;
+        const stands = t.speed === 0 && !busy[k];
+        const waits = stands && r.turning < 0 && this.host.gapTo(t, h) < 2;
+        r.stands = waits ? r.stands + ticks / SIM_HZ : 0;
+        // (Held short of its grant, or not turning where it should: the plan and the track disagree. Counted, and the
+        // network the dispatcher's again.)
+        r.short = stands && !waits ? r.short + ticks / SIM_HZ : 0;
+        if (r.short > SHORT_S) return this.drop(n, r.turning >= 0 ? "no turn" : `held short: ${sim.heldHow(t.id) ?? "other"}`);
         if (waits) {
           if (h.stood < 0) h.stood = sim.ticks;
         } else if (h.stood >= 0) {
@@ -619,7 +694,7 @@ export class PlanAhead {
     }
     n.list = n.list.filter((x) => x.fixed);
     // (How long each stands at its stops, and so what it would do alone: as last measured.)
-    n.making = this.planner(n, { at, ready, next: nexts, lost: n.runs.map(() => 0) });
+    n.making = this.planner(n, { at, ready, next: nexts, stood: n.runs.map((r) => r.stands), unserved: n.runs.map((r) => (this.host.sim.ticks - r.served) / SIM_HZ) });
     n.from = t;
     n.planned = t;
     this.stats.plans++;

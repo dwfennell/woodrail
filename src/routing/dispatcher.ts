@@ -611,6 +611,7 @@ export class Dispatcher {
           setHold: (h, end, path) => this.setHold(h, end, path),
           gapTo: (t, h) => this.gapTo(t, h),
           granted: (e) => host.granted?.(e),
+          released: (e) => this.released(e),
         })
       : null;
     // (A table another dispatcher on this sim left: not its holds.)
@@ -1863,7 +1864,8 @@ export class Dispatcher {
         this.q9Grants++;
       }
     }
-    if (to < 0 && (this.handOff(engine) || this.handAside(engine, members.map((m) => placed[m].key)))) return;
+    // (Not handed over while a plan is worked out for its network (`plan-ahead.ts`).)
+    if (to < 0 && !this.planAhead?.awaited(engine) && (this.handOff(engine) || this.handAside(engine, members.map((m) => placed[m].key)))) return;
     // (Why, for the reservation shadow (`policyHold`): the search's order with its move free and no other rule against it,
     // or a dead end one train at a time; anything else (its way taken, a single line, head on, nose to nose, locked
     // points) is checked against the core as a hold for want of track.)

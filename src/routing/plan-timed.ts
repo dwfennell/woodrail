@@ -23,7 +23,9 @@ export interface PlanStart {
   at: number[];
   ready: number[];
   next: number[];
-  lost: number[];
+  /** How long (s) each has stood waiting already; and how long since it was last at a stop. */
+  stood: number[];
+  unserved: number[];
 }
 
 export interface TimedMove {
@@ -135,6 +137,9 @@ interface Node {
   next: number[];
   lost: number[];
   free: Float64Array;
+  /** Since when each has stood (s; when it was ready), and what long stands have cost so far. */
+  since: number[];
+  long: number;
   /** Trains (bits) waiting where they are till another moves. */
   wait: number;
   cost: number;
@@ -149,7 +154,18 @@ export interface TimedOptions {
   fair: number;
   /** How much the running others must do first to clear its way counts (`PlanGraph.guide`), against time lost. */
   clear: number;
+  /** What one unbroken stand past `LONG_S` costs, by the square of the seconds over. */
+  long: number;
+  /** How much of the time a train is overdue at a stop counts as lost from the start. */
+  due: number;
 }
+
+/** Overdue: longer since its last stop than this many times what it takes between stops alone; counted to so many seconds. */
+const DUE = 1.5;
+const DUE_MAX = 180;
+
+/** A stand this long (s) is nothing out of the way: past it, dearer the longer. */
+const LONG_S = 20;
 
 /** The clock's grain (s) the beam is kept by. */
 const STEP_S = 0.5;
@@ -167,8 +183,9 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
     return t;
   };
   const lost = new Array<number>(n);
+  const longOf = (stand: number) => (stand > LONG_S ? opts.long * (stand - LONG_S) * (stand - LONG_S) : 0);
   const costOf = (x: Node) => {
-    let c = 0;
+    let c = x.long;
     const s = g.safe(g.code(x.at));
     const now = clockOf(x.ready, x.wait);
     // (Lost so far, standing since it was ready, and what others must do first to clear its way.)
@@ -181,6 +198,7 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
     for (let k = 0; k < n; k++) {
       const over = lost[k] - lo;
       c += (w[k] / mean) * lost[k] + opts.fair * over * over * 0.01;
+      if (now < Infinity) c += longOf(now - x.since[k]);
     }
     return c;
   };
@@ -196,7 +214,7 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
     const b = Math.min(last, Math.max(cur, Math.floor(clock / STEP_S)));
     (buckets[b] ??= []).push(x);
   };
-  put({ at: start.at.slice(), ready: start.ready.slice(), next: start.next.slice(), lost: start.lost.slice(), free: new Float64Array(g.num.size), wait: 0, cost: 0, up: null, move: null });
+  put({ at: start.at.slice(), ready: start.ready.slice(), next: start.next.slice(), lost: start.unserved.map((s, k) => opts.due * Math.min(DUE_MAX, Math.max(0, s - (DUE * ideal.lap[k]) / g.trains[k].stops.length))), since: start.stood.map((s, k) => Math.min(start.ready[k], 0) - s), long: 0, free: new Float64Array(g.num.size), wait: 0, cost: 0, up: null, move: null });
   const occ = new Int32Array(g.num.size).fill(-1);
   let work = 0;
   // (Never cut short of anything past this step: the best of it is expanded till something is.)
@@ -252,9 +270,10 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
         const to = g.places[k][m.to];
         for (const p of here.nums) if (!to.nums.includes(p)) free[p] = clearAt;
         for (const p of m.nums) if (!to.nums.includes(p)) free[p] = clearAt;
-        const c: Node = { at: x.at.slice(), ready: x.ready.slice(), next: x.next.slice(), lost: x.lost.slice(), free, wait: 0, cost: 0, up: x, move: { k, from: x.at[k], move: mi, start: begin, end } };
+        const c: Node = { at: x.at.slice(), ready: x.ready.slice(), next: x.next.slice(), lost: x.lost.slice(), since: x.since.slice(), long: x.long + longOf(begin - x.since[k]), free, wait: 0, cost: 0, up: x, move: { k, from: x.at[k], move: mi, start: begin, end } };
         c.at[k] = m.to;
         c.ready[k] = end;
+        c.since[k] = end;
         c.next[k] = nx;
         c.lost[k] += lost;
                 put(c);
