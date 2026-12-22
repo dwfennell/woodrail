@@ -401,6 +401,8 @@ export interface DispatcherHost {
    * the count of grants overruled (`overruled`: dispatcher spec §13.5 step 1).
    */
   overruled?(train: Train): string | null;
+  /** All the tracks of the depot whose track `piece` is, on this engine's railway (`plan-ahead.ts`: it picks which). */
+  tracks?(engine: number, piece: number): readonly number[];
   /** The train (its engine) the router's points wait for this one names, or −1 (none). */
   pointsWaitBy?(engine: number): number;
   /** Its line (−1: none), and is sections' swap planner taking that line (`HANDOFF`)? */
@@ -602,6 +604,7 @@ export class Dispatcher {
           layout: host.layout,
           sim: host.sim,
           route: host.route,
+          ...(host.tracks ? { tracks: (e: number, p: number) => host.tracks!(e, p) } : {}),
           busy: (t, e) => host.busy(t, e),
           drive: (t) => host.drive(t),
           holds: this.holdsBy,
@@ -644,10 +647,11 @@ export class Dispatcher {
   /** Call after each sim tick. */
   tick(): void {
     const { sim, layout } = this.host;
-    if (sim.ticks % LOOK_TICKS) return;
-    let changed = false;
-    // (Small networks run from a plan (`plan-ahead.ts`): their trains' holds are the plan's; it decides nothing for them.)
-    if (this.planAhead?.look(LOOK_TICKS)) changed = true;
+    // (Small networks run from a plan (`plan-ahead.ts`): their trains' holds are the plan's; it decides nothing for
+    // them. A slice of its searches each tick.)
+    const look = sim.ticks % LOOK_TICKS === 0;
+    let changed = this.planAhead?.tick(look ? LOOK_TICKS : 0) ?? false;
+    if (!look) return;
     const planned = this.planAhead?.has;
     const live = new Set<number>();
     const asking: number[] = [];

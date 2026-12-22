@@ -31,8 +31,8 @@ export interface PlanAheadTrain {
   elems: Elem[];
   /** The track it needs clear (mm): its length and the little it stands short of a joint. */
   length: number;
-  /** Its stops' pieces, in its route's order. */
-  stops: number[];
+  /** Its stops in its route's order: each the pieces that count as it (a depot's tracks; the same array for the same stop). */
+  stops: readonly (readonly number[])[];
 }
 
 /** A move from one place to the next: the pieces its front runs onto, how far (mm), and whether it turns there. */
@@ -51,8 +51,11 @@ export interface PlaceMove {
   part: number;
 }
 
-/** Does this move bring its train to a stop on piece `stop`? (Part way onto a piece another stands on, not.) */
-export const comesTo = (m: PlaceMove, stop: number): boolean => m.part !== stop && m.path.includes(stop);
+/** Does this move bring its train to `stop` (its pieces)? (Part way onto a piece another stands on, not.) */
+export function comesTo(m: PlaceMove, stop: readonly number[]): boolean {
+  for (const p of m.path) if (p !== m.part && stop.includes(p)) return true;
+  return false;
+}
 
 export interface Place {
   elems: Elem[];
@@ -102,6 +105,28 @@ export function mayMove(places: readonly (readonly Place[])[], at: readonly numb
   return true;
 }
 
+/** Alone on the map, can a train go round all its stops for good from its first place? */
+function rounds(places: readonly Place[], stops: readonly (readonly number[])[]): boolean {
+  // (From where it comes to each stop in turn, a way to the next: twice round, so it's where it was.)
+  let from = new Set<number>([0]);
+  for (let i = 0; i < stops.length * 2 + 1; i++) {
+    const seen = new Set(from);
+    const at = new Set<number>();
+    const todo = [...from];
+    while (todo.length > 0) {
+      const p = todo.pop()!;
+      for (const m of places[p].moves) {
+        if (m.behind >= 0) continue;
+        if (comesTo(m, stops[i % stops.length])) at.add(m.to);
+        if (!seen.has(m.to)) (seen.add(m.to), todo.push(m.to));
+      }
+    }
+    if (at.size === 0) return false;
+    from = at;
+  }
+  return true;
+}
+
 const keyOf = (es: readonly Elem[]) => es.map((e) => `${e.p}.${e.en}.${e.ex}`).join(",");
 
 /**
@@ -131,7 +156,7 @@ export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], ma
   const isBuffer = (p: number) => layout.getPiece(p)?.type.startsWith("buffer") ?? false;
   // (The plain track from an end back to the first points: its own line end with one of its stops there, or a spare one
   // with no industry and no train's stop, as the oracle's "spare".)
-  const allStops = new Set(trains.flatMap((t) => t.stops));
+  const allStops = new Set(trains.flatMap((t) => t.stops.flat()));
   const stretch = (p: number): number[] => {
     const out: number[] = [];
     const seen = new Set<number>();
@@ -185,8 +210,12 @@ export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], ma
   const starts: number[] = [];
   for (let k = 0; k < n; k++) {
     const t = trains[k];
-    const stops = new Set(t.stops);
+    const stops = new Set(t.stops.flat());
+    // (At its own line ends and spare ones, as the oracle has it. One that can't make its rounds so (its stops along a
+    // line that ends past another's, as its plan as routed runs) turns at any line's end.)
+    let any = false;
     const mayTurn = (p: number): boolean => {
+      if (any) return true;
       const st = stretch(p);
       return st.some((q) => stops.has(q)) || st.every((q) => !allStops.has(q) && !layout.getPiece(q)!.type.startsWith("depot"));
     };
@@ -196,8 +225,8 @@ export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], ma
       while (i > 0 && sum < t.length) sum += lenOf(es[--i]);
       return { es: es.slice(i), slack: Math.max(0, sum - t.length) };
     };
-    const mine: Place[] = [];
-    const ids = new Map<string, number>();
+    let mine: Place[] = [];
+    let ids = new Map<string, number>();
     const add = (es: Elem[], slack: number, end = -1): number => {
       const kk = `${keyOf(es)}~${end}`;
       let id = ids.get(kk);
@@ -210,65 +239,72 @@ export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], ma
     const restOk = (es: readonly Elem[]) => es.every((e) => !sw(e.p)) || es.some((e) => stops.has(e.p));
     const turned = (es: readonly Elem[]): Elem[] => [...es].reverse().map((x) => ({ p: x.p, en: x.ex, ex: x.en }));
     const s0 = trimmed(t.elems);
-    starts.push(add(s0.es, s0.slack));
-    for (let i = 0; i < mine.length; i++) {
-      if (mine.length > MAX_PLACES) return null;
-      if (i % slice === slice - 1) yield;
-      const from = mine[i];
-      const f0 = from.elems[from.elems.length - 1];
-      // (Only where it stands when the plan is made: at a line's end, not turned yet.)
-      if (atEnd(layout, f0)) {
-        if (mayTurn(f0.p)) {
-          const es = turned(from.elems);
-          from.moves.push({ to: add(es, from.slack, f0.p), path: [], run: [], nums: [], mm: 0, turn: true, behind: -1, end: f0.p, part: -1 });
+    for (let pass = 0; pass < 2; pass++) {
+      any = pass === 1;
+      mine = [];
+      ids = new Map();
+      add(s0.es, s0.slack);
+      for (let i = 0; i < mine.length; i++) {
+        if (mine.length > MAX_PLACES) return null;
+        if (i % slice === slice - 1) yield;
+        const from = mine[i];
+        const f0 = from.elems[from.elems.length - 1];
+        // (Only where it stands when the plan is made: at a line's end, not turned yet.)
+        if (atEnd(layout, f0)) {
+          if (mayTurn(f0.p)) {
+            const es = turned(from.elems);
+            from.moves.push({ to: add(es, from.slack, f0.p), path: [], run: [], nums: [], mm: 0, turn: true, behind: -1, end: f0.p, part: -1 });
+          }
+          continue;
         }
-        continue;
-      }
-      let frontier: { es: Elem[]; path: Elem[]; mm: number; against: boolean }[] = [{ es: from.elems, path: [], mm: 0, against: false }];
-      const found: { es: Elem[]; slack: number; path: Elem[]; mm: number; turn: boolean; behind: number; end: number; part: number }[] = [];
-      for (let depth = 0; depth < 12 && frontier.length > 0; depth++) {
-        const on: typeof frontier = [];
-        for (const c of frontier) {
-          const f = c.es[c.es.length - 1];
-          const nx = next(layout, f.p, f.ex);
-          if (!nx || isBuffer(nx.pieceId)) continue;
-          const against = c.against || againstOneWay(layout, f.p, f.ex);
-          if (against && oneWay) continue;
-          for (const w of waysFrom(layout, nx.pieceId, nx.entry)) {
-            if (w.exit < 0) continue;
-            const e = { p: nx.pieceId, en: nx.entry, ex: w.exit };
-            const tr = trimmed([...c.es, e]);
-            if (new Set(tr.es.map((x) => x.p)).size < tr.es.length) continue;
-            const path = [...c.path, e];
-            const mm = c.mm + lenOf(e);
-            if (atEnd(layout, e)) {
-              if (restOk(tr.es) && mayTurn(e.p)) found.push({ es: turned(tr.es), slack: tr.slack, path, mm, turn: true, behind: -1, end: e.p, part: -1 });
-            } else {
-              if (restOk(tr.es)) found.push({ ...tr, path, mm, turn: false, behind: -1, end: -1, part: -1 });
-              else on.push({ es: [...c.es, e], path, mm, against });
-            }
-            // (Or up close to another train standing at the end of the line ahead, and turned there.)
-            const ahead = toEnd(e);
-            // (At any line's end, its own or not, as the oracle and the sim have it.)
-            if (!ahead) continue;
-            for (let j = 0; j < n; j++) {
-              if (j === k || trains[j].key === t.key) continue;
-              const cut = ahead.mm - trains[j].length - CLOSE_GAP;
-              if (cut <= 0 || cut > lenOf(e)) continue;
-              const es = [...c.es, e];
-              let sum = cut;
-              let q = es.length - 1;
-              while (q > 0 && sum < t.length) sum += lenOf(es[--q]);
-              const body = es.slice(q);
-              if (sum < t.length || !restOk(body)) continue;
-              found.push({ es: turned(body), slack: sum - t.length, path, mm: c.mm + cut, turn: true, behind: j, end: ahead.end, part: e.p });
+        let frontier: { es: Elem[]; path: Elem[]; mm: number; against: boolean }[] = [{ es: from.elems, path: [], mm: 0, against: false }];
+        const found: { es: Elem[]; slack: number; path: Elem[]; mm: number; turn: boolean; behind: number; end: number; part: number }[] = [];
+        for (let depth = 0; depth < 12 && frontier.length > 0; depth++) {
+          const on: typeof frontier = [];
+          for (const c of frontier) {
+            const f = c.es[c.es.length - 1];
+            const nx = next(layout, f.p, f.ex);
+            if (!nx || isBuffer(nx.pieceId)) continue;
+            const against = c.against || againstOneWay(layout, f.p, f.ex);
+            if (against && oneWay) continue;
+            for (const w of waysFrom(layout, nx.pieceId, nx.entry)) {
+              if (w.exit < 0) continue;
+              const e = { p: nx.pieceId, en: nx.entry, ex: w.exit };
+              const tr = trimmed([...c.es, e]);
+              if (new Set(tr.es.map((x) => x.p)).size < tr.es.length) continue;
+              const path = [...c.path, e];
+              const mm = c.mm + lenOf(e);
+              if (atEnd(layout, e)) {
+                if (restOk(tr.es) && mayTurn(e.p)) found.push({ es: turned(tr.es), slack: tr.slack, path, mm, turn: true, behind: -1, end: e.p, part: -1 });
+              } else {
+                if (restOk(tr.es)) found.push({ ...tr, path, mm, turn: false, behind: -1, end: -1, part: -1 });
+                else on.push({ es: [...c.es, e], path, mm, against });
+              }
+              // (Or up close to another train standing at the end of the line ahead, and turned there.)
+              const ahead = toEnd(e);
+              // (At any line's end, its own or not, as the oracle and the sim have it.)
+              if (!ahead) continue;
+              for (let j = 0; j < n; j++) {
+                if (j === k || trains[j].key === t.key) continue;
+                const cut = ahead.mm - trains[j].length - CLOSE_GAP;
+                if (cut <= 0 || cut > lenOf(e)) continue;
+                const es = [...c.es, e];
+                let sum = cut;
+                let q = es.length - 1;
+                while (q > 0 && sum < t.length) sum += lenOf(es[--q]);
+                const body = es.slice(q);
+                if (sum < t.length || !restOk(body)) continue;
+                found.push({ es: turned(body), slack: sum - t.length, path, mm: c.mm + cut, turn: true, behind: j, end: ahead.end, part: e.p });
+              }
             }
           }
+          frontier = on;
         }
-        frontier = on;
+        for (const x of found) from.moves.push({ to: add(x.es, x.slack, x.behind < 0 ? x.end : -2), path: x.path.map((e) => e.p), run: x.path, nums: numsOf(x.path.map((e) => e.p)), mm: x.mm + (from.end !== -1 ? from.slack : 0), turn: x.turn, behind: x.behind, end: x.end, part: x.part });
       }
-      for (const x of found) from.moves.push({ to: add(x.es, x.slack, x.behind < 0 ? x.end : -2), path: x.path.map((e) => e.p), run: x.path, nums: numsOf(x.path.map((e) => e.p)), mm: x.mm + (from.end !== -1 ? from.slack : 0), turn: x.turn, behind: x.behind, end: x.end, part: x.part });
+      if (rounds(mine, t.stops)) break;
     }
+    starts.push(0);
     places.push(mine);
     index.push(ids);
   }
@@ -334,7 +370,7 @@ export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], ma
   let ops = 0;
   const big = slice * 32;
   const stopsOf = trains.map((t) => new Set(t.stops));
-  const covers = places.map((ps, k) => ps.map((pl) => pl.elems.filter((e) => stopsOf[k].has(e.p)).map((e) => e.p)));
+  const covers = places.map((ps, k) => ps.map((pl) => [...stopsOf[k]].filter((st) => pl.elems.some((e) => st.includes(e.p)))));
   for (let s = 0; s < N; s++) {
     if (idx[s] !== -1) continue;
     const work: number[] = [s];
@@ -369,7 +405,7 @@ export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], ma
         comp.push(w);
       } while (w !== v);
       if (comp.length < 2) continue;
-      const seen = trains.map(() => new Set<number>());
+      const seen = trains.map(() => new Set<readonly number[]>());
       let left = trains.reduce((a, _, k) => a + stopsOf[k].size, 0);
       for (const x of comp) {
         if (++ops % big === 0) yield;
@@ -455,7 +491,7 @@ export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], ma
   yield;
   const guide: Float32Array[][] = [];
   for (let k = 0; k < n; k++) {
-    const byPiece = new Map<number, Float32Array>();
+    const byPiece = new Map<readonly number[], Float32Array>();
     for (const stop of trains[k].stops) {
       if (byPiece.has(stop)) continue;
       const d = new Float32Array(count).fill(Infinity);

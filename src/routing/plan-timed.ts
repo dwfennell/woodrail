@@ -44,67 +44,89 @@ export interface TimedPlan {
   lost: number[];
 }
 
-/** Ideal times to each stop, by train: `to[k][i][place]` the seconds from a place to stop `i` alone on the map. */
+/** What each train would do alone on the map: what its time lost is counted against. */
 export interface IdealTimes {
+  /** `to[k][i][place]`: the seconds from a place to stop `i`. */
   to: Float64Array[][];
-  /** The best a train does from its stop `i` to the one after. */
-  leg: number[][];
+  /**
+   * `far[k][i][place]`: the seconds, at best, from a place heading for stop `i` till it has made its next `AHEAD` laps'
+   * stops; `near`: one stop fewer. So which way it faces as it comes to a stop counts (the way round to the next one).
+   */
+  far: Float64Array[][];
+  near: Float64Array[][];
+  /** A lap of its route (s), stops and all. */
+  lap: number[];
 }
 
-/** A stop's index after `i`, past stops at the same piece (one visit). */
-export function stopAfter(stops: readonly number[], i: number): number {
+/** A stop's index after `i`, past the same stop again (one visit). */
+export function stopAfter(stops: readonly (readonly number[])[], i: number): number {
   for (let q = 1; q <= stops.length; q++) if (stops[(i + q) % stops.length] !== stops[i]) return (i + q) % stops.length;
   return i;
 }
 
-export function idealTimes(g: PlanGraph, times: PlanTimes): IdealTimes {
-  const to: Float64Array[][] = [];
-  const leg: number[][] = [];
-  g.trains.forEach((t, k) => {
+/** Laps `IdealTimes.far` looks ahead (and at least so many stops). */
+const AHEAD = 2;
+const AHEAD_STOPS = 6;
+
+/** A generator, as the searches are: a slice a stop. */
+export function* idealTimes(g: PlanGraph, times: PlanTimes): Generator<void, IdealTimes> {
+  const out: IdealTimes = { to: [], far: [], near: [], lap: [] };
+  for (let k = 0; k < g.trains.length; k++) {
+    const t = g.trains[k];
     const ps = g.places[k];
     const back: { from: number; w: number; m: PlaceMove }[][] = ps.map(() => []);
     ps.forEach((p, i) => {
       for (const m of p.moves) back[m.to].push({ from: i, w: m.mm / times.speed + (m.turn ? times.turn : 0), m });
     });
-    const byPiece = new Map<number, Float64Array>();
-    to.push(
-      t.stops.map((stop) => {
-        const hit = byPiece.get(stop);
-        if (hit) return hit;
-        // (To the end of the move that comes onto it.)
-        const d = new Float64Array(ps.length).fill(Infinity);
-        const heap: number[] = [];
-        for (let i = 0; i < ps.length; i++)
-          for (const b of back[i])
-            if (comesTo(b.m, stop) && b.w < d[b.from]) {
-              d[b.from] = b.w;
-              heap.push(b.from);
-            }
-        // (Few places: a plain relaxation to rest.)
-        while (heap.length > 0) {
-          const i = heap.shift()!;
-          for (const b of back[i])
-            if (d[i] + b.w < d[b.from] - 1e-9) {
-              d[b.from] = d[i] + b.w;
-              heap.push(b.from);
-            }
-        }
-        byPiece.set(stop, d);
-        return d;
-      }),
-    );
-    leg.push(
-      t.stops.map((stop, i) => {
-        const d = to[k][stopAfter(t.stops, i)];
-        let best = Infinity;
-        ps.forEach((p) => {
-          for (const m of p.moves) if (comesTo(m, stop)) best = Math.min(best, d[m.to]);
-        });
-        return best;
-      }),
-    );
-  });
-  return { to, leg };
+    /** From each place, the seconds till it has come to `stop`, `then` more from where it is then. */
+    const till = (stop: readonly number[], then: (place: number) => number): Float64Array => {
+      const d = new Float64Array(ps.length).fill(Infinity);
+      const todo: number[] = [];
+      for (let i = 0; i < ps.length; i++)
+        for (const b of back[i])
+          if (comesTo(b.m, stop) && b.w + then(i) < d[b.from]) {
+            d[b.from] = b.w + then(i);
+            todo.push(b.from);
+          }
+      // (Few places: a plain relaxation to rest.)
+      for (let q = 0; q < todo.length; q++) {
+        const i = todo[q];
+        for (const b of back[i])
+          if (d[i] + b.w < d[b.from] - 1e-9) {
+            d[b.from] = d[i] + b.w;
+            todo.push(b.from);
+          }
+      }
+      return d;
+    };
+    const n = t.stops.length;
+    out.to.push(t.stops.map((st) => till(st, () => 0)));
+    let near = out.to[k];
+    let far = near;
+    let lapFrom: Float64Array[] | null = null;
+    const laps = Math.max(AHEAD, Math.ceil(AHEAD_STOPS / n));
+    // (`far` after r rounds: r stops ahead.)
+    for (let r = 1; r < laps * n; r++) {
+      if (r === (laps - 1) * n) lapFrom = far;
+      near = far;
+      const was = far;
+      far = [];
+      for (let i = 0; i < n; i++) {
+        far.push(till(t.stops[i], (p) => times.dwell(k, i) + was[stopAfter(t.stops, i)][p]));
+        if (i % 4 === 3) yield;
+      }
+    }
+    out.far.push(far);
+    out.near.push(near);
+    let lap = Infinity;
+    for (let p = 0; p < ps.length; p++) {
+      const v = far[0][p] - (lapFrom ?? near)[0][p];
+      if (Number.isFinite(v)) lap = Math.min(lap, v);
+    }
+    out.lap.push(Number.isFinite(lap) ? lap : 60 * n);
+    yield;
+  }
+  return out;
 }
 
 interface Node {
@@ -136,11 +158,7 @@ const STEP_S = 0.5;
 export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, start: PlanStart, opts: TimedOptions, slice = 16): Generator<void, TimedPlan | null> {
   const n = g.trains.length;
   // (A train's stops a second, by its route alone: what a second it loses costs in stops.)
-  const w = g.trains.map((t, k) => {
-    let sum = 0;
-    t.stops.forEach((_, i) => (sum += (Number.isFinite(ideal.leg[k][i]) ? ideal.leg[k][i] : 60) + times.dwell(k, i)));
-    return t.stops.length / Math.max(1, sum);
-  });
+  const w = g.trains.map((t, k) => t.stops.length / Math.max(1, ideal.lap[k]));
   const mean = w.reduce((a, b) => a + b, 0) / n;
   /** The clock: when the first train not waiting is ready. */
   const clockOf = (ready: readonly number[], wait: number) => {
@@ -160,7 +178,10 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
     }
     let lo = Infinity;
     for (let k = 0; k < n; k++) lo = Math.min(lo, lost[k]);
-    for (let k = 0; k < n; k++) c += (w[k] / mean) * lost[k] + opts.fair * (lost[k] - lo) * (lost[k] - lo) * 0.01;
+    for (let k = 0; k < n; k++) {
+      const over = lost[k] - lo;
+      c += (w[k] / mean) * lost[k] + opts.fair * over * over * 0.01;
+    }
     return c;
   };
   const buckets: Node[][] = [];
@@ -194,7 +215,7 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
       const x = open[bi];
       open[bi] = open[open.length - 1];
       open.pop();
-      const sig = `${g.code(x.at)}|${x.next.join()}|${x.wait}|${x.ready.map((r) => Math.round(r * 4)).join()}`;
+      const sig = `${g.code(x.at)}|${x.next.join()}|${x.wait}|${x.ready.map((r) => Math.round(r)).join()}`;
       if ((seen.get(sig) ?? Infinity) <= x.cost) continue;
       seen.set(sig, x.cost);
       done++;
@@ -214,18 +235,23 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
         for (const p of m.nums) begin = Math.max(begin, x.free[p]);
         if (m.behind >= 0) begin = Math.max(begin, x.ready[m.behind] - m.mm / times.speed);
         const arrives = comesTo(m, goal);
-        const left = ideal.to[k][x.next[k]][x.at[k]];
+        const left = ideal.far[k][x.next[k]][x.at[k]];
         let end = begin + m.mm / times.speed + (m.turn ? times.turn : 0) + (begin > now + 0.01 ? 0.5 : 0);
         const nx = arrives ? stopAfter(g.trains[k].stops, x.next[k]) : x.next[k];
-        const after = ideal.to[k][nx][m.to];
+        // (Its tail comes off what's behind it as it runs in: before it turns, and before it's worked at a stop at the
+        // end of its run.)
+        const run = end - (m.turn ? times.turn : 0);
+        const stand = arrives ? times.dwell(k, x.next[k]) : 0;
+        const clearAt = run - g.places[k][m.to].slack / times.speed + (arrives && !goal.includes(m.path[m.path.length - 1]) ? stand : 0);
+        end += stand;
+        const after = arrives ? ideal.near[k][nx][m.to] : ideal.far[k][nx][m.to];
         if (!Number.isFinite(after)) continue;
-        let lost = end - now - left + (arrives ? after - ideal.leg[k][x.next[k]] : after);
-        if (!Number.isFinite(lost)) lost = end - now;
-        if (arrives) end += times.dwell(k, x.next[k]);
+        // (Against the best it could do alone from where it was.)
+        const lost = Number.isFinite(left) ? end - now + after - left : end - now;
         const free = x.free.slice();
         const to = g.places[k][m.to];
-        for (const p of here.nums) if (!to.nums.includes(p)) free[p] = end - to.slack / times.speed;
-        for (const p of m.nums) if (!to.nums.includes(p)) free[p] = end - to.slack / times.speed;
+        for (const p of here.nums) if (!to.nums.includes(p)) free[p] = clearAt;
+        for (const p of m.nums) if (!to.nums.includes(p)) free[p] = clearAt;
         const c: Node = { at: x.at.slice(), ready: x.ready.slice(), next: x.next.slice(), lost: x.lost.slice(), free, wait: 0, cost: 0, up: x, move: { k, from: x.at[k], move: mi, start: begin, end } };
         c.at[k] = m.to;
         c.ready[k] = end;
