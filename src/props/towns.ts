@@ -1,13 +1,12 @@
 import { rng } from "../lib/rng";
 import { CELL, FEAT_BUILDING, FEAT_NONE, SURF_GRASS, SURF_ROAD, SURF_TOWN, type Building, type Landscape, type Town } from "../landscape";
-import { hashInts } from "../landscape/edges";
 import { footprintOf, townLooks, type Look } from "../render/dressing/buildings";
 import { COLOR_VARIANTS } from "../render/props/library";
 import type { PropStore } from "./store";
 import { landmarkOf } from "../game/landmarks";
 import { isPlace, placeOf } from "../game/places";
 import { scaleOf } from "../catalogue/scale";
-import { civicRow, isChurch, isRow, ROW_ASSETS, ROW_CIVIC, ROW_HOUSES_1, rowFor, rowSquares, rowVariant, townPalette } from "./rows";
+import { civicRow, isChurch, isRow, reroofed, ROW_ASSETS, ROW_CIVIC, ROW_HOUSES_1, rowFor, rowHash, rowSquares, rowVariant, townPalette } from "./rows";
 import { chanceOf, extraStyles, jitterOf, SPIRE_LEVEL, storeysFor, STYLES_BY_LEVEL } from "./storeys";
 
 /**
@@ -301,7 +300,7 @@ export function townProps(land: Landscape, town: Town, dressing: TownDressing = 
     if (palette && isRow(asset)) {
       // Its own colour, for good: the one its prop has; else from the palette, not the body of a slice beside it.
       const beside = besideOf(land, b).map((id) => variants.get(id) ?? dressing.variantOf?.(id)).filter((v): v is number => v !== undefined);
-      variant = dressing.variantOf?.(b.id) ?? rowVariant(palette, hashInts(b.cells[0], town.id, 0x51ce), beside);
+      variant = dressing.variantOf?.(b.id) ?? rowVariant(palette, rowHash(b.cells[0], town.id), beside);
       variants.set(b.id, variant);
       return { asset, ...rowPose(land, town, b, asset), building: b.id, town: town.id, variant };
     }
@@ -495,6 +494,28 @@ export function dressInRows(land: Landscape, props: PropStore): number {
     const cell = land.grid.cellAtWorld(pose.x, pose.z);
     props.remove(p.id);
     props.add(asset, { ...pose, y: cell >= 0 ? land.grid.groundY(cell) : p.y }, p.id, { building: p.building, town: p.town, ...(p.variant ? { variant: p.variant } : {}), ...(p.storeys ? { storeys: p.storeys } : {}) });
+    changed++;
+  }
+  return changed;
+}
+
+/**
+ * A town built before roofs had colours of their own (a save from then: every building's number 0 to 3, all under the
+ * red roof) gets its roofs from its town's palette, each the one it would be built with today (`reroofed`). Bodies and
+ * doors stay as they are, and so does any building made since. The same each time it's run, so no save version says it's
+ * been done. Returns how many changed.
+ */
+export function reroofOldTowns(land: Landscape, props: PropStore): number {
+  const lots = new Map<number, { town: number; cell: number }>();
+  for (const town of land.towns) for (const b of town.buildings) lots.set(b.id, { town: town.id, cell: b.cells[0] });
+  let changed = 0;
+  for (const p of props.all()) {
+    if (p.building === undefined || !isRow(p.asset)) continue;
+    const lot = lots.get(p.building);
+    if (!lot) continue;
+    const variant = reroofed(p.variant ?? 0, land.seed, lot.town, lot.cell);
+    if (variant === (p.variant ?? 0)) continue;
+    props.setLinks(p.id, { building: p.building, town: p.town, variant });
     changed++;
   }
   return changed;

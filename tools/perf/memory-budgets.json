@@ -162,9 +162,9 @@
     "desktop.gpu.geometryMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 55.3,
-      "max": 59,
-      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
+      "measured": 59.1,
+      "max": 63,
+      "why": "Raised on 2026-12-22: an old save's town roofs take their palette's colours (they were all red), and each building is kept once for every colour it comes in: 54.5 to 59.1 MB against main the same day on the features map."
     },
     "desktop.gpu.texturesMB": {
       "kind": "size",

@@ -70,8 +70,29 @@ export function rowVariant(palette: RowPalette, hash: number, besides: readonly 
       body = c;
     }
   }
-  const roof = palette.roofs[(h >>> 8) % palette.roofs.length];
-  return body + ROW_BODIES.length * roof;
+  return body + ROW_BODIES.length * roofFor(palette, h);
+}
+
+/** What a building's colours are drawn by: its first square, and its town. */
+export const rowHash = (cell: number, townId: number): number => hashInts(cell, townId, 0x51ce);
+
+/** The roof (an index into `ROW_ROOFS`) a building with this hash takes from its town's palette. */
+const roofFor = (palette: RowPalette, hash: number): number => palette.roofs[((hash >>> 0) >>> 8) % palette.roofs.length];
+
+/** How many numbers an old save's town building could have (its hue shift, 0 to 3): all bodies under the first roof. */
+const OLD_VARIANTS = 4;
+
+/**
+ * An old save's `variant` (0 to 3: from before roofs had colours) with the roof its building would be built with today,
+ * its body kept. One that could have been built red today, in a small town's palette or a city's, is left as it is: so a
+ * building made since never changes, and nothing changes twice.
+ */
+export function reroofed(variant: number, seed: number, townId: number, cell: number): number {
+  if (variant >= OLD_VARIANTS) return variant;
+  const hash = rowHash(cell, townId);
+  const roof = roofFor(townPalette(seed, townId, 0), hash);
+  if (roof === 0 || roofFor(townPalette(seed, townId, 3), hash) === 0) return variant;
+  return variant + ROW_BODIES.length * roof;
 }
 
 /** The row models, by the squares their lot has. */

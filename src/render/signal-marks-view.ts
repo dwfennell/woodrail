@@ -140,11 +140,13 @@ const KIT_OF: Record<Exclude<Look, "plain">, PieceTypeId> = { semaphore: "kit-se
  * the Signal's (a pair, one each way) an arrow back as well, `oneWay` (the One way's) the one.
  */
 export function signalThumbnail(mats: Materials, oneWay = false): Group {
+  // (Painted, not lit: a lamp's own green, bright enough to read on the map, is neon on the tray's maple.)
+  const green = mats.lacquer("#2f8b3f");
   const light = () => {
     const l = new Group();
     for (const p of toyLight(mats)) {
       if (p.role === "fixed" && p.material !== mats.naturalWood && p.shadow === false) continue;
-      const mesh = new Mesh(p.geometry, p.material);
+      const mesh = new Mesh(p.geometry, p.role === "green" ? green : p.material);
       mesh.applyMatrix4(new Matrix4().makeTranslation(-(PIECE_LENGTH - TOY_BACK), 0, -TOY_SIDE).multiply(p.frame));
       l.add(mesh);
     }
@@ -152,10 +154,10 @@ export function signalThumbnail(mats: Materials, oneWay = false): Group {
   };
   const g = new Group();
   g.add(light());
-  // (Big arrows on the track's centre line, flat and lit green as a lamp's: the one way it guards, past the post; a
+  // (Big arrows on the track's centre line, flat, in the lamp's painted green: the one way it guards, past the post; a
   // pair's both ways, the same light with an arrow back too. The same light on both tiles: the arrows are the difference.)
   const arrow = (x: number, back: boolean) => {
-    const a = new Mesh(chevron().scale(2.2, 1, 2.2), LIT_GREEN);
+    const a = new Mesh(chevron().scale(2.2, 1, 2.2), green);
     a.position.set(x, 0, -TOY_SIDE);
     if (back) a.rotation.y = Math.PI;
     g.add(a);

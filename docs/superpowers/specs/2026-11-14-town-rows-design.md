@@ -102,6 +102,7 @@ and the town, skipping the body colour of any slice already standing beside it. 
 `variant`, the field that holds today's hue shift: a number that names a body colour and a roof colour from the fixed
 set (not from the town's palette, so the number means the same in every town). A building from an old save keeps the
 number it has (0 to 3), read the same way, so it has one steady colour too (two neighbours in an old town may match).
+(Since 2026-12-22 its roof is given as it loads, `reroofOldTowns`: the one it would be built with today. They were all red.)
 This replaces the three hue shifts (`COLOR_VARIANTS`) for town buildings.
 
 ### 4. What the models are
