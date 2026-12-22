@@ -71,6 +71,8 @@ const TAKE_MAX = 20 * SIM_HZ;
  * dispatcher's first grants tied them up before the plan was there (fuzz seed 186 with signals: knotted 1 s in).
  */
 const WAIT_MAX = 4 * SIM_HZ;
+/** …and not again this soon (ticks): each change to the track starts a new search, and a player building makes many. */
+const WAIT_AGAIN = 60 * SIM_HZ;
 /** …after a search that found none from where they stood: doubled each time, to `NONE_MAX`. */
 const NONE = 60 * SIM_HZ;
 const NONE_MAX = 960 * SIM_HZ;
@@ -152,7 +154,7 @@ interface Network {
   /** Not tried again before this tick with nothing changed. */
   retry: number;
   none: number;
-  /** With signals on it: when its first search began (tick; −1: not so, or that one's done with). */
+  /** With signals on it: since when its trains wait for its first search (tick; −1: they don't, or that one's done with). */
   first: number;
   /** Its graph found and its trains not yet in it, since (tick; −1: not so). */
   since: number;
@@ -221,9 +223,18 @@ export class PlanAhead {
         this.forget(id, n, "changed");
       }
     for (const [id, w] of nets)
-      if (!this.nets.has(id)) this.nets.set(id, { sig: w.sig, engines: w.engines, search: null, graph: null, ideal: null, idealOf: "", times: null, on: false, runs: [], list: [], making: null, from: 0, planned: -Infinity, until: 0, retry: 0, none: NONE, first: w.signals ? this.host.sim.ticks : -1, since: -1, dwell: w.engines.map(() => []), idle: 0 });
+      if (!this.nets.has(id)) this.nets.set(id, { sig: w.sig, engines: w.engines, search: null, graph: null, ideal: null, idealOf: "", times: null, on: false, runs: [], list: [], making: null, from: 0, planned: -Infinity, until: 0, retry: 0, none: NONE, first: w.signals ? this.firstOf(w.engines) : -1, since: -1, dwell: w.engines.map(() => []), idle: 0 });
     return changed;
   }
+
+  /** When a network with signals on it begins to wait for its plan (now), or −1: a train of it waited lately. */
+  private firstOf(engines: readonly number[]): number {
+    const { ticks } = this.host.sim;
+    for (const e of engines) if (ticks - (this.waited.get(e) ?? -Infinity) < WAIT_AGAIN) return -1;
+    for (const e of engines) this.waited.set(e, ticks);
+    return ticks;
+  }
+  private readonly waited = new Map<number, number>();
 
   /** The small networks it could take: by their lowest piece, their trains and what a plan depends on. */
   private networks(): Map<number, { sig: string; engines: number[]; signals: boolean }> {

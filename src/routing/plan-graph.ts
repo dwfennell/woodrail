@@ -29,9 +29,8 @@
  *   with no such crossing has none among its moves. One that can't goes against as few as it must to each stop, as the
  *   router's way there does: so its places know which stop it's bound for (`Place.next`), and no move leaves it more to
  *   go against than before.
- * - Where that leaves no plan (or more than `maxStates`), those on a joint that's all there is between the track on its
- *   two sides (`onlyWay`: a branch's, a single line's) aren't counted: there's no other way round one, ever, and a train
- *   let by into a branch to clear the line has to come back past it.
+ * - So none goes into a branch past a lone signal only to let another by, to come back out against it: it could have
+ *   stayed out (the user's rule, read strictly). Where the trains can't all deliver without, there's no plan.
  */
 import { connectorRef, getPieceDef, pathLength, type Layout } from "../track";
 import { againstOneWay, next, waysFrom } from "./graph";
@@ -69,7 +68,7 @@ export interface PlaceMove {
   /** The plain blocks beyond the signals it passes, which no other train may be in: their pieces, and by number. */
   clear: readonly number[];
   clearNums: readonly number[];
-  /** How many one-way signals it runs against (those counted: `graphOf`). */
+  /** How many one-way signals it runs against. */
   against: number;
 }
 
@@ -271,17 +270,6 @@ const placeKey = (es: readonly Elem[], end: number, next: number) => `${keyOf(es
  * A generator, so the game runs it a slice at a time: it yields about every `slice` states.
  */
 export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: number, times: { speed: number; turn: number }, slice = 64): Generator<void, PlanGraph | null> {
-  const met = { onlyWay: false };
-  const g = yield* graphOf(layout, trains, maxStates, times, slice, true, met);
-  if (layout.signalCount === 0) return g;
-  // (With signals, only a graph searched whole: from one cut short, trains stood over a minute for others (fuzz seed 30).)
-  if (g && !g.capped) return g;
-  const h = met.onlyWay ? yield* graphOf(layout, trains, maxStates, times, slice, false, met) : null;
-  return h && !h.capped ? h : null;
-}
-
-/** `planGraph`, with `every` one-way signal run against counted, or only those there's a way round. `some.onlyWay`: set where it met one there isn't. */
-function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: number, times: { speed: number; turn: number }, slice: number, every: boolean, some: { onlyWay: boolean }): Generator<void, PlanGraph | null> {
   const n = trains.length;
   const swMemo = new Map<number, boolean>();
   const sw = (p: number) => {
@@ -365,32 +353,12 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
     return v;
   };
   const marks = layout.signalCount > 0;
-  // (Is the joint `p` is left by at `ex` all that joins its two sides: no way round it by any track, however it's run?)
-  const only = new Map<number, boolean>();
-  const onlyWay = (p: number, ex: number): boolean => {
-    const ref = connectorRef(p, ex);
-    let v = only.get(ref);
-    if (v !== undefined) return v;
-    const far = next(layout, p, ex)!.pieceId;
-    const seen = new Set<number>([p]);
-    const todo = [p];
-    while (todo.length > 0 && !seen.has(far)) {
-      const q = todo.pop()!;
-      const piece = layout.getPiece(q)!;
-      const n = getPieceDef(piece.type, piece.flipped).connectors.length;
-      for (let c = 0; c < n; c++) {
-        const nx = q === p && c === ex ? null : next(layout, q, c);
-        if (nx && !seen.has(nx.pieceId)) (seen.add(nx.pieceId), todo.push(nx.pieceId));
-      }
-    }
-    only.set(ref, (v = !seen.has(far)));
-    return v;
-  };
   /**
    * What the signals ahead of a train turned at a line's end ask as it leaves: those on joints within its place its front
-   * isn't past, standing back on the buffer as it is (as far as that is long, at most). Null: one's held at red.
+   * isn't past, standing back on the buffer as it is (as far as that is long, at most); and how many one-way ones it
+   * leaves against there. Null: one's held at red.
    */
-  const aheadOf = (pl: Place): Ask | null => {
+  const aheadOf = (pl: Place): { ask: Ask; against: number } | null => {
     const tail = pl.elems[0];
     const back = pl.end >= 0 ? next(layout, tail.p, tail.en) : null;
     const buffer = back && isBuffer(back.pieceId) ? lenOf({ p: back.pieceId, en: back.entry, ex: -1 }) : 0;
@@ -398,16 +366,18 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
     for (const e of pl.elems) sum += lenOf(e);
     const axle = sum - pl.slack - INSET - buffer;
     let out: Ask = NOTHING;
+    let against = 0;
     let d = 0;
     for (let i = 0; i < pl.elems.length - 1; i++) {
       const e = pl.elems[i];
       d += lenOf(e);
       if (d < axle) continue;
+      if (againstOneWay(layout, e.p, e.ex)) against++;
       const ask = askOf(connectorRef(e.p, e.ex));
       if (!ask) return null;
       out = both(out, ask);
     }
-    return out;
+    return { ask: out, against };
   };
   const places: Place[][] = [];
   const index: Map<string, number>[] = [];
@@ -469,9 +439,13 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
           }
           continue;
         }
-        const out = from.end !== -1 && marks ? aheadOf(from) : NOTHING;
+        const out = from.end !== -1 && marks ? aheadOf(from) : { ask: NOTHING, against: 0 };
         if (!out) continue;
-        let frontier: { es: Elem[]; path: Elem[]; mm: number; clear: Ask; against: number }[] = [{ es: from.elems, path: [], mm: 0, clear: out, against: 0 }];
+        if (out.against > 0) {
+          met = true;
+          if (oneWay) continue;
+        }
+        let frontier: { es: Elem[]; path: Elem[]; mm: number; clear: Ask; against: number }[] = [{ es: from.elems, path: [], mm: 0, clear: out.ask, against: out.against }];
         const found: { es: Elem[]; slack: number; path: Elem[]; mm: number; turn: boolean; behind: number; end: number; part: number; clear: Ask; against: number }[] = [];
         for (let depth = 0; depth < 12 && frontier.length > 0; depth++) {
           const on: typeof frontier = [];
@@ -483,13 +457,9 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
             let clear = c.clear;
             if (marks) {
               if (againstOneWay(layout, f.p, f.ex)) {
-                const free = onlyWay(f.p, f.ex);
-                if (free) some.onlyWay = true;
-                if (every || !free) {
-                  met = true;
-                  if (oneWay) continue;
-                  against++;
-                }
+                met = true;
+                if (oneWay) continue;
+                against++;
               }
               const ask = askOf(connectorRef(f.p, f.ex));
               if (!ask) continue;
@@ -601,6 +571,8 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
     for (let k = 0; k < n; k++) for (const q of places[k][at[k]].nums) occ[q] = -1;
   }
   first.push(edges.length);
+  // (With signals, only a graph searched whole: from one cut short, trains stood over a minute for others (fuzz seed 30).)
+  if (marks && capped) return null;
   const N = codes.length;
   // The strongly connected sets (Tarjan, iterative); those every train delivers in; and every state that leads to one.
   const idx = new Int32Array(N).fill(-1);

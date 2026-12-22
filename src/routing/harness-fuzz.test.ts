@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Layout } from "../track";
 import { HarnessRun, INVARIANTS, type Invariant, type Report, type Scenario, type TrainSpec } from "./harness";
 import { boxedConvoy } from "./boxed";
+import { PLAN_AHEAD } from "./plan-ahead";
 import { fuzz, ringFuzz } from "./scenarios";
 
 /**
@@ -65,7 +66,9 @@ const SIGNAL_ROOM = "the room rule holds a train; without signals the swap plann
  * routed train in the siding waiting on each other: fixed, stalls-seeds.test.ts).
  */
 const DISPATCHER_SIGNAL_STALLS: Record<number, string> = { 66: "the dispatcher holds the routed train at the signal by the points; nothing steps aside for the hand-run one" };
-const KNOWN_SIGNAL_STALLS: Record<number, string> = { 19: SIGNAL_ROOM, 90: SIGNAL_ROOM, ...(HarnessRun.dispatch ? DISPATCHER_SIGNAL_STALLS : {}) };
+// (19 and 90 run from a plan with the dispatcher on, signals and all: plan-ahead.ts, 2026-12-22.)
+const ROOM_STALLS: Record<number, string> = HarnessRun.dispatch && PLAN_AHEAD.on ? {} : { 19: SIGNAL_ROOM, 90: SIGNAL_ROOM };
+const KNOWN_SIGNAL_STALLS: Record<number, string> = { ...ROOM_STALLS, ...(HarnessRun.dispatch ? DISPATCHER_SIGNAL_STALLS : {}) };
 /** A report's seed, from its name ("fuzz seed 7 with signals"). */
 const seedOfName = (name: string): number => Number(/seed (\d+)/.exec(name)?.[1] ?? -1);
 

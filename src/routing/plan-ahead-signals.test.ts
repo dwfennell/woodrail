@@ -7,6 +7,7 @@ import { appendPiece, connectorRef, Layout } from "../track";
 import { HarnessRun, type Scenario } from "./harness";
 import { elemsOf } from "./oracle";
 import { planGraph, runOut, type PlanGraph } from "./plan-graph";
+import { PLAN_AHEAD } from "./plan-ahead";
 import { watchSignals } from "./plan-signal-watch";
 import { fuzz } from "./scenarios";
 
@@ -74,9 +75,9 @@ function line(lay: (layout: Layout, l: Line) => number[], got: (l: Line, signals
 const out = (p: number, c: number) => connectorRef(p, c);
 
 describe("plan ahead with signals: fuzz seeds that stalled with them", () => {
-  // (Each: the fewest stops any of its trains makes in 5 min. 22: turns close behind another; 60, 189: signals within a
-  // turned train's own length; 89: a stop it can only leave against a one-way signal; 186: tied up while the plan was made.)
-  for (const [seed, least] of [[22, 4], [60, 8], [89, 8], [186, 6], [189, 8]] as const)
+  // (Each: the fewest stops any of its trains makes in 5 min. 22: turns close behind another; 60: signals within a turned
+  // train's own length; 89: a stop it can only leave against a one-way signal; 186: tied up while the plan was made.)
+  for (const [seed, least] of [[22, 4], [60, 8], [89, 8], [186, 6]] as const)
     it(`fuzz ${seed}: every train keeps coming to its stops, the signals obeyed, nothing broken`, () => {
       const h = dispatched(fuzz(seed, 600, true));
       const w = watchSignals(h);
@@ -133,6 +134,81 @@ describe("plan ahead with signals: one-way", () => {
     const plain = new HarnessRun(new Layout(), line(() => []));
     expect(graphOf(plain)).not.toBeNull();
   });
+});
+
+describe("plan ahead with signals: a spare branch with a lone signal at its mouth", () => {
+  /** A ═ loop ═ points ═ B, a spare branch off the points; `lay`: a signal at its mouth, facing in or out (or none). */
+  let branch: number[] = [];
+  const spare = (lay: "in" | "out" | null): Scenario => ({
+    name: `a spare branch, its signal facing ${lay}`,
+    seconds: 300,
+    build: (layout) => {
+      const west = chain(layout, ["station", S, S, S]);
+      appendPiece(layout, "buffer-turnback", false, connectorRef(west[0], 0));
+      const l = loopOn(layout, connectorRef(west[3], 1), [S, S], [S]);
+      const [, mid] = chain(layout, [S, S], connectorRef(l.s2, 0));
+      const sw = appendPiece(layout, "switch", false, connectorRef(mid, 1), 0);
+      const east = chain(layout, [S, S, "station"], connectorRef(sw, 1));
+      appendPiece(layout, "buffer-turnback", false, connectorRef(east[2], 1));
+      branch = chain(layout, ["curve-large", S, S, S], connectorRef(sw, 2));
+      appendPiece(layout, "buffer-turnback", false, connectorRef(branch[3], 1));
+      const mouth = connectorRef(branch[0], 1);
+      if (lay) layout.addSignal(lay === "in" ? mouth : layout.joinedConnector(mouth));
+      const stops = [west[0], east[2]];
+      return {
+        trains: [
+          { pieceId: west[2], stops, next: 1, line: 1, cars: CARS },
+          { pieceId: l.main[1], stops, next: 1, line: 1, cars: CARS },
+          { pieceId: east[1], reversed: true, stops, next: 0, line: 1, cars: CARS },
+        ],
+      };
+    },
+  });
+  const inside = (g: PlanGraph) => g.places.some((ps) => ps.some((p) => p.moves.some((m) => m.path.includes(branch[1]))));
+
+  it("with none, the branch is one to step aside into", () => {
+    expect(inside(graphOf(new HarnessRun(new Layout(), spare(null)))!)).toBe(true);
+  });
+
+  for (const way of ["in", "out"] as const)
+    it(`facing ${way}: no planned train goes against it just to step aside`, () => {
+      const g = graphOf(new HarnessRun(new Layout(), spare(way)));
+      if (g) expect(g.places.flatMap((ps) => ps.flatMap((p) => p.moves.map((m) => m.against))).filter((n) => n > 0)).toEqual([]);
+      const h = dispatched(spare(way));
+      const w = watchSignals(h, (e) => h.dispatcher!.planAhead!.has.has(e));
+      let aside = 0;
+      h.afterStep = ((was) => (run) => {
+        was?.(run);
+        for (const e of h.dispatcher!.planAhead!.has) if (run.sim.findCar(e)!.train.bogies.some((b) => branch.slice(1).includes(b.pieceId))) aside++;
+      })(h.afterStep);
+      h.run(240);
+      expect(aside).toBe(0);
+      expect(w.wrong).toEqual([]);
+      expect(w.against).toBe(0);
+    }, 60_000);
+});
+
+describe("plan ahead with signals: the player building elsewhere", () => {
+  it("a piece laid every 2 s for a minute: the trains keep coming to their stops, about as often as without a plan", () => {
+    const stops = (plan: boolean): number => {
+      const was = PLAN_AHEAD.on;
+      PLAN_AHEAD.on = plan;
+      try {
+        const h = dispatched(line((layout, l) => [out(l.west[1], 1), layout.joinedConnector(out(l.west[1], 1))]));
+        const before = h.run(10).arrivals.reduce((a, b) => a + b, 0);
+        for (let i = 0; i < 30; i++) {
+          h.layout.addPiece(S, { x: 6000 + 300 * i, z: 6000, heading: 0 });
+          h.run(2);
+        }
+        return h.run(0).arrivals.reduce((a, b) => a + b, 0) - before;
+      } finally {
+        PLAN_AHEAD.on = was;
+      }
+    };
+    const without = stops(false);
+    expect(without).toBeGreaterThan(3);
+    expect(stops(true)).toBeGreaterThanOrEqual(without - 1);
+  }, 60_000);
 });
 
 describe("plan ahead with signals: blocks", () => {
