@@ -105,6 +105,17 @@ None is planned (more trains, or signals). All 24 are the same as today's, stop 
 and 255.3 jams (off 7890.7 and 364.0). 23 match the recorded baseline (`baseline-on-seeds.json`); user-2026-11-21 has
 moved since it was recorded (536.0 to 529.0), and is 529.0 with the plan and without.
 
+### Fuzz, 200 seeds, 600 s, dispatcher on
+
+| | off | today (round 4) | plan |
+|---|---|---|---|
+| fz40 | 0 broke, 1 stalled | 0, 2 (37, 39) | 0, 1 (39) |
+| fz200 | 0 broke, 20 stalled | 3 (64, 66, 186), 29 | 3 (the same, with signals), **20** |
+
+The run's own tests still fail, on layouts no plan takes: 14 seeds stall only with signals laid (as today: 125 checked
+both ways; they're flagged now that they don't stall without), and seed 57, a routed train among hand-run ones, is the
+same with the plan and without.
+
 ### What it costs
 
 One desktop core, with nothing else running. A phone is about 5 times slower.
