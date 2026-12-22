@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { INVARIANTS } from "../sim/invariants";
+import type { CarKind } from "../sim";
 import { trainLength } from "../sim/train-cars";
-import { Layout } from "../track";
+import { appendPiece, connectorRef, Layout } from "../track";
+import { chain, loopOn } from "../economy/loop-fixtures";
 import { HarnessRun, signal, type Scenario } from "./harness";
 import { elemsOf, oracle } from "./oracle";
 import { oTrains } from "./cases/train-view";
@@ -69,6 +71,61 @@ describe("the plan-ahead graph", () => {
         expect(g.safe(g.code(at))).toBeGreaterThanOrEqual(0);
       }
     }
+  }, 60_000);
+});
+
+describe("where a planned train may turn (the user's rule A1)", () => {
+  // A (end) ═ loop ═ B ═ points ═ C (end), an industry's siding off the points. Red runs A ⇄ B: from B it can only come
+  // back by turning at C's end, Blue's, as its routed way does. The siding is an end too, but not on its way.
+  let siding: number[] = [];
+  let end = -1;
+  const sc: Scenario = {
+    name: "a train that turns past another's stop, an industry's siding beside its way",
+    seconds: 300,
+    build: (layout) => {
+      const S = "straight-216";
+      const [a, , w] = chain(layout, ["station", S, S]);
+      appendPiece(layout, "buffer-turnback", false, connectorRef(a, 0));
+      const l = loopOn(layout, connectorRef(w, 1), [S, S], [S]);
+      const [, b, m] = chain(layout, [S, "station", S], connectorRef(l.s2, 0));
+      const sw = appendPiece(layout, "switch", false, connectorRef(m, 1), 0);
+      const [, , c] = chain(layout, [S, S, "station"], connectorRef(sw, 1));
+      appendPiece(layout, "buffer-turnback", false, connectorRef(c, 1));
+      siding = chain(layout, ["curve-large", S, S, S, "depot-sawmill"], connectorRef(sw, 2));
+      appendPiece(layout, "buffer-turnback", false, connectorRef(siding[4], 1));
+      end = c;
+      const cars: CarKind[] = ["engine", "timber", "timber"];
+      return {
+        trains: [
+          { pieceId: w, stops: [a, b], next: 1, line: 1, cars },
+          { pieceId: l.main[1], stops: [a, c], next: 1, line: 2, cars },
+        ],
+      };
+    },
+  };
+
+  it("turns where its routed way does, and has no place in the siding", () => {
+    const h = new HarnessRun(new Layout(), sc);
+    const g = runOut(planGraph(h.layout, trainsOf(h), 20_000, TIMES));
+    expect(g).not.toBeNull();
+    const on = (k: number, p: number) => g!.places[k].some((x) => x.elems.some((e) => e.p === p));
+    const turnsAt = new Set(g!.places[0].flatMap((x) => x.moves.filter((m) => m.turn).map((m) => m.end)));
+    expect(turnsAt.has(end)).toBe(true);
+    expect(turnsAt.has(siding[4])).toBe(false);
+    for (const k of [0, 1]) expect(on(k, siding[4]), `train ${k}`).toBe(false);
+  });
+
+  it("run from the plan: both deliver, and none is ever in the siding", () => {
+    const h = dispatched(sc);
+    let into = 0;
+    h.afterStep = (run) => {
+      for (const t of run.sim.trains()) if (t.bogies.some((b) => siding.includes(b.pieceId))) into++;
+    };
+    const r = h.run(300);
+    expect(h.dispatcher!.planAhead!.stats.seconds).toBeGreaterThan(280);
+    expect(into).toBe(0);
+    expect(Math.min(...r.arrivals), r.arrivals.join("/")).toBeGreaterThanOrEqual(4);
+    expect(broken(h)).toEqual([]);
   }, 60_000);
 });
 

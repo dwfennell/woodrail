@@ -29,8 +29,9 @@ from a plan made before anything stalls.
    - Turning behind a train at the line's end (§16 Q9) has to be in the model, or fuzz 22 and simple-16 have no plan.
    - A depot with several tracks: a stop is any of them, and the plan picks (simple-12).
    - A train whose stops lie short of a line's end that holds another line's stop has to turn there. The oracle's
-     "own or spare end" rule forbids it; the game does it. Such a train may now turn at any line's end (simple-16, 92
-     to 96 stops). **This widens the planner's rule: worth a look.** It's still only at line ends.
+     "own or spare end" rule forbids it; the game does it. Such a train may now turn there too, at the ends its routed
+     way (`plan`) turns at and no others (simple-16, 92 to 96 stops). Never aside into an industry's siding (the user's
+     A1), nor close behind a train standing in one. (First built as any line's end; narrowed on review.)
    - A train just turned stands partly on the buffer piece; `cutForNew` cut planned grants at the first look.
    - The dispatcher handed lines to the swap planner while a plan was being worked out: two owners. It waits now.
 3. **Phone cost**: see below. Both searches run a slice a tick. Nothing runs while paused (no ticks).
@@ -116,6 +117,10 @@ The run's own tests still fail, on layouts no plan takes: 14 seeds stall only wi
 both ways; they're flagged now that they don't stall without), and seed 57, a routed train among hand-run ones, is the
 same with the plan and without.
 
+### Balance, seeds 0-200, dispatcher on
+
+6 seeds miss a band (53, 74, 75, 91, 106, 176), the same six as today. Off misses 7 (those and 49).
+
 ### What it costs
 
 One desktop core, with nothing else running. A phone is about 5 times slower.
@@ -137,3 +142,34 @@ One desktop core, with nothing else running. A phone is about 5 times slower.
   (CPU). None of those maps is taken by a plan: it shows that asking costs nothing measurable.
 - `npm run perf` was not run (no phone-sized page run of a small map in it).
 
+## Gates
+
+- `tsc`, `biome lint src scripts tools`: clean.
+- `npm test`, dispatcher on: **0 failed** of 8,865 (5 before this branch). Four things in the tests were changed for it:
+  - fuzz 37 and 125 come off the known-wrong list (`cases/known-on.ts`);
+  - `dispatcher-knots`, `swap-planner` and `step7` tests run with `PLAN_AHEAD` off, as they test what it replaces;
+  - `pairedFollowers` compares signals with no signals by the dispatcher's rules in both;
+  - the routing judge gives a line the swap planner could take its longer run when a plan runs it, as it does for the
+    swap planner's.
+- `npm test`, dispatcher off: OFF_RESULT
+- Trajectory hashes, dispatcher off, against b8f51fa: 886 sims, 188,530 s, identical. Taken at b986621; since then only
+  `plan-*.ts` and tests have changed, and none of `plan-*.ts` runs with the dispatcher off.
+- Not run: the browser suites (`e2e:dispatcher` is the one to run at landing) and `perf:check`.
+
+## Does it pass?
+
+**Yes on the failing tests, the safety checks, the cost and the networks it doesn't take. Not to the letter on "every simple
+map at least off".** Of the ten maps planned from the start nine do, and one (balance-s1-t2) is 2.5% short in stops while
+carrying 11% more to the towns. Four more fall short where no plan runs, or only after a jam: simple-11, 15, 17 and 18, by
+what today's dispatcher is short by. No map has more jams than today; simple-11 has one more than off, as today.
+
+## What next
+
+1. **Land it behind the switch.** It takes the last five test failures off the dispatcher's list.
+2. **One decision to confirm**: a train that can't make its rounds by its own and spare line ends may turn at any line's end.
+   It's what the game does, and simple-16 needs it.
+3. **Signals next** (unknown 4). 14 of 200 fuzz seeds stall only because signals keep the plan off, and simple-18 is
+   the one simple map it isn't tried on for that. The oracle already has the block rule; one-way signals need the
+   "only where no other way" rule.
+4. **Then hand-run trains**, as fixed obstacles whose way is booked: fuzz 57 and its like (65 stops to 3).
+5. **Four trains**: the graph's cap decides, but most reference maps hit it. I'd leave those to the dispatcher.

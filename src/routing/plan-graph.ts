@@ -6,6 +6,7 @@
  *
  * - **Places** (`Place`): where a train may rest, a piece at a time, and its moves from there: worked out once a train.
  *   A state is a place each, one number; its moves are its trains' moves whose track no other train stands on.
+ * - It turns at its own line ends, spare ones, and (if it can't make its rounds by those) where its routed way turns.
  * - A train at a line's end is there turned already (the same pieces, facing out): the sim turns it as it comes to it.
  *   An end it may not turn at isn't a place.
  * - **`safe`**: the states from which all of them can still come to a set of states they all keep delivering in, for good.
@@ -23,6 +24,7 @@
 import { getPieceDef, pathLength, type Layout } from "../track";
 import { againstOneWay, next, waysFrom } from "./graph";
 import { atEnd, isSwitch, type Elem } from "./oracle";
+import { plan, type PlanState } from "./plan";
 
 export interface PlanAheadTrain {
   /** Its engine. */
@@ -103,6 +105,37 @@ export function mayMove(places: readonly (readonly Place[])[], at: readonly numb
     if (o >= 0 && o !== k && !(m.behind === o && m.path[i] === m.part)) return false;
   }
   return true;
+}
+
+/** The line ends (their last pieces) a train turns at on its way round its stops as routed (`plan`, the router's costs). */
+function routedEnds(layout: Layout, t: PlanAheadTrain): Set<number> {
+  const out = new Set<number>();
+  const f = t.elems[t.elems.length - 1];
+  let at: PlanState | null = { pieceId: f.p, entry: f.en, lead: true };
+  // (Twice round: the first from wherever it stands now.)
+  for (let i = 0; i < t.stops.length * 2 && at; i++) {
+    const from: PlanState = at;
+    at = null;
+    for (const target of t.stops[i % t.stops.length]) {
+      if (target === from.pieceId) {
+        at ??= from;
+        continue;
+      }
+      const way = plan(layout, from, target);
+      if (!way) continue;
+      for (const s of way.steps) {
+        if (!s.reverse) continue;
+        // (Turned on the buffer: the piece before it is the line's last.)
+        const buffer = layout.getPiece(s.pieceId)?.type.startsWith("buffer") ?? false;
+        const p = buffer ? next(layout, s.pieceId, s.entry)?.pieceId : s.pieceId;
+        if (p !== undefined) out.add(p);
+      }
+      const last = way.steps[way.steps.length - 1];
+      const into = last ? next(layout, last.pieceId, last.exit) : null;
+      if (into?.pieceId === target) at ??= { pieceId: target, entry: into.entry, lead: true };
+    }
+  }
+  return out;
 }
 
 /** Alone on the map, can a train go round all its stops for good from its first place? */
@@ -212,10 +245,11 @@ export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], ma
     const t = trains[k];
     const stops = new Set(t.stops.flat());
     // (At its own line ends and spare ones, as the oracle has it. One that can't make its rounds so (its stops along a
-    // line that ends past another's, as its plan as routed runs) turns at any line's end.)
-    let any = false;
+    // line that ends past another's) turns as well where its way as routed does, and nowhere else: never aside into an
+    // industry's siding (the user's rule A1). The same ends for turning close up behind another train.)
+    let routed: ReadonlySet<number> | null = null;
     const mayTurn = (p: number): boolean => {
-      if (any) return true;
+      if (routed?.has(p)) return true;
       const st = stretch(p);
       return st.some((q) => stops.has(q)) || st.every((q) => !allStops.has(q) && !layout.getPiece(q)!.type.startsWith("depot"));
     };
@@ -240,7 +274,7 @@ export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], ma
     const turned = (es: readonly Elem[]): Elem[] => [...es].reverse().map((x) => ({ p: x.p, en: x.ex, ex: x.en }));
     const s0 = trimmed(t.elems);
     for (let pass = 0; pass < 2; pass++) {
-      any = pass === 1;
+      if (pass === 1) routed = routedEnds(layout, t);
       mine = [];
       ids = new Map();
       add(s0.es, s0.slack);
@@ -282,8 +316,7 @@ export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], ma
               }
               // (Or up close to another train standing at the end of the line ahead, and turned there.)
               const ahead = toEnd(e);
-              // (At any line's end, its own or not, as the oracle and the sim have it.)
-              if (!ahead) continue;
+              if (!ahead || !mayTurn(ahead.end)) continue;
               for (let j = 0; j < n; j++) {
                 if (j === k || trains[j].key === t.key) continue;
                 const cut = ahead.mm - trains[j].length - CLOSE_GAP;
