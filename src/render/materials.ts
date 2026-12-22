@@ -1,5 +1,6 @@
 import { Color, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial } from "three";
 import type { Texture } from "three";
+import { withRowColours } from "./row-paint";
 import { beechTextures, feltTextures, feltTileTextures, mottleTexture, stitchTexture, type SurfaceTextures } from "./textures";
 
 export interface Materials {
@@ -172,7 +173,7 @@ export function createMaterials(anisotropy: number, small = false): Materials {
     }
   };
   const naturalWood = woodMaterial(beech, 0.5);
-  const paint = new MeshPhysicalMaterial({ vertexColors: true, ...satinPaint });
+  const paint = withRowColours(new MeshPhysicalMaterial({ vertexColors: true, ...satinPaint }));
   // (Not the felt: its fibre bumps set how light it looks even far out, so dropping them would show as a jump.)
   detailed.push(track, trackCut, held, blockWood, blockTop, naturalWood, paint);
 

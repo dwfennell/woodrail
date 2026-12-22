@@ -11,7 +11,7 @@ export const isRow = (asset: string): boolean => asset.startsWith("row-");
 
 /** The body colours a row building can wear, and each one's door. (The first four are what an old save's 0 to 3 mean.) */
 export const ROW_BODIES = ["#f3e7cb", "#c8483a", "#e6ae3e", "#57a394", "#3f6fb0", "#d98a6a", "#a9c4cf", "#7d9a4a"] as const;
-const ROW_DOORS = ["#2f6048", "#f3e7cb", "#3f6fb0", "#f3e7cb", "#f3e7cb", "#2f6048", "#c8483a", "#f3e7cb"] as const;
+export const ROW_DOORS = ["#2f6048", "#f3e7cb", "#3f6fb0", "#f3e7cb", "#f3e7cb", "#2f6048", "#c8483a", "#f3e7cb"] as const;
 /** The roof colours: tile, slate, moss, brown. */
 export const ROW_ROOFS = ["#b9462f", "#4d5d6e", "#2f6048", "#7a5a48"] as const;
 
@@ -22,10 +22,13 @@ export function rowColours(variant: number): { body: string; second: string; roo
   return { body: ROW_BODIES[body], second: ROW_BODIES[secondOf(body)], roof: ROW_ROOFS[Math.floor(v / ROW_BODIES.length) % ROW_ROOFS.length], door: ROW_DOORS[body] };
 }
 
-/** The stand-in colours a row model is made in (tools/blender/bldg_rows.py), and what each becomes for `variant`. */
+/** The stand-in colours a row model is made in (tools/blender/bldg_rows.py): nothing else on the map wears them. */
+export const ROW_SLOTS = { body: "#ff00a0", second: "#ffa000", roof: "#00ffa0", door: "#a000ff" } as const;
+
+/** What each stand-in colour becomes for `variant`. */
 export function rowPaint(variant: number): (colour: string) => string {
   const c = rowColours(variant);
-  const swap: Record<string, string> = { "#ff00a0": c.body, "#ffa000": c.second, "#00ffa0": c.roof, "#a000ff": c.door };
+  const swap: Record<string, string> = { [ROW_SLOTS.body]: c.body, [ROW_SLOTS.second]: c.second, [ROW_SLOTS.roof]: c.roof, [ROW_SLOTS.door]: c.door };
   return (colour) => swap[colour] ?? colour;
 }
 
@@ -48,7 +51,7 @@ export function townPalette(seed: number, townId: number, level: number): RowPal
 }
 
 /** The second house's body colour for a body (a pair's, a terrace's: three on round the list, so the two never match). */
-const secondOf = (body: number): number => (body + 3) % ROW_BODIES.length;
+export const secondOf = (body: number): number => (body + 3) % ROW_BODIES.length;
 
 /**
  * A new slice's `variant`: from the town's palette by `hash` (its squares' and its town's). Never the body colour of

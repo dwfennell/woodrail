@@ -226,7 +226,7 @@ export class PropLibrary {
     const key = `${variant}@${detail}${row ? "@row" : ""}`;
     let kit = this.kits.get(key);
     // Fewer segments than the catalogue viewer's: props are small on screen, and many (but see `Asset.detail`).
-    if (!kit) this.kits.set(key, (kit = new Kit(this.mats, detail, row ? rowPaint(variant) : variant === 0 ? undefined : (c) => shiftHue(c, variant))));
+    if (!kit) this.kits.set(key, (kit = new Kit(this.mats, detail, row ? (variant === UNPAINTED ? undefined : rowPaint(variant)) : variant === 0 ? undefined : (c) => shiftHue(c, variant))));
     return kit;
   }
 }
@@ -300,8 +300,15 @@ function stackedModel(floors: ReadonlyMap<string, Object3D>, asset: string, stor
   return root;
 }
 
-/** The model a placed prop is drawn with: its own, or for a clock (`CLOCK_ASSETS`), its model bare of its hands. */
+/** The `variant` of a row model left in its stand-in colours (`ROW_SLOTS`). */
+const UNPAINTED = -1;
+
+/**
+ * The model a placed prop is drawn with: its own, or for a clock (`CLOCK_ASSETS`), its model bare of its hands. A row's
+ * is the same one whatever its colours: its paint gives it those as it's drawn (`RowVariants`).
+ */
 export function drawnKey(asset: string, variant?: number, storeys?: number): string {
+  if (isRow(asset)) variant = UNPAINTED;
   return CLOCK_ASSETS.has(asset) || (SPINNERS[asset] && !storeys) ? modelKey(asset, variant, storeys) + BARE : modelKey(asset, variant, storeys);
 }
 

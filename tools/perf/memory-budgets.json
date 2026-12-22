@@ -51,9 +51,9 @@
     "mobile.gpu.geometryMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 52.2,
-      "max": 56,
-      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
+      "measured": 45.9,
+      "max": 49,
+      "why": "Tightened on 2026-12-22: a town's row building is kept once and coloured as it's drawn (row-paint.ts), not once for every colour; with old saves' roofs in their palette's colours too. 52.4 to 45.9 MB."
     },
     "mobile.gpu.texturesMB": {
       "kind": "size",
@@ -162,9 +162,9 @@
     "desktop.gpu.geometryMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 59.1,
-      "max": 63,
-      "why": "Raised on 2026-12-22: an old save's town roofs take their palette's colours (they were all red), and each building is kept once for every colour it comes in: 54.5 to 59.1 MB against main the same day on the features map."
+      "measured": 50.8,
+      "max": 54,
+      "why": "Tightened on 2026-12-22: a town's row building is kept once and coloured as it's drawn (row-paint.ts), not once for every colour; with old saves' roofs in their palette's colours too. 59.1 to 50.8 MB (54.5 with every old roof red)."
     },
     "desktop.gpu.texturesMB": {
       "kind": "size",
@@ -242,8 +242,9 @@
     "warehouse.gpu.geometryMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 97.9,
-      "max": 104
+      "measured": 81.5,
+      "max": 87,
+      "why": "Tightened on 2026-12-22: a town's row building is kept once and coloured as it's drawn (row-paint.ts), not once for every colour; with old saves' roofs in their palette's colours too. On the warehouse map, 81.5 MB."
     },
     "warehouse.gpu.texturesMB": {
       "kind": "size",

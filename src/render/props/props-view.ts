@@ -1,5 +1,7 @@
 import { BatchedMesh, BufferAttribute, BufferGeometry, Group, Matrix4, Quaternion, Vector3, type Material, type Object3D } from "three";
 import type { Prop, PropStore } from "../../props/store";
+import { isRow } from "../../props/rows";
+import { coloursRows, RowVariants } from "../row-paint";
 import { drawnKey, type PropLibrary } from "./library";
 import { compacted, makeRoom, type BatchRoom } from "../compact";
 import { FAR_ASK_FRAMES, farGeometryOf, farIndexLater, FAR_HYSTERESIS, FAR_PX_PER_MM } from "../far-detail";
@@ -25,6 +27,8 @@ interface Drawn {
   asset: string;
   instances: { batch: Batch; id: number }[];
   key: string;
+  /** A row's `variant`, as its instances were last coloured. */
+  variant: number;
   visible: boolean;
   /** Where it stands (world) and how far from there its model reaches, for its distance from the eye. */
   at: Vector3;
@@ -62,6 +66,8 @@ export class PropsView {
   private readonly batches = new Map<Material, Batch>();
   private readonly drawn = new Map<number, Drawn>();
   private syncedFor = "";
+  /** The rows' colours, by instance of the paint's batch (made with the first row). */
+  private rowVariants: RowVariants | null = null;
   /** Models asked for and not yet loaded. */
   private readonly waiting = new Set<string>();
 
@@ -116,7 +122,7 @@ export class PropsView {
         }
         if (model === null) continue;
         const box = model.footprint;
-        d = { asset: key, instances: [], key: "", visible: true, at: new Vector3(), radius: Math.hypot(Math.abs(box.cx) + box.hw, Math.abs(box.cz) + box.hd, model.height), isFar: false, wanted: 0 };
+        d = { asset: key, instances: [], key: "", variant: -1, visible: true, at: new Vector3(), radius: Math.hypot(Math.abs(box.cx) + box.hw, Math.abs(box.cz) + box.hd, model.height), isFar: false, wanted: 0 };
         let fresh = false;
         for (const part of model.parts) {
           const batch = this.batchFor(part.material);
@@ -147,6 +153,15 @@ export class PropsView {
         for (const inst of d.instances) {
           inst.batch.mesh.setMatrixAt(inst.id, m);
           touched.add(inst.batch);
+        }
+      }
+      const variant = p.variant ?? 0;
+      if (variant !== d.variant && isRow(p.asset)) {
+        d.variant = variant;
+        for (const { batch, id } of d.instances) {
+          if (!coloursRows(batch.mesh.material as Material)) continue;
+          this.rowVariants ??= new RowVariants(batch.mesh.material as Material);
+          this.rowVariants.set(id, variant, batch.mesh.maxInstanceCount);
         }
       }
       const visible = p.id !== hidden;
@@ -277,6 +292,8 @@ export class PropsView {
 
   dispose(): void {
     for (const b of this.batches.values()) b.mesh.dispose();
+    this.rowVariants?.dispose();
+    this.rowVariants = null;
     this.batches.clear();
     this.drawn.clear();
     this.group.clear();
