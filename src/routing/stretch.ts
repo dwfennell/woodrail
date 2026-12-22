@@ -243,7 +243,7 @@ export const PLAN_FROM_ROAD = { on: ((globalThis as { process?: { env: Record<st
 
 /** A plain block's pieces beyond the signal at `ref` (cached per layout and its signals' version); null: a path signal's. */
 const blockCache = new WeakMap<Layout, { ver: string; m: Map<number, Int32Array | null> }>();
-function plainBlock(layout: Layout, ref: number): Int32Array | null {
+export function plainBlock(layout: Layout, ref: number): Int32Array | null {
   const ver = `${layout.signalsVersion}.${layout.revision}`;
   let c = blockCache.get(layout);
   if (!c || c.ver !== ver) blockCache.set(layout, (c = { ver, m: new Map() }));

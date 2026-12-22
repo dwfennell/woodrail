@@ -8,7 +8,7 @@
  * running its route alone on the map (`lost`), long losses counting for more than short ones so no train is left
  * standing for the others' sake. It never leaves the graph's safe states.
  */
-import { comesTo, mayMove, type PlaceMove, type PlanGraph } from "./plan-graph";
+import { comesTo, mayMove, stopAfter, type PlaceMove, type PlanGraph } from "./plan-graph";
 
 /** How fast a train runs (mm/s), and how long turning at a line's end takes (s). */
 export interface PlanTimes {
@@ -60,12 +60,6 @@ export interface IdealTimes {
   lap: number[];
 }
 
-/** A stop's index after `i`, past the same stop again (one visit). */
-export function stopAfter(stops: readonly (readonly number[])[], i: number): number {
-  for (let q = 1; q <= stops.length; q++) if (stops[(i + q) % stops.length] !== stops[i]) return (i + q) % stops.length;
-  return i;
-}
-
 /** The stops `IdealTimes.far` looks ahead. */
 const AHEAD = 6;
 
@@ -103,7 +97,8 @@ export function* idealTimes(g: PlanGraph, times: PlanTimes): Generator<void, Ide
     const n = t.stops.length;
     const byStop = new Map<readonly number[], Float64Array>();
     const to: Float64Array[] = [];
-    for (const st of t.stops) {
+    for (let i = 0; i < n; i++) {
+      const st = t.stops[i];
       let d = byStop.get(st);
       if (!d) {
         byStop.set(st, (d = till(st, () => 0)));
@@ -292,9 +287,11 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
         const m = here.moves[mi];
         let begin = now;
         if (!mayMove(g.places, x.at, occ, k, m) || g.safe(base + (m.to - x.at[k]) * unit) < 0) continue;
-        for (const p of m.nums) begin = Math.max(begin, x.free[p]);
-        if (m.behind >= 0) begin = Math.max(begin, x.ready[m.behind] - m.mm / times.speed);
         const arrives = comesTo(m, goal);
+        for (const p of m.nums) begin = Math.max(begin, x.free[p]);
+        // (Past a signal: once the last train in its block is out.)
+        for (const p of m.clearNums) begin = Math.max(begin, x.free[p]);
+        if (m.behind >= 0) begin = Math.max(begin, x.ready[m.behind] - m.mm / times.speed);
         const left = ideal.far[k][x.next[k]][x.at[k]];
         let end = begin + m.mm / times.speed + (m.turn ? times.turn : 0) + (begin > now + 0.01 ? 0.5 : 0);
         const nx = arrives ? stopAfter(g.trains[k].stops, x.next[k]) : x.next[k];
