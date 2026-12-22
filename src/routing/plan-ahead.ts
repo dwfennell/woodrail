@@ -52,7 +52,7 @@ const FIXED_S = 4;
 const TIMED = { horizon: HORIZON_S, beam: 60, fair: 1, clear: 0.5, long: 0.05, due: 1 };
 /** Slices a tick: of states of the graph's search (each `GRAPH_SLICE`), and nodes of the timed one's. */
 const GRAPH_SLICE = 48;
-const TIMED_SLICE = 48;
+const TIMED_SLICE = 32;
 /** How often (ticks) the networks are looked at for a change nothing tells of (a route, pinned points). */
 const CHECK = SIM_HZ;
 /** Granted on this far (mm) before it would brake for the end of what it has. */

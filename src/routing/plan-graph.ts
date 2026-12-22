@@ -107,9 +107,9 @@ export function mayMove(places: readonly (readonly Place[])[], at: readonly numb
 
 /** Alone on the map, can a train go round all its stops for good from its first place? */
 function rounds(places: readonly Place[], stops: readonly (readonly number[])[]): boolean {
-  // (From where it comes to each stop in turn, a way to the next: twice round, so it's where it was.)
+  // (From where it comes to each stop in turn, a way to the next: once round and on to the next two.)
   let from = new Set<number>([0]);
-  for (let i = 0; i < stops.length * 2 + 1; i++) {
+  for (let i = 0; i < stops.length + 2; i++) {
     const seen = new Set(from);
     const at = new Set<number>();
     const todo = [...from];
@@ -302,6 +302,7 @@ export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], ma
         }
         for (const x of found) from.moves.push({ to: add(x.es, x.slack, x.behind < 0 ? x.end : -2), path: x.path.map((e) => e.p), run: x.path, nums: numsOf(x.path.map((e) => e.p)), mm: x.mm + (from.end !== -1 ? from.slack : 0), turn: x.turn, behind: x.behind, end: x.end, part: x.part });
       }
+      yield;
       if (rounds(mine, t.stops)) break;
     }
     starts.push(0);
@@ -504,6 +505,7 @@ export function* planGraph(layout: Layout, trains: readonly PlanAheadTrain[], ma
         (q[Math.floor(v * 10)] ??= []).push(i);
       };
       for (let e = 0; e < eTo.length; e++) if (eK[e] === k && comesTo(eM[e], stop)) see(eFrom[e], Math.fround(eS[e]));
+      yield;
       for (let v = 0; v < q.length; v++) {
         const list = q[v];
         if (!list) continue;

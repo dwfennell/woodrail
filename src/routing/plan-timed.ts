@@ -51,7 +51,7 @@ export interface IdealTimes {
   /** `to[k][i][place]`: the seconds from a place to stop `i`. */
   to: Float64Array[][];
   /**
-   * `far[k][i][place]`: the seconds, at best, from a place heading for stop `i` till it has made its next `AHEAD` laps'
+   * `far[k][i][place]`: the seconds, at best, from a place heading for stop `i` till it has made its next `AHEAD`
    * stops; `near`: one stop fewer. So which way it faces as it comes to a stop counts (the way round to the next one).
    */
   far: Float64Array[][];
@@ -66,9 +66,8 @@ export function stopAfter(stops: readonly (readonly number[])[], i: number): num
   return i;
 }
 
-/** Laps `IdealTimes.far` looks ahead (and at least so many stops). */
-const AHEAD = 2;
-const AHEAD_STOPS = 6;
+/** The stops `IdealTimes.far` looks ahead. */
+const AHEAD = 6;
 
 /** A generator, as the searches are: a slice a stop. */
 export function* idealTimes(g: PlanGraph, times: PlanTimes): Generator<void, IdealTimes> {
@@ -102,30 +101,42 @@ export function* idealTimes(g: PlanGraph, times: PlanTimes): Generator<void, Ide
       return d;
     };
     const n = t.stops.length;
-    out.to.push(t.stops.map((st) => till(st, () => 0)));
-    let near = out.to[k];
-    let far = near;
-    let lapFrom: Float64Array[] | null = null;
-    const laps = Math.max(AHEAD, Math.ceil(AHEAD_STOPS / n));
-    // (`far` after r rounds: r stops ahead.)
-    for (let r = 1; r < laps * n; r++) {
-      if (r === (laps - 1) * n) lapFrom = far;
+    const byStop = new Map<readonly number[], Float64Array>();
+    const to: Float64Array[] = [];
+    for (const st of t.stops) {
+      let d = byStop.get(st);
+      if (!d) {
+        byStop.set(st, (d = till(st, () => 0)));
+        yield;
+      }
+      to.push(d);
+    }
+    out.to.push(to);
+    // (`far` after round r: r stops ahead.)
+    let near = to;
+    let far = to;
+    for (let r = 2; r <= AHEAD; r++) {
       near = far;
       const was = far;
       far = [];
       for (let i = 0; i < n; i++) {
         far.push(till(t.stops[i], (p) => times.dwell(k, i) + was[stopAfter(t.stops, i)][p]));
-        if (i % 4 === 3) yield;
+        yield;
       }
     }
     out.far.push(far);
     out.near.push(near);
-    let lap = Infinity;
-    for (let p = 0; p < ps.length; p++) {
-      const v = far[0][p] - (lapFrom ?? near)[0][p];
-      if (Number.isFinite(v)) lap = Math.min(lap, v);
+    // (A lap: for each stop, what the last of its `AHEAD` adds, from wherever that's least.)
+    let lap = 0;
+    for (let i = 0; i < n; i++) {
+      let leg = Infinity;
+      for (let p = 0; p < ps.length; p++) {
+        const v = far[i][p] - near[i][p];
+        if (v < leg) leg = v;
+      }
+      lap += Number.isFinite(leg) ? leg : 60;
     }
-    out.lap.push(Number.isFinite(lap) ? lap : 60 * n);
+    out.lap.push(lap);
     yield;
   }
   return out;
@@ -136,7 +147,11 @@ interface Node {
   ready: number[];
   next: number[];
   lost: number[];
-  free: Float64Array;
+  /** When each piece's last train came off it (s, by piece number): the one before's, made its own when it's expanded (`own`). */
+  free: Float32Array;
+  own: boolean;
+  /** When the tail of the train that moved came off what's behind it. */
+  clearAt: number;
   /** Since when each has stood (s; when it was ready), and what long stands have cost so far. */
   since: number[];
   long: number;
@@ -166,6 +181,8 @@ const DUE_MAX = 180;
 
 /** A stand this long (s) is nothing out of the way: past it, dearer the longer. */
 const LONG_S = 20;
+
+const NO_TIMES = new Float32Array(0);
 
 /** The clock's grain (s) the beam is kept by. */
 const STEP_S = 0.5;
@@ -205,16 +222,29 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
   const buckets: Node[][] = [];
   let cur = 0;
   const last = Math.ceil(opts.horizon / STEP_S);
-  const put = (x: Node) => {
+  // (The dearest each step still takes: past `keep` of them, the rest would never be come to.)
+  const keep = opts.beam * 3;
+  const most: number[] = [];
+  /** The step `x` as it is now would be worked on at, its cost worked out (`x.cost`); −1: not worth keeping. */
+  const stepOf = (x: Node): number => {
     const clock = clockOf(x.ready, x.wait);
     // (All waiting: for nothing.)
-    if (clock === Infinity) return;
+    if (clock === Infinity) return -1;
     x.cost = costOf(x);
     // (One that waited is ready since before the step now worked on: its turn is now.)
     const b = Math.min(last, Math.max(cur, Math.floor(clock / STEP_S)));
-    (buckets[b] ??= []).push(x);
+    return x.cost >= (most[b] ?? Infinity) ? -1 : b;
   };
-  put({ at: start.at.slice(), ready: start.ready.slice(), next: start.next.slice(), lost: start.unserved.map((s, k) => opts.due * Math.min(DUE_MAX, Math.max(0, s - (DUE * ideal.lap[k]) / g.trains[k].stops.length))), since: start.stood.map((s, k) => Math.min(start.ready[k], 0) - s), long: 0, free: new Float64Array(g.num.size), wait: 0, cost: 0, up: null, move: null });
+  const put = (x: Node, b: number) => {
+    const list = (buckets[b] ??= []);
+    list.push(x);
+    if (list.length < keep * 2) return;
+    list.sort((p, q) => p.cost - q.cost);
+    list.length = keep;
+    most[b] = list[keep - 1].cost;
+  };
+  const root: Node = { at: start.at.slice(), ready: start.ready.slice(), next: start.next.slice(), lost: start.unserved.map((s, k) => opts.due * Math.min(DUE_MAX, Math.max(0, s - (DUE * ideal.lap[k]) / g.trains[k].stops.length))), since: start.stood.map((s, k) => Math.min(start.ready[k], 0) - s), long: 0, free: new Float32Array(g.num.size), own: true, clearAt: 0, wait: 0, cost: 0, up: null, move: null };
+  put(root, Math.max(0, stepOf(root)));
   const occ = new Int32Array(g.num.size).fill(-1);
   let work = 0;
   // (Never cut short of anything past this step: the best of it is expanded till something is.)
@@ -237,6 +267,18 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
       if ((seen.get(sig) ?? Infinity) <= x.cost) continue;
       seen.set(sig, x.cost);
       done++;
+      if (!x.own && x.move) {
+        // (Most are never expanded: the times copied only for those that are.)
+        const { k: mk, from: mf, move: mm } = x.move;
+        const was = g.places[mk][mf];
+        const m = was.moves[mm];
+        const to = g.places[mk][m.to].nums;
+        const free = x.free.slice();
+        for (const p of was.nums) if (!to.includes(p)) free[p] = x.clearAt;
+        for (const p of m.nums) if (!to.includes(p)) free[p] = x.clearAt;
+        x.free = free;
+        x.own = true;
+      }
       if (++work % slice === 0) yield;
       let k = -1;
       for (let j = 0; j < n; j++) if (!(x.wait & (1 << j)) && (k < 0 || x.ready[j] < x.ready[k])) k = j;
@@ -266,21 +308,39 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
         if (!Number.isFinite(after)) continue;
         // (Against the best it could do alone from where it was.)
         const lost = Number.isFinite(left) ? end - now + after - left : end - now;
-        const free = x.free.slice();
-        const to = g.places[k][m.to];
-        for (const p of here.nums) if (!to.nums.includes(p)) free[p] = clearAt;
-        for (const p of m.nums) if (!to.nums.includes(p)) free[p] = clearAt;
-        const c: Node = { at: x.at.slice(), ready: x.ready.slice(), next: x.next.slice(), lost: x.lost.slice(), since: x.since.slice(), long: x.long + longOf(begin - x.since[k]), free, wait: 0, cost: 0, up: x, move: { k, from: x.at[k], move: mi, start: begin, end } };
-        c.at[k] = m.to;
-        c.ready[k] = end;
-        c.since[k] = end;
-        c.next[k] = nx;
-        c.lost[k] += lost;
-                put(c);
+        // (Tried in `x` itself, and made a node of its own only if it's worth keeping: most aren't.)
+        const was = { at: x.at[k], next: x.next[k], lost: x.lost[k], since: x.since[k], long: x.long, wait: x.wait, cost: x.cost };
+        x.long += longOf(begin - x.since[k]);
+        x.at[k] = m.to;
+        x.ready[k] = x.since[k] = end;
+        x.next[k] = nx;
+        x.lost[k] += lost;
+        x.wait = 0;
+        const b1 = stepOf(x);
+        if (b1 >= 0)
+          put({ at: x.at.slice(), ready: x.ready.slice(), next: x.next.slice(), lost: x.lost.slice(), since: x.since.slice(), long: x.long, free: x.free, own: false, clearAt, wait: 0, cost: x.cost, up: x, move: { k, from: was.at, move: mi, start: begin, end } }, b1);
+        x.at[k] = was.at;
+        x.ready[k] = now;
+        x.next[k] = was.next;
+        x.lost[k] = was.lost;
+        x.since[k] = was.since;
+        x.long = was.long;
+        x.wait = was.wait;
+        x.cost = was.cost;
       }
       for (let j = 0; j < n; j++) if (j !== k) for (const q of g.places[j][x.at[j]].nums) occ[q] = -1;
       // (Or it waits till another train has moved.)
-      if (n > 1) put({ ...x, wait: x.wait | (1 << k) });
+      if (n > 1) {
+        const was = x.wait;
+        const cost = x.cost;
+        x.wait |= 1 << k;
+        const b1 = stepOf(x);
+        if (b1 >= 0) put({ ...x }, b1);
+        x.wait = was;
+        x.cost = cost;
+      }
+      // (Its own done with: those after it that aren't expanded yet have theirs from it by hand.)
+      x.free = NO_TIMES;
     }
     if (b < last) buckets[b] = [];
   }
