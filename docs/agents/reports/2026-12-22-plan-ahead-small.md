@@ -51,3 +51,78 @@ from a plan made before anything stalls.
 - **Trying holds to shift the trains' rhythm** (`phasedPlan`): no gain anywhere; simple-16's loss was the turning rule.
 - **A wider or longer search** (beam 100-300, 90-240 s): no gain in the game over beam 60 and 60 s.
 
+## Numbers
+
+"Today" is the dispatcher on without the plan (`PLAN_AHEAD=0`, the same as b8f51fa). Off is what players have.
+
+### The failing cases (stops by train)
+
+| | wanted | off | today | plan |
+|---|---|---|---|---|
+| ring with two loops, 30 min | 40+ each | | 105/105/26 | 99/98/99 |
+| fair-off (the same ring, 5 min) | 10+ each | | 4 for one | passes |
+| step6 fuzz 22, 10 min | 48 | 51 | 16/10/14 = 40 | 23/11/21 = 55 |
+| fuzz 37, 10 min | no stall | | 44, stuck 4 s | 46, no stall |
+| fuzz 125, 10 min | no stall | | 41, stuck 20 s | 43, no stall |
+
+Three trains of a line round one spare end (routing cases, 20 min): terminus-spare same 48 today, 69 plan; terminus-spare
+opposed 47, 62; siding-spare same 26, 38. None stands over 40 s.
+
+### Simple maps, 1800 s, 3 seeds (mean, min-max; jams)
+
+Two-train and three-train maps; the one-train maps aren't taken and are the same in all three.
+
+| map | off | today | plan | taken |
+|---|---|---|---|---|
+| balance-s1-t2 | 158.0 (158-158) | 154.0 | **154.0** (153-155) | yes |
+| balance-s3-t2 | 159.7 (159-160) | 158.0 | 160.7 (160-161) | yes |
+| simple-02 oval, two | 183.0 (182-184) | 183.0 | 183.0 (182-184) | yes |
+| simple-03 oval and loop, two | 64.7 (64-65) | 64.0 | 64.7 (64-65) | yes |
+| simple-04 the same, two lines | 79.0 (79-79) | 78.0 | 79.7 (79-80) | yes |
+| simple-06 runround, two | 78.7 (78-79) | 82.0 | 83.0 (83-83) | yes |
+| simple-07 terminus | 133.0 (133-133) | 133.0 | 135.0 (135-135) | yes |
+| simple-08 terminus, two lines | 91.3 (84-95) | 90.0 | 96.3 (96-97) | yes |
+| simple-12 oval and yard | 106.0 (106-106) | 104.7 | 108.7 (108-109) | yes |
+| simple-16 chain line | 95.3 (95-96) | 95.0 | 95.3 (95-96) | yes |
+| simple-17 chain oval, three | 216.0, 1 jam | 215.3, 1 jam | **214.7** (214-215), 1 jam | after its jam |
+| simple-09 branch off an oval | 88.0, 11 jams | 102.3, 8 jams | 102.3, 8 jams | no plan |
+| simple-11 figure of eight | 85.0 (84-86), 1 jam | 79.3, 2 jams | **80.0** (79-81), 2 jams | after its jams |
+| simple-15 single line, no loop | 67.0, 17.3 jams | 63.3, 17 jams | **63.3**, 17 jams | no plan |
+| simple-18 loop with signals | 64.7 (64-65) | 64.0 | **64.0** (64-64) | signals |
+| all 22 maps | 2187.7, 30.3 jams | 2184.3, 28 jams | **2203.0**, 28 jams | |
+
+- **balance-s1-t2 is the one map planned from the start that's below off**, by 2.5%, and level with today. Over two hours
+  it makes 601 stops to off's 611 but brings 154 loads to the towns to off's 139, and serves its trains more evenly
+  (292/309 to 242/369). It carries more, so it stands longer at its stops.
+- **No plan as laid on simple-09, 11 and 15**: the search finds no way for both trains to keep delivering, and nor does the
+  oracle. They run as today; 11 and 15 stay below off as they are today.
+- **simple-17**: three trains, one the wrong way round an oval with one loop. Its loop road is a few mm too short for the
+  third to pass, so there's no plan. It jams, the bar's player puts that train back the right way round, and it runs.
+
+### Reference maps, 1800 s, 3 seeds
+
+None is planned (more trains, or signals). All 24 are the same as today's, stop for stop and jam for jam: 8950.3 stops
+and 255.3 jams (off 7890.7 and 364.0). 23 match the recorded baseline (`baseline-on-seeds.json`); user-2026-11-21 has
+moved since it was recorded (536.0 to 529.0), and is 529.0 with the plan and without.
+
+### What it costs
+
+One desktop core, with nothing else running. A phone is about 5 times slower.
+
+| map | states (safe) | graph, once | plans in 30 min | tick mean | p98 | p99.9 | longest | kept |
+|---|---|---|---|---|---|---|---|---|
+| balance-s1-t2 | 6,106 (5,869) | 98 ms | 108, 877 ms | 7.2 µs | 0.09 ms | 0.37 ms | 4.9 ms | 973 KB |
+| balance-s3-t2 | 6,106 | 71 ms | 113, 798 ms | 6.3 µs | 0.08 ms | 0.22 ms | 2.5 ms | |
+| simple-08 | 621 | 5 ms | 74, 464 ms | 4.3 µs | 0.06 ms | 0.26 ms | 4.7 ms | |
+| simple-12 | 529 (474) | 5 ms | 83, 288 ms | 4.0 µs | 0.05 ms | 0.19 ms | 2.1 ms | 128 KB |
+| simple-16 | 1,002 | 11 ms | 71, 632 ms | 5.1 µs | 0.08 ms | 0.19 ms | 2.3 ms | |
+| fuzz 125 | 10,921 (10,867) | | | | | | | 990 KB |
+
+- The tick columns are all of the plan's own work: its searches' slices, its looks, its grants. On a phone that's about
+  0.03 ms a tick, 0.4% of a core; 98 ticks in 100 under half a ms.
+- The longest slices are garbage collection landing in one, 24-62 of 216,000 ticks over 1 ms.
+- The search takes 1-4 s of play, a slice a tick; the dispatcher runs the trains meanwhile.
+- `bench:tick`, dispatcher on, its ten maps summed, 6 rounds each way: median 1,607 µs a tick with the plan, 1,602 today
+  (CPU). None of those maps is taken by a plan: it shows that asking costs nothing measurable.
+- `npm run perf` was not run (no phone-sized page run of a small map in it).
+
