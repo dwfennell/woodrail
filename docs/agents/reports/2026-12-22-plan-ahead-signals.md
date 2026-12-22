@@ -152,7 +152,8 @@ None is planned as saved but one part of sprocket-farm. 15 of 24 are as recorded
 - user-2026-11-21 (536.0 to 529.0) had moved before this branch.
 - The harness puts a jammed train away for 60 s, which leaves 2 or 3 on some maps: that's when they're planned.
 - On sprocket-farm the plan was given up 3 times in the run traced: a train loading for over 10 s with another standing
-  close behind it counts as a disagreement ("held short: follow"). Not fixed here: it would change networks with no signals.
+  close behind it counts as a disagreement ("held short: follow"). Tried not counting that: 1192.0 stops (1169-1216), against 1200.7 as built and
+  1211.3 (1209-1215) with no plan (`PLAN_AHEAD=0`). So not kept: on this network the plan itself is about 1% behind the dispatcher.
 
 ### What it costs
 
