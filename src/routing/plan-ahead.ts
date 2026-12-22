@@ -71,8 +71,12 @@ const TAKE_MAX = 20 * SIM_HZ;
  * dispatcher's first grants tied them up before the plan was there (fuzz seed 186 with signals: knotted 1 s in).
  */
 const WAIT_MAX = 4 * SIM_HZ;
-/** …and not again this soon (ticks): each change to the track starts a new search, and a player building makes many. */
-const WAIT_AGAIN = 60 * SIM_HZ;
+/**
+ * …only where all its trains have just been set going (within this, ticks), as when a map's loaded. Not each time the
+ * track changes, nor when a train's taken off or put on among others running: held then, those running lost more to it
+ * than the plan won back (the reference maps, a jammed train put away for a minute).
+ */
+const WAIT_NEW = SIM_HZ;
 /** …after a search that found none from where they stood: doubled each time, to `NONE_MAX`. */
 const NONE = 60 * SIM_HZ;
 const NONE_MAX = 960 * SIM_HZ;
@@ -227,26 +231,26 @@ export class PlanAhead {
     return changed;
   }
 
-  /** When a network with signals on it begins to wait for its plan (now), or −1: a train of it waited lately. */
+  /** When a network with signals on it begins to wait for its plan (now), or −1: a train of it was running already. */
   private firstOf(engines: readonly number[]): number {
     const { ticks } = this.host.sim;
-    for (const e of engines) if (ticks - (this.waited.get(e) ?? -Infinity) < WAIT_AGAIN) return -1;
-    for (const e of engines) this.waited.set(e, ticks);
-    return ticks;
+    return engines.every((e) => ticks - (this.seen.get(e) ?? ticks) <= WAIT_NEW) ? ticks : -1;
   }
-  private readonly waited = new Map<number, number>();
+  /** When each routed train was first seen with its lever on (tick). */
+  private readonly seen = new Map<number, number>();
 
   /** The small networks it could take: by their lowest piece, their trains and what a plan depends on. */
   private networks(): Map<number, { sig: string; engines: number[]; signals: boolean }> {
     const { layout, sim } = this.host;
     const out = new Map<number, { e: number; sig: string }[] | null>();
     for (const t of sim.trains()) {
+      const engine = t.cars.find((c) => c.kind === "engine");
+      const r = engine && engine.lever !== 0 && !t.derailed ? this.host.route(engine.id) : null;
+      if (r && !this.seen.has(engine!.id)) this.seen.set(engine!.id, sim.ticks);
       const id = this.networkOf(t.bogies[0].pieceId);
       if (id < 0) continue;
       const have = out.get(id);
       if (have === null) continue;
-      const engine = t.cars.find((c) => c.kind === "engine");
-      const r = engine && engine.lever !== 0 && !t.derailed ? this.host.route(engine.id) : null;
       const stops = r ? this.stopsOf(engine!.id, r.stops) : [];
       if (!r || r.stops.length === 0 || (r.vias && r.vias.some((v) => v && v.length > 0)) || !stops.every((ps) => ps.every((p) => this.networkOf(p) === id))) {
         out.set(id, null);
