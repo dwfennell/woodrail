@@ -368,7 +368,7 @@ export class PlanAhead {
           if (!t || !r || !lane) return;
           trains.push({ key: e, elems: lane, length: this.needs(t), stops: this.stopsOf(e, r.stops), next: 0 });
           const row = trains[trains.length - 1];
-          row.next = this.boundFor(e, row.stops, lane, lane.findIndex((x) => x.p * 8 + x.en === this.frontOf(t)));
+          row.next = this.boundFor(e, row.stops, lane, this.frontIn(lane, t));
         }
         n.times = { speed: ENGINE_SPEED, turn: TURNBACK_TICKS / SIM_HZ, dwell: (k, i) => n.dwell[k][i] ?? 3 };
         n.search = planGraph(layout, trains, PLAN_STATES, n.times, GRAPH_SLICE);
@@ -409,8 +409,7 @@ export class PlanAhead {
       const t = sim.findCar(e)?.train;
       const lane = t ? this.laneOf(e, t) : null;
       if (!t || !lane || t.turnback >= 0) return;
-      const f = this.frontOf(t);
-      const at = lane.findIndex((x) => x.p * 8 + x.en === f);
+      const at = this.frontIn(lane, t);
       if (at < 0) return;
       const es = this.trim(lane, g.trains[k].length);
       const next = this.boundFor(e, g.trains[k].stops, lane, at);
@@ -458,6 +457,16 @@ export class PlanAhead {
     if (route.at) i = stopAfter(stops, i);
     for (let q = at + 1; q < lane.length; q++) if (stops[i].includes(lane[q].p)) i = stopAfter(stops, i);
     return i;
+  }
+
+  /**
+   * Where a train's front is in its lane (−1: not there): the last such piece. (On a ring shorter than the track looked
+   * at behind it, its front's piece comes a lap back too: taken for that one, it held the whole ring.)
+   */
+  private frontIn(lane: readonly Elem[], t: Train): number {
+    const f = this.frontOf(t);
+    for (let i = lane.length - 1; i >= 0; i--) if (lane[i].p * 8 + lane[i].en === f) return i;
+    return -1;
   }
 
   /** The piece a train's front is on and the end it came onto it by (piece × 8 + end). */
