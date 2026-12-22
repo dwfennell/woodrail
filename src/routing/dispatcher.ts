@@ -21,6 +21,7 @@
  * paused or idle game costs a signature compare a look.
  */
 import { CAR_SPECS, flipCursor, stopDistance, type Cursor, type Sim, type Train } from "../sim";
+import { PLAN_AHEAD, PlanAhead } from "./plan-ahead";
 import { connectorRef, getPieceDef, pathExitConnector, pathLength, pieceOfRef, indexOfRef, pointsWayFrom, type Layout } from "../track";
 import { againstOneWay, next, waysFrom } from "./graph";
 import { isPoints } from "./router";
@@ -591,8 +592,24 @@ export class Dispatcher {
   private routedVer = -1;
   private routedNow: ReadonlyMap<number, number> = new Map();
 
+  /** Small networks run from a plan (`plan-ahead.ts`); null: off. */
+  readonly planAhead: PlanAhead | null;
+
   constructor(private readonly host: DispatcherHost) {
     this.holdsBy = holdsOf<Hold>(host.sim).dispatched;
+    this.planAhead = PLAN_AHEAD.on
+      ? new PlanAhead({
+          layout: host.layout,
+          sim: host.sim,
+          route: host.route,
+          busy: (t, e) => host.busy(t, e),
+          drive: (t) => host.drive(t),
+          holds: this.holdsBy,
+          setHold: (h, end, path) => this.setHold(h, end, path),
+          gapTo: (t, h) => this.gapTo(t, h),
+          granted: (e) => host.granted?.(e),
+        })
+      : null;
     // (A table another dispatcher on this sim left: not its holds.)
     this.holdsBy.clear();
     if (TURN_ASK.on && typeof host.sim.onTurnedRound === "function") this.unhookTurned = host.sim.onTurnedRound((id) => this.turnedIds.add(id));
@@ -629,6 +646,9 @@ export class Dispatcher {
     const { sim, layout } = this.host;
     if (sim.ticks % LOOK_TICKS) return;
     let changed = false;
+    // (Small networks run from a plan (`plan-ahead.ts`): their trains' holds are the plan's; it decides nothing for them.)
+    if (this.planAhead?.look(LOOK_TICKS)) changed = true;
+    const planned = this.planAhead?.has;
     const live = new Set<number>();
     const asking: number[] = [];
     for (const t of sim.trains()) {
@@ -636,6 +656,7 @@ export class Dispatcher {
       const engine = t.cars.find((c) => c.kind === "engine");
       if (!engine) continue;
       live.add(engine.id);
+      if (planned?.has(engine.id)) continue;
       const r = this.host.route(engine.id);
       const front = (t.speed >= 0 ? t.bogies[0] : t.bogies[t.bogies.length - 1]).pieceId;
       const busy = !!r && engine.lever !== 0 && this.host.busy(t, engine.id);
@@ -743,7 +764,8 @@ export class Dispatcher {
     if (asking.length === 0) return;
     if (!changed && !asking.some((e) => sim.ticks - (this.holdsBy.get(e)?.decided ?? -Infinity) >= RETRY_TICKS)) return;
     // The event: each asking train decided, longest waiter first.
-    const snaps = snapsOf(layout, sim, this.host.route);
+    let snaps = snapsOf(layout, sim, this.host.route);
+    if (planned && planned.size > 0) snaps = snaps.filter((s) => !planned.has(s.key));
     // (`ROUTE_KEEP`: each line's kept ways at points (the router's stickiness): its way planned through them.)
     if (ROUTE_KEEP.on && this.host.keep) for (const s of snaps) if (s.stops) s.keep = this.host.keep(s.key);
     const ts = this.trainsOf(snaps);
@@ -1006,6 +1028,8 @@ export class Dispatcher {
     let cut = false;
     for (const h of this.holdsBy.values()) {
       if (fresh.size === 0 || !now.has(h.trainId)) continue;
+      // (Run from a plan: a train new on its network ends the plan, and it's looked at here then.)
+      if (this.planAhead?.has.has(h.t.key)) continue;
       const k = h.path.findIndex((i, n) => n > 0 && h.t.pos[i].some((x) => fresh!.has(x)));
       if (k < 0) continue;
       this.setHold(h, h.path[k - 1], h.path.slice(0, k));
