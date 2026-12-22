@@ -180,7 +180,7 @@ export const RULES = [
   // Towns in rows (spec 2026-11-14-town-rows-design.md): the row models, their colours, how a town is dressed in them.
   [["src/props/rows.ts", "src/catalogue/assets/rows.ts", "tools/blender/bldg_rows.py", "public/models/rows.glb"], ["town-shape", "town-drag"]],
   // (☰ Train dispatcher (beta): the dispatcher, its switch and its save.)
-  [["src/routing/dispatcher.ts", "src/routing/stretch.ts", "tools/e2e/dispatcher.mjs"], ["dispatcher"]],
+  [["src/routing/dispatcher.ts", "src/routing/stretch.ts", "src/routing/plan-ahead.ts", "src/routing/plan-graph.ts", "src/routing/plan-timed.ts", "tools/e2e/dispatcher.mjs"], ["dispatcher"]],
   // The rack and the lookout halt: the pieces, the sim's rule, the engine, the stop, the card, the tray.
   [
     ["src/sim/sim.ts", "src/sim/cars.ts", "src/track/pieces.ts", "src/track/kits.ts", "src/game/engines.ts", "src/game/engine-status.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/things.ts", "src/game/blueprints.ts", "src/economy/economy.ts", "src/render/track-geometry.ts", "src/render/train-models.ts", "src/ui/tray-catalogue.ts", "src/ui/piece-info.ts", "src/landscape/hill-shape.ts"],

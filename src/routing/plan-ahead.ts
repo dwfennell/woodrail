@@ -319,12 +319,14 @@ export class PlanAhead {
     if (sim.ticks < n.retry) return;
     if (!n.graph) {
       if (!n.search) {
+        // (At a look, just after its trains were counted: between looks one may have been lifted off.)
+        if (look === 0) return;
         const trains: PlanAheadTrain[] = [];
         for (const e of n.engines) {
-          const t = sim.findCar(e)!.train;
-          const r = this.host.route(e)!;
-          const lane = this.laneOf(e, t);
-          if (!lane) return;
+          const t = sim.findCar(e)?.train;
+          const r = this.host.route(e);
+          const lane = t && r ? this.laneOf(e, t) : null;
+          if (!t || !r || !lane) return;
           trains.push({ key: e, elems: lane, length: this.needs(t), stops: this.stopsOf(e, r.stops) });
         }
         n.times = { speed: ENGINE_SPEED, turn: TURNBACK_TICKS / SIM_HZ, dwell: (k, i) => n.dwell[k][i] ?? 3 };
@@ -362,9 +364,9 @@ export class PlanAhead {
     const runs: Run[] = [];
     for (let k = 0; k < n.engines.length; k++) {
       const e = n.engines[k];
-      const t = sim.findCar(e)!.train;
-      const lane = this.laneOf(e, t);
-      if (!lane || t.turnback >= 0) return;
+      const t = sim.findCar(e)?.train;
+      const lane = t ? this.laneOf(e, t) : null;
+      if (!t || !lane || t.turnback >= 0) return;
       const f = this.frontOf(t);
       const at = lane.findIndex((x) => x.p * 8 + x.en === f);
       if (at < 0) return;

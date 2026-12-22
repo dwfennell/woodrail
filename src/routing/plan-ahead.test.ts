@@ -99,6 +99,16 @@ describe("with the dispatcher on, a small network is run from a plan", () => {
     expect(broken(h)).toEqual([]);
   }, 60_000);
 
+  it("a train lifted off at any moment of the search or the plan: no harm", () => {
+    for (let k = 0; k < 24; k++) {
+      const h = dispatched(ringLinesBothWays);
+      for (let i = 0; i < k * 29 + 1; i++) h.step();
+      h.putAway(k % 3);
+      for (let i = 0; i < 240; i++) h.step();
+      expect(broken(h), `after ${k * 29 + 1} ticks`).toEqual([]);
+    }
+  }, 60_000);
+
   it("points pinned on the way: planned again round them", () => {
     const h = dispatched(ringLinesBothWays);
     h.run(60);

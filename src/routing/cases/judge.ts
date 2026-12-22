@@ -113,7 +113,9 @@ export function judge(c: Case): Judged {
     }
     history.push({ stops: [...report.arrivals], ran: [...ran] });
     report = h.run(step);
-    if (!planned && h.engines.some((e) => h.sections.swapping(e))) {
+    // (With the dispatcher on, a line the swap planner would take is run from a plan before it stalls
+    // (`plan-ahead.ts`): the same round, the same time for it.)
+    if (!planned && h.engines.some((e) => h.sections.swapping(e) || (h.dispatcher?.planAhead?.has.has(e) && h.sections.couldSwap(e)))) {
       planned = true;
       until = Math.max(until, PLANNED_S);
     }
