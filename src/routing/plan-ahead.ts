@@ -44,6 +44,8 @@ const LATE_S = 3;
 const LATE_EVERY_S = 5;
 /** A train standing this long (s) short of its grant ends the plan. */
 const SHORT_S = 10;
+/** …and none of a network's trains moving or busy this long (s). */
+const IDLE_S = 20;
 /** While the next plan is made (a second or two, a slice a tick), the moves due within this (s) stand and go on. */
 const FIXED_S = 4;
 /** The timed search's weights (`TimedOptions`), set on the failing cases, the spare-end cases and the simple maps. */
@@ -143,6 +145,8 @@ interface Network {
   /** Its graph found and its trains not yet in it, since (tick; −1: not so). */
   since: number;
   dwell: number[][];
+  /** How long (s) none of its trains has moved. */
+  idle: number;
 }
 
 const now = () => performance.now();
@@ -199,7 +203,7 @@ export class PlanAhead {
         this.forget(id, n, "changed");
       }
     for (const [id, w] of nets)
-      if (!this.nets.has(id)) this.nets.set(id, { sig: w.sig, engines: w.engines, search: null, graph: null, ideal: null, idealOf: "", times: null, on: false, runs: [], list: [], making: null, from: 0, planned: -Infinity, until: 0, retry: 0, none: NONE, since: -1, dwell: w.engines.map(() => []) });
+      if (!this.nets.has(id)) this.nets.set(id, { sig: w.sig, engines: w.engines, search: null, graph: null, ideal: null, idealOf: "", times: null, on: false, runs: [], list: [], making: null, from: 0, planned: -Infinity, until: 0, retry: 0, none: NONE, since: -1, dwell: w.engines.map(() => []), idle: 0 });
     return changed;
   }
 
@@ -399,6 +403,7 @@ export class PlanAhead {
     n.since = -1;
     n.on = true;
     n.planned = -Infinity;
+    n.idle = 0;
     for (const r of runs) {
       this.has.add(r.key);
       this.write(r);
@@ -559,7 +564,9 @@ export class PlanAhead {
       arrivals: [],
     };
     const old = holds.get(r.key);
-    const h: Hold = { t, sig: "plan", end: r.at, path: [], rem: new Map(), points: old?.points ?? [], aim: -1, stood: old?.stood ?? -1, passed: 0, trainId: sim.findCar(r.key)?.train.id ?? -1, waitsOn: -1, decided: sim.ticks, short: -1, q9: r.behind };
+    // (Where it waits, it's for the plan's order and by the plan's road, whatever other track is free: said so, as the
+    // dispatcher's own such waits are (`Dispatcher.policyHold`). A wait that nothing would end is `IDLE_S`'s to find.)
+    const h: Hold = { t, sig: "plan", end: r.at, path: [], rem: new Map(), points: old?.points ?? [], aim: -1, stood: old?.stood ?? -1, passed: 0, trainId: sim.findCar(r.key)?.train.id ?? -1, waitsOn: -1, decided: sim.ticks, short: -1, q9: r.behind, policy: "order" };
     holds.set(r.key, h);
     const path: number[] = [];
     for (let i = r.at; i < n; i++) path.push(i);
@@ -636,6 +643,9 @@ export class PlanAhead {
         h.decided = sim.ticks;
       }
     }
+    // (None of them moving, none busy: nothing left that would let another go.)
+    n.idle = trains.some((x, k) => x.speed !== 0 || busy[k]) ? 0 : n.idle + ticks / SIM_HZ;
+    if (n.idle > IDLE_S) return this.drop(n, "all stood");
     const t = sim.ticks / SIM_HZ;
     if (!n.making) {
       let late = false;
