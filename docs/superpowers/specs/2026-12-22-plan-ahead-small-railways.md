@@ -1,6 +1,6 @@
 # Plan-ahead routing on small railways (a trial)
 
-Status: approved as a trial by the user, 2026-12-22. Not built. Behind the ☰ "Train dispatcher (beta)" switch; off by default.
+Status: approved as a trial by the user, 2026-12-22. Built, waiting on review: `docs/agents/reports/2026-12-22-plan-ahead-small.md`. Behind the ☰ "Train dispatcher (beta)" switch; off by default.
 
 ## Why
 
