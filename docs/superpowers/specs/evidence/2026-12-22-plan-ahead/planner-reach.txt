@@ -1,0 +1,50 @@
+ORA balance-s1-t1-m60.txt trains 1 best 1 states 87  12ms
+ORA balance-s1-t2-m62.txt trains 2 best 2 states 7444  309ms
+ORA balance-s2-t1-m90.txt trains 1 best 1 states 87  1ms
+ORA balance-s3-t1-m105.txt trains 1 best 1 states 142  1ms
+ORA balance-s3-t2-m65.txt trains 2 best 2 states 7437  230ms
+ORA complex-1.txt trains 5 best 2 states 2150  462ms
+ORA complex-2.txt trains 5 best 2 states 3744  827ms
+ORA complex-3.txt trains 5 best 2 states 494  193ms
+ORA dandelion.txt trains 9 best 0 states 20001 CAPPED 2908ms
+ORA f125 trains 3 best 3 states 20001 CAPPED 1016ms
+ORA f22 trains 3 best 3 states 4944  376ms
+ORA f37 trains 3 best 3 states 8223  619ms
+ORA own-01-single-loops.txt trains 4 best 0 states 828  116ms
+ORA own-02-figure-eight.txt trains 4 best 0 states 20001 CAPPED 1272ms
+ORA own-03-terminus.txt trains 5 best 0 states 20001 CAPPED 2206ms
+ORA own-04-wye.txt trains 4 best 2 states 20001 CAPPED 2186ms
+ORA own-05-double-track.txt trains 5 best 0 states 20001 CAPPED 2135ms
+ORA own-06-double-close.txt trains 5 best 0 states 20001 CAPPED 1794ms
+ORA own-07-ring-opposite.txt trains 3 best 2 states 7239  293ms
+ORA own-08-branch.txt trains 4 best 1 states 20001 CAPPED 1451ms
+ORA own-09-hill.txt trains 5 best 0 states 20001 CAPPED 2185ms
+ORA own-10-depots.txt trains 4 best 0 states 20001 CAPPED 2168ms
+ORA own-11-one-way.txt trains 4 best 0 states 20002 CAPPED 1013ms
+ORA own-12-big.txt trains 9 best 0 states 20001 CAPPED 2881ms
+ORA ring2loops trains 3 best 3 states 2296  243ms
+ORA rowan-1.txt trains 9 best 0 states 20004 CAPPED 3531ms
+ORA rowan-2.txt trains 9 best 0 states 20001 CAPPED 2644ms
+ORA rowan-3.txt trains 9 best 0 states 20002 CAPPED 3893ms
+ORA simple-01-oval-one.txt trains 1 best 1 states 24  0ms
+ORA simple-02-oval-two.txt trains 2 best 2 states 492  18ms
+ORA simple-03-oval-loop-two.txt trains 2 best 2 states 521  9ms
+ORA simple-04-oval-loop-two-lines.txt trains 2 best 2 states 521  9ms
+ORA simple-05-p2p-runround-one.txt trains 1 best 1 states 32  0ms
+ORA simple-06-p2p-runround-two.txt trains 2 best 2 states 864  45ms
+ORA simple-07-terminus-one.txt trains 2 best 2 states 680  26ms
+ORA simple-08-terminus-two.txt trains 2 best 2 states 1033  48ms
+ORA simple-09-branch-off-oval.txt trains 2 best 1 states 1034  23ms
+ORA simple-10-figure-eight-one.txt trains 1 best 1 states 46  0ms
+ORA simple-11-figure-eight-two.txt trains 2 best 0 states 294  13ms
+ORA simple-12-oval-yard.txt trains 2 best 2 states 602  28ms
+ORA simple-14-single-line-one.txt trains 1 best 1 states 24  6ms
+ORA simple-15-single-line-two.txt trains 2 best 0 states 15  1ms
+ORA simple-16-chain-line.txt trains 2 best 2 states 872  26ms
+ORA simple-17-chain-oval.txt trains 3 best 3 states 8717  321ms
+ORA simple-18-oval-loop-signals.txt trains 2 best 2 states 521  12ms
+ORA user-2026-11-21.txt trains 6 best 2 states 20001 CAPPED 5167ms
+ORA user-2026-11-22-two-train.txt trains 2 best 1 states 1802  51ms
+ORA user-2026-11-26-clover-pink3.txt trains 10 best 0 states 20005 CAPPED 2751ms
+ORA user-2026-11-26-sprocket-farm.txt trains 10 best 0 states 20002 CAPPED 3341ms
+ORA wren.txt trains 6 best 2 states 20001 CAPPED 4774ms
