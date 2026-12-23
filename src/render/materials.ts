@@ -248,15 +248,17 @@ export const FELT_TILE = 133;
 /**
  * Multiply a material's base colour by a low-frequency noise sampled in world xz (period `scale` mm), so large felt
  * areas vary gently in tone instead of reading as one flat colour. With `warmth`, a broader patch shifts gently between
- * sunlit olive and cool moss using the same noise texture (zero extra textures or draw calls).
+ * sunlit olive and cool moss using the same noise texture (zero extra textures or draw calls). The strength is a
+ * uniform, so felts that differ only in it share one shader program.
  */
-function withWorldMottle<T extends MeshStandardMaterial>(m: T, tex: Texture, scale: number, strength: number, warmth = 0): T {
+export function withWorldMottle<T extends MeshStandardMaterial>(m: T, tex: Texture, scale: number, strength: number, warmth = 0): T {
   const warmCode =
     warmth > 0
       ? `\nfloat patchT = texture2D(mottleMap, vMottleUv * 0.42 + vec2(0.37, 0.71)).r - 0.5;\ndiffuseColor.rgb *= vec3(1.0 + patchT * ${warmth.toFixed(3)}, 1.0 + patchT * ${(warmth * 0.55).toFixed(3)}, 1.0 - patchT * ${(warmth * 0.65).toFixed(3)});`
       : "";
   m.onBeforeCompile = (shader) => {
     shader.uniforms.mottleMap = { value: tex };
+    shader.uniforms.mottleStrength = { value: strength * 2 };
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec2 vMottleUv;")
       .replace(
@@ -264,12 +266,12 @@ function withWorldMottle<T extends MeshStandardMaterial>(m: T, tex: Texture, sca
         `#include <begin_vertex>\nvMottleUv = (modelMatrix * vec4(transformed, 1.0)).xz / ${scale.toFixed(1)};`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D mottleMap;\nvarying vec2 vMottleUv;")
+      .replace("#include <common>", "#include <common>\nuniform sampler2D mottleMap;\nuniform float mottleStrength;\nvarying vec2 vMottleUv;")
       .replace(
         "#include <map_fragment>",
-        `#include <map_fragment>\nfloat mottle = texture2D(mottleMap, vMottleUv).r * 0.6 + texture2D(mottleMap, vMottleUv * 3.7).r * 0.4;\ndiffuseColor.rgb *= 1.0 + (mottle - 0.5) * ${(strength * 2).toFixed(3)};${warmCode}`,
+        `#include <map_fragment>\nfloat mottle = texture2D(mottleMap, vMottleUv).r * 0.6 + texture2D(mottleMap, vMottleUv * 3.7).r * 0.4;\ndiffuseColor.rgb *= 1.0 + (mottle - 0.5) * mottleStrength;${warmCode}`,
       );
   };
-  m.customProgramCacheKey = () => `mottle-${scale}-${strength}-${warmth}`;
+  m.customProgramCacheKey = () => `mottle-${scale}-${warmth}`;
   return m;
 }
