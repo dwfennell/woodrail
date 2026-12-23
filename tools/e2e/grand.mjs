@@ -595,12 +595,17 @@ const site3 = await siteNow();
 check("2b. Redo moves it again", redone && site3.x === site1.x && site3.z === site1.z, JSON.stringify(site3));
 // Refused: onto Larkfield's station (track and the station), and onto the tray (never into the toy box).
 const stationAt = await p.evaluate((id) => window.woodrail.world.layout.getPiece(id).pose, town.station);
+// (Both in view, as for the first move: with the station off the screen the finger ends at its edge, the view pans on
+// under it, and the plot is let go wherever that brought it, often on clear ground. 3 runs in 4 on a 16-core Mac.)
+site = { x: (site1.x + stationAt.x) / 2, z: (site1.z + stationAt.z) / 2 };
+await lookAtSite(1500);
 await said();
 const onStation = await siteDrag({ to: { x: stationAt.x, z: stationAt.z } });
 const site4 = await siteNow();
 const told4 = await said();
 check("2b. held over the station it's red, told why, and let go there it stays where it was", onStation.blocked !== null && told4.length > 0 && site4.x === site1.x && site4.z === site1.z, JSON.stringify({ onStation, told4, site4 }));
-// (The view back on the site: the drag to the station may have panned it at the screen's edge.)
+// (The view back on the site.)
+site = { x: site1.x, z: site1.z };
 await lookAtSite(1500);
 const tray = await p.evaluate(() => {
   const r = document.querySelector(".tray")?.getBoundingClientRect();
@@ -610,7 +615,6 @@ const onTray = tray ? await siteDrag({ toScreen: tray }) : null;
 const site5 = await siteNow();
 const told5 = await said();
 check("2b. let go on the tray, it isn't put in the box: back where it stood, told so", !!tray && site5.prop === site0.prop && site5.x === site1.x && site5.z === site1.z && told5.some((m) => /stay on the map/.test(m)), JSON.stringify({ onTray, told5, site5 }));
-site = { x: site1.x, z: site1.z };
 
 
 const stages = await p.evaluate(async () => {

@@ -201,8 +201,8 @@ suite, or a grouped suite's group) whose recording ran one of the diff's lines.
   every group runs afresh (`E2E_RESUME=0`). It writes `<suite>/<group>.json` (`all.json` without groups) into
   `.git/e2e-coverage/` of the main checkout: one place for every worktree, never committed (`E2E_COVERAGE_DIR` moves
   it). `--all --record-coverage --run --jobs 4` records every suite (a few hours); the nightly
-  `--nightly --record-coverage --run` keeps touch's and click's fresh. A suite on a build (`tray`, `prefetch`:
-  `coverage: false`) can't be mapped to `src/` and stays on `RULES`.
+  `--nightly --record-coverage --run` keeps touch's and click's fresh. A suite on a build (`tray`, `prefetch`)
+  can't be mapped to `src/`, and `webkit` has no V8 to record: `coverage: false`, they stay on `RULES`.
 - **Selection** (`scripts/e2e/lib/coverage-pick.mjs`). A line of the merge base taken out or changed picks the units
   that ran it. Code put in picks the units that ran the lines either side of it in the same function. A function the
   base hadn't got picks nothing by itself: what calls it is a changed line too. Lines with no code (comments, imports
