@@ -8,7 +8,7 @@ import { createServer } from "vite";
 import { FEEDBACK_URL, feedbackFlow } from "./feedback-flow.mjs";
 import { pinClocksIn, stillIndustriesIn } from "./pin-clocks.mjs";
 import { groups } from "./lib/groups.mjs";
-import { shot } from "./lib/shot.mjs";
+import { quiet, shot } from "./lib/shot.mjs";
 import { printEvents, watchBrowser, watchServer } from "./lib/page-watch.mjs";
 import { doubleThreeWayGroup, slipsGroup, splicePointsGroup, splitGroup, turntableGroup } from "./track-pieces.mjs";
 
@@ -1514,8 +1514,18 @@ function mapHelpers(p) {
         return d.__tapGlide.call(this, target, distance, opts);
       };
     });
-    await showing(what);
-    const [x, y] = await onScreen(what);
+    // (Framed, then looked at: the game can glide once more after `still()` saw it at rest (the line sheet framing the
+    // planning again, `frameInRoom`), leaving the place off the page: a tap at 529,82 on a 360-wide page, under load,
+    // 2026-12-09. Framed again till it's on the map, as a player would look again.)
+    let x = 0;
+    let y = 0;
+    for (let k = 0; k < 3; k++) {
+      await showing(what);
+      [x, y] = await onScreen(what);
+      const onMap = await p.evaluate(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight && document.elementFromPoint(x, y)?.tagName === "CANVAS", [x, y]);
+      if (onMap) break;
+      console.log(`(tapOn ${JSON.stringify(what)}: ${Math.round(x)},${Math.round(y)} isn't on the map; framed again)`);
+    }
     try {
       await tapped(p, () => p.touchscreen.tap(x, y));
     } catch (e) {
@@ -4698,8 +4708,9 @@ async function routeUxMore(ctx, p) {
   await p.waitForFunction(() => !document.querySelector(".engine-extra .route-way-changed"), null, { timeout: 30000 }).catch(() => {});
   // (Counted paused: other trains on the shared Sandbox map may still be running. The flash runs on real time.)
   await p.evaluate(() => (window.woodrail.paused = true));
-  await frames(p);
-  await p.waitForTimeout(300);
+  // (Counted once the page is still by its own say (its tray pictures drawn, nothing moving: `quiet`), not after a fixed
+  // 300 ms: on a loaded machine the page's last frames came later than that and were counted as drawn at rest.)
+  await quiet(p, 20000);
   const fA = await p.evaluate(() => window.woodrail.framesDrawn);
   await p.waitForTimeout(1500);
   const fB = await p.evaluate(() => window.woodrail.framesDrawn);
@@ -4858,8 +4869,8 @@ async function routeReorder(ctx, p) {
   }
   check("route-reorder (F8): a shuttle's legs are two lanes between its stops; the oval's one-way legs, at most a turn at a stop", lanes >= 2 * 4 * 216 * 0.9 && lanesOval <= 2 * 216, JSON.stringify({ lanes, lanesOval }));
   await p.evaluate(() => (window.woodrail.paused = true));
-  await frames(p);
-  await p.waitForTimeout(300);
+  // (Counted once the page is still by its own say, as route-ux-more's: a fixed 300 ms counted a loaded machine's late frames.)
+  await quiet(p, 20000);
   const fA = await p.evaluate(() => window.woodrail.framesDrawn);
   await p.waitForTimeout(1200);
   const fB = await p.evaluate(() => window.woodrail.framesDrawn);
