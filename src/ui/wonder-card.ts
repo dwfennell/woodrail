@@ -1,3 +1,5 @@
+import { button } from "./dom";
+
 /**
  * A wonder's card (src/game/wonders.ts; spec docs/superpowers/specs/2026-11-28-game-arc.md §5): the Summit Railway's,
  * opened by a tap on its site. Before it opens: what it is and what opening it needs, each ticked or not. Open but not
@@ -126,18 +128,4 @@ function text(cls: string, t: string): HTMLDivElement {
   const d = div(cls);
   d.textContent = t;
   return d;
-}
-
-function button(cls: string, label: string, title: string, onClick: () => void): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = cls;
-  b.textContent = label;
-  b.title = title;
-  b.setAttribute("aria-label", title);
-  b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onClick();
-  });
-  return b;
 }

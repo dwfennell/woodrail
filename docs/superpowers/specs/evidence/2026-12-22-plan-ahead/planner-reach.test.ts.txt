@@ -1,0 +1,12 @@
+import { it } from "vitest";
+import { loadBugMap } from "./bugmap";
+import { oTrainsOf } from "../routing/dispatch-shadow";
+import { oracle } from "../routing/oracle";
+import { Layout } from "../track";
+import { HarnessRun } from "../routing/harness";
+import { fuzz, ringLinesBothWays } from "../routing/scenarios";
+import { oTrains } from "../routing/cases/train-view";
+const M = { ...import.meta.glob("./bugmaps/simple/*.txt", { query: "?raw", import: "default", eager: true }), ...(process.env.REF ? import.meta.glob("./bugmaps/reference/*.txt", { query: "?raw", import: "default", eager: true }) : {}) } as Record<string, string>;
+const say = (n: string, l: any, t: any) => { const t0 = performance.now(); const o = oracle(l, t, "spare", 20000, false, false, true, true); console.log(`ORA ${n} trains ${t.length} best ${o.best} states ${o.states} ${o.capped ? "CAPPED" : ""} ${(performance.now() - t0).toFixed(0)}ms`); };
+it("cases", () => { for (const [n, sc] of [["ring2loops", ringLinesBothWays], ["f22", fuzz(22, 600)], ["f37", fuzz(37, 600)], ["f125", fuzz(125, 600)]] as const) { const l = new Layout(); const h = new HarnessRun(l, sc as any); say(n, l, oTrains(h)); } }, 60000);
+for (const [f, text] of Object.entries(M)) it(f, async () => { const { world } = await loadBugMap(text); say(f.split("/").pop()!, world.layout, oTrainsOf(world.layout, world.sim, world.economy)); }, 60000);

@@ -20,43 +20,21 @@
 // e2e:touch's routes groups tap it out) and the coach train put on by the sim, ticked headless (the page runs too slowly
 // to wait on by clock). The halts, their cards, the switch and the reload are the player's taps.
 //
-// Starts its own dev server (on 5471, or the next free port). Chromium: $CHROMIUM_PATH, else /opt/pw-browsers/chromium
-// if present, else Playwright's own.
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
+// Groups: `new-game` (1-4) and `user-map` (5), each on a phone of its own. On lib/boot.mjs's defaults: the test clock
+// (the coach train is ticked headless; nothing is looked at mid-way through game time), DPR 1 (the checks read the
+// cards' words and boxes in CSS pixels, and the game's state).
+import { readFileSync } from "node:fs";
+import { boot, ROOT } from "../../scripts/e2e/lib/boot.mjs";
 import { quiet } from "../../scripts/e2e/lib/shot.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const OUT = process.argv[2] ?? "e2e-out/halt-names";
-mkdirSync(OUT, { recursive: true });
+const e2e = boot("halt-names", { out: process.argv[2] });
+const { check, suite, OUT } = e2e;
 const USER_MAP = readFileSync(`${ROOT}/docs/agents/reports/2026-11-29-two-platform-conveyor.txt`, "utf8").trim();
-const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5471, strictPort: false }, logLevel: "error" });
-await server.listen();
-await server.warmupRequest("/src/main.ts");
-const PAGE = server.resolvedUrls.local[0];
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const errors = [];
-let failures = 0;
-let checks = 0;
-const check = (what, ok, detail = "") => {
-  checks++;
-  if (!ok) failures++;
-  console.log(ok ? "PASS" : "FAIL", what, detail);
-};
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 /** A phone page (its own context: its own storage), with CDP touches. */
 async function phone() {
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
-  const p = await ctx.newPage();
-  p.on("pageerror", (e) => errors.push(e.message));
-  p.on("console", (m) => {
-    if (m.type() === "error") errors.push(`console: ${m.text()}`);
-  });
-  await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
+  const p = await e2e.page({ goto: false });
+  const ctx = p.context();
   const cdp = await ctx.newCDPSession(p);
   const now = () => Date.now() / 1000;
   const touch = (type, x, y, t = now()) => cdp.send("Input.dispatchTouchEvent", { type, timestamp: t, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
@@ -66,7 +44,6 @@ async function phone() {
     await touch("touchStart", x, y, t);
     await touch("touchEnd", x, y, t + 0.08);
     await frames();
-    await sleep(150);
   };
   /** A finger from `a` to `b`, in steps, then lifted. */
   const drag = async (a, to) => {
@@ -84,7 +61,7 @@ async function phone() {
     }
     await touch("touchEnd", to[0], to[1], t + 0.03 * steps + 0.4);
     await frames();
-    await sleep(300);
+    await frames();
   };
   /** The centre of the first element matching `selector` (with `text`, if given), shown, or null. */
   const centre = (selector, text) =>
@@ -197,7 +174,6 @@ async function phone() {
       await tapEl(".scroller .tray-group", shelf);
     }
     await frames();
-    await sleep(250);
     return centre(sel);
   };
   const shot = async (n) => {
@@ -217,10 +193,10 @@ const haltState = (p, pieceId) =>
   }, pieceId);
 
 // ---- 1-4: a new game ----
-try {
+suite.add("new-game", async () => {
   const P = await phone();
   const { p } = P;
-  await p.goto(PAGE);
+  await p.goto(await e2e.url());
   await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
   await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
   await P.inGame();
@@ -439,16 +415,13 @@ try {
   check("4. the Lines list names both halts", lines4.some((s) => s?.includes(h1?.name) && s?.includes(h3b?.name)), JSON.stringify(lines4));
   check("4. their boards drawn again", (await p.evaluate(() => window.woodrail.haltBoards.count)) === 2);
   await P.ctx.close();
-} catch (e) {
-  failures++;
-  console.log("FAIL new game:", e.stack ?? e.message);
-}
+});
 
 // ---- 5. The player's own map ----
-try {
+suite.add("user-map", async () => {
   const P = await phone();
   const { p } = P;
-  await p.goto(`${PAGE}#load=${encodeURIComponent(USER_MAP)}`);
+  await p.goto(`${await e2e.url()}#load=${encodeURIComponent(USER_MAP)}`);
   await P.inGame();
   await P.settle();
   await p.keyboard.press("Escape");
@@ -463,7 +436,7 @@ try {
   await P.tapEl(".piece-card .halt-town", "Serve Dimbleby");
   const s5b = await haltState(p, station);
   check("5. a tap: Dimbleby's stop, named for it", s5b?.town === "Dimbleby" && s5b.picked && s5b.name === "Dimbleby East", JSON.stringify(s5b));
-  await p.goto(PAGE);
+  await p.goto(await e2e.url());
   await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
   await P.tapEl(".title-card.mode-game .title-buttons .chip", "Continue");
   await P.inGame();
@@ -471,13 +444,6 @@ try {
   const s5r = await haltState(p, station);
   check("5. …kept after a reload", s5r?.name === "Dimbleby East" && s5r.town === "Dimbleby" && s5r.picked, JSON.stringify(s5r));
   await P.ctx.close();
-} catch (e) {
-  failures++;
-  console.log("FAIL player's map:", e.stack ?? e.message);
-}
+});
 
-check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
-await b.close();
-await server.close();
-console.log(failures === 0 ? `${checks}/${checks} passed` : `${failures} FAILED`);
-process.exit(failures === 0 ? 0 : 1);
+await e2e.finish();

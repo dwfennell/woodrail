@@ -7,6 +7,7 @@
 import type { GameEntry } from "../persist/slots";
 import { NAME_MAX } from "../persist/slots";
 import type { Backup } from "../persist/backups";
+import { el } from "./dom";
 
 export interface GamesHandlers {
   list(): GameEntry[];
@@ -34,13 +35,6 @@ export interface GamesHandlers {
    * What to say, if it couldn't (nothing changed); the open game's page starts again on it.
    */
   restoreOver?(id: string, n: number): Promise<{ ok: boolean; say: string }>;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
 }
 
 function chip(label: string, cls: string, onTap: () => void | Promise<void>): HTMLButtonElement {

@@ -10,9 +10,11 @@
 //     refused (the keys still the user's), the toast says it's kept, the kept copy is the user's game byte for byte;
 //     ☰ Your games, Restore an earlier version lists it (10 trains, 267 pieces, Kept safe); Add as a game, Open: the
 //     user's game in play, seed 770187 and every piece.
-// 44 px buttons; pictures in the out dir (about 5 min).
+//   idle: the user's game running, the autosave writes; paused, 16 s and nothing written (the saved clock the paused
+//     one); a straight laid from the tray while paused is saved; played again, the autosave writes again.
+// 44 px buttons; pictures in the out dir (about 6 min).
 //
-// Usage: npm run e2e:save-safety [-- <out dir>]   (default out: e2e-out/save-safety; E2E_ONLY=restore,guard)
+// Usage: npm run e2e:save-safety [-- <out dir>]   (default out: e2e-out/save-safety; E2E_ONLY=restore,guard,idle)
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { fileURLToPath } from "node:url";
@@ -301,6 +303,59 @@ suite.add("guard", async () => {
   const s2 = await state(p);
   await shot(p, "guard-3-opened");
   check("guard: …the user's game in play: seed 770187, every piece and train", s2.seed === 770187 && s2.pieces === PIECES && s2.trains === TRAINS && s2.open === added?.id, JSON.stringify(s2));
+  await ctx.close();
+});
+
+// Paused, nothing changes, so nothing's written (AGENTS.md: "no saving what hasn't changed"; report P2: the 5 s
+// autosave serialised the whole world every time); played again, the autosave writes the moving trains again.
+suite.add("idle", async () => {
+  const { ctx, p, cdp } = await phone(
+    ({ keys }) => {
+      // Every write of the game's save, counted (by the page's own setItem: no stand-in for the save path).
+      const set = Storage.prototype.setItem;
+      window.__saveWrites = 0;
+      Storage.prototype.setItem = function (k, v) {
+        if (k === "woodrail.game.v2") window.__saveWrites++;
+        return set.call(this, k, v);
+      };
+      if (sessionStorage.getItem("save-safety.seeded")) return;
+      sessionStorage.setItem("save-safety.seeded", "1");
+      localStorage.clear();
+      localStorage.setItem("woodrail.helpSeen", "1");
+      for (const [k, v] of Object.entries(keys)) localStorage.setItem(k, v);
+      localStorage.setItem("woodrail.lastMode", "game");
+    },
+    { keys: USERS },
+  );
+  const writes = () => p.evaluate(() => window.__saveWrites);
+  const clock = () => p.evaluate(() => JSON.parse(localStorage.getItem("woodrail.game.v2.session") ?? "{}").clock ?? null);
+  await p.goto(PAGE);
+  await titleUp(p);
+  check("idle: the title's Continue is a tap", await tap(p, ".title-card.mode-game .title-buttons .chip", "Continue"));
+  await inGame(p);
+  await settle(p);
+  await skipCoach(p);
+  const w0 = await writes();
+  await p.waitForFunction((n) => window.__saveWrites > n, w0, { timeout: 15000 }).catch(() => {});
+  check("idle: running, the autosave writes", (await writes()) > w0);
+  check("idle: the Pause button is a tap", await tap(p, ".hud button[aria-label='Pause (Space)']"));
+  check("idle: …paused", await p.evaluate(() => window.woodrail.paused === true));
+  // (The pause itself is saved: at most one autosave after it, within 5 s.)
+  await p.waitForTimeout(6000);
+  const w1 = await writes();
+  const c1 = await clock();
+  await p.waitForTimeout(16000);
+  const w2 = await writes();
+  check("idle: paused, 16 s (three autosaves' time) and nothing written", w2 === w1, `${w2 - w1} writes`);
+  check("idle: …the saved clock is the paused one", (await clock()) === c1, `${c1} → ${await clock()}`);
+  // A change while paused is still saved: a straight laid from the tray.
+  check("idle: a straight laid from the tray while paused", await layStraight(p, cdp));
+  await p.waitForFunction((n) => JSON.parse(localStorage.getItem("woodrail.game.v2")).pieces.length === n, PIECES + 1, { timeout: 15000 }).catch(() => {});
+  check("idle: …and saved (268 pieces)", await p.evaluate(() => JSON.parse(localStorage.getItem("woodrail.game.v2")).pieces.length) === PIECES + 1);
+  check("idle: the paused sign's Play is a tap", await tap(p, ".paused-sign"));
+  const w3 = await writes();
+  await p.waitForFunction((n) => window.__saveWrites > n + 1, w3, { timeout: 15000 }).catch(() => {});
+  check("idle: played again, the autosave writes again (the trains' moves, the clock on)", (await writes()) > w3 + 1 && (await clock()) > c1, `${(await writes()) - w3} writes, clock ${c1} → ${await clock()}`);
   await ctx.close();
 });
 

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import rewardsSrc from "./rewards.ts?raw";
 import mainSrc from "../main.ts?raw";
+// (The research picker, a blueprint learned and the growth sheet: src/game/research-controller.ts, out of main.ts.)
+import researchSrc from "./research-controller.ts?raw";
 import { CARGO, type CargoKind } from "../economy/cargo";
 import { capOf } from "../economy/economy";
 import { workshopStock } from "./crafting";
@@ -538,9 +540,9 @@ describe("crates and presents", { timeout: 30_000 }, () => {
     expect(learnGift(p, done!)).toEqual([["car:engine", 1]]);
     expect(p.owned.get("car:engine")).toBe(2);
     // The game: a finished research goes through `learned`, which gives the present.
-    const researched = mainSrc.slice(mainSrc.indexOf("function researched("), mainSrc.indexOf("function researched(") + 400);
+    const researched = researchSrc.slice(researchSrc.indexOf("  researched(id: string)"), researchSrc.indexOf("  researched(id: string)") + 400);
     expect(researched).toMatch(/\blearned\(id[,)]/);
-    const learned = mainSrc.slice(mainSrc.indexOf("function learned("), mainSrc.indexOf("function learned(") + 600);
+    const learned = researchSrc.slice(researchSrc.indexOf("  learned(id: string"), researchSrc.indexOf("  learned(id: string") + 900);
     expect(learned).toMatch(/learnGift\(progress, id\)/);
   });
 });

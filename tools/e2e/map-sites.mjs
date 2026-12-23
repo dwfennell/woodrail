@@ -21,63 +21,43 @@
 //   the land its badge on screen.
 //
 // Usage: npm run e2e:sites [-- <out dir>]   (default out: e2e-out/sites)
-// Starts its own dev server (on 5384, or the next free port). Chromium: $CHROMIUM_PATH, else /opt/pw-browsers/chromium
-// if present, else Playwright's own.
-import { existsSync, mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
-import { shot as picture } from "../../scripts/e2e/lib/shot.mjs";
-import { pinClocksIn, stillIndustriesIn } from "../../scripts/e2e/pin-clocks.mjs";
-import { groups } from "../../scripts/e2e/lib/groups.mjs";
-import { inFrames, testClockIn } from "../../scripts/e2e/lib/fast.mjs";
-import { watchBrowser, watchServer } from "../../scripts/e2e/lib/page-watch.mjs";
+// Starts its own dev server and Chromium through scripts/e2e/lib/boot.mjs (docs/agents/e2e.md, "Writing a suite on
+// boot.mjs"). On its defaults: the test clock (as it ran before: animations and the sim keep up with real time under
+// SwiftShader), the clocks held still (this counts idle frames, and a clock in view draws one each minute;
+// e2e:station-clock tests that), phone pages at DPR 1 (what's checked is where badges, cards and the view are, in CSS
+// pixels, not pixels). The industries' axes and saws held still too: not what this tests, and in view they keep
+// `settled()` and the idle counts waiting. Nothing here is looked at mid-way through game time: each wait is on the end
+// state (a card open, a ruin restored, the glide over, the map settled).
+import { boot } from "../../scripts/e2e/lib/boot.mjs";
+import { inFrames } from "../../scripts/e2e/lib/fast.mjs";
+import { still } from "../../scripts/e2e/lib/still.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const OUT = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "e2e-out/sites";
-mkdirSync(OUT, { recursive: true });
-// (Started only when a group will run: `--list`, and a run whose groups all passed already, need no browser.)
-let server = null;
-let PAGE = "";
-let b = null;
+const e2e = boot("sites", { out: process.argv.slice(2).find((a) => !a.startsWith("--")), stillIndustries: true });
+const { check, suite } = e2e;
 /** The page steps 1–12 share (group "ruins"). */
 let p = null;
-// The phones' pages at a device scale of 1, not 2: what's checked is where badges, cards and the view are (CSS pixels
-// either way), not pixels, and a frame at 2 costs SwiftShader half as much again. E2E_PHONE_DPR=2: as before.
-const DPR = Number(process.env.E2E_PHONE_DPR ?? 1);
-const errors = [];
-async function boot() {
-  if (b) return;
-  server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5384, strictPort: false }, logLevel: "error" });
-  await server.listen();
-  PAGE = server.resolvedUrls.local[0];
-  b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-  // (Clocks held still: this counts idle frames, and a clock in view draws one at each minute; e2e:station-clock tests that.)
-  pinClocksIn(b);
-  // (The game's test clock: animations and the sim keep up with real time under SwiftShader. lib/fast.mjs.)
-  testClockIn(b);
-  // (Its pages' crashes, navigations and console errors, and the dev server's reloads: printed when a group fails.)
-  watchBrowser(b);
-  watchServer(server);
-  // (Industries' axes and saws held still: not what this tests, and in view they keep `settled()` and idle counts waiting.)
-  stillIndustriesIn(b);
-}
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const results = [];
-const check = (what, ok, detail = "") => {
-  results.push({ name: what, ok });
-  console.log(ok ? "PASS" : "FAIL", what, detail);
-};
 // Groups (E2E_ONLY, `-- --list`, resume: scripts/e2e/lib/groups.mjs): steps 1–12 on one page ("ruins"), then 13–17, each
 // on fresh pages of its own.
-const suite = groups("sites", { results, errors, check });
-const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png`, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
-const settle = (ticks = 3) => p.evaluate((t) => Promise.race([window.woodrail.settled(t), new Promise((r) => setTimeout(r, 20000))]), ticks);
+const shot = (n) => e2e.shot(p, n, { type: "png" });
+const settle = (ticks = 3) => e2e.settle(p, ticks);
+/** A phone page, `viewport` (390×844 by default), with touch (and its console's errors counted, as boot's pages do). */
+const phone = (viewport) => e2e.page({ goto: false, ...(viewport ? { viewport, touch: true } : {}) });
+/**
+ * From the title into `mode` as a player starts it (its first button: Continue, or a new game, hilly), settled. As the
+ * suite always did it (not `e2e.openGame`: that skips the coach too, and the callers press Escape themselves).
+ */
+const enter = async (page, mode = "game", { settled = true } = {}) => {
+  await e2e.titleShown(page);
+  await page.evaluate((mode) => [...document.querySelectorAll(`.title-card.mode-${mode} button`)].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()), mode);
+  await e2e.inPlay(page, mode);
+  if (settled) await e2e.settle(page);
+};
 /** A tap on the page, stamped (see `stampedTap`): every tap here is one (QA: an unstamped toast tap was flaky). */
 const tapAt = (x, y) => stampedTap(p, x, y);
 /**
  * A tap stamped with its own time (CDP touches, 62 ms down, as deck-taps.mjs does it): on a loaded machine an unstamped
- * one can be taken as a long press or a drag by the time it's handled.
+ * one can be taken as a long press or a drag by the time it's handled. Then a frame drawn (what the tap does is waited
+ * on where it's read).
  */
 const cdps = new WeakMap();
 const stampedTap = async (page, x, y) => {
@@ -86,11 +66,17 @@ const stampedTap = async (page, x, y) => {
   const t = Date.now() / 1000;
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", timestamp: t, touchPoints: [{ x, y, id: 1 }] });
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", timestamp: t + 0.062, touchPoints: [] });
-  await page.waitForTimeout(500);
+  await e2e.frames(page);
 };
 /** Till the camera's glide is over (on a loaded machine "Add land"'s glide out took 34 s): taps aimed after it land. */
-const glided = (page) => page.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 120000, polling: 250 }).catch(() => console.log("  (the camera was still gliding after 120 s)"));
+const glided = (page) => page.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 120000 }).catch(() => console.log("  (the camera was still gliding after 120 s)"));
+/** Till card `sel` is open (false, not thrown, if it isn't in `ms`). */
+const cardOpen = (page, sel, ms = 15000) => e2e.until(page, (sel) => document.querySelector(sel)?.hidden === false, sel, ms);
+/** Till card `sel` is shut (or not there). */
+const cardShut = (page, sel, ms = 15000) => e2e.until(page, (sel) => document.querySelector(sel)?.hidden ?? true, sel, ms);
 const tap = async (selector, text) => {
+  // (Stood still first: no animation on it or above it, its box the same two reads running: lib/still.mjs.)
+  await still(p, selector, text, 15000);
   const box = await p.evaluate(
     ({ selector, text }) => {
       const el = [...document.querySelectorAll(selector)].find((e) => (text === undefined || e.textContent.trim().startsWith(text)) && e.getBoundingClientRect().width > 0);
@@ -138,20 +124,16 @@ const look = (x, z, dist, phi = 0.8) =>
 
 // 1. A new game: the starter map's ruins, the old farm in view from the start (or a short pull back).
 suite.add("ruins", async () => {
-  p = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: DPR, hasTouch: true, isMobile: true });
-  p.on("pageerror", (e) => errors.push(e.message));
+  p = await phone();
   p.on("console", (m) => {
-    if (m.type() === "error") errors.push(`console: ${m.text()}`);
     if (m.type() === "info" && (m.text().includes("ruins built") || m.text().includes("ruin restored"))) console.log(`  (${m.text()})`);
   });
-  await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-await p.goto(PAGE);
-await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
-await settle();
+await p.goto(await e2e.url());
+await enter(p);
 await p.keyboard.press("Escape");
-await p.waitForTimeout(1500);
+// (Whatever Escape put away gone, and the view at rest where the checks below look at it.)
+await glided(p);
+await settle();
 const sites = await p.evaluate(() => window.woodrail.world.landscape.sites.map((s) => ({ ...s })));
 check("the starter map has old sites (1 or 2), each with its stub on the layout, fixed", sites.length >= 1 && sites.length <= 2 && (await p.evaluate(() => [...window.woodrail.world.ruins.values()].every((id) => window.woodrail.layout.getPiece(id)?.type === "straight-216"))), JSON.stringify(sites.map((s) => [s.role, s.centre])));
 const farm = sites.find((s) => s.role === "farm") ?? sites[0];
@@ -179,7 +161,8 @@ const drawn = await p.evaluate(() => {
 check("the ruins are drawn (merged meshes)", drawn > 0, `${drawn} meshes`);
 await shot("01-start-view");
 // What building the ruins costs: every tile of them built again (the industries' models in, as on an unlock).
-await p.waitForTimeout(3000);
+// (The scene settled: `settled` waits for models still loading and the land around still being made.)
+await settle();
 const build = await p.evaluate(() => {
   const w = window.woodrail;
   const t0 = performance.now();
@@ -193,6 +176,7 @@ await shot("02-ruin-near-start");
 // 2. Tap it: its locked card.
 const at = await onScreen(yard.x, 10, yard.z);
 await tapAt(at.x, at.y);
+await cardOpen(p, ".ruin-card");
 const card = await p.evaluate(() => {
   const c = document.querySelector(".ruin-card");
   return c && !c.hidden ? { title: c.querySelector(".card-title").textContent, lines: [...c.querySelectorAll(".ruin-resource, .ruin-status, .ruin-own")].filter((e) => !e.hidden).map((e) => e.textContent), button: c.querySelector(".ruin-clear").textContent, restore: c.querySelector(".ruin-restore").hidden } : null;
@@ -227,12 +211,14 @@ const toastText = `${await p.evaluate((id) => {
 }, farm.id)} can be restored`;
 const seen = await p.evaluate(async (text) => {
   const out = [];
-  for (let k = 0; k < 120; k++) {
+  // (Looked at each frame the browser draws, for up to 30 s, not on a page timer: a loaded page's timers starve.)
+  const end = performance.now() + 30000;
+  while (performance.now() < end) {
     const t = document.querySelector(".toast");
     const now = `${t?.textContent}|${t?.className}`;
     if (out.at(-1) !== now) out.push(now);
     if (t?.textContent === text && t.classList.contains("show")) return { shown: true, out };
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => requestAnimationFrame(r));
   }
   return { shown: false, out };
 }, toastText);
@@ -240,7 +226,8 @@ check("learning Farming: a toast names the old farm to restore", seen.shown, `${
 await shot("r1-show-me-toast");
 const far = await p.evaluate(() => window.woodrail.controls.target.toArray().map(Math.round));
 await tap(".toast");
-await p.waitForTimeout(2500);
+// (Its glide to the old farm over, and the view still.)
+await glided(p);
 await settle();
 const framed = await onScreen(farm.centre.x, 10, farm.centre.z);
 check("…tapped, it frames the old farm", framed.in && Math.abs(framed.x - 195) < 160, JSON.stringify({ far, framed }));
@@ -265,12 +252,15 @@ const shopAt = await p.evaluate(async () => {
 await look(yard.x, yard.z, 1300);
 const at2 = await onScreen(yard.x, 10, yard.z);
 await tapAt(at2.x, at2.y);
+await cardOpen(p, ".ruin-card");
 const card2 = await p.evaluate(() => {
   const c = document.querySelector(".ruin-card");
   return c && !c.hidden ? { status: c.querySelector(".ruin-status").textContent, own: c.querySelector(".ruin-own").textContent, buttons: [...c.querySelectorAll(".card-row button")].filter((b) => !b.hidden).map((b) => b.textContent) } : null;
 });
 check("the learned ruin's card: Restore · 3\uE000 45🪙, and you may still build your own", card2?.status === "🔧 Half the price of a new farm yard" && card2.buttons[0] === "Restore · 3\uE000 45🪙" && card2.own === "Or build your own anywhere from the Industries tab.", JSON.stringify(card2));
 await tap(".ruin-card .ruin-restore");
+// (Its toast up: the research's toast may still be showing first.)
+await e2e.until(p, () => document.querySelector(".toast")?.textContent?.startsWith("Restoring"), null, 15000);
 const noShop = await p.evaluate(() => document.querySelector(".toast")?.textContent);
 check("…with no workshop: it says where the planks come from", noShop === "Restoring takes planks from your workshop. Place it first", noShop);
 await p.evaluate(async (at) => {
@@ -280,18 +270,19 @@ await p.evaluate(async (at) => {
   const d = w.economy.allDepots().find((x) => x.role === "workshop");
   d.piles[CARGO.planks.index] = 10;
 }, shopAt);
-await p.waitForTimeout(1500);
 await settle();
 await look(yard.x, yard.z, 1300);
 const at3 = await onScreen(yard.x, 10, yard.z);
 await tapAt(at3.x, at3.y);
-await p.waitForTimeout(800);
+await cardOpen(p, ".ruin-card");
+await e2e.calm(p);
 await shot("r2-restore-card");
 
 // 5. Restore: the stub becomes the farm yard in place, a working industry (its depot, crane and card), paid for.
 const stubPose = await p.evaluate((id) => ({ ...window.woodrail.layout.getPiece(window.woodrail.world.ruins.get(id)).pose }), farm.id);
 await tap(".ruin-card .ruin-restore");
-await p.waitForTimeout(1200);
+// (Restored, its card shut; then the farm yard drawn, its crane with it.)
+await e2e.until(p, (id) => !!window.woodrail.world.landscape.sites[id].restored && document.querySelector(".ruin-card").hidden, farm.id, 30000);
 await settle();
 const restored = await p.evaluate(async ([id, pose]) => {
   const w = window.woodrail;
@@ -338,7 +329,9 @@ const payoff = await p.evaluate(async (pieceId) => {
   for (let i = 0; i < 120 * 60; i++) w.economy.tick();
   const tickMs = performance.now() - t0;
   w.invalidate();
-  await new Promise((r) => setTimeout(r, 600));
+  // (Till the yard's piles are drawn again (a frame's depot update), at most 10 s, then the scene still.)
+  const end = performance.now() + 10000;
+  while (site()?.piles === drawnBefore && performance.now() < end) await new Promise((r) => requestAnimationFrame(r));
   await Promise.race([w.settled(3), new Promise((r) => setTimeout(r, 20000))]);
   return { said, toast, goal, grain: d?.piles[CARGO.grain.index] ?? 0, drawn: site()?.piles !== drawnBefore, tickMs: Math.round(tickMs) };
 }, restored.piece?.id);
@@ -348,7 +341,7 @@ check("…a minute on, its yard has grain, drawn on its pile", payoff.grain > 0 
 // Its card: tap the farm yard.
 const farmAt = await onScreen(yard.x, 10, yard.z);
 await tapAt(farmAt.x, farmAt.y);
-await p.waitForTimeout(800);
+await cardOpen(p, ".depot-card");
 const depotCard = await p.evaluate(() => {
   const c = document.querySelector(".depot-card");
   return c && !c.hidden ? c.querySelector(".card-title")?.textContent : null;
@@ -356,11 +349,13 @@ const depotCard = await p.evaluate(() => {
 check("…its card opens on a tap: Farm yard", /Farm yard/.test(depotCard ?? ""), depotCard);
 await shot("r3-restored-farm");
 await p.evaluate(() => document.querySelector(".depot-card button.close")?.click());
-await p.waitForTimeout(400);
+await cardShut(p, ".depot-card");
 
 // 6. Undo brings the ruin back (and the price); redo restores it again.
 await tap("button[title='Undo (Ctrl+Z)']");
-await p.waitForTimeout(1200);
+// (The ruin back on the land, then its tiles drawn again.)
+await e2e.until(p, (id) => window.woodrail.world.ruins.has(id) && !window.woodrail.world.landscape.sites[id].restored, farm.id, 15000);
+await settle();
 const undone = await p.evaluate((id) => {
   const w = window.woodrail;
   const stub = w.world.ruins.get(id);
@@ -368,7 +363,7 @@ const undone = await p.evaluate((id) => {
 }, farm.id);
 check("Undo: the ruin and its stub are back, the farm yard gone, the coins given back", undone.stub === "straight-216" && undone.farms === 0 && !undone.restored && undone.coins === 100 && undone.tiles > 0, JSON.stringify(undone));
 await p.evaluate(() => window.woodrail.editor().redo());
-await p.waitForTimeout(1200);
+await e2e.until(p, (id) => !!window.woodrail.world.landscape.sites[id].restored, farm.id, 15000);
 const redone = await p.evaluate((id) => ({ ruin: window.woodrail.world.ruins.has(id), restored: !!window.woodrail.world.landscape.sites[id].restored, coins: window.woodrail.progress().coins }), farm.id);
 check("Redo: restored again, paid again", !redone.ruin && redone.restored && redone.coins === 55, JSON.stringify(redone));
 
@@ -411,12 +406,13 @@ await p.evaluate(() => {
 });
 // (Add land: from the ☰ menu on a phone.)
 await p.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.title === "Choose land to add to the map" || b.title === "Add land")?.click());
-await p.waitForTimeout(1500);
+await cardOpen(p, ".land-card");
 // (A tap on the plot itself, where it shows clear of the card: a point of it on the screen, once the view has come to
 // rest from its glide out. QA: under load the glide took 34 s, and a tap made 4 s in found "That's your land already".)
 await glided(p);
 await settle();
-await p.waitForTimeout(500);
+// (The land card come to rest: its top is where the spot below keeps clear of.)
+await e2e.calm(p);
 
 let spot = null;
 for (let attempt = 0; attempt < 4 && !(spot && !spot.none); attempt++) {
@@ -424,7 +420,7 @@ for (let attempt = 0; attempt < 4 && !(spot && !spot.none); attempt++) {
   if (attempt > 0) {
     await look((pick.px + 0.5) * 2232, (pick.pz + 0.5) * 1656 + (pick.pz > 0 ? -828 : pick.pz < 0 ? 828 : 0) + 500, 3200, 0.75);
     await glided(p);
-    await p.waitForTimeout(500);
+    await settle();
   }
   spot = await p.evaluate(([px, pz]) => {
   const w = window.woodrail;
@@ -447,7 +443,8 @@ for (let attempt = 0; attempt < 4 && !(spot && !spot.none); attempt++) {
 }
 if (spot?.none) console.log("  (no spot of the plot on screen)", JSON.stringify(spot), JSON.stringify(pick));
 if (spot && !spot.none) await stampedTap(p, spot.x, spot.y);
-await p.waitForTimeout(600);
+// (The plot chosen: the land card lists what's on it.)
+await e2e.until(p, () => !!document.querySelector(".land-card:not([hidden]) .land-text"), null, 15000);
 const landText = await p.evaluate(() => document.querySelector(".land-text")?.textContent ?? "");
 check("the land card lists the plot's old sites and towns", /old (farm|quarry|mine|harbour)/.test(landText) && (pick.towns === 0 || /town/.test(landText)), landText);
 check("…a coastal plot with an extra town: its towns by the sea", pick.towns === 0 || /by the sea|coast/.test(landText), `${landText} (${pick.towns} towns)`);
@@ -463,12 +460,8 @@ const beforeBuy = await p.evaluate(async () => {
 });
 check("before buying: \"Buy some land\" not ticked", !beforeBuy.goal, JSON.stringify(beforeBuy));
 await tap(".land-card button", "Add this land");
-await p.waitForTimeout(1500);
-// (Goals are checked about once a second.)
-const landGoal = await p
-  .waitForFunction(() => window.woodrail.goals().isDone("buy-land"), null, { timeout: 30000, polling: 250 })
-  .then(() => true)
-  .catch(() => false);
+// (Goals are checked about once a second; a goal that pays coins pays them as it's ticked.)
+const landGoal = await e2e.until(p, () => window.woodrail.goals().isDone("buy-land"), null, 30000);
 const paid = await p.evaluate(() => window.woodrail.progress().coins);
 check("bought by tapping: its price paid, \"Buy some land\" ticked and its reward paid", landGoal && paid === beforeBuy.coins - beforeBuy.price + beforeBuy.reward, JSON.stringify({ ...beforeBuy, after: paid, landGoal }));
 const bought = await p.evaluate(([px, pz]) => {
@@ -478,6 +471,9 @@ const bought = await p.evaluate(([px, pz]) => {
 }, [pick.px, pick.pz]);
 check("bought: the coastal plot's ruins are the land's now", bought.owned && bought.sites === pick.sites.length, JSON.stringify(bought));
 await tap(".land-card button", "Done");
+// (Add land put away, and any glide back over, before the view is moved.)
+await cardShut(p, ".land-card");
+await glided(p);
 await look((pick.px + 0.5) * 2232, (pick.pz + 0.5) * 1656, 2600, 0.75);
 await shot("07-bought-coast");
 
@@ -491,10 +487,11 @@ if (ruinBought) {
   await glided(p);
   const rAt = await onScreen(ry.x, 10, ry.z);
   await tapAt(rAt.x, rAt.y);
+  await cardOpen(p, ".ruin-card");
   const before = await p.evaluate(() => ({ pieces: window.woodrail.layout.pieceCount, ruins: window.woodrail.world.ruins.size, coins: window.woodrail.progress().coins, card: !document.querySelector(".ruin-card").hidden }));
   check("a ruin on the land bought: its card opens on a tap", before.card, JSON.stringify(before));
   await tap(".ruin-card .ruin-clear");
-  await p.waitForTimeout(800);
+  await e2e.until(p, (id) => !!window.woodrail.world.landscape.sites[id].cleared && document.querySelector(".ruin-card").hidden, ruinBought.id, 15000);
   const after = await p.evaluate((id) => {
     const w = window.woodrail;
     const g = w.world.landscape.grid;
@@ -515,11 +512,11 @@ if (ruinBought) {
     }, id);
   // (Its title is its tooltip's now, `data-tip`, since the first tap on it.)
   await tap("button[title='Undo (Ctrl+Z)'], button[data-tip='Undo (Ctrl+Z)']");
-  await p.waitForTimeout(1200);
+  await e2e.until(p, (id) => window.woodrail.world.ruins.has(id), ruinBought.id, 15000);
   const unclear = await ruinState(ruinBought.id);
   check("Undo the Clear: the ruin and its stub are back, the 10 coins given back", unclear.ruin && !unclear.cleared && unclear.pieces === before.pieces && unclear.coins === before.coins, JSON.stringify(unclear));
   await p.evaluate(() => window.woodrail.editor().redo());
-  await p.waitForTimeout(1200);
+  await e2e.until(p, (id) => !!window.woodrail.world.landscape.sites[id].cleared, ruinBought.id, 15000);
   const reclear = await ruinState(ruinBought.id);
   check("…Redo: cleared again, for 10 coins", !reclear.ruin && reclear.cleared && reclear.coins === before.coins - 10, JSON.stringify(reclear));
 }
@@ -534,12 +531,13 @@ await p.evaluate(async () => {
   w.invalidate();
   await Promise.race([w.settled(10), new Promise((r) => setTimeout(r, 60000))]);
 });
-await p.waitForTimeout(3000);
+await settle();
 const busy0 = await busy();
 const idle = await p.evaluate(async () => {
   const w = window.woodrail;
   const f0 = w.framesDrawn;
   const t0 = performance.now();
+  // (Time is what's measured here: frames drawn in a 30 s idle window.)
   await new Promise((r) => setTimeout(r, 30000));
   return { frames: w.framesDrawn - f0, seconds: Math.round((performance.now() - t0) / 100) / 10 };
 });
@@ -549,14 +547,12 @@ idle.ruinTiles = await p.evaluate(() => window.woodrail.ruinsView.group.children
 check("idle with ruins in view: no frames drawn in 30 s", idle.frames === 0, JSON.stringify(idle));
 
 // 12. Reload: it stays restored (the farm yard an industry of the player's, no ruin).
-await p.waitForTimeout(6500);
+// (No wait for a save first: the game saves on the way out, `pagehide`, as a player's reload.)
 await p.reload();
-await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
-await settle();
+await enter(p);
 await p.keyboard.press("Escape");
-await p.waitForTimeout(1500);
+await glided(p);
+await settle();
 const reloaded = await p.evaluate(([id, pose]) => {
   const w = window.woodrail;
   const piece = [...w.layout.pieceIds()].map((i) => w.layout.getPiece(i)).find((q) => q.type === "depot-farm");
@@ -569,15 +565,12 @@ await shot("r4-reloaded-farm");
 
 // 13. Sandbox (a fresh browser, its starter map): no sites, no ruins, none in the opening view or on the land for sale.
 suite.add("sandbox", async () => {
-const q = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: DPR, hasTouch: true, isMobile: true });
-q.on("pageerror", (e) => errors.push(e.message));
-await q.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-await q.goto(PAGE);
-await q.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-await q.evaluate(() => [...document.querySelectorAll(".title-card.mode-sandbox button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-await q.waitForFunction(() => window.woodrail?.mode?.() === "sandbox" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
-await q.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
-await q.waitForTimeout(8000);
+const q = await phone();
+await q.goto(await e2e.url());
+await enter(q, "sandbox");
+// (The land around all made and drawn (`aroundPreparing` over: any ruins on it would be drawn by then), and still.)
+await e2e.until(q, () => !window.woodrail.aroundPreparing, null, 120000);
+await e2e.settle(q);
 const sandbox = await q.evaluate(async () => {
   const w = window.woodrail;
   const { plotsForSale, landForSale } = await import("/src/game/world.ts");
@@ -587,29 +580,25 @@ const sandbox = await q.evaluate(async () => {
   return { sites: land.sites?.length ?? 0, siteless: !!land.siteless, ruins: w.world.ruins.size, meshes, forSale: plotsForSale(land).reduce((n, q) => n + (landForSale(land, q.px, q.pz).sites?.length ?? 0), 0) };
 });
 check("Sandbox: no sites or ruins (none drawn in the opening view, none on the land for sale)", sandbox.siteless && sandbox.sites === 0 && sandbox.ruins === 0 && sandbox.meshes === 0 && sandbox.forSale === 0, JSON.stringify(sandbox));
-await picture(q, `${OUT}/08-sandbox-start.png`);
+await e2e.shot(q, "08-sandbox-start", { type: "png" });
 });
 
 // 14. A phone on its side (667×375, a fresh game): the ruin card's Restore and Clear stay in view, pinned at its foot
 // above the tray, and a tap on them lands (QA: they sat under the tray).
 suite.add("phone-side", async () => {
-const L = await b.newPage({ viewport: { width: 667, height: 375 }, deviceScaleFactor: DPR, hasTouch: true, isMobile: true });
-L.on("pageerror", (e) => errors.push(e.message));
-await L.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-await L.goto(PAGE);
-await L.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-await L.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-await L.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
-await L.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
+const L = await phone({ width: 667, height: 375 });
+await L.goto(await e2e.url());
+await enter(L);
 await L.keyboard.press("Escape");
-await L.waitForTimeout(1500);
+await glided(L);
+await e2e.settle(L);
 // (Farming learned, so the card has both buttons; its yard framed in the middle of the view, and tapped for real.)
 // The tap goes to the first spot on the ruin (its yard's middle, else its buildings or stub) with the canvas on top
 // and the ruin under it: the HUD is checked, not assumed. (A test artefact: aimed with the view's target 300 mm past
 // the yard, the yard was at y 318 of 375, under the tray; and Farming's "Old farm … can be restored" toast, up 4.2 s,
 // lies over the view's middle in landscape. Every spot on the ruin with the canvas on top opens its card, both ways up.)
 await L.evaluate(() => window.woodrail.learn("farming"));
-await L.waitForFunction(() => !document.querySelector(".toast.show"), null, { timeout: 30000, polling: 250 }).catch(() => console.log("  (the toast was still up after 30 s)"));
+await L.waitForFunction(() => !document.querySelector(".toast.show"), null, { timeout: 30000 }).catch(() => console.log("  (the toast was still up after 30 s)"));
 const lAt = await L.evaluate(async () => {
   const w = window.woodrail;
   const s = w.world.landscape.sites.find((x) => x.role === "farm");
@@ -633,9 +622,10 @@ const lAt = await L.evaluate(async () => {
   return null;
 });
 if (lAt) await stampedTap(L, lAt.x, lAt.y);
-await L.waitForTimeout(300);
+await cardOpen(L, ".ruin-card");
 const lTapped = await L.evaluate(() => !document.querySelector(".ruin-card").hidden);
-await L.waitForTimeout(800);
+// (Its opening over before it's measured: the measure below waits on its animations too.)
+await e2e.calm(L);
 const lCard = await L.evaluate(async () => {
   const card = document.querySelector(".ruin-card");
   // (Measured once its opening is over: on a loaded machine its `card-in`, scaled, was still running at 1.1 s.)
@@ -657,24 +647,19 @@ const lCard = await L.evaluate(async () => {
 });
 check("667×375: the ruin card opens (a stamped tap on the old farm, no fallback)", !!lAt && lTapped && lCard.open, JSON.stringify({ at: lAt, tapped: lTapped }));
 check("667×375: Restore and Clear fully in view, above the tray, nothing over them", lCard.buttons.length === 2 && lCard.buttons.every((x) => x.ok && x.hit), JSON.stringify(lCard));
-await picture(L, `${OUT}/14-ruin-card-667x375.png`);
+await e2e.shot(L, "14-ruin-card-667x375", { type: "png" });
 // A tap on Restore lands: no workshop yet, so it says where the planks come from.
 const restoreBtn = lCard.buttons.find((x) => x.text.startsWith("Restore"));
 if (restoreBtn) await stampedTap(L, restoreBtn.at[0], restoreBtn.at[1]);
-const lToast = await L.evaluate(async () => {
-  // (Behind the research toast, if that's still up.)
-  for (let k = 0; k < 40; k++) {
-    const t = document.querySelector(".toast")?.textContent;
-    if (t?.startsWith("Restoring")) return t;
-    await new Promise((r) => setTimeout(r, 200));
-  }
-  return document.querySelector(".toast")?.textContent;
-});
+// (Behind the research toast, if that's still up.)
+await e2e.until(L, () => document.querySelector(".toast")?.textContent?.startsWith("Restoring"), null, 15000);
+const lToast = await L.evaluate(() => document.querySelector(".toast")?.textContent);
 check("667×375: a tap on Restore lands", lToast === "Restoring takes planks from your workshop. Place it first", lToast);
 });
 
 /** Open the map view on page M (its button tapped) and wait till its glide up has ended. (Steps 15 and 16.) */
 async function openMapOn(M) {
+  await still(M, "button[title^='Map'], button[data-tip^='Map']", undefined, 15000);
   const r = await M.evaluate(() => {
     // (Its title is its tooltip's, `data-tip`, after the first tap on it.)
     const b = document.querySelector("button[title^='Map'], button[data-tip^='Map']");
@@ -683,22 +668,16 @@ async function openMapOn(M) {
   });
   if (r) {
     await stampedTap(M, r.x, r.y);
-    await M.waitForTimeout(100);
+    // (Open: its glide up started as it opens.)
+    await e2e.until(M, () => document.querySelector(".map-view")?.hidden === false, null, 15000);
   }
   await glided(M);
   // (Till the game says the map has settled: the view still a moment, the labels laid out afresh where they'll stay. A
   // second with no frame drawn alone wasn't it on a loaded CI box, a frame taking over a second mid-glide: 2 of 4 towns'
   // labels read, and a badge tapped where it had been.)
-  await M.waitForFunction(() => window.woodrail.mapSettled?.() ?? true, null, { timeout: 120000, polling: 250 }).catch(() => console.log("  (the map hadn't settled after 120 s)"));
-  // (Till the glide up has ended: no frame drawn for a second, so the labels are where they'll stay.)
-  await M.evaluate(async () => {
-    const w = window.woodrail;
-    for (let k = 0; k < 30; k++) {
-      const f0 = w.framesDrawn;
-      await new Promise((r) => setTimeout(r, 1000));
-      if (w.framesDrawn === f0) return;
-    }
-  });
+  await M.waitForFunction(() => window.woodrail.mapSettled?.() ?? true, null, { timeout: 120000 }).catch(() => console.log("  (the map hadn't settled after 120 s)"));
+  // (And the scene still, as the game says it: the labels are where they'll stay.)
+  await e2e.settle(M);
 }
 /** The map's markers as shown on page M: each ruin's badge (shown or not, locked or not) and the labels, with their boxes. */
 const mapStateOn = (M) =>
@@ -734,19 +713,13 @@ const overlaps = (a, c) => a.l < c.r && c.l < a.r && a.t < c.b && c.t < a.b;
 // 15. The map view (390×844, a fresh game): the old farm's marker, locked; idle there costs nothing; Farming learned,
 // the lock goes; tapped, the ruin's card opens; restored, the marker goes.
 suite.add("map-view", async () => {
-const M = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: DPR, hasTouch: true, isMobile: true });
-M.on("pageerror", (e) => errors.push(e.message));
-M.on("console", (m) => m.type() === "error" && errors.push(`console: ${m.text()}`));
-await M.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-await M.goto(PAGE);
-await M.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-await M.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-await M.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
-await M.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
+const M = await phone();
+await M.goto(await e2e.url());
+await enter(M);
 await M.keyboard.press("Escape");
-// (The land around made ready, its ruins with it.)
-await M.waitForFunction(() => window.woodrail.ruinsShown.some((r) => r.around), null, { timeout: 120000, polling: 500 }).catch(() => {});
-await M.waitForTimeout(2000);
+// (The land around made ready, its ruins with it, and the scene still.)
+await M.waitForFunction(() => window.woodrail.ruinsShown.some((r) => r.around), null, { timeout: 120000 }).catch(() => {});
+await e2e.settle(M);
 const openMapView = () => openMapOn(M);
 const mFarm = await M.evaluate(() => window.woodrail.world.landscape.sites.find((s) => s.role === "farm").id);
 /** The map's markers as shown: each ruin's badge (shown or not, locked or not) and the labels, with their boxes. */
@@ -762,7 +735,7 @@ check("…its lock readable: 16 px or more, on a pale disc", !!farmMark?.lock &&
 check("…the land around's ruins marked too (by role)", map1.ruins.filter((r) => r.key.startsWith("ruin-around:")).length > 0, JSON.stringify(map1.ruins.map((r) => [r.key, r.icon, r.shown, r.shown ? [Math.round(r.box.l), Math.round(r.box.t)] : null])));
 const clashes = map1.ruins.filter((r) => r.shown).flatMap((r) => map1.labels.filter((l) => overlaps(r.box, l.box)).map((l) => `${r.key}×${l.key}`));
 check("…no ruin marker over a town's or a station's label", clashes.length === 0, clashes.join(", "));
-await picture(M, `${OUT}/15-map-markers.png`);
+await e2e.shot(M, "15-map-markers", { type: "png" });
 // Idle in the map view, markers shown: no frames.
 const mcdp = await M.context().newCDPSession(M);
 await mcdp.send("Performance.enable");
@@ -774,6 +747,7 @@ const mStill = await M.evaluate(async () => {
   const t0 = performance.now();
   let f = w.framesDrawn;
   let since = performance.now();
+  // (Time is what's measured: 8 s with no frame drawn, looked at every 250 ms.)
   while (performance.now() - t0 < 90000 && performance.now() - since < 8000) {
     await new Promise((r) => setTimeout(r, 250));
     if (w.framesDrawn !== f) [f, since] = [w.framesDrawn, performance.now()];
@@ -795,6 +769,7 @@ const mapIdle = await M.evaluate(async () => {
   };
   const f0 = w.framesDrawn;
   const t0 = performance.now();
+  // (Time is what's measured here: frames drawn in a 30 s idle window.)
   await new Promise((r) => setTimeout(r, 30000));
   w.depotView.update = update;
   return { frames: w.framesDrawn - f0 - piles, piles, seconds: Math.round((performance.now() - t0) / 100) / 10 };
@@ -805,8 +780,8 @@ check("idle in the map view with ruin markers: no frames drawn in 30 s (but one 
 // Farming learned (as a research finishing does it): the farm's lock goes, at once.
 await M.evaluate(() => window.woodrail.learn("farming"));
 // (The map's markers are looked at again each second; learning is a busy moment in swiftshader.)
-await M.waitForFunction((key) => !document.querySelector(`.map-marker[data-key='${key}'] .map-ruin-lock`), `ruin:${mFarm}`, { timeout: 20000, polling: 250 }).catch(() => {});
-await picture(M, `${OUT}/15-map-learned.png`);
+await M.waitForFunction((key) => !document.querySelector(`.map-marker[data-key='${key}'] .map-ruin-lock`), `ruin:${mFarm}`, { timeout: 20000 }).catch(() => {});
+await e2e.shot(M, "15-map-learned", { type: "png" });
 const map2 = await mapState();
 const farmMark2 = map2.ruins.find((r) => r.key === `ruin:${mFarm}`);
 check("…Farming learned: the farm's lock goes (the others' stay)", farmMark2?.shown && !farmMark2.locked && map2.ruins.filter((r) => r.icon !== "🌾").every((r) => r.locked), JSON.stringify(map2.ruins.map((r) => [r.key, r.icon, r.locked])));
@@ -819,27 +794,32 @@ await M.evaluate(async () => {
   w.editor().place("depot-workshop", { x: Math.round(s1.x / 18) * 18, z: Math.round((s1.z + 500) / 18) * 18, heading: 0 }, 0, false);
   w.economy.allDepots().find((x) => x.role === "workshop").piles[CARGO.planks.index] = 10;
 });
-await M.waitForTimeout(1500);
+// (The workshop placed under the open map: the view still, the map settled, the farm's badge standing still where the
+// tap will find it.)
+await e2e.frames(M);
 await glided(M);
+await M.waitForFunction(() => window.woodrail.mapSettled?.() ?? true, null, { timeout: 120000 }).catch(() => console.log("  (the map hadn't settled after 120 s)"));
+await still(M, `.map-marker[data-key='ruin:${mFarm}']`, undefined, 15000);
 const map3 = await mapState();
 const farmMark3 = map3.ruins.find((r) => r.key === `ruin:${mFarm}`);
 if (farmMark3?.shown) await stampedTap(M, (farmMark3.box.l + farmMark3.box.r) / 2, (farmMark3.box.t + farmMark3.box.b) / 2);
-await M.waitForTimeout(1500);
+// (The map shut and the ruin's card open.)
+await e2e.until(M, () => document.querySelector(".map-view").hidden && document.querySelector(".ruin-card")?.hidden === false, null, 20000);
 const mCard = await M.evaluate(() => {
   const c = document.querySelector(".ruin-card");
   return { map: !document.querySelector(".map-view").hidden, card: c && !c.hidden ? { title: c.querySelector(".card-title").textContent, buttons: [...c.querySelectorAll(".card-row button")].filter((b) => !b.hidden).map((b) => b.textContent) } : null };
 });
 check("…tapped: the map closes and the old farm's card opens, Restore on it", !mCard.map && mCard.card?.title === "Old farm" && mCard.card.buttons[0] === "Restore · 3\uE000 45🪙", JSON.stringify(mCard));
-await M.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 15000))]));
-await picture(M, `${OUT}/15-marker-card.png`);
+await e2e.settle(M, 3, 15000);
+await e2e.shot(M, "15-marker-card", { type: "png" });
 // Restore it: back on the map, its marker is gone.
 await M.evaluate(() => document.querySelector(".ruin-card .ruin-restore")?.click());
-await M.waitForTimeout(1500);
+await e2e.until(M, (id) => !!window.woodrail.world.landscape.sites[id].restored, mFarm, 15000);
 const mRestored = await M.evaluate((id) => !!window.woodrail.world.landscape.sites[id].restored, mFarm);
 await openMapView();
 const map4 = await mapState();
 check("…restored: its marker is gone from the map (the others stay)", mRestored && map4.open && map4.ruins.length > 0 && !map4.ruins.some((r) => r.key === `ruin:${mFarm}`), JSON.stringify({ mRestored, open: map4.open, ruins: map4.ruins.map((r) => r.key) }));
-await picture(M, `${OUT}/15-map-restored.png`);
+await e2e.shot(M, "15-map-restored", { type: "png" });
 });
 
 // 16. The map view on a phone on its side (667×375 and 844×390, a fresh game): no ruin's badge under a label and no
@@ -850,17 +830,13 @@ for (const [W, H] of [
   [667, 375],
   [844, 390],
 ]) {
-  const S = await b.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: DPR, hasTouch: true, isMobile: true });
-  S.on("pageerror", (e) => errors.push(e.message));
-  await S.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-  await S.goto(PAGE);
-  await S.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-  await S.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-  await S.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
-  await S.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
+  const S = await phone({ width: W, height: H });
+  await S.goto(await e2e.url());
+  await enter(S);
   await S.keyboard.press("Escape");
-  await S.waitForFunction(() => window.woodrail.ruinsShown.some((r) => r.around), null, { timeout: 120000, polling: 500 }).catch(() => {});
-  await S.waitForTimeout(2000);
+  // (The land around made ready, its ruins with it, and the scene still.)
+  await S.waitForFunction(() => window.woodrail.ruinsShown.some((r) => r.around), null, { timeout: 120000 }).catch(() => {});
+  await e2e.settle(S);
   await openMapOn(S);
   const st = await mapStateOn(S);
   const shownBoxes = [...st.ruins.filter((r) => r.shown), ...st.labels];
@@ -889,11 +865,12 @@ for (const [W, H] of [
     }),
   );
   check(`${W}×${H} map view: a tap on any badge, middle or edge, lands on the badge`, hits.length > 0 && hits.every((h) => h.ok), JSON.stringify(hits));
-  await picture(S, `${OUT}/16-map-${W}x${H}.png`);
+  await e2e.shot(S, `16-map-${W}x${H}`, { type: "png" });
   // Tap one (one on the player's land if one's shown: its card opens; else one on the land around: the view goes there).
   const pick = st.ruins.find((r) => r.shown && r.key.startsWith("ruin:")) ?? st.ruins.find((r) => r.shown);
   if (pick) await stampedTap(S, (pick.box.l + pick.box.r) / 2, (pick.box.t + pick.box.b) / 2);
-  await S.waitForTimeout(1200);
+  // (The map shut, then the glide to the ruin over.)
+  await e2e.until(S, () => document.querySelector(".map-view").hidden, null, 20000);
   await glided(S);
   const went = await S.evaluate((key) => {
     const w = window.woodrail;
@@ -904,7 +881,7 @@ for (const [W, H] of [
   }, pick?.key);
   const own = !!pick?.key.startsWith("ruin:");
   check(`${W}×${H} map view: a badge tapped goes to its ruin${own ? " (its card opens)" : ""}`, !!pick && !went.map && went.off !== null && went.off < 600 && (!own || !!went.card?.startsWith("Old ")), JSON.stringify({ pick: pick?.key, ...went }));
-  await S.close();
+  await e2e.close(S);
 }
 });
 
@@ -913,13 +890,10 @@ for (const [W, H] of [
 // ruin on the land gets its badge on screen (QA: none of the harbours on the coast could be seen).
 suite.add("big-map", async () => {
 {
-  const G = await b.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: DPR, hasTouch: true, isMobile: true });
-  G.on("pageerror", (e) => errors.push(e.message));
-  await G.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-  await G.goto(PAGE);
-  await G.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-  await G.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-  await G.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
+  const G = await phone();
+  await G.goto(await e2e.url());
+  // (Not settled first, as before: the plots are bought at once.)
+  await enter(G, "game", { settled: false });
   await G.keyboard.press("Escape");
   const bought = await G.evaluate(async () => {
     const w = window.woodrail;
@@ -929,11 +903,13 @@ suite.add("big-map", async () => {
       const fs = plotsForSale(w.world.landscape).sort((a, c) => Math.hypot(a.px, a.pz) - Math.hypot(c.px, c.pz));
       if (fs.length === 0) break;
       if (w.unlockPlot(fs[0].px, fs[0].pz)) n++;
-      await new Promise((r) => setTimeout(r, 50));
+      // (A frame between plots, as a player's buys would have.)
+      await new Promise((r) => requestAnimationFrame(r));
     }
     return { n, seed: w.world.landscape.seed };
   });
-  await G.waitForTimeout(3000);
+  // (The plots drawn, the land around made again for the new land: the scene still.)
+  await e2e.settle(G);
   await openMapOn(G);
   /** The player's land's ruins (as the map marks them), and which have their badge shown now. */
   const ownRuins = () =>
@@ -945,7 +921,7 @@ suite.add("big-map", async () => {
   const seen = new Set(first.filter((r) => r.shown).map((r) => r.key));
   const harbours = first.filter((r) => r.harbour);
   console.log(`  (seed ${bought.seed}, ${bought.n} plots bought: ${first.length} ruins on the land, ${seen.size} shown as the map opens, ${harbours.filter((r) => r.shown).length} of ${harbours.length} harbours)`);
-  await picture(G, `${OUT}/17-map-big-390x844.png`);
+  await e2e.shot(G, "17-map-big-390x844", { type: "png" });
   /** A slow one-finger drag (no fling): the ground under the finger stays under it. */
   const cdp = await G.context().newCDPSession(G);
   const drag = async (x0, y0, x1, y1) => {
@@ -955,9 +931,12 @@ suite.add("big-map", async () => {
     const t0 = Date.now() / 1000;
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", timestamp: t0, touchPoints: [{ x: x0, y: y0, id: 1 }] });
     await inFrames(Array.from({ length: steps }, (_, i) => () => cdp.send("Input.dispatchTouchEvent", { type: "touchMove", timestamp: t0 + 0.1 * (i + 1), touchPoints: [{ x: x0 + ((x1 - x0) * (i + 1)) / steps, y: y0 + ((y1 - y0) * (i + 1)) / steps, id: 1 }] })));
+    // (A held finger: the time is the gesture's, 0.2 s at rest so the lift is no fling.)
     await G.waitForTimeout(200);
     await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", timestamp: Math.max(Date.now() / 1000, t0 + 0.1 * steps + 0.2), touchPoints: [] });
-    await G.waitForTimeout(1300);
+    // (The pan over and the map settled again: its badges and labels laid out afresh where they'll stay.)
+    await e2e.frames(G);
+    await G.waitForFunction(() => window.woodrail.mapSettled?.() ?? true, null, { timeout: 60000 }).catch(() => console.log("  (the map hadn't settled after 60 s)"));
   };
   // A drag that starts on a town's label pans the map (QA: the labels cover much of the screen here, and a drag from
   // one did nothing), and isn't a tap on it (the map stays open).
@@ -992,25 +971,23 @@ suite.add("big-map", async () => {
       for (const q of await ownRuins()) if (q.shown) seen.add(q.key);
     }
   }
-  const still = await G.evaluate(() => !document.querySelector(".map-view").hidden);
+  const mapOpen = await G.evaluate(() => !document.querySelector(".map-view").hidden);
   const missed = first.filter((r) => !seen.has(r.key)).map((r) => r.key);
-  check("big map (22 plots, 390×844): every ruin on the land gets its badge on screen in the map view, panning to it", still && first.length > 0 && missed.length === 0, JSON.stringify({ ruins: first.length, shownAtOpen: first.filter((r) => r.shown).length, seen: seen.size, missed }));
-  await picture(G, `${OUT}/17-map-big-panned-390x844.png`);
-  await G.close();
+  check("big map (22 plots, 390×844): every ruin on the land gets its badge on screen in the map view, panning to it", mapOpen && first.length > 0 && missed.length === 0, JSON.stringify({ ruins: first.length, shownAtOpen: first.filter((r) => r.shown).length, seen: seen.size, missed }));
+  await e2e.shot(G, "17-map-big-panned-390x844", { type: "png" });
+  await e2e.close(G);
 }
 });
 
-await suite.run(async (g, go) => {
-  await boot();
+await e2e.finish({
   // (Each group's pages closed after it, so none runs on beside the next.)
-  const before = new Set(b.contexts().flatMap((c) => c.pages()));
-  try {
-    await go();
-  } finally {
-    for (const page of b.contexts().flatMap((c) => c.pages())) if (!before.has(page)) await page.close().catch(() => {});
-  }
+  around: async (g, go) => {
+    const { browser } = await e2e.start();
+    const before = new Set(browser.contexts().flatMap((c) => c.pages()));
+    try {
+      await go();
+    } finally {
+      for (const page of browser.contexts().flatMap((c) => c.pages())) if (!before.has(page)) await e2e.close(page);
+    }
+  },
 });
-check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
-await b?.close();
-await server?.close();
-suite.finish();

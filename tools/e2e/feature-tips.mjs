@@ -443,8 +443,7 @@ if (!setup.error) {
   check("Reverse turns the train round on the ring (the payoff), and the tip goes", !!turned && (await tipGone("ring-reverse")), JSON.stringify({ turned, beforeDir }));
   await p.keyboard.press("Escape");
 
-  // 8. Reloaded: the tips used or tapped away stay gone.
-  await p.evaluate(() => window.woodrail.save?.());
+  // 8. Reloaded: the tips used or tapped away stay gone. (Saved on the way out, pagehide, as a player's reload is.)
   await p.waitForTimeout(1500);
   await p.reload();
   await enterGame();
@@ -453,8 +452,13 @@ if (!setup.error) {
   check("after a reload no tip used or tapped away comes back", after.row === null && after.current === null && ["sidings", "tunnels", "jam", "telegraph", "leave-now", "signals", "keeps", "ring-reverse"].every((id) => after.done.includes(id)), JSON.stringify(after));
 
   // Idle: nothing drawn while nothing moves (the tips are checked with the goals, never per frame).
+  // (Harness shortcut, not what's tested: every industry's making stopped, `rate` 0, as the economy's own tests stop
+  // one. Left working, the forest in view adds a log to its yard every few seconds of game time, and a town eats from
+  // its piles: a pile in view drawn with another count, a real change the depot view draws in one frame ("changed").
+  // On a loaded CI machine the game's time runs slowly and the idle window could catch one: 1 frame, shard 8 twice.)
   await p.evaluate(() => {
     const w = window.woodrail;
+    for (const d of w.economy.allDepots()) d.rate = 0;
     for (const id of w.sim.trainIds()) for (const c of w.sim.getTrain(id).cars) if (c.kind === "engine") w.sim.setLever(c.id, 0);
   });
   // (Every train standing first: lever off, a train eases to a stop, and one easing into a free end of track turns back
@@ -463,7 +467,14 @@ if (!setup.error) {
   // then saw its last frame, 1.)
   // (And a stop's people still: the last of a stop's stand-ins settling ends its visit with one frame, a real change,
   // `StationTouchesView.update` "changed": seen once in the window, QA 2026-12-05.)
-  await p.waitForFunction(() => window.woodrail.sim.trainIds().every((id) => { const t = window.woodrail.sim.getTrain(id); return t.speed === 0 && t.turnback < 0; }) && !window.woodrail.stationTouches.busy, null, { timeout: 60000 }).catch(() => {});
+  // (And no crane still moving a unit between a pile and a standing wagon: a train halted under one is worked on, and
+  // each unit set down is a pile or a load drawn with another count. Out of view a working crane asks for no frames,
+  // so `settled()` can end while it works.)
+  await p.waitForFunction(() => {
+    const w = window.woodrail;
+    const move = {};
+    return w.sim.trainIds().every((id) => { const t = w.sim.getTrain(id); return t.speed === 0 && t.turnback < 0; }) && !w.stationTouches.busy && w.economy.allDepots().every((d) => !w.economy.craneMove(d.id, move));
+  }, null, { timeout: 60000 }).catch(() => {});
   await settle();
   await p.waitForTimeout(1500);
   await settle();
@@ -479,21 +490,10 @@ if (!setup.error) {
       };
     }
   });
-  // (The quietest of three 2 s spells, as e2e:rack: the game runs on, and an industry in view adding to its pile is a
-  // real change, drawn once (`DepotView.update` "changed"; CI, about one run in two, 2026-12-09). A tip asking for frames
-  // would draw in every spell.)
-  const spells = [];
-  for (let k = 0; k < 3; k++) {
-    const f0 = await p.evaluate(() => {
-      window.woodrail.__asked.length = 0;
-      return window.woodrail.framesDrawn;
-    });
-    await p.waitForTimeout(2000);
-    spells.push(await p.evaluate((f) => ({ frames: window.woodrail.framesDrawn - f, asked: [...window.woodrail.__asked] }), f0));
-    if (spells.at(-1).frames === 0) break;
-  }
-  const idle = Math.min(...spells.map((s) => s.frames));
-  check("idle: no frames drawn over 2 s (the quietest of three spells)", idle === 0, `${idle} frames ${JSON.stringify({ spells, speeds: await p.evaluate(() => window.woodrail.sim.trainIds().map((id) => window.woodrail.sim.getTrain(id).speed)) })}`);
+  const f0 = await p.evaluate(() => window.woodrail.framesDrawn);
+  await p.waitForTimeout(2000);
+  const idle = (await p.evaluate(() => window.woodrail.framesDrawn)) - f0;
+  check("idle: no frames drawn over 2 s", idle === 0, `${idle} frames ${JSON.stringify(await p.evaluate(() => ({ asked: window.woodrail.__asked, speeds: window.woodrail.sim.trainIds().map((id) => window.woodrail.sim.getTrain(id).speed), working: window.woodrail.economy.allDepots().filter((d) => window.woodrail.economy.working(d) || window.woodrail.economy.craneMove(d.id, {})).map((d) => `${d.role} ${d.id}`) })))}`);
 }
 
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));

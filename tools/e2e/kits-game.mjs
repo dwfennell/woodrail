@@ -1,66 +1,66 @@
-// End-to-end railway kits in Game mode (`npm run e2e:kits-game`): a new game's tray shows no kits; Engine shed learned,
-// the water tower comes out of the Industries tab's Engine sheds shelf, is dragged with the mouse onto a line of straights
-// (it splices in), and a steam engine stops at it, topped up: it runs 1.1× and its card says so. Halts are refused far from towns. Then a kit that was Sandbox's
-// only: Loading kits learned, the log loader comes off the Loading shelf onto the line, and the engine runs through it.
-// Then the dairy chain: Dairy farm learned, the dairy farm and the milk tank wagon on the tray, and a tank wagon
-// filled with milk at a dairy farm. Then the next nodes: the juice works, creamery, ice cream factory and brickworks
-// and the cold van on the tray once learned, and a cold van filled with ice cream made of the milk and fruit a train
-// brought.
+// End-to-end railway kits in Game mode (`npm run e2e:kits-game`), on the 1200×800 desktop page with a mouse:
+//  `kits`: a new game's tray shows no kits; Engine shed learned, the water tower comes out of the Industries tab's
+//   Engine sheds shelf, is dragged with the mouse onto a line of straights (it splices in), and a steam engine stops at
+//   it, topped up: it runs 1.1× and its card says so. Halts are refused far from towns. Then a kit that was Sandbox's
+//   only: Loading kits learned, the log loader comes off the Loading shelf onto the line, and the engine runs through it.
+//  `dairy`: the dairy chain: Dairy farm learned, the dairy farm and the milk tank wagon on the tray, and a tank wagon
+//   filled with milk at a dairy farm.
+//  `next-nodes`: the juice works, creamery, ice cream factory and brickworks and the cold van on the tray once learned,
+//   and a cold van filled with ice cream made of the milk and fruit a train brought.
+// In a full run `dairy` and `next-nodes` go on on the page before them (as they always did); run alone, each starts a
+// new game of its own, and `next-nodes` first learns what `dairy` learned (Farming, Dairy farm, Mills, Bakery: setup
+// shortcuts, as each section's learning is).
+//
+// On lib/boot.mjs's defaults: the test clock (every train here is run by ticks of the game's own sim and economy inside
+// one evaluate, with the game paused, so the same ticks at any clock; nothing is looked at mid-way through game time:
+// the engine card's "topped up" is read while paused), Battery saver (the checks read the tray's DOM and the game's
+// state, not pixels), the clocks held still.
 //
 // Usage: npm run e2e:kits-game [-- <out dir>]   (default out: e2e-out/kits-game)
-// Starts its own dev server (on 5361, or the next free port). Chromium: $CHROMIUM_PATH, else /opt/pw-browsers/chromium
-// if present, else Playwright's own.
-import { existsSync, mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
+import { boot } from "../../scripts/e2e/lib/boot.mjs";
+import { mouseMoves, steps } from "../../scripts/e2e/lib/fast.mjs";
+import { still } from "../../scripts/e2e/lib/still.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const OUT = process.argv[2] ?? "e2e-out/kits-game";
-mkdirSync(OUT, { recursive: true });
-const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5361, strictPort: false }, logLevel: "error" });
-await server.listen();
-const PAGE = server.resolvedUrls.local[0];
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const p = await b.newPage({ viewport: { width: 1200, height: 800 } });
-const errors = [];
-p.on("pageerror", (e) => errors.push(e.message));
-p.on("console", (m) => {
-  if (m.type() === "error") errors.push(`console: ${m.text()}`);
-});
-await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-let failures = 0;
-const check = (what, ok, detail = "") => {
-  if (!ok) failures++;
-  console.log(ok ? "PASS" : "FAIL", what, detail);
+const e2e = boot("kits-game", { out: process.argv[2] });
+const { check, suite } = e2e;
+/** The page: the group before's in a full run, or a new game's (`game`). */
+let p;
+const shot = (n) => e2e.shot(p, n, { type: "png" });
+const settle = () => e2e.settle(p);
+/** A desktop page in a new game (any card the game opens for a new player out of the way), unless one's open. */
+const game = async () => {
+  if (p) return;
+  p = await e2e.page({ desktop: true });
+  await e2e.openGame(p);
 };
-const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png`, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
-const settle = () => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
 
-await p.goto(PAGE);
-await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((b) => !b.hidden && b.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
-await settle();
-// Any card the game opens for a new player (goals, news) out of the way.
-await p.keyboard.press("Escape");
-
-/** Click the first element matching `selector` whose text starts with `text`. */
+/** Click the first element matching `selector` whose text starts with `text`: scrolled into view, once it stands still. */
 const clickText = async (selector, text) => {
-  const box = await p.evaluate(
+  // (Marked, so the wait and the click find that one element: still() matches by "includes".)
+  const there = await p.evaluate(
     ({ selector, text }) => {
+      for (const e of document.querySelectorAll("[data-e2e-click]")) delete e.dataset.e2eClick;
       const el = [...document.querySelectorAll(selector)].find((e) => e.textContent.trim().startsWith(text) && e.getBoundingClientRect().width > 0);
-      if (!el) return null;
+      if (!el) return false;
       el.scrollIntoView({ inline: "center" });
-      const r = el.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      el.dataset.e2eClick = "1";
+      return true;
     },
     { selector, text },
   );
+  if (!there) return false;
+  await still(p, "[data-e2e-click]");
+  const box = await p.evaluate(() => {
+    const el = document.querySelector("[data-e2e-click]");
+    if (!el) return null;
+    delete el.dataset.e2eClick;
+    const r = el.getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  });
   if (!box) return false;
   await p.mouse.click(box.x, box.y);
-  await p.waitForTimeout(400);
+  // (What the click opened, laid out.)
+  await e2e.frames(p);
   return true;
 };
 const trayKeys = () => p.evaluate(() => [...document.querySelectorAll(".tray-item[data-key]")].map((b) => b.dataset.key));
@@ -80,8 +80,41 @@ const lockedOnTab = async (tab) => {
   }
   return out;
 };
+/** The camera glided to `pose` (`along` on from it), the view at rest. */
+const lookAt = async (pose, along, dist) => {
+  await p.evaluate(
+    ({ pose, along, dist }) => {
+      const w = window.woodrail;
+      w.director.glideTo(new w.camera.position.constructor(pose.x + along * Math.cos(pose.heading), 0, pose.z + along * Math.sin(pose.heading)), dist, { duration: 0.1 });
+    },
+    { pose, along, dist },
+  );
+  await e2e.viewStill(p);
+};
+const poseOf = (id) => p.evaluate((id) => window.woodrail.layout.getPiece(id).pose, id);
+/** The tray tile `key` scrolled into view and standing still: its middle. */
+const tile = async (key) => {
+  const sel = `.tray-item[data-key='${key}']`;
+  await p.evaluate((sel) => document.querySelector(sel).scrollIntoView({ inline: "center" }), sel);
+  await still(p, sel);
+  return p.evaluate((sel) => {
+    const r = document.querySelector(sel).getBoundingClientRect();
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  }, sel);
+};
+/** A kit dragged with the mouse from `from` to `to` (24 moves, a few to a frame), held over the line a frame. */
+const dragTo = async (from, to) => {
+  await p.mouse.move(from.x, from.y);
+  await p.mouse.down();
+  await mouseMoves(p, steps([from.x, from.y], [to.x, to.y], 24));
+  await e2e.frames(p);
+};
+/** After the drop: the kit `type` on the map (at most 10 s: a refused drop's check then fails, with its toast). */
+const dropped = (type) => e2e.until(p, (type) => window.woodrail.layout.pieceIds().some((i) => window.woodrail.layout.getPiece(i).type === type), type, 10000);
 
+suite.add("kits", async () => {
 // 1. A new game: no kits on the tray, and the Industries tab opens straight onto its industries.
+await game();
 await clickText(".tabs button", "Industries");
 const fresh = await trayKeys();
 check("a new game's Industries tab: industries only, no kits", fresh.includes("piece:depot-workshop") && !fresh.some((k) => k.startsWith("piece:kit-") || k.startsWith("prop:")), JSON.stringify(fresh));
@@ -139,12 +172,8 @@ const line = await p.evaluate(() => {
 });
 check("built a line of straights", !!line, JSON.stringify(line));
 if (line) {
-  await p.evaluate(({ ids }) => {
-    const w = window.woodrail;
-    const pose = w.layout.getPiece(ids[2]).pose;
-    w.director.glideTo(new w.camera.position.constructor(pose.x + 108 * Math.cos(pose.heading), 0, pose.z + 108 * Math.sin(pose.heading)), 700, { duration: 0.1 });
-  }, line);
-  await p.waitForTimeout(800);
+  await lookAt(await poseOf(line.ids[2]), 108, 700);
+  // (Nothing runs yet: the scene still, the new line drawn.)
   await settle();
 
   // 4. The Industries tab now has an Engine sheds shelf with the water tower, in the toy box.
@@ -156,16 +185,11 @@ if (line) {
   check("…with the shed and the services on it", ["kit-engine-shed", "kit-water-tower", "kit-coal-stage", "kit-water-crane", "kit-coaling-crane"].every((k) => keys.includes(`piece:${k}`)) && !keys.includes("piece:kit-roundhouse-segment"), JSON.stringify(keys));
   const badge = await p.evaluate(() => document.querySelector(".tray-item[data-key='piece:kit-water-tower'] .have")?.textContent ?? null);
   check("…the water tower: one in the toy box", badge === "1", String(badge));
-  await p.waitForTimeout(3000);
+  await e2e.calm(p);
   await shot("2-engine-sheds-shelf");
 
   // 5. Drag it from the tray onto the line's second straight: it splices in.
-  const from = await p.evaluate(() => {
-    const el = document.querySelector(".tray-item[data-key='piece:kit-water-tower']");
-    el.scrollIntoView({ inline: "center" });
-    const r = el.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  });
+  const from = await tile("piece:kit-water-tower");
   const to = await p.evaluate(({ ids }) => {
     const w = window.woodrail;
     const piece = w.layout.getPiece(ids[2]);
@@ -173,16 +197,12 @@ if (line) {
     const r = w.canvas.getBoundingClientRect();
     return { x: r.left + ((c.x + 1) / 2) * r.width, y: r.top + ((1 - c.y) / 2) * r.height };
   }, line);
-  await p.mouse.move(from.x, from.y);
-  await p.mouse.down();
-  for (let k = 1; k <= 24; k++) {
-    await p.mouse.move(from.x + ((to.x - from.x) * k) / 24, from.y + ((to.y - from.y) * k) / 24);
-    await p.waitForTimeout(40);
-  }
-  await p.waitForTimeout(500);
+  await dragTo(from, to);
   await shot("3-dragging");
   await p.mouse.up();
-  await p.waitForTimeout(800);
+  await dropped("kit-water-tower");
+  // (The tray's badges written on the HUD's next pass.)
+  await e2e.pass(p);
   const tower = await p.evaluate(() => {
     const w = window.woodrail;
     const id = w.layout.pieceIds().find((i) => w.layout.getPiece(i).type === "kit-water-tower");
@@ -219,14 +239,9 @@ if (line) {
       { ids: line.ids, tower },
     );
     check("a steam engine stops at the water tower", r.placed === "placed" && r.at >= 0 && r.speed === 0, JSON.stringify(r));
-    await p.evaluate((id) => {
-      const w = window.woodrail;
-      w.invalidate();
-      const pose = w.layout.getPiece(id).pose;
-      w.director.glideTo(new w.camera.position.constructor(pose.x, 0, pose.z), 360, { duration: 0.1 });
-    }, tower);
-    await p.waitForTimeout(1500);
-    await settle();
+    await p.evaluate(() => window.woodrail.invalidate());
+    // (For the picture: the view at rest. The game is paused, the engine standing at the tower.)
+    await lookAt(await poseOf(tower), 0, 360);
     await shot("4-engine-at-water-tower");
     // 6b. The payoff (feature audit 2026-11-29): its water taken, the engine is topped up, runs 1.1× past the tower
     // on Game mode's own sim, and its engine card says so.
@@ -247,7 +262,7 @@ if (line) {
     const { ENGINE_SPEED } = await p.evaluate(async () => ({ ENGINE_SPEED: (await import("/src/sim/index.ts")).ENGINE_SPEED }));
     check("…topped up with water: it runs 1.1× past the tower, for a while", topped.left > 0 && topped.fastest > ENGINE_SPEED * 1.05 && Math.abs(topped.top - ENGINE_SPEED * 1.1) < 0.01, JSON.stringify({ ...topped, ENGINE_SPEED }));
     await p.evaluate((id) => window.woodrail.interaction.openEngineCard(id), topped.engine);
-    await p.waitForFunction(() => /topped up 1\.1×/.test(document.querySelector(".engine-card:not([hidden]) .engine-summary")?.textContent ?? ""), null, { timeout: 10000 }).catch(() => {});
+    await e2e.until(p, () => /topped up 1\.1×/.test(document.querySelector(".engine-card:not([hidden]) .engine-summary")?.textContent ?? ""), null, 10000);
     const said = await p.evaluate(() => document.querySelector(".engine-card:not([hidden]) .engine-summary")?.textContent ?? "");
     check("…its engine card says it's topped up", /topped up 1\.1× \(\d min\)/.test(said), said);
     await shot("4b-topped-up-card");
@@ -267,25 +282,17 @@ if (line) {
       w.hud.refreshTrayBadges();
       w.hud.trayLearned();
     });
-    await p.waitForTimeout(800);
+    // (The tray shown again for what was learned: written at once, laid out in a frame.)
+    await e2e.frames(p);
     await clickText(".tabs button", "Industries");
     check("Loading kits learned: the Industries tab shows a Loading shelf", (await shelves()).includes("Loading"), JSON.stringify(await shelves()));
     await clickText(".tray-item.tray-group", "Loading");
     const yard = await trayKeys();
     check("…with the four loaders on it, not the big cranes", ["kit-log-loader", "kit-grain-elevator", "kit-drop-hopper", "kit-goods-shed"].every((k) => yard.includes(`piece:${k}`)) && !yard.includes("piece:kit-gantry-crane"), JSON.stringify(yard));
-    await p.evaluate(({ ids }) => {
-      const w = window.woodrail;
-      const pose = w.layout.getPiece(ids[4]).pose;
-      w.director.glideTo(new w.camera.position.constructor(pose.x + 108 * Math.cos(pose.heading), 0, pose.z + 108 * Math.sin(pose.heading)), 700, { duration: 0.1 });
-    }, line);
-    await p.waitForTimeout(800);
+    // (The view at rest, for the drop's aim; paused, nothing moving.)
+    await lookAt(await poseOf(line.ids[4]), 108, 700);
     await settle();
-    const from2 = await p.evaluate(() => {
-      const el = document.querySelector(".tray-item[data-key='piece:kit-log-loader']");
-      el.scrollIntoView({ inline: "center" });
-      const r = el.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    });
+    const from2 = await tile("piece:kit-log-loader");
     const to2 = await p.evaluate(({ ids }) => {
       const w = window.woodrail;
       const piece = w.layout.getPiece(ids[4]);
@@ -293,15 +300,9 @@ if (line) {
       const r = w.canvas.getBoundingClientRect();
       return { x: r.left + ((c.x + 1) / 2) * r.width, y: r.top + ((1 - c.y) / 2) * r.height };
     }, line);
-    await p.mouse.move(from2.x, from2.y);
-    await p.mouse.down();
-    for (let k = 1; k <= 24; k++) {
-      await p.mouse.move(from2.x + ((to2.x - from2.x) * k) / 24, from2.y + ((to2.y - from2.y) * k) / 24);
-      await p.waitForTimeout(40);
-    }
-    await p.waitForTimeout(500);
+    await dragTo(from2, to2);
     await p.mouse.up();
-    await p.waitForTimeout(800);
+    await dropped("kit-log-loader");
     const loader = await p.evaluate(() => {
       const w = window.woodrail;
       const id = w.layout.pieceIds().find((i) => w.layout.getPiece(i).type === "kit-log-loader");
@@ -331,21 +332,21 @@ if (line) {
         { loader, trainId: r.trainId },
       );
       check("…looks only: no depot at it, and the engine runs through without stopping", run.depot === null && run.on > 0 && run.stopped === 0, JSON.stringify(run));
-      await p.evaluate((id) => {
+      await p.evaluate(() => {
         const w = window.woodrail;
         w.paused = false;
         w.invalidate();
-        const pose = w.layout.getPiece(id).pose;
-        w.director.glideTo(new w.camera.position.constructor(pose.x, 0, pose.z), 360, { duration: 0.1 });
-      }, loader);
-      await p.waitForTimeout(1500);
-      await settle();
+      });
+      // (The view at rest, not the whole scene: unpaused, the engine runs on along the line in view.)
+      await lookAt(await poseOf(loader), 0, 360);
       await shot("5-log-loader-on-the-line");
     }
   }
 }
+});
 
-
+suite.add("dairy", async () => {
+await game();
 // 8. The dairy chain (tech-tree I3): Dairy farm learned (a setup shortcut, as step 7's: the study isn't under test), the
 // dairy farm is on the Industries tab and the milk tank wagon on the Trains tab's Wagons shelf; a dairy farm laid by
 // the game's own placement rules, and a hand-run train with a tank wagon fills it with milk at the dairy.
@@ -357,7 +358,7 @@ if (line) {
     window.woodrail.learn("farming");
     window.woodrail.hud.trayLearned();
   });
-  await p.waitForTimeout(800);
+  await e2e.frames(p);
   await clickText(".tabs button", "Industries");
   check("Farming learned: the Industries tab shows a Farms & food shelf", (await shelves()).includes("Farms & food"), JSON.stringify(await shelves()));
   await clickText(".tray-item.tray-group", "Farms & food");
@@ -374,7 +375,7 @@ if (line) {
     w.hud.refreshTrayBadges();
     w.hud.trayLearned();
   });
-  await p.waitForTimeout(800);
+  await e2e.frames(p);
   await clickText(".tabs button", "Industries");
   await clickText(".tray-item.tray-group", "Farms & food");
   const after = await locked();
@@ -414,13 +415,8 @@ if (line) {
   });
   check("a dairy farm laid on a line by the placement rules", !!dairyLine, JSON.stringify(dairyLine));
   if (dairyLine) {
-    await p.evaluate(({ ids }) => {
-      const w = window.woodrail;
-      const pose = w.layout.getPiece(ids[1]).pose;
-      w.director.glideTo(new w.camera.position.constructor(pose.x + 108 * Math.cos(pose.heading), 0, pose.z + 108 * Math.sin(pose.heading)), 520, { duration: 0.1 });
-    }, dairyLine);
-    await p.waitForTimeout(2500);
-    await settle();
+    // (The view at rest, not the whole scene: in a full run the kits group's engine runs on its line.)
+    await lookAt(await poseOf(dairyLine.ids[1]), 108, 520);
     const r = await p.evaluate(({ ids }) => {
       const w = window.woodrail;
       w.paused = true;
@@ -445,12 +441,23 @@ if (line) {
       return { placed: "placed", dairy: dairy.role, milk };
     }, dairyLine);
     check("a hand-run train's tank wagon is filled with milk at the dairy farm", r.dairy === "dairy" && r.milk > 0, JSON.stringify(r));
-    await p.waitForTimeout(1500);
-    await settle();
+    // (Its train runs on in view, the game unpaused: a frame of it, for the picture.)
+    await e2e.frames(p);
     await shot("6-dairy-farm-and-tank-wagon");
   }
 }
+});
 
+suite.add("next-nodes", async () => {
+await game();
+// (Run alone: what the dairy group learned first, as setup shortcuts as it did (a no-op in a full run).)
+await p.evaluate(() => {
+  const w = window.woodrail;
+  for (const id of ["farming", "dairy", "mills", "bakery"]) if (!w.progress().learned.has(id)) w.learn(id);
+  w.hud.refreshTrayBadges();
+  w.hud.trayLearned();
+});
+await e2e.frames(p);
 // 9. The next nodes (tech-tree spec "Next nodes"): Juice works, Creamery, Cold van, Ice cream factory and Brickworks
 // learned (a setup shortcut, as step 8's), their buildings unlocked on their shelves and the cold van on the
 // Wagons shelf; then the payoff: an ice cream factory laid by the placement rules between a dairy farm and an orchard,
@@ -475,7 +482,7 @@ if (line) {
     w.hud.refreshTrayBadges();
     w.hud.trayLearned();
   });
-  await p.waitForTimeout(800);
+  await e2e.frames(p);
   const after = await lockedOnTab("Industries");
   await clickText(".tray-item.tray-group", "Farms & food");
   check("learned: all four are unlocked on their shelves", NEW.every((k) => after[k] === false), JSON.stringify(NEW.map((k) => after[k])));
@@ -513,13 +520,8 @@ if (line) {
   });
   check("a dairy farm, an orchard and an ice cream factory laid on a line by the placement rules", !!line, JSON.stringify(line));
   if (line) {
-    await p.evaluate(({ ids }) => {
-      const w = window.woodrail;
-      const pose = w.layout.getPiece(ids[3]).pose;
-      w.director.glideTo(new w.camera.position.constructor(pose.x + 108 * Math.cos(pose.heading), 0, pose.z + 108 * Math.sin(pose.heading)), 620, { duration: 0.1 });
-    }, line);
-    await p.waitForTimeout(2500);
-    await settle();
+    // (The view at rest, not the whole scene: in a full run the trains before run on their lines.)
+    await lookAt(await poseOf(line.ids[3]), 108, 620);
     const r = await p.evaluate(({ ids }) => {
       const w = window.woodrail;
       w.paused = true;
@@ -547,14 +549,11 @@ if (line) {
       return { placed: "placed", factory: factory.role, made: w.economy.made[15], ice };
     }, line);
     check("a hand-run train brings the ice cream factory milk and fruit, and its cold van leaves with ice cream", r.factory === "icecream" && r.ice > 0, JSON.stringify(r));
-    await p.waitForTimeout(1500);
-    await settle();
+    // (Its train runs on in view, the game unpaused: a frame of it, for the picture.)
+    await e2e.frames(p);
     await shot("8-ice-cream-factory-and-cold-van");
   }
 }
+});
 
-check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
-await b.close();
-await server.close();
-console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`);
-process.exit(failures === 0 ? 0 : 1);
+await e2e.finish();

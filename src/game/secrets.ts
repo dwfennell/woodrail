@@ -163,7 +163,7 @@ const FOUND: Record<SecretSite["kind"], string> = {
   castle: "Red roofs, banners, the drawbridge down to its own halt. Day-trippers ride out.",
   lake: "The mist lifts: a waterfall, a temple on the island, swans. Its halt takes boating parties.",
   shipwreck: "A whole galleon on the beach, and a chest of gold. Tourists ride out to see her.",
-  stones: "The stones stand again. Visitors come from every town, most at midsummer.",
+  stones: "The stones stand again. Visitors come from every town.",
   footprint: "Ducks on the pond, the giant's staff, a look-out tower. Families come to picnic.",
   summit: "Its halt's laid on the peak: bring the hotel's goods up by train, a stage at a time.",
 };

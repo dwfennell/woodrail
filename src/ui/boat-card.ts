@@ -1,4 +1,7 @@
 import type { BoatStopAction } from "../economy";
+import { button } from "./dom";
+
+const HTML = { html: true };
 
 /**
  * A boat's card (Game mode's River barges; docs/superpowers/specs/2026-11-04-water-transport.md §7), in the cards' one
@@ -89,7 +92,7 @@ export class BoatCard {
     el.innerHTML = "";
     el.classList.toggle("planning-boat", v.planning);
     // Head, as every place's card's: ✕ at the corner, the name on its own line, what it is under it.
-    el.append(button("close", "✕", "Close", () => this.h.close()));
+    el.append(button("close", "✕", "Close", () => this.h.close(), HTML));
     const title = div("card-title boat-name");
     title.textContent = v.name;
     el.append(title);
@@ -111,8 +114,8 @@ export class BoatCard {
       const name = document.createElement("span");
       name.className = "boat-stop-name";
       name.textContent = s.label;
-      row.append(num, name, button("chip text boat-stop-action", ACTION_LABEL[s.action], `Stop ${i + 1}, ${s.label}: ${ACTION_LABEL[s.action]}. Tap to change what the boat does here`, () => this.h.cycleStop(i)));
-      if (v.planning && v.stops.length > 1) row.append(button("boat-unstop", "✕", `Take ${s.label} off the route`, () => this.h.removeStop(i)));
+      row.append(num, name, button("chip text boat-stop-action", ACTION_LABEL[s.action], `Stop ${i + 1}, ${s.label}: ${ACTION_LABEL[s.action]}. Tap to change what the boat does here`, () => this.h.cycleStop(i), HTML));
+      if (v.planning && v.stops.length > 1) row.append(button("boat-unstop", "✕", `Take ${s.label} off the route`, () => this.h.removeStop(i), HTML));
       // (Planning with one stop: its ✕'s room kept, so the card doesn't widen when the second stop brings them.)
       else if (v.planning) row.append(div("boat-unstop boat-unstop-room"));
       stops.append(row);
@@ -135,9 +138,9 @@ export class BoatCard {
     }
     // Actions: Route (Done while planning) and Go / Stop, side by side at the foot; one painted block at a time.
     const row = div("card-actions boat-actions");
-    row.append(button(`chip text route-plan${v.planning ? " on" : ""}`, v.planning ? "Done" : "✎ Route", v.planning ? "Done planning" : "Plan this boat's route: tap landings in order", () => this.h.plan(!v.planning)));
-    if (!v.planning && this.h.history) row.append(button("chip text boat-history", "History", "What this boat picked up and dropped off lately, stop by stop", () => this.h.history?.()));
-    row.append(button(`chip text boat-go${v.going ? " going" : " primary"}`, v.going ? `<span class="go-icon">■</span> Stop` : "Go", v.going ? "Stop the boat where it is" : "Set the boat going", () => this.h.goStop()));
+    row.append(button(`chip text route-plan${v.planning ? " on" : ""}`, v.planning ? "Done" : "✎ Route", v.planning ? "Done planning" : "Plan this boat's route: tap landings in order", () => this.h.plan(!v.planning), HTML));
+    if (!v.planning && this.h.history) row.append(button("chip text boat-history", "History", "What this boat picked up and dropped off lately, stop by stop", () => this.h.history?.(), HTML));
+    row.append(button(`chip text boat-go${v.going ? " going" : " primary"}`, v.going ? `<span class="go-icon">■</span> Stop` : "Go", v.going ? "Stop the boat where it is" : "Set the boat going", () => this.h.goStop(), HTML));
     el.append(row);
     // (Not while planning: Done is the card's foot then, pinned to its bottom edge.)
     if (v.more && !v.planning) el.append(text("card-foot boat-more", v.more));
@@ -156,18 +159,3 @@ function text(cls: string, t: string): HTMLDivElement {
   d.textContent = t;
   return d;
 }
-
-function button(cls: string, html: string, title: string, onClick: () => void): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = cls;
-  b.innerHTML = html;
-  b.title = title;
-  b.setAttribute("aria-label", title);
-  b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onClick();
-  });
-  return b;
-}
-

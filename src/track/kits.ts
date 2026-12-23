@@ -1,4 +1,4 @@
-import type { DepotRole } from "../economy";
+import type { DepotRole } from "../lib/depot-role";
 import { normalizeAngle, type Pose } from "./math";
 import type { PieceDef, PieceTypeId } from "./pieces";
 import { BUFFER_LENGTH, RISER_HEIGHT } from "./constants";

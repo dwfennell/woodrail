@@ -1,0 +1,32 @@
+diff --git a/src/routing/dispatcher.ts b/src/routing/dispatcher.ts
+index 128a3f8d..8ac2d9c0 100644
+--- a/src/routing/dispatcher.ts
++++ b/src/routing/dispatcher.ts
+@@ -1396,6 +1396,7 @@ export class Dispatcher {
+       h.passed++;
+       if (h.passed >= FAIR_TURNS && r.first[0] >= r.plain - Math.min(...weights) && r.first[0] > 0) to = r.firstTo[0];
+     }
++    const probeGo = to >= 0;
+     // (`FREE_ROAD_WAIT`: its waiting place in a loop's road another train's booked way runs through the other way, the
+     // loop's other road one-way for this one's way (no way through it for the other): it waits in that road instead.)
+     if (to >= 0 && FREE_ROAD_WAIT.on && ways === placed) {
+@@ -1783,6 +1784,19 @@ export class Dispatcher {
+         }
+       }
+     }
++    {
++      const why = to >= 0 ? "granted" : r.first[0] < 0 ? "search:blocked" : !probeGo ? "search:order" : "veto:" + (turnBy >= 0 ? "turn" : knotBy >= 0 ? "knot" : singleBy >= 0 ? "single-" + singleRule : lastBy >= 0 ? "lastroad" : headBy >= 0 ? "headon" : lockedBy >= 0 ? "locked" : noseBy >= 0 ? "nose" : "other");
++      const T = ((globalThis as any).__T ??= { n: {}, s: {}, all: {}, capped: 0, of: {}, dec: 0, big: 0 });
++      const nw = this.host.sim.ticks;
++      const pr = (h as any).pr;
++      if (pr && h.stood >= 0) { const from = Math.max(pr.at, h.stood); if (nw > from) { T.s[pr.why] = (T.s[pr.why] ?? 0) + (nw - from) / 120; if ((globalThis as any).process.env.PROBE_E) { const kk = "e" + engine + " " + pr.why; (T.e ??= {})[kk] = (T.e[kk] ?? 0) + (nw - from) / 120; } } }
++      (h as any).pr = { at: nw, why };
++      T.n[why] = (T.n[why] ?? 0) + 1;
++      if (r.plain === r.of) T.all[why] = (T.all[why] ?? 0) + 1;
++      if (r.capped) T.capped++;
++      T.dec++;
++      if (T.dec % 20 === 0) { const pp = (globalThis as any).process; pp.getBuiltinModule("fs").writeFileSync(pp.env.PROBE + "/" + pp.pid + ".json", JSON.stringify(T)); }
++    }
+     if (unsafeBy >= 0) headBy = unsafeBy;
+     if (reservedBy >= 0) headBy = reservedBy;
+     this.decisions++;

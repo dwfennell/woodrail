@@ -15,143 +15,139 @@ import { classify, refersToClasses, refersToWords } from "./lib/diff-kind.mjs";
 import { ROOT } from "./lib/groups.mjs";
 import { defaultJobs, planUnits, runUnits, summary } from "./lib/parallel.mjs";
 import { coverageDir, gitBlobHunks, hunksOf, loadCoverage, targetsOf, unitsTouching } from "./lib/coverage-pick.mjs";
+import { checkHandle } from "./debug-handle-check.mjs";
 
 /** Each suite: its npm script, and whether it has groups (E2E_ONLY, --list, resume through scripts/e2e/lib/groups.mjs). */
 export const SUITES = {
-  touch: { script: "e2e:touch", groups: true, minutes: 40 },
-  click: { script: "e2e:click", groups: true, minutes: 40 },
-  draw: { script: "e2e:draw", groups: true, minutes: 90 },
+  touch: { script: "e2e:touch", groups: true },
+  click: { script: "e2e:click", groups: true },
+  draw: { script: "e2e:draw", groups: true },
   roads: { script: "e2e:roads", groups: true },
-  names: { script: "e2e:names", minutes: 12 },
-  cloud: { script: "e2e:cloud", groups: true, minutes: 20 },
-  tutorial: { script: "e2e:tutorial" },
+  names: { script: "e2e:names" },
+  cloud: { script: "e2e:cloud", groups: true },
+  tutorial: { script: "e2e:tutorial", groups: true },
   joints: { script: "e2e:joints", groups: true },
-  rotate: { script: "e2e:rotate", groups: true, minutes: 6 },
-  flip: { script: "e2e:flip", groups: true, minutes: 8 },
+  rotate: { script: "e2e:rotate", groups: true },
+  flip: { script: "e2e:flip", groups: true },
   ramps: { script: "e2e:ramps", groups: true },
   // (coverage: false: it runs on a build (dist/), whose code a recording can't map to src/: always picked by RULES.)
   tray: { script: "e2e:tray", groups: true, coverage: false },
   decks: { script: "e2e:decks" },
-  kits: { script: "e2e:kits", minutes: 12 },
-  "kits-game": { script: "e2e:kits-game" },
-  "tray-shelves": { script: "e2e:tray-shelves", minutes: 8 },
-  "yard-machines": { script: "e2e:yard-machines", minutes: 4 },
+  kits: { script: "e2e:kits" },
+  "kits-game": { script: "e2e:kits-game", groups: true },
+  "tray-shelves": { script: "e2e:tray-shelves", groups: true },
+  "yard-machines": { script: "e2e:yard-machines" },
   "station-clock": { script: "e2e:station-clock" },
   "big-stations": { script: "e2e:big-stations" },
-  "halt-names": { script: "e2e:halt-names", minutes: 12 },
-  "lines-here": { script: "e2e:lines-here", minutes: 3 },
-  landscaping: { script: "e2e:landscaping", minutes: 3 },
-  "plots-ready": { script: "e2e:plots-ready", minutes: 5 },
-  "station-upgrade": { script: "e2e:station-upgrade", minutes: 5 },
-  "station-touches": { script: "e2e:station-touches", minutes: 5 },
+  "halt-names": { script: "e2e:halt-names", groups: true },
+  "lines-here": { script: "e2e:lines-here" },
+  "line-pegs": { script: "e2e:line-pegs" },
+  landscaping: { script: "e2e:landscaping" },
+  "plots-ready": { script: "e2e:plots-ready" },
+  "station-upgrade": { script: "e2e:station-upgrade", groups: true },
+  "station-touches": { script: "e2e:station-touches" },
   lift: { script: "e2e:lift" },
   loop: { script: "e2e:loop" },
-  research: { script: "e2e:research", minutes: 3 },
-  "research-wide": { script: "e2e:research-wide", minutes: 2 },
-  prefetch: { script: "e2e:prefetch", groups: true, minutes: 1, coverage: false },
+  research: { script: "e2e:research", groups: true },
+  "research-wide": { script: "e2e:research-wide" },
+  prefetch: { script: "e2e:prefetch", groups: true, coverage: false },
   growth: { script: "e2e:growth" },
-  "copy-map": { script: "e2e:copy-map", minutes: 2 },
-  "boot-retry": { script: "e2e:boot-retry", minutes: 1 },
-  "town-drag": { script: "e2e:town-drag", minutes: 4 },
-  "moved-house": { script: "e2e:moved-house", minutes: 5 },
-  "town-shape": { script: "e2e:town-shape", minutes: 2 },
+  "copy-map": { script: "e2e:copy-map" },
+  "boot-retry": { script: "e2e:boot-retry" },
+  "town-drag": { script: "e2e:town-drag" },
+  "moved-house": { script: "e2e:moved-house" },
+  "town-shape": { script: "e2e:town-shape" },
   school: { script: "e2e:school" },
-  sites: { script: "e2e:sites", groups: true, minutes: 37 },
+  sites: { script: "e2e:sites", groups: true },
   "train-parts": { script: "e2e:train-parts" },
-  "train-summary": { script: "e2e:train-summary", minutes: 8 },
-  "not-loading": { script: "e2e:not-loading", minutes: 3 },
-  "load-in-place": { script: "e2e:load-in-place", minutes: 4 },
-  "engine-names": { script: "e2e:engine-names", minutes: 2 },
-  dispatcher: { script: "e2e:dispatcher", minutes: 10 },
-  "new-game": { script: "e2e:new-game", minutes: 8 },
-  saves: { script: "e2e:saves", minutes: 6 },
-  "lost-save": { script: "e2e:lost-save", minutes: 3 },
-  "save-safety": { script: "e2e:save-safety", minutes: 5 },
-  civic: { script: "e2e:civic", minutes: 5 },
-  "paint-picker": { script: "e2e:paint-picker", minutes: 4 },
+  "train-summary": { script: "e2e:train-summary" },
+  "not-loading": { script: "e2e:not-loading" },
+  "load-in-place": { script: "e2e:load-in-place" },
+  "engine-names": { script: "e2e:engine-names" },
+  dispatcher: { script: "e2e:dispatcher" },
+  "new-game": { script: "e2e:new-game", groups: true },
+  saves: { script: "e2e:saves" },
+  "lost-save": { script: "e2e:lost-save" },
+  "save-safety": { script: "e2e:save-safety" },
+  civic: { script: "e2e:civic" },
+  "paint-picker": { script: "e2e:paint-picker" },
   stickers: { script: "e2e:stickers" },
-  stats: { script: "e2e:stats", minutes: 2 },
+  stats: { script: "e2e:stats" },
   workshop: { script: "e2e:workshop" },
-  warehouse: { script: "e2e:warehouse", minutes: 6 },
-  "stock-levels": { script: "e2e:stock-levels", minutes: 5 },
-  water: { script: "e2e:water", minutes: 8 },
-  seaport: { script: "e2e:seaport", minutes: 8 },
-  "focus-ring": { script: "e2e:focus-ring", minutes: 4 },
-  "hopper-load": { script: "e2e:hopper-load", minutes: 1.5 },
-  locked: { script: "e2e:locked", minutes: 6 },
-  "phone-room": { script: "e2e:phone-room", minutes: 4 },
-  signals: { script: "e2e:signals", groups: true, minutes: 19 },
-  "learn-more": { script: "e2e:learn-more", minutes: 2 },
-  life: { script: "e2e:life", minutes: 4 },
+  warehouse: { script: "e2e:warehouse" },
+  "stock-levels": { script: "e2e:stock-levels" },
+  water: { script: "e2e:water", groups: true },
+  seaport: { script: "e2e:seaport", groups: true },
+  "focus-ring": { script: "e2e:focus-ring" },
+  "hopper-load": { script: "e2e:hopper-load" },
+  locked: { script: "e2e:locked" },
+  "phone-room": { script: "e2e:phone-room" },
+  signals: { script: "e2e:signals", groups: true },
+  "learn-more": { script: "e2e:learn-more" },
+  life: { script: "e2e:life" },
   "low-bridge": { script: "e2e:low-bridge", groups: true },
-  "depot-tracks": { script: "e2e:depot-tracks", minutes: 6 },
-  post: { script: "e2e:post", minutes: 5 },
-  "gl-lost": { script: "e2e:gl-lost", minutes: 4 },
-  "gl-lost-desktop": { script: "e2e:gl-lost-desktop", minutes: 2 },
-  "shadow-pan": { script: "e2e:shadow-pan", minutes: 6 },
-  leftovers: { script: "e2e:leftovers", minutes: 14 },
+  "depot-tracks": { script: "e2e:depot-tracks", groups: true },
+  post: { script: "e2e:post" },
+  "gl-lost": { script: "e2e:gl-lost" },
+  "gl-lost-desktop": { script: "e2e:gl-lost-desktop" },
+  "shadow-pan": { script: "e2e:shadow-pan" },
+  leftovers: { script: "e2e:leftovers" },
   "sandbox-chains": { script: "e2e:sandbox-chains" },
-  airport: { script: "e2e:airport", minutes: 8 },
-  destinations: { script: "e2e:destinations", minutes: 5 },
-  airship: { script: "e2e:airship", minutes: 8 },
-  circus: { script: "e2e:circus", minutes: 6 },
-  fairs: { script: "e2e:fairs", minutes: 4 },
-  overhauls: { script: "e2e:overhauls", minutes: 3 },
-  grand: { script: "e2e:grand", minutes: 6 },
-  clockmaker: { script: "e2e:clockmaker", minutes: 4 },
-  power: { script: "e2e:power", minutes: 6 },
-  radio: { script: "e2e:radio", minutes: 6 },
-  secrets: { script: "e2e:secrets", minutes: 6 },
-  wonders: { script: "e2e:wonders", minutes: 6 },
-  sky: { script: "e2e:sky", groups: true, minutes: 50 },
-  crane: { script: "e2e:crane", minutes: 4 },
-  tunnels: { script: "e2e:tunnels", minutes: 6 },
-  rack: { script: "e2e:rack", minutes: 3 },
-  metro: { script: "e2e:metro", minutes: 3 },
-  "feature-tips": { script: "e2e:feature-tips", minutes: 6 },
-  "situation-help": { script: "e2e:situation-help", minutes: 8 },
-  "situation-blocks": { script: "e2e:situation-blocks", minutes: 8 },
-  "situation-loops": { script: "e2e:situation-loops", minutes: 8 },
-  "situation-paused": { script: "e2e:situation-paused", minutes: 3 },
-  "situation-yard": { script: "e2e:situation-yard", minutes: 8 },
-  "routes-ux": { script: "e2e:routes-ux", minutes: 6 },
-  "route-insert": { script: "e2e:route-insert", minutes: 4 },
-  "train-off-line": { script: "e2e:train-off-line", minutes: 4 },
-  "line-details": { script: "e2e:line-details", minutes: 8 },
-  "swap-engine": { script: "e2e:swap-engine", minutes: 4 },
-  history: { script: "e2e:history", minutes: 6 },
-  "tech-tree-5": { script: "e2e:tech-tree-5", minutes: 4 },
+  airport: { script: "e2e:airport" },
+  destinations: { script: "e2e:destinations" },
+  airship: { script: "e2e:airship" },
+  circus: { script: "e2e:circus" },
+  fairs: { script: "e2e:fairs" },
+  overhauls: { script: "e2e:overhauls" },
+  grand: { script: "e2e:grand", groups: true },
+  clockmaker: { script: "e2e:clockmaker" },
+  power: { script: "e2e:power" },
+  radio: { script: "e2e:radio" },
+  secrets: { script: "e2e:secrets" },
+  wonders: { script: "e2e:wonders", groups: true },
+  sky: { script: "e2e:sky", groups: true },
+  crane: { script: "e2e:crane" },
+  tunnels: { script: "e2e:tunnels" },
+  rack: { script: "e2e:rack" },
+  metro: { script: "e2e:metro" },
+  "feature-tips": { script: "e2e:feature-tips" },
+  "situation-help": { script: "e2e:situation-help" },
+  "situation-blocks": { script: "e2e:situation-blocks" },
+  "situation-loops": { script: "e2e:situation-loops" },
+  "situation-paused": { script: "e2e:situation-paused" },
+  "situation-yard": { script: "e2e:situation-yard" },
+  "routes-ux": { script: "e2e:routes-ux" },
+  "route-insert": { script: "e2e:route-insert" },
+  "train-off-line": { script: "e2e:train-off-line" },
+  "line-details": { script: "e2e:line-details" },
+  "swap-engine": { script: "e2e:swap-engine" },
+  history: { script: "e2e:history" },
+  "tech-tree-5": { script: "e2e:tech-tree-5", groups: true },
+  places: { script: "e2e:places", groups: true },
+  // (In Playwright's WebKit: CI installs it on the shard that runs it, scripts/e2e/ci.mjs `webkit`. No recording: V8's
+  // coverage is Chromium's.)
+  webkit: { script: "e2e:webkit", groups: true, browser: "webkit", coverage: false },
 };
 
 /** What an unmapped path gets: the suites that touch the most of the game. */
 /** touch and click whole: the nightly run (`npm run e2e:affected -- --nightly`), and what a change to them selects. */
 export const CORE = ["touch", "click"];
 
+/** CI's duration table (scripts/e2e/durations.json): seconds a suite and a group. The one table (report T8). */
+export function durationTable() {
+  return JSON.parse(readFileSync(join(ROOT, "scripts/e2e/durations.json"), "utf8"));
+}
+
 /**
- * Seconds a group takes, for the estimate (a suite's groups not here: its minutes shared out evenly). touch: a full run
- * on 4 cores with SwiftShader, 2026-11-05 (claude/qa-speed).
+ * Rough minutes for what `want` selects, from durations.json (a suite whole: its seconds; a group: its own, else its
+ * suite's shared out over the groups the table knows for it). `--check` fails on a suite without an entry.
  */
-const GROUP_SECONDS = {
-  touch: { "sandbox-shelves": 39, "map-taps": 20, "select-drag": 165, redrawn: 7, flick: 12, "lever-pins": 49, "under-car": 10, "toast-through": 2, trap: 36, "dead-end": 13, routes: 125, defaults: 43, restore: 125, wait: 58, wye: 59, stuck: 109, "stuck-lines": 103, forward: 28, "hand-wait": 33, "leave-now": 17, via: 47, follow: 12, "route-keep": 35, "tight-curves": 105, blocker: 50, "train-card": 33, "place-facing": 27, "front-join": 24, "tabs-reach": 46, feedback: 19, "route-ux": 100, "route-ux-more": 72, "route-reorder": 95, "route-share": 61, "route-ring": 75, slips: 116, "double-three-way": 62, "turntable-taps": 87, "game-shelves": 51 },
-};
-const GROUP_COUNT = { touch: 39, click: 8 };
-
-/** CI's measured seconds a suite (scripts/e2e/durations.json), for a suite with no minutes of its own here. */
-const DURATIONS = (() => {
-  try {
-    return JSON.parse(readFileSync(join(ROOT, "scripts/e2e/durations.json"), "utf8")).suites ?? {};
-  } catch {
-    return {};
-  }
-})();
-
-/** Rough minutes for what `want` selects (a suite whole: its minutes, else CI's measure, else 5; groups: theirs). */
-export function estimate(want) {
+export function estimate(want, d = durationTable()) {
   let total = 0;
   for (const [suite, g] of want) {
-    const whole = SUITES[suite].minutes ?? (DURATIONS[suite] ? DURATIONS[suite] / 60 : 5);
-    if (g === "all") total += whole;
-    else for (const name of g) total += (GROUP_SECONDS[suite]?.[name] ?? (whole * 60) / (GROUP_COUNT[suite] ?? 1)) / 60;
+    const whole = d.suites[suite] ?? 300;
+    if (g === "all") total += whole / 60;
+    else for (const name of g) total += (d.groups?.[suite]?.[name] ?? whole / Math.max(1, Object.keys(d.groups?.[suite] ?? {}).length)) / 60;
   }
   return total;
 }
@@ -189,7 +185,7 @@ export const RULES = [
   // Towns in rows (spec 2026-11-14-town-rows-design.md): the row models, their colours, how a town is dressed in them.
   [["src/props/rows.ts", "src/catalogue/assets/rows.ts", "tools/blender/bldg_rows.py", "public/models/rows.glb"], ["town-shape", "town-drag"]],
   // (☰ Train dispatcher (beta): the dispatcher, its switch and its save.)
-  [["src/routing/dispatcher.ts", "src/routing/stretch.ts", "tools/e2e/dispatcher.mjs"], ["dispatcher"]],
+  [["src/routing/dispatcher.ts", "src/routing/stretch.ts", "src/routing/plan-ahead.ts", "src/routing/plan-graph.ts", "src/routing/plan-timed.ts", "tools/e2e/dispatcher.mjs"], ["dispatcher"]],
   // The rack and the lookout halt: the pieces, the sim's rule, the engine, the stop, the card, the tray.
   [
     ["src/sim/sim.ts", "src/sim/cars.ts", "src/track/pieces.ts", "src/track/kits.ts", "src/game/engines.ts", "src/game/engine-status.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/things.ts", "src/game/blueprints.ts", "src/economy/economy.ts", "src/render/track-geometry.ts", "src/render/train-models.ts", "src/ui/tray-catalogue.ts", "src/ui/piece-info.ts", "src/landscape/hill-shape.ts"],
@@ -207,31 +203,41 @@ export const RULES = [
   ],
   // Tech tree 5: the viaduct, the lift bridge, Lift and load, the sleeper and observation car, the observatory.
   [
-    ["src/sim/sim.ts", "src/track/pieces.ts", "src/track/kits.ts", "src/track/constants.ts", "src/track/overlap.ts", "src/landscape/support.ts", "src/landscape/clearance.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/things.ts", "src/game/blueprints.ts", "src/game/upgrades.ts", "src/game/lift-bridges.ts", "src/game/engine-status.ts", "src/economy/economy.ts", "src/render/track-geometry.ts", "src/render/kit-motions.ts", "src/render/depot-view.ts", "src/render/train-models.ts", "src/catalogue/assets/observatory.ts", "src/catalogue/assets/observation-car.ts", "src/catalogue/assets/mechanisms.ts", "src/ui/tray-catalogue.ts"],
+    ["src/sim/sim.ts", "src/track/pieces.ts", "src/track/kits.ts", "src/track/constants.ts", "src/track/overlap.ts", "src/landscape/support.ts", "src/landscape/clearance.ts", "src/game/passengers.ts", "src/game/world.ts", "src/game/things.ts", "src/game/blueprints.ts", "src/game/upgrades.ts", "src/game/lift-bridges.ts", "src/game/engine-status.ts", "src/economy/economy.ts", "src/render/track-geometry.ts", "src/render/kit-motions.ts", "src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts", "src/render/train-models.ts", "src/catalogue/assets/observatory.ts", "src/catalogue/assets/observation-car.ts", "src/catalogue/assets/mechanisms.ts", "src/ui/tray-catalogue.ts"],
     ["tech-tree-5"],
   ],
   // The suites themselves, and what they share.
   ["scripts/e2e/lib/**", SMOKE],
+  // (The shared start-up: the suites built on it. Add each suite moved onto it.)
+  [["scripts/e2e/lib/boot.mjs", "scripts/e2e/lib/still.mjs", "scripts/e2e/lib/shot.mjs"], ["new-game", "wonders", "grand", "water", "signals", "research", "tutorial", "halt-names", "seaport", "sites", "places", "webkit", "sky", "click", "depot-tracks", "kits-game", "station-upgrade", "tech-tree-5", "tray-shelves", "cloud"]],
   ["scripts/e2e/feedback-flow.mjs", ["touch:feedback", "click:feedback"]],
   ["scripts/e2e/pin-clocks.mjs", [...SMOKE, "station-clock", "signals", "life", "gl-lost"]],
   ["scripts/e2e/affected.mjs", []],
-  // CI's planner and runner (.github/workflows/e2e.yml): no suite of its own; the workflow's own run is its test.
-  [["scripts/e2e/ci.mjs", "scripts/e2e/durations.json", ".github/**"], []],
+  // CI's planner and runner (.github/workflows/e2e.yml), its unit shards by time and its timings: no suite of their
+  // own; the workflow's own run is their test.
+  // (The workflow's set-up of WebKit and its system packages is its own, run only on the shard with e2e:webkit.)
+  [".github/workflows/e2e.yml", ["webkit"]],
+  [["scripts/e2e/ci.mjs", "scripts/e2e/durations.json", ".github/**", "scripts/unit-shards.mjs", "scripts/unit-durations.json", "tools/ci-times.mjs", "scripts/e2e/fold-durations.mjs"], []],
   // The Pages deploy's keeping of old builds' files: its unit test (scripts/pages-keep-assets.test.mjs); nothing in the game.
   [["scripts/pages-keep-assets.mjs", "scripts/pages-keep-assets.test.mjs"], []],
   ["scripts/e2e/phone-audit.mjs", []],
   ["scripts/e2e/track-pieces.mjs", [TOUCH_PIECES]],
+  // The prepared maps (tools/e2e/make-maps.mjs writes them): the suites that open them. The maker itself is run by hand.
+  ["tools/e2e/maps/**", ["grand:projects", "places"]],
+  ["tools/e2e/make-maps.mjs", []],
   ["tools/e2e/**", []], // (each file maps to its own suite: see suiteOfScript)
 
   // Build and page.
   [["package.json", "package-lock.json", "vite.config.ts", "tsconfig.json", "index.html", "public/**"], [...SMOKE, "tray"]],
   [["src/main.ts", "src/game/boot-env.ts", "src/game/loading-screen.ts"], SMOKE],
+  // In WebKit (Safari's engine, an iPhone's): the page, the start-up, the renderer and its tier, saves and storage.
+  [["package.json", "package-lock.json", "vite.config.ts", "index.html", "src/main.ts", "src/boot-guard.ts", "src/game/boot-env.ts", "src/game/game.ts", "src/render/quality.ts", "src/persist/save.ts", "src/persist/slots.ts", "src/persist/startup.ts", "src/persist/storage-life.ts", "src/persist/write-guard.ts", "src/persist/autosave-gate.ts"], ["webkit"]],
   // The boot guard: a script that won't load reloads the page, then asks (inlined into index.html by vite.config.ts).
   [["src/boot-guard.ts", "scripts/boot-guard-inline.mjs", "vite.config.ts", "index.html"], ["boot-retry"]],
   // (boot-env.ts: the start-up that was main.ts's: Your games' slots, save safety and the unreadable save kept, the
   // cloud check, the crash reporter and play stats, all before the world loads.)
   ["src/game/boot-env.ts", ["saves", "lost-save", "save-safety", "cloud", "new-game", "stats", "gl-lost"]],
-  // The sound follows the view (`hear`, `listen` in main.ts): a whistle post whistles only for an engine on screen.
+  // The sound follows the view (`hear`, `listen` in src/game/train-calls.ts): a whistle post whistles only for an engine on screen.
   [["src/main.ts", "src/audio/hearing.ts"], ["kits"]],
   ["src/style.css", [...SMOKE, TOUCH_UI, "names", "locked", "focus-ring", "phone-room"]],
   // The home-screen app (manifest, icons, iPhone tags) and ☰'s Play full screen; the tray's pull (e2e:phone-room).
@@ -243,10 +249,24 @@ export const RULES = [
   // Simulation and routing.
   ["src/sim/**", [TOUCH_TRAINS, TOUCH_ROUTES, "click:model-train,routes", "signals", "train-summary", "train-parts", "lift", "loop", "kits", "decks"]],
   ["src/sim/engine-names.ts", ["engine-names"]],
+  // The sim's parts split out of sim.ts (src/sim/** above covers them too): its clock, read by all of it (sim.ts's own
+  // suites); the decks, turntables' and transfer tables' turns and a lift's ride (the turntable taps, Lift and load).
+  ["src/sim/clock.ts", ["rack", "tech-tree-5"]],
+  ["src/sim/decks.ts", ["touch:turntable-taps", "tech-tree-5"]],
+  // (Lift bridges, raised for boats: tech tree 5's lift bridge.)
+  ["src/sim/bridges.ts", ["tech-tree-5"]],
+  // (Lifts: a train carried up or down, held at a closed end, and Lift and load.)
+  ["src/sim/lifts.ts", ["tech-tree-5"]],
+  // (The look ahead the sim, its bridges, lifts, signals and track ahead share.)
+  ["src/sim/look.ts", ["rack", "tech-tree-5"]],
+  // (Signals, block working: their aspects and each train's answer at them; the lifts ask where a red stops a train.)
+  ["src/sim/signals.ts", ["signals", "tech-tree-5"]],
+  // (What a train stands short of on the track ahead: points, crossings, and a rack it may not climb.)
+  ["src/sim/track-ahead.ts", ["rack"]],
   // (The engines' plates share their atlas with halts' boards.)
   [["src/render/name-plates.ts", "src/render/train-view.ts"], ["engine-names"]],
   // Town places, treats and the paint shop (spec 2026-11-04-civic-leisure-design.md).
-  [["src/game/places.ts", "src/game/place-row.ts", "src/game/paint-shop.ts", "src/ui/places-row.ts", "src/ui/paint-sheet.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/render/train-models.ts", "src/render/train-view.ts"], ["civic", "paint-picker"]],
+  [["src/game/places.ts", "src/game/place-row.ts", "src/game/paint-shop.ts", "src/ui/places-row.ts", "src/ui/paint-sheet.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/render/train-models.ts", "src/render/train-view.ts"], ["civic", "paint-picker", "places"]],
   ["src/routing/**", [TOUCH_ROUTES, "click:routes", "signals", "warehouse", "stock-levels", "depot-tracks"]],
   ["src/track/**", [TOUCH_TRACK, CLICK_INPUT, "draw", "joints", "ramps", "kits", "decks", "lift", "loop", "low-bridge"]],
   ["src/track/underpass.ts", ["low-bridge"]],
@@ -260,6 +280,25 @@ export const RULES = [
   ["src/roads/**", ["roads"]],
   ["src/roads/place.ts", ["low-bridge"]],
   ["src/economy/**", ["crane", "depot-tracks", "load-in-place", "sandbox-chains", TOUCH_ROUTES, "click:routes", "warehouse", "stock-levels", "train-summary", "not-loading", "workshop", "big-stations", "station-touches", "kits-game", "research", "school", "growth"]],
+  // The passengers split out of economy.ts (src/economy/** above covers them too): riders on coaches, who gets off and
+  // on, the places they want, lookouts, metro stops and airports' and masts' lounges (the suites economy.ts's rules for
+  // riders name).
+  ["src/economy/riders.ts", ["rack", "metro", "tech-tree-5", "airship", "destinations", "airport"]],
+  // Production split out of economy.ts (src/economy/** above covers it too): the recipes, piles' caps, industries'
+  // cycles, the towns' mail and the sorting vans (the suites that watch goods made, mail posted and power burnt).
+  ["src/economy/production.ts", ["post", "leftovers", "life", "hopper-load", "power", "seaport"]],
+  // The second economy split (src/economy/** above covers these too): routes from stop to stop, skips and line ends'
+  // turns, the Telegraph's calls home (route-advance.ts: the routing stack's suites, and the Telegraph's); the intent
+  // rules, a line's plan and why a train isn't loading (stop-plan.ts, store-mode.ts: the warehouse, stock levels and
+  // route sheets' suites); where a train pulls up for the crane (pull-up.ts).
+  ["src/economy/route-advance.ts", [TOUCH_ROUTES, "click:routes", "signals", "leftovers", "line-details"]],
+  [["src/economy/stop-plan.ts", "src/economy/store-mode.ts"], ["warehouse", "stock-levels", "not-loading", "routes-ux", TOUCH_ROUTES, "click:routes"]],
+  ["src/economy/pull-up.ts", ["load-in-place", "crane", "depot-tracks"]],
+  // Sections (token working on single track) and the modules split out of sections.ts (src/economy/** above covers them
+  // too): the waiting points, the moves, the room rule, the lines' networks, circuits and laps, the swap planner's hold,
+  // what sections say to the signals, feasibility, where bookings end, trains' own ways (the suites src/routing/**
+  // names: they're the routing stack's).
+  [["src/economy/sections.ts", "src/economy/sections-memo.ts", "src/economy/waiting-points.ts", "src/economy/moves.ts", "src/economy/room.ts", "src/economy/networks.ts", "src/economy/circuits.ts", "src/economy/swap-lines.ts", "src/economy/signal-pass.ts", "src/economy/feasible.ts", "src/economy/booked-reach.ts", "src/economy/own-way.ts"], [TOUCH_ROUTES, "click:routes", "signals"]],
   ["src/props/**", [...TOWNS, "click:model-train"]],
   ["src/persist/**", ["cloud", "copy-map", "joints", "engine-names", "touch:defaults"]],
   ["src/persist/bug-map.ts", ["copy-map", "touch:feedback", "click:feedback"]],
@@ -276,6 +315,8 @@ export const RULES = [
   ["src/play/bugmaps/**", []],
   // Our own reference maps' builder (src/play/own-maps) and the jams bar's runner: headless, no page.
   ["src/play/own-maps/**", []],
+  // The placement checks as they were, kept as overlap-index.test.ts's oracle: a unit test's, no page.
+  ["src/play/overlap-scan.ts", []],
   ["scripts/jams.mjs", []],
 
   // Rendering.
@@ -291,15 +332,19 @@ export const RULES = [
   [["src/render/kit-*", "src/render/loop-show.ts"], ["kits", "loop", "lift", "decks"]],
   ["src/render/signal-marks-view.ts", ["signals"]],
   // The track's tiles merged far off, the switches' levers and semaphores instanced (taps, throws, signal arms).
-  [["src/render/track-view.ts", "src/render/track-merge.ts"], ["signals", "touch:select-drag,tight-curves"]],
+  // (Split from track-view.ts: a switch's chevron burns; the pieces' carving and caches, which `TrackView` draws from.)
+  [["src/render/track-view.ts", "src/render/track-merge.ts", "src/render/switch-burns.ts", "src/render/piece-carving.ts"], ["signals", "touch:select-drag,tight-curves"]],
+  // Pieces carved in workers with stand-ins meanwhile, or here once the carver's in; the pegged lone pieces (held, the
+  // tray's pictures) kept across games.
+  ["src/render/piece-carving.ts", ["tray", "joints", "low-bridge", "saves"]],
   // Matrices composed only where things move: the track's levers and arms, trains and their cranes, the land.
   ["src/render/still.ts", ["signals", "crane", "sky", "plots-ready", "touch:select-drag,tight-curves"]],
   // The shadow camera following a pan by whole texels, its kept depth moved with it; what the cull shows drawn over it.
   [["src/render/stage.ts", "src/render/shadow-fit.ts", "src/render/dressing/tiles.ts", "src/game/game.ts", "tools/e2e/shadow-pan.mjs"], ["shadow-pan"]],
   ["src/render/telegraph-wires.ts", ["kits-game", "research"]],
   ["src/render/route-view.ts", [TOUCH_ROUTES, "click:routes"]],
-  [["src/render/depot-view.ts", "src/render/industry-*", "src/render/touches-view.ts", "src/render/flourishes.ts"], ["life", "kits-game", "station-upgrade"]],
-  ["src/render/depot-view.ts", ["depot-tracks", "load-in-place"]],
+  [["src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts", "src/render/industry-*", "src/render/touches-view.ts", "src/render/flourishes.ts"], ["life", "kits-game", "station-upgrade"]],
+  [["src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts"], ["depot-tracks", "load-in-place"]],
   ["src/game/depot-tracks.ts", ["depot-tracks"]],
   [["src/render/road-vehicles-view.ts", "src/render/crossings-view.ts"], ["roads"]],
   ["src/render/ambient.ts", ["life", "roads"]],
@@ -317,9 +362,36 @@ export const RULES = [
   // The land around (plots for sale drawn as they'd be): made and drawn a plot at a time, kept for the same map set
   // again; its felt (rivers, sand, the sea) by tile.
   [["src/render/landscape-view.ts", "src/render/dressing/felt.ts", "src/game/world.ts", "src/game/game.ts", "tools/e2e/plots-ready.mjs"], ["plots-ready", "landscaping", "sites"]],
+  // The land around made a slice a frame (split from game.ts), and the view moved by keys (desktop; R / F give way to
+  // a selected piece's rotate and flip).
+  ["src/game/land-around.ts", [...SMOKE, "plots-ready", "landscaping", "sites"]],
+  ["src/game/key-camera.ts", [...SMOKE, "rotate", "flip", "focus-ring"]],
+  // Split from game.ts too: the view held to the land (Add land's wider bounds, the summit in view), framing, looking
+  // at a point and following a car; the towns' touches, the big stations' guards and boards, and the line pegs; the
+  // level crossings styled by their props, and the props as drawn (linked crossing props, a house's preview).
+  ["src/game/view-hold.ts", [...SMOKE, "plots-ready", "sites", "touch:select-drag,tight-curves,routes,follow", "tutorial", "sky"]],
+  ["src/game/town-touches.ts", ["life", "station-touches", "big-stations", "line-pegs"]],
+  ["src/game/crossing-props.ts", [...SMOKE, "roads", "moved-house", "town-drag"]],
 
   // UI.
   ["src/ui/**", [...SMOKE, TOUCH_UI, "click:touch-tray"]],
+  // The toasts (split from hud.ts): queued and timed, held for the help card and the coach, waiting for a card, placed
+  // clear of the goals, cards, tray and map labels, and a tap on one. Toast-heavy suites, beside src/ui/**'s.
+  [["src/ui/toasts.ts", "src/ui/toast-room.ts"], ["touch:toast-through", "growth", "grand", "history", "feature-tips", "learn-more", "signals", "depot-tracks", "warehouse"]],
+  // A place's card (split from hud.ts): goods and wagons, the crane's switches, chain hints, a warehouse's goods, and the
+  // rooms the game fills (a school's Research, a metro stop's line, the workshop's yard, machines, power, routes).
+  ["src/ui/depot-card.ts", ["depot-tracks", "warehouse", "stock-levels", "sandbox-chains", "seaport", "yard-machines", "power", "metro", "school"]],
+  // A train's cards (split from hud.ts): the engine card (name, load, status and its fix, Go and the way, Overhaul, the
+  // Royal shed, Paint, History) and the wagon card (load, Empty, goods). The engine card's suites, as engine-status's.
+  ["src/ui/train-cards.ts", ["touch:train-card,blocker", "train-summary", "not-loading", "train-parts", "engine-names", "swap-engine", "paint-picker", "crane", "overhauls", "history", "grand"]],
+  // The piece card (split from hud.ts): a piece's Rotate, Flip, Delete and Select more, the card while picking several,
+  // a signal's modes and Learn more, a signal box's levers and trains in reach, a halt's towns, the Royal shed's Bring out.
+  ["src/ui/piece-card.ts", ["names", "rotate", "flip", "signals", "halt-names", "learn-more", "leftovers", "grand", "focus-ring", "touch:select-drag,train-card"]],
+  // The tray's notes (split from hud.ts): the place card over a ready tile (Learn more, a one-way signal's Flip) and a
+  // locked tile's note (Show in Research).
+  ["src/ui/tray-notes.ts", ["click:desktop,game-engine,touch-tray", "learn-more", "locked", "landscaping", "feature-tips", "tray"]],
+  // The HUD's buttons and switches (split from hud.ts): every card's, so hud.ts's suites, and Rotate's Shift.
+  ["src/ui/hud-dom.ts", ["names", "locked", "focus-ring", "research", "tray", "sandbox-chains", "touch:tabs-reach", "phone-room", "tray-shelves", "rotate", "flip"]],
   [["src/ui/hud.ts", "src/ui/tray-catalogue.ts"], ["names", "locked", "focus-ring", "research", "tray", "sandbox-chains", "touch:tabs-reach", "phone-room", "tray-shelves"]],
   // The Industries tab's shelves (spec 2026-12-01-tray-shelves.md): every suite that taps one by name, and Show me's guides to them.
   [["src/ui/tray-catalogue.ts", "src/game/goals.ts", "src/game/feature-tips.ts"], ["tray-shelves", "kits-game", "water", "halt-names", "post", "grand", "yard-machines", "roads", "leftovers", "feature-tips"]],
@@ -340,7 +412,7 @@ export const RULES = [
   ["src/ui/lines-view.ts", ["touch:route-ux-more,route-share,route-ring", "routes-ux"]],
   // The routes UX (option B, 2026-11-06): the line sheet, its words, health, the rings round places to tap.
   [["src/ui/line-sheet.ts", "src/game/line-sheet-text.ts", "src/game/line-health.ts", "src/render/place-rings.ts", "src/economy/line-tally.ts"], ["routes-ux", TOUCH_ROUTES]],
-  [["src/game/lines.ts", "src/game/interaction.ts", "src/main.ts", "src/persist/save.ts", "src/render/depot-view.ts"], ["routes-ux"]],
+  [["src/game/lines.ts", "src/game/interaction.ts", "src/main.ts", "src/persist/save.ts", "src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts"], ["routes-ux"]],
   // A stop put into a running line (route-insert, 2026-11-16): where it fits, the sheet's and the card rail's +.
   [["src/game/lines.ts", "src/ui/line-sheet.ts", "src/main.ts"], ["route-insert"]],
   // The line sheet's details (2026-12-06): its summary, its trains' rows and car strips, an empty line's Add a train.
@@ -365,8 +437,15 @@ export const RULES = [
   [["src/game/game.ts", "src/game/interaction.ts", "src/game/world.ts", "src/game/modes.ts"], [...SMOKE, "locked", "life"]],
   // (interaction.ts: every press, hold, drag and drop; its wagon drop onto a train's ends is front-join. The route
   // groups' taps go through it too, and run when routing changes, and nightly.)
-  [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/interaction-pick.ts", "src/game/group-hand.ts", "src/game/tray-hand.ts", "src/game/piece-drag-hand.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts"], [TOUCH_INPUT, CLICK_INPUT]],
+  [["src/game/interaction.ts", "src/game/interaction-types.ts", "src/game/interaction-pick.ts", "src/game/group-hand.ts", "src/game/tray-hand.ts", "src/game/piece-drag-hand.ts", "src/game/prop-hand.ts", "src/game/train-hand.ts", "src/game/place-rules.ts", "src/game/tap-hand.ts", "src/game/press-hold.ts"], [TOUCH_INPUT, CLICK_INPUT]],
+  // (place-rules.ts: where a piece or prop may go and what a refusal says: the Turn and Flip hints, an underpass or
+  // tunnel a drop digs, a depot's yard, a grand site's fit.)
+  [["src/game/place-rules.ts"], ["flip", "rotate", "low-bridge", "tunnels", "depot-tracks", "grand"]],
   [["src/game/interaction-pick.ts"], ["decks", "lift", "secrets", "signals", "routes-ux"]],
+  // (tap-hand.ts: what a tap does: a deck turned to a road (Turntable controls), a lift bridge raised, a found secret's
+  // card, a ruin's, planning's stops and via points. press-hold.ts: a finger resting picks up, or pins a lever.)
+  [["src/game/tap-hand.ts"], ["decks", "lift", "secrets", "routes-ux", "touch:turntable-taps"]],
+  [["src/game/press-hold.ts"], ["touch:lever-pins,select-drag"]],
   [["src/game/tray-hand.ts", "src/game/piece-drag-hand.ts"], ["flip", "rotate", "roads", "signals"]],
   // (These reach into the picker itself: touch's defaults asks `picker.hiddenFromEye` why a lever wasn't picked,
   // low-bridge's open-end casts its own ray with `picker.raycaster`'s class; moved-house reads `trayHand.trayHeading()`.)
@@ -397,6 +476,9 @@ export const RULES = [
   [["src/game/lines-view-controller.ts", "src/game/routes-controller.ts"], ["route-insert", "train-off-line", "destinations"]],
   // "Lines here" on a place's card (2026-12-06): a row a line, its trains and their cars, on the user's warehouse.
   [["src/game/lines-here.ts", "src/game/lines-view-controller.ts", "src/game/lines.ts", "src/game/train-summary.ts", "src/economy/wagons.ts", "src/ui/hud.ts", "src/style.css", "tools/e2e/lines-here.mjs", "docs/agents/reports/2026-12-06-warehouse-lines-here.txt"], ["lines-here"]],
+  // Line pegs on station signs (spec 2026-12-10-station-line-pegs.md): a peg per line on the towns' boards and the
+  // Map view's labels, made, recoloured and taken off by taps.
+  [["src/game/line-pegs.ts", "src/game/lines.ts", "src/game/map-markers.ts", "src/game/map-view-controller.ts", "src/render/town-sign.ts", "src/render/landscape-view.ts", "src/ui/map-view.ts", "src/ui/line-sheet.ts", "src/game/game.ts", "tools/e2e/line-pegs.mjs"], ["line-pegs"]],
   ["src/game/engine-card-controller.ts", ["feature-tips", "train-off-line", "situation-yard"]],
   ["src/game/depot-cards-controller.ts", ["depot-tracks", "seaport", "yard-machines", "radio", "airship", "airport"]],
   [["src/game/signal-place.ts", "src/game/signal-hand.ts", "src/game/traffic.ts"], ["signals"]],
@@ -425,6 +507,57 @@ export const RULES = [
   // A moved house or street and what's left behind: the undo guard, the save's heal, the town's tile redrawn.
   [["src/game/road-hand.ts", "src/props/towns.ts", "src/render/dressing/tiles.ts", "src/editor/editor.ts", "src/persist/save.ts", "src/landscape/clearance.ts"], ["moved-house", "town-drag"]],
   [["src/game/crafting.ts", "src/game/workshop-text.ts"], ["workshop", "growth"]],
+  // Slices pulled out of main.ts's boot() (review C3), each mapped to its screens instead of all that names main.ts.
+  // (app-context.ts: types only, what the slices share; tsc checks every slice against it.)
+  ["src/game/app-context.ts", []],
+  // The tray's gating in Game mode: what comes out (locked, made on the spot at the workshop, given back), its badges,
+  // road squares bought, Raise and Lower locked till Landscaping, a drawn line's stock.
+  ["src/game/tray-gate.ts", ["touch:game-shelves", "locked", "workshop", "roads", "kits-game", "landscaping", "growth"]],
+  // The map's room and framing in it: a card's subject kept clear of the card (the train card, a place's), a line's stops
+  // while planning, a plot for sale, the room on a phone.
+  ["src/game/room-framing.ts", [...SMOKE, "touch:routes", "phone-room", "plots-ready", "route-insert"]],
+  // A town's card: its ledger and tabs, Next up, its Places and Treats, its fairs, its station's upgrades.
+  ["src/game/town-card-controller.ts", [...TOWNS, "civic", "fairs", "post", "grand", "locked", "station-touches", "big-stations", "places"]],
+  // The late game's places' payoffs (e2e:places): visitors' fares, the funfair's food, the bank's land, the treats.
+  [["src/game/passengers.ts", "src/game/rewards.ts", "src/game/landscaping.ts", "src/ui/land-card.ts", "src/game/landmarks.ts"], ["places"]],
+  // Old industries' ruins: a ruin's card, Clear and Restore, track held over one, the toast a blueprint's ruin gets.
+  ["src/game/ruins-controller.ts", ["sites"]],
+  // The land tools: the Land tab's (Sandbox's free edit of a square, one undo step), Game mode's Raise and Lower.
+  ["src/game/landscaping-controller.ts", ["landscaping", "low-bridge", "tunnels", "rack"]],
+  // The once-a-second tick: the workshop's keeps, a warehouse's toast, harbours, airships, planes, barges, people, the
+  // circus, fairs, overhauls, the Royal Train, power, the metro, buses, the platforms' people.
+  ["src/game/second-tick.ts", ["workshop", "warehouse", "stock-levels", "seaport", "water", "airport", "airship", "circus", "fairs", "overhauls", "power", "radio", "metro", "grand"]],
+  // Saving: a save after a change, the 5 s autosave, on the way out of the page (pagehide), Your games' facts and picture,
+  // cloud saves coming on, the stats' stretch of play, the drawing lost.
+  ["src/game/save-controller.ts", ["saves", "lost-save", "save-safety", "cloud", "stats", "new-game", "gl-lost"]],
+  // Your games: its sheet, a game opened or made beside the others, Continue, an earlier version restored.
+  ["src/game/games-controller.ts", ["saves", "lost-save", "save-safety", "new-game", "cloud"]],
+  // The title's cloud offers and Continue from cloud; the opening screen at start-up (the title over the loading screen).
+  ["src/game/title-controller.ts", [...SMOKE, "cloud", "boot-retry", "saves", "phone-room"]],
+  // Sandbox's chain hints: an industry's card's chain, rings round a held one's partners, its Show buttons, ☰'s switch.
+  ["src/game/chain-hints-controller.ts", ["sandbox-chains"]],
+  // Research: the picker, the pill, a blueprint learned (its toast, the goals it opens), the growth sheet's rewards.
+  ["src/game/research-controller.ts", ["research", "research-wide", "locked", "growth", "school", "feature-tips"]],
+  // Tips: feature tips, situation tips and the paused tip, their 💡 row and toasts, ☰ Tips, Show me / Show where, and
+  // a goal's or a tip's guide (its glide, marks and card).
+  ["src/game/tips-controller.ts", ["feature-tips", "situation-help", "situation-blocks", "situation-loops", "situation-paused", "situation-yard", "tutorial"]],
+  // Tray pictures: the title's, the trays' after the title's up (saved for the next visit), the industries', and those a
+  // shelf or the blueprint board's open ticket asks for.
+  ["src/game/tray-pictures.ts", [...SMOKE, "tray", "names", "tray-shelves", "research"]],
+  // The opening view (the first towns, their names and hint, the old ruins slid on screen) and the brand's Back to the railway.
+  ["src/game/home-views.ts", [...SMOKE, "tutorial", "new-game", "sites"]],
+  // The trains heard (a whistle post's whistle, a guard's, crossing bells, the engines' hum, a lift's and the cranes'
+  // clunks) and told once (too long for a lift, a line full, Sandbox's loop and follow tips).
+  ["src/game/train-calls.ts", [...SMOKE, "kits", "station-touches", "lift", "loop", "situation-yard", "signals"]],
+  // Game mode's yards (how they look, how fast they work), the workshop's card and keeps, the time control, the clock
+  // that moves the study and the workshop on, Game mode's models, and the planes over airports and airships at masts.
+  ["src/game/yards-controller.ts", [...SMOKE, "workshop", "research", "school", "growth", "clockmaker", "kits-game", "yard-machines", "power", "airport", "airship"]],
+  // The engine works and the Royal Train: the engine card's Overhaul and To the shed, the Royal shed's card, their ticks.
+  ["src/game/engine-works-controller.ts", ["overhauls", "grand"]],
+  // The debug handle (window.woodrail): how every suite drives the game. Its check has no suite of its own (it runs in
+  // e2e:affected --check and CI's lint job).
+  ["src/debug/debug-handle.ts", SMOKE],
+  ["scripts/e2e/debug-handle-check.mjs", []],
   [["src/game/warehouse-text.ts", "src/game/cargo-drop.ts", "src/game/supply.ts"], ["warehouse", "stock-levels", "train-summary"]],
   [["src/game/map-sites.ts", "src/game/restore.ts", "src/game/across-river.ts", "src/game/map-markers.ts", "src/game/landmarks.ts", "src/game/harbours.ts"], ["sites"]],
   [["src/game/road-*", "src/game/town-cars.ts", "src/game/buses.ts", "src/game/delivery-vans.ts", "src/game/vans.ts"], ["roads", "post"]],
@@ -440,11 +573,11 @@ export const RULES = [
   ["src/game/piece-name.ts", ["names"]],
   ["src/game/dev-checks.ts", []],
   // The airship tour (late-game spec B1).
-  [["src/game/airship.ts", "src/game/passengers.ts", "src/render/airship-view.ts", "src/economy/economy.ts", "src/render/depot-view.ts", "src/main.ts"], ["airship"]],
+  [["src/game/airship.ts", "src/game/passengers.ts", "src/render/airship-view.ts", "src/economy/economy.ts", "src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts", "src/main.ts"], ["airship"]],
   // Passenger destinations (spec 2026-11-15-passenger-destinations.md).
   [["src/game/passengers.ts", "src/economy/economy.ts", "src/game/town-ledger.ts", "src/ui/town-ledger.ts", "src/game/train-summary.ts", "src/persist/save.ts"], ["destinations"]],
   // The airport (late-game spec A1).
-  [["src/game/airports.ts", "src/game/passengers.ts", "src/render/planes-view.ts", "src/economy/economy.ts", "src/render/depot-view.ts", "src/main.ts"], ["airport"]],
+  [["src/game/airports.ts", "src/game/passengers.ts", "src/render/planes-view.ts", "src/economy/economy.ts", "src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts", "src/main.ts"], ["airport"]],
   // Grand projects as achievements (spec 2026-11-05-character-and-goals.md): the projects, the city's card, the
   // Journal's Achievements tab, the stage models, rewards toward growth, and the site's prop.
   [["src/game/grand.ts", "src/game/grand-controller.ts", "src/ui/grand-row.ts", "src/ui/site-bar.ts", "src/ui/goals-panel.ts", "src/catalogue/assets/grand.ts", "src/catalogue/build-parts.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/game/stickers.ts", "src/game/interaction.ts", "src/persist/save.ts", "src/persist/save-schema.ts", "src/economy/economy.ts", "src/main.ts"], ["grand"]],
@@ -479,10 +612,14 @@ export const RULES = [
   [["src/persist/slots.ts", "src/persist/cloud.ts"], ["cloud", "new-game", "stats"]],
   // The tests' setup (what the game loads on its own, loaded before each test file).
   ["src/test-setup.ts", []],
+  // The unit suite's QA sweeps' size (a subset, or whole with QA_FULL=1): unit tests only, no page.
+  ["src/test-sweep.ts", []],
 ];
 
 // A tiny glob: ** any depth, * within a path segment.
 const globRe = (g) => new RegExp("^" + g.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*\*\/?/g, "\0").replace(/\*/g, "[^/]*").replace(/\0/g, ".*") + "$");
+/** Maps under docs/ that e2e suites load (report T7): not ignored with the rest of docs/. */
+export const REPORT_MAPS = ["docs/agents/reports/*.txt"];
 const matches = (globs, path) => (Array.isArray(globs) ? globs : [globs]).some((g) => globRe(g).test(path));
 
 /** An e2e script's own suite: the suite whose npm script runs it. */
@@ -535,6 +672,13 @@ function changedLines(base, path) {
  * (about a minute and a half) that open Game mode's HUD and a train's card, to see the page still loads and draws.
  */
 export const COPY_SMOKE = ["touch:game-shelves,train-card"];
+
+/**
+ * What a layout-only CSS change gets on top of the suites whose scripts name the changed rules' classes
+ * (lib/diff-kind.mjs, "layout"): SMOKE, the game's main screens at a phone's size and a desktop's, by touch and mouse,
+ * so a change that moves a neighbour out of reach on a screen no suite names is still caught somewhere.
+ */
+export const LAYOUT_SMOKE = SMOKE;
 
 /** A suite's e2e script and the local scripts it imports (not lib/), as [path, source]. */
 function suiteSources(suite, read) {
@@ -592,8 +736,10 @@ export const unitMinutes = (unit) => {
  *
  * A file whose change is only comments maps to nothing; only words ("copy", see lib/diff-kind.mjs) or only paint
  * (CSS colours, shadows) maps to the suites that refer to those words or classes, and COPY_SMOKE, instead of its
- * rules. An e2e script's own words-only change still runs its own suite (its words are what it asserts). Anything
- * else is code, and gets the rules as before.
+ * rules. Only class-scoped CSS layout ("layout": every rule changed is scoped by classes that aren't utilities) maps
+ * to the suites whose scripts name those classes, and LAYOUT_SMOKE; with no suite naming them, to its rules. An e2e
+ * script's own words-only change still runs its own suite (its words are what it asserts). Anything else is code, and
+ * gets the rules as before.
  */
 export function affected(paths, base = null, readers = base ? gitReaders(base) : null, { coverage = null, blobHunks = gitBlobHunks(ROOT) } = {}) {
   const want = new Map();
@@ -611,11 +757,22 @@ export function affected(paths, base = null, readers = base ? gitReaders(base) :
   let sources = null;
   const allSources = () => (sources ??= Object.keys(SUITES).map((s) => [s, suiteSources(s, readers.after)]));
   for (const path of paths) {
+    // A map a suite loads (docs/agents/reports/*.txt, under docs/** otherwise ignored): the suites whose scripts name
+    // it, and any rule naming it (report T7). One no suite names is the unit corpus's alone (corpus.test.ts).
+    if (matches(REPORT_MAPS, path)) {
+      const name = path.split("/").pop();
+      const read = readers?.after ?? ((p) => (existsSync(join(ROOT, p)) ? readFileSync(join(ROOT, p), "utf8") : null));
+      const hits = Object.keys(SUITES).filter((s) => suiteSources(s, read).some(([, src]) => src.includes(name)));
+      hits.forEach(add);
+      for (const [globs, targets] of RULES) if (matches(globs, path)) targets.forEach(add);
+      light.push({ path, kind: "map", suites: hits });
+      continue;
+    }
     if (matches(IGNORE, path)) continue;
     const own = /^(scripts|tools)\/e2e\/[^/]+\.mjs$/.test(path) && suiteOfScript(path);
     const change = readers ? classify(path, readers.before(path), readers.after(path)) : { kind: "code" };
     if (change.kind === "same" || change.kind === "comment") { light.push({ path, kind: change.kind === "same" ? "comment" : change.kind }); continue; }
-    if (change.kind === "copy" || change.kind === "paint") {
+    if (change.kind === "copy" || change.kind === "paint" || change.kind === "layout") {
       const hits = [];
       for (const [suite, files] of allSources()) {
         for (const [file, src] of files) {
@@ -631,8 +788,15 @@ export function affected(paths, base = null, readers = base ? gitReaders(base) :
           break;
         }
       }
+      if (change.kind === "layout" && !hits.length) {
+        // (A layout change no suite looks at: the rules, as code. When in doubt, broad.)
+        for (const [globs, targets] of RULES) if (matches(globs, path)) targets.forEach(add);
+        if (own) add(own);
+        light.push({ path, kind: "layout", classes: change.classes, suites: [], ruled: true });
+        continue;
+      }
       if (own && !hits.some((h) => h.split(":")[0] === own)) (add(own), hits.push(own));
-      COPY_SMOKE.forEach(add);
+      (change.kind === "layout" ? LAYOUT_SMOKE : COPY_SMOKE).forEach(add);
       light.push({ path, kind: change.kind, ...(change.strings ? { strings: change.strings } : { classes: change.classes }), suites: hits });
       continue;
     }
@@ -699,7 +863,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
         lists[suite] ??= execFileSync("node", [file, "--list"], { cwd: ROOT, encoding: "utf8" }).split("\n").map((l) => l.split("\t")[0]);
         for (const g of gl.split(",")) if (!lists[suite].includes(g)) bad.push(`${suite} has no group ${g}`);
       }
-    console.log(bad.length ? [...new Set(bad)].join("\n") : "affected.mjs: every rule names a real suite and group");
+    // Every suite has a time in durations.json (CI's shard balance and kill time, and the estimate here: report T8).
+    const table = durationTable();
+    for (const suite of Object.keys(SUITES)) if (typeof table.suites[suite] !== "number") bad.push(`${suite} has no seconds in scripts/e2e/durations.json`);
+    console.log(bad.length ? [...new Set(bad)].join("\n") : "affected.mjs: every rule names a real suite and group, and every suite has a duration");
+    // And every `woodrail.…` path the suites use is one the debug handle declares (scripts/e2e/debug-handle-check.mjs).
+    const handle = checkHandle();
+    if (handle.failures.length > 0) bad.push(...handle.failures);
+    console.log(handle.failures.length ? `debug handle: undeclared paths:\n  ${handle.failures.join("\n  ")}` : `debug handle: all ${handle.paths} paths the suites use are declared`);
     process.exit(bad.length ? 1 : 0);
   }
   const valued = new Set(["--suites", "--jobs"].map((f) => args.indexOf(f) + 1).filter((i) => i > 0));
@@ -741,7 +912,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       console.log(`  ${l.path}: ${parts.join("; ")} + smoke`);
       continue;
     }
-    const what = l.kind === "comment" ? "comments only: no suite" : l.kind === "copy" ? `words only (${l.strings.length} strings): ${l.suites.join(", ") || "no suite refers to them"} + smoke` : `paint only (.${l.classes.join(" .")}): ${l.suites.join(", ") || "no suite refers to them"} + smoke`;
+    const what =
+      l.kind === "comment" ? "comments only: no suite"
+      : l.kind === "map" ? `a map suites load: ${l.suites.join(", ") || "no suite loads it (the unit corpus does)"}`
+      : l.kind === "copy" ? `words only (${l.strings.length} strings): ${l.suites.join(", ") || "no suite refers to them"} + smoke`
+      : l.kind === "layout" ? (l.ruled ? `layout only (.${l.classes.join(" .")}), but no suite names them: its rules` : `layout only (.${l.classes.join(" .")}): ${l.suites.join(", ")} + smoke`)
+      : `paint only (.${l.classes.join(" .")}): ${l.suites.join(", ") || "no suite refers to them"} + smoke`;
     console.log(`  ${l.path}: ${what}`);
   }
   if (unmapped.length) console.log(`Unmapped (given the smoke set; add a rule in scripts/e2e/affected.mjs): ${unmapped.join(" ")}`);

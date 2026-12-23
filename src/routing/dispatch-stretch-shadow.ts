@@ -51,6 +51,8 @@ export interface DispatchWorld {
   stuck(engine: number): boolean;
   /** What holds it today, in a word (its card's kind). */
   why?(train: Train, engine: number): string;
+  /** The block rule (`buildTrain`): on where the world's dispatcher is. */
+  blockRule?(): boolean;
 }
 
 type Decision = "grant" | "hold-blocked" | "hold-order";
@@ -203,7 +205,7 @@ export class DispatchShadow {
         if (m.stuckSince < 0) m.stuckSince = sim.ticks;
         if (!m.jamSaid && sim.ticks - m.stuckSince >= JAM_S * SIM_HZ) {
           m.jamSaid = true;
-          const j = judgeStretch(this.world.layout, this.snaps(), engine.id);
+          const j = judgeStretch(this.world.layout, this.snaps(), engine.id, undefined, undefined, undefined, undefined, !!this.world.blockRule?.());
           if (j) {
             const kind: DKind = j.plain >= j.of ? "order-found" : j.value >= j.of ? "order-found-detour" : j.backUp && j.backUp.value >= j.of ? "order-found-backup" : "no-order";
             this.say(kind, m, `train ${engine.id} stuck ${JAM_S} s: ${j.value}/${j.of} of its stretch keep delivering${j.backUp ? `, ${j.backUp.value} with a back-up` : ""}${j.capped ? " (capped)" : ""}`);
@@ -235,7 +237,7 @@ export class DispatchShadow {
         }
       }
       this.builds++;
-      const t = buildTrain(this.world.layout, s);
+      const t = buildTrain(this.world.layout, s, undefined, undefined, !!this.world.blockRule?.());
       this.ways.set(s.key, { sig, t });
       return t;
     });
@@ -260,7 +262,7 @@ export class DispatchShadow {
     const without = r.plain;
     if (r.plain < r.of && this.world.sim.ticks - m.stood >= REROUTE_AFTER_S * SIM_HZ) {
       const d0 = performance.now();
-      const dt = withDetours(this.world.layout, snaps, ts, members);
+      const dt = withDetours(this.world.layout, snaps, ts, members, undefined, !!this.world.blockRule?.());
       this.detourMs += performance.now() - d0;
       // (One decision's states, both searches together.)
       if (dt && r.states < DISPATCH_STATES) {

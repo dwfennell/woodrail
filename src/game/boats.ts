@@ -2,7 +2,7 @@ import { capAt, CARGO, CARGO_KINDS, POSTAL, RECIPES, storeLetsIn, storeLetsOut, 
 import { isWater, type Landscape } from "../landscape";
 import type { Layout, Pose } from "../track";
 import { berthFor, hullFits, hullPoints, QUAY_FACE, QUAY_MID, SHIP_HULL, type Hull } from "./berth";
-import { depotPoint, QUAY } from "./harbours";
+import { depotPoint, QUAY, smooth } from "./harbours";
 import type { World } from "./world";
 import { addTo } from "../economy/goods";
 
@@ -171,7 +171,7 @@ export function waterPath(land: Landscape, a: Point, b: Point): Point[] | null {
       for (let j = i; j !== -1; j = from[j]) cells.push(j);
       cells.reverse();
       const pts: Point[] = [a, ...cells.map((j) => ({ x: g.centreX(g.colOf(j)), z: g.centreZ(g.rowOf(j)) })), b];
-      return smooth(pts);
+      return smooth(pts, 2);
     }
     const col = g.colOf(i);
     const row = g.rowOf(i);
@@ -183,22 +183,6 @@ export function waterPath(land: Landscape, a: Point, b: Point): Point[] | null {
     }
   }
   return null;
-}
-
-/** Rounded corners (two passes of corner cutting), keeping the ends. */
-function smooth(pts: Point[]): Point[] {
-  let out = pts;
-  for (let pass = 0; pass < 2 && out.length >= 3; pass++) {
-    const next = [out[0]];
-    for (let k = 0; k < out.length - 1; k++) {
-      const a = out[k];
-      const b = out[k + 1];
-      next.push({ x: a.x * 0.75 + b.x * 0.25, z: a.z * 0.75 + b.z * 0.25 }, { x: a.x * 0.25 + b.x * 0.75, z: a.z * 0.25 + b.z * 0.75 });
-    }
-    next.push(out[out.length - 1]);
-    out = next;
-  }
-  return out;
 }
 
 /** A way's length (mm). */

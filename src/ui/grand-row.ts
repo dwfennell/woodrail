@@ -1,6 +1,7 @@
 import { CARGO, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { kindsOf, type Bag } from "../economy/goods";
 import { grandOf, ridersWords, type GrandTile } from "../game/grand";
+import { el } from "./dom";
 
 /** What the Projects pane's buttons do. */
 export interface GrandActions {
@@ -9,13 +10,6 @@ export interface GrandActions {
   show(id: string): void;
   /** A project's row tapped: its ticket opens (main keeps which across redraws). */
   pick(id: string): void;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
 }
 
 /** "3/20 🪨 20 🪵" (each good as count and icon, its name in the title; a filled good ticked green). */

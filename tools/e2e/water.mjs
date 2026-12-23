@@ -18,47 +18,31 @@
 //     aboard (its planks sold at full price, the train hidden, the ferry sailing), and comes back with goods from abroad.
 //
 // Usage: npm run e2e:water [-- <out dir>]   (default out: e2e-out/water). Pictures of each moment in the out dir.
-import { existsSync, mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
-import { testClockIn } from "../../scripts/e2e/lib/fast.mjs";
+import { boot } from "../../scripts/e2e/lib/boot.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const OUT = process.argv[2] ?? "e2e-out/water";
-mkdirSync(OUT, { recursive: true });
-const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5398, strictPort: false }, logLevel: "error" });
-await server.listen();
-await server.warmupRequest("/src/main.ts");
-const PAGE = server.resolvedUrls.local[0];
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-// (The test clock: the boats' runs wait on game time, and at a frame or two a second under SwiftShader a frame's 0.1 s
-// step made 240 game seconds an hour of real time: a CI shard killed it at 20 min, mid-voyage. See lib/fast.mjs.)
-testClockIn(b);
-const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
-await ctx.addInitScript(() => {
-  localStorage.setItem("woodrail.helpSeen", "1");
-  window.__allClicks = 0;
-  window.addEventListener("click", () => window.__allClicks++, { capture: true });
-});
-const p = await ctx.newPage();
-const cdp = await ctx.newCDPSession(p);
-const errors = [];
-p.on("pageerror", (e) => errors.push(e.message));
-p.on("console", (m) => {
-  if (m.type() === "error") errors.push(`console: ${m.text()}`);
-});
-let failures = 0;
-let passes = 0;
-const check = (what, ok, detail = "") => {
-  if (ok) passes++;
-  else failures++;
-  console.log(ok ? "PASS" : "FAIL", what, detail);
+// On lib/boot.mjs's defaults. The test clock: the boats' runs wait on game time, and at a frame or two a second under
+// SwiftShader a frame's 0.1 s step made 240 game seconds an hour of real time (a CI shard killed it at 20 min,
+// mid-voyage). DPR 1: its checks read the game's state and the cards' layout in CSS pixels, not pixels.
+const e2e = boot("water", { out: process.argv[2] });
+const { check, suite } = e2e;
+let p;
+let cdp;
+/** A phone page in a new game (every click counted, for `tapped`). */
+const newGame = async () => {
+  p = await e2e.page({
+    init: () => {
+      window.__allClicks = 0;
+      window.addEventListener("click", () => window.__allClicks++, { capture: true });
+    },
+  });
+  cdp = await p.context().newCDPSession(p);
+  // (A new page's tray is turned nowhere yet.)
+  trayTurns = 0;
+  await e2e.openGame(p);
 };
-const shot = (n) => p.screenshot({ path: `${OUT}/${n}.jpg`, quality: 85, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
+const shot = (n) => e2e.shot(p, n, { quality: 85 });
 const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-const settle = () => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
+const settle = () => e2e.settle(p);
 const tapped = async (act) => {
   const before = await p.evaluate(() => window.__allClicks);
   await act();
@@ -91,7 +75,6 @@ const tapButton = async (sel) => {
   // tray on a phone, once its boat line runs long (four taps on planks' + ordered 3, the rest on the tray).)
   await p.evaluate((sel) => [...document.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().width > 0)?.scrollIntoView({ block: "nearest", inline: "nearest" }), sel);
   await frames();
-  await p.waitForTimeout(400);
   // (Where it stands once it's stood still for a few animation frames: a card redrawn under the tap, a row added
   // above it, moves it, and a tap where it was lands on the row instead. Up to 5 s.)
   const [x, y] = await p.evaluate(async (sel) => {
@@ -208,18 +191,12 @@ const playUntil = async (fn, arg, seconds) => {
       console.log(`(game time crawled: ${(t - t0).toFixed(1)} of ${seconds} s in ${Math.max(120, seconds * 4)} s)`);
       return null;
     }
-    await p.waitForTimeout(1000);
+    await e2e.sleep(250);
   }
 };
 
-// A new game.
-await p.goto(PAGE);
-await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
-await settle();
-await p.keyboard.press("Escape");
-await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
+suite.add("river", async () => {
+await newGame();
 
 // ——— 1. River ———
 // Setup (not what's tested): Train routes, Cranes 1 and River barges learned (a shortcut to the state), 400 coins, and
@@ -384,12 +361,12 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
       10,
     );
     check("…half the goods in: half built, the card saying what's still to come by train", !!half && /Still to come by train: 12.*planks/.test(half.needs) && !/iron/.test(half.needs), JSON.stringify(half));
-    await p.waitForTimeout(1500);
+    await e2e.frames(p);
     await shot("3-yard-building");
     await bringTo(C.depot, { planks: 12 });
     const launched = await playUntil(() => (window.woodrail.economy.boats.size > 0 ? [...window.woodrail.economy.boats.values()][0] : null), null, 10);
     check("…the rest in: the tug and its barge slide into the river at the yard (the payoff)", !!launched && launched.home === C.depot && launched.barges === 1, JSON.stringify(launched));
-    await p.waitForTimeout(1200);
+    await e2e.frames(p);
     await shot("4-launched");
     // Its route: from the boat's chip on the yard's card, ✎ Route, the two landings, Done. Each landing tapped is
     // Drop and pick up from the start (as a train line's stop is: a fresh route with only Only drop never loaded).
@@ -439,7 +416,7 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
     await p.evaluate(() => window.woodrail.hud.hideCards());
     const sailing = await playUntil(() => [...window.woodrail.economy.boats.values()][0]?.docked === false, null, 30);
     check("it sets off down the river", !!sailing);
-    await p.waitForTimeout(6000);
+    await e2e.frames(p);
     // (The camera on the tow, for its picture.)
     const tow = await p.evaluate(() => {
       const o = window.woodrail.riverBoats.tugOf([...window.woodrail.economy.boats.keys()][0]);
@@ -509,7 +486,6 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
     const chipAt = async (i) => {
       await p.evaluate((i) => document.querySelectorAll(".boat-card:not([hidden]) .boat-stop-action")[i]?.scrollIntoView({ block: "nearest", inline: "nearest" }), i);
       await frames();
-      await p.waitForTimeout(400);
       return p.evaluate((i) => {
         const e = document.querySelectorAll(".boat-card:not([hidden]) .boat-stop-action")[i];
         if (!e) return null;
@@ -602,6 +578,12 @@ if (river.a && !process.env.WATER_SKIP_RIVER) {
   }
 }
 
+await e2e.close(p);
+});
+
+suite.add("sea", async () => {
+await newGame();
+
 // ——— 2. Ship ———
 // Setup (not what's tested): the coast bought (as Add land would), Harbours, Lighthouse and Train ferry learned (Cargo
 // ships later, once the shipyard's card has shown it isn't yet: feature audit 2026-11-29), a
@@ -614,7 +596,8 @@ const sea = await p.evaluate(async () => {
   const { QUAY } = await import("/src/game/harbours.ts");
   const coast = w.world.landscape.coast;
   for (const q of plotsForSale(w.world.landscape)) if ((coast.side === "s" && q.pz === coast.plot) || (coast.side === "n" && q.pz === -coast.plot) || (coast.side === "e" && q.px === coast.plot) || (coast.side === "w" && q.px === -coast.plot)) w.unlockPlot(q.px, q.pz);
-  for (const r of ["warehouses", "bridges", "harbours", "shipyards", "lighthouse", "junctions", "ferry"]) w.learn(r);
+  // (Train routes too, as the river group learns them: the ferry's train plans its route by taps. A page of its own.)
+  for (const r of ["routes", "warehouses", "bridges", "harbours", "shipyards", "lighthouse", "junctions", "ferry"]) w.learn(r);
   w.progress().add("piece:kit-shipyard", 1);
   w.progress().add("prop:bldg-lighthouse", 1);
   w.progress().add("piece:kit-ferry-slip", 1);
@@ -750,7 +733,7 @@ if (sea) {
     await p.evaluate(() => window.woodrail.hud.hideCards());
     // (Setup: the goods put on its piles, as trains' cranes would leave them; first half the iron, for its picture.)
     await build("ship", { iron: 15, planks: 20, tools: 6 });
-    await p.waitForTimeout(2500);
+    await e2e.frames(p);
     await shot("9-shipyard-building");
     // (The harbour's boat away, a while from calling, with 30 loads on its quay as trains would leave them: more
     // than a ship takes. Then the last of the iron, as a train would bring it.)
@@ -975,7 +958,7 @@ if (sea) {
   check("four taps on − take it off the order", off === false);
   await p.evaluate(() => window.woodrail.hud.hideCards());
   await p.evaluate(() => window.woodrail.hud.hideCards());
-  await p.waitForTimeout(1500);
+  await e2e.frames(p);
   await shot("10-cargo-ship");
 
   // ——— 3. Ferry ———
@@ -1083,7 +1066,7 @@ if (sea) {
         await p.evaluate(() => window.woodrail.hud.hideCards());
         await look({ x: slipAt.mid.x + Math.cos(slipAt.heading) * 500, z: slipAt.mid.z + Math.sin(slipAt.heading) * 500 }, 2000);
         const aboard = await playUntil((id) => (window.woodrail.economy.held.has(id) ? { coins: window.woodrail.progress().coins, hidden: window.woodrail.trainView.carObject(id)?.visible === false } : null), train.engine, 20);
-        await p.waitForTimeout(500);
+        await e2e.frames(p);
         const aboard2 = await p.evaluate((id) => window.woodrail.trainView.carObject(id)?.visible === false, train.engine);
         const plankPrice = await p.evaluate(async () => (await import("/src/game/towns.ts")).PRICES.planks);
         check("aboard the ferry: its planks sold abroad at a town's full price, the train off the line", !!aboard && aboard.coins - coins1 === 6 * plankPrice && aboard2, JSON.stringify({ aboard, aboard2, coins1 }));
@@ -1091,7 +1074,7 @@ if (sea) {
         await p.waitForFunction(() => window.__ferryLog.phases.includes("out"), null, { timeout: 60000 }).catch(() => {});
         const rolled = await p.evaluate(() => window.__ferryLog);
         check("…rolling aboard first, its train's copy drawn sliding from the slip onto the deck, then sailing", rolled.phases[0] === "in" && rolled.phases[1] === "out" && rolled.deck.some((x) => x < -5) && rolled.deck.some((x, k) => k > 0 && x > rolled.deck[k - 1]), JSON.stringify(rolled))
-        await p.waitForTimeout(6000);
+        await e2e.frames(p);
         await shot("11-ferry-out");
         const back = await playUntil(
           (cars) => {
@@ -1110,9 +1093,7 @@ if (sea) {
   }
 }
 
-console.log(errors.length ? `page errors: ${errors.join(" / ")}` : "no page errors");
-if (errors.length) failures++;
-console.log(`${passes}/${passes + failures} passed`);
-await b.close();
-await server.close();
-process.exit(failures ? 1 : 0);
+await e2e.close(p);
+});
+
+await e2e.finish();

@@ -52,7 +52,7 @@ describe("issue #31: the user's map, a signal inside the passing loop", () => {
     for (const engine of world.economy.lineIdOf.keys()) expect(r.arrivals.get(engine) ?? 0, `engine ${engine}`).toBeGreaterThanOrEqual(4);
     for (const [engine, s] of r.longestStand) expect(s, `engine ${engine}`).toBeLessThan(120);
     expect(turns()).toBe(0);
-    expect(world.economy.stalls.gaveWay).toBe(0);
+    expect(world.economy.router.freeRoads).toBe(0);
   }, 60_000);
 
   it("a train held at a signal shows red though it stands a hair past its stop point", async () => {
@@ -107,6 +107,6 @@ describe("issue #32: the map with the signal added", () => {
     expect(broke.map(([k, b]) => `${k}: ${b.first.join(" | ")}`), r.first ? describeBreak(r.first) : "").toEqual([]);
     for (const engine of world.economy.lineIdOf.keys()) expect(r.arrivals.get(engine) ?? 0, `engine ${engine}`).toBeGreaterThanOrEqual(4);
     expect(turns()).toBe(0);
-    expect(world.economy.stalls.gaveWay).toBe(0);
+    expect(world.economy.router.freeRoads).toBe(0);
   }, 60_000);
 });

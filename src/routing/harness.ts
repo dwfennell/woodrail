@@ -5,7 +5,7 @@
  *
  * What stands in for the economy (harness-only, named here so it's never mistaken for the game):
  * - **Routes:** a list of stop pieces per engine. A train comes to a stop when any axle is on its piece and is on past it
- *   when none is (as `Economy.advanceRoutes`, without spacing). There are no depots, so nothing dwells: a train runs
+ *   when none is (as `RouteAdvance.advanceRoutes`, without spacing). There are no depots, so nothing dwells: a train runs
  *   through its stops, and turns back only where the track ends.
  * - **Lines:** trains given the same `line` share one (sections manage a line of two or more, as in the game).
  * - **Speed cap:** sections' only (no depot or kit stops).
@@ -18,8 +18,9 @@ import { connectorRef, type Layout, type SignalMode, type SignalStyle } from "..
 import { Sections } from "../economy/sections";
 import { Stalls, type Stuck } from "../economy/stalls";
 import { Router } from "./router";
-import { Dispatcher, OWNER } from "./dispatcher";
-import { BLOCK_RULE } from "./stretch";
+import type { Dispatcher } from "./dispatcher";
+import { Traffic } from "./traffic";
+import type { TrainIntent } from "./intent";
 import { aimOf, lapAims, passVias, ranOnto, resetVias, skipVias, viaDone, type ViaProgress } from "./via";
 import { INVARIANTS, Invariants, type Invariant, type InvariantWorld } from "../sim/invariants";
 import { driveOf } from "../sim/train-cars";
@@ -80,6 +81,8 @@ export interface Report {
   broke: Record<Invariant, { count: number; first: string[] }>;
   /** Per train: how long (ticks) it stood with its lever on, held by sections (`Sections.waitOf`). */
   held: number[];
+  /** Per train: how long (ticks) it stood with its lever on, held by the dispatcher where it stands (`Dispatcher.awaiting`). */
+  dispatched: number[];
   /** Per train (in `trains` order): stops come to, turn-backs, the longest stand-still (s). */
   arrivals: number[];
   /** Per train: whether it runs a route (has stops); a hand-run one comes to no stop, it shuttles end to end. */
@@ -100,8 +103,8 @@ export interface Report {
    * (§16 Q3). `begun`: stalls begun; `stuck`: per train, ticks it stood said to be stuck, and why it last was.
    */
   stalls: { begun: number; stuck: number[]; why: (Stuck["kind"] | null)[] };
-  /** Trains that gave way to break a ring of waits (stalls.ts): hand-run ones taking another road ahead (none turn). */
-  gaveWay: { any: number };
+  /** Points thrown for hand-run trains (`Router.freeRoads`): a free road taken as they came to them, or their way as sections booked it (routing redesign §3.10). */
+  freeRoads: number;
   longestStill: number[];
   /** Times a train's front came onto a piece through facing points with a choice, and the switch throws seen. */
   facing: number;
@@ -166,10 +169,20 @@ export class HarnessRun implements InvariantWorld {
    */
   static dispatch = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.ROUTING_DISPATCHER === "1";
   sim: Sim;
-  dispatcher: Dispatcher | null = null;
-  sections!: Sections;
-  router!: Router;
-  stalls!: Stalls;
+  /** The routing stack (routing/traffic.ts): sections, the router, stalls and the dispatcher, as the economy's. */
+  traffic!: Traffic;
+  get dispatcher(): Dispatcher | null {
+    return this.traffic.dispatcher;
+  }
+  get sections(): Sections {
+    return this.traffic.sections;
+  }
+  get router(): Router {
+    return this.traffic.router;
+  }
+  get stalls(): Stalls {
+    return this.traffic.stalls;
+  }
   /** Engine car ids by train (in `trains` order); a save round-trip keeps them, as a load does (save v14). */
   readonly engines: number[] = [];
   /** Routes by engine (in the order they were set: the router steers in this order, as the economy's routes). */
@@ -253,10 +266,11 @@ export class HarnessRun implements InvariantWorld {
       trajectory: "",
       waited: this.specs.map(() => 0),
       held: this.specs.map(() => 0),
+      dispatched: this.specs.map(() => 0),
       stoodFrom: this.specs.map(() => ({ near: Infinity, far: -Infinity })),
       waits: 0,
       stalls: { begun: 0, stuck: this.specs.map(() => 0), why: this.specs.map(() => null) },
-      gaveWay: { any: 0 },
+      freeRoads: 0,
     };
     this.still = this.specs.map(() => 0);
     this.lastTurn = this.specs.map(() => -1);
@@ -271,116 +285,69 @@ export class HarnessRun implements InvariantWorld {
     this.checks.watchThrows(() => this.report.throws++);
   }
 
-  /** Sections and the router on this sim, with the harness's routes and lines as their host (as the economy wires them). */
+  /**
+   * The routing stack on this sim (routing/traffic.ts, as the economy has it), with the harness's routes and lines as
+   * its host: no depots or kits to hold a train, busy only turning back.
+   */
   private wire(): void {
     const { layout, sim } = this;
-    this.sections = new Sections(layout, sim, {
-      dispatchedWay: (engine) => this.dispatcher?.grantedWay(engine)?.pieces,
-      lineOf: (engine) => (this.routes.has(engine) ? (this.lineOf.get(engine) ?? -1) : -1),
-      live: (lineId) => {
-        const live: number[] = [];
-        for (const [engine, id] of this.lineOf) {
-          if (id !== lineId || !this.routes.has(engine)) continue;
-          const found = this.sim.findCar(engine);
-          if (found && !found.train.derailed) live.push(engine);
-        }
-        return live;
-      },
-      target: (engine) => this.target(engine),
-      lap: (engine) => this.lap(engine),
-      stopPieces: (lineId) => {
-        const engine = [...this.lineOf].find(([, id]) => id === lineId)?.[0];
-        const stops = engine === undefined ? [] : (this.routes.get(engine)?.stops ?? []);
-        const out: number[] = [];
-        for (const p of stops) if (this.layout.getPiece(p) && out[out.length - 1] !== p) out.push(p);
-        if (out.length > 1 && out[0] === out[out.length - 1]) out.pop();
-        return out;
-      },
-      drive,
-      skipStops: (engine, pieces) => {
-        const r = this.routes.get(engine);
-        if (!r || r.stops.length === 0 || r.at) return;
-        if (skipVias(r, r.stops.length, (k) => r.vias?.[k], pieces)) return;
-        let i = r.next % r.stops.length;
-        for (let k = 0; k < r.stops.length; k++) {
-          if (!pieces.has(r.stops[i])) {
-            r.next = i;
-            return;
-          }
-          i = (i + 1) % r.stops.length;
-        }
-      },
-      restsAt: (pieceId) => this.router.defaultOf(pieceId),
-      keep: (engine) => this.router.ways.of(this.lineOf.get(engine) ?? engine),
-    });
-    this.sections.shared = !this.ownLines;
-    // (The dispatcher, where it's on (as the economy's: busy only turning back, the harness has no depots to dwell at).)
-    const d = HarnessRun.dispatch
-      ? new Dispatcher({
-          layout,
-          sim,
-          route: (e) => {
-            const r = this.routes.get(e);
-            return r && r.stops.length > 0 ? { stops: r.stops, next: r.next, at: r.at } : null;
-          },
-          busy: (train) => train.turnback >= 0,
-          drive,
-          granted: (engine) => this.sections.steerSoon.add(engine),
-          giveWayAhead: (t, into) => this.router.giveWayRoad(t, new Set(into.keys()), into),
-          lineOf: (engine) => (this.routes.has(engine) ? (this.lineOf.get(engine) ?? -1) : -1),
-          swapping: (engine) => this.sections.swapping(engine),
-          couldSwap: (engine) => this.sections.couldSwap(engine),
-          couldStepAside: (engine) => this.sections.couldStepAside(engine),
-          sectionsMayPass: (ref, id) => this.sections.mayPass(ref, id),
-          sectionsPassVersion: () => this.sections.passVersion(),
-          asideNow: (engine) => this.sections.asideNow(engine),
-          swapFailed: (engine) => this.sections.swapFailed(engine),
-        })
-      : null;
-    this.dispatcher = d;
-    BLOCK_RULE.on = !!d;
-    // (Sections' cap (the dispatcher's for a train it holds), and the router's: short of points it waits for, §3.3.)
-    sim.speedCap = (train) => Math.min(d?.holds(train) ? d.cap(train) : this.sections.cap(train), this.router.speedCap(train));
-    sim.waitsAt = (train) => this.router.waitsAt(train);
-    sim.standsWithin = (train) => this.sections.standsWithin(train);
-    sim.turnsNose = (train) => this.sections.turnsNose(train) || !!d?.q9Turns(train);
-    this.router = new Router({
+    this.traffic = new Traffic({
       layout,
       sim,
-      routed: this.routes,
-      // (As the economy's: where it's heading, the stop after once at one, or a via point on the way; `then` aims on.)
-      goal: (engine) => this.goal(engine, 0),
-      then: (engine) => this.goal(engine, 1),
-      lapRule: (engine) => this.sections.lapRule(engine),
-      owner: (engine) => this.owner(engine),
+      routes: this.routes,
       drive,
-      // (A train the dispatcher handed to sections (`HANDOFF`): sections' steering.)
-      granted: (engine) => (d && !d.released(engine) ? d.steerHint(engine) : this.sections.steerHint(engine)),
-      awaitingGrant: (engine) => (d && !d.released(engine) ? d.awaiting(engine) : this.sections.awaitingGrant(engine)),
-      grantedWay: (engine) => (d && OWNER.on ? d.grantedWay(engine) : null),
-      soon: this.sections.steerSoon,
-    });
-    this.router.timing = true;
-    // (Path signals read the router's locks, as the economy wires them.)
-    const router = this.router;
-    sim.pathLocks = { locks: (t, points, choice) => router.pathLocks(t, points, choice), way: (t, id, entry) => router.pathWay(t, id, entry), version: () => router.locksVersion };
-    // (And the leave past signals (§R 4.4): sections' (a line's train only once its move past is granted), or the
-    // dispatcher's holds.)
-    sim.signalOwner = d ? d.signalOwner(OWNER.on) : this.sections.signalOwner();
-    this.stalls = new Stalls(sim, this.sections, {
+      sections: {
+        lineOf: (engine) => (this.routes.has(engine) ? (this.lineOf.get(engine) ?? -1) : -1),
+        live: (lineId) => {
+          const live: number[] = [];
+          for (const [engine, id] of this.lineOf) {
+            if (id !== lineId || !this.routes.has(engine)) continue;
+            const found = this.sim.findCar(engine);
+            if (found && !found.train.derailed) live.push(engine);
+          }
+          return live;
+        },
+        target: (engine) => this.target(engine),
+        lap: (engine) => this.lap(engine),
+        stopPieces: (lineId) => {
+          const engine = [...this.lineOf].find(([, id]) => id === lineId)?.[0];
+          const stops = engine === undefined ? [] : (this.routes.get(engine)?.stops ?? []);
+          const out: number[] = [];
+          for (const p of stops) if (this.layout.getPiece(p) && out[out.length - 1] !== p) out.push(p);
+          if (out.length > 1 && out[0] === out[out.length - 1]) out.pop();
+          return out;
+        },
+        skipStops: (engine, pieces) => {
+          const r = this.routes.get(engine);
+          if (!r || r.stops.length === 0 || r.at) return;
+          if (skipVias(r, r.stops.length, (k) => r.vias?.[k], pieces)) return;
+          let i = r.next % r.stops.length;
+          for (let k = 0; k < r.stops.length; k++) {
+            if (!pieces.has(r.stops[i])) {
+              r.next = i;
+              return;
+            }
+            i = (i + 1) % r.stops.length;
+          }
+        },
+      },
+      // (As the economy's: where it's heading, the stop after once at one, or a via point on the way; `then` aims on.)
+      goal: (engine, skip) => this.goal(engine, skip),
+      owner: (engine) => this.owner(engine),
       lineOf: (engine) => (this.routes.has(engine) ? (this.lineOf.get(engine) ?? -1) : -1),
-      routeWait: (engine) => d?.waitingOn(engine) ?? this.router.waitingOn(engine),
-      dispatched: (engine) => {
-        const t = d ? sim.findCar(engine)?.train : undefined;
-        return !!t && d!.holds(t);
-      },
       routed: (engine) => this.routes.has(engine),
-      goal: (engine) => this.target(engine),
-      otherRoad: (id, by) => {
-        const t = sim.getTrain(id);
-        return !!t && this.router.giveWayRoad(t, sim.piecesUnder(by));
+      route: (e) => {
+        const r = this.routes.get(e);
+        if (!r || r.stops.length === 0) return null;
+        return { stops: r.stops, next: r.next, at: r.at, ...(r.vias ? { vias: r.vias, viaDone: viaDone(r, r.next % r.stops.length) } : {}) };
       },
+      busy: (train) => train.turnback >= 0,
     });
+    this.traffic.timeRouter = true;
+    this.sections.shared = !this.ownLines;
+    this.router.timing = true;
+    // (The dispatcher, where it's on: `ROUTING_DISPATCHER=1`, or set by a test.)
+    this.traffic.useDispatcher(HarnessRun.dispatch);
   }
 
   routed(engine: number): boolean {
@@ -397,8 +364,16 @@ export class HarnessRun implements InvariantWorld {
     return this.dispatcher?.heldEngines() ?? [];
   }
 
+  dispatcherPolicy(engine: number): string | null {
+    return this.dispatcher?.policyHold(engine) ?? null;
+  }
+
   steerHint(engine: number): { follow: (pieceId: number, path: number) => boolean; aim: number } | undefined {
-    return this.dispatcher && !this.dispatcher.released(engine) ? this.dispatcher.steerHint(engine) : this.sections.steerHint(engine);
+    return this.traffic.steerHint(engine);
+  }
+
+  intentOf(engine: number): TrainIntent {
+    return this.traffic.intentOf(engine);
   }
 
   drive(train: Train): number {
@@ -558,7 +533,8 @@ export class HarnessRun implements InvariantWorld {
     this.routes = routes;
     this.lineOf = lines;
     this.report.stalls.begun += this.stalls.begun;
-    this.report.gaveWay.any += this.stalls.gaveWay;
+    this.report.freeRoads += this.router.freeRoads;
+    this.routerMs += this.traffic.routerMs;
     this.wire();
     this.router.restore(defaults);
     saved.forEach((s, k) => {
@@ -586,20 +562,20 @@ export class HarnessRun implements InvariantWorld {
     }
     this.report.ms += performance.now() - t0;
     this.report.ticks = this.tick;
-    this.report.routerUs = (this.routerMs * 1000) / Math.max(1, this.tick);
+    this.report.routerUs = ((this.routerMs + this.traffic.routerMs) * 1000) / Math.max(1, this.tick);
     // (Counted on the router of this run; a save round-trip starts a new one, so these are since the last load.)
     const r = this.router;
     this.report.looks = r.looks;
     this.report.lookUs = (r.ms * 1000) / Math.max(1, r.looks);
-    this.report.pieceUs = (this.routerMs * 1000) / Math.max(1, this.checks.pieces);
+    this.report.pieceUs = ((this.routerMs + this.traffic.routerMs) * 1000) / Math.max(1, this.checks.pieces);
     this.report.locks = r.granted;
     this.report.refused = r.refused;
     this.report.restored = r.restored;
     this.report.waits = r.waitsBegun;
     this.report.stalls.begun += this.stalls.begun;
     this.stalls.begun = 0;
-    this.report.gaveWay.any += this.stalls.gaveWay;
-    this.stalls.gaveWay = 0;
+    this.report.freeRoads += r.freeRoads;
+    r.freeRoads = 0;
     this.report.pieces = this.checks.pieces;
     this.report.facing = this.checks.facing;
     this.report.redLate = this.checks.redLate;
@@ -616,17 +592,13 @@ export class HarnessRun implements InvariantWorld {
     this.checks.beforeTick();
     this.sim.tick();
     this.advanceRoutes();
-    const t0 = performance.now();
-    this.router.tick();
-    this.routerMs += performance.now() - t0;
-    this.dispatcher?.tick();
-    this.stalls.tick();
+    this.traffic.tick();
     this.tick++;
     this.check();
     if (this.tick % SIM_HZ === 0) this.record();
   }
 
-  /** As `Economy.advanceRoutes`: on a stop's piece, it's come to it; off it again, on to the next stop. */
+  /** As `RouteAdvance.advanceRoutes`: on a stop's piece, it's come to it; off it again, on to the next stop. */
   private advanceRoutes(): void {
     this.engines.forEach((engine, k) => {
       const r = this.routes.get(engine);
@@ -691,6 +663,7 @@ export class HarnessRun implements InvariantWorld {
       } else this.still[k] = 0;
       const wait = this.sections.waitOf(engine);
       if (wait && t.speed === 0 && net !== 0) this.report.held[k]++;
+      if (t.speed === 0 && net !== 0 && this.traffic.dispatcher?.awaiting(engine)) this.report.dispatched[k]++;
       const rw = this.router.waitOf(engine);
       if (rw?.kind === "points" && t.speed === 0 && net !== 0) {
         this.report.waited[k]++;

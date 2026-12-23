@@ -24,7 +24,9 @@ const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config
 await server.listen();
 const PAGE = server.resolvedUrls.local[0];
 const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = testClockIn(await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] }), { speed: 4 });
+// (A frame may step 2 s of game time, the most the game allows: on CI's runner a frame of this map took about 8 s, and at
+// 1 s a frame step 2's free train ran 77 game seconds in 10 min, short of its stop, 2026-12-12.)
+const b = testClockIn(await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] }), { speed: 4, maxDt: 2 });
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 1, hasTouch: true, isMobile: true });
 const p = await ctx.newPage();
 const errors = [];
@@ -35,7 +37,18 @@ p.on("console", (m) => {
 await p.addInitScript(() => {
   localStorage.setItem("woodrail.helpSeen", "1");
   window.__clicks = 0;
-  document.addEventListener("click", () => window.__clicks++, true);
+  // (And what the last click went to, for a check's detail.)
+  document.addEventListener(
+    "click",
+    (e) => {
+      window.__clicks++;
+      const t = e.target;
+      // (Whether it went to what `tap` aimed at: `__tapWant`, its selector.)
+      window.__tapHit = t instanceof Element && !!window.__tapWant && !!t.closest(window.__tapWant);
+      window.__lastClick = t instanceof Element ? `${t.tagName.toLowerCase()}.${[...t.classList].join(".")} "${(t.textContent ?? "").trim().slice(0, 30)}" at ${Math.round(e.clientX)},${Math.round(e.clientY)}` : String(t);
+    },
+    true,
+  );
 });
 let failures = 0;
 const check = (what, ok, detail = "") => {
@@ -44,28 +57,56 @@ const check = (what, ok, detail = "") => {
 };
 const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png`, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
 const inGame = () => p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 240000 });
-/** Tap the first visible element matching `selector` (whose text starts with `text`, if given), as a finger would. */
+/**
+ * Tap the first visible element matching `selector` (whose text starts with `text`, if given), as a finger would. Aimed
+ * once its box holds still, and tapped again (up to three times in all) if the click went to something else: the line
+ * sheet lays itself out again as it fills (a row's cars, its summary), and a tap aimed at a box that moved meanwhile
+ * landed on what took its place (CI, 2026-12-12: Take off line aimed at y 774, the button by then at 818 to 864).
+ */
 const tap = async (selector, text) => {
   await p.waitForFunction(({ selector, text }) => [...document.querySelectorAll(selector)].some((e) => e.getBoundingClientRect().width > 0 && (!text || e.textContent.trim().startsWith(text))), { selector, text }, { timeout: 30000 }).catch(() => {});
-  const at = await p.evaluate(
-    ({ selector, text }) => {
-      const el = [...document.querySelectorAll(selector)].find((e) => e.getBoundingClientRect().width > 0 && (!text || e.textContent.trim().startsWith(text)));
-      if (!el) return null;
-      el.scrollIntoView({ block: "nearest" });
-      const r = el.getBoundingClientRect();
-      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-    },
-    { selector, text },
-  );
-  if (!at) {
-    console.log(`(nothing to tap: ${selector} ${text ?? ""})`);
-    return false;
+  const aim = () =>
+    p.evaluate(
+      ({ selector, text }) => {
+        const el = [...document.querySelectorAll(selector)].find((e) => e.getBoundingClientRect().width > 0 && (!text || e.textContent.trim().startsWith(text)));
+        if (!el) return null;
+        el.scrollIntoView({ block: "nearest" });
+        const r = el.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      },
+      { selector, text },
+    );
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let at = await aim();
+    if (!at) {
+      console.log(`(nothing to tap: ${selector} ${text ?? ""})`);
+      return false;
+    }
+    // (Its box still for 300 ms, or 3 s gone by.)
+    for (let k = 0; k < 10; k++) {
+      await p.waitForTimeout(300);
+      const now = await aim();
+      if (!now) break;
+      const still = Math.abs(now.x - at.x) < 1 && Math.abs(now.y - at.y) < 1;
+      at = now;
+      if (still) break;
+    }
+    const before = await p.evaluate((want) => {
+      window.__tapWant = want;
+      window.__tapHit = false;
+      return window.__clicks;
+    }, selector);
+    await p.touchscreen.tap(at.x, at.y);
+    const landed = await p
+      .waitForFunction((n) => window.__clicks > n, before, { timeout: 60000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!landed) console.log(`(no click landed on ${selector})`);
+    const hit = await p.evaluate(() => window.__tapHit);
+    await p.waitForTimeout(600);
+    if (!landed || hit) return true;
+    console.log(`(the tap on ${selector} went to ${await p.evaluate(() => window.__lastClick)}: again)`);
   }
-  await p.waitForTimeout(300);
-  const before = await p.evaluate(() => window.__clicks);
-  await p.touchscreen.tap(at.x, at.y);
-  await p.waitForFunction((n) => window.__clicks > n, before, { timeout: 60000 }).catch(() => console.log(`(no click landed on ${selector})`));
-  await p.waitForTimeout(600);
   return true;
 };
 /** ☰, Lines: the Lines list open (a town's growth offer that came up meanwhile closed first, as a player would). */
@@ -192,8 +233,14 @@ try {
     await openLines();
     await openLine(busy.id);
     await tap(`.line-sheet .ls-train[data-engine='${engine}'] .ls-train-main`);
+    // (What the row offers before the tap, for the detail when the check fails.)
+    const offered = await p.evaluate((e) => [...document.querySelectorAll(`.line-sheet .ls-train[data-engine='${e}'] .ls-acts .chip`)].map((x) => x.textContent), engine);
     await tap(`.line-sheet .ls-train[data-engine='${engine}'] .ls-train-off`);
-    check("2. (setup) the busy line's train taken off it, free", (await p.evaluate((e) => window.woodrail.economy.lineIdOf.get(e), engine)) === undefined);
+    const taken = await p.evaluate(
+      (e) => ({ line: window.woodrail.economy.lineIdOf.get(e), sheet: window.woodrail.lines.sheetLine(), sheetHidden: !!document.querySelector(".line-sheet")?.hidden, rows: [...document.querySelectorAll(".line-sheet .ls-train")].map((r) => r.dataset.engine), toast: document.querySelector(".toast.show")?.textContent ?? "", clicked: window.__lastClick, button: (() => { const r = document.querySelector(`.line-sheet .ls-train[data-engine='${e}'] .ls-train-off`)?.getBoundingClientRect(); return r ? `${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}` : "none"; })() }),
+      engine,
+    );
+    check("2. (setup) the busy line's train taken off it, free", taken.line === undefined, JSON.stringify({ engine, busy: busy.id, offered, ...taken }));
     await tap(".line-sheet .ls-done");
     empty = await findEmpty();
   }
@@ -234,19 +281,24 @@ try {
       if (w.paused) w.paused = false;
       const e = w.economy;
       const r0 = e.routeOf(engine);
-      const start = { next: r0?.next ?? -1 };
+      const start = { next: r0?.next ?? -1, ticks: w.sim.ticks };
       let called = false;
       let left = false;
+      // (Done as soon as it has been to its stop and gone on: locally 44 game seconds, as many on the clock. Else 240
+      // game seconds, or 15 min on the clock: on CI's runner the game ran at about an eighth of real time, and 7 min
+      // (the old limit), then 10, ended before the train came to its stop, 2026-12-12. The suite's estimate in
+      // durations.json gives ci.mjs's kill (twice it) room for this.)
       const end = w.sim.ticks + 240 * 120;
-      const give = performance.now() + 420000;
+      const give = performance.now() + 900000;
       while (w.sim.ticks < end && performance.now() < give && !(called && left)) {
         const r = e.routeOf(engine);
         if (r?.at) called = true;
         else if (called) left = true;
         await new Promise((res) => setTimeout(res, 50));
       }
-      return { start, called, left, next: e.routeOf(engine)?.next ?? -1, ticks: w.sim.ticks };
+      return { start, called, left, next: e.routeOf(engine)?.next ?? -1, ticks: w.sim.ticks, ms: Math.round(performance.now() - (give - 900000)) };
     }, free);
+    console.log(`(the free train's run: ${JSON.stringify(ran)})`);
     check("2. …and it runs: comes to a stop of the line and goes on", ran.called && ran.left, JSON.stringify(ran));
     await shot("5-running");
   }

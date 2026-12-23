@@ -197,8 +197,7 @@ if (!setup.error) {
   check("paused: the axe holds still and no frames are drawn", still && b1.frames === b0.frames, JSON.stringify({ still, frames: b1.frames - b0.frames }));
   await tap("button[title^='Pause'], button[title^='Play'], button[title^='Resume']");
 
-  // 5. A reload keeps the one marker, where it was; running on puts down no other.
-  await p.evaluate(() => window.woodrail.flushSave?.());
+  // 5. A reload keeps the one marker, where it was; running on puts down no other. (Saved on the way out, pagehide.)
   await p.waitForTimeout(3000);
   await p.reload();
   await start();

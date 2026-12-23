@@ -152,7 +152,7 @@ shots.push(await shot("track-pieces-slip-single", { type: "slip-single", ends: [
 // The double three-way: its right lever thrown (state 2), a train from the trunk on the right branch (path 2).
 shots.push(await shot("track-pieces-double-three-way", { type: "switch-3way-double", ends: [0, 1, 2, 3], leg: LEG, from: 0, state: 2, onPath: 2, theta: -0.6 }));
 
-// The turntable, turned by Turntable controls: a tap on a road (as `Interaction.turnDeckToRoad` does it, the deck
+// The turntable, turned by Turntable controls: a tap on a road (as `TapHand.turnDeckToRoad` does it, the deck
 // turned straight to the road by `Sim.turnDeckTo`), its engine carried round, caught part way.
 const tt = await p.evaluate(async () => {
   const w = window.woodrail;

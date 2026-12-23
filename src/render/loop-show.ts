@@ -2,6 +2,7 @@ import { CatmullRomCurve3, CylinderGeometry, Frustum, Group, Matrix4, Mesh, Mesh
 import { CAR_BY_INDEX, CAR_SPECS, type SimSnapshot } from "../sim";
 import { kitOf, kitPlace, type Layout } from "../track";
 import { AXLE_HEIGHT, WHEEL_RADIUS } from "./train-models";
+import { smoothstep } from "../lib/ease";
 
 /**
  * The loop-the-loop's show (`KitDef.show: "loop"`, src/track/kits.ts): drawn only, nothing in the sim changes. The kit
@@ -165,7 +166,6 @@ export const LOOP_HOP = 16;
 /** How long (s) the engine takes to come back to the line when a show is called off (drawn only: the logic's at once). */
 export const LOOP_CANCEL_S = 0.3;
 
-const smooth = (u: number) => u * u * (3 - 2 * u);
 const clamp01 = (u: number) => Math.min(1, Math.max(0, u));
 
 /**
@@ -174,10 +174,10 @@ const clamp01 = (u: number) => Math.min(1, Math.max(0, u));
  * its run round the loop it has done (0 to 1, by time: see `pathAt`).
  */
 export function showAt(u: number): { grow: number; run: number } {
-  const grow = smooth(clamp01(Math.min(u / LOOP_SWAP, (1 - u) / LOOP_SWAP)));
+  const grow = smoothstep(clamp01(Math.min(u / LOOP_SWAP, (1 - u) / LOOP_SWAP)));
   const w = clamp01((u - LOOP_SWAP) / (1 - 2 * LOOP_SWAP));
   // Half eased: the copy pulls away and comes in gently, but doesn't dawdle.
-  return { grow, run: 0.5 * w + 0.5 * smooth(w) };
+  return { grow, run: 0.5 * w + 0.5 * smoothstep(w) };
 }
 
 /** How high (mm) the hop lifts the engine `grow` of the way between the line and the ring (see `showAt`). */
@@ -600,7 +600,7 @@ export class LoopShowView {
 
   /** A show called off eases on: the copy part way back to the engine (or, gone, part way to nothing). */
   private ease(e: Ease, cars: CarObjects): void {
-    const k = smooth(Math.min(1, e.t / LOOP_CANCEL_S));
+    const k = smoothstep(Math.min(1, e.t / LOOP_CANCEL_S));
     const show = e.show;
     const there = cars.carObject(show.engine) === show.obj;
     let scale = 0;

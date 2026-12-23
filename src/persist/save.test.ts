@@ -54,7 +54,7 @@ describe("an old save whose layout leant on turning back (routing §16 Q3)", () 
     }
     const engines = w.sim.trainIds().map((id) => w.sim.getTrain(id)!.cars[0].id);
     expect(engines).toHaveLength(2);
-    expect(w.economy.stalls.gaveWay).toBe(0);
+    expect(w.economy.router.freeRoads).toBe(0);
     expect(stuck).toBeGreaterThan(40 * SIM_HZ);
     expect(engines.map((e) => w.economy.stalls.stuckOf(e)?.kind)).toEqual(["in-way", "in-way"]);
   });

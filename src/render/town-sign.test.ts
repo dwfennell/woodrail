@@ -3,7 +3,7 @@ import { GOODS_ICON } from "../economy/cargo";
 import { plus, type Bag } from "../economy/goods";
 import { needBadge } from "../game/town-life";
 import { townLevel, townStatus } from "../game/towns";
-import { sameBadge, signBadgeParts } from "./town-sign";
+import { drawSign, sameBadge, signBadgeParts } from "./town-sign";
 
 /** What a town received to stand at level `level` with `extra` on top (toward its next). */
 function receivedAt(level: number, extra: Bag): Bag {
@@ -39,5 +39,81 @@ describe("a town sign's good", () => {
     expect(sameBadge({ count: 3 }, { count: 3 })).toBe(true);
     expect(sameBadge({ count: 3 }, null)).toBe(false);
     expect(sameBadge(null, null)).toBe(true);
+  });
+});
+
+/** A canvas whose 2D context only records what's painted (vitest runs without a DOM): text measured at 0.6 em a letter. */
+function fakeCanvas() {
+  const arcs: { x: number; y: number; r: number; fill: string }[] = [];
+  const texts: { text: string; x: number; y: number; px: number; align: string }[] = [];
+  let fill = "";
+  const ctx = {
+    font: "",
+    textAlign: "left",
+    textBaseline: "",
+    strokeStyle: "",
+    lineWidth: 1,
+    get fillStyle() {
+      return fill;
+    },
+    set fillStyle(v: string) {
+      fill = v;
+    },
+    fillRect() {},
+    strokeRect() {},
+    beginPath() {},
+    fill() {},
+    stroke() {},
+    arc(x: number, y: number, r: number) {
+      arcs.push({ x, y, r, fill });
+    },
+    createRadialGradient: () => ({ addColorStop() {} }),
+    measureText(t: string) {
+      return { width: t.length * 0.6 * Number(/(\d+)px/.exec(ctx.font)![1]) };
+    },
+    fillText(text: string, x: number, y: number) {
+      texts.push({ text, x, y, px: Number(/(\d+)px/.exec(ctx.font)![1]), align: ctx.textAlign });
+    },
+  };
+  return { canvas: { getContext: () => ctx } as unknown as HTMLCanvasElement, arcs, texts };
+}
+
+describe("a town sign's line pegs (spec 2026-12-10-station-line-pegs.md)", () => {
+  const five = ["#e0533d", "#2f6db5", "#e6b52c", "#3c9a5f", "#8a4fb5"];
+
+  it("paints a peg per line in its colour under the name, all inside the rim, the name moved up for them", () => {
+    const { canvas, arcs, texts } = fakeCanvas();
+    drawSign(canvas, "Larkfield", null, { colours: five, more: 0 });
+    expect(arcs.map((a) => a.fill)).toEqual(five);
+    const name = texts.find((t) => t.text === "Larkfield")!;
+    for (const a of arcs) {
+      expect(a.x - a.r).toBeGreaterThan(14);
+      expect(a.x + a.r).toBeLessThan(512 - 14);
+      expect(a.y + a.r).toBeLessThan(128 - 14);
+      // (Clear of the name's letters: their middle and half their size above the pegs' tops.)
+      expect(name.y + name.px / 2).toBeLessThanOrEqual(a.y - a.r + 2);
+    }
+  });
+
+  it("says +N after the pegs past the room, and keeps a Game mode badge's room clear", () => {
+    const { canvas, arcs, texts } = fakeCanvas();
+    drawSign(canvas, "Rookhurst", { wants: "iron", got: 2, of: 10 }, { colours: five.slice(0, 4), more: 3 });
+    expect(arcs).toHaveLength(4);
+    const more = texts.find((t) => t.text === "+3")!;
+    expect(more).toBeDefined();
+    // Every peg and the +3 left of the rule before the badge (x 330).
+    for (const a of arcs) expect(a.x + a.r).toBeLessThan(330);
+    expect(more.x + more.text.length * 0.6 * more.px).toBeLessThan(330);
+    expect(texts.some((t) => t.text === "2/10")).toBe(true);
+  });
+
+  it("without pegs, paints the sign as before (the name in its usual place and size)", () => {
+    const a = fakeCanvas();
+    drawSign(a.canvas, "Ashby", null);
+    const b = fakeCanvas();
+    drawSign(b.canvas, "Ashby", null, { colours: [], more: 0 });
+    expect(b.texts).toEqual(a.texts);
+    expect(a.arcs).toHaveLength(0);
+    expect(a.texts[0]).toMatchObject({ y: 68, px: 64 });
   });
 });

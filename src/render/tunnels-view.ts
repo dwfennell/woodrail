@@ -1,3 +1,4 @@
+import { gpuOnly } from "./gpu-only";
 import { BufferGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Group, Matrix4, Mesh, MeshBasicMaterial, Path, Shape, ShapeGeometry, Vector2, Vector3, type Material } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { hillsOf, inTunnel, mayTunnel, SURF_ROAD, SURF_TOWN, tunnelsOn, type Landscape } from "../landscape";
@@ -180,6 +181,8 @@ export class TunnelsView {
       for (const g of [...frames, ...darks]) g.dispose();
     }
     if (found.dashes.length > 0) this.group.add(new Mesh(dashGeometry(found.dashes), this.dash));
+    // Only drawn (picking doesn't look here): their arrays freed once uploaded, on a phone.
+    gpuOnly(this.group);
     return true;
   }
 

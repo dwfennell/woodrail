@@ -103,6 +103,11 @@ beforeAll(async () => {
   footprintOf = await loadFootprints(ENV.BALANCE_CIVIC ? ["bldg", "scene"] : ["bldg"]);
 }, 60_000);
 const RUN = !!ENV.BALANCE;
+/** BALANCE_DISPATCHER=1: the play-through with the train dispatcher on (☰ "Train dispatcher (beta)"), for routing's gates in both modes. */
+const withDispatcher = (w: World): World => {
+  if (ENV.BALANCE_DISPATCHER === "1") w.economy.useDispatcher(true);
+  return w;
+};
 /**
  * How hilly the starter map is (BALANCE_HILLS=flat|gentle|hilly|mountains, `landscape/hills.ts`): the new-game sheet's
  * default (`DEFAULT_HILLS`) unless set. Hilly is the land as it was before the choice.
@@ -1768,6 +1773,19 @@ function writePerfMap(file: string, p: Player): void {
   perfMapWritten = writeMapFile(file, "game", keys);
 }
 
+/** `writePerfMap`'s keys, each write queued after the last (`BALANCE_MAP_AT` writes several in one run). */
+function writeEarlyMap(file: string, p: Player): void {
+  const keys: Record<string, string> = {
+    "woodrail.game.v2": JSON.stringify(serializeWorld(p.w)),
+    "woodrail.game.progress.v1": JSON.stringify(p.progress.toJSON()),
+    "woodrail.game.goals.v1": JSON.stringify(GOALS.filter((g) => p.goals.isDone(g.id)).map((g) => g.id)),
+    "woodrail.game.stickers.v1": JSON.stringify(p.stickers.ids()),
+    "woodrail.game.started": "1",
+  };
+  const before = perfMapWritten;
+  perfMapWritten = before.then(() => writeMapFile(file, "game", keys));
+}
+
 function goalsPlay(minutes: number, allowed: Readonly<Record<string, string>>, part: string): Playthrough {
   const P = new Playthrough(true, true);
   const t0 = performance.now();
@@ -1913,7 +1931,7 @@ class Playthrough {
     readonly spur = SPUR,
     readonly goalsFirst = false,
   ) {}
-  readonly p = new Player(buildStarterWorld(true, HILLS));
+  readonly p = new Player(withDispatcher(buildStarterWorld(true, HILLS)));
   shop = -1;
   /** The school's piece (−1: not placed yet). */
   school = -1;
@@ -2035,6 +2053,11 @@ class Playthrough {
       P.run(60);
       if (ENV.BALANCE_TRACE && minute >= Number(ENV.BALANCE_TRACE.split("-")[0]) && minute <= Number(ENV.BALANCE_TRACE.split("-")[1])) P.trains();
       this.decide();
+      // BALANCE_MAP_AT=<minutes,…> with BALANCE_MAP_DIR=<dir>: the player's world at the end of those minutes, written
+      // as copied maps (`balance-s<seed>-t<trains a line>-m<minute>.txt`): the early track a player has, for the jams
+      // bar's simple maps (src/play/bugmaps/simple/, docs/agents/reports/2026-12-13-dispatcher-simple-maps.md).
+      if (ENV.BALANCE_MAP_AT && ENV.BALANCE_MAP_DIR && ENV.BALANCE_MAP_AT.split(",").map(Number).includes(minute))
+        writeEarlyMap(`${ENV.BALANCE_MAP_DIR}/balance-s${ENV.BALANCE_SEED ?? 2027}-t${PER_LINE}-m${String(minute).padStart(2, "0")}.txt`, P);
       const s = P.progress;
       P.rows.push({
         minute,
@@ -3602,13 +3625,25 @@ class Playthrough {
    * planks for the school". Back to Research first once the starved towns have had some, or after `SCHOOL_SHARE_FOR`
    * minutes (left sharing until a 22-plank city had a quarter of them, research stalled 24-25 min on seeds 1, 3 and 4).
    * With BALANCE_SCHOOL=share or =first, the school is left as set.
+   *
+   * So are the towns that want planks when none of them has had any for `STARVED` minutes, as `shopThrough` counts it:
+   * no town on the line growing for a quarter of an hour, their bars standing still. Sweep 2026-12-10, seeds 12 and 36:
+   * Thimble Cross, past the sawmill on a 16-stop line, sat at 8/14 from minute 33 to 79 while the planks went to the
+   * school's research and the workshop's spare before the train came round to it; at 0 it would have tripped this in 5
+   * minutes. (Any one town stuck, not all of them, cost seeds 0, 5, 6 and 8 a third of their research: a city's bar is
+   * often still for 15 min with the others fed.)
    */
   schoolThrough(towns: number[]): void {
     const P = this.p;
     const w = P.w;
     const school = w.economy.depotAtPiece(this.school);
     if (!school || ENV.BALANCE_SCHOOL === "share" || ENV.BALANCE_SCHOOL === "first") return;
-    const starving = towns.filter((t) => (this.emptyFor.get(t) ?? 0) >= SCHOOL_STARVED);
+    // (Counted again from the school's last set back, as `emptyFor` is: one shared for and still stuck waits its quarter
+    // of an hour again, so the research isn't left sharing ten minutes in every twelve.)
+    const stuck = (t: number) => P.minute - Math.max(this.planksIn.get(t)?.at ?? P.minute, this.backAt.get(t) ?? 0) >= STARVED;
+    const wanting = towns.filter((t) => P.town.wants(t, "planks"));
+    const still = wanting.length > 0 && wanting.every(stuck) ? wanting : [];
+    const starving = towns.filter((t) => (this.emptyFor.get(t) ?? 0) >= SCHOOL_STARVED || still.includes(t));
     // (What the player sees on the engine card: "Keeping n planks for the school".)
     const found = w.sim.findCar(this.timber);
     const held = !!found && researchLacking(P.progress, "planks") > 0 && found.train.cars.some((c) => w.economy.cargoOf(c.id).kind === "planks");
@@ -3619,10 +3654,13 @@ class Playthrough {
       this.sharedAt = P.minute;
       P.happened++;
       const names = starving.map((t) => w.landscape.towns.find((x) => x.id === t)?.name ?? "?").join(", ");
-      P.note(`no planks for ${SCHOOL_STARVED} min at ${names}, which wants them, and the goods train keeps planks for the school: the school set to Shares with towns`);
-    } else if (!school.takesAll && (P.minute - this.sharedAt >= SCHOOL_SHARE_FOR || this.sharedFor.every((t) => !P.town.wants(t, "planks") || (P.town.status(t).got.planks ?? 0) > 0))) {
+      P.note(`no planks for ${starving.some((t) => !still.includes(t)) ? SCHOOL_STARVED : STARVED} min at ${names}, which wants them, and the goods train keeps planks for the school: the school set to Shares with towns`);
+    } else if (!school.takesAll && (P.minute - this.sharedAt >= SCHOOL_SHARE_FOR || this.sharedFor.every((t) => !P.town.wants(t, "planks") || ((P.town.status(t).got.planks ?? 0) > 0 && (this.planksIn.get(t)?.at ?? P.minute) >= this.sharedAt)))) {
       w.economy.setTakesAll(school.id, true);
-      for (const t of this.sharedFor) this.emptyFor.set(t, 0);
+      for (const t of this.sharedFor) {
+        this.emptyFor.set(t, 0);
+        this.backAt.set(t, P.minute);
+      }
       P.happened++;
       P.note(`the school back to Research first (${P.minute - this.sharedAt} min after)`);
     }
@@ -3665,6 +3703,8 @@ class Playthrough {
   private sharedAt = 0;
   /** Minutes in a row each town on the line has sat at 0 of the planks it wants (`schoolThrough`). */
   private readonly emptyFor = new Map<number, number>();
+  /** The minute the school was last set back to Research first after sharing for each town (`schoolThrough`). */
+  private readonly backAt = new Map<number, number>();
   /** Times the school was set to Shares with towns for a starving town. */
   schoolShared = 0;
 

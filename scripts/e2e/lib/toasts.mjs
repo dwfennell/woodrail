@@ -1,5 +1,5 @@
 // Every toast the page shows, kept as it shows (`toastLogIn(ctx)`), so a suite checks what was said, not what happens
-// to be up when it looks. A toast is up for a few seconds of wall-clock time (`toastMs`, src/ui/hud.ts), while a page
+// to be up when it looks. A toast is up for a few seconds of wall-clock time (`toastMs`, src/ui/toasts.ts), while a page
 // under SwiftShader takes a second or more a frame, and longer on a loaded box: a wait that saw it and the read after
 // can straddle its going, and a slow poll can miss one altogether (2026-11-25: e2e:train-off-line's "is off Red line"
 // read as the toast after it; e2e:situation-help's tip toast missed). The log is filled by a MutationObserver on the

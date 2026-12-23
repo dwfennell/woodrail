@@ -10,46 +10,19 @@
 //     next boat sells them (the payoff: coins, the logs gone off the quay).
 //
 // Usage: npm run e2e:seaport [-- <out dir>]   (default out: e2e-out/seaport). Pictures of each moment in the out dir.
-import { existsSync, mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
-import { testClockIn } from "../../scripts/e2e/lib/fast.mjs";
+import { boot } from "../../scripts/e2e/lib/boot.mjs";
+import { still } from "../../scripts/e2e/lib/still.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const OUT = process.argv[2] ?? "e2e-out/seaport";
-mkdirSync(OUT, { recursive: true });
-const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5402, strictPort: false }, logLevel: "error" });
-await server.listen();
-await server.warmupRequest("/src/main.ts");
-const PAGE = server.resolvedUrls.local[0];
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-// (The test clock: the boats' runs wait on game time, and at a frame or two a second under SwiftShader a frame's 0.1 s
-// step made 240 game seconds an hour of real time: a CI shard killed it at 20 min, mid-voyage. See lib/fast.mjs.)
-testClockIn(b);
-const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
-await ctx.addInitScript(() => {
-  localStorage.setItem("woodrail.helpSeen", "1");
-  window.__allClicks = 0;
-  window.addEventListener("click", () => window.__allClicks++, { capture: true });
-});
-const p = await ctx.newPage();
-const errors = [];
-p.on("pageerror", (e) => errors.push(e.message));
-p.on("console", (m) => {
-  if (m.type() === "error") errors.push(`console: ${m.text()}`);
-});
-let failures = 0;
-let passes = 0;
-const check = (what, ok, detail = "") => {
-  if (ok) passes++;
-  else failures++;
-  console.log(ok ? "PASS" : "FAIL", what, detail);
-};
-const shot = (n) => p.screenshot({ path: `${OUT}/${n}.jpg`, quality: 85, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
+// On lib/boot.mjs's defaults (DPR 1: the checks read the game's state and the cards' boxes in CSS pixels), and the test
+// clock at 4× real time: the boats' runs wait on game time (up to 260 s of it a wait), and under SwiftShader a frame's
+// 0.1 s step once made 240 game seconds an hour of real time. Nothing is looked at mid-way through a run: each wait
+// below is for the run's end state (a pile, the coins), read every quarter second of real time (a game second).
+const e2e = boot("seaport", { out: process.argv[2], clock: { speed: 4 } });
+const { check, suite } = e2e;
+let p;
+const shot = (n) => e2e.shot(p, n, { quality: 85 });
 const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-const settle = () => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
+const settle = () => e2e.settle(p);
 const tapped = async (act) => {
   const before = await p.evaluate(() => window.__allClicks);
   await act();
@@ -78,7 +51,7 @@ const tapWorld = async (v) => {
 const tapButton = async (sel) => {
   await p.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((e) => e.getBoundingClientRect().width > 0), sel, { timeout: 30000 });
   await frames();
-  await p.waitForTimeout(400);
+  await still(p, sel);
   // (Where it stands once it's stood still for a few animation frames: a card redrawn under the tap, a row added
   // above it, moves it, and a tap where it was lands on the row instead. Up to 5 s.)
   const [x, y] = await p.evaluate(async (sel) => {
@@ -114,12 +87,18 @@ const playUntil = async (fn, arg, seconds) => {
       console.log(`(game time crawled: ${(t - t0).toFixed(1)} of ${seconds} s in ${Math.max(120, seconds * 4)} s)`);
       return null;
     }
-    await p.waitForTimeout(1000);
+    await e2e.sleep(250);
   }
 };
 
 // A new game.
-await p.goto(PAGE);
+suite.add("all", async () => {
+p = await e2e.page({
+  init: () => {
+    window.__allClicks = 0;
+    window.addEventListener("click", () => window.__allClicks++, { capture: true });
+  },
+});
 await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
 await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
 await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
@@ -384,9 +363,6 @@ const logsSold = await playUntil(
 );
 check("…and the next boat sells them (the payoff at the sea)", !!logsSold && logsSold.coins > 0, JSON.stringify(logsSold));
 
-console.log(errors.length ? `page errors: ${errors.join(" / ")}` : "no page errors");
-if (errors.length) failures++;
-console.log(`${passes}/${passes + failures} passed`);
-await b.close();
-await server.close();
-process.exit(failures ? 1 : 0);
+});
+
+await e2e.finish();

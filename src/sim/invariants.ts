@@ -32,6 +32,12 @@
  * - **staleHold:** the dispatcher holding track a second for an engine that isn't a routed train on the track (taken
  *   off it, derailed, off its line): its grant would stand taken for every other train (the user, 2026-11-26).
  *
+ * - **standstill:** a routed lever-on train standing `STANDSTILL_S` (300 s), not busy by its own choice (at a stop,
+ *   turning back), not said stuck nor held for room or at pinned points, whatever else its card says ("Waiting
+ *   for the line" too): a silent standstill
+ *   (the dispatcher simple-maps report, cause 1: two trains nose to nose, handed to sections, for good). Said once a
+ *   stand.
+ *
  * Checks read state only: running them never changes how a train moves (trajectory hashes identical with them on).
  */
 import { SIM_HZ, STAND_SHORT, type Sim, type Train, type TurnSeen } from "./sim";
@@ -41,13 +47,15 @@ import { connectorRef, doubleTrack, getPieceDef, pathsFoul, pathExitConnector, p
 import type { Sections } from "../economy/sections";
 import type { Stalls } from "../economy/stalls";
 import type { Router } from "../routing/router";
+import type { TrainIntent } from "../routing/intent";
 import { next, waysFrom } from "../routing/graph";
 import { planChoice, planWay, ROUTE_COSTS } from "../routing/plan";
 import { outOfShort, stubRule } from "../routing/stubs";
+import { mouthWay } from "../routing/dead-ends";
 import { trainLength } from "./train-cars";
 import { ReservationShadow } from "../routing/shadow";
 
-export const INVARIANTS = ["wrongRoad", "split", "underTrain", "pinned", "restore", "deadlock", "lockRun", "redRun", "blockOne", "oneOwner", "greenHeld", "midTurn", "netActed", "heldFree", "twoOwners", "staleHold"] as const;
+export const INVARIANTS = ["wrongRoad", "split", "underTrain", "pinned", "restore", "deadlock", "lockRun", "redRun", "blockOne", "oneOwner", "greenHeld", "midTurn", "netActed", "heldFree", "twoOwners", "staleHold", "standstill"] as const;
 
 /**
  * The invariants added by the routing redesign's step 0 (docs/superpowers/specs/2026-11-07-routing-redesign.md §4):
@@ -64,6 +72,8 @@ export interface InvariantWorld {
   readonly sections: Sections;
   readonly router: Router;
   readonly stalls: Stalls;
+  /** A train's intent: who runs it and why it waits (`Traffic.intentOf`, routing/intent.ts). The waits are read here. */
+  intentOf(engine: number): TrainIntent;
   /** Has this engine a route (the router steers it)? */
   routed(engine: number): boolean;
   /** Where a routed engine is going: its next stop's piece (standing at it, the next different one); −1: none. */
@@ -82,6 +92,11 @@ export interface InvariantWorld {
    * it (`twoOwners`; the dispatcher's hand-off, `HANDOFF`). Default: never.
    */
   dispatched?(train: Train): boolean;
+  /**
+   * Held by a rule of the dispatcher's own, not for want of track (`Dispatcher.policyHold`): the reservation shadow takes
+   * it as given, as sections' (`Sections.policyHold`). Default: never.
+   */
+  dispatcherPolicy?(engine: number): string | null;
   /** The engines the dispatcher holds something for (`staleHold`). Default: none. */
   heldEngines?(): Iterable<number>;
   /** The steering hint a routed train runs by (default sections'; the dispatcher's when it's on). */
@@ -143,6 +158,8 @@ const GHOST_TICKS = SIM_HZ;
 const SPLIT_DEPTH = 6;
 /** greenHeld: how long (s) a train may stand at a clear signal it faces before it's a break. */
 export const GREEN_HELD_S = 5;
+/** standstill: how long (s) a routed train may stand, not busy and not said stuck, before it's a break. */
+export const STANDSTILL_S = 300;
 /** netActed: how long (s) a granted train may stand held by another train's guards before it's a break. */
 export const NET_S = 1;
 
@@ -155,6 +172,9 @@ interface TrainMemo {
   lockPiece: number;
   /** Ticks stood still unexplained. */
   still: number;
+  /** standstill: ticks stood (not busy, not said stuck), and said once a stand. */
+  stand?: number;
+  standSaid?: boolean;
   /** Since when (tick) a wait of its has named a train that isn't there (−1: none does); said once a wait. */
   ghostFrom: number;
   ghostSaid: boolean;
@@ -469,9 +489,9 @@ export class Invariants {
    * a train going its way is the rule on circuits): said once a stand.
    */
   private checkNet(t: Train, key: number, engine: number, m: TrainMemo): void {
-    const { sim, sections, router } = this.world;
+    const { sim, sections } = this.world;
     const how = t.speed === 0 ? sim.heldHow(t.id) : null;
-    const granted = how !== null && how !== "follow" && how !== "turn" && how !== "signal" && !!sections.stateOf(engine)?.move && router.waitOf(engine) === null;
+    const granted = how !== null && how !== "follow" && how !== "turn" && how !== "signal" && !!sections.stateOf(engine)?.move && this.world.intentOf(engine).points === null;
     if (!granted) {
       m.netHeld = 0;
       m.netSaid = false;
@@ -554,7 +574,7 @@ export class Invariants {
    * its front axle on the piece before, running in by the end `l`'s axles on them (all on one path) came in by; or both
    * have axles on them, all on one path facing one way, `f`'s front axle behind `l`'s last along it.
    * Over the 24 reference maps (1800 s, the dispatcher off): it excuses only own-12's two follows through points 33
-   * (186 ticks); own-12's two left are trains run onto points 33 behind a standing one's tail (a break still). (own-12, 748 s: Puffin a coupler's gap behind
+   * (186 ticks); own-12's two left were trains run onto points 33 behind a standing one's tail (a break; the router now refuses a routed train those points: `Router.fouledUnder`). (own-12, 748 s: Puffin a coupler's gap behind
    * Muffin, Muffin's last axle just off points 33, Puffin's first just on.)
    */
   private followsThrough(f: number, l: number, pieceId: number): boolean {
@@ -776,19 +796,33 @@ export class Invariants {
    * names a train that's there.
    */
   private checkStill(t: Train, key: number, engine: number, m: TrainMemo): void {
-    const { sim, sections, router, stalls } = this.world;
+    const { sim, sections } = this.world;
     const net = this.world.drive(t);
-    const stuck = stalls.stuckOf(engine);
-    const excused = this.opts.excused ? this.opts.excused(t, engine) : !!stuck || sections.heldForRoom(engine) || router.waitOf(engine)?.kind === "pinned" || sections.swapHolds(engine);
+    const intent = this.world.intentOf(engine);
+    const stuck = intent.stuck;
+    const excused = this.opts.excused ? this.opts.excused(t, engine) : !!stuck || sections.heldForRoom(engine) || intent.points?.kind === "pinned" || sections.swapHolds(engine);
     if (net !== 0 && t.speed === 0 && !excused) {
       const was = m.still;
       m.still += this.every;
       if (was < this.maxStill && m.still >= this.maxStill) this.break("deadlock", `${this.name(key, engine)} still for ${this.maxStill / SIM_HZ} s on piece ${t.bogies[0].pieceId}`, engine, t.bogies[0].pieceId);
     } else m.still = 0;
+    // (standstill: whatever its card says, but said stuck, held for room (too many trains) or at pinned points: those the
+    // player is told, and can act on. Not a swap plan's hold: a line handed to sections that stands is the case.)
+    const told = !!stuck || sections.heldForRoom(engine) || intent.points?.kind === "pinned";
+    if (net !== 0 && t.speed === 0 && !told && this.world.routed(engine) && !this.world.busy?.(t, engine)) {
+      m.stand = (m.stand ?? 0) + this.every;
+      if (!m.standSaid && m.stand >= STANDSTILL_S * SIM_HZ) {
+        m.standSaid = true;
+        this.break("standstill", `${this.name(key, engine)} stood ${STANDSTILL_S} s on piece ${t.bogies[0].pieceId}, not said stuck`, engine, t.bogies[0].pieceId);
+      }
+    } else {
+      m.stand = 0;
+      m.standSaid = false;
+    }
     // (A wait naming a train that isn't there: said once it has lasted `GHOST_TICKS`, once a wait; a stall's at once
     // (stalls drop a train taken off the track at once, though they look only every `CHECK_TICKS`).)
-    const wait = sections.waitOf(engine);
-    const rw = router.waitOf(engine);
+    const wait = intent.block;
+    const rw = intent.points;
     let ghost: string | null = null;
     let at: number | undefined;
     let grace = GHOST_TICKS;
@@ -896,7 +930,10 @@ export class Invariants {
       // a track edit made another shorter.)
       const keep = this.world.owner !== undefined ? this.world.router.ways.get(this.world.owner(engine), b.pieceId, entry, aim) : undefined;
       const kept = keep?.way?.option === taken.option && planWay(layout, b.pieceId, entry, ways, aim, undefined, keep, undefined, undefined, stubs) === taken.option;
-      wrong = !(costs[taken.option] <= costs[best]) && !kept;
+      // (Or, coming out of a dead end, the road no train faces it on, as the router takes it (routing spec §5 rule 8,
+      // `mouthWay`; rowan-1 seed 2 on the routing redesign's step 5, a train facing it on the planned road).)
+      const out = !lap && !kept ? mouthWay(layout, this.world.sim, t, b.pieceId, entry, ways, best, (x) => planWay(layout, b.pieceId, entry, [{ option: 0, path: x.path, exit: x.exit }], aim, undefined, undefined, undefined, undefined, stubs) !== -1) : best;
+      wrong = !(costs[taken.option] <= costs[best]) && !kept && out !== taken.option;
     }
     if (wrong) this.break("wrongRoad", `${this.name(key, engine)} took road ${taken.option} at points ${b.pieceId} (${followed.length === 1 ? "not the way granted" : `not its way to ${target}`})`, engine, b.pieceId);
   }

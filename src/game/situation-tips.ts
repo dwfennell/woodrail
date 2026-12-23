@@ -85,7 +85,7 @@ export const JAM_FOLLOW: Detector = {
     const f = w.economy.sections.followWait();
     if (!f) return null;
     // (Keyed on the stall classifier: a train said stuck is another situation, whose fix is not a signal.)
-    if (w.economy.stalls.stuckOf(f.engine) || w.economy.stalls.stuckOf(f.lead)) return null;
+    if (w.economy.traffic.intentOf(f.engine).stuck || w.economy.traffic.intentOf(f.lead).stuck) return null;
     const lineId = w.economy.lineIdOf.get(f.engine);
     const line = lineId === undefined ? undefined : w.economy.lines.get(lineId);
     if (!line) return null;
@@ -304,7 +304,7 @@ function* stuckEngines(w: World) {
   for (const t of w.sim.trains()) {
     const engine = t.cars.find((c) => c.kind === "engine");
     if (!engine || engine.lever === 0) continue;
-    const why = w.economy.stalls.stuckOf(engine.id);
+    const why = w.economy.traffic.intentOf(engine.id).stuck;
     yield { t, engine, why, lineId: w.economy.lineIdOf.get(engine.id) };
   }
 }

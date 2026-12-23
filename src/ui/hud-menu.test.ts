@@ -9,7 +9,7 @@ function menuHud(): { hud: Hud; menu: { hidden: boolean; scrollTop: number } } {
     menu,
     mapCodeItem: { textContent: "" },
     handlers: { mapCode: () => "7" },
-    toastEl: { classList: { contains: () => false } },
+    toasts: { up: false },
   });
   return { hud, menu };
 }

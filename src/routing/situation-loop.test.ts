@@ -47,6 +47,7 @@ describe("situation tips: trains can't pass", { timeout: 120_000 }, () => {
         economy: {
           stalls: run.stalls,
           sections: run.sections,
+          traffic: run.traffic,
           lineIdOf: new Map(run.engines.map((e, k) => [e, k + 1])),
           lines: new Map([
             [1, { id: 1, name: "Red line" }],

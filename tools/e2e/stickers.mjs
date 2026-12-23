@@ -293,8 +293,7 @@ const chip = await p.evaluate(() => document.querySelector(".goals-now")?.textCo
 check(`the folded chip: “Goals ✓ · 🌟 3 / ${TOTAL}”`, chip === `Goals ✓ · 🌟 3 / ${TOTAL}`, chip);
 await shot("6-chip");
 
-// 7. A reload keeps the stickers (and the tab, with no toast this time).
-await p.evaluate(() => window.woodrail.flushSave?.());
+// 7. A reload keeps the stickers (and the tab, with no toast this time). (Saved on the way out, pagehide.)
 await p.waitForTimeout(3000);
 await p.reload();
 await start();

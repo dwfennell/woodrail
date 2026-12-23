@@ -1,5 +1,7 @@
 import boardSrc from "./blueprint-board.ts?raw";
 import mainSrc from "../main.ts?raw";
+// (The research picker, a blueprint learned and the growth sheet: src/game/research-controller.ts, out of main.ts.)
+import researchSrc from "../game/research-controller.ts?raw";
 import { describe, expect, it } from "vitest";
 import { Progress } from "../game/progress";
 import { deliver, pick } from "../game/research";
@@ -139,7 +141,7 @@ describe("the P1 stopgap is gone", () => {
   it("the board has no pay-or-learn path: its handlers pick, and no card is offered or priced in planks", () => {
     expect(boardSrc).not.toMatch(/handlers\.learn|data-act="learn"|"offered"|affordable|planks/);
     expect(boardSrc).toContain(`handlers.pick(`);
-    expect(mainSrc).not.toMatch(/tapResearch|researchLine|learn: \(id\) => picked/);
+    for (const src of [mainSrc, researchSrc]) expect(src).not.toMatch(/tapResearch|researchLine|learn: \(id\) => picked/);
   });
 });
 
@@ -163,7 +165,7 @@ describe("tooltips and the full cost (#11)", () => {
   it("the ticket heads its pictures Unlocks: and shows the full cost (main passes both)", () => {
     expect(boardSrc).toContain(`<b class="bp-makes-head">Unlocks:</b>`);
     expect(boardSrc).toContain(`<div class="bp-full-cost"><b>Costs:</b>`);
-    expect(mainSrc).toContain("cost: costWords(progress, t.id), unlocks: unlocksWords(t.id)");
+    expect(researchSrc).toContain("cost: costWords(progress, t.id), unlocks: unlocksWords(t.id)");
   });
 });
 

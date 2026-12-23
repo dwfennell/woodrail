@@ -266,11 +266,35 @@ const CASTER_ERROR = 0.25;
  */
 function simplerCaster(shadow: BufferGeometry): void {
   let freed = false;
-  shadow.addEventListener("dispose", () => (freed = true));
+  let swapping = false;
+  shadow.addEventListener("dispose", () => (freed ||= !swapping));
   void farIndexLater(shadow, CASTER_ERROR).then((index) => {
     if (!index || freed) return;
-    shadow.setIndex(new BufferAttribute(shadow.getAttribute("position").count <= 65535 ? Uint16Array.from(index) : index, 1));
+    swapIndex(shadow, new BufferAttribute(shadow.getAttribute("position").count <= 65535 ? Uint16Array.from(index) : index, 1), (on) => (swapping = on));
   });
+}
+
+/**
+ * Give a geometry that may already be on the GPU a new index, freeing the old index's GPU buffer. three frees an
+ * attribute's buffer only when its geometry is disposed (and then only the index it has then), so `setIndex` alone
+ * leaves the old one on the GPU for good. Here the geometry is disposed with its index alone on it: three lets go of
+ * the old index and its binding states, and keeps the vertices' buffers (they weren't on it), so the next frame
+ * uploads only the new index. (Its vertices may be drawn-only, `gpuOnly`: they can't be uploaded again.) `swapping`
+ * tells the geometry's own dispose listeners it's not being freed.
+ */
+export function swapIndex(g: BufferGeometry, index: BufferAttribute, swapping: (on: boolean) => void = () => {}): void {
+  if (g.index) {
+    const attributes = { ...g.attributes };
+    for (const name of Object.keys(attributes)) g.deleteAttribute(name);
+    swapping(true);
+    try {
+      g.dispose();
+    } finally {
+      swapping(false);
+      for (const [name, a] of Object.entries(attributes)) g.setAttribute(name, a);
+    }
+  }
+  g.setIndex(index);
 }
 
 function mergeBlenderCar(root: Group, mats: Materials, key: string): void {

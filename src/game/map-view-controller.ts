@@ -6,6 +6,8 @@ import { fitToRect } from "./camera-director";
 import { MAX_DISTANCE, MIN_PITCH, type Game } from "./game";
 import { mapFramePoints, mapMarkers, ruinMarkers, ruinMarkersKey, type MapMarker } from "./map-markers";
 import { harbourStranded } from "./map-sites";
+import { callsAt, type LineCall } from "./line-pegs";
+import type { Economy } from "../economy";
 import type { Progress } from "./progress";
 import type { TownLife } from "./town-life";
 
@@ -53,6 +55,8 @@ export class MapViewController {
   /** Planning a route when the map opened: the engine/line, so planning goes on when it closes. */
   private planAfterMap: { engine: number; line: number; fromLines: boolean } | null = null;
   private ruinMarks: { key: string; markers: MapMarker[] } = { key: "", markers: [] };
+  /** The lines calling at each stop (the labels' pegs), worked out again only when the lines change. */
+  private calls: { economy: Economy | null; version: number; at: Map<number, LineCall[]> } = { economy: null, version: -1, at: new Map() };
   private readonly mapPoint = new Vector3();
 
   constructor(private readonly host: MapViewHost) {
@@ -170,7 +174,9 @@ export class MapViewController {
 
   private currentMarkers(): MapMarker[] {
     const townLife = this.host.townLife();
-    return [...mapMarkers(this.host.game.world, (id) => townLife.status(id)), ...this.mapRuinMarkers()];
+    const economy = this.host.game.economy;
+    if (this.calls.economy !== economy || this.calls.version !== economy.linesVersion) this.calls = { economy, version: economy.linesVersion, at: callsAt(economy) };
+    return [...mapMarkers(this.host.game.world, (id) => townLife.status(id), this.calls.at), ...this.mapRuinMarkers()];
   }
 
   refresh(): void {

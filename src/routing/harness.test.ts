@@ -29,6 +29,12 @@ interface Case {
 /** Turn-backs only at buffers (§16 Q3: a train turns only at the end of the track; the sim has no other turn now). */
 const endsOnly = (r: Report) => expect(r.turns.map((t) => t["open-end"])).toEqual(r.turns.map(() => 0));
 /** Never stuck (stalls.ts): no wait that can't end, now that nothing turns a train back to end one (§16 Q3). */
+/**
+ * The follower held short of the points: with the dispatcher off, the router's wait there (or sections' hold at its
+ * slot's end); on, the dispatcher's hold (the router never needs to stop it: it isn't granted onto them).
+ */
+const followerWaited = (r: Report) => expect(HarnessRun.dispatch ? r.dispatched[1] : r.waited[1]).toBeGreaterThan(0);
+const followerHeld = (r: Report) => expect(HarnessRun.dispatch ? r.dispatched[1] : r.held[1]).toBeGreaterThan(0);
 const noStall = (r: Report) => expect({ begun: r.stalls.begun, stuck: r.stalls.stuck }).toEqual({ begun: 0, stuck: r.stalls.stuck.map(() => 0) });
 /** Each train came to its stops at least `n` times. */
 const arrivals = (n: number) => (r: Report) => r.arrivals.forEach((a) => expect(a).toBeGreaterThanOrEqual(n));
@@ -73,11 +79,21 @@ const OTHERS: Case[] = [
   { scenario: S.loneUnrouted, checks: { "trajectory as at step 1": (r) => expect(r.trajectory).toBe(LONE_UNROUTED) } },
   // (Routed, its points now go back after it: the same moves, as the hash (trains only) shows.)
   { scenario: S.loneRouted, checks: { "trajectory as at step 1": (r) => expect(r.trajectory).toBe(LONE_ROUTED) } },
-  { scenario: S.followerSameRoad, checks: { "payoff: both at their stops": arrivals(1) } },
+  {
+    scenario: S.followerSameRoad,
+    // (Dispatcher on: as the game runs this layout (`followerSameRoadShared`, sections), the follower is held for X's
+    // siding, which holds one train, and stays out till the first is back out: [1, 0] in 15 s. Off here is harness-only
+    // (`ownLines`: nothing keeps the two apart), where the follower runs in behind the first to its stop short of it; the
+    // dispatcher matches the game's off, not this (2026-12-15; `Q9_IN`, the let-in that ran it so, broke the shared case:
+    // docs/superpowers/specs/evidence/2026-12-14-dispatcher/q9in.patch).)
+    checks: HarnessRun.dispatch
+      ? { "the first at its stop; the follower held for X's siding": (r) => expect(r.arrivals).toEqual([1, 0]), "the follower held by the dispatcher": followerHeld }
+      : { "payoff: both at their stops": arrivals(1) },
+  },
   // (Step 5: the follower stops short of the points set for the first train's road, and waits for them.)
   ...[S.followerOtherRoad, S.wyeFromBranch, S.crossoverAt3].map((scenario) => ({
     scenario,
-    checks: { "payoff: both at their stops": arrivals(1), "the follower waited at the points": (r: Report) => expect(r.waited[1]).toBeGreaterThan(0), "never stuck": noStall },
+    checks: { "payoff: both at their stops": arrivals(1), "the follower waited at the points": followerWaited, "never stuck": noStall },
   })),
   // (Single-line working across lines, as in the game: the one behind is held by sections at its slot's end, short of
   // the points, while the first holds the junction; the router never needs to stop it.)
@@ -85,7 +101,7 @@ const OTHERS: Case[] = [
     scenario: S.followerOtherRoadShared,
     checks: {
       "payoff: both at their stops": arrivals(1),
-      "the follower waited at its slot's end, held by sections": (r: Report) => expect(r.held[1]).toBeGreaterThan(0),
+      "the follower waited at its slot's end, held by sections": followerHeld,
       "never stuck": noStall,
     },
   },
@@ -95,7 +111,7 @@ const OTHERS: Case[] = [
     // first, which would have no way back out.)
     checks: {
       "the first at its stop; the follower waits for X's siding": (r) => expect(r.arrivals).toEqual([1, 0]),
-      "the follower waited at its slot's end, held by sections": (r: Report) => expect(r.held[1]).toBeGreaterThan(0),
+      "the follower waited at its slot's end, held by sections": followerHeld,
     },
   },
   // (Route keep: the user's follower through points set for the train ahead, with a stop right before them, as a loop
@@ -122,6 +138,8 @@ const OTHERS: Case[] = [
       // (Visibly: it stood a quarter of a second or more, its nose a little short of the points, never on them. Keeping
       // its follow gap (#6) it comes up to them later, so it waits less than it did running nose to tail.)
       "the second stops short of the points and waits": (r) => {
+        // (The dispatcher on: held short of them by its hold, the router never needing to stop it (no points wait).)
+        if (HarnessRun.dispatch) return expect(r.dispatched[1]).toBeGreaterThanOrEqual(SIM_HZ / 4);
         expect(r.waited[1]).toBeGreaterThanOrEqual(SIM_HZ / 4);
         expect(r.stoodFrom[1].near).toBeGreaterThanOrEqual(STAND_SHORT + OVERLAP - 2);
         expect(r.stoodFrom[1].far).toBeLessThanOrEqual(STAND_SHORT + OVERLAP + 2);
@@ -197,7 +215,7 @@ const OTHERS: Case[] = [
         r.stalls.stuck.forEach((n) => expect(n).toBeGreaterThan(60 * SIM_HZ));
       },
       // (Giving way: a single line, neither has a way round to its stop, so neither turns.)
-      "nobody gives way: no road out ahead": (r) => expect(r.gaveWay).toEqual({ any: 0 }),
+      "no other road taken: none out ahead": (r) => expect(r.freeRoads).toBe(0),
     },
   },
   {
@@ -297,7 +315,7 @@ const SHARED: Case[] = [
         expect(r.stalls.begun).toBe(1);
       },
  
-      "nobody gives way: no road out ahead": (r) => expect(r.gaveWay).toEqual({ any: 0 }),
+      "no other road taken: none out ahead": (r) => expect(r.freeRoads).toBe(0),
     },
   },
 ];
@@ -314,7 +332,8 @@ const stuckSteadily = (n: number, s: number) => (r: Report) => {
   expect(r.stalls.begun).toBeLessThanOrEqual(n);
   r.stalls.stuck.forEach((t) => expect(t).toBeGreaterThan(s * SIM_HZ));
 };
-const nobodyGaveWay = (r: Report) => expect(r.gaveWay).toEqual({ any: 0 });
+/** No points thrown for a hand-run train to take another road (`Router.freeRoad`). */
+const noOtherRoad = (r: Report) => expect(r.freeRoads).toBe(0);
 const GIVE_WAY: Case[] = [
   {
     // (They met head on with nothing between them but the points the hand-run one stood on, held there by sections,
@@ -327,7 +346,7 @@ const GIVE_WAY: Case[] = [
         expect(r.turns[1].buffer).toBeGreaterThanOrEqual(10);
       },
       "never stuck": noStall,
-      "nobody gives way: no need": nobodyGaveWay,
+      "no other road taken: no need": noOtherRoad,
       "turns back only at the buffers": endsOnly,
     },
   },
@@ -336,14 +355,14 @@ const GIVE_WAY: Case[] = [
     scenario: S.routedHeadOnRing,
     checks: {
       "both stand, stuck in each other's way": stuckSteadily(1, 200),
-      "nobody gives way": nobodyGaveWay,
+      "no other road taken": noOtherRoad,
       "nobody turns back at an end (an oval has none)": (r) => expect(r.turns).toEqual(r.turns.map(() => ({ buffer: 0, "open-end": 0 }))),
     },
   },
   {
     scenario: S.handRunBoxedIn,
     checks: {
-      "nobody gives way: boxed in, no road out ahead": nobodyGaveWay,
+      "no other road taken: boxed in, none out ahead": noOtherRoad,
       "both said stuck in each other's way, steadily (one stall)": stuckSteadily(1, 80),
     },
   },
@@ -365,10 +384,11 @@ const GIVE_WAY: Case[] = [
     // "131.4 s: points 5 left at 1 (default 0), no train on them". The routed train comes in behind the hand-run one in
     // the line's end, where they meet head on: no road out ahead, so they stand, and the third waits behind them. Before
     // 2026-11-07 the hand-run one turned round.)
+    // (Its points are thrown at the mouth for the train coming out (`Router.freeRoad`'s dead-end rule), and go back: no
+    // "no other road" check here. Till step 9 it checked that nobody gave way, which those throws weren't.)
     scenario: S.deadEndMouthThrown,
     checks: {
       "all stand, said stuck in the way": stuckSteadily(2, 100),
-      "nobody gives way": nobodyGaveWay,
     },
   },
   {
@@ -532,6 +552,11 @@ describe("a train kept waiting by one going round non-stop is said stuck (fair o
       },
     };
     const r = runScenario(new Layout(), scenario);
+    // (The dispatcher on: sections' first-come order isn't what runs them; Red's two aren't kept waiting at all.)
+    if (HarnessRun.dispatch) {
+      r.arrivals.forEach((a) => expect(a).toBeGreaterThan(10));
+      return;
+    }
     expect(r.arrivals.slice(0, 2)).toEqual([0, 0]);
     expect(r.arrivals[2]).toBeGreaterThan(10);
     expect(r.stalls.why.slice(0, 2)).toEqual(["in-way", "in-way"]);

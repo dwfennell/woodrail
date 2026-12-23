@@ -1182,7 +1182,7 @@ export const SECRETS: readonly Secret[] = [
     id: "secret-stones",
     name: "Standing stones",
     tags: ["secret", "stones", "circle", "trilithon", "capstone", "midsummer", "halt"],
-    notes: "A full ring of stones capped with lintels round a horseshoe of trilithons and a dolmen's capstone, an avenue to it. Found, they stand again and midsummer brings visitors from every town to its halt.",
+    notes: "A full ring of stones capped with lintels round a horseshoe of trilithons and a dolmen's capstone, an avenue to it. Found, they stand again and visitors come from every town to its halt; at midsummer they wear garlands and a bonfire is lit.",
     build: stones,
   },
   {

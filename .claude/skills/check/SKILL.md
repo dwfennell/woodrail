@@ -27,6 +27,9 @@ npm run e2e:affected                                       # the suites it picks
   scripts refer to the old or new words, plus `COPY_SMOKE` (touch `game-shelves,train-card`, about 1.5 min).
 - **paint only**: a CSS colour, background or shadow in an existing rule. It picks the suites that name the rule's
   classes, plus `COPY_SMOKE`.
+- **layout only**: CSS sizes, gaps, display and the like, in rules scoped by classes that aren't utilities (see
+  `docs/agents/e2e.md`). It picks the suites that name those classes, plus `SMOKE`; if none names them, style.css's
+  rules. This is the UI tier, not copy: look at the screen at 360 px.
 - **N changed lines ran by …** (a code file under `src/` with recorded coverage): the suites and groups whose
   recording ran those lines, plus the smoke set; lines many suites run (the boot, a hot path; 35% or more) get the smoke set and the
   3 that ran the most of the code around them (`E2E_COMMON_SHARE=1` for all of them). "Not run by any" lines are worth a look: no suite exercises them (an e2e for the
@@ -96,7 +99,7 @@ with the numbers (AGENTS.md, Budgets). Take a look at the pictures the suites wr
 
 ```
 npm run typecheck && npm run lint
-npm test                                             # includes the harness fuzz (8 seeds) and src/play/bugmaps
+QA_FULL=1 npm test                                   # includes the harness fuzz (8 seeds), src/play/bugmaps and the QA sweeps whole
 npm run e2e:affected -- --run                        # signals, depot-tracks, sandbox-chains, touch's route groups, …
 ```
 

@@ -33,7 +33,7 @@
 import { connectorRef, getPieceDef, pathLength, type Layout } from "../track";
 import { blocksOf } from "../game/signal-place";
 import { againstOneWay, next, waysFrom } from "./graph";
-import { plan, ROUTE_COSTS, type PlanState } from "./plan";
+import { plan, planWay, ROUTE_COSTS, type KeepTest, type PlanState } from "./plan";
 import { elemsOf, isSwitch, piecesFor, type Elem } from "./oracle";
 import { trainLength } from "../sim/train-cars";
 import type { Sim } from "../sim";
@@ -87,13 +87,21 @@ export interface Snap {
   /** Its lever on (else parked: track that's taken). */
   lever: boolean;
   speed: number;
+  /**
+   * Via points (routing spec §3.5): per stop (as `stops`), the pieces passed on the way from it to the next; and how many
+   * of those into stop `next` it has passed. Its way is planned through them in order.
+   */
+  vias?: readonly (readonly number[] | undefined)[];
+  viaDone?: number;
+  /** Its line's kept ways at points (the router's stickiness, `WayMemory`): the dispatcher's plan keeps them (`ROUTE_KEEP`). */
+  keep?: KeepTest;
 }
 
 /** `buildTrain` plans a way on again from a turned train's front where the plan's own way out can't be taken; `REPLAN_TURN=0` off, to measure. */
 export const REPLAN_TURN = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).REPLAN_TURN !== "0" };
 
 /** A routed train's stops (pieces) and where it is on them; null: hand-run. */
-export type RouteView = (engine: number) => { stops: number[]; next: number; at: boolean } | null;
+export type RouteView = (engine: number) => { stops: number[]; next: number; at: boolean; vias?: readonly (readonly number[] | undefined)[]; viaDone?: number } | null;
 
 export function snapOf(layout: Layout, sim: Sim, economy: Economy): Snap[] {
   return snapsOf(layout, sim, (e) => {
@@ -120,6 +128,7 @@ export function snapsOf(layout: Layout, sim: Sim, routeOf: RouteView): Snap[] {
       at: !!route?.at,
       lever: !!engine && engine.lever !== 0,
       speed: t.speed,
+      ...(route?.vias ? { vias: route.vias, viaDone: route.viaDone ?? 0 } : {}),
     });
   }
   return out;
@@ -226,11 +235,9 @@ function swOf(layout: Layout, p: number): boolean {
   return v;
 }
 
-/**
- * The block rule (a move past a plain signal needs its whole block free): on where the sim's blocks decide the signals
- * (today's), off where the dispatcher owns them (`Sim.signalOwner`: a signal is its hold).
- */
-export const BLOCK_RULE = { on: false };
+/** At its stop with that stop its next again, a train's way is planned round to it (`buildTrain`); AGAIN=0 off, to measure. */
+export const AGAIN = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).AGAIN !== "0" };
+
 /** A train on points plans on from the road it's on (`buildTrain`); PLAN_FROM_ROAD=0: from the points. */
 export const PLAN_FROM_ROAD = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).PLAN_FROM_ROAD !== "0" };
 
@@ -254,8 +261,30 @@ export const ROAD_SLACK = 2000;
 /** The most pieces a loop's other road runs before it joins the booked way again. */
 const ROAD_MAX = 24;
 
-/** Train `s` along its booked way (`horizon`: its goal, stops ahead; `BOOKED`). */
-export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: ReadonlySet<number>): DTrain {
+/**
+ * Train `s` along its booked way (`horizon`: its goal, stops ahead; `booked`: the stops ahead it runs to, `BOOKED`; the
+ * dispatcher's `BOOKED_TREE`). `blockRule`: a move past a plain signal
+ * needs its whole block free, as where the dispatcher owns the signals (`Sim.signalOwner`: a signal is its hold; the
+ * dispatcher's own trains always, a shadow's where its world's dispatcher is on). Off: the sim's blocks decide them.
+ */
+export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: ReadonlySet<number>, blockRule = false, booked = BOOKED): DTrain {
+  // (`Snap.keep`: at points its line keeps a way through toward the stop, that way (`planWay` with the keep), the others
+  // not planned.)
+  // (A kept way, the track edited since it was kept, only where the plan would go another way: a road laid since that
+  // saves a little doesn't take it off its way, as the router keeps a line's way.)
+  const keep = s.keep;
+  const keepChoose = (target: number) =>
+    keep
+      ? (pieceId: number, entry: number, ways: readonly { option: number; path: number; exit: number }[]) => {
+          const k0 = keep(pieceId, entry, target);
+          // (Kept across a track edit only: with none since, the plan's way is the line's.)
+          if (!k0?.way || k0.way.rev === undefined || k0.way.rev === layout.revision) return -1;
+          const k = k0;
+          const o = { cost: Infinity, best: Infinity };
+          const c = planWay(layout, pieceId, entry, ways, target, undefined, k, o);
+          return c >= 0 && o.cost > o.best ? c : -1;
+        }
+      : undefined;
   const L = s.length;
   const pos: number[][] = [];
   const rest: boolean[] = [];
@@ -359,10 +388,10 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
       }
       return true;
     };
-    for (let j = 0; j < BOOKED && state && pos.length < MAX_POSITIONS; j++) {
-      const target = stops[(first + j) % stops.length];
-      const p = plan(layout, state, target, ROUTE_COSTS);
-      if (!p) break;
+    // (Onto `target` by a plan from where its front is: false if it can't be. `state` then from its piece.)
+    const legTo = (target: number): boolean => {
+      const p = plan(layout, state!, target, ROUTE_COSTS, undefined, undefined, undefined, keepChoose(target));
+      if (!p) return false;
       let ok = true;
       // (Its way after a turn planned again from its front as it runs then: the plan turns a point, so a train turned at
       // a buffer with its tail still back over points (own-10: the forest's second track, turned at the main's buffer
@@ -371,14 +400,15 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
       let steps = p.steps;
       let replans = 0;
       let sinceTurn = false;
+      let legTurned = false;
       for (let q = 0; q < steps.length; q++) {
         if ((ok = apply(steps[q]))) {
-          if (steps[q].reverse) sinceTurn = true;
+          if (steps[q].reverse) sinceTurn = legTurned = true;
           continue;
         }
         if (!REPLAN_TURN.on || !sinceTurn || replans++ >= 2) break;
         const f = lane[lane.length - 1];
-        const again = plan(layout, { pieceId: f.p, entry: f.en, lead: true }, target, ROUTE_COSTS);
+        const again = plan(layout, { pieceId: f.p, entry: f.en, lead: true }, target, ROUTE_COSTS, undefined, undefined, undefined, keepChoose(target));
         if (!again) break;
         steps = again.steps;
         q = -1;
@@ -386,16 +416,49 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
         state = { pieceId: f.p, entry: f.en, lead: true };
         ok = true;
       }
-      if (!ok) break;
-      // (Onto the stop's piece: arrived. The way through it, the next leg's.)
+      if (!ok) return false;
+      // (Onto the target's piece. The way through it, the next leg's.)
       const f = lane[lane.length - 1];
       if (f.p !== target) {
         const n = f.ex < 0 ? null : next(layout, f.p, f.ex);
-        if (!n || n.pieceId !== target) break;
+        if (!n || n.pieceId !== target) return false;
         const w = waysFrom(layout, n.pieceId, n.entry, () => true)[0];
-        if (!apply({ pieceId: n.pieceId, entry: n.entry, exit: w?.exit ?? -1 })) break;
+        if (!apply({ pieceId: n.pieceId, entry: n.entry, exit: w?.exit ?? -1 })) return false;
         state = { pieceId: n.pieceId, entry: n.entry, lead: true };
+      } else if (legTurned) {
+        // (Turned onto the target itself (its stop at a line end its train fills, the buffer beyond): the next leg is
+        // planned from its front as it faces now. From where the leg began, it turned again where it stood, a move it
+        // never makes: the balance's goods train, eight cars, filled the farm's line end and stood there for good.)
+        state = { pieceId: f.p, entry: f.en, lead: true };
       }
+      return true;
+    };
+    // (At its stop with that stop next again (one stop left on its route, the other taken up): planned from the piece
+    // beyond its front, so it goes round and calls again. From where it stood, the plan was there already: no way on, and
+    // it stood at its stop for good ("the stop taken up while points are set").)
+    // (Stops taken up (their piece gone) passed over, as its route passes over them: planned to one, its way ended there,
+    // and it stood for good.)
+    const gone = (k: number) => AGAIN.on && !layout.getPiece(stops[k % stops.length]);
+    // (Only where every stop left is that one: stops after it at the same depot are the same visit (its route passes on
+    // past them as it leaves), and planned round for them, dandelion's trains went a lap for nothing: 823 stops to 532.)
+    const here = stops[s.next % stops.length];
+    if (AGAIN.on && s.at && stops.every((p, k) => p === here || gone(k)) && front.ex >= 0) {
+      const n = next(layout, front.p, front.ex);
+      if (n) state = { pieceId: n.pieceId, entry: n.entry, lead: true };
+    }
+    for (let j = 0, skipped = 0; j < booked && state && pos.length < MAX_POSITIONS && skipped < stops.length; j++) {
+      const k = (first + j + skipped) % stops.length;
+      if (gone(k)) {
+        skipped++;
+        j--;
+        continue;
+      }
+      const target = stops[k];
+      // (Through the vias into it first, in order (those into its next stop it has passed, not again); not stops.)
+      const vias = s.vias?.[(k - 1 + stops.length) % stops.length] ?? [];
+      let viaOk = true;
+      for (let v = j === 0 && !s.at ? (s.viaDone ?? 0) : 0; v < vias.length && viaOk; v++) if (layout.getPiece(vias[v])) viaOk = legTo(vias[v]);
+      if (!viaOk || !legTo(target)) break;
       const last = pos.length - 1;
       isStop[last] = true;
       rest[last] = true;
@@ -417,7 +480,9 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
   if (!fixed) {
     const nodeOf = new Map<string, number>();
     for (let i = at; i < main; i++) nodeOf.set(`${seg[i]}.${laneAt[i]}`, i);
+    // (Nor a via point bypassed.)
     const stopSet = new Set(s.stops!);
+    for (const v of s.vias ?? []) for (const p of v ?? []) stopSet.add(p);
     for (let i = at; i < main && pos.length < MAX_POSITIONS; i++) {
       if (turned[i]) continue;
       const ln = lanes[seg[i]];
@@ -532,9 +597,9 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
     };
     const front = lane[lane.length - 1];
     let state: PlanState | null = { pieceId: front.p, entry: front.en, lead: true };
-    for (leg = 0; leg < BOOKED - skip && state; leg++) {
+    for (leg = 0; leg < booked - skip && state; leg++) {
       const target = stops[(first + leg) % stops.length];
-      const p = plan(layout, state, target, ROUTE_COSTS, undefined, leg === 0 ? offWay : undefined);
+      const p = plan(layout, state, target, ROUTE_COSTS, undefined, leg === 0 ? offWay : undefined, undefined, keepChoose(target));
       if (!p) break;
       let ok = true;
       for (const st of p.steps) if (!(ok = applyD(st))) break;
@@ -608,7 +673,7 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
   // train's own stop, a turn or the end of its way. The sim lets a train past a path signal only with its way to the
   // next signal free; a grant ending inside the block was never let through, and the train it waited on waited on it:
   // rowan-3's -67, a block of 19 pieces.)
-  if (BLOCK_RULE.on && layout.signalCount > 0) {
+  if (blockRule && layout.signalCount > 0) {
     const inPath = new Uint8Array(n);
     const pathSig = (ref: number) => ref >= 0 && !!layout.signalAt(ref) && plainBlock(layout, ref) === null;
     for (let i = at + 1; i < n; i++) {
@@ -642,7 +707,7 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
     frontEn: Int32Array.from(frontEn),
     frontLen: Float64Array.from(frontLen),
     frontRef: Int32Array.from(frontRef),
-    blockAfter: frontRef.map((ref) => (BLOCK_RULE.on && ref >= 0 && layout.signalAt(ref) ? plainBlock(layout, ref) : null)),
+    blockAfter: frontRef.map((ref) => (blockRule && ref >= 0 && layout.signalAt(ref) ? plainBlock(layout, ref) : null)),
     turned: Uint8Array.from(turned, (b) => (b ? 1 : 0)),
     maxPiece: pos.reduce((m, ps) => ps.reduce((a, p) => (p > a ? p : a), m), 0),
     detour: Uint8Array.from({ length: n }, (_, i) => (i >= detourFrom && extra.length > 0 ? 1 : 0)),
@@ -659,7 +724,7 @@ export function buildTrain(layout: Layout, s: Snap, horizon = HORIZON, avoid?: R
  */
 const detourCaches = new WeakMap<Layout, Map<string, DTrain>>();
 
-export function withDetours(layout: Layout, snaps: readonly Snap[], trains: readonly DTrain[], members: readonly number[], horizon = HORIZON): DTrain[] | null {
+export function withDetours(layout: Layout, snaps: readonly Snap[], trains: readonly DTrain[], members: readonly number[], horizon = HORIZON, blockRule = false, booked = BOOKED): DTrain[] | null {
   const out = trains.slice();
   let any = false;
   for (const k of members) {
@@ -676,13 +741,13 @@ export function withDetours(layout: Layout, snaps: readonly Snap[], trains: read
     if (!s) continue;
     // (Cached by where it stands, its route and what it avoids: a jam that lasts plans its detours once.)
     const f = s.elems[s.elems.length - 1];
-    const ck = `${s.key}.${f.p}.${f.en}.${s.next}.${s.at ? 1 : 0}.${horizon}.${[...avoid].sort((a, b) => a - b).join(",")}`;
+    const ck = `${s.key}.${f.p}.${f.en}.${s.next}.${s.at ? 1 : 0}.${horizon}.${blockRule ? 1 : 0}.${booked}.${[...avoid].sort((a, b) => a - b).join(",")}`;
     // (Per layout: one shared across worlds (a test run's maps, its seeds) handed one world's way to another.)
     let detourCache = detourCaches.get(layout);
     if (!detourCache) detourCaches.set(layout, (detourCache = new Map()));
     let d = detourCache.get(ck);
     if (!d) {
-      d = buildTrain(layout, s, horizon, avoid);
+      d = buildTrain(layout, s, horizon, avoid, blockRule, booked);
       if (detourCache.size > 4000) detourCache.clear();
       detourCache.set(ck, d);
     }
@@ -1500,9 +1565,9 @@ export interface StretchJudgement {
  * The judge: the stretch round train `key` (and any of `also`, trains judged with it before), its goal `horizon` stops
  * ahead, searched to the end (`cap` large).
  */
-export function judgeStretch(layout: Layout, snaps: readonly Snap[], key: number, also: readonly number[] = [], cap = JUDGE_STATES, backUps = true, horizon = 2): StretchJudgement | null {
+export function judgeStretch(layout: Layout, snaps: readonly Snap[], key: number, also: readonly number[] = [], cap = JUDGE_STATES, backUps = true, horizon = 2, blockRule = false): StretchJudgement | null {
   const t0 = performance.now();
-  const trains = snaps.map((s) => buildTrain(layout, s, horizon));
+  const trains = snaps.map((s) => buildTrain(layout, s, horizon, undefined, blockRule));
   const k = trains.findIndex((t) => t.key === key);
   if (k < 0) return null;
   const members = stretchOf(trains, k);
@@ -1512,7 +1577,7 @@ export function judgeStretch(layout: Layout, snaps: readonly Snap[], key: number
   }
   let r = search(trains, members, { cap, backUps: false });
   if (r.value < r.of) {
-    const dt = withDetours(layout, snaps, trains, members, horizon);
+    const dt = withDetours(layout, snaps, trains, members, horizon, blockRule);
     if (dt) {
       const plain = r.plain;
       r = search(dt, members, { cap, backUps: false });

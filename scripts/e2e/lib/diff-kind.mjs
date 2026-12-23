@@ -200,10 +200,62 @@ function paints(decl) {
   return prop.startsWith("--") && COLOR.test(value.trim());
 }
 
+/** A class named in more CSS rules than this is a utility (`.chip`, `.hidden`): it says nothing about which screen. */
+export const UTILITY_RULES = 20;
+
+/** Each class name in `selector`, in order (with repeats). */
+const classesIn = (selector) => [...selector.matchAll(/\.([A-Za-z_][\w-]*)/g)].map((m) => m[1]);
+
+/** How many rules name each class (a rule naming it twice counts once). */
+function classUses(...ruleMaps) {
+  const uses = new Map();
+  for (const rules of ruleMaps) for (const key of rules.keys()) for (const c of new Set(classesIn(key))) uses.set(c, (uses.get(c) ?? 0) + 1);
+  return uses;
+}
+
+/** A selector list split at its top-level commas (not those inside `:is(a, b)`). */
+function selectorParts(selector) {
+  const out = [];
+  let depth = 0;
+  let cur = "";
+  for (const c of selector) {
+    if (c === "(") depth++;
+    else if (c === ")") depth--;
+    if (c === "," && depth === 0) (out.push(cur.trim()), (cur = ""));
+    else cur += c;
+  }
+  out.push(cur.trim());
+  return out;
+}
+
 /**
- * A CSS file's change: { kind: "same" | "comment" | "paint" | "code", classes }. "paint": every declaration added or
- * taken away, in rules that were there before and still are, only paints; `classes` names the class names in those
- * rules' selectors. A rule added or removed, a selector changed, or any other property changed is "code".
+ * The classes that scope a rule to the elements carrying them: for each selector of the rule (`key`, "context |
+ * selector"), its classes outside `:not()`, `:is()`, `:where()`, `:has()` (`div:not(.x)` is every div), less the
+ * utilities. Null when the rule isn't scoped so: a selector with no such class (a bare element, `:root`, `*`, `50%` in
+ * a @keyframes), a context other than @media, @supports or @container, or one whose classes are all utilities.
+ */
+function scopeOf(key, uses) {
+  const parts = key.split(" | ");
+  const selector = parts.pop();
+  if (!parts.every((c) => /^@(media|supports|container)\b/.test(c))) return null;
+  const out = new Set();
+  for (let part of selectorParts(selector)) {
+    if (/:root\b|(^|[\s>+~(])\*/.test(part)) return null;
+    for (let prev = ""; prev !== part; ) (prev = part), (part = part.replace(/:(not|is|where|has)\([^()]*\)/g, ""));
+    const own = classesIn(part).filter((c) => (uses.get(c) ?? 0) <= UTILITY_RULES);
+    if (!own.length) return null;
+    for (const c of own) out.add(c);
+  }
+  return out;
+}
+
+/**
+ * A CSS file's change: { kind: "same" | "comment" | "paint" | "layout" | "code", classes }. "paint": every declaration
+ * added or taken away, in rules that were there before and still are, only paints. "layout": anything else, so long as
+ * every rule changed, added or removed is scoped by its classes (`scopeOf`: each of its selectors names a class that
+ * isn't a utility, outside :not() and the like; @media, @supports and @container around it are fine). `classes` names
+ * the classes that scope those rules (for paint, all of a rule's classes when they're all utilities). Anything else (a
+ * :root custom property, a bare element, a @keyframes, a rule of utilities' changing its size) is "code".
  */
 export function classifyCss(before, after) {
   if (before === after) return { kind: "same", classes: [] };
@@ -211,17 +263,25 @@ export function classifyCss(before, after) {
   const a = cssRules(before);
   const b = cssRules(after);
   if (!a || !b) return { kind: "code", classes: [] };
+  const uses = classUses(b);
   const classes = new Set();
+  let layout = false;
   for (const key of new Set([...a.keys(), ...b.keys()])) {
     const da = a.get(key);
     const db = b.get(key);
-    if (!da || !db) return { kind: "code", classes: [] };
-    const diff = [...[...da].filter((d) => !db.has(d)), ...[...db].filter((d) => !da.has(d))];
-    if (!diff.length) continue;
-    if (!diff.every(paints)) return { kind: "code", classes: [] };
-    for (const m of key.matchAll(/\.([A-Za-z_][\w-]*)/g)) classes.add(m[1]);
+    const diff = da && db ? [...[...da].filter((d) => !db.has(d)), ...[...db].filter((d) => !da.has(d))] : null;
+    if (diff && !diff.length) continue;
+    const scope = scopeOf(key, uses);
+    if (diff?.every(paints)) {
+      for (const c of scope ?? classesIn(key)) classes.add(c);
+      continue;
+    }
+    if (!scope) return { kind: "code", classes: [] };
+    layout = true;
+    for (const c of scope) classes.add(c);
   }
-  return { kind: classes.size ? "paint" : "comment", classes: [...classes] };
+  if (!classes.size) return layout ? { kind: "code", classes: [] } : { kind: "comment", classes: [] };
+  return { kind: layout ? "layout" : "paint", classes: [...classes] };
 }
 
 /** Which classifier reads a path, if any. */

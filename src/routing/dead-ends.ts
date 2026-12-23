@@ -136,6 +136,11 @@ function build(layout: Layout): DeadEnds {
  * leaving a piece of the road by the end the road comes in by)?
  */
 export function roadFacing(layout: Layout, sim: Trains, own: Train | undefined, pieceId: number, exit: number): boolean {
+  return roadFacingTrain(layout, sim, own, pieceId, exit) !== null;
+}
+
+/** `roadFacing`'s train: the first found on that road facing this way (null: none). */
+export function roadFacingTrain(layout: Layout, sim: Trains, own: Train | undefined, pieceId: number, exit: number): Train | null {
   const road = new Map<number, number>();
   let at = next(layout, pieceId, exit);
   for (let k = 0; at && k < SEARCH; k++) {
@@ -156,9 +161,9 @@ export function roadFacing(layout: Layout, sim: Trains, own: Train | undefined, 
     const piece = layout.getPiece(c.pieceId);
     if (!piece) continue;
     const path = getPieceDef(piece.type, piece.flipped).paths[c.pathIndex];
-    if ((c.reversed ? path.from : (path.to ?? -1)) === e) return true;
+    if ((c.reversed ? path.from : (path.to ?? -1)) === e) return t;
   }
-  return false;
+  return null;
 }
 
 /**

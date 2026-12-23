@@ -169,9 +169,9 @@ const trainState = (engine) =>
 // goods trains on it running one line (harness shortcuts, as e2e:routes-ux's: what's tested is taking a train off).
 await p.goto(PAGE);
 await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-/** Save, reload the page and start the game again (its save opened as Continue). */
+/** Reload the page and start the game again (its save opened as Continue). The game saves on its way out (pagehide), as
+ * a player's reload does. */
 const reload = async () => {
-  await p.evaluate(() => window.woodrail.saveNow?.());
   await p.waitForTimeout(2500);
   await p.reload();
   await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });

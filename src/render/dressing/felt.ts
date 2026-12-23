@@ -206,6 +206,30 @@ interface FeltTile {
 export type FeltTiles = Map<number, FeltTile>;
 
 /**
+ * Tiles' geometry a cache has let go (its tile made again, or no longer wanted), freed only once no group drawn draws
+ * it (`freeRetired`, when the group built from it is swapped out). Freed at once, it was freed under the felt still
+ * on screen (a warm-up's build, `LandscapeView.warmAround`, or a build ahead of its swap): three uploaded it again on
+ * the next frame and, when that group went, kept it for good, on the GPU and in its binding states (3.5 MB and 14
+ * geometries every game switched on the late map).
+ */
+const retired = new WeakMap<FeltTiles, BufferGeometry[]>();
+
+function retire(cache: FeltTiles, g: BufferGeometry | null | undefined): void {
+  if (!g) return;
+  let list = retired.get(cache);
+  if (!list) retired.set(cache, (list = []));
+  list.push(g);
+}
+
+/** Free what this cache let go: call once the group that drew it is out of the scene (and freed). */
+export function freeRetired(cache: FeltTiles): void {
+  const list = retired.get(cache);
+  if (!list) return;
+  retired.delete(cache);
+  for (const g of list) g.dispose();
+}
+
+/**
  * Felt cut-outs for every region of cells with one of `surfaces` on some grids (the land, and land shown around it),
  * a mesh per tile (see `tiles.ts`) so the camera skips tiles out of view, and a river running across the whole world
  * costs no more to draw close up than a pond. Each tile is traced over its own squares and a margin round them, smoothed,
@@ -273,7 +297,7 @@ export function buildFeltTiles(
     }
     let tile = cache.get(id);
     if (!tile || tile.key !== key) {
-      tile?.geometry?.dispose();
+      retire(cache, tile?.geometry);
       const parts: BufferGeometry[] = [];
       groups.forEach(([surface], k) => {
         const loops = traceRegions((c, r) => window[r * w + c] === k, w, d).map((l) => {
@@ -311,7 +335,7 @@ export function buildFeltTiles(
   }
   for (const [id, tile] of cache) {
     if (used.has(id)) continue;
-    tile.geometry?.dispose();
+    retire(cache, tile.geometry);
     cache.delete(id);
   }
   return group;

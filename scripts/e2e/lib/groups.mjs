@@ -35,7 +35,10 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const CACHE = join(ROOT, ".e2e-cache");
 
 // Paths that can't change what a suite does: left out of the key, so editing a doc doesn't throw the checkpoints away.
-const IGNORED = /^(docs\/|.*\.md$|\.e2e-cache\/|e2e-out\/)/;
+// (Not the maps under docs/agents/reports/*.txt: suites load them, so a changed one runs them again: report T7.)
+const IGNORED = /^(docs\/(?!agents\/reports\/[^/]+\.txt$)|.*\.md$|\.e2e-cache\/|e2e-out\/)/;
+/** The knobs that change what a pass means (the test clock, its speed, the phone's DPR, a slowed CPU): in the key too. */
+const KNOBS = ["E2E_CLOCK", "E2E_SPEED", "E2E_PHONE_DPR", "E2E_CPU"];
 
 let memoKey = null;
 /** A hash of the source tree as it is now: every tracked file's content, changed or not, and every new one. */
@@ -43,6 +46,7 @@ export function sourceKey() {
   if (memoKey) return memoKey;
   const git = (...a) => execFileSync("git", a, { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28 });
   const h = createHash("sha256");
+  h.update(KNOBS.map((k) => `${k}=${process.env[k] ?? ""}`).join("\n") + "\n");
   try {
     // (Index blob ids: cheap. Then the content of what differs from the index, and of new files.)
     for (const line of git("ls-files", "-s").split("\n")) {

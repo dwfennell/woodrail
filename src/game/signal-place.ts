@@ -3,7 +3,7 @@
  * finger over the track snaps to and which way it faces, and the blocks a mark guards and ends (for the tint shown
  * while one is held or its card is open). Pure: no view, no sim. Cheap enough for a pointer move (a few pieces walked).
  */
-import { connectorRef, createSample, createWorldConnector, DOUBLE_TRACK_SPACING, getPieceDef, indexOfRef, normalizeAngle, pathLength, pieceOfRef, samplePath, TRACK_WIDTH, type Layout } from "../track";
+import { connectorRef, createSample, createWorldConnector, DOUBLE_TRACK_SPACING, getPieceDef, indexOfRef, normalizeAngle, pathLength, pathsAt, pieceOfRef, samplePath, TRACK_WIDTH, type Layout } from "../track";
 import type { Cursor } from "../sim";
 import { closestS } from "../sim/nearest";
 import { FEAT_BUILDING, FEAT_DEPOT, FEAT_FIELD, FEAT_RUIN, FEAT_SECRET, FEAT_SHED, FEAT_STATION, SURF_ROAD, SURF_SEA, inRiver, isWater, onFixedSite, type Landscape } from "../landscape";
@@ -281,17 +281,6 @@ export function snapJoint(layout: Layout, c: Cursor, dir: 1 | -1, ok?: (at: numb
 /** A block: each piece and the paths of it (a bit each) the block takes. */
 export type Block = Map<number, number>;
 
-/** The paths (a bit each) of a piece that end at its connector `c`. */
-function pathsAt(layout: Layout, pieceId: number, c: number): number {
-  const p = layout.getPiece(pieceId)!;
-  const def = getPieceDef(p.type, p.flipped);
-  let bits = 0;
-  def.paths.forEach((path, i) => {
-    if (path.from === c || path.to === c) bits |= 1 << i;
-  });
-  return bits;
-}
-
 const MAX_BLOCK = 400;
 
 /**
@@ -310,7 +299,7 @@ function reach(layout: Layout, pieceId: number, entry: number, marks: ReadonlySe
     const p = layout.getPiece(id);
     if (!p) continue;
     const def = getPieceDef(p.type, p.flipped);
-    const ways = pathsAt(layout, id, at);
+    const ways = pathsAt(def, at);
     out.set(id, (out.get(id) ?? 0) | ways);
     if (def.signal) continue;
     def.paths.forEach((path, i) => {

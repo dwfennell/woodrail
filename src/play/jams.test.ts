@@ -16,8 +16,18 @@ import { buildTrain, DISPATCH_STATES, judgeStretch, search, snapOf, stretchOf, t
 const ENV: Record<string, string | undefined> = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {};
 /** The dispatcher on: JAMS_DISPATCHER set to anything but "" or "0" ("0" once turned it on). */
 const DISPATCHER = !!ENV.JAMS_DISPATCHER && ENV.JAMS_DISPATCHER !== "0";
+/**
+ * JAMS_SET: which maps. Unset, the reference maps (src/play/bugmaps/reference/); "simple", the simple maps
+ * (src/play/bugmaps/simple/: small layouts of the kind most players build, and the play-through's early track:
+ * src/play/own-maps/simple.ts).
+ */
+const SET = ENV.JAMS_SET === "simple" ? "simple" : "reference";
 const MAPS = Object.fromEntries(
-  Object.entries(import.meta.glob("./bugmaps/reference/*.txt", { query: "?raw", import: "default", eager: true }) as Record<string, string>).map(([k, v]) => [k.split("/").pop()!, v]),
+  Object.entries(
+    (SET === "simple"
+      ? import.meta.glob("./bugmaps/simple/*.txt", { query: "?raw", import: "default", eager: true })
+      : import.meta.glob("./bugmaps/reference/*.txt", { query: "?raw", import: "default", eager: true })) as Record<string, string>,
+  ).map(([k, v]) => [k.split("/").pop()!, v]),
 );
 const ONLY = ENV.JAMS_MAPS ? new Set(ENV.JAMS_MAPS.split(",")) : null;
 const SECONDS = Number(ENV.JAMS_SECONDS ?? 1800);
@@ -107,16 +117,16 @@ describe.skipIf(!ENV.JAMS)("the jams bar: the reference maps, each jam cleared a
           const snaps = snapOf(world.layout, world.sim, world.economy);
           // (A dispatcher's decision here: its trains built (the dispatcher keeps them, cached), then one search at its cap.)
           const t0 = performance.now();
-          const trains = snaps.map((x) => buildTrain(world.layout, x));
+          const trains = snaps.map((x) => buildTrain(world.layout, x, undefined, undefined, !!world.economy.dispatcher));
           const t1 = performance.now();
           const k = trains.findIndex((t) => t.key === engine);
           const d = k < 0 ? null : search(trains, stretchOf(trains, k), { cap: DISPATCH_STATES, backUps: true });
           const t2 = performance.now();
           const decide = d ? { build: t1 - t0, ms: t2 - t1, states: d.states, capped: d.capped, trains: stretchOf(trains, k).length, value: d.value, of: d.of } : undefined;
-          const j = judgeStretch(world.layout, snaps, engine);
+          const j = judgeStretch(world.layout, snaps, engine, undefined, undefined, undefined, undefined, !!world.economy.dispatcher);
           const then = kept.get(since - BEFORE_S);
           const all = (x: StretchJudgement | null) => !!x && x.value >= x.of;
-          const b = !j || all(j) || !then ? null : judgeStretch(world.layout, then, engine, j.keys);
+          const b = !j || all(j) || !then ? null : judgeStretch(world.layout, then, engine, j.keys, undefined, undefined, undefined, !!world.economy.dispatcher);
           const verdict = !j ? "none" : all(j) ? (j.plain >= j.of ? "resolvable" : "detour") : all(b) ? "avoidable" : j.backUp && j.backUp.value > j.value ? "backup" : j.capped || b?.capped ? "unknown" : "layout";
           stretch.push({ at: now, engine, verdict, now: j, before: b, decide, ...(ENV.JAMS_STRETCH_DUMP ? { snaps } : {}) });
         };
@@ -142,6 +152,7 @@ describe.skipIf(!ENV.JAMS)("the jams bar: the reference maps, each jam cleared a
             const st = trainState(eco.sim, eco, t, found ? found.train.cars[found.index].lever : 0);
             return st.kind === "stuck" ? `stuck:${st.why}` : st.kind;
           },
+          blockRule: () => !!eco.dispatcher,
         });
         const tick = hooks.tick;
         hooks.tick = () => {
@@ -220,9 +231,56 @@ describe.skipIf(!ENV.JAMS)("the jams bar: the reference maps, each jam cleared a
           for (const e of [...open.keys()]) close(e, now, "end");
         };
       }
+      // (Always: the first goods unloaded at a depot (s; null: none), and what the cards of standing trains said. Each
+      // second, each lever-on routed train standing still and not busy by its own choice (`STAND_BUSY`): its card's
+      // kind, counted; "unexplained" where the card gives no reason to stand (Running, Starting, Slowing, or Held up
+      // naming no train); "no train named" where it waits on another train's account but names none.)
+      let firstDelivery: number | null = null;
+      const cardKinds: Record<string, number> = {};
+      let unexplained = 0;
+      let unexplainedLongest = 0;
+      let noTrainNamed = 0;
+      const unexplainedRun = new Map<number, number>();
+      const unexplainedAt = new Map<number, number>();
+      const unexplainedLog: { at: number; name: string; kind: string; seconds: number }[] = [];
+      {
+        const eco = world.economy;
+        const sim = world.sim;
+        const second = hooks.second;
+        hooks.second = (now) => {
+          second?.(now);
+          for (const ev of eco.drainEvents()) if (ev.kind === "unloaded" && firstDelivery === null) firstDelivery = now;
+          const seen = new Set<number>();
+          for (const t of sim.trains()) {
+            const eng = t.cars.find((c) => c.kind === "engine");
+            if (!eng || eng.lever === 0 || t.derailed || !eco.lineIdOf.has(eng.id) || t.speed !== 0) continue;
+            const st = trainState(sim, eco, t, eng.lever);
+            if (STAND_BUSY.has(st.kind) && st.kind !== "starting" && st.kind !== "stopped") continue;
+            const k = st.kind === "stuck" ? `stuck:${st.why}` : st.kind;
+            cardKinds[k] = (cardKinds[k] ?? 0) + 1;
+            const by = (st as { by?: number }).by;
+            const none = k === "running" || k === "starting" || k === "slowing" || (k === "held-up" && by === undefined);
+            if (!none && by === undefined && (k === "line-wait" || k === "red-signal" || k === "stuck:parked")) noTrainNamed++;
+            if (none) {
+              seen.add(eng.id);
+              const n = (unexplainedRun.get(eng.id) ?? 0) + 1;
+              unexplainedRun.set(eng.id, n);
+              // (Counted from its third second: a train pulling away reads Starting for a second or two.)
+              if (n >= 3) unexplained++;
+              unexplainedLongest = Math.max(unexplainedLongest, n);
+              // (A stretch of 5 s or more logged, by when it began.)
+              if (n === 5) {
+                unexplainedAt.set(eng.id, unexplainedLog.length);
+                unexplainedLog.push({ at: now - 4, name: sim.nameOf(eng.id) || String(eng.id), kind: k, seconds: 5 });
+              } else if (n > 5) unexplainedLog[unexplainedAt.get(eng.id)!].seconds = n;
+            }
+          }
+          for (const e of [...unexplainedRun.keys()]) if (!seen.has(e)) unexplainedRun.delete(e);
+        };
+      }
       const r = runJams(world, SECONDS, hooks, seed);
       hooksEnd?.(SECONDS);
-      const line = { map: file, seed, jams: r.jams, arrivals: r.arrivals, byEngine: Object.fromEntries(Object.entries(r.byEngine).map(([e, n]) => [`${e} ${r.names[Number(e)]}`, n])), longestStand: r.longestStand, runningMean: Math.round(r.runningMean * 100) / 100, running: r.running, firstJam: r.firstJam, stuckBefore: r.stuckBefore, firstBreak: r.firstBreak, seconds: r.seconds, ms: Math.round(performance.now() - t0), log: r.log, ...(ENV.JAMS_SHADOW ? { shadow } : {}), ...(ENV.JAMS_STANDS ? { stands } : {}), ...(ENV.JAMS_STRETCH ? { stretch } : {}), ...(dispatch ? { dispatch: dispatch.summary() } : {}), ...(world.economy.dispatcher ? { dispatcher: { decisions: world.economy.dispatcher.decisions, reserved: world.economy.dispatcher.reservedRefused, unsafeRefused: world.economy.dispatcher.unsafeRefused, grants: world.economy.dispatcher.grants, detours: world.economy.dispatcher.detours, timedGo: world.economy.dispatcher.timedGo, timedWhy: Object.fromEntries(world.economy.dispatcher.timedWhy), overruled: Object.fromEntries([...world.economy.dispatcher.overruled].map(([k, v]) => [k, Math.round(v)])), heldBlocked: world.economy.dispatcher.heldBlocked, ms: msOf(world.economy.dispatcher.decisionMs), heldOrder: world.economy.dispatcher.heldOrder, notes: world.economy.dispatcher.notes, nextLegNotes: world.economy.dispatcher.nextLegNotes, perTrain: Object.fromEntries(world.economy.dispatcher.perTrain), offWay: world.economy.dispatcher.offWay, givenBack: world.economy.dispatcher.givenBack, offNotes: world.economy.dispatcher.offNotes } } : {}) };
+      const line = { map: file, seed, jams: r.jams, arrivals: r.arrivals, byEngine: Object.fromEntries(Object.entries(r.byEngine).map(([e, n]) => [`${e} ${r.names[Number(e)]}`, n])), longestStand: r.longestStand, runningMean: Math.round(r.runningMean * 100) / 100, running: r.running, firstJam: r.firstJam, stuckBefore: r.stuckBefore, standstills: r.standstills, firstStandstill: r.firstStandstill, firstDelivery, cards: { kinds: cardKinds, unexplained, unexplainedLongest, noTrainNamed, unexplainedLog: unexplainedLog.slice(0, 20) }, firstBreak: r.firstBreak, seconds: r.seconds, ms: Math.round(performance.now() - t0), log: r.log, ...(ENV.JAMS_SHADOW ? { shadow } : {}), ...(ENV.JAMS_STANDS ? { stands } : {}), ...(ENV.JAMS_STRETCH ? { stretch } : {}), ...(dispatch ? { dispatch: dispatch.summary() } : {}), ...(world.economy.dispatcher ? { dispatcher: { decisions: world.economy.dispatcher.decisions, reserved: world.economy.dispatcher.reservedRefused, unsafeRefused: world.economy.dispatcher.unsafeRefused, grants: world.economy.dispatcher.grants, detours: world.economy.dispatcher.detours, timedGo: world.economy.dispatcher.timedGo, timedWhy: Object.fromEntries(world.economy.dispatcher.timedWhy), overruled: Object.fromEntries([...world.economy.dispatcher.overruled].map(([k, v]) => [k, Math.round(v)])), heldBlocked: world.economy.dispatcher.heldBlocked, ms: msOf(world.economy.dispatcher.decisionMs), heldOrder: world.economy.dispatcher.heldOrder, notes: world.economy.dispatcher.notes, nextLegNotes: world.economy.dispatcher.nextLegNotes, perTrain: Object.fromEntries(world.economy.dispatcher.perTrain), offWay: world.economy.dispatcher.offWay, givenBack: world.economy.dispatcher.givenBack, offNotes: world.economy.dispatcher.offNotes } } : {}) };
       (globalThis as { process?: { stdout: { write(s: string): void } } }).process?.stdout.write(`\nJAMS ${JSON.stringify(line)}\n`);
     }, 3_600_000);
   }

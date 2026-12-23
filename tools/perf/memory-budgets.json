@@ -84,15 +84,16 @@
     "mobile.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 133.3,
-      "max": 142,
-      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
+      "measured": 125,
+      "max": 133,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 137.2, branch 125; max from one run, max = measured + the kind's margin. Before: Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "mobile.counts.geometries": {
       "kind": "count",
       "unit": "",
-      "measured": 711,
-      "max": 754
+      "measured": 630,
+      "max": 662,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 670, branch 630; max from one run, max = measured + the kind's margin."
     },
     "mobile.counts.textures": {
       "kind": "count",
@@ -110,8 +111,9 @@
     "mobile.counts.glBuffers": {
       "kind": "count",
       "unit": "",
-      "measured": 3135,
-      "max": 3324
+      "measured": 2814,
+      "max": 2955,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 2923, branch 2814; max from one run, max = measured + the kind's margin."
     },
     "mobile.counts.glTextures": {
       "kind": "count",
@@ -192,15 +194,16 @@
     "desktop.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 145.3,
-      "max": 155,
-      "why": "Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
+      "measured": 144.6,
+      "max": 154,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 151.4, branch 144.6; max from one run, max = measured + the kind's margin. Before: Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "desktop.counts.geometries": {
       "kind": "count",
       "unit": "",
-      "measured": 739,
-      "max": 784
+      "measured": 675,
+      "max": 709,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 699, branch 675; max from one run, max = measured + the kind's margin."
     },
     "desktop.counts.textures": {
       "kind": "count",
@@ -218,8 +221,9 @@
     "desktop.counts.glBuffers": {
       "kind": "count",
       "unit": "",
-      "measured": 3252,
-      "max": 3448
+      "measured": 3033,
+      "max": 3185,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 3109, branch 3033; max from one run, max = measured + the kind's margin."
     },
     "desktop.counts.glTextures": {
       "kind": "count",
@@ -263,20 +267,23 @@
     "warehouse.js.heapMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 66.4,
-      "max": 71
+      "measured": 61.1,
+      "max": 65,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 66.5, branch 61.1; max from one run, max = measured + the kind's margin."
     },
     "warehouse.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 254.7,
-      "max": 270
+      "measured": 218.6,
+      "max": 235,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 256.3, branch 218.6; max from one run, max = measured + the kind's margin."
     },
     "warehouse.counts.geometries": {
       "kind": "count",
       "unit": "",
-      "measured": 938,
-      "max": 985
+      "measured": 912,
+      "max": 958,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 953, branch 912; max from one run, max = measured + the kind's margin."
     },
     "warehouse.counts.textures": {
       "kind": "count",
@@ -293,8 +300,9 @@
     "warehouse.counts.glBuffers": {
       "kind": "count",
       "unit": "",
-      "measured": 4539,
-      "max": 4766
+      "measured": 4380,
+      "max": 4599,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 4556, branch 4380; max from one run, max = measured + the kind's margin."
     },
     "warehouse.counts.glTextures": {
       "kind": "count",

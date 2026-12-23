@@ -51,6 +51,14 @@ const players = num(await sql(`SELECT ${DAY}, COUNT(DISTINCT index1) AS players,
 const minutes = num(await sql(`SELECT ${DAY}, ROUND(SUM(_sample_interval * double1)) AS minutes FROM woodrail_stats WHERE blob1 = 'end' AND ${SHARED} AND ${SINCE} GROUP BY day ORDER BY day`), "minutes");
 const games = num(await sql(`SELECT ${DAY}, SUM(_sample_interval) AS games, SUM(_sample_interval * double2) AS new_games_all FROM woodrail_stats WHERE blob1 = 'start' AND ${SINCE} GROUP BY day ORDER BY day`), "games", "new_games_all");
 const minutesAll = num(await sql(`SELECT ${DAY}, ROUND(SUM(_sample_interval * double1)) AS minutes_all FROM woodrail_stats WHERE blob1 = 'end' AND ${SINCE} GROUP BY day ORDER BY day`), "minutes_all");
+// How legible the minutes are (activity-weeks.mjs): every stretch of play's length, for a typical one (the median);
+// each sharing player's minutes a day, for the busiest one's share (numbered here, no device ids leave this script);
+// and active minutes (src/stats/active.ts), only from builds that send them (double4 = 1).
+const stretches = num(await sql(`SELECT ${DAY}, ROUND(double1 * 10) AS m10, SUM(_sample_interval) AS n FROM woodrail_stats WHERE blob1 = 'end' AND ${SINCE} GROUP BY day, m10`), "m10", "n").map((r) => ({ day: r.day, minutes: r.m10 / 10, n: r.n }));
+const perDevice = num(await sql(`SELECT ${DAY}, index1 AS id, SUM(_sample_interval * double1) AS minutes FROM woodrail_stats WHERE blob1 = 'end' AND ${SHARED} AND ${SINCE} GROUP BY day, id`), "minutes");
+const playerNo = new Map();
+const minutesByPlayer = perDevice.map((r) => ({ day: r.day, player: playerNo.get(r.id) ?? playerNo.set(r.id, playerNo.size + 1).get(r.id), minutes: r.minutes }));
+const active = num(await sql(`SELECT ${DAY}, SUM(_sample_interval * double3) AS active_minutes, SUM(_sample_interval * double1) AS active_of_minutes FROM woodrail_stats WHERE blob1 = 'end' AND double4 = 1 AND ${SINCE} GROUP BY day ORDER BY day`), "active_minutes", "active_of_minutes");
 const [totals] = num(await sql(`SELECT COUNT(DISTINCT index1) AS players, SUM(_sample_interval) AS sessions FROM woodrail_stats WHERE blob1 = 'start' AND ${SHARED} AND ${SINCE}`), "players", "sessions");
 const [totalsAll] = num(await sql(`SELECT SUM(_sample_interval) AS games, SUM(_sample_interval * double2) AS new_games FROM woodrail_stats WHERE blob1 = 'start' AND ${SINCE}`), "games", "new_games");
 const [errors] = num(await sql(`SELECT SUM(_sample_interval) AS times FROM woodrail_stats WHERE blob1 = 'error' AND ${SINCE}`), "times");
@@ -134,13 +142,13 @@ const [itch] = read("itch-totals", [{}]);
 // One row a day, every source side by side.
 const days = [...new Set([...players, ...minutes, ...games, ...minutesAll, ...itchDaily].map((r) => r.day))].sort();
 const on = (rows, d, key) => rows.find((r) => r.day === d)?.[key] ?? 0;
-const daily = days.map((d) => ({ day: d, players: on(players, d, "players"), sessions: on(players, d, "sessions"), new_games: on(players, d, "new_games"), minutes: on(minutes, d, "minutes"), games: on(games, d, "games"), new_games_all: on(games, d, "new_games_all"), minutes_all: on(minutesAll, d, "minutes_all"), itch_views: on(itchDaily, d, "views"), itch_plays: on(itchDaily, d, "plays"), feedback: feedback.filter((f) => f.day === d && !ours(f)).length, snapshots: snapshots.filter((s) => day(s.at) === d).length, crashes: theirs(crashes).filter((c) => c.day === d).length }));
+const daily = days.map((d) => ({ day: d, players: on(players, d, "players"), sessions: on(players, d, "sessions"), new_games: on(players, d, "new_games"), minutes: on(minutes, d, "minutes"), games: on(games, d, "games"), new_games_all: on(games, d, "new_games_all"), minutes_all: on(minutesAll, d, "minutes_all"), active_minutes: Math.round(on(active, d, "active_minutes")), active_of_minutes: Math.round(on(active, d, "active_of_minutes")), itch_views: on(itchDaily, d, "views"), itch_plays: on(itchDaily, d, "plays"), feedback: feedback.filter((f) => f.day === d && !ours(f)).length, snapshots: snapshots.filter((s) => day(s.at) === d).length, crashes: theirs(crashes).filter((c) => c.day === d).length }));
 write("daily", daily);
 // Reach and depth, week by week and this week against last (the dashboard's top half).
 const today = new Date().toISOString().slice(0, 10);
 // (itch's numbers only where the hand-copied itch file has them: elsewhere unknown, not 0.)
 const itchDays = itchDaily.map((r) => r.day).sort();
 const itchSpan = itchDays.length ? { from: itchDays[0], through: itchDays[itchDays.length - 1] } : { from: "9999-12-31", through: "0000-01-01" };
-write("weekly", weekly(daily, goalsDaily, today, { itch: itchSpan }));
-write("compare", compare(daily, goalsDaily, today, { everyoneSince: EVERYONE_SINCE, itch: itchSpan }));
+write("weekly", weekly(daily, goalsDaily, today, { itch: itchSpan, stretches, byPlayer: minutesByPlayer }));
+write("compare", compare(daily, goalsDaily, today, { everyoneSince: EVERYONE_SINCE, itch: itchSpan, stretches, byPlayer: minutesByPlayer }));
 write("summary", [{ as_of: new Date().toISOString().slice(0, 10), days: DAYS, players: totals?.players ?? 0, sessions: totals?.sessions ?? 0, minutes: played?.minutes ?? 0, games: totalsAll?.games ?? 0, new_games_all: totalsAll?.new_games ?? 0, minutes_all: playedAll?.minutes ?? 0, errors: errors?.times ?? 0, snapshots: snapshots.length, snapshot_players: new Set(snapshots.map((s) => s.id)).size, crashes: theirs(crashes).length, crashes_ours: crashes.filter(ours).length, crashes_webgl: theirs(crashes).filter((c) => c.kind === "context-lost").length, feedback: feedback.filter((f) => !ours(f)).length, feedback_ours: feedback.filter(ours).length, open_issues: issues.length, itch_as_of: itch.as_of ?? "", itch_window: itch.window ?? "", itch_views: itch.views ?? 0, itch_plays: itch.browser_plays ?? 0, itch_downloads: itch.downloads ?? 0, itch_collections: itch.collections ?? 0, itch_ratings: itch.ratings ?? 0, itch_impressions_7d: itch.impressions_7d ?? 0, itch_ctr_7d: itch.ctr_7d ?? 0 }]);

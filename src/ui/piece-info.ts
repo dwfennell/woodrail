@@ -231,7 +231,7 @@ const LOOK_DETAIL: Partial<Record<CarLook, string>> = {
   "double-decker": "Two floors of passengers.",
   "first-class": "Comfy seats for passengers.",
   "bay-window": "Goes at the back. Its windows look out to the sides.",
-  royal: "The Royal Train's saloon: its riders pay double.",
+  royal: "The Royal Train's saloon: its riders pay three times the fare.",
 };
 
 /** An engine's numbers, kid-clear: how many cars it pulls, how fast, and what it needs. */

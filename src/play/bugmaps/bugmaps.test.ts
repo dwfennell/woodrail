@@ -90,12 +90,8 @@ const MAPS: { file: string; seconds: number; arrivals: number; what: string; kno
     // points (`Sections.comesInto`). oneOwner 11 → 14 then, still close following through points.)
     // (oneOwner came off 2026-11-26: the invariant now excuses a train following another nose to tail through points
     // on the same path, which is all this map's were.)
-    known: [
-      // (Load in place, 2026-11-16: a train of four wagons loading at the sawmill stands still there now (it crept under
-      // the crane before), and the trains queued behind it stand longer: engine 12 stands 5 s on piece 33 (256.5 s),
-      // well back from the train ahead, a piece short of where the core would book it.)
-      { invariant: "heldFree", why: "a train queued behind one loading in place held a piece short by a line wait (redesign step 5: sections grant by booking)" },
-    ],
+    // (heldFree came off 2026-12-10, routing redesign step 5: the train queued behind one loading in place (engine 12,
+    // piece 33) is held by sections' policy, which the booking core keeps (`Sections.policyHold`), not for want of track.)
   },
   // (Issue #29, 2026-11-05: "This train is blocked by a train all the way on the other side of the map!" (v154). The
   // routed train, and a hand-run one, waited for good on an engine parked across the map: on no line, standing in the
@@ -146,7 +142,8 @@ const MAPS: { file: string; seconds: number; arrivals: number; what: string; kno
     // (The Red line's timber train, engine 30, comes to 11: its line is the longest.)
     arrivals: 10,
     what: "issue #31: four trains stuck at signals from the start, a ring of slot waits",
-    known: [{ invariant: "heldFree", why: "engine 52 held in the ring of slot waits though the booking core would let it go (redesign steps 4–6)" }],
+    // (heldFree came off 2026-12-10, routing redesign step 5: what held engine 52 is a policy hold of sections' the core
+    // keeps (`Sections.policyHold`), and the shadow no longer learns one-way track (§6 F9).)
     // (The ring of slot waits at signals (30 → 44 → 34 → 52) no longer forms: every signal of a pair is a waiting point
     // sized for the train, 2026-11-09. 600 s on main: 58 stops, four trains standing the whole run; now 99, none over 42 s.)
   },

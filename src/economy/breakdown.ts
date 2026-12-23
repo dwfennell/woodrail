@@ -2,6 +2,7 @@ import { getPieceDef, pointsStateFor, pointsWayFrom, type Layout } from "../trac
 import { CAR_SPECS, flipCursor, nearestCursor, SIM_HZ, type Cursor, type Sim, type Train } from "../sim";
 import { waysFrom } from "../routing/graph";
 import { legFromCursor, runsLength, type PathRun } from "../game/route-path";
+import { smoothstepClamped } from "../lib/ease";
 
 /**
  * The breakdown crane (Game mode's Breakdown crane, tech-tree "breakdown"): a crane wagon in a train with an engine
@@ -97,8 +98,6 @@ export interface BreakdownHost {
   removed(): void;
 }
 
-const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
-
 /** The middle of car `i` of a train (between its two axles), into `out`. */
 function carMiddle(t: Train, i: number, out: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
   const a = t.world[2 * i];
@@ -158,7 +157,7 @@ export class Breakdown {
   /** How a crane's turret and rope stand now (its rest when it has no job). */
   poseOf(job: CraneJob): { slew: number; rope: number } {
     const p = job.phase;
-    const f = p === "drive" || p === "home" ? 0 : ease(job.t / (CRANE_STEPS[p] * SIM_HZ));
+    const f = p === "drive" || p === "home" ? 0 : smoothstepClamped(job.t / (CRANE_STEPS[p] * SIM_HZ));
     const rope = p === "lower" ? ROPE_REST + (ROPE_DOWN - ROPE_REST) * f : p === "lift" ? ROPE_DOWN - (ROPE_DOWN - ROPE_REST) * f * 0.8 : p === "set" ? ROPE_REST + (ROPE_DOWN - ROPE_REST) * 0.2 * (1 - f) : ROPE_REST;
     return { slew: job.slew, rope };
   }
@@ -322,7 +321,7 @@ export class Breakdown {
       return;
     }
     job.t++;
-    const f = ease(job.t / (CRANE_STEPS[job.phase] * SIM_HZ));
+    const f = smoothstepClamped(job.t / (CRANE_STEPS[job.phase] * SIM_HZ));
     if (job.phase === "swing") job.slew = job.slewTo * f;
     else if (job.phase === "lift") job.hoist = f;
     else if (job.phase === "set" && job.kind === "rerail") job.hoist = 1 - f;

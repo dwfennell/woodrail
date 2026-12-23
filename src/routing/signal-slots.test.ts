@@ -10,6 +10,7 @@ import { appendPiece, connectorRef, Layout, type PieceTypeId } from "../track";
 import { chain, loopOn } from "../economy/loop-fixtures";
 import { topologyOf, trainLength } from "../economy/sections";
 import { HarnessRun, INVARIANTS, signal, type Report, type Scenario } from "./harness";
+import { PLAN_AHEAD } from "./plan-ahead";
 import { JAM_FOLLOW } from "../game/situation-tips";
 import type { World } from "../game/world";
 
@@ -93,12 +94,15 @@ describe("signals: sections' waiting points (step 3)", { timeout: 120_000 }, () 
     const bothBase = together(base, 1800);
     const without = base.run(0);
     noBreaks(without);
-    // (Without the signal, never both at once in the stretch: the follower waits for the whole of it.)
-    expect(bothBase).toBe(0);
+    // (Without the signal, never both at once in the stretch: the follower waits for the whole of it. The dispatcher on, it
+    // runs in behind the leader going its way, signal or none: no stretch holds one train.)
+    if (!HarnessRun.dispatch) expect(bothBase).toBe(0);
     expect(both).toBeGreaterThan(10 * SIM_HZ);
     const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
     if (ENV.SHOW) console.log(`lineFollowers: arrivals ${r.arrivals} with the signal (both in the stretch ${(both / SIM_HZ).toFixed(1)} s), ${without.arrivals} without`);
-    expect(sum(r.arrivals)).toBeGreaterThan(sum(without.arrivals));
+    // (The dispatcher on: it follows in behind with or without the signal, so the signal adds no stops; none lost.)
+    if (HarnessRun.dispatch) expect(sum(r.arrivals)).toBeGreaterThanOrEqual(sum(without.arrivals));
+    else expect(sum(r.arrivals)).toBeGreaterThan(sum(without.arrivals));
   });
 
   it("againstSignal: a train going against a waiting point takes the whole stretch and never stops at it; one the other way waits at its loop", () => {
@@ -211,7 +215,8 @@ describe("signals: sections' waiting points (step 3)", { timeout: 120_000 }, () 
     for (const a of r.arrivals) expect(a).toBeGreaterThan(4);
   });
 
-  it("the follow hint (step 6, §7): a follower waiting 20 s for the leader going its way: a joint mid-stretch, where a signal makes a waiting point", () => {
+  // (Sections' hint: with the dispatcher on no follower waits for a stretch to empty, so it never shows.)
+  it.skipIf(HarnessRun.dispatch)("the follow hint (step 6, §7): a follower waiting 20 s for the leader going its way: a joint mid-stretch, where a signal makes a waiting point", () => {
     // (A longer stretch: the follower waits over 20 s for the leader to go through it.)
     const run = new HarnessRun(new Layout(), followers(false, 14));
     let spot = -1;
@@ -232,7 +237,8 @@ describe("signals: sections' waiting points (step 3)", { timeout: 120_000 }, () 
     expect(waitingPoints(run)).toBe(1);
   });
 
-  it("the follow hint says who waits (followWait), and the situation tip names the line and where they're bound", () => {
+  // (Sections' hint: with the dispatcher on no follower waits for a stretch to empty, so it never shows.)
+  it.skipIf(HarnessRun.dispatch)("the follow hint says who waits (followWait), and the situation tip names the line and where they're bound", () => {
     const run = new HarnessRun(new Layout(), followers(false, 14));
     let found: ReturnType<typeof run.sections.followWait> = null;
     for (let i = 0; i < 300 * SIM_HZ && !found; i++) {
@@ -251,6 +257,7 @@ describe("signals: sections' waiting points (step 3)", { timeout: 120_000 }, () 
       economy: {
         sections: run.sections,
         stalls: { stuckOf: () => null },
+        traffic: { intentOf: () => ({ stuck: null }) },
         lineIdOf: new Map(run.engines.map((e) => [e, 1])),
         lines: new Map([[1, { id: 1, name: "Red line" }]]),
         routeOf: () => ({ stops: [{ depotId: 1 }, { depotId: 2 }], next: 1 }),
@@ -264,7 +271,7 @@ describe("signals: sections' waiting points (step 3)", { timeout: 120_000 }, () 
     expect(sit?.engine).toBe(found!.engine);
     // Not before Signals is learned; not for a train the stall classifier says is stuck (another fix).
     expect(JAM_FOLLOW.look(w, { ...ctx, learned: new Set() })).toBeNull();
-    const stuck = { ...w, economy: { ...(w as unknown as { economy: object }).economy, stalls: { stuckOf: () => ({ kind: "in-way", by: 0, loop: true }) } } } as unknown as World;
+    const stuck = { ...w, economy: { ...(w as unknown as { economy: object }).economy, stalls: { stuckOf: () => ({ kind: "in-way", by: 0, loop: true }) }, traffic: { intentOf: () => ({ stuck: { kind: "in-way", by: 0, loop: true } }) } } } as unknown as World;
     expect(JAM_FOLLOW.look(stuck, ctx)).toBeNull();
   });
 
@@ -323,16 +330,22 @@ describe("signals: sections' waiting points (step 3)", { timeout: 120_000 }, () 
     const r = run.run(0);
     noBreaks(r);
     expect(r.stalls.begun).toBe(0);
+    // (With no signals, the dispatcher on, by its own rules: a plan would run it else, `plan-ahead.ts`, which signals keep off.)
+    const plan = PLAN_AHEAD.on;
+    PLAN_AHEAD.on = false;
     const base = new HarnessRun(new Layout(), paired(false));
+    PLAN_AHEAD.on = plan;
     const bothBase = together(base, 1800);
     const without = base.run(0);
     const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
     if (ENV.SHOW) console.log(`pairedFollowers: both in the stretch ${(both / SIM_HZ).toFixed(1)} s (${(bothBase / SIM_HZ).toFixed(1)} s with no signals); arrivals ${r.arrivals} (${without.arrivals})`);
-    expect(bothBase).toBe(0);
+    if (!HarnessRun.dispatch) expect(bothBase).toBe(0);
     // (The follower is in the stretch behind the leader, going its way, for a good while: 280 s here; 76 s before, when
     // half of each pair counted, and 0 with no signals.)
     expect(both).toBeGreaterThan(150 * SIM_HZ);
-    expect(sum(r.arrivals)).toBeGreaterThan(sum(without.arrivals));
+    // (The dispatcher on: it follows in behind with or without the signal, so the signal adds no stops; none lost.)
+    if (HarnessRun.dispatch) expect(sum(r.arrivals)).toBeGreaterThanOrEqual(sum(without.arrivals));
+    else expect(sum(r.arrivals)).toBeGreaterThan(sum(without.arrivals));
   });
 
   it("pairOpposed: one pair of signals mid-line, two trains starting toward each other: they pass at a loop, never nose to nose at the pair", () => {

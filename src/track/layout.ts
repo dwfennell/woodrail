@@ -75,6 +75,13 @@ const scratchA = createWorldConnector();
 const scratchB = createWorldConnector();
 const candidates: number[] = [];
 const detachScratch: number[] = [];
+const pieceScratch: number[] = [];
+
+/**
+ * The pieces' index (`queryPieces`) files each piece by its pose in cells this big (mm): about a piece's own size, so
+ * a placement check's query (its piece's reach and the largest piece's) looks in a few cells.
+ */
+const PIECE_CELL_SIZE = 256;
 
 export class Layout {
   private nextId = 1;
@@ -82,6 +89,11 @@ export class Layout {
   private readonly joinedTo = new Map<number, number>();
   private readonly jointMap = new Map<number, Joint>();
   private readonly freeConnectors = new SpatialHash(SPATIAL_CELL_SIZE);
+  /** Every piece (lifted too) by its pose, for `queryPieces`. */
+  private readonly pieceCells = new SpatialHash(PIECE_CELL_SIZE);
+  /** Each piece's place in `pieces`' order (the order `pieceIds` gives), for `queryPieces` to keep it. */
+  private readonly pieceOrder = new Map<number, number>();
+  private pieceSeq = 0;
   private readonly switchStates = new Map<number, number>();
   private readonly lifted = new Set<number>();
 
@@ -131,6 +143,7 @@ export class Layout {
   addPiece(type: PieceTypeId, pose: Pose, y = 0, flipped = false): number {
     const id = this.nextId++;
     this.pieces.set(id, { id, type, flipped, pose: { ...pose }, y });
+    this.indexPiece(id, pose, true);
     this.piecesVersion++;
     this.revision++;
     this.seatAll(id);
@@ -141,6 +154,7 @@ export class Layout {
   restorePiece(id: number, type: PieceTypeId, pose: Pose, y: number, flipped: boolean): boolean {
     if (this.pieces.has(id)) return false;
     this.pieces.set(id, { id, type, flipped, pose: { ...pose }, y });
+    this.indexPiece(id, pose, true);
     this.piecesVersion++;
     this.revision++;
     if (id >= this.nextId) this.nextId = id + 1;
@@ -154,6 +168,8 @@ export class Layout {
     if (!this.pieces.has(id)) return false;
     if (!this.lifted.delete(id)) this.detachAll(id);
     this.pieces.delete(id);
+    this.pieceCells.remove(id);
+    this.pieceOrder.delete(id);
     this.piecesVersion++;
     this.revision++;
     this.switchStates.delete(id);
@@ -227,6 +243,7 @@ export class Layout {
     if (!this.lifted.has(id)) this.detachAll(id);
     this.lifted.delete(id);
     this.pieces.set(id, { ...piece, pose: { ...pose }, y, flipped: flipped ?? piece.flipped });
+    this.indexPiece(id, pose, false);
     this.revision++;
     this.seatAll(id);
     return true;
@@ -244,6 +261,7 @@ export class Layout {
       const piece = this.pieces.get(id);
       if (!piece || this.lifted.has(id)) continue;
       this.pieces.set(id, { ...piece, pose: { ...pose } });
+      this.indexPiece(id, pose, false);
     }
     for (const id of poses.keys()) {
       const piece = this.pieces.get(id);
@@ -269,6 +287,33 @@ export class Layout {
       }
     }
   }
+
+  /** File a piece in the pieces' index where it now is; `added`: it's new to `pieces` (last in its order). */
+  private indexPiece(id: number, pose: Pose, added: boolean): void {
+    this.pieceCells.insert(id, pose.x, pose.z);
+    if (added) this.pieceOrder.set(id, this.pieceSeq++);
+  }
+
+  /**
+   * The pieces (lifted ones too) whose pose is within `reach` (mm) of (x, z), into `out`, in `pieceIds`' order: a
+   * check that scans for the first piece it meets, or every one, finds the same ones in the same order as a scan of
+   * every piece would, without visiting the rest. Returns how many.
+   */
+  queryPieces(x: number, z: number, reach: number, out: number[]): number {
+    this.pieceCells.query(x, z, reach, pieceScratch);
+    out.length = 0;
+    const r2 = reach * reach;
+    for (const id of pieceScratch) {
+      const p = this.pieces.get(id)!.pose;
+      const dx = p.x - x;
+      const dz = p.z - z;
+      if (dx * dx + dz * dz <= r2) out.push(id);
+    }
+    if (out.length > 1) out.sort(this.byOrder);
+    return out.length;
+  }
+
+  private readonly byOrder = (a: number, b: number): number => this.pieceOrder.get(a)! - this.pieceOrder.get(b)!;
 
   isLifted(id: number): boolean {
     return this.lifted.has(id);

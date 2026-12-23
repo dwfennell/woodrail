@@ -29,8 +29,9 @@ export type StatEvent =
   | { e: "goal"; id: string; n: number }
   /** A moment between goals the player doesn't see, once a railway (steps.ts). */
   | { e: "step"; id: string }
-  /** `goals`: how many were done by then (Game mode), where the stretch stopped. */
-  | { e: "end"; mode: string; minutes: number; goals?: number }
+  /** `goals`: how many were done by then (Game mode), where the stretch stopped. `active`: of `minutes`, the time
+   * someone was at it (src/stats/active.ts); builds before it send none. */
+  | { e: "end"; mode: string; minutes: number; active?: number; goals?: number }
   | { e: "error"; msg: string };
 
 /** What a batch holds, as the Worker reads it (`cloud/src/stats.ts`). */

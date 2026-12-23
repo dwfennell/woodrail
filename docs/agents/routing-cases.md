@@ -36,6 +36,8 @@ Run: `npx vitest run src/routing/cases/`. The table below: `rm -rf .cases; CASES
 
 The same cases run a second time with the dispatcher on (`cases-on-*.test.ts`, `shard(i, true)`), judged against their
 own list, `cases/known-on.ts` (`node tools/cases-known.mjs --on <dir>` from a `CASES_OUT` run's `shard-on-*.json`).
+None is wrong since small networks are run from a plan (`src/routing/plan-ahead.ts`, 2026-12-22): most of these cases are
+its, not the search's and its rules' (`PLAN_AHEAD=0` runs them by those). How the list came down before:
 Sections get every case right (`known.ts` is empty); the dispatcher got 109 wrong, 79 since a train heading for a
 single line's dead end counts as coming back (`DEAD_BACK`, 2026-11-25), 65 since a line it can't move with a spare
 end is handed to sections' swap planner (`HANDOFF`: the user's A1; no train held by both, the `twoOwners` invariant). 56 since a
@@ -49,7 +51,8 @@ two trains, the other granted into a dead end, are searched again with its grant
 29 since a train that has just turned round asks again at once (`TURN_ASK`: turned at a buffer that isn't its stop, it
 ran on past its grant: the wyes' mixes, fuzz seeds 13 and 37). 26 since a hand-run train's facing points are thrown to
 a free road on to more points when the road they lie for meets a routed train standing there or granted it coming the
-other way (`HAND_AHEAD`, the router's give-way done early: the line2/line3 mixes). 24 since sections weigh a train the
+other way (`HAND_AHEAD`, the router's give-way done early: the line2/line3 mixes; since routing redesign step 9 the
+router's own `freeRoad`, taken as the hand-run train comes to the points). 24 since sections weigh a train the
 dispatcher holds by its grant (`DISP_SECTIONS`: the crossing and ring2 mixes). 23 since a grant kept through a rebuild
 keeps only pieces it was granted (`KEEP_PIECES`: ring1 short). 14 since a stalled pair of trains of lines apart, a spare
 end on their line, is handed to sections to step one aside (`ASIDE`, the user's A1: the -spare 2×own set, fuzz seeds 94

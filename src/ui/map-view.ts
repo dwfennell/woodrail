@@ -1,5 +1,22 @@
 import type { MapMarker } from "../game/map-markers";
 import { declutterLabels, edgeNudge, rangeNudge, type LabelBox } from "./label-declutter";
+import { COMPACT_PEGS, LABEL_PEGS, pegRow } from "../game/line-pegs";
+
+/**
+ * A label's line pegs (spec 2026-12-10-station-line-pegs.md): a painted peg per line calling there, after its name.
+ * Both rows are drawn, the full label's (up to `LABEL_PEGS`) and the compact one's (up to `COMPACT_PEGS`), and css shows
+ * the one for the band, so a turn of the phone changes no markup. Empty for none.
+ */
+export function pegsHtml(colours: readonly string[] | undefined): string {
+  if (!colours || colours.length === 0) return "";
+  const row = (max: number, cls: string) => {
+    const r = pegRow(colours, max);
+    // (A colour from a save is any short string: only a hex colour is written into the markup.)
+    const pegs = r.colours.map((c) => `<i class="map-peg" style="background-color:${/^#[0-9a-f]{3,8}$/i.test(c) ? c : "#8a7a66"}"></i>`).join("");
+    return `<span class="map-pegs ${cls}" aria-hidden="true">${pegs}${r.more > 0 ? `<i class="map-pegs-more">+${r.more}</i>` : ""}</span>`;
+  };
+  return colours.length <= COMPACT_PEGS ? row(LABEL_PEGS, "all") : row(LABEL_PEGS, "full") + row(COMPACT_PEGS, "short");
+}
 
 export interface MapViewHandlers {
   /** A marker was tapped: go and look at it. */
@@ -195,7 +212,7 @@ export class MapView {
   /** Show these markers (rebuilt only when what they say changed). */
   show(markers: MapMarker[]): void {
     this.markers = markers;
-    const key = markers.map((m) => `${m.key}|${m.title}|${m.detail}|${m.fill ?? ""}|${m.icon ?? ""}|${m.glyph ?? ""}${m.locked ? "L" : ""}`).join(";");
+    const key = markers.map((m) => `${m.key}|${m.title}|${m.detail}|${m.fill ?? ""}|${m.icon ?? ""}|${m.glyph ?? ""}${m.locked ? "L" : ""}|${m.lines?.join(",") ?? ""}|${m.lineNames?.join(",") ?? ""}`).join(";");
     if (key === this.shownKey) return;
     this.shownKey = key;
     this.placedKey = "";
@@ -218,7 +235,9 @@ export class MapView {
       const bar = m.fill !== undefined ? `<span class="map-fill"><i style="width:${Math.round(m.fill * 100)}%"></i></span>` : "";
       // (A compact label, `.compact`, shows the name and a depot's goods icon alone: the line under it and the bar hidden.)
       const glyph = m.glyph ? `<i class="map-glyph">${m.glyph}</i>` : "";
-      b.innerHTML = `<span class="map-dot"></span><span class="map-text"><b>${m.title}${glyph}</b><span>${m.detail}</span>${bar}</span>`;
+      b.innerHTML = `<span class="map-dot"></span><span class="map-text"><b>${m.title}${glyph}${pegsHtml(m.lines)}</b><span>${m.detail}</span>${bar}</span>`;
+      // (The pegs' colours said in words, for a screen reader.)
+      if (m.lineNames && m.lineNames.length > 0) b.setAttribute("aria-label", `${m.title}, ${m.detail}. ${m.lineNames.join(", ")}`);
       this.layer.appendChild(b);
       this.els.set(m.key, b);
     }

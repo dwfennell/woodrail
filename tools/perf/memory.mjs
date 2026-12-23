@@ -26,7 +26,7 @@ const DESKTOP = args.includes("--desktop");
 /** Measure the moment it's ready, not once its background work has settled (what grows after load), and sample every 10 s. */
 const EARLY = args.includes("--early");
 mkdirSync(OUT, { recursive: true });
-const MAPS = { late: "late-game.txt", sandbox: "big-sandbox.txt", fresh: null };
+const MAPS = { late: "late-game.txt", sandbox: "big-sandbox.txt", features: "features.txt", warehouse: "warehouse.txt", fresh: null };
 
 const server = await preview({ root: ROOT, preview: { port: 0 }, logLevel: "warn" });
 const BASE = server.resolvedUrls.local[0];

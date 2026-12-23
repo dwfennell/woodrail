@@ -265,7 +265,7 @@ await p.evaluate(() => document.querySelector(".places-sec.treats")?.scrollIntoV
 await p.waitForTimeout(400);
 await shot("4-treats");
 await p.keyboard.press("Escape");
-await p.evaluate(() => window.woodrail.hud.closeCards?.());
+await p.evaluate(() => window.woodrail.hud.hideCards());
 await p.waitForTimeout(500);
 
 // ---- 5. The paint shop -----------------------------------------------------------------------------------------------

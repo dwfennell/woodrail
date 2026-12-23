@@ -315,12 +315,17 @@ export function generateRegion(seed: number, region: Region, options: { starter:
   return last!;
 }
 
-/** Shared noise tables per seed (building one is slow-ish). */
+/**
+ * Shared noise tables per seed, the few made last (a map's hills and trees: two, and a region's meander). One is
+ * 256 kB, and made again in about a millisecond: kept up to 17, a map's regions held 3.8 MB of them (15) for good.
+ * Asked for once a square (`rawHeight`, `treeHere`): a hit is a lookup alone, and the oldest goes when one's made.
+ */
 const noiseCache = new Map<number, (x: number, y: number) => number>();
+const NOISE_KEPT = 4;
 function noise(seed: number): (x: number, y: number) => number {
   let n = noiseCache.get(seed);
   if (!n) {
-    if (noiseCache.size > 16) noiseCache.clear();
+    if (noiseCache.size >= NOISE_KEPT) noiseCache.delete(noiseCache.keys().next().value!);
     noiseCache.set(seed, (n = valueNoise(seed)));
   }
   return n;

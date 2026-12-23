@@ -1,5 +1,6 @@
 import { buildFeedback, feedbackBody, feedbackCopyText, jpegShot, sendFeedback, type FeedbackKind, type FeedbackPayload, type Sent } from "../feedback/feedback";
 import type { GameMode } from "../game/modes";
+import { chip, el } from "./dom";
 
 export interface FeedbackSheetHandlers {
   /** Save, then the mode's map as "Copy map for a bug report" copies it, and the mode. */
@@ -11,23 +12,6 @@ export interface FeedbackSheetHandlers {
   toast(message: string): void;
   /** Send the body (a seam for tests; the game's is `sendFeedback` to the Worker). */
   send?(body: string): Promise<Sent>;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-
-function chip(label: string, cls: string, onClick: () => void): HTMLButtonElement {
-  const b = el("button", `chip text ${cls}`.trim(), label);
-  b.type = "button";
-  b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onClick();
-  });
-  return b;
 }
 
 /** A checkbox with its label, the whole row a 44 px target. */

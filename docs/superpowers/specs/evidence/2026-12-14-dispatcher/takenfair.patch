@@ -1,0 +1,62 @@
+diff --git a/src/routing/dispatcher.ts b/src/routing/dispatcher.ts
+index f1e33b55..50c04be4 100644
+--- a/src/routing/dispatcher.ts
++++ b/src/routing/dispatcher.ts
+@@ -220,6 +220,9 @@ export const DEAD_TREE = { on: ((globalThis as { process?: { env: Record<string,
+ export const BOOKED_TREE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).BOOKED_TREE !== "0" };
+ /** A routed train's way planned through its line's kept ways at points (the router's stickiness, `WayMemory`): ROUTE_KEEP=0 off. */
+ export const ROUTE_KEEP = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROUTE_KEEP !== "0" };
++/** A train blocked `TAKEN_FAIR_S` by others' grants has its way next (`wantWay`): TAKEN_FAIR=0 off. */
++export const TAKEN_FAIR = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).TAKEN_FAIR === "1" };
++const TAKEN_FAIR_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).TAKEN_FAIR_S ?? 20);
+ /** A train whose way on is a loop's other road that never joins its booked way again has its way built afresh (`deadBranch`); DEAD_BRANCH=0 off. */
+ export const DEAD_BRANCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_BRANCH !== "0" };
+ /** Two trains each refused onto a single line for the other, both standing, moving apart, a loop on the way: the longer waiter goes (`SINGLE_TIE`); SINGLE_TIE=0 off. */
+@@ -532,6 +535,8 @@ export class Dispatcher {
+     return this.handedOff.has(engine);
+   }
+   private sigs = new Map<number, string>();
++  /** `TAKEN_FAIR`: a long-blocked train's way on to its next waiting place (engine → pieces). */
++  private readonly wantWay = new Map<number, Set<number>>();
+   /** The signal at each held train's hold's end (joint ref → train id), for `holdEndAt`. */
+   private gate = new Map<number, number>();
+   private gateVer = 0;
+@@ -1755,6 +1760,38 @@ export class Dispatcher {
+     }
+     if (unsafeBy >= 0) headBy = unsafeBy;
+     if (reservedBy >= 0) headBy = reservedBy;
++    // (`TAKEN_FAIR`: a train blocked `TAKEN_FAIR_S`, its way on to its next waiting place taken by others' grants, wants
++    // that way: another train's move onto it (not one standing on it, which must clear it) isn't granted while the one
++    // that wants it has waited longer (two lines round a ring with two loops: the lone train going the other way, its
++    // way taken by the pair's grants in turn, 26 stops to their 105).)
++    if (TAKEN_FAIR.on) {
++      const tt = wayAt(ways[k], placed[k], ts[k]);
++      if (to >= 0) {
++        this.wantWay.delete(engine);
++        const here = new Set(tt.pos[tt.at]);
++        const path = this.pathTo(tt, to);
++        for (const [e, want] of this.wantWay) {
++          if (e === engine || !this.holdsBy.has(e)) continue;
++          const oh = this.holdsBy.get(e)!;
++          if (oh.stood < 0 || (h.stood >= 0 && oh.stood >= h.stood)) continue;
++          if ([...here].some((p) => want.has(p))) continue;
++          if (path.some((n) => tt.pos[n].some((p) => !here.has(p) && want.has(p)))) {
++            headBy = e;
++            to = -1;
++            break;
++          }
++        }
++      } else if (r.first[0] < 0 && h.stood >= 0 && this.host.sim.ticks - h.stood >= TAKEN_FAIR_S * 120) {
++        const want = new Set<number>();
++        for (let i = tt.succ[tt.at][0] ?? -1, n = 0; i >= 0 && n < 200; n++) {
++          for (const p of tt.pos[i]) want.add(p);
++          if (tt.wait[i] || tt.turned[i]) break;
++          i = tt.succ[i][0] ?? -1;
++        }
++        for (const p of tt.pos[tt.at]) want.delete(p);
++        this.wantWay.set(engine, want);
++      }
++    }
+     this.decisions++;
+     this.decisionMs.push(performance.now() - t0);
+     h.singleWait = singleBy >= 0 ? singleBy : headBy;

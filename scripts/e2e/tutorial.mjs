@@ -3,34 +3,25 @@
 // phone, the hints switching to fingers); its last card leads into the goals (Show me lights up); it's not shown
 // again; "Show controls" in the menu brings it back; "Skip tutorial" closes it. It keeps off the middle of the map at
 // 360×740, 667×375 and 1280×800. Starts its own dev server on any free port. Chromium as for e2e:roads.
-import { existsSync } from "node:fs";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
+import { boot } from "./lib/boot.mjs";
 import { shot } from "./lib/shot.mjs";
 
-const server = await createServer({ server: { port: 0, strictPort: false }, logLevel: "warn" });
-await server.listen();
-await server.warmupRequest("/src/main.ts");
-const URL = `${server.resolvedUrls.local[0].replace(/\/$/, "")}/#seed-7`;
+// On lib/boot.mjs's defaults, but a first visit: the help card not marked seen (`helpSeen: false`). The test clock:
+// the camera's glides and the coach's steps run on the game's own time, and nothing here is looked at mid-way through
+// one (each step waits for the camera to stand still). DPR 1 on the phones: the checks are of boxes in CSS pixels.
+// Battery saver on the desktop page: none looks at its pixels.
+const e2e = boot("tutorial", { helpSeen: false });
+const { check, suite, errors } = e2e;
+const HASH = "#seed-7";
 // A page loaded again (a reload, or a second page in the same browser beside one still running the game): on
 // SwiftShader under load that took 90–290 s to reach the title (a second page beside a running one), so these waits have
 // room. What they wait for is unchanged.
 const LOAD_MS = 420000;
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
 const OUT = process.env.SHOTS;
-const results = [];
-const check = (name, ok, detail = "") => {
-  results.push({ name, ok, detail });
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`);
-};
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const errors = [];
 
 /** A fresh profile into Game mode (nothing seen: no help, no tutorial). */
-async function firstVisit(ctx) {
-  const p = await ctx.newPage();
-  p.on("pageerror", (e) => errors.push(String(e)));
-  await p.goto(URL);
+async function firstVisit(opts) {
+  const p = await e2e.page({ ...opts, hash: HASH });
   await p.waitForFunction(() => !!window.woodrail && document.querySelector(".title-card.mode-game .title-buttons .primary") !== null, null, { timeout: 180000 });
   await p.evaluate(() => document.querySelector(".title-card.mode-game .title-buttons .primary").click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
   // (And the loading screen gone: a #seed- link skips the title and starts play only once its entry has played, the
@@ -61,9 +52,9 @@ const until = async (p, n, act) => {
 };
 
 // ---- desktop: keys and the wheel ----
-{
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
-  const p = await firstVisit(ctx);
+suite.add("desktop", async () => {
+  const p = await firstVisit({ viewport: { width: 1280, height: 800 }, touch: false });
+  const ctx = p.context();
   const c0 = await coach(p);
   check("a first visit shows the camera tutorial, not the help card", !!c0 && !(await helpShown(p)) && /Move around/.test(c0.title) && !c0.touch, JSON.stringify(c0));
   const b0 = await box(p);
@@ -110,7 +101,7 @@ const until = async (p, n, act) => {
   {
     const q = await ctx.newPage();
     q.on("pageerror", (e) => errors.push(String(e)));
-    await q.goto(URL, { waitUntil: "domcontentloaded", timeout: LOAD_MS });
+    await q.goto(`${await e2e.url()}${HASH}`, { waitUntil: "domcontentloaded", timeout: LOAD_MS });
     await q.waitForFunction(() => !!window.woodrail && document.querySelector(".title-card.mode-game .title-buttons .primary") !== null, null, { timeout: LOAD_MS });
     await q.evaluate(() => document.querySelector(".title-card.mode-game .title-buttons .primary").click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
     await q.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown, null, { timeout: LOAD_MS });
@@ -182,12 +173,12 @@ const until = async (p, n, act) => {
   await p.evaluate(() => [...document.querySelectorAll(".menu .menu-item")].find((b) => b.textContent === "How to play").click());
   check("“How to play” while it's up shows the help card instead, not both (QA)", !(await coach(p)) && (await helpShown(p)));
   await ctx.close();
-}
+});
 
 // ---- a phone: a finger; held upright and on its side ----
-for (const [w, h] of [[360, 740], [667, 375]]) {
-  const ctx = await b.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-  const p = await firstVisit(ctx);
+for (const [w, h] of [[360, 740], [667, 375]]) suite.add(`phone-${w}`, async () => {
+  const p = await firstVisit({ viewport: { width: w, height: h }, touch: true });
+  const ctx = p.context();
   const c0 = await coach(p);
   const b0 = await box(p);
   if (OUT) await shot(p, `${OUT}/coach-${w}x${h}.png`);
@@ -233,11 +224,6 @@ for (const [w, h] of [[360, 740], [667, 375]]) {
     check("Skip tutorial (a tap) closes it", !(await coach(p)) && !(await helpShown(p)));
   }
   await ctx.close();
-}
+});
 
-check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
-await b.close();
-await server.close();
-const failed = results.filter((r) => !r.ok).length;
-console.log(`\n${results.length - failed}/${results.length} passed`);
-process.exit(failed ? 1 : 0);
+await e2e.finish();

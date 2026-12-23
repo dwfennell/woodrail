@@ -6,7 +6,14 @@ import { siteWhy } from "./industries";
 import { editLine } from "./lines";
 import { BRIDGE_JOIN_HINT, BRIDGE_KNOWN_HINT, BUY_LAND_COINS, BUY_LAND_HINT, goalTickTitle, GOALS, payGoal, plotsBought, GoalTracker, NOTHING_ACROSS_HINT, NOTHING_ACROSS_KNOWN, MAKE_SWITCH_HINT, OPEN_INDUSTRY_GOALS, secondEngineTip, SAWMILL_JOIN_HINT, SWITCH_JOIN_HINT, SWITCH_ORDERED_HINT, TWO_TRAINS_HINT, trayRing } from "./goals";
 import mainSrc from "../main.ts?raw";
+// (A guide's Show me: src/game/tips-controller.ts, out of main.ts.)
+import tipsSrc from "./tips-controller.ts?raw";
+// (The research picker, a blueprint learned and the growth sheet: src/game/research-controller.ts, out of main.ts.)
+import researchSrc from "./research-controller.ts?raw";
+import traySrc from "./tray-gate.ts?raw";
 import panelSrc from "../ui/workshop-panel.ts?raw";
+// (The workshop's card and its order handlers: src/game/yards-controller.ts, out of main.ts.)
+import yardsSrc from "./yards-controller.ts?raw";
 import { Crafting, keepsForOrder } from "./crafting";
 import { buildStarterWorld, createWorld, fixedPieces, plotsForSale, STARTER_SEED, syncIndustries, unlockPlot, type World } from "./world";
 import { Editor } from "../editor/editor";
@@ -436,8 +443,10 @@ describe("GoalTracker", () => {
     expect(trayRing(goal("learn-switches"), w)).toBe(null);
     expect(trayRing(goal("place-workshop"), w)).toBe("depot-workshop");
     // The tray's ring follows the current goal (not "a workshop while none is placed"), redrawn when one ticks.
-    expect(mainSrc).toMatch(/item\.type === trayRing\(goals\.current\(\), game\.world\)/);
-    expect(mainSrc).not.toMatch(/item\.type === "depot-workshop" && workshops\(game\.world\)\.length === 0/);
+    // (The tray's gating is src/game/tray-gate.ts; main.ts hands it the current goal.)
+    expect(traySrc).toMatch(/item\.type === trayRing\(this\.host\.currentGoal\(\), game\.world\)/);
+    expect(mainSrc).toMatch(/currentGoal: \(\) => goals\.current\(\)/);
+    for (const src of [mainSrc, traySrc]) expect(src).not.toMatch(/item\.type === "depot-workshop" && workshops\(game\.world\)\.length === 0/);
   });
 
   it("research switches: done once learned; with no school, the hint says to place one", () => {
@@ -459,7 +468,7 @@ describe("GoalTracker", () => {
     expect(g.hint).toBe(MAKE_SWITCH_HINT);
     // Show me: the workshop alone, its card opened to choose from (not the sawmill's planks).
     expect(g.guide(w)).toMatchObject({ points: [w.layout.getPiece(piece)!.pose], marks: [w.layout.getPiece(piece)!.pose], card: w.economy.depotAtPiece(piece)!.id });
-    expect(mainSrc).toMatch(/if \(guide\.card !== undefined\) interaction\.openDepotCard\(guide\.card\);/);
+    expect(tipsSrc).toMatch(/if \(guide\.card !== undefined\) interaction\.openDepotCard\(guide\.card\);/);
     // Nothing ordered: the workshop keeps no planks, and planks in its yard alone don't tick it.
     const p = Progress.fresh();
     p.learned.add("switches");
@@ -487,7 +496,7 @@ describe("GoalTracker", () => {
     // The game passes the toy box and the orders to the goals.
     expect(mainSrc).toContain("const ctx = { learned: progress.learned, owned: progress.owned, orders: progress.orders };");
     // An order on the card is heard at once (when idle, no frame comes to poll the goals).
-    expect(mainSrc).toMatch(/crafting\.order\(id\);\s*showWorkshop\(true\);\s*checkGoals\(true\);/);
+    expect(yardsSrc).toMatch(/crafting\.order\(id\);\s*showWorkshop\(true\);\s*checkGoals\(true\);/);
   });
 
   it("switches learned by research tick neither workshop goal (QA: both ticked with no workshop placed)", () => {
@@ -655,10 +664,10 @@ describe("place-workshop guide", () => {
     expect(secondEngineTip(0, 1)).toBe("Make an engine at the workshop");
     expect(secondEngineTip(0, 2)).toBe("");
     // The game's "Learned" toast folds them in; the News has them as two lines (what was learned, the new goal).
-    expect(mainSrc).toMatch(/goals\.openedBy\(id, progress\.learned\)/);
-    expect(mainSrc).toMatch(/note\(\{ kind: "milestone", text: goalLine \}/);
-    expect(mainSrc).toMatch(/learnedText\(\{[^}]*goal: goalLine/);
-    expect(mainSrc).toMatch(/hud\.toast\(said\.toast/);
+    expect(researchSrc).toMatch(/goals\(\)\.openedBy\(id, progress\.learned\)/);
+    expect(researchSrc).toMatch(/note\(\{ kind: "milestone", text: goalLine \}/);
+    expect(researchSrc).toMatch(/learnedText\(\{[^}]*goal: goalLine/);
+    expect(researchSrc).toMatch(/hud\.toast\(said\.toast/);
   });
 
   it("two trains at once, with one train on the map, says to put the second engine on first; Show me opens Engines", () => {

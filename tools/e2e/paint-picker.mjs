@@ -163,7 +163,7 @@ if (shop) {
   const card = await p.evaluate(() => document.querySelector(".depot-card:not([hidden])")?.textContent ?? "");
   check("3. its card lists Paint", /Paint/.test(card), card.slice(0, 160));
   await p.keyboard.press("Escape");
-  await p.evaluate(() => window.woodrail.hud.closeCards?.());
+  await p.evaluate(() => window.woodrail.hud.hideCards());
 }
 check("3. the sheet has your own colours", (await openSheet()) && (await p.evaluate(() => document.querySelectorAll(".paint-colour").length)) >= 20);
 const noPaint = await p.evaluate(() => ({ go: document.querySelector(".paint-own-go")?.textContent, off: document.querySelector(".paint-own-go")?.disabled, wagons: document.querySelector(".paint-wagons")?.textContent }));
