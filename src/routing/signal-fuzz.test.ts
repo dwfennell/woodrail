@@ -17,7 +17,7 @@ import { fuzz, ringFuzz } from "./scenarios";
  *   its block (but a block that loops back to its signal, as a ring with one, holding only the train coming round to
  *   it: its own tail).
  * - **redForNothing:** a train never stands at a plain block's red for more than two ticks with its block clear of other
- *   trains, the signal not held, and no leave past it it waits for (`Sections.mayPass`).
+ *   trains, the signal not held, and no leave past it it waits for (`Sections.mayPass`, or a plan's).
  * - Every harness invariant (`redRun`: no train runs a red; `deadlock`), and a stall only with a signal ring or where the
  *   seed stalls without signals. (A signal laid inside a passing loop's road, too close to the points for a train to wait
  *   at clear of them, is passed (routing redesign §4.4): ring fuzz seeds 2 and 6 no longer stand there.)
@@ -130,7 +130,11 @@ function watched(sc: Scenario, seed: number, found: Found): Scenario {
             gatedSince.delete(id);
             continue;
           }
-          if (!sections.mayPass(m.at, id)) {
+          // (…or the plan's leave (`plan-ahead.ts`), for a train it runs or whose plan is being made: it waits its turn.)
+          const engine = sim.getTrain(id)!.cars.find((c) => c.kind === "engine")?.id ?? -1;
+          const plan = run.dispatcher?.planAhead;
+          const plans = !!plan && (plan.has.has(engine) || plan.waits(engine)) && sim.signalOwner?.clearFor(m.at, id) === false;
+          if (plans || !sections.mayPass(m.at, id)) {
             redRun.delete(id);
             const since = gatedSince.get(id) ?? tick;
             gatedSince.set(id, since);

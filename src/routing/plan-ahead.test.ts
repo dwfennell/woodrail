@@ -4,7 +4,7 @@ import type { CarKind } from "../sim";
 import { trainLength } from "../sim/train-cars";
 import { appendPiece, connectorRef, Layout } from "../track";
 import { chain, loopOn } from "../economy/loop-fixtures";
-import { HarnessRun, signal, type Scenario } from "./harness";
+import { HarnessRun, type Scenario } from "./harness";
 import { elemsOf, oracle } from "./oracle";
 import { oTrains } from "./cases/train-view";
 import { planGraph, runOut, type PlanAheadTrain } from "./plan-graph";
@@ -40,7 +40,7 @@ function trainsOf(h: HarnessRun): PlanAheadTrain[] {
     const t = h.sim.findCar(e)!.train;
     const stops = h.routes.get(e)!.stops;
     const as = new Map(stops.map((p) => [p, [p]]));
-    return { key: e, elems: elemsOf(h.layout, t, 16), length: trainLength(t), stops: stops.map((p) => as.get(p)!) };
+    return { key: e, elems: elemsOf(h.layout, t, 16), length: trainLength(t), stops: stops.map((p) => as.get(p)!), next: h.routes.get(e)!.next };
   });
 }
 const broken = (h: HarnessRun) => INVARIANTS.filter((i) => h.checks.broke[i].count > 0).map((i) => `${i}: ${h.checks.broke[i].first[0]}`);
@@ -180,18 +180,5 @@ describe("with the dispatcher on, a small network is run from a plan", () => {
     expect(h.dispatcher!.planAhead!.stats.dropped.get("changed")).toBe(1);
     expect(taken).toBe(1);
     expect(h.checks.broke.pinned.count).toBe(0);
-  }, 60_000);
-
-  it("a signal on it: the dispatcher's, as before", () => {
-    const h = dispatched({
-      ...ringLinesBothWays,
-      build: (layout) => {
-        const b = ringLinesBothWays.build(layout);
-        signal(layout, b.trains[0].pieceId, 1);
-        return b;
-      },
-    });
-    h.run(20);
-    expect(h.dispatcher!.planAhead!.has.size).toBe(0);
   }, 60_000);
 });
