@@ -40,6 +40,59 @@ def slot(name):
     return f"slot {name}"
 
 
+# ——— Carved woodwork, for the yards' buildings (their fronts look toward -z) ———
+
+
+def dress_walls(k, g, x, z, w, d, h, y=4, boards=True, trim=CREAM, foot=STONE):
+    """A plain block's joinery: a stone course round its foot, a board up each corner, an eaves board, and (`boards`)
+    battens up its walls, a hair proud. Each part stands out by its own amount, so no two share a face."""
+    g.add(k.box(k.paint(foot), w + 1.8, 2.2, d + 1.8, 0.4, x, y, z, seg=1))
+    t = k.paint(trim)
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            g.add(k.box(t, 2.6, h - 3, 2.6, 0, x + sx * (w / 2 - 0.7), y + 1.8, z + sz * (d / 2 - 0.7)))
+    g.add(k.box(t, w + 1.5, 1.7, d + 1.5, 0, x, y + h - 2.4, z))
+    if boards:
+        n = max(2, round((w - 6) / 4.2))
+        for i in range(n + 1):
+            for s in (-1, 1):
+                g.add(k.box(k.wood, 0.8, h - 4, 1.1, 0, x - (w - 6) / 2 + (w - 6) * i / n, y + 2, z + s * (d / 2 - 0.25)))
+        n = max(2, round((d - 6) / 4.2))
+        for i in range(n + 1):
+            for s in (-1, 1):
+                g.add(k.box(k.wood, 0.7, h - 4, 0.8, 0, x + s * (w / 2 + 0.1), y + 2, z - (d - 6) / 2 + (d - 6) * i / n))
+
+
+def dress_door(k, g, x, front, w, h, color, y=4, knob=True):
+    """Panels, posts, a hood and a step round a plain door `w` by `h` on a front wall at z = `front`."""
+    c, t = k.paint(color), k.paint(CREAM)
+    for s in (-1, 1):
+        for y0, tall in ((0.1, 0.32), (0.52, 0.36)):
+            g.add(k.box(c, w * 0.3, h * tall, 1.0, 0, x + s * w * 0.21, y + h * y0, front - 1.25))
+        g.add(k.box(t, 1.3, h + 0.6, 2.8, 0, x + s * (w / 2 + 0.6), y, front - 0.7))
+    g.add(k.box(t, w + 4.6, 1.5, 4.2, 0.3, x, y + h + 0.2, front - 1.4, seg=1))
+    g.add(k.box(k.paint(STONE), w + 3.4, 1.0, 4.4, 0.3, x, y, front - 2.5, seg=1))
+    if knob:
+        g.add(k.ball(k.paint(GOLD), 0.7, x + w * 0.4, y + h * 0.48, front - 1.7))
+
+
+def dress_window(k, g, x, y, front, w, h):
+    """A frame, glazing bars and a sill round a plain pane `w` by `h`, its foot at `y`, on a front wall at `front`."""
+    t = k.paint(CREAM)
+    for s in (-1, 1):
+        g.add(k.box(t, 1.1, h + 0.6, 2.4, 0, x + s * (w / 2 + 0.3), y - 0.3, front - 0.5))
+    g.add(k.box(t, w + 3.2, 1.2, 3.0, 0, x, y + h - 0.2, front - 0.6))
+    g.add(k.box(t, w + 3.8, 1.2, 4.0, 0, x, y - 1.0, front - 0.8))
+    g.add(k.box(t, 0.8, h, 1.0, 0, x, y, front - 0.8), k.box(t, w, 0.8, 0.9, 0, x, y + h * 0.5, front - 0.8))
+
+
+def ridge_cap(k, g, x, z, w, top, color):
+    """A roll along a k.roof's ridge (its top at `top`), a brass ball at each end."""
+    g.add(k.cylX(k.paint(color), 1.5, w - 1.4, x, top - 0.5, z, 10))
+    for s in (-1, 1):
+        g.add(k.ball(k.paint(GOLD), 1.3, x + s * (w / 2 - 0.4), top + 0.2, z))
+
+
 # ——— Building details ———
 
 
@@ -409,6 +462,14 @@ def industry_workshop(k):
     g.add(k.box(k.paint(CREAM), 33, 2.4, 2.2, 0.8, x, PAD + 27.2, front - 0.4))
     for wx in (x - 30, x + 30):
         g.add(winZ(k, wx, PAD + 15, front, 12, 10))
+    dress_walls(k, g, x, z, w, d, h)
+    ridge_cap(k, g, x, z, w + 5, PAD + h + 12.5, slot("doors"))
+    for s in (-1, 1):
+        for y0, tall in ((3, 7.5), (16.5, 7.5)):
+            g.add(k.box(k.paint(slot("doors")), 10, tall, 1.0, 0, x + s * 7.6, PAD + y0, front - 1.3))
+        g.add(k.box(k.paint(GOLD), 0.9, 4, 1.4, 0.2, x + s * 2.2, PAD + 11, front - 2.0, seg=1))
+        for hy in (5, 21):
+            g.add(k.box(k.paint(DARK), 5, 0.9, 0.8, 0, x + s * 12, PAD + hy, front - 1.9))
     g.add(k.box(k.paint("#a8553a"), 7, 12, 7, 1.8, x + 26, PAD + h + 2, z + 10))
     # Sign board standing on the ridge.
     ridge = PAD + h - 0.5 + 13
@@ -447,6 +508,13 @@ def industry_sawmill_shed(k):
             top = under - abs(pz - ridge_z) * math.tan(pitch) + 1.5
             g.add(k.box(post, 5, top, 5, 1.4, px, 0, pz))
             g.add(k.box(post, 7.5, 3, 7.5, 1.2, px, 0 if pz < 0 else PAD, pz))
+            g.add(k.box(k.paint(GOLD), 5.5, 1, 5.5, 0, px, 14, pz))
+            # A knee brace from each post in under the roof, along the shed.
+            knee = Node()
+            knee.add(k.box(post, 2.4, 16, 2.2, 0.4, 0, -8, 0, seg=1))
+            knee.rotation.z = 0.8 if px < 40 else -0.8
+            knee.position.set(px + (7 if px < 40 else -7), top - 10, pz)
+            g.add(knee)
     # The saw table: a beech block with a cream top and a slot for the blade (centred at y 22).
     g.add(k.box(k.wood, 44, 13, 26, 2.5, 44, PAD, 74))
     g.add(k.box(k.paint(CREAM), 44, 1.6, 26, 0.7, 44, PAD + 12.4, 74))
@@ -485,6 +553,9 @@ def industry_forest_hut(k):
     g.add(k.roof(k.paint(slot("roof")), w + 5, d + 5, 11, x, PAD + h - 0.5, z, 3))
     g.add(k.box(k.paint("#9a4a2c"), 9, 16, 1.6, 0.8, x - 6, PAD, front - 0.4))
     g.add(winZ(k, x + 7, PAD + 9, front, 7, 7))
+    dress_walls(k, g, x, z, w, d, h)
+    dress_door(k, g, x - 6, front, 9, 16, "#9a4a2c")
+    ridge_cap(k, g, x, z, w + 5, PAD + h + 10.5, slot("roof"))
     g.add(k.cyl(k.paint(DARK), 1.8, 10, x + 8, PAD + h + 2, z + 4, None, 14))
     # Chopping block and axe, left of the hut.
     bx, bz = 164, 88
@@ -513,6 +584,11 @@ def industry_farm(k):
     g.add(k.lathe(silo, [(0.0, 0), (r, 0)] + [(r * math.cos(a), 8 * math.sin(a)) for a in (0.35, 0.7, 1.05, 1.35)] + [(0.0, 8)], sx, PAD + 48, sz, 32))
     for y in (PAD + 14, PAD + 32):
         g.add(k.cyl(k.paint(CREAM), r + 0.8, 2.4, sx, y, sz, None, 32))
+    for i in range(16):
+        a = 2 * math.pi * i / 16
+        g.add(k.at(k.box(silo, 0.8, 46, 1.2, 0, r - 0.1, 1, 0), sx, PAD, sz, a))
+    for y in (PAD + 7, PAD + 23.5, PAD + 41):
+        g.add(k.cyl(k.paint(GOLD), r + 0.55, 0.8, sx, y, sz, None, 32))
     g.add(k.ball(k.paint(RED), 2.4, sx, PAD + 56.5, sz))
     # The chute: a square trough leaving the silo low down, sloping toward the track (-z), on a post.
     chute = Node()
@@ -526,6 +602,13 @@ def industry_farm(k):
     g.add(k.box(k.paint(RED), w, h, d, 3, bx, PAD, bz))
     g.add(k.roof(k.paint(slot("roof")), w + 5, d + 5, 11, bx, PAD + h - 0.5, bz, 3))
     front = bz - d / 2
+    dress_walls(k, g, bx, bz, w, d, h, boards=False)
+    for i in range(15):
+        px = bx - 17.5 + i * 2.5
+        for s in (-1, 1):
+            if s > 0 or abs(px - bx) > 10:
+                g.add(k.box(k.paint(RED), 0.7, h - 4, 0.8, 0, px, PAD + 2, bz + s * (d / 2 + 0.1)))
+    ridge_cap(k, g, bx, bz, w + 5, PAD + h + 10.5, slot("roof"))
     g.add(k.box(k.paint(CREAM), 18, 17, 1.4, 0.8, bx, PAD, front - 0.3))
     g.add(k.box(k.paint(RED), 14.4, 13.4, 1.4, 0.6, bx, PAD + 1.8, front - 0.7))
     for a in (0.83, -0.83):
@@ -547,6 +630,17 @@ def industry_mill(k):
     x, z, h = 160, 86, 62
     g.add(k.cyl(k.wood, 17, h, x, PAD, z, 13, 32))
     g.add(k.cyl(k.paint(CREAM), 17.8, 2.4, x, PAD, z, 17.4, 32))
+    # Boarded in three storeys, a cream band between.
+    for y in (21, 42):
+        rr = 17 - 4 * y / h
+        g.add(k.cyl(k.paint(CREAM), rr + 0.9, 1.8, x, PAD + y, z, rr + 0.8, 32))
+    for i in range(24):
+        a = 2 * math.pi * i / 24 + 0.1
+        rib = Node()
+        rib.add(k.box(k.wood, 0.7, h - 4, 0.9, 0, 0, 0, 0))
+        rib.rotation.z = math.atan(4 / h)
+        rib.position.set(16.9, 2, 0)
+        g.add(k.at(k.group(rib), x, PAD, z, a))
     cap = k.paint(slot("cap"))
     g.add(k.cyl(cap, 14.6, 3, x, PAD + h - 1, z, 14.6, 32))
     g.add(k.lathe(cap, [(0.0, 0), (14.6, 0)] + [(14.6 * math.cos(a), 11 * math.sin(a)) for a in (0.3, 0.6, 0.9, 1.2, 1.45)] + [(0.0, 11)], x, PAD + h + 2, z, 32))
@@ -558,6 +652,11 @@ def industry_mill(k):
         rr = 17 - 4 * (y - PAD + hh / 2) / h
         panel = Node()
         panel.add(k.box(k.paint(color), w, hh, 2.4, 1, 0, 0, 0))
+        for s in (-1, 1):
+            panel.add(k.box(k.paint(CREAM), 1.2, hh + 0.5, 3.6, 0, s * (w / 2 + 0.4), 0, 0))
+        panel.add(k.box(k.paint(CREAM), w + 4.4, 1.4, 4.6, 0, 0, hh, 0))
+        if y > PAD:
+            panel.add(k.box(k.paint(CREAM), w + 4, 1.2, 4.4, 0, 0, -1, 0), k.box(k.paint(CREAM), 0.9, hh - 0.4, 3.2, 0, 0, 0.2, 0), k.box(k.paint(CREAM), w - 0.4, 0.9, 3.0, 0, 0, hh / 2, 0))
         panel.rotation.x = math.atan(4 / h)
         panel.position.set(x, y, z - rr + 0.2)
         g.add(panel)
@@ -571,8 +670,10 @@ def industry_mill_sails(k):
         arm = Node()
         arm.add(k.box(k.wood, 2.6, 34, 2.2, 0.8, 0, 2, 0))
         arm.add(k.box(k.paint(slot("sails")), 10, 24, 1.4, 1.2, 4.6, 11, 0.6))
-        for y in (17, 25):
-            arm.add(k.box(k.wood, 10.4, 1.2, 1.6, 0.4, 4.6, y, -0.4))
+        for y in (13, 17, 21, 25, 29, 33):
+            arm.add(k.box(k.wood, 10.4, 0.9, 1.6, 0.2, 4.6, y, -0.4, seg=1))
+        for dx in (1.5, 4.8, 8.6):
+            arm.add(k.box(k.wood, 0.8, 23, 1.2, 0, dx, 11.5, -0.35))
         arm.rotation.z = i * math.pi / 2
         g.add(arm)
     g.add(k.cylZ(k.paint(RED), 4.6, 4, 0, 0, -1, 20))
@@ -628,6 +729,9 @@ def industry_quarry(k):
     g.add(k.box(k.wood, w, h, d, 2.2, sx, PAD, sz))
     g.add(k.roof(k.paint(slot("roof")), w + 5, d + 5, 9, sx, PAD + h - 0.5, sz, 2.8))
     g.add(k.box(k.paint("#9a4a2c"), 8, 13, 1.6, 0.8, sx - 4, PAD, sz - d / 2 - 0.4))
+    dress_walls(k, g, sx, sz, w, d, h)
+    dress_door(k, g, sx - 4, sz - d / 2, 8, 13, "#9a4a2c")
+    ridge_cap(k, g, sx, sz, w + 5, PAD + h + 8.5, slot("roof"))
     # A pick leaning on the shed, and a barrow of stone.
     pick = Node()
     pick.add(k.cyl(k.paint("#c99a5b"), 0.9, 15, 0, 0, 0, None, 10))
@@ -835,6 +939,9 @@ def upgrade_steam_saw_house(k):
     g.add(k.roof(k.paint(RED), w + 5, d + 5, 11, x, h - 0.5, 0, 3))
     g.add(k.box(k.paint("#9a4a2c"), 10, 15, 1.6, 0.8, x - 6, 0, -d / 2 - 0.4))
     g.add(k.box(k.paint(DARK), 8, 8, 1.4, 0.8, x + 9, 7, -d / 2 - 0.3))
+    dress_walls(k, g, x, 0, w, d, h, 0)
+    dress_door(k, g, x - 6, -d / 2, 10, 15, "#9a4a2c", 0)
+    dress_window(k, g, x + 9, 7, -d / 2, 8, 8)
     g.add(k.cyl(k.paint(BRICK), 4, 42, x - 10, 0, d / 2 - 6, 3.4, 20))
     g.add(k.cyl(k.paint(DARK), 4.2, 2.4, x - 10, 42, d / 2 - 6, 4.2, 20))
     # Flywheel on the end wall, belt to the saw.
@@ -1007,6 +1114,9 @@ def industry_mine(k):
     g.add(k.roof(k.paint(DARK), 30, 26, 10, ex, PAD + 21.5, ez, 3))
     g.add(k.box(k.paint("#9a4a2c"), 8, 13, 1.6, 0.8, ex - 5, PAD, ez - 11.4))
     g.add(k.box(k.paint(DARK), 6, 6, 1.4, 0.8, ex + 6, PAD + 8, ez - 11.3))
+    dress_walls(k, g, ex, ez, 26, 22, 22, boards=False, trim="#8a4530")
+    dress_door(k, g, ex - 5, ez - 11, 8, 13, "#9a4a2c")
+    dress_window(k, g, ex + 6, PAD + 8, ez - 11, 6, 6)
     g.add(k.cyl(k.paint(BRICK), 4.2, 52, ex - 8, PAD, ez + 8, 3.4, 20))
     g.add(k.cyl(k.paint(DARK), 4.2, 2.4, ex - 8, PAD + 52, ez + 8, 4.2, 20))
     return g
@@ -1175,8 +1285,15 @@ def industry_carpenter(k):
         g.add(k.box(k.paint("#a9cfe6"), 1, 8, z1 - z0 - 4, 0.3, tx + 0.6, PAD + h + 1, (z0 + z1) / 2, seg=1))
     g.add(k.box(k.paint("#9a4a2c"), 18, 17, 1.6, 0.8, 150, PAD, z0 - 0.4))
     g.add(k.box(k.paint(CREAM), 21, 2, 2.2, 0.6, 150, PAD + 17, z0 - 0.4))
+    dress_walls(k, g, (x0 + x1) / 2, (z0 + z1) / 2, x1 - x0, z1 - z0, h)
     for wx in (134, 178):
         g.add(k.box(k.paint("#2b3644"), 9, 8, 1.4, 0.6, wx, PAD + 8, z0 - 0.3))
+        dress_window(k, g, wx, PAD + 8, z0, 9, 8)
+    for s in (-1, 1):
+        for y0, tall in ((2, 5.5), (9.5, 5.5)):
+            g.add(k.box(k.paint("#9a4a2c"), 7, tall, 1.0, 0, 150 + s * 4.4, PAD + y0, z0 - 1.3))
+        g.add(k.box(k.paint(CREAM), 1.4, 17, 2.8, 0, 150 + s * 9.6, PAD, z0 - 0.7))
+        g.add(k.ball(k.paint(GOLD), 0.7, 150 + s * 1.4, PAD + 8.5, z0 - 1.9))
     for i, z in enumerate((84, 100)):
         _planks_stack(k, g, 104, z, 4 - i)
     # The bench with a half-built chair and table on it.
@@ -1210,6 +1327,14 @@ def industry_smithy(k):
     stone = k.paint(STONE_GREY[0])
     g.add(k.box(stone, w, h, d, 2.6, fx, PAD, fz))
     g.add(k.roof(k.paint(DARK), w + 5, d + 5, 11, fx, PAD + h - 0.5, fz, 3))
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            for i in range(5):
+                e = 5 if i % 2 else 3.6
+                g.add(k.box(k.paint(STONE_GREY[1]), e, 3.4, 8.6 - e, 0.4, fx + sx * (w / 2 + 0.7 - e / 2), PAD + 0.4 + i * 4, fz + sz * (d / 2 + 0.7 - (8.6 - e) / 2), seg=1))
+    ridge_cap(k, g, fx, fz, w + 5, PAD + h + 10.5, DARK)
+    dress_window(k, g, fx + 11, PAD + 8, fz - d / 2, 6, 7)
+    g.add(k.box(k.paint("#2b3644"), 6, 7, 1.0, 0, fx + 11, PAD + 8, fz - d / 2 + 0.15))
     g.add(k.box(k.paint(STONE_GREY[1]), 7, 46, 7, 1.8, fx + 13, PAD, fz + 8))
     g.add(k.box(k.paint(DARK), 8, 2, 8, 0.8, fx + 13, PAD + 46, fz + 8))
     # The hearth: a stone block before the front wall, glowing coals on it, a hood over it.
@@ -1265,10 +1390,19 @@ def industry_power(k):
     g.add(k.box(k.paint(BRICK), w, h, d, 2.8, hx, PAD, hz))
     g.add(k.roof(k.paint(DARK), w + 4, d + 4, 8, hx, PAD + h - 0.5, hz, 3))
     front = hz - d / 2
+    dress_walls(k, g, hx, hz, w, d, h, boards=False, trim="#8a4530")
+    for wx in range(hx - 21, hx + 22, 14):
+        for s in (-1, 1):
+            g.add(k.box(k.paint("#8a4530"), 2.2, h - 4, 1.6, 0, wx, PAD + 2, hz + s * (d / 2 + 0.2)))
+    for i in range(23):
+        for s in (-1, 1):
+            g.add(k.box(k.paint(CREAM), 1.4, 1.5, 1.4, 0, hx - 33 + i * 3, PAD + h - 4.2, hz + s * (d / 2 + 0.7)))
     for wx in range(hx - 28, hx + 29, 14):
         win = Node()
         win.add(k.extrude(k.paint(CREAM), [(-4.6, 0), (4.6, 0), (4.6, 16)] + [(4.6 * math.cos(a), 16 + 4.6 * math.sin(a)) for a in (0.5, 1.0, 1.57, 2.1, 2.6)] + [(-4.6, 16)], 1.0, 0, 0, 0, 0.3))
         win.add(k.extrude(k.paint("#2b3644"), [(-3.4, 0), (3.4, 0), (3.4, 15)] + [(3.4 * math.cos(a), 15 + 3.4 * math.sin(a)) for a in (0.5, 1.0, 1.57, 2.1, 2.6)] + [(-3.4, 15)], 1.4, 0, 0.6, -0.3, 0.2))
+        win.add(k.box(k.paint(CREAM), 0.8, 19, 1.7, 0, 0, 0.8, -0.3), k.box(k.paint(CREAM), 6.6, 0.8, 1.6, 0, 0, 6, -0.3), k.box(k.paint(CREAM), 6.6, 0.8, 1.6, 0, 0, 12, -0.3))
+        win.add(k.box(k.paint(CREAM), 11, 1.3, 3.4, 0, 0, -1.2, -0.4))
         win.position.set(wx, PAD + 6, front - 0.3)
         g.add(win)
     for cx in (140, 176):
@@ -1393,6 +1527,8 @@ def industry_harbour(k):
     g.add(k.roof(k.paint(slot("roof")), w + 4, d + 4, 8, ox, PAD + h - 0.5, oz, 2.4))
     g.add(k.box(k.paint("#2f5d7a"), 6, 12, 1.4, 0.6, ox - 4.5, PAD, front - 0.4))
     g.add(winZ(k, ox + 4.5, PAD + 6, front, 6, 6))
+    dress_walls(k, g, ox, oz, w, d, h)
+    dress_door(k, g, ox - 4.5, front, 6, 12, "#2f5d7a", knob=False)
     g.add(k.box(k.paint(CREAM), 14, 3.4, 1.4, 0.6, ox, PAD + h - 3.6, front - 0.5))
     g.add(k.box(k.paint(GOLD), 1.8, 2.4, 1.8, 0.5, ox - 4.5, PAD + 13, front - 1.6))
     g.add(k.cyl(k.paint("#8a5a33"), 3, 8, 198, PAD, 92, 3, 14))
@@ -1455,6 +1591,8 @@ def industry_dock_shed(k):
     g.add(k.box(k.paint(GOLD), 1.6, 2, 1.6, 0.4, 0, 11.6, front - 1.4))
     for wx in (-8.6, 8.6):
         g.add(k.box(k.paint("#2b3644"), 3.6, 4, 1, 0.4, wx, 5, front - 0.2))
+        dress_window(k, g, wx, 5, front, 3.6, 4)
+    dress_walls(k, g, 0, 0, w, d, h, 0, foot=SEA_STONE[1])
     _crate(k, g, 14.8, 0, 4, 5, "#c99a5b", 0.2)
     return g
 

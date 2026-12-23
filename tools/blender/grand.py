@@ -79,7 +79,13 @@ def ribs(k, mat, r, length, n, x=0, y=0, z=0, tube=1.4):
 
 def win_z(k, x, y, z, w=9, h=13):
     g = Node()
-    g.add(k.box(k.paint(FRAME), w + 2, h + 2, 1, 0, 0, -1, 0), k.box(k.paint(WIN), w, h, 1.3, 0, 0, 0, 0))
+    frame = k.paint(FRAME)
+    g.add(k.box(frame, w + 2, h + 2, 1, 0, 0, -1, 0), k.box(k.paint(WIN), w, h, 1.3, 0, 0, 0, 0))
+    # Carved through the wall, so either face shows it: posts, a head, a deeper sill, glazing bars.
+    for s in (-1, 1):
+        g.add(k.box(frame, 1.1, h + 0.8, 2.4, 0, s * (w / 2 + 0.55), -0.4, 0))
+    g.add(k.box(frame, w + 3.4, 1.2, 3, 0, 0, h + 0.2, 0), k.box(frame, w + 4, 1.2, 4.2, 0, 0, -1.4, 0))
+    g.add(k.box(frame, 0.9, h - 0.4, 1.9, 0, 0, 0.2, 0), k.box(frame, w - 0.4, 0.9, 1.8, 0, 0, h * 0.62, 0))
     return k.at(g, x, y, z)
 
 
@@ -128,6 +134,12 @@ def porch(k, x, y):
     ped.rotation.y = PI / 2
     ped.position.y += 30
     g.add(ped)
+    for z in (-19, -8.2, 8.2, 19):
+        g.add(k.cyl(cream, 1.5, 28, 14.6, 1, z, 1.3, 12), k.box(k.paint(FRAME), 4, 1.4, 4, 0, 14.4, 0, z), k.box(k.paint(FRAME), 3.8, 1.4, 3.8, 0, 14.4, 28.4, z))
+    for s in (-1, 1):
+        g.add(k.box(k.paint(TOY.red), 2.2, 7, 4, 0, 13.4, 1.5, s * 3), k.box(k.paint(TOY.red), 2.2, 6.5, 4, 0, 13.4, 10, s * 3))
+        g.add(k.box(k.paint(FRAME), 3, 18.6, 1.3, 0, 13.4, 0, s * 6.6))
+    g.add(k.box(k.paint(FRAME), 4, 1.5, 15.6, 0, 13.6, 18.2, 0))
     g.add(k.box(k.paint(TOY.red), 1.4, 18, 12, 0.8, 13.4, 0, 0), k.box(k.paint(TOY.yellow), 1.6, 1.6, 4, 0.4, 14, 9, 3))
     for z in (-13, 13):
         g.add(win_x(k, 13.4, 12, z, 7, 11))
@@ -283,6 +295,10 @@ def exhibition(k, stage):
     for s in (-1, 1):
         # (grand.ts: L + 4, flush with the end columns' faces; a little past them, so the two don't fight.)
         g.add(ks.box(k.paint(TOY.white), L + 5, 3, 10, 1, 0, top, s * (W / 2 - 3)))
+        for i in range(55):
+            g.add(ks.box(cream, 1.8, 1.8, 1.6, 0, -L / 2 + 1.7 + i * 4, top - 2.1, s * (W / 2 + 0.6)))
+        for i in range(9):
+            g.add(ks.ball(k.paint(TOY.yellow), 1.8, -L / 2 + (L * i) / 8, top + 4, s * (W / 2 + 0.6)))
     g.add(glass_vault(ks, W / 2, L, 0, top + 3, 0))
     g.add(vault_end(ks, W / 2, -L / 2, top + 3), vault_end(ks, W / 2, L / 2, top + 3))
     # The transept.
@@ -328,6 +344,19 @@ def lancet(k, x, y, z, w, h, color):
     g = Node()
     pts = [(-w / 2, 0), (w / 2, 0), (w / 2, h - w * 0.7), (0, h), (-w / 2, h - w * 0.7)]
     g.add(k.extrude(k.paint(color), pts, 1.4, 0, 0, 0, 0))
+    # Its stone surround, standing proud of the glass, and a mullion.
+    trim = k.paint("#e8dfcc")
+    straight = h - w * 0.7
+    for s in (-1, 1):
+        g.add(k.box(trim, 1.1, straight + 0.4, 2.6, 0, s * (w / 2 + 0.3), -0.2, 0))
+        slope = Node()
+        slope.add(k.box(trim, 1.1, math.hypot(w / 2, w * 0.7) + 0.9, 2.5, 0, 0, 0, 0))
+        slope.rotation.z = s * math.atan2(w / 2, w * 0.7)
+        slope.position.set(s * (w / 2 + 0.3), straight, 0)
+        g.add(slope)
+    g.add(k.box(trim, w + 3, 1.2, 3.6, 0, 0, -1.3, 0))
+    if w > 5:
+        g.add(k.box(trim, 0.7, h - 2, 1.9, 0, 0, 0.2, 0))
     return k.at(g, x, y, z)
 
 
@@ -419,6 +448,15 @@ def cathedral(k, stage):
             fly.rotation.y = -PI / 2 if s > 0 else PI / 2
             fly.position.set(bx, y0 + AH + 6, s * (W / 2))
             g.add(fly)
+    # String courses along the aisles and the nave, and a corbel table under each eave.
+    for s in (-1, 1):
+        g.add(k.box(trim, L - 19, 1.6, 1.6, 0, -10, y0 + 7, s * (W / 2 + AW + 0.2)))
+        g.add(k.box(trim, L - 19, 1.8, 2, 0, -10, y0 + AH - 2.4, s * (W / 2 + AW + 0.2)))
+        g.add(k.box(trim, L - 1, 1.8, 2, 0, 0, y0 + H - 2.6, s * (W / 2 + 0.2)))
+        for i in range(46):
+            g.add(k.box(trim, 1.8, 2.2, 1.6, 0, -L / 2 + 4 + i * 4.2, y0 + H - 5, s * (W / 2 + 0.45)))
+        for i in range(41):
+            g.add(k.box(trim, 1.8, 2, 1.5, 0, -106 + i * 4.2, y0 + AH - 4.6, s * (W / 2 + AW + 0.3)))
     # The crossing.
     g.add(ks.box(stone, 34, 30, 34, 2, TX, top + 30, 0))
     for s in (-1, 1):

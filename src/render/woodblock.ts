@@ -1,6 +1,6 @@
 import type { Material, MeshStandardMaterial, Texture } from "three";
 import { Color } from "three";
-import { ROW_ROOFS, ROW_SLOTS } from "../props/rows";
+import { ROOF_PAINTS, ROW_ROOFS, ROW_SLOTS } from "../props/rows";
 
 /**
  * The fine-woodblock finish: what makes paint look like stain on good timber, and bare wood like a cabinet-maker's.
@@ -50,16 +50,18 @@ export function richGrain<T extends MeshStandardMaterial>(m: T): T {
  *
  * `plain` (phones): no figure and no line of light, for what they cost a pixel; the shades and shingles stay.
  *
- * `shingles`: the vertex-coloured paint, whose town roofs (`ROW_ROOFS`, or the stand-in for one) are cut into shingles
- * on their slopes and boards on their flat tops, fading out before they'd be finer than the pixels.
+ * `shingles`: the vertex-coloured paint, whose roofs (`ROW_ROOFS`, the stand-in for one, `ROOF_PAINTS`) are cut into shingles
+ * on their slopes and boards on their flat tops, fading out before they'd be finer than the pixels. `roof`: a lacquer
+ * that is all roof (a kit piece's, drawn in its own lacquer).
  */
-export function stained<T extends MeshStandardMaterial>(m: T, wood: Texture | null, { shingles = false, plain = false } = {}): T {
-  const roofs = [ROW_SLOTS.roof, ...ROW_ROOFS].map((c) => `all(lessThan(abs(color.rgb - ${vec(c)}), vec3(0.001)))`).join(" || ");
-  also(m, `stained${shingles ? "-shingles" : ""}${plain ? "-plain" : ""}`, (shader) => {
+export function stained<T extends MeshStandardMaterial>(m: T, wood: Texture | null, { shingles = false, plain = false, roof = false } = {}): T {
+  const cut = shingles || roof;
+  const roofs = roof ? "true" : [ROW_SLOTS.roof, ...ROW_ROOFS, ...Object.values(ROOF_PAINTS)].map((c) => `all(lessThan(abs(color.rgb - ${vec(c)}), vec3(0.001)))`).join(" || ");
+  also(m, `stained${roof ? "-roof" : shingles ? "-shingles" : ""}${plain ? "-plain" : ""}`, (shader) => {
     shader.uniforms.stainWood = { value: wood };
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\nvarying float vStainTone;\nvarying vec3 vStainAt;\nvarying vec3 vStainFace;${shingles ? "\nvarying float vStainRoof;" : ""}`)
-      .replace("#include <color_vertex>", `#include <color_vertex>${shingles ? `\nvStainRoof = (${roofs}) ? 1.0 : 0.0;` : ""}`)
+      .replace("#include <common>", `#include <common>\nvarying float vStainTone;\nvarying vec3 vStainAt;\nvarying vec3 vStainFace;${cut ? "\nvarying float vStainRoof;" : ""}`)
+      .replace("#include <color_vertex>", `#include <color_vertex>${cut ? `\nvStainRoof = (${roofs}) ? 1.0 : 0.0;` : ""}`)
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
@@ -74,7 +76,7 @@ export function stained<T extends MeshStandardMaterial>(m: T, wood: Texture | nu
         }`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nuniform sampler2D stainWood;\nvarying float vStainTone;\nvarying vec3 vStainAt;\nvarying vec3 vStainFace;${shingles ? "\nvarying float vStainRoof;" : ""}`)
+      .replace("#include <common>", `#include <common>\nuniform sampler2D stainWood;\nvarying float vStainTone;\nvarying vec3 vStainAt;\nvarying vec3 vStainFace;${cut ? "\nvarying float vStainRoof;" : ""}`)
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
@@ -99,10 +101,10 @@ export function stained<T extends MeshStandardMaterial>(m: T, wood: Texture | nu
         }
         #endif
         diffuseColor.rgb *= 1.0 + vStainTone * 0.1;
-        ${shingles ? SHINGLES : ""}`,
+        ${cut ? SHINGLES : ""}`,
       );
     // (Shingles are oiled, not polished: a varnished roof throws the sun back white.)
-    if (shingles)
+    if (cut)
       shader.fragmentShader = shader.fragmentShader.replace(
         "#include <lights_physical_fragment>",
         `#include <lights_physical_fragment>
@@ -132,5 +134,10 @@ const SHINGLES = `
           float gap = flatTop ? 0.0 : smoothstep(0.455 - pc, 0.47, side);
           float own = fract(sin(dot(vec2(floor(col), course), vec2(41.3, 17.7))) * 9137.3) - 0.5;
           float near = 1.0 - smoothstep(0.25, 0.6, pr);
-          diffuseColor.rgb *= 1.0 + near * (0.07 + own * 0.13 + (0.5 - up) * 0.14 - max(lip, gap * 0.8) * 0.45);
+          diffuseColor.rgb *= 1.0 + near * (0.035 + own * 0.05 + (0.5 - up) * 0.07 - max(lip, gap * 0.7) * 0.22);
         }`;
+
+const ROOFS: ReadonlySet<string> = new Set([...ROW_ROOFS, ...Object.values(ROOF_PAINTS)]);
+
+/** Is this paint only ever a roof's? */
+export const isRoofPaint = (colour: string): boolean => ROOFS.has(colour.toLowerCase());

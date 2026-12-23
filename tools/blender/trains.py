@@ -80,6 +80,20 @@ def sills(panes, half_width, mat):
             box(mat, (w + 3.4, 1.9, 1.0), (x, s * (half_width + 0.5), z - h / 2 - 1.3), r=0.25, seg=1)
 
 
+def rivets(points, r=0.55, mat=BRASS):
+    """Brass rivet heads at `points`, half sunk."""
+    for p in points:
+        ball(mat, r, p, 6)
+
+
+def side_rivets(xs, z, y, r=0.55):
+    rivets([(x, s * y, z) for x in xs for s in (-1, 1)], r)
+
+
+def spread(a, b, n):
+    return [a + (b - a) * i / (n - 1) for i in range(n)]
+
+
 def battens(xs, span, rise, thick, z, mat, w=1.1):
     """Slim battens over an arched roof."""
     for x in xs:
@@ -372,6 +386,10 @@ def engine_goods():
     # The tender: a bunker behind the cab with a red band, heaped with coal.
     box(paint(green), (16, W, 22), (-39, 0, TOP + 11), r=2.2)
     box(paint(RED), (16.6, W + 0.6, 2.4), (-39, 0, TOP + 19), r=0.8, seg=1)
+    lining(-39, W / 2 + 0.05, TOP + 9, 11, 13)
+    side_rivets(spread(-45, -33, 5), TOP + 19, W / 2 + 0.3)
+    rivets([(-47.2, y, TOP + 19) for y in spread(-13, 13, 6)])
+    side_rivets(spread(-28, 42, 15), TOP + 0.9, W / 2 + 0.9, 0.45)
     box("coal", (13, W - 4, 2), (-39, 0, TOP + 21.6), r=0.4, seg=1)
     lumps("coal", (-39, 0, TOP + 22), (12, W - 7, 6), count=16, lump=5.0, seed=3, subdivisions=0)
     buffer_beam(L, RED)
@@ -407,13 +425,23 @@ def engine_diesel():
         box(paint(DARK), (50, 0.8, 2.6), (12.5, s * (W / 2 - 3), TOP + 5), r=0.3, seg=1)
     cylinder("metal", 2.6, 6, (18, 0, TOP + 21), "Z", 16, 0.8)
     for s in (-1, 1):
-        toy.bar("metal", (-13, s * (W / 2 - 1.2), TOP + 15), (39, s * (W / 2 - 1.2), TOP + 15), 0.6)
+        toy.bar(BRASS, (-13, s * (W / 2 - 1.2), TOP + 15), (39, s * (W / 2 - 1.2), TOP + 15), 0.6)
         for hx in (-10, 12, 36):
             box("metal", (1.0, 3.0, 1.0), (hx, s * (W / 2 - 2.4), TOP + 15), r=0.3)
     c = box(paint(YELLOW), (31, W, 32), (-29, 0, TOP + 16), r=3)
     side_windows(c, [(-29, TOP + 22, 19, 11)], W / 2)
     end_windows(c, [(-7, TOP + 22, 10, 10), (7, TOP + 22, 10, 10)], -13.5)
+    # The cab's window framed over a brass sill, its lower side lined in gold; doors carved into the hood,
+    # and rivets along its foot.
+    for s in (-1, 1):
+        window_frame(DARK, -29, s * (W / 2 + 0.1), TOP + 22, 19, 11)
+    sills([(-29, TOP + 22, 19, 11)], W / 2, BRASS)
+    lining(-29, W / 2 + 0.05, TOP + 8, 22, 9)
+    recess(hood, cutter_boxes([((0.5, 1.0, 9), (x, s * (W / 2 - 3), TOP + 11)) for x in (-10.5, -1.5, 7.5, 16.5) for s in (-1, 1)]))
+    side_rivets(spread(-9, 36, 12), TOP + 5, W / 2 - 2.55)
     box(paint(DARK), (35, W + 3, 3), (-29, 0, TOP + 33), r=1.2)
+    for x in (-41, -35, -23, -17):
+        box(paint(DARK), (1.1, W + 3.4, 1.2), (x, 0, TOP + 34.4), r=0.3, seg=1)
     lamp((-29, 0, TOP + 34.5))
     box(paint(DARK), (4, W, 8), (L / 2 - 9, 0, DECK - 1), r=1.2)
     for s in (-1, 1):
@@ -423,7 +451,7 @@ def engine_diesel():
         lathe("metal", [(0.0, 0), (1.5, 0), (1.5, 3.0), (2.6, 3.4), (2.6, 4.4), (0.0, 4.6)], (L / 2 - 7, s * 12, DECK + 1), "X", 12)
         for x in (-6, 3, 12):
             box(paint(DARK), (0.6, 0.5, 8.5), (x, s * (W / 2 - 2.95), TOP + 10.75), r=0)
-        box("metal", (0.8, 0.8, 14), (-40, s * (W / 2 + 0.3), TOP + 12), r=0)
+        box(BRASS, (0.8, 0.8, 14), (-42.4, s * (W / 2 + 0.3), TOP + 12), r=0)
         box("metal", (0.8, 0.8, 9), (39.5, s * 13.6, TOP + 3.5), r=0)
         cylinder("metal", 1.0, 5, (-21, s * 5, TOP + 35.7), "X", 8, 0.3)
     box("metal", (0.8, 28, 0.8), (39.5, 0, TOP + 7.2), r=0)
@@ -444,7 +472,15 @@ def engine_electric():
     for s in (-1, 1):
         end_windows(body, [(-6.5, TOP + 21, 11, 9), (6.5, TOP + 21, 11, 9)], s * bl / 2)
         box(paint(CREAM), (bl - 8, 0.8, 3.5), (0, s * (W / 2 + 0.1), TOP + 11), r=0.3, seg=1)
+        # The stripe lined in gold, every window framed.
+        for z in (8.7, 13.3):
+            box(BRASS, (bl - 9, 0.9, 0.6), (0, s * (W / 2 + 0.1), TOP + z), r=0)
+        for x, w, hh in [(-bl / 2 + 9, 9, 8), (bl / 2 - 9, 9, 8)] + [(i * 14, 7, 6) for i in (-1, 0, 1)]:
+            window_frame(CREAM, x, s * (W / 2 + 0.1), TOP + 21, w, hh)
+    planks(body, -bl / 2 + 7, bl / 2 - 7, W / 2, TOP + 4.8, 5.6)
     box(paint(GREY), (bl - 8, W - 6, 2.5), (0, 0, TOP + 30.6), r=1)
+    for x in spread(-bl / 2 + 7, bl / 2 - 13, 9):
+        box(paint(GREY), (1.1, W - 7, 1.0), (x, 0, TOP + 31.9), r=0.3, seg=1)
     # Pantograph: a base, a folding arm, and the bow across the roof.
     box("metal", (6, 6, 3), (6, 0, TOP + 32.5), r=0.8)
     for s in (-1, 1):
@@ -463,7 +499,7 @@ def engine_electric():
         step(e * 24, 8)
         for s in (-1, 1):
             for x in (20.2, 27.8):
-                box("metal", (0.8, 0.8, 13), (e * x, s * (W / 2 + 0.3), TOP + 13), r=0)
+                box(BRASS, (0.8, 0.8, 13), (e * x, s * (W / 2 + 0.55), TOP + 13), r=0)
     for s in (-1, 1):
         for x in (-7, 7):
             box(paint(DARK), (9, 0.5, 3), (x, s * (W / 2 + 0.05), TOP + 15.2), r=0)
@@ -495,6 +531,8 @@ def engine_express():
             y = s * W / 2 - (0.1 if s > 0 else 0.4)
             lathe(paint(CREAM), [(0.0, 0), (3.4, 0), (3.4, 0.5), (0.0, 0.5)], (x, y, TOP + 20), "Y", 20)
             lathe(paint(PANE), [(0.0, 0), (2.5, 0), (2.5, 0.9), (0.0, 0.9)], (x, y - 0.2, TOP + 20), "Y", 20)
+            # (A brass bezel round it.)
+            lathe(BRASS, [(3.3, -0.55), (3.9, -0.4), (4.1, 0), (3.9, 0.4), (3.3, 0.55), (3.3, -0.55)], (x, s * (W / 2 + 0.3), TOP + 20), "Y", 24)
         # The grille's louvres toward the back.
         for k in range(4):
             box(paint(DARK), (14, 0.8, 1.3), (-34, s * (W / 2 + 0.1), TOP + 16.5 + k * 2.3), r=0, seg=1)
@@ -502,11 +540,20 @@ def engine_express():
         box(blue, (82, 1.8, 9.5), (-2, s * (W / 2 + 0.7), DECK + 0.5), r=0.8)
         box(paint(YELLOW), (84, 0.8, 4.6), (-1, s * (W / 2 + 0.15), TOP + 8), r=0.3, seg=1)
         box(paint(CREAM), (82, 0.8, 1.4), (-2, s * (W / 2 + 0.15), TOP + 12), r=0.2, seg=1)
+        for z in (5.2, 10.8):
+            box(BRASS, (70, 0.9, 0.5), (-8, s * (W / 2 + 0.2), TOP + z), r=0)
+        window_frame(CREAM, 21, s * (W / 2 + 0.1), TOP + 20, 11, 9)
+        side = s * (W / 2 + 1.55)
+        rivets([(x, side, DECK + 3.6) for x in spread(-40, 36, 14)], 0.5)
+        # A speed line down each side of the nose.
+        box(BRASS, (13, 0.7, 0.7), (36, s * (W / 2 - 0.4), TOP + 12.6), r=0)
     # The door in its back end.
     box(paint(DARK), (0.8, 11, 21), (-46.1, 0, TOP + 12.5), r=0, seg=1)
     box(paint(PANE), (0.9, 6, 6), (-46.3, 0, TOP + 18), r=0, seg=1)
     # The roof: a grey panel with two fans on it.
     box(paint(GREY), (50, W - 6, 2.2), (-16, 0, TOP + 28.6), r=1)
+    for x in (-39, -21, -3, 5):
+        box(paint(GREY), (1.1, W - 7, 1.0), (x, 0, TOP + 29.8), r=0.3, seg=1)
     for x in (-30, -12):
         cylinder("metal", 4.2, 1.6, (x, 0, TOP + 30.2), "Z", 16, 0.4)
     ball(paint(CREAM), 3, (45.4, 0, TOP + 10), 20, squash=0.9)
@@ -523,11 +570,16 @@ def hopper():
     inner, h = L - 14, 22
     tub = box(paint(YELLOW), (inner, W, h), (0, 0, TOP + h / 2), r=2.5)
     cut(tub, cutter_box((inner - 7, W - 7, h), (0, 0, TOP + h / 2 + 3.5)))
+    planks(tub, -inner / 2 + 3, inner / 2 - 3, W / 2, TOP + h / 2 - 1, h - 5, 3.3)
+    recess(tub, cutter_boxes([((1.0, 0.5, h - 6), (e * inner / 2, y, TOP + h / 2 - 1)) for y in spread(-13, 13, 8) for e in (-1, 1)]))
     rim = box(paint(BLUE), (inner + 4, W + 3, 3.2), (0, 0, TOP + h), r=1.4)
     cut(rim, cutter_box((inner - 7, W - 7, 6), (0, 0, TOP + h)))
     for x in (-inner / 2 + 4, -inner / 4, inner / 4, inner / 2 - 4):
         for s in (-1, 1):
             box(paint(BLUE), (3.2, 1.6, h - 4), (x, s * (W / 2 + 0.3), TOP + h / 2), r=0.7, seg=1)
+            rivets([(x, s * (W / 2 + 1.1), TOP + z) for z in (4.5, 11, 17)], 0.7)
+    for s in (-1, 1):
+        box(BRASS, (inner + 1, 0.8, 0.7), (0, s * (W / 2 + 1.35), TOP + h), r=0)
     buffers(L)
     # The doors it empties by, under it between the wheels, and a ladder up its back end.
     for x in (-10, 10):
@@ -617,6 +669,9 @@ def passenger_dining():
     for s in (-1, 1):
         box(paint(CREAM), (bl - 4, 0.8, 13), (0, s * (W / 2 + 0.1), TOP + 18), r=0.4, seg=1)
     _, _ = coach(CLARET, 30, [], CREAM, strip=(bl - 30, 6))
+    for s in (-1, 1):
+        for z in (11.0, 25.0):
+            box(BRASS, (bl - 5, 0.9, 0.6), (0, s * (W / 2 + 0.15), TOP + z), r=0)
     # Windows over the cream band: set into the band's face.
     for x, z, w, hh in wins:
         for s in (-1, 1):
@@ -656,6 +711,8 @@ def passenger_first_class():
     bl, h = 76, 30
     body = box(paint(MAROON), (bl, W, h), (0, 0, TOP + h / 2), r=3)
     arch_roof(paint(MAROON_ROOF), bl + 8, W + 5, 3, 3, (0, 0, TOP + h - 0.5))
+    planks(body, -bl / 2 + 12, bl / 2 - 12, W / 2, TOP + 6, 6.6)
+    battens([-(bl + 8) / 2 + 1.2 + (bl + 5.6) * i / 8 for i in range(9)], W + 5, 3, 3, TOP + h - 0.5, paint(MAROON_ROOF))
     clerestory(MAROON_ROOF, h, bl - 22, pane=LIT)
     for s in (-1, 1):
         y = s * (W / 2 + 0.1)
@@ -714,6 +771,13 @@ def caboose_bay_window():
     running_gear(L, 18)
     body = box(paint(YELLOW), (bl, W, h), (0, 0, TOP + h / 2), r=3)
     side_windows(body, [(-bl / 2 + 9, TOP + h * 0.62, 9, 9), (bl / 2 - 9, TOP + h * 0.62, 9, 9)], W / 2, frame=BROWN)
+    planks(body, -bl / 2 + 5, bl / 2 - 5, W / 2, TOP + 4.8, 6.6)
+    sills([(-bl / 2 + 9, TOP + h * 0.62, 9, 9), (bl / 2 - 9, TOP + h * 0.62, 9, 9)], W / 2, BRASS)
+    for s in (-1, 1):
+        box(BRASS, (bl - 7, 0.9, 0.7), (0, s * (W / 2 + 0.1), TOP + 1.0), r=0)
+        window_frame(BROWN, 0, s * (W / 2 + 5.6), TOP + h * 0.62, 12, 8)
+        box(BRASS, (15.4, 1.9, 1.0), (0, s * (W / 2 + 6.0), TOP + h * 0.62 - 5.3), r=0.25, seg=1)
+    battens([-35 + 70 * i / 8 for i in range(9)], W + 5, 3, 3, TOP + h - 0.5, paint(BROWN))
     caboose_fittings(L, bl, h, BROWN)
     for s in (-1, 1):
         bay = box(paint(YELLOW), (18, 6, 16), (0, s * (W / 2 + 2.5), TOP + h * 0.58), r=1.8)
@@ -727,11 +791,16 @@ def timber():
     L = 84
     running_gear(L, 18)
     inner = L - 12
-    box("wood", (inner, W, 4), (0, 0, TOP + 2), r=1.5)
+    deck = box("wood", (inner, W, 4), (0, 0, TOP + 2), r=1.5)
+    # Laid in boards, pegged down.
+    recess(deck, cutter_boxes([((0.6, W + 2, 1.4), (x, 0, TOP + 4)) for x in spread(-inner / 2 + 5, inner / 2 - 5, 13)]))
     for x in (-inner / 2 + 6, inner / 2 - 6):
         for s in (-1, 1):
             cylinder("wood", 1.8, 18, (x, s * (W / 2 - 2.5), TOP + 13), "Z", 10, 0.6)
             ball(paint(RED), 2.4, (x, s * (W / 2 - 2.5), TOP + 22), 16)
+            for z in (8, 18.5):
+                lathe(BRASS, [(1.7, -0.6), (2.2, -0.5), (2.2, 0.5), (1.7, 0.6)], (x, s * (W / 2 - 2.5), TOP + z), "Z", 14)
+            rivets([(x + dx, s * (W / 2 + 0.8), TOP + 1.5 + dz) for dx in (-1.5, 1.5) for dz in (-1.5, 1.5)], 0.4)
             # The iron pocket each stake stands in.
             box("metal", (4.4, 1.2, 4.4), (x, s * (W / 2 + 0.2), TOP + 1.5), r=0)
     buffers(L)
@@ -741,7 +810,7 @@ def timber():
         box(paint(RED), (2, W - 6, 7), (e * (inner / 2 - 1.2), 0, TOP + 6.5), r=0.8, seg=1)
     for x in (-15, 0, 15):
         for s in (-1, 1):
-            box("metal", (2, 1.0, 1.6), (x, s * (W / 2 + 0.2), TOP + 2), r=0)
+            box(BRASS, (2, 1.0, 1.6), (x, s * (W / 2 + 0.2), TOP + 2), r=0)
 
 
 def van():
@@ -755,7 +824,15 @@ def van():
     running_gear(L, 18)
     bl, h = L - 12, 28
     body = paint("slot body")
-    box(body, (bl, W, h), (0, 0, TOP + h / 2), r=3)
+    shell = box(body, (bl, W, h), (0, 0, TOP + h / 2), r=3)
+    planks(shell, -bl / 2 + 4, bl / 2 - 4, W / 2, TOP + h / 2, h - 8, 3.6)
+    recess(shell, cutter_boxes([((1.0, 0.5, h - 8), (e * bl / 2, y, TOP + h / 2)) for y in spread(-9, 9, 6) for e in (-1, 1)]))
+    # Brass straps at the corners of its sides.
+    for s in (-1, 1):
+        for e in (-1, 1):
+            for z in (6, 20):
+                box(BRASS, (8, 0.7, 1.2), (e * (bl / 2 - 7), s * (W / 2 + 0.1), TOP + z), r=0)
+                rivets([(e * (bl / 2 - 7) + dx, s * (W / 2 + 0.45), TOP + z) for dx in (-2.8, 2.8)], 0.5)
     arch_roof("metal", bl + 6, W + 4, 1.4, 2.4, (0, 0, TOP + h - 0.5))
     ribs = 7
     for i in range(ribs):
@@ -765,7 +842,16 @@ def van():
         y = s * (W / 2 + 0.9)
         # The rail the door hangs from, and the door: one cream panel, its own node so it can slide along x.
         box("metal", (bl - 10, 1.2, 1.6), (0, s * (W / 2 + 0.5), TOP + h - 3), r=0.5, seg=1)
-        moving(box(paint(CREAM), (24, 1.8, h - 7), (0, y, TOP + (h - 7) / 2 + 1.5), r=0.8, seg=2, name=f"door_{i}"))
+        # (Two carved panels in it over two, a rail between.)
+        door = box(paint(CREAM), (24, 1.8, h - 7), (0, y, TOP + (h - 7) / 2 + 1.5), r=0.8, seg=2, name=f"door_{i}")
+        face = s * (W / 2 + 1.8)
+        grooves = []
+        for px in (-5.6, 5.6):
+            for z0, tall in ((3.6, 7.2), (13.0, 7.2)):
+                for e in (-1, 1):
+                    grooves += [((9, 0.9, 0.6), (px, face, TOP + z0 + tall / 2 + e * tall / 2)), ((0.6, 0.9, tall - 1.0), (px + e * 4.2, face, TOP + z0 + tall / 2))]
+        recess(door, cutter_boxes(grooves))
+        moving(door)
         # The runner under the door, and a handrail up each corner of the ends.
         box("metal", (bl - 10, 1.2, 1.2), (0, s * (W / 2 + 0.5), TOP + 1.6), r=0)
         for e in (-1, 1):

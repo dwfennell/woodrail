@@ -1,7 +1,7 @@
 import { Color, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial } from "three";
 import type { Texture } from "three";
 import { withRowColours } from "./row-paint";
-import { richGrain, stained } from "./woodblock";
+import { isRoofPaint, richGrain, stained } from "./woodblock";
 import { beechTextures, feltTextures, feltTileTextures, mottleTexture, stitchTexture, type SurfaceTextures } from "./textures";
 
 export interface Materials {
@@ -105,7 +105,7 @@ export function createMaterials(anisotropy: number, small = false): Materials {
       });
       // Static scenery batches swap this for `paint` plus vertex colours (one draw call for every colour).
       m.userData.paintColor = color;
-      stained(m, beech.map, { plain: small });
+      stained(m, beech.map, { plain: small, roof: isRoofPaint(color) });
       lacquerCache.set(color, m);
     }
     return m;

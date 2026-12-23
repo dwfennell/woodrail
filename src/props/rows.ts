@@ -15,6 +15,13 @@ export const ROW_DOORS = ["#2f6048", "#f3e7cb", "#3f6fb0", "#f3e7cb", "#f3e7cb",
 /** The roof colours: tile, slate, moss, brown. */
 export const ROW_ROOFS = ["#b9462f", "#4d5d6e", "#2f6048", "#7a5a48"] as const;
 
+/**
+ * The other roofs' paints, each a hair off the toy's own (red, blue, yellow, leaf green, slate, brick, near-black,
+ * the cathedral's lead), too little to see: so the paint's shader knows a roof, and shingles it, from a red wagon or a
+ * blue door (`src/render/woodblock.ts`). tools/blender/kit.py's `ROOF_PAINT` gives a model's gable roofs these.
+ */
+export const ROOF_PAINTS = { red: "#c54530", blue: "#2c69b2", yellow: "#e3b22d", green: "#3a8c4b", slate: "#47525d", brick: "#a5523a", dark: "#2f3034", lead: "#586d83", shed: "#7a8592" } as const;
+
 /** The colours a row model's slots take for a prop's `variant`: a body (and its door) and a roof, the same in every town. */
 export function rowColours(variant: number): { body: string; second: string; roof: string; door: string } {
   const v = Math.max(0, Math.floor(variant));

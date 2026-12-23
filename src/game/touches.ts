@@ -1,4 +1,5 @@
 import { CELL, FEAT_BUILDING, FEAT_NONE, SURF_GRASS, SURF_ROAD, SURF_TOWN, type Landscape, type Town } from "../landscape";
+import { ROOF_PAINTS } from "../props/rows";
 import { TRACK_WIDTH } from "../track";
 
 /**
@@ -23,12 +24,12 @@ export interface StationTheme {
 
 /** The toy box's paints, paired (the first is the station every town had before: red canopy, blue roof). */
 export const STATION_THEMES: readonly StationTheme[] = [
-  { canopy: "#c8442f", roof: "#2f6db5", bunting: ["#e6b52c", "#2f6db5", "#fbf6ec"] },
-  { canopy: "#2f6db5", roof: "#c8442f", bunting: ["#c8442f", "#e6b52c", "#fbf6ec"] },
-  { canopy: "#3c8f4e", roof: "#e6b52c", bunting: ["#e6b52c", "#c8442f", "#fbf6ec"] },
-  { canopy: "#e6b52c", roof: "#3c8f4e", bunting: ["#3c8f4e", "#2f6db5", "#c8442f"] },
-  { canopy: "#7a3b6e", roof: "#e6b52c", bunting: ["#e6b52c", "#fbf6ec", "#3c8f4e"] },
-  { canopy: "#2a8c8c", roof: "#c8442f", bunting: ["#fbf6ec", "#c8442f", "#e6b52c"] },
+  { canopy: "#c8442f", roof: ROOF_PAINTS.blue, bunting: ["#e6b52c", "#2f6db5", "#fbf6ec"] },
+  { canopy: "#2f6db5", roof: ROOF_PAINTS.red, bunting: ["#c8442f", "#e6b52c", "#fbf6ec"] },
+  { canopy: "#3c8f4e", roof: ROOF_PAINTS.yellow, bunting: ["#e6b52c", "#c8442f", "#fbf6ec"] },
+  { canopy: "#e6b52c", roof: ROOF_PAINTS.green, bunting: ["#3c8f4e", "#2f6db5", "#c8442f"] },
+  { canopy: "#7a3b6e", roof: ROOF_PAINTS.yellow, bunting: ["#e6b52c", "#fbf6ec", "#3c8f4e"] },
+  { canopy: "#2a8c8c", roof: ROOF_PAINTS.red, bunting: ["#fbf6ec", "#c8442f", "#e6b52c"] },
 ];
 
 /** A string's hash (FNV-1a): the same name always gives the same number, on any device. */

@@ -39,6 +39,19 @@ TOY = SimpleNamespace(
     teal="#2a8c8c",
 )
 
+# A gable roof's paint for the toy's own: a hair off it, so the game knows a roof and shingles it
+# (src/props/rows.ts, ROOF_PAINTS).
+ROOF_PAINT = {
+    "#c8442f": "#c54530",
+    "#2f6db5": "#2c69b2",
+    "#e6b52c": "#e3b22d",
+    "#3c8f4e": "#3a8c4b",
+    "#4a5560": "#47525d",
+    "#a8553a": "#a5523a",
+    "#2a2b2e": "#2f3034",
+    "#556a80": "#586d83",
+}
+
 # The game's space to Blender's: (x, y, z) -> (x, -z, y).
 C = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 C_INV = C.inverted()
@@ -333,6 +346,9 @@ class Kit:
     def roof(self, mat, w, d, h, x=0, y=0, z=0, t=3):
         """A gable roof along x as one solid block, like a toy's: w long, d across, h high to the ridge, its underside on
         y, the eaves t deep; every edge well rounded."""
+        for own, roof in ROOF_PAINT.items():
+            if mat == toy.paint(own):
+                mat = toy.paint(roof)
         lip = min(t, h * 0.4)
         outline = [(-d / 2, 0), (d / 2, 0), (d / 2, lip), (0, h), (-d / 2, lip)]
         return self.at(self.extrude(mat, outline, w, 0, 0, 0, bevel=min(1.6, lip * 0.45, w / 4)), x, y, z, math.pi / 2)

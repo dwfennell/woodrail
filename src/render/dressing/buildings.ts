@@ -7,6 +7,7 @@ import { rowOpenings } from "../../roads/grow-town";
 import { STATION_ROOF_TOP } from "../../landscape/sign";
 import { TRACK_WIDTH } from "../../track";
 import { addPart } from "../blender-models";
+import { woodUv } from "../wood-uv";
 import { stationTheme } from "../../game/touches";
 import type { Materials } from "../materials";
 import type { Batcher } from "./batcher";
@@ -309,7 +310,10 @@ function hippedRoof(w: number, d: number, h: number, top: number): BufferGeometr
 export function buildStation(town: Town, mats: Materials, b: Batcher, rows = true): void {
   const place = stationPlace(town);
   const side = TRACK_WIDTH / 2;
-  b.add(mats.blockWood, place(new RoundedBoxGeometry(196, 14, 38, 2, 2.5), 108, side + 21, 7));
+  // (Its top is laid with boards, across it, a dark line apart: the slab stops short of them.)
+  b.add(mats.blockWood, place(woodUv(new RoundedBoxGeometry(196, 13.5, 38, 2, 2.5)), 108, side + 21, 6.75));
+  const BOARD = 7.5;
+  for (let k = 0; k < 25; k++) b.add(mats.blockWood, place(woodUv(new BoxGeometry(BOARD - 0.6, 1, 32), true), 108 + (k - 12) * BOARD, side + 22.5, 13.5));
   b.add(mats.lacquer("#e6b52c"), place(new RoundedBoxGeometry(196, 2, 4, 1, 0.8), 108, side + 4, 14.5));
   // Canopy posts: on the platform, and opposite them beside the track.
   for (const t of [36, 108, 180]) addPart(b, mats, "canopy-post-62", (g) => place(g, t, side + 30, 14));
@@ -322,7 +326,7 @@ export function buildStation(town: Town, mats: Materials, b: Batcher, rows = tru
   // hanging 14 over the felt behind it (2026-11-26: "the station just floats there"). In the platform's wood: no new
   // material or draw. (From just inside the platform's back edge to the house's back wall, within the station's
   // footprint: `STATION_L_MAX`.)
-  b.add(mats.blockWood, place(new RoundedBoxGeometry(HOUSE_PLINTH.along, 14, HOUSE_PLINTH.across, 2, 2.5), 108, side + HOUSE_PLINTH.mid, 7));
+  b.add(mats.blockWood, place(woodUv(new RoundedBoxGeometry(HOUSE_PLINTH.along, 14, HOUSE_PLINTH.across, 2, 2.5)), 108, side + HOUSE_PLINTH.mid, 7));
   b.add(mats.lacquer(theme.canopy), place(new RoundedBoxGeometry(176, 4, canopyW, 1, 1.5), 108, canopyMid, CANOPY_Y + 2));
   b.add(mats.lacquer("#fbf6ec"), place(new RoundedBoxGeometry(178, 3, canopyW + 2, 1, 1.2), 108, canopyMid, CANOPY_Y - 0.5));
   if (rows) {
@@ -331,10 +335,15 @@ export function buildStation(town: Town, mats: Materials, b: Batcher, rows = tru
     b.add(mats.lacquer("#f3e7cb"), place(new RoundedBoxGeometry(70, 46, 30, 2, 2), 108, side + 58, 14 + 23));
     b.add(mats.lacquer(theme.canopy), place(new RoundedBoxGeometry(70.8, 7, 30.8, 1, 1), 108, side + 58, 14 + 3.5));
     b.add(mats.lacquer(theme.roof), place(hippedRoof(82, 40, 9, STATION_ROOF_FLAT / 82), 108, side + 58, STATION_ROOF_TOP - 4.5));
+    stationJoinery(mats, b, place, side, theme.canopy);
   } else {
     b.add(mats.blockWood, place(new RoundedBoxGeometry(70, 46, 30, 2, 2.5), 108, side + 58, 14 + 23));
     b.add(mats.lacquer(theme.roof), place(new RoundedBoxGeometry(80, 5, 38, 1, 1.5), 108, side + 58, STATION_ROOF_TOP - 2.5));
   }
+  // The canopy's carved edge: a brass line under its lip, and a bracket each side of each post on the platform.
+  for (const s of [-1, 1]) b.add(mats.lacquer(BRASS), place(new BoxGeometry(178.6, 0.8, 0.6), 108, canopyMid + (s * (canopyW + 2)) / 2, CANOPY_Y + 1.4));
+  for (const t of [36, 108, 180])
+    for (const s of [-1, 1]) b.add(mats.lacquer("#f0ebe0"), place(new BoxGeometry(1.4, 11, 1.4).rotateZ(s * -0.8), t + s * 5.2, side + 30, CANOPY_Y - 6.4));
   // Bunting along the canopy's platform edge: a cord, and little flags hanging from it in the town's colours.
   const edge = side + 34 + 0.8;
   b.add(mats.lacquer("#fbf6ec"), place(new BoxGeometry(170, 0.5, 0.5), 108, edge, CANOPY_Y - 1.2));
@@ -370,6 +379,52 @@ export function buildStation(town: Town, mats: Materials, b: Batcher, rows = tru
   if (who & 2) porter(b, mats, facing(124, 36.5));
   if (who & 4) traveller(b, mats, facing(170, 27));
   // (The peg-doll passengers waiting on the platform are drawn apart, by `buildWaiting`: their number can change.)
+}
+
+const BRASS = "#d9a93a";
+const JOINERY = "#fbf6ec";
+
+/**
+ * The station house's carved woodwork, as the town's buildings have (tools/blender/bldg_rows.py): boards up its
+ * corners, a cornice on dentils under the eaves, a rail over its painted band, framed windows with sills and shutters
+ * on every side (its back faces the street), and a hood over the door.
+ */
+function stationJoinery(mats: Materials, b: Batcher, place: (g: BufferGeometry, t: number, l: number, y: number) => BufferGeometry, side: number, trim: string): void {
+  const wood = mats.lacquer(JOINERY);
+  const T = 108, L = side + 58, HALF_T = 35, HALF_L = 15, FOOT = 14, EAVES = 60;
+  const bar = (m: Material, along: number, tall: number, across: number, t: number, l: number, y: number) => b.add(m, place(new BoxGeometry(along, tall, across), t, l, y));
+  for (const st of [-1, 1]) for (const sl of [-1, 1]) bar(wood, 3, 38, 3, T + st * (HALF_T - 0.9), L + sl * (HALF_L - 0.9), FOOT + 26);
+  // (Each course a little prouder than the last, so none share a face.)
+  bar(wood, 72, 1.4, 32, T, L, FOOT + 7.6);
+  bar(wood, 72.4, 2.2, 32.4, T, L, EAVES - 1.4);
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 12; k++) bar(wood, 2, 1.8, 1.6, T + (k - 5.5) * 5.8, L + s * (HALF_L + 0.6), EAVES - 3.3);
+    for (let k = 0; k < 5; k++) bar(wood, 1.6, 1.8, 2, T + s * (HALF_T + 0.6), L + (k - 2) * 5.8, EAVES - 3.3);
+  }
+  /** A window on a wall: `s` the way it looks (-1 the platform, 1 the street), or for an end wall (`end`) along t. */
+  const window = (at: number, s: number, end: boolean, pane: boolean) => {
+    const w = 12, h = 10, y = FOOT + 26;
+    const put = (m: Material, along: number, tall: number, out: number, off: number, up: number, proud: number) =>
+      end ? bar(m, out, tall, along, T + s * (HALF_T + proud), L + at + off, y + up) : bar(m, along, tall, out, T + at + off, L + s * (HALF_L + proud), y + up);
+    if (pane) {
+      put(wood, w + 2, h + 2, 0.8, 0, 0, 0.2);
+      put(mats.lacquer(PANE_COLOR), w, h, 0.8, 0, 0, 0.6);
+      put(wood, 1, h, 0.8, 0, 0, 0.9);
+      put(wood, w, 1, 0.7, 0, 0.8, 0.9);
+    }
+    put(wood, w + 4, 1.6, 2.4, 0, h / 2 + 1.8, 0.9);
+    put(wood, w + 4.6, 1.4, 3, 0, -h / 2 - 1.7, 0.9);
+    for (const e of [-1, 1]) {
+      put(mats.lacquer(trim), 3.6, h + 2, 1, e * (w / 2 + 3.4), 0, 0.5);
+      for (let k = 0; k < 4; k++) put(mats.lacquer(trim), 2.6, 1.3, 0.8, e * (w / 2 + 3.4), (k - 1.5) * 2.7, 1);
+    }
+  };
+  for (const t of [-22, 22]) window(t, -1, false, false);
+  for (const t of [-22, 0, 22]) window(t, 1, false, true);
+  for (const s of [-1, 1]) window(0, s, true, true);
+  // The door's hood, on two brackets, over its frame and under the clock.
+  bar(wood, 20, 1.4, 4, T, L - HALF_L - 1.8, FOOT + 26.4);
+  for (const s of [-1, 1]) bar(wood, 1.4, 3, 2.6, T + s * 8.6, L - HALF_L - 1.3, FOOT + 24.4);
 }
 
 /**
