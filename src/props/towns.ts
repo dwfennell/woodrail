@@ -31,7 +31,7 @@ const BOX: Record<string, readonly [number, number, number, number]> = {
   "bldg-toy-shop": [-26.5, 33, -18.5, 23.5],
   "bldg-bakery": [-25.5, 34, -18.5, 18.5],
   "bldg-terrace": [-21, 21, -64.5, 64.5],
-  "bldg-semi-detached": [-26, 24, -56, 56],
+  "bldg-semi-detached": [-25.5, 24, -56, 56],
   "bldg-villa": [-24, 31, -54, 54],
   "bldg-cottage-row": [-18, 19, -54.5, 54.5],
   "bldg-church": [-51.5, 47, -19.5, 19.5],

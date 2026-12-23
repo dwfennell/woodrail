@@ -313,6 +313,8 @@ export function blenderCar(
       const color = name.slice(8);
       return mats.lacquer(recolor[color] ?? color);
     }
+    // (Brass trim: the same whatever a car's painted.)
+    if (name.startsWith("lacquer fixed #")) return mats.lacquer(name.slice(14));
     if (name.startsWith("lacquer slot ")) return mats.lacquer(slots[name.slice(13)] ?? SLOT_DEFAULT);
     if (name === "wood") return mats.naturalWood;
     if (name === "coal") return mats.coal;

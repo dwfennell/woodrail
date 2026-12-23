@@ -108,6 +108,8 @@ This replaces the three hue shifts (`COLOR_VARIANTS`) for town buildings.
 
 ### 4. What the models are
 
+- 2026-12-23: fine woodblock. Windows, doors, shutters, eaves and chimneys are carved, not printed (`Unit.frame`, `slab`, `shutters` in `tools/blender/bldg_rows.py`; `_window`, `_door` in `bldg_parts.py`), and the trains have brass, spokes, planks and gold lining (`trains.py`). The paint's shader adds the wood's figure and an edge line of light (not on phones) and shingles (`src/render/woodblock.ts`). The models are about twice the triangles; to be pared down once the look is settled. `dressing.glb` and `grand.glb` use `bldg_parts.py` too but were not rebuilt.
+
 In today's material: the game's lacquer, baked into the one vertex-coloured `paint` batch. Printed windows and doors
 are flat coloured faces in the same mesh, lifted 0.3 to 0.7 mm. So a town still costs one draw call for all its paint.
 

@@ -1,6 +1,7 @@
 import { Color, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial } from "three";
 import type { Texture } from "three";
 import { withRowColours } from "./row-paint";
+import { richGrain, stained } from "./woodblock";
 import { beechTextures, feltTextures, feltTileTextures, mottleTexture, stitchTexture, type SurfaceTextures } from "./textures";
 
 export interface Materials {
@@ -64,8 +65,8 @@ function woodMaterial(t: SurfaceTextures, bump: number): MeshPhysicalMaterial {
     bumpScale: bump,
     roughness: 1,
     // A thin satin finish: sheen without mirror-like highlights.
-    clearcoat: 0.22,
-    clearcoatRoughness: 0.48,
+    clearcoat: 0.36,
+    clearcoatRoughness: 0.32,
     sheen: 0.15,
     sheenRoughness: 0.6,
     sheenColor: new Color("#fff1dc"),
@@ -74,7 +75,7 @@ function woodMaterial(t: SurfaceTextures, bump: number): MeshPhysicalMaterial {
 
 /**
  * The game's materials. `small` (the mobile tier): the felt's maps at half size (see `halved` in textures.ts), a
- * quarter of the memory, the same at play zoom. (Not the beech: its grain on the track was softer at play zoom.)
+ * quarter of the memory, the same at play zoom, and the paint without its wood figure (`stained`). (Not the beech: its grain on the track was softer at play zoom.)
  */
 export function createMaterials(anisotropy: number, small = false): Materials {
   const beech = beechTextures(anisotropy);
@@ -93,7 +94,7 @@ export function createMaterials(anisotropy: number, small = false): Materials {
     });
 
   // Keep the same brushed surface on individual pieces and on merged scenery.
-  const satinPaint = { roughness: 0.48, clearcoat: 0.24, clearcoatRoughness: 0.48, bumpMap: beech.bumpMap, bumpScale: 0.42 };
+  const satinPaint = { roughness: 0.5, clearcoat: 0.36, clearcoatRoughness: 0.32, specularIntensity: 0.7, bumpMap: beech.bumpMap, bumpScale: 0.46 };
   const lacquerCache = new Map<string, MeshPhysicalMaterial>();
   const lacquer = (color: string) => {
     let m = lacquerCache.get(color);
@@ -104,6 +105,7 @@ export function createMaterials(anisotropy: number, small = false): Materials {
       });
       // Static scenery batches swap this for `paint` plus vertex colours (one draw call for every colour).
       m.userData.paintColor = color;
+      stained(m, beech.map, { plain: small });
       lacquerCache.set(color, m);
     }
     return m;
@@ -140,7 +142,7 @@ export function createMaterials(anisotropy: number, small = false): Materials {
   // Building blocks are bare, unvarnished beech: matte, and a cheap shader for the hundreds on screen.
   const blockWood = new MeshStandardMaterial({ map: beech.map, roughnessMap: beech.roughnessMap, bumpMap: beech.bumpMap, bumpScale: 0.5, roughness: 0.92 });
   // Opaque sage paint: the grain catches light in relief, while the bare sides show its colour.
-  const blockTop = new MeshStandardMaterial({ color: new Color("#849e59"), roughness: 0.6, bumpMap: beech.bumpMap, bumpScale: 0.35 });
+  const blockTop = stained(new MeshStandardMaterial({ color: new Color("#849e59"), roughness: 0.6, bumpMap: beech.bumpMap, bumpScale: 0.35 }), beech.map, { plain: small });
 
   const held = withRim(woodMaterial(beech, 0.6));
 
@@ -173,7 +175,8 @@ export function createMaterials(anisotropy: number, small = false): Materials {
     }
   };
   const naturalWood = woodMaterial(beech, 0.5);
-  const paint = withRowColours(new MeshPhysicalMaterial({ vertexColors: true, ...satinPaint }));
+  const paint = stained(withRowColours(new MeshPhysicalMaterial({ vertexColors: true, ...satinPaint })), beech.map, { shingles: true, plain: small });
+  for (const m of [track, trackCut, held, blockWood, naturalWood]) richGrain(m);
   // (Not the felt: its fibre bumps set how light it looks even far out, so dropping them would show as a jump.)
   detailed.push(track, trackCut, held, blockWood, blockTop, naturalWood, paint);
 

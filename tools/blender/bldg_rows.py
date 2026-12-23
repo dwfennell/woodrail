@@ -111,6 +111,31 @@ class Unit:
             return (FX if facing == FRONT else FX - self.d, self.y + along, self.b + z)
         return (self.cx + along, self.y + (self.w / 2 if facing == RIGHT else -self.w / 2), self.b + z)
 
+    def slab(self, mat, along, z, w, h, deep, facing=FRONT, r=0.0):
+        """A real block standing `deep` off one of the unit's faces, `w` along it and `h` high."""
+        x, y, zz = self.face(along, z, facing)
+        s = 1 if facing in (FRONT, RIGHT) else -1
+        if facing in (FRONT, BACK):
+            return box(mat, (deep + 0.4, w, h), (x + s * (deep - 0.4) / 2, y, zz), r=r, seg=1)
+        return box(mat, (w, deep + 0.4, h), (x, y + s * (deep - 0.4) / 2, zz), r=r, seg=1)
+
+    def frame(self, along, z, w, h, facing=FRONT):
+        """A carved window's woodwork: uprights and a head standing proud of the pane, and a sill."""
+        # (Shallower on a side wall: the next plot starts 1.3 mm off it.)
+        out = 1.0 if facing in (FRONT, BACK) else 0.55
+        for e in (-1, 1):
+            self.slab(CREAM, along + e * (w / 2 - 0.4), z, 0.9, h, 1.0 * out, facing)
+        self.slab(CREAM, along, z + h / 2, w + 1.6, 1.2, 1.4 * out, facing)
+        self.slab(STONE, along, z - h / 2 - 0.2, w + 2.2, 1.1, 2.0 * out, facing, 0.25)
+
+    def shutters(self, along, z, w=6.4, h=8.6):
+        """A pair of shutters in the door's colour, each with two raised panels."""
+        for e in (-1, 1):
+            a = along + e * (w / 2 + 1.5)
+            self.slab(DOOR, a, z, 2.2, h, 0.7)
+            for up in (-1, 1):
+                self.slab(DOOR, a, z + up * h * 0.23, 1.2, h * 0.34, 1.1)
+
     def arch(self, along, z, w=6.4, h=12.0, facing=FRONT, pane=None):
         """A printed window with a round top (a church's, a hall's opening)."""
         at = self.face(along, z, facing)
@@ -125,6 +150,7 @@ class Unit:
         if bars:
             plate(CREAM, w - 1.6, 0.5, at, facing, 0, 0.7)
             plate(CREAM, 0.5, h - 1.6, at, facing, 0, 0.7)
+        self.frame(along, z, w, h, facing)
 
     def door(self, along, w=7.2, h=12.6, mat=DOOR):
         """A printed door, its top rounded, in a cream surround; a step before it and a brass knob."""
@@ -132,7 +158,16 @@ class Unit:
         plate(CREAM, w + 2.0, h + 1.0, (FX, y, self.b + (h + 1.0) / 2), FRONT, (w + 2.0) / 2, 0.3)
         plate(mat, w, h, (FX, y, self.b + h / 2), FRONT, w / 2, 0.5)
         lathe(BRASS, [(0.0, -0.7), (0.7, 0), (0.0, 0.7)], (FX + 0.6, y + w / 2 - 1.7, self.b + h * 0.45), "X", 6)
+        # Panels, a post each side and a little hood on brackets.
+        for a in (-w * 0.21, w * 0.21):
+            self.slab(mat, along + a, h * 0.24, w * 0.3, h * 0.3, 1.0)
+            self.slab(mat, along + a, h * 0.58, w * 0.3, h * 0.26, 1.0)
+        for e in (-1, 1):
+            self.slab(CREAM, along + e * (w / 2 + 1.1), h * 0.5, 1.3, h, 1.4)
+            self.slab(CREAM, along + e * (w / 2 + 1.1), h + 0.3, 1.0, 1.8, 1.7)
+        self.slab(CREAM, along, h + 1.7, w + 5.2, 1.2, 2.3, FRONT, 0.3)
         block(STONE, (3.0, w + 3.6, 1.1), (FX + 1.5, y, self.b + 0.55), 0.4)
+        block(STONE, (1.6, w + 2.0, 1.0), (FX + 0.8, y, self.b + 1.5), 0.3)
 
     def storey(self, ground):
         """The storey's block and what's printed on it: the ground floor's own front, or a plain floor's windows."""
@@ -141,13 +176,24 @@ class Unit:
         if ground and self.ground:
             self.ground(self)
         else:
+            gap = min([b - a for a, b in zip(self.ups, self.ups[1:])], default=99)
             for a in self.ups:
                 self.window(a, mid)
+                # (A house's shutters, where there's wall for them.)
+                if self.body in (BODY, SECOND) and gap >= 12.5 and self.w / 2 - abs(a) > 6.4:
+                    self.shutters(a, mid)
         for a in self.ups if len(self.ups) <= 3 else self.ups[::2]:
             self.window(a, mid, facing=BACK)
         for facing in self.sides:
             for a in (-self.d / 4, self.d / 4):
                 self.window(a, mid, facing=facing)
+        if self.body in (BODY, SECOND):
+            # Corner boards, and a moulding where one storey sits on the next.
+            for e in (-1, 1):
+                self.slab(CREAM, e * (self.w / 2 - 1.1), self.h / 2, 1.5, self.h - 1.0, 0.6)
+        if not self.band:
+            for facing in (FRONT, BACK):
+                self.slab(CREAM, 0, self.h - 0.7, self.w - 0.8, 0.9, 1.0, facing)
         if self.band and not ground:
             block(CREAM, (self.d + 0.8, self.w + 0.8, 1.4), (self.cx, self.y, self.b + 0.7), 0.4)
 
@@ -155,14 +201,22 @@ class Unit:
         """The roof block on a storey, and its chimney."""
         z = self.b + self.h - 0.4
         lip = 2.0
+        # A row of little blocks under the eaves (a gable's front has its boards instead).
+        if self.roof != "gable":
+            n = int((self.w - 3) / 4.2)
+            for k in range(n):
+                self.slab(CREAM, (k - (n - 1) / 2) * 4.2, self.h - 2.0, 1.5, 1.5, 1.5)
         if self.roof == "ridge":  # its ridge along the street
             s = self.d + 3.0
             prism(ROOF, [(-s / 2, 0), (s / 2, 0), (s / 2, lip), (0, self.rise + lip), (-s / 2, lip)], self.w + 0.5, "Y", (self.cx, self.y, z), name="roof")
+            block(ROOF, (2.6, self.w + 1.0, 1.7), (self.cx, self.y, z + lip + self.rise - 0.2), 0.6)
             cz = z + lip + self.rise * 0.45
         elif self.roof == "gable":  # its gable to the street: the wall runs up into it
             prism(self.body, [(-self.w / 2, 0), (self.w / 2, 0), (0, self.rise)], self.d - 2.0, "X", (self.cx, self.y, z + 0.2), 0.7, "gable")
             s = self.w + 1.6
             prism(ROOF, [(-s / 2, 0), (-s / 2 + 2.4, 0), (0, self.rise - 1.6), (s / 2 - 2.4, 0), (s / 2, 0), (s / 2, 0.9), (0, self.rise + 1.0), (-s / 2, 0.9)], self.d + 3.0, "X", (self.cx, self.y, z - 0.6), 0.5, "roof")
+            # Bargeboards along the gable's edges.
+            prism(CREAM, [(-s / 2 - 0.2, -0.6), (-s / 2 + 1.6, -0.6), (0, self.rise - 1.4), (s / 2 - 1.6, -0.6), (s / 2 + 0.2, -0.6), (s / 2 + 0.2, 1.0), (0, self.rise + 1.4), (-s / 2 - 0.2, 1.0)], 1.0, "X", (FX + 0.9, self.y, z - 0.6), 0.2, "barge")
             plate(CREAM, 5.0, 5.0, (FX + 0.9, self.y, z + self.rise * 0.38), FRONT, 2.5, 0.3)
             plate(PANE, 3.4, 3.4, (FX + 0.9, self.y, z + self.rise * 0.38), FRONT, 1.7, 0.5)
             cz = z + self.rise * 0.5
@@ -184,6 +238,8 @@ class Unit:
             cxx = self.cx - self.d * 0.22
             block(fixed("#c9b79a"), (4.8, 4.8, 8), (cxx, cy, cz + 3), 0.7)
             block(BLACK, (5.8, 5.8, 1.4), (cxx, cy, cz + 7.4), 0.5)
+            for e in (-1, 1):
+                lathe(fixed("#b5613c"), [(0.0, 0), (1.0, 0), (0.8, 2.2), (1.1, 2.6), (0.0, 2.6)], (cxx, cy + e * 1.3, cz + 8.0), "Z", 8)
 
 
 # ——— Ground floors ———

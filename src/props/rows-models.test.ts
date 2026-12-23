@@ -21,6 +21,8 @@ function measure(root: Object3D): { box: Box3; triangles: number; materials: Set
   return { box, triangles, materials };
 }
 
+// (Triangles: about doubled on 2026-12-23 for carved windows, doors, shutters and eaves; to be pared down once the look
+// is settled.)
 describe("the row models", () => {
   const two = new Set<string>(Object.values(ROW_ASSETS.two));
   const four = new Set<string>(Object.values(ROW_ASSETS.four));
@@ -38,8 +40,8 @@ describe("the row models", () => {
     for (const name of whole.materials) expect(SLOTS.includes(name) || name.startsWith("lacquer fixed #") || name === "wood", name).toBe(true);
     expect(whole.materials.has("lacquer #ff00a0")).toBe(true);
     expect(whole.materials.has("lacquer #00ffa0")).toBe(true);
-    expect(whole.triangles).toBeLessThanOrEqual(four.has(id) || squares === 2 ? 4000 : 2100);
-    expect(measure(MODELS.get(`${id}-floor`)!).triangles).toBeLessThanOrEqual(600);
+    expect(whole.triangles).toBeLessThanOrEqual(four.has(id) || squares === 2 ? 8000 : 4200);
+    expect(measure(MODELS.get(`${id}-floor`)!).triangles).toBeLessThanOrEqual(3200);
     // A floor and an upper sit where a ground's storey does: over the pavement, so the game lifts them by whole storeys.
     expect(measure(MODELS.get(`${id}-floor`)!).box.min.y).toBeGreaterThan(2);
     // (A ground has no roof: lower than the whole model by a roof's rise.)
@@ -61,7 +63,7 @@ describe("the landmark and civic models", () => {
     for (const name of whole.materials) expect(SLOTS.includes(name) || name.startsWith("lacquer fixed #") || name === "wood", name).toBe(true);
     // Its walls are its own colour in every town: no body slot.
     expect(whole.materials.has("lacquer #ff00a0")).toBe(false);
-    expect(whole.triangles).toBeLessThanOrEqual(deep === 2 ? 6000 : squares === 2 ? 5000 : 3000);
+    expect(whole.triangles).toBeLessThanOrEqual(deep === 2 ? 7500 : squares === 2 ? 7000 : 4500);
   });
 
   it("a town can tell them apart from afar: each has a roof in the town's colours, or is a thing of its own", () => {
