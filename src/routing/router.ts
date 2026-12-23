@@ -19,7 +19,7 @@ import { bookingsOf, type BookingTable, type TrackBookings } from "./bookings";
 import { holdsOf, type PointsHold } from "./holds";
 import { STAND_SHORT } from "../economy/sections";
 import { againstOneWay, next, walkOn, waysFrom, type PinnedTest } from "./graph";
-import { planWay, WayMemory, type Lap } from "./plan";
+import { moreAgainst, planWay, WayMemory, type Lap } from "./plan";
 import { stubRule } from "./stubs";
 import { mouthWay, roadFacing, roadFacingTrain } from "./dead-ends";
 import { trainLength } from "../sim/train-cars";
@@ -1429,10 +1429,10 @@ export class Router {
           want.push({ pieceId: n.pieceId, state: pointsWayFrom(layout, n.pieceId, n.entry, ways.length), ways: ways.length, entry: n.entry, d });
           break;
         }
-        // (Coming out of a dead end: a road no train faces it on, if one still gets there (routing spec §5 rule 8), as
-        // sections granted it.)
+        // (Coming out of a dead end: a road no train faces it on, if one still gets there (routing spec §5 rule 8)
+        // against no more one-way signals, as sections granted it.)
         if (followed.length !== 1 && !lap) {
-          const out = mouthWay(layout, this.host.sim, train, n.pieceId, n.entry, ways, best, (x) => planWay(layout, n.pieceId, n.entry, [{ option: 0, path: x.path, exit: x.exit }], target, undefined, undefined, undefined, undefined, stubs) !== -1);
+          const out = mouthWay(layout, this.host.sim, train, n.pieceId, n.entry, ways, best, (x) => planWay(layout, n.pieceId, n.entry, [{ option: 0, path: x.path, exit: x.exit }], target, undefined, undefined, undefined, undefined, stubs) !== -1 && !moreAgainst(layout, n.pieceId, n.entry, ways, target, x.option, best, stubs));
           if (out !== best) {
             const o = { cost: Infinity };
             planWay(layout, n.pieceId, n.entry, [ways[out]], target, undefined, undefined, o, undefined, stubs);

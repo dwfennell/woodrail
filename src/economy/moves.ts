@@ -9,7 +9,7 @@
 import { connectorRef, getPieceDef, indexOfRef, pieceOfRef, pointsWayFrom, type Layout } from "../track";
 import { ROAD_MARGIN, SIM_HZ, trainOn, type Cursor, type Sim, type Train } from "../sim";
 import { againstOneWay, next, SEARCH, waysFrom } from "../routing/graph";
-import { planWay, type Lap } from "../routing/plan";
+import { moreAgainst, planWay, type Lap } from "../routing/plan";
 import { stubRule, type StubRule } from "../routing/stubs";
 import { deadEndsOf, mouthWay } from "../routing/dead-ends";
 import { engineOf, trainLength } from "../sim/train-cars";
@@ -275,12 +275,12 @@ export class Moves {
   /**
    * At points just outside a dead end's mouth, come onto from it (coming out): the way `w`, unless a train stands or
    * comes on its road facing this one and another way has none (`mouthWay`; for a routed train, one that still reaches
-   * `target`). Elsewhere `w`.
+   * `target`, and against no more one-way signals: `moreAgainst`). Elsewhere `w`.
    */
   private outOfDeadEnd(own: Train | undefined, at: { pieceId: number; entry: number }, ways: readonly { option: number; path: number; exit: number }[], w: { option: number; path: number; exit: number }, target: number, lap?: Lap): { option: number; path: number; exit: number } {
     // (Round its line's lap: not out the other way round, though a train faces it on the lap's road (it waits for it).)
     if (lap) return w;
-    const reaches = target < 0 ? undefined : (x: { option: number; path: number; exit: number }) => planWay(this.layout, at.pieceId, at.entry, [{ option: 0, path: x.path, exit: x.exit }], target, undefined, undefined, undefined, undefined, this.stubsFor(own)) !== -1;
+    const reaches = target < 0 ? undefined : (x: { option: number; path: number; exit: number }) => planWay(this.layout, at.pieceId, at.entry, [{ option: 0, path: x.path, exit: x.exit }], target, undefined, undefined, undefined, undefined, this.stubsFor(own)) !== -1 && !moreAgainst(this.layout, at.pieceId, at.entry, ways, target, x.option, w.option, this.stubsFor(own));
     const o = mouthWay(this.layout, this.sim, own, at.pieceId, at.entry, ways, w.option, reaches);
     return o === w.option ? w : (ways.find((x) => x.option === o) ?? w);
   }
@@ -440,14 +440,17 @@ export class Moves {
         const loop = topo.loops[s.loop];
         const prev = steps[steps.length - 1];
         const outBy = prev?.pieceId === loop.a ? loop.b : loop.a;
+        const otherRoad = loop.roads[0] === slot ? loop.roads[1] : loop.roads[0];
+        // (The other road runs against a one-way signal its own (`slot`, the router's) doesn't: never taken in its place.)
+        const ownOnly = !loose && layout.signalCount > 0 && !!prev && this.otherAgainst(topo, prev, slot, otherRoad, target, own);
         let blockedBy = -1;
         let keepSameWay = false;
         let sameWay = false;
         // A loop with a train the line has no room for standing on one road: no passing place. It runs through by the
         // other road, holding it and the section beyond as one move, to the slot after.
         if (info.blocked.has(s.loop)) {
-          const free = loop.roads.find((r) => !this.heldOnRoad(info, r));
-          // (Both roads held: the loop is the end of the line from here, a dead end short of it.)
+          const free = loop.roads.find((r) => !this.heldOnRoad(info, r) && !(ownOnly && r === otherRoad));
+          // (Both roads held, or its own held and the other against a one-way signal: the loop is the end of the line from here, a dead end short of it.)
           if (free === undefined) return deadEnd(-1, new Set(loop.roads.flatMap((r) => [...topo.slots[r].pieces])));
           const u = this.slotUser(info, free, st.engine);
           if (u !== -1 || !prev) return { steps, sections, through, dest: -1, outBy, blockedBy: u };
@@ -485,15 +488,23 @@ export class Moves {
           const w = u === -1 ? null : this.h.states.get(u)?.wait;
           if (w && "engine" in w && w.engine === st.engine) calls = undefined;
         }
+        // (Its own road or none, whatever `into` says.)
+        if (ownOnly) calls = slot;
         // (Only the roads trains in at this end may take: with the far end pinned, the one its trains don't use.)
-        const into = prev?.pieceId === loop.a ? loop.into[0] : prev?.pieceId === loop.b ? loop.into[1] : loop.roads;
+        const end = prev?.pieceId === loop.a ? 0 : prev?.pieceId === loop.b ? 1 : -1;
+        let into: readonly number[] = end === -1 ? loop.roads : loop.into[end];
+        // (The road left for trains coming the other way (`Loop.left`) too, where the one in its own waits for this one:
+        // standing at its stop there, say, on the road one-way signals keep this one to.)
+        if (!loose && end !== -1 && loop.left[end] !== -1 && calls === undefined) {
+          const u = this.slotUser(info, into[0], st.engine);
+          if (u !== -1 && this.waitsFor(u, st.engine)) into = loop.roads;
+        }
         // (A train on no line goes the way the points lie: that road first. The other road too where the router may throw
         // the facing points for it (§3.10, the free road taken at booking: the user's 2026-11-05 "it could easily keep
         // going"; the give-way took it only once a ring of waits had held).)
         // (With the dispatcher on, the other road first where the one they lie for runs onto a routed train's track,
         // standing or granted coming this way: the dispatcher's own throw for it till step 9, `HAND_AHEAD`, done at
         // booking.)
-        const otherRoad = loop.roads[0] === slot ? loop.roads[1] : loop.roads[0];
         let roads = calls !== undefined ? [calls] : s.road === 0 ? loop.roads : [loop.roads[1], loop.roads[0]];
         if (loose) {
           roads = [slot];
@@ -510,6 +521,8 @@ export class Moves {
             roads = !clear ? [slot] : routed(slot) ? [otherRoad, slot] : [slot, otherRoad];
           }
         }
+        // (A train on no line whose points can't be thrown for the road one-way signals keep it to: it goes as they lie.)
+        if (loose && !loop.pinned && !roads.some((r) => into.includes(r))) into = loop.roads;
         // (A train on no line about: the road it would come onto at the far end, the way those points rest, last. They
         // pass there, each on its own road.)
         if (!loose && roads.length === 2 && info.loose.length > 0 && this.restRoad(topo, loop, outBy) === roads[0]) roads = [roads[1], roads[0]];
@@ -1858,6 +1871,15 @@ export class Moves {
    */
   private stubsFor(train: Train | undefined): StubRule | undefined {
     return train ? stubRule(this.layout, trainLength(train)) : undefined;
+  }
+
+  /** At a loop's facing points (`prev`): does road `other` run against more one-way signals to `target` than `slot`, the router's (`moreAgainst`)? */
+  private otherAgainst(topo: Topology, prev: Step, slot: number, other: number, target: number, own: Train | undefined): boolean {
+    const ways = waysFrom(this.layout, prev.pieceId, prev.entry);
+    const into = (road: number) => ways.find((x) => topo.slotOf.get(next(this.layout, prev.pieceId, x.exit)?.pieceId ?? -1) === road);
+    const a = into(slot);
+    const b = into(other);
+    return !!a && !!b && moreAgainst(this.layout, prev.pieceId, prev.entry, ways, target, b.option, a.option, this.stubsFor(own));
   }
 
   /**
