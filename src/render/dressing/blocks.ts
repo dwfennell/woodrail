@@ -6,7 +6,7 @@ import type { Materials } from "../materials";
 import { roundedChamferedBox } from "./chamfer";
 import { nonIndexed } from "../non-indexed";
 import { mapBoardGrain } from "../wood-grain";
-import { weld } from "../compact";
+import { compact } from "../compact";
 
 /** Beech tones (multiplied over the wood texture) so a hill reads as a stack of separate blocks. */
 export const BLOCK_TONES = ["#ffffff", "#f4e4cc", "#ead3b0", "#fbefdc", "#e2c7a0"];
@@ -72,12 +72,12 @@ export function blockInstances(grid: LandscapeGrid, seed: number, plots: readonl
  * Each block shape (its size and rounded corners), made once and shared by every tile's instanced draw of it (a copy
  * each was a dozen copies of each on a late map). Its faces straight down are left out: a block stands on the felt, a
  * block under it, or a painted top on its block, so they're never seen (shadows are cast by stand-ins). Kept for the
- * page (a few dozen shapes, a few kilobytes each). Welded (see `weld`).
+ * page (a few dozen shapes, a few kilobytes each). Welded, in compact vertices (see `compact`).
  */
 const blockShapes = new Map<string, BufferGeometry>();
 function blockShape(key: string, make: () => BufferGeometry): BufferGeometry {
   let g = blockShapes.get(key);
-  if (!g) blockShapes.set(key, (g = weld(withoutUnderside(make()))));
+  if (!g) blockShapes.set(key, (g = compact(withoutUnderside(make()))));
   return g;
 }
 

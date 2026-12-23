@@ -126,7 +126,8 @@ class Unit:
         for e in (-1, 1):
             self.slab(CREAM, along + e * (w / 2 - 0.4), z, 0.9, h, 1.0 * out, facing)
         self.slab(CREAM, along, z + h / 2, w + 1.6, 1.2, 1.4 * out, facing)
-        self.slab(STONE, along, z - h / 2 - 0.2, w + 2.2, 1.1, 2.0 * out, facing, 0.25)
+        # (Square: a quarter-millimetre rounding made the sills a third of a shop floor's triangles, unseen.)
+        self.slab(STONE, along, z - h / 2 - 0.2, w + 2.2, 1.1, 2.0 * out, facing)
 
     def shutters(self, along, z, w=6.4, h=8.6):
         """A pair of shutters in the door's colour, each with two raised panels."""
@@ -165,7 +166,7 @@ class Unit:
         for e in (-1, 1):
             self.slab(CREAM, along + e * (w / 2 + 1.1), h * 0.5, 1.3, h, 1.4)
             self.slab(CREAM, along + e * (w / 2 + 1.1), h + 0.3, 1.0, 1.8, 1.7)
-        self.slab(CREAM, along, h + 1.7, w + 5.2, 1.2, 2.3, FRONT, 0.3)
+        self.slab(CREAM, along, h + 1.7, w + 5.2, 1.2, 2.3, FRONT)
         block(STONE, (3.0, w + 3.6, 1.1), (FX + 1.5, y, self.b + 0.55), 0.4)
         block(STONE, (1.6, w + 2.0, 1.0), (FX + 0.8, y, self.b + 1.5), 0.3)
 

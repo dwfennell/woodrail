@@ -1,7 +1,7 @@
 import { Color, MeshBasicMaterial, MeshPhysicalMaterial, MeshStandardMaterial } from "three";
 import type { Texture } from "three";
 import { withRowColours } from "./row-paint";
-import { isRoofPaint, richGrain, stained } from "./woodblock";
+import { isRoofPaint, stained } from "./woodblock";
 import { beechTextures, feltTextures, feltTileTextures, mottleTexture, stitchTexture, type SurfaceTextures } from "./textures";
 
 export interface Materials {
@@ -146,9 +146,10 @@ export function createMaterials(anisotropy: number, small = false): Materials {
 
   const held = withRim(woodMaterial(beech, 0.6));
 
+  // (The land's own finish, so they match it, and share the shaders its blocks wear far out: see `setFar`.)
   const scenery: SceneryMaterials = {
     wood: new MeshStandardMaterial({ map: beech.map, roughness: 0.9 }),
-    top: new MeshStandardMaterial({ color: new Color("#849e59"), roughness: 0.65 }),
+    top: stained(new MeshStandardMaterial({ color: new Color("#849e59"), roughness: 0.65 }), beech.map, { plain: small }),
     crown: new MeshStandardMaterial({ roughness: 0.45 }),
   };
 
@@ -176,7 +177,6 @@ export function createMaterials(anisotropy: number, small = false): Materials {
   };
   const naturalWood = woodMaterial(beech, 0.5);
   const paint = stained(withRowColours(new MeshPhysicalMaterial({ vertexColors: true, ...satinPaint })), beech.map, { shingles: true, plain: small });
-  for (const m of [track, trackCut, held, blockWood, naturalWood]) richGrain(m);
   // (Not the felt: its fibre bumps set how light it looks even far out, so dropping them would show as a jump.)
   detailed.push(track, trackCut, held, blockWood, blockTop, naturalWood, paint);
 

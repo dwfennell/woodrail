@@ -81,7 +81,10 @@ export class Batcher {
     }
     // (Paint already coloured, a baked catalogue model's, keeps its vertex colours.)
     const colored = !paintColor && bucket === this.paint && !!g.getAttribute("color");
-    for (const name of Object.keys(g.attributes)) if (!["position", "normal", "uv"].includes(name) && !(colored && name === "color")) g.deleteAttribute(name);
+    // (The paint's grain is laid by position in its shader (`stained`), so it needs no uv: 8 bytes a vertex, and corners
+    // that differed only in uv weld.)
+    const keep = bucket === this.paint ? ["position", "normal"] : ["position", "normal", "uv"];
+    for (const name of Object.keys(g.attributes)) if (!keep.includes(name) && !(colored && name === "color")) g.deleteAttribute(name);
     if (paintColor) {
       const c = this.color.set(paintColor);
       const n = g.getAttribute("position").count;

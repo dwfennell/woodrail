@@ -3,8 +3,8 @@ import { Color } from "three";
 import { ROOF_PAINTS, ROW_ROOFS, ROW_SLOTS } from "../props/rows";
 
 /**
- * The fine-woodblock finish: what makes paint look like stain on good timber, and bare wood like a cabinet-maker's.
- * All in the materials' own shaders: no texture, draw call or material more.
+ * The fine-woodblock finish: what makes paint look like stain on good timber (bare wood's is in its map:
+ * `beechTextures`). All in the materials' own shaders: no texture, draw call or material more.
  */
 
 type Compile = NonNullable<Material["onBeforeCompile"]>;
@@ -25,40 +25,40 @@ const vec = (hex: string): string => {
   return `vec3(${c.r.toFixed(5)}, ${c.g.toFixed(5)}, ${c.b.toFixed(5)})`;
 };
 
-/** The beech map's average colour (linear; `beechTextures`): what its grain is measured against. */
-const BEECH_MEAN = "vec3(0.745, 0.515, 0.297)";
-
-/** Bare wood with a deeper figure: its own map's grain drawn stronger about its average, and a little warmer. */
-export function richGrain<T extends MeshStandardMaterial>(m: T): T {
-  also(m, "rich", (shader) => {
-    shader.fragmentShader = shader.fragmentShader.replace(
-      "#include <map_fragment>",
-      `#include <map_fragment>
-      #ifdef USE_MAP
-        diffuseColor.rgb *= pow(sampledDiffuseColor.rgb / ${BEECH_MEAN}, vec3(0.7)) * vec3(0.97, 0.92, 0.86);
-      #endif`,
-    );
-  });
-  return m;
-}
+/** The beech map's average colour, its channels summed (linear; `beechTextures`): what its grain is measured against. */
+const BEECH_MEAN = "1.452";
 
 /**
  * Paint over wood: the beech's figure (`wood`) shows through, laid along each block's longer way by the face it's on,
  * strong in deep colours and faint in pale ones (white paint goes on thicker), and not at all on painted panes. Edges
- * catch a fine line of light. Each building or tree is a shade of its own. Far out (no bump map: see `setFar`) it's
- * plain paint of the same average.
+ * catch a fine line of light. Each building or prop is a shade of its own, by where it stands (only what's drawn in a
+ * batch: a train is in this paint too, and would change shade as it ran). Far out (no bump map: see `setFar`) it's plain
+ * paint of the same average.
  *
  * `plain` (phones): no figure and no line of light, for what they cost a pixel; the shades and shingles stay.
+ * (A plain lacquer that's no roof is then left as it was, sharing three's own program.)
  *
  * `shingles`: the vertex-coloured paint, whose roofs (`ROW_ROOFS`, the stand-in for one, `ROOF_PAINTS`) are cut into shingles
  * on their slopes and boards on their flat tops, fading out before they'd be finer than the pixels. `roof`: a lacquer
  * that is all roof (a kit piece's, drawn in its own lacquer).
+ *
+ * The vertex-coloured paint's geometry has no uv (`Batcher`): its fine bumps are laid by position, as `mapBoardGrain`
+ * lays them on a model.
  */
 export function stained<T extends MeshStandardMaterial>(m: T, wood: Texture | null, { shingles = false, plain = false, roof = false } = {}): T {
   const cut = shingles || roof;
+  if (plain && !cut) return m;
   const roofs = roof ? "true" : [ROW_SLOTS.roof, ...ROW_ROOFS, ...Object.values(ROOF_PAINTS)].map((c) => `all(lessThan(abs(color.rgb - ${vec(c)}), vec3(0.001)))`).join(" || ");
   also(m, `stained${roof ? "-roof" : shingles ? "-shingles" : ""}${plain ? "-plain" : ""}`, (shader) => {
     shader.uniforms.stainWood = { value: wood };
+    if (shingles)
+      shader.vertexShader = shader.vertexShader.replace(
+        "#include <uv_vertex>",
+        `#include <uv_vertex>
+        #ifdef USE_BUMPMAP
+          vBumpMapUv = (bumpMapTransform * vec3(position.x + 0.25 * position.y, position.z + 0.75 * position.y, 1.0)).xy;
+        #endif`,
+      );
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>\nvarying float vStainTone;\nvarying vec3 vStainAt;\nvarying vec3 vStainFace;${cut ? "\nvarying float vStainRoof;" : ""}`)
       .replace("#include <color_vertex>", `#include <color_vertex>${cut ? `\nvStainRoof = (${roofs}) ? 1.0 : 0.0;` : ""}`)
@@ -66,11 +66,11 @@ export function stained<T extends MeshStandardMaterial>(m: T, wood: Texture | nu
         "#include <begin_vertex>",
         `#include <begin_vertex>
         {
-          vec2 at = modelMatrix[3].xz;
+          vStainTone = 0.0;
           #ifdef USE_BATCHING
-            at += batchingMatrix[3].xz;
+            vec2 at = batchingMatrix[3].xz;
+            vStainTone = fract(sin(dot(floor(at), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
           #endif
-          vStainTone = fract(sin(dot(floor(at), vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
           vStainAt = position;
           vStainFace = normal;
         }`,
@@ -81,25 +81,7 @@ export function stained<T extends MeshStandardMaterial>(m: T, wood: Texture | nu
         "#include <color_fragment>",
         `#include <color_fragment>
         vec3 stainN = normalize(vStainFace);
-        #if defined(USE_BUMPMAP) && ${plain ? 0 : 1}
-        {
-          vec3 n = abs(stainN);
-          vec2 uv = (n.y > n.x && n.y > n.z ? vStainAt.xz : n.x > n.z ? vStainAt.zy : vStainAt.xy) / vec2(190.0, 95.0) + vStainTone * 3.7;
-          // (One plain sample at its own level: the map's many-tap filtering is for the bare wood, seen edge on.)
-          vec2 texels = fwidth(uv) * vec2(1024.0, 256.0);
-          float figure = dot(textureLod(stainWood, uv, log2(max(max(texels.x, texels.y), 1.0))).rgb, vec3(1.0)) / dot(${BEECH_MEAN}, vec3(1.0)) - 1.0;
-          vec3 c = diffuseColor.rgb;
-          float hi = max(c.r, max(c.g, c.b));
-          float sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 0.001);
-          float show = mix(0.35, 1.0, smoothstep(0.25, 0.7, sat));
-          if (c.b >= c.r && sat < 0.6 && hi > 0.3) show = 0.0; // (a pane's pale blue)
-          if (c.g > c.r * 1.35 && c.g > c.b * 2.0) show *= 0.25; // (a lawn)
-          diffuseColor.rgb *= clamp(1.0 + figure * 1.15 * show, 0.7, 1.25);
-          vec3 v = normalize(vNormal);
-          float bend = length(fwidth(v)) / max(length(fwidth(vViewPosition)), 1e-4);
-          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + 0.02, smoothstep(0.3, 0.9, bend) * 0.6);
-        }
-        #endif
+        ${plain ? "" : FIGURE}
         diffuseColor.rgb *= 1.0 + vStainTone * 0.1;
         ${cut ? SHINGLES : ""}`,
       );
@@ -119,6 +101,28 @@ export function stained<T extends MeshStandardMaterial>(m: T, wood: Texture | nu
   });
   return m;
 }
+
+/** The beech's figure through the paint, and a fine line of light along its edges (see `stained`). */
+const FIGURE = `
+        #ifdef USE_BUMPMAP
+        {
+          vec3 n = abs(stainN);
+          vec2 uv = (n.y > n.x && n.y > n.z ? vStainAt.xz : n.x > n.z ? vStainAt.zy : vStainAt.xy) / vec2(190.0, 95.0) + vStainTone * 3.7;
+          // (One plain sample at its own level: the map's many-tap filtering is for the bare wood, seen edge on.)
+          vec2 texels = fwidth(uv) * vec2(1024.0, 256.0);
+          float figure = dot(textureLod(stainWood, uv, log2(max(max(texels.x, texels.y), 1.0))).rgb, vec3(1.0)) / ${BEECH_MEAN} - 1.0;
+          vec3 c = diffuseColor.rgb;
+          float hi = max(c.r, max(c.g, c.b));
+          float sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 0.001);
+          float show = mix(0.35, 1.0, smoothstep(0.25, 0.7, sat));
+          if (c.b >= c.r && sat < 0.6 && hi > 0.3) show = 0.0; // (a pane's pale blue)
+          if (c.g > c.r * 1.35 && c.g > c.b * 2.0) show *= 0.25; // (a lawn)
+          diffuseColor.rgb *= clamp(1.0 + figure * 0.68 * show, 0.7, 1.25);
+          vec3 v = normalize(vNormal);
+          float bend = length(fwidth(v)) / max(length(fwidth(vViewPosition)), 1e-4);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.25 + 0.02, smoothstep(0.3, 0.9, bend) * 0.6);
+        }
+        #endif`;
 
 /** A course of shingles is 4.2 mm down the slope, a shingle 6.5 mm wide; a flat top's boards are 5 mm. */
 const SHINGLES = `

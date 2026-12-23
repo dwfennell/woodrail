@@ -5,6 +5,7 @@ import { HALF_BLOCK, HUMP } from "../../roads/road-paths";
 import { FELT_TILE, type Materials } from "../materials";
 import { setCullRects, TILE_DEPTH, TILE_WIDTH, tileAt } from "./tiles";
 import { nonIndexed } from "../non-indexed";
+import { compact } from "../compact";
 
 /**
  * Road pieces drawn on their squares: a beech board, grey felt on it and white paint, one merged mesh per material per
@@ -425,5 +426,5 @@ function tileGeometry(squares: readonly Square[], slot: SlotName): BufferGeometr
   g.setAttribute("uv", new BufferAttribute(uv, 2));
   g.computeBoundingBox();
   g.computeBoundingSphere();
-  return g;
+  return compact(g);
 }

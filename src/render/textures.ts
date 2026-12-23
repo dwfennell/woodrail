@@ -154,6 +154,29 @@ function fill(c: Canvases, w: number, h: number, name: string, pixel: (x: number
   fresh.add(name);
 }
 
+/** The beech's average colour as first drawn (linear): what its grain is deepened about. */
+const BEECH_MID = [0.745, 0.515, 0.297];
+/** How much deeper the grain is drawn (a power of its contrast), and a little warmth. */
+const GRAIN_DEPTH = 1.7;
+const GRAIN_TINT = [0.97, 0.92, 0.86];
+
+/** A bare-wood colour with a cabinet-maker's figure: its grain deeper about the average, and warmer. sRGB bytes. */
+function deepened(): (rgb: RGB) => RGB {
+  const STEPS = 4096;
+  const tables = BEECH_MID.map((mid, k) => {
+    const table = new Float32Array(STEPS + 1);
+    for (let i = 0; i <= STEPS; i++) {
+      const s = i / STEPS;
+      const linear = s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      const deep = clamp01(mid * Math.pow(linear / mid, GRAIN_DEPTH) * GRAIN_TINT[k]);
+      table[i] = 255 * (deep <= 0.0031308 ? deep * 12.92 : 1.055 * Math.pow(deep, 1 / 2.4) - 0.055);
+    }
+    return table;
+  });
+  const at = (k: number, v: number) => tables[k][Math.round((v / 255) * STEPS)];
+  return (rgb) => [at(0, rgb[0]), at(1, rgb[1]), at(2, rgb[2])];
+}
+
 /**
  * Beech: pale, fine, straight grain with faint flecks. The texture covers 512 × 128 mm, grain along x (uv.u = distance along track).
  */
@@ -169,7 +192,9 @@ export function beechTextures(anisotropy: number): SurfaceTextures {
   const light = hex("#eed4ac");
   const honey = hex("#c99a6c");
   const fleck = hex("#a87850");
-  fill(c, W, H, `beech-satin-${W}x${H}`, (x, y) => {
+  // (Deepened here, once, not in each wood's shader: a power a channel for every pixel of wood on screen.)
+  const deepen = deepened();
+  fill(c, W, H, `beech-deep-${W}x${H}`, (x, y) => {
     const u = x / W;
     const v = y / H;
     const sweep = figure(u * 3, v * 7);
@@ -178,7 +203,7 @@ export function beechTextures(anisotropy: number): SurfaceTextures {
     const latewood = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * (across * 17 + sweep)), 5);
     const pore = Math.pow(rays(u * 80, across * 128), 8);
     const base = mix(light, honey, 0.34 * sweep + 0.24 * fibre + 0.26 * latewood);
-    return [mix(base, fleck, 0.65 * pore), 0.54 + 0.12 * fibre + 0.16 * pore, 0.54 - 0.11 * fibre - 0.22 * pore];
+    return [deepen(mix(base, fleck, 0.65 * pore)), 0.54 + 0.12 * fibre + 0.16 * pore, 0.54 - 0.11 * fibre - 0.22 * pore];
   });
   return toTextures(c, 1 / 512, 1 / 128, anisotropy);
 }

@@ -420,8 +420,8 @@ export function bake(root: Object3D, mats: Materials, opts: { slabs?: boolean; w
     b.add(material, mesh.geometry.clone().applyMatrix4(mesh.matrixWorld));
   });
   const parts = [...b.merged()].map(([material, geometry]) => {
-    // Every part in a material is drawn from one batch, which needs the same attributes throughout.
-    if (!geometry.getAttribute("uv")) geometry.setAttribute("uv", new BufferAttribute(new Float32Array(geometry.getAttribute("position").count * 2), 2));
+    // Every part in a material is drawn from one batch, which needs the same attributes throughout (the paint's has no uv).
+    if (material !== mats.paint && !geometry.getAttribute("uv")) geometry.setAttribute("uv", new BufferAttribute(new Float32Array(geometry.getAttribute("position").count * 2), 2));
     // Kept, batched and drawn many times: welded and in compact vertices (see `compact`; a batcher it's merged into
     // again takes it back as floats).
     return { material, geometry: compact(geometry) };
@@ -525,7 +525,7 @@ export function clockHandsOf(root: Object3D, mats: Materials): ClockHands | null
         b.add(material, mesh.geometry.clone().applyMatrix4(tmp.multiplyMatrices(toLocal, mesh.matrixWorld)));
       });
       const parts = [...b.merged()].map(([material, geometry]) => {
-        if (!geometry.getAttribute("uv")) geometry.setAttribute("uv", new BufferAttribute(new Float32Array(geometry.getAttribute("position").count * 2), 2));
+        if (material !== mats.paint && !geometry.getAttribute("uv")) geometry.setAttribute("uv", new BufferAttribute(new Float32Array(geometry.getAttribute("position").count * 2), 2));
         return { material, geometry: compact(geometry) };
       });
       if (parts.length > 0) hands.push({ kind: o.name as "hour" | "minute", base: o.matrixWorld.clone(), parts });
