@@ -1,6 +1,8 @@
 # Plan-ahead routing on small railways (a trial)
 
 Status: approved as a trial by the user, 2026-12-22. Built, waiting on review: `docs/agents/reports/2026-12-22-plan-ahead-small.md`. Behind the ☰ "Train dispatcher (beta)" switch; off by default.
+Signals (unknown 4) are planned too since the follow-up: `docs/agents/reports/2026-12-22-plan-ahead-signals.md`. Hand-run and
+parked trains still aren't.
 
 ## Why
 
@@ -50,7 +52,8 @@ each such stop is counted, as a disagreement to fix in the model. No new rule sw
 
 ## Firm rules
 
-Trains turn round only at line ends. Never plan against a one-way signal where another way exists. With the switch off,
+Trains turn round only at line ends. Never plan against a one-way signal where another way exists. Read strictly: no train goes into a branch
+past a lone signal just to let another by, to come back out against it. With the switch off,
 nothing changes (trajectory hashes identical).
 
 ## Pass

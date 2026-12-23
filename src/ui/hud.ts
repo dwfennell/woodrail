@@ -344,6 +344,17 @@ export class Hud {
       if (t.closest("button") && !t.closest(".tray-item")) h.buttonTap();
       if (t.closest("button")) this.toasts.lastButtonAt = performance.now();
     });
+    // A toast said while a button's click is handled answers it, however long the tap and the work took (a phone, or
+    // SwiftShader: "…has 2 tracks now" came 0.6 s after the touch, a plain hint, and waited for the card to close).
+    this.root.addEventListener(
+      "click",
+      (e) => {
+        if (!(e.target as HTMLElement).closest?.("button")) return;
+        this.toasts.answering = true;
+        setTimeout(() => (this.toasts.answering = false), 0);
+      },
+      { capture: true },
+    );
 
     const top = el("header", "topbar");
     const brand = el("div", "brand");

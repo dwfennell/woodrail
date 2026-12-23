@@ -37,7 +37,8 @@ Run: `npx vitest run src/routing/cases/`. The table below: `rm -rf .cases; CASES
 The same cases run a second time with the dispatcher on (`cases-on-*.test.ts`, `shard(i, true)`), judged against their
 own list, `cases/known-on.ts` (`node tools/cases-known.mjs --on <dir>` from a `CASES_OUT` run's `shard-on-*.json`).
 None is wrong since small networks are run from a plan (`src/routing/plan-ahead.ts`, 2026-12-22): most of these cases are
-its, not the search's and its rules' (`PLAN_AHEAD=0` runs them by those). How the list came down before:
+its, not the search's and its rules' (`PLAN_AHEAD=0` runs them by those). That goes for the cases with signals laid as
+well: the plan obeys them (`docs/agents/reports/2026-12-22-plan-ahead-signals.md`). How the list came down before:
 Sections get every case right (`known.ts` is empty); the dispatcher got 109 wrong, 79 since a train heading for a
 single line's dead end counts as coming back (`DEAD_BACK`, 2026-11-25), 65 since a line it can't move with a spare
 end is handed to sections' swap planner (`HANDOFF`: the user's A1; no train held by both, the `twoOwners` invariant). 56 since a

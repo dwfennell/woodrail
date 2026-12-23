@@ -611,6 +611,7 @@ export class Dispatcher {
           setHold: (h, end, path) => this.setHold(h, end, path),
           gapTo: (t, h) => this.gapTo(t, h),
           granted: (e) => host.granted?.(e),
+          renamed: () => void this.holdVer++,
           released: (e) => this.released(e),
         })
       : null;
@@ -776,7 +777,7 @@ export class Dispatcher {
     const ts = this.trainsOf(snaps);
     this.oneWay = oneWayOf(ts);
     asking.sort((a, b) => (this.holdsBy.get(a)?.stood ?? Infinity) - (this.holdsBy.get(b)?.stood ?? Infinity) || a - b);
-    for (const e of asking) this.decide(ts, snaps, e);
+    for (const e of asking) if (!this.planAhead?.waits(e)) this.decide(ts, snaps, e);
     this.refreshHoldEnds();
   }
 

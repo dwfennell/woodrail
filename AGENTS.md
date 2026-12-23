@@ -9,7 +9,7 @@ A wooden toy railway game: TypeScript, Three.js, Vite (web, itch.io, and Capacit
 - `npm run typecheck`: `tsc --noEmit`
 - `npm run lint`: Biome (`biome.json`), about 2 s over src, cloud, scripts, tools, bench and catalogue: correctness rules only, at zero findings (unused variables, imports and private members, `==`, unsafe `?.`, floating or misused promises, `.only` left in a test), no style rules or formatter; CI's `lint` job runs it. An async handler is typed `() => void | Promise<void>` and called with `void`; a false positive gets `// biome-ignore lint/<group>/<rule>: <why>`
 - `npm run build`: typecheck + Vite build (`build:artifact`, `build:itch`, `build:native` for distribution targets)
-- `npm run e2e:affected [-- <base-ref>] [--run]`: E2E suites (and groups) affected by a branch's diff against `origin/main` (`RULES` in `scripts/e2e/affected.mjs`; add a rule for any new module; `npm run e2e:affected -- --check` verifies the map)
+- `npm run e2e:affected [-- <base-ref>] [--run [--jobs N]]`: E2E suites (and groups) affected by a branch's diff against `origin/main`: a code file under `src/` by the suites whose recorded coverage ran the changed lines, anything else by `RULES` in `scripts/e2e/affected.mjs` (add a rule for any new module; `npm run e2e:affected -- --check` verifies the map). `--run` runs them side by side, a job for every 4 cores (logs in `e2e-out/affected-run/`, a table at the end; a failed one again alone). `-- --all --record-coverage --run` records what every suite runs (a few hours; `--nightly --record-coverage --run` keeps touch's and click's fresh). See `docs/agents/e2e.md`
 - `/check`: tiered pre-landing check guide (`.claude/skills/check/SKILL.md`)
 - `npm run perf` / `npm run perf:check` / `npm run perf:memory`: frame, draw-call, and memory budget checks (`docs/agents/perf.md`)
 - `npm run fuzz:long`, `npm run jams`, `npm run shadow:report`, `npm run bench:tick`, `npm run balance:sweep`, `npm run replay -- <file>`: routing, simulation, and economy verification tools
@@ -47,6 +47,15 @@ A feature works only if a player can reach it and it pays off. (A restored old f
 ## Design skill
 
 `.claude/skills/impeccable` (with helper agents in `.claude/agents/impeccable-*`) is the Impeccable design skill, vendored from github.com/pbakaus/impeccable. Use `/impeccable` (e.g. `critique`, `polish`, `clarify`, `adapt`) for HUD, card, menu and tray work. It is written for websites: keep the game's wooden-toy look and the phone limits above. Its launcher downloads a checksum-verified binary from the repo's GitHub releases on first run. Its hooks are not installed.
+
+## When the crew rules apply
+
+Only when the user asks for the crew ("lead the crew", "hand this out", "take issue #N") or names another agent. This comes before the agent-crew section below. For work asked of one agent directly:
+
+- No issue, plan consult or PR is needed unless the user asks. Work on a branch.
+- The agent, or a separate session of the same kind, may review the work.
+- The agent may land it on `main` once its checks pass. It asks first if the change makes something worse for players or needs a decision from the user.
+- Don't touch work another agent has claimed. Never push to `itch` unless the user asks for a release.
 
 <!-- agent-crew:start -->
 ## Working with other agents (agent-crew)
