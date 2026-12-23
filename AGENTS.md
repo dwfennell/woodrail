@@ -48,6 +48,15 @@ A feature works only if a player can reach it and it pays off. (A restored old f
 
 `.claude/skills/impeccable` (with helper agents in `.claude/agents/impeccable-*`) is the Impeccable design skill, vendored from github.com/pbakaus/impeccable. Use `/impeccable` (e.g. `critique`, `polish`, `clarify`, `adapt`) for HUD, card, menu and tray work. It is written for websites: keep the game's wooden-toy look and the phone limits above. Its launcher downloads a checksum-verified binary from the repo's GitHub releases on first run. Its hooks are not installed.
 
+## When the crew rules apply
+
+Only when the user asks for the crew ("lead the crew", "hand this out", "take issue #N") or names another agent. This comes before the agent-crew section below. For work asked of one agent directly:
+
+- No issue, plan consult or PR is needed unless the user asks. Work on a branch.
+- The agent, or a separate session of the same kind, may review the work.
+- The agent may land it on `main` once its checks pass. It asks first if the change makes something worse for players or needs a decision from the user.
+- Don't touch work another agent has claimed. Never push to `itch` unless the user asks for a release.
+
 <!-- agent-crew:start -->
 ## Working with other agents (agent-crew)
 
