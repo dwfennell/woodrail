@@ -1,9 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Layout } from "../track";
 import { reachCap, STAND_SHORT } from "../sim";
 import { HarnessRun } from "./harness";
 import { bookingsOf } from "./bookings";
 import { holdsOf } from "./holds";
+import { PLAN_AHEAD } from "./plan-ahead";
 import { fuzz } from "./scenarios";
 import { INVARIANTS } from "../sim/invariants";
 
@@ -11,6 +12,11 @@ import { INVARIANTS } from "../sim/invariants";
  * Routing redesign step 7 (docs/superpowers/specs/2026-11-07-routing-redesign.md §3.5, §4.7): one cap, the distance to
  * where a train's hold ends, and one table of holds.
  */
+// (The dispatcher on (`ROUTING_DISPATCHER=1`): sections' own machinery is what's tested, not the plan ahead that runs small
+// networks in its place.)
+const plan = PLAN_AHEAD.on;
+beforeAll(() => void (PLAN_AHEAD.on = false));
+afterAll(() => void (PLAN_AHEAD.on = plan));
 const broken = (h: HarnessRun) => INVARIANTS.filter((i) => h.checks.broke[i].count > 0).map((i) => `${i}: ${h.checks.broke[i].first[0]}`);
 
 describe("step 7: one cap", () => {

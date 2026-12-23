@@ -669,6 +669,7 @@ export class Economy {
       busy: (train) => train.turnback >= 0 || this.depotCap(train) === 0 || this.kitStops.cap(train) === 0,
       extraCap: (train) => this.extraCap(train),
       dispatcherExtras: (traffic) => ({
+        tracks: (engine, piece) => this.tracksWith(engine, piece),
         overruled: (train) => (reachCap(traffic.router.reach(train)) < 1 ? "points" : this.sim.heldHow(train.id)),
         pointsWaitBy: (engine) => {
           const w = traffic.router.waitOf(engine);
@@ -2581,6 +2582,19 @@ export class Economy {
     return { stops, next: stops.length === n ? route.next : at, at: !!route.at && next === i, ...(vias ? { vias, viaDone: viaDone(route, route.next % n) } : {}) };
   }
 
+
+  /** All the tracks of the depot whose track `piece` is, in order, those on this engine's train's railway (the plan ahead's stops). */
+  private tracksWith(engine: number, piece: number): readonly number[] {
+    for (const id of this.tracks.keys()) {
+      const d = this.depots[id];
+      const all = d ? this.reachableTracks(d) : [];
+      if (!all.includes(piece)) continue;
+      const t = this.sim.findCar(engine)?.train;
+      const net = t ? this.networkOf(t.bogies[0].pieceId) : -1;
+      return all.filter((p) => net === -1 || this.networkOf(p) === net);
+    }
+    return [piece];
+  }
 
   /**
    * The speed limit a depot puts on a powered train: on an automatic depot where one of its cars has work, it pulls up

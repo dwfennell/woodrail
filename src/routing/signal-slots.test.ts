@@ -10,6 +10,7 @@ import { appendPiece, connectorRef, Layout, type PieceTypeId } from "../track";
 import { chain, loopOn } from "../economy/loop-fixtures";
 import { topologyOf, trainLength } from "../economy/sections";
 import { HarnessRun, INVARIANTS, signal, type Report, type Scenario } from "./harness";
+import { PLAN_AHEAD } from "./plan-ahead";
 import { JAM_FOLLOW } from "../game/situation-tips";
 import type { World } from "../game/world";
 
@@ -329,7 +330,11 @@ describe("signals: sections' waiting points (step 3)", { timeout: 120_000 }, () 
     const r = run.run(0);
     noBreaks(r);
     expect(r.stalls.begun).toBe(0);
+    // (With no signals, the dispatcher on, by its own rules: a plan would run it else, `plan-ahead.ts`, which signals keep off.)
+    const plan = PLAN_AHEAD.on;
+    PLAN_AHEAD.on = false;
     const base = new HarnessRun(new Layout(), paired(false));
+    PLAN_AHEAD.on = plan;
     const bothBase = together(base, 1800);
     const without = base.run(0);
     const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);

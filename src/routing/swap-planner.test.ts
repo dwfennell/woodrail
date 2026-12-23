@@ -1,14 +1,20 @@
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Layout } from "../track";
 import { allCases, scenarioOf } from "./cases/cases";
 import { oTrains } from "./cases/train-view";
 import { HarnessRun } from "./harness";
+import { PLAN_AHEAD } from "./plan-ahead";
 import { nextFrom, planSwap, stateOf } from "./swap-planner";
 
 /**
  * The swap planner on the routing cases it's for: each stalled as the game leaves it (60 s in), the plan's moves alone,
  * taken one at a time with the train waited longest served first, keep every train coming to its stops.
  */
+// (The dispatcher on (`ROUTING_DISPATCHER=1`): sections' own machinery is what's tested, not the plan ahead that runs small
+// networks in its place.)
+const plan = PLAN_AHEAD.on;
+beforeAll(() => void (PLAN_AHEAD.on = false));
+afterAll(() => void (PLAN_AHEAD.on = plan));
 const IDS = ["siding-spare 3×one same", "terminus-spare 3×one same", "terminus-spare 3×one opposed", "wye-spare 3×one same", "fuzz seed 19"];
 
 describe("swap planner: from a stall, the plan's moves keep every train coming to its stops", () => {
