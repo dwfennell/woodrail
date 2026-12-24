@@ -93,6 +93,7 @@ export const SUITES = {
   "shadow-pan": { script: "e2e:shadow-pan" },
   leftovers: { script: "e2e:leftovers" },
   "sandbox-chains": { script: "e2e:sandbox-chains" },
+  languages: { script: "e2e:languages", groups: true },
   airport: { script: "e2e:airport" },
   destinations: { script: "e2e:destinations" },
   airship: { script: "e2e:airship" },
@@ -307,6 +308,10 @@ export const RULES = [
   ["src/catalogue/**", ["tray", "names", "kits", "kits-game", "decks", "click:model-train", "hopper-load"]],
   ["src/audio/**", ["life", "station-touches", "kits"]],
   ["src/lib/**", SMOKE],
+  // (The words' layer, and what its suite reads: ☰, an industry's card, the status line. A language's own file: the suite.)
+  ["src/i18n/*.ts", ["languages", ...SMOKE]],
+  [["src/i18n/lang/**", "tools/e2e/languages.mjs", "scripts/i18n/**"], ["languages"]],
+  [["src/ui/hud.ts", "src/ui/depot-card.ts", "src/game/engine-status.ts", "src/game/chains.ts"], ["languages"]],
   ["src/debug/**", ["copy-map"]],
   ["src/icons/**", [...SMOKE, "locked"]],
   // The compiled icon font (scripts/icon-font.py, from src/icons): as the drawings.

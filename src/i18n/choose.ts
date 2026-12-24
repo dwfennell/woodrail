@@ -1,0 +1,94 @@
+import { type Language, setLanguage } from "./index";
+
+/**
+ * Which language the game is played in, and fetching it. The link's (`?lang=xx`, for testing) comes first, then the
+ * player's choice in the ☰ menu (kept on this device), then the first of the browser's languages the game has, then
+ * English. The game's English is in the code; any other is a file of its own, fetched beside the models as the game
+ * loads, so the first download doesn't grow with them.
+ */
+
+export interface LanguageInfo {
+  readonly code: string;
+  /** What it calls itself, for the menu. */
+  readonly name: string;
+  /** Offered to players (the menu, and by their browser). Not offered: only by `?lang=`. */
+  readonly offered: boolean;
+  /** Its words (null: English, which is in the code). */
+  readonly load: (() => Promise<Language>) | null;
+}
+
+export const LANGUAGES: readonly LanguageInfo[] = [
+  { code: "en", name: "English", offered: true, load: null },
+  { code: "xx", name: "⟦Pseudo⟧", offered: false, load: () => import("./pseudo").then((m) => m.PSEUDO) },
+];
+
+const KEY = "woodrail.language";
+
+/** The player's choice in the menu, or null (none made, or no storage). */
+export function savedLanguage(): string | null {
+  try {
+    return localStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function saveLanguage(code: string): void {
+  try {
+    localStorage.setItem(KEY, code);
+  } catch {
+    // storage unavailable: the browser's language again next time
+  }
+}
+
+/**
+ * The language to play in: `link` (any the game has), else `saved`, else the first of `browser`'s the game offers ("de-AT"
+ * is met by "de"), else English.
+ */
+export function pickLanguage(link: string | null, saved: string | null, browser: readonly string[], all: readonly LanguageInfo[] = LANGUAGES): LanguageInfo {
+  const offered = all.filter((l) => l.offered);
+  const asked = all.find((l) => l.code === link) ?? offered.find((l) => l.code === saved);
+  if (asked) return asked;
+  for (const b of browser) {
+    const tag = b.toLowerCase();
+    // (Its own tag first ("pt-br"), then its language alone.)
+    const found = offered.find((l) => l.code.toLowerCase() === tag) ?? offered.find((l) => l.code.toLowerCase() === tag.split("-")[0]);
+    if (found) return found;
+  }
+  return all[0];
+}
+
+let playing: LanguageInfo = LANGUAGES[0];
+
+/** The language being played in. */
+export const currentLanguage = (): LanguageInfo => playing;
+
+/**
+ * The languages the menu goes through: those offered, and the one in use (a testing one, by its link). One alone is
+ * nothing to choose: the menu has no Language then.
+ */
+export const languageChoices = (): LanguageInfo[] => LANGUAGES.filter((l) => l.offered || l === playing);
+
+/** This page's address without `?lang=`, which would win over the choice just made. */
+export function addressWithoutLanguage(href: string): string {
+  const url = new URL(href);
+  url.searchParams.delete("lang");
+  return url.href;
+}
+
+/**
+ * Work out the language and fetch it, before anything is said. Never fails: one that can't be fetched leaves the game
+ * in English (and says so in the console).
+ */
+export async function startLanguage(): Promise<void> {
+  const want = pickLanguage(new URLSearchParams(location.search).get("lang"), savedLanguage(), navigator.languages ?? []);
+  if (!want.load) return;
+  try {
+    const words = await want.load();
+    setLanguage(words);
+    playing = want;
+    document.documentElement.lang = words.code;
+  } catch (e) {
+    console.warn(`Woodrail: couldn't load ${want.code}, playing in English`, e);
+  }
+}

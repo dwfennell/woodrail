@@ -2,6 +2,8 @@
 // without allow="fullscreen", such as a host that doesn't grant it) `fullscreenAvailable()` is false and the HUD shows
 // no button: a button that does nothing is worse than none.
 
+import { msg } from "../i18n";
+
 type WebkitDocument = Document & {
   webkitFullscreenEnabled?: boolean;
   webkitFullscreenElement?: Element | null;
@@ -67,4 +69,4 @@ export function homeScreenOffered(): boolean {
 }
 
 /** What ☰'s "Play full screen" says on an iPhone. */
-export const HOME_SCREEN_HOW = "Tap Share, then Add to Home Screen: Woodrail opens from there with no browser bars. Bring this railway along with ☰ ☁ Cloud save.";
+export const HOME_SCREEN_HOW = msg("Tap Share, then Add to Home Screen: Woodrail opens from there with no browser bars. Bring this railway along with ☰ ☁ Cloud save.");

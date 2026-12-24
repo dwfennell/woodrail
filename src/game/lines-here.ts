@@ -10,6 +10,7 @@
 import { CARGO, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { carName, carriesAny, type StripCar } from "./train-strip";
 import { RIDER_ICON } from "./train-summary";
+import { tr, trn } from "../i18n";
 
 /** At most this many cars drawn in a train's chip, its engine included; more end in "+n" (a chip fits a phone's row). */
 export const STRIP_CARS = 7;
@@ -47,10 +48,10 @@ export interface HereRow {
 }
 
 /** "1 stop", "3 stops". */
-export const stopsWords = (n: number): string => (n === 1 ? "1 stop" : `${n} stops`);
+export const stopsWords = (n: number): string => trn(n, "{n} stop", "{n} stops");
 
 /** "No cars", "1 car", "4 cars" (past the engines). */
-export const carsWords = (n: number): string => (n === 0 ? "No cars" : n === 1 ? "1 car" : `${n} cars`);
+export const carsWords = (n: number): string => (n === 0 ? tr("No cars") : trn(n, "{n} car", "{n} cars"));
 
 export function hereTrain(t: HereTrainIn): HereTrain {
   const n = t.cars.filter((c) => c.kind !== "engine").length;

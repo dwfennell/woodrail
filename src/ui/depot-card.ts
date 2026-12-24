@@ -2,6 +2,7 @@ import type { CargoKind, StoreMode } from "../economy";
 import type { HudHandlers } from "./hud";
 import { button, el, setToggle, toggle } from "./hud-dom";
 import { storeHtml, type StoreView } from "./store-rows";
+import { tr } from "../i18n";
 
 /**
  * A place's card (split from hud.ts): its name and kind, its goods and the wagons for them, how to use it, Sandbox's
@@ -37,7 +38,7 @@ export class DepotCard {
    * The industry's page on the wiki (`setWiki`), or hidden (a town, a station): in the title's row, across from
    * ✕, so the card is no taller (a taller card leaves less map above it for Show to frame things in).
    */
-  private readonly wiki = Object.assign(el("a", "learn-more wiki-link", "Wiki"), { target: "_blank", rel: "noopener", title: "This industry on the Woodrail wiki" });
+  private readonly wiki = Object.assign(el("a", "learn-more wiki-link", tr("Wiki")), { target: "_blank", rel: "noopener", title: tr("This industry on the Woodrail wiki") });
   /** What the crane's toggles do now, in words (their tooltips never show on a phone). */
   private readonly modeHint = el("div", "card-hint depot-mode-hint");
   /** Sandbox's chain hints on a depot card: how it's doing, and where its goods come from and go (`setChain`). */
@@ -61,21 +62,21 @@ export class DepotCard {
   ) {
     // Depot card: what's on its piles, and how it treats trains.
     this.card.hidden = true;
-    this.autoBtn = toggle("Automatic", "The crane loads and unloads trains by itself", h.depotAuto);
-    this.waitBtn = toggle("Wait for a full load", "Trains wait under the crane until each wagon is full", h.depotWaitFull);
+    this.autoBtn = toggle(tr("Automatic"), tr("The crane loads and unloads trains by itself"), h.depotAuto);
+    this.waitBtn = toggle(tr("Wait for a full load"), tr("Trains wait under the crane until each wagon is full"), h.depotWaitFull);
     const depotRow = el("div", "card-row");
     depotRow.append(this.autoBtn, this.waitBtn);
     this.extra.hidden = true;
-    this.pickBtn = button("📘 Research", "Pick what the school learns next", () => h.toggleBoard(true), "chip text primary depot-pick");
+    this.pickBtn = button(`📘 ${tr("Research")}`, tr("Pick what the school learns next"), () => h.toggleBoard(true), "chip text primary depot-pick");
     this.pickBtn.hidden = true;
     // (A metro stop's card: its line, shown through the ground for a moment. Main sets `Hud.onShowLine`.)
-    this.lineBtn = button("Show the line", "Show the metro line under the town", () => on.showLine(), "chip text primary depot-line");
+    this.lineBtn = button(tr("Show the line"), tr("Show the metro line under the town"), () => on.showLine(), "chip text primary depot-line");
     this.lineBtn.hidden = true;
     this.yard.hidden = true;
     this.chain.hidden = true;
     this.store.hidden = true;
     this.store.addEventListener("click", (e) => this.storeClick(e));
-    this.card.append(this.title, this.kind, this.chain, this.stock, this.help, this.store, this.pickBtn, this.lineBtn, depotRow, this.modeHint, this.yard, this.machines, this.power, this.extra, this.routes, this.wiki, button("✕", "Close", h.closeCards, "close"));
+    this.card.append(this.title, this.kind, this.chain, this.stock, this.help, this.store, this.pickBtn, this.lineBtn, depotRow, this.modeHint, this.yard, this.machines, this.power, this.extra, this.routes, this.wiki, button("✕", tr("Close"), h.closeCards, "close"));
     this.routes.hidden = true;
     this.power.hidden = true;
   }
@@ -88,7 +89,7 @@ export class DepotCard {
   setWiki(url: string | null): void {
     this.wiki.hidden = !url;
     if (url) this.wiki.href = url;
-    this.wiki.setAttribute("aria-label", "This industry on the Woodrail wiki");
+    this.wiki.setAttribute("aria-label", tr("This industry on the Woodrail wiki"));
   }
 
   /** The open depot card's yard machines, a line each ("🏗 Coal chute: coal and ore 2× as fast"); none hides it. */
@@ -206,7 +207,7 @@ export class DepotCard {
       text.textContent = r.text;
       row.append(text);
       if (r.show >= 0) {
-        const show = button("Show", `Show on the map: ${r.text}`, () => this.h.showPlace?.(r.show), "chip text chain-show");
+        const show = button(tr("Show"), tr("Show on the map: {what}", { what: r.text }), () => this.h.showPlace?.(r.show), "chip text chain-show");
         show.dataset.depot = String(r.show);
         row.append(show);
       }
@@ -256,6 +257,6 @@ export class DepotCard {
  */
 export function depotModeText(auto: boolean, waitFull: boolean | null): string {
   if (waitFull === null) return "";
-  if (!auto) return "Trains run straight through; move cargo by hand.";
-  return waitFull ? "Trains wait under the crane till every wagon is full." : "Trains take what's ready and go on.";
+  if (!auto) return tr("Trains run straight through; move cargo by hand.");
+  return waitFull ? tr("Trains wait under the crane till every wagon is full.") : tr("Trains take what's ready and go on.");
 }

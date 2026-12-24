@@ -97,6 +97,8 @@ import { GAME_INDUSTRY_TAB, trayKey, type TrayItem } from "./ui/tray-catalogue";
 import { ROAD_TECH, roadsOnMap } from "./game/road-box";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { loadMuted, saveMuted } from "./ui/prefs";
+import { tr } from "./i18n";
+import { addressWithoutLanguage, currentLanguage, languageChoices, saveLanguage, startLanguage } from "./i18n/choose";
 import { TITLE_ART_PIECE, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
 import { installClickShield } from "./ui/click-shield";
@@ -470,6 +472,18 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
           reloadInto(mode);
         } else location.reload();
       },
+      nextLanguage: () => {
+        const choices = languageChoices();
+        saveLanguage(choices[(choices.indexOf(currentLanguage()) + 1) % choices.length].code);
+        // (As Graphics does. `?lang=` in the link would win over the choice: taken off.)
+        const url = addressWithoutLanguage(location.href);
+        const to = url === location.href ? undefined : url;
+        if (playing) {
+          saving.saveOnLeaving();
+          reloadInto(mode, to);
+        } else if (to) location.replace(to);
+        else location.reload();
+      },
       closeCards: () => {
         hud.hideCards();
         interaction.clearSelection();
@@ -532,8 +546,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         await reports.send(text, state, serializeWorld(game.world), picture);
       },
     },
-    () => (game.quality.tier === "high" ? "High" : "Battery saver"),
-    { thumbnails, muted },
+    () => (game.quality.tier === "high" ? tr("High||graphics quality") : tr("Battery saver")),
+    { thumbnails, muted, language: languageChoices().length > 1 ? currentLanguage().name : null },
   );
   // "Send to Claude", where reports can go (resolved after start-up: on claude.ai the page's capabilities answer later).
   void reporter().then((r) => {
@@ -2511,6 +2525,7 @@ requestAnimationFrame(() =>
       models(),
       texturesKept,
       schemas(),
+      startLanguage(),
     ]).then(async ([, thumbs]) => {
       // (What's left is mostly building the map, in long tasks the bar can't be redrawn in: it creeps on by itself.)
       loadBar.creep(0.96);

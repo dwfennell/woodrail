@@ -3,6 +3,7 @@ import { TOPPED_UP } from "../economy/kit-stops";
 import { powerOf } from "./power";
 import { gradeOf, graded, trainInWorks } from "./overhauls";
 import type { World } from "./world";
+import { msg } from "../i18n";
 
 /**
  * Game mode's engines: each kind pulls so many cars, at its own speed, and gets going (and stops) at its own pace. Two
@@ -169,7 +170,7 @@ export function canRack(world: World, train: Train): boolean {
 }
 
 /** "Can't climb the rack: …", for a train standing short of one (`Sim.rackHeld`). */
-export const RACK_WAIT = "Can't climb the rack: add a rack engine, or go round by the ramps";
+export const RACK_WAIT = msg("Can't climb the rack: add a rack engine, or go round by the ramps");
 
 /** Game mode's engines on the sim (Sandbox: none, every engine alike, and any train climbs a rack). */
 export function attachEngines(world: World, boilers: () => boolean = () => false): void {

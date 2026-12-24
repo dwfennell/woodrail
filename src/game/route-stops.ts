@@ -1,6 +1,7 @@
 import { kitOf } from "../track";
 import type { DepotRole, DepotState } from "../economy";
 import { DEPOT_NAMES, depotName, type World } from "./world";
+import { say, tr } from "../i18n";
 import { haltNames } from "./halt-names";
 
 /** What naming a place needs: its depots, their pieces, and the towns. */
@@ -11,7 +12,13 @@ type Places = Pick<World, "economy" | "landscape" | "layout">;
  * have a landing near each town, and "River landing 2" says nothing of where (player report 2026-11-26: the boat's
  * stops said "Rookhurst landing", its card "River landing").
  */
-const BY_TOWN: Partial<Record<DepotRole, string>> = { landing: "landing", harbour: "harbour", boatyard: "boatyard", shipyard: "shipyard", slip: "ferry slip" };
+const BY_TOWN: Partial<Record<DepotRole, (town: string) => string>> = {
+  landing: (town) => tr("{town} landing", { town }),
+  harbour: (town) => tr("{town} harbour", { town }),
+  boatyard: (town) => tr("{town} boatyard", { town }),
+  shipyard: (town) => tr("{town} shipyard", { town }),
+  slip: (town) => tr("{town} ferry slip", { town }),
+};
 
 /** A place a train's route can stop at: any depot on the map (a town's station, an industry). */
 export interface RouteStop {
@@ -59,7 +66,7 @@ export function placeKind(w: Places, depotId: number): string {
   const d = w.economy.depot(depotId);
   if (!d || d.role === "town") return "";
   const kit = kitOf(w.layout.getPiece(d.pieceId)?.type ?? "straight-216");
-  const kind = kit && !BY_TOWN[d.role] ? kit.name[0].toUpperCase() + kit.name.slice(1) : DEPOT_NAMES[d.role];
+  const kind = kit && !BY_TOWN[d.role] ? kit.name[0].toUpperCase() + kit.name.slice(1) : say(DEPOT_NAMES[d.role]);
   const name = placeName(w, depotId);
   return name.toLowerCase().startsWith(kind.toLowerCase()) ? "" : kind;
 }
@@ -96,14 +103,14 @@ function workOut(w: Places, depots: readonly DepotState[]): RouteStop[] {
   // kit's ("Log loader").
   const nameOf = (d: DepotState) => {
     const piece = w.layout.getPiece(d.pieceId)!;
-    const noun = BY_TOWN[d.role];
-    if (noun) {
+    const byTown = BY_TOWN[d.role];
+    if (byTown) {
       let best: { name: string; dist: number } | null = null;
       for (const t of w.landscape.towns) {
         const dist = Math.hypot(t.centre.x - piece.pose.x, t.centre.z - piece.pose.z);
         if (!best || dist < best.dist) best = { name: t.name, dist };
       }
-      return best ? `${best.name} ${noun}` : depotName(w, d);
+      return best ? byTown(best.name) : depotName(w, d);
     }
     const kit = kitOf(piece.type);
     return kit ? kit.name[0].toUpperCase() + kit.name.slice(1) : depotName(w, d);

@@ -1,0 +1,202 @@
+# Playing Woodrail in other languages (2026-12-24)
+
+Status: phase 1. The layer and a first slice (☰, an industry's card, the train status lines) are built on
+`claude/localization`; the rest is planned below and waits for the user's decisions. No language but English is offered
+to players yet, and none has been translated.
+
+**Goal:** players can play in their own language, English unchanged, and adding a language is mostly adding a file.
+
+## 1. What there is to translate
+
+Counted from the source's syntax tree on 2026-12-24 (main at 5e13d2c), leaving out tests, debugging and QA code. "Built"
+strings are templates with something filled in. The count is by a rule of thumb for what reads as words, so take it as
+±10%, and it includes some that players never see (materials' names, a few error messages).
+
+| Kind | Where | About |
+|---|---|---|
+| The game's own text | `src/game`, `src/ui`, and a little in `main.ts`, `economy`, `persist`, `landscape`, `roads`, `props` | **3,150 different strings, 22,000 words**; 1,050 of the uses are built from parts |
+| … of it, research, goals, stickers, explainers, toy box names and details | `blueprints.ts` (405), `piece-info.ts` (255), `tray-catalogue.ts` (169), `things.ts`, `stickers.ts`, `explainers.ts`, `grand.ts` … | about 1,300 |
+| … of it, sentences built from parts | `engine-status.ts` (106), `line-sheet.ts` (83), `research-text.ts`, `routes-controller.ts`, `situation-tips.ts` … | the hard part: names, numbers, "a"/"an", "it"/"them" |
+| Catalogue models | `src/catalogue/assets` | about 340 names. Sandbox's tray shows the names; their notes and tags (most of the 850 strings there) are only on our own catalogue page, so are **not** in scope |
+| Words drawn in the 3D world | `station-touches.ts` | "Trains due", "None just now", and the rows of a departures board. Every other sign shows a name, a number or a picture. The WOODRAIL blocks are the game's name and stay |
+| Words in the CSS | `style.css` `content:` | "ready", "placing", "New", "More", "Less" (and "Menu", moved already) |
+| Page | `index.html` | the title, "Loading" for screen readers |
+| Wiki | `src/wiki` | about 110 strings of its own; the rest is the game's own tables |
+| Devlogs | `docs/devlogs` | 100–600 words a release, written by hand |
+| itch page | on itch.io, not in this repo | |
+| Town, engine and halt names | `TOWN_NAMES`, engines' names | proper names: they stay as they are |
+
+### What must not change with the language
+
+- **Ids are safe.** Goods, depots, research, goals, stickers and pieces are saved and looked up by id ("log",
+  "sawmill"), never by their English.
+- **Saved as words:** town names, engine names, halt names ("Rookhurst West"), line names ("Red line 2"), a saved game's
+  name, and the journal's entries (up to 50). A name is made once, in the language of the moment, and is the player's
+  from then on: it isn't translated when the language changes. Old journal entries stay in the language they were
+  written in and scroll away. Saving ids and parameters instead would change the save format for little gain.
+- **English read back as data.** Found so far:
+  - Send the crane was offered when the status *started with "Stuck"*, and "Starting" was compared by its word. Both
+    now go by `engineView`'s `says`.
+  - `lineTrain` looks for a line name ending in "line"; `setStatedTitle` splits a title at " · "; `grand.ts`,
+    `wonders.ts` and `depot-footprint.ts` lower-case a leading "The"; "it"/"them" goes by a label ending in "s"
+    (by the English label, so it still holds). Each is dealt with in its slice.
+- **Tests:** unit tests and 108 of the 120 e2e scripts read words off the page, and 89 lines select by an English title
+  or label. They go on working, because English is what tests run in (§8).
+
+## 2. How a sentence is written
+
+The English sentence, where it's said, is its own key:
+
+```ts
+tr("Loading at {place}", { place })                                     // a sentence
+trn(n, "{n} train has gone first", "{n} trains have gone first")        // one that changes with a number
+const FIX = msg("A longer loop lets them pass");  …  say(FIX)           // words in a table or constant
+mid(goodsName(kind))                                                    // a label inside a sentence: "logs"
+```
+
+**Why not made-up keys (`status.loading`)?** They are the usual way, and they'd be worse here:
+
+- Several agents change this game's words every day. With the English in place they go on writing sentences as they do
+  now; with keys, every change is in two files, and every branch would clash in one big English file.
+- When an English sentence changes, its translation is out of date. Here it is no longer found, so the player gets the
+  new English until it's translated. With a key, the old translation would stay, wrong, and no one would know.
+- Tests, `git grep`, and `diff-kind.mjs`'s "words only" check go on seeing the words.
+- English costs nothing extra to look up or download.
+
+The price: one English word with two meanings needs telling apart. `tr("Open||a shop's sign, not the verb")` does it:
+what follows `||` is a note for the translator and never shown.
+
+**Checked by the type checker:** a missing, extra or misspelt parameter, a key that isn't a literal, `say` on words not
+marked. **Checked by a test** (`scripts/i18n/messages.test.mjs`): a sentence said while its module loads (before the
+language is in); in each language file, a `{name}` its sentence hasn't got, or a plural form that language needs and
+lacks. A sentence *not yet translated* is not an error, or every new English sentence would break the build:
+`npm run i18n` counts them and `npm run i18n -- --todo de` lists them.
+
+### Word order, plurals and grammar
+
+- Whole sentences, not pieces: `{place}` can go anywhere. The slice turned "…line" + " to X" + "s have" into sentences.
+- Plurals by the browser's own `Intl.PluralRules`: a language gives as many forms as it has (`one`, `few`, `many`,
+  `other`). No library. Our whole layer is under 2 KB; `intl-messageformat` and its like are many times that, and
+  would add a second syntax to learn.
+- **Cases and genders.** "The mill" is "die Mühle" but "bei der Mühle". A translation can ask for a form,
+  `"Lädt {place:bei}"`, and the language's file lists the forms of the nouns that need them. A phrase built from parts
+  can have forms too. Each language names its own, and a noun with no such form is said plain: a small slip in
+  grammar, not a hole. `src/i18n/index.test.ts` shows it with a little German.
+
+## 3. Numbers and dates
+
+Today: `toLocaleString("en-GB")` or `("en")` in eight places, the browser's own language for the times in Cloud save
+(so a German already sees "24. Dez." in English text), and `MONTHS_SHORT` for the game's calendar. All go through one
+small helper on `Intl`, by the game's language and not the browser's; English stays as it is ("1,200"). In slice 2.
+
+## 4. Fetching a language
+
+A language is `src/i18n/lang/<code>.ts`, a chunk of its own, fetched beside the models while the loading screen is up.
+If it can't be fetched the game plays in English.
+
+| | before | with the slice |
+|---|---|---|
+| First download | 3,072 KB (960 KB gzipped) | 3,079 KB (962 KB) |
+| All JS | 3,702 KB | 3,710 KB |
+
+The budget (`bundle.firstJsKB`) is 3,020 KB with a 5% margin, so 3,171. Main is already past the 3,020 and inside the
+margin; the slice uses 7 KB of what's left. The whole move to `tr` could add 30–50 KB of the same kind (`tr(` and
+parameter names; about 10 KB gzipped), which would use most of the margin, so that budget will need raising for it, with
+the numbers, in the slice that crosses it.
+
+A complete language is about 270 KB (90 KB gzipped), fetched only by those who play in it. `bundle.jsKB` counts every
+chunk, so each language adds that much there: languages should be counted on their own. If 90 KB proves too much, a
+build step can replace the English keys with short hashes and roughly halve it. Not needed yet.
+
+## 5. Choosing the language
+
+In order: `?lang=` in the link (for testing), the player's choice in ☰, the first of the browser's languages the game
+has, English. The choice is kept on the device (`woodrail.language`), not in the save: a railway shared with someone
+opens in theirs. ☰ shows **Language** only once there's more than one, with the word in English too, so someone who
+lands in the wrong language can find it. Changing it saves and reloads, as Graphics does. A tap goes on to the next
+language; past three it should be a list (slice 9).
+
+Anything missing is said in English, sentence by sentence.
+
+## 6. Fonts
+
+Read from the font files:
+
+| | Nunito (body) | Lilita One (titles, numbers) |
+|---|---|---|
+| German, French, Spanish, Portuguese, Italian, Dutch, Nordic | yes | yes |
+| Polish, Czech, Turkish, Hungarian, Romanian | yes | **no**: ą ę ś ż, ř ů ě, ğ ş ı, ő ű, ș ț are missing |
+| Ukrainian, Russian, Vietnamese | yes | **no** |
+| Greek, Japanese, Korean, Chinese, Arabic | no | no |
+
+(Lilita does have ł.) A missing letter comes from Nunito in the middle of a Lilita word, which looks broken. A language
+in the second or third row should set its titles in Nunito's heaviest weight, or another heavy font that has the
+letters: one CSS variable (`--display`) and a look at every title. Japanese, Korean and Chinese would use the system's
+font, as their web fonts are megabytes. The web page gets fonts from Google Fonts, which sends only the alphabets a page
+uses; the Android/iOS app carries every alphabet Nunito has. The icon font is only pictures and is not affected.
+
+## 7. Longer text on a phone
+
+German and French run 30–40% longer, short labels up to double. The pseudo-language (§8) makes every sentence about 40%
+longer. At 360 px, ☰, the sawmill's card and the status line hold: nothing is cut off. Seen on the way: the Wiki link and
+the title almost touch in the card's head, and Wait for a full load nearly fills its row. Where to expect trouble: the
+tray's tabs and tiles, the engine card's row of buttons, the research picker, the goals bar, and `POINTS_NAME`-style
+limits counted in English letters.
+
+**Right to left** (Arabic, Hebrew) is a later step: `dir` on the page, and left/right in the CSS made start/end. Nothing
+here stands in its way, but no slice below does it.
+
+## 8. Tests
+
+- **English is the default**, with nothing set up: every existing test reads the words it read before.
+- **English unchanged, shown:** `src/i18n/english.golden.json` holds 1,460 sentences written by the code from *before*
+  the layer (5e13d2c) for every branch of the status lines and the card's text; `english.test.ts` compares. The words of
+  the three screens, hidden menu items and spoken labels included, were also read from the page in both builds and were
+  the same. Changing English on purpose: `npx vitest run src/i18n/english.test.ts -u`.
+- **The pseudo-language**, `?lang=xx`: ⟦Šáwmíll ~~~~⟧. Text without brackets hasn't been moved; text cut off won't fit.
+  It can be played in. `npm run e2e:languages` checks the three screens at 360 px for both, and grows with each slice.
+- For real languages, `npm run e2e:languages` can run the same overflow check in each.
+
+## 9. The rest, in slices
+
+Each lands on its own; the game is whole after each, since what's not moved is in English. "Time" is this session's own:
+the writing, then the checks of `/check` for that area (mostly waiting for browser suites). A review and landing by the
+coordinator come on top. The counts are strings, as in §1.
+
+| # | Slice | Strings | Time |
+|---|---|---|---|
+| 1 | *Done here:* the layer, ☰, an industry's card, status lines, `npm run i18n`, the pseudo-language | 360 | – |
+| 2 | Names every other text uses: pieces and toy box (`piece-info`, `tray-catalogue`, `things`, `kits`), the icons' titles, numbers and dates | 700 | 1–1.5 h |
+| 3 | Cards for trains, pieces, land, boats, signals; the warehouse, harbour, workshop and power parts of a place's card | 550 | 1.5–2 h |
+| 4 | Lines and routes: line sheet, lines list, planning, history | 250 | 1–1.5 h |
+| 5 | Towns and big projects: town card, growth, grand projects, wonders, secrets. *After the city specialties branch lands* | 350 | 1–1.5 h |
+| 6 | Research, goals, stickers, explainers, tips, tutorial | 900 | 1.5–2 h |
+| 7 | Title, new game, Your games, Cloud save, feedback, credits, loading and error screens, the page, CSS words | 300 | 1 h |
+| 8 | What's left in `main.ts`, toasts, journal, signs in the world; a sweep in the pseudo-language of every screen, fixing what overflows | 250 | 2–3 h |
+| 9 | The first languages: a machine draft of each, their forms, ☰ Language as a list, screenshots for the reviewer | 22,000 words each | 30–45 min each to draft and check |
+| 10 | Models' names in Sandbox's tray | 340 | 30 min |
+| 11 | The wiki, if wanted | 110 + the game's tables | 1–1.5 h |
+
+To avoid clashes: one area's files at a time, never `economy.ts`, `routing/` or `sim/` (they hold almost no text), and
+each slice merged from main just before it's handed over. New English written elsewhere meanwhile is simply not moved
+yet: the pseudo-language sweep (slice 8) finds it. From slice 8 on, a line in AGENTS.md asks for `tr` on new text.
+
+A person checking a language reads about 22,000 words: roughly 10–15 hours, best done by playing, with the list beside
+them.
+
+## 10. Quality of translations
+
+Drafts made by machine are marked so in the language's file and to the player: ☰ and the first start in that language
+say it's a machine translation not checked by a native speaker, with a way to report a mistake (the feedback sheet).
+The words are taken off only when a native speaker has checked it. This is part of slice 9.
+
+## 11. Decisions for the user
+
+1. **Which languages first?** There is no evidence in the repo of where players are: play stats record no country or
+   language, and none of the feedback written up in the docs asks for one. *Recommended:* German, French, Spanish, then Brazilian Portuguese.
+   They need no font work; German is the hardest for length and grammar, so it proves the rest. To choose with evidence,
+   the stats could add the browser's language, for players who have agreed to share.
+2. **Who checks the translations?** *Recommended:* a native speaker for each, volunteers from the players if there are
+   any, and until then the language offered in ☰ as a draft but not chosen automatically from the browser's language.
+3. **The wiki, devlogs and itch page?** *Recommended:* the itch page's short description for each language offered; the
+   wiki later (slice 11); devlogs in English only.
