@@ -60,7 +60,7 @@ describe("the plan-ahead graph", () => {
       const h = new HarnessRun(new Layout(), sc);
       const g = runOut(planGraph(h.layout, trainsOf(h), 20_000, TIMES))!;
       const at = h.engines.map(() => 0);
-      const p = runOut(timedPlan(g, runOut(idealTimes(g, TIMES)), TIMES, { at: at.slice(), ready: at.slice(), next: h.engines.map((e) => h.routes.get(e)!.next), stood: at.slice(), unserved: at.slice() }, { horizon: 60, beam: 24, fair: 1, clear: 0.5, long: 0.05, due: 1 }))!;
+      const p = runOut(timedPlan(g, runOut(idealTimes(g, TIMES)), TIMES, { at: at.slice(), ready: at.slice(), came: at.slice(), next: h.engines.map((e) => h.routes.get(e)!.next), stood: at.slice(), unserved: at.slice() }, { horizon: 60, beam: 24, fair: 1, clear: 0.5, long: 0.05, due: 1 }))!;
       expect(p.moves.length, name).toBeGreaterThan(10);
       for (const m of p.moves) {
         expect(at[m.k]).toBe(m.from);

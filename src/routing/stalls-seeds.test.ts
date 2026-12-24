@@ -41,6 +41,7 @@ describe("the long fuzz's avoidable stalls, by seed", () => {
     expect(routed[0]).toBeGreaterThan(20);
   };
   it("66: a routed train stepped aside for a hand-run one follows it into the line end, turns behind it, and keeps delivering", () => seed66(false), 120_000);
-  // (With the dispatcher on too, since 2026-12-24: sections run a small network with a hand-run train on it, `HAND_NET`.)
-  it("66 with signals: the same, a signal in the line end between them and one short of the points", () => seed66(true), 120_000);
+  // (With the dispatcher on it's a legitimate jam: the routed train would have to step aside past a one-way signal, which
+  // the user ruled out there (2026-12-24; harness-fuzz.test.ts, `ONE_WAY_JAMS`).)
+  it.skipIf(HarnessRun.dispatch)("66 with signals: the same, a signal in the line end between them and one short of the points", () => seed66(true), 120_000);
 });
