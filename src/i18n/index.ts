@@ -43,10 +43,15 @@ export interface Language {
   /** English to this language. */
   readonly text: Readonly<Record<string, string | Plural | Forms>>;
   /**
-   * Forms of words that come as parameters, by their plain form in this language: `{ "die Mühle": { dat: "der Mühle" } }`
-   * for "{place:dat}". A number after it is kept ("die Mühle 2" → "der Mühle 2"); one not listed is said plain.
+   * True till a native speaker has checked it all: a machine's draft. Players are never to be told otherwise (the
+   * design, §10).
    */
-  readonly forms?: Readonly<Record<string, Readonly<Record<string, string>>>>;
+  readonly draft: boolean;
+  /**
+   * How a word that comes as a parameter is put in the form a sentence asks for: "{place:de}" says `forms.de(place)`
+   * ("du moulin", "d'Ashby"). A phrase with that form of its own (`Forms`) says that instead.
+   */
+  readonly forms?: Readonly<Record<string, (word: string) => string>>;
   /** A label inside a sentence (default: in lower case, as English has it). */
   readonly mid?: (label: string) => string;
   /** Makes a sentence up when `text` has none: the pseudo-language's (pseudo.ts). */
@@ -82,12 +87,8 @@ function bare(en: string): string {
 /** `value` in the form a sentence asks for, or as it is. */
 function formOf(value: string, form: string): string {
   const phrase = phrases.get(value);
-  if (phrase) return phrase.forms[form] === undefined ? value : fill(phrase.forms[form], phrase.values);
-  const known = now?.forms;
-  if (!known) return value;
-  const [, word, number] = /^(.*?)( \d+)?$/s.exec(value)!;
-  const found = known[value]?.[form];
-  return found ?? (known[word]?.[form] === undefined ? value : known[word][form] + (number ?? ""));
+  if (phrase?.forms[form] !== undefined) return fill(phrase.forms[form], phrase.values);
+  return now?.forms?.[form]?.(value) ?? value;
 }
 
 function fill(text: string, values: Values): string {

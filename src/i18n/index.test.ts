@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { trainLabel } from "../game/engine-status";
 import type { Sim } from "../sim";
-import { addressWithoutLanguage, type LanguageInfo, pickLanguage } from "./choose";
+import { addressWithoutLanguage, type LanguageInfo, LANGUAGES, pickLanguage } from "./choose";
 import { englishCases } from "./english-cases";
 import { type Language, languageCode, mid, msg, say, setLanguage, tr, trn } from "./index";
 import { PSEUDO, pseudo } from "./pseudo";
@@ -11,6 +11,7 @@ afterEach(() => setLanguage(null));
 /** Made up for the test: enough German to show what a language file can say. */
 const GERMAN: Language = {
   code: "de",
+  draft: true,
   text: {
     "Loading at {place}": "Lädt {place:bei}",
     "the {place}": { nom: "{place:der}", bei: "{place:beim}" },
@@ -21,7 +22,7 @@ const GERMAN: Language = {
     Logs: "Stämme",
     "Open||a sign": "Geöffnet",
   },
-  forms: { Mühle: { der: "die Mühle", beim: "bei der Mühle" }, Elder: { bei: "bei Elder" } },
+  forms: { der: (w) => `die ${w}`, beim: (w) => `bei der ${w}`, bei: (w) => `bei ${w}` },
   mid: (label) => label,
 };
 
@@ -64,10 +65,10 @@ describe("tr", () => {
     expect(trn(3, "{line}: {n} train has gone first", "{line}: {n} trains have gone first", { line: "Rot" })).toBe("3 Züge fuhren vor (Rot)");
     // (Lacking: the English for the number.)
     expect(trn(1, "{n} stop", "{n} stops")).toBe("1 stop");
-    // A place in the case its sentence asks for, a number after it kept, and one with no such form said plain.
+    // A place in the form its sentence asks for: a phrase's own, else by the language's rule.
     expect(tr("the {place}", { place: "Mühle 2" })).toBe("die Mühle 2");
     expect(tr("Loading at {place}", { place: tr("the {place}", { place: "Mühle 2" }) })).toBe("Lädt bei der Mühle 2");
-    expect(tr("Loading at {place}", { place: "Foxley" })).toBe("Lädt Foxley");
+    expect(tr("Loading at {place}", { place: "Foxley" })).toBe("Lädt bei Foxley");
     // A phrase made of parts, inside another sentence, in its own right form.
     expect(tr("the train by {place}", { place: "Elder" })).toBe("der Zug bei Elder");
     expect(tr("Letting {train} by", { train: tr("the train by {place}", { place: "Elder" }) })).toBe("Lässt den Zug bei Elder vorbei");
@@ -102,6 +103,39 @@ describe("the pseudo-language", () => {
     setLanguage(PSEUDO);
     const sim = { findCar: () => ({ train: { cars: [{ id: 1, kind: "engine" }] } }), nameOf: () => "Bramble" } as unknown as Sim;
     expect(trainLabel(sim, 1)).toContain("Bramble");
+  });
+});
+
+describe("the languages", () => {
+  const say3 = async (code: string) => {
+    setLanguage(await LANGUAGES.find((l) => l.code === code)!.load!());
+    return englishCases();
+  };
+
+  it("put a place and a train in the form each sentence asks for", async () => {
+    await say3("de");
+    expect(tr("Letting {train} by", { train: tr("the train parked by {place}", { place: tr("the {place}", { place: "Mühle" }) }) })).toBe("Lässt den bei der Mühle abgestellten Zug vorbei");
+    expect(tr("Letting {train} by", { train: tr("a stopped train") })).toBe("Lässt einen stehenden Zug vorbei");
+    expect(tr("On its way to {place}", { place: tr("the {place}", { place: "Mühle 2" }) })).toBe("Unterwegs zur Mühle 2");
+    expect(tr("On its way to {place}", { place: "Foxley" })).toBe("Unterwegs nach Foxley");
+    await say3("fr");
+    expect(tr("Loading at {place}", { place: tr("the {place}", { place: "moulin" }) })).toBe("Charge au moulin");
+    expect(tr("Loading at {place}", { place: tr("the {place}", { place: "scierie 2" }) })).toBe("Charge à la scierie 2");
+    expect(tr("the train by {place}", { place: "Ashby" })).toBe("le train près d'Ashby");
+    expect(tr("{town} school", { town: "Harwick" })).toBe("École de Harwick");
+    await say3("es");
+    expect(tr("On its way to {place}", { place: tr("the {place}", { place: "molino" }) })).toBe("En camino al molino");
+    expect(tr("the train by {place}", { place: tr("the {place}", { place: "mina" }) })).toBe("el tren que está cerca de la mina");
+    expect(tr("{list} and {last}", { list: "carbón", last: "hierro" })).toBe("carbón y hierro");
+  });
+
+  it("leave no gap open, and none that's a machine's draft is offered to players", async () => {
+    for (const l of LANGUAGES) {
+      if (!l.load) continue;
+      const words = await l.load();
+      expect(words.draft && l.offered, l.code).toBe(false);
+      expect(Object.values(await say3(l.code)).filter((x) => /[{}]/.test(x)), l.code).toEqual([]);
+    }
   });
 });
 

@@ -1,8 +1,9 @@
 # Playing Woodrail in other languages (2026-12-24)
 
-Status: phase 1. The layer and a first slice (☰, an industry's card, the train status lines) are built on
-`claude/localization`; the rest is planned below and waits for the user's decisions. No language but English is offered
-to players yet, and none has been translated.
+Status: the layer and a first slice (☰, an industry's card, the train status lines) are built on
+`claude/localization`. The user chose **German, French and Spanish** first (2026-12-24). All three have a machine's draft
+of that slice, not checked by a native speaker and not offered to players: only `?lang=de`, `fr` or `es` in the link
+plays in them. The rest is planned below.
 
 **Goal:** players can play in their own language, English unchanged, and adding a language is mostly adding a file.
 
@@ -79,9 +80,10 @@ lacks. A sentence *not yet translated* is not an error, or every new English sen
   `other`). No library. Our whole layer is under 2 KB; `intl-messageformat` and its like are many times that, and
   would add a second syntax to learn.
 - **Cases and genders.** "The mill" is "die Mühle" but "bei der Mühle". A translation can ask for a form,
-  `"Lädt {place:bei}"`, and the language's file lists the forms of the nouns that need them. A phrase built from parts
-  can have forms too. Each language names its own, and a noun with no such form is said plain: a small slip in
-  grammar, not a hole. `src/i18n/index.test.ts` shows it with a little German.
+  `"Lädt {place:bei}"`, and the language's file has a small function for each form it uses: French `de` makes "du
+  moulin", "de la scierie" and "d'Ashby", for any town. (A list of each noun's forms was the first idea; drafting the
+  three languages showed it couldn't cover the towns.) A phrase whose adjective changes too gives its own forms. A
+  form with no function fails the check.
 
 ## 3. Numbers and dates
 
@@ -173,7 +175,7 @@ coordinator come on top. The counts are strings, as in §1.
 | 6 | Research, goals, stickers, explainers, tips, tutorial | 900 | 1.5–2 h |
 | 7 | Title, new game, Your games, Cloud save, feedback, credits, loading and error screens, the page, CSS words | 300 | 1 h |
 | 8 | What's left in `main.ts`, toasts, journal, signs in the world; a sweep in the pseudo-language of every screen, fixing what overflows | 250 | 2–3 h |
-| 9 | The first languages: a machine draft of each, their forms, ☰ Language as a list, screenshots for the reviewer | 22,000 words each | 30–45 min each to draft and check |
+| 9 | German, French and Spanish, *drafted for slice 1 already and with each slice as it lands*: a draft of the rest, their forms, ☰ Language as a list, screenshots for the reviewer | 22,000 words each | 30–45 min each to draft and check |
 | 10 | Models' names in Sandbox's tray | 340 | 30 min |
 | 11 | The wiki, if wanted | 110 + the game's tables | 1–1.5 h |
 
@@ -192,7 +194,7 @@ The words are taken off only when a native speaker has checked it. This is part 
 
 ## 11. Decisions for the user
 
-1. **Which languages first?** There is no evidence in the repo of where players are: play stats record no country or
+1. **Which languages first?** *Decided 2026-12-24: German, French, Spanish.* There is no evidence in the repo of where players are: play stats record no country or
    language, and none of the feedback written up in the docs asks for one. *Recommended:* German, French, Spanish, then Brazilian Portuguese.
    They need no font work; German is the hardest for length and grammar, so it proves the rest. To choose with evidence,
    the stats could add the browser's language, for players who have agreed to share.

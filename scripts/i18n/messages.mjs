@@ -89,7 +89,11 @@ export function allMessages(root = ROOT) {
 export function checkLanguage(language, messages) {
   const errors = [];
   const stale = [];
-  const needs = new Intl.PluralRules(language.code).resolvedOptions().pluralCategories;
+  // (By the numbers the game counts to: French and Spanish have a "many" for millions alone.)
+  const rules = new Intl.PluralRules(language.code);
+  const needs = [...new Set(Array.from({ length: 1000 }, (_, n) => rules.select(n)))];
+  // The forms its sentences may ask for: its rules', and its phrases' own.
+  const known = new Set([...Object.keys(language.forms ?? {}), ...Object.values(language.text).flatMap((e) => (typeof e !== "string" && "nom" in e ? Object.keys(e) : []))]);
   for (const [key, entry] of Object.entries(language.text)) {
     const m = messages.get(key);
     if (!m) {
@@ -104,7 +108,10 @@ export function checkLanguage(language, messages) {
       if (!m.names.has(counted)) errors.push(`"${key}" is counted by {${counted}}, which it hasn't got`);
       for (const c of needs) if (!(c in entry)) errors.push(`"${key}" has no "${c}" form`);
     }
-    for (const [form, text] of Object.entries(forms)) if (form !== "by") for (const name of namesIn(text)) if (!m.names.has(name)) errors.push(`"${key}"${form && ` (${form})`} says {${name}}, which it hasn't got`);
+    for (const [form, text] of Object.entries(forms)) if (form !== "by") {
+      for (const [, asked] of text.matchAll(/\{\w+:(\w+)\}/g)) if (!known.has(asked)) errors.push(`"${key}" asks for the form "${asked}", which it has no rule for`);
+      for (const name of namesIn(text)) if (!m.names.has(name)) errors.push(`"${key}"${form && ` (${form})`} says {${name}}, which it hasn't got`);
+    }
   }
   const missing = [...messages.keys()].filter((k) => !Object.hasOwn(language.text, k));
   return { errors, missing, stale };

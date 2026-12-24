@@ -7,6 +7,7 @@
 //   pseudo    in the pseudo-language (`?lang=xx`: ⟦brackets⟧, accents, 40% longer) the same three screens have no English
 //             left, and nothing is cut off or pushed out of its card or the screen; ☰ Language goes back to English,
 //             and that's kept over a reload.
+//   de fr es  each language's draft on the same three screens: nothing cut off, no sentence with a gap left open.
 //
 // Harness shortcuts (named, none of them what's tested): a new Sandbox by its map's link, the cards opened by the game's
 // own calls (a tap on the map is other suites'), and the train put down by the sim.
@@ -89,6 +90,18 @@ async function screens(p, tag) {
 
 /** ☰'s one item that's for us, not players: only in a page that can take our own debugging reports. */
 const OURS = /^Send (to Claude…|what you see, your railway and a note to Claude, for debugging)$/;
+/** The same three screens in a language's draft: nothing cut off, nor a sentence with a gap left open. */
+for (const lang of ["de", "fr", "es"])
+  suite.add(lang, async () => {
+    const p = await open(`?lang=${lang}`);
+    check(`${lang}: the page says so`, (await p.evaluate(() => document.documentElement.lang)) === lang);
+    for (const [name, screen] of Object.entries(await screens(p, lang))) {
+      check(`${lang}, ${name}: nothing cut off or pushed out at 360 px`, screen.said.length > 0 && screen.tight.length === 0, screen.tight.join(" | "));
+      check(`${lang}, ${name}: every {name} filled in`, !screen.said.some((x) => /[{}]/.test(x)), screen.said.filter((x) => /[{}]/.test(x)).join(" | "));
+    }
+    await e2e.close(p);
+  });
+
 const languageItem = (p) => p.evaluate(() => document.querySelector(".language-item")?.textContent ?? null);
 
 suite.add("english", async () => {

@@ -51,7 +51,7 @@ export function wagonTag(kind: CargoKind): string {
 
 /** The wagon that carries `kind`, inside a sentence: "a hopper", "a goods van or cold van"; "" if nothing carries it. */
 export function aWagonFor(kind: CargoKind): string {
-  const wagon = mid(wagonWords(kind));
+  const wagon = either(wagonsFor(kind).map((c) => mid(say(WAGON_NAME[c]!))));
   // ("A"/"an" by the name's first letter: none starts with a vowel today, but a new wagon might.)
   return wagon && (/^[aeiou]/.test(wagon) ? tr("an {wagon}", { wagon }) : tr("a {wagon}", { wagon }));
 }

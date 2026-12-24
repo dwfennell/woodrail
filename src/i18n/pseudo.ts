@@ -24,4 +24,4 @@ export function pseudo(en: string): string {
   return `⟦${text}${pad}⟧`;
 }
 
-export const PSEUDO: Language = { code: "en-x-pseudo", text: {}, make: pseudo, mid: (label) => label };
+export const PSEUDO: Language = { code: "en-x-pseudo", draft: true, text: {}, make: pseudo, mid: (label) => label };

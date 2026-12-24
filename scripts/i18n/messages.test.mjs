@@ -46,7 +46,8 @@ describe("the check on a language", () => {
   it("finds a name the sentence hasn't got, and a number's form that's missing", () => {
     expect(check({ "On {line}": "Auf {linie}" }).errors).toHaveLength(1);
     expect(check({ "{n} cars": "{n} Wagen" }).errors).toHaveLength(1);
-    expect(check({ "{n} cars": { one: "{n} Wagen", other: "{n} Wagen" }, "On {line}": "Auf {line:dat}" }).errors).toEqual([]);
+    expect(check({ "{n} cars": { one: "{n} Wagen", other: "{n} Wagen" }, "On {line}": "Auf {line}" }).errors).toEqual([]);
+    expect(check({ "On {line}": "Auf {line:dat}" }).errors).toHaveLength(1);
     // (Polish has four.)
     expect(check({ "{n} cars": { one: "{n} wagon", other: "{n} wagonu" } }, "pl").errors).toHaveLength(2);
   });

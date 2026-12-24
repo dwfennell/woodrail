@@ -19,6 +19,10 @@ export interface LanguageInfo {
 
 export const LANGUAGES: readonly LanguageInfo[] = [
   { code: "en", name: "English", offered: true, load: null },
+  // (Machine drafts, not offered till the whole game is in them: only by the link.)
+  { code: "de", name: "Deutsch", offered: false, load: () => import("./lang/de").then((m) => m.default) },
+  { code: "fr", name: "Français", offered: false, load: () => import("./lang/fr").then((m) => m.default) },
+  { code: "es", name: "Español", offered: false, load: () => import("./lang/es").then((m) => m.default) },
   { code: "xx", name: "⟦Pseudo⟧", offered: false, load: () => import("./pseudo").then((m) => m.PSEUDO) },
 ];
 
