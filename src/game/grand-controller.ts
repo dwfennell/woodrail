@@ -22,6 +22,7 @@ import {
   grandOf,
   grandState,
   moveCentralKit,
+  FLYER_GIFT,
   ROYAL_GIFT,
   siteAsset,
   siteMoveRule,
@@ -441,6 +442,12 @@ export class GrandController {
         hud.toast("👑 The Royal shed is in the tray, Industries tab, Stations: lay it by a line and the Royal Train stands inside, coupled. Tap to see it", true, 6000, () => hud.openTray("industries", "Stations"));
       }
       // (Gifts' tiles show once they're owned: the tray's shown items worked out again.)
+      hud.trayLearned();
+    }
+    // The Flyer the same way: its engine and carriages into the toy box, and a tap to where they are.
+    if (id === "flyer") {
+      for (const [thing, n] of FLYER_GIFT) progress.add(thing, n);
+      hud.toast("The Flyer is in the tray, Trains tab: put it on a line and see it go. Tap to see it", true, 6000, () => hud.openTray("trains"));
       hud.trayLearned();
     }
     const town = game.landscape.towns.find((t) => t.id === e.townId);

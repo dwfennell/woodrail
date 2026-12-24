@@ -149,6 +149,9 @@ Prices are judged against 10 k an hour: 1 000 coins is 6 minutes of a late playe
 
 ### A. Grand projects again: one per city, coins rising — **recommended**
 
+> **Undone 2026-12-24:** built, then taken back at the user's word ("I don't like how you can build the same wonder at
+> multiple cities"). One of each per map; maps with several keep them.
+
 What the player sees: today each of the five projects can be built once a map. Instead, every City ★ can host each
 project once, and the Achievements tab lists them per city ("Rookhurst: Cathedral ✓, Exhibition hall, …"). The 6th
 project started on a map and later ones cost more coins and 1.5× the goods of each stage.

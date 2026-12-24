@@ -6,6 +6,7 @@ import { checkProp, TrackIndex } from "../props/placement";
 import { retireStyles } from "../props/storeys";
 import { costTag } from "../ui/cost-tag";
 import { defaultPick, drawGrandRow } from "../ui/grand-row";
+import { drawSpecialty } from "../ui/specialty-row";
 import { drawPlaceRows } from "../ui/places-row";
 import { drawLedger, type NextUpView, type TownTabView } from "../ui/town-ledger";
 import { shelfOf } from "../ui/tray-catalogue";
@@ -23,6 +24,7 @@ import { PLACES, type Place } from "./places";
 import { planUpgrade, STATION_UPGRADES, UPGRADE_NAMES, UPGRADE_UNDO_REFUSED, upgradeLand, type StationUpgrade } from "./station-upgrade";
 import { costText, pieceThing, ruleOf } from "./things";
 import { ledgerKey, townLedger, type LedgerContext, type TownLedger } from "./town-ledger";
+import { specialise, SPECIALTY_LEVEL, SPECIALTIES, specialtyOf, specialtyWhy, type SpecialtyId } from "./specialty";
 import { statusOf, type TownLife } from "./town-life";
 import { nextUp, type NextUp } from "./town-next";
 
@@ -77,6 +79,9 @@ export class TownCardController {
    */
   readonly view: TownViewState = { depot: -1, tab: "grow", pick: null, ring: false, want: null };
 
+  /** The kind of city whose ticket is open on a city's Projects pane, before it's picked. */
+  private kind: SpecialtyId = SPECIALTIES[0].id;
+
   constructor(private readonly host: TownCardHost) {
     const { deliveryVans, buses } = host;
     this.ledgerContext = { learned: host.progress().learned, room: null, carried: 0, van: { line: (d) => deliveryVans.cardLine(d), key: (d) => deliveryVans.cardKey(d) }, bus: { line: (d) => buses.cardLine(d), key: (d) => buses.cardKey(d) } };
@@ -106,10 +111,13 @@ export class TownCardController {
     const places = game_ ? placeRow(game.world, progress, town!, level) : null;
     const grandOn = game_ && (level >= GRAND_LEVEL - 1 || [...game.economy.grandPlans.values()].some((p) => p.townId === town!.id));
     const tiles = grandOn ? grandRow(game.world, progress, town!, level) : null;
+    const known = town ? game.economy.specialties.get(town.id) : undefined;
+    const canSpecialise = !!tiles && !known && level >= SPECIALTY_LEVEL;
     const hall = places?.tiles.find((t) => t.id === "town-hall");
     const n = nextUp({
       underway: !!tiles?.some((t) => t.state === "building"),
       canStartGrand: !!tiles?.some((t) => t.state === "build"),
+      canSpecialise,
       routes: progress.learned.has("routes"),
       lines: v.lines.length,
       missing: v.missing ? { tech: v.missing.tech } : null,
@@ -119,7 +127,7 @@ export class TownCardController {
     const tabs: TownTabView[] = [
       { id: "grow", label: "Grow", ready: false },
       ...(hasBuild ? [{ id: "build" as const, label: "Build", ready: !!places!.tiles.some((t) => t.state === "build") }] : []),
-      ...(tiles ? [{ id: "projects" as const, label: "Projects", ready: tiles.some((t) => t.state === "build") }] : []),
+      ...(tiles ? [{ id: "projects" as const, label: "Projects", ready: canSpecialise || tiles.some((t) => t.state === "build") }] : []),
       { id: "station", label: "Station", ready: false },
     ];
     if (fresh) {
@@ -129,6 +137,7 @@ export class TownCardController {
       townView.tab = want?.tab ?? n.tab;
       townView.pick = want?.pick ?? null;
       townView.ring = !!want?.ring;
+      this.kind = SPECIALTIES[0].id;
     }
     if (!tabs.some((t) => t.id === townView.tab)) townView.tab = "grow";
     hud.depotExtra.hidden = false;
@@ -141,6 +150,16 @@ export class TownCardController {
     });
     if (places && panes.build) this.drawPlaces(panes.build, d);
     if (tiles && panes.projects) {
+      if (known || canSpecialise)
+        drawSpecialty(panes.projects, { town: town!.name, level, now: known, why: (id) => specialtyWhy(game.world, town!, level, id), picked: this.kind }, {
+          pick: (id) => {
+            this.kind = id;
+            interaction.redrawDepotCard();
+            // (The rows are under the ticket: the one just tapped open is brought into view.)
+            requestAnimationFrame(() => hud.depotExtra.querySelector(".special-ticket")?.scrollIntoView({ block: "nearest" }));
+          },
+          choose: (id) => this.specialise(town!, level, id),
+        });
       drawGrandRow(panes.projects, tiles, townView.pick ?? defaultPick(tiles), townView.ring, {
         build: (id) => void this.host.grand().build(town!, id as GrandId),
         show: (id) => this.host.grand().showSite(id),
@@ -178,17 +197,35 @@ export class TownCardController {
         if (!t?.stage) return null;
         return { tab: "projects", title: `${t.icon} ${t.name}: stage ${t.stage.n} of ${t.stage.of}`, sub: `${t.stage.name}. Trains bring its goods to the station` };
       }
+      case "specialty":
+        return { tab: "projects", title: `Pick what ${v.name} is known for`, sub: "A market, a resort, a port…: each does something for your railway" };
       case "route":
         return { tab: "station", title: `No trains call at ${v.name} yet`, sub: "A line brings it the goods it needs to grow", button: { label: "New route from here", paint: "go", cls: "town-next-route route-new-here", act: () => this.host.newRouteFrom(d.id) } };
       case "maker":
         return m ? { tab: "grow", title: `Bring ${m.icon} ${m.label.toLowerCase()}: nothing makes it yet`, sub: `A ${m.makerName.toLowerCase()} does${good ? ` (${good.have} of ${good.need} here)` : ""}. Build one and join it to the line`, button: { label: `Find a ${m.makerName.toLowerCase()} on the tray ›`, paint: "blue", cls: "town-next-find", act: () => this.findOnTray(m.maker) } } : null;
       case "research":
-        return m && m.tech ? { tab: "grow", title: `Bring ${m.icon} ${m.label.toLowerCase()}: learn ${m.techName} first`, sub: `A ${m.makerName.toLowerCase()} makes it. Learn it at a school`, button: { label: `${m.techName} in Research ›`, paint: "blue", cls: "town-next-learn", act: () => this.host.setBoardOpen(true, m.tech!) } } : null;
+        return m && m.tech ? { tab: "grow", title: `Bring ${m.icon} ${m.label.toLowerCase()}: learn ${m.techName} first`, sub: m.maker === "piece:depot-harbour" ? "Then boats land it at a harbour. Learn it at a school" : `A ${m.makerName.toLowerCase()} makes it. Learn it at a school`, button: { label: `${m.techName} in Research ›`, paint: "blue", cls: "town-next-learn", act: () => this.host.setBoardOpen(true, m.tech!) } } : null;
       case "hall":
         return { tab: "build", title: "A town hall plans this town's places", sub: "Parks and more: each one helps it grow on fewer goods" };
       default:
         return null;
     }
+  }
+
+  /** Its button tapped: `town` is this kind of city for good. Its wants, the towns' prices and the making costs change. */
+  private specialise(town: Town, level: number, id: SpecialtyId): void {
+    const { game, hud, audio, interaction, townLife } = this.host;
+    if (!specialise(game.world, town, level, id)) return audio.refuse();
+    const s = specialtyOf(id)!;
+    townLife.rewardsChanged();
+    this.host.note({ kind: "milestone", text: `${s.icon} ${town.name} is a ${s.name} city now! ${s.perk}`, place: { x: town.centre.x, z: town.centre.z } }, 5000, true);
+    game.flourishes.add(game.landscapeView.flash([town.id]));
+    audio.news("grew");
+    hud.refreshTrayBadges();
+    interaction.redrawDepotCard();
+    requestAnimationFrame(() => hud.depotExtra.querySelector(".special-sec")?.scrollIntoView({ block: "nearest" }));
+    this.host.scheduleSave();
+    game.invalidate();
   }
 
   /** A good nothing makes: the tray's Industries at its maker, the tile pointed at (the card put away, to drag it out). */

@@ -71,7 +71,7 @@ export class EngineSheet {
       b.type = "button";
       b.className = `engine-choice ${c.state}`;
       b.dataset.look = c.look;
-      if (c.state === "current" || c.state === "locked") b.setAttribute("aria-disabled", "true");
+      if (c.state === "current" || c.state === "locked" || c.state === "short") b.setAttribute("aria-disabled", "true");
       const label = document.createElement("span");
       label.className = "engine-choice-label";
       label.textContent = c.label;

@@ -5,6 +5,7 @@ import { Kit } from "../kit";
 import { fileOf } from "../registry";
 import { PROP_TABS } from "../shelves";
 import { ASSETS as grand } from "./grand";
+import { ASSETS as flyer } from "./flyer";
 import { ASSETS as royal, ROYAL_ENGINE_LENGTH, ROYAL_SALOON_LENGTH } from "./royal-train";
 import { Box3 } from "three";
 import { CAR_SPECS } from "../../sim/cars";
@@ -64,8 +65,23 @@ describe("grand projects' models", () => {
   }
 
   it("every grand project has a model for each of its stages", () => {
-    for (const [p, last] of [["grand-exhibition", 4], ["grand-cathedral", 4], ["grand-central", 3], ["grand-ferris-wheel", 3], ["grand-royal-train", 3]] as const)
+    for (const [p, last] of [["grand-exhibition", 4], ["grand-cathedral", 4], ["grand-central", 3], ["grand-ferris-wheel", 3], ["grand-royal-train", 3], ["grand-flyer", 3]] as const)
       for (let n = 0; n <= last; n++) expect(grand.some((a) => a.id === `${p}-${n}`), `${p}-${n}`).toBe(true);
+  });
+
+  it("the Flyer's cars are car-ready too, its engine's nose inside its length", () => {
+    for (const a of flyer) {
+      const root = a.build(kit);
+      expect(root.getObjectByName("flyer-bogies")?.children.length, a.id).toBe(4);
+      root.updateMatrixWorld(true);
+      const box = new Box3().setFromObject(root);
+      expect(box.min.y, a.id).toBeGreaterThan(-0.5);
+      expect(box.min.y, a.id).toBeLessThan(2);
+      // (Its couplers stand a little past its ends, as every car's do.)
+      expect(box.max.x - box.min.x, a.id).toBeLessThan((a.id === "train-flyer-engine" ? CAR_SPECS.engine : CAR_SPECS.passenger).length + 4);
+      // (Its curved casing takes more than the Royal engine's boxes; the express's model has about 13,000.)
+      expect(triangles(root), a.id).toBeLessThan(5500);
+    }
   });
 
   it("the Royal Train's cars are car-ready: the engine's and the coach's lengths, wheels' feet on y = 0, a bogies node, few triangles", () => {
@@ -87,7 +103,7 @@ describe("a grand project's plot (stage 0)", () => {
   it("covers every later stage's footprint, so the site it reserves is the one it grows to", async () => {
     const { loadFootprints } = await import("../../props/footprints-testing");
     const fp = await loadFootprints(["grand"]);
-    for (const [p, last] of [["grand-exhibition", 4], ["grand-cathedral", 4], ["grand-central", 3], ["grand-ferris-wheel", 3], ["grand-royal-train", 3]] as const) {
+    for (const [p, last] of [["grand-exhibition", 4], ["grand-cathedral", 4], ["grand-central", 3], ["grand-ferris-wheel", 3], ["grand-royal-train", 3], ["grand-flyer", 3]] as const) {
       const site = fp(`${p}-0`)!;
       for (let n = 1; n <= last; n++) {
         const f = fp(`${p}-${n}`)!;

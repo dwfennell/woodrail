@@ -6,6 +6,7 @@ import { Kit } from "../catalogue/kit";
 import { buildTrackCleaner, trackCleanerBogies, trackCleanerBrushes } from "../catalogue/assets/track-cleaner";
 import { buildMilkTanker, milkTankerBogies } from "../catalogue/assets/milk-tanker";
 import { buildColdVan, coldVanBogies } from "../catalogue/assets/cold-van";
+import { buildFlyerCoach, buildFlyerEngine, flyerBogies } from "../catalogue/assets/flyer";
 import { buildRoyalEngine, buildRoyalSaloon, royalBogies } from "../catalogue/assets/royal-train";
 import { buildOilTanker, oilTankerBogies } from "../catalogue/assets/oil-tanker";
 import { breakdownCraneBogies, buildBreakdownCrane } from "../catalogue/assets/breakdown-crane";
@@ -199,6 +200,9 @@ export function buildCarModel(kind: CarKind, mats: Materials, variant = 0, look:
   // The Royal Train (a grand project's reward, src/game/grand.ts): claret and gold, the saloon crowned.
   if (kind === "engine" && look === "royal") return codeCarModel(mats, "engine", (k) => buildRoyalEngine(k), royalBogies, "royal-engine");
   if (kind === "passenger" && look === "royal") return codeCarModel(mats, "passenger", (k) => buildRoyalSaloon(k, { crown: true }), royalBogies, "royal-saloon");
+  // The Flyer (a Workshop city's): streamlined, deep teal.
+  if (kind === "engine" && look === "flyer") return codeCarModel(mats, "engine", (k) => buildFlyerEngine(k), flyerBogies, "flyer-engine");
+  if (kind === "passenger" && look === "flyer") return codeCarModel(mats, "passenger", (k) => buildFlyerCoach(k), flyerBogies, "flyer-coach");
   const lamp = new MeshStandardMaterial({ color: new Color("#ffcf6b"), emissive: new Color("#ffaa33"), emissiveIntensity: 0.2, roughness: 0.3 });
   const rack = kind === "engine" && look === "rack";
   const metro = look === "metro";

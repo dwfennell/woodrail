@@ -30,10 +30,9 @@ export const TUNED_SPEED = 1.1;
 export const SHOWROOM_QUICK = 1.25;
 
 /**
- * Engines never overhauled: earned, never bought (the Royal Train's), and the game arc's special trains (the Flyer, when
- * it comes, is added here). A set others may add to.
+ * Engines never overhauled: earned, never bought (the Royal Train's, the Flyer's). A set others may add to.
  */
-export const SPECIAL_ENGINES = new Set<CarLook>(["royal"]);
+export const SPECIAL_ENGINES = new Set<CarLook>(["royal", "flyer"]);
 export const isSpecialEngine = (look: CarLook): boolean => SPECIAL_ENGINES.has(look);
 
 /** An engine's grade (0: never overhauled; one in the works counts its new grade only once it's out). */

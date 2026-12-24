@@ -3,7 +3,7 @@ import { RENAMED } from "./blueprints";
 import { offerFromJSON, offerToJSON, type Offer } from "./growth-cards";
 import { newResearch, repairQueue, researchFromJSON, researchToJSON, type Research, type ResearchData } from "./research";
 import { techOf } from "./tech";
-import { isFree, ruleOf, STARTING_BOX, THING_RULES, thingsFor, type ThingId } from "./things";
+import { engineThing, isEngineThing, isFree, ruleOf, STARTING_BOX, THING_RULES, thingsFor, type ThingId } from "./things";
 import type { World } from "./world";
 
 /**
@@ -13,6 +13,8 @@ import type { World } from "./world";
  */
 export class Progress {
   readonly owned = new Map<ThingId, number>();
+  /** Is each kind of engine counted apart in `owned`? (False: loaded from a save where all were `car:engine`, till `coverMap`.) */
+  enginesApart = true;
   readonly learned = new Set<string>();
   /** Choices waiting: the cards a town offered when it grew, one to take (see `growth-cards.ts`). Never a blueprint. */
   readonly offers: Offer[] = [];
@@ -127,8 +129,43 @@ export class Progress {
     this.owned.set(id, (this.owned.get(id) ?? 0) + n);
   }
 
+  /** How many engines are owned, of every kind. */
+  engines(): number {
+    let n = 0;
+    for (const [id, k] of this.owned) if (isEngineThing(id)) n += k;
+    return n;
+  }
+
+  /** How many engines are in the toy box now, of every kind. */
+  enginesFree(world: World): number {
+    let n = 0;
+    for (const id of this.owned.keys()) if (isEngineThing(id)) n += this.available(world, id);
+    return n;
+  }
+
+  /**
+   * A save from before each kind of engine was counted apart: all were `car:engine`, whatever they looked like. The
+   * engines on the map become their own kinds, as do the metro and Royal trains' (each had a plain engine beside its
+   * look); the spares stay plain engines. Nothing on the map is lost.
+   */
+  private splitEngines(world: World): void {
+    if (this.enginesApart) return;
+    this.enginesApart = true;
+    let plain = this.owned.get("car:engine") ?? 0;
+    for (const id of Object.keys(THING_RULES) as ThingId[]) {
+      if (!id.startsWith("look:")) continue;
+      const had = this.owned.get(id) ?? 0;
+      const n = Math.max(had, inUse(world, id));
+      if (n === 0) continue;
+      plain -= n;
+      this.owned.set(id, n);
+    }
+    this.owned.set("car:engine", Math.max(0, plain));
+  }
+
   /** Never own less than is on the map (a save from before the toy box, or a hand-edited one). */
   coverMap(world: World): void {
+    this.splitEngines(world);
     for (const id of Object.keys(THING_RULES) as ThingId[]) {
       if (isFree(id)) continue;
       const n = inUse(world, id);
@@ -142,7 +179,7 @@ export class Progress {
   }
 
   toJSON(): ProgressData {
-    return { owned: [...this.owned], learned: [...this.learned], offers: [...this.offers.map(offerToJSON), ...this.oldOffers.map((from) => ({ from, ids: [] }))], coins: this.coins, orders: [...this.orders], making: this.making, fieldsPlanted: this.fieldsPlanted, ...(this.roads > 0 ? { roads: this.roads } : {}), ...(this.dug > 0 ? { dug: this.dug } : {}), riders: this.riders, bestLevel: this.bestLevel, ...(this.townLevels.size > 0 ? { townLevels: [...this.townLevels] } : {}), firstFlour: this.firstFlour, counts: [...this.counts], research: researchToJSON(this.research), regates: REGATES, ...(this.taken.length > 0 ? { taken: this.taken.map((t) => ({ ...t })) } : {}), ...(this.circus ? { circus: { ...this.circus } } : {}), ...(this.circusLast >= 0 ? { circusLast: this.circusLast } : {}), ...(this.circusTowns.size > 0 ? { circusTowns: [...this.circusTowns] } : {}) };
+    return { owned: [...this.owned], ...(this.enginesApart ? { enginesApart: true as const } : {}), learned: [...this.learned], offers: [...this.offers.map(offerToJSON), ...this.oldOffers.map((from) => ({ from, ids: [] }))], coins: this.coins, orders: [...this.orders], making: this.making, fieldsPlanted: this.fieldsPlanted, ...(this.roads > 0 ? { roads: this.roads } : {}), ...(this.dug > 0 ? { dug: this.dug } : {}), riders: this.riders, bestLevel: this.bestLevel, ...(this.townLevels.size > 0 ? { townLevels: [...this.townLevels] } : {}), firstFlour: this.firstFlour, counts: [...this.counts], research: researchToJSON(this.research), regates: REGATES, ...(this.taken.length > 0 ? { taken: this.taken.map((t) => ({ ...t })) } : {}), ...(this.circus ? { circus: { ...this.circus } } : {}), ...(this.circusLast >= 0 ? { circusLast: this.circusLast } : {}), ...(this.circusTowns.size > 0 ? { circusTowns: [...this.circusTowns] } : {}) };
   }
 
   /** From saved data; anything unknown or malformed is dropped. */
@@ -150,6 +187,7 @@ export class Progress {
     const p = new Progress();
     const d = data as Partial<ProgressData> | null;
     if (d && Array.isArray(d.owned)) {
+      p.enginesApart = d.enginesApart === true;
       for (const e of d.owned) {
         // (Only what's counted: an old save's signal skins, gone from Game mode, and its Signals, free now, go quietly.)
         if (!Array.isArray(e) || typeof e[0] !== "string" || !(e[0] in THING_RULES) || isFree(e[0] as ThingId)) continue;
@@ -202,6 +240,8 @@ export type { Offer } from "./growth-cards";
 
 export interface ProgressData {
   owned: [string, number][];
+  /** Each kind of engine is counted apart in `owned` (absent: a save from when all were `car:engine`). */
+  enginesApart?: true;
   learned: string[];
   offers?: unknown[];
   coins?: number;
@@ -279,7 +319,8 @@ export function inUse(world: World, id: ThingId): number {
     // (A train in that look: its engines in it, one each.)
     for (const t of world.sim.trains()) for (const c of t.cars) if (c.kind === "engine" && world.sim.lookOf(c.id) === name) n++;
   } else {
-    for (const t of world.sim.trains()) for (const c of t.cars) if (c.kind === name) n++;
+    // (The plain engine: not the kinds counted as their own, above.)
+    for (const t of world.sim.trains()) for (const c of t.cars) if (c.kind === name && (id !== "car:engine" || engineThing(world.sim.lookOf(c.id)) === id)) n++;
   }
   return n;
 }

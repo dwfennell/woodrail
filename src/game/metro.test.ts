@@ -120,12 +120,11 @@ describe("the metro: what it costs", () => {
     const metro = BLUEPRINTS.find((b) => b.id === "metro")!;
     expect(metro).toBeDefined();
     expect(metro.price.coins).toBe(400);
-    // The metro train takes its own price besides its cars.
+    // The metro train's motor car is a thing of its own (no plain engine used), besides its coaches.
     const item = { kind: "train" as const, cars: ["engine", "passenger", "passenger"] as CarKind[], looks: ["metro", "metro", "metro"] as CarLook[] };
     expect([...thingsFor(item)]).toEqual([
-      ["car:engine", 1],
-      ["car:passenger", 2],
       ["look:metro", 1],
+      ["car:passenger", 2],
     ]);
   });
 

@@ -137,7 +137,7 @@ function vehicleItems(): { item: TrayItem; car: CarKind; look?: CarLook; label: 
   for (const item of TRAIN_ITEMS) {
     if (item.kind !== "train") continue;
     const looks = new Set(item.looks ?? []);
-    // One kind of car: a single car, or the metro and Royal trains (a motor car and its cars, in one look).
+    // One kind of car: a single car, or the metro, the Royal Train and the Flyer (a motor car and its cars, in one look).
     if (item.cars.length > 1 && !(looks.size === 1 && item.cars[0] === "engine")) continue;
     const car = item.cars[0];
     const look = [...looks][0];
