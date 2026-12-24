@@ -34,11 +34,11 @@ const ENV = (globalThis as { process?: { env: Record<string, string | undefined>
 /** Small networks run from a plan (`PLAN_AHEAD=0`: the dispatcher as before, to measure). */
 export const PLAN_AHEAD = { on: ENV.PLAN_AHEAD !== "0" };
 /** The most trains on a network it takes. */
-export const PLAN_TRAINS = 3;
+export const PLAN_TRAINS = Number(ENV.PLAN_TRAINS ?? 4);
 /** The most pieces of track on one. */
 const PLAN_PIECES = 400;
 /** The most states its graph has (`planGraph`). */
-const PLAN_STATES = 20_000;
+const PLAN_STATES = 24_000;
 /** How far ahead (s) a plan is timed, and with how much of it left the next is made. */
 const HORIZON_S = 60;
 const AGAIN_S = 30;
@@ -62,6 +62,8 @@ const CHECK = SIM_HZ;
 const ASK_LOOK = 200;
 /** A hold that ends in a turn runs on this far (mm) past the line's end (dispatcher.ts's `TO_END`). */
 const TO_END = 1000;
+/** A train running to the end of its line is reckoned to have turned there this much later (s): it brakes for the buffer. */
+const TURN_SLACK_S = 1;
 /** After a plan dropped, how long (ticks) before it's taken up again with nothing changed. */
 const RETRY = 10 * SIM_HZ;
 /** A graph found but the trains not to be found in it this long (ticks): searched afresh. */
@@ -859,14 +861,14 @@ export class PlanAhead {
           if (by < 0) by = other(guarded, p, x.k);
         }
         for (const p of x.m.clear) {
-          if (by < 0) by = other(on, p, x.k);
+          // (Called on behind the one at the line's end: that one's in the block.)
+          if (by < 0 && on.get(p) !== x.m.behind) by = other(on, p, x.k);
           if (by < 0) by = other(claimed, p, x.k);
         }
-        // (Behind a train at the line's end: once it stands there.)
-        if (by < 0 && x.m.behind >= 0) {
-          const b = n.runs[x.m.behind];
-          if (b.turning >= 0 || trains[x.m.behind].speed !== 0 || n.graph!.places[x.m.behind][b.place].end !== x.m.end) by = x.m.behind;
-        }
+        // (Behind a train at the line's end: once it stands there turned, or will by the time this one comes up to it, as
+        // the plan times it. Waited for till it had turned, two trains and one spare siding lost 3 s each time: fuzz seed
+        // 94, 18/19 stops to off's 22/21.)
+        if (by < 0 && x.m.behind >= 0 && !(n.graph!.places[x.m.behind][n.runs[x.m.behind].place].end === x.m.end && this.turnedIn(n.runs[x.m.behind], trains[x.m.behind], busy[x.m.behind]) <= x.m.mm / ENGINE_SPEED)) by = x.m.behind;
       }
       if (ok && by < 0) {
         this.go(n, x);
@@ -887,6 +889,15 @@ export class PlanAhead {
       const o = left.find((x) => x.k !== k)?.k ?? n.runs.findIndex((_, j) => j !== k && trains[j].speed !== 0);
       if (o >= 0) h.waitsOn = n.runs[o].key;
     });
+  }
+
+  /** How long (s) till this train, granted to the end of its line, stands turned there (0: it does; Infinity: can't say). */
+  private turnedIn(r: Run, t: Train, busy: boolean): number {
+    if (r.turning < 0) return t.speed === 0 ? 0 : Infinity;
+    if (t.turnback >= 0) return t.turnback / SIM_HZ;
+    const h = this.host.holds.get(r.key);
+    if (busy || r.behind || !h) return Infinity;
+    return Math.max(0, this.host.gapTo(t, h) - TO_END) / ENGINE_SPEED + TURNBACK_TICKS / SIM_HZ + TURN_SLACK_S;
   }
 
   private go(n: Network, x: Planned): void {

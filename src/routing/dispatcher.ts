@@ -30,7 +30,7 @@ import { holdsOf } from "./holds";
 import { passingOf } from "./blocks";
 import { STAND_SHORT, topologyOf } from "../economy/sections";
 import { trainLength } from "../sim/train-cars";
-import { q9Mirror, blockerOf, bodyOf, BOOKED, branchesOf, buildTrain, PLAN_FROM_ROAD, DISPATCH_STATES, FAIR_TURNS, relocate, REROUTE_AFTER_S, search, snapsOf, stretchOf, withDetours, type DTrain, type RouteView, type Snap } from "./stretch";
+import { q9Mirror, blockerOf, bodyOf, BOOKED, branchesOf, buildTrain, PLAN_FROM_ROAD, DISPATCH_STATES, FAIR_TURNS, relocate, REROUTE_AFTER_S, search, snapsOf, stretchOf, withDetours, plainBlock, type DTrain, type RouteView, type Snap } from "./stretch";
 
 /** §13.5 step 2, the dispatcher owning the points on its grants: on, unless OWNER=0 (for comparing runs). */
 export const OWNER = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).OWNER !== "0" };
@@ -3580,10 +3580,28 @@ export class Dispatcher {
     return out;
   }
 
+  /**
+   * Is this train called on past the signal at `ref` (as sections' `callOnAt`: the user's yes, 2026-11-14)? Granted up
+   * behind a train at a line's end, to turn behind it (`Hold.q9`), that one in the plain block beyond.
+   */
+  calledOn(ref: number, trainId: number): boolean {
+    const { layout, sim } = this.host;
+    if (layout.signalCount === 0) return false;
+    const h = this.byTrainId(trainId);
+    if (!h?.q9 || layout.signalAt(ref)?.held || !this.clearFor(ref, trainId)) return false;
+    const block = plainBlock(layout, ref);
+    if (!block) return false;
+    // (The grant let none but the one ahead be there.)
+    for (const t of sim.trains()) if (t.id !== trainId && t.bogies.some((b) => block.includes(b.pieceId))) return true;
+    return false;
+  }
+
   /** What a signal shows: green with a hold running past it, red with one ending at it; null: no hold there (as before). */
   aspect(ref: number): boolean | null {
     let red = false;
     for (const h of this.holdsBy.values()) {
+      // (Called on behind a train at the line's end: past it at red, as its block isn't clear (`calledOn`).)
+      if (h.q9 && this.calledOn(ref, h.trainId)) continue;
       const refs = this.pathRefs(h);
       // (From its front on: the joints its hold ran past before it got there are behind it now, and green for them it
       // showed a signal clear with the train in its block (signal-fuzz `greenOnTrain`: a hold isn't cut as it runs).)
@@ -3639,6 +3657,7 @@ export class Dispatcher {
         return owner ? this.clearFor(ref, id) : null;
       },
       aspect: (ref) => this.aspect(ref),
+      callOn: (ref, id) => this.calledOn(ref, id),
       version: () => (this.handedOff.size > 0 && ASIDE_GATE ? (this.host.sectionsPassVersion?.() ?? 0) * 7 + 1 : 0) + this.gateVer * 65536 + this.holdVer * 31,
     };
   }
