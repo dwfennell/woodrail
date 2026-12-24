@@ -57,3 +57,13 @@ Fuzz seeds 1-200 with signals, 600 s:
   says stuck, its stops the same), stops 6,367 to 6,371.
 - **A train held for its road never turns back:** the dead end `wayOn` gives only holds it where it stands (`deadEndWait`).
   Tested in `one-way-loops.test.ts`.
+
+## Gates (ae435b1, against main da0517d)
+
+- `npm test`: dispatcher off 8,898 passed, on 8,896 passed; none failed.
+- Trajectories, dispatcher off, every sim the tests run: 14,161 compared. All 13,751 with no signals are the same; 3 differ, all
+  with signals.
+- Simple maps (22) and reference maps (24), 1800 s, 3 seeds, dispatcher off: the same stops and jams on every map (2,187.7 and 30.3;
+  7,910 and 362). No loop on them has a one-way signal. `complex-2` breaks `wrongRoad` on both.
+- `bench:tick`, ten maps summed, 5 rounds: median 1,195 µs a tick, main 1,189 (rounds of one build vary 1,018-1,322).
+- Not run: the browser suites, `perf:check`, balance seeds, the maps with the dispatcher on.
