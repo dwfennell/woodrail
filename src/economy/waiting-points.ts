@@ -7,7 +7,7 @@
  */
 import { connectorRef, getPieceDef, indexOfRef, offersChoice, pathLength, pathLengthOf, pieceOfRef, type Layout } from "../track";
 import { CAR_SPECS, ROAD_MARGIN, STAND_SHORT } from "../sim";
-import { next, SEARCH, waysFrom } from "../routing/graph";
+import { againstOneWay, next, SEARCH, waysFrom } from "../routing/graph";
 
 /**
  * A slot (see the header): a loop road, a line end, or a signal's waiting point (signals spec §3.2): the plain track in
@@ -40,9 +40,17 @@ export interface Loop {
   /**
    * The roads (slot ids) a train coming in at `a`, and at `b`, may be sent onto to pass. A pinned switch sends every
    * train coming at it from its stem one way; trains coming in at the other end then keep to the other road, else the
-   * two would meet on the one road with no way round (see `findLoops`).
+   * two would meet on the one road with no way round (see `findLoops`). A one-way signal on one road does the same for
+   * trains it's against.
    */
   into: [number[], number[]];
+  /**
+   * At `a` and at `b`, a road left out of `into` only for the trains in at the other end, a one-way signal keeping them to
+   * it (−1: none): taken where the train in the one it keeps to waits for this one (`wayOn`), else both stand for good.
+   */
+  left: [number, number];
+  /** Points at an end pinned: trains can't trade places in it as the room rule's line ends need (`Room`). */
+  pinned: boolean;
 }
 
 export interface Topology {
@@ -81,6 +89,26 @@ function roadTo(layout: Layout, pieceId: number, exit: number): { switchId: numb
   return null;
 }
 
+/** Does a loop's road, out of the switch `pieceId` by `exit` to the far one, run against a one-way signal at any joint? */
+function roadAgainst(layout: Layout, pieceId: number, exit: number): boolean {
+  let at = pieceId;
+  let ex = exit;
+  for (let k = 0; k <= MAX_ROAD; k++) {
+    if (againstOneWay(layout, at, ex)) return true;
+    const n = next(layout, at, ex);
+    const ways = n ? waysFrom(layout, n.pieceId, n.entry, NONE_PINNED) : [];
+    if (!n || ways.length !== 1 || getPieceDef(layout.getPiece(n.pieceId)!.type, layout.getPiece(n.pieceId)!.flipped).isSwitch) return false;
+    at = n.pieceId;
+    ex = ways[0].exit;
+  }
+  return false;
+}
+
+/** Of a loop's roads an end sends trains onto (`into`), take out the one against a one-way signal where the other isn't. */
+function keepOff(into: Set<number>, against0: boolean, against1: boolean): void {
+  if (against0 !== against1 && into.size === 2) into.delete(against0 ? 0 : 1);
+}
+
 /**
  * Passing loops a train of `minRoad` mm fits in: both roads long enough, and trains coming at it from each end able
  * to take different roads. A pinned switch sends a train coming at it from its stem onto the one road it's set to:
@@ -88,8 +116,8 @@ function roadTo(layout: Layout, pieceId: number, exit: number): { switchId: numb
  * instead); pinned to opposite roads, it's a one-way loop, each way its own road, and passes as well as any. One
  * pinned, the other free: trains in at the free end keep to the other road (`into`), so it's one-way too.
  */
-function findLoops(layout: Layout, minRoad: number, pinned: { a: number; b: number; pieces: number[] }[] = []): { a: number; b: number; roads: [number[], number[]]; lengths: [number, number]; into: [number[], number[]] }[] {
-  const out: { a: number; b: number; roads: [number[], number[]]; lengths: [number, number]; into: [number[], number[]] }[] = [];
+function findLoops(layout: Layout, minRoad: number, pinned: { a: number; b: number; pieces: number[] }[] = []): { a: number; b: number; roads: [number[], number[]]; lengths: [number, number]; into: [number[], number[]]; left: [number, number] }[] {
+  const out: { a: number; b: number; roads: [number[], number[]]; lengths: [number, number]; into: [number[], number[]]; left: [number, number] }[] = [];
   const seen = new Set<string>();
   const used = new Set<number>();
   for (const id of layout.pieceIds()) {
@@ -126,18 +154,28 @@ function findLoops(layout: Layout, minRoad: number, pinned: { a: number; b: numb
             if (set?.exit === r1.entry) intoB.add(0);
             if (set?.exit === r2.entry) intoB.add(1);
           }
+          // (A road with a one-way signal against trains in at an end, the other with none: they keep to the other, as if
+          // pinned to it (issue #98). Both roads so, or neither: either.)
+          if (layout.signalCount > 0) {
+            keepOff(intoA, roadAgainst(layout, id, ways[i].exit), roadAgainst(layout, id, ways[j].exit));
+            keepOff(intoB, roadAgainst(layout, r1.switchId, r1.entry), roadAgainst(layout, r2.switchId, r2.entry));
+          }
           // (One end pinned, the other free: trains in at the free end keep to the road the pinned end doesn't send
           // its trains onto. Trailing through a pinned switch is fine (a train from the far road runs through it, as
           // through any switch, whichever way it's set): only the road a train is sent onto matters.)
+          const free = !layout.isPinned(id) && !layout.isPinned(r1.switchId);
+          const left: [number, number] = [free && intoB.size === 1 && intoA.size === 2 ? [...intoB][0] : -1, free && intoA.size === 1 && intoB.size === 2 ? [...intoA][0] : -1];
           if (intoA.size === 1 && intoB.size === 2) intoB.delete([...intoA][0]);
           if (intoB.size === 1 && intoA.size === 2) intoA.delete([...intoB][0]);
           if (![...intoA].some((x) => [...intoB].some((y) => y !== x))) {
+            // (Shut by its signals: no passing place, but nothing to unpin.)
+            if (free) continue;
             pinned.push({ a: id, b: r1.switchId, pieces: [id, r1.switchId, ...r1.pieces, ...r2.pieces] });
             continue;
           }
           if ([...r1.pieces, ...r2.pieces].some((p) => used.has(p))) continue;
           for (const p of [...r1.pieces, ...r2.pieces]) used.add(p);
-          out.push({ a: id, b: r1.switchId, roads: [r1.pieces, r2.pieces], lengths: [r1.length, r2.length], into: [[...intoA], [...intoB]] });
+          out.push({ a: id, b: r1.switchId, roads: [r1.pieces, r2.pieces], lengths: [r1.length, r2.length], into: [[...intoA], [...intoB]], left });
         }
     }
   }
@@ -170,7 +208,7 @@ function buildTopology(layout: Layout, minRoad: number): Topology {
       for (const p of pieces) slotOf.set(p, id);
       roads.push(id);
     });
-    loops.push({ a: l.a, b: l.b, roads: [roads[0], roads[1]], into: [l.into[0].map((r) => roads[r]), l.into[1].map((r) => roads[r])] });
+    loops.push({ a: l.a, b: l.b, roads: [roads[0], roads[1]], into: [l.into[0].map((r) => roads[r]), l.into[1].map((r) => roads[r])], left: [roads[l.left[0]] ?? -1, roads[l.left[1]] ?? -1], pinned: layout.isPinned(l.a) || layout.isPinned(l.b) });
   }
   // Line ends: from each end (a buffer, or an end joined to nothing) back to the first piece with a choice of way.
   for (const id of layout.pieceIds()) {

@@ -481,7 +481,7 @@ export function clearlyBetter(best: number, kept: number): boolean {
  * (points laid since), the cheapest option that runs back onto its trail, if any reaches the target, unless the best
  * clearly saves on it. The one choice at points for everything that decides (the
  * router, sections, the drawn line). Cached per layout by the track, the pins and the decks (a throw of unpinned points
- * changes nothing a plan sees); a caller's own `pinned` test isn't cached. `out.cost`: what the choice costs.
+ * changes nothing a plan sees); a caller's own `pinned` test isn't cached. `out.cost`: what the choice costs (`out.costs`: each option).
  */
 export function planWay(
   layout: Layout,
@@ -491,7 +491,7 @@ export function planWay(
   target: number,
   pinned?: PinnedTest,
   keep?: Keep | number,
-  out?: { cost: number; best?: number },
+  out?: { cost: number; best?: number; costs?: readonly number[] },
   lap?: Lap,
   stubs?: StubRule,
 ): number {
@@ -558,8 +558,24 @@ export function planWay(
   if (out) {
     out.cost = choice === -1 ? Infinity : costs[choice];
     out.best = best === -1 ? Infinity : costs[best];
+    out.costs = costs;
   }
   return choice;
+}
+
+/**
+ * At points (as `planWay`), does option `other` run against more one-way signals on the way to `target` than option
+ * `own`, the router's? Then a routed train isn't sent by it because its own road is taken: it waits (issue #98; the
+ * user, 2026-12-05). A signal anywhere on the way counts, not only at these points. False where neither does, or both
+ * alike (a stop reached only against one), and on a map with no signals nothing's looked up.
+ */
+export function moreAgainst(layout: Layout, pieceId: number, entry: number, ways: readonly { option: number; path: number; exit: number }[], target: number, other: number, own: number, stubs?: StubRule): boolean {
+  if (layout.signalCount === 0 || target < 0) return false;
+  const out: { cost: number; costs?: readonly number[] } = { cost: Infinity };
+  planWay(layout, pieceId, entry, ways, target, undefined, undefined, out, undefined, stubs);
+  // (A signal costs more than any way round, so a way's cost says how many it runs against.)
+  const signal = ROUTE_COSTS.oneWay ?? ONE_WAY_COST;
+  return Math.floor((out.costs?.[other] ?? Infinity) / signal) > Math.floor((out.costs?.[own] ?? Infinity) / signal);
 }
 
 /** `planWay`'s choice round a lap, cached with the layout's choices by the lap's id. */
