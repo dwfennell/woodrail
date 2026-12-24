@@ -25,13 +25,15 @@
 //  9. Grand Central from Larkfield's card: its kit in the toy box, dragged from the tray onto the map by Larkfield (one of
 //     its stops), its stages by train (and riders through it), the kit on the map moving on each stage; earned.
 // 10. One of each per map: Elderwick, a City ★ too, is told the Exhibition is in another town, with no Start.
+// 11. The Flyer: a Workshop city by taps, its project by trains, its tile dragged from the tray onto track, run: faster than
+//     any other engine.
 //
 // Usage: npm run e2e:grand [-- <out dir>]   (default out: e2e-out/grand)
 import { boot } from "../../scripts/e2e/lib/boot.mjs";
 import { mouseMoves, steps } from "../../scripts/e2e/lib/fast.mjs";
 import { still } from "../../scripts/e2e/lib/still.mjs";
 
-// Groups: `exhibition` (sections 1-5) and `projects` (6-10). In a full run `projects` goes on on the exhibition's page;
+// Groups: `exhibition` (sections 1-5), `projects` (6-10) and `flyer` (11, on a map of its own). In a full run `projects` goes on on the exhibition's page;
 // run alone it first builds the exhibition in a City ★ Larkfield on a page of its own (`projectsSetup`).
 //
 // On lib/boot.mjs's defaults: the test clock (the trains here are run by ticks of the game's own sim, paused, so its
@@ -365,6 +367,31 @@ const specialise = async (t, kind, label) => {
   await shot(`specialty-${kind}-picked`);
   await closeSheets();
   await p.evaluate(() => window.woodrail.hud.hideCards?.());
+};
+/** A train's tile on the Trains tab, by taps as a finger (the tab, then the Special trains shelf if it's a shelf): where it is, or null. */
+const trainTile = async (label) => {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    for (const [selector, text] of [[".tabs button", "Trains"], [".tray-item.tray-group", "Special trains"]]) {
+      const at = await p.evaluate(({ selector, text }) => {
+        const el = [...document.querySelectorAll(selector)].find((e) => e.textContent.trim().startsWith(text) && e.getBoundingClientRect().width > 0);
+        if (!el) return null;
+        el.scrollIntoView({ inline: "center" });
+        const r = el.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      }, { selector, text });
+      if (at) await p.touchscreen.tap(at.x, at.y);
+      await e2e.frames(p);
+    }
+    const at = await p.evaluate((label) => {
+      const el = document.querySelector(`.tray-item[data-key='train:${label}']`);
+      if (!el) return null;
+      el.scrollIntoView({ inline: "center" });
+      const r = el.getBoundingClientRect();
+      return r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+    }, label);
+    if (at) return at;
+  }
+  return null;
 };
 /**
  * Start project `id` on the open city card by taps: its Projects tab (if it didn't open there), its row (if another's
@@ -742,7 +769,7 @@ check("5. after a reload: the towns as big as they grew", JSON.stringify(levels2
  * game with Larkfield a City ★ (the prepared map `city`), and the Great Exhibition built in it by taps and trains (the map's projects
  * count toward the sixth's price in section 10). Setup, but by the same steps section 2-3 checks.
  */
-async function projectsSetup() {
+async function cityMap() {
   if (p) await e2e.close(p);
   p = await e2e.page({ goto: false });
   cdp = await p.context().newCDPSession(p);
@@ -753,6 +780,9 @@ async function projectsSetup() {
     const t = w.world.landscape.towns[0];
     return { id: t.id, name: t.name, station: w.world.stations.get(t.id), depot: w.world.economy.depotAtPiece(w.world.stations.get(t.id)).id };
   });
+}
+async function projectsSetup() {
+  await cityMap();
   await specialise(town, "market", "(setup) Larkfield");
   await buildByTrain(town, "exhibition", "(setup) the Great Exhibition", 1000);
   await closeSheets();
@@ -774,12 +804,10 @@ check("6. Royal Train: finished, it's given into the toy box", royal.look === 1,
 // (Its saloons are coaches: shown once coaches are known, as any coach is. A player has them long before a City ★:
 // learned here as setup.)
 await p.evaluate(() => window.woodrail.learn("passengers"));
-const royalTile = await p.evaluate(async () => {
-  const { TRAIN_ITEMS } = await import("/src/ui/tray-catalogue.ts");
-  const item = TRAIN_ITEMS.find((x) => x.label === "Royal Train");
-  return !!item && window.woodrail.hud.trayKnown(item);
-});
-check("6. Royal Train: its tray tile shows now", royalTile);
+await closeSheets();
+const royalTile = await trainTile("Royal Train");
+check("6. Royal Train: its tile is on the Trains tab", !!royalTile, JSON.stringify(royalTile));
+await closeSheets();
 
 // 6b. The Royal shed (user requests 2026-11-29): given with the Royal Train, dragged from the tray onto
 //     open ground by Elderwick (the Industries tab's Stations shelf, as Grand Central's); laid, the Royal Train stands on its road, coupled (engine and two saloons, royal);
@@ -1473,7 +1501,97 @@ const all10 = await p.evaluate(async () => {
   const standing = w.world.landscape.towns.map((town) => ({ town, level: statusOf(w.world, town.id).level, name: "", have: 0, need: 1 }));
   return achievements(w.world, w.progress(), standing).map((v) => [v.id, v.builtIn.length, v.cities.length]);
 });
-check("10. five projects, each built once, none with a city left to build it in", all10.length === 5 && all10.every(([, built, cities]) => built === 1 && cities === 0), JSON.stringify(all10));
+// (The sixth, the Flyer, is section 11's, on a map of its own.)
+const five10 = all10.filter(([id]) => id !== "flyer");
+check("10. five projects, each built once, none with a city left to build it in", five10.length === 5 && five10.every(([, built, cities]) => built === 1 && cities === 0), JSON.stringify(all10));
+});
+
+/** The Flyer, on its own page and map: Larkfield a City ★ (the prepared map `city`). */
+suite.add("flyer", async () => {
+await cityMap();
+// 11. The Flyer: Larkfield made a Workshop city by taps, the project built by trains, its tile dragged from the tray onto
+//     a line, and off it goes, faster than any engine there is.
+await specialise(town, "workshop", "11. Larkfield");
+await buildByTrain(town, "flyer", "11. the Flyer");
+const gift = await p.evaluate(() => {
+  const w = window.woodrail;
+  return { flyer: w.progress().owned.get("look:flyer") ?? 0, news: [...document.querySelectorAll(".toast")].map((x) => x.textContent) };
+});
+check("11. finished, it's given into the toy box", gift.flyer === 1, JSON.stringify(gift));
+// (Setup: coaches known, as a player has them long before a City ★; and a straight laid from its station, a named shortcut.)
+await p.evaluate(() => window.woodrail.learn("passengers"));
+await closeSheets();
+const run11 = await p.evaluate(async (from) => {
+  const { appendPiece, connectorRef } = await import("/src/track/index.ts");
+  const w = window.woodrail;
+  const st = w.layout.getPiece(from).pose;
+  // Open ground for ten straights in a row, near the city.
+  for (let r = 300; r < 2600; r += 72)
+    for (let k = 0; k < 24; k++) {
+      const x = Math.round((st.x + Math.cos((k / 24) * Math.PI * 2) * r) / 6) * 6;
+      const z = Math.round((st.z + Math.sin((k / 24) * Math.PI * 2) * r) / 6) * 6;
+      if (!Array.from({ length: 10 }, (_, i) => i).every((i) => w.interaction.placeWhy("straight-216", { x: x + i * 216, z, heading: 0 }, 0, -1) === null)) continue;
+      const ids = [w.layout.addPiece("straight-216", { x, z, heading: 0 })];
+      for (let i = 1; i < 10; i++) ids.push(appendPiece(w.layout, "straight-216", false, connectorRef(ids.at(-1), 1)));
+      w.trackChanged();
+      return { ids, x: x + 2 * 216, z };
+    }
+  return null;
+}, town.station);
+check("11. (setup) a straight run of track", !!run11, JSON.stringify(run11));
+await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), 1100, { duration: 0.1, phi: 0.7 }), run11);
+await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
+await settle();
+const tile11 = await trainTile("The Flyer");
+check("11. its tile is on the Trains tab", !!tile11, JSON.stringify(tile11));
+await shot("flyer-tray");
+if (tile11) {
+  const to = await p.evaluate((v) => {
+    const w = window.woodrail;
+    const c = new w.camera.position.constructor(v.x, 8, v.z).project(w.camera);
+    const r = w.canvas.getBoundingClientRect();
+    return { x: r.left + ((c.x + 1) / 2) * r.width, y: r.top + ((1 - c.y) / 2) * r.height };
+  }, run11);
+  await p.mouse.move(tile11.x, tile11.y);
+  await p.mouse.down();
+  await mouseMoves(p, steps([tile11.x, tile11.y], [to.x, to.y], 24));
+  await e2e.frames(p);
+  await p.mouse.up();
+}
+await p.waitForFunction(() => [...window.woodrail.sim.trains()].some((t) => t.cars.some((c) => window.woodrail.sim.lookOf(c.id) === "flyer")), null, { timeout: 20000 }).catch(() => {});
+await e2e.frames(p);
+await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), 650, { duration: 0.1, phi: 0.9 }), run11);
+await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
+await shot("flyer-on-track");
+const went = await p.evaluate(async () => {
+  const { ENGINES } = await import("/src/game/engines.ts");
+  const { ENGINE_SPEED } = await import("/src/sim/index.ts");
+  const w = window.woodrail;
+  const t = [...w.sim.trains()].find((t) => t.cars.some((c) => w.sim.lookOf(c.id) === "flyer"));
+  if (!t) return null;
+  const cars = t.cars.map((c) => `${c.kind}:${w.sim.lookOf(c.id)}`);
+  w.paused = true;
+  w.sim.setLever(t.cars.find((c) => c.kind === "engine").id, 1);
+  let top = 0;
+  for (let i = 0; i < 240; i++) {
+    w.sim.tick();
+    top = Math.max(top, Math.abs(t.speed));
+  }
+  w.paused = false;
+  const others = Math.max(...Object.entries(ENGINES).filter(([k]) => k !== "flyer").map(([, e]) => e.speed));
+  return { cars, times: +(top / ENGINE_SPEED).toFixed(2), others };
+});
+check("11. dropped on the track: its engine and three carriages, coupled", JSON.stringify(went?.cars) === JSON.stringify(["engine:flyer", "passenger:flyer", "passenger:flyer", "passenger:flyer"]), JSON.stringify(went));
+check("11. it runs faster than any other engine can", !!went && went.times > went.others, JSON.stringify(went));
+const left11 = await p.evaluate(async () => {
+  const { achievements } = await import("/src/game/grand.ts");
+  const { statusOf } = await import("/src/game/town-life.ts");
+  const w = window.woodrail;
+  const standing = w.world.landscape.towns.map((town) => ({ town, level: statusOf(w.world, town.id).level, name: "", have: 0, need: 1 }));
+  const v = achievements(w.world, w.progress(), standing).find((x) => x.id === "flyer");
+  return { earned: v.earned, cities: v.cities.length };
+});
+check("11. earned on the Achievements tab, with no city left to build another in", left11.earned && left11.cities === 0, JSON.stringify(left11));
 });
 
 await e2e.finish();

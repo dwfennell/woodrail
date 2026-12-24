@@ -232,6 +232,7 @@ const LOOK_DETAIL: Partial<Record<CarLook, string>> = {
   "first-class": "Comfy seats for passengers.",
   "bay-window": "Goes at the back. Its windows look out to the sides.",
   royal: "The Royal Train's saloon: its riders pay three times the fare.",
+  flyer: "The Flyer's carriage: its riders pay half as much again.",
 };
 
 /** An engine's numbers, kid-clear: how many cars it pulls, how fast, and what it needs. */
@@ -283,9 +284,10 @@ export interface PlaceCardInfo extends ItemInfo {
 
 /** What sets an engine apart from the others, in a line ("Starts and stops in half the time."), or "". */
 export function engineKeyStat(e: EngineKind): string {
-  // (Against the engines a player builds: the Royal Train's, a grand project's reward, is the best of all, apart.)
-  const all = (Object.entries(ENGINES) as [string, EngineKind][]).filter(([look]) => look !== "royal").map(([, k]) => k);
-  if (e === ENGINES.royal) return "The Royal Train's: the fastest and strongest passenger engine there is.";
+  // (Against the engines a player builds: the Royal Train's and the Flyer's, grand projects' rewards, are better, and apart.)
+  const all = (Object.entries(ENGINES) as [string, EngineKind][]).filter(([look]) => look !== "royal" && look !== "flyer").map(([, k]) => k);
+  if (e === ENGINES.flyer) return "The Flyer's: the fastest engine there is.";
+  if (e === ENGINES.royal) return "The Royal Train's: faster and stronger than the express.";
   const classic = ENGINES.classic!;
   if (e.quick >= 2) return `Starts and stops in ${e.quick === 2 ? "half" : `1/${e.quick} of`} the time.`;
   if (e.electric) return "Needs a spark of power: at steam speed without.";

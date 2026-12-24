@@ -178,7 +178,9 @@ function subjectModel(s: ThumbnailSubject, mats: Materials, withPiece: (type: Pi
     mesh.rotation.y = 0.5;
     return { subject: mesh, done: () => mesh.children.forEach((child) => disposeObject(child)) };
   }
-  const subject = trainModel(s.cars, mats, s.looks);
+  // (A whole train in one look, the metro's or a grand project's gift: its engine and first car, or its nose is out of the picture.)
+  const whole = s.cars.length > 2 && !!s.looks && s.looks.every((l) => l === s.looks![0]);
+  const subject = trainModel(whole ? s.cars.slice(0, 2) : s.cars, mats, s.looks);
   subject.rotation.y = 0.35;
   return { subject, done: () => disposeObject(subject) };
 }
