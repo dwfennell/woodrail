@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { trainLabel } from "../game/engine-status";
 import type { Sim } from "../sim";
-import { addressWithoutLanguage, type LanguageInfo, LANGUAGES, pickLanguage } from "./choose";
+import { addressFor, type LanguageInfo, LANGUAGES, pickLanguage } from "./choose";
 import { englishCases } from "./english-cases";
 import { type Language, languageCode, mid, msg, say, setLanguage, tr, trn } from "./index";
 import { PSEUDO, pseudo } from "./pseudo";
@@ -162,7 +162,9 @@ describe("which language", () => {
   });
 
   it("the link's language comes off its address once another is chosen", () => {
-    expect(addressWithoutLanguage("https://a.example/game/?lang=xx&dev#seed-7")).toBe("https://a.example/game/?dev=#seed-7");
-    expect(addressWithoutLanguage("https://a.example/game/")).toBe("https://a.example/game/");
+    expect(addressFor("en", "https://a.example/game/?lang=xx&dev#seed-7")).toBe("https://a.example/game/?dev=#seed-7");
+    expect(addressFor("en", "https://a.example/game/")).toBe("https://a.example/game/");
+    // (One not offered yet is only reached by its link.)
+    expect(addressFor("xx", "https://a.example/game/#seed-7")).toBe("https://a.example/game/?lang=xx#seed-7");
   });
 });

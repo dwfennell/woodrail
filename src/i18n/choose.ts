@@ -75,15 +75,16 @@ export const byMachine = (): boolean => machine;
 export const currentLanguage = (): LanguageInfo => playing;
 
 /**
- * The languages the menu goes through: those offered, and the one in use (a testing one, by its link). One alone is
- * nothing to choose: the menu has no Language then.
+ * ☰ Language's list: the languages offered; or, in one that isn't (tried by its link), every one the game has. One alone
+ * is nothing to choose: the menu has no Language then.
  */
-export const languageChoices = (): LanguageInfo[] => LANGUAGES.filter((l) => l.offered || l === playing);
+export const languageChoices = (): LanguageInfo[] => LANGUAGES.filter((l) => l.offered || !playing.offered);
 
-/** This page's address without `?lang=`, which would win over the choice just made. */
-export function addressWithoutLanguage(href: string): string {
+/** This page's address to play in `code`: without `?lang=`, which would win over the choice, but for one not offered. */
+export function addressFor(code: string, href: string, all: readonly LanguageInfo[] = LANGUAGES): string {
   const url = new URL(href);
-  url.searchParams.delete("lang");
+  if (all.find((l) => l.code === code)?.offered) url.searchParams.delete("lang");
+  else url.searchParams.set("lang", code);
   return url.href;
 }
 

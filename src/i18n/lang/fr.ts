@@ -327,7 +327,7 @@ const fr: Language = {
     "Menu": "Menu",
     "Graphics: {quality}": "Graphismes : {quality}",
     "Switch graphics quality (reloads)": "Changer la qualité des graphismes (recharge)",
-    "Play in the next language (reloads)": "Jouer dans la langue suivante (recharge)",
+    "Choose the language (reloads)": "Choisir la langue (recharge)",
     "Starter map": "Carte de départ",
     "Back to the starter map": "Revenir à la carte de départ",
     "New map": "Nouvelle carte",

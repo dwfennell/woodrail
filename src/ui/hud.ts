@@ -145,8 +145,8 @@ export interface HudHandlers {
   /** The brand tapped: back to the player's railway (the view frames their track). */
   home(): void;
   toggleQuality(): void;
-  /** ☰ Language tapped: the next one the game has. */
-  nextLanguage?(): void;
+  /** Another language picked from ☰ Language's list, by its code. */
+  chooseLanguage?(code: string): void;
   closeCards(): void;
   /** Tray: turn the piece in hand and the ones taken out next (an eighth turn, or `fine`: 15°, Shift held). */
   trayTurn(fine?: boolean): void;
@@ -199,8 +199,8 @@ export interface HudOptions {
   /** Rendered pictures of tray items by key (`piece:<type>` or `train:<label>`); SVG drawings are the fallback. */
   thumbnails?: ReadonlyMap<string, string>;
   muted: boolean;
-  /** The language played in, by its own name, where there's another to choose (☰ Language); null: no such item. */
-  language?: string | null;
+  /** ☰ Language's list, each language by its own name, and the code of the one in use; one alone: no such item. */
+  languages?: { now: string; choices: readonly { code: string; name: string }[] };
 }
 
 /** The ☰ Language item's words: "Language: English", "Sprache (Language): Deutsch". */
@@ -498,7 +498,7 @@ export class Hud {
     this.menu.dataset.title = tr("Menu");
     const quality = button(tr("Graphics: {quality}", { quality: qualityLabel() }), tr("Switch graphics quality (reloads)"), () => h.toggleQuality(), "menu-item");
     // (The word in English too, for a player who finds the game in a language they can't read.)
-    const language = opts.language ? [button(languageWords(opts.language), tr("Play in the next language (reloads)"), () => h.nextLanguage?.(), "menu-item language-item")] : [];
+    const language = this.languageItems(opts.languages, (code) => h.chooseLanguage?.(code));
     this.sandboxItems = [
       button(tr("Starter map"), tr("Back to the starter map"), () => {
         this.menu.hidden = true;
@@ -2140,11 +2140,39 @@ export class Hud {
     );
   }
 
+  /**
+   * ☰ Language: a tap opens the list under it, each language by its own name (so a player finds theirs whatever the menu
+   * is in), the one in use ticked. Another picked: the game saves and starts again in it.
+   */
+  private languageItems(l: HudOptions["languages"], choose: (code: string) => void): HTMLElement[] {
+    if (!l || l.choices.length < 2) return [];
+    const list = el("div", "language-list");
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", tr("Language"));
+    list.hidden = true;
+    const item = button(languageWords(l.choices.find((c) => c.code === l.now)?.name ?? ""), tr("Choose the language (reloads)"), () => {
+      list.hidden = !list.hidden;
+      item.setAttribute("aria-expanded", String(!list.hidden));
+      if (!list.hidden) list.scrollIntoView({ block: "nearest" });
+    }, "menu-item language-item");
+    item.setAttribute("aria-expanded", "false");
+    for (const c of l.choices) {
+      const on = c.code === l.now;
+      const b = button(c.name, c.name, () => {
+        if (on) item.click();
+        else choose(c.code);
+      }, `menu-item language-choice${on ? " on" : ""}`);
+      b.setAttribute("aria-pressed", String(on));
+      list.append(b);
+    }
+    return [item, list];
+  }
+
   /** Offer "Report a bug or give feedback" in the menu, by Copy map (the build has somewhere to send it). */
   addFeedbackItem(onTap: () => void, machineWords = false): void {
     // (In a language translated by machine: said so, and a mistake in it reported from beside Language.)
     if (machineWords)
-      this.menu.querySelector(".language-item")?.after(
+      this.menu.querySelector(".language-list")?.after(
         button(tr("Translated by machine: report a mistake"), tr("The words here were translated by machine, and may be wrong in places. Tell us about any that are"), () => {
           this.menu.hidden = true;
           onTap();

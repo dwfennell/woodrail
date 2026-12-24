@@ -200,7 +200,7 @@ const de: Language = {
     "Not loading {goods} at {place}: it goes on {wagon}. Add one to this train": "Lädt {place:bei} nicht ({goods}): Dafür braucht es {wagon:acc}. Häng einen an diesen Zug",
     "No {goods} to load at {place} yet": "{place:Bei} gibt es noch nichts zu laden ({goods})",
     // ☰
-    Menu: "Menü", Language: "Sprache", "Play in the next language (reloads)": "In der nächsten Sprache spielen (lädt neu)",
+    Menu: "Menü", Language: "Sprache", "Choose the language (reloads)": "Sprache wählen (lädt neu)",
     "Sound: off": "Ton: aus", "Sound: on": "Ton: an", "Sound on or off": "Ton an oder aus",
     "Graphics: {quality}": "Grafik: {quality}", "Switch graphics quality (reloads)": "Grafikqualität wechseln (lädt neu)", "High||graphics quality": "Hoch", "Battery saver": "Stromsparend",
     "Copy map for a bug report": "Karte für Fehlerbericht kopieren", "Copy your railway to paste to us with a bug report": "Kopiert deine Eisenbahn, um sie einem Fehlerbericht an uns beizulegen",

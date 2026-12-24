@@ -115,8 +115,8 @@ build step can replace the English keys with short hashes and roughly halve it. 
 In order: `?lang=` in the link (for testing), the player's choice in ☰, the first of the browser's languages the game
 has, English. The choice is kept on the device (`woodrail.language`), not in the save: a railway shared with someone
 opens in theirs. ☰ shows **Language** only once there's more than one, with the word in English too, so someone who
-lands in the wrong language can find it. Changing it saves and reloads, as Graphics does. A tap goes on to the next
-language; past three it should be a list (slice 9).
+lands in the wrong language can find it. Changing it saves and reloads, as Graphics does. A tap opens a list, each
+language by its own name (the user asked for a way to change it in the settings, 2026-12-24).
 
 Anything missing is said in English, sentence by sentence.
 
@@ -175,7 +175,7 @@ coordinator come on top. The counts are strings, as in §1.
 | 6 | Research, goals, stickers, explainers, tips, tutorial | 900 | 1.5–2 h |
 | 7 | Title, new game, Your games, Cloud save, feedback, credits, loading and error screens, the page, CSS words | 300 | 1 h |
 | 8 | What's left in `main.ts`, toasts, journal, signs in the world; a sweep in the pseudo-language of every screen, fixing what overflows | 250 | 2–3 h |
-| 9 | German, French and Spanish, *drafted for slice 1 already and with each slice as it lands*: a draft of the rest, their forms, ☰ Language as a list, screenshots for the reviewer | 22,000 words each | 30–45 min each to draft and check |
+| 9 | German, French and Spanish, *drafted for slice 1 already and with each slice as it lands*: a draft of the rest, their forms, screenshots for the reviewer | 22,000 words each | 30–45 min each to draft and check |
 | 10 | Models' names in Sandbox's tray | 340 | 30 min |
 
 To avoid clashes: one area's files at a time, never `economy.ts`, `routing/` or `sim/` (they hold almost no text), and

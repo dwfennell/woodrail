@@ -125,6 +125,8 @@ for (const lang of ["de", "fr", "es"])
     await e2e.close(p);
   });
 
+/** Each language's own name, never translated: ☰ Language's list. */
+const NAMES = ["English", "Deutsch", "Français", "Español"];
 const languageItem = (p) => p.evaluate(() => document.querySelector(".language-item")?.textContent ?? null);
 
 suite.add("english", async () => {
@@ -143,6 +145,7 @@ suite.add("pseudo", async () => {
   const out = await screens(p, "pseudo");
   // (What isn't a sentence: numbers, pictures, ✕, and Language, said in English too for a player who can't read the rest.)
   const plain = (s) => {
+    if (NAMES.includes(s)) return "";
     let bare = s.replace("(Language)", "");
     for (let was = ""; was !== bare; ) [was, bare] = [bare, bare.replace(/⟦[^⟦⟧]*⟧/g, "")];
     return bare;
@@ -158,7 +161,21 @@ suite.add("pseudo", async () => {
   await p.evaluate(() => (window.woodrail.hud.hideCards(), window.woodrail.hud.toggleMenu()));
   await e2e.calm(p);
   await e2e.tap(p, ".language-item");
-  check("a tap on it goes on to English", await e2e.until(p, () => document.documentElement.lang === "en" && window.woodrail?.mode && !location.search.includes("lang"), null, 240000));
+  await e2e.until(p, () => !document.querySelector(".language-list").hidden);
+  const list = await p.evaluate(() => [...document.querySelectorAll(".language-choice")].map((b) => ({ name: b.textContent, on: b.getAttribute("aria-pressed") === "true", tall: b.getBoundingClientRect().height })));
+  check("a tap opens the list: each language by its own name, the one in use marked, each 44 px", NAMES.every((n) => list.some((l) => l.name === n)) && list.filter((l) => l.on).map((l) => l.name).join() === "⟦Pseudo⟧" && list.every((l) => l.tall >= 44), JSON.stringify(list));
+  const menu = await read(p, ".menu");
+  check("the list fits at 360 px", menu.tight.length === 0, menu.tight.join(" | "));
+  await e2e.shot(p, "language-list");
+  await e2e.tap(p, ".language-choice", "Deutsch");
+  check("Deutsch picked: the game starts again in German", await e2e.until(p, () => document.documentElement.lang === "de", null, 240000));
+  await e2e.inPlay(p, "sandbox", 240000);
+  await e2e.settle(p);
+  await p.evaluate(() => window.woodrail.hud.toggleMenu());
+  await e2e.calm(p);
+  await e2e.tap(p, ".language-item");
+  await e2e.tap(p, ".language-choice", "English");
+  check("English picked: and back in English", await e2e.until(p, () => document.documentElement.lang === "en" && window.woodrail?.mode && !location.search.includes("lang"), null, 240000));
   await e2e.inPlay(p, "sandbox", 240000);
   check("back in the game, in English", (await p.evaluate(() => document.querySelector(".menu").dataset.title)) === "Menu");
   check("and kept on this device", (await p.evaluate(() => localStorage.getItem("woodrail.language"))) === "en");
