@@ -336,8 +336,16 @@ const specialise = async (t, kind, label) => {
   await closeSheets();
   await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), t.depot);
   await cardUp();
-  const asks = await p.evaluate(() => ({ tab: document.querySelector(".town-card")?.dataset.tab, next: document.querySelector(".town-pane-projects .town-next")?.textContent ?? "", kinds: document.querySelectorAll(".special-sec [data-specialty]").length }));
-  check(`${label}: a new City ★'s card opens on Projects, asking what it's known for: five kinds`, asks.tab === "projects" && /known for/.test(asks.next) && asks.kinds === 5, JSON.stringify(asks));
+  const asksNow = () => p.evaluate(() => ({ tab: document.querySelector(".town-card")?.dataset.tab, next: document.querySelector(".town-next")?.textContent ?? "", kinds: document.querySelectorAll(".special-sec [data-specialty]").length }));
+  let asks = await asksNow();
+  // (No line calls here yet: its Next up is a route, on Station, before anything else (town-next.ts). The choice is a tap away.)
+  const routeFirst = asks.tab === "station";
+  if (routeFirst) {
+    check(`${label}: with no line calling, a new City ★'s card says a route first`, /route/i.test(asks.next), JSON.stringify(asks));
+    await tap('.town-card button[data-tab="projects"]');
+    asks = await asksNow();
+  }
+  check(`${label}: a new City ★'s Projects ask what it's known for: five kinds`, asks.tab === "projects" && (routeFirst || /known for/.test(asks.next)) && asks.kinds === 5, JSON.stringify(asks));
   if (await p.evaluate((k) => !document.querySelector(`.special-ticket[data-specialty="${k}"]`), kind)) await tap(`.special-row[data-specialty="${kind}"]`);
   await e2e.frames(p);
   const seen = await p.evaluate(() => { const t = document.querySelector(".special-ticket").getBoundingClientRect(); const c = document.querySelector(".town-card").closest(".depot-card, .card")?.getBoundingClientRect(); return { top: t.top, card: c?.top ?? 0 }; });
