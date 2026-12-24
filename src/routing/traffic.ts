@@ -114,7 +114,8 @@ export class Traffic {
       noWayOn: (engine) => !!this.dispatcher && !this.dispatcher.released(engine) && this.dispatcher.noWayOn(engine),
       grantedWay: (engine) => (this.dispatcher && OWNER.on ? this.dispatcher.grantedWay(engine) : null),
       soon: this.sections.steerSoon,
-      routedInto: () => this.dispatcher?.routedPieces() ?? null,
+      // (None held by it (`HAND_NET`: a network sections run): hand-run trains go as with it off.)
+      routedInto: () => (this.dispatcher && this.holds.dispatched.size > 0 ? this.dispatcher.routedPieces() : null),
       waitsOn: (train) => this.waitOn(train),
       bookedWay: (engine) => this.sections.steerHint(engine),
       ...(host.fullAt ? { fullAt: host.fullAt } : {}),
@@ -196,6 +197,7 @@ export class Traffic {
         couldStepAside: (engine) => this.sections.couldStepAside(engine),
         sectionsMayPass: (ref, id) => this.sections.mayPass(ref, id),
         sectionsPassVersion: () => this.sections.passVersion(),
+        sectionsCallOn: (ref, id) => this.sections.callOnAt(ref, id),
         asideNow: (engine) => this.sections.asideNow(engine),
         swapFailed: (engine) => this.sections.swapFailed(engine),
         ...host.dispatcherExtras?.(this),

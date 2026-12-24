@@ -35,6 +35,8 @@ const ENV = (globalThis as { process?: { env: Record<string, string | undefined>
 export const PLAN_AHEAD = { on: ENV.PLAN_AHEAD !== "0" };
 /** The most trains on a network it takes. */
 export const PLAN_TRAINS = Number(ENV.PLAN_TRAINS ?? 4);
+/** …and on one with a hand-run train (`PlanAhead.hand`). */
+const HAND_TRAINS = 3;
 /** The most pieces of track on one. */
 const PLAN_PIECES = 400;
 /** The most states its graph has (`planGraph`). */
@@ -181,6 +183,11 @@ export class PlanAhead {
   private readonly nets = new Map<number, Network>();
   /** The trains it runs. */
   readonly has = new Set<number>();
+  /**
+   * The trains (engines) on small networks with a hand-run train among routed ones: no plan can have one, and sections,
+   * which book the hand-run train's way too, run them better than the dispatcher does (`Dispatcher.handNets`).
+   */
+  hand: ReadonlySet<number> = new Set();
   /** Counted, for reports. */
   readonly stats = { taken: 0, plans: 0, graphMs: 0, graphMax: 0, graphStates: 0, planMs: 0, planMax: 0, grants: 0, dropped: new Map<string, number>(), none: 0, seconds: 0 };
 
@@ -221,6 +228,7 @@ export class PlanAhead {
 
   /** The networks as they are now: those changed let go of, new ones looked at. */
   private refresh(): boolean {
+    this.hand = this.handRun();
     const nets = this.networks();
     let changed = false;
     for (const [id, n] of this.nets)
@@ -271,6 +279,26 @@ export class PlanAhead {
       kept.set(id, { signals: signals !== "", sig: `${layout.revision}.${signals}.${this.pinsOf(id)};${w.map((x) => x.sig).join("")}`, engines: w.map((x) => x.e) });
     }
     return kept;
+  }
+
+  /** The trains of each network of 2 to `PLAN_TRAINS`, one at least routed and one hand-run, all with their levers on. */
+  private handRun(): Set<number> {
+    const by = new Map<number, { all: number[]; routed: number; off: boolean }>();
+    for (const t of this.host.sim.trains()) {
+      const id = this.networkOf(t.bogies[0].pieceId);
+      if (id < 0) continue;
+      let w = by.get(id);
+      if (!w) by.set(id, (w = { all: [], routed: 0, off: false }));
+      const engine = t.cars.find((c) => c.kind === "engine");
+      if (!engine || engine.lever === 0 || t.derailed) w.off = true;
+      else {
+        w.all.push(engine.id);
+        if (this.host.route(engine.id)) w.routed++;
+      }
+    }
+    const out = new Set<number>();
+    for (const w of by.values()) if (!w.off && w.all.length <= HAND_TRAINS && w.routed > 0 && w.routed < w.all.length) for (const e of w.all) out.add(e);
+    return out;
   }
 
   /** The pinned points on a network (a plan doesn't throw them), as a key. */
