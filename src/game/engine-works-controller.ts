@@ -117,7 +117,7 @@ export class EngineWorksController {
     game.trackChanged();
     interaction.openEngineCard(engine);
     hud.toast(`👑 ${game.sim.nameOf(engine) || "The Royal Train"} is out of its shed`, false, 3200);
-    audio.chime();
+    audio.news("done");
     scheduleSave();
   }
 

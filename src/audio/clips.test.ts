@@ -1,80 +1,80 @@
 import { describe, expect, it, vi } from "vitest";
-import { AVAILABLE_CLIPS, CLIP_FILES, ClipBank, type ClipName } from "./clips";
+import { ClipBank, clipFiles, ENGINE_SOUNDS, PLACES, SHOT_NAMES, SHOTS } from "./clips";
 
-const NAMES = Object.keys(CLIP_FILES) as ClipName[];
-/** The clips a bank under test fetches. */
-const SOME: readonly ClipName[] = ["magnet", "engineSteam", "whistle"];
 const BUFFER = { duration: 1 } as unknown as AudioBuffer;
 const flush = () => new Promise((r) => setTimeout(r, 0));
-
 const okFetch = () => vi.fn(async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(8) }) as unknown as Response);
 const ctxWith = (decode: () => Promise<AudioBuffer>) => ({ decodeAudioData: vi.fn(decode) }) as unknown as BaseAudioContext;
 
+describe("the clips' files", () => {
+  const wanted = [...SHOT_NAMES, ...PLACES, ...ENGINE_SOUNDS].flatMap(clipFiles).map((f) => f.split("/").pop());
+  const there = Object.keys(import.meta.glob("../../public/sounds/*")).map((f) => f.split("/").pop());
+
+  it("are all in public/sounds, with none left over", () => {
+    expect([...there].sort()).toEqual([...wanted].sort());
+  });
+
+  it("are all in the credits", () => {
+    const credits = Object.values(import.meta.glob("../../docs/sound-credits.md", { eager: true, query: "?raw", import: "default" }))[0] as string;
+    for (const f of there) expect(credits, f).toContain(`\`${f}\``);
+  });
+
+  it("what's heard often has several takes", () => {
+    for (const s of ["place", "lay", "couple", "sold"] as const) expect(SHOTS[s], s).toBeGreaterThan(1);
+  });
+});
+
 describe("the clip bank", () => {
-  it("has a file for every clip: .m4a for one-shots, .wav for the engine loops (no gap at the seam)", () => {
-    expect(NAMES).toContain("engineSteam");
-    expect(new Set(Object.values(CLIP_FILES)).size).toBe(NAMES.length);
-    for (const [name, f] of Object.entries(CLIP_FILES)) expect(f).toMatch(name.startsWith("engine") ? /sounds\/[\w-]+\.wav$/ : /sounds\/[\w-]+\.m4a$/);
-  });
-
-  it("every clip it fetches is in public/sounds", () => {
-    const files = new Set(Object.keys(import.meta.glob("../../public/sounds/*")).map((f) => f.split("/").pop()));
-    for (const n of AVAILABLE_CLIPS) expect(files, n).toContain(CLIP_FILES[n].split("/").pop());
-  });
-
-  it("has nothing before load, and every clip decoded after", async () => {
-    const bank = new ClipBank(okFetch(), SOME);
-    expect(bank.get("magnet")).toBeNull();
-    bank.load(ctxWith(async () => BUFFER));
-    expect(bank.get("magnet")).toBeNull(); // not yet resolved
-    await flush();
-    for (const n of SOME) expect(bank.get(n)).toBe(BUFFER);
-    expect(bank.get("crash")).toBeNull(); // not in the list: never fetched
-  });
-
-  it("leaves a clip null for good on a 404, never retrying, never throwing", async () => {
-    const fetchFn = vi.fn(async () => ({ ok: false, arrayBuffer: async () => new ArrayBuffer(0) }) as unknown as Response);
-    const bank = new ClipBank(fetchFn, SOME);
-    const ctx = ctxWith(async () => BUFFER);
-    bank.load(ctx);
-    await flush();
-    bank.load(ctx);
-    await flush();
-    expect(fetchFn).toHaveBeenCalledTimes(SOME.length);
-    expect(ctx.decodeAudioData).not.toHaveBeenCalled();
-    for (const n of NAMES) expect(bank.get(n)).toBeNull();
-  });
-
-  it("leaves a clip null when fetch rejects or decoding fails", async () => {
-    const down = new ClipBank(vi.fn(async () => { throw new Error("offline"); }), SOME);
-    down.load(ctxWith(async () => BUFFER));
+  it("has nothing till it's asked, then every take, and says when it's ready", async () => {
     const fetchFn = okFetch();
-    const bad = new ClipBank(fetchFn, SOME);
-    bad.load(ctxWith(async () => { throw new Error("bad data"); }));
+    const bank = new ClipBank(fetchFn);
+    const ready = vi.fn();
+    expect(bank.takes("place")).toHaveLength(0);
+    expect(fetchFn).not.toHaveBeenCalled();
+    bank.want(ctxWith(async () => BUFFER), "place", ready);
+    expect(bank.takes("place")).toHaveLength(0); // (still loading)
     await flush();
-    for (const n of NAMES) {
-      expect(down.get(n)).toBeNull();
-      expect(bad.get(n)).toBeNull();
+    expect(bank.takes("place")).toHaveLength(SHOTS.place);
+    expect(ready).toHaveBeenCalledOnce();
+  });
+
+  it("asks once, however often it's wanted; again only after it's let go", async () => {
+    const fetchFn = okFetch();
+    const bank = new ClipBank(fetchFn);
+    const ctx = ctxWith(async () => BUFFER);
+    bank.want(ctx, "woods");
+    bank.want(ctx, "woods");
+    await flush();
+    bank.want(ctx, "woods");
+    expect(fetchFn).toHaveBeenCalledTimes(1);
+    bank.drop("woods");
+    expect(bank.takes("woods")).toHaveLength(0);
+    bank.want(ctx, "woods");
+    await flush();
+    expect(fetchFn).toHaveBeenCalledTimes(2);
+    expect(bank.takes("woods")).toHaveLength(1);
+  });
+
+  it("a 404, a dead network or a bad file leaves it missing for good, quietly", async () => {
+    const missing = vi.fn(async () => ({ ok: false }) as unknown as Response);
+    const down = vi.fn(async () => {
+      throw new Error("offline");
+    });
+    const cases: [typeof fetch, () => Promise<AudioBuffer>][] = [
+      [missing, async () => BUFFER],
+      [down, async () => BUFFER],
+      [okFetch(), async () => Promise.reject(new Error("bad data"))],
+    ];
+    for (const [fetchFn, decode] of cases) {
+      const bank = new ClipBank(fetchFn);
+      const ready = vi.fn();
+      bank.want(ctxWith(decode), "whistle", ready);
+      await flush();
+      expect(bank.takes("whistle")).toHaveLength(0);
+      expect(ready).not.toHaveBeenCalled();
+      bank.want(ctxWith(decode), "whistle", ready);
+      await flush();
+      expect(fetchFn).toHaveBeenCalledTimes(SHOTS.whistle);
     }
-    expect(fetchFn).toHaveBeenCalledTimes(SOME.length);
-  });
-
-  it("fetches once per clip however often load is called", async () => {
-    const fetchFn = okFetch();
-    const bank = new ClipBank(fetchFn, SOME);
-    const ctx = ctxWith(async () => BUFFER);
-    bank.load(ctx);
-    bank.load(ctx);
-    await flush();
-    bank.load(ctx);
-    expect(fetchFn).toHaveBeenCalledTimes(SOME.length);
-  });
-
-  it("the real bank fetches only the available clips (no 404s for a real player)", async () => {
-    const fetchFn = okFetch();
-    new ClipBank(fetchFn).load(ctxWith(async () => BUFFER));
-    await flush();
-    expect(fetchFn).toHaveBeenCalledTimes(AVAILABLE_CLIPS.length);
-    for (const n of AVAILABLE_CLIPS) expect(NAMES).toContain(n);
   });
 });

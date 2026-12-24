@@ -291,7 +291,7 @@ export class TownCardController {
     // (Its smile for the year: towns' wants looked at again.)
     townLife.rewardsChanged();
     this.host.note({ kind: "milestone", text: `🎠 A fair in ${town.name}! Riders there pay ${FAIR_FARE}× for a month, and it keeps a 😊 for the year`, place: { x: town.centre.x, z: town.centre.z } }, 4200, true);
-    audio.chime();
+    audio.news("goal");
     this.host.checkGoals(false);
     interaction.redrawDepotCard();
     this.host.scheduleSave();
@@ -326,7 +326,7 @@ export class TownCardController {
     this.host.note({ kind: "milestone", text: `${place.icon} ${town.name} has a new ${place.name.toLowerCase()}!${what}`, place: at }, 4200);
     game.flourishes.add(game.landscapeView.flash([town.id]));
     game.touchLevelsVersion++;
-    audio.chime();
+    audio.news("done");
     this.host.checkGoals(true);
     this.host.scheduleSave();
     this.host.scheduleSave("progress");
@@ -434,7 +434,7 @@ export class TownCardController {
     this.host.industriesChanged();
     const town = game.landscape.towns.find((t) => t.id === d.townId)?.name ?? "The town";
     hud.toast(`${town} has a ${name.toLowerCase()} now${plan.moves.length ? `: ${plan.moves.length} house${plan.moves.length === 1 ? "" : "s"} moved along` : ""}`, false, 3600);
-    audio.chime();
+    audio.news("done");
     interaction.openDepotCard(d.id);
     this.host.scheduleSave();
   }
