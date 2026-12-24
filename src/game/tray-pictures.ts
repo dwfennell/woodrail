@@ -136,18 +136,29 @@ export class TrayPictures {
     // several times over a first visit. Preferably started while nothing's moving on screen, but not waiting long for
     // that (a train going round would hold them up for good).
     const studio = new ThumbnailStudio(game.renderer);
+    const coming = new Set<Promise<void>>();
     for (let i = 0; i < items.length; i += THUMBNAIL_BATCH) {
       const batch = items.slice(i, i + THUMBNAIL_BATCH);
       await Promise.all(batch.map((item) => (item.kind === "piece" ? TrackView.whenBuilt(item.type) : null)));
       await Promise.race([game.settled(10), sleep(THUMBNAIL_STILL_WAIT_MS)]);
       for (const item of batch) {
-        // (The one before it in first, so the card is never handed a pile; then a frame for the game.)
-        for (const key of await this.drawAsync([item], studio)) this.drawn(key);
+        // (Not waiting for the one before to come back: on a busy map that took over two minutes for them all. A few on
+        // their way at most, so the card is never handed a pile; then a frame for the game.)
+        if (coming.size >= PICTURES_A_FRAME) await Promise.race(coming);
+        const shot: Promise<void> = this.drawAsync([item], studio)
+          .then((keys) => {
+            for (const key of keys) this.drawn(key);
+          })
+          // (One that couldn't be read back, the drawing lost: its icon stays, and it's drawn on the next visit.)
+          .catch(() => {})
+          .finally(() => coming.delete(shot));
+        coming.add(shot);
         await nextFrame();
       }
       // Kept as they come (a visit cut short keeps what it drew).
       this.saveSoon();
     }
+    await Promise.all(coming);
     studio.dispose();
     // All drawn: saved now rather than once the pause is up.
     clearTimeout(this.thumbSaveTimer);
