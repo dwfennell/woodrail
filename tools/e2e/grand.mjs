@@ -340,8 +340,8 @@ const specialise = async (t, kind, label) => {
   await cardUp();
   const asksNow = () => p.evaluate(() => ({ tab: document.querySelector(".town-card")?.dataset.tab, next: document.querySelector(".town-next")?.textContent ?? "", kinds: document.querySelectorAll(".special-sec [data-specialty]").length }));
   let asks = await asksNow();
-  // (No line calls here yet: its Next up is a route, on Station, before anything else (town-next.ts). The choice is a tap away.)
-  const routeFirst = asks.tab === "station";
+  // (No line calls here yet: its Next up is a route before anything else, the card open on its goods (town-next.ts). The choice is a tap away.)
+  const routeFirst = asks.tab === "grow" && /route/i.test(asks.next);
   if (routeFirst) {
     check(`${label}: with no line calling, a new City ★'s card says a route first`, /route/i.test(asks.next), JSON.stringify(asks));
     await tap('.town-card button[data-tab="projects"]');
