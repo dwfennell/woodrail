@@ -768,6 +768,10 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
   for (let i = 0; i < N; i++) if (safe[i]) count++;
   const kept = new Float64Array(count);
   for (let i = 0, j = 0; i < N; i++) if (safe[i]) kept[j++] = codes[i];
+  // (The search's own lists let go of: what's returned shares a scope with them, and would keep them, 2 MB on own-08.)
+  const states = N;
+  ids.clear();
+  codes.length = edges.length = first.length = stack.length = 0;
   yield;
   kept.sort();
   const find = (c: number) => {
@@ -847,6 +851,7 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
     }
     guide.push(trains[k].stops.map((s) => byPiece.get(s)!));
   }
+  eFrom.length = eTo.length = eS.length = eK.length = eM.length = 0;
   return {
     trains,
     places,
@@ -855,7 +860,7 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
     num,
     guide,
     placeOf: (k, es, next, end = -1) => index[k].get(placeKey(es, end, next)) ?? index[k].get(placeKey(es, end, -1)) ?? -1,
-    states: N,
+    states,
     safeStates: count,
     capped,
   };
