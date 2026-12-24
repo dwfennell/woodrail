@@ -190,6 +190,11 @@ export class Stalls {
     for (const [e, s] of this.since) if (gone(e, s.why)) this.since.delete(e);
   }
 
+  /** The stuck trains' engines. */
+  engines(): IterableIterator<number> {
+    return this.stuck.keys();
+  }
+
   /** How many trains are stuck now. */
   get count(): number {
     return this.stuck.size;

@@ -24,7 +24,7 @@ const S: PieceTypeId = "straight-216";
 const CARS: CarKind[] = ["engine", "timber", "timber"];
 
 describe("the dispatcher's knots", { timeout: 120_000 }, () => {
-  let was = false;
+  let was: typeof HarnessRun.dispatch = false;
   const plan = PLAN_AHEAD.on;
   beforeEach(() => {
     was = HarnessRun.dispatch;

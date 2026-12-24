@@ -530,11 +530,11 @@ export class Hud {
       h.toggleTips?.();
     }, "menu-item tips-item");
     // The dispatcher (routing/dispatcher.ts), a beta: off unless the player turns it on, for this game.
-    this.dispatcherItem = button("", "Train dispatcher (beta): plans who goes first so trains don't block each other", () => {
+    this.dispatcherItem = button("", "Train dispatcher (beta): steps in when a train gets stuck, and plans who goes first", () => {
       this.menu.hidden = true;
       h.toggleDispatcher?.();
     }, "menu-item dispatcher-item");
-    this.dispatcherItem.append(this.dispatcherWords, el("span", "menu-item-help", "Plans who goes first so trains don't block each other"));
+    this.dispatcherItem.append(this.dispatcherWords, el("span", "menu-item-help", "Steps in when a train gets stuck, and plans who goes first"));
     onFullscreenChange((on) => this.setFullscreen(on));
     this.linesItem = button("Lines", "Every line: its colour, its name, its trains", () => {
       this.menu.hidden = true;

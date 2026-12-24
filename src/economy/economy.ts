@@ -2545,6 +2545,16 @@ export class Economy {
     this.traffic.useDispatcher(on);
   }
 
+  /** ☰ Train dispatcher (beta) as the player set it (null: never touched, off): on, it steps in where a train is stuck. */
+  dispatcherChoice: boolean | null = null;
+
+  /** The player's choice of ☰ Train dispatcher (beta), saved with the game (`Traffic.useStepIn`). */
+  chooseDispatcher(on: boolean): void {
+    this.dispatcherChoice = on;
+    this.traffic.useDispatcher(false);
+    this.traffic.useStepIn(on);
+  }
+
   /** The dispatcher's view of a routed train's stops (`useDispatcher`). */
   private dispatchRoute(e: number): { stops: number[]; next: number; at: boolean; vias?: (readonly number[] | undefined)[]; viaDone?: number } | null {
     const route = this.routeOf(e);

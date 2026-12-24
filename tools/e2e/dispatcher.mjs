@@ -77,7 +77,7 @@ const item = () => p.evaluate(() => {
   const i = document.querySelector(".dispatcher-item");
   return i ? { text: i.firstElementChild?.textContent ?? "", help: i.querySelector(".menu-item-help")?.textContent ?? "", h: i.getBoundingClientRect().height } : null;
 });
-const dispatching = () => p.evaluate(() => !!window.woodrail.economy.dispatcher);
+const dispatching = () => p.evaluate(() => !!window.woodrail.economy.dispatcherChoice);
 /** Stops the routed trains come to over `s` seconds of game time (one coming to its stop), the game unpaused. */
 const stopsOver = (s) =>
   p.evaluate(async (s) => {
@@ -115,7 +115,7 @@ try {
   await menuOpen();
   const off = await item();
   check("☰ has Train dispatcher (beta): off", off?.text === "Train dispatcher (beta): off", JSON.stringify(off));
-  check("…with its line of help", off?.help === "Plans who goes first so trains don't block each other", JSON.stringify(off?.help));
+  check("…with its line of help", off?.help === "Steps in when a train gets stuck, and plans who goes first", JSON.stringify(off?.help));
   check("…44 px at least", (off?.h ?? 0) >= 44, `${off?.h}`);
   await shot("1-menu-off");
 

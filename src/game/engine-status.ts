@@ -206,7 +206,7 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
     if (by >= 0) return { kind: "aside", line: lineNameOf(sim, economy, by), by };
   }
   // Held by the dispatcher for another train (dispatcher spec §8 step 2, with it on): who it waits for.
-  if (train.speed < 1 && economy.traffic.dispatching)
+  if (train.speed < 1 && train.cars.some((c) => c.kind === "engine" && economy.traffic.dispatches(c.id)))
     for (const car of train.cars) {
       const d = car.kind === "engine" ? economy.traffic.intentOf(car.id).held : null;
       if (d) return { kind: "line-wait-for", by: d.by, to: nextStopOf(economy, car.id), holder: "dispatcher", ...(d.single ? { single: true } : {}) };
@@ -313,7 +313,7 @@ function lineWaitFor(economy: Economy, train: Train): TrainState | null {
     if (car.kind !== "engine") continue;
     // (The dispatcher on (§8 step 2): its holds are the waits.)
     const intent = economy.traffic.intentOf(car.id);
-    const on = economy.traffic.dispatching;
+    const on = economy.traffic.dispatches(car.id);
     if (on) {
       const d = intent.held;
       if (d) return { kind: "line-wait-for", by: d.by, to: nextStopOf(economy, car.id), holder: "dispatcher", ...(d.single ? { single: true } : {}) };
