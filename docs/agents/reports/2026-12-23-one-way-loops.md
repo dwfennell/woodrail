@@ -29,15 +29,31 @@ Not one came from the router's throws for hand-run trains, `freeRoad` or the swa
 
 Nothing is looked up on a map with no signals.
 
-## Numbers so far (1d43d0f; work in progress, not ready to land)
+## The exception (its own commit, da8de4d: the user decides)
 
-The same 200 seeds, dispatcher off:
+A train may take the other road, against the signal, where it and the train in its own road both stand in one closed ring of
+waits (`ringWith`). A road that's merely busy is still waited for. Without it such a ring stands for good.
 
-| | main | fix |
-|---|---|---|
-| needless crossings | 1,079 | 529 (all stepping aside, not changed here) |
-| seeds stalled | 23 | 29 (new: 33, 34, 38, 89, 141, 165) |
-| stops | 6,860 | 6,481 |
+Used 24 times in 600 s, on 5 seeds: once each on 33, 38, 137 and 141, and 20 times on 89, where the ring forms again each
+lap. `watchSignals` counts only 2 of them: it measures by the leg, and a leg's stop can be passed over on the way.
 
-`npm test` passes with the dispatcher off. Not finished: `npm test` with it on, the full trajectory comparison, the simple and
-reference maps, `bench:tick`.
+## Numbers
+
+Fuzz seeds 1-200 with signals, 600 s:
+
+| dispatcher off | main | strict | with the exception |
+|---|---|---|---|
+| needless crossings (`watchSignals`) | 1,079 | 529 | 531 |
+| of them from a loop's road | 550 | 0 | 2 |
+| seeds stalled | 23 | 29 | 25 |
+| stops | 6,860 | 6,481 | 6,681 |
+
+- **Newly stalled, strict:** 33, 34, 38, 89, 141, 165. **With the exception:** 34 and 165. None stopped stalling.
+- **34 and 165, one cause:** the only loop has a road shut both ways by its signals, so nothing can pass and three trains
+  share a single line. The card says too many trains. Main ran them by going against the signal every lap.
+- **Fewer stops without a stall:** 125, 182 and 187 lose a passing place or a road to the rule; on 57 a stop can only be
+  reached the right way from the far side, a longer round.
+- **Dispatcher on** (main, then with the exception): 3 seeds differ (18, 69, 171). Stalled 35 to 34 (18 and 171 run, 69 now
+  says stuck, its stops the same), stops 6,367 to 6,371.
+- **A train held for its road never turns back:** the dead end `wayOn` gives only holds it where it stands (`deadEndWait`).
+  Tested in `one-way-loops.test.ts`.

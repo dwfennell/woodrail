@@ -108,10 +108,16 @@ describe("a loop with a one-way signal on one road (dispatcher off)", { timeout:
       const w = watchSignals(h);
       const watch = h.afterStep!;
       const first = h.engines[0];
-      const seen = { wrongRoad: false, waited: 0, wentAt: -1 };
+      const seen = { wrongRoad: false, waited: 0, turned: 0, wentAt: -1 };
       h.afterStep = (x) => {
         watch(x);
         const t = x.sim.findCar(first)!.train;
+        // (Held for its road, it never turns back: a train turns only where the track ends.)
+        for (const e of x.engines) {
+          const turn = x.sim.findCar(e)?.train.lastTurn;
+          if (turn) expect(turn.cause).toBe("buffer");
+        }
+        if (seen.wentAt < 0 && t.lastTurn) seen.turned++;
         const on = (ps: number[]) => t.bogies.some((b) => ps.includes(b.pieceId));
         if (seen.wentAt >= 0) return;
         if (t.speed === 0 && on(near)) seen.waited++;
@@ -121,6 +127,7 @@ describe("a loop with a one-way signal on one road (dispatcher off)", { timeout:
       const r = h.run(200);
       expect(seen.wrongRoad).toBe(false);
       expect(seen.waited).toBeGreaterThan(0);
+      expect(seen.turned).toBe(0);
       expect(against(w)).toEqual([]);
       expect(broken(r)).toEqual([]);
       return { r, wentAt: seen.wentAt };
