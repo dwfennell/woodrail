@@ -203,7 +203,7 @@ export class ResearchController {
     // A goal it opens is named ("Run two trains at once" opened unseen behind the current goal), with where the
     // second engine is, or that one's to be made.
     const opened = host.goals().openedBy(id, progress.learned);
-    const tip = opened.some((g) => g.id === "two-trains") ? secondEngineTip(progress.available(game.world, "car:engine"), progress.owned.get("car:engine") ?? 0) : "";
+    const tip = opened.some((g) => g.id === "two-trains") ? secondEngineTip(progress.enginesFree(game.world), progress.engines()) : "";
     // (A feature says how to start using it: audit F4, "Tap a train, then Plan a route".)
     const goalLine = opened.length > 0 ? `New goal: ${opened.map((g) => g.title).join(", ")}${tip ? `. ${tip}` : ""}` : "";
     // A system with a tip (feature-tips.ts) says how to start using it, once, on its toast (the tip then waits under the goals).

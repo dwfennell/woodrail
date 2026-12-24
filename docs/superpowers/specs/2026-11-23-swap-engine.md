@@ -1,5 +1,10 @@
 # Swap engine
 
+> **Changed 2026-12-24** (the user: "when you buy an engine you essentially buy all of them"): each kind of engine is a
+> thing of its own, made and counted apart (`look:diesel`…; the plain one `car:engine`; 6 planks each). In Game mode a swap
+> takes one of that kind from the tray, or makes it at the workshop on the tap; the old one goes back into the tray. So
+> "free once learned" below no longer holds. Sandbox is as it was.
+
 2026-11-23. The user: "being able to swap an engine on a train (to avoid having to reset the route, etc)".
 
 ## Today

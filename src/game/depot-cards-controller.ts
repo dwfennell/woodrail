@@ -29,7 +29,8 @@ import { radioRiders, radioTowns } from "./radio";
 import { placeName } from "./route-stops";
 import { sparkView } from "./spark-text";
 import { needMet, techOf } from "./tech";
-import { costText, isFree, isGift, ruleOf, THING_RULES, type ThingId } from "./things";
+import { portPays, priceOf, specialtyRiders } from "./specialty";
+import { costText, isEngineThing, isFree, isGift, ruleOf, THING_RULES, type ThingId } from "./things";
 import { depotName } from "./world";
 import { depotMachineLines } from "./yard-machine-words";
 
@@ -553,7 +554,7 @@ export class DepotCardsController {
     const goods = harbourGoods(d, forSale);
     const ship = progress.learned.has("cargo-ships") && game.economy.shipsBuilt > 0;
     const glut = game.economy.gluts.get(id);
-    const quay: HarbourQuay = { on: (k) => d.piles[CARGO[k].index], kept: (k) => game.economy.quayKeeps(d, k), pays: (k) => loadPays(k, ship, glut) };
+    const quay: HarbourQuay = { on: (k) => d.piles[CARGO[k].index], kept: (k) => game.economy.quayKeeps(d, k), pays: (k) => Math.round(loadPays(k, ship, glut) * portPays(game.world)) };
     const key = `${id}|${d.sheds}|${canShed}|${goods.join()}|${forSale.join()}|${JSON.stringify(ordered)}|${cap}|${JSON.stringify(last)}|${goods.map((k) => `${quay.kept(k) ? 1 : 0}${quay.pays(k)}`).join()}`;
     if (key === this.harbourShown && this.harbourLine?.isConnected) {
       if (this.harbourLine.textContent !== line) this.harbourLine.textContent = line;
@@ -602,7 +603,7 @@ export class DepotCardsController {
     const towns = this.radioShown.towns;
     // (And a grand project's: the Cathedral's pilgrims, the wheel's fair week in July. Each adds to the base.)
     const month = dateOf(game.simSeconds).month;
-    return (townId) => radioRiders(towns, townId) + grandRiders(game.world, townId, month);
+    return (townId) => radioRiders(towns, townId) + grandRiders(game.world, townId, month) + specialtyRiders(game.world, townId);
   }
 
   /**
@@ -761,10 +762,10 @@ export class DepotCardsController {
       rows.push({
         id: tid,
         label: rule.label,
-        cost: costText(rule),
+        cost: costText(priceOf(game.world, tid)),
         have: progress.available(game.world, tid),
         queued: progress.orders.filter((o) => o === tid).length,
-        shelf: tid.startsWith("car:") ? "Trains" : (shelfOfThing.get(tid) ?? "Track"),
+        shelf: tid.startsWith("car:") || isEngineThing(tid) ? "Trains" : (shelfOfThing.get(tid) ?? "Track"),
         // A second engine before Signals: said, not barred (on a line of its own it runs fine).
         // (A harbour's stone: where it goes, "Needs 10🪨 at the workshop".)
         note: makeNote(progress, tid) ?? owedText(rule.cost, stock),

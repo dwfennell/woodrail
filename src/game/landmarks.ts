@@ -1,3 +1,4 @@
+import { anyCity, UNIVERSITY_STUDY } from "./specialty";
 import { statusOf } from "./town-life";
 import type { DepotState } from "../economy/economy";
 import type { Landscape, Town } from "../landscape";
@@ -139,9 +140,9 @@ export function schoolHowTo(world: World, learned: ReadonlySet<string>, need: Sc
   return `grow ${town} into a city`;
 }
 
-/** How fast research is studied: the fastest of your schools (a college 2, a schoolhouse 1). */
+/** How fast research is studied: the fastest of your schools (a college 2, a schoolhouse 1), half as fast again with a University city (game/specialty.ts). */
 export function researchSpeed(world: World, learned: ReadonlySet<string>): number {
-  return placedSchools(world).some((d) => schoolGrade(world, d, learned).college) ? 2 : 1;
+  return (placedSchools(world).some((d) => schoolGrade(world, d, learned).college) ? 2 : 1) * (anyCity(world, "university") ? UNIVERSITY_STUDY : 1);
 }
 
 /** The schools' grades in a few characters, for keys: their models are drawn again only when this changes. */

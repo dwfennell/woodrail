@@ -2,10 +2,11 @@ import { CARGO, GOODS_ICON, RECIPES, type CargoKind, type DepotRole, type DepotS
 import { wagonTag } from "../economy/wagons";
 import { kindsOf } from "../economy/goods";
 import { MARKET_BONUS, schoolGrade, townLandmarks } from "./landmarks";
+import { specialtyOf } from "./specialty";
 import { techOf } from "./tech";
 import { ruleOf, type ThingId } from "./things";
 import { statusOf } from "./town-life";
-import { FULL_PAY, STAPLES, townLevel } from "./towns";
+import { FOODS, FULL_PAY, STAPLES, townLevel } from "./towns";
 import { hasPostOffice, postLine, POST_TECH } from "./post";
 import { DEPOT_NAMES, type World } from "./world";
 import { placeName } from "./route-stops";
@@ -115,25 +116,33 @@ const FULL_TECH: readonly (readonly [CargoKind, string])[] = [["post", POST_TECH
  * and 🍎 fruit", and the post at full pay, "Always buys 📮 post, at full pay" (both: "Always buys 📮 post, at full pay;
  * and at half price: 🥛 milk"). (The Post row says what the town posts and its vans, not what it buys.)
  */
-export function buysText(learned: ReadonlySet<string>): string | null {
+export function buysText(learned: ReadonlySet<string>, market = false): string | null {
   const named = (k: CargoKind) => `${GOODS_ICON[k]} ${CARGO[k].label.toLowerCase()}`;
-  const full = FULL_TECH.filter(([k, tech]) => FULL_PAY.has(k) && learned.has(tech)).map(([k]) => named(k));
-  const foods = FOOD_TECH.filter(([k, tech]) => STAPLES.has(k) && !FULL_PAY.has(k) && learned.has(tech)).map(([k]) => named(k));
+  // (A Market city pays full price for food too: `payFor`.)
+  const pays = (k: CargoKind) => FULL_PAY.has(k) || (market && FOODS.has(k));
+  const full = [...FULL_TECH, ...FOOD_TECH].filter(([k, tech]) => pays(k) && learned.has(tech)).map(([k]) => named(k));
+  const foods = FOOD_TECH.filter(([k, tech]) => STAPLES.has(k) && !pays(k) && learned.has(tech)).map(([k]) => named(k));
   if (full.length === 0) return foods.length === 0 ? null : `Also buys, at half price: ${listed(foods)}`;
   const always = `Always buys ${listed(full)}, at full pay`;
   return foods.length === 0 ? always : `${always}; and at half price: ${listed(foods)}`;
 }
-const makerOf = (kind: CargoKind): Exclude<DepotRole, "town"> | undefined => MAKERS.find((r) => RECIPES[r].gives.includes(kind));
+/** Goods boats land at a harbour, by the blueprint that brings them (a Port city asks for fish: game/specialty.ts). */
+const LANDED: Partial<Record<CargoKind, string>> = { fish: "fishing" };
+const makerOf = (kind: CargoKind): Exclude<DepotRole, "town"> | undefined => (LANDED[kind] ? "harbour" : MAKERS.find((r) => RECIPES[r].gives.includes(kind)));
+/** The blueprint to learn first for a good: its maker's, or what brings it to a harbour. */
+const makerTechOf = (kind: CargoKind, maker: string): string | undefined => LANDED[kind] ?? ruleOf(`piece:depot-${maker}` as ThingId)?.tech;
 
 /**
  * How to get a good nothing on the map makes: build the industry that makes it, or first learn the blueprint for one
  * (at a school).
  */
-function howToGet(kind: CargoKind, learned: ReadonlySet<string>): string {
+function howToGet(kind: CargoKind, learned: ReadonlySet<string>, harbour: boolean): string {
   const maker = makerOf(kind);
+  // (A good boats land, with a harbour already up: only its blueprint is missing.)
+  if (LANDED[kind] && harbour) return `boats land it at your harbour once you learn ${techOf(LANDED[kind]!)?.label} at a school`;
   if (!maker) return "nothing makes it yet";
   const name = DEPOT_NAMES[maker].toLowerCase();
-  const tech = ruleOf(`piece:depot-${maker}` as ThingId)?.tech;
+  const tech = makerTechOf(kind, maker);
   if (tech && !learned.has(tech)) return `there's no ${name} yet. Learn ${techOf(tech)?.label ?? tech} at a school`;
   return `there's no ${name} yet. Build one from the tray`;
 }
@@ -148,10 +157,11 @@ export function townLedger(world: World, d: DepotState, ctx: LedgerContext): Tow
   const need = goods.reduce((t, g) => t + g.need, 0);
   // What's holding it back, plainly: a good it still needs that nothing on the map makes yet.
   const depots = world.economy.allDepots();
-  const missing = goods.find((g) => g.have < g.need && !depots.some((x) => RECIPES[x.role].gives.includes(g.kind) && x.role !== "warehouse" && x.role !== "harbour"));
-  const holding = missing ? `Needs ${missing.icon} ${missing.label.toLowerCase()}: ${howToGet(missing.kind, ctx.learned)}` : null;
+  const landed = (k: CargoKind) => !!LANDED[k] && ctx.learned.has(LANDED[k]!) && depots.some((x) => x.role === "harbour");
+  const missing = goods.find((g) => g.have < g.need && !landed(g.kind) && !depots.some((x) => RECIPES[x.role].gives.includes(g.kind) && x.role !== "warehouse" && x.role !== "harbour"));
+  const holding = missing ? `Needs ${missing.icon} ${missing.label.toLowerCase()}: ${howToGet(missing.kind, ctx.learned, depots.some((x) => x.role === "harbour"))}` : null;
   const maker = missing ? makerOf(missing.kind) : undefined;
-  const makerTech = maker ? ruleOf(`piece:depot-${maker}` as ThingId)?.tech : undefined;
+  const makerTech = missing && maker ? makerTechOf(missing.kind, maker) : undefined;
   const unlearned = makerTech && !ctx.learned.has(makerTech) ? makerTech : null;
   const missingParts: TownLedger["missing"] =
     missing && maker
@@ -171,7 +181,8 @@ export function townLedger(world: World, d: DepotState, ctx: LedgerContext): Tow
     .map((l) => ({ id: l.id, name: l.name, colour: l.colour, trains: [...world.economy.lineIdOf.values()].filter((id) => id === l.id).length }));
   return {
     name: town.name,
-    level: status.name,
+    // (A city's specialty beside its level: "City ★ 🥖".)
+    level: status.specialty ? `${status.name} ${specialtyOf(status.specialty)!.icon}` : status.name,
     next: townLevel(status.level + 1).name,
     have,
     need,
@@ -186,7 +197,7 @@ export function townLedger(world: World, d: DepotState, ctx: LedgerContext): Tow
     station: ctx.room === null ? null : { waiting: d.waiting, room: ctx.room, carried: ctx.carried, to: stationTo(world, town.id) },
     draws: ctx.room === null ? null : drawsWords(town),
     lines,
-    buys: buysText(ctx.learned),
+    buys: buysText(ctx.learned, status.specialty === "market"),
     post: postLine(ctx.learned.has(POST_TECH), d.piles[CARGO.mail.index], world.economy.deliveredGoods.get(town.id)?.post ?? 0, hasPostOffice(world.economy)),
   };
 }

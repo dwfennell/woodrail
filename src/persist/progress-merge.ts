@@ -28,7 +28,7 @@ export function mergeProgress(base: ProgressData | undefined, local: ProgressDat
   // (Each side's moves since it was written first: `regated`, as a load does.)
   const learned = [...new Set([...local.learned, ...regated(local), ...remote.learned, ...regated(remote)])];
   return {
-    owned: sumMaps(b.owned, local.owned, remote.owned),
+    ...mergeOwned(b, local, remote),
     learned,
     offers: mergeOffers(b.offers ?? [], local.offers ?? [], remote.offers ?? []),
     coins: sum(b.coins, local.coins, remote.coins),
@@ -45,6 +45,28 @@ export function mergeProgress(base: ProgressData | undefined, local: ProgressDat
     ...mergeTaken(local, theirs),
     regates: REGATES,
   };
+}
+
+/**
+ * The toy box, summed. Engines are counted by kind (`enginesApart`) or, in an older save, all as `car:engine`: where the
+ * sides differ, all are put back to the old way first, and loading parts them again by the map (`Progress.coverMap`).
+ */
+function mergeOwned(b: ProgressData, local: ProgressData, remote: ProgressData): Pick<ProgressData, "owned" | "enginesApart"> {
+  const apart = [b, local, remote].map((d) => d.enginesApart === true);
+  if (apart.every((a) => a === apart[0])) return { owned: sumMaps(b.owned, local.owned, remote.owned), ...(apart[0] ? { enginesApart: true } : {}) };
+  return { owned: sumMaps(pooled(b), pooled(local), pooled(remote)) };
+}
+
+/** A side's toy box with every engine a `car:engine`, as before they were counted apart (the metro's and the Royal Train's beside their look). */
+function pooled(d: ProgressData): [string, number][] {
+  if (!d.enginesApart) return d.owned;
+  const out = new Map(d.owned);
+  for (const [id, n] of d.owned) {
+    if (!id.startsWith("look:")) continue;
+    out.set("car:engine", (out.get("car:engine") ?? 0) + n);
+    if (id !== "look:metro" && id !== "look:royal") out.delete(id);
+  }
+  return [...out];
 }
 
 /** Each place's furthest growth on either side (the furthest reached: never lowered by a merge). */

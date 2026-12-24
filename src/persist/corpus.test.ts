@@ -121,6 +121,14 @@ describe("the save corpus: every save in the repo loads and round-trips", () => 
       expect(gone, "every count kept").toEqual([]);
       const p1 = JSON.stringify(p.toJSON());
       expect(firstDiff(JSON.parse(p1), Progress.fromJSON(JSON.parse(p1)).toJSON()), "its progress saved again the same").toBeNull();
+      // Its engines, all one kind of thing before 2026-12-24, are counted by kind on its map: none lost, none doubled.
+      const old = (data as { enginesApart?: true }).enginesApart ? p.engines() : (p.owned.get("car:engine") ?? 0);
+      const onMap = [...a.value.sim.trains()].flatMap((t) => t.cars).filter((c) => c.kind === "engine").length;
+      p.coverMap(a.value);
+      // (A Royal or Metro train still in the box whose engine was on another train has its own again: it couldn't be placed.)
+      const boxed = (["look:royal", "look:metro"] as const).reduce((n, id) => n + p.available(a.value, id), 0);
+      expect(p.engines(), "engines, of every kind").toBe(Math.max(old, onMap + boxed));
+      expect(p.enginesFree(a.value), "engines in the tray").toBe(Math.max(old - onMap, boxed));
     }
   });
 });
