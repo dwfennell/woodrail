@@ -8,7 +8,7 @@ export const loading = document.querySelector<HTMLDivElement>("#loading");
 
 export const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The next frame drawn, or 100 ms (no frames come while the tab is hidden: never wait on them alone). */
-const nextFrame = () => Promise.race([new Promise<void>((r) => requestAnimationFrame(() => r())), sleep(100)]);
+export const nextFrame = () => Promise.race([new Promise<void>((r) => requestAnimationFrame(() => r())), sleep(100)]);
 
 /** Say on the loading screen that the toys couldn't be fetched, with a button to try again. */
 export function offerRetry(again: () => void): void {

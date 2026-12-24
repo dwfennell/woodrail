@@ -9,12 +9,12 @@ import { TITLE_ART_PIECE, TITLE_ART_TRAIN } from "../ui/title";
 import { INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type TrayItem } from "../ui/tray-catalogue";
 import { PICTURES_A_FRAME } from "./boot-env";
 import type { Game } from "./game";
-import { sleep } from "./loading-screen";
+import { nextFrame, sleep } from "./loading-screen";
 import { INDUSTRY_ROLE } from "./world";
 
-/** Tray pictures drawn together, a batch a frame, after the title's up. */
+/** Tray pictures drawn on end, one a frame, between two waits for a still scene, after the title's up. */
 const THUMBNAIL_BATCH = 8;
-/** How long (ms) a batch of tray pictures waits for the scene to be still before it's drawn anyway. */
+/** How long (ms) such a run of tray pictures waits for the scene to be still before it's drawn anyway. */
 const THUMBNAIL_STILL_WAIT_MS = 1500;
 /**
  * How long (ms) a frame may spend drawing pictures asked for on demand (a shelf's, a blueprint ticket's) before the rest
@@ -131,16 +131,20 @@ export class TrayPictures {
     const { game } = this.host;
     const items = [...TRACK_ITEMS, SIGNAL_ITEM, ONE_WAY_SIGNAL_ITEM, ...TRAIN_ITEMS].filter((item) => !this.thumbnails.has(trayKey(item)));
     if (items.length === 0) return;
-    // A few at a time in one studio, each batch once its pieces are carved: each picture is read back from the
-    // graphics card, which waits for what it's drawing, so pictures go in batches (one wait each). Preferably while
-    // nothing's moving on screen, but not waiting long for that (a train going round would hold them up for good).
-    // (Read back at once, not with shootAsync: here, between frames, that only made the batches finish later.)
+    // One a frame in one studio, each read back without waiting for the graphics card and encoded off the main thread
+    // (`drawAsync`): eight at once, read back on the spot, held the game about half a second a time on a slow machine,
+    // several times over a first visit. Preferably started while nothing's moving on screen, but not waiting long for
+    // that (a train going round would hold them up for good).
     const studio = new ThumbnailStudio(game.renderer);
     for (let i = 0; i < items.length; i += THUMBNAIL_BATCH) {
       const batch = items.slice(i, i + THUMBNAIL_BATCH);
       await Promise.all(batch.map((item) => (item.kind === "piece" ? TrackView.whenBuilt(item.type) : null)));
       await Promise.race([game.settled(10), sleep(THUMBNAIL_STILL_WAIT_MS)]);
-      for (const key of this.draw(batch, false, studio)) this.drawn(key);
+      for (const item of batch) {
+        // (The one before it in first, so the card is never handed a pile; then a frame for the game.)
+        for (const key of await this.drawAsync([item], studio)) this.drawn(key);
+        await nextFrame();
+      }
       // Kept as they come (a visit cut short keeps what it drew).
       this.saveSoon();
     }
