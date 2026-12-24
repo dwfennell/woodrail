@@ -77,7 +77,7 @@ export function smilesOf(world: World, townId: number): number {
 
 /** Where a town stands now: what counts toward its growth, less what its places cut (`townStatus`). */
 export function statusOf(world: World, townId: number): TownStatus {
-  return townStatus(growthOf(world, townId), smilesOf(world, townId), growthCut(world, townId));
+  return townStatus(growthOf(world, townId), smilesOf(world, townId), growthCut(world, townId), world.economy.specialties.get(townId));
 }
 
 /** The badge a town's sign shows in Game mode: the first thing it still wants, and how far along it is. */
@@ -289,7 +289,7 @@ export class TownLife {
       const had = this.had.get(town.id);
       if (had) {
         const gift = this.game.economy.grandGift.get(town.id);
-        const before = townStatus(gift ? plus(plus(had, bonus), gift) : plus(had, bonus), smilesOf(this.game, town.id), growthCut(this.game, town.id));
+        const before = townStatus(gift ? plus(plus(had, bonus), gift) : plus(had, bonus), smilesOf(this.game, town.id), growthCut(this.game, town.id), this.game.economy.specialties.get(town.id));
         for (const k of kindsOf(minus(received, had))) this.events.received(town, k, received[k]! - (had[k] ?? 0), before);
       }
       this.had.set(town.id, received);

@@ -6,6 +6,7 @@ import { footprintInYards, worldYards, type PlacedYard } from "./depot-footprint
 import type { PropPose } from "../props/store";
 import { coinsShort } from "./research";
 import type { Progress } from "./progress";
+import { specialtyOf, type SpecialtyId } from "./specialty";
 import type { World } from "./world";
 
 /**
@@ -56,6 +57,8 @@ export interface Grand {
   readonly localShort: string;
   /** Its day: the toast when it's done. */
   readonly day: string;
+  /** Built only by a city known for this (game/specialty.ts); none: any City ★. */
+  readonly city?: SpecialtyId;
   /** Drawn at this share of its model's size on the map (the models are big: a city's biggest thing). */
   readonly scale: number;
   /**
@@ -93,6 +96,7 @@ export const GRANDS: readonly Grand[] = [
     name: "Great Exhibition",
     icon: "🏛️",
     asset: "grand-exhibition",
+    city: "market",
     stages: [
       { name: "The foundations", goods: { stone: 20, planks: 20 } },
       { name: "The iron hall", goods: { iron: 16, bricks: 10 } },
@@ -170,6 +174,7 @@ export const GRANDS: readonly Grand[] = [
     name: "World's Fair wheel",
     icon: "🎡",
     asset: "grand-ferris-wheel",
+    city: "resort",
     stages: [
       { name: "The legs", goods: { iron: 14, tools: 8 } },
       { name: "The wheel", goods: { planks: 16, paint: 8 } },
@@ -477,7 +482,9 @@ export type GrandState =
   /** Started or finished in another town (one of each per map). */
   | "elsewhere"
   /** This town isn't a City ★ yet. */
-  | "level";
+  | "level"
+  /** Only a city known for something else builds it (`Grand.city`). */
+  | "specialty";
 
 export interface GrandTile {
   id: GrandId;
@@ -504,6 +511,7 @@ export function grandState(world: Pick<World, "economy">, p: Progress, town: Tow
   if (plan) return grandDone(g.id, plan) ? "earned" : "building";
   if (plansOf(world, g.id).length > 0) return "elsewhere";
   if (level < GRAND_LEVEL) return "level";
+  if (g.city && world.economy.specialties.get(town.id)?.id !== g.city) return "specialty";
   if (grandUnderWay(world, town.id)) return "busy";
   if (coinsShort(p) > 0) return "saving";
   if (p.coins < grandCoins(world, g)) return "short";
@@ -519,6 +527,7 @@ const NOTES: Record<GrandState, (g: Grand, coins: number) => string> = {
   busy: () => "After the one being built",
   elsewhere: () => "One per map: in another town",
   level: () => "When it's a City ★",
+  specialty: (g) => `For a ${specialtyOf(g.city)?.name} city`,
 };
 
 /** A project's reward: the map-wide one, but for a second one on an older map, in town `townId`: its city's own. */
@@ -552,6 +561,7 @@ export function grandRowKey(world: Pick<World, "economy">, p: Progress, townId: 
     k = Math.imul(k, 31) + plan.id.length + plan.townId * 7 + plan.stage * 131 + (plan.townId === townId ? 1 : 0) + (plan.riders ?? 0) * 977;
     for (const g in plan.got) k = Math.imul(k, 31) + (plan.got[g as CargoKind] ?? 0);
   }
+  for (const [id, s] of world.economy.specialties) k = Math.imul(k, 31) + id * 7 + s.id.length * 131 + s.from;
   return k | 0;
 }
 
@@ -775,6 +785,11 @@ export const CITY_ROWS = 4;
 /** Each town's row for project `g` (not started): what it can do with it, by `grandState`. */
 function cityRows(world: Pick<World, "economy">, p: Progress, g: Grand, towns: readonly TownStanding[]): AchievementCity[] {
   const stars = towns.filter((t) => t.level >= GRAND_LEVEL);
+  // (For one kind of city's project: what this one is, or that it's still to pick.)
+  const known = (townId: number) => {
+    const s = specialtyOf(world.economy.specialties.get(townId)?.id);
+    return s ? `It's a ${s.name} city: this is for a ${specialtyOf(g.city)?.name} city` : `Make it a ${specialtyOf(g.city)?.name} city first`;
+  };
   const rows = stars.map((t): AchievementCity & { order: number } => {
     const state = grandState(world, p, t.town, t.level, g);
     const busy = grandUnderWay(world, t.town.id);
@@ -788,7 +803,9 @@ function cityRows(world: Pick<World, "economy">, p: Progress, g: Grand, towns: r
             ? "Research first: it's waiting for coins"
             : state === "busy" && busy
               ? `Building the ${grandOf(busy.id)?.name ?? "project"}: one at a time`
-              : NOTES[state](g, coins);
+              : state === "specialty"
+                ? known(t.town.id)
+                : NOTES[state](g, coins);
     return { townId: t.town.id, name: t.town.name, level: t.name, note, ready: state === "build", star: true, order: state === "build" ? 0 : 1 };
   });
   // Then the Cities nearly City ★; with no City ★ on the map, the towns nearest to one (the biggest, the fullest), so

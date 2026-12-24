@@ -30,6 +30,7 @@ import { ridersTo } from "./passengers";
 import { placeNear, type Place as NearPlace } from "./place-near";
 import type { Progress } from "./progress";
 import { placeName, routeStops } from "./route-stops";
+import { priceOf } from "./specialty";
 import { swapChoices, swapEngine, swappedWords, swapRefusal, SWAP_WHY, type SwapRules } from "./swap-engine";
 import { techOf } from "./tech";
 import { costText, engineThing, LOOK_TECH, ruleOf } from "./things";
@@ -188,7 +189,7 @@ export class EngineCardController {
         const free = progress.available(world, id);
         if (free > 0) return { free, cost: "", short: null };
         const why = craftShort(world, progress, new Map([[id, 1]]));
-        const cost = costText(ruleOf(id)!);
+        const cost = costText(priceOf(world, id));
         if (why === null) return { free, cost, short: null };
         if (why === "no-workshop") return { free, cost, short: "None left: place your workshop to make one" };
         return { free, cost, short: `None left: needs ${[total(why.goods) > 0 ? `${costTag(why.goods)} more at the workshop` : "", why.coins > 0 ? `${costTag({}, why.coins)} more` : ""].filter(Boolean).join(" and ")}` };

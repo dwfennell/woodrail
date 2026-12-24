@@ -483,6 +483,8 @@ export class Economy {
   readonly grandPlans = new Map<string, { id: string; townId: number; stage: number; got: Bag; prop: number; riders?: number; big?: boolean }>();
   /** Town id → what the Great Exhibition gave it toward its growth when it opened (game/grand.ts). Saved. */
   readonly grandGift = new Map<number, Bag>();
+  /** Town id → what a city is known for (game/specialty.ts), and its level when it was picked. Saved. */
+  readonly specialties = new Map<number, { id: "market" | "workshop" | "resort" | "university" | "port"; from: number }>();
   /**
    * A unit of `kind` lands at town station `d`: does its city's grand project under way take it for its stage (Game
    * mode: `GrandWorks`, which counts it in; null: never)? Taken, it goes into the project (unpaid, not toward growth),

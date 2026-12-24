@@ -16,6 +16,7 @@ import { joinSavedLine, LINE_COLOURS, loadSavedLines, MAX_VIAS, type SavedLine }
 import { JOURNAL_CAP } from "../game/journal";
 import { GLUT_MAX, SHIP_LOADS } from "../game/harbours";
 import { FIRST_GRANDS, planKey } from "../game/grand";
+import { specialtyOf } from "../game/specialty";
 import { FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { OVERHAUL_SECONDS } from "../game/overhauls";
 import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
@@ -235,6 +236,7 @@ export function serializeWorld(world: World): SaveData {
     ...(world.economy.imports.size > 0 ? { imports: [...world.economy.imports].map(([depotId, bag]) => [depotId, { ...bag }] as [number, Record<string, number>]) } : {}),
     ...(world.economy.placePlans.size > 0 ? { placePlans: [...world.economy.placePlans].map(([townId, p]) => [townId, p.id, { ...p.got }] as [number, string, Record<string, number>]) } : {}),
     ...(world.economy.grandPlans.size > 0 ? { grandPlans: [...world.economy.grandPlans.values()].map((p) => (p.riders ? [p.id, p.townId, p.stage, { ...p.got }, p.prop, p.riders] : [p.id, p.townId, p.stage, { ...p.got }, p.prop]) as [string, number, number, Record<string, number>, number, number?]) } : {}),
+    ...(world.economy.specialties.size > 0 ? { specialties: [...world.economy.specialties].map(([townId, s]) => [townId, s.id, s.from] as [number, string, number]) } : {}),
     ...(world.economy.grandGift.size > 0 ? { grandGift: [...world.economy.grandGift].map(([townId, bag]) => [townId, { ...bag }] as [number, Record<string, number>]) } : {}),
     ...(lines.length > 0 ? { lines } : {}),
     ...boatsOf(world, renumbered),
@@ -682,6 +684,10 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     for (const k of CARGO_KINDS) if (bag[k]) got[k] = bag[k];
     const big = economy.grandPlans.size >= FIRST_GRANDS;
     economy.grandPlans.set(planKey(id, townId), { id, townId, stage, got, prop, ...(riders ? { riders } : {}), ...(big ? { big } : {}) });
+  }
+  for (const [townId, id, from] of save.specialties ?? []) {
+    const s = specialtyOf(id);
+    if (s && isTown(townId)) economy.specialties.set(townId, { id: s.id, from });
   }
   for (const [townId, bag] of save.grandGift ?? []) {
     if (!isTown(townId)) continue;

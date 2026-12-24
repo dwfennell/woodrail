@@ -10,6 +10,7 @@ import { CARRIES } from "../economy/cargo";
 import { STAPLES } from "./towns";
 import { isGift, ruleOf } from "./things";
 import { attachPassengers, fareFor, peopleArrive, ROYAL_FARE, SEATS } from "./passengers";
+import { specialise } from "./specialty";
 import { appendPiece, connectorRef, getPieceDef } from "../track";
 import { createLine, joinLine, startLine } from "./lines";
 import { Editor } from "../editor/editor";
@@ -86,6 +87,9 @@ const siteOf = (id: GrandId) => {
 /** Tap Build on a project's tile, as main does: its site found by the city, its plot put up. */
 function build(w: World, p: Progress, town: Town, id: GrandId) {
   const level = statusOf(w, town.id).level;
+  // (A project of one kind of city's: picked on its card first, as a player does. Not picked twice.)
+  const city = grandOf(id)!.city;
+  if (city) specialise(w, town, level, city);
   return startGrand(w, p, town, level, id, () => siteSpot(w, town, siteOf(id), footprintOf), (asset, pose, scale) => w.props.add(asset, pose, undefined, { scale }).id);
 }
 
@@ -126,6 +130,9 @@ describe("the City ★ card's Grand projects row", () => {
     growTo(w, life, town.id, 3);
     expect(grandRow(w, p, town, statusOf(w, town.id).level)[0].state).toBe("level");
     growTo(w, life, town.id, GRAND_LEVEL);
+    // (The Exhibition is a Market city's: game/specialty.ts.)
+    expect(grandRow(w, p, town, statusOf(w, town.id).level)[0]).toMatchObject({ state: "specialty", note: "For a Market city" });
+    expect(specialise(w, town, statusOf(w, town.id).level, "market")).toBe(true);
     p.coins = 10;
     expect(grandRow(w, p, town, statusOf(w, town.id).level)[0].state).toBe("short");
     p.coins = 1000;
@@ -294,6 +301,7 @@ describe("starting a grand project", () => {
     const town = w.landscape.towns[0];
     growTo(w, life, town.id, GRAND_LEVEL);
     p.coins = 1000;
+    specialise(w, town, GRAND_LEVEL, "market");
     const props = w.props.size;
     expect(startGrand(w, p, town, GRAND_LEVEL, "exhibition", () => null, () => -1)).toBe("no-room");
     expect(p.coins).toBe(1000);
@@ -391,6 +399,11 @@ describe("the Journal's Build it in: the player picks the city", () => {
     p.coins = 1000;
     // b builds the Cathedral first: it can't start a second until that's done.
     build(w, p, b, "cathedral");
+    // (The Exhibition is a Market city's: neither is one yet.)
+    const before = achievements(w, p, standings(w)).find((v) => v.id === "exhibition")!;
+    expect(before.cities.slice(0, 2).map((r) => [r.ready, r.note])).toEqual([[false, "Make it a Market city first"], [false, "Make it a Market city first"]]);
+    specialise(w, a, GRAND_LEVEL, "market");
+    specialise(w, b, GRAND_LEVEL, "market");
     const view = achievements(w, p, standings(w)).find((v) => v.id === "exhibition")!;
     expect(view.line).toBe("Pick a City ★ to build it in");
     // (The hamlets aren't listed: there's a City ★ to build it in.)
@@ -416,6 +429,7 @@ describe("the Journal's Build it in: the player picks the city", () => {
     expect(achievements(w, p, standings(w))[0].cities.every((r) => !r.star)).toBe(true);
     expect(achievements(w, p, standings(w))[0].line).toBe("Grow a town into a City ★ to build it");
     growTo(w, life, a.id, GRAND_LEVEL);
+    specialise(w, a, GRAND_LEVEL, "market");
     p.coins = 120;
     expect(achievements(w, p, standings(w))[0].cities[0]).toMatchObject({ name: a.name, ready: false, note: "Needs 400 🪙 (you have 120)" });
   });
@@ -512,7 +526,11 @@ function secondOf(w: World, p: Progress, town: Town, id: GrandId) {
 function finish(w: World, life: TownLife, p: Progress, town: Town, id: GrandId, local = false) {
   p.coins = Math.max(p.coins, grandCoins(w, grandOf(id)!) + 100);
   if (local) secondOf(w, p, town, id);
-  else expect(build(w, p, town, id), id).toBe("started");
+  else {
+    // (An older map's city built any of them: what it's known for is taken off, for `build` to pick this one's.)
+    if (grandOf(id)!.city) w.economy.specialties.delete(town.id);
+    expect(build(w, p, town, id), id).toBe("started");
+  }
   const all = [];
   // (A train a stage, or a few for a late one's goods.)
   for (let i = 0; i < 4 * grandOf(id)!.stages.length && all.at(-1)?.kind !== "earned"; i++) all.push(...bringStage(w, life, town, id));

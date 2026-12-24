@@ -2,6 +2,8 @@
 // with touch (spec 2026-11-05-character-and-goals.md, "Grand projects are achievements with a reward"):
 //  1. Larkfield a City ★ and the other towns smaller (deliveries written as trains would bring them: a setup shortcut,
 //     as e2e:civic). The Journal has an Achievements tab (🥇): the Great Exhibition, its reward said before it starts.
+//     Larkfield made a Market city on its card first (game/specialty.ts: the Exhibition is one's; the wheel, in 8, a
+//     Resort's): five kinds to pick from, the level kept, a good of its own asked for.
 //  2. The achievement's "Build it in" lists Larkfield (the player picks the city); its row opens Larkfield's card on
 //     Projects, the Exhibition's Start ringed: a tap on Start puts its plot by the city as a draft (spec
 //     2026-11-22-grand-placement.md, step 2: not paid for, not saved), with a bar at the foot (⟳, Cancel, Build here ·
@@ -327,6 +329,36 @@ const cityStar = async (i) => {
   return t;
 };
 /**
+ * City `t` made a `kind` city by taps (game/specialty.ts): its card opens on Projects with the choice on top; the
+ * kind's row, then its button. Pictures of the choice and of what the card says after.
+ */
+const specialise = async (t, kind, label) => {
+  await closeSheets();
+  await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), t.depot);
+  await cardUp();
+  const asks = await p.evaluate(() => ({ tab: document.querySelector(".town-card")?.dataset.tab, next: document.querySelector(".town-pane-projects .town-next")?.textContent ?? "", kinds: document.querySelectorAll(".special-sec [data-specialty]").length }));
+  check(`${label}: a new City ★'s card opens on Projects, asking what it's known for: five kinds`, asks.tab === "projects" && /known for/.test(asks.next) && asks.kinds === 5, JSON.stringify(asks));
+  if (await p.evaluate((k) => !document.querySelector(`.special-ticket[data-specialty="${k}"]`), kind)) await tap(`.special-row[data-specialty="${kind}"]`);
+  await e2e.frames(p);
+  const seen = await p.evaluate(() => { const t = document.querySelector(".special-ticket").getBoundingClientRect(); const c = document.querySelector(".town-card").closest(".depot-card, .card")?.getBoundingClientRect(); return { top: t.top, card: c?.top ?? 0 }; });
+  check(`${label}: its ticket is in view`, seen.top >= seen.card - 1, JSON.stringify(seen));
+  const btn = await p.evaluate(() => { const b = document.querySelector(".special-choose"); const r = b?.getBoundingClientRect(); return r ? { h: r.height, right: r.right, text: b.textContent } : null; });
+  check(`${label}: its button, 44 px or taller, inside the screen`, !!btn && btn.h >= 44 && btn.right <= 390, JSON.stringify(btn));
+  await shot(`specialty-${kind}-choice`);
+  await tap(".special-choose");
+  await e2e.frames(p);
+  const now = await p.evaluate(async (id) => {
+    const { statusOf } = await import("/src/game/town-life.ts");
+    const w = window.woodrail;
+    const s = statusOf(w.world, id);
+    return { picked: w.world.economy.specialties.get(id)?.id, level: s.level, wants: s.wants, tile: document.querySelector(".special-now")?.textContent ?? "", head: document.querySelector(".ledger-level")?.textContent ?? "" };
+  }, t.id);
+  check(`${label}: tapped, it's a ${kind} city, at the level it was, and its star asks for a good of its own`, now.picked === kind && now.level === 4 && /This star it asks for/.test(now.tile), JSON.stringify(now));
+  await shot(`specialty-${kind}-picked`);
+  await closeSheets();
+  await p.evaluate(() => window.woodrail.hud.hideCards?.());
+};
+/**
  * Start project `id` on the open city card by taps: its Projects tab (if it didn't open there), its row (if another's
  * ticket is open), then its Start.
  */
@@ -453,6 +485,8 @@ await e2e.frames(p);
 await p.keyboard.press("Escape");
 const levels0 = await levels();
 check("1. Larkfield is a City ★", levels0.find((t) => t.id === town.id)?.level === 4, JSON.stringify(levels0));
+
+await specialise(town, "market", "1. Larkfield");
 
 await openJournal();
 const tabShown = await p.evaluate(() => [...document.querySelectorAll(".goals-tab")].some((t) => t.getAttribute("aria-label") === "Achievements" && !t.hidden));
@@ -711,6 +745,7 @@ async function projectsSetup() {
     const t = w.world.landscape.towns[0];
     return { id: t.id, name: t.name, station: w.world.stations.get(t.id), depot: w.world.economy.depotAtPiece(w.world.stations.get(t.id)).id };
   });
+  await specialise(town, "market", "(setup) Larkfield");
   await buildByTrain(town, "exhibition", "(setup) the Great Exhibition", 1000);
   await closeSheets();
 }
@@ -1032,6 +1067,7 @@ check("7. the Glassworks is on the tray", glassTile);
 
 // 8. The World's Fair wheel: finished, its tickets pay 60 coins as a month passes.
 const t3 = await cityStar(3);
+await specialise(t3, "resort", "8. its city");
 await buildByTrain(t3, "ferris-wheel", "8. Ferris wheel");
 // The wheel turns, slowly, while it's in view (ambient motion: frames at the ambient rate), and stands still paused.
 await lookAtSite(900);
