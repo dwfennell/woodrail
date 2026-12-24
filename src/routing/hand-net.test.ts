@@ -19,8 +19,8 @@ function make(seed: number, signals: boolean, on: boolean): HarnessRun {
 }
 
 describe("a small network with a hand-run train, the dispatcher on", () => {
-  // (Each stalled with the dispatcher on and not off: 92 without signals, 66 and 148 with.)
-  for (const [seed, signals] of [[92, false], [66, true], [148, true]] as const)
+  // (Each stalled with the dispatcher on and not off: 92 without signals, 148 with. 66 with signals: aside-one-way.test.ts.)
+  for (const [seed, signals] of [[92, false], [66, false], [148, true]] as const)
     it(`fuzz ${seed}${signals ? " with signals" : ""}: the same run as with it off`, () => {
       const off = make(seed, signals, false).run(600);
       const h = make(seed, signals, true);

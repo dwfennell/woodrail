@@ -5,6 +5,8 @@
  *
  *   npm run off-on                                     (200 seeds × 600 s, both modes)
  *   npm run off-on -- --seeds 22,34 --only signals --modes on [--seconds 600] [--shards 4] [--out runs.json]
+ *   npm run off-on -- --only loading                   (the same layouts in the game's economy: trains stop and load;
+ *                                                       loading-signals: with the seeds' signals)
  *   npm run off-on -- --against runs.json              (this run's modes against one written before, seed by seed)
  *
  * Stalled is one definition for both: a stall said on the cards, or a lever-on train standing DEAD_S seconds on end or at
@@ -16,6 +18,12 @@ import { cpus } from "node:os";
 
 /** A train standing this long (s) on end counts as stalled, whatever its card says. */
 const DEAD_S = 120;
+
+/**
+ * With signals, seeds that jam with the dispatcher on only because of a one-way signal (`src/routing/aside-one-way.test.ts`):
+ * nothing can pass but against it, and the user calls that a legitimate jam (2026-12-24). Counted apart. (34 and 165 with it off too.)
+ */
+const ONE_WAY_JAMS = new Set([7, 34, 52, 66, 93, 94, 100, 105, 125, 141, 151, 158, 159, 165, 189, 192, 197]);
 
 const args = process.argv.slice(2);
 const opt = (name, def) => {
@@ -53,12 +61,14 @@ const dead = (r) => r.longest.some((s) => s >= DEAD_S);
 const stalled = (r) => said(r) || dead(r);
 const show = (r) => `${r.stops.join("/")}${stalled(r) ? ` STALLED ${r.firstStall ?? "-"} s ${r.why.map((w) => w ?? "-").join("/")}, longest ${r.longest.join("/")}` : ""}${r.needless ? ` against ×${r.needless}` : ""}${r.broke.length ? ` breaks ${r.broke.join(",")}` : ""}`;
 
-for (const variant of ["plain", "signals"]) {
+for (const variant of ["plain", "signals", "loading", "loading-signals"]) {
   for (const mode of ["off", "on"]) {
     const rs = rows.filter((r) => r.variant === variant && r.mode === mode);
     if (rs.length === 0) continue;
     console.log(`${variant} ${mode}: ${rs.length} seeds, stalled ${rs.filter(stalled).length} (said ${rs.filter(said).length}, stood ${DEAD_S} s ${rs.filter(dead).length}), stops ${sum(rs.flatMap((r) => r.stops))}, one-way signals run against needlessly ${sum(rs.map((r) => r.needless))} (${rs.filter((r) => r.needless > 0).length} seeds), broke ${rs.filter((r) => r.broke.length).map((r) => `${r.seed}:${r.broke.join("+")}`).join(" ") || "none"}`);
-    console.log(`  stalled: ${rs.filter(stalled).map((r) => r.seed).join(" ")}`);
+    const jams = variant.endsWith("signals") ? rs.filter((r) => stalled(r) && ONE_WAY_JAMS.has(r.seed)) : [];
+    console.log(`  stalled: ${rs.filter((r) => stalled(r) && !jams.includes(r)).map((r) => r.seed).join(" ")}`);
+    if (jams.length > 0) console.log(`  … only because of a one-way signal, ${jams.length}: ${jams.map((r) => r.seed).join(" ")}`);
   }
 }
 /** Two runs of each seed set side by side: the seeds that stall in one only, and those with fewer or more stops. */
@@ -80,7 +90,7 @@ function compare(was, now, variant, label) {
 }
 const of = (rs, variant, mode) => rs.filter((r) => r.variant === variant && r.mode === mode);
 const before = opt("against", "") ? JSON.parse(readFileSync(opt("against", ""), "utf8")) : null;
-for (const variant of ["plain", "signals"]) {
+for (const variant of ["plain", "signals", "loading", "loading-signals"]) {
   if (before) for (const mode of ["off", "on"]) compare(of(before, variant, mode), of(rows, variant, mode), variant, `before → now, ${mode}`);
   else compare(of(rows, variant, "off"), of(rows, variant, "on"), variant, "off → on");
 }

@@ -1053,6 +1053,8 @@
  "held up / parked nowhere near": "Waiting: a parked train is in the way. Move it",
  "held up / points alone": "Waiting: another train is in the way",
  "held up, no way": "Waiting: no track it can take leads to the mill from here",
+ "held up, no way, stuck": "Stuck: no track it can take leads to the mill from here",
+ "one-way signal": "Stuck: a one-way signal blocks the siding here. Take it out, or add a passing loop",
  "held up, no way on": "Waiting: no way on round its line from here, though no train is in the way. A stop further on may be out of reach: check its line",
  "line to clear -1 0 false": "Waiting for Bramble (hopper train) to clear the line",
  "line to clear -1 0 true": "Waiting for Bramble (hopper train) to clear the single line",

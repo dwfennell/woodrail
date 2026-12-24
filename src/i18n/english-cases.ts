@@ -29,6 +29,7 @@ interface Setup {
   managing?: boolean;
   goneFirst?: number;
   noWay?: boolean;
+  stuckNoWay?: boolean;
   noTrackTo?: boolean;
   short?: { depotId: number; at: number; stood?: boolean };
   apart?: { depotId: number; none?: true };
@@ -63,7 +64,7 @@ function world(o: Setup): { sim: Sim; economy: Economy } {
     sim,
     lineIdOf,
     lines: new Map([[1, { name: "Red line" }], [2, { name: o.otherLine ?? "" }]]),
-    traffic: { intentOf: () => ({ block: null, points: null, noWay: !!o.noWay, stuck: null }), behindOf: () => null },
+    traffic: { intentOf: () => ({ block: null, points: null, noWay: !!o.noWay, stuck: o.stuckNoWay ? { kind: "no-way" } : null }), behindOf: () => null },
     sections: { managing: () => !!o.managing, goneFirst: () => o.goneFirst ?? 0, unreachable: () => !!o.full, fullness: () => o.full ?? null },
     layout: { getPiece: (id: number) => (id === 7 ? { type: "kit-coal-chute" } : id === 8 ? { type: "kit-log-loader" } : undefined) },
     depotAtPiece: (id: number) => (id === 6 ? depot(2) : undefined),
@@ -149,6 +150,8 @@ export function englishCases(): Record<string, string> {
   say("red switch", { kind: "red-switch", points: 3 });
   say("held up", { kind: "held-up" }, {}, true);
   say("held up, no way", { kind: "held-up" }, { route: [1, 2], noTrackTo: true });
+  say("held up, no way, stuck", { kind: "held-up" }, { route: [1, 2], noTrackTo: true, stuckNoWay: true });
+  say("one-way signal", { kind: "stuck", why: "one-way", by: 20 });
   say("held up, no way on", { kind: "held-up" }, { noWay: true });
   for (const to of [-1, 1, 2]) for (const goneFirst of [0, 1, 4]) for (const single of bools) say(`line to clear ${to} ${goneFirst} ${single}`, { kind: "line-wait-for", by: 20, to, holder: "sections", single }, { goneFirst });
   for (const wagon of ["hopper", "passenger", "timber", "van", "tanker", "oiltank", "reefer", "carrier", "mailvan", "sortvan", "crane", "cleaner", "cage", "odd"]) for (const named of bools) add(`train ${wagon} ${named}`, status.trainLabel(world({ wagon, named }).sim, 20));

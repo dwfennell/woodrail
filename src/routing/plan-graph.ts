@@ -59,8 +59,12 @@ export interface PlaceMove {
   path: number[];
   /** `path`, with the ends each is run by. */
   run: Elem[];
-  /** `path` by piece number (`PlanGraph.num`). */
+  /** `path` by piece number (`PlanGraph.num`), each one's length (mm), and which are points. */
   nums: number[];
+  lens: number[];
+  points: boolean[];
+  /** May it come onto plain track another train is still running off, ahead of it (no signal's block to find clear)? */
+  follow: boolean;
   mm: number;
   turn: boolean;
   /** Turns close up to train `behind` standing at line end `end` (−1: not so); `part`: the piece they may share. */
@@ -85,8 +89,9 @@ export interface Place {
   /** How far (mm) short of the place's end its front is when its tail comes off the piece behind. */
   slack: number;
   moves: PlaceMove[];
-  /** Its pieces' numbers (`PlanGraph.num`). */
+  /** Its pieces' numbers (`PlanGraph.num`) and lengths (mm). */
   nums: number[];
+  lens: number[];
   /**
    * The line end (its last piece) it stands right at, turned (−2: turned behind a train; −1: neither). It stays where it
    * turned, its front `slack` short of the place's end.
@@ -498,7 +503,7 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
       let id = ids.get(kk);
       if (id === undefined) {
         ids.set(kk, (id = mine.length));
-        mine.push({ elems: es, slack, moves: [], nums: numsOf(es.map((e) => e.p)), end, next });
+        mine.push({ elems: es, slack, moves: [], nums: numsOf(es.map((e) => e.p)), lens: es.map(lenOf), end, next });
       }
       return id;
     };
@@ -540,7 +545,7 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
         if (atEnd(layout, f0)) {
           if (mayTurn(f0.p)) {
             const es = turned(from.elems);
-            from.moves.push({ to: add(es, from.slack, f0.p, from.next), path: [], run: [], nums: [], mm: 0, turn: true, behind: -1, end: f0.p, part: -1, clear: NOTHING.ps, clearNums: NOTHING.nums, against: 0 });
+            from.moves.push({ to: add(es, from.slack, f0.p, from.next), path: [], run: [], nums: [], lens: [], points: [], follow: false, mm: 0, turn: true, behind: -1, end: f0.p, part: -1, clear: NOTHING.ps, clearNums: NOTHING.nums, against: 0 });
           }
           continue;
         }
@@ -610,7 +615,7 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
         }
         for (const x of found) {
           const next = from.next >= 0 && x.path.some((e) => e.p !== x.part && t.stops[from.next].includes(e.p)) ? stopAfter(t.stops, from.next) : from.next;
-          from.moves.push({ to: add(x.es, x.slack, x.behind < 0 ? x.end : -2, next), path: x.path.map((e) => e.p), run: x.path, nums: numsOf(x.path.map((e) => e.p)), mm: x.mm + (from.end !== -1 ? from.slack : 0), turn: x.turn, behind: x.behind, end: x.end, part: x.part, clear: x.clear.ps, clearNums: x.clear.nums, against: x.against });
+          from.moves.push({ to: add(x.es, x.slack, x.behind < 0 ? x.end : -2, next), path: x.path.map((e) => e.p), run: x.path, nums: numsOf(x.path.map((e) => e.p)), lens: x.path.map(lenOf), points: x.path.map((e) => sw(e.p)), follow: x.clear.ps.length === 0, mm: x.mm + (from.end !== -1 ? from.slack : 0), turn: x.turn, behind: x.behind, end: x.end, part: x.part, clear: x.clear.ps, clearNums: x.clear.nums, against: x.against });
         }
       }
       yield;
@@ -768,6 +773,10 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
   for (let i = 0; i < N; i++) if (safe[i]) count++;
   const kept = new Float64Array(count);
   for (let i = 0, j = 0; i < N; i++) if (safe[i]) kept[j++] = codes[i];
+  // (The search's own lists let go of: what's returned shares a scope with them, and would keep them, 2 MB on own-08.)
+  const states = N;
+  ids.clear();
+  codes.length = edges.length = first.length = stack.length = 0;
   yield;
   kept.sort();
   const find = (c: number) => {
@@ -847,6 +856,7 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
     }
     guide.push(trains[k].stops.map((s) => byPiece.get(s)!));
   }
+  eFrom.length = eTo.length = eS.length = eK.length = eM.length = 0;
   return {
     trains,
     places,
@@ -855,7 +865,7 @@ function* graphOf(layout: Layout, trains: readonly PlanAheadTrain[], maxStates: 
     num,
     guide,
     placeOf: (k, es, next, end = -1) => index[k].get(placeKey(es, end, next)) ?? index[k].get(placeKey(es, end, -1)) ?? -1,
-    states: N,
+    states,
     safeStates: count,
     capped,
   };

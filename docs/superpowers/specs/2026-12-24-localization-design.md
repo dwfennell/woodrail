@@ -150,7 +150,7 @@ here stands in its way, but no slice below does it.
 
 - **English is the default**, with nothing set up: every existing test reads the words it read before.
 - **English unchanged, shown:** `src/i18n/english.golden.json` holds 1,460 sentences written by the code from *before*
-  the layer (5e13d2c) for every branch of the status lines and the card's text; `english.test.ts` compares. The words of
+  the layer (main at 5e13d2c, and e78a787 for two that came since) for every branch of the status lines and the card's text; `english.test.ts` compares. The words of
   the three screens, hidden menu items and spoken labels included, were also read from the page in both builds and were
   the same. Changing English on purpose: `npx vitest run src/i18n/english.test.ts -u`.
 - **The pseudo-language**, `?lang=xx`: ⟦Šáwmíll ~~~~⟧. Text without brackets hasn't been moved; text cut off won't fit.

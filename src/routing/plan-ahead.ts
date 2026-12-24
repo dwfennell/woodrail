@@ -64,6 +64,12 @@ const CHECK = SIM_HZ;
 const ASK_LOOK = 200;
 /** A hold that ends in a turn runs on this far (mm) past the line's end (dispatcher.ts's `TO_END`). */
 const TO_END = 1000;
+/** A train's last axle this near (mm) the line's end behind it, it stands at the end: the sim turns another close behind it. */
+const END_NEAR = 90;
+/** How far (mm) in from a train's end its last axle is, at most. */
+const AXLE_IN = 20;
+/** Room to spare (mm) for a train coming up behind one at its stop at a line's end. */
+const EARLY_ROOM = 8;
 /** A train running to the end of its line is reckoned to have turned there this much later (s): it brakes for the buffer. */
 const TURN_SLACK_S = 1;
 /** After a plan dropped, how long (ticks) before it's taken up again with nothing changed. */
@@ -99,6 +105,8 @@ export interface PlanAheadHost {
   /** How far (mm) the train's nose is from its hold's end. */
   gapTo(train: Train, h: Hold): number;
   granted(engine: number): void;
+  /** The train (its engine) the router's points wait for this one names, or −1 (none). */
+  pointsWaitBy?(engine: number): number;
   /** A hold's train has another id now (it turned): the signals, which ask by it, are to be worked out again. */
   renamed(): void;
   /** Handed to sections by the dispatcher (its `released`)? */
@@ -119,8 +127,9 @@ interface Run {
   turning: number;
   /** Turned, and not granted on since: it stays right where it turned (at the line's end, for one to turn behind). */
   still: boolean;
-  /** …close up behind another train. */
+  /** …close up behind another train; `part`: the piece they may share (`PlaceMove.part`). */
   behind: boolean;
+  part: number;
   /** The stop it's at (−1: none), and how long (s) it has been worked there. */
   atStop: number;
   stood: number;
@@ -167,6 +176,8 @@ interface Network {
   /** Its graph found and its trains not yet in it, since (tick; −1: not so). */
   since: number;
   dwell: number[][];
+  /** Per train, per stop at a line's end: how far (mm) its tail was from the end as it stood there, not turned yet (`early`). */
+  tails: number[][];
   /** How long (s) none of its trains has moved. */
   idle: number;
 }
@@ -237,7 +248,7 @@ export class PlanAhead {
         this.forget(id, n, "changed");
       }
     for (const [id, w] of nets)
-      if (!this.nets.has(id)) this.nets.set(id, { sig: w.sig, engines: w.engines, search: null, graph: null, ideal: null, idealOf: "", times: null, on: false, runs: [], list: [], making: null, from: 0, planned: -Infinity, until: 0, retry: 0, none: NONE, first: w.signals ? this.firstOf(w.engines) : -1, since: -1, dwell: w.engines.map(() => []), idle: 0 });
+      if (!this.nets.has(id)) this.nets.set(id, { sig: w.sig, engines: w.engines, search: null, graph: null, ideal: null, idealOf: "", times: null, on: false, runs: [], list: [], making: null, from: 0, planned: -Infinity, until: 0, retry: 0, none: NONE, first: this.firstOf(w.engines), since: -1, dwell: w.engines.map(() => []), tails: w.engines.map(() => []), idle: 0 });
     return changed;
   }
 
@@ -415,7 +426,7 @@ export class PlanAhead {
           const row = trains[trains.length - 1];
           row.next = this.boundFor(e, row.stops, lane, this.frontIn(lane, t));
         }
-        n.times = { speed: ENGINE_SPEED, turn: TURNBACK_TICKS / SIM_HZ, dwell: (k, i) => n.dwell[k][i] ?? 3 };
+        n.times = { speed: ENGINE_SPEED, turn: TURNBACK_TICKS / SIM_HZ, dwell: (k, i) => n.dwell[k][i] ?? 3, early: (k, m) => this.early(n, k, m) };
         n.search = planGraph(layout, trains, PLAN_STATES, n.times, GRAPH_SLICE);
       }
       const t0 = now();
@@ -470,7 +481,7 @@ export class PlanAhead {
         place = g.placeOf(k, es, next);
         // (Turned at the end of the line, and standing there yet.)
         const tail = { p: es[0].p, en: es[0].ex, ex: es[0].en };
-        if (t.speed === 0 && atEnd(layout, tail)) {
+        if (t.speed === 0 && atEnd(layout, tail) && this.fromEnd(t, tail.p) <= END_NEAR) {
           const at2 = g.placeOf(k, es, next, tail.p);
           if (at2 >= 0) {
             place = at2;
@@ -479,7 +490,7 @@ export class PlanAhead {
         }
       }
       if (place < 0) return;
-      runs.push({ key: e, length: g.trains[k].length, lane, at, place, turning, still, behind: false, atStop: -1, stood: 0, stands: 0, short: 0, served: sim.ticks });
+      runs.push({ key: e, length: g.trains[k].length, lane, at, place, turning, still, behind: false, part: -1, atStop: -1, stood: 0, stands: 0, short: 0, served: sim.ticks });
     }
     if (g.safe(g.code(runs.map((r) => r.place))) < 0) return;
     n.runs = runs;
@@ -728,6 +739,7 @@ export class PlanAhead {
         r.atStop = i;
         r.served = sim.ticks;
         if (busy[k] && t.turnback < 0) r.stood += ticks / SIM_HZ;
+        if (r.turning >= 0 && !r.behind && t.speed === 0 && t.turnback < 0) n.tails[k][i] = this.tailTo(r, t);
       }
       const h = holds.get(r.key);
       if (h) {
@@ -740,7 +752,8 @@ export class PlanAhead {
         r.stands = waits ? r.stands + ticks / SIM_HZ : 0;
         // (Held short of its grant, or not turning where it should: the plan and the track disagree. Counted, and the
         // network the dispatcher's again.)
-        r.short = stands && !waits ? r.short + ticks / SIM_HZ : 0;
+        // (Not while its points are kept for a train being worked just past them: that ends as that one goes (own-10).)
+        r.short = stands && !waits && !this.behindWork(r.key) ? r.short + ticks / SIM_HZ : 0;
         if (r.short > SHORT_S) return this.drop(n, r.turning >= 0 ? "no turn" : `held short: ${sim.heldHow(t.id) ?? "other"}`);
         if (waits) {
           if (h.stood < 0) h.stood = sim.ticks;
@@ -763,6 +776,54 @@ export class PlanAhead {
     this.grant(n, trains, busy);
   }
 
+  /**
+   * Does train `k`, coming up behind another that stands at its stop at the line's end, not turned there yet, stand on the
+   * pieces its place there has (`PlaceMove.to`, worked out with that one's nose at the end)? By where its tail was seen.
+   */
+  private early(n: Network, k: number, m: PlaceMove): boolean {
+    let far = -1;
+    for (const x of n.tails[m.behind]) if (x !== undefined) far = Math.max(far, x);
+    return far >= 0 && far - n.graph!.trains[m.behind].length + EARLY_ROOM <= n.graph!.places[k][m.to].slack;
+  }
+
+  /**
+   * How far (mm) a train's last axle is from the line's end behind it, on the line's last piece `p` (0: on the buffer;
+   * Infinity: not come back to it). One put down part way along it isn't at the end: none could turn behind it (fuzz seed
+   * 136 in the game's economy: the sim turns one only within a train's length of the end, and it waited there for good).
+   */
+  private fromEnd(t: Train, p: number): number {
+    const { layout } = this.host;
+    const ahead = this.host.drive(t) >= 0;
+    const b = ahead ? t.bogies[t.bogies.length - 1] : t.bogies[0];
+    const piece = layout.getPiece(b.pieceId);
+    if (!piece) return Infinity;
+    if (piece.type.startsWith("buffer")) return 0;
+    if (b.pieceId !== p) return Infinity;
+    return ahead ? b.s : pathLength(getPieceDef(piece.type, piece.flipped).paths[b.pathIndex].geom) - b.s;
+  }
+
+  /** Does this train wait at points for one that's busy where it stands (at its stop)? */
+  private behindWork(engine: number): boolean {
+    const by = this.host.pointsWaitBy?.(engine) ?? -1;
+    const t = by >= 0 ? this.host.sim.findCar(by)?.train : undefined;
+    return !!t && this.host.busy(t, by);
+  }
+
+  /** How far (mm) a train's tail is from the end of its lane (Infinity: not on it). */
+  private tailTo(r: Run, t: Train): number {
+    const { layout } = this.host;
+    const ahead = this.host.drive(t) >= 0;
+    const b = ahead ? t.bogies[t.bogies.length - 1] : t.bogies[0];
+    const piece = layout.getPiece(b.pieceId);
+    const i = r.lane.findIndex((e) => e.p === b.pieceId);
+    if (!piece || i < 0) return Infinity;
+    const len = pathLength(getPieceDef(piece.type, piece.flipped).paths[b.pathIndex].geom);
+    // (`s` runs along the way it drives, or against it.)
+    let mm = (ahead ? len - b.s : b.s) + AXLE_IN;
+    for (let q = i + 1; q < r.lane.length; q++) mm += this.lenOf(r.lane[q]);
+    return mm;
+  }
+
   private dwelt(n: Network, k: number, i: number, s: number): void {
     const was = n.dwell[k][i];
     n.dwell[k][i] = was === undefined ? s : was * 0.7 + s * 0.3;
@@ -773,6 +834,7 @@ export class PlanAhead {
     const g = n.graph!;
     const t = this.host.sim.ticks / SIM_HZ;
     const ready: number[] = [];
+    const came: number[] = [];
     const nexts: number[] = [];
     n.runs.forEach((r, k) => {
       const route = this.host.route(r.key)!;
@@ -784,7 +846,10 @@ export class PlanAhead {
         if (busy[k]) s += Math.max(1, (n.dwell[k][i] ?? 3) - r.stood);
         i = stopAfter(stops, i);
       }
-      for (let q = r.at + 1; q < r.lane.length; q++) {
+      // (Turning behind another train, it comes at most part-way onto that one's piece (`PlaceMove.part`): not to its stop
+      // there, nor past it. Counted, the plan was dropped for "another stop" as it ran up: fuzz seed 146, signals.)
+      const last = r.behind ? r.lane.findIndex((e) => e.p === r.part) : r.lane.length;
+      for (let q = r.at + 1; q < last; q++) {
         if (stops[i].includes(r.lane[q].p)) {
           s += n.dwell[k][i] ?? 3;
           i = stopAfter(stops, i);
@@ -795,6 +860,7 @@ export class PlanAhead {
       let mm = h && trains[k].turnback < 0 ? this.host.gapTo(trains[k], h) : 0;
       if (r.turning >= 0) mm -= TO_END;
       if (r.behind) mm -= Math.max(...n.runs.map((o, j) => (j !== k && g.places[j][o.place].end >= 0 ? o.length : 0)));
+      came.push(Math.max(0, mm) / ENGINE_SPEED);
       s += Math.max(0, mm) / ENGINE_SPEED + (r.turning >= 0 ? (trains[k].turnback >= 0 ? trains[k].turnback / SIM_HZ : TURNBACK_TICKS / SIM_HZ) : 0);
       ready.push(s);
       nexts.push(i);
@@ -812,11 +878,12 @@ export class PlanAhead {
       if (!x.fixed) continue;
       ready[x.k] = Math.max(ready[x.k], x.start + behind - t) + x.end - x.start;
       at[x.k] = x.m.to;
+      came[x.k] = ready[x.k];
       if (comesTo(x.m, g.trains[x.k].stops[nexts[x.k]])) nexts[x.k] = stopAfter(g.trains[x.k].stops, nexts[x.k]);
     }
     n.list = n.list.filter((x) => x.fixed);
     // (How long each stands at its stops, and so what it would do alone: as last measured.)
-    n.making = this.planner(n, { at, ready, next: nexts, stood: n.runs.map((r) => r.stands), unserved: n.runs.map((r) => (this.host.sim.ticks - r.served) / SIM_HZ) });
+    n.making = this.planner(n, { at, ready, came, next: nexts, stood: n.runs.map((r) => r.stands), unserved: n.runs.map((r) => (this.host.sim.ticks - r.served) / SIM_HZ) });
     n.from = t;
     n.planned = t;
     this.stats.plans++;
@@ -881,9 +948,10 @@ export class PlanAhead {
       if (ok && this.host.gapTo(trains[x.k], h) > stopDistance(trains[x.k].speed) + ASK_LOOK) ok = false;
       let by = -1;
       if (!passed.has(x.k)) {
-        for (const p of x.m.path) {
+        for (let i = 0; i < x.m.path.length; i++) {
+          const p = x.m.path[i];
           const o = on.get(p);
-          if (o !== undefined && o !== x.k && !(o === x.m.behind && p === x.m.part)) by = o;
+          if (o !== undefined && o !== x.k && !(o === x.m.behind && p === x.m.part) && !(x.m.follow && !x.m.points[i] && this.leaving(n, o, trains[o], x.m.run[i]))) by = o;
           if (by < 0) by = other(claimed, p, x.k);
           if (by < 0) by = other(claimedClear, p, x.k);
           if (by < 0) by = other(guarded, p, x.k);
@@ -896,7 +964,7 @@ export class PlanAhead {
         // (Behind a train at the line's end: once it stands there turned, or will by the time this one comes up to it, as
         // the plan times it. Waited for till it had turned, two trains and one spare siding lost 3 s each time: fuzz seed
         // 94, 18/19 stops to off's 22/21.)
-        if (by < 0 && x.m.behind >= 0 && !(n.graph!.places[x.m.behind][n.runs[x.m.behind].place].end === x.m.end && this.turnedIn(n.runs[x.m.behind], trains[x.m.behind], busy[x.m.behind]) <= x.m.mm / ENGINE_SPEED)) by = x.m.behind;
+        if (by < 0 && x.m.behind >= 0 && !(n.graph!.places[x.m.behind][n.runs[x.m.behind].place].end === x.m.end && this.behindIn(n, x, trains[x.m.behind], busy[x.m.behind]) <= x.m.mm / ENGINE_SPEED)) by = x.m.behind;
       }
       if (ok && by < 0) {
         this.go(n, x);
@@ -919,6 +987,24 @@ export class PlanAhead {
     });
   }
 
+  /**
+   * Is train `o`, running, on its way off this piece, going the way `e` runs over it: it's behind its front on its granted
+   * way, and not a piece it's to stand on? One going the same way may come on after it, the sim keeping it off its tail.
+   */
+  private leaving(n: Network, o: number, t: Train, e: Elem): boolean {
+    const r = n.runs[o];
+    if (t.speed <= 0 || r.behind || n.graph!.places[o][r.place].elems.some((x) => x.p === e.p)) return false;
+    for (let i = r.at; i >= 0; i--) if (r.lane[i].p === e.p) return r.lane[i].en === e.en && r.lane[i].ex === e.ex;
+    return false;
+  }
+
+  /** How long (s) till a train may come up behind `x.m.behind`, train `t`, and turn: that one turned, or at its stop there (`early`). */
+  private behindIn(n: Network, x: Planned, t: Train, busy: boolean): number {
+    const b = n.runs[x.m.behind];
+    if (b.turning >= 0 && busy && t.turnback < 0 && t.speed === 0 && this.early(n, x.k, x.m)) return 0;
+    return this.turnedIn(b, t, busy);
+  }
+
   /** How long (s) till this train, granted to the end of its line, stands turned there (0: it does; Infinity: can't say). */
   private turnedIn(r: Run, t: Train, busy: boolean): number {
     if (r.turning < 0) return t.speed === 0 ? 0 : Infinity;
@@ -939,6 +1025,7 @@ export class PlanAhead {
     r.still = false;
     if (x.m.turn) r.turning = sim.ticks;
     r.behind = x.m.behind >= 0;
+    r.part = x.m.part;
     // (Close up behind a train: on toward the line's end, the sim's own guard stops it there.)
     if (r.behind)
       for (let i = 0; i < 40; i++) {

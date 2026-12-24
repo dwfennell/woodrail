@@ -61,6 +61,8 @@ export type TrainState =
   | { kind: "stuck"; why: "in-way"; line: string; loop: boolean; by: number }
   | { kind: "stuck"; why: "too-many" }
   | { kind: "stuck"; why: "parked"; by?: number }
+  /** …it or the train in its way could step into a siding, but for a one-way signal (the dispatcher on: `Sections.asideShut`). */
+  | { kind: "stuck"; why: "one-way"; by: number }
   | { kind: "stuck"; why: "signals"; by: number; headOn?: { loop: boolean; pair?: readonly [number, number] } }
   /** A train (`by`, maybe this one) at a signal inside a passing loop, its tail over the points (`mark`: that signal). */
   /**
@@ -172,6 +174,8 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
     for (const car of train.cars) {
       const s = car.kind === "engine" ? economy.traffic.intentOf(car.id).stuck : null;
       if (!s) continue;
+      // (No way on to its stop: said below, `held-up`, naming the stop.)
+      if (s.kind === "no-way") break;
       if (s.kind === "too-many") {
         // (A loop taken by a train not on the line: that's what to move. Pinned so no one passes: the line's own card
         // says to unpin, plainer.)
@@ -181,6 +185,7 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
         return { kind: "stuck", why: "too-many" };
       }
       if (s.kind === "parked") return { kind: "stuck", why: "parked", by: s.by };
+      if (economy.sections.asideShut(car.id) || economy.sections.asideShut(s.by)) return { kind: "stuck", why: "one-way", by: s.by };
       if (s.kind === "signals") return { kind: "stuck", why: "signals", by: s.by, headOn: s.headOn };
       // (Kept waiting on a long single track that lines share, with nowhere on it to pass: that, and where it runs.)
       const single = economy.sections.singleTrack(car.id);
@@ -782,6 +787,7 @@ export function statusText(sim: Sim, economy: Economy, engineCarId: number, s: T
         if (from) return tr("Waiting for the single track past {from}: {lines} lines use it and it has no passing place. {fix}", { from, lines: s.lines, fix: loop });
         return tr("Waiting for the single track: {lines} lines use it and it has no passing place. {fix}", { lines: s.lines, fix: loop });
       }
+      if (s.why === "one-way") return tr("Stuck: a one-way signal blocks the siding here. Take it out, or add a passing loop");
       if (s.why === "parked") return stuck(who && who.car >= 0 ? inTheWay(who, place) : say(SPARE_CUT));
       // (Left standing, named by where it is: moving it is the fix. Two lines' trains with no passing loop where they
       // meet: one lets them pass. Else moving one is.)
@@ -808,7 +814,10 @@ export function statusText(sim: Sim, economy: Economy, engineCarId: number, s: T
       // (Held with no train named: where no way leads from it to where it's aimed, said, with the stop: the user's
       // 2026-11-26 map, Clover held at Sawmill 2 by the dispatcher, "this train being stopped makes no sense".)
       const to = noWayTo(sim, economy, engineCarId, nameOf);
-      if (to) return tr("Waiting: no track it can take leads to {place} from here", { place: to });
+      if (to)
+        return economy.traffic.intentOf(engineCarId).stuck?.kind === "no-way"
+          ? tr("Stuck: no track it can take leads to {place} from here", { place: to })
+          : tr("Waiting: no track it can take leads to {place} from here", { place: to });
       // (Held by the dispatcher with no way on round its line from here, no train in it: a stop further on.)
       if (economy.traffic.intentOf(engineCarId).noWay) return say(NO_WAY_ON);
       return tr("Waiting: something's in the way");
