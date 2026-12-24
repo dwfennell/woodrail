@@ -2,7 +2,7 @@ import { PerspectiveCamera } from "three";
 import { describe, expect, it } from "vitest";
 import { AmbientEye } from "../render/ambient";
 import { CROSSING_BELL_MIN_VOLUME } from "./crossing-bell";
-import { HEAR_GAIN, HEAR_PX, audibility, hear } from "./hearing";
+import { HEAR_GAIN, HEAR_PX, audibility, hear, addRolling, rolling } from "./hearing";
 
 /** A 390×844 phone's view, looking down -z from `distance` mm above the ground's origin at a slant. */
 function eyeAt(distance: number, viewH = 844): AmbientEye {
@@ -50,5 +50,24 @@ describe("hear: a source in view is heard by its size on screen", () => {
 
   it("an eye not set yet hears nothing", () => {
     expect(hear(new AmbientEye(), "car", 0, 0, 0)).toBe(0);
+  });
+});
+
+describe("trains' rolling", () => {
+  const of = (...heard: number[]) => {
+    const s = { nearest: 0, rest: 0 };
+    for (const v of heard) addRolling(s, v);
+    return rolling(s);
+  };
+  it("a train close by is heard in full, one half as audible much less, none not at all", () => {
+    expect(of()).toBe(0);
+    expect(of(HEAR_GAIN)).toBeCloseTo(1);
+    expect(of(HEAR_GAIN / 2)).toBeCloseTo(0.25);
+  });
+  it("more trains add a little, in whatever order they come, and never past full", () => {
+    expect(of(0.3, 0.2)).toBeGreaterThan(of(0.3));
+    expect(of(0.3, 0.2)).toBeCloseTo(of(0.2, 0.3));
+    expect(of(0.3, 0.3, 0.3)).toBeLessThan(2 * of(0.3));
+    expect(of(...Array(20).fill(HEAR_GAIN))).toBe(1);
   });
 });

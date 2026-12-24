@@ -597,10 +597,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // (F or Ctrl, as well as the tray's Flip: its button lit as pieces will come out.)
     hud.setTrayOrientation(interaction.trayFlipped);
   };
-  interaction.onDepart = () => audio.bell();
+  interaction.onDepart = () => audio.depart();
   interaction.onSwitched = () => scheduleSave();
   interaction.onCalledHome = () => scheduleSave();
-  interaction.onLeverThrown = () => audio.switchClunk(0.7, 0);
+  interaction.onLeverThrown = () => audio.switchThrow();
   // Telegraph poles carry a signal box's reach (the Telegraph; Sandbox has every toy).
   interaction.telegraph = () => mode !== "game" || progress.learned.has("telegraph");
   interaction.signalStyles = () => signalStylesFor(mode === "game", progress.learned);
@@ -816,7 +816,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       const stations = bought.towns.map((id) => game.landscape.towns[id].station);
       milestone({ kind: "milestone", text: `Welcome to ${names.join(" and ")}!`, place: placeOf(stations) });
     } else hud.toast("New land added");
-    audio.chime();
+    audio.news("land");
     chosen = null;
     game.landscapeView.showForSale(plotsForSale(game.landscape));
     addLandCard();
@@ -858,7 +858,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     const station = (id: number) => game.landscape.towns.find((t) => t.id === id)?.station;
     const ends = fresh[0].map(station).filter((p) => !!p);
     milestone({ kind: "milestone", text: fresh.map(([a, b]) => `${name(a)} ↔ ${name(b)}`).join(", ") + " connected!", place: ends.length > 0 ? placeOf(ends) : undefined });
-    audio.chime();
+    audio.news("goal");
     // After the first connection, point at the next thing to try (once, and only if there's no timber train yet). Game
     // mode's goals do this there.
     if (!timberHinted && mode === "sandbox" && game.landscape.depots.length > 0) {
@@ -1322,7 +1322,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         note({ kind: "event", text: grew, place: where });
         checkGoals(true); // (its tick is logged after the growth)
       }
-      audio.chime();
+      audio.news("grew");
       // (A town grown is the game's progress, gift or not.)
       cloud?.edited(mode, "progress");
       if (gift.length > 0 || offer) {
@@ -1423,7 +1423,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
             hud.toast(say.toast, true, 3200);
           } else ticks.drop();
         }
-        audio.chime();
+        audio.news("goal");
         goalsPanel.celebrate();
       }
     }
@@ -1582,7 +1582,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     interaction,
     progress: () => progress,
     found: () => {
-      audio.chime();
+      audio.news("learned");
       scheduleSave();
     },
     layoutChanged: () => onChange(),
@@ -1591,7 +1591,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     treatsPaid: (_site, coins) => {
       progress.coins += coins;
       hud.setCoins(progress.coins);
-      audio.chime();
+      audio.news("done");
       scheduleSave();
       scheduleSave("progress");
       cloud?.edited(mode, "progress");
@@ -1605,7 +1605,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
           // Its day: the scene, once (game/wonder-day.ts); played before (an old save's), just the camera there.
           if (!wonderDay.play(site)) flyTo(at);
         } else note({ kind: "milestone", text: `${w.icon} The ${w.name}: ${w.stages[done.stage].name.replace(/^The /, "the ")} built`, place: at }, 4200);
-        audio.chime();
+        audio.news("goal");
         checkGoals(true);
       }
       scheduleSave();
@@ -1755,7 +1755,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         hud.toast(`The circus leaves ${name}.${offer ? ` ${name} thanks you: pick a reward` : ""}`, true, 3600, offer ? () => openRewards() : undefined);
         if (offer) refreshBoard();
       }
-      audio.chime();
+      audio.news("goal");
       scheduleSave();
       scheduleSave("progress");
     }
