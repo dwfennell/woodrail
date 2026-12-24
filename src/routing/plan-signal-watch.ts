@@ -3,6 +3,7 @@
  * runs against a one-way one, against blocks worked out by the tint's walk (`blocksOf`) and ways by the router's `plan`.
  */
 import { blocksOf } from "../game/signal-place";
+import { markKey } from "../sim/signals";
 import { connectorRef, doubleTrack, getPieceDef } from "../track";
 import { againstOneWay, next } from "./graph";
 import type { HarnessRun } from "./harness";
@@ -73,7 +74,8 @@ export function watchSignals(h: HarnessRun, only: (engine: number) => boolean = 
           const d = getPieceDef(q.type, q.flipped);
           return d.paths.length > 1 && !doubleTrack(d);
         });
-        if (points) continue;
+        // (Called on behind a train at a line's end, to turn behind it: the user's yes, 2026-11-14.)
+        if (points || sim.calledOn(markKey(s.id), t.id)) continue;
         for (const o of sim.trains()) if (o !== t && !o.derailed && o.bogies.some((x) => block.has(x.pieceId))) out.wrong.push(`${at}: into a plain block with train ${o.id} in it`);
       }
     }
