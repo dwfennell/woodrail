@@ -16,6 +16,11 @@ export interface PlanTimes {
   turn: number;
   /** How long train `k` stands at its stop `i` (s). */
   dwell(k: number, i: number): number;
+  /**
+   * May train `k` make `m`, a turn behind another at the line's end (`PlaceMove.behind`), as soon as that one stands at its
+   * stop there, before it's worked and has turned? Absent: no.
+   */
+  early?(k: number, m: PlaceMove): boolean;
 }
 
 /** Where the plan starts from: a place each, the seconds till each is ready there, its next stop, the time it has lost. */
@@ -23,6 +28,8 @@ export interface PlanStart {
   at: number[];
   ready: number[];
   next: number[];
+  /** The seconds till each stands where its place is: less than `ready` by its stand at a stop there and its turn. */
+  came: number[];
   /** How long (s) each has stood waiting already; and how long since it was last at a stop. */
   stood: number[];
   unserved: number[];
@@ -140,6 +147,8 @@ export function* idealTimes(g: PlanGraph, times: PlanTimes): Generator<void, Ide
 interface Node {
   at: number[];
   ready: number[];
+  /** When it came to where it stands (`PlanStart.came`). */
+  came: number[];
   next: number[];
   lost: number[];
   /** When each piece's last train came off it (s, by piece number): the one before's, made its own when it's expanded (`own`). */
@@ -238,7 +247,7 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
     list.length = keep;
     most[b] = list[keep - 1].cost;
   };
-  const root: Node = { at: start.at.slice(), ready: start.ready.slice(), next: start.next.slice(), lost: start.unserved.map((s, k) => opts.due * Math.min(DUE_MAX, Math.max(0, s - (DUE * ideal.lap[k]) / g.trains[k].stops.length))), since: start.stood.map((s, k) => Math.min(start.ready[k], 0) - s), long: 0, free: new Float32Array(g.num.size), own: true, clearAt: 0, wait: 0, cost: 0, up: null, move: null };
+  const root: Node = { at: start.at.slice(), ready: start.ready.slice(), came: start.came.slice(), next: start.next.slice(), lost: start.unserved.map((s, k) => opts.due * Math.min(DUE_MAX, Math.max(0, s - (DUE * ideal.lap[k]) / g.trains[k].stops.length))), since: start.stood.map((s, k) => Math.min(start.ready[k], 0) - s), long: 0, free: new Float32Array(g.num.size), own: true, clearAt: 0, wait: 0, cost: 0, up: null, move: null };
   put(root, Math.max(0, stepOf(root)));
   const occ = new Int32Array(g.num.size).fill(-1);
   let work = 0;
@@ -269,8 +278,14 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
         const m = was.moves[mm];
         const to = g.places[mk][m.to].nums;
         const free = x.free.slice();
-        for (const p of was.nums) if (!to.includes(p)) free[p] = x.clearAt;
-        for (const p of m.nums) if (!to.includes(p)) free[p] = x.clearAt;
+        // (Each piece as its tail comes off it, running: the first has `slack` of it behind the tail already.)
+        let run = -was.slack;
+        const leave = (p: number, len: number) => {
+          run += len;
+          if (!to.includes(p)) free[p] = Math.min(x.clearAt, x.move!.start + Math.max(0, run) / times.speed);
+        };
+        for (let i = 0; i < was.nums.length; i++) leave(was.nums[i], was.lens[i]);
+        for (let i = 0; i < m.nums.length; i++) leave(m.nums[i], m.lens[i]);
         x.free = free;
         x.own = true;
       }
@@ -288,10 +303,15 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
         let begin = now;
         if (!mayMove(g.places, x.at, occ, k, m) || g.safe(base + (m.to - x.at[k]) * unit) < 0) continue;
         const arrives = comesTo(m, goal);
-        for (const p of m.nums) begin = Math.max(begin, x.free[p]);
+        // (Points: once clear. Plain track: by the time its front comes to it, following the one ahead off it.)
+        let mm = 0;
+        for (let i = 0; i < m.nums.length; i++) {
+          begin = Math.max(begin, x.free[m.nums[i]] - (m.follow && !m.points[i] ? mm / times.speed : 0));
+          mm += m.lens[i];
+        }
         // (Past a signal: once the last train in its block is out.)
         for (const p of m.clearNums) begin = Math.max(begin, x.free[p]);
-        if (m.behind >= 0) begin = Math.max(begin, x.ready[m.behind] - m.mm / times.speed);
+        if (m.behind >= 0) begin = Math.max(begin, (times.early?.(k, m) ? x.came[m.behind] : x.ready[m.behind]) - m.mm / times.speed);
         const left = ideal.far[k][x.next[k]][x.at[k]];
         let end = begin + m.mm / times.speed + (m.turn ? times.turn : 0) + (begin > now + 0.01 ? 0.5 : 0);
         const nx = arrives ? stopAfter(g.trains[k].stops, x.next[k]) : x.next[k];
@@ -306,18 +326,20 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
         // (Against the best it could do alone from where it was.)
         const lost = Number.isFinite(left) ? end - now + after - left : end - now;
         // (Tried in `x` itself, and made a node of its own only if it's worth keeping: most aren't.)
-        const was = { at: x.at[k], next: x.next[k], lost: x.lost[k], since: x.since[k], long: x.long, wait: x.wait, cost: x.cost };
+        const was = { at: x.at[k], came: x.came[k], next: x.next[k], lost: x.lost[k], since: x.since[k], long: x.long, wait: x.wait, cost: x.cost };
         x.long += longOf(begin - x.since[k]);
         x.at[k] = m.to;
         x.ready[k] = x.since[k] = end;
+        x.came[k] = run;
         x.next[k] = nx;
         x.lost[k] += lost;
         x.wait = 0;
         const b1 = stepOf(x);
         if (b1 >= 0)
-          put({ at: x.at.slice(), ready: x.ready.slice(), next: x.next.slice(), lost: x.lost.slice(), since: x.since.slice(), long: x.long, free: x.free, own: false, clearAt, wait: 0, cost: x.cost, up: x, move: { k, from: was.at, move: mi, start: begin, end } }, b1);
+          put({ at: x.at.slice(), ready: x.ready.slice(), came: x.came.slice(), next: x.next.slice(), lost: x.lost.slice(), since: x.since.slice(), long: x.long, free: x.free, own: false, clearAt, wait: 0, cost: x.cost, up: x, move: { k, from: was.at, move: mi, start: begin, end } }, b1);
         x.at[k] = was.at;
         x.ready[k] = now;
+        x.came[k] = was.came;
         x.next[k] = was.next;
         x.lost[k] = was.lost;
         x.since[k] = was.since;

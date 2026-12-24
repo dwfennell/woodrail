@@ -2,6 +2,7 @@ import { describe, it } from "vitest";
 import { Layout } from "../track";
 import { driveOf } from "../sim/train-cars";
 import { SIM_HZ } from "../sim";
+import { loading } from "./fuzz-loading";
 import { HarnessRun, INVARIANTS } from "./harness";
 import { watchSignals } from "./plan-signal-watch";
 import { fuzz } from "./scenarios";
@@ -11,7 +12,10 @@ import { fuzz } from "./scenarios";
  * scripts/off-on.mjs, shards it and prints the table). One line of JSON a run. Skipped unless OFFON=1.
  *
  * OFFON_SEEDS: the seeds, comma separated. OFFON_SECONDS: how long (default 600). OFFON_ONLY: "plain" or "signals";
- * OFFON_MODES: "off", "on" (default both).
+ * OFFON_MODES: "off", "on" (default both). "loading": the seed's layout, trains and lines in the game's own economy
+ * (no signals), its stops forests and sawmills in turn: trains stop, load and unload, which the harness's run through.
+ * What two trains lose to each other is mostly while one is worked, so a plan level with off in the harness can be well
+ * behind here (2026-12-24: two trains and a spare siding, 53 stops to 32).
  *
  * **Stalled**, the same for both: a stall began (`Stalls.begun`: a ring of waits said on the cards, as the fuzz counts
  * it), **or** a lever-on train stood `DEAD_S` on end, or was still standing so at the end, whatever its card says. The second is read off the
@@ -21,13 +25,14 @@ const ENV: Record<string, string | undefined> = (globalThis as { process?: { env
 const SECONDS = Number(ENV.OFFON_SECONDS ?? 600);
 const SEEDS = (ENV.OFFON_SEEDS ?? "").split(",").filter(Boolean).map(Number);
 const MODES = (ENV.OFFON_MODES ?? "off,on").split(",");
-const VARIANTS = ENV.OFFON_ONLY ? [ENV.OFFON_ONLY] : ["plain", "signals"];
+const VARIANTS = ENV.OFFON_ONLY ? ENV.OFFON_ONLY.split("+") : ["plain", "signals"];
 
 describe.skipIf(!ENV.OFFON)("the dispatcher off and on, the fuzz's seeds", () => {
   for (const seed of SEEDS)
     for (const variant of VARIANTS)
       for (const mode of MODES)
         it(`seed ${seed} ${variant} ${mode}`, () => {
+          if (variant === "loading") return console.log(`OFFON ${JSON.stringify({ seed, variant, mode, ...loading(seed, mode === "on", SECONDS), economy: undefined })}`);
           const was = HarnessRun.dispatch;
           HarnessRun.dispatch = mode === "on";
           try {

@@ -5,6 +5,7 @@
  *
  *   npm run off-on                                     (200 seeds × 600 s, both modes)
  *   npm run off-on -- --seeds 22,34 --only signals --modes on [--seconds 600] [--shards 4] [--out runs.json]
+ *   npm run off-on -- --only loading                   (the same layouts in the game's economy: trains stop and load)
  *   npm run off-on -- --against runs.json              (this run's modes against one written before, seed by seed)
  *
  * Stalled is one definition for both: a stall said on the cards, or a lever-on train standing DEAD_S seconds on end or at
@@ -59,7 +60,7 @@ const dead = (r) => r.longest.some((s) => s >= DEAD_S);
 const stalled = (r) => said(r) || dead(r);
 const show = (r) => `${r.stops.join("/")}${stalled(r) ? ` STALLED ${r.firstStall ?? "-"} s ${r.why.map((w) => w ?? "-").join("/")}, longest ${r.longest.join("/")}` : ""}${r.needless ? ` against ×${r.needless}` : ""}${r.broke.length ? ` breaks ${r.broke.join(",")}` : ""}`;
 
-for (const variant of ["plain", "signals"]) {
+for (const variant of ["plain", "signals", "loading"]) {
   for (const mode of ["off", "on"]) {
     const rs = rows.filter((r) => r.variant === variant && r.mode === mode);
     if (rs.length === 0) continue;
@@ -88,7 +89,7 @@ function compare(was, now, variant, label) {
 }
 const of = (rs, variant, mode) => rs.filter((r) => r.variant === variant && r.mode === mode);
 const before = opt("against", "") ? JSON.parse(readFileSync(opt("against", ""), "utf8")) : null;
-for (const variant of ["plain", "signals"]) {
+for (const variant of ["plain", "signals", "loading"]) {
   if (before) for (const mode of ["off", "on"]) compare(of(before, variant, mode), of(rows, variant, mode), variant, `before → now, ${mode}`);
   else compare(of(rows, variant, "off"), of(rows, variant, "on"), variant, "off → on");
 }
