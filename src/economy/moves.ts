@@ -442,7 +442,10 @@ export class Moves {
         const outBy = prev?.pieceId === loop.a ? loop.b : loop.a;
         const otherRoad = loop.roads[0] === slot ? loop.roads[1] : loop.roads[0];
         // (The other road runs against a one-way signal its own (`slot`, the router's) doesn't: never taken in its place.)
-        const ownOnly = !loose && layout.signalCount > 0 && !!prev && this.otherAgainst(topo, prev, slot, otherRoad, target, own);
+        // (But for a closed ring of waits with the train in its own road, which nothing else would end: `ringWith`.)
+        const signed = !loose && layout.signalCount > 0 && !!prev && this.otherAgainst(topo, prev, slot, otherRoad, target, own);
+        const cross = signed && depth === 0 && this.ringWith(st.engine, this.slotUser(info, slot, st.engine));
+        const ownOnly = signed && !cross;
         let blockedBy = -1;
         let keepSameWay = false;
         let sameWay = false;
@@ -490,9 +493,10 @@ export class Moves {
         }
         // (Its own road or none, whatever `into` says.)
         if (ownOnly) calls = slot;
+        else if (cross) calls = undefined;
         // (Only the roads trains in at this end may take: with the far end pinned, the one its trains don't use.)
         const end = prev?.pieceId === loop.a ? 0 : prev?.pieceId === loop.b ? 1 : -1;
-        let into: readonly number[] = end === -1 ? loop.roads : loop.into[end];
+        let into: readonly number[] = end === -1 || cross ? loop.roads : loop.into[end];
         // (The road left for trains coming the other way (`Loop.left`) too, where the one in its own waits for this one:
         // standing at its stop there, say, on the road one-way signals keep this one to.)
         if (!loose && end !== -1 && loop.left[end] !== -1 && calls === undefined) {
@@ -1283,6 +1287,14 @@ export class Moves {
       x = w.wait.engine;
     }
     return false;
+  }
+
+  /**
+   * Do trains `engine` and `u` both stand waiting in one closed ring of waits, each on the other (directly, or by way of
+   * others)? Not where either is merely busy: moving, holding a move, or waiting on a train that isn't in the ring.
+   */
+  private ringWith(engine: number, u: number): boolean {
+    return u !== -1 && this.standing(engine) && this.standing(u) && this.waitsFor(engine, u) && this.waitsFor(u, engine);
   }
 
   /** The switch train `u` leaves loop road `slot` by. */

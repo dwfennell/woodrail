@@ -129,7 +129,7 @@ describe("a loop with a one-way signal on one road (dispatcher off)", { timeout:
     }
   };
 
-  it("its own road busy with a train coming the other way: it waits in the loop before, then goes by its own road", () => {
+  it("its own road merely busy, with a train coming the other way: it waits in the loop before, then goes by its own road", () => {
     // (That one has a stop on the side road.)
     const { r, wentAt } = twoLoops((a, far, east) => [{ pieceId: east[0], reversed: true, stops: [far.side[1], a], next: 0, line: 1, cars: CARS }]);
     expect(wentAt).toBeGreaterThan(0);
@@ -155,6 +155,23 @@ describe("a loop with a one-way signal on one road (dispatcher off)", { timeout:
       expect(Math.min(...r.arrivals), `${road}: ${r.arrivals.join("/")}`).toBeGreaterThanOrEqual(6);
       expect(broken(r), road).toEqual([]);
     }
+  });
+
+  it("a closed ring of waits: each stands for the other's place, so one crosses against the signal, once, and both run", () => {
+    // (Each road one way. A train put down on the road for trains going west faces east, for B; the one standing at B wants
+    // that road. Neither can ever go unless one takes the other road, against its signal.)
+    const { r, w } = run(
+      (x) => [out(x.main[1], 0), out(x.side[1], 1)],
+      (x) => [
+        { pieceId: x.main[1], stops: [x.a, x.b], next: 1, line: 1, cars: CARS },
+        { pieceId: x.east[2], reversed: true, stops: [x.a, x.b], next: 0, line: 1, cars: CARS },
+      ],
+      300,
+    );
+    expect(w.against).toBe(1);
+    expect(r.stalls.begun).toBe(0);
+    expect(Math.min(...r.arrivals), r.arrivals.join("/")).toBeGreaterThanOrEqual(6);
+    expect(broken(r)).toEqual([]);
   });
 
   it("a hand-run train among them: the two pass, neither ever stands for good", () => {
