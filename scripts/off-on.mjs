@@ -17,6 +17,12 @@ import { cpus } from "node:os";
 /** A train standing this long (s) on end counts as stalled, whatever its card says. */
 const DEAD_S = 120;
 
+/**
+ * With signals, seeds that jam with the dispatcher on only because of a one-way signal (`src/routing/aside-one-way.test.ts`):
+ * nothing can pass but against it, and the user calls that a legitimate jam (2026-12-24). Counted apart. (34 and 165 with it off too.)
+ */
+const ONE_WAY_JAMS = new Set([7, 34, 52, 66, 93, 94, 100, 105, 125, 141, 151, 158, 159, 165, 189, 192, 197]);
+
 const args = process.argv.slice(2);
 const opt = (name, def) => {
   const i = args.indexOf(`--${name}`);
@@ -58,7 +64,9 @@ for (const variant of ["plain", "signals"]) {
     const rs = rows.filter((r) => r.variant === variant && r.mode === mode);
     if (rs.length === 0) continue;
     console.log(`${variant} ${mode}: ${rs.length} seeds, stalled ${rs.filter(stalled).length} (said ${rs.filter(said).length}, stood ${DEAD_S} s ${rs.filter(dead).length}), stops ${sum(rs.flatMap((r) => r.stops))}, one-way signals run against needlessly ${sum(rs.map((r) => r.needless))} (${rs.filter((r) => r.needless > 0).length} seeds), broke ${rs.filter((r) => r.broke.length).map((r) => `${r.seed}:${r.broke.join("+")}`).join(" ") || "none"}`);
-    console.log(`  stalled: ${rs.filter(stalled).map((r) => r.seed).join(" ")}`);
+    const jams = variant === "signals" ? rs.filter((r) => stalled(r) && ONE_WAY_JAMS.has(r.seed)) : [];
+    console.log(`  stalled: ${rs.filter((r) => stalled(r) && !jams.includes(r)).map((r) => r.seed).join(" ")}`);
+    if (jams.length > 0) console.log(`  … only because of a one-way signal, ${jams.length}: ${jams.map((r) => r.seed).join(" ")}`);
   }
 }
 /** Two runs of each seed set side by side: the seeds that stall in one only, and those with fewer or more stops. */

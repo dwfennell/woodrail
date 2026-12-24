@@ -156,6 +156,11 @@ export interface SectionsHost {
    * granted coming the other way (the router's `routedOn`)? A train on no line is booked onto a loop's other road then.
    */
   routedOn?(pieceId: number, exit: number): boolean;
+  /**
+   * With the dispatcher on: does a train never step aside past a one-way signal its own way needn't meet (`asideAgainst`)?
+   * The user, 2026-12-24: a line that only runs so is a bad setup, "a legitimate jam". Off, it does, as before.
+   */
+  strictAside?(): boolean;
   /** With the dispatcher on: is that road free of routed trains' track for train `trainId`'s length (the router's `clearOfRouted`)? */
   clearOfRouted?(pieceId: number, exit: number, trainId: number): boolean;
 }

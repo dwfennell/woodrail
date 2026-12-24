@@ -88,6 +88,7 @@ export class Traffic {
       dispatchedWay: (engine) => this.dispatcher?.grantedWay(engine)?.pieces,
       dispatchedWaitsOn: (engine) => this.dispatcher?.waitsOnFor(engine) ?? -1,
       dispatchedStood: (engine) => this.dispatcher?.stoodFor(engine) ?? -1,
+      strictAside: () => !!this.dispatcher,
       drive: (train) => host.drive(train),
       restsAt: (pieceId) => this.router.defaultOf(pieceId),
       keep: (engine) => this.router.ways.of(host.owner(engine)),
