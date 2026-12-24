@@ -105,7 +105,7 @@ export class TrayPictures {
   }
 
   /**
-   * Only the title's pictures now; the tray's are drawn after the title's up (see `drawTray`), the tray showing each
+   * Only the title's pictures now; the tray's are drawn after the title's up (see `startTray`), the tray showing each
    * piece's drawn icon till then.
    */
   drawTitleArt(): void {
@@ -113,23 +113,23 @@ export class TrayPictures {
     this.draw([...TRACK_ITEMS, ...TRAIN_ITEMS].filter(isTitleArt));
   }
 
-  /** The industries' pictures, once Game mode's models are in. */
+  /** Start drawing the industries' pictures, once Game mode's models are in (`traySaved` waits for them too). */
   drawIndustries(): void {
-    for (const key of this.draw(INDUSTRY_ITEMS)) this.drawn(key);
+    this.traySaved = Promise.all([this.traySaved, this.drawPaced(INDUSTRY_ITEMS)]).then(() => {});
   }
 
   /** Start drawing the trays' pictures (`traySaved` settles once they're all saved). */
   startTray(): void {
-    this.traySaved = this.drawTray();
+    this.traySaved = Promise.all([this.traySaved, this.drawPaced([...TRACK_ITEMS, SIGNAL_ITEM, ONE_WAY_SIGNAL_ITEM, ...TRAIN_ITEMS])]).then(() => {});
   }
 
   /**
-   * The track and train trays' pictures not saved from an earlier visit: drawn once the title's up, one a frame (each
-   * piece once it's carved), and saved together at the end.
+   * The pictures of `wanted` not saved from an earlier visit: drawn one a frame, each piece once it's carved (before, an
+   * industry's was drawn with its track's stand-in, a plank with no grooves, and kept so), and saved together at the end.
    */
-  private async drawTray(): Promise<void> {
+  private async drawPaced(wanted: readonly TrayItem[]): Promise<void> {
     const { game } = this.host;
-    const items = [...TRACK_ITEMS, SIGNAL_ITEM, ONE_WAY_SIGNAL_ITEM, ...TRAIN_ITEMS].filter((item) => !this.thumbnails.has(trayKey(item)));
+    const items = wanted.filter((item) => !this.thumbnails.has(trayKey(item)));
     if (items.length === 0) return;
     // One a frame in one studio, each read back without waiting for the graphics card and encoded off the main thread
     // (`drawAsync`): eight at once, read back on the spot, held the game about half a second a time on a slow machine,
