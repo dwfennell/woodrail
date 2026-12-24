@@ -254,7 +254,7 @@ describe("the station house in the rows' style", () => {
   });
 
   it("the roof's flat top is long enough for the town's sign to stand on: its posts are 28 either side of the middle, 2.4 thick", () => {
-    const roofs = parts(true).filter((p) => p.box.max.y > 64 && p.box.max.y - p.box.min.y > 6 && p.box.max.y - p.box.min.y < 12);
+    const roofs = parts(true).filter((p) => p.box.max.y > 64 && p.box.max.y - p.box.min.y > 6 && p.box.max.y - p.box.min.y < 12 && p.box.max.x - p.box.min.x > 20 && p.box.max.z - p.box.min.z > 20);
     expect(roofs).toHaveLength(1);
     // (Measured on the roof's own geometry: how far its top face reaches along the station.)
     expect(STATION_ROOF_FLAT / 2).toBeGreaterThanOrEqual(28 + 2.4);

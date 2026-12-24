@@ -13,6 +13,7 @@ import { gpuOnly } from "./gpu-only";
 import { setCullBox, tileAt } from "./dressing/tiles";
 import type { Materials } from "./materials";
 import { TIMBER_DECK } from "./train-models";
+import { woodUv } from "./wood-uv";
 import { dressIndustry, PAD_H, pallet } from "./industry-dressing";
 import { nonIndexed } from "./non-indexed";
 import { HEAP_COLORS, HEAP_KINDS, HEAP_PROFILE, HOPPER_HEAP, hopperLook, type HeapKind } from "./hopper-load";
@@ -969,7 +970,7 @@ export class DepotView {
     };
     // The yard: an industry's own ground and props, or the plain beech pad; then a pallet under each pile.
     const add = (m: Material, g: BufferGeometry, t: number, l: number, y: number) => b.add(m, place(g, t, l, y));
-    if (layout.pad && !dressIndustry(site.depot.role, add, mats)) b.add(mats.blockWood, place(new RoundedBoxGeometry(layout.pad.w, PAD_H, layout.pad.d, 2, 1.5), layout.pad.t, layout.pad.l, PAD_H / 2));
+    if (layout.pad && !dressIndustry(site.depot.role, add, mats)) b.add(mats.blockWood, place(woodUv(new RoundedBoxGeometry(layout.pad.w, PAD_H, layout.pad.d, 2, 1.5)), layout.pad.t, layout.pad.l, PAD_H / 2));
     if (layout.pad && site.depot.role !== "school") {
       for (const kind of CARGO_KINDS) {
         const spot = layout.piles[kind];

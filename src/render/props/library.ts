@@ -226,7 +226,7 @@ export class PropLibrary {
     const key = `${variant}@${detail}${row ? "@row" : ""}`;
     let kit = this.kits.get(key);
     // Fewer segments than the catalogue viewer's: props are small on screen, and many (but see `Asset.detail`).
-    if (!kit) this.kits.set(key, (kit = new Kit(this.mats, detail, row ? rowPaint(variant) : variant === 0 ? undefined : (c) => shiftHue(c, variant))));
+    if (!kit) this.kits.set(key, (kit = new Kit(this.mats, detail, row ? (variant === UNPAINTED ? undefined : rowPaint(variant)) : variant === 0 ? undefined : (c) => shiftHue(c, variant))));
     return kit;
   }
 }
@@ -300,8 +300,15 @@ function stackedModel(floors: ReadonlyMap<string, Object3D>, asset: string, stor
   return root;
 }
 
-/** The model a placed prop is drawn with: its own, or for a clock (`CLOCK_ASSETS`), its model bare of its hands. */
+/** The `variant` of a row model left in its stand-in colours (`ROW_SLOTS`). */
+const UNPAINTED = -1;
+
+/**
+ * The model a placed prop is drawn with: its own, or for a clock (`CLOCK_ASSETS`), its model bare of its hands. A row's
+ * is the same one whatever its colours: its paint gives it those as it's drawn (`RowVariants`).
+ */
 export function drawnKey(asset: string, variant?: number, storeys?: number): string {
+  if (isRow(asset)) variant = UNPAINTED;
   return CLOCK_ASSETS.has(asset) || (SPINNERS[asset] && !storeys) ? modelKey(asset, variant, storeys) + BARE : modelKey(asset, variant, storeys);
 }
 
@@ -413,8 +420,8 @@ export function bake(root: Object3D, mats: Materials, opts: { slabs?: boolean; w
     b.add(material, mesh.geometry.clone().applyMatrix4(mesh.matrixWorld));
   });
   const parts = [...b.merged()].map(([material, geometry]) => {
-    // Every part in a material is drawn from one batch, which needs the same attributes throughout.
-    if (!geometry.getAttribute("uv")) geometry.setAttribute("uv", new BufferAttribute(new Float32Array(geometry.getAttribute("position").count * 2), 2));
+    // Every part in a material is drawn from one batch, which needs the same attributes throughout (the paint's has no uv).
+    if (material !== mats.paint && !geometry.getAttribute("uv")) geometry.setAttribute("uv", new BufferAttribute(new Float32Array(geometry.getAttribute("position").count * 2), 2));
     // Kept, batched and drawn many times: welded and in compact vertices (see `compact`; a batcher it's merged into
     // again takes it back as floats).
     return { material, geometry: compact(geometry) };
@@ -518,7 +525,7 @@ export function clockHandsOf(root: Object3D, mats: Materials): ClockHands | null
         b.add(material, mesh.geometry.clone().applyMatrix4(tmp.multiplyMatrices(toLocal, mesh.matrixWorld)));
       });
       const parts = [...b.merged()].map(([material, geometry]) => {
-        if (!geometry.getAttribute("uv")) geometry.setAttribute("uv", new BufferAttribute(new Float32Array(geometry.getAttribute("position").count * 2), 2));
+        if (material !== mats.paint && !geometry.getAttribute("uv")) geometry.setAttribute("uv", new BufferAttribute(new Float32Array(geometry.getAttribute("position").count * 2), 2));
         return { material, geometry: compact(geometry) };
       });
       if (parts.length > 0) hands.push({ kind: o.name as "hour" | "minute", base: o.matrixWorld.clone(), parts });

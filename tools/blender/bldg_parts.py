@@ -79,6 +79,11 @@ def _window(k, w, h, cross):
             g.add(k.box(k.paint(WIN), 1.4, h, pane, 0, 0, 0, side * (pane + 1.4) / 2))
     else:
         g.add(k.box(k.paint(WIN), 1.3, h, w, 0.6, 0, 0, 0, seg=1))
+    # Carved woodwork (through the wall, as the pane is, so either face shows it): uprights, a head and a deeper sill.
+    for side in (-1, 1):
+        g.add(k.box(k.paint(FRAME), 2.4, h + 0.8, 1.1, 0, 0, -0.4, side * (w / 2 + 0.4)))
+    g.add(k.box(k.paint(FRAME), 3.0, 1.2, w + 3.4, 0, 0, h + 0.2, 0))
+    g.add(k.box(k.paint(FRAME), 4.2, 1.2, w + 4.0, 0.3, 0, -1.4, 0, seg=1))
     return g
 
 
@@ -96,6 +101,11 @@ def _door(k, color, w, h):
     """A printed-look door round the origin in the y/z plane: a painted panel standing just proud of the wall."""
     g = Node()
     g.add(k.box(k.paint(color), 1.3, h, w, 0.8, 0, 0, 0, seg=1))
+    for side in (-1, 1):
+        for y0, tall in ((0.09, 0.33), (0.52, 0.36)):
+            g.add(k.box(k.paint(color), 2.1, h * tall, w * 0.32, 0, 0, h * y0, side * w * 0.22))
+        g.add(k.box(k.paint(FRAME), 2.4, h + 0.8, 1.3, 0, 0, 0, side * (w / 2 + 0.5)))
+    g.add(k.box(k.paint(FRAME), 3.6, 1.4, w + 4.2, 0.3, 0, h + 0.4, 0, seg=1))
     # Through the panel so either outward-facing wall shows the brass pull.
     g.add(k.cylX(k.paint("#bc9255"), min(1.2, w * 0.1), 2.8, 0, h * 0.47, w * 0.29, 12))
     return g

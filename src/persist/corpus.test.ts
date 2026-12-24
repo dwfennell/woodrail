@@ -14,6 +14,7 @@ import { Progress } from "../game/progress";
 import { isFree, THING_RULES, type ThingId } from "../game/things";
 import { deserializeWorld, describeLoad, MIGRATES_FROM, modeKeys, newLoadReport, PROGRESS_KEY, SAVE_VERSION, serializeWorld } from "./save";
 import { saveSchemas } from "./schemas";
+import { isRow, ROW_BODIES } from "../props/rows";
 
 const glob = (g: Record<string, unknown>): [string, string][] => Object.entries(g as Record<string, string>);
 const TEXTS = [
@@ -79,6 +80,19 @@ describe("the save corpus: every save in the repo loads and round-trips", () => 
   it("holds a save of every older version that still loads", () => {
     const versions = new Set(entries.map((e) => (e.save as { version: number }).version));
     for (let v = MIGRATES_FROM; v <= SAVE_VERSION; v++) expect(versions.has(v), `a v${v} save`).toBe(true);
+  });
+
+  it("gives the towns of a save from before roofs had colours more than red ones", () => {
+    const e = entries.find((x) => x.file.endsWith("2026-11-23-teal-line-double-track.txt"))!;
+    const roofs = (variants: (number | undefined)[]) => new Set(variants.map((v) => Math.floor((v ?? 0) / ROW_BODIES.length)));
+    const old = (e.save as { props: { building?: number; variant?: number }[] }).props.filter((p) => p.building !== undefined);
+    expect(roofs(old.map((p) => p.variant))).toEqual(new Set([0]));
+    const w = deserializeWorld(structuredClone(e.save), { sandbox: false });
+    if (!w.ok) throw new Error(w.error);
+    for (const town of w.value.landscape.towns.slice(0, 4)) {
+      const rows = [...w.value.props.all()].filter((p) => p.town === town.id && p.building !== undefined && isRow(p.asset));
+      expect(roofs(rows.map((p) => p.variant)).size, town.name).toBeGreaterThan(1);
+    }
   });
 
   it.each(entries.map((e) => [e.file.replace(/^(\.\.\/)+/, ""), e] as const))("%s", (_name, e) => {

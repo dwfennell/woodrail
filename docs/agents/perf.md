@@ -151,6 +151,11 @@ so memory is a budget like frame time. Measure with `tools/perf/memory.mjs` (abo
   dolls), `pickable` what a raycast hits (ruins, depots: positions and index kept). Don't mark a cache's sources, what
   is merged or cloned later, or anything that's disposed and drawn again: a freed geometry uploaded again draws
   nothing (it says so in the console). Its normals and colours are made compact too (`compact-vertices.ts`).
+- **The merged paint has no uv** (`Batcher`): its shader lays the grain by position (`stained`, `src/render/woodblock.ts`),
+  so a painted vertex is 21 bytes, not 29, and corners that differed only in uv weld. Geometry drawn in `mats.paint`
+  needs no uv; don't give a material with a map geometry made for the paint.
+- **Models**: `npm run models` leaves out triangles buried in another part (`tools/blender/cull-hidden.mjs`), so blocks can
+  be set into each other freely.
 - **Prop models**: baked in compact vertices; a plain model's geometry is let go once its batch has it
   (`PropLibrary.release`) and baked again if it's wanted (a prop picked up, a tray picture).
 - **Textures**: most of the GPU's texture memory is render targets (the shadow map, the post passes), not maps. The

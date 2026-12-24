@@ -11,9 +11,16 @@ export const isRow = (asset: string): boolean => asset.startsWith("row-");
 
 /** The body colours a row building can wear, and each one's door. (The first four are what an old save's 0 to 3 mean.) */
 export const ROW_BODIES = ["#f3e7cb", "#c8483a", "#e6ae3e", "#57a394", "#3f6fb0", "#d98a6a", "#a9c4cf", "#7d9a4a"] as const;
-const ROW_DOORS = ["#2f6048", "#f3e7cb", "#3f6fb0", "#f3e7cb", "#f3e7cb", "#2f6048", "#c8483a", "#f3e7cb"] as const;
+export const ROW_DOORS = ["#2f6048", "#f3e7cb", "#3f6fb0", "#f3e7cb", "#f3e7cb", "#2f6048", "#c8483a", "#f3e7cb"] as const;
 /** The roof colours: tile, slate, moss, brown. */
 export const ROW_ROOFS = ["#b9462f", "#4d5d6e", "#2f6048", "#7a5a48"] as const;
+
+/**
+ * The other roofs' paints, each a hair off the toy's own (red, blue, yellow, leaf green, slate, brick, near-black,
+ * the cathedral's lead), too little to see: so the paint's shader knows a roof, and shingles it, from a red wagon or a
+ * blue door (`src/render/woodblock.ts`). tools/blender/kit.py's `ROOF_PAINT` gives a model's gable roofs these.
+ */
+export const ROOF_PAINTS = { red: "#c54530", blue: "#2c69b2", yellow: "#e3b22d", green: "#3a8c4b", slate: "#47525d", brick: "#a5523a", dark: "#2f3034", lead: "#586d83", shed: "#7a8592" } as const;
 
 /** The colours a row model's slots take for a prop's `variant`: a body (and its door) and a roof, the same in every town. */
 export function rowColours(variant: number): { body: string; second: string; roof: string; door: string } {
@@ -22,10 +29,13 @@ export function rowColours(variant: number): { body: string; second: string; roo
   return { body: ROW_BODIES[body], second: ROW_BODIES[secondOf(body)], roof: ROW_ROOFS[Math.floor(v / ROW_BODIES.length) % ROW_ROOFS.length], door: ROW_DOORS[body] };
 }
 
-/** The stand-in colours a row model is made in (tools/blender/bldg_rows.py), and what each becomes for `variant`. */
+/** The stand-in colours a row model is made in (tools/blender/bldg_rows.py): nothing else on the map wears them. */
+export const ROW_SLOTS = { body: "#ff00a0", second: "#ffa000", roof: "#00ffa0", door: "#a000ff" } as const;
+
+/** What each stand-in colour becomes for `variant`. */
 export function rowPaint(variant: number): (colour: string) => string {
   const c = rowColours(variant);
-  const swap: Record<string, string> = { "#ff00a0": c.body, "#ffa000": c.second, "#00ffa0": c.roof, "#a000ff": c.door };
+  const swap: Record<string, string> = { [ROW_SLOTS.body]: c.body, [ROW_SLOTS.second]: c.second, [ROW_SLOTS.roof]: c.roof, [ROW_SLOTS.door]: c.door };
   return (colour) => swap[colour] ?? colour;
 }
 
@@ -48,7 +58,7 @@ export function townPalette(seed: number, townId: number, level: number): RowPal
 }
 
 /** The second house's body colour for a body (a pair's, a terrace's: three on round the list, so the two never match). */
-const secondOf = (body: number): number => (body + 3) % ROW_BODIES.length;
+export const secondOf = (body: number): number => (body + 3) % ROW_BODIES.length;
 
 /**
  * A new slice's `variant`: from the town's palette by `hash` (its squares' and its town's). Never the body colour of
@@ -70,8 +80,29 @@ export function rowVariant(palette: RowPalette, hash: number, besides: readonly 
       body = c;
     }
   }
-  const roof = palette.roofs[(h >>> 8) % palette.roofs.length];
-  return body + ROW_BODIES.length * roof;
+  return body + ROW_BODIES.length * roofFor(palette, h);
+}
+
+/** What a building's colours are drawn by: its first square, and its town. */
+export const rowHash = (cell: number, townId: number): number => hashInts(cell, townId, 0x51ce);
+
+/** The roof (an index into `ROW_ROOFS`) a building with this hash takes from its town's palette. */
+const roofFor = (palette: RowPalette, hash: number): number => palette.roofs[((hash >>> 0) >>> 8) % palette.roofs.length];
+
+/** How many numbers an old save's town building could have (its hue shift, 0 to 3): all bodies under the first roof. */
+const OLD_VARIANTS = 4;
+
+/**
+ * An old save's `variant` (0 to 3: from before roofs had colours) with the roof its building would be built with today,
+ * its body kept. One that could have been built red today, in a small town's palette or a city's, is left as it is: so a
+ * building made since never changes, and nothing changes twice.
+ */
+export function reroofed(variant: number, seed: number, townId: number, cell: number): number {
+  if (variant >= OLD_VARIANTS) return variant;
+  const hash = rowHash(cell, townId);
+  const roof = roofFor(townPalette(seed, townId, 0), hash);
+  if (roof === 0 || roofFor(townPalette(seed, townId, 3), hash) === 0) return variant;
+  return variant + ROW_BODIES.length * roof;
 }
 
 /** The row models, by the squares their lot has. */

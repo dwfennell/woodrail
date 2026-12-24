@@ -1,6 +1,7 @@
 import { type BufferGeometry, CylinderGeometry, type Material } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import type { DepotRole } from "../economy";
+import { ROOF_PAINTS } from "../props/rows";
 import { type CraneSpec, GANTRY_HALF } from "./depot-layout";
 import type { Materials } from "./materials";
 
@@ -90,19 +91,19 @@ export const CODE_MACHINES: Record<string, (add: Add, mats: Materials, t: number
 };
 
 export const INDUSTRY_MODELS: Partial<Record<DepotRole, { part: string; slots: Record<string, string> }>> = {
-  workshop: { part: "industry-workshop", slots: { roof: "#2f6db5", doors: "#c8442f", sign: "#e6b52c" } },
-  sawmill: { part: "industry-sawmill-shed", slots: { roof: "#c8442f" } },
-  forest: { part: "industry-forest-hut", slots: { roof: "#3c8f4e" } },
-  farm: { part: "industry-farm", slots: { silo: "#f0ebe0", roof: "#c8442f" } },
+  workshop: { part: "industry-workshop", slots: { roof: ROOF_PAINTS.blue, doors: "#c8442f", sign: "#e6b52c" } },
+  sawmill: { part: "industry-sawmill-shed", slots: { roof: ROOF_PAINTS.red } },
+  forest: { part: "industry-forest-hut", slots: { roof: ROOF_PAINTS.green } },
+  farm: { part: "industry-farm", slots: { silo: "#f0ebe0", roof: ROOF_PAINTS.red } },
   mill: { part: "industry-mill", slots: { cap: "#2f6db5" } },
-  quarry: { part: "industry-quarry", slots: { roof: "#c8442f" } },
+  quarry: { part: "industry-quarry", slots: { roof: ROOF_PAINTS.red } },
   // (In the goods-shed kit's look and colours, bldg-goods-shed: no slots.)
   warehouse: { part: "industry-warehouse", slots: {} },
   mine: { part: "industry-mine", slots: {} },
   carpenter: { part: "industry-carpenter", slots: {} },
   smithy: { part: "industry-smithy", slots: {} },
   power: { part: "industry-power", slots: {} },
-  harbour: { part: "industry-harbour", slots: { roof: "#2f6fb0" } },
+  harbour: { part: "industry-harbour", slots: { roof: ROOF_PAINTS.blue } },
   foundry: { part: "industry-foundry", slots: {} },
 };
 

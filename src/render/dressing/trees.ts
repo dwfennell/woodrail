@@ -21,6 +21,7 @@ import { byTile, setCullBox } from "./tiles";
 import type { Materials } from "../materials";
 import { mapBoardGrain } from "../wood-grain";
 import { nonIndexed } from "../non-indexed";
+import { compactVertices } from "../compact-vertices";
 
 export const MAX_LEAN = 0.05;
 const JITTER = 14;
@@ -308,7 +309,7 @@ function crownGeometry(id: CrownId, round: number, lowDetail: boolean, coarse = 
 const shapes = new Map<string, BufferGeometry>();
 function shape(key: string, make: () => BufferGeometry): BufferGeometry {
   let g = shapes.get(key);
-  if (!g) shapes.set(key, (g = make()));
+  if (!g) shapes.set(key, (g = compactVertices(make())));
   return g;
 }
 

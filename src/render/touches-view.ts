@@ -276,12 +276,16 @@ function bench(put: Put, v: number): void {
   put("#fbf6ec", new BoxGeometry(5.4, 4.2, 0.4).rotateX(0.35), x, 11.8, -2.2);
 }
 
+/** The child's coat and hat, by the town's name's hash. (`>>>`: the hash is unsigned; `>>` made it negative for half the
+ *  towns, whose child then had no colour.) */
+export const kidPaints = (v: number): { coat: string; hat: string } => ({ coat: COATS[(v >>> 4) % COATS.length], hat: COATS[(v >>> 7) % COATS.length] });
+
 /** A child at the end of the platform, facing the track (the arm that waves is drawn apart). */
 function kid(put: Put, v: number): void {
-  const coat = COATS[(v >> 4) % COATS.length];
+  const { coat, hat } = kidPaints(v);
   put(coat, new CylinderGeometry(2, 2.5, 8.5, 10), 0, 4.25, 0);
   put(SKIN, new SphereGeometry(2.4, 10, 8), 0, 11, 0);
-  put(COATS[(v >> 7) % COATS.length], new CylinderGeometry(1.7, 2.5, 1.4, 10), 0, 13.1, 0);
+  put(hat, new CylinderGeometry(1.7, 2.5, 1.4, 10), 0, 13.1, 0);
   // The other arm, down by its side.
   put(SKIN, new BoxGeometry(1.3, 5.6, 1.3), 0, 6.4, -2.6);
 }

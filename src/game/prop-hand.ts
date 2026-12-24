@@ -6,7 +6,7 @@ import { placeOn } from "../props/kinds";
 import { checkProp, propsInRect, scaleFootprint, standsAside, TrackIndex, type Footprint, type PropBlock } from "../props/placement";
 import type { PropPose } from "../props/store";
 import { buildingCells, buildingPose, findBuilding, looksOf, releaseBuilding } from "../props/towns";
-import { modelKey } from "../render/props/library";
+import { drawnKey, modelKey } from "../render/props/library";
 import { FootprintOutline } from "../render/props/outline";
 import { RISER_HEIGHT } from "../track";
 import type { Hud } from "../ui/hud";
@@ -433,7 +433,7 @@ export class PropHand {
     }
     // (A lighthouse says which harbour's boats it brings twice as often, or that it's near none.)
     if (p.asset === LIGHTHOUSE_ASSET && !this.host.propsEditable()) detail = lighthouseWords(g.world, p.x, p.z, (id) => placeName(g.world, id));
-    this.host.hud.showPieceCard(false, g.propLibrary.model(modelKey(p.asset, p.variant))?.name ?? "Model", false, true, false, detail);
+    this.host.hud.showPieceCard(false, g.propLibrary.model(drawnKey(p.asset, p.variant, p.storeys))?.name ?? "Model", false, true, false, detail);
     if (LEVER_PROPS.has(p.asset)) this.showLevers(id);
     this.host.hintDrag();
   }

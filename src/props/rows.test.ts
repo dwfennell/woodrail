@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ROW_ASSETS, ROW_BODIES, ROW_ROOFS, rowAssetIds, rowColours, rowFor, rowVariant, townPalette } from "./rows";
+import { ROW_ASSETS, ROW_BODIES, ROW_ROOFS, rowAssetIds, rowColours, reroofed, rowFor, rowHash, rowVariant, townPalette } from "./rows";
 import { stacks } from "./storeys";
 
 describe("towns in rows: colours and assets", () => {
@@ -27,6 +27,29 @@ describe("towns in rows: colours and assets", () => {
     expect(city.roofs.slice(0, 2)).toEqual(a.roofs);
     expect(city.bodies).toEqual(a.bodies);
     expect([1, 2, 3, 4, 5, 6].some((id) => townPalette(7, id, 2).bodies.join() !== a.bodies.join())).toBe(true);
+  });
+
+  it("an old town's red roofs take its palette's colours, once, their bodies kept", () => {
+    const roofs = new Set<number>();
+    for (let town = 1; town <= 12; town++)
+      for (let cell = 0; cell < 40; cell++)
+        for (let v = 0; v < 4; v++) {
+          const now = reroofed(v, 7, town, cell);
+          expect(now % ROW_BODIES.length).toBe(v);
+          expect(townPalette(7, town, 3).roofs.includes(Math.floor(now / ROW_BODIES.length)) || now === v).toBe(true);
+          expect(reroofed(now, 7, town, cell)).toBe(now);
+          roofs.add(Math.floor(now / ROW_BODIES.length));
+        }
+    expect(roofs.size).toBe(ROW_ROOFS.length);
+  });
+
+  it("a building made since roofs had colours never changes", () => {
+    for (let town = 1; town <= 12; town++)
+      for (const level of [0, 1, 2, 3, 4])
+        for (let cell = 0; cell < 200; cell++) {
+          const v = rowVariant(townPalette(7, town, level), rowHash(cell, town), []);
+          expect(reroofed(v, 7, town, cell)).toBe(v);
+        }
   });
 
   it("a slice never takes the body colour of one beside it", () => {
