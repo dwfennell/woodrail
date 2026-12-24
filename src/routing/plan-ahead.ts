@@ -180,6 +180,12 @@ interface Network {
   tails: number[][];
   /** How long (s) none of its trains has moved. */
   idle: number;
+  /**
+   * Its trains stand where no plan can move them ("": not so): where they stand (`fronts`). It's the dispatcher's, its
+   * tools for a jam and its cards with it, till one of them has come to another piece. Taken up again and again, a jam was never said
+   * nor cleared (own-03, loaded with the trains running).
+   */
+  knot: string;
 }
 
 const now = () => performance.now();
@@ -248,7 +254,7 @@ export class PlanAhead {
         this.forget(id, n, "changed");
       }
     for (const [id, w] of nets)
-      if (!this.nets.has(id)) this.nets.set(id, { sig: w.sig, engines: w.engines, search: null, graph: null, ideal: null, idealOf: "", times: null, on: false, runs: [], list: [], making: null, from: 0, planned: -Infinity, until: 0, retry: 0, none: NONE, first: this.firstOf(w.engines), since: -1, dwell: w.engines.map(() => []), tails: w.engines.map(() => []), idle: 0 });
+      if (!this.nets.has(id)) this.nets.set(id, { sig: w.sig, engines: w.engines, search: null, graph: null, ideal: null, idealOf: "", times: null, on: false, runs: [], list: [], making: null, from: 0, planned: -Infinity, until: 0, retry: 0, none: NONE, first: this.firstOf(w.engines), since: -1, dwell: w.engines.map(() => []), tails: w.engines.map(() => []), idle: 0, knot: "" });
     return changed;
   }
 
@@ -398,19 +404,35 @@ export class PlanAhead {
 
   /** Is a plan being worked out for this train's network, or one found and about to be taken up? */
   awaited(engine: number): boolean {
-    for (const n of this.nets.values()) if (!n.on && (n.search || n.graph) && n.engines.includes(engine)) return true;
+    for (const n of this.nets.values()) if (!n.on && !n.knot && (n.search || n.graph) && n.engines.includes(engine)) return true;
     return false;
   }
 
   /** Granted nothing by the dispatcher just now, its network's first plan being about to be there (`WAIT_MAX`)? */
   waits(engine: number): boolean {
-    for (const n of this.nets.values()) if (n.first >= 0 && !n.on && (n.search || n.graph) && this.host.sim.ticks - n.first < WAIT_MAX && n.engines.includes(engine)) return true;
+    for (const n of this.nets.values()) if (n.first >= 0 && !n.on && !n.knot && (n.search || n.graph) && this.host.sim.ticks - n.first < WAIT_MAX && n.engines.includes(engine)) return true;
     return false;
+  }
+
+  /** Where a network's trains are, by the pieces their fronts are on, and what they're bound for. */
+  private fronts(n: Network): string {
+    const { sim } = this.host;
+    return n.engines
+      .map((e) => {
+        const t = sim.findCar(e)?.train;
+        return `${e}:${t ? this.frontOf(t) : -1}:${this.host.route(e)?.next}`;
+      })
+      .join();
   }
 
   /** Search for a network's plan, and take it over once there is one. */
   private take(n: Network, look: number): void {
     const { sim, layout } = this.host;
+    if (n.knot) {
+      if (look === 0 || this.fronts(n) === n.knot) return;
+      n.knot = "";
+      n.since = -1;
+    }
     if (sim.ticks < n.retry) return;
     if (!n.graph) {
       if (!n.search) {
@@ -766,7 +788,10 @@ export class PlanAhead {
     }
     // (None of them moving, none busy: nothing left that would let another go.)
     n.idle = trains.some((x, k) => x.speed !== 0 || busy[k]) ? 0 : n.idle + ticks / SIM_HZ;
-    if (n.idle > IDLE_S) return this.drop(n, "all stood");
+    if (n.idle > IDLE_S) {
+      n.knot = this.fronts(n);
+      return this.drop(n, "all stood");
+    }
     const t = sim.ticks / SIM_HZ;
     if (!n.making) {
       let late = false;
