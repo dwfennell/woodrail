@@ -7,6 +7,7 @@
  *   npm run off-on -- --seeds 22,34 --only signals --modes on [--seconds 600] [--shards 4] [--out runs.json]
  *   npm run off-on -- --only loading                   (the same layouts in the game's economy: trains stop and load;
  *                                                       loading-signals: with the seeds' signals)
+ *   npm run off-on -- --modes step                     (on only where a train is stuck: the game's switch)
  *   npm run off-on -- --against runs.json              (this run's modes against one written before, seed by seed)
  *
  * Stalled is one definition for both: a stall said on the cards, or a lever-on train standing DEAD_S seconds on end or at
