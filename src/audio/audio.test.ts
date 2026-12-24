@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CARGO_KINDS } from "../economy/cargo";
-import { DROP_LAYER_MS, engineSound, Gate, GUARD_WHISTLE_GAP_MS, IDLE_SUSPEND_MS, loadSound, NEWS, NEWS_GAP_MS, SOFT_SWITCH_GAP_MS, SOLD_GAP_MS, ToyAudio } from "./audio";
+import { DROP_LAYER_MS, engineSound, Gate, GUARD_WHISTLE_GAP_MS, IDLE_SUSPEND_MS, LOAD_GAP_MS, loadSound, NEWS, NEWS_GAP_MS, SOFT_SWITCH_GAP_MS, SOLD_GAP_MS, ToyAudio } from "./audio";
 import { LOOP_MARGIN_S, LOOP_S, PLACES } from "./clips";
 
 /** A gain, frequency or rate: remembers where it was last sent. */
@@ -23,7 +23,9 @@ interface Node {
   loopStart: number;
   loopEnd: number;
   started: boolean;
+  /** Stopped at once; `stopping`, only set to stop later (which never comes while the context sleeps). */
   stopped: boolean;
+  stopping: boolean;
   into: Node | null;
 }
 class FakeContext {
@@ -35,10 +37,11 @@ class FakeContext {
   private node(): Node {
     const n = {
       gain: new Param(), playbackRate: new Param(), frequency: new Param(), Q: new Param(), pan: new Param(0), type: "", buffer: null, loop: false, loopStart: 0, loopEnd: 0,
-      started: false, stopped: false, into: null as Node | null,
+      started: false, stopped: false, stopping: false, into: null as Node | null,
       connect: (to: Node) => (n.into = to),
       start: () => (n.started = true),
-      stop: () => (n.stopped = true),
+      stop: (at?: number) => (at === undefined ? (n.stopped = true) : (n.stopping = true)),
+      disconnect: () => (n.into = null),
     };
     return n as unknown as Node;
   }
@@ -68,7 +71,7 @@ let there: boolean;
 const nameOf = (url: string) => url.split("/").pop()!.replace(".m4a", "");
 /** The one-shots played so far, by file, and the loops sounding with their levels. */
 const shots = () => ctx.sources.filter((s) => !s.loop).map((s) => s.buffer!.name);
-const loops = () => Object.fromEntries(ctx.sources.filter((s) => s.loop && !s.stopped).map((s) => [s.buffer!.name, s.into!.gain.value]));
+const loops = () => Object.fromEntries(ctx.sources.filter((s) => s.loop && !s.stopped && !s.stopping).map((s) => [s.buffer!.name, s.into!.gain.value]));
 const settle = () => vi.advanceTimersByTimeAsync(1);
 
 /** A page tapped once, its clips loaded. */
@@ -201,6 +204,16 @@ describe("what comes in bursts is held back", () => {
     expect(shots().every((s) => s.startsWith("sold"))).toBe(true);
   });
 
+  it("cranes: a busy depot's loads set down together are one sound; one out of view doesn't use up the turn", async () => {
+    await tapped();
+    audio.load("coal", 0, 0);
+    for (let i = 0; i < 8; i++) audio.load("planks", 0.5, 0);
+    expect(shots()).toEqual(["load-wood-1"]);
+    vi.advanceTimersByTime(LOAD_GAP_MS);
+    audio.load("coal", 0.5, 0);
+    expect(shots()).toEqual(["load-wood-1", "load-stone-1"]);
+  });
+
   it("good news: together, only a bigger one is heard, over the smaller", async () => {
     await tapped();
     expect(audio.news("goal")).toBe(true);
@@ -288,9 +301,14 @@ describe("the background and the trains", () => {
   it("mute stops them all; sound on brings them back as they were", async () => {
     await tapped();
     audio.setPlace("meadow", 1);
+    audio.setPlace("woods", 1);
     await settle();
+    audio.setPlace("woods", 0); // (still fading when it's muted)
     audio.setMuted(true);
     expect(loops()).toEqual({});
+    // Ended there and then, their memory let go: the context sleeps, so a stop set for later wouldn't come.
+    expect(ctx.sources).toHaveLength(2);
+    for (const s of ctx.sources) expect([s.stopped, s.buffer, s.into]).toEqual([true, null, null]);
     expect(ctx.state).toBe("suspended");
     audio.setMuted(false);
     expect(Object.keys(loops())).toEqual(["loop-meadow"]);
@@ -344,6 +362,24 @@ describe("the audio context sleeps when nothing's heard", () => {
     expect(ctx.state).toBe("suspended");
     for (const p of PLACES) audio.setPlace(p, 0); // (as each frame may)
     expect(ctx.state).toBe("suspended");
+  });
+
+  it("a background that can't load doesn't keep it awake; one that arrives late wakes it", async () => {
+    there = false;
+    await tapped();
+    audio.setPlace("meadow", 1);
+    await settle();
+    vi.advanceTimersByTime(IDLE_SUSPEND_MS * 3);
+    expect(ctx.state).toBe("suspended");
+    let arrive = () => {};
+    vi.stubGlobal("fetch", (url: string) => new Promise((done) => (arrive = () => done({ ok: true, arrayBuffer: async () => ({ name: nameOf(url) }) }))));
+    audio.setPlace("water", 1);
+    await settle();
+    expect(ctx.state).toBe("suspended");
+    arrive();
+    await settle();
+    expect(ctx.state).toBe("running");
+    expect(Object.keys(loops())).toEqual(["loop-water"]);
   });
 
   it("at once when the page is hidden; shown again, the background goes on", async () => {

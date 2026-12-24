@@ -21,6 +21,9 @@ export const GUARD_WHISTLE_GAP_MS = 1500;
 /** Goods delivered to towns are heard at most once in this long (ms): a busy map makes 4 to 20 deliveries a minute, often in bunches. */
 export const SOLD_GAP_MS = 2000;
 
+/** Cranes' loads are heard at most once in this long (ms): a busy depot sets several down together. */
+export const LOAD_GAP_MS = 300;
+
 /** Good news within this long of other good news is heard only if it's bigger (ms). */
 export const NEWS_GAP_MS = 1500;
 
@@ -134,11 +137,16 @@ const airHz = (far: number): number => 7000 * (1200 / 7000) ** far;
 const isPlace = (name: Loop): name is Place => (PLACES as readonly string[]).includes(name);
 const LOOPS: readonly Loop[] = [...PLACES, ...ENGINE_SOUNDS];
 
+interface LoopNodes {
+  readonly gain: GainNode;
+  readonly src: AudioBufferSourceNode;
+}
+
 /** A loop's state: how loud it's asked to be (0 to 1) and how fast it turns, and its nodes while it sounds. */
 interface LoopState {
   level: number;
   pace: number;
-  playing: { gain: GainNode; src: AudioBufferSourceNode } | null;
+  playing: LoopNodes | null;
   /** Waiting to let its memory go. */
   drop: ReturnType<typeof setTimeout> | null;
 }
@@ -157,6 +165,8 @@ export class ToyAudio {
   private distance = 0;
   private readonly clips = new ClipBank();
   private readonly loops = Object.fromEntries(LOOPS.map((n) => [n, { level: 0, pace: 0, playing: null, drop: null }])) as unknown as Record<Loop, LoopState>;
+  /** Loops on their way out, till they've faded. */
+  private readonly fading = new Set<LoopNodes>();
   muted = false;
   /**
    * A page driven by automation (Playwright's e2e suites, shot and clip scripts: `navigator.webdriver`) makes no
@@ -196,9 +206,9 @@ export class ToyAudio {
     for (const name of ENGINE_SOUNDS) this.clips.want(ctx, name, () => this.drive(name));
   }
 
-  /** Is any loop asked for? */
+  /** Is any loop sounding? (One asked for whose clip isn't there, or can't load, doesn't keep the context awake: its clip arriving wakes it.) */
   private get sounding(): boolean {
-    return !this.muted && LOOPS.some((n) => this.loops[n].level > 0);
+    return LOOPS.some((n) => this.loops[n].playing !== null);
   }
 
   /** About to sound for `ms`: the context is started if it sleeps, and kept awake until that and IDLE_SUSPEND_MS more have passed. (No per-frame work: one timer, armed while awake.) */
@@ -255,6 +265,7 @@ export class ToyAudio {
     this.muted = m;
     if (this.master) this.master.gain.value = this.volume;
     for (const name of LOOPS) this.drive(name);
+    for (const nodes of this.fading) this.cut(nodes);
     if (m) this.sleep();
     else if (this.ctx && !document.hidden) this.loadClips(this.ctx);
   }
@@ -380,8 +391,11 @@ export class ToyAudio {
     this.shot("crash", volume, pan, this.vary());
   }
 
-  /** A crane's load set down, by the goods. */
+  private readonly loads = new Gate(LOAD_GAP_MS);
+
+  /** A crane's load set down, by the goods: of several together, one. */
   load(cargo: CargoKind, volume: number, pan: number): void {
+    if (volume <= 0.02 || !this.loads.open(performance.now())) return;
     this.shot(loadSound(cargo), volume, pan, this.vary());
   }
 
@@ -490,6 +504,16 @@ export class ToyAudio {
     this.drive(name);
   }
 
+  /** End a loop at once and let its memory go. (A stop set for later never comes while the context sleeps.) */
+  private cut(nodes: LoopNodes): void {
+    this.fading.delete(nodes);
+    nodes.src.onended = null;
+    nodes.src.stop();
+    nodes.src.disconnect();
+    nodes.gain.disconnect();
+    nodes.src.buffer = null;
+  }
+
   /** Bring a loop to its level: started when there's none and its clip is there; at 0 faded out and stopped, so nothing keeps the context awake. */
   private drive(name: Loop): void {
     const ctx = this.ctx;
@@ -500,10 +524,16 @@ export class ToyAudio {
     const t = ctx.currentTime;
     if (level === 0) {
       if (loop.playing) {
-        this.wake(glide * 5000); // (heard fading, before the context sleeps)
-        loop.playing.gain.gain.setTargetAtTime(0, t, glide);
-        loop.playing.src.stop(t + glide * 5);
+        const nodes = loop.playing;
         loop.playing = null;
+        if (this.muted) this.cut(nodes);
+        else {
+          this.wake(glide * 5000); // (heard fading, before the context sleeps)
+          nodes.gain.gain.setTargetAtTime(0, t, glide);
+          nodes.src.stop(t + glide * 5);
+          this.fading.add(nodes);
+          nodes.src.onended = () => this.fading.delete(nodes);
+        }
       }
       if (isPlace(name) && !loop.drop) {
         loop.drop = setTimeout(() => {

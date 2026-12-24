@@ -141,5 +141,9 @@ describe("it costs nothing when nothing changes, and rests when nobody's there",
     expect(level.meadow).toBe(1);
     ambience.frame(REST_MS * 9, true); // watching trains go round: it stays
     expect(level.meadow).toBe(1);
+    ambience.frame(REST_MS * 10 - 1, false); // the last train stopped: not cut off with it
+    expect(level.meadow).toBe(1);
+    ambience.frame(REST_MS * 10 + 1, false);
+    expect(level.meadow).toBe(0);
   });
 });

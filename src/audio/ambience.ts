@@ -74,7 +74,8 @@ export class Ambience {
   private readonly at = new Vector3();
   private lookedAt = -Infinity;
   private resting = true;
-  private movedAt = -Infinity;
+  /** When the camera last moved or a train last ran. */
+  private activeAt = -Infinity;
   /** What the mix was worked out from. */
   private readonly key = new Vector3(NaN, 0, 0);
   private readonly keyTurn = new Quaternion();
@@ -90,8 +91,8 @@ export class Ambience {
   frame(now: number, running: boolean): void {
     const { camera, landscape, paused } = this.game;
     const moved = !this.key.equals(camera.position) || !this.keyTurn.equals(camera.quaternion);
-    if (moved) this.movedAt = now;
-    const rest = paused || (!running && now - Math.max(this.audio.touchedAt, this.movedAt) > REST_MS);
+    if (moved || running) this.activeAt = now;
+    const rest = paused || now - Math.max(this.audio.touchedAt, this.activeAt) > REST_MS;
     if (rest) {
       if (!this.resting) for (const p of PLACES) this.audio.setPlace(p, 0);
       this.resting = true;
