@@ -9,7 +9,7 @@ import { TrainCalls } from "./train-calls";
 function set() {
   const heard: string[] = [];
   const audio = new Proxy({ touchedAt: 0 } as Record<string, unknown>, {
-    get: (t, k: string) => t[k] ?? ((...a: unknown[]) => (k === "setPlace" || k === "setEngine" ? (a.includes(0) && a[1] === 0) || heard.push(`${k} ${a[0]}`) : heard.push(k === "load" ? `load ${a[0]}` : k), true)),
+    get: (t, k: string) => t[k] ?? ((...a: unknown[]) => (k === "setDistance" || k === "setPlace" || k === "setEngine" ? k === "setDistance" || a[1] === 0 || heard.push(`${k} ${a[0]}`) : heard.push(k === "load" ? `load ${a[0]}` : k), true)),
   }) as unknown as ToyAudio;
   const depots: Record<number, { pieceId: number; craneAt: number; role: string }> = { 1: { pieceId: 0, craneAt: 0, role: "town" }, 2: { pieceId: 0, craneAt: 0, role: "yard" }, 3: { pieceId: 9000, craneAt: 0, role: "town" } };
   const events: unknown[] = [];

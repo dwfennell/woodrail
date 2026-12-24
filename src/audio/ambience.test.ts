@@ -11,7 +11,8 @@ let eye: AmbientEye;
 let game: { camera: PerspectiveCamera; eye: AmbientEye; landscape: { grid: LandscapeGrid }; paused: boolean };
 let level: Record<Place, number>;
 let calls: number;
-let audio: { touchedAt: number; setPlace(p: Place, l: number): void };
+let audio: { touchedAt: number; setPlace(p: Place, l: number): void; setDistance(far: number): void };
+let distance: number;
 let ambience: Ambience;
 
 /** Look down at (x, z) from `high` mm up. */
@@ -37,7 +38,7 @@ beforeEach(() => {
   game = { camera, eye, landscape: { grid }, paused: false };
   level = Object.fromEntries(PLACES.map((p) => [p, 0])) as Record<Place, number>;
   calls = 0;
-  audio = { touchedAt: 0, setPlace: (p, l) => (calls++, void (level[p] = l)) };
+  audio = { touchedAt: 0, setDistance: (far) => void (distance = far), setPlace: (p, l) => (calls++, void (level[p] = l)) };
   ambience = new Ambience(game, audio);
   look(1500, 1500, 1800);
 });
@@ -73,10 +74,12 @@ describe("the background follows what's in view", () => {
     look(3000, 2500, 1500);
     ambience.frame(0, true);
     const near = level.water;
+    expect(distance).toBeLessThan(0.2);
     look(3000, 2500, 20000);
     ambience.frame(1000, true);
     expect(level.water).toBeLessThan(near * 0.5);
-    expect(level.meadow).toBeGreaterThan(0.8);
+    expect(level.meadow).toBeGreaterThan(0.4);
+    expect(distance).toBeGreaterThan(0.9);
   });
 
   it("nothing seen of the land (all sky or sea beyond the map) is just the meadow", () => {

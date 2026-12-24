@@ -34,7 +34,7 @@ class FakeContext {
   tones = 0;
   private node(): Node {
     const n = {
-      gain: new Param(), playbackRate: new Param(), frequency: new Param(), pan: new Param(0), type: "", buffer: null, loop: false, loopStart: 0, loopEnd: 0,
+      gain: new Param(), playbackRate: new Param(), frequency: new Param(), Q: new Param(), pan: new Param(0), type: "", buffer: null, loop: false, loopStart: 0, loopEnd: 0,
       started: false, stopped: false, into: null as Node | null,
       connect: (to: Node) => (n.into = to),
       start: () => (n.started = true),
@@ -45,6 +45,8 @@ class FakeContext {
   createGain = () => this.node();
   createStereoPanner = () => this.node();
   createDynamicsCompressor = () => this.node();
+  air = this.node();
+  createBiquadFilter = () => this.air;
   createOscillator = () => (this.tones++, this.node());
   createBufferSource = () => {
     const n = this.node();
@@ -101,7 +103,7 @@ describe("loading", () => {
     audio = new ToyAudio();
     expect(fetched).toEqual([]);
     await tapped();
-    expect(fetched).toContain("place-3");
+    expect(fetched).toContain("place-2");
     expect(fetched).toContain("loop-steam");
     expect(fetched).not.toContain("loop-meadow");
     const n = fetched.length;
@@ -138,7 +140,7 @@ describe("one-shots", () => {
     for (let i = 0; i < 30; i++) audio.putdown(true);
     const heard = shots();
     expect(heard).toHaveLength(30);
-    expect(new Set(heard)).toEqual(new Set(["place-1", "place-2", "place-3"]));
+    expect(new Set(heard)).toEqual(new Set(["place-1", "place-2"]));
     for (let i = 1; i < heard.length; i++) expect(heard[i]).not.toBe(heard[i - 1]);
   });
 
@@ -234,6 +236,16 @@ describe("what comes in bursts is held back", () => {
 });
 
 describe("the background and the trains", () => {
+  it("what's in view before the first tap starts with it (a page plays nothing till it's touched)", async () => {
+    audio = new ToyAudio();
+    audio.setPlace("meadow", 1);
+    audio.setPlace("water", 0.6);
+    listeners.pointerdown();
+    ctx = (audio as unknown as { ctx: FakeContext }).ctx;
+    await settle();
+    expect(Object.keys(loops()).sort()).toEqual(["loop-meadow", "loop-water"]);
+  });
+
   it("each layer at its level, going round between its margins; at 0 it stops", async () => {
     await tapped();
     audio.setPlace("meadow", 1);
@@ -243,7 +255,7 @@ describe("the background and the trains", () => {
     expect(Object.keys(now).sort()).toEqual(["loop-meadow", "loop-water"]);
     expect(now["loop-meadow"]).toBeGreaterThan(now["loop-water"]);
     const src = ctx.sources.find((s) => s.buffer!.name === "loop-meadow")!;
-    expect([src.loopStart, src.loopEnd]).toEqual([LOOP_MARGIN_S, LOOP_MARGIN_S + LOOP_S.place]);
+    expect([src.loopStart, src.loopEnd]).toEqual([LOOP_MARGIN_S, LOOP_MARGIN_S + LOOP_S.meadow]);
     audio.setPlace("water", 0);
     expect(Object.keys(loops())).toEqual(["loop-meadow"]);
   });
@@ -257,6 +269,20 @@ describe("the background and the trains", () => {
     expect(ctx.sources).toHaveLength(1);
     expect(src.into!.gain.value).toBeGreaterThan(quiet);
     expect(src.playbackRate.value).toBeGreaterThan(slow);
+  });
+
+  it("zoomed out, the background is duller; the trains aren't put through it", async () => {
+    await tapped();
+    const hz = () => (ctx.air as unknown as { frequency: Param }).frequency.value;
+    const near = hz();
+    audio.setDistance(1);
+    expect(hz()).toBeLessThan(near / 3);
+    audio.setPlace("meadow", 1);
+    audio.setEngine("steam", 1, 1);
+    await settle();
+    const through = (name: string) => ctx.sources.find((s) => s.buffer!.name === name)!.into!.into;
+    expect(through("loop-meadow")).toBe(ctx.air);
+    expect(through("loop-steam")).not.toBe(ctx.air);
   });
 
   it("mute stops them all; sound on brings them back as they were", async () => {

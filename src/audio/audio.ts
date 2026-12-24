@@ -1,6 +1,6 @@
 import type { CargoKind } from "../economy/cargo";
 import type { CarLook } from "../sim/cars";
-import { ClipBank, ENGINE_SOUNDS, type EngineSound, LOOP_MARGIN_S, type Loop, loopSeconds, PLACES, type Place, type Shot, SHOT_NAMES } from "./clips";
+import { ClipBank, ENGINE_SOUNDS, type EngineSound, LOOP_MARGIN_S, type Loop, LOOP_S, PLACES, type Place, type Shot, SHOT_NAMES } from "./clips";
 
 /** The sound an engine of this look makes: diesels and electrics (metro trains too) their own, every other engine steam. */
 export function engineSound(look: CarLook): EngineSound {
@@ -119,14 +119,17 @@ const MIX: Record<Shot, { readonly gain: number; readonly tone: readonly [number
   land: { gain: 0.2, tone: [262, 1.2] },
 };
 
-/** Each loop's level when it's fully there (the files' mean is -28 dB). */
-const LAYER_GAIN: Record<Place, number> = { meadow: 0.4, woods: 0.36, water: 0.36, harbour: 0.4, town: 0.4, farm: 0.34, works: 0.28 };
-const ENGINE_GAIN = 0.32;
+/** Each loop's level when it's fully there (the files are made equally loud). */
+const LAYER_GAIN: Record<Place, number> = { meadow: 0.4, woods: 0.36, water: 0.13, harbour: 0.3, town: 0.3, farm: 0.3, works: 0.2 };
+const ENGINE_GAIN = 0.12;
 /** How fast a layer comes and goes (s, a time constant): places drift in; engines follow what's seen more closely. */
 const LAYER_GLIDE_S = 1.1;
 const ENGINE_GLIDE_S = 0.3;
 /** A change of a loop's level or pace smaller than this isn't worth a node's automation. */
 const HARDLY = 0.02;
+
+/** The background's brightest note (Hz) at a distance (0 to 1). */
+const airHz = (far: number): number => 7000 * (1200 / 7000) ** far;
 
 const isPlace = (name: Loop): name is Place => (PLACES as readonly string[]).includes(name);
 const LOOPS: readonly Loop[] = [...PLACES, ...ENGINE_SOUNDS];
@@ -149,6 +152,9 @@ interface LoopState {
 export class ToyAudio {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  /** What the background goes through: far off, its brightness is lost in the air. */
+  private air: BiquadFilterNode | null = null;
+  private distance = 0;
   private readonly clips = new ClipBank();
   private readonly loops = Object.fromEntries(LOOPS.map((n) => [n, { level: 0, pace: 0, playing: null, drop: null }])) as unknown as Record<Loop, LoopState>;
   muted = false;
@@ -174,6 +180,7 @@ export class ToyAudio {
       if (!ctx || this.muted || document.hidden) return;
       if (fresh || ctx.state !== "running") this.wake(300);
       this.loadClips(ctx);
+      if (fresh) for (const name of LOOPS) this.drive(name); // (what's in view was settled before there was a context)
     };
     for (const type of ["pointerdown", "pointerup", "keydown"]) window.addEventListener(type, gesture, { passive: true });
     document.addEventListener("visibilitychange", () => {
@@ -230,11 +237,16 @@ export class ToyAudio {
     this.master.gain.value = this.volume;
     // (Rarely working: it's there for a busy moment on a busy map.)
     this.master.connect(ctx.createDynamicsCompressor()).connect(ctx.destination);
+    this.air = ctx.createBiquadFilter();
+    this.air.type = "lowpass";
+    this.air.Q.value = 0.5;
+    this.air.frequency.value = airHz(this.distance);
+    this.air.connect(this.master);
     return ctx;
   }
 
   private get volume(): number {
-    return this.muted || this.silent ? 0 : 0.9;
+    return this.muted || this.silent ? 0 : 1.5;
   }
 
   /** Sound off or on (the button's own tap loads what's needed, if it was off from the start). */
@@ -450,6 +462,13 @@ export class ToyAudio {
 
   // Loops: the background's layers and the trains.
 
+  /** How far off the ground in view is (0 near, 1 zoomed right out): the background grows duller with it. */
+  setDistance(far: number): void {
+    if (Math.abs(far - this.distance) < HARDLY) return;
+    this.distance = far;
+    if (this.ctx) this.air?.frequency.setTargetAtTime(airHz(far), this.ctx.currentTime, LAYER_GLIDE_S);
+  }
+
   /** A layer of the background at `level` (0 to 1: how much of it is in view). */
   setPlace(place: Place, level: number): void {
     this.setLoop(place, level, 0);
@@ -474,7 +493,7 @@ export class ToyAudio {
   /** Bring a loop to its level: started when there's none and its clip is there; at 0 faded out and stopped, so nothing keeps the context awake. */
   private drive(name: Loop): void {
     const ctx = this.ctx;
-    if (!ctx || !this.master) return;
+    if (!ctx || !this.master || !this.air) return;
     const loop = this.loops[name];
     const level = this.muted ? 0 : loop.level;
     const glide = isPlace(name) ? LAYER_GLIDE_S : ENGINE_GLIDE_S;
@@ -509,10 +528,10 @@ export class ToyAudio {
       src.buffer = buffer;
       src.loop = true;
       src.loopStart = LOOP_MARGIN_S;
-      src.loopEnd = LOOP_MARGIN_S + loopSeconds(name);
-      src.connect(gain).connect(this.master);
+      src.loopEnd = LOOP_MARGIN_S + LOOP_S[name];
+      src.connect(gain).connect(isPlace(name) ? this.air : this.master);
       // (From anywhere in it: two visits to the same place don't open alike.)
-      src.start(0, LOOP_MARGIN_S + Math.random() * loopSeconds(name));
+      src.start(0, LOOP_MARGIN_S + Math.random() * LOOP_S[name]);
       loop.playing = { gain, src };
     }
     loop.playing.gain.gain.setTargetAtTime(level * (isPlace(name) ? LAYER_GAIN[name] : ENGINE_GAIN), t, glide);

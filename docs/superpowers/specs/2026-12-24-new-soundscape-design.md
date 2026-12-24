@@ -22,7 +22,7 @@ sounds that overlap agree), over a background of places. The user left the rest 
 ## How it works
 
 - **Background** (`src/audio/ambience.ts`): seven layers (meadow, woods, water, harbour, town, farm, works). A few
-  points of the view are looked up on the land; what's there sets each layer's level, less when zoomed out. The meadow
+  points of the view are looked up on the land; what's there sets each layer's level, less (and duller) when zoomed out. The meadow
   is always there. Worked out only when the view or the land changed. Levels glide over a second or so.
 - **It rests** when the game is paused, muted or hidden, and when nothing has been touched for a few minutes with no
   train running; then the audio context sleeps as before (0% CPU).

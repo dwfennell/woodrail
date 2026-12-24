@@ -2,7 +2,7 @@ import { Ambience } from "../audio/ambience";
 import { engineSound } from "../audio/audio";
 import { ENGINE_SOUNDS, type EngineSound } from "../audio/clips";
 import { CrossingBells } from "../audio/crossing-bell";
-import { hear, type SoundKind } from "../audio/hearing";
+import { addRolling, hear, rolling, type SoundKind } from "../audio/hearing";
 import type { Stuck } from "../economy/stalls";
 import { pieceCentre } from "../editor/editor";
 import { ENGINE_SPEED } from "../sim/brakes";
@@ -29,7 +29,7 @@ export class TrainCalls {
    */
   private readonly whistleCalls = new WhistleCalls();
   /** Each kind of engine sound's level and pace this frame (made once: filled every frame). */
-  private readonly hums: Record<EngineSound, { level: number; pace: number }> = { steam: { level: 0, pace: 0 }, diesel: { level: 0, pace: 0 }, electric: { level: 0, pace: 0 } };
+  private readonly hums: Record<EngineSound, { nearest: number; rest: number; heard: number; pace: number }> = { steam: { nearest: 0, rest: 0, heard: 0, pace: 0 }, diesel: { nearest: 0, rest: 0, heard: 0, pace: 0 }, electric: { nearest: 0, rest: 0, heard: 0, pace: 0 } };
   /** A train too long for a lift is told so once (for a few minutes), not on every approach. */
   private readonly tooLong = new TooLongNotice();
   /** The lifts heard riding (for the clunk as each gets there), and where. */
@@ -94,7 +94,7 @@ export class TrainCalls {
   /** This frame's sounds (`game.onFrame`, after the map's tick). */
   frame(now: number): void {
     const { game, hud, audio } = this.host;
-    for (const kind of ENGINE_SOUNDS) this.hums[kind].level = this.hums[kind].pace = 0; // pace: the heard engines' speed, of top speed, weighted by how audible each is
+    for (const kind of ENGINE_SOUNDS) this.hums[kind].nearest = this.hums[kind].rest = this.hums[kind].heard = this.hums[kind].pace = 0; // pace: the heard engines' speed, of top speed, weighted by how audible each is
     // Whistle posts' near track: worked out again only when the props or the track change.
     this.whistles.sync(game.layout, game.props, game.trackVersion);
     for (const e of game.events) {
@@ -137,12 +137,13 @@ export class TrainCalls {
       const heard = hear(game.eye, "car", t.world[0].x, 0, t.world[0].z);
       if (heard === 0) continue;
       const h = this.hums[engineSound(game.sim.lookOf(pulling))];
-      h.level += heard;
+      addRolling(h, heard);
+      h.heard += heard;
       h.pace += heard * Math.min(1, t.speed / (game.sim.topSpeed ? game.sim.topSpeed(t) : ENGINE_SPEED));
     }
     for (const kind of ENGINE_SOUNDS) {
       const h = this.hums[kind];
-      audio.setEngine(kind, game.paused ? 0 : h.level, h.level > 0 ? h.pace / h.level : 0);
+      audio.setEngine(kind, game.paused ? 0 : rolling(h), h.heard > 0 ? h.pace / h.heard : 0);
     }
     this.ambience.frame(now, running);
     // Train lifts: heard as one sets off and as it gets there.

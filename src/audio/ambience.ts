@@ -18,6 +18,8 @@ const FULL: Record<Exclude<Place, "meadow">, number> = { woods: 0.25, water: 0.1
 const NEAR_PX = 34;
 const FAR_PX = 8;
 const FAR_LEVEL = 0.3;
+/** …and the meadow, which is always there, at this much. */
+const FAR_MEADOW = 0.45;
 /** How far the meadow gives way to a place that fills the view. */
 const GIVE_WAY = 0.35;
 
@@ -50,7 +52,7 @@ export function mixOf(grid: LandscapeGrid, seen: readonly number[], near: number
     out[p] = Math.min(1, out[p] / Math.max(1, seen.length) / FULL[p]) * scale;
     most = Math.max(most, out[p]);
   }
-  out.meadow = 1 - GIVE_WAY * most;
+  out.meadow = (1 - GIVE_WAY * most) * (FAR_MEADOW + (1 - FAR_MEADOW) * near);
   return out;
 }
 
@@ -81,7 +83,7 @@ export class Ambience {
 
   constructor(
     private readonly game: AmbienceView,
-    private readonly audio: Pick<ToyAudio, "setPlace" | "touchedAt">,
+    private readonly audio: Pick<ToyAudio, "setPlace" | "setDistance" | "touchedAt">,
   ) {}
 
   /** This frame's background. `running`: is any train? */
@@ -130,6 +132,7 @@ export class Ambience {
       }
     }
     const near = hits === 0 ? 0 : Math.min(1, Math.max(0, (px / hits - FAR_PX) / (NEAR_PX - FAR_PX)));
+    this.audio.setDistance(1 - near);
     mixOf(grid, this.seen, near, this.mix);
   }
 }

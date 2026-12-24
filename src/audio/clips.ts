@@ -3,10 +3,10 @@
  * several, so they don't sound canned. Where they come from: docs/sound-credits.md.
  */
 export const SHOTS = {
-  place: 3,
+  place: 2,
   pickup: 1,
   putdown: 1,
-  lay: 3,
+  lay: 2,
   rotate: 1,
   draw: 1,
   tap: 1,
@@ -24,7 +24,7 @@ export const SHOTS = {
   "guard-whistle": 1,
   depart: 1,
   crossing: 1,
-  sold: 3,
+  sold: 2,
   done: 1,
   goal: 1,
   learned: 1,
@@ -46,13 +46,13 @@ export type Loop = Place | EngineSound;
 export type Clip = Shot | Loop;
 
 /**
- * How long each kind of loop is, in seconds. Its file has `LOOP_MARGIN_S` more of the same sound at each end (what comes
+ * How long each loop is, in seconds: all different, so the layers heard together never come round together, and the one
+ * that's always there is the longest. Its file has `LOOP_MARGIN_S` more of the same sound at each end (what comes
  * before its start and after its end, going round), and plays round between the margins: so the gap AAC's encoder leaves
  * at a file's ends is never heard, however long it is.
  */
-export const LOOP_S = { place: 20, engine: 7 } as const;
+export const LOOP_S: Record<Loop, number> = { meadow: 48, woods: 25, water: 23, harbour: 26, town: 24, farm: 22, works: 21, steam: 13, diesel: 13, electric: 7 };
 export const LOOP_MARGIN_S = 0.2;
-export const loopSeconds = (name: Loop): number => ((PLACES as readonly string[]).includes(name) ? LOOP_S.place : LOOP_S.engine);
 
 /** Loops are kept at this sample rate once decoded (Hz): a phone's memory, and nothing in them is higher than 12 kHz. */
 export const LOOP_RATE = 24000;
