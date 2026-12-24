@@ -30,10 +30,10 @@ metal clangs, voices, music.
   nearest train and a little for each other (`rolling`), falling away fast with distance. Cranes: `load(cargo, …)`.
 - **Good news** (`news(kind)`): `NEWS` ranks it (done, goal, learned, grew, land). Within `NEWS_GAP_MS` only a bigger one
   is heard, and the smaller fades under it. Use `done` for anything bought or made.
-- **Gaps:** deliveries `SOLD_GAP_MS`, routed switches `SOFT_SWITCH_GAP_MS`, guards `GUARD_WHISTLE_GAP_MS`, crossings
-  `CROSSING_BELL_GAP_MS`.
+- **Gaps:** deliveries `SOLD_GAP_MS`, routed switches `SOFT_SWITCH_GAP_MS`, guards `GUARD_WHISTLE_GAP_MS`, crane
+  loads `LOAD_GAP_MS`, crossings `CROSSING_BELL_GAP_MS`.
 - **Sleep:** every sound calls `wake`; one timer suspends the context `IDLE_SUSPEND_MS` after the last, unless a loop is
-  asked for. Muting or hiding the page suspends it at once.
+  playing. (One asked for whose clip isn't there doesn't count; the clip arriving wakes it.) Muting or hiding the page suspends it at once.
 
 ## 3. Testing
 - `npx vitest run src/audio src/game/train-calls.test.ts`. `clips.test.ts` checks that every file is there, none is left
