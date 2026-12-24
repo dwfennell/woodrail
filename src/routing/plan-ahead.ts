@@ -127,8 +127,9 @@ interface Run {
   turning: number;
   /** Turned, and not granted on since: it stays right where it turned (at the line's end, for one to turn behind). */
   still: boolean;
-  /** …close up behind another train. */
+  /** …close up behind another train; `part`: the piece they may share (`PlaceMove.part`). */
   behind: boolean;
+  part: number;
   /** The stop it's at (−1: none), and how long (s) it has been worked there. */
   atStop: number;
   stood: number;
@@ -489,7 +490,7 @@ export class PlanAhead {
         }
       }
       if (place < 0) return;
-      runs.push({ key: e, length: g.trains[k].length, lane, at, place, turning, still, behind: false, atStop: -1, stood: 0, stands: 0, short: 0, served: sim.ticks });
+      runs.push({ key: e, length: g.trains[k].length, lane, at, place, turning, still, behind: false, part: -1, atStop: -1, stood: 0, stands: 0, short: 0, served: sim.ticks });
     }
     if (g.safe(g.code(runs.map((r) => r.place))) < 0) return;
     n.runs = runs;
@@ -845,7 +846,10 @@ export class PlanAhead {
         if (busy[k]) s += Math.max(1, (n.dwell[k][i] ?? 3) - r.stood);
         i = stopAfter(stops, i);
       }
-      for (let q = r.at + 1; q < r.lane.length; q++) {
+      // (Turning behind another train, it comes at most part-way onto that one's piece (`PlaceMove.part`): not to its stop
+      // there, nor past it. Counted, the plan was dropped for "another stop" as it ran up: fuzz seed 146, signals.)
+      const last = r.behind ? r.lane.findIndex((e) => e.p === r.part) : r.lane.length;
+      for (let q = r.at + 1; q < last; q++) {
         if (stops[i].includes(r.lane[q].p)) {
           s += n.dwell[k][i] ?? 3;
           i = stopAfter(stops, i);
@@ -1021,6 +1025,7 @@ export class PlanAhead {
     r.still = false;
     if (x.m.turn) r.turning = sim.ticks;
     r.behind = x.m.behind >= 0;
+    r.part = x.m.part;
     // (Close up behind a train: on toward the line's end, the sim's own guard stops it there.)
     if (r.behind)
       for (let i = 0; i < 40; i++) {

@@ -67,9 +67,15 @@ const ROOM_STALLS: Record<number, string> = HarnessRun.dispatch && PLAN_AHEAD.on
  * without them (66 has a hand-run train, which it can't take: off, it needs one such crossing at the start). Off, they step aside.
  */
 const ONE_WAY = "nothing can pass but against a one-way signal: a legitimate jam";
-const ONE_WAY_JAMS: Record<number, string> = Object.fromEntries([7, 66, 93, 94, 125, 141, 158, 159].map((s) => [s, ONE_WAY]));
-// (52, 100, 105, 151, 189, 192 and 197 too: rings with a red signal in them, which the test below excuses anyway.)
-const KNOWN_SIGNAL_STALLS: Record<number, string> = { ...ROOM_STALLS, ...(HarnessRun.dispatch ? ONE_WAY_JAMS : {}) };
+const ONE_WAY_JAMS: Record<number, string> = Object.fromEntries([7, 66, 93, 94, 100, 125, 141, 158, 159].map((s) => [s, ONE_WAY]));
+// (52, 105, 151, 189, 192 and 197 too: rings with a red signal in them, which the test below excuses anyway.)
+/**
+ * …and with it off too. Not new: on main (5e13d2c1), off, both stall with signals within 15 s and not without them, and
+ * fail the test below in `fuzz:long`. The planner, asked with no cap, finds no way for either with the signals obeyed,
+ * and one without them.
+ */
+const SHUT_LOOPS: Record<number, string> = { 34: ONE_WAY, 165: ONE_WAY };
+const KNOWN_SIGNAL_STALLS: Record<number, string> = { ...ROOM_STALLS, ...SHUT_LOOPS, ...(HarnessRun.dispatch ? ONE_WAY_JAMS : {}) };
 /** A report's seed, from its name ("fuzz seed 7 with signals"). */
 const seedOfName = (name: string): number => Number(/seed (\d+)/.exec(name)?.[1] ?? -1);
 
