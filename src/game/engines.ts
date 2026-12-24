@@ -36,6 +36,9 @@ export const ENGINES: Partial<Record<CarLook, EngineKind>> = {
   // The Royal Train's engine (a grand project's reward): the best passenger engine there is, faster than the express and
   // a car more than it (user request 2026-11-29, option A: about 2.3 times their best fare train an hour, not a printer).
   royal: { label: "royal engine", pulls: 5, speed: 1.6, quick: 1.2 },
+  // The Flyer's (a Workshop city's grand project): the fastest there is, past a fully overhauled express (1.5 × 1.21), and
+  // never overhauled itself. Its riders pay less than the Royal Train's (`FLYER_FARE`): the two earn about the same an hour.
+  flyer: { label: "Flyer engine", pulls: 6, speed: 2, quick: 1.5 },
 };
 
 /** An engine's kind with its overhaul's grade (game/overhauls.ts): faster, a car more, quicker. */

@@ -159,7 +159,7 @@ export class DepotCardsController {
       this.host.industriesChanged();
       hud.setCoins(curProgress.coins);
       hud.toast("A field planted: more grain for the farm yard", true);
-      audio.chime();
+      audio.news("done");
       this.showFarm();
       this.host.scheduleSave();
     });
@@ -434,7 +434,7 @@ export class DepotCardsController {
     // (The group's step goes on the undo stack only once it's whole: the Undo button is told after.)
     hud.setHistory(editor.canUndo, editor.canRedo);
     hud.toast(`${placeName(game.world, d.id)} has ${plan.tracks} tracks now: join the new one to the line with points`, false, 3600);
-    audio.chime();
+    audio.news("done");
     this.tracksShown = "";
     this.host.scheduleSave();
   }
@@ -586,7 +586,7 @@ export class DepotCardsController {
       hud.setCoins(curProgress.coins);
       game.depotView.setWorld(game.economy, game.layout);
       game.invalidate();
-      audio.chime();
+      audio.news("done");
       this.harbourShown = "";
       interaction.refreshDepotCard();
       this.host.scheduleSave();
@@ -716,7 +716,7 @@ export class DepotCardsController {
       grid.ask(game.world, d, !asked);
       this.syncPower();
       if (!asked && !grid.yardOn(d.id)) hud.toast("No spark spare: it'll be powered when one is", false, 3200);
-      audio.chime();
+      audio.news("done");
       this.host.scheduleSave();
       this.showPower();
     });

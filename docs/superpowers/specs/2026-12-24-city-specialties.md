@@ -1,6 +1,6 @@
 # City specialties, and a wonder for each
 
-Status: agreed with the user 2026-12-24. Step 1 built (`claude/compassionate-fermi-9ln2dc`); steps 2-4 to come.
+Status: agreed with the user 2026-12-24. Steps 1 and 2 built (`claude/compassionate-fermi-9ln2dc`); 3 and 4 to come.
 
 ## Why
 
@@ -17,7 +17,7 @@ A City ★ picks one specialty, for good, on its card's Projects tab. Picking is
 | Specialty | Asks for (one a star, in turn) | Gives | Its own project |
 | --- | --- | --- | --- |
 | Market | bread, cheese, jam | full price for all food there | Great Exhibition |
-| Workshop | tools, paint, glass | engines and wagons a third less to make, everywhere | the Flyer (step 2) |
+| Workshop | tools, paint, glass | engines and wagons a third less to make, everywhere | the Flyer |
 | Resort | juice, ice cream, chocolate | twice the riders at its stations | World's Fair wheel |
 | University | furniture, glass, paint | schools study 1.5x as fast | the Observatory (step 3) |
 | Port (a harbour nearer it than any other town) | fish, oil, cars | boats pay 1.5x | the Bridge to the Far Shore (step 4) |
@@ -39,6 +39,11 @@ A City ★ picks one specialty, for good, on its card's Projects tab. Picking is
 ## Steps
 
 1. **Specialties and the existing projects.** Built.
-2. **The Flyer**, a Workshop city's: the fastest train (`2026-11-28-game-arc.md` §3.2, as a grand project).
+2. **The Flyer**, a Workshop city's: the fastest train. Built, as a grand project of three stages and 500 coins (iron and
+   tools; planks and furniture; paint and glass) and a gift like the Royal Train's: an engine and three carriages. Twice
+   a plain engine's speed (a fully overhauled express is 1.8x), pulls 6, riders pay 1.5x; never made, swapped, painted or
+   overhauled. Left out of `2026-11-28-game-arc.md` §3.2: steel and the steelworks (a goods chain of its own, for one
+   project) and the record run with its time on a board (a good next addition). Its tile and the Royal Train's are on the
+   Trains tab's new Special trains shelf: the Royal Train had no tile, and came only out of its shed.
 3. **The Observatory**, a University city's.
 4. **The Bridge to the Far Shore**, a Port's: new land. Its own design note first (§3.3, §9.6 there).

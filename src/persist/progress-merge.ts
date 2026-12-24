@@ -57,14 +57,14 @@ function mergeOwned(b: ProgressData, local: ProgressData, remote: ProgressData):
   return { owned: sumMaps(pooled(b), pooled(local), pooled(remote)) };
 }
 
-/** A side's toy box with every engine a `car:engine`, as before they were counted apart (the metro's and the Royal Train's beside their look). */
+/** A side's toy box with every engine a `car:engine`, as before they were counted apart (the metro's, the Royal Train's and the Flyer's beside their look). */
 function pooled(d: ProgressData): [string, number][] {
   if (!d.enginesApart) return d.owned;
   const out = new Map(d.owned);
   for (const [id, n] of d.owned) {
     if (!id.startsWith("look:")) continue;
     out.set("car:engine", (out.get("car:engine") ?? 0) + n);
-    if (id !== "look:metro" && id !== "look:royal") out.delete(id);
+    if (id !== "look:metro" && id !== "look:royal" && id !== "look:flyer") out.delete(id);
   }
   return [...out];
 }

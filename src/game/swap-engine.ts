@@ -12,11 +12,11 @@ import { speedWord } from "./train-summary";
  * then, and the old one goes back into the box.
  */
 
-/** The engines a train's engine can become, in the tray's order. (Not the metro's or the Royal Train's: see `SPECIAL`.) */
+/** The engines a train's engine can become, in the tray's order. (Not the metro's, the Royal Train's or the Flyer's: see `SPECIAL`.) */
 export const SWAP_LOOKS: readonly CarLook[] = ["classic", "tank", "diesel", "electric", "express", "goods", "rack"];
 
 /** A train of three cars in one look, with a price or a gift of its own: its engine stays as it is, and none becomes one. */
-const SPECIAL: ReadonlySet<CarLook> = new Set<CarLook>(["metro", "royal"]);
+const SPECIAL: ReadonlySet<CarLook> = new Set<CarLook>(["metro", "royal", "flyer"]);
 
 export type SwapRefusal = "none" | "moving" | "crane" | "special" | "locked" | "short" | "rack" | "same";
 

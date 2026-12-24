@@ -117,7 +117,7 @@ export class EngineCardController {
               audio.refuse();
               return false;
             }
-            audio.chime();
+            audio.news("done");
             host.scheduleSave();
             return true;
           },
@@ -127,7 +127,7 @@ export class EngineCardController {
               return false;
             }
             hud.setCoins(host.progress().coins);
-            audio.chime();
+            audio.news("done");
             host.scheduleSave();
             host.scheduleSave("progress");
             return true;
@@ -235,7 +235,7 @@ export class EngineCardController {
     };
     ed.recordRoutes({ undo: () => put(was), redo: () => put(look), refuse });
     hud.setHistory(ed.canUndo, ed.canRedo);
-    audio.magnet(0.6, 0);
+    audio.couple(0.6, 0);
     hud.toast(swappedWords(game.sim.nameOf(carId), look, rules ? was : null), false, 2500);
     this.showSummary();
     game.invalidate();
@@ -287,7 +287,7 @@ export class EngineCardController {
     if (r.kind === "moving") return hud.toast("Stop the train to decouple", false, 2500);
     if (r.kind === "alone") return hud.toast("Nothing coupled to uncouple there", false, 2500);
     if (r.kind !== "decoupled") return;
-    audio.magnet(0.6, 0);
+    audio.couple(0.6, 0);
     // The gap is only a few mm: say which part keeps the engine.
     const mine = game.sim.findCar(carId)?.train.cars ?? [];
     const away = game.sim.getTrain(r.trainId === (game.sim.findCar(carId)?.train.id ?? -1) ? before : r.trainId)?.cars ?? [];
@@ -321,7 +321,7 @@ export class EngineCardController {
       if (moving) hud.toast("Stop the train first", false, 2500);
       return;
     }
-    audio.clunk(0.5, 0);
+    audio.load("log", 0.6, 0);
     hud.toast(
       emptyWords(tipped, (kind) => {
         const d = game.economy.takerOf(kind);

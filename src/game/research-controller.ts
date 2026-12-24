@@ -125,7 +125,7 @@ export class ResearchController {
         if (card.kind === "crate" || card.kind === "wagon") hud.refreshTrayBadges();
         hud.setCoins(progress.coins);
         host.note({ kind: "milestone", text: `${o.from}'s reward: ${took.taken ?? took.amount}${card.kind === "crate" ? ` (${took.line})` : ""}` }, 3200);
-        audio.chime();
+        audio.news("done");
         if (this.boardOpen) this.refreshBoard();
         host.save();
         cloud?.edited(mode);
@@ -218,7 +218,7 @@ export class ResearchController {
     // An upgrade takes effect at once: industries' rates and the cranes.
     applyCranes(game.economy, progress);
     host.industriesChanged();
-    audio.chime();
+    audio.news("learned");
     hud.refreshTrayBadges();
     hud.trayLearned();
     game.invalidate();

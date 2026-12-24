@@ -126,7 +126,7 @@ describe("the save corpus: every save in the repo loads and round-trips", () => 
       const onMap = [...a.value.sim.trains()].flatMap((t) => t.cars).filter((c) => c.kind === "engine").length;
       p.coverMap(a.value);
       // (A Royal or Metro train still in the box whose engine was on another train has its own again: it couldn't be placed.)
-      const boxed = (["look:royal", "look:metro"] as const).reduce((n, id) => n + p.available(a.value, id), 0);
+      const boxed = (["look:royal", "look:metro", "look:flyer"] as const).reduce((n, id) => n + p.available(a.value, id), 0);
       expect(p.engines(), "engines, of every kind").toBe(Math.max(old, onMap + boxed));
       expect(p.enginesFree(a.value), "engines in the tray").toBe(Math.max(old - onMap, boxed));
     }

@@ -69,9 +69,10 @@ describe("the paint shop", () => {
   });
 
   it("a livery swaps every engine look's modelled body and trim colours, and nothing else", () => {
-    // (The Royal Train keeps its claret and gold: not painted, src/game/grand.ts.)
+    // (The Royal Train keeps its claret and gold, the Flyer its teal: not painted, src/game/grand.ts.)
     expect(paintable("engine", "royal")).toBe(false);
-    for (const look of CAR_LOOKS.engine.filter((l) => l !== "royal")) {
+    expect(paintable("engine", "flyer")).toBe(false);
+    for (const look of CAR_LOOKS.engine.filter((l) => l !== "royal" && l !== "flyer")) {
       const slots = LIVERY_SLOTS[look]!;
       expect(slots, look).toBeDefined();
       const map = liveryRecolor(look, { body: "#111111", trim: "#222222" });

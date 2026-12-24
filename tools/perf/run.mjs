@@ -569,8 +569,9 @@ async function runMap(id) {
   };
   const cold = await open(() => page.goto(url));
   // The first visit's own work after it's ready (tray pictures drawn and kept, track carved), timed to its end.
+  // (Up to 2 min: cut off sooner on a slow machine, the last pictures were drawn inside the idle stretch and counted as idle work.)
   const bg0 = Date.now();
-  await page.evaluate((ms) => Promise.race([window.woodrail.trayThumbnailsSaved(), new Promise((r) => setTimeout(r, ms))]), RELOAD ? 300000 : 20000);
+  await page.evaluate((ms) => Promise.race([window.woodrail.trayThumbnailsSaved(), new Promise((r) => setTimeout(r, ms))]), RELOAD ? 300000 : 120000);
   await settle(page, RELOAD ? 60000 : 10000);
   cold.backgroundMs = Date.now() - bg0;
   let warm = null;

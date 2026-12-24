@@ -95,6 +95,8 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
   "look:metro": { label: "Metro train", cost: { planks: 12, iron: 15 }, coins: 400, tech: "metro" },
   // The Royal Train: given when its grand project is finished (src/game/grand.ts), never made. One.
   "look:royal": { label: "Royal Train", cost: {}, gift: true },
+  // The Flyer: the same, its own project's.
+  "look:flyer": { label: "The Flyer", cost: {}, gift: true },
   "piece:tunnel-mouth": { label: "Tunnel mouth", cost: { planks: 2 }, coins: 30, tech: "tunnels" },
   // Each kind of engine is a thing of its own, made and counted apart (`engineThing`): a tank engine in the toy box
   // is never put down as a diesel. `car:engine` is the plain one. All cost the same; the better ones cost research.

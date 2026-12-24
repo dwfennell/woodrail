@@ -28,7 +28,7 @@ import type { World } from "./world";
  *   asset swapped as each stage is done.
  */
 
-export type GrandId = "exhibition" | "cathedral" | "royal-train" | "central" | "ferris-wheel";
+export type GrandId = "exhibition" | "cathedral" | "royal-train" | "central" | "ferris-wheel" | "flyer";
 
 export interface GrandStage {
   /** What this stage builds ("The iron hall"). */
@@ -187,6 +187,26 @@ export const GRANDS: readonly Grand[] = [
     localShort: "A fair each July there too",
     day: "The World's Fair wheel turns! Fair week every July, and its tickets pay every month",
     scale: 0.85,
+  },
+  {
+    id: "flyer",
+    name: "Flyer",
+    icon: "🚂",
+    asset: "grand-flyer",
+    city: "workshop",
+    stages: [
+      { name: "The frames", goods: { iron: 16, tools: 10 } },
+      { name: "The carriages", goods: { planks: 20, furniture: 10 } },
+      { name: "The streamlined casing", goods: { paint: 12, glass: 10 } },
+    ],
+    coins: 500,
+    reward: "The Flyer is yours: the fastest engine there is, twice as fast as a plain one, and three carriages in the tray. Its riders pay half as much again",
+    short: "The fastest train there is",
+    // (One per map since it came, so there's never a second: `Grand.local` is only for older maps' projects.)
+    local: "Another Flyer in the tray: an engine and three carriages. Its riders pay half as much again",
+    localShort: "Another Flyer",
+    day: "The Flyer is finished! The fastest train there is, in the tray now: its riders pay half as much again",
+    scale: 1,
   },
 ];
 
@@ -463,6 +483,11 @@ export function wheelTickets(world: Pick<World, "economy">, paidTo: number, mont
 export const ROYAL_GIFT: readonly ["look:royal" | "car:passenger", number][] = [
   ["look:royal", 1],
   ["car:passenger", 2],
+];
+/** The Flyer's, the same: its engine and its three carriages. */
+export const FLYER_GIFT: readonly ["look:flyer" | "car:passenger", number][] = [
+  ["look:flyer", 1],
+  ["car:passenger", 3],
 ];
 
 // ---- the town card's row -------------------------------------------------------------------------------------
