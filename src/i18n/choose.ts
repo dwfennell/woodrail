@@ -11,7 +11,10 @@ export interface LanguageInfo {
   readonly code: string;
   /** What it calls itself, for the menu. */
   readonly name: string;
-  /** Offered to players (the menu, and by their browser). Not offered: only by `?lang=`. */
+  /**
+   * Offered to players (the menu, and by their browser). Not offered: only by `?lang=`. Offered once the whole game is
+   * in it and the checks pass (scripts/i18n/messages.test.mjs, `npm run e2e:languages`).
+   */
   readonly offered: boolean;
   /** Its words (null: English, which is in the code). */
   readonly load: (() => Promise<Language>) | null;
@@ -19,7 +22,7 @@ export interface LanguageInfo {
 
 export const LANGUAGES: readonly LanguageInfo[] = [
   { code: "en", name: "English", offered: true, load: null },
-  // (Machine drafts, not offered till the whole game is in them: only by the link.)
+  // (Not offered till the whole game is in them: only by the link.)
   { code: "de", name: "Deutsch", offered: false, load: () => import("./lang/de").then((m) => m.default) },
   { code: "fr", name: "Français", offered: false, load: () => import("./lang/fr").then((m) => m.default) },
   { code: "es", name: "Español", offered: false, load: () => import("./lang/es").then((m) => m.default) },
@@ -63,6 +66,10 @@ export function pickLanguage(link: string | null, saved: string | null, browser:
 }
 
 let playing: LanguageInfo = LANGUAGES[0];
+let machine = false;
+
+/** Are the words on screen a machine's, not checked by a native speaker (`Language.draft`)? */
+export const byMachine = (): boolean => machine;
 
 /** The language being played in. */
 export const currentLanguage = (): LanguageInfo => playing;
@@ -91,6 +98,7 @@ export async function startLanguage(): Promise<void> {
     const words = await want.load();
     setLanguage(words);
     playing = want;
+    machine = words.draft;
     document.documentElement.lang = words.code;
   } catch (e) {
     console.warn(`Woodrail: couldn't load ${want.code}, playing in English`, e);

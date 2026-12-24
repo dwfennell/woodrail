@@ -2141,7 +2141,15 @@ export class Hud {
   }
 
   /** Offer "Report a bug or give feedback" in the menu, by Copy map (the build has somewhere to send it). */
-  addFeedbackItem(onTap: () => void): void {
+  addFeedbackItem(onTap: () => void, machineWords = false): void {
+    // (In a language translated by machine: said so, and a mistake in it reported from beside Language.)
+    if (machineWords)
+      this.menu.querySelector(".language-item")?.after(
+        button(tr("Translated by machine: report a mistake"), tr("The words here were translated by machine, and may be wrong in places. Tell us about any that are"), () => {
+          this.menu.hidden = true;
+          onTap();
+        }, "menu-item translation-item"),
+      );
     this.copyMapItem.before(
       button(tr("Report a bug or give feedback"), tr("Tell us what went wrong, or what you'd like, with your map and a picture"), () => {
         this.menu.hidden = true;

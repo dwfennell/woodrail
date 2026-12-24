@@ -311,7 +311,7 @@ export const RULES = [
   // (The words' layer, and what its suite reads: ☰, an industry's card, the status line. A language's own file: the suite.)
   ["src/i18n/*.ts", ["languages", ...SMOKE]],
   [["src/i18n/lang/**", "tools/e2e/languages.mjs", "scripts/i18n/**"], ["languages"]],
-  [["src/ui/hud.ts", "src/ui/depot-card.ts", "src/game/engine-status.ts", "src/game/chains.ts"], ["languages"]],
+  [["src/ui/hud.ts", "src/ui/depot-card.ts", "src/ui/feedback-sheet.ts", "src/game/engine-status.ts", "src/game/chains.ts"], ["languages"]],
   ["src/debug/**", ["copy-map"]],
   ["src/icons/**", [...SMOKE, "locked"]],
   // The compiled icon font (scripts/icon-font.py, from src/icons): as the drawings.

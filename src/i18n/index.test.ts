@@ -119,8 +119,8 @@ describe("the languages", () => {
     expect(tr("On its way to {place}", { place: tr("the {place}", { place: "Mühle 2" }) })).toBe("Unterwegs zur Mühle 2");
     expect(tr("On its way to {place}", { place: "Foxley" })).toBe("Unterwegs nach Foxley");
     await say3("fr");
-    expect(tr("Loading at {place}", { place: tr("the {place}", { place: "moulin" }) })).toBe("Charge au moulin");
-    expect(tr("Loading at {place}", { place: tr("the {place}", { place: "scierie 2" }) })).toBe("Charge à la scierie 2");
+    expect(tr("Loading at {place}", { place: tr("the {place}", { place: "moulin" }) })).toBe("Chargement au moulin");
+    expect(tr("Loading at {place}", { place: tr("the {place}", { place: "scierie 2" }) })).toBe("Chargement à la scierie 2");
     expect(tr("the train by {place}", { place: "Ashby" })).toBe("le train près d'Ashby");
     expect(tr("{town} school", { town: "Harwick" })).toBe("École de Harwick");
     await say3("es");
@@ -129,11 +129,9 @@ describe("the languages", () => {
     expect(tr("{list} and {last}", { list: "carbón", last: "hierro" })).toBe("carbón y hierro");
   });
 
-  it("leave no gap open, and none that's a machine's draft is offered to players", async () => {
+  it("leave no gap open in a sentence", async () => {
     for (const l of LANGUAGES) {
       if (!l.load) continue;
-      const words = await l.load();
-      expect(words.draft && l.offered, l.code).toBe(false);
       expect(Object.values(await say3(l.code)).filter((x) => /[{}]/.test(x)), l.code).toEqual([]);
     }
   });

@@ -1,8 +1,8 @@
 # Playing Woodrail in other languages (2026-12-24)
 
 Status: the layer and a first slice (☰, an industry's card, the train status lines) are built on
-`claude/localization`. The user chose **German, French and Spanish** first (2026-12-24). All three have a machine's draft
-of that slice, not checked by a native speaker and not offered to players: only `?lang=de`, `fr` or `es` in the link
+`claude/localization`. The user chose **German, French and Spanish** first (2026-12-24). All three have that slice,
+translated by machine and not checked by a native speaker; none is offered to players yet: only `?lang=de`, `fr` or `es` in the link
 plays in them. The rest is planned below.
 
 **Goal:** players can play in their own language, English unchanged, and adding a language is mostly adding a file.
@@ -177,28 +177,34 @@ coordinator come on top. The counts are strings, as in §1.
 | 8 | What's left in `main.ts`, toasts, journal, signs in the world; a sweep in the pseudo-language of every screen, fixing what overflows | 250 | 2–3 h |
 | 9 | German, French and Spanish, *drafted for slice 1 already and with each slice as it lands*: a draft of the rest, their forms, ☰ Language as a list, screenshots for the reviewer | 22,000 words each | 30–45 min each to draft and check |
 | 10 | Models' names in Sandbox's tray | 340 | 30 min |
-| 11 | The wiki, if wanted | 110 + the game's tables | 1–1.5 h |
 
 To avoid clashes: one area's files at a time, never `economy.ts`, `routing/` or `sim/` (they hold almost no text), and
 each slice merged from main just before it's handed over. New English written elsewhere meanwhile is simply not moved
 yet: the pseudo-language sweep (slice 8) finds it. From slice 8 on, a line in AGENTS.md asks for `tr` on new text.
 
-A person checking a language reads about 22,000 words: roughly 10–15 hours, best done by playing, with the list beside
-them.
-
 ## 10. Quality of translations
 
-Drafts made by machine are marked so in the language's file and to the player: ☰ and the first start in that language
-say it's a machine translation not checked by a native speaker, with a way to report a mistake (the feedback sheet).
-The words are taken off only when a native speaker has checked it. This is part of slice 9.
+The user, 2026-12-24: "I think at our scale we are going to just let folks report bugs if they see mistranslations". So no
+native speaker checks a language before it's offered. What stands in for it:
 
-## 11. Decisions for the user
+- **A second pass** on every slice in each language: each sentence read afresh against its English and where it's used.
+  On the first slice it found real mistakes ("Kopf an Kopf", neck and neck, for two trains head on).
+- **One word for one thing:** `docs/agents/languages.md` has each language's words for the game's, and
+  `scripts/i18n/glossary.mjs` checks that sentences keep to them.
+- **Reporting is easy:** in a language translated by machine, ☰ says so beside Language, "Translated by machine: report a
+  mistake", which opens Report a bug or give feedback (that sheet is translated too). A report says which language the
+  game was in, and nothing new about the player.
 
-1. **Which languages first?** *Decided 2026-12-24: German, French, Spanish.* There is no evidence in the repo of where players are: play stats record no country or
-   language, and none of the feedback written up in the docs asks for one. *Recommended:* German, French, Spanish, then Brazilian Portuguese.
-   They need no font work; German is the hardest for length and grammar, so it proves the rest. To choose with evidence,
-   the stats could add the browser's language, for players who have agreed to share.
-2. **Who checks the translations?** *Recommended:* a native speaker for each, volunteers from the players if there are
-   any, and until then the language offered in ☰ as a draft but not chosen automatically from the browser's language.
-3. **The wiki, devlogs and itch page?** *Recommended:* the itch page's short description for each language offered; the
-   wiki later (slice 11); devlogs in English only.
+**A language is offered** (`offered` in `src/i18n/choose.ts`) once the whole game's text is moved and in it, and the checks
+pass: placeholders, plurals, forms and glossary (`npm test`), and nothing cut off at 360 px (`npm run e2e:languages`).
+
+## 11. Decisions
+
+1. **Which languages first?** German, French and Spanish (the user, 2026-12-24). There was no evidence of where players
+   are: play stats record no country or language.
+2. **Who checks the translations?** Players, by reporting mistakes (§10).
+3. **The wiki and devlogs?** Not for now (the user: "Don't include the devlog and wiki for now"). The itch page wasn't
+   mentioned, so it's left as it is.
+4. **Open:** is a finished language picked by the browser's, or only from ☰? The code does the first. To be asked when the
+   first language is complete.
+5. **Open:** when the next slices start.

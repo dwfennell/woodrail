@@ -43,8 +43,8 @@ export interface Language {
   /** English to this language. */
   readonly text: Readonly<Record<string, string | Plural | Forms>>;
   /**
-   * True till a native speaker has checked it all: a machine's draft. Players are never to be told otherwise (the
-   * design, §10).
+   * True till a native speaker has checked it all: a machine's. ☰ says so, with a way to report a mistake (the design,
+   * §10); players are never to be told otherwise.
    */
   readonly draft: boolean;
   /**

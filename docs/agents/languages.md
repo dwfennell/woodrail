@@ -1,0 +1,49 @@
+# Languages
+
+How text gets into the game, and how it's translated. The design: `docs/superpowers/specs/2026-12-24-localization-design.md`.
+
+- **New text** in a file that already uses `tr` (`src/i18n/index.ts`): `tr("Loading at {place}", { place })`, whole sentences,
+  never pieces joined; `trn` for a number; `msg` and `say` for a table. Untranslated text is said in English, so nothing
+  else is needed. `npm run i18n` counts what each language lacks; `-- --todo de` lists it.
+- **Translate** in `src/i18n/lang/<code>.ts`. Look at where the sentence is said (`--todo` gives the file and line). Then read
+  it again on its own another time: no one checks it before players do.
+- **See it:** `?lang=de` in the link; `npm run e2e:languages` for its fit at 360 px.
+- **A player reports a mistake:** the report says the language. Fix the sentence, and look for the same mistake elsewhere.
+
+## Voice
+
+Friendly and plain, as in English; the player is du, tu, tú. Short: a button's word has the English's room. Buttons are
+infinitives in German and French; advice is an imperative. The names of towns, engines and Woodrail stay as they are.
+Avoid a pronoun for a good or a place ("it", "them"): its gender changes with the word. Say "{goods}: …" instead.
+
+## Words
+
+`scripts/i18n/glossary.mjs` checks most of these. Change one there, here and in every sentence together.
+
+| English | German | French | Spanish | Mind |
+|---|---|---|---|---|
+| switch, points | Weiche | aiguillage | desvío | one thing in the game, two words in English |
+| passing loop | Ausweichgleis | voie d'évitement | apartadero | |
+| siding | Nebengleis | voie de garage | vía lateral | |
+| signal | Signal | signal | señal | |
+| block | Block | canton | tramo | the track a signal guards |
+| yard (an industry's track) | Ladegleis | voie de chargement | vía de carga | not "quai": that's the harbour's |
+| wagon, car | Wagen | wagon | vagón | "Cars", the good, are Autos, autos, coches |
+| engine | Lok | locomotive | locomotora | |
+| breakdown crane | Kranzug | train-grue | tren grúa | |
+| line | Linie | ligne | línea | |
+| route | Route | itinéraire | ruta | |
+| stop | Halt | arrêt | parada | |
+| unpin (a switch) | lösen | libérer | soltar | |
+| Re-rail | Aufgleisen | Remettre sur rails | Encarrilar | |
+| dispatcher | Fahrdienstleiter | régulateur | control de tráfico | "regulador" is a throttle |
+| harvester | Harvester | abatteuse | cosechadora forestal | |
+| research | Forschung | recherche | investigación | |
+| goal | Ziel | objectif | objetivo | |
+| chain hints | Lieferketten-Hilfe | aide aux filières | ayuda de producción | |
+| card (of a train, a place) | Infokarte | fiche | ficha | "Karte" alone is the map |
+| map | Karte | carte | mapa | |
+| map seed | Karten-Code | code de la carte | código del mapa | |
+| on, off (a setting) | an, aus | activé, désactivé | activado, desactivado | agrees with its word |
+| Cloud save | Cloud-Speicher | Sauvegarde en ligne | Guardado en la nube | |
+| rack | Zahnradstrecke | crémaillère | cremallera | |

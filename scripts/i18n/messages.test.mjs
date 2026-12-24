@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { LANGUAGES } from "../../src/i18n/choose";
+import { otherWords } from "./glossary.mjs";
 import { allMessages, checkLanguage, languageFiles, messagesIn } from "./messages.mjs";
 
 const IMPORT = 'import { msg, say, tr, trn } from "../i18n";\n';
@@ -13,8 +15,23 @@ describe("the game's sentences", () => {
     expect(messages.size).toBeGreaterThan(200);
   });
 
-  it("are all sound in every language file", async () => {
-    for (const [code, language] of await languageFiles((f) => import(/* @vite-ignore */ f))) expect(checkLanguage(language, messages).errors, code).toEqual([]);
+  const files = languageFiles((f) => import(/* @vite-ignore */ f));
+
+  it("are all sound in every language file, each of the game's words said one way", async () => {
+    for (const [code, language] of await files) {
+      expect(checkLanguage(language, messages).errors, code).toEqual([]);
+      expect(otherWords(language), code).toEqual([]);
+    }
+  });
+
+  it("are all in a language before it's offered to players", async () => {
+    for (const l of LANGUAGES) {
+      if (!l.offered || !l.load) continue;
+      // (All but 2 in 100: a new English sentence is said in English till it's translated, and mustn't stop whoever
+      // wrote it. `npm run i18n` lists them. Whether it fits a phone is e2e:languages'.)
+      const { missing } = checkLanguage((await files).get(l.code), messages);
+      expect(missing.length / messages.size, `${l.code} lacks ${missing.slice(0, 5).join(" | ")} …`).toBeLessThanOrEqual(0.02);
+    }
   });
 });
 

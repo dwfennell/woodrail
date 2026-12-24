@@ -7,13 +7,17 @@
 //   pseudo    in the pseudo-language (`?lang=xx`: ⟦brackets⟧, accents, 40% longer) the same three screens have no English
 //             left, and nothing is cut off or pushed out of its card or the screen; ☰ Language goes back to English,
 //             and that's kept over a reload.
-//   de fr es  each language's draft on the same three screens: nothing cut off, no sentence with a gap left open.
+//   de fr es  each language's draft on the same three screens: nothing cut off, no sentence with a gap left open;
+//             ☰ says the words are a machine's, and a report of a mistake from there says the language.
 //
 // Harness shortcuts (named, none of them what's tested): a new Sandbox by its map's link, the cards opened by the game's
 // own calls (a tap on the map is other suites'), and the train put down by the sim.
 import { writeFileSync } from "node:fs";
 import { boot } from "../../scripts/e2e/lib/boot.mjs";
 
+// (Report a bug or give feedback, in ☰, needs somewhere to send to: answered here, below, never a real server.)
+const WORKER = "http://localhost:9";
+process.env.VITE_FEEDBACK_URL = WORKER;
 const e2e = boot("languages", { out: process.argv[2], port: 5431 });
 const { check, suite, OUT } = e2e;
 const PHONE = { viewport: { width: 360, height: 740 }, touch: true, hash: "#seed-24" };
@@ -99,6 +103,25 @@ for (const lang of ["de", "fr", "es"])
       check(`${lang}, ${name}: nothing cut off or pushed out at 360 px`, screen.said.length > 0 && screen.tight.length === 0, screen.tight.join(" | "));
       check(`${lang}, ${name}: every {name} filled in`, !screen.said.some((x) => /[{}]/.test(x)), screen.said.filter((x) => /[{}]/.test(x)).join(" | "));
     }
+    // A mistake in the words: said to be a machine's beside Language, and reported from there, the report saying which
+    // language.
+    let sent = null;
+    await p.route(`${WORKER}/feedback`, async (r) => {
+      if (r.request().method() === "POST") sent = r.request().postDataJSON();
+      await r.fulfill({ status: 200, headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "*" }, contentType: "application/json", body: '{"id":"x","issue":null}' });
+    });
+    await p.evaluate(() => (window.woodrail.hud.hideCards(), window.woodrail.hud.toggleMenu()));
+    await e2e.calm(p);
+    check(`${lang}: ☰ says the words are a machine's`, await e2e.tap(p, ".translation-item"));
+    await e2e.until(p, () => document.querySelector(".feedback-sheet:not([hidden])"));
+    await e2e.calm(p);
+    const sheet = await read(p, ".feedback-sheet");
+    check(`${lang}, the report's sheet: nothing cut off or pushed out at 360 px`, sheet.words.length > 5 && sheet.tight.length === 0, sheet.tight.join(" | "));
+    await e2e.shot(p, `${lang}-report`);
+    await p.fill(".feedback-note", "wort");
+    await e2e.tap(p, ".feedback-send");
+    await e2e.until(p, () => document.querySelector(".feedback-done:not([hidden])"), null, 60000);
+    check(`${lang}: the report says the language`, sent?.language === lang, JSON.stringify(sent?.language));
     await e2e.close(p);
   });
 

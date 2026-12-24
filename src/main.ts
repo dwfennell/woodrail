@@ -98,7 +98,7 @@ import { ROAD_TECH, roadsOnMap } from "./game/road-box";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { loadMuted, saveMuted } from "./ui/prefs";
 import { tr } from "./i18n";
-import { addressWithoutLanguage, currentLanguage, languageChoices, saveLanguage, startLanguage } from "./i18n/choose";
+import { addressWithoutLanguage, byMachine, currentLanguage, languageChoices, saveLanguage, startLanguage } from "./i18n/choose";
 import { TITLE_ART_PIECE, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
 import { installClickShield } from "./ui/click-shield";
@@ -2389,7 +2389,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     hud.addFeedbackItem(() => {
       hud.hideCards();
       sheet.use((f) => f.show());
-    });
+    }, byMachine());
   }
   // The sheets most often opened, fetched once the game has gone quiet (src/lib/prefetch.ts): they then open at once,
   // and still open in a tab older than the deploy now served (whose files may be gone by then). About 38 kB, 15 kB gzipped.
