@@ -78,6 +78,8 @@ export class DepotCard {
     this.card.append(this.title, this.kind, this.chain, this.stock, this.help, this.store, this.pickBtn, this.lineBtn, depotRow, this.modeHint, this.yard, this.machines, this.power, this.extra, this.routes, this.wiki, button("✕", "Close", h.closeCards, "close"));
     this.routes.hidden = true;
     this.power.hidden = true;
+    // (Empty till a yard has machines: shown empty, it left a bare band on every place's card.)
+    this.machines.hidden = true;
   }
 
   get open(): boolean {
@@ -144,11 +146,17 @@ export class DepotCard {
     if (this.stockKey !== key) {
       this.stockKey = key;
       const parts: Node[] = [];
-      const sep = () => parts.push(document.createTextNode("   ·   "));
+      // (Not drawn, the tiles part them: kept so the line still reads as one, "Logs 3/12 · Planks 0/12".)
+      const sep = () => parts.push(el("span", "depot-sep", "   ·   "));
       for (const p of piles) {
         if (parts.length) sep();
+        // A tile a good, as a town's goods: its name and count, a bar of how full its pile is, and its wagon.
         const good = el("span", "depot-good");
-        good.textContent = `${p.label} ${p.count}/${p.cap}`;
+        const bar = el("i", "ledger-bar");
+        const fill = el("i", "ledger-fill");
+        fill.style.width = `${Math.min(100, Math.round((100 * p.count) / Math.max(1, p.cap)))}%`;
+        bar.append(fill);
+        good.append(el("span", "depot-good-name", p.label), " ", el("span", "depot-good-count", `${p.count}/${p.cap}`), bar);
         if (p.wagon) {
           const w = el("span", "depot-wagon");
           w.textContent = p.wagon;
@@ -158,7 +166,7 @@ export class DepotCard {
       }
       if (note) {
         if (parts.length) sep();
-        parts.push(document.createTextNode(note));
+        parts.push(el("span", "depot-note", note));
       }
       if (warn) {
         const n = el("span", "depot-needs");

@@ -62,6 +62,7 @@ export interface PieceDragHost {
   readonly clearYardMemo: () => void;
   readonly arm: (item: TrayItem | null) => void;
   readonly previewNextAt: (pieceId: number) => void;
+  readonly noteLaid: (pieceId: number) => void;
   readonly trayHas: (item: TrayItem) => boolean;
   readonly trayCanCarry: (item: TrayItem) => boolean;
   readonly splices: (type: PieceTypeId) => boolean;
@@ -601,6 +602,7 @@ export class PieceDragHand {
         // (Game mode: not when that was the last of it in the toy box.)
         const drawing = this.host.isDrawing();
         const carried = this.host.isCarried();
+        if (m.tray) this.host.noteLaid(id);
         if (m.tray && !drawing && this.host.trayHas(m.tray)) {
           this.host.arm(m.tray);
           // (Carried, the next follows the mouse instead: see `carried`.)

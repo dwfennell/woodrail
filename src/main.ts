@@ -340,11 +340,11 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
           if (interaction.isCarried(item) || tray.allowed(item, false)) interaction.carryTrayItem(item);
           return;
         }
-        // A tap on a piece only puts the ready one away (or says why it can't come out); on a train, only says why. It
-        // never makes anything: that's for a drag out of the tray.
+        // A tap on a piece puts the ready one away, or has this one wait at the end of the line (or says why it can't
+        // come out); on a train, only says why. It never makes anything: that's for a drag out of the tray, or the
+        // tap that puts the waiting piece down.
         if (item.kind === "piece") {
-          if (!interaction.isArmed(item)) tray.allowed(item, false);
-          interaction.tapTrayPiece(item);
+          if (interaction.isArmed(item) || tray.allowed(item, false)) interaction.tapTrayPiece(item);
         } else if (tray.allowed(item, item.kind !== "train")) interaction.tapTrayPiece(item);
       },
       showResearch: (id) => setBoardOpen(true, id),

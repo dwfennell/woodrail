@@ -100,6 +100,7 @@ export class TownCardController {
     if (!v) return;
     const town = this.townOfDepot(d);
     // (A card just opened is empty: `showDepotCard` cleared it. One drawn again keeps its tab.)
+    const kept = hud.depotExtra.querySelector(".town-panes")?.scrollTop ?? 0;
     const fresh = hud.depotExtra.childElementCount === 0 || townView.depot !== d.id;
     const level = town ? statusOf(game.world, town.id).level : 0;
     const game_ = this.host.mode() === "game" && !!town;
@@ -132,7 +133,7 @@ export class TownCardController {
     }
     if (!tabs.some((t) => t.id === townView.tab)) townView.tab = "grow";
     hud.depotExtra.hidden = false;
-    const panes = drawLedger(hud.depotExtra, v, tabs, townView.tab, this.nextView(n, v, d, tiles), {
+    const panes = drawLedger(hud.depotExtra, v, { id: town?.id ?? d.townId, level }, tabs, townView.tab, this.nextView(n, v, d, tiles), {
       school: (id) => interaction.openDepotCard(id),
       lines: () => this.host.openLines(),
       tab: (t) => (townView.tab = t),
@@ -166,9 +167,12 @@ export class TownCardController {
       panes.station.append(add);
     }
     if (this.canUpgrade(d)) this.drawUpgrades(panes.station, d);
+    // (Drawn again as goods come in: the pane stays where it was scrolled to.)
+    const view = hud.depotExtra.querySelector(".town-panes");
+    if (view && !fresh && kept > 0) view.scrollTop = kept;
   }
 
-  /** The words and button of a town card's Next up (`nextUp`), or null when its tab says it already. */
+  /** The words and button of a town card's Next up (`nextUp`), or null when nothing is pressing. */
   private nextView(n: NextUp, v: TownLedger, d: DepotState, tiles: readonly GrandTile[] | null): NextUpView | null {
     const m = v.missing;
     const good = m ? v.goods.find((g) => g.kind === m.kind) : undefined;
@@ -176,16 +180,20 @@ export class TownCardController {
       case "underway": {
         const t = tiles?.find((x) => x.state === "building");
         if (!t?.stage) return null;
-        return { tab: "projects", title: `${t.icon} ${t.name}: stage ${t.stage.n} of ${t.stage.of}`, sub: `${t.stage.name}. Trains bring its goods to the station` };
+        return { leads: "projects", title: `${t.icon} ${t.name}: stage ${t.stage.n} of ${t.stage.of}`, sub: `${t.stage.name}. Trains bring its goods to the station` };
+      }
+      case "grand": {
+        const ready = tiles?.filter((x) => x.state === "build").length ?? 0;
+        return { leads: "projects", title: `${v.name} can start a grand project`, sub: ready > 1 ? `${ready} to choose from, each with a lasting reward` : "It gives a lasting reward" };
       }
       case "route":
-        return { tab: "station", title: `No trains call at ${v.name} yet`, sub: "A line brings it the goods it needs to grow", button: { label: "New route from here", paint: "go", cls: "town-next-route route-new-here", act: () => this.host.newRouteFrom(d.id) } };
+        return { title: `No trains call at ${v.name} yet`, sub: "A line brings it the goods it needs to grow", button: { label: "New route from here", paint: "go", cls: "town-next-route route-new-here", act: () => this.host.newRouteFrom(d.id) } };
       case "maker":
-        return m ? { tab: "grow", title: `Bring ${m.icon} ${m.label.toLowerCase()}: nothing makes it yet`, sub: `A ${m.makerName.toLowerCase()} does${good ? ` (${good.have} of ${good.need} here)` : ""}. Build one and join it to the line`, button: { label: `Find a ${m.makerName.toLowerCase()} on the tray ›`, paint: "blue", cls: "town-next-find", act: () => this.findOnTray(m.maker) } } : null;
+        return m ? { title: `Bring ${m.icon} ${m.label.toLowerCase()}: nothing makes it yet`, sub: `A ${m.makerName.toLowerCase()} does${good ? ` (${good.have} of ${good.need} here)` : ""}. Build one and join it to the line`, button: { label: `Find a ${m.makerName.toLowerCase()}\u00a0›`, paint: "blue", cls: "town-next-need town-next-find", act: () => this.findOnTray(m.maker) } } : null;
       case "research":
-        return m && m.tech ? { tab: "grow", title: `Bring ${m.icon} ${m.label.toLowerCase()}: learn ${m.techName} first`, sub: `A ${m.makerName.toLowerCase()} makes it. Learn it at a school`, button: { label: `${m.techName} in Research ›`, paint: "blue", cls: "town-next-learn", act: () => this.host.setBoardOpen(true, m.tech!) } } : null;
+        return m && m.tech ? { title: `Bring ${m.icon} ${m.label.toLowerCase()}: learn ${m.techName} first`, sub: `A ${m.makerName.toLowerCase()} makes it. Learn it at a school`, button: { label: `Learn ${m.techName}\u00a0›`, paint: "blue", cls: "town-next-need town-next-learn", act: () => this.host.setBoardOpen(true, m.tech!) } } : null;
       case "hall":
-        return { tab: "build", title: "A town hall plans this town's places", sub: "Parks and more: each one helps it grow on fewer goods" };
+        return { leads: "build", title: "A town hall plans this town's places", sub: "Parks and more: each one helps it grow on fewer goods" };
       default:
         return null;
     }

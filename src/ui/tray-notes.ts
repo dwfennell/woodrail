@@ -129,7 +129,8 @@ export class TrayNotes {
     if (this.lockedTap(b, item)) return;
     const before = this.host.armedKey();
     run();
-    if (key && this.host.armedKey() === key && before !== key) this.showPlaceCard(b, item, false);
+    // (A piece tapped with a finger waits out on the map: its card gives way to it after a moment.)
+    if (key && this.host.armedKey() === key && before !== key) this.showPlaceCard(b, item, up.pointerType === "touch" && item.kind === "piece");
     else if (up.pointerType === "touch" && before !== key && this.placeCard.key !== key) this.showPlaceCard(b, item, true);
     else this.hidePlaceCard();
   }

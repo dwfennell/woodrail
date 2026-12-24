@@ -182,6 +182,8 @@ export class GoalsPanel {
   /** The tip showing (null: none), and whether a goal is (the chip's Show me is the goal's then). */
   private tip: TipShown | null = null;
   private goalShown = false;
+  private readonly track = document.createElement("span");
+  private readonly trackFill = document.createElement("i");
 
   constructor(
     parent: HTMLElement,
@@ -212,7 +214,12 @@ export class GoalsPanel {
     fold.className = "goals-fold";
     fold.setAttribute("aria-hidden", "true");
     fold.innerHTML = `<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>`;
-    head.append(this.count, this.bell, this.tipBadge, this.dot, this.now, fold);
+    // Folded, how far along the goal is: a groove along the bar's foot, filling (the count itself is in the open panel).
+    this.track.className = "goals-track";
+    this.track.hidden = true;
+    this.track.setAttribute("role", "img");
+    this.track.append(this.trackFill);
+    head.append(this.count, this.bell, this.tipBadge, this.dot, this.now, fold, this.track);
     this.head = head;
     head.setAttribute("aria-expanded", String(!this.root.classList.contains("collapsed")));
     head.addEventListener("click", (e) => {
@@ -677,6 +684,13 @@ export class GoalsPanel {
     this.goalShown = !!current && !loud;
     this.now.textContent = loud ?? current?.title ?? tipChip ?? locked ?? (this.stickers.open ? `Goals ✓ · 🌟 ${this.stickers.earned.length} / ${STICKERS.length}` : "All done!");
     this.showBtn.hidden = !current && !this.tip;
+    const target = this.goalShown ? (progress?.target ?? 0) : 0;
+    this.track.hidden = target <= 0;
+    if (target > 0) {
+      const count = progress?.count ?? 0;
+      this.trackFill.style.width = `${Math.min(100, Math.round((100 * count) / target))}%`;
+      this.track.setAttribute("aria-label", `${count} of ${target} ${progress?.unit ?? ""}`.trim());
+    }
     this.showBtn.title = this.goalShown || !this.tip ? "Show me where to do this goal" : `Show me where to use ${this.tip.title}`;
     this.showBtn.setAttribute("aria-label", this.showBtn.title);
     this.fitShow();

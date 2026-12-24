@@ -261,8 +261,15 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .piece-card.group .card-row { flex-wrap: wrap; justify-content: center; }
 .piece-card.group .card-title::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: #ffe07a; box-shadow: 0 0 0 2px #e0a93a; margin-right: 8px; vertical-align: 1px; }
 .depot-stock { font-size: 14px; font-weight: 700; color: var(--wood-ink-soft); font-variant-numeric: tabular-nums; text-align: center; }
-/* A good and the wagon that carries it, kept together on a line ("🪨 Stone 3/12 🚃 Hopper"): the wagon smaller, quieter. */
-.depot-good { white-space: nowrap; }
+/* Its goods, two to a row, each a maple tile as a town's: name and count over how full its pile is, its wagon beside the bar (a line less than a town's: the card is over the map). */
+.depot-stock:has(> .depot-good) { align-self: stretch; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.depot-stock > :is(.depot-note, .depot-needs), .depot-stock > .depot-good:nth-last-child(1 of .depot-good):nth-child(odd of .depot-good) { grid-column: 1 / -1; }
+.depot-sep { display: none; }
+.depot-good { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 6px; padding: 7px 10px 9px; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); text-align: left; font-weight: 800; color: var(--wood-ink); }
+.depot-good > .ledger-bar { display: block; align-self: center; }
+.depot-good > .ledger-bar:last-child { grid-column: 1 / -1; }
+.depot-good > .depot-wagon { justify-self: end; }
+.depot-good .ledger-fill { display: block; }
 .depot-wagon { font-size: 12px; font-weight: 700; color: var(--wood-ink-soft); }
 /* A train standing here with the wrong wagons: what it needs, on its own line. */
 .depot-needs { display: block; margin-top: 2px; color: var(--stamp-gold-ink); font-size: 13px; }
@@ -455,6 +462,8 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .engine-actions { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .engine-actions > .chip { flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 8px; font-size: 14px; white-space: nowrap; }
 .engine-actions > .chip[hidden] { display: none; }
+/* (Refused while it runs: words alone, no block, so the row reads as put away, and Stop and the line carry the card.) */
+.engine-card :is(.engine-actions, .engine-load) > .chip[aria-disabled="true"] { box-shadow: none; color: rgba(58, 42, 28, 0.55); }
 /* Overhaul (game/overhauls.ts): a row of its own under the controls, the card's width, 44 px; gone with its button. */
 .engine-overhaul { display: flex; margin: 6px 0 0; }
 .engine-overhaul:not(:has(> .chip:not([hidden]))) { display: none; }
@@ -661,13 +670,12 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .depot-extra.ledger .town-pane-grow, .depot-extra.ledger .town-pane-station { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: 16px; row-gap: 8px; align-items: start; }
   .depot-extra.ledger .town-pane[hidden] { display: none; }
   .depot-extra.ledger .town-pane > * { grid-column: 2; }
-  .depot-extra.ledger .town-pane > .town-next { grid-column: 1 / -1; }
   .depot-extra.ledger .town-pane-grow > .ledger-goods, .depot-extra.ledger .town-pane-station > .ledger-rows { grid-column: 1; grid-row: span 4; }
-  .depot-extra.ledger .place-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   /* (In the narrow right column, what holds it back has its button under its words.) */
   .depot-extra.ledger .ledger-holding { flex-direction: column; align-items: stretch; }
   /* (Narrower columns: the good's name, its bar and its count fit in half a 667 px phone's card.) */
-  .depot-extra.ledger .ledger-good { grid-template-columns: 82px minmax(0, 1fr) auto; gap: 8px; font-size: 13.5px; }
+  .depot-extra.ledger .ledger-goods { grid-template-columns: minmax(0, 1fr); }
+  .depot-extra.ledger .ledger-good { font-size: 13.5px; }
   .depot-extra.ledger .ledger-row { font-size: 13.5px; }
 }
 
@@ -997,6 +1005,11 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* A long goal takes a second line rather than an ellipsis. */
 .goals.collapsed .goals-now { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; white-space: normal; text-wrap: balance; }
 .goals.collapsed .goals-body { display: none; }
+/* Folded: the goal's progress in a groove along the bar's foot, over its cut edge. */
+.goals-track { display: none; }
+.goals.collapsed .goals-track:not([hidden]) { display: block; position: absolute; left: 14px; right: 14px; bottom: 9px; height: 5px; border-radius: 3px; overflow: hidden; background: var(--groove); box-shadow: var(--groove-sh); pointer-events: none; }
+.goals-track > i { display: block; height: 100%; border-radius: 3px; background: var(--green); }
+.goals.collapsed:has(.goals-track:not([hidden])) .goals-top { padding-bottom: 6px; }
 .goals.collapsed .goals-head { padding: 9px 4px 12px 12px; min-height: 44px; }
 /* Open: "GOALS", the stamp and the fold on one centre line, inset 14 px both sides. */
 .goals:not(.collapsed) .goals-top { padding-right: 0; min-height: 56px; }
@@ -1024,6 +1037,10 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .goals.collapsed .goals-head { padding: 6px 2px 8px 10px; }
   .goals.collapsed .goals-fold { width: 26px; height: 26px; }
   .goals.collapsed .goals-now { -webkit-line-clamp: 1; line-clamp: 1; }
+  /* (Its groove in the height it had: the bar's a finger tall and no more, the map needs the rest.) */
+  .goals.collapsed:has(.goals-track:not([hidden])) .goals-top { padding-bottom: 0; }
+  .goals.collapsed:has(.goals-track:not([hidden])) .goals-head { padding: 4px 2px 10px 10px; }
+  .goals.collapsed .goals-track:not([hidden]) { left: 12px; right: 56px; bottom: 7px; height: 4px; }
 }
 /* (Where the word would cut the goal's title short: the ⌖ alone.) */
 .goals.collapsed.show-tight .goals-show-icon { width: 46px; padding: 0; justify-content: center; }
@@ -1354,41 +1371,57 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .depot-card:has(.depot-extra.ledger) > .depot-stock { display: none; }
 .depot-card:has(.depot-extra.ledger) > .card-title { font-size: 20px; font-weight: 900; color: #3a2a1c; }
 .depot-card:has(.depot-extra.ledger) > .card-row { order: 2; }
-.depot-extra.ledger { order: 1; align-self: stretch; gap: 8px; width: min(340px, 84vw); max-height: min(62vh, 560px); text-align: left; color: #3a2a1c; }
+.depot-extra.ledger { order: 1; align-self: stretch; gap: 8px; width: auto; min-width: 0; max-height: none; text-align: left; color: #3a2a1c; }
 .ledger-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .ledger-level { display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 3px; background: var(--mottle); color: var(--stamp-green-ink); box-shadow: inset 0 0 0 1.6px var(--stamp-green); font-size: 12px; font-weight: 900; line-height: 1; transform: rotate(-1.5deg); }
-.ledger-growing { font-size: 13px; font-weight: 700; color: #6b5440; }
+.ledger-growing { font-size: 13px; font-weight: 700; color: var(--wood-ink-soft); font-variant-numeric: tabular-nums; }
 .ledger-bar { height: 10px; border-radius: 999px; background: #eadcc2; overflow: hidden; }
 .ledger-bar.total { height: 8px; }
 .ledger-fill { height: 100%; border-radius: 999px; background: #2f6db5; }
-.ledger-goods { display: flex; flex-direction: column; gap: 6px; }
-.ledger-good { display: grid; grid-template-columns: 96px minmax(0, 1fr) 58px; align-items: center; gap: 10px; font-size: 14px; font-weight: 800; }
+/* Its goods, two to a row, each a maple tile: name and count over its bar, and the wagon that brings it. */
+.ledger-goods { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
+.ledger-good { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 6px; padding: 7px 10px 9px; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); font-size: 14px; font-weight: 800; }
+.ledger-good:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .ledger-good-count { text-align: right; font-variant-numeric: tabular-nums; }
 /* A good's bar, and under it the wagon that brings it ("🚃 Flatbed"), small. */
-.ledger-good-mid { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ledger-good-wagon { font-size: 11px; line-height: 12px; font-weight: 700; color: #94704c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ledger-good-mid { grid-column: 1 / -1; order: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ledger-good-wagon { font-size: 11.5px; line-height: 14px; font-weight: 700; color: var(--wood-ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ledger-good.done .ledger-fill { background: #6aa84f; }
 .ledger-good.done .ledger-good-count { color: #3f7a2c; }
 .ledger-holding { display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 8px 8px 12px; border-radius: 9px; background: #fff1d6; box-shadow: var(--tile-face), var(--tile-drop); font-size: 13px; line-height: 1.35; font-weight: 800; color: #7a3d10; }
 .ledger-holding-t { flex: 1; margin: 0; }
 .ledger-holding-btn { flex: none; }
 /* What a town always buys (everyday food): a plain line, a quiet green. */
-.ledger-buys { margin: 0; font-size: 13px; line-height: 1.4; font-weight: 800; color: #3f7a2c; }
+.ledger-buys { margin: 0; font-size: 12.5px; line-height: 1.4; font-weight: 800; color: var(--stamp-green-ink); }
 .ledger-rows { display: flex; flex-direction: column; border-top: 1.5px solid #eadcc2; }
-.ledger-row { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 0; border: none; border-bottom: 1.5px solid #eadcc2; background: none; font: inherit; font-size: 14px; font-weight: 800; color: #3a2a1c; text-align: left; }
+.ledger-row { min-height: 44px; display: grid; grid-template-columns: 22px 92px minmax(0, 1fr); align-items: center; gap: 8px; padding: 0; border: none; border-bottom: 1.5px solid #eadcc2; background: none; font: inherit; font-size: 14px; font-weight: 800; color: #3a2a1c; text-align: left; }
 .ledger-row:last-child { border-bottom: none; }
 /* (Only a row that goes somewhere is a finger's height: the others are a line of text.) */
 .ledger-row:not(.go) { min-height: 34px; }
-.ledger-row.go { cursor: pointer; }
+/* A row that goes somewhere is a tile, so it doesn't pass for a fact. */
+.ledger-row.go { cursor: pointer; margin: 6px 0; padding: 0 10px; border: 0; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
 .ledger-row.go:active { background: #f3e9d6; }
-.ledger-row-note { font-weight: 700; color: #6b5440; text-align: right; }
+.ledger-row-note { font-weight: 700; color: var(--wood-ink-soft); }
+.ledger-row-icon::before { content: attr(data-icon); font-family: "Woodrail Icons", sans-serif; font-size: 18px; line-height: 1; }
 .ledger-lines { display: flex; flex-wrap: wrap; gap: 6px; }
 .ledger-line { min-height: 44px; display: inline-flex; align-items: center; gap: 7px; padding: 0 12px; border: none; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); font: inherit; font-size: 13.5px; font-weight: 800; color: var(--wood-ink); cursor: pointer; }
 .ledger-line-dot { width: 14px; height: 14px; border-radius: 3px; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25); }
-.ledger-pay { margin: 0; font-size: 12px; line-height: 1.4; color: #6b5440; }
+.ledger-pay { margin: 0; font-size: 12px; line-height: 1.4; font-weight: 700; color: var(--wood-ink-soft); }
 /* ---- A town's card (Game mode): a header, tabs (Grow, Build, Projects, Station) and a pane each ------------------ */
-/* docs/agents/city-card-proposals.md, direction B. The header and tabs stay put; each pane is about a phone's screen. */
-.depot-extra.town-card { gap: 10px; }
+/* docs/agents/city-card-proposals.md, direction B. One height
+   whichever tab is open (`--town-h`): the header, Next up and the tabs stay put, and the open pane scrolls under them. */
+.depot-extra.town-card { --town-h: min(470px, 54dvh); height: var(--town-h); gap: 10px; }
+.depot-extra.town-card.small { --town-h: min(330px, 40dvh); }
+/* (Station has the Automatic switch under it: the pane gives up its room, so the card keeps its height.) */
+.depot-extra.town-card[data-tab="station"] { height: calc(var(--town-h) - 54px); }
+.town-card > :not(.town-panes) { flex: none; }
+.town-panes { flex: 1 1 0; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; margin: -2px -14px 0; padding: 2px 14px 14px; -webkit-mask-image: linear-gradient(#000 calc(100% - 16px), transparent); mask-image: linear-gradient(#000 calc(100% - 16px), transparent); }
+.town-panes::-webkit-scrollbar { display: none; }
+/* The town drawn small (ui/town-skyline.ts), standing on its goods bar as on a street. */
+.town-street { display: flex; flex-direction: column; }
+.town-skyline { display: block; width: 100%; height: auto; }
+.town-street > .ledger-bar.total { height: 9px; border-radius: 3px; box-shadow: var(--groove-sh); }
+.town-street .ledger-fill { border-radius: 3px; background: var(--green); }
 .town-head { justify-content: space-between; }
 .town-tabs { display: flex; gap: 3px; padding: 4px; border-radius: 10px; background: var(--groove); box-shadow: var(--groove-sh); }
 .town-tab { flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 5px; padding: 0 4px; border: 0; border-radius: 7px; background: transparent; font: inherit; font-family: var(--display); font-weight: 400; font-size: 15px; letter-spacing: 0.02em; line-height: 1; color: var(--wood-ink-soft); cursor: pointer; white-space: nowrap; }
@@ -1402,15 +1435,33 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* The Automatic switch is the station's: on its tab only. */
 .depot-card:has(.town-card:not([data-tab="station"])) > .card-row { display: none; }
 .town-pane-station .route-new-here { align-self: flex-start; }
-/* Next up: a maple tile, what the town needs most said plainly, and the card's one painted button. */
-.town-next { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-radius: 9px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
-.town-next-k { display: flex; align-items: center; gap: 7px; font-family: var(--display); font-size: 12.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--wood-ink-soft); }
-.town-next-t { font-size: 14.5px; font-weight: 800; line-height: 1.3; color: var(--wood-ink); }
-.town-next-sub { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 700; color: var(--wood-ink-soft); }
-.town-next-btn { width: 100%; min-height: 48px; font-size: 16px; white-space: normal; line-height: 1.1; }
+/* Next up: a strip over the tabs, in view on each: what the town needs most, and the card's one painted button. */
+.town-next { display: flex; align-items: center; gap: 9px; padding: 7px 7px 9px 11px; border-radius: 9px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
+.town-next-t { flex: 1; min-width: 0; font-size: 14px; font-weight: 800; line-height: 1.25; color: var(--wood-ink); text-wrap: pretty; }
+.town-next-sub { display: block; margin-top: 1px; font-size: 12.5px; font-weight: 700; color: var(--wood-ink-soft); }
+.chip.town-next-btn { flex: none; max-width: 44%; min-height: 46px; height: auto; padding: 4px 12px 7px; font-size: 16px; white-space: normal; line-height: 1.1; }
+/* (Put away on the tab that says it in full.) */
+.town-card[data-tab="projects"] > .town-next[data-leads="projects"], .town-card[data-tab="build"] > .town-next[data-leads="build"] { display: none; }
+/* A phone: the strip says it in one line, its button beside it. */
+@media (max-width: 640px), (max-height: 520px) {
+  .town-next:has(.town-next-btn) .town-next-sub { display: none; }
+  .chip.town-next-btn { font-size: 15px; padding-inline: 10px; }
+}
+/* (Upright, the switch's foot is 8 px taller.) */
+@media (max-width: 640px) { .depot-extra.town-card:not(.small) { --town-h: min(430px, 48dvh); } .depot-extra.town-card[data-tab="station"] { height: calc(var(--town-h) - 62px); } }
+/* On its side there's no room for the picture, and the card scrolls whole, as every card there does. */
+@media (max-height: 520px) {
+  .depot-extra.town-card, .depot-extra.town-card.small, .depot-extra.town-card[data-tab="station"] { height: auto; }
+  .town-skyline { display: none; }
+  .ledger-row { grid-template-columns: 22px 68px minmax(0, 1fr); }
+  .town-card .town-pane-station:not([hidden]):not(:has(> :nth-child(2))) { display: flex; align-items: stretch; }
+  .town-panes { flex: none; overflow: visible; margin: 0; padding: 0; -webkit-mask-image: none; mask-image: none; }
+}
 .chip.paint-blue { color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); font-family: var(--display); font-weight: 400; letter-spacing: 0.02em; background: var(--sheen), var(--blue); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 var(--blue-cut), var(--block-drop); }
 /* Projects: the picked project a ticket (as a research ticket), the others maple rows with their price stamped. */
 .places-sec.grand-sec { margin-top: 0; padding-top: 0; border-top: 0; }
+/* (The picked project first; what projects are, under them all.) */
+.grand-sec > .places-sub { order: 1; margin-top: 4px; }
 .place-tile.grand-ticket { gap: 8px; padding: 12px; border-radius: 10px; box-shadow: var(--tile-face), var(--tile-drop), 0 0 0 2.5px var(--wood-ink); }
 .grand-ticket-head { display: flex; align-items: center; gap: 10px; }
 .grand-icon { flex: none; font-size: 26px; line-height: 1; }
@@ -1432,7 +1483,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .grand-stages li.now .grand-stage-mark { background: var(--peg-blue); box-shadow: var(--peg-drop); }
 .grand-foot { display: flex; align-items: center; gap: 10px; padding-top: 10px; border-top: 1.5px dashed var(--pencil); }
 .grand-foot-note { flex: 1; font-size: 12.5px; font-weight: 700; color: var(--wood-ink-soft); }
-.grand-foot .place-note { flex: 1; margin: 0; }
+.grand-foot .place-note { flex: 1; max-width: none; margin: 0; text-align: center; }
 .place-btn.grand-start { flex: none; margin: 0; padding: 0 16px; min-height: 48px; font-family: var(--display); font-weight: 400; font-size: 17px; letter-spacing: 0.02em; color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); background: var(--sheen), var(--green); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 var(--green-cut), var(--block-drop); }
 .grand-show { flex: none; }
 /* Brought here by the Journal: a blue ring round the Start (or the reason it can't), till the next tap. */
@@ -1464,22 +1515,25 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 
 /* A town's Places and Treats (game/place-row.ts): a tile per place, a big green Build button, a dashed tile for one to research. */
 .places-sec { margin-top: 6px; padding-top: 10px; border-top: 1.5px dashed #e2cfae; display: flex; flex-direction: column; gap: 6px; }
+.town-pane > .places-sec:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
 .places-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
-.places-title { font-size: 15px; font-weight: 800; color: #3a2a1c; }
+.places-title { font-family: var(--display); font-size: 16px; font-weight: 400; letter-spacing: 0.02em; color: var(--wood-ink); }
 .places-smiles { font-size: 17px; letter-spacing: 1px; color: #b49c78; }
 .places-note { font-size: 12.5px; font-weight: 700; color: #7a5a3a; }
-.places-sub { margin: 0; font-size: 12.5px; line-height: 1.35; font-weight: 700; color: #6b5440; }
-.place-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-.place-tile { display: flex; flex-direction: column; gap: 3px; padding: 8px 9px 11px; border-radius: 8px; background: var(--maple); border: 0; box-shadow: var(--tile-face), var(--tile-drop); font-size: 12.5px; line-height: 1.3; color: #5a3c1e; }
-.place-name { display: flex; gap: 6px; align-items: center; font-size: 14px; font-weight: 800; color: #3a2a1c; }
-.place-icon { font-size: 20px; }
-.place-blurb { color: #6b5038; font-weight: 600; }
-.place-btn { margin-top: auto; min-height: 44px; padding: 6px 6px; border: none; border-radius: 9px; background: var(--sheen), var(--maple); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -4px 0 var(--maple-cut), var(--block-drop); color: var(--wood-ink); font: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer; }
+.places-sub { margin: 0; font-size: 12.5px; line-height: 1.35; font-weight: 700; color: var(--wood-ink-soft); }
+.place-grid { display: flex; flex-direction: column; gap: 6px; }
+.place-tile { display: flex; align-items: center; gap: 10px; min-height: 52px; box-sizing: border-box; padding: 6px 8px 9px 10px; border-radius: 8px; background: var(--maple); border: 0; box-shadow: var(--tile-face), var(--tile-drop); font-size: 12.5px; line-height: 1.3; color: var(--wood-ink-soft); }
+.place-tile.grand-ticket { flex-direction: column; align-items: stretch; }
+.place-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.place-name { font-family: var(--display); font-weight: 400; font-size: 15.5px; letter-spacing: 0.02em; color: var(--wood-ink); }
+.place-icon { flex: none; font-size: 26px; line-height: 1; }
+.place-blurb { font-weight: 700; }
+.place-btn { flex: none; max-width: 42%; min-height: 44px; padding: 4px 10px 7px; border: none; border-radius: 9px; background: var(--sheen), var(--maple); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -4px 0 var(--maple-cut), var(--block-drop); color: var(--wood-ink); font: inherit; font-size: 13.5px; font-weight: 800; cursor: pointer; }
 .place-btn:active { transform: translateY(2px); box-shadow: inset 0 -2px 0 var(--maple-cut), 0 2px 2px -1px rgba(40, 22, 6, 0.45); }
-.place-note { margin-top: auto; padding: 4px 2px; text-align: center; font-weight: 800; color: #7a5a3a; }
+.place-note { flex: none; max-width: 38%; padding: 4px 2px; text-align: right; font-weight: 800; color: var(--wood-ink-soft); }
 .place-tile.built, .place-tile.building, .place-tile.waiting-room { background: #eef6e6; border-color: #9cc48a; }
 .place-tile.built .place-note, .place-tile.building .place-note { color: #3f7a2c; }
-.place-tile.short .place-note, .place-tile.saving .place-note, .place-tile.busy .place-note, .place-tile.level .place-note { padding: 7px 4px; border-radius: 10px; background: #e9dcc4; }
+.place-tile.short .place-note, .place-tile.saving .place-note, .place-tile.busy .place-note, .place-tile.level .place-note { padding: 7px 9px; border-radius: 8px; background: #e9dcc4; }
 .place-tile.research { opacity: 0.7; background: #f3ece0; border-style: dashed; }
 .place-tile.elsewhere { opacity: 0.7; }
 .place-goods { display: inline-flex; flex-wrap: wrap; gap: 0 6px; }
@@ -2031,6 +2085,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .chip.speed.active { color: var(--wood-ink); }
 /* Game mode's power on a depot card: a power station's sparks, a yard's Power it. */
 .depot-machines { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.depot-machines[hidden] { display: none; }
 .depot-machines .machine-line { font-size: 13.5px; font-weight: 700; color: #5e4128; line-height: 1.3; text-align: center; }
 .depot-power { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .depot-power .power-line { font-size: 13.5px; font-weight: 700; color: #5e4128; line-height: 1.3; text-align: center; }
@@ -2110,6 +2165,8 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* Leave line and Take off line: stamped in red, as Remove stop and Remove (DESIGN.md's stamp for a destructive ask:
    Take off); final critique 2026-11-16: they read as maple, the same as Edit and Show. */
 .engine-card .route-head .route-leave:not(.asking), .line-sheet .chip.ls-train-off { color: var(--stamp-red); background: var(--mottle); box-shadow: inset 0 0 0 2.5px var(--stamp-red); transform: rotate(-1.5deg); }
+/* (On the train's card, beside Edit and over Remove: a lighter stamp, upright. It takes nothing off the map.) */
+.engine-card .route-head .route-leave:not(.asking) { box-shadow: inset 0 0 0 1.5px var(--stamp-red); transform: none; font-size: 13.5px; }
 /* Leave line and Edit, kept together at the head's end; a line's name too long for the row with them keeps its words
    (to its own ellipsis at the box's width) and they go under it, at the right. */
 .route-head { flex-wrap: wrap; row-gap: 0; }
@@ -2720,7 +2777,7 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 }
 /* A phone on its side: the cards docked at the right are one width too (a town's has its own, wider). */
 @media (max-height: 520px) {
-  .card:is(.car-card, .depot-card, .piece-card, .land-card, .ruin-card, .secret-card):not(.group) { width: min(400px, calc(56vw - 24px)); min-width: 0; box-sizing: border-box; }
+  .card:is(.car-card, .depot-card, .piece-card, .land-card, .ruin-card, .secret-card):not(.group):not(:has(.depot-extra.ledger)) { width: min(400px, calc(56vw - 24px)); min-width: 0; box-sizing: border-box; }
 }
 /* A phone upright: a card about a place is at most half the screen tall (as the engine's is), so the place keeps room
    above it (the camera frames it there: main.ts `keepCardSubjectInView`); taller, it scrolls under its head as before. */
