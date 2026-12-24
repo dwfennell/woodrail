@@ -151,7 +151,10 @@ interface Node {
   came: number[];
   next: number[];
   lost: number[];
-  /** When each piece's last train came off it (s, by piece number): the one before's, made its own when it's expanded (`own`). */
+  /**
+   * When each piece's last train came off it (s, by piece number), and after those, when that one set off: the one
+   * before's, made its own when it's expanded (`own`).
+   */
   free: Float32Array;
   own: boolean;
   /** When the tail of the train that moved came off what's behind it. */
@@ -247,7 +250,7 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
     list.length = keep;
     most[b] = list[keep - 1].cost;
   };
-  const root: Node = { at: start.at.slice(), ready: start.ready.slice(), came: start.came.slice(), next: start.next.slice(), lost: start.unserved.map((s, k) => opts.due * Math.min(DUE_MAX, Math.max(0, s - (DUE * ideal.lap[k]) / g.trains[k].stops.length))), since: start.stood.map((s, k) => Math.min(start.ready[k], 0) - s), long: 0, free: new Float32Array(g.num.size), own: true, clearAt: 0, wait: 0, cost: 0, up: null, move: null };
+  const root: Node = { at: start.at.slice(), ready: start.ready.slice(), came: start.came.slice(), next: start.next.slice(), lost: start.unserved.map((s, k) => opts.due * Math.min(DUE_MAX, Math.max(0, s - (DUE * ideal.lap[k]) / g.trains[k].stops.length))), since: start.stood.map((s, k) => Math.min(start.ready[k], 0) - s), long: 0, free: new Float32Array(g.num.size * 2), own: true, clearAt: 0, wait: 0, cost: 0, up: null, move: null };
   put(root, Math.max(0, stepOf(root)));
   const occ = new Int32Array(g.num.size).fill(-1);
   let work = 0;
@@ -282,7 +285,9 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
         let run = -was.slack;
         const leave = (p: number, len: number) => {
           run += len;
-          if (!to.includes(p)) free[p] = Math.min(x.clearAt, x.move!.start + Math.max(0, run) / times.speed);
+          if (to.includes(p)) return;
+          free[p] = Math.min(x.clearAt, x.move!.start + Math.max(0, run) / times.speed);
+          free[p + g.num.size] = x.move!.start;
         };
         for (let i = 0; i < was.nums.length; i++) leave(was.nums[i], was.lens[i]);
         for (let i = 0; i < m.nums.length; i++) leave(m.nums[i], m.lens[i]);
@@ -303,10 +308,11 @@ export function* timedPlan(g: PlanGraph, ideal: IdealTimes, times: PlanTimes, st
         let begin = now;
         if (!mayMove(g.places, x.at, occ, k, m) || g.safe(base + (m.to - x.at[k]) * unit) < 0) continue;
         const arrives = comesTo(m, goal);
-        // (Points: once clear. Plain track: by the time its front comes to it, following the one ahead off it.)
+        // (Points: once clear. Plain track: by the time its front comes to it, following the one ahead off it, but never
+        // setting off before it: a plan cut short between the two had both in one place, own-10.)
         let mm = 0;
         for (let i = 0; i < m.nums.length; i++) {
-          begin = Math.max(begin, x.free[m.nums[i]] - (m.follow && !m.points[i] ? mm / times.speed : 0));
+          begin = Math.max(begin, x.free[m.nums[i] + g.num.size], x.free[m.nums[i]] - (m.follow && !m.points[i] ? mm / times.speed : 0));
           mm += m.lens[i];
         }
         // (Past a signal: once the last train in its block is out.)

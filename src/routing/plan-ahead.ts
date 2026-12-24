@@ -105,6 +105,8 @@ export interface PlanAheadHost {
   /** How far (mm) the train's nose is from its hold's end. */
   gapTo(train: Train, h: Hold): number;
   granted(engine: number): void;
+  /** The train (its engine) the router's points wait for this one names, or −1 (none). */
+  pointsWaitBy?(engine: number): number;
   /** A hold's train has another id now (it turned): the signals, which ask by it, are to be worked out again. */
   renamed(): void;
   /** Handed to sections by the dispatcher (its `released`)? */
@@ -749,7 +751,8 @@ export class PlanAhead {
         r.stands = waits ? r.stands + ticks / SIM_HZ : 0;
         // (Held short of its grant, or not turning where it should: the plan and the track disagree. Counted, and the
         // network the dispatcher's again.)
-        r.short = stands && !waits ? r.short + ticks / SIM_HZ : 0;
+        // (Not while its points are kept for a train being worked just past them: that ends as that one goes (own-10).)
+        r.short = stands && !waits && !this.behindWork(r.key) ? r.short + ticks / SIM_HZ : 0;
         if (r.short > SHORT_S) return this.drop(n, r.turning >= 0 ? "no turn" : `held short: ${sim.heldHow(t.id) ?? "other"}`);
         if (waits) {
           if (h.stood < 0) h.stood = sim.ticks;
@@ -796,6 +799,13 @@ export class PlanAhead {
     if (piece.type.startsWith("buffer")) return 0;
     if (b.pieceId !== p) return Infinity;
     return ahead ? b.s : pathLength(getPieceDef(piece.type, piece.flipped).paths[b.pathIndex].geom) - b.s;
+  }
+
+  /** Does this train wait at points for one that's busy where it stands (at its stop)? */
+  private behindWork(engine: number): boolean {
+    const by = this.host.pointsWaitBy?.(engine) ?? -1;
+    const t = by >= 0 ? this.host.sim.findCar(by)?.train : undefined;
+    return !!t && this.host.busy(t, by);
   }
 
   /** How far (mm) a train's tail is from the end of its lane (Infinity: not on it). */

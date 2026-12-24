@@ -13,7 +13,7 @@ import { fuzz } from "./scenarios";
  *
  * OFFON_SEEDS: the seeds, comma separated. OFFON_SECONDS: how long (default 600). OFFON_ONLY: "plain" or "signals";
  * OFFON_MODES: "off", "on" (default both). "loading": the seed's layout, trains and lines in the game's own economy
- * (no signals), its stops forests and sawmills in turn: trains stop, load and unload, which the harness's run through.
+ * ("loading-signals": with the seed's signals), its stops forests and sawmills in turn: trains stop, load and unload, which the harness's run through.
  * What two trains lose to each other is mostly while one is worked, so a plan level with off in the harness can be well
  * behind here (2026-12-24: two trains and a spare siding, 53 stops to 32).
  *
@@ -32,7 +32,7 @@ describe.skipIf(!ENV.OFFON)("the dispatcher off and on, the fuzz's seeds", () =>
     for (const variant of VARIANTS)
       for (const mode of MODES)
         it(`seed ${seed} ${variant} ${mode}`, () => {
-          if (variant === "loading") return console.log(`OFFON ${JSON.stringify({ seed, variant, mode, ...loading(seed, mode === "on", SECONDS), economy: undefined })}`);
+          if (variant.startsWith("loading")) return console.log(`OFFON ${JSON.stringify({ seed, variant, mode, ...loading(seed, mode === "on", SECONDS, undefined, variant === "loading-signals"), economy: undefined })}`);
           const was = HarnessRun.dispatch;
           HarnessRun.dispatch = mode === "on";
           try {

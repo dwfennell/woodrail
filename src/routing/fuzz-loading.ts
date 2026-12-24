@@ -12,8 +12,18 @@ import { Layout } from "../track";
 import { INVARIANTS, type Invariant } from "./harness";
 import { fuzz } from "./scenarios";
 
+/** What `loading` tells after each tick, for a test that steps in as the player does. */
+export interface LoadingWorld {
+  tick: number;
+  sim: Sim;
+  economy: Economy;
+  engines: readonly number[];
+  stops: readonly number[];
+}
+
 export interface LoadingRun {
   economy: Economy;
+  engines: number[];
   /** Per train: stops come to, whether it's routed, why it's stuck at the end, its longest stand and its last (s). */
   stops: number[];
   routed: boolean[];
@@ -28,9 +38,9 @@ export interface LoadingRun {
 }
 
 /** A fuzz seed in the game's economy: its stops come to, stalls and longest stands, as `OFFON` lines have them. */
-export function loading(seed: number, on: boolean, seconds: number): LoadingRun {
+export function loading(seed: number, on: boolean, seconds: number, each?: (w: LoadingWorld) => void, marks = false): LoadingRun {
   const layout = new Layout();
-  const built = fuzz(seed, seconds).build(layout);
+  const built = fuzz(seed, seconds, marks).build(layout);
   const sim = new Sim(layout);
   const economy = new Economy(layout, sim);
   const depots = [...layout.pieceIds()].filter((p) => layout.getPiece(p)!.type.startsWith("depot"));
@@ -63,9 +73,12 @@ export function loading(seed: number, on: boolean, seconds: number): LoadingRun 
   const still = engines.map(() => 0);
   const longest = engines.map(() => 0);
   let firstStall: number | null = null;
+  const world: LoadingWorld = { tick: 0, sim, economy, engines, stops };
   for (let i = 0; i < seconds * SIM_HZ; i++) {
     sim.tick();
     economy.tick();
+    world.tick = i;
+    each?.(world);
     if (firstStall === null && economy.stalls.begun > 0) firstStall = Math.round(i / SIM_HZ);
     engines.forEach((e, k) => {
       const t = sim.findCar(e)?.train;
@@ -80,5 +93,5 @@ export function loading(seed: number, on: boolean, seconds: number): LoadingRun 
   }
   checks.off();
   const sec = (xs: number[]) => xs.map((x) => Math.round(x / SIM_HZ));
-  return { economy, stops, routed, begun: economy.stalls.begun, firstStall, why: engines.map((e) => economy.stalls.stuckOf(e)?.kind ?? null), longest: sec(longest), standing: sec(still), needless: 0, broke: INVARIANTS.filter((x) => (checks.broke[x]?.count ?? 0) > 0), hash: stops.join("/") };
+  return { economy, engines, stops, routed, begun: economy.stalls.begun, firstStall, why: engines.map((e) => economy.stalls.stuckOf(e)?.kind ?? null), longest: sec(longest), standing: sec(still), needless: 0, broke: INVARIANTS.filter((x) => (checks.broke[x]?.count ?? 0) > 0), hash: stops.join("/") };
 }

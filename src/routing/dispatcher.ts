@@ -622,6 +622,7 @@ export class Dispatcher {
           granted: (e) => host.granted?.(e),
           renamed: () => void this.holdVer++,
           released: (e) => this.released(e),
+          pointsWaitBy: (e) => host.pointsWaitBy?.(e) ?? -1,
         })
       : null;
     // (A table another dispatcher on this sim left: not its holds.)
