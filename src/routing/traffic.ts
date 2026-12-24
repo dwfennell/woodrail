@@ -246,7 +246,10 @@ export class Traffic {
     // Trains stuck for good, for their cards (every CHECK_TICKS, with two trains or more).
     this.stalls.tick();
     // (One stuck: its network is the dispatcher's from the next tick.)
-    if (this.stepIn && this.stalls.count > 0 && this.stepIn.take(this.stalls.engines())) this.setDispatcher(true);
+    if (this.stepIn && this.stalls.count > 0 && this.stepIn.take(this.stalls.engines())) {
+      this.setDispatcher(true);
+      this.stalls.handed();
+    }
   }
 }
 
