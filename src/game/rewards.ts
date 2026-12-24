@@ -10,7 +10,7 @@ import { FUNFAIR_FOOD, townPlaces } from "./places";
 import { TAKEN_KEPT, type Progress, type Taken } from "./progress";
 import { deliver, lacking, lacks } from "./research";
 import { techOf } from "./tech";
-import { isFree, isGift, isLooksOnly, ruleOf, THING_RULES, type ThingId } from "./things";
+import { isEngineThing, isFree, isGift, isLooksOnly, ruleOf, THING_RULES, type ThingId } from "./things";
 import { FOODS, payFor, type TownStatus } from "./towns";
 import type { World } from "./world";
 import type { CarKind } from "../sim";
@@ -89,9 +89,10 @@ const isBuilding = (id: ThingId) => id.startsWith("piece:depot-");
  * you know nothing that costs anything yet.
  */
 export function crateFor(p: Progress, level: number, random: () => number, except?: ThingId): [ThingId, number][] {
+  // (Of the engines, the plain one: the others are picked at the workshop, not drawn. The metro train as before.)
   // No engine before Signals and routes: on one line a second train only meets the first head on (it comes with them).
   const engineOk = p.learned.has("routes");
-  const known = (Object.keys(THING_RULES) as ThingId[]).filter((id) => id !== except && !isBuilding(id) && !isFree(id) && !isGift(id) && !isLooksOnly(id) && p.knows(id) && (engineOk || id !== "car:engine"));
+  const known = (Object.keys(THING_RULES) as ThingId[]).filter((id) => id !== except && !isBuilding(id) && !isFree(id) && !isGift(id) && !isLooksOnly(id) && p.knows(id) && (engineOk || id !== "car:engine") && (!isEngineThing(id) || id === "car:engine" || id === "look:metro"));
   const out: [ThingId, number][] = [];
   while (out.length < level + 1 && known.length > 0) {
     const id = known.splice(Math.floor(random() * known.length), 1)[0];
@@ -136,7 +137,7 @@ export function learnGift(p: Progress, id: string): [ThingId, number][] {
     p.add("car:cage", 2);
     return [["car:cage", 2]];
   }
-  if (id !== "routes" || (p.owned.get("car:engine") ?? 0) >= 2) return [];
+  if (id !== "routes" || p.engines() >= 2) return [];
   p.add("car:engine", 1);
   return [["car:engine", 1]];
 }

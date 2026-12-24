@@ -41,7 +41,7 @@ const UNLOCKS: Record<string, ThingId[]> = {
   ferry: ["piece:kit-ferry-slip"],
   lighthouse: ["prop:bldg-lighthouse"],
   // The rack's lookout halt (Mountain railway): the mountain station's chalet, on a hilltop.
-  rack: ["piece:rack", "piece:rack-short", "piece:kit-lookout"],
+  rack: ["piece:rack", "piece:rack-short", "piece:kit-lookout", "look:rack"],
   metro: ["piece:kit-metro-stop", "look:metro"],
   // Sandbox's kits brought into Game mode behind research (tech-tree spec step 2), looks only at first.
   "big-stations": ["piece:kit-two-platform-station", "piece:kit-grand-terminus"],

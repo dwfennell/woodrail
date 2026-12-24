@@ -674,7 +674,7 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     for (const k of CARGO_KINDS) if (bag[k]) got[k] = bag[k];
     economy.placePlans.set(townId, { id, got });
   }
-  // (Keyed by project and city, `planKey`: each City ★ builds each once. Saved in the order started, so the plans after
+  // (Keyed by project and city, `planKey`: one of each per map, but an older map may hold several. Saved in the order started, so the plans after
   // the map's first `FIRST_GRANDS` are the ones that take more goods, `big`.)
   for (const [id, townId, stage, bag, prop, riders] of save.grandPlans ?? []) {
     if (!isTown(townId) || economy.grandPlans.has(planKey(id, townId))) continue;

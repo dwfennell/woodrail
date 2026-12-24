@@ -29,7 +29,7 @@ import { radioRiders, radioTowns } from "./radio";
 import { placeName } from "./route-stops";
 import { sparkView } from "./spark-text";
 import { needMet, techOf } from "./tech";
-import { costText, isFree, isGift, ruleOf, THING_RULES, type ThingId } from "./things";
+import { costText, isEngineThing, isFree, isGift, ruleOf, THING_RULES, type ThingId } from "./things";
 import { depotName } from "./world";
 import { depotMachineLines } from "./yard-machine-words";
 
@@ -764,7 +764,7 @@ export class DepotCardsController {
         cost: costText(rule),
         have: progress.available(game.world, tid),
         queued: progress.orders.filter((o) => o === tid).length,
-        shelf: tid.startsWith("car:") ? "Trains" : (shelfOfThing.get(tid) ?? "Track"),
+        shelf: tid.startsWith("car:") || isEngineThing(tid) ? "Trains" : (shelfOfThing.get(tid) ?? "Track"),
         // A second engine before Signals: said, not barred (on a line of its own it runs fine).
         // (A harbour's stone: where it goes, "Needs 10🪨 at the workshop".)
         note: makeNote(progress, tid) ?? owedText(rule.cost, stock),

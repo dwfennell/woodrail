@@ -2645,7 +2645,7 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .engine-choice small { font-size: 12px; font-weight: 700; color: #6a4f34; }
 .engine-choice small[hidden] { display: none; }
 .engine-choice.current { background: #eef6e6; box-shadow: inset 0 0 0 2px #3f7d3a; cursor: default; }
-.engine-choice.locked { opacity: 0.55; cursor: default; }
+.engine-choice.locked, .engine-choice.short { opacity: 0.55; cursor: default; }
 .engine-choice.warn .engine-choice-note { color: var(--stamp-red); }
 /* Taller than a phone with your own colours: the panel scrolls (its place kept as a tap redraws it). */
 .paint-panel { max-height: calc(100dvh - max(12px, env(safe-area-inset-top))); overflow-y: auto; overscroll-behavior: contain; }

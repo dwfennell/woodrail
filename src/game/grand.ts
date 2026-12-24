@@ -14,10 +14,11 @@ import type { World } from "./world";
  * (its coins paid), it goes up on a site beside the city in stages, each stage's goods brought by train to the city's
  * station (as a town's places are: game/places.ts). Finishing it gives its day (a celebration) and a lasting reward.
  *
- * - One of each per City ★ (spec 2026-11-28-late-game-coin-sinks.md, A; Grand Central still one per map), one under
- *   way per city at a time. Nothing before City ★, so the early game is as it was. The first five started on a map cost
- *   their own coins; from the sixth, `LATE_COINS` and `LATE_GOODS` times the goods. The first of a project finished
- *   gives the map-wide reward; each one after it, its city's own (`local`).
+ * - One of each per map: the one Cathedral, the one Exhibition (the user, 2026-12-24: the same wonder in several cities
+ *   made none of them special). One under way per city at a time, and nothing before City ★, so the early game is as it
+ *   was. From 2026-11-28 to then each City ★ could build its own: a map with more than one keeps them, and one under way
+ *   there can be finished. Those give their city's own reward (`local`), the first finished the map-wide one. From the
+ *   sixth started on a map a project costs `LATE_COINS` and `LATE_GOODS` times the goods.
  * - The map is the record: `Economy.grandPlans` holds each project started, keyed by project and city (`planKey`: its
  *   city, stages done, goods so far, its site's prop), saved with the world in the order started. A project with all its stages done is earned, and its reward holds from then
  *   on: rewards are read from the plans (never taken away), but the Exhibition's growth, given once, is saved as a
@@ -50,7 +51,7 @@ export interface Grand {
   readonly reward: string;
   /** The reward in a few words, on its row on a city's card ("Every town grows a step"). */
   readonly short: string;
-  /** The reward of a second one and after, its city's own, in a line (and in a few words: `localShort`). */
+  /** The reward of a second one on an older map, its city's own, in a line (and in a few words: `localShort`). */
   readonly local: string;
   readonly localShort: string;
   /** Its day: the toast when it's done. */
@@ -201,7 +202,7 @@ export function grandCoins(world: Pick<World, "economy">, g: Grand): number {
   return n < FIRST_GRANDS ? g.coins : LATE_COINS[Math.min(n - FIRST_GRANDS, LATE_COINS.length - 1)];
 }
 
-/** `economy.grandPlans`' key of project `id` in town `townId` (each City ★ builds each project once). */
+/** `economy.grandPlans`' key of project `id` in town `townId` (one of each per map; an older map may hold a project in several). */
 export const planKey = (id: string, townId: number): string => `${id}@${townId}`;
 
 /** Project `id`'s plan in town `townId`, if started there. */
@@ -453,10 +454,9 @@ export function wheelTickets(world: Pick<World, "economy">, paidTo: number, mont
   return { coins: WHEEL_COINS * (month - paidTo), paidTo: month };
 }
 
-/** The Royal Train's cars, given into the toy box when it's finished: its look (one train) and its engine and saloons. */
-export const ROYAL_GIFT: readonly [`look:royal` | "car:engine" | "car:passenger", number][] = [
+/** The Royal Train's cars, given into the toy box when it's finished: its engine and its saloons. */
+export const ROYAL_GIFT: readonly ["look:royal" | "car:passenger", number][] = [
   ["look:royal", 1],
-  ["car:engine", 1],
   ["car:passenger", 2],
 ];
 
@@ -502,8 +502,7 @@ export interface GrandTile {
 export function grandState(world: Pick<World, "economy">, p: Progress, town: Town, level: number, g: Grand): GrandState {
   const plan = planIn(world, g.id, town.id);
   if (plan) return grandDone(g.id, plan) ? "earned" : "building";
-  // (Grand Central is the map's one hub station: one per map, as before.)
-  if (g.id === "central" && plansOf(world, g.id).length > 0) return "elsewhere";
+  if (plansOf(world, g.id).length > 0) return "elsewhere";
   if (level < GRAND_LEVEL) return "level";
   if (grandUnderWay(world, town.id)) return "busy";
   if (coinsShort(p) > 0) return "saving";
@@ -522,10 +521,10 @@ const NOTES: Record<GrandState, (g: Grand, coins: number) => string> = {
   level: () => "When it's a City ★",
 };
 
-/** The reward a project would give if started now: the map-wide one till the first is finished, then its city's own. */
+/** A project's reward: the map-wide one, but for a second one on an older map, in town `townId`: its city's own. */
 export const rewardOf = (world: Pick<World, "economy">, g: Grand, townId?: number): { reward: string; short: string } => {
   const first = firstDone(world, g.id);
-  return first < 0 || first === townId ? { reward: g.reward, short: g.short } : { reward: g.local, short: g.localShort };
+  return first < 0 || first === townId || townId === undefined || !planIn(world, g.id, townId) ? { reward: g.reward, short: g.short } : { reward: g.local, short: g.localShort };
 };
 
 /** The Grand projects row on a town's card: shown on a city's card (level 3 up), every project with its state. */
@@ -817,9 +816,8 @@ export function achievements(world: Pick<World, "economy" | "landscape">, p: Pro
     const done = isEarned ? g.stages.length : Math.max(0, ...builtIn.map((b) => b.done));
     const where = builtIn.map((b) => (b.earned ? `Earned in ${b.name}` : `Stage ${b.done + 1} of ${g.stages.length} in ${b.name}: ${g.stages[b.done].name.replace(/^The /, "the ")}`));
     const line = where.length > 0 ? where.join(" · ") : anyCityStar ? "Pick a City ★ to build it in" : "Grow a town into a City ★ to build it";
-    // (Each City ★ builds each once, Grand Central once a map: the cities it could go in next.)
-    const free = g.id === "central" && plans.length > 0 ? [] : towns.filter((t) => !planIn(world, g.id, t.town.id));
-    const cities = free.length > 0 ? cityRows(world, p, g, free) : [];
+    // (One per map: started, there's no other city for it.)
+    const cities = plans.length > 0 ? [] : cityRows(world, p, g, towns);
     return { id: g.id, name: g.name, icon: g.icon, reward: rewardOf(world, g).reward, done, of: g.stages.length, earned: isEarned, town, builtIn, line, cities };
   });
 }

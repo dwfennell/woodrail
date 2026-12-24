@@ -134,19 +134,28 @@ describe("the City ★ card's Grand projects row", () => {
     expect(tile.note).toContain(String(grandOf("exhibition")!.coins));
   });
 
-  it("is one per City ★: started in one city, another can build its own; Grand Central one per map", () => {
+  it("is one per map: started in one city, no other can build it, finished or not", () => {
     const { w, life, p } = game();
     const [a, b] = w.landscape.towns;
     growTo(w, life, a.id, GRAND_LEVEL);
     growTo(w, life, b.id, GRAND_LEVEL);
     p.coins = 1000;
     expect(build(w, p, a, "exhibition")).toBe("started");
-    expect(grandRow(w, p, b, statusOf(w, b.id).level)[0].state).toBe("build");
+    const there = () => grandRow(w, p, b, statusOf(w, b.id).level)[0];
+    expect(there()).toMatchObject({ state: "elsewhere", note: "One per map: in another town" });
     expect(grandRow(w, p, a, statusOf(w, a.id).level)[0].state).toBe("building");
     // (Tapped again in the same city: nothing.)
     expect(build(w, p, a, "exhibition")).toBe("not-now");
-    expect(build(w, p, b, "exhibition")).toBe("started");
-    expect(plansOf(w, "exhibition").map((x) => x.townId)).toEqual([a.id, b.id]);
+    expect(build(w, p, b, "exhibition")).toBe("not-now");
+    planIn(w, "exhibition", a.id)!.stage = grandOf("exhibition")!.stages.length;
+    p.coins = 1000;
+    expect(build(w, p, b, "exhibition")).toBe("not-now");
+    // (Its reward still said as the map's, not a second one's.)
+    expect(there()).toMatchObject({ state: "elsewhere", reward: grandOf("exhibition")!.reward });
+    expect(p.coins).toBe(1000);
+    expect(plansOf(w, "exhibition").map((x) => x.townId)).toEqual([a.id]);
+    // Another project is b's to build.
+    expect(build(w, p, b, "cathedral")).toBe("started");
   });
 });
 
@@ -394,9 +403,9 @@ describe("the Journal's Build it in: the player picks the city", () => {
     expect(view.cities[1].note).toBe("Building the Cathedral: one at a time");
     expect(view.cities[2].note).toMatch(/^\d+ of \d+ goods to grow$/);
     expect(view.cities.length).toBeLessThanOrEqual(4);
-    // Started in a city, it lists the others it could still be built in (each City ★ its own): its line says where it is.
+    // Started in a city, no other can build it: its line says where it is.
     const started = achievements(w, p, standings(w)).find((v) => v.id === "cathedral")!;
-    expect(started.cities.map((r) => r.name)).not.toContain(b.name);
+    expect(started.cities).toEqual([]);
     expect(started.line).toMatch(new RegExp(`^Stage 1 of 4 in ${b.name}: `));
     expect(started.builtIn.map((x) => x.name)).toEqual([b.name]);
   });
@@ -484,10 +493,26 @@ describe("the early game is as it was", () => {
   });
 });
 
-/** Finish project `id` in `town` by the player's path: Build, then every stage's goods by train. */
+/**
+ * A second of project `id`, started in `town`, as a map from before "one per map" holds it (from 2026-11-28 to
+ * 2026-12-24 each City ★ could build its own): written as `startGrand` wrote it then, its coins paid.
+ */
+function secondOf(w: World, p: Progress, town: Town, id: GrandId) {
+  expect(build(w, p, town, id), id).toBe("not-now");
+  const g = grandOf(id)!;
+  p.coins -= grandCoins(w, g);
+  const pose = siteSpot(w, town, siteOf(id), footprintOf)!;
+  const prop = w.props.add(`${g.asset}-0`, pose, undefined, { scale: g.scale }).id;
+  const big = w.economy.grandPlans.size >= FIRST_GRANDS;
+  w.economy.grandPlans.set(planKey(id, town.id), { id, townId: town.id, stage: 0, got: {}, prop, ...(big ? { big } : {}) });
+  w.economy.acceptsChanged();
+}
+
+/** Finish project `id` in `town`: Build by the player's path (`local`: a second, from an older map), then every stage's goods by train. */
 function finish(w: World, life: TownLife, p: Progress, town: Town, id: GrandId, local = false) {
   p.coins = Math.max(p.coins, grandCoins(w, grandOf(id)!) + 100);
-  expect(build(w, p, town, id), id).toBe("started");
+  if (local) secondOf(w, p, town, id);
+  else expect(build(w, p, town, id), id).toBe("started");
   const all = [];
   // (A train a stage, or a few for a late one's goods.)
   for (let i = 0; i < 4 * grandOf(id)!.stages.length && all.at(-1)?.kind !== "earned"; i++) all.push(...bringStage(w, life, town, id));
@@ -495,7 +520,7 @@ function finish(w: World, life: TownLife, p: Progress, town: Town, id: GrandId, 
   return all;
 }
 
-describe("grand projects per city (spec 2026-11-28-late-game-coin-sinks.md, A)", { timeout: 60_000 }, () => {
+describe("an older map, with a project in more than one city (spec 2026-11-28-late-game-coin-sinks.md, A)", { timeout: 60_000 }, () => {
   /** Two cities: the first finishes four projects, the second its own Exhibition (the map's fifth). */
   function fiveDone() {
     const g = game();
@@ -513,11 +538,11 @@ describe("grand projects per city (spec 2026-11-28-late-game-coin-sinks.md, A)",
     const cathedral = grandOf("cathedral")!;
     expect(grandCoins(w, cathedral)).toBe(LATE_COINS[0]);
     expect(LATE_COINS).toEqual([4000, 6000, 9000, 13500, 20000]);
-    // Its tile says so, and short of it, it waits.
+    // A project the map hasn't had says so, and short of it, it waits.
     p.coins = 3999;
-    expect(grandRow(w, p, b, statusOf(w, b.id).level).find((t) => t.id === "cathedral")!.note).toBe("Needs 4000 🪙");
+    expect(grandRow(w, p, b, statusOf(w, b.id).level).find((t) => t.id === "central")!.note).toBe("Needs 4000 🪙");
     p.coins = 4000;
-    expect(build(w, p, b, "cathedral")).toBe("started");
+    secondOf(w, p, b, "cathedral");
     expect(p.coins).toBe(0);
     const plan = planIn(w, "cathedral", b.id)!;
     expect(plan.big).toBe(true);
@@ -533,10 +558,10 @@ describe("grand projects per city (spec 2026-11-28-late-game-coin-sinks.md, A)",
   it("a second one's reward is its city's own: the Cathedral's tenth there again and its pilgrims, the Exhibition its city alone", () => {
     const { w, life, p, a, b, c } = fiveDone();
     // (The second Exhibition gave b alone: no other town's gift grew.)
-    expect(rewardOf(w, grandOf("cathedral")!, b.id).reward).toBe(grandOf("cathedral")!.local);
-    expect(rewardOf(w, grandOf("cathedral")!, a.id).reward).toBe(grandOf("cathedral")!.reward);
     p.coins = 100_000;
     finish(w, life, p, b, "cathedral", true);
+    expect(rewardOf(w, grandOf("cathedral")!, b.id).reward).toBe(grandOf("cathedral")!.local);
+    expect(rewardOf(w, grandOf("cathedral")!, a.id).reward).toBe(grandOf("cathedral")!.reward);
     expect(growthCut(w, a.id)).toBe(CATHEDRAL_CUT);
     expect(growthCut(w, c.id)).toBe(CATHEDRAL_CUT);
     expect(growthCut(w, b.id)).toBe(2 * CATHEDRAL_CUT);
@@ -563,7 +588,7 @@ describe("grand projects per city (spec 2026-11-28-late-game-coin-sinks.md, A)",
     expect(total(w.economy.grandGift.get(b.id) ?? {})).toBeGreaterThan(gifts.get(b.id) ?? 0);
   });
 
-  it("Grand Central stays one per map; the Achievements tab lists every city each is built in", () => {
+  it("the Achievements tab lists every city it was built in, and no more to build it in", () => {
     const { w, p, a, b } = fiveDone();
     const view = achievements(w, p, standings(w)).find((v) => v.id === "exhibition")!;
     expect(view.builtIn.map((x) => [x.name, x.earned])).toEqual([
@@ -571,7 +596,7 @@ describe("grand projects per city (spec 2026-11-28-late-game-coin-sinks.md, A)",
       [b.name, true],
     ]);
     expect(view.line).toBe(`Earned in ${a.name} · Earned in ${b.name}`);
-    expect(view.cities.map((x) => x.townId)).not.toContain(a.id);
+    expect(view.cities).toEqual([]);
     w.economy.grandPlans.set(planKey("central", a.id), { id: "central", townId: a.id, stage: 0, got: {}, prop: -1 });
     expect(grandRow(w, p, b, statusOf(w, b.id).level).find((t) => t.id === "central")!.state).toBe("elsewhere");
   });
@@ -579,7 +604,7 @@ describe("grand projects per city (spec 2026-11-28-late-game-coin-sinks.md, A)",
   it("a save keeps every city's plans in the order started, the late ones still taking more goods", () => {
     const { w, p, b } = fiveDone();
     p.coins = 4000;
-    build(w, p, b, "cathedral");
+    secondOf(w, p, b, "cathedral");
     const back = reload(w);
     expect([...back.economy.grandPlans.keys()]).toEqual([...w.economy.grandPlans.keys()]);
     expect(planIn(back, "cathedral", b.id)!.big).toBe(true);

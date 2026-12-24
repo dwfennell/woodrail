@@ -209,6 +209,7 @@ const setup = await p.evaluate(async () => {
   const workshop = depot(placed[9], "workshop").id;
   w.depotView.setWorld(w.economy, w.layout);
   w.trackChanged?.();
+  const plank = (await import("/src/economy/cargo.ts")).CARGO.planks.index;
   const line = L.createLine(w.economy, [
     { depotId: forest, action: "auto" },
     { depotId: mill, action: "auto" },
@@ -219,6 +220,10 @@ const setup = await p.evaluate(async () => {
     const e = w.sim.getTrain(r.trainId).cars[0].id;
     // (A tank engine: the kind the player swaps for a goods engine.)
     w.sim.setLook(e, "tank");
+    // (Its engine and timber cars owned, as the workshop's making them would; planks there to make one more engine.)
+    w.progress().add("look:tank");
+    w.progress().add("car:timber", 2);
+    w.economy.depot(workshop).piles[plank] = 8;
     L.joinLine(w.economy, e, line.id);
     w.sim.setLever(e, 1);
     return e;
@@ -291,6 +296,7 @@ const row = (look) => rows.find((r) => r.look === look);
 check("2. the sheet: a row per engine kind, each at least 44 px", rows.length === 7 && rows.every((r) => r.h >= 44 && r.w >= 44), JSON.stringify(rows.map((r) => [r.look, r.h])));
 check("2. …the tank engine ticked: This one", row("tank")?.cls.includes("current") && row("tank").text.includes("This one") && row("tank").off, JSON.stringify(row("tank")));
 check("2. …the goods engine with its numbers", row("goods")?.text.includes("Pulls 8") && !row("goods").off, JSON.stringify(row("goods")));
+check("2. …none of its kind in the tray: made on the tap, for 6 planks", /Make one: 6/.test(row("goods")?.text ?? ""), JSON.stringify(row("goods")));
 check("2. …the diesel locked: learn it first", row("diesel")?.cls.includes("locked") && row("diesel").text.includes("Learn Diesel first"), JSON.stringify(row("diesel")));
 // (Its slide up finished: the picture is of the sheet as it sits.)
 await p.evaluate(() => document.getAnimations().forEach((a) => a.finish()));
@@ -309,12 +315,24 @@ const idle = await p.evaluate(async () => {
 check("2. 0 frames drawn while the sheet sits open, paused", idle === 0, `${idle} frames`);
 
 // ---- 3. The swap ----------------------------------------------------------------------------------------------------
+/** The workshop's planks, and how many of each kind are owned and in the tray. */
+const stock = () =>
+  p.evaluate(async (workshop) => {
+    const w = window.woodrail;
+    const { CARGO } = await import("/src/economy/cargo.ts");
+    const pr = w.progress();
+    const own = (id) => pr.owned.get(id) ?? 0;
+    return { planks: w.economy.depot(workshop).piles[CARGO.planks.index], goods: own("look:goods"), goodsFree: pr.available(w.world, "look:goods"), tank: own("look:tank"), tankFree: pr.available(w.world, "look:tank") };
+  }, setup.workshop);
+const stock2 = await stock();
 await tap('.engine-sheet:not([hidden]) .engine-choice[data-look="goods"]');
 await p.waitForFunction(() => document.querySelector(".engine-sheet")?.hidden !== false, null, { timeout: 10000 }).catch(() => {});
 const said = await toastText();
 const after = await state();
-check("3. the sheet closes, the toast says what it is now", (await p.evaluate(() => document.querySelector(".engine-sheet").hidden)) && said.includes(`${before.name} is a goods engine now`), said);
+check("3. the sheet closes, the toast says what it is now", (await p.evaluate(() => document.querySelector(".engine-sheet").hidden)) && said.includes(`${before.name} is a goods engine now · the tank engine is in the tray`), said);
 check("3. a goods engine: the same car, its name, line and next stop, its wagons and loads kept", after?.look === "goods" && after.name === before.name && after.line === setup.line && after.next === stopped.next && JSON.stringify(after.cars) === JSON.stringify(stopped.cars) && JSON.stringify(after.loads) === JSON.stringify(stopped.loads), JSON.stringify({ stopped, after }));
+const box3 = await stock();
+check("3. it was made at the workshop (6 planks), and the tank engine is back in the tray", box3.planks === stock2.planks - 6 && box3.goods === 1 && box3.goodsFree === 0 && box3.tank === 1 && box3.tankFree === 1, JSON.stringify({ stock2, box3 }));
 const tops = await p.evaluate(async (e) => {
   const w = window.woodrail;
   const { ENGINES } = await import("/src/game/engines.ts");
@@ -344,6 +362,9 @@ check("5. Undo: a tank engine again, still on its line", undone?.look === "tank"
 await tap('button[title^="Redo"]');
 const redone = await state();
 check("5. Redo: the goods engine", redone?.look === "goods" && redone.line === setup.line, JSON.stringify(redone));
+
+const box5 = await stock();
+check("5. …nothing made or lost by it: a goods engine on the train, a tank engine in the tray", box5.goods === 1 && box5.goodsFree === 0 && box5.tankFree === 1 && box5.planks === box3.planks, JSON.stringify(box5));
 
 // ---- 6. A reload, errors --------------------------------------------------------------------------------------------
 await reload();

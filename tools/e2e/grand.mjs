@@ -22,9 +22,7 @@
 //  8. The World's Fair wheel in a fourth: finished, a month on its tickets pay 60 coins. Four achievements earned.
 //  9. Grand Central from Larkfield's card: its kit in the toy box, dragged from the tray onto the map by Larkfield (one of
 //     its stops), its stages by train (and riders through it), the kit on the map moving on each stage; earned.
-// 10. A second Great Exhibition in Elderwick, the map's sixth project (spec 2026-11-28-late-game-coin-sinks.md, A):
-//     4 000 coins by Build here, half again the goods by train, and its reward its own: Elderwick grows a step, no other
-//     town; the News says so, and the achievement lists both cities.
+// 10. One of each per map: Elderwick, a City ★ too, is told the Exhibition is in another town, with no Start.
 //
 // Usage: npm run e2e:grand [-- <out dir>]   (default out: e2e-out/grand)
 import { boot } from "../../scripts/e2e/lib/boot.mjs";
@@ -1403,43 +1401,35 @@ check("9. Grand Central: earned", (await p.evaluate(async () => (await import("/
     await p.keyboard.press("Escape");
   }
 }
-// ---- 10. A second Great Exhibition, in Elderwick: the map's sixth project ---------------------------------------------
-// (Spec 2026-11-28-late-game-coin-sinks.md, A: each City ★ builds each project once; from the map's sixth, 4 000 coins
-// and half again the goods; a second one's reward is its city's own.) Its card offers it, by taps and trains as 6-8.
-const before10 = await levels();
-const tile10 = await p.evaluate(async (d) => {
-  window.woodrail.interaction.openDepotCard(d);
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  const { grandCoins, grandOf } = await import("/src/game/grand.ts");
-  return { plans: window.woodrail.world.economy.grandPlans.size, price: grandCoins(window.woodrail.world, grandOf("exhibition")) };
+// ---- 10. One of each per map: Elderwick, a City ★ too, can't build the Exhibition again ---------------------------------
+// (The user, 2026-12-24.) Its card's Projects tab says where it stands, with no Start; the Journal lists no city for it.
+await p.evaluate((d) => {
+  const w = window.woodrail;
+  w.progress().coins = 9000;
+  w.hud.setCoins(9000);
+  w.interaction.openDepotCard(d);
 }, t1.depot);
-check("10. five projects on the map: the sixth costs 4 000 coins", tile10.plans === 5 && tile10.price === 4000, JSON.stringify(tile10));
+await p.waitForFunction(() => document.querySelector(".town-tab")?.getBoundingClientRect().width > 0, null, { timeout: 20000 }).catch(() => {});
+if (await p.evaluate(() => document.querySelector(".town-card")?.dataset.tab !== "projects")) await tap('.town-tab[data-tab="projects"]');
+if (await p.evaluate(() => !document.querySelector('.grand-ticket[data-grand="exhibition"]'))) await tap('.grand-row[data-grand="exhibition"]');
+const tile10 = await p.evaluate(() => {
+  const t = document.querySelector('.grand-ticket[data-grand="exhibition"]');
+  const start = t?.querySelector(".grand-start");
+  return { text: t?.textContent ?? "", start: !!start && !start.disabled && start.getAttribute("aria-disabled") !== "true" && start.getBoundingClientRect().width > 0 };
+});
+check("10. a second city's card: the Exhibition is one per map, in another town, with no Start", /One per map/.test(tile10.text) && !tile10.start, JSON.stringify(tile10));
+const clipped = await p.evaluate(() => [...document.querySelectorAll(".grand-row .grand-mark")].filter((m) => m.scrollWidth > m.clientWidth + 1).map((m) => m.textContent));
+check("10. …the other rows' marks fit", clipped.length === 0, JSON.stringify(clipped));
+await shot("exhibition-one-per-map");
 await closeSheets();
-const second = await buildByTrain(t1, "exhibition", "10. a second Great Exhibition", 4500);
-check("10. Build here took 4 000 coins", second?.paid === 4000, JSON.stringify(second?.paid));
-check("10. half again the goods: its foundations 30 stone and 30 planks (the first's 20 and 20)", second?.stages?.[0]?.stone === 30 && second?.stages?.[0]?.planks === 30, JSON.stringify(second?.stages?.[0]));
-await e2e.until(p, () => !document.querySelector(".toast.show"), null, 20000);
-await e2e.frames(p);
-const after10 = await levels();
-const grew10 = (id) => {
-  const a = before10.find((x) => x.id === id);
-  const b = after10.find((x) => x.id === id);
-  return b.level > a.level || b.fill > a.fill + 0.2;
-};
-const others10 = after10.filter((x) => x.id !== t1.id).map((x) => [x.id, x.level - before10.find((y) => y.id === x.id).level]);
-check("10. the payoff: Elderwick grows a step, and only Elderwick", grew10(t1.id) && others10.every(([, d]) => d === 0), JSON.stringify({ before10, after10 }));
-const news10 = await p.evaluate(() => (window.woodrail.journal.toJSON().entries ?? []).map((e) => e.text).slice(0, 8));
-check("10. the News says it's Elderwick's own", news10.some((t) => t.includes(`${t1.name}'s Great Exhibition is finished! Its city grows a step`)), JSON.stringify(news10.slice(0, 4)));
-const ach10 = await p.evaluate(async () => {
+const all10 = await p.evaluate(async () => {
   const { achievements } = await import("/src/game/grand.ts");
   const { statusOf } = await import("/src/game/town-life.ts");
   const w = window.woodrail;
   const standing = w.world.landscape.towns.map((town) => ({ town, level: statusOf(w.world, town.id).level, name: "", have: 0, need: 1 }));
-  return achievements(w.world, w.progress(), standing).find((v) => v.id === "exhibition").builtIn;
+  return achievements(w.world, w.progress(), standing).map((v) => [v.id, v.builtIn.length, v.cities.length]);
 });
-check("10. its achievement lists both cities, both earned", ach10.length === 2 && ach10.every((x) => x.earned) && ach10[1].townId === t1.id, JSON.stringify(ach10));
-await lookAtSite(1300);
-await shot("exhibition-second");
+check("10. five projects, each built once, none with a city left to build it in", all10.length === 5 && all10.every(([, built, cities]) => built === 1 && cities === 0), JSON.stringify(all10));
 });
 
 await e2e.finish();

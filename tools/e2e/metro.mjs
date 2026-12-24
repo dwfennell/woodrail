@@ -135,7 +135,6 @@ const setup = await p.evaluate(async () => {
   progress.coins += 5000;
   progress.add("piece:kit-metro-stop", 2);
   progress.add("look:metro", 1);
-  progress.add("car:engine", 1);
   progress.add("car:passenger", 2);
   w.hud.refreshTrayBadges?.();
   const g = w.landscape.grid;
@@ -228,7 +227,7 @@ const price = await p.evaluate(async () => {
   const train = costOf(new Map([["look:metro", 1]]));
   return { stop: { coins: stop.coins, ...stop.goods }, train: { coins: train.coins, ...train.goods } };
 });
-check("a metro stop costs 600 coins, 25 iron, 10 planks; a metro train 400 coins, 15 iron, 6 planks (its cars besides)", price.stop.coins === 600 && price.stop.iron === 25 && price.train.coins === 400 && price.train.iron === 15, JSON.stringify(price));
+check("a metro stop costs 600 coins, 25 iron, 10 planks; a metro train 400 coins, 15 iron, 12 planks (its two coaches besides)", price.stop.coins === 600 && price.stop.iron === 25 && price.train.coins === 400 && price.train.iron === 15 && price.train.planks === 12, JSON.stringify(price));
 
 // 3. Two metro stops from the tray, over the line where their entrances land on free squares.
 const putStop = async (pose) => {
