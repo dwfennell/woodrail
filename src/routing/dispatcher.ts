@@ -2083,8 +2083,11 @@ export class Dispatcher {
     // (`STOP_IN`: only once it's in its place, every axle on its pieces: still running in, its tail back over the points
     // behind, it runs on to its front piece's end (ring fuzz seed 6: stopped as it came into a loop's road with its tail
     // on the points, the hand-run trains round the ring waited for it to clear them, and it for one of them).)
-    let inPlace = !STOP_IN.on || train.bogies.every((b) => h.t.pos[h.end].includes(b.pieceId));
-    if (STOP_IN.on && inPlace) {
+    // (…and always for a train run from a plan (`plan-ahead.ts`), which has it wholly in its place: stopped with its tail
+    // on the points, the train the plan had go next waited for them, and it for that one (own-03, loaded mid-run).)
+    const wholly = STOP_IN.on || h.sig === "plan";
+    let inPlace = !wholly || train.bogies.every((b) => h.t.pos[h.end].includes(b.pieceId));
+    if (wholly && inPlace) {
       // (…its tail car's end too, not still over the joint behind (its axle just onto its last piece).)
       const tb = net > 0 ? train.bogies[train.bogies.length - 1] : train.bogies[0];
       const tc = net > 0 ? train.cars[train.cars.length - 1] : train.cars[0];
