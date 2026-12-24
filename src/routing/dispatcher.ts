@@ -30,7 +30,7 @@ import { holdsOf } from "./holds";
 import { passingOf } from "./blocks";
 import { STAND_SHORT, topologyOf } from "../economy/sections";
 import { trainLength } from "../sim/train-cars";
-import { q9Mirror, blockerOf, bodyOf, BOOKED, branchesOf, buildTrain, PLAN_FROM_ROAD, DISPATCH_STATES, FAIR_TURNS, relocate, REROUTE_AFTER_S, search, snapsOf, stretchOf, withDetours, plainBlock, type DTrain, type RouteView, type Snap } from "./stretch";
+import { q9Mirror, blockerOf, bodyOf, BOOKED, branchesOf, buildTrain, PLAN_FROM_ROAD, DISPATCH_STATES, FAIR_TURNS, relocate, REROUTE_AFTER_S, search, snapsOf, stretchOf, withDetours, detourAgainst, plainBlock, type DTrain, type RouteView, type Snap } from "./stretch";
 
 /** §13.5 step 2, the dispatcher owning the points on its grants: on, unless OWNER=0 (for comparing runs). */
 export const OWNER = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).OWNER !== "0" };
@@ -622,6 +622,7 @@ export class Dispatcher {
           granted: (e) => host.granted?.(e),
           renamed: () => void this.holdVer++,
           released: (e) => this.released(e),
+          pointsWaitBy: (e) => host.pointsWaitBy?.(e) ?? -1,
         })
       : null;
     // (A table another dispatcher on this sim left: not its holds.)
@@ -1452,7 +1453,9 @@ export class Dispatcher {
       const dt = withDetours(this.host.layout, snaps, placed, members, undefined, true);
       if (dt) {
         const rd = search(dt, members, { cap: DISPATCH_STATES - r.states, backUps: false, order, taken, takenFirst: transit ?? TAKEN_FIRST.on, detours: true, weights, oneWay: this.oneWay });
-        if (rd.detourValue > r.plain && rd.firstD[0] >= rd.detourValue && rd.firstToD[0] >= 0) {
+        // (Against a one-way signal its booked way needn't meet only to end a closed ring of waits it's in, as sections'
+        // `ringWith` with the dispatcher off (the user's exception, #98; fuzz seed 33 with signals); else it waits.)
+        if (rd.detourValue > r.plain && rd.firstD[0] >= rd.detourValue && rd.firstToD[0] >= 0 && (this.inRing(engine) || !detourAgainst(this.host.layout, dt[k]))) {
           ways = dt;
           r = rd;
           to = rd.firstToD[0];
@@ -3528,6 +3531,18 @@ export class Dispatcher {
     if (h.waitsOn < 0 || h.end !== h.t.at) return false;
     const o = this.holdsBy.get(h.waitsOn);
     return !!o && o.waitsOn === engine && o.stood >= 0 && o.end === o.t.at;
+  }
+
+  /** Does this train stand waiting in a closed ring of waits: each held where it stands, on the next, round to it? */
+  private inRing(engine: number): boolean {
+    let e = engine;
+    for (let i = 0; i <= this.holdsBy.size; i++) {
+      const h = this.holdsBy.get(e);
+      if (!h || h.stood < 0 || h.waitsOn < 0 || h.end !== h.t.at) return false;
+      e = h.waitsOn;
+      if (e === engine) return true;
+    }
+    return false;
   }
 
   singleLineWait(engine: number): number {

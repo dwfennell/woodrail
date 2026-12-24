@@ -93,6 +93,19 @@ describe("plan ahead with signals: fuzz seeds that stalled with them", () => {
     }, 60_000);
 });
 
+describe("plan ahead with signals: turning behind a train at its own stop", () => {
+  it("fuzz 146: the plan isn't dropped as a train runs up behind one on the piece it's bound for", () => {
+    // (Counted as come to its stop there, the plan was dropped, and the next one took the train back against a one-way signal.)
+    const h = dispatched(fuzz(146, 600, true));
+    const w = watchSignals(h);
+    const r = h.run(400);
+    expect([...h.dispatcher!.planAhead!.stats.dropped]).toEqual([]);
+    expect(w.wrong).toEqual([]);
+    expect(broken(h)).toEqual([]);
+    expect(Math.min(...r.arrivals), r.arrivals.join("/")).toBeGreaterThanOrEqual(12);
+  }, 60_000);
+});
+
 describe("plan ahead with signals: one-way", () => {
   it("a lone signal on the single line is passed both ways (there's no other way)", () => {
     const h = dispatched(line((_, l) => [out(l.west[1], 1)]));

@@ -759,6 +759,23 @@ export function withDetours(layout: Layout, snaps: readonly Snap[], trains: read
   return any ? out : null;
 }
 
+/** Does train `d`'s detour (its road off the booked way) run against more one-way signals than its booked way to its next stop? */
+export function detourAgainst(layout: Layout, d: DTrain): boolean {
+  if (layout.signalCount === 0) return false;
+  let detour = 0;
+  let booked = 0;
+  const front = (i: number) => d.pos[i][d.pos[i].length - 1];
+  const against = (i: number, j: number): boolean => {
+    if (d.turned[j] || front(i) === front(j)) return false;
+    const w = waysFrom(layout, front(i), d.frontEn[i], () => false).find((x) => next(layout, front(i), x.exit)?.pieceId === front(j));
+    return !!w && againstOneWay(layout, front(i), w.exit);
+  };
+  const to = d.arrivals[0] ?? d.main - 1;
+  for (let i = d.at; i < d.main; i++) if (i < to && against(i, i + 1)) booked++;
+  for (let i = 0; i < d.pos.length; i++) for (const j of d.succ[i]) if ((d.detour[i] === 1 || d.detour[j] === 1) && against(i, j)) detour++;
+  return detour > booked;
+}
+
 /** The nodes of `t`'s way from where it stands on to its goal (every road), and to its first waiting points. */
 function wayTo(t: DTrain, until: (i: number) => boolean, into: Set<number>): void {
   const seen = new Set<number>();

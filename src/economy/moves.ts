@@ -9,7 +9,7 @@
 import { connectorRef, getPieceDef, indexOfRef, pieceOfRef, pointsWayFrom, type Layout } from "../track";
 import { ROAD_MARGIN, SIM_HZ, trainOn, type Cursor, type Sim, type Train } from "../sim";
 import { againstOneWay, next, SEARCH, waysFrom } from "../routing/graph";
-import { moreAgainst, planWay, type Lap } from "../routing/plan";
+import { moreAgainst, plan, planWay, type Lap, type Plan } from "../routing/plan";
 import { stubRule, type StubRule } from "../routing/stubs";
 import { deadEndsOf, mouthWay } from "../routing/dead-ends";
 import { engineOf, trainLength } from "../sim/train-cars";
@@ -1523,7 +1523,7 @@ export class Moves {
       // (Its way to the refuge free: no other train of the line on it (in a section, the one it's in counts only ahead).)
       const ahead = new Set(way?.steps.map((x) => x.pieceId) ?? []);
       const clear = !!way && (from ? !info.users.some((u) => u !== st.engine && this.sim.findCar(u)?.train.bogies.some((b) => ahead.has(b.pieceId) && !own.bogies.some((o) => o.pieceId === b.pieceId))) : way.sections.every((x) => this.sectionUser(info, x, st.engine) === -1));
-      if (way && way.dest === r && clear && this.h.grant(st, way, info)) {
+      if (way && way.dest === r && clear && !(this.host.strictAside?.() && this.asideAgainst(st.engine, start, st.aside.piece)) && this.h.grant(st, way, info)) {
         st.lettingBy = by;
         st.lettingSlot = r;
         st.lettingAt = this.sim.ticks;
@@ -1533,6 +1533,63 @@ export class Moves {
       st.aside = null;
     }
     return false;
+  }
+
+  /**
+   * Would stepping aside into a refuge as far as its innermost piece `inner`, and coming back out to go on to its stop, run
+   * against more one-way signals than going there from `start` does (the router's `plan` each time)? (`strictAside`.)
+   */
+  private asideAgainst(engine: number, start: { pieceId: number; entry: number }, inner: number): boolean {
+    const { layout } = this;
+    const target = this.host.target(engine);
+    if (layout.signalCount === 0 || target < 0) return false;
+    // (Kept: a stuck train asks again at every look, for as long as it's stuck.)
+    const stamp = `${layout.revision}.${layout.jointsVersion}.${layout.signalsVersion}`;
+    if (stamp !== this.asideStamp) {
+      this.asideStamp = stamp;
+      this.asides.clear();
+    }
+    const key = `${start.pieceId}.${start.entry}.${inner}.${target}`;
+    const hit = this.asides.get(key);
+    if (hit !== undefined) return hit;
+    const v = this.asideAgainstOf(start, inner, target);
+    this.asides.set(key, v);
+    return v;
+  }
+  /**
+   * Has this train's line a spare end it could reach to let another by, and is each such ruled out only by a one-way
+   * signal (`strictAside`)? For a stuck train's card: taking the signal out helps, or a passing loop (turning it doesn't:
+   * the train has to go in and come out again).
+   */
+  asideShut(engine: number, topo: Topology): boolean {
+    if (!this.host.strictAside?.() || this.layout.signalCount === 0) return false;
+    const lineId = this.host.lineOf(engine);
+    const own = this.sim.findCar(engine)?.train;
+    if (lineId < 0 || !own) return false;
+    const refuges = this.h.room.refugesOf(lineId, topo, trainLength(own));
+    const f = this.h.front(own, this.host.drive(own) < 0);
+    const piece = this.layout.getPiece(f.pieceId);
+    if (refuges.length === 0 || !piece) return false;
+    const path = getPieceDef(piece.type, piece.flipped).paths[f.pathIndex];
+    const start = { pieceId: f.pieceId, entry: f.reversed ? (path.to ?? -1) : path.from };
+    return refuges.every((r) => this.asideAgainst(engine, start, this.innerOf(topo.slots[r])));
+  }
+
+  private asideStamp = "";
+  private readonly asides = new Map<string, boolean>();
+
+  private asideAgainstOf(start: { pieceId: number; entry: number }, inner: number, target: number): boolean {
+    const { layout } = this;
+    const from = { pieceId: start.pieceId, entry: start.entry, lead: true };
+    // (Turning, a step goes back out by the end it came in at.)
+    const count = (p: Plan) => p.steps.filter((s) => againstOneWay(layout, s.pieceId, s.reverse ? s.entry : s.exit)).length;
+    const own = plan(layout, from, target);
+    const into = plan(layout, from, inner);
+    if (!own || !into) return false;
+    const last = into.steps[into.steps.length - 1];
+    const entry = last ? next(layout, last.pieceId, last.exit)?.entry : start.entry;
+    const back = entry === undefined ? null : plan(layout, { pieceId: inner, entry, lead: true }, target);
+    return !back || count(into) + count(back) > count(own);
   }
 
   /** Does train `t` (driving), going on as the points lie, come onto a piece train `to` stands on, within `SEARCH` pieces? */
