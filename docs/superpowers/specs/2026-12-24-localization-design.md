@@ -207,4 +207,4 @@ pass: placeholders, plurals, forms and glossary (`npm test`), and nothing cut of
    mentioned, so it's left as it is.
 4. **Open:** is a finished language picked by the browser's, or only from ☰? The code does the first. To be asked when the
    first language is complete.
-5. **Open:** when the next slices start.
+5. **When do the next slices start?** After v1.1.14 is released (the user, 2026-12-24).
