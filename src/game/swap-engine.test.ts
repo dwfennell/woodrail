@@ -36,7 +36,8 @@ function trainOnALine() {
   return { world, engine, line, track, wagons: train.cars.slice(1).map((c) => c.id) };
 }
 
-const ALL: SwapRules = { locked: () => null };
+const SOME = { free: 1, cost: "", short: null };
+const ALL: SwapRules = { locked: () => null, supply: () => SOME };
 const tick = (world: ReturnType<typeof trainOnALine>["world"], seconds: number) => {
   for (let i = 0; i < seconds * SIM_HZ; i++) {
     world.sim.tick();
@@ -97,7 +98,7 @@ describe("swap engine", () => {
     expect(swapRefusal(world, engine, null, ALL)).toBeNull();
     expect(swapRefusal(world, engine, "tank", ALL)).toBe("same");
     // Not learned (Game mode's rules), but Sandbox's (none) let it.
-    const noDiesel: SwapRules = { locked: (l: CarLook) => (l === "diesel" ? "Diesel" : null) };
+    const noDiesel: SwapRules = { locked: (l: CarLook) => (l === "diesel" ? "Diesel" : null), supply: () => SOME };
     expect(swapRefusal(world, engine, "diesel", noDiesel)).toBe("locked");
     expect(swapEngine(world, engine, "diesel", noDiesel)).toBeNull();
     expect(swapRefusal(world, engine, "diesel", null)).toBeNull();
@@ -137,20 +138,26 @@ describe("swap engine", () => {
 
   it("the sheet's rows: each engine, what it does, the one it is, what's locked, too weak, needs power", () => {
     const { world, engine } = trainOnALine();
-    const rules: SwapRules = { locked: (l) => (l === "express" ? "Express" : null) };
+    const rules: SwapRules = { locked: (l) => (l === "express" ? "Express" : null), supply: () => SOME };
     const rows = swapChoices(world, engine, rules);
     expect(rows.map((r) => r.look)).toEqual(["classic", "tank", "diesel", "electric", "express", "goods", "rack"]);
     const by = Object.fromEntries(rows.map((r) => [r.look, r]));
     expect(by.tank).toMatchObject({ label: "Tank engine", state: "current", note: "This one", stats: "Pulls 3 · steady" });
     expect(by.express).toMatchObject({ state: "locked", note: "Learn Express first" });
     // (Two hoppers: a rack engine pulls 2, enough; with a third it'd be too weak.)
-    expect(by.rack).toMatchObject({ state: "ok", note: "Climbs racks" });
+    expect(by.rack).toMatchObject({ state: "ok", note: "1 in the tray · Climbs racks" });
     expect(by.electric.note).toContain("power");
     const t = world.sim.findCar(engine)!.train;
     world.sim.removeTrain(t.id);
     const r = world.sim.addTrain(["engine", "hopper", "hopper", "hopper"], { ...t.bogies[0] }, [engine, ...t.cars.slice(1).map((c) => c.id), world.sim.newCarIds(1)[0]]);
     expect(r.kind).toBe("placed");
-    expect(swapChoices(world, engine, rules).find((c) => c.look === "rack")).toMatchObject({ state: "warn", note: "Too weak for 3 cars" });
+    expect(swapChoices(world, engine, rules).find((c) => c.look === "rack")).toMatchObject({ state: "warn", note: "1 in the tray · Too weak for 3 cars" });
+    // None in the box: made on the tap at its price, or no tap and why.
+    const none = (short: string | null): SwapRules => ({ locked: () => null, supply: () => ({ free: 0, cost: "6 planks", short }) });
+    expect(swapChoices(world, engine, none(null)).find((c) => c.look === "goods")).toMatchObject({ state: "ok", note: "Make one: 6 planks" });
+    expect(swapChoices(world, engine, none("None left: needs 2 more")).find((c) => c.look === "goods")).toMatchObject({ state: "short", note: "None left: needs 2 more" });
+    expect(swapRefusal(world, engine, "goods", none("None left: needs 2 more"))).toBe("short");
+    expect(swapRefusal(world, engine, "goods", none(null))).toBeNull();
     // Sandbox: no numbers, nothing locked.
     expect(swapChoices(world, engine, null).every((c) => c.stats === "" && c.state !== "locked")).toBe(true);
   });

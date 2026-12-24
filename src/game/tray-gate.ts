@@ -134,7 +134,7 @@ export class TrayGate {
     this.trainMade = item.kind === "train" ? lack : null;
     // A piece's is given back if it isn't put down (a first switch dragged out and let go where it can't go).
     this.pieceMade = item.kind === "piece" ? lack : null;
-    const cost = costOf(lack);
+    const cost = costOf(lack, game.world);
     this.pieceRefund = this.pieceMade ? refundText(one === 1 ? label : describeThings([...lack]), cost.goods, cost.coins) : "";
     // "a switch", "3 flatbed wagons", or a whole train by its name.
     const made = one === 1 ? aOrAn(label.toLowerCase()) : one > 1 ? describeThings([...lack]).toLowerCase() : label.toLowerCase();
@@ -244,7 +244,7 @@ export class TrayGate {
     if (n === 0 && workshops(game.world).length > 0) {
       const lack = lacking(game.world, progress, needs);
       if (lack.size > 0) {
-        const cost = costOf(lack);
+        const cost = costOf(lack, game.world);
         return { text: trayCostTag(cost.goods, cost.coins), empty: false, craft: true };
       }
     }

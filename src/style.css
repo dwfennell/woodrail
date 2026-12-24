@@ -1437,12 +1437,16 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .grand-show { flex: none; }
 /* Brought here by the Journal: a blue ring round the Start (or the reason it can't), till the next tap. */
 .ringed { outline: 3px solid var(--blue); outline-offset: 3px; }
+.special-sec { padding-bottom: 12px; margin-bottom: 8px; border-bottom: 1.5px dashed var(--pencil); }
+.special-facts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; color: var(--wood-ink); }
+.special-facts li { padding-top: 6px; border-top: 1.5px dashed var(--pencil); }
+.special-choose { align-self: stretch; }
 .grand-rows { display: flex; flex-direction: column; gap: 6px; }
 .place-tile.grand-row { flex-direction: row; align-items: center; gap: 10px; min-height: 52px; padding: 6px 10px; border: 0; font: inherit; text-align: left; cursor: pointer; }
 .grand-row-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .grand-row .grand-name { font-family: var(--display); font-weight: 400; font-size: 15.5px; letter-spacing: 0.02em; color: var(--wood-ink); }
 .grand-short { font-size: 12px; font-weight: 700; color: var(--wood-ink-soft); }
-.place-tile.grand-row.elsewhere, .place-tile.grand-row.level, .place-tile.grand-row.busy, .place-tile.grand-row.saving { background: #f3e6cf; box-shadow: inset 0 -2px 0 #d7bf98; }
+.place-tile.grand-row.specialty, .place-tile.grand-row.elsewhere, .place-tile.grand-row.level, .place-tile.grand-row.busy, .place-tile.grand-row.saving { background: #f3e6cf; box-shadow: inset 0 -2px 0 #d7bf98; }
 .grand-price, .grand-mark { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 7px; border-radius: 3px; background: var(--mottle); font-size: 12.5px; font-weight: 900; line-height: 1; white-space: nowrap; }
 .grand-price { color: var(--stamp-gold-ink, #6b4300); box-shadow: inset 0 0 0 1.4px var(--stamp-gold); transform: rotate(1.5deg); }
 .grand-price.short { color: var(--stamp-brown); box-shadow: inset 0 0 0 1.3px rgba(90, 58, 26, 0.6); }
@@ -2645,7 +2649,7 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .engine-choice small { font-size: 12px; font-weight: 700; color: #6a4f34; }
 .engine-choice small[hidden] { display: none; }
 .engine-choice.current { background: #eef6e6; box-shadow: inset 0 0 0 2px #3f7d3a; cursor: default; }
-.engine-choice.locked { opacity: 0.55; cursor: default; }
+.engine-choice.locked, .engine-choice.short { opacity: 0.55; cursor: default; }
 .engine-choice.warn .engine-choice-note { color: var(--stamp-red); }
 /* Taller than a phone with your own colours: the panel scrolls (its place kept as a tap redraws it). */
 .paint-panel { max-height: calc(100dvh - max(12px, env(safe-area-inset-top))); overflow-y: auto; overscroll-behavior: contain; }

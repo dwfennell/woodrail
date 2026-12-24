@@ -99,6 +99,7 @@ export const TRAIN_ITEMS: TrayItem[] = [
   { kind: "train", cars: ["engine", "passenger", "passenger"], looks: ["metro", "metro", "metro"], label: "Metro train", unlearned: "hide" },
   // (Game mode's once its grand project is finished: a gift, src/game/grand.ts.)
   { kind: "train", cars: ["engine", "passenger", "passenger"], looks: ["royal", "royal", "royal"], label: "Royal Train", unlearned: "hide" },
+  { kind: "train", cars: ["engine", "passenger", "passenger", "passenger"], looks: ["flyer", "flyer", "flyer", "flyer"], label: "The Flyer", unlearned: "hide" },
   { kind: "train", cars: ["hopper"], label: "Hopper" },
   { kind: "train", cars: ["timber"], label: "Flatbed wagon" },
   { kind: "train", cars: ["van"], label: "Goods van" },
@@ -172,6 +173,8 @@ export const TRAIN_GROUPS: TrayGroup[] = [
   { label: "Trains", items: TRAIN_ITEMS.slice(0, 2), modes: ["sandbox"] },
   { label: "Engines", items: TRAIN_ITEMS.filter((i) => i.kind === "train" && i.cars.length === 1 && i.cars[0] === "engine") },
   { label: "Metro", items: TRAIN_ITEMS.filter((i) => i.kind === "train" && i.label === "Metro train") },
+  // Grand projects' gifts, each once it's given (`unlearned`: hidden till then).
+  { label: "Special trains", items: TRAIN_ITEMS.filter((i) => i.kind === "train" && (i.looks?.[0] === "royal" || i.looks?.[0] === "flyer")), modes: ["game"] },
   { label: "Wagons", items: TRAIN_ITEMS.filter((i) => i.kind === "train" && i.cars.length === 1 && (i.cars[0] === "hopper" || i.cars[0] === "timber" || i.cars[0] === "van" || i.cars[0] === "tanker" || i.cars[0] === "reefer" || i.cars[0] === "carrier" || i.cars[0] === "mailvan" || i.cars[0] === "sortvan" || i.cars[0] === "oiltank" || i.cars[0] === "crane" || i.cars[0] === "cage" || i.cars[0] === "cleaner")) },
   { label: "Coaches", items: TRAIN_ITEMS.filter((i) => i.kind === "train" && i.cars.length === 1 && (i.cars[0] === "passenger" || i.cars[0] === "caboose")) },
 ];

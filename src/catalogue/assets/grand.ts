@@ -3,6 +3,7 @@ import { catalogueModel, loadModelSet } from "../../render/blender-models";
 import { TOY, type Kit } from "../kit";
 import { goodsStacks, named, pennant, plinth, ribs, scaffold, stick, towerCrane, vault } from "../build-parts";
 import type { Asset } from "../types";
+import { buildFlyerCoach, buildFlyerEngine, FLYER_COACH_LENGTH, FLYER_ENGINE_LENGTH } from "./flyer";
 import { ROYAL_ENGINE_LENGTH, ROYAL_SALOON_LENGTH, buildRoyalEngine, buildRoyalSaloon } from "./royal-train";
 
 /** Glass as the toys paint it: a pale sky-blue lacquer (the game's glass material draws dark in the props' batches). */
@@ -475,10 +476,16 @@ const CATHEDRAL_SCALE = 1.2;
 
 // ——— The Royal Train: built at the engine works, then run (src/catalogue/assets/royal-train.ts) ———
 
-function royalTrain(k: Kit, stage: Stage): Object3D {
+const royalTrain = (k: Kit, stage: Stage): Object3D =>
+  onDisplay(k, stage, ROYAL_ENGINE_LENGTH, ROYAL_SALOON_LENGTH, (bare) => [buildRoyalEngine(k, bare), buildRoyalSaloon(k, { crown: true, bare }), buildRoyalSaloon(k, { balcony: true, bare })]);
+
+/** The Flyer (a Workshop city's), built the same way: its engine, a carriage and the rounded tail one (src/catalogue/assets/flyer.ts). */
+const flyerTrain = (k: Kit, stage: Stage): Object3D =>
+  onDisplay(k, stage, FLYER_ENGINE_LENGTH, FLYER_COACH_LENGTH, (bare) => [buildFlyerEngine(k, bare), buildFlyerCoach(k, { bare }), buildFlyerCoach(k, { tail: true, bare })]);
+
+/** An engine (`E` long) and two coaches (`S`) on a display track: 1 the frames on blocks, 2 in bare wood, 3 painted. */
+function onDisplay(k: Kit, stage: Stage, E: number, S: number, cars: (bare: boolean) => Group[]): Object3D {
   const g = new Group();
-  const E = ROYAL_ENGINE_LENGTH;
-  const S = ROYAL_SALOON_LENGTH;
   // Engine, saloon with the crown, observation saloon, coupled (2 mm apart) along x on a display track.
   const xs = [E / 2 + 2 + S / 2 - 2, -2, -2 - (S + 2)];
   // (Wheels in the grooves, as the game lifts its code cars: AXLE_HEIGHT − 7.5.)
@@ -496,9 +503,7 @@ function royalTrain(k: Kit, stage: Stage): Object3D {
     return g;
   }
   const bare = stage === 2;
-  g.add(k.at(buildRoyalEngine(k, bare), xs[0], lift, 0));
-  g.add(k.at(buildRoyalSaloon(k, { crown: true, bare }), xs[1], lift, 0));
-  g.add(k.at(buildRoyalSaloon(k, { balcony: true, bare }), xs[2], lift, 0));
+  cars(bare).forEach((car, i) => g.add(k.at(car, xs[i], lift, 0)));
   if (bare) g.add(goodsStacks(k, xs[1], 46));
   return g;
 }
@@ -829,6 +834,7 @@ const SITES: Record<string, readonly [number, number, number, number]> = {
   "grand-exhibition": EXHIBITION_SITE,
   "grand-cathedral": [-216, 207, -135, 139],
   "grand-royal-train": [-156, 156, -20, 61],
+  "grand-flyer": [-156, 156, -20, 61],
   "grand-central": [-112, 110, -132, 202],
   "grand-ferris-wheel": [-120, 120, -70, 64],
 };
@@ -849,7 +855,7 @@ interface Project {
 
 const STAGE_NAMES: Record<Stage, string> = { 0: "site", 1: "foundations", 2: "half built", 3: "finished", 4: "finished" };
 /** Each project's sign colour on its plot. */
-const SIGN: Record<string, string> = { "grand-exhibition": TOY.blue, "grand-cathedral": TOY.purple, "grand-royal-train": "#7a1f2e", "grand-central": TOY.green, "grand-ferris-wheel": TOY.red };
+const SIGN: Record<string, string> = { "grand-exhibition": TOY.blue, "grand-cathedral": TOY.purple, "grand-royal-train": "#7a1f2e", "grand-flyer": "#14625c", "grand-central": TOY.green, "grand-ferris-wheel": TOY.red };
 
 export const PROJECTS: readonly Project[] = [
   {
@@ -876,6 +882,14 @@ export const PROJECTS: readonly Project[] = [
     tags: ["grand project", "royal", "train", "engine", "saloon", "gold"],
     notes: "An engine in royal claret lined out in gold with polished brass, a crowned saloon and an observation saloon, on a display track at the works (the cars themselves are car-ready: royal-train.ts). Built from iron, tools and furniture, then run through every city.",
     build: royalTrain,
+    stages: 3,
+  },
+  {
+    id: "grand-flyer",
+    name: "The Flyer",
+    tags: ["grand project", "flyer", "train", "engine", "streamlined", "express"],
+    notes: "A streamlined express in deep teal with an ivory speed line, a carriage to match and a rounded tail carriage, on a display track (the cars themselves are car-ready: flyer.ts). A Workshop city's grand project: iron and tools, planks and furniture, then paint and glass.",
+    build: flyerTrain,
     stages: 3,
   },
   {
@@ -907,7 +921,7 @@ export const ASSETS: Asset[] = PROJECTS.flatMap((p) =>
       id: `${p.id}-${stage}`,
       name: `${p.name} (${name})`,
       trayLabel: stage === p.stages ? p.name : `${p.name.split(" ")[0]} ${stage}/${p.stages}`,
-      category: p.id === "grand-royal-train" ? "Trains" : CAT,
+      category: p.id === "grand-royal-train" || p.id === "grand-flyer" ? "Trains" : CAT,
       tags: [...p.tags, `stage ${stage}`],
       notes: stage === p.stages ? p.notes : stage === 0 ? `${p.name}'s plot, fenced off and marked out, before its first goods arrive.` : `${p.name}, ${name} (stage ${stage} of ${p.stages}): the building site as the goods arrive.`,
       build: (k: Kit) => {

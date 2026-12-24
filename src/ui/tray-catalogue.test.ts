@@ -207,9 +207,9 @@ describe("the Trains tab's shelves", () => {
   const shelvesOf = (mode: "sandbox" | "game") => trayTabs(mode).find((t) => t.id === "trains")!.groups;
   it("Game mode: no ready-made trains, only the parts to make one up (Engines, Wagons, Coaches)", () => {
     const game = shelvesOf("game");
-    expect(game.map((g) => g.label)).toEqual(["Engines", "Metro", "Wagons", "Coaches"]);
-    // (But the metro train: its motor car and two cars come as one, on a shelf of their own.)
-    for (const g of game) for (const item of g.items) expect(item.kind === "train" && item.cars.length, `${g.label}/${item.label}`).toBe(g.label === "Metro" ? 3 : 1);
+    expect(game.map((g) => g.label)).toEqual(["Engines", "Metro", "Special trains", "Wagons", "Coaches"]);
+    // (But the metro train, and grand projects' gifts, the Royal Train and the Flyer: whole trains, on shelves of their own.)
+    for (const g of game) for (const item of g.items) expect(item.kind === "train" && item.cars.length, `${g.label}/${item.label}`).toBe(({ "Metro train": 3, "Royal Train": 3, "The Flyer": 4 } as Record<string, number>)[item.label] ?? 1);
     // A shelf dragged up takes out its first item: the Engines shelf's is a plain engine.
     expect(game[0].items[0]).toMatchObject({ kind: "train", cars: ["engine"], label: "Engine" });
   });

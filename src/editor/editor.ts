@@ -169,8 +169,8 @@ export class Editor {
    * puts it back, `redo` makes it again. Nothing is told now (the caller has shown it); undone or redone,
    * `onRoutesChange`.
    */
-  recordRoutes(c: { redo(): void; undo(): void }): void {
-    this.push({ do: c.redo, undo: c.undo, routes: true });
+  recordRoutes(c: { redo(): void; undo(): void; refuse?: (way: "undo" | "redo") => string | null }): void {
+    this.push({ do: c.redo, undo: c.undo, routes: true, ...(c.refuse ? { refuse: c.refuse } : {}) });
   }
 
   /** Record a land edit, already done (by the caller, who redrew it), as one undo step. `slots` gives its plots. `refuse` as `Command`'s. */

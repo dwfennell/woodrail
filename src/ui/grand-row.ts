@@ -40,7 +40,7 @@ function pegs(t: GrandTile): HTMLElement {
 /** The mark on a project's row: its price stamped, or what stands in its way. */
 function rowMark(t: GrandTile): HTMLElement {
   if (t.state === "build" || t.state === "short") return el("span", `grand-price${t.state === "short" ? " short" : ""}`, `${t.coins} 🪙`);
-  return el("span", `grand-mark ${t.state}`, t.state === "earned" ? "🥇 Earned" : t.state === "building" ? "Under way" : t.note);
+  return el("span", `grand-mark ${t.state}`, t.state === "earned" ? "🥇 Earned" : t.state === "building" ? "Under way" : t.state === "elsewhere" ? "In another town" : t.note);
 }
 
 /** A project's ticket: its reward first, each stage with its goods (the one under way, what's come), and its button. */
