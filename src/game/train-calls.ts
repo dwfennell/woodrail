@@ -1,4 +1,6 @@
-import { ENGINE_SOUNDS, type EngineSound, engineSound } from "../audio/audio";
+import { Ambience } from "../audio/ambience";
+import { engineSound } from "../audio/audio";
+import { ENGINE_SOUNDS, type EngineSound } from "../audio/clips";
 import { CrossingBells } from "../audio/crossing-bell";
 import { hear, type SoundKind } from "../audio/hearing";
 import type { Stuck } from "../economy/stalls";
@@ -11,9 +13,9 @@ import { WhistleCalls, WhistlePosts } from "./lineside";
 
 /**
  * What the trains make heard, and what Sandbox says of them once, pulled out of `main.ts`: each frame's sounds (a car's
- * turn, coupling, crash and buffer, a whistle post's whistle, a level crossing's bells, the engines' hum by kind, a train
- * lift's clunks, the cranes' clunks and a town's chime), heard from the camera (`listen`); a big station's guard's
- * whistle; and the toasts told once (a train too long for a lift, a line full, Sandbox's loop tip and follow tip).
+ * turn, coupling, crash and buffer, a whistle post's whistle, a level crossing, the engines' rolling by kind, a train
+ * lift, the cranes' loads and a town's deliveries), heard from the camera (`listen`); the background (`Ambience`); a big
+ * station's guard's whistle; and the toasts told once (a train too long for a lift, a line full, Sandbox's loop tip and follow tip).
  *
  * Made where `boot()` made these, after `enter()`: it sets the game's `onGuardFlag`, as `boot()` did there. The frame's
  * hooks call `frame` where the sounds were worked out and `tell` where the line's hooks were set.
@@ -53,8 +55,11 @@ export class TrainCalls {
   })();
   private followLooked = 0;
 
+  private readonly ambience: Ambience;
+
   constructor(private readonly host: AppContext) {
     const { game, audio } = host;
+    this.ambience = new Ambience(game, audio);
     // A big station's guard raises his flag as a train sets off: a soft whistle, heard from the camera as its trains are.
     game.onGuardFlag = (x, z) => audio.guardWhistle(...this.listen("station", x, z));
   }
@@ -98,30 +103,29 @@ export class TrainCalls {
       if (e.kind === "lift-refused") {
         if (this.tooLong.shouldTell(e.carIds, now, e.trainId)) hud.toast(TOO_LONG_MESSAGE);
       }
-      const p = this.carPoint(e.kind === "turned" ? e.newTrainId : e.trainId, e.kind === "joint" ? e.bogie : 0);
+      if (e.kind === "turned") continue; // (a train turning round makes no sound: up to 20 a minute on a busy map)
+      const p = this.carPoint(e.trainId, e.kind === "joint" ? e.bogie : 0);
       if (!p) continue;
-      if (e.kind === "turned") {
-        audio.rotate();
-        continue;
-      }
       const [v, pan] = this.listen("car", p.x, p.z);
       if (v === 0) continue; // not seen, so not heard: no sound to make
       // (Wheels over joints make no sound of their own: cut by ear, 2026-11-27.)
       if (e.kind === "joint") {
         // An engine coming onto track near a whistle post whistles (once as it passes).
         if (e.bogie === 0 && this.whistles.size > 0) this.whistleFor(e.trainId, v, pan);
-      } else if (e.kind === "coupled") audio.magnet(v, pan);
+      } else if (e.kind === "coupled") audio.couple(v, pan);
       else if (e.kind === "derailed") audio.crash(v, pan);
-      else if (e.kind === "buffer") audio.magnet(v * 0.6, pan);
+      else if (e.kind === "buffer") audio.bump(v, pan);
     }
     this.whistleCalls.flush(now, this.playWhistle, this.trainAlive);
-    // Level crossings: a soft "ding ding" as barriers come down, for one on the screen and big enough to see.
+    // Level crossings: a soft note as barriers come down, for one on the screen and big enough to see.
     const rung = this.crossingBells.ring(game.crossingsView.closing, now, (x, z) => this.listen("crossing", x, z));
-    if (rung) audio.crossingBell(rung[0], rung[1]);
+    if (rung) audio.crossing(rung[0], rung[1]);
     // Engines: each kind's sound (steam, diesel, electric) at its running, heard engines' summed level, by the look of
     // the first engine pulling (a train's other engines sound the same).
+    let running = false;
     for (const t of game.sim.trains()) {
       if (t.derailed || t.speed < 5) continue;
+      running = true;
       let pulling = -1;
       for (const c of t.cars) {
         if (c.kind === "engine" && c.lever !== 0) {
@@ -138,9 +142,10 @@ export class TrainCalls {
     }
     for (const kind of ENGINE_SOUNDS) {
       const h = this.hums[kind];
-      audio.setHum(game.paused ? 0 : h.level, h.level > 0 ? h.pace / h.level : 0, kind);
+      audio.setEngine(kind, game.paused ? 0 : h.level, h.level > 0 ? h.pace / h.level : 0);
     }
-    // Train lifts: a clunk as one sets off and as it gets there (its winding makes no sound: cut by ear, 2026-11-27).
+    this.ambience.frame(now, running);
+    // Train lifts: heard as one sets off and as it gets there.
     // Nothing riding and none heard riding: one comparison.
     const riding = game.sim.ridingLifts();
     if (riding.length > 0 || this.liftsHeard.size > 0) {
@@ -148,26 +153,27 @@ export class TrainCalls {
         const at = game.layout.getPiece(id) ? pieceCentre(game.layout, id) : null;
         if (!at) continue;
         const [v, pan] = this.listen("lift", at.x, at.z);
-        // Booked whether or not it's audible: a silent clunk (v = 0) is a no-op in `knock`, so no stale entry arises.
+        // Booked whether or not it's audible: a silent clunk (v = 0) is a no-op, so no stale entry arises.
         if (!this.liftsHeard.has(id)) {
           this.liftsHeard.set(id, at);
-          audio.liftClunk(v, pan);
+          audio.lift(v, pan);
         }
       }
       for (const [id, at] of this.liftsHeard) {
         if (riding.includes(id)) continue;
         this.liftsHeard.delete(id);
-        audio.liftClunk(...this.listen("lift", at.x, at.z));
+        audio.lift(...this.listen("lift", at.x, at.z));
       }
     }
 
-    // Cranes: a clunk per unit, and a chime when planks reach a town. (Sawmills make no sound: cut by ear, 2026-11-27.)
+    // Cranes in view: each load set down, and a tiny note when goods reach a town.
     for (const e of game.economy.drainEvents()) {
       const at = this.depotPoint(e.depotId);
       if (!at) continue;
       const [v, pan] = this.listen("crane", at.x, at.z);
-      if (v > 0) audio.clunk(v, pan); // the chime below isn't positional: it plays wherever the town is
-      if (e.kind === "unloaded" && game.economy.depot(e.depotId)?.role === "town") audio.chime();
+      if (v === 0) continue;
+      audio.load(e.cargo, v, pan);
+      if (e.kind === "unloaded" && game.economy.depot(e.depotId)?.role === "town") audio.sold(v, pan);
     }
   }
 

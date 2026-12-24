@@ -31,7 +31,8 @@ sounds that overlap agree), over a background of places. The user left the rest 
   bigger one is heard over a smaller one. A delivery is a tiny muted note, only in view, at most one every 2 s.
 - **Rarer is louder.** Anything heard several times a minute is quiet, has variants, and has a least gap.
 - Nothing off screen is heard, except good news.
-- **A clip that can't load** falls back to one simple synthesised knock or note.
+- **A one-shot that can't load** falls back to one simple synthesised tone. A loop that can't is silent: a synthesised
+  one is the buzz we're replacing.
 
 ## Costs
 
