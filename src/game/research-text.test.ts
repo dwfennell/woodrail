@@ -452,7 +452,7 @@ describe("the full cost and what it unlocks, in words (#11)", () => {
     expect(unlocksWords("routes")).toBe("Signal, Routes on the engine card");
     // (Electricity: the power station, and the colour-light look for signals: its card's promise, `signalStylesFor`.)
     expect(unlocksWords("electricity")).toBe("Power station, Colour-light signals");
-    expect(unlocksWords("tank")).toBe("Tank engine (Trains tab)");
+    expect(unlocksWords("tank")).toBe("Tank engine");
     expect(unlocksWords("no-such-thing")).toBe("");
   });
 });

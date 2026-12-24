@@ -7,17 +7,18 @@ import { speedWord } from "./train-summary";
 /**
  * Swap engine (spec 2026-11-23-swap-engine.md): an engine's kind is only its look (`Sim.lookOf`; Game mode reads its
  * pull, speed, power and rack from that look each time it asks), so a swap sets the look on the same car. Same id: the
- * train keeps its line and its place on it, its wagons and loads, the engine's name, paint and lever. Free: the toy box
- * counts engines (`car:engine`), and a look costs nothing once learned.
+ * train keeps its line and its place on it, its wagons and loads, the engine's name, paint and lever. In Game mode each
+ * kind is counted apart (`engineThing`): the new engine comes out of the toy box, or is made at the workshop there and
+ * then, and the old one goes back into the box.
  */
 
-/** The engines a train's engine can become, in the tray's order. (Not the metro's or the Royal Train's: see `SPECIAL`.) */
+/** The engines a train's engine can become, in the tray's order. (Not the metro's, the Royal Train's or the Flyer's: see `SPECIAL`.) */
 export const SWAP_LOOKS: readonly CarLook[] = ["classic", "tank", "diesel", "electric", "express", "goods", "rack"];
 
 /** A train of three cars in one look, with a price or a gift of its own: its engine stays as it is, and none becomes one. */
-const SPECIAL: ReadonlySet<CarLook> = new Set<CarLook>(["metro", "royal"]);
+const SPECIAL: ReadonlySet<CarLook> = new Set<CarLook>(["metro", "royal", "flyer"]);
 
-export type SwapRefusal = "none" | "moving" | "crane" | "special" | "locked" | "rack" | "same";
+export type SwapRefusal = "none" | "moving" | "crane" | "special" | "locked" | "short" | "rack" | "same";
 
 /** Why a swap is refused, as the card's greyed button and the sheet say it ("" for the ones nothing need say). */
 export const SWAP_WHY: Record<SwapRefusal, string> = {
@@ -26,6 +27,7 @@ export const SWAP_WHY: Record<SwapRefusal, string> = {
   crane: "Not while the crane has it",
   special: "This train keeps its own engine",
   locked: "Not learned yet",
+  short: "None left",
   rack: "Bring it off the rack first",
   same: "",
 };
@@ -43,6 +45,8 @@ export interface SwapWorld {
  */
 export interface SwapRules {
   locked(look: CarLook): string | null;
+  /** The next engine in this look: how many are in the toy box; with none, what making one costs, and what's short of it (null: nothing). */
+  supply(look: CarLook): { free: number; cost: string; short: string | null };
 }
 
 /** Engine `carId`'s train, if it's an engine on the track. */
@@ -64,6 +68,10 @@ export function swapRefusal(w: SwapWorld, carId: number, look: CarLook | null, r
   if (!look) return null;
   if (look === w.sim.lookOf(carId)) return "same";
   if (rules && rules.locked(look)) return "locked";
+  if (rules) {
+    const s = rules.supply(look);
+    if (s.free === 0 && s.short) return "short";
+  }
   // (Game mode: standing on a rack, it would be stuck there without a rack engine. Sandbox lets any train climb.)
   if (rules && look !== "rack" && !train.cars.some((c) => c.kind === "engine" && c.id !== carId && w.sim.lookOf(c.id) === "rack")) {
     for (const id of w.sim.piecesUnder(train.id)) {
@@ -83,8 +91,8 @@ export interface SwapChoice {
   readonly stats: string;
   /** "This one", "Learn Diesel first", "Too weak for 5 cars", …; "" for nothing. */
   readonly note: string;
-  /** current: the engine it is; ok: a tap swaps it; warn: a tap swaps it, the note says what to mind; locked: no tap. */
-  readonly state: "current" | "ok" | "warn" | "locked";
+  /** current: the engine it is; ok: a tap swaps it; warn: a tap swaps it, the note says what to mind; locked, short (none in the box, and one can't be made now): no tap. */
+  readonly state: "current" | "ok" | "warn" | "locked" | "short";
 }
 
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -107,10 +115,15 @@ export function swapChoices(w: SwapWorld, carId: number, rules: SwapRules | null
     if (look === now) return { look, label, stats, note: "This one", state: "current" };
     const needs = rules?.locked(look);
     if (needs) return { look, label, stats, note: `Learn ${needs} first`, state: "locked" };
-    if (rules && others + e.pulls < cars) return { look, label, stats, note: `Too weak for ${cars} cars`, state: "warn" };
-    if (rules && e.electric) return { look, label, stats, note: "Needs ⚡ power, else steam speed", state: "ok" };
-    if (e.rack) return { look, label, stats, note: "Climbs racks", state: "ok" };
-    return { look, label, stats, note: "", state: "ok" };
+    const s = rules?.supply(look);
+    if (s && s.free === 0 && s.short) return { look, label, stats, note: s.short, state: "short" };
+    // (Where it comes from: the toy box, or made on the tap at its price.)
+    const from = s ? (s.free > 0 ? `${s.free} in the tray` : `Make one: ${s.cost}`) : "";
+    const row = (note: string, state: SwapChoice["state"]): SwapChoice => ({ look, label, stats, note: [from, note].filter(Boolean).join(" · "), state });
+    if (rules && others + e.pulls < cars) return row(`Too weak for ${cars} cars`, "warn");
+    if (rules && e.electric) return row("Needs ⚡ power, else steam speed", "ok");
+    if (e.rack) return row("Climbs racks", "ok");
+    return row("", "ok");
   });
 }
 
@@ -122,8 +135,9 @@ export function swapEngine(w: SwapWorld, carId: number, look: CarLook, rules: Sw
   return was;
 }
 
-/** "Rowan is a goods engine now". */
-export function swappedWords(name: string, look: CarLook): string {
+/** "Rowan is a goods engine now", and in Game mode where the old one (`was`) went: "· the tank engine is in the tray". */
+export function swappedWords(name: string, look: CarLook, was: CarLook | null = null): string {
   const label = (ENGINES[look] ?? ENGINES.classic!).label;
-  return `${name || "The train"} is ${/^[aeiou]/.test(label) ? "an" : "a"} ${label} now`;
+  const old = was === null ? "" : ` · the ${(ENGINES[was] ?? ENGINES.classic!).label} is in the tray`;
+  return `${name || "The train"} is ${/^[aeiou]/.test(label) ? "an" : "a"} ${label} now${old}`;
 }

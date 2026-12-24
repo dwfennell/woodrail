@@ -428,7 +428,7 @@ export const RULES = [
   [["src/ui/fullscreen.ts", "src/ui/swipe-guard.ts"], ["click:fullscreen", "phone-room"]],
   ["src/ui/store-rows.ts", ["warehouse", "stock-levels"]],
   // A town's card (its tabs, Next up, the Projects pane): the suites that open one and tap on it.
-  [["src/ui/town-ledger.ts", "src/ui/town-skyline.ts", "src/game/town-next.ts"], [...TOWNS, "civic", "post", "grand", "locked", "station-touches"]],
+  [["src/ui/town-ledger.ts", "src/ui/town-skyline.ts", "src/game/town-next.ts", "src/game/specialty.ts", "src/ui/specialty-row.ts"], [...TOWNS, "civic", "post", "grand", "locked", "station-touches"]],
   // The town name board (its good and count): drawn as towns grow, beside their cards.
   ["src/render/town-sign.ts", ["growth", "civic", "locked"]],
   ["src/ui/piece-info.ts", ["names", "feature-tips"]],
@@ -580,7 +580,7 @@ export const RULES = [
   [["src/game/airports.ts", "src/game/passengers.ts", "src/render/planes-view.ts", "src/economy/economy.ts", "src/render/depot-view.ts", "src/render/depot-layout.ts", "src/render/depot-models.ts", "src/main.ts"], ["airport"]],
   // Grand projects as achievements (spec 2026-11-05-character-and-goals.md): the projects, the city's card, the
   // Journal's Achievements tab, the stage models, rewards toward growth, and the site's prop.
-  [["src/game/grand.ts", "src/game/grand-controller.ts", "src/ui/grand-row.ts", "src/ui/site-bar.ts", "src/ui/goals-panel.ts", "src/catalogue/assets/grand.ts", "src/catalogue/build-parts.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/game/stickers.ts", "src/game/interaction.ts", "src/persist/save.ts", "src/persist/save-schema.ts", "src/economy/economy.ts", "src/main.ts"], ["grand"]],
+  [["src/game/grand.ts", "src/game/grand-controller.ts", "src/catalogue/assets/flyer.ts", "src/ui/grand-row.ts", "src/ui/site-bar.ts", "src/ui/goals-panel.ts", "src/catalogue/assets/grand.ts", "src/catalogue/build-parts.ts", "src/game/town-life.ts", "src/game/towns.ts", "src/game/stickers.ts", "src/game/interaction.ts", "src/persist/save.ts", "src/persist/save-schema.ts", "src/economy/economy.ts", "src/main.ts"], ["grand"]],
   // Town fairs (spec 2026-11-28-late-game-coin-sinks.md, C).
   [["src/game/fairs.ts", "src/game/place-row.ts", "src/ui/places-row.ts", "src/game/passengers.ts", "src/game/town-life.ts", "src/main.ts"], ["fairs"]],
   // Engine overhauls (spec 2026-11-28-late-game-coin-sinks.md, B).

@@ -182,3 +182,42 @@ describe("with the dispatcher on, a small network is run from a plan", () => {
     expect(h.checks.broke.pinned.count).toBe(0);
   }, 60_000);
 });
+
+describe("a plan whose trains all stand is given up, whatever the cause", () => {
+  it("the network is the dispatcher's again and stays its trains go on", () => {
+    const h = dispatched(fuzz(22, 600));
+    const d = h.dispatcher!;
+    const plan = d.planAhead!;
+    h.run(60);
+    expect(plan.has.size).toBe(h.engines.length);
+    // (A plan that grants nothing: the cause isn't the point.)
+    const p = plan as unknown as { grant: () => void };
+    p.grant = () => {};
+    const stands = () => h.engines.every((e) => h.sim.findCar(e)!.train.speed === 0);
+    let s = 0;
+    while (plan.stats.dropped.size === 0 && s < 90) h.run(1), s++;
+    expect([...plan.stats.dropped.keys()]).toEqual(["all stood"]);
+    expect(plan.has.size).toBe(0);
+    // (Nothing keeps the dispatcher from its own tools for a jam meanwhile: `awaited`.)
+    if (stands()) expect(h.engines.some((e) => plan.awaited(e))).toBe(false);
+    while (stands() && s < 120) h.run(1), s++;
+    expect(stands()).toBe(false);
+  }, 60_000);
+
+  it("a jam no tool can clear stays the dispatcher's, and isn't taken up again", () => {
+    const h = dispatched(fuzz(22, 600));
+    const plan = h.dispatcher!.planAhead!;
+    h.run(60);
+    // (Neither the plan nor the dispatcher grants anything more.)
+    (plan as unknown as { grant: () => void }).grant = () => {};
+    (h.dispatcher as unknown as { decide: () => void }).decide = () => {};
+    // (Handed back, a train may run on to another piece and the plan be tried once more; then none moves, and it isn't.)
+    h.run(120);
+    expect(plan.stats.dropped.get("all stood")).toBeLessThanOrEqual(2);
+    expect(plan.has.size).toBe(0);
+    const taken = plan.stats.taken;
+    h.run(180);
+    expect(plan.stats.taken).toBe(taken);
+    expect(plan.has.size).toBe(0);
+  }, 60_000);
+});

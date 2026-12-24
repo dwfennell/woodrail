@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { nextUp, type NextInput } from "./town-next";
 
-const base: NextInput = { underway: false, canStartGrand: false, routes: true, lines: 1, missing: null, hallReady: false };
+const base: NextInput = { underway: false, canStartGrand: false, canSpecialise: false, routes: true, lines: 1, missing: null, hallReady: false };
 
 describe("a town card's Next up", () => {
   it("is the goods bars when nothing's pressing (the card opens on Grow)", () => {

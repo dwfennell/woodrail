@@ -22,6 +22,7 @@ import {
   grandOf,
   grandState,
   moveCentralKit,
+  FLYER_GIFT,
   ROYAL_GIFT,
   siteAsset,
   siteMoveRule,
@@ -406,7 +407,7 @@ export class GrandController {
         const next = g.stages[e.stage];
         this.host.note({ kind: "milestone", text: `${g.icon} ${g.name}: ${g.stages[e.stage - 1].name.replace(/^The /, "the ")} done! Next, ${next.name.replace(/^The /, "the ")}`, place: at }, 4200);
         game.flourishes.add(game.landscapeView.flash(town ? [town.id] : []));
-        audio.chime();
+        audio.news("goal");
       } else this.grandEarned(e, at);
     }
     if (events.length > 0) {
@@ -443,13 +444,19 @@ export class GrandController {
       // (Gifts' tiles show once they're owned: the tray's shown items worked out again.)
       hud.trayLearned();
     }
+    // The Flyer the same way: its engine and carriages into the toy box, and a tap to where they are.
+    if (id === "flyer") {
+      for (const [thing, n] of FLYER_GIFT) progress.add(thing, n);
+      hud.toast("The Flyer is in the tray, Trains tab: put it on a line and see it go. Tap to see it", true, 6000, () => hud.openTray("trains"));
+      hud.trayLearned();
+    }
     const town = game.landscape.towns.find((t) => t.id === e.townId);
     const day = e.local ? `${town?.name ?? "The city"}'s ${g.name} is finished! ${g.local}` : g.day;
     this.host.note({ kind: "milestone", text: `🥇 ${day}`, place: at }, 6000, true);
     hud.toast(`🥇 ${day}! (Achievements)`, true, 6000, () => goalsPanel.openAchievements(id));
     game.flourishes.add(game.landscapeView.flash(e.local ? [e.townId] : game.landscape.towns.map((t) => t.id)));
     if (at) this.host.flyTo(at);
-    audio.chime();
+    audio.news("grew");
   }
 
   /** A second of play with grand projects on the map: the wheel's tickets as a month passes, fair week in July. */

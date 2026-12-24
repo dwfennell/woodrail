@@ -29,7 +29,8 @@ import { radioRiders, radioTowns } from "./radio";
 import { placeName } from "./route-stops";
 import { sparkView } from "./spark-text";
 import { needMet, techOf } from "./tech";
-import { costText, isFree, isGift, ruleOf, THING_RULES, type ThingId } from "./things";
+import { portPays, priceOf, specialtyRiders } from "./specialty";
+import { costText, isEngineThing, isFree, isGift, ruleOf, THING_RULES, type ThingId } from "./things";
 import { depotName } from "./world";
 import { depotMachineLines } from "./yard-machine-words";
 
@@ -158,7 +159,7 @@ export class DepotCardsController {
       this.host.industriesChanged();
       hud.setCoins(curProgress.coins);
       hud.toast("A field planted: more grain for the farm yard", true);
-      audio.chime();
+      audio.news("done");
       this.showFarm();
       this.host.scheduleSave();
     });
@@ -433,7 +434,7 @@ export class DepotCardsController {
     // (The group's step goes on the undo stack only once it's whole: the Undo button is told after.)
     hud.setHistory(editor.canUndo, editor.canRedo);
     hud.toast(`${placeName(game.world, d.id)} has ${plan.tracks} tracks now: join the new one to the line with points`, false, 3600);
-    audio.chime();
+    audio.news("done");
     this.tracksShown = "";
     this.host.scheduleSave();
   }
@@ -553,7 +554,7 @@ export class DepotCardsController {
     const goods = harbourGoods(d, forSale);
     const ship = progress.learned.has("cargo-ships") && game.economy.shipsBuilt > 0;
     const glut = game.economy.gluts.get(id);
-    const quay: HarbourQuay = { on: (k) => d.piles[CARGO[k].index], kept: (k) => game.economy.quayKeeps(d, k), pays: (k) => loadPays(k, ship, glut) };
+    const quay: HarbourQuay = { on: (k) => d.piles[CARGO[k].index], kept: (k) => game.economy.quayKeeps(d, k), pays: (k) => Math.round(loadPays(k, ship, glut) * portPays(game.world)) };
     const key = `${id}|${d.sheds}|${canShed}|${goods.join()}|${forSale.join()}|${JSON.stringify(ordered)}|${cap}|${JSON.stringify(last)}|${goods.map((k) => `${quay.kept(k) ? 1 : 0}${quay.pays(k)}`).join()}`;
     if (key === this.harbourShown && this.harbourLine?.isConnected) {
       if (this.harbourLine.textContent !== line) this.harbourLine.textContent = line;
@@ -585,7 +586,7 @@ export class DepotCardsController {
       hud.setCoins(curProgress.coins);
       game.depotView.setWorld(game.economy, game.layout);
       game.invalidate();
-      audio.chime();
+      audio.news("done");
       this.harbourShown = "";
       interaction.refreshDepotCard();
       this.host.scheduleSave();
@@ -602,7 +603,7 @@ export class DepotCardsController {
     const towns = this.radioShown.towns;
     // (And a grand project's: the Cathedral's pilgrims, the wheel's fair week in July. Each adds to the base.)
     const month = dateOf(game.simSeconds).month;
-    return (townId) => radioRiders(towns, townId) + grandRiders(game.world, townId, month);
+    return (townId) => radioRiders(towns, townId) + grandRiders(game.world, townId, month) + specialtyRiders(game.world, townId);
   }
 
   /**
@@ -715,7 +716,7 @@ export class DepotCardsController {
       grid.ask(game.world, d, !asked);
       this.syncPower();
       if (!asked && !grid.yardOn(d.id)) hud.toast("No spark spare: it'll be powered when one is", false, 3200);
-      audio.chime();
+      audio.news("done");
       this.host.scheduleSave();
       this.showPower();
     });
@@ -761,10 +762,10 @@ export class DepotCardsController {
       rows.push({
         id: tid,
         label: rule.label,
-        cost: costText(rule),
+        cost: costText(priceOf(game.world, tid)),
         have: progress.available(game.world, tid),
         queued: progress.orders.filter((o) => o === tid).length,
-        shelf: tid.startsWith("car:") ? "Trains" : (shelfOfThing.get(tid) ?? "Track"),
+        shelf: tid.startsWith("car:") || isEngineThing(tid) ? "Trains" : (shelfOfThing.get(tid) ?? "Track"),
         // A second engine before Signals: said, not barred (on a line of its own it runs fine).
         // (A harbour's stone: where it goes, "Needs 10🪨 at the workshop".)
         note: makeNote(progress, tid) ?? owedText(rule.cost, stock),

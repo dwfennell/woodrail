@@ -9,12 +9,12 @@ import { TITLE_ART_PIECE, TITLE_ART_TRAIN } from "../ui/title";
 import { INDUSTRY_ITEMS, ONE_WAY_SIGNAL_ITEM, SIGNAL_ITEM, TRACK_ITEMS, TRAIN_ITEMS, trayKey, type TrayItem } from "../ui/tray-catalogue";
 import { PICTURES_A_FRAME } from "./boot-env";
 import type { Game } from "./game";
-import { sleep } from "./loading-screen";
+import { nextFrame, sleep } from "./loading-screen";
 import { INDUSTRY_ROLE } from "./world";
 
-/** Tray pictures drawn together, a batch a frame, after the title's up. */
+/** Tray pictures drawn on end, one a frame, between two waits for a still scene, after the title's up. */
 const THUMBNAIL_BATCH = 8;
-/** How long (ms) a batch of tray pictures waits for the scene to be still before it's drawn anyway. */
+/** How long (ms) such a run of tray pictures waits for the scene to be still before it's drawn anyway. */
 const THUMBNAIL_STILL_WAIT_MS = 1500;
 /**
  * How long (ms) a frame may spend drawing pictures asked for on demand (a shelf's, a blueprint ticket's) before the rest
@@ -105,7 +105,7 @@ export class TrayPictures {
   }
 
   /**
-   * Only the title's pictures now; the tray's are drawn after the title's up (see `drawTray`), the tray showing each
+   * Only the title's pictures now; the tray's are drawn after the title's up (see `startTray`), the tray showing each
    * piece's drawn icon till then.
    */
   drawTitleArt(): void {
@@ -113,37 +113,52 @@ export class TrayPictures {
     this.draw([...TRACK_ITEMS, ...TRAIN_ITEMS].filter(isTitleArt));
   }
 
-  /** The industries' pictures, once Game mode's models are in. */
+  /** Start drawing the industries' pictures, once Game mode's models are in (`traySaved` waits for them too). */
   drawIndustries(): void {
-    for (const key of this.draw(INDUSTRY_ITEMS)) this.drawn(key);
+    this.traySaved = Promise.all([this.traySaved, this.drawPaced(INDUSTRY_ITEMS)]).then(() => {});
   }
 
   /** Start drawing the trays' pictures (`traySaved` settles once they're all saved). */
   startTray(): void {
-    this.traySaved = this.drawTray();
+    this.traySaved = Promise.all([this.traySaved, this.drawPaced([...TRACK_ITEMS, SIGNAL_ITEM, ONE_WAY_SIGNAL_ITEM, ...TRAIN_ITEMS])]).then(() => {});
   }
 
   /**
-   * The track and train trays' pictures not saved from an earlier visit: drawn once the title's up, one a frame (each
-   * piece once it's carved), and saved together at the end.
+   * The pictures of `wanted` not saved from an earlier visit: drawn one a frame, each piece once it's carved (before, an
+   * industry's was drawn with its track's stand-in, a plank with no grooves, and kept so), and saved together at the end.
    */
-  private async drawTray(): Promise<void> {
+  private async drawPaced(wanted: readonly TrayItem[]): Promise<void> {
     const { game } = this.host;
-    const items = [...TRACK_ITEMS, SIGNAL_ITEM, ONE_WAY_SIGNAL_ITEM, ...TRAIN_ITEMS].filter((item) => !this.thumbnails.has(trayKey(item)));
+    const items = wanted.filter((item) => !this.thumbnails.has(trayKey(item)));
     if (items.length === 0) return;
-    // A few at a time in one studio, each batch once its pieces are carved: each picture is read back from the
-    // graphics card, which waits for what it's drawing, so pictures go in batches (one wait each). Preferably while
-    // nothing's moving on screen, but not waiting long for that (a train going round would hold them up for good).
-    // (Read back at once, not with shootAsync: here, between frames, that only made the batches finish later.)
+    // One a frame in one studio, each read back without waiting for the graphics card and encoded off the main thread
+    // (`drawAsync`): eight at once, read back on the spot, held the game about half a second a time on a slow machine,
+    // several times over a first visit. Preferably started while nothing's moving on screen, but not waiting long for
+    // that (a train going round would hold them up for good).
     const studio = new ThumbnailStudio(game.renderer);
+    const coming = new Set<Promise<void>>();
     for (let i = 0; i < items.length; i += THUMBNAIL_BATCH) {
       const batch = items.slice(i, i + THUMBNAIL_BATCH);
       await Promise.all(batch.map((item) => (item.kind === "piece" ? TrackView.whenBuilt(item.type) : null)));
       await Promise.race([game.settled(10), sleep(THUMBNAIL_STILL_WAIT_MS)]);
-      for (const key of this.draw(batch, false, studio)) this.drawn(key);
+      for (const item of batch) {
+        // (Not waiting for the one before to come back: on a busy map that took over two minutes for them all. A few on
+        // their way at most, so the card is never handed a pile; then a frame for the game.)
+        if (coming.size >= PICTURES_A_FRAME) await Promise.race(coming);
+        const shot: Promise<void> = this.drawAsync([item], studio)
+          .then((keys) => {
+            for (const key of keys) this.drawn(key);
+          })
+          // (One that couldn't be read back, the drawing lost: its icon stays, and it's drawn on the next visit.)
+          .catch(() => {})
+          .finally(() => coming.delete(shot));
+        coming.add(shot);
+        await nextFrame();
+      }
       // Kept as they come (a visit cut short keeps what it drew).
       this.saveSoon();
     }
+    await Promise.all(coming);
     studio.dispose();
     // All drawn: saved now rather than once the pause is up.
     clearTimeout(this.thumbSaveTimer);

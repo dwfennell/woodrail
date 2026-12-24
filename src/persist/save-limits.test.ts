@@ -10,6 +10,7 @@
  * - a count the game never caps (trains, cars, pieces, towns, coins, deliveries, the clock…) has a bound at all.
  * The round trip at those maxima, built through the game's own rules, is in save-maxima.test.ts.
  */
+import { SPECIALTIES } from "../game/specialty";
 import { HALT_NAME_MAX } from "../game/halt-names";
 import { WONDERS, TREATS } from "../game/wonders";
 import { describe, expect, it } from "vitest";
@@ -150,6 +151,7 @@ const REACH: Record<string, { reach: () => number; why: string }> = {
   "save.royalVisits[][2]": { reach: () => VISIT_YEAR, why: "a royal visit's year: seconds till another" },
   "save.overhauls[][1]": { reach: () => GRADES.length, why: "an engine's overhaul grade (game/overhauls.ts)" },
   "save.overhauls[][2]": { reach: () => OVERHAUL_SECONDS, why: "an engine's seconds left in the works" },
+  "save.specialties[][1]": { reach: () => longest(SPECIALTIES.map((s) => s.id)), why: "what a city is known for" },
   "save.grandPlans[][0]": { reach: () => longest(GRANDS.map((g) => g.id)), why: "a grand project's id" },
   "save.grandPlans[][2]": { reach: () => most(GRANDS.map((g) => g.stages.length)), why: "a project's stages done" },
   "save.lines[].colour": { reach: () => longest(LINE_COLOURS.map((c) => c.colour)), why: "a line's colour" },

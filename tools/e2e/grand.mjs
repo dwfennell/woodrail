@@ -2,6 +2,8 @@
 // with touch (spec 2026-11-05-character-and-goals.md, "Grand projects are achievements with a reward"):
 //  1. Larkfield a City ★ and the other towns smaller (deliveries written as trains would bring them: a setup shortcut,
 //     as e2e:civic). The Journal has an Achievements tab (🥇): the Great Exhibition, its reward said before it starts.
+//     Larkfield made a Market city on its card first (game/specialty.ts: the Exhibition is one's; the wheel, in 8, a
+//     Resort's): five kinds to pick from, the level kept, a good of its own asked for.
 //  2. The achievement's "Build it in" lists Larkfield (the player picks the city); its row opens Larkfield's card on
 //     Projects, the Exhibition's Start ringed: a tap on Start puts its plot by the city as a draft (spec
 //     2026-11-22-grand-placement.md, step 2: not paid for, not saved), with a bar at the foot (⟳, Cancel, Build here ·
@@ -22,16 +24,16 @@
 //  8. The World's Fair wheel in a fourth: finished, a month on its tickets pay 60 coins. Four achievements earned.
 //  9. Grand Central from Larkfield's card: its kit in the toy box, dragged from the tray onto the map by Larkfield (one of
 //     its stops), its stages by train (and riders through it), the kit on the map moving on each stage; earned.
-// 10. A second Great Exhibition in Elderwick, the map's sixth project (spec 2026-11-28-late-game-coin-sinks.md, A):
-//     4 000 coins by Build here, half again the goods by train, and its reward its own: Elderwick grows a step, no other
-//     town; the News says so, and the achievement lists both cities.
+// 10. One of each per map: Elderwick, a City ★ too, is told the Exhibition is in another town, with no Start.
+// 11. The Flyer: a Workshop city by taps, its project by trains, its tile dragged from the tray onto track, run: faster than
+//     any other engine.
 //
 // Usage: npm run e2e:grand [-- <out dir>]   (default out: e2e-out/grand)
 import { boot } from "../../scripts/e2e/lib/boot.mjs";
 import { mouseMoves, steps } from "../../scripts/e2e/lib/fast.mjs";
 import { still } from "../../scripts/e2e/lib/still.mjs";
 
-// Groups: `exhibition` (sections 1-5) and `projects` (6-10). In a full run `projects` goes on on the exhibition's page;
+// Groups: `exhibition` (sections 1-5), `projects` (6-10) and `flyer` (11, on a map of its own). In a full run `projects` goes on on the exhibition's page;
 // run alone it first builds the exhibition in a City ★ Larkfield on a page of its own (`projectsSetup`).
 //
 // On lib/boot.mjs's defaults: the test clock (the trains here are run by ticks of the game's own sim, paused, so its
@@ -329,6 +331,69 @@ const cityStar = async (i) => {
   return t;
 };
 /**
+ * City `t` made a `kind` city by taps (game/specialty.ts): its card opens on Projects with the choice on top; the
+ * kind's row, then its button. Pictures of the choice and of what the card says after.
+ */
+const specialise = async (t, kind, label) => {
+  await closeSheets();
+  await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), t.depot);
+  await cardUp();
+  const asksNow = () => p.evaluate(() => ({ tab: document.querySelector(".town-card")?.dataset.tab, next: document.querySelector(".town-next")?.textContent ?? "", kinds: document.querySelectorAll(".special-sec [data-specialty]").length }));
+  let asks = await asksNow();
+  // (No line calls here yet: its Next up is a route, on Station, before anything else (town-next.ts). The choice is a tap away.)
+  const routeFirst = asks.tab === "station";
+  if (routeFirst) {
+    check(`${label}: with no line calling, a new City ★'s card says a route first`, /route/i.test(asks.next), JSON.stringify(asks));
+    await tap('.town-card button[data-tab="projects"]');
+    asks = await asksNow();
+  }
+  check(`${label}: a new City ★'s Projects ask what it's known for: five kinds`, asks.tab === "projects" && (routeFirst || /known for/.test(asks.next)) && asks.kinds === 5, JSON.stringify(asks));
+  if (await p.evaluate((k) => !document.querySelector(`.special-ticket[data-specialty="${k}"]`), kind)) await tap(`.special-row[data-specialty="${kind}"]`);
+  await e2e.frames(p);
+  const seen = await p.evaluate(() => { const t = document.querySelector(".special-ticket").getBoundingClientRect(); const c = document.querySelector(".town-card").closest(".depot-card, .card")?.getBoundingClientRect(); return { top: t.top, card: c?.top ?? 0 }; });
+  check(`${label}: its ticket is in view`, seen.top >= seen.card - 1, JSON.stringify(seen));
+  const btn = await p.evaluate(() => { const b = document.querySelector(".special-choose"); const r = b?.getBoundingClientRect(); return r ? { h: r.height, right: r.right, text: b.textContent } : null; });
+  check(`${label}: its button, 44 px or taller, inside the screen`, !!btn && btn.h >= 44 && btn.right <= 390, JSON.stringify(btn));
+  await shot(`specialty-${kind}-choice`);
+  await tap(".special-choose");
+  await e2e.frames(p);
+  const now = await p.evaluate(async (id) => {
+    const { statusOf } = await import("/src/game/town-life.ts");
+    const w = window.woodrail;
+    const s = statusOf(w.world, id);
+    return { picked: w.world.economy.specialties.get(id)?.id, level: s.level, wants: s.wants, tile: document.querySelector(".special-now")?.textContent ?? "", head: document.querySelector(".ledger-level")?.textContent ?? "" };
+  }, t.id);
+  check(`${label}: tapped, it's a ${kind} city, at the level it was, and its star asks for a good of its own`, now.picked === kind && now.level === 4 && /This star it asks for/.test(now.tile), JSON.stringify(now));
+  await shot(`specialty-${kind}-picked`);
+  await closeSheets();
+  await p.evaluate(() => window.woodrail.hud.hideCards?.());
+};
+/** A train's tile on the Trains tab, by taps as a finger (the tab, then the Special trains shelf if it's a shelf): where it is, or null. */
+const trainTile = async (label) => {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    for (const [selector, text] of [[".tabs button", "Trains"], [".tray-item.tray-group", "Special trains"]]) {
+      const at = await p.evaluate(({ selector, text }) => {
+        const el = [...document.querySelectorAll(selector)].find((e) => e.textContent.trim().startsWith(text) && e.getBoundingClientRect().width > 0);
+        if (!el) return null;
+        el.scrollIntoView({ inline: "center" });
+        const r = el.getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      }, { selector, text });
+      if (at) await p.touchscreen.tap(at.x, at.y);
+      await e2e.frames(p);
+    }
+    const at = await p.evaluate((label) => {
+      const el = document.querySelector(`.tray-item[data-key='train:${label}']`);
+      if (!el) return null;
+      el.scrollIntoView({ inline: "center" });
+      const r = el.getBoundingClientRect();
+      return r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+    }, label);
+    if (at) return at;
+  }
+  return null;
+};
+/**
  * Start project `id` on the open city card by taps: its Projects tab (if it didn't open there), its row (if another's
  * ticket is open), then its Start.
  */
@@ -455,6 +520,8 @@ await e2e.frames(p);
 await p.keyboard.press("Escape");
 const levels0 = await levels();
 check("1. Larkfield is a City ★", levels0.find((t) => t.id === town.id)?.level === 4, JSON.stringify(levels0));
+
+await specialise(town, "market", "1. Larkfield");
 
 await openJournal();
 const tabShown = await p.evaluate(() => [...document.querySelectorAll(".goals-tab")].some((t) => t.getAttribute("aria-label") === "Achievements" && !t.hidden));
@@ -702,7 +769,7 @@ check("5. after a reload: the towns as big as they grew", JSON.stringify(levels2
  * game with Larkfield a City ★ (the prepared map `city`), and the Great Exhibition built in it by taps and trains (the map's projects
  * count toward the sixth's price in section 10). Setup, but by the same steps section 2-3 checks.
  */
-async function projectsSetup() {
+async function cityMap() {
   if (p) await e2e.close(p);
   p = await e2e.page({ goto: false });
   cdp = await p.context().newCDPSession(p);
@@ -713,6 +780,10 @@ async function projectsSetup() {
     const t = w.world.landscape.towns[0];
     return { id: t.id, name: t.name, station: w.world.stations.get(t.id), depot: w.world.economy.depotAtPiece(w.world.stations.get(t.id)).id };
   });
+}
+async function projectsSetup() {
+  await cityMap();
+  await specialise(town, "market", "(setup) Larkfield");
   await buildByTrain(town, "exhibition", "(setup) the Great Exhibition", 1000);
   await closeSheets();
 }
@@ -733,12 +804,10 @@ check("6. Royal Train: finished, it's given into the toy box", royal.look === 1,
 // (Its saloons are coaches: shown once coaches are known, as any coach is. A player has them long before a City ★:
 // learned here as setup.)
 await p.evaluate(() => window.woodrail.learn("passengers"));
-const royalTile = await p.evaluate(async () => {
-  const { TRAIN_ITEMS } = await import("/src/ui/tray-catalogue.ts");
-  const item = TRAIN_ITEMS.find((x) => x.label === "Royal Train");
-  return !!item && window.woodrail.hud.trayKnown(item);
-});
-check("6. Royal Train: its tray tile shows now", royalTile);
+await closeSheets();
+const royalTile = await trainTile("Royal Train");
+check("6. Royal Train: its tile is on the Trains tab", !!royalTile, JSON.stringify(royalTile));
+await closeSheets();
 
 // 6b. The Royal shed (user requests 2026-11-29): given with the Royal Train, dragged from the tray onto
 //     open ground by Elderwick (the Industries tab's Stations shelf, as Grand Central's); laid, the Royal Train stands on its road, coupled (engine and two saloons, royal);
@@ -1034,6 +1103,7 @@ check("7. the Glassworks is on the tray", glassTile);
 
 // 8. The World's Fair wheel: finished, its tickets pay 60 coins as a month passes.
 const t3 = await cityStar(3);
+await specialise(t3, "resort", "8. its city");
 await buildByTrain(t3, "ferris-wheel", "8. Ferris wheel");
 // The wheel turns, slowly, while it's in view (ambient motion: frames at the ambient rate), and stands still paused.
 await lookAtSite(900);
@@ -1403,43 +1473,125 @@ check("9. Grand Central: earned", (await p.evaluate(async () => (await import("/
     await p.keyboard.press("Escape");
   }
 }
-// ---- 10. A second Great Exhibition, in Elderwick: the map's sixth project ---------------------------------------------
-// (Spec 2026-11-28-late-game-coin-sinks.md, A: each City ★ builds each project once; from the map's sixth, 4 000 coins
-// and half again the goods; a second one's reward is its city's own.) Its card offers it, by taps and trains as 6-8.
-const before10 = await levels();
-const tile10 = await p.evaluate(async (d) => {
-  window.woodrail.interaction.openDepotCard(d);
-  await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-  const { grandCoins, grandOf } = await import("/src/game/grand.ts");
-  return { plans: window.woodrail.world.economy.grandPlans.size, price: grandCoins(window.woodrail.world, grandOf("exhibition")) };
+// ---- 10. One of each per map: Elderwick, a City ★ too, can't build the Exhibition again ---------------------------------
+// (The user, 2026-12-24.) Its card's Projects tab says where it stands, with no Start; the Journal lists no city for it.
+await p.evaluate((d) => {
+  const w = window.woodrail;
+  w.progress().coins = 9000;
+  w.hud.setCoins(9000);
+  w.interaction.openDepotCard(d);
 }, t1.depot);
-check("10. five projects on the map: the sixth costs 4 000 coins", tile10.plans === 5 && tile10.price === 4000, JSON.stringify(tile10));
+await p.waitForFunction(() => document.querySelector(".town-tab")?.getBoundingClientRect().width > 0, null, { timeout: 20000 }).catch(() => {});
+if (await p.evaluate(() => document.querySelector(".town-card")?.dataset.tab !== "projects")) await tap('.town-tab[data-tab="projects"]');
+if (await p.evaluate(() => !document.querySelector('.grand-ticket[data-grand="exhibition"]'))) await tap('.grand-row[data-grand="exhibition"]');
+const tile10 = await p.evaluate(() => {
+  const t = document.querySelector('.grand-ticket[data-grand="exhibition"]');
+  const start = t?.querySelector(".grand-start");
+  return { text: t?.textContent ?? "", start: !!start && !start.disabled && start.getAttribute("aria-disabled") !== "true" && start.getBoundingClientRect().width > 0 };
+});
+check("10. a second city's card: the Exhibition is one per map, in another town, with no Start", /One per map/.test(tile10.text) && !tile10.start, JSON.stringify(tile10));
+const clipped = await p.evaluate(() => [...document.querySelectorAll(".grand-row .grand-mark")].filter((m) => m.scrollWidth > m.clientWidth + 1).map((m) => m.textContent));
+check("10. …the other rows' marks fit", clipped.length === 0, JSON.stringify(clipped));
+await shot("exhibition-one-per-map");
 await closeSheets();
-const second = await buildByTrain(t1, "exhibition", "10. a second Great Exhibition", 4500);
-check("10. Build here took 4 000 coins", second?.paid === 4000, JSON.stringify(second?.paid));
-check("10. half again the goods: its foundations 30 stone and 30 planks (the first's 20 and 20)", second?.stages?.[0]?.stone === 30 && second?.stages?.[0]?.planks === 30, JSON.stringify(second?.stages?.[0]));
-await e2e.until(p, () => !document.querySelector(".toast.show"), null, 20000);
-await e2e.frames(p);
-const after10 = await levels();
-const grew10 = (id) => {
-  const a = before10.find((x) => x.id === id);
-  const b = after10.find((x) => x.id === id);
-  return b.level > a.level || b.fill > a.fill + 0.2;
-};
-const others10 = after10.filter((x) => x.id !== t1.id).map((x) => [x.id, x.level - before10.find((y) => y.id === x.id).level]);
-check("10. the payoff: Elderwick grows a step, and only Elderwick", grew10(t1.id) && others10.every(([, d]) => d === 0), JSON.stringify({ before10, after10 }));
-const news10 = await p.evaluate(() => (window.woodrail.journal.toJSON().entries ?? []).map((e) => e.text).slice(0, 8));
-check("10. the News says it's Elderwick's own", news10.some((t) => t.includes(`${t1.name}'s Great Exhibition is finished! Its city grows a step`)), JSON.stringify(news10.slice(0, 4)));
-const ach10 = await p.evaluate(async () => {
+const all10 = await p.evaluate(async () => {
   const { achievements } = await import("/src/game/grand.ts");
   const { statusOf } = await import("/src/game/town-life.ts");
   const w = window.woodrail;
   const standing = w.world.landscape.towns.map((town) => ({ town, level: statusOf(w.world, town.id).level, name: "", have: 0, need: 1 }));
-  return achievements(w.world, w.progress(), standing).find((v) => v.id === "exhibition").builtIn;
+  return achievements(w.world, w.progress(), standing).map((v) => [v.id, v.builtIn.length, v.cities.length]);
 });
-check("10. its achievement lists both cities, both earned", ach10.length === 2 && ach10.every((x) => x.earned) && ach10[1].townId === t1.id, JSON.stringify(ach10));
-await lookAtSite(1300);
-await shot("exhibition-second");
+// (The sixth, the Flyer, is section 11's, on a map of its own.)
+const five10 = all10.filter(([id]) => id !== "flyer");
+check("10. five projects, each built once, none with a city left to build it in", five10.length === 5 && five10.every(([, built, cities]) => built === 1 && cities === 0), JSON.stringify(all10));
+});
+
+/** The Flyer, on its own page and map: Larkfield a City ★ (the prepared map `city`). */
+suite.add("flyer", async () => {
+await cityMap();
+// 11. The Flyer: Larkfield made a Workshop city by taps, the project built by trains, its tile dragged from the tray onto
+//     a line, and off it goes, faster than any engine there is.
+await specialise(town, "workshop", "11. Larkfield");
+await buildByTrain(town, "flyer", "11. the Flyer");
+const gift = await p.evaluate(() => {
+  const w = window.woodrail;
+  return { flyer: w.progress().owned.get("look:flyer") ?? 0, news: [...document.querySelectorAll(".toast")].map((x) => x.textContent) };
+});
+check("11. finished, it's given into the toy box", gift.flyer === 1, JSON.stringify(gift));
+// (Setup: coaches known, as a player has them long before a City ★; and a straight laid from its station, a named shortcut.)
+await p.evaluate(() => window.woodrail.learn("passengers"));
+await closeSheets();
+const run11 = await p.evaluate(async (from) => {
+  const { appendPiece, connectorRef } = await import("/src/track/index.ts");
+  const w = window.woodrail;
+  const st = w.layout.getPiece(from).pose;
+  // Open ground for ten straights in a row, near the city.
+  for (let r = 300; r < 2600; r += 72)
+    for (let k = 0; k < 24; k++) {
+      const x = Math.round((st.x + Math.cos((k / 24) * Math.PI * 2) * r) / 6) * 6;
+      const z = Math.round((st.z + Math.sin((k / 24) * Math.PI * 2) * r) / 6) * 6;
+      if (!Array.from({ length: 10 }, (_, i) => i).every((i) => w.interaction.placeWhy("straight-216", { x: x + i * 216, z, heading: 0 }, 0, -1) === null)) continue;
+      const ids = [w.layout.addPiece("straight-216", { x, z, heading: 0 })];
+      for (let i = 1; i < 10; i++) ids.push(appendPiece(w.layout, "straight-216", false, connectorRef(ids.at(-1), 1)));
+      w.trackChanged();
+      return { ids, x: x + 2 * 216, z };
+    }
+  return null;
+}, town.station);
+check("11. (setup) a straight run of track", !!run11, JSON.stringify(run11));
+await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), 1100, { duration: 0.1, phi: 0.7 }), run11);
+await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
+await settle();
+const tile11 = await trainTile("The Flyer");
+check("11. its tile is on the Trains tab", !!tile11, JSON.stringify(tile11));
+await shot("flyer-tray");
+if (tile11) {
+  const to = await p.evaluate((v) => {
+    const w = window.woodrail;
+    const c = new w.camera.position.constructor(v.x, 8, v.z).project(w.camera);
+    const r = w.canvas.getBoundingClientRect();
+    return { x: r.left + ((c.x + 1) / 2) * r.width, y: r.top + ((1 - c.y) / 2) * r.height };
+  }, run11);
+  await p.mouse.move(tile11.x, tile11.y);
+  await p.mouse.down();
+  await mouseMoves(p, steps([tile11.x, tile11.y], [to.x, to.y], 24));
+  await e2e.frames(p);
+  await p.mouse.up();
+}
+await p.waitForFunction(() => [...window.woodrail.sim.trains()].some((t) => t.cars.some((c) => window.woodrail.sim.lookOf(c.id) === "flyer")), null, { timeout: 20000 }).catch(() => {});
+await e2e.frames(p);
+await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), 650, { duration: 0.1, phi: 0.9 }), run11);
+await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
+await shot("flyer-on-track");
+const went = await p.evaluate(async () => {
+  const { ENGINES } = await import("/src/game/engines.ts");
+  const { ENGINE_SPEED } = await import("/src/sim/index.ts");
+  const w = window.woodrail;
+  const t = [...w.sim.trains()].find((t) => t.cars.some((c) => w.sim.lookOf(c.id) === "flyer"));
+  if (!t) return null;
+  const cars = t.cars.map((c) => `${c.kind}:${w.sim.lookOf(c.id)}`);
+  w.paused = true;
+  w.sim.setLever(t.cars.find((c) => c.kind === "engine").id, 1);
+  let top = 0;
+  for (let i = 0; i < 240; i++) {
+    w.sim.tick();
+    top = Math.max(top, Math.abs(t.speed));
+  }
+  w.paused = false;
+  const others = Math.max(...Object.entries(ENGINES).filter(([k]) => k !== "flyer").map(([, e]) => e.speed));
+  return { cars, times: +(top / ENGINE_SPEED).toFixed(2), others };
+});
+check("11. dropped on the track: its engine and three carriages, coupled", JSON.stringify(went?.cars) === JSON.stringify(["engine:flyer", "passenger:flyer", "passenger:flyer", "passenger:flyer"]), JSON.stringify(went));
+check("11. it runs faster than any other engine can", !!went && went.times > went.others, JSON.stringify(went));
+const left11 = await p.evaluate(async () => {
+  const { achievements } = await import("/src/game/grand.ts");
+  const { statusOf } = await import("/src/game/town-life.ts");
+  const w = window.woodrail;
+  const standing = w.world.landscape.towns.map((town) => ({ town, level: statusOf(w.world, town.id).level, name: "", have: 0, need: 1 }));
+  const v = achievements(w.world, w.progress(), standing).find((x) => x.id === "flyer");
+  return { earned: v.earned, cities: v.cities.length };
+});
+check("11. earned on the Achievements tab, with no city left to build another in", left11.earned && left11.cities === 0, JSON.stringify(left11));
 });
 
 await e2e.finish();

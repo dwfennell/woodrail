@@ -11,6 +11,8 @@ export type NextKind =
   | "underway"
   /** A City ★ that can start a grand project now: the Projects tab (its ticket's Start is the painted button). */
   | "grand"
+  /** A City ★ that hasn't picked what it's known for (game/specialty.ts): the Projects tab. */
+  | "specialty"
   /** No line calls at its station: New route from here (on the strip, over every tab: the card opens on its goods). */
   | "route"
   /** A good it needs that nothing on the map makes, its industry on the tray: Find it. */
@@ -27,6 +29,8 @@ export interface NextInput {
   underway: boolean;
   /** A grand project can be started here now (a City ★, the coins, none under way). */
   canStartGrand: boolean;
+  /** A City ★ with no specialty picked yet. */
+  canSpecialise: boolean;
   /** Train routes learned (New route from here is offered). */
   routes: boolean;
   /** Lines that call at its station. */
@@ -46,6 +50,7 @@ export interface NextUp {
 export function nextUp(i: NextInput): NextUp {
   if (i.underway) return { kind: "underway", tab: "projects" };
   if (i.routes && i.lines === 0) return { kind: "route", tab: "grow" };
+  if (i.canSpecialise) return { kind: "specialty", tab: "projects" };
   if (i.canStartGrand) return { kind: "grand", tab: "projects" };
   if (i.missing) return i.missing.tech ? { kind: "research", tab: "grow" } : { kind: "maker", tab: "grow" };
   if (i.hallReady) return { kind: "hall", tab: "build" };

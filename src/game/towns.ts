@@ -1,5 +1,6 @@
 import type { CargoKind } from "../economy/cargo";
 import { covers, minus, plus, times, total, type Bag } from "../economy/goods";
+import { specialWants, type Specialised, type SpecialtyId } from "./specialty";
 import { BANK_SHARE, smileShare } from "./places";
 
 /**
@@ -46,14 +47,17 @@ export interface TownStatus {
   got: Bag;
   /** 0–1 toward the next level. */
   fill: number;
+  /** What the city is known for, once it's picked (game/specialty.ts). */
+  specialty?: SpecialtyId;
 }
 
 /**
  * What a town wants for level `n` with `smiles` (game/places.ts): each 😊 a twentieth less of every good, and `cut` a
- * share less again (the Cathedral's: game/grand.ts), rounded up, never less than one.
+ * share less again (the Cathedral's: game/grand.ts), rounded up, never less than one. `sp`: its specialty's good too.
  */
-export function wantsWith(n: number, smiles = 0, cut = 0): Bag {
-  const wants = townLevel(n).wants;
+export function wantsWith(n: number, smiles = 0, cut = 0, sp?: Specialised): Bag {
+  const own = specialWants(sp, n);
+  const wants = own ? plus(townLevel(n).wants, { [own.kind]: own.n }) : townLevel(n).wants;
   if (smiles <= 0 && cut <= 0) return wants;
   // (A grand project's cut, the Cathedral's tenth, adds to the smiles': game/grand.ts.)
   const share = smileShare(smiles) - cut;
@@ -66,17 +70,17 @@ export function wantsWith(n: number, smiles = 0, cut = 0): Bag {
  * Where a town stands, from everything it has received (and its smiles: what its places cut from each level's
  * wants). Pure: a save holds only what was received; smiles are read from the buildings standing.
  */
-export function townStatus(received: Bag, smiles = 0, cut = 0): TownStatus {
+export function townStatus(received: Bag, smiles = 0, cut = 0, sp?: Specialised): TownStatus {
   let level = 0;
   let spent: Bag = {};
   for (;;) {
-    const wants = wantsWith(level, smiles, cut);
+    const wants = wantsWith(level, smiles, cut, sp);
     const next = plus(spent, wants);
     if (!covers(received, next)) {
       const got: Bag = {};
       const over = minus(received, spent);
       for (const k of Object.keys(wants) as (keyof Bag)[]) got[k] = Math.min(over[k] ?? 0, wants[k]!);
-      return { level, name: townLevel(level).name, wants, got, fill: total(got) / Math.max(1, total(wants)) };
+      return { level, name: townLevel(level).name, wants, got, fill: total(got) / Math.max(1, total(wants)), ...(sp ? { specialty: sp.id } : {}) };
     }
     spent = next;
     level++;
@@ -129,10 +133,10 @@ export const EARLY_FLOUR_PRICE = 12;
 export const DEAR_PLOTS = 13;
 export const DEAR_PLOT_PRICE = 400;
 
-/** What a town pays for one unit of `kind`, as it is now. */
+/** What a town pays for one unit of `kind`, as it is now (a Market city: full price for food). */
 export function payFor(kind: CargoKind, status: TownStatus): number {
   const price = kind === "planks" && status.level <= 1 ? EARLY_PLANK_PRICE : kind === "flour" && status.level <= 2 ? EARLY_FLOUR_PRICE : (PRICES[kind] ?? 0);
-  return (status.wants[kind] ?? 0) > 0 || FULL_PAY.has(kind) ? price : Math.ceil(price / 2);
+  return (status.wants[kind] ?? 0) > 0 || FULL_PAY.has(kind) || (status.specialty === "market" && FOODS.has(kind)) ? price : Math.ceil(price / 2);
 }
 
 /**

@@ -4,6 +4,7 @@ import type { Layout, Pose } from "../track";
 import { berthFor, BOAT_HULL, SHIP_HULL, type Berth, type Hull } from "./berth";
 import type { Bag } from "../economy/goods";
 import type { Progress } from "./progress";
+import { portPays } from "./specialty";
 import { EARLY_FLOUR_PRICE, EARLY_PLANK_PRICE, PRICES } from "./towns";
 import type { World } from "./world";
 import { addTo, describe as describeGoods, total } from "../economy/goods";
@@ -548,7 +549,8 @@ export class HarbourTrade {
           // (Each load less as the harbour's market for it fills: `boatPays`' glut.)
           let glut = world.economy.gluts.get(d.id);
           if (!glut) world.economy.gluts.set(d.id, (glut = {}));
-          const coins = boatPays(goods, ship, glut);
+          // (More with a Port city on the map: game/specialty.ts.)
+          const coins = Math.round(boatPays(goods, ship, glut) * portPays(world));
           let n = 0;
           for (const v of Object.values(goods)) n += v ?? 0;
           if (n > 0) {

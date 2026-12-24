@@ -38,3 +38,20 @@ export function hear(
   if (!eye.sees(x, y, z, size, 0, size * 2)) return 0;
   return HEAR_GAIN * audibility(eye.pixels(x, y, z, size));
 }
+
+/** How much each more train of a kind adds to its nearest one's rolling. */
+const MORE_TRAINS = 0.15;
+
+/**
+ * How loud a kind of engine's rolling is (0 to 1) from how audible each of its running trains is (`hear`): the nearest
+ * one's, falling away fast with distance (its square: zoomed out, trains are a murmur), and a little for each other.
+ */
+export function rolling(sum: { nearest: number; rest: number }): number {
+  return Math.min(1, sum.nearest + MORE_TRAINS * sum.rest);
+}
+/** One more train, heard at `heard`, in `sum`. */
+export function addRolling(sum: { nearest: number; rest: number }, heard: number): void {
+  const v = (heard / HEAR_GAIN) ** 2;
+  sum.rest += Math.min(v, sum.nearest);
+  sum.nearest = Math.max(v, sum.nearest);
+}

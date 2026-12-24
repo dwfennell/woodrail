@@ -19,6 +19,7 @@ import { createLine, LINE_NAME_MAX, MAX_VIAS, renameLine } from "../game/lines";
 import { MOST_STOREYS } from "../props/storeys";
 import { VISIT_SECONDS, VISIT_YEAR } from "../game/royal";
 import { GLUT_MAX, SHIP_LOADS } from "../game/harbours";
+import { SPECIALTIES, SPECIALTY_LEVEL } from "../game/specialty";
 import { FIRST_GRANDS, GRANDS, planKey, stageWants } from "../game/grand";
 import { FAIR_PROPS, FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { GRADES, OVERHAUL_SECONDS } from "../game/overhauls";
@@ -186,6 +187,8 @@ function worldAtMaxima(): { world: World; progress: Progress } {
       const want = stageWants(g.stages[last], { big });
       e.grandPlans.set(planKey(g.id, t.id), { id: g.id, townId: t.id, stage: last, got: { ...want.goods }, prop: -1, ...(want.riders ? { riders: want.riders - 1 } : {}), ...(big ? { big } : {}) });
     }
+  // Every town known for something (harness shortcut: written as `specialise` does; the card's tap is e2e:grand's).
+  world.landscape.towns.forEach((t, i) => e.specialties.set(t.id, { id: SPECIALTIES[i % SPECIALTIES.length].id, from: SPECIALTY_LEVEL }));
   // Every town at its fair's first second, its three props up (harness shortcut: written as `holdFair` makes them;
   // holding one from the card is fairs.test.ts's).
   for (const t of world.landscape.towns) {
@@ -258,6 +261,8 @@ describe("a Game world at the game's maxima", () => {
     expect(again.grandPlans).toEqual(data.grandPlans);
     expect(data.grandPlans!.length).toBeGreaterThan(GRANDS.length);
     expect([...r.value.economy.grandPlans.values()].filter((x) => x.big).length).toBe(data.grandPlans!.length - FIRST_GRANDS);
+    expect(again.specialties).toEqual(data.specialties);
+    expect(data.specialties!.length).toBe(world.landscape.towns.length);
     expect(again.fairs).toEqual(data.fairs);
     expect(data.fairs!.length).toBe(world.landscape.towns.length);
     expect(again.overhauls).toEqual(data.overhauls);

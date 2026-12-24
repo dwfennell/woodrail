@@ -377,7 +377,7 @@ export class YardsController {
     // (A second engine before Signals: what it can't do yet, as when it's made from the tray.)
     const said = madeText(progress, made, this.host.thingLabel(made));
     hud.toast(said, true, said.length > 40 ? 3600 : 2400);
-    audio.chime();
+    audio.news("done");
     hud.refreshTrayBadges();
     scheduleSave("progress");
   }

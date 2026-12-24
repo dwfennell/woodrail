@@ -1,6 +1,7 @@
 import { Vector3 } from "three";
 import type { ToyAudio } from "../audio/audio";
 import { CARRIES } from "../economy/cargo";
+import { total } from "../economy/goods";
 import type { Editor } from "../editor/editor";
 import { lazy } from "../lib/lazy";
 import { saveTips } from "../persist/save";
@@ -8,11 +9,13 @@ import { paintable } from "../render/train-models";
 import type { CarLook } from "../sim";
 import { connectorRef, createWorldConnector } from "../track";
 import type { Hud } from "../ui/hud";
+import { costTag } from "../ui/cost-tag";
 import { loadPaintSheet } from "../ui/lazy-chunks";
 import { STATUS_HOLD_MS } from "./boot-env";
 import { frameDistance } from "./camera-director";
 import { canContinue, continueOn } from "./continue-on";
 import { CRANE_TEXT } from "./crane-text";
+import { craftNow, craftShort } from "./crafting";
 import { decoupleWords } from "./decouple-words";
 import { addTipped, emptyWords, type Tipped } from "./empty-words";
 import { blockerOf, engineView, trainState, type Blocker, type CantMove } from "./engine-status";
@@ -27,9 +30,10 @@ import { ridersTo } from "./passengers";
 import { placeNear, type Place as NearPlace } from "./place-near";
 import type { Progress } from "./progress";
 import { placeName, routeStops } from "./route-stops";
+import { priceOf } from "./specialty";
 import { swapChoices, swapEngine, swappedWords, swapRefusal, SWAP_WHY, type SwapRules } from "./swap-engine";
 import { techOf } from "./tech";
-import { LOOK_TECH } from "./things";
+import { costText, engineThing, LOOK_TECH, ruleOf } from "./things";
 import { carLoadWords, trainSummary, type SummaryCar } from "./train-summary";
 import { DEPOT_NAMES } from "./world";
 
@@ -113,7 +117,7 @@ export class EngineCardController {
               audio.refuse();
               return false;
             }
-            audio.chime();
+            audio.news("done");
             host.scheduleSave();
             return true;
           },
@@ -123,7 +127,7 @@ export class EngineCardController {
               return false;
             }
             hud.setCoins(host.progress().coins);
-            audio.chime();
+            audio.news("done");
             host.scheduleSave();
             host.scheduleSave("progress");
             return true;
@@ -179,6 +183,17 @@ export class EngineCardController {
         const tech = LOOK_TECH[look];
         return tech && !progress.learned.has(tech) ? (techOf(tech)?.label ?? tech) : null;
       },
+      supply: (look) => {
+        const world = this.host.game.world;
+        const id = engineThing(look);
+        const free = progress.available(world, id);
+        if (free > 0) return { free, cost: "", short: null };
+        const why = craftShort(world, progress, new Map([[id, 1]]));
+        const cost = costText(priceOf(world, id));
+        if (why === null) return { free, cost, short: null };
+        if (why === "no-workshop") return { free, cost, short: "None left: place your workshop to make one" };
+        return { free, cost, short: `None left: needs ${[total(why.goods) > 0 ? `${costTag(why.goods)} more at the workshop` : "", why.coins > 0 ? `${costTag({}, why.coins)} more` : ""].filter(Boolean).join(" and ")}` };
+      },
     };
   }
 
@@ -192,21 +207,36 @@ export class EngineCardController {
     const rules = this.swapRules();
     const why = swapRefusal(game.world, carId, look, rules);
     if (why !== null) {
-      if (SWAP_WHY[why]) hud.toast(SWAP_WHY[why], false, 2500);
+      const text = why === "short" ? (rules?.supply(look).short ?? "") : SWAP_WHY[why];
+      if (text) hud.toast(text, false, 2500);
       audio.refuse();
       return false;
     }
+    // (Game mode: the new engine out of the toy box, or made now; the old one is free again as its look goes.)
+    const progress = this.host.progress();
+    const thing = engineThing(look);
+    const make = rules !== null && progress.available(game.world, thing) === 0;
+    if (make && craftNow(game.world, progress, new Map([[thing, 1]])) !== null) return false;
     const was = swapEngine(game.world, carId, look, rules);
     if (was === null) return false;
+    if (make) hud.setCoins(progress.coins);
+    hud.refreshTrayBadges();
     const put = (l: CarLook) => {
       if (game.sim.findCar(carId)) game.sim.setLook(carId, l);
+      hud.refreshTrayBadges();
       this.host.scheduleSave();
     };
     const ed = this.host.editor();
-    ed.recordRoutes({ undo: () => put(was), redo: () => put(look) });
+    // (Swapped back only while there's one of that kind to swap for: the old engine may be on another train by now.)
+    const refuse = (way: "undo" | "redo"): string | null => {
+      const l = way === "undo" ? was : look;
+      if (this.host.mode() !== "game" || !game.sim.findCar(carId) || this.host.progress().available(game.world, engineThing(l)) > 0) return null;
+      return `No ${ruleOf(engineThing(l))!.label.toLowerCase()} left to swap back`;
+    };
+    ed.recordRoutes({ undo: () => put(was), redo: () => put(look), refuse });
     hud.setHistory(ed.canUndo, ed.canRedo);
-    audio.magnet(0.6, 0);
-    hud.toast(swappedWords(game.sim.nameOf(carId), look), false, 2500);
+    audio.couple(0.6, 0);
+    hud.toast(swappedWords(game.sim.nameOf(carId), look, rules ? was : null), false, 2500);
     this.showSummary();
     game.invalidate();
     this.host.scheduleSave();
@@ -257,7 +287,7 @@ export class EngineCardController {
     if (r.kind === "moving") return hud.toast("Stop the train to decouple", false, 2500);
     if (r.kind === "alone") return hud.toast("Nothing coupled to uncouple there", false, 2500);
     if (r.kind !== "decoupled") return;
-    audio.magnet(0.6, 0);
+    audio.couple(0.6, 0);
     // The gap is only a few mm: say which part keeps the engine.
     const mine = game.sim.findCar(carId)?.train.cars ?? [];
     const away = game.sim.getTrain(r.trainId === (game.sim.findCar(carId)?.train.id ?? -1) ? before : r.trainId)?.cars ?? [];
@@ -291,7 +321,7 @@ export class EngineCardController {
       if (moving) hud.toast("Stop the train first", false, 2500);
       return;
     }
-    audio.clunk(0.5, 0);
+    audio.load("log", 0.6, 0);
     hud.toast(
       emptyWords(tipped, (kind) => {
         const d = game.economy.takerOf(kind);

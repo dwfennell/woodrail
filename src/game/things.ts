@@ -12,6 +12,10 @@ export type ThingId = `piece:${PieceTypeId}` | `car:${CarKind}` | `prop:${string
 
 export const pieceThing = (type: PieceTypeId): ThingId => `piece:${type}`;
 export const carThing = (kind: CarKind): ThingId => `car:${kind}`;
+/** The thing an engine in this look is: a kind of its own (`look:diesel`), or the plain engine. */
+export const engineThing = (look: CarLook): ThingId => (THING_RULES[`look:${look}`] ? `look:${look}` : "car:engine");
+/** Is this thing an engine (any kind)? Every `look:` thing is one: a train's look is its engine's. */
+export const isEngineThing = (id: ThingId): boolean => id === "car:engine" || id.startsWith("look:");
 export const propThing = (asset: string): ThingId => `prop:${asset}`;
 
 /** A school after the one your first village gives you: coins only. */
@@ -86,13 +90,23 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
   // Tech tree 5: the observatory, a lookout's kind of stop for stargazers. Iron for its dome and telescope.
   "piece:kit-observatory": { label: "Observatory", cost: { planks: 10, iron: 4 }, coins: 120, tech: "observatory" },
   // The metro (spec 2026-11-04-rail-types.md §2): dear on purpose. A stop (its platform dug two levels under a town,
-  // its entrance on the town's ground) and the metro train (its motor car and two cars, besides the cars themselves).
+  // its entrance on the town's ground) and the metro train (its motor car; its two coaches besides).
   "piece:kit-metro-stop": { label: "Metro stop", cost: { planks: 10, iron: 25 }, coins: 600, tech: "metro" },
-  "look:metro": { label: "Metro train", cost: { planks: 6, iron: 15 }, coins: 400, tech: "metro" },
+  "look:metro": { label: "Metro train", cost: { planks: 12, iron: 15 }, coins: 400, tech: "metro" },
   // The Royal Train: given when its grand project is finished (src/game/grand.ts), never made. One.
   "look:royal": { label: "Royal Train", cost: {}, gift: true },
+  // The Flyer: the same, its own project's.
+  "look:flyer": { label: "The Flyer", cost: {}, gift: true },
   "piece:tunnel-mouth": { label: "Tunnel mouth", cost: { planks: 2 }, coins: 30, tech: "tunnels" },
+  // Each kind of engine is a thing of its own, made and counted apart (`engineThing`): a tank engine in the toy box
+  // is never put down as a diesel. `car:engine` is the plain one. All cost the same; the better ones cost research.
   "car:engine": { label: "Engine", cost: { planks: 6 } },
+  "look:tank": { label: "Tank engine", cost: { planks: 6 }, tech: "tank" },
+  "look:diesel": { label: "Diesel", cost: { planks: 6 }, tech: "diesel" },
+  "look:electric": { label: "Electric engine", cost: { planks: 6 }, tech: "electric" },
+  "look:express": { label: "Express engine", cost: { planks: 6 }, tech: "express" },
+  "look:goods": { label: "Goods engine", cost: { planks: 6 }, tech: "goods-engine" },
+  "look:rack": { label: "Rack engine", cost: { planks: 6 }, tech: "rack" },
   "car:timber": { label: "Flatbed wagon", cost: { planks: 3 } },
   "car:hopper": { label: "Hopper", cost: { planks: 3 }, tech: "farming" },
   "car:passenger": { label: "Coach", cost: { planks: 4 }, tech: "passengers" },
@@ -239,7 +253,7 @@ export const THING_RULES: Partial<Record<ThingId, ThingRule>> = {
 export const LOOK_TECH: Partial<Record<CarLook, string>> = { dining: "dining", "first-class": "first-class", "double-decker": "double-decker", express: "express", tank: "tank", diesel: "diesel", electric: "electric", goods: "goods-engine", rack: "rack", metro: "metro", sleeper: "sleeper", observation: "observation" };
 
 /** A thing's whole price, for cards, by icon as tickets show it: "12\uE000 30🪙" ("free" if nothing). */
-export function costText(rule: ThingRule): string {
+export function costText(rule: Pick<ThingRule, "cost" | "coins">): string {
   return [iconCounts(rule.cost), rule.coins ? `${rule.coins}${COIN_ICON}` : ""].filter(Boolean).join(" ") || "free";
 }
 
@@ -274,12 +288,11 @@ export function thingsFor(item: ThingItem): Map<ThingId, number> {
   if (item.kind === "piece") out.set(pieceThing(item.type), 1);
   else if (item.kind === "prop") out.set(propThing(item.asset), 1);
   else {
-    for (const c of item.cars) out.set(carThing(c), (out.get(carThing(c)) ?? 0) + 1);
-    // (A look with a price of its own, the metro train: one for the train.)
-    for (const look of new Set(item.looks ?? [])) {
-      const id: ThingId = `look:${look}`;
-      if (THING_RULES[id]) out.set(id, 1);
-    }
+    // (An engine is counted as its kind: a tank engine, the metro train's motor car.)
+    item.cars.forEach((c, i) => {
+      const id = c === "engine" ? engineThing(item.looks?.[i] ?? "classic") : carThing(c);
+      out.set(id, (out.get(id) ?? 0) + 1);
+    });
   }
   return out;
 }
