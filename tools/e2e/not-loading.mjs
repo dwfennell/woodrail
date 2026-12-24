@@ -118,7 +118,7 @@ if (!(await p.evaluate(() => window.woodrail.hud.engineCardOpen))) await p.evalu
 // Sent on (its lever, as Go sets it: Go is e2e:touch's).
 await p.evaluate((e) => window.woodrail.sim.setLever(e, 1), setup.engine);
 const status = () => p.evaluate(() => document.querySelector(".engine-card .engine-status")?.textContent ?? "");
-await p.waitForFunction(() => /^Not loading/.test(document.querySelector(".engine-card .engine-status")?.textContent ?? ""), null, { timeout: 20000 }).catch(() => {});
+await p.waitForFunction(() => /^Not loading/.test(document.querySelector(".engine-card .engine-status")?.textContent ?? ""), null, { timeout: 90000 }).catch(() => {}); // (Two frames in 20 s on a slow machine: still "Starting".)
 const said = await status();
 const box = await p.evaluate(() => {
   const s = document.querySelector(".engine-card .engine-status");
