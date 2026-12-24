@@ -5,7 +5,7 @@
 // programs, heap; optionally growth over a long run. Writes a JSON and a markdown table, to compare runs.
 //
 //   npm run build && node tools/perf/run.mjs [--maps fresh,late,sandbox] [--throttle 4] [--dpr 2] [--idle 20] [--pan 40]
-//       [--soak 600] [--out perf-out/<name>] [--root <dir with dist/>] [--trace]
+//       [--soak 600] [--out perf-out/<name>] [--root <dir with dist/>] [--trace] [--dispatcher]
 //
 // `--quick` is the shorter run `npm run perf:check` uses (tools/perf/check.mjs). The browser draws with SwiftShader
 // (software WebGL), so the GPU's share lands on the CPU too: compare runs on the same machine, not with a phone.
@@ -35,6 +35,8 @@ const PAN_S = Number(opt("pan", QUICK ? 15 : 40));
 const OUT = opt("out", `perf-out/${new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19)}`);
 const ROOT = opt("root", process.cwd());
 const TRACE = flag("trace");
+/** The train dispatcher on (`--dispatcher`; else off), whatever the map was saved with: ☰ Train dispatcher's switch. */
+const DISPATCHER = flag("dispatcher");
 /** CPU profiles of the idle and pan stretches (best with an unminified build: `vite build --minify false`). */
 const PROFILE = flag("profile");
 /** A reload after the first visit, measured too (and everything after it measured on the reloaded page). Not in --quick. */
@@ -587,6 +589,7 @@ async function runMap(id) {
     }
   }
   result.load = { cold, warm };
+  await page.evaluate((on) => window.woodrail.economy.useDispatcher(on), DISPATCHER);
   result.gl = await glRenderer(page);
   run.gl ??= result.gl;
   phase("load");

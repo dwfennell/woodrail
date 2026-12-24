@@ -30,7 +30,7 @@ import { holdsOf } from "./holds";
 import { passingOf } from "./blocks";
 import { STAND_SHORT, topologyOf } from "../economy/sections";
 import { trainLength } from "../sim/train-cars";
-import { q9Mirror, blockerOf, bodyOf, BOOKED, branchesOf, buildTrain, PLAN_FROM_ROAD, DISPATCH_STATES, FAIR_TURNS, relocate, REROUTE_AFTER_S, search, snapsOf, stretchOf, withDetours, type DTrain, type RouteView, type Snap } from "./stretch";
+import { q9Mirror, blockerOf, bodyOf, BOOKED, branchesOf, buildTrain, PLAN_FROM_ROAD, DISPATCH_STATES, FAIR_TURNS, relocate, REROUTE_AFTER_S, search, snapsOf, stretchOf, withDetours, plainBlock, type DTrain, type RouteView, type Snap } from "./stretch";
 
 /** §13.5 step 2, the dispatcher owning the points on its grants: on, unless OWNER=0 (for comparing runs). */
 export const OWNER = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).OWNER !== "0" };
@@ -324,6 +324,13 @@ export const HANDOFF = { on: ((globalThis as { process?: { env: Record<string, s
 const HANDOFF_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HANDOFF_S ?? 3);
 
 /**
+ * A small network with a hand-run train among routed ones run by sections, all of it, from its first look (`handNets`): the
+ * dispatcher sees a hand-run train only as track that's taken, sections book its way as they do the routed ones'. Over the
+ * fuzz's 200 seeds it was behind off on every seed with one, and three stalled only with it on (66, 92, 148). HAND_NET=0: off.
+ */
+export const HAND_NET = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_NET !== "0" };
+
+/**
  * The turn booked whole (§13.8, `decide`): a train waiting `TURN_S` on another, refused onto a single line or blocked by
  * its grant, keeps its move (through the line to its next waiting place, and the whole of each line on it); the other's
  * grants onto it heading toward it are cut back to the last rest before. On, unless TURNS2=0: with the dispatcher on the
@@ -415,6 +422,8 @@ export interface DispatcherHost {
   /** Sections' leave past a signal (`Sections.mayPass`) and its version: for trains handed to them (`ASIDE`). */
   sectionsMayPass?(ref: number, trainId: number): boolean;
   sectionsPassVersion?(): number;
+  /** …and is a train called on past it (`Sections.callOnAt`)? */
+  sectionsCallOn?(ref: number, trainId: number): boolean;
   asideNow?(engine: number): boolean;
   /** Did the swap planner search its line, as laid, and find no plan? Not handed over again then. */
   swapFailed?(engine: number): boolean;
@@ -548,7 +557,7 @@ export class Dispatcher {
   /** Trains handed to sections (`HANDOFF`): engine → when (tick). */
   /** `ASIDE`: groups (their engines, sorted) handed back with none got on, and the layout's revision then. */
   private readonly asideFailed = new Map<string, number>();
-  private readonly handedOff = new Map<number, { at: number; rev: number; aside?: { group: number[]; next: number } }>();
+  private readonly handedOff = new Map<number, { at: number; rev: number; aside?: { group: number[]; next: number }; net?: true }>();
   /** Lines handed over that came back with no plan made: line → the layout's revision then (`handBack`). */
   private readonly handOffFailed = new Map<number, number>();
   /** Handed to sections (`HANDOFF`): it caps and steers this one, not the dispatcher. */
@@ -654,6 +663,7 @@ export class Dispatcher {
     const look = sim.ticks % LOOK_TICKS === 0;
     let changed = this.planAhead?.tick(look ? LOOK_TICKS : 0) ?? false;
     if (!look) return;
+    if (HAND_NET.on && this.handNets()) changed = true;
     const planned = this.planAhead?.has;
     const live = new Set<number>();
     const asking: number[] = [];
@@ -782,6 +792,34 @@ export class Dispatcher {
   }
 
   /**
+   * `HAND_NET`: the routed trains of small networks with a hand-run train on them handed to sections, for as long as that's
+   * so; taken back once it isn't (the hand-run one parked, put away or given a route), none of them running onto points or
+   * stepped aside just then. True if any changed hands.
+   */
+  private handNets(): boolean {
+    const nets = this.planAhead?.hand;
+    let any = false;
+    for (const [e, o] of [...this.handedOff]) {
+      if (!o.net || nets?.has(e)) continue;
+      if (this.host.sim.findCar(e) && (this.committedHere(e).length > 0 || this.host.asideNow?.(e) || this.host.swapping?.(e))) continue;
+      this.handedOff.delete(e);
+      any = true;
+    }
+    for (const e of nets ?? []) {
+      if (this.handedOff.get(e)?.net || !this.host.route(e)) continue;
+      this.handedOff.set(e, { at: this.host.sim.ticks, rev: this.host.layout.revision, net: true });
+      this.holdsBy.delete(e);
+      this.sigs.delete(e);
+      any = true;
+    }
+    if (any) {
+      this.holdVer++;
+      this.gateVer++;
+    }
+    return any;
+  }
+
+  /**
    * Lines handed to sections taken back, all of a line together, once the track changes (as it stands, the dispatcher would
    * tie it again: sections run it as they would with the dispatcher off, the swap planner trading places when it must);
    * or at once where the planner searched and found no plan (they can't all deliver: not handed over again till the track
@@ -796,6 +834,7 @@ export class Dispatcher {
         this.gateVer++;
         continue;
       }
+      if (o.net) continue;
       // (`ASIDE`'s: back together once one of them has got on to its next stop, or the track changes, or `ASIDE_MAX_S`
       // has gone, and none is stepped aside or letting another by just then (sections' run of it finished).)
       if (o.aside) {
@@ -3580,10 +3619,28 @@ export class Dispatcher {
     return out;
   }
 
+  /**
+   * Is this train called on past the signal at `ref` (as sections' `callOnAt`: the user's yes, 2026-11-14)? Granted up
+   * behind a train at a line's end, to turn behind it (`Hold.q9`), that one in the plain block beyond.
+   */
+  calledOn(ref: number, trainId: number): boolean {
+    const { layout, sim } = this.host;
+    if (layout.signalCount === 0) return false;
+    const h = this.byTrainId(trainId);
+    if (!h?.q9 || layout.signalAt(ref)?.held || !this.clearFor(ref, trainId)) return false;
+    const block = plainBlock(layout, ref);
+    if (!block) return false;
+    // (The grant let none but the one ahead be there.)
+    for (const t of sim.trains()) if (t.id !== trainId && t.bogies.some((b) => block.includes(b.pieceId))) return true;
+    return false;
+  }
+
   /** What a signal shows: green with a hold running past it, red with one ending at it; null: no hold there (as before). */
   aspect(ref: number): boolean | null {
     let red = false;
     for (const h of this.holdsBy.values()) {
+      // (Called on behind a train at the line's end: past it at red, as its block isn't clear (`calledOn`).)
+      if (h.q9 && this.calledOn(ref, h.trainId)) continue;
       const refs = this.pathRefs(h);
       // (From its front on: the joints its hold ran past before it got there are behind it now, and green for them it
       // showed a signal clear with the train in its block (signal-fuzz `greenOnTrain`: a hold isn't cut as it runs).)
@@ -3633,14 +3690,25 @@ export class Dispatcher {
     return {
       clearFor: (ref, id) => {
         if (this.holdEndAt(ref) === id) return false;
+        // (On a network sections run (`HAND_NET`): their word, for its hand-run trains too, as with the dispatcher off.)
+        if (this.onHandNet(id)) return this.host.sectionsMayPass?.(ref, id) === false ? false : null;
         if (ASIDE_GATE && this.handedOff.size > 0 && this.host.sectionsMayPass && !this.host.sectionsMayPass(ref, id)) {
           for (const e of this.handedOff.keys()) if (this.host.sim.findCar(e)?.train.id === id) return false;
         }
         return owner ? this.clearFor(ref, id) : null;
       },
       aspect: (ref) => this.aspect(ref),
+      callOn: (ref, id) => (this.onHandNet(id) ? !!this.host.sectionsCallOn?.(ref, id) : this.calledOn(ref, id)),
       version: () => (this.handedOff.size > 0 && ASIDE_GATE ? (this.host.sectionsPassVersion?.() ?? 0) * 7 + 1 : 0) + this.gateVer * 65536 + this.holdVer * 31,
     };
+  }
+
+  /** Is this train on a small network sections run (`HAND_NET`)? */
+  private onHandNet(trainId: number): boolean {
+    const nets = HAND_NET.on ? this.planAhead?.hand : undefined;
+    if (!nets || nets.size === 0) return false;
+    const engine = this.host.sim.getTrain(trainId)?.cars.find((c) => c.kind === "engine");
+    return !!engine && nets.has(engine.id);
   }
 
   private refreshHoldEnds(): void {
