@@ -12,7 +12,8 @@ import { TOURIST_COUNT, TOURIST_TIERS } from "./secrets";
 /**
  * Stickers: the open-ended layer on top of the goals (spec 2026-10-31-achievements.md). Broad, optional, collected in
  * any order. Earned quietly from the start; the Journal shows them once the core goals are done. Looks only: a sticker
- * gives nothing a goal or research needs.
+ * gives nothing a goal or research needs. (The Dinosaur museum, a University city's grand project, pays a few coins a
+ * month for each: `museumVisitors`, game/grand.ts.)
  */
 
 /** What a sticker's check reads beyond the world: the player's progress, and the goals done. */

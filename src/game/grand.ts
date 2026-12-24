@@ -28,7 +28,7 @@ import type { World } from "./world";
  *   asset swapped as each stage is done.
  */
 
-export type GrandId = "exhibition" | "cathedral" | "royal-train" | "central" | "ferris-wheel" | "flyer";
+export type GrandId = "exhibition" | "cathedral" | "royal-train" | "central" | "ferris-wheel" | "flyer" | "museum";
 
 export interface GrandStage {
   /** What this stage builds ("The iron hall"). */
@@ -89,6 +89,8 @@ export const FAIR_RIDERS = 3;
 export const FAIR_MONTH = 6;
 /** The wheel's tickets: coins it takes each game month. */
 export const WHEEL_COINS = 60;
+/** The Dinosaur museum's visitors: coins it takes each game month for every sticker earned. */
+export const MUSEUM_COINS = 3;
 
 export const GRANDS: readonly Grand[] = [
   {
@@ -207,6 +209,25 @@ export const GRANDS: readonly Grand[] = [
     localShort: "Another Flyer",
     day: "The Flyer is finished! The fastest train there is, in the tray now: its riders pay half as much again",
     scale: 1,
+  },
+  {
+    id: "museum",
+    name: "Dinosaur museum",
+    icon: "🦕",
+    asset: "grand-museum",
+    city: "university",
+    stages: [
+      { name: "The great hall", goods: { stone: 24, bricks: 14 } },
+      { name: "The wooden dinosaur", goods: { planks: 20, tools: 8 } },
+      { name: "The galleries", goods: { glass: 14, paint: 10 } },
+    ],
+    coins: 450,
+    reward: `It opens your sticker book, and pays ${MUSEUM_COINS} coins a month for every sticker you earn`,
+    short: "Coins for your stickers, every month",
+    local: `It opens your sticker book, and pays ${MUSEUM_COINS} coins a month for every sticker you earn`,
+    localShort: "Coins for your stickers, every month",
+    day: "The Dinosaur museum opens! Visitors come to see your stickers, and pay every month",
+    scale: 0.9,
   },
 ];
 
@@ -467,6 +488,16 @@ export function grandRiders(world: Pick<World, "economy">, townId: number, month
 export function fairTowns(world: Pick<World, "economy">, month: number): number[] {
   if (month !== FAIR_MONTH) return [];
   return plansOf(world, "ferris-wheel").filter((w) => grandDone("ferris-wheel", w)).map((w) => w.townId);
+}
+
+/**
+ * The museum's visitors for months gone by, counted as the wheel's tickets are (`wheelTickets`): `MUSEUM_COINS` a month
+ * for each of the `stickers` earned.
+ */
+export function museumVisitors(world: Pick<World, "economy">, stickers: number, paidTo: number, month: number): { coins: number; paidTo: number } {
+  if (!earned(world, "museum")) return { coins: 0, paidTo: month };
+  if (paidTo < 0 || month <= paidTo) return { coins: 0, paidTo: Math.max(paidTo, month) };
+  return { coins: MUSEUM_COINS * stickers * (month - paidTo), paidTo: month };
 }
 
 /**

@@ -4,7 +4,8 @@ import { checkProp, TrackIndex, type Footprint } from "../props/placement";
 import { deserializeWorld, serializeWorld } from "../persist/save";
 import { CATALOGUE } from "../catalogue/assets";
 import { kindsOf, total } from "../economy/goods";
-import { advanceGrands, achievements, centralWhy, countRider, earned, GRAND_CENTRAL_KITS, moveCentralKit, HUB_FARE, hubFare, exhibitionGift, FAIR_MONTH, FAIR_RIDERS, fairTowns, giveExhibition, GRAND_LEVEL, grandOf, grandRiders, grandRow, GRANDS, growthCut, PILGRIMS, planIn, planKey, plansOf, ridersWords, rewardOf, stageWants, grandCoins, grandsDoneIn, citiesWithGrandDone, earnedCount, FIRST_GRANDS, LATE_COINS, LATE_GOODS, CATHEDRAL_CUT, ROYAL_GIFT, siteAsset, siteMoveRule, siteSpot, siteWhy, stageLacks, startGrand, unionFootprint, WHEEL_COINS, wheelTickets, type GrandId } from "./grand";
+import { advanceGrands, achievements, centralWhy, countRider, earned, GRAND_CENTRAL_KITS, moveCentralKit, MUSEUM_COINS, museumVisitors, HUB_FARE, hubFare, exhibitionGift, FAIR_MONTH, FAIR_RIDERS, fairTowns, giveExhibition, GRAND_LEVEL, grandOf, grandRiders, grandRow, GRANDS, growthCut, PILGRIMS, planIn, planKey, plansOf, ridersWords, rewardOf, stageWants, grandCoins, grandsDoneIn, citiesWithGrandDone, earnedCount, FIRST_GRANDS, LATE_COINS, LATE_GOODS, CATHEDRAL_CUT, ROYAL_GIFT, siteAsset, siteMoveRule, siteSpot, siteWhy, stageLacks, startGrand, unionFootprint, WHEEL_COINS, wheelTickets, type GrandId } from "./grand";
+import { STICKERS } from "./stickers";
 import { RECIPES } from "../economy/economy";
 import { CARRIES } from "../economy/cargo";
 import { STAPLES } from "./towns";
@@ -704,6 +705,27 @@ describe("the World's Fair wheel", () => {
     expect(grandRiders(w, city.id, FAIR_MONTH)).toBe(FAIR_RIDERS - 1);
     expect(grandRiders(w, city.id, FAIR_MONTH + 1)).toBe(0);
     expect(fairTowns(w, FAIR_MONTH)).toEqual([city.id]);
+  });
+});
+
+describe("the Dinosaur museum", () => {
+  it("pays each month for every sticker earned, once finished: more stickers, more coins", () => {
+    const { w, life, p } = game();
+    const city = w.landscape.towns[0];
+    growTo(w, life, city.id, GRAND_LEVEL);
+    expect(museumVisitors(w, 12, 3, 5).coins).toBe(0);
+    finish(w, life, p, city, "museum");
+    // (The first look this session pays nothing: the calendar is the session's.)
+    expect(museumVisitors(w, 12, -1, 5)).toEqual({ coins: 0, paidTo: 5 });
+    expect(museumVisitors(w, 12, 5, 7)).toEqual({ coins: 2 * 12 * MUSEUM_COINS, paidTo: 7 });
+    expect(museumVisitors(w, 12, 7, 7).coins).toBe(0);
+    expect(museumVisitors(w, 13, 7, 8).coins - museumVisitors(w, 12, 7, 8).coins).toBe(MUSEUM_COINS);
+  });
+
+  it("is a sticker itself, so a finished one always pays; about the wheel's tickets at 20 stickers, and no fortune with them all", () => {
+    expect(STICKERS.some((s) => s.id === "grand-museum")).toBe(true);
+    expect(20 * MUSEUM_COINS).toBe(WHEEL_COINS);
+    expect(STICKERS.length * MUSEUM_COINS).toBeLessThan(4 * WHEEL_COINS);
   });
 });
 

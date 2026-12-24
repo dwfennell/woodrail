@@ -1,4 +1,4 @@
-import { Group, type Object3D } from "three";
+import { CatmullRomCurve3, Group, Vector3, type Object3D } from "three";
 import { catalogueModel, loadModelSet } from "../../render/blender-models";
 import { TOY, type Kit } from "../kit";
 import { goodsStacks, named, pennant, plinth, ribs, scaffold, stick, towerCrane, vault } from "../build-parts";
@@ -800,6 +800,206 @@ function turnWheel(root: Object3D, t: number): void {
   });
 }
 
+// ——— The Dinosaur museum: a striped brick hall, and a long-necked dinosaur cut from planks out front ———
+
+/** The hall's bricks, its stripes and its slates. */
+const BUFF = "#d9b17c";
+const STRIPE = "#8a6a4a";
+const SLATE = "#4d6272";
+/** The museum's grounds (x0, x1, z0, z1): every stage is laid out as wide. */
+const MUSEUM_SITE = [-104, 104, -122, 122] as const;
+/** The dinosaur's back from its tail's tip to its nose, along x (x, y, half its height there), standing on its plinth. */
+const SPINE: readonly (readonly [number, number, number])[] = [[-96, 22, 0.8], [-74, 24, 1.6], [-50, 34, 2.6], [-24, 47, 3.8], [4, 51, 4.2], [28, 48, 4], [46, 57, 3.4], [58, 76, 2.9], [67, 95, 2.6], [78, 102, 2.6]];
+
+/**
+ * The dinosaur, as a slot-together wooden skeleton: every bone cut flat from a plank. The backbone in one long piece
+ * with its knuckles, rib hoops slotted across it, a leg each side at hip and shoulder, a skull with an eye. `whole`
+ * false: only its legs, ribs and body, its neck and tail still to come.
+ */
+function dinosaur(k: Kit, whole: boolean): Group {
+  const g = new Group();
+  const bone = k.paint("#ecd3a2");
+  const dark = k.paint("#c89f63");
+  const curve = new CatmullRomCurve3(SPINE.map(([x, y, w]) => new Vector3(x, y, w)));
+  const from = whole ? 0 : 0.3;
+  const to = whole ? 1 : 0.62;
+  const n = whole ? 44 : 14;
+  const over: [number, number][] = [];
+  const under: [number, number][] = [];
+  for (let i = 0; i <= n; i++) {
+    const t = from + ((to - from) * i) / n;
+    const p = curve.getPoint(t);
+    const d = curve.getTangent(t);
+    const len = Math.hypot(d.x, d.y);
+    // (The knuckles: every other point of the back stands a little proud.)
+    const up = p.z * (i % 2 ? 1.75 : 1);
+    over.push([p.x - (d.y / len) * up, p.y + (d.x / len) * up]);
+    under.push([p.x + (d.y / len) * p.z, p.y - (d.x / len) * p.z]);
+  }
+  g.add(k.extrude(bone, [...under, ...over.reverse()], 5, 0, 0, 0, 0.5));
+  // The ribs: hoops hung from the backbone, deepest at the middle, open below.
+  for (let i = 0; i < 7; i++) {
+    const x = -17 + i * 7;
+    const deep = 15 + 5 * Math.sin(((i + 0.5) / 7) * Math.PI);
+    const outer: [number, number][] = [];
+    const inner: [number, number][] = [];
+    for (let j = 0; j <= 14; j++) {
+      const s = (j / 14 - 0.5) * (Math.PI * 2 - 1.3);
+      outer.push([Math.sin(s) * 12.5, Math.cos(s) * deep]);
+      inner.push([Math.sin(s) * 9.6, Math.cos(s) * (deep - 3)]);
+    }
+    const rib = k.extrude(i % 2 ? bone : dark, [...outer, ...inner.reverse()], 2.6, 0, 0, 0, 0);
+    g.add(k.at(rib, x, 48 - deep + 2, 0, Math.PI / 2));
+  }
+  // The legs, from hip and shoulder down to the plinth: near and far a step apart, a pin through each pair.
+  const leg = (x: number, top: number, z: number, step: number) => {
+    const pts: [number, number][] = [[-5, top], [4, top + 2], [6, top - 10], [3 + step * 0.4, top * 0.45], [4.5 + step, 5], [9 + step, 3], [9 + step, 0], [-4 + step, 0], [-3 + step, 5], [-3.5 + step * 0.4, top * 0.45], [-7, top - 12]];
+    g.add(k.extrude(bone, pts, 4, x, 0, z, 0.5));
+  };
+  for (const [x, top] of [[-21, 45], [27, 44]] as const) {
+    leg(x, top, 11, 4);
+    leg(x, top, -11, -5);
+    g.add(k.cylZ(dark, 2.6, 30, x, top - 3, 0, 10));
+  }
+  if (whole) {
+    // The skull: a flat snout and brow with a jaw under it, an eye each side.
+    g.add(k.extrude(bone, [[70, 98], [72, 109], [80, 112], [88, 108], [98, 104], [99, 100], [88, 99], [80, 97]], 9, 0, 0, 0, 0.6));
+    g.add(k.extrude(dark, [[76, 95], [80, 97], [97, 97.5], [95, 94.5], [84, 92.5]], 7, 0, 0, 0, 0.3));
+    g.add(k.cylZ(k.paint(TOY.black), 1.7, 10.6, 80, 105.5, 0, 10));
+  }
+  return g;
+}
+
+/** A little turned gilt knob, `r` round, its middle at (x, y, z): a few facets, as small as it's seen. */
+function knob(k: Kit, r: number, x: number, y: number, z: number): Object3D {
+  return k.lathe(k.paint(TOY.yellow), [[0.1, -r], [r * 0.75, -r * 0.65], [r, 0], [r * 0.75, r * 0.65], [0.1, r]], x, y, z, 8);
+}
+
+/** An arched window on a wall facing +z: a dark pane, its head round, in a cream surround. */
+function archWindow(k: Kit, x: number, y: number, z: number, w: number, h: number): Group {
+  const shape = (hw: number, tall: number): [number, number][] => {
+    const pts: [number, number][] = [[-hw, 0], [hw, 0]];
+    for (let i = 0; i <= 8; i++) pts.push([Math.cos((i / 8) * Math.PI) * hw, tall - hw + Math.sin((i / 8) * Math.PI) * hw]);
+    return pts;
+  };
+  const g = new Group();
+  g.add(k.extrude(k.paint(FRAME), shape(w / 2 + 1.6, h + 1.6), 1.6, 0, -0.8, 0, 0), k.extrude(k.paint(WIN), shape(w / 2, h), 2.2, 0, 0, 0.2, 0));
+  g.add(k.box(k.paint(FRAME), 1, h - 1, 2.8, 0, 0, 0, 0.3));
+  return k.at(g, x, y, z);
+}
+
+/** A hipped roof: `w` by `d` at its eaves, `h` high, its ridge `ridge` long along x (0: a pyramid). */
+function hipRoof(k: Kit, w: number, d: number, h: number, ridge: number, x: number, y: number, z: number): Group {
+  const g = new Group();
+  // (Stepped courses of slates, each set in from the one below.)
+  const slate = k.paint(SLATE);
+  const steps = 5;
+  for (let i = 0; i < steps; i++) {
+    const t = i / steps;
+    g.add(k.box(slate, w + (ridge - w) * t, h / steps + 0.4, d * (1 - t * 0.86), 1.2, 0, (h * i) / steps, 0));
+  }
+  g.add(k.box(k.paint(FRAME), w + 3, 2.4, d + 3, 0.8, 0, -2, 0));
+  return k.at(g, x, y, z);
+}
+
+function museumFront(k: Kit, stage: Stage): Group {
+  const g = new Group();
+  const y0 = 3;
+  const buff = k.paint(BUFF);
+  const stripe = k.paint(STRIPE);
+  const cream = k.paint(FRAME);
+  // The grounds, laid out from the start (the site keeps its size), and the hall's stone step.
+  g.add(k.box(k.paint("#d9cdb6"), 244, 0.8, 208, 0.2, 0, 0, 0));
+  g.add(k.box(k.paint(STONE), 232, y0, 86, 0.8, 0, 0, -56));
+  const WALL = stage === 1 ? 26 : 46;
+  /** A block of the hall in buff bricks, a darker course every so often. */
+  const block = (w: number, h: number, d: number, x: number, z: number) => {
+    g.add(k.box(buff, w, h, d, 1.4, x, y0, z));
+    for (let y = 9; y < h - 3; y += 11) g.add(k.box(stripe, w + 0.8, 2, d + 0.8, 0, x, y0 + y, z));
+  };
+  // Two wings, and the middle with its great door between two towers.
+  const FZ = -20;
+  for (const s of [-1, 1]) {
+    block(66, WALL, 60, s * 78, -52);
+    if (stage >= 2) for (let i = 0; i < 3; i++) g.add(archWindow(k, s * 78 + (i - 1) * 20, y0 + 10, -21.6, 11, 27));
+  }
+  block(62, stage === 1 ? 30 : 60, 66, 0, -53);
+  if (stage === 1) {
+    // The great hall's walls up, its roofs to come: a crane, scaffolding, the next goods.
+    g.add(k.extrude(k.paint(WIN), [[-12, 0], [12, 0], [12, 20], [-12, 20]], 2.4, 0, y0, FZ + 0.4, 0));
+    g.add(scaffold(k, 70, 16, 44, 78, -14));
+    g.add(towerCrane(k, 130, 110, -90, -4, 0));
+    // The dinosaur's plinth is down already, bare.
+    g.add(k.box(k.paint(STONE), 190, 7, 44, 1.2, 0, 0.6, 52), siteHut(k, 88, 14));
+    g.add(goodsStacks(k, -40, 12), goodsStacks(k, 30, 14));
+    g.add(k.peg(TOY.orange, TOY.yellow, -10, 1, 16), k.peg(TOY.orange, TOY.yellow, 60, 1, 18));
+    return g;
+  }
+  // The great door: an arch in cream steps, a dark doorway, and doors in the university's blue.
+  const arch = (hw: number, tall: number): [number, number][] => {
+    const pts: [number, number][] = [[-hw, 0], [hw, 0]];
+    for (let i = 0; i <= 12; i++) pts.push([Math.cos((i / 12) * Math.PI) * hw, tall - hw + Math.sin((i / 12) * Math.PI) * hw]);
+    return pts;
+  };
+  g.add(k.extrude(cream, arch(18, 46), 5, 0, y0, FZ + 1, 0.5), k.extrude(stripe, arch(15, 42), 6, 0, y0, FZ + 1.4, 0.3), k.extrude(k.paint(WIN), arch(12, 38), 7, 0, y0, FZ + 1.8, 0));
+  g.add(k.box(k.paint(TOY.blue), 10.6, 20, 1.6, 0, -5.7, y0, FZ + 5.6), k.box(k.paint(TOY.blue), 10.6, 20, 1.6, 0, 5.7, y0, FZ + 5.6));
+  for (const s of [-1, 1]) g.add(knob(k, 0.9, s * 1.8, y0 + 10, FZ + 6.8));
+  for (let i = 0; i < 3; i++) g.add(k.box(k.paint(STONE), 40 - i * 4, 1, 14 - i * 4, 0.3, 0, y0 - 2.2 + i, FZ + 12 - i * 2));
+  // The towers either side of it.
+  const TOWER = stage === 2 ? 62 : 82;
+  for (const s of [-1, 1]) {
+    block(20, TOWER, 22, s * 33, FZ - 6);
+    g.add(archWindow(k, s * 33, y0 + 38, FZ + 5.4, 8, 16));
+    if (stage >= 3) {
+      g.add(archWindow(k, s * 33, y0 + 62, FZ + 5.4, 8, 14));
+      g.add(k.box(cream, 24, 3, 26, 0.8, s * 33, y0 + TOWER, FZ - 6));
+      const cap = k.cone(k.paint(SLATE), 16, 28, 0, 0, 0, 4);
+      cap.rotation.y = Math.PI / 4;
+      g.add(k.at(k.group(cap), s * 33, y0 + TOWER + 3, FZ - 6), knob(k, 2.2, s * 33, y0 + TOWER + 32, FZ - 6));
+    }
+  }
+  if (stage === 2) {
+    // The dinosaur going up: its legs, ribs and back, the crane bringing the rest; the wings' roofs waiting.
+    g.add(scaffold(k, 66, 60, 60, -78, -52), towerCrane(k, 150, 120, 92, 22, Math.PI), goodsStacks(k, -92, 14), siteHut(k, -40, 12));
+    g.add(k.peg(TOY.orange, TOY.yellow, -52, 8, 60), k.peg(TOY.orange, TOY.yellow, 58, 8, 44));
+  } else {
+    for (const s of [-1, 1]) {
+      g.add(hipRoof(k, 68, 62, 20, 30, s * 78, y0 + WALL + 2, -52));
+      // A glazed lantern on each wing's ridge lights the galleries.
+      g.add(k.box(k.paint(GLASS), 34, 7, 12, 1, s * 78, y0 + WALL + 20, -52), k.box(cream, 37, 2, 15, 0.8, s * 78, y0 + WALL + 27, -52));
+    }
+    g.add(hipRoof(k, 64, 68, 18, 34, 0, y0 + 62, -53));
+    // A round window over the door, and long banners in the museum's green, a footprint on each.
+    g.add(k.cylZ(cream, 7, 2, 0, y0 + 54, FZ + 0.6, 20), k.cylZ(k.paint(GLASS), 5.4, 3, 0, y0 + 54, FZ + 0.6, 18));
+    for (const s of [-1, 1]) {
+      const bx = s * 78;
+      for (const dx of [-10, 10]) {
+        g.add(k.box(k.paint("#3c8f4e"), 6.4, 26, 1.2, 0, bx + dx, y0 + 12, -19.6), k.box(k.paint(TOY.yellow), 7.4, 1.4, 1.8, 0, bx + dx, y0 + 38, -19.6));
+        g.add(k.cylZ(cream, 1.7, 1.8, bx + dx, y0 + 21, -19.4, 10));
+        for (const t of [-1, 0, 1]) g.add(k.cylZ(cream, 0.8, 1.8, bx + dx + t * 1.7, y0 + 24.6 - Math.abs(t) * 0.7, -19.4, 8));
+      }
+    }
+    // Lamps, clipped trees and the day's visitors.
+    for (const s of [-1, 1]) {
+      g.add(lampPost(k, s * 28, 0.8, 14));
+      g.add(k.cyl(k.paint(TOY.cream), 5, 5, s * 108, 0.8, 4, 5.6, 10), k.ball(k.paint(TOY.leaf), 9, s * 108, 16, 4));
+    }
+    g.add(k.peg(TOY.red, TOY.black, -14, 0.8, 18), k.peg(TOY.blue, null, 8, 0.8, 20), k.peg(TOY.pink, TOY.yellow, 60, 0.8, 84), k.peg(TOY.green, null, 70, 0.8, 80), k.peg(TOY.purple, null, -30, 0.8, 86));
+  }
+  // The dinosaur on its stone plinth out front, a red rope round it on turned posts.
+  g.add(k.box(k.paint(STONE), 190, 7, 44, 1.2, 0, 0.6, 52), k.box(k.paint("#c9b58c"), 182, 1.4, 36, 0.6, 0, 7.4, 52));
+  g.add(k.at(dinosaur(k, stage >= 3), 0, 8.6, 52));
+  if (stage >= 3) {
+    g.add(k.box(k.paint(TOY.yellow), 34, 5, 1.4, 0.5, 0, 1.6, 74.4));
+    for (let i = 0; i <= 4; i++) g.add(k.cyl(k.paint(TOY.yellow), 1.3, 13, -92 + i * 46, 0.8, 80, 1, 8), knob(k, 1.9, -92 + i * 46, 14.6, 80));
+    for (let i = 0; i < 4; i++) g.add(k.box(k.paint(TOY.red), 44, 1.5, 1.5, 0, -69 + i * 46, 11, 80));
+  }
+  return g;
+}
+
+/** (Built with its front to +z; turned to face +x, where the plots' gates are.) */
+const museum = (k: Kit, stage: Stage): Object3D => k.group(k.at(museumFront(k, stage), 0, 0, 0, Math.PI / 2));
+
 // ——— Stage 0: the fenced plot, as a project is started ———
 
 /**
@@ -837,6 +1037,7 @@ const SITES: Record<string, readonly [number, number, number, number]> = {
   "grand-flyer": [-156, 156, -20, 61],
   "grand-central": [-112, 110, -132, 202],
   "grand-ferris-wheel": [-120, 120, -70, 64],
+  "grand-museum": MUSEUM_SITE,
 };
 
 // ——— The assets: one per stage ———
@@ -855,7 +1056,7 @@ interface Project {
 
 const STAGE_NAMES: Record<Stage, string> = { 0: "site", 1: "foundations", 2: "half built", 3: "finished", 4: "finished" };
 /** Each project's sign colour on its plot. */
-const SIGN: Record<string, string> = { "grand-exhibition": TOY.blue, "grand-cathedral": TOY.purple, "grand-royal-train": "#7a1f2e", "grand-flyer": "#14625c", "grand-central": TOY.green, "grand-ferris-wheel": TOY.red };
+const SIGN: Record<string, string> = { "grand-exhibition": TOY.blue, "grand-cathedral": TOY.purple, "grand-royal-train": "#7a1f2e", "grand-flyer": "#14625c", "grand-central": TOY.green, "grand-ferris-wheel": TOY.red, "grand-museum": "#3c8f4e" };
 
 export const PROJECTS: readonly Project[] = [
   {
@@ -907,6 +1108,14 @@ export const PROJECTS: readonly Project[] = [
     notes: "A tall wheel on red A-frames with twelve coloured gondolas that stay level as it turns, a ticket booth below. A grand project for a resort: iron and tools for the wheel, food and riders for the fair. Its day: crowds from every town, by train.",
     build: ferrisWheel,
     animate: turnWheel,
+    stages: 3,
+  },
+  {
+    id: "grand-museum",
+    name: "Dinosaur museum",
+    tags: ["grand project", "museum", "dinosaur", "skeleton", "university"],
+    notes: "A long hall of striped brick under slate, a great arched door between two towers, green banners; out front on a stone plinth, a long-necked dinosaur's skeleton slotted together from planks. A University city's grand project: stone and bricks for the hall, planks and tools for the dinosaur, glass and paint for the galleries.",
+    build: museum,
     stages: 3,
   },
 ];

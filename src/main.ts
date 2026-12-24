@@ -65,7 +65,7 @@ import { attachWater, type WaterControls } from "./ui/water-controls";
 import { attachSecrets, type SecretControls } from "./ui/secret-controls";
 import { secretOfStop } from "./game/secrets";
 import { isSecretKit } from "./track";
-import { centralWhy, countRider } from "./game/grand";
+import { centralWhy, countRider, earned as grandEarned, MUSEUM_COINS } from "./game/grand";
 import { WONDERS, wonderAt, wonderSite, wonderTapId, type WonderId } from "./game/wonders";
 import { WonderDay } from "./game/wonder-day";
 import { ChainHintsController } from "./game/chain-hints-controller";
@@ -1341,8 +1341,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   let ticksToasted = false;
   /** Stickers earned now (in `checkGoals`, so about once a second; each is checked only when what it reads changed). */
   function checkStickers(announce: boolean, ticked: boolean): void {
-    // Shown once the core goals are all done: till then earned quietly (a dot on the chip), then one toast a check.
-    const open = goals.current() === null && goals.lockedCount === 0;
+    // Shown once the core goals are all done, or the Dinosaur museum is (it pays for them): till then earned quietly (a dot on the chip), then one toast a check.
+    const open = (goals.current() === null && goals.lockedCount === 0) || grandEarned(game.world, "museum");
     const loud = announce && open && stickersOpen;
     const fresh = stickers.update(game.world, { coins: progress.coins, counts: progress.counts, learned: progress.learned, goalsDone: (id) => goals.isDone(id) }, goals.doneCount, loud ? 1 : Infinity);
     if (fresh.length > 0) {
@@ -1364,7 +1364,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   }
   function showStickers(): void {
     const earned = stickers.ids();
-    goalsPanel.setStickers({ earned, unseen: earned.filter((id) => !stickersSeen.has(id)), open: stickersOpen });
+    goalsPanel.setStickers({ earned, unseen: earned.filter((id) => !stickersSeen.has(id)), open: stickersOpen, pays: grandEarned(game.world, "museum") ? MUSEUM_COINS : 0 });
   }
   function checkGoals(announce: boolean): void {
     if (mode !== "game" || !playing) return;
@@ -1696,6 +1696,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     mode: () => mode,
     progress: () => progress,
     townLife: () => townLife,
+    stickers: () => stickers.count,
     flyTo,
     note,
     checkGoals,

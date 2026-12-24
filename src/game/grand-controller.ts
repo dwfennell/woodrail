@@ -23,6 +23,8 @@ import {
   grandState,
   moveCentralKit,
   FLYER_GIFT,
+  MUSEUM_COINS,
+  museumVisitors,
   ROYAL_GIFT,
   siteAsset,
   siteMoveRule,
@@ -59,6 +61,8 @@ export interface GrandHost {
   readonly mode: () => GameMode;
   readonly progress: () => Progress;
   readonly townLife: () => TownLife;
+  /** How many stickers are earned (the Dinosaur museum's visitors come for them). */
+  readonly stickers: () => number;
   readonly flyTo: (place: JournalPlace) => void;
   readonly note: (n: NoteInput, ms?: number, hold?: boolean) => JournalEntry | null;
   readonly checkGoals: (celebrate: boolean) => void;
@@ -78,6 +82,8 @@ export class GrandController {
   private readonly siteModelsAsked = new Set<GrandId>();
   /** The last game month the wheel's tickets were paid for (−1: none yet this session: the calendar is the session's). */
   private wheelPaidTo = -1;
+  /** The same for the museum's visitors. */
+  private museumPaidTo = -1;
   /** The fair week told for this month (−1: none). */
   private fairTold = -1;
 
@@ -450,6 +456,12 @@ export class GrandController {
       hud.toast("The Flyer is in the tray, Trains tab: put it on a line and see it go. Tap to see it", true, 6000, () => hud.openTray("trains"));
       hud.trayLearned();
     }
+    // The museum opens the sticker book (main's `checkStickers` shows its tab from now on): what it pays, and a tap to it.
+    if (id === "museum") {
+      this.host.checkGoals(false);
+      const n = this.host.stickers();
+      hud.toast(`🦕 Your ${n === 1 ? "sticker brings" : `${n} stickers bring`} ${n * MUSEUM_COINS} coins a month. Tap to see your sticker book`, true, 6000, () => goalsPanel.openStickers());
+    }
     const town = game.landscape.towns.find((t) => t.id === e.townId);
     const day = e.local ? `${town?.name ?? "The city"}'s ${g.name} is finished! ${g.local}` : g.day;
     this.host.note({ kind: "milestone", text: `🥇 ${day}`, place: at }, 6000, true);
@@ -459,7 +471,7 @@ export class GrandController {
     audio.news("grew");
   }
 
-  /** A second of play with grand projects on the map: the wheel's tickets as a month passes, fair week in July. */
+  /** A second of play with grand projects on the map: the wheel's tickets and the museum's visitors as a month passes, fair week in July. */
   tick(): void {
     const { game, hud } = this.host;
     const progress = this.host.progress();
@@ -470,6 +482,14 @@ export class GrandController {
       progress.coins += t.coins;
       hud.setCoins(progress.coins);
       this.host.note({ kind: "event", key: "wheel", qty: t.coins, text: "", place: this.grandPlace("ferris-wheel") ?? undefined, format: (n) => `🎡 The wheel's tickets: +${n} coins` });
+      this.host.scheduleSave("progress");
+    }
+    const m = museumVisitors(game.world, this.host.stickers(), this.museumPaidTo, months);
+    this.museumPaidTo = m.paidTo;
+    if (m.coins > 0) {
+      progress.coins += m.coins;
+      hud.setCoins(progress.coins);
+      this.host.note({ kind: "event", key: "museum", qty: m.coins, text: "", place: this.grandPlace("museum") ?? undefined, format: (n) => `🦕 The museum's visitors: +${n} coins` });
       this.host.scheduleSave("progress");
     }
     const fairs = fairTowns(game.world, dateOf(game.simSeconds).month);

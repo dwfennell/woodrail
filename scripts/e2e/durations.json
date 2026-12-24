@@ -56,7 +56,7 @@
   "airport": 195,
   "airship": 196,
   "circus": 108,
-  "grand": 640,
+  "grand": 730,
   "wonders": 449,
   "clockmaker": 110,
   "power": 360,
@@ -249,7 +249,8 @@
   "grand": {
    "exhibition": 191,
    "projects": 445,
-   "flyer": 90
+   "flyer": 90,
+   "museum": 90
   },
   "places": {
    "smiles": 170,

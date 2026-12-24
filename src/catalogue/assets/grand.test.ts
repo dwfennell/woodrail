@@ -65,7 +65,7 @@ describe("grand projects' models", () => {
   }
 
   it("every grand project has a model for each of its stages", () => {
-    for (const [p, last] of [["grand-exhibition", 4], ["grand-cathedral", 4], ["grand-central", 3], ["grand-ferris-wheel", 3], ["grand-royal-train", 3], ["grand-flyer", 3]] as const)
+    for (const [p, last] of [["grand-exhibition", 4], ["grand-cathedral", 4], ["grand-central", 3], ["grand-ferris-wheel", 3], ["grand-royal-train", 3], ["grand-flyer", 3], ["grand-museum", 3]] as const)
       for (let n = 0; n <= last; n++) expect(grand.some((a) => a.id === `${p}-${n}`), `${p}-${n}`).toBe(true);
   });
 
@@ -103,7 +103,7 @@ describe("a grand project's plot (stage 0)", () => {
   it("covers every later stage's footprint, so the site it reserves is the one it grows to", async () => {
     const { loadFootprints } = await import("../../props/footprints-testing");
     const fp = await loadFootprints(["grand"]);
-    for (const [p, last] of [["grand-exhibition", 4], ["grand-cathedral", 4], ["grand-central", 3], ["grand-ferris-wheel", 3], ["grand-royal-train", 3], ["grand-flyer", 3]] as const) {
+    for (const [p, last] of [["grand-exhibition", 4], ["grand-cathedral", 4], ["grand-central", 3], ["grand-ferris-wheel", 3], ["grand-royal-train", 3], ["grand-flyer", 3], ["grand-museum", 3]] as const) {
       const site = fp(`${p}-0`)!;
       for (let n = 1; n <= last; n++) {
         const f = fp(`${p}-${n}`)!;

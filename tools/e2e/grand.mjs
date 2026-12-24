@@ -27,13 +27,15 @@
 // 10. One of each per map: Elderwick, a City ★ too, is told the Exhibition is in another town, with no Start.
 // 11. The Flyer: a Workshop city by taps, its project by trains, its tile dragged from the tray onto track, run: faster than
 //     any other engine.
+// 12. The Dinosaur museum: a University city by taps, its project by trains; the sticker book opens before the goals are
+//     done, says what each sticker pays, and a month on it's paid.
 //
 // Usage: npm run e2e:grand [-- <out dir>]   (default out: e2e-out/grand)
 import { boot } from "../../scripts/e2e/lib/boot.mjs";
 import { mouseMoves, steps } from "../../scripts/e2e/lib/fast.mjs";
 import { still } from "../../scripts/e2e/lib/still.mjs";
 
-// Groups: `exhibition` (sections 1-5), `projects` (6-10) and `flyer` (11, on a map of its own). In a full run `projects` goes on on the exhibition's page;
+// Groups: `exhibition` (sections 1-5), `projects` (6-10) `flyer` (11) and `museum` (12), each on a map of its own. In a full run `projects` goes on on the exhibition's page;
 // run alone it first builds the exhibition in a City ★ Larkfield on a page of its own (`projectsSetup`).
 //
 // On lib/boot.mjs's defaults: the test clock (the trains here are run by ticks of the game's own sim, paused, so its
@@ -1501,8 +1503,8 @@ const all10 = await p.evaluate(async () => {
   const standing = w.world.landscape.towns.map((town) => ({ town, level: statusOf(w.world, town.id).level, name: "", have: 0, need: 1 }));
   return achievements(w.world, w.progress(), standing).map((v) => [v.id, v.builtIn.length, v.cities.length]);
 });
-// (The sixth, the Flyer, is section 11's, on a map of its own.)
-const five10 = all10.filter(([id]) => id !== "flyer");
+// (The Flyer and the Dinosaur museum are sections 11's and 12's, on maps of their own.)
+const five10 = all10.filter(([id]) => id !== "flyer" && id !== "museum");
 check("10. five projects, each built once, none with a city left to build it in", five10.length === 5 && five10.every(([, built, cities]) => built === 1 && cities === 0), JSON.stringify(all10));
 });
 
@@ -1592,6 +1594,48 @@ const left11 = await p.evaluate(async () => {
   return { earned: v.earned, cities: v.cities.length };
 });
 check("11. earned on the Achievements tab, with no city left to build another in", left11.earned && left11.cities === 0, JSON.stringify(left11));
+});
+
+/** The Dinosaur museum, on its own page and map: Larkfield a City ★ (the prepared map `city`). */
+suite.add("museum", async () => {
+await cityMap();
+// 12. Larkfield made a University city by taps, the museum built by trains; the sticker book, hidden till every goal is
+//     done, opens with it, and visitors pay for each sticker as a month passes.
+// ("none": no such tab at all, which would be this test's mistake, not the book being shut.)
+const book = () => p.evaluate(() => {
+  const t = [...document.querySelectorAll(".goals-tab")].find((e) => e.textContent.trim() === "Stickers");
+  return !t ? "none" : t.hidden ? "shut" : "open";
+});
+const before = await book();
+check("12. (setup) before it, the goals not done, the sticker book is shut", before === "shut", before);
+await specialise(town, "university", "12. Larkfield");
+await buildByTrain(town, "museum", "12. the museum");
+const opened = await book();
+check("12. finished, it opens the sticker book", opened === "open", opened);
+await lookAtSite(700);
+await shot("museum");
+await closeSheets();
+await openJournal();
+const tab12 = await p.evaluate(() => {
+  const r = [...document.querySelectorAll(".goals-tab")].find((e) => e.textContent.trim() === "Stickers").getBoundingClientRect();
+  return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+});
+await p.touchscreen.tap(tab12.x, tab12.y);
+await e2e.frames(p);
+const page12 = await p.evaluate(() => ({ showing: (document.querySelector(".museum-pays")?.getBoundingClientRect().height ?? 0) > 0, pays: document.querySelector(".museum-pays")?.textContent ?? null, got: document.querySelectorAll(".sticker.got").length, own: !!document.querySelector('.sticker.got[data-id="grand-museum"]') }));
+check("12. the sticker page says what they pay: 3 a month for each earned, its own among them", page12.showing && page12.own && page12.got > 0 && page12.pays?.includes(`${3 * page12.got} a month now`), JSON.stringify(page12));
+await shot("museum-stickers");
+await p.evaluate(() => document.querySelector(".goals-close")?.click());
+// (A month passed by the calendar's own clock, as section 8 does.)
+const before12 = await p.evaluate(async () => {
+  const { MONTH_S } = await import("/src/game/calendar.ts");
+  const coins = window.woodrail.progress().coins;
+  window.woodrail.simSeconds += MONTH_S;
+  return coins;
+});
+await e2e.until(p, ([c, n]) => window.woodrail.progress().coins >= c + n, [before12, 3 * page12.got], 30000);
+const after12 = await p.evaluate(() => window.woodrail.progress().coins);
+check("12. a month on, its visitors have paid 3 coins for each sticker", page12.got > 0 && after12 - before12 >= 3 * page12.got, `${before12} → ${after12}, ${page12.got} stickers`);
 });
 
 await e2e.finish();

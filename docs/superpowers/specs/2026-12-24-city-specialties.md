@@ -1,6 +1,6 @@
 # City specialties, and a wonder for each
 
-Status: agreed with the user 2026-12-24. Steps 1 and 2 built (`claude/compassionate-fermi-9ln2dc`); 3 and 4 to come.
+Status: agreed with the user 2026-12-24. Steps 1 to 3 built; 4 to come.
 
 ## Why
 
@@ -19,7 +19,7 @@ A City ★ picks one specialty, for good, on its card's Projects tab. Picking is
 | Market | bread, cheese, jam | full price for all food there | Great Exhibition |
 | Workshop | tools, paint, glass | engines and wagons a third less to make, everywhere | the Flyer |
 | Resort | juice, ice cream, chocolate | twice the riders at its stations | World's Fair wheel |
-| University | furniture, glass, paint | schools study 1.5x as fast | the Observatory (step 3) |
+| University | furniture, glass, paint | schools study 1.5x as fast | the Dinosaur museum |
 | Port (a harbour nearer it than any other town) | fish, oil, cars | boats pay 1.5x | the Bridge to the Far Shore (step 4) |
 
 - The good is on top of the star's usual ones: 6 at City ★, half again each star (as furniture).
@@ -45,5 +45,9 @@ A City ★ picks one specialty, for good, on its card's Projects tab. Picking is
    overhauled. Left out of `2026-11-28-game-arc.md` §3.2: steel and the steelworks (a goods chain of its own, for one
    project) and the record run with its time on a board (a good next addition). Its tile and the Royal Train's are on the
    Trains tab's new Special trains shelf: the Royal Train had no tile, and came only out of its shed.
-3. **The Observatory**, a University city's.
+3. **The Dinosaur museum**, a University city's (the user's pick, 2026-12-24; an Observatory was planned here, but the
+   game has one already, a hilltop stop from the tech tree). Built: three stages and 450 coins (stone and bricks; planks
+   and tools; glass and paint). It pays `MUSEUM_COINS` (3) a month for each sticker earned (`museumVisitors`): the
+   wheel's tickets at 20 stickers. Stickers were hidden till every goal is done, so finishing it opens the sticker book,
+   whose page says what they pay. A long hall and a slot-together wooden dinosaur, in `src/catalogue/assets/grand.ts`.
 4. **The Bridge to the Far Shore**, a Port's: new land. Its own design note first (§3.3, §9.6 there).
