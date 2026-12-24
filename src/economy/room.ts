@@ -173,7 +173,7 @@ export class Room {
       // make room for a train more (3 trains on one loop: 4 places, the free one moving round like the gap in a
       // sliding puzzle; stalls-verify 2026-11-10). Not with no loop: no train passes then. Nor with a loop pinned so
       // each road is one way, or one a train not on the line stands on: there the trains can't trade places so.)
-      const ends = this.endsOn(lineId, topo, longest) >= 2 && [...own].every((l) => topo.loops[l].into.every((x) => x.length > 1)) ? 1 : 0;
+      const ends = this.endsOn(lineId, topo, longest) >= 2 && [...own].every((l) => !topo.loops[l].pinned) ? 1 : 0;
       // (Spare sidings and platforms off its way (the user's A1): each a place a train steps aside into to let one by,
       // a train more.)
       const refuges = this.refugesOf(lineId, topo, longest).length;

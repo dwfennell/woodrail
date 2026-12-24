@@ -18,7 +18,7 @@
 // the same commit).
 //
 //   npm run perf:memory [-- --tiers mobile,desktop] [--cycles 8] [--root <dir with dist/>] [--out <dir>]
-//                       [--from <memory.json>] [--suggest] [--parallel] [--no-leaks]
+//                       [--from <memory.json>] [--suggest] [--parallel] [--no-leaks] [--dispatcher]
 //
 // Deterministic: a fixed map, the game paused from the moment it's ready (the sim and the trains hold still), the
 // drawing resolution held at the tier's own (the governor steps down on a slow machine: a smaller target), the
@@ -142,10 +142,11 @@ async function measureTier(browser, url, tier) {
     (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click());
   });
   await page.waitForFunction(() => window.woodrail.framesDrawn > 3 && document.querySelector("#loading.done") && !window.woodrail.title.shown, null, { timeout: 300000 });
-  await page.evaluate(() => {
+  await page.evaluate((on) => {
+    window.woodrail.economy.useDispatcher(on);
     window.woodrail.paused = true;
     window.woodrail.settleResolution(1e12);
-  });
+  }, flag("dispatcher"));
   await page.keyboard.press("Escape");
   const loadS = Math.round((Date.now() - tl) / 1000);
   log(`${tier}: in play`);

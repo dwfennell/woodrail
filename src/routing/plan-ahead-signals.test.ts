@@ -75,9 +75,10 @@ function line(lay: (layout: Layout, l: Line) => number[], got: (l: Line, signals
 const out = (p: number, c: number) => connectorRef(p, c);
 
 describe("plan ahead with signals: fuzz seeds that stalled with them", () => {
-  // (Each: the fewest stops any of its trains makes in 5 min. 22: turns close behind another; 60: signals within a turned
+  // (Each: the fewest stops any of its trains makes in 5 min. 30 and 198: too many states with a place at every piece
+  // (`coarse`), so they're searched for twice and found a little later; 136: a train called on past a signal behind one at the line's end. 22: turns close behind another; 60: signals within a turned
   // train's own length; 89: a stop it can only leave against a one-way signal; 186: tied up while the plan was made.)
-  for (const [seed, least] of [[22, 4], [60, 8], [89, 8], [186, 6]] as const)
+  for (const [seed, least] of [[22, 4], [30, 4], [60, 8], [89, 8], [136, 6], [186, 6], [198, 5]] as const)
     it(`fuzz ${seed}: every train keeps coming to its stops, the signals obeyed, nothing broken`, () => {
       const h = dispatched(fuzz(seed, 600, true));
       const w = watchSignals(h);
@@ -87,7 +88,7 @@ describe("plan ahead with signals: fuzz seeds that stalled with them", () => {
       expect(broken(h)).toEqual([]);
       expect(w.passed).toBeGreaterThan(5);
       expect(w.wrong).toEqual([]);
-      expect(h.dispatcher!.planAhead!.stats.seconds).toBeGreaterThan(280);
+      expect(h.dispatcher!.planAhead!.stats.seconds).toBeGreaterThan(seed === 30 || seed === 198 ? 250 : 280);
       expect([...h.dispatcher!.planAhead!.stats.dropped]).toEqual([]);
     }, 60_000);
 });
@@ -267,6 +268,34 @@ describe("plan ahead with signals: set by hand", () => {
       expect(ends()).toBe(++n);
       expect(planned(h)).toBe(2);
     }
+    expect(broken(h)).toEqual([]);
+  }, 60_000);
+});
+
+describe("plan ahead with signals: called on", () => {
+  it("a signal guarding a line's end lets a train in behind one standing at the end, at red, to turn behind it; no other", () => {
+    // (The user's yes, 2026-11-14, as sections' `callOnAt`.)
+    const h = dispatched(fuzz(136, 600, true));
+    const d = h.dispatcher!;
+    let called = 0;
+    const was = new Map<number, number>();
+    h.afterStep = (run) => {
+      for (const s of run.layout.signals())
+        for (const t of run.sim.trains()) {
+          const key = s.at * 100 + t.id;
+          const on = d.calledOn(s.at, t.id);
+          if (on && !was.get(key)) {
+            called++;
+            // (Granted up behind a train right at the line's end; the signal doesn't show clear for it.)
+            const mine = d.planAhead!.has.has(t.cars.find((c) => c.kind === "engine")!.id);
+            expect(mine).toBe(true);
+            expect(d.aspect(s.at)).not.toBe(true);
+          }
+          was.set(key, on ? 1 : 0);
+        }
+    };
+    h.run(120);
+    expect(called).toBeGreaterThan(0);
     expect(broken(h)).toEqual([]);
   }, 60_000);
 });
