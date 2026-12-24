@@ -1101,6 +1101,12 @@ export class Sections {
     return this.swap.hasSpareEnd(lineId, this.line(lineId).topo);
   }
 
+  /** Is stepping aside ruled out for this train only by a one-way signal (`Moves.asideShut`)? */
+  asideShut(engine: number): boolean {
+    const lineId = this.host.lineOf(engine);
+    return lineId >= 0 && this.moves.asideShut(engine, this.line(lineId).topo);
+  }
+
   // ---- what sections say to the signals: signal-pass.ts ----
 
   /** `SignalPass.mayPass` (signal-pass.ts). */

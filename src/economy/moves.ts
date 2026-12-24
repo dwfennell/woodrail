@@ -1543,6 +1543,43 @@ export class Moves {
     const { layout } = this;
     const target = this.host.target(engine);
     if (layout.signalCount === 0 || target < 0) return false;
+    // (Kept: a stuck train asks again at every look, for as long as it's stuck.)
+    const stamp = `${layout.revision}.${layout.jointsVersion}.${layout.signalsVersion}`;
+    if (stamp !== this.asideStamp) {
+      this.asideStamp = stamp;
+      this.asides.clear();
+    }
+    const key = `${start.pieceId}.${start.entry}.${inner}.${target}`;
+    const hit = this.asides.get(key);
+    if (hit !== undefined) return hit;
+    const v = this.asideAgainstOf(start, inner, target);
+    this.asides.set(key, v);
+    return v;
+  }
+  /**
+   * Has this train's line a spare end it could reach to let another by, and is each such ruled out only by a one-way
+   * signal (`strictAside`)? For a stuck train's card: taking the signal out helps, or a passing loop (turning it doesn't:
+   * the train has to go in and come out again).
+   */
+  asideShut(engine: number, topo: Topology): boolean {
+    if (!this.host.strictAside?.() || this.layout.signalCount === 0) return false;
+    const lineId = this.host.lineOf(engine);
+    const own = this.sim.findCar(engine)?.train;
+    if (lineId < 0 || !own) return false;
+    const refuges = this.h.room.refugesOf(lineId, topo, trainLength(own));
+    const f = this.h.front(own, this.host.drive(own) < 0);
+    const piece = this.layout.getPiece(f.pieceId);
+    if (refuges.length === 0 || !piece) return false;
+    const path = getPieceDef(piece.type, piece.flipped).paths[f.pathIndex];
+    const start = { pieceId: f.pieceId, entry: f.reversed ? (path.to ?? -1) : path.from };
+    return refuges.every((r) => this.asideAgainst(engine, start, this.innerOf(topo.slots[r])));
+  }
+
+  private asideStamp = "";
+  private readonly asides = new Map<string, boolean>();
+
+  private asideAgainstOf(start: { pieceId: number; entry: number }, inner: number, target: number): boolean {
+    const { layout } = this;
     const from = { pieceId: start.pieceId, entry: start.entry, lead: true };
     // (Turning, a step goes back out by the end it came in at.)
     const count = (p: Plan) => p.steps.filter((s) => againstOneWay(layout, s.pieceId, s.reverse ? s.entry : s.exit)).length;

@@ -60,6 +60,8 @@ export type TrainState =
   | { kind: "stuck"; why: "in-way"; line: string; loop: boolean; by: number }
   | { kind: "stuck"; why: "too-many" }
   | { kind: "stuck"; why: "parked"; by?: number }
+  /** …it or the train in its way could step into a siding, but for a one-way signal (the dispatcher on: `Sections.asideShut`). */
+  | { kind: "stuck"; why: "one-way"; by: number }
   | { kind: "stuck"; why: "signals"; by: number; headOn?: { loop: boolean; pair?: readonly [number, number] } }
   /** A train (`by`, maybe this one) at a signal inside a passing loop, its tail over the points (`mark`: that signal). */
   /**
@@ -182,6 +184,7 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
         return { kind: "stuck", why: "too-many" };
       }
       if (s.kind === "parked") return { kind: "stuck", why: "parked", by: s.by };
+      if (economy.sections.asideShut(car.id) || economy.sections.asideShut(s.by)) return { kind: "stuck", why: "one-way", by: s.by };
       if (s.kind === "signals") return { kind: "stuck", why: "signals", by: s.by, headOn: s.headOn };
       // (Kept waiting on a long single track that lines share, with nowhere on it to pass: that, and where it runs.)
       const single = economy.sections.singleTrack(car.id);
@@ -741,6 +744,7 @@ function statusText(sim: Sim, economy: Economy, engineCarId: number, s: TrainSta
         const where = from && to ? ` from ${from} to ${to}` : from ? ` past ${from}` : "";
         return `Waiting for the single track${where}: ${s.lines} lines use it and it has no passing place. ${SINGLE_TRACK_FIX}`;
       }
+      if (s.why === "one-way") return "Stuck: a one-way signal blocks the siding here. Take it out, or add a passing loop";
       if (s.why === "parked") return `Stuck: ${who && who.car >= 0 ? inTheWay(who, place) : SPARE_CUT}`;
       // (Left standing, named by where it is: moving it is the fix. Two lines' trains with no passing loop where they
       // meet: one lets them pass. Else moving one is.)
