@@ -171,6 +171,8 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
     for (const car of train.cars) {
       const s = car.kind === "engine" ? economy.traffic.intentOf(car.id).stuck : null;
       if (!s) continue;
+      // (No way on to its stop: said below, `held-up`, naming the stop.)
+      if (s.kind === "no-way") break;
       if (s.kind === "too-many") {
         // (A loop taken by a train not on the line: that's what to move. Pinned so no one passes: the line's own card
         // says to unpin, plainer.)
@@ -760,7 +762,7 @@ function statusText(sim: Sim, economy: Economy, engineCarId: number, s: TrainSta
       // (Held with no train named: where no way leads from it to where it's aimed, said, with the stop: the user's
       // 2026-11-26 map, Clover held at Sawmill 2 by the dispatcher, "this train being stopped makes no sense".)
       const to = noWayTo(sim, economy, engineCarId, nameOf);
-      if (to) return `Waiting: no track it can take leads to ${to} from here`;
+      if (to) return `${economy.traffic.intentOf(engineCarId).stuck?.kind === "no-way" ? "Stuck" : "Waiting"}: no track it can take leads to ${to} from here`;
       // (Held by the dispatcher with no way on round its line from here, no train in it: a stop further on.)
       if (economy.traffic.intentOf(engineCarId).noWay) return NO_WAY_ON;
       return "Waiting: something's in the way";

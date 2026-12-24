@@ -20,6 +20,8 @@ import type { TrainIntent } from "../routing/intent";
  * routing/holds.ts `waitOn`): sections' wait (a train of its line, or one in its way), the dispatcher's or the router's
  * (points held for another train), or the sim's (`Sim.heldBy`: short of a crossing or switch another is on, close
  * behind it, nose to nose or against its side), or a lineless train's short of one ahead (the table's `clear` row).
+ * - **No way:** a train standing with no track that leads on to its next stop, and a chain of waits ending at one.
+ *
  * A chain that ends anywhere else (a train under way, one at a stop, a signal held by hand) isn't a stall: it ends on
  * its own, or is the player's. Unless it doesn't: a train that has stood waiting `STARVED_S`, on a train under way, is
  * stuck "in the way" of that one (kept waiting by trains that come and go). One through a red signal goes on to the train in its block (`heldBy` "signal").
@@ -59,6 +61,11 @@ export type Stuck =
   | { kind: "in-way"; by: number; loop: boolean }
   /** Its line has more trains than room, and the one held for it is in the way (`lineId`: that line). */
   | { kind: "too-many"; lineId: number }
+  /**
+   * No track it can take leads to where it's bound for from where it stands (the dispatcher on, `TrainIntent.noWay`: off,
+   * it runs on as the points lie). Those waiting on it are "in-way" of it: moving it, or joining the track, helps.
+   */
+  | { kind: "no-way" }
   /** A train standing with its lever off (`by`) is in the way, of it or of the train it waits for. */
   | { kind: "parked"; by: number }
   /**
@@ -215,11 +222,19 @@ export class Stalls {
     for (const id of this.waiting.keys()) if (!on.has(id)) this.waiting.delete(id);
     for (const id of on.keys()) if (!this.waiting.has(id)) this.waiting.set(id, now);
     const found = new Map<number, Stuck>();
+    // (No way on from where it stands: it waits on nobody, and stands for good (own-12: put down past its stop, facing away).)
+    const noWay = new Set<number>();
+    for (const id of standing) {
+      const engine = on.has(id) ? -1 : this.lineEngine(sim.getTrain(id)!);
+      if (engine < 0 || !this.host.intentOf(engine).noWay) continue;
+      noWay.add(id);
+      found.set(engine, { kind: "no-way" });
+    }
     for (const start of on.keys()) {
       const chain: number[] = [];
       let x = start;
       let parked: Train | null = null;
-      let why: "ring" | "parked" | number | null = null;
+      let why: "ring" | "parked" | "no-way" | number | null = null;
       for (;;) {
         chain.push(x);
         const y = on.get(x);
@@ -228,6 +243,7 @@ export class Stalls {
           const t = sim.getTrain(x);
           const e = t ? this.lineEngine(t) : -1;
           if (x !== start && t && t.speed < 1 && e >= 0 && this.sections.heldForRoom(e)) why = this.host.lineOf(e);
+          else if (noWay.has(x)) why = "no-way";
           break;
         }
         if (chain.includes(y)) {
@@ -278,7 +294,7 @@ export class Stalls {
         const [ha, hb] = headOn?.pair ?? [];
         const own = headOn && (headOn.mutual ? t === ha || t === hb : this.faces(t, by));
         const facing = headOn && (own ? { loop: this.loopFixes(engine, by) } : { loop: this.loopFixes(this.lineEngine(ha!), hb!), pair: [nameOf(ha!), nameOf(hb!)] as const });
-        found.set(engine, signals ? { kind: "signals", by: nameOf(by), ...(facing ? { headOn: facing } : {}) } : why === "ring" ? { kind: "in-way", by: nameOf(by), loop: this.loopFixes(engine, by) } : why === "parked" ? { kind: "parked", by: nameOf(parked!) } : { kind: "too-many", lineId: why });
+        found.set(engine, signals ? { kind: "signals", by: nameOf(by), ...(facing ? { headOn: facing } : {}) } : why === "ring" ? { kind: "in-way", by: nameOf(by), loop: this.loopFixes(engine, by) } : why === "no-way" ? { kind: "in-way", by: nameOf(by), loop: false } : why === "parked" ? { kind: "parked", by: nameOf(parked!) } : { kind: "too-many", lineId: why });
       }
     }
     // (Said once it has held `STUCK_S`.)
