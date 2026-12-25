@@ -49,8 +49,8 @@ async function trackViewWith(Worker: unknown, carver = true, build = "") {
 }
 
 /** Carving under way for these kinds of piece, with a count of the swaps it has asked for. */
-async function carving(Worker: unknown, types: PieceTypeId[]) {
-  const tv = await trackViewWith(Worker);
+async function carving(Worker: unknown, types: PieceTypeId[], build = "") {
+  const tv = await trackViewWith(Worker, true, build);
   const swaps = { n: 0 };
   tv.onPiecesBuilt(() => swaps.n++);
   await tv.TrackView.carveInBackground(types);
@@ -205,12 +205,18 @@ describe("pieces carved in the background", () => {
     expect(tv.pieceGeometry("bridge", false, 2)).not.toBe(tv.pieceGeometry("bridge", false, 1));
   }, 30_000);
 
-  /** What's written for the next visit, in place of the browser's storage: each write's store and pieces. */
-  function writes() {
+  /**
+   * What's written for the next visit, in place of the browser's storage: each write's store and pieces. The keys
+   * they're written under, and those looked for, go in `keys`.
+   */
+  function writes(keys: { asked: string[]; saved: string[] } = { asked: [], saved: [] }) {
     const kept: { store: string; pieces: string[] }[] = [];
     vi.doMock("./piece-cache", () => ({
-      loadCached: async () => null,
-      saveCached: async (store: string, _key: string, rs: PieceResult[]) => void kept.push({ store, pieces: rs.map((r) => `${r.type}:${r.levels}`).sort() }),
+      loadCached: async (store: string, key: string) => (keys.asked.push(`${store} ${key}`), null),
+      saveCached: async (store: string, key: string, rs: PieceResult[]) => {
+        keys.saved.push(`${store} ${key}`);
+        kept.push({ store, pieces: rs.map((r) => `${r.type}:${r.levels}`).sort() });
+      },
     }));
     return kept;
   }
@@ -263,5 +269,15 @@ describe("pieces carved in the background", () => {
     expect(first[0]).toContain("piece-worker");
     expect(await keys("build-two")).toEqual(first);
     expect(await keys("")).toEqual(["", ""]);
+  }, 30_000);
+
+  it("kept under the very key the next visit looks for, the base pieces and the arches", async () => {
+    vi.useFakeTimers();
+    const keys = { asked: [] as string[], saved: [] as string[] };
+    const kept = writes(keys);
+    await carving(fakeWorkerClass().FakeWorker, ["straight-216", "bridge"], "build-one");
+    await until(() => kept.length > 1);
+    expect(keys.asked[0]).toContain("piece-worker");
+    expect(keys.saved).toEqual(keys.asked);
   }, 30_000);
 });
