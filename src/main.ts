@@ -2316,7 +2316,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // Town signs: in Game mode what each town wants (and it grows when it gets it); in Sandbox, delivery counts.
     if (mode === "game") {
       if (playing) townLife.update();
-      showWorkshop();
+      depotCards.workshopFrame(now);
       showFarm();
       showSawmill();
       showHarbour();

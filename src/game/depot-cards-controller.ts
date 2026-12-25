@@ -34,6 +34,9 @@ import { costText, isEngineThing, isFree, isGift, ruleOf, THING_RULES, type Thin
 import { depotName } from "./world";
 import { depotMachineLines } from "./yard-machine-words";
 
+/** The least time between two workings out of an open workshop card as it stands (ms: see `workshopFrame`). */
+const WORKSHOP_MS = 250;
+
 /** What a harbour card's rows show of its quay (spec 2026-11-30-seaport-control.md §1). */
 interface HarbourQuay {
   on: (k: CargoKind) => number;
@@ -97,6 +100,8 @@ export class DepotCardsController {
 
   private schoolYardShown = "";
   private workshopShown = -1;
+  /** When `workshopFrame` last worked its card out (ms). */
+  private workshopAt = -Infinity;
 
   private readonly tracksCheck = (t: PieceTypeId, f: boolean, pose: Pose, y: number, ignore: Ignore) => this.host.interaction.placeWhyIgnoring(t, f, pose, y, ignore);
 
@@ -734,6 +739,18 @@ export class DepotCardsController {
     if (!d || key === "") return;
     hud.depotYard.innerHTML = schoolYardHtml(d.takesAll);
     hud.depotYard.hidden = false;
+  }
+
+  /**
+   * Each frame: the workshop's card kept current, worked out again at most every `WORKSHOP_MS` while it's the same card
+   * (its rows count what's laid of everything known, about 1.5 ms on a big map, and a paused game asked 30 times a
+   * second). One just opened is drawn at once; an order, a cancel or a delivery calls `showWorkshop` itself.
+   */
+  workshopFrame(now: number): void {
+    const id = this.host.mode() === "game" ? this.host.interaction.openDepotId : -1;
+    if (id === this.workshopShown && this.host.workshopPanel.drawn && now - this.workshopAt < WORKSHOP_MS) return;
+    this.workshopAt = now;
+    this.showWorkshop();
   }
 
   /** Keep the workshop's card current while it's open (Game mode). */

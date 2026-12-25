@@ -93,8 +93,12 @@ export class FakeElement {
     this.empty();
     this.append(...es);
   }
+  /** (Markup isn't parsed: a stand-in for what it would have made.) */
   get firstElementChild(): FakeElement | null {
-    return this.children[0] ?? null;
+    return this.children[0] ?? (this.html ? new FakeElement("MARKUP", this.doc) : null);
+  }
+  querySelector(): null {
+    return null;
   }
   remove(): void {
     const p = this.parentElement;
