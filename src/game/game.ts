@@ -27,7 +27,7 @@ import { SlowWatch } from "./time-scale";
 import { TurbinesView } from "../render/turbines-view";
 import type { ClockHands } from "../render/clock-hands";
 import { flatClockHands } from "../render/blender-models";
-import { STATION_CLOCK_PART } from "../render/dressing/buildings";
+import { PLATFORM_Y, STATION_CLOCK_PART, stationPoint } from "../render/dressing/buildings";
 
 import {
   ACESFilmicToneMapping,
@@ -395,8 +395,9 @@ export class Game {
       },
       waitingShown: (townId) => this.landscapeView.waitingShown(townId),
       holdWaiting: (townId, from) => {
-        if (this.landscapeView.holdWaiting(townId, from)) this.invalidate();
+        if (this.landscapeView.holdWaiting(townId, from)) this.platformChanged(townId);
       },
+      seen: (x, z) => this.stationSeen(x, z),
     });
     this.scene.add(this.stationTouches.group);
     this.syncGroundCuts();
@@ -538,6 +539,9 @@ export class Game {
     this.riverBoats.clear();
     this.ferriesView.clear();
     this.yardsView.clear();
+    // (Car ids start again in each world: the last one's models would be drawn for other cars.)
+    this.trainView.clear();
+    this.cranesPosed.clear();
     this.layout = world.layout;
     this.sim = world.sim;
     this.landscape = world.landscape;
@@ -1388,11 +1392,13 @@ export class Game {
     this.trackView.setDetail(this.camera.position, pixelsHigh / (2 * Math.tan((this.camera.fov * Math.PI) / 360)));
     // (Far tiles' track still to be merged, a frame's share at a time: another frame, till they are.)
     if (this.trackView.detailPending) this.redraw();
-    if (shadowsMoved || once || follow !== "kept" || culled || this.carvedUnseen) this.renderer.shadowMap.needsUpdate = true;
+    if (shadowsMoved || once || follow !== "kept" || culled || this.carvedUnseen || this.stationTouches.shadowsStale) this.renderer.shadowMap.needsUpdate = true;
     // (Only the trains moved, the view panned, or parts came into view: the still casters' depth kept from the last
     // pass, moved with the shadow camera and with what's new drawn over it, the trains over that.)
     this.stage.shadowSplit.mode = stillsMoved || once || refit || this.carvedUnseen ? "all" : "movers";
     this.carvedUnseen = false;
+    // (The people at the stations are among the movers: drawn in every pass.)
+    this.stationTouches.shadowsStale = false;
     // The very first frame draws no shadows (it's behind the loading screen), and the next one does: three draws the
     // shadow pass before it sets the frame's lights up, so on a scene's first frame its depth shaders were compiled for
     // no lights, and on the second all compiled again for the sun (7 programs twice, on the Sandbox perf map).
@@ -1582,7 +1588,15 @@ export class Game {
 
   /** How many people wait on a town's platform (Game mode's passengers; null: its usual few). Cheap when unchanged. */
   setWaiting(townId: number, count: number | null): void {
-    if (this.landscapeView.setWaiting(townId, count)) this.invalidate();
+    if (this.landscapeView.setWaiting(townId, count)) this.platformChanged(townId);
+  }
+
+  /** Other people on a town's platform: drawn now if it shows; if not, its shadows with the next frame drawn. */
+  private platformChanged(townId: number): void {
+    const town = this.landscape.towns.find((t) => t.id === townId);
+    const middle = town && stationPoint(town, 108, 0);
+    if (!middle || this.stationSeen(middle.x, middle.z)) this.invalidate();
+    else this.carvedUnseen = true;
   }
 
   /** What a town's sign shows beside its name (Game mode: what it wants; see `SignBadge`). */
@@ -1739,7 +1753,10 @@ export class Game {
   private shadowsMoving = false;
   /** Only movers (`ShadowSplit.movers`) moved for an ambient frame skipped: their shadows drawn on the next one drawn. */
   private moversMoving = false;
-  /** Pieces out of view took their carved geometry: the shadow map is drawn again with the next frame drawn. */
+  /**
+   * Pieces out of view took their carved geometry, or a platform's people changed there: the shadow map is drawn again
+   * with the next frame drawn.
+   */
   private carvedUnseen = false;
   private readonly lastCamera = new Float64Array(12);
 
@@ -1784,7 +1801,7 @@ export class Game {
     if (this.lastTrains.length < n + snap.count) this.lastTrains = new Float32Array((n + snap.count) * 2);
     const last = this.lastTrains;
     let changed = snap.count !== this.lastTrainCount;
-    // (Any car added, taken off or changed other than by moving: shown, whatever's in view.)
+    // (Cars put on or taken off: shown, whatever's in view.)
     let shown = changed;
     this.lastTrainCount = snap.count;
     const fit = this.stage.shadowFit;
@@ -1811,7 +1828,14 @@ export class Game {
     }
     for (let i = 0; i < snap.count; i++) {
       const v = snap.levers[i] * 2 + snap.derailed[i] + snap.ids[i] * 4;
-      if (last[n + i] !== v) changed = shown = true;
+      if (last[n + i] !== v) {
+        changed = true;
+        // A lever moved (the lamp's colour), a car come off or set back, or another car in this place in the list:
+        // shown if it's in view or in the sun's shadow box. (Its lamp is set either way: right when the view comes to
+        // it. A car that was here and is elsewhere now moved, above.)
+        const o = i * 6;
+        if (!shown && this.carSeen(t[o], t[o + 1], t[o + 2], fit, shadowReach)) shown = true;
+      }
       last[n + i] = v;
     }
     if (shown) this.trainsOwed = false;
@@ -1829,9 +1853,9 @@ export class Game {
 
   /**
    * Did the last `trainsChanged` see a change that shows: a car moving in view (by last frame's camera: a camera move
-   * draws anyway) or in the sun's shadow box by a drawn pixel or more since the last frame, or cars put on, taken off
-   * or changed. Trains moving only out of sight, or by less than a pixel, ask for no frame and no shadow pass (what
-   * follows them, loads and touches, is still placed each tick).
+   * draws anyway) or in the sun's shadow box by a drawn pixel or more since the last frame, one there changed (its
+   * lever, come off), or cars put on or taken off. Trains moving or changing only out of sight, or moving by less than a
+   * pixel, ask for no frame and no shadow pass (what follows them, loads and touches, is still placed each tick).
    */
   private trainsShown = false;
   /** Cars moved this tick without a frame for it (out of sight, or by less than a pixel): `settled` waits for them. */
@@ -1877,8 +1901,14 @@ export class Game {
     return this.carSeen(p.pose.x, p.y, p.pose.z, fit, fit.radius * Math.SQRT2 + CAR_REACH);
   };
 
-  private carSeen(x: number, y: number, z: number, fit: { x: number; z: number }, shadowReach: number): boolean {
-    if (this.ambientEye.sees(x, y, z, CAR_REACH, 0)) return true;
+  /** Are the people at a station about (x, z) in view, or in the sun's shadow box (as `carSeen`)? */
+  private stationSeen(x: number, z: number): boolean {
+    const fit = this.stage.shadowFit;
+    return this.carSeen(x, PLATFORM_Y, z, fit, fit.radius * Math.SQRT2 + STATION_REACH, STATION_REACH);
+  }
+
+  private carSeen(x: number, y: number, z: number, fit: { x: number; z: number }, shadowReach: number, reach = CAR_REACH): boolean {
+    if (this.ambientEye.sees(x, y, z, reach, 0)) return true;
     const dx = x - fit.x;
     const dz = z - fit.z;
     return dx * dx + y * y + dz * dz <= shadowReach * shadowReach;
@@ -1889,6 +1919,8 @@ const NO_EVENTS: readonly never[] = [];
 
 /** How far from a car's middle it, what rides on it, and what's drawn with it reach (mm): a long coach is ~150. */
 const CAR_REACH = 160;
+/** How far from a station's middle its people may be (mm): along its platforms, and at a long train's doors. */
+const STATION_REACH = 300;
 /** How far from a signal mark's post top it reaches (mm): a gantry's head, or a post with its arm. */
 const MARK_REACH = 120;
 
