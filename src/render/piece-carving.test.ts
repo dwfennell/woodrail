@@ -38,10 +38,10 @@ function fakeWorkerClass(opts: { silent?: boolean } = {}) {
 }
 
 /** track-view, loaded fresh with this Worker in place (it decides at load whether workers can run); one worker. */
-async function trackViewWith(Worker: unknown, carver = true) {
+async function trackViewWith(Worker: unknown, carver = true, build = "") {
   vi.resetModules();
   vi.stubGlobal("Worker", Worker);
-  vi.stubGlobal("__BUILD_ID__", "");
+  vi.stubGlobal("__BUILD_ID__", build);
   vi.stubGlobal("navigator", { hardwareConcurrency: 2 });
   // (The main thread's carver, as the game mostly has it by the time it's wanted: loaded on its own, `carver.ts`.)
   if (carver) await (await import("./carver")).loadCarver();
@@ -248,5 +248,20 @@ describe("pieces carved in the background", () => {
     await vi.advanceTimersByTimeAsync(2000);
     expect(tv.pieceGeometry("straight-54", false, 0).groups.length).toBeGreaterThan(1);
     expect(kept.length).toBe(1);
+  }, 30_000);
+
+  it("kept under what carves the pieces, not the build's time (a release that leaves the track alone keeps them); nothing in dev", async () => {
+    const keys = async (build: string) => {
+      const asked: string[] = [];
+      vi.doMock("./piece-cache", () => ({ loadCached: async (_: string, key: string) => (asked.push(key), null), saveCached: async () => {} }));
+      const tv = await trackViewWith(undefined, true, build);
+      await tv.TrackView.carveInBackground([]);
+      return asked;
+    };
+    const first = await keys("build-one");
+    expect(first).toHaveLength(2);
+    expect(first[0]).toContain("piece-worker");
+    expect(await keys("build-two")).toEqual(first);
+    expect(await keys("")).toEqual(["", ""]);
   }, 30_000);
 });

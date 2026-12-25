@@ -17,6 +17,16 @@ import { nonIndexed } from "./non-indexed";
 import { carverNow, loadCarver, whenCarver } from "./carver";
 import type { TrackView } from "./track-view";
 
+/**
+ * What carved pieces are kept under between visits: the piece worker's file name, not the build's time, so a release that
+ * doesn't touch the track doesn't carve it all again. The name's hash takes in everything the worker is made of (the
+ * carving, the pieces' shapes, the libraries: every chunk it imports, and theirs; `scripts/piece-key.test.mjs`), and a
+ * piece carved here is carved by the same chunks. What the hash can't see is what this file does with a result: raise
+ * `PIECES_FORMAT` when `PieceResult`, `resultOf`, `geometryOf` or the keys change. Empty in dev: nothing is kept there.
+ */
+const PIECES_FORMAT = 1;
+const PIECES_KEY = __BUILD_ID__ && `${PIECES_FORMAT}:${pieceWorkerUrl.split("/").pop()}`;
+
 const geometryCache = new Map<string, BufferGeometry>();
 /** A piece worker that hasn't answered in this long (ms) is given up, and what it had left is carved here. */
 const WORKER_PATIENCE_MS = 20_000;
@@ -143,8 +153,8 @@ function savePieces(): void {
     const job = jobOfKey(key);
     (storeOf(job) === "arches" ? arches : pieces).push(resultOf(job, g));
   }
-  if (carving.unsaved.has("pieces")) void saveCached("pieces", __BUILD_ID__, pieces);
-  if (carving.unsaved.has("arches")) void saveCached("arches", __BUILD_ID__, arches);
+  if (carving.unsaved.has("pieces")) void saveCached("pieces", PIECES_KEY, pieces);
+  if (carving.unsaved.has("arches")) void saveCached("arches", PIECES_KEY, arches);
   carving.unsaved.clear();
 }
 
@@ -524,12 +534,12 @@ export function trimPieceCaches(): void {
 
 /**
  * Start carving every kind of piece in background workers, largest first, then the taller arches; pieces saved
- * from an earlier visit to this build aren't carved again. Resolves once they're under way: `whenBuilt` waits for
+ * from an earlier visit (`PIECES_KEY`) aren't carved again. Resolves once they're under way: `whenBuilt` waits for
  * (and hurries) the ones wanted now. (`TrackView.carveInBackground`.)
  */
 export async function carveInBackground(types: readonly PieceTypeId[]): Promise<void> {
   for (const store of ["pieces", "arches"] as const) {
-    for (const r of (await loadCached<PieceResult[]>(store, __BUILD_ID__)) ?? []) {
+    for (const r of (await loadCached<PieceResult[]>(store, PIECES_KEY)) ?? []) {
       if (!geometryCache.has(resultKey(r))) cache(resultKey(r), geometryOf(r));
       carving.saved.add(resultKey(r));
     }
