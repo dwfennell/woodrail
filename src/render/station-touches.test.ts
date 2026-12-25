@@ -17,7 +17,7 @@ const town = { id: 1, name: "Elderwick", station: { x: 0, z: 0, heading: 0 }, up
 const paint = new MeshBasicMaterial();
 const mats = { naturalWood, paint, lacquer: () => new MeshBasicMaterial() } as never;
 
-function view(calm = false) {
+function view(calm = false, seen = () => true) {
   const held: (number | null)[] = [];
   const v = new StationTouchesView(
     mats,
@@ -27,6 +27,7 @@ function view(calm = false) {
       trainPoint: () => ({ x: 100, y: 0, z: 0 }),
       waitingShown: () => 5,
       holdWaiting: (_t, from) => held.push(from),
+      seen,
     },
     () => calm,
   );
@@ -119,5 +120,27 @@ describe("station touches (the view)", () => {
     expect(disposed).toBe(0);
     v.event("halted", 2, 2, 7);
     for (const d of v.group.children) for (const m of d.children as Mesh[]) expect(first.has(m.geometry)).toBe(true);
+  });
+
+  it("a stop out of view asks for no frame, but goes on: its shadows stale, and all in place when the view comes to it", () => {
+    let seen = false;
+    const { v } = view(false, () => seen);
+    v.event("halted", 2, 1, 7);
+    expect(v.update(1 / 30)).toBe("idle");
+    expect(v.busy).toBe(true);
+    expect(v.shadowsStale).toBe(true);
+    expect(run(v, 1)).toBe(0);
+    expect(v.state().visits[0].dolls.every((d) => d.lean > 0.15)).toBe(true);
+    // Set off unseen: over, no last frame asked for either.
+    v.event("left", 2, 1, -1);
+    for (let k = 0; k < 60; k++) expect(v.update(1 / 30)).toBe("idle");
+    expect(v.state().visits).toEqual([]);
+    // In view midway: frames from there on.
+    v.event("halted", 2, 1, 7);
+    v.update(1 / 30);
+    v.shadowsStale = false;
+    seen = true;
+    expect(v.update(1 / 30)).toBe("moving");
+    expect(v.shadowsStale).toBe(false);
   });
 });

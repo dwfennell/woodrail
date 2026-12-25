@@ -24,7 +24,8 @@ import { smoothstepClamped } from "../lib/ease";
  *   only when its rows change (`setBoard`, from `Economy.nextVersion`), never per frame.
  *
  * Nothing here runs per frame unless something is moving: `update` is asked only while `busy`, or on a frame with
- * station events, and says "moving" only while a lean, hop or flag is under way.
+ * station events, and says "moving" only while a lean, hop or flag is under way where it shows (`TouchesHost.seen`).
+ * Elsewhere they move on undrawn, to be in their places when the view comes to them.
  */
 
 /** The big stations: a guard and a departure board each. */
@@ -74,6 +75,8 @@ export interface TouchesHost {
   waitingShown(townId: number): number;
   /** Hold back a town's platform dolls from the `from`th on (null: none). */
   holdWaiting(townId: number, from: number | null): void;
+  /** Would something moving at a station about here (its platform's middle, or its guard) show: in view, or in the sun's shadow box? */
+  seen(x: number, z: number): boolean;
 }
 
 type Hop = "stand" | "on" | "off";
@@ -153,8 +156,10 @@ export class StationTouchesView {
     private readonly calm: () => boolean = reducedMotion,
   ) {}
 
-  /** Did the last `update` move anything (a lean, a hop, a flag)? */
+  /** Did the last `update` move anything (a lean, a hop, a flag), seen or not? */
   private moving = false;
+  /** Someone moved unseen since the shadows were last drawn (their old shadow may be on the map). */
+  shadowsStale = false;
 
   /**
    * Anything moving (`update` is asked each frame only then, or with station events). A stop where everyone has
@@ -214,32 +219,43 @@ export class StationTouchesView {
     else if (door) this.alight(v, door);
   }
 
-  /** Frame step: true while something moves (draw again), "changed" for a last frame, or "idle". */
+  /** Frame step: "moving" while something moves where it shows (draw again), "changed" for a last frame, or "idle". */
   update(dt: number): "moving" | "changed" | "idle" {
     let moving = false;
     let changed = false;
+    this.moving = false;
     const calm = this.calm();
     for (const v of [...this.visits.values()]) {
       let w = 0;
+      let moved = false;
+      let gone = false;
       for (const d of v.dolls) {
         const r = this.stepDoll(d, v, dt, calm);
         if (r === "gone") {
           d.root.removeFromParent();
-          changed = true;
+          gone = true;
           continue;
         }
-        if (r === "moving") moving = true;
+        if (r === "moving") moved = true;
         v.dolls[w++] = d;
       }
       v.dolls.length = w;
       // Set off, everyone settled (none hopping): the stand-ins go, the batch draws them again.
       if (v.leaving && !v.dolls.some((d) => d.mode !== "stand" || Math.abs(d.lean) > 0.002)) {
         this.endVisit(v);
-        changed = true;
+        gone = true;
       }
+      if (moved) this.moving = true;
+      if (!moved && !gone) continue;
+      const middle = stationPoint(v.town, 108, 0);
+      if (!this.host.seen(middle.x, middle.z)) this.shadowsStale = true;
+      else if (moved) moving = true;
+      else changed = true;
     }
     for (const b of this.bigs.values()) {
       if (b.flagT < 0) continue;
+      const seen = this.host.seen(b.root.position.x, b.root.position.z);
+      if (!seen) this.shadowsStale = true;
       b.flagT += dt;
       const t = b.flagT;
       const end = FLAG_UP_S + FLAG_HOLD_S + FLAG_DOWN_S;
@@ -247,7 +263,7 @@ export class StationTouchesView {
         b.flagT = -1;
         b.flag.rotation.z = FLAG_DOWN;
         b.cloth.rotation.y = 0;
-        changed = true;
+        if (seen) changed = true;
         continue;
       }
       // Reduced motion: up and down, no swing or wave.
@@ -257,9 +273,9 @@ export class StationTouchesView {
         b.flag.rotation.z = FLAG_DOWN + (FLAG_RAISED - FLAG_DOWN) * up;
         b.cloth.rotation.y = up > 0.9 ? Math.sin(t * 13) * 0.35 : 0;
       }
-      moving = true;
+      this.moving = true;
+      if (seen) moving = true;
     }
-    this.moving = moving;
     return moving ? "moving" : changed ? "changed" : "idle";
   }
 
