@@ -879,9 +879,14 @@ const STORAGE_KEYS: Record<GameMode, string> = { sandbox: "woodrail.autosave.v3"
  */
 const locked = new Set<GameMode>();
 
-/** Never write this mode's save (its keys: the railway, session, goals, progress) again this page. */
+/** Never write this mode's save (its keys: the railway, session, goals, progress) again this page, but for `unlockSaves`. */
 export function lockSaves(mode: GameMode): void {
   locked.add(mode);
+}
+
+/** Saves go on: what the lock was for isn't in the mode's keys any more (parked, and read back). */
+export function unlockSaves(mode: GameMode): void {
+  locked.delete(mode);
 }
 
 export const savesLocked = (mode: GameMode): boolean => locked.has(mode);

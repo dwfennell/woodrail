@@ -2,7 +2,7 @@ import type { Editor } from "../editor/editor";
 import { mapText } from "../persist/bug-map";
 import type { EditKind } from "../persist/cloud";
 import { AutosaveGate, autosaveKey } from "../persist/autosave-gate";
-import { saveSession, saveToStorage } from "../persist/save";
+import { savesLocked, saveSession, saveToStorage } from "../persist/save";
 import { nameOfLand, PICTURE_MAX_CHARS } from "../persist/slots";
 import { autosaveGame } from "../persist/startup";
 import { showCode } from "../persist/sync-code";
@@ -107,7 +107,8 @@ export class SaveController {
    */
   async takePicture(draw: boolean): Promise<void> {
     const id = slots.openId;
-    if (!id || this.host.mode() !== "game") return;
+    // (Not while saves are locked: the map in play isn't the open game.)
+    if (!id || this.host.mode() !== "game" || savesLocked("game")) return;
     this.pictureAt = performance.now();
     const shot = this.host.game.grabSmall(192, 108, draw);
     const c = draw ? await Promise.race([shot, sleep(500).then(() => null)]) : await shot;
@@ -179,7 +180,7 @@ export class SaveController {
     this.stretchFrom = null;
     const mode = this.host.mode();
     // (Your games: the time played, and when.)
-    if (mode === "game") slots.noteOpen({ addMs: ms, played: Date.now() });
+    if (mode === "game" && !savesLocked("game")) slots.noteOpen({ addMs: ms, played: Date.now() });
     if (minutes > 0) stats.record(mode === "game" ? { e: "end", mode, minutes, active, goals: this.host.goalsDone() } : { e: "end", mode, minutes, active });
   }
 

@@ -1,5 +1,5 @@
 import type { World } from "../game/world";
-import { lockSaves, loadFromStorage, newLoadReport, readSave, saveProgress, saveSession, saveToStorage, savesLocked, serializeWorld, writeSave, type LoadReport, type SessionData } from "./save";
+import { lockSaves, loadFromStorage, newLoadReport, readSave, saveProgress, saveSession, saveToStorage, savesLocked, serializeWorld, unlockSaves, writeSave, type LoadReport, type SessionData } from "./save";
 import { nameOfSave, tagOfSession, UNREADABLE_PREFIX, type SlotStore } from "./slots";
 import type { Backup, BackupStore } from "./backups";
 import { railFacts, tripText, type RailFacts, type Trip, type WriteGuard } from "./write-guard";
@@ -100,6 +100,15 @@ export function autosaveGame(world: World, slots: SlotStore, session: Omit<Sessi
 }
 
 /**
+ * A new game has the game's keys (`SlotStore.beginNew` said ok: what was in them is parked, and read back). Whatever
+ * stopped this page's saves was for that one, so they go on: else the new game would never be saved, nor say so.
+ */
+export function savesForNewGame(safety: SaveSafety): void {
+  unlockSaves("game");
+  safety.pending = false;
+}
+
+/**
  * The guard tripped: the stored game's keys kept as a `kept` backup (read back) before anything's written over them.
  * Kept: saves go on from the next autosave. Not (no room): Game mode's saves locked for the page. Said either way.
  */
@@ -119,6 +128,10 @@ async function keepAfterTrip(trip: Trip, slots: SlotStore, safety: SaveSafety): 
   if (kept && raw !== undefined) {
     safety.guard.keptSafe(raw);
     safety.pending = false;
+  } else if (raw !== undefined && readSave("game") !== raw) {
+    // (Parked meanwhile, a new game begun beside it: nothing's left here to write over.)
+    safety.pending = false;
+    return;
   } else lockSaves("game");
   safety.say(tripText(trip, !!kept, name));
 }

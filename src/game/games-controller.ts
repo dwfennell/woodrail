@@ -1,5 +1,7 @@
 import { readMapText } from "../persist/bug-map";
-import { deserializeWorld, GAME_SLOT_KEYS } from "../persist/save";
+import { deserializeWorld, GAME_SLOT_KEYS, hasSave } from "../persist/save";
+import { NO_ROOM } from "../persist/slots";
+import { savesForNewGame } from "../persist/startup";
 import { GamesSheet } from "../ui/games-sheet";
 import type { NewGameChoices } from "../ui/new-game";
 import type { TitleScreen } from "../ui/title";
@@ -203,6 +205,13 @@ export class GamesController {
       await saving.takePicture(true);
     }
     await this.flushCloud();
+    // (A save there that no game is open for, one that wouldn't load: a game first, so it's parked with the rest. It
+    // can't be, the index not fitting: nothing's begun, as its keys would be cleared.)
+    if (slots.openId === null) slots.startUp();
+    if (slots.openId === null && hasSave("game")) {
+      this.openGames(NO_ROOM);
+      return;
+    }
     this.host.setSwitching(true);
     const r = await slots.beginNew("New game");
     this.host.setSwitching(false);
@@ -210,6 +219,7 @@ export class GamesController {
       this.openGames(r.error);
       return;
     }
+    savesForNewGame(saveSafety);
     saving.namePending = r.value;
     if (inPlay) {
       saving.endStretch();
