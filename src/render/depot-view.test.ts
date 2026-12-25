@@ -370,7 +370,7 @@ describe("DepotView.redrawYards: one kind's or one depot's yard drawn again, not
       propLibrary: { load: () => (y.state.offline ? Promise.reject(new Error("offline")) : Promise.resolve({})) },
       invalidate: () => frames.n++,
     };
-    const yards = Object.assign(Object.create(YardsController.prototype) as object, { host: { game }, yardsLoading: new Set(), yardsCame: new Set() }) as unknown as { fetchForYards: (asset: string) => void };
+    const yards = Object.assign(Object.create(YardsController.prototype) as object, { host: { game }, yardsLoading: new Set(), yardsCame: new Set(), yardsRetry: new Map() }) as unknown as { fetchForYards: (asset: string) => void };
     // (Two yards asking is one wait.)
     yards.fetchForYards(asset);
     yards.fetchForYards(asset);
@@ -403,6 +403,33 @@ describe("DepotView.redrawYards: one kind's or one depot's yard drawn again, not
     await vi.advanceTimersByTimeAsync(30_000);
     expect(frames.n).toBe(1);
     expect(y.made).toEqual(["dairy"]);
+  });
+
+  it("asked for again and again while offline: one retry between them, and none once it's in", async () => {
+    vi.useFakeTimers();
+    const { YardsController } = await import("../game/yards-controller");
+    const n = { loads: 0, redraws: 0 };
+    let offline = true;
+    const game = {
+      depotView: { redrawYards: () => (n.redraws++, true) },
+      propLibrary: { load: () => (n.loads++, offline ? Promise.reject(new Error("offline")) : Promise.resolve({})) },
+      invalidate: () => {},
+    };
+    const asked = Object.assign(Object.create(YardsController.prototype) as object, { host: { game }, yardsLoading: new Set(), yardsCame: new Set(), yardsRetry: new Map() }) as unknown as { fetchForYards: (asset: string) => void };
+    // A dairy moved about: five asks, a second apart.
+    for (let i = 0; i < 5; i++) {
+      asked.fetchForYards("bldg-dairy");
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(n.loads).toBe(5);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(n.loads).toBe(5 + 6);
+    // Back online, and a yard asks before the retry is due: in, drawn once, and nothing left to run.
+    offline = false;
+    asked.fetchForYards("bldg-dairy");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(n).toEqual({ loads: 5 + 6 + 1, redraws: 1 });
+    expect(vi.getTimerCount()).toBe(0);
   });
   afterEach(() => void vi.useRealTimers());
 });
