@@ -67,6 +67,7 @@ export const SUITES = {
   dispatcher: { script: "e2e:dispatcher" },
   "new-game": { script: "e2e:new-game", groups: true },
   saves: { script: "e2e:saves" },
+  "mode-switch": { script: "e2e:mode-switch" },
   "lost-save": { script: "e2e:lost-save" },
   "save-safety": { script: "e2e:save-safety" },
   civic: { script: "e2e:civic" },
@@ -614,6 +615,8 @@ export const RULES = [
   [["src/persist/slots.ts", "src/ui/games-sheet.ts", "src/persist/save.ts", "src/persist/save-schema.ts", "src/persist/cloud.ts", "src/ui/title.ts", "src/ui/new-game.ts", "src/ui/hud.ts", "src/main.ts"], ["saves"]],
   [["src/persist/slots.ts", "src/ui/games-sheet.ts", "src/persist/save.ts", "src/persist/save-schema.ts", "src/persist/save-limits.ts", "src/persist/bug-map.ts", "src/main.ts", "tools/e2e/lost-save.mjs"], ["lost-save"]],
   [["src/persist/slots.ts", "src/persist/backups.ts", "src/persist/write-guard.ts", "src/persist/startup.ts", "src/ui/games-sheet.ts", "src/persist/save.ts", "src/main.ts", "tools/e2e/save-safety.mjs"], ["save-safety"]],
+  // From one mode's railway to the other's in one page: the world set, its rules, its trains' models.
+  [["src/main.ts", "src/game/game.ts", "src/game/title-controller.ts", "src/game/games-controller.ts", "src/game/save-controller.ts", "src/game/yards-controller.ts", "src/game/metro.ts", "src/render/train-view.ts", "src/persist/save.ts", "tools/e2e/mode-switch.mjs"], ["mode-switch"]],
   [["src/persist/slots.ts", "src/persist/cloud.ts"], ["cloud", "new-game", "stats"]],
   // The tests' setup (what the game loads on its own, loaded before each test file).
   ["src/test-setup.ts", []],
