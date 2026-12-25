@@ -538,6 +538,9 @@ export class Game {
     this.riverBoats.clear();
     this.ferriesView.clear();
     this.yardsView.clear();
+    // (Car ids start again in each world: the last one's models would be drawn for other cars.)
+    this.trainView.clear();
+    this.cranesPosed.clear();
     this.layout = world.layout;
     this.sim = world.sim;
     this.landscape = world.landscape;
