@@ -12,7 +12,8 @@
 //
 // Groups (each on fresh phones, so each can run alone: E2E_ONLY): `sheet` (the title's sheet, Back, Flat, ☰ New game,
 // on its side, Mountainous, Sandbox's New map), `seed-water` (the seed and the water rows, kept; every chip's name
-// fits at seven sizes), `water-steps` and `hill-steps` (the starter map at each step, a picture each).
+// fits at seven sizes), `modes` (Game to Sandbox and back by the title: each railway as it was left), `water-steps` and
+// `hill-steps` (the starter map at each step, a picture each).
 //
 // On lib/boot.mjs's defaults (the test clock, DPR 1): nothing here waits on game time, and every check is of layout
 // in CSS pixels or of the land made.
@@ -345,6 +346,79 @@ suite.add("seed-water", async () => {
     const got = [lines(s.chips), lines(s.water), lines(s.coast)];
     check(`at ${w}×${h}: every chip's name fits it (Mountainous too), each row's steps ${want.join("/")} line(s)`, spilt.length === 0 && got.join() === want.join() && s.scrollW <= w, JSON.stringify({ spilt: spilt.map((c) => [c.label, c.spill, c.w]), got, scrollW: s.scrollW }));
   }
+  await ctx.close();
+});
+
+// ---- Game to Sandbox and back, by the title: a railway opened isn't changed by the other mode's rules ----
+/** The railway in play: the depots at kit pieces, and Game mode's coins and squares dug. */
+const railway = (p) =>
+  p.evaluate(() => {
+    const w = window.woodrail;
+    const depots = w.economy.allDepots().map((d) => `${d.role}:${w.layout.getPiece(d.pieceId)?.type ?? "gone"}`);
+    return { depots: depots.length, kits: depots.filter((d) => d.includes(":kit-")), coins: Math.floor(w.progress().coins), dug: w.progress().dug };
+  });
+/** The last layout edit of each mode's railway, as cloud saves note it (null: a build with no cloud, `VITE_CLOUD_URL`). */
+const layoutEdits = (p) =>
+  p.evaluate(() => {
+    const m = JSON.parse(localStorage.getItem("woodrail.cloud.v1") ?? "null")?.modes;
+    return m ? { game: m.game.layoutAt, sandbox: m.sandbox.layoutAt } : null;
+  });
+const toTitle = async (p) => {
+  await tap(p, ".hud button[title='Menu'], button[aria-label='Menu']");
+  await tap(p, ".menu .menu-item", "Title");
+  await titleUp(p);
+};
+suite.add("modes", async () => {
+  const { ctx, p } = await phone();
+  await p.goto(await e2e.url());
+  await titleUp(p);
+  await tap(p, ".title-card.mode-game .title-buttons .chip", "New game");
+  await tap(p, ".new-game-start");
+  await inGame(p);
+  await skipCoach(p);
+  // (A shortcut in setup: the pieces put straight on the layout, not bought. A gantry crane is a yard machine in Game
+  // mode and a depot that's never empty in Sandbox.)
+  await p.evaluate(() => {
+    const w = window.woodrail;
+    const at = w.landscape.towns[0].centre;
+    w.layout.addPiece("kit-gantry-crane", { x: at.x + 1500, z: at.z + 1500, heading: 0 });
+    w.progress().coins = 1000;
+  });
+  const game = await railway(p);
+  await toTitle(p);
+  await tap(p, ".title-card.mode-sandbox .title-buttons .chip", "New map");
+  await tap(p, ".new-game-start");
+  await inGame(p, "sandbox");
+  // (Track two levels under a town, dug for coins in Game mode; a halt, a town's stop there and only track here.)
+  await p.evaluate(() => {
+    const w = window.woodrail;
+    const at = w.landscape.towns[0].centre;
+    w.layout.addPiece("straight-216", { x: at.x - 108, z: at.z, heading: 0 }, -96);
+    w.layout.addPiece("kit-country-halt", { x: at.x + 1500, z: at.z + 1500, heading: 0 });
+  });
+  const sandbox = await railway(p);
+  await toTitle(p);
+  const edits = await layoutEdits(p);
+  await tap(p, ".title-card.mode-game .title-buttons .chip", "Continue");
+  await inGame(p);
+  const game2 = await railway(p);
+  check("Game after Sandbox: its gantry crane is still a yard machine, not a depot that's never empty; the coins as they were", JSON.stringify(game2) === JSON.stringify(game), JSON.stringify({ game, game2 }));
+  await toTitle(p);
+  await tap(p, ".title-card.mode-sandbox .title-buttons .chip", "Continue");
+  await inGame(p, "sandbox");
+  const sandbox2 = await railway(p);
+  check("Sandbox after Game: its halt is still only track", JSON.stringify([sandbox2.depots, sandbox2.kits]) === JSON.stringify([sandbox.depots, sandbox.kits]), JSON.stringify({ sandbox, sandbox2 }));
+  check("…and its track under a town cost Game mode's railway nothing", sandbox2.coins === game.coins && sandbox2.dug === game.dug, JSON.stringify({ game, sandbox2 }));
+  if (edits) check("…neither railway noted as edited by being opened", JSON.stringify(await layoutEdits(p)) === JSON.stringify(edits), JSON.stringify({ edits, now: await layoutEdits(p) }));
+  await toTitle(p);
+  await tap(p, ".title-card.mode-game .title-buttons .chip", "Continue");
+  await inGame(p);
+  await p.reload();
+  await titleUp(p);
+  await tap(p, ".title-card.mode-game .title-buttons .chip", "Continue");
+  await inGame(p);
+  const kept = await railway(p);
+  check("…and the same after a reload", JSON.stringify(kept) === JSON.stringify(game), JSON.stringify({ game, kept }));
   await ctx.close();
 });
 
