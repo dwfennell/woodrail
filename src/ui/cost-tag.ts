@@ -1,9 +1,18 @@
+import { tr } from "../i18n";
 import { COIN_ICON } from "../economy/cargo";
 import { iconCounts, type Bag } from "../economy/goods";
 
 /** A tray badge's cost, short: "30\uE000 10🪨 100🪙" (goods by icon, in cargo order, then coins). */
 export function costTag(cost: Bag, coins = 0): string {
   return [iconCounts(cost), coins > 0 ? `${coins}${COIN_ICON}` : ""].filter(Boolean).join(" ");
+}
+
+/** What's still short of a price: "3\uE000 more at the workshop and 20🪙 more" (one part alone where the other's there). */
+export function moreNeeded(goods: Bag, coins: number): string {
+  const g = costTag(goods);
+  const c = costTag({}, coins);
+  if (g && c) return tr("{goods} more at the workshop and {coins} more", { goods: g, coins: c });
+  return g ? tr("{goods} more at the workshop", { goods: g }) : c ? tr("{coins} more", { coins: c }) : "";
 }
 
 /** A piece made from the tray but not put down, given back: "Switch back in the box, 3\uE000 returned". */

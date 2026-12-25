@@ -1,5 +1,7 @@
-import { CARGO, GOODS_ICON, STORE_MODES, type CargoKind, type StoreMode } from "../economy";
+import { mid, type Msg, say, tr } from "../i18n";
+import { GOODS_ICON, STORE_MODES, type CargoKind, type StoreMode } from "../economy";
 import { wagonTag } from "../economy/wagons";
+import { goodsName } from "../economy/cargo";
 import { GIVES_MODE_ICON, GIVES_MODE_WORDS, GIVES_MODES, WAGON_MODE_ICON, WAGON_MODE_WORDS, WAGON_MODES, STORE_ADD, STORE_MODE_ICON, STORE_MODE_WORDS, STORE_OTHERS, stockLine } from "../game/warehouse-text";
 
 /** One good on a warehouse's card: how many it holds, what it lets trains do with it, and whether it's on its list. */
@@ -33,7 +35,7 @@ export interface StoreView {
 /** The words and pictures of one set of choices: a warehouse's four, or an industry's two. */
 interface Choices {
   readonly modes: readonly StoreMode[];
-  readonly words: Partial<Record<StoreMode, string>>;
+  readonly words: Partial<Record<StoreMode, Msg>>;
   readonly icons: Partial<Record<StoreMode, string>>;
 }
 const STORE: Choices = { modes: STORE_MODES, words: STORE_MODE_WORDS, icons: STORE_MODE_ICON };
@@ -43,13 +45,14 @@ const WAGON: Choices = { modes: WAGON_MODES, words: WAGON_MODE_WORDS, icons: WAG
 /** The choice for one good (`kind` "": any other good), each a 44 px button with its picture and its name. */
 function choice(c: Choices, kind: CargoKind | "", mode: StoreMode, what: string): string {
   return `<div class="store-modes" role="group" aria-label="${what}">${c.modes
-    .map((m) => `<button class="chip store-mode${m === mode ? " active" : ""}" data-kind="${kind}" data-mode="${m}" aria-pressed="${m === mode}" aria-label="${c.words[m]}" title="${c.words[m]}">${c.icons[m]}</button>`)
+    .map((m) => [m, say(c.words[m]!)] as const)
+    .map(([m, word]) => `<button class="chip store-mode${m === mode ? " active" : ""}" data-kind="${kind}" data-mode="${m}" aria-pressed="${m === mode}" aria-label="${word}" title="${word}">${c.icons[m]}</button>`)
     .join("")}</div>`;
 }
 
 /** A row: the good's name and count over what it's set to (in words), then its buttons. */
 function row(c: Choices, kind: CargoKind | "", name: string, sub: string, mode: StoreMode, unlist: boolean): string {
-  const off = unlist ? `<button class="store-unlist" data-unlist="${kind}" aria-label="Take ${name} off the list" title="Take off the list">✕</button>` : "";
+  const off = unlist ? `<button class="store-unlist" data-unlist="${kind}" aria-label="${tr("Take {goods} off the list", { goods: name })}" title="${tr("Take off the list")}">✕</button>` : "";
   return `<div class="store-row${mode === "off" ? " closed" : ""}"><div class="store-what"><span class="store-line"><span class="store-name">${name}</span>${off}</span><span class="store-sub">${sub}</span></div>${choice(c, kind, mode, name)}</div>`;
 }
 
@@ -60,7 +63,7 @@ function row(c: Choices, kind: CargoKind | "", name: string, sub: string, mode: 
 function levelLine(r: StoreRow, name: string): string {
   if (r.level === undefined || r.mode === "out" || r.mode === "off") return "";
   const most = r.most ?? r.cap;
-  return `<div class="store-level"><span class="store-sub">${stockLine(r.count, r.level)}</span><button class="chip text" data-stock="${r.kind}" data-step="-1" aria-label="Keep fewer ${name}"${r.level <= 0 ? " disabled" : ""}>−</button><button class="chip text" data-stock="${r.kind}" data-step="1" aria-label="Keep more ${name}"${r.level >= most ? " disabled" : ""}>+</button></div>`;
+  return `<div class="store-level"><span class="store-sub">${stockLine(r.count, r.level)}</span><button class="chip text" data-stock="${r.kind}" data-step="-1" aria-label="${tr("Keep fewer {goods}", { goods: name })}"${r.level <= 0 ? " disabled" : ""}>−</button><button class="chip text" data-stock="${r.kind}" data-step="1" aria-label="${tr("Keep more {goods}", { goods: name })}"${r.level >= most ? " disabled" : ""}>+</button></div>`;
 }
 
 /** The warehouse's goods rows, "Any other goods", and "+ Add a good" (with its picker open: the goods to add). */
@@ -71,14 +74,14 @@ export function storeHtml(v: StoreView, adding: boolean): string {
   const wagon = (k: CargoKind) => (v.wagon ? "" : wagonTag(k) ? ` · ${wagonTag(k)}` : "");
   const rows = v.rows
     .map((r) => {
-      const name = `${GOODS_ICON[r.kind]} ${CARGO[r.kind].label}`;
-      return row(c, r.kind, name, `${r.cap > 0 ? `${r.count}/${r.cap} · ` : ""}${c.words[r.mode]}${wagon(r.kind)}`, r.mode, c === STORE && r.listed && r.count === 0) + (c === STORE ? levelLine(r, CARGO[r.kind].label.toLowerCase()) : "");
+      const name = `${GOODS_ICON[r.kind]} ${goodsName(r.kind)}`;
+      return row(c, r.kind, name, `${r.cap > 0 ? `${r.count}/${r.cap} · ` : ""}${say(c.words[r.mode]!)}${wagon(r.kind)}`, r.mode, c === STORE && r.listed && r.count === 0) + (c === STORE ? levelLine(r, mid(goodsName(r.kind))) : "");
     })
     .join("");
-  const others = v.others === null ? "" : row(c, "", STORE_OTHERS, STORE_MODE_WORDS[v.others], v.others, false);
+  const others = v.others === null ? "" : row(c, "", say(STORE_OTHERS), say(STORE_MODE_WORDS[v.others]), v.others, false);
   const add = v.addable.length
-    ? `<button class="chip text store-add${adding ? " active" : ""}" data-add aria-expanded="${adding}">${STORE_ADD}</button>` +
-      (adding ? `<div class="store-pick" role="group" aria-label="Goods to add">${v.addable.map((k) => `<button class="chip text" data-list="${k}">${GOODS_ICON[k]} ${CARGO[k].label}</button>`).join("")}</div>` : "")
+    ? `<button class="chip text store-add${adding ? " active" : ""}" data-add aria-expanded="${adding}">${say(STORE_ADD)}</button>` +
+      (adding ? `<div class="store-pick" role="group" aria-label="${tr("Goods to add")}">${v.addable.map((k) => `<button class="chip text" data-list="${k}">${GOODS_ICON[k]} ${goodsName(k)}</button>`).join("")}</div>` : "")
     : "";
   return rows + others + add;
 }

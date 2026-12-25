@@ -1,7 +1,6 @@
 import { Vector3 } from "three";
 import type { ToyAudio } from "../audio/audio";
 import { CARRIES } from "../economy/cargo";
-import { total } from "../economy/goods";
 import type { Editor } from "../editor/editor";
 import { lazy } from "../lib/lazy";
 import { saveTips } from "../persist/save";
@@ -9,12 +8,12 @@ import { paintable } from "../render/train-models";
 import type { CarLook } from "../sim";
 import { connectorRef, createWorldConnector } from "../track";
 import type { Hud } from "../ui/hud";
-import { costTag } from "../ui/cost-tag";
+import { moreNeeded } from "../ui/cost-tag";
 import { loadPaintSheet } from "../ui/lazy-chunks";
 import { STATUS_HOLD_MS } from "./boot-env";
 import { frameDistance } from "./camera-director";
 import { canContinue, continueOn } from "./continue-on";
-import { CRANE_TEXT } from "./crane-text";
+import { carriesOnText, CRANE_TEXT } from "./crane-text";
 import { craftNow, craftShort } from "./crafting";
 import { decoupleWords } from "./decouple-words";
 import { addTipped, emptyWords, type Tipped } from "./empty-words";
@@ -33,10 +32,10 @@ import { placeName, routeStops } from "./route-stops";
 import { priceOf } from "./specialty";
 import { swapChoices, swapEngine, swappedWords, swapRefusal, SWAP_WHY, type SwapRules } from "./swap-engine";
 import { techOf } from "./tech";
-import { costText, engineThing, LOOK_TECH, ruleOf } from "./things";
+import { costText, engineThing, LOOK_TECH, thingName } from "./things";
 import { carLoadWords, trainSummary, type SummaryCar } from "./train-summary";
 import { DEPOT_NAMES } from "./world";
-import { mid, say, tr } from "../i18n";
+import { mid, say, tr, msg, type Msg } from "../i18n";
 
 /** Since when the open engine has stood at a stop (−1: it isn't): Leave now shows after LEAVE_SHOW_MS. */
 const LEAVE_SHOW_MS = 1200;
@@ -44,7 +43,9 @@ const LEAVE_SHOW_MS = 1200;
 const PLACE_NEAR = 900;
 /** The longest place name a card names a train by (two lines at 360 px, with the rest of the text). */
 const PLACE_NAME = 14;
-const REFUSED_WHY = { moving: "Stop the train first", alone: "Nothing coupled to uncouple", none: "" } as const;
+const REFUSED_WHY = { moving: msg("Stop the train first"), alone: msg("Nothing coupled to uncouple"), none: null } as const;
+
+const sayWhy = (why: Msg | null): string => (why ? say(why) : "");
 
 export interface EngineCardHost {
   readonly game: Game;
@@ -161,8 +162,8 @@ export class EngineCardController {
     const carId = interaction.openEngineCarId;
     if (carId === -1) return;
     const r = game.sim.runAround(carId);
-    if (r === "moving") return hud.toast("Stop the train to swap ends", false, 2500);
-    if (r === "no-room") return hud.toast("No room for the engine at the other end", false, 2500);
+    if (r === "moving") return hud.toast(tr("Stop the train to swap ends"), false, 2500);
+    if (r === "no-room") return hud.toast(tr("No room for the engine at the other end"), false, 2500);
     if (r === "none") return;
     audio.rotate();
     const found = game.sim.findCar(carId);
@@ -194,8 +195,8 @@ export class EngineCardController {
         const why = craftShort(world, progress, new Map([[id, 1]]));
         const cost = costText(priceOf(world, id));
         if (why === null) return { free, cost, short: null };
-        if (why === "no-workshop") return { free, cost, short: "None left: place your workshop to make one" };
-        return { free, cost, short: `None left: needs ${[total(why.goods) > 0 ? `${costTag(why.goods)} more at the workshop` : "", why.coins > 0 ? `${costTag({}, why.coins)} more` : ""].filter(Boolean).join(" and ")}` };
+        if (why === "no-workshop") return { free, cost, short: tr("None left: place your workshop to make one") };
+        return { free, cost, short: tr("None left: needs {more}", { more: moreNeeded(why.goods, why.coins) }) };
       },
     };
   }
@@ -210,7 +211,7 @@ export class EngineCardController {
     const rules = this.swapRules();
     const why = swapRefusal(game.world, carId, look, rules);
     if (why !== null) {
-      const text = why === "short" ? (rules?.supply(look).short ?? "") : SWAP_WHY[why];
+      const text = why === "short" ? (rules?.supply(look).short ?? "") : sayWhy(SWAP_WHY[why]);
       if (text) hud.toast(text, false, 2500);
       audio.refuse();
       return false;
@@ -234,7 +235,7 @@ export class EngineCardController {
     const refuse = (way: "undo" | "redo"): string | null => {
       const l = way === "undo" ? was : look;
       if (this.host.mode() !== "game" || !game.sim.findCar(carId) || this.host.progress().available(game.world, engineThing(l)) > 0) return null;
-      return `No ${ruleOf(engineThing(l))!.label.toLowerCase()} left to swap back`;
+      return tr("No {engine} left to swap back", { engine: mid(thingName(engineThing(l))) });
     };
     ed.recordRoutes({ undo: () => put(was), redo: () => put(look), refuse });
     hud.setHistory(ed.canUndo, ed.canRedo);
@@ -252,7 +253,7 @@ export class EngineCardController {
     const carId = interaction.openEngineCarId;
     if (carId === -1) return;
     const r = continueOn(game.sim, game.economy, carId);
-    if (r === "no-room") return hud.toast("No room to turn the train round here", false, 2500);
+    if (r === "no-room") return hud.toast(tr("No room to turn the train round here"), false, 2500);
     if (r !== "continued") return;
     hud.setContinue(false);
     const found = game.sim.findCar(carId);
@@ -287,8 +288,8 @@ export class EngineCardController {
     if (carId === -1) return;
     const before = game.sim.findCar(carId)?.train.id ?? -1;
     const r = game.sim.decouple(carId);
-    if (r.kind === "moving") return hud.toast("Stop the train to decouple", false, 2500);
-    if (r.kind === "alone") return hud.toast("Nothing coupled to uncouple there", false, 2500);
+    if (r.kind === "moving") return hud.toast(tr("Stop the train to decouple"), false, 2500);
+    if (r.kind === "alone") return hud.toast(tr("Nothing coupled to uncouple there"), false, 2500);
     if (r.kind !== "decoupled") return;
     audio.couple(0.6, 0);
     // The gap is only a few mm: say which part keeps the engine.
@@ -321,7 +322,7 @@ export class EngineCardController {
       if (t) addTipped(tipped, t);
     }
     if (tipped.length === 0) {
-      if (moving) hud.toast("Stop the train first", false, 2500);
+      if (moving) hud.toast(tr("Stop the train first"), false, 2500);
       return;
     }
     audio.load("log", 0.6, 0);
@@ -356,7 +357,7 @@ export class EngineCardController {
     const key = `${engineId}:${carId}:${game.economy.loadsVersion}:${standing}:${found.train.cars.length}`;
     if (key === this.emptyKey) return;
     this.emptyKey = key;
-    const why = standing ? "" : "Stop the train first";
+    const why = standing ? "" : tr("Stop the train first");
     const loaded = (id: number): boolean => game.economy.cargoOf(id).count > 0;
     const anyLoaded = engineId !== -1 && found.train.cars.some((c) => loaded(c.id));
     hud.setEmpty({ shown: engineId === -1 && loaded(carId), why }, { shown: anyLoaded, why });
@@ -540,15 +541,15 @@ export class EngineCardController {
   showCraneNews(): void {
     const { game, hud } = this.host;
     // (And trains called home by the Telegraph, come home: game/telegraph.ts.)
-    for (const engine of game.economy.drainCameHome()) hud.toast(`${game.sim.nameOf(engine)} is home`);
+    for (const engine of game.economy.drainCameHome()) hud.toast(tr("{name} is home", { name: game.sim.nameOf(engine) }));
     for (const e of game.economy.breakdown.drainEvents()) {
       if (e.kind === "sent") {
-        if (e.auto) hud.toast(CRANE_TEXT.auto);
+        if (e.auto) hud.toast(say(CRANE_TEXT.auto));
       } else if (e.kind === "rerailed" || e.kind === "removed") {
         const engine = e.kind === "rerailed" && e.goes ? game.sim.findCar(e.target)?.train.cars.find((c) => c.kind === "engine") : undefined;
-        hud.toast(engine ? CRANE_TEXT.carriesOn(game.sim.nameOf(engine.id)) : CRANE_TEXT[e.kind]);
+        hud.toast(engine ? carriesOnText(game.sim.nameOf(engine.id)) : say(CRANE_TEXT[e.kind]));
         this.host.scheduleSave();
-      } else hud.toast(CRANE_TEXT[e.why]);
+      } else hud.toast(say(CRANE_TEXT[e.why]));
     }
   }
 
@@ -560,7 +561,7 @@ export class EngineCardController {
     const b = found ? blockerOf(game.sim, game.economy, trainState(game.sim, game.economy, found.train, found.train.cars[found.index].lever, this.whyCantMove())) : null;
     if (!b || b.car < 0) return;
     const r = game.economy.breakdown.send(b.car, "remove");
-    hud.toast(r.ok ? CRANE_TEXT.sent : CRANE_TEXT[r.why]);
+    hud.toast(say(r.ok ? CRANE_TEXT.sent : CRANE_TEXT[r.why]));
   }
 
   /**
@@ -614,7 +615,7 @@ export class EngineCardController {
     const key = `${carId}:${swap}:${dec}:${engine}`;
     if (key === this.refusalsKey) return;
     this.refusalsKey = key;
-    hud.setCardRefusals(swap ? REFUSED_WHY[swap] : "", dec ? REFUSED_WHY[dec] : "", engine ? SWAP_WHY[engine] : "");
+    hud.setCardRefusals(swap ? sayWhy(REFUSED_WHY[swap]) : "", dec ? sayWhy(REFUSED_WHY[dec]) : "", engine ? sayWhy(SWAP_WHY[engine]) : "");
   }
 
   private summaryCar(c: { id: number; kind: string }): SummaryCar {

@@ -1,3 +1,4 @@
+import { msg, type Msg, say, tr } from "../i18n";
 import type { CargoKind } from "../economy";
 import { WAGON_NONE, WAGON_SAME } from "../game/warehouse-text";
 import { MAX_ENGINE_NAME } from "../sim/engine-names";
@@ -8,24 +9,24 @@ import { storeHtml } from "./store-rows";
 /** How long Delete cargo asks, waiting for the second tap (ms). */
 const ASK_MS = 4000;
 
-const SWAP_TITLE = "Move the engine to the other end of its train";
-const ENGINE_DECOUPLE_TITLE = "Uncouple the engine from its cars";
-const ENGINE_SWAP_TITLE = "Swap this engine for another kind: the train keeps its line, cars and name";
-const CAR_DECOUPLE_TITLE = "Uncouple this wagon (and those behind it) from the cars on the engine's side";
-const EMPTY_CAR_TITLE = "Tip this wagon's goods out (they're thrown away)";
-const EMPTY_TRAIN_TITLE = "Delete every wagon's cargo (it's gone: not unloaded anywhere). Tap, then tap again";
-const EMPTY_TRAIN_LABEL = "🗑 Delete cargo";
+const SWAP_TITLE = msg("Move the engine to the other end of its train");
+const ENGINE_DECOUPLE_TITLE = msg("Uncouple the engine from its cars");
+const ENGINE_SWAP_TITLE = msg("Swap this engine for another kind: the train keeps its line, cars and name");
+const CAR_DECOUPLE_TITLE = msg("Uncouple this wagon (and those behind it) from the cars on the engine's side");
+const EMPTY_CAR_TITLE = msg("Tip this wagon's goods out (they're thrown away)");
+const EMPTY_TRAIN_TITLE = msg("Delete every wagon's cargo (it's gone: not unloaded anywhere). Tap, then tap again");
+const EMPTY_TRAIN_LABEL = msg("🗑 Delete cargo");
 
 /**
  * Grey a button that would only be refused now (`why` says why, as its tooltip), or bring it back (`why` ""). It stays
  * in the tab order and keeps its place; a tap does nothing. Set only when it changes.
  */
-function setRefused(b: HTMLButtonElement, why: string, title: string): void {
+function setRefused(b: HTMLButtonElement, why: string, title: Msg): void {
   const off = why !== "";
   if ((b.getAttribute("aria-disabled") === "true") === off && (!off || b.title === why)) return;
   if (off) b.setAttribute("aria-disabled", "true");
   else b.removeAttribute("aria-disabled");
-  b.title = off ? why : title;
+  b.title = off ? why : say(title);
 }
 
 /** A little camera (Follow). */
@@ -124,18 +125,18 @@ export class TrainCards {
     this.engineCard.hidden = true;
     this.buildEngineTitle(h);
     // Follow (the camera rides along) in the top corner.
-    this.followBtn = button("", "Follow this train with the camera", h.follow, "corner follow");
+    this.followBtn = button("", tr("Follow this train with the camera"), h.follow, "corner follow");
     this.followBtn.innerHTML = CAMERA_ICON;
     this.engineCard.append(this.followBtn);
     // History (what it picked up and dropped off, stop by stop: ui/history-sheet.ts), the card's other tool, beside the
     // camera: the tools row under the line is full once Paint shows.
-    this.engineHistoryBtn = button("", "History: what this train picked up and dropped off lately", () => h.history?.(), "corner train-history");
+    this.engineHistoryBtn = button("", tr("History: what this train picked up and dropped off lately"), () => h.history?.(), "corner train-history");
     this.engineHistoryBtn.innerHTML = HISTORY_ICON;
     this.engineCard.append(this.engineHistoryBtn);
     // Top to bottom by purpose (impeccable critique of 2026-11-05, the user's layout B): what it carries, a line under
     // its name; what it's doing and the fix for it; Go or Stop, Leave now and the way; its line; the train's own tools.
     // What it carries, in one line, and Delete cargo beside it (two taps: the goods are gone, not unloaded anywhere).
-    this.emptyTrainBtn = button(EMPTY_TRAIN_LABEL, EMPTY_TRAIN_TITLE, () => this.askEmpty(h.emptyTrain), "chip text empty-all");
+    this.emptyTrainBtn = button(say(EMPTY_TRAIN_LABEL), say(EMPTY_TRAIN_TITLE), () => this.askEmpty(h.emptyTrain), "chip text empty-all");
     this.emptyTrainBtn.hidden = true;
     this.engineSummary.append(this.summaryAbout, this.summaryLoad);
     this.engineSummary.hidden = true;
@@ -145,10 +146,10 @@ export class TrainCards {
     // What it's doing, and beside it the fix (Show who's in the way, Send the crane): a row a thumb tall, so the card
     // keeps its height as the train goes from moving to stuck to waiting.
     this.engineStatus.setAttribute("aria-live", "polite");
-    this.showBlockerBtn = button("Show", "Show the train in the way", h.showBlocker, "chip text show-blocker");
-    this.sendCraneBtn = button("Send the crane", "The breakdown crane drives out and lifts the train in the way off the line", h.sendCrane, "chip text send-crane");
+    this.showBlockerBtn = button(tr("Show"), tr("Show the train in the way"), h.showBlocker, "chip text show-blocker");
+    this.sendCraneBtn = button(tr("Send the crane"), tr("The breakdown crane drives out and lifts the train in the way off the line"), h.sendCrane, "chip text send-crane");
     this.sendCraneBtn.hidden = true;
-    this.showSignalBtn = button("Signal", "Show the signal it's waiting at, and the line it guards", h.showWaitSignal, "chip text show-signal");
+    this.showSignalBtn = button(tr("Signal"), tr("Show the signal it's waiting at, and the line it guards"), h.showWaitSignal, "chip text show-signal");
     this.showSignalBtn.hidden = true;
     this.showBlockerBtn.hidden = true;
     this.blockerRow.append(this.showBlockerBtn, this.showSignalBtn, this.sendCraneBtn);
@@ -159,24 +160,24 @@ export class TrainCards {
     const controls = el("div", "engine-controls");
     // One big button: Go (the way the arrow shows) or Stop.
     // (Held at its stop for spacing: "Go now" sends it on with one tap, the lever as it is.)
-    this.goBtn = button("", "Go", () => h.lever(this.goNow && this.engineLever !== 0 ? (this.engineLever as -1 | 1) : this.engineLever !== 0 ? 0 : this.engineWay), "chip go");
+    this.goBtn = button("", tr("Go||the button that starts a train"), () => h.lever(this.goNow && this.engineLever !== 0 ? (this.engineLever as -1 | 1) : this.engineLever !== 0 ? 0 : this.engineWay), "chip go");
     // Which way: the arrow points where the train will go on screen; a tap turns it round (at once, if it's moving).
-    this.wayBtn = button("", "Which way it goes: tap to change", () => {
+    this.wayBtn = button("", tr("Which way it goes: tap to change"), () => {
       this.engineWay = this.engineWay === 1 ? -1 : 1;
       if (this.engineLever !== 0) h.lever(this.engineWay);
       else this.drawEngine();
     }, "chip way");
     this.wayBtn.innerHTML = `<span class="way-arrow">${WAY_ARROW}</span><span class="way-hint" aria-hidden="true">⇄</span>`;
     // Setting off: beside Go or Stop, where departing belongs (the row keeps its height; Go makes room).
-    this.continueBtn = button("Continue ▸", "Turn round now and go on to the next stop, engine first", h.continueOn, "chip text primary continue");
+    this.continueBtn = button(tr("Continue ▸"), tr("Turn round now and go on to the next stop, engine first"), h.continueOn, "chip text primary continue");
     this.continueBtn.hidden = true;
-    this.leaveNowBtn = button("Leave now ▸", "Go on from this stop now, with what it has (this stop only)", h.leaveNow, "chip text primary leave-now");
+    this.leaveNowBtn = button(tr("Leave now ▸"), tr("Go on from this stop now, with what it has (this stop only)"), h.leaveNow, "chip text primary leave-now");
     this.leaveNowBtn.hidden = true;
     // Swap ends, Decouple, Paint and Remove, always shown (they were behind a ⋯, a tap more than a player wanted): a
     // quieter row of their own under the line, Remove last and set apart.
-    this.swapBtn = button("Swap ends", SWAP_TITLE, h.swapEnds, "chip text swap-ends");
-    this.engineDecoupleBtn = button("Decouple", ENGINE_DECOUPLE_TITLE, h.decouple, "chip text decouple");
-    this.engineSwapBtn = button("Engine", ENGINE_SWAP_TITLE, () => h.swapEngine?.(), "chip text swap-engine");
+    this.swapBtn = button(tr("Swap ends"), say(SWAP_TITLE), h.swapEnds, "chip text swap-ends");
+    this.engineDecoupleBtn = button(tr("Decouple"), say(ENGINE_DECOUPLE_TITLE), h.decouple, "chip text decouple");
+    this.engineSwapBtn = button(tr("Engine"), say(ENGINE_SWAP_TITLE), () => h.swapEngine?.(), "chip text swap-engine");
     const engineActions = el("div", "engine-actions");
     engineActions.append(
       this.swapBtn,
@@ -184,11 +185,11 @@ export class TrainCards {
       this.engineSwapBtn,
       this.paintBtn,
       el("i", "engine-actions-gap"),
-      (this.engineRemoveBtn = button("Remove", "Put this train back in the box", h.removeTrain, "chip text danger remove")),
+      (this.engineRemoveBtn = button(tr("Remove"), tr("Put this train back in the box"), h.removeTrain, "chip text danger remove")),
     );
     this.paintBtn.type = "button";
-    this.paintBtn.textContent = "🎨 Paint";
-    this.paintBtn.title = "Paint this engine in your own colours";
+    this.paintBtn.textContent = tr("🎨 Paint");
+    this.paintBtn.title = tr("Paint this engine in your own colours");
     this.paintBtn.hidden = true;
     this.paintBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -215,18 +216,18 @@ export class TrainCards {
     this.engineExtra.hidden = true;
     this.engineCard.appendChild(this.engineExtra);
     this.engineCard.appendChild(engineActions);
-    this.engineCard.appendChild(button("✕", "Close", h.closeCards, "close"));
+    this.engineCard.appendChild(button("✕", tr("Close"), h.closeCards, "close"));
 
     // Wagon card
     this.carCard.hidden = true;
-    this.carCard.appendChild(el("div", "card-title", "Wagon"));
+    this.carCard.appendChild(el("div", "card-title", tr("Wagon")));
     this.carLoad.hidden = true;
-    this.emptyCarBtn = button("Empty", EMPTY_CAR_TITLE, h.emptyCar, "chip text empty-car");
+    this.emptyCarBtn = button(tr("Empty||tip a wagon's goods out"), say(EMPTY_CAR_TITLE), h.emptyCar, "chip text empty-car");
     this.emptyCarBtn.hidden = true;
     const carLoadRow = el("div", "car-load-row");
     carLoadRow.append(this.carLoad, this.emptyCarBtn);
     this.carCard.appendChild(carLoadRow);
-    this.carDecoupleBtn = button("Decouple", CAR_DECOUPLE_TITLE, h.decouple, "chip text decouple");
+    this.carDecoupleBtn = button(tr("Decouple"), say(CAR_DECOUPLE_TITLE), h.decouple, "chip text decouple");
     this.carGoods.hidden = true;
     this.carGoods.addEventListener("click", (e) => {
       const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
@@ -238,12 +239,12 @@ export class TrainCards {
     this.carCard.appendChild(this.carGoods);
     const carRow = el("div", "card-row");
     carRow.append(
-      button("Turn around", "Flip the wagon so its other magnet leads", h.turnCar, "chip text"),
+      button(tr("Turn around"), tr("Flip the wagon so its other magnet leads"), h.turnCar, "chip text"),
       this.carDecoupleBtn,
-      button("Remove", "Put this train back in the box", h.removeTrain, "chip text danger"),
+      button(tr("Remove"), tr("Put this train back in the box"), h.removeTrain, "chip text danger"),
     );
     this.carCard.appendChild(carRow);
-    this.carCard.appendChild(button("✕", "Close", h.closeCards, "close"));
+    this.carCard.appendChild(button("✕", tr("Close"), h.closeCards, "close"));
   }
 
   /** The engine card's title, the engine's name: tapped, a little text box to rename it (Enter or tapping away keeps it). */
@@ -251,11 +252,11 @@ export class TrainCards {
     const title = this.engineTitle;
     const input = this.engineNameInput;
     title.type = "button";
-    title.title = "Rename this engine";
+    title.title = tr("Rename this engine");
     input.type = "text";
     input.maxLength = MAX_ENGINE_NAME;
     input.hidden = true;
-    input.setAttribute("aria-label", "Engine's name");
+    input.setAttribute("aria-label", tr("Engine's name"));
     input.autocomplete = "off";
     input.spellcheck = false;
     input.enterKeyHint = "done";
@@ -294,8 +295,8 @@ export class TrainCards {
 
   /** The name the engine card's title shows. */
   setEngineName(name: string): void {
-    this.engineTitle.textContent = name || "Engine";
-    this.engineTitle.setAttribute("aria-label", `${name || "Engine"}: tap to rename`);
+    this.engineTitle.textContent = name || tr("Engine");
+    this.engineTitle.setAttribute("aria-label", tr("{name}: tap to rename", { name: name || tr("Engine") }));
   }
 
   showEngineCard(id: number, lever: number, following: boolean, name = ""): void {
@@ -325,7 +326,7 @@ export class TrainCards {
     if (lever !== 0) this.engineWay = lever > 0 ? 1 : -1;
     this.engineLever = lever;
     this.followBtn.classList.toggle("active", following);
-    this.followBtn.title = following ? "Following this train (tap to stop)" : "Follow this train with the camera";
+    this.followBtn.title = following ? tr("Following this train (tap to stop)") : tr("Follow this train with the camera");
     this.drawEngine();
   }
 
@@ -369,7 +370,7 @@ export class TrainCards {
     this.showBlockerBtn.hidden = !show;
     this.blockerRow.hidden = !show && this.showSignalBtn.hidden;
     this.showBlockerBtn.dataset.what = what;
-    const title = what === "points" ? "Show the points it's waiting at" : "Show the train in the way";
+    const title = what === "points" ? tr("Show the points it's waiting at") : tr("Show the train in the way");
     this.showBlockerBtn.title = title;
     this.showBlockerBtn.setAttribute("aria-label", title);
   }
@@ -423,7 +424,7 @@ export class TrainCards {
     b.textContent = label;
     b.classList.toggle("refused", !ready);
     b.setAttribute("aria-disabled", String(!ready));
-    b.title = why || "Park the Royal Train in its shed: off the track and its line till you bring it out";
+    b.title = why || tr("Park the Royal Train in its shed: off the track and its line till you bring it out");
   }
 
   setOverhaul(label: string, ready: boolean, why = ""): void {
@@ -435,7 +436,7 @@ export class TrainCards {
     b.textContent = label;
     b.classList.toggle("refused", !ready);
     b.setAttribute("aria-disabled", String(!ready));
-    b.title = why || "Overhaul this engine at the engine shed: it stands in the works for a while, then runs better";
+    b.title = why || tr("Overhaul this engine at the engine shed: it stands in the works for a while, then runs better");
   }
 
   /** Waiting under the crane for a full load (`Economy.waitingToFill`): Leave now shows. */
@@ -460,8 +461,8 @@ export class TrainCards {
     const now = moving && this.goNow;
     this.goBtn.classList.toggle("stop", moving && !now);
     // Go goes the way the arrow beside it shows (no triangle of its own pointing elsewhere).
-    this.goBtn.innerHTML = now ? "Go now" : moving ? `<span class="go-icon">■</span>Stop` : "Go";
-    this.goBtn.title = now ? "Go now, without waiting to space out" : moving ? "Stop" : "Go";
+    this.goBtn.innerHTML = now ? tr("Go now") : moving ? `<span class="go-icon">■</span>${tr("Stop||the button that stops a train")}` : tr("Go||the button that starts a train");
+    this.goBtn.title = now ? tr("Go now, without waiting to space out") : moving ? tr("Stop||the button that stops a train") : tr("Go||the button that starts a train");
     // The arrow's angle depends on the way chosen: redrawn on the next view update.
     this.shownAngle = NaN;
   }
@@ -489,7 +490,7 @@ export class TrainCards {
     const b = this.emptyTrainBtn;
     if (!b.classList.contains("asking")) {
       b.classList.add("asking");
-      b.textContent = "Delete cargo? Tap again";
+      b.textContent = tr("Delete cargo? Tap again");
       window.clearTimeout(this.emptyAsk);
       this.emptyAsk = window.setTimeout(() => this.stopEmptyAsk(), ASK_MS);
       return;
@@ -503,7 +504,7 @@ export class TrainCards {
     const b = this.emptyTrainBtn;
     if (!b.classList.contains("asking")) return;
     b.classList.remove("asking");
-    b.textContent = EMPTY_TRAIN_LABEL;
+    b.textContent = say(EMPTY_TRAIN_LABEL);
   }
 
   /**
@@ -541,8 +542,8 @@ export class TrainCards {
       return;
     }
     const rows = storeHtml({ wagon: true, others: null, addable: [], rows: view.rows.map((r) => ({ kind: r.kind, count: 0, cap: 0, mode: r.on ? "both" : "off", listed: true })) }, false);
-    const none = view.rows.every((r) => !r.on) ? `<div class="car-goods-none">${WAGON_NONE}</div>` : "";
-    const same = view.same ? `<button class="chip text car-goods-same" data-same>${WAGON_SAME}</button>` : "";
+    const none = view.rows.every((r) => !r.on) ? `<div class="car-goods-none">${say(WAGON_NONE)}</div>` : "";
+    const same = view.same ? `<button class="chip text car-goods-same" data-same>${say(WAGON_SAME)}</button>` : "";
     this.carGoods.innerHTML = rows + none + same;
     this.host.resized();
   }

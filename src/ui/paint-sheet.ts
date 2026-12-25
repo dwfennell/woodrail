@@ -1,7 +1,7 @@
 import { LIVERIES, ownColours, PAINT_COLOURS, paintState, stripeColours, type PaintState, type Stripe } from "../game/paint-shop";
 import type { Progress } from "../game/progress";
 import { townLevel } from "../game/towns";
-import { msg, say, tr, type Msg } from "../i18n";
+import { msg, say, tr, type Msg, mid, trn } from "../i18n";
 
 /** What each colour on the grid is called: its tooltip, and what a screen reader says (it read out "#2f6db5"). */
 export const PAINT_COLOUR_NAMES: Readonly<Record<string, Msg>> = {
@@ -82,17 +82,17 @@ export class PaintSheet {
     const head = document.createElement("div");
     head.className = "gs-head";
     const h = document.createElement("h2");
-    h.textContent = "🎨 Paint shop";
+    h.textContent = tr("🎨 Paint shop");
     const x = document.createElement("button");
     x.className = "close";
     x.type = "button";
     x.textContent = "✕";
-    x.title = "Close";
+    x.title = tr("Close");
     x.addEventListener("click", () => this.close());
     head.append(h, x);
     const sub = document.createElement("p");
     sub.className = "paint-sub";
-    sub.textContent = `Paint ${name} in your own colours. More colours as your towns grow.`;
+    sub.textContent = tr("Paint {name} in your own colours. More colours as your towns grow.", { name });
     const grid = document.createElement("div");
     grid.className = "paint-swatches";
     const states = new Map<string, PaintState>();
@@ -124,23 +124,23 @@ export class PaintSheet {
     if (this.on.ownOpen()) {
       const t = document.createElement("h3");
       t.className = "paint-title";
-      t.textContent = "Ready-made";
+      t.textContent = tr("Ready-made");
       grid.before(t);
     }
-    swatch("", "As it came", "#2d6b3f", "#c8442f", current === "" ? "✓" : "Free", current === "" ? "have" : "paint");
+    swatch("", tr("As it came"), "#2d6b3f", "#c8442f", current === "" ? "✓" : tr("Free||costs nothing"), current === "" ? "have" : "paint");
     for (const l of LIVERIES) {
       const s = paintState(p, l, current);
       const note = s === "have" ? "✓" : s === "locked" ? `🔒 ${townLevel(l.level).name}` : `${l.price} 🪙`;
-      swatch(l.id, l.label, l.body, l.trim, note, s, l.stripe);
+      swatch(l.id, say(l.label), l.body, l.trim, note, s, l.stripe);
     }
     const go = document.createElement("button");
     go.type = "button";
     go.className = "chip text primary paint-go";
     const chosen = this.chosen;
     const state = states.get(chosen) ?? "have";
-    const label = chosen === "" ? "as it came" : (LIVERIES.find((l) => l.id === chosen)?.label.toLowerCase() ?? "");
-    const price = LIVERIES.find((l) => l.id === chosen)?.price ?? 0;
-    go.textContent = state === "have" ? "Painted ✓" : state === "saving" ? "Research first" : state === "short" ? `Needs ${price} 🪙` : chosen === "" ? "Paint it as it came" : `Paint ${label} · ${price} 🪙`;
+    const livery = LIVERIES.find((l) => l.id === chosen);
+    const price = livery?.price ?? 0;
+    go.textContent = state === "have" ? tr("Painted ✓") : state === "saving" ? tr("Research first") : state === "short" ? tr("Needs {coins} 🪙", { coins: price }) : livery ? tr("Paint {colour} · {coins} 🪙", { colour: mid(say(livery.label)), coins: price }) : tr("Paint it as it came");
     go.disabled = state !== "paint";
     go.addEventListener("click", () => {
       if (this.on.paint(this.carId, chosen)) this.draw();
@@ -164,7 +164,7 @@ export class PaintSheet {
     const o = this.own;
     const t = document.createElement("h3");
     t.className = "paint-title";
-    t.textContent = "Your own colours";
+    t.textContent = tr("Your own colours");
     const row = document.createElement("div");
     row.className = "paint-own-row";
     const look = document.createElement("i");
@@ -179,7 +179,7 @@ export class PaintSheet {
       b.setAttribute("aria-pressed", String(o.part === part));
       const dot = document.createElement("i");
       dot.style.background = o[part];
-      b.append(dot, part === "body" ? "Body" : "Trim");
+      b.append(dot, part === "body" ? tr("Body||the main colour of an engine") : tr("Trim||the second colour of an engine"));
       b.addEventListener("click", () => {
         o.part = part;
         this.draw();
@@ -210,7 +210,7 @@ export class PaintSheet {
       w.type = "button";
       w.className = `chip text paint-wagons${o.wagons ? " on" : ""}`;
       w.setAttribute("aria-pressed", String(o.wagons));
-      w.textContent = `${o.wagons ? "✓ " : ""}And its ${wagons.length === 1 ? "wagon" : `${wagons.length} wagons`}`;
+      w.textContent = `${o.wagons ? "✓ " : ""}${trn(wagons.length, "And its wagon", "And its {n} wagons")}`;
       w.addEventListener("click", () => {
         o.wagons = !o.wagons;
         this.draw();
@@ -222,7 +222,7 @@ export class PaintSheet {
     const go = document.createElement("button");
     go.type = "button";
     go.className = "chip text primary paint-own-go";
-    go.textContent = pots < cars.length ? `Needs ${cars.length} 🎨 paint at the workshop (has ${pots})` : `Paint ${cars.length === 1 ? "it" : `all ${cars.length}`} · ${cars.length} 🎨 paint`;
+    go.textContent = pots < cars.length ? tr("Needs {coats} 🎨 paint at the workshop (has {pots})", { coats: cars.length, pots }) : trn(cars.length, "Paint it · {n} 🎨 paint", "Paint all {n} · {n} 🎨 paint");
     go.disabled = pots < cars.length;
     go.addEventListener("click", () => {
       if (this.on.paintOwn(cars, o.body, o.trim)) {

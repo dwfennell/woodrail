@@ -1,7 +1,8 @@
+import { msg, type Msg, say, tr, trn } from "../i18n";
 import type { Economy } from "../economy";
 import type { CarLook, Sim, Train } from "../sim";
 import { isRack, type Layout } from "../track";
-import { ENGINES } from "./engines";
+import { anEngine, ENGINES } from "./engines";
 import { speedWord } from "./train-summary";
 
 /**
@@ -21,15 +22,15 @@ const SPECIAL: ReadonlySet<CarLook> = new Set<CarLook>(["metro", "royal", "flyer
 export type SwapRefusal = "none" | "moving" | "crane" | "special" | "locked" | "short" | "rack" | "same";
 
 /** Why a swap is refused, as the card's greyed button and the sheet say it ("" for the ones nothing need say). */
-export const SWAP_WHY: Record<SwapRefusal, string> = {
-  none: "",
-  moving: "Stop the train first",
-  crane: "Not while the crane has it",
-  special: "This train keeps its own engine",
-  locked: "Not learned yet",
-  short: "None left",
-  rack: "Bring it off the rack first",
-  same: "",
+export const SWAP_WHY: Record<SwapRefusal, Msg | null> = {
+  none: null,
+  moving: msg("Stop the train first"),
+  crane: msg("Not while the crane has it"),
+  special: msg("This train keeps its own engine"),
+  locked: msg("Not learned yet"),
+  short: msg("None left"),
+  rack: msg("Bring it off the rack first"),
+  same: null,
 };
 
 /** What a swap looks at: the sim, the track (racks), and the breakdown cranes' jobs. */
@@ -110,19 +111,19 @@ export function swapChoices(w: SwapWorld, carId: number, rules: SwapRules | null
   }
   return SWAP_LOOKS.map((look) => {
     const e = ENGINES[look]!;
-    const label = capital(e.label);
-    const stats = rules ? `Pulls ${e.pulls} · ${speedWord(e.speed)}` : "";
-    if (look === now) return { look, label, stats, note: "This one", state: "current" };
+    const label = capital(say(e.label));
+    const stats = rules ? tr("Pulls {pulls} · {speed}", { pulls: e.pulls, speed: speedWord(e.speed) }) : "";
+    if (look === now) return { look, label, stats, note: tr("This one"), state: "current" };
     const needs = rules?.locked(look);
-    if (needs) return { look, label, stats, note: `Learn ${needs} first`, state: "locked" };
+    if (needs) return { look, label, stats, note: tr("Learn {research} first", { research: needs }), state: "locked" };
     const s = rules?.supply(look);
     if (s && s.free === 0 && s.short) return { look, label, stats, note: s.short, state: "short" };
     // (Where it comes from: the toy box, or made on the tap at its price.)
-    const from = s ? (s.free > 0 ? `${s.free} in the tray` : `Make one: ${s.cost}`) : "";
+    const from = s ? (s.free > 0 ? tr("{n} in the tray", { n: s.free }) : tr("Make one: {cost}", { cost: s.cost })) : "";
     const row = (note: string, state: SwapChoice["state"]): SwapChoice => ({ look, label, stats, note: [from, note].filter(Boolean).join(" · "), state });
-    if (rules && others + e.pulls < cars) return row(`Too weak for ${cars} cars`, "warn");
-    if (rules && e.electric) return row("Needs ⚡ power, else steam speed", "ok");
-    if (e.rack) return row("Climbs racks", "ok");
+    if (rules && others + e.pulls < cars) return row(trn(cars, "Too weak for {n} car", "Too weak for {n} cars"), "warn");
+    if (rules && e.electric) return row(tr("Needs ⚡ power, else steam speed"), "ok");
+    if (e.rack) return row(tr("Climbs racks"), "ok");
     return row("", "ok");
   });
 }
@@ -137,7 +138,8 @@ export function swapEngine(w: SwapWorld, carId: number, look: CarLook, rules: Sw
 
 /** "Rowan is a goods engine now", and in Game mode where the old one (`was`) went: "· the tank engine is in the tray". */
 export function swappedWords(name: string, look: CarLook, was: CarLook | null = null): string {
-  const label = (ENGINES[look] ?? ENGINES.classic!).label;
-  const old = was === null ? "" : ` · the ${(ENGINES[was] ?? ENGINES.classic!).label} is in the tray`;
-  return `${name || "The train"} is ${/^[aeiou]/.test(label) ? "an" : "a"} ${label} now${old}`;
+  const engine = anEngine((ENGINES[look] ?? ENGINES.classic!).label);
+  const who = name || tr("The train");
+  if (was === null) return tr("{name} is {engine} now", { name: who, engine });
+  return tr("{name} is {engine} now · the {old} is in the tray", { name: who, engine, old: say((ENGINES[was] ?? ENGINES.classic!).label) });
 }

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import type { SwapChoice } from "../game/swap-engine";
 import type { CarLook } from "../sim";
 
@@ -52,18 +53,18 @@ export class EngineSheet {
     const head = document.createElement("div");
     head.className = "gs-head";
     const h = document.createElement("h2");
-    h.textContent = "Swap engine";
+    h.textContent = tr("Swap engine");
     const x = document.createElement("button");
     x.className = "close";
     x.type = "button";
     x.textContent = "✕";
-    x.title = "Close";
-    x.setAttribute("aria-label", "Close");
+    x.title = tr("Close");
+    x.setAttribute("aria-label", tr("Close"));
     x.addEventListener("click", () => this.close());
     head.append(h, x);
     const sub = document.createElement("p");
     sub.className = "paint-sub";
-    sub.textContent = `A new engine for ${name}: it keeps its name, line, cars and loads.`;
+    sub.textContent = tr("A new engine for {name}: it keeps its name, line, cars and loads.", { name });
     const list = document.createElement("div");
     list.className = "engine-choices";
     for (const c of this.on.choices(this.carId)) {

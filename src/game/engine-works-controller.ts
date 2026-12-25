@@ -1,3 +1,4 @@
+import { say, tr } from "../i18n";
 import type { AppContext } from "./app-context";
 import { earned } from "./grand";
 import type { JournalEntry, NoteInput } from "./journal";
@@ -30,7 +31,7 @@ export class EngineWorksController {
     interaction.onPieceCard = (pieceId) => {
       if (host.mode() !== "game" || game.layout.getPiece(pieceId)?.type !== ROYAL_SHED) return;
       const inside = inShed(game.world, host.progress());
-      hud.showShedRow(inside ? "👑 Bring out the Royal Train" : royalEngine(game.world) !== -1 ? "The Royal Train is out" : "", inside, () => this.royalBringOut());
+      hud.showShedRow(inside ? tr("👑 Bring out the Royal Train") : royalEngine(game.world) !== -1 ? tr("The Royal Train is out") : "", inside, () => this.royalBringOut());
     };
     // The engine card's own (src/game/engine-card-controller.ts), and its Overhaul and To the shed.
     const cardShown = hud.onEngineCardShown;
@@ -48,7 +49,7 @@ export class EngineWorksController {
     if (this.host.mode() !== "game" || id === -1) return hud.setOverhaul("", false);
     const v = overhaulView(game.world, this.host.progress(), id, (game.sim.findCar(id)?.train.cars.some((c) => c.kind === "engine" && c.lever !== 0)) ?? false);
     if (v.state === "closed" || v.state === "special") return hud.setOverhaul("", false);
-    const why = v.state === "moving" ? "Stop the train first: it goes into the works standing" : v.state === "saving" ? "Research is waiting for coins: it comes first" : v.state === "works" ? `In the works: back ${GRADES[v.grade]?.name ?? "better"} soon` : "";
+    const why = v.state === "moving" ? tr("Stop the train first: it goes into the works standing") : v.state === "saving" ? tr("Research is waiting for coins: it comes first") : v.state === "works" ? GRADES[v.grade] ? tr("In the works: back {overhaul} soon", { overhaul: say(GRADES[v.grade].name) }) : tr("In the works: back better soon") : "";
     hud.setOverhaul(v.label, v.state === "ready", why);
   };
 
@@ -66,7 +67,7 @@ export class EngineWorksController {
     }
     hud.setCoins(progress.coins);
     const next = GRADES[v.grade];
-    hud.toast(`🔧 ${game.sim.nameOf(id) ?? "The engine"} is in the works: back ${next.name} (${next.gives}) in a moment`, true, 4200);
+    hud.toast(tr("🔧 {engine} is in the works: back {overhaul} ({gives}) in a moment", { engine: game.sim.nameOf(id) || tr("The engine"), overhaul: say(next.name), gives: say(next.gives) }), true, 4200);
     audio.tap();
     this.showOverhaul();
     scheduleSave();
@@ -81,7 +82,7 @@ export class EngineWorksController {
     const id = interaction.openEngineCarId;
     if (this.host.mode() !== "game" || id === -1 || game.sim.lookOf(id) !== "royal" || !game.economy.royalShed) return hud.setRoyalShed("", false);
     const why = toShedWhy(game.world, id);
-    hud.setRoyalShed("👑 To the shed", why === "", why);
+    hud.setRoyalShed(tr("👑 To the shed"), why === "", why);
   };
 
   /** To the shed: the Royal Train parked off the track and its line, its cards closed, the toast. */
@@ -99,7 +100,7 @@ export class EngineWorksController {
     hud.hideCards();
     interaction.clearSelection();
     hud.refreshTrayBadges();
-    hud.toast(`👑 ${name || "The Royal Train"} is in the Royal shed. Tap the shed to bring it out`, false, 3600);
+    hud.toast(tr("👑 {name} is in the Royal shed. Tap the shed to bring it out", { name: name || tr("The Royal Train") }), false, 3600);
     audio.tap();
     game.trackChanged();
     scheduleSave();
@@ -110,13 +111,13 @@ export class EngineWorksController {
     const { game, hud, interaction, audio, scheduleSave } = this.host;
     const engine = bringOut(game.world, this.host.progress());
     if (engine === -1) {
-      hud.toast("No room on the shed's road: clear it first", false, 3000);
+      hud.toast(tr("No room on the shed's road: clear it first"), false, 3000);
       return audio.refuse();
     }
     hud.refreshTrayBadges();
     game.trackChanged();
     interaction.openEngineCard(engine);
-    hud.toast(`👑 ${game.sim.nameOf(engine) || "The Royal Train"} is out of its shed`, false, 3200);
+    hud.toast(tr("👑 {name} is out of its shed", { name: game.sim.nameOf(engine) || tr("The Royal Train") }), false, 3200);
     audio.news("done");
     scheduleSave();
   }
@@ -127,7 +128,7 @@ export class EngineWorksController {
     const progress = this.host.progress();
     if (!game.economy.royalShed && earned(game.world, "royal-train") && grantOld(game.world, progress, true)) {
       hud.refreshTrayBadges();
-      hud.toast("👑 The Royal Train has a shed now: it's in the tray, Industries tab, Stations. Tap to see it", true, 6000, () => hud.openTray("industries", "Stations"));
+      hud.toast(tr("👑 The Royal Train has a shed now: it's in the tray, Industries tab, Stations. Tap to see it"), true, 6000, () => hud.openTray("industries", "Stations"));
       hud.trayLearned();
       scheduleSave();
       scheduleSave("progress");
@@ -141,7 +142,7 @@ export class EngineWorksController {
     const began = visitTick(game.world, seconds, royalAt(game.world), (townId) => statusOf(game.world, townId).level);
     for (const id of began) {
       const t = game.landscape.towns.find((x) => x.id === id);
-      if (t) note({ kind: "milestone", text: `👑 A royal visit to ${t.name}! The town keeps a 😊 for a month`, place: { x: t.centre.x, z: t.centre.z } }, 4200);
+      if (t) note({ kind: "milestone", text: tr("👑 A royal visit to {town}! The town keeps a 😊 for a month", { town: t.name }), place: { x: t.centre.x, z: t.centre.z } }, 4200);
     }
     if (began.length > 0) {
       this.host.rewardsChanged();
@@ -155,7 +156,7 @@ export class EngineWorksController {
     const out = overhaulTick(game.world, seconds);
     for (const id of out) {
       const grade = gradeOf(game.world, id);
-      hud.toast(`✨ ${game.sim.nameOf(id) ?? "The engine"} is out of the works: ${GRADES[grade - 1].name}, ${GRADES[grade - 1].gives}`, true, 4200);
+      hud.toast(tr("✨ {engine} is out of the works: {overhaul}, {gives}", { engine: game.sim.nameOf(id) || tr("The engine"), overhaul: say(GRADES[grade - 1].name), gives: say(GRADES[grade - 1].gives) }), true, 4200);
     }
     if (out.length > 0) {
       this.showOverhaul();

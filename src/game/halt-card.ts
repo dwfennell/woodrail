@@ -1,8 +1,9 @@
+import { msg, say, tr } from "../i18n";
 import { connectorRef, getPieceDef, type Layout, type PieceTypeId } from "../track";
 import { CELL } from "../landscape";
 import { pieceInfo } from "../ui/piece-info";
 import { haltBaseName, nameHalt, squaresFrom } from "./halt-names";
-import { HALT_KITS, HALT_REACH, haltChoices, isSightStop, METRO_ENTRANCE, METRO_KIT, stopTown, type World } from "./world";
+import { HALT_KITS, HALT_REACH, haltChoices, isSightStop, METRO_KIT, stopTown, type World } from "./world";
 
 /**
  * An extra stop's card (Game mode's halts, `HALT_KITS`): its own name, the town it serves or why it serves none, a
@@ -22,13 +23,13 @@ export interface HaltCardView {
 }
 
 /** A two-platform station's second road: only of use once points join both its ends to the line. */
-export const TWO_ROADS_HELP = "Its second road helps only once points join both its ends, making a passing loop";
+export const TWO_ROADS_HELP = msg("Its second road helps only once points join both its ends, making a passing loop");
 
 /** Said of a halt with no track joined to it. */
-export const NOT_JOINED = "Serves no town yet: it isn't joined to the track. Lay track to its ends";
+export const NOT_JOINED = msg("Serves no town yet: it isn't joined to the track. Lay track to its ends");
 
 /** Said of a halt with no town near (one moved away from it). */
-export const TOO_FAR = `Serves no town: it's too far from any. A halt serves a town within ${Math.round(HALT_REACH / CELL)} squares`;
+export const tooFar = (): string => tr("Serves no town: it's too far from any. A halt serves a town within {n} squares", { n: Math.round(HALT_REACH / CELL) });
 
 /** Is any of the piece's road ends joined to other track? A few map lookups. */
 export function joinedToTrack(layout: Layout, pieceId: number): boolean {
@@ -54,7 +55,7 @@ export function haltCard(world: Pick<World, "layout" | "economy" | "landscape">,
   const d = world.economy.depotAtPiece(pieceId);
   const town = d ? world.landscape.towns.find((t) => t.id === d.townId) : undefined;
   const title = d?.name ?? kind;
-  const help = type === "kit-two-platform-station" ? TWO_ROADS_HELP : "";
+  const help = type === "kit-two-platform-station" ? say(TWO_ROADS_HELP) : "";
   const near = stopTown(world.landscape, type, p.pose);
   // The other towns nearly as near, to serve instead (a chip each): offered joined or not, so a halt can be made the
   // right town's before its track is laid.
@@ -62,14 +63,17 @@ export function haltCard(world: Pick<World, "layout" | "economy" | "landscape">,
     d && town && near
       ? haltChoices(world.landscape, type, p.pose)
           .filter((t) => t.id !== town.id)
-          .map((t) => ({ townId: t.id, label: `Serve ${t.name} instead`, title: `${t.name} is ${squaresFrom(t, p.pose)} squares away, ${town.name} ${squaresFrom(town, p.pose)}` }))
+          .map((t) => ({ townId: t.id, label: tr("Serve {town} instead", { town: t.name }), title: tr("{town} is {n} squares away, {other} {m}", { town: t.name, n: squaresFrom(t, p.pose), other: town.name, m: squaresFrom(town, p.pose) }) }))
       : [];
   const none = (serves: string) => ({ title, serves: `${kind} · ${serves}`, none: true, help, others });
-  if (!joinedToTrack(world.layout, pieceId)) return none(town && near && !isSightStop(type) ? `${NOT_JOINED} to make it ${town.name}'s stop` : NOT_JOINED);
-  if (!near || !d || !town) return none(type === METRO_KIT ? `Serves no town: ${METRO_ENTRANCE.toLowerCase()}` : TOO_FAR);
-  if (isSightStop(type)) return { title, serves: `${kind} · riders from every town get off here (${town.name} is nearest)`, none: false, help, others: [] };
-  const where = type === METRO_KIT ? `a metro stop under ${town.name}` : `a stop of ${town.name}`;
-  return { title, serves: `${kind} · ${where}: passengers only, goods trains run through`, none: false, help, others };
+  if (!joinedToTrack(world.layout, pieceId)) return none(town && near && !isSightStop(type) ? tr("Serves no town yet: it isn't joined to the track. Lay track to its ends to make it {town}'s stop", { town: town.name }) : say(NOT_JOINED));
+  if (!near || !d || !town) return none(type === METRO_KIT ? tr("Serves no town: a metro stop's entrance goes on a town's green or the grass beside it, off the road") : tooFar());
+  if (isSightStop(type)) return { title, serves: tr("{kind} · riders from every town get off here ({town} is nearest)", { kind, town: town.name }), none: false, help, others: [] };
+  const serves =
+    type === METRO_KIT
+      ? tr("{kind} · a metro stop under {town}: passengers only, goods trains run through", { kind, town: town.name })
+      : tr("{kind} · a stop of {town}: passengers only, goods trains run through", { kind, town: town.name });
+  return { title, serves, none: false, help, others };
 }
 
 /**

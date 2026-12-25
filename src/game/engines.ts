@@ -3,14 +3,14 @@ import { TOPPED_UP } from "../economy/kit-stops";
 import { powerOf } from "./power";
 import { gradeOf, graded, trainInWorks } from "./overhauls";
 import type { World } from "./world";
-import { msg } from "../i18n";
+import { msg, type Msg, say, tr } from "../i18n";
 
 /**
  * Game mode's engines: each kind pulls so many cars, at its own speed, and gets going (and stops) at its own pace. Two
  * engines on a train pull both their loads, at the slower one's speed. A train too heavy for its engines won't move.
  */
 export interface EngineKind {
-  readonly label: string;
+  readonly label: Msg;
   /** Cars it can pull (engines aside). */
   readonly pulls: number;
   /** Top speed, against the classic engine's. */
@@ -24,29 +24,29 @@ export interface EngineKind {
 }
 
 export const ENGINES: Partial<Record<CarLook, EngineKind>> = {
-  classic: { label: "engine", pulls: 4, speed: 1, quick: 1 },
-  tank: { label: "tank engine", pulls: 3, speed: 1, quick: 2 },
-  goods: { label: "goods engine", pulls: 8, speed: 0.8, quick: 0.7 },
-  diesel: { label: "diesel", pulls: 6, speed: 1.2, quick: 1 },
-  electric: { label: "electric engine", pulls: 6, speed: 1.4, quick: 1.2, electric: true },
-  express: { label: "express engine", pulls: 4, speed: 1.5, quick: 1 },
+  classic: { label: msg("engine"), pulls: 4, speed: 1, quick: 1 },
+  tank: { label: msg("tank engine"), pulls: 3, speed: 1, quick: 2 },
+  goods: { label: msg("goods engine"), pulls: 8, speed: 0.8, quick: 0.7 },
+  diesel: { label: msg("diesel"), pulls: 6, speed: 1.2, quick: 1 },
+  electric: { label: msg("electric engine"), pulls: 6, speed: 1.4, quick: 1.2, electric: true },
+  express: { label: msg("express engine"), pulls: 4, speed: 1.5, quick: 1 },
   // The rack's (spec 2026-11-04-rail-types.md): weak and slow, but it climbs.
-  rack: { label: "rack engine", pulls: 2, speed: 0.7, quick: 1.5, rack: true },
+  rack: { label: msg("rack engine"), pulls: 2, speed: 0.7, quick: 1.5, rack: true },
   // The metro train's motor car (src/game/metro.ts): quick, electric, two cars of its own.
-  metro: { label: "metro train", pulls: 2, speed: 1.3, quick: 1.5, electric: true },
+  metro: { label: msg("metro train"), pulls: 2, speed: 1.3, quick: 1.5, electric: true },
   // The Royal Train's engine (a grand project's reward): the best passenger engine there is, faster than the express and
   // a car more than it (user request 2026-11-29, option A: about 2.3 times their best fare train an hour, not a printer).
-  royal: { label: "royal engine", pulls: 5, speed: 1.6, quick: 1.2 },
+  royal: { label: msg("royal engine"), pulls: 5, speed: 1.6, quick: 1.2 },
   // The Flyer's (a Workshop city's grand project): the fastest there is, past a fully overhauled express (1.5 × 1.21), and
   // never overhauled itself. Its riders pay less than the Royal Train's (`FLYER_FARE`): the two earn about the same an hour.
-  flyer: { label: "Flyer engine", pulls: 6, speed: 2, quick: 1.5 },
+  flyer: { label: msg("Flyer engine"), pulls: 6, speed: 2, quick: 1.5 },
 };
 
 /** An engine's kind with its overhaul's grade (game/overhauls.ts): faster, a car more, quicker. */
 const engineOf = (world: World, carId: number): EngineKind => graded(ENGINES[world.sim.lookOf(carId)] ?? ENGINES.classic!, gradeOf(world, carId));
 
 /** An electric engine without a spark of power runs as this (the classic engine's speed and pace): slower, never stopped. */
-export const STEAM: EngineKind = { label: "electric engine", pulls: 6, speed: 1, quick: 1, electric: true };
+export const STEAM: EngineKind = { label: msg("electric engine"), pulls: 6, speed: 1, quick: 1, electric: true };
 
 /**
  * Does this engine run on a spark (src/game/power.ts)? The electric engine. (The metro train is electric too, but draws
@@ -160,11 +160,15 @@ export function quickness(world: World, train: Train): number {
 /** "Too heavy: a tank engine pulls 3 cars, and this train has 5", or null if it can go. */
 export function tooHeavy(world: World, train: Train): string | null {
   const l = load(world, train);
-  if (l.engines.length > 0 && l.cars <= l.pulls && metroStands(world, train)) return "No power: a metro train runs while a power station has coal";
+  if (l.engines.length > 0 && l.cars <= l.pulls && metroStands(world, train)) return tr("No power: a metro train runs while a power station has coal");
   if (l.engines.length === 0 || l.cars <= l.pulls) return null;
-  const one = l.engines[0].label;
-  const who = l.engines.length === 1 ? `${/^[aeiou]/.test(one) ? "an" : "a"} ${one} pulls ${l.pulls} cars` : `its engines pull ${l.pulls} cars`;
-  return `Too heavy: ${who}, and this train has ${l.cars}. Add an engine or take a car off`;
+  if (l.engines.length > 1) return tr("Too heavy: its engines pull {pulls} cars, and this train has {cars}. Add an engine or take a car off", { pulls: l.pulls, cars: l.cars });
+  return tr("Too heavy: {engine} pulls {pulls} cars, and this train has {cars}. Add an engine or take a car off", { engine: anEngine(l.engines[0].label), pulls: l.pulls, cars: l.cars });
+}
+
+/** "a tank engine", "an express engine". */
+export function anEngine(label: Msg): string {
+  return /^[aeiou]/.test(label) ? tr("an {engine}", { engine: say(label) }) : tr("a {engine}", { engine: say(label) });
 }
 
 /** May this train climb a rack: has it a rack engine (anywhere in it, pulling or pushing)? */

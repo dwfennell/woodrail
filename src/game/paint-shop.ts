@@ -1,3 +1,4 @@
+import { msg, type Msg, tr } from "../i18n";
 import { CARGO } from "../economy/cargo";
 import type { Progress } from "./progress";
 import { coinsShort } from "./research";
@@ -25,7 +26,7 @@ export const stripeColours = (s: Stripe): readonly string[] => (s === "rainbow" 
 
 export interface Livery {
   readonly id: string;
-  readonly label: string;
+  readonly label: Msg;
   readonly body: string;
   readonly trim: string;
   /** A painted stripe along its sides (none: plain). */
@@ -39,18 +40,18 @@ export interface Livery {
 export const PAINT_OPEN_LEVEL = 2;
 
 export const LIVERIES: readonly Livery[] = [
-  { id: "red", label: "Red", body: "#c8442f", trim: "#2a2b2e", price: 60, level: 2 },
-  { id: "green", label: "Green", body: "#2d6b3f", trim: "#e6b52c", price: 60, level: 2 },
-  { id: "royal", label: "Royal", body: "#1f5aa6", trim: "#c8442f", price: 60, level: 2 },
-  { id: "yellow", label: "Yellow", body: "#e6b52c", trim: "#1f3f73", price: 60, level: 2 },
-  { id: "plum", label: "Plum", body: "#6b3b7a", trim: "#f0ebe0", price: 60, level: 3 },
-  { id: "black", label: "Black", body: "#2a2b2e", trim: "#c8442f", price: 60, level: 3 },
+  { id: "red", label: msg("Red||a paint colour"), body: "#c8442f", trim: "#2a2b2e", price: 60, level: 2 },
+  { id: "green", label: msg("Green||a paint colour"), body: "#2d6b3f", trim: "#e6b52c", price: 60, level: 2 },
+  { id: "royal", label: msg("Royal||a paint colour"), body: "#1f5aa6", trim: "#c8442f", price: 60, level: 2 },
+  { id: "yellow", label: msg("Yellow||a paint colour"), body: "#e6b52c", trim: "#1f3f73", price: 60, level: 2 },
+  { id: "plum", label: msg("Plum||a paint colour"), body: "#6b3b7a", trim: "#f0ebe0", price: 60, level: 3 },
+  { id: "black", label: msg("Black||a paint colour"), body: "#2a2b2e", trim: "#c8442f", price: 60, level: 3 },
   // The engine's own green and red, lined in gold along its sides (spec 2026-11-04-civic-leisure §4: City, 80🪙).
-  { id: "lining", label: "Lined", body: "#2d6b3f", trim: "#c8442f", stripe: "lining", price: 80, level: 3 },
-  { id: "gold", label: "Gold", body: "#d9a93a", trim: "#7a2a3a", price: 400, level: 4 },
-  { id: "starlight", label: "Starlight", body: "#1f3f73", trim: "#f3d27a", price: 600, level: 5 },
+  { id: "lining", label: msg("Lined||a paint colour"), body: "#2d6b3f", trim: "#c8442f", stripe: "lining", price: 80, level: 3 },
+  { id: "gold", label: msg("Gold||a paint colour"), body: "#d9a93a", trim: "#7a2a3a", price: 400, level: 4 },
+  { id: "starlight", label: msg("Starlight||a paint colour"), body: "#1f3f73", trim: "#f3d27a", price: 600, level: 5 },
   // Cream, with a rainbow band along each side (City ★★, 600🪙).
-  { id: "rainbow", label: "Rainbow", body: "#f6f3ec", trim: "#2f6db5", stripe: "rainbow", price: 600, level: 5 },
+  { id: "rainbow", label: msg("Rainbow||a paint colour"), body: "#f6f3ec", trim: "#2f6db5", stripe: "rainbow", price: 600, level: 5 },
 ];
 
 const BY_ID = new Map(LIVERIES.map((l) => [l.id, l]));
@@ -110,9 +111,9 @@ export function paintPots(world: Pick<World, "economy" | "layout">): number {
 
 /** Why cars can't be painted in your own colours now, or null if they can (`coats`: cars to paint). */
 export function coatWhy(p: Pick<Progress, "learned">, world: Pick<World, "economy" | "layout">, coats: number): string | null {
-  if (!ownColoursOpen(p)) return "Learn Paint your trains first";
+  if (!ownColoursOpen(p)) return tr("Learn Paint your trains first");
   const pots = paintPots(world);
-  if (pots < coats) return `Needs ${coats} paint at the workshop: it has ${pots}`;
+  if (pots < coats) return tr("Needs {coats} paint at the workshop: it has {pots}", { coats, pots });
   return null;
 }
 
