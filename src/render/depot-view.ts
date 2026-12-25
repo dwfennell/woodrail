@@ -642,8 +642,7 @@ export class DepotView {
       });
     }
     for (const site of this.sites) for (const g of site.statics?.parts.values() ?? []) g.dispose();
-    for (const parts of this.models.values()) for (const g of parts.values()) g.dispose();
-    this.models.clear();
+    this.forgetModels();
     this.shape++;
     this.layout = layout;
     this.sites = [];
@@ -966,6 +965,15 @@ export class DepotView {
       out.add(mesh);
     }
     return out;
+  }
+
+  /**
+   * Let go of `model`'s kept parts (the copies it handed out are their callers'): each is made again when next asked
+   * for. Drawing every industry's tray picture leaves one of each kind, 17 MB of a phone's memory.
+   */
+  forgetModels(): void {
+    for (const parts of this.models.values()) for (const g of parts.values()) g.dispose();
+    this.models.clear();
   }
 
   /** `model`'s parts per kind (see there). */

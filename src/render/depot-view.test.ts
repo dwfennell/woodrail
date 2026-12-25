@@ -323,6 +323,19 @@ describe("DepotView.syncSites: only what changed is drawn again (QA 2026-11-04, 
     for (const g of geoms(one)) g.dispose();
     expect(geoms(view.model("forest")).map((g) => g.getAttribute("position").count)).toEqual(geoms(two).map((g) => g.getAttribute("position").count));
   });
+
+  it("the kept parts let go: a copy handed out stays whole, and the kind is made again the same", () => {
+    const view = new DepotView(stubMaterials());
+    const kept = () => (view as unknown as { models: Map<string, unknown> }).models.size;
+    const counts = (g: Object3D) => g.children.map((m) => (m as Mesh).geometry.getAttribute("position").count);
+    const held = view.model("forest");
+    const was = counts(held);
+    expect(kept()).toBe(1);
+    view.forgetModels();
+    expect(kept()).toBe(0);
+    expect(counts(held)).toEqual(was);
+    expect(counts(view.model("forest"))).toEqual(was);
+  });
 });
 
 describe("DepotView.redrawYards: one kind's or one depot's yard drawn again, not every yard on the map", () => {
