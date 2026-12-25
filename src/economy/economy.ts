@@ -2804,13 +2804,7 @@ export class Economy {
       if (r.stops[index].depotId !== d.id) return Infinity;
       // (Braking for a hold already begun, it carries on: only a new hold needs room to stop in.)
       if (!clean && !this.spacing.holding(car.id)) return Infinity;
-      const live: number[] = [];
-      for (const [engine, id] of this.lineIdOf) {
-        if (id !== line.id) continue;
-        const found = this.sim.findCar(engine);
-        if (found && !found.train.derailed) live.push(engine);
-      }
-      return this.spacing.holds(line.id, stopsKey(line), car.id, index, live, this.ticksRun, train.leverTick ?? 0) ? cap : Infinity;
+      return this.spacing.holds(line.id, stopsKey(line), car.id, index, this.lineEngines(line.id), this.ticksRun, train.leverTick ?? 0) ? cap : Infinity;
     }
     return Infinity;
   }
