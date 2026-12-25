@@ -968,7 +968,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     else journal.clear();
     // This game's situation tips; an older session without them carries the device's "told once" for the follow tip.
     const situations = tipsCtl.newSituations(s?.situations ?? null);
-    if (s && !s.situations && oldFollowTold()) situations.markDone("jam-follow");
+    if (s && !s.situations && oldToldOnce("woodrail.followTip")) situations.markDone("jam-follow");
     if (s && !s.situations && oldToldOnce("woodrail.loopTip")) situations.markDone("jam-loop");
     // A v12 Game save's offers: drawn again as cards on its own map.
     if (m === "game" && fromSave && redrawOldOffers(progress, game.world, Math.random)) saveProgress(progress.toJSON());
@@ -979,18 +979,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
     goalsPanel.newsChanged();
   }
-  /** The device-wide "told once" of the follow toast before situation tips (`woodrail.followTip`). */
   /** A device-wide "told once" flag from before situation tips. */
   function oldToldOnce(key: string): boolean {
     try {
       return localStorage.getItem(key) === "1";
-    } catch {
-      return false;
-    }
-  }
-  function oldFollowTold(): boolean {
-    try {
-      return localStorage.getItem("woodrail.followTip") === "1";
     } catch {
       return false;
     }

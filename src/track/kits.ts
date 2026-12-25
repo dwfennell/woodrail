@@ -294,7 +294,6 @@ function trainLift(type: PieceTypeId): PieceDef {
 /** The lift bridge (Tech tree 5): its span's length, and how high it goes for a boat (a level and a half). */
 export const LIFT_BRIDGE_LENGTH = 216;
 export const LIFT_BRIDGE_RISE = 1.5 * RISER_HEIGHT;
-export const LIFT_BRIDGE_KIT: KitTypeId = "kit-lift-bridge";
 
 /**
  * A lift bridge's track: a straight at the ground, one way for its span (`gated`, `drawbridge`): raised for a boat it

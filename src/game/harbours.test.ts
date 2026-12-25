@@ -379,6 +379,36 @@ describe("harbours", () => {
     expect(w.economy.landedFrom.has(wagon.id)).toBe(false);
   });
 
+  it("landed goods moved off the quay by hand count as gone (trains can bring that good again), and as landed when put back", () => {
+    const w = coastWorld();
+    const id = w.layout.addPiece("depot-harbour", harbourSite(w));
+    syncIndustries(w);
+    const d = w.economy.depotAtPiece(id)!;
+    w.economy.land(d, "planks", 2);
+    const landed = () => w.economy.landed.get(d.id)![CARGO.planks.index];
+    const r = w.sim.addTrain(["engine", "timber"], { pieceId: id, pathIndex: 0, reversed: false, s: 150 });
+    if (r.kind !== "placed") throw new Error("no room for the train");
+    const wagon = w.sim.getTrain(r.trainId)!.cars[1];
+    const quay = { kind: "pile", depotId: d.id, cargo: "planks" } as const;
+    const car = { kind: "car", carId: wagon.id } as const;
+    expect(w.economy.moveCargo(quay, car)).toBe(true);
+    expect(landed()).toBe(1);
+    expect(w.economy.moveCargo(quay, car)).toBe(true);
+    expect(landed()).toBe(0);
+    // It took them here: the crane doesn't put them back.
+    expect(w.economy.needsService(d, wagon.id)).toBe(false);
+    // Put back by hand (the wagon's last too), they're landed again: no boat buys them.
+    expect(w.economy.moveCargo(car, quay)).toBe(true);
+    expect(w.economy.moveCargo(car, quay)).toBe(true);
+    expect(landed()).toBe(2);
+    expect(loadBoat(d, BOAT_LOADS, w.economy.landed.get(d.id))).toEqual({});
+    // Taken again and gone: another train's planks are taken here (that wagon's, filled elsewhere).
+    for (let k = 0; k < 2; k++) w.economy.moveCargo(quay, car);
+    w.economy.setCargo(wagon.id, null, 0);
+    w.economy.setCargo(wagon.id, "planks", w.economy.wagonCapacity);
+    expect(w.economy.needsService(d, wagon.id)).toBe(true);
+  });
+
   it("goods landed on a quay are saved as landed: after a load, the next boat still leaves them", () => {
     const w = coastWorld();
     const id = w.layout.addPiece("depot-harbour", harbourSite(w));

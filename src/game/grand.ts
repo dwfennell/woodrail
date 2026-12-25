@@ -1,5 +1,5 @@
 import type { CargoKind } from "../economy/cargo";
-import { addInto, type Bag, kindsOf, total } from "../economy/goods";
+import { addInto, type Bag, kindsOf } from "../economy/goods";
 import { FEAT_FIELD, SURF_LANE, SURF_ROAD, type Landscape, type Town } from "../landscape";
 import { checkProp, footprintSamples, TrackIndex, type Footprint } from "../props/placement";
 import { footprintInYards, worldYards, type PlacedYard } from "./depot-footprint";
@@ -412,17 +412,6 @@ export function grandLacks(world: Pick<World, "economy">, townId: number, kind: 
 
 /** The asset a project's site shows with `stage` of its stages done (0: the fenced plot). */
 export const siteAsset = (g: Grand, stage: number): string => `${g.asset}-${Math.max(0, Math.min(g.stages.length, stage))}`;
-
-/** The stage under way's share done, 0–1 (1: finished). */
-export function stageFill(id: string, plan: GrandPlan): number {
-  const g = grandOf(id);
-  const stage = g?.stages[plan.stage];
-  if (!stage) return 1;
-  const goods = stageWants(stage, plan).goods;
-  let got = 0;
-  for (const k of kindsOf(goods)) got += Math.min(goods[k]!, plan.got[k] ?? 0);
-  return got / Math.max(1, total(goods));
-}
 
 // ---- rewards -------------------------------------------------------------------------------------------------
 

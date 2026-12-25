@@ -743,4 +743,17 @@ describe("a line's plan, and no ping-pong at warehouses", () => {
     ]);
     expect(w.economy.routePlan(w.economy.routeOf(w.engine)!.stops).map(words)).toEqual(["⬆planks", "⬇planks"]);
   });
+
+  it("a depot taken up and a piece of track laid, as many pieces as before: the plan is made again", () => {
+    const w = line(["forest", "sawmill"]);
+    const [forest, saw] = w.depots;
+    w.route(w.auto(forest, saw));
+    const plan = () => w.economy.routePlan(w.economy.routeOf(w.engine)!.stops).map(words);
+    expect(plan()).toEqual(["⬆log", "⬇log"]);
+    const was = w.economy.plansVersion;
+    w.layout.removePiece(saw.pieceId);
+    w.layout.addPiece("straight-216", { x: 0, z: 2000, heading: 0 });
+    expect(w.economy.plansVersion).not.toBe(was);
+    expect(plan()[0]).toBe("");
+  });
 });

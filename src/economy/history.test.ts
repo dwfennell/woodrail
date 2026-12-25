@@ -70,6 +70,35 @@ describe("a train's history", () => {
     expect(log[0].lines[0].n).toBe(log[1].lines[0].n);
   });
 
+  it("goods for a town's place earn nothing: what the town pays next goes to the train that sold them", () => {
+    const layout = new Layout();
+    const ids = Array.from({ length: 10 }, (_, i) => layout.addPiece("straight-216", { x: i * 216, z: 0, heading: 0 }));
+    const sim = new Sim(layout);
+    const engines = [4, 1].map((k) => {
+      const placed = sim.addTrain(["engine", "timber"], { pieceId: ids[k], pathIndex: 0, reversed: false, s: 200 });
+      if (placed.kind !== "placed") throw new Error("no room");
+      return sim.getTrain(placed.trainId)!.cars;
+    });
+    const economy = new Economy(layout, sim);
+    const town = economy.addDepot("town", ids[6], 0);
+    // A place under way there that needs three planks.
+    economy.placePlans.set(0, { id: "park", got: {} });
+    economy.placeWants = (_, kind) => (kind === "planks" ? 3 - (economy.placePlans.get(0)!.got.planks ?? 0) : 0);
+    const [first, second] = engines.map((cars) => cars[0].id);
+    economy.setCargo(engines[0][1].id, "planks", 3);
+    economy.setCargo(engines[1][1].id, "planks", 2);
+    for (const e of [first, second]) sim.setLever(e, 1);
+    for (let i = 0; i < 120 * SIM_HZ && economy.cargoOf(engines[1][1].id).count > 0; i++) {
+      sim.tick();
+      economy.tick();
+    }
+    expect(economy.placePlans.get(0)!.got).toEqual({ planks: 3 });
+    expect(economy.delivered.get(0)).toBe(2);
+    economy.history.paid(0, "planks", 2, 8);
+    expect(lines(economy, first)[0]).toMatchObject({ at: town.id, lines: [{ drop: true, n: 3, coins: 0 }] });
+    expect(lines(economy, second)[0]).toMatchObject({ at: town.id, lines: [{ drop: true, n: 2, coins: 8 }] });
+  });
+
   it("run by hand, a pickup says where it's meant for: nowhere (no one knows where it goes)", () => {
     const w = line(["forest", "sawmill"]);
     const [forest] = w.depots as [DepotState];
