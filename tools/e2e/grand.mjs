@@ -29,13 +29,16 @@
 //     any other engine.
 // 12. The Dinosaur museum: a University city by taps, its project by trains; the sticker book opens before the goals are
 //     done, says what each sticker pays, and a month on it's paid.
+// 13. The Bridge to the Far Shore: a Port city by taps; its site slid along the shore by a finger (it keeps to the shore),
+//     Cancel takes every span away; Build here and its stages by trains; its track is laid, a train goes over (the
+//     scene, the sticker), a far town pays half as much again for goods brought by train, and a far plot is bought by taps.
 //
 // Usage: npm run e2e:grand [-- <out dir>]   (default out: e2e-out/grand)
 import { boot } from "../../scripts/e2e/lib/boot.mjs";
 import { mouseMoves, steps } from "../../scripts/e2e/lib/fast.mjs";
 import { still } from "../../scripts/e2e/lib/still.mjs";
 
-// Groups: `exhibition` (sections 1-5), `projects` (6-10) `flyer` (11) and `museum` (12), each on a map of its own. In a full run `projects` goes on on the exhibition's page;
+// Groups: `exhibition` (sections 1-5), `projects` (6-10) `flyer` (11), `museum` (12) and `far` (13), each on a map of its own. In a full run `projects` goes on on the exhibition's page;
 // run alone it first builds the exhibition in a City ★ Larkfield on a page of its own (`projectsSetup`).
 //
 // On lib/boot.mjs's defaults: the test clock (the trains here are run by ticks of the game's own sim, paused, so its
@@ -1498,8 +1501,8 @@ const all10 = await p.evaluate(async () => {
   const standing = w.world.landscape.towns.map((town) => ({ town, level: statusOf(w.world, town.id).level, name: "", have: 0, need: 1 }));
   return achievements(w.world, w.progress(), standing).map((v) => [v.id, v.builtIn.length, v.cities.length]);
 });
-// (The Flyer and the Dinosaur museum are sections 11's and 12's, on maps of their own.)
-const five10 = all10.filter(([id]) => id !== "flyer" && id !== "museum");
+// (The Flyer, the Dinosaur museum and the Bridge to the Far Shore are sections 11 to 13's, on maps of their own.)
+const five10 = all10.filter(([id]) => id !== "flyer" && id !== "museum" && id !== "far-bridge");
 check("10. five projects, each built once, none with a city left to build it in", five10.length === 5 && five10.every(([, built, cities]) => built === 1 && cities === 0), JSON.stringify(all10));
 });
 
@@ -1631,6 +1634,195 @@ const before12 = await p.evaluate(async () => {
 await e2e.until(p, ([c, n]) => window.woodrail.progress().coins >= c + n, [before12, 3 * page12.got], 30000);
 const after12 = await p.evaluate(() => window.woodrail.progress().coins);
 check("12. a month on, its visitors have paid 3 coins for each sticker", page12.got > 0 && after12 - before12 >= 3 * page12.got, `${before12} → ${after12}, ${page12.got} stickers`);
+});
+
+/** The Bridge to the Far Shore, on its own page and map (the prepared map `city`, its coast bought). */
+suite.add("far", async () => {
+await cityMap();
+// 13. (Setup, named shortcuts: the land out to the coast in front of the far shore given, a harbour put on it where one
+//     fits, and the town nearest it a City ★, as a player's Port is.)
+const nearest = await p.evaluate(async () => {
+  const { farPlots } = await import("/src/landscape/index.ts");
+  const { plotsForSale } = await import("/src/game/world.ts");
+  const { siteWhy } = await import("/src/game/industries.ts");
+  const { QUAY } = await import("/src/game/harbours.ts");
+  const w = window.woodrail;
+  w.paused = true;
+  const land = w.landscape;
+  const c = land.coast;
+  const across = c.side === "n" || c.side === "s";
+  const want = farPlots(c).slice(0, 2).map((q) => (across ? { px: q.px, pz: c.plot } : { px: c.plot, pz: q.pz }));
+  for (let n = 0; n < 12; n++) {
+    const left = want.filter((q) => !land.grid.hasPlot(q.px, q.pz));
+    if (left.length === 0) break;
+    const far = (a) => Math.min(...left.map((q) => Math.abs(q.px - a.px) + Math.abs(q.pz - a.pz)));
+    const next = plotsForSale(land).sort((a, b) => far(a) - far(b))[0];
+    w.unlockPlot(next.px, next.pz);
+  }
+  const g = land.grid;
+  let pose = null;
+  g.forEachCell((i, col, row) => {
+    if (pose) return;
+    for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+      const [k, s] = [Math.cos(heading), Math.sin(heading)];
+      const at = { x: g.centreX(col) - k * QUAY.t + s * QUAY.l, z: g.centreZ(row) - s * QUAY.t - k * QUAY.l, heading };
+      if (siteWhy(land, "depot-harbour", at) === null && w.interaction.placeWhy("depot-harbour", at, 0, -1) === null) return void (pose = at);
+    }
+  });
+  if (!pose) return { why: "no harbour fits" };
+  w.layout.addPiece("depot-harbour", pose);
+  w.trackChanged();
+  const d = (t) => Math.hypot(t.centre.x - pose.x, t.centre.z - pose.z);
+  const i = land.towns.map((t, k) => [d(t), k]).sort((a, b) => a[0] - b[0])[0][1];
+  w.paused = false;
+  return { town: i };
+});
+check("13. (setup) a harbour on the coast", nearest.town !== undefined, JSON.stringify(nearest));
+await settle();
+const port = await cityStar(nearest.town);
+await specialise(port, "port", "13. the Port");
+await p.evaluate(() => {
+  const w = window.woodrail;
+  w.progress().coins = 4000;
+  w.hud.setCoins(4000);
+});
+// Its Start puts the whole bridge on the shore as a draft; a finger slides it along the shore; Cancel takes it all away.
+const bridge = () => p.evaluate(() => {
+  const w = window.woodrail;
+  const q = [...w.world.props.all()].filter((x) => x.asset.startsWith("grand-far-"));
+  const near = w.world.props.get(w.interaction.sitePending);
+  return { n: q.length, drafts: q.filter((x) => x.draft).length, near: near ? { x: near.x, z: near.z, heading: near.heading } : null, coins: w.progress().coins, bar: !document.querySelector(".site-bar")?.hidden, text: document.querySelector(".site-text")?.textContent, turn: document.querySelector(".site-turn")?.getBoundingClientRect().width ?? 0 };
+});
+const startBridge = async () => {
+  for (let k = 0; k < 3; k++) {
+    await closeSheets();
+    await p.evaluate((d) => window.woodrail.interaction.openDepotCard(d), port.depot);
+    await cardUp();
+    await startOnCard("far-bridge");
+    if (await p.waitForFunction(() => document.querySelector(".site-bar") && !document.querySelector(".site-bar").hidden, null, { timeout: 60000 }).then(() => true, () => false)) break;
+  }
+  await settle();
+};
+await startBridge();
+const drawn = await bridge();
+check("13. Start puts the whole bridge on the shore, a draft, nothing paid, and no turning it", drawn.bar && drawn.n >= 3 && drawn.drafts === drawn.n && drawn.turn === 0 && drawn.coins === 4000 && /along the shore/.test(drawn.text ?? ""), JSON.stringify(drawn));
+await shot("far-bridge-siting");
+if (drawn.near) {
+  await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), 1500, { duration: 0.1, phi: 0.6 }), drawn.near);
+  await e2e.viewStill(p);
+  // (A finger from its near end to a point some squares along the shore, and well inland: it keeps to the shore.)
+  const [c, s] = [Math.cos(drawn.near.heading), Math.sin(drawn.near.heading)];
+  // (The next place along may be some squares off: how far, by the game's own list of them.)
+  const next = await p.evaluate(async (at) => {
+    const w = window.woodrail;
+    const { landSpots } = await import("/src/game/far-bridge.ts");
+    const [c, s] = [Math.cos(at.heading), Math.sin(at.heading)];
+    const off = landSpots(w.landscape).map((q) => (-s * (q.pose.x - at.x) + c * (q.pose.z - at.z)) / 72).filter((n) => Math.abs(n) > 0.5);
+    return off.sort((a, b) => Math.abs(a) - Math.abs(b));
+  }, drawn.near);
+  const slide = async (squares) => {
+    const now = (await bridge()).near;
+    const from = await screenOf({ x: now.x + c * 60, y: 10, z: now.z + s * 60 });
+    const to = await screenOf({ x: now.x - s * 72 * squares - c * 200, y: 0, z: now.z + c * 72 * squares - s * 200 });
+    await touch("touchStart", ...from);
+    await frames();
+    for (let k = 1; k <= 16; k++) {
+      await touch("touchMove", from[0] + ((to[0] - from[0]) * k) / 16, from[1] + ((to[1] - from[1]) * k) / 16);
+      await frames();
+    }
+    await touch("touchEnd");
+    await settle();
+    return (await bridge()).near;
+  };
+  let slid = await slide(next[0]);
+  if (Math.hypot(slid.x - drawn.near.x, slid.z - drawn.near.z) < 72) slid = await slide(next[1]);
+  const along = Math.abs(-s * (slid.x - drawn.near.x) + c * (slid.z - drawn.near.z));
+  const onSpot = await p.evaluate(async (at) => !!(await import("/src/game/far-bridge.ts")).spotOf(window.woodrail.landscape, at), slid);
+  await shot("far-bridge-slid");
+  check("13. a finger slides it along the shore, to a place that fits", along >= 72 && onSpot && (await bridge()).drafts === (await bridge()).n, JSON.stringify({ from: drawn.near, slid, along }));
+}
+await tap(".site-cancel");
+await settle();
+const gone = await bridge();
+check("13. Cancel takes every span away, nothing paid", gone.n === 0 && !gone.bar && gone.coins === 4000, JSON.stringify(gone));
+const built = await buildByTrain(port, "far-bridge", "13. the Bridge", 4000);
+check("13. it took its 800 coins", built?.paid === 800, String(built?.paid));
+const opened = await p.evaluate(async () => {
+  const m = await import("/src/game/far-bridge.ts");
+  const w = window.woodrail;
+  const ids = m.bridgePieces(w.layout);
+  return { pieces: ids.length, far: w.landscape.towns.filter((t) => t.far).map((t) => ({ id: t.id, name: t.name, station: w.world.stations.get(t.id), x: t.centre.x, z: t.centre.z })), signals: w.layout.signalCount, picked: w.interaction.isFixed?.(ids[0]) ?? null };
+});
+check("13. finished: its two tracks are laid, and a far town joins the map", opened.pieces >= 6 && opened.pieces % 2 === 0 && opened.far.length === 1, JSON.stringify(opened));
+await closeSheets();
+await p.evaluate(() => window.woodrail.hud.hideCards?.());
+// A train over it (the box's engine and two vans put on the near ramp's own track, laid on by three straights: setup).
+const over = await p.evaluate(async () => {
+  const m = await import("/src/game/far-bridge.ts");
+  const { appendPiece, connectorRef } = await import("/src/track/index.ts");
+  const w = window.woodrail;
+  const ids = m.bridgePieces(w.layout);
+  const foot = connectorRef(ids[0], 0);
+  const lead = [];
+  let at = foot;
+  for (let k = 0; k < 3; k++) {
+    const id = appendPiece(w.layout, "straight-216", false, at, 0);
+    lead.push(id);
+    at = connectorRef(id, 1);
+  }
+  w.trackChanged();
+  const placed = w.sim.addTrain(["engine", "van", "van"], { pieceId: lead[0], pathIndex: 0, reversed: true, s: 180 });
+  if (placed.kind !== "placed") return { why: placed.kind };
+  const train = w.sim.getTrain(placed.trainId);
+  w.sim.setLever(train.cars[0].id, 1);
+  window.__over = train.cars[0].id;
+  window.__glides = 0;
+  const glide = w.director.glideTo.bind(w.director);
+  w.director.glideTo = (...a) => (window.__glides++, glide(...a));
+  return { ok: true };
+});
+check("13. (setup) a train by the near ramp", over.ok, JSON.stringify(over));
+// (Run by the game's own clock: the crossing is looked for once a second of play.)
+const crossed = await e2e.until(p, () => (window.woodrail.progress().counts.get("farCrossed") ?? 0) > 0, null, 180000).then(() => true, () => false);
+const scene = await p.evaluate(() => {
+  const w = window.woodrail;
+  const t = w.sim.findCar(window.__over)?.train;
+  const b = t && w.layout.getPiece(t.bogies[0].pieceId);
+  return { fireworks: !!w.scene.getObjectByName("fireworks"), glides: window.__glides, on: b?.type, said: [...document.querySelectorAll(".toast")].map((x) => x.textContent) };
+});
+check("13. the first train over: its scene plays (fireworks, the camera on it)", crossed && scene.fireworks && scene.glides > 0, JSON.stringify(scene));
+await shot("far-first-crossing");
+await p.evaluate(() => window.woodrail.canvas.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })));
+await e2e.frames(p);
+await e2e.until(p, () => window.woodrail.stickers().ids().includes("far-crossing"), null, 30000).catch(() => {});
+const after13 = await p.evaluate(async () => {
+  const w = window.woodrail;
+  w.canvas.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+  const { GRANDS, earned } = await import("/src/game/grand.ts");
+  return { fireworks: !!w.scene.getObjectByName("fireworks"), sticker: w.stickers().ids().includes("far-crossing"), earned: earned(w.world, "far-bridge") && GRANDS.length > 0 };
+});
+check("13. a tap ends it; the sticker's earned", !after13.fireworks && after13.sticker && after13.earned, JSON.stringify(after13));
+await p.evaluate(() => { const w = window.woodrail; w.sim.removeTrain(w.sim.findCar(window.__over).train.id); });
+// Goods by train to the far town: paid half as much again as a town at home, wanting them the same, would pay.
+const pay = await p.evaluate(async (far) => {
+  const { payFor } = await import("/src/game/towns.ts");
+  const { statusOf } = await import("/src/game/town-life.ts");
+  const w = window.woodrail;
+  return { price: payFor("planks", statusOf(w.world, far.id)), coins: w.progress().coins };
+}, opened.far[0]);
+await bring("planks", 2, opened.far[0].station);
+await e2e.frames(p);
+const paid13 = await p.evaluate(() => window.woodrail.progress().coins);
+check("13. two planks by train to the far town pay half as much again", paid13 - pay.coins === Math.round(pay.price * 2 * 1.5), `${pay.coins} → ${paid13}, ${pay.price} each at home`);
+await closeSheets();
+await p.evaluate(() => { const w = window.woodrail; w.hud.hideCards?.(); w.interaction.openDepotCard(w.world.economy.depotAtPiece([...w.world.stations].find(([id]) => w.landscape.towns.find((t) => t.id === id)?.far)[1]).id); });
+await cardUp();
+await tap('.town-card button[data-tab="station"]');
+await e2e.frames(p);
+const row13 = await p.evaluate(() => document.querySelector(".town-card")?.textContent ?? "");
+check("13. its card says so", /Far shore/.test(row13) && /half as much again/.test(row13), row13.slice(0, 200));
+await shot("far-town-card");
+await p.evaluate(() => window.woodrail.hud.hideCards?.());
 });
 
 await e2e.finish();

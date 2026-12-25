@@ -38,13 +38,14 @@ describe("the Bridge to the Far Shore: where it stands", () => {
       const w = toTheCoast(seed);
       const spots = landSpots(w.landscape);
       if (spots.length < 8) few.push(`${seed}: ${spots.length}`);
+      if (!spots.some((s) => s.roomy)) few.push(`${seed}: none with room for a straight`);
       const c = w.landscape.coast!;
       for (const s of spots) {
         expect(s.spans).toBeGreaterThanOrEqual(1);
         expect(s.spans).toBeLessThanOrEqual(12);
         expect(farPlots(c).slice(0, 2)).toContainEqual(s.plot);
         expect(farTowns(c, s.plot.px, s.plot.pz), "a town where it lands").toBe(1);
-        expect(spotOf(w.landscape, s.pose)).toEqual(s);
+        expect({ ...s, roomy: undefined }).toEqual({ ...spotOf(w.landscape, s.pose), roomy: undefined });
       }
     }
     expect(few).toEqual([]);
@@ -155,6 +156,17 @@ describe("building it, and what it opens", () => {
     // The rest of it's for sale now.
     const sale = plotsForSale(w.landscape);
     expect(farPlots(w.landscape.coast!).filter((p) => sale.some((q) => q.px === p.px && q.pz === p.pz)).length).toBeGreaterThan(0);
+  });
+
+  it("a hill raised at its foot while it's going up doesn't lose it the far shore", () => {
+    const w = toTheCoast(3);
+    const { spot, plan, g } = begun(w);
+    const grid = w.landscape.grid;
+    const [c, s] = [Math.cos(spot.pose.heading), Math.sin(spot.pose.heading)];
+    grid.height[grid.cellAtWorld(spot.pose.x - c * 36 - s * 36, spot.pose.z - s * 36 + c * 36)] = 1;
+    while (plan.stage < g.stages.length) bringStage(w, plan);
+    expect(spotOf(w.landscape, spot.pose)).toMatchObject({ pose: spot.pose, spans: spot.spans });
+    expect(openFarShore(w)!.towns).toHaveLength(1);
   });
 
   it("three white towns under blue and terracotta roofs, which pay half as much again", () => {

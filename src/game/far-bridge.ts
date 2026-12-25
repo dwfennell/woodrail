@@ -1,4 +1,4 @@
-import { CELL, FEAT_NONE, FEAT_TREE, farDistance, farPlot, PLOT_COLS, PLOT_ROWS, SURF_GRASS, SURF_SAND, SURF_SEA, shoreLine, type Coast, type Landscape, type LandscapeGrid } from "../landscape";
+import { CELL, FEAT_NONE, FEAT_TREE, farDistance, farPlot, PLOT_COLS, PLOT_ROWS, SURF_GRASS, SURF_SAND, SURF_SEA, shoreLine, type Coast, type Landscape, type LandscapeGrid, type PlotCoord } from "../landscape";
 import { footprintsOverlap, scaleFootprint, TrackIndex, type Footprint } from "../props/placement";
 import { appendPiece, connectorRef, createSample, getPieceDef, isFarBridge, pathLength, samplePath, RAMP_LENGTH, RISER_HEIGHT, BRIDGE_LENGTH, type Layout, type PieceTypeId, type Pose } from "../track";
 import { footprintInYards, worldYards } from "./depot-footprint";
@@ -29,6 +29,8 @@ const SPAN = BRIDGE_LENGTH / CELL;
 export const BRIDGE_WIDTH = 2 * CELL;
 /** Squares kept clear off each end, to lay track on from. */
 const LEAD = 1;
+/** Clear squares off each end for a whole straight before anything turns: the places offered first. */
+const ROOMY = 3;
 /** The most spans: past this the strait's too wide there. */
 const MOST_SPANS = 12;
 
@@ -39,6 +41,8 @@ export interface BridgeSpot {
   readonly spans: number;
   /** The far shore's plot it lands on. */
   readonly plot: { px: number; pz: number };
+  /** Room for a whole straight off each end. */
+  readonly roomy?: true;
 }
 
 /** Which way the sea is: its heading, whether it's along z, and the sign of squares counted out to sea. */
@@ -63,10 +67,20 @@ function openGround(g: LandscapeGrid, col: number, row: number): boolean {
   return g.height[i] === 0 && (g.feature[i] === FEAT_NONE || g.feature[i] === FEAT_TREE) && g.road[i] === 0 && (s === SURF_GRASS || s === SURF_SAND);
 }
 
-/** Where the bridge could stand with its two tracks on squares `a` and `a + 1` along the shore, or null. */
-function spotAt(land: Landscape, c: Coast, a: number): BridgeSpot | null {
-  const { heading, alongX, sign } = outOf(c);
-  const sq = (along: number, out: number): [number, number] => (alongX ? [along, sign * out - (sign < 0 ? 1 : 0)] : [sign * out - (sign < 0 ? 1 : 0), along]);
+/** Squares along the shore and out to sea, as the grid's. */
+function squares(c: Coast): (along: number, out: number) => [number, number] {
+  const { alongX, sign } = outOf(c);
+  return (along, out) => (alongX ? [along, sign * out - (sign < 0 ? 1 : 0)] : [sign * out - (sign < 0 ? 1 : 0), along]);
+}
+
+/**
+ * The water a bridge crosses with its two tracks on squares `a` and `a + 1` along the shore: its first and last squares
+ * out, the spans over it, the squares they're over by and the far plot it lands on; or null, none to cross. By the
+ * coast alone, so it's the same whatever's done to the land after.
+ */
+function crossingAt(c: Coast, a: number): { near: number; far: number; spans: number; over: number; plot: PlotCoord } | null {
+  const { sign } = outOf(c);
+  const sq = squares(c);
   // (Squares are counted out to sea from the map's middle, the first of sea at `shore`.)
   let near = Infinity;
   let far = -Infinity;
@@ -82,14 +96,28 @@ function spotAt(land: Landscape, c: Coast, a: number): BridgeSpot | null {
   const gap = far - near + 2;
   const spans = Math.max(1, Math.ceil((gap - 2 * END) / SPAN));
   if (spans > MOST_SPANS) return null;
-  const over = 2 * END + spans * SPAN - gap;
-  const plotOf = (along: number, out: number) => {
-    const [col, row] = sq(along, out);
-    return { px: Math.floor(col / PLOT_COLS), pz: Math.floor(row / PLOT_ROWS) };
-  };
-  const plot = plotOf(a, far);
-  const other = plotOf(a + 1, far);
+  const plot = plotOfSquare(sq(a, far));
+  const other = plotOfSquare(sq(a + 1, far));
   if (!farPlot(c, plot.px, plot.pz) || other.px !== plot.px || other.pz !== plot.pz) return null;
+  return { near, far, spans, over: 2 * END + spans * SPAN - gap, plot };
+}
+
+const plotOfSquare = ([col, row]: [number, number]): PlotCoord => ({ px: Math.floor(col / PLOT_COLS), pz: Math.floor(row / PLOT_ROWS) });
+
+/** The bridge's pose with its near end's first square `from` out. */
+function poseAt(c: Coast, a: number, from: number): BridgeSpot["pose"] {
+  const { heading, alongX, sign } = outOf(c);
+  const at = sign * from * CELL;
+  const mid = (a + 1) * CELL;
+  return alongX ? { x: mid, z: at, heading } : { x: at, z: mid, heading };
+}
+
+/** Where the bridge could stand with its two tracks on squares `a` and `a + 1`, `lead` clear squares off each end, or null. */
+function spotAt(land: Landscape, c: Coast, a: number, lead: number): BridgeSpot | null {
+  const x = crossingAt(c, a);
+  if (!x) return null;
+  const { near, far, spans, over, plot } = x;
+  const sq = squares(c);
   const g = land.grid;
   const there = g.hasPlot(plot.px, plot.pz) ? g : landForSale(land, plot.px, plot.pz).grid;
   const tries = Array.from({ length: over + 1 }, (_, i) => i).sort((x, y) => Math.abs(x - over / 2) - Math.abs(y - over / 2));
@@ -98,20 +126,17 @@ function spotAt(land: Landscape, c: Coast, a: number): BridgeSpot | null {
     const to = from + 2 * END + spans * SPAN;
     let ok = true;
     for (const k of [a, a + 1]) {
-      for (let o = from - LEAD; ok && o < near; o++) ok = openGround(g, ...sq(k, o));
-      for (let o = far; ok && o < to + LEAD; o++) ok = openGround(there, ...sq(k, o));
+      for (let o = from - lead; ok && o < near; o++) ok = openGround(g, ...sq(k, o));
+      for (let o = far; ok && o < to + lead; o++) ok = openGround(there, ...sq(k, o));
       // Between: the sea (the mainland's side of it the map's own, its coast plot owned), or beach.
       for (let o = near; ok && o < far; o++) {
-        const p = plotOf(k, o);
+        const p = plotOfSquare(sq(k, o));
         const at = farPlot(c, p.px, p.pz) ? there : g;
         const i = at.index(...sq(k, o));
         ok = i !== -1 && (at.surface[i] === SURF_SEA || openGround(at, ...sq(k, o)));
       }
     }
-    if (!ok) continue;
-    const at = sign * from * CELL;
-    const mid = (a + 1) * CELL;
-    return { pose: alongX ? { x: mid, z: at, heading } : { x: at, z: mid, heading }, spans, plot };
+    if (ok) return { pose: poseAt(c, a, from), spans, plot };
   }
   return null;
 }
@@ -128,7 +153,8 @@ export function landSpots(land: Landscape): BridgeSpot[] {
     const first = (alongX ? p.px : p.pz) * span;
     // (Only across from the far shore: a spot elsewhere finds none, `farPlot`.)
     for (let a = first; a < first + span - 1; a++) {
-      const s = spotAt(land, c, a);
+      const roomy = spotAt(land, c, a, ROOMY);
+      const s = roomy ? { ...roomy, roomy: true as const } : spotAt(land, c, a, LEAD);
       if (s) out.push(s);
     }
   }
@@ -162,9 +188,20 @@ export function nearestSpot(spots: readonly BridgeSpot[], x: number, z: number):
   return best;
 }
 
-/** The spot a bridge with its near end at this pose stands on (by the land alone), or null: not one. */
+/**
+ * The spot a bridge with its near end at this pose stands on, or null: not one. By the coast alone: a hill raised or a
+ * road laid by its foot since doesn't lose it its place.
+ */
 export function spotOf(land: Landscape, at: { x: number; z: number }): BridgeSpot | null {
-  return landSpots(land).find((s) => Math.hypot(s.pose.x - at.x, s.pose.z - at.z) < 1) ?? null;
+  const c = land.coast;
+  if (!c) return null;
+  const { alongX, sign } = outOf(c);
+  const a = Math.round((alongX ? at.x : at.z) / CELL) - 1;
+  const from = sign * Math.round((alongX ? at.z : at.x) / CELL);
+  const x = crossingAt(c, a);
+  if (!x || from > x.near - 1 || from < x.near - 1 - x.over) return null;
+  const pose = poseAt(c, a, from);
+  return Math.hypot(pose.x - at.x, pose.z - at.z) < 1 ? { pose, spans: x.spans, plot: x.plot } : null;
 }
 
 /** A point of a bridge's frame, in the world. */

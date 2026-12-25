@@ -181,6 +181,36 @@ function extrudeFelt(outer: Loop, holes: readonly Loop[], thickness: number, bev
   return g;
 }
 
+/**
+ * A tile's felt without its walls along the tile's own edges, where its neighbour's felt goes on (`near`: how far from
+ * the edge they stand; `felt`: is there this felt at a point?). A shore that lies along the edge keeps its own. Nothing sees them but through the hairline join of the two tops, where they showed as a dotted
+ * line of light across open water.
+ */
+function withoutCutWalls(g: BufferGeometry, tile: Rect, near: number, felt: (x: number, z: number) => boolean): BufferGeometry {
+  const pos = g.getAttribute("position");
+  const keep: number[] = [];
+  for (let i = 0; i < pos.count; i += 3) {
+    const x = (k: number) => pos.getX(k);
+    const z = (k: number) => pos.getZ(k);
+    const mid = (get: (k: number) => number) => (get(i) + get(i + 1) + get(i + 2)) / 3;
+    const along = (edge: number, get: (k: number) => number) => Math.abs(get(i) - edge) < near && Math.abs(get(i + 1) - edge) < near && Math.abs(get(i + 2) - edge) < near;
+    const cutX = [tile.x0, tile.x1].some((e) => along(e, x) && felt(e - 1, mid(z)) && felt(e + 1, mid(z)));
+    const cutZ = [tile.z0, tile.z1].some((e) => along(e, z) && felt(mid(x), e - 1) && felt(mid(x), e + 1));
+    if (!cutX && !cutZ) keep.push(i, i + 1, i + 2);
+  }
+  if (keep.length === pos.count || keep.length === 0) return g;
+  const out = new BufferGeometry();
+  for (const [name, a] of Object.entries(g.attributes)) {
+    const array = new Float32Array(keep.length * a.itemSize);
+    keep.forEach((k, j) => {
+      for (let n = 0; n < a.itemSize; n++) array[j * a.itemSize + n] = a.array[k * a.itemSize + n];
+    });
+    out.setAttribute(name, new BufferAttribute(array, a.itemSize));
+  }
+  g.dispose();
+  return out;
+}
+
 const BANK_WIDTH = 3.5 / CELL;
 
 /** The sand backing peeks out from under the blue felt. Offset the real outline before clipping
@@ -314,7 +344,8 @@ export function buildFeltTiles(
         const t = thickness(surface);
         for (const outer of outers) {
           const inside = holes.filter((h) => insideLoops([outer], h[0].x, h[0].z));
-          parts.push(extrudeFelt(outer, inside, t, Math.min(0.6, t / 3)));
+          const bevel = Math.min(0.6, t / 3);
+          parts.push(withoutCutWalls(extrudeFelt(outer, inside, t, bevel), { x0: x0 * CELL, z0: z0 * CELL, x1: (x0 + tileCols) * CELL, z1: (z0 + tileRows) * CELL }, bevel + 0.01, (x, z) => window[(Math.floor(z / CELL) - row0) * w + Math.floor(x / CELL) - col0] === k));
         }
       });
       const merge = (list: BufferGeometry[]) => {
