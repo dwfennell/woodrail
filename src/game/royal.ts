@@ -129,12 +129,6 @@ export function visitTick(world: Pick<World, "economy">, seconds: number, at: De
   return began;
 }
 
-/** Is a visit's smile or year still counting, or the Royal Train out (the second's tick has work)? */
-export function visitsCounting(world: Pick<World, "economy" | "sim">): boolean {
-  for (const v of world.economy.royalVisits.values()) if (v.left > 0 || v.year > 0) return true;
-  return royalEngine(world) !== -1;
-}
-
 /** Where the Royal Train is being served now: the town's stop its crane works it at, or null. */
 export function royalAt(world: Pick<World, "sim" | "economy">): DepotState | null {
   const engine = royalEngine(world);

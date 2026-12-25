@@ -1,6 +1,6 @@
 import type { DepotState } from "../economy";
 import { addTrackPoints, CELL, frameOf, MAX_HEIGHT, SITE_BODY, SITE_STRIP, worldToFrame, type Landscape, type SecretSite } from "../landscape";
-import { appendPiece, connectorRef, isSecretKit, RISER_HEIGHT, SECRET_NAMES, secretKindOf, secretKitOf, type Layout, type PieceTypeId } from "../track";
+import { appendPiece, connectorRef, isSecretKit, RISER_HEIGHT, SECRET_NAMES, secretKindOf, secretKitOf, type Layout } from "../track";
 import type { Progress } from "./progress";
 import type { World } from "./world";
 import { say } from "../i18n";
@@ -135,9 +135,6 @@ export function noteTrip(world: Pick<World, "layout" | "landscape">, p: Progress
   p.counts.set(TOURIST_COUNT, (p.counts.get(TOURIST_COUNT) ?? 0) + 1);
   return site;
 }
-
-/** Is this piece a found secret's halt (fixed: the game laid it, and it can't be moved or taken up)? */
-export const isSecretHalt = (type: PieceTypeId): boolean => isSecretKit(type);
 
 /** The secret site standing on a square (a hidden one or found), or undefined. */
 export function secretAt(land: Landscape, x: number, z: number): SecretSite | undefined {

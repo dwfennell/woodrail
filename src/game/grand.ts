@@ -315,17 +315,6 @@ export function stageFilled(id: string, plan: GrandPlan): boolean {
   return !!stage && kindsOf(stage.goods).every((k) => stageLacks(id, plan, k) === 0) && (plan.riders ?? 0) >= stageWants(stage, plan).riders;
 }
 
-/** Riders the stage under way of town `townId`'s project still wants through its station (0: none, or not that kind). */
-export function ridersLack(world: Pick<World, "economy">, townId: number): number {
-  for (const plan of world.economy.grandPlans.values()) {
-    if (plan.townId !== townId || grandDone(plan.id, plan as GrandPlan)) continue;
-    const s = grandOf(plan.id)?.stages[plan.stage];
-    const want = s ? stageWants(s, plan).riders : 0;
-    if (want > (plan.riders ?? 0)) return want - (plan.riders ?? 0);
-  }
-  return 0;
-}
-
 /**
  * A rider got off at `to`, having got on at `from` (town ids): one carried through a city whose project's stage counts
  * riders (Grand Central's) counts toward it. Returns whether one was counted (its stage may be done: `advanceGrands`).
