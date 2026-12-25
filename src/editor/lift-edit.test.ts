@@ -115,6 +115,20 @@ describe("a train lift with a train on it stays put", () => {
     expect(w.train().derailed).toBe(false);
   });
 
+  it("a refused undo mid-ride leaves the platform where it is", () => {
+    const w = line();
+    const at = { ...w.layout.getPiece(w.lift)! };
+    w.editor.remove(w.lift);
+    const lift = w.editor.place("kit-train-lift", at.pose, at.y, false);
+    w.sim.trackChanged();
+    expect(w.until(() => w.sim.liftState(w.train().id) === "riding")).toBe(true);
+    for (let i = 0; i < 30; i++) w.sim.tick();
+    const [state, position] = [w.layout.switchState(lift), w.sim.liftPosition(lift)];
+    expect(w.editor.undo()).toBe(false);
+    expect(w.layout.switchState(lift)).toBe(state);
+    expect(w.sim.liftPosition(lift)).toBe(position);
+  });
+
   it("a lift going to its other end empty can't be taken up either", () => {
     const w = line();
     w.sim.removeTrain(w.sim.trainIds()[0]);

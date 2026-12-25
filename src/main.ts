@@ -10,7 +10,8 @@ import { Interaction } from "./game/interaction";
 import { buildStarterWorld, createWorld, freshGameWorld, landForSale, newMapSeed, plotsForSale, syncMapDepots } from "./game/world";
 import { landFacts } from "./game/map-sites";
 import type { LandView } from "./ui/land-card";
-import { connectedPairs, mapSettingsOf, PLOT_DEPTH, PLOT_WIDTH, type PlotCoord } from "./landscape";
+import { connectedPairs, mapSettingsOf, PLOT_DEPTH, PLOT_WIDTH, townOnTrack, type PlotCoord } from "./landscape";
+import { TOWN_MOVED_ON } from "./game/town-moves";
 import { mapCode } from "./landscape/water";
 import { saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
 import { loadLinkedMap, mapText } from "./persist/bug-map";
@@ -252,6 +253,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       hud.toast(why);
       audio.refuse();
     };
+    // (Nor does an undo or redo put track back through what a town has built since.)
+    ed.refusePiece = (p) => (townOnTrack(game.landscape, p.type, p.flipped, p.pose, p.y) ? TOWN_MOVED_ON : null);
     // An undo or redo refused: it would take up or move track a train is on (and derail it).
     ed.onTrainOn = () => {
       hud.toast(TRAIN_ON_TRACK);

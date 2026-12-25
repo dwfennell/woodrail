@@ -341,6 +341,8 @@ export class Invariants {
     const full = this.calls++ % this.every === 0;
     const tick = this.now();
     const names = new Map<number, { key: number; engine: number }>();
+    // (Before the fronts are looked at: a train just turned has its front at its old tail.)
+    this.watchTurns();
     for (const { key, engine } of this.opts.trains?.() ?? this.allTrains()) {
       const found = sim.findCar(engine);
       if (!found) continue;
@@ -367,7 +369,6 @@ export class Invariants {
       }
     }
     if (full && this.world.heldEngines) this.checkStaleHolds(tick);
-    this.watchTurns();
     if (this.opts.heldFree) this.checkHeldFree();
     // (Signals every call, as fronts: a front crossing a joint is seen on the tick it does.)
     this.checkSignals(names);
@@ -425,6 +426,8 @@ export class Invariants {
     for (const e of this.turnsSeen) {
       // (Turned, it keeps its id: its front as last seen is its old one, at the other end. Not a front crossing a joint.)
       this.leadWas.delete(e.trainId);
+      // (Nor one that took a road at points its old tail stood on: `checkRoad` starts afresh.)
+      for (const m of this.memo.values()) if (m.roadTrain === e.trainId) m.roadTrain = -1;
       if (e.how === "line-end") this.turns.lineEnd++;
       else if (e.how === "lift") this.turns.lift++;
       else this.turns.now++;

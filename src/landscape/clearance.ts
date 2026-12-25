@@ -91,6 +91,7 @@ const STEP = 16;
 const END_INSET = 6;
 const SIDE = 18;
 const LATERALS = [0, SIDE, -SIDE];
+const CENTRE = [0];
 const sample = createSample();
 
 /**
@@ -102,6 +103,7 @@ function forEachSample(
   flipped: boolean,
   pose: Pose,
   visit: (x: number, z: number, trackY: number, heading: number) => boolean,
+  laterals = LATERALS,
 ): void {
   const def = getPieceDef(type, flipped);
   const ch = Math.cos(pose.heading);
@@ -120,7 +122,7 @@ function forEachSample(
       samplePath(path.geom, END_INSET + (span * k) / n, sample);
       const lx = -Math.sin(sample.heading);
       const lz = Math.cos(sample.heading);
-      for (const lat of LATERALS) {
+      for (const lat of laterals) {
         const px = sample.x + lx * lat;
         const pz = sample.z + lz * lat;
         if (!visit(pose.x + px * ch - pz * sh, pose.z + px * sh + pz * ch, sample.y, pose.heading + sample.heading)) return;
@@ -409,6 +411,30 @@ export function checkPlacement(land: Landscape, type: PieceTypeId, flipped: bool
   // Off a hill's edge: a whole level or more down to the ground under all of its block (not a ramp's sloping cutting).
   if (result === CLEAR && lower && plinthLevels(land, type, flipped, pose, y) === 0) return BLOCKED.dip;
   return result;
+}
+
+/**
+ * Has the town built where this track runs: a building or a street under its centre line? For track an undo or redo puts
+ * back, which was fine where it was: only the town can have come since. (Its centre line, not its sides: track pulled a
+ * little to close a joint may graze a house's square that was there before it.)
+ */
+export function townOnTrack(land: Landscape, type: PieceTypeId, flipped: boolean, pose: Pose, y: number): boolean {
+  if (getPieceDef(type, flipped).paths.length === 0) return false;
+  const g = land.grid;
+  let built = false;
+  forEachSample(
+    type,
+    flipped,
+    pose,
+    (x, z, trackY) => {
+      const i = g.cellAtWorld(x, z);
+      if (i === -1 || (g.feature[i] !== FEAT_BUILDING && g.surface[i] !== SURF_ROAD)) return true;
+      built = !inTunnel(land, x, z, y + trackY);
+      return !built;
+    },
+    CENTRE,
+  );
+  return built;
 }
 
 /** Track that may run in a tunnel: plain straights and curves (points, signals, stations and the rest need daylight). */
