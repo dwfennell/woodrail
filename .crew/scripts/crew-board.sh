@@ -47,7 +47,7 @@ def claim_in:
   # input: text. {agent, where, branch} from "claimed by <agent>" anywhere in
   # it, an optional "(<where>)" right after, and a branch after "branch" or
   # "on branch" (backticks allowed); null when there is none.
-  [capture("\\bclaimed by\\s+(?<agent>claude|codex|gemini)\\b(\\s*\\((?<where>[^)\\n]*)\\))?([\\s\\S]*?\\bbranch:?\\s+`?(?<branch>[A-Za-z0-9._/-]*[A-Za-z0-9_/-])`?)?"; "gi")]
+  [capture("\\bclaimed by\\s+(?<agent>claude|codex|gemini)\\b(\\s*\\((?<where>[^)\\n]*)\\))?([\\s\\S]*?\\bbranch:?\\s+`?(?<branch>[^\\s`<>~^:?*\\[\\\\]*[^\\s`<>~^:?*\\[\\\\.,;!)])`?)?"; "gi")]
   | last
   | if . == null then null
     else {agent: (.agent | ascii_downcase), where: ((.where // "local") | ascii_downcase), branch} end;

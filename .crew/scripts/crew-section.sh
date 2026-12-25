@@ -182,11 +182,11 @@ ensure_local_board() {
     mkdir -p "$home/.agents/tasks"
     echo "local board: created"
   fi
-  if ! { [ -f "$home/.gitignore" ] && grep -qx '\.agents/' "$home/.gitignore"; }; then
-    if [ -s "$home/.gitignore" ] && [ -n "$(tail -c 1 "$home/.gitignore")" ]; then
-      printf '\n' >> "$home/.gitignore"
+  if ! { [ -f "$repo/.gitignore" ] && grep -qx '\.agents/' "$repo/.gitignore"; }; then
+    if [ -s "$repo/.gitignore" ] && [ -n "$(tail -c 1 "$repo/.gitignore")" ]; then
+      printf '\n' >> "$repo/.gitignore"
     fi
-    echo '.agents/' >> "$home/.gitignore"
+    echo '.agents/' >> "$repo/.gitignore"
   fi
 }
 
