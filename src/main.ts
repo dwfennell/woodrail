@@ -378,7 +378,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       lever: (v) => interaction.setLever(v),
       follow: () => interaction.toggleFollow(),
       removeTrain: () => interaction.removeSelectedTrain(),
-      renameEngine: (name) => interaction.renameSelectedEngine(name),
+      renameEngine: (id, name) => interaction.renameEngine(id, name),
       overhaul: () => overhaulOpen(),
       toShed: () => royalToShed(),
       paint: () => {

@@ -1774,7 +1774,7 @@ export class Interaction {
     this.selectedCar = car.id;
     this.game.trainView.setSelected(car.id);
     this.game.invalidate();
-    this.hud.showEngineCard(car.lever, this.game.following === car.id, this.game.sim.nameOf(car.id));
+    this.hud.showEngineCard(car.id, car.lever, this.game.following === car.id, this.game.sim.nameOf(car.id));
   }
 
   /** The engine whose card is open, or −1. */
@@ -1919,12 +1919,11 @@ export class Interaction {
     this.changed();
   }
 
-  /** Rename the engine whose card is open (as typed: `Sim.setName` tidies it). Returns the name it has now. */
-  renameSelectedEngine(raw: string): string {
+  /** Rename engine `carId` (as typed on its card: `Sim.setName` tidies it). Returns the name it has now. */
+  renameEngine(carId: number, raw: string): string {
     const sim = this.game.sim;
-    if (this.selectedCar === -1) return "";
-    if (sim.setName(this.selectedCar, raw)) this.changed();
-    return sim.nameOf(this.selectedCar);
+    if (sim.setName(carId, raw)) this.changed();
+    return sim.nameOf(carId);
   }
 
   removeSelectedTrain(): void {

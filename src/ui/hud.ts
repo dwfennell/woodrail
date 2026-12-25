@@ -75,8 +75,8 @@ export interface HudHandlers {
   overhaul?(): void;
   /** The Royal Train to its shed (game/royal.ts). */
   toShed?(): void;
-  /** The open engine card's engine renamed (as typed: the sim tidies it). Returns the name it now has. */
-  renameEngine(name: string): string;
+  /** Engine `id` renamed on its card (as typed: the sim tidies it). Returns the name it now has. */
+  renameEngine(id: number, name: string): string;
   /** Show (on a waiting or stuck engine's card): the camera to the train in its way, flashed (see `setBlocker`). */
   showBlocker(): void;
   /** Signal (on the card of an engine standing at a red): the camera to that signal, its line tinted. */
@@ -1787,8 +1787,8 @@ export class Hud {
     this.trains.setEngineName(name);
   }
 
-  showEngineCard(lever: number, following: boolean, name = ""): void {
-    this.trains.showEngineCard(lever, following, name);
+  showEngineCard(id: number, lever: number, following: boolean, name = ""): void {
+    this.trains.showEngineCard(id, lever, following, name);
   }
 
   updateEngineCard(lever: number, following: boolean): void {
@@ -2497,6 +2497,8 @@ export class Hud {
     // A toast waiting for room: once the cards are put away (and any card opening in their place is up), it comes on.
     if (this.toasts.waitsForCard) requestAnimationFrame(() => this.toasts.flush());
     this.root.classList.remove("card-open");
+    // (An engine's name still being typed is kept as its card goes: its box hidden, a browser needn't say it lost the focus.)
+    this.trains.keepName();
     this.depot.card.hidden = true;
     this.ruinCard.hidden = true;
     this.trains.engineCard.hidden = true;
