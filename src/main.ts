@@ -92,7 +92,7 @@ import { ignores, isLift, PIECE_TYPES } from "./track";
 import { trainKey } from "./sim";
 import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
-import { closeTopSheet } from "./ui/esc-sheets";
+import { closeNotice, closeTopSheet } from "./ui/esc-sheets";
 import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
 import { GAME_INDUSTRY_TAB, trayKey, type TrayItem } from "./ui/tray-catalogue";
@@ -104,6 +104,7 @@ import { addressFor, byMachine, currentLanguage, languageChoices, saveLanguage, 
 import { TITLE_ART_PIECE, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
 import { installClickShield } from "./ui/click-shield";
+import { openElsewhere } from "./persist/page-claim";
 import { startUpdateCheck, updateQuietly } from "./ui/update-check";
 import { installFocusRing, spacePauses } from "./ui/focus-ring";
 import { CloudCard } from "./ui/cloud-card";
@@ -1049,6 +1050,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
             mode: () => "game",
             reload: () => reloadInto(hasSave("game") ? "game" : "sandbox"),
             toast: (m) => hud.toast(m),
+            elsewhere: () => saving.elsewhere(true),
             where: cloudWhere,
           });
           title.root.classList.add("cloud-open");
@@ -1114,6 +1116,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     cloudNotes,
     showTitleCards: () => showTitleCards(),
     play: (next, fresh) => play(next, fresh),
+    openElsewhere: () => void saving.elsewhere(true),
   });
 
   /** Paused or not when the title came up (the game pauses behind the title, so the still backdrop costs nothing). */
@@ -2281,7 +2284,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   window.addEventListener(
     "keydown",
     (e) => {
-      if (e.key !== "Escape" || hud.menuOpen) return;
+      if (e.key !== "Escape") return;
+      // (A card over everything first, the ☰ menu too: "The picture stopped", or open in another tab.)
+      if (closeNotice(lostCard)) return e.stopImmediatePropagation();
+      if (hud.menuOpen) return;
       const stats = statsCard?.now;
       const sheets = [
         engineCard.paintSheet.now,
@@ -2458,6 +2464,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         reloadInto(mode);
       },
       toast: (m) => hud.toast(m),
+      elsewhere: () => saving.elsewhere(true),
       where: cloudWhere,
     });
     hud.addCloudItem(() => card.show());
@@ -2499,14 +2506,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   // Opening in Game mode: start fetching its models now, ahead of play.
   if (mode === "game") ensureGameModels();
   loadBar.finish();
-  // A newer deploy: on the bare title screen, taken at once (nothing to save, nothing left half done); else Update is
+  // A newer deploy: on the bare title screen, taken at once (nothing to save, nothing left half done, no newer tab with the railway); else Update is
   // offered, and tapping it saves, then reloads. Either reloads past any cached page (the hash, a map link, stays).
   if (__UPDATE_CHECK__) {
     startUpdateCheck({
       currentBuild: __BUILD_ID__,
       onNewVersion: (build) => {
         const url = `${location.pathname}?v=${encodeURIComponent(build)}${location.hash}`;
-        if (updateQuietly({ playing, titleShown: title.shown, sheetOpen: games.open || newGameSheet.shown })) return location.replace(url);
+        if (updateQuietly({ playing, titleShown: title.shown, sheetOpen: games.open || newGameSheet.shown, elsewhere: openElsewhere() })) return location.replace(url);
         hud.showUpdate(() => {
           saving.saveOnLeaving();
           if (playing) reloadInto(mode, url);

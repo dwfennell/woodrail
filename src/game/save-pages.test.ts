@@ -373,6 +373,46 @@ describe("two tabs of the game", () => {
     vi.unstubAllEnvs();
   });
 
+  it("the older's cloud does nothing asked of it, and says why: a railway brought back, a code loaded, turned on or off", async () => {
+    vi.stubEnv("VITE_CLOUD_URL", "http://cloud.test");
+    await usersGame();
+    const a = await openPage();
+    const cloud = a.env.cloud!;
+    a.saving.save();
+    expect(cloud.autoOn()).toBe(true);
+    const code = cloud.code!;
+    // Two earlier versions of the game (one could go, to make room), and the other railway kept from a sync.
+    const { backups } = a.env.saveSafety;
+    const keys = a.env.slots.liveKeys();
+    for (const n of [1, 2]) await backups.take("a-game", { ...keys, [PROGRESS]: `{"coins":${n}}` }, "load");
+    const { gzip, toBase64 } = await import("../persist/cloud");
+    const other = { format: 1, mode: "game", savedAt: 5, saveVersion: a.save.SAVE_VERSION, keys };
+    stored.set("woodrail.cloud.backup.game", JSON.stringify({ savedAt: 5, data: toBase64(await gzip(JSON.stringify(other))) }));
+    expect(cloud.backupOf("game")).toBe(5);
+    // (Asked for ever, the page hung.)
+    let asked = 0;
+    const freeOne = backups.freeOne.bind(backups);
+    vi.spyOn(backups, "freeOne").mockImplementation(() => {
+      if (++asked > 50) throw new Error("asked for ever");
+      return freeOne();
+    });
+    await openPage();
+    await new Promise((r) => setTimeout(r, 20));
+    fetched.mockClear();
+    const newest = new Map(stored);
+    expect(await cloud.restore("game")).toBe(false);
+    expect(await cloud.restoreEarlier("game")).toBe(false);
+    expect(await cloud.useCode(code)).toEqual({ ok: false, error: "elsewhere" });
+    expect(await cloud.takeNewer("game")).toEqual({ ok: false, error: "elsewhere" });
+    expect(await cloud.enable()).toBeNull();
+    cloud.disable();
+    expect(cloud.code).toBe(code);
+    expect(fetched).not.toHaveBeenCalled();
+    expect(asked).toBe(0);
+    expect(stored).toEqual(newest);
+    vi.unstubAllEnvs();
+  });
+
   it("one tab never stops itself: a new game, a version put back, storage cleared, blocked or too full for its mark", async () => {
     await usersGame();
     const p = await openPage();

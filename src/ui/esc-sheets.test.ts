@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import mainSrc from "../main.ts?raw";
 import type { Stats } from "../stats/stats";
-import { closeTopSheet, type EscSheet } from "./esc-sheets";
+import { ContextLostCard } from "./context-lost";
+import { showElsewhereCard } from "./elsewhere-card";
+import { closeNotice, closeTopSheet, type EscSheet } from "./esc-sheets";
 import { FakeDocument } from "./fake-dom";
 import { StatsCard } from "./stats-card";
 
@@ -46,5 +48,58 @@ describe("Esc and Android's Back, with a sheet up that takes no keys itself", ()
     expect(card.open).toBe(false);
     expect(said.setConsent).not.toHaveBeenCalled();
     expect(said.setMaps).not.toHaveBeenCalled();
+  });
+});
+
+describe("Esc and Android's Back, with a card over everything up", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  /** A page with nothing on it, and the lost picture's card made (hidden), as the game makes it. */
+  function page() {
+    vi.useFakeTimers();
+    const doc = new FakeDocument();
+    const body = doc.createElement("body");
+    vi.stubGlobal("document", Object.assign(doc, { body }));
+    vi.stubGlobal("window", globalThis);
+    const lost = new ContextLostCard(() => {});
+    // (The stand-in page finds nothing by selector: its button, for the focus.)
+    Object.assign(lost.root, { querySelector: () => null });
+    return { body, lost };
+  }
+
+  it("open in another tab: closes it as its Close does, and it can come up again", () => {
+    const { body, lost } = page();
+    expect(closeNotice(lost)).toBe(false);
+    const reload = vi.fn();
+    showElsewhereCard(reload);
+    expect(body.children).toHaveLength(2);
+    expect(closeNotice(lost)).toBe(true);
+    expect(body.children).toEqual([lost.root]);
+    expect(closeNotice(lost)).toBe(false);
+    showElsewhereCard(reload);
+    expect(body.children).toHaveLength(2);
+    body.children[1].find("text").fire("click");
+    expect(body.children).toEqual([lost.root]);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it("the picture stopped: takes the key and stays up, till the picture's back", () => {
+    const { lost } = page();
+    lost.lost(false);
+    vi.advanceTimersByTime(0);
+    for (let press = 0; press < 2; press++) {
+      expect(closeNotice(lost)).toBe(true);
+      expect(lost.root.hidden).toBe(false);
+    }
+    lost.restored();
+    expect(closeNotice(lost)).toBe(false);
+  });
+
+  it("is asked before the menu and the sheets behind, and the key goes no further", () => {
+    const handler = /if \(e\.key !== "Escape"\) return;([\s\S]*?)const sheets = \[/.exec(mainSrc)![1];
+    expect(handler).toMatch(/if \(closeNotice\(lostCard\)\) return e\.stopImmediatePropagation\(\);\s*if \(hud\.menuOpen\) return;/);
   });
 });

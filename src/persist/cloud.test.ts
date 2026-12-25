@@ -5,7 +5,7 @@ import { WORDS } from "./code-words";
 import { titleOffers } from "./cloud-known";
 import { gameMerger } from "./progress-merge";
 import { newCode, parseCode, showCode } from "./sync-code";
-import { BackupStore } from "./backups";
+import { backupDataKey, BackupStore } from "./backups";
 import { parkedKey, SlotStore, unpackKeys, withTag } from "./slots";
 
 const KEYS: Record<GameMode, string[]> = { sandbox: ["s.save", "s.session"], game: ["g.save", "g.session", "g.goals", "g.prog"] };
@@ -1081,6 +1081,60 @@ describe("cloud saves", () => {
       expect(a2.sync.backupOf("sandbox")).not.toBeNull();
     });
 
+    it("asked for from the title: it says so, whichever copy there's no room for, and nothing changes", async () => {
+      const { a, b, cloud } = await clash();
+      expect(await a.sync.takeNewer("sandbox")).toEqual({ ok: false, error: "room" });
+      expect(a.store.getItem("s.save")).toContain("a's change");
+      // (Only edited there: nothing to keep first, but the cloud's copy itself doesn't fit.)
+      const c = device(cloud, new MemStore(), { t: 4_000_000 });
+      expect((await c.sync.useCode(a.sync.code!)).ok).toBe(true);
+      b.save("sandbox", "b's next change");
+      b.clock.t = 5_000_000;
+      await b.sync.flush();
+      c.store.noRoomFor = (k) => k === "s.save";
+      expect(await c.sync.takeNewer("sandbox")).toEqual({ ok: false, error: "room" });
+      expect(c.store.getItem("s.save")).toContain("b's change");
+      c.store.noRoomFor = null;
+      expect(await c.sync.takeNewer("sandbox")).toMatchObject({ ok: true, changed: true });
+    });
+
+    it("asked for from the title, this one the later: it says so too, and the cloud's stays there", async () => {
+      const { cloud, code, a } = await clash();
+      a.clock.t = 5_000_000;
+      a.save("sandbox", "a's later change");
+      expect(await a.sync.takeNewer("sandbox")).toEqual({ ok: false, error: "room" });
+      expect(a.store.getItem("s.save")).toContain("a's later change");
+      expect(await cloud.keysOf(code, "sandbox")).toMatchObject({ "s.save": expect.stringContaining("b's change") });
+    });
+
+    it("a newer tab taking the railway meanwhile: no more room is asked for, and nothing's taken", async () => {
+      const { cloud, a } = await clash();
+      let stopped = false;
+      let asked = 0;
+      const sync = new CloudSync({
+        backend: cloud,
+        storage: a.store,
+        keys: KEYS,
+        saveVersion: 13,
+        stopped: () => stopped,
+        // (As if a backup went each time. Asked for ever, the page hung.)
+        freeRoom: () => {
+          if (++asked > 50) throw new Error("asked for ever");
+          return true;
+        },
+        setTimer: () => 0,
+        clearTimer: () => {},
+      });
+      const setItem = a.store.setItem.bind(a.store);
+      a.store.setItem = (k, v) => {
+        if (noBackup(k)) stopped = true;
+        setItem(k, v);
+      };
+      expect(await sync.takeNewer("sandbox")).toEqual({ ok: false, error: "elsewhere" });
+      expect(asked).toBe(1);
+      expect(a.store.getItem("s.save")).toContain("a's change");
+    });
+
     it("this one the later: it goes up, and the cloud's isn't said to be kept", async () => {
       const { cloud, code, a } = await clash();
       a.clock.t = 5_000_000;
@@ -1232,6 +1286,13 @@ describe("cloud saves on by themselves, and remembered", () => {
     expect(a.sync.backupOf("sandbox")).not.toBeNull();
     cloud.offline = true;
     expect(await a.sync.takeNewer("sandbox")).toEqual({ ok: false, error: "offline" });
+    // (The connection gone between asking what's there and fetching it.)
+    cloud.offline = false;
+    b.clock.t = 1_300_000;
+    b.save("sandbox", "b's next");
+    await b.sync.flush();
+    vi.spyOn(cloud, "get").mockResolvedValue({ ok: false, status: 0 });
+    expect(await a.sync.takeNewer("sandbox")).toEqual({ ok: false, error: "offline" });
   });
 
   it("refreshKnown: a code with nothing under it any more is forgotten; offline, codes stay as last seen", async () => {
@@ -1348,6 +1409,28 @@ describe("cloud saves with several games (persist/slots.ts)", () => {
     await a.sync.flush();
     expect(textOf(await a.slots.keysOf(x))).toBe("X, edited on B");
     expect(a.backups.list(x)).toHaveLength(1);
+  });
+
+  it("room to keep them but not for the other copy: kept once, however often it's tried, and what was kept before stays", async () => {
+    const { a, x, textOf } = await parkedWithEdits();
+    a.clock.t = 3_500_000;
+    await a.backups.take(x, { "g.save": '{"version":13,"text":"X, long ago"}' }, "replaced");
+    a.clock.t = 4_000_000;
+    a.store.noRoomFor = (k) => k === parkedKey(x);
+    expect(await a.sync.takeNewer("game")).toEqual({ ok: false, error: "room" });
+    for (let i = 0; i < 4; i++) {
+      a.clock.t += UPLOAD_EVERY_MS;
+      await a.sync.flush();
+    }
+    const kept = async () => Promise.all(a.backups.list(x).map(async (b) => textOf(await a.backups.read(x, b.n))));
+    expect(await kept()).toEqual(["X, edited offline on A", "X, long ago"]);
+    expect(textOf(await a.slots.keysOf(x))).toBe("X, edited offline on A");
+    // (One that no longer reads doesn't count as kept.)
+    a.store.m.delete(backupDataKey(x, a.backups.list(x)[0].n));
+    a.store.noRoomFor = null;
+    await a.sync.flush();
+    expect(textOf(await a.slots.keysOf(x))).toBe("X, edited on B");
+    expect(textOf(await a.backups.read(x, a.backups.list(x)[0].n))).toBe("X, edited offline on A");
   });
 
   it("another device's game is parked in Your games, never written over the open one", async () => {

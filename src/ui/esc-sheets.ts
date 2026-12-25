@@ -1,3 +1,5 @@
+import { closeElsewhereCard } from "./elsewhere-card";
+
 /** A sheet over the game that takes no keys itself (the paint shop, the growth rewards, How to play, play stats). */
 export interface EscSheet {
   readonly root: Element;
@@ -15,4 +17,13 @@ export function closeTopSheet(sheets: readonly (EscSheet | null | undefined)[], 
   if (dialog && !top.root.contains(dialog)) return false;
   top.close();
   return true;
+}
+
+/**
+ * Esc (and Android's Back) with a card over everything up: the key is the card's, and nothing behind it hears it.
+ * "Open in another tab" closes, as by its Close. The lost picture's (`lost`) has no closing, only its reload: nothing
+ * changes, so Back sends the app to the background (native/back.ts). False if neither is up.
+ */
+export function closeNotice(lost: { readonly root: Pick<HTMLElement, "hidden"> }): boolean {
+  return closeElsewhereCard() || !lost.root.hidden;
 }
