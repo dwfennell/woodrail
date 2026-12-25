@@ -123,7 +123,9 @@ export class TrayPictures {
     const roles = INDUSTRY_ITEMS.flatMap((item) => (item.kind === "piece" && !this.thumbnails.has(trayKey(item)) ? (INDUSTRY_ROLE[item.type] ?? []) : []));
     // (One that couldn't be fetched: its picture is drawn from stand-ins, as its yard is.)
     const fetched = Promise.allSettled(roles.map(yardModels));
-    this.traySaved = Promise.all([this.traySaved, fetched.then(() => this.drawPaced(INDUSTRY_ITEMS))]).then(() => {});
+    // (Their yards, kept to be handed out again, let go once they're drawn: most of these industries aren't on the map.)
+    const drawn = fetched.then(() => this.drawPaced(INDUSTRY_ITEMS)).finally(() => this.host.game.depotView.forgetModels());
+    this.traySaved = Promise.all([this.traySaved, drawn]).then(() => {});
   }
 
   /** Start drawing the trays' pictures (`traySaved` settles once they're all saved). */

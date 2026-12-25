@@ -347,7 +347,9 @@ check("6. the tip goes with \"✓ They follow now\"", !!fixed, fixed?.text ?? (a
 await shot("6-fixed");
 const logs1 = await p.evaluate(() => window.__logsIn());
 const after = await p.evaluate(() => Math.round(window.__waits.longest));
-check("6. the trains follow: the longest wait behind the other train is shorter with the signal", before >= 20 && after < before, `${before} s → ${after} s`);
+// (The wait before is read as the tip's toast comes, 15 to 21 s of it on CI's runners by how the page kept up; after, 8 or
+// 9. So: a real wait before, and at least a quarter less of it now.)
+check("6. the trains follow: the longest wait behind the other train is shorter with the signal", before >= 12 && after <= before * 0.75, `${before} s → ${after} s`);
 check("6. logs still carried: the cranes keep loading and unloading", logs1 > logs0, `${logs0} → ${logs1} loads moved`);
 const done = await p.evaluate(() => ({ done: window.woodrail.situations().isDone("jam-follow"), row: !!document.querySelector(".situation-tip") }));
 check("6. done for this game, the row gone", done.done && !done.row, JSON.stringify(done));

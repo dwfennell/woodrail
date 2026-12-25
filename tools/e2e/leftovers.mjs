@@ -262,7 +262,8 @@ async function phone() {
         }
         const town = (k) => w.economy.depotAtPiece(st(k)).id;
         let engine = -1;
-        for (const pieceId of [st(0), ...laid.filter((id) => id !== depot?.pieceId)]) {
+        // (Not on the straight swapped for the post office: it's gone, and its id with it.)
+        for (const pieceId of [st(0), ...laid.filter((id) => id !== depot?.pieceId && w.layout.getPiece(id))]) {
           for (const s of [0, 30, 60, 90, 120, 150]) {
             const r = w.sim.addTrain(cars, { pieceId, pathIndex: 0, reversed: false, s });
             if (r.kind === "placed") {
