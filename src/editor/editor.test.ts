@@ -210,6 +210,52 @@ describe("a drawn line swapped in, fitted (QA: a loop off a straight merged back
     });
 });
 
+describe("points keep their setting through undo, redo and a flip", () => {
+  it("a placed switch thrown, then undone and redone, flipped and unflipped", () => {
+    const { layout, editor } = setup();
+    const id = editor.place("switch", { x: 0, z: 0, heading: 0 }, 0, false);
+    layout.setSwitchState(id, 1);
+    editor.undo();
+    expect(layout.switchState(id)).toBe(0);
+    editor.redo();
+    expect(layout.switchState(id)).toBe(1);
+    expect(editor.flip(id)).toBe(true);
+    expect(layout.switchState(id)).toBe(1);
+    editor.undo();
+    expect(layout.switchState(id)).toBe(1);
+    // Thrown back to the main road: that's kept too, not an older setting.
+    layout.setSwitchState(id, 0);
+    editor.undo();
+    editor.redo();
+    expect(layout.switchState(id)).toBe(0);
+  });
+
+  it("a switch swapped into a line (replaceRun) comes back as last thrown and pinned, not as laid", () => {
+    const { layout, editor } = setup();
+    const line = editor.place("straight-216", { x: 0, z: 0, heading: 0 }, 0, false);
+    const [id] = editor.replaceRun([line], [{ type: "switch", pose: { x: 0, z: 0, heading: 0 }, y: 0, flipped: false, state: 1 }]);
+    expect(layout.switchState(id)).toBe(1);
+    layout.setSwitchState(id, 0);
+    layout.setPinned(id, true);
+    editor.undo();
+    editor.redo();
+    expect(layout.switchState(id)).toBe(0);
+    expect(layout.isPinned(id)).toBe(true);
+  });
+
+  it("a switch taken up a second time, thrown in between, comes back as it last was", () => {
+    const { layout, editor } = setup();
+    const id = editor.place("switch", { x: 0, z: 0, heading: 0 }, 0, false);
+    layout.setSwitchState(id, 1);
+    editor.remove(id);
+    editor.undo();
+    layout.setSwitchState(id, 0);
+    editor.redo();
+    editor.undo();
+    expect(layout.switchState(id)).toBe(0);
+  });
+});
+
 describe("Editor edits under trains", () => {
   for (const [name, act] of [
     ["rotate", (e: Editor, id: number) => e.rotate(id, Math.PI / 4)],

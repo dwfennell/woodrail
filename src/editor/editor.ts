@@ -20,8 +20,6 @@ interface PieceRecord {
   pose: Pose;
   y: number;
   flipped: boolean;
-  /** Its switch state, if not 0 (a turntable's deck's road, a lift's platform at its high end): put back with it. */
-  switchState?: number;
 }
 
 interface Command {
@@ -331,18 +329,16 @@ export class Editor {
       do: () => {
         for (const r of recs) this.layout.removePiece(r.id);
         pieces.forEach((p, i) => {
-          if (ids[i] === undefined) ids[i] = this.layout.addPiece(p.type, p.pose, p.y, p.flipped);
-          else this.layout.restorePiece(ids[i], p.type, p.pose, p.y, p.flipped);
-          // (A switch put in for one taken up is set to the old line's way.)
-          if (p.state) this.layout.setSwitchState(ids[i], p.state);
-          if (p.pinOf !== undefined && pinned.has(p.pinOf)) this.layout.setPinned(ids[i], true);
+          if (ids[i] === undefined) {
+            ids[i] = this.layout.addPiece(p.type, p.pose, p.y, p.flipped);
+            // (A switch put in for one taken up is set to the old line's way. Only now: put back, it's as last thrown and pinned.)
+            if (p.state) this.layout.setSwitchState(ids[i], p.state);
+            if (p.pinOf !== undefined && pinned.has(p.pinOf)) this.layout.setPinned(ids[i], true);
+          } else this.layout.restorePiece(ids[i], p.type, p.pose, p.y, p.flipped);
         });
       },
       undo: () => {
-        for (let i = ids.length - 1; i >= 0; i--) {
-          this.layout.setPinned(ids[i], false);
-          this.layout.removePiece(ids[i]);
-        }
+        for (let i = ids.length - 1; i >= 0; i--) this.layout.removePiece(ids[i]);
         for (const r of recs) this.restore(r);
       },
       seats: () => [...ids],
@@ -927,15 +923,12 @@ export class Editor {
   private record(id: number): PieceRecord | null {
     const p = this.layout.getPiece(id);
     if (!p) return null;
-    const rec: PieceRecord = { id, type: p.type, pose: { ...p.pose }, y: p.y, flipped: p.flipped };
-    const state = this.layout.switchState(id);
-    if (state !== 0) rec.switchState = state;
-    return rec;
+    return { id, type: p.type, pose: { ...p.pose }, y: p.y, flipped: p.flipped };
   }
 
-  /** Put a piece taken up back as it was (its switch state too: a lift's platform where it stood). */
+  /** Put a piece taken up back as it was (its switch state and pin too: `Layout.restorePiece`). */
   private restore(r: PieceRecord): void {
-    if (this.layout.restorePiece(r.id, r.type, r.pose, r.y, r.flipped) && r.switchState !== undefined) this.layout.setSwitchState(r.id, r.switchState);
+    this.layout.restorePiece(r.id, r.type, r.pose, r.y, r.flipped);
   }
 
   /**

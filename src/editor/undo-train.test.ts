@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Sim } from "../sim";
-import { Layout } from "../track";
+import { connectorRef, createWorldConnector, getPieceDef, Layout, type PieceTypeId } from "../track";
 import { Editor, TRAIN_ON_TRACK } from "./editor";
 
 function setup() {
@@ -75,6 +75,65 @@ describe("undo and redo never derail a train (QA sweep 3)", () => {
 
   it("the toast", () => {
     expect(TRAIN_ON_TRACK).toBe("A train is on that track");
+  });
+});
+
+/**
+ * Points `type` laid as the last edit with four straights on each end, set to `state`, and an engine and three coaches
+ * run in from end `from` till the front is on the points and the tail isn't.
+ */
+function halfOn(type: PieceTypeId, from: number, state: number, lay: (editor: Editor) => number) {
+  const layout = new Layout();
+  const sim = new Sim(layout);
+  const editor = new Editor(layout, sim, () => {});
+  const def = getPieceDef(type, false);
+  const probe = new Layout();
+  const at = probe.addPiece(type, { x: 0, z: 0, heading: 0 });
+  const arms = def.connectors.map((_, i) => {
+    const c = probe.worldConnector(connectorRef(at, i), createWorldConnector());
+    // Four straights outward from each end (heading away from the points).
+    const run: number[] = [];
+    for (let k = 0; k < 4; k++) run.push(layout.addPiece("straight-216", { x: c.x + Math.cos(c.heading) * 216 * k, z: c.z + Math.sin(c.heading) * 216 * k, heading: c.heading }));
+    return run;
+  });
+  const id = lay(editor);
+  for (let i = 0; i < def.connectors.length; i++) expect(layout.joinedConnector(connectorRef(id, i))).not.toBe(-1);
+  layout.setSwitchState(id, state);
+  sim.trackChanged();
+  const placed = sim.addTrain(["engine", "passenger", "passenger", "passenger"], { pieceId: arms[from][0], pathIndex: 0, s: 30, reversed: true });
+  if (placed.kind !== "placed") throw new Error(`no train: ${placed.kind}`);
+  const train = () => sim.getTrain(placed.trainId)!;
+  sim.setLever(train().cars[0].id, 1);
+  const on = () => train().bogies.map((b) => b.pieceId === id);
+  for (let i = 0; i < 3000 && !(on()[1] && !on()[4]); i++) sim.tick();
+  expect(on()[1]).toBe(true);
+  expect(on()[4]).toBe(false);
+  const widest = () => Math.max(...train().world.slice(1).map((w, i) => Math.hypot(w.x - train().world[i].x, w.z - train().world[i].z)));
+  return { layout, sim, editor, id, train, widest };
+}
+
+describe("a refused undo leaves the points under the train as they were", () => {
+  it.each([
+    { type: "wye" as const, from: 2 },
+    { type: "slip-single" as const, from: 3 },
+    { type: "slip-double" as const, from: 1 },
+  ])("a placed $type, thrown, a train half over it from end $from", ({ type, from }) => {
+    const states = [1, 2, 3, 4, 7];
+    for (const state of states) {
+      const w = halfOn(type, from, state, (e) => e.place(type, { x: 0, z: 0, heading: 0 }, 0, false));
+      const apart = w.widest();
+      expect(w.editor.undo()).toBe(false);
+      expect(w.layout.switchState(w.id)).toBe(state);
+      for (let i = 0; i < 300; i++) w.sim.tick();
+      expect(w.train().derailed).toBe(false);
+      expect(w.widest()).toBeLessThan(apart + 20);
+    }
+  });
+
+  it("a slip swapped into a line, thrown since it was laid", () => {
+    const w = halfOn("slip-double", 1, 0, (e) => e.replaceRun([], [{ type: "slip-double", pose: { x: 0, z: 0, heading: 0 }, y: 0, flipped: false, state: 1 }])[0]);
+    expect(w.editor.undo()).toBe(false);
+    expect(w.layout.switchState(w.id)).toBe(0);
   });
 });
 
