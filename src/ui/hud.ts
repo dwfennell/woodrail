@@ -1660,14 +1660,20 @@ export class Hud {
   setHistory(canUndo: boolean, canRedo: boolean): void {
     this.undoBtn.disabled = !canUndo;
     this.redoBtn.disabled = !canRedo;
-    // (On a phone the bar shows Redo, beside Undo, only while there's something to redo: after an Undo, till an edit.)
-    this.redoBtn.classList.toggle("can-redo", canRedo);
+    // (On a phone Redo shows, under the bar, only while there's something to redo: after an Undo, till an edit.)
+    if (this.redoBtn.classList.contains("can-redo") !== canRedo) {
+      this.redoBtn.classList.toggle("can-redo", canRedo);
+      this.watchChips();
+    }
     this.redoItem.disabled = !canRedo;
   }
 
   /** The time control's clock: shown (`open`: more than 1× can be had), and the speed it's at. */
   setSpeed(speed: number, open: boolean, next: number): void {
-    if (this.speedBtn.hidden !== !open) this.speedBtn.hidden = !open;
+    if (this.speedBtn.hidden !== !open) {
+      this.speedBtn.hidden = !open;
+      this.watchChips();
+    }
     const label = `${speed}×`;
     if (this.speedBtn.textContent !== label) this.speedBtn.textContent = label;
     const title = next === 1 ? "Back to normal speed" : `Run at ${next}×`;
@@ -1724,7 +1730,7 @@ export class Hud {
   private chipsWatch: ResizeObserver | undefined;
 
   /**
-   * On a phone Re-rail and Update hang under the goals bar, whose height is its goal's (one line or two, in the display
+   * On a phone Re-rail, Update, the speed clock and Redo hang under the goals bar, whose height is its goal's (one line or two, in the display
    * face): kept under its foot while either shows (QA: at a fixed 112 px Re-rail overlapped a one-line goal's foot by
    * 3 px, a two-line goal's by 12). Watched only while one shows; nothing per frame.
    */
@@ -1732,18 +1738,22 @@ export class Hud {
     this.chipsWatch?.disconnect();
     this.chipsWatch = undefined;
     this.placeChips();
-    if (this.rerailBtn.hidden && this.updateBtn.hidden) return;
+    if (this.rerailBtn.hidden && this.updateBtn.hidden && this.speedBtn.hidden && !this.redoBtn.classList.contains("can-redo")) return;
     const goals = this.root.querySelector<HTMLElement>(".goals");
-    if (goals) (this.chipsWatch = new ResizeObserver(() => this.placeChips())).observe(goals);
+    this.chipsWatch = new ResizeObserver(() => this.placeChips());
+    if (goals) this.chipsWatch.observe(goals);
+    // (And the screen turned: held upright again, the chips were each at their first place, one on the other.)
+    this.chipsWatch.observe(this.root);
   }
 
   /**
-   * Re-rail and Update on a phone (absolute, `.actions > .chip.attention` and `.update-chip`): their tops clear of the
-   * goals bar's foot, if under it; Update under Re-rail when both show.
+   * The chips under the bar on a phone (absolute, `.actions > .chip.attention`, `.update-chip`, `.speed`, `.can-redo`):
+   * their tops clear of the goals bar's foot, if under it, each under the one before. The clock, there for good once
+   * learned, is first, so it stays put as the others come and go.
    */
   private placeChips(): void {
     let below = -Infinity;
-    for (const b of [this.rerailBtn, this.updateBtn]) {
+    for (const b of [this.speedBtn, this.rerailBtn, this.updateBtn, this.redoBtn]) {
       b.style.top = "";
       if (b.hidden || getComputedStyle(b).position !== "absolute") continue;
       const base = (b.offsetParent ?? document.body).getBoundingClientRect().top;

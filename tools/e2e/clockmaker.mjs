@@ -9,6 +9,8 @@
 //   4. No 3× till a clock tower stands in a town (built from its card: a setup shortcut here); then taps go 2× → 3× → 1×.
 //   5. A phone too slow for 3× (the game's own slow-phone call, made by hand: a setup shortcut, the detection is unit
 //      tested): back to 2×, and the player is told.
+//   6. Late in the game, the bar at its fullest (coins in five digits, the spark balance, the clock, Redo after an Undo):
+//      ☰ and Pause whole on screen and tappable at 360, 390 and 844 px wide, the clock and Redo clear of each other.
 //
 // Usage: npm run e2e:clockmaker [-- <out dir>]   (default out: e2e-out/clockmaker)
 import { existsSync, mkdirSync } from "node:fs";
@@ -168,6 +170,31 @@ await tapClock();
 check("…and a tap from 2× goes on to 3×", (await clock())?.text === "3×");
 await tapClock();
 check("…then round to 1×", (await clock())?.text === "1×");
+
+// 6. The bar at its fullest. (The sparks, the coins and something to redo put on the HUD by hand: a setup shortcut, the
+// fit is what's tested.)
+await p.evaluate(() => {
+  const w = window.woodrail;
+  w.progress().coins = 23456;
+  w.hud.setSparks({ spare: 0, made: 12, short: 0, label: "0/12", title: "Sparks: 0 of 12 spare", lines: [], key: "e2e" });
+  w.hud.setSparks = () => {};
+  w.hud.setHistory(true, true);
+});
+for (const [width, height] of [[360, 740], [390, 844], [844, 390]]) {
+  await p.setViewportSize({ width, height });
+  await p.waitForTimeout(1500);
+  const bar = await p.evaluate(() => {
+    const chips = [...document.querySelectorAll(".actions > .chip")].filter((e) => e.getClientRects().length > 0);
+    const boxes = chips.map((e) => ({ name: e.getAttribute("aria-label"), r: e.getBoundingClientRect(), e }));
+    const cut = boxes.filter(({ r }) => r.left < 0 || r.right > innerWidth).map((b) => b.name);
+    // (Tappable: what's under a finger at its middle is the button.)
+    const covered = boxes.filter(({ r, e }) => !e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))).map((b) => b.name);
+    return { names: boxes.map((b) => b.name.split(" ")[0]), cut, covered, sparks: !document.querySelector(".sparks").hidden, coins: document.querySelector(".coins").textContent };
+  });
+  await shot(`4-bar-${width}`);
+  const all = ["Menu", "Redo", "Undo", "Map:"].every((n) => bar.names.includes(n)) && bar.names.some((n) => n === "Pause" || n === "Resume");
+  check(`6. ${width}×${height}, the bar at its fullest: ☰, Pause, the clock and Redo whole on screen, none over another`, all && bar.sparks && bar.cut.length === 0 && bar.covered.length === 0, JSON.stringify(bar));
+}
 
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
 console.log(`\n${failures === 0 ? "e2e:clockmaker: all passed" : `e2e:clockmaker: ${failures} failed`}`);

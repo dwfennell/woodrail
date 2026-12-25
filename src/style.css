@@ -595,7 +595,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .brand { min-width: 0; overflow: hidden; }
   /* The bar keeps what's used most; the rest are in the menu. Re-rail, when it shows, sits under the bar. */
   .actions .wide-only { display: none; }
-  /* Redo, though, beside Undo after an Undo (till a new edit leaves nothing to redo): a finger can't find it in the menu. */
+  /* Redo, though, under the bar after an Undo (till a new edit leaves nothing to redo): a finger can't find it in the menu. */
   .actions .wide-only.can-redo { display: block; }
   /* A finger's size, drawn (QA: Pause was 40 x 40, with a tap 2 px around it): 44 x 44, set 2 px apart rather than 5
      so the bar still fits a 360 px screen beside the coins and the research pill. */
@@ -605,6 +605,8 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .actions > .chip.attention { position: absolute; top: 112px; right: 0; height: 44px; }
   /* Update (a newer build is out) the same way, and under Re-rail when both show (`Hud.placeChips`). */
   .actions > .chip.update-chip { position: absolute; top: 112px; right: 0; height: 44px; }
+  /* The speed clock and Redo too: with the spark balance showing either pushed Pause and the menu off a 360 px screen. */
+  .actions > .chip.speed, .actions > .chip.can-redo { position: absolute; top: 112px; right: 0; }
   .chip { min-width: 44px; height: 44px; padding: 0 10px; font-size: 16px; }
   .chip.text { font-size: 13px; }
   .tray-item { width: 70px; height: 80px; }
@@ -1022,7 +1024,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   /* Folded on a phone held upright, one line a finger tall, just under the bar (a tester: "the usable area seems
      pretty small"): its title on one line (set smaller, then cut, where it's long: goals-panel.ts `fitShow`), the ⌄
      smaller. Re-rail and a tall card's top follow it up. */
-  .actions > .chip.attention, .actions > .chip.update-chip { top: 100px; }
+  .actions > .chip.attention, .actions > .chip.update-chip, .actions > .chip.speed, .actions > .chip.can-redo { top: 100px; }
   .card { max-height: calc(100dvh - max(10px, env(safe-area-inset-bottom)) - 151px - max(10px, env(safe-area-inset-top)) - 104px); }
   .goals { top: calc(max(10px, env(safe-area-inset-top)) + 50px); }
   .goals.collapsed .goals-head { padding: 6px 2px 8px 10px; }
