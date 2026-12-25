@@ -59,9 +59,10 @@ On the 40 saves where off jams it stepped in once each. 97 trains were stuck the
 
 ## Known
 
-- **One check broken in 72 reference runs:** own-12, run 2, a train takes a road at points that isn't its way (`wrongRoad`). It's the
-  dispatcher's own slip, not the takeover's: it had the railway from 24 s, and the train was put on the track at 386 s. Not traced further.
-  Neither off nor always on broke one there.
+- **One check broken in 72 reference runs, a false alarm:** own-12, run 2, a train said to take a road at points that isn't its way
+  (`wrongRoad`). No train took a wrong road, and it wasn't the dispatcher: the train turned round at a line's end with its tail on the points,
+  and the check read its old tail, now its front, as having just run onto them. The check was wrong before this branch too; since fixed
+  (`Invariants.watchTurns`).
 - **The first look as it steps in** works out every train's way in one tick (below). Spreading it over several ticks left trains half
   taken over and broke a train check at once, so it isn't.
 
