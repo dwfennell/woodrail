@@ -50,4 +50,4 @@ A City ★ picks one specialty, for good, on its card's Projects tab. Picking is
    and tools; glass and paint). It pays `MUSEUM_COINS` (3) a month for each sticker earned (`museumVisitors`): the
    wheel's tickets at 20 stickers. Stickers were hidden till every goal is done, so finishing it opens the sticker book,
    whose page says what they pay. A long hall and a slot-together wooden dinosaur, in `src/catalogue/assets/grand.ts`.
-4. **The Bridge to the Far Shore**, a Port's: new land. Its design, proposed: `2026-12-24-far-shore.md`.
+4. **The Bridge to the Far Shore**, a Port's: new land. Built 2026-12-25: `2026-12-24-far-shore.md`.

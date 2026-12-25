@@ -1751,7 +1751,7 @@ const opened = await p.evaluate(async () => {
   const m = await import("/src/game/far-bridge.ts");
   const w = window.woodrail;
   const ids = m.bridgePieces(w.layout);
-  return { pieces: ids.length, far: w.landscape.towns.filter((t) => t.far).map((t) => ({ id: t.id, name: t.name, station: w.world.stations.get(t.id), x: t.centre.x, z: t.centre.z })), signals: w.layout.signalCount, picked: w.interaction.isFixed?.(ids[0]) ?? null };
+  return { pieces: ids.length, far: w.landscape.towns.filter((t) => t.far).map((t) => ({ id: t.id, name: t.name, station: w.world.stations.get(t.id), x: t.centre.x, z: t.centre.z })), signals: w.layout.signalCount };
 });
 check("13. finished: its two tracks are laid, and a far town joins the map", opened.pieces >= 6 && opened.pieces % 2 === 0 && opened.far.length === 1, JSON.stringify(opened));
 await closeSheets();
@@ -1822,7 +1822,33 @@ await e2e.frames(p);
 const row13 = await p.evaluate(() => document.querySelector(".town-card")?.textContent ?? "");
 check("13. its card says so", /Far shore/.test(row13) && /half as much again/.test(row13), row13.slice(0, 200));
 await shot("far-town-card");
-await p.evaluate(() => window.woodrail.hud.hideCards?.());
+await p.evaluate(() => { const w = window.woodrail; w.hud.hideCards?.(); w.progress().coins = 2000; w.hud.setCoins(2000); });
+// The rest of the far shore, by taps: Add land, a far plot's + badge, Add this land, at its own price.
+await p.evaluate(() => [...document.querySelectorAll("button")].find((b) => b.title === "Choose land to add to the map" || b.title === "Add land")?.click());
+await p.waitForFunction(() => { const c = document.querySelector(".land-card"); return !!c && !c.hidden; }, null, { timeout: 30000 }).catch(() => {});
+await settle();
+const farPlot = await p.evaluate(async () => {
+  const { plotsForSale } = await import("/src/game/world.ts");
+  const { farPlots } = await import("/src/landscape/index.ts");
+  const w = window.woodrail;
+  const sale = plotsForSale(w.landscape);
+  return farPlots(w.landscape.coast).find((q) => sale.some((s) => s.px === q.px && s.pz === q.pz)) ?? null;
+});
+check("13. more of the far shore is for sale", !!farPlot, JSON.stringify(farPlot));
+if (farPlot) {
+  const [px, pz] = [(farPlot.px + 0.5) * 2232, (farPlot.pz + 0.5) * 1656];
+  await p.evaluate(([x, z]) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(x, 0, z), 3000, { duration: 0.1 }), [px, pz]);
+  await e2e.viewStill(p);
+  await p.touchscreen.tap(...(await screenOf({ x: px, y: 320, z: pz })));
+  await p.waitForFunction(() => !!document.querySelector(".land-card .land-facts"), null, { timeout: 30000 }).catch(() => {});
+  await shot("far-plot-for-sale");
+  const was = await p.evaluate(() => ({ coins: window.woodrail.progress().coins, plots: window.woodrail.landscape.grid.plots.length }));
+  const button = await p.evaluate(() => { const b = [...document.querySelectorAll(".land-card button")].find((x) => /Add this land/.test(x.textContent)); const text = b?.textContent; b?.click(); return text; });
+  await e2e.until(p, (q) => window.woodrail.landscape.grid.hasPlot(q.px, q.pz), farPlot, 60000).catch(() => {});
+  // (The first plot bought ticks "Buy some land", whose reward is paid too.)
+  const now = await p.evaluate(async (q) => ({ coins: window.woodrail.progress().coins, own: window.woodrail.landscape.grid.hasPlot(q.px, q.pz), gift: (await import("/src/game/goals.ts")).BUY_LAND_COINS }), farPlot);
+  check("13. it's bought for 600 coins, however much land the player has", now.own && /600/.test(button ?? "") && [0, now.gift].includes(now.coins - was.coins + 600), JSON.stringify({ button, was, now }));
+}
 });
 
 await e2e.finish();

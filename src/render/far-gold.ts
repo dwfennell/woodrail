@@ -43,7 +43,7 @@ export function withFarGold<T extends MeshStandardMaterial>(m: T, strength = 1):
       {
         vec2 farIn = step(farRect.xy, vFarAt) * step(vFarAt, farRect.zw);
         float farLight = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
-        diffuseColor.rgb = mix(diffuseColor.rgb, farLight * vec3(1.95, 1.5, 0.5), farIn.x * farIn.y * farGold);
+        diffuseColor.rgb = mix(diffuseColor.rgb, farLight * vec3(2.3, 1.62, 0.6), farIn.x * farIn.y * farGold);
       }`,
     );
   });
