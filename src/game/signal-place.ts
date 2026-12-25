@@ -3,6 +3,7 @@
  * finger over the track snaps to and which way it faces, and the blocks a mark guards and ends (for the tint shown
  * while one is held or its card is open). Pure: no view, no sim. Cheap enough for a pointer move (a few pieces walked).
  */
+import { tr } from "../i18n";
 import { connectorRef, createSample, createWorldConnector, DOUBLE_TRACK_SPACING, getPieceDef, indexOfRef, normalizeAngle, pathLength, pathsAt, pieceOfRef, samplePath, TRACK_WIDTH, type Layout } from "../track";
 import type { Cursor } from "../sim";
 import { closestS } from "../sim/nearest";
@@ -106,15 +107,15 @@ export function groundForPost(land: Landscape, x: number, z: number, y: number):
   // (Past the land's edge: the table, flat at the felt's height. A post by a line along the last square stands there.)
   if (i === -1) return y > GROUND_SLACK ? AIR : null;
   const f = g.feature[i];
-  if (f === FEAT_BUILDING) return "a house";
-  if (f === FEAT_FIELD) return "a field";
-  if (f === FEAT_SHED) return "the engine shed";
+  if (f === FEAT_BUILDING) return tr("a house");
+  if (f === FEAT_FIELD) return tr("a field");
+  if (f === FEAT_SHED) return tr("the engine shed");
   if ((f === FEAT_STATION || f === FEAT_DEPOT || f === FEAT_RUIN || f === FEAT_SECRET) && onFixedSite(land, i, x, z))
-    return f === FEAT_STATION ? "the station" : f === FEAT_DEPOT ? "a yard" : f === FEAT_RUIN ? "an old yard" : "something hidden";
-  if (g.surface[i] === SURF_ROAD || g.road[i] !== 0) return "a road";
-  if (isWater(g.surface[i]) && inRiver(g, x, z)) return g.surface[i] === SURF_SEA ? "the sea" : "the river";
+    return f === FEAT_STATION ? tr("the station") : f === FEAT_DEPOT ? tr("a yard") : f === FEAT_RUIN ? tr("an old yard") : tr("something hidden");
+  if (g.surface[i] === SURF_ROAD || g.road[i] !== 0) return tr("a road");
+  if (isWater(g.surface[i]) && inRiver(g, x, z)) return g.surface[i] === SURF_SEA ? tr("the sea") : tr("the river");
   const ground = hillsOf(g).groundAt(x, z);
-  if (ground > y + GROUND_SLACK) return "a hill";
+  if (ground > y + GROUND_SLACK) return tr("a hill");
   if (ground < y - GROUND_SLACK) return AIR;
   return null;
 }
@@ -127,10 +128,10 @@ function postBlock(layout: Layout, x: number, y: number, z: number): string | nu
 
 /** What to say when a signal can't go somewhere: what's in the way (`MarkStand.why`). */
 export function noRoomMessage(why: string | null): string {
-  if (why === AIR) return "No ground beside the line there: it's raised. Put signals where the track runs on the ground";
-  if (!why || why === TRACK) return "No room for a signal there: other track's in the way";
+  if (why === AIR) return tr("No ground beside the line there: it's raised. Put signals where the track runs on the ground");
+  if (!why || why === TRACK) return tr("No room for a signal there: other track's in the way");
   // ("a hill's in the way", "swans are in the way".)
-  return `No room for a signal there: ${why}${/[^s]s$/.test(why) ? " are" : "'s"} in the way`;
+  return /[^s]s$/.test(why) ? tr("No room for a signal there: {things} are in the way", { things: why }) : tr("No room for a signal there: {thing}'s in the way", { thing: why });
 }
 
 /** Where a post stands on `side` of joint `j` (plan x, z). */

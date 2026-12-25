@@ -1,3 +1,4 @@
+import { msg, type Msg, say, tr } from "../i18n";
 import type { LandFact } from "../game/map-sites";
 
 /**
@@ -47,7 +48,7 @@ export function coinsText(n: number): string {
 /** A key of what the card shows: the same key, nothing to build. */
 export const landCardKey = (v: LandView): string => JSON.stringify(v);
 
-const TITLES: Record<LandJob, string> = { add: "Add land", raise: "Raise land", lower: "Lower hills" };
+const TITLES: Record<LandJob, Msg> = { add: msg("Add land"), raise: msg("Raise land"), lower: msg("Lower hills") };
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);
@@ -79,12 +80,12 @@ function factRow(icon: string, text: string, why: string | null): HTMLElement {
 }
 
 /** The price stamped in gold (unless `stamp` is false: shown already) beside the coins you have, or, short, how many more in red. */
-function ledger(price: number | null, coins: number | null, label: string, stamp = true): HTMLElement | null {
+function ledger(price: number | null, coins: number | null, next: boolean, stamp = true): HTMLElement | null {
   if (coins === null) return null;
   const row = el("div", "land-ledger");
-  if (price !== null && stamp) row.append(el("span", "land-stamp land-price", `${label}${price}🪙`));
+  if (price !== null && stamp) row.append(el("span", "land-stamp land-price", next ? tr("Next plot {price}🪙", { price }) : `${price}🪙`));
   const short = price !== null && coins < price;
-  row.append(el("span", `land-stamp ${short ? "land-short" : "land-have"}`, short ? `You have ${coinsText(coins)}🪙: ${price - coins} more` : `You have ${coinsText(coins)}🪙`));
+  row.append(el("span", `land-stamp ${short ? "land-short" : "land-have"}`, short ? tr("You have {coins}🪙: {short} more", { coins: coinsText(coins), short: price - coins }) : tr("You have {coins}🪙", { coins: coinsText(coins) })));
   return row;
 }
 
@@ -94,55 +95,68 @@ export function renderLandCard(card: HTMLElement, v: LandView): void {
   card.dataset.job = v.job;
   const head = el("div", "card-title land-title");
   if (v.job !== "add") head.append(el("span", "land-title-icon", v.job === "raise" ? "⬆️" : "⬇️"));
-  head.append(TITLES[v.job]);
+  head.append(say(TITLES[v.job]));
   card.append(head);
 
   const body = el("div", "land-body");
   const actions = el("div", "card-row land-actions");
-  actions.append(act("Done", "done", "land-done", v.job === "add" ? "Stop adding land" : `Put the ${v.job === "raise" ? "Raise" : "Lower"} tool away`));
+  actions.append(act(tr("Done"), "done", "land-done", v.job === "add" ? tr("Stop adding land") : v.job === "raise" ? tr("Put the Raise tool away") : tr("Put the Lower tool away")));
   let owed: number | null = null;
 
   if (v.job === "add") {
     if (v.plot) {
       const list = el("ul", "land-text land-facts");
-      list.setAttribute("aria-label", "On this plot");
+      list.setAttribute("aria-label", tr("On this plot"));
       for (const f of v.plot.facts) list.append(factRow(f.icon, f.text, f.why));
-      if (v.plot.facts.length === 0) list.append(factRow("🌳", "open countryside", "Room to build"));
-      if (v.plot.hidden) list.append(factRow("❔", "something lies hidden here", "Lay track to it to find out"));
+      if (v.plot.facts.length === 0) list.append(factRow("🌳", tr("open countryside"), tr("Room to build")));
+      if (v.plot.hidden) list.append(factRow("❔", tr("something lies hidden here"), tr("Lay track to it to find out")));
       body.append(list);
     }
-    const l = ledger(v.price, v.coins, v.plot ? "" : "Next plot ");
+    const l = ledger(v.price, v.coins, !v.plot);
     if (l) body.append(l);
     if (v.plot) {
       owed = v.price;
       const short = v.coins !== null && v.price !== null && v.coins < v.price;
-      actions.append(act(v.price !== null ? `Add this land · ${v.price}🪙` : "Add this land", "buy", "primary land-go", short ? "Not enough coins yet: towns pay for deliveries" : "Add the chosen plot to your land", short));
+      actions.append(act(v.price !== null ? tr("Add this land · {price}🪙", { price: v.price }) : tr("Add this land"), "buy", "primary land-go", short ? tr("Not enough coins yet: towns pay for deliveries") : tr("Add the chosen plot to your land"), short));
     }
   } else {
     const up = v.job === "raise";
     body.append(v.square ? squareTile(v.square, up) : stepPrices(v.steps, up));
-    const l = ledger(v.square?.price ?? null, v.coins, "", false);
+    const l = ledger(v.square?.price ?? null, v.coins, false, false);
     if (l) body.append(l);
     if (v.square) {
       owed = v.square.price;
       const short = v.coins !== null && v.coins < v.square.price;
-      const verb = up ? "Raise" : "Lower";
-      actions.append(act(`${verb} it · ${v.square.price}🪙`, "shape", "primary land-go", short ? "Not enough coins yet" : `${verb} this square a step (the coins are spent: not undoable)`, short));
+      actions.append(
+        act(
+          up ? tr("Raise it · {price}🪙", { price: v.square.price }) : tr("Lower it · {price}🪙", { price: v.square.price }),
+          "shape",
+          "primary land-go",
+          short ? tr("Not enough coins yet") : up ? tr("Raise this square a step (the coins are spent: not undoable)") : tr("Lower this square a step (the coins are spent: not undoable)"),
+          short,
+        ),
+      );
     }
   }
   // Short of coins for what's chosen: where coins come from.
-  const note = v.note ?? (v.coins !== null && owed !== null && v.coins < owed ? "Not enough coins yet: towns pay for deliveries." : null);
+  const note = v.note ?? (v.coins !== null && owed !== null && v.coins < owed ? tr("Not enough coins yet: towns pay for deliveries.") : null);
   if (note) body.append(el("div", "land-note", note));
   card.append(body, actions);
+}
+
+/** "Flat → level 1", "Level 2 → 3", "Level 1 → flat". */
+function stepWords(from: number, to: number): string {
+  if (from === 0) return tr("Flat → level {to}", { to });
+  return to === 0 ? tr("Level {from} → flat", { from }) : tr("Level {from} → {to}", { from, to });
 }
 
 /** A step's price from each level (down) or to it (up). */
 function stepPrices(steps: readonly number[], up: boolean): HTMLElement {
   const row = el("div", "land-steps");
-  row.setAttribute("aria-label", up ? "A step up costs" : "A step down costs");
+  row.setAttribute("aria-label", up ? tr("A step up costs") : tr("A step down costs"));
   steps.forEach((price, k) => {
     const s = el("span", "land-step");
-    s.append(el("span", "land-step-level", up ? (k === 0 ? "Flat → level 1" : `Level ${k} → ${k + 1}`) : k === 0 ? "Level 1 → flat" : `Level ${k + 1} → ${k}`), el("b", "", `${price}🪙`));
+    s.append(el("span", "land-step-level", up ? stepWords(k, k + 1) : stepWords(k + 1, k)), el("b", "", `${price}🪙`));
     row.append(s);
   });
   return row;
@@ -157,10 +171,8 @@ function squareTile(s: LandSquare, up: boolean): HTMLElement {
   const marked = up ? s.height + 1 : s.height;
   for (let k = 3; k >= 1; k--) pegs.append(el("i", k === marked ? (up ? "next" : "top") : k <= s.height ? "on" : ""));
   const words = el("span", "land-fact-words land-square-words");
-  const from = s.height === 0 ? "Flat" : `Level ${s.height}`;
-  const to = up ? `level ${s.height + 1}` : s.height === 1 ? "flat" : `level ${s.height - 1}`;
-  words.append(el("b", "", `${from} → ${to}`));
-  words.append(el("span", "land-fact-why", up || s.height === 1 ? `One step: ${s.price}🪙` : `${s.height} steps to flat: ${s.total}🪙 in all`));
+  words.append(el("b", "", stepWords(s.height, up ? s.height + 1 : s.height - 1)));
+  words.append(el("span", "land-fact-why", up || s.height === 1 ? tr("One step: {price}🪙", { price: s.price }) : tr("{n} steps to flat: {price}🪙 in all", { n: s.height, price: s.total })));
   tile.append(pegs, words);
   return tile;
 }

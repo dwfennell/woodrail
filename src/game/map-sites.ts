@@ -1,3 +1,4 @@
+import { mid, msg, type Msg, say, tr, trn } from "../i18n";
 import {
   addExtraTown,
   CELL,
@@ -35,7 +36,7 @@ import { amountText, resourceAt, SITE_RULES, yardMiddle } from "./industries";
 import type { GameMode } from "./modes";
 import { techOf } from "./tech";
 import { owedText } from "./crafting";
-import { THING_RULES } from "./things";
+import { pieceThing, THING_RULES, thingName } from "./things";
 import { COIN_ICON } from "../economy/cargo";
 import { kindsOf, type Bag } from "../economy/goods";
 import { costTag } from "../ui/cost-tag";
@@ -77,7 +78,10 @@ const SECOND_SITE = 0.4;
 export const EXTRA_TOWN_CHANCE = { coast: 1, river: 0.6, inland: 0.3 } as const;
 
 /** A ruin's role, by name, for cards and the land card. */
-export const SITE_NAMES: Record<SiteRole, string> = { farm: "farm", quarry: "quarry", mine: "mine", harbour: "harbour" };
+export const SITE_NAMES: Record<SiteRole, Msg> = { farm: msg("farm"), quarry: msg("quarry"), mine: msg("mine"), harbour: msg("harbour") };
+
+/** Each as its ruin is called. */
+export const OLD_SITES: Record<SiteRole, Msg> = { farm: msg("Old farm"), quarry: msg("Old quarry"), mine: msg("Old mine"), harbour: msg("Old harbour") };
 
 /** What clearing a ruin costs (Game mode): a few coins. */
 export const CLEAR_PRICE = 10;
@@ -86,7 +90,7 @@ export const CLEAR_PRICE = 10;
  * What restoring a ruin costs, as a share of a new industry's price (`THING_RULES`): goods rounded up, coins to the
  * nearest 5. The one knob the balance pass tunes.
  */
-export const RESTORE_SHARE = 0.5;
+export const RESTORE_SHARE = 0.5; // (The ruin's card and the land card say "half the price".)
 
 /** The industry's piece a ruin of this kind is restored to. */
 export const restoredType = (role: SiteRole): PieceTypeId => `depot-${role}` as PieceTypeId;
@@ -629,11 +633,11 @@ export const STARTER_KEEP_OFF = 5;
 // ---- what the player is told ------------------------------------------------------------------------------------
 
 /** What a ruin's resource is called on its card, and its icon. */
-const RESOURCE: Record<SiteRole, { what: string; icon: string }> = {
-  farm: { what: "Farm fields", icon: "🌾" },
-  quarry: { what: "Hillside", icon: "⛰️" },
-  mine: { what: "Hillside", icon: "⛰️" },
-  harbour: { what: "Water", icon: "🌊" },
+const RESOURCE: Record<SiteRole, { what: Msg; icon: string }> = {
+  farm: { what: msg("Farm fields"), icon: "🌾" },
+  quarry: { what: msg("Hillside"), icon: "⛰️" },
+  mine: { what: msg("Hillside"), icon: "⛰️" },
+  harbour: { what: msg("Water"), icon: "🌊" },
 };
 
 /** The blueprint that opens a kind of site (its industry's), by name: "Farming", "Quarries". */
@@ -665,7 +669,7 @@ export interface RuinCard {
 }
 
 /** A harbour ruin's card when its boats can't reach it (no Restore then). */
-export const HARBOUR_STRANDED = "⛵ Boats can't reach this water now";
+export const HARBOUR_STRANDED = msg("⛵ Boats can't reach this water now");
 
 /**
  * An old harbour its boats can't reach any more (a river one in an old save, its river ending in land bought since):
@@ -676,15 +680,15 @@ export function harbourStranded(land: Landscape, site: MapSite): boolean {
 }
 
 export function ruinCard(land: Landscape, site: MapSite, mode: GameMode, learned: (id: string) => boolean, have?: Bag): RuinCard {
-  const name = SITE_NAMES[site.role];
+  const name = say(SITE_NAMES[site.role]);
   const r = resourceAt(land, site.role, site.piece);
   const res = RESOURCE[site.role];
   // (All it needs: "8 of 8", however many more there are.)
   // (A farm's in whole fields, "2 of 2", as the player sees them: not squares, "8 of 8", beside two fields.)
-  const resource = r ? `${res.icon} ${res.what} nearby: ${amountText(r.rule, Math.min(r.count, r.need))} of ${amountText(r.rule, r.need)}` : "";
+  const resource = r ? `${res.icon} ${tr("{what} nearby: {n} of {need}", { what: say(res.what), n: amountText(r.rule, Math.min(r.count, r.need)), need: amountText(r.rule, r.need) })}` : "";
   const bp = siteBlueprint(site.role);
   const open = mode === "sandbox" || !bp || learned(bp.id);
-  const fresh = THING_RULES[`piece:${restoredType(site.role)}`]?.label.toLowerCase() ?? name;
+  const fresh = mid(thingName(pieceThing(restoredType(site.role))));
   const price = restorePrice(site.role);
   const priced = mode === "game" ? costTag(price.goods, price.coins) : "";
   // (Stone, which a workshop takes only while a price like this needs it: where to bring it, "Needs 5🪨 at the workshop".)
@@ -694,13 +698,19 @@ export function ruinCard(land: Landscape, site: MapSite, mode: GameMode, learned
   // fail, so the card says why instead of offering it.)
   const stranded = open && harbourStranded(land, site);
   return {
-    title: `Old ${name}`,
+    title: say(OLD_SITES[site.role]),
     resource,
-    status: !open ? `🔒 Learn ${bp!.label} at a school to open this ${name}` : stranded ? HARBOUR_STRANDED : mode === "game" ? `🔧 ${RESTORE_SHARE === 0.5 ? "Half the price of" : "Cheaper than"} a new ${fresh}${owed ? `. ${owed}` : ""}` : `🔧 Restore it to work again`,
+    status: !open
+      ? tr("🔒 Learn {research} at a school to open this {site}", { research: bp!.label, site: name })
+      : stranded
+        ? say(HARBOUR_STRANDED)
+        : mode === "game"
+          ? [tr("🔧 Half the price of a new {thing}", { thing: fresh }), owed].filter(Boolean).join(". ")
+          : tr("🔧 Restore it to work again"),
     open,
-    restore: open && !stranded ? (priced ? `Restore · ${priced}` : "Restore") : null,
-    own: mode === "game" ? "Or build your own anywhere from the Industries tab." : null,
-    clear: mode === "game" ? `Clear the ruin · ${CLEAR_PRICE}${COIN_ICON}` : "Clear the ruin",
+    restore: open && !stranded ? (priced ? tr("Restore · {cost}", { cost: priced }) : tr("Restore")) : null,
+    own: mode === "game" ? tr("Or build your own anywhere from the Industries tab.") : null,
+    clear: mode === "game" ? tr("Clear the ruin · {cost}", { cost: `${CLEAR_PRICE}${COIN_ICON}` }) : tr("Clear the ruin"),
   };
 }
 
@@ -709,7 +719,8 @@ export function ruinCard(land: Landscape, site: MapSite, mode: GameMode, learned
  * tap it to restore or clear it"; "…to clear it" while it can't be restored).
  */
 export function ruinInWay(site: MapSite, canRestore: boolean): string {
-  return `An old ${SITE_NAMES[site.role]} is in the way: tap it to ${canRestore ? "restore or clear" : "clear"} it`;
+  const old = { site: say(SITE_NAMES[site.role]) };
+  return canRestore ? tr("An old {site} is in the way: tap it to restore or clear it", old) : tr("An old {site} is in the way: tap it to clear it", old);
 }
 
 /**
@@ -735,7 +746,6 @@ export function ruinNear(land: Landscape, x: number, z: number, reach = 360): nu
 }
 
 /** Words for a count of things: "a town", "2 towns". */
-const some = (n: number, one: string, many: string) => (n === 1 ? one : `${n} ${many}`);
 
 /** Is a town by the sea (the sea within a few squares of its station)? */
 function bySea(land: Landscape, t: { centre: { x: number; z: number } }): boolean {
@@ -756,6 +766,13 @@ export interface LandFact {
 
 const SITE_ICONS: Record<SiteRole, string> = { farm: "🌾", quarry: "🪨", mine: "⛏️", harbour: "⚓" };
 
+/** "an old farm", "2 old quarries". */
+function oldSites(role: SiteRole, n: number): string {
+  if (role === "farm") return trn(n, "an old farm", "{n} old farms");
+  if (role === "quarry") return trn(n, "an old quarry", "{n} old quarries");
+  return role === "mine" ? trn(n, "an old mine", "{n} old mines") : trn(n, "an old harbour", "{n} old harbours");
+}
+
 /**
  * What's on a plot's land (as `landForSale` makes it), in the order the land card lists it: towns, old sites, map
  * yards, then the water and hills. `hidden`: a secret not found yet lies in it (what, not said).
@@ -764,19 +781,19 @@ export function landFacts(land: Landscape): { facts: LandFact[]; hidden: boolean
   const facts: LandFact[] = [];
   const sea = land.towns.filter((t) => bySea(land, t)).length;
   const inland = land.towns.length - sea;
-  const townWhy = land.towns.length > 1 ? "Towns pay for riders and goods" : "A town pays for riders and goods";
-  if (sea > 0 && inland === 0) facts.push({ icon: "🌆", text: `${some(sea, "a town", "towns")} by the sea`, why: townWhy });
-  else if (land.towns.length > 0) facts.push({ icon: "🌆", text: some(land.towns.length, "a town", "towns"), why: townWhy });
+  const townWhy = land.towns.length > 1 ? tr("Towns pay for riders and goods") : tr("A town pays for riders and goods");
+  if (sea > 0 && inland === 0) facts.push({ icon: "🌆", text: trn(sea, "a town by the sea", "{n} towns by the sea"), why: townWhy });
+  else if (land.towns.length > 0) facts.push({ icon: "🌆", text: trn(land.towns.length, "a town", "{n} towns"), why: townWhy });
   // Old sites: "an old farm", "2 old quarries".
   const sites = (land.sites ?? []).filter((s) => !s.cleared);
   for (const role of ["farm", "quarry", "mine", "harbour"] as const) {
     const n = sites.filter((s) => s.role === role).length;
-    if (n > 0) facts.push({ icon: SITE_ICONS[role], text: n === 1 ? `an old ${SITE_NAMES[role]}` : `${n} old ${role === "quarry" ? "quarries" : `${SITE_NAMES[role]}s`}`, why: `Restore ${n === 1 ? "it" : "them"} for ${RESTORE_SHARE === 0.5 ? "half the price of" : "less than"} ${n === 1 ? "a new one" : "new ones"}` });
+    if (n > 0) facts.push({ icon: SITE_ICONS[role], text: oldSites(role, n), why: n === 1 ? tr("Restore it for half the price of a new one") : tr("Restore them for half the price of new ones") });
   }
   const forests = land.depots.filter((d) => d.kind === "forest").length;
   const mills = land.depots.filter((d) => d.kind === "sawmill").length;
-  if (forests) facts.push({ icon: "🌳", text: forests > 1 ? `${forests} forest yards` : "a forest yard", why: "Logs to carry" });
-  if (mills) facts.push({ icon: "🪚", text: "a sawmill", why: "Makes planks from logs" });
+  if (forests) facts.push({ icon: "🌳", text: trn(forests, "a forest yard", "{n} forest yards"), why: tr("Logs to carry") });
+  if (mills) facts.push({ icon: "🪚", text: tr("a sawmill"), why: tr("Makes planks from logs") });
   const g = land.grid;
   let river = false;
   let water = false;
@@ -786,9 +803,9 @@ export function landFacts(land: Landscape): { facts: LandFact[]; hidden: boolean
     if (g.surface[i] === SURF_SEA) water = true;
     if (g.height[i] > 0) hills++;
   }
-  if (water && sea === 0) facts.push({ icon: "🏖️", text: "the coast", why: null });
-  if (river) facts.push({ icon: "💧", text: "a river", why: null });
-  if (hills > g.cellCount * 0.25) facts.push({ icon: "⛰️", text: "hills", why: null });
+  if (water && sea === 0) facts.push({ icon: "🏖️", text: tr("the coast"), why: null });
+  if (river) facts.push({ icon: "💧", text: tr("a river"), why: null });
+  if (hills > g.cellCount * 0.25) facts.push({ icon: "⛰️", text: tr("hills"), why: null });
   // (A secret: something in the mist, not what. src/game/secrets.ts.)
   return { facts, hidden: (land.secrets ?? []).some((s) => !s.found) };
 }
@@ -796,8 +813,8 @@ export function landFacts(land: Landscape): { facts: LandFact[]; hidden: boolean
 /** What's on a plot's land, in a sentence ("A town by the sea, an old harbour and a river."). */
 export function describeLand(land: Landscape): string {
   const { facts, hidden } = landFacts(land);
-  const tail = hidden ? " ❔ Something lies hidden here." : "";
-  if (facts.length === 0) return `Open countryside.${tail}`;
+  const tail = hidden ? ` ${tr("❔ Something lies hidden here.")}` : "";
+  if (facts.length === 0) return tr("Open countryside.") + tail;
   return capital(listed(facts.map((f) => f.text))) + "." + tail;
 }
 

@@ -11,7 +11,7 @@ import { moreNeeded } from "../ui/cost-tag";
 import { takeFromWorkshops, workshops, workshopStock } from "./crafting";
 import { checkYard, yardMessage } from "./depot-footprint";
 import { siteWhy } from "./industries";
-import { CLEAR_PRICE, harbourStranded, restorePrice, restoredType } from "./map-sites";
+import { CLEAR_PRICE, harbourStranded, OLD_SITES, restorePrice, restoredType } from "./map-sites";
 import type { Progress } from "./progress";
 import { pieceThing, THING_RULES } from "./things";
 import { DEPOT_NAMES, INDUSTRY_ROLE, type World } from "./world";
@@ -226,8 +226,6 @@ export function clearRuinEdit(world: World, editor: Editor, siteId: number, opt:
   });
   return ok ? { slots } : { why: tr("It can't be cleared now") };
 }
-
-const OLD_SITES: Record<SiteRole, Msg> = { farm: msg("Old farm"), quarry: msg("Old quarry"), mine: msg("Old mine"), harbour: msg("Old harbour") };
 
 /** "Old farm by Larkfield": a ruin by the town nearest it (just "Old farm" on a map without towns). */
 export function ruinName(land: Landscape, site: MapSite): string {

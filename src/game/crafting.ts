@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { CARGO, CARGO_KINDS, CARGO_SLOTS, type CargoKind } from "../economy/cargo";
 import { RECIPES, WORKSHOP_CAP, type DepotRole, type DepotState } from "../economy/economy";
 import { addTo, type Bag, covers, kindsOf, minus, total } from "../economy/goods";
@@ -241,7 +242,7 @@ export function owedText(goods: Bag, have?: Bag): string | null {
     if (there > 0) held = true;
     if (goods[k]! > there) owed[k] = goods[k]! - there;
   }
-  return total(owed) > 0 ? `Needs ${costTag(owed)}${held ? " more" : ""} at the workshop` : null;
+  return total(owed) > 0 ? (held ? tr("Needs {goods} more at the workshop", { goods: costTag(owed) }) : tr("Needs {goods} at the workshop", { goods: costTag(owed) })) : null;
 }
 
 /**
@@ -259,7 +260,7 @@ export function makeNote(_p: Progress, _id: ThingId, _owned = 0): string | null 
  */
 export function madeText(p: Progress, id: ThingId, label: string): string {
   const note = makeNote(p, id, (p.owned.get(id) ?? 0) - 1);
-  return `+1 ${label} in the tray${note ? `. ${note}` : ""}`;
+  return [tr("+1 {thing} in the tray", { thing: label }), note].filter(Boolean).join(". ");
 }
 
 /**

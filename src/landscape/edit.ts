@@ -1,3 +1,4 @@
+import { msg, type Msg } from "../i18n";
 import { TRACK_WIDTH, type Layout } from "../track";
 import { hashInts } from "./edges";
 import { reachable, type Landscape, type Shed } from "./generate";
@@ -7,20 +8,20 @@ import { BUCKET, bucketKey, trackPoints } from "./trees-aside";
 /** Why a square's height can't change. */
 export type LandBlock = "not-grass" | "in-use" | "station-way" | "top" | "bottom" | "steep" | "track" | "prop" | "road" | "cut-off" | "off-land" | "taken" | "uneven";
 
-export const LAND_MESSAGES: Record<LandBlock, string> = {
-  "not-grass": "Only grass can be raised or lowered",
-  "in-use": "Something stands there",
-  "station-way": "Keep the way into the station level",
-  top: "That's as high as the land goes",
-  bottom: "That's as low as it goes",
-  steep: "Too steep: raise or lower the squares around it first",
-  track: "There's track on or beside it",
-  prop: "Move what's standing there first",
-  road: "There's a road beside it",
-  "cut-off": "That would cut a town or depot off",
-  "off-land": "That's past the edge of your land",
-  taken: "Something's already there",
-  uneven: "Needs level ground",
+export const LAND_MESSAGES: Record<LandBlock, Msg> = {
+  "not-grass": msg("Only grass can be raised or lowered"),
+  "in-use": msg("Something stands there"),
+  "station-way": msg("Keep the way into the station level"),
+  top: msg("That's as high as the land goes"),
+  bottom: msg("That's as low as it goes"),
+  steep: msg("Too steep: raise or lower the squares around it first"),
+  track: msg("There's track on or beside it"),
+  prop: msg("Move what's standing there first"),
+  road: msg("There's a road beside it"),
+  "cut-off": msg("That would cut a town or depot off"),
+  "off-land": msg("That's past the edge of your land"),
+  taken: msg("Something's already there"),
+  uneven: msg("Needs level ground"),
 };
 
 /** Something on the map that the Move tool can pick up: a tree (or bush, or rock), a field, or the engine shed. */

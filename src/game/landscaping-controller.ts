@@ -1,3 +1,4 @@
+import { say, tr } from "../i18n";
 import type { Editor } from "../editor/editor";
 import { LAND_MESSAGES, plotSlotOf, setHeights } from "../landscape/edit";
 import type { LandView } from "../ui/land-card";
@@ -53,7 +54,7 @@ export class LandscapingController {
       let total = 0;
       for (let k = 1; k <= h; k++) total += lowerPrice(k, bank);
       view.square = { height: h, price: up ? raisePrice(h + 1, bank) : lowerPrice(h, bank), total };
-    } else view.note ??= up ? "Tap a square on your land to raise it a step." : "Tap a hill square on your land to lower it a step.";
+    } else view.note ??= up ? tr("Tap a square on your land to raise it a step.") : tr("Tap a hill square on your land to lower it a step.");
     hud.setLandCard(view);
   }
 
@@ -77,7 +78,7 @@ export class LandscapingController {
     this.shapeAt = -1;
     if (i === -1) {
       interaction.showSquare(-1);
-      this.shapeCard("That's not your land. Tap a square on it.");
+      this.shapeCard(tr("That's not your land. Tap a square on it."));
       return;
     }
     interaction.showSquare(i);
@@ -123,8 +124,8 @@ export class LandscapingController {
     const next = this.shapeRefusal(i);
     this.shapeAt = next === null ? i : -1;
     const h = game.landscape.grid.height[i];
-    const done = up ? `Raised a step, for ${price} coins.` : h > 0 ? `Lowered a step, for ${price} coins.` : "Lowered: it's flat now.";
-    this.shapeCard(next === null ? done : `${done} ${h === 0 && !up ? "Tap another hill square." : `${next}.`}`);
+    const done = up ? tr("Raised a step, for {price} coins.", { price }) : h > 0 ? tr("Lowered a step, for {price} coins.", { price }) : tr("Lowered: it's flat now.");
+    this.shapeCard(next === null ? done : `${done} ${h === 0 && !up ? tr("Tap another hill square.") : `${next}.`}`);
     interaction.showSquare(i);
     this.host.scheduleSave();
   }
@@ -158,7 +159,7 @@ export class LandscapingController {
     const before = g.height[i];
     const why = interaction.landEditor().apply(i, step);
     if (why) {
-      hud.toast(LAND_MESSAGES[why]);
+      hud.toast(say(LAND_MESSAGES[why]));
       audio.refuse();
       hud.haptic("refuse");
       return;

@@ -1,3 +1,4 @@
+import { languageCode, mid, say, tr } from "../i18n";
 import type { PieceTypeId } from "../track";
 import { TRACK_ITEMS } from "../ui/tray-catalogue";
 
@@ -14,9 +15,10 @@ export function pieceName(type: PieceTypeId): string {
 
 /** One piece's name as the tray shows it, with "a" or "an", in lower case: "a switch", "an S-curve"; "track" if it isn't on the tray. */
 export function aPiece(type: PieceTypeId): string {
-  if (type.startsWith("straight-")) return "a straight";
+  if (type.startsWith("straight-")) return tr("a straight");
   const item = TRACK_ITEMS.find((i) => i.kind === "piece" && i.type === type && !i.auto);
-  if (!item) return "track";
+  if (!item) return tr("track");
+  if (languageCode() !== "en") return mid(say(item.label));
   const name = item.label.replace(/^([A-Z])(?=[a-z])/, (c) => c.toLowerCase()).replace(/ ([A-Z])(?=[a-z])/g, (_, c: string) => " " + c.toLowerCase());
   return `${/^[aeiou]/i.test(name) ? "an" : "a"} ${name}`;
 }

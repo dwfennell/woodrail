@@ -1,3 +1,4 @@
+import { say, tr } from "../i18n";
 import { LAND_MESSAGES, type LandEditor } from "../landscape/edit";
 import type { Landscape } from "../landscape/generate";
 import { BANK_SHARE } from "./places";
@@ -20,17 +21,17 @@ export function lowerPrice(height: number, bank = false): number {
 /** Why square `i` can't be lowered a step now (in words), or null if it can. */
 export function lowerRefusal(land: Landscape, editor: LandEditor, i: number, coins: number, bank = false): string | null {
   const h = land.grid.height[i];
-  if (h <= 0) return "That's flat already: tap a hill";
+  if (h <= 0) return tr("That's flat already: tap a hill");
   const why = editor.check(i, -1);
-  if (why) return LAND_MESSAGES[why];
+  if (why) return say(LAND_MESSAGES[why]);
   const price = lowerPrice(h, bank);
-  if (coins < price) return `Lowering this costs ${price} coins: you have ${coins}`;
+  if (coins < price) return tr("Lowering this costs {price} coins: you have {coins}", { price, coins });
   return null;
 }
 
 /** The card's question for a square that can be lowered. */
 export function lowerQuestion(height: number, coins: number, bank = false): string {
-  return `Lower this hill a step, from level ${height} to ${height - 1}? It costs ${lowerPrice(height, bank)} coins (you have ${coins}).`;
+  return tr("Lower this hill a step, from level {from} to {to}? It costs {price} coins (you have {coins}).", { from: height, to: height - 1, price: lowerPrice(height, bank), coins });
 }
 
 /** Coins to raise a square a step to `height` (1 to 3): 200, 300, 400, as lowering from there; a bank: a quarter less. */
@@ -41,8 +42,8 @@ export function raisePrice(height: number, bank = false): number {
 /** Why square `i` can't be raised a step now (in words), or null if it can. */
 export function raiseRefusal(land: Landscape, editor: LandEditor, i: number, coins: number, bank = false): string | null {
   const why = editor.check(i, 1);
-  if (why) return LAND_MESSAGES[why];
+  if (why) return say(LAND_MESSAGES[why]);
   const price = raisePrice(land.grid.height[i] + 1, bank);
-  if (coins < price) return `Raising this costs ${price} coins: you have ${coins}`;
+  if (coins < price) return tr("Raising this costs {price} coins: you have {coins}", { price, coins });
   return null;
 }
