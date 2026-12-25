@@ -98,6 +98,15 @@ suite.add("fold", async () => {
   const bar = await box(p, ".topbar .actions");
   const now = await p.evaluate(() => { const n = document.querySelector(".goals-now"); return { lines: Math.round(n.getBoundingClientRect().height / parseFloat(getComputedStyle(n).lineHeight)) }; });
   check("the goal bar is one line a finger tall, just under the top bar", goal && goal.h <= 46 && goal.top - bar.bottom <= 8 && now.lines === 1, JSON.stringify({ goal, barBottom: bar?.bottom, now }));
+  // (The goal's own count, "Join two towns": the folded bar's groove says how far along it is, clear of Show me.)
+  const groove = await p.evaluate(() => {
+    const t = document.querySelector(".goals.collapsed .goals-track");
+    const w = window.woodrail;
+    const at = w.goals().current().check(w.world);
+    const r = t?.getBoundingClientRect();
+    return { at: { count: at.count ?? 0, target: at.target }, label: t?.getAttribute("aria-label"), filled: t ? t.firstElementChild.getBoundingClientRect().width / r.width : -1, w: r?.width ?? 0, right: r?.right, show: document.querySelector(".goals-show-icon").getBoundingClientRect().left };
+  });
+  check("folded, the goal's progress fills a groove along its foot", groove.w > 100 && groove.label?.startsWith(`${groove.at.count} of ${groove.at.target}`) && Math.abs(groove.filled - groove.at.count / groove.at.target) < 0.03 && groove.right <= groove.show, JSON.stringify(groove));
   const open = await mapShare(p);
   await shot(p, "fold-open");
 

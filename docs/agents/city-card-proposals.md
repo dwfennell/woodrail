@@ -119,3 +119,15 @@ Pictures: `docs/agents/shots/city-card-built-*.jpg` (`SCENES=built.mjs node tool
 - **Next up** (`src/game/town-next.ts`, unit-tested): a project under way (Projects), no line calling once routes are learned (Station, **New route from here** painted), a project ready to start (Projects, the ticket's Start is the painted button), a good nothing makes (Grow, **Find a … on the tray ›** or **… in Research ›** in blue), a town hall ready (Build). The card opens on its tab.
 - **The Journal** (`achievements` in `src/game/grand.ts`, `cityList` in `src/ui/goals-panel.ts`): a project not started lists **Build it in**: each City ★ (ready first, its note saying why not otherwise), then the Cities nearly one; with no City ★ on the map, the towns nearest one. A row opens that town's card on Projects, the project picked and its Start ringed till the next tap (a town not yet a City ★: on Grow). "Show me a City ★" is gone.
 - Not done from the proposal: "Automatic" keeps its name (its tooltip says what it does), now on the Station tab.
+
+## 6. Second pass (2026-12-24, branch `claude/city-card-2`)
+
+The user: *"improve our HUD and general card/UI design... especially more complex features like the city page. I don't want to cut features, but, just feels like we can do better"*. Nothing is cut; every row, button and rule of §5 is still there.
+
+- **What was wrong:** the ledger was still 340 px wide inside the 460 px card (a bare strip at its right), and on a phone on its side the shared 400 px rule beat the town's own 560; an empty yard-machines block left a bare band under every place's title; the card changed height by up to 230 px between tabs; Next up was on one tab only; a tile alone in a two-column grid left half the row empty.
+- **The town drawn small** on its goods bar (`src/ui/town-skyline.ts`), with what it gains next pencilled in.
+- **Next up is a strip over the tabs**, on every tab. With no line calling, the card opens on Grow (it was Station). A City ★ that can start a project has a strip too: "Larkfield can start a grand project · See it ›".
+- **One height** for all tabs, the pane scrolling inside. A pane keeps its place when the card is drawn again as goods come in.
+- **One row** for anything to build or buy, and **one tile** for a good, used on every industry's card too (`depot-card.ts`).
+- **The train's card:** tools refused while it runs are words without a block; Leave line is a lighter stamp than Remove.
+- **The goals bar, folded:** the current goal's count fills a groove along its foot (`.goals-track`), in the height it had on a phone.

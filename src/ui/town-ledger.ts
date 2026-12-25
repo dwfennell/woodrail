@@ -1,6 +1,7 @@
 import type { TownLedger } from "../game/town-ledger";
 import type { TownTab } from "../game/town-next";
 import { el } from "./dom";
+import { skylineSvg } from "./town-skyline";
 
 /** What the card's rows and buttons do when tapped. */
 export interface LedgerActions {
@@ -23,13 +24,19 @@ export interface TownTabView {
   ready: boolean;
 }
 
-/** The card's Next up: a maple tile on its tab's pane, with the card's one painted button (if it has one). */
+/**
+ * The card's Next up: one strip over the panes, in view on every tab, with the card's one painted button. `leads`: the
+ * tab that says it in full; its button is See it ›, and the strip is put away while that tab is open.
+ */
 export interface NextUpView {
-  tab: TownTab;
   title: string;
   sub: string;
+  leads?: TownTab;
   button?: { label: string; paint: "go" | "blue"; cls: string; act(): void };
 }
+
+/** A fact row's picture, by its name (the station's rows). */
+const ROW_ICON: Record<string, string> = { Market: "🪙", Road: "🛣️", Van: "🚐", Bus: "🚌", Post: "📮", Station: "🚉", "Going to": "🧳", "Draws people": "🧑" };
 
 /** A row of the ledger: what it is on the left, a word on it on the right (a button if it goes somewhere). */
 function row(name: string, note: string, onTap?: () => void): HTMLElement {
@@ -39,20 +46,24 @@ function row(name: string, note: string, onTap?: () => void): HTMLElement {
     r.addEventListener("click", onTap);
   }
   // (The arrow kept to the note's last word, never on a line of its own.)
-  r.append(el("span", "ledger-row-name", name), el("span", "ledger-row-note", onTap ? `${note}\u00a0›` : note));
+  const icon = el("span", "ledger-row-icon");
+  // (A picture by a class, not text: the row still reads as its name, then its note.)
+  icon.dataset.icon = ROW_ICON[name] ?? "📘";
+  icon.setAttribute("aria-hidden", "true");
+  r.append(icon, el("span", "ledger-row-name", name), el("span", "ledger-row-note", onTap ? `${note}\u00a0›` : note));
   return r;
 }
 
-/** The Next up tile: what the town needs most, said plainly, and its button. */
-function nextTile(n: NextUpView): HTMLElement {
+/** The Next up strip: what the town needs most, said plainly, and its button. */
+function nextStrip(n: NextUpView, go: (t: TownTab) => void): HTMLElement {
   const t = el("div", "town-next");
-  const k = el("div", "town-next-k");
-  k.append(el("i", "town-peg"), document.createTextNode("Next up"));
   const words = el("div", "town-next-t", n.title);
   if (n.sub) words.append(el("small", "town-next-sub", n.sub));
-  t.append(k, words);
-  if (n.button) {
-    const btn = n.button;
+  t.append(el("i", "town-peg"), words);
+  const leads = n.leads;
+  if (leads) t.dataset.leads = leads;
+  const btn = n.button ?? (leads ? { label: "See it\u00a0›", paint: "blue" as const, cls: "town-next-see", act: () => go(leads) } : null);
+  if (btn) {
     const b = el("button", `chip text town-next-btn ${btn.paint === "go" ? "primary" : "paint-blue"} ${btn.cls}`, btn.label);
     b.type = "button";
     b.addEventListener("click", (e) => {
@@ -83,17 +94,20 @@ function needRow(v: TownLedger, on: LedgerActions): HTMLElement {
 }
 
 /**
- * Draw a town's card (see `game/town-ledger.ts`) into `box`, replacing what was there: a header (its level, and its
- * goods toward the next), a groove of tabs, and a pane for each tab, only `tab`'s showing. Grow (its goods, what holds
- * it back, what it always buys) and Station (school, market, road, post and station rows, its lines) are drawn here;
- * Build and Projects are left empty for main (places, treats and grand projects), and so is the rest of Station (New
- * route, the upgrades). The Next up tile goes first on its tab's pane. Called only when the card's key changes; a
- * tab's tap only shows its pane.
+ * Draw a town's card (see `game/town-ledger.ts`) into `box`, replacing what was there: a header (its level, its goods
+ * toward the next, and the town itself drawn small, standing on its goods bar), Next up, a groove of tabs, and a pane
+ * for each tab, only `tab`'s showing. The card keeps one height whichever tab is open: the panes scroll inside it
+ * (`.town-panes`). Grow (its goods, what holds it back, what it always buys) and Station (school, market, road, post
+ * and station rows, its lines) are drawn here; Build and Projects are left empty for main (places, treats and grand
+ * projects), and so is the rest of Station (New route, the upgrades). Called only when the card's key changes; a tab's
+ * tap only shows its pane.
  */
-export function drawLedger(box: HTMLElement, v: TownLedger, tabs: readonly TownTabView[], tab: TownTab, next: NextUpView | null, on: LedgerActions): Record<TownTab, HTMLElement> {
+export function drawLedger(box: HTMLElement, v: TownLedger, town: { id: number; level: number }, tabs: readonly TownTabView[], tab: TownTab, next: NextUpView | null, on: LedgerActions): Record<TownTab, HTMLElement> {
   box.innerHTML = "";
   box.classList.add("ledger", "town-card");
   box.dataset.tab = tab;
+  // (A small town has less to say: a shorter card.)
+  box.classList.toggle("small", tabs.length <= 2);
 
   const head = el("div", "ledger-head town-head");
   // A city grows on into a bigger one (City ★, City ★★…): say that, not the stars.
@@ -103,13 +117,18 @@ export function drawLedger(box: HTMLElement, v: TownLedger, tabs: readonly TownT
   const fill = el("div", "ledger-fill");
   fill.style.width = `${Math.round((100 * v.have) / Math.max(1, v.need))}%`;
   total.append(fill);
-  box.append(head, total);
+  const street = el("div", "town-street");
+  street.innerHTML = skylineSvg(town.id, town.level);
+  street.append(total);
+  box.append(head, street);
 
   // The tabs: a groove with a maple block slid to the open one (as the Journal's and the line sheet's).
   const groove = el("div", "town-tabs");
   groove.setAttribute("role", "tablist");
   const panes = {} as Record<TownTab, HTMLElement>;
+  const view = el("div", "town-panes");
   const show = (t: TownTab) => {
+    if (box.dataset.tab !== t) view.scrollTop = 0;
     box.dataset.tab = t;
     for (const b of groove.children) {
       const on = (b as HTMLElement).dataset.tab === t;
@@ -117,6 +136,10 @@ export function drawLedger(box: HTMLElement, v: TownLedger, tabs: readonly TownT
       b.setAttribute("aria-selected", String(on));
     }
     for (const [id, pane] of Object.entries(panes)) pane.hidden = id !== t;
+  };
+  const go = (t: TownTab) => {
+    show(t);
+    on.tab(t);
   };
   for (const t of tabs) {
     const b = el("button", "town-tab", t.label);
@@ -130,20 +153,19 @@ export function drawLedger(box: HTMLElement, v: TownLedger, tabs: readonly TownT
     }
     b.addEventListener("click", (e) => {
       e.stopPropagation();
-      show(t.id);
-      on.tab(t.id);
+      go(t.id);
     });
     groove.append(b);
   }
-  box.append(groove);
+  if (next) box.append(nextStrip(next, go));
+  box.append(groove, view);
   for (const t of tabs) {
     const pane = el("div", `town-pane town-pane-${t.id}`);
     pane.dataset.pane = t.id;
     pane.setAttribute("role", "tabpanel");
     panes[t.id] = pane;
-    box.append(pane);
+    view.append(pane);
   }
-  if (next && panes[next.tab]) panes[next.tab].append(nextTile(next));
 
   // Grow: a bar for each good it needs, over the wagon that brings it; what holds it back; what it always buys.
   const g = panes.grow;
@@ -164,7 +186,7 @@ export function drawLedger(box: HTMLElement, v: TownLedger, tabs: readonly TownT
   }
   g.append(goods);
   // (Said by Next up already when it's the town's first need.)
-  if (v.holding && !(next && next.tab === "grow" && next.button)) g.append(needRow(v, on));
+  if (v.holding && !next?.button?.cls.includes("town-next-need")) g.append(needRow(v, on));
   // (What it pays for first, then the staples it buys besides: spec 2026-11-27-towns-buy-what-they-need.md.)
   g.append(el("p", "ledger-pay", "Buys only what it needs to grow, for a place it's building, or for a grand project. Trains carry the rest on"));
   if (v.buys) g.append(el("p", "ledger-buys", v.buys));

@@ -28,6 +28,8 @@ export interface TrayHost {
   readonly setLastPointerWasTouch: (touch: boolean) => void;
   readonly isPicking: () => boolean;
   readonly somethingSelected: () => boolean;
+  readonly selectedPiece: () => number;
+  readonly isDrawing: () => boolean;
   readonly cancel: () => void;
   readonly setDrawing: (on: boolean) => void;
   readonly setErasing: (on: boolean) => void;
@@ -50,6 +52,9 @@ export interface TrayHost {
   readonly onArmed: (item: TrayItem | null, carried?: boolean) => void;
   readonly onTurned: () => void;
 }
+
+/** How far out of view a tapped tile still goes on from the last piece laid (half-screens from the middle). */
+const NEAR_VIEW = 1.8;
 
 /**
  * Tray state & gestures for Interaction: dragging/carrying/arming pieces, roads, props and trains from the tray,
@@ -98,6 +103,16 @@ export class TrayHand {
   previewAt: Vector3 | null = null;
   /** The heading the waiting ghost is held at (running on from the free end it waits at), or null for the tray's. */
   previewFacing: number | null = null;
+
+  /** The piece the ghost waits at the end of (-1: none). */
+  private waitsAt = -1;
+  /** Where (plan) that end is. */
+  private readonly previewFrom = { x: 0, z: 0 };
+  /**
+   * The last few pieces put down from the tray, newest last: a tile tapped on a phone waits at the end of the newest
+   * still there. Known by type and place as well as id, as another game's map uses the same ids.
+   */
+  private readonly laid: { id: number; type: PieceTypeId; x: number; z: number }[] = [];
 
   /** How pieces come out of the tray: eighth turns from facing away from the camera, and mirrored or not. */
   trayTurns = 0;
@@ -267,7 +282,7 @@ export class TrayHand {
   private hintArmed(): void {
     if (this.armHinted) return;
     this.armHinted = true;
-    this.host.hud.toast("Tap the piece waiting at the end to add it · tap anywhere else to stop", false, 3200);
+    this.host.hud.toast("Tap the waiting piece to add it · tap another in the tray to swap it", false, 3200);
   }
 
   private readyRoad(item: Extract<TrayItem, { kind: "road" }> | null): void {
@@ -291,7 +306,113 @@ export class TrayHand {
     }
   }
 
-  /** Tray tap: a road is made ready to lay (or put away, if it already is); the ready piece is put away. */
+  /** A piece put down from the tray (see `laid`). */
+  noteLaid(id: number): void {
+    const p = this.host.game.layout.getPiece(id);
+    if (!p) return;
+    this.laid.push({ id, type: p.type, x: p.pose.x, z: p.pose.z });
+    if (this.laid.length > 12) this.laid.shift();
+  }
+
+  /** The newest piece put down from the tray that's still where it went, or -1. */
+  private lastLaid(): number {
+    for (let i = this.laid.length - 1; i >= 0; i--) {
+      const l = this.laid[i];
+      const p = this.host.game.layout.getPiece(l.id);
+      if (p && p.type === l.type && Math.hypot(p.pose.x - l.x, p.pose.z - l.z) < 1) return l.id;
+    }
+    return -1;
+  }
+
+  /**
+   * A tile tapped with a finger: the piece waits, joined on, at the end where one waits already (swapping it), else at a
+   * free end in view (or just out of it) of the piece selected, or of the last one put down. A tap on it there puts it down, so a line of
+   * different pieces is laid by taps, not a drag for each. Nothing changes if it can't join on there.
+   */
+  private waitWith(item: Extract<TrayItem, { kind: "piece" }>): void {
+    if (this.host.isDrawing() || this.host.isPicking() || this.host.mode().kind !== "idle") return;
+    const old = this.armed;
+    const swapAt = old && this.preview ? this.waitsAt : -1;
+    const at = swapAt !== -1 ? swapAt : this.host.selectedPiece() !== -1 ? this.host.selectedPiece() : this.lastLaid();
+    if (at === -1) return;
+    const selected = this.host.selectedPiece() !== -1;
+    if (selected && !this.hasFreeEnd(at)) return;
+    this.host.clearSelection();
+    if (selected) this.host.hud.hideCards();
+    this.arm(item);
+    if (this.previewNextAt(at, swapAt === -1 ? NEAR_VIEW : Infinity) && this.preview?.snap.kind === "snapped") {
+      this.showWaiting();
+      return;
+    }
+    this.arm(null);
+    if (swapAt === -1 || !old) return;
+    this.arm(old);
+    this.previewNextAt(swapAt);
+    this.host.hud.toast(`${item.label} doesn't fit there`, false, 2600);
+  }
+
+  /**
+   * The view slid over, no more than it takes, so the waiting piece shows whole: a line laid by taps soon runs off a
+   * phone's edge, and the next piece waited there out of sight till you panned to it. (Only after a tap that asked for
+   * it, never a drag; not with a train followed.)
+   */
+  private showWaiting(): void {
+    const g = this.host.game;
+    const m = this.preview;
+    if (!m || this.waitsAt === -1 || g.following !== -1) return;
+    const r = g.canvas.getBoundingClientRect();
+    const room = g.director.roomOf?.() ?? { left: 0, top: 0, right: r.width, bottom: r.height };
+    const far = this.farEnd(m);
+    const edge = 28;
+    const [w, h] = [room.right - room.left, room.bottom - room.top];
+    if (w < 4 * edge || h < 4 * edge) return;
+    const v = far.clone().project(g.camera);
+    if (v.z > 1) return;
+    const x = ((v.x + 1) / 2) * r.width;
+    const y = ((1 - v.y) / 2) * r.height;
+    const tx = Math.min(room.right - edge, Math.max(room.left + edge, x));
+    const ty = Math.min(room.bottom - edge, Math.max(room.top + edge, y));
+    if (Math.hypot(tx - x, ty - y) < 1) return;
+    // (On to a third of the way in, so the next few taps need no slide each.)
+    const inX = tx === x ? tx : tx + Math.sign(tx - x) * w * 0.3;
+    const inY = ty === y ? ty : ty + Math.sign(ty - y) * h * 0.3;
+    const under = this.host.groundAt(r.left + inX, r.top + inY);
+    if (!under) return;
+    const target = g.controls.target.clone();
+    target.x += far.x - under.x;
+    target.z += far.z - under.z;
+    g.director.glideTo(target, g.camera.position.distanceTo(g.controls.target), { duration: 0.35 });
+  }
+
+  /** The waiting piece's end furthest from the one it's joined on by (a piece's own place is one of its ends). */
+  private farEnd(m: Extract<Mode, { kind: "drag-piece" }>): Vector3 {
+    const { x, y, z, heading } = m.goal;
+    const [c, s] = [Math.cos(heading), Math.sin(heading)];
+    const far = new Vector3(x, y, z);
+    let most = -1;
+    for (const e of getPieceDef(m.type, m.flipped).connectors) {
+      const ex = x + e.pose.x * c - e.pose.z * s;
+      const ez = z + e.pose.x * s + e.pose.z * c;
+      const d = Math.hypot(ex - this.previewFrom.x, ez - this.previewFrom.z);
+      if (d > most) {
+        most = d;
+        far.set(ex, y, ez);
+      }
+    }
+    return far;
+  }
+
+  /** Has this piece an end the line can run on from? */
+  private hasFreeEnd(pieceId: number): boolean {
+    const g = this.host.game;
+    const p = g.layout.getPiece(pieceId);
+    return !!p && getPieceDef(p.type, p.flipped).connectors.some((_, i) => g.layout.joinedConnector(connectorRef(pieceId, i)) === -1);
+  }
+
+  /**
+   * Tray tap: a road is made ready to lay (or put away, if it already is); the ready piece is put away; another piece
+   * waits at the end of the line (see `waitWith`).
+   */
   tapTrayPiece(item: TrayItem): void {
     if (item.kind === "signal") {
       // (Tapped again: put away. The other signal tile tapped: that one's ready instead.)
@@ -304,6 +425,7 @@ export class TrayHand {
       return;
     }
     if (this.isArmed(item)) this.arm(null);
+    else if (item.kind === "piece") this.waitWith(item);
   }
 
   /** Is this tray item the ready piece (waiting to be added with a tap)? */
@@ -496,6 +618,7 @@ export class TrayHand {
       return false;
     }
     this.host.dropPiece(m);
+    if (!this.carried) this.showWaiting();
     return true;
   }
 
@@ -530,6 +653,7 @@ export class TrayHand {
     const m = this.preview;
     if (!m) return;
     this.preview = null;
+    this.waitsAt = -1;
     this.previewAt = null;
     this.previewFacing = null;
     this.host.game.scene.remove(m.ghost);
@@ -547,11 +671,13 @@ export class TrayHand {
     const v = at.clone().project(this.host.game.camera);
     const r = this.host.game.canvas.getBoundingClientRect();
     const facing = this.previewFacing;
+    const waitsAt = this.waitsAt;
     this.hidePreview();
     this.newPreview(facing);
     this.host.mirrorHeld(this.preview!, flipped);
     this.showPreview(r.left + ((v.x + 1) / 2) * r.width, r.top + ((1 - v.y) / 2) * r.height, false, true);
     if (this.preview?.ghost.visible) {
+      this.waitsAt = waitsAt;
       this.previewAt = at;
       this.previewFacing = facing;
     } else this.hidePreview();
@@ -581,18 +707,29 @@ export class TrayHand {
     if (!m || !m.ghost.visible || !this.previewAt) return false;
     const r = this.host.game.canvas.getBoundingClientRect();
     const at = (v: Vector3) => ({ x: r.left + ((v.x + 1) / 2) * r.width, y: r.top + ((1 - v.y) / 2) * r.height });
-    // Near its middle, or near where it was shown from (the free end's side of it).
+    // Near its own place (one of its ends), or near where it was shown from (the free end's side of it).
     const mid = at(new Vector3(m.goal.x, m.goal.y, m.goal.z).project(this.host.game.camera));
     const from = at(this.previewAt.clone().project(this.host.game.camera));
     const reach = 44;
-    return Math.hypot(x - mid.x, y - mid.y) < reach || Math.hypot(x - from.x, y - from.y) < reach;
+    if (Math.hypot(x - mid.x, y - mid.y) < reach || Math.hypot(x - from.x, y - from.y) < reach) return true;
+    // Anywhere along it, out to its far end (a tap on a long one's far half put it away).
+    if (this.waitsAt === -1) return false;
+    const far = this.farEnd(m).project(this.host.game.camera);
+    if (far.z > 1) return false;
+    const end = at(far);
+    const [dx, dy] = [end.x - mid.x, end.y - mid.y];
+    const f = Math.max(0, Math.min(1, ((x - mid.x) * dx + (y - mid.y) * dy) / Math.max(1, dx * dx + dy * dy)));
+    return Math.hypot(x - mid.x - f * dx, y - mid.y - f * dy) < reach;
   }
 
-  /** After a ready piece goes down: show the next one waiting at the piece's free end (or, with none in view, put it away). */
-  previewNextAt(pieceId: number): void {
+  /**
+   * After a ready piece goes down: show the next one waiting at the piece's free end (or, with none, put it away).
+   * `reach`: how far out of view that end may be, in half-screens from the middle (1: at the edge). True if one waits.
+   */
+  previewNextAt(pieceId: number, reach = Infinity): boolean {
     const g = this.host.game;
     const p = g.layout.getPiece(pieceId);
-    if (!p) return;
+    if (!p) return false;
     const w: WorldConnector = { x: 0, z: 0, heading: 0, y: 0, kind: "socket" };
     const def = getPieceDef(p.type, p.flipped);
     const r = g.canvas.getBoundingClientRect();
@@ -614,22 +751,27 @@ export class TrayHand {
         const sx = r.left + ((v.x + 1) / 2) * r.width;
         const sy = r.top + ((1 - v.y) / 2) * r.height;
         if (inView && (Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95 || this.host.hud.isOverTray(sx, sy))) continue;
+        if (Math.abs(v.x) > reach || Math.abs(v.y) > reach) continue;
         // Held running on from this end, not as the tray's Turn has it: turned across the line it's past the snap's
         // turn limit, and waited there loose and crosswise (playthrough).
         const facing = item?.kind === "piece" ? this.headingOnFrom(item, w) : null;
         this.newPreview(facing);
         this.showPreview(sx, sy, false, !inView);
         if (this.preview?.ghost.visible) {
+          this.waitsAt = pieceId;
+          this.previewFrom.x = w.x;
+          this.previewFrom.z = w.z;
           this.previewAt = at;
           this.previewFacing = facing;
           // (Said only now: a terminus, or a piece with no room at its ends, has nothing waiting, and is put away.)
           this.hintArmed();
-          return;
+          return true;
         }
         this.hidePreview();
       }
     }
     this.arm(null);
+    return false;
   }
 
   /** The heading (plan) the next piece comes out of the tray at. */
