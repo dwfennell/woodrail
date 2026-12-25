@@ -1,4 +1,5 @@
 import { button } from "./dom";
+import { num } from "../i18n";
 
 /**
  * A wonder's card (src/game/wonders.ts; spec docs/superpowers/specs/2026-11-28-game-arc.md §5): the Summit Railway's,
@@ -106,7 +107,7 @@ export class WonderCard {
     const foot = div("grand-foot");
     foot.append(text("grand-foot-note", v.note));
     if (v.start) {
-      const go = button("place-btn grand-start wonder-start", `Start · 🪙 ${v.start.coins.toLocaleString("en-GB")}`, `Start ${v.start.name}`, () => this.h.start(v.id));
+      const go = button("place-btn grand-start wonder-start", `Start · 🪙 ${num(v.start.coins)}`, `Start ${v.start.name}`, () => this.h.start(v.id));
       if (v.start.why) {
         go.disabled = true;
         go.title = v.start.why;

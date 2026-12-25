@@ -721,13 +721,13 @@ export class Hud {
         const b = el("button", "tray-item tray-group");
         // (Its name, for tests to find a shelf by: the row's order changes with favourites and research.)
         b.dataset.shelf = group.label;
-        b.innerHTML = `<span class="icon">${picture(group.items[0])}</span><span class="label">${group.label}</span><span class="count">${group.items.length}</span>`;
+        b.innerHTML = `<span class="icon">${picture(group.items[0])}</span><span class="label">${say(group.label)}</span><span class="count">${group.items.length}</span>`;
         // What's on it: its line (what it's for) with its name, on a long press or hover; hover adds what's in it.
-        const contents = group.items.map((i) => i.label).join(", ");
-        b.title = group.hint ? `In it: ${contents}` : `${group.label}: ${contents}`;
+        const contents = group.items.map((i) => say(i.label)).join(", ");
+        b.title = group.hint ? tr("In it: {things}", { things: contents }) : `${say(group.label)}: ${contents}`;
         if (group.hint) {
-          b.dataset.tipName = group.label;
-          b.dataset.tipDetail = group.hint;
+          b.dataset.tipName = say(group.label);
+          b.dataset.tipDetail = say(group.hint);
         }
         const details = group.hint ? () => this.tips.showDetails(b) : undefined;
         // A tap opens the shelf; a drag up takes out its first item (the first thing a new player tries).
@@ -772,7 +772,7 @@ export class Hud {
     /** A tray item's button. `unpinned` redraws the row when its ★ is taken off (the favourites row). */
     const itemButton = (item: TrayItem, unpinned: (() => void) | null): HTMLElement => {
       const b = el("button", "tray-item");
-      b.innerHTML = `<span class="icon">${picture(item)}</span><span class="label">${item.label}</span>`;
+      b.innerHTML = `<span class="icon">${picture(item)}</span><span class="label">${say(item.label)}</span>`;
       // Its details, for hover (a mouse) and a long press (a finger): see piece-info.ts and tooltip.ts.
       const info = trayInfo(item);
       b.dataset.tipName = info.name;
@@ -806,7 +806,7 @@ export class Hud {
         b.dataset.key = key;
         b.classList.toggle("armed", this.armedKey === key);
         b.classList.toggle("carried", this.armedKey === key && this.armedCarried);
-        b.title = "Drag onto the map, or click then click the map";
+        b.title = tr("Drag onto the map, or click then click the map");
         b.addEventListener("pointerdown", (e) => {
           e.preventDefault();
           this.trayPress(e, scroller, { pick: (move) => this.handlers.trayPointerDown(item, move), tap: (up) => this.notes.tapTrayItem(b, item, up, () => this.handlers.trayTap(item, up.pointerType)), details });
@@ -818,7 +818,7 @@ export class Hud {
         const crossing = item.kind === "prop" && crossingStyleOf(item.asset);
         // What a car does in Game mode (a caboose: makes its train a bit faster), said the same way.
         const detail = item.kind === "train" && this.trayMode === "game" ? item.gameDetail : undefined;
-        const tip = crossing ? `${item.label}: goes where track crosses a road` : detail ? `${item.label}: ${detail}` : "Drag onto the map, or click then click the map";
+        const tip = crossing ? tr("{thing}: goes where track crosses a road", { thing: say(item.label) }) : detail ? `${say(item.label)}: ${say(detail)}` : tr("Drag onto the map, or click then click the map");
         const key = trayKey(item);
         b.dataset.key = key;
         b.classList.toggle("armed", this.armedKey === key);
@@ -1024,7 +1024,7 @@ export class Hud {
       for (const tab of list) {
         // Tapping a tab (even the open one) goes back to its groups. (Drawing on a phone on its side, the tray is only
         // its tabs, its shelves put away for the map's sake: a tab tapped there puts the pencil down, so they show.)
-        const t = button(tab.label, `${tab.label}`, () => {
+        const t = button(say(tab.label), say(tab.label), () => {
           if (this.drawing && getComputedStyle(scroller).display === "none") this.handlers.trayDraw(false);
           // (Folded away on a phone: a tab tapped opens the tray again, on that tab.)
           this.setTrayFolded(false);

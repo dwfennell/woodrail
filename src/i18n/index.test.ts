@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it } from "vitest";
 import { trainLabel } from "../game/engine-status";
 import type { Sim } from "../sim";
 import { addressFor, type LanguageInfo, LANGUAGES, pickLanguage } from "./choose";
+import { PIECE_TYPES } from "../track";
+import { pieceInfo } from "../ui/piece-info";
 import { englishCases } from "./english-cases";
+import { namesCases } from "./names-cases";
 import { type Language, languageCode, mid, msg, say, setLanguage, tr, trn } from "./index";
 import { PSEUDO, pseudo } from "./pseudo";
 
@@ -99,6 +102,21 @@ describe("the pseudo-language", () => {
     expect(left).toEqual([]);
   });
 
+  it("finds no English left in the names of pieces, things and trains, nor changes a saved key", async () => {
+    const english = namesCases();
+    setLanguage(PSEUDO);
+    const said = namesCases();
+    const key = (s: string) => s.split(" | ")[0];
+    for (const k of Object.keys(english)) if (k.startsWith("tab ")) expect(key(said[k])).toBe(key(english[k]));
+    const left = Object.entries(said).filter(([k, text]) => {
+      let bare = k.startsWith("tab ") ? text.split(" | ").slice(1).join(" | ") : text;
+      for (let was = ""; was !== bare; ) [was, bare] = [bare, bare.replace(/⟦[^⟦⟧]*⟧/g, "")];
+      // (Months are the browser's. "Red line" and "Ashby" are the cases' own.)
+      return !k.startsWith("month") && /[A-Za-z]{2}/.test(bare.replace(/Red line|Ashby/g, ""));
+    });
+    expect(left).toEqual([]);
+  });
+
   it("changes no name a player gave", () => {
     setLanguage(PSEUDO);
     const sim = { findCar: () => ({ train: { cars: [{ id: 1, kind: "engine" }] } }), nameOf: () => "Bramble" } as unknown as Sim;
@@ -129,10 +147,19 @@ describe("the languages", () => {
     expect(tr("{list} and {last}", { list: "carbón", last: "hierro" })).toBe("carbón y hierro");
   });
 
+  it("keep what a piece does short enough for its card: three lines of it at 360 px, where English has two", async () => {
+    for (const l of LANGUAGES) {
+      if (!l.load || l.code === "xx") continue;
+      setLanguage(await l.load());
+      const long = PIECE_TYPES.map((t) => pieceInfo(t).detail).filter((d) => d.length > 80);
+      expect(long, l.code).toEqual([]);
+    }
+  });
+
   it("leave no gap open in a sentence", async () => {
     for (const l of LANGUAGES) {
       if (!l.load) continue;
-      expect(Object.values(await say3(l.code)).filter((x) => /[{}]/.test(x)), l.code).toEqual([]);
+      expect(Object.values({ ...(await say3(l.code)), ...namesCases() }).filter((x) => /[{}]/.test(x)), l.code).toEqual([]);
     }
   });
 });

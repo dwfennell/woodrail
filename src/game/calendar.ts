@@ -4,12 +4,12 @@
  * about 100 minutes, comes in the spring of 2004). Nothing to save: it's the session clock (`simSeconds`) read as a date.
  */
 
+import { monthShort } from "../i18n";
+
 /** Seconds of play to a month. */
 export const MONTH_S = 120;
 /** The year the railway opens (in its January). */
 export const START_YEAR = 2000;
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
 
 /** The date `seconds` of play in: its year and month (0 = January). */
 export function dateOf(seconds: number): { year: number; month: number } {
@@ -20,5 +20,5 @@ export function dateOf(seconds: number): { year: number; month: number } {
 /** The date `seconds` of play in, as shown: "Mar 2001". */
 export function dateText(seconds: number): string {
   const { year, month } = dateOf(seconds);
-  return `${MONTHS[month]} ${year}`;
+  return `${monthShort(month)} ${year}`;
 }

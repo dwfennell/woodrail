@@ -136,5 +136,17 @@ export const msg = <const S extends string>(en: Literal<S> & ([Names<S>] extends
 /** Say words marked by `msg`. */
 export const say = (m: Msg): string => lookUp(m, undefined, bare(m));
 
+/** Months in short, as English has always had them here ("Sep", where `Intl` says "Sept"). */
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/** A month's short name (0 = January): "Mar", "mars", "März". */
+export const monthShort = (month: number): string => (now ? new Intl.DateTimeFormat(now.code, { month: "short", timeZone: "UTC" }).format(Date.UTC(2000, month, 15)) : MONTHS[month]);
+
+/** A number as it's read: "1,200", "1.200", "1 200". */
+export const num = (n: number): string => n.toLocaleString(now?.code ?? "en-GB");
+
+/** For a time or date by the browser's `toLocale…`: the game's language, or in English the browser's own way. */
+export const timeLocale = (): string | [] => now?.code ?? [];
+
 /** A label as it stands inside a sentence: "Logs" → "logs". */
 export const mid = (label: string): string => (now?.mid ? now.mid(label) : label.toLowerCase());

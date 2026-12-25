@@ -12,6 +12,7 @@ import { kindsOf } from "../economy/goods";
 import { advanceWonder, nextStage, orderFilled, payOrder, refreshOrder, ridersSince, stagesDone, startStage, SUMMIT_FARE, TREATS_BONUS, TREATS_FARE, wonderAt, wonderOfTap, wonderOpen, type Wonder } from "../game/wonders";
 import { MONTH_S } from "../game/calendar";
 import { WonderCard, type WonderCardView } from "./wonder-card";
+import { num } from "../i18n";
 
 /** What the secrets need from the game around them (main.ts). */
 export interface SecretsContext {
@@ -93,11 +94,11 @@ export function attachSecrets(ctx: SecretsContext): SecretControls {
     }));
     const next = nextStage(s);
     const coins = ctx.progress().coins;
-    const start = state === "building" && next ? { name: next.name, coins: next.coins, why: coins < next.coins ? `🪙 ${(next.coins - coins).toLocaleString("en-GB")} short` : "" } : null;
+    const start = state === "building" && next ? { name: next.name, coins: next.coins, why: coins < next.coins ? `🪙 ${num(next.coins - coins)} short` : "" } : null;
     const note =
       state === "closed" ? "Opens when all of these are done."
       : state === "open" ? "Open! Lay track up to its halt on the peak: ramps, the rack or a tunnel."
-      : state === "done" ? `Built! ${(s.trips ?? 0).toLocaleString("en-GB")} tourist trips here, 🪙 ${Math.round(s.fares ?? 0).toLocaleString("en-GB")} in fares. ${orderLine(s)}`
+      : state === "done" ? `Built! ${num(s.trips ?? 0)} tourist trips here, 🪙 ${num(Math.round(s.fares ?? 0))} in fares. ${orderLine(s)}`
       : s.under
         ? (w.stages[done].riders
             ? "Put the halt on a line from a town (tap it while making the line): riders count as they get off. Bring its goods there by train."

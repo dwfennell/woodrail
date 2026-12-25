@@ -48,6 +48,7 @@ import type { CargoKind, StoreMode } from "../economy";
 import { nextCoarse, nextFine, twistHeading } from "./headings";
 import { leverSlackOnPress, slackTapThrows } from "./touch-pick";
 import { LIFT_NAME, liftHeldMessage } from "./lift-notice";
+import { say } from "../i18n";
 import {
   angleDelta,
   coalesced,
@@ -1681,7 +1682,7 @@ export class Interaction {
     const info = pieceInfo(p.type);
     // (An extra stop, Game mode's: its own name, the town it serves or why none, a tap to serve the other: halt-card.ts.)
     const halt = this.extraStops ? haltCard(this.game.world, id) : null;
-    this.hud.showPieceCard(getPieceDef(p.type, false).flippable, halt?.title ?? (isLift(p.type) ? LIFT_NAME : info.name), true, true, true, halt?.serves ?? this.pieceNote?.(id) ?? info.detail);
+    this.hud.showPieceCard(getPieceDef(p.type, false).flippable, halt?.title ?? (isLift(p.type) ? say(LIFT_NAME) : info.name), true, true, true, halt?.serves ?? this.pieceNote?.(id) ?? info.detail);
     if (halt) this.hud.showHaltCard(halt.none, halt.help, halt.others, (i) => this.pickTown(id, halt.others[i].townId));
     // (The game's own rows on a piece's card: the Royal shed's Bring out, game/royal.ts.)
     this.onPieceCard?.(id);

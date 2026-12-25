@@ -30,6 +30,8 @@ const read = (p, root) =>
     const words = [];
     const tight = [];
     const push = (s) => s?.trim() && said.push(s.trim());
+    /** In a row that scrolls sideways (the tray's), out of sight isn't out of place. */
+    const scrolls = (e) => { for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) if (a.scrollWidth > a.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(a).overflowX)) return true; return false; };
     for (const e of [box, ...box.querySelectorAll("*")]) {
       const own = [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join("").trim();
       push(own);
@@ -42,7 +44,7 @@ const read = (p, root) =>
       const range = document.createRange();
       range.selectNodeContents(e);
       const t = range.getBoundingClientRect();
-      const why = t.right > r.right + 1 || t.left < r.left - 1 ? "out of its box" : r.right > innerWidth + 0.5 || r.left < -0.5 ? "off the screen" : e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" ? "cut off" : "";
+      const why = t.right > r.right + 1 || t.left < r.left - 1 ? "out of its box" : (r.right > innerWidth + 0.5 || r.left < -0.5) && !scrolls(e) ? "off the screen" : e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" ? "cut off" : "";
       if (why) tight.push(`${why}: ${own}`);
     }
     return { said, words, tight };
@@ -89,6 +91,19 @@ async function screens(p, tag) {
   await e2e.calm(p);
   out.status = await read(p, ".engine-status");
   await e2e.shot(p, `${tag}-engine`);
+  // The tray: its tabs, and a shelf open (their names, and the tiles' under their pictures).
+  await p.evaluate(() => window.woodrail.hud.hideCards());
+  for (const [k, tab] of [[0, "track"], [1, "trains"], [2, "industries"]]) {
+    await p.evaluate((k) => document.querySelectorAll(".tray .tab")[k].click(), k);
+    await e2e.frames(p);
+    if (k < 2) await e2e.tap(p, ".tray .scroller .shelf, .tray .scroller [data-shelf]");
+    await e2e.settle(p);
+    await e2e.calm(p);
+    out[`${tab} tab`] = await read(p, ".tray");
+    // (Its names. The tools beside the tabs, and the tiles' stars, aren't moved to `tr` yet.)
+    out[`${tab} tab`].said = await p.evaluate(() => [...document.querySelectorAll(".tray .tab, .tray .label")].map((e) => e.textContent.trim()).filter(Boolean));
+    await e2e.shot(p, `${tag}-${tab}`);
+  }
   return out;
 }
 
@@ -136,7 +151,7 @@ suite.add("english", async () => {
   const out = await screens(p, "english");
   check("the engine's status says what it needs", out.status.words.join() === "Needs a flatbed for logs: add one to this train", out.status.words.join());
   check("the ☰ menu has its heading", out.menu.heading === '"Menu"', out.menu.heading);
-  writeFileSync(`${OUT}/english.json`, `${JSON.stringify({ menu: [...out.menu.said, out.menu.heading], sawmill: out.sawmill.said, status: out.status.said }, null, 1)}\n`);
+  writeFileSync(`${OUT}/english.json`, `${JSON.stringify({ menu: [...out.menu.said, out.menu.heading], ...Object.fromEntries(Object.entries(out).filter(([k]) => k !== "menu").map(([k, v]) => [k, v.said])) }, null, 1)}\n`);
   await e2e.close(p);
 });
 

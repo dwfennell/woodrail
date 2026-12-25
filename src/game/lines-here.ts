@@ -7,10 +7,10 @@
  * Pure: the controller (`LinesViewController.showPlaceRoutes`) reads the game into these inputs when the card's key
  * changes, never per frame.
  */
-import { CARGO, GOODS_ICON, type CargoKind } from "../economy/cargo";
+import { goodsName, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { carName, carriesAny, type StripCar } from "./train-strip";
 import { RIDER_ICON } from "./train-summary";
-import { tr, trn } from "../i18n";
+import { tr, trn, mid } from "../i18n";
 
 /** At most this many cars drawn in a train's chip, its engine included; more end in "+n" (a chip fits a phone's row). */
 export const STRIP_CARS = 7;
@@ -94,9 +94,10 @@ export function carDetails(cars: readonly StripCar[], takes: (car: StripCar) => 
       if (c.kind === "passenger") return { name, load: `${RIDER_ICON} ${c.count}/${c.room}`, full: c.count > 0 };
       if (c.cargo && c.count > 0) return { name, load: `${GOODS_ICON[c.cargo]} ${c.count}/${c.room}`, full: true };
       const t = takes(c);
-      if (t.length === 0) return { name, load: "Empty", full: false };
-      if (t.length === 1) return { name, load: `Empty · carries ${GOODS_ICON[t[0]]} ${CARGO[t[0]].label.toLowerCase()}`, full: false };
+      if (t.length === 0) return { name, load: tr("Empty"), full: false };
+      if (t.length === 1) return { name, load: tr("Empty · carries {goods}", { goods: `${GOODS_ICON[t[0]]} ${mid(goodsName(t[0]))}` }), full: false };
       // (The user: "+4" was cryptic. "and 4 more" says it's more goods it can carry.)
-      return { name, load: `Empty · carries ${t.slice(0, 2).map((k) => GOODS_ICON[k]).join(" ")}${t.length > 2 ? ` and ${t.length - 2} more` : ""}`, full: false };
+      const goods = t.slice(0, 2).map((k) => GOODS_ICON[k]).join(" ");
+      return { name, load: t.length > 2 ? tr("Empty · carries {goods} and {n} more", { goods, n: t.length - 2 }) : tr("Empty · carries {goods}", { goods }), full: false };
     });
 }

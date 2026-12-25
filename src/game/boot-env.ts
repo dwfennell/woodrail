@@ -21,7 +21,6 @@ export const PICTURES_A_FRAME = 4;
 export const STATUS_HOLD_MS = 600;
 
 export const RESUME_KEY = "woodrail.resume";
-export const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** How long after start-up the open game's backup is taken (ms): off the loading's path, the keys as they loaded. */
 export const BACKUP_AFTER_MS = 4000;

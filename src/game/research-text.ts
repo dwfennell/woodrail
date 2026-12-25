@@ -4,7 +4,7 @@ import type { Progress } from "./progress";
 import { describeNeed, SIZE_NAMES, type Need } from "./blueprints";
 import { aheadLacking, canResearch, chainBlock, chainOf, coinsShort, costOf, lacks, missingNeeds, nowTarget, QUEUE_MAX, queueOf, queuePlace, READING_ROOM, studying, studyLeft, studyTime } from "./research";
 import { needCount, needMet, seenOf, TECHS, techOf, unlocksOf } from "./tech";
-import { ruleOf } from "./things";
+import { thingName } from "./things";
 import { capital, listed } from "../lib/words";
 
 /**
@@ -66,7 +66,7 @@ export function costWords(p: Progress, id: string): string {
 export function unlocksWords(id: string): string {
   const t = techOf(id);
   if (!t) return "";
-  const names = unlocksOf(id).map((x) => ruleOf(x)!.label);
+  const names = unlocksOf(id).map(thingName);
   if (t.feature) names.push(t.feature.label);
   return names.length ? names.join(", ") : t.brings;
 }

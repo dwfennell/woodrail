@@ -1,3 +1,4 @@
+import { msg } from "../i18n";
 import { describe, expect, it } from "vitest";
 import { appendPiece, connectorRef, type PieceTypeId } from "../track";
 import { BLUEPRINTS } from "./blueprints";
@@ -211,11 +212,11 @@ describe("the tip's row on the Goals tab", () => {
 
 describe("tray help text for the new systems", () => {
   it("lineside furniture that works says what it does; the goods chains give their recipes", () => {
-    expect(placeCardInfo({ kind: "prop", asset: "mech-telegraph-pole", label: "Telegraph pole" }).detail).toBe("A chain of poles carries a signal box's reach.");
-    expect(placeCardInfo({ kind: "prop", asset: "bldg-signal-box", label: "Signal box" }).detail).toContain("points and signals");
-    expect(placeCardInfo({ kind: "prop", asset: "scene-bus-stop", label: "Bus stop" }).detail).toContain("bus");
-    expect(placeCardInfo({ kind: "piece", type: "depot-jam", label: "Jam kitchen" }).facts).toEqual(["Makes jam from fruit and sugar · every 12 s"]);
-    expect(placeCardInfo({ kind: "piece", type: "depot-chocolate", label: "Chocolate factory" }).facts[0]).toMatch(/^Makes chocolate from cocoa and milk/);
-    expect(placeCardInfo({ kind: "piece", type: "tunnel-mouth-short", label: "Short tunnel mouth" }).facts[0]).toMatch(/Long straight up to a hill/);
+    expect(placeCardInfo({ kind: "prop", asset: "mech-telegraph-pole", label: msg("Telegraph pole") }).detail).toBe("A chain of poles carries a signal box's reach.");
+    expect(placeCardInfo({ kind: "prop", asset: "bldg-signal-box", label: msg("Signal box") }).detail).toContain("points and signals");
+    expect(placeCardInfo({ kind: "prop", asset: "scene-bus-stop", label: msg("Bus stop") }).detail).toContain("bus");
+    expect(placeCardInfo({ kind: "piece", type: "depot-jam", label: msg("Jam kitchen") }).facts).toEqual(["Makes jam from fruit and sugar · every 12 s"]);
+    expect(placeCardInfo({ kind: "piece", type: "depot-chocolate", label: msg("Chocolate factory") }).facts[0]).toMatch(/^Makes chocolate from cocoa and milk/);
+    expect(placeCardInfo({ kind: "piece", type: "tunnel-mouth-short", label: msg("Short tunnel mouth") }).facts[0]).toMatch(/Long straight up to a hill/);
   });
 });

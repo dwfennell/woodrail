@@ -2,6 +2,7 @@ import type { GameMode } from "../game/modes";
 import { statusText, type CloudSync, type UseCodeResult } from "../persist/cloud";
 import { showCode } from "../persist/sync-code";
 import { chip, el } from "./dom";
+import { timeLocale } from "../i18n";
 
 /** How long Turn off waits for its second tap (ms). */
 const ASK_MS = 4000;
@@ -374,4 +375,4 @@ export class CloudCard {
 }
 
 /** A copy's date and time, short: "26 Nov, 14:05". */
-const when = (at: number): string => new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const when = (at: number): string => new Date(at).toLocaleString(timeLocale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });

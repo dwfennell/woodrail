@@ -3,6 +3,7 @@ import { addTrackPoints, CELL, frameOf, MAX_HEIGHT, SITE_BODY, SITE_STRIP, world
 import { appendPiece, connectorRef, isSecretKit, RISER_HEIGHT, SECRET_NAMES, secretKindOf, secretKitOf, type Layout, type PieceTypeId } from "../track";
 import type { Progress } from "./progress";
 import type { World } from "./world";
+import { say } from "../i18n";
 
 /**
  * Secrets on the map, in play (spec docs/superpowers/specs/2026-11-05-character-and-goals.md, "Secret sites"; where
@@ -24,7 +25,7 @@ export const TOURIST_TIERS = [25, 100, 250] as const;
 export const TOURIST_COUNT = "tourists";
 
 /** A secret's name (found) and its halt's. */
-export const secretName = (site: Pick<SecretSite, "kind">): string => SECRET_NAMES[site.kind].name;
+export const secretName = (site: Pick<SecretSite, "kind">): string => say(SECRET_NAMES[site.kind].name);
 export const haltName = (site: Pick<SecretSite, "kind">): string => `${secretName(site)} halt`;
 
 /**

@@ -14,7 +14,8 @@ import { describeThings } from "./rewards";
 import { ROAD_COINS, roadShortText, roadsOnMap, roadsPrice, roadsSpare } from "./road-box";
 import { pieceStock as supplyOf, pieceUnlearned as unlearnedOf } from "./supply";
 import { techOf } from "./tech";
-import { isFree, isGift, LOOK_TECH, ruleOf, thingsFor, type ThingId, type ThingItem } from "./things";
+import { isFree, isGift, LOOK_TECH, ruleOf, thingName, thingsFor, type ThingId, type ThingItem } from "./things";
+import { type Msg, say } from "../i18n";
 
 /** A tray tile's badge (Game mode): how many are left, what the next costs, or locked. */
 export type TrayBadge = { text: string; empty: boolean; attention?: boolean; craft?: boolean; locked?: boolean };
@@ -164,15 +165,15 @@ export class TrayGate {
     const mode = this.host.mode();
     const progress = this.host.progress();
     // (A signal mark: locked till Signals is learned, as its tray badge says; its note and toast open Research there.)
-    if (mode === "game" && item.kind === "signal") return progress.knows("piece:signal") ? null : { tech: ruleOf("piece:signal")!.tech!, label: ruleOf("piece:signal")!.label };
+    if (mode === "game" && item.kind === "signal") return progress.knows("piece:signal") ? null : { tech: ruleOf("piece:signal")!.tech!, label: thingName("piece:signal") };
     // (Raise and Lower, the Track tab's Landscaping shelf: locked till Landscaping is learned.)
     if (mode === "game" && item.kind === "tool") return this.host.canLandscape() ? null : { tech: LANDSCAPING, label: techOf(LANDSCAPING)!.label };
     if (mode !== "game" || (item.kind !== "piece" && item.kind !== "train" && item.kind !== "prop")) return null;
     const look = this.lockedLook(item);
-    if (look) return { tech: look, label: "label" in item && typeof item.label === "string" ? item.label : techOf(look)!.label };
+    if (look) return { tech: look, label: "label" in item && typeof item.label === "string" ? say(item.label as Msg) : techOf(look)!.label };
     for (const id of thingsFor(item as ThingItem).keys()) {
       const tech = ruleOf(id)?.tech;
-      if (tech && !progress.knows(id)) return { tech, label: ruleOf(id)!.label };
+      if (tech && !progress.knows(id)) return { tech, label: thingName(id) };
     }
     return null;
   }

@@ -39,7 +39,7 @@ import { landmarkOf, schoolTakesFor, placedSchools, schoolGrade } from "./game/l
 import { Progress } from "./game/progress";
 import { Crafting } from "./game/crafting";
 import { swapRefusal, SWAP_WHY } from "./game/swap-engine";
-import { isGift, ruleOf, thingsFor, type ThingId } from "./game/things";
+import { isGift, thingName, thingsFor, type ThingId } from "./game/things";
 import { HALT_KITS, HALT_REACH, haltTown, haltWhy, isSightStop, METRO_KIT, INDUSTRY_ROLE } from "./game/world";
 import { digWhy, settleDigging, squaresDugUnder } from "./game/metro";
 import { HaltReachView } from "./render/halt-reach-view";
@@ -1449,7 +1449,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   let progress = loadProgress() === undefined || hasOlderSave("game") ? Progress.fresh() : Progress.fromJSON(loadProgress());
   const crafting = new Crafting(progress);
   crafting.setProgress(progress);
-  const thingLabel = (id: ThingId) => ruleOf(id)?.label ?? id;
+  const thingLabel = (id: ThingId) => thingName(id);
   /** The workshop's card lists what it makes under the tray's names: Track, Trains, then the Industries tab's shelves. */
   const shelfOfThing = new Map(GAME_INDUSTRY_TAB.flatMap((g) => g.items.flatMap((i) => (i.kind === "piece" || i.kind === "prop" ? [...thingsFor(i).keys()].map((id) => [id, g.label] as const) : []))));
 

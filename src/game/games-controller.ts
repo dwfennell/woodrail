@@ -4,10 +4,11 @@ import { GamesSheet } from "../ui/games-sheet";
 import type { NewGameChoices } from "../ui/new-game";
 import type { TitleScreen } from "../ui/title";
 import type { AppContext } from "./app-context";
-import { cloud, MONTHS_SHORT, reloadInto, saveSafety, slots } from "./boot-env";
+import { cloud, reloadInto, saveSafety, slots } from "./boot-env";
 import { sleep } from "./loading-screen";
 import { saveLastMode, type GameMode } from "./modes";
 import type { SaveController } from "./save-controller";
+import { monthShort } from "../i18n";
 
 export interface GamesHost extends AppContext {
   readonly title: TitleScreen;
@@ -91,7 +92,7 @@ export class GamesController {
         if (!keys) return { ok: false, say: "That copy couldn't be read back." };
         const at = saveSafety.backups.list(id).find((b) => b.n === n)?.at ?? Date.now();
         const d = new Date(at);
-        const r = await slots.add(keys, `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
+        const r = await slots.add(keys, `${d.getDate()} ${monthShort(d.getMonth())} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`);
         if (!r.ok) return { ok: false, say: r.error };
         if (title.shown) host.showTitleCards();
         return { ok: true, say: `Added “${r.value.name}”. Open it to play.` };

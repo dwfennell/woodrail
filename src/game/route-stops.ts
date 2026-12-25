@@ -3,6 +3,7 @@ import type { DepotRole, DepotState } from "../economy";
 import { DEPOT_NAMES, depotName, type World } from "./world";
 import { say, tr } from "../i18n";
 import { haltNames } from "./halt-names";
+import { capital } from "../lib/words";
 
 /** What naming a place needs: its depots, their pieces, and the towns. */
 type Places = Pick<World, "economy" | "landscape" | "layout">;
@@ -66,7 +67,7 @@ export function placeKind(w: Places, depotId: number): string {
   const d = w.economy.depot(depotId);
   if (!d || d.role === "town") return "";
   const kit = kitOf(w.layout.getPiece(d.pieceId)?.type ?? "straight-216");
-  const kind = kit && !BY_TOWN[d.role] ? kit.name[0].toUpperCase() + kit.name.slice(1) : say(DEPOT_NAMES[d.role]);
+  const kind = kit && !BY_TOWN[d.role] ? capital(say(kit.name)) : say(DEPOT_NAMES[d.role]);
   const name = placeName(w, depotId);
   return name.toLowerCase().startsWith(kind.toLowerCase()) ? "" : kind;
 }
@@ -91,7 +92,7 @@ function workOut(w: Places, depots: readonly DepotState[]): RouteStop[] {
     if (d.name !== undefined) return d.name;
     const town = w.landscape.towns.find((t) => t.id === d.townId)?.name ?? "Town";
     const kit = kitOf(w.layout.getPiece(d.pieceId)!.type);
-    return kit ? `${town} ${kit.name}` : town;
+    return kit ? tr("{town} {kit}||a station of the town's: 'Foxley halt'", { town, kit: say(kit.name) }) : town;
   };
   towns.sort((a, b) => Number(w.economy.isHalt(a)) - Number(w.economy.isHalt(b)));
   const out: RouteStop[] = towns.map((d) => {
@@ -113,7 +114,7 @@ function workOut(w: Places, depots: readonly DepotState[]): RouteStop[] {
       return best ? byTown(best.name) : depotName(w, d);
     }
     const kit = kitOf(piece.type);
-    return kit ? kit.name[0].toUpperCase() + kit.name.slice(1) : depotName(w, d);
+    return kit ? capital(say(kit.name)) : depotName(w, d);
   };
   for (const d of others) {
     const base = nameOf(d);

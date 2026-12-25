@@ -712,7 +712,7 @@ export function statusText(sim: Sim, economy: Economy, engineCarId: number, s: T
     case "at-stop": {
       const type = economy.layout.getPiece(s.pieceId)?.type;
       const stop = type && kitOf(type)?.name;
-      return stop ? tr("Calling at the {stop}", { stop }) : tr("Calling at the stop");
+      return stop ? tr("Calling at the {stop}", { stop: say(stop) }) : tr("Calling at the stop");
     }
     case "lift":
       return s.riding ? tr("Riding the train lift") : tr("Waiting for the train lift");

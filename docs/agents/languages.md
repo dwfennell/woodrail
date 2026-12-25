@@ -44,6 +44,13 @@ Avoid a pronoun for a good or a place ("it", "them"): its gender changes with th
 | card (of a train, a place) | Infokarte | fiche | ficha | "Karte" alone is the map |
 | map | Karte | carte | mapa | |
 | map seed | Karten-Code | code de la carte | código del mapa | |
+| signal box | Stellwerk | poste d'aiguillage | puesto de señales | |
+| level crossing (road) / crossing (track) | Bahnübergang / Kreuzung | passage à niveau / croisement | paso a nivel / cruce | |
+| halt | Haltepunkt | halte | apeadero | |
+| coach | Personenwagen | voiture | coche | a "car" of a train is a Wagen, wagon, vagón |
+| caboose | Begleitwagen | fourgon de queue | furgón de cola | |
+| a spark (of power) | Funke | étincelle | chispa | |
+| level (of track) | Ebene | niveau | nivel | |
 | on, off (a setting) | an, aus | activé, désactivé | activado, desactivado | agrees with its word |
 | Cloud save | Cloud-Speicher | Sauvegarde en ligne | Guardado en la nube | |
 | rack | Zahnradstrecke | crémaillère | cremallera | |
