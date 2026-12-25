@@ -117,6 +117,26 @@ describe("pieces carved in the background", () => {
     expect(jobs.length).toBe(before);
   }, 30_000);
 
+  it("many kinds waited for at once (a map loading): all of them are carved before any taller arches", async () => {
+    vi.useFakeTimers();
+    const { FakeWorker, jobs } = fakeWorkerClass();
+    const { tv } = await carving(FakeWorker, ["switch-3way", "curve-large", "straight-216", "straight-108", "bridge", "ramp"]);
+    const wanted: PieceTypeId[] = ["straight-216", "ramp", "bridge", "curve-large", "straight-108"];
+    let ready = 0;
+    for (const t of wanted) void tv.TrackView.whenBuilt(t).then(() => ready++);
+    await until(() => ready === wanted.length);
+    expect(ready).toBe(wanted.length);
+    const base = (j: PieceJob) => j.levels === (j.type === "bridge" ? 1 : 0);
+    // (The jobs posted by then: the first, before any was asked for, the five, and the one after them.)
+    expect(jobs.slice(0, wanted.length + 1).filter((j) => !base(j))).toEqual([]);
+    // One drawn lifted still brings that kind's other heights up with it, nearest first.
+    tv.pieceGeometry("bridge", false, 3);
+    const asked = jobs.length;
+    await until(() => jobs.length >= asked + 2);
+    expect(jobs[asked]).toEqual({ type: "bridge", levels: 3 });
+    expect(jobs[asked + 1].type).toBe("bridge");
+  }, 30_000);
+
   it("a worker that goes silent: what's waited for is carved here, one a frame, each swapped in on its own", async () => {
     vi.useFakeTimers();
     const { FakeWorker } = fakeWorkerClass({ silent: true });

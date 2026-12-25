@@ -294,7 +294,12 @@ const jobOfKey = (key: string): PieceJob => {
   return job;
 };
 
-/** Wanted now: first in line (with that kind's other heights after it, nearest first, in case it's lifted). */
+/**
+ * Wanted now: first in line. One shown as a stand-in brings that kind's other heights with it, nearest first, in case
+ * it's lifted; one only waited for (`then`: the loading screen's kinds, a batch of tray pictures) comes alone. (With
+ * many asked for at once, each one's arches went ahead of the pieces the others were still waiting for: the loading
+ * screen took about twice as long on a late map.)
+ */
 function hurry(job: PieceJob, then?: () => void): void {
   const key = resultKey(job);
   const waiting = carving.wanted.get(key) ?? [];
@@ -302,7 +307,7 @@ function hurry(job: PieceJob, then?: () => void): void {
   carving.wanted.set(key, waiting);
   if (carving.local) return localJob(job, true);
   const q = carving.queue;
-  if (!carving.hurried.has(job.type)) {
+  if (!then && !carving.hurried.has(job.type)) {
     carving.hurried.add(job.type);
     q.sort((a, b) => Number(b.type === job.type) - Number(a.type === job.type) || (a.type === job.type ? Math.abs(a.levels - job.levels) - Math.abs(b.levels - job.levels) : 0));
   }
