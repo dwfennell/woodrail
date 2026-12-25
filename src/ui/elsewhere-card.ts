@@ -25,12 +25,17 @@ export function showElsewhereCard(onReload: () => void): void {
   card.append(
     text,
     reload,
-    button(tr("Close"), "chip text", () => {
-      root.remove();
-      up = null;
-    }),
+    button(tr("Close"), "chip text", closeElsewhereCard),
   );
   root.append(card);
   document.body.append(root);
   reload.focus();
+}
+
+/** Its Close (Esc and Android's Back too: `closeNotice`, esc-sheets.ts). False if it isn't up. */
+export function closeElsewhereCard(): boolean {
+  if (!up) return false;
+  up.remove();
+  up = null;
+  return true;
 }

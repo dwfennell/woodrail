@@ -92,7 +92,7 @@ import { ignores, isLift, PIECE_TYPES } from "./track";
 import { trainKey } from "./sim";
 import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
-import { closeTopSheet } from "./ui/esc-sheets";
+import { closeNotice, closeTopSheet } from "./ui/esc-sheets";
 import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
 import { GAME_INDUSTRY_TAB, trayKey, type TrayItem } from "./ui/tray-catalogue";
@@ -2281,7 +2281,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   window.addEventListener(
     "keydown",
     (e) => {
-      if (e.key !== "Escape" || hud.menuOpen) return;
+      if (e.key !== "Escape") return;
+      // (A card over everything first, the ☰ menu too: "The picture stopped", or open in another tab.)
+      if (closeNotice(lostCard)) return e.stopImmediatePropagation();
+      if (hud.menuOpen) return;
       const stats = statsCard?.now;
       const sheets = [
         engineCard.paintSheet.now,
