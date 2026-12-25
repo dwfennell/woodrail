@@ -297,7 +297,7 @@ mean of three or more passing runs; before = the same suite on main, one run, pr
 | seaport | 713 | 224 | all (on the test clock at 4×) |
 | research | 710 | 690 | picker (246), trees (444; 487 alone) |
 | wonders | 574 | 449 | summit, user-map |
-| new-game | 564 | 411 | sheet, seed-water, water-steps, hill-steps |
+| new-game | 564 | 411 | sheet, seed-water, modes (added since, about 200), water-steps, hill-steps |
 | halt-names | 508 | 405 | new-game, user-map |
 | sites | 463 | 482 | ruins, sandbox, phone-side, map-view, map-side, big-map |
 | tutorial | 312 | 221 | desktop, phone-360, phone-667 |

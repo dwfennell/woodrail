@@ -434,13 +434,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         askNewMap(mode, "This map is put away for a new one.", (c, seed) => {
           saveLastBuilt(mode, null);
           setWorld(createWorld(seed, false, true, mode === "game", c));
-          cloud?.edited(mode);
+          scheduleSave();
           game.frameLayout();
         }),
       resetStarter: () => {
         saveLastBuilt(mode, null);
         setWorld(buildStarterWorld(mode === "game"));
-        cloud?.edited(mode);
+        scheduleSave();
         game.frameLayout();
         openingView();
       },
@@ -827,6 +827,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     scheduleSave();
   }
 
+  /**
+   * Show another railway: a new map, or a saved one. `mode` is its mode already (its pieces go by that mode's rules).
+   * Showing it isn't an edit: nothing's paid for, nor noted as changed; whoever made a new map saves it.
+   */
   function setWorld(world: GameWorld): void {
     // (A drawn line lifted just before, waiting a frame to go down: down on the map it was drawn on.)
     interaction?.flushDraw();
@@ -845,7 +849,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     interaction.clearSelection();
     interaction.guideHeld(null);
     hud.hideCards();
-    onChange();
+    syncTrack();
+    showChange();
   }
 
   /** Pairs already celebrated on this map: lifting and replacing a piece mustn't re-announce them. */
@@ -875,13 +880,26 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     game.flourishes.add(game.landscapeView.flash(fresh.flat()));
   }
 
-  function onChange(): void {
+  /** What stands on the track, brought in line with it: secrets it reaches, the industries' and halts' depots. */
+  function syncTrack(): void {
     // (The starter map's lumber yard or sawmill, moved: its record follows it, for roads, markers and goals.)
     syncMapDepots(game.world);
     // Track laid to a secret finds it: its halt is laid, a stop from now on (src/game/secrets.ts).
     secrets?.trackChanged();
     game.trackChanged();
     industriesChanged();
+  }
+
+  /** What's told of the track as it stands: towns joined, goals, what can be undone. */
+  function showChange(): void {
+    updateConnections(true);
+    checkGoals(true);
+    hud.setHistory(editor.canUndo, editor.canRedo);
+  }
+
+  /** The track edited: by the player, or by an undo. */
+  function onChange(): void {
+    syncTrack();
     // Game mode: squares of town newly dug under (a metro's tunnels) are paid for now they're down (checked first:
     // `digWhy`, in the site rule).
     if (mode === "game") {
@@ -891,9 +909,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         hud.toast(`Dug under the town: ${paid}🪙`, false, 2200);
       }
     }
-    updateConnections(true);
-    checkGoals(true);
-    hud.setHistory(editor.canUndo, editor.canRedo);
+    showChange();
     scheduleSave();
   }
 
@@ -2046,6 +2062,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     resetGoals();
     saveLastBuilt("game", null);
     setWorld(freshGameWorld(Math.random, choices, seed));
+    // (Its calendar starts afresh, as from the title.)
+    restoreSession("game", false);
     saving.nameNewGame();
     townCards.syncPlaceStyles();
     townLife.reset();
@@ -2078,6 +2096,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (fresh) {
       // An older save (the title offers only a fresh start for it): loading it keeps it aside before the new map's autosave.
       if (hasOlderSave(next)) loadFromStorage(next);
+      mode = next;
       setWorld(next === "game" ? freshGameWorld(Math.random, choices, seed ?? newMapSeed(true)) : createWorld(seed ?? newMapSeed(false), false, true, false, choices));
       if (next === "game") saving.nameNewGame();
       restoreSession(next, false);
@@ -2090,6 +2109,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         lockSaves("game");
         hud.toast("That game couldn't be opened by this version of the game. It's kept as it was, and this map won't be saved over it.", false, 10000);
       } else if (saved && !saved.ok && saved.error === OLDER_SAVE) hud.toast("That map was saved by an older version of the game (it's kept aside): here's a fresh one", false, 6000);
+      // (Before its map: put up under the mode being left, a Game railway's cranes became Sandbox's endless depots, and
+      // Game mode's coins paid for a Sandbox map's metro.)
+      mode = next;
       setWorld(saved?.ok ? saved.value : buildStarterWorld(next === "game"));
       restoreSession(next, !!saved?.ok);
     }

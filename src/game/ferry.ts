@@ -1,4 +1,4 @@
-import { CARGO_KINDS, canCarry, type CargoKind } from "../economy";
+import { canCarry, type CargoKind } from "../economy";
 import { SURF_SEA, type Landscape } from "../landscape";
 import type { Pose } from "../track";
 import { depotPoint } from "./harbours";
@@ -207,6 +207,3 @@ export class Ferries {
     return null;
   }
 }
-
-/** Every good a trip could bring (for tests and the card). */
-export const IMPORTABLE: readonly CargoKind[] = CARGO_KINDS.filter((k) => IMPORTS.includes(k));

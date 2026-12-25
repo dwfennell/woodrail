@@ -268,8 +268,10 @@ export class TrayPictures {
         for (const k of keys) this.drawn(k);
         if (keys.length > 0) this.saveSoon();
       };
+      // (One that couldn't be read back, the drawing lost: its icon stays, and it's drawn when it's next asked for.)
+      const failed = () => {};
       if (item.kind !== "prop") {
-        void this.drawAsync([item], shots).then(came);
+        void this.drawAsync([item], shots).then(came).catch(failed);
         continue;
       }
       // (A prop whose asset doesn't exist has no picture: its blank stays.)
@@ -277,10 +279,13 @@ export class TrayPictures {
       const subject = new Group();
       for (const part of job.model.parts) subject.add(new Mesh(part.geometry, part.material));
       subject.rotation.y = -0.6;
-      void shots.shootAsync(subject).then((url) => {
-        this.thumbnails.set(key, url);
-        came([key]);
-      });
+      void shots
+        .shootAsync(subject)
+        .then((url) => {
+          this.thumbnails.set(key, url);
+          came([key]);
+        })
+        .catch(failed);
     }
     // More ready than fitted: the rest next frame. (Those still loading schedule a frame when they're in.)
     if (drawn < ready.length) this.schedule();
