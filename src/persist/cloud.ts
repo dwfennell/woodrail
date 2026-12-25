@@ -308,7 +308,8 @@ export class CloudSync {
       this.due = Infinity;
     }
     if (!this.meta.code || this.reloading) return;
-    const run = Promise.all(MODES.map((m) => this.upload(m, leaving))).then(() => {});
+    // (One that fails, as its packing can when the page goes: still to send, with the next round or edit.)
+    const run = Promise.all(MODES.map((m) => this.upload(m, leaving).catch(() => {}))).then(() => {});
     this.flushing = run;
     await run;
     // (Nothing there was to send.)

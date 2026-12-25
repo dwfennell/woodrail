@@ -935,6 +935,32 @@ describe("cloud saves", () => {
     expect(a2.sync.status.kind).toBe("synced");
   });
 
+  it("a railway that can't be packed: no error out of the upload, the other mode's goes, and it's tried again", async () => {
+    const cloud = new FakeCloud();
+    const a = device(cloud);
+    const code = (await a.sync.enable())!;
+    a.save("sandbox", "one");
+    a.save("game", "two");
+    const Real = CompressionStream;
+    let n = 0;
+    vi.stubGlobal("CompressionStream", function (f: CompressionFormat) {
+      if (n++ === 0) throw new DOMException("The I/O read operation failed.", "NotReadableError");
+      return new Real(f);
+    });
+    try {
+      await expect(a.sync.flush()).resolves.toBeUndefined();
+      await a.sync.idle();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    expect(cloud.puts).toBe(1);
+    expect(a.timers).toHaveLength(1);
+    await a.tick();
+    expect(await cloud.keysOf(code, "sandbox")).toMatchObject({ "s.save": expect.stringContaining("one") });
+    expect(await cloud.keysOf(code, "game")).toMatchObject({ "g.save": expect.stringContaining("two") });
+    expect(a.sync.status.kind).toBe("synced");
+  });
+
   it("a change made while an upload is on its way goes up next", async () => {
     const cloud = new FakeCloud();
     const a = device(cloud);
