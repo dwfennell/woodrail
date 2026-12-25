@@ -1787,7 +1787,7 @@ export class Game {
     if (this.lastTrains.length < n + snap.count) this.lastTrains = new Float32Array((n + snap.count) * 2);
     const last = this.lastTrains;
     let changed = snap.count !== this.lastTrainCount;
-    // (Any car added, taken off or changed other than by moving: shown, whatever's in view.)
+    // (Cars put on or taken off: shown, whatever's in view.)
     let shown = changed;
     this.lastTrainCount = snap.count;
     const fit = this.stage.shadowFit;
@@ -1814,7 +1814,14 @@ export class Game {
     }
     for (let i = 0; i < snap.count; i++) {
       const v = snap.levers[i] * 2 + snap.derailed[i] + snap.ids[i] * 4;
-      if (last[n + i] !== v) changed = shown = true;
+      if (last[n + i] !== v) {
+        changed = true;
+        // A lever moved (the lamp's colour), a car come off or set back, or another car in this place in the list:
+        // shown if it's in view or in the sun's shadow box. (Its lamp is set either way: right when the view comes to
+        // it. A car that was here and is elsewhere now moved, above.)
+        const o = i * 6;
+        if (!shown && this.carSeen(t[o], t[o + 1], t[o + 2], fit, shadowReach)) shown = true;
+      }
       last[n + i] = v;
     }
     if (shown) this.trainsOwed = false;
@@ -1832,9 +1839,9 @@ export class Game {
 
   /**
    * Did the last `trainsChanged` see a change that shows: a car moving in view (by last frame's camera: a camera move
-   * draws anyway) or in the sun's shadow box by a drawn pixel or more since the last frame, or cars put on, taken off
-   * or changed. Trains moving only out of sight, or by less than a pixel, ask for no frame and no shadow pass (what
-   * follows them, loads and touches, is still placed each tick).
+   * draws anyway) or in the sun's shadow box by a drawn pixel or more since the last frame, one there changed (its
+   * lever, come off), or cars put on or taken off. Trains moving or changing only out of sight, or moving by less than a
+   * pixel, ask for no frame and no shadow pass (what follows them, loads and touches, is still placed each tick).
    */
   private trainsShown = false;
   /** Cars moved this tick without a frame for it (out of sight, or by less than a pixel): `settled` waits for them. */
