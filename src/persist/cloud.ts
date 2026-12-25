@@ -730,6 +730,8 @@ export class CloudSync {
     if (when === "start" && this.late) return null;
     const kept = await this.keepBackup(mode, { ...bundle, savedAt: storedAt });
     if (when === "start" && this.late) return null;
+    // (Asked for from the title: no room for the one asked for is said there, not this one opened as if it were it.)
+    if (when === "asked" && !kept) return "wait";
     // (The cloud's progress merged into this one's: the railway is this one's, the earnings both's.)
     const merged = this.mergedInto(mode, Object.fromEntries(this.readKeys(mode)), "local", bundle.keys);
     if (merged && this.apply({ ...bundle, keys: merged }) && when === "before-put") this.onMerged(mode);

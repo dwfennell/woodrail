@@ -1098,6 +1098,15 @@ describe("cloud saves", () => {
       expect(await c.sync.takeNewer("sandbox")).toMatchObject({ ok: true, changed: true });
     });
 
+    it("asked for from the title, this one the later: it says so too, and the cloud's stays there", async () => {
+      const { cloud, code, a } = await clash();
+      a.clock.t = 5_000_000;
+      a.save("sandbox", "a's later change");
+      expect(await a.sync.takeNewer("sandbox")).toEqual({ ok: false, error: "room" });
+      expect(a.store.getItem("s.save")).toContain("a's later change");
+      expect(await cloud.keysOf(code, "sandbox")).toMatchObject({ "s.save": expect.stringContaining("b's change") });
+    });
+
     it("a newer tab taking the railway meanwhile: no more room is asked for, and nothing's taken", async () => {
       const { cloud, a } = await clash();
       let stopped = false;
