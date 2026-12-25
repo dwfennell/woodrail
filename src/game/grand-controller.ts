@@ -18,7 +18,7 @@ import {
   plansOf,
   type GrandEvent,
   GRAND_LEVEL,
-  grandOf,
+  earned as isEarned, grandOf,
   grandState,
   moveCentralKit,
   FLYER_GIFT,
@@ -33,7 +33,7 @@ import {
   wheelTickets,
   type GrandId,
 } from "./grand";
-import { BRIDGE_NO_ROOM, BRIDGE_SPAN, bridgeFootprint, bridgeParts, bridgeSpots, isBridgeProp, nearestSpot, openFarShore, spotOf, stageBridge, type BridgeSpot } from "./far-bridge";
+import { BRIDGE_NO_ROOM, BRIDGE_SPAN, bridgeFootprint, bridgeParts, bridgeSpots, isBridgeProp, nearestSpot, CrossingWatch, FAR_CROSSED, openFarShore, spotOf, stageBridge, type BridgeSpot } from "./far-bridge";
 import type { Interaction } from "./interaction";
 import type { JournalEntry, JournalPlace, NoteInput } from "./journal";
 import type { GameMode } from "./modes";
@@ -68,6 +68,8 @@ export interface GrandHost {
   readonly checkGoals: (celebrate: boolean) => void;
   readonly scheduleSave: (kind?: "progress") => void;
   readonly industriesChanged: () => void;
+  /** The first train over the bridge: its scene (game/wonder-day.ts), here. */
+  readonly firstCrossing: (at: { x: number; z: number }) => void;
 }
 
 /**
@@ -86,6 +88,7 @@ export class GrandController {
   private museumPaidTo = -1;
   /** The fair week told for this month (−1: none). */
   private fairTold = -1;
+  private readonly crossing = new CrossingWatch();
 
   constructor(private readonly host: GrandHost) {
     const { game, hud, audio, interaction } = host;
@@ -593,6 +596,18 @@ export class GrandController {
       hud.setCoins(progress.coins);
       this.host.note({ kind: "event", key: "museum", qty: m.coins, text: "", place: this.grandPlace("museum") ?? undefined, format: (n) => `🦕 The museum's visitors: +${n} coins` });
       this.host.scheduleSave("progress");
+    }
+    // The first train over the Bridge to the Far Shore: its scene, once (and the sticker, by the count).
+    if (!progress.counts.get(FAR_CROSSED) && isEarned(game.world, "far-bridge")) {
+      const at = this.crossing.look(game.world, game.sim.trains());
+      if (at) {
+        progress.counts.set(FAR_CROSSED, 1);
+        this.host.note({ kind: "milestone", text: "🌉 The first train is over the sea! The far shore pays half as much again for goods", place: at }, 6000, true);
+        this.host.firstCrossing(at);
+        this.host.checkGoals(false);
+        this.host.scheduleSave();
+        this.host.scheduleSave("progress");
+      }
     }
     const fairs = fairTowns(game.world, dateOf(game.simSeconds).month);
     if (fairs.length > 0 && this.fairTold !== months) {

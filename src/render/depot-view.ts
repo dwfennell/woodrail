@@ -1225,6 +1225,23 @@ export class DepotView {
    */
   private chainYard(role: DepotRole, place: (g: BufferGeometry, t: number, l: number, y: number) => BufferGeometry, b: Pick<Batcher, "add">): boolean {
     const mats = this.mats;
+    if (role === "cocoagrove") {
+      // Two rows of cocoa trees past the sacks: a slim trunk with big red and yellow pods on it, broad dark leaves in
+      // tiers over it; and a drying table of beans at the far end.
+      for (const [i, [t, l]] of ([[104, 74], [136, 72], [168, 74], [92, 102], [122, 102], [154, 102]] as const).entries()) {
+        b.add(mats.naturalWood, place(new CylinderGeometry(2, 2.8, 26, 8), t, l, PAD_H + 13));
+        for (let k = 0; k < 4; k++) {
+          const a = i * 1.1 + k * 1.9;
+          const y = 7 + k * 4.5;
+          b.add(mats.lacquer(k % 2 ? "#e6b52c" : "#c8442f"), place(new SphereGeometry(2.1, 8, 6).scale(1, 1.75, 1), t + Math.cos(a) * 3.8, l + Math.sin(a) * 3.8, PAD_H + y));
+        }
+        for (const [r, y] of [[13, 27], [10.5, 33], [6.5, 38]] as const) b.add(mats.lacquer(y === 33 ? "#4c9440" : "#3d7a36"), place(new SphereGeometry(r, 12, 6).scale(1, 0.42, 1), t, l, PAD_H + y));
+      }
+      b.add(mats.naturalWood, place(new RoundedBoxGeometry(24, 3, 40, 1, 1), 194, 88, PAD_H + 9));
+      for (const [t, l] of [[184, 71], [204, 71], [184, 105], [204, 105]] as const) b.add(mats.naturalWood, place(new CylinderGeometry(1.4, 1.4, 8, 6), t, l, PAD_H + 4));
+      b.add(mats.lacquer("#7a4a2a"), place(new RoundedBoxGeometry(20, 2, 36, 1, 0.8), 194, 88, PAD_H + 11));
+      return true;
+    }
     if (role === "beetfield" || role === "flowerfield") {
       // Rows of crop along the yard's back, soil strips under them.
       const rows = [76, 88, 100, 112];

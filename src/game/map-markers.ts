@@ -109,7 +109,7 @@ export function mapMarkers(world: World, statusOf: (townId: number) => TownStatu
 }
 
 /** A ruin's icon on the map, by what it was: its goods (stone, ore), or what it stands by. */
-export const RUIN_ICON: Record<SiteRole, string> = { farm: "🌾", quarry: "🪨", mine: "⛏️", harbour: "⚓" };
+export const RUIN_ICON: Record<SiteRole, string> = { farm: "🌾", quarry: "🪨", mine: "⛏️", harbour: "⚓", cocoagrove: "🫘" };
 
 /** A standing ruin the world shows: on the player's land (`around` false) or on the land around (`around` true). */
 export interface RuinOnMap {

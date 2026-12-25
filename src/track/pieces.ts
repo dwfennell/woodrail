@@ -120,6 +120,7 @@ export type PieceTypeId =
   | "depot-dairy"
   | "depot-bakery"
   | "depot-orchard"
+  | "depot-cocoagrove"
   | "depot-juicer"
   | "depot-creamery"
   | "depot-icecream"
@@ -750,6 +751,8 @@ const CATALOG: Record<PieceTypeId, PieceDef> = {
   "depot-dairy": straight("depot-dairy", 216),
   "depot-bakery": straight("depot-bakery", 216),
   "depot-orchard": straight("depot-orchard", 216),
+  // (The far shore's old cocoa orchard, restored: only ever found, never made. spec 2026-12-24-far-shore.md.)
+  "depot-cocoagrove": straight("depot-cocoagrove", 216),
   "depot-juicer": straight("depot-juicer", 216),
   "depot-creamery": straight("depot-creamery", 216),
   "depot-icecream": straight("depot-icecream", 216),

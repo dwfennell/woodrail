@@ -1704,6 +1704,11 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     note,
     checkGoals,
     scheduleSave,
+    // Fireworks over the far end, and the boats' horns, two from one side and one from the other.
+    firstCrossing: (at) => {
+      for (const [ms, pan] of [[300, -0.6], [1100, -0.6], [2600, 0.7]] as const) setTimeout(() => audio.whistle(0.8, pan), ms);
+      wonderDay.show(new Vector3(at.x, 90, at.z), 41, undefined, 1.3);
+    },
     industriesChanged,
   });
 

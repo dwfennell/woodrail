@@ -6,7 +6,7 @@ import type { PropStore } from "./store";
 import { landmarkOf } from "../game/landmarks";
 import { isPlace, placeOf } from "../game/places";
 import { scaleOf } from "../catalogue/scale";
-import { civicRow, isChurch, isRow, reroofed, ROW_ASSETS, ROW_CIVIC, ROW_HOUSES_1, rowFor, rowHash, rowSquares, rowVariant, townPalette } from "./rows";
+import { civicRow, FAR_PALETTE, isChurch, isRow, reroofed, ROW_ASSETS, ROW_CIVIC, ROW_HOUSES_1, rowFor, rowHash, rowSquares, rowVariant, townPalette } from "./rows";
 import { chanceOf, extraStyles, jitterOf, SPIRE_LEVEL, storeysFor, STYLES_BY_LEVEL } from "./storeys";
 
 /**
@@ -259,7 +259,7 @@ export function townProps(land: Landscape, town: Town, dressing: TownDressing = 
   const rows = dressing.rows ?? true;
   const styles = [...(rows ? ROW_HOUSES_1 : HOUSES_1)].sort(() => r() - 0.5).slice(0, 3);
   // (In rows: the town's colours, and each building's as it's given one, for its neighbours to steer clear of.)
-  const palette = rows ? townPalette(land.seed, town.id, level) : null;
+  const palette = rows ? (town.far ? FAR_PALETTE : townPalette(land.seed, town.id, level)) : null;
   const variants = new Map<number, number>();
   const dressedAs = dressing.dressedAs ?? (() => undefined);
   let church = level < SPIRE_LEVEL || looks.some((l, k) => l === "church" && town.buildings[k].cells.length === 2) || town.buildings.some((b) => isChurch(dressedAs(b.id) ?? ""));
@@ -506,6 +506,7 @@ export function dressInRows(land: Landscape, props: PropStore): number {
  * been done. Returns how many changed.
  */
 export function reroofOldTowns(land: Landscape, props: PropStore): number {
+  const far = new Set(land.towns.filter((t) => t.far).map((t) => t.id));
   const lots = new Map<number, { town: number; cell: number }>();
   for (const town of land.towns) for (const b of town.buildings) lots.set(b.id, { town: town.id, cell: b.cells[0] });
   let changed = 0;
@@ -513,6 +514,8 @@ export function reroofOldTowns(land: Landscape, props: PropStore): number {
     if (p.building === undefined || !isRow(p.asset)) continue;
     const lot = lots.get(p.building);
     if (!lot) continue;
+    // (The far shore's are terracotta by choice, and no save is older than they are.)
+    if (far.has(lot.town)) continue;
     const variant = reroofed(p.variant ?? 0, land.seed, lot.town, lot.cell);
     if (variant === (p.variant ?? 0)) continue;
     props.setLinks(p.id, { building: p.building, town: p.town, variant });

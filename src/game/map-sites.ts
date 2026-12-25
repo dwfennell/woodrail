@@ -79,7 +79,7 @@ const SECOND_SITE = 0.4;
 export const EXTRA_TOWN_CHANCE = { coast: 1, river: 0.6, inland: 0.3 } as const;
 
 /** A ruin's role, by name, for cards and the land card. */
-export const SITE_NAMES: Record<SiteRole, string> = { farm: "farm", quarry: "quarry", mine: "mine", harbour: "harbour" };
+export const SITE_NAMES: Record<SiteRole, string> = { farm: "farm", quarry: "quarry", mine: "mine", harbour: "harbour", cocoagrove: "cocoa orchard" };
 
 /** What clearing a ruin costs (Game mode): a few coins. */
 export const CLEAR_PRICE = 10;
@@ -556,7 +556,9 @@ export function addPlotExtras(land: Landscape, px: number, pz: number, sites = t
   let first: MapSite | null = null;
   // (The far shore: its own number of towns, whether or not an old industry fits beside one.)
   if (farPlot(land.coast ?? null, px, pz)) {
-    for (let n = farTowns(land.coast!, px, pz); n > 0; n--) addTown(0);
+    for (let n = farTowns(land.coast!, px, pz); n > 0; n--) if (addTown(0)) land.towns[land.towns.length - 1].far = true;
+    // (The plot with no town has the old cocoa orchard: what makes it worth buying.)
+    if (farTowns(land.coast!, px, pz) === 0) first = firstSite(land, region, ["cocoagrove"], random, plot, { exhaustive: true }, out) ?? firstSite(land, region, ["cocoagrove"], random, plot, { exhaustive: "every" }, out);
   } else if (random() < chance) {
     for (let skip = 0; skip < TOWN_TRIES && !first; skip++) {
       const keep = snapshotRegion(land);
@@ -639,6 +641,7 @@ const RESOURCE: Record<SiteRole, { what: string; icon: string }> = {
   quarry: { what: "Hillside", icon: "⛰️" },
   mine: { what: "Hillside", icon: "⛰️" },
   harbour: { what: "Water", icon: "🌊" },
+  cocoagrove: { what: "Warm ground", icon: "🫘" },
 };
 
 /** The blueprint that opens a kind of site (its industry's), by name: "Farming", "Quarries". */
@@ -759,7 +762,7 @@ export interface LandFact {
   why: string | null;
 }
 
-const SITE_ICONS: Record<SiteRole, string> = { farm: "🌾", quarry: "🪨", mine: "⛏️", harbour: "⚓" };
+const SITE_ICONS: Record<SiteRole, string> = { farm: "🌾", quarry: "🪨", mine: "⛏️", harbour: "⚓", cocoagrove: "🫘" };
 
 /**
  * What's on a plot's land (as `landForSale` makes it), in the order the land card lists it: towns, old sites, map
@@ -774,7 +777,7 @@ export function landFacts(land: Landscape): { facts: LandFact[]; hidden: boolean
   else if (land.towns.length > 0) facts.push({ icon: "🌆", text: some(land.towns.length, "a town", "towns"), why: townWhy });
   // Old sites: "an old farm", "2 old quarries".
   const sites = (land.sites ?? []).filter((s) => !s.cleared);
-  for (const role of ["farm", "quarry", "mine", "harbour"] as const) {
+  for (const role of ["farm", "quarry", "mine", "harbour", "cocoagrove"] as const) {
     const n = sites.filter((s) => s.role === role).length;
     if (n > 0) facts.push({ icon: SITE_ICONS[role], text: n === 1 ? `an old ${SITE_NAMES[role]}` : `${n} old ${role === "quarry" ? "quarries" : `${SITE_NAMES[role]}s`}`, why: `Restore ${n === 1 ? "it" : "them"} for ${RESTORE_SHARE === 0.5 ? "half the price of" : "less than"} ${n === 1 ? "a new one" : "new ones"}` });
   }

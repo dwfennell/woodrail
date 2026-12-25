@@ -74,7 +74,7 @@ describe("the map's ruin markers (map sites step 3)", () => {
       expect(m).toMatchObject({ icon: RUIN_ICON[site.role], locked: true, title: `Old ${site.role}`, x: site.centre.x, z: site.centre.z });
     }
     expect(new Set(markers.map((m) => m.key)).size).toBe(markers.length);
-    expect(RUIN_ICON).toEqual({ farm: "🌾", quarry: "🪨", mine: "⛏️", harbour: "⚓" });
+    expect(RUIN_ICON).toEqual({ farm: "🌾", quarry: "🪨", mine: "⛏️", harbour: "⚓", cocoagrove: "🫘" });
     // Farming learned: the farm's lock goes, and only the farms'.
     const farming = (id: string) => id === "farming";
     for (const m of ruinMarkers(ruins, farming)) expect(m.locked).toBe(m.icon !== "🌾");
@@ -96,11 +96,11 @@ describe("the map's ruin markers (map sites step 3)", () => {
 
   it("are keyed by the ruins' version, the land's squares and which of their blueprints are learned (not by blueprints that open none)", () => {
     const none = (_id: string) => false;
-    expect(ruinMarkersKey(3, none)).toBe("3|0|1111");
+    expect(ruinMarkersKey(3, none)).toBe("3|0|11111");
     expect(ruinMarkersKey(4, none)).not.toBe(ruinMarkersKey(3, none));
-    expect(ruinMarkersKey(3, (id) => id === "farming")).toBe("3|0|0111");
-    expect(ruinMarkersKey(3, (id) => id === "farming" || id === "switches")).toBe("3|0|0111");
-    expect(ruinMarkersKey(3, (id) => ["farming", "quarries", "mines", "harbours"].includes(id))).toBe("3|0|0000");
+    expect(ruinMarkersKey(3, (id) => id === "farming")).toBe("3|0|01111");
+    expect(ruinMarkersKey(3, (id) => id === "farming" || id === "switches")).toBe("3|0|01111");
+    expect(ruinMarkersKey(3, (id) => ["farming", "quarries", "mines", "harbours"].includes(id))).toBe("3|0|00001");
   });
 
   it("map view: ruins' badges stay on their ruin (pinned); the land around's give way to labels (lowest priority)", () => {

@@ -277,3 +277,28 @@ export function openFarShore(world: World, unlock: (px: number, pz: number) => R
   layBridge(world.layout, spot);
   return got;
 }
+
+/** The count kept of trains that have crossed (`Progress.counts`): the first has a scene and a sticker. */
+export const FAR_CROSSED = "farCrossed";
+
+/** Watches for the first train to cross, a look a second: on the near ramp at one look, the far one at a later. */
+export class CrossingWatch {
+  /** Trains (by their first car) last seen setting out from the near side. */
+  private readonly out = new Set<number>();
+
+  /** Has a train just come down on the far side? Where, or null. */
+  look(world: World, trains: Iterable<{ cars: readonly { id: number }[]; bogies: readonly { pieceId: number }[] }>): { x: number; z: number } | null {
+    const coast = world.landscape.coast ?? null;
+    for (const t of trains) {
+      for (const b of t.bogies) {
+        const p = world.layout.getPiece(b.pieceId);
+        if (p?.type !== "far-bridge-ramp") continue;
+        const id = t.cars[0].id;
+        if (!farPlot(coast, Math.floor(p.pose.x / (PLOT_COLS * CELL)), Math.floor(p.pose.z / (PLOT_ROWS * CELL)))) this.out.add(id);
+        else if (this.out.has(id)) return { x: p.pose.x, z: p.pose.z };
+        break;
+      }
+    }
+    return null;
+  }
+}

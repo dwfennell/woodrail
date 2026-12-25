@@ -256,7 +256,7 @@ export function nearestRuin(land: Landscape, role: SiteRole, from: readonly { x:
 }
 
 /** What each kind of old industry does, in a word for its payoff line ("It grows grain"). */
-const MAKES: Record<SiteRole, string> = { farm: "grows", quarry: "cuts", mine: "digs up", harbour: "ships" };
+const MAKES: Record<SiteRole, string> = { farm: "grows", quarry: "cuts", mine: "digs up", harbour: "ships", cocoagrove: "grows" };
 
 /**
  * Where a good goes, from the recipes: the industries whose work uses it ("the mill" for grain), and "a town" if towns

@@ -61,6 +61,7 @@ import { RISER_HEIGHT } from "../track";
 import type { Layout } from "../track";
 import { drawSign, iconFontReady, loadIconFont, sameBadge, type SignBadge } from "./town-sign";
 import { pegKey, type PegRow } from "../game/line-pegs";
+import { setFarGold } from "./far-gold";
 import { farShoreLoops } from "../landscape/outline";
 import { SIGN_HEIGHT, SIGN_THICKNESS, SIGN_WIDTH, SIGN_Y, signPose, STATION_ROOF_TOP } from "../landscape/sign";
 import { Batcher } from "./dressing/batcher";
@@ -246,6 +247,7 @@ export class LandscapeView {
     // (The land doesn't move, nor anything in it by its own transform but the trees, by their instances: its matrices
     // are composed once, see `cull` and `still.ts`.)
     stillRoot(this.group);
+    setFarGold(this.land.coast ?? null);
     const g = this.land.grid;
     this.group.add(this.feltGroup, this.treeGroup, this.aroundGroup, this.saleGroup);
     g.plots.forEach((_, slot) => this.buildPlot(slot));

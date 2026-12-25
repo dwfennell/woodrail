@@ -63,9 +63,9 @@ describe("buildTrees", () => {
   };
 
   it("draws each shape with one instanced mesh, and only shapes the map uses", () => {
-    // bases, trunks, birch trunks, apples, and 7 crown shapes.
-    expect(meshesOf(buildTrees(placements, mats))).toHaveLength(11);
-    expect(meshesOf(buildTrees(placements, mats, true))).toHaveLength(10); // no bases
+    // bases, trunks, birch and palm trunks, apples, and 8 crown shapes.
+    expect(meshesOf(buildTrees(placements, mats))).toHaveLength(13);
+    expect(meshesOf(buildTrees(placements, mats, true))).toHaveLength(12); // no bases
     expect(meshesOf(buildTrees(placements.filter((t) => t.kind === "rock"), mats))).toHaveLength(1);
   });
 

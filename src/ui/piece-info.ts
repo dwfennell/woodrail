@@ -95,6 +95,7 @@ const PIECES: Partial<Record<PieceTypeId, ItemInfo>> = {
   "depot-smithy": p("Smithy", "Makes tools from iron."),
   "depot-dairy": p("Dairy farm", "Cows give milk, for tank wagons."),
   "depot-bakery": p("Bakery", "Bakes bread from flour and milk."),
+  "depot-cocoagrove": p("Cocoa orchard", "Gives cocoa by the sack. It grows only on the far shore."),
   "depot-orchard": p("Orchard", "Apple trees give fruit, by the crate."),
   "depot-juicer": p("Juice works", "Presses fruit into juice, in bottles by the crate."),
   "depot-creamery": p("Creamery", "Makes cheese from milk."),

@@ -231,6 +231,8 @@ export const INDUSTRY_GROUPS: TrayGroup[] = [
       depot("depot-dairy", "Dairy farm"),
       depot("depot-bakery", "Bakery"),
       depot("depot-orchard", "Orchard"),
+      // (On the tray only once the far shore's old one is restored.)
+      { kind: "piece", type: "depot-cocoagrove", label: "Cocoa orchard", unlearned: "hide" },
       depot("depot-juicer", "Juice works"),
       depot("depot-creamery", "Creamery"),
       depot("depot-icecream", "Ice cream factory"),
@@ -275,13 +277,13 @@ export const INDUSTRY_GROUPS: TrayGroup[] = [
 /**
  * Sandbox's industries (free, as everything there): the goods chains' makers and users, and a warehouse. Not the
  * workshop or school (Game mode's research and building), nor the harbour (Game mode's boats), nor the chocolate factory
- * (its cocoa only comes by boat). Each works from what's
+ * (its cocoa comes by boat, or from the far shore: no sea here). Each works from what's
  * around it, as in Game mode (a harvester by trees, a farm yard by a field); its card says what it lacks.
  */
 export const SANDBOX_INDUSTRY_GROUPS: TrayGroup[] = [
   {
     label: "Industries",
-    items: [...INDUSTRY_GROUPS.flatMap((g) => g.items), depot("depot-warehouse", "Warehouse")].filter((i) => i.kind === "piece" && !["depot-workshop", "depot-school", "depot-chocolate"].includes(i.type)),
+    items: [...INDUSTRY_GROUPS.flatMap((g) => g.items), depot("depot-warehouse", "Warehouse")].filter((i) => i.kind === "piece" && !["depot-workshop", "depot-school", "depot-chocolate", "depot-cocoagrove"].includes(i.type)),
   },
 ];
 

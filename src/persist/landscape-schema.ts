@@ -61,6 +61,8 @@ export const landscapeSchema = z.object({
         }),
       ),
       claimed: cells.optional(),
+      // (On the far shore: it pays more, spec 2026-12-24-far-shore.md.)
+      far: z.literal(true).optional(),
       upgraded: z.enum(["kit-two-platform-station", "kit-grand-terminus", "kit-grand-central-1", "kit-grand-central-2", "kit-grand-central-3"]).optional(),
     }),
   ),

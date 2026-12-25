@@ -12,8 +12,10 @@ export const isRow = (asset: string): boolean => asset.startsWith("row-");
 /** The body colours a row building can wear, and each one's door. (The first four are what an old save's 0 to 3 mean.) */
 export const ROW_BODIES = ["#f3e7cb", "#c8483a", "#e6ae3e", "#57a394", "#3f6fb0", "#d98a6a", "#a9c4cf", "#7d9a4a"] as const;
 export const ROW_DOORS = ["#2f6048", "#f3e7cb", "#3f6fb0", "#f3e7cb", "#f3e7cb", "#2f6048", "#c8483a", "#f3e7cb"] as const;
-/** The roof colours: tile, slate, moss, brown. */
-export const ROW_ROOFS = ["#b9462f", "#4d5d6e", "#2f6048", "#7a5a48"] as const;
+/** The roof colours: tile, slate, moss, brown; and the far shore's blue. */
+export const ROW_ROOFS = ["#b9462f", "#4d5d6e", "#2f6048", "#7a5a48", "#3f78b5"] as const;
+/** The roofs a town at home picks from: all but the far shore's. */
+const HOME_ROOFS = 4;
 
 /**
  * The other roofs' paints, each a hair off the toy's own (red, blue, yellow, leaf green, slate, brick, near-black,
@@ -52,9 +54,12 @@ function drawn(of: number, n: number, seed: number): number[] {
     .slice(0, n);
 }
 
+/** What the far shore's towns build in: white, under terracotta and blue. */
+export const FAR_PALETTE: RowPalette = { bodies: [0], roofs: [0, 4] };
+
 export function townPalette(seed: number, townId: number, level: number): RowPalette {
   const s = hashInts(seed, townId, 0x70a1);
-  return { bodies: drawn(ROW_BODIES.length, 5, s), roofs: drawn(ROW_ROOFS.length, level >= 3 ? 3 : 2, s ^ 0x5eed) };
+  return { bodies: drawn(ROW_BODIES.length, 5, s), roofs: drawn(HOME_ROOFS, level >= 3 ? 3 : 2, s ^ 0x5eed) };
 }
 
 /** The second house's body colour for a body (a pair's, a terrace's: three on round the list, so the two never match). */

@@ -28,9 +28,10 @@ import { trainIcon } from "../ui/icons";
  */
 export function payDelivery(p: Progress, kind: CargoKind, n: number, before: TownStatus, soFar: number, town?: Town): number {
   // A town with a market pays half again.
+  // A town on the far shore pays half again (spec 2026-12-24-far-shore.md), a market's on top.
   // A town with a funfair pays a quarter more for food (game/places.ts).
   const fair = town && FOODS.has(kind) && townPlaces(town).has("funfair") ? FUNFAIR_FOOD : 1;
-  const bonus = (town && townLandmarks(town).has("market") ? MARKET_BONUS : 1) * fair;
+  const bonus = (town && townLandmarks(town).has("market") ? MARKET_BONUS : 1) * fair * (town?.far ? FAR_PAYS : 1);
   // The first `FIRST_LOADS` of each good a game's towns receive pay double (spec 2026-11-28-late-game-coin-sinks.md §5:
   // the second hour's pinch), and never again: a few hundred coins over a game's first hours.
   const doubled = Math.max(0, Math.min(n, FIRST_LOADS - soFar));
@@ -43,6 +44,9 @@ export function payDelivery(p: Progress, kind: CargoKind, n: number, before: Tow
   p.coins += paid;
   return paid;
 }
+
+/** What a far shore town pays for goods, against one at home: why trains go over the bridge. */
+export const FAR_PAYS = 1.5;
 
 /** How many units of each good, the game's first, pay double (`payDelivery`). */
 export const FIRST_LOADS = 5;

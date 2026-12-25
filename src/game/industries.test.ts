@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { FEAT_FIELD, FEAT_NONE, FEAT_TREE, SURF_GRASS, SURF_TOWN } from "../landscape";
 import type { PieceTypeId } from "../track";
-import { amountText, plantedCells, rateFor, resourceAt, schoolOf, SITE_RULES, siteWhy, updateRates } from "./industries";
+import { COCOA_FAR_ONLY, amountText, plantedCells, rateFor, resourceAt, schoolOf, SITE_RULES, siteWhy, updateRates } from "./industries";
 import { buildStarterWorld, depotName, INDUSTRY_ROLE, schoolTown, syncIndustries } from "./world";
 
 /** An open patch of grass on the starter map, cleared of features, and a pose for a depot whose yard sits on it. */
@@ -111,6 +111,7 @@ describe("industries near their resource", () => {
       "depot-harbour": "Needs water past its yard: 0 of 4. Turn it to face the water",
       "depot-waterpump": "Needs water past its yard: 0 of 1. Turn it to face the water",
       "depot-school": "Needs to be beside a town",
+      "depot-cocoagrove": COCOA_FAR_ONLY,
     });
   });
 

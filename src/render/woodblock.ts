@@ -10,7 +10,7 @@ import { ROOF_PAINTS, ROW_ROOFS, ROW_SLOTS } from "../props/rows";
 type Compile = NonNullable<Material["onBeforeCompile"]>;
 
 /** Add to a material's shader, after whatever it does already, under its own program key. */
-function also(m: MeshStandardMaterial, key: string, compile: Compile): void {
+export function also(m: MeshStandardMaterial, key: string, compile: Compile): void {
   const before = m.onBeforeCompile;
   const was = Object.hasOwn(m, "customProgramCacheKey") ? m.customProgramCacheKey() : "";
   m.onBeforeCompile = (shader, renderer) => {

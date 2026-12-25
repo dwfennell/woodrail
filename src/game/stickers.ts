@@ -7,6 +7,7 @@ import type { DepotRole } from "../economy";
 import { earned as grandEarned, GRANDS } from "./grand";
 import { WONDERS, wonderDone, wonderSite } from "./wonders";
 import { fairsEverywhere } from "./fairs";
+import { FAR_CROSSED } from "./far-bridge";
 import { TOURIST_COUNT, TOURIST_TIERS } from "./secrets";
 
 /**
@@ -290,6 +291,15 @@ export const STICKERS: readonly Sticker[] = [
   ...GRANDS.map(
     (g): Sticker => ({ id: `grand-${g.id}`, title: g.name, how: `Finish the ${g.name}, a grand project in a City ★`, icon: g.icon, theme: "towns", deps: ["grand"], check: (w) => grandEarned(w, g.id) }),
   ),
+  {
+    id: "far-crossing",
+    title: "Across the water",
+    how: "Run a train over the Bridge to the Far Shore",
+    icon: "🌉",
+    theme: "trains",
+    deps: ["counts"],
+    check: (_w, c) => count(c, FAR_CROSSED) > 0,
+  },
   // The wonders (game/wonders.ts): a sticker for each one built, on its day.
   ...WONDERS.map(
     (wd): Sticker => ({ id: `wonder-${wd.id}`, title: `The ${wd.name}`, how: `Build the ${wd.name}, every stage of it`, icon: wd.icon, theme: "towns", deps: ["grand"], check: (w) => { const s = wonderSite(w, wd.id); return !!s && wonderDone(s); } }),
@@ -325,7 +335,7 @@ export function depKeys(w: World, ctx: StickerContext, goalsDone: number): Recor
     pieces: `${w.layout.piecesVersion}:${w.layout.jointsVersion}`,
     towns: `${w.landscape.towns.length}:${towns}:${places}:${w.economy.fairs.size}`,
     coins: String(ctx.coins),
-    counts: `${count(ctx, "loadsMoved")}:${count(ctx, "planksSawn")}:${count(ctx, "visitors")}:${count(ctx, TOURIST_COUNT)}`,
+    counts: `${count(ctx, "loadsMoved")}:${count(ctx, "planksSawn")}:${count(ctx, "visitors")}:${count(ctx, TOURIST_COUNT)}:${count(ctx, FAR_CROSSED)}`,
     learned: String(ctx.learned.size),
     goals: String(goalsDone),
     land: String(w.landscape.grid.revision),

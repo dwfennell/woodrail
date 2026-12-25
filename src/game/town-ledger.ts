@@ -50,6 +50,8 @@ export interface TownLedger {
   school: { depotId: number; name: string; note: string } | null;
   /** What a market pays for deliveries, against a town without one (1: no market). */
   market: number;
+  /** On the far shore: it pays half again for goods (`FAR_PAYS`). */
+  far: boolean;
   /** People waiting at the station whose card is open, its room, and the riders carried by all trains all game (once Passengers is learned), or null. */
   /** `to`: who's waiting at its stops by place ("Ashby 3 · Brook 2"; empty: no one, or anywhere). */
   station: { waiting: number; room: number; carried: number; to: string } | null;
@@ -191,6 +193,7 @@ export function townLedger(world: World, d: DepotState, ctx: LedgerContext): Tow
     missing: missingParts,
     school,
     market: townLandmarks(town).has("market") ? MARKET_BONUS : 1,
+    far: !!town.far,
     road: roadLine(world, town.id),
     van: ctx.van?.line(d) ?? null,
     bus: ctx.bus?.line(d) ?? null,

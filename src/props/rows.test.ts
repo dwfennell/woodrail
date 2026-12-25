@@ -10,7 +10,7 @@ describe("towns in rows: colours and assets", () => {
       expect(c.door).not.toBe(c.body);
       seen.add(`${c.body} ${c.roof}`);
     }
-    expect(seen.size).toBe(32);
+    expect(seen.size).toBe(40);
     // An old save's hue shifts (0 to 3): four different bodies under the first roof.
     expect(new Set([0, 1, 2, 3].map((v) => rowColours(v).body)).size).toBe(4);
     expect(new Set([0, 1, 2, 3].map((v) => rowColours(v).roof)).size).toBe(1);
@@ -40,7 +40,8 @@ describe("towns in rows: colours and assets", () => {
           expect(reroofed(now, 7, town, cell)).toBe(now);
           roofs.add(Math.floor(now / ROW_BODIES.length));
         }
-    expect(roofs.size).toBe(ROW_ROOFS.length);
+    // (All but the far shore's blue.)
+    expect(roofs.size).toBe(ROW_ROOFS.length - 1);
   });
 
   it("a building made since roofs had colours never changes", () => {

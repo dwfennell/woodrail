@@ -20,6 +20,7 @@ export const MAKER_LABEL: Partial<Record<DepotRole, string>> = {
   waterpump: "Water pump",
   bakery: "Bakery",
   orchard: "Orchard",
+  cocoagrove: "Cocoa orchard",
   beetfield: "Sugar beet field",
   jamworks: "Jam kitchen",
   flowerfield: "Flower field",

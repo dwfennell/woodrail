@@ -2,7 +2,7 @@ import { landingWhy } from "./boats";
 import { slipWhy } from "./ferry";
 import { boatyardWhy, shipyardWhy } from "./yards";
 import type { DepotRole, DepotState } from "../economy";
-import { CELL, FEAT_FIELD, FEAT_TREE, isWater, type Landscape } from "../landscape";
+import { CELL, FEAT_FIELD, FEAT_TREE, farPlot, isWater, PLOT_CELLS, type Landscape } from "../landscape";
 import { harbourWhy } from "./harbours";
 import type { PieceTypeId, Pose } from "../track";
 import { PROP_TABS } from "../catalogue/shelves";
@@ -104,9 +104,20 @@ export const SITE_RULES: Partial<Record<DepotRole, SiteRule>> = {
   // and wind; with two squares within 110 it fitted only 13% of the places by the water it could stand, and none was
   // found by hand near the start). It pumps at its count of 4, so a trickle pumps slowly.
   waterpump: { what: "water", counts: (land, i) => isWater(land.grid.surface[i]), reach: 150, need: 4, least: 1, l: 150 },
+  // Cocoa grows only on the far shore's warm ground (spec 2026-12-24-far-shore.md): any dry land there.
+  cocoagrove: { what: "warm ground", counts: (land, i) => !isWater(land.grid.surface[i]) && onFarShore(land, i), reach: 250, need: 12 },
   // A school stands beside a town: one of its lots near the yard (see `schoolTown`, which also says which town).
   school: { what: "a town", counts: isTownLot, reach: SCHOOL_REACH, need: 1 },
 };
+
+/** Is square `i` on the far shore (landscape/coast.ts)? */
+function onFarShore(land: Landscape, i: number): boolean {
+  const at = land.grid.plots[Math.floor(i / PLOT_CELLS)];
+  return farPlot(land.coast ?? null, at.px, at.pz);
+}
+
+/** A cocoa orchard put anywhere but the far shore. */
+export const COCOA_FAR_ONLY = "Cocoa grows only on the far shore";
 
 /** A farm yard placed with no field square in its reach. */
 export const FARM_NO_FIELD = "Needs a farm field nearby";
@@ -175,6 +186,7 @@ export function siteWhy(land: Landscape, type: PieceTypeId, pose: Pose, hasSchoo
     if (r.rule.per) return r.count === 0 ? FARM_NO_FIELD : FARM_FIELD_FAR;
     // (A harbour's quay and a water pump draw from just past the yard's far side: which way it faces matters. QA
     // 2026-11-05: "Needs water nearby: 0 of 2" a square from a river, the yard facing away from it.)
+    if (role === "cocoagrove") return COCOA_FAR_ONLY;
     if (r.rule.what === "water") return `Needs water past its yard: ${r.count} of ${least}. Turn it to face the water`;
     return `Needs ${r.rule.what} nearby: ${r.count} of ${least}`;
   }

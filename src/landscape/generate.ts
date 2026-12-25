@@ -71,6 +71,8 @@ export interface Town {
    * grass, so a house taken to the edge and back leaves the town as it was.
    */
   claimed?: number[];
+  /** On the far shore (landscape/coast.ts `farPlot`): it pays more for goods (Game mode, `FAR_PAYS`), its houses white. */
+  far?: true;
   /**
    * Its station upgraded in place to a big station's kit (Game mode, src/game/station-upgrade.ts): the kit's model is
    * drawn instead of the station house and its sign.
@@ -96,7 +98,7 @@ export interface Depot {
 }
 
 /** The industries whose old yards stand on the map (see `MapSite`). */
-export const SITE_ROLES = ["farm", "quarry", "mine", "harbour"] as const;
+export const SITE_ROLES = ["farm", "quarry", "mine", "harbour", "cocoagrove"] as const;
 export type SiteRole = (typeof SITE_ROLES)[number];
 
 /**

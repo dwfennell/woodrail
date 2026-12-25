@@ -121,7 +121,7 @@ export const saveSchema = z.object({
     z.object({
       id: z.number().int().min(0),
       pieceId: z.number().int().positive(),
-      role: z.enum(["forest", "sawmill", "town", "workshop", "farm", "mill", "quarry", "warehouse", "mine", "foundry", "carpenter", "smithy", "power", "harbour", "school", "dairy", "bakery", "orchard", "juicer", "creamery", "icecream", "brickworks", "carworks", "oilwell", "waterpump", "beetfield", "jamworks", "chocworks", "flowerfield", "dyeworks", "glassworks", "toyworks", "postoffice", "landing", "slip", "boatyard", "shipyard", "airport", "mast", ...KIT_DEPOT_ROLES]),
+      role: z.enum(["forest", "sawmill", "town", "workshop", "farm", "mill", "quarry", "warehouse", "mine", "foundry", "carpenter", "smithy", "power", "harbour", "school", "dairy", "bakery", "orchard", "juicer", "creamery", "icecream", "brickworks", "carworks", "oilwell", "waterpump", "beetfield", "jamworks", "chocworks", "flowerfield", "cocoagrove", "dyeworks", "glassworks", "toyworks", "postoffice", "landing", "slip", "boatyard", "shipyard", "airport", "mast", ...KIT_DEPOT_ROLES]),
       townId: z.number().int().min(-1),
       auto: z.boolean(),
       waitFull: z.boolean(),
@@ -264,8 +264,8 @@ export const saveSchema = z.object({
         y: z.number().finite(),
         building: z.number().int().min(0).optional(),
         town: z.number().int().min(0).optional(),
-        // (Up to 31: a row's body and roof colours in one number, towns in rows; today's hue shifts are 0 to 3.)
-        variant: z.number().int().min(0).max(31).optional(),
+        // (Up to 39: a row's body and roof colours in one number, towns in rows; today's hue shifts are 0 to 3.)
+        variant: z.number().int().min(0).max(39).optional(),
         scale: z.number().min(0.5).max(1).optional(),
         /** A town house's storeys more than its model (its town grew: `props/storeys.ts`). */
         storeys: z.number().int().min(0).max(8).optional(),
