@@ -93,6 +93,9 @@ export class FakeElement {
     this.empty();
     this.append(...es);
   }
+  get firstElementChild(): FakeElement | null {
+    return this.children[0] ?? null;
+  }
   remove(): void {
     const p = this.parentElement;
     if (p) p.children = p.children.filter((c) => c !== this);
