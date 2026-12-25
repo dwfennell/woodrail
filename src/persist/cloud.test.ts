@@ -12,11 +12,13 @@ const KEYS: Record<GameMode, string[]> = { sandbox: ["s.save", "s.session"], gam
 class MemStore implements KeyStore {
   readonly m = new Map<string, string>();
   full = false;
+  /** Keys there's no room for. */
+  noRoomFor: ((k: string) => boolean) | null = null;
   getItem(k: string): string | null {
     return this.m.get(k) ?? null;
   }
   setItem(k: string, v: string): void {
-    if (this.full) throw new Error("QuotaExceededError");
+    if (this.full || this.noRoomFor?.(k)) throw new Error("QuotaExceededError");
     this.m.set(k, v);
   }
   removeItem(k: string): void {
@@ -78,7 +80,7 @@ class FakeCloud implements CloudBackend {
 }
 
 /** A device: its storage, its clock and its timers (run by hand). */
-function device(cloud: CloudBackend & FakeCloud, store = new MemStore(), clock = { t: 1_000_000 }, merge: Merger | null = null, auto = false) {
+function device(cloud: CloudBackend & FakeCloud, store = new MemStore(), clock = { t: 1_000_000 }, merge: Merger | null = null, auto = false, freeRoom: (() => boolean) | null = null) {
   const timers: (() => void)[] = [];
   const sync = new CloudSync({
     backend: cloud,
@@ -87,6 +89,7 @@ function device(cloud: CloudBackend & FakeCloud, store = new MemStore(), clock =
     saveVersion: 13,
     merge,
     auto,
+    freeRoom,
     now: () => clock.t,
     setTimer: (fn, ms) => {
       expect([UPLOAD_EVERY_MS, PROGRESS_EVERY_MS]).toContain(ms);
@@ -910,6 +913,83 @@ describe("cloud saves", () => {
     b.store.full = true;
     expect(await b.sync.useCode(code)).toEqual({ ok: false, error: "offline" });
     expect(b.store.getItem("g.save")).toBe("mine");
+  });
+
+  describe("no room for the backup", () => {
+    const noBackup = (k: string) => k.startsWith("woodrail.cloud.backup.");
+    /** A edited offline, B later: the cloud's is B's, and A's storage has no room for a backup. */
+    async function clash() {
+      const cloud = new FakeCloud();
+      const a = device(cloud);
+      const code = (await a.sync.enable())!;
+      a.save("sandbox", "v1");
+      await a.sync.flush();
+      const b = device(cloud, new MemStore(), { t: 3_000_000 });
+      expect((await b.sync.useCode(code)).ok).toBe(true);
+      cloud.offline = true;
+      a.save("sandbox", "a's change");
+      await a.sync.flush();
+      cloud.offline = false;
+      b.save("sandbox", "b's change");
+      await b.sync.flush();
+      a.store.noRoomFor = noBackup;
+      return { cloud, code, a, b };
+    }
+
+    it("the cloud's copy isn't taken over a railway edited here, till there's room", async () => {
+      const { cloud, a } = await clash();
+      const a2 = device(cloud, a.store, a.clock);
+      expect(await a2.sync.start()).toEqual({});
+      expect(a2.store.getItem("s.save")).toContain("a's change");
+      const puts = cloud.puts;
+      await a2.tick();
+      expect(a2.store.getItem("s.save")).toContain("a's change");
+      expect(cloud.puts).toBe(puts);
+      expect(a2.timers).toHaveLength(1); // (tried again)
+      a2.store.noRoomFor = null;
+      await a2.tick();
+      expect(a2.store.getItem("s.save")).toContain("b's change");
+      expect(a2.sync.backupOf("sandbox")).not.toBeNull();
+    });
+
+    it("room is asked for first (an earlier version let go), then it's taken as usual", async () => {
+      const { cloud, a } = await clash();
+      let asked = 0;
+      const a2 = device(cloud, a.store, a.clock, null, false, () => {
+        if (++asked === 2) a.store.noRoomFor = null;
+        return true;
+      });
+      expect(await a2.sync.start()).toEqual({ sandbox: "took-cloud" });
+      expect(asked).toBe(2);
+      expect(a2.sync.backupOf("sandbox")).not.toBeNull();
+    });
+
+    it("this one the later: it goes up, and the cloud's isn't said to be kept", async () => {
+      const { cloud, code, a } = await clash();
+      a.clock.t = 5_000_000;
+      const a2 = device(cloud, a.store, a.clock);
+      a2.save("sandbox", "a's later change");
+      await a2.sync.flush();
+      expect(a2.notes).toEqual([]);
+      expect(await cloud.keysOf(code, "sandbox")).toMatchObject({ "s.save": expect.stringContaining("a's later change") });
+    });
+
+    it("a code typed, a restore and going back to the earlier copy leave the railway here as it is", async () => {
+      const { cloud, code, b } = await clash();
+      const c = device(cloud);
+      c.save("sandbox", "c's own");
+      c.store.noRoomFor = noBackup;
+      expect((await c.sync.useCode(code)).ok).toBe(false);
+      expect(c.store.getItem("s.save")).toContain("c's own");
+      // (B has a railway kept from a code, and an earlier copy online.)
+      expect((await b.sync.useCode(code)).ok).toBe(true);
+      b.save("sandbox", "b's latest");
+      b.store.noRoomFor = noBackup;
+      expect(b.sync.backupOf("sandbox")).not.toBeNull();
+      expect(await b.sync.restore("sandbox")).toBe(false);
+      expect(await b.sync.restoreEarlier("sandbox")).toBe(false);
+      expect(b.store.getItem("s.save")).toContain("b's latest");
+    });
   });
 
   it("turning off forgets the code", async () => {

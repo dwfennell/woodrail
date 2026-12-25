@@ -161,6 +161,8 @@ export interface CloudOptions {
   saveVersion: number;
   /** Turn on by itself the first time the player builds (`autoOn`), unless they turned it off. */
   auto?: boolean;
+  /** Asked to make room when a backup doesn't fit (a game's earlier version let go: `BackupStore.freeOne`). False: none to let go. */
+  freeRoom?: (() => boolean) | null;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
@@ -220,6 +222,7 @@ export class CloudSync {
       merge: null,
       slots: null,
       auto: false,
+      freeRoom: null,
       now: () => Date.now(),
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (t) => clearTimeout(t as number),
@@ -450,8 +453,9 @@ export class CloudSync {
       const bundle = await this.readBundle(got.value.bytes, mode);
       if (!bundle) return { ok: false, error: "offline" };
       // (Another game than the open one: that one's parked in Your games, not only kept as the backup.)
-      if (this.o.slots?.isOther(mode, bundle.keys) && !(await this.o.slots.parkOpen(mode))) return { ok: false, error: "offline" };
-      if (this.o.storage.getItem(this.o.keys[mode][0]) !== null) await this.keepBackup(mode, this.bundleHere(mode, this.meta.modes[mode].changedAt || this.o.now()));
+      const parked = !!this.o.slots?.isOther(mode, bundle.keys);
+      if (parked && !(await this.o.slots!.parkOpen(mode))) return { ok: false, error: "offline" };
+      if (this.o.storage.getItem(this.o.keys[mode][0]) !== null && !(await this.keepBackup(mode, this.bundleHere(mode, this.meta.modes[mode].changedAt || this.o.now()))) && !parked) return { ok: false, error: "offline" };
       if (!this.apply(bundle)) return { ok: false, error: "offline" };
       this.writeBase(mode, bundle.keys);
       this.known.used(code, this.o.now());
@@ -507,9 +511,10 @@ export class CloudSync {
       if (!b) return false;
       const bundle = await this.readBundle(fromBase64(b.data), mode);
       if (!bundle) return false;
-      if (this.o.slots?.isOther(mode, bundle.keys) && !(await this.o.slots.parkOpen(mode))) return false;
+      const parked = !!this.o.slots?.isOther(mode, bundle.keys);
+      if (parked && !(await this.o.slots!.parkOpen(mode))) return false;
       const m = this.meta.modes[mode];
-      await this.keepBackup(mode, this.bundleHere(mode, m.changedAt || this.o.now()));
+      if (!(await this.keepBackup(mode, this.bundleHere(mode, m.changedAt || this.o.now()))) && !parked) return false;
       if (!this.apply(bundle)) return false;
       this.meta.modes[mode].keepPrev = true;
       this.edited(mode);
@@ -545,9 +550,10 @@ export class CloudSync {
       if (!got.ok || !got.value || got.value.meta.saveVersion > this.o.saveVersion) return false;
       const bundle = await this.readBundle(got.value.bytes, mode);
       if (!bundle) return false;
-      if (this.o.slots?.isOther(mode, bundle.keys) && !(await this.o.slots.parkOpen(mode))) return false;
+      const parked = !!this.o.slots?.isOther(mode, bundle.keys);
+      if (parked && !(await this.o.slots!.parkOpen(mode))) return false;
       const m = this.meta.modes[mode];
-      if (this.o.storage.getItem(this.o.keys[mode][0]) !== null) await this.keepBackup(mode, this.bundleHere(mode, m.changedAt || this.o.now()));
+      if (this.o.storage.getItem(this.o.keys[mode][0]) !== null && !(await this.keepBackup(mode, this.bundleHere(mode, m.changedAt || this.o.now()))) && !parked) return false;
       if (!this.apply(bundle)) return false;
       m.keepPrev = true;
       this.edited(mode);
@@ -661,7 +667,8 @@ export class CloudSync {
       // Edited here as well: this device's copy is kept aside. Its progress is merged into the one taken (the railway
       // is the layout winner's, the earnings both's): then that goes up.
       const both = here && m.dirty;
-      if (both) await this.keepBackup(mode, this.bundleHere(mode, m.changedAt));
+      // (No room to keep it: not taken, but tried again on the next round.)
+      if (both && !(await this.keepBackup(mode, this.bundleHere(mode, m.changedAt)))) return "wait";
       if (when === "start" && this.late) return null; // (the deadline passed as it was packed)
       const merged = both ? this.mergedInto(mode, bundle.keys, "remote") : null;
       if (!this.apply(merged ? { ...bundle, keys: merged } : bundle)) return null;
@@ -684,7 +691,7 @@ export class CloudSync {
     // stored it, on this device's clock), and this one goes up over it.
     // (Past the start-up deadline the game has read its progress unmerged: left for the next upload, which merges it live.)
     if (when === "start" && this.late) return null;
-    await this.keepBackup(mode, { ...bundle, savedAt: storedAt });
+    const kept = await this.keepBackup(mode, { ...bundle, savedAt: storedAt });
     if (when === "start" && this.late) return null;
     // (The cloud's progress merged into this one's: the railway is this one's, the earnings both's.)
     const merged = this.mergedInto(mode, Object.fromEntries(this.readKeys(mode)), "local", bundle.keys);
@@ -694,6 +701,7 @@ export class CloudSync {
     m.remoteStoredAt = remote.storedAt ?? 0;
     m.dirty = true;
     this.writeMeta();
+    if (!kept) return null; // (no room for the cloud's: not said to be kept)
     return when === "before-put" ? "both-changed" : "kept-here";
   }
 
@@ -864,11 +872,21 @@ export class CloudSync {
     }
   }
 
-  private async keepBackup(mode: GameMode, b: CloudBundle): Promise<void> {
+  /** Keep a railway as the mode's backup. False: it couldn't be (no room), and the backup there was stays. */
+  private async keepBackup(mode: GameMode, b: CloudBundle): Promise<boolean> {
+    let raw: string;
     try {
-      this.o.storage.setItem(backupKey(mode), JSON.stringify({ savedAt: b.savedAt, data: toBase64(await gzip(JSON.stringify(b))) }));
+      raw = JSON.stringify({ savedAt: b.savedAt, data: toBase64(await gzip(JSON.stringify(b))) });
     } catch {
-      // No room for a backup.
+      return false;
+    }
+    for (;;) {
+      try {
+        this.o.storage.setItem(backupKey(mode), raw);
+        return true;
+      } catch {
+        if (!this.o.freeRoom?.()) return false;
+      }
     }
   }
 

@@ -153,6 +153,7 @@ export const cloud = ((): CloudSync | null => {
       saveVersion: SAVE_VERSION,
       merge: gameMerger(PROGRESS_KEYS),
       auto: true,
+      freeRoom: () => saveSafety.backups.freeOne(),
       slots: {
         isOther: (m, keys) => m === "game" && slots.isOther(keys),
         keepOther: async (m, keys, at) => m !== "game" || (await slots.keepOther(keys, at)),
