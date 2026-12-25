@@ -1,3 +1,8 @@
+import { button } from "./dom";
+import { num } from "../i18n";
+
+const HTML = { html: true };
+
 /**
  * A secret site's card (spec 2026-11-05, "Secret sites"; src/game/secrets.ts). Not found yet: a guess at what's in the
  * mist and how to find it. Found: its halt's card, its tourist trips the big number (this year and the fares under
@@ -75,16 +80,16 @@ export class SecretCard {
     el.append(text("card-title secret-title", v.title));
     if (!v.found) {
       el.append(text("secret-hint", v.text));
-      el.append(button("close", "✕", "Close", () => this.h.close()));
+      el.append(button("close", "✕", "Close", () => this.h.close(), HTML));
       return;
     }
     const chips = div("secret-chips");
     chips.append(text("secret-chip found-chip", "🌟 Secret found"), text("secret-chip fare-chip", "🧑 Tourists ×2 fare"));
     el.append(chips);
     const count = div("secret-count");
-    count.append(text("secret-trips", v.trips.toLocaleString("en-GB")), text("secret-trips-label", v.trips === 1 ? "tourist trip here" : "tourist trips here"));
+    count.append(text("secret-trips", num(v.trips)), text("secret-trips-label", v.trips === 1 ? "tourist trip here" : "tourist trips here"));
     el.append(count);
-    el.append(text("secret-year", `${v.thisYear.toLocaleString("en-GB")} this year · 🪙 ${Math.round(v.fares).toLocaleString("en-GB")} in fares`));
+    el.append(text("secret-year", `${num(v.thisYear)} this year · 🪙 ${num(Math.round(v.fares))} in fares`));
     // The Exploring sticker, over all secrets.
     const tier = div("secret-tier");
     const head = div("secret-tier-head");
@@ -119,7 +124,7 @@ export class SecretCard {
     foot.innerHTML = `<b>No one lives here:</b> riders from every town get off for a day out, and pay twice the fare.`;
     el.append(foot);
     if (v.note) el.append(text("secret-note", v.note));
-    el.append(button("close", "✕", "Close", () => this.h.close()));
+    el.append(button("close", "✕", "Close", () => this.h.close(), HTML));
   }
 }
 
@@ -133,18 +138,4 @@ function text(cls: string, t: string): HTMLDivElement {
   const d = div(cls);
   d.textContent = t;
   return d;
-}
-
-function button(cls: string, html: string, title: string, onClick: () => void): HTMLButtonElement {
-  const b = document.createElement("button");
-  b.type = "button";
-  b.className = cls;
-  b.innerHTML = html;
-  b.title = title;
-  b.setAttribute("aria-label", title);
-  b.addEventListener("click", (e) => {
-    e.stopPropagation();
-    onClick();
-  });
-  return b;
 }

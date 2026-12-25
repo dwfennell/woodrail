@@ -13,7 +13,7 @@ issue for it.
   with a small preview. It's sent as a JPEG of at most 1280 px on its long side and about 300 KB.
 - **Include my map**. Always on for a bug ("A bug always sends your map, so we can play it and see what went wrong");
   optional for an idea.
-- One line on what's sent: "Sends only your note, map, picture, game version, browser and screen size, to the people
+- One line on what's sent: "Sends only your note, map, picture, game version, language, browser and screen size, to the people
   who make Woodrail." (It doesn't name GitHub; the issues are to move to a private repo, see below.)
 - **Send**. Then **✓ Sent. Thank you!**, or, if it fails, why ("Couldn't reach the server. Are you online?", "Too
   many reports just now…") and **Copy instead**: the note, the device line and the map on the clipboard (the same
@@ -36,6 +36,7 @@ claude.ai page may not be allowed to reach the Worker; it has "Send to Claude" i
 | `shot` | the picture, base64 JPEG, or null |
 | `mode` | `sandbox` or `game` |
 | `build` | the build id (`dev` in a dev server) |
+| `language` | the language the game was in (`en`, `de` …), for a mistake in its words |
 | `userAgent` | the browser's user agent |
 | `viewport` | `{ width, height, dpr }` |
 | `badges` | the last few dev invariant breaks (dev builds only) and errors the game logged, cut short |
@@ -86,16 +87,16 @@ Worker's `cloud/src/crash.ts`).
 
 | Field | Holds |
 | --- | --- |
-| `kind` | `error`, `rejection` or `context-lost` |
+| `kind` | `error`, `rejection`, `context-lost` or `save-mended` (a Game save that loaded lossily: the message names only what was cut or left out, by count, e.g. `save loaded lossily: dropped trains×1`) |
 | `message` | the error's message, 300 characters at most |
 | `stack` | its stack, links cut to `file:line:col` (no host, no query, no `#…`), 2000 characters at most |
 | `build` | the build id |
 | `userAgent` | the browser's user agent (browser and OS) |
 | `screen` | `{ width, height, dpr }` |
 | `pixelRatio` | the drawing's pixel ratio then |
-| `quality` | the graphics tier: `high`, `mobile`, or `mobile-lean` |
+| `quality` | the graphics tier: `high`, `mobile`, `mobile-lean` or `mobile-leanest` |
 
-No map, no save, no id of the player. At most one a session (`sessionStorage`), and none once the player switches
+The browser's "ResizeObserver loop…" warnings, which break nothing, aren't sent (`harmless`). No map, no save, no id of the player. At most one a session (`sessionStorage`), and none once the player switches
 them off: ☰ **Crash reports: on / off** (after Copy map; `localStorage` `woodrail.crashReports` = `off`). It shows in a
 build with a Worker to send to, as feedback does, and listens from before the game is made, so a failure while loading
 is sent too. The request is a `text/plain` `no-cors` `fetch` with `keepalive`: no preflight, its answer never read, so a Worker without `/crash` (not deployed yet) fails silently, with no console error and no retry; it goes even as the tab closes.

@@ -1,11 +1,12 @@
 import { rng } from "../lib/rng";
-import { CELL, FEAT_BUILDING, FEAT_NONE, SURF_TOWN, type Building, type Landscape, type Town } from "../landscape";
+import { CELL, FEAT_BUILDING, FEAT_NONE, SURF_GRASS, SURF_ROAD, SURF_TOWN, type Building, type Landscape, type Town } from "../landscape";
 import { footprintOf, townLooks, type Look } from "../render/dressing/buildings";
 import { COLOR_VARIANTS } from "../render/props/library";
 import type { PropStore } from "./store";
 import { landmarkOf } from "../game/landmarks";
 import { isPlace, placeOf } from "../game/places";
 import { scaleOf } from "../catalogue/scale";
+import { civicRow, isChurch, isRow, reroofed, ROW_ASSETS, ROW_CIVIC, ROW_HOUSES_1, rowFor, rowHash, rowSquares, rowVariant, townPalette } from "./rows";
 import { chanceOf, extraStyles, jitterOf, SPIRE_LEVEL, storeysFor, STYLES_BY_LEVEL } from "./storeys";
 
 /**
@@ -30,7 +31,7 @@ const BOX: Record<string, readonly [number, number, number, number]> = {
   "bldg-toy-shop": [-26.5, 33, -18.5, 23.5],
   "bldg-bakery": [-25.5, 34, -18.5, 18.5],
   "bldg-terrace": [-21, 21, -64.5, 64.5],
-  "bldg-semi-detached": [-26, 24, -56, 56],
+  "bldg-semi-detached": [-25.5, 24, -56, 56],
   "bldg-villa": [-24, 31, -54, 54],
   "bldg-cottage-row": [-18, 19, -54.5, 54.5],
   "bldg-church": [-51.5, 47, -19.5, 19.5],
@@ -46,10 +47,10 @@ const BOX: Record<string, readonly [number, number, number, number]> = {
   "bldg-ice-cream-kiosk": [-20, 20, -20, 20],
   "bldg-fire-station": [-33, 37.6, -25, 24],
   "bldg-police-station": [-30.5, 42.2, -25, 25],
-  "bldg-town-hall": [-35, 39, -40, 40],
+  "bldg-town-hall": [-36, 39, -41, 41],
   "bldg-hospital": [-60, 40, -40, 40],
   // Places and treats (game/places.ts): what a town builds from its card.
-  "bldg-station-clock": [-10.6, 10.6, -6.8, 6.7],
+  "bldg-station-clock": [-10.6, 10.6, -8.2, 8.2],
   "bldg-castle-gate": [-54, 54, -66, 66],
   "bldg-lighthouse": [-26, 31, -26, 26],
   "scene-bandstand": [-39.5, 43, -39.5, 39.5],
@@ -161,6 +162,85 @@ export interface TownDressing {
   level?: number;
   /** The model a building is dressed with already (undefined: none yet). */
   dressedAs?: (building: number) => string | undefined;
+  /** Towns in rows (props/rows.ts): houses and shops are slices that fill their lots, in the town's palette. */
+  rows?: boolean;
+  /** With `rows`: the colour variant a building's prop has already (undefined: none yet). */
+  variantOf?: (building: number) => number | undefined;
+}
+
+/** What a building's look and lot make it in a town in rows: the models to pick from (see `ROW_ASSETS`). */
+function rowsFor(look: Look, squares: number, corner: boolean, styles: readonly string[]): readonly string[] | undefined {
+  if (squares >= 4) return [ROW_ASSETS.four.court];
+  if (squares === 2) {
+    if (look === "church") return undefined;
+    if (look === "bakery" || look === "cafe" || look === "post") return [ROW_ASSETS.two[look]];
+    return [look === "shop" ? ROW_ASSETS.two.flats : ROW_ASSETS.two.terrace];
+  }
+  if (look === "house" || look === "terrace" || look === "church" || look === "school") return styles;
+  // A shop of any kind on one square: on a corner, the corner shop; the toy shop is a rare find (one in ten).
+  return corner ? ROW_ASSETS.one.corner : [...Array<string>(9).fill(ROW_ASSETS.one.shop[0]), ROW_ASSETS.one.shop[1]];
+}
+
+/**
+ * The grid edge a building in a row faces: its street (`front`); without one (an older save's building, or one put
+ * up off the streets), the nearest street square within two squares of it, else toward the station. A two-square
+ * lot's front is on its long side.
+ */
+export function rowFront(land: Landscape, town: Town, b: Building): 0 | 1 | 2 | 3 {
+  const g = land.grid;
+  const cols = b.cells.map((c) => g.colOf(c));
+  const rows = b.cells.map((c) => g.rowOf(c));
+  const wide = Math.max(...cols) - Math.min(...cols);
+  const tall = Math.max(...rows) - Math.min(...rows);
+  // (Edges 0 and 2 look along the columns, 1 and 3 along the rows.)
+  const fits = (e: number) => wide === tall || (wide > tall ? e % 2 === 1 : e % 2 === 0);
+  if (b.front !== undefined && fits(b.front)) return b.front;
+  for (const reach of [1, 2]) {
+    for (let e = 0; e < 4; e++) {
+      if (!fits(e)) continue;
+      for (const c of b.cells) {
+        const i = g.index(g.colOf(c) + EDGES[e].x * reach, g.rowOf(c) + EDGES[e].z * reach);
+        if (i !== -1 && !b.cells.includes(i) && (g.surface[i] === SURF_ROAD || g.road[i] !== 0)) return e as 0 | 1 | 2 | 3;
+      }
+    }
+  }
+  const cx = cols.reduce((a, c) => a + g.centreX(c), 0) / cols.length;
+  const cz = rows.reduce((a, r) => a + g.centreZ(r), 0) / rows.length;
+  const tx = town.centre.x - cx;
+  const tz = town.centre.z - cz;
+  const alongX = fits(0) && (!fits(1) || Math.abs(tx) >= Math.abs(tz));
+  return alongX ? (tx >= 0 ? 0 : 2) : tz >= 0 ? 1 : 3;
+}
+
+/** Where a row model stands: its lot's middle (a court's: its street squares' middle), its front on `rowFront`. */
+export function rowPose(land: Landscape, town: Town, b: Building, _asset?: string): { x: number; z: number; heading: number } {
+  const g = land.grid;
+  const f = EDGES[rowFront(land, town, b)];
+  let x = 0;
+  let z = 0;
+  for (const c of b.cells) {
+    x += g.centreX(g.colOf(c));
+    z += g.centreZ(g.rowOf(c));
+  }
+  x /= b.cells.length;
+  z /= b.cells.length;
+  // (On a 2 x 2 block a row stands on the street's two squares: the court and the civic models made for a block have
+  // their grounds behind them, one made for two squares leaves the back two as they are.)
+  const out = b.cells.length >= 4 ? CELL / 2 : 0;
+  return { x: x + f.x * out, z: z + f.z * out, heading: Math.atan2(f.z, f.x) };
+}
+
+/** The buildings on the squares beside `b`'s (by id), from the grid. */
+function besideOf(land: Landscape, b: Building): number[] {
+  const g = land.grid;
+  const out = new Set<number>();
+  for (const c of b.cells) {
+    for (const e of EDGES) {
+      const i = g.index(g.colOf(c) + e.x, g.rowOf(c) + e.z);
+      if (i !== -1 && !b.cells.includes(i) && g.feature[i] === FEAT_BUILDING && g.owner[i] !== b.id) out.add(g.owner[i]);
+    }
+  }
+  return [...out];
 }
 
 /**
@@ -176,17 +256,24 @@ export function townProps(land: Landscape, town: Town, dressing: TownDressing = 
   const r = rng((Math.imul(land.seed, 71) + town.id * 613 + 29) >>> 0);
   const pick = <T>(list: readonly T[]) => list[Math.floor(r() * list.length)];
   // Three house styles per town, so its houses look like they belong together.
-  const styles = [...HOUSES_1].sort(() => r() - 0.5).slice(0, 3);
+  const rows = dressing.rows ?? true;
+  const styles = [...(rows ? ROW_HOUSES_1 : HOUSES_1)].sort(() => r() - 0.5).slice(0, 3);
+  // (In rows: the town's colours, and each building's as it's given one, for its neighbours to steer clear of.)
+  const palette = rows ? townPalette(land.seed, town.id, level) : null;
+  const variants = new Map<number, number>();
   const dressedAs = dressing.dressedAs ?? (() => undefined);
-  let church = level < SPIRE_LEVEL || looks.some((l, k) => l === "church" && town.buildings[k].cells.length === 2) || town.buildings.some((b) => dressedAs(b.id) === "bldg-church");
+  let church = level < SPIRE_LEVEL || looks.some((l, k) => l === "church" && town.buildings[k].cells.length === 2) || town.buildings.some((b) => isChurch(dressedAs(b.id) ?? ""));
   return town.buildings.map((b, k) => {
     const squares = b.cells.length >= 4 ? 4 : b.cells.length > 1 ? 2 : 1;
-    const own = (squares === 4 ? undefined : BY_LOOK[looks[k]][squares]) ?? (squares > 1 ? HOUSES_2 : styles);
+    const inRows = rows ? rowsFor(looks[k], squares, b.corner ?? false, styles) : undefined;
+    const own = inRows ?? (squares === 4 ? undefined : BY_LOOK[looks[k]][squares]) ?? (squares > 1 ? HOUSES_2 : styles);
     // A plain house's lot in a bigger town: more styles to build with (a building dressed already keeps its own).
-    const plain = own === HOUSES_2 || own === styles;
+    // (In rows: a lot that takes a house's row, whatever its look: a school's spot and a one-square church's do.)
+    const plain = inRows ? looks[k] === "house" || looks[k] === "terrace" || looks[k] === "school" || (looks[k] === "church" && squares === 1) : own === HOUSES_2 || own === styles;
     const fresh = dressedAs(b.id) === undefined;
     // (Half the new buildings of a bigger town in its new styles, so they show: one draw either way.)
-    const extra = plain && fresh && level > 0 ? extraStyles(level, squares) : [];
+    // (In rows: the houses among them as their rows; the civic ones, a kiosk, a fire station, as theirs below.)
+    const extra = plain && fresh && level > 0 ? extraStyles(level, squares).map((a) => (rows ? (rowFor(a) ?? a) : a)) : [];
     // A landmark: its own model, the first of its list that's in the catalogue and fits its lot (others stand in).
     const mark = b.landmark ? (landmarkOf(b.landmark) ?? placeOf(b.landmark)) : undefined;
     // (On a smaller lot than it wants, still itself: drawn as large as fits there.)
@@ -200,8 +287,23 @@ export function townProps(land: Landscape, town: Town, dressing: TownDressing = 
       asset = "bldg-church";
       church = true;
     }
-    const fit = marked ? fitScale(marked, squares, min)! / scaleOf(marked) : 1;
-    const variant = Math.floor(r() * (COLOR_VARIANTS + 1));
+    // (In rows: a landmark, a place, a church, a kiosk as the model made for its lot; a place in a shop's model, that
+    // shop's row where its lot is the row's.)
+    if (rows && !isRow(asset)) {
+      const civic = civicRow(asset, squares);
+      const shop = marked ? rowFor(asset) : undefined;
+      if (civic) asset = civic;
+      else if (shop && rowSquares(shop) === squares) asset = shop;
+    }
+    const fit = marked && !isRow(asset) ? fitScale(marked, squares, min)! / scaleOf(marked) : 1;
+    let variant = Math.floor(r() * (COLOR_VARIANTS + 1));
+    if (palette && isRow(asset)) {
+      // Its own colour, for good: the one its prop has; else from the palette, not the body of a slice beside it.
+      const beside = besideOf(land, b).map((id) => variants.get(id) ?? dressing.variantOf?.(id)).filter((v): v is number => v !== undefined);
+      variant = dressing.variantOf?.(b.id) ?? rowVariant(palette, rowHash(b.cells[0], town.id), beside);
+      variants.set(b.id, variant);
+      return { asset, ...rowPose(land, town, b, asset), building: b.id, town: town.id, variant };
+    }
     return { asset, ...poseFor(land, town, b, looks[k], asset, fit), building: b.id, town: town.id, variant, ...(fit < 1 - 1e-6 ? { scale: fit } : {}) };
   });
 }
@@ -294,6 +396,8 @@ const EDGES = [
  * them, one whose front is at an end faces along them (toward the street or centre, whichever side that is).
  */
 function poseFor(land: Landscape, town: Town, b: Building, look: Look, asset: string, fit = 1): { x: number; z: number; heading: number } {
+  // (A row, towns in rows: on its lot's middle, its front on its street.)
+  if (isRow(asset)) return rowPose(land, town, b, asset);
   const { x, z, heading } = facing(land, town, b, look, asset);
   // The model's box (not its origin) on the lot's middle.
   const box = BOX[asset];
@@ -330,14 +434,20 @@ function facing(land: Landscape, town: Town, b: Building, look: Look, asset: str
  * Give every town building that has no prop yet its catalogue model: a new map's towns, towns on land just added, and
  * saves from before towns were props. Returns how many were added.
  */
-export function addTownProps(land: Landscape, props: PropStore, levelOf?: (town: number) => number): number {
+export function addTownProps(land: Landscape, props: PropStore, levelOf?: (town: number) => number, rows = true): number {
+  if (rows) dressInRows(land, props);
   const have = new Map<number, string>();
-  for (const p of props.all()) if (p.building !== undefined) have.set(p.building, p.asset);
+  const variants = new Map<number, number>();
+  for (const p of props.all()) {
+    if (p.building === undefined) continue;
+    have.set(p.building, p.asset);
+    if (isRow(p.asset)) variants.set(p.building, p.variant ?? 0);
+  }
   let added = 0;
   for (const town of land.towns) {
     const wanted = town.buildings.some((b) => !have.has(b.id));
     if (!wanted) continue;
-    for (const t of townProps(land, town, { level: levelOf?.(town.id) ?? 0, dressedAs: (id) => have.get(id) })) {
+    for (const t of townProps(land, town, { level: levelOf?.(town.id) ?? 0, dressedAs: (id) => have.get(id), rows, variantOf: (id) => variants.get(id) })) {
       if (have.has(t.building)) continue;
       // On its square's ground: a town that has grown onto a hill stands its houses on the blocks.
       const cell = land.grid.cellAtWorld(t.x, t.z);
@@ -347,6 +457,113 @@ export function addTownProps(land: Landscape, props: PropStore, levelOf?: (town:
     }
   }
   return added;
+}
+
+/**
+ * Towns in rows: every town building still dressed with one of today's models becomes its row (`rowFor`; a shop on a
+ * corner, the corner shop; a landmark or a place, the model made for its lot, `civicRow`), where it stands: the same prop (its id, its storeys, its colour
+ * number read as a row's), on its lot's middle, facing its street. Nothing on the map moves. Returns how many changed.
+ */
+export function dressInRows(land: Landscape, props: PropStore): number {
+  let changed = 0;
+  for (const p of [...props.all()]) {
+    if (p.building === undefined) continue;
+    // (Most props are rows already: nothing to look up for them.)
+    if (isRow(p.asset) || (!rowFor(p.asset) && !ROW_CIVIC[p.asset])) continue;
+    const found = findBuilding(land, p.building);
+    if (!found) continue;
+    const { town, building } = found;
+    const squares = building.cells.length >= 4 ? 4 : building.cells.length > 1 ? 2 : 1;
+    const civic = civicRow(p.asset, squares);
+    let asset = civic ?? rowFor(p.asset);
+    if (!asset) continue;
+    if (civic) {
+      // (A landmark, a place, a church: the model made for its lot.)
+    } else if (building.landmark) {
+      // (A place in a shop's model, a bank in the post office's: that shop's row, where its lot is the row's.)
+      if (rowSquares(asset) !== squares) continue;
+    } else {
+      // (A model on a lot of another size than its row wants, a townhouse on two squares: the row its lot takes.)
+      const one = !(Object.values(ROW_ASSETS.two) as string[]).includes(asset);
+      if (squares === 4) asset = ROW_ASSETS.four.court;
+      else if (squares === 2 && one) asset = ROW_ASSETS.two.terrace;
+      else if (squares === 1 && !one) asset = asset === ROW_ASSETS.two.terrace ? ROW_ASSETS.one.pair[0] : ROW_ASSETS.one.shop[0];
+      else if (asset === ROW_ASSETS.one.shop[0] && building.corner) asset = ROW_ASSETS.one.corner[0];
+    }
+    const pose = rowPose(land, town, building, asset);
+    const cell = land.grid.cellAtWorld(pose.x, pose.z);
+    props.remove(p.id);
+    props.add(asset, { ...pose, y: cell >= 0 ? land.grid.groundY(cell) : p.y }, p.id, { building: p.building, town: p.town, ...(p.variant ? { variant: p.variant } : {}), ...(p.storeys ? { storeys: p.storeys } : {}) });
+    changed++;
+  }
+  return changed;
+}
+
+/**
+ * A town built before roofs had colours of their own (a save from then: every building's number 0 to 3, all under the
+ * red roof) gets its roofs from its town's palette, each the one it would be built with today (`reroofed`). Bodies and
+ * doors stay as they are, and so does any building made since. The same each time it's run, so no save version says it's
+ * been done. Returns how many changed.
+ */
+export function reroofOldTowns(land: Landscape, props: PropStore): number {
+  const lots = new Map<number, { town: number; cell: number }>();
+  for (const town of land.towns) for (const b of town.buildings) lots.set(b.id, { town: town.id, cell: b.cells[0] });
+  let changed = 0;
+  for (const p of props.all()) {
+    if (p.building === undefined || !isRow(p.asset)) continue;
+    const lot = lots.get(p.building);
+    if (!lot) continue;
+    const variant = reroofed(p.variant ?? 0, land.seed, lot.town, lot.cell);
+    if (variant === (p.variant ?? 0)) continue;
+    props.setLinks(p.id, { building: p.building, town: p.town, variant });
+    changed++;
+  }
+  return changed;
+}
+
+/**
+ * Make the grid's house squares and the towns' house records agree again (a save made while they didn't: the town
+ * grew onto the green a moved house left and the move was then undone, before undo checked for that). A square marked
+ * a house that no record claims (a house would block track there with none drawn) is a town green again, or grass
+ * outside a town; a record's square left unmarked is marked again (its house is drawn there); of two records on one
+ * square, the one the grid names keeps it and the other goes, with its prop (it was drawn on top of the first). Returns
+ * how many squares or records it changed (0 for a save that was whole, the usual case). Load time only.
+ */
+export function healTownSquares(land: Landscape, props: PropStore): number {
+  const g = land.grid;
+  let fixed = 0;
+  const claimed = new Map<number, number>();
+  for (const town of land.towns) {
+    for (let k = town.buildings.length - 1; k >= 0; k--) {
+      const b = town.buildings[k];
+      // (Another record holds one of its squares, and the grid names that one: this one is the house drawn on top.)
+      const clash = b.cells.some((i) => claimed.has(i) || (g.feature[i] === FEAT_BUILDING && g.owner[i] !== b.id && town.buildings.some((o) => o !== b && o.id === g.owner[i] && o.cells.includes(i))));
+      if (clash) {
+        town.buildings.splice(k, 1);
+        for (const p of [...props.all()]) if (p.building === b.id) props.remove(p.id);
+        fixed++;
+        continue;
+      }
+      for (const i of b.cells) claimed.set(i, b.id);
+    }
+  }
+  for (const [i, id] of claimed) {
+    if (g.feature[i] === FEAT_BUILDING && g.owner[i] === id) continue;
+    if (g.feature[i] !== FEAT_NONE && g.feature[i] !== FEAT_BUILDING) continue;
+    g.feature[i] = FEAT_BUILDING;
+    g.owner[i] = id;
+    g.surface[i] = SURF_TOWN;
+    fixed++;
+  }
+  const inTown = new Set(land.towns.flatMap((t) => t.cells));
+  for (let i = 0; i < g.feature.length; i++) {
+    if (g.feature[i] !== FEAT_BUILDING || claimed.has(i)) continue;
+    g.feature[i] = FEAT_NONE;
+    g.owner[i] = -1;
+    if (!inTown.has(i) && g.surface[i] === SURF_TOWN) g.surface[i] = SURF_GRASS;
+    fixed++;
+  }
+  return fixed;
 }
 
 /** The town and record of a building, by id. */

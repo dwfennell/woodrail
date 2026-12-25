@@ -1,6 +1,6 @@
 import { CARGO, GOODS_ICON, STORE_MODES, type CargoKind, type StoreMode } from "../economy";
 import { wagonTag } from "../economy/wagons";
-import { GIVES_MODE_ICON, GIVES_MODE_WORDS, GIVES_MODES, WAGON_MODE_ICON, WAGON_MODE_WORDS, WAGON_MODES, STORE_ADD, STORE_MODE_ICON, STORE_MODE_WORDS, STORE_OTHERS } from "../game/warehouse-text";
+import { GIVES_MODE_ICON, GIVES_MODE_WORDS, GIVES_MODES, WAGON_MODE_ICON, WAGON_MODE_WORDS, WAGON_MODES, STORE_ADD, STORE_MODE_ICON, STORE_MODE_WORDS, STORE_OTHERS, stockLine } from "../game/warehouse-text";
 
 /** One good on a warehouse's card: how many it holds, what it lets trains do with it, and whether it's on its list. */
 export interface StoreRow {
@@ -10,6 +10,9 @@ export interface StoreRow {
   readonly mode: StoreMode;
   /** On the warehouse's own list (set by the player), not only held: it can be taken off while it holds none. */
   readonly listed: boolean;
+  /** Its stock level (Keep stocked: 0, none), and the most it can be set to; a warehouse's card only (undefined: no such line). */
+  readonly level?: number;
+  readonly most?: number;
 }
 
 /**
@@ -50,13 +53,28 @@ function row(c: Choices, kind: CargoKind | "", name: string, sub: string, mode: 
   return `<div class="store-row${mode === "off" ? " closed" : ""}"><div class="store-what"><span class="store-line"><span class="store-name">${name}</span>${off}</span><span class="store-sub">${sub}</span></div>${choice(c, kind, mode, name)}</div>`;
 }
 
+/**
+ * A good's Keep stocked line, under its row: what it holds against its level, with − and + (44 px, the level by
+ * `STOCK_STEP`). Not for a good it won't take in (Gives only, Closed): it can't be stocked.
+ */
+function levelLine(r: StoreRow, name: string): string {
+  if (r.level === undefined || r.mode === "out" || r.mode === "off") return "";
+  const most = r.most ?? r.cap;
+  return `<div class="store-level"><span class="store-sub">${stockLine(r.count, r.level)}</span><button class="chip text" data-stock="${r.kind}" data-step="-1" aria-label="Keep fewer ${name}"${r.level <= 0 ? " disabled" : ""}>−</button><button class="chip text" data-stock="${r.kind}" data-step="1" aria-label="Keep more ${name}"${r.level >= most ? " disabled" : ""}>+</button></div>`;
+}
+
 /** The warehouse's goods rows, "Any other goods", and "+ Add a good" (with its picker open: the goods to add). */
 export function storeHtml(v: StoreView, adding: boolean): string {
   const c = v.wagon ? WAGON : v.gives ? GIVES : STORE;
   // (A warehouse's or industry's row says which wagon carries the good, on its line of words: "3/12 · Gives · 🚃
   // Hopper". Not a wagon's own card, which is that wagon.)
   const wagon = (k: CargoKind) => (v.wagon ? "" : wagonTag(k) ? ` · ${wagonTag(k)}` : "");
-  const rows = v.rows.map((r) => row(c, r.kind, `${GOODS_ICON[r.kind]} ${CARGO[r.kind].label}`, `${r.cap > 0 ? `${r.count}/${r.cap} · ` : ""}${c.words[r.mode]}${wagon(r.kind)}`, r.mode, c === STORE && r.listed && r.count === 0)).join("");
+  const rows = v.rows
+    .map((r) => {
+      const name = `${GOODS_ICON[r.kind]} ${CARGO[r.kind].label}`;
+      return row(c, r.kind, name, `${r.cap > 0 ? `${r.count}/${r.cap} · ` : ""}${c.words[r.mode]}${wagon(r.kind)}`, r.mode, c === STORE && r.listed && r.count === 0) + (c === STORE ? levelLine(r, CARGO[r.kind].label.toLowerCase()) : "");
+    })
+    .join("");
   const others = v.others === null ? "" : row(c, "", STORE_OTHERS, STORE_MODE_WORDS[v.others], v.others, false);
   const add = v.addable.length
     ? `<button class="chip text store-add${adding ? " active" : ""}" data-add aria-expanded="${adding}">${STORE_ADD}</button>` +

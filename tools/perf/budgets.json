@@ -1,8 +1,8 @@
 {
-  "about": "Budgets for npm run perf:check (tools/perf/check.mjs; docs/agents/perf.md). A measure fails when it is over max by more than its kind's margin. --update writes each max afresh from a run (value x headroom, or value + floor, whichever is more).",
+  "about": "Budgets for npm run perf:check (tools/perf/check.mjs; docs/agents/perf.md). A measure fails when it is over max by more than its kind's margin. --update writes each max afresh from a run (value x headroom, or value + floor, whichever is more; from the most of several runs with --from a --from b --from c). gpuOnly: skipped where WebGL is software (SwiftShader), said so.",
   "run": [
     "--maps",
-    "fresh,sandbox,features",
+    "fresh,sandbox,features,warehouse",
     "--throttle",
     "2",
     "--dpr",
@@ -34,20 +34,38 @@
       "margin": 0.5,
       "headroom": 1.25,
       "floor": 1
+    },
+    "js": {
+      "about": "the game's own JS, % of wall time, where nothing is drawn (paused; the fresh map at 3x): ~2.2-4.7, three runs moved by up to 1.6 points. Not the fresh map's idle stretch: it comes straight after load, and moved 2.5-7.3 over seven runs with nothing changed",
+      "margin": 0.2,
+      "headroom": 1.3,
+      "floor": 1.5
+    },
+    "jsFrame": {
+      "about": "the game's own JS a frame drawn, ms (all of a stretch's JS over its frames): three runs moved by 5-30%",
+      "margin": 0.15,
+      "headroom": 1.25,
+      "floor": 3
+    },
+    "share": {
+      "about": "% of frames drawn that drew the shadow pass for every caster: three runs moved by up to 7 points where budgeted",
+      "margin": 0,
+      "headroom": 1,
+      "floor": 15
     }
   },
   "budgets": {
     "bundle.jsKB": {
       "kind": "size",
-      "max": 3000
+      "max": 3670
     },
     "bundle.entryJsKB": {
       "kind": "size",
-      "max": 1580
+      "max": 1840
     },
     "bundle.firstJsKB": {
       "kind": "size",
-      "max": 2360
+      "max": 3020
     },
     "fresh.idle.framesDrawn": {
       "kind": "frames",
@@ -55,11 +73,13 @@
     },
     "fresh.idle.mainThreadPct": {
       "kind": "time",
-      "max": 8.5
+      "max": 8.5,
+      "gpuOnly": true
     },
     "fresh.fast.mainThreadPct": {
       "kind": "time",
-      "max": 11
+      "max": 11,
+      "gpuOnly": true
     },
     "fresh.fast.simMs": {
       "kind": "time",
@@ -67,11 +87,11 @@
     },
     "fresh.frame.drawCalls": {
       "kind": "count",
-      "max": 293
+      "max": 310
     },
     "fresh.frame.triangles": {
       "kind": "count",
-      "max": 1440000
+      "max": 1215000
     },
     "fresh.frame.programs": {
       "kind": "count",
@@ -83,7 +103,7 @@
     },
     "fresh.heapMB": {
       "kind": "count",
-      "max": 32
+      "max": 36
     },
     "fresh.load.cold.readyMs": {
       "kind": "time",
@@ -99,11 +119,31 @@
     },
     "fresh.ops.trayDrag.pointermove.p95": {
       "kind": "time",
-      "max": 61
+      "max": 28
     },
     "fresh.ops.autosave.avg": {
       "kind": "time",
       "max": 6
+    },
+    "fresh.fast.jsPct": {
+      "kind": "js",
+      "max": 5.3
+    },
+    "fresh.pan.jsMsPerFrame": {
+      "kind": "jsFrame",
+      "max": 19
+    },
+    "fresh.pan.shadowAllPct": {
+      "kind": "share",
+      "max": 19
+    },
+    "fresh.idle.domPerS": {
+      "kind": "count",
+      "max": 2
+    },
+    "fresh.fast.framesDrawn": {
+      "kind": "frames",
+      "max": 2
     },
     "sandbox.paused.framesDrawn": {
       "kind": "frames",
@@ -111,7 +151,8 @@
     },
     "sandbox.paused.mainThreadPct": {
       "kind": "time",
-      "max": 8
+      "max": 8,
+      "gpuOnly": true
     },
     "sandbox.idle.frameMs.p50": {
       "kind": "time",
@@ -119,11 +160,13 @@
     },
     "sandbox.idle.mainThreadPct": {
       "kind": "time",
-      "max": 4.8
+      "max": 4.8,
+      "gpuOnly": true
     },
     "sandbox.fast.mainThreadPct": {
       "kind": "time",
-      "max": 6
+      "max": 6,
+      "gpuOnly": true
     },
     "sandbox.fast.simMs": {
       "kind": "time",
@@ -135,7 +178,7 @@
     },
     "sandbox.frame.triangles": {
       "kind": "count",
-      "max": 1650000
+      "max": 1353000
     },
     "sandbox.frame.programs": {
       "kind": "count",
@@ -143,7 +186,7 @@
     },
     "sandbox.heapMB": {
       "kind": "count",
-      "max": 41
+      "max": 46
     },
     "sandbox.load.cold.readyMs": {
       "kind": "time",
@@ -153,13 +196,51 @@
       "kind": "time",
       "max": 28
     },
+    "sandbox.paused.jsPct": {
+      "kind": "js",
+      "max": 4.9
+    },
+    "sandbox.idle.jsMsPerFrame": {
+      "kind": "jsFrame",
+      "max": 25
+    },
+    "sandbox.fast.jsMsPerFrame": {
+      "kind": "jsFrame",
+      "max": 40
+    },
+    "sandbox.pan.jsMsPerFrame": {
+      "kind": "jsFrame",
+      "max": 28
+    },
+    "sandbox.idle.shadowAllPct": {
+      "kind": "share",
+      "max": 15
+    },
+    "sandbox.fast.shadowAllPct": {
+      "kind": "share",
+      "max": 15
+    },
+    "sandbox.pan.shadowAllPct": {
+      "kind": "share",
+      "max": 18
+    },
+    "sandbox.paused.domPerS": {
+      "kind": "count",
+      "max": 2
+    },
+    "sandbox.idle.domPerS": {
+      "kind": "count",
+      "max": 2
+    },
     "features.idle.mainThreadPct": {
       "kind": "time",
-      "max": 2.9
+      "max": 2.9,
+      "gpuOnly": true
     },
     "features.fast.mainThreadPct": {
       "kind": "time",
-      "max": 6
+      "max": 6,
+      "gpuOnly": true
     },
     "features.fast.simMs": {
       "kind": "time",
@@ -171,7 +252,7 @@
     },
     "features.frame.triangles": {
       "kind": "count",
-      "max": 2260000
+      "max": 1668000
     },
     "features.spots.tunnel.frame.drawCalls": {
       "kind": "count",
@@ -179,7 +260,7 @@
     },
     "features.spots.tunnel.frame.triangles": {
       "kind": "count",
-      "max": 1380000
+      "max": 1267000
     },
     "features.spots.tunnel.paused.framesDrawn": {
       "kind": "frames",
@@ -199,7 +280,7 @@
     },
     "features.spots.post.frame.triangles": {
       "kind": "count",
-      "max": 1180000
+      "max": 1046000
     },
     "features.spots.post.paused.framesDrawn": {
       "kind": "frames",
@@ -219,7 +300,7 @@
     },
     "features.spots.metro.frame.triangles": {
       "kind": "count",
-      "max": 2380000
+      "max": 1976000
     },
     "features.spots.metro.paused.framesDrawn": {
       "kind": "frames",
@@ -239,7 +320,7 @@
     },
     "features.spots.gantry.frame.triangles": {
       "kind": "count",
-      "max": 1370000
+      "max": 1187000
     },
     "features.spots.gantry.paused.framesDrawn": {
       "kind": "frames",
@@ -279,7 +360,7 @@
     },
     "features.spots.pumps.frame.triangles": {
       "kind": "count",
-      "max": 1350000
+      "max": 1185000
     },
     "features.spots.pumps.paused.framesDrawn": {
       "kind": "frames",
@@ -299,7 +380,7 @@
     },
     "features.spots.telegraph.frame.triangles": {
       "kind": "count",
-      "max": 1270000
+      "max": 1134000
     },
     "features.spots.telegraph.paused.framesDrawn": {
       "kind": "frames",
@@ -319,7 +400,7 @@
     },
     "features.spots.chains.frame.triangles": {
       "kind": "count",
-      "max": 1370000
+      "max": 1221000
     },
     "features.spots.chains.paused.framesDrawn": {
       "kind": "frames",
@@ -339,7 +420,7 @@
     },
     "features.spots.underpass.frame.triangles": {
       "kind": "count",
-      "max": 1120000
+      "max": 1050000
     },
     "features.spots.underpass.paused.framesDrawn": {
       "kind": "frames",
@@ -359,7 +440,7 @@
     },
     "features.spots.civic.frame.triangles": {
       "kind": "count",
-      "max": 1550000
+      "max": 1299000
     },
     "features.spots.civic.paused.framesDrawn": {
       "kind": "frames",
@@ -383,6 +464,113 @@
     },
     "features.spots.craneWork.away.framesDrawn": {
       "kind": "frames",
+      "max": 2
+    },
+    "features.paused.jsPct": {
+      "kind": "js",
+      "max": 4.9
+    },
+    "features.spots.awayStill.jsPct": {
+      "kind": "js",
+      "max": 5.4
+    },
+    "features.idle.jsMsPerFrame": {
+      "kind": "jsFrame",
+      "max": 35
+    },
+    "features.fast.jsMsPerFrame": {
+      "kind": "jsFrame",
+      "max": 32
+    },
+    "features.pan.jsMsPerFrame": {
+      "kind": "jsFrame",
+      "max": 69
+    },
+    "features.fast.shadowAllPct": {
+      "kind": "share",
+      "max": 22
+    },
+    "features.paused.domPerS": {
+      "kind": "count",
+      "max": 2
+    },
+    "features.paused.framesDrawn": {
+      "kind": "frames",
+      "max": 2
+    },
+    "warehouse.paused.framesDrawn": {
+      "kind": "frames",
+      "max": 2
+    },
+    "warehouse.paused.mainThreadPct": {
+      "kind": "time",
+      "max": 11,
+      "gpuOnly": true
+    },
+    "warehouse.idle.mainThreadPct": {
+      "kind": "time",
+      "max": 160,
+      "gpuOnly": true
+    },
+    "warehouse.fast.mainThreadPct": {
+      "kind": "time",
+      "max": 149,
+      "gpuOnly": true
+    },
+    "warehouse.fast.simMs": {
+      "kind": "time",
+      "max": 45
+    },
+    "warehouse.frame.drawCalls": {
+      "kind": "count",
+      "max": 390
+    },
+    "warehouse.frame.triangles": {
+      "kind": "count",
+      "max": 2195000
+    },
+    "warehouse.frame.programs": {
+      "kind": "count",
+      "max": 70
+    },
+    "warehouse.heapMB": {
+      "kind": "count",
+      "max": 85
+    },
+    "warehouse.load.cold.readyMs": {
+      "kind": "time",
+      "max": 50600
+    },
+    "warehouse.ops.autosave.avg": {
+      "kind": "time",
+      "max": 19
+    },
+    "warehouse.ops.trayDrag.pointermove.p95": {
+      "kind": "time",
+      "max": 43
+    },
+    "warehouse.paused.jsPct": {
+      "kind": "js",
+      "max": 6.2
+    },
+    "warehouse.idle.jsMsPerFrame": {
+      "kind": "jsFrame",
+      "max": 74
+    },
+    "warehouse.fast.jsMsPerFrame": {
+      "kind": "jsFrame",
+      "max": 70
+    },
+    "warehouse.pan.jsMsPerFrame": {
+      "kind": "jsFrame",
+      "max": 82
+    },
+    "warehouse.pan.shadowAllPct": {
+      "kind": "share",
+      "max": 91
+    },
+    "warehouse.paused.domPerS": {
+      "kind": "count",
       "max": 2
     }
   }

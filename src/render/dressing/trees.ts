@@ -19,7 +19,9 @@ import { rng } from "../../lib/rng";
 import { FEAT_TREE, forEachInPlot, PLOT_DEPTH, PLOT_WIDTH, treeSeed, type Landscape } from "../../landscape";
 import { byTile, setCullBox } from "./tiles";
 import type { Materials } from "../materials";
+import { mapBoardGrain } from "../wood-grain";
 import { nonIndexed } from "../non-indexed";
+import { compactVertices } from "../compact-vertices";
 
 export const MAX_LEAN = 0.05;
 const JITTER = 14;
@@ -111,7 +113,7 @@ interface KindLook {
 }
 
 const LOOKS: Record<TreeKind, KindLook> = {
-  fir: { base: true, trunk: "wood", crown: "fir", palette: TREE_GREENS },
+  fir: { base: true, trunk: "wood", crown: "fir", palette: ["#347e53", "#386e50", "#548957", "#417958", "#578957"] },
   ball: { base: true, trunk: "wood", crown: "ball", palette: TREE_GREENS },
   discs: { base: true, trunk: "wood", crown: "discs", palette: TREE_GREENS },
   birch: { base: true, trunk: "birch", crown: "birch", palette: ["#9fd36a", "#b3dc78", "#8cc95e", "#a6d46f", "#c0e07f"] },
@@ -128,8 +130,8 @@ const BIRCH_MARK = "#2b2622";
 /** A turned fir: three tiers, each with a rounded lip, like a lathe-made toy tree. Base at y = 0. */
 function firCrown(segments: number): BufferGeometry {
   const p = [
-    [0, 0], [19, 0], [21, 1.5], [20, 4], [12, 16], [16.5, 16.5], [17.5, 18.5], [16, 20.5],
-    [9, 32], [12.5, 32.5], [13.5, 34.5], [12, 36.5], [2, 52], [0.8, 54], [0, 54.5],
+    [0, 0], [17.5, 0], [21, 1.7], [20.5, 4.5], [10, 17], [15.5, 17], [17, 19], [16, 21.5],
+    [7, 33], [11, 33], [12.8, 35], [12, 37], [3, 51], [1.5, 52.5], [0, 52.8],
   ].map(([x, y]) => new Vector2(x, y));
   return new LatheGeometry(p, segments);
 }
@@ -152,21 +154,21 @@ const BALL_R = 19;
 const BALL_Y = BASE_H + TRUNK_H + 13;
 
 /** The ball crown, centred on `BALL_Y`. */
-function ballCrown(segments: number, lowDetail: boolean): BufferGeometry {
-  const ball = new SphereGeometry(BALL_R, segments, lowDetail ? 6 : 10);
+function ballCrown(segments: number, lowDetail: boolean, coarse = false): BufferGeometry {
+  const ball = new SphereGeometry(BALL_R, segments, lowDetail ? 6 : coarse ? 7 : 10);
   ball.scale(1, 1.05, 1);
   ball.translate(0, BALL_Y, 0);
   return ball;
 }
 
 /** Little red apples half sunk into the ball crown, spread round it by the golden angle. */
-function apples(lowDetail: boolean): BufferGeometry {
+function apples(lowDetail: boolean, coarse = false): BufferGeometry {
   const parts: BufferGeometry[] = [];
   const n = 11;
   for (let i = 0; i < n; i++) {
     const theta = 0.55 + (i / (n - 1)) * 1.4; // from near the top to just below the equator
     const phi = i * 2.39996;
-    const a = new SphereGeometry(3.4, lowDetail ? 5 : 8, lowDetail ? 4 : 6);
+    const a = new SphereGeometry(3.4, lowDetail ? 5 : coarse ? 6 : 8, lowDetail || coarse ? 4 : 6);
     a.translate(Math.sin(theta) * Math.cos(phi) * BALL_R * 0.98, BALL_Y + Math.cos(theta) * BALL_R * 1.05 * 0.98, Math.sin(theta) * Math.sin(phi) * BALL_R * 0.98);
     parts.push(a);
   }
@@ -176,8 +178,8 @@ function apples(lowDetail: boolean): BufferGeometry {
 }
 
 /** A tall, light birch crown: a stretched oval on a taller trunk. */
-function birchCrown(segments: number, lowDetail: boolean): BufferGeometry {
-  const g = new SphereGeometry(13, segments, lowDetail ? 6 : 10);
+function birchCrown(segments: number, lowDetail: boolean, coarse = false): BufferGeometry {
+  const g = new SphereGeometry(13, segments, lowDetail ? 6 : coarse ? 7 : 10);
   g.scale(1, 1.75, 1);
   g.translate(0, BASE_H + BIRCH_H + 16, 0);
   return g;
@@ -207,34 +209,34 @@ function birchTrunk(lowDetail: boolean): BufferGeometry {
   return g;
 }
 
-/** A weeping willow: a broad dome, and fronds draped over its shoulders hanging down nearly to the ground. */
+/** A carved willow canopy. Broad flutes end in a scalloped skirt around the trunk. */
 function willowCrown(segments: number, lowDetail: boolean): BufferGeometry {
   const lift = BASE_H + TRUNK_H - 20;
-  const p = [
-    [0, 18], [6, 19], [14, 13], [15.3, 12], [15.6, 14], [15.8, 20], [15.5, 26], [14, 31], [11, 35], [6, 38], [0, 39],
-  ].map(([x, y]) => new Vector2(x, y + lift));
-  const parts: BufferGeometry[] = [new LatheGeometry(p, segments)];
-  const fronds = lowDetail ? 9 : 16;
-  const tip = new Vector3();
-  for (let i = 0; i < fronds; i++) {
-    const a = (i / fronds) * Math.PI * 2 + 0.2;
-    // Each frond is a strand from the dome's shoulder slanting out past its rim; alternate ones hang lower.
-    const top = new Vector3(12.8, 33.5, 0);
-    tip.set(18.4, i % 2 ? 7 : 2, 0);
-    const len = top.distanceTo(tip);
-    const f = new CylinderGeometry(0.5, 1.8, len, lowDetail ? 4 : 5, 1, false);
-    f.rotateZ(Math.atan2(tip.x - top.x, top.y - tip.y));
-    f.translate((top.x + tip.x) / 2, lift + (top.y + tip.y) / 2, 0);
-    f.rotateY(-a);
-    parts.push(f);
+  const flutes = lowDetail ? 6 : 9;
+  const profile = [
+    [0, 12], [12, 10], [17, 6], [18, 8], [17.5, 16], [16, 24],
+    [14, 31], [10, 36], [5, 38.5], [0, 39],
+  ];
+  const g = new LatheGeometry(profile.map(([r, h]) => new Vector2(r, h)), Math.max(segments, flutes * (lowDetail ? 3 : 4)));
+  const pos = g.getAttribute("position");
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), z = pos.getZ(i), h = pos.getY(i);
+    const weight = Math.max(0, 1 - h / 36) * Math.min(1, Math.hypot(x, z) / 10);
+    const lobe = Math.cos(flutes * Math.atan2(x, z));
+    const radiusScale = 1 + 0.12 * weight * lobe;
+    pos.setXYZ(i, x * radiusScale, lift + h - 4 * weight * lobe, z * radiusScale);
   }
-  const g = mergeGeometries(parts)!;
-  parts.forEach((q) => q.dispose());
-  return g;
+  // Weld the revolution seam before shading the flutes. Detailed paint gets its grain below.
+  g.deleteAttribute("normal");
+  g.deleteAttribute("uv");
+  const carved = mergeVertices(g);
+  g.dispose();
+  carved.computeVertexNormals();
+  return carved;
 }
 
 /** A low bush: a cluster of balls sitting on the ground, no trunk. */
-function bushCrown(lowDetail: boolean): BufferGeometry {
+function bushCrown(lowDetail: boolean, coarse = false): BufferGeometry {
   const balls = [
     [0, 10, 0, 10.5],
     [9, 7.5, 3, 8],
@@ -243,7 +245,7 @@ function bushCrown(lowDetail: boolean): BufferGeometry {
     [-2.5, 15, -2, 7],
   ];
   const parts = balls.map(([x, y, z, r]) => {
-    const s = new SphereGeometry(r, lowDetail ? 6 : 8, lowDetail ? 4 : 6);
+    const s = new SphereGeometry(r, lowDetail || coarse ? 6 : 8, lowDetail || coarse ? 4 : 6);
     s.translate(x, y, z);
     return s;
   });
@@ -253,8 +255,8 @@ function bushCrown(lowDetail: boolean): BufferGeometry {
 }
 
 /** A grey, rounded boulder: a gently lumpy squashed ball with a flat underside. */
-function rockCrown(lowDetail: boolean): BufferGeometry {
-  const g = new SphereGeometry(1, lowDetail ? 7 : 12, lowDetail ? 5 : 8);
+function rockCrown(lowDetail: boolean, coarse = false): BufferGeometry {
+  const g = new SphereGeometry(1, lowDetail ? 7 : coarse ? 8 : 12, lowDetail ? 5 : coarse ? 6 : 8);
   const pos = g.getAttribute("position");
   const v = new Vector3();
   const size = new Vector3(15, 10, 12);
@@ -275,7 +277,7 @@ function rockCrown(lowDetail: boolean): BufferGeometry {
   return welded;
 }
 
-function crownGeometry(id: CrownId, round: number, lowDetail: boolean): BufferGeometry {
+function crownGeometry(id: CrownId, round: number, lowDetail: boolean, coarse = false): BufferGeometry {
   switch (id) {
     case "fir": {
       const g = firCrown(round);
@@ -288,15 +290,15 @@ function crownGeometry(id: CrownId, round: number, lowDetail: boolean): BufferGe
       return g;
     }
     case "ball":
-      return ballCrown(round, lowDetail);
+      return ballCrown(round, lowDetail, coarse);
     case "birch":
-      return birchCrown(round, lowDetail);
+      return birchCrown(round, lowDetail, coarse);
     case "willow":
       return willowCrown(round, lowDetail);
     case "bush":
-      return bushCrown(lowDetail);
+      return bushCrown(lowDetail, coarse);
     case "rock":
-      return rockCrown(lowDetail);
+      return rockCrown(lowDetail, coarse);
   }
 }
 
@@ -307,7 +309,7 @@ function crownGeometry(id: CrownId, round: number, lowDetail: boolean): BufferGe
 const shapes = new Map<string, BufferGeometry>();
 function shape(key: string, make: () => BufferGeometry): BufferGeometry {
   let g = shapes.get(key);
-  if (!g) shapes.set(key, (g = make()));
+  if (!g) shapes.set(key, (g = compactVertices(make())));
   return g;
 }
 
@@ -344,7 +346,7 @@ interface Part {
  * The group's `userData.place` (a `PlaceTrees`) moves them. `lowDetail` trees (for distant scenery) have fewer
  * facets, cheaper materials and no bases.
  */
-export function buildTrees(placements: readonly TreePlacement[], mats: Materials, lowDetail = false): Group {
+export function buildTrees(placements: readonly TreePlacement[], mats: Materials, lowDetail = false, withCoarse = false): Group {
   const round = lowDetail ? 7 : 14;
   const group = new Group();
   const looks = placements.map((t) => LOOKS[t.kind]);
@@ -353,9 +355,12 @@ export function buildTrees(placements: readonly TreePlacement[], mats: Materials
   const crownMat = lowDetail ? mats.scenery.crown : mats.lacquer("#ffffff");
   const woodMat = lowDetail ? mats.scenery.wood : mats.naturalWood;
   const meshes: InstancedMesh[] = [];
-  const make = (geometry: BufferGeometry, material: Material, n: number) => {
+  /** Each mesh's full and coarse geometry (`withCoarse`: see `setCoarse`). */
+  const swaps: { mesh: InstancedMesh; full: BufferGeometry; coarse: BufferGeometry }[] = [];
+  const make = (geometry: BufferGeometry, material: Material, n: number, coarse?: () => BufferGeometry) => {
     const mesh = instanced(geometry, material, n);
     meshes.push(mesh);
+    if (withCoarse && coarse) swaps.push({ mesh, full: geometry, coarse: coarse() });
     return mesh;
   };
 
@@ -363,14 +368,25 @@ export function buildTrees(placements: readonly TreePlacement[], mats: Materials
   const nBases = lowDetail ? 0 : count((l) => l.base);
   let bases: InstancedMesh | null = null;
   if (nBases) {
-    const base = shape(`base:${round}`, () => new CylinderGeometry(13, 14.5, BASE_H, round).translate(0, BASE_H / 2, 0));
-    bases = make(base, woodMat, nBases);
+    // A low turned foot with a small bevel and a raised socket around the dowel.
+    const foot = (segments: number) => mapBoardGrain(new LatheGeometry([
+      new Vector2(14.5, 0), new Vector2(14.5, 2),
+      new Vector2(12.8, BASE_H), new Vector2(6.8, BASE_H),
+      new Vector2(5.7, BASE_H + 1.4), new Vector2(2.6, BASE_H + 1.4),
+    ], segments));
+    bases = make(shape("turned-foot", () => foot(12)), woodMat, nBases, () => shape("turned-foot:coarse", () => foot(COARSE_ROUND)));
     bases.castShadow = false; // flat discs: their shadow would hide under them anyway
   }
   let trunks: InstancedMesh | null = null;
   const nTrunks = count((l) => l.trunk === "wood");
   if (nTrunks) {
-    const trunk = shape("trunk", () => new CylinderGeometry(4, 5, TRUNK_H, 8, 1, true).translate(0, BASE_H + TRUNK_H / 2, 0));
+    const trunk = shape("trunk", () => {
+      const g = new CylinderGeometry(4, 5, TRUNK_H, 8, 1, true);
+      // Grain runs up the dowel. Keep its seam at the back of the cylinder.
+      const uv = g.getAttribute("uv");
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getY(i) * TRUNK_H, uv.getX(i) * Math.PI * 9);
+      return g.translate(0, BASE_H + TRUNK_H / 2, 0);
+    });
     trunks = make(trunk, woodMat, nTrunks);
   }
   let birchTrunks: InstancedMesh | null = null;
@@ -378,9 +394,20 @@ export function buildTrees(placements: readonly TreePlacement[], mats: Materials
   if (nBirch) birchTrunks = make(shape(`birch:${lowDetail}`, () => birchTrunk(lowDetail)), lowDetail ? crownMat : mats.paint, nBirch);
   let appleMesh: InstancedMesh | null = null;
   const nApples = count((l) => !!l.apples);
-  if (nApples) appleMesh = make(shape(`apples:${lowDetail}`, () => apples(lowDetail)), crownMat, nApples);
+  if (nApples) appleMesh = make(shape(`apples:${lowDetail}`, () => apples(lowDetail)), crownMat, nApples, () => shape("apples:coarse", () => apples(false, true)));
   const crowns = new Map<CrownId, InstancedMesh>();
-  for (const id of new Set(looks.map((l) => l.crown))) crowns.set(id, make(shape(`${id}:${round}:${lowDetail}`, () => crownGeometry(id, round, lowDetail)), crownMat, count((l) => l.crown === id)));
+  for (const id of new Set(looks.map((l) => l.crown))) {
+    const geometry = shape(`${id}:${round}:${lowDetail}`, () => {
+      const crown = crownGeometry(id, round, lowDetail);
+      return lowDetail || id === "rock" ? crown : mapBoardGrain(crown);
+    });
+    const coarse = () =>
+      shape(`${id}:coarse`, () => {
+        const crown = crownGeometry(id, COARSE_ROUND, false, true);
+        return id === "rock" ? crown : mapBoardGrain(crown);
+      });
+    crowns.set(id, make(geometry, crownMat, count((l) => l.crown === id), lowDetail ? undefined : coarse));
+  }
 
   const c = new Color();
   const used = new Map<InstancedMesh, number>();
@@ -438,10 +465,29 @@ export function buildTrees(placements: readonly TreePlacement[], mats: Materials
   };
   place(placements);
   group.userData.place = place;
+  if (swaps.length > 0) {
+    let isCoarse = false;
+    const setCoarse: SetCoarse = (on) => {
+      if (on === isCoarse) return false;
+      isCoarse = on;
+      for (const s of swaps) s.mesh.geometry = on ? s.coarse : s.full;
+      return true;
+    };
+    group.userData.setCoarse = setCoarse;
+  }
   // (A tile of scenery over the open sea may have no trees.)
   if (meshes.length > 0) group.add(...meshes);
   return group;
 }
+
+/**
+ * Draw a set of trees in their coarse shapes (`on`) or their full ones; true if that changed anything. The coarse
+ * shapes are the same lathe profiles and spheres round in fewer steps (`COARSE_ROUND` for 14), in the same materials
+ * and instances: a far tile's trees, drawn only where an 8-sided crown is within about half a pixel of a round one
+ * (`TREE_COARSE_REACH`). About half the triangles, in the shadow pass too.
+ */
+export type SetCoarse = (on: boolean) => boolean;
+const COARSE_ROUND = 8;
 
 /** One tile of trees as built (see `buildTiledTrees`): what it was built from, its draws, and where it last put them. */
 export interface TreeTile {
@@ -453,6 +499,12 @@ export interface TreeTile {
 
 /** Tiles of trees nearer the camera than this (mm) are drawn plot by plot (see `buildTiledTrees`). */
 const TREE_SPLIT_REACH = 3000;
+/**
+ * Tiles of trees further than this (mm) are drawn in their coarse shapes (`SetCoarse`). A ball crown (19 mm round) in 8
+ * steps strays from a circle by under 1.5 mm; at this distance a millimetre is under half a pixel on a phone held
+ * upright (30° of view over 1,700 px; 0.7 px on a 2,400 px tall one), so under a pixel.
+ */
+export const TREE_COARSE_REACH = 6500;
 
 /**
  * Trees as `buildTrees`, but a set of draws per tile (see `tiles.ts`), so trees out of view are skipped. The group's
@@ -489,10 +541,11 @@ export function buildTiledTrees(
       }
       const g = new Group();
       g.add(near);
-      const far = buildTrees(trees, mats, lowDetail);
+      const far = buildTrees(trees, mats, lowDetail, true);
       far.visible = false;
       g.add(far);
       g.userData.lod = { near, far };
+      if (far.userData.setCoarse) g.userData.coarse = { reach: TREE_COARSE_REACH, set: far.userData.setCoarse as SetCoarse };
       g.userData.lodReach = TREE_SPLIT_REACH;
       places.push(far.userData.place as PlaceTrees);
       const more = extra?.(trees);

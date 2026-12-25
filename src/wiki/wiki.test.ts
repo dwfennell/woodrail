@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TECHS } from "../game/tech";
 import { CARGO_KINDS } from "../economy/cargo";
-import { INDUSTRY_GROUPS, TRAIN_GROUPS } from "../ui/tray-catalogue";
+import { INDUSTRY_ITEMS, TRAIN_GROUPS } from "../ui/tray-catalogue";
 import { WAGON_NAME } from "../economy/wagons";
 import { EXPLAINERS } from "../ui/explainers";
 import { pictureFile, slugOf, wikiData } from "./data";
@@ -37,8 +37,8 @@ describe("wiki", () => {
     }
   });
 
-  it("has a page for every industry on the Industries shelf", () => {
-    const items = INDUSTRY_GROUPS.flatMap((g) => g.items);
+  it("has a page for every industry on the Industries tab", () => {
+    const items = INDUSTRY_ITEMS;
     expect(data.industries.length).toBe(items.length);
     for (const i of data.industries) expect(paths.has(`industries/${i.slug}/`), i.name).toBe(true);
   });
@@ -74,7 +74,7 @@ describe("wiki", () => {
   it("is linked from the game: its industry cards and research tickets go to pages that exist", () => {
     expect(WIKI_URL).toBe(WIKI_BASE);
     const page = (url: string | null) => url && paths.has(url.slice(WIKI_BASE.length));
-    for (const item of INDUSTRY_GROUPS.flatMap((g) => g.items)) if (item.kind === "piece") expect(page(industryWikiUrl(item.type)), item.type).toBe(true);
+    for (const item of INDUSTRY_ITEMS) if (item.kind === "piece") expect(page(industryWikiUrl(item.type)), item.type).toBe(true);
     for (const t of TECHS) expect(page(researchWikiUrl(t.id)), t.id).toBe(true);
     expect(industryWikiUrl("depot-town")).toBe(null);
   });

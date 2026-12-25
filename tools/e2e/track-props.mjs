@@ -1,9 +1,10 @@
 // End-to-end track props (kits and lineside furniture) in Sandbox (`npm run e2e:kits`): lines built programmatically
 // with kits in them, trains stepped through (sim and economy ticked directly: headless frames are slow), kits' moving
 // parts updated by hand as the game would. Each line is built on clear ground: what was built before it (its pieces,
-// props and trains, already checked and photographed) is taken up first, so the build search, outwards from the middle
-// of the mat in rings, always finds room whatever the Sandbox map's random scenery (it was running out after ~40
-// lines). The idle and perf groups run with the last line (the roundhouse, a moving kit) still down.
+// props and trains, already checked and photographed) is taken up first, and the map is a pinned one (#seed-24) where the
+// build search, outwards from the middle of the mat in rings, has room for every line here. (On a random map it hadn't
+// on about 1 in 30: "buffer-turnback: off-mat", on code that was fine.) The idle and perf groups run with the last line
+// (the roundhouse, a moving kit) still down.
 //
 // Usage: npm run e2e:kits [-- <out dir> [group,group,...]]   (default out: e2e-out/kits; groups: all)
 // Groups: tray, halt, terminus, shed, service, goods, lineside, roundhouse, stations, idle, perf.
@@ -49,10 +50,9 @@ const check = (what, ok, detail = "") => {
 };
 const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png`, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
 
-await p.goto(PAGE);
-await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-sandbox button")].find((b) => !b.hidden && b.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-await p.waitForFunction(() => window.woodrail?.mode?.() === "sandbox" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
+await p.goto(`${PAGE.replace(/\/$/, "")}/#seed-24`);
+// (A map's link opens straight into Sandbox: no title, no new-game screen.)
+await p.waitForFunction(() => window.woodrail?.mode?.() === "sandbox" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 240000 });
 await p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
 
 const idleFrames = () =>
@@ -83,6 +83,8 @@ await p.evaluate(() => {
     const i = w.interaction;
     // Connector refs are id * MAX_CONNECTORS + k (src/track/pieces.ts).
     const c = (id, k) => w.layout.worldConnector(id * 8 + k, { x: 0, z: 0, heading: 0, y: 0, kind: "peg" });
+    // (`__lastWhy`: why the attempt that got furthest stopped. The last one's was only ever off the mat's edge.)
+    let furthest = -1;
     for (let ring = 1; ring < 20; ring++)
       for (let k = 0; k < 16; k++)
         for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
@@ -108,7 +110,10 @@ await p.evaluate(() => {
             w.__mine.pieces.push(...ids);
             return { ids };
           }
-          w.__lastWhy = why;
+          if (ids.length > furthest) {
+            furthest = ids.length;
+            w.__lastWhy = why;
+          }
           for (const id of ids.reverse()) w.editor().remove(id);
         }
     return null;
@@ -186,11 +191,35 @@ if (want("tray")) {
     ["Buildings", "Railway", ["kit-country-halt", "kit-grand-terminus", "kit-engine-shed", "kit-castle-gate", "kit-water-tower", "kit-goods-shed"], "tray-buildings-railway"],
     ["Machines", "Railway & yard", ["kit-gantry-crane", "kit-log-loader", "kit-water-crane", "kit-fuel-station", "kit-weighbridge", "kit-magnet-crane"], "tray-machines-railway"],
   ]) {
-    // (A tab with one shelf shows its items straight away.)
-    const opened = (await clickText("button", tab)) && ((await clickText(".tray-item.tray-group", shelf)) || true);
+    // (A Sandbox catalogue tab says "Unpacking…" till its models' files are in, the first time it opens: its shelves come
+    // then, a second or more under SwiftShader. Tapped at once, the shelf wasn't there yet: kits [].)
+    const tabOpened = await clickText("button", tab);
+    // (Till the shelf's own tile is there: the tab unpacks its catalogue first. Tapped while it still said "Unpacking…",
+    // the tap found no shelf, and the tab, unpacked, showed its shelves, not this one's kits: kits [] whenever the
+    // machine was busy, e2e:affected's runs beside others. Now a missed tap fails as one.)
+    // (A tab with one shelf, Machines, opens straight onto its items: no shelf tile to tap.)
+    const shown = await p
+      .waitForFunction(
+        (shelf) => {
+          if (document.querySelector(".tray-loading")) return null;
+          const groups = [...document.querySelectorAll(".tray-item.tray-group")];
+          if (groups.some((e) => e.textContent.trim().startsWith(shelf))) return "shelves";
+          return groups.length === 0 && document.querySelector(".tray-item[data-key]") ? "items" : null;
+        },
+        shelf,
+        { timeout: 180000, polling: 250 },
+      )
+      .then((h) => h.jsonValue())
+      .catch(() => null);
+    const opened = tabOpened && (shown === "items" || (shown === "shelves" && (await clickText(".tray-item.tray-group", shelf))));
     let keys = [];
     try {
-      await p.waitForFunction(() => [...document.querySelectorAll(".tray-item[data-key^='piece:kit-']")].every((i) => i.querySelector("img")), null, { timeout: 180000, polling: 1000 });
+      // The kits there, each with its picture (drawn when the shelf is first shown: some seconds under SwiftShader; an
+      // empty row passed at once before).
+      await p.waitForFunction((want) => {
+        const items = [...document.querySelectorAll(".tray-item[data-key^='piece:kit-']")];
+        return want.every((k) => items.some((i) => i.dataset.key === `piece:${k}`)) && items.every((i) => i.querySelector("img"));
+      }, want, { timeout: 180000, polling: 1000 });
     } catch {
       /* reported below */
     }
@@ -458,7 +487,10 @@ if (want("lineside")) {
       w.__mine.props.push(post.id, frame.id, clock.id);
       return { post: post.id, frame: frame.id, clock: clock.id };
     }, built);
-    // Whistle: let the game run (not stepped by hand: the whistle comes from the frame loop's events).
+    // Whistle: let the game run (not stepped by hand: the whistle comes from the frame loop's events). The sound
+    // follows the view (heard only when the engine is on screen and drawn at least a few px across), so frame the post's stretch.
+    await p.evaluate((id) => window.woodrail.__look(id, 420), built.ids[3]);
+    await p.waitForTimeout(400);
     const whistle = await p.evaluate(async ({ ids }) => {
       const w = window.woodrail;
       let whistled = 0;
@@ -479,7 +511,7 @@ if (want("lineside")) {
     // The lever frame's card: the switch and the signal near it, each thrown by a tap.
     const levers = await p.evaluate(async ({ ids, frame }) => {
       const w = window.woodrail;
-      w.interaction.selectProp(frame);
+      w.interaction.propHand.selectProp(frame);
       await new Promise((r) => setTimeout(r, 300));
       const chips = () => [...document.querySelectorAll(".piece-card .lever-list button")];
       const before = chips().map((b) => b.textContent);
@@ -594,7 +626,7 @@ if (want("perf")) {
     // Settle everything first (no live parts): then each call is the trigger look-ups only.
     for (let i = 0; i < 400; i++) w.kitView.update(w.kitTriggered, 1 / 60);
     const update = time(2000, () => w.kitView.update(w.kitTriggered, 1 / 60));
-    const idleCheck = time(100000, () => w.kitView.hasMovers && (false || w.kitView.animating || w.economy.halts !== w.haltsSeen));
+    const idleCheck = time(100000, () => w.kitView.hasMovers && (w.kitView.animating || w.economy.halts !== w.haltsSeen));
     const bogies = ids.reduce((n, id) => n + w.sim.getTrain(id).bogies.length, 0);
     return { movers, trains: ids.length, bogies, updateMicros: Math.round(update * 100) / 100, idleCheckMicros: Math.round(idleCheck * 1000) / 1000 };
   });

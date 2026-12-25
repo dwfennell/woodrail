@@ -3,6 +3,7 @@ import { catalogueModel, loadModelSet } from "../../render/blender-models";
 import { TOY, type Kit } from "../kit";
 import { goodsStacks, named, pennant, plinth, ribs, scaffold, stick, towerCrane, vault } from "../build-parts";
 import type { Asset } from "../types";
+import { buildFlyerCoach, buildFlyerEngine, FLYER_COACH_LENGTH, FLYER_ENGINE_LENGTH } from "./flyer";
 import { ROYAL_ENGINE_LENGTH, ROYAL_SALOON_LENGTH, buildRoyalEngine, buildRoyalSaloon } from "./royal-train";
 
 /** Glass as the toys paint it: a pale sky-blue lacquer (the game's glass material draws dark in the props' batches). */
@@ -84,7 +85,7 @@ function glassVault(k: Kit, r: number, len: number, x: number, y: number, z: num
   return g;
 }
 
-/** The front porch (+x): a cream block with a pediment, a red door, a clock lantern like the market hall's. */
+/** The front porch (+x): a cream block with a pediment, a red door, a gilt ball on the pediment's peak. */
 function porch(k: Kit, x: number, y: number): Group {
   const g = new Group();
   const cream = k.paint(TOY.cream);
@@ -92,10 +93,8 @@ function porch(k: Kit, x: number, y: number): Group {
   g.add(k.extrude(cream, [[-22, 0], [22, 0], [0, 12]], 28, 0, 0, 0, 0.6).rotateY(Math.PI / 2).translateY(30));
   g.add(k.box(k.paint(TOY.red), 1.4, 18, 12, 0.8, 13.4, 0, 0), k.box(k.paint(TOY.yellow), 1.6, 1.6, 4, 0.4, 14, 9, 3));
   for (const z of [-13, 13]) g.add(winX(k, 13.4, 12, z, 7, 11));
-  // The clock lantern.
-  g.add(k.box(k.paint(TOY.white), 12, 10, 12, 1.4, 0, 40, 0));
-  g.add(k.cylX(k.paint(TOY.white), 3.8, 1.2, 6.4, 45, 0, 16), k.box(k.paint(TOY.black), 0.6, 3, 0.6, 0, 7.1, 45, 0), k.box(k.paint(TOY.black), 0.6, 0.6, 2.4, 0, 7.1, 45, 1));
-  g.add(k.cone(k.paint(TOY.teal), 10.6, 9, 0, 50, 0, 4).rotateY(Math.PI / 4), k.ball(k.paint(TOY.yellow), 1.6, 0, 60, 0));
+  // (No lantern on it: the hall's clock on the glass end above it is in view over the pediment.)
+  g.add(k.ball(k.paint(TOY.yellow), 2, 13, 43, 0));
   return k.at(g, x, y, 0);
 }
 
@@ -195,7 +194,7 @@ function stand(k: Kit, x: number, z: number, a: string, ry = 0): Group {
 }
 
 /** The Exhibition's last flourishes (stage 4): what its opening day adds. */
-function flourishes(k: Kit, L: number, W: number, top: number, y0: number): Group {
+function flourishes(k: Kit, L: number, W: number, y0: number): Group {
   const g = new Group();
   const iron = k.paint(IRON);
   const gold = k.paint("#d9a441");
@@ -224,9 +223,6 @@ function flourishes(k: Kit, L: number, W: number, top: number, y0: number): Grou
   g.add(k.cylX(gold, 5, 1.6, gx, y0 + 40, 0, 14), k.cylX(k.paint("#b0283a"), 3, 2, gx, y0 + 40, 0, 10));
   // Statues on plinths inside the gates.
   for (const s of [-1, 1]) g.add(statue(k, gx - 14, y0, s * 30));
-  // An arched clock over the entrance: a gold-rimmed face on the glass front.
-  g.add(k.cylX(k.paint(FRAME), 10, 1.6, L / 2 + 2, top + 3 + 22, 0, 18), k.at(k.ring(gold, 10.5, 1.2, 0, 0, 0, true), L / 2 + 2.6, top + 25, 0, Math.PI / 2));
-  g.add(k.box(k.paint(TOY.black), 1, 8, 1, 0, L / 2 + 3, top + 25, 0), k.box(k.paint(TOY.black), 1, 1, 6, 0, L / 2 + 3, top + 25, 2.4));
   // Exhibit stands outside the long sides, and elms by the transept's ends.
   for (const s of [-1, 1]) {
     g.add(stand(k, 60, s * (W / 2 + 22), s > 0 ? TOY.red : TOY.blue, s > 0 ? 0 : Math.PI));
@@ -299,10 +295,12 @@ function exhibition(k: Kit, stage: Stage): Object3D {
     for (const fx of [-L / 2 + 22, -60, 60, L / 2 - 22]) g.add(pennant(k, fx < 0 ? TOY.blue : TOY.yellow, 18, fx, top + 3 + W / 2, 0));
     // The porch, a path to it, lamps and the first visitors.
     g.add(porch(k, L / 2 + 13, y0));
+    // The hall's clock, high on the glass end over the porch, in front of the glass.
+    g.add(clockFace(k, 9.5, L / 2 + 2.4, top + 31, 0, 0, TOY.yellow));
     g.add(k.box(k.paint("#d9cdb6"), 22, 1, 20, 0.4, L / 2 + 37, y0, 0));
     for (const s of [-1, 1]) g.add(lampPost(k, L / 2 + 36, y0, s * 18));
     g.add(k.peg(TOY.red, TOY.black, L / 2 + 40, y0, 6), k.peg(TOY.blue, null, L / 2 + 44, y0, -6), k.peg(TOY.purple, TOY.yellow, L / 2 + 34, y0, -2));
-    if (stage === 4) g.add(flourishes(k, L, W, top, y0));
+    if (stage === 4) g.add(flourishes(k, L, W, y0));
   } else {
     // Half built: the far half's glass not on yet, scaffolding over it, a crane and goods.
     g.add(scaffold(k, L * 0.55, W + 14, W / 2 + WALL + 10, L * 0.22, 0));
@@ -361,7 +359,9 @@ function cathedral(k: Kit, stage: number): Object3D {
   // Nave along x (the west front at +x), aisles either side, transept across, an apse at the east end.
   const L = 200, W = 56, AW = 26, H = 80, AH = 42;
   const TX = -40, TW = 56, TL = W + 2 * AW + 60;
-  const TOWER = 42, TH = 175;
+  // (The towers' plan is the finished model's, tools/blender/grand.py: the footings and the half-built towers stand
+  // where the finished ones will.)
+  const TOWER = 36, TH = 175;
   g.add(k.box(k.paint(STONE), L + 140, 2, TL + 50, 0.8, -10, 0, 0));
   g.add(k.box(k.wood, L + 130, 2, TL + 40, 1, -10, 2, 0));
   const y0 = 4;
@@ -476,10 +476,16 @@ const CATHEDRAL_SCALE = 1.2;
 
 // ——— The Royal Train: built at the engine works, then run (src/catalogue/assets/royal-train.ts) ———
 
-function royalTrain(k: Kit, stage: Stage): Object3D {
+const royalTrain = (k: Kit, stage: Stage): Object3D =>
+  onDisplay(k, stage, ROYAL_ENGINE_LENGTH, ROYAL_SALOON_LENGTH, (bare) => [buildRoyalEngine(k, bare), buildRoyalSaloon(k, { crown: true, bare }), buildRoyalSaloon(k, { balcony: true, bare })]);
+
+/** The Flyer (a Workshop city's), built the same way: its engine, a carriage and the rounded tail one (src/catalogue/assets/flyer.ts). */
+const flyerTrain = (k: Kit, stage: Stage): Object3D =>
+  onDisplay(k, stage, FLYER_ENGINE_LENGTH, FLYER_COACH_LENGTH, (bare) => [buildFlyerEngine(k, bare), buildFlyerCoach(k, { bare }), buildFlyerCoach(k, { tail: true, bare })]);
+
+/** An engine (`E` long) and two coaches (`S`) on a display track: 1 the frames on blocks, 2 in bare wood, 3 painted. */
+function onDisplay(k: Kit, stage: Stage, E: number, S: number, cars: (bare: boolean) => Group[]): Object3D {
   const g = new Group();
-  const E = ROYAL_ENGINE_LENGTH;
-  const S = ROYAL_SALOON_LENGTH;
   // Engine, saloon with the crown, observation saloon, coupled (2 mm apart) along x on a display track.
   const xs = [E / 2 + 2 + S / 2 - 2, -2, -2 - (S + 2)];
   // (Wheels in the grooves, as the game lifts its code cars: AXLE_HEIGHT − 7.5.)
@@ -497,9 +503,7 @@ function royalTrain(k: Kit, stage: Stage): Object3D {
     return g;
   }
   const bare = stage === 2;
-  g.add(k.at(buildRoyalEngine(k, bare), xs[0], lift, 0));
-  g.add(k.at(buildRoyalSaloon(k, { crown: true, bare }), xs[1], lift, 0));
-  g.add(k.at(buildRoyalSaloon(k, { balcony: true, bare }), xs[2], lift, 0));
+  cars(bare).forEach((car, i) => g.add(k.at(car, xs[i], lift, 0)));
   if (bare) g.add(goodsStacks(k, xs[1], 46));
   return g;
 }
@@ -559,17 +563,31 @@ function goldLetters(k: Kit, text: string, x: number, y: number, z: number, px =
   return g;
 }
 
-/** A clock face facing +x at (x, y, z): a cream face, a gold rim, black hands at ten to two. */
-function clockFace(k: Kit, r: number, x: number, y: number, z: number, ry = 0): Group {
+/**
+ * A clock face facing +x at (x, y, z), `r` its radius: a cream face in a gold rim, four ticks at 12, 3, 6 and 9, a
+ * short hour hand and a longer minute hand at ten past ten, and a pin over them, every part standing proud of the face
+ * so it reads as a clock from any side; `gilt` the rim's and pin's colour (one the model has already: no new material).
+ * Mirrored in tools/blender/grand.py (`clock_face`) for the Blender-made models.
+ */
+function clockFace(k: Kit, r: number, x: number, y: number, z: number, ry = 0, gilt = "#e3b23c"): Group {
   const g = new Group();
-  g.add(k.cylX(k.paint(FRAME), r, 1.6, 0, 0, 0, 16), k.at(k.ring(k.paint("#e3b23c"), r, 1, 0, 0, 0, true), 0.8, 0, 0, Math.PI / 2));
-  const minute = k.box(k.paint(TOY.black), 1, r * 0.8, 1.2, 0, 1.2, 0, 0);
-  minute.geometry.translate(0, r * 0.4 - (r * 0.8) / 2, 0);
-  minute.rotation.x = 0.6;
-  const hour = k.box(k.paint(TOY.black), 1, r * 0.55, 1.4, 0, 1.2, 0, 0);
-  hour.geometry.translate(0, r * 0.27 - (r * 0.55) / 2, 0);
-  hour.rotation.x = -0.9;
-  g.add(minute, hour, k.cylX(k.paint(TOY.black), 1.4, 2, 1.4, 0, 0, 8));
+  const black = k.paint(TOY.black);
+  g.add(k.cylX(k.paint(FRAME), r, 1.6, 0, 0, 0, 16), k.at(k.ring(k.paint(gilt), r, Math.max(1, r * 0.08), 0, 0, 0, true), 0.8, 0, 0, Math.PI / 2));
+  // The ticks: little blocks just inside the rim.
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const [h, w] = i % 2 ? [r * 0.1, r * 0.2] : [r * 0.2, r * 0.1];
+    g.add(k.box(black, 1, h, w, 0, 1.1, Math.cos(a) * r * 0.72 - h / 2, Math.sin(a) * r * 0.72));
+  }
+  // The hands, each from a little behind the middle out, turned clockwise as the face is seen from +x (−x about x).
+  const hand = (len: number, w: number, depth: number, turn: number): Group => {
+    const h = new Group();
+    h.add(k.box(black, 1, len, w, 0, depth, -r * 0.1, 0));
+    h.rotation.x = -turn;
+    return h;
+  };
+  g.add(hand(r * 0.82, Math.max(1, r * 0.1), 1.4, Math.PI / 3), hand(r * 0.55, Math.max(1.2, r * 0.15), 2.2, (305 / 180) * Math.PI));
+  g.add(k.cylX(k.paint(gilt), Math.max(0.8, r * 0.1), 1, 2.8, 0, 0, 8));
   return k.at(g, x, y, z, ry);
 }
 
@@ -670,7 +688,7 @@ function grandCentral(k: Kit, stage: Stage): Object3D {
   const TX = 0, TZ = BZ - 4, TW = 40, TH = 150;
   g.add(k.box(stone, TW, TH, TW, 3, TX, 2, TZ));
   g.add(k.box(trim, TW + 4, 4, TW + 4, 1, TX, TH - 34, TZ), k.box(trim, TW + 4, 4, TW + 4, 1, TX, TH, TZ));
-  for (const [dx, dz, ry] of [[TW / 2, 0, 0], [-TW / 2, 0, Math.PI], [0, TW / 2, -Math.PI / 2], [0, -TW / 2, Math.PI / 2]] as const) g.add(clockFace(k, 13, TX + dx, TH - 16, TZ + dz, ry));
+  for (const [dx, dz, ry] of [[TW / 2, 0, 0], [-TW / 2, 0, Math.PI], [0, TW / 2, -Math.PI / 2], [0, -TW / 2, Math.PI / 2]] as const) g.add(clockFace(k, 12, TX + dx, TH - 15, TZ + dz, ry));
   g.add(k.cone(k.paint("#3f6f63"), TW / 2 + 6, 56, TX, TH + 4, TZ, 4).rotateY(Math.PI / 4));
   g.add(k.cyl(k.paint("#e3b23c"), 1.2, 14, TX, TH + 58, TZ, 1.2, 6), k.ball(k.paint("#e3b23c"), 3, TX, TH + 74, TZ));
   for (const fx of [-BW / 2 + 10, -70, 70, BW / 2 - 10]) g.add(pennant(k, fx < 0 ? TOY.red : TOY.blue, 20, fx, 14 + BH, front - 4));
@@ -816,6 +834,7 @@ const SITES: Record<string, readonly [number, number, number, number]> = {
   "grand-exhibition": EXHIBITION_SITE,
   "grand-cathedral": [-216, 207, -135, 139],
   "grand-royal-train": [-156, 156, -20, 61],
+  "grand-flyer": [-156, 156, -20, 61],
   "grand-central": [-112, 110, -132, 202],
   "grand-ferris-wheel": [-120, 120, -70, 64],
 };
@@ -836,7 +855,7 @@ interface Project {
 
 const STAGE_NAMES: Record<Stage, string> = { 0: "site", 1: "foundations", 2: "half built", 3: "finished", 4: "finished" };
 /** Each project's sign colour on its plot. */
-const SIGN: Record<string, string> = { "grand-exhibition": TOY.blue, "grand-cathedral": TOY.purple, "grand-royal-train": "#7a1f2e", "grand-central": TOY.green, "grand-ferris-wheel": TOY.red };
+const SIGN: Record<string, string> = { "grand-exhibition": TOY.blue, "grand-cathedral": TOY.purple, "grand-royal-train": "#7a1f2e", "grand-flyer": "#14625c", "grand-central": TOY.green, "grand-ferris-wheel": TOY.red };
 
 export const PROJECTS: readonly Project[] = [
   {
@@ -863,6 +882,14 @@ export const PROJECTS: readonly Project[] = [
     tags: ["grand project", "royal", "train", "engine", "saloon", "gold"],
     notes: "An engine in royal claret lined out in gold with polished brass, a crowned saloon and an observation saloon, on a display track at the works (the cars themselves are car-ready: royal-train.ts). Built from iron, tools and furniture, then run through every city.",
     build: royalTrain,
+    stages: 3,
+  },
+  {
+    id: "grand-flyer",
+    name: "The Flyer",
+    tags: ["grand project", "flyer", "train", "engine", "streamlined", "express"],
+    notes: "A streamlined express in deep teal with an ivory speed line, a carriage to match and a rounded tail carriage, on a display track (the cars themselves are car-ready: flyer.ts). A Workshop city's grand project: iron and tools, planks and furniture, then paint and glass.",
+    build: flyerTrain,
     stages: 3,
   },
   {
@@ -894,7 +921,7 @@ export const ASSETS: Asset[] = PROJECTS.flatMap((p) =>
       id: `${p.id}-${stage}`,
       name: `${p.name} (${name})`,
       trayLabel: stage === p.stages ? p.name : `${p.name.split(" ")[0]} ${stage}/${p.stages}`,
-      category: p.id === "grand-royal-train" ? "Trains" : CAT,
+      category: p.id === "grand-royal-train" || p.id === "grand-flyer" ? "Trains" : CAT,
       tags: [...p.tags, `stage ${stage}`],
       notes: stage === p.stages ? p.notes : stage === 0 ? `${p.name}'s plot, fenced off and marked out, before its first goods arrive.` : `${p.name}, ${name} (stage ${stage} of ${p.stages}): the building site as the goods arrive.`,
       build: (k: Kit) => {

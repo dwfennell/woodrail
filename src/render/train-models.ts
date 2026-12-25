@@ -1,4 +1,4 @@
-import { Box3, BoxGeometry, Color, CylinderGeometry, Group, Matrix4, Mesh, MeshStandardMaterial, type BufferGeometry, type Material, type Object3D } from "three";
+import { Box3, BoxGeometry, BufferAttribute, Color, CylinderGeometry, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, type BufferGeometry, type InterleavedBufferAttribute, type Material, type Object3D } from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { CarKind, CarLook } from "../sim";
 import { TRACK_THICKNESS } from "../track";
@@ -6,6 +6,7 @@ import { Kit } from "../catalogue/kit";
 import { buildTrackCleaner, trackCleanerBogies, trackCleanerBrushes } from "../catalogue/assets/track-cleaner";
 import { buildMilkTanker, milkTankerBogies } from "../catalogue/assets/milk-tanker";
 import { buildColdVan, coldVanBogies } from "../catalogue/assets/cold-van";
+import { buildFlyerCoach, buildFlyerEngine, flyerBogies } from "../catalogue/assets/flyer";
 import { buildRoyalEngine, buildRoyalSaloon, royalBogies } from "../catalogue/assets/royal-train";
 import { buildOilTanker, oilTankerBogies } from "../catalogue/assets/oil-tanker";
 import { breakdownCraneBogies, buildBreakdownCrane } from "../catalogue/assets/breakdown-crane";
@@ -14,7 +15,12 @@ import { buildCarCarrier, carCarrierBogies } from "../catalogue/assets/car-carri
 import { buildCircusCage, circusCageBogies } from "../catalogue/assets/circus-cage";
 import { buildObservationCar, observationBogies } from "../catalogue/assets/observation-car";
 import { blenderCar } from "./blender-models";
-import { compact } from "./compact";
+import { compact, weld } from "./compact";
+import { floatVertices } from "./compact-vertices";
+import { nonIndexed } from "./non-indexed";
+import { gpuOnlyGeometry } from "./gpu-only";
+import { farIndexLater } from "./far-detail";
+import { SHADOW_PROXY_LAYER } from "./dressing/blocks";
 import { Batcher } from "./dressing/batcher";
 import type { Materials } from "./materials";
 import { GROOVE_DEPTH } from "./track-geometry";
@@ -194,6 +200,9 @@ export function buildCarModel(kind: CarKind, mats: Materials, variant = 0, look:
   // The Royal Train (a grand project's reward, src/game/grand.ts): claret and gold, the saloon crowned.
   if (kind === "engine" && look === "royal") return codeCarModel(mats, "engine", (k) => buildRoyalEngine(k), royalBogies, "royal-engine");
   if (kind === "passenger" && look === "royal") return codeCarModel(mats, "passenger", (k) => buildRoyalSaloon(k, { crown: true }), royalBogies, "royal-saloon");
+  // The Flyer (a Workshop city's): streamlined, deep teal.
+  if (kind === "engine" && look === "flyer") return codeCarModel(mats, "engine", (k) => buildFlyerEngine(k), flyerBogies, "flyer-engine");
+  if (kind === "passenger" && look === "flyer") return codeCarModel(mats, "passenger", (k) => buildFlyerCoach(k), flyerBogies, "flyer-coach");
   const lamp = new MeshStandardMaterial({ color: new Color("#ffcf6b"), emissive: new Color("#ffaa33"), emissiveIntensity: 0.2, roughness: 0.3 });
   const rack = kind === "engine" && look === "rack";
   const metro = look === "metro";
@@ -212,9 +221,164 @@ export function buildCarModel(kind: CarKind, mats: Materials, variant = 0, look:
   }
   // (A lined or rainbow livery: its stripe painted along the body's sides.)
   if (kind === "engine" && livery?.stripes?.length) addStripes(model.root, mats, LIVERY_SLOTS[look] ? [mats.lacquer(livery.body)] : [], livery.stripes);
-  model.root.traverse((o) => (o.userData.carKind = kind));
   if (kind === "hopper" && !loaded) hideModelledLoad(model.root);
+  mergeBlenderCar(model.root, mats, `${kind}:${look}:${variant === 1 ? 1 : 0}:${JSON.stringify(recolor)}:${JSON.stringify(slots ?? {})}`);
+  model.root.traverse((o) => (o.userData.carKind = kind));
   return model;
+}
+
+/** A Blender car's merged paint and its shadow stand-in, shared by every car of the same model and colours. */
+interface BlenderCarMerge {
+  paint: BufferGeometry | null;
+  shadow: BufferGeometry | null;
+  copies: number;
+}
+const blenderCars = new WeakMap<Materials, Map<string, BlenderCarMerge>>();
+/** The shadow stand-ins' material (drawn only in the shadow pass, as depth: its colour is never seen). */
+const shadowOnly = new MeshBasicMaterial();
+
+/**
+ * A Blender car's draw calls cut down, its look the same. The model has one mesh per material, and each lacquer colour
+ * is a material of its own (the restyle's cars wear four to six), so a car drew 11 to 15 meshes, and the shadow pass
+ * each again. Here its body's lacquer colours become one mesh in the vertex-coloured `paint` (the same satin as
+ * lacquer: one draw call for every colour, as `mergeKitCar` does a Kit car's), and the whole car, wheels and lamp
+ * too, casts its shadow as one stand-in on the shadow-only layer (a turning wheel's shadow is the same disc). Wheels,
+ * the lamp, a livery's stripes and a hopper's modelled coal keep their own meshes. Built once per `key` (model and
+ * colours) and shared, freed with the last copy (`disposeObject`). A shell (the selection's rim, `TrainView`) is
+ * still made per colour part: the merged mesh keeps them as `userData.shellParts`.
+ */
+/**
+ * A copy of a model's geometry in plain float arrays, to move: its vertex data is quantized integers (scaled by their
+ * node) and interleaved, which `floatVertices` leaves as it is.
+ */
+function plainFloats(g: BufferGeometry): BufferGeometry {
+  const out = g.clone();
+  for (const [name, a] of Object.entries(out.attributes)) if ((a as InterleavedBufferAttribute).isInterleavedBufferAttribute) out.setAttribute(name, (a as InterleavedBufferAttribute).clone());
+  return floatVertices(out);
+}
+
+/**
+ * How far a car's shadow stand-in may stray from the car (mm) once simplified (`simplerCaster`): a shadow map's texel is
+ * 0.6 mm at the closest view, 1.5 mm at a normal one, and its edges are blurred over 2.5 texels.
+ */
+const CASTER_ERROR = 0.25;
+
+/**
+ * A car's shadow stand-in in fewer triangles: the same outline within `CASTER_ERROR` (its rivets, the insides of its
+ * wheels and lamps, the steps of its curves gone), made by the far worker and swapped in when it's done (an index of
+ * its own over the same vertices; till then, the whole car). It's drawn in every shadow pass a train moves in sight.
+ */
+function simplerCaster(shadow: BufferGeometry): void {
+  let freed = false;
+  let swapping = false;
+  shadow.addEventListener("dispose", () => (freed ||= !swapping));
+  void farIndexLater(shadow, CASTER_ERROR).then((index) => {
+    if (!index || freed) return;
+    swapIndex(shadow, new BufferAttribute(shadow.getAttribute("position").count <= 65535 ? Uint16Array.from(index) : index, 1), (on) => (swapping = on));
+  });
+}
+
+/**
+ * Give a geometry that may already be on the GPU a new index, freeing the old index's GPU buffer. three frees an
+ * attribute's buffer only when its geometry is disposed (and then only the index it has then), so `setIndex` alone
+ * leaves the old one on the GPU for good. Here the geometry is disposed with its index alone on it: three lets go of
+ * the old index and its binding states, and keeps the vertices' buffers (they weren't on it), so the next frame
+ * uploads only the new index. (Its vertices may be drawn-only, `gpuOnly`: they can't be uploaded again.) `swapping`
+ * tells the geometry's own dispose listeners it's not being freed.
+ */
+export function swapIndex(g: BufferGeometry, index: BufferAttribute, swapping: (on: boolean) => void = () => {}): void {
+  if (g.index) {
+    const attributes = { ...g.attributes };
+    for (const name of Object.keys(attributes)) g.deleteAttribute(name);
+    swapping(true);
+    try {
+      g.dispose();
+    } finally {
+      swapping(false);
+      for (const [name, a] of Object.entries(attributes)) g.setAttribute(name, a);
+    }
+  }
+  g.setIndex(index);
+}
+
+function mergeBlenderCar(root: Group, mats: Materials, key: string): void {
+  root.updateMatrixWorld(true);
+  const toLocal = root.matrixWorld.clone().invert();
+  const local = (m: Mesh) => new Matrix4().multiplyMatrices(toLocal, m.matrixWorld);
+  const underCoal = (o: Object3D) => {
+    for (let p: Object3D | null = o; p && p !== root; p = p.parent) if (p.name.startsWith("coal")) return true;
+    return false;
+  };
+  const lacquered: Mesh[] = [];
+  const casters: Mesh[] = [];
+  root.traverse((o) => {
+    const m = o as Mesh;
+    if (!m.isMesh || m.name === "livery-stripe" || underCoal(m)) return;
+    casters.push(m);
+    let moving = false;
+    for (let p: Object3D | null = m; p && p !== root; p = p.parent) if (p.name.startsWith("wheel_") || p.name.startsWith("lamp")) moving = true;
+    if (!moving && !Array.isArray(m.material) && m.material.userData.paintColor) lacquered.push(m);
+  });
+  let byKey = blenderCars.get(mats);
+  if (!byKey) blenderCars.set(mats, (byKey = new Map()));
+  let entry = byKey.get(key);
+  if (!entry) {
+    let paint: BufferGeometry | null = null;
+    if (lacquered.length > 1) {
+      const b = new Batcher(mats.paint);
+      for (const m of lacquered) b.add(m.material as Material, plainFloats(m.geometry).applyMatrix4(local(m)));
+      const g = b.merged().get(mats.paint);
+      paint = g ? compact(g) : null;
+    }
+    const parts = casters.map((m) => {
+      const g = nonIndexed(plainFloats(m.geometry));
+      for (const name of Object.keys(g.attributes)) if (name !== "position") g.deleteAttribute(name);
+      return g.applyMatrix4(local(m));
+    });
+    const merged = parts.length ? mergeGeometries(parts) : null;
+    for (const g of parts) g.dispose();
+    const shadow = merged ? weld(merged) : null;
+    // (Only drawn, shared by the copies and freed with the last: their arrays go once they're uploaded. The paint is
+    // tapped on, so its positions stay; the selection's rims are drawn from the parts it was made of.)
+    if (paint) gpuOnlyGeometry(paint, { pickable: true });
+    if (shadow) {
+      simplerCaster(shadow);
+      gpuOnlyGeometry(shadow);
+    }
+    byKey.set(key, (entry = { paint, shadow, copies: 0 }));
+  }
+  const of = entry;
+  of.copies++;
+  releases.set(root, () => {
+    if (--of.copies > 0 || byKey.get(key) !== of) return;
+    byKey.delete(key);
+    of.paint?.dispose();
+    of.shadow?.dispose();
+  });
+  if (of.paint) {
+    const mesh = new Mesh(of.paint, mats.paint);
+    mesh.name = "paint";
+    mesh.castShadow = false;
+    mesh.receiveShadow = true;
+    mesh.userData.sharedGeometry = true;
+    mesh.userData.shellParts = lacquered.map((m) => ({ geometry: m.geometry, matrix: local(m) }));
+    // (Its colours, as they're now only in its vertex colours: what a car is painted in, for the e2e's payoff checks.)
+    mesh.userData.paintColors = [...new Set(lacquered.map((m) => (m.material as Material).userData.paintColor as string))];
+    for (const m of lacquered) m.removeFromParent();
+    root.add(mesh);
+  }
+  if (of.shadow) {
+    for (const m of casters) m.castShadow = false;
+    const shadow = new Mesh(of.shadow, shadowOnly);
+    shadow.name = "shadow";
+    shadow.castShadow = true;
+    shadow.receiveShadow = false;
+    shadow.layers.set(SHADOW_PROXY_LAYER);
+    shadow.userData.sharedGeometry = true;
+    shadow.userData.shadowProxy = true;
+    shadow.raycast = () => {};
+    root.add(shadow);
+  }
 }
 
 /**

@@ -53,29 +53,20 @@ interface Plate {
  */
 export class NamePlates {
   private readonly pages: Page[] = [];
-  private readonly plates = new Map<number, Plate>();
+  /** By engine car id, or a string key for anything else painted on the atlas (a halt's board: "halt:<piece id>"). */
+  private readonly plates = new Map<number | string, Plate>();
 
   /**
    * The plates for an engine (car id `carId`, look `look`) named `name`: a group to add to its model, or null where
    * there's nothing to paint on (no DOM: tests).
    */
   make(carId: number, name: string, look: CarLook): Group | null {
-    if (typeof document === "undefined" || !name) return null;
-    this.release(carId);
-    const page = this.pages.find((p) => p.free.length > 0) ?? this.addPage();
-    const slot = page.free.shift()!;
-    const plate: Plate = { page, slot, name };
-    this.plates.set(carId, plate);
-    this.paint(plate);
+    const at = this.slot(carId, name);
+    if (!at) return null;
+    const { page } = this.plates.get(carId)!;
     const spot = PLATE_SPOTS[look] ?? PLATE_SPOTS.classic;
     const geometry = new PlaneGeometry(spot.w, spot.w / ASPECT);
-    // The slot's corner of the page (v up from the canvas's bottom).
-    const col = slot % COLS;
-    const row = Math.floor(slot / COLS) % ROWS;
-    const u0 = col / COLS;
-    const u1 = (col + 1) / COLS;
-    const v1 = 1 - row / ROWS;
-    const v0 = 1 - (row + 1) / ROWS;
+    const { u0, u1, v0, v1 } = at.uv;
     geometry.setAttribute("uv", new BufferAttribute(new Float32Array([u0, v1, u1, v1, u0, v0, u1, v0]), 2));
     const group = new Group();
     group.name = "name-plates";
@@ -94,6 +85,32 @@ export class NamePlates {
     return group;
   }
 
+  /**
+   * A slot on the atlas painted with `name` for `key` (anything else that shows a name: a halt's board), and where it
+   * is: its page's material (shared, so a new slot adds no material) and the slot's corners (v up from the canvas's
+   * bottom), with `rim`, a point on the plaque's brown rim (for posts drawn with the same material). Painted again only
+   * when the name changes. Null where there's nothing to paint on (no DOM: tests) or no name.
+   */
+  slot(key: number | string, name: string): { material: MeshStandardMaterial; uv: { u0: number; u1: number; v0: number; v1: number }; rim: { u: number; v: number } } | null {
+    if (typeof document === "undefined" || !name) return null;
+    let plate = this.plates.get(key);
+    if (plate && plate.name !== name) {
+      plate.name = name;
+      this.paint(plate);
+    }
+    if (!plate) {
+      const page = this.pages.find((p) => p.free.length > 0) ?? this.addPage();
+      plate = { page, slot: page.free.shift()!, name };
+      this.plates.set(key, plate);
+      this.paint(plate);
+    }
+    const col = plate.slot % COLS;
+    const row = Math.floor(plate.slot / COLS) % ROWS;
+    const u0 = col / COLS;
+    const v1 = 1 - row / ROWS;
+    return { material: plate.page.material, uv: { u0, u1: (col + 1) / COLS, v0: 1 - (row + 1) / ROWS, v1 }, rim: { u: u0 + 6 / (SLOT_W * COLS), v: v1 - 0.5 / ROWS } };
+  }
+
   /** Paint an engine's plate again with a new name (its page is uploaded once more). */
   rename(carId: number, name: string): void {
     const plate = this.plates.get(carId);
@@ -107,8 +124,8 @@ export class NamePlates {
     return this.plates.get(carId)?.name ?? "";
   }
 
-  /** An engine gone: its slot is free for the next. */
-  release(carId: number): void {
+  /** An engine gone (or a halt's board, by its key): its slot is free for the next. */
+  release(carId: number | string): void {
     const plate = this.plates.get(carId);
     if (!plate) return;
     this.plates.delete(carId);

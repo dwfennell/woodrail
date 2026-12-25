@@ -15,7 +15,8 @@
 //   5. Telegraph learned: Show me opens Lineside; the Telegraph pole's tile says what it's for. Got it.
 //   6. Leave now: a hand-run train stands under the forest's crane waiting for a full load: a one-time toast and the
 //      tip; Show me opens its engine card; Leave now there sends it on, and the tip goes.
-//   7. A route given past a sharing workshop: the keep stepper's tip and toast; Show me opens the workshop's card; a
+//   7. A route given: the Signals tip and toast first (Show me opens the Signals shelf; a signal put on the line with
+//      the Signal tool uses it). Past a sharing workshop: the keep stepper's tip and toast; Show me opens the workshop's card; a
 //      tap on + there, and the tip goes. Then a ring line: the tip and its toast; Show me opens its line sheet with ⋯ open; Reverse there turns its train round; the tip goes.
 //   8. Reloaded: every tip used or tapped away stays gone. Idle: no frames drawn (tips are checked with the goals).
 //
@@ -97,7 +98,6 @@ const tapOn = async (what) => {
   const [x, y] = await onScreen(what);
   await tapped(() => p.touchscreen.tap(x, y));
 };
-const visible = (sel) => p.evaluate((sel) => [...document.querySelectorAll(sel)].some((e) => e.getBoundingClientRect().width > 0), sel);
 const tapButton = async (sel, text) => {
   await p.waitForFunction(([sel, text]) => [...document.querySelectorAll(sel)].some((e) => e.getBoundingClientRect().width > 0 && (!text || e.textContent.includes(text))), [sel, text], { timeout: 30000 });
   // (Scrolled into view first, as a finger would: the Goals sheet scrolls, and the tip's row may be below its fold.)
@@ -357,7 +357,52 @@ if (!setup.error) {
     return w.economy.lineIdOf.get(o.engine) ?? null;
   }, { ...setup, ...waiting });
   check("setup: the train runs a line round the oval", ring !== null, String(ring));
-  // A route given (the goal ticks) with a workshop sharing its planks: its keep stepper's tip comes first.
+  // A route given (the goal ticks): Signals, free with Train routes, are said first (their tip is before the keep
+  // stepper's: the first route's moment). Its Show me opens the Signals shelf; a signal put down with it uses it.
+  const sigToast = await toastWith("💡 Free on the Track tab");
+  check("a route given: a one-time toast says the Signals are free on the Track tab", !!sigToast, sigToast ?? "no toast");
+  await clearToasts();
+  const sg = await tipRow("signals");
+  check("…and the signals tip shows under the goals", sg.shown && !!sg.row?.includes("Signals"), JSON.stringify(sg));
+  await shot("onboarding-signals-tip");
+  await tapButton(`.goal.feature-tip[data-feature-tip="signals"] .tip-show`);
+  const shelf = await p.waitForFunction(() => { const e = document.querySelector('.scroller .tray-item[data-key="signal"]'); return !!e && e.getBoundingClientRect().width > 0; }, null, { timeout: 20000 }).then(() => true, () => false);
+  check("its Show me opens the Track tab's Signals shelf", shelf);
+  await shot("onboarding-signals-showme");
+  // (Used as a player does: the Signal tapped in the tray, then a joint of the oval, a little short of it.)
+  await tapButton('.scroller .tray-item[data-key="signal"]');
+  const toolOn = await p.waitForFunction(() => window.woodrail.interaction.signalToolOn, null, { timeout: 10000 }).then(() => true, () => false);
+  const joint = await p.evaluate(async (ids) => {
+    const { jointPose } = await import("/src/game/signal-place.ts");
+    const { connectorRef } = await import("/src/track/layout.ts");
+    const w = window.woodrail;
+    const id = ids[Math.floor(ids.length / 2)];
+    for (let c = 0; c < 2; c++) {
+      const ref = connectorRef(id, c);
+      if (w.layout.joinedConnector(ref) === -1) continue;
+      const j = jointPose(w.layout, ref);
+      if (j) return { x: j.x - Math.cos(j.heading) * 40, y: j.y, z: j.z - Math.sin(j.heading) * 40 };
+    }
+    return null;
+  }, setup.oval);
+  let placed = false;
+  if (toolOn && joint) {
+    await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, v.y, v.z), 800, { duration: 0.2 }), joint);
+    await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
+    await settle();
+    const [jx, jy] = await p.evaluate((v) => {
+      const w = window.woodrail;
+      const c = new w.camera.position.constructor(v.x, v.y, v.z).project(w.camera);
+      return [((c.x + 1) / 2) * innerWidth, ((1 - c.y) / 2) * innerHeight];
+    }, joint);
+    await tapped(() => p.touchscreen.tap(jx, jy));
+    placed = await p.waitForFunction(() => window.woodrail.layout.signalCount > 0, null, { timeout: 15000 }).then(() => true, () => false);
+  }
+  check("a signal put on the line with the Signal tool, and the tip goes (it was used)", placed && (await tipGone("signals")), JSON.stringify({ toolOn, joint, placed }));
+  // (The tool put away, as a second tap on it in the tray does.)
+  if (await p.evaluate(() => window.woodrail.interaction.signalToolOn)) await tapButton('.scroller .tray-item[data-key="signal"]');
+  await p.keyboard.press("Escape");
+  // Then the workshop sharing its planks: its keep stepper's tip.
   const keepToast = await toastWith("💡 Tap your workshop");
   check("a train on a route past a sharing workshop: a one-time toast says its − and + set what it keeps", !!keepToast, keepToast ?? "no toast");
   await clearToasts();
@@ -398,20 +443,38 @@ if (!setup.error) {
   check("Reverse turns the train round on the ring (the payoff), and the tip goes", !!turned && (await tipGone("ring-reverse")), JSON.stringify({ turned, beforeDir }));
   await p.keyboard.press("Escape");
 
-  // 8. Reloaded: the tips used or tapped away stay gone.
-  await p.evaluate(() => window.woodrail.save?.());
+  // 8. Reloaded: the tips used or tapped away stay gone. (Saved on the way out, pagehide, as a player's reload is.)
   await p.waitForTimeout(1500);
   await p.reload();
   await enterGame();
   await p.waitForTimeout(2500);
   const after = await p.evaluate(() => ({ row: document.querySelector(".goal.feature-tip")?.dataset.featureTip ?? null, current: window.woodrail.tips().current()?.id ?? null, done: window.woodrail.tips().toJSON().done }));
-  check("after a reload no tip used or tapped away comes back", after.row === null && after.current === null && ["sidings", "tunnels", "jam", "telegraph", "leave-now", "keeps", "ring-reverse"].every((id) => after.done.includes(id)), JSON.stringify(after));
+  check("after a reload no tip used or tapped away comes back", after.row === null && after.current === null && ["sidings", "tunnels", "jam", "telegraph", "leave-now", "signals", "keeps", "ring-reverse"].every((id) => after.done.includes(id)), JSON.stringify(after));
 
   // Idle: nothing drawn while nothing moves (the tips are checked with the goals, never per frame).
+  // (Harness shortcut, not what's tested: every industry's making stopped, `rate` 0, as the economy's own tests stop
+  // one. Left working, the forest in view adds a log to its yard every few seconds of game time, and a town eats from
+  // its piles: a pile in view drawn with another count, a real change the depot view draws in one frame ("changed").
+  // On a loaded CI machine the game's time runs slowly and the idle window could catch one: 1 frame, shard 8 twice.)
   await p.evaluate(() => {
     const w = window.woodrail;
+    for (const d of w.economy.allDepots()) d.rate = 0;
     for (const id of w.sim.trainIds()) for (const c of w.sim.getTrain(id).cars) if (c.kind === "engine") w.sim.setLever(c.id, 0);
   });
+  // (Every train standing first: lever off, a train eases to a stop, and one easing into a free end of track turns back
+  // there and its end board goes up, a red board that casts a shadow: a real change, drawn (`markOpenEnd`). On a loaded
+  // machine frames come seconds apart, and `settled()` can end in that gap while a train still coasts: the idle check
+  // then saw its last frame, 1.)
+  // (And a stop's people still: the last of a stop's stand-ins settling ends its visit with one frame, a real change,
+  // `StationTouchesView.update` "changed": seen once in the window, QA 2026-12-05.)
+  // (And no crane still moving a unit between a pile and a standing wagon: a train halted under one is worked on, and
+  // each unit set down is a pile or a load drawn with another count. Out of view a working crane asks for no frames,
+  // so `settled()` can end while it works.)
+  await p.waitForFunction(() => {
+    const w = window.woodrail;
+    const move = {};
+    return w.sim.trainIds().every((id) => { const t = w.sim.getTrain(id); return t.speed === 0 && t.turnback < 0; }) && !w.stationTouches.busy && w.economy.allDepots().every((d) => !w.economy.craneMove(d.id, move));
+  }, null, { timeout: 60000 }).catch(() => {});
   await settle();
   await p.waitForTimeout(1500);
   await settle();
@@ -430,7 +493,7 @@ if (!setup.error) {
   const f0 = await p.evaluate(() => window.woodrail.framesDrawn);
   await p.waitForTimeout(2000);
   const idle = (await p.evaluate(() => window.woodrail.framesDrawn)) - f0;
-  check("idle: no frames drawn over 2 s", idle === 0, `${idle} frames ${JSON.stringify(await p.evaluate(() => window.woodrail.__asked))}`);
+  check("idle: no frames drawn over 2 s", idle === 0, `${idle} frames ${JSON.stringify(await p.evaluate(() => ({ asked: window.woodrail.__asked, speeds: window.woodrail.sim.trainIds().map((id) => window.woodrail.sim.getTrain(id).speed), working: window.woodrail.economy.allDepots().filter((d) => window.woodrail.economy.working(d) || window.woodrail.economy.craneMove(d.id, {})).map((d) => `${d.role} ${d.id}`) })))}`);
 }
 
 check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));

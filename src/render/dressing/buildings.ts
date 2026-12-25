@@ -1,11 +1,13 @@
-import { BoxGeometry, ConeGeometry, Matrix4, CylinderGeometry, ExtrudeGeometry, Shape, SphereGeometry, type BufferGeometry, type Material } from "three";
+import { BoxGeometry, ConeGeometry, Matrix4, CylinderGeometry, ExtrudeGeometry, Shape, SphereGeometry, TorusGeometry, type BufferGeometry, type Material } from "three";
 import { rng } from "../../lib/rng";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { CELL, FEAT_BUILDING, FEAT_NONE, FEAT_STATION, SURF_ROAD, SURF_TOWN, type Landscape, type Shed, type Town } from "../../landscape";
 import { onFelt, STREET_FELT_HALF } from "./roads";
+import { rowOpenings } from "../../roads/grow-town";
 import { STATION_ROOF_TOP } from "../../landscape/sign";
 import { TRACK_WIDTH } from "../../track";
 import { addPart } from "../blender-models";
+import { woodUv } from "../wood-uv";
 import { stationTheme } from "../../game/touches";
 import type { Materials } from "../materials";
 import type { Batcher } from "./batcher";
@@ -232,7 +234,7 @@ export function townLooks(seed: number, town: Town): Look[] {
  * themselves are catalogue models placed as props (see `src/props/towns.ts`); their doors are at the middle of their
  * fronts, facing the town centre. Returns nothing to cast contact shadows (props stand on their own).
  */
-export function buildTown(land: Landscape, town: Town, mats: Materials, b: Batcher): { cx: number; cz: number; w: number; d: number }[] {
+export function buildTown(land: Landscape, town: Town, mats: Materials, b: Batcher, rows = true): { cx: number; cz: number; w: number; d: number }[] {
   const looks = townLooks(land.seed, town);
   const doors: Point[] = town.buildings.map((bld, k) => {
     const fp = footprintOf(land, town, bld.cells, looks[k], bld.front);
@@ -241,7 +243,19 @@ export function buildTown(land: Landscape, town: Town, mats: Materials, b: Batch
   });
   for (const p of townFurniture(land, town, doors)) furniture(b, mats, p);
   for (const i of townGreens(land, town)) green(land, i, mats, b);
+  // Towns in rows: an opening in a row that no side street has taken is a small paved place, so a street has no holes.
+  if (rows) for (const i of rowOpenings(land.grid, { centre: town.centre, heading: town.station.heading, cells: town.cells, buildings: town.buildings })) pavedPlace(land, i, mats, b);
   return [];
+}
+
+/**
+ * An opening in a row (`rowOpenings`): the rows' pavement carried across it, flat, so the street has no hole. Nothing
+ * stands on it: the player's track or a prop may be there (this dressing sees only the map's squares), and a side
+ * street laid through it later takes its place.
+ */
+function pavedPlace(land: Landscape, i: number, mats: Materials, b: Batcher): void {
+  const g = land.grid;
+  b.add(mats.lacquer("#d8d0bf"), new RoundedBoxGeometry(CELL, 2.4, CELL, 2, 0.6).translate(g.centreX(g.colOf(i)), g.groundY(i) + 1.2, g.centreZ(g.rowOf(i))));
 }
 
 /** A town's greens: its squares with nothing on them (a house moved away, or not yet built on). */
@@ -276,13 +290,30 @@ function green(land: Landscape, i: number, mats: Materials, b: Batcher): void {
 }
 
 /**
+ * How long the station house's roof is flat on top, along the station (mm): the town's sign stands on it, its posts 28
+ * either side of the middle and 2.4 thick (`landscape-view.ts`).
+ */
+export const STATION_ROOF_FLAT = 64;
+
+/** A hipped roof `w` along x by `d`, `h` high about its middle, sloping in on all four sides to a flat top `top` of its size. */
+function hippedRoof(w: number, d: number, h: number, top: number): BufferGeometry {
+  // (A four-sided frustum, a square turned to its sides, stretched to the roof's plan; flat-shaded.)
+  const g = new CylinderGeometry(top * Math.SQRT1_2, Math.SQRT1_2, h, 4, 1).rotateY(Math.PI / 4).scale(w, 1, d).toNonIndexed();
+  g.computeVertexNormals();
+  return g;
+}
+
+/**
  * The fixed station: platform with a yellow edge line, a canopy over both platform and track (trains run under the
  * roof, as with a wooden toy station) and a little beech station house.
  */
-export function buildStation(town: Town, mats: Materials, b: Batcher): void {
+export function buildStation(town: Town, mats: Materials, b: Batcher, rows = true): void {
   const place = stationPlace(town);
   const side = TRACK_WIDTH / 2;
-  b.add(mats.blockWood, place(new RoundedBoxGeometry(196, 14, 38, 2, 2.5), 108, side + 21, 7));
+  // (Its top is laid with boards, across it, a dark line apart: the slab stops short of them.)
+  b.add(mats.blockWood, place(woodUv(new RoundedBoxGeometry(196, 13.5, 38, 2, 2.5)), 108, side + 21, 6.75));
+  const BOARD = 7.5;
+  for (let k = 0; k < 25; k++) b.add(mats.blockWood, place(woodUv(new BoxGeometry(BOARD - 0.6, 1, 32), true), 108 + (k - 12) * BOARD, side + 22.5, 13.5));
   b.add(mats.lacquer("#e6b52c"), place(new RoundedBoxGeometry(196, 2, 4, 1, 0.8), 108, side + 4, 14.5));
   // Canopy posts: on the platform, and opposite them beside the track.
   for (const t of [36, 108, 180]) addPart(b, mats, "canopy-post-62", (g) => place(g, t, side + 30, 14));
@@ -291,10 +322,28 @@ export function buildStation(town: Town, mats: Materials, b: Batcher): void {
   const canopyMid = (side + 34 - CANOPY_FAR) / 2;
   // Each town's station in its own colours, from its name (`stationTheme`): the canopy, the house's roof, the bunting.
   const theme = stationTheme(town.name);
+  // The platform's deck runs on back under the house, so the house stands on it at the platform's height rather than
+  // hanging 14 over the felt behind it (2026-11-26: "the station just floats there"). In the platform's wood: no new
+  // material or draw. (From just inside the platform's back edge to the house's back wall, within the station's
+  // footprint: `STATION_L_MAX`.)
+  b.add(mats.blockWood, place(woodUv(new RoundedBoxGeometry(HOUSE_PLINTH.along, 14, HOUSE_PLINTH.across, 2, 2.5)), 108, side + HOUSE_PLINTH.mid, 7));
   b.add(mats.lacquer(theme.canopy), place(new RoundedBoxGeometry(176, 4, canopyW, 1, 1.5), 108, canopyMid, CANOPY_Y + 2));
   b.add(mats.lacquer("#fbf6ec"), place(new RoundedBoxGeometry(178, 3, canopyW + 2, 1, 1.2), 108, canopyMid, CANOPY_Y - 0.5));
-  b.add(mats.blockWood, place(new RoundedBoxGeometry(70, 46, 30, 2, 2.5), 108, side + 58, 14 + 23));
-  b.add(mats.lacquer(theme.roof), place(new RoundedBoxGeometry(80, 5, 38, 1, 1.5), 108, side + 58, STATION_ROOF_TOP - 2.5));
+  if (rows) {
+    // Towns in rows: the house as the town's buildings are, painted walls over a band in the canopy's colour, under a
+    // hipped roof (its flat top where the lid's was: the town's sign stands on it).
+    b.add(mats.lacquer("#f3e7cb"), place(new RoundedBoxGeometry(70, 46, 30, 2, 2), 108, side + 58, 14 + 23));
+    b.add(mats.lacquer(theme.canopy), place(new RoundedBoxGeometry(70.8, 7, 30.8, 1, 1), 108, side + 58, 14 + 3.5));
+    b.add(mats.lacquer(theme.roof), place(hippedRoof(82, 40, 9, STATION_ROOF_FLAT / 82), 108, side + 58, STATION_ROOF_TOP - 4.5));
+    stationJoinery(mats, b, place, side, theme.canopy);
+  } else {
+    b.add(mats.blockWood, place(new RoundedBoxGeometry(70, 46, 30, 2, 2.5), 108, side + 58, 14 + 23));
+    b.add(mats.lacquer(theme.roof), place(new RoundedBoxGeometry(80, 5, 38, 1, 1.5), 108, side + 58, STATION_ROOF_TOP - 2.5));
+  }
+  // The canopy's carved edge: a brass line under its lip, and a bracket each side of each post on the platform.
+  for (const s of [-1, 1]) b.add(mats.lacquer(BRASS), place(new BoxGeometry(178.6, 0.8, 0.6), 108, canopyMid + (s * (canopyW + 2)) / 2, CANOPY_Y + 1.4));
+  for (const t of [36, 108, 180])
+    for (const s of [-1, 1]) b.add(mats.lacquer("#f0ebe0"), place(new BoxGeometry(1.4, 11, 1.4).rotateZ(s * -0.8), t + s * 5.2, side + 30, CANOPY_Y - 6.4));
   // Bunting along the canopy's platform edge: a cord, and little flags hanging from it in the town's colours.
   const edge = side + 34 + 0.8;
   b.add(mats.lacquer("#fbf6ec"), place(new BoxGeometry(170, 0.5, 0.5), 108, edge, CANOPY_Y - 1.2));
@@ -331,6 +380,58 @@ export function buildStation(town: Town, mats: Materials, b: Batcher): void {
   if (who & 4) traveller(b, mats, facing(170, 27));
   // (The peg-doll passengers waiting on the platform are drawn apart, by `buildWaiting`: their number can change.)
 }
+
+const BRASS = "#d9a93a";
+const JOINERY = "#fbf6ec";
+
+/**
+ * The station house's carved woodwork, as the town's buildings have (tools/blender/bldg_rows.py): boards up its
+ * corners, a cornice on dentils under the eaves, a rail over its painted band, framed windows with sills and shutters
+ * on every side (its back faces the street), and a hood over the door.
+ */
+function stationJoinery(mats: Materials, b: Batcher, place: (g: BufferGeometry, t: number, l: number, y: number) => BufferGeometry, side: number, trim: string): void {
+  const wood = mats.lacquer(JOINERY);
+  const T = 108, L = side + 58, HALF_T = 35, HALF_L = 15, FOOT = 14, EAVES = 60;
+  const bar = (m: Material, along: number, tall: number, across: number, t: number, l: number, y: number) => b.add(m, place(new BoxGeometry(along, tall, across), t, l, y));
+  for (const st of [-1, 1]) for (const sl of [-1, 1]) bar(wood, 3, 38, 3, T + st * (HALF_T - 0.9), L + sl * (HALF_L - 0.9), FOOT + 26);
+  // (Each course a little prouder than the last, so none share a face.)
+  bar(wood, 72, 1.4, 32, T, L, FOOT + 7.6);
+  bar(wood, 72.4, 2.2, 32.4, T, L, EAVES - 1.4);
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 12; k++) bar(wood, 2, 1.8, 1.6, T + (k - 5.5) * 5.8, L + s * (HALF_L + 0.6), EAVES - 3.3);
+    for (let k = 0; k < 5; k++) bar(wood, 1.6, 1.8, 2, T + s * (HALF_T + 0.6), L + (k - 2) * 5.8, EAVES - 3.3);
+  }
+  /** A window on a wall: `s` the way it looks (-1 the platform, 1 the street), or for an end wall (`end`) along t. */
+  const window = (at: number, s: number, end: boolean, pane: boolean) => {
+    const w = 12, h = 10, y = FOOT + 26;
+    const put = (m: Material, along: number, tall: number, out: number, off: number, up: number, proud: number) =>
+      end ? bar(m, out, tall, along, T + s * (HALF_T + proud), L + at + off, y + up) : bar(m, along, tall, out, T + at + off, L + s * (HALF_L + proud), y + up);
+    if (pane) {
+      put(wood, w + 2, h + 2, 0.8, 0, 0, 0.2);
+      put(mats.lacquer(PANE_COLOR), w, h, 0.8, 0, 0, 0.6);
+      put(wood, 1, h, 0.8, 0, 0, 0.9);
+      put(wood, w, 1, 0.7, 0, 0.8, 0.9);
+    }
+    put(wood, w + 4, 1.6, 2.4, 0, h / 2 + 1.8, 0.9);
+    put(wood, w + 4.6, 1.4, 3, 0, -h / 2 - 1.7, 0.9);
+    for (const e of [-1, 1]) {
+      put(mats.lacquer(trim), 3.6, h + 2, 1, e * (w / 2 + 3.4), 0, 0.5);
+      for (let k = 0; k < 4; k++) put(mats.lacquer(trim), 2.6, 1.3, 0.8, e * (w / 2 + 3.4), (k - 1.5) * 2.7, 1);
+    }
+  };
+  for (const t of [-22, 22]) window(t, -1, false, false);
+  for (const t of [-22, 0, 22]) window(t, 1, false, true);
+  for (const s of [-1, 1]) window(0, s, true, true);
+  // The door's hood, on two brackets, over its frame and under the clock.
+  bar(wood, 20, 1.4, 4, T, L - HALF_L - 1.8, FOOT + 26.4);
+  for (const s of [-1, 1]) bar(wood, 1.4, 3, 2.6, T + s * 8.6, L - HALF_L - 1.3, FOOT + 24.4);
+}
+
+/**
+ * The deck under the station house (mm, across measured from the track's edge): from inside the platform's back edge
+ * (it ends at 40) to the house's back wall (73), and a little longer along than the house (70).
+ */
+export const HOUSE_PLINTH = { along: 74, across: 35, mid: 38 + 35 / 2 } as const;
 
 /** Where the station house's clock is: along the station, across, and up (its face's centre). */
 const STATION_CLOCK_AT = [108, TRACK_WIDTH / 2 + 43, 14 + 36] as const;
@@ -459,9 +560,15 @@ function archedDoor(w: number, h: number, depth: number): BufferGeometry {
   return new ExtrudeGeometry(shape, { depth, bevelEnabled: false, curveSegments: 12 });
 }
 
+/** The engine shed's brick: the town's chimneys' (its slate is the church's), so it adds no material. */
+const SHED_BRICK = "#a5503a";
+
 /**
- * The engine shed: a long beech shed under a red gable roof, two tall arched green doors at the end facing along
- * its heading, printed windows down the sides and a vent on the ridge.
+ * The engine shed, in the yard buildings' look (the catalogue's `bldg-engine-shed`): a brick shed on a stone plinth
+ * under a slate roof with real gable ends, cream pilasters at its corners and a cream cornice along its eaves; two tall
+ * arched green doors at the end facing along its heading, a name board and a round window in the gable over them,
+ * printed windows on sills down the sides, a smoke vent on the ridge and a chimney. Its footprint (124 by 96) and its
+ * materials (all in the town's batch already) are as before.
  */
 export function buildShed(land: Landscape, shed: Shed, mats: Materials, b: Batcher): void {
   const y = land.grid.groundY(shed.cells[0]);
@@ -477,21 +584,61 @@ export function buildShed(land: Landscape, shed: Shed, mats: Materials, b: Batch
   const LEN = 124;
   const WIDE = 96;
   const WALL = 52;
-  b.add(mats.blockWood, place(new RoundedBoxGeometry(LEN, WALL, WIDE, 2, 2.5), 0, 0, WALL / 2));
-  // Gable roof, ridge running along the shed.
+  const brick = mats.lacquer(SHED_BRICK);
+  const slate = mats.lacquer(SLATE);
+  const cream = mats.lacquer(CREAM);
+  // The plinth (flush with the doors' end: the engines run in over it) and the body.
+  b.add(mats.lacquer("#d8d0bf"), place(new BoxGeometry(LEN + 3, 5, WIDE + 6), -1.5, 0, 2.5));
+  b.add(brick, place(new RoundedBoxGeometry(LEN, WALL, WIDE, 2, 2), 0, 0, WALL / 2));
+  // The gable ends: a brick prism under the roof (its ridge along a).
   const rise = WIDE * 0.42;
   const tri = new Shape();
-  tri.moveTo(-WIDE / 2 - OVERHANG, -1);
-  tri.lineTo(WIDE / 2 + OVERHANG, -1);
+  tri.moveTo(-WIDE / 2, 0);
+  tri.lineTo(WIDE / 2, 0);
   tri.lineTo(0, rise);
-  tri.lineTo(-WIDE / 2 - OVERHANG, -1);
-  const roof = new ExtrudeGeometry(tri, { depth: LEN + OVERHANG * 2, bevelEnabled: true, bevelSize: 1.2, bevelThickness: 1.2, bevelSegments: 2 });
-  // Authored with the ridge along z; turn it so the ridge runs along a (local x).
-  roof.translate(0, 0, -(LEN + OVERHANG * 2) / 2);
-  roof.rotateY(Math.PI / 2);
-  b.add(mats.lacquer("#c8442f"), place(roof, 0, 0, WALL));
-  b.add(mats.lacquer("#2a2b2e"), place(new RoundedBoxGeometry(30, 10, 14, 1, 1.5), 0, 0, WALL + rise + 3));
-  b.add(mats.lacquer("#c8442f"), place(new RoundedBoxGeometry(36, 3, 20, 1, 1), 0, 0, WALL + rise + 9));
+  tri.lineTo(-WIDE / 2, 0);
+  const gable = new ExtrudeGeometry(tri, { depth: LEN, bevelEnabled: false });
+  gable.translate(0, 0, -LEN / 2).rotateY(Math.PI / 2);
+  b.add(brick, place(gable, 0, 0, WALL - 0.5));
+  // The roof: two slate slabs over the gables, overhanging, and a capping along the ridge.
+  const slope = Math.atan2(rise, WIDE / 2);
+  const run = (WIDE / 2 + OVERHANG) / Math.cos(slope);
+  for (const side of [1, -1]) {
+    const slab = new RoundedBoxGeometry(LEN + OVERHANG * 2, 3, run, 1, 1);
+    slab.rotateX(side * slope);
+    // Its middle: halfway from the eave's edge to the ridge, lifted off the slope by half its thickness.
+    const l = (side * (WIDE / 2 + OVERHANG)) / 2;
+    const h = WALL + (rise - OVERHANG * Math.tan(slope)) / 2;
+    b.add(slate, place(slab, 0, l + side * Math.sin(slope) * 1.5, h + Math.cos(slope) * 1.5));
+  }
+  b.add(slate, place(new BoxGeometry(LEN + OVERHANG * 2, 2.6, 7), 0, 0, WALL + rise + 3));
+  // Cream trim: a cornice along both eaves, pilasters at the corners, bargeboards up the gables' edges.
+  for (const side of [1, -1]) {
+    b.add(cream, place(new BoxGeometry(LEN + 4, 4, 4), 0, side * (WIDE / 2), WALL - 2));
+    for (const end of [1, -1]) b.add(cream, place(new BoxGeometry(5, WALL - 4, 5), end * (LEN / 2 - 1.5), side * (WIDE / 2 - 1.5), (WALL - 4) / 2 + 4));
+  }
+  for (const end of [1, -1]) {
+    for (const side of [1, -1]) {
+      // (Under the roof's edge: on the slope, dropped by half its depth.)
+      const board = new BoxGeometry(2.4, 3, Math.hypot(WIDE / 2 + OVERHANG, rise + OVERHANG * Math.tan(slope)));
+      board.rotateX(side * slope);
+      const l = (side * (WIDE / 2 + OVERHANG)) / 2 - side * Math.sin(slope) * 1.5;
+      b.add(cream, place(board, end * (LEN / 2 + OVERHANG - 1.2), l, WALL + (rise - OVERHANG * Math.tan(slope)) / 2 - Math.cos(slope) * 1.5));
+    }
+    // A round window high in each gable: a cream ring round a pane.
+    const ring = new TorusGeometry(6, 1.5, 4, 14).rotateY(Math.PI / 2);
+    b.add(cream, place(ring, end * (LEN / 2 + 1), 0, WALL + 25));
+    b.add(mats.lacquer(PANE_COLOR), place(new CylinderGeometry(6, 6, 1, 14).rotateZ(Math.PI / 2), end * (LEN / 2 + 0.5), 0, WALL + 25));
+  }
+  // The name board over the doors: green, in a cream frame, in the gable's foot.
+  b.add(cream, place(new BoxGeometry(1.6, 9, 46), LEN / 2 + 0.8, 0, WALL + 6.5));
+  b.add(mats.lacquer("#2f5d3a"), place(new BoxGeometry(1.6, 6.4, 42), LEN / 2 + 1.6, 0, WALL + 6.5));
+  for (const l of [-14, -7, 0, 7, 14]) b.add(cream, place(new BoxGeometry(1, 2.2, 4.2), LEN / 2 + 2.6, l, WALL + 6.5));
+  // The smoke vent along the ridge, and a brick chimney with a cream cap on the roof's far side.
+  b.add(mats.lacquer("#2a2b2e"), place(new BoxGeometry(32, 8, 12), 0, 0, WALL + rise + 7));
+  b.add(slate, place(new BoxGeometry(38, 3, 18), 0, 0, WALL + rise + 12));
+  b.add(brick, place(new BoxGeometry(9, 26, 9), -LEN / 4, -WIDE / 4, WALL + rise / 2 + 6));
+  b.add(cream, place(new BoxGeometry(11, 2.4, 11), -LEN / 4, -WIDE / 4, WALL + rise / 2 + 19.6));
 
   // Doors on the front end (+a), facing out: authored facing +z, turned to face +a.
   const front = (g: BufferGeometry, l: number, h: number, out: number) => {
@@ -499,7 +646,7 @@ export function buildShed(land: Landscape, shed: Shed, mats: Materials, b: Batch
     return place(g, LEN / 2 + out, l, h);
   };
   for (const l of [-WIDE / 4, WIDE / 4]) addPart(b, mats, "shed-door", (g) => front(g, l, 0, 0));
-  // Printed windows down both sides.
+  // Printed windows down both sides, each on a cream sill.
   for (const side of [1, -1]) {
     for (const a of [-36, 0, 36]) {
       const face = (g: BufferGeometry, out: number) => {
@@ -507,6 +654,7 @@ export function buildShed(land: Landscape, shed: Shed, mats: Materials, b: Batch
         return place(g, a, side * (WIDE / 2 + out), 34);
       };
       addPart(b, mats, "shed-window", (g) => face(g, 0));
+      b.add(cream, place(new BoxGeometry(24, 2.4, 4), a, side * (WIDE / 2 + 1), 25));
     }
   }
 }

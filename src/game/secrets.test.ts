@@ -109,7 +109,8 @@ describe("secrets: found by laying track to them", () => {
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     const land = back.value.landscape;
-    expect(land.secretPlan!.filter((p) => !p.alt)).toHaveLength(6);
+    // (Six secrets and the summit's peak, the game arc's first wonder.)
+    expect(land.secretPlan!.filter((p) => !p.alt)).toHaveLength(7);
     for (const p of land.secretPlan!) expect(land.grid.hasPlot(p.px, p.pz)).toBe(false);
   });
 });

@@ -28,6 +28,8 @@ export interface LinesViewHandlers {
   turnRound(id: number): void;
   /** A new line: the sheet with no line yet, made at the first place tapped (no train needed). */
   newLine(): void;
+  /** Open the Routes "Learn more" explainer sheet. */
+  learnMore?(): void;
   close(): void;
 }
 
@@ -130,15 +132,35 @@ export class LinesView {
     this.shownKey = key;
     const trains = rows.reduce((n, r) => n + r.trains, 0);
     this.count.textContent = rows.length === 0 ? "" : `${rows.length} ${rows.length === 1 ? "line" : "lines"} · ${trains} ${trains === 1 ? "train" : "trains"}`;
+    // (A keyboard on a line's row stays on it: made again as any line's words change, about once a second on a busy map,
+    // the list sent it back to the page's start.)
+    const at = document.activeElement as HTMLElement | null;
+    const focused = at && this.list.contains(at) ? at.dataset.line : undefined;
     this.list.innerHTML = "";
     if (rows.length === 0) {
       const none = document.createElement("div");
       none.className = "lines-none";
-      none.textContent = "No lines yet. Tap + New line, then the places it should stop at";
+      const msg = document.createElement("div");
+      msg.textContent = "No lines yet. Tap + New line, then the places it should stop at";
+      none.append(msg);
+      if (this.handlers.learnMore) {
+        const more = document.createElement("button");
+        more.className = "learn-more lines-learn";
+        more.textContent = "Learn more about routes";
+        more.addEventListener("click", (e) => {
+          e.stopPropagation();
+          this.handlers.learnMore?.();
+        });
+        none.append(more);
+      }
       this.list.append(none);
       return;
     }
-    for (const r of sorted) this.list.append(this.row(r));
+    for (const r of sorted) {
+      const wrap = this.row(r);
+      this.list.append(wrap);
+      if (focused === String(r.id)) (wrap.firstElementChild as HTMLElement).focus({ preventScroll: true });
+    }
   }
 
   private row(r: LineRow): HTMLElement {
@@ -184,7 +206,9 @@ export class LinesView {
     meta.className = "lines-meta";
     const trains = document.createElement("span");
     trains.className = "lines-trains";
+    // (No trains: the stamp beside it says so; a 🚂 0 said it twice. Final critique 2026-11-16.)
     trains.textContent = `🚂 ${r.trains}`;
+    trains.hidden = r.trains === 0;
     trains.setAttribute("aria-label", `${r.trains} ${r.trains === 1 ? "train" : "trains"}`);
     meta.append(trains);
     if (r.carries) {
@@ -220,6 +244,7 @@ export class LinesView {
         e.stopPropagation();
         this.handlers.turnRound(r.id);
       });
+      again.dataset.line = String(r.id);
       note.append(text, again);
       wrap.append(note);
     }

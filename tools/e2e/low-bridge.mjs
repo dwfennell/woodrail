@@ -6,7 +6,9 @@
 // points, with a train or a signal on the straights, saying why. A Long straight laid on under a bridge already
 // standing digs one too, and so does Draw, across a line from a ramp's top. On a hilltop (cut into the hill); refused
 // across a road, and a road refused across one; Draw on the ground under a standing bridge. Off a hill's edge (the
-// underpass's block on a plinth down to the felt), with a Bridge and a Curved bridge; refused into a hillside.
+// underpass's block on a plinth down to the felt), with a Bridge and a Curved bridge; refused into a hillside. Then a
+// reload: every underpass still open (the felt's holes, the hills' cuts) and its bridge a girder span. And bridges two
+// levels up meeting over a line on the ground: no end pier put down onto it (`openEnds`), a train run under the joint.
 //
 // Groups (`-- --list`, E2E_ONLY=hill-edge,…: scripts/e2e/lib/groups.mjs, docs/agents/e2e.md): one page, each group
 // building its own place to work (road-over and costs put down an underpass first when run alone).
@@ -70,7 +72,11 @@ async function openSandbox() {
   await settle();
   await p.keyboard.press("Escape");
   await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
-  // What the game says: toasts and refusals.
+  await listen();
+}
+
+/** What the game says, toasts and refusals, kept in `window.__said` (again after a reload). */
+async function listen() {
   await p.evaluate(() => {
     const h = window.woodrail.hud;
     window.__said = [];
@@ -134,12 +140,14 @@ const snap = async (name) => {
  * A place for a case: where the game's own track rules clear the ground line and the ramp (a setup shortcut: where
  * to build). `lower`: the ground line's pieces relative to (X, Z); `ramp`: the ramp's pose relative to (X, Z).
  */
-const build = (lower, ramp, extra = [], clear = [], dig = []) =>
+const build = (lower, ramp, extra = [], clear = [], dig = [], digTop = null) =>
   p.evaluate(
-    async ([lower, ramp, extra, clear, dig]) => {
+    async ([lower, ramp, extra, clear, dig, digTop]) => {
       const w = window.woodrail;
       const { trackBlock } = await import("/src/game/track-rules.ts");
       const { planUnderpass } = await import("/src/game/underpass-dig.ts");
+      const { getPieceDef } = await import("/src/track/pieces.ts");
+      const { transformPose } = await import("/src/track/math.ts");
       const rules = w.interaction.rules;
       const at = (q, X, Z) => ({ ...q, pose: { x: X + q.pose.x, z: Z + q.pose.z, heading: q.pose.heading }, y: q.y ?? 0, flipped: q.flipped ?? false });
       const t = w.controls.target;
@@ -159,10 +167,19 @@ const build = (lower, ramp, extra = [], clear = [], dig = []) =>
           // (Where the case digs an underpass, the game's own plan for it there (flat open ground under the bridge, by
           // the line just laid): else taken up again and the next spot tried. Without it, the spot found depended on
           // where the groups before had left the camera, and on CI after diagonal's it was rough ground: refused.)
-          const ok = dig.every((q) => {
-            const b = at(q, X, Z);
-            return planUnderpass(rules, b.type, b.flipped, b.pose, b.y, -1)?.kind === "dig";
-          });
+          // (`digTop`: the same for a bridge of that type laid on at the ramp's top, as `crossing` lays it.)
+          const top = () => {
+            const q = w.layout.getPiece(r);
+            const k = getPieceDef(q.type, q.flipped).connectors[1];
+            const e = transformPose(q.pose, k.pose, { x: 0, z: 0, heading: 0 });
+            return planUnderpass(rules, digTop, false, { x: e.x, z: e.z, heading: e.heading }, q.y + k.y, -1)?.kind === "dig";
+          };
+          const ok =
+            dig.every((q) => {
+              const b = at(q, X, Z);
+              return planUnderpass(rules, b.type, b.flipped, b.pose, b.y, -1)?.kind === "dig";
+            }) &&
+            (digTop === null || (typeof r === "number" && r >= 0 && top()));
           if (!ok) {
             for (const id of [...more, r, ...lo].reverse()) if (typeof id === "number" && id >= 0) w.editor().remove(id);
             continue;
@@ -172,7 +189,7 @@ const build = (lower, ramp, extra = [], clear = [], dig = []) =>
       }
       return null;
     },
-    [lower, ramp, extra, clear, dig],
+    [lower, ramp, extra, clear, dig, digTop],
   );
 
 /** The ramp's top end, in the world. */
@@ -231,8 +248,13 @@ const LINE = [0, 216, 432, 648, 864].map((x) => ({ type: "straight-216", pose: {
  * One case: the line, a ramp up to where the bridge goes, the bridge from the tray onto the ramp's top. `ramp` is the
  * ramp's pose relative to the line's start; the crossing is near (X + 540, Z).
  */
-async function crossing(name, key, lower, ramp, before = async () => {}, clear = []) {
-  const at = await build(lower, ramp, [], clear);
+/**
+ * `digs`: the case expects the bridge laid at the ramp's top to dig an underpass there (once whatever `before` puts in
+ * the way is moved): the spot found is one where the game's own plan digs, not rough ground, which refuses it for
+ * another reason ("needs flat open ground": CI, the train case, 2026-11-29 and 2026-12-07, passing on retry).
+ */
+async function crossing(name, key, lower, ramp, before = async () => {}, clear = [], digs = false) {
+  const at = await build(lower, ramp, [], clear, [], digs ? key.replace(/^piece:/, "") : null);
   if (!at) {
     check(`${name}: room for it`, false, "no open ground");
     return null;
@@ -253,7 +275,7 @@ async function crossing(name, key, lower, ramp, before = async () => {}, clear =
 
 // 1. Square on: a Bridge onto a ramp up across the line.
 suite.add("square", async () => {
-  const c = await crossing("square on", "piece:bridge", LINE, { type: "ramp", pose: { x: 540, z: -252, heading: Math.PI / 2 } });
+  const c = await crossing("square on", "piece:bridge", LINE, { type: "ramp", pose: { x: 540, z: -252, heading: Math.PI / 2 } }, undefined, [], true);
   if (c) {
     check("square on: the bridge goes down one level up", c.r.id !== null && c.after.bridgeY === 48, JSON.stringify({ id: c.r.id, ghost: c.r.ghost, msgs: c.msgs }));
     check("square on: an underpass is dug under it", c.after.underpasses.length === c.before.underpasses.length + 1, JSON.stringify(c.after.underpasses));
@@ -398,7 +420,7 @@ suite.add("train", async () => {
       const t = w.sim.addTrainAround(["engine", "hopper"], { pieceId: lo, pathIndex: 0, s: 108, reversed: false });
       window.__standing = t.kind === "placed" ? t.trainId : null;
     }, at.lo[2]);
-  });
+  }, [], true);
   if (c) {
     check("train on it: no underpass dug, no bridge put down over the line", c.after.underpasses.length === c.before.underpasses.length && c.r.id === null, JSON.stringify({ id: c.r.id, ghost: c.r.ghost }));
     check("train on it: it says a train's on the track under the bridge", c.msgs.some((m) => /A train's on the track under the bridge/.test(m)), JSON.stringify(c.msgs));
@@ -418,7 +440,7 @@ suite.add("signal", async () => {
       const { connectorRef } = await import("/src/track/layout.ts");
       window.woodrail.editor().addSignal(connectorRef(lo, 0));
     }, at.lo[2]);
-  });
+  }, [], true);
   if (c) {
     check("signal on it: no underpass dug", c.after.underpasses.length === c.before.underpasses.length && c.r.id === null, JSON.stringify({ id: c.r.id }));
     check("signal on it: it says to move the signal off", c.msgs.some((m) => /A signal is on the track under the bridge/.test(m)), JSON.stringify(c.msgs));
@@ -903,6 +925,173 @@ suite.add("draw-under", async () => {
     await look(at.X + 756, at.Z, [0.7, 0.9, 0.9], 640, 10);
     await snap("low-bridge-2-drawn-under.jpg");
   }
+});
+
+// 14. Reloaded (QA 2026-11-22: "after reloading a save the underpass is filled in"): the game continued from its
+// autosave keeps every underpass, on the felt and on a hill, open: the same pieces, the felt's holes cut for the ground
+// ones (a fresh landscape view had none until the next track edit, so the felt covered the dip), the hills cut the same
+
+// A line of bridges two levels up over a line on the ground, their joint right over it: neither bridge puts its end
+// pier down onto the line (the span ends there, `openEnds`), and a train runs along the line under the joint. The
+// first bridge is put down by the editor (setup); the second is laid from the tray onto its end, as a player does.
+suite.add("open-end", async () => {
+  const at = await build(LINE, { type: "bridge", pose: { x: 540, z: -216, heading: Math.PI / 2 }, y: 96 });
+  if (!at) return check("open end: room for it", false, "no open ground");
+  const top = await rampTop(at.ramp);
+  check("open end: the first bridge's end is over the line, two levels up", Math.abs(top.x - (at.X + 540)) < 1 && Math.abs(top.z - at.Z) < 1 && top.y === 96, JSON.stringify(top));
+  await look(at.X + 540, at.Z, [0.9, 0.6, 0.75], 700);
+  await settle();
+  const r = await lay("piece:bridge", await screen(top.x - 6 * Math.cos(top.heading), top.y, top.z - 6 * Math.sin(top.heading)));
+  const placed = await p.evaluate(async ([a, b]) => {
+    const w = window.woodrail;
+    const { pieceOfRef } = await import("/src/track/layout.ts");
+    const q = b === null ? null : w.layout.getPiece(b);
+    const joined = b !== null && [...w.layout.joints()].some((j) => new Set([pieceOfRef(j.a), pieceOfRef(j.b)]).size === 2 && [a, b].includes(pieceOfRef(j.a)) && [a, b].includes(pieceOfRef(j.b)));
+    // What stands under the first bridge's far end (its start, s = 0): an earlier group's lower line or ramp, the map's
+    // road. Each piece on the layout near it asked alone (a layout of the bridge and it), and the roads alone.
+    const { roadUnder } = await import("/src/roads/under.ts");
+    const { Layout } = await import("/src/track/layout.ts");
+    const { openEnds, OPEN_START } = await import("/src/track/open-ends.ts");
+    const pa = w.layout.getPiece(a);
+    const levels = w.bridgeLevelsOf(pa);
+    const under = [];
+    for (const id of w.layout.pieceIds()) {
+      if (id === a || id === b || w.layout.isLifted(id)) continue;
+      const o = w.layout.getPiece(id);
+      if (Math.hypot(o.pose.x - pa.pose.x, o.pose.z - pa.pose.z) > 600) continue;
+      const l = new Layout();
+      const me = l.addPiece(pa.type, pa.pose, pa.y, pa.flipped);
+      l.addPiece(o.type, o.pose, o.y, o.flipped);
+      if (openEnds(l, l.getPiece(me), levels, me) & OPEN_START) under.push({ id, type: o.type, y: o.y, x: Math.round(o.pose.x), z: Math.round(o.pose.z) });
+    }
+    const alone = new Layout();
+    const me = alone.addPiece(pa.type, pa.pose, pa.y, pa.flipped);
+    const road = !!(openEnds(alone, alone.getPiece(me), levels, me, (x, z, below) => roadUnder(w.landscape, x, z, below)) & OPEN_START);
+    return { y: q?.y ?? null, joined, open: [w.openEndsOf(pa, a), q ? w.openEndsOf(q, b) : null], farEnd: { x: Math.round(pa.pose.x), z: Math.round(pa.pose.z), under, road } };
+  }, [at.ramp, r.id]);
+  check("open end: a Bridge from the tray goes on at the first's end, joined, two levels up", r.id !== null && placed.y === 96 && placed.joined, JSON.stringify({ ...placed, ghost: r.ghost }));
+  // OPEN_END on the first (its far end at the joint); the second's end at the joint, whichever way it was laid. The
+  // first's other end is open too only where something lower stands under it: run after the other groups, the spot
+  // found can be over a line or ramp one of them left (said in farEnd.under), or the map's road; on clean ground, not.
+  const farOpen = placed.farEnd.under.length > 0 || placed.farEnd.road;
+  check(
+    `open end: each bridge leaves out its pier at the joint${farOpen ? ", and the first at its far end, over what's there" : ", and only there"}`,
+    placed.open[0] === (farOpen ? 3 : 2) && (placed.open[1] === 1 || placed.open[1] === 2),
+    JSON.stringify({ open: placed.open, farEnd: placed.farEnd }),
+  );
+  // What's drawn: a ray along the line under the joint (a car's height up, and either side of its middle) hits nothing
+  // of the bridges' till well past the joint. With the piers there, it struck the first at 20 mm short of it.
+  await settle();
+  const hits = await p.evaluate(([x, z]) => {
+    const w = window.woodrail;
+    const R = w.interaction.picker.raycaster.constructor;
+    const V = w.camera.position.constructor;
+    const ray = new R();
+    const track = [];
+    w.scene.traverse((o) => o.userData?.kind === "track" && o.visible && track.push(o));
+    const out = [];
+    for (const dz of [-12, 0, 12]) {
+      for (const y of [20, 40, 60]) {
+        ray.set(new V(x - 150, y, z + dz), new V(1, 0, 0));
+        ray.far = 300;
+        const h = ray.intersectObjects(track, false)[0];
+        out.push(h ? Math.round(h.point.x - x) : null);
+      }
+    }
+    return out;
+  }, [at.X + 540, at.Z]);
+  check("open end: no column stands on the line under the joint (nothing drawn there from the ground to the deck)", hits.every((h) => h === null), JSON.stringify(hits));
+  // The payoff: a train runs along the line under the joint and on past it.
+  const run = await p.evaluate(
+    async ([lo0, cx]) => {
+      const w = window.woodrail;
+      const { createSnapshot } = await import("/src/sim/sim.ts");
+      // (Harness shortcut: the train put down and started by the sim: the bridges' ends are the test.)
+      const t = w.sim.addTrainAround(["engine", "passenger", "passenger", "caboose"], { pieceId: lo0, pathIndex: 0, s: 108, reversed: false });
+      if (t.kind !== "placed") return { placed: t.kind };
+      const ids = w.sim.getTrain(t.trainId).cars.map((c) => c.id);
+      w.sim.setLever(ids[0], 1);
+      const snap = createSnapshot();
+      const under = new Set();
+      let front = -Infinity;
+      for (let k = 0; k < 4000; k++) {
+        w.sim.tick();
+        w.sim.writeSnapshot(snap);
+        for (let c = 0; c < snap.count; c++) {
+          if (Math.abs(snap.transforms[c * 6] - cx) < 20) under.add(snap.ids[c]);
+          if (snap.ids[c] === ids[0]) front = Math.max(front, snap.transforms[c * 6]);
+        }
+        if (under.size === ids.length && front > cx + 400) break;
+      }
+      w.sim.setLever(ids[0], 0);
+      const derailed = w.sim.getTrain(t.trainId)?.derailed ?? false;
+      return { trainId: t.trainId, under: under.size, cars: ids.length, front: Math.round(front - cx), derailed };
+    },
+    [at.lo[0], at.X + 540],
+  );
+  check("open end: a train runs along the line under the joint and on past it", run.under === run.cars && run.front > 300 && !run.derailed, JSON.stringify(run));
+  // The picture: the train back under the joint.
+  await p.evaluate(([tid, lo]) => {
+    const w = window.woodrail;
+    w.sim.removeTrain(tid);
+    const t = w.sim.addTrainAround(["engine", "passenger", "passenger", "caboose"], { pieceId: lo, pathIndex: 0, s: 160, reversed: false });
+    window.__photoTrain = t.trainId;
+    w.invalidate?.();
+  }, [run.trainId, at.lo[2]]);
+  await look(at.X + 540, at.Z, [0.9, 0.45, 0.8], 700, 40);
+  await snap("low-bridge-phone-open-end.jpg");
+  await p.evaluate(() => window.woodrail.sim.removeTrain(window.__photoTrain));
+});
+// under the hilltop ones, the bridges over them still girder spans.
+const groundCuts = () =>
+  p.evaluate(async () => {
+    const w = window.woodrail;
+    const { underpassHoles } = await import("/src/track/underpass.ts");
+    const { hillsOf } = await import("/src/landscape/hill-shape.ts");
+    const hills = hillsOf(w.landscape.grid);
+    const pieces = [...w.layout.pieceIds()].map((i) => ({ id: i, ...w.layout.getPiece(i) }));
+    const under = pieces
+      .filter((q) => q.type === "underpass")
+      .map((q) => {
+        const mx = q.pose.x + 144 * Math.cos(q.pose.heading);
+        const mz = q.pose.z + 144 * Math.sin(q.pose.heading);
+        return `${q.id}@${q.pose.x.toFixed(1)},${q.pose.z.toFixed(1)},${q.y.toFixed(1)} ground ${hills.groundAt(mx, mz).toFixed(1)}`;
+      });
+    const spans = pieces.filter((q) => q.type.startsWith("bridge") && JSON.stringify(w.archFloorsOf(q)) === "[-1]").map((q) => q.id);
+    return {
+      under,
+      onFelt: pieces.filter((q) => q.type === "underpass" && q.y <= 0.5).length,
+      holes: w.landscapeView.feltHoles.length,
+      wanted: underpassHoles(w.layout).length,
+      spans,
+      count: pieces.length,
+    };
+  });
+suite.add("reload", async () => {
+  // (Run alone: a line through an underpass on the felt, put down by the editor.)
+  if ((await groundCuts()).onFelt === 0) await build([...LINE.slice(0, 1), { type: "underpass", pose: { x: 216, z: 0, heading: 0 } }, LINE[3]], { type: "ramp", pose: { x: 900, z: -400, heading: 0 } });
+  const was = await groundCuts();
+  check("reload: before, the felt has a hole for each underpass on it", was.onFelt > 0 && was.holes === was.wanted && was.holes >= was.onFelt, JSON.stringify(was));
+  const at = await p.evaluate(() => {
+    const w = window.woodrail;
+    const q = [...w.layout.pieceIds()].map((i) => w.layout.getPiece(i)).find((q) => q.type === "underpass" && q.y <= 0.5);
+    return { x: q.pose.x + 144 * Math.cos(q.pose.heading), z: q.pose.z + 144 * Math.sin(q.pose.heading) };
+  });
+  // Reloaded: saved on the way out (pagehide), continued from the title.
+  await p.reload();
+  await p.waitForFunction(() => !!window.woodrail && document.querySelector(".title-card.mode-sandbox .title-buttons .primary") !== null, null, { timeout: 240000 });
+  await p.evaluate(() => document.querySelector(".title-card.mode-sandbox .title-buttons .primary").click());
+  await p.waitForFunction(() => window.woodrail?.mode?.() === "sandbox" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
+  await settle();
+  await p.keyboard.press("Escape");
+  await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
+  await listen();
+  const now = await groundCuts();
+  check("reload: the same track, the same underpasses", now.count === was.count && JSON.stringify(now.under) === JSON.stringify(was.under), JSON.stringify({ was: was.under, now: now.under }));
+  check("reload: the felt still has a hole for each underpass on it (not felted over)", now.holes === now.wanted && now.holes === was.holes, JSON.stringify({ was: was.holes, now: now.holes, wanted: now.wanted }));
+  check("reload: the bridges over them still girder spans", JSON.stringify(now.spans) === JSON.stringify(was.spans), JSON.stringify({ was: was.spans, now: now.spans }));
+  await look(at.x, at.z, [0.7, 0.9, 0.9], 640, 10);
+  await snap("low-bridge-4-after-reload.jpg");
 });
 
 // Costs: the plan worked out on a pointer move over a line (fresh each spot), and the felt sheet cut again for the

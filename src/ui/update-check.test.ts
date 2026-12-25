@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { isNewer, MIN_GAP_MS, shouldCheck, startUpdateCheck } from "./update-check";
+import { isNewer, MIN_GAP_MS, shouldCheck, startUpdateCheck, updateQuietly } from "./update-check";
 
 describe("isNewer", () => {
   it("is false for the same build", () => expect(isNewer("abc", { build: "abc" })).toBe(false));
@@ -130,5 +130,17 @@ describe("startUpdateCheck", () => {
     fire(win.listeners, "focus");
     await flush();
     expect(onNewVersion).toHaveBeenCalledExactlyOnceWith("new");
+  });
+});
+
+describe("updateQuietly", () => {
+  it("takes a new build at once on the bare title screen", () => {
+    expect(updateQuietly({ playing: false, titleShown: true, sheetOpen: false })).toBe(true);
+  });
+  it("offers Update instead in play, or with Your games or the new-game page open", () => {
+    expect(updateQuietly({ playing: true, titleShown: false, sheetOpen: false })).toBe(false);
+    expect(updateQuietly({ playing: false, titleShown: true, sheetOpen: true })).toBe(false);
+    // (Neither playing nor the title: a game still loading.)
+    expect(updateQuietly({ playing: false, titleShown: false, sheetOpen: false })).toBe(false);
   });
 });

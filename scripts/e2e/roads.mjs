@@ -11,7 +11,7 @@ import { createServer } from "vite";
 import { pinClocksIn, stillIndustriesIn } from "./pin-clocks.mjs";
 import { groups } from "./lib/groups.mjs";
 import { batterySaverIn, mouseMoves, steps, testClockIn } from "./lib/fast.mjs";
-import { printEvents, watchBrowser, watchServer } from "./lib/page-watch.mjs";
+import { watchBrowser, watchServer } from "./lib/page-watch.mjs";
 
 const OUT = process.argv.slice(2).find((a) => !a.startsWith("--")) ?? "e2e-out";
 mkdirSync(OUT, { recursive: true });
@@ -266,7 +266,6 @@ const road = (i) => p.evaluate((i) => T.g().road[i], i);
 const toasts = () => p.evaluate(() => T.toasts());
 // A picture for a person to look at: slow under software drawing, and never a reason to stop the run.
 const shot = (name) => p.screenshot({ path: `${OUT}/${name}.png`, timeout: 60000 }).catch((e) => console.log(`(no picture ${name}: ${e.message.split("\n")[0]})`));
-const imp = (path) => `import(${JSON.stringify(path)})`;
 
 // The groups (E2E_ONLY, `-- --list`, resume: scripts/e2e/lib/groups.mjs; docs/agents/e2e.md): Sandbox's roads (A–J) on
 // one page, each section building on the roads the ones before laid; then Game mode's (K–X) on it, each on the route
@@ -321,6 +320,10 @@ const rotated = await road(G.line[3]);
 check("B2 Rotate turns it a quarter", rotated !== before && (rotated & 63) === (before & 63), `${before} -> ${rotated}`);
 await p.evaluate(() => window.woodrail.interaction.undo());
 check("B3 Undo puts the turn back", (await road(G.line[3])) === before);
+// Its card is still open, and stands over the bend at this size (the card's ✕ is where the bend is): a tap there would
+// close the card, not select the road. Clear first, so the tap lands on the road.
+await p.mouse.click(1100, 120);
+await frame();
 await tap(G.line[3]);
 await cardShown();
 await p.locator(".piece-card button", { hasText: "Delete" }).click();
@@ -341,7 +344,9 @@ await dragSquare(G.line[3], G.side);
 await settle();
 const camAfter = await p.evaluate(() => window.woodrail.controls.target.toArray());
 check("C1 dragging an unselected road pans the view, leaving the road", (await road(G.line[3])) !== 0 && (await road(G.side)) === 0 && camBefore.some((v, k) => Math.abs(v - camAfter[k]) > 1));
-await focusOn(G.line[1]);
+// The bend framed in the middle: with line[1] there, its card (now 460 px wide) stood over it, and the drag began on
+// the card.
+await focusOn(G.line[3]);
 await tap(G.line[3]);
 await cardShown();
 await dragSquare(G.line[3], G.side);
@@ -934,7 +939,6 @@ if (route && route.path.length <= 60) {
     }
     // Off toward the forest: it passes the crane.
     w.sim.setLever(engine, 1);
-    let left = 0;
     const out = { unloaded: 0, vanLeft: false };
     for (let k = 0; k < 120 * 90; k++) {
       w.sim.tick();
@@ -982,8 +986,8 @@ if (route && route.path.length <= 60) {
     w.learn("halts");
     w.learn("buses");
   });
-  // (The Industries tab shows its shelves as folders: the Lineside one opened, as a tap does.)
-  // (Pressed with the pointer, scrolled into view first: the Lineside shelf is the last on the tab, as kits-game does.)
+  // (The Industries tab shows its shelves as folders: the Stations one opened, as a tap does.)
+  // (Pressed with the pointer, scrolled into view first: the Stations shelf can be past the screen's edge, as kits-game does.)
   const press = async (selector, text) => {
     const at = await p.evaluate(
       ({ selector, text }) => {
@@ -1000,8 +1004,8 @@ if (route && route.path.length <= 60) {
   };
   const openLineside = async () => {
     await p.evaluate(() => document.querySelector('.tab[data-tab="industries"]')?.click());
-    await p.locator(".tray-item.tray-group", { hasText: "Lineside" }).first().waitFor({ state: "attached", timeout: 20000 }).catch(() => {});
-    await press(".tray-item.tray-group", "Lineside");
+    await p.locator(".tray-item.tray-group", { hasText: "Stations" }).first().waitFor({ state: "attached", timeout: 20000 }).catch(() => {});
+    await press(".tray-item.tray-group", "Stations");
     await p.locator(".tray-item", { hasText: "Bus stop" }).first().waitFor({ state: "visible", timeout: 20000 }).catch(() => {});
     await p.evaluate(() => [...document.querySelectorAll(".tray-item")].find((b) => b.textContent.includes("Bus stop"))?.scrollIntoView({ inline: "center" }));
   };
@@ -1019,7 +1023,7 @@ if (route && route.path.length <= 60) {
   }
   await openLineside();
   const shelf = await p.evaluate(() => [...document.querySelectorAll(".tray-item")].some((b) => b.offsetParent && b.textContent.includes("Bus stop")));
-  check("X1 Buses learned: the bus stop is on the Industries tab's Lineside shelf", shelf);
+  check("X1 Buses learned: the bus stop is on the Industries tab's Stations shelf", shelf);
   // Squares beside the station, nearest first, open grass (the prop's own rules say where it may go).
   const spots = await p.evaluate((a) => {
     const w = window.woodrail;

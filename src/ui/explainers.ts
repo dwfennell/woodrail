@@ -190,6 +190,54 @@ const ROUTE_STOP = svg(
   ].join(""),
 );
 
+const ROUTE_SHARE = svg(
+  [
+    // Two trains sharing one line between stops 1 and 2, passing on a loop.
+    `<rect x="10" y="18" width="36" height="12" rx="3" fill="#c98f58"/><rect x="214" y="18" width="36" height="12" rx="3" fill="#c98f58"/>`,
+    `<circle cx="28" cy="12" r="8" fill="${BLUE}"/><circle cx="232" cy="12" r="8" fill="${BLUE}"/>`,
+    `<text x="28" y="15.5" text-anchor="middle" font-family="Nunito, system-ui, sans-serif" font-size="10" font-weight="900" fill="#fff">1</text><text x="232" y="15.5" text-anchor="middle" font-family="Nunito, system-ui, sans-serif" font-size="10" font-weight="900" fill="#fff">2</text>`,
+    trackPath("M8 54 H64 C86 54 88 38 110 38 H150 C172 38 174 54 196 54 H252"),
+    trackPath("M64 54 C86 54 88 70 110 70 H150 C172 70 174 54 196 54"),
+    train(152, 38, RED, 2),
+    train(108, 70, BLUE, 2, true),
+  ].join(""),
+);
+
+const LOOP_PASS = svg(
+  [
+    // A passing loop on a single line: one train waits on one road while the other goes by on the other.
+    trackPath("M8 58 H52 C80 58 82 36 110 36 H150 C178 36 180 58 208 58 H252"),
+    trackPath("M52 58 C80 58 82 78 110 78 H150 C178 78 180 58 208 58"),
+    train(150, 36, RED, 2),
+    train(112, 78, BLUE, 2, true),
+    arrow(196, 22, 1),
+    label(132, 98 - 14, "waits here"),
+  ].join(""),
+);
+
+const LOOP_SHORT = svg(
+  [
+    // A loop shorter than the train: its tail is left over the points, and nothing gets by.
+    trackPath("M8 52 H82 C100 52 102 32 120 32 H140 C158 32 160 52 178 52 H252"),
+    trackPath("M82 52 C100 52 102 72 120 72 H140 C158 72 160 52 178 52"),
+    train(176, 72, BLUE, 4, false),
+    `<circle cx="86" cy="52" r="10" fill="none" stroke="${RED}" stroke-width="2.4"/>`,
+    label(86, 18, "tail on the points"),
+    label(218, 84, "too short", "middle"),
+  ].join(""),
+);
+
+const LOOP_WHERE = svg(
+  [
+    // A long single line between two stops, the loop halfway.
+    `<rect x="10" y="26" width="34" height="14" rx="3" fill="#c98f58"/><rect x="216" y="26" width="34" height="14" rx="3" fill="#c98f58"/>`,
+    trackPath("M8 58 H100 C114 58 116 44 130 44 H150 C164 44 166 58 180 58 H252"),
+    trackPath("M100 58 C114 58 116 72 130 72 H150 C164 72 166 58 180 58"),
+    label(140, 18, "halfway"),
+    arrow(140, 30, 1),
+  ].join(""),
+);
+
 // ---- the explainers --------------------------------------------------------------------------------------------
 
 export const EXPLAINERS: Readonly<Record<ExplainerId, Explainer>> = {
@@ -200,19 +248,19 @@ export const EXPLAINERS: Readonly<Record<ExplainerId, Explainer>> = {
     sections: [
       {
         heading: "Trains wait for the line ahead",
-        text: "A signal splits the track into blocks. One train at a time goes into a block: the next waits at the red signal till the track ahead is clear.",
+        text: "A signal splits the track into blocks. One train at a time enters a block: the next waits at red till it's clear. While placing one, the lit track shows the block it guards.",
         picture: SIGNAL_BLOCKS,
         alt: "A blue train waits at a red signal while a red train is on the line ahead.",
       },
       {
-        heading: "Two at a passing place",
-        text: "A signal looks one way only, so put them in pairs, one for each way. Put them at the ends of a loop or passing place, and two trains can share one line, passing there.",
+        heading: "One way or both, and where to put them",
+        text: "Signal puts a pair down for two-way track: put them at the ends of a passing loop, not inside it, and at least one train apart. On one-way lines, drag One way along the track the way trains go.",
         picture: SIGNAL_PAIRS,
         alt: "A passing loop with a train on each side, and a signal at each end.",
       },
       {
         heading: "Auto, Always red, Always green",
-        text: "Tap a signal for its card. Auto: red while a train is ahead, green when clear. Always red stops every train (a tap on the signal does too). Always green lets them by, but trains still never crash.",
+        text: "Tap a signal for its card. Auto is red while a train is ahead and green when clear. Always red stops every train. Always green lets them by, though trains still never crash.",
         picture: SIGNAL_MODES,
         alt: "Three signals: Auto with red and green lamps, Always red, and Always green.",
       },
@@ -223,7 +271,7 @@ export const EXPLAINERS: Readonly<Record<ExplainerId, Explainer>> = {
         alt: "A train waits at a signal before points; its route's way through is marked.",
       },
     ],
-    seeAlso: ["routes"],
+    seeAlso: ["routes", "loops"],
   },
   routes: {
     id: "routes",
@@ -248,8 +296,40 @@ export const EXPLAINERS: Readonly<Record<ExplainerId, Explainer>> = {
         picture: ROUTE_STOP,
         alt: "A train at a stop, dropping goods off and picking goods up.",
       },
+      {
+        heading: "Share a line",
+        text: "More than one train can run the same line: open a line and tap Add a train, or pick Run a line… on a train's card. Use + Pass by… to steer trains down a track without stopping.",
+        picture: ROUTE_SHARE,
+        alt: "Two trains, red and blue, sharing the same line between stop 1 and stop 2.",
+      },
     ],
-    seeAlso: ["signals"],
+    seeAlso: ["signals", "loops"],
+  },
+  loops: {
+    id: "loops",
+    title: "Passing loops",
+    intro: "Two roads side by side on a single line, where trains can pass.",
+    sections: [
+      {
+        heading: "Trains meet, and pass",
+        text: "On one track, two trains coming at each other stop nose to nose. A passing loop gives each its own road: one waits there while the other goes by.",
+        picture: LOOP_PASS,
+        alt: "A passing loop: a blue train waits on one road while a red train goes by on the other.",
+      },
+      {
+        heading: "Long enough for the train",
+        text: "Each road of a loop must fit your longest train, clear of the points at both ends. In a loop shorter than the train its tail stays on the points, and nothing gets by.",
+        picture: LOOP_SHORT,
+        alt: "A train in a loop too short for it, its tail over the points.",
+      },
+      {
+        heading: "Where to put one",
+        text: "Halfway along a long single line, or where two lines share track. More trains on a line want more loops: a train each between them.",
+        picture: LOOP_WHERE,
+        alt: "A long single line between two stops with a passing loop halfway.",
+      },
+    ],
+    seeAlso: ["signals", "routes"],
   },
 };
 

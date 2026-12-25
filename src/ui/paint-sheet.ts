@@ -1,6 +1,17 @@
 import { LIVERIES, ownColours, PAINT_COLOURS, paintState, stripeColours, type PaintState, type Stripe } from "../game/paint-shop";
 import type { Progress } from "../game/progress";
 import { townLevel } from "../game/towns";
+import { msg, say, tr, type Msg } from "../i18n";
+
+/** What each colour on the grid is called: its tooltip, and what a screen reader says (it read out "#2f6db5"). */
+export const PAINT_COLOUR_NAMES: Readonly<Record<string, Msg>> = {
+  "#f6f3ec": msg("White||a paint colour"), "#f0ebe0": msg("Cream||a paint colour"), "#f3d27a": msg("Pale yellow||a paint colour"), "#e6b52c": msg("Yellow||a paint colour"),
+  "#e07a2e": msg("Orange||a paint colour"), "#c8442f": msg("Red||a paint colour"), "#b0303f": msg("Crimson||a paint colour"), "#7a2a3a": msg("Maroon||a paint colour"),
+  "#e98aa8": msg("Pink||a paint colour"), "#6b3b7a": msg("Purple||a paint colour"), "#7fb7e0": msg("Sky blue||a paint colour"), "#2f6db5": msg("Blue||a paint colour"),
+  "#1f5aa6": msg("Royal blue||a paint colour"), "#1f3f73": msg("Navy blue||a paint colour"), "#2a8c8c": msg("Teal||a paint colour"), "#3c8f4e": msg("Green||a paint colour"),
+  "#2d6b3f": msg("Forest green||a paint colour"), "#1f4a2e": msg("Dark green||a paint colour"), "#a8c66c": msg("Lime green||a paint colour"), "#7a4a2a": msg("Brown||a paint colour"),
+  "#d9a93a": msg("Gold||a paint colour"), "#8d8f93": msg("Grey||a paint colour"), "#4a4b4e": msg("Dark grey||a paint colour"), "#2a2b2e": msg("Black||a paint colour"),
+};
 
 /**
  * The paint shop's sheet (game/paint-shop.ts): an engine's name, a swatch per livery (as it came first), and Paint.
@@ -182,8 +193,9 @@ export class PaintSheet {
       b.type = "button";
       b.className = `paint-colour${o[o.part] === c ? " chosen" : ""}`;
       b.dataset.colour = c;
-      b.title = c;
-      b.setAttribute("aria-label", `${o.part === "body" ? "Body" : "Trim"} ${c}`);
+      const colour = say(PAINT_COLOUR_NAMES[c]);
+      b.title = colour;
+      b.setAttribute("aria-label", o.part === "body" ? tr("Body: {colour}", { colour }) : tr("Trim: {colour}", { colour }));
       b.style.background = c;
       b.addEventListener("click", () => {
         o[o.part] = c;

@@ -58,10 +58,3 @@ export function walkTrack(layout: Layout, start: Cursor, dist: number, visit: Wa
   }
   return ADV_OK;
 }
-
-/** The distance (mm) from a cursor to the far end of the path it's on, the way it heads. */
-export function toPathEnd(layout: Layout, c: Cursor): number {
-  const piece = layout.getPiece(c.pieceId);
-  if (!piece) return 0;
-  return pathLength(getPieceDef(piece.type, piece.flipped).paths[c.pathIndex].geom) - c.s;
-}

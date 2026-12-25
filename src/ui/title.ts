@@ -6,18 +6,25 @@ import { blockWord } from "./blocks";
 export interface TitleHandlers {
   /** Play a mode: carry on with its autosave, or start it afresh. */
   play(mode: GameMode, fresh: boolean): void;
-  /** "Load a cloud save" (shown only when given: a build with a cloud): open the code entry over the title. */
+  /** "Load with a code" (shown only when given: a build with a cloud): open the code entry over the title. */
   loadCloud?(): void;
   /**
    * "Continue from cloud" on a mode's card (`setCloudOffers`): carry on with that railway. A message back: it couldn't
    * (offline, gone), said on the card under the button (the HUD's toasts don't show over the title).
    */
   continueCloud?(offer: TitleOffer): Promise<string | void>;
+  /** Game's "Your games" (shown while there's a game kept): the list of them. */
+  games?(): void;
 }
 
 export interface TitleOptions {
   /** Rendered tray pictures by key, to illustrate the cards (optional). */
   thumbnails?: ReadonlyMap<string, string> | null;
+  /**
+   * Said over "Load with a code", which is then the foot's main button: where this browser may forget the page's
+   * saves (an iPhone's in itch's frame), the code is the way back, and a returning player wants it first.
+   */
+  cloudNote?: string;
 }
 
 /** The pictures on the cards: a piece (carved before the title shows) and a train. */
@@ -51,6 +58,8 @@ export class TitleScreen {
   /** Each card's "Continue from cloud" row (hidden till there's a railway in the cloud to offer). */
   private readonly cloudRows = new Map<GameMode, HTMLElement>();
   private readonly handlers: TitleHandlers;
+  /** Game's "Your games". */
+  private gamesBtn: HTMLButtonElement | null = null;
 
   constructor(parent: HTMLElement, handlers: TitleHandlers, opts: TitleOptions = {}) {
     this.handlers = handlers;
@@ -79,6 +88,11 @@ export class TitleScreen {
       const go = button("Continue", `Carry on with your ${c.name.toLowerCase()} railway`, "chip text primary", () => handlers.play(c.mode, false));
       const fresh = button(c.fresh, c.freshTitle, "chip text", () => handlers.play(c.mode, true));
       buttons.append(go, fresh);
+      if (c.mode === "game" && handlers.games) {
+        this.gamesBtn = button("Your games", "Every game kept on this device: open, rename, copy or delete one", "chip text title-games", () => handlers.games!());
+        this.gamesBtn.hidden = true;
+        buttons.append(this.gamesBtn);
+      }
       this.continueBtns.set(c.mode, go);
       const cloudRow = document.createElement("div");
       cloudRow.className = "title-cloud-offer";
@@ -89,7 +103,14 @@ export class TitleScreen {
     }
     if (handlers.loadCloud) {
       const foot = this.root.querySelector<HTMLElement>(".title-foot")!;
-      foot.append(button("☁ Load a cloud save", "Carry on with a railway saved on another device: type its code", "title-cloud", () => handlers.loadCloud!()));
+      if (opts.cloudNote) {
+        const note = document.createElement("p");
+        note.className = "title-cloud-note";
+        note.textContent = opts.cloudNote;
+        foot.append(note);
+      }
+      foot.append(button("☁ Load with a code", "Carry on with a railway saved online: type its code (three words and four numbers)", `title-cloud${opts.cloudNote ? " main" : ""}`, () => handlers.loadCloud!()));
+      foot.classList.toggle("noted", !!opts.cloudNote);
       foot.hidden = false;
     }
     parent.appendChild(this.root);
@@ -99,7 +120,8 @@ export class TitleScreen {
    * Show the title. Continue appears for the modes that have a save it can load; one from an older version of the
    * game (`older`) can't, so there's no Continue, only the fresh start (the old save is kept aside, not lost).
    */
-  show(saved: Record<GameMode, boolean>, older: Partial<Record<GameMode, boolean>> = {}): void {
+  show(saved: Record<GameMode, boolean>, older: Partial<Record<GameMode, boolean>> = {}, games = 0): void {
+    if (this.gamesBtn) this.gamesBtn.hidden = games === 0;
     for (const [mode, b] of this.continueBtns) {
       const canContinue = saved[mode] && !older[mode];
       b.hidden = !canContinue;
@@ -162,7 +184,7 @@ export class TitleScreen {
   }
 }
 
-function button(label: string, title: string, cls: string, onClick: () => void): HTMLButtonElement {
+function button(label: string, title: string, cls: string, onClick: () => void | Promise<void>): HTMLButtonElement {
   const b = document.createElement("button");
   b.className = cls;
   b.textContent = label;
@@ -181,7 +203,7 @@ function button(label: string, title: string, cls: string, onClick: () => void):
     down = null;
     if (!tap || b.disabled || !b.isConnected || b.closest("[hidden]")) return;
     actedAt = e.timeStamp;
-    onClick();
+    void onClick();
   });
   window.addEventListener("pointercancel", (e) => {
     if (down && e.pointerId === down.id) down = null;
@@ -190,7 +212,7 @@ function button(label: string, title: string, cls: string, onClick: () => void):
   b.addEventListener("click", (e) => {
     e.stopPropagation();
     if (e.timeStamp - actedAt < 1000) return;
-    onClick();
+    void onClick();
   });
   return b;
 }

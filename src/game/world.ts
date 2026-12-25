@@ -1,13 +1,19 @@
+import { type Msg, msg, say, tr } from "../i18n";
 import {
   addPlotSecret,
   addStartSecret,
+  placeSecret,
   planSecrets,
+  planSummit,
+  frameOf,
+  frameToWorld,
   ringOf,
   type SecretPlan,
   addTrackPoints,
   adoptRegion,
   CELL,
   FEAT_BUILDING,
+  FEAT_DEPOT,
   FEAT_FIELD,
   FEAT_NONE,
   FEAT_RUIN,
@@ -37,6 +43,7 @@ import {
   type Town,
 } from "../landscape";
 import { Economy, type DepotRole } from "../economy";
+import { haltBaseName, nameHalt, townsInReach } from "./halt-names";
 import { Sim } from "../sim";
 import { isSecretKit, kitOf, Layout, LOOKOUT_KIT, METRO_KIOSK, METRO_KIT, OBSERVATORY_KIT, RISER_HEIGHT, SECRET_KINDS, secretKitOf, type PieceTypeId } from "../track";
 
@@ -48,53 +55,53 @@ import { addTownProps } from "../props/towns";
 
 export const depotPieceType = (kind: DepotKind): PieceTypeId => (kind === "forest" ? "depot-forest" : "depot-sawmill");
 
-export const DEPOT_NAMES: Record<Exclude<DepotRole, "town">, string> = {
-  forest: "Forest yard",
-  sawmill: "Sawmill",
-  workshop: "Workshop",
-  farm: "Farm yard",
-  mill: "Mill",
-  quarry: "Quarry",
-  warehouse: "Warehouse",
-  mine: "Mine",
-  foundry: "Foundry",
-  carpenter: "Carpenter's yard",
-  smithy: "Smithy",
-  power: "Power station",
-  harbour: "Harbour",
+export const DEPOT_NAMES: Record<Exclude<DepotRole, "town">, Msg> = {
+  forest: msg("Forest yard"),
+  sawmill: msg("Sawmill"),
+  workshop: msg("Workshop"),
+  farm: msg("Farm yard"),
+  mill: msg("Mill"),
+  quarry: msg("Quarry"),
+  warehouse: msg("Warehouse"),
+  mine: msg("Mine"),
+  foundry: msg("Foundry"),
+  carpenter: msg("Carpenter's yard"),
+  smithy: msg("Smithy"),
+  power: msg("Power station"),
+  harbour: msg("Harbour"),
   // (Named after its town: see `depotName`.)
-  school: "School",
-  dairy: "Dairy farm",
-  bakery: "Bakery",
-  orchard: "Orchard",
-  juicer: "Juice works",
-  creamery: "Creamery",
-  icecream: "Ice cream factory",
-  brickworks: "Brickworks",
-  carworks: "Car factory",
-  oilwell: "Oil well",
-  waterpump: "Water pump",
-  beetfield: "Sugar beet field",
-  jamworks: "Jam kitchen",
-  chocworks: "Chocolate factory",
-  flowerfield: "Flower field",
-  dyeworks: "Dye works",
-  glassworks: "Glassworks",
-  toyworks: "Toy workshop",
-  postoffice: "Post office",
+  school: msg("School"),
+  dairy: msg("Dairy farm"),
+  bakery: msg("Bakery"),
+  orchard: msg("Orchard"),
+  juicer: msg("Juice works"),
+  creamery: msg("Creamery"),
+  icecream: msg("Ice cream factory"),
+  brickworks: msg("Brickworks"),
+  carworks: msg("Car factory"),
+  oilwell: msg("Oil well"),
+  waterpump: msg("Water pump"),
+  beetfield: msg("Sugar beet field"),
+  jamworks: msg("Jam kitchen"),
+  chocworks: msg("Chocolate factory"),
+  flowerfield: msg("Flower field"),
+  dyeworks: msg("Dye works"),
+  glassworks: msg("Glassworks"),
+  toyworks: msg("Toy workshop"),
+  postoffice: msg("Post office"),
   // Water transport (kit pieces): a landing on a river bank, a ferry slip on the shore.
-  landing: "River landing",
-  slip: "Ferry slip",
-  boatyard: "Boatyard",
-  shipyard: "Shipyard",
-  airport: "Airport",
-  mast: "Airship mast",
+  landing: msg("River landing"),
+  slip: msg("Ferry slip"),
+  boatyard: msg("Boatyard"),
+  shipyard: msg("Shipyard"),
+  airport: msg("Airport"),
+  mast: msg("Airship mast"),
   // Sandbox's cargo machines (kit pieces): their own names are their kits' (`KitDef.name`).
-  "loader-log": "Log loader",
-  "loader-grain": "Grain loader",
-  "loader-coal": "Coal loader",
-  "loader-planks": "Crane",
-  unloader: "Unloader",
+  "loader-log": msg("Log loader"),
+  "loader-grain": msg("Grain loader"),
+  "loader-coal": msg("Coal loader"),
+  "loader-planks": msg("Crane"),
+  unloader: msg("Unloader"),
 };
 
 /** Depot pieces and the work their economy depot does (the map's own, and industries the player places). */
@@ -139,9 +146,9 @@ export const INDUSTRY_ROLE: Partial<Record<PieceTypeId, DepotRole>> = {
 export function depotName(world: Pick<World, "landscape">, d: { role: DepotRole; townId: number }): string {
   if (d.role === "school") {
     const town = world.landscape.towns.find((t) => t.id === d.townId);
-    return town ? `${town.name} school` : DEPOT_NAMES.school;
+    return town ? tr("{town} school", { town: town.name }) : say(DEPOT_NAMES.school);
   }
-  return d.role === "town" ? (world.landscape.towns.find((t) => t.id === d.townId)?.name ?? "") : DEPOT_NAMES[d.role];
+  return d.role === "town" ? (world.landscape.towns.find((t) => t.id === d.townId)?.name ?? "") : say(DEPOT_NAMES[d.role]);
 }
 
 export { isTownLot, SCHOOL_REACH } from "./town-lots";
@@ -202,19 +209,25 @@ export function syncIndustries(world: World, halts = false): boolean {
     const piece = world.layout.getPiece(id)!;
     const type = piece.type;
     if (halts && HALT_KITS.has(type)) {
-      // A halt (Game mode): a passenger stop for the town nearest it, kept linked to the nearest as it moves.
+      // A halt (Game mode): a passenger stop for the town nearest it, kept linked to the nearest as it moves; or to the
+      // one the player chose on its card while that's still nearly as near (`haltChoices`).
       const town = stopTown(world.landscape, type, piece.pose);
-      const d = world.economy.depotAtPiece(id);
+      let d = world.economy.depotAtPiece(id);
       if (d) {
-        if (town && d.townId !== town.id) d.townId = town.id;
+        if (d.picked && !haltChoices(world.landscape, type, piece.pose).some((t) => t.id === d!.townId)) d.picked = false;
+        if (town && !d.picked && d.townId !== town.id) d.townId = town.id;
       } else if (town) {
-        world.economy.addDepot("town", id, town.id);
+        d = world.economy.addDepot("town", id, town.id);
         added = true;
       }
+      // Its own name ("Rookhurst West"), given once and kept (a town's own station, upgraded to a big station's kit,
+      // is its town's).
+      if (d && !world.economy.stationPieces.has(id)) nameHalt(world.economy, d, haltBaseName(type, world.landscape.towns.find((t) => t.id === d!.townId) ?? null, piece.pose));
       continue;
     }
     // An industry's piece, or a kit piece that's a cargo stop (Sandbox's loaders and unloaders: in Game mode, `halts`,
-    // they're looks only, with no endless heap).
+    // they're no stop and no endless heap, but yard machines that speed the crane of a yard they're joined to:
+    // src/economy/yard-machines.ts).
     // (Water transport's kits, a landing and a ferry slip, are Game mode's own depots: kept there too.)
     const kitRole = kitOf(type)?.depot;
     const role = INDUSTRY_ROLE[type] ?? (kitRole && (!halts || kitRole === "landing" || kitRole === "slip" || kitRole === "boatyard" || kitRole === "shipyard") ? kitRole : undefined);
@@ -226,7 +239,11 @@ export function syncIndustries(world: World, halts = false): boolean {
       if (role === "school" && have.townId !== school) have.townId = school;
       continue;
     }
-    world.economy.addDepot(role, id, school);
+    const d = world.economy.addDepot(role, id, school);
+    // A new school is set to Research first: trains leave it what its research lacks, even past its own town (on
+    // sharing, a school behind its town got next to nothing, and players stalled at their first research: the
+    // snapshots of 2026-12). Its card sets it back. (A saved school keeps its own setting: it's loaded, not added here.)
+    if (role === "school") world.economy.setTakesAll(d.id, true);
     added = true;
   }
   return added;
@@ -304,6 +321,16 @@ export function haltWhy(land: Landscape, type: PieceTypeId, pose: { x: number; z
   if (isSightStop(type)) return onHilltop(land, pose) ? null : type === LOOKOUT_KIT ? LOOKOUT_LOW : OBSERVATORY_LOW;
   if (type === METRO_KIT) return metroTown(land, pose) ? null : METRO_ENTRANCE;
   return HALT_KITS.has(type) && !haltTown(land, pose) ? HALT_TOO_FAR : null;
+}
+
+/**
+ * The towns a halt at `pose` may be a stop of, nearest first, when there's a choice (two towns nearly as near: its card
+ * offers the other); empty for a stop whose town isn't the player's to choose (a lookout's, an observatory's, a
+ * secret's: riders from every town; a metro stop's: the town over it).
+ */
+export function haltChoices(land: Landscape, type: PieceTypeId, pose: { x: number; z: number; heading: number }): Landscape["towns"][number][] {
+  if (!HALT_KITS.has(type) || isSightStop(type) || type === METRO_KIT) return [];
+  return townsInReach(land, pose, HALT_REACH);
 }
 
 /** The town a halt is a stop of: the nearest within `HALT_REACH`; a lookout's, the nearest however far. */
@@ -394,6 +421,67 @@ export function fixedPieces(w: Pick<World, "stations" | "depots" | "ruins"> & { 
   return out;
 }
 
+/**
+ * The starter map's own lumber yard and sawmill (its first two depots, made with its start): the player may pick them
+ * up and put them down elsewhere, as an industry they placed. They stay the map's own (not counted as the player's,
+ * never put back in the box: `world.depots` keeps them); other maps' depots, and the plots' bought later, stay put.
+ */
+export const STARTER_DEPOTS = 2;
+export function movableMapDepot(land: Landscape, depotId: number): boolean {
+  return !!land.starter && depotId >= 0 && depotId < STARTER_DEPOTS && !!land.depots[depotId];
+}
+
+/**
+ * A movable map depot (`movableMapDepot`) picked up for the first time: its squares on the map (`FEAT_DEPOT`) are given
+ * up, so it's moved by a placed industry's rules (its yard where its piece is, `placedYard`) from now on, and it's
+ * marked `moved` (saved). False if it was freed already, or isn't movable. Not undone: put back, it stands as a placed
+ * industry would.
+ */
+export function freeMapDepot(land: Landscape, depotId: number): boolean {
+  const depot = land.depots[depotId];
+  if (!depot || depot.moved || !movableMapDepot(land, depotId)) return false;
+  depot.moved = true;
+  const g = land.grid;
+  const slots = new Set<number>();
+  g.forEachCell((i) => {
+    if (g.feature[i] !== FEAT_DEPOT || g.owner[i] !== depotId) return;
+    g.feature[i] = FEAT_NONE;
+    g.owner[i] = -1;
+    slots.add(plotSlotOf(i));
+  });
+  for (const s of slots) g.touch(s);
+  return true;
+}
+
+/** Is this piece a map depot that has left its squares (`freeMapDepot`): placed by the rules of the player's own? */
+export function movedMapDepotPiece(w: Pick<World, "depots" | "landscape">, pieceId: number): boolean {
+  for (const [depotId, id] of w.depots) if (id === pieceId) return !!w.landscape.depots[depotId]?.moved;
+  return false;
+}
+
+/**
+ * The map's depots' records follow their pieces (one moved by the player: `movableMapDepot`): its piece pose, and its
+ * centre the same way along it. A save finds the piece where its record says; roads, markers and goals read them.
+ * Cheap: a look at each map depot.
+ */
+export function syncMapDepots(w: Pick<World, "depots" | "landscape" | "layout">): void {
+  for (const [depotId, pieceId] of w.depots) {
+    const d = w.landscape.depots[depotId];
+    const p = w.layout.getPiece(pieceId);
+    if (!d?.moved || !p) continue;
+    const was = d.piece;
+    if (was.x === p.pose.x && was.z === p.pose.z && was.heading === p.pose.heading) continue;
+    // (The centre's offset from the piece's origin, in the piece's own frame, turned to its new heading.)
+    const dx = d.centre.x - was.x;
+    const dz = d.centre.z - was.z;
+    const turn = p.pose.heading - was.heading;
+    const c = Math.cos(turn);
+    const s = Math.sin(turn);
+    d.centre = { x: p.pose.x + dx * c - dz * s, z: p.pose.z + dx * s + dz * c };
+    d.piece = { x: p.pose.x, z: p.pose.z, heading: p.pose.heading };
+  }
+}
+
 /** Where a town station's goods crane stops wagons: near its socket end, by the plank pile. */
 export const STATION_CRANE_AT = 30;
 
@@ -443,6 +531,9 @@ export function startLand(seed: number, starter = false, coast = true, hills: Hi
   addStartSites(land);
   // The map's secrets: where they'll go (saved with it), and the start's one if it has one.
   land.secretPlan = planSecrets(seed, land.coast ?? null);
+  // (And the summit's peak, the game arc's first wonder: on land for sale beside the start, in view from the start.)
+  const top = summitPlan(seed, land.coast ?? null, hills, water, land.secretPlan);
+  if (top) land.secretPlan.push(top);
   land.secrets = [];
   addStartSecret(land, land.secretPlan, { keepOff: starterKeepOff(land) });
   return land;
@@ -537,12 +628,47 @@ const forSale = new WeakMap<Landscape, Map<number, { part: Landscape; extras: bo
 /** A plot's land as `generatePlot` makes it, then with the map's extras (`addPlotExtras`): towns and old sites. */
 export function plotLand(seed: number, px: number, pz: number, coast: Landscape["coast"], hills?: Hilliness, water?: Water): Landscape {
   const part = generatePlot(seed, px, pz, coast ?? null, hills, water);
-  addPlotExtras(part, px, pz);
-  // (Its secret, if the plan puts one here: as a first choice, as an alternate only if the plot before it had no room.)
   const plan = planSecrets(seed, coast ?? null);
+  const top = summitPlan(seed, coast ?? null, hills, water, plan);
+  if (top) plan.push(top);
+  if (!summitPlot(plan, px, pz)) addPlotExtras(part, px, pz);
+  // (Its secret, if the plan puts one here: as a first choice, as an alternate only if the plot before it had no room.)
   addPlotSecret(part, plan, px, pz, (p) => p.px !== px || p.pz !== pz ? (ringOf(p.px, p.pz) > 0 && !!plotLand(seed, p.px, p.pz, coast, hills, water).secrets?.some((s) => s.kind === p.kind)) : false);
   return part;
 }
+
+/** `summitPlan`'s answers for new maps (no `skip`), by seed, coast, hills and water: worked out once a map. */
+const summits = new Map<string, SecretPlan | null>();
+
+/**
+ * Where a map's summit goes (`planSummit`): the first plot beside the start (else further out) whose land, made as it will
+ * be for sale (without the map's extras: `summitPlot`), has room for the peak. A few plots' land made at most, about
+ * 15 ms each on a desktop; kept by its inputs for a new map's (`skip` unset), as plots' scenery asks it often.
+ */
+export function summitPlan(seed: number, coast: Landscape["coast"], hills: Hilliness | undefined, water: Water | undefined, plan: readonly SecretPlan[], skip?: (px: number, pz: number) => boolean): SecretPlan | null {
+  const key = skip ? null : `${seed}:${JSON.stringify(coast ?? null)}:${hills ?? ""}:${water ?? ""}`;
+  if (key !== null && summits.has(key)) return summits.get(key)!;
+  const top = planSummit(seed, coast ?? null, plan, (px, pz) => !!placeSecret(generatePlot(seed, px, pz, coast ?? null, hills, water), { px0: px, pz0: pz, w: 1, h: 1 }, "summit", { px, pz }), skip);
+  if (key !== null) summits.set(key, top);
+  return top;
+}
+
+/**
+ * Where the summit's site stands (its middle), when it's on the map's land or on land for sale already made (the
+ * land around, in view): the camera may look that far past the land's edge (`Game.fitBounds`). Null otherwise.
+ */
+export function summitPoint(land: Landscape): { x: number; z: number } | null {
+  const site = (land.secrets ?? []).find((s) => s.kind === "summit");
+  if (site) return frameToWorld(frameOf(site.piece), 0, 0);
+  const plan = land.secretPlan?.find((p) => p.kind === "summit" && !p.alt);
+  // (Only once its land for sale is made: the land around is made a slice at a time, `Game.prepareAround`.)
+  if (!plan || !hasLandForSale(land, plan.px, plan.pz)) return null;
+  const far = landForSale(land, plan.px, plan.pz).secrets?.find((s) => s.kind === "summit");
+  return far ? frameToWorld(frameOf(far.piece), 0, 0) : null;
+}
+
+/** Is this plot the summit's first choice (the game arc's peak, `planSummit`)? Its land gets none of the extras. */
+export const summitPlot = (plan: readonly SecretPlan[], px: number, pz: number): boolean => plan.some((p) => p.kind === "summit" && !p.alt && p.px === px && p.pz === pz);
 
 /** The land a plot would bring (generated on first ask, then kept). */
 export function landForSale(land: Landscape, px: number, pz: number): Landscape {
@@ -564,7 +690,8 @@ export function prepareLandForSale(land: Landscape, px: number, pz: number): boo
     return true;
   }
   if (!have.extras) {
-    addPlotExtras(have.part, px, pz, !land.siteless);
+    // (The summit's plot has none of the map's extras, its extra towns and old industries, so the peak has room.)
+    if (!land.secretPlan || !summitPlot(land.secretPlan, px, pz)) addPlotExtras(have.part, px, pz, !land.siteless);
     // (Its secret, if the map's plan puts one here: `planSecrets`.)
     if (land.secretPlan) addPlotSecret(have.part, land.secretPlan, px, pz, (p) => secretPlaced(land, p));
     have.extras = true;
@@ -580,6 +707,28 @@ function secretPlaced(land: Landscape, p: SecretPlan): boolean {
   const start = ringOf(p.px, p.pz) === 0;
   if (start || land.grid.hasPlot(p.px, p.pz)) return (land.secrets ?? []).some((s) => s.kind === p.kind && (start ? ringOf(s.plot.px, s.plot.pz) === 0 : s.plot.px === p.px && s.plot.pz === p.pz));
   return (landForSale(land, p.px, p.pz).secrets ?? []).some((s) => s.kind === p.kind);
+}
+
+/**
+ * What a map's land for sale is made from (`prepareLandForSale`): its seed, coast, hills and water, whether it's
+ * siteless, its secrets' plan, the plots it has and the secrets placed on them. Two landscapes with the same key make
+ * the same land for sale (as the same map loaded again does).
+ */
+export function landForSaleKey(land: Landscape): string {
+  const plots = land.grid.plots.map((p) => `${p.px},${p.pz}`).sort();
+  const secrets = (land.secrets ?? []).map((s) => `${s.kind}@${s.plot.px},${s.plot.pz}`).sort();
+  return JSON.stringify([land.seed, land.coast ?? null, hillsOfLand(land), waterOfLand(land), !!land.siteless, land.secretPlan ?? null, plots, secrets]);
+}
+
+/**
+ * The same map set again (a load of what's shown, `landForSaleKey` the same): the land for sale already made for
+ * `from` is kept for `to` too, not made again. True if it was.
+ */
+export function keepLandForSale(from: Landscape, to: Landscape): boolean {
+  const made = forSale.get(from);
+  if (!made || from === to || forSale.has(to) || landForSaleKey(from) !== landForSaleKey(to)) return false;
+  forSale.set(to, made);
+  return true;
 }
 
 /** Has this plot's land been made already, extras and all (see `landForSale`)? */

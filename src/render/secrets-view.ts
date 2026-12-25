@@ -1,5 +1,6 @@
 import type { Object3D, Vector3 } from "three";
-import { frameOf, type SecretSite } from "../landscape";
+import { frameOf, MAX_HEIGHT, type SecretSite } from "../landscape";
+import { RISER_HEIGHT } from "../track/constants";
 import type { Prop } from "../props/store";
 import type { PropLibrary } from "./props/library";
 import { PropsView, type BatchStart } from "./props/props-view";
@@ -14,8 +15,8 @@ export interface ShownSecret {
 }
 
 /**
- * The secret sites not yet found, each its hidden model (`secret-<kind>-hidden`) standing in its frame, and found
- * stones' midsummer dressing in June. A found site is its halt's kit piece (drawn with the kits). Drawn as props are,
+ * The secret sites not yet found, each its hidden model (`secret-<kind>-hidden`) standing in its frame, found
+ * stones' midsummer dressing in June, and a found wonder's hotel as far as it's built (`secret-summit-<stage>`). A found site is its halt's kit piece (drawn with the kits). Drawn as props are,
  * by a `PropsView` of its own (one batched mesh per material, each site an instance, culled on its own; far versions
  * far off): static, built only when the sites shown change (`sync`), nothing per frame. Its models are fetched only once
  * a site is shown (the secrets' file is its own chunk).
@@ -43,19 +44,22 @@ export class SecretsView {
 
   /** Show these sites. Only what changed is touched; `force` once a model has arrived. True if anything changed. */
   sync(shown: readonly ShownSecret[], force = false): boolean {
-    const key = shown.map((s) => `${s.site.kind}@${s.site.piece.x},${s.site.piece.z},${s.site.piece.heading}${s.site.found ? (s.midsummer ? "m" : "f") : "h"}`).join(";");
+    const key = shown.map((s) => `${s.site.kind}@${s.site.piece.x},${s.site.piece.z},${s.site.piece.heading}${s.site.found ? (s.midsummer ? "m" : "f") : "h"}${s.site.stage ?? 0}`).join(";");
     if (key === this.key && !force) return false;
     if (key !== this.key) {
       this.key = key;
       const next = new Map<number, Prop>();
       for (const s of shown) {
-        const asset = s.site.found ? (s.midsummer && s.site.kind === "stones" ? "secret-stones-midsummer" : null) : `secret-${s.site.kind}-hidden`;
+        // (A found wonder's hotel, its stages done so far, over its site: game/wonders.ts's `wonderAsset`.)
+        const stage = s.site.stage ?? 0;
+        const asset = s.site.found ? (s.midsummer && s.site.kind === "stones" ? "secret-stones-midsummer" : stage > 0 ? `secret-${s.site.kind}-${stage}` : null) : `secret-${s.site.kind}-hidden`;
         if (!asset) continue;
         const f = frameOf(s.site.piece);
         const k = `${asset}@${f.x.toFixed(1)},${f.z.toFixed(1)}`;
         let id = this.ids.get(k);
         if (id === undefined) this.ids.set(k, (id = this.nextId++));
-        next.set(id, { id, asset, x: f.x, z: f.z, heading: f.heading, y: 0 });
+        // (The summit stands on its peak's top: src/landscape/secrets.ts's `peakOf`.)
+        next.set(id, { id, asset, x: f.x, z: f.z, heading: f.heading, y: s.site.kind === "summit" ? MAX_HEIGHT * RISER_HEIGHT : 0 });
       }
       this.source.shown = next;
       this.source.version++;

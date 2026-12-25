@@ -19,6 +19,50 @@ liveness check, known lists) and step 2 (the reservation table in shadow, `src/r
 another train's car are refused). The shared modules: `track/points.ts`, `sim/track-walk.ts`, `sim/occupancy.ts`,
 `routing/bookings.ts`, and `walkOn` in `routing/graph.ts`. What each found is in §4.2.
 
+**Built (2026-12-09, step 4, branch `claude/routing-step-4`):** signals show the table (§4.4). Each train gets one
+answer at a signal (`Sim.bookedPast`), from sections' or the dispatcher's leave and its own way past; a signal it can't
+wait at clear of points is passed and its card says why. The gate, `pathFor`, `STAND_SLOP`, `MARK_STAND` and
+`loop-signal.ts` are gone. Jams against main: dispatcher off −0.2% stops, dispatcher on identical; fuzz seed for seed
+as main in both modes. What was built differs from the plan in three places (§4.4, "As built"); numbers in
+`docs/agents/reports/2026-12-09-routing-step-4.md`.
+
+**Built (2026-12-10, step 5, branch `claude/routing-step-5`):** sections grant by booking (§4.5). A granted move is
+booked in the table the router and sections share, all or none, and given back behind the tail; `sectionUser` reads it.
+With the dispatcher off, the full fuzz breaks no invariant (heldFree's known lists are empty) and the jams make 1.5% more
+stops with fewer jams; with it on, everything is as main. The shadow now models the core as built. Where it differs from
+the plan: §4.5, "As built"; numbers in `docs/agents/reports/2026-12-10-routing-step-5.md`.
+
+**Built (2026-12-11, step 7, branch `claude/routing-step-7`):** one cap and one table of holds (§4.7). Every hold says
+where it ends, and the sim brakes to stand `STAND_SHORT` short of the nearest (`reachCap`); a granted move runs to its
+booking's end; a piece a train has booked is its own for `crossCap`; sections', the router's and the dispatcher's holds
+are rows of one table that `TrainIntent` reads. `CLAIM_TICKS` and `capWith` are gone; `foreign`, `zoneOf` and
+`clearCap` wait for trains on no line to book their own way. Fuzz, fz40, shadow and balance as main in both modes; jams
+with the dispatcher off +2 stops, +2 jams, on identical. Rule 3's following, retried, still loses (−107 stops) and stays
+off. Numbers in `docs/agents/reports/2026-12-11-routing-step-7.md`.
+
+**Built (2026-12-11, step 8, branch `claude/routing-step-8`):** one answer to who a train waits on (§4.8). The hold
+table gives it (`HoldTable.waitOn`, `TrainIntent.waitsOn`), and stall detection follows it. The four-source merge is
+gone, and sections' clear-ahead wait is a row of the table. No train runs differently. The give-way, `thrownTaken` and
+`boxed.ts` stay: each is needed until trains on no line book their own way (§3.10), which moves to step 9 with
+`foreign`, `zoneOf` and `clearReach`. F10's choice penalty needs its own A/B. Numbers in
+`docs/agents/reports/2026-12-11-routing-step-8.md`.
+
+**Built (2026-12-11, step 9, branch `claude/routing-step-9`):** every train books, the give-way goes (§4.9). Trains
+that booked nothing (on no line off a line's network, lines sections don't manage) book their own way just ahead in the
+table, and a line's trains read other trains there; a hand-run train takes a free road as it comes to the points (thrown
+and locked for it), or is booked onto a loop's free road. Deleted: `Stalls.giveWay`, `Router.giveWayRoad`, `thrownTaken`,
+the dispatcher's `HAND_AHEAD`, `clearReach`, `zoneOf` and the zone, `LineInfo.foreign`. `boxed.ts` stays (fuzz seeds 74
+and 79 still need it). Dispatcher off: jams −5 stops and −1.7 jams on one map, the rest as main; dispatcher on: jams and
+balance identical, fz200 5 fewer seeds break and one more stalls. Numbers in
+`docs/agents/reports/2026-12-11-routing-step-9.md`.
+
+**Built (2026-12-12, step 9's cleanup, branch `claude/sections-split`):** `sections.ts` split into modules, a pure move
+(§3.14's "rename what remains"): a 1,856-line coordinator (the trains' states, `line`, each train's reach, granting and
+holding, the public calls) and `waiting-points.ts` (the topology), `room.ts` (the room rule), `moves.ts` (what's left of
+the move logic: `wayOn`, `ask`, `recover`), `networks.ts`, `circuits.ts`, `swap-lines.ts`, `signal-pass.ts`,
+`feasible.ts`, `booked-reach.ts`, `own-way.ts` and `sections-memo.ts`. Trajectory hashes, fuzz, jams and balance
+identical to main in both modes. Numbers in `docs/agents/reports/2026-12-12-sections-split.md`.
+
 **Sources.** OpenTTD's source on GitHub (master, read 2026-11-07 through raw.githubusercontent.com): `src/pbs.cpp`,
 `src/pbs.h`, `src/signal.cpp`, `src/train_cmd.cpp`, `src/pathfinder/yapf/yapf_rail.cpp`,
 `src/pathfinder/yapf/yapf_costrail.hpp`, `src/pathfinder/follow_track.hpp`, and
@@ -689,6 +733,379 @@ line end or far waiting point.
 `bench:tick`: a probe past a signal that reaches no slot walks its whole search; asked far more often now, it cost
 about +25% on #32 until kept for 2 s (`probedNone`). After: within the bench's noise (signal maps −15% to +14%,
 maps with no signals ±30%).
+
+### 4.4 Step 4: signals show the table (plan, 2026-12-09)
+
+Written before the code. Main at `c84d26d` (since 2026-11-09: one-way signals as a planning cost `0087959`/`331f402`;
+the sim-tick caches `c8a1107`/`6ed641f`/`2ada819` with `SECTIONS_MEMO`; aspects re-posing only their signals `776d04f`;
+none of it changes what a signal shows). Steps 5 and 6 aren't built, so at this step a train's **booking past a
+signal** is three things, all read, none new:
+
+1. **Its leave to go on.** Sections' granted move runs past the joint, or the joint is inside the slot it stands in
+   (a signal inside a loop road or a line end it's in). With the dispatcher on, its hold, as now. A train neither
+   manages (hand-run, lineless) needs none: that's step 6.
+2. **Its way past the joint is free,** up to the first place it may wait: the next signal that is a waiting point for
+   it, or the clear point past points (as the router asks). Free: no other train's car on it, and points on it with a
+   choice locked for it by the router.
+3. **Not held by hand.**
+
+**What changes:**
+- One answer for a train at a signal (`Sim.bookedPast`), for plain and path signals alike. It replaces `pathFor`, the
+  plain block's aspect for a train, and the gate. A signal shows the answer for the nearest train coming to it; with
+  none coming, green while the track up to the next signal is free and it isn't held (as now).
+- Sections give (1) as an owner: `Sim.signalOwner.clearFor` says false (no move past) or nothing. `Sections.gateAt`,
+  `refreshGate`, `gateMark`, `Sim.signalGate` and its version go. The dispatcher's gate folds into its owner the same
+  way (its `gateAt`/`refreshGate` go too).
+- **A signal is a waiting point for a train** if the plain track behind its joint, back to points, fits the train
+  (length + `ROAD_MARGIN`: sections' `plainBehind` test, so both agree). One that doesn't is passed: the train's booking
+  runs through it to the next waiting point, it shows green for the train once that's free, and its card says why
+  ("too close to the points for a train to wait"). That fixes B5 and #31 by rule, so `loop-signal.ts` (its stuck kind,
+  card, tip and tint) goes.
+- **F2:** "at the signal" is "standing with its front axle short of the joint". `STAND_SLOP` and `MARK_STAND` go; the sim
+  and sections share one stand distance (`STAND_SHORT`, now the sim's). `greenHeld` drops `GREEN_NEAR` the same way.
+- `SHOWN_RED` (`Sim.shownRed`, red painted over a green for a held train) goes: the aspect is red for it.
+- `blockOne` doesn't count a train against its own tail (a lone signal on a ring: the block is the whole ring).
+
+**In each mode** (the dispatcher spec, `2026-11-18-dispatcher.md` §13–15):
+- *Dispatcher off (new games' default: sections and the router).* Leave past a signal is sections' (`Sections.mayPass`:
+  the train's move runs past the joint, or the joint is inside the slot it stands in). The owner says false or nothing,
+  never true, so the way past is always checked as well (sections' grants aren't exclusive: followers share a section
+  block by block).
+- *Dispatcher on (☰ "Train dispatcher (beta)").* Its signal reading of its holds stays as it was, but goes through the
+  same owner. The gate's hold-ends (`gateAt`, renamed `holdEndAt`) answer false for the train whose hold ends at that
+  signal. `clearFor` (`OWNER`) answers true past a hold, so the dispatcher vouches for the way. A train handed to
+  sections (`ASIDE_GATE`) gets sections' `mayPass`. Trains it doesn't hold get its null and the way check, as before.
+  `aspect` gives the rest aspect as before.
+- Either way the sim has one answer per train (`bookedPast`); only the owner differs. Every gate below runs both ways:
+  routing cases with `ROUTING_DISPATCHER` off and on (`known.ts`, `known-on.ts` may only shrink), fuzz on and off, and
+  jams 24 maps × 3 seeds on and off, against main.
+
+**What players will see:**
+- A train waiting for its turn on its line stands at a red signal, always (before: painted red over a green the sim
+  kept, and not for every kind of wait).
+- Plain signals answer per train, as path signals already do. At rest nothing changes: green while the line ahead is
+  clear.
+- A signal laid where a train can't wait clear of points (inside a passing loop's road, just past points) no longer
+  stops a train there with its tail over the points. The train runs on to the next place it can wait, so a train
+  following it waits at the last good signal instead. Its card says the signal is too close to the points.
+
+**Risk.** `HELD_RED` (§15.2 of the dispatcher spec) made the sim's aspect red for any held train and cost own-12 57 → 10
+stops. There the router's own holds fed a red that stopped the router locking, a ring. Here only sections' and the
+dispatcher's leave makes red; the router's locks stay part of the way, as now. Per-train walks for plain signals cost a
+walk per train coming per change: `bench:tick` on the signal maps.
+
+**Gate** (§4 and the task): `npm test` (harness fuzz, signal fuzz with `greenOnTrain`/`redForNothing`/`greenHeld`,
+town-ring fuzz, bug maps, `signals-mill`); `fuzz:long` 40 × 600 s and the full 200 × 1800 s against main (known lists
+may only shrink; every changed seed explained); jams against main on one machine; `shadow:report`; `balance:sweep`;
+`e2e:affected --run` (e2e:signals, the touch routing groups, click:routes); a green CI e2e run.
+
+**As built (2026-12-09).** Three changes from the plan:
+- **The router's hold is shown, not acted on.** A train standing at a signal while the router holds it short of points
+  beyond reads red there (no `greenHeld`), but the red is display only (`redFor`), not part of `bookedPast`. Made part
+  of the answer it cost −209 stops in the jams with the dispatcher off (rowan's pairs held each other on sections'
+  waits); shown only, −66 (−0.9%). With the points-exit rule below, −13 (−0.2%).
+- **The clear point past points ends a booking** unless the booking has passed a signal the train can't wait at, or
+  comes to one on the plain track past it: then it goes on to the next place it can wait. Going on past every clear
+  point made path signals' blocks whole ones (routing case `ring1 3×one same sig:loopEnds` waited at red).
+- **A signal on points' exit counts the plain track from its joint** to the clear point, when its block has points in
+  it (a passing loop's entry): its train has crossed those points once past it. Counted only from the next points, the
+  booking ran on over a loop road the train fits on into the line end beyond (fuzz seed 85 with signals). A plain
+  block's signal (no points in its block) books its whole block wherever it stands (`blockOne`).
+- Found by the jams: a train took goods back on the visit it left them (a warehouse's buffer). It no longer does.
+
+### 4.5 Step 5: sections grant by booking (plan, 2026-12-10)
+
+Written before the code. Main at `74ecc01` (step 4).
+
+**What it builds:**
+- **One table for both.** The router's booking table (step 3: what's under each train, end to end) moves to a shared
+  `TrackBookings` that the router and sections both use. Sections write a granted move into it as the train's `ahead`
+  holds.
+- **A grant is a booking.** `grant` takes the move's pieces and paths in the table, from the first piece past its slot to
+  the end of the slot it's going to, all or none. A piece another train holds on a road that fouls refuses the move, and
+  that train is named. The one exception is today's deliberate sharing: a train sections let follow another going the
+  same way (a one-way circuit, a hand-run train, a line-mate turning behind one at a line end, Q9). Its booking takes
+  the pieces up to the train ahead, and the rest as that train gives them back, so it follows as it does now.
+- **`sectionUser` reads owners.** A section is in a train's way when another train holds a piece of it, on its way where
+  that way is known. Today it's any move through the section or any axle in it. Moves then hold only their own road
+  through a section, not all of it (a junction inside a section can serve two moves that don't foul).
+- **Release follows the tail (F8).** An `ahead` hold goes as the train's last car leaves the piece. It also goes when the
+  move is given up: the train turns, comes off its way, its lever goes off (F11: a parked train holds no far track) or it
+  leaves the track.
+- **`cutMoves` goes.** A booking is never taken back, and a route change never shortens one (F11).
+
+**From §6.3, and what waits:**
+- F1's "safety by holding what's under the train" is in already: step 3's under holds.
+- F6's 1 s retry: sections still ask every `CHECK_TICKS` (0.1 s), so no wake can be lost yet. It comes with event-driven
+  asks.
+- F7: a save round-trip test mid-stretch (two trains on one single line, saved while the first is in it). If sections'
+  `recover` already gives the line back to the train in it, the booking needs no save format. If not, the booking is
+  saved.
+- Waits for steps 6–8: F1's fit by half a car and the long-train card, F5's one entry point, F9's rule 3, and F10's
+  booked-track penalty (one case of it is below).
+
+**What players will notice:**
+- Two trains whose ways through one stretch of plain track and points don't meet go at once. Before, the first one's move
+  held the whole stretch, junctions and all, until it was through.
+- A train waiting behind another for the same track gets it piece by piece as the other's tail clears, not when the
+  other has reached its next loop. Closer following on single track needs step 6's waiting points: a booking still has to
+  reach a loop, a line end or a signal.
+- No train stops short because its grant was taken back mid-way.
+- Throughput is judged by the jams (24 maps × 3 seeds, both modes) and `balance:sweep`.
+
+**The fuzz's FREE seeds, looked at before the code.** At each seed's first `heldFree`, 21 seed-variants were traced:
+- In 12 of them the shadow's booking is one the spec rules out. Rule 3 is *learned* from the way trains have run (F9:
+  never). It books a train onto single track that a train coming the other way needs (34, 68, 69, 74, 127, 183; with
+  signals 34, 68, 69, 77, 127, 171).
+- In 5 the shadow fills a loop's last road, or a signal's waiting point, while the one train that must come the other way
+  is still at the line end past it. That's a deadlock sections' policy is there to avoid (104, 113; with signals 89,
+  113, 152).
+- In 2 it's a convoy hold, listed as FREE by mistake (126 and 136 with signals: the same hold as plain 126).
+- In 2 the shadow is right: a train waits for a line end that's taken when the other line end at the same points is free
+  for it to turn in (22, plain and with signals).
+
+So the step makes two changes besides the table:
+1. The shadow models the core as built. No learned rule 3 until step 6 declares it. A train sections hold by policy (the
+   room rule as now, a loop's last road, a convoy, the swap planner, single-line working past a signal) is the core's
+   own hold, not a lost wake. `heldFree` then flags only bookings refused though the way is free.
+2. Sections send a train for its turn to another line end at the same points when the planned one is taken (the loop
+   roads' free-road rule, for line ends). Each seed's change is explained in the report.
+
+**Gates (both modes, against main):** `npm test`, typecheck and lint; routing cases; fz40 and the full fuzz (known lists
+only shrink); jams 24 × 3 (`oneOwner` everywhere, no new `blockOne` or `greenHeld`); `shadow:report`; `balance:sweep`;
+`bench:tick`; `e2e:affected --run`; a green CI e2e run. The sim-tick caches (`SECTIONS_MEMO`) stay held to the fresh
+answer by `sections-memo.test.ts`.
+
+**As built (2026-12-10).** Changes from the plan:
+- **`cutMoves` is narrowed, not gone.** A train standing on a granted move's way still makes it give the move up and
+  ask again: a stopped train it was let follow, one with no room, one put down there. Without that, the town-ring fuzz
+  with depots and the `branch 2×own` routing cases jammed: a followed train stood waiting for what its follower had
+  booked past it. Its guessed zones for trains not on the line went.
+- **`sectionUser` counts axles, plus what's booked ahead.** Counted by cars, a nose overhanging the first piece past a
+  slot took the section (Fern's map).
+- **The table is kept up every tick while anything is booked,** and gives back in order (a piece once the train has
+  been over it and is off it, after every piece before it). Worked out only when asked, a booking was never given back
+  past a piece no one looked at while the train was on it. Given back by "before the first piece it's over", a move
+  round a balloon back to its own slot lost its way.
+- **The router takes a fresh look after the trains move.** Sections look during the sim's tick, before they move.
+- **No other line end in a dead-end tree.** Seed 22's free line end sits in one dead-end region with the taken one
+  (§3.9), so the plan's second change never fired and was taken out. It's a decision for the user (the report).
+- **The FREE seeds** came off with the shadow modelling the core as built (as planned), and so did CONVOY's and SWAP's.
+- **`wrongRoad` knows `mouthWay`'s road** out of a dead end: found by the jams (rowan-1 seed 2).
+- **F7 needs no save format:** the save test passes, since sections' `recover` gives a stretch back to the train in it.
+
+### 4.6 Step 6: one-way stretches, dead-end trees, clear of the points (plan, 2026-12-10)
+
+Written before the code. Main at `8f2cba9` (step 5). What step 5 left for it: F1 and F5 with the one-way waiting
+points, rule 3 declared (the shadow learns nothing since step 5), closer following on single track. Decided by the
+coordinator (the user having left it to them): one train per line end in a dead end that branches (§3.9, fuzz seed 22).
+Firm rules: no turn but at the end of a line; never planned against a one-way signal when there's another way.
+
+**What it builds:**
+1. **Rule 3, declared (F9).** A piece is one-way when every train working its network runs it one way only: a routed
+   train by its route (the plan's way to each stop in turn, a lap, turning only at line ends), a hand-run train by the
+   points as they lie. Worked out from routes, points and track, never from where trains have run; kept by those, so a
+   route edit, a lever or a points tap changes it at once. Today's test is the whole network's (`oneWayRound`: every
+   train goes round a circuit). The new one is per move.
+2. **Following on one-way track.** A move whose whole way lies on one-way pieces, and doesn't end at a line end (trains
+   turn there), may follow a train going the same way: its booking takes the track up to that train's tail and the rest
+   as it gives it back (step 5's `sharesWith`). Every joint on it is in effect a waiting point (§3.3 rule 3). So a train
+   no longer waits at a loop or a signal until the one ahead has reached the next one. On two-way track nothing changes:
+   slots only.
+3. **Dead-end trees (§3.9 changed).** A dead end that branches past its mouth into several line ends takes one train per
+   line end, not one for the whole tree. A train going in books the stem and its own line end; one coming out books the
+   stem back to the mouth; the table keeps them apart on the stem, and the stem goes back behind each tail. A train going
+   in only to turn takes a free line end at the same points when its planned one is taken (as a loop's free road is
+   taken), never against a one-way signal.
+4. **Clear of the points (F5).** A train standing with points or a crossing under it whose move is refused books just
+   far enough on to clear them, if that track is free and nobody's booked it: never past a red or held signal, never
+   onto a slot another train holds, never turning. It then stands clear and the points are free for everyone else; its
+   card still says what it waits for. The same for a train put down, loaded or coupled there (one entry point: where it
+   stands, then its booking on).
+5. **The long train (F1).** A train held with its tail over points (it doesn't fit where it stands, and there's no
+   clear place) keeps those points, as it does today, and its card says so ("Long train: its tail is over the points")
+   with the fix (a longer loop or siding, or a shorter train).
+6. **The shadow** books rule 3 as declared (the same function), so `heldFree` judges followers the way the core lets
+   them run.
+
+**What players will notice:**
+- On a one-way circuit, a one-way loop road and any stretch all routes run the same way, trains follow each other close,
+  instead of one waiting at the loop or signal until the one ahead is through to the next.
+- In a branching siding (two line ends past one set of points), a train turns or calls in the free line end while
+  another stands in the other, instead of waiting at the loop.
+- A train left standing on points steps forward off them when it can, so the train it blocked gets by.
+- Two-way single track works as before: passing at loops, waiting at line ends and signals.
+
+**Kept for later steps, and why:** deleting `foreign`, `zoneOf`, `clearCap` and `capWith` needs every hand-run train
+booking its own way to the next waiting point; hand-run trains are kept apart today by the sim's following and the
+router's hand rule, and a ring of two hand-run trains with one loop would hold each other at the loop under slot-only
+booking (F9 takes their rule 3 off). Done here only if the gates allow; else step 7 with the one cap. F6's 1 s retry
+waits for event-driven asks (sections still ask every 0.1 s).
+
+**Gates (both modes, against main):** `npm test`, typecheck, lint; routing cases; fz40 and the full fuzz (known lists
+only shrink; every changed seed explained); jams 24 × 3 (`oneOwner` everywhere; no new `blockOne`, `greenHeld` or
+`lockRun`); `shadow:report`; `balance:sweep`; `bench:tick` (no dearer); `e2e:affected --run`; a green CI e2e run.
+`SECTIONS_MEMO` caches stay held to the fresh answer (`sections-memo.test.ts`), and any new cache joins them.
+
+**Decided during the step (2026-12-10, the coordinator):** §6 F9 changed. A hand-run train's way is declared by the
+points as they lie (state, not history), so rule 3 holds where every train, routed by its route and hand-run by the
+points, runs a piece one way; a lever reversal or a points tap is worked out again the same tick. F9 as written (any
+hand-run train takes rule 3 off its network) would have held two hand-run trains on a ring with one loop at the loop for
+each other. Proved by `ringTwoHandRun`, `ringRoutedAmongHandRun` and `ringLeverReversed` (`step6.test.ts`, both modes).
+
+**As built (2026-12-10).** Changes from the plan:
+- **Rule 3's following is off by default** (`RULE3=1` turns it on; the coordinator's call). Built as planned (each
+  train's cover from its route, or the points as they lie; a move all one-way may follow a train going its way), it
+  cost the jams (24 maps × 3 seeds, dispatcher off, `7aa94b4`): 7729 stops and 376.0 jams with it, against main's 7829
+  and 371.3, and 7835 and 367.0 without it (rowan-2 −75, jams 18 → 27; user-2026-11-21 −20; dandelion −18). Traced on
+  rowan-2 seed 2, no follow was wrong: the traffic runs differently after one early follow and sticks in an ordinary
+  sections ring. To be tried again after step 7's one cap. Off, the shadow books no rule 3, as in step 5.
+- **Following on two-way single track** (behind a train going on past the way) was tried and taken out: a loop holds
+  two trains only to pass, so the one behind still waited for the next loop, and on rowan-1 it let a train into a
+  signal's block with one in it (`blockOne`). Two-way single track stays slot to slot (§3.3).
+- **A cover must come to every aim going on.** A route that turns at a stop on through track (`turnAtLineEnds`) has no
+  cover (rule 3 off there): the walk doesn't follow that turn.
+- **Room for every train of a line that runs only one-way track** (`ROOM3`, with rule 3): no change on any map (own-11's
+  Branch train runs part of its ring the other way).
+- **Stepping aside** into a refuge in a branching dead end still needs the whole dead end free (the boxed-in loop line:
+  else the train stepped aside where the one in the other line end would have come out anyway).
+- **F5** is in for a train held in a section with no points ahead to stand short of (`clearPointsCap`): held elsewhere,
+  sections already stand a train short of the next points, so it moves off those behind. One entry point for put down,
+  load and coupled, and F1's long-train card, are left for later.
+- **The dispatcher** keeps its own dead-end rule (`deadEndBy`, by single-line segments); with it on, sections' dead-end
+  change applies to the trains it doesn't hold.
+
+### 4.7 Step 7: one cap, one table of holds (2026-12-11)
+
+Written with the code (main `3a21d0d`: step 6, C1 `Traffic`, C2 `TrainIntent`). Firm rules kept: no turn but at the end
+of a line; never planned against a one-way signal when there's another way.
+
+**What it builds:**
+1. **One cap (§3.5).** Every hold now says where it ends, as a reach: how far (mm) ahead of the train's nose. Sections
+   (its slot's end; the points it waits short of; the end of its booking on a move it's granted; its own holds: facing,
+   the convoy's mark, a swap, aside), the dispatcher (its hold's end), the router (`OVERLAP` short of the points it waits
+   for) and a red signal (its stop point) each give theirs; the sim takes the nearest and brakes to stand `STAND_SHORT`
+   short of it: `reachCap(d) = sqrt(2·a·(d − STAND_SHORT))`, in one place (`sim.ts`). `Sections.cap`,
+   `Router.speedCap`, `Dispatcher.cap` and `Sim.signalCap` are gone as caps (`reach`, `signalReach`). The economy's
+   cranes, depots and kit stops stay a speed cap of their own (`extraCap`), as the lifts and bridges do: they aren't
+   holds.
+2. **A granted move runs to its booking's end.** Before, a train with its move granted ran with no cap at all until its
+   front came into the slot it was going to. Now its reach is the end of what it has booked (`bookedReach`: each booked
+   piece's distance to the booking's end, worked out once a booking). Booked to the end of the track (a line end's
+   buffer), it isn't a hold's end: the train runs up to the buffer and turns there, as before.
+3. **`crossCap` for holders.** A piece a train has booked ahead (sections' booking table) is its own: it doesn't stand
+   short of it for another train's claim, only for a train on it by a path that meets its own (the net). Facing points
+   another train has just left still hold it a moment, booked or not: the player's chance to throw them between the two
+   (the user, 2026-11-05). A train the dispatcher holds books nothing in the table, so it keeps `crossCap` whole.
+4. **One table of holds (`routing/holds.ts`).** Sections' waits (`block`), the router's waits short of points (`points`)
+   and the dispatcher's holds (`dispatched`, its `holdsBy`) are rows of one table, one per sim; each holder keeps no copy
+   of its own. `TrainIntent` (C2) reads its `held`, `noWay`, `points` and `block` from it. Step 8 replaces `waitedOn`.
+5. **`CLAIM_TICKS` is gone.** A dead end found free on a train's way in stays its claim until it asks again (or comes onto
+   another piece, or stops being sections'), not for 3 s: granted, its booking keeps it; refused, its next ask claims it
+   again.
+
+**As built** (numbers in `docs/agents/reports/2026-12-11-routing-step-7.md`):
+- **Not deleted: `foreign`, `zoneOf`, `clearCap` (now `clearReach`).** They keep a line's trains clear of trains that
+  book nothing (trains on no line off its network, another line's train that isn't its peer, parked trains). Deleting
+  them needs those trains to book their own way to a waiting point (§3.10). Left for step 8 or 9.
+- **`capWith` is deleted:** with it off, the jams are identical with the dispatcher off, and fz40 never bound it.
+- **Rule 3's following stays off.** Retried after the one cap (`RULE3=1`), it loses as in step 6: 7730 stops and 378.0
+  jams against 7837 and 369.0 with the dispatcher off (rowan-2 −75); identical with it on.
+- **`crossCap` for holders keeps two limits,** each found by a test: facing points another train has just left still
+  hold a holder (`oneOwner` on `route-stuck.txt` otherwise), and a train the dispatcher holds keeps `crossCap` whole
+  (it books nothing in the table: fuzz seed 17, dispatcher on).
+
+### 4.8 Step 8: one answer to who a train waits on (2026-12-11)
+
+Written with the code (main `9b611f9`: step 7). Firm rules kept: no turn but at the end of a line; never planned against
+a one-way signal when there's another way.
+
+**What it builds:**
+1. **One answer (§3.11's detection).** Who a train waits on comes from the hold table (`HoldTable.waitOn`,
+   `routing/holds.ts`), served as `TrainIntent.waitsOn`. Stall detection follows its chains of that and nothing else.
+   For each of its engines it reads, in order:
+   - sections' wait naming a train (not for a train the dispatcher holds);
+   - then the dispatcher's hold or, with none, the router's wait short of points;
+   - else the sim's net (`heldBy`), or, for a train on no line, the line's train it stands short of.
+
+   The four-source merge (`waitedOn` in `intent.ts`, step 7's stand-in) is gone, and so are `StallsHost.behind` and
+   `Sections.clearWait`. What `clearWait` read, sections' own `clearBy`, is the table's `clear` row now. The order is the
+   one stall detection always took, so no train runs differently and no stall is said differently.
+2. **The cards keep their own order of the fields** (`held`, `points`, `block`). They say what kind of wait it is, not
+   only who: the dispatcher's hold first, then the points, then sections'. Where those disagree with `waitsOn`, a stuck
+   card still names the stall's `by`, which is `waitsOn`'s.
+
+**As built** (numbers in `docs/agents/reports/2026-12-11-routing-step-8.md`):
+- **Not deleted: the give-way (`Stalls.giveWay`, `Router.giveWayRoad`), `thrownTaken`, `boxed.ts`.** Each is needed
+  until trains on no line book their own way (§3.10):
+  - With giving way and the out-of-dead-end throws off, 17 tests fail. Among them are the user's 2026-11-05 sawmill
+    map (Willow and Clover jam on the points), `boxedOnLoopLine`, `boxedPastLoop`, the town-ring's all-hand-run seeds
+    6 and 12 and its seed 11 with a loop, and three dispatcher-on routing cases (`line1 3×mix opposed` and two like
+    it). The 24 reference maps don't notice (dispatcher off, 3 seeds: 7836.7 stops, 369.0 jams either way): the
+    give-way is for hand-run trains, which they barely have.
+  - `thrownTaken` also puts back the points `outOfDeadEnd` throws.
+  - Without `boxedConvoy`'s excuse, fuzz seeds 74 and 79 (1800 s) fail "a route never makes it worse": the user's
+    decision (4) still makes those stalls.
+- **Not built: §3.10, and with it deleting `foreign`, `zoneOf` and `clearReach`.** That's the same work the give-way
+  waits for, and the biggest behaviour change in the plan, so it goes to step 9 with them. One fact for it:
+  `clearReach`'s row never named a train in 300 s on any harness scenario or any of the 24 reference maps.
+- **Not built: F10's choice penalty (§6.3).** `planWay` is cached per layout and is the one choice for sections, the
+  router and the drawn line. A penalty for booked and occupied track makes it live (per tick, uncached: §3.13's CPU
+  budget) and changes every plan, so it needs its own A/B, as rule 3 had. Town-ring `AGAINST` (seed 9, with a loop)
+  stays on `KNOWN_LOOP` till then.
+
+### 4.9 Step 9: every train books, the give-way goes (2026-12-11)
+
+Written with the code (main `5caa58b`: step 8). Firm rules kept: no turn but at the end of a line; never planned against
+a one-way signal when there's another way. This is the behaviour part of the step table's row 9 (and what rows 6 and 8
+left for it); the pure split of `sections.ts` into modules is a branch of its own after it.
+
+**What it builds:**
+1. **§3.10, trains that booked nothing book their own way** (`Sections.ownWay`). A train sections book nothing for (on
+   no line off a line's network; a line sections don't manage, a non-peer) books its way just ahead, the points as they
+   lie, from its front to its stopping distance and a little more, in the table the line's trains book in, up to the
+   first piece another train holds. A line's train sees it there as a hold: its grant is refused, and its waits name
+   it. A train on no line stands where its booking ends, short of the train that holds the next piece (on points or a
+   crossing, short of the whole piece: §3.8), which is what `clearReach` did by a walk of its own; a line's train
+   sections don't manage is booked but runs as before. A hand-run train on a line's network was already booked by
+   sections, slot to slot (`LineInfo.loose`): that is its way to the next waiting point.
+2. **Line trains read other trains from the table** (`otherOn`, `othersOf`): under their cars where they stand, and
+   their own way ahead where they run. Gone: `LineInfo.foreign` (a list kept a line a tick), and the zone (`zoneOf`,
+   `zoneFor`, `zoneMarks`: a guess at the slots and sections a running train not on the line might go to next, any way
+   at the points). The room rule still counts the trains standing on a line's loops that aren't its own, from the
+   trains where they stand.
+3. **The free road taken at booking, not after a jam (§3.3, §3.11).** A hand-run train coming to facing points takes
+   the way they lie, unless a train stands or comes on that road facing it and another road is free for it, clear of
+   the points, not against a one-way signal: then the points are thrown and locked for it at once (`Router.freeRoad`;
+   the dead end's mouth as `mouthWay` had it). The lock is its hold: let go behind it, or after `THROWN_TAKE_TICKS` if
+   it stands short of them, and the points go back to the player's way. Sections may book a hand-run train onto a
+   loop's other road where the router can throw the facing points for it (`SectionsHost.mayThrow`, `Move.thrown`); the
+   router sets and locks them as it comes (its booked way, `walkHand`). With the dispatcher on, a road onto a routed
+   train's grant is the taken one (the dispatcher's `HAND_AHEAD`, folded in); the facing rule stays off there, since the
+   dispatcher plans round hand-run trains going as the points lie.
+4. **Deleted:** `Stalls.giveWay` (and `YIELD_S`, `YIELD_RETRY_S`, `gaveWay`, `StallsHost.otherRoad`, `routed`,
+   `goal`), `Router.giveWayRoad`, `GIVE_WAY_LOOK`, `thrownAt` and `thrownTaken`, the dispatcher's `HAND_AHEAD` and
+   `giveWayAhead`, `clearReach` and `clearHeld`, `zoneOf` and the zone, `LineInfo.foreign`.
+
+**As built** (numbers in `docs/agents/reports/2026-12-11-routing-step-9.md`):
+- **Every test the give-way held passes without it,** on what the player sees: the user's 2026-11-05 sawmill map
+  (Willow takes the mill spur, Clover makes 6 stops in 3 min, never stuck), `boxedOnLoopLine` and `boxedPastLoop` (7 and
+  6 routed stops, nobody stuck), the town ring's hand-run seeds, `crossing-merge`, stall seed 161, and the dispatcher-on
+  routing cases. Town ring seed 6 (stuck with the route) came off its known list.
+- **Stays: `boxed.ts`.** Fuzz seeds 74 and 79 at 1800 s still need its excuse: all hand-run 169 stops, routed 1 stop,
+  each one boxed-in convoy (the user's decision (4): a true deadlock the route makes, no free road out).
+- **Stays: `LineInfo.loose`** (a hand-run train on a line's track books slot to slot: §3.10's way to the next waiting
+  point) and the room rule's count of other trains standing on a line's loops (the room rule, not a hold).
+- **§3.10 as built books a train's stopping look, not to the next waiting point,** off a line's network: there it meets
+  a line's train only by coming onto its track, where sections book it slot to slot.
+- **With the dispatcher on, the free road's facing rule applies only when the facing train waits on the hand-run one,**
+  and sections book a hand-run train onto a loop's other road only clear of routed trains' track: the dispatcher plans
+  round hand-run trains going as the points lie, and the wye 2×mix cases and fuzz seed 18 broke otherwise.
+- **The gates:** with the dispatcher off, everything is as main but own-12-big in the jams (−5 stops, −1.7 jams; its
+  `lockRun` on 2 seeds of 3 against main's 1, the router's own walk at points 79, a path main has too) and fewer shadow
+  disagreements (`shared-points` 23 → 5). With it on, jams and balance are identical; fz200 53 broke against 58, 36
+  stalled against 35 (seeds 92 and 69: a loop full one way, the dispatcher sending a routed train into a loop's other
+  road beside a hand-run one going the same way).
 
 ## 5. Summary for a non-programmer
 

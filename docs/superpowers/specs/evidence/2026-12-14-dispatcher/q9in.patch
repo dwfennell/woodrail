@@ -1,0 +1,143 @@
+diff --git a/src/routing/dispatcher.ts b/src/routing/dispatcher.ts
+index a8d49187..9c6f5034 100644
+--- a/src/routing/dispatcher.ts
++++ b/src/routing/dispatcher.ts
+@@ -29,7 +29,7 @@ import { holdsOf } from "./holds";
+ import { passingOf } from "./blocks";
+ import { STAND_SHORT, topologyOf } from "../economy/sections";
+ import { trainLength } from "../sim/train-cars";
+-import { q9Mirror, blockerOf, bodyOf, BOOKED, branchesOf, buildTrain, PLAN_FROM_ROAD, DISPATCH_STATES, FAIR_TURNS, relocate, REROUTE_AFTER_S, search, snapsOf, stretchOf, withDetours, type DTrain, type RouteView, type Snap } from "./stretch";
++import { Q9_IN, q9Mirror, blockerOf, bodyOf, BOOKED, branchesOf, buildTrain, PLAN_FROM_ROAD, DISPATCH_STATES, FAIR_TURNS, relocate, REROUTE_AFTER_S, search, snapsOf, stretchOf, withDetours, type DTrain, type RouteView, type Snap } from "./stretch";
+ 
+ /** §13.5 step 2, the dispatcher owning the points on its grants: on, unless OWNER=0 (for comparing runs). */
+ export const OWNER = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).OWNER !== "0" };
+@@ -1287,6 +1287,8 @@ export class Dispatcher {
+     // (Those granted on through their turn at a line's end, or up to it with no stop there (the sim turns them as they
+     // come to it): none of them stands there facing it, to turn behind (the trap).)
+     let q9Turning: Set<number> | undefined;
++    let q9WaitsOn: Map<number, number> | undefined;
++    if (Q9_IN.on) for (const [key, o] of this.holdsBy) if (o.waitsOn >= 0) (q9WaitsOn ??= new Map()).set(key, o.waitsOn);
+     if (Q9S.on)
+       for (const [key, o] of this.holdsBy) if (key !== engine && (o.t.turned[o.end] || o.path.some((n) => o.t.turned[n]) || (o.t.turned[o.t.succ[o.end]?.[0] ?? -1] === 1 && !o.t.arrivals.includes(o.end)))) (q9Turning ??= new Set()).add(key);
+     const takenHere = new Set<number>();
+@@ -1326,11 +1328,11 @@ export class Dispatcher {
+       const st = this.holdsBy.get(placed[i].key)?.stood ?? -1;
+       return st < 0 ? 1 : 1 + Math.floor((now - st) / (WEIGH_S * 120));
+     });
+-    let r = search(placed, members, { cap: DISPATCH_STATES, backUps: false, order, taken, takenFirst: TAKEN_FIRST_SHORT.on ? false : (transit ?? TAKEN_FIRST.on), weights, oneWay: this.oneWay, q9: Q9S.on, q9Turning });
++    let r = search(placed, members, { cap: DISPATCH_STATES, backUps: false, order, taken, takenFirst: TAKEN_FIRST_SHORT.on ? false : (transit ?? TAKEN_FIRST.on), weights, oneWay: this.oneWay, q9: Q9S.on, q9Turning, q9WaitsOn });
+     // (`TAKEN_FIRST_SHORT`: short of all delivering with the track in transit taken for good, searched again with it taken
+     // for the first moves only, and that one's word taken.)
+     if ((TAKEN_FIRST_SHORT.on || ((ONE_LINE_SHORT.on && this.oneLine(placed, members)) || (DEAD_SHORT.on && this.deadShort(placed, members, k))) && !(HANDOFF.on && this.host.couldSwap?.(engine))) && r.plain < r.of && taken.size > 0 && r.states < DISPATCH_STATES) {
+-      const r2 = search(placed, members, { cap: DISPATCH_STATES - r.states, backUps: false, order, taken, takenFirst: transit ?? true, weights, oneWay: this.oneWay, q9: Q9S.on, q9Turning });
++      const r2 = search(placed, members, { cap: DISPATCH_STATES - r.states, backUps: false, order, taken, takenFirst: transit ?? true, weights, oneWay: this.oneWay, q9: Q9S.on, q9Turning, q9WaitsOn });
+       // (Not for ever: a train held `S_PATIENCE_S` for the better order (the others it waits on may not be able to go: at a
+       // stop, held by something the search doesn't see) goes as the first search would let it.)
+       const grantsNow = r.first[0] >= 0 && r.first[0] >= r.plain;
+@@ -1347,7 +1349,7 @@ export class Dispatcher {
+     if (TAKEN_POS.on && r.plain === 0 && r.of > 0 && takenHere.size > 0 && r.states < DISPATCH_STATES) {
+       const free = new Set(taken);
+       for (const p of takenHere) free.delete(p);
+-      const r3 = search(placed, members, { cap: DISPATCH_STATES - r.states, backUps: false, order, taken: free, takenFirst: TAKEN_FIRST_SHORT.on ? false : (transit ?? TAKEN_FIRST.on), weights, oneWay: this.oneWay, q9: Q9S.on, q9Turning });
++      const r3 = search(placed, members, { cap: DISPATCH_STATES - r.states, backUps: false, order, taken: free, takenFirst: TAKEN_FIRST_SHORT.on ? false : (transit ?? TAKEN_FIRST.on), weights, oneWay: this.oneWay, q9: Q9S.on, q9Turning, q9WaitsOn });
+       // (Nor where its own first move runs over a place it freed, or goes nowhere it can get to from here: own-07, a train
+       // put back facing two others was sent by it to a node it had no way to, and stood there for good; own-05 the same.)
+       let over = false;
+@@ -2414,6 +2416,9 @@ export class Dispatcher {
+     const here = new Set(t.pos[t.at]);
+     for (const o of placed) {
+       if (o.key === engine || o.fixed) continue;
++      // (`Q9_IN`: standing on that one's way back already, its own next stop short of it: in to its stop behind it, as
++      // off runs the follower needing the same road.)
++      if (Q9_IN.on && this.onWayBack(o, here) && this.stopShortOf(t, o)) continue;
+       // (Heading for a turn at a line end with no points before it.)
+       let i = o.at;
+       let n = 0;
+@@ -2486,6 +2491,31 @@ export class Dispatcher {
+     return false;
+   }
+ 
++  /** Does `t`'s way come to its next stop before it comes onto where `o` stands (`Q9_IN`)? */
++  private stopShortOf(t: DTrain, o: DTrain): boolean {
++    const theirs = new Set(o.pos[o.at]);
++    const stop = t.arrivals.find((a) => t.order[a] > t.order[t.at]) ?? -1;
++    for (let i = t.succ[t.at][0] ?? -1, n = 0; i >= 0 && n < 400; n++) {
++      if (t.pos[i].some((p) => theirs.has(p))) return false;
++      if (i === stop) return true;
++      if (t.turned[i]) return false;
++      i = t.succ[i][0] ?? -1;
++    }
++    return false;
++  }
++
++  /** Does `o`'s way, once it has turned, come back over `here` before its next stop? */
++  private onWayBack(o: DTrain, here: ReadonlySet<number>): boolean {
++    let turned = false;
++    for (let i = o.at, n = 0; i >= 0 && n < 400; n++) {
++      if (turned && o.pos[i].some((p) => here.has(p))) return true;
++      if (turned && o.wait[i] && o.arrivals.includes(i)) return false;
++      if (o.turned[i]) turned = true;
++      i = o.succ[i][0] ?? -1;
++    }
++    return false;
++  }
++
+   /** `deadEndBy` for a move to node `to`, but for one that waits in a loop's road short of that dead end (`DEAD_LOOP`). */
+   private deadBy(engine: number, tt: DTrain, ts: readonly DTrain[], to: number): number {
+     const by = this.deadEndBy(engine, tt, ts);
+@@ -2975,7 +3005,7 @@ export class Dispatcher {
+         // buffer and this one close behind it (§16 Q9), and this one leads out; they never meet (fuzz seed 149).)
+         // (Only one ahead of it, between it and that end: one behind follows it in (fuzz seed 79: two trains on a line with
+         // no points, both bound for the buffer end; the one in front held for the one behind).)
+-        if (DEAD_BACK.on && (this.holdsBy.has(key) || o.speed !== 0) && this.endsDead(end) && this.aheadToEnd(seg, end, o, t.pos[t.at]) && !((Q9.on || (Q9S.on && Q9S_IN.on)) && this.holdsBy.has(key) && !(HANDOFF.on && this.host.couldSwap?.(engine)) && this.deadTarget(t, t.at, true) === s && (!Q9_WAIT.on || this.aloneOn(s, key, engine)))) return key;
++        if (DEAD_BACK.on && (this.holdsBy.has(key) || o.speed !== 0) && this.endsDead(end) && this.aheadToEnd(seg, end, o, t.pos[t.at]) && !((Q9.on || (Q9S.on && Q9S_IN.on)) && this.holdsBy.has(key) && !(HANDOFF.on && this.host.couldSwap?.(engine)) && (this.deadTarget(t, t.at, true) === s || (Q9_IN.on && this.deadTarget(t, t.at) === s && this.stopShortOf(t, this.holdsBy.get(key)!.t))) && (!Q9_WAIT.on || this.aloneOn(s, key, engine)))) return key;
+         break;
+       }
+       // (Granted onto it, heading the other way.)
+diff --git a/src/routing/stretch.ts b/src/routing/stretch.ts
+index b7f171ae..8d1128e8 100644
+--- a/src/routing/stretch.ts
++++ b/src/routing/stretch.ts
+@@ -862,6 +862,8 @@ export interface SearchOptions {
+   q9?: boolean;
+   /** Trains (keys) granted on through their turn at the line's end: they won't stand there facing it (`Q9_FACE`). */
+   q9Turning?: ReadonlySet<number>;
++  /** Who each train (key) waits on (its hold's `waitsOn`): a turn behind one turned already is safe where it waits on this one (`Q9_IN`). */
++  q9WaitsOn?: ReadonlyMap<number, number>;
+   /** Detours for stuck trains (default on). */
+   detours?: boolean;
+   /** Pieces no member may have (granted to trains on their way over them: the dispatcher's holds in transit). */
+@@ -948,6 +950,15 @@ export function branchesOf(t: DTrain, i: number): Branch[] {
+ 
+ /** §16 Q9 in the search: turned close behind one train at the line's end only, never a queue (Q9_ONE=0: any). */
+ /** …and only behind one facing the line's end, not one turned there already (Q9_FACE=0: either). */
++/**
++ * §16 Q9 into a dead end with a stop of its own short of the train there (`Q9_IN`; Q9_IN=0: off). A follower needing
++ * the same road: off, the one behind runs in to its stop as the first stands at the buffer, calls, and turns where it
++ * stands once the first, turned, faces it, then leads out; the dispatcher held it outside till the first came out.
++ * Here: the line's last piece free past a train turned there (its buffer) is no room for this one, that train is the
++ * line's end (fuzz seed 190: not one still facing the buffer, its turn ahead); and a turn behind one turned already is
++ * safe where that one waits on this one (it can't go first). The let in: `Dispatcher.stopShortOf`.
++ */
++export const Q9_IN = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).Q9_IN !== "0" };
+ export const Q9_FACE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).Q9_FACE !== "0" };
+ export const Q9_ONE = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).Q9_ONE !== "0" };
+ 
+@@ -1317,13 +1328,16 @@ export function search(trains: readonly DTrain[], members: readonly number[], op
+           if (run)
+             for (let q = 0; q < run.length && filled; q++) {
+               const ow = owner[run[q]];
++              // (`Q9_IN`: the line's last piece free past a train turned there (its buffer): no room for this one, that
++              // train is the line's end.)
++              if (ow === 0 && Q9_IN.on && q === run.length - 1 && q > 0 && by > 0 && !facesEnd(by - 1)) break;
+               if (ow === 0 || ow === own) filled = false;
+               // (One train only, standing at the line's end, as the oracle has it: not a queue of them (`Q9_ONE`).)
+               else if (ow !== by) {
+                 if (Q9_ONE.on && by !== 0) filled = false;
+                 // (That one facing the end, its turn still ahead of it, as the oracle has it (`Q9_FACE`): turned there
+                 // already, it faces this one, nose to nose; a turn there is no turn behind it (the trap).)
+-                else if (Q9_FACE.on && ow > 0 && !facesEnd(ow - 1)) filled = false;
++                else if (Q9_FACE.on && ow > 0 && !facesEnd(ow - 1) && !(Q9_IN.on && opts.q9WaitsOn?.get(ts[ow - 1].key) === t.key)) filled = false;
+                 by = ow;
+               }
+             }

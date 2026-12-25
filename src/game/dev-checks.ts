@@ -1,8 +1,8 @@
 /**
  * The train invariants (src/sim/invariants.ts) on an `Economy`: the game's own world, as the dev builds, sections QA and
  * the play-throughs run it. `installDevChecks` is the dev builds' (`?dev`, or the dev server): main.ts calls it only
- * then, so a production build without `?dev` runs none of it. (A static import: a dynamic one split a 211 KB shared
- * chunk off the main bundle, one more fetch at every start; this way it's 8.9 KB, 3.4 KB gzipped, of the bundle.)
+ * then, so a production build without `?dev` runs none of it. (A dynamic import, `import("./game/dev-checks")`: its own
+ * chunk, dev-checks-*.js, about 28 KB, fetched only by a dev build and not part of the bundle every start fetches.)
  */
 import type { Economy } from "../economy";
 import type { Train } from "../sim";
@@ -23,6 +23,11 @@ export function economyWorld(economy: Economy): InvariantWorld {
     routed: (engine) => economy.routeOf(engine) !== undefined,
     target: (engine) => economy.routeTarget(engine),
     owner: (engine) => economy.ownerOf(engine),
+    steerHint: (engine) => economy.traffic.steerHint(engine),
+    intentOf: (engine) => economy.traffic.intentOf(engine),
+    dispatched: (train) => !!economy.dispatcher?.holds(train),
+    heldEngines: () => economy.dispatcher?.heldEngines() ?? [],
+    dispatcherPolicy: (engine) => economy.dispatcher?.policyHold(engine) ?? null,
     drive: (train) => economy.drive(train),
     busy: (train, engine) => {
       const found = economy.sim.findCar(engine);
@@ -42,6 +47,10 @@ const BUSY: ReadonlySet<string> = new Set(["worked", "at-stop", "spacing", "turn
  */
 export function explained(economy: Economy, train: Train, engine: number): boolean {
   if (economy.sim.heldBy(train.id) !== null) return true;
+  // (Held by the dispatcher with no way on round its line from where it stands: its card says so ("no track it can take
+  // leads to …"). own-12's train 11, put down past its stop with no way back to it, broke deadlock every seed. Never with
+  // the dispatcher off.)
+  if (economy.traffic.intentOf(engine).noWay) return true;
   const found = economy.sim.findCar(engine);
   const lever = found ? found.train.cars[found.index].lever : 0;
   return trainState(economy.sim, economy, train, lever).kind !== "held-up";

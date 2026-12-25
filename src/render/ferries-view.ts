@@ -1,5 +1,5 @@
 import { Frustum, Group, Matrix4, Mesh, Sphere, type Camera, type Object3D } from "three";
-import { ferryPose, type Ferries, type FerryTrip } from "../game/ferry";
+import { deckSlide, FERRY_AT, FERRY_OUT, ferryPose, SLIP_LENGTH, type Ferries, type FerryTrip } from "../game/ferry";
 import type { Economy } from "../economy";
 import type { Layout } from "../track";
 import type { Sim } from "../sim";
@@ -8,7 +8,7 @@ import { buildCarModel } from "./train-models";
 import type { Materials } from "./materials";
 import { modelKey, type PropLibrary } from "./props/library";
 import { AMBIENT_MIN_PX, type AmbientEye } from "./ambient";
-import { FLOAT_Y } from "./boats-view";
+import { FLOAT_Y, SINK_MM, SINK_RAMP } from "./boats-view";
 
 /** The ferry's model (src/catalogue/assets/water.ts). */
 const FERRY_ASSET = "water-train-ferry";
@@ -16,6 +16,8 @@ const FERRY_ASSET = "water-train-ferry";
 const DECK_Y = 23;
 /** Where the train's front stops on the deck (the ferry's x, by its buffer). */
 const DECK_FRONT = 106;
+/** How far back the train's copy stands when rolling on or off: from its place on the deck back to the slip's end. */
+const DECK_SLIDE = FERRY_AT + DECK_FRONT - SLIP_LENGTH;
 const REACH = 200;
 const FERRY_SIZE = 320;
 
@@ -94,11 +96,16 @@ export class FerriesView {
       this.dressDeck(s, trip, sim);
       const moving = !!trip && trip.phase !== "away";
       const at = ferryPose(piece.pose, trip, moving ? extra : 0);
-      const sig = `${at.x.toFixed(1)},${at.z.toFixed(1)},${at.heading.toFixed(3)},${at.shown},${s.deckKey},${!!s.ferry}`;
+      // (Rolling on or off: the train's copy slides between the slip's end and its place on the deck.)
+      const slide = deckSlide(trip, moving ? extra : 0) * DECK_SLIDE;
+      // (Far out, it sinks below the sea's sheet as it goes, over the horizon, not vanishing on the water in view.)
+      const y = FLOAT_Y - SINK_MM * Math.max(0, 1 - (FERRY_OUT - at.out) / SINK_RAMP);
+      const sig = `${at.x.toFixed(1)},${at.z.toFixed(1)},${at.heading.toFixed(3)},${at.shown},${s.deckKey},${!!s.ferry},${slide.toFixed(1)},${y.toFixed(1)}`;
       if (sig === s.placed) continue;
       s.placed = sig;
+      if (s.deck) s.deck.position.x = -slide;
       s.root.visible = at.shown;
-      s.root.position.set(at.x, FLOAT_Y, at.z);
+      s.root.position.set(at.x, y, at.z);
       s.root.rotation.y = -at.heading;
       if (!moving) {
         this.invalidate();

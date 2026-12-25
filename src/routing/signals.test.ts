@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { CAR_SPECS, SIM_HZ, type CarKind } from "../sim";
 import { connectorRef, getPieceDef, Layout, pathLength, pieceOfRef } from "../track";
 import { chain } from "../economy/loop-fixtures";
+import { PLAN_AHEAD } from "./plan-ahead";
 import { HarnessRun, INVARIANTS, signal, type Report, type Scenario } from "./harness";
 import { junction, oval, shuttleLine } from "./scenarios";
 
@@ -221,6 +222,9 @@ describe("signals: blocks through points, aspects on events (step 2)", { timeout
   });
 
   it("pathAtJunction: a routed train stands at a signal 216 mm before points another holds; red then, green once its locks are granted", () => {
+    // (The router's locks, not a plan's order: run from one (`plan-ahead.ts`), the two don't come to the points together.)
+    const plan = PLAN_AHEAD.on;
+    PLAN_AHEAD.on = false;
     let mark = -1;
     let j!: ReturnType<typeof junction>;
     const scenario: Scenario = {
@@ -235,6 +239,7 @@ describe("signals: blocks through points, aspects on events (step 2)", { timeout
       },
     };
     const run = new HarnessRun(new Layout(), scenario);
+    PLAN_AHEAD.on = plan;
     const key = -1 - mark;
     let stoodRed = false;
     let nose = Infinity;

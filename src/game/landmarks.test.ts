@@ -1,13 +1,14 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { loadFootprints } from "../props/footprints-testing";
 import type { Footprint } from "../props/placement";
+import { civicRow, rowFor } from "../props/rows";
 import { townProps } from "../props/towns";
 import { BLUEPRINTS, CITY_SCHOOL_ID, SCHOOL_NEED } from "./blueprints";
 import { techOf, TECHS } from "./tech";
 import { atSchool, landmarksAt, LANDMARKS, placedSchools, researchSpeed, schoolGrade, schoolGradesKey, schoolHowTo, schoolLevel, townLandmarks } from "./landmarks";
 import { Progress } from "./progress";
 import { pick, setSpeed, studyLeft, tick } from "./research";
-import { payDelivery } from "./rewards";
+import { FIRST_LOADS, payDelivery } from "./rewards";
 import { canResearch } from "./research";
 import { TownLife, type TownLifeHost } from "./town-life";
 import { townLevel, townStatus } from "./towns";
@@ -50,7 +51,8 @@ describe("town landmarks", () => {
     // Its market has its own model (or a stand-in from the catalogue).
     const b = t.buildings.find((x) => x.landmark === "market")!;
     const asset = townProps(w.landscape, t).find((p) => p.building === b.id)!.asset;
-    expect([...LANDMARKS[0].models.two, ...LANDMARKS[0].models.one]).toContain(asset);
+    const made = [2, 4].map((n) => civicRow("bldg-market-hall", n));
+    expect([...made, rowFor("bldg-post-office"), rowFor("bldg-corner-shop")]).toContain(asset);
   });
 
   it("a town that grows by more than one level at once gets every landmark it passed", () => {
@@ -144,32 +146,33 @@ describe("a school that grows with its town", () => {
   it("certain research is studied only at a College or a University (tech tree 3): locked till you have one, and only such a school takes its goods", () => {
     const { w, t, school, grow } = withSchool();
     const p = Progress.fresh();
-    for (const id of ["farming", "mills", "quarries", "mines", "goods-engine", "tank", "foundry", "routes", "switches", "college"]) p.learned.add(id);
+    for (const id of ["farming", "mills", "quarries", "mines", "goods-engine", "tank", "foundry", "routes", "switches", "college", "carpentry"]) p.learned.add(id);
     p.coins = 1000;
     const sync = () => {
       p.landmarks.clear();
       for (const id of landmarksAt(w, p.learned)) p.landmarks.add(id);
     };
-    // Beside a village: a schoolhouse. The Car carrier needs a College, and says what to do.
+    // Beside a village: a schoolhouse. The Smithy needs a College, and says what to do. (The Car carrier did, till it
+    // became the Car factory's tier-2 wagon: tech tree audit 2026-12-04.)
     grow(4);
     sync();
-    expect(techOf("car-carrier")!.requires).toContainEqual(SCHOOL_NEED.college);
-    expect(canResearch(p, "car-carrier")).toBe(false);
+    expect(techOf("smithy")!.requires).toContainEqual(SCHOOL_NEED.college);
+    expect(canResearch(p, "smithy")).toBe(false);
     expect(schoolHowTo(w, p.learned, "college")).toBe(`grow ${t.name} into a city`);
     // A town: a college (it studies twice as fast), but not yet one in a city.
     grow(12);
     sync();
-    expect(canResearch(p, "car-carrier")).toBe(false);
+    expect(canResearch(p, "smithy")).toBe(false);
     expect(schoolHowTo(w, new Set(), "college")).toBe("learn College");
     // A city: a College in a city. It can be researched, and the school takes its goods.
     grow(26, 6);
     sync();
     expect(schoolLevel(w, school, p.learned)).toBe("college");
-    expect(canResearch(p, "car-carrier")).toBe(true);
-    p.research.current = "car-carrier";
+    expect(canResearch(p, "smithy")).toBe(true);
+    p.research.current = "smithy";
     expect(atSchool(w, school, p)).toBe(true);
     // The Car factory needs a University: a College isn't enough, and that school takes none of its goods.
-    p.learned.add("car-carrier");
+    p.learned.add("smithy");
     p.counts.set("delivered:iron", 20);
     expect(canResearch(p, "car-factory")).toBe(false);
     expect(schoolHowTo(w, p.learned, "university")).toBe("learn University");
@@ -230,9 +233,9 @@ describe("markets", () => {
     const t = w.landscape.towns[0];
     const p = Progress.fresh();
     const before = townStatus({ planks: 12 }); // (a town: the price; a market comes at town level)
-    expect(payDelivery(p, "planks", 2, before, t)).toBe(8);
+    expect(payDelivery(p, "planks", 2, before, FIRST_LOADS, t)).toBe(8);
     t.buildings[0].landmark = "market";
-    expect(payDelivery(p, "planks", 2, before, t)).toBe(12);
+    expect(payDelivery(p, "planks", 2, before, FIRST_LOADS, t)).toBe(12);
   });
 });
 

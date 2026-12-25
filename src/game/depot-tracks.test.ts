@@ -1,15 +1,21 @@
 import { describe, expect, it } from "vitest";
 import { Sim, SIM_HZ, type CarKind, type Train } from "../sim";
-import { connectorRef, Layout, type PieceTypeId } from "../track";
+import { connectorRef, findOverlap, findSplice, Layout, type PieceTypeId } from "../track";
 import { CARGO } from "../economy/cargo";
 import { Economy, type DepotState } from "../economy";
-import { END, planTracks, TRACK_ROLES, tracksAfter, type PlaceCheck, type TracksPlan } from "./depot-tracks";
-import { INDUSTRY_ROLE } from "./world";
+import { planTracks, TRACK_ROLES, tracksAfter, type PlaceCheck, type TracksPlan } from "./depot-tracks";
+import { buildStarterWorld, INDUSTRY_ROLE, type World } from "./world";
+import { trackBlock } from "./track-rules";
+import { BLOCK_MESSAGES } from "../landscape/clearance";
+import { loadBugMap } from "../play/bugmap";
+import { editLine, legStop } from "./lines";
+import { viaLegs } from "./route-path";
+import WORKSHOP_MAP from "../play/bugmaps/reports/2026-11-17-workshop-second-track.txt?raw";
 
 /**
- * Depot tracks (docs/superpowers/specs/2026-11-04-depot-tracks.md): the ladder laid, one crane serving each track's
+ * Depot tracks (docs/superpowers/specs/2026-11-04-depot-tracks.md): the track laid beside, joined by the player's points (here a pair of splits, as from the tray), one crane serving each track's
  * train in turn, what that does to the time two trains take, routed trains sent to the first free track and waiting
- * short of the ladder when all are taken.
+ * short of the points when all are taken.
  */
 
 /** A mill in a straight line along +x: `before` straights, the mill, `after` straights. No room rules (`open`). */
@@ -28,6 +34,18 @@ function line(before = 4, after = 4) {
 }
 type W = ReturnType<typeof line>;
 const open: PlaceCheck = () => null;
+/** The track's own placement rules on a world (`trackBlock`: the land and other pieces; no props, which need models). */
+const rulesOf =
+  (w: Pick<World, "layout" | "landscape">): PlaceCheck =>
+  (t, f, pose, y, ignore) => {
+    const r = trackBlock({ land: w.landscape, layout: w.layout, props: null, footprint: () => undefined }, t, f, pose, y, ignore);
+    return r ? BLOCK_MESSAGES[r] : null;
+  };
+/** Only other pieces in the way (a world with no landscape). */
+const pieceRule =
+  (w: W): PlaceCheck =>
+  (t, f, pose, y, ignore) =>
+    findOverlap(w.layout, t, f, pose, y, ignore) === -1 ? null : BLOCK_MESSAGES.piece;
 
 /** Do a plan as the card does (`replaceRun`, then `setTracks`). */
 function apply(w: Pick<W, "layout" | "economy">, mill: DepotState, plan: TracksPlan): void {
@@ -36,11 +54,45 @@ function apply(w: Pick<W, "layout" | "economy">, mill: DepotState, plan: TracksP
   const after = tracksAfter(plan, ids);
   w.economy.setTracks(mill, after.roads, after.ends, after.ladder);
 }
+/**
+ * The second track joined to the line as a player would, by a pair of splits from the tray: one in place of the
+ * line's straight next to each end of the mill, its link over to the track's end. The tracks run the yard's length
+ * (216) clear of points. Returns the splits.
+ */
+function loop(w: W): number[] {
+  const mx = w.millAt * 216;
+  const L = w.layout;
+  L.removePiece(w.ids[w.millAt - 1]);
+  L.removePiece(w.ids[w.millAt + 1]);
+  const splits = [L.addPiece("split", { x: mx - 216, z: 0, heading: 0 }, 0, true), L.addPiece("split", { x: mx + 432, z: 0, heading: Math.PI })];
+  return splits;
+}
+/**
+ * The third track joined as the card says: the line's splits moved a straight further out (a straight back in their
+ * place), and a split at each end of the second and third tracks, its legs on both, its trunk meeting the line's
+ * split's link. Returns the splits.
+ */
+function ladder(w: W, splits: number[]): number[] {
+  const mx = w.millAt * 216;
+  const L = w.layout;
+  for (const id of splits) L.removePiece(id);
+  L.removePiece(w.ids[w.millAt - 2]);
+  L.removePiece(w.ids[w.millAt + 2]);
+  L.addPiece("straight-216", { x: mx - 216, z: 0, heading: 0 });
+  L.addPiece("straight-216", { x: mx + 216, z: 0, heading: 0 });
+  return [
+    L.addPiece("split", { x: mx - 432, z: 0, heading: 0 }, 0, true),
+    L.addPiece("split", { x: mx + 648, z: 0, heading: Math.PI }),
+    L.addPiece("split", { x: mx - 216, z: -72, heading: 0 }, 0, true),
+    L.addPiece("split", { x: mx + 432, z: -72, heading: Math.PI }),
+  ];
+}
 function upgrade(w: W, to: 2 | 3): void {
   for (let n = w.economy.trackCount(w.mill.id); n < to; n++) {
     const plan = planTracks(w, w.mill, open);
     if (typeof plan === "string") throw new Error(plan);
     apply(w, w.mill, plan);
+    if (n === 1) loop(w);
   }
 }
 /** A train on piece `pieceId`, its front `s` along it (+x), lever on. */
@@ -53,50 +105,206 @@ function put(w: W, pieceId: number, kinds: CarKind[], s = 150): Train {
 }
 const roadOf = (w: W, k: number) => w.economy.roadsOf(w.mill.id)[k].pieceId;
 const sec = (n: number) => Math.round(n * SIM_HZ);
+const count = (layout: Layout, type: PieceTypeId) => [...layout.pieceIds()].filter((id) => layout.getPiece(id)!.type === type).length;
 
-describe("depot tracks: the ladder", () => {
-  it("lays a second, then a third track, 432 long, joined at both ends by crossovers", () => {
+describe("depot tracks: the track beside it", () => {
+  it("lays a second, then a third track beside the yard: one straight each, nothing taken up, its ends open", () => {
     const w = line();
+    const before = [...w.layout.pieceIds()].length;
     const two = planTracks(w, w.mill, open);
     if (typeof two === "string") throw new Error(two);
     expect(two.tracks).toBe(2);
-    expect(two.pieces.filter((p) => p.type === "crossover")).toHaveLength(2);
-    expect(two.pieces.filter((p) => p.type === "buffer")).toHaveLength(2);
+    expect(two.covers).toEqual([]);
+    // The yard's length under the crane, and nothing past its ends (the owner, 2026-11-22: "really we just need to add
+    // the one in the middle").
+    expect(two.pieces.map((p) => [p.type, Math.round(p.pose.x - 4 * 216), Math.round(p.pose.z)])).toEqual([["straight-216", 0, -72]]);
     apply(w, w.mill, two);
+    expect([...w.layout.pieceIds()].length).toBe(before + 1);
+    expect(w.economy.tracksOf(w.mill.id)!.ends).toHaveLength(0);
     expect(w.economy.trackCount(w.mill.id)).toBe(2);
-    // Every crossover's four ends are joined (the stubs end at buffers), and the new track is one square over.
-    for (const id of w.layout.pieceIds()) if (w.layout.getPiece(id)!.type === "crossover") for (let i = 0; i < 4; i++) expect(w.layout.joinedConnector(connectorRef(id, i))).not.toBe(-1);
     const road = w.layout.getPiece(roadOf(w, 0))!;
     expect(road.pose.z).toBeCloseTo(-72);
-    expect(w.economy.tracksOf(w.mill.id)!.ends).toHaveLength(2);
-    upgrade(w, 3);
+    expect(road.pose.x).toBeCloseTo(4 * 216);
+    // Its ends open.
+    expect([0, 1].map((i) => w.layout.joinedConnector(connectorRef(road.id, i)))).toEqual([-1, -1]);
+    // Not joined: no track of the industry to routes yet, and the card says so (`unjoinedTracks`).
+    expect(w.economy.unjoinedTracks(w.mill)).toEqual([road.id]);
+    expect(w.economy.reachableTracks(w.mill)).toEqual([w.ids[w.millAt]]);
+    // Joined by the player's points: it is.
+    const splits = loop(w);
+    expect(w.economy.unjoinedTracks(w.mill)).toEqual([]);
+    expect(w.economy.reachableTracks(w.mill)).toEqual([w.ids[w.millAt], road.id]);
+    const three = planTracks(w, w.mill, open);
+    if (typeof three === "string") throw new Error(three);
+    apply(w, w.mill, three);
     expect(w.economy.trackCount(w.mill.id)).toBe(3);
-    expect([...w.layout.pieceIds()].filter((id) => w.layout.getPiece(id)!.type === "crossover")).toHaveLength(4);
-    // The second track and its ends are kept as they were.
+    const third = w.layout.getPiece(roadOf(w, 1))!;
+    expect(third.pose.z).toBeCloseTo(-144);
+    // The yard's length, its ends open.
+    expect(three.pieces).toHaveLength(1);
     expect(roadOf(w, 0)).toBe(road.id);
+    expect(w.economy.unjoinedTracks(w.mill)).toEqual([third.id]);
     expect(planTracks(w, w.mill, open)).toMatch(/3 tracks already/);
+    // Joined as the card says (the line's Splits a straight further out, a Split at each end on the second and third):
+    // all three the industry's, every split joined at all three ends.
+    const four = ladder(w, splits);
+    expect(w.economy.unjoinedTracks(w.mill)).toEqual([]);
+    expect(w.economy.reachableTracks(w.mill)).toEqual([w.ids[w.millAt], road.id, third.id]);
+    for (const id of four) for (const i of [0, 1, 2]) expect(w.layout.joinedConnector(connectorRef(id, i))).not.toBe(-1);
   });
 
-  it("says why, in squares, when the line ends, bends or has points too near", () => {
-    const short = line(1, 4);
-    expect(planTracks(short, short.mill, open)).toMatch(/needs 4½ squares of straight track on the line at each end: the track stops short there/);
-    // Nothing joined at all at one end (a yard dropped on its own): lay track there first (QA 2026-11-05 #6).
-    const bare = line(0, 4);
-    expect(planTracks(bare, bare.mill, open)).toMatch(/at each end: lay track there first$/);
+  it("a Split dropped from the tray onto the line at each end of it splices in and joins it (the player's path)", () => {
+    const w = line();
+    const plan = planTracks(w, w.mill, open);
+    if (typeof plan === "string") throw new Error(plan);
+    apply(w, w.mill, plan);
+    const mx = w.millAt * 216;
+    // Held over the line next to each end of the yard, turned so its link goes to the track's side: what the
+    // drag does (`findSplice`, as for a depot), then dropped (its straights taken up, the split put down).
+    for (const [x, heading, flipped] of [
+      [mx - 108, 0, true],
+      [mx + 324, Math.PI, false],
+    ] as const) {
+      const s = findSplice(w.layout, "split", flipped, { x, z: -10 }, heading, 40);
+      if (s.kind !== "splice") throw new Error(s.kind);
+      expect(s.covers).toHaveLength(1);
+      for (const id of s.covers) w.layout.removePiece(id);
+      w.layout.addPiece("split", s.pose, s.y, flipped);
+    }
+    expect(count(w.layout, "split")).toBe(2);
+    expect(w.economy.unjoinedTracks(w.mill)).toEqual([]);
+    for (const id of w.layout.pieceIds()) if (w.layout.getPiece(id)!.type === "split") for (const i of [0, 1, 2]) expect(w.layout.joinedConnector(connectorRef(id, i))).not.toBe(-1);
+  });
+
+  it("needs no straight on the line: a curve or points right at the yard's ends, or no line at all", () => {
     const layout = new Layout();
-    const ids = (["straight-216", "straight-216", "depot-mill", "curve-large"] as PieceTypeId[]).map((t, i) => layout.addPiece(t, { x: i * 216, z: 0, heading: 0 }));
+    const ids = (["switch", "depot-mill", "curve-large"] as PieceTypeId[]).map((t, i) => layout.addPiece(t, { x: i * 216, z: 0, heading: 0 }));
     const sim = new Sim(layout);
     const economy = new Economy(layout, sim);
-    expect(planTracks({ layout, sim, economy }, economy.addDepot("mill", ids[2]), open)).toMatch(/it bends/);
-    // Room: what the drop rule says.
-    const w = line();
-    expect(planTracks(w, w.mill, (t) => (t === "crossover" ? "That's a hill" : null))).toBe("No room for a second track: that's a hill");
+    expect(typeof planTracks({ layout, sim, economy }, economy.addDepot("mill", ids[1]), open)).toBe("object");
+    const bare = line(0, 0);
+    expect(typeof planTracks(bare, bare.mill, open)).toBe("object");
   });
 
-  it("a train on the straights it would take up: not till it's moved", () => {
+  it("asks the drop rule for the spot beside the yard (at its level), and says what's there", () => {
     const w = line();
-    put(w, w.ids[w.millAt - 1], ["engine"], 100);
-    expect(planTracks(w, w.mill, open)).toMatch(/A train is standing/);
+    let asked: { y: number; z: number } | null = null;
+    const rule: PlaceCheck = (_t, _f, pose, y) => {
+      asked = { y, z: pose.z };
+      return "That's a hill";
+    };
+    expect(planTracks(w, w.mill, rule)).toBe("No room for a second track beside the yard: that's a hill");
+    expect(asked).toEqual({ y: 0, z: -72 });
+  });
+
+  it("names the piece in the way beside the yard", () => {
+    const w = line();
+    w.layout.addPiece("switch", { x: 4 * 216 + 40, z: -72, heading: 0 });
+    expect(planTracks(w, w.mill, pieceRule(w))).toBe("No room for a second track beside the yard: a switch is in the way");
+  });
+
+  it("lays nothing past the yard's ends: a line across right by the yard doesn't stop it", () => {
+    // (Until 2026-11-22 the second ran on 216 past each end, cut short by what was there, as on the user's map
+    // 2026-11-17: a line across 180 past a workshop's end.)
+    for (const gap of [180, 20]) {
+      const w = line(1, 4);
+      w.layout.addPiece("straight-216", { x: 216 - gap, z: 108, heading: -Math.PI / 2 });
+      const plan = planTracks(w, w.mill, pieceRule(w));
+      if (typeof plan === "string") throw new Error(plan);
+      expect(plan.pieces.map((p) => [p.type, Math.round(p.pose.x - 216)])).toEqual([["straight-216", 0]]);
+      expect(plan.parts).toEqual(["road"]);
+      apply(w, w.mill, plan);
+      expect(w.economy.trackCount(w.mill.id)).toBe(2);
+    }
+  });
+
+  it("the user's map (2026-11-17): the workshop's second track goes down beside it, a switch and a field past its ends", async () => {
+    // "No room for a second track: another piece is in the way", on a workshop with open felt beside its yard: its
+    // second track ran on 216 past each end, and 180 past its near end a line crosses (a switch on it); past its far
+    // end, a farm's field. The track beside the yard was clear all along.
+    const { world } = await loadBugMap(WORKSHOP_MAP);
+    const shop = world.economy.allDepots().find((d) => d.role === "workshop")!;
+    const rule = rulesOf(world);
+    const plan = planTracks(world, shop, rule);
+    if (typeof plan === "string") throw new Error(plan);
+    expect(plan.tracks).toBe(2);
+    expect(plan.pieces.map((p) => p.type)).toEqual(["straight-216"]);
+    // Laid, each piece where the rules let it go (as the card lays it), and the economy counts the track.
+    for (const p of plan.pieces) expect(rule(p.type, p.flipped, p.pose, p.y, new Set())).toBeNull();
+    apply(world, shop, plan);
+    expect(world.economy.trackCount(shop.id)).toBe(2);
+    expect(world.economy.unjoinedTracks(shop)).toHaveLength(1);
+  });
+
+  it("a fresh starter map: every industry that can have tracks has room for a second", () => {
+    const world = buildStarterWorld();
+    const rule = rulesOf(world);
+    const depots = world.economy.allDepots().filter((d) => TRACK_ROLES.has(d.role));
+    expect(depots.length).toBeGreaterThan(0);
+    for (const d of depots) {
+      const plan = planTracks(world, d, rule);
+      expect([d.role, typeof plan === "string" ? plan : "ok"]).toEqual([d.role, "ok"]);
+    }
+  });
+
+  it("a routed train goes to the yard's own track while the one beside it isn't joined", () => {
+    const w = line(6, 4);
+    const plan = planTracks(w, w.mill, open);
+    if (typeof plan === "string") throw new Error(plan);
+    apply(w, w.mill, plan);
+    const far = w.layout.addPiece("depot-farm", { x: w.ids.length * 216, z: 0, heading: 0 });
+    const farm = w.economy.addDepot("farm", far);
+    w.mill.piles[CARGO.flour.index] = 12;
+    const t = put(w, w.ids[2], ["engine", "van", "van"], 200);
+    w.economy.setRoute(t.cars[0].id, { stops: [{ depotId: w.mill.id, action: "pick" }, { depotId: farm.id, action: "auto" }], next: 0 });
+    for (let i = 0; i < sec(60); i++) w.step();
+    expect(t.derailed).toBe(false);
+    expect(t.cars.some((c) => w.economy.cargoOf(c.id).kind === "flour")).toBe(true);
+  });
+});
+
+describe("depot tracks: a second track on another line", () => {
+  // The user, 2026-11-22 (src/play/bugmaps/teal-warehouse.test.ts): a warehouse's second track joined to a line of its
+  // own, not to the yard's first track: "I should be able to stop at the warehouse on the second track here right?"
+  it("is the industry's to routes: a train on that line is aimed at it and loads there; the yard's own line's at its own", () => {
+    const w = line(6, 4);
+    const plan = planTracks(w, w.mill, open);
+    if (typeof plan === "string") throw new Error(plan);
+    apply(w, w.mill, plan);
+    const road = roadOf(w, 0);
+    expect(w.economy.unjoinedTracks(w.mill)).toEqual([road]);
+    // (Another line along the second track, the player's own: straights on from both its open ends, a farm at the east.)
+    const rp = w.layout.getPiece(road)!.pose;
+    const z = rp.z;
+    const [west, east] = [rp.x - 216, rp.x + 216];
+    for (const x of [west, east]) w.layout.addPiece("straight-216", { x, z, heading: 0 });
+    const before = [1, 2].map((k) => w.layout.addPiece("straight-216", { x: west - 216 * k, z, heading: 0 }));
+    w.layout.addPiece("straight-216", { x: east + 216, z, heading: 0 });
+    const farm2 = w.economy.addDepot("farm", w.layout.addPiece("depot-farm", { x: east + 432, z, heading: 0 }));
+    const farm1 = w.economy.addDepot("farm", w.layout.addPiece("depot-farm", { x: w.ids.length * 216, z: 0, heading: 0 }));
+    expect(w.economy.reachableTracks(w.mill)).toEqual([w.mill.pieceId, road]);
+    expect(w.economy.unjoinedTracks(w.mill)).toEqual([]);
+    w.mill.piles[CARGO.flour.index] = 12;
+    const other = put(w, before[0], ["engine", "van", "van"], 200);
+    const own = put(w, w.ids[2], ["engine", "van", "van"], 200);
+    w.economy.setRoute(other.cars[0].id, { stops: [{ depotId: w.mill.id, action: "pick" }, { depotId: farm2.id, action: "auto" }], next: 0 });
+    w.economy.setRoute(own.cars[0].id, { stops: [{ depotId: w.mill.id, action: "pick" }, { depotId: farm1.id, action: "auto" }], next: 0 });
+    // (The map's way from the far line's farm back into the mill: to the second track, the one on its line.)
+    const legs = viaLegs(w.layout, [legStop(w.economy, farm2), legStop(w.economy, w.mill)]);
+    expect(legStop(w.economy, w.mill).tracks).toEqual([w.mill.pieceId, road]);
+    expect(legs[0]?.at(-1)?.pieceId).toBe(road);
+    const aims = [new Set<number>(), new Set<number>()];
+    for (let i = 0; i < sec(40); i++) {
+      w.step();
+      [other, own].forEach((t, k) => {
+        const r = w.economy.routeOf(t.cars[0].id)!;
+        if (r.next % 2 === 0 && !r.at) aims[k].add(w.economy.aimOf(t.cars[0].id));
+      });
+      expect(other.derailed || own.derailed).toBe(false);
+    }
+    expect([...aims[0]]).toEqual([road]);
+    expect([...aims[1]]).toEqual([w.mill.pieceId]);
+    for (const t of [other, own]) expect(t.cars.some((c) => w.economy.cargoOf(c.id).kind === "flour")).toBe(true);
   });
 });
 
@@ -115,7 +323,7 @@ describe("depot tracks: one crane, each track in turn", () => {
     const w = line();
     upgrade(w, 2);
     const { a, b } = two(w);
-    const move = { kind: "log" as const, toPile: false, carId: -1, phase: 0 };
+    const move = { kind: "log" as const, toPile: false, carId: -1, phase: 0, run: -1 };
     const order: number[] = [];
     let last = -1;
     for (let i = 0; i < sec(120); i++) {
@@ -124,6 +332,8 @@ describe("depot tracks: one crane, each track in turn", () => {
       let moving = 0;
       for (const p of [w.ids[w.millAt], roadOf(w, 0)]) if (w.economy.craneMove(w.mill.id, move, p)) moving++;
       expect(moving).toBeLessThanOrEqual(1);
+      // (`craneDepots` names every depot `craneMove` says yes for: the depot view asks only those.)
+      if (w.economy.craneMove(w.mill.id, move)) expect(w.economy.craneDepots(new Set()).has(w.mill.id)).toBe(true);
       if (w.economy.craneMove(w.mill.id, move) && move.carId !== last) {
         last = move.carId;
         order.push(a.cars.some((c) => c.id === move.carId) ? 0 : 1);
@@ -202,10 +412,11 @@ describe("depot tracks: routed trains", () => {
     for (const t of trains) expect(t.cars.some((c) => w.economy.cargoOf(c.id).kind === "flour")).toBe(true);
   });
 
-  it("waits short of the ladder while every track is taken, then goes in", () => {
+  it("waits short of the points while every track is taken, then goes in", () => {
     const { w, trains } = routed(2, 3);
     const c = trains[2];
-    const ladder = new Set(w.economy.tracksOf(w.mill.id)!.ladder);
+    // (The player's points into its tracks: the router stands it short of them.)
+    const ladder = new Set([...w.layout.pieceIds()].filter((id) => w.layout.getPiece(id)!.type === "split"));
     let waited = false;
     let inAfter = false;
     for (let i = 0; i < sec(240); i++) {
@@ -232,7 +443,123 @@ describe("depot tracks: routed trains", () => {
   });
 });
 
-it(`END is the extra length at each end of a depot's tracks (${END} mm)`, () => expect(END).toBe(108));
+describe("depot tracks: a train standing on the points into them", () => {
+  /**
+   * A train on a line whose front axle stands on the split into the mill's second track, the split set for that track,
+   * its stop the mill's own track; another line's train in the second track. The points can't move under it, so the
+   * second track is the only way it can go. Its way was found full there naming no train: it waited for train −1 on
+   * the points for good (an invariant break seen in e2e:depot-tracks: "waits (section) for a train that isn't there
+   * (-1)").
+   */
+  function onThePoints(path: number) {
+    const w = line(11, 6);
+    const far = w.layout.addPiece("depot-farm", { x: w.ids.length * 216, z: 0, heading: 0 });
+    const farm = w.economy.addDepot("farm", far);
+    upgrade(w, 2);
+    const split = [...w.layout.pieceIds()].find((id) => w.layout.getPiece(id)!.type === "split" && w.layout.getPiece(id)!.pose.heading === 0)!;
+    w.mill.piles[CARGO.flour.index] = 12;
+    const other = put(w, roadOf(w, 0), ["engine"], 150);
+    // (Its front on the split's way into the second track (path 1), or straight on toward the mill's own (path 0).)
+    const r = w.sim.addTrain(["engine"], { pieceId: split, pathIndex: path, reversed: false, s: 100 });
+    if (r.kind !== "placed") throw new Error(`no room: ${r.kind}`);
+    const train = w.sim.getTrain(r.trainId) as Train;
+    w.sim.setLever(train.cars[0].id, 1);
+    for (const t of [other, train]) editLine(w.economy, t.cars[0].id, (stops) => stops.push({ depotId: w.mill.id, action: "auto" }, { depotId: farm.id, action: "auto" }));
+    return { w, other: other.cars[0].id, engine: train.cars[0].id, split, far };
+  }
+
+  it.each([1, 0])("never waits for no train, and goes on to its stops (its front on the split's path %i)", (path) => {
+    const { w, engine, other, split, far } = onThePoints(path);
+    const front = w.sim.findCar(engine)!.train.bogies[0];
+    expect([front.pieceId, front.pathIndex]).toEqual([split, path]);
+    // (How long each has waited for a train that isn't there: the invariants' "deadlock" says so at a second.)
+    const ghost = new Map<number, number>();
+    let longest = 0;
+    let farm = false;
+    for (let i = 0; i < sec(120) && !farm; i++) {
+      w.step();
+      for (const e of [engine, other]) {
+        const wait = w.economy.sections.waitOf(e);
+        const n = wait && "engine" in wait && !w.sim.findCar(wait.engine) ? (ghost.get(e) ?? 0) + 1 : 0;
+        ghost.set(e, n);
+        longest = Math.max(longest, n);
+      }
+      farm = w.sim.findCar(engine)!.train.bogies.some((b) => b.pieceId === far);
+    }
+    expect(longest).toBe(0);
+    // The payoff: off the points, on by the mill's tracks, to its next stop.
+    expect(farm).toBe(true);
+  });
+});
+
+
+describe("depot tracks: an older save's ladder of crossovers", () => {
+  /** The second track as the ladder laid it (before 2026-11-16): crossovers 216 out, buffers on their spare ends. */
+  function oldLadder(w: W): void {
+    const mx = w.millAt * 216;
+    const L = w.layout;
+    for (const k of [-2, -1, 1, 2]) L.removePiece(w.ids[w.millAt + k]);
+    const at = (t: number, l: number, h = 0) => ({ x: mx + t, z: l, heading: h });
+    const ladder = [
+      L.addPiece("straight-108", at(-432, 0)),
+      L.addPiece("crossover", at(-324, 0), 0, true),
+      L.addPiece("straight-108", at(-108, 0)),
+      L.addPiece("straight-108", at(216, 0)),
+      L.addPiece("crossover", at(540, 0, Math.PI)),
+      L.addPiece("straight-108", at(540, 0)),
+      L.addPiece("buffer", at(-324, -72, Math.PI)),
+      L.addPiece("buffer", at(540, -72)),
+    ];
+    const ends = [L.addPiece("straight-108", at(-108, -72)), L.addPiece("straight-108", at(216, -72))];
+    const road = L.addPiece("straight-216", at(0, -72));
+    w.economy.setTracks(w.mill, [road], ends, ladder);
+  }
+
+  it("keeps working: two routed trains stand on its two tracks, both served", () => {
+    const w = line(11, 6);
+    const far = w.layout.addPiece("depot-farm", { x: w.ids.length * 216, z: 0, heading: 0 });
+    const farm = w.economy.addDepot("farm", far);
+    oldLadder(w);
+    expect(w.economy.trackCount(w.mill.id)).toBe(2);
+    for (const id of w.layout.pieceIds()) if (w.layout.getPiece(id)!.type === "crossover") for (let i = 0; i < 4; i++) expect(w.layout.joinedConnector(connectorRef(id, i))).not.toBe(-1);
+    w.mill.piles[CARGO.flour.index] = 12;
+    const trains = [0, 1].map((k) => {
+      const t = put(w, w.ids[6 - 3 * k], ["engine", "van", "van"], 200);
+      w.economy.setRoute(t.cars[0].id, { stops: [{ depotId: w.mill.id, action: "pick" }, { depotId: farm.id, action: "auto" }], next: 0 });
+      return t;
+    });
+    const tracks = [w.ids[w.millAt], roadOf(w, 0)];
+    const seen = new Set<number>();
+    for (let i = 0; i < sec(120); i++) {
+      w.step();
+      for (const t of trains) {
+        expect(t.derailed).toBe(false);
+        const k = tracks.findIndex((p) => t.bogies.some((b) => b.pieceId === p));
+        if (k !== -1) seen.add(k);
+      }
+    }
+    expect([...seen].sort()).toEqual([0, 1]);
+    for (const t of trains) expect(t.cars.some((c) => w.economy.cargoOf(c.id).kind === "flour")).toBe(true);
+  });
+
+  it("a third track added to it goes beside the second, the ladder kept", () => {
+    const w = line(6, 6);
+    oldLadder(w);
+    const road = roadOf(w, 0);
+    const before = w.economy.tracksOf(w.mill.id)!;
+    const plan = planTracks(w, w.mill, open);
+    if (typeof plan === "string") throw new Error(plan);
+    apply(w, w.mill, plan);
+    expect(w.economy.trackCount(w.mill.id)).toBe(3);
+    expect(count(w.layout, "crossover")).toBe(2);
+    expect(roadOf(w, 0)).toBe(road);
+    const after = w.economy.tracksOf(w.mill.id)!;
+    expect(after.ladder).toEqual(before.ladder);
+    expect(after.ends).toEqual(before.ends);
+    // Its ladder still the points a full stop's trains wait short of.
+    expect(w.economy.reachableTracks(w.mill)).toContain(road);
+  });
+});
 
 describe("depot tracks: saves", () => {
   it("keeps an industry's tracks through a save; an old save (none) has one", async () => {
@@ -301,6 +628,12 @@ describe("depot tracks: which industries", () => {
     if (typeof plan === "string") throw new Error(plan);
     apply({ layout, economy }, well, plan);
     expect(economy.trackCount(well.id)).toBe(2);
+    // (Joined by a pair of splits, as a player would.)
+    layout.removePiece(ids[3]);
+    layout.removePiece(ids[5]);
+    layout.addPiece("split", { x: 3 * 216, z: 0, heading: 0 }, 0, true);
+    layout.addPiece("split", { x: 6 * 216, z: 0, heading: Math.PI });
+
     well.piles[CARGO.oil.index] = 6;
     const road = economy.roadsOf(well.id)[0].pieceId;
     // (Run in to the track's end, as the mill's second train in "one crane serves each track in turn".)

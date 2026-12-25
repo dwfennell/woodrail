@@ -66,7 +66,7 @@ describe("secret sites", () => {
   }
 
   it("every secret has its hidden and found states", () => {
-    for (const a of secrets.filter((s) => !s.id.endsWith("-hidden") && s.id !== "secret-stones-midsummer")) expect(secrets.some((s) => s.id === `${a.id}-hidden`), a.id).toBe(true);
+    for (const a of secrets.filter((s) => !s.id.endsWith("-hidden") && s.id !== "secret-stones-midsummer" && !/^secret-summit-\d$/.test(s.id))) expect(secrets.some((s) => s.id === `${a.id}-hidden`), a.id).toBe(true);
   });
 
   it("the shipwreck stands on a beach: its sand runs to its straight seaward edge, nothing solid past it", () => {

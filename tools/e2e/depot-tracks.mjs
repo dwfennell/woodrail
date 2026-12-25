@@ -4,58 +4,51 @@
 // mill with flour; two trains put down on the line (as the tray would), each with two hoppers of grain.
 // Then, by the player's taps:
 //   1. A tap on the mill: its card says one track, and offers "Second track · 10 planks".
-//   2. A tap on it: a second track beside the mill (crossovers at both ends), the crane's gantry over both, 10 planks
-//      taken from the workshop. Undo (the top bar) takes it all back and gives the planks back; a tap lays it again.
-//   3. "Third track · 12 planks 10 stone": a third, the gantry over all three; no button after.
+//   2. A tap on it: a second track beside the mill and only that, one straight the yard's length (no points, nothing
+//      past the yard's ends: its ends open), the crane's gantry over both, 10 planks taken; the card says it needs joining to the line, the track lit on the map. Undo (the top
+//      bar) takes it back and gives the planks back; a tap lays it again.
+//   3. Joined to the line by the player: a Split dragged by touch from the Switch shelf onto the line at each end of
+//      the yard (turned and flipped as held) splices in there, in place of the line's straight next to the yard, and
+//      joins the new track's end; the pointer move's cost while held;
+//      the card no longer asks, nothing lit.
+//   3b. These trains are longer than the yard (an engine and two hoppers), so the player makes room, as the card says:
+//      Undo twice (the top bar) takes the Splits back (the line's straights back, the Splits into the toy box); a straight dragged by
+//      touch from the tray onto each open end of the second track joins it; a Split on the line beyond each, joined.
 //   4. Each train given a route by taps (Plan a route, the mill, the workshop, Done) and set going: they stand at the
 //      mill on two tracks at once, the one crane serving each in turn (never two loads at once), and both trains'
-//      grain lands on the mill's pile (the payoff).
-//   5. Reloaded, the game continued from its save: the mill still has three tracks, its gantry over them.
-//   6. Idle: nothing moving draws no frames.
+//      grain lands on the mill's pile (the payoff). Then their levers off (they've done what's tested).
+//   5. "Third track · 12 planks 10 stone": a third beside the second, the gantry over all three, the card asking for
+//      it to be joined; no button after.
+//   6. Reloaded, the game continued from its save: the mill still has three tracks, its gantry over them.
+//   7. Idle: nothing moving draws no frames.
+//
+// One group, `mill-tracks`: every step builds on the one before (the second track, joined and lengthened by the
+// player, is what the trains stand on; the planks the third track costs are what the Splits left), and the state it
+// would need alone is the player's own path through 1-3b, which is what's tested.
+//
+// On lib/boot.mjs's defaults: the test clock (the trains' run at the mill is stepped by `__run`, the game's own sim and
+// economy ticks, with the game paused, so it is the same ticks at any clock; the glides and cards only finish
+// sooner), DPR 1 (taps and drags are aimed in CSS pixels at points projected from the camera, and the checks read the
+// game's state, not pixels; the pointer-move cost is the game's own handler, timed in the page), the clocks held still,
+// and industries held still too (`stillIndustries`: this counts idle frames).
 //
 // Usage: npm run e2e:depot-tracks [-- <out dir>]   (default out: e2e-out/depot-tracks)
-import { existsSync, mkdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
-import { pinClocksIn, stillIndustriesIn } from "../../scripts/e2e/pin-clocks.mjs";
+import { boot } from "../../scripts/e2e/lib/boot.mjs";
+import { dragPointsOnto } from "../../scripts/e2e/lib/points-onto-line.mjs";
+import { still } from "../../scripts/e2e/lib/still.mjs";
 
-const ROOT = fileURLToPath(new URL("../..", import.meta.url));
-const OUT = process.argv[2] ?? "e2e-out/depot-tracks";
-mkdirSync(OUT, { recursive: true });
-const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5397, strictPort: false }, logLevel: "error" });
-await server.listen();
-await server.warmupRequest("/src/main.ts");
-const PAGE = server.resolvedUrls.local[0];
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-// (Clocks and industries' motions held still: this counts idle frames.)
-pinClocksIn(b);
-stillIndustriesIn(b);
-const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true });
-await ctx.addInitScript(() => {
-  localStorage.setItem("woodrail.helpSeen", "1");
-  window.__allClicks = 0;
-  window.addEventListener("click", () => window.__allClicks++, { capture: true });
-});
-const p = await ctx.newPage();
-const errors = [];
-p.on("pageerror", (e) => errors.push(e.message));
-p.on("console", (m) => {
-  if (m.type() === "error") errors.push(`console: ${m.text()}`);
-});
-let failures = 0;
-const check = (what, ok, detail = "") => {
-  if (!ok) failures++;
-  console.log(ok ? "PASS" : "FAIL", what, detail);
-};
-const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png`, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
-const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-const settle = () => p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
+const e2e = boot("depot-tracks", { out: process.argv[2], stillIndustries: true });
+const { check, suite } = e2e;
+/** The page, and a CDP session on it (a finger's touches). */
+let p;
+let cdp;
+const shot = (n) => e2e.shot(p, n, { type: "png" });
+const frames = () => e2e.frames(p);
+const settle = () => e2e.settle(p);
 const tapped = async (act) => {
   const before = await p.evaluate(() => window.__allClicks);
   await act();
-  await p.waitForFunction((n) => window.__allClicks > n, before, { timeout: 60000 }).catch(() => {});
+  await e2e.until(p, (n) => window.__allClicks > n, before, 60000);
   await frames();
 };
 const worldAt = (what) =>
@@ -81,44 +74,48 @@ const onScreen = async (what) => {
     return [((c.x + 1) / 2) * innerWidth, ((1 - c.y) / 2) * innerHeight];
   }, v);
 };
+/** The camera glided to `what`, and the view at rest (a tap aimed at a point of the map follows). */
 const showing = async (what, dist = 1300, opts = {}) => {
   const v = await worldAt(what);
   await p.evaluate(([v, dist, opts]) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, v.y, v.z), dist, { duration: 0.2, ...opts }), [v, dist, opts]);
-  await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
-  await frames();
+  await e2e.viewStill(p, 30000);
 };
 const tapOn = async (what) => {
   await showing(what);
   const [x, y] = await onScreen(what);
   await tapped(() => p.touchscreen.tap(x, y));
 };
+/** A finger on the first visible `sel`, once it's there and standing still (boot's `tap`). */
 const tapButton = async (sel) => {
   await p.waitForFunction((sel) => [...document.querySelectorAll(sel)].some((e) => e.getBoundingClientRect().width > 0), sel, { timeout: 30000 });
-  await frames();
-  await p.waitForTimeout(400);
-  const [x, y] = await p.evaluate((sel) => {
-    const r = [...document.querySelectorAll(sel)].find((e) => e.getBoundingClientRect().width > 0).getBoundingClientRect();
-    return [r.left + r.width / 2, r.top + r.height / 2];
-  }, sel);
-  await tapped(() => p.touchscreen.tap(x, y));
+  await tapped(() => e2e.tap(p, sel));
 };
+/** Escape, and the card closed (its closing animation over: nothing of it under the next tap). */
+const closeCard = async () => {
+  await p.keyboard.press("Escape");
+  await e2e.until(p, () => !window.woodrail.hud.depotCardOpen && !window.woodrail.hud.engineCardOpen, null, 10000);
+  await e2e.calm(p);
+};
+/** The mill at `n` tracks, its crane drawn again for them (its gantry's middle no longer at `l`). */
+const tracksNow = (n, l, ms = 15000) =>
+  e2e.until(
+    p,
+    ({ n, l }) => {
+      const w = window.woodrail;
+      const crane = w.depotView.craneOf(window.__mill);
+      return w.economy.trackCount(window.__mill) === n && !!crane && Math.round(crane.l) !== l;
+    },
+    { n, l },
+    ms,
+  );
 const planRoute = async (engine, places) => {
   await tapOn({ engine });
-  await p.waitForFunction(() => window.woodrail.hud.engineCardOpen, null, { timeout: 20000 }).catch(() => {});
+  await e2e.until(p, () => window.woodrail.hud.engineCardOpen, null, 20000);
   if (!(await p.evaluate(() => window.woodrail.hud.engineCardOpen))) await tapOn({ engine });
   await tapButton(".engine-extra .route-plan");
   for (const d of places) await tapOn({ depot: d });
   await tapButton(".line-sheet .route-plan.on");
   await p.keyboard.press("Escape");
-};
-const enterGame = async () => {
-  await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-  // (The primary button: a new game, or, with a save, Continue.)
-  await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-  await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
-  await settle();
-  await p.keyboard.press("Escape");
-  await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
 };
 const state = () =>
   p.evaluate(async () => {
@@ -134,12 +131,28 @@ const state = () =>
       crane: crane && { l: Math.round(crane.l) },
       row: document.querySelector(".depot-tracks")?.innerText ?? null,
       button: document.querySelector(".depot-tracks-btn")?.innerText ?? null,
+      join: document.querySelector(".depot-tracks-join")?.innerText ?? null,
+      // (A track not joined yet, lit on the map: its ribbon's colours.)
+      lit: w.scene.getObjectByName("depot-tracks-unjoined")?.userData.colours ?? [],
+      roads: w.economy.roadsOf(mill.id).map((r) => {
+        const piece = w.layout.getPiece(r.pieceId);
+        return { open: [0, 1].every((i) => w.layout.joinedConnector(r.pieceId * 8 + i) === -1), type: piece?.type };
+      }),
+      ends: w.economy.tracksOf(mill.id)?.ends.length ?? 0,
+      pieces: [...w.layout.pieceIds()].length,
     };
   });
 
+suite.add("mill-tracks", async () => {
 // 1. A new game.
-await p.goto(PAGE);
-await enterGame();
+p = await e2e.page({
+  init: () => {
+    window.__allClicks = 0;
+    window.addEventListener("click", () => window.__allClicks++, { capture: true });
+  },
+});
+cdp = await p.context().newCDPSession(p);
+await e2e.openGame(p);
 
 // Setup (shortcuts, not what's tested): Sidings and Routes learned; a straight line on open ground, its pieces asked
 // of the game's drop rule: eight straights, the mill, three straights, the workshop, a straight; the workshop's
@@ -148,6 +161,8 @@ const setup = await p.evaluate(async () => {
   const w = window.woodrail;
   w.learn("routes");
   w.learn("sidings");
+  // (Splits: the Switch shelf's, learned with Junctions and loops, which Sidings needs.)
+  w.learn("junctions");
   const { CARGO } = await import("/src/economy/cargo.ts");
   const types = [...Array(8).fill("straight-216"), "depot-mill", ...Array(3).fill("straight-216"), "depot-workshop", "straight-216"];
   const t = w.controls.target;
@@ -171,7 +186,7 @@ const setup = await p.evaluate(async () => {
       const ids = w.editor().placeRun(pieces);
       const mill = w.economy.depotAtPiece(ids[8]) ?? w.economy.addDepot("mill", ids[8]);
       const shop = w.economy.depotAtPiece(ids[12]) ?? w.economy.addDepot("workshop", ids[12]);
-      shop.piles[CARGO.planks.index] = 22;
+      shop.piles[CARGO.planks.index] = 32; // (10 for the second track, 2 × 5 for the Splits, 12 for the third)
       shop.piles[CARGO.stone.index] = 10;
       mill.piles[CARGO.flour.index] = 12;
       w.depotView.setWorld(w.economy, w.layout);
@@ -179,9 +194,11 @@ const setup = await p.evaluate(async () => {
       window.__mill = mill.id;
       window.__shop = shop.id;
       window.__ids = ids;
-      window.__run = (secs, watch) => {
+      window.__run = (secs, watch, stop = false) => {
         let both = 0;
         let twice = 0;
+        let now = false;
+        let together = 0;
         const move = { kind: "log", toPile: false, carId: -1, phase: 0 };
         for (let i = 0; i < secs * 120; i++) {
           w.sim.tick();
@@ -195,10 +212,14 @@ const setup = await p.evaluate(async () => {
             const tr = w.sim.findCar(e)?.train;
             return tr ? tracks.findIndex((piece) => tr.bogies.some((b) => b.pieceId === piece)) : -1;
           });
-          if (on.every((k) => k !== -1) && new Set(on).size === on.length) both++;
+          now = on.every((k) => k !== -1) && new Set(on).size === on.length;
+          if (now) both++;
+          together = now ? together + 1 : 0;
+          // (For a picture: stopped the moment both stand there together; their visits overlap only briefly.)
+          if (stop && together >= 1) break;
         }
         w.invalidate();
-        return { both: both / 120, twice };
+        return { both: both / 120, twice, now: stop && together >= 1 };
       };
       w.invalidate();
       return { X, Z, h, ids, mill: mill.id, shop: shop.id };
@@ -213,8 +234,7 @@ if (!setup.error) {
 
   // 1. The mill's card: one track, and the button with its price.
   await tapOn({ depot: mill });
-  await p.waitForFunction(() => window.woodrail.hud.depotCardOpen, null, { timeout: 20000 }).catch(() => {});
-  await p.waitForFunction(() => !!document.querySelector(".depot-tracks-btn"), null, { timeout: 20000 }).catch(() => {});
+  await e2e.until(p, () => window.woodrail.hud.depotCardOpen && !!document.querySelector(".depot-tracks-btn"), null, 20000);
   let s = await state();
   check("a tap on the mill opens its card: one track", s.tracks === 1 && /One track/.test(s.row ?? ""), JSON.stringify(s));
   check("…and offers a second track for 10 planks", /Second track · 10/.test(s.button ?? ""), JSON.stringify(s.button));
@@ -222,44 +242,229 @@ if (!setup.error) {
   await settle();
   await shot("1-one-track");
 
-  // 2. A tap: a second track; undo takes it back with its planks; a tap lays it again.
+  // 2. A tap: a second track beside it, only that; undo takes it back with its planks; a tap lays it again.
+  const before = s.pieces;
   await tapButton(".depot-tracks-btn");
-  await p.waitForTimeout(600);
+  // (Laid: the crane drawn again over both tracks, the card's row saying so, and the toast up.)
+  await tracksNow(2, 45);
+  await e2e.until(p, () => /2 tracks/.test(document.querySelector(".depot-tracks")?.innerText ?? "") && [...document.querySelectorAll(".toast")].some((t) => /has 2 tracks now/.test(t.textContent)), null, 10000);
   s = await state();
-  check("a tap lays a second track, 10 planks taken", s.tracks === 2 && s.planks === 12, JSON.stringify(s));
+  check("a tap lays a second track, 10 planks taken", s.tracks === 2 && s.planks === 22, JSON.stringify(s));
+  check("…only the track beside it, one straight the yard's length (nothing past its ends), nothing taken up, its ends open", s.pieces === before + 1 && s.roads.length === 1 && s.roads[0].type === "straight-216" && s.roads[0].open && s.ends === 0, JSON.stringify(s));
   check("…the crane's gantry spans both tracks (its middle moved over the line)", s.crane?.l === 6, JSON.stringify(s.crane));
-  check("…and the card says so, offering a third for 12 planks and 10 stone", /2 tracks/.test(s.row ?? "") && /Third track · 12/.test(s.button ?? "") && /10/.test(s.button ?? ""), JSON.stringify(s));
+  check("…the card says to join it with a Split at each end, the track lit on the map", /Join the second track to the line: drag a Split from the Switch shelf/.test(s.join ?? "") && s.lit.length === 1, JSON.stringify(s));
+  check("…and offers a third for 12 planks and 10 stone", /2 tracks/.test(s.row ?? "") && /Third track · 12/.test(s.button ?? "") && /10/.test(s.button ?? ""), JSON.stringify(s));
   const toastOk = await p.evaluate(() => [...document.querySelectorAll(".toast")].some((t) => /has 2 tracks now/.test(t.textContent)));
   check("…with a toast", toastOk);
-  await p.keyboard.press("Escape");
-  // (Past the card's closing, and the click shield after it.)
-  await p.waitForTimeout(1200);
-  await tapButton('button[aria-label="Undo (Ctrl+Z)"]');
-  await p.waitForTimeout(600);
-  s = await state();
-  check("Undo: one step takes the track back, and gives the planks back", s.tracks === 1 && s.planks === 22 && s.crane?.l === 45, JSON.stringify(s));
-  const pieces = await p.evaluate(() => [...window.woodrail.layout.pieceIds()].filter((id) => window.woodrail.layout.getPiece(id).type === "crossover").length);
-  check("…and its crossovers", pieces === 0, `${pieces} crossovers`);
-  await tapOn({ depot: mill });
-  await tapButton(".depot-tracks-btn");
-  await p.waitForTimeout(600);
-  s = await state();
-  check("a tap again: two tracks", s.tracks === 2 && s.planks === 12, JSON.stringify(s));
   await showing({ depot: mill, across: -40 }, 1250, { phi: 0.8, theta: Math.PI / 2 + 0.45, inRoom: true });
   await settle();
-  await shot("2-two-tracks");
-
-  // 3. The third.
-  await tapButton(".depot-tracks-btn");
-  await p.waitForTimeout(600);
+  await shot("2-two-tracks-unjoined");
+  await closeCard();
+  await e2e.until(p, () => !(window.woodrail.scene.getObjectByName("depot-tracks-unjoined")?.userData.colours?.length > 0), null, 10000);
   s = await state();
-  check("a tap lays a third track, 12 planks and 10 stone taken", s.tracks === 3 && s.planks === 0 && s.stone === 0, JSON.stringify(s));
-  check("…the gantry spans all three", s.crane?.l === -30, JSON.stringify(s.crane));
-  check("…and there's no fourth", s.button === null && /3 tracks/.test(s.row ?? ""), JSON.stringify(s));
-  await showing({ depot: mill, across: -70 }, 1300, { phi: 0.8, theta: Math.PI / 2 + 0.45, inRoom: true });
+  check("the card closed: nothing lit", s.lit.length === 0, JSON.stringify(s.lit));
+  await tapButton('button[aria-label="Undo (Ctrl+Z)"]');
+  await tracksNow(1, 6);
+  s = await state();
+  check("Undo: one step takes the track back, and gives the planks back", s.tracks === 1 && s.planks === 32 && s.crane?.l === 45 && s.pieces === before, JSON.stringify(s));
+  await tapOn({ depot: mill });
+  await tapButton(".depot-tracks-btn");
+  await tracksNow(2, 45);
+  s = await state();
+  check("a tap again: two tracks", s.tracks === 2 && s.planks === 22, JSON.stringify(s));
+  await closeCard();
+
+  // 3. Joined by the player: a Split dragged from the Switch shelf onto the line at each end of the yard, by touch,
+  // turned and flipped as held (R, F) so its link goes over to it: each splices in place of the line's straight next
+  // to the yard (as a depot does) and joins the track's end.
+  const want = await p.evaluate(() => {
+    const w = window.woodrail;
+    const m = w.layout.getPiece(w.economy.depot(window.__mill).pieceId).pose;
+    const c = Math.cos(m.heading);
+    const sn = Math.sin(m.heading);
+    const at = (t, turn) => ({ x: m.x + t * c, z: m.z + t * sn, heading: m.heading + turn });
+    return [
+      { type: "split", pose: at(-216, 0), flipped: true },
+      { type: "split", pose: at(432, Math.PI), flipped: false },
+    ];
+  });
+  const screen = (x, y, z) =>
+    p.evaluate(([x, y, z]) => {
+      const w = window.woodrail;
+      const c = new w.camera.position.constructor(x, y, z).project(w.camera);
+      return [((c.x + 1) / 2) * innerWidth, ((1 - c.y) / 2) * innerHeight];
+    }, [x, y, z]);
+  const laid = [];
+  for (const [k, wnt] of want.entries()) {
+    await showing({ depot: mill, along: k === 0 ? -108 : 324, across: 0 }, 700, { phi: 0.9 });
+    await settle();
+    const r = await dragPointsOnto(p, cdp, screen, wnt);
+    laid.push(r);
+    console.log(`(a Split held over the line: a pointer move ${r.cost.toFixed(2)} ms median)`);
+    check(`a Split dragged from the Switch shelf onto the line at the ${k === 0 ? "near" : "far"} end splices in there`, r.id !== -1 && r.why === null, JSON.stringify(r));
+    if (k === 0) {
+      await settle();
+      await shot("3-split-spliced");
+    }
+  }
+  check("…a pointer move while it's held over the line costs a few ms", laid.every((r) => r.cost < 8), laid.map((r) => r.cost.toFixed(2)).join(", "));
+  const joined = await p.evaluate((ids) => {
+    const w = window.woodrail;
+    return ids.map((id) => (w.layout.getPiece(id) ? [0, 1, 2].map((i) => w.layout.joinedConnector(id * 8 + i) !== -1) : null));
+  }, laid.map((r) => r.id));
+  check("…each joined at all three ends: the line through it, and the new track's end", joined.every((j) => j && j.every(Boolean)), JSON.stringify(joined));
+  s = await state();
+  check("…paid for as from the tray: 5 planks each", s.planks === 12, JSON.stringify(s.planks));
+  await tapOn({ depot: mill });
+  await e2e.until(p, () => !!document.querySelector(".depot-tracks-btn"), null, 20000);
+  s = await state();
+  check("joined: the card no longer asks for it, nothing lit", s.join === null && s.lit.length === 0, JSON.stringify(s));
+  await showing({ depot: mill, across: -40 }, 1250, { phi: 0.8, theta: Math.PI / 2 + 0.45, inRoom: true });
   await settle();
-  await shot("3-three-tracks");
+  await shot("3-two-tracks-joined");
+  await closeCard();
+
+  // 3b. Room for these trains (longer than the yard, so standing on one straight they'd foul the Splits): Undo twice,
+  // a straight from the tray on each end of the second track, and the Splits on the line beyond them.
+  for (let k = 0; k < 2; k++) {
+    await tapButton('button[aria-label="Undo (Ctrl+Z)"]');
+    // (Undone: the Split laid last off the map.)
+    await e2e.until(p, ({ ids, n }) => ids.filter((id) => !!window.woodrail.layout.getPiece(id)).length <= n, { ids: laid.map((r) => r.id), n: 1 - k }, 10000);
+    await frames();
+  }
+  s = await state();
+  const splitsLeft = await p.evaluate((ids) => ids.filter((id) => !!window.woodrail.layout.getPiece(id)).length, laid.map((r) => r.id));
+  // (Undone, points go back in the toy box, not back to planks: laid again from there, they cost nothing more.)
+  check("3b. Undo twice: the Splits taken back into the box, the track not joined", splitsLeft === 0 && s.planks === 12 && s.tracks === 2 && s.roads[0].open, JSON.stringify({ splitsLeft, s }));
+  // (The Long straight: on the Track tab's Straight shelf, opened by taps as a player does: the Track tab, then the
+  // Straight shelf.)
+  const trayItem = async (key) => {
+    // (Scrolled into view, then measured once it stands still: lib/still.mjs.)
+    const find = async () => {
+      const sel = `.scroller .tray-item[data-key="${key}"]`;
+      if (!(await e2e.until(p, (sel) => document.querySelector(sel)?.getBoundingClientRect().width > 0, sel, 10000))) return null;
+      await p.evaluate((sel) => document.querySelector(sel).scrollIntoView({ inline: "center", block: "nearest" }), sel);
+      await still(p, sel);
+      return p.evaluate((sel) => {
+        const q = document.querySelector(sel).getBoundingClientRect();
+        return [q.x + q.width / 2, q.y + q.height / 2];
+      }, sel);
+    };
+    // (A card closed, past its closing.)
+    await closeCard();
+    // (An Undo's toast can lie over the tray's foot: gone first, as a player would wait.)
+    await e2e.until(p, () => !document.querySelector(".toast.show"), null, 20000);
+    // The Track tab tapped (even open, a tab tapped goes back to its shelves), then the Straight shelf.
+    await tapButton('.tray .tab[data-tab="track"]');
+    // (The shelf marked, so the tap finds that one: its label is "Straight" exactly.)
+    const shelf = await e2e.until(
+      p,
+      () => {
+        const g = [...document.querySelectorAll(".scroller .tray-group")].find((b) => b.querySelector(".label")?.textContent === "Straight");
+        if (!g) return false;
+        g.scrollIntoView({ inline: "center", block: "nearest" });
+        g.dataset.e2eShelf = "1";
+        return true;
+      },
+      null,
+      10000,
+    );
+    if (!shelf) return null;
+    await e2e.tap(p, '.scroller .tray-group[data-e2e-shelf="1"]', undefined, { scroll: false });
+    await frames();
+    return find();
+  };
+  const touch = (type, x, y, t) => cdp.send("Input.dispatchTouchEvent", { type, timestamp: t, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
+  const lengthened = [];
+  // (Each straight's middle: 108 on past each end of the second track, at l −72.)
+  for (const along of [-108, 324]) {
+    await showing({ depot: mill, along, across: -72 }, 700, { phi: 0.9 });
+    await settle();
+    const item = await trayItem("piece:straight-216");
+    if (!item) {
+      const tray = await p.evaluate(() => ({ inGroup: document.querySelector(".tray")?.classList.contains("in-group"), groups: [...document.querySelectorAll(".scroller .tray-group")].map((g) => g.querySelector(".label")?.textContent), items: [...document.querySelectorAll(".scroller .tray-item")].map((e) => e.dataset.key), atBack: (() => { const r = document.querySelector(".scroller .tray-back")?.getBoundingClientRect(); const e = r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return e ? `${e.tagName}.${e.className}` : null; })() }));
+      check("3b. a Long straight on the tray", false, JSON.stringify(tray));
+      break;
+    }
+    const mid = await worldAt({ depot: mill, along, across: -72 });
+    const [tx, ty] = await screen(mid.x, mid.y, mid.z);
+    const before = await p.evaluate(() => [...window.woodrail.layout.pieceIds()]);
+    let t = Date.now() / 1000;
+    // (Dragged by touch from the tray; a held piece rides a little above the finger: aimed below it.)
+    await touch("touchStart", item[0], item[1], t);
+    for (let k = 1; k <= 16; k++) await touch("touchMove", item[0] + ((tx - item[0]) * k) / 16, item[1] + ((ty + 56 - item[1]) * k) / 16, (t += 0.04));
+    // (Taken up: the piece in hand.)
+    await e2e.until(p, () => window.woodrail.interaction.mode?.kind === "drag-piece", null, 10000);
+    await frames();
+    // Steered till it snaps on the track's end (as a player nudges it): the held piece's middle on screen brought to
+    // the spot, a few moves (a held piece rides above the finger by a distance that depends on the view).
+    const heldState = () =>
+      p.evaluate(() => {
+        const m = window.woodrail.interaction.mode;
+        if (m?.kind !== "drag-piece") return { mode: m?.kind ?? null };
+        const s = m.snap?.kind === "snapped" ? m.snap.pose : null;
+        const q = s ?? m.pose;
+        return { type: m.type, blocked: m.blocked ?? null, snapped: !!s, mid: q && { x: q.x + Math.cos(q.heading) * 108, z: q.z + Math.sin(q.heading) * 108 } };
+      });
+    let finger = [tx, ty + 56];
+    let heldNow = await heldState();
+    for (let k = 0; k < 8 && heldNow.mid && !(heldNow.snapped && !heldNow.blocked && Math.hypot(heldNow.mid.x - mid.x, heldNow.mid.z - mid.z) < 30); k++) {
+      const [hx, hy] = await screen(heldNow.mid.x, mid.y, heldNow.mid.z);
+      finger = [finger[0] + (tx - hx), finger[1] + (ty - hy)];
+      await touch("touchMove", finger[0], finger[1], (t += 0.04));
+      await frames();
+      heldNow = await heldState();
+    }
+    await touch("touchEnd", 0, 0, (t += 0.05));
+    await frames();
+    // (Let go: laid (a new straight on the map), or refused (its toast up).)
+    await e2e.until(p, (before) => [...window.woodrail.layout.pieceIds()].some((i) => !before.includes(i) && window.woodrail.layout.getPiece(i).type === "straight-216") || !!document.querySelector(".toast.show"), before, 10000);
+    await settle();
+    const toast = await p.evaluate(() => [...document.querySelectorAll(".toast")].map((t) => t.textContent).join(" | "));
+    console.log(`(a straight held at ${along}: ${JSON.stringify(heldNow)}, aimed at ${Math.round(mid.x)},${Math.round(mid.z)}; toasts: ${toast})`);
+    lengthened.push(await p.evaluate((before) => [...window.woodrail.layout.pieceIds()].find((i) => !before.includes(i) && window.woodrail.layout.getPiece(i).type === "straight-216") ?? -1, before));
+  }
+  const ends = await p.evaluate(() => {
+    const w = window.woodrail;
+    const road = w.economy.roadsOf(window.__mill)[0].pieceId;
+    return [0, 1].map((i) => w.layout.joinedConnector(road * 8 + i) >> 3);
+  });
+  check("3b. a straight dragged from the tray onto each end of the second track joins it there", lengthened.length === 2 && lengthened.every((id) => id !== -1) && [...ends].sort().join() === [...lengthened].sort().join(), JSON.stringify({ lengthened, ends }));
+  // (Done laying straights: the piece waiting at the end let go, as the toast says, by a tap away from it.)
   await p.keyboard.press("Escape");
+  await frames();
+  console.log(`(after the straights: interaction ${await p.evaluate(() => window.woodrail.interaction.mode?.kind ?? null)})`);
+  // (Back to the Track tab's shelves, so the Switch shelf is there to open.)
+  await tapButton('.tray .tab[data-tab="track"]');
+  await frames();
+  const beyond = await p.evaluate(() => {
+    const w = window.woodrail;
+    const m = w.layout.getPiece(w.economy.depot(window.__mill).pieceId).pose;
+    const c = Math.cos(m.heading);
+    const sn = Math.sin(m.heading);
+    const at = (t, turn) => ({ x: m.x + t * c, z: m.z + t * sn, heading: m.heading + turn });
+    return [
+      { type: "split", pose: at(-432, 0), flipped: true },
+      { type: "split", pose: at(648, Math.PI), flipped: false },
+    ];
+  });
+  const laid2 = [];
+  for (const [k, wnt] of beyond.entries()) {
+    await showing({ depot: mill, along: k === 0 ? -324 : 540, across: 0 }, 700, { phi: 0.9 });
+    await settle();
+    const r = await dragPointsOnto(p, cdp, screen, wnt);
+    laid2.push(r);
+    check(`3b. a Split on the line beyond the ${k === 0 ? "near" : "far"} straight splices in there`, r.id !== -1 && r.why === null, JSON.stringify(r));
+  }
+  const joined2 = await p.evaluate((ids) => {
+    const w = window.woodrail;
+    return ids.map((id) => (w.layout.getPiece(id) ? [0, 1, 2].map((i) => w.layout.joinedConnector(id * 8 + i) !== -1) : null));
+  }, laid2.map((r) => r.id));
+  s = await state();
+  check("3b. …each joined at all three ends; the track the industry's again, 648 clear of the points; the Splits from the box (no more planks)", joined2.every((j) => j && j.every(Boolean)) && !s.roads[0].open && s.planks === 12, JSON.stringify({ joined2, planks: s.planks }));
+  await showing({ depot: mill, across: -40 }, 1250, { phi: 0.8, theta: Math.PI / 2 + 0.45, inRoom: true });
+  await settle();
+  await shot("3b-two-tracks-lengthened");
 
   // 4. Two trains, each routed by taps to the mill and on to the workshop: served at once, the crane in turn.
   const trains = await p.evaluate(async () => {
@@ -276,7 +481,6 @@ if (!setup.error) {
     const b = put(window.__ids[1], ["engine", "hopper", "hopper"]);
     for (const e of [a, b]) if (e !== -1) for (const c of w.sim.findCar(e).train.cars) if (c.kind === "hopper") w.economy.setCargo(c.id, "grain", 3);
     w.economy.depot(window.__mill).piles[CARGO.grain.index] = 0;
-    w.trainView?.sync?.();
     w.invalidate();
     return { a, b };
   });
@@ -284,17 +488,22 @@ if (!setup.error) {
   for (const e of [trains.a, trains.b]) await planRoute(e, [mill, setup.shop]);
   const routes = await p.evaluate(([a, b]) => [a, b].map((e) => window.woodrail.economy.routeOf(e)?.stops.map((s) => s.depotId) ?? null), [trains.a, trains.b]);
   check("each routed by taps: the mill, then the workshop", routes.every((r) => JSON.stringify(r) === JSON.stringify([mill, setup.shop])), JSON.stringify(routes));
+  // (Set going with the game paused: their run is `__run`'s ticks of the game's own sim and economy alone, each one
+  // watched, so what's counted doesn't depend on how far the game's frames ran them in between (on the test clock a
+  // frame may step a second).)
   await p.evaluate(([a, b]) => {
+    window.woodrail.paused = true;
     window.woodrail.sim.setLever(a, 1);
     window.woodrail.sim.setLever(b, 1);
   }, [trains.a, trains.b]);
-  // Run on, a quarter second at a time, till both stand at the mill, each on its own track, the crane mid-move.
+  // Run on, a quarter second at a time, till both stand at the mill, each on its own track (half a second together).
   const run = { both: 0, twice: 0 };
   for (let k = 0; k < 240; k++) {
-    const r = await p.evaluate(([a, b]) => ({ ...window.__run(0.25, [a, b]), phase: window.woodrail.economy.cranePhase(window.__mill) }), [trains.a, trains.b]);
+    const r = await p.evaluate(([a, b]) => ({ ...window.__run(0.25, [a, b], true), phase: window.woodrail.economy.cranePhase(window.__mill) }), [trains.a, trains.b]);
     run.both += r.both;
     run.twice += r.twice;
-    if (r.both > 0 && r.phase > 0.3) break;
+    // (For the picture: both there together now.)
+    if (r.now) break;
   }
   check("both trains stand at the mill at once, each on its own track", run.both > 0, JSON.stringify(run));
   // The picture: both at the mill, the crane mid-move.
@@ -302,8 +511,9 @@ if (!setup.error) {
     window.woodrail.paused = true;
     window.woodrail.invalidate();
   });
-  await showing({ depot: mill, across: -60 }, 760, { phi: 0.9, theta: Math.PI - 0.55 });
+  await showing({ depot: mill, across: -60 }, 1500, { phi: 0.8, theta: Math.PI - 0.55 });
   await settle();
+  console.log(`(the picture: interaction ${await p.evaluate(() => window.woodrail.interaction.mode?.kind ?? null)}, trains on pieces ${await p.evaluate(() => JSON.stringify([...window.woodrail.sim.trainIds()].map((id) => window.woodrail.sim.getTrain(id).bogies.map((b) => b.pieceId))))}, tracks ${await p.evaluate(() => JSON.stringify([window.woodrail.economy.depot(window.__mill).pieceId, ...window.woodrail.economy.roadsOf(window.__mill).map((r) => r.pieceId)]))}, paused ${await p.evaluate(() => window.woodrail.paused)}, mill at ${await p.evaluate(() => { const q = window.woodrail.layout.getPiece(window.woodrail.economy.depot(window.__mill).pieceId).pose; return [Math.round(q.x), Math.round(q.z)]; })})`);
   await shot("4-two-trains-served");
   await showing({ depot: mill, across: -72 }, 2000, { phi: 0.4, theta: Math.PI / 2 });
   await settle();
@@ -323,11 +533,30 @@ if (!setup.error) {
   check("the one crane never moved two loads at once", run.twice + more.twice === 0, `${run.twice + more.twice} ticks`);
   check("the payoff: both trains' grain is unloaded at the mill (each served)", payoff.a === 0 && payoff.b === 0, JSON.stringify(payoff));
   check("…onto its pile, to be milled", payoff.grain + (payoff.flour - 12) > 0, JSON.stringify(payoff));
+  // (Their levers off, as step 7 does: they've done what's tested, and trains running on a route would keep the scene
+  // from ever being still for the settles below and the reload's.)
+  await p.evaluate(([a, b]) => {
+    window.woodrail.sim.setLever(a, 0);
+    window.woodrail.sim.setLever(b, 0);
+  }, [trains.a, trains.b]);
 
-  // 5. Saved, reloaded, continued: three tracks still, the gantry over them.
-  await p.waitForTimeout(3000); // (saved)
-  await p.reload();
-  await enterGame();
+  // 5. The third: beside the second, asking to be joined.
+  const piecesBefore3 = (await state()).pieces;
+  await tapOn({ depot: mill });
+  await tapButton(".depot-tracks-btn");
+  await tracksNow(3, 6);
+  s = await state();
+  check("a tap lays a third track, 12 planks and 10 stone taken", s.tracks === 3 && s.planks === 0 && s.stone === 0, JSON.stringify(s));
+  check("…beside the second, one straight, its ends open, the card saying how to join it", s.pieces === piecesBefore3 + 1 && s.roads.length === 2 && s.roads[1].open && /Join the third track \(lit on the map\): a Split at each end/.test(s.join ?? "") && s.lit.length === 1, JSON.stringify(s));
+  check("…the gantry spans all three", s.crane?.l === -30, JSON.stringify(s.crane));
+  check("…and there's no fourth", s.button === null && /3 tracks/.test(s.row ?? ""), JSON.stringify(s));
+  await showing({ depot: mill, across: -70 }, 1300, { phi: 0.8, theta: Math.PI / 2 + 0.45, inRoom: true });
+  await settle();
+  await shot("6-three-tracks");
+  await closeCard();
+
+  // 6. Saved, reloaded, continued: three tracks still, the gantry over them. (Saved on the way out, as any reload.)
+  await e2e.reload(p);
   const back = await p.evaluate(() => {
     const w = window.woodrail;
     const mill = w.economy.allDepots().find((d) => d.role === "mill" && w.economy.trackCount(d.id) > 1);
@@ -335,22 +564,16 @@ if (!setup.error) {
   });
   check("after a reload the mill still has three tracks, its gantry over them", back?.tracks === 3 && back.crane === -30, JSON.stringify(back));
 
-  // 6. Idle: nothing drawn while nothing moves.
+  // 7. Idle: nothing drawn while nothing moves.
   await p.evaluate(() => {
     const w = window.woodrail;
     for (const id of w.sim.trainIds()) for (const c of w.sim.getTrain(id).cars) if (c.kind === "engine") w.sim.setLever(c.id, 0);
   });
   await settle();
-  await p.waitForTimeout(1500);
-  await settle();
-  const f0 = await p.evaluate(() => window.woodrail.framesDrawn);
-  await p.waitForTimeout(2000);
-  const idle = (await p.evaluate(() => window.woodrail.framesDrawn)) - f0;
+  // (A window of 2 s counted after the scene settles: the time is what's measured.)
+  const idle = await e2e.idle(p, 2000);
   check("idle: no frames drawn over 2 s", idle === 0, `${idle} frames`);
 }
+});
 
-check("no page errors", errors.length === 0, errors.slice(0, 5).join(" | "));
-console.log(failures === 0 ? "ALL PASS" : `${failures} FAILED`);
-await b.close();
-await server.close();
-process.exit(failures === 0 ? 0 : 1);
+await e2e.finish();

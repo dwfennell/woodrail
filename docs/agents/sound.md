@@ -1,84 +1,56 @@
 # Sound — playbook
 
-## 1. Scope
-The game's sound effects: `src/audio/` (`audio.ts`: `ToyAudio` and `Gate`; `crossing-bell.ts`) and its call sites in
-`src/main.ts`, plus the mute button (the `src/ui/hud.ts` menu and `src/ui/prefs.ts`). There is no volume control. That
-covers:
-- **trains:** clacks, couplings, buffers, crashes, the motor hum, whistles, the guard's whistle, the departure bell,
-  the level crossing bell;
-- **building:** pickup, putdown, snap, the draw tick, lay, rotate, refuse, tap;
-- **the world:** crane clunks, the sawmill, lifts, switch throws;
-- **milestones:** one chime.
+## 1. What it should be
+The player's brief (2026-12-24): it "suits the vibes of the game", "subtle and pleasant, you barely notice it but it makes
+everything more enjoyable" … "barely notice it because it is so nice … there still should be _a_ soundscape". The test:
+you'd miss it if it stopped. Design: `docs/superpowers/specs/2026-12-24-new-soundscape-design.md`.
 
-Out of scope: music, and any per-frame audio work while idle.
+**The rule for a new sound:** what the player touches is plain wood; what the railway tells them is a soft low note (C
+major pentatonic, so notes that overlap agree). Rarer may be louder; anything heard several times a minute is quiet, has
+several takes and a least gap. Nothing off the screen is heard, except good news. Never: a ping, a buzz, hiss, a motor,
+metal clangs, voices, music.
 
-## 2. How audio works
-- **ToyAudio** (`src/audio/audio.ts`) is a single instance made in `main.ts`. Every sound is synthesised with WebAudio, with no audio files. Signal chain: master GainNode (0.8, 0 when muted) → DynamicsCompressor → destination. One shared 0.5 s noise buffer.
-- **Primitives:**
-  - `knock(volume, freq, decay, pan)`: bandpassed noise plus a falling sine "tock". Nearly every wooden sound is one or more knocks with different pitch and decay.
-  - `vary()`: a ±6% pitch spread.
-  - `chime`, `saw`, `bell`, `crossingBell`, `whistle`, `guardWhistle` and the lift winding build their own nodes.
-  - `guardWhistle(volume, pan)`: a station guard's soft pea-whistle trill (a 2.4 kHz sine warbled at 26 Hz, 0.45 s, gain 0.045) as a train sets off from a big station (`Game.onGuardFlag`). One per `GUARD_WHISTLE_GAP_MS` 1500; silent below volume 0.05. Not yet judged by ear.
-- **Placement:** `listen(x, z)` in `main.ts` returns `[volume, pan]`. Volume comes from distance to the camera's focus (`500/(d+150)`, capped at 1) and pan from screen x. UI sounds and the chime are centred.
-- **Rate limits:**
-  - `Gate(ms)` (in `audio.ts`) lets one sound through per window: routed trains' switch clunks (`softSwitchClunk`) at `SOFT_CLUNK_GAP_MS` 700, crossing bells at `CROSSING_BELL_GAP_MS` 2500.
-  - `clack` has its own minimum gap (18 ms).
-  - A whistle within 0.6 s plays only if it's ≥1.4× louder, and the earlier one fades out.
-  - Crane work has no gate: `main.ts` plays a `clunk` for every economy event it drains (each unit loaded or unloaded).
-  - There is no voice cap.
-- **Level crossing bell:** `crossingBell(volume, pan)`, a soft two-strike "ding ding" (988 Hz, lower and quieter than the departure `bell`). `CrossingsView.closing` lists crossings whose barriers began to come down that update; `CrossingBells` (`src/audio/crossing-bell.ts`) rings only the loudest on screen with `listen` volume ≥ 0.3 (`CROSSING_BELL_MIN_VOLUME`), at most once per `CROSSING_BELL_GAP_MS` 2500. Not rung for a crossing laid under a standing train.
-- **Milestones:** one sound, `chime()` (two triangle notes, 784 and 1175 Hz), called from 20 places in `main.ts` (towns connected, a town grown, a goal ticked, rewards and upgrades, things made, a field planted, a secret found, stages and achievements, places and depot tracks built, the circus leaving, power asked for, and any good unloaded at a town). There are no ranked tunes and no gap between chimes.
-- **Coins:** no sound of their own.
-- **Sleep and resume:**
-  - Every sound calls `wake()`. One timer suspends the context `IDLE_SUSPEND_MS` (3 s) after the last sound.
-  - Hum or lift winding holds the context awake.
-  - Hiding the page or muting suspends it at once.
-- **Hum:** `setHum(level)` is called every frame trains run. It builds one sawtooth (92 Hz, lowpass 380 Hz, 7 Hz vibrato) on first use, and returns early when the level is unchanged (Δ < 0.0005). `setWinding` works the same way for lifts.
-- **Mute:** it sets the master gain to 0 and is saved in localStorage (`woodrail.muted`, `src/ui/prefs.ts`).
+## 2. How it works (`src/audio/`)
+- **`ToyAudio`** (`audio.ts`), one instance made in `main.ts`. Every one-shot goes through `shot(name, volume, pan, rate)`;
+  its level, and the synthesised tone that stands in if its clip can't load, are in the `MIX` table. Chain: gain → pan →
+  master (1.5; 0 when muted or driven by automation) → compressor → out.
+- **Clips** (`clips.ts`): `SHOTS` lists the one-shots and how many takes each has (`public/sounds/<name>-<n>.m4a`; the
+  same take is never heard twice running). `ClipBank.want` fetches and decodes once; a failure is quiet and final.
+  One-shots and engine loops load after the first tap; a background layer when it's first in view.
+- **Loops** (`loop-<name>.m4a`): the file is the loop with `LOOP_MARGIN_S` more of itself at each end, played between
+  the margins, so AAC's gap at a file's ends is never heard. Decoded at `LOOP_RATE` (24 kHz) to save memory: the
+  meadow 4.6 MB, the other layers 2 to 2.5 MB, the three engines 3.2 MB together. All of different lengths, so what's
+  heard together never comes round together.
+- **Background** (`ambience.ts`): 63 points of the view are looked up on the land (`placeOf`), and the mix (`mixOf`)
+  sets each layer's level, less when zoomed out, when the whole background also grows duller (`setDistance`: a lowpass). The meadow is always there. Worked out only when the view or land has
+  changed, `LOOK_MS` apart at most. A layer unheard for `DROP_LAYER_MS` lets its memory go.
+- **It rests** when paused, and after `REST_MS` with no touch, camera move or running train.
+- **Trains and the world** (`src/game/train-calls.ts`): `listen(kind, x, z)` gives volume (by size on screen,
+  `hearing.ts`, 0.6 at most) and pan. Engines: a rolling loop per kind (`setEngine`), by its
+  nearest train and a little for each other (`rolling`), falling away fast with distance. Cranes: `load(cargo, …)`.
+- **Good news** (`news(kind)`): `NEWS` ranks it (done, goal, learned, grew, land). Within `NEWS_GAP_MS` only a bigger one
+  is heard, and the smaller fades under it. Use `done` for anything bought or made.
+- **Gaps:** deliveries `SOLD_GAP_MS`, routed switches `SOFT_SWITCH_GAP_MS`, guards `GUARD_WHISTLE_GAP_MS`, crane
+  loads `LOAD_GAP_MS`, crossings `CROSSING_BELL_GAP_MS`.
+- **Sleep:** every sound calls `wake`; one timer suspends the context `IDLE_SUSPEND_MS` after the last, unless a loop is
+  playing. (One asked for whose clip isn't there doesn't count; the clip arriving wakes it.) Muting or hiding the page suspends it at once.
 
-## 3. How to test
-- **Unit tests:** `npx vitest run src/audio`.
-  - `sleep.test.ts`: a Proxy-stub AudioContext with fake timers (sleep and wake, the guard whistle's gap).
-  - `gate.test.ts`, `crossing-bell.test.ts`.
-- **Wiring:** the call sites are in `main.ts` and have no unit tests of their own (the crane clunks, the chimes, the
-  whistles).
-- **Idle CPU:** `npm run build && node tools/perf/idle-cpu.mjs` should show 0.00% for the audio threads and a `suspended@…` entry. Known weaknesses of the script: start a real Game, settle longer before sampling, and report frames drawn as well as CPU, since headless SwiftShader dominates whole-browser CPU.
-- **UI changes:** `npm run e2e:touch`.
-- **By ear:** a person on a phone has to judge every new sound: pitch, loudness against the trains, and busyness on a full map.
-- **Commits:** put idle-CPU numbers in commits that touch the audio lifecycle.
+## 3. Testing
+- `npx vitest run src/audio src/game/train-calls.test.ts`. `clips.test.ts` checks that every file is there, none is left
+  over, and each is in the credits.
+- e2e suites hook `audio.whistle`, `guardWhistle` and `softSwitchClunk`: keep those names.
+- **What a player hears:** `node tools/perf/sound.mjs --view town|river|far|train --rec out.webm` records the built game
+  (muted to the room), and `--cpu` measures sound on, off and paused. Judge a change by A/B-ing two recordings, blind.
+- **By ear:** a person has to judge a new sound in the game, on a phone's speaker as well. Astra (Codex) and Gemini can
+  both hear a file and are good at spotting what's harsh; keep the request blind.
 
-## 4. Branch state (held until the user decides)
-None of the three below is on main: the goods sounds, the ranked tunes (`cues.ts`, `cue`/`CUES`, `CUE_GAP_MS`), the
-volume slider (`woodrail.volume`), `MAX_VOICES`, `RESUME_LEAD_S` and their tests (`toy-audio.test.ts`, `cues.test.ts`)
-live only on these branches.
-- **sound-unlock-idle** a2b9020: landed (main ab42040). Idle audio CPU went from 3.95% to 0.00%.
-- **sound-goods** c326397: per-cargo crane sounds, coin clinks, and no more per-unit chime. QA: LAND WITH NOTES.
-- **sound-cues** ed9915b: ranked milestone tunes. QA: LAND WITH NOTES.
-- **sound-mixer** 28873ef: contains goods and cues, plus the volume slider, `MAX_VOICES` 24, and QA's notes (resume lead, 1500 ms coin gap, every cargo covered). Merged with main 3ae20ac.
+## 4. Making a sound
+Made with Codex's Sound tool; prompts and how each was cut are in `docs/sound-credits.md`. One-shots: mono, peak -3 dB,
+silence trimmed from the front (a late one feels broken). Loops: steady wash taken down (raising a quiet take raises
+its hiss), what jumps out held to 3 dB over the rest, the end crossfaded into the start, then the margins added.
 
-## 5. The open question for the user
-The user says the sound "isn't good": both the sounds and how they work.
-
-**Diagnosis:**
-- nearly everything is the same noise-plus-sine knock: thin, beepy, samey;
-- the clacks machine-gun;
-- the hum is a buzzing sawtooth;
-- placement follows the camera's focus, not what's on screen.
-
-**Proposal:** about 15–20 recorded CC0 clips, compressed, 200–400 KB in total, lazy-loaded after the first tap (check `docs/artifact-builds.md`). Each would be decoded once into an AudioBuffer and played with `vary()`, keeping the gates, voice cap and sleep. Also:
-- a per-train wheel rhythm for the clacks;
-- a soft chuff tied to speed in place of the hum;
-- synthesis as the fallback.
-
-The alternative is reworking the synthesis: cheaper, but limited. Also ask the user which "obvious bugs" they heard, and fix those first either way.
-
-## 6. Gotchas
-- **iOS:** the context must be created or resumed in a gesture. Keep the pointerdown, pointerup and keydown listeners: they restart a context that isn't running, e.g. "interrupted" after a call or Siri.
-- **Idle at zero:**
-  - every new sound must call `wake()`;
-  - continuous sounds must return early when unchanged, and count as held in `sleepWhenQuiet`;
-  - never run audio work every frame unconditionally;
-  - ambience, if ever added, stays off by default.
-- Delayed grains go through `knock`, so they respect mute and wake.
-- New sounds in `main.ts` that can come in bursts must be gated (`Gate`).
-- Tests stub `window` and `document` with `vi.stubGlobal`; `ensure()` returns null with no window.
+## 5. Gotchas
+- **iOS:** the context must be created or resumed in a gesture: keep the pointerdown, pointerup and keydown listeners.
+  While the system has it stopped ("interrupted": Siri, an alarm), one-shots are let go: saved up, they'd all sound at once.
+- A pitched sound isn't varied in pitch (`vary` is for wood only).
+- A page driven by automation fetches no clips and is silent (`navigator.webdriver`).

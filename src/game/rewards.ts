@@ -10,11 +10,12 @@ import { FUNFAIR_FOOD, townPlaces } from "./places";
 import { TAKEN_KEPT, type Progress, type Taken } from "./progress";
 import { deliver, lacking, lacks } from "./research";
 import { techOf } from "./tech";
-import { isFree, isGift, ruleOf, THING_RULES, type ThingId } from "./things";
+import { isEngineThing, isFree, isGift, isLooksOnly, ruleOf, thingName, THING_RULES, type ThingId } from "./things";
 import { FOODS, payFor, type TownStatus } from "./towns";
 import type { World } from "./world";
 import type { CarKind } from "../sim";
 import { trainIcon } from "../ui/icons";
+import { languageCode } from "../i18n";
 
 /**
  * What Game mode gives for what happens on the railway, in one place for the game and for headless playthroughs:
@@ -22,13 +23,19 @@ import { trainIcon } from "../ui/icons";
  * research boost, rare cargo), never a blueprint: blueprints are researched at a school.
  */
 
-/** A town received `n` units of `kind` (it was `before` then): pay for them. Returns the coins paid. */
-export function payDelivery(p: Progress, kind: CargoKind, n: number, before: TownStatus, town?: Town): number {
+/**
+ * A town received `n` units of `kind` (it was `before` then; the game's towns had had `soFar` of that kind before these,
+ * `deliveredSoFar`): pay for them. Returns the coins paid.
+ */
+export function payDelivery(p: Progress, kind: CargoKind, n: number, before: TownStatus, soFar: number, town?: Town): number {
   // A town with a market pays half again.
   // A town with a funfair pays a quarter more for food (game/places.ts).
   const fair = town && FOODS.has(kind) && townPlaces(town).has("funfair") ? FUNFAIR_FOOD : 1;
   const bonus = (town && townLandmarks(town).has("market") ? MARKET_BONUS : 1) * fair;
-  let paid = Math.round(payFor(kind, before) * n * bonus);
+  // The first `FIRST_LOADS` of each good a game's towns receive pay double (spec 2026-11-28-late-game-coin-sinks.md §5:
+  // the second hour's pinch), and never again: a few hundred coins over a game's first hours.
+  const doubled = Math.max(0, Math.min(n, FIRST_LOADS - soFar));
+  let paid = Math.round(payFor(kind, before) * (n + doubled) * bonus);
   // The game's first flour pays a bonus, once: the mill (400 coins, minute ~48) pays its way sooner.
   if (kind === "flour" && n > 0 && !p.firstFlour) {
     p.firstFlour = true;
@@ -36,6 +43,31 @@ export function payDelivery(p: Progress, kind: CargoKind, n: number, before: Tow
   }
   p.coins += paid;
   return paid;
+}
+
+/** How many units of each good, the game's first, pay double (`payDelivery`). */
+export const FIRST_LOADS = 5;
+
+/** How many units of `kind` the game's towns have received in all (what `payDelivery`'s `soFar` counts, less these `n`). */
+export function deliveredSoFar(world: World, kind: CargoKind): number {
+  let total = 0;
+  for (const bag of world.economy.deliveredGoods.values()) total += bag[kind] ?? 0;
+  return total;
+}
+
+/**
+ * The News when a game's towns receive their very first goods (`allBefore`: every good they'd had before these, 0): the
+ * first loads pay double, said once. A save past it (any goods received) never hears it.
+ */
+export function firstLoadsNews(allBefore: number, town: string): string | null {
+  return allBefore === 0 ? `First delivery! ${town} pays double: the first ${FIRST_LOADS} of each good pay twice` : null;
+}
+
+/** How many goods of every kind the game's towns have received in all. */
+export function deliveredAll(world: World): number {
+  let n = 0;
+  for (const bag of world.economy.deliveredGoods.values()) n += total(bag);
+  return n;
 }
 
 /** Coins the first flour delivered in a game pays on top of its price (QA: coins sat near 0 after the mill was bought). */
@@ -53,13 +85,15 @@ const SCHOOL: ThingId = "piece:depot-school";
 const isBuilding = (id: ThingId) => id.startsWith("piece:depot-");
 
 /**
- * A crate for a town that grew to `level`: `level + 1` different things you know how to make (no buildings), two of a
- * piece of track, one of a car or furniture. Empty if you know nothing that costs anything yet.
+ * A crate for a town that grew to `level`: `level + 1` different things you know how to make (no buildings, and
+ * nothing that's only a look in Game mode: `isLooksOnly`), two of a piece of track, one of a car or furniture. Empty if
+ * you know nothing that costs anything yet.
  */
 export function crateFor(p: Progress, level: number, random: () => number, except?: ThingId): [ThingId, number][] {
+  // (Of the engines, the plain one: the others are picked at the workshop, not drawn. The metro train as before.)
   // No engine before Signals and routes: on one line a second train only meets the first head on (it comes with them).
   const engineOk = p.learned.has("routes");
-  const known = (Object.keys(THING_RULES) as ThingId[]).filter((id) => id !== except && !isBuilding(id) && !isFree(id) && !isGift(id) && p.knows(id) && (engineOk || id !== "car:engine"));
+  const known = (Object.keys(THING_RULES) as ThingId[]).filter((id) => id !== except && !isBuilding(id) && !isFree(id) && !isGift(id) && !isLooksOnly(id) && p.knows(id) && (engineOk || id !== "car:engine") && (!isEngineThing(id) || id === "car:engine" || id === "look:metro"));
   const out: [ThingId, number][] = [];
   while (out.length < level + 1 && known.length > 0) {
     const id = known.splice(Math.floor(random() * known.length), 1)[0];
@@ -70,8 +104,11 @@ export function crateFor(p: Progress, level: number, random: () => number, excep
 
 /** "2 Switches, 1 Coach": what's in a crate (or a gift), for cards and toasts. */
 export function describeThings(things: readonly [ThingId, number][]): string {
-  return things.map(([id, n]) => `${n} ${n === 1 ? (ruleOf(id)?.label ?? id) : plural(ruleOf(id)?.label ?? id)}`).join(", ");
+  return things.map(([id, n]) => countOf(id, n)).join(", ");
 }
+
+/** "1 Coach", "2 Switches"; in a language whose plurals aren't made by adding an "s", "2 × Weiche". */
+const countOf = (id: ThingId, n: number): string => (n === 1 ? `1 ${thingName(id)}` : languageCode() === "en" ? `${n} ${plural(ruleOf(id)?.label ?? id)}` : `${n} × ${thingName(id)}`);
 
 /** "Turnbacks", "Switches", "Flatbed wagons". */
 function plural(label: string): string {
@@ -104,7 +141,7 @@ export function learnGift(p: Progress, id: string): [ThingId, number][] {
     p.add("car:cage", 2);
     return [["car:cage", 2]];
   }
-  if (id !== "routes" || (p.owned.get("car:engine") ?? 0) >= 2) return [];
+  if (id !== "routes" || p.engines() >= 2) return [];
   p.add("car:engine", 1);
   return [["car:engine", 1]];
 }
@@ -323,11 +360,11 @@ export function cardView(p: Progress, world: World, card: GrowthCard): CardView 
     case "crate":
       // One kind of thing: the crate says what's in it ("A crate: 2 Turnbacks"; QA 2026-11-03: "A crate: 1 thing" over
       // "2 Turnbacks" read as a mismatch). Several: how many kinds, then the list.
-      if (card.things.length === 1) return { kind: card.kind, icon: "📦", amount: `A crate: ${describeThings(card.things)}`, line: "Into your toy box", ok: true };
+      if (card.things.length === 1) return { kind: card.kind, icon: "📦", amount: `A crate: ${describeThings(card.things)}`, line: "Into the tray", ok: true };
       return { kind: card.kind, icon: "📦", amount: `A crate: ${card.things.length} things`, line: describeThings(card.things), ok: true };
     case "wagon":
       // The car itself, drawn as the toy box and the tray draw it (QA: it was always 🚃).
-      return { kind: card.kind, icon: carIcon(card.id), amount: `1 ${ruleOf(card.id)?.label ?? card.id}`, line: "Into your toy box", ok: true };
+      return { kind: card.kind, icon: carIcon(card.id), amount: `1 ${thingName(card.id)}`, line: "Into the tray", ok: true };
     case "boost": {
       const bag = boostGoods(p, card.share);
       const id = p.research.current;

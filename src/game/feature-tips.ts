@@ -1,9 +1,10 @@
 import type { LandscapeGrid } from "../landscape";
 import { TRACK_ROLES, TRACKS_TECH } from "./depot-tracks";
-import { guideTrains, type GoalGuide } from "./goals";
+import { guideTrains, shelfOfPiece, shelfOfRole, type GoalGuide } from "./goals";
 import { TELEGRAPH_POLE } from "./lineside";
 import type { DepotRole } from "../economy/economy";
 import type { World } from "./world";
+import { shelfOf } from "../ui/tray-catalogue";
 
 /**
  * Light onboarding for the systems that came after the core goals (tunnels, sidings, the goods chains, tank wagons, the
@@ -77,7 +78,7 @@ const hasPieceType = (w: World, test: (type: string) => boolean) => {
 /** An industry's card, framed and marked; else the Industries tab. */
 function guideCard(w: World, roles: readonly DepotRole[]): TipGuide {
   const d = placed(w, roles)[0];
-  if (!d) return { ...guideTrains(w), tab: "industries", shelf: "Industries" };
+  if (!d) return { ...guideTrains(w), tab: "industries", shelf: shelfOfRole(roles[0]) };
   const at = piecePoint(w, d.pieceId);
   return { points: [at], towns: [], marks: [at], card: d.id };
 }
@@ -119,12 +120,13 @@ const chain = (id: string, tech: string, title: string, role: DepotRole, text: s
   title,
   text,
   used: (w) => placed(w, [role]).length > 0,
-  guide: (w) => ({ ...guideTrains(w), tab: "industries", shelf: "Industries" }),
+  guide: (w) => ({ ...guideTrains(w), tab: "industries", shelf: shelfOfRole(role) }),
 });
 
 export const SIDINGS_TIP = "Tap an industry, then Second track: the next train waits beside it";
 export const TUNNELS_TIP = "Lay a Long straight up to a hill's side, or Draw across a hill: the line goes under";
 export const LEAVE_NOW_TIP = "A train is waiting for a full load: tap its engine, then Leave now to go with what it has";
+export const SIGNALS_TIP = "Free on the Track tab (Signals): drop one halfway along a busy line so trains follow closer";
 export const KEEPS_TIP = "Tap your workshop: − and + set how many planks it keeps while it shares with towns";
 export const RING_TIP = "A ring line: Reverse, in the line's ⋯ menu, sends its trains the other way round";
 
@@ -153,7 +155,7 @@ export const FEATURE_TIPS: readonly FeatureTip[] = [
     title: "Tank wagons",
     text: "Place an oil well or water pump (Industries tab), then couple tank wagons to carry it to towns",
     used: (w) => hasCar(w, "oiltank"),
-    guide: (w) => (placed(w, ["oilwell", "waterpump"]).length > 0 ? guideTrains(w, "trains", "Wagons") : { ...guideTrains(w), tab: "industries", shelf: "Industries" }),
+    guide: (w) => (placed(w, ["oilwell", "waterpump"]).length > 0 ? guideTrains(w, "trains", "Wagons") : { ...guideTrains(w), tab: "industries", shelf: shelfOfPiece("depot-oilwell") }),
   },
   {
     id: "breakdown",
@@ -184,7 +186,16 @@ export const FEATURE_TIPS: readonly FeatureTip[] = [
       for (const p of w.props.all()) if (p.asset === TELEGRAPH_POLE) return true;
       return false;
     },
-    guide: (w) => ({ ...guideTrains(w), tab: "industries", shelf: "Lineside" }),
+    guide: (w) => ({ ...guideTrains(w), tab: "industries", shelf: shelfOf("prop:mech-telegraph-pole") }),
+  },
+  {
+    // Signals arrive free with "Signals and routes": introduce them once the first route is running.
+    id: "signals",
+    title: "Signals",
+    text: SIGNALS_TIP,
+    useful: (_w, ctx) => ctx.learned.has("routes") && ctx.goalDone("give-route"),
+    used: (w) => w.layout.signalCount > 0,
+    guide: (w) => guideTrains(w, "track", "Signals"),
   },
   {
     // The workshop's keep stepper: worth saying once trains run routes past it (before, the tutorial's say is enough).

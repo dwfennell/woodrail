@@ -1,13 +1,11 @@
-import { Box3, BoxGeometry, ConeGeometry, CylinderGeometry, TorusGeometry, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, Mesh, Object3D, Plane, Quaternion, SphereGeometry, Vector2, Vector3, type Ray, type BufferGeometry, type Material } from "three";
+import { Box3, BoxGeometry, type Camera, ConeGeometry, Frustum, CylinderGeometry, TorusGeometry, Group, InstancedBufferAttribute, InstancedMesh, LatheGeometry, Matrix4, Mesh, Object3D, Plane, Quaternion, Sphere, SphereGeometry, Vector2, Vector3, type Ray, BufferAttribute, BufferGeometry, type Material } from "three";
 import { compact } from "./compact";
-import { useFarDetail } from "./far-detail";
+import { FAR_HYSTERESIS, FAR_PX_PER_MM, farIndexLater, useFarDetail } from "./far-detail";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CARGO, CARGO_KINDS, type CargoKind, type CargoSlot, type CraneMove, type DepotRole, type DepotState, type Economy } from "../economy";
 import type { Layout, PieceTypeId, Pose } from "../track";
-import { kitOf, TRACK_WIDTH } from "../track";
-import { STATION_CRANE_AT } from "../game/world";
-import { TRACK_GAP } from "../game/depot-tracks";
+import type { BoatLoads } from "./river-boats-view";
 import { AUTO_HEIGHT, AUTO_LENGTH, AUTO_WIDTH, BUNDLE_HEIGHT, BUNDLE_LENGTH, BUNDLE_WIDTH, CRATE_HEIGHT, LOG_LENGTH, LOG_RADIUS, pileSlot, SACK_HEIGHT, SACK_LENGTH, SACK_WIDTH, STONE_HEIGHT, TOOLBOX_PITCH, unitSize, wagonSlot } from "./cargo-layout";
 import { addPart, hasPart, partPieces } from "./blender-models";
 import { Batcher } from "./dressing/batcher";
@@ -15,637 +13,29 @@ import { gpuOnly } from "./gpu-only";
 import { setCullBox, tileAt } from "./dressing/tiles";
 import type { Materials } from "./materials";
 import { TIMBER_DECK } from "./train-models";
-import { dressIndustry, PAD_H, PALLET_H, pallet } from "./industry-dressing";
+import { woodUv } from "./wood-uv";
+import { dressIndustry, PAD_H, pallet } from "./industry-dressing";
 import { nonIndexed } from "./non-indexed";
 import { HEAP_COLORS, HEAP_KINDS, HEAP_PROFILE, HOPPER_HEAP, hopperLook, type HeapKind } from "./hopper-load";
 import { bakeMotes, IndustryMotes, MOTE_SIZE, moteStatics, type MoteHandle } from "./industry-motes";
 import { AMBIENT_MIN_PX, type AmbientEye } from "./ambient";
 import type { ClockAt } from "./clock-view";
+import { type CraneSpec, craneRails, DEPOT_LAYOUT, type DepotLayout, firstSpot, GANTRY_HALF, inStationFootprint, JIB_MAST, jibYaw, MAST, MAST_HEIGHT, pileKindsOf, SIDE, type SitePose, siteLayout, spanLayout, STATION_TAP_Y, toWorld } from "./depot-layout";
+import { CATALOGUE_DRESSING, CODE_MACHINES, FRAME_GEOMETRY, FRAME_PARTS, type FramePart, framePieces, INDUSTRY_MODELS, UPGRADE_SPOTS } from "./depot-models";
 
-/** A pile's place in depot coordinates: `t` along the depot track from its socket end, `l` across (yard side +). */
-interface PileSpot {
-  t: number;
-  l: number;
-  /** Ground height under the pile. */
-  y: number;
-  across: number;
-  /** Units lie along the track (t) or across it (l). */
-  axis: "t" | "l";
-  /** Rows of units end to end along their length, before they stack (default 1): a lower, wider pile. */
-  rows?: number;
-  /** Draw at most this many (a warehouse's piles hold more than look right stacked). */
-  show?: number;
-}
-
-interface CraneSpec {
-  kind: "jib" | "gantry";
-  /** Jib: the mast; gantry: the beam's middle. */
-  t: number;
-  l: number;
-  /** Height the hook travels at (jib arm / gantry beam underside). */
-  height: number;
-  /** A gantry's legs stand this far either side of its beam's middle (default `GANTRY_HALF`; longer over a depot's several tracks). */
-  half?: number;
-}
-
-export interface DepotLayout {
-  pad: { t: number; l: number; w: number; d: number } | null;
-  crane: CraneSpec;
-  piles: Partial<Record<CargoKind, PileSpot>>;
-  /** Where wagons stop, along the track. */
-  trackT: number;
-}
-
-const SIDE = TRACK_WIDTH / 2;
-/** Where a yard's piles stand: on their pallets, on the pad. */
-const YARD = PAD_H + PALLET_H;
-
-/** A kit piece's depot (a Sandbox loader or unloader): nothing of its own drawn here, its kit's model does that. */
-const KIT_DEPOT: DepotLayout = { pad: null, crane: { kind: "jib", t: 108, l: 40, height: 72 }, piles: {}, trackT: 108 };
-
-/** A layout's first pile spot (or, with none, one under its crane): where a good it has no pile for is set down. */
-function firstSpot(layout: DepotLayout): PileSpot {
-  let spot = firstSpots.get(layout);
-  if (!spot) {
-    spot = CARGO_KINDS.map((k) => layout.piles[k]).find((s) => !!s) ?? { t: layout.crane.t, l: layout.crane.l, y: PAD_H, across: 1, axis: "t", show: 0 };
-    firstSpots.set(layout, spot);
-  }
-  return spot;
-}
-const firstSpots = new Map<DepotLayout, PileSpot>();
-
-/** An airship mast's mast (depot coordinates) and height above the pad: where the airship ties up (`AirshipView`). */
-export const MAST = { t: 170, l: 100 };
-export const MAST_HEIGHT = 110;
-
-/** Where everything stands at each kind of depot (depot coordinates; see PileSpot). */
-export const DEPOT_LAYOUT: Record<DepotRole, DepotLayout> = {
-  forest: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    // Crane arms that swing over the track clear the engine's chimney (63 mm).
-    crane: { kind: "jib", t: 108, l: 40, height: 72 },
-    piles: { log: { t: 108, l: 82, y: YARD, across: 4, axis: "t" } },
-    trackT: 108,
-  },
-  sawmill: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "gantry", t: 108, l: 45, height: 66 },
-    piles: {
-      log: { t: 108, l: 52, y: YARD, across: 3, axis: "t" },
-      planks: { t: 108, l: 96, y: YARD, across: 2, axis: "t" },
-    },
-    trackT: 108,
-  },
-  workshop: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    // (Its yard holds up to WORKSHOP_CAP: the pile shows as many as it always has.) Iron bars by the gate, and a
-    // harbour's stone (taken only while one's price needs it) between the planks and the shed.
-    piles: {
-      planks: { t: 60, l: 84, y: YARD, across: 2, axis: "t", show: 12 },
-      iron: { t: 24, l: 84, y: YARD, across: 2, axis: "l", show: 6 },
-      stone: { t: 98, l: 80, y: YARD, across: 2, rows: 2, axis: "t", show: 8 },
-    },
-    trackT: 60,
-  },
-  // The farm chain: a farm yard (grain from the fields) and a mill (grain into flour), laid out like the others.
-  farm: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 108, l: 40, height: 72 },
-    piles: { grain: { t: 100, l: 76, y: YARD, across: 3, rows: 2, axis: "t" } },
-    trackT: 108,
-  },
-  warehouse: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    // A pile of each good in a row along the track, each one unit wide (a warehouse holds 24 of each).
-    piles: {
-      log: { t: 24, l: 58, y: YARD, across: 1, axis: "l", show: 6 },
-      planks: { t: 42, l: 58, y: YARD, across: 1, axis: "l", show: 6 },
-      grain: { t: 60, l: 62, y: YARD, across: 1, axis: "l", show: 6 },
-      flour: { t: 76, l: 62, y: YARD, across: 1, axis: "l", show: 6 },
-      stone: { t: 92, l: 62, y: YARD, across: 1, axis: "l", show: 6 },
-    },
-    trackT: 60,
-  },
-  quarry: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "gantry", t: 108, l: 45, height: 66 },
-    piles: { stone: { t: 105, l: 67, y: YARD, across: 3, rows: 2, axis: "t" } },
-    trackT: 108,
-  },
-  // Mining and iron (Phase C): a mine's coal and ore piles under a gantry; a foundry's inputs and its iron.
-  mine: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "gantry", t: 108, l: 45, height: 66 },
-    piles: {
-      coal: { t: 92, l: 60, y: YARD, across: 2, rows: 2, axis: "t" },
-      ore: { t: 124, l: 60, y: YARD, across: 2, rows: 2, axis: "t" },
-    },
-    trackT: 108,
-  },
-  foundry: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "gantry", t: 60, l: 45, height: 66 },
-    piles: {
-      coal: { t: 44, l: 60, y: YARD, across: 2, rows: 2, axis: "t" },
-      ore: { t: 76, l: 60, y: YARD, across: 2, rows: 2, axis: "t" },
-      iron: { t: 34, l: 96, y: YARD, across: 2, axis: "t" },
-    },
-    trackT: 60,
-  },
-  // Made goods and power (Phase C): the carpenter's planks and furniture, the smithy's iron and tools, the power
-  // station's coal.
-  carpenter: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      planks: { t: 44, l: 66, y: YARD, across: 2, axis: "t" },
-      furniture: { t: 80, l: 64, y: YARD, across: 2, rows: 2, axis: "t" },
-    },
-    trackT: 60,
-  },
-  smithy: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      iron: { t: 40, l: 66, y: YARD, across: 2, axis: "t" },
-      tools: { t: 80, l: 64, y: YARD, across: 2, rows: 2, axis: "t" },
-    },
-    trackT: 60,
-  },
-  power: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "gantry", t: 60, l: 45, height: 66 },
-    piles: { coal: { t: 60, l: 62, y: YARD, across: 3, rows: 2, axis: "t" } },
-    trackT: 60,
-  },
-  // A harbour (Phase D): a pile of each good along the quay, waiting for the boats; the water is past the yard's far
-  // side (l > 114), where the boats tie up.
-  // A school (Game mode's research): goods are set down at its door and go into the research (it keeps no piles: one
-  // drop spot for every good, no pallets). The schoolhouse stands at the far end of the yard.
-  school: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: Object.fromEntries(CARGO_KINDS.map((k) => [k, { t: 60, l: 80, y: PAD_H, across: 1, axis: "t", show: 0 }])),
-    trackT: 60,
-  },
-  // An airport (Game mode): a passenger stop, no piles. Its terminal and control tower at the far end; a little
-  // baggage jib by the track; the planes park on the apron past the yard (`PlanesView`).
-  airport: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 40, l: 40, height: 56 },
-    piles: {},
-    trackT: 108,
-  },
-  // An airship's mooring mast (Game mode): a passenger stop, no piles; the mast at the yard's far side, where the
-  // airship ties up (`AirshipView`).
-  mast: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 40, l: 40, height: 56 },
-    piles: {},
-    trackT: 108,
-  },
-  harbour: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    // (Spread along the quay's 180 mm, however many kinds of goods there are: 15 mm apart for 13.)
-    piles: Object.fromEntries(CARGO_KINDS.map((k, i) => [k, { t: 18 + i * Math.min(17.5, 180 / (CARGO_KINDS.length - 1)), l: 62, y: YARD, across: 1, axis: "l", show: 4 }])),
-    trackT: 60,
-  },
-  // The dairy chain and the orchard: the dairy's churns and the bakery's flour, milk and bread under a jib, at the near
-  // end; their buildings (the catalogue's models, `building`) at the far end. The orchard's apple trees stand in rows
-  // along the yard's back, its crates by the track.
-  dairy: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: { milk: { t: 60, l: 70, y: YARD, across: 3, rows: 2, axis: "t" } },
-    trackT: 60,
-  },
-  bakery: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      flour: { t: 38, l: 64, y: YARD, across: 3, axis: "t" },
-      milk: { t: 60, l: 64, y: YARD, across: 3, axis: "t" },
-      bread: { t: 82, l: 64, y: YARD, across: 3, axis: "t" },
-    },
-    trackT: 60,
-  },
-  orchard: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: { fruit: { t: 60, l: 66, y: YARD, across: 3, rows: 2, axis: "t" } },
-    trackT: 60,
-  },
-  // The next nodes (tech-tree spec, 2026-11-02): one good in, one out (two in for the ice cream factory and the
-  // brickworks), under a jib at the near end, as the bakery's; their buildings at the far end.
-  creamery: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      milk: { t: 46, l: 64, y: YARD, across: 3, axis: "t" },
-      cheese: { t: 74, l: 64, y: YARD, across: 3, axis: "t" },
-    },
-    trackT: 60,
-  },
-  brickworks: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      stone: { t: 38, l: 64, y: YARD, across: 3, axis: "t" },
-      coal: { t: 60, l: 64, y: YARD, across: 3, axis: "t" },
-      bricks: { t: 82, l: 64, y: YARD, across: 3, axis: "t" },
-    },
-    trackT: 60,
-  },
-  // Tank wagons' wells: an oil well's drums of oil and a water pump's drums of water, under a jib.
-  oilwell: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: { oil: { t: 60, l: 70, y: YARD, across: 3, rows: 2, axis: "t" } },
-    trackT: 60,
-  },
-  waterpump: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: { water: { t: 60, l: 70, y: YARD, across: 3, rows: 2, axis: "t" } },
-    trackT: 60,
-  },
-  carworks: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      iron: { t: 38, l: 64, y: YARD, across: 2, axis: "t" },
-      planks: { t: 60, l: 64, y: YARD, across: 2, axis: "t" },
-      autos: { t: 84, l: 64, y: YARD, across: 2, axis: "t" },
-    },
-    trackT: 60,
-  },
-  postoffice: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      mail: { t: 46, l: 64, y: YARD, across: 3, axis: "t" },
-      post: { t: 74, l: 64, y: YARD, across: 3, axis: "t" },
-    },
-    trackT: 60,
-  },
-  icecream: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      milk: { t: 38, l: 64, y: YARD, across: 3, axis: "t" },
-      fruit: { t: 60, l: 64, y: YARD, across: 3, axis: "t" },
-      icecream: { t: 82, l: 64, y: YARD, across: 3, axis: "t" },
-    },
-    trackT: 60,
-  },
-  juicer: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      fruit: { t: 46, l: 64, y: YARD, across: 3, axis: "t" },
-      juice: { t: 74, l: 64, y: YARD, across: 3, axis: "t" },
-    },
-    trackT: 60,
-  },
-  // The goods chains (2026-11-04): the two fields keep their crops along the yard's back and their goods by the
-  // track, as the orchard does; the works take two goods in (one at the dye works) under a jib at the near end.
-  beetfield: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: { sugar: { t: 60, l: 66, y: YARD, across: 3, rows: 2, axis: "t" } },
-    trackT: 60,
-  },
-  flowerfield: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: { flowers: { t: 60, l: 66, y: YARD, across: 3, rows: 2, axis: "t" } },
-    trackT: 60,
-  },
-  jamworks: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      fruit: { t: 38, l: 64, y: YARD, across: 3, axis: "t" },
-      sugar: { t: 60, l: 64, y: YARD, across: 3, axis: "t" },
-      jam: { t: 82, l: 64, y: YARD, across: 3, axis: "t" },
-    },
-    trackT: 60,
-  },
-  chocworks: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      cocoa: { t: 38, l: 64, y: YARD, across: 3, axis: "t" },
-      milk: { t: 60, l: 64, y: YARD, across: 3, axis: "t" },
-      chocolate: { t: 82, l: 64, y: YARD, across: 3, axis: "t" },
-    },
-    trackT: 60,
-  },
-  dyeworks: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      flowers: { t: 46, l: 64, y: YARD, across: 3, axis: "t" },
-      paint: { t: 74, l: 64, y: YARD, across: 3, axis: "t" },
-    },
-    trackT: 60,
-  },
-  // A glassworks (grand projects): coal in, glass out, under a jib; its furnace and sand pit at the far end.
-  glassworks: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      coal: { t: 46, l: 64, y: YARD, across: 3, axis: "t" },
-      glass: { t: 74, l: 64, y: YARD, across: 3, axis: "t" },
-    },
-    trackT: 60,
-  },
-  toyworks: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    crane: { kind: "jib", t: 60, l: 40, height: 72 },
-    piles: {
-      planks: { t: 38, l: 64, y: YARD, across: 2, axis: "t" },
-      paint: { t: 60, l: 64, y: YARD, across: 3, axis: "t" },
-      toys: { t: 82, l: 64, y: YARD, across: 3, axis: "t" },
-    },
-    trackT: 60,
-  },
-  mill: {
-    pad: { t: 108, l: 72, w: 196, d: 84 },
-    // The gantry spans the piles at the near end; the windmill stands at the far end (t 160).
-    crane: { kind: "gantry", t: 60, l: 45, height: 66 },
-    piles: {
-      grain: { t: 60, l: 65, y: YARD, across: 3, rows: 2, axis: "t" },
-      flour: { t: 60, l: 98, y: YARD, across: 2, rows: 2, axis: "t" },
-    },
-    trackT: 60,
-  },
-  town: {
-    pad: null,
-    // Above the chimney, below the station canopy (76 mm).
-    crane: { kind: "jib", t: 46, l: SIDE + 12, height: 66 },
-    // On the platform's goods corner, bundles lying across it.
-    piles: {
-      planks: { t: 20.5, l: SIDE + 23, y: 14, across: 2, axis: "l" },
-      // Flour sacks beside the planks, short of the crane's mast.
-      flour: { t: 34, l: SIDE + 23, y: 14, across: 2, axis: "l" },
-      // Stone past the crane's mast.
-      stone: { t: 57, l: SIDE + 23, y: 14, across: 2, axis: "l" },
-    },
-    trackT: STATION_CRANE_AT,
-  },
-  // Sandbox's cargo machines are kit pieces: their models do the drawing (KitView), not this view (see `setWorld`).
-  "loader-log": KIT_DEPOT,
-  "loader-grain": KIT_DEPOT,
-  "loader-coal": KIT_DEPOT,
-  "loader-planks": KIT_DEPOT,
-  unloader: KIT_DEPOT,
-  // Water transport's kits (a landing, a ferry slip): their models do the drawing.
-  landing: KIT_DEPOT,
-  slip: KIT_DEPOT,
-  boatyard: KIT_DEPOT,
-  shipyard: KIT_DEPOT,
-};
-
-/** A layout turned across its track (l → −l): its crane and piles on the other side of the line. */
-function acrossTheLine(layout: DepotLayout): DepotLayout {
-  const piles: Partial<Record<CargoKind, PileSpot>> = {};
-  for (const kind of CARGO_KINDS) {
-    const spot = layout.piles[kind];
-    if (spot) piles[kind] = { ...spot, l: -spot.l };
-  }
-  return { ...layout, pad: layout.pad && { ...layout.pad, l: -layout.pad.l }, crane: { ...layout.crane, l: -layout.crane.l }, piles };
-}
-
-/**
- * A town's station upgraded in place to a big station's kit (`Town.upgraded`, `Layout.retype`): still the town's goods
- * station, so it keeps the plain station's goods corner (the jib crane and the plank, flour and stone piles), at the
- * same place along the track (wagons still stop at `STATION_CRANE_AT`), but on the kit's first platform: across the
- * line, where its people wait too (`buildWaiting`). Its kit's model draws the rest. A big station built as one is a
- * halt (passengers only): it has no goods corner.
- */
-const UPGRADED_STATION: Readonly<Record<string, DepotLayout>> = {
-  "kit-two-platform-station": acrossTheLine(DEPOT_LAYOUT.town),
-  "kit-grand-terminus": acrossTheLine(DEPOT_LAYOUT.town),
-  "kit-grand-central-1": acrossTheLine(DEPOT_LAYOUT.town),
-  "kit-grand-central-2": acrossTheLine(DEPOT_LAYOUT.town),
-  "kit-grand-central-3": acrossTheLine(DEPOT_LAYOUT.town),
-};
-
-/**
- * How a depot on a piece of `type` is drawn here: its role's yard, an upgraded town station's goods corner, or null for
- * one this view doesn't draw (a kit piece's own: a Sandbox loader, or a halt; its kit's model does the drawing).
- */
-export function siteLayout(role: DepotRole, type: PieceTypeId, station: boolean): DepotLayout | null {
-  if (!kitOf(type)) return DEPOT_LAYOUT[role];
-  return role === "town" && station ? (UPGRADED_STATION[type] ?? null) : null;
-}
-
-/** Each industry's buildings as a Blender part (tools/blender/dressing.py), with its colours. */
-/**
- * Where an upgrade's machine stands in its yard (depot frame: t along the track, l out from it), for Game mode's
- * upgrades (Harvesters II and the like; models in dressing.glb, from Asset Gen).
- */
-const UPGRADE_SPOTS: Record<string, { t: number; l: number; turn?: number }> = {
-  // Forest yard: the free end beyond the hut's far side, booms reaching away from the track (turned so the model's +x
-  // runs out across the yard), clear of the log pile and the jib.
-  "upgrade-log-loader": { t: 40, l: 66, turn: -Math.PI / 2 },
-  "upgrade-steam-log-crane": { t: 40, l: 66, turn: -Math.PI / 2 },
-  // Sawmill: the far end, past the plank pile and the gantry.
-  "upgrade-saw-bench": { t: 176, l: 72 },
-  "upgrade-steam-saw-house": { t: 172, l: 92 },
-  // Farm yard: the open ground between the grain pile and the barn, off the crop beds.
-  "upgrade-tractor": { t: 136, l: 46 },
-  // Mill: beside the flour sacks, between the piles and the windmill.
-  "upgrade-millstones": { t: 112, l: 96 },
-  // Quarry: between the tool shed and the stone pile, its chute toward the track.
-  "upgrade-stone-crusher": { t: 68, l: 92 },
-  // Tech tree 4's machines, drawn from code (`CODE_MACHINES`): each on the yard's open ground beside its piles.
-  "upgrade-winding-engine": { t: 40, l: 84 },
-  "upgrade-furnace": { t: 184, l: 42 },
-  "upgrade-lathe": { t: 162, l: 38 },
-  "upgrade-steam-hammer": { t: 162, l: 38 },
-  // Lift and load: the goods lift against the warehouse's near end, its cage toward the track.
-  "upgrade-goods-lift": { t: 104, l: 92 },
-};
-
-type Add = (m: Material, g: BufferGeometry, t: number, l: number, y: number) => void;
-/**
- * Upgrade machines with no Blender part, drawn from code in the yard's frame (t, l about their spot; y up from the
- * pad): a few rounded boxes and cylinders each, in the yard's own paints, batched with the yard (no draw call of their
- * own). Static: they stand still, so they cost nothing per frame.
- */
-const CODE_MACHINES: Record<string, (add: Add, mats: Materials, t: number, l: number) => void> = {
-  // Mines II: a winding engine house, its chimney, and a winding wheel on a frame.
-  "upgrade-winding-engine": (add, m, t, l) => {
-    add(m.lacquer("#8a4b32"), new RoundedBoxGeometry(30, 22, 24, 2, 2), t, l, 11);
-    add(m.lacquer("#3a3a3a"), new RoundedBoxGeometry(34, 3, 28, 1, 1.2), t, l, 23.5);
-    add(m.lacquer("#5a5048"), new CylinderGeometry(2.6, 3.2, 26, 10), t + 10, l + 8, 38);
-    for (const dl of [-7, 7]) add(m.naturalWood, new RoundedBoxGeometry(3, 34, 3, 1, 0.8), t - 4, l + dl - 22, 17);
-    add(m.lacquer("#c8442f"), new CylinderGeometry(9, 9, 2.4, 18).rotateZ(Math.PI / 2).rotateY(Math.PI / 2), t - 4, l - 22, 35);
-  },
-  // Foundry II: a second furnace, round and tapering, with a glowing mouth and a stack.
-  "upgrade-furnace": (add, m, t, l) => {
-    add(m.lacquer("#6e6259"), new CylinderGeometry(8, 11, 28, 14), t, l, 14);
-    add(m.lacquer("#ff8a2a"), new RoundedBoxGeometry(3, 8, 10, 1, 1), t, l - 10, 9);
-    add(m.lacquer("#3a3a3a"), new CylinderGeometry(3.5, 4.2, 22, 10), t, l, 39);
-  },
-  // Joinery: a turning lathe on its bench, a chair leg in it.
-  "upgrade-lathe": (add, m, t, l) => {
-    add(m.naturalWood, new RoundedBoxGeometry(30, 12, 12, 1, 1.5), t, l, 6);
-    add(m.lacquer("#2f6db5"), new RoundedBoxGeometry(8, 10, 10, 1, 1.5), t - 10, l, 17);
-    add(m.lacquer("#2f6db5"), new RoundedBoxGeometry(5, 8, 8, 1, 1.2), t + 11, l, 16);
-    add(m.blockWood, new CylinderGeometry(2, 2.6, 16, 10).rotateZ(Math.PI / 2), t, l, 17);
-  },
-  // Lift and load: a tall goods lift (a blue tower, a yellow cage half way up with crates in it, a red winding wheel on
-  // top) and two more storeys on the warehouse beside it, for goods stacked three high.
-  "upgrade-goods-lift": (add, m, t, l) => {
-    for (const dt of [-6, 6]) for (const dl of [-7, 7]) add(m.lacquer("#2f6db5"), new RoundedBoxGeometry(3, 82, 3, 1, 0.8), t + dt, l + dl, 41);
-    add(m.lacquer("#2f6db5"), new RoundedBoxGeometry(16, 4, 18, 1, 1), t, l, 83);
-    add(m.lacquer("#e6b52c"), new RoundedBoxGeometry(11, 12, 13, 1, 1.2), t, l, 44);
-    add(m.naturalWood, new RoundedBoxGeometry(7, 6, 8, 1, 1), t, l - 1, 41);
-    add(m.lacquer("#c8442f"), new CylinderGeometry(6, 6, 2.4, 16).rotateZ(Math.PI / 2).rotateY(Math.PI / 2), t, l, 91);
-    // The warehouse's upper storeys: brown, a red roof on top (over the old one), windows toward the track.
-    add(m.lacquer("#7a4a2a"), new RoundedBoxGeometry(86, 30, 38, 2, 3), t + 50, l, 58);
-    add(m.lacquer("#c8442f"), new RoundedBoxGeometry(92, 5, 43, 1, 2), t + 50, l, 75);
-    for (const dt of [-30, -10, 10, 30]) add(m.lacquer("#f0ebe0"), new RoundedBoxGeometry(8, 9, 1.5, 1, 0.6), t + 50 + dt, l - 19.5, 60);
-  },
-  // Tool works: a steam hammer, its frame over an anvil, and its little boiler.
-  "upgrade-steam-hammer": (add, m, t, l) => {
-    add(m.lacquer("#3a3a3a"), new RoundedBoxGeometry(14, 8, 12, 1, 1.5), t, l, 4);
-    for (const dt of [-8, 8]) add(m.lacquer("#2f6db5"), new RoundedBoxGeometry(3, 34, 4, 1, 0.8), t + dt, l, 17);
-    add(m.lacquer("#2f6db5"), new RoundedBoxGeometry(20, 4, 6, 1, 1), t, l, 36);
-    add(m.lacquer("#5a5048"), new RoundedBoxGeometry(7, 10, 7, 1, 1.2), t, l, 23);
-    add(m.lacquer("#c8442f"), new CylinderGeometry(5, 5, 16, 12), t, l + 16, 8);
-  },
-};
-
-const INDUSTRY_MODELS: Partial<Record<DepotRole, { part: string; slots: Record<string, string> }>> = {
-  workshop: { part: "industry-workshop", slots: { roof: "#2f6db5", doors: "#c8442f", sign: "#e6b52c" } },
-  sawmill: { part: "industry-sawmill-shed", slots: { roof: "#c8442f" } },
-  forest: { part: "industry-forest-hut", slots: { roof: "#3c8f4e" } },
-  farm: { part: "industry-farm", slots: { silo: "#f0ebe0", roof: "#c8442f" } },
-  mill: { part: "industry-mill", slots: { cap: "#2f6db5" } },
-  quarry: { part: "industry-quarry", slots: { roof: "#c8442f" } },
-  // (In the goods-shed kit's look and colours, bldg-goods-shed: no slots.)
-  warehouse: { part: "industry-warehouse", slots: {} },
-  mine: { part: "industry-mine", slots: {} },
-  carpenter: { part: "industry-carpenter", slots: {} },
-  smithy: { part: "industry-smithy", slots: {} },
-  power: { part: "industry-power", slots: {} },
-  harbour: { part: "industry-harbour", slots: { roof: "#2f6fb0" } },
-  foundry: { part: "industry-foundry", slots: {} },
-};
-
-/**
- * Industries dressed with the catalogue's own models (no Blender part of their own): each model, where it stands in the
- * yard (depot frame), turned by `turn` (default a quarter turn: a building's front, +z, to the track) and scaled by
- * `scale`. Loaded on first use (`catalogueModel`); till then, and in unit tests, stand-ins are drawn from code.
- */
-const CATALOGUE_DRESSING: Partial<Record<DepotRole, readonly { asset: string; t: number; l: number; turn?: number; scale?: number }[]>> = {
-  // The dairy at the far end, cows grazing between it and the churns.
-  dairy: [
-    { asset: "bldg-dairy", t: 160, l: 84 },
-    { asset: "life-cow", t: 104, l: 98, turn: 0.4 },
-    { asset: "life-cow", t: 122, l: 80, turn: 2.6 },
-  ],
-  bakery: [{ asset: "bldg-bakery", t: 156, l: 84 }],
-  // The creamery: the catalogue's red barn, a cow at its door.
-  creamery: [
-    { asset: "bldg-red-barn", t: 160, l: 86 },
-    { asset: "life-cow", t: 110, l: 98, turn: 0.9 },
-  ],
-  // The brickworks: the catalogue's factory with its banded chimney (a brick works, its notes say).
-  brickworks: [{ asset: "bldg-factory", t: 156, l: 86 }],
-  // The car factory: the catalogue's goods shed as its assembly hall, and a new car waiting by the door.
-  // The airport: the catalogue's control tower, its radar turning in the catalogue (here it stands).
-  airport: [{ asset: "bldg-control-tower", t: 176, l: 92 }],
-  carworks: [
-    { asset: "bldg-goods-shed", t: 162, l: 86 },
-    { asset: "veh-family-car", t: 116, l: 100, turn: 0.4, scale: 0.6 },
-  ],
-  // The post office: the catalogue's, a postie with a sack at its door.
-  postoffice: [
-    { asset: "bldg-post-office", t: 160, l: 86 },
-    { asset: "life-postie", t: 116, l: 100, turn: 0.5 },
-  ],
-  // The ice cream factory: the catalogue's kiosk (its cone turns in the catalogue; here it stands) and a seller.
-  icecream: [
-    { asset: "bldg-ice-cream-kiosk", t: 160, l: 88 },
-    { asset: "life-ice-cream-seller", t: 118, l: 100, turn: 0.6 },
-  ],
-  // The juice works: the catalogue's watermill as its cider press, and an apple tree by it.
-  juicer: [
-    { asset: "bldg-watermill", t: 160, l: 86 },
-    { asset: "scene-apple-tree", t: 112, l: 96, turn: 1.1 },
-  ],
-  // The goods chains' (2026-11-04), beside their own buildings and crops (`chainYard`, drawn from code): a farmer in
-  // the beet, beehives by the flowers, the jam kitchen a thatched cottage with an apple tree, a chef at the chocolate
-  // factory's door, and the catalogue's toy shop (a pinwheel on its roof) as the toy workshop.
-  beetfield: [{ asset: "life-farmer", t: 120, l: 98, turn: 0.8 }],
-  flowerfield: [{ asset: "scene-beehives", t: 192, l: 96, turn: 0.3, scale: 0.8 }],
-  jamworks: [
-    { asset: "bldg-thatched-cottage", t: 160, l: 86 },
-    { asset: "scene-apple-tree", t: 114, l: 98, turn: 2.2 },
-  ],
-  chocworks: [{ asset: "life-chef", t: 120, l: 96, turn: 0.5 }],
-  toyworks: [{ asset: "bldg-toy-shop", t: 160, l: 86 }],
-  // Two rows of apple trees beyond the crates.
-  orchard: [
-    { asset: "scene-apple-tree", t: 112, l: 70, turn: 0 },
-    { asset: "scene-apple-tree", t: 148, l: 72, turn: 1.3 },
-    { asset: "scene-apple-tree", t: 184, l: 70, turn: 2.1 },
-    { asset: "scene-apple-tree", t: 96, l: 100, turn: 0.7 },
-    { asset: "scene-apple-tree", t: 132, l: 102, turn: 2.9 },
-    { asset: "scene-apple-tree", t: 168, l: 100, turn: 1.8 },
-  ],
-};
+// (Where things stand at a depot, and what its yard is drawn with, live in depot-layout.ts and depot-models.ts; the
+// exports others import from here are kept.)
+export { DEPOT_LAYOUT, type DepotLayout, GANTRY_HALF, inStationFootprint, jibYaw, MAST, MAST_HEIGHT, siteLayout, spanLayout } from "./depot-layout";
 
 /** A unit of grain lifted to or from a hopper is held about here (car-local y). */
 const HOPPER_LOAD = HOPPER_HEAP + 2;
 
-/** Gantry legs stand this far out on each side of the beam's middle. */
-export const GANTRY_HALF = 70;
 const JIB_ARM = 46;
 /** Height of the hook's travel above the top of what it carries. */
 const HOOK_DROP = 6;
 
-/** Depot coordinates → world (y is passed through). */
 /** Cranes' moving parts are drawn only this near the camera (mm): further off they're too small to see work. */
 const CRANE_REACH = 8000;
-
-/** A depot's frame: its piece's pose, and the height its track stands at (a level up on a raised square). */
-type SitePose = Pose & { readonly y?: number };
-
-function toWorld(pose: SitePose, t: number, l: number, y: number, out: Vector3): Vector3 {
-  const c = Math.cos(pose.heading);
-  const s = Math.sin(pose.heading);
-  return out.set(pose.x + c * t - s * l, y + (pose.y ?? 0), pose.z + s * t + c * l);
-}
-
-/**
- * A town station's whole footprint in its own frame (t along the 216 mm piece, l across): the canopy over the track,
- * the platform, and the station house behind it.
- */
-const STATION_T = 216;
-const STATION_L_MIN = -(TRACK_WIDTH / 2 + 6);
-const STATION_L_MAX = TRACK_WIDTH / 2 + 73;
-/** Height (mm above the piece) the tap ray is tested at: between the platform (14) and the canopy (76). */
-const STATION_TAP_Y = 45;
-
-/** Is a ground point on a town station at `pose`, or within `margin` mm of its footprint? */
-export function inStationFootprint(pose: Pose, x: number, z: number, margin: number): boolean {
-  const c = Math.cos(pose.heading);
-  const s = Math.sin(pose.heading);
-  const dx = x - pose.x;
-  const dz = z - pose.z;
-  const t = c * dx + s * dz;
-  const l = -s * dx + c * dz;
-  return t >= -margin && t <= STATION_T + margin && l >= STATION_L_MIN - margin && l <= STATION_L_MAX + margin;
-}
 
 /** Rotation that turns a unit's length (x) along depot axis `axis`. */
 function axisYaw(pose: Pose, axis: "t" | "l"): number {
@@ -659,6 +49,16 @@ interface CraneParts {
   rope: Mesh;
   /** Hook position and arm angle kept between frames, so the crane stays where it last worked. */
   hook: Vector3;
+  /** Where the hook was as its current leg began (the run along the train, or a move's empty reach to its source). */
+  rest: Vector3;
+  /** The current leg (car, run or move, which way, what), and its last phase: a new one starts from `rest`. */
+  leg: number;
+  legPhase: number;
+  /** Its home: the hook hanging over the track under the crane, where it's stowed once no wagon is being worked. */
+  home: Vector3;
+  /** Going home: where the hook was as it set off, and the game time (s) it has been on its way; null when at home or working. */
+  stowFrom: Vector3 | null;
+  stowT: number;
 }
 
 interface Site {
@@ -687,36 +87,98 @@ interface Site {
   /** How many tracks it was drawn for (depot tracks: its gantry spans them all). */
   tracks: number;
   /**
+   * Where its crane's frame (a gantry's legs and beam, a jib's mast) stands along its rails now (t, depot coordinates):
+   * it travels along a standing train to the wagon it works (load in place). Its home, `layout.crane.t`, at first.
+   */
+  frameT: number;
+  /**
    * Its static parts in world space, merged per material, and its yard clocks: made the first time its tile is built,
    * then kept, so a tile built again (a neighbour picked up or put down) only merges them (`buildTile`).
    */
   statics?: { parts: Map<Material, BufferGeometry>; clocks: [number, ClockAt][] };
 }
 
-/** A depot of several tracks' gantry: its near legs this far beyond its last track, its far ones this far into the yard. */
-const SPAN_OUT = 34;
-const SPAN_IN = 118;
-
-/**
- * A depot's layout with `tracks` tracks (depot tracks): its one crane a gantry from just beyond its last track over
- * them all to the yard's edge (a jib crane becomes one too), at the same place along it; the rest as it was.
- */
-export function spanLayout(spec: DepotLayout, tracks: number): DepotLayout {
-  if (tracks <= 1) return spec;
-  const near = -(tracks - 1) * TRACK_GAP - SPAN_OUT;
-  const far = SPAN_IN;
-  return { ...spec, crane: { kind: "gantry", t: spec.crane.t, l: (near + far) / 2, height: 66, half: (far - near) / 2 } };
-}
-
 /** One kind of goods as drawn: its parts (instanced, a unit per instance), who each drawn unit belongs to, and the copy a crane or a hand carries. */
 interface UnitMeshes {
   readonly parts: InstancedMesh[];
-  readonly owners: CargoSlot[];
+  /** (Null for a load on a barge's deck: a tap there is the boat's, `RiverBoatsView.boatAt`.) */
+  readonly owners: (CargoSlot | null)[];
   readonly carried: Group;
-  /** Units drawn so far this frame. */
+  /** Units placed so far (`src`). */
   n: number;
+  /**
+   * Of those, the yards' piles: the first `piles` (placed first, by `placeAll`). What follows, the loads on wagons and
+   * barges, is placed again alone when only trains moved (`placeLoads`), the piles kept.
+   */
+  piles: number;
+  /** The piles drawn at the last cull (the first `pilesDrawn` instances), and the nearest of them in view (mm). */
+  pilesDrawn: number;
+  pilesNearest: number;
+  /**
+   * Every unit placed (`n` matrices), in view or not. What's drawn is in its parts' instance matrices (one buffer, shared
+   * by its parts): all of these, or once `cullUnits` is called, those whose bounds meet the view or the sun's shadow
+   * camera (on a late map, ~2000 units in 61 yards were 315k triangles in every frame, a few yards in view).
+   */
+  src: Float32Array;
+  /** Drawn instance → unit placed (`cullUnits`), or null: drawn as placed. */
+  drawn: Int32Array | null;
+  /** Its parts' bounding radius about the unit's origin (mm), for `cullUnits`. */
+  radius: number;
+  /** Instances last sent to the GPU. */
+  sent: number;
+  /** Its parts' own geometry, and their far versions (`farUnitGeometry`: undefined till made, null if none). */
+  near: BufferGeometry[];
+  far: (BufferGeometry | null | undefined)[];
+  /** Drawn in the far versions (every unit in view small enough: see `drawUnits`). */
+  isFar: boolean;
 }
+
+/** Far versions of goods' geometry, by the real one (made once asked for: `farUnitGeometry`). */
+const farUnits = new WeakMap<BufferGeometry, Promise<BufferGeometry | null>>();
+/**
+ * A goods part's far version (as `far-detail.ts`'s for static meshes: the same surface within `FAR_ERROR`, an index of
+ * its own over the same vertices), made off the main thread the first time it's wanted. Null if it saves too little.
+ */
+function farUnitGeometry(near: BufferGeometry): Promise<BufferGeometry | null> {
+  let made = farUnits.get(near);
+  if (!made) {
+    made = farIndexLater(near).then((index) => {
+      if (!index) return null;
+      const far = new BufferGeometry();
+      for (const name of Object.keys(near.attributes)) far.setAttribute(name, near.getAttribute(name));
+      far.setIndex(new BufferAttribute(near.getAttribute("position").count <= 65535 ? Uint16Array.from(index) : index, 1));
+      if (!near.boundingSphere) near.computeBoundingSphere();
+      far.boundingSphere = near.boundingSphere;
+      far.boundingBox = near.boundingBox;
+      return far;
+    });
+    farUnits.set(near, made);
+  }
+  return made;
+}
+
+/** One kind of goods (its parts) as drawn: one instance matrix buffer shared by its parts, and its bounding radius. */
+function unitMeshes(parts: InstancedMesh[], carried: Group): UnitMeshes {
+  let radius = 0;
+  for (const p of parts) {
+    if (!p.geometry.boundingSphere) p.geometry.computeBoundingSphere();
+    const b = p.geometry.boundingSphere!;
+    radius = Math.max(radius, b.center.length() + b.radius);
+  }
+  for (const p of parts.slice(1)) p.instanceMatrix = parts[0].instanceMatrix;
+  return { parts, owners: [], carried, n: 0, piles: 0, pilesDrawn: 0, pilesNearest: Infinity, src: new Float32Array((parts[0]?.instanceMatrix.count ?? 0) * 16), drawn: null, radius, sent: -1, near: parts.map((p) => p.geometry), far: parts.map(() => undefined), isFar: false };
+}
+const _viewFrustum = new Frustum();
+const _shadowFrustum = new Frustum();
+const _vp = new Matrix4();
 const ease = (x: number) => x * x * (3 - 2 * x);
+/** The first part of a crane's move (0–1) in which its hook goes empty to the unit's source (it jumped there before). */
+const REACH = 0.2;
+/**
+ * How long (game seconds) a crane takes to go home, from wherever its last leg left the hook, once no wagon is being
+ * worked (QA 2026-11-16: a farm's jib left turned out over the track, its rope reaching to where a wagon had stood).
+ */
+const STOW_S = 1.2;
 
 const _m = new Matrix4();
 const _q = new Quaternion();
@@ -724,7 +186,9 @@ const _v = new Vector3();
 const _a = new Vector3();
 const _b = new Vector3();
 const _s = new Vector3(1, 1, 1);
+const _s2 = new Vector3(1, 1, 1);
 const _up = new Vector3(0, 1, 0);
+const _down = new Vector3(0, -1, 0);
 const _plane = new Plane();
 
 /**
@@ -747,6 +211,10 @@ export class DepotView {
   /** Picking owners for wagon loads by car id, made once per car. */
   private readonly carOwners = new Map<number, CargoSlot>();
   private cargoMeshes: InstancedMesh[] = [];
+  /** Made goods on barges' decks, drawn with the wagons' loads (`RiverBoatsView`): set once by the game. */
+  boatLoads: BoatLoads | null = null;
+  /** `boatLoads.loadsVersion` when the loads were last placed. */
+  private boatLoadsSeen = -1;
   /** The game time (s) at the last `update`: what turns, turns by the game time gone since. */
   private simSeen = -1;
   /** The wagon loads as last drawn (a signature: cars, kinds, counts). */
@@ -770,6 +238,7 @@ export class DepotView {
 
   constructor(private readonly mats: Materials) {
     this.rebuildUnits();
+    this.frames = this.makeFrames(16);
     this.motes = new IndustryMotes(mats);
     this.group.add(this.motes.group);
     if (typeof matchMedia === "function") matchMedia("(prefers-reduced-motion: reduce)").addEventListener?.("change", (e) => (this.calm = e.matches || !!(globalThis as { __woodrailStillIndustries?: unknown }).__woodrailStillIndustries));
@@ -943,7 +412,7 @@ export class DepotView {
     const heapUnit = (looksOf: [BufferGeometry, Material][]): UnitMeshes => {
       const parts = looksOf.map(([g, m]) => this.instanced(g, m));
       this.group.add(...parts);
-      return { parts, owners: [], carried: new Group(), n: 0 };
+      return unitMeshes(parts, new Group());
     };
     this.heaps = {
       grain: heapUnit(heapOf("load-grain-heap", "grain")),
@@ -961,11 +430,159 @@ export class DepotView {
       carried.traverse((o) => (o.castShadow = true));
       carried.visible = false;
       this.group.add(carried);
-      units[kind] = { parts, owners: [], carried, n: 0 };
+      units[kind] = unitMeshes(parts, carried);
     }
     this.units = units;
     this.allUnits = [...CARGO_KINDS.map((k) => units[k]), ...HEAP_KINDS.map((k) => this.heaps[k])];
     this.cargoMeshes = this.allUnits.flatMap((u) => u.parts);
+  }
+
+  /**
+   * The goods' and heaps' instanced meshes: wagons' loads ride in them with the piles (one buffer a kind), so they move
+   * with the trains (the sun's shadow map draws them over the still casters kept: `ShadowSplit`).
+   */
+  get shadowMovers(): readonly Object3D[] {
+    return this.cargoMeshes;
+  }
+
+  /** A crane frame part's paint. */
+  private frameMat(part: FramePart): Material {
+    return part === "foot" || part === "mast" ? this.mats.naturalWood : this.mats.lacquer(part === "cap" ? "#c8442f" : "#2f6db5");
+  }
+
+  /**
+   * Where a yard's crane frame may travel along its rails (t, depot coordinates): the stretch of the yard round its home
+   * that its legs, beam or mast pass clear of everything standing there (a shed's posts and roof, a building, an
+   * upgrade's machine). Found from the yard's own static parts, once per kind of yard (and its upgrades), at the depot's
+   * origin. A wagon beyond the rails is reached for from their end.
+   */
+  private railsOf(site: Site): readonly [number, number] {
+    const { layout } = site;
+    const c = layout.crane;
+    const extras = this.extras?.(site.depot.role) ?? [];
+    const key = `${site.depot.role}|${c.kind}|${c.t}|${c.l}|${c.half ?? GANTRY_HALF}|${!!layout.pad}|${extras.join(",")}`;
+    const known = this.rails.get(key);
+    if (known) return known;
+    const parts: BufferGeometry[] = [];
+    const at0 = { ...site, pose: { x: 0, z: 0, heading: 0 } } as Site;
+    // (A school's building and clocks: not wanted here.)
+    const sink = this.clockSink;
+    this.clockSink = null;
+    this.buildStatic(at0, { add: (_m, g) => void parts.push(g) }, true, "instanced", "none");
+    this.clockSink = sink;
+    const base = layout.pad ? PAD_H : 14;
+    // What the frame sweeps, across (l) and up (y), and how wide it is along the rails.
+    const half = c.half ?? GANTRY_HALF;
+    const bands =
+      c.kind === "jib"
+        ? [{ l0: c.l - 7.5, l1: c.l + 7.5, y0: base + 0.5, y1: c.height + 7 }]
+        : [
+            { l0: c.l - half - 3.5, l1: c.l - half + 3.5, y0: base + 0.5, y1: c.height + 6 },
+            { l0: c.l + half - 3.5, l1: c.l + half + 3.5, y0: base + 0.5, y1: c.height + 6 },
+            { l0: c.l - half - 3.5, l1: c.l + half + 3.5, y0: c.height + 3.5, y1: c.height + 9.5 },
+          ];
+    // (Its half width along the rails, and a little room.)
+    const reach = c.kind === "jib" ? 8 : 4;
+    const [p0, p1] = craneRails(layout);
+    let lo = p0;
+    let hi = p1;
+    const tri = [0, 0, 0];
+    for (const g of parts) {
+      const pos = g.getAttribute("position");
+      const index = g.getIndex();
+      const n = index ? index.count : pos.count;
+      for (let k = 0; k + 2 < n; k += 3) {
+        let t0 = Infinity;
+        let t1 = -Infinity;
+        let l0 = Infinity;
+        let l1 = -Infinity;
+        let y0 = Infinity;
+        let y1 = -Infinity;
+        for (let j = 0; j < 3; j++) {
+          tri[j] = index ? index.getX(k + j) : k + j;
+          const x = pos.getX(tri[j]);
+          const y = pos.getY(tri[j]);
+          const z = pos.getZ(tri[j]);
+          t0 = Math.min(t0, x);
+          t1 = Math.max(t1, x);
+          l0 = Math.min(l0, z);
+          l1 = Math.max(l1, z);
+          y0 = Math.min(y0, y);
+          y1 = Math.max(y1, y);
+        }
+        if (!bands.some((b) => l1 >= b.l0 && l0 <= b.l1 && y1 >= b.y0 && y0 <= b.y1)) continue;
+        // In the frame's way along t0..t1: the rails stop short of it on the home side.
+        if (t1 + reach <= c.t) lo = Math.max(lo, t1 + reach);
+        else if (t0 - reach >= c.t) hi = Math.min(hi, t0 - reach);
+        else {
+          lo = c.t;
+          hi = c.t;
+        }
+      }
+      g.dispose();
+    }
+    const out: readonly [number, number] = [Math.min(lo, c.t), Math.max(hi, c.t)];
+    this.rails.set(key, out);
+    return out;
+  }
+  /** `railsOf`, by kind of yard. */
+  private readonly rails = new Map<string, readonly [number, number]>();
+
+  /**
+   * The cranes' frames, one instanced mesh per part for every depot (a draw each, however many depots): room for `room`
+   * of each part.
+   */
+  private makeFrames(room: number): Record<FramePart, InstancedMesh> {
+    const out = {} as Record<FramePart, InstancedMesh>;
+    for (const part of FRAME_PARTS) {
+      const old = this.frames?.[part];
+      if (old) {
+        this.group.remove(old);
+        old.geometry.dispose();
+        old.dispose();
+      }
+      const mesh = new InstancedMesh(FRAME_GEOMETRY[part](), this.frameMat(part), room);
+      mesh.count = 0;
+      // (Hidden while empty, as `placeFrames` keeps it: three sets up an empty instanced mesh's program and uniforms
+      // in both passes, every frame drawn, before drawing nothing.)
+      mesh.visible = false;
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.frustumCulled = false;
+      this.group.add(mesh);
+      out[part] = mesh;
+    }
+    this.framesDirty = true;
+    return out;
+  }
+  private frames: Record<FramePart, InstancedMesh>;
+  /** A crane's frame moved, or the sites changed: `placeFrames` places them all again. */
+  private framesDirty = true;
+
+  /** Place every site's crane frame where it stands now (`Site.frameT`). Only once something moved (`framesDirty`). */
+  private placeFrames(): void {
+    if (!this.framesDirty) return;
+    this.framesDirty = false;
+    let n = 0;
+    for (const site of this.sites) n += site.layout.crane.kind === "gantry" ? 2 : 1;
+    if (n > this.frames.leg.instanceMatrix.count) this.frames = this.makeFrames(Math.max(n, this.frames.leg.instanceMatrix.count * 2));
+    const counts: Record<FramePart, number> = { leg: 0, beam: 0, foot: 0, mast: 0, cap: 0 };
+    for (const site of this.sites) {
+      const { pose, layout } = site;
+      _q.setFromAxisAngle(_up, -pose.heading);
+      for (const f of framePieces(layout.crane, layout.pad ? PAD_H : 14)) {
+        toWorld(pose, site.frameT, f.l, f.y, _v);
+        _s2.set(1, f.sy, f.sz);
+        this.frames[f.part].setMatrixAt(counts[f.part]++, _m.compose(_v, _q, _s2));
+      }
+    }
+    for (const part of FRAME_PARTS) {
+      const mesh = this.frames[part];
+      mesh.count = counts[part];
+      mesh.visible = counts[part] > 0;
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
   }
 
   private instanced(g: BufferGeometry, m: Material): InstancedMesh {
@@ -973,6 +590,10 @@ export class DepotView {
     // for 2048 each were 7 MB of instance matrices on the GPU, nearly all empty.
     const mesh = new InstancedMesh(g, m, DepotView.START_UNITS);
     mesh.count = 0;
+    // Hidden while none are drawn (`drawUnits` keeps it so, before each frame): three would still set up an empty
+    // instanced mesh's program and uniforms in the main pass and the shadow pass, every frame drawn, to draw nothing.
+    // (Most kinds of goods are in no yard and on no wagon.)
+    mesh.visible = false;
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.frustumCulled = false;
@@ -992,7 +613,7 @@ export class DepotView {
    */
   /**
    * A catalogue model's parts by asset id (for `CATALOGUE_DRESSING`): null if there's none, undefined while it loads
-   * (the caller redraws the yards once it has: `setWorld`).
+   * (the caller redraws the yards that use it once it has: `redrawYards`).
    */
   catalogueModel: ((asset: string) => { parts: readonly { geometry: BufferGeometry; material: Material }[] } | null | undefined) | null = null;
   building: ((role: DepotRole, depot?: DepotState) => { parts: readonly { geometry: BufferGeometry; material: Material }[]; scale?: number; clock?: string } | null | undefined) | null = null;
@@ -1091,6 +712,31 @@ export class DepotView {
   }
 
   /**
+   * Draw again only the yards of the depots `match` picks (a dock shed built, a kind's catalogue model come in): their
+   * static parts and their tiles', every other yard standing as it is. `match` is asked by kind alone too (no `id`),
+   * for the copies held and pictured (`model`) and the rails measured from the yard as it was. True if any was drawn.
+   */
+  redrawYards(match: (yard: { role: DepotRole; id?: number }) => boolean): boolean {
+    for (const [role, parts] of [...this.models]) {
+      if (!match({ role })) continue;
+      for (const g of parts.values()) g.dispose();
+      this.models.delete(role);
+    }
+    for (const key of [...this.rails.keys()]) if (match({ role: key.split("|")[0] as DepotRole })) this.rails.delete(key);
+    const tiles = new Set<number>();
+    for (const site of this.sites) {
+      if (!match(site.depot)) continue;
+      for (const g of site.statics?.parts.values() ?? []) g.dispose();
+      site.statics = undefined;
+      tiles.add(site.tile);
+    }
+    if (tiles.size === 0) return false;
+    this.shape++;
+    for (const key of tiles) this.buildTile(key);
+    return true;
+  }
+
+  /**
    * Draw again only the town stations whose piece changed type since they were drawn (`Layout.retype`: upgraded in
    * place to a big station's kit, or back by undo): each one's crane and piles, and the static parts of its tile. No
    * other site is touched. Cheap when nothing changed (a look at each depot's piece). True if any was drawn again.
@@ -1183,7 +829,8 @@ export class DepotView {
       blade: null,
       bladeAt: null,
       motes: [],
-      move: { kind: "log", toPile: false, carId: -1, phase: 0 },
+      move: { kind: "log", toPile: false, carId: -1, phase: 0, run: -1 },
+      frameT: spec.crane.t,
       moving: false,
       piles: -1,
       pileOwners: Object.fromEntries(CARGO_KINDS.map((k) => [k, { kind: "pile", depotId: depot.id, cargo: k }])) as Record<CargoKind, CargoSlot>,
@@ -1194,6 +841,7 @@ export class DepotView {
     if (depot.role === "mine") site.blade = this.buildWheel(pose, "industry-mine-wheel", 112, 96, 66);
     if (depot.role === "power") site.blade = this.buildWheel(pose, "industry-power-wheel", 112, 72, 22);
     if (depot.role === "oilwell") site.blade = this.buildPumpjack(pose);
+    if (depot.role === "harbour" && hasPart("industry-harbour-jib")) site.blade = this.buildJib(pose);
     if (site.blade) {
       site.blade.updateWorldMatrix(true, true);
       const box = new Box3().setFromObject(site.blade);
@@ -1207,13 +855,16 @@ export class DepotView {
       setCullBox(o, [site.at], 160);
       o.userData.maxDistance = CRANE_REACH;
     }
-    // Park the hook over the track.
-    toWorld(pose, spec.trackT, 0, spec.crane.height - 14, site.crane.hook);
+    // Park the hook over the track, under the crane: its home.
+    toWorld(pose, spec.crane.t, 0, spec.crane.height - 14, site.crane.home);
+    site.crane.hook.copy(site.crane.home);
+    this.framesDirty = true;
     return site;
   }
 
   /** Take a site's moving parts out of the group (its statics go with its tile's rebuild). */
   private dropSite(site: Site): void {
+    this.framesDirty = true;
     for (const g of site.statics?.parts.values() ?? []) g.dispose();
     site.statics = undefined;
     for (const o of [site.crane.arm, site.crane.trolley, site.crane.rope, site.blade]) {
@@ -1284,7 +935,7 @@ export class DepotView {
     const b = new Batcher(this.mats.paint);
     const clocks: [number, ClockAt][] = [];
     this.clockSink = (id, at) => clocks.push([id, at]);
-    this.buildStatic(site, b, true, "instanced");
+    this.buildStatic(site, b, true, "instanced", this.railsOf(site));
     this.clockSink = null;
     // (Kept to merge each time its tile is built again: compacted (quantised and welded) as the tile's meshes are then
     // too, so it's kept at about a quarter of the bytes, and a tile built again merges them without welding afresh.)
@@ -1334,7 +985,7 @@ export class DepotView {
    * wagon) are "instanced" (only what stands still beside them is drawn here: `IndustryMotes` draws them), or drawn
    * here at rest: all of them, or an old industry's ruin's "machines" only.
    */
-  private buildStatic(site: Site, b: Pick<Batcher, "add">, upgrades = true, motes: "instanced" | "baked" | "machines" = "baked"): void {
+  private buildStatic(site: Site, b: Pick<Batcher, "add">, upgrades = true, motes: "instanced" | "baked" | "machines" = "baked", crane: "home" | "none" | readonly [number, number] = "home"): void {
     const { pose, layout } = site;
     const mats = this.mats;
     const place = (g: BufferGeometry, t: number, l: number, y: number) => {
@@ -1344,7 +995,7 @@ export class DepotView {
     };
     // The yard: an industry's own ground and props, or the plain beech pad; then a pallet under each pile.
     const add = (m: Material, g: BufferGeometry, t: number, l: number, y: number) => b.add(m, place(g, t, l, y));
-    if (layout.pad && !dressIndustry(site.depot.role, add, mats)) b.add(mats.blockWood, place(new RoundedBoxGeometry(layout.pad.w, PAD_H, layout.pad.d, 2, 1.5), layout.pad.t, layout.pad.l, PAD_H / 2));
+    if (layout.pad && !dressIndustry(site.depot.role, add, mats)) b.add(mats.blockWood, place(woodUv(new RoundedBoxGeometry(layout.pad.w, PAD_H, layout.pad.d, 2, 1.5)), layout.pad.t, layout.pad.l, PAD_H / 2));
     if (layout.pad && site.depot.role !== "school") {
       for (const kind of CARGO_KINDS) {
         const spot = layout.piles[kind];
@@ -1362,18 +1013,18 @@ export class DepotView {
     }
     const c = layout.crane;
     const base = layout.pad ? PAD_H : 14;
-    if (c.kind === "jib") {
-      b.add(mats.naturalWood, place(new RoundedBoxGeometry(14, 6, 14, 1, 1.5), c.t, c.l, base + 3));
-      b.add(mats.naturalWood, place(new CylinderGeometry(2.8, 3.2, c.height + 4 - base, 12), c.t, c.l, (base + c.height + 4) / 2));
-      b.add(mats.lacquer("#c8442f"), place(new CylinderGeometry(4.2, 4.2, 3, 14), c.t, c.l, c.height + 5));
-    } else {
-      // Gantry: two legs either side of the track and yard, and a beam across, at the depot's middle.
-      // (Spanning a depot's several tracks: longer, `half`.)
-      const half = c.half ?? GANTRY_HALF;
-      for (const l of [c.l - half, c.l + half]) {
-        b.add(mats.lacquer("#2f6db5"), place(new RoundedBoxGeometry(6, c.height + 6, 6, 1, 1.2), c.t, l, (c.height + 6) / 2));
+    // The crane (load in place: it travels along its rails to the wagon it works). A yard on the map has its rails
+    // here and its frame drawn apart, where it stands now (`placeFrames`); a picture of the yard (the tray's, a held
+    // piece's, a ruin's) has the frame at home, here. ("none": neither, to find where the rails may run: `railsOf`.)
+    if (Array.isArray(crane)) {
+      const [r0, r1] = crane as readonly [number, number];
+      for (const l of c.kind === "jib" ? [c.l] : [c.l - (c.half ?? GANTRY_HALF), c.l + (c.half ?? GANTRY_HALF)]) {
+        // (On the yard's pad where it stands on it, else on the ground.)
+        const onPad = !!layout.pad && Math.abs(l - layout.pad.l) <= layout.pad.d / 2 + 4;
+        if (r1 - r0 > 1) b.add(mats.lacquer("#5a5d63"), place(new BoxGeometry(r1 - r0 + 8, 1.4, c.kind === "jib" ? 10 : 7), (r0 + r1) / 2, l, (onPad ? base : 0) + 0.7));
       }
-      b.add(mats.lacquer("#2f6db5"), place(new RoundedBoxGeometry(6, 5, half * 2 + 6, 1, 1.2), c.t, c.l, c.height + 6.5));
+    } else if (crane === "home") {
+      for (const f of framePieces(c, base)) b.add(this.frameMat(f.part), place(FRAME_GEOMETRY[f.part]().scale(1, f.sy, f.sz), c.t, f.l, f.y));
     }
     for (const id of (upgrades && this.extras?.(site.depot.role)) || []) {
       const spot = UPGRADE_SPOTS[id];
@@ -1422,6 +1073,25 @@ export class DepotView {
     }
     // The goods chains' own buildings and crops, drawn from code (no catalogue model is one), beside their dressing.
     const chain = this.chainYard(site.depot.role, place, b);
+    // Fixed yard equipment stands beyond the loading pallets with either the model or its stand-in.
+    if (site.depot.role === "dairy") {
+      const churn = [[0, 0], [5.8, 0], [6.2, 2], [6.2, 12], [3.8, 15], [3.8, 17], [4.5, 17.5], [4.5, 19], [0, 19]];
+      for (const t of [126, 141]) {
+        b.add(mats.nickel, place(new LatheGeometry(churn.map(([r, y]) => new Vector2(r, y)), 16), t, 54, PAD_H));
+        b.add(mats.lacquer("#31587d"), place(new CylinderGeometry(6.4, 6.4, 2.6, 16), t, 54, PAD_H + 8));
+      }
+    } else if (site.depot.role === "bakery") {
+      const brick = mats.lacquer("#a8583e");
+      b.add(brick, place(new RoundedBoxGeometry(15, 42, 14, 1, 1), 186, 100, PAD_H + 21));
+      b.add(brick, place(new RoundedBoxGeometry(18, 4, 17, 1, 0.7), 186, 100, PAD_H + 42));
+      b.add(mats.coal, place(new BoxGeometry(10, 0.6, 9), 186, 100, PAD_H + 44));
+    } else if (site.depot.role === "juicer") {
+      b.add(mats.lacquer("#9c583a"), place(new CylinderGeometry(8, 7, 11, 16), 119, 52, PAD_H + 6));
+      for (const t of [109, 129]) b.add(mats.naturalWood, place(new BoxGeometry(3, 23, 4), t, 52, PAD_H + 12));
+      b.add(mats.naturalWood, place(new BoxGeometry(24, 4, 6), 119, 52, PAD_H + 23));
+      b.add(mats.magnet, place(new CylinderGeometry(1.8, 1.8, 18, 12), 119, 52, PAD_H + 21));
+      b.add(mats.lacquer("#a44333"), place(new BoxGeometry(14, 2.8, 3), 119, 52, PAD_H + 30));
+    }
     const dressing = CATALOGUE_DRESSING[site.depot.role];
     if (dressing) {
       // The catalogue's models once they're all loaded (one of them missing: the stand-ins, drawn whole).
@@ -1441,8 +1111,7 @@ export class DepotView {
     if (model && hasPart(model.part)) {
       // The industry's buildings, modelled in Blender in this depot frame (tools/blender/dressing.py, "Industries").
       addPart(b, mats, model.part, (g) => g.rotateY(-pose.heading).translate(pose.x, pose.y ?? 0, pose.z), model.slots);
-      // The harbour's derrick: its jib reaches out over the water (a part of its own, so it could swing one day).
-      if (site.depot.role === "harbour" && hasPart("industry-harbour-jib")) addPart(b, mats, "industry-harbour-jib", (g) => place(g, 199, 105, 62));
+      // (The harbour's derrick's jib is a moving part of its own: `buildJib`, swung in `update`.)
       return;
     }
     // Stand-ins drawn from code (unit tests, where the models aren't loaded).
@@ -1751,8 +1420,7 @@ export class DepotView {
     const [wall, roof] = role === "dairy" ? ["#f6f3ec", "#c8442f"] : ["#efd9a7", "#7a4a2a"];
     b.add(mats.lacquer(wall), place(new RoundedBoxGeometry(56, 30, 36, 2, 3), 158, 88, PAD_H + 15));
     b.add(mats.lacquer(roof), place(new RoundedBoxGeometry(62, 5, 42, 1, 2), 158, 88, PAD_H + 32));
-    if (role === "bakery") b.add(mats.lacquer("#9a4f3a"), place(new CylinderGeometry(3.5, 4, 18, 10), 174, 100, PAD_H + 40));
-    else for (const t of [110, 128]) b.add(mats.lacquer("#3a3a3e"), place(new RoundedBoxGeometry(22, 12, 10, 2, 3), t, 92, PAD_H + 8));
+    if (role === "dairy") for (const t of [110, 128]) b.add(mats.lacquer("#3a3a3e"), place(new RoundedBoxGeometry(22, 12, 10, 2, 3), t, 92, PAD_H + 8));
   }
 
   private buildCrane(pose: SitePose, c: CraneSpec): CraneParts {
@@ -1773,13 +1441,26 @@ export class DepotView {
     for (const o of [trolley, rope]) o.userData.depotMoving = true;
     trolley.traverse((o) => (o.castShadow = true));
     this.group.add(trolley, rope);
-    return { arm, trolley, rope, hook: new Vector3() };
+    return { arm, trolley, rope, hook: new Vector3(), rest: new Vector3(), leg: -1, legPhase: 0, home: new Vector3(), stowFrom: null, stowT: 0 };
   }
 
   private buildBlade(pose: SitePose): Object3D {
     const blade = hasPart("industry-saw-blade") ? this.partObject("industry-saw-blade") : new Mesh(new CylinderGeometry(11, 11, 1.4, 28).rotateX(Math.PI / 2), this.mats.magnet);
     toWorld(pose, 44, 74, PAD_H + 14 + 4, blade.position);
     return this.addMoving(blade, pose);
+  }
+
+  /**
+   * A harbour's derrick's jib, turning on its mast's top (the yard's t 199, l 105, 62 up: tools/blender/dressing.py,
+   * `industry_harbour_jib`), its boom along +l: out over the water at rest, swung between the quay and a boat's hold
+   * while one's tied up (`update`).
+   */
+  private buildJib(pose: SitePose): Object3D {
+    const jib = this.partObject("industry-harbour-jib");
+    toWorld(pose, JIB_MAST.t, JIB_MAST.l, JIB_MAST.y, jib.position);
+    const o = this.addMoving(jib, pose);
+    o.userData.jibYaw = 0;
+    return o;
   }
 
   /**
@@ -1852,32 +1533,33 @@ export class DepotView {
   }
 
   /** World matrix of wagon unit k on car `car` (its model root). */
-  private wagonUnit(car: Object3D, kind: CargoKind, k: number, out: Matrix4): Matrix4 {
+  private wagonUnit(car: Object3D, kind: CargoKind, k: number, out: Matrix4, count = k + 1): Matrix4 {
     car.updateWorldMatrix(true, false);
-    const slot = wagonSlot(kind, k);
+    const slot = wagonSlot(kind, k, count);
     const deck = car.userData.carKind === "hopper" ? HOPPER_LOAD : TIMBER_DECK;
     return out.makeTranslation(slot.x, deck + slot.y, slot.z).premultiply(car.matrixWorld);
   }
 
   /** Is there room for one more of these units (making more, up to MAX_UNITS)? */
-  private room(u: { n: number; parts: InstancedMesh[] }): boolean {
+  private room(u: UnitMeshes): boolean {
     if (u.n >= DepotView.MAX_UNITS) return false;
-    for (const part of u.parts) {
-      const cap = part.instanceMatrix.count;
-      if (u.n < cap) continue;
-      const grown = new Float32Array(Math.min(DepotView.MAX_UNITS, cap * 2) * 16);
-      grown.set(part.instanceMatrix.array);
-      part.instanceMatrix = new InstancedBufferAttribute(grown, 16);
+    if ((u.n + 1) * 16 > u.src.length) {
+      const grown = new Float32Array(Math.min(DepotView.MAX_UNITS, Math.max(DepotView.START_UNITS, (u.src.length / 16) * 2)) * 16);
+      grown.set(u.src);
+      u.src = grown;
     }
     return true;
   }
 
+  /** A load on a barge's deck (no owner: a tap there is the boat's). */
+  private readonly putBoat = (kind: CargoKind, m: Matrix4): void => this.put(kind, m, null);
+
   /** Draw one unit of cargo this frame. */
-  private put(kind: CargoKind, m: Matrix4, owner: CargoSlot): void {
+  private put(kind: CargoKind, m: Matrix4, owner: CargoSlot | null): void {
     const u = this.units[kind];
     if (!this.room(u)) return;
     u.owners[u.n] = owner;
-    for (const part of u.parts) part.setMatrixAt(u.n, m);
+    m.toArray(u.src, u.n * 16);
     u.n++;
   }
 
@@ -1888,13 +1570,13 @@ export class DepotView {
     car.updateWorldMatrix(true, false);
     _m.makeTranslation(0, y, 0).premultiply(car.matrixWorld);
     u.owners[u.n] = owner;
-    for (const part of u.parts) part.setMatrixAt(u.n, _m);
+    _m.toArray(u.src, u.n * 16);
     u.n++;
   }
 
   /** Is a crane lifting a unit off this car right now? */
   private liftedOff(carId: number): number {
-    for (const site of this.sites) if (site.moving && site.move.toPile && site.move.carId === carId) return 1;
+    for (const site of this.sites) if (site.moving && site.move.phase >= 0 && site.move.toPile && site.move.carId === carId) return 1;
     return 0;
   }
 
@@ -1931,26 +1613,57 @@ export class DepotView {
     this.simSeen = simSeconds;
     const drag = this.dragging;
     let anyMoving = false;
+    this.simNow = simSeconds;
+    const working = economy.craneDepots(this.craneScratch);
     for (const site of this.sites) {
-      site.moving = economy.craneMove(site.depot.id, site.move);
-      if (site.moving) anyMoving = true;
+      site.moving = working.has(site.depot.id) && economy.craneMove(site.depot.id, site.move);
+      // (Going home counts as moving: it's placed, and drawn, till it's there.)
+      const stowing = !site.moving && site.crane.hook.distanceToSquared(site.crane.home) > 0.01;
+      if (site.moving || stowing) anyMoving = true;
       // (Paused, its crane holds where it is; out of view, it works on unseen.)
-      if (site.moving && !paused && site.crane.trolley.visible) busy = true;
+      if ((site.moving || stowing) && !paused && site.crane.trolley.visible) busy = true;
     }
     // Piles, loads and cranes are placed again only when something they follow changed: a train moved (its loads ride
     // on it), a crane is working or just stopped, a unit is in a hand, a pile or a load grew or shrank, or the sites
     // were made again. Idle or paused, nothing is placed (it was every tick: every unit's matrix, every crane).
-    const placeAll =
-      trainsMoved ||
-      drag !== null ||
-      anyMoving ||
-      !this.atRest ||
-      this.shape !== this.shapeSeen ||
-      (this.layout?.revision ?? 0) !== this.revisionSeen ||
-      economy.wagonCapacity !== this.capacitySeen ||
-      this.pilesChanged(drag) ||
-      this.wagonsKey(economy, carIds, carCount, drag) !== this.wagonsSeen;
-    if (placeAll) this.placeAll(economy, carIds, carCount, carObject, drag);
+    // (A crane caught mid-work by a pause holds still: placed once at this game time, it isn't placed again till the
+    // game runs on. A late map's 61 depots were placed every tick while paused: 1.4 s in 10 s at 4× CPU.)
+    const held = paused && simSeconds === this.placedAtSim;
+    // The piles (most of the units: ~2000 in a late map's 61 yards) are placed again only when one of them is drawn
+    // with another count, a unit is in a hand, or the sites or the track changed. Trains moving, a crane working or a
+    // wagon's load changing place only the loads (on wagons and barges, after the piles in each kind's buffer) and the
+    // cranes at work: the cranes now, the loads not until a frame is drawn (`cullUnits`), so trains moving out of
+    // sight place nothing. (Every pile was placed again every tick a train moved or any crane on the map worked.)
+    const pilesStale = drag !== null || this.shape !== this.shapeSeen || (this.layout?.revision ?? 0) !== this.revisionSeen || this.pilesChanged(drag);
+    const wagons = pilesStale ? 0 : this.wagonsKey(economy, carIds, carCount, drag);
+    const loadsStale =
+      !pilesStale &&
+      (trainsMoved ||
+        ((anyMoving || !this.atRest) && !held) ||
+        this.framesDirty ||
+        economy.wagonCapacity !== this.capacitySeen ||
+        (this.boatLoads?.loadsVersion ?? -1) !== this.boatLoadsSeen ||
+        wagons !== this.wagonsSeen);
+    if (pilesStale) {
+      this.placeAll(economy, carIds, carCount, carObject, drag);
+      this.placedAtSim = simSeconds;
+    } else if (loadsStale) {
+      this.placeCranes(economy, carObject, false, null);
+      if (wagons !== this.wagonsSeen) {
+        this.wagonsSeen = wagons;
+        this.placedChanged = true;
+      }
+      this.capacitySeen = economy.wagonCapacity;
+      const l = this.loads;
+      l.economy = economy;
+      l.carIds = carIds;
+      l.carCount = carCount;
+      l.carObject = carObject;
+      this.loadsStale = true;
+      this.placedAtSim = simSeconds;
+      // (Nothing culls for a view, so nothing would place them at a frame drawn: placed now, as everything is.)
+      if (!this.cullsUnits) this.placeLoads();
+    }
     const changed = this.placedChanged;
     this.placedChanged = false;
 
@@ -1960,6 +1673,21 @@ export class DepotView {
     // one into view draws, and the next frame poses it). Asked for less motion, all stand still. With no train on the
     // map, what they make has nowhere to go: they fill their yards quietly, standing still, so a map with nothing
     // running on it (Sandbox's opening view) draws nothing (a forest takes 3 min to fill its yard).
+    // A harbour's derrick swings between the quay and a boat tied up there (by the game's time, so paused it holds),
+    // or rests out over the water; asking for frames only while it moves on screen and big enough to see.
+    let jibRested = false;
+    if (this.harbourBoat)
+      for (const site of this.sites) {
+        if (site.depot.role !== "harbour" || !site.blade) continue;
+        const boat = this.calm ? null : this.harbourBoat(site.depot.id);
+        const yaw = jibYaw(site.pose, boat, simSeconds);
+        if (yaw === site.blade.userData.jibYaw) continue;
+        site.blade.userData.jibYaw = yaw;
+        site.blade.rotation.y = -site.pose.heading + yaw;
+        const at = site.bladeAt;
+        if (!boat) jibRested = true;
+        else if (site.blade.visible && (!eye || !at || eye.sees(at.x, at.y, at.z, at.size, AMBIENT_MIN_PX.blade))) ambient = true;
+      }
     if (ran > 0 && !this.calm && economy.sim.trainCount > 0)
       for (const site of this.sites) {
         if ((!site.blade && site.motes.length === 0) || !economy.working(site.depot)) continue;
@@ -1985,7 +1713,7 @@ export class DepotView {
       }
     this.motes.flush();
     this.ambientOnly = ambient && !busy;
-    return busy || ambient ? "moving" : changed ? "changed" : "still";
+    return busy || ambient ? "moving" : changed || jibRested ? "changed" : "still";
   }
 
   /** Bumped when the sites or the units' meshes are made again: everything is placed afresh on the next update. */
@@ -1997,8 +1725,20 @@ export class DepotView {
   private capacitySeen = -1;
   /** Were the cranes last placed at rest (none working, nothing in a hand)? Until then, placed every update. */
   private atRest = false;
+  /** The game's time when last placed (`update`: paused there, a crane mid-work isn't placed again). */
+  private placedAtSim = -1;
+  /** The game's time (s) at this update, for a crane going home (`STOW_S`). */
+  private simNow = 0;
   /** A pile in view, or a load, grew or shrank when last placed (for `update`'s "changed"). */
   private placedChanged = false;
+  /**
+   * The boat tied up at a harbour now (its middle, heading and length), or null: its derrick swings to it. Set by the
+   * game (`BoatsView.dockedAt`).
+   */
+  harbourBoat: ((depotId: number) => { x: number; z: number; heading: number; len: number } | null) | null = null;
+
+  /** `update`'s scratch: the depots whose crane may be working (`Economy.craneDepots`). */
+  private readonly craneScratch = new Set<number>();
 
   /** Would a pile be drawn with another count than when last placed (`Site.piles`)? No units placed. */
   private pilesChanged(drag: CargoSlot | null): boolean {
@@ -2009,16 +1749,13 @@ export class DepotView {
   /** A site's piles as counts drawn (a unit on the hook or in a hand not counted), as one number. */
   private pileSig(site: Site, drag: CargoSlot | null): number {
     let sig = 0;
-    for (const kind of CARGO_KINDS) {
-      if (!site.layout.piles[kind]) continue;
-      sig = sig * 257 + this.pileCount(site, kind, drag) + 1;
-    }
+    for (const kind of pileKindsOf(site.layout)) sig = sig * 257 + this.pileCount(site, kind, drag) + 1;
     return sig;
   }
 
   private pileCount(site: Site, kind: CargoKind, drag: CargoSlot | null): number {
     let count = Math.min(site.depot.piles[CARGO[kind].index], site.layout.piles[kind]!.show ?? Infinity);
-    if (site.moving && !site.move.toPile && site.move.kind === kind) count--; // being lifted off this pile
+    if (site.moving && site.move.phase >= 0 && !site.move.toPile && site.move.kind === kind) count--; // being lifted off this pile
     if (drag?.kind === "pile" && drag.depotId === site.depot.id && drag.cargo === kind) count--; // in a hand
     return count;
   }
@@ -2036,16 +1773,9 @@ export class DepotView {
 
   /** Place every pile's and wagon load's units, and every crane (`site.moving` set for this update). */
   private placeAll(economy: Economy, carIds: ArrayLike<number>, carCount: number, carObject: (id: number) => Object3D | undefined, drag: CargoSlot | null): void {
-    for (const k of HEAP_KINDS) this.heaps[k].n = 0;
-    for (const kind of CARGO_KINDS) {
-      const u = this.units[kind];
-      u.n = 0;
-      u.carried.visible = false;
-    }
-    let anyMoving = false;
+    for (const kind of CARGO_KINDS) this.units[kind].n = 0;
     // Piles.
     for (const site of this.sites) {
-      if (site.moving) anyMoving = true;
       for (const kind of CARGO_KINDS) {
         if (!site.layout.piles[kind]) continue;
         const count = this.pileCount(site, kind, drag);
@@ -2063,6 +1793,45 @@ export class DepotView {
         if (site.crane.trolley.visible) this.placedChanged = true;
       }
     }
+    for (const kind of CARGO_KINDS) this.units[kind].piles = this.units[kind].n;
+    this.pilesPlaced = true;
+    this.loadsStale = false;
+    this.placeLoadUnits(economy, carIds, carCount, carObject, drag);
+    this.placeCranes(economy, carObject, true, drag);
+    const wagons = this.wagonsKey(economy, carIds, carCount, drag);
+    if (wagons !== this.wagonsSeen) {
+      this.wagonsSeen = wagons;
+      this.placedChanged = true;
+    }
+    this.shapeSeen = this.shape;
+    this.revisionSeen = this.layout?.revision ?? 0;
+    this.capacitySeen = economy.wagonCapacity;
+  }
+
+  /** What `placeLoads` places at the next frame drawn (as `update` was last given them). */
+  private readonly loads: { economy: Economy | null; carIds: ArrayLike<number>; carCount: number; carObject: (id: number) => Object3D | undefined } = {
+    economy: null,
+    carIds: [],
+    carCount: 0,
+    carObject: () => undefined,
+  };
+  /** Only loads changed or moved since the units were last placed: they're placed at the next frame drawn. */
+  private loadsStale = false;
+  /** The piles were placed since the last cull (`cullUnits` culls them again, not only the loads after them). */
+  private pilesPlaced = true;
+
+  /** Place the wagons' (and barges') loads again, the piles kept (see `update`). */
+  private placeLoads(): void {
+    this.loadsStale = false;
+    const l = this.loads;
+    if (!l.economy) return;
+    this.placeLoadUnits(l.economy, l.carIds, l.carCount, l.carObject, null);
+  }
+
+  /** Place the loads after the piles (each kind's units from `piles` on); draw them unless culled. */
+  private placeLoadUnits(economy: Economy, carIds: ArrayLike<number>, carCount: number, carObject: (id: number) => Object3D | undefined, drag: CargoSlot | null): void {
+    for (const k of HEAP_KINDS) this.heaps[k].n = 0;
+    for (const kind of CARGO_KINDS) this.units[kind].n = this.units[kind].piles;
 
     // Wagon loads.
     for (let i = 0; i < carCount; i++) {
@@ -2078,38 +1847,33 @@ export class DepotView {
         if (look) this.putHeap(look.heap, car, look.y, owner);
         if (look || count <= 0) continue;
       }
-      for (let k = 0; k < count; k++) this.put(cargo.kind, this.wagonUnit(car, cargo.kind, k, _m), owner);
+      for (let k = 0; k < count; k++) this.put(cargo.kind, this.wagonUnit(car, cargo.kind, k, _m, count), owner);
     }
-    const wagons = this.wagonsKey(economy, carIds, carCount, drag);
-    if (wagons !== this.wagonsSeen) {
-      this.wagonsSeen = wagons;
-      this.placedChanged = true;
+    // Barges' decks (a boat out of view keeps its loads where it was last seen: its version moves only in view).
+    if (this.boatLoads) {
+      this.boatLoads.forEachLoad(this.putBoat);
+      this.boatLoadsSeen = this.boatLoads.loadsVersion;
     }
+    // (Drawn as placed, all of them, until the game culls them for its view: `cullUnits`, on the next frame drawn.)
+    this.unitsPlaced = true;
+    if (!this.cullsUnits) for (const u of this.allUnits) this.drawUnits(u, false, false);
+  }
 
-    // Cranes.
-    for (const site of this.sites) this.updateCrane(site, economy, carObject);
-
-    for (const u of this.allUnits) for (const part of u.parts) part.count = u.n;
-    // Only the units placed go up to the GPU: each kind's buffer holds `MAX_UNITS` (128 kB), and every frame a train
-    // moves sent every kind's whole buffer, empty or not (one kind of goods or heap, a part each: ~60 buffers, ~7 MB a
-    // frame on a map with all the goods). A kind with none placed, now as before, sends nothing.
-    for (const m of this.cargoMeshes) {
-      const sent = (m.userData.sentCount as number | undefined) ?? -1;
-      if (m.count === 0 && sent === 0) continue;
-      m.userData.sentCount = m.count;
-      const attr = m.instanceMatrix;
-      attr.clearUpdateRanges();
-      if (m.count > 0) {
-        attr.addUpdateRange(0, m.count * 16);
-        attr.needsUpdate = true;
-      }
-      // Units move every frame: let the next raycast recompute the bounds it tests first.
-      m.boundingSphere = null;
-      m.boundingBox = null;
+  /**
+   * Place the cranes, and their frames where they've run to (or a crane on its way home): `all`, or only those not at
+   * rest (working, going home, or just stopped: a crane at rest at home stands as it was last placed).
+   */
+  private placeCranes(economy: Economy, carObject: (id: number) => Object3D | undefined, all: boolean, drag: CargoSlot | null): void {
+    for (const kind of CARGO_KINDS) this.units[kind].carried.visible = false;
+    let anyMoving = false;
+    for (const site of this.sites) {
+      const crane = site.crane;
+      if (site.moving) anyMoving = true;
+      if (!all && !site.moving && crane.leg === -1 && !crane.stowFrom && crane.hook.distanceToSquared(crane.home) <= 0.01) continue;
+      this.updateCrane(site, economy, carObject);
+      if (crane.stowFrom) anyMoving = true;
     }
-    this.shapeSeen = this.shape;
-    this.revisionSeen = this.layout?.revision ?? 0;
-    this.capacitySeen = economy.wagonCapacity;
+    this.placeFrames();
     this.atRest = !anyMoving && drag === null;
   }
 
@@ -2128,7 +1892,40 @@ export class DepotView {
     // The unit hangs well clear below the arm or beam while it travels.
     const travelY = layout.crane.height - 14 + (pose.y ?? 0);
     let unitYaw = -pose.heading;
+    // (Load in place: each leg (the run along the train to a wagon, a unit's move) starts from where the hook was.)
     if (move) {
+      const leg = move.carId * 64 + (move.phase < 0 ? 32 : 0) + (move.toPile ? 16 : 0) + CARGO[move.kind].index;
+      const p = move.phase < 0 ? move.run : move.phase;
+      if (leg !== crane.leg || p < crane.legPhase) crane.rest.copy(crane.hook);
+      crane.leg = leg;
+      crane.legPhase = p;
+      crane.stowFrom = null;
+    } else {
+      crane.leg = -1;
+      // No wagon being worked: it goes home, eased over `STOW_S` of the game's time from where it was (held while
+      // paused: the game's time stands still), and once there stays put.
+      if (crane.hook.distanceToSquared(crane.home) > 0.01 || crane.stowFrom) {
+        if (!crane.stowFrom) {
+          crane.stowFrom = crane.hook.clone();
+          crane.stowT = this.simNow;
+        }
+        const r = ease(Math.min(1, Math.max(0, this.simNow - crane.stowT) / STOW_S));
+        crane.hook.lerpVectors(crane.stowFrom, crane.home, r);
+        if (r >= 1) {
+          crane.hook.copy(crane.home);
+          crane.stowFrom = null;
+        }
+      }
+    }
+    let carrying = false;
+    if (move && move.phase < 0) {
+      // Running along the standing train to the wagon: the hook, empty, from where it was to over the wagon.
+      const car = carObject(move.carId);
+      this.onCar(site, car, move.kind, Math.max(0, economy.cargoOf(move.carId).count - 1), _b);
+      const r = ease(move.run);
+      crane.hook.set(crane.rest.x + (_b.x - crane.rest.x) * r, travelY, crane.rest.z + (_b.z - crane.rest.z) * r);
+    } else if (move) {
+      carrying = true;
       // Source and destination centres of the unit being moved.
       const car = carObject(move.carId);
       const cargo = economy.cargoOf(move.carId);
@@ -2142,17 +1939,25 @@ export class DepotView {
         pileYaw = this.pileUnit(site, move.kind, Math.max(0, pileCount - 1), _a);
         this.onCar(site, car, move.kind, cargo.count, _b);
       }
-      // Lift (first quarter), travel (middle half), lower (last quarter).
-      const p = move.phase;
+      // Reach (the first fifth: the hook, empty, from where it was to over the source), then lift (a quarter of the
+      // rest), travel (half), lower (a quarter).
+      const reach = Math.min(1, move.phase / REACH);
+      const p = Math.max(0, (move.phase - REACH) / (1 - REACH));
       const lift = Math.min(1, p / 0.25);
       const travel = Math.min(1, Math.max(0, (p - 0.25) / 0.5));
       const lower = Math.max(0, (p - 0.75) / 0.25);
       const startY = _a.y;
       const endY = _b.y;
       const y = p < 0.25 ? startY + (travelY - startY) * ease(lift) : p < 0.75 ? travelY : travelY + (endY - travelY) * ease(lower);
-      if (layout.crane.kind === "jib") {
+      if (move.phase < REACH) {
+        carrying = false;
+        // (Across, then down to it.)
+        const r = ease(Math.min(1, reach / 0.6));
+        const down = ease(Math.max(0, (reach - 0.6) / 0.4));
+        crane.hook.set(crane.rest.x + (_a.x - crane.rest.x) * r, travelY + (startY + unitSize(move.kind).y / 2 - HOOK_DROP - travelY) * down, crane.rest.z + (_a.z - crane.rest.z) * r);
+      } else if (layout.crane.kind === "jib") {
         // Swing about the mast, easing the angle and reach.
-        toWorld(pose, layout.crane.t, layout.crane.l, 0, _v);
+        toWorld(pose, site.frameT, layout.crane.l, 0, _v);
         const a0 = Math.atan2(_a.z - _v.z, _a.x - _v.x);
         const a1 = Math.atan2(_b.z - _v.z, _b.x - _v.x);
         let da = a1 - a0;
@@ -2166,39 +1971,210 @@ export class DepotView {
       } else {
         crane.hook.set(_a.x + (_b.x - _a.x) * ease(travel), y, _a.z + (_b.z - _a.z) * ease(travel));
       }
-      // The unit turns from its source's lie to its destination's (wagons lie along the track, so does a t-pile).
-      const carYaw = -pose.heading;
-      const from = move.toPile ? carYaw : pileYaw;
-      const to = move.toPile ? pileYaw : carYaw;
-      unitYaw = from + (to - from) * ease(travel);
-      const unit = this.units[move.kind].carried;
-      unit.visible = true;
-      unit.position.copy(crane.hook);
-      unit.rotation.set(0, unitYaw, 0);
+      if (carrying) {
+        // The unit turns from its source's lie to its destination's (wagons lie along the track, so does a t-pile).
+        const carYaw = -pose.heading;
+        const from = move.toPile ? carYaw : pileYaw;
+        const to = move.toPile ? pileYaw : carYaw;
+        unitYaw = from + (to - from) * ease(travel);
+        const unit = this.units[move.kind].carried;
+        unit.visible = true;
+        unit.position.copy(crane.hook);
+        unit.rotation.set(0, unitYaw, 0);
+      }
     }
-    // Arm toward the hook (jib), trolley over the hook, rope from trolley down to the unit's top.
+    // The frame stands over the hook along its rails (a gantry's beam over it, a jib's mast beside it): it travels with
+    // the hook, to the end of its rails at most.
     const hook = crane.hook;
-    const topY = move ? hook.y + unitSize(move.kind).y / 2 : hook.y;
+    const dx = hook.x - pose.x;
+    const dz = hook.z - pose.z;
+    const [r0, r1] = this.railsOf(site);
+    const frameT = Math.min(r1, Math.max(r0, Math.cos(pose.heading) * dx + Math.sin(pose.heading) * dz));
+    if (Math.abs(frameT - site.frameT) > 1e-3) {
+      site.frameT = frameT;
+      this.framesDirty = true;
+    }
+    // Arm toward the hook (jib), trolley on the beam over the hook (gantry), rope from the trolley to the unit's top:
+    // straight down, or reaching at a slant to a wagon past the rails' end.
+    const topY = carrying && move ? hook.y + unitSize(move.kind).y / 2 : hook.y;
     if (crane.arm) {
-      const dx = hook.x - crane.arm.position.x;
-      const dz = hook.z - crane.arm.position.z;
-      crane.arm.rotation.y = -Math.atan2(dz, dx);
-      const reach = Math.min(JIB_ARM - 6, Math.hypot(dx, dz));
-      const ang = Math.atan2(dz, dx);
+      toWorld(pose, site.frameT, layout.crane.l, layout.crane.height, crane.arm.position);
+      const ax = hook.x - crane.arm.position.x;
+      const az = hook.z - crane.arm.position.z;
+      crane.arm.rotation.y = -Math.atan2(az, ax);
+      const reach = Math.min(JIB_ARM - 6, Math.hypot(ax, az));
+      const ang = Math.atan2(az, ax);
       crane.trolley.position.set(crane.arm.position.x + Math.cos(ang) * reach, crane.arm.position.y - 2, crane.arm.position.z + Math.sin(ang) * reach);
     } else {
-      crane.trolley.position.set(hook.x, layout.crane.height + 1, hook.z);
+      toWorld(pose, site.frameT, -Math.sin(pose.heading) * dx + Math.cos(pose.heading) * dz, layout.crane.height + 1, crane.trolley.position);
     }
-    const ropeLen = Math.max(0.5, crane.trolley.position.y - topY - (move ? 0 : HOOK_DROP));
-    crane.rope.position.copy(crane.trolley.position);
+    const tp = crane.trolley.position;
+    _a.set(hook.x - tp.x, topY + (carrying ? 0 : HOOK_DROP) - tp.y, hook.z - tp.z);
+    const ropeLen = Math.max(0.5, _a.length());
+    crane.rope.position.copy(tp);
+    crane.rope.quaternion.setFromUnitVectors(_down, _a.divideScalar(ropeLen));
     crane.rope.scale.set(1, ropeLen, 1);
   }
 
   /** The pile or wagon a picked cargo unit belongs to, or null. */
   cargoAt(object: Object3D, instanceId: number | undefined): CargoSlot | null {
     if (instanceId === undefined) return null;
-    for (const u of this.allUnits) if (u.parts.includes(object as InstancedMesh)) return u.owners[instanceId] ?? null;
+    for (const u of this.allUnits) if (u.parts.includes(object as InstancedMesh)) return u.owners[u.drawn ? u.drawn[instanceId] : instanceId] ?? null;
     return null;
+  }
+
+  /** Units placed since `cullUnits` last drew them. */
+  private unitsPlaced = true;
+  /** The game culls units for its view (`cullUnits`): placing them leaves the drawing to it. */
+  private cullsUnits = false;
+  /** The view's and the shadow camera's matrices `cullUnits` last culled for, its pixel scale, and `farsMade`. */
+  private readonly culledFor = new Float64Array(35);
+  /** The camera `cullUnits` last culled for, and its pixels a millimetre at a millimetre away (0: no far versions). */
+  private readonly eye = new Vector3();
+  private pxScale = 0;
+  /** Goods' far versions made so far (one landing culls again, to draw it). */
+  private farsMade = 0;
+
+  /**
+   * Draw only the units whose bounds meet the view, or the sun's shadow camera when its shadow map is drawn this frame
+   * (`shadow`; null when it isn't, and the map drawn before stands: it was drawn from the units its camera saw then).
+   * Call before each frame drawn. Nothing done when nothing's been placed and neither camera moved.
+   */
+  cullUnits(view: Camera, shadow: Camera | null, pxScale = 0): void {
+    this.cullsUnits = true;
+    // (Trains moved since: their loads and the cranes placed now, for this frame.)
+    if (this.loadsStale) this.placeLoads();
+    _vp.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse);
+    const key = this.culledFor;
+    let same = key[32] === (shadow ? 1 : 0) && key[33] === pxScale && key[34] === this.farsMade;
+    key[33] = pxScale;
+    key[34] = this.farsMade;
+    this.pxScale = pxScale;
+    this.eye.setFromMatrixPosition(view.matrixWorld);
+    for (let i = 0; i < 16; i++) if (key[i] !== _vp.elements[i]) ((same = false), (key[i] = _vp.elements[i]));
+    _viewFrustum.setFromProjectionMatrix(_vp);
+    if (shadow) {
+      _vp.multiplyMatrices(shadow.projectionMatrix, shadow.matrixWorldInverse);
+      for (let i = 0; i < 16; i++) if (key[16 + i] !== _vp.elements[i]) ((same = false), (key[16 + i] = _vp.elements[i]));
+      _shadowFrustum.setFromProjectionMatrix(_vp);
+    }
+    key[32] = shadow ? 1 : 0;
+    if (same && !this.unitsPlaced) return;
+    // (The same view, and only loads placed again: the piles drawn last time stand, and only the loads are culled.)
+    const keepPiles = same && !this.pilesPlaced;
+    this.unitsPlaced = false;
+    this.pilesPlaced = false;
+    this.cullShadow = !!shadow;
+    for (const u of this.allUnits) this.drawUnits(u, true, keepPiles);
+  }
+  /** Whether `drawUnits` keeps units the shadow camera sees too. */
+  private cullShadow = false;
+
+  /**
+   * A kind's goods drawn in their far versions where every unit of it in view is small enough (a millimetre at the
+   * nearest under `FAR_PX_PER_MM` pixels: the far version's half-millimetre error under a quarter of a pixel), near again
+   * 10% nearer; asked for the first time they're wanted (off the main thread: drawn near till they're made). Those only
+   * in the sun's shadow camera don't count: a shadow map's texel is a millimetre or more.
+   */
+  private farUnits(u: UnitMeshes, nearest: number): void {
+    const wantFar = this.pxScale > 0 && nearest < Infinity && this.pxScale / Math.max(1, nearest) < FAR_PX_PER_MM * (u.isFar ? FAR_HYSTERESIS : 1);
+    // (None in view: as they were, so a kind seen again close by isn't drawn far for a frame.)
+    if (nearest === Infinity) return;
+    u.isFar = wantFar;
+    u.parts.forEach((p, i) => {
+      if (wantFar && u.far[i] === undefined) {
+        u.far[i] = null;
+        void farUnitGeometry(u.near[i]).then((far) => {
+          u.far[i] = far;
+          if (far) this.farsMade++;
+        });
+      }
+      const g = (wantFar && u.far[i]) || u.near[i];
+      if (p.geometry !== g) p.geometry = g;
+    });
+  }
+  private readonly unitSphere = new Sphere();
+
+  /**
+   * Put a kind's units in its instance matrices (all, or `cull`: those in view) and send what changed to the GPU.
+   * `keepPiles` (culling for the view last culled for, the piles not placed since): the piles drawn then stand, and
+   * only the units after them (the loads) are culled and sent.
+   */
+  private drawUnits(u: UnitMeshes, cull: boolean, keepPiles: boolean): void {
+    if (u.parts.length === 0) return;
+    let attr = u.parts[0].instanceMatrix;
+    if (attr.count < u.n) {
+      attr = new InstancedBufferAttribute(new Float32Array(Math.min(DepotView.MAX_UNITS, Math.max(u.n, attr.count * 2)) * 16), 16);
+      for (const p of u.parts) p.instanceMatrix = attr;
+      // (A new buffer holds no piles yet.)
+      keepPiles = false;
+    }
+    const out = attr.array as Float32Array;
+    let k = 0;
+    // The first instance sent this time (all of them, unless the piles drawn before stand).
+    let from = 0;
+    if (!cull) {
+      out.set(u.src.subarray(0, u.n * 16));
+      k = u.n;
+      u.drawn = null;
+    } else {
+      if (!u.drawn || u.drawn.length < u.n) {
+        const drawn = new Int32Array(Math.max(u.n, DepotView.START_UNITS));
+        if (u.drawn) drawn.set(u.drawn.subarray(0, Math.min(u.drawn.length, drawn.length)));
+        u.drawn = drawn;
+      }
+      const sphere = this.unitSphere;
+      let nearest = Infinity;
+      let i = 0;
+      if (keepPiles && u.drawn) {
+        i = u.piles;
+        k = from = u.pilesDrawn;
+        nearest = u.pilesNearest;
+      }
+      const e = u.src;
+      for (; i < u.n; i++) {
+        if (i === u.piles) {
+          u.pilesDrawn = k;
+          u.pilesNearest = nearest;
+        }
+        const o = i * 16;
+        // (Its scale, the longest of its axes: a wagon's load may be stretched.)
+        const sx = e[o] * e[o] + e[o + 1] * e[o + 1] + e[o + 2] * e[o + 2];
+        const sy = e[o + 4] * e[o + 4] + e[o + 5] * e[o + 5] + e[o + 6] * e[o + 6];
+        const sz = e[o + 8] * e[o + 8] + e[o + 9] * e[o + 9] + e[o + 10] * e[o + 10];
+        sphere.center.set(e[o + 12], e[o + 13], e[o + 14]);
+        sphere.radius = u.radius * Math.sqrt(Math.max(sx, sy, sz));
+        if (_viewFrustum.intersectsSphere(sphere)) nearest = Math.min(nearest, this.eye.distanceTo(sphere.center) - sphere.radius);
+        else if (!(this.cullShadow && _shadowFrustum.intersectsSphere(sphere))) continue;
+        // (Copied value by value: a view of `src` per unit was an allocation per unit per frame.)
+        const d = k * 16;
+        for (let j = 0; j < 16; j++) out[d + j] = e[o + j];
+        u.drawn[k++] = i;
+      }
+      if (u.n <= u.piles) {
+        u.pilesDrawn = k;
+        u.pilesNearest = nearest;
+      }
+      this.farUnits(u, nearest);
+    }
+    for (const p of u.parts) {
+      p.count = k;
+      p.visible = k > 0;
+      // Units move: let the next raycast recompute the bounds it tests first.
+      p.boundingSphere = null;
+      p.boundingBox = null;
+    }
+    // Only the units drawn go up to the GPU (a kind's buffer has room for up to `MAX_UNITS`); a kind with none drawn,
+    // now as before, sends nothing.
+    if (k === 0 && u.sent === 0) return;
+    u.sent = k;
+    // (Ranges still there weren't sent: its parts weren't drawn since. Everything drawn goes up then, piles too.)
+    if (attr.updateRanges.length > 0) from = 0;
+    attr.clearUpdateRanges();
+    if (k > from) {
+      attr.addUpdateRange(from * 16, (k - from) * 16);
+      attr.needsUpdate = true;
+    }
   }
 
   /** Is this object part of a depot (building, crane or cargo)? */

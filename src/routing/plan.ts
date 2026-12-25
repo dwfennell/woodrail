@@ -5,7 +5,8 @@
  * the train agree (step 4).
  */
 import { getPieceDef, MAX_CONNECTORS, pathLength, pathLengthOf, pointsWayFrom, type Layout } from "../track";
-import { next, SEARCH, TURN_COST, waysFrom, type PinnedTest } from "./graph";
+import { againstOneWay, next, ONE_WAY_COST, ONE_WAY_PIECES, SEARCH, TURN_COST, waysFrom, type PinnedTest } from "./graph";
+import { outOfShort, type StubRule } from "./stubs";
 
 /** A stretch of one path of one piece, from s0 to s1 along the path's own geometry (s0 > s1 when run backwards). */
 export interface PathRun {
@@ -30,9 +31,10 @@ export interface At {
  * The way a routed train goes from `start` to the middle of piece `target`, choosing at each switch as the router does
  * (`planWay`) and turning back at the end of a line. Null if it never gets there: no way leads there, or it would go
  * round for ever. Bounded by `SEARCH` steps. `pinned`: which switches stay as they're set (by default the layout's
- * pinned ones). `keep`: the line's kept ways (stickiness), as the router chooses for it.
+ * pinned ones). `keep`: the line's kept ways (stickiness), as the router chooses for it. `out.against`: set if it runs
+ * against a one-way signal (`againstOneWay`; where the train has no other way on).
  */
-export function walkTo(layout: Layout, start: At, target: number, pinned?: PinnedTest, keep?: KeepTest): Leg {
+export function walkTo(layout: Layout, start: At, target: number, pinned?: PinnedTest, keep?: KeepTest, out?: { against: boolean }): Leg {
   const runs: PathRun[] = [];
   const visited = new Set<number>();
   let at = { ...start };
@@ -49,6 +51,7 @@ export function walkTo(layout: Layout, start: At, target: number, pinned?: Pinne
     visited.add(key);
     if (at.s !== end) runs.push({ pieceId: at.pieceId, pathIndex: at.pathIndex, s0: at.s, s1: end });
     const exit = at.reversed ? path.from : (path.to ?? -1);
+    if (out && againstOneWay(layout, at.pieceId, exit)) out.against = true;
     const n = next(layout, at.pieceId, exit);
     const ways = n ? waysFrom(layout, n.pieceId, n.entry, pinned) : [];
     if (!n || ways.length === 0) {
@@ -83,7 +86,16 @@ export interface PlanState {
   pieceId: number;
   entry: number;
   lead: boolean;
+  /**
+   * With a stub rule (stubs.ts): 0, or the road it came into a dead end too short for it by (`STUB_ROADS` × the mouth's
+   * index + the road's path + 1), and, once turned at that dead end's end, the road it must leave by (the same, plus
+   * `STUB_ROADS` × the number of mouths).
+   */
+  tag?: number;
 }
+
+/** Paths a points piece has, at most (for the stub tag). */
+const STUB_ROADS = 8;
 
 /** One piece of a plan: run through on `path` from `entry` out at `exit`; `reverse`: it turns back there (the end of a line). */
 export interface Step {
@@ -108,13 +120,20 @@ export interface PlanCosts {
    * swaps which end leads.
    */
   flip?: boolean;
+  /** Running against a one-way signal (`againstOneWay`): `ONE_WAY_COST` (mm) unless given. */
+  oneWay?: number;
+}
+
+/** What leaving `pieceId` by `exit` adds for a one-way signal: its cost if against it, else 0. */
+function oneWayCost(layout: Layout, pieceId: number, exit: number, costs: PlanCosts): number {
+  return againstOneWay(layout, pieceId, exit) ? (costs.oneWay ?? ONE_WAY_COST) : 0;
 }
 
 /**
  * Piece-count costs, as `distanceTo` counted (the metric before plans): a piece is 1, a turn-back `TURN_COST`, and
  * pushing costs no more. Used by `planWay` until step 6 (`ROUTE_FORWARD=0` still plans by them).
  */
-export const PIECE_COSTS: PlanCosts = { through: () => 1, turn: () => TURN_COST, push: 1 };
+export const PIECE_COSTS: PlanCosts = { through: () => 1, turn: () => TURN_COST, push: 1, oneWay: ONE_WAY_PIECES };
 
 /**
  * A reverse (§6, step 6): 6 m, on top of the run there and back. More than the way round any loop, wye or balloon on a
@@ -156,7 +175,7 @@ export interface Plan {
   steps: Step[];
 }
 
-const stateKey = (s: PlanState) => (s.pieceId * MAX_CONNECTORS + s.entry) * 2 + (s.lead ? 1 : 0);
+const stateKey = (s: PlanState, tags = 1) => ((s.pieceId * MAX_CONNECTORS + s.entry) * 2 + (s.lead ? 1 : 0)) * tags + (s.tag ?? 0);
 
 /** Searches done, states taken off the heap, and `planWay`'s choices worked out and taken from its cache (for measuring). */
 export const planStats = { searches: 0, states: 0, choices: 0, hits: 0 };
@@ -164,7 +183,8 @@ export const planStats = { searches: 0, states: 0, choices: 0, hits: 0 };
 /**
  * The cheapest way from `start` to piece `target` (a Dijkstra over (piece, entry, engine leading) with a binary heap,
  * capped at `SEARCH` states), or null if none reaches it. A train turns back where the track ends; pinned switches
- * offer only the road they're set to (`waysFrom`). Equal costs go to the earlier way out of each piece, as `wayToward`
+ * offer only the road they're set to (`waysFrom`); running against a one-way signal costs `PlanCosts.oneWay` (only a way
+ * with no other is planned so). Equal costs go to the earlier way out of each piece, as `wayToward`
  * breaks ties.
  */
 /**
@@ -177,20 +197,24 @@ export interface Lap {
   against(pieceId: number, exit: number): boolean;
 }
 
-export function plan(layout: Layout, start: PlanState, target: number, costs: PlanCosts = ROUTE_COSTS, pinned?: PinnedTest, lap?: Lap): Plan | null {
+export function plan(layout: Layout, start: PlanState, target: number, costs: PlanCosts = ROUTE_COSTS, pinned?: PinnedTest, lap?: Lap, stubs?: StubRule, choose?: (pieceId: number, entry: number, ways: readonly { option: number; path: number; exit: number }[]) => number): Plan | null {
   planStats.searches++;
   if (start.pieceId === target) return { cost: 0, steps: [] };
   const best = new Map<number, number>();
   const from = new Map<number, { prev: PlanState | null; step: Step | null }>();
   const heap = new Heap();
-  best.set(stateKey(start), 0);
-  from.set(stateKey(start), { prev: null, step: null });
+  // (A stub rule: states carry the road a train came into a short dead end by (`PlanState.tag`).)
+  const mouths = stubs ? stubs.mouths.size : 0;
+  const tags = stubs ? 1 + 2 * mouths * STUB_ROADS : 1;
+  const stateKey_ = (s: PlanState) => stateKey(s, tags);
+  best.set(stateKey_(start), 0);
+  from.set(stateKey_(start), { prev: null, step: null });
   heap.push(0, 0, start);
   let order = 1;
   const done = new Set<number>();
   while (heap.size > 0 && done.size < SEARCH) {
     const { cost, state } = heap.pop();
-    const key = stateKey(state);
+    const key = stateKey_(state);
     if (done.has(key)) continue;
     done.add(key);
     planStats.states++;
@@ -200,30 +224,52 @@ export function plan(layout: Layout, start: PlanState, target: number, costs: Pl
         const f = from.get(k)!;
         if (!f.prev) break;
         steps.push(f.step!);
-        k = stateKey(f.prev);
+        k = stateKey_(f.prev);
       }
       return { cost, steps: steps.reverse() };
     }
     const factor = state.lead ? 1 : costs.push;
-    for (const w of waysFrom(layout, state.pieceId, state.entry, pinned)) {
+    const tag = state.tag ?? 0;
+    // (Turned in a dead end too short for it, coming out of it at its mouth: only the road it came in by.)
+    const keepRoad = stubs && tag > mouths * STUB_ROADS && stubs.mouths.get(state.pieceId * MAX_CONNECTORS + state.entry) === Math.floor((tag - 1 - mouths * STUB_ROADS) / STUB_ROADS) ? (tag - 1) % STUB_ROADS : -1;
+    const outWays = waysFrom(layout, state.pieceId, state.entry, pinned);
+    // (Starting out of a dead end too short for it at its mouth: the points lie for the road it came in by, `planWay`.)
+    const lie = stubs && state === start && tag === 0 && outWays.length > 1 && outOfShort(stubs, state.pieceId, state.entry) ? pointsWayFrom(layout, state.pieceId, state.entry, outWays.length) : -1;
+    // (`choose`: the option a caller keeps at these points (its line's kept way), the others not planned.)
+    const chosen = choose && outWays.length > 1 && state.pieceId !== target ? choose(state.pieceId, state.entry, outWays) : -1;
+    for (const w of outWays) {
+      if (chosen >= 0 && w.option !== chosen) continue;
       if (lap?.against(state.pieceId, w.exit)) continue;
+      if (keepRoad !== -1 && w.path !== keepRoad) continue;
+      if (lie !== -1 && w.option !== lie) continue;
       const n = next(layout, state.pieceId, w.exit);
       let to: PlanState | null;
       let c: number;
       let step: Step;
       if (n) {
         to = { pieceId: n.pieceId, entry: n.entry, lead: state.lead };
-        c = cost + costs.through(layout, state.pieceId, w.path) * factor;
+        if (stubs) {
+          // (Into a short dead end through its mouth: the road it came in by, noted. Out of it: nothing noted.)
+          const into = stubs.mouths.get(state.pieceId * MAX_CONNECTORS + w.exit);
+          to.tag = into !== undefined ? 1 + into * STUB_ROADS + w.path : keepRoad !== -1 ? 0 : tag;
+        }
+        c = cost + costs.through(layout, state.pieceId, w.path) * factor + oneWayCost(layout, state.pieceId, w.exit, costs);
         step = { pieceId: state.pieceId, path: w.path, entry: state.entry, exit: w.exit };
       } else {
         // The end of the line: back through this piece and out where it came in, the engine now at the other end.
         const back = next(layout, state.pieceId, state.entry);
         if (!back) continue;
         to = { pieceId: back.pieceId, entry: back.entry, lead: costs.flip ? state.lead : !state.lead };
-        c = cost + costs.turn(layout, state.pieceId, w.path) * factor;
+        if (stubs) {
+          // (Turned at the end of a dead end too short for it, come into by a road noted: it leaves by that road. Any
+          // other end: nothing to keep.)
+          const i = stubs.turns.get(state.pieceId * MAX_CONNECTORS + state.entry);
+          to.tag = i !== undefined && tag > 0 && tag <= mouths * STUB_ROADS && Math.floor((tag - 1) / STUB_ROADS) === i ? tag + mouths * STUB_ROADS : 0;
+        }
+        c = cost + costs.turn(layout, state.pieceId, w.path) * factor + oneWayCost(layout, state.pieceId, state.entry, costs);
         step = { pieceId: state.pieceId, path: w.path, entry: state.entry, exit: w.exit, reverse: true };
       }
-      const k = stateKey(to);
+      const k = stateKey_(to);
       if (done.has(k) || (best.get(k) ?? Infinity) <= c) continue;
       best.set(k, c);
       from.set(k, { prev: state, step });
@@ -296,6 +342,7 @@ export function planChoice(
   out?: number[],
   pinned?: PinnedTest,
   lap?: Lap,
+  stubs?: StubRule,
 ): number {
   let best = -1;
   let bestC = Infinity;
@@ -303,8 +350,11 @@ export function planChoice(
     const n = next(layout, pieceId, w.exit);
     let c = Infinity;
     if (n && !lap?.against(pieceId, w.exit)) {
-      const rest = n.pieceId === target ? { cost: 0 } : plan(layout, { pieceId: n.pieceId, entry: n.entry, lead }, target, costs, pinned, lap);
-      if (rest) c = costs.through(layout, pieceId, w.path) * (lead ? 1 : costs.push) + rest.cost;
+      // (Into a dead end too short for it through these points: the road it takes in, noted, as `plan` notes it.)
+      const into = stubs?.mouths.get(pieceId * MAX_CONNECTORS + w.exit);
+      const tag = into === undefined ? undefined : 1 + into * STUB_ROADS + w.path;
+      const rest = n.pieceId === target ? { cost: 0 } : plan(layout, { pieceId: n.pieceId, entry: n.entry, lead, tag }, target, costs, pinned, lap, stubs);
+      if (rest) c = costs.through(layout, pieceId, w.path) * (lead ? 1 : costs.push) + oneWayCost(layout, pieceId, w.exit, costs) + rest.cost;
     }
     if (out) out[w.option] = c;
     if (c < bestC) {
@@ -354,8 +404,13 @@ export class WayMemory {
     return t;
   }
   /** The line took `option` at these points toward `target`, costing `cost` (mm) to get there by it, the best `best`. */
-  set(owner: number, pieceId: number, entry: number, target: number, option: number, cost = NaN, best = NaN): void {
-    this.of_(owner, target).at.set(pieceId * MAX_CONNECTORS + entry, { option, cost, best });
+  set(owner: number, pieceId: number, entry: number, target: number, option: number, cost = NaN, best = NaN, rev?: number): void {
+    const at = this.of_(owner, target).at;
+    const key = pieceId * MAX_CONNECTORS + entry;
+    // (`rev`: when this way was first kept, kept while the option stays the same.)
+    const had = at.get(key);
+    const r = rev === undefined ? undefined : had?.option === option && had.rev !== undefined ? had.rev : rev;
+    at.set(key, r === undefined ? { option, cost, best } : { option, cost, best, rev: r });
   }
   /** Its walk toward `target` ran onto this piece by `entry` (its trail). */
   ran(owner: number, pieceId: number, entry: number, target: number): void {
@@ -381,6 +436,8 @@ export interface KeptWay {
   option: number;
   cost: number;
   best?: number;
+  /** The layout's revision when this option was first kept here (`ROUTE_KEEP`: the dispatcher keeps to it only across a track edit since). */
+  rev?: number;
 }
 
 /**
@@ -424,7 +481,7 @@ export function clearlyBetter(best: number, kept: number): boolean {
  * (points laid since), the cheapest option that runs back onto its trail, if any reaches the target, unless the best
  * clearly saves on it. The one choice at points for everything that decides (the
  * router, sections, the drawn line). Cached per layout by the track, the pins and the decks (a throw of unpinned points
- * changes nothing a plan sees); a caller's own `pinned` test isn't cached. `out.cost`: what the choice costs.
+ * changes nothing a plan sees); a caller's own `pinned` test isn't cached. `out.cost`: what the choice costs (`out.costs`: each option).
  */
 export function planWay(
   layout: Layout,
@@ -434,29 +491,45 @@ export function planWay(
   target: number,
   pinned?: PinnedTest,
   keep?: Keep | number,
-  out?: { cost: number; best?: number },
+  out?: { cost: number; best?: number; costs?: readonly number[] },
   lap?: Lap,
+  stubs?: StubRule,
 ): number {
   let best: number;
   let costs: number[];
+  // (Coming out of a dead end too short for it at its mouth: the points lie for the road it came in by, under its nose
+  // since it turned (stubs.ts). That way only.)
+  // (Not cached: how they lie isn't in the cache's key.)
+  const out_ = stubs && outOfShort(stubs, pieceId, entry);
+  if (out_) {
+    const lie = pointsWayFrom(layout, pieceId, entry, ways.length);
+    ways = ways.filter((w) => w.option === lie);
+  }
   // (Round its line's lap where a way goes so (`Lap`); where none does, as if it had none.)
-  const lapped = lap && !pinned ? lapChoice(layout, pieceId, entry, ways, target, lap) : null;
+  const lapped = lap && !pinned && !out_ ? lapChoice(layout, pieceId, entry, ways, target, lap, stubs) : null;
   if (lapped && lapped.best !== -1) {
     best = lapped.best;
     costs = lapped.costs;
-  } else if (pinned) {
+  } else if (pinned || out_) {
     costs = [];
-    best = planChoice(layout, pieceId, true, ways, target, ROUTE_COSTS, costs, pinned, lap);
+    best = planChoice(layout, pieceId, true, ways, target, ROUTE_COSTS, costs, pinned, lap, stubs);
   } else {
     const cache = cacheOf(layout);
     const key = pieceId * MAX_CONNECTORS + entry;
-    let byTarget = cache.choices.get(target);
-    if (!byTarget) cache.choices.set(target, (byTarget = new Map()));
+    // (A train some dead end is too short for: its own choices, by which ones (`StubRule.id`).)
+    let choices = cache.choices;
+    if (stubs) {
+      let by = cache.stubChoices.get(stubs.id);
+      if (!by) cache.stubChoices.set(stubs.id, (by = new Map()));
+      choices = by;
+    }
+    let byTarget = choices.get(target);
+    if (!byTarget) choices.set(target, (byTarget = new Map()));
     let c = byTarget.get(key);
     if (c === undefined) {
       planStats.choices++;
       const o: number[] = [];
-      byTarget.set(key, (c = { best: planChoice(layout, pieceId, true, ways, target, ROUTE_COSTS, o), costs: o }));
+      byTarget.set(key, (c = { best: planChoice(layout, pieceId, true, ways, target, ROUTE_COSTS, o, undefined, undefined, stubs), costs: o }));
     } else planStats.hits++;
     best = c.best;
     costs = c.costs;
@@ -485,29 +558,48 @@ export function planWay(
   if (out) {
     out.cost = choice === -1 ? Infinity : costs[choice];
     out.best = best === -1 ? Infinity : costs[best];
+    out.costs = costs;
   }
   return choice;
 }
 
+/**
+ * At points (as `planWay`), does option `other` run against more one-way signals on the way to `target` than option
+ * `own`, the router's? Then a routed train isn't sent by it because its own road is taken: it waits (issue #98; the
+ * user, 2026-12-05). A signal anywhere on the way counts, not only at these points. False where neither does, or both
+ * alike (a stop reached only against one), and on a map with no signals nothing's looked up.
+ */
+export function moreAgainst(layout: Layout, pieceId: number, entry: number, ways: readonly { option: number; path: number; exit: number }[], target: number, other: number, own: number, stubs?: StubRule): boolean {
+  if (layout.signalCount === 0 || target < 0) return false;
+  const out: { cost: number; costs?: readonly number[] } = { cost: Infinity };
+  planWay(layout, pieceId, entry, ways, target, undefined, undefined, out, undefined, stubs);
+  // (A signal costs more than any way round, so a way's cost says how many it runs against.)
+  const signal = ROUTE_COSTS.oneWay ?? ONE_WAY_COST;
+  return Math.floor((out.costs?.[other] ?? Infinity) / signal) > Math.floor((out.costs?.[own] ?? Infinity) / signal);
+}
+
 /** `planWay`'s choice round a lap, cached with the layout's choices by the lap's id. */
-function lapChoice(layout: Layout, pieceId: number, entry: number, ways: readonly { option: number; path: number; exit: number }[], target: number, lap: Lap): { best: number; costs: number[] } {
+function lapChoice(layout: Layout, pieceId: number, entry: number, ways: readonly { option: number; path: number; exit: number }[], target: number, lap: Lap, stubs?: StubRule): { best: number; costs: number[] } {
   const cache = cacheOf(layout);
-  let byLap = cache.lapChoices.get(lap.id);
-  if (!byLap) cache.lapChoices.set(lap.id, (byLap = new Map()));
+  const lapKey = stubs ? `${lap.id}|${stubs.id}` : lap.id;
+  let byLap = cache.lapChoices.get(lapKey);
+  if (!byLap) cache.lapChoices.set(lapKey, (byLap = new Map()));
   const key = (target * 1_000_003 + pieceId) * MAX_CONNECTORS + entry;
   let c = byLap.get(key);
   if (c === undefined) {
     planStats.choices++;
     const o: number[] = [];
-    byLap.set(key, (c = { best: planChoice(layout, pieceId, true, ways, target, ROUTE_COSTS, o, undefined, lap), costs: o }));
+    byLap.set(key, (c = { best: planChoice(layout, pieceId, true, ways, target, ROUTE_COSTS, o, undefined, lap, stubs), costs: o }));
   } else planStats.hits++;
   return c;
 }
 
-/** Per layout: `planWay`'s choices, for the track, pins and decks as `key` says. */
+/** Per layout: `planWay`'s choices, for the track, pins, decks and signals (one-way ones bar a way) as `key` says. */
 interface ChoiceCache {
   key: string;
   choices: Map<number, Map<number, { best: number; costs: number[] }>>;
+  /** Choices for trains some dead ends are too short for, by which (`StubRule.id`). */
+  stubChoices: Map<number, Map<number, Map<number, { best: number; costs: number[] }>>>;
   lapChoices: Map<string, Map<number, { best: number; costs: number[] }>>;
   switchesAt: number;
   piecesAt: number;
@@ -515,12 +607,12 @@ interface ChoiceCache {
 }
 const caches = new WeakMap<Layout, ChoiceCache>();
 
-/** The layout's choice cache, emptied if the track, the pins or the decks have changed since it was filled. */
+/** The layout's choice cache, emptied if the track, the pins, the decks or the signals have changed since it was filled. */
 function cacheOf(layout: Layout): ChoiceCache {
   let c = caches.get(layout);
-  if (!c) caches.set(layout, (c = { key: "", choices: new Map(), lapChoices: new Map(), switchesAt: -1, piecesAt: -1, decks: [] }));
+  if (!c) caches.set(layout, (c = { key: "", choices: new Map(), stubChoices: new Map(), lapChoices: new Map(), switchesAt: -1, piecesAt: -1, decks: [] }));
   // (Only when a switch has moved, or pieces come or gone, is the key worked out again: pins and decks are few.)
-  if (c.switchesAt === layout.switchesVersion && c.piecesAt === layout.piecesVersion && c.key.startsWith(`${layout.revision}:${layout.jointsVersion}:`)) return c;
+  if (c.switchesAt === layout.switchesVersion && c.piecesAt === layout.piecesVersion && c.key.startsWith(`${layout.revision}:${layout.jointsVersion}:${layout.signalsVersion}:`)) return c;
   if (c.piecesAt !== layout.piecesVersion) {
     c.piecesAt = layout.piecesVersion;
     c.decks = [];
@@ -530,12 +622,13 @@ function cacheOf(layout: Layout): ChoiceCache {
     }
   }
   c.switchesAt = layout.switchesVersion;
-  let key = `${layout.revision}:${layout.jointsVersion}:`;
+  let key = `${layout.revision}:${layout.jointsVersion}:${layout.signalsVersion}:`;
   for (const id of layout.pinnedIds()) key += `${id}=${layout.switchState(id)},`;
   for (const id of c.decks) key += `d${id}=${layout.deckTurning(id) ? "t" : layout.switchState(id)},`;
   if (key !== c.key) {
     c.key = key;
     c.choices.clear();
+    c.stubChoices.clear();
     c.lapChoices.clear();
   }
   return c;

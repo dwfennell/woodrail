@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { Progress } from "./progress";
 import { costOf, deliver, pick, startNow, tick, toggleQueue } from "./research";
 import * as text from "./research-text";
-import { cardState, chipsText, removedText, costWords, unlocksWords, goalPick, IdleNotice, idleText, pickerKey, pillCount, pillKey, pillResearch, pillText, pillView, researchCard, researchChips, schoolCard, schoolCardKey, shortLabel, showMePick } from "./research-text";
+import { cardState, chipsText, removedText, costWords, unlocksWords, goalPick, IdleNotice, idleText, pickerKey, pillCount, pillKey, pillResearch, pillText, pillView, researchCard, researchChips, schoolCard, schoolCardKey, shortLabel, showMePick, pickAfterTick } from "./research-text";
+import mainSrc from "../main.ts?raw";
+// (The research picker, a blueprint learned and the growth sheet: src/game/research-controller.ts, out of main.ts.)
+import researchSrc from "./research-controller.ts?raw";
 import { seenOf, TECHS } from "./tech";
 
 const SCHOOL = "Larkfield school";
@@ -30,11 +33,11 @@ describe("a card's chips", () => {
     const p = Progress.fresh();
     p.learned.add("farming");
     expect(chipsText(researchChips(p, "bridges"))).toBe("\uE000 0/10");
-    // Mills: planks and grain, and 40 coins (none in hand: short).
-    expect(researchChips(p, "mills").map(({ text, short }) => ({ text, short }))).toEqual([{ text: "\uE000 0/6" }, { text: "🌾 0/6" }, { text: "🪙 40", short: true }].map(({ text, short }) => ({ text, short })));
-    expect(chipsText(researchChips(p, "mills"))).toBe("\uE000 0/6 · 🌾 0/6 · 🪙 40");
+    // Mills: planks and grain, and 20 coins (none in hand: short).
+    expect(researchChips(p, "mills").map(({ text, short }) => ({ text, short }))).toEqual([{ text: "\uE000 0/6" }, { text: "🌾 0/6" }, { text: "🪙 20", short: true }].map(({ text, short }) => ({ text, short })));
+    expect(chipsText(researchChips(p, "mills"))).toBe("\uE000 0/6 · 🌾 0/6 · 🪙 20");
     p.coins = 50;
-    expect(researchChips(p, "mills")[2]).toEqual({ text: "🪙 40", title: "Coins: 40, paid when it starts" });
+    expect(researchChips(p, "mills")[2]).toEqual({ text: "🪙 20", title: "Coins: 20, paid when it starts" });
     // Started: its coins are paid (no chip), its goods count up.
     pick(p, "mills");
     deliver(p, "planks", 4);
@@ -72,8 +75,8 @@ describe("a card's chips", () => {
   it("one up next whose coins are short says so, its button held; with no school nothing can be picked", () => {
     const p = Progress.fresh();
     p.learned.add("switches");
-    pick(p, "routes"); // 60 coins, none in hand: waits up next
-    expect(researchCard(p, "routes", SCHOOL)).toMatchObject({ why: "Waiting for 60🪙", action: "Research now", blocked: true });
+    pick(p, "routes"); // 30 coins, none in hand: waits up next
+    expect(researchCard(p, "routes", SCHOOL)).toMatchObject({ why: "Waiting for 30🪙", action: "Research now", blocked: true });
     expect(researchCard(p, "junctions", null)).toMatchObject({ why: "Needs a school", action: "Add to queue", blocked: true });
     expect(researchCard(Progress.fresh(), "switches", null)).toMatchObject({ why: "Needs a school", action: "Research", blocked: true });
   });
@@ -102,7 +105,7 @@ describe("the HUD's research pill", () => {
     p.learned.add("farming");
     p.coins = 40;
     pick(p, "mills");
-    // (Its 40 coins paid as it started: not shown.)
+    // (Its 20 coins paid as it started: not shown.)
     expect(pillText(pillView(p, true))).toBe("📘 Mills \uE0000/6 🌾0/6");
     deliver(p, "planks", 12);
     expect(pillText(pillView(p, true))).toBe("📘 Mills \uE000✓ 🌾0/6");
@@ -110,7 +113,7 @@ describe("the HUD's research pill", () => {
     q.learned.add("switches");
     q.coins = 5;
     pick(q, "routes");
-    expect(pillText(pillView(q, true))).toBe("📘 Signals and routes 🪙5/60");
+    expect(pillText(pillView(q, true))).toBe("📘 Signals and routes 🪙5/30");
   });
 
   describe("the count with 1, 2 and 3 goods, and shortened to fit a phone (pillCount)", () => {
@@ -181,7 +184,7 @@ describe("the HUD's research pill", () => {
       p.coins = 10;
       pick(p, "mills");
       const v = pillView(p, true)!;
-      expect(pillText(v)).toBe("📘 Mills 🪙10/40");
+      expect(pillText(v)).toBe("📘 Mills 🪙10/20");
       expect(v.words).toContain("6 \uE000 planks, 6 🌾 grain");
       p.coins = 40;
       tick(p, 1);
@@ -196,7 +199,7 @@ describe("the HUD's research pill", () => {
     p.learned.add("switches");
     p.coins = 10;
     pick(p, "routes");
-    expect(pillText(pillView(p, true))).toBe("📘 Signals and routes 🪙10/60");
+    expect(pillText(pillView(p, true))).toBe("📘 Signals and routes 🪙10/30");
     expect(pillResearch(p)).toBe("routes");
     // (Where the picker would open by itself: the goal's research, since nothing is under way.)
     expect(goalPick(p, "bridges", true)).toBe("bridges");
@@ -282,6 +285,29 @@ describe("the goal's pre-pick", () => {
   });
 });
 
+describe("the picker opens by itself once the first school is placed (snapshots 2026-12: a player placed it and never found where to pick)", () => {
+  it("when Place a school ticks and the next goal's research can start, on that research", () => {
+    expect(pickAfterTick(["place-school"], "switches", Progress.fresh(), true)).toBe("switches");
+    // Ticked with others in the same check: still.
+    expect(pickAfterTick(["grow-town", "place-school"], "switches", Progress.fresh(), true)).toBe("switches");
+  });
+
+  it("not for any other goal, nor when something is already under way, nor without a school", () => {
+    expect(pickAfterTick(["grow-town"], "switches", Progress.fresh(), true)).toBeNull();
+    const busy = Progress.fresh();
+    pick(busy, "bridges");
+    expect(pickAfterTick(["place-school"], "switches", busy, true)).toBeNull();
+    expect(pickAfterTick(["place-school"], "switches", Progress.fresh(), false)).toBeNull();
+    expect(pickAfterTick(["place-school"], undefined, Progress.fresh(), true)).toBeNull();
+  });
+
+  it("the game asks it as goals tick, and opens the board on the pick", () => {
+    const at = mainSrc.indexOf("pickAfterTick(");
+    expect(at).toBeGreaterThan(0);
+    expect(mainSrc.slice(at, at + 400)).toContain("setBoardOpen(true,");
+  });
+});
+
 describe("the P1 stopgap is gone", () => {
   it("no tap-to-research toast or board line", () => {
     expect("tapResearch" in text).toBe(false);
@@ -314,7 +340,7 @@ describe("the idle school", () => {
     pick(p, "routes");
     // Signals and routes waits for its coins: not idle, and it says so.
     expect(p.research.next).toBe("routes");
-    expect(schoolCard(p)).toMatchObject({ idle: false, note: "Next up: Signals and routes (60🪙 short)" });
+    expect(schoolCard(p)).toMatchObject({ idle: false, note: "Next up: Signals and routes (30🪙 short)" });
   });
 
   it("the pill: Pick research, idle (the amber pill), only with a school", () => {
@@ -406,10 +432,10 @@ describe("the full cost and what it unlocks, in words (#11)", () => {
     const p = Progress.fresh();
     p.learned.add("farming");
     expect(costWords(p, "switches")).toBe("3 \uE000 planks");
-    expect(costWords(p, "mills")).toBe("6 \uE000 planks, 6 🌾 grain, 40 🪙 coins");
+    expect(costWords(p, "mills")).toBe("6 \uE000 planks, 6 🌾 grain, 20 🪙 coins");
     p.coins = 100;
     pick(p, "mills");
-    expect(costWords(p, "mills")).toBe("6 \uE000 planks, 6 🌾 grain, 40 🪙 coins (paid)");
+    expect(costWords(p, "mills")).toBe("6 \uE000 planks, 6 🌾 grain, 20 🪙 coins (paid)");
     // Its chips drop the paid coins; the full cost still shows them.
     expect(chipsText(researchChips(p, "mills"))).toBe("\uE000 0/6 · 🌾 0/6");
     expect(costWords(p, "no-such-thing")).toBe("nothing");
@@ -418,13 +444,15 @@ describe("the full cost and what it unlocks, in words (#11)", () => {
   it("chips say what they are: got of needed, and whether the coins are in hand", () => {
     const p = Progress.fresh();
     p.learned.add("farming");
-    expect(researchChips(p, "mills").map((c) => c.title)).toEqual(["Planks: 0 of 6 brought", "Grain: 0 of 6 brought", "Coins: 40, not enough yet"]);
+    expect(researchChips(p, "mills").map((c) => c.title)).toEqual(["Planks: 0 of 6 brought", "Grain: 0 of 6 brought", "Coins: 20, not enough yet"]);
   });
 
   it("what it unlocks: the things it lets you make by their tray names, else what it lets you do", () => {
     expect(unlocksWords("switches")).toMatch(/^Switch, Y switch/);
-    expect(unlocksWords("routes")).toBe("Signal, Semaphore signal, Routes on the engine card");
-    expect(unlocksWords("tank")).toBe("Tank engine (Trains tab)");
+    expect(unlocksWords("routes")).toBe("Signal, Routes on the engine card");
+    // (Electricity: the power station, and the colour-light look for signals: its card's promise, `signalStylesFor`.)
+    expect(unlocksWords("electricity")).toBe("Power station, Colour-light signals");
+    expect(unlocksWords("tank")).toBe("Tank engine");
     expect(unlocksWords("no-such-thing")).toBe("");
   });
 });
@@ -437,9 +465,9 @@ describe("the research queue in words (#14)", () => {
     p.coins = 10;
     toggleQueue(p, "bridges");
     toggleQueue(p, "tank");
-    toggleQueue(p, "routes"); // 60 coins, 10 in hand
+    toggleQueue(p, "routes"); // 30 coins, 10 in hand
     expect(researchCard(p, "tank", SCHOOL)).toMatchObject({ why: "Next up, after Bridges", action: "Research now", remove: true });
-    expect(researchCard(p, "routes", SCHOOL)).toMatchObject({ why: "2nd in line, after Tank engine · 50🪙 short", action: "Research now", blocked: true, remove: true });
+    expect(researchCard(p, "routes", SCHOOL)).toMatchObject({ why: "2nd in line, after Tank engine · 20🪙 short", action: "Research now", blocked: true, remove: true });
     expect(researchCard(p, "junctions", SCHOOL)).toEqual({ chips: [{ text: "\uE000 0/" + costOf("junctions").goods.planks, title: `Planks: 0 of ${costOf("junctions").goods.planks} brought` }], study: "20 s study", action: "Add to queue" });
     expect(cardState(p, "routes")).toBe("next");
     expect(pillView(p, true)?.more).toBe(2);
@@ -451,7 +479,7 @@ describe("the research queue in words (#14)", () => {
     // Taken out: back to ready.
     toggleQueue(p, "tank");
     expect(cardState(p, "tank")).toBe("ready");
-    expect(researchCard(p, "routes", SCHOOL)?.why).toBe("Next up, after Bridges · 50🪙 short");
+    expect(researchCard(p, "routes", SCHOOL)?.why).toBe("Next up, after Bridges · 20🪙 short");
   });
 });
 
@@ -470,7 +498,7 @@ describe("a locked tray tile says how to unlock it (unlockHow)", () => {
   it("a town to reach first, in the player's words", () => {
     const p = Progress.fresh();
     for (const id of ["switches", "stations"]) p.learned.add(id);
-    expect(text.unlockHow(p, "big-stations").text).toBe("Reach a town, then research Big stations");
+    expect(text.unlockHow(p, "big-stations").text).toBe("Grow a place to Town size, then research Big stations");
     p.bestLevel = 2;
     expect(text.unlockHow(p, "big-stations").text).toBe("Research Big stations to unlock");
   });
@@ -486,7 +514,8 @@ describe("a locked tray tile says how to unlock it (unlockHow)", () => {
     for (const t of TECHS) {
       const how = text.unlockHow(p, t.id);
       expect(how.text.length, t.id).toBeGreaterThan(0);
-      expect(how.text.length, `${t.id}: ${how.text}`).toBeLessThanOrEqual(110);
+      // (The note wraps, at most 300px wide: 120 is four lines. The Circus's is the longest, its count of places in it.)
+      expect(how.text.length, `${t.id}: ${how.text}`).toBeLessThanOrEqual(120);
       if (how.jump) expect(seenOf(p).get(how.jump), t.id).toBe("shown");
     }
   });
@@ -499,7 +528,7 @@ describe("cards for chains in the queue", () => {
     expect(researchCard(p, "mills", SCHOOL)).toMatchObject({ action: "Research Farming now", why: "Then Mills" });
     expect(researchCard(p, "engine-shed", SCHOOL)).toMatchObject({ action: "Research Switches now", why: "Then Junctions, then Engine shed" });
     toggleQueue(p, "bridges");
-    expect(researchCard(p, "mills", SCHOOL)).toEqual({ chips: [{ text: "\uE000 0/6", title: "Planks: 0 of 6 brought" }, { text: "🌾 0/6", title: "Grain: 0 of 6 brought" }, { text: "🪙 40", title: "Coins: 40, paid when it starts" }], study: "45 s study", action: "Queue Farming, then Mills" });
+    expect(researchCard(p, "mills", SCHOOL)).toEqual({ chips: [{ text: "\uE000 0/6", title: "Planks: 0 of 6 brought" }, { text: "🌾 0/6", title: "Grain: 0 of 6 brought" }, { text: "🪙 20", title: "Coins: 20, paid when it starts" }], study: "45 s study", action: "Queue Farming, then Mills" });
     expect(researchCard(p, "engine-shed", SCHOOL)).toMatchObject({ action: "Queue Switches and 2 more", why: "Switches, then Junctions, then Engine shed" });
     expect(researchCard(p, "engine-shed", SCHOOL)?.blocked).toBeUndefined();
     // Farming queued: Mills simply joins after it.
@@ -512,14 +541,14 @@ describe("cards for chains in the queue", () => {
   it("held back saying why: a blueprint in the chain that can't be researched, or no room in the queue", () => {
     const p = Progress.fresh();
     // (No button: nothing to press till the planks are in. QA 2026-11-05 #4.)
-    const stuck = researchCard(p, "scenery", SCHOOL);
-    expect(stuck).toMatchObject({ why: "Carpenter's bench needs 50 planks delivered first" });
+    const stuck = researchCard(p, "reading-room", SCHOOL);
+    expect(stuck).toMatchObject({ why: "College needs 10 blueprints learned first" });
     expect(stuck?.action).toBeUndefined();
     // A town to grow first (Jam kitchen needs Sugar beet, which needs a city): it says the step.
     const q = Progress.fresh();
     for (const id of ["farming", "orchard", "juice"]) q.learned.add(id);
     const jam = researchCard(q, "jam", SCHOOL);
-    expect(jam?.why).toBe("Sugar beet needs a city first: grow a town into one");
+    expect(jam?.why).toBe("Sugar beet needs a place at City size first: grow one");
     expect(jam?.action).toBeUndefined();
     for (const id of ["bridges", "tank", "farming", "switches", "routes"]) toggleQueue(p, id);
     expect(researchCard(p, "engine-shed", SCHOOL)).toMatchObject({ action: "Queue Junctions, then Engine shed", why: "Needs 2 places in the queue (1 left)", blocked: true });
@@ -567,6 +596,6 @@ describe("a research learned, said once", () => {
   });
   it("main.ts makes no second Learned toast", async () => {
     const main = (await import("../main.ts?raw")).default;
-    expect(main.match(/`Learned /g) ?? []).toHaveLength(0);
+    for (const src of [main, researchSrc]) expect(src.match(/`Learned /g) ?? []).toHaveLength(0);
   });
 });

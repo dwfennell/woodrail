@@ -4,6 +4,10 @@ import { connectorRef, createWorldConnector, KITS, Layout, type PieceTypeId } fr
 import { ticks } from "./constants";
 import { Economy } from "./economy";
 import { engineStatus } from "../game/engine-status";
+import { attachEngines, toppedUpLeft, topSpeed } from "../game/engines";
+import { toppedUpWords, trainSummary } from "../game/train-summary";
+import type { World } from "../game/world";
+import { TOPPED_UP } from "./kit-stops";
 
 const KIT = "kit-platform-furnished" as const;
 const STOP = KITS[KIT].stop!;
@@ -282,6 +286,80 @@ describe("engine services (water, coal, fuel)", () => {
       }
     });
     expect(halted).toEqual([v.ids[0], v.ids[2]]);
+  });
+});
+
+describe("topped up at an engine service (feature audit 2026-11-29)", () => {
+  /** The line, with Game mode's engines on its sim (`attachEngines`), as main.ts puts them on a Game-mode world. */
+  const gameLine = (...a: Parameters<typeof line>) => {
+    const w = line(...a);
+    const world = { layout: w.layout, sim: w.sim, economy: w.economy } as unknown as World;
+    attachEngines(world);
+    return { ...w, world };
+  };
+
+  it("water tops a steam engine up: it runs 1.1× for 2 minutes, then at its own speed again", () => {
+    const w = gameLine(["kit-water-tower", ...Array<PieceTypeId>(6).fill("straight-216")], ["engine", "hopper"]);
+    const engine = w.train().cars[0].id;
+    expect(topSpeed(w.world, w.train())).toBe(ENGINE_SPEED);
+    let fastest = 0;
+    expect(w.runPast(6, 40, () => (fastest = Math.max(fastest, w.train().speed)))).toEqual([w.ids[0]]);
+    // The payoff: on the sim, past the tower, it really goes faster than an engine can untopped.
+    expect(fastest).toBeGreaterThan(ENGINE_SPEED * 1.05);
+    expect(fastest).toBeLessThanOrEqual(ENGINE_SPEED * TOPPED_UP.bonus + 1e-6);
+    expect(topSpeed(w.world, w.train())).toBeCloseTo(ENGINE_SPEED * TOPPED_UP.bonus);
+    const left = w.economy.kitStops.toppedUpFor(engine);
+    expect(left).toBeGreaterThan(TOPPED_UP.seconds - 40);
+    expect(toppedUpLeft(w.world, w.train().cars)).toBe(left);
+    // Two minutes on: back to its own speed, and the card no longer says it.
+    w.sim.ticks += ticks(TOPPED_UP.seconds);
+    expect(w.economy.kitStops.toppedUpFor(engine)).toBe(0);
+    expect(topSpeed(w.world, w.train())).toBe(ENGINE_SPEED);
+    expect(toppedUpLeft(w.world, w.train().cars)).toBe(0);
+  });
+
+  it("fuel tops a diesel up; a steam engine at the fuel station, and a diesel at water, aren't", () => {
+    const d = gameLine(["kit-fuel-station", "straight-216"], ["engine"], "diesel");
+    d.runPast(1, 30);
+    expect(topSpeed(d.world, d.train())).toBeCloseTo(ENGINE_SPEED * 1.2 * TOPPED_UP.bonus);
+    const s = gameLine(["kit-fuel-station", "straight-216"], ["engine", "hopper"]);
+    s.runPast(1, 30);
+    expect(s.economy.kitStops.toppedUpFor(s.train().cars[0].id)).toBe(0);
+    const dw = gameLine(["kit-water-tower", "straight-216"], ["engine"], "diesel");
+    dw.runPast(1, 30);
+    expect(dw.economy.kitStops.toppedUpFor(dw.train().cars[0].id)).toBe(0);
+    expect(topSpeed(dw.world, dw.train())).toBeCloseTo(ENGINE_SPEED * 1.2);
+  });
+
+  it("double-headed, only the engine the service is for is topped up; the card says it only when the train goes faster", () => {
+    // A steam engine and a diesel: water tops the steam one up (1.1×), still under the diesel's 1.2×: the train is
+    // faster (the steam one held it back), and the card says so.
+    const w = gameLine(["kit-water-tower", "straight-216"], ["engine", "engine", "hopper"]);
+    const [steam, diesel] = w.train().cars.filter((c) => c.kind === "engine");
+    w.sim.setLook(diesel.id, "diesel");
+    w.runPast(1, 30);
+    expect(w.economy.kitStops.toppedUpFor(steam.id)).toBeGreaterThan(0);
+    expect(w.economy.kitStops.toppedUpFor(diesel.id)).toBe(0);
+    expect(topSpeed(w.world, w.train())).toBeCloseTo(ENGINE_SPEED * TOPPED_UP.bonus);
+    expect(toppedUpLeft(w.world, w.train().cars)).toBeGreaterThan(0);
+    // An express (1.5×) with a goods engine (0.8×) topped up: the goods one sets the pace, 0.88×; the express, not
+    // topped, isn't the slowest, so the card says it too. A fast one topped up beside a slow one untopped: not said.
+    const x = gameLine(["kit-water-tower", "straight-216"], ["engine", "engine", "hopper"]);
+    const [a, b] = x.train().cars.filter((c) => c.kind === "engine");
+    x.sim.setLook(a.id, "express");
+    x.sim.setLook(b.id, "diesel");
+    x.runPast(1, 30);
+    expect(x.economy.kitStops.toppedUpFor(a.id)).toBeGreaterThan(0);
+    expect(topSpeed(x.world, x.train())).toBeCloseTo(ENGINE_SPEED * 1.2);
+    expect(toppedUpLeft(x.world, x.train().cars)).toBe(0);
+  });
+
+  it("the engine card's words: the boost and its minutes left, rounded up", () => {
+    expect(toppedUpWords(119)).toBe("topped up 1.1× (2 min)");
+    expect(toppedUpWords(30)).toBe("topped up 1.1× (1 min)");
+    const cars = [{ kind: "engine" as const }, { kind: "wagon" as const, cargo: null, count: 0 }];
+    expect(trainSummary(cars, 1, "", "", 90).about).toBe("1 car · steady · topped up 1.1× (2 min)");
+    expect(trainSummary(cars, 1, "", "", 0).about).toBe("1 car · steady");
   });
 });
 

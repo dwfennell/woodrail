@@ -1,5 +1,4 @@
 import {
-  BufferAttribute,
   BackSide,
   BoxGeometry,
   Box3,
@@ -12,31 +11,56 @@ import {
   InstancedMesh,
   Matrix4,
   Mesh,
-  MultiplyBlending,
   Object3D,
   SphereGeometry,
+  type Frustum,
   type Material,
   GreaterDepth,
 } from "three";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { canStandOnArches, connectorRef, createSample, flipSwapsEnds, getPieceDef, isBridge, indexOfRef, isJoin, kitOf, leverCount, wayAt, pathLength, pieceOfRef, RISER_HEIGHT, samplePath, TRACK_THICKNESS, TRACK_WIDTH, type Layout, type PathDef, type PieceDef, type PieceTypeId, type PlacedPiece } from "../track";
+import { canStandOnArches, connectorRef, getPieceDef, indexOfRef, kitOf, leverCount, wayAt, pathLength, pieceOfRef, TRACK_THICKNESS, TRACK_WIDTH, type Layout, type PieceDef, type PieceTypeId, type PlacedPiece } from "../track";
 import { lerpAngle } from "../game/camera-director";
 import { easeOutBack, easeOutCubic } from "../lib/tween";
 import type { Flourish } from "./flourishes";
-import { MAX_BRIDGE_LEVELS, PLOT_DEPTH, PLOT_WIDTH } from "../landscape";
+import { PLOT_DEPTH, PLOT_WIDTH } from "../landscape";
 import type { Materials } from "./materials";
 import { rng } from "./textures";
 import { SHADOW_PROXY_LAYER } from "./dressing/blocks";
-import { BUFFER_EXTRA, buildBufferBlockGeometry, buildPieceFar, buildPieceShadowCaster, hasFarVersion, buildPieceStandIn, buildPegGeometry, buildScaffold, compactPiece, pegMatrix, SLOT_CUT, withPegs } from "./track-geometry";
-import type { PieceJob, PieceResult } from "./piece-worker";
-import pieceWorkerUrl from "./piece-worker.ts?worker-chunk";
-import { loadCached, saveCached } from "./piece-cache";
-import { drainQueue } from "./worker-queue";
+import { BUFFER_EXTRA, buildBufferBlockGeometry, buildPieceFar, buildPieceShadowCaster, hasFarVersion, pegTongue, compactPiece, pegMatrix } from "./track-geometry";
+import { mergedMesh, mergeInstances, type MergePart } from "./track-merge";
+import { gpuOnlyGeometry } from "./gpu-only";
+import { still, stillRoot, stillTree } from "./still";
 import { nonIndexed } from "./non-indexed";
-import { carverNow, loadCarver, whenCarver } from "./carver";
+import { carvedGeometry, carveInBackground, liveViews, MAX_VARIANTS, modelRails, prebuildPieces, trimPieceCaches, trimVariants, whenBuilt } from "./piece-carving";
+import { ARROW_FAR_SCALES, ARROW_LIFT, arrowBurn, arrowBurnFar, arrowPinned, BURN_SIZES, burnMaterial, routesFrom, SWITCH_SWING_S, switchArrowGeometry, switchArrows } from "./switch-burns";
 
-const geometryCache = new Map<string, BufferGeometry>();
+// (Piece carving and its caches live in `piece-carving.ts`, a switch's chevron burns in `switch-burns.ts`: what's
+// public there is exported from here too, as it always was.)
+export { ghostMesh, onPiecesBuilt, pieceGeometry, piecesWanted } from "./piece-carving";
+export {
+  ARROW_FAR_SCALES,
+  arrowEnds,
+  arrowRoads,
+  arrowScaleFor,
+  BURN_GAP,
+  BURN_SIZES,
+  burnExtent,
+  burnOutline,
+  clearancesWorkedOut,
+  routesFrom,
+  setRoute,
+  SWITCH_ARROW_AT,
+  SWITCH_ARROW_BURN,
+  SWITCH_ARROW_BURN_FAR,
+  SWITCH_ARROW_CLEAR,
+  SWITCH_ARROW_PINNED,
+  SWITCH_SWING_S,
+  switchArrowPoses,
+  switchArrows,
+  trunkRoutes,
+} from "./switch-burns";
+
 const scratch = new Matrix4();
 const scratch2 = new Matrix4();
 /** Selection outline colours: selected, about to join track, can't go there. */
@@ -46,317 +70,8 @@ export type OutlineTone = keyof typeof OUTLINE_TONES;
 const PICK_TINTS: Record<OutlineTone, string> = { select: "#ffd36b", snap: "#9be38a", blocked: "#ff8f7d" };
 
 /** The one peg shape, shared by every TrackView. */
-let sharedPeg: BufferGeometry | null = null;
+
 const bufferBlockCache = new Map<string, BufferGeometry | null>();
-/** A piece worker that hasn't answered in this long (ms) is given up, and what it had left is carved here. */
-const WORKER_PATIENCE_MS = 20_000;
-/** Pieces carved here (no worker any more) go one at a time, this far apart (ms): a frame or so for everything else. */
-const LOCAL_CARVE_GAP_MS = 20;
-
-/**
- * Track pieces are carved (CSG) in background workers: those the opening map needs while loading, the rest (every
- * kind, then the taller arches bridges and raised ramps stand on) after the title's up. A piece wanted before its turn
- * goes to the front of the queue and is drawn meanwhile as a stand-in (its plain body, or its lowest arches); when
- * the real one comes, `onPiecesBuilt` listeners swap it in. If a worker gives up (fails, or goes silent), what's left
- * is carved here, one a frame, stand-ins still shown till each is done. Where no worker can run at all, pieces are
- * carved when first wanted, as before.
- */
-const carving = {
-  /** Background carving under way (from loading on): pieces not carved yet get stand-ins. */
-  started: false,
-  /** No worker to be had: carve when wanted. */
-  broken: typeof Worker === "undefined",
-  queue: [] as PieceJob[],
-  running: 0,
-  /** Workers gave up: carve here, one a frame. */
-  local: false,
-  localQueue: [] as PieceJob[],
-  localScheduled: false,
-  /** Carving here waits for the carver to load (`carver.ts`). */
-  awaitingCarver: false,
-  /** Shown as stand-ins, or waited for (`whenBuilt`): keys as in the geometry cache. */
-  wanted: new Map<string, (() => void)[]>(),
-  /** Kinds of piece moved up the queue (with their other heights). */
-  hurried: new Set<PieceTypeId>(),
-  /** Carved in workers this visit (with those loaded from the last), kept for the next. */
-  pieces: [] as PieceResult[],
-  arches: [] as PieceResult[],
-  listeners: new Set<() => void>(),
-  notifyScheduled: false,
-};
-const standIns = new Map<string, BufferGeometry>();
-
-/**
- * Pieces shown as stand-ins (or waited for) not carved yet, or carved and their swap still to come (it's a timer away):
- * their swap will ask for a frame (see `Game.settled`).
- */
-export const piecesWanted = (): boolean => carving.wanted.size > 0 || carving.notifyScheduled;
-
-/** Call `f` whenever pieces shown as stand-ins have been carved (to swap them in). */
-export function onPiecesBuilt(f: () => void): () => void {
-  carving.listeners.add(f);
-  return () => carving.listeners.delete(f);
-}
-
-/** The arch heights every piece of this kind has from the start (a bridge's one level; none for a ramp). */
-const baseLevels = (type: PieceTypeId) => (isBridge(type) ? 1 : 0);
-/** Kinds carved in the background (join pieces, dozens of sizes, are cheap enough to make when first used). */
-const carvedInBackground = (type: PieceTypeId) => !isJoin(type) && !modelRails(type);
-
-/**
- * A kit whose model draws its own rails (a turntable's deck, `KitDef.rails`): its track is only picked, never drawn, so
- * it's a plain body (no carving) drawn with an invisible material.
- */
-const modelRails = (type: PieceTypeId) => kitOf(type)?.rails === "model";
-
-/** The job that carves this piece (a mirrored piece is made here from the plain one; a flip that swaps ends is carved). */
-function jobFor(type: PieceTypeId, flipped: boolean, levels: number, floors: readonly number[] | null = null): PieceJob {
-  const job: PieceJob = flipped && getPieceDef(type, true) !== getPieceDef(type, false) && flipSwapsEnds(type) ? { type, levels, flipped: true } : { type, levels };
-  if (floors) job.floors = floors;
-  return job;
-}
-
-/** A key's part for arch floors (none where every opening reaches all the way down). */
-const floorsKey = (floors: readonly number[] | null | undefined): string => (floors ? `/${floors.join(",")}` : "");
-
-/** Carved (by a worker, or here): into the cache, anyone waiting told (swaps batched to once a tick). */
-function built(key: string, g: BufferGeometry): void {
-  if (!geometryCache.has(key)) geometryCache.set(key, g);
-  const waiting = carving.wanted.get(key);
-  if (!waiting) return;
-  carving.wanted.delete(key);
-  for (const f of waiting) f();
-  if (carving.notifyScheduled) return;
-  carving.notifyScheduled = true;
-  setTimeout(() => {
-    carving.notifyScheduled = false;
-    for (const f of carving.listeners) f();
-  }, 0);
-}
-
-function startWorkers(count: number): void {
-  for (let i = 0; i < count && !carving.local && carving.queue.length > 0; i++) {
-    let worker: Worker;
-    try {
-      worker = new Worker(pieceWorkerUrl, { type: "module" });
-    } catch {
-      // No module workers here after all.
-      if (carving.running === 0) goLocal();
-      return;
-    }
-    carving.running++;
-    void drainQueue<PieceJob, PieceResult>(
-      worker,
-      carving.queue,
-      (r) => {
-        const key = resultKey(r);
-        (r.levels > baseLevels(r.type) ? carving.arches : carving.pieces).push(r);
-        if (!geometryCache.has(key)) built(key, geometryOf(r));
-      },
-      WORKER_PATIENCE_MS,
-      // Carved here meanwhile: not needed.
-      (job) => geometryCache.has(resultKey(job)),
-    ).then((finished) => {
-      carving.running--;
-      // Given up: the rest (and the job it had) is carved here.
-      if (!finished) goLocal();
-      if (carving.running > 0) return;
-      // All done: anything still waited for (a job lost with a worker) is carved here; what was made is kept.
-      for (const key of carving.wanted.keys()) if (!geometryCache.has(key)) localJob(jobOfKey(key), false);
-      if (!carving.local) {
-        void saveCached("pieces", __BUILD_ID__, carving.pieces);
-        void saveCached("arches", __BUILD_ID__, carving.arches);
-      }
-    });
-  }
-}
-
-/** Carve here from now on, one a frame: the queue moves over, what's waited for first. */
-function goLocal(): void {
-  carving.local = true;
-  const queue = carving.queue.splice(0);
-  for (const j of queue) if (carving.wanted.has(resultKey(j))) localJob(j, false);
-  for (const j of queue) if (!carving.wanted.has(resultKey(j))) localJob(j, false);
-  for (const key of carving.wanted.keys()) if (!geometryCache.has(key)) localJob(jobOfKey(key), false);
-}
-
-function localJob(job: PieceJob, first: boolean): void {
-  const key = resultKey(job);
-  const q = carving.localQueue;
-  const at = q.findIndex((j) => resultKey(j) === key);
-  if (at >= 0 && !first) return;
-  if (at >= 0) q.splice(at, 1);
-  if (first) q.unshift(job);
-  else q.push(job);
-  carveSoon();
-}
-
-function carveSoon(): void {
-  if (carving.localScheduled || carving.localQueue.length === 0) return;
-  if (!carverNow()) {
-    // (Not in the first download: carved once it's in.)
-    if (carving.awaitingCarver) return;
-    carving.awaitingCarver = true;
-    void loadCarver();
-    whenCarver(() => {
-      carving.awaitingCarver = false;
-      carveSoon();
-    });
-    return;
-  }
-  carving.localScheduled = true;
-  setTimeout(() => {
-    carving.localScheduled = false;
-    let job = carving.localQueue.shift();
-    // (One carved meanwhile, by another way: anyone still waiting for it is told, as if carved here.)
-    while (job && geometryCache.has(resultKey(job))) {
-      built(resultKey(job), geometryCache.get(resultKey(job))!);
-      job = carving.localQueue.shift();
-    }
-    if (job) built(resultKey(job), compactPiece(carverNow()!.buildPieceGeometry(getPieceDef(job.type, !!job.flipped), job.levels, job.floors ?? null)));
-    carveSoon();
-  }, LOCAL_CARVE_GAP_MS);
-}
-
-const jobOfKey = (key: string): PieceJob => {
-  const [type, side, rest] = key.split(":");
-  const [levels, floors] = rest.split("/");
-  const job: PieceJob = side === "f" ? { type: type as PieceTypeId, levels: Number(levels), flipped: true } : { type: type as PieceTypeId, levels: Number(levels) };
-  if (floors) job.floors = floors.split(",").map(Number);
-  return job;
-};
-
-/** Wanted now: first in line (with that kind's other heights after it, nearest first, in case it's lifted). */
-function hurry(job: PieceJob, then?: () => void): void {
-  const key = resultKey(job);
-  const waiting = carving.wanted.get(key) ?? [];
-  if (then) waiting.push(then);
-  carving.wanted.set(key, waiting);
-  if (carving.local) return localJob(job, true);
-  const q = carving.queue;
-  if (!carving.hurried.has(job.type)) {
-    carving.hurried.add(job.type);
-    q.sort((a, b) => Number(b.type === job.type) - Number(a.type === job.type) || (a.type === job.type ? Math.abs(a.levels - job.levels) - Math.abs(b.levels - job.levels) : 0));
-  }
-  const at = q.findIndex((j) => resultKey(j) === key);
-  if (at !== 0) q.unshift(at > 0 ? q.splice(at, 1)[0] : job);
-  if (carving.running === 0) startWorkers(1);
-}
-
-/**
- * Drawn while a piece is carved: its lowest arches if those are ready, else its plain body; standing on wooden
- * scaffolding where it's lifted higher than that reaches.
- */
-function standIn(type: PieceTypeId, levels: number, def: PieceDef): BufferGeometry {
-  const side = def === getPieceDef(type, false) ? "n" : "f";
-  const lowest = geometryCache.get(`${type}:${side}:${baseLevels(type)}`);
-  const plainKey = `${type}:${side}`;
-  let plain = standIns.get(plainKey);
-  if (!lowest && !plain) standIns.set(plainKey, (plain = buildPieceStandIn(def)));
-  const shown = lowest ?? plain!;
-  if (levels <= baseLevels(type)) return shown;
-  // Scaffolding from the ground up to where what's shown stops (the lowest arches' feet, or the deck).
-  const key = `${type}:${side}:${levels}:${lowest ? "arches" : "plain"}`;
-  let g = standIns.get(key);
-  if (!g) standIns.set(key, (g = onScaffolding(shown, def, -levels * RISER_HEIGHT, lowest ? -baseLevels(type) * RISER_HEIGHT : 0)));
-  return g;
-}
-
-/** `shown` with scaffolding under it, from `bottom` to `top`, in the darker wood. */
-function onScaffolding(shown: BufferGeometry, def: PieceDef, bottom: number, top: number): BufferGeometry {
-  const built = buildScaffold(def, bottom, top);
-  if (!built) return shown;
-  const scaffold = shown.index ? built : nonIndexed(built);
-  const merged = mergeGeometries([shown, scaffold]);
-  if (!merged) return shown;
-  merged.clearGroups();
-  for (const gr of shown.groups) merged.addGroup(gr.start, gr.count, gr.materialIndex);
-  const count = (g: BufferGeometry) => (g.index ? g.index.count : g.attributes.position.count);
-  merged.addGroup(count(shown), count(scaffold), SLOT_CUT);
-  merged.computeBoundingBox();
-  merged.computeBoundingSphere();
-  return merged;
-}
-
-/** Lone pieces' geometry with their own pegs on, by the carved geometry (or stand-in) they were made from. */
-const peggedCache = new WeakMap<BufferGeometry, BufferGeometry>();
-
-/**
- * A lone piece's geometry, as it comes, with a peg in each of its peg ends (a held piece, a piece settling, the tray's
- * picture); `levels` is how many riser heights a bridge's arches reach below its deck, and `floors` how far down each
- * arch's opening reaches where that's less (a bridge over a hill's edge: see `archFloors`). Track in a layout is drawn
- * from `carvedGeometry`, with TrackView putting in the pegs where it's joined.
- */
-export function pieceGeometry(type: PieceTypeId, flipped: boolean, levels = 0, floors: readonly number[] | null = null): BufferGeometry {
-  const carved = carvedGeometry(type, flipped, levels, floors);
-  let g = peggedCache.get(carved);
-  if (!g) peggedCache.set(carved, (g = withPegs(carved, getPieceDef(type, flipped))));
-  return g;
-}
-
-/** A piece's geometry with a hole at every end (or its stand-in while it's carved). */
-function carvedGeometry(type: PieceTypeId, flipped: boolean, levels = 0, floors: readonly number[] | null = null): BufferGeometry {
-  const def = getPieceDef(type, flipped);
-  const plain = def === getPieceDef(type, false);
-  const key = `${type}:${plain ? "n" : "f"}:${levels}${floorsKey(floors)}`;
-  let g = geometryCache.get(key);
-  if (!g && modelRails(type)) geometryCache.set(key, (g = buildPieceStandIn(def)));
-  if (!g && carving.started && !carving.broken && carvedInBackground(type)) {
-    // Not carved yet: next in line, and a stand-in meanwhile. (A mirrored piece is made here once the plain one's in.)
-    const job = jobFor(type, flipped, levels, floors);
-    if (!geometryCache.has(resultKey(job))) {
-      hurry(job);
-      // Arches over a hill's edge: the bridge with its arches all the way down meanwhile (or its own stand-in).
-      return floors ? carvedGeometry(type, flipped, levels) : standIn(type, levels, def);
-    }
-  }
-  if (!g) {
-    const carver = carverNow();
-    if (!carver) {
-      // Carved here (a join piece, or no workers), but the carver isn't in yet (it's not in the first download): a
-      // stand-in meanwhile, swapped when it's carved (`onPiecesBuilt`), as a worker's piece is.
-      const job = jobFor(type, flipped, levels, floors);
-      if (!carving.wanted.has(resultKey(job))) carving.wanted.set(resultKey(job), []);
-      localJob(job, false);
-      return floors ? carvedGeometry(type, flipped, levels) : standIn(type, levels, def);
-    }
-    // A mirrored piece is its plain shape reflected across its centre line: no need to carve it again.
-    // A piece whose flip swaps its ends' peg and hole is carved as it is.
-    g = plain || flipSwapsEnds(type) ? compactPiece(carver.buildPieceGeometry(def, levels, floors)) : mirrored(carvedGeometry(type, false, levels, floors));
-    geometryCache.set(key, g);
-    // Its stand-in was shown before the carver was in: swapped now, and no longer waited for (`piecesWanted`).
-    if (carving.wanted.has(key)) built(key, g);
-  }
-  return g;
-}
-
-/** A copy of a piece's geometry reflected in z (across its centre line), its faces turned to keep facing out. */
-function mirrored(source: BufferGeometry): BufferGeometry {
-  const g = source.clone();
-  g.applyMatrix4(new Matrix4().makeScale(1, 1, -1));
-  // Reflection reverses each triangle's winding: swap two corners back.
-  if (g.index) {
-    const idx = g.index.array;
-    for (let i = 0; i < idx.length; i += 3) [idx[i + 1], idx[i + 2]] = [idx[i + 2], idx[i + 1]];
-    g.index.needsUpdate = true;
-  } else {
-    for (const attr of Object.values(g.attributes)) {
-      const a = attr.array;
-      const n = attr.itemSize;
-      for (let i = 0; i < attr.count; i += 3) {
-        for (let k = 0; k < n; k++) {
-          const t = a[(i + 1) * n + k];
-          a[(i + 1) * n + k] = a[(i + 2) * n + k];
-          a[(i + 2) * n + k] = t;
-        }
-      }
-      attr.needsUpdate = true;
-    }
-  }
-  g.computeBoundingBox();
-  g.computeBoundingSphere();
-  return g;
-}
 
 function bufferBlock(type: PieceTypeId): BufferGeometry | null {
   if (!bufferBlockCache.has(type)) bufferBlockCache.set(type, buildBufferBlockGeometry(getPieceDef(type, false)));
@@ -432,391 +147,6 @@ function switchLeverGeometry(): BufferGeometry {
     g.deleteAttribute("uv");
     return g;
   }));
-}
-
-/**
- * The set route's burned-in chevrons: this many along it, pointing away from the end it's set from. They lie where the
- * route has parted from the switch's other track (`switchArrowPoses`); these fractions of its length are the fallback.
- */
-export const SWITCH_ARROW_AT = [0.42, 0.62, 0.82] as const;
-/**
- * A chevron's size (mm) for placing it, at its own size: half its length and width; and the room kept round it (what
- * the old painted chevrons' rims took: the burns keep their places), most of which its singed edge fills.
- */
-const ARROW = { half: 4.4, wide: 6, margin: 1.4 } as const;
-/** The chevrons' scales further out (see `arrowScaleFor`): the bigger one is as long as the track is wide. */
-export const ARROW_FAR_SCALES = [1.6, 2.6] as const;
-/**
- * The wood (mm) left between neighbouring chevrons drawn bigger, singes and all: a couple of pixels where they're drawn
- * smallest on screen (QA on switch-burned-2: at about 2800 mm the gaps were 1–2 px).
- */
-export const BURN_GAP = 2.4;
-/** A burn's shape (mm): half its length and width, its arms' thickness square across them, and its singe's width. */
-interface BurnSize {
-  half: number;
-  wide: number;
-  arm: number;
-  singe: number;
-}
-/**
- * A burn's shape at each size it's drawn (`arrowScaleFor`): its own, close to; further out, bigger, but no wider than
- * the wood between the grooves (10 mm either side of the middle), singe and all. Burned across a groove, its dark arms
- * ran into the groove's dark line and the row read as a zigzag; kept between them, it's a sharp ">" the grooves frame.
- * Its arms are shallower than its row's chevrons are apart, by `BURN_GAP` of wood (`clearSpan`), so they never burn
- * over each other: at the middle size, short, to fit three in where the routes part; at the biggest, longest, its rows
- * at least 28 mm apart and its tip short of the next one's back, its arms thin enough that its notch stays open (QA on
- * switch-burned-2: at 6 mm it filled in and read as a solid "▶").
- */
-export const BURN_SIZES: readonly BurnSize[] = [
-  { half: ARROW.half, wide: ARROW.wide, arm: 2.4, singe: 0.8 },
-  { half: 5.4, wide: 8.2, arm: 2.5, singe: 0.4 },
-  { half: 10.8, wide: 8.6, arm: 5.0, singe: 0.7 },
-];
-/**
- * How far (mm) a chevron's middle stands from the centre line of any other track through the switch: clear of that
- * track's groove (its far edge 16 mm out) by the chevron's half-width with its margin (7.4), and a little more.
- */
-export const SWITCH_ARROW_CLEAR = 24;
-/**
- * Chevron burns: what each multiplies the wood under it by (the wood's own grain, light and shadow show through). Close
- * to, a scorched brown light enough that the grain reads through it (QA on switch-burned: at #4a2a14 the wood went near
- * black, its grain lost). Drawn bigger further out, the same brown: a deeper char stood off the birch better (QA on
- * switch-burned-3) but read as stark black glyphs, which the owner didn't like; their size carries them now. A pinned
- * switch's is a red brand at every size, strongly red, told apart by hue.
- */
-export const SWITCH_ARROW_BURN = "#7a5340";
-// (Drawn bigger further out, the same scorched brown: the near-black char, #4a2a14, read as black "^ v" glyphs from
-// the usual high camera, not burns in the wood (owner, 2026-11-04: "I don't like the switch direction style at this
-// zoom level").)
-export const SWITCH_ARROW_BURN_FAR = SWITCH_ARROW_BURN;
-export const SWITCH_ARROW_PINNED = "#ff2a0c";
-const arrowBurn = new Color(SWITCH_ARROW_BURN);
-const arrowBurnFar = new Color(SWITCH_ARROW_BURN_FAR);
-const arrowPinned = new Color(SWITCH_ARROW_PINNED);
-/** How long a lever takes to swing over (and the chevrons to slide across), s. */
-export const SWITCH_SWING_S = 0.12;
-/** The burns lie this far (mm) above the track's top, pulled forward in depth too: in the wood, not on it. */
-const ARROW_LIFT = 0.05;
-
-/**
- * A chevron burned into the track, pointing along +x, flat and facing up: its charred core (4 triangles), and round it
- * a singe fading out to nothing (12), as vertex colours with alpha for a multiplying blend (`burnMaterial`).
- */
-/**
- * A burn's outline, pointing along +x (piece-local x, z, mm): its charred core's (outer tip, a back corner, the inner
- * edge, the other back corner) and its singe's outer edge round it, corner for corner.
- */
-export function burnOutline(size: BurnSize): { core: number[][]; singe: number[][] } {
-  const { half: a, wide: w, arm, singe } = size;
-  // The arms' slant off the chevron's axis, and how far in along x and z their inner edges lie (the arms `arm` thick
-  // square across them, their back ends cut square to the axis, as a stencilled ">").
-  const slant = Math.atan2(w, 2 * a);
-  const inX = arm / Math.sin(slant);
-  const inZ = arm / Math.cos(slant);
-  // The core's outline, in order round it: outer tip, a back corner, the inner edge, the other back corner.
-  const ring = [
-    [a, 0],
-    [-a, w],
-    [-a, w - inZ],
-    [a - inX, 0],
-    [-a, -w + inZ],
-    [-a, -w],
-  ];
-  // The singe's outer edge: each corner pushed out along its mitre (capped at the sharp corners).
-  const n = ring.length;
-  const area = ring.reduce((s, p, i) => s + p[0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * p[1], 0);
-  const out = ring.map((p, i) => {
-    const q = ring[(i + n - 1) % n];
-    const r = ring[(i + 1) % n];
-    // Outward normals of the two edges meeting here.
-    const side = area > 0 ? 1 : -1;
-    const n1 = norm2(p[1] - q[1], q[0] - p[0], side);
-    const n2 = norm2(r[1] - p[1], p[0] - r[0], side);
-    const m = norm2(n1[0] + n2[0], n1[1] + n2[1], 1);
-    const k = Math.min(2.2, 1 / Math.max(0.2, m[0] * n1[0] + m[1] * n1[1]));
-    return [p[0] + m[0] * singe * k, p[1] + m[1] * singe * k];
-  });
-  return { core: ring, singe: out };
-}
-
-/**
- * How deep a burn's arms are along its axis, singe and all (from its singe's tip back to the singe in its notch), and
- * how far it reaches either side of its middle and either way along it: chevrons in a row closer than its depth would
- * burn over each other (a near-black blob, not ">>>": QA on switch-burned).
- */
-export function burnExtent(size: BurnSize): { depth: number; reach: number; length: number; slant: number } {
-  const { singe } = burnOutline(size);
-  return {
-    slant: Math.atan2(size.wide, 2 * size.half),
-    depth: singe[0][0] - singe[3][0],
-    reach: Math.max(...singe.map((p) => Math.abs(p[1]))),
-    length: Math.max(...singe.map((p) => Math.abs(p[0]))),
-  };
-}
-
-function switchArrowGeometry(size: BurnSize = BURN_SIZES[0]): BufferGeometry {
-  const { core: ring, singe: out } = burnOutline(size);
-  const n = ring.length;
-  const tris: [number[], number, number[], number, number[], number][] = [];
-  const [tip, right, rightIn, tipIn, leftIn, left] = ring;
-  for (const [p, q, r] of [
-    [tip, right, rightIn],
-    [tip, rightIn, tipIn],
-    [tip, tipIn, leftIn],
-    [tip, leftIn, left],
-  ]) tris.push([p, 1, q, 1, r, 1]);
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    tris.push([ring[i], 1, out[i], 0, out[j], 0], [ring[i], 1, out[j], 0, ring[j], 1]);
-  }
-  const pos: number[] = [];
-  const col: number[] = [];
-  for (const [p, pa, q, qa, r, ra] of tris) {
-    // Wound to face up (+y): flip a triangle whose normal points down.
-    const up = (q[1] - p[1]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[1] - p[1]) > 0;
-    const vs: [number[], number][] = up ? [[p, pa], [q, qa], [r, ra]] : [[p, pa], [r, ra], [q, qa]];
-    // Full strength at the core's edge, nothing at the singe's: the burn's edge is soft, its shape still crisp.
-    for (const [v, s] of vs) pos.push(v[0], 0, v[1]), col.push(1, 1, 1, s ? 1 : 0);
-  }
-  const g = new BufferGeometry();
-  g.setAttribute("position", new BufferAttribute(new Float32Array(pos), 3));
-  g.setAttribute("normal", new BufferAttribute(new Float32Array(pos.map((_, i) => (i % 3 === 1 ? 1 : 0))), 3));
-  g.setAttribute("color", new BufferAttribute(new Float32Array(col), 4));
-  g.computeBoundingSphere();
-  return g;
-}
-
-/** A 2D vector scaled to length 1, times `side`. */
-function norm2(x: number, z: number, side: number): [number, number] {
-  const l = Math.hypot(x, z) || 1;
-  return [(x / l) * side, (z / l) * side];
-}
-
-/**
- * The burns' material: drawn after the wood, multiplying what's there by the instance colour (vertex alpha fading it
- * to nothing at the singe's edge), so the mark is in the wood, grain and shading and all, not a decal on it. Unlit and
- * writing no depth: the cheapest shader there is, one draw for every switch's chevrons.
- */
-function burnMaterial(): MeshBasicMaterial {
-  return new MeshBasicMaterial({
-    color: "#ffffff",
-    vertexColors: true,
-    transparent: true,
-    premultipliedAlpha: true,
-    blending: MultiplyBlending,
-    depthWrite: false,
-    fog: false,
-    toneMapped: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
-  });
-}
-
-/** The routes a switch can set from end `end`, in the order its state picks them, as `routeFrom` does. */
-export function routesFrom(def: PieceDef, end: number): PathDef[] {
-  return def.paths.filter((p) => p.from === end || p.to === end);
-}
-
-/** The routes a switch sets from its trunk (connector 0). */
-export function trunkRoutes(def: PieceDef): PathDef[] {
-  return routesFrom(def, 0);
-}
-
-/** The route a switch's state sets from end `end` (its trunk by default; null for a piece with no choice there). */
-export function setRoute(def: PieceDef, state: number, end = 0): PathDef | null {
-  const routes = routesFrom(def, end);
-  return routes.length > 1 ? routes[wayAt(def, state, end, routes.length)] : null;
-}
-
-/**
- * The ends of a switch whose set route its chevrons show: its trunk; on double track (a crossover), every end with a
- * choice, so each line shows the way it's set (QA N4); a wye, each of its corners (a lever at each, #15); a slip, every
- * end with a choice (each line's way across, or onto its curve).
- */
-export function arrowEnds(def: PieceDef): number[] {
-  const ends = def.web || def.cornerLevers || def.slip ? def.connectors.map((_, i) => i) : [0];
-  return ends.filter((e) => routesFrom(def, e).length > 1);
-}
-
-/**
- * The roads a switch's chevrons mark in a state, and from which ends trains are sent along them: each end it shows
- * (`arrowEnds`) sets one road; a road so set is also run from its other end when that end sets it too (a wye's curve
- * with both its corners' levers on it, a crossover set over) or has no choice there, the road being its only one (a
- * switch's road set from the trunk, run back from its branch end; each line of a crossover set straight). A road with
- * two ends here is run both ways. A road no lever sets isn't listed: it shows nothing (a switch's other road, though
- * trains trail along it from its branch end, isn't what the lever says).
- */
-export function arrowRoads(def: PieceDef, state: number): { route: PathDef; ends: number[] }[] {
-  const out: { route: PathDef; ends: number[] }[] = [];
-  for (const end of arrowEnds(def)) {
-    const route = setRoute(def, state, end)!;
-    const had = out.find((o) => o.route === route);
-    if (had) had.ends.push(end);
-    else out.push({ route, ends: [end] });
-  }
-  for (const road of out) {
-    const other = road.ends[0] === road.route.from ? road.route.to : road.route.from;
-    // (A road ending in the piece, as a buffer's does, has no other end to be run from.)
-    if (other !== null && !road.ends.includes(other) && routesFrom(def, other).length === 1) road.ends.push(other);
-  }
-  return out;
-}
-
-/**
- * Every chevron a switch shows in a state, road by road (`arrowRoads`). A road run one way, from one end: a row along
- * it, pointing away from that end (">>>"). A road run both ways: a double-headed mark, the first and last chevron of
- * the row from its first end, each pointing out toward the end it's nearer ("<  >"; the user, #15: a wye's curve set
- * at both corners showed one way only; then: "both directions on the straight too, and for the double-track
- * crossover"). Where the row lies is where the road has parted from the piece's other track (`switchArrowPoses`), so
- * the mark keeps clear of other grooves at every size, as the row does. Never two rows facing each other mid-road, like
- * trains meeting (QA on switch clarity 2).
- */
-export function switchArrows(def: PieceDef, state: number, scale = 1): { x: number; z: number; heading: number }[] {
-  return arrowRoads(def, state).flatMap(({ route, ends }) => {
-    const row = switchArrowPoses(route, def, ends[0], scale);
-    if (ends.length > 1) {
-      const first = row[0];
-      return [{ ...first, heading: first.heading + Math.PI }, row[row.length - 1]];
-    }
-    return row;
-  });
-}
-
-/**
- * How big the chevrons are drawn for a camera this far off (mm): their own size close to, and up to the track's width
- * from the usual high camera (QA N1: at the default zoom a chevron was a pixel or two, whatever its colour). At each
- * size they lie where the route has parted far enough from the other track for them to clear its groove; where it never
- * does at that size (the biggest, on a short switch), at fixed fractions of the route: from up there grooves don't show.
- * `was` is the scale drawn now, for a margin either side of each step (no flip-flopping while hovering at one).
- */
-export function arrowScaleFor(distance: number, was = 1): number {
-  const step = (at: number, k: number) => distance > (was >= k ? at - 200 : at);
-  return step(2800, ARROW_FAR_SCALES[1]) ? ARROW_FAR_SCALES[1] : step(1800, ARROW_FAR_SCALES[0]) ? ARROW_FAR_SCALES[0] : 1;
-}
-
-/**
- * Where a route's chevrons lie on its piece (piece-local x, z and heading, pointing away from end `end`), along the
- * stretch where it's parted from the piece's other track far enough for chevrons drawn `scale` times their size.
- */
-export function switchArrowPoses(route: PathDef, def?: PieceDef, end = 0, scale = 1): { x: number; z: number; heading: number }[] {
-  const len = pathLength(route.geom);
-  const back = route.to === end && route.from !== end;
-  const s = createSample();
-  /** The pose `d` mm from the end along the route. */
-  const at = (d: number) => {
-    samplePath(route.geom, back ? len - d : d, s);
-    return { x: s.x, z: s.z, heading: back ? s.heading + Math.PI : s.heading };
-  };
-  const span = def ? clearSpan(route, def, back, scale) : null;
-  if (!span) return SWITCH_ARROW_AT.map((f) => at(len * f));
-  const [a, b] = span;
-  const n = SWITCH_ARROW_AT.length;
-  return SWITCH_ARROW_AT.map((_, i) => at(a + ((b - a) * i) / (n - 1)));
-}
-
-/** How far (mm) short of a socket end a row of chevrons stops: past its keyhole (`PEG_NECK_LENGTH` + `PEG_HEAD_RADIUS` × 2, and a little). */
-const SOCKET_END_MARGIN = 24;
-const clearSpans = new WeakMap<PathDef, Map<string, [number, number] | null>>();
-/** How far a route is from the piece's other tracks, every `SPAN_STEP` mm along it (each way along it): see `clearSpan`. */
-const clearances = new WeakMap<PathDef, Map<boolean, Float64Array>>();
-const SPAN_STEP = 2;
-/** The most clearance (mm) a row of chevrons asks for, at their biggest size (see `clearSpan`), and a little more. */
-const SPAN_REACH = Math.ceil(SWITCH_ARROW_CLEAR - (ARROW.wide + ARROW.margin) + (ARROW.wide + ARROW.margin) * Math.max(...ARROW_FAR_SCALES)) + 1;
-
-/**
- * How far (mm) a route stands from every other track through its piece at each step along it (from its `to` end if
- * `back`): worked out once for each route and way along it, whatever size its chevrons are drawn at, so a step in the
- * zoom only scans it (QA, sc3: the first step to a new size took up to 7 ms).
- */
-function clearanceAlong(route: PathDef, def: PieceDef, back: boolean): Float64Array {
-  let cached = clearances.get(route);
-  if (!cached) clearances.set(route, (cached = new Map()));
-  const had = cached.get(back);
-  if (had) return had;
-  const len = pathLength(route.geom);
-  // The other tracks' points, in squares as big as the most clearance any size asks: only the 3 × 3 round a spot can
-  // be near enough to matter (anything further is as good as clear, and recorded as the square's size).
-  const G = SPAN_REACH;
-  const squares = new Map<number, number[]>();
-  const q = createSample();
-  for (const p of def.paths) {
-    if (p === route) continue;
-    const l = pathLength(p.geom);
-    for (let d = 0; d <= l; d += SPAN_STEP) {
-      samplePath(p.geom, d, q);
-      const key = Math.floor(q.x / G) * 4096 + Math.floor(q.z / G);
-      let pts = squares.get(key);
-      if (!pts) squares.set(key, (pts = []));
-      pts.push(q.x, q.z);
-    }
-  }
-  const s = createSample();
-  const out = new Float64Array(Math.floor(len / SPAN_STEP) + 1);
-  for (let k = 0; k < out.length; k++) {
-    const d = k * SPAN_STEP;
-    samplePath(route.geom, back ? len - d : d, s);
-    const cx = Math.floor(s.x / G);
-    const cz = Math.floor(s.z / G);
-    let near = G * G;
-    for (let i = -1; i <= 1; i++)
-      for (let j = -1; j <= 1; j++) {
-        const pts = squares.get((cx + i) * 4096 + cz + j);
-        if (pts) for (let n = 0; n < pts.length; n += 2) near = Math.min(near, (pts[n] - s.x) ** 2 + (pts[n + 1] - s.z) ** 2);
-      }
-    out[k] = Math.sqrt(near);
-  }
-  cached.set(back, out);
-  return out;
-}
-
-/**
- * The first stretch of a switch's route (mm from the end it's set from: its `to` end if `back`) where it's parted from
- * every other track through the piece (`SWITCH_ARROW_CLEAR` from their centre lines, or, drawn bigger, the other
- * track's groove plus the burn's own reach at that size), its chevrons kept inside it, ending short of the far end;
- * null if there's no stretch long enough. Long enough: at their own size, the chevrons a millimetre apart at least;
- * drawn bigger, at least their arms' depth apart (`burnExtent`), so they nest as a ">>>" without burning over each
- * other. Worked out once for each route and way along it (piece definitions are shared).
- */
-function clearSpan(route: PathDef, def: PieceDef, back: boolean, scale = 1): [number, number] | null {
-  let cached = clearSpans.get(route);
-  if (!cached) clearSpans.set(route, (cached = new Map()));
-  const key = `${back}|${scale}`;
-  if (cached.has(key)) return cached.get(key)!;
-  const STEP = SPAN_STEP;
-  const far = BURN_SIZES[ARROW_FAR_SCALES.indexOf(scale as (typeof ARROW_FAR_SCALES)[number]) + 1];
-  const burn = scale === 1 || !far ? null : burnExtent(far);
-  // Room either way along the route for a chevron, and how far a chevron's middle must stand from another track's
-  // centre line: clear of its groove (its far edge 16 mm out) by the chevron's half-width at this size, and a little.
-  const ARROW_HALF = burn ? burn.length + 0.6 : (ARROW.half + ARROW.margin) * scale;
-  const CLEAR = burn ? 16 + burn.reach + 0.6 : SWITCH_ARROW_CLEAR - (ARROW.wide + ARROW.margin) + (ARROW.wide + ARROW.margin) * scale;
-  // (Bigger, nested: `BURN_GAP` of wood square across their arms, which is further than that along the row.)
-  const needs = (burn ? burn.depth + BURN_GAP / Math.sin(burn.slant) : 2 * ARROW_HALF + 1) * (SWITCH_ARROW_AT.length - 1);
-  // (Short of the far end: a little, or clear of the keyhole where that end is a socket (its neck and head reach about
-  // 21 mm in), where a chevron was burned half into the hole: a crossover's line B, the far half of its "<  >".)
-  const farEnd = back ? route.from : route.to;
-  const END_MARGIN = farEnd !== null && def.connectors[farEnd].kind === "socket" ? SOCKET_END_MARGIN : 8;
-  const len = pathLength(route.geom);
-  const along = clearanceAlong(route, def, back);
-  const clear = (d: number) => along[Math.round(d / STEP)] >= CLEAR;
-  let from = -1;
-  let span: [number, number] | null = null;
-  const last = len - END_MARGIN - ARROW_HALF;
-  for (let d = 0; d <= last + STEP / 2; d += STEP) {
-    const ok = d <= last && clear(d);
-    if (ok && from === -1) from = d;
-    if ((!ok || d + STEP > last) && from !== -1) {
-      const to = ok ? d : d - STEP;
-      // (Their own size: measured from the stretch's start, as the row always was. Bigger: from the first one's middle.)
-      if ((burn ? to - from - ARROW_HALF : to - from) >= needs) {
-        span = [from + ARROW_HALF, to];
-        break;
-      }
-      from = -1;
-    }
-  }
-  cached.set(key, span);
-  return span;
 }
 
 /**
@@ -919,8 +249,8 @@ function farGeometry(type: PieceTypeId, flipped: boolean): BufferGeometry | null
 
 /** The carved geometry (or its stand-in for now) a tile mesh of this key (see `TrackView.sync`) draws close up. */
 function carvedOfKey(key: string): BufferGeometry {
-  const [type, flipped, levels, floors] = key.split("|") as [PieceTypeId, string, string, string];
-  return carvedGeometry(type, flipped === "1", Number(levels), floorsOf(floors));
+  const [type, flipped, levels, floors, , swapped, open] = key.split("|");
+  return carvedGeometry(type as PieceTypeId, flipped === "1", Number(levels), floorsOf(floors), Number(swapped) || 0, Number(open) || 0);
 }
 
 /**
@@ -931,6 +261,8 @@ function carvedOfKey(key: string): BufferGeometry {
  */
 export const FAR_TRACK_PX_PER_MM = 0.5;
 const FAR_TRACK_HYSTERESIS = 1.1;
+/** How long a frame spends merging far tiles' track (ms; see `TrackView.detailPending`). */
+const FAR_MERGE_BUDGET_MS = 4;
 
 /**
  * Draws a Layout with one InstancedMesh per piece variant. Call `sync()` after the layout changes.
@@ -944,9 +276,83 @@ const FAR_TRACK_HYSTERESIS = 1.1;
 const TRACK_TILE_WIDTH = PLOT_WIDTH;
 const TRACK_TILE_DEPTH = PLOT_DEPTH;
 
+/** The parts of a switch's lever and semaphore, each drawn for every switch by one instanced mesh (`drawSwitchParts`). */
+const SWITCH_PARTS = ["lever", "pin", "base", "post", "cap", "arm", "stripe"] as const;
+type SwitchPart = (typeof SWITCH_PARTS)[number];
+
+/** Two 32-bit FNV-1a hashes of numbers (their 64 bits) and text, for a merge's key (`TrackView.casterSigOf`). */
+class SigHash {
+  private static readonly f64 = new Float64Array(1);
+  private static readonly u32 = new Uint32Array(SigHash.f64.buffer);
+  private a = 0x811c9dc5;
+  private b = 0x01000193;
+  private word(w: number): void {
+    this.a = Math.imul(this.a ^ w, 0x01000193);
+    this.b = Math.imul(this.b ^ w, 0x5bd1e995) ^ (this.b >>> 15);
+  }
+  number(x: number): void {
+    SigHash.f64[0] = x;
+    this.word(SigHash.u32[0]);
+    this.word(SigHash.u32[1]);
+  }
+  text(t: string): void {
+    for (let i = 0; i < t.length; i++) this.word(t.charCodeAt(i));
+    this.word(0xffff);
+  }
+  digest(): string {
+    return `${(this.a >>> 0).toString(36)}.${(this.b >>> 0).toString(36)}`;
+  }
+}
+
+/** A tile mesh: one kind of piece on a tile (see `TrackView.sync`), drawn carved or in its far version. */
+interface TileMesh {
+  mesh: InstancedMesh;
+  ids: number[];
+  far: BufferGeometry | null;
+  isFar: boolean;
+  /** Its key in `TrackView.meshes`, and its tile's. */
+  key: string;
+  tile: string;
+}
+
+/**
+ * A track tile's merged meshes (`track-merge.ts`): its plain pieces' shadow casters baked into one mesh (one draw in
+ * the shadow pass for the tile, where it was one a kind of piece), and while the tile is drawn far, its pieces' far
+ * versions into another (a draw for the wood and one for the grooves, where it was one a kind of piece). Each kept
+ * across syncs while what it holds (`casterSig`, `farSig`) is the same: an edit rebuilds only the tiles it touches.
+ * While pieces on it are pulled along (`moveInstances`, till the next sync) the tile is drawn unmerged (`split`). A
+ * merge is made on a drawn frame, a frame's share at a time (`applyDetail`), not in the edit: till then the tile's
+ * casters are a mesh a kind, its far pieces their own meshes (the same picture).
+ */
+interface TrackTile {
+  /** Its tile meshes with a far version. */
+  farEntries: TileMesh[];
+  /** Drawn far (all its far-capable kinds together), as of the last `setDetail`. */
+  isFar: boolean;
+  /** The far versions merged, while far (else freed); `farDirty` once a colour in it changed. */
+  farMerged: InstancedMesh | null;
+  farSig: string;
+  farDirty: boolean;
+  /** Its plain pieces' casters by kind (`type|flipped|tile`), and merged. */
+  casterIds: Map<string, number[]>;
+  casterMerged: InstancedMesh | null;
+  casterSig: string;
+  /** Its casters a mesh a kind for now (in `TrackView.casterMeshes`): split, or made again and not yet merged. */
+  casterKinds: boolean;
+  split: boolean;
+}
+
 export class TrackView {
   readonly group = new Group();
-  private meshes = new Map<string, { mesh: InstancedMesh; ids: number[]; far: BufferGeometry | null; isFar: boolean }>();
+  private meshes = new Map<string, TileMesh>();
+  /** The track's tiles' merged meshes, by tile (`TrackTile`). */
+  private tiles = new Map<string, TrackTile>();
+  /**
+   * Plain pieces' shadow casters, a mesh for each kind of piece on a tile (`type|flipped|tile`): one for all its tile
+   * meshes, which its ends' sockets split (see `swappedEndsOf`), as its caster has none. Seen by the shadow camera
+   * only. Only for a tile drawn unmerged (`TrackTile.split`: pieces on it pulled along); else its casters are merged.
+   */
+  private casterMeshes = new Map<string, { mesh: InstancedMesh; ids: number[] }>();
   /** Where the camera was and its pixels at a unit distance, as last set (`setDetail`): sync's new meshes use it. */
   private readonly detailEye = new Vector3();
   private detailScale = 0;
@@ -957,11 +363,20 @@ export class TrackView {
   private bufferMesh: { mesh: InstancedMesh; ids: number[] } | null = null;
   private flagMeshes: InstancedMesh[] = [];
   private flagIds: number[] = [];
-  /** The pegs: one at each joint (in the hole of one of its two pieces) and in each free peg end. */
-  private pegMesh: InstancedMesh | null = null;
-  /** Each peg's piece and end, by instance. */
+  /** Pieces whose joined ends differ from the piece as it comes from the tray. */
+  private readonly endSwaps = new Map<number, number>();
+  /** Raised pieces with an end pier left out (`openEnds`), as of the last sync. */
+  private readonly openIds = new Map<number, number>();
+  /**
+   * One projecting tongue per joint and per free male end: a mesh per tile (the track's tiles, by the peg's piece), so
+   * a tile out of view, or out of the shadow camera's, draws none of its pegs. (One mesh for the whole map drew all of
+   * a big map's pegs in every frame and shadow pass: ~1,000, 96k triangles each time.)
+   */
+  private readonly pegMeshes = new Map<string, { mesh: InstancedMesh; pegs: number[] }>();
+  /** Each peg's piece and end, and where it's drawn (its tile's mesh and instance), by peg. */
   private pegOwners: number[] = [];
   private pegEnds: number[] = [];
+  private pegDrawn: { mesh: InstancedMesh; k: number }[] = [];
   /** Turnback flag: a pole standing on the buffer block and a pennant, in piece-local space. */
   private readonly flagParts = turnbackFlagParts();
   /** Each switch's levers (one; a wye's three, one at each corner: `PieceDef.cornerLevers`), by piece id. */
@@ -991,7 +406,7 @@ export class TrackView {
   /** Is this spot on a road (or lane)? A switch's lever and signal stand clear of roads where there's room. */
   onRoad: ((x: number, z: number) => boolean) | null = null;
   /** A toy semaphore signal beside each switch: arm level for the straight route, raised for the branch. */
-  private signals = new Map<number, { root: Group; arm: Group }>();
+  private signals = new Map<number, { root: Group; arm: Group; parts: Mesh[] }>();
   private readonly signalParts = {
     base: new CylinderGeometry(5, 6, 3, 16).translate(0, 1.5, 0),
     post: new CylinderGeometry(1.7, 1.9, SIGNAL_HEIGHT, 10).translate(0, SIGNAL_HEIGHT / 2, 0),
@@ -1024,7 +439,41 @@ export class TrackView {
     private readonly bridgeLevels: (piece: PlacedPiece) => number = () => 0,
     /** How far down each of a placed bridge's arch openings reaches, where less than all its levels (`archFloors`). */
     private readonly archFloors: (piece: PlacedPiece, levels: number) => number[] | null = () => null,
-  ) {}
+    /** A placed raised piece's end piers left out, where something lower stands under them (`openEnds`). */
+    private readonly openEnds: (piece: PlacedPiece, id: number, levels: number) => number = () => 0,
+  ) {
+    // (Its group never moves, and nothing in it does by its own matrix but the signals' posts and arms, composed again
+    // where they move: see `still.ts`.)
+    stillRoot(this.group);
+    liveViews.add(this);
+  }
+
+  /**
+   * The carved geometry its pieces are drawn from (`near`), since the last sync: a tile drawn far, or merged, draws
+   * something else, but its pieces' carved geometry is what it's made from again.
+   */
+  private carved = new Set<BufferGeometry>();
+
+  /** The carved geometry (or stand-in) a tile mesh of this key draws close up, noted as this view's (`draws`). */
+  private near(key: string): BufferGeometry {
+    const g = carvedOfKey(key);
+    this.carved.add(g);
+    return g;
+  }
+
+  /** Is this piece geometry one this view's pieces are drawn from (`trimVariants` keeps it)? */
+  draws(g: BufferGeometry): boolean {
+    return this.carved.has(g);
+  }
+
+  /**
+   * Between games (the old view disposed, the next not made yet): let go of what was made for the last one's pieces
+   * alone (variants: `MAX_VARIANTS`, but those with a pegged copy) and stand-ins whose piece is carved. The kinds of
+   * piece, carved ahead for the tray, and the pegged copies are kept.
+   */
+  static trimCaches(): void {
+    trimPieceCaches();
+  }
 
   /** A piece's colour: its own slight tint, or the selection's while it's picked. */
   private colourOf(id: number): Color {
@@ -1043,11 +492,15 @@ export class TrackView {
         if (i === -1) continue;
         entry.mesh.setColorAt(i, this.colourOf(id));
         if (entry.mesh.instanceColor) entry.mesh.instanceColor.needsUpdate = true;
+        const tile = entry.far ? this.tiles.get(entry.tile) : undefined;
+        if (tile?.farMerged) tile.farDirty = true;
       }
-      const pegs = this.pegMesh;
-      if (!pegs) continue;
-      this.pegOwners.forEach((owner, i) => owner === id && pegs.setColorAt(i, this.colourOf(id)));
-      if (pegs.instanceColor) pegs.instanceColor.needsUpdate = true;
+      this.pegOwners.forEach((owner, i) => {
+        if (owner !== id) return;
+        const { mesh, k } = this.pegDrawn[i];
+        mesh.setColorAt(k, this.colourOf(id));
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      });
     }
   }
 
@@ -1070,6 +523,10 @@ export class TrackView {
       mesh.dispose();
     }
     this.meshes.clear();
+    this.carved = new Set();
+    this.dropCasterMeshes();
+    const tilesWere = this.tiles;
+    this.tiles = new Map();
     if (this.bufferMesh) {
       this.group.remove(this.bufferMesh.mesh);
       this.bufferMesh.mesh.dispose();
@@ -1082,6 +539,8 @@ export class TrackView {
     this.flagMeshes = [];
     this.flagIds = [];
 
+    this.endSwaps.clear();
+    this.openIds.clear();
     const groups = new Map<string, number[]>();
     for (const id of this.layout.pieceIds()) {
       if (this.layout.isLifted(id) || this.hidden.has(id)) continue;
@@ -1091,7 +550,11 @@ export class TrackView {
       // (And by the tile it's on: each tile's instances are a mesh of their own, so a tile out of view, or out of the
       // shadow camera's, isn't drawn. One mesh for every curve on a big map drew all of them if any was in view.)
       const tile = `${Math.floor(p.pose.x / TRACK_TILE_WIDTH)},${Math.floor(p.pose.z / TRACK_TILE_DEPTH)}`;
-      const key = `${p.type}|${def === getPieceDef(p.type, false) ? 0 : 1}|${levels}|${this.archFloors(p, levels)?.join(",") ?? ""}|${tile}`;
+      const swapped = this.swappedEndsOf(p);
+      if (swapped) this.endSwaps.set(id, swapped);
+      const open = canStandOnArches(p.type) ? this.openEnds(p, id, levels) : 0;
+      if (open) this.openIds.set(id, open);
+      const key = `${p.type}|${def === getPieceDef(p.type, false) ? 0 : 1}|${levels}|${this.archFloors(p, levels)?.join(",") ?? ""}|${tile}|${swapped}|${open}`;
       let list = groups.get(key);
       if (!list) groups.set(key, (list = []));
       list.push(id);
@@ -1100,9 +563,9 @@ export class TrackView {
     const m = new Matrix4();
     const bufferIds: number[] = [];
     for (const [key, ids] of groups) {
-      const [type, flipped, levels, floors] = key.split("|") as [PieceTypeId, string, string, string];
+      const [type, flipped, levels] = key.split("|") as [PieceTypeId, string, string];
       const unseen = modelRails(type);
-      const near = carvedGeometry(type, flipped === "1", Number(levels), floorsOf(floors));
+      const near = this.near(key);
       const far = Number(levels) === 0 && !unseen ? farGeometry(type, flipped === "1") : null;
       const mesh = new InstancedMesh(near, unseen ? this.unseenMaterial : [this.mats.track, this.mats.trackCut, this.mats.bridgePaint, this.mats.viaductStone], ids.length);
       mesh.castShadow = !unseen;
@@ -1117,25 +580,45 @@ export class TrackView {
       mesh.computeBoundingSphere();
       mesh.userData.kind = "track";
       // Shadows from a plain block in each piece's place (half or less of its triangles; the shadow map draws every
-      // piece again): the same instances, seen by the shadow camera only.
+      // piece again), one mesh for the kind on its tile (below).
       const caster = Number(levels) === 0 && !unseen ? casterGeometry(type, flipped === "1") : null;
+      const tileKey = key.split("|")[4];
+      const tile = this.trackTile(tileKey);
       if (caster) {
         mesh.castShadow = false;
-        const shadow = new InstancedMesh(caster, this.casterMaterial, ids.length);
-        shadow.instanceMatrix = mesh.instanceMatrix;
-        shadow.boundingSphere = mesh.boundingSphere;
-        shadow.castShadow = true;
-        shadow.layers.set(SHADOW_PROXY_LAYER);
-        shadow.raycast = () => {};
-        mesh.add(shadow);
+        const casterKey = `${type}|${flipped}|${tileKey}`;
+        const list = tile.casterIds.get(casterKey);
+        if (list) list.push(...ids);
+        else tile.casterIds.set(casterKey, [...ids]);
       }
       this.group.add(mesh);
-      const entry = { mesh, ids, far, isFar: false };
+      const entry: TileMesh = { mesh, ids, far, isFar: false, key, tile: tileKey };
       this.meshes.set(key, entry);
-      if (far && this.detailScale > 0) this.detailOf(key, entry);
+      if (far) tile.farEntries.push(entry);
       // (A kit's model draws its own buffer stops, where its roads end.)
       if (bufferBlock(type) && !kitOf(type)) bufferIds.push(...ids);
     }
+
+    // Each tile's merged meshes: kept where what they hold is the same (an edit touches a tile or two), else made
+    // again (the casters now, the far versions when next drawn far).
+    for (const [key, tile] of this.tiles) {
+      const was = tilesWere.get(key);
+      tile.casterSig = this.casterSigOf(tile);
+      tile.farSig = this.farSigOf(tile);
+      if (was && was.casterSig === tile.casterSig && was.casterMerged) {
+        tile.casterMerged = was.casterMerged;
+        was.casterMerged = null;
+      } else this.casterKindsOf(tile);
+      if (was && was.farSig === tile.farSig && was.farMerged && !was.farDirty) {
+        tile.farMerged = was.farMerged;
+        was.farMerged = null;
+        tile.isFar = was.isFar;
+      }
+    }
+    for (const was of tilesWere.values()) this.freeTile(was);
+    // (Merges made on the next frames drawn, not now.)
+    if (this.detailScale > 0) this.applyDetail(false);
+    else this.detailPending = true;
 
     if (bufferIds.length > 0) {
       // Plain buffers are red; turnback buffers yellow, each with a red flag on a white pole.
@@ -1178,6 +661,10 @@ export class TrackView {
     this.syncEndBoards();
     this.syncOutline();
     this.syncTunnelGhosts();
+    stillTree(this.group);
+    // (What this view's pieces are drawn from is whole now: pieces made for one placement beyond the few kept, and
+    // drawn by none, go.)
+    trimVariants(MAX_VARIANTS);
   }
 
   // ---- track in tunnels: seen through the ground while track is held, or when selected --------------------------
@@ -1235,8 +722,34 @@ export class TrackView {
     }
   }
 
+  /** Only nonstandard pairings need a different carving: like ends choose one owner, and a joiner owns both tongues. */
+  private swappedEndsOf(p: PlacedPiece): number {
+    if (p.type === "joiner") return 0;
+    const def = getPieceDef(p.type, p.flipped);
+    let mask = 0;
+    def.connectors.forEach((c, i) => {
+      const ref = connectorRef(p.id, i);
+      const other = this.layout.joinedConnector(ref);
+      if (other < 0) return;
+      const id = pieceOfRef(other);
+      if (this.layout.isLifted(id) || this.hidden.has(id)) return;
+      const neighbour = this.layout.getPiece(id)!;
+      const oc = getPieceDef(neighbour.type, neighbour.flipped).connectors[indexOfRef(other)];
+      const mine = neighbour.type !== "joiner" && (c.kind === oc.kind ? ref < other : c.kind === "peg");
+      if (mine !== (c.kind === "peg")) mask |= 1 << i;
+    });
+    return mask;
+  }
+
   /** Joints were made or parted without the pieces changing (a group taken up to drag): redo the pegs and end boards. */
   jointsChanged(): void {
+    for (const id of this.layout.pieceIds()) {
+      if (this.layout.isLifted(id) || this.hidden.has(id)) continue;
+      if (this.swappedEndsOf(this.layout.getPiece(id)!) !== (this.endSwaps.get(id) ?? 0)) {
+        this.sync();
+        return;
+      }
+    }
     this.syncPegs();
     this.syncEndBoards();
   }
@@ -1282,6 +795,7 @@ export class TrackView {
       // Not something to pick: a tap there is a tap on the ground (or the track's end).
       mesh.raycast = () => {};
       mesh.computeBoundingSphere();
+      still(mesh);
       this.group.add(mesh);
       this.endBoards.push(mesh);
     }
@@ -1314,7 +828,7 @@ export class TrackView {
   }
 
   /**
-   * One peg at each joint, standing in the hole of the piece whose end is a peg end (where both ends are pegs or both
+   * One peg at each joint, projecting from the piece whose end is a peg end (where both ends are pegs or both
    * holes, the first piece's), and one in each free peg end. A joiner brings its own. An end joined to a piece that
    * isn't drawn (lifted, or a stand-in animating in its place) counts as free.
    */
@@ -1328,72 +842,103 @@ export class TrackView {
       if (p.type === "joiner") continue;
       const def = getPieceDef(p.type, p.flipped);
       def.connectors.forEach((c, i) => {
-        const ref = connectorRef(id, i);
-        const other = this.layout.joinedConnector(ref);
-        const op = other >= 0 && drawn(pieceOfRef(other)) ? this.layout.getPiece(pieceOfRef(other)) : undefined;
-        if (op?.type === "joiner") return;
-        const oc = op && getPieceDef(op.type, op.flipped).connectors[indexOfRef(other)];
-        const mine = !oc ? c.kind === "peg" : c.kind !== oc.kind ? c.kind === "peg" : ref < other;
-        if (!mine) return;
+        if ((c.kind === "peg") === Boolean((this.endSwaps.get(id) ?? 0) & (1 << i))) return;
         owners.push(id);
         ends.push(i);
       });
     }
     this.pegOwners = owners;
     this.pegEnds = ends;
-    // The mesh is kept while it has room (a sync on every edit needn't make a new one), with some to spare when it grows.
-    let mesh = this.pegMesh;
-    if (!mesh || mesh.instanceMatrix.count < owners.length) {
-      if (mesh) {
-        this.group.remove(mesh);
-        mesh.dispose();
-      }
-      mesh = new InstancedMesh((sharedPeg ??= buildPegGeometry()), this.mats.track, Math.max(16, Math.ceil(owners.length * 1.5)));
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      mesh.userData.kind = "track";
-      this.pegMesh = mesh;
-      this.group.add(mesh);
+    // By tile.
+    const byTile = new Map<string, number[]>();
+    owners.forEach((id, i) => {
+      const p = this.layout.getPiece(id)!;
+      const tile = `${Math.floor(p.pose.x / TRACK_TILE_WIDTH)},${Math.floor(p.pose.z / TRACK_TILE_DEPTH)}`;
+      let list = byTile.get(tile);
+      if (!list) byTile.set(tile, (list = []));
+      list.push(i);
+    });
+    for (const [tile, entry] of this.pegMeshes) {
+      if (byTile.has(tile)) continue;
+      this.group.remove(entry.mesh);
+      entry.mesh.dispose();
+      this.pegMeshes.delete(tile);
     }
-    mesh.count = owners.length;
-    mesh.visible = owners.length > 0;
-    owners.forEach((id, i) => mesh.setColorAt(i, this.colourOf(id)));
-    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    this.pegDrawn = new Array(owners.length);
+    for (const [tile, pegs] of byTile) {
+      // A tile's mesh is kept while it has room (a sync on every edit needn't make a new one), with some to spare when it grows.
+      let entry = this.pegMeshes.get(tile);
+      if (!entry || entry.mesh.instanceMatrix.count < pegs.length) {
+        if (entry) {
+          this.group.remove(entry.mesh);
+          entry.mesh.dispose();
+        }
+        const mesh = new InstancedMesh(pegTongue(), this.mats.track, Math.max(8, Math.ceil(pegs.length * 1.5)));
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        mesh.userData.kind = "track";
+        mesh.name = "pegs";
+        this.group.add(mesh);
+        entry = { mesh, pegs };
+        this.pegMeshes.set(tile, entry);
+      }
+      entry.pegs = pegs;
+      const mesh = entry.mesh;
+      mesh.count = pegs.length;
+      pegs.forEach((i, k) => {
+        this.pegDrawn[i] = { mesh, k };
+        mesh.setColorAt(k, this.colourOf(owners[i]));
+      });
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    }
     this.placePegs(null);
   }
 
   /** Put the pegs where their pieces are (only those of `ids`, or all). */
   private placePegs(ids: ReadonlySet<number> | null): void {
-    const mesh = this.pegMesh;
-    if (!mesh) return;
     const m = new Matrix4();
     const local = new Matrix4();
-    let moved = false;
+    const moved = new Set<InstancedMesh>();
     this.pegOwners.forEach((id, i) => {
       if (ids && !ids.has(id)) return;
       const p = this.layout.getPiece(id);
-      if (!p) return;
+      const at = this.pegDrawn[i];
+      if (!p || !at) return;
       const c = getPieceDef(p.type, p.flipped).connectors[this.pegEnds[i]];
-      mesh.setMatrixAt(i, pieceMatrix(p.pose.x, p.y, p.pose.z, p.pose.heading, m).multiply(pegMatrix(c, local)));
-      moved = true;
+      at.mesh.setMatrixAt(at.k, pieceMatrix(p.pose.x, p.y, p.pose.z, p.pose.heading, m).multiply(pegMatrix(c, local)));
+      moved.add(at.mesh);
     });
-    if (!moved) return;
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.computeBoundingSphere();
+    // (A piece dragged off its tile takes its pegs along in its old tile's mesh, its bounds grown to hold them, until
+    // the next sync puts them in the new tile's.)
+    for (const mesh of moved) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
   }
 
-  /** Pieces carved in the background: those showing a stand-in take theirs (no rebuild of the rest). */
-  piecesBuilt(): void {
+  /**
+   * Pieces carved in the background: those showing a stand-in take theirs (no rebuild of the rest). What changed:
+   * `seen`, a tile mesh in `view` swapped (or a piece outlined: its outline is carved too), wants a frame; `unseen`,
+   * only ones out of it (their shadows may reach into view: redrawn with the next frame drawn). A first visit carves
+   * for minutes on a big map (every kind of piece, each way its ends' sockets lie), and a frame for each piece landing
+   * out of view drew a still scene, paused too.
+   */
+  piecesBuilt(view?: Frustum): { seen: boolean; unseen: boolean } {
+    let seen = false;
+    let unseen = false;
     for (const [key, { mesh, isFar }] of this.meshes) {
       if (isFar) continue;
-      const [type, flipped, levels, floors] = key.split("|") as [PieceTypeId, string, string, string];
-      const g = carvedGeometry(type, flipped === "1", Number(levels), floorsOf(floors));
+      const g = this.near(key);
       if (mesh.geometry !== g) {
         mesh.geometry = g;
         mesh.computeBoundingSphere();
+        if (!view || view.intersectsObject(mesh)) seen = true;
+        else unseen = true;
       }
     }
     this.syncOutline();
+    if (this.highlighted.length > 0) seen = true;
+    return { seen, unseen };
   }
 
   /**
@@ -1402,29 +947,245 @@ export class TrackView {
    * drawing's height in pixels over twice the tangent of half the fov). On the frames drawn; a distance a tile mesh.
    * Returns true if any changed.
    */
+  /**
+   * Far tiles still to be merged (`applyDetail` makes a frame's share: zooming out past `FAR_TRACK_PX_PER_MM` makes
+   * them all at once, ~70 ms at 4× CPU on the warehouse map): draw another frame. They're drawn unmerged meanwhile.
+   */
+  detailPending = false;
+
   setDetail(eye: Vector3, scale: number): boolean {
     this.detailEye.copy(eye);
     this.detailScale = scale;
+    return this.applyDetail(true);
+  }
+
+  /**
+   * Each tile drawn carved or far by the last `setDetail` (all its kinds of piece together, by the nearest any of them
+   * comes), and a far tile drawn by its merged mesh (made now if it hasn't one, or a colour in it changed). True if
+   * anything drawn changed.
+   */
+  private applyDetail(merge: boolean): boolean {
     let changed = false;
-    for (const [key, entry] of this.meshes) if (entry.far && this.detailOf(key, entry)) changed = true;
+    const until = merge ? performance.now() + FAR_MERGE_BUDGET_MS : 0;
+    this.detailPending = false;
+    for (const tile of this.tiles.values()) {
+      // Its casters merged (made again, or new).
+      if (tile.casterKinds && !tile.split) {
+        if (performance.now() < until) {
+          this.mergeCasters(tile);
+          this.dropCasterKinds(tile);
+        } else this.detailPending = true;
+      }
+      if (tile.farEntries.length === 0) continue;
+      let d = Infinity;
+      for (const { mesh } of tile.farEntries) {
+        const sphere = mesh.boundingSphere;
+        if (sphere) d = Math.min(d, this.detailEye.distanceTo(sphere.center) - sphere.radius);
+      }
+      const pxPerMm = this.detailScale / Math.max(1, d);
+      const far = pxPerMm < FAR_TRACK_PX_PER_MM * (tile.isFar ? FAR_TRACK_HYSTERESIS : 1);
+      tile.isFar = far;
+      for (const entry of tile.farEntries) if (this.detailOf(entry, far)) changed = true;
+      let merged = far && !tile.split;
+      if (merged && (!tile.farMerged || tile.farDirty)) {
+        // (A frame's share: the rest drawn unmerged till the next frames, as asked for by `detailPending`.)
+        if (performance.now() < until) {
+          this.mergeFar(tile);
+          changed = true;
+        } else {
+          this.detailPending = true;
+          merged = tile.farMerged !== null && !tile.farDirty;
+        }
+      } else if (!far && tile.farMerged) {
+        // (Back near: its far merge freed, made again when it's next far.)
+        this.freeFar(tile);
+        changed = true;
+      }
+      if (tile.farMerged && tile.farMerged.visible !== merged) {
+        tile.farMerged.visible = merged;
+        changed = true;
+      }
+      for (const { mesh } of tile.farEntries) {
+        if (mesh.visible === merged) {
+          mesh.visible = !merged;
+          changed = true;
+        }
+      }
+    }
     return changed;
   }
 
-  /** Swap a tile mesh to its far version or back, by the last `setDetail`. True if it changed. */
-  private detailOf(key: string, entry: { mesh: InstancedMesh; far: BufferGeometry | null; isFar: boolean }): boolean {
-    const sphere = entry.mesh.boundingSphere;
-    if (!sphere || !entry.far) return false;
-    // (The nearest the tile's pieces come: all of them change together.)
-    const d = Math.max(1, this.detailEye.distanceTo(sphere.center) - sphere.radius);
-    const pxPerMm = this.detailScale / d;
-    const far = pxPerMm < FAR_TRACK_PX_PER_MM * (entry.isFar ? FAR_TRACK_HYSTERESIS : 1);
-    if (far === entry.isFar) return false;
+  /** Swap a tile mesh to its far version or back. True if it changed. */
+  private detailOf(entry: TileMesh, far: boolean): boolean {
+    if (!entry.far || far === entry.isFar) return false;
     entry.isFar = far;
     const sphereWas = entry.mesh.boundingSphere;
-    entry.mesh.geometry = far ? entry.far : carvedOfKey(key);
+    entry.mesh.geometry = far ? entry.far : this.near(entry.key);
     // (Its bounding sphere stays: it's the instances', the same either way, and its shadow caster shares it.)
     entry.mesh.boundingSphere = sphereWas;
     return true;
+  }
+
+  /** A tile's merged meshes' state, made the first time a sync meets it. */
+  private trackTile(key: string): TrackTile {
+    let t = this.tiles.get(key);
+    if (!t) {
+      t = { farEntries: [], isFar: false, farMerged: null, farSig: "", farDirty: false, casterIds: new Map(), casterMerged: null, casterSig: "", casterKinds: false, split: false };
+      this.tiles.set(key, t);
+    }
+    return t;
+  }
+
+  /**
+   * What a tile's casters, or far pieces, hold (their kinds, each piece and where it stands, and for the far pieces
+   * their colours), hashed: a piece moved, turned, added, taken or recoloured is a different merge. (Strings of it
+   * all were a few milliseconds a sync on the warehouse map at 4× CPU.)
+   */
+  private casterSigOf(tile: TrackTile): string {
+    const h = new SigHash();
+    for (const [k, ids] of tile.casterIds) {
+      h.text(k);
+      for (const id of ids) this.hashPose(h, id);
+    }
+    return h.digest();
+  }
+
+  private farSigOf(tile: TrackTile): string {
+    const h = new SigHash();
+    for (const { far, ids } of tile.farEntries) {
+      h.text(far!.uuid);
+      for (const id of ids) {
+        this.hashPose(h, id);
+        h.number(this.colourOf(id).getHex());
+      }
+    }
+    return h.digest();
+  }
+
+  private hashPose(h: SigHash, id: number): void {
+    const p = this.layout.getPiece(id)!;
+    h.number(id);
+    h.number(p.pose.x);
+    h.number(p.y);
+    h.number(p.pose.z);
+    h.number(p.pose.heading);
+  }
+
+  /** A tile's plain pieces' shadow casters, merged into one mesh (seen by the shadow camera only). */
+  private mergeCasters(tile: TrackTile): void {
+    const parts: MergePart[] = [];
+    const m = new Matrix4();
+    for (const [casterKey, ids] of tile.casterIds) {
+      const [type, flipped] = casterKey.split("|");
+      const geometry = casterGeometry(type as PieceTypeId, flipped === "1")!;
+      parts.push({ geometry, matrices: ids.map((id) => this.pieceMatrixOf(id, m).clone()) });
+    }
+    if (parts.length === 0) return;
+    const g = mergeInstances(parts, false);
+    gpuOnlyGeometry(g);
+    const mesh = mergedMesh(g, this.casterMaterial);
+    mesh.castShadow = true;
+    mesh.layers.set(SHADOW_PROXY_LAYER);
+    mesh.userData.kind = "track-caster";
+    this.group.add(mesh);
+    tile.casterMerged = mesh;
+  }
+
+  /** A far tile's pieces' far versions merged into one mesh, in each piece's colour. */
+  private mergeFar(tile: TrackTile): void {
+    this.freeFar(tile);
+    const m = new Matrix4();
+    const parts: MergePart[] = tile.farEntries.map(({ ids, far }) => ({
+      geometry: far!,
+      matrices: ids.map((id) => this.pieceMatrixOf(id, m).clone()),
+      colours: ids.map((id) => this.colourOf(id)),
+    }));
+    const g = mergeInstances(parts, true);
+    gpuOnlyGeometry(g);
+    const mesh = mergedMesh(g, [this.mats.track, this.mats.trackCut]);
+    mesh.receiveShadow = true;
+    mesh.userData.kind = "track-far";
+    this.group.add(mesh);
+    tile.farMerged = mesh;
+    tile.farSig = this.farSigOf(tile);
+    tile.farDirty = false;
+  }
+
+  private pieceMatrixOf(id: number, m: Matrix4): Matrix4 {
+    const p = this.layout.getPiece(id)!;
+    return pieceMatrix(p.pose.x, p.y, p.pose.z, p.pose.heading, m);
+  }
+
+  private freeFar(tile: TrackTile): void {
+    if (!tile.farMerged) return;
+    this.group.remove(tile.farMerged);
+    tile.farMerged.geometry.dispose();
+    tile.farMerged.dispose();
+    tile.farMerged = null;
+  }
+
+  private freeTile(tile: TrackTile): void {
+    this.freeFar(tile);
+    if (tile.casterMerged) {
+      this.group.remove(tile.casterMerged);
+      tile.casterMerged.geometry.dispose();
+      tile.casterMerged.dispose();
+      tile.casterMerged = null;
+    }
+  }
+
+  private dropCasterMeshes(): void {
+    for (const { mesh } of this.casterMeshes.values()) {
+      this.group.remove(mesh);
+      mesh.dispose();
+    }
+    this.casterMeshes.clear();
+  }
+
+  /**
+   * Draw a tile unmerged till the next sync (pieces on it pulled along: `moveInstances` moves instances, which merged
+   * meshes don't have): its casters a mesh a kind again, its far pieces by their own meshes.
+   */
+  private splitTile(key: string): void {
+    const tile = this.tiles.get(key);
+    if (!tile || tile.split) return;
+    tile.split = true;
+    if (!tile.casterKinds) this.casterKindsOf(tile);
+    if (tile.casterMerged) tile.casterMerged.visible = false;
+    if (tile.farMerged) tile.farMerged.visible = false;
+    for (const { mesh } of tile.farEntries) mesh.visible = true;
+  }
+
+  /** A tile's casters a mesh a kind of piece (`casterMeshes`), for now: see `TrackTile.casterKinds`. */
+  private casterKindsOf(tile: TrackTile): void {
+    if (tile.casterIds.size === 0) return;
+    tile.casterKinds = true;
+    const m = new Matrix4();
+    for (const [casterKey, ids] of tile.casterIds) {
+      const [type, flipped] = casterKey.split("|");
+      const shadow = new InstancedMesh(casterGeometry(type as PieceTypeId, flipped === "1")!, this.casterMaterial, ids.length);
+      ids.forEach((id, i) => shadow.setMatrixAt(i, this.pieceMatrixOf(id, m)));
+      shadow.instanceMatrix.needsUpdate = true;
+      shadow.computeBoundingSphere();
+      shadow.castShadow = true;
+      shadow.layers.set(SHADOW_PROXY_LAYER);
+      shadow.raycast = () => {};
+      still(shadow);
+      this.group.add(shadow);
+      this.casterMeshes.set(casterKey, { mesh: shadow, ids });
+    }
+  }
+
+  /** A tile's casters a mesh a kind gone (merged now). */
+  private dropCasterKinds(tile: TrackTile): void {
+    tile.casterKinds = false;
+    for (const casterKey of tile.casterIds.keys()) {
+      const entry = this.casterMeshes.get(casterKey);
+      if (!entry) continue;
+      this.group.remove(entry.mesh);
+      entry.mesh.dispose();
+      this.casterMeshes.delete(casterKey);
+    }
   }
 
   private readonly outlines: Mesh[] = [];
@@ -1446,11 +1207,12 @@ export class TrackView {
       const p = this.hidden.has(id) ? undefined : this.layout.getPiece(id);
       if (!p || this.layout.isLifted(id)) continue;
       const levels = this.bridgeLevels(p);
-      const geometry = carvedGeometry(p.type, p.flipped, levels, this.archFloors(p, levels));
+      const geometry = carvedGeometry(p.type, p.flipped, levels, this.archFloors(p, levels), this.endSwaps.get(id), this.openIds.get(id));
       let outline = this.outlines[n];
       if (!outline) {
         outline = new Mesh(geometry, this.outlineMaterial);
         outline.matrixAutoUpdate = false;
+        outline.userData.ownMatrix = true;
         outline.renderOrder = 2;
         this.group.add(outline);
         this.outlines.push(outline);
@@ -1468,6 +1230,7 @@ export class TrackView {
         .multiply(new Matrix4().makeScale((size.x + grow * 2) / size.x, (size.y + grow) / size.y, (size.z + grow * 2) / size.z))
         .multiply(new Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z));
       outline.matrix.copy(pieceMatrix(p.pose.x, p.y, p.pose.z, p.pose.heading)).multiply(scale);
+      outline.matrixWorldNeedsUpdate = true;
     }
     // Spare outlines are kept for the next selection, hidden.
     for (let i = n; i < this.outlines.length; i++) this.outlines[i].visible = false;
@@ -1480,6 +1243,7 @@ export class TrackView {
 
   private syncLevers(swing?: (pieceId: number) => boolean): void {
     const live = new Set<number>();
+    this.signalPieces.length = 0;
     for (const id of this.layout.pieceIds()) {
       const p = this.layout.getPiece(id)!;
       const def = getPieceDef(p.type, p.flipped);
@@ -1488,6 +1252,7 @@ export class TrackView {
         // (A signal skin's post is its kit's model, drawn by `KitView`, its aspect shown by its moving parts.)
         if (kitOf(p.type)) continue;
         live.add(id);
+        this.signalPieces.push(id);
         // A signal piece: its post beside the far end on the right of the way it guards (clear of a road where
         // there's room), the arm up at clear and level at red.
         const signal = this.signalPost(id);
@@ -1495,7 +1260,9 @@ export class TrackView {
         const along = Math.abs(def.connectors[1].pose.x);
         post.position.set(this.clearX(p, [along - 20, along - 44, along - 68], SWITCH_LEVER_OFFSET + 4), 0, SWITCH_LEVER_OFFSET + 4);
         post.rotation.y = 0;
+        post.updateMatrix();
         signal.arm.rotation.x = this.signalClear?.(id) === false ? 0 : -SIGNAL_RAISED;
+        signal.arm.updateMatrix();
         signal.root.matrix.copy(pieceMatrix(p.pose.x, p.y, p.pose.z, p.pose.heading));
         signal.root.updateMatrixWorld(true);
         continue;
@@ -1506,9 +1273,10 @@ export class TrackView {
       if (!levers) this.levers.set(id, (levers = []));
       // (A tap on one says which: `corner`, for a wye's.)
       for (let k = levers.length; k < leverCount(def); k++) {
+        // (Not drawn itself: see `drawSwitchParts`.)
         const lever = new Mesh(this.leverGeometry, this.mats.lacquer("#e6b52c"));
-        lever.castShadow = true;
-        lever.userData = { kind: "switch-lever", pieceId: id, corner: k };
+        lever.visible = false;
+        lever.userData = { kind: "switch-lever", pieceId: id, corner: k, ownMatrix: true };
         lever.matrixAutoUpdate = false;
         this.group.add(lever);
         levers.push(lever);
@@ -1542,6 +1310,7 @@ export class TrackView {
       post.position.set(this.clearX(p, [6, 54, 84, 114, 144].filter((x) => x < trunk - 10), postSide * (SWITCH_LEVER_OFFSET + 4)), 0, postSide * (SWITCH_LEVER_OFFSET + 4));
       // Arm geometry points along +z; turn it to reach away from the track, then raise it for the branch.
       post.rotation.y = postSide < 0 ? Math.PI : 0;
+      post.updateMatrix();
       signal.root.matrix.copy(piece);
 
       // Two-way: leans toward the route set. Three-way: upright for straight on, leaning toward a curve. The chevrons
@@ -1588,6 +1357,8 @@ export class TrackView {
         this.signals.delete(id);
       }
     }
+    this.partsDirty = true;
+    this.drawSwitchParts();
   }
 
   /** Where a swing has got to: the lean, arm and chevrons drawn now. */
@@ -1599,6 +1370,30 @@ export class TrackView {
     const [a, b] = w.arrows;
     const arrows = a.map((v, i) => (i % 3 === 2 ? lerpAngle(v, b[i], ka) : v + (b[i] - v) * ka));
     return { lean: w.lean[0].map((l, i) => l + ((w.lean[1][i] ?? l) - l) * kl), arm: w.arm[0] + (w.arm[1] - w.arm[0]) * ka, arrows };
+  }
+
+  /** The signal pieces drawn here (not a kit's skin), as the last `syncLevers` found them: their arms show the aspect. */
+  private readonly signalPieces: number[] = [];
+
+  /**
+   * Set the signal pieces' arms to their aspects (`signalClear`): all an aspect change alone changes here
+   * (`syncSwitches` places every lever and post again). Into `out`: the pieces whose arm moved.
+   */
+  syncSignalArms(out: number[]): number[] {
+    out.length = 0;
+    for (const id of this.signalPieces) {
+      const signal = this.signals.get(id);
+      if (!signal) continue;
+      const x = this.signalClear?.(id) === false ? 0 : -SIGNAL_RAISED;
+      if (signal.arm.rotation.x === x) continue;
+      signal.arm.rotation.x = x;
+      signal.arm.updateMatrix();
+      signal.root.updateMatrixWorld(true);
+      out.push(id);
+      this.partsDirty = true;
+    }
+    this.drawSwitchParts();
+    return out;
   }
 
   /** Draw a switch's lever and signal arm as they stand now (part way over, while swinging). */
@@ -1615,7 +1410,9 @@ export class TrackView {
     }
     signal.root.matrix.copy(s.piece);
     signal.arm.rotation.x = at.arm;
+    signal.arm.updateMatrix();
     signal.root.updateMatrixWorld(true);
+    this.partsDirty = true;
   }
 
   /** Show or hide a switch's pin pegs, one in each lever (made the first time it's pinned): a pin holds all its levers. */
@@ -1625,12 +1422,13 @@ export class TrackView {
     if (!pegs) this.pins.set(id, (pegs = []));
     for (let k = pegs.length; k < levers.length; k++) {
       const peg = new Mesh(this.pinGeometry, this.mats.lacquer("#c8442f"));
-      peg.castShadow = true;
       peg.userData = { ...levers[k].userData };
+      still(peg);
       levers[k].add(peg);
       pegs.push(peg);
     }
     for (const peg of pegs) peg.visible = pinned;
+    this.partsDirty = true;
   }
 
   /**
@@ -1720,6 +1518,7 @@ export class TrackView {
       mesh.frustumCulled = false;
       mesh.raycast = () => {};
       mesh.userData.kind = "switch-arrows";
+      still(mesh);
       this.group.add(mesh);
       this.arrowMesh = mesh;
     }
@@ -1758,6 +1557,7 @@ export class TrackView {
       this.poseLever(id);
       this.placeArrows(id);
     }
+    this.drawSwitchParts();
     return this.swings.size > 0;
   }
 
@@ -1769,24 +1569,29 @@ export class TrackView {
       this.poseLever(id);
       this.placeArrows(id);
     }
+    this.drawSwitchParts();
   }
 
   /** A piece's semaphore (a switch's, or a signal piece's), made the first time it's wanted. */
-  private signalPost(id: number): { root: Group; arm: Group } {
+  private signalPost(id: number): { root: Group; arm: Group; parts: Mesh[] } {
     let signal = this.signals.get(id);
     if (signal) return signal;
     const root = new Group();
     root.matrixAutoUpdate = false;
+    root.userData.ownMatrix = true;
     const parts = this.signalParts;
     const post = new Group();
-    post.add(this.part(parts.base, this.mats.naturalWood, id), this.part(parts.post, this.mats.lacquer("#f6f1e6"), id), this.part(parts.cap, this.mats.magnet, id));
+    const drawn = [this.part(parts.base, this.mats.naturalWood, id, "base"), this.part(parts.post, this.mats.lacquer("#f6f1e6"), id, "post"), this.part(parts.cap, this.mats.magnet, id, "cap")];
+    post.add(...drawn);
     const arm = new Group();
     arm.position.y = SIGNAL_HEIGHT - 8;
-    arm.add(this.part(parts.arm, this.mats.lacquer("#c8442f"), id), this.part(parts.stripe, this.mats.lacquer("#f6f1e6"), id));
+    const arms = [this.part(parts.arm, this.mats.lacquer("#c8442f"), id, "arm"), this.part(parts.stripe, this.mats.lacquer("#f6f1e6"), id, "stripe")];
+    arm.add(...arms);
     post.add(arm);
     root.add(post);
     this.group.add(root);
-    signal = { root, arm };
+    signal = { root, arm, parts: [...drawn, ...arms] };
+    stillTree(root);
     this.signals.set(id, signal);
     return signal;
   }
@@ -1822,12 +1627,107 @@ export class TrackView {
     return xs.find((x) => !onRoad(p.pose.x + c * x - s * z, p.pose.z + s * x + c * z)) ?? xs[0];
   }
 
-  /** A signal part; tapping it flips the switch, like the lever (a signal piece's: holds it at red, or lets it go). */
-  private part(geometry: BufferGeometry, material: Material, pieceId: number): Mesh {
+  /**
+   * A signal part; tapping it flips the switch, like the lever (a signal piece's: holds it at red, or lets it go). Not
+   * drawn itself: picked, and posed, and drawn with every other signal's (`drawSwitchParts`).
+   */
+  private part(geometry: BufferGeometry, material: Material, pieceId: number, part: SwitchPart): Mesh {
     const m = new Mesh(geometry, material);
-    m.castShadow = true;
-    m.userData = { kind: "switch-lever", pieceId };
+    m.visible = false;
+    m.userData = { kind: "switch-lever", pieceId, part };
     return m;
+  }
+
+  /**
+   * The switches' levers, pin pegs and semaphores as drawn: an instanced mesh a part for all of them on a track tile
+   * (a draw each in the main and shadow passes, where each switch drew six: zoomed out on a big map, a third of the
+   * track's draws; a tile out of view, or out of the shadow camera's, draws none). Their own meshes (`levers`, `pins`,
+   * `signals`) stay, unseen: what a tap hits, and what's posed; their world matrices are copied in here when any moved
+   * (`partsDirty`: a sync, a swing's step, an aspect, a pull-along).
+   */
+  private readonly partMeshes = new Map<string, InstancedMesh>();
+  private partsDirty = false;
+  private readonly partLists = new Map<string, Object3D[]>();
+
+  private drawSwitchParts(): void {
+    if (!this.partsDirty) return;
+    this.partsDirty = false;
+    for (const list of this.partLists.values()) list.length = 0;
+    const listOf = (id: number, part: SwitchPart) => {
+      const p = this.layout.getPiece(id)!;
+      const key = `${part}|${Math.floor(p.pose.x / TRACK_TILE_WIDTH)},${Math.floor(p.pose.z / TRACK_TILE_DEPTH)}`;
+      let list = this.partLists.get(key);
+      if (!list) this.partLists.set(key, (list = []));
+      return list;
+    };
+    for (const [id, levers] of this.levers) {
+      for (const lever of levers) {
+        lever.updateMatrixWorld(true);
+        listOf(id, "lever").push(lever);
+        for (const pin of lever.children) if (pin.visible) listOf(id, "pin").push(pin);
+      }
+    }
+    for (const [id, signal] of this.signals) {
+      if (!signal.root.visible) continue;
+      signal.root.updateMatrixWorld(true);
+      for (const part of signal.parts) listOf(id, part.userData.part as SwitchPart).push(part);
+    }
+    for (const [key, list] of this.partLists) {
+      let mesh = this.partMeshes.get(key);
+      if (list.length === 0) {
+        this.partLists.delete(key);
+        if (mesh) {
+          this.group.remove(mesh);
+          mesh.dispose();
+          this.partMeshes.delete(key);
+        }
+        continue;
+      }
+      if (!mesh || mesh.instanceMatrix.count < list.length) {
+        if (mesh) {
+          this.group.remove(mesh);
+          mesh.dispose();
+        }
+        mesh = this.partMesh(key.split("|")[0] as SwitchPart, Math.max(4, Math.ceil(list.length * 1.5)));
+        this.partMeshes.set(key, mesh);
+        this.group.add(mesh);
+      }
+      mesh.count = list.length;
+      for (let i = 0; i < list.length; i++) mesh.setMatrixAt(i, list[i].matrixWorld);
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
+  }
+
+  /**
+   * One part's instanced mesh, room for `n`. The lacquered parts are drawn white with their colour per instance (as the
+   * buffer stops are: the same shader program), the wood one too (as the track: its program).
+   */
+  private partMesh(part: SwitchPart, n: number): InstancedMesh {
+    const sp = this.signalParts;
+    const white = this.mats.lacquer("#ffffff");
+    const [geometry, material, colour] = (
+      {
+        lever: [this.leverGeometry, white, "#e6b52c"],
+        pin: [this.pinGeometry, white, "#c8442f"],
+        base: [sp.base, this.mats.naturalWood, "#ffffff"],
+        post: [sp.post, white, "#f6f1e6"],
+        cap: [sp.cap, this.mats.magnet, null],
+        arm: [sp.arm, white, "#c8442f"],
+        stripe: [sp.stripe, white, "#f6f1e6"],
+      } as const
+    )[part];
+    const mesh = new InstancedMesh(geometry, material, n);
+    if (colour) {
+      const c = new Color(colour);
+      for (let i = 0; i < n; i++) mesh.setColorAt(i, c);
+    }
+    // (As their own meshes were: casting shadows, not taking them.)
+    mesh.castShadow = true;
+    still(mesh);
+    mesh.raycast = () => {};
+    mesh.userData.kind = "switch-parts";
+    return mesh;
   }
 
   /**
@@ -1860,10 +1760,12 @@ export class TrackView {
     const m = new Matrix4();
     const moved = new Set(ids);
     this.placeEndBoards(moved);
+    // (Their tiles drawn unmerged till the next sync: a merged mesh has no instances to move.)
+    for (const entry of this.meshes.values()) if (!this.tiles.get(entry.tile)?.split && entry.ids.some((id) => moved.has(id))) this.splitTile(entry.tile);
     for (const id of moved) {
       const p = this.layout.getPiece(id);
       if (!p) continue;
-      for (const entry of [...this.meshes.values(), ...(this.bufferMesh ? [this.bufferMesh] : [])]) {
+      for (const entry of [...this.meshes.values(), ...this.casterMeshes.values(), ...(this.bufferMesh ? [this.bufferMesh] : [])]) {
         const i = entry.ids.indexOf(id);
         if (i === -1) continue;
         entry.mesh.setMatrixAt(i, pieceMatrix(p.pose.x, p.y, p.pose.z, p.pose.heading, m));
@@ -1881,6 +1783,7 @@ export class TrackView {
       this.poseLever(id);
       this.placeArrows(id);
     }
+    this.drawSwitchParts();
     this.syncOutline();
   }
 
@@ -1941,19 +1844,37 @@ export class TrackView {
     for (const { mesh, ids } of this.meshes.values()) if (mesh === object && instanceId !== undefined) return ids[instanceId];
     if (this.bufferMesh && this.bufferMesh.mesh === object && instanceId !== undefined) return this.bufferMesh.ids[instanceId];
     if (this.flagMeshes.includes(object as InstancedMesh) && instanceId !== undefined) return this.flagIds[instanceId];
-    if (this.pegMesh && this.pegMesh === object && instanceId !== undefined) return this.pegOwners[instanceId];
+    if (instanceId !== undefined) for (const { mesh, pegs } of this.pegMeshes.values()) if (mesh === object) return this.pegOwners[pegs[instanceId]];
     return -1;
   }
 
   /** Free this view's GPU buffers (piece geometry is a shared cache and is kept). */
   dispose(): void {
+    liveViews.delete(this);
     for (const { mesh } of this.meshes.values()) mesh.dispose();
     this.meshes.clear();
+    for (const { mesh } of this.casterMeshes.values()) mesh.dispose();
+    this.casterMeshes.clear();
+    for (const tile of this.tiles.values()) this.freeTile(tile);
+    this.tiles.clear();
+    for (const mesh of this.partMeshes.values()) mesh.dispose();
+    this.partMeshes.clear();
     this.bufferMesh?.mesh.dispose();
     this.bufferMesh = null;
-    this.pegMesh?.dispose();
-    this.pegMesh = null;
+    // (The turnback flags' meshes and their pole and pennant: left, a box and a cylinder stayed on the GPU a game
+    // switched from a map with turnbacks.)
+    for (const f of this.flagMeshes) f.dispose();
+    this.flagMeshes = [];
+    this.flagParts.pole.dispose();
+    this.flagParts.flag.dispose();
+    for (const { mesh } of this.pegMeshes.values()) mesh.dispose();
+    this.pegMeshes.clear();
     this.leverGeometry.dispose();
+    // (Its own parts for signals and end boards: left, they stayed on the GPU a game switched.)
+    for (const mesh of this.endBoards) mesh.dispose();
+    this.endBoards = [];
+    for (const g of Object.values(this.endParts)) g.dispose();
+    for (const g of Object.values(this.signalParts)) g.dispose();
     this.arrowMesh?.dispose();
     this.arrowMesh = null;
     for (const g of this.arrowGeometries) g.dispose();
@@ -1968,69 +1889,20 @@ export class TrackView {
    */
   /**
    * Start carving every kind of piece in background workers, largest first, then the taller arches; pieces saved
-   * from an earlier visit to this build aren't carved again. Resolves once they're under way: `whenBuilt` waits for
+   * from an earlier visit aren't carved again. Resolves once they're under way: `whenBuilt` waits for
    * (and hurries) the ones wanted now.
    */
-  static async carveInBackground(types: readonly PieceTypeId[]): Promise<void> {
-    for (const [store, list] of [["pieces", carving.pieces], ["arches", carving.arches]] as const) {
-      for (const r of (await loadCached<PieceResult[]>(store, __BUILD_ID__)) ?? []) {
-        if (!geometryCache.has(resultKey(r))) geometryCache.set(resultKey(r), geometryOf(r));
-        list.push(r);
-      }
-    }
-    // No workers: pieces are carved when first wanted (as before).
-    if (carving.broken) return;
-    const kinds = types.filter(carvedInBackground);
-    const cost = (t: PieceTypeId) => getPieceDef(t, false).paths.reduce((n, p) => n + pathLength(p.geom), 0) * getPieceDef(t, false).paths.length;
-    const jobs: PieceJob[] = kinds.map((t) => ({ type: t, levels: baseLevels(t) })).sort((a, b) => cost(b.type) - cost(a.type));
-    for (const t of kinds) {
-      if (!canStandOnArches(t)) continue;
-      for (let levels = baseLevels(t) + 1; levels <= MAX_BRIDGE_LEVELS; levels++) {
-        jobs.push({ type: t, levels });
-        // Mirrored pieces are cheap to make from the plain one; a flip that swaps the ends is carved afresh.
-        if (flipSwapsEnds(t)) jobs.push({ type: t, levels, flipped: true });
-      }
-    }
-    carving.queue.push(...jobs.filter((j) => !geometryCache.has(resultKey(j))));
-    carving.started = true;
-    startWorkers(Math.max(1, Math.min((navigator.hardwareConcurrency || 4) - 1, 6)));
+  static carveInBackground(types: readonly PieceTypeId[]): Promise<void> {
+    return carveInBackground(types);
   }
 
   /** Resolves once this kind of piece is carved (not a stand-in): for pictures of it. */
   static whenBuilt(type: PieceTypeId): Promise<void> {
-    const job = { type, levels: baseLevels(type) };
-    if (geometryCache.has(resultKey(job)) || !carving.started) return Promise.resolve();
-    // Carved here when wanted: once the carver's in (`carver.ts`).
-    if (carving.broken || !carvedInBackground(type)) return modelRails(type) ? Promise.resolve() : loadCarver();
-    return new Promise((resolve) => hurry(job, resolve));
+    return whenBuilt(type);
   }
 
   /** Make sure these kinds of piece (both ways round) are ready, or waiting for their turn with a stand-in shown. */
   static prebuild(types: readonly PieceTypeId[]): void {
-    for (const t of types) {
-      const levels = baseLevels(t);
-      carvedGeometry(t, false, levels);
-      carvedGeometry(t, true, levels);
-    }
+    prebuildPieces(types);
   }
-}
-
-/** A piece's geometry built in a worker (or saved from an earlier visit). */
-function geometryOf(r: PieceResult): BufferGeometry {
-  const g = new BufferGeometry();
-  for (const a of r.attributes) g.setAttribute(a.name, new BufferAttribute(a.array, a.itemSize));
-  if (r.index) g.setIndex(new BufferAttribute(r.index, 1));
-  for (const gr of r.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
-  g.computeBoundingBox();
-  g.computeBoundingSphere();
-  return g;
-}
-
-const resultKey = (r: PieceJob): string => `${r.type}:${r.flipped ? "f" : "n"}:${r.levels}${floorsKey(r.floors)}`;
-
-/** A stand-in mesh for a piece (held, settling, shrinking away). Pass [face, groove] materials for real wood. */
-export function ghostMesh(type: PieceTypeId, flipped: boolean, material: Material | Material[], levels = 0, floors: readonly number[] | null = null): Mesh {
-  const mesh = new Mesh(pieceGeometry(type, flipped, levels, floors), material);
-  mesh.renderOrder = 10;
-  return mesh;
 }

@@ -4,7 +4,8 @@
     "map": "features.txt",
     "tiers": [
       "mobile",
-      "desktop"
+      "desktop",
+      "warehouse"
     ],
     "leakTiers": [
       "mobile"
@@ -12,7 +13,11 @@
     "cycles": 4,
     "pixelRatio": {
       "mobile": 2,
-      "desktop": 1
+      "desktop": 1,
+      "warehouse": 2
+    },
+    "maps": {
+      "warehouse": "warehouse.txt"
     }
   },
   "kinds": {
@@ -39,14 +44,16 @@
     "mobile.gpu.totalMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 189.9,
-      "max": 201.3
+      "measured": 197.7,
+      "max": 209.6,
+      "why": "+20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%. Before: Tightened on 2026-11-14: towns in rows draw about a third of the triangles the houses did."
     },
     "mobile.gpu.geometryMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 64.3,
-      "max": 68.2
+      "measured": 45.9,
+      "max": 49,
+      "why": "Tightened on 2026-12-22: a town's row building is kept once and coloured as it's drawn (row-paint.ts), not once for every colour; with old saves' roofs in their palette's colours too. 52.4 to 45.9 MB."
     },
     "mobile.gpu.texturesMB": {
       "kind": "size",
@@ -57,8 +64,9 @@
     "mobile.gpu.targetsMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 109.5,
-      "max": 117
+      "measured": 131.4,
+      "max": 139.3,
+      "why": "+20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%."
     },
     "mobile.gpu.canvasMB": {
       "kind": "size",
@@ -69,20 +77,23 @@
     "mobile.js.heapMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 39.9,
-      "max": 43
+      "measured": 45.4,
+      "max": 48.1,
+      "why": "+0.6 MB (mobile) on 2026-11-26: save safety (spec 2026-11-26-save-safety.md). The write guard keeps the stored railway's text it last wrote or loaded (the features map's: 121 K chars) to tell, by a string compare, whether what's stored is its own, plus the backups' and guard's code. Branch 45.6 / 45.4 / 45.1 over three runs, main 44.8 the same day; desktop unchanged (45.3 / 45.8 against main's 45.5). Before: +1.1 MB (mobile), +1.9 MB (desktop) on 2026-11-14: towns in rows. The row model set (rows.glb: 91 models, 1,741 nodes; each house four ways for its storeys, 23 civic models) is held beside the buildings set. Main was 41.5 / 41.6 before it. The GPU's geometry fell 8.7 / 9.5 MB and the ArrayBuffers 11.3 / 11.5 MB with it (a row has about a third of a house's triangles)."
     },
     "mobile.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 156.9,
-      "max": 166.3
+      "measured": 125,
+      "max": 133,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 137.2, branch 125; max from one run, max = measured + the kind's margin. Before: Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "mobile.counts.geometries": {
       "kind": "count",
       "unit": "",
-      "measured": 711,
-      "max": 754
+      "measured": 630,
+      "max": 662,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 670, branch 630; max from one run, max = measured + the kind's margin."
     },
     "mobile.counts.textures": {
       "kind": "count",
@@ -100,8 +111,9 @@
     "mobile.counts.glBuffers": {
       "kind": "count",
       "unit": "",
-      "measured": 3135,
-      "max": 3324
+      "measured": 2814,
+      "max": 2955,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 2923, branch 2814; max from one run, max = measured + the kind's margin."
     },
     "mobile.counts.glTextures": {
       "kind": "count",
@@ -143,14 +155,16 @@
     "desktop.gpu.totalMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 284.9,
-      "max": 302
+      "measured": 276.7,
+      "max": 293.3,
+      "why": "Tightened on 2026-11-14: towns in rows draw about a third of the triangles the houses did."
     },
     "desktop.gpu.geometryMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 68.3,
-      "max": 72.4
+      "measured": 50.8,
+      "max": 54,
+      "why": "Tightened on 2026-12-22: a town's row building is kept once and coloured as it's drawn (row-paint.ts), not once for every colour; with old saves' roofs in their palette's colours too. 59.1 to 50.8 MB (54.5 with every old roof red)."
     },
     "desktop.gpu.texturesMB": {
       "kind": "size",
@@ -173,20 +187,23 @@
     "desktop.js.heapMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 40.5,
-      "max": 43
+      "measured": 47.0,
+      "max": 50.6,
+      "why": "+0.7 MB on 2026-12-04, and a margin: the max set on 2026-11-29 (46.3) was that day's highest run with none (46.1 to 46.3), against the 6% rule. Main (8f96a47) desktop over three runs 47.7 / 47.0 / 46.3 MB (this container, e2e running beside it), 46.7 to 46.8 elsewhere; 334395a the same way 46.2 / 45.7. Not a leak and not one feature's state: by heap snapshots (334395a against main), of the growth about two thirds is V8's compiled code (code +1.0 MB minified, +0.4 MB unminified: JIT machine code and bytecode for 82 KB more bundle, 3,498 to 3,580 KB, from delivery history, stock levels, halt names, imports, the seaport, tray shelves, the sky check), the rest small objects spread over 13 more geometries (663 to 676), one more program and their meshes, no class over 50 KB. Memory fell in all: GPU 273.3 to 270.6 MB, ArrayBuffers 163.9 to 155.2 MB. Max: the highest run +6%. Before: +0.1 MB on 2026-11-29: the Summit (the game arc's first wonder) and the coin sinks (fairs, overhauls, the Royal shed, the harbour market), their wiring in main and the HUD; 46.2 MB measured. Before that: +1.1 MB (mobile), +1.9 MB (desktop) on 2026-11-14: towns in rows. The row model set (rows.glb: 91 models, 1,741 nodes; each house four ways for its storeys, 23 civic models) is held beside the buildings set. Main was 41.5 / 41.6 before it. The GPU's geometry fell 8.7 / 9.5 MB and the ArrayBuffers 11.3 / 11.5 MB with it (a row has about a third of a house's triangles)."
     },
     "desktop.js.arrayBuffersMB": {
       "kind": "size",
       "unit": "MB",
-      "measured": 171.2,
-      "max": 181.5
+      "measured": 144.6,
+      "max": 154,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 151.4, branch 144.6; max from one run, max = measured + the kind's margin. Before: Tightened on 2026-12-05: 3D triangle pass 3 (PR 71) cut the GLB packs and the cargo ship and tug; against main the same day, geometry -1.1%, ArrayBuffers -2.6% (mobile) and -3.1% (desktop)."
     },
     "desktop.counts.geometries": {
       "kind": "count",
       "unit": "",
-      "measured": 739,
-      "max": 784
+      "measured": 675,
+      "max": 709,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 699, branch 675; max from one run, max = measured + the kind's margin."
     },
     "desktop.counts.textures": {
       "kind": "count",
@@ -204,8 +221,9 @@
     "desktop.counts.glBuffers": {
       "kind": "count",
       "unit": "",
-      "measured": 3252,
-      "max": 3448
+      "measured": 3033,
+      "max": 3185,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 3109, branch 3033; max from one run, max = measured + the kind's margin."
     },
     "desktop.counts.glTextures": {
       "kind": "count",
@@ -213,6 +231,85 @@
       "measured": 52,
       "max": 55,
       "why": "+3 on 2026-11-06: the secret sites (ae38f28) are drawn by their own PropsView, three BatchedMeshes (a material each), and each BatchedMesh holds two small data textures (its matrices, 16x16 float, and its indirect index, 8x8): about 12 KB in all. Their geometry was trimmed (batches start small) instead."
+    },
+    "warehouse.gpu.totalMB": {
+      "kind": "size",
+      "unit": "MB",
+      "measured": 246.1,
+      "max": 260.9,
+      "why": "+20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%. Before: The phone page on a player's late map (tools/perf/maps/warehouse.txt), 2026-12-07: three runs' highest plus the margin."
+    },
+    "warehouse.gpu.geometryMB": {
+      "kind": "size",
+      "unit": "MB",
+      "measured": 81.5,
+      "max": 87,
+      "why": "Tightened on 2026-12-22: a town's row building is kept once and coloured as it's drawn (row-paint.ts), not once for every colour; with old saves' roofs in their palette's colours too. On the warehouse map, 81.5 MB."
+    },
+    "warehouse.gpu.texturesMB": {
+      "kind": "size",
+      "unit": "MB",
+      "measured": 11,
+      "max": 12
+    },
+    "warehouse.gpu.targetsMB": {
+      "kind": "size",
+      "unit": "MB",
+      "measured": 131.4,
+      "max": 139.3,
+      "why": "+20 MB on 2026-12-08: the shadow split (src/render/stage.ts ShadowSplit, report 2026-12-08-running-cpu.md). The still casters' shadow depth is kept in a second target the shadow map's size, so a frame where only trains (and what moves with them) moved draws their shadows alone over a copy of it: 16 MB of depth and its 4 MB one-byte colour attachment at the mobile tier's 2048². Desktop's 4096² isn't split (80 MB): unchanged. Measured once on the branch, max = measured + 6%."
+    },
+    "warehouse.gpu.canvasMB": {
+      "kind": "size",
+      "unit": "MB",
+      "measured": 5.8,
+      "max": 6.8
+    },
+    "warehouse.js.heapMB": {
+      "kind": "size",
+      "unit": "MB",
+      "measured": 61.1,
+      "max": 65,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 66.5, branch 61.1; max from one run, max = measured + the kind's margin."
+    },
+    "warehouse.js.arrayBuffersMB": {
+      "kind": "size",
+      "unit": "MB",
+      "measured": 218.6,
+      "max": 235,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 256.3, branch 218.6; max from one run, max = measured + the kind's margin."
+    },
+    "warehouse.counts.geometries": {
+      "kind": "count",
+      "unit": "",
+      "measured": 912,
+      "max": 958,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 953, branch 912; max from one run, max = measured + the kind's margin."
+    },
+    "warehouse.counts.textures": {
+      "kind": "count",
+      "unit": "",
+      "measured": 55,
+      "max": 58
+    },
+    "warehouse.counts.programs": {
+      "kind": "count",
+      "unit": "",
+      "measured": 68,
+      "max": 72
+    },
+    "warehouse.counts.glBuffers": {
+      "kind": "count",
+      "unit": "",
+      "measured": 4380,
+      "max": 4599,
+      "why": "Tightened on 2026-12-10: memory P5 (far detail holds its meshes weakly, the track's pegged copies drawn-only but for positions and index, its one-placement pieces bounded, noise tables bounded, touches and tunnels drawn-only). Main the same day 4556, branch 4380; max from one run, max = measured + the kind's margin."
+    },
+    "warehouse.counts.glTextures": {
+      "kind": "count",
+      "unit": "",
+      "measured": 59,
+      "max": 62
     }
   }
 }

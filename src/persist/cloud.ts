@@ -1,6 +1,7 @@
 import { MODES, type GameMode } from "../game/modes";
 import { describeRailway, KnownCodes, type CurrentCode } from "./cloud-known";
 import { newCode, parseCode } from "./sync-code";
+import { timeLocale } from "../i18n";
 
 /**
  * Cloud saves: each mode's railway (its storage keys, see `modeKeys`) sent, gzipped, to the Worker in `cloud/` under
@@ -30,6 +31,8 @@ export const PROGRESS_EVERY_MS = 60_000;
 export type EditKind = "layout" | "progress";
 /** A bundle no bigger than this goes with `keepalive` as the page closes (browsers allow 64 KB in all). */
 const KEEPALIVE_MAX = 60_000;
+/** Unanswered copies remembered (`ModeMeta.sentAt`): one stored, then offline for a while, a try a round. */
+const SENT_MAX = 20;
 const META_KEY = "woodrail.cloud.v1";
 const backupKey = (mode: GameMode): string => `woodrail.cloud.backup.${mode}`;
 /** The mergeable keys as this device last synced them (sent or taken): what a merge counts each side's change from. */
@@ -69,13 +72,16 @@ export type Reply<T> = { ok: true; value: T } | { ok: false; status: number };
 export interface CloudBackend {
   /** The cloud's clock less this device's, as last heard (ms; 0 till then): how far off this one is. */
   readonly clockOffset?: number;
-  head(code: string, mode: GameMode): Promise<Reply<RemoteMeta | null>>;
-  get(code: string, mode: GameMode): Promise<Reply<{ meta: RemoteMeta; bytes: Uint8Array } | null>>;
+  /** `prev`: the copy the cloud keeps one step back (the railway as it was before the player last sat down to play). */
+  head(code: string, mode: GameMode, prev?: boolean): Promise<Reply<RemoteMeta | null>>;
+  get(code: string, mode: GameMode, prev?: boolean): Promise<Reply<{ meta: RemoteMeta; bytes: Uint8Array } | null>>;
   /**
    * Stored only if the copy there is still `base` (its `savedAt`; 0: none), else a 409. `kind`: has it a layout edit
-   * (since the copy it was made from)? The answer: when the cloud stored it, by its clock (0: not said).
+   * (since the copy it was made from)? `keepPrev`: the copy it replaces is kept one step back (a restore's first copy
+   * up: the one it went back from stays there to go back to). The answer: when the cloud stored it, by its clock (0:
+   * not said).
    */
-  put(code: string, mode: GameMode, bytes: Uint8Array, meta: RemoteMeta, base: number, edit: { kind: EditKind; at: number }, keepalive: boolean): Promise<Reply<{ storedAt: number }>>;
+  put(code: string, mode: GameMode, bytes: Uint8Array, meta: RemoteMeta, base: number, edit: { kind: EditKind; at: number; keepPrev?: boolean }, keepalive: boolean): Promise<Reply<{ storedAt: number }>>;
 }
 
 export type KeyStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -102,10 +108,13 @@ interface ModeMeta {
   /** When the cloud stored the copy this device last sent or took, by the cloud's clock (0: not known). */
   remoteStoredAt: number;
   /**
-   * The copy last sent, until the cloud's answer is in (its `savedAt`; 0: none). A copy sent with `keepalive` as the
-   * page closed has no answer here: found in the cloud at the next start, it's known as this device's own.
+   * The copies sent since the cloud last answered one (their `savedAt`s, the last `SENT_MAX`). A copy sent with
+   * `keepalive` as the page closed has no answer here: found in the cloud later, it's known as this device's own, even
+   * with others sent (and turned away) after it. (One number, 0 for none, in an older build's.)
    */
-  sentAt: number;
+  sentAt: number[];
+  /** A restore's: the next copy up asks the cloud to keep the one it replaces one step back (`CloudBackend.put`). */
+  keepPrev?: boolean;
 }
 
 interface Meta {
@@ -124,13 +133,30 @@ export type CloudStatus =
   | { kind: "newer" };
 
 /** What happened to a mode's railway when the cloud was checked (for a toast), or null: nothing to say. */
-export type SyncNote = "took-cloud" | "kept-here" | "both-changed" | "newer" | null;
+export type SyncNote = "took-cloud" | "kept-here" | "both-changed" | "newer" | "other-game" | null;
 
-export type UseCodeResult = { ok: true; took: GameMode[] } | { ok: false; error: "malformed" | "nothing" | "offline" | "newer" };
+/**
+ * Game mode's games (`persist/slots.ts`): the open one syncs, and a copy of another game is never merged with nor
+ * written over it. Such a copy is parked here as that game (`keepOther`); one taken into storage on purpose (a code
+ * typed, a restore) has the open game parked first (`parkOpen`).
+ */
+export interface CloudSlots {
+  /** Is this copy of the mode's keys another game than the open one? */
+  isOther(mode: GameMode, keys: Readonly<Record<string, string | null | undefined>>): boolean;
+  /** Park another game's copy here. False: not now (no room), tried again later. */
+  keepOther(mode: GameMode, keys: Record<string, string>, savedAt: number): Promise<boolean>;
+  /** Park the open game before another's keys are written over it. False: no room (nothing's written). */
+  parkOpen(mode: GameMode): Promise<boolean>;
+}
+
+/** `tries`: the cloud turned the lookup away (too many tries from this connection a minute: wrong codes count most). */
+export type UseCodeResult = { ok: true; took: GameMode[] } | { ok: false; error: "malformed" | "nothing" | "offline" | "newer" | "tries" };
 
 export interface CloudOptions {
   /** How progress is merged (none: a conflict is always one copy or the other). */
   merge?: Merger | null;
+  /** Game mode's games (none: one railway a mode, as before). */
+  slots?: CloudSlots | null;
   backend: CloudBackend;
   storage: KeyStore;
   /** Each mode's storage keys (`modeKeys`): the first is its autosave. */
@@ -138,6 +164,10 @@ export interface CloudOptions {
   saveVersion: number;
   /** Turn on by itself the first time the player builds (`autoOn`), unless they turned it off. */
   auto?: boolean;
+  /** The railways here are another page's now (a newer tab: `page-claim.ts`): nothing more is sent from this one. */
+  stopped?: () => boolean;
+  /** Asked to make room when a backup doesn't fit (a game's earlier version let go: `BackupStore.freeOne`). False: none to let go. */
+  freeRoom?: (() => boolean) | null;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
@@ -168,6 +198,10 @@ export class CloudSync {
    * it again: the coins earned counted twice.
    */
   private reloading = false;
+  /** Nothing more goes from this page. */
+  private get over(): boolean {
+    return this.reloading || this.o.stopped();
+  }
   private _status: CloudStatus;
   onStatus: (s: CloudStatus) => void = () => {};
   /** A mode's railway was changed elsewhere too while this one was played: theirs is kept as the backup. */
@@ -195,7 +229,10 @@ export class CloudSync {
   constructor(opts: CloudOptions) {
     this.o = {
       merge: null,
+      slots: null,
       auto: false,
+      stopped: () => false,
+      freeRoom: null,
       now: () => Date.now(),
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (t) => clearTimeout(t as number),
@@ -277,8 +314,9 @@ export class CloudSync {
       this.timer = null;
       this.due = Infinity;
     }
-    if (!this.meta.code || this.reloading) return;
-    const run = Promise.all(MODES.map((m) => this.upload(m, leaving))).then(() => {});
+    if (!this.meta.code || this.over) return;
+    // (One that fails, as its packing can when the page goes: still to send, with the next round or edit.)
+    const run = Promise.all(MODES.map((m) => this.upload(m, leaving).catch(() => {}))).then(() => {});
     this.flushing = run;
     await run;
     // (Nothing there was to send.)
@@ -408,6 +446,7 @@ export class CloudSync {
 
   private async takeCode(code: string): Promise<UseCodeResult> {
     const heads = await Promise.all(MODES.map((m) => this.o.backend.head(code, m)));
+    if (heads.some((h) => !h.ok && h.status === 429)) return { ok: false, error: "tries" };
     if (heads.some((h) => !h.ok)) return { ok: false, error: "offline" };
     const remote = heads.map((h) => (h.ok ? h.value : null));
     if (remote.every((r) => r === null)) return { ok: false, error: "nothing" };
@@ -424,7 +463,10 @@ export class CloudSync {
       if (!got.ok || !got.value) return { ok: false, error: "offline" };
       const bundle = await this.readBundle(got.value.bytes, mode);
       if (!bundle) return { ok: false, error: "offline" };
-      if (this.o.storage.getItem(this.o.keys[mode][0]) !== null) await this.keepBackup(mode, this.bundleHere(mode, this.meta.modes[mode].changedAt || this.o.now()));
+      // (Another game than the open one: that one's parked in Your games, not only kept as the backup.)
+      const parked = !!this.o.slots?.isOther(mode, bundle.keys);
+      if (parked && !(await this.o.slots!.parkOpen(mode))) return { ok: false, error: "offline" };
+      if (this.o.storage.getItem(this.o.keys[mode][0]) !== null && !(await this.keepBackup(mode, this.bundleHere(mode, this.meta.modes[mode].changedAt || this.o.now()))) && !parked) return { ok: false, error: "offline" };
       if (!this.apply(bundle)) return { ok: false, error: "offline" };
       this.writeBase(mode, bundle.keys);
       this.known.used(code, this.o.now());
@@ -480,14 +522,58 @@ export class CloudSync {
       if (!b) return false;
       const bundle = await this.readBundle(fromBase64(b.data), mode);
       if (!bundle) return false;
+      const parked = !!this.o.slots?.isOther(mode, bundle.keys);
+      if (parked && !(await this.o.slots!.parkOpen(mode))) return false;
       const m = this.meta.modes[mode];
-      await this.keepBackup(mode, this.bundleHere(mode, m.changedAt || this.o.now()));
+      if (!(await this.keepBackup(mode, this.bundleHere(mode, m.changedAt || this.o.now()))) && !parked) return false;
       if (!this.apply(bundle)) return false;
+      this.meta.modes[mode].keepPrev = true;
       this.edited(mode);
       return true;
     } finally {
       this.working = false;
     }
+  }
+
+  /**
+   * The copy the cloud keeps one step back for the code in use (the railway as it was before the player last sat down
+   * to play): when it was saved, or null: none (or not now: offline, cloud off, or it's the copy here already).
+   */
+  async earlier(mode: GameMode): Promise<{ savedAt: number } | null> {
+    const code = this.meta.code;
+    if (!code) return null;
+    const h = await this.o.backend.head(code, mode, true);
+    if (!h.ok || !h.value || h.value.saveVersion > this.o.saveVersion || h.value.savedAt === this.meta.modes[mode].remoteSavedAt) return null;
+    return { savedAt: h.value.savedAt };
+  }
+
+  /**
+   * Go back to the cloud's earlier copy (`earlier`): it becomes the mode's railway, the one here kept as the backup,
+   * and it goes up at once asking the cloud to keep the one it replaces one step back, so going back can be undone the
+   * same way, from this device or another. False: it couldn't (offline, gone, no room).
+   */
+  async restoreEarlier(mode: GameMode): Promise<boolean> {
+    const code = this.meta.code;
+    if (!code || this.working) return false;
+    this.working = true;
+    try {
+      const got = await this.o.backend.get(code, mode, true);
+      if (!got.ok || !got.value || got.value.meta.saveVersion > this.o.saveVersion) return false;
+      const bundle = await this.readBundle(got.value.bytes, mode);
+      if (!bundle) return false;
+      const parked = !!this.o.slots?.isOther(mode, bundle.keys);
+      if (parked && !(await this.o.slots!.parkOpen(mode))) return false;
+      const m = this.meta.modes[mode];
+      if (this.o.storage.getItem(this.o.keys[mode][0]) !== null && !(await this.keepBackup(mode, this.bundleHere(mode, m.changedAt || this.o.now()))) && !parked) return false;
+      if (!this.apply(bundle)) return false;
+      m.keepPrev = true;
+      this.edited(mode);
+    } finally {
+      this.working = false;
+    }
+    // (Up now, not with the next round: the page starts again on it, and another device sees it.)
+    await this.flush();
+    return true;
   }
 
   /**
@@ -521,16 +607,24 @@ export class CloudSync {
     }
     if (remote.savedAt === m.remoteSavedAt) return null;
     // This device's own, sent as its page closed (no answer came back to say so).
-    if (m.sentAt !== 0 && remote.savedAt === m.sentAt) {
-      m.remoteSavedAt = m.sentAt;
+    if (m.sentAt.includes(remote.savedAt)) {
+      const edited = m.changedAt > remote.savedAt;
+      if (edited && this.o.merge?.keys[mode]) {
+        // (Edited since: a merge counts from what went then, so it's asked for.)
+        const own = await this.o.backend.get(code, mode);
+        if (!own.ok || own.value?.meta.savedAt !== remote.savedAt) return null;
+        const went = await this.readBundle(own.value.bytes, mode);
+        if (went) this.writeBase(mode, went.keys);
+      }
+      m.remoteSavedAt = remote.savedAt;
       m.remoteStoredAt = remote.storedAt ?? 0;
-      if (m.changedAt <= m.sentAt) {
+      if (!edited) {
         m.dirty = false;
         m.layout = false;
         // (What went is what's here: nothing was edited since.)
         this.writeBase(mode, Object.fromEntries(this.readKeys(mode)));
       }
-      m.sentAt = 0;
+      m.sentAt = [];
       this.writeMeta();
       return null;
     }
@@ -539,6 +633,15 @@ export class CloudSync {
     if (!got.ok || !got.value) return null;
     const bundle = await this.readBundle(got.value.bytes, mode);
     if (!bundle) return null;
+    // Another game (one played last on the other device): parked here, in Your games; the open game stays as it is.
+    if (this.o.slots?.isOther(mode, bundle.keys)) {
+      if (when === "start" && this.late) return null;
+      if (!(await this.o.slots.keepOther(mode, bundle.keys, got.value.meta.savedAt))) return null;
+      m.remoteSavedAt = got.value.meta.savedAt;
+      m.remoteStoredAt = remote.storedAt ?? 0;
+      this.writeMeta();
+      return "other-game";
+    }
     // (When the other copy was made: when the cloud stored it, by this device's clock, so two devices' clocks never
     // disagree about which edit came later; by the other's own clock if the cloud didn't say.)
     const offset = this.o.backend.clockOffset ?? 0;
@@ -583,7 +686,9 @@ export class CloudSync {
       // Edited here as well: this device's copy is kept aside. Its progress is merged into the one taken (the railway
       // is the layout winner's, the earnings both's): then that goes up.
       const both = here && m.dirty;
-      if (both) await this.keepBackup(mode, this.bundleHere(mode, m.changedAt));
+      // (No room to keep it: not taken, but tried again on the next round.)
+      if (both && !(await this.keepBackup(mode, this.bundleHere(mode, m.changedAt)))) return "wait";
+      if (when === "start" && this.late) return null; // (the deadline passed as it was packed)
       const merged = both ? this.mergedInto(mode, bundle.keys, "remote") : null;
       if (!this.apply(merged ? { ...bundle, keys: merged } : bundle)) return null;
       this.writeBase(mode, bundle.keys);
@@ -603,7 +708,10 @@ export class CloudSync {
     }
     // This device's wins (a layout edit over progress, or the later): the cloud's is kept aside (dated by when the cloud
     // stored it, on this device's clock), and this one goes up over it.
-    await this.keepBackup(mode, { ...bundle, savedAt: storedAt });
+    // (Past the start-up deadline the game has read its progress unmerged: left for the next upload, which merges it live.)
+    if (when === "start" && this.late) return null;
+    const kept = await this.keepBackup(mode, { ...bundle, savedAt: storedAt });
+    if (when === "start" && this.late) return null;
     // (The cloud's progress merged into this one's: the railway is this one's, the earnings both's.)
     const merged = this.mergedInto(mode, Object.fromEntries(this.readKeys(mode)), "local", bundle.keys);
     if (merged && this.apply({ ...bundle, keys: merged }) && when === "before-put") this.onMerged(mode);
@@ -612,16 +720,24 @@ export class CloudSync {
     m.remoteStoredAt = remote.storedAt ?? 0;
     m.dirty = true;
     this.writeMeta();
+    if (!kept) return null; // (no room for the cloud's: not said to be kept)
     return when === "before-put" ? "both-changed" : "kept-here";
   }
 
   private async upload(mode: GameMode, leaving: boolean): Promise<void> {
     const code = this.meta.code;
     const m = this.meta.modes[mode];
-    if (!code || !m.dirty || this.newer.has(mode) || this.busy.has(mode) || this.reloading) return;
+    if (!code || !m.dirty || this.newer.has(mode) || this.busy.has(mode) || this.over) return;
     this.busy.add(mode);
     try {
       let keys = this.readKeys(mode);
+      // (No railway here, its game deleted: nothing goes up over the cloud's.)
+      if (this.o.slots && keys.get(this.o.keys[mode][0]) == null) {
+        m.dirty = false;
+        this.writeMeta();
+        this.settle();
+        return;
+      }
       if (this.sent[mode] && sameKeys(this.sent[mode], keys)) {
         m.dirty = false;
         this.writeMeta();
@@ -634,7 +750,7 @@ export class CloudSync {
       if (!leaving) {
         const note = await this.reconcile(code, mode, "before-put");
         // (Taken: the page starts again on it, and the merged copy goes from there.)
-        if (this.reloading) return;
+        if (this.over) return;
         if (note === "wait") {
           this.arm();
           return;
@@ -649,12 +765,12 @@ export class CloudSync {
       const gen = this.gen[mode];
       const savedAt = this.o.now();
       // (Kept before it goes: a page closing won't hear the answer.)
-      m.sentAt = savedAt;
+      m.sentAt = [...m.sentAt, savedAt].slice(-SENT_MAX);
       this.writeMeta();
       const bytes = await gzip(JSON.stringify(bundleOf(mode, savedAt, this.o.saveVersion, keys)));
       // (A layout edit goes with when it was made, on the cloud's clock: QA saw a later edit lose to an earlier one
       // stored later.)
-      const edit = { kind: (m.layout ? "layout" : "progress") as EditKind, at: m.layoutAt + (this.o.backend.clockOffset ?? 0) };
+      const edit = { kind: (m.layout ? "layout" : "progress") as EditKind, at: m.layoutAt + (this.o.backend.clockOffset ?? 0), ...(m.keepPrev ? { keepPrev: true } : {}) };
       const res = await this.o.backend.put(code, mode, bytes, { savedAt, saveVersion: this.o.saveVersion }, m.remoteSavedAt, edit, leaving && bytes.byteLength <= KEEPALIVE_MAX);
       // (Turned off, or another code taken, meanwhile.)
       if (this.meta.code !== code) return;
@@ -662,7 +778,8 @@ export class CloudSync {
         this.known.saw(code, mode, { savedAt, saveVersion: this.o.saveVersion, desc: describeRailway(keys.get(this.o.keys[mode][0])) });
         m.remoteSavedAt = savedAt;
         m.remoteStoredAt = res.value.storedAt;
-        m.sentAt = 0;
+        m.sentAt = [];
+        delete m.keepPrev;
         this.sent[mode] = keys;
         this.writeBase(mode, Object.fromEntries(keys));
         if (gen === this.gen[mode]) {
@@ -706,7 +823,7 @@ export class CloudSync {
 
   /** The upload timer: 30 s after a layout edit, 60 s when there's only progress to send (a sooner one replaces it). */
   private arm(): void {
-    if (this.reloading) return;
+    if (this.over) return;
     const layout = MODES.some((m) => this.meta.modes[m].dirty && this.meta.modes[m].layout);
     const ms = layout ? UPLOAD_EVERY_MS : PROGRESS_EVERY_MS;
     const due = this.o.now() + ms;
@@ -774,11 +891,21 @@ export class CloudSync {
     }
   }
 
-  private async keepBackup(mode: GameMode, b: CloudBundle): Promise<void> {
+  /** Keep a railway as the mode's backup. False: it couldn't be (no room), and the backup there was stays. */
+  private async keepBackup(mode: GameMode, b: CloudBundle): Promise<boolean> {
+    let raw: string;
     try {
-      this.o.storage.setItem(backupKey(mode), JSON.stringify({ savedAt: b.savedAt, data: toBase64(await gzip(JSON.stringify(b))) }));
+      raw = JSON.stringify({ savedAt: b.savedAt, data: toBase64(await gzip(JSON.stringify(b))) });
     } catch {
-      // No room for a backup.
+      return false;
+    }
+    for (;;) {
+      try {
+        this.o.storage.setItem(backupKey(mode), raw);
+        return true;
+      } catch {
+        if (!this.o.freeRoom?.()) return false;
+      }
     }
   }
 
@@ -840,7 +967,11 @@ export class CloudSync {
       const raw = this.o.storage.getItem(META_KEY);
       const m = raw ? (JSON.parse(raw) as Meta) : null;
       if (m && typeof m.code === "string" && parseCode(m.code) === m.code) {
-        return { code: m.code, modes: { sandbox: { ...freshMode(), ...m.modes?.sandbox }, game: { ...freshMode(), ...m.modes?.game } } };
+        const of = (x: Partial<ModeMeta> | undefined): ModeMeta => {
+          const sent: unknown = x?.sentAt;
+          return { ...freshMode(), ...x, sentAt: Array.isArray(sent) ? sent.filter((t): t is number => typeof t === "number") : typeof sent === "number" && sent > 0 ? [sent] : [] };
+        };
+        return { code: m.code, modes: { sandbox: of(m.modes?.sandbox), game: of(m.modes?.game) } };
       }
       // Off: when each was last edited.
       const at = (x: unknown) => (typeof x === "number" ? x : 0);
@@ -860,7 +991,7 @@ export class CloudSync {
   }
 }
 
-const freshMode = (): ModeMeta => ({ remoteSavedAt: 0, dirty: false, changedAt: 0, layout: false, layoutAt: 0, remoteStoredAt: 0, sentAt: 0 });
+const freshMode = (): ModeMeta => ({ remoteSavedAt: 0, dirty: false, changedAt: 0, layout: false, layoutAt: 0, remoteStoredAt: 0, sentAt: [] });
 
 function bundleOf(mode: GameMode, savedAt: number, saveVersion: number, keys: Map<string, string | null>): CloudBundle {
   const out: Record<string, string> = {};
@@ -911,15 +1042,15 @@ export class WorkerBackend implements CloudBackend {
     private readonly gameVersion: string,
   ) {}
 
-  async head(code: string, mode: GameMode): Promise<Reply<RemoteMeta | null>> {
-    const res = await this.call("HEAD", code, mode);
+  async head(code: string, mode: GameMode, prev = false): Promise<Reply<RemoteMeta | null>> {
+    const res = await this.call("HEAD", code, mode, {}, prev);
     if (!res) return { ok: false, status: 0 };
     if (res.status === 404) return { ok: true, value: null };
     return res.ok ? { ok: true, value: metaOf(res) } : { ok: false, status: res.status };
   }
 
-  async get(code: string, mode: GameMode): Promise<Reply<{ meta: RemoteMeta; bytes: Uint8Array } | null>> {
-    const res = await this.call("GET", code, mode);
+  async get(code: string, mode: GameMode, prev = false): Promise<Reply<{ meta: RemoteMeta; bytes: Uint8Array } | null>> {
+    const res = await this.call("GET", code, mode, {}, prev);
     if (!res) return { ok: false, status: 0 };
     if (res.status === 404) return { ok: true, value: null };
     if (!res.ok) return { ok: false, status: res.status };
@@ -930,7 +1061,7 @@ export class WorkerBackend implements CloudBackend {
     }
   }
 
-  async put(code: string, mode: GameMode, bytes: Uint8Array, meta: RemoteMeta, base: number, edit: { kind: EditKind; at: number }, keepalive: boolean): Promise<Reply<{ storedAt: number }>> {
+  async put(code: string, mode: GameMode, bytes: Uint8Array, meta: RemoteMeta, base: number, edit: { kind: EditKind; at: number; keepPrev?: boolean }, keepalive: boolean): Promise<Reply<{ storedAt: number }>> {
     const res = await this.call("PUT", code, mode, {
       body: bytes as BodyInit,
       keepalive,
@@ -942,15 +1073,16 @@ export class WorkerBackend implements CloudBackend {
         "X-Base-Saved-At": String(base),
         "X-Edit-Kind": edit.kind,
         "X-Edited-At": String(Math.round(edit.at)),
+        ...(edit.keepPrev ? { "X-Keep-Prev": "1" } : {}),
       },
     });
     if (!res) return { ok: false, status: 0 };
     return res.ok ? { ok: true, value: { storedAt: Number(res.headers.get("X-Stored-At") ?? 0) } } : { ok: false, status: res.status };
   }
 
-  private async call(method: string, code: string, mode: GameMode, init: { body?: BodyInit; keepalive?: boolean; headers?: Record<string, string> } = {}): Promise<Response | null> {
+  private async call(method: string, code: string, mode: GameMode, init: { body?: BodyInit; keepalive?: boolean; headers?: Record<string, string> } = {}, prev = false): Promise<Response | null> {
     try {
-      const res = await fetch(`${this.base.replace(/\/$/, "")}/v1/saves/${mode}`, {
+      const res = await fetch(`${this.base.replace(/\/$/, "")}/v1/saves/${mode}${prev ? "?prev=1" : ""}`, {
         method,
         body: init.body,
         keepalive: init.keepalive,
@@ -989,7 +1121,7 @@ export function statusText(s: CloudStatus, now: number): string {
       return "Saved online by a newer version of the game: update to carry on";
     case "synced": {
       const min = Math.floor((now - s.at) / 60_000);
-      return min < 1 ? "Saved online just now" : min < 60 ? `Saved online ${min} min ago` : `Saved online at ${new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+      return min < 1 ? "Saved online just now" : min < 60 ? `Saved online ${min} min ago` : `Saved online at ${new Date(s.at).toLocaleTimeString(timeLocale(), { hour: "numeric", minute: "2-digit" })}`;
     }
   }
 }

@@ -1,15 +1,16 @@
 // End-to-end touch tests on a phone (`npm run e2e:touch`): real touch taps (hasTouch, touchscreen.tap) at 390×844.
 // A tap's click lands 10–20 ms after the finger lifts, wherever the finger was: on touch, on whatever a tap's pointerup
 // put there (a tray shelf's Back, a card's Delete or Remove). The click shield (src/ui/click-shield.ts) drops it. Starts its own dev server on any free port. Chromium as for e2e:roads.
+import { openShelf } from "./lib/shelf.mjs";
 import { existsSync } from "node:fs";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
 import { FEEDBACK_URL, feedbackFlow } from "./feedback-flow.mjs";
 import { pinClocksIn, stillIndustriesIn } from "./pin-clocks.mjs";
 import { groups } from "./lib/groups.mjs";
-import { shot } from "./lib/shot.mjs";
+import { quiet, shot } from "./lib/shot.mjs";
 import { printEvents, watchBrowser, watchServer } from "./lib/page-watch.mjs";
-import { doubleThreeWayGroup, slipsGroup, splitGroup, turntableGroup } from "./track-pieces.mjs";
+import { doubleThreeWayGroup, slipsGroup, splicePointsGroup, splitGroup, turntableGroup } from "./track-pieces.mjs";
 
 // "Report a bug or give feedback" sends here (Playwright answers for it: see feedback-flow.mjs).
 process.env.VITE_FEEDBACK_URL = FEEDBACK_URL;
@@ -109,10 +110,23 @@ async function mapTaps(p) {
       w.invalidate();
       return r?.kind ?? "no track";
     }, [sx, sy]);
+  // (The view still first: a glide under way (keeping the piece's card clear of it, on a timer a loaded page runs late)
+  // would carry the engine away from under the finger.)
+  await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 60000 });
+  await settle();
   check("an engine goes on the track", (await addEngineAt(195, 300)) === "placed");
   await settle();
   await tapped(p, () => p.touchscreen.tap(195, 300));
-  await p.waitForFunction(() => !document.querySelector(".engine-card").hidden, null, { timeout: 60000 });
+  await p.waitForFunction(() => !document.querySelector(".engine-card").hidden, null, { timeout: 60000 }).catch(async (e) => {
+    // (What the tap met instead: the game's pick there now, the cards open, the camera.)
+    const why = await p.evaluate(() => {
+      const w = window.woodrail;
+      const k = w.interaction.pick(195, 300, true);
+      const t = w.controls.target;
+      return { pick: k && { kind: k.kind, carId: k.carId, pieceId: k.pieceId }, cards: [...document.querySelectorAll(".hud .card")].filter((c) => !c.hidden).map((c) => c.className.split(" ").slice(0, 2).join(".")), busy: w.director.busy, target: [Math.round(t.x), Math.round(t.z)], mode: w.interaction.mode?.kind };
+    });
+    throw new Error(`${e.message.split("\n")[0]} ${JSON.stringify(why)}`);
+  });
   const [rx, ry] = await rectOf(".engine-card .go");
   await p.keyboard.press("Escape");
   await placeAt(rx, ry);
@@ -550,8 +564,7 @@ async function flickOut(ctx, p, tapOn) {
   const cdp = await ctx.newCDPSession(p);
   const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
   await p.keyboard.press("Escape");
-  const index = await p.evaluate(() => [...document.querySelectorAll(".scroller .tray-group")].findIndex((b) => b.querySelector(".label")?.textContent === "Straight"));
-  await tapOn(`.scroller .tray-group:nth-child(${index + 1 + (await p.evaluate(() => document.querySelectorAll(".scroller > :not(.tray-group)").length))})`);
+  await openShelf(p, tapOn, "Straight");
   const item = await p.evaluate(() => { const e = document.querySelector(".scroller .tray-item:not(.tray-back):not(.tray-group)"); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
   await p.evaluate(() => {
     const h = window.woodrail.hud;
@@ -887,7 +900,7 @@ async function shortUnderCar(ctx, p) {
     const t = w.controls.target;
     const o = await window.__openGround(window.__runFootprint(480));
     const g = o && t.clone().set(o.x, 0, o.z);
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     const x0 = g.x;
     const run = w.editor().placeRun([
       { type: "straight-216", pose: { x: x0, z: g.z, heading: 0 }, y: 0, flipped: false },
@@ -915,7 +928,7 @@ async function shortUnderCar(ctx, p) {
     const v = new V(piece.pose.x + 18, piece.y + 4, piece.pose.z + 18).project(w.camera);
     return [((v.x + 1) / 2) * innerWidth, ((1 - v.y) / 2) * innerHeight];
   }, ids.run[1]);
-  const what = await p.evaluate(([x, y]) => window.woodrail.interaction.pressAt?.(x, y)?.kind ?? null, [x, y]);
+  const what = await p.evaluate(([x, y]) => window.woodrail.interaction.pick(x, y, true)?.kind ?? null, [x, y]);
   await p.evaluate(() => window.addEventListener("pointerdown", () => (window.__downAt = performance.now()), { capture: true, once: true }));
   await touch("touchStart", x, y, Date.now() / 1000);
   const held = await p.evaluate(() => new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -1047,8 +1060,7 @@ async function wyeLevers(ctx, p, tapOn) {
   const facing = await p.evaluate(() => window.woodrail.interaction.cameraHeading());
   if (Math.abs(Math.sin((facing - spot.heading) / 2)) > 0.01) throw new Error(`wye: the view faces ${facing}, not ${spot.heading} as the room was found for`);
   // 1. Laid from the tray: the Switch shelf opened, the Wye dragged out onto the spot (stamped touches), let go there.
-  const shelf = await p.evaluate(() => [...document.querySelectorAll(".scroller .tray-group")].findIndex((b) => b.querySelector(".label")?.textContent === "Switch"));
-  await tapOn(`.scroller .tray-group:nth-child(${shelf + 1 + (await p.evaluate(() => document.querySelectorAll(".scroller > :not(.tray-group)").length))})`);
+  await openShelf(p, tapOn, "Switch");
   await p.evaluate(() => document.querySelector('.scroller .tray-item[data-key="piece:wye"]')?.scrollIntoView({ inline: "center" }));
   await frames(p);
   const from = await p.evaluate(() => { const e = document.querySelector('.scroller .tray-item[data-key="piece:wye"]'); if (!e) return null; const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
@@ -1227,7 +1239,7 @@ async function wyeLevers(ctx, p, tapOn) {
 // game-shelves (a touch tap on each shelf and Back, in each mode), and Sandbox's checks by name: map-taps, select-drag, redrawn,
 // flick, lever-pins, under-car, toast-through, trap (the train-too-many trap), dead-end (Continue), routes (two trains'
 // routes), defaults (a lever's default kept through a reload), restore (a route setting points and putting them back),
-// wait (a train waiting at points set for another), wye (a wye's three levers, #15), slips, double-three-way, split and turntable-taps (the tech tree's track pieces, track-pieces.mjs), stuck (two trains of a line head
+// wait (a train waiting at points set for another), wye (a wye's three levers, #15), slips, double-three-way, split, splice-points (points dropped onto a line from the tray take a straight's place) and turntable-taps (the tech tree's track pieces, track-pieces.mjs), stuck (two trains of a line head
 // on, the loop laid from the tray), stuck-lines (the same, two lines' trains), forward (a route round a wye's loop
 // rather than into a dead-end spur, routing step 6), hand-wait (a hand-run train waits at points set for a routed one,
 // routing step 7), via (a route by taps with a via point on the top of two ways: the train keeps to it), follow (a
@@ -1238,7 +1250,7 @@ async function wyeLevers(ctx, p, tapOn) {
 // a mocked Worker whose map loads as the same railway), route-ux (the route card's UX fixes, F1–F7,
 // by taps at 360 px), route-ux-more (the roadmap's phases B and C: a route from a place's card, a stop put in the
 // middle, the ribbon's edge and arrows, tools in view on a phone on its side, the Lines view's actions, a line sent
-// another way), route-reorder (a stop's chip held and dragged to another place in the order, Undo, the train running
+// another way), route-reorder (a stop held by its grip in the line sheet and dragged to another place in the order, Undo, the train running
 // the new order; a shuttle's legs as two lanes), route-share (☰ Lines: Copy a line for a free train, the two drawn
 // side by side, Reverse and Undo, the copy's train on the oval turned round and running its stops the other way round),
 // route-ring (Reverse on a ring whose train can't be turned round: why, under the line, and Turn round once it can).)
@@ -1294,6 +1306,8 @@ function openGroundScript() {
     const t = opts.from ?? w.controls.target;
     const b = w.director.bounds;
     const reach = Math.max(...[[b.x0, b.z0], [b.x0, b.z1], [b.x1, b.z0], [b.x1, b.z1]].map(([x, z]) => Math.hypot(x - t.x, z - t.z)));
+    // (What the search had, for a failure to say: CI once found none at once, restore after dead-end, 2026-12-09.)
+    window.__openGroundLast = { from: [t.x, t.z].map(Math.round), bounds: [b.x0, b.x1, b.z0, b.z1].map(Math.round), reach: Math.round(reach), points: points.length };
     for (let d = 0; d <= Math.min(reach, 40000); d += 54) {
       const n = d === 0 ? 1 : Math.max(8, Math.round((2 * Math.PI * d) / 54));
       for (let a = 0; a < n; a++) {
@@ -1446,11 +1460,29 @@ function mapHelpers(p) {
   }, what);
   const onScreen = async (what) => {
     const v = await worldAt(what);
-    return p.evaluate((v) => {
+    const at = await p.evaluate((v) => {
       const w = window.woodrail;
       const c = new w.camera.position.constructor(v.x, v.y, v.z).project(w.camera);
       return [((c.x + 1) / 2) * innerWidth, ((1 - c.y) / 2) * innerHeight];
     }, v);
+    if (what.engine === undefined) return at;
+    // An engine is tapped where it's seen, as a player does: its middle at rail height unless something stands in front
+    // of it there (a depot's shed it waits under: the game gives the tap to the shed, so its card opened, not the
+    // engine's), then along its length and up its body, the first point the game's own pick says is this engine.
+    return p.evaluate(([e, at]) => {
+      const w = window.woodrail;
+      const mine = (x, y) => { const k = w.interaction.pick(x, y, true); return k?.kind === "car" && k.carId === e; };
+      if (mine(at[0], at[1])) return at;
+      const t = w.sim.findCar(e)?.train;
+      if (!t) return at;
+      const [a, b] = [t.world[0], t.world[1]];
+      for (const f of [0.5, 0.35, 0.65, 0.2, 0.8]) for (const up of [0, 15, 30, 45]) {
+        const c = new w.camera.position.constructor(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f + up, a.z + (b.z - a.z) * f).project(w.camera);
+        const xy = [((c.x + 1) / 2) * innerWidth, ((1 - c.y) / 2) * innerHeight];
+        if (mine(xy[0], xy[1])) return xy;
+      }
+      return at;
+    }, [what.engine, at]);
   };
   const still = async () => {
     await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
@@ -1459,6 +1491,12 @@ function mapHelpers(p) {
   // A thing tapped as a player does: the view panned to it first (the steps before, and planning's own framing, may
   // have left it off screen), then a tap where it's seen.
   const showing = async (what) => {
+    // (First the game's own answer to what was just done: a card or line sheet whose subject changed frames it, seen a
+    // frame on and glided to the frame after (main's keepCardSubjectInView). Frames are seconds apart on a loaded
+    // runner, so that glide used to come after this one, the place tapped then off screen (CI: route-ux-more, a tap
+    // at x 529 on a 360 px page). Two frames for it to start, then till it's done, as a player's eye waits for it.)
+    await frames(p);
+    await still();
     const v = await worldAt(what);
     // (Planning, in the map's room above the line sheet: centred, a place could sit under it.)
     await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, v.y, v.z), 1500, { duration: 0.2, inRoom: !!document.querySelector(".line-sheet:not([hidden])") }), v);
@@ -1476,8 +1514,18 @@ function mapHelpers(p) {
         return d.__tapGlide.call(this, target, distance, opts);
       };
     });
-    await showing(what);
-    const [x, y] = await onScreen(what);
+    // (Framed, then looked at: the game can glide once more after `still()` saw it at rest (the line sheet framing the
+    // planning again, `frameInRoom`), leaving the place off the page: a tap at 529,82 on a 360-wide page, under load,
+    // 2026-12-09. Framed again till it's on the map, as a player would look again.)
+    let x = 0;
+    let y = 0;
+    for (let k = 0; k < 3; k++) {
+      await showing(what);
+      [x, y] = await onScreen(what);
+      const onMap = await p.evaluate(([x, y]) => x >= 0 && y >= 0 && x < innerWidth && y < innerHeight && document.elementFromPoint(x, y)?.tagName === "CANVAS", [x, y]);
+      if (onMap) break;
+      console.log(`(tapOn ${JSON.stringify(what)}: ${Math.round(x)},${Math.round(y)} isn't on the map; framed again)`);
+    }
     try {
       await tapped(p, () => p.touchscreen.tap(x, y));
     } catch (e) {
@@ -1493,7 +1541,10 @@ function mapHelpers(p) {
       throw new Error(`${e.message.split("\n")[0]} ${JSON.stringify({ what, ...under })}`);
     }
   };
-  const tapButton = async (sel) => {
+  // (`tag`: run before each look for it, to mark it again: a row the Lines list built again (its line or trains
+  // changed: CI, route-share, 2026-12-09) has lost the mark put on the old one.)
+  const tapButton = async (sel, tag = async () => {}) => {
+    await tag();
     await p.waitForFunction((sel) => { const b = document.querySelector(sel); return !!b && b.offsetParent !== null; }, sel, { timeout: 30000 });
     // (A stop's chip scrolled out of the strip (it shows whole chips from the start of the one in view) is swiped into
     // view first, as a player does.)
@@ -1501,7 +1552,15 @@ function mapHelpers(p) {
     await p.evaluate((sel) => { const b = document.querySelector(sel); if (b.closest(".route-stops, .ls-body, .lines-list")) b.scrollIntoView({ block: "nearest", inline: "nearest" }); }, sel);
     await frames(p);
     await p.waitForTimeout(250);
-    const [x, y] = await p.evaluate((sel) => { const r = document.querySelector(sel).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, sel);
+    // (Where it is now: built again meanwhile, marked again and looked for again, a few frames at most.)
+    let at = null;
+    for (let k = 0; k < 10 && !at; k++) {
+      await tag();
+      at = await p.evaluate((sel) => { const b = document.querySelector(sel); if (!b || b.offsetParent === null) return null; const r = b.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; }, sel);
+      if (!at) await frames(p);
+    }
+    if (!at) throw new Error(`tapButton: ${sel} gone`);
+    const [x, y] = at;
     await tapped(p, () => p.touchscreen.tap(x, y));
   };
   return { worldAt, onScreen, still, showing, tapOn, tapButton };
@@ -1519,10 +1578,9 @@ async function twoRoutes(ctx, p) {
   const setup = await p.evaluate(async () => {
     const w = window.woodrail;
     // (Open, flat ground for two runs side by side, anywhere the view can go: window.__openGround.)
-    const t = w.controls.target;
     const o = await window.__openGround(window.__runFootprint(1080, [0, 500]));
     const g = o;
-    if (!g) throw new Error("no open ground for the runs");
+    if (!g) throw new Error(`no open ground for the runs ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): two runs laid through the editor, as dropping the pieces would, a
     // forest at one end and a sawmill at the other, and a train on each put down in code, as the tray would.
     const types = ["depot-sawmill", "straight-216", "straight-216", "straight-216", "depot-forest"];
@@ -1600,15 +1658,16 @@ async function twoRoutes(ctx, p) {
   const lines = () => p.evaluate((E) => E.map((e) => { const w = window.woodrail; const id = w.economy.lineIdOf.get(e); return { line: id === undefined ? null : w.economy.lines.get(id)?.name ?? null, stops: w.economy.routeOf(e)?.stops.map((s) => s.depotId) ?? null }; }), setup.engines);
   const afterHold = await lines();
   check("routes: a train picked up and moved keeps its route, and the other keeps its own (#4)", lifted === "drag-train" && moved && afterHold.every((x, k) => JSON.stringify(x.stops) === JSON.stringify(setup.places[k])) && afterHold[0].line === planned[0].line && afterHold[1].line === planned[1].line, JSON.stringify({ lifted, moved, afterHold, pressed }));
-  // Each card shows its own line.
+  // Each card shows its own line: the card a tap on each engine opens is that engine's (not left closed, its line read
+  // from the last card's hidden row), and its line is the one planned for it.
   const cards = [];
   for (const e of setup.engines) {
     await tapOn({ engine: e });
     await frames(p);
-    cards.push(await lineText());
+    cards.push({ open: await p.evaluate(() => window.woodrail.interaction.openEngineCarId), line: await lineText() });
     await p.keyboard.press("Escape");
   }
-  check("routes: each train's card shows its own line", cards[0] === planned[0].line && cards[1] === planned[1].line, JSON.stringify(cards));
+  check("routes: each train's card shows its own line", cards.every((c, k) => c.open === setup.engines[k] && c.line === planned[k].line), JSON.stringify({ cards, engines: setup.engines }));
   // The payoff: each train runs its own route, logs from its forest to its sawmill.
   const goods = await p.evaluate((mills) => window.__run2(90, mills), setup.places.map((pl) => pl[1]));
   check("routes: both trains deliver on their own routes (goods at each one's sawmill in 90 s)", goods.every((n) => n >= 2), JSON.stringify(goods));
@@ -1704,7 +1763,7 @@ async function leverDefault(ctx, p) {
         const framed = Math.hypot(w.controls.target.x - x, w.controls.target.z - z) < 60 && Math.abs(v.x) < 0.8 && Math.abs(v.y) < 0.8 && !w.director.busy && w.interaction.mode.kind === "idle";
         const picked = framed ? w.interaction.pick(at[0], at[1], true) : null;
         if (picked?.kind === "lever" && picked.pieceId === id) return at;
-        window.__defaultWhy = { lever: true, framed, picked: picked?.kind ?? null, hidden: w.trackView.leverPosts().filter((q) => q.pieceId === id).every((q) => w.interaction.hiddenFromEye({ x: q.x, y: q.y + q.height / 2, z: q.z })) };
+        window.__defaultWhy = { lever: true, framed, picked: picked?.kind ?? null, hidden: w.trackView.leverPosts().filter((q) => q.pieceId === id).every((q) => w.interaction.picker.hiddenFromEye({ x: q.x, y: q.y + q.height / 2, z: q.z })) };
       } else window.__defaultWhy = { lever: false };
       const theta = turn ? new w.camera.position.constructor().subVectors(w.camera.position, w.controls.target) : null;
       w.director.glideTo(w.controls.target.clone().set(x, 0, z), frameDistance(200, w.camera.fov, w.camera.aspect), { duration: 0.3, ...(theta ? { theta: Math.atan2(theta.x, theta.z) + Math.PI / 2 } : {}) });
@@ -1732,7 +1791,7 @@ async function leverDefault(ctx, p) {
   // was said, for a failure's message.
   const under = await p.evaluate(([[x, y], id]) => {
     const w = window.woodrail;
-    return { pick: w.interaction.pick(x, y, true)?.kind ?? null, mode: w.interaction.mode.kind, hidden: w.trackView.leverPosts().filter((q) => q.pieceId === id).every((q) => w.interaction.hiddenFromEye({ x: q.x, y: q.y + q.height / 2, z: q.z })) };
+    return { pick: w.interaction.pick(x, y, true)?.kind ?? null, mode: w.interaction.mode.kind, hidden: w.trackView.leverPosts().filter((q) => q.pieceId === id).every((q) => w.interaction.picker.hiddenFromEye({ x: q.x, y: q.y + q.height / 2, z: q.z })) };
   }, [at, id]);
   await p.evaluate(() => {
     window.__defaultSaid = [];
@@ -1796,10 +1855,9 @@ async function routeRestore(ctx, p) {
   const setup = await p.evaluate(async () => {
     const w = window.woodrail;
     // (Open, flat ground for the run, anywhere the view can go: window.__openGround.)
-    const t = w.controls.target;
     const o = await window.__openGround(window.__runFootprint(1656, [0, 400]));
     const g = o;
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): the run laid through the editor, as dropping the pieces would:
     // forest, three straights, points (their straight road on to the sawmill, their curve left open), two straights,
     // sawmill; a train put down in code on the first straights, as the tray would.
@@ -1966,7 +2024,7 @@ async function forwardRoute(ctx, p) {
     const ids = [...scratch.pieceIds()];
     const local = ids.map((i) => scratch.getPiece(i).pose);
     const g = await window.__openGround(local.map((q) => [q.x, q.z]), { pieceGap: 500 });
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     const t = built.trains[0];
     // (The harness's stops are all forest depots' pieces, plain track to it: the second is a sawmill's here.)
     const placed = w.editor().placeRun(ids.map((i) => {
@@ -2092,7 +2150,7 @@ async function viaRoute(ctx, p) {
     const built = scenario.build(scratch);
     const ids = [...scratch.pieceIds()];
     const g = await window.__openGround(ids.map((i) => [scratch.getPiece(i).pose.x, scratch.getPiece(i).pose.z]), { pieceGap: 500 });
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     const t = built.trains[0];
     const placed = w.editor().placeRun(ids.map((i) => {
       const q = scratch.getPiece(i);
@@ -2233,10 +2291,9 @@ async function routeWait(ctx, p) {
     const order = [...trunk, points, ...a, ...b];
     const poses = order.map((id) => s.getPiece(id));
     // (Open, flat ground for the run, anywhere the view can go: window.__openGround.)
-    const t = w.controls.target;
     const o = await window.__openGround(poses.flatMap((q) => [0, 108, 216].map((d) => [q.pose.x + d * Math.cos(q.pose.heading), q.pose.z + d * Math.sin(q.pose.heading)])));
     const g = o;
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): the run laid through the editor, as dropping the pieces would; two
     // trains put down in code on the trunk, as the tray would, their timber wagons full of logs (as from the forest).
     const ids = w.editor().placeRun(poses.map((q) => ({ type: q.type, pose: { x: g.x + q.pose.x, z: g.z + q.pose.z, heading: q.pose.heading }, y: 0, flipped: q.flipped })));
@@ -2260,8 +2317,8 @@ async function routeWait(ctx, p) {
       }
       throw new Error("no room for a train");
     };
-    // (The first five wagons long: it holds the points a while, so the second, keeping its follow gap (#6) behind it,
-    // still comes up to them while they're held and stands a second or more.)
+    // (The first five wagons long: it holds the points while it crosses them, so the second, keeping its follow gap (#6)
+    // behind it, comes up to them while they're held and stands there.)
     const first = put(["engine", "timber", "timber", "timber", "timber", "timber"], [[6, 200]]);
     const second = put(["engine", "timber"], [[4, 200], [4, 150], [4, 100], [3, 200], [3, 100]]);
     w.invalidate();
@@ -2318,7 +2375,9 @@ async function routeWait(ctx, p) {
     w.sim.setLever(setup.first, 1);
     w.sim.setLever(setup.second, 1);
     const s = window.__wait;
-    for (let i = 0; i < 60 * 120 && s.stood < 120; i++) {
+    // (Till it has stood there a tenth of a second: load in place, the first no longer creeps over the points into its
+    // sawmill but pulls up past them, so the wait is short; the run stops while it still waits, for its card.)
+    for (let i = 0; i < 60 * 120 && s.stood < 12; i++) {
       w.sim.tick();
       w.economy.tick();
       window.__waitWatch();
@@ -2337,7 +2396,7 @@ async function routeWait(ctx, p) {
       if (sw && "engine" in sw && t.speed === 0 && !w.sim.piecesUnder(t.id).has(setup.points)) {
         s.held++;
         s.by = sw.engine;
-        if (s.held >= 120) s.stood = Math.max(s.stood, s.held);
+        if (s.held >= 12) s.stood = Math.max(s.stood, s.held);
       }
     }
     // (Paused while its card is opened and read: the game's own frames would run the sim on meanwhile, and the first
@@ -2351,8 +2410,8 @@ async function routeWait(ctx, p) {
   }, { setup, watch });
   // (Short of the points by the router (its nose 30–40 mm short), or held by sections at its slot's end, which is
   // where two lines' trains sharing the track now wait: the first holds the section with the points.)
-  const shortOf = waited.held >= 120 || (waited.near >= 30 && waited.far <= 40);
-  check("wait: the second train stops short of the points while the first has them (a second or more, never on them)", waited.stood >= 120 && shortOf && !waited.onPoints && waited.by === setup.first && waited.way === 0, JSON.stringify(waited));
+  const shortOf = waited.held >= 12 || (waited.near >= 30 && waited.far <= 40);
+  check("wait: the second train stops short of the points while the first has them (standing there, never on them)", waited.stood >= 12 && shortOf && !waited.onPoints && waited.by === setup.first && waited.way === 0, JSON.stringify(waited));
   // Its card, opened by a tap on it while it waits, says who for.
   await tapOn({ engine: setup.second });
   await p.waitForFunction(() => !!document.querySelector(".engine-status")?.textContent, null, { timeout: 30000 }).catch(() => {});
@@ -2372,10 +2431,9 @@ async function routeWait(ctx, p) {
   // path, its gate and its toast; a lever tapped by touch is `defaults`' check.)
   const locked = await p.evaluate(({ setup }) => {
     const w = window.woodrail;
-    const s = window.__wait;
     const r = w.economy.router;
     // (Its move granted by sections too: held at its slot's end, the points' lock is still the first's.)
-    for (let i = 0; i < 30 * 120 && !(r.locked(setup.points) && !r.waitOf(setup.second) && !w.economy.sections.waitOf(setup.second) && !w.sim.pointsHeld(setup.points)); i++) {
+    for (let i = 0; i < 60 * 120 && !(r.locked(setup.points) && !r.waitOf(setup.second) && !w.economy.sections.waitOf(setup.second) && !w.sim.pointsHeld(setup.points)); i++) {
       w.sim.tick();
       w.economy.tick();
       window.__waitWatch();
@@ -2434,7 +2492,8 @@ async function routeWait(ctx, p) {
   await p.waitForTimeout(1000);
   await p.evaluate(() => Promise.race([window.woodrail.settled(), new Promise((r) => setTimeout(r, 60000))]));
   // (A station clock in view moves its hands as the game's minute turns, and a sawmill in view saws the logs it was
-  // given: frames for those are counted, not routing's. Routing's own part is watched too: no points set or put back.)
+  // given: frames for those are counted, not routing's, a pile that changed asking for its frame (`invalidate`) too.
+  // Routing's own part is watched too: no points set or put back.)
   const f0 = await p.evaluate(() => {
     const w = window.woodrail;
     const r = w.economy.router;
@@ -2467,7 +2526,7 @@ async function routeWait(ctx, p) {
     const i = window.__waitIdle;
     return { f: w.framesDrawn, why: i.why, depots: window.__waitDepots.length, clock: i.clock, switched: i.switched, granted: r.granted - i.granted, restored: r.restored - i.restored, moving: [...w.sim.trainIds()].map((k) => w.sim.getTrain(k).speed).filter((v) => v > 0).length };
   });
-  check("wait: no frames drawn once settled (no train moving), but for a working depot or a clock; routing moves nothing", idle.moving > 0 || (idle.f - f0 <= idle.clock + idle.depots && idle.why.length === 0 && idle.switched === 0 && idle.granted === 0 && idle.restored === 0), JSON.stringify({ f0, ...idle }));
+  check("wait: no frames drawn once settled (no train moving), but for a working depot or a clock; routing moves nothing", idle.moving > 0 || (idle.f - f0 <= idle.clock + idle.depots && idle.why.length <= idle.depots && idle.switched === 0 && idle.granted === 0 && idle.restored === 0), JSON.stringify({ f0, ...idle }));
   await p.keyboard.press("Escape");
 }
 
@@ -2501,7 +2560,7 @@ async function handWait(ctx, p) {
     const order = [...trunk, points, ...a, ...b];
     const poses = order.map((id) => s.getPiece(id));
     const g = await window.__openGround(poses.flatMap((q) => [0, 108, 216].map((d) => [q.pose.x + d * Math.cos(q.pose.heading), q.pose.z + d * Math.sin(q.pose.heading)])));
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): the run laid through the editor, as dropping the pieces would; the
     // trains put down in code, as the tray would, the routed one's timber wagons full of logs (as from the forest).
     const ids = w.editor().placeRun(poses.map((q) => ({ type: q.type, pose: { x: g.x + q.pose.x, z: g.z + q.pose.z, heading: q.pose.heading }, y: 0, flipped: q.flipped })));
@@ -2640,7 +2699,7 @@ async function leaveNowWait(ctx, p) {
     const reach = [[0, 0], [0, 120], [0, 240], [-240, 0], [240, 0], [-170, 170], [170, 170]].map(([dx, dz]) => [ym0.x + dx, ym0.z + dz]);
     const squares = (x, z) => reach.every(([dx, dz]) => w.landscape.grid.cellAtWorld(x + dx, z + dz) !== -1);
     const g = await window.__openGround(run, { ok: squares });
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcut (setup, not what's tested): the run laid through the editor, as dropping the pieces would; the
     // train put down in code, as the tray would; the forest set to wait for a full load (its card's switch; e2e:touch
     // "wait" tests that).
@@ -2787,14 +2846,15 @@ async function toastTapsThrough(p) {
     w.interaction.doneSelecting();
     await later();
     const after = at();
-    w.hud.dismissToast();
+    w.hud.toasts.dismiss();
     return { idle, drawing, picking, after };
   });
   check("a toast takes a tap, but lets it through to the map (the canvas) while picking pieces or drawing (QA)", r.idle === "toast" && r.drawing === "CANVAS" && r.picking === "CANVAS" && r.after === "toast", JSON.stringify(r));
 }
 
 /**
- * A routed train held at a forest where the track just stops (waiting to fill, with no logs): its card offers
+ * A routed train held at a forest where the track just stops (waiting to fill, with no logs, set so once it got to the
+ * end): its card offers
  * Continue, and a touch tap on it turns the train round, engine first, and sends it back to its next stop.
  */
 async function deadEndContinue(p) {
@@ -2806,7 +2866,7 @@ async function deadEndContinue(p) {
     const t = w.controls.target;
     const o = await window.__openGround(window.__runFootprint(1600));
     const g = o && t.clone().set(o.x, 0, o.z);
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     // Harness shortcuts, for setup only (not what's tested): the track laid and the route set straight through the
     // editor and economy, as dropping pieces and planning the route on the card would.
     const types = ["depot-sawmill", "straight-216", "straight-216", "straight-216", "straight-216", "depot-forest"];
@@ -2817,8 +2877,15 @@ async function deadEndContinue(p) {
     const placed = w.sim.addTrain(["engine", "timber"], { pieceId: run[3], pathIndex: 0, s: 150, reversed: false });
     if (placed.kind !== "placed") throw new Error("no room for the train");
     const engine = w.sim.getTrain(placed.trainId).cars[0].id;
-    w.economy.setRoute(engine, { stops: [{ depotId: forest.id, action: "both", waitFill: true }, { depotId: sawmill.id, action: "both" }], next: 0 });
+    // (Load in place: a train waiting to fill pulls up short of the track's end. So it runs to the end first, its
+    // stop not waiting, and is set to wait there: its crane holds it at the end, turning back.)
+    w.economy.setRoute(engine, { stops: [{ depotId: forest.id, action: "both" }, { depotId: sawmill.id, action: "both" }], next: 0 });
     w.sim.setLever(engine, 1);
+    for (let i = 0; i < 120 * 60 && w.sim.findCar(engine).train.turnback < 0; i++) {
+      w.sim.tick();
+      w.economy.tick();
+    }
+    w.economy.setRoute(engine, { stops: [{ depotId: forest.id, action: "both", waitFill: true }, { depotId: sawmill.id, action: "both" }], next: 0 });
     // Harness shortcut: the game's own sim and economy ticks (as `Game.frame` runs them), run ahead of the frames, which
     // SwiftShader draws only a few a second: to the forest, and a while held there.
     let held = 0;
@@ -2899,7 +2966,6 @@ async function putAwayButton(p) {
     const { editLine, joinLine } = await import("/src/game/lines.ts");
     const { frameDistance } = await import("/src/game/camera-director.ts");
     // (Open, flat ground for the line, anywhere the view can go: window.__openGround.)
-    const t = w.controls.target;
     const o = await window.__openGround(window.__runFootprint(2916, [0, 300]).map(([x, z]) => [x - 216, z]), { pieceGap: 900, propGap: 500 });
     const g = o;
     if (!g) throw new Error("no open ground for the line");
@@ -2923,9 +2989,10 @@ async function putAwayButton(p) {
     const sawmill = depot(real(b), "sawmill");
     // Harness shortcut (setup): the trains put down and joined to one line in code, as the tray and the card's line
     // would; the fourth comes on a moment later, as the player adds it.
-    const put = (piece, s, next, lineId) => {
+    const put = (piece, s, next, lineId, soft = false) => {
       const r = w.sim.addTrain(["engine", "timber", "timber"], { pieceId: real(piece), pathIndex: 0, reversed: false, s });
-      if (r.kind !== "placed") throw new Error("no room for a train");
+      if (r.kind !== "placed" && soft) return null;
+      if (r.kind !== "placed") throw new Error(`no room for a train on ${real(piece)} at ${s}: ${JSON.stringify(r)}; the trains stand on ${JSON.stringify(w.sim.trainIds().map((id) => [...w.sim.piecesUnder(id)]))}; the line's pieces ${JSON.stringify({ forest: real(a), west: west.map(real), main: loop.main.map(real), side: loop.side.map(real), east: east.map(real), sawmill: real(b) })}`);
       const e = w.sim.getTrain(r.trainId).cars[0].id;
       w.sim.setLever(e, 1);
       const line = lineId === undefined ? editLine(w.economy, e, (st) => st.push({ depotId: forest.id, action: "auto" }, { depotId: sawmill.id, action: "auto" })) : joinLine(w.economy, e, lineId);
@@ -2959,7 +3026,15 @@ async function putAwayButton(p) {
     const toast = w.hud.toast.bind(w.hud);
     w.hud.toast = (m, ...rest) => (window.__trapSaid.push(m), toast(m, ...rest));
     window.__run(30);
-    const fourth = put(west[1], 100, 1, first.lineId);
+    // (The fourth goes on the west straights, behind the forest's end, where a player drops it: on track no train covers.
+    // The train waiting at the forest stands with its tail on west[0] as far as it happened to stop (the game's own frames
+    // tick the sim while setup awaits its imports, so not the same each run): one put at a fixed spot found no room now
+    // and then. The first spot that fits, nearest the loop first; none (a train passing), a second more, as a player waits.)
+    const spots = [[west[1], 200], [west[1], 150], [west[1], 100], [west[0], 200]];
+    const putFourth = () => spots.reduce((got, [piece, s]) => got ?? put(piece, s, 1, first.lineId, true), null);
+    let fourth = putFourth();
+    for (let k = 0; k < 20 && !fourth; k++) (window.__run(1), (fourth = putFourth()));
+    fourth ??= put(west[1], 100, 1, first.lineId);
     window.__run(1);
     const at = { x: g.x + 1200, z: g.z };
     w.director.glideTo(w.controls.target.clone().set(at.x, 0, at.z), frameDistance(1600, w.camera.fov, w.camera.aspect), { duration: 0.3 });
@@ -3121,8 +3196,9 @@ async function placeFacing(ctx, p, tapSel) {
   const engineItem = () => p.evaluate(() => { const e = document.querySelector('.scroller .tray-item[data-key^="train:Engine"]'); if (!e) return null; e.scrollIntoView({ inline: "center" }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
   for (let k = 0; k < 6 && !(await engineItem()); k++) {
     if (await p.evaluate(() => !!document.querySelector(".scroller .tray-back"))) await tapSel(".scroller .tray-back");
-    const n = await p.evaluate(() => document.querySelectorAll(".scroller > :not(.tray-group)").length);
-    await tapSel(`.scroller .tray-group:nth-child(${k + 1 + n})`);
+    const name = await p.evaluate((k) => document.querySelectorAll(".scroller .tray-group")[k]?.dataset.shelf, k);
+    if (!name) break;
+    await openShelf(p, tapSel, name);
   }
   await frames(p);
   const item = await engineItem();
@@ -3223,8 +3299,9 @@ async function frontJoin(ctx, p, tapSel) {
   const wagonItem = () => p.evaluate(() => { const e = document.querySelector('.scroller .tray-item[data-key="train:Flatbed wagon"]'); if (!e) return null; e.scrollIntoView({ inline: "center" }); const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
   for (let k = 0; k < 8 && !(await wagonItem()); k++) {
     if (await p.evaluate(() => !!document.querySelector(".scroller .tray-back"))) await tapSel(".scroller .tray-back");
-    const n = await p.evaluate(() => document.querySelectorAll(".scroller > :not(.tray-group)").length);
-    await tapSel(`.scroller .tray-group:nth-child(${k + 1 + n})`);
+    const name = await p.evaluate((k) => document.querySelectorAll(".scroller .tray-group")[k]?.dataset.shelf, k);
+    if (!name) break;
+    await openShelf(p, tapSel, name);
   }
   await frames(p);
   const item = await wagonItem();
@@ -3527,7 +3604,7 @@ async function followGap(ctx, p, tapSel) {
         });
       g = await window.__openGround([...L.pieceIds()].flatMap(pts), { pieceGap: 450, propGap: 350, ok });
     }
-    if (!g) throw new Error("no open ground for the run");
+    if (!g) throw new Error(`no open ground for the run ${JSON.stringify(window.__openGroundLast ?? null)}`);
     const scratch = [...L.pieceIds()];
     const at = (q) => { const t = turned(q, turn); return { x: g.x + t.x, z: g.z + t.z, heading: t.heading }; };
     const run = w.editor().placeRun(scratch.map((id) => { const q = L.getPiece(id); return { type: q.type, pose: at(q.pose), y: 0, flipped: q.flipped }; }));
@@ -3778,13 +3855,8 @@ async function stuckHeadOn(ctx, p, tapSel, lines = false) {
   const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }], timestamp: (stamp += 0.016) });
   // (The Straight shelf, unless it's open already: left open by the run before, stuck then stuck-lines.)
   if (!(await p.evaluate(() => !!document.querySelector('.scroller .tray-item[data-key="piece:straight-216"]')))) {
-    // (Another shelf left open by the run before, the wye's Switch shelf: Back to the shelves first.)
-    if (await p.evaluate(() => !document.querySelector(".scroller .tray-group") && !!document.querySelector(".scroller .tray-back"))) {
-      await tapSel(".scroller .tray-back");
-      await p.waitForFunction(() => document.querySelector(".scroller .tray-group") !== null, null, { timeout: 10000 });
-    }
-    const index = await p.evaluate(() => [...document.querySelectorAll(".scroller .tray-group")].findIndex((b) => b.querySelector(".label")?.textContent === "Straight"));
-    await tapSel(`.scroller .tray-group:nth-child(${index + 1 + (await p.evaluate(() => document.querySelectorAll(".scroller > :not(.tray-group)").length))})`);
+    // (Another shelf left open by the run before, the wye's Switch shelf: openShelf goes Back to the shelves first.)
+    await openShelf(p, tapSel, "Straight");
   }
   const item = await p.evaluate(() => {
     const e = document.querySelector('.scroller .tray-item[data-key="piece:straight-216"]');
@@ -3872,12 +3944,7 @@ async function tightCurves(ctx, p, tapSel) {
   for (const hand of ["left", "right"]) {
     // (The Curve shelf, unless it's open already.)
     if (!(await p.evaluate(() => !!document.querySelector('.scroller .tray-item[data-key="piece:curve-small"]')))) {
-      if (await p.evaluate(() => !document.querySelector(".scroller .tray-group") && !!document.querySelector(".scroller .tray-back"))) {
-        await tapSel(".scroller .tray-back");
-        await p.waitForFunction(() => document.querySelector(".scroller .tray-group") !== null, null, { timeout: 10000 });
-      }
-      const index = await p.evaluate(() => [...document.querySelectorAll(".scroller .tray-group")].findIndex((b) => b.querySelector(".label")?.textContent === "Curve"));
-      await tapSel(`.scroller .tray-group:nth-child(${index + 1 + (await p.evaluate(() => document.querySelectorAll(".scroller > :not(.tray-group)").length))})`);
+      await openShelf(p, tapSel, "Curve");
     }
     // The second ring mirrored: the tray's Flip, tapped.
     if ((hand === "right") !== (await p.evaluate(() => window.woodrail.interaction.trayFlipped))) await tapSel(".tray-flip");
@@ -4080,12 +4147,7 @@ async function routeKeep(ctx, p, tapSel) {
   let stamp = Date.now() / 1000;
   const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }], timestamp: (stamp += 0.016) });
   if (!(await p.evaluate(() => !!document.querySelector('.scroller .tray-item[data-key="piece:straight-216"]')))) {
-    if (await p.evaluate(() => !document.querySelector(".scroller .tray-group") && !!document.querySelector(".scroller .tray-back"))) {
-      await tapSel(".scroller .tray-back");
-      await p.waitForFunction(() => document.querySelector(".scroller .tray-group") !== null, null, { timeout: 10000 });
-    }
-    const index = await p.evaluate(() => [...document.querySelectorAll(".scroller .tray-group")].findIndex((b) => b.querySelector(".label")?.textContent === "Straight"));
-    await tapSel(`.scroller .tray-group:nth-child(${index + 1 + (await p.evaluate(() => document.querySelectorAll(".scroller > :not(.tray-group)").length))})`);
+    await openShelf(p, tapSel, "Straight");
   }
   const item = await p.evaluate(() => {
     const e = document.querySelector('.scroller .tray-item[data-key="piece:straight-216"]');
@@ -4261,7 +4323,7 @@ async function routeUx(ctx, p) {
   check("route-ux: planning, no stops yet: the line sheet says \"Tap places on the map …, in the order to visit them\"", empty.some((t) => t.startsWith("Tap places on the map") && t.endsWith("in the order to visit them")), JSON.stringify(empty));
   await tapOn({ depot: setup.places[0] });
   const one = await p.evaluate(() => ({ hint: document.querySelector(".line-sheet .ls-hint")?.textContent, via: document.querySelector(".line-sheet .ls-add-via")?.getBoundingClientRect().height ?? 0 }));
-  check("route-ux (F6): with a stop, the hint says what a tap adds, and a \"+ Pass by…\" button 44 px or more", /^Tap places on the map to add stops/.test(one.hint ?? "") && one.via >= 44, JSON.stringify(one));
+  check("route-ux (F6): with a stop, the hint says what a tap (or its +) adds, and a \"+ Pass by…\" button 44 px or more", /^Tap \+ or a place on the map to add the next stop/.test(one.hint ?? "") && one.via >= 44, JSON.stringify(one));
   await tapOn({ depot: setup.places[1] });
   const two = await route();
   // F5: the view close in on the second forest, then it's tapped: the whole route is framed above the bar.
@@ -4400,7 +4462,7 @@ async function routeUx(ctx, p) {
   }));
   check("route-ux (F7): the chips show 1 2 3, the next one marked (aria-current), no ▶", JSON.stringify(chips.nums) === '["1","2","3"]' && chips.next.length === 1 && chips.next[0] === "step" && !chips.arrows, JSON.stringify(chips));
   // F2 (the line sheet, 2026-11-06): the sawmill's chip opens the sheet at its stop: two ticks (Drop, Pick up), both on,
-  // a finger's size, inside the sheet at 360 px; ↑ ↓ to move it; untick both to pass by.
+  // a finger's size, inside the sheet at 360 px; its grip to move it; both pegs out to pass by.
   await tapButton('.engine-extra .route-chip[data-stop="1"]');
   const modes = await p.evaluate(() => {
     const sheet = document.querySelector(".line-sheet").getBoundingClientRect();
@@ -4409,11 +4471,13 @@ async function routeUx(ctx, p) {
       stop: open?.dataset.stop,
       ticks: [...(open?.querySelectorAll(".ls-ticks .ls-tick") ?? [])].map((b) => { const r = b.getBoundingClientRect(); return { t: b.textContent, on: b.getAttribute("aria-pressed"), h: Math.round(r.height), w: Math.round(r.width), inside: r.left >= sheet.left && r.right <= sheet.right + 0.5, clipped: b.scrollWidth > b.clientWidth + 1 }; }),
       moves: [...(open?.querySelectorAll(".route-move") ?? [])].map((b) => b.textContent),
-      pass: open?.querySelector(".ls-note")?.textContent ?? "",
+      grip: !!open?.querySelector(".ls-handle"),
+      pass: [...(open?.querySelectorAll(".ls-note") ?? [])].map((n) => n.textContent).join(" | "),
     };
   });
-  check("route-ux (F2): a stop's chip opens the sheet at it: Drop and Pick up ticked, Wait to fill, 44 px or more, inside the sheet at 360 px, and how to pass by", modes.stop === "1" && modes.ticks.slice(0, 2).map((m) => `${m.t}:${m.on}`).join(",") === "Drop:true,Pick up:true" && modes.ticks.every((m) => m.h >= 44 && m.w >= 44 && m.inside && !m.clipped) && /^Untick both/.test(modes.pass), JSON.stringify(modes));
-  check("route-ux (F7): its moves are ↑ and ↓", modes.moves.length === 2 && modes.moves.every((m) => m === "↑" || m === "↓"), JSON.stringify(modes.moves));
+  check("route-ux (F2): a stop's chip opens the sheet at it: Drop and Pick up ticked, Wait to fill, 44 px or more, inside the sheet at 360 px, and how to pass by", modes.stop === "1" && modes.ticks.slice(0, 2).map((m) => `${m.t}:${m.on}`).join(",") === "Drop:true,Pick up:true" && modes.ticks.every((m) => m.h >= 44 && m.w >= 44 && m.inside && !m.clipped) && /passes by/.test(modes.pass), JSON.stringify(modes));
+  // (Lines UI redesign 2026-11-16: ↑ ↓ gave way to the grip, and ← → with a keyboard; they fell below the foot.)
+  check("route-ux (F7): it moves by its grip, no ↑ ↓", modes.moves.length === 0 && modes.grip, JSON.stringify(modes));
   // Ticked on and off, round and round, one at a time: the stop never leaves the route.
   for (const t of ["pick", "pick", "drop", "drop", "pick"]) await tapButton(`.ls-stop.open .ls-${t}`);
   const after = await route();
@@ -4455,9 +4519,9 @@ async function routeUx(ctx, p) {
   await tapUndo();
   const back = await route();
   check("route-ux (F1): Undo brings the sawmill back as a stop, Only drop", back.stops.length === 3 && back.stops[1].d === setup.places[1] && back.stops[1].a === "drop" && back.stops.every((s) => s.via.length === 0), JSON.stringify(back));
-  // F3 (lines stand alone, 2026-11-06): Take off, on the sheet's Trains tab, takes the train off its line and keeps the
-  // line (run by no train now: the Lines list shows it); Undo puts the train back on it.
-  await tapButton(".line-sheet .ls-tab[data-tab='trains']");
+  // F3 (lines stand alone, 2026-11-06): Take off line, on its train's row on the sheet's spine, takes the train off its
+  // line and keeps the line (run by no train now: the Lines list shows it); Undo puts the train back on it.
+  await tapButton(".line-sheet .ls-train-main");
   // (Lines from the groups before stand on the map too: counted against this.)
   const lines0 = (await route()).lines;
   await tapButton(".line-sheet .ls-train-off");
@@ -4562,7 +4626,7 @@ async function routeUxMore(ctx, p) {
       await p.evaluate(() => [...document.querySelectorAll(".menu button")].find((b) => b.textContent === "Lines")?.setAttribute("data-e2e", "lines"));
       await tapButton(".menu button[data-e2e='lines']");
       await p.waitForFunction(() => { const v = document.querySelector(".lines-view"); return v && !v.hidden; }, null, { timeout: 30000 });
-    } catch (e) {
+    } catch {
       throw new Error(`Lines didn't open: ${JSON.stringify(await state())}`);
     }
     await frames(p);
@@ -4576,10 +4640,9 @@ async function routeUxMore(ctx, p) {
   // (Lines from the groups before stand in the list too: this one's row by its name.)
   const mine = await p.evaluate((e) => window.woodrail.economy.lines.get(window.woodrail.economy.lineIdOf.get(e))?.name, first);
   check("route-ux-more (B5, C2): the Lines view draws each line's stops and arrows, and lists it as a row to tap (44 px or more)", all.discs >= 3 && all.arrows && all.rows.some((r) => r.t === mine) && all.rows.every((a) => a.h >= 44), JSON.stringify({ all, mine }));
-  // (A train added from the line's sheet: its row, its Trains tab, the free train nearest the line, + Add.)
+  // (A train added from the line's sheet: its row, Add a train under its spine, the free train nearest the line.)
   await p.evaluate((n) => [...document.querySelectorAll(".lines-row")].find((r) => r.querySelector(".lines-name")?.textContent === n)?.setAttribute("data-e2e-row", "1"), mine);
   await tapButton(".lines-row[data-e2e-row='1']");
-  await tapButton(".line-sheet .ls-tab[data-tab='trains']");
   await p.waitForFunction(() => !!document.querySelector(".ls-add-train"), null, { timeout: 30000 }).catch(() => {});
   await tapButton(".ls-add-train");
   const joined = await p.evaluate((es) => {
@@ -4588,7 +4651,7 @@ async function routeUxMore(ctx, p) {
     return { on, rows: document.querySelectorAll(".ls-train").length };
   }, { engines: setup.engines, first });
   const added = joined.on.find((e) => e !== first);
-  check("route-ux-more (C2): + Add on the line's Trains tab puts a free train on the line, listed there", joined.on.length === 2 && joined.rows === 2, JSON.stringify(joined));
+  check("route-ux-more (C2): + Add under the line's spine puts a free train on the line, riding it there", joined.on.length === 2 && joined.rows === 2, JSON.stringify(joined));
   await tapButton(".line-sheet .route-plan.on");
   // C2 (2026-11-06): + New line: the sheet with no line and no train, planning.
   await tapButton(".lines-head .lines-new");
@@ -4645,8 +4708,9 @@ async function routeUxMore(ctx, p) {
   await p.waitForFunction(() => !document.querySelector(".engine-extra .route-way-changed"), null, { timeout: 30000 }).catch(() => {});
   // (Counted paused: other trains on the shared Sandbox map may still be running. The flash runs on real time.)
   await p.evaluate(() => (window.woodrail.paused = true));
-  await frames(p);
-  await p.waitForTimeout(300);
+  // (Counted once the page is still by its own say (its tray pictures drawn, nothing moving: `quiet`), not after a fixed
+  // 300 ms: on a loaded machine the page's last frames came later than that and were counted as drawn at rest.)
+  await quiet(p, 20000);
   const fA = await p.evaluate(() => window.woodrail.framesDrawn);
   await p.waitForTimeout(1500);
   const fB = await p.evaluate(() => window.woodrail.framesDrawn);
@@ -4711,84 +4775,62 @@ async function routeReorder(ctx, p) {
   const planned = await route();
   check("route-reorder: a three-stop route planned by taps", JSON.stringify(planned.stops) === JSON.stringify(setup.places), JSON.stringify(planned));
   const lanesOval = await p.evaluate(() => window.woodrail.routeLanes());
-  const chipAt = (k) => p.evaluate((k) => {
-    const c = document.querySelector(`.engine-extra .route-chip[data-stop="${k}"]`);
-    const s = c.closest(".route-stops").getBoundingClientRect();
-    const r = c.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2, left: r.left, right: r.right, h: r.height, w: r.width, inStrip: r.left >= s.left - 1 && r.right <= s.right + 1, stripRight: s.right };
-  }, k);
-  // (Each event stamped with when it happens: a loaded machine handles them late, and a swipe mustn't look like a hold.)
+  // (Lines UI redesign 2026-11-16: the card's line is read only, its pegs open the sheet; stops are reordered there, by
+  // the grip at a row's end.)
   const touch = (type, x, y) => cdp.send("Input.dispatchTouchEvent", { type, timestamp: Date.now() / 1000, touchPoints: type === "touchEnd" ? [] : [{ x, y, id: 1 }] });
-  /** A finger on stop `from`'s chip, held `hold` ms (0: a swipe), moved to `toX` in steps; `mid` runs before it lifts. */
-  const drag = async (from, toX, hold, mid) => {
-    await p.waitForTimeout(300);
-    const c = await chipAt(from);
-    // (On what of the chip shows in the strip: the last may run on past its edge, scrolled sideways.)
-    const a = { x: (c.left + Math.min(c.right, c.stripRight)) / 2, y: c.y };
-    if (hold) {
-      await touch("touchStart", a.x, a.y);
-      await p.waitForTimeout(hold);
-      for (let k = 1; k <= 10; k++) {
-        await touch("touchMove", a.x + ((toX - a.x) * k) / 10, a.y + 2);
-        await p.waitForTimeout(16);
-      }
-    } else {
-      // A swipe: sent at once, not each awaited (CDP waits for the page to take each event: on SwiftShader's slow frames
-      // an awaited start and first move would be a finger held still for longer than a hold).
-      await Promise.all([touch("touchStart", a.x, a.y), ...Array.from({ length: 10 }, (_, k) => touch("touchMove", a.x + ((toX - a.x) * (k + 1)) / 10, a.y + 2))]);
+  const openSheet = async () => {
+    await tapOn({ engine: setup.engine });
+    await tapButton(".engine-extra .route-plan");
+    await p.waitForSelector(".line-sheet:not([hidden]) .ls-stop", { timeout: 15000 });
+    // (The sheet slides up as it opens: its rows measured once it's still.)
+    await p.waitForTimeout(700);
+    await frames(p);
+  };
+  /** Stop `from`'s grip held and dragged to the top of stop `to`'s row; `mid` runs before it lifts. */
+  const dragRow = async (from, to, mid) => {
+    const pts = await p.evaluate(([from, to]) => {
+      const row = (k) => document.querySelector(`.ls-stop[data-stop='${k}']`);
+      row(from).scrollIntoView({ block: "nearest" });
+      const h = row(from).querySelector(".ls-handle").getBoundingClientRect();
+      const t = row(to).getBoundingClientRect();
+      return { x: h.x + h.width / 2, y: h.y + h.height / 2, ty: to < from ? t.top + 6 : t.bottom - 6, h: h.height, w: h.width };
+    }, [from, to]);
+    await touch("touchStart", pts.x, pts.y);
+    for (let k = 1; k <= 12; k++) {
+      await touch("touchMove", pts.x, pts.y + ((pts.ty - pts.y) * k) / 12);
+      await p.waitForTimeout(25);
     }
     await frames(p);
     const seen = mid ? await mid() : null;
     await touch("touchEnd", 0, 0);
+    await p.waitForTimeout(500);
     await frames(p);
-    await p.waitForTimeout(300);
-    return seen;
+    return { pts, seen };
   };
-  if (process.env.E2E_SHOTS) {
-    // (Pictures only: a stop picked, with the drag hint; then stop 1 held over the gap between stops 2 and 3, and
-    // taken back where it was before it's let go: no change.)
-    await tapButton('.engine-extra .route-chip[data-stop="1"]');
-    await shot(p, `${process.env.E2E_SHOTS}/route-reorder-hint.jpg`, { type: "jpeg", quality: 80 });
-    await tapButton('.engine-extra .route-chip[data-stop="1"]');
-    const [c0, c1] = [await chipAt(0), await chipAt(1)];
-    await touch("touchStart", c0.x, c0.y);
-    await p.waitForTimeout(600);
-    for (let k = 1; k <= 10; k++) (await touch("touchMove", c0.x + ((c1.right + 4 - c0.x) * k) / 10, c0.y + 2), await p.waitForTimeout(16));
-    await frames(p);
-    await shot(p, `${process.env.E2E_SHOTS}/route-reorder-drag-mid.jpg`, { type: "jpeg", quality: 80 });
-    for (let k = 1; k <= 10; k++) (await touch("touchMove", c1.right + 4 + ((c0.x - c1.right - 4) * k) / 10, c0.y + 2), await p.waitForTimeout(16));
-    await touch("touchEnd", 0, 0);
-    await frames(p);
-    await p.waitForTimeout(300);
-  }
-  const sizes = await Promise.all([0, 1, 2].map(chipAt));
-  // (The strip scrolls sideways: a chip past its edge shows at least a finger's width of itself.)
-  check("route-reorder: the stops' chips are a finger's size (44 px), each showing 44 px or more in the strip at 390 px", sizes.every((c) => c.h >= 44 && c.w >= 44 && Math.min(c.right, c.stripRight) - c.left >= 44), JSON.stringify(sizes));
-  // A swipe across the chips, no hold: no stop moves.
-  await drag(2, sizes[0].left + 4, 0);
-  check("route-reorder: a swipe across the chips (no hold) moves no stop", JSON.stringify((await route()).stops) === JSON.stringify(setup.places), JSON.stringify(await route()));
-  // Held, stop 3's chip lifts; dragged before stop 1, the bar shows there; let go, it's first.
-  const target = (await chipAt(0)).left + 4;
-  const mid = await drag(2, target, 600, async () => {
+  await openSheet();
+  if (process.env.E2E_SHOTS) await shot(p, `${process.env.E2E_SHOTS}/route-reorder-hint.jpg`, { type: "jpeg", quality: 80 });
+  // Held by its grip, stop 3 lifts; dragged above stop 1, the bar shows there; let go, it's first.
+  const { pts, seen: mid } = await dragRow(2, 0, async () => {
     if (process.env.E2E_SHOTS) await shot(p, `${process.env.E2E_SHOTS}/route-reorder-drag.jpg`, { type: "jpeg", quality: 80 });
-    return p.evaluate(() => {
-      const mark = document.querySelector(".engine-extra .route-drop-mark");
-      const first = document.querySelector('.engine-extra .route-chip[data-stop="0"]').getBoundingClientRect();
-      const m = mark?.getBoundingClientRect();
-      return { lifted: document.querySelector(".engine-extra .route-chip.lifted")?.dataset.stop, mark: !!mark && !mark.hidden, blocked: mark?.classList.contains("blocked"), markX: m && Math.round(m.left + m.width / 2), firstLeft: Math.round(first.left) };
-    });
+    return p.evaluate(() => ({ lifted: document.querySelector(".ls-stop.lifted")?.dataset.stop, bar: !!document.querySelector(".ls-drop-bar") }));
   });
+  check("route-reorder: a stop's grip in the sheet is a finger high (44 px)", pts.h >= 44, JSON.stringify(pts));
   const moved = await route();
-  check("route-reorder: held, stop 3's chip lifts and a bar shows it going before stop 1", mid.lifted === "2" && mid.mark && !mid.blocked && Math.abs(mid.markX - mid.firstLeft) <= 8, JSON.stringify(mid));
-  check("route-reorder: let go, it's stop 1 now, and the train heads where it did", JSON.stringify(moved.stops) === JSON.stringify([setup.places[2], setup.places[0], setup.places[1]]) && moved.heading === planned.heading, JSON.stringify({ moved, planned }));
-  const chips = await p.evaluate(() => [...document.querySelectorAll(".engine-extra .route-chip[data-stop]")].map((c) => `${c.querySelector(".route-num").textContent}${c.classList.contains("picked") ? "*" : ""}`));
-  check("route-reorder: the chips read 1 2 3, the dropped one picked", JSON.stringify(chips) === '["1*","2","3"]', JSON.stringify(chips));
+  check("route-reorder: held by its grip, stop 3 lifts and a bar shows where it goes", mid.lifted === "2" && mid.bar, JSON.stringify(mid));
+  check("route-reorder: let go above stop 1, it's stop 1 now, and the train heads where it did", JSON.stringify(moved.stops) === JSON.stringify([setup.places[2], setup.places[0], setup.places[1]]) && moved.heading === planned.heading, JSON.stringify({ moved, planned }));
+  await tapButton(".line-sheet .route-plan.on");
+  await still();
+  const chips = await p.evaluate(() => [...document.querySelectorAll(".engine-extra .route-chip[data-stop]")].map((c) => c.querySelector(".route-num").textContent));
+  check("route-reorder: back on the card, its line's pegs read 1 2 3", JSON.stringify(chips) === '["1","2","3"]', JSON.stringify(chips));
   await tapButton('button[aria-label="Undo (Ctrl+Z)"]');
   await frames(p);
   const undone = await route();
   check("route-reorder: Undo puts the order back, the train heading where it did", JSON.stringify(undone.stops) === JSON.stringify(setup.places) && undone.heading === planned.heading, JSON.stringify(undone));
   // Again, and the payoff: the train runs the stops in the new order.
-  await drag(2, (await chipAt(0)).left + 4, 600);
+  await openSheet();
+  await dragRow(2, 0);
+  await tapButton(".line-sheet .route-plan.on");
+  await still();
   const order = (await route()).stops;
   await p.keyboard.press("Escape");
   const run = await p.evaluate((o) => {
@@ -4827,8 +4869,8 @@ async function routeReorder(ctx, p) {
   }
   check("route-reorder (F8): a shuttle's legs are two lanes between its stops; the oval's one-way legs, at most a turn at a stop", lanes >= 2 * 4 * 216 * 0.9 && lanesOval <= 2 * 216, JSON.stringify({ lanes, lanesOval }));
   await p.evaluate(() => (window.woodrail.paused = true));
-  await frames(p);
-  await p.waitForTimeout(300);
+  // (Counted once the page is still by its own say, as route-ux-more's: a fixed 300 ms counted a loaded machine's late frames.)
+  await quiet(p, 20000);
   const fA = await p.evaluate(() => window.woodrail.framesDrawn);
   await p.waitForTimeout(1200);
   const fB = await p.evaluate(() => window.woodrail.framesDrawn);
@@ -4905,11 +4947,14 @@ async function routeShare(ctx, p) {
   // A line's action, by its words: its row tapped in the Lines list (the row by the line's name), then the sheet's ⋯.
   // (Reverse: the sheet then Done, back to the list.)
   const tapAction = async (lineName, words) => {
-    await p.evaluate((n) => {
-      document.querySelectorAll("[data-e2e-act]").forEach((b) => b.removeAttribute("data-e2e-act"));
-      [...document.querySelectorAll(".lines-row")].find((r) => r.querySelector(".lines-name")?.textContent === n)?.setAttribute("data-e2e-act", "1");
-    }, lineName);
-    await tapButton("[data-e2e-act='1']");
+    const tag = () =>
+      p.evaluate((n) => {
+        const row = [...document.querySelectorAll(".lines-row")].find((r) => r.querySelector(".lines-name")?.textContent === n);
+        if (row?.getAttribute("data-e2e-act") === "1") return;
+        document.querySelectorAll("[data-e2e-act]").forEach((b) => b.removeAttribute("data-e2e-act"));
+        row?.setAttribute("data-e2e-act", "1");
+      }, lineName);
+    await tapButton("[data-e2e-act='1']", tag);
     await tapButton(".line-sheet .ls-more");
     await tapButton(words === "Copy" ? ".line-sheet .ls-copy" : ".line-sheet .ls-reverse");
     if (words === "Reverse") await tapButton(".line-sheet .route-plan.on");
@@ -5131,7 +5176,6 @@ async function routeRing(ctx, p) {
     }, line.name);
     await tapButton(".lines-row[data-e2e-row='1']");
     if (words === "+ Train") {
-      await tapButton(".line-sheet .ls-tab[data-tab='trains']");
       await p.waitForFunction(() => !!document.querySelector(".ls-add-train"), null, { timeout: 30000 }).catch(() => {});
       await tapButton(".ls-add-train");
     } else {
@@ -5140,7 +5184,7 @@ async function routeRing(ctx, p) {
     }
     await tapButton(".line-sheet .route-plan.on");
   };
-  // The train behind put on the line from its Trains tab (the nearest free train that can reach it).
+  // The train behind put on the line from Add a train in its sheet (the nearest free train that can reach it).
   await openLinesView();
   await tapAction("+ Train");
   const joined = await lineOf(behind);
@@ -5277,8 +5321,7 @@ async function openMode(mode, { settle = false } = {}) {
 async function shelves({ mode, p, tapOn }) {
   const inGroup = () => p.evaluate(() => document.querySelector(".tray").classList.contains("in-group"));
   for (const shelf of ["Straight", "Curve", "Switch"]) {
-    const index = await p.evaluate((name) => [...document.querySelectorAll(".scroller .tray-group")].findIndex((b) => b.querySelector(".label")?.textContent === name), shelf);
-    await tapOn(`.scroller .tray-group:nth-child(${index + 1 + (await p.evaluate(() => document.querySelectorAll(".scroller > :not(.tray-group)").length))})`);
+    await tapOn(`.scroller .tray-group[data-shelf="${shelf}"]`);
     // (`tapOn` waited for the tap's click: the shelf must still be open after it.)
     check(`${mode}: a touch tap on the ${shelf} shelf opens it (and it stays open)`, await inGroup());
     if (!(await inGroup())) continue;
@@ -5371,6 +5414,7 @@ const SANDBOX = {
   slips: (f) => slipsGroup(f, check),
   "double-three-way": (f) => doubleThreeWayGroup(f, check),
   split: (f) => splitGroup(f, check),
+  "splice-points": (f) => splicePointsGroup(f, check),
   "turntable-taps": (f) => turntableGroup(f, check),
 };
 let fixture = null;

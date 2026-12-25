@@ -1,13 +1,16 @@
-import { BackSide, Box3, Color, GreaterDepth, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Vector3, type Object3D } from "three";
+import { BackSide, Box3, Color, GreaterDepth, Group, Matrix4, Mesh, MeshBasicMaterial, MeshStandardMaterial, Vector3, type BufferGeometry, type Object3D } from "three";
 import { CAR_BY_INDEX, type CarLook, type SimSnapshot } from "../sim";
 import type { Materials } from "./materials";
 import { OUTLINE_TONES } from "./track-view";
+import { still, stillRoot, stillTree } from "./still";
 import { NamePlates } from "./name-plates";
 import { buildCarModel, carVariant, disposeObject, WHEEL_RADIUS, type CarModel } from "./train-models";
 
 interface CarEntry {
   /** The livery it was built in ("": as it came). */
   livery: string;
+  /** The look it was built in (an engine swapped is built again: `syncModels`). */
+  look: CarLook;
   model: CarModel;
   lastX: number;
   lastZ: number;
@@ -33,6 +36,23 @@ interface CarEntry {
 
 /** How high (mm) a breakdown crane lifts a train clear of the track. */
 const HOIST_HEIGHT = 30;
+
+/**
+ * A selection shell's matrix in its part's frame: the part's geometry (`size` and `centre` its box, in its own units;
+ * `scale` those units' size in mm) grown about its centre to stand `by` mm proud all round, then put where the part is
+ * in the mesh it was merged into (`at`, for a Blender car's lacquer part: its place and its node's scale, which turns
+ * its quantized units to mm). (`at` was once lost here, `makeTranslation` setting the matrix rather than multiplying
+ * into it: a selected train's shells drawn at the parts' raw size, metres across, up in the sky over a zoomed-out
+ * view. A bug report, 2026-12-01: docs/agents/reports/2026-12-01-sky-shapes-zoomed-out.txt.)
+ */
+export function shellMatrix(at: Matrix4 | null, centre: Vector3, size: Vector3, scale: Vector3, by: number): Matrix4 {
+  const grow = (n: number, s: number) => (n > 1e-6 ? (n + (2 * by) / Math.abs(s || 1)) / n : 1);
+  const about = new Matrix4()
+    .makeTranslation(centre.x, centre.y, centre.z)
+    .multiply(new Matrix4().makeScale(grow(size.x, scale.x), grow(size.y, scale.y), grow(size.z, scale.z)))
+    .multiply(new Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z));
+  return at ? at.clone().multiply(about) : about;
+}
 
 /** How far a selection shell stands proud of a car's parts (mm). */
 const SHELL_GROW = 1.8;
@@ -68,7 +88,7 @@ export class TrainView {
   liveryOf: (carId: number) => { id: string; body: string; trim: string; stripes?: readonly string[] } | null = () => null;
   /** Each engine's name, painted on its plates (see `Sim.nameOf`). */
   nameOf: (carId: number) => string = () => "";
-  private readonly plates = new NamePlates();
+  readonly plates = new NamePlates();
   readonly group = new Group();
   private readonly cars = new Map<number, CarEntry>();
 
@@ -99,7 +119,10 @@ export class TrainView {
   // A car in a tunnel, seen through what hides it: a pale silhouette, only where something is in front of it.
   private readonly ghost = new MeshBasicMaterial({ color: new Color("#eedfc2"), depthWrite: false, depthFunc: GreaterDepth });
 
-  constructor(private readonly mats: Materials) {}
+  constructor(private readonly mats: Materials) {
+    // (Its group never moves; a car's matrices are composed when it moves, below, not every frame: see `still.ts`.)
+    stillRoot(this.group);
+  }
 
   /**
    * Flash the train of this car (−1: none) at this strength (0 to 1). Its shells show from the next `update`; the
@@ -146,8 +169,10 @@ export class TrainView {
         }
         model.root.traverse((obj) => (obj.userData.carId = id));
         if (model.lamp) model.lamp.userData.ownsMaterial = true;
+        // Composed where it moves (below), its wheels as they turn, a crane's parts as it's posed (`poseCrane`).
+        stillTree(model.root);
         this.group.add(model.root);
-        entry = { livery: livery?.id ?? "", model, lastX: x, lastZ: z, lastY: 0, lastHeading: 0, lastPitch: 0, lastLever: -9, spin: 0, tip: 0, hoist: 0, shells: null, shown: 0, ghosts: null, inTunnel: false };
+        entry = { livery: livery?.id ?? "", look, model, lastX: x, lastZ: z, lastY: 0, lastHeading: 0, lastPitch: 0, lastLever: -9, spin: 0, tip: 0, hoist: 0, shells: null, shown: 0, ghosts: null, inTunnel: false };
         this.cars.set(id, entry);
       }
       const heading = snap.transforms[o + 3];
@@ -173,7 +198,10 @@ export class TrainView {
       const dz = z - entry.lastZ;
       const along = dx * Math.cos(heading) + dz * Math.sin(heading);
       entry.spin -= along / WHEEL_RADIUS;
-      for (const w of entry.model.wheels) w.rotation.z = entry.spin;
+      for (const w of entry.model.wheels) {
+        w.rotation.z = entry.spin;
+        w.updateMatrix();
+      }
       entry.lastX = x;
       entry.lastZ = z;
 
@@ -189,6 +217,7 @@ export class TrainView {
       entry.hoist = hoist;
       root.rotation.x = entry.tip * (Math.PI / 2) * (id % 2 ? 1 : -1);
       root.position.y = y + entry.tip * 12 + hoist * HOIST_HEIGHT;
+      root.updateMatrix();
 
       // (Only a car that moved can have gone into or out of a tunnel.)
       const under = this.underground ? this.underground(x, y, z) : false;
@@ -208,27 +237,33 @@ export class TrainView {
     }
     this.syncSelection(snap);
     for (const [id, entry] of this.cars) {
-      if (!seen.has(id)) {
-        this.group.remove(entry.model.root);
-        disposeObject(entry.model.root);
-        this.plates.release(id);
-        this.cars.delete(id);
-      }
+      if (!seen.has(id)) this.drop(id, entry);
     }
     return tipping;
   }
 
+  /** A car's model taken down. */
+  private drop(id: number, entry: CarEntry): void {
+    this.group.remove(entry.model.root);
+    disposeObject(entry.model.root);
+    this.plates.release(id);
+    this.cars.delete(id);
+  }
+
+  /** Every car's model taken down (a new world: its car ids start again, for other cars); the next `update` builds its own. */
+  clear(): void {
+    for (const [id, entry] of this.cars) this.drop(id, entry);
+  }
+
   /**
-   * Engines painted (`Sim.liveriesVersion`): a car built in another livery is taken down, and built again in its new
-   * one on the next update (one car's model, from the lacquer cache). Not per frame.
+   * Engines painted (`Sim.liveriesVersion`) or swapped (`Sim.looksVersion`): a car built in another livery or look is
+   * taken down, and built again in its new one on the next update (one car's model, from the lacquer cache). Not per
+   * frame.
    */
-  syncLiveries(): void {
+  syncModels(): void {
     for (const [id, entry] of this.cars) {
-      if ((this.liveryOf(id)?.id ?? "") === entry.livery) continue;
-      this.group.remove(entry.model.root);
-      disposeObject(entry.model.root);
-      this.plates.release(id);
-      this.cars.delete(id);
+      if ((this.liveryOf(id)?.id ?? "") === entry.livery && this.lookOf(id) === entry.look) continue;
+      this.drop(id, entry);
     }
   }
 
@@ -288,40 +323,42 @@ export class TrainView {
    * a hopper's coal get none: their rims would lie over the body beside them.
    */
   private makeShells(root: Object3D): Mesh[] {
-    const parts: { part: Mesh; size: Vector3; centre: Vector3; scale: Vector3 }[] = [];
-    root.traverse((o) => {
-      const part = o as Mesh;
-      if (!part.isMesh || NamePlates.isPlate(part)) return;
-      // A hopper's modelled coal is a load, not the car's shape (and its lumps' rims would only speckle it).
-      for (let p: Object3D | null = part; p && p !== root; p = p.parent) if (p.name.startsWith("coal")) return;
-      const g = part.geometry;
+    // (`at`: a part kept apart from the mesh it was merged into, its geometry and place in that mesh: a Blender car's
+    // lacquer colours, see `mergeBlenderCar`.)
+    const parts: { part: Mesh; geometry: BufferGeometry; at: Matrix4 | null; size: Vector3; centre: Vector3; scale: Vector3 }[] = [];
+    const add = (part: Mesh, g: BufferGeometry, at: Matrix4 | null, scale: Vector3) => {
       if (!g.boundingBox) g.computeBoundingBox();
       const box = g.boundingBox ?? new Box3();
+      parts.push({ part, geometry: g, at, size: box.getSize(new Vector3()), centre: box.getCenter(new Vector3()), scale });
+    };
+    root.traverse((o) => {
+      const part = o as Mesh;
+      if (!part.isMesh || NamePlates.isPlate(part) || part.userData.shadowProxy) return;
+      // A hopper's modelled coal is a load, not the car's shape (and its lumps' rims would only speckle it).
+      for (let p: Object3D | null = part; p && p !== root; p = p.parent) if (p.name.startsWith("coal")) return;
       // The part's own scale (up to the car), so its size is in mm and the rim is as wide on a stretched part.
       const scale = new Vector3(1, 1, 1);
       for (let p: Object3D | null = part; p && p !== root; p = p.parent) scale.multiply(p.scale);
-      parts.push({ part, size: box.getSize(new Vector3()), centre: box.getCenter(new Vector3()), scale });
+      const kept = part.userData.shellParts as { geometry: BufferGeometry; matrix: Matrix4 }[] | undefined;
+      if (kept) for (const k of kept) add(part, k.geometry, k.matrix, scale.clone().multiply(new Vector3().setFromMatrixScale(k.matrix)));
+      else add(part, part.geometry, null, scale);
     });
     const span = (q: (typeof parts)[number]) => Math.max(q.size.x * Math.abs(q.scale.x), q.size.y * Math.abs(q.scale.y), q.size.z * Math.abs(q.scale.z));
     const longest = Math.max(0, ...parts.map(span));
     return parts
       .filter((q) => span(q) >= SHELL_PART * longest)
-      .flatMap(({ part, size, centre, scale }) =>
+      .flatMap(({ part, geometry, at, size, centre, scale }) =>
         // The light rim, and the faint dark ring inside it (drawn after, over the rim's inside edge): each sized for
         // the rest of a selected train, and for the selected car (see `showShells`).
         [
           [SHELL_GROW, SHELL_GROW_CAR],
           [SHELL_INNER, SHELL_INNER_CAR],
         ].map(([by, byCar], i) => {
-          const sized = (by: number) => {
-            const grow = (n: number, s: number) => (n > 1e-6 ? (n + (2 * by) / Math.abs(s || 1)) / n : 1);
-            return new Matrix4()
-              .makeTranslation(centre.x, centre.y, centre.z)
-              .multiply(new Matrix4().makeScale(grow(size.x, scale.x), grow(size.y, scale.y), grow(size.z, scale.z)))
-              .multiply(new Matrix4().makeTranslation(-centre.x, -centre.y, -centre.z));
-          };
-          const shell = new Mesh(part.geometry, this.shellTrain);
+          const sized = (by: number) => shellMatrix(at, centre, size, scale, by);
+          const shell = new Mesh(geometry, this.shellTrain);
           shell.matrixAutoUpdate = false;
+          shell.userData.ownMatrix = true;
+          shell.matrixWorldNeedsUpdate = true;
           shell.userData.trainMatrix = sized(by);
           shell.userData.carMatrix = sized(byCar);
           shell.matrix.copy(shell.userData.trainMatrix);
@@ -343,7 +380,7 @@ export class TrainView {
     const parts: Mesh[] = [];
     root.traverse((o) => {
       const part = o as Mesh;
-      if (part.isMesh && !NamePlates.isPlate(part) && !part.userData.trainMatrix && !part.userData.ghost) parts.push(part);
+      if (part.isMesh && !NamePlates.isPlate(part) && !part.userData.trainMatrix && !part.userData.ghost && !part.userData.shadowProxy) parts.push(part);
     });
     return parts.map((part) => {
       const g = new Mesh(part.geometry, this.ghost);
@@ -353,6 +390,7 @@ export class TrainView {
       g.castShadow = false;
       g.receiveShadow = false;
       g.raycast = () => {};
+      still(g);
       part.add(g);
       return g;
     });

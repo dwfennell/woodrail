@@ -41,7 +41,7 @@ Not in scope: the economy, the sim, or drawing logic, beyond the gestures that s
 
 ## 3. Design rules not to break
 
-**Toast placement** (hud.ts, toast-room.ts):
+**Toast placement** (toasts.ts, toast-room.ts):
 - Placed only on show or refit, never per frame. It's placed by layout (offsetTop and offsetLeft), not by its box (TOAST_SLIDE).
 - It goes under whatever is pinned below the top bar. Goals hidden with visibility: hidden don't count.
 - It clears the tray by `toastFloor`, and the clamp never lifts it into the goals (`toastAbove`).

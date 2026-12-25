@@ -1,11 +1,16 @@
-import { BoxGeometry, CanvasTexture, Color, CylinderGeometry, Group, Mesh, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, type BufferGeometry } from "three";
+import { BoxGeometry, CanvasTexture, Color, CylinderGeometry, Group, Mesh, MeshBasicMaterial, MeshStandardMaterial, PlaneGeometry, SRGBColorSpace, type BufferGeometry, type Material } from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Town } from "../landscape";
 import { rng } from "../lib/rng";
 import { TRACK_WIDTH, type PieceTypeId } from "../track";
 import type { BoardRow } from "../game/departures";
 import { partPieces } from "./blender-models";
+import { compact, weld } from "./compact";
+import { Batcher } from "./dressing/batcher";
+import { SHADOW_PROXY_LAYER } from "./dressing/blocks";
 import { PLATFORM_Y, pegLook, stationPoint, waitingSpots, type PegLook } from "./dressing/buildings";
 import type { Materials } from "./materials";
+import { smoothstepClamped } from "../lib/ease";
 
 /**
  * The stations' little touches, drawn apart from the batched scenery because they move:
@@ -19,7 +24,8 @@ import type { Materials } from "./materials";
  *   only when its rows change (`setBoard`, from `Economy.nextVersion`), never per frame.
  *
  * Nothing here runs per frame unless something is moving: `update` is asked only while `busy`, or on a frame with
- * station events, and says "moving" only while a lean, hop or flag is under way.
+ * station events, and says "moving" only while a lean, hop or flag is under way where it shows (`TouchesHost.seen`).
+ * Elsewhere they move on undrawn, to be in their places when the view comes to them.
  */
 
 /** The big stations: a guard and a departure board each. */
@@ -69,6 +75,8 @@ export interface TouchesHost {
   waitingShown(townId: number): number;
   /** Hold back a town's platform dolls from the `from`th on (null: none). */
   holdWaiting(townId: number, from: number | null): void;
+  /** Would something moving at a station about here (its platform's middle, or its guard) show: in view, or in the sun's shadow box? */
+  seen(x: number, z: number): boolean;
 }
 
 type Hop = "stand" | "on" | "off";
@@ -84,6 +92,14 @@ interface Doll {
   to: { x: number; y: number; z: number };
   lean: number;
 }
+
+/** A peg doll's geometry: a mesh a material (its paints one, in vertex colours), and all of it as its shadow's caster. */
+interface DollModel {
+  readonly drawn: readonly [Material, BufferGeometry][];
+  readonly shadow: BufferGeometry | null;
+}
+/** The casters' material (drawn only in the shadow pass, as depth: its colour is never seen). */
+const shadowOnly = new MeshBasicMaterial();
 
 interface Visit {
   readonly town: Town;
@@ -140,8 +156,10 @@ export class StationTouchesView {
     private readonly calm: () => boolean = reducedMotion,
   ) {}
 
-  /** Did the last `update` move anything (a lean, a hop, a flag)? */
+  /** Did the last `update` move anything (a lean, a hop, a flag), seen or not? */
   private moving = false;
+  /** Someone moved unseen since the shadows were last drawn (their old shadow may be on the map). */
+  shadowsStale = false;
 
   /**
    * Anything moving (`update` is asked each frame only then, or with station events). A stop where everyone has
@@ -201,33 +219,43 @@ export class StationTouchesView {
     else if (door) this.alight(v, door);
   }
 
-  /** Frame step: true while something moves (draw again), "changed" for a last frame, or "idle". */
+  /** Frame step: "moving" while something moves where it shows (draw again), "changed" for a last frame, or "idle". */
   update(dt: number): "moving" | "changed" | "idle" {
     let moving = false;
     let changed = false;
+    this.moving = false;
     const calm = this.calm();
     for (const v of [...this.visits.values()]) {
       let w = 0;
+      let moved = false;
+      let gone = false;
       for (const d of v.dolls) {
         const r = this.stepDoll(d, v, dt, calm);
         if (r === "gone") {
           d.root.removeFromParent();
-          disposeDoll(d.root);
-          changed = true;
+          gone = true;
           continue;
         }
-        if (r === "moving") moving = true;
+        if (r === "moving") moved = true;
         v.dolls[w++] = d;
       }
       v.dolls.length = w;
       // Set off, everyone settled (none hopping): the stand-ins go, the batch draws them again.
       if (v.leaving && !v.dolls.some((d) => d.mode !== "stand" || Math.abs(d.lean) > 0.002)) {
         this.endVisit(v);
-        changed = true;
+        gone = true;
       }
+      if (moved) this.moving = true;
+      if (!moved && !gone) continue;
+      const middle = stationPoint(v.town, 108, 0);
+      if (!this.host.seen(middle.x, middle.z)) this.shadowsStale = true;
+      else if (moved) moving = true;
+      else changed = true;
     }
     for (const b of this.bigs.values()) {
       if (b.flagT < 0) continue;
+      const seen = this.host.seen(b.root.position.x, b.root.position.z);
+      if (!seen) this.shadowsStale = true;
       b.flagT += dt;
       const t = b.flagT;
       const end = FLAG_UP_S + FLAG_HOLD_S + FLAG_DOWN_S;
@@ -235,28 +263,25 @@ export class StationTouchesView {
         b.flagT = -1;
         b.flag.rotation.z = FLAG_DOWN;
         b.cloth.rotation.y = 0;
-        changed = true;
+        if (seen) changed = true;
         continue;
       }
       // Reduced motion: up and down, no swing or wave.
       if (calm) b.flag.rotation.z = t < FLAG_UP_S + FLAG_HOLD_S ? FLAG_RAISED : FLAG_DOWN;
       else {
-        const up = t < FLAG_UP_S ? ease(t / FLAG_UP_S) : t < FLAG_UP_S + FLAG_HOLD_S ? 1 : 1 - ease((t - FLAG_UP_S - FLAG_HOLD_S) / FLAG_DOWN_S);
+        const up = t < FLAG_UP_S ? smoothstepClamped(t / FLAG_UP_S) : t < FLAG_UP_S + FLAG_HOLD_S ? 1 : 1 - smoothstepClamped((t - FLAG_UP_S - FLAG_HOLD_S) / FLAG_DOWN_S);
         b.flag.rotation.z = FLAG_DOWN + (FLAG_RAISED - FLAG_DOWN) * up;
         b.cloth.rotation.y = up > 0.9 ? Math.sin(t * 13) * 0.35 : 0;
       }
-      moving = true;
+      this.moving = true;
+      if (seen) moving = true;
     }
-    this.moving = moving;
     return moving ? "moving" : changed ? "changed" : "idle";
   }
 
   /** A stop over: the stand-ins go, the batch draws its dolls again. */
   private endVisit(v: Visit): void {
-    for (const d of v.dolls) {
-      d.root.removeFromParent();
-      disposeDoll(d.root);
-    }
+    for (const d of v.dolls) d.root.removeFromParent();
     this.host.holdWaiting(v.town.id, null);
     this.visits.delete(v.town.id);
   }
@@ -425,13 +450,48 @@ export class StationTouchesView {
     root.rotation.order = "YXZ";
     root.rotation.y = yaw;
     root.position.set(at.x, at.y, at.z);
-    for (const [g, m] of partPieces(this.mats, look.part, { coat: look.coat, hat: look.hat })) {
-      const mesh = new Mesh(g, m);
-      mesh.castShadow = true;
-      root.add(mesh);
-    }
+    this.addDollMeshes(root, look);
     this.group.add(root);
     return { root, index, mode: "stand", t: 0, from: at, to: at, lean: 0 };
+  }
+
+  /** Peg dolls by look (a few coats and hats: about 30 at most), made when first drawn and kept: every doll shares them. */
+  private readonly dollModels = new Map<string, DollModel>();
+
+  /**
+   * A peg doll's meshes: as the platform's batch draws it (its colours one mesh in the vertex-coloured `paint`, its
+   * bare wood another), and one shadow for the lot: 3 draws. (A mesh a part, each casting, was 10 a doll: a busy stop
+   * drew 131 more, a third of the frame's.)
+   */
+  private addDollMeshes(root: Group, look: PegLook): void {
+    const key = `${look.part}:${look.coat}:${look.hat}`;
+    let model = this.dollModels.get(key);
+    if (!model) this.dollModels.set(key, (model = this.makeDollModel(look)));
+    for (const [m, g] of model.drawn) {
+      const mesh = new Mesh(g, m);
+      mesh.receiveShadow = true;
+      root.add(mesh);
+    }
+    if (!model.shadow) return;
+    const shadow = new Mesh(model.shadow, shadowOnly);
+    shadow.castShadow = true;
+    shadow.layers.set(SHADOW_PROXY_LAYER);
+    shadow.raycast = () => {};
+    root.add(shadow);
+  }
+
+  private makeDollModel(look: PegLook): DollModel {
+    const b = new Batcher(this.mats.paint);
+    for (const [g, m] of partPieces(this.mats, look.part, { coat: look.coat, hat: look.hat })) b.add(m, g);
+    const drawn = [...b.merged()];
+    const outlines = drawn.map(([, g]) => {
+      const o = g.clone();
+      for (const name of Object.keys(o.attributes)) if (name !== "position") o.deleteAttribute(name);
+      return o;
+    });
+    const shadow = mergeGeometries(outlines);
+    for (const [, g] of drawn) compact(g);
+    return { drawn, shadow: shadow ? weld(shadow) : null };
   }
 
   private makeBig(p: PlacedBig, key: string, spots: (typeof BIG_SPOTS)[string]): Big {
@@ -448,12 +508,7 @@ export class StationTouchesView {
     const g = at(gt, gl, gh);
     root.position.set(g.x, g.y, g.z);
     root.rotation.y = -p.pose.heading;
-    for (const [geo, m] of partPieces(this.mats, "peg-doll-hat", { coat: GUARD_COAT, hat: GUARD_COAT })) {
-      const mesh = new Mesh(geo, m);
-      mesh.castShadow = true;
-      geometries.push(geo);
-      root.add(mesh);
-    }
+    this.addDollMeshes(root, { part: "peg-doll-hat", coat: GUARD_COAT, hat: GUARD_COAT });
     const flag = new Group();
     flag.position.set(4.2, 9.5, 0);
     flag.rotation.z = FLAG_DOWN;
@@ -516,22 +571,12 @@ function reducedMotion(): boolean {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-function ease(u: number): number {
-  const x = Math.max(0, Math.min(1, u));
-  return x * x * (3 - 2 * x);
-}
-
 /** A doll `u` (0–1) of the way along its hop, arcing up; getting on, it shrinks into the coach at the end. */
 function hopTo(d: Doll, u: number, shrink: boolean): void {
-  const e = ease(u);
+  const e = smoothstepClamped(u);
   d.root.position.set(d.from.x + (d.to.x - d.from.x) * e, d.from.y + (d.to.y - d.from.y) * e + Math.sin(Math.PI * u) * HOP_UP, d.from.z + (d.to.z - d.from.z) * e);
   d.root.rotation.x = 0;
   d.root.scale.setScalar(shrink ? (u < 0.6 ? 1 : 1 - (u - 0.6) / 0.4 * 0.8) : u < 0.25 ? 0.3 + (u / 0.25) * 0.7 : 1);
-}
-
-/** A stand-in's geometry is its own copy (`partPieces`); its paints are shared. */
-function disposeDoll(root: Group): void {
-  for (const o of root.children) if (o instanceof Mesh) (o.geometry as BufferGeometry).dispose();
 }
 
 /** Paint a departure board: a header, and a row per train due (a dot of its line's colour and its words). */

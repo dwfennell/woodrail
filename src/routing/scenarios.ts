@@ -37,16 +37,17 @@ export function oval(layout: Layout) {
  * An oval with a siding to a mine off one side by a wye, whose straight across is the oval's track (so the siding can
  * be reached going either way round): A ══ ══ (round) B ═ wye ═ (round) A, the wye's stem ══ Mine ⊏. The wye is left
  * set for the oval (the straight across, from either end: its corners 1 and 2 levers, state 0b110), as a player lays it.
+ * `round`: the pieces from the wye's corner 1 round to A (the short way between the siding and A).
  */
-function ovalWithSiding(layout: Layout) {
+export function ovalWithSiding(layout: Layout) {
   const [a, s1, , c1, , , , b] = chain(layout, [STOP, S, S, C, C, C, C, STOP]);
   const wye = appendPiece(layout, "wye", false, connectorRef(b, 1), 2);
-  chain(layout, ["straight-72", C, C, C, C], connectorRef(wye, 1));
+  const round = chain(layout, ["straight-72", C, C, C, C], connectorRef(wye, 1));
   if (layout.joinedConnector(connectorRef(a, 0)) === -1) throw new Error("the oval doesn't close");
   const [spur, mine] = chain(layout, [S, STOP], connectorRef(wye, 0));
   appendPiece(layout, BUFFER, false, connectorRef(mine, 1));
   layout.setSwitchState(wye, 0b110);
-  return { a, b, wye, spur, mine, s1, c1 };
+  return { a, b, wye, spur, mine, s1, c1, round };
 }
 
 /**
@@ -585,6 +586,90 @@ export const ringLinesBothWays: Scenario = {
   },
 };
 
+/** (Routing redesign step 6, §4.6.) `⊐ A ══ (loop 1) ══ ══ ══ ══ (loop 2) ══ B ⊐`: two trains of one line, both bound for B, one behind the other. */
+export const twoFollowing: Scenario = {
+  name: "two trains of a line going the same way over single track",
+  seconds: 300,
+  build: (layout) => {
+    const [a, , w2] = chain(layout, [STOP, S, S]);
+    appendPiece(layout, BUFFER, false, connectorRef(a, 0));
+    const l1 = loopOn(layout, connectorRef(w2, 1), [S, S], [S]);
+    const mid = chain(layout, [S, S, S, S, S, S], connectorRef(l1.s2, 0));
+    const l2 = loopOn(layout, connectorRef(mid[5], 1), [S, S], [S]);
+    const [, , b] = chain(layout, [S, S, STOP], connectorRef(l2.s2, 0));
+    appendPiece(layout, BUFFER, false, connectorRef(b, 1));
+    return {
+      trains: [
+        { pieceId: l1.main[1], stops: [a, b], next: 1, line: 1, cars: CARS },
+        { pieceId: l1.side[0], stops: [a, b], next: 1, line: 1, cars: CARS },
+      ],
+    };
+  },
+};
+/**
+ * (Routing redesign step 6, §6 F5.) `⊐ A ══ ══ (loop) ══ ══ ══ ══ B ⊐`: a routed train put down just past the loop with
+ * its tail over the loop's far points, bound for B, where a parked train stands. Held for it, it steps on clear of the
+ * points; the loop is free for a train going round it.
+ */
+export const heldOnPoints: Scenario = {
+  name: "a train held with its tail over points",
+  seconds: 60,
+  build: (layout) => {
+    const [a, , w2] = chain(layout, [STOP, S, S]);
+    appendPiece(layout, BUFFER, false, connectorRef(a, 0));
+    const l = loopOn(layout, connectorRef(w2, 1), [S, S], [S]);
+    // (A long single line on, with a siding's points at its far end: the line end B past them.)
+    const m = chain(layout, [S, S, S, S, S, S, S, S], connectorRef(l.s2, 0));
+    const sw = appendPiece(layout, "switch", false, connectorRef(m[7], 1));
+    appendPiece(layout, BUFFER, false, connectorRef(chain(layout, [C, S], connectorRef(sw, 2), [true])[1], 1));
+    const [, b] = chain(layout, [S, STOP], connectorRef(sw, 1));
+    appendPiece(layout, BUFFER, false, connectorRef(b, 1));
+    // (Its line's other train, bound for A: two trains, so its line is managed.)
+    return {
+      trains: [
+        { pieceId: m[0], s: 30, stops: [a, b], next: 1, line: 1, cars: CARS },
+        { pieceId: b, lever: 0, cars: CARS },
+        { pieceId: w2, reversed: true, stops: [a, b], next: 0, line: 1, cars: CARS },
+      ],
+      watch: [l.s2],
+    };
+  },
+};
+
+/**
+ * (Routing redesign step 6, §4.6: rule 3 with hand-run trains, the coordinator's A.) Two hand-run trains following each
+ * other round a ring with one loop, the loop's points as they lie: they go round and round, as before step 6.
+ */
+export const ringTwoHandRun: Scenario = {
+  name: "two hand-run trains following each other round a ring with one loop",
+  seconds: 300,
+  build: (layout) => {
+    const r = ringWithLoop(layout);
+    return { trains: [{ pieceId: r.north[1], cars: CARS }, { pieceId: r.round[2], cars: CARS }] };
+  },
+};
+
+/**
+ * (Step 6, §4.6.) A line's two trains and a hand-run one following each other round a ring with one loop; at 60 s the
+ * player reverses the hand-run train's lever, so the stretch it's on is run both ways at once. Nothing may run into it:
+ * the trains following stand or book afresh (a jam the player made is theirs, said stuck, never a collision).
+ */
+export const ringLeverReversed: Scenario = {
+  name: "trains following round a ring, one hand-run train's lever reversed",
+  seconds: 300,
+  build: (layout) => {
+    const r = ringWithLoop(layout);
+    return {
+      trains: [
+        { pieceId: r.loop.main[0], stops: [r.a, r.b], next: 0, line: 1, cars: CARS },
+        { pieceId: r.north[1], cars: CARS },
+        { pieceId: r.round[2], stops: [r.a, r.b], next: 1, line: 1, cars: CARS },
+      ],
+      events: [{ at: 60, do: (run) => run.sim.setLever(run.engines[1], -1) }],
+    };
+  },
+};
+
 export const SHARED: readonly Scenario[] = [twoLinesOneLoop, twoLinesNoLoop, threeLinesTwoLoops, twoLinesThreeTrains, linelessWithLine, ringRoutedAmongHandRun, ringLineOfThree];
 
 /** The branch delivery, with the player doing `what` once the wye is set for the siding and the train is coming to it. */
@@ -851,7 +936,8 @@ export const handRunBoxedIn: Scenario = {
  * (`Router.thrownTaken`). And the road takes: the two hand-run trains, standing, passed the loop's points' lock to and
  * fro (`Router.release` handed it to whichever wanted them), each waiting on the other, so the free road could never be
  * given; a standing hand-run train isn't handed a lock now. (From ec76a224 till 2026-11-07 the one that gave way by a
- * road turned round at the next try instead.)
+ * road turned round at the next try instead.) Since routing redesign step 9 the free road is taken as the train comes to
+ * the points (`Router.freeRoad`), the points its lock at once, let go if it stands on short of them: no give-way.
  */
 export const handRunRoadHeld: Scenario = {
   name: "a hand-run train given way by a road that didn't take",

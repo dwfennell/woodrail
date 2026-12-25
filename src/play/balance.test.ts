@@ -10,7 +10,10 @@ import { craftNow, craftShort, Crafting, keepsForOrder, lacking, shopOwes, shopO
 import { attachEngines } from "../game/engines";
 import { GOALS, GoalTracker, payGoal } from "../game/goals";
 import { joinedTowns, StickerTracker, TOWN_TIERS } from "../game/stickers";
-import { FULL_PAY, plotPrice } from "../game/towns";
+import { plotPrice, STAPLES } from "../game/towns";
+
+/** Goods no town needs to grow (the staples, and what only grand projects and chains use): the research ranking's. */
+const NOT_GROWTH: ReadonlySet<string> = new Set([...STAPLES, "bricks", "flowers", "paint", "glass"]);
 import { rateFor, resourceAt, siteWhy, SITE_RULES, updateRates, yardMiddle } from "../game/industries";
 import { landmarksAt, schoolTakesFor, researchSpeed, townLandmarks } from "../game/landmarks";
 import { deleteLine, editLine, joinLine, startLine, trainsOn } from "../game/lines";
@@ -19,8 +22,8 @@ import { engineStatus } from "../game/engine-status";
 import { economyChecks } from "../game/dev-checks";
 import { INVARIANTS, type Invariant, type Invariants } from "../sim/invariants";
 import { inUse, Progress } from "../game/progress";
-import { cardView, firstTimeGift, learnGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
-import { techOf, TECHS, unlocksOf } from "../game/tech";
+import { cardView, deliveredSoFar, firstTimeGift, learnGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
+import { needCount, needMet, techOf, TECHS, unlocksOf } from "../game/tech";
 import { attachResearch, canResearch, costOf as researchCost, lacking as researchLacking, wants as researchWants, pick as pickResearch, setSpeed, studying, tick as researchTick } from "../game/research";
 import { isFree, pieceThing, ruleOf, THING_RULES, thingsFor, type ThingId } from "../game/things";
 import { receivedBy, TownLife, type TownLifeHost } from "../game/town-life";
@@ -28,7 +31,7 @@ import { placeOf, townPlaces } from "../game/places";
 import { startPlace } from "../game/place-row";
 import { applyCranes, boostOf, Counters } from "../game/upgrades";
 import { buildStarterWorld, plotsForSale, unlockPlot, haltTown, haltWhy, INDUSTRY_ROLE, syncIndustries, type World, fixedPieces } from "../game/world";
-import { DEFAULT_HILLS, FEAT_FIELD, FEAT_TREE, isHilliness, isWater, looseHeight, PLOT_DEPTH, PLOT_WIDTH, type Hilliness, type SiteRole } from "../landscape";
+import { DEFAULT_HILLS, FEAT_FIELD, FEAT_TREE, isHilliness, isWater, PLOT_DEPTH, PLOT_WIDTH, type Hilliness, type SiteRole } from "../landscape";
 import { gamePayment, nearestRuin, restoreRuin } from "../game/restore";
 import { restorePrice, restoredType } from "../game/map-sites";
 import { LandEditor } from "../landscape/edit";
@@ -100,12 +103,20 @@ beforeAll(async () => {
   footprintOf = await loadFootprints(ENV.BALANCE_CIVIC ? ["bldg", "scene"] : ["bldg"]);
 }, 60_000);
 const RUN = !!ENV.BALANCE;
+/** BALANCE_DISPATCHER=1: the play-through with the train dispatcher on (☰ "Train dispatcher (beta)"), for routing's gates in both modes. */
+const withDispatcher = (w: World): World => {
+  if (ENV.BALANCE_DISPATCHER === "1") w.economy.useDispatcher(true);
+  return w;
+};
 /**
  * How hilly the starter map is (BALANCE_HILLS=flat|gentle|hilly|mountains, `landscape/hills.ts`): the new-game sheet's
  * default (`DEFAULT_HILLS`) unless set. Hilly is the land as it was before the choice.
  */
 const HILLS: Hilliness = isHilliness(ENV.BALANCE_HILLS) ? ENV.BALANCE_HILLS : DEFAULT_HILLS;
 const MAX_MINUTES = Number(ENV.BALANCE_MINUTES ?? 180);
+/** The late-game play's length (BALANCE_MINUTES=300), and its band of coins earned an hour after the first City ★. */
+const LATE_MINUTES = 300;
+const LATE_BAND: readonly [number, number] = [300, 1500];
 /** Most trains on the line once routes are learned (1: only the goods train). */
 const PER_LINE = Number(ENV.BALANCE_TRAINS_PER_LINE ?? 1);
 /** Passing loops laid on the line once it's to have more than one train (default: one per extra train; BALANCE_NOLOOP=1: none). */
@@ -199,25 +210,22 @@ const ROUTES_FIRST = ENV.BALANCE_SPUR === "routes";
 const GOALS_RUN_MINUTES = Number(ENV.BALANCE_GOALS_MINUTES ?? 175);
 const GOALS_LONG = !!ENV.GOALS_LONG;
 /**
- * The long part's minutes: the mine stands at 220; Harbours is studied from 270 (30 planks and 20 stone, on the one
- * goods train) and learned at 354, the last town joined at 355; the harbour is ordered at the workshop then, its 15
- * planks and 10 stone come to the yard and it's built at 397. The mine's ore waits for a taker (the harbour: Foundry
- * comes after it): the quarry's visit before the mine is set to Only drop then (`roomForMine`), the ore is first on a
- * train at 405, and a boat takes goods off the quay at 412 (stone, then the ore).
+ * The long part's minutes: the mine stands at 160; Harbours is studied from 161 (30 planks and 20 stone, on the one
+ * goods train) and learned at 248; the harbour is ordered at the workshop then, the crane switched on again for its
+ * 10 stone (the yard owes it: `shopThrough`), and it's built at 257; a boat takes goods off the quay at 268 (the mine's
+ * coal and ore). The rest of the minutes: the last towns joined, the mine's goods carried.
  */
 const GOALS_LONG_MINUTES = Number(ENV.BALANCE_GOALS_LONG_MINUTES ?? 440);
 /** The goals the fast part doesn't reach by `GOALS_RUN_MINUTES`, with why. */
 export const GOALS_NOT_REACHED: Readonly<Record<string, string>> = {
-  "open-mine": "On the gentler starter map (the new default, `DEFAULT_HILLS`: its start's middle flattened) this player's line runs another way: the mill stands after the farm yard at minute 67 (46 on the old land), flour comes later, Quarries is learned at 148 (107), the quarry at 150 (114), so Mines comes after 175; the long part opens the mine at 206 (160 on the old land). BALANCE_HILLS=hilly meets it by 175 as before",
-  "float-goods": "River barges needs Train routes and Cranes 1, and a river landing wants a straight run of river by the line on both ends of a barge's route: this player's one line between the starter towns has none, and it researches what its line needs (`GOALS_WISH`). The player's path is e2e:water's (a landing from the tray, a barge bought on its card, a route by taps, logs carried and delivered)",
-  "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (see float-goods), and a harbour, which stands only in the long part at about minute 397. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
-  "open-harbour": "Harbours needs Mines learned (about minute 219), then 30 planks and 20 stone at the school, and the harbour 15 planks and 10 stone at the workshop, all on the one goods train: it stands at about 397, a boat trades at 412: the long part's (GOALS_LONG=1)",
+  "build-summit": "The Summit Railway (the game arc's first wonder) opens at a City with the rack and tunnels learned, both tier-3 rows this player doesn't pick, and its hotel takes bricks, glass, furniture, bread and ice cream, chains it never builds: the long play-through of the arc's step 3 is to reach it. Its player's path is e2e:wonders's (the card's Start paid by a tap, a train carrying the stage's goods up to its halt, the stage built)",
+  "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (it needs a river landing on the line, which its one line hasn't), and a harbour, which stands only in the long part at about minute 257. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
+  "open-harbour": "Harbours needs Mines learned (about minute 160), then 30 planks and 20 stone at the school, and the harbour 15 planks and 10 stone at the workshop, all on the one goods train: it stands at about 257, a boat trades at 268: the long part's (GOALS_LONG=1)",
 };
 /** The goals the long part doesn't reach by `GOALS_LONG_MINUTES`, with why: each must be allowed in the fast part too. */
 export const GOALS_LONG_NOT_REACHED: Readonly<Record<string, string>> = {
-  "open-harbour": "On the gentler starter map (the new default) everything after the quarry comes about 40 minutes later for this player (the mine at 206, 160 on the old land: see open-mine), and the harbour, at about 397 on the old land, is past 440. BALANCE_HILLS=hilly reaches it as before",
-  "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (see float-goods), and a harbour, which stands only in the long part at about minute 397. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
-  "float-goods": "River barges needs Train routes and Cranes 1, and a river landing wants a straight run of river by the line on both ends of a barge's route: this player's one line between the starter towns has none, and it researches what its line needs (`GOALS_WISH`). The player's path is e2e:water's (a landing from the tray, a barge bought on its card, a route by taps, logs carried and delivered)",
+  "build-summit": "As in the fast part: the rack and tunnels aren't picked, nor the hotel's chains built (the arc's step 3 adds the long play-through that reaches it); its path is e2e:wonders's",
+  "ship-abroad": "Cargo ships needs River barges as well as Harbours, which this player never learns (it needs a river landing on the line, which its one line hasn't), and a harbour, which stands only in the long part at about minute 257. The ship's payoff is harbours.test.ts's (24 loads at a town's full price) and e2e:water's (a ship at the quay takes goods off it)",
 };
 
 /** The goals neither met nor listed in `allowed` (with why), and those listed but met or not goals at all. */
@@ -293,7 +301,11 @@ export function towardChains(learned: ReadonlySet<string>, made: ReadonlySet<Car
   for (const id of ids) {
     const t = techOf(id);
     if (!t || learned.has(id)) continue;
-    for (const k of Object.keys(t.research.goods) as CargoKind[]) if (!made.has(k) && !lacking.includes(k)) lacking.push(k);
+    // (Goods no town needs to grow (`NOT_GROWTH`: food, bricks, paint, glass) don't send it down a chain: only late
+    // cards ask for them (Ice cream's cheese, the Funfair's bread, Glassworks' bricks, the Toy workshop's paint: tech
+    // tree audit 2026-12-04), and a player at minute 110 doesn't build a dairy for a card three hours away. Chased, they
+    // had it research Dairy farm, Creamery, Dye works and Bakery from minute 111 on seeds 5 and 8: 62 coins at 180.)
+    for (const k of Object.keys(t.research.goods) as CargoKind[]) if (!made.has(k) && !NOT_GROWTH.has(k) && !lacking.includes(k)) lacking.push(k);
   }
   for (const k of lacking) for (const t of TECHS) if (!learned.has(t.id) && goodsUnlocked(t.id).includes(k)) walk(t.id);
   return out;
@@ -384,6 +396,9 @@ interface Row {
   levels: number[];
   trains: number;
   riders: number;
+  /** Coins earned so far (`Player.income.all`), and of that, for the staples (`income.staples`). */
+  earned: number;
+  staples: number;
 }
 
 class Player {
@@ -414,6 +429,8 @@ class Player {
   /** The boats of the harbours (`HarbourTrade`), and what they took: loads and coins. */
   readonly harbours = new HarbourTrade();
   readonly boatTook = { loads: 0, coins: 0 };
+  /** Coins earned over the run: town sales for growth, town sales of goods not needed to grow (by kind), and all of it. */
+  readonly income = { grow: 0, unneeded: {} as Record<string, number>, all: 0, staples: 0 };
   /** The minute a boat first took goods off a harbour's quay (−1: none yet). */
   boatFirst = -1;
   /** Stone trains unloaded into a workshop's yard (the crane's own events: no pile is written to by hand). */
@@ -476,7 +493,13 @@ class Player {
     school: (kind, d) => researchWants(this.progress, kind, (id) => schoolTakesFor(this.w, d, this.progress.learned, id)) > 0,
       received: (t, kind, n, before) => {
         this.lastDelivered.set(t.id, this.tick);
-        payDelivery(this.progress, kind, n, before, t);
+        const paid = payDelivery(this.progress, kind, n, before, deliveredSoFar(this.w, kind) - n, t);
+        // (Income by what it was for: a good the town wanted to grow, or one it bought without needing it.)
+        const need = Math.max(0, Math.min(n, (before.wants[kind] ?? 0) - (before.got[kind] ?? 0)));
+        const grow = Math.round((paid * need) / n);
+        this.income.grow += grow;
+        if (STAPLES.has(kind)) this.income.staples += paid - grow;
+        if (paid > grow) this.income.unneeded[kind] = (this.income.unneeded[kind] ?? 0) + paid - grow;
       },
       grew: (t, status, built) => {
         this.happened++;
@@ -485,6 +508,7 @@ class Player {
         const raised = [...this.progress.landmarks].filter((id) => !before.has(id));
         this.note(`${t.name} grew into a ${status.name.toLowerCase()} (+${built.length} buildings${raised.length ? `; new ${raised.join(", ")}` : ""}; ${townLandmarks(t).size} landmarks)`);
         if (built.length === 0) this.findings.push(`${t.name} grew to ${status.name} with no room to build (minute ${this.minute.toFixed(1)}).`);
+        this.progress.reached(t.id, status.level);
         const gift = firstTimeGift(this.progress, status.level);
         if (gift.length > 0) this.note(`  present: ${gift.map(([id, n]) => `${n} ${ruleOf(id)!.label}`).join(", ")}`);
         const offer = offerOnGrowth(this.progress, this.w, t.name, status.level, this.random);
@@ -668,10 +692,13 @@ class Player {
   run(secs: number): void {
     const end = this.tick + secs * SIM_HZ;
     while (this.tick < end) {
+      const was = this.progress.coins;
       this.w.sim.tick();
       this.w.economy.tick();
       this.tick++;
+      this.income.all += Math.max(0, this.progress.coins - was);
       if (this.tick % SIM_HZ !== 0) continue;
+      const before = this.progress.coins;
       this.updatePlanksKept();
       if (ENV.BALANCE_CARGO) this.cargoTrace();
       if (this.planksKept) this.keptSeconds++;
@@ -683,17 +710,20 @@ class Player {
         this.growing = null;
       }
       const coins = this.progress.coins;
+      this.income.all += Math.max(0, coins - before);
       const made = this.crafting.tick(this.w, 1);
       this.spent.buildCoins += coins - this.progress.coins;
       this.research();
       this.everySecond?.();
       // (Boats call at the harbours by themselves, as the game's clock has them: once a second of play.)
+      const ashore = this.progress.coins;
       for (const e of this.harbours.update(this.w, this.progress, 1)) if (e.kind === "sold") this.boatSold(e.goods, e.coins);
       if (made) this.note(`workshop made a ${ruleOf(made)!.label.toLowerCase()}`);
       // (What the cranes did this second: stone off a train into the workshop's yard, for a harbour's price.)
       for (const e of this.w.economy.drainEvents()) if (e.kind === "unloaded" && e.cargo === "stone" && this.w.economy.depot(e.depotId)?.role === "workshop") this.shopStoneIn++;
       this.counters.collect(this.w.economy, this.progress);
       peopleArrive(this.w, this.progress, 1, this.people);
+      this.income.all += Math.max(0, this.progress.coins - ashore);
       for (const engine of this.w.economy.lineIdOf.keys()) if (this.w.economy.spacing.holding(engine)) this.heldSeconds++;
       if (ENV.BALANCE_XTRACE) this.xtrace();
       for (const engine of this.w.economy.lineIdOf.keys()) {
@@ -1167,6 +1197,140 @@ function branchOff(P: Player, type: PieceTypeId, cells: number[], after?: PieceT
   return null;
 }
 
+/**
+ * Is there room on `ref` (a free end) for a ramp up, a bridge and a ramp down, as the bridge goal lays them on the
+ * siding's end (`bridgeOnSiding`)? Tried on the layout and taken up again.
+ */
+function bridgeRoom(P: Player, ref: number): boolean {
+  const L = P.w.layout;
+  const laid: number[] = [];
+  let at = ref;
+  let ok = true;
+  for (const [type, test] of [["ramp", (y0: number, y1: number) => y1 > y0 + 1], ["bridge", () => true], ["ramp", (y0: number, y1: number) => y1 < y0 - 1]] as const) {
+    let found = false;
+    for (const flipped of [false, true]) {
+      for (let ci = 0; ci < 2 && !found; ci++) {
+        const id = appendPiece(L, type, flipped, at, ci);
+        const y = L.worldConnector(connectorRef(id, ci), peg).y;
+        const endY = L.worldConnector(connectorRef(id, 1 - ci), peg).y;
+        const q = L.getPiece(id)!;
+        if (L.joinedConnector(connectorRef(id, ci)) !== -1 && test(y, endY) && !rulesFor(P.w)(type, flipped, q.pose, q.y, id)) {
+          laid.push(id);
+          at = connectorRef(id, 1 - ci);
+          found = true;
+        } else L.removePiece(id);
+      }
+      if (found) break;
+    }
+    if (!found) {
+      ok = false;
+      break;
+    }
+  }
+  for (const id of laid.reverse()) L.removePiece(id);
+  return ok;
+}
+
+/**
+ * The switch goal's switch, as a player lays it into the line (the goal asks for it joined at all three ends): a
+ * straight of the line, away from its ends and not under a train, becomes the switch and a short straight, as
+ * `branchOff` does, and a straight goes on its branch: a short siding. Kept to the main road (set and pinned), so
+ * trains run on past it. The switch, or null with the line as it was.
+ */
+function siding(P: Player): number | null {
+  const w = P.w;
+  const L = w.layout;
+  // (Those nearest a line's end first: the middle of the line is where a passing loop goes later.)
+  const line = [...L.pieceIds()].filter((id) => !P.fixed.has(id) && L.getPiece(id)!.type === "straight-216" && !nearEnd(P, id, 4));
+  line.sort((a, b) => Number(!nearEnd(P, a, 8)) - Number(!nearEnd(P, b, 8)));
+  for (const s of line.slice(0, 12)) {
+    if ([0, 1].some((c) => L.joinedConnector(connectorRef(s, c)) === -1) || w.sim.pieceOccupied(s)) continue;
+    const p = L.getPiece(s)!;
+    for (const flipped of [false, true]) {
+      let sw = -1;
+      let ok = false;
+      const edited = P.editor.group(() => {
+        P.editor.remove(s);
+        sw = P.editor.place("switch", p.pose, p.y, flipped);
+        placeOn(P, connectorRef(sw, 1), "straight-72");
+        const spur = placeOn(P, connectorRef(sw, 2), "straight-216");
+        ok = [0, 1, 2].every((c) => L.joinedConnector(connectorRef(sw, c)) !== -1);
+        // (With room past the siding's end for the bridge goal's ramps and bridge, laid there later.)
+        const end = [0, 1].map((c) => connectorRef(spur, c)).find((r) => L.joinedConnector(r) === -1);
+        ok &&= end !== undefined && bridgeRoom(P, end);
+      });
+      if (ok && P.settle()) {
+        L.setSwitchState(sw, 0);
+        L.setPinned(sw, true);
+        w.sim.trackChanged();
+        return sw;
+      }
+      const undone = !edited || P.editor.undo();
+      expect(undone, "a failed siding try is undone").toBe(true);
+    }
+  }
+  return null;
+}
+
+/**
+ * Lays `type` on `ref` (an end of the track), either way round and by either of its ends, as the tray snaps it: the
+ * first that joins there and passes `test` (its near and far ends' heights). Its piece and its far end's ref, or null.
+ */
+function layOn(P: Player, ref: number, type: PieceTypeId, test: (y: number, endY: number) => boolean = () => true): { id: number; far: number } | null {
+  const L = P.w.layout;
+  for (const flipped of [false, true]) {
+    const ends = getPieceDef(type, flipped).connectors.length;
+    for (let ci = 0; ci < ends; ci++) {
+      const tmp = appendPiece(L, type, flipped, ref, ci);
+      const joins = L.joinedConnector(connectorRef(tmp, ci)) !== -1;
+      // (`worldConnector` fills `peg` in: the heights are read out before the next call.)
+      const y = L.worldConnector(connectorRef(tmp, ci), peg).y;
+      const endY = L.worldConnector(connectorRef(tmp, 1 - ci), peg).y;
+      const q = L.getPiece(tmp)!;
+      L.removePiece(tmp);
+      if (!joins || !test(y, endY)) continue;
+      const id = P.editor.place(type, q.pose, q.y, flipped);
+      return { id, far: connectorRef(id, 1 - ci) };
+    }
+  }
+  return null;
+}
+
+/**
+ * The bridge goal's bridge when the line crosses no river, as a player lays one (the goal asks for it joined at both
+ * ends; a bridge on the ground is refused, "unsupported"): a ramp up, the bridge and a ramp down on the end of the
+ * switch goal's siding, off the line trains run on (so none climbs it). The bridge, or null with the track as it was.
+ */
+function bridgeOnSiding(P: Player, sw: number): number | null {
+  const w = P.w;
+  const L = w.layout;
+  const branch = L.joinedConnector(connectorRef(sw, 2));
+  if (branch === -1) return null;
+  const end = L.joinedConnector(connectorRef(pieceOfRef(branch), 1 - indexOfRef(branch))) === -1 ? connectorRef(pieceOfRef(branch), 1 - indexOfRef(branch)) : -1;
+  if (end === -1) return null;
+  let bridge = -1;
+  let ok = false;
+  const edited = P.editor.group(() => {
+    const up = layOn(P, end, "ramp", (y0, y1) => y1 > y0 + 1);
+    const span = up && layOn(P, up.far, "bridge");
+    const down = span && layOn(P, span.far, "ramp", (y0, y1) => y1 < y0 - 1);
+    if (!span || !down) return;
+    bridge = span.id;
+    ok = [0, 1].every((c) => L.joinedConnector(connectorRef(bridge, c)) !== -1) &&
+      [up!.id, bridge, down.id].every((id) => {
+        const q = L.getPiece(id)!;
+        return !rulesFor(w)(q.type, q.flipped, q.pose, q.y, id);
+      });
+  });
+  if (ok && P.settle()) {
+    w.sim.trackChanged();
+    return bridge;
+  }
+  const undone = !edited || P.editor.undo();
+  expect(undone, "a failed bridge try is undone").toBe(true);
+  return null;
+}
+
 /** The most pieces a spur to an old industry's stub may take: a short one, as a player lays to a ruin by the line. */
 const SPUR_PIECES = Number(ENV.BALANCE_SPUR_PIECES ?? 24);
 
@@ -1316,8 +1480,20 @@ function industryAt(P: Player, type: PieceTypeId, ref: number): number {
  * The industry's piece is placed (it must already be in the toy box). Returns the new piece (or the target's piece),
  * and the free end beyond it; or null, with everything put back.
  */
-function extend(P: Player, to: { type: PieceTypeId; cells: number[]; after?: PieceTypeId } | { target: () => number[] }, maxSites = 30): { id: number; beyond: number } | null {
-  for (const end of lineEnds(P).sort((a, b) => 0 * a.ref - 0 * b.ref)) {
+function extend(P: Player, to: { type: PieceTypeId; cells: number[]; after?: PieceTypeId; nearestFirst?: boolean } | { target: () => number[] }, maxSites = 30): { id: number; beyond: number } | null {
+  // (`nearestFirst`: the line's ends nearest the first of `cells` tried first, as a player puts a mill by the farm;
+  // otherwise in the layout's order.)
+  const ends = lineEnds(P);
+  if ("cells" in to && to.nearestFirst && to.cells.length > 0) {
+    const g = P.w.landscape.grid;
+    const [cx, cz] = [g.centreX(g.colOf(to.cells[0])), g.centreZ(g.rowOf(to.cells[0]))];
+    const away = (e: { ref: number }) => {
+      const at = P.w.layout.worldConnector(e.ref, peg);
+      return Math.hypot(at.x - cx, at.z - cz);
+    };
+    ends.sort((a, b) => away(a) - away(b));
+  }
+  for (const end of ends) {
     if (P.w.sim.pieceOccupied(end.buffer)) continue;
     const bufPose = P.w.layout.getPiece(end.buffer)!;
     P.editor.remove(end.buffer);
@@ -1597,6 +1773,19 @@ function writePerfMap(file: string, p: Player): void {
   perfMapWritten = writeMapFile(file, "game", keys);
 }
 
+/** `writePerfMap`'s keys, each write queued after the last (`BALANCE_MAP_AT` writes several in one run). */
+function writeEarlyMap(file: string, p: Player): void {
+  const keys: Record<string, string> = {
+    "woodrail.game.v2": JSON.stringify(serializeWorld(p.w)),
+    "woodrail.game.progress.v1": JSON.stringify(p.progress.toJSON()),
+    "woodrail.game.goals.v1": JSON.stringify(GOALS.filter((g) => p.goals.isDone(g.id)).map((g) => g.id)),
+    "woodrail.game.stickers.v1": JSON.stringify(p.stickers.ids()),
+    "woodrail.game.started": "1",
+  };
+  const before = perfMapWritten;
+  perfMapWritten = before.then(() => writeMapFile(file, "game", keys));
+}
+
 function goalsPlay(minutes: number, allowed: Readonly<Record<string, string>>, part: string): Playthrough {
   const P = new Playthrough(true, true);
   const t0 = performance.now();
@@ -1639,8 +1828,18 @@ function goalsPlay(minutes: number, allowed: Readonly<Record<string, string>>, p
   expect(w.layout.signalCount, "signal marks placed by the goals player").toBe(0);
   expect([...w.layout.pieceIds()].filter((id) => getPieceDef(w.layout.getPiece(id)!.type, false).signal), "signal pieces laid by the goals player").toEqual([]);
   // Stickers on the player's path (they're optional: not every one is met here; earned stays earned, so the long part
-  // has these too). Measured: 4 of 10 by minute 175, about 6 µs a check.
-  expect(P.p.stickers.ids(), "stickers earned by playing").toEqual(expect.arrayContaining(["track-layer", "first-city", "two-cities", "busy-loads"]));
+  // has these too). Measured: 4 of 10 by minute 175, about 6 µs a check. (Track layer and Twin cities came off
+  // 2026-11-16, with load in place and the old farm's spur kept through a wait for planks (`spurLaid`): this seed's
+  // railway is 39 pieces at minute 175 now, not 65, and one town a city (at minute 67, not 96).)
+  expect(P.p.stickers.ids(), "stickers earned by playing").toEqual(expect.arrayContaining(["first-city", "busy-loads", "delivered-some"]));
+  // Circus's three places at City size, counted as the player's places grow (each at the furthest it grew: `grew`). It
+  // could never be met before 2026-11-30 (only the biggest place was kept). In the long part: the fast part's 175
+  // minutes met it by 4 (Elderwick a city at 171) until the switch and bridge goals asked for them joined into the line
+  // (2026-12-08: the bridge's ramps cost planks, and the second train came at 66 minutes, not 34). Measured in the long
+  // part: Larkfield a city at 35, Thimble Cross at 244, Elderwick at 274. (Circus itself is past these parts' research:
+  // its Goods engine, First class and a College.)
+  const places = techOf("circus")!.requires.find((n) => n.kind === "level")!;
+  if (part === "long") expect(needMet(P.p.progress, places), `Circus's places at City size${needCount(P.p.progress, places)}`).toBe(true);
   return P;
 }
 
@@ -1658,10 +1857,13 @@ describe("research toward a goods chain (towardChains)", () => {
     expect(towardChains(learned, made, (id) => id === "tank")).toEqual(["tank"]);
     expect(towardChains(new Set([...learned, "tank"]), made, (id) => id === "goods-engine")).toEqual(["goods-engine"]);
     expect(towardChains(new Set([...learned, "tank", "goods-engine"]), made, all)).toContain("mines");
-    // Mines learned: its coal is the builder's to open, and Foundry's iron is next.
-    expect(towardChains(new Set([...learned, "tank", "goods-engine", "mines"]), new Set([...made, "coal", "ore"]), all)).toEqual(["foundry"]);
-    // Every good made: nothing to open.
-    expect(towardChains(learned, new Set<CargoKind>(["planks", "grain", "flour", "stone", "coal", "ore", "iron"]), all)).toEqual([]);
+    // Mines learned: its coal is the builder's to open, and Foundry's iron is next. Then the made goods late cards ask
+    // for that towns grow on (tech tree audit 2026-12-04): tools and furniture. Not cheese, bread, bricks or paint.
+    const late = ["smithy", "carpentry"];
+    expect(towardChains(new Set([...learned, "tank", "goods-engine", "mines"]), new Set([...made, "coal", "ore"]), all)).toEqual(["foundry", ...late]);
+    // Every raw good and iron made: only those chains are left to open.
+    expect(towardChains(learned, new Set<CargoKind>(["planks", "grain", "flour", "stone", "coal", "ore", "iron"]), all)).toEqual(late);
+    expect(towardChains(learned, new Set<CargoKind>(["planks", "grain", "flour", "stone", "coal", "ore", "iron", "tools", "furniture"]), all)).toEqual([]);
   });
 });
 
@@ -1697,6 +1899,12 @@ describe.skipIf(RUN || !GOALS_LONG)("the long goals play-through (GOALS_LONG=1)"
     expect(w.economy.lines.get(P.lineId)?.stops.map((x) => x.depotId), "the harbour a stop on the line").toContain(w.economy.depotAtPiece(P.harbour)!.id);
     expect(P.harbourStone, "stone the workshop had from trains when the harbour was paid for").toBeGreaterThanOrEqual(P.firsts["harbour restored"] !== undefined ? restorePrice("harbour").goods.stone ?? 0 : (ruleOf(pieceThing("depot-harbour"))!.cost.stone ?? 0));
     expect(P.p.boatTook.loads, "goods a boat took off the harbour's quay").toBeGreaterThan(0);
+    // The harbour's export income (spec 2026-11-30-seaport-control.md §4): coins its boats paid an hour from the first
+    // boat, within the late band's top on its own (this player keeps nothing on the quay: everything is exported).
+    const hours = (GOALS_LONG_MINUTES - P.p.boatFirst) / 60;
+    const perHour = hours > 0 ? P.p.boatTook.coins / hours : 0;
+    console.log(`HARBOUR first boat ${P.p.boatFirst} min, ${P.p.boatTook.loads} loads for ${P.p.boatTook.coins} coins: ${Math.round(perHour)}/h (late band ${LATE_BAND[0]}-${LATE_BAND[1]}/h)`);
+    expect(perHour, "the harbour's export coins an hour, at most the late band's top").toBeLessThanOrEqual(LATE_BAND[1]);
   }, 600_000);
 });
 
@@ -1711,6 +1919,7 @@ describe.skipIf(!RUN)("balance play-through", () => {
     }
     expect(P.p.rows.length).toBeGreaterThan(0);
     if (MAX_MINUTES === 180 && PER_LINE === 1) P.checkBands();
+    if (MAX_MINUTES === LATE_MINUTES && PER_LINE === 1) P.checkLateBands();
   }, 3_600_000);
 });
 
@@ -1722,7 +1931,7 @@ class Playthrough {
     readonly spur = SPUR,
     readonly goalsFirst = false,
   ) {}
-  readonly p = new Player(buildStarterWorld(true, HILLS));
+  readonly p = new Player(withDispatcher(buildStarterWorld(true, HILLS)));
   shop = -1;
   /** The school's piece (−1: not placed yet). */
   school = -1;
@@ -1741,6 +1950,8 @@ class Playthrough {
   postoffice = -1;
   halt = -1;
   switchLaid = false;
+  /** The switch goal's switch (its siding off the line), for the bridge goal's bridge on the siding's end. */
+  siding = -1;
   joinedThird = false;
   lines = false;
   sawn = 0;
@@ -1842,6 +2053,11 @@ class Playthrough {
       P.run(60);
       if (ENV.BALANCE_TRACE && minute >= Number(ENV.BALANCE_TRACE.split("-")[0]) && minute <= Number(ENV.BALANCE_TRACE.split("-")[1])) P.trains();
       this.decide();
+      // BALANCE_MAP_AT=<minutes,…> with BALANCE_MAP_DIR=<dir>: the player's world at the end of those minutes, written
+      // as copied maps (`balance-s<seed>-t<trains a line>-m<minute>.txt`): the early track a player has, for the jams
+      // bar's simple maps (src/play/bugmaps/simple/, docs/agents/reports/2026-12-13-dispatcher-simple-maps.md).
+      if (ENV.BALANCE_MAP_AT && ENV.BALANCE_MAP_DIR && ENV.BALANCE_MAP_AT.split(",").map(Number).includes(minute))
+        writeEarlyMap(`${ENV.BALANCE_MAP_DIR}/balance-s${ENV.BALANCE_SEED ?? 2027}-t${PER_LINE}-m${String(minute).padStart(2, "0")}.txt`, P);
       const s = P.progress;
       P.rows.push({
         minute,
@@ -1853,6 +2069,8 @@ class Playthrough {
         levels: w().landscape.towns.map((t) => P.town.status(t.id).level),
         trains: w().sim.trainIds().length,
         riders: s.riders,
+        earned: P.income.all,
+        staples: P.income.staples,
       });
       if (minute % 5 === 0) {
         const towns = w()
@@ -2000,6 +2218,10 @@ class Playthrough {
         if (kind === "goods 2") this.goods2Cut++;
         else this.lifted++;
         if (this.lines) this.jamCut++;
+        // (Taken off for jamming the line, the people train waits for a loop laid after this to come back: a player
+        // doesn't put it straight back for one that was there while it jammed. Passenger destinations, 2026-11-15: a
+        // loop laid at minute 51 with it on the line put it back the minute it was taken off at 54, to jam till 89.)
+        if (kind === "people") this.peopleBack = Math.max(this.peopleBack, this.peopleLoops.length + this.stuckLoops.length);
         P.findings.push(`Minute ${P.minute.toFixed(0)}: no planks sawn for 4 minutes with ${this.trains.size + 1} trains on one line (they turn each other back; the goods train never reached the forest). Picked the ${kind} train up.`);
         P.note(`JAM: no planks sawn for 4 min; picked the ${kind} train up`);
         this.sawnAt = P.minute;
@@ -2117,10 +2339,10 @@ class Playthrough {
       // workshop's yard and Smithy was never picked); the rest in the blueprints' order, as before. Not what asks a good
       // of a chain the line has (ranked so, Diesel was picked on 8 of 9 seeds and on 4 still waited on its 8 flour at
       // minute 180), nor what such a one needs (Warehouses, College): either way fewer were researched by 180.)
-      // (Goods towns only buy (`FULL_PAY`: the dairy chain, the orchard, juice, cheese, ice cream, bricks) don't count: towns buy it, but no town needs it to grow
+      // (Goods no town needs to grow (`NOT_GROWTH`: the dairy chain, the orchard, juice, cheese, ice cream, bricks) don't count: towns buy it, but no town needs it to grow
       // and no study asks for it, so it stays with the rest, in the blueprints' order. Ranked first, Dairy farm took
       // Junctions' place at minute 166 on seeds 2027 and 1, one fewer researched by 180.)
-      const rank = (id: string) => (goodsUnlocked(id).some((k) => !made.has(k) && !FULL_PAY.has(k)) ? 0 : 1);
+      const rank = (id: string) => (goodsUnlocked(id).some((k) => !made.has(k) && !NOT_GROWTH.has(k)) ? 0 : 1);
       const rest = idle ? [...others].sort((a, b) => rank(a) - rank(b)) : others;
       const order = [...new Set([...toward, ...wished, ...(rich || idle ? rest : [])])];
       // (A filler, picked only as nothing wanted was left, gives way once a wanted one opens (a chain's or a wish's): the
@@ -2242,26 +2464,16 @@ class Playthrough {
       P.note("ordered a switch at the workshop for the goal");
     }
 
-    // The switch goal: a switch on the map (there's nothing to branch to yet: it goes down beside the line).
+    // The switch goal: a switch joined into the line at all three ends (there's nothing to branch to yet: a short
+    // siding off it).
     if (!this.switchLaid && s.learned.has("switches") && goal === "lay-switch") {
       const why = P.make(new Map([["piece:switch", 1]]));
       if (!why) {
-        const c = w.landscape.towns[1].centre;
-        let ok = false;
-        for (let r = 1; r < 12 && !ok; r++)
-          for (let k = 0; k < 8 && !ok; k++) {
-            const a = (k / 8) * Math.PI * 2;
-            const pose = { x: Math.round((c.x + Math.cos(a) * r * 72) / 18) * 18, z: Math.round((c.z + 400 + Math.sin(a) * r * 72) / 18) * 18, heading: 0 };
-            const cell = g.cellAtWorld(pose.x, pose.z);
-            if (cell === -1) continue;
-            const y = g.groundY(cell);
-            if (rulesFor(w)("switch", false, pose, y, -1)) continue;
-            P.editor.place("switch", pose, y, false);
-            ok = true;
-          }
-        this.switchLaid = ok;
-        P.note(ok ? "laid a switch beside the line for the goal (nothing to branch to yet)" : "COULDN'T lay a switch");
-        if (ok) P.happened++;
+        const sw = siding(P);
+        this.switchLaid = sw !== null;
+        if (sw !== null) this.siding = sw;
+        P.note(sw !== null ? "laid a switch into the line, a short siding off it, for the goal" : "COULDN'T lay a switch into the line");
+        if (sw !== null) P.happened++;
       } else this.why = `a switch: ${why}`;
     }
 
@@ -2290,27 +2502,13 @@ class Playthrough {
       }
       if (!this.joinedThird) this.why = "couldn't join a third town yet";
     }
-    // The bridge goal, if joining towns didn't need one: a bridge by itself.
+    // The bridge goal, if joining towns didn't need one: a bridge laid into the line (it must be joined at both ends).
     if (goal === "build-bridge" && s.learned.has("bridges") && (this.joinedThird || this.idle > 3)) {
-      const why = P.make(new Map([["piece:bridge", 1]]));
+      const why = P.make(new Map([["piece:bridge", 1], ["piece:ramp", 2]]));
       if (!why) {
-        // Beside the line near Larkfield, at the height the game gives a bridge dropped there (up on its arches).
-        const c = w.landscape.towns[0].centre;
-        let laid = false;
-        for (let r = 2; r < 14 && !laid; r++)
-          for (let k = 0; k < 8 && !laid; k++) {
-            const a = (k / 8) * Math.PI * 2;
-            const pose = { x: Math.round((c.x + Math.cos(a) * r * 72) / 18) * 18, z: Math.round((c.z - 400 + Math.sin(a) * r * 72) / 18) * 18, heading: 0 };
-            const y = looseHeight(w.landscape, w.layout, "bridge", false, pose, -1);
-            const id = w.layout.addPiece("bridge", pose, y, false);
-            const bad = rulesFor(w)("bridge", false, pose, y, id);
-            w.layout.removePiece(id);
-            if (bad) continue;
-            P.editor.place("bridge", pose, y, false);
-            laid = true;
-          }
-        P.note(laid ? "put a bridge down by itself for the goal (the line didn't cross a river)" : "COULDN'T put a bridge down");
-        if (laid) P.happened++;
+        const b = this.siding === -1 ? null : bridgeOnSiding(P, this.siding);
+        P.note(b !== null ? "laid a bridge on the siding's end for the goal (the line didn't cross a river)" : "COULDN'T lay a bridge on the siding");
+        if (b !== null) P.happened++;
       } else this.why = `a bridge for the goal: ${why}`;
     }
 
@@ -2471,14 +2669,22 @@ class Playthrough {
         }
       } else this.why = `a mill (${describeGoods(ruleOf("piece:depot-mill")!.cost)} + ${ruleOf("piece:depot-mill")!.coins} coins; have ${P.planks()} planks, ${s.coins} coins)`;
     }
-    // A mill that won't go after the farm yard goes at another line end, or on a branch, near the farm or a town.
-    if (this.mill === -2 && s.learned.has("mills") && P.minute - this.millTry >= 10) {
+    // A mill that won't go after the farm yard goes at another line end, or on a branch, near the farm or a town: once
+    // Signals and routes is learned, as a player's would. (Before it, a train run by hand shuttles between two ends, so
+    // a third end's mill cuts it off from the forest: on seeds 4, 9, 16, 17 and 19, Mills' research at 20 coins let
+    // the mill come at minute 35, Routes then waited 22-33 minutes for 4 planks the sawmill never sawed, and the towns
+    // took the flour: a City at 45. Tech tree audit 2026-12-04. On main Routes came 2 minutes after the mill.)
+    if (this.mill === -2 && s.learned.has("mills") && s.learned.has("routes") && P.minute - this.millTry >= 10) {
       if (P.canMake(new Map([["piece:depot-mill", 1]]))) {
         this.millTry = P.minute;
         const near = [this.farm, ...w.stations.values()].map((id) => w.layout.getPiece(id)).filter((p) => !!p).map((p) => g.cellAtWorld(p!.pose.x, p!.pose.z)).filter((i) => i !== -1);
         P.crafting.cancel("piece:depot-mill");
         P.make(new Map([["piece:depot-mill", 1]]));
-        const r = extend(P, { type: "depot-mill", cells: near }) ?? (s.learned.has("switches") ? branchOff(P, "depot-mill", near) : null);
+        // (The line end nearest the farm first: tried in the layout's order, the mill's place swung with where the goods
+        // train stood. On main it stood on the end beyond the forest at minute 44, so the mill went by the farm; bought 3
+        // minutes sooner with the first loads' double pay, that end was free, the mill went beyond the forest, the
+        // sawmill went short of logs, and the mine opened after minute 175, not at 163.)
+        const r = extend(P, { type: "depot-mill", cells: near, nearestFirst: true }) ?? (s.learned.has("switches") ? branchOff(P, "depot-mill", near) : null);
         if (r) {
           this.mill = r.id;
           capEnd(P, r.beyond);
@@ -2794,6 +3000,8 @@ class Playthrough {
 
   /** The farm is an old one restored on a spur, and Routes isn't learned yet: the line's train calls only if sent. */
   spurFarm = false;
+  /** A spur's switch laid to an old industry on a try that then waited for planks (`restoreOld`), or −1. */
+  spurLaid = -1;
   /** The spur's switch (−1: none). */
   spurSwitch = -1;
   /** The line's side of the spur's switch (its trunk's): its pieces, found again each minute of play. */
@@ -3091,12 +3299,17 @@ class Playthrough {
       }
     }
     const free = () => [0, 1].map((c) => connectorRef(stub, c)).filter((ref) => w.layout.joinedConnector(ref) === -1);
-    let r = extend(P, { target: free });
+    // (A spur laid on a try that then waited for planks (`wait` below) is there still: the stub joined to it. Run on
+    // from it, its switch tended as below. Before, the next try ran `extend`, which took the joined stub as reached
+    // from a line end with no track laid, that end's buffer taken up, and the spur's switch never set for the farm.)
+    const laid = this.spurLaid !== -1 && !!w.layout.getPiece(this.spurLaid) && free().length < 2 ? this.spurLaid : -1;
+    this.spurLaid = -1;
+    let r = laid !== -1 ? { id: stub, beyond: -1 } : extend(P, { target: free });
     // Else (BALANCE_SPUR) a short spur to it off a switch in the line (as its Show me frames it: the ruin and the line).
     // Before Routes the line's train runs end to end with the switch set for the line, so its grain reaches the line
     // only when the player sets the switch for the farm by hand (`tendSpur`; BALANCE_SPUR=routes: Routes learned
     // first instead): the trade-off a player takes for the cheaper farm.
-    let spur = -1;
+    let spur = laid;
     if (!r && s.learned.has("switches") && this.spur && (role === "farm" || s.learned.has("routes"))) {
       spur = spurTo(P, site.centre, free) ?? -1;
       if (spur !== -1) r = { id: stub, beyond: -1 };
@@ -3109,7 +3322,10 @@ class Playthrough {
       return null;
     }
     // (The track to it may have taken the yard's planks: restored once they're back.)
-    if (pay.short()) return "wait";
+    if (pay.short()) {
+      if (spur !== -1) this.spurLaid = spur;
+      return "wait";
+    }
     const done = restoreRuin(w, P.editor, site.id, { pay });
     if ("why" in done) {
       this.ruinsPassed.add(site.id);
@@ -3125,6 +3341,44 @@ class Playthrough {
     }
     P.note(`restored the old ${role} ${Math.round(away)} mm from the line${spur !== -1 ? ", on a spur" : ""} (${describeGoods(restorePrice(role).goods)} + ${restorePrice(role).coins} coins)`);
     return { id: done.pieceId, beyond: freeEnd(P, done.pieceId) };
+  }
+
+  /**
+   * The late-game band (BALANCE_MINUTES=300, spec 2026-11-27-towns-buy-what-they-need.md, Balance): from the first City
+   * ★ to minute 300, coins earned an hour within `LATE_BAND`. On seeds 0-40 (main, 2026-11-28) it was 415-1 188 an
+   * hour (median about 585), the staples 0% on every seed: this player builds no chain past the mill and the quarry, so
+   * the band guards its own late game against a change that floods it with coins or starves it, not how easy a real
+   * player's is (their maps make 4 200-10 600 an hour: INCOME_MAPS=1, src/play/income-maps.test.ts). A seed
+   * whose City ★ comes less than 30 min before the end (7 of 41) isn't judged.
+   */
+  checkLateBands(): void {
+    const late = this.lateRate();
+    if (late) {
+      expect.soft(late.perHour, `late coins an hour at least ${LATE_BAND[0]}`).toBeGreaterThanOrEqual(LATE_BAND[0]);
+      expect.soft(late.perHour, `late coins an hour at most ${LATE_BAND[1]}`).toBeLessThanOrEqual(LATE_BAND[1]);
+    }
+    console.log(`BANDS late ${this.lateIncome()} (band ${LATE_BAND[0]}-${LATE_BAND[1]}/h)`);
+  }
+
+  /**
+   * Coins earned an hour from the first City ★ (level 4) to the end of the play (spec
+   * 2026-11-27-towns-buy-what-they-need.md, Balance: the late-game band), and of that the staples' share: "1120/h over
+   * 1.6 h (staples 0%)", or "-" if no City ★ came at least 30 min before the end.
+   */
+  lateIncome(): string {
+    const late = this.lateRate();
+    return late ? `${Math.round(late.perHour)}/h over ${late.hours.toFixed(1)} h (staples ${Math.round(100 * late.staples)}%)` : "-";
+  }
+  lateRate(): { perHour: number; hours: number; staples: number } | null {
+    const P = this.p;
+    const from = this.firsts["level 4"];
+    const end = P.rows.at(-1);
+    if (from === undefined || !end || end.minute - from < 30) return null;
+    const at = P.rows.find((r) => r.minute >= from);
+    if (!at) return null;
+    const hours = (end.minute - at.minute) / 60;
+    const earned = end.earned - at.earned;
+    return { perHour: earned / hours, hours, staples: earned > 0 ? (end.staples - at.staples) / earned : 0 };
   }
 
   /**
@@ -3148,6 +3402,14 @@ class Playthrough {
     expect.soft(researched, `researched by 180 at least main's ${floor}`).toBeGreaterThanOrEqual(floor);
     expect.soft(city, `City at minute ${CITY_BAND[0]} or later`).toBeGreaterThanOrEqual(CITY_BAND[0]);
     expect.soft(city, `City by minute ${CITY_BAND[1]}`).toBeLessThanOrEqual(CITY_BAND[1]);
+    // (Load in place, 2026-11-16, spec docs/superpowers/specs/2026-11-16-load-in-place.md: on 0-200 this band misses 7
+    // seeds that main (8b2e339) passes, 71, 91, 106, 141, 176, 187, 195, all at 47.6-47.8 min, and every one this
+    // player's one goods train on an 18-20 stop line (the plank famine the stall band exempts), two towns at 14/14
+    // planks waiting for flour. It's that line's delivery mix, not the game carrying less: on seed 91 the train's time
+    // in yards is the same as main's (52.5 against 52.9 min, 352 visits against 349) but its wagons are worked at towns
+    // 69 times against 105, at the school 40 against 13, the workshop 22 against 4 (sawmill 152/156, forest 67/75,
+    // mill 55/51, farm 21/19); main's one stray plank delivery mid-famine splits its gap in two. On a fixed line
+    // (load-in-place.test.ts) a train carries at least main's goods with 1-5 flatbeds.)
     expect.soft(gap, "no planks into a town for 45 min").toBeLessThan(45);
     const famine = P.plankFamine();
     if (!famine) expect.soft(stall, "no research stall over 15 min").toBeLessThanOrEqual(15);
@@ -3339,15 +3601,20 @@ class Playthrough {
     }
     const wanting = towns.filter((t) => P.town.wants(t, "planks"));
     const starved = wanting.some((t) => P.minute - (this.planksIn.get(t)?.at ?? P.minute) >= STARVED);
-    if (shop.auto && starved && P.planks() >= SHOP_FULL && !P.planksKept) {
+    // (Not while it owes goods only a workshop takes while owed: a harbour's stone. Its price says "Needs 10🪨 at the
+    // workshop", so the player switches the crane on again for it. Before, the long play-through switched it off at
+    // minute 183 for a starved town, and with 30 planks in the yard it never came on again: the harbour's 10 stone rode
+    // past the workshop to minute 440, and no harbour stood.)
+    const owing = shopOwing(w, P.progress);
+    if (shop.auto && starved && P.planks() >= SHOP_FULL && !P.planksKept && !owing) {
       w.economy.setAuto(shop.id, false);
       this.shopShut++;
       P.happened++;
       P.note(`the workshop's yard is full (${P.planks()} planks) and a town past it has had none for ${STARVED} min: crane off, trains run through`);
-    } else if (!shop.auto && (P.planks() <= RESEARCH_SPARE || P.planksKept || wanting.length === 0)) {
+    } else if (!shop.auto && (P.planks() <= RESEARCH_SPARE || P.planksKept || wanting.length === 0 || owing)) {
       w.economy.setAuto(shop.id, true);
       P.happened++;
-      P.note(`the workshop's crane on again (${P.planks()} planks in its yard)`);
+      P.note(`the workshop's crane on again (${P.planks()} planks in its yard${owing ? `; it owes ${describeGoods(Object.fromEntries((RECIPES.workshop.owed ?? []).map((k) => [k, shopOwes(w, P.progress, k)]).filter(([, n]) => (n as number) > 0)))}` : ""})`);
     }
   }
   /**
@@ -3358,13 +3625,25 @@ class Playthrough {
    * planks for the school". Back to Research first once the starved towns have had some, or after `SCHOOL_SHARE_FOR`
    * minutes (left sharing until a 22-plank city had a quarter of them, research stalled 24-25 min on seeds 1, 3 and 4).
    * With BALANCE_SCHOOL=share or =first, the school is left as set.
+   *
+   * So are the towns that want planks when none of them has had any for `STARVED` minutes, as `shopThrough` counts it:
+   * no town on the line growing for a quarter of an hour, their bars standing still. Sweep 2026-12-10, seeds 12 and 36:
+   * Thimble Cross, past the sawmill on a 16-stop line, sat at 8/14 from minute 33 to 79 while the planks went to the
+   * school's research and the workshop's spare before the train came round to it; at 0 it would have tripped this in 5
+   * minutes. (Any one town stuck, not all of them, cost seeds 0, 5, 6 and 8 a third of their research: a city's bar is
+   * often still for 15 min with the others fed.)
    */
   schoolThrough(towns: number[]): void {
     const P = this.p;
     const w = P.w;
     const school = w.economy.depotAtPiece(this.school);
     if (!school || ENV.BALANCE_SCHOOL === "share" || ENV.BALANCE_SCHOOL === "first") return;
-    const starving = towns.filter((t) => (this.emptyFor.get(t) ?? 0) >= SCHOOL_STARVED);
+    // (Counted again from the school's last set back, as `emptyFor` is: one shared for and still stuck waits its quarter
+    // of an hour again, so the research isn't left sharing ten minutes in every twelve.)
+    const stuck = (t: number) => P.minute - Math.max(this.planksIn.get(t)?.at ?? P.minute, this.backAt.get(t) ?? 0) >= STARVED;
+    const wanting = towns.filter((t) => P.town.wants(t, "planks"));
+    const still = wanting.length > 0 && wanting.every(stuck) ? wanting : [];
+    const starving = towns.filter((t) => (this.emptyFor.get(t) ?? 0) >= SCHOOL_STARVED || still.includes(t));
     // (What the player sees on the engine card: "Keeping n planks for the school".)
     const found = w.sim.findCar(this.timber);
     const held = !!found && researchLacking(P.progress, "planks") > 0 && found.train.cars.some((c) => w.economy.cargoOf(c.id).kind === "planks");
@@ -3375,10 +3654,13 @@ class Playthrough {
       this.sharedAt = P.minute;
       P.happened++;
       const names = starving.map((t) => w.landscape.towns.find((x) => x.id === t)?.name ?? "?").join(", ");
-      P.note(`no planks for ${SCHOOL_STARVED} min at ${names}, which wants them, and the goods train keeps planks for the school: the school set to Shares with towns`);
-    } else if (!school.takesAll && (P.minute - this.sharedAt >= SCHOOL_SHARE_FOR || this.sharedFor.every((t) => !P.town.wants(t, "planks") || (P.town.status(t).got.planks ?? 0) > 0))) {
+      P.note(`no planks for ${starving.some((t) => !still.includes(t)) ? SCHOOL_STARVED : STARVED} min at ${names}, which wants them, and the goods train keeps planks for the school: the school set to Shares with towns`);
+    } else if (!school.takesAll && (P.minute - this.sharedAt >= SCHOOL_SHARE_FOR || this.sharedFor.every((t) => !P.town.wants(t, "planks") || ((P.town.status(t).got.planks ?? 0) > 0 && (this.planksIn.get(t)?.at ?? P.minute) >= this.sharedAt)))) {
       w.economy.setTakesAll(school.id, true);
-      for (const t of this.sharedFor) this.emptyFor.set(t, 0);
+      for (const t of this.sharedFor) {
+        this.emptyFor.set(t, 0);
+        this.backAt.set(t, P.minute);
+      }
       P.happened++;
       P.note(`the school back to Research first (${P.minute - this.sharedAt} min after)`);
     }
@@ -3421,6 +3703,8 @@ class Playthrough {
   private sharedAt = 0;
   /** Minutes in a row each town on the line has sat at 0 of the planks it wants (`schoolThrough`). */
   private readonly emptyFor = new Map<number, number>();
+  /** The minute the school was last set back to Research first after sharing for each town (`schoolThrough`). */
+  private readonly backAt = new Map<number, number>();
   /** Times the school was set to Shares with towns for a starving town. */
   schoolShared = 0;
 
@@ -3552,6 +3836,15 @@ class Playthrough {
       `firsts: ${JSON.stringify(this.firsts)}`,
       `SUMMARY coins180 ${P.rows.at(-1)?.coins} planks180 ${P.rows.at(-1)?.planks} stall ${this.stall} (from ${this.stallFrom}) jamStall ${this.jamStall} city ${this.firsts["level 3"] ?? "-"} cityStar ${this.firsts["level 4"] ?? "-"} riders ${P.progress.riders} spentCoins ${P.spent.blueprintsCoins + P.spent.buildCoins} perLine ${this.perLine} loop ${this.loop ? "yes" : "-"} goods2 ${this.goods2At < 0 ? "-" : `${Math.round(this.goods2At)} for ${this.goods2For}`}${this.goods2Cut ? " (jammed)" : ""} held ${(P.heldSeconds / 60).toFixed(1)}min jamCut ${this.jamCut} farmWait ${this.wait("farming", "farm built")} quarryWait ${this.wait("quarries", "quarry built")} farmCoinWait ${this.coinWait.farm} quarryCoinWait ${this.coinWait.quarry} kept ${(P.keptSeconds / 60).toFixed(0)}min onlyNearest ${[...this.nearestPickup].join("+") || "-"} shopOff ${this.shopShut} schoolShared ${this.schoolShared} townGap ${(P.townGap / 60).toFixed(1)}min loops ${this.loopsAt.join("/") || "-"} stuckLoops ${this.stuckLoops.join("/") || "-"} headOn ${P.headOn} lineHeadOn ${P.headOnLine} stalls ${w.economy.stalls.begun} stuck ${(P.stuckSeconds / 60).toFixed(1)}min lineStall ${P.lineStall.toFixed(1)} arrivals ${P.arrivals} sectionWait ${(P.sectionSeconds / 60).toFixed(1)}min roomWait ${(P.roomSeconds / 60).toFixed(1)}min releases ${w.economy.sections.released}${ENV.BALANCE_TIMING ? ` capUs ${w.economy.sections.capCalls ? ((1000 * w.economy.sections.capMs) / w.economy.sections.capCalls).toFixed(2) : "-"} capCalls ${w.economy.sections.capCalls}` : ""}`,
       `SUMMARY research first ${P.researchedAt[0] ?? "-"} at60 ${P.researchedAt.filter((m) => m <= 60).length} at120 ${P.researchedAt.filter((m) => m <= 120).length} at180 ${P.researchedAt.filter((m) => m <= 180).length} stall ${(P.researchStall / 60).toFixed(1)}min on ${P.researchStallOn} (${P.researchStallCause.goodsTrains} goods train(s), ${P.researchStallCause.stops} stops${P.researchStallCause.planks ? ", short of planks" : ""}) school ${this.firsts["school"] ?? "-"} blueprints ${P.progress.learned.size}`,
+      `COINS ${[30, 60, 90, 120, 150, 180, 240, 300].map((m) => `${m}:${P.rows.find((r) => r.minute === m)?.coins ?? "-"}`).join(" ")}`,
+      `HOURLY ${[1, 2, 3, 4, 5].filter((h) => P.rows.some((r) => r.minute === h * 60)).map((h) => {
+        const at = (m: number) => P.rows.find((r) => r.minute === m);
+        const a = at(h * 60)!;
+        const b = at((h - 1) * 60);
+        return `h${h}:${a.earned - (b?.earned ?? 0)}/${a.staples - (b?.staples ?? 0)}`;
+      }).join(" ")} (coins earned that hour / of that, for staples)`,
+      `LATE ${this.lateIncome()}`,
+      `INCOME all ${P.income.all} grow ${P.income.grow} unneeded ${Object.values(P.income.unneeded).reduce((a, b) => a + b, 0)} (${Object.entries(P.income.unneeded).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(", ") || "none"})`,
       `SUMMARY cards ${Object.entries(P.cardsTaken).map(([k, n]) => `${k} ${n}`).join(", ") || "none"}`,
       `research: ${P.researchedAt.map((m, k) => `${m} ${P.learnedAt.filter((b) => b.how === "researched")[k]?.id}`).join(" · ")}`,
       `findings:\n- ${P.findings.join("\n- ") || "none"}`,

@@ -70,6 +70,8 @@ export function applyCranes(economy: Economy, p: Progress): void {
   economy.craneLoads = p.learned.has("cranes3") ? 2 : 1;
   // Lift and load: warehouses stack three high and load two wagons' worth a move.
   economy.setWarehouseLift(p.learned.has("lift-load"));
+  // Yard machines: a cargo machine joined to a yard's track speeds its crane (Game mode only: src/economy/yard-machines.ts).
+  economy.yardMachines = true;
 }
 
 /** What making each good counts toward. */

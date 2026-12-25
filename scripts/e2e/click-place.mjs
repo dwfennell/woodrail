@@ -4,62 +4,53 @@
 // away. On touch a tap in the tray carries nothing (as before). The place card (#12): while an item is ready to place
 // its card (name, what it does, a train's pulls and speed) sits above the tray taking no pointer, and goes once one is
 // put down or it's put away; Game mode's Engine, and a locked engine's lock note in its place; on touch a tap shows it a moment, a road made ready
-// keeps it, and a long press shows the details without a drag. Starts its own dev server on any free port. Chromium as
-// for e2e:roads.
-import { existsSync } from "node:fs";
-import { chromium } from "playwright-core";
-import { createServer } from "vite";
+// keeps it, and a long press shows the details without a drag. Also: ☰ Report a bug with the mouse, the Fullscreen
+// button and sideways wheels, and a route planned by clicks with the line sheet's keys.
+//
+// Groups (E2E_ONLY, `-- --list`, resume: scripts/e2e/lib/groups.mjs), in the full run's order, each on pages of its own:
+// desktop, model-train, tight-curves, feedback, fullscreen, game-engine, touch-tray, routes, plan-keys.
+//
+// Starts up through scripts/e2e/lib/boot.mjs (its dev server and Chromium, started only when a group runs: `--list`, and
+// a run whose groups all passed already, start nothing), on its defaults, each safe here:
+//   - the test clock: what's read after game time passes is an end state (a glide over, `director.busy`; a zoom's ease
+//     till the distance holds; a card's nudge done), and the trains put down stand still (lever off) when they're read;
+//     the times that matter here are real time (a held key, a held press, a fling's window, the place card's moment, an
+//     idle count), measured on the wall clock as before;
+//   - Battery saver on the 1280×800 desktop pages, and the phone page (touch-tray) at DPR 1 (it was 2): no check looks
+//     at pixels. The feedback picture is checked for its format and size bounds (a JPEG within 1280 px, at most 400 KB),
+//     which a cheaper frame only keeps; fullscreen's "drawn at its box's size" compares against devicePixelRatio;
+//   - the clocks held still (fullscreen counts idle frames), and the industries' axes and saws too (`stillIndustries`:
+//     none of this tests them, and in view they kept `settled()` waiting).
 import { FEEDBACK_URL, feedbackFlow } from "./feedback-flow.mjs";
-import { pinClocksIn, stillIndustriesIn } from "./pin-clocks.mjs";
-import { groups } from "./lib/groups.mjs";
-import { printEvents, watchBrowser, watchServer } from "./lib/page-watch.mjs";
+import { boot } from "./lib/boot.mjs";
+import { mouseMoves, steps } from "./lib/fast.mjs";
+import { still as standsStill } from "./lib/still.mjs";
 
-// "Report a bug or give feedback" sends here (Playwright answers for it: see feedback-flow.mjs).
+// "Report a bug or give feedback" sends here (Playwright answers for it: see feedback-flow.mjs). (Set before the dev
+// server starts: boot starts it with the first page.)
 process.env.VITE_FEEDBACK_URL = FEEDBACK_URL;
-// (Started only when a group will run: `--list`, and a run whose groups all passed already, need no browser.)
-let server = null;
-let URL = "";
-let b = null;
-async function boot() {
-  if (b) return;
-  server = await createServer({ server: { port: 0, strictPort: false }, logLevel: "warn" });
-  await server.listen();
-  // Have the dev server find and pre-bundle the game's dependencies now, so it doesn't reload the page mid-test.
-  await server.warmupRequest("/src/main.ts");
-  URL = `${server.resolvedUrls.local[0].replace(/\/$/, "")}/#seed-7`;
-  b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-  // (Clocks held still: this counts idle frames, and a clock in view draws one at each minute; e2e:station-clock tests that.)
-  pinClocksIn(b);
-  // (Its pages' crashes, navigations and console errors, and the dev server's reloads: printed when a group fails.)
-  watchBrowser(b);
-  watchServer(server);
-  // (Industries' axes and saws held still: none of this tests them, and in view they kept `settled()` waiting its 60 s.)
-  stillIndustriesIn(b);
-  // (Each context a group opens, so one that threw doesn't leave its page running into the next: see the run below.)
-  const newContext = b.newContext.bind(b);
-  b.newContext = async (...a) => { const c = await newContext(...a); open.add(c); c.on("close", () => open.delete(c)); return c; };
-}
-const open = new Set();
-const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
-const results = [];
-const check = (name, ok, detail = "") => {
-  results.push({ name, ok, detail });
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`);
-};
+// (Console errors count as page errors on boot.mjs. The feedback flow's first send is answered 503 on purpose (the
+// Worker down), and Chromium logs that response as a console error: not the page's.)
+const e2e = boot("click", { stillIndustries: true, ignoreConsole: /Failed to load resource: the server responded with a status of 503/ });
+const { check, suite } = e2e;
 
-const errors = [];
-// Groups (E2E_ONLY, `-- --list`, resume: scripts/e2e/lib/groups.mjs), in the full run's order; each on pages of its own.
-const suite = groups("click", { results, errors, check });
+/** The desktop page's size, as before (wider than boot's 1200: `clickOn` keeps a thing within x 80–1200). */
+const DESKTOP = { viewport: { width: 1280, height: 800 }, touch: false };
+/** Pages a group opened: closed after it however it ends, so one that threw doesn't leave its page running into the next. */
+const opened = new Set();
 
-/** A page on the title, into Sandbox (the Track tab's favourites showing). */
-async function sandbox(ctx) {
-  const p = await ctx.newPage();
-  p.on("pageerror", (e) => errors.push(String(e)));
-  await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-  await p.goto(URL);
-  await p.waitForFunction(() => !!window.woodrail && document.querySelector(".title-card.mode-sandbox .title-buttons .primary") !== null, null, { timeout: 180000 });
-  await p.evaluate(() => document.querySelector(".title-card.mode-sandbox .title-buttons .primary").click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-  await p.waitForFunction(() => window.woodrail?.mode?.() === "sandbox" && !window.woodrail.title.shown && document.querySelector(".tray .scroller .tray-group") !== null, null, { timeout: 120000 });
+/** A page on the title, into Sandbox (the Track tab's favourites showing). `size`: a desktop page, or `{}` for boot's phone. */
+async function sandbox(size = DESKTOP) {
+  const p = await e2e.page({ ...size, goto: false });
+  opened.add(p);
+  await p.goto(`${await e2e.url()}#seed-7`);
+  // (The #seed- link opens straight into Sandbox, no title. Its title card's button, clicked anyway while the opening
+  // played, left the loading screen up over the page, and the first click on a tray piece went to it: "a click on a
+  // tray piece carries it" red. So: into play, or the title up (a link it didn't take) and its button then.)
+  await p.waitForFunction(() => !!document.querySelector("#loading.done") || !!window.woodrail?.title?.shown, null, { timeout: 180000 });
+  if (await p.evaluate(() => window.woodrail.title.shown)) await p.evaluate(() => document.querySelector(".title-card.mode-sandbox .title-buttons .primary").click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
+  // (And the loading screen gone: over the page, it takes the tray's clicks.)
+  await p.waitForFunction(() => window.woodrail?.mode?.() === "sandbox" && !window.woodrail.title.shown && document.querySelector(".tray .scroller .tray-group") !== null && !!document.querySelector("#loading.done"), null, { timeout: 120000 });
   return p;
 }
 
@@ -80,7 +71,8 @@ const view = (p) => p.evaluate(() => { const w = window.woodrail; const t = w.co
 /** A key held as a finger presses it (about a quarter of a second): long enough for a held key to act on the view. */
 const press = async (p, key) => {
   await p.keyboard.down(key);
-  await new Promise((r) => setTimeout(r, 250));
+  // (Held for a quarter-second of real time: how long the key is down is what's tested.)
+  await e2e.sleep(250);
   await p.keyboard.up(key);
   await frames(p);
 };
@@ -123,7 +115,8 @@ const caught = async (p) => {
 /** Wait (a few seconds at most) for the place card to be up. */
 /** The card's place and lines are right for a ready item named `name`. */
 const cardOk = (c, name) => !!c && c.name === name && c.text.length >= 2 && c.pointer === "none" && c.above && c.onScreen && c.hitsMap;
-const frames = (p) => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+/** Two frames drawn by the browser (what a click, a key or a class set shows). */
+const frames = (p) => e2e.frames(p);
 /**
  * Wait (60 s at most) for the page to go quiet: the game settled and no long task on the main thread for 1.5 s. Just
  * after Sandbox opens, the tray's pictures are made in stalls of up to a few seconds (software GL): a touch's down and
@@ -139,6 +132,7 @@ const quiet = (p) =>
         if (l.getEntries().length) last = performance.now();
       });
       obs.observe({ type: "longtask" });
+      // (A window of real time with no long task: time is what's measured.)
       const t0 = performance.now();
       const look = () => {
         if (performance.now() - last >= 1500 || performance.now() - t0 > 30000) {
@@ -169,8 +163,8 @@ const openGround = async (p, avoid = []) => (await openPoints(p, avoid))[0] ?? n
 
 // ---- desktop ----
 suite.add("desktop", async () => {
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
-  const p = await sandbox(ctx);
+  const p = await sandbox();
+  const ctx = p.context();
   // Close in, so a piece is a good size on screen.
   await p.evaluate(async () => {
     const w = window.woodrail;
@@ -275,13 +269,33 @@ suite.add("desktop", async () => {
   const v0 = await view(p);
   await p.mouse.move(free[0], free[1]);
   await p.mouse.down();
-  await p.mouse.move(free[0] - 150, free[1] - 40, { steps: 10 });
+  // (The same ten moves as before, a few to a frame: lib/fast.mjs.)
+  await mouseMoves(p, steps(free, [free[0] - 150, free[1] - 40], 10));
+  // (A pan, not a fling: held still a moment before letting go, as a player who means the view to stop there does. Let
+  // go at once, it was a fling whenever the release came within the fling window (80 ms, by the events' own times) of
+  // the last move, as a loaded machine has it now and then: the view glided on (470 → 1645 mm and still going, seen),
+  // and its glide under the wheel's zoom was read as the ghost not staying under the mouse, 2026-12-04. Real time, kept:
+  // the gap between the last move and the release is what makes it a pan.)
+  await e2e.sleep(250);
   await p.mouse.up();
+  // (And the view holds still before what's read next: the zoom's wait, below, likewise.)
+  await p.evaluate(() => new Promise((r) => { const w = window.woodrail; let last = "", same = 0; const t = () => { const k = [w.controls.target.x, w.controls.target.z, w.camera.position.x, w.camera.position.z].map((v) => v.toFixed(1)).join(); same = k === last ? same + 1 : 0; last = k; if (same > 10) r(); else requestAnimationFrame(t); }; requestAnimationFrame(t); }));
   await frames(p);
   const v1 = await view(p);
   const n3 = await pieces(p);
   check("a drag on the map still pans, putting nothing down", (v1.x !== v0.x || v1.z !== v0.z) && n3 === n2 && (await carried(p)), `view ${v0.x},${v0.z} → ${v1.x},${v1.z}; pieces ${n2} → ${n3}`);
-  const goal = () => p.evaluate(() => { const m = window.woodrail.interaction.preview; return m ? [Math.round(m.goal.x), Math.round(m.goal.z)] : null; });
+  // (Where the ghost is going, and the ground under the mouse: a ghost snapped to a free end the mouse is near (zoomed
+  // out, an end comes within reach) sits at that end, not under the mouse, and rightly so; then the ground is what's
+  // compared.)
+  const mouseAt = [free[0] - 150, free[1] - 40];
+  const goal = () =>
+    p.evaluate(([x, y]) => {
+      const w = window.woodrail;
+      const m = w.interaction.preview;
+      const g = w.interaction.groundAt(x, y);
+      return m ? { goal: [Math.round(m.goal.x), Math.round(m.goal.z)], ground: g ? [Math.round(g.x), Math.round(g.z)] : null, snap: m.snap.kind, visible: m.ghost.visible } : null;
+    }, mouseAt);
+  const dist = (a, b) => (a && b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : NaN);
   const w0 = await goal();
   await p.mouse.wheel(0, 240);
   // (The zoom eases in: till the distance stops changing.)
@@ -291,11 +305,19 @@ suite.add("desktop", async () => {
   // (The wheel zooms toward the mouse, keeping the ground under it: the ghost rightly stays. A glide moves the view
   // under a still mouse: the ghost follows, under the mouse.)
   const w1 = await goal();
-  await p.evaluate(() => { const w = window.woodrail; const t = w.controls.target; w.director.glideTo(t.clone().setX(t.x + 400), w.camera.position.distanceTo(t), { duration: 0.2 }); });
+  // (Toward the middle of the land: at its edge a glide out is held at the bounds and the view doesn't move, and the
+  // check read that as the ghost not following.)
+  await p.evaluate(() => { const w = window.woodrail; const t = w.controls.target; const b = w.director.bounds; const mid = Number.isFinite(b.x0) && Number.isFinite(b.x1) ? (b.x0 + b.x1) / 2 : t.x + 1; w.director.glideTo(t.clone().setX(t.x + (mid >= t.x ? 400 : -400)), w.camera.position.distanceTo(t), { duration: 0.2 }); });
   await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 60000 });
   await frames(p);
   const w2 = await goal();
-  check("the ghost stays under the mouse as the view moves: the wheel (toward the mouse) or a glide (QA)", !!w0 && !!w1 && !!w2 && Math.hypot(w1[0] - w0[0], w1[1] - w0[1]) < 40 && Math.hypot(w2[0] - w1[0], w2[1] - w1[1]) > 200 && (await ghost(p))?.visible, `ghost at ${w0} → wheel ${w1} → glide ${w2}`);
+  // The wheel keeps the ground under the mouse, and the ghost with it; a glide moves the ground under the mouse, and
+  // the ghost goes with it (by as much, unsnapped).
+  const loose = (r) => r.snap === "none";
+  const wheelKept = !!w0 && !!w1 && dist(w1.ground, w0.ground) < 40 && (!loose(w0) || !loose(w1) || dist(w1.goal, w0.goal) < 40);
+  const glideFollowed =
+    !!w1 && !!w2 && w2.visible && dist(w2.ground, w1.ground) > 200 && (!loose(w1) || !loose(w2) || Math.abs(dist(w2.goal, w1.goal) - dist(w2.ground, w1.ground)) < 40);
+  check("the ghost stays under the mouse as the view moves: the wheel (toward the mouse) or a glide (QA)", wheelKept && glideFollowed, `${JSON.stringify(w0)} → wheel ${JSON.stringify(w1)} → glide ${JSON.stringify(w2)}`);
   // Undo keeps it carried (what was put down goes).
   const u0 = await pieces(p);
   await p.keyboard.press("Control+z");
@@ -332,13 +354,26 @@ suite.add("desktop", async () => {
   check("Draw puts it away", !(await carried(p)));
   await p.evaluate(() => window.woodrail.interaction.setDrawing(false));
 
-  // 8. A drag out of the tray still works as before.
+  // 8. A drag out of the tray still works as before. (Onto a spot the piece may go: carried a moment to find one where
+  // its ghost isn't refused (a hill, a town), as in 3, then put away. The first open ground, as before, was a hillside
+  // or not by where the view had ended up.)
   const d0 = await pieces(p);
-  const drop = await openGround(p);
+  await p.mouse.click(item.x, item.y);
+  let drop = null;
+  for (const q of await openPoints(p)) {
+    await p.mouse.move(q[0], q[1], { steps: 2 });
+    const g = await ghost(p);
+    if (g?.visible && !g.blocked) {
+      drop = q;
+      break;
+    }
+  }
+  await p.keyboard.press("Escape");
+  drop ??= await openGround(p);
   await p.mouse.move(item.x, item.y);
   await p.mouse.down();
-  await p.mouse.move(item.x, item.y - 60, { steps: 4 });
-  await p.mouse.move(drop[0], drop[1], { steps: 12 });
+  // (Up out of the tray in 4 moves, then 12 to the drop, as before: a few to a frame.)
+  await mouseMoves(p, [...steps([item.x, item.y], [item.x, item.y - 60], 4), ...steps([item.x, item.y - 60], drop, 12)]);
   await p.mouse.up();
   await frames(p);
   await frames(p);
@@ -360,12 +395,14 @@ suite.add("desktop", async () => {
 
 // ---- a model and a train, carried as a piece is ----
 suite.add("model-train", async () => {
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
-  const p = await sandbox(ctx);
+  const p = await sandbox();
+  const ctx = p.context();
   const thing = () => p.evaluate(() => { const c = window.woodrail.interaction.carriedThing; return c ? { kind: c.m.kind, visible: c.m.ghost.visible, blocked: c.m.blocked ?? null, target: c.m.target === undefined ? undefined : !!c.m.target, heading: c.m.heading } : null; });
   /** Click a tray tab by its label (a real click: tabs and shelves open on a pointer press). */
   const tab = async (label) => {
     await p.evaluate((label) => [...document.querySelectorAll(".tray .tabs .tab")].find((b) => b.textContent.trim() === label).click(), label);
+    // (A models tab says "Unpacking…" till its catalogue is in: its shelves are waited for, not looked for at once.)
+    await e2e.until(p, () => !document.querySelector(".scroller .tray-loading"), null, 30000);
     await frames(p);
   };
   /** The first tray item whose key starts so, opening a shelf for it if need be. */
@@ -414,7 +451,7 @@ suite.add("model-train", async () => {
   const b1 = await tilt(p);
   check("R (a quarter-second press) turns the carried model, and doesn't tilt the view", typeof t0 === "number" && Math.abs(Math.abs(t1 - t0) - Math.PI / 4) < 1e-6 && Math.abs(b1 - b0) < 1e-4, `${t0?.toFixed?.(3)} → ${t1?.toFixed?.(3)}; tilt ${b0.toFixed(4)} → ${b1.toFixed(4)}`);
   await p.keyboard.press("Escape");
-  check("Esc puts it away (its ghost gone)", !(await thing()) && !(await marked(p, model.key)) && (await p.evaluate(() => !window.woodrail.interaction.propOutline.line.visible)));
+  check("Esc puts it away (its ghost gone)", !(await thing()) && !(await marked(p, model.key)) && (await p.evaluate(() => !window.woodrail.interaction.propHand.propOutline.line.visible)));
 
   // A train (an engine: a whole train may not fit a station's track): from the Trains tab, onto a station's track.
   await tab("Trains");
@@ -477,7 +514,8 @@ suite.add("model-train", async () => {
     // (Along the track's way on screen, `dir`: "right" is whichever way the station's track runs, drawn first.)
     const from = [onTrack[0] - dir * 110 * along[0], onTrack[1] - dir * 110 * along[1]];
     await p.mouse.move(from[0], from[1], { steps: 3 });
-    await p.mouse.move(onTrack[0], onTrack[1], { steps: 10 });
+    // (Ten moves along the track, as before, a few to a frame: the game takes each one, in order.)
+    await mouseMoves(p, steps(from, onTrack, 10), { held: false });
     const gw = await ghostWay();
     await p.mouse.click(onTrack[0], onTrack[1]);
     await frames(p);
@@ -506,18 +544,45 @@ suite.add("model-train", async () => {
     }, e0.carId);
   /** Pick the train up (selected by a click first) and drag it `dir` along the track by `px`, letting go there. */
   const pickUpAndDrag = async (dir, px) => {
-    const at = await engineAt();
-    await p.mouse.click(at[0], at[1]);
+    const at0 = await engineAt();
+    await p.mouse.click(at0[0], at0[1]);
     await frames(p);
+    // (The click opens the engine's card, docked at the right, often over the train: once the card settles, after a
+    // pause a loaded machine stretches, the view glides to keep the train clear of it (Interaction.keepClearOfCard).
+    // Pressed where the train was before that, the press found bare ground and dropped the selection: "lifted: idle".
+    // So: till the train is clear of the open card (as the nudge leaves it) and the view is still, then pressed where
+    // it is now, as a player would.)
+    await p.waitForFunction(
+      (id) => {
+        const w = window.woodrail;
+        if (w.director.busy) return false;
+        const card = w.hud.openCardRect();
+        // (No nudge with no card, or the view following a train.)
+        if (!card || w.following !== -1) return true;
+        const t = w.sim.findCar(id)?.train;
+        if (!t) return true;
+        const v = w.trainView.carObject(id)?.getWorldPosition(new w.camera.position.constructor());
+        if (!v) return true;
+        v.project(w.camera);
+        const r = w.canvas.getBoundingClientRect();
+        const x = r.left + ((v.x + 1) / 2) * r.width;
+        const y = r.top + ((1 - v.y) / 2) * r.height;
+        const pad = 28;
+        return x < card.left - pad || x > card.right + pad || y < card.top - pad || y > card.bottom + pad;
+      },
+      e0.carId,
+      { timeout: 60000 },
+    );
+    const at = await engineAt();
     await p.mouse.move(at[0], at[1]);
     await p.mouse.down();
-    await new Promise((r) => setTimeout(r, 450));
-    const steps = 14;
-    let lifted = null;
-    for (let k = 1; k <= steps; k++) {
-      await p.mouse.move(at[0] + (dir * px * along[0] * k) / steps, at[1] + (dir * px * along[1] * k) / steps);
-      if (k === 4) lifted = await p.evaluate(() => window.woodrail.interaction.mode.kind);
-    }
+    // (Held 450 ms of real time before it moves: the hold (HOLD_MS, a timer) is what picks the train up.)
+    await e2e.sleep(450);
+    // (Fourteen moves along the track, as before, a few to a frame; what it's doing read after the fourth.)
+    const path = steps(at, [at[0] + dir * px * along[0], at[1] + dir * px * along[1]], 14);
+    await mouseMoves(p, path.slice(0, 4));
+    const lifted = await p.evaluate(() => window.woodrail.interaction.mode.kind);
+    await mouseMoves(p, path.slice(4));
     await p.mouse.up();
     await frames(p);
     await p.keyboard.press("Escape");
@@ -551,8 +616,10 @@ suite.add("model-train", async () => {
   const trayAt = await p.evaluate(() => { const r = document.querySelector(".tray").getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; });
   await p.mouse.move(at3[0], at3[1]);
   await p.mouse.down();
-  await new Promise((r) => setTimeout(r, 450));
-  for (let k = 1; k <= 14; k++) await p.mouse.move(at3[0] + ((trayAt[0] - at3[0]) * k) / 14, at3[1] + ((trayAt[1] - at3[1]) * k) / 14);
+  // (Held 450 ms of real time, as above: the hold picks it up.)
+  await e2e.sleep(450);
+  // (Fourteen moves to the tray, as before, a few to a frame.)
+  await mouseMoves(p, steps(at3, trayAt, 14));
   await p.mouse.up();
   await frames(p);
   check("…and put away over the tray, it's back in the box", (await trains()) === n2 - 1, `trains ${n2} → ${await trains()}`);
@@ -561,8 +628,8 @@ suite.add("model-train", async () => {
 
 // ---- tight curves with the mouse (the user: the next tight curve waited loose, unjoined, by a station's track) ----
 suite.add("tight-curves", async () => {
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
-  const p = await sandbox(ctx);
+  const p = await sandbox();
+  const ctx = p.context();
   await p.evaluate(async () => {
     const w = window.woodrail;
     const { frameDistance } = await import("/src/game/camera-director.ts");
@@ -635,8 +702,8 @@ suite.add("tight-curves", async () => {
     const drop = await ringSpot();
     await p.mouse.move(item[0], item[1]);
     await p.mouse.down();
-    await p.mouse.move(item[0], item[1] - 60, { steps: 4 });
-    await p.mouse.move(drop[0], drop[1], { steps: 12 });
+    // (Up out of the tray in 4 moves, then 12 to the drop, as before: a few to a frame.)
+    await mouseMoves(p, [...steps(item, [item[0], item[1] - 60], 4), ...steps([item[0], item[1] - 60], drop, 12)]);
     await p.mouse.up();
     await frames(p);
     const waits = [];
@@ -699,8 +766,8 @@ suite.add("tight-curves", async () => {
 
 // ---- desktop: ☰ Report a bug or give feedback, with the mouse ----
 suite.add("feedback", async () => {
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
-  const p = await sandbox(ctx);
+  const p = await sandbox();
+  const ctx = p.context();
   const press = async (sel) => {
     const e = await p.$(sel);
     if (!e) throw new Error(`no ${sel}`);
@@ -717,9 +784,10 @@ suite.add("feedback", async () => {
 
 // ---- fullscreen, and a sideways wheel never goes Back a page ----
 suite.add("fullscreen", async () => {
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
-  const p = await sandbox(ctx);
-  await p.waitForFunction(() => window.woodrail.settled?.() ?? true, null, { timeout: 60000 }).catch(() => {});
+  const p = await sandbox();
+  const ctx = p.context();
+  // (The scene still before the button's measured. A Sandbox: no trains running in view.)
+  await e2e.settle(p);
   const fs = () => p.evaluate(() => {
     const btn = document.querySelector(".actions .fullscreen-btn");
     const r = btn?.getBoundingClientRect();
@@ -740,9 +808,14 @@ suite.add("fullscreen", async () => {
   await frames(p);
   const out = await fs();
   check("tapped again, it leaves fullscreen and its icon is Fullscreen again", !out.on && out.title === "Fullscreen", JSON.stringify(out));
-  await new Promise((r) => setTimeout(r, 1500));
+  // (The resize after leaving fullscreen drawn and the scene still again, the top bar's icon at rest, a last layout
+  // frame: then nothing should be drawn.)
+  await e2e.settle(p);
+  await e2e.calm(p);
+  await frames(p);
   const f0 = await p.evaluate(() => window.woodrail.framesDrawn);
-  await new Promise((r) => setTimeout(r, 3000));
+  // (The window counted: time is what's measured here.)
+  await e2e.sleep(3000);
   const f1 = await p.evaluate(() => window.woodrail.framesDrawn);
   check("after fullscreen and back, a still game draws no more frames", f1 - f0 <= 1, `${f1 - f0} frames in 3 s`);
 
@@ -770,11 +843,10 @@ suite.add("fullscreen", async () => {
 
 // ---- Game mode: the Engine clicked (the user's screenshot, #12), and a locked engine ----
 suite.add("game-engine", async () => {
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
-  const p = await ctx.newPage();
-  p.on("pageerror", (e) => errors.push(String(e)));
-  await p.addInitScript(() => localStorage.setItem("woodrail.helpSeen", "1"));
-  await p.goto(URL);
+  const p = await e2e.page({ ...DESKTOP, goto: false });
+  opened.add(p);
+  const ctx = p.context();
+  await p.goto(`${await e2e.url()}#seed-7`);
   await p.waitForFunction(() => !!window.woodrail && document.querySelector(".title-card.mode-game button.primary") !== null, null, { timeout: 180000 });
   await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-game button")].find((x) => !x.hidden && x.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
   await p.waitForFunction(() => window.woodrail?.mode?.() === "game" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
@@ -804,8 +876,9 @@ suite.add("game-engine", async () => {
 
 // ---- touch: a tap in the tray carries nothing (as before); its card shows a moment; a long press shows details ----
 suite.add("touch-tray", async () => {
-  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 });
-  const p = await sandbox(ctx);
+  // (boot's phone page: 390×844, touch, DPR 1 (it was 2: layout is in CSS px, and nothing here reads pixels).)
+  const p = await sandbox({});
+  const ctx = p.context();
   // (The tray's pictures made first: see `quiet`.)
   await quiet(p);
   const item = await firstItem(p);
@@ -842,7 +915,9 @@ suite.add("touch-tray", async () => {
     await frames(p);
     const c2 = await placeCard(p);
     check("on touch, a tap on a road makes it ready, and its card shows while it is", (await marked(p, road.key)) && cardOk(c2, road.name), JSON.stringify(c2));
-    await new Promise((r) => setTimeout(r, 4000));
+    // (Real time, kept: past the 3.5 s a plain tap's card stays (Hud.PLACE_CARD_MS, a timer). That it outlasts it is
+    // what's checked.)
+    await e2e.sleep(4000);
     check("…(still up after the moment a plain tap's card stays)", (await placeCard(p))?.name === road.name);
     await p.touchscreen.tap(road.x, road.y);
     await frames(p);
@@ -876,15 +951,16 @@ suite.add("touch-tray", async () => {
   await ctx.close();
 });
 
-// ---- desktop: a route planned by clicks; Ctrl+Z undoes a stop while planning; a stop's mode; Leave asks; Ctrl+Z ----
-// (The route card's UX fixes, docs/design/2026-11-02-route-ux F1–F3, with a mouse. Setup only, not what's tested: an
-// oval of track with a forest and a sawmill on it, and a train, put down in code past the land's edge on the flat
-// table, where the view can go.)
-suite.add("routes", async () => {
-try {
-  const ctx = await b.newContext({ viewport: { width: 1280, height: 800 } });
-  const p = await sandbox(ctx);
-  const setup = await p.evaluate(async () => {
+/**
+ * A desktop page for planning by clicks (setup only, not what's tested): an oval of track with a forest and a sawmill on
+ * it (and, `third`, a second forest across from the first), and a train, put down in code past the land's edge on the
+ * flat table, where the view can go. With the player's clicks: on a thing (the view panned to it first, as a player
+ * does), on a button once it holds still, and the train's route as it stands.
+ */
+async function routesPage({ third = false } = {}) {
+  const p = await sandbox();
+  const ctx = p.context();
+  const setup = await p.evaluate(async (third) => {
     const w = window.woodrail;
     const { Layout } = await import("/src/track/index.ts");
     const S = await import("/src/routing/scenarios.ts");
@@ -915,21 +991,21 @@ try {
       }
     }
     if (!g) throw new Error("no room for the oval");
-    const types = { 0: "depot-forest", 7: "depot-sawmill" };
+    const types = { 0: "depot-forest", 7: "depot-sawmill", ...(third ? { 9: "depot-forest" } : {}) };
     const placed = w.editor().placeRun(o.ids.map((i, k) => {
       const q = scratch.getPiece(i);
       return { type: types[k] ?? q.type, pose: { x: q.pose.x + g.x, z: q.pose.z + g.z, heading: q.pose.heading }, y: 0, flipped: q.flipped };
     }));
     const depot = (id, role) => w.economy.depotAtPiece(id) ?? w.economy.addDepot(role, id);
-    const places = [depot(placed[0], "forest").id, depot(placed[7], "sawmill").id];
+    const places = [depot(placed[0], "forest").id, depot(placed[7], "sawmill").id, ...(third ? [depot(placed[9], "forest").id] : [])];
     const r = w.sim.addTrain(["engine", "timber"], { pieceId: placed[2], pathIndex: 0, s: 150, reversed: false });
     if (r.kind !== "placed") throw new Error("no room for a train");
     const engine = w.sim.getTrain(r.trainId).cars[0].id;
     w.sim.setLever(engine, 0);
     w.director.glideTo(new w.controls.target.constructor(g.x + cx, 0, g.z + cz), 2600, { duration: 0.2 });
     w.invalidate();
-    return { engine, places, pieces: [placed[0], placed[7]] };
-  });
+    return { engine, places, pieces: [placed[0], placed[7], ...(third ? [placed[9]] : [])], track: placed[8] };
+  }, third);
   const still = async () => {
     await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
     await frames(p);
@@ -945,7 +1021,7 @@ try {
       v = new V((t.world[0].x + t.world[1].x) / 2, t.world[0].y + 40, (t.world[0].z + t.world[1].z) / 2);
     } else {
       const q = w.layout.getPiece(what.piece);
-      v = new V(q.pose.x + Math.cos(q.pose.heading) * 108, q.y, q.pose.z + Math.sin(q.pose.heading) * 108);
+      v = new V(q.pose.x + Math.cos(q.pose.heading) * (what.along ?? 108), q.y, q.pose.z + Math.sin(q.pose.heading) * (what.along ?? 108));
     }
     const c = v.project(w.camera);
     const r = w.canvas.getBoundingClientRect();
@@ -977,15 +1053,22 @@ try {
     // (A stop's chip scrolled out of the strip is scrolled into view first, as a player scrolls it.)
     await p.waitForFunction((sel) => !!document.querySelector(sel), sel, { timeout: 30000 }).catch(() => {});
     await p.evaluate((sel) => { const b = document.querySelector(sel); if (b?.closest(".route-stops")) b.scrollIntoView({ block: "nearest", inline: "nearest" }); }, sel);
-    let [x, y] = await where();
-    for (let k = 0; k < 20; k++) {
-      await frames(p);
-      await p.waitForTimeout(250);
-      const [x2, y2] = await where();
-      const held = Math.abs(x2 - x) < 1 && Math.abs(y2 - y) < 1;
-      [x, y] = [x2, y2];
-      if (held) break;
-    }
+    await where();
+    // (Its box the same on two reads running, no animation on it or above it (lib/still.mjs); then past the guard's
+    // 150 ms (CARD_MOVED_MS in hud.ts, from when the card last moved it: the game's own record, `buttonMovedAt`).)
+    await standsStill(p, sel);
+    await e2e.until(
+      p,
+      (sel) => {
+        const e = document.querySelector(sel);
+        const b = e?.closest("button") ?? e;
+        const t = b ? window.woodrail.hud.buttonMovedAt?.get(b) : undefined;
+        return t === undefined || performance.now() - t >= 200;
+      },
+      sel,
+      10000,
+    );
+    const [x, y] = await where();
     await p.mouse.click(x, y);
     if (frame) await frames(p);
   };
@@ -994,6 +1077,16 @@ try {
     const r = w.economy.routeOf(e);
     return { stops: r?.stops.map((s) => ({ d: s.depotId, a: s.action, via: s.via ?? [] })) ?? [], next: r?.next ?? -1, lines: w.economy.lines.size };
   }, setup.engine);
+  return { ctx, p, setup, still, at, clickOn, clickButton, route };
+}
+
+// ---- desktop: a route planned by clicks; Ctrl+Z undoes a stop while planning; a stop's mode; Leave asks; Ctrl+Z ----
+// (The route card's UX fixes, docs/design/2026-11-02-route-ux F1–F3, with a mouse. Setup only, not what's tested: an
+// oval of track with a forest and a sawmill on it, and a train, put down in code past the land's edge on the flat
+// table, where the view can go.)
+suite.add("routes", async () => {
+try {
+  const { ctx, p, setup, still, clickOn, clickButton, route } = await routesPage();
   await clickOn({ engine: setup.engine });
   await clickButton(".engine-extra .route-plan");
   await clickOn({ piece: setup.pieces[0] });
@@ -1018,8 +1111,9 @@ try {
   await clickButton(".ls-stop.open .ls-pick");
   const dropped = await route();
   check("desktop (F2): the stop's ticks (Drop, Pick up), Pick up clicked off: Only drop; with two stops, it can't pass by (said)", opts.ticks.slice(0, 2).join(",") === "Drop:true,Pick up:true" && /pass by needs 3 stops/.test(opts.note) && dropped.stops.length === 2 && dropped.stops[1].a === "drop", JSON.stringify({ opts, dropped }));
-  // F3 (lines stand alone, 2026-11-06): Take off on the sheet's Trains tab takes the train off and keeps the line.
-  await clickButton(".line-sheet .ls-tab[data-tab='trains']");
+  // F3 (lines stand alone, 2026-11-06): Take off line, on its train's row on the sheet's spine, takes the train off
+  // and keeps the line.
+  await clickButton(".line-sheet .ls-train-main");
   await clickButton(".line-sheet .ls-train-off");
   const gone = await route();
   check("desktop (F3): Take off takes the train off its line, the line kept", gone.lines === 1 && gone.stops.length === 0, JSON.stringify(gone));
@@ -1033,15 +1127,95 @@ try {
 }
 });
 
-await suite.run(async (g, go) => {
-  await boot();
-  try {
-    await go();
-  } finally {
-    for (const c of [...open]) await c.close().catch(() => {});
+// ---- desktop: the line sheet's keys while planning, and where a via point goes ----
+// (PR 79, audit F19: Enter for Done; with a stop or a via point open, Delete/Backspace takes it off, ←/↑ and →/↓ move
+// a stop; a track clicked while a stop is open, or a + peg armed, is a via point on that stop's leg, not the last's.)
+suite.add("plan-keys", async () => {
+try {
+  const { ctx, p, setup, still, clickOn, clickButton, route } = await routesPage({ third: true });
+  const [a, s, b2] = setup.places;
+  const order = (r) => r.stops.map((st) => st.d).join(",");
+  const vias = (r) => r.stops.map((st) => st.via.join(".")).join("|");
+  await clickOn({ engine: setup.engine });
+  await clickButton(".engine-extra .route-plan");
+  for (const piece of setup.pieces) {
+    await clickOn({ piece });
+    await still();
   }
+  const three = await route();
+  check("plan-keys: three stops planned by clicks (forest, sawmill, the other forest)", order(three) === `${a},${s},${b2}`, JSON.stringify(three));
+  // (Keys go to the page, not a button: the focus taken off the stop's button the click left it on, as a click on the
+  // map would.)
+  const blur = () => p.evaluate(() => document.activeElement?.blur?.());
+  const stopMain = (k) => `.line-sheet li.ls-stop[data-stop="${k}"] .ls-stop-main`;
+  await clickButton(stopMain(2));
+  await blur();
+  await p.keyboard.press("ArrowUp");
+  await frames(p);
+  const up = await route();
+  await p.keyboard.press("ArrowDown");
+  await frames(p);
+  const down = await route();
+  check("plan-keys: with the third stop open, ↑ moves it up one, ↓ back (it stays open)", order(up) === `${a},${b2},${s}` && order(down) === `${a},${s},${b2}`, JSON.stringify({ up: order(up), down: order(down) }));
+  await p.keyboard.press("Delete");
+  await frames(p);
+  const deleted = await route();
+  check("plan-keys: Delete takes the open stop off", order(deleted) === `${a},${s}`, JSON.stringify(deleted));
+  await clickOn({ piece: setup.pieces[2] });
+  await still();
+  const again = await route();
+  // A via point, with the first stop open: on the first stop's leg (before, it went on the last stop's).
+  await clickButton(stopMain(0));
+  await still();
+  await clickOn({ piece: setup.track, along: 54 });
+  await still();
+  const onFirst = await route();
+  check("plan-keys: a track clicked with the first stop open is a via point on the first stop's leg", order(again) === `${a},${s},${b2}` && vias(onFirst) === `${setup.track}||`, JSON.stringify({ again: order(again), vias: vias(onFirst) }));
+  await clickButton(".line-sheet li.ls-via .ls-stop-main");
+  await blur();
+  await p.keyboard.press("Backspace");
+  await frames(p);
+  const viaGone = await route();
+  check("plan-keys: Backspace takes the open via point off", vias(viaGone) === "||" && order(viaGone) === `${a},${s},${b2}`, JSON.stringify(viaGone));
+  // The + peg between the second stop and the third armed: a track clicked is a via point on that leg (the second's).
+  await clickButton('.line-sheet .ls-insert[data-after="1"]');
+  await still();
+  await clickOn({ piece: setup.track, along: 54 });
+  await still();
+  const onPeg = await route();
+  check("plan-keys: with the + after the second stop armed, a track clicked is a via point on the second stop's leg", vias(onPeg) === `|${setup.track}|` && order(onPeg) === `${a},${s},${b2}`, JSON.stringify(onPeg));
+  await blur();
+  // (Planning: the map's taps pick places (`onPickPlace`), and the page is marked `.planning`.)
+  const planningNow = () => p.evaluate(() => !!window.woodrail.interaction.onPickPlace && !!document.querySelector(".planning"));
+  const before = await planningNow();
+  await p.keyboard.press("Enter");
+  await frames(p);
+  const done = { before, after: await planningNow() };
+  const kept = await route();
+  check("plan-keys: Enter is Done: planning ends, the line kept as planned", done.before && !done.after && order(kept) === `${a},${s},${b2}` && vias(kept) === `|${setup.track}|`, JSON.stringify({ done, kept }));
+  await ctx.close();
+} catch (e) {
+  check("plan-keys: ran to the end", false, String(e?.message ?? e).split("\n")[0]);
+}
 });
-check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
-await b?.close();
-await server?.close();
-suite.finish();
+
+// (The dev server asked for the game's modules before the first page, once: it finds and pre-bundles their dependencies
+// now, so it doesn't reload a page mid-test.)
+let warmed = false;
+await e2e.finish({
+  around: async (g, go) => {
+    if (!warmed) {
+      warmed = true;
+      const { server } = await e2e.start();
+      await server.warmupRequest("/src/main.ts");
+    }
+    try {
+      await go();
+    } finally {
+      for (const p of [...opened]) {
+        opened.delete(p);
+        await e2e.close(p);
+      }
+    }
+  },
+});

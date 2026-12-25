@@ -135,7 +135,6 @@ const setup = await p.evaluate(async () => {
   progress.coins += 5000;
   progress.add("piece:kit-metro-stop", 2);
   progress.add("look:metro", 1);
-  progress.add("car:engine", 1);
   progress.add("car:passenger", 2);
   w.hud.refreshTrayBadges?.();
   const g = w.landscape.grid;
@@ -176,7 +175,6 @@ const setup = await p.evaluate(async () => {
       }
       const house = deep.find((q) => !metroTown(w.landscape, q.pose));
       const coins = progress.coins;
-      w.said = [];
       const ids = w.editor().placeRun(run);
       // A power station off to the side, with coal (setup).
       return { before, after, town: { id: town.id, name: town.name, centre: town.centre }, z, W, E, ids, pair, house: house?.pose ?? null, coins, n };
@@ -229,7 +227,7 @@ const price = await p.evaluate(async () => {
   const train = costOf(new Map([["look:metro", 1]]));
   return { stop: { coins: stop.coins, ...stop.goods }, train: { coins: train.coins, ...train.goods } };
 });
-check("a metro stop costs 600 coins, 25 iron, 10 planks; a metro train 400 coins, 15 iron, 6 planks (its cars besides)", price.stop.coins === 600 && price.stop.iron === 25 && price.train.coins === 400 && price.train.iron === 15, JSON.stringify(price));
+check("a metro stop costs 600 coins, 25 iron, 10 planks; a metro train 400 coins, 15 iron, 12 planks (its two coaches besides)", price.stop.coins === 600 && price.stop.iron === 25 && price.train.coins === 400 && price.train.iron === 15 && price.train.planks === 12, JSON.stringify(price));
 
 // 3. Two metro stops from the tray, over the line where their entrances land on free squares.
 const putStop = async (pose) => {
@@ -246,7 +244,7 @@ const putStop = async (pose) => {
   await frames();
   const held = await p.evaluate(() => {
     const m = window.woodrail.interaction.preview;
-    return m ? { blocked: m.blocked ?? null, snap: m.snap?.kind ?? null, y: m.y ?? null } : null;
+    return m ? { blocked: m.blocked ?? null, snap: m.snap?.kind ?? null, looseY: m.looseY ?? null } : null;
   });
   await p.mouse.click(at[0], at[1]);
   await frames();
@@ -343,17 +341,44 @@ await frames();
 await settle();
 const cardNow = await p.evaluate(() => ({ mode: window.woodrail.interaction.mode.kind, open: window.woodrail.hud.depotCardOpen, button: !document.querySelector(".depot-line")?.hidden, title: document.querySelector(".depot-card .card-title, .depot-card h2, .depot-card h3")?.textContent ?? null }));
 check("a tap on the entrance opens the stop's card, with Show the line", cardNow.open && cardNow.button, JSON.stringify(cardNow));
+// (The page's own clock: when the line was shown and when it was hidden, watched from inside. Its few seconds are a
+// wall-clock timer, and a slow runner's screenshots between here and the check below (CI: over 12 s) outlasted it.)
+await p.evaluate(() => {
+  const line = window.woodrail.metroLine;
+  const T = (window.__line = { shownAt: null, hiddenAt: null, closedAt: null });
+  const show = line.show.bind(line);
+  const hide = line.hide.bind(line);
+  // (show hides what was shown before it: the time it's hidden is the one after.)
+  line.show = (...a) => {
+    const r = show(...a);
+    T.shownAt = performance.now();
+    T.hiddenAt = null;
+    return r;
+  };
+  line.hide = (...a) => ((T.hiddenAt ??= performance.now()), hide(...a));
+});
 await pressAt(".depot-line");
 await settle();
 const shown = await p.evaluate(() => ({ shown: window.woodrail.metroLine.shown, pieces: window.woodrail.metroLine.pieces.length }));
 check("Show the line draws the line through the ground: the stop, the track under the town, the mouths", shown.shown && shown.pieces >= setup.n + 2, JSON.stringify({ shown, n: setup.n }));
 await p.screenshot({ path: `${OUT}/metro-card.jpg`, type: "jpeg", quality: 80 });
+// (A slow runner's picture can outlast the line's few seconds with the card still open: then Show the line again, as a
+// player would, so what's checked below is the card's closing, not the picture's time.)
+if (!(await p.evaluate(() => window.woodrail.metroLine.shown))) {
+  console.log("  (the line's few seconds ran out during the card's picture: Show the line pressed again)");
+  await pressAt(".depot-line");
+}
 // (The card closed: the line stays drawn a while, the map in view.)
 await p.keyboard.press("Escape");
+await p.evaluate(() => (window.__line.closedAt = performance.now()));
 await look((setup.pair[0].pose.x + setup.pair[1].pose.x) / 2 + 108, setup.z, [0.05, 1.6, 1], 1300, 0);
+const lineNow = await p.evaluate(() => ({ shown: window.woodrail.metroLine.shown, ...window.__line }));
 await p.screenshot({ path: `${OUT}/metro-show-line.jpg`, type: "jpeg", quality: 80 });
-const stillShown = await p.evaluate(() => window.woodrail.metroLine.shown);
-check("…shown on the map once the card's closed", stillShown, `${stillShown}`);
+// Still drawn after the card closed: shown now, or hidden only by its own timer (its few seconds from Show the line,
+// none of them by the card's closing), which a slow runner's pictures may have outlasted.
+const byTimer = lineNow.hiddenAt !== null && lineNow.shownAt !== null && lineNow.hiddenAt - lineNow.shownAt >= 11000 && lineNow.hiddenAt > lineNow.closedAt;
+const ms = (t) => (t === null ? null : Math.round(t - lineNow.shownAt));
+check("…shown on the map once the card's closed", lineNow.shown || byTimer, JSON.stringify({ shown: lineNow.shown, closedAfterMs: ms(lineNow.closedAt), hiddenAfterMs: ms(lineNow.hiddenAt) }));
 const gone = await p.evaluate(async () => {
   await new Promise((r) => setTimeout(r, 13000));
   return window.woodrail.metroLine.shown;
@@ -420,6 +445,8 @@ const grow = await p.evaluate(async ({ z, pair }) => {
   // A square over the line (its middle on it) that isn't a house, a station or an entrance: may a house go there?
   const entrances = pair.map((s) => g.cellAtWorld(kioskAt(s.pose).x, kioskAt(s.pose).z));
   let over = null;
+  // (Why each square over the line was refused, if none is free: said when the check fails.)
+  const whys = {};
   for (let x = pair[0].pose.x; x <= pair[1].pose.x + 216; x += 18) {
     const i = g.cellAtWorld(x, z);
     if (i === -1 || entrances.includes(i)) continue;
@@ -428,8 +455,31 @@ const grow = await p.evaluate(async ({ z, pair }) => {
       over = i;
       break;
     }
+    whys[i] = why;
   }
-  return { over, entrance: ed.checkLot([entrances[0]], false) };
+  // (A town in rows fills the row over the line: every square there has a house. One of them is picked up, as the
+  // player can, `releaseBuilding`: its square is a green then. May a house go back on it, over the line?)
+  let freed = null;
+  if (over === null) {
+    const { releaseBuilding } = await import("/src/props/towns.ts");
+    // (From the middle of the line out: its ends are the ramps down, where no house may go.)
+    const taken = Object.keys(whys).map(Number);
+    const mid = taken[Math.floor(taken.length / 2)];
+    for (const i of taken.sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid))) {
+      if (whys[i] !== "taken" || g.feature[i] !== 2) continue;
+      const town = w.landscape.towns.find((t) => t.buildings.some((b) => b.id === g.owner[i]));
+      const b = town?.buildings.find((x) => x.id === g.owner[i]);
+      if (!b || b.cells.length !== 1 || b.landmark) continue;
+      const prop = [...w.props.all()].find((q) => q.building === b.id);
+      releaseBuilding(w.landscape, b.id);
+      if (prop) w.props.remove(prop.id);
+      freed = i;
+      if (ed.checkLot([i], false) === null) over = i;
+      else whys[i] = ed.checkLot([i], false);
+      break;
+    }
+  }
+  return { over, freed, entrance: ed.checkLot([entrances[0]], false), whys };
 }, setup);
 check("a house may go on a square over the line, two levels down", grow.over !== null, JSON.stringify(grow));
 check("…but not on a metro stop's entrance", grow.entrance !== null, JSON.stringify(grow));

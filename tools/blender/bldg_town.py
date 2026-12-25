@@ -184,28 +184,31 @@ def church(k):
 
 
 def town_hall(k):
+    from kit import Kit
+
+    ks = Kit(recolor=k.recolor, lean=True)
     g = Node()
     cream = k.paint(TOY.cream)
-    g.add(k.box(k.paint(STONE), 70, 4, 80, 1, 0, 0, 0))
-    g.add(k.box(cream, 50, 40, 76, 2, -8, 4, 0))
-    g.add(k.box(k.paint(TOY.blue), 54, 3, 80, 1, -8, 44, 0))
+    g.add(k.box(k.wood, 72, 4, 82, 1, 0, 0, 0, seg=1))
+    g.add(k.box(cream, 50, 40, 76, 2, -8, 4, 0, seg=1))
+    g.add(k.box(k.paint(TOY.blue), 54, 3, 80, 1, -8, 44, 0, seg=1))
     for z in (-30, -18, 18, 30):
         g.add(winX(k, 17, 26, z, 7, 10), winX(k, 17, 10, z, 7, 10))
     # Portico.
     for z in (-15, -5, 5, 15):
-        g.add(k.lathe(k.paint(TOY.white), [(0, 0), (3, 0), (3, 1.5), (2.2, 2.5), (2.2, 34), (3, 35), (3, 36), (0, 36)], 26, 4, z, 16))
-    g.add(k.box(cream, 14, 3, 42, 0.8, 23, 40, 0))
+        g.add(ks.lathe(k.paint(TOY.white), [(0, 0), (3, 0), (3, 1.5), (2.2, 2.5), (2.2, 34), (3, 35), (3, 36), (0, 36)], 26, 4, z, 14))
+    g.add(k.box(cream, 14, 3, 42, 0.8, 23, 40, 0, seg=1))
     g.add(k.at(gable(k, cream, 14, 42, 10, 0, 0, 0), 23, 43, 0, 0))
     g.add(doorX(k, TOY.blue, 17, 0, 12, 22, 4))
     # Detail: two steps up to the plinth in front of the portico.
-    g.add(k.box(k.paint(STONE), 4, 1.4, 44, 0.4, 37, 0, 0), k.box(k.paint(STONE), 4, 2.8, 44, 0.4, 35, 0, 0))
+    g.add(k.box(k.wood, 4, 1.4, 44, 0.4, 37, 0, 0, seg=1), k.box(k.wood, 4, 2.8, 44, 0.4, 35, 0, 0, seg=1))
     # Clock turret and flag.
-    g.add(k.box(cream, 22, 22, 22, 2, -8, 47, 0))
+    g.add(k.box(cream, 22, 22, 22, 2, -8, 47, 0, seg=1))
     g.add(clock(k, 7, 3.4, 58, 0))
-    g.add(k.ball(k.paint(TOY.teal), 11, -8, 69, 0, 0.8))
-    g.add(k.cyl(k.paint(TOY.black), 0.8, 26, -8, 76, 0, 0.6, 8))
+    g.add(ks.ball(k.paint(TOY.teal), 11, -8, 69, 0, 0.8))
+    g.add(ks.cyl(k.paint(TOY.black), 0.8, 26, -8, 76, 0, 0.6, 8))
     flag = named(Node(), "flag")
-    flag.add(k.box(k.paint(TOY.red), 14, 8, 0.8, 0.2, 7, 0, 0), k.box(k.paint(TOY.yellow), 14.2, 2, 1, 0.2, 7, 3, 0))
+    flag.add(k.box(k.paint(TOY.red), 14, 8, 0.8, 0.2, 7, 0, 0, seg=1), k.box(k.paint(TOY.yellow), 14.2, 2, 1, 0.2, 7, 3, 0, seg=1))
     g.add(k.at(flag, -8, 93, 0))
     return g
 
@@ -328,22 +331,25 @@ def petrol_station(k):
 
 
 def market_stall(k):
+    from kit import Kit
+
+    ks = Kit(recolor=k.recolor, lean=True)
     g = Node()
-    g.add(k.box(k.wood, 30, 12, 14, 1))
+    g.add(k.box(k.wood, 30, 12, 14, 1, seg=1))
     for x in (-14, 14):
         for z in (-6, 6):
-            g.add(k.cyl(k.wood, 0.9, 30, x, 0, z, 0.9, 8))
+            g.add(ks.cyl(k.wood, 0.9, 30, x, 0, z, 0.9, 8))
     for i in range(6):
-        s = k.box(k.paint(TOY.white if i % 2 else TOY.blue), 5.4, 1.4, 20, 0.3, -13.5 + i * 5.4, 30, -1)
+        s = k.box(k.paint(TOY.white if i % 2 else TOY.blue), 5.4, 1.4, 20, 0.3, -13.5 + i * 5.4, 30, -1, seg=1)
         s.rotation.x = 0.2
         g.add(s)
     fruit = [TOY.red, TOY.orange, TOY.leaf, TOY.yellow, TOY.purple]
     for i in range(5):
-        g.add(k.box(k.paint("#c99a5b"), 5.4, 2.4, 9, 0.5, -12 + i * 6, 12, 1))
+        g.add(k.box(k.paint("#c99a5b"), 5.4, 2.4, 9, 0.5, -12 + i * 6, 12, 1, seg=1))
         for j in range(3):
-            g.add(k.ball(k.paint(fruit[i]), 1.7, -12 + i * 6 + (j - 1) * 1.7, 15.6, 1 + (j - 1) * 2.4))
+            g.add(ks.ball(k.paint(fruit[i]), 1.7, -12 + i * 6 + (j - 1) * 1.7, 15.6, 1 + (j - 1) * 2.4))
     g.add(peg(k, TOY.green, TOY.red, 0, 0, -12))
-    g.add(crate(k, 20, 0, 8, 7), crate(k, 20, 7, 8, 6, TOY.leaf))
+    g.add(crate(ks, 20, 0, 8, 7), crate(ks, 20, 7, 8, 6, TOY.leaf))
     return g
 
 
@@ -353,14 +359,17 @@ def market_hall(k):
     holding up a solid roof (ridge along z) with a little clock lantern on it, and three stalls under it with striped
     awnings, produce and crates, and a shopper.
     """
+    from kit import Kit
+
+    ks = Kit(recolor=k.recolor, lean=True)
     g = Node()
     w, d = 52, 108
-    g.add(k.box(k.paint(STONE), w + 4, 2, d + 4, 0.8, 0, 0, 0))
-    g.add(k.box(k.wood, w, 2, d, 1, 0, 2, 0))
+    g.add(k.box(k.paint(STONE), w + 4, 2, d + 4, 0.8, 0, 0, 0, seg=1))
+    g.add(k.box(k.wood, w, 2, d, 1, 0, 2, 0, seg=1))
     post = k.paint(TOY.cream)
     for x in (-w / 2 + 3, w / 2 - 3):
         for z in (-d / 2 + 3, -d / 6, d / 6, d / 2 - 3):
-            g.add(k.box(post, 4, 36, 4, 1.2, x, 4, z, seg=2))
+            g.add(k.box(post, 4, 36, 4, 1.2, x, 4, z, seg=1))
             g.add(k.box(post, 6, 2.4, 6, 1, x, 4, z, seg=1))
     roof = k.roof(k.paint(TOY.red), d + 8, w + 8, 18, 0, 0, 0, 3.5)
     holder = Node()
@@ -369,16 +378,16 @@ def market_hall(k):
     holder.position.set(0, 39.5, 0)
     g.add(holder)
     # The clock lantern on the ridge.
-    g.add(k.box(k.paint(TOY.white), 12, 10, 12, 1.4, 0, 54, 0))
+    g.add(k.box(k.paint(TOY.white), 12, 10, 12, 1.4, 0, 54, 0, seg=1))
     g.add(clock(k, 3.6, 6.2, 59, 0))
     g.add(hip(k, k.paint(TOY.teal), 15, 8, 0, 64, 0))
-    g.add(k.ball(k.paint(TOY.yellow), 1.4, 0, 72.5, 0))
+    g.add(ks.ball(k.paint(TOY.yellow), 1.4, 0, 72.5, 0))
     # Three stalls, each a counter under a striped awning, with produce.
     fruit = [TOY.red, TOY.orange, TOY.leaf, TOY.yellow, TOY.purple]
     stripes = ((TOY.blue, TOY.white), (TOY.red, TOY.white), (TOY.leaf, TOY.white))
     for i, z in enumerate((-34, 0, 34)):
         a, b = stripes[i]
-        g.add(k.box(k.wood, 14, 10, 24, 1.2, -8, 4, z, seg=2))
+        g.add(k.box(k.wood, 14, 10, 24, 1.2, -8, 4, z, seg=1))
         for j in range(5):
             n = Node()
             n.add(k.box(k.paint(a if j % 2 == 0 else b), 16, 1.2, 4.8, 0.3, 0, 0, 0, seg=1))
@@ -386,44 +395,46 @@ def market_hall(k):
             n.position.set(-2, 26, z - 9.6 + j * 4.8)
             g.add(n)
         for dz in (-11, 11):
-            g.add(k.cyl(k.wood, 0.8, 19, 4.5, 4, z + dz, 0.8, 8))
+            g.add(ks.cyl(k.wood, 0.8, 19, 4.5, 4, z + dz, 0.8, 8))
         for j in range(3):
             g.add(k.box(k.paint("#c99a5b"), 5, 2, 6, 0.5, -8, 14, z - 7 + j * 7, seg=1))
-            g.add(k.ball(k.paint(fruit[(i + j) % 5]), 2, -8, 17.6, z - 7 + j * 7, 0.8))
-        g.add(crate(k, -20, 4, z + 8, 6))
+            g.add(ks.ball(k.paint(fruit[(i + j) % 5]), 2, -8, 17.6, z - 7 + j * 7, 0.8))
+        g.add(crate(ks, -20, 4, z + 8, 6))
     g.add(peg(k, TOY.blue, TOY.red, 12, 4, -17))
     return g
 
 
 def library(k):
     """
-    A grand library (the town's place of learning) for a two-square lot (about 60 x 104): a stone plinth with broad
+    A grand library (the town's place of learning) for a two-square lot (about 60 x 104): a beechwood plinth with broad
     steps, a cream hall with tall windows, a portico of six columns under a pediment, and a dome on a drum over the
     middle with clocks ("hour", "minute") and a gold finial.
     """
+    from kit import Kit
+
+    ks = Kit(recolor=k.recolor, lean=True)
     g = Node()
     cream = k.paint(TOY.cream)
-    stone = k.paint(STONE)
-    g.add(k.box(stone, 50, 5, 104, 1.2, -4, 0, 0))
+    g.add(k.box(k.wood, 50, 5, 104, 1.2, -4, 0, 0, seg=1))
     for i, x in enumerate((22, 25, 28)):
-        g.add(k.box(stone, 4, 5 - i * 1.6, 44, 0.5, x - 0.5, 0, 0))
-    g.add(k.box(cream, 36, 34, 96, 2.4, -6, 5, 0))
-    g.add(k.box(cream, 40, 3, 100, 1.2, -6, 39, 0))
-    g.add(k.box(k.paint(TOY.blue), 38, 4, 98, 1.6, -6, 42, 0))
+        g.add(k.box(k.wood, 4, 5 - i * 1.6, 44, 0.5, x - 0.5, 0, 0, seg=1))
+    g.add(k.box(cream, 36, 34, 96, 2.4, -6, 5, 0, seg=1))
+    g.add(k.box(cream, 40, 3, 100, 1.2, -6, 39, 0, seg=1))
+    g.add(k.box(k.paint(TOY.blue), 38, 4, 98, 1.6, -6, 42, 0, seg=1))
     for z in (-40, -29, 29, 40):
         g.add(winX(k, 12, 12, z, 6, 18, False))
     # Portico: six columns on the top step, an entablature and a pediment.
     for z in (-19, -11.4, -3.8, 3.8, 11.4, 19):
-        g.add(k.lathe(k.paint(TOY.white), [(0, 0), (3, 0), (3, 1.4), (2.3, 2.4), (2.1, 30), (2.8, 31), (3.2, 32.6), (0, 32.6)], 19, 5, z, 18))
-    g.add(k.box(cream, 12, 4, 46, 1, 18, 37.6, 0))
+        g.add(ks.lathe(k.paint(TOY.white), [(0, 0), (3, 0), (3, 1.4), (2.3, 2.4), (2.1, 30), (2.8, 31), (3.2, 32.6), (0, 32.6)], 19, 5, z, 14))
+    g.add(k.box(cream, 12, 4, 46, 1, 18, 37.6, 0, seg=1))
     g.add(k.at(gable(k, k.paint(TOY.blue), 13, 48, 11, 0, 0, 0), 18, 41.4, 0, 0))
     g.add(doorX(k, TOY.blue, 12, 0, 12, 22, 5))
     # Drum, dome and lantern over the middle, with a clock facing the front.
-    g.add(k.cyl(cream, 15, 14, -6, 46, 0, 15, 40))
-    g.add(k.cyl(k.paint(TOY.white), 16, 2, -6, 59, 0, 16, 40))
-    g.add(k.lathe(k.paint(TOY.teal), [(0.0, 0), (15.4, 0)] + [(15.4 * math.cos(a), 16 * math.sin(a)) for a in (0.25, 0.5, 0.75, 1.0, 1.25, 1.45)] + [(0.0, 16)], -6, 61, 0, 40))
-    g.add(k.cyl(k.paint(TOY.white), 3, 6, -6, 76, 0, 2.6, 16))
-    g.add(k.ball(k.paint(TOY.yellow), 2.6, -6, 83.5, 0))
+    g.add(ks.cyl(cream, 15, 14, -6, 46, 0, 15, 16))
+    g.add(ks.cyl(k.paint(TOY.white), 16, 2, -6, 59, 0, 16, 16))
+    g.add(ks.lathe(k.paint(TOY.teal), [(0.0, 0), (15.4, 0)] + [(15.4 * math.cos(a), 16 * math.sin(a)) for a in (0.25, 0.5, 0.75, 1.0, 1.25, 1.45)] + [(0.0, 16)], -6, 61, 0, 16))
+    g.add(ks.cyl(k.paint(TOY.white), 3, 6, -6, 76, 0, 2.6, 12))
+    g.add(ks.ball(k.paint(TOY.yellow), 2.6, -6, 83.5, 0))
     g.add(clock(k, 6, 9.2, 53, 0))
     # Lamp posts at the foot of the steps.
     g.add(lamp(k, 26, -26, 26, 0), lamp(k, 26, 26, 26, 0))

@@ -1,12 +1,17 @@
-// End-to-end: "Help improve Woodrail" (docs/stats.md) on a 390×844 phone with touch, in Game mode. A new game sends
-// nothing. The player joins two towns (the first goal); a moment after its toast, the one-time question. Still nothing
-// sent. They tap "Yes, share"; on leaving the page the batch goes up holding the game's start and the goal, and the
+// End-to-end: play stats (docs/stats.md) on a 390×844 phone with touch, in Game mode. A new game sends plain counts
+// only: its start, with no id, and nothing kept on the device. The question waits for the first goods delivered
+// ("Deliver planks to a town"): with that done, the player joins two towns; a moment after its toast, the one-time
+// "Help improve Woodrail?" question; still nothing under an id. They tap "Yes, share"; on
+// leaving the page the batch goes up under an id holding the goal, and the
 // Worker's own reading of it (cloud/src/stats.ts `points`) makes a "goal" data point for join-two. No railway snapshot
-// yet: then they drag an engine from the tray onto their line, "Put an engine on the track" ticks, and a snapshot goes
-// up that the Worker's own check takes (cloud/src/snapshots.ts `parseSnapshot`) and that reads back as their railway,
-// engine and all. The ☰ menu shows the choice, and "Stop sharing" turns it off; a reload doesn't ask again.
+// yet: then they drag an engine from the tray onto their line, "Put an engine on the track" ticks, and a minute on a
+// snapshot goes up that the Worker's own check takes (cloud/src/snapshots.ts `parseSnapshot`) and that reads back as their railway,
+// engine and all. The ☰ menu shows the choice, and "Stop sharing" turns it off (plain counts go on, with no id);
+// "Stop counting" turns those off too, and nothing more is sent; a reload doesn't ask again.
 //
-// Harness shortcuts (named; not what's tested): the stats and snapshot endpoints are answered by the page's route here,
+// Harness shortcuts (named; not what's tested): the game's saved goals are given the tutorial's goals from
+// "Get a train moving" to "Deliver planks to a town" before it carries on (a whole chain by the player's taps is
+// e2e:tutorial's, not this suite's); the stats and snapshot endpoints are answered by the page's route here,
 // not a running Worker, and what's sent is read with the Worker's own parsers. The Worker's handling is
 // cloud/test/stats.test.ts's and cloud/test/snapshots.test.ts's. The line between the towns is laid by the game's
 // pathfinder through the editor (as e2e:stickers); the engine is dragged from the tray, the player's way.
@@ -145,18 +150,43 @@ const centre = (selector, text) =>
     },
     { selector, text },
   );
-/** The page left and come back to, as a browser says it (the game saves once a leaving, till the page is back). */
-const leave = () => p.evaluate(() => (dispatchEvent(new PageTransitionEvent("pagehide")), dispatchEvent(new PageTransitionEvent("pageshow"))));
+/**
+ * The page left and come back to, as a browser says it (the game saves once a leaving, till the page is back). Back in
+ * view, a browser also says `visibilitychange` (visible), which starts the next stretch of play the stats time: without
+ * it, the next leaving has no stretch to send an "end" for (a headless page on macOS happened to say it between; Linux
+ * CI's didn't).
+ */
+const leave = () =>
+  p.evaluate(() => {
+    dispatchEvent(new PageTransitionEvent("pagehide"));
+    dispatchEvent(new PageTransitionEvent("pageshow"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
 
-// 1. A new game: nothing asked, nothing sent.
+/** Batches under a device id (shared stats), and plain counts (no id). */
+const shared = () => batches.filter((x) => x.raw.id !== undefined);
+const counts = () => batches.filter((x) => x.raw.anon === true);
+
+// 1. A new game: nothing asked; plain counts only.
 await p.goto(PAGE);
 await start(true);
 check("a new game: no question yet", !(await shown(".stats-card")));
 await leave();
-await p.waitForTimeout(1500);
-check("…and nothing sent, before an answer", batches.length === 0, `${batches.length} batches`);
+for (let i = 0; i < 20 && batches.length === 0; i++) await p.waitForTimeout(250);
+const firstPts = counts().flatMap((x) => x.points ?? []);
+check("…plain counts sent: the game's start, with no id", counts().length >= 1 && firstPts.some((pt) => pt.blobs[0] === "start" && pt.blobs[1] === "game") && firstPts.every((pt) => pt.indexes[0] === "anon"), JSON.stringify(batches.map((x) => x.raw)));
+check("…nothing under an id, before an answer", shared().length === 0, `${shared().length} batches`);
+const kept = await p.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith("woodrail.stats")));
+check("…and nothing of the stats kept on the device", kept.length === 0, JSON.stringify(kept));
 
-// 2. The first goal, the player's way: two towns joined.
+// 1b. Setup shortcut (named above): the goals up to the first delivery done, except the two this suite ticks.
+const SEEDED = ["get-moving", "station-stop", "timber-train", "load-logs", "deliver-planks"];
+await p.evaluate((ids) => localStorage.setItem("woodrail.game.goals.v1", JSON.stringify(ids)), SEEDED);
+await p.reload();
+await start(false);
+check("…carried on with the first goods delivered: still no question", !(await shown(".stats-card")) && (await p.evaluate(() => window.woodrail.goals().isDone("deliver-planks"))));
+
+// 2. The next goal, the player's way: two towns joined.
 // (On the starter map, Larkfield to Elderwick: a link the pathfinder is known to manage, as e2e:stickers.)
 const pair = await p.evaluate(() => {
   const ts = window.woodrail.world.landscape.towns;
@@ -171,7 +201,7 @@ check("…Join two towns is done", await p.evaluate(() => window.woodrail.goals(
 await p.waitForFunction(() => { const c = document.querySelector(".stats-card"); return c && !c.hidden; }, null, { timeout: 30000 }).catch(() => {});
 check("a moment later: “Help improve Woodrail?”", await shown(".stats-card"), await p.evaluate(() => document.querySelector(".stats-card")?.textContent ?? ""));
 await shot("1-asked");
-check("…still nothing sent", batches.length === 0);
+check("…still nothing under an id", shared().length === 0);
 
 // 3. Yes: on leaving, what was held goes up.
 check("tap “Yes, share”", await tap(".stats-card .stats-yes"));
@@ -179,14 +209,13 @@ await p.waitForTimeout(500);
 check("…the card goes", !(await shown(".stats-card")));
 check("…the answer kept", (await p.evaluate(() => localStorage.getItem("woodrail.stats"))) === "yes");
 await leave();
-for (let i = 0; i < 20 && batches.length === 0; i++) await p.waitForTimeout(250);
-const sent = batches.flatMap((x) => x.points ?? []);
-check("a batch sent, and the Worker reads it", batches.length >= 1 && batches.every((x) => x.points !== null), JSON.stringify(batches.map((x) => x.raw.events.map((e) => e.e))));
-check("…with the game's start", sent.some((pt) => pt.blobs[0] === "start" && pt.blobs[1] === "game"));
+for (let i = 0; i < 20 && shared().length === 0; i++) await p.waitForTimeout(250);
+const sent = shared().flatMap((x) => x.points ?? []);
+check("a batch sent under an id, and the Worker reads it", shared().length >= 1 && batches.every((x) => x.points !== null), JSON.stringify(batches.map((x) => x.raw.events.map((e) => e.e))));
 check("…and the goal: a “goal” point for join-two", sent.some((pt) => pt.blobs[0] === "goal" && pt.blobs[2] === "join-two" && pt.doubles[0] >= 1), JSON.stringify(sent.map((pt) => pt.blobs.slice(0, 3))));
 check("…from a phone, with an anonymous id", sent.every((pt) => pt.blobs[5] === "phone" && /^[0-9a-f]{16}$/.test(pt.indexes[0])));
 const nothingPersonal = JSON.stringify(batches.map((x) => x.raw));
-check("…holding no railway, town names or codes", !nothingPersonal.includes(pair.names.split(" → ")[0]) && nothingPersonal.length < 2000, `${nothingPersonal.length} bytes`);
+check("…holding no railway, town names or codes", !nothingPersonal.includes(pair.names.split(" → ")[0]) && nothingPersonal.length < 3000, `${nothingPersonal.length} bytes`);
 check("…and no railway snapshot yet: no engine on the track", snaps.length === 0, `${snaps.length} snapshots`);
 
 // 3b. An engine from the tray onto the line: "Put an engine on the track", and the first railway snapshot.
@@ -207,11 +236,12 @@ if (linePose) {
 }
 await p.waitForFunction(() => window.woodrail.goals().isDone("place-train"), null, { timeout: 30000, polling: 500 }).catch(() => {});
 check("the player drags an engine onto the line: “Put an engine on the track” done", await p.evaluate(() => window.woodrail.goals().isDone("place-train")));
-for (let i = 0; i < 40 && snaps.length === 0; i++) await p.waitForTimeout(250);
+// (It waits a minute after the goal, so goals ticked together share one: src/stats/snapshots.ts SETTLE_MS.)
+for (let i = 0; i < 360 && snaps.length === 0; i++) await p.waitForTimeout(250);
 const snap = snaps[0];
 check("a railway snapshot sent, and the Worker's check takes it", snaps.length === 1 && typeof snap === "object", JSON.stringify(snaps).slice(0, 200));
 if (typeof snap === "object") {
-  check("…under the stats' device id, for that goal", snap.id === sent[0]?.indexes[0] && snap.why === "goal:place-train" && snap.goals === 2 && snap.device === "phone", JSON.stringify({ ...snap, map: undefined }));
+  check("…under the stats' device id, for that goal", snap.id === sent[0]?.indexes[0] && snap.why === "goal:place-train" && snap.goals === SEEDED.length + 2 && snap.device === "phone", JSON.stringify({ ...snap, map: undefined }));
   const back = await p.evaluate(async (map) => {
     const { readMapText } = await import("/src/persist/bug-map.ts");
     const copy = await readMapText(map);
@@ -219,10 +249,28 @@ if (typeof snap === "object") {
     return { mode: copy?.mode, keys: Object.keys(copy?.keys ?? {}).length, goals: all.includes('"place-train"'), hasEngine: all.includes('"engine"') };
   }, snap.map);
   check("…and its map reads back as this railway, engine and all", back.mode === "game" && back.keys > 0 && back.goals && back.hasEngine, JSON.stringify(back));
+  await p.waitForTimeout(500);
+  const times = await p.evaluate(() => JSON.parse(localStorage.getItem("woodrail.stats.maps.times") ?? "[]"));
+  check("…counted toward the day's, the Worker having taken it", times.length === 1, JSON.stringify(times));
 }
 
 // 4. The ☰ menu: the choice, and Stop sharing.
 await tap(".hud button[title='Menu'], button[aria-label='Menu']");
+// Steps (src/stats/steps.ts): moments between goals the player doesn't see, sent once a railway. Show me on the goal,
+// tapped twice: one "show-me" step reaches the Worker, under the id.
+const stepPts = () => shared().flatMap((x) => x.points ?? []).filter((pt) => pt.blobs[0] === "step");
+// (The ☰ menu, left open by the steps above, closed first: it lies over the goal's chip.)
+await p.keyboard.press("Escape");
+await p.waitForTimeout(400);
+const showFree = await p.evaluate(() => { const b = document.querySelector(".goals-show-icon"); const r = b?.getBoundingClientRect(); return !!r && b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); });
+check("Show me on the goal, uncovered and tapped", showFree && (await tap(".goals-show-icon")));
+await tap(".goals-show-icon");
+for (let i = 0; i < 320 && !stepPts().some((pt) => pt.blobs[2] === "show-me"); i++) await p.waitForTimeout(250);
+check("…a “step” point for show-me, once, under the id", stepPts().filter((pt) => pt.blobs[2] === "show-me").length === 1 && stepPts().every((pt) => /^[0-9a-f]{16}$/.test(pt.indexes[0])), JSON.stringify(stepPts().map((pt) => pt.blobs.slice(0, 3))));
+check("…kept with the railway, so it isn't sent again", (await p.evaluate(() => JSON.parse(localStorage.getItem("woodrail.game.steps.v1") ?? "[]"))).includes("show-me"));
+// (☰ open again, as the steps below found it.)
+await tap('button[aria-label="Menu"]');
+
 check("the menu has “Help improve Woodrail”", await tap(".menu-item", "Help improve Woodrail"));
 await p.waitForTimeout(400);
 check("…it says sharing is on", (await p.evaluate(() => document.querySelector(".stats-card .cloud-status")?.textContent)) === "Sharing: thank you!");
@@ -231,11 +279,27 @@ await tap(".stats-card .chip", "Stop sharing");
 await p.waitForTimeout(300);
 const off = await p.evaluate(() => ({ status: document.querySelector(".stats-card .cloud-status")?.textContent, consent: localStorage.getItem("woodrail.stats"), id: localStorage.getItem("woodrail.stats.id") }));
 check("Stop sharing: off, and the id dropped", off.status === "Not sharing" && off.consent === "no" && off.id === null, JSON.stringify(off));
+check("…plain counts still on, and said so", (await p.evaluate(() => document.querySelector(".stats-card .stats-counts-status")?.textContent)) === "Counting: on");
 await tap(".stats-card .chip", "Done");
-const before = batches.length;
+let before = shared().length;
+const countsBefore = counts().length;
+await leave();
+for (let i = 0; i < 12 && counts().length === countsBefore; i++) await p.waitForTimeout(250);
+check("…nothing more under an id", shared().length === before);
+// (The stretch of play just left goes up as a plain count: an "end", no id.)
+check("…but plain counts go on, with no id", counts().length > countsBefore && counts().slice(countsBefore).every((x) => x.raw.id === undefined), `${counts().length - countsBefore} batches`);
+await tap(".hud button[title='Menu'], button[aria-label='Menu']");
+await tap(".menu-item", "Help improve Woodrail");
+await p.waitForTimeout(400);
+await tap(".stats-card .chip", "Stop counting");
+await p.waitForTimeout(300);
+check("Stop counting: off, and kept", (await p.evaluate(() => [document.querySelector(".stats-card .stats-counts-status")?.textContent, localStorage.getItem("woodrail.stats.counts")].join("|"))) === "Counting: off|off");
+await shot("3-counting-off");
+await tap(".stats-card .chip", "Done");
+before = batches.length;
 await leave();
 await p.waitForTimeout(1500);
-check("…nothing more sent", batches.length === before);
+check("…nothing more sent at all", batches.length === before);
 
 // 5. A reload doesn't ask again.
 await p.reload();

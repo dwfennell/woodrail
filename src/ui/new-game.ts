@@ -1,6 +1,7 @@
 import type { GameMode } from "../game/modes";
 import { DEFAULT_HILLS, HILLINESS, HILLS_BLURB, HILLS_LABEL, isHilliness, type Hilliness } from "../landscape/hills";
 import { DEFAULT_WATER, isWaterSetting, MAX_SEED, parseMapCode, WATER, WATER_BLURB, WATER_LABEL, type Water } from "../landscape/water";
+import { el } from "./dom";
 
 /**
  * The new-game screen (a page of its own, over the title or the map, as the title is; Back top left returns to where it
@@ -97,8 +98,8 @@ function safeStorage(): Storage | null {
   }
 }
 
-/** Said when ☰ New game is opened in play: what starting now ends (two lines on a phone). */
-export const NEW_GAME_WARNING = "Ends this game: new map, no track or trains.\nCoins, research, goals, stickers start over.";
+/** Said when ☰ New game is opened in play: what starting now does (two lines on a phone). */
+export const NEW_GAME_WARNING = "This game is kept in Your games.\nThe new one starts from scratch.";
 
 export interface NewGameAsk {
   mode: GameMode;
@@ -111,13 +112,6 @@ export interface NewGameAsk {
   start(choices: NewGameChoices, seed: number): void;
   /** Back (or Esc): nothing is made. */
   cancel?(): void;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
 }
 
 export class NewGameSheet {

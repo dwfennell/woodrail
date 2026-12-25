@@ -2,7 +2,7 @@
 // snippets and on real past commits (skipped when the clone doesn't reach them).
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { COPY_SMOKE, SMOKE, affected } from "./affected.mjs";
+import { COPY_SMOKE, SMOKE, SUITES, affected, durationTable, estimate } from "./affected.mjs";
 import { classifyCss, classifyJs, isProse, scanJs } from "./lib/diff-kind.mjs";
 
 const git = (...a) => { try { return execFileSync("git", a, { encoding: "utf8", maxBuffer: 1 << 28, stdio: ["ignore", "pipe", "ignore"] }); } catch { return null; } };
@@ -66,10 +66,23 @@ describe("classifyCss", () => {
   it("a colour: paint, naming the rule's classes", () => {
     expect(classifyCss(before, before.replace("#333", "#6a4a2c"))).toEqual({ kind: "paint", classes: ["card"] });
   });
-  it("a size, a new rule or a changed selector is code", () => {
-    expect(classifyCss(before, before.replace("4px", "6px")).kind).toBe("code");
-    expect(classifyCss(before, before + ".x { color: red; }").kind).toBe("code");
-    expect(classifyCss(before, before.replace(".card {", ".card2 {")).kind).toBe("code");
+  it("a size, a new rule or a changed selector, scoped by classes: layout, naming them", () => {
+    expect(classifyCss(before, before.replace("4px", "6px"))).toEqual({ kind: "layout", classes: ["card", "b"] });
+    expect(classifyCss(before, before + ".x { color: red; }")).toEqual({ kind: "layout", classes: ["x"] });
+    expect(classifyCss(before, before.replace(".card {", ".card2 {"))).toEqual({ kind: "layout", classes: ["card", "card2"] });
+    expect(classifyCss(before, before + ".card:not(:has(> :nth-child(4))) { gap: 2px; }")).toEqual({ kind: "layout", classes: ["card"] });
+  });
+  it("layout not scoped by a class is code: :root, a bare element, *, :not() alone, a @keyframes, a utility", () => {
+    expect(classifyCss(before, before + ":root { --gap: 4px; }").kind).toBe("code");
+    expect(classifyCss(before, before + "button { padding: 2px; }").kind).toBe("code");
+    expect(classifyCss(before, before + ".card, p { margin: 0; }").kind).toBe("code");
+    expect(classifyCss(before, before + ".card * { margin: 0; }").kind).toBe("code");
+    expect(classifyCss(before, before + "div:not(.card) { margin: 0; }").kind).toBe("code");
+    expect(classifyCss(before, before + "@keyframes k { 50% { width: 2px; } }").kind).toBe("code");
+    const util = Array.from({ length: 21 }, (_, i) => `.chip.u${i} { color: red; }`).join("\n");
+    expect(classifyCss(before + util, before + util + "\n.chip { height: 40px; }").kind).toBe("code");
+    // (A utility beside a rarer class: the rarer one scopes it.)
+    expect(classifyCss(before + util, before + util + "\n.chip.card { height: 40px; }")).toEqual({ kind: "layout", classes: ["card"] });
   });
 });
 
@@ -94,9 +107,38 @@ describe("affected, on real commits", { timeout: 60_000 }, () => {
   it.skipIf(!has("1364338"))("1364338 (Signals UX, code): today's mapping, untouched", () => {
     const paths = git("diff", "--name-only", "1364338^", "1364338").trim().split("\n").filter(Boolean);
     const readers = { before: (p) => git("show", `1364338^:${p}`), after: (p) => git("show", `1364338:${p}`) };
-    const code = affected(paths, null, readers).light.filter((l) => l.kind !== "comment").map((l) => l.path);
-    expect(code.filter((p) => p.startsWith("src/"))).toEqual([]);
+    const light = affected(paths, null, readers).light.filter((l) => l.kind !== "comment");
+    // (Its JS and TS are code; its CSS, new rules under .signal-mode and .card-hint, is class-scoped layout.)
+    expect(light.filter((l) => l.path.startsWith("src/") && l.kind !== "layout").map((l) => l.path)).toEqual([]);
+    expect(light.find((l) => l.path === "src/style.css")?.suites).toContain("signals");
     expect(pick("1364338^", "1364338").suites.signals).toBe("all");
+  });
+  it.skipIf(!has("54db7a5"))("54db7a5 (the new game's chips: .new-game-* layout only): new-game and the smoke, not style.css's 13 suites", () => {
+    const { suites, light } = pick("54db7a5~1", "54db7a5");
+    expect(light.find((l) => l.path === "src/style.css")?.kind).toBe("layout");
+    expect(suites["new-game"]).toBe("all");
+    for (const s of ["phone-room", "learn-more", "situation-loops", "lines-here", "wonders", "yard-machines", "power", "locked", "names", "focus-ring"]) expect(suites[s]).toBeUndefined();
+    for (const t of SMOKE) expect(suites[t.split(":")[0]]).toBeDefined();
+    // (As code, before the layout kind: 13 suites.)
+    expect(Object.keys(pick("54db7a5~1", "54db7a5", { classify: false }).suites).length).toBeGreaterThanOrEqual(13);
+  });
+  it("a layout change no suite names: style.css's rules, as code", () => {
+    const css = ".zz-nowhere-a { display: flex; }\n";
+    const { want, light } = affected(["src/style.css"], null, { before: () => css, after: (p) => (p === "src/style.css" ? css.replace("flex", "grid") : git("show", `HEAD:${p}`)) });
+    expect(light[0]).toMatchObject({ kind: "layout", ruled: true });
+    for (const s of ["phone-room", "locked", "names", "focus-ring", "wonders", "power"]) expect(want.has(s)).toBe(true);
+  });
+  it("a map under docs/agents/reports the suites load: the suites that name it (report T7); other docs: nothing", () => {
+    const pick1 = (path) => [...affected([path]).want.keys()].sort();
+    expect(pick1("docs/agents/reports/2026-12-06-warehouse-lines-here.txt")).toEqual(["line-details", "lines-here", "plots-ready"]);
+    expect(pick1("docs/agents/reports/2026-12-01-sky-shapes-zoomed-out.txt")).toEqual(["sky"]);
+    expect(pick1("docs/agents/reports/2026-12-10-code-and-test-review.md")).toEqual([]);
+  });
+  it("one duration table: every suite has seconds in durations.json, and the estimate reads them (report T8)", () => {
+    const d = durationTable();
+    for (const s of Object.keys(SUITES)) expect(typeof d.suites[s], s).toBe("number");
+    expect(estimate(new Map([["new-game", "all"]]))).toBeCloseTo(d.suites["new-game"] / 60);
+    expect(estimate(new Map([["touch", new Set(["trap"])]]))).toBeCloseTo(d.groups.touch.trap / 60);
   });
   it("an unmapped path still gets the full smoke set", () => {
     const { want } = affected(["src/nowhere/new.ts"], null, { before: () => null, after: () => "export const a = 1;" });

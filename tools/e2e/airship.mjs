@@ -1,7 +1,7 @@
 // End-to-end: the airship tour (Game mode, a 390×844 phone with touch). Late-game spec B1
 // (docs/superpowers/specs/2026-11-04-late-game-design.md).
 //
-//   1. Learned (a setup shortcut), the airship mast is on the Industries tab, unlocked.
+//   1. Learned (a setup shortcut), the airship mast is on the Industries tab's Sea & air shelf, unlocked.
 //   2. Setup: track from the first town's station toward the forest, a straight on it swapped for a mast (as a drop
 //      would), a train of an engine and two coaches put down by it.
 //   3. Its route planned by taps: the engine, Plan a route, the mast, the town's station, Done.
@@ -116,7 +116,7 @@ await settle();
 await p.keyboard.press("Escape");
 await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip")?.click());
 
-// 1. Learned (setup), the mast is on the Industries tab, unlocked.
+// 1. Learned (setup), the mast is on the Industries tab's Sea & air shelf, unlocked.
 await p.evaluate(() => {
   const w = window.woodrail;
   for (const t of ["passengers", "routes", "electricity", "harbours", "airport", "airship"]) w.learn(t);
@@ -124,11 +124,23 @@ await p.evaluate(() => {
 });
 await p.evaluate(() => [...document.querySelectorAll(".tabs button")].find((e) => e.textContent.trim().startsWith("Industries"))?.click());
 await p.waitForTimeout(600);
+// (On the tab's Sea & air shelf, opened by a tap: the shelves by what they're for, src/ui/tray-catalogue.ts.)
+{
+  const at = await p.evaluate(() => {
+    const e = [...document.querySelectorAll(".scroller .tray-item.tray-group")].find((x) => x.querySelector(".label")?.textContent.trim() === "Sea & air");
+    if (!e) return null;
+    e.scrollIntoView({ inline: "center" });
+    const r = e.getBoundingClientRect();
+    return [r.x + r.width / 2, r.y + r.height / 2];
+  });
+  if (at) await p.touchscreen.tap(at[0], at[1]);
+  await p.waitForTimeout(600);
+}
 const tile = await p.evaluate(() => {
   const e = document.querySelector(".tray-item[data-key='piece:depot-mast']");
   return e ? { locked: /Locked/.test(e.textContent) } : null;
 });
-check("1. Airship learned: its mast is on the Industries tab, unlocked", !!tile && !tile.locked, JSON.stringify(tile));
+check("1. Airship learned: its mast is on the Industries tab's Sea & air shelf, unlocked", !!tile && !tile.locked, JSON.stringify(tile));
 
 // 2. Setup.
 const setup = await p.evaluate(async () => {
@@ -206,10 +218,18 @@ if (!setup.error && setup.engine !== -1) {
     return { flyers: w.economy.depot(mast).flyers, state: w.airships.state(mast) };
   }, setup);
   check("5. town people ride to the mast and board the airship", boarded.flyers === 8 || boarded.state.aboard > 0, JSON.stringify(boarded));
+  // (The airships move on in the game's once-a-second update: a second of play run, then that update waited for, by a
+  // timer: polled on animation frames, as before, a check under SwiftShader's frame or two a second missed a ship long
+  // since up, and one long since down.)
+  const second = async () => {
+    const at = await p.evaluate(() => (window.__run(1), window.woodrail.simSeconds));
+    await p.waitForFunction((t) => window.woodrail.airships.lastUpdate >= t, at, { polling: 100, timeout: 5000 }).catch(() => {});
+    return p.evaluate((m) => window.woodrail.airships.state(m), mast);
+  };
   let touring = null;
   for (let k = 0; k < 20 && !touring; k++) {
-    await p.evaluate(() => window.__run(1));
-    touring = await p.waitForFunction((m) => window.woodrail.airships.state(m).touring && window.woodrail.airships.state(m), mast, { timeout: 1500 }).then((h) => h.jsonValue(), () => null);
+    const s = await second();
+    if (s.touring) touring = s;
   }
   check("…full, it takes off on its tour", !!touring && touring.aboard === 8, JSON.stringify(touring));
   if (touring) {
@@ -228,10 +248,7 @@ if (!setup.error && setup.engine !== -1) {
     await shot("2-airship-touring");
     const c0 = await p.evaluate(() => window.woodrail.progress().coins);
     let landed = false;
-    for (let k = 0; k < 40 && !landed; k++) {
-      await p.evaluate(() => window.__run(1));
-      landed = await p.waitForFunction((m) => !window.woodrail.airships.state(m).touring, mast, { timeout: 1500 }).then(() => true, () => false);
-    }
+    for (let k = 0; k < 60 && !landed; k++) landed = !(await second()).touring;
     const c1 = await p.evaluate(() => window.woodrail.progress().coins);
     check("…it lands, and each rider pays the tour's fare", landed && c1 - c0 === 8 * touring.fare, JSON.stringify({ landed, paid: c1 - c0, fare: touring.fare }));
   }

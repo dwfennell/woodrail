@@ -1,4 +1,5 @@
-import { CARGO, CARGO_KINDS, GOODS_ICON, type CargoKind } from "./cargo";
+import { goodsName, CARGO_KINDS, GOODS_ICON, type CargoKind } from "./cargo";
+import { mid, type Msg, msg, say, tr } from "../i18n";
 
 /**
  * A bag of goods: how many of each kind. The one shape for everything counted in goods (what a town wants, what it
@@ -45,11 +46,14 @@ export function total(bag: Bag): number {
   return kindsOf(bag).reduce((n, k) => n + bag[k]!, 0);
 }
 
+/** One of a good whose name is a plural. */
+const ONE: Partial<Record<CargoKind, Msg>> = { log: msg("log"), planks: msg("plank"), tools: msg("tool"), bricks: msg("brick"), autos: msg("car||the good, a toy car"), flowers: msg("flower"), toys: msg("toy") };
+
 /** "12\uE000 planks + 1🪵 log" (empty: "nothing"): each count with its goods' icon, as on the tray's costs. */
 export function describe(bag: Bag): string {
   // "1\uE000 plank", "3\uE000 planks" (the labels are plural).
-  const parts = kindsOf(bag).map((k) => `${bag[k]}${GOODS_ICON[k]} ${bag[k] === 1 ? CARGO[k].label.toLowerCase().replace(/s$/, "") : CARGO[k].label.toLowerCase()}`);
-  return parts.length > 0 ? parts.join(" + ") : "nothing";
+  const parts = kindsOf(bag).map((k) => `${bag[k]}${GOODS_ICON[k]} ${bag[k] === 1 && ONE[k] ? say(ONE[k]) : mid(goodsName(k))}`);
+  return parts.length > 0 ? parts.join(" + ") : tr("nothing");
 }
 
 /** "30\uE000 10🪨" (empty: ""): counts and icons only, no words, for where room is short. */

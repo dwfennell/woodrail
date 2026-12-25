@@ -1,4 +1,5 @@
 import type { CardState, ResearchCardView } from "../game/research-text";
+import { uiIcon } from "./icons";
 import { researchWikiUrl } from "./wiki-link";
 
 /** One blueprint, as a tag on the board's web. */
@@ -318,7 +319,7 @@ export class BlueprintBoard {
    * while the board is open.
    */
   private detailsOpen = false;
-  /** The ⓘ that shows what the colours mean. */
+  /** The ⓘ (an SVG, `uiIcon("info")`) that shows what the colours mean. */
   private readonly legendBox: HTMLDetailsElement;
   /**
    * Where the body (and the web's pane, on a wide screen) is scrolled to, kept from their scroll events, for `render`
@@ -332,7 +333,7 @@ export class BlueprintBoard {
     this.root.hidden = true;
     const head = document.createElement("div");
     head.className = "board-head";
-    head.innerHTML = `<h2>Research</h2><span class="board-sub">Pick one, or line up a few; trains bring the goods to your school</span><details class="bp-legend-box"><summary aria-label="What the colours mean">ⓘ</summary></details>`;
+    head.innerHTML = `<h2>Research</h2><span class="board-sub">Pick one, or line up a few; trains bring the goods to your school</span><details class="bp-legend-box"><summary aria-label="What the colours mean">${uiIcon("info")}</summary></details>`;
     // What the colours mean: a strip under the head while the ⓘ is open, pushing the list down, not a pop-up over its
     // first row; each key kept with its word (QA 2026-11-03: at 390 px "Researching ◯" ended a line, "Next up" began
     // the next).
@@ -635,7 +636,14 @@ export class BlueprintBoard {
   private renderSheet(v: BoardView, byId = new Map(v.stations.filter((s) => s.seen !== "unseen").map((s) => [s.id, s]))): void {
     const s = byId.get(this.selected);
     this.wanted = new Set();
-    const sheet = s ? this.ticket(s, v, byId) : "";
+    // (A ticket that fails to build leaves the web and the other tickets as they are: once, one thing a blueprint made
+    // threw, and the whole board showed only its head, no cards (2026-11-30).)
+    let sheet = "";
+    try {
+      sheet = s ? this.ticket(s, v, byId) : "";
+    } catch (e) {
+      console.error("Woodrail: a research ticket failed to draw", s?.id, e);
+    }
     if (this.sheet.innerHTML !== sheet) this.sheet.innerHTML = sheet;
     // The one under way's gauge on the web moves with the ticket's, without drawing the web again.
     const now = v.stations.find((x) => x.state === "researching");

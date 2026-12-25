@@ -1,3 +1,4 @@
+import { msg } from "../i18n";
 import { describe, expect, it } from "vitest";
 import { appendPiece, connectorRef, type PieceTypeId } from "../track";
 import { BLUEPRINTS } from "./blueprints";
@@ -8,6 +9,11 @@ import { buildStarterWorld, syncIndustries, type World } from "./world";
 import { placeCardInfo } from "../ui/piece-info";
 import { tipRowHtml } from "../ui/goals-panel";
 import mainSrc from "../main.ts?raw";
+// (The research picker, a blueprint learned and the growth sheet: src/game/research-controller.ts, out of main.ts.)
+import researchSrc from "./research-controller.ts?raw";
+import engineCardSrc from "./engine-card-controller.ts?raw";
+// (The tips, their check and Show me: src/game/tips-controller.ts, out of main.ts.)
+import tipsSrc from "./tips-controller.ts?raw";
 
 const ctx = (o: Partial<TipContext> = {}): TipContext => ({ learned: new Set(), goalDone: () => false, queued: 0, waitingEngine: null, ringLine: null, ...o });
 const learned = (...ids: string[]) => ctx({ learned: new Set(ids) });
@@ -59,7 +65,7 @@ describe("feature tips: light onboarding for the systems after the core goals", 
     const tips = new TipTracker();
     tips.update(w, learned("jam"));
     expect(tips.current()?.id).toBe("jam");
-    expect(tips.current()!.guide(w, learned("jam"))).toMatchObject({ tab: "industries", shelf: "Industries" });
+    expect(tips.current()!.guide(w, learned("jam"))).toMatchObject({ tab: "industries", shelf: "Farms & food" });
     put(w, "depot-jam", 3000, -3000);
     tips.update(w, learned("jam"));
     expect(tips.isDone("jam")).toBe(true);
@@ -148,11 +154,34 @@ describe("feature tips: light onboarding for the systems after the core goals", 
     expect(KEEPS_TIP).toMatch(/− and \+/);
   });
 
+  it("Signals: shows after routes is learned and the first route is done, opens Track → Signals, and clears once one is placed", () => {
+    const w = buildStarterWorld();
+    const tips = new TipTracker();
+    // Before give-route is done, no signals tip yet.
+    tips.update(w, learned("routes"));
+    expect(tips.current()).toBeNull();
+    // After give-route is done, signals tip appears and is toasted once.
+    const ready = ctx({ learned: new Set(["routes"]), goalDone: (id) => id === "give-route" });
+    const first = tips.update(w, ready);
+    expect(first.first?.id).toBe("signals");
+    expect(tips.current()?.id).toBe("signals");
+    expect(tips.current()!.guide(w, ready)).toMatchObject({ tab: "track", shelf: "Signals" });
+    // Placing a signal on a joint clears the tip for good.
+    const a = w.layout.addPiece("straight-144", { x: 2000, z: 2000, heading: 0 });
+    const b = appendPiece(w.layout, "straight-144", false, connectorRef(a, 1));
+    expect(b).toBeGreaterThan(0);
+    expect(w.layout.addSignal(connectorRef(a, 1))).toBeGreaterThan(0);
+    tips.update(w, ready);
+    expect(tips.isDone("signals")).toBe(true);
+    expect(tips.current()).toBeNull();
+  });
+
   it("main checks the tips with the goals, not per frame, and says each blueprint's tip on its Learned toast", () => {
-    expect(mainSrc).toMatch(/checkStickers\(announce, fresh\.length > 0\);\s*checkTips\(announce\);/);
-    expect(mainSrc).toContain("tip: tipText");
-    expect(mainSrc).toContain('tips.finish("leave-now")');
-    expect(mainSrc).toContain('tips.finish("ring-reverse")');
+    expect(mainSrc).toMatch(/checkStickers\(announce, fresh\.length > 0\);\s*tipsCtl\.check\(announce\);/);
+    expect(researchSrc).toContain("tip: tipText");
+    expect(engineCardSrc).toContain('tips.finish("leave-now")');
+    expect(mainSrc).toContain("onRingReversed: () => tipsCtl.ringReversed()");
+    expect(tipsSrc).toContain('tips.finish("ring-reverse")');
   });
 });
 
@@ -183,11 +212,11 @@ describe("the tip's row on the Goals tab", () => {
 
 describe("tray help text for the new systems", () => {
   it("lineside furniture that works says what it does; the goods chains give their recipes", () => {
-    expect(placeCardInfo({ kind: "prop", asset: "mech-telegraph-pole", label: "Telegraph pole" }).detail).toBe("A chain of poles carries a signal box's reach.");
-    expect(placeCardInfo({ kind: "prop", asset: "bldg-signal-box", label: "Signal box" }).detail).toContain("points and signals");
-    expect(placeCardInfo({ kind: "prop", asset: "scene-bus-stop", label: "Bus stop" }).detail).toContain("bus");
-    expect(placeCardInfo({ kind: "piece", type: "depot-jam", label: "Jam kitchen" }).facts).toEqual(["Makes jam from fruit and sugar · every 12 s"]);
-    expect(placeCardInfo({ kind: "piece", type: "depot-chocolate", label: "Chocolate factory" }).facts[0]).toMatch(/^Makes chocolate from cocoa and milk/);
-    expect(placeCardInfo({ kind: "piece", type: "tunnel-mouth-short", label: "Short tunnel mouth" }).facts[0]).toMatch(/Long straight up to a hill/);
+    expect(placeCardInfo({ kind: "prop", asset: "mech-telegraph-pole", label: msg("Telegraph pole") }).detail).toBe("A chain of poles carries a signal box's reach.");
+    expect(placeCardInfo({ kind: "prop", asset: "bldg-signal-box", label: msg("Signal box") }).detail).toContain("points and signals");
+    expect(placeCardInfo({ kind: "prop", asset: "scene-bus-stop", label: msg("Bus stop") }).detail).toContain("bus");
+    expect(placeCardInfo({ kind: "piece", type: "depot-jam", label: msg("Jam kitchen") }).facts).toEqual(["Makes jam from fruit and sugar · every 12 s"]);
+    expect(placeCardInfo({ kind: "piece", type: "depot-chocolate", label: msg("Chocolate factory") }).facts[0]).toMatch(/^Makes chocolate from cocoa and milk/);
+    expect(placeCardInfo({ kind: "piece", type: "tunnel-mouth-short", label: msg("Short tunnel mouth") }).facts[0]).toMatch(/Long straight up to a hill/);
   });
 });

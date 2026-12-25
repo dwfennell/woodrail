@@ -67,6 +67,12 @@ export function pieceIcon(type: PieceTypeId): string {
   return `<svg viewBox="0 0 ${size.toFixed(1)} ${size.toFixed(1)}" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
 }
 
+/** Fallback SVG for the tray's Signal (pair) and One-way signal tiles until their 3D thumbnail renders. */
+export function signalIcon(oneWay = false): string {
+  const backArrow = oneWay ? "" : `<path d="M22 44 L10 38 L22 32 Z" fill="#2fd85e"/>`;
+  return `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg"><rect x="29" y="34" width="6" height="22" rx="2" fill="#e8d8be" stroke="#a07447" stroke-width="1.5"/><rect x="23" y="52" width="18" height="6" rx="3" fill="#e3bf8c" stroke="#a07447" stroke-width="1.5"/><rect x="22" y="8" width="20" height="30" rx="8" fill="#2e2a27"/><circle cx="32" cy="18" r="5" fill="#ff3a24"/><circle cx="32" cy="30" r="5" fill="#2fd85e"/><path d="M42 32 L54 38 L42 44 Z" fill="#2fd85e"/>${backArrow}</svg>`;
+}
+
 const CAR_COLORS: Record<CarKind, [string, string]> = {
   engine: ["#2d6b3f", "#c8442f"],
   hopper: ["#e6b52c", "#2f6db5"],
@@ -169,6 +175,7 @@ export function trainIcon(kinds: readonly CarKind[]): string {
 }
 
 const UI_PATHS = {
+  fold: `<path d="m6 9.5 6 6 6-6"/>`,
   undo: `<path d="M9 7 4.5 11.5 9 16"/><path d="M5 11.5h9.5a5 5 0 0 1 0 10H11"/>`,
   redo: `<path d="m15 7 4.5 4.5L15 16"/><path d="M19 11.5H9.5a5 5 0 0 0 0 10H13"/>`,
   pause: `<rect x="6.5" y="5" width="3.6" height="14" rx="1.4" fill="currentColor" stroke="none"/><rect x="13.9" y="5" width="3.6" height="14" rx="1.4" fill="currentColor" stroke="none"/>`,
@@ -189,6 +196,9 @@ const UI_PATHS = {
   // A folded paper map with a pin.
   map: `<path d="M3.5 6.5 9 4.5l6 2 5.5-2v13l-5.5 2-6-2-5.5 2z"/><path d="M9 4.5v13M15 6.5v13"/>`,
   land: `<path d="M3.5 8.5h7v7h-7z" fill="currentColor" stroke="none" opacity="0.35"/><path d="M3.5 8.5h7v7h-7zM10.5 8.5h7"/><path d="M17.5 8.5v4"/><path d="M14 18h7M17.5 14.5v7"/>`,
+  // "What this means": an i in a ring. (Drawn, not the ⓘ character: none of the game's fonts has it, and a Mac's
+  // fallback drew a CJK glyph in its place.)
+  info: `<circle cx="12" cy="12" r="9"/><path d="M12 11v5.5"/><circle cx="12" cy="7.6" r="1.35" fill="currentColor" stroke="none"/>`,
 } as const;
 
 export type UiIcon = keyof typeof UI_PATHS;

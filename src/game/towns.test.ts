@@ -57,4 +57,12 @@ describe("pay and prices", () => {
     expect(plotPrice(4)).toBe(60);
     expect(plotPrice(6)).toBeGreaterThan(plotPrice(5));
   });
+
+  it("land past twelve plots: a third dearer each, from 400 (spec 2026-11-28-late-game-coin-sinks.md, E)", async () => {
+    const { plotPrice } = await import("./towns");
+    expect([4, 8, 12].map((n) => plotPrice(n))).toEqual([60, 180, 300]);
+    expect([13, 14, 15, 16, 17, 18, 19, 20].map((n) => plotPrice(n))).toEqual([400, 530, 710, 950, 1260, 1690, 2250, 3000]);
+    // (A bank still takes a quarter off.)
+    expect(plotPrice(13, true)).toBe(300);
+  });
 });

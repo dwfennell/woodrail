@@ -20,6 +20,17 @@ SLATE = "#4a5560"
 FRAME = "#fbf6ec"
 
 
+# The railway's own colours for its yard buildings (the same in every town, beside the towns' rows): cream timber
+# and green woodwork, or brick, under a slate roof on a stone course.
+YARD_WALL = "#f3e7cb"
+YARD_TRIM = "#2f6048"
+YARD_SLATE = "#4d5d6e"
+YARD_RIDGE = "#3b4854"
+YARD_STONE = "#d8d0bf"
+# (The small platform pieces keep a bright roof, in the rows' tile red or the yard's green.)
+YARD_TILE = "#b9462f"
+
+
 def named(o, name):
     o.name = name
     return o
@@ -40,6 +51,18 @@ def house(k, w, d, h, wall, roof, rh=None, x=0, z=0, o=2.5):
     return k.at(g, x, 0, z)
 
 
+def roof_lantern(k, roof_colour, frame_colour):
+    """A raised strip of workshop windows along the ridge of a 90 mm freight shed."""
+    g = Node()
+    frame = k.paint(frame_colour)
+    g.add(k.box(frame, 46, 13, 14, 1, 0, 46, 0, seg=1))
+    for z in (-7.2, 7.2):
+        for x in (-16.5, -5.5, 5.5, 16.5):
+            g.add(k.box(k.paint(WIN), 8.6, 5.4, 0.8, 0.3, x, 52, z, seg=1))
+    g.add(k.roof(k.paint(roof_colour), 51, 20, 6, 0, 58, 0, 2))
+    return g
+
+
 def hip(k, mat, side, h, x=0, y=0, z=0):
     """A four-sided pyramid roof, `side` across at its base on y."""
     return k.at(k.cone(mat, side / math.sqrt(2), h, 0, 0, 0, 4), x, y, z, math.pi / 4)
@@ -47,10 +70,20 @@ def hip(k, mat, side, h, x=0, y=0, z=0):
 
 def _window(k, w, h, cross):
     """A printed-look window round the origin in the y/z plane (a wall facing x): a dark pane in a white surround,
-    standing just proud of the wall. (`cross` is kept for callers; toy windows are plain.)"""
+    standing just proud of the wall. Broad sash windows are divided by a painted mullion."""
     g = Node()
     g.add(k.box(k.paint(FRAME), 1.0, h + 2, w + 2, 0.8, 0, -1, 0, seg=1))
-    g.add(k.box(k.paint(WIN), 1.3, h, w, 0.6, 0, 0, 0, seg=1))
+    if cross and w >= 8:
+        pane = (w - 1.4) / 2
+        for side in (-1, 1):
+            g.add(k.box(k.paint(WIN), 1.4, h, pane, 0, 0, 0, side * (pane + 1.4) / 2))
+    else:
+        g.add(k.box(k.paint(WIN), 1.3, h, w, 0.6, 0, 0, 0, seg=1))
+    # Carved woodwork (through the wall, as the pane is, so either face shows it): uprights, a head and a deeper sill.
+    for side in (-1, 1):
+        g.add(k.box(k.paint(FRAME), 2.4, h + 0.8, 1.1, 0, 0, -0.4, side * (w / 2 + 0.4)))
+    g.add(k.box(k.paint(FRAME), 3.0, 1.2, w + 3.4, 0, 0, h + 0.2, 0))
+    g.add(k.box(k.paint(FRAME), 4.2, 1.2, w + 4.0, 0.3, 0, -1.4, 0, seg=1))
     return g
 
 
@@ -68,6 +101,13 @@ def _door(k, color, w, h):
     """A printed-look door round the origin in the y/z plane: a painted panel standing just proud of the wall."""
     g = Node()
     g.add(k.box(k.paint(color), 1.3, h, w, 0.8, 0, 0, 0, seg=1))
+    for side in (-1, 1):
+        for y0, tall in ((0.09, 0.33), (0.52, 0.36)):
+            g.add(k.box(k.paint(color), 2.1, h * tall, w * 0.32, 0, 0, h * y0, side * w * 0.22))
+        g.add(k.box(k.paint(FRAME), 2.4, h + 0.8, 1.3, 0, 0, 0, side * (w / 2 + 0.5)))
+    g.add(k.box(k.paint(FRAME), 3.6, 1.4, w + 4.2, 0.3, 0, h + 0.4, 0, seg=1))
+    # Through the panel so either outward-facing wall shows the brass pull.
+    g.add(k.cylX(k.paint("#bc9255"), min(1.2, w * 0.1), 2.8, 0, h * 0.47, w * 0.29, 12))
     return g
 
 
@@ -85,10 +125,10 @@ def lamp(k, x, z, h=34, y=0):
     """A platform lamp post: a turned post, a lantern globe, a cap with a finial."""
     black = k.paint(TOY.black)
     return k.group(
-        k.lathe(black, [(0.0, 0), (3.0, 0), (3.0, 0.8), (2.2, 1.6), (1.5, 2.4), (1.2, 4), (1.1, h - 0.6), (1.6, h), (1.9, h + 0.6), (0.0, h + 0.6)], x, y, z, 20),
-        k.ball(k.paint("#f6e7a8"), 3, x, y + h + 2, z),
-        k.cone(black, 3.6, 3, x, y + h + 4, z, 10),
-        k.ball(black, 0.8, x, y + h + 7.3, z),
+        k.lathe(black, [(0.0, 0), (3.0, 0), (3.0, 0.8), (2.2, 1.6), (1.5, 2.4), (1.2, 4), (1.1, h - 0.6), (1.6, h), (1.9, h + 0.6), (0.0, h + 0.6)], x, y, z, 12),
+        k.cyl(k.paint("#f6e7a8"), 2.8, 5.2, x, y + h + 0.4, z, 2.8, 12),
+        k.cone(black, 3.6, 3, x, y + h + 5.2, z, 10),
+        k.cyl(black, 0.7, 1.4, x, y + h + 7.8, z, 0.4, 8),
     )
 
 
@@ -96,12 +136,12 @@ def bench(k, x, z, ry=0, y=0, back=TOY.green):
     """A slatted platform bench, its seat along x (turn with ry)."""
     black = k.paint(TOY.black)
     g = k.group(
-        k.box(k.wood, 18, 1.8, 6, 0.6, 0, 5, 0),
-        k.box(k.paint(back), 18, 6, 1.4, 0.5, 0, 7, -3),
-        k.box(black, 1.4, 5, 6, 0.3, -7, 0, 0),
-        k.box(black, 1.4, 5, 6, 0.3, 7, 0, 0),
-        k.box(black, 1.4, 1.2, 6, 0.4, -7.6, 8.2, 0),
-        k.box(black, 1.4, 1.2, 6, 0.4, 7.6, 8.2, 0),
+        k.box(k.wood, 18, 1.8, 6, 0.6, 0, 5, 0, seg=1),
+        k.box(k.paint(back), 18, 6, 1.4, 0.5, 0, 7, -3, seg=1),
+        k.box(black, 1.4, 5, 6, 0.3, -7, 0, 0, seg=1),
+        k.box(black, 1.4, 5, 6, 0.3, 7, 0, 0, seg=1),
+        k.box(black, 1.4, 1.2, 6, 0.4, -7.6, 8.2, 0, seg=1),
+        k.box(black, 1.4, 1.2, 6, 0.4, 7.6, 8.2, 0, seg=1),
     )
     return k.at(g, x, y, z, ry)
 
@@ -131,34 +171,35 @@ def clock(k, r, x, y, z, ry=0, bold=False):
     g = Node()
     black = k.paint(TOY.black)
     if not bold:
-        g.add(k.cylX(black, r + 1.2, 1.6, -0.4, 0, 0, 32))
-        g.add(k.cylX(k.paint(TOY.white), r, 2, 0, 0, 0, 32))
+        g.add(k.cylX(black, r + 1.2, 1.6, -0.4, 0, 0, 20))
+        g.add(k.cylX(k.paint(TOY.white), r, 2, 0, 0, 0, 20))
         for i in range(12):
             a = i / 12 * math.pi * 2
             big = i % 3 == 0
-            g.add(k.ball(black, r * (0.08 if big else 0.05), 1.0, math.cos(a) * r * 0.8, math.sin(a) * r * 0.8))
+            s = r * (0.15 if big else 0.09)
+            g.add(k.box(black, 0.5, s, s, 0.1, 1.0, math.cos(a) * r * 0.8 - s / 2, math.sin(a) * r * 0.8, seg=1))
         hour = named(Node(), "hour")
-        hour.add(k.box(black, 0.8, r * 0.55, 1.6, 0.3, 0, 0, 0))
+        hour.add(k.box(black, 0.8, r * 0.55, 1.6, 0.25, 0, 0, 0, seg=1))
         minute = named(Node(), "minute")
-        minute.add(k.box(black, 0.8, r * 0.85, 1.1, 0.3, 0, 0, 0))
-        g.add(k.at(hour, 1.3, 0, 0), k.at(minute, 1.6, 0, 0), k.ball(black, 1, 1.8, 0, 0))
+        minute.add(k.box(black, 0.8, r * 0.85, 1.1, 0.25, 0, 0, 0, seg=1))
+        g.add(k.at(hour, 1.3, 0, 0), k.at(minute, 1.6, 0, 0), k.cylX(black, 1.0, 0.8, 1.8, 0, 0, 8))
         return k.at(g, x, y, z, ry)
-    g.add(k.cylX(black, r + 1.4, 1.8, -0.3, 0, 0, 32))
-    g.add(k.cylX(k.paint("#ffffff"), r, 2, 0, 0, 0, 32))
+    g.add(k.cylX(black, r + 1.4, 1.8, -0.3, 0, 0, 22))
+    g.add(k.cylX(k.paint("#ffffff"), r, 2, 0, 0, 0, 22))
     for i in range(12):
         # A bar from the rim inwards, in a node turned about the face's axis (x) to its hour.
         big = i % 3 == 0
         length = r * (0.26 if big else 0.16)
         mark = Node()
-        mark.add(k.box(black, 0.5, length, r * (0.13 if big else 0.08), 0.15, 1.0, r * 0.9 - length, 0))
+        mark.add(k.box(black, 0.5, length, r * (0.13 if big else 0.08), 0.12, 1.0, r * 0.9 - length, 0, seg=1))
         mark.rotation.x = i / 12 * math.pi * 2
         g.add(mark)
     # The hands: the hour's broad and short, the minute's long, both past the pivot a little (a toy clock's hands).
     hour = named(Node(), "hour")
-    hour.add(k.box(black, 0.7, r * 0.66, r * 0.26, 0.3, 0, -r * 0.14, 0))
+    hour.add(k.box(black, 0.7, r * 0.66, r * 0.26, 0.25, 0, -r * 0.14, 0, seg=1))
     minute = named(Node(), "minute")
-    minute.add(k.box(black, 0.7, r * 0.96, r * 0.16, 0.25, 0, -r * 0.16, 0))
-    g.add(k.at(hour, 1.45, 0, 0), k.at(minute, 2.2, 0, 0), k.ball(black, r * 0.11, 2.6, 0, 0))
+    minute.add(k.box(black, 0.7, r * 0.96, r * 0.16, 0.2, 0, -r * 0.16, 0, seg=1))
+    g.add(k.at(hour, 1.45, 0, 0), k.at(minute, 2.2, 0, 0), k.cylX(black, r * 0.11, 0.8, 2.6, 0, 0, 10))
     return k.at(g, x, y, z, ry)
 
 
@@ -235,10 +276,50 @@ def glassBand(k, r, h, y, x=0, z=0):
 
 def peg(k, coat=TOY.blue, hat=None, x=0, y=0, z=0):
     """A peg person standing about (k.peg in the code): the turned body and painted face of life_parts, a plain hat."""
+    from kit import Kit
     from life_parts import person
 
-    g = person(k, coat)
+    ks = Kit(recolor=k.recolor, lean=True)
+    g = person(ks, coat)
     if hat:
-        g.add(k.cyl(k.paint(hat), 4, 0.9, 0, 15.9, 0, 4, 28))
-        g.add(k.cyl(k.paint(hat), 2.8, 3, 0, 16.6, 0, 2.6, 24))
+        g.add(ks.cyl(ks.paint(hat), 4, 0.9, 0, 15.9, 0, 4, 16))
+        g.add(ks.cyl(ks.paint(hat), 2.8, 3, 0, 16.6, 0, 2.6, 14))
     return k.at(g, x, y, z)
+
+
+def barsX(k, x, y, z, w, h):
+    """Glazing bars on a window on a wall facing ±x (the window's base at y)."""
+    g = Node()
+    # (A little short of the pane each way: no face of a bar lies in one of the pane's.)
+    g.add(k.box(k.paint(FRAME), 1.7, h - 0.6, 0.7, 0, x, y + 0.3, z, seg=1), k.box(k.paint(FRAME), 1.7, 0.7, w - 0.6, 0, x, y + h / 2 - 0.35, z, seg=1))
+    return g
+
+
+def barsZ(k, x, y, z, w, h):
+    """Glazing bars on a window on a wall facing ±z."""
+    g = Node()
+    g.add(k.box(k.paint(FRAME), 0.7, h - 0.6, 1.7, 0, x, y + 0.3, z, seg=1), k.box(k.paint(FRAME), w - 0.6, 0.7, 1.7, 0, x, y + h / 2 - 0.35, z, seg=1))
+    return g
+
+
+def barredX(k, x, y, z, w=9, h=11):
+    """A barred window on a wall facing ±x."""
+    return k.group(winX(k, x, y, z, w, h), barsX(k, x, y, z, w, h))
+
+
+def barredZ(k, x, y, z, w=9, h=11):
+    """A barred window on a wall facing ±z."""
+    return k.group(winZ(k, x, y, z, w, h), barsZ(k, x, y, z, w, h))
+
+
+def braced(k, leaf, w, h, y=0, z=0, t=2.8):
+    """Cream rails and a brace on a boarded door leaf facing ±x (`w` across z about `z`, `h` high from `y`)."""
+    f = k.paint(FRAME)
+    for yy in (y + 1.5, y + h - 3.3):
+        leaf.add(k.box(f, t, 1.8, w - 1, 0.3, 0, yy, z, seg=1))
+    for zz in (z - w / 2 + 1.4, z + w / 2 - 1.4):
+        leaf.add(k.box(f, t, h - 3, 1.8, 0.3, 0, y + 1.5, zz, seg=1))
+    brace = k.box(f, t - 0.1, 1.6, math.hypot(w - 4, h - 6), 0.3, 0, y + h / 2 - 0.8, z, seg=1)
+    brace.rotation.x = math.atan2(h - 6, w - 4)
+    leaf.add(brace)
+    return leaf

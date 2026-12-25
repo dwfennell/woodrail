@@ -1,0 +1,83 @@
+{
+ "spots": {
+  "town": {
+   "x": -540,
+   "z": 108
+  },
+  "industry": {
+   "x": -792,
+   "z": 1278,
+   "type": "depot-sawmill"
+  },
+  "middle": {
+   "x": -375.9318093803907,
+   "z": 477.7599632997654
+  },
+  "train": {
+   "x": 1038.4227545086076,
+   "z": 80.401116185109
+  }
+ },
+ "views": {
+  "train-close": {
+   "name": "train-close",
+   "on": "train",
+   "dist": 450,
+   "phi": 0.85,
+   "theta": 0.6,
+   "triangles": {
+    "before": 1657630,
+    "after": 1487092
+   },
+   "pixelsDiffering": {
+    "over24Pct": 0,
+    "over8Pct": 0.058,
+    "max": 21
+   },
+   "files": [
+    "perf-out/gd-show/train-close-before.png",
+    "perf-out/gd-show/train-close-after.png"
+   ]
+  },
+  "train-normal": {
+   "name": "train-normal",
+   "on": "train",
+   "dist": 1500,
+   "phi": 0.8,
+   "theta": 0.6,
+   "triangles": {
+    "before": 2515911,
+    "after": 2246513
+   },
+   "pixelsDiffering": {
+    "over24Pct": 0,
+    "over8Pct": 0.024,
+    "max": 21
+   },
+   "files": [
+    "perf-out/gd-show/train-normal-before.png",
+    "perf-out/gd-show/train-normal-after.png"
+   ]
+  },
+  "train-far": {
+   "name": "train-far",
+   "on": "middle",
+   "dist": 12000,
+   "phi": 0.5,
+   "theta": 0.6,
+   "triangles": {
+    "before": 7243595,
+    "after": 6134838
+   },
+   "pixelsDiffering": {
+    "over24Pct": 0.163,
+    "over8Pct": 1.126,
+    "max": 126
+   },
+   "files": [
+    "perf-out/gd-show/train-far-before.png",
+    "perf-out/gd-show/train-far-after.png"
+   ]
+  }
+ }
+}

@@ -6,6 +6,9 @@ import { storeSkipText } from "./warehouse-text";
 import { keptText, notLoadingText } from "./workshop-text";
 import { loadHint, loadHintText } from "./chains";
 import { RACK_WAIT } from "./engines";
+import { legFromCursor } from "./route-path";
+import { flipCursor, type Cursor } from "../sim/cursor";
+import { type Msg, msg, say, tr, trn } from "../i18n";
 
 /** Why a train can't move at all: too heavy for its engines, or electric with no power (see `cantMove`). */
 export type CantMove = (train: Train) => "too-heavy" | "no-power" | null;
@@ -13,10 +16,10 @@ export type CantMove = (train: Train) => "too-heavy" | "no-power" | null;
 /** What a train is doing, as the engine card and reports see it. */
 export type TrainState =
   | { kind: "derailed" }
-  | { kind: "worked"; depotId: number; work: "Loading" | "Unloading" | "Loading and unloading" }
-  | { kind: "turning-back"; cause: TurnCause; pieceId: number; done?: boolean }
+  | { kind: "worked"; depotId: number; work: "Loading" | "Unloading" | "Loading and unloading"; onPoints?: boolean }
+  | { kind: "turning-back"; cause: TurnCause; pieceId: number; done?: boolean; behind?: number }
   /** At a red signal; `holding`: held there by the player's hand, for `STUCK_S` or more (signals spec §6). */
-  | { kind: "red-signal"; signalId: number; holding?: boolean }
+  | { kind: "red-signal"; signalId: number; holding?: boolean; by?: number; gated?: boolean }
   /** Standing at a kit's stop (a platform) for its dwell. */
   | { kind: "at-stop"; pieceId: number }
   /** Carried by a train lift, or waiting for its platform (on it, about to go; or at its far end). */
@@ -58,9 +61,16 @@ export type TrainState =
   | { kind: "stuck"; why: "in-way"; line: string; loop: boolean; by: number }
   | { kind: "stuck"; why: "too-many" }
   | { kind: "stuck"; why: "parked"; by?: number }
-  | { kind: "stuck"; why: "signals"; by: number; headOn?: { loop: boolean } }
+  /** …it or the train in its way could step into a siding, but for a one-way signal (the dispatcher on: `Sections.asideShut`). */
+  | { kind: "stuck"; why: "one-way"; by: number }
+  | { kind: "stuck"; why: "signals"; by: number; headOn?: { loop: boolean; pair?: readonly [number, number] } }
   /** A train (`by`, maybe this one) at a signal inside a passing loop, its tail over the points (`mark`: that signal). */
-  | { kind: "stuck"; why: "loop-signal"; by: number; mark: number }
+  /**
+   * Kept waiting by trains coming at it on a long single track with no passing place, used by `lines` lines (sections'
+   * `singleTrack`): `by`, the one it waits for now; `from` and `to`, the first and last stops on that track as it would
+   * run it (depot ids; −1: none there).
+   */
+  | { kind: "stuck"; why: "single-track"; by: number; from: number; to: number; lines: number }
   /** Standing with its lever on, for want of anything better known: `by`, the train the sim or sections say it's behind. */
   | { kind: "held-up"; by?: number }
   /**
@@ -69,7 +79,8 @@ export type TrainState =
    * "Waiting for Bramble (hopper train) to clear the line to the mill" (`trainLabel`, `placeLabel`). `signalId`: the red
    * signal it stands at, when it does (as `red-signal`'s).
    */
-  | { kind: "line-wait-for"; by: number; to: number; holder: "sections" | "router"; signalId?: number }
+  /** `single`: it waits for that train to clear the single line ahead (the dispatcher, one at a time: spec §2.2a). */
+  | { kind: "line-wait-for"; by: number; to: number; holder: "sections" | "router" | "dispatcher"; signalId?: number; single?: boolean }
   | { kind: "starting" }
   | { kind: "running" };
 
@@ -119,11 +130,15 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
     const r = RECIPES[depot.role];
     const loads = w ? w.load : r.gives.length > 0;
     const unloads = w ? w.unload : r.takes.length > 0;
-    return { kind: "worked", depotId: depot.id, work: loads && unloads ? "Loading and unloading" : unloads ? "Unloading" : "Loading" };
+    return { kind: "worked", depotId: depot.id, work: loads && unloads ? "Loading and unloading" : unloads ? "Unloading" : "Loading", onPoints: economy.standsOnPoints(train.id) !== null };
   }
   // (No room to turn round, another train in the way, and said stuck: the stuck card below, not "turning back".)
-  const turnStuck = train.turnback >= 0 && sim.heldHow(train.id) === "turn" && train.cars.some((c) => c.kind === "engine" && economy.stalls.stuckOf(c.id));
-  if (train.turnback >= 0 && !turnStuck) return { kind: "turning-back", cause: turn?.cause ?? "buffer", pieceId: turn?.pieceId ?? -1 };
+  const turnStuck = train.turnback >= 0 && sim.heldHow(train.id) === "turn" && train.cars.some((c) => c.kind === "engine" && economy.traffic.intentOf(c.id).stuck);
+  if (train.turnback >= 0 && !turnStuck) {
+    // (Close behind a train standing at the line's end (§16 Q9): that one is its end of the line, said by name.)
+    const behind = sim.turnedBehind(train);
+    return { kind: "turning-back", cause: turn?.cause ?? "buffer", pieceId: turn?.pieceId ?? -1, ...(behind >= 0 ? { behind } : {}) };
+  }
   const stopAt = economy.kitStops.dwellingAt(train.id);
   if (stopAt !== -1) return { kind: "at-stop", pieceId: stopAt };
   const lift = sim.liftState(train.id);
@@ -137,8 +152,12 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
   // says so and what to do, not "Waiting at a red signal". Else the player's own held signal is theirs to let go; and a
   // red only because sections or the router keep it for another train names that train and where it's going (QA
   // 2026-11-06: "Waiting at a red signal", its way clear, for a hopper shuttle).)
-  if (sim.atRedSignal(train.id) && !train.cars.some((c) => c.kind === "engine" && economy.stalls.stuckOf(c.id))) {
-    const red: TrainState = { kind: "red-signal", signalId: sim.redSignalAhead(train.id), holding: sim.redHeldByHand(train.id) && sim.redWaitSeconds(train.id) >= STUCK_S };
+  if (sim.atRedSignal(train.id) && !train.cars.some((c) => c.kind === "engine" && economy.traffic.intentOf(c.id).stuck)) {
+    // (Why it's red, for the card: the train in its block, or the one sections keep it red for (a car id).)
+    // (Held at red by hand: that's the reason, whoever is in the block.)
+    const cause = sim.redHeldByHand(train.id) ? { by: -1, gated: false } : sim.redCause(train.id);
+    const causeCar = cause.by >= 0 ? (sim.getTrain(cause.by)?.cars[0]?.id ?? -1) : -1;
+    const red: TrainState = { kind: "red-signal", signalId: sim.redSignalAhead(train.id), holding: sim.redHeldByHand(train.id) && sim.redWaitSeconds(train.id) >= STUCK_S, ...(causeCar >= 0 ? { by: causeCar, gated: cause.gated } : {}) };
     if (sim.redHeldByHand(train.id)) return red;
     // (The signal it stands at kept, for the card's Show of it.)
     const held = lineWaitFor(economy, train);
@@ -153,8 +172,10 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
   // Stuck for good: in a ring of waits, or its line's held train in the way (stalls.ts).
   if (train.speed < 1)
     for (const car of train.cars) {
-      const s = car.kind === "engine" ? economy.stalls.stuckOf(car.id) : null;
+      const s = car.kind === "engine" ? economy.traffic.intentOf(car.id).stuck : null;
       if (!s) continue;
+      // (No way on to its stop: said below, `held-up`, naming the stop.)
+      if (s.kind === "no-way") break;
       if (s.kind === "too-many") {
         // (A loop taken by a train not on the line: that's what to move. Pinned so no one passes: the line's own card
         // says to unpin, plainer.)
@@ -164,19 +185,37 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
         return { kind: "stuck", why: "too-many" };
       }
       if (s.kind === "parked") return { kind: "stuck", why: "parked", by: s.by };
+      if (economy.sections.asideShut(car.id) || economy.sections.asideShut(s.by)) return { kind: "stuck", why: "one-way", by: s.by };
       if (s.kind === "signals") return { kind: "stuck", why: "signals", by: s.by, headOn: s.headOn };
-      if (s.kind === "loop-signal") return { kind: "stuck", why: "loop-signal", by: s.by, mark: s.mark };
+      // (Kept waiting on a long single track that lines share, with nowhere on it to pass: that, and where it runs.)
+      const single = economy.sections.singleTrack(car.id);
+      if (single) {
+        const stops: number[] = [];
+        for (const p of single.pieces) {
+          const d = economy.depotAtPiece(p);
+          if (d && stops[stops.length - 1] !== d.id) stops.push(d.id);
+        }
+        const from = stops[0] ?? -1;
+        const to = stops.length > 1 ? stops[stops.length - 1] : -1;
+        return { kind: "stuck", why: "single-track", by: s.by, from, to, lines: single.lines };
+      }
       return { kind: "stuck", why: "in-way", line: lineNameOf(sim, economy, s.by), loop: s.loop, by: s.by };
     }
   // Stepped aside into a spare siding or platform, going in or waiting there, to let a train coming the other way by.
   for (const car of train.cars) {
-    const by = car.kind === "engine" ? economy.sections.lettingBy(car.id) : -1;
+    const by = car.kind === "engine" ? economy.traffic.intentOf(car.id).aside : -1;
     if (by >= 0) return { kind: "aside", line: lineNameOf(sim, economy, by), by };
   }
+  // Held by the dispatcher for another train (dispatcher spec §8 step 2, with it on): who it waits for.
+  if (train.speed < 1 && train.cars.some((c) => c.kind === "engine" && economy.traffic.dispatches(c.id)))
+    for (const car of train.cars) {
+      const d = car.kind === "engine" ? economy.traffic.intentOf(car.id).held : null;
+      if (d) return { kind: "line-wait-for", by: d.by, to: nextStopOf(economy, car.id), holder: "dispatcher", ...(d.single ? { single: true } : {}) };
+    }
   // Waiting short of points: set for another train, or a red switch against its way (the router's wait).
   if (train.speed < 1)
     for (const car of train.cars) {
-      const w = car.kind === "engine" ? economy.router.waitOf(car.id) : null;
+      const w = car.kind === "engine" ? economy.traffic.intentOf(car.id).points : null;
       if (!w) continue;
       if (w.kind === "pinned") return { kind: "red-switch", points: w.pieceId };
       return { kind: "points-wait", line: lineNameOf(sim, economy, w.by), by: w.by, points: w.pieceId };
@@ -184,7 +223,7 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
   // Waiting for a train of its line on the single track ahead, or held for want of a passing loop (sections).
   if (train.speed < 1)
     for (const car of train.cars) {
-      const w = economy.sectionWait(car.id);
+      const w = economy.traffic.intentOf(car.id).block;
       if (!w) continue;
       if (w.kind === "room") {
         const by = w.spare || w.parked ? spareBy(economy, car.id) : undefined;
@@ -221,7 +260,7 @@ export function trainState(sim: Sim, economy: Economy, train: Train, lever: numb
     const justSet = train.leverTick !== undefined && (sim.ticks - train.leverTick) * SIM_DT < STARTING_S;
     if (train.speed > 0 || justSet) return { kind: "starting" };
     // (Behind another train, by the sim's or sections' word: that's who's in the way.)
-    const behind = sim.heldBy(train.id) ?? economy.sections.clearWait(train.id);
+    const behind = economy.traffic.behindOf(train.id);
     const t = behind === null ? undefined : sim.getTrain(behind);
     return t ? { kind: "held-up", by: carNameOf(t) } : { kind: "held-up" };
   }
@@ -249,11 +288,11 @@ function lineNameOf(sim: Sim, economy: Economy, carId: number): string {
  */
 export function pointsSetFor(economy: Economy, by: number): string {
   const name = lineNameOf(economy.sim, economy, by);
-  return `Set for ${name ? `the train on the ${name}` : "a train"}. They'll switch to your way after it passes`;
+  return tr("Set for {train}. They'll switch to your way after it passes", { train: name ? lineTrain(name) : tr("a train") });
 }
 
 /** A train not on the line stands on each road of a passing loop: no loop laid elsewhere gets past it. */
-const SPARE_CUT = "a parked train is in the way. Move it";
+const SPARE_CUT = msg("a parked train is in the way. Move it");
 
 /**
  * Who's in a waiting or stuck train's way, for its card: the train (a car of it: its engine, or its first car when it
@@ -273,9 +312,17 @@ export interface Blocker {
 function lineWaitFor(economy: Economy, train: Train): TrainState | null {
   for (const car of train.cars) {
     if (car.kind !== "engine") continue;
-    const w = economy.sectionWait(car.id);
+    // (The dispatcher on (§8 step 2): its holds are the waits.)
+    const intent = economy.traffic.intentOf(car.id);
+    const on = economy.traffic.dispatches(car.id);
+    if (on) {
+      const d = intent.held;
+      if (d) return { kind: "line-wait-for", by: d.by, to: nextStopOf(economy, car.id), holder: "dispatcher", ...(d.single ? { single: true } : {}) };
+    }
+    // (Sections' waits are none of its business with the dispatcher on: it holds no one then.)
+    const w = on ? null : intent.block;
     const by = w && "engine" in w && w.engine >= 0 ? w.engine : -1;
-    const r = by === -1 ? economy.router.waitOf(car.id) : null;
+    const r = by === -1 ? intent.points : null;
     const rb = r && r.kind === "points" ? r.by : -1;
     if (by === -1 && rb === -1) continue;
     return { kind: "line-wait-for", by: by !== -1 ? by : rb, to: nextStopOf(economy, car.id), holder: by !== -1 ? "sections" : "router" };
@@ -293,20 +340,20 @@ function nextStopOf(economy: Economy, engineCarId: number): number {
 }
 
 /** What a train is, after its wagons: a car kind's word. */
-const TRAIN_WORDS: Partial<Record<string, string>> = {
-  hopper: "hopper train",
-  passenger: "passenger train",
-  timber: "timber train",
-  van: "goods train",
-  tanker: "tanker train",
-  oiltank: "oil train",
-  reefer: "cold-goods train",
-  carrier: "car carrier",
-  mailvan: "mail train",
-  sortvan: "mail train",
-  crane: "breakdown crane",
-  cleaner: "track cleaner",
-  cage: "animal train",
+const TRAIN_WORDS: Partial<Record<string, Msg>> = {
+  hopper: msg("hopper train"),
+  passenger: msg("passenger train"),
+  timber: msg("timber train"),
+  van: msg("goods train"),
+  tanker: msg("tanker train"),
+  oiltank: msg("oil train"),
+  reefer: msg("cold-goods train"),
+  carrier: msg("car carrier"),
+  mailvan: msg("mail train"),
+  sortvan: msg("mail train"),
+  crane: msg("breakdown crane"),
+  cleaner: msg("track cleaner"),
+  cage: msg("animal train"),
 };
 
 /**
@@ -315,12 +362,12 @@ const TRAIN_WORDS: Partial<Record<string, string>> = {
  */
 export function trainLabel(sim: Sim, carId: number): string {
   const t = sim.findCar(carId)?.train;
-  if (!t) return "another train";
+  if (!t) return tr("another train");
   const engine = t.cars.find((c) => c.kind === "engine");
   const wagon = t.cars.find((c) => c.kind !== "engine" && c.kind !== "caboose");
-  const what = wagon ? (TRAIN_WORDS[wagon.kind] ?? "train") : "engine";
+  const what = wagon ? say(TRAIN_WORDS[wagon.kind] ?? msg("train")) : tr("engine");
   const name = engine ? sim.nameOf(engine.id) : "";
-  return name ? `${name} (${what})` : `the ${what}`;
+  return name ? tr("{name} ({train})", { name, train: what }) : tr("the {train}", { train: what });
 }
 
 /** A place as the card names it ("the mill", "Elderwick station"): the card's own naming of a depot; "" when −1. */
@@ -347,7 +394,11 @@ export function blockerAt(sim: Sim, economy: Economy, car: number | undefined, p
   const onLine = t.cars.some((c) => economy.lineIdOf.has(c.id));
   // (Standing held by something (another train, a signal, too heavy to move) is "stopped"; turning back at the end
   // of the track, or at a stand a moment as it changes way, it's under way.)
-  const standing = t.speed < 1 && !(t.turnback >= 0 && sim.heldHow(t.id) !== "turn") && (sim.heldBy(t.id) !== null || economy.sections.clearWait(t.id) !== null || sim.atRedSignal(t.id) || (sim.topSpeed?.(t) ?? 1) === 0 || t.cars.some((c) => c.kind === "engine" && (economy.sectionWait(c.id) !== null || economy.router.waitOf(c.id) !== null)));
+  const standing = t.speed < 1 && !(t.turnback >= 0 && sim.heldHow(t.id) !== "turn") && (economy.traffic.behindOf(t.id) !== null || sim.atRedSignal(t.id) || (sim.topSpeed?.(t) ?? 1) === 0 || t.cars.some((c) => {
+      if (c.kind !== "engine") return false;
+      const i = economy.traffic.intentOf(c.id);
+      return i.block !== null || i.points !== null;
+    }));
   const how = t.speed < 1 && !leverOn ? "parked" : onLine ? "line" : standing ? "stopped" : "running";
   return { car: carNameOf(t), points, how, line: lineNameOf(sim, economy, t.cars[0].id) };
 }
@@ -366,6 +417,8 @@ export function blockerOf(sim: Sim, economy: Economy, s: TrainState): Blocker | 
       return s.why === "too-many" ? null : blockerAt(sim, economy, s.by);
     case "points-wait":
       return blockerAt(sim, economy, s.by, s.points);
+    case "red-signal":
+      return s.by === undefined ? null : blockerAt(sim, economy, s.by);
     case "red-switch":
       return blockerAt(sim, economy, undefined, s.points);
     default:
@@ -373,52 +426,126 @@ export function blockerOf(sim: Sim, economy: Economy, s: TrainState): Blocker | 
   }
 }
 
+/** A train in a head-on as a card names it (`blockerName`), standing, said as under way (it isn't parked). */
+function facingName(sim: Sim, economy: Economy, car: number, placeOf: (carId: number) => string): string {
+  const b = blockerAt(sim, economy, car);
+  if (!b) return tr("another train");
+  const place = b.car >= 0 && (!b.line || b.how === "parked" || b.how === "stopped") ? placeOf(b.car) : "";
+  return blockerName(b.how === "stopped" ? { ...b, how: "running" } : b, place);
+}
+
 /**
- * A blocker as the card names it: by its line ("the train on the Blue line"), else by where it is (`place`: "Elder",
- * "the sawmill"; "" when nowhere's near), and how it stands ("the train parked by Elder"). Never an id.
+ * A line's train as a card names it, by the line's name as the player wrote it: "the train on the Blue line" for a
+ * name that says it's a line, else "the Passengers line's train" (it read "the train on the Passengers": Wren's map,
+ * 2026-11-18).
+ */
+export function lineTrain(line: string): string {
+  return /\bline$/i.test(line.trim()) ? tr("the train on the {line}", { line }) : tr("the {line} line's train", { line });
+}
+
+/**
+ * A blocker as the card names it: by its line ("the train on the Blue line", `lineTrain`), else by where it is
+ * (`place`: "Elder", "the sawmill"; "" when nowhere's near), and how it stands ("the train parked by Elder"). Never an id.
  */
 export function blockerName(b: Blocker, place: string): string {
-  const by = place ? ` by ${place}` : "";
-  if (b.how === "parked") return by ? `the train parked${by}` : "a parked train";
-  if (b.how === "stopped") return by ? `the train stopped${by}` : "a stopped train";
-  if (b.line) return `the train on the ${b.line}`;
-  if (b.how === "running") return by ? `the train${by}` : "a train with no route";
-  return "another train";
+  if (b.how === "parked") return place ? tr("the train parked by {place}", { place }) : tr("a parked train");
+  if (b.how === "stopped") return place ? tr("the train stopped by {place}", { place }) : tr("a stopped train");
+  if (b.line) return lineTrain(b.line);
+  if (b.how === "running") return place ? tr("the train by {place}", { place }) : tr("a train with no route");
+  return tr("another train");
 }
 
 /** "… is in the way", and what to do: a train left standing is moved; one running with no route has none to keep to. */
 function inTheWay(b: Blocker, place: string): string {
-  const name = blockerName(b, place);
-  if (b.how === "parked" || b.how === "stopped") return `${name} is in the way. Move it`;
-  if (b.how === "running" && place) return `${name} is in the way. It has no route`;
-  return `${name} is in the way`;
+  const train = blockerName(b, place);
+  if (b.how === "parked" || b.how === "stopped") return tr("{train} is in the way. Move it", { train });
+  if (b.how === "running" && place) return tr("{train} is in the way. It has no route", { train });
+  return tr("{train} is in the way", { train });
 }
 
 /** Why a full line's train can't get on: lay loops, or (a loop taken by trains not on the line) move one. */
 function fullText(full: { more: number; spare: boolean; parked: boolean; other: boolean; pinned: boolean }, who: Blocker | null = null, place = ""): string {
   if (full.spare && who) return inTheWay(who, place);
-  if (full.spare) return full.other ? OTHER_CUT : SPARE_CUT;
-  if (full.pinned) return UNPIN;
-  return `the line is full. Lay ${full.more} more passing loop${full.more === 1 ? "" : "s"}${full.parked ? (full.other ? OR_MOVE_OTHER : OR_MOVE) : ""}`;
+  if (full.spare) return say(full.other ? OTHER_CUT : SPARE_CUT);
+  if (full.pinned) return say(UNPIN);
+  const fix = trn(full.more, "the line is full. Lay {n} more passing loop", "the line is full. Lay {n} more passing loops");
+  return full.parked ? orMove(fix, full.other) : fix;
 }
 
 /** A loop on the line pinned so every train takes the same road: no passing place till it's unpinned. */
-const UNPIN = "unpin the passing loop's switches so trains can pass";
+const UNPIN = msg("unpin the passing loop's switches so trains can pass");
 
 /** The same, when the train to blame is another line's, running it (it's waiting, not left there): "another train". */
-const OTHER_CUT = "another train is in the way. Move it";
-const OR_MOVE_OTHER = ", or move the other train";
+const OTHER_CUT = msg("another train is in the way. Move it");
 
-/** A train not on the line standing in one of its passing loops: moving it gives the loop back, as laying one would. */
-const OR_MOVE = ", or move the parked train";
+/**
+ * A train not on the line standing in one of its passing loops (`other`: another line's, running it): moving it gives
+ * the loop back, as laying one would.
+ */
+const orMove = (fix: string, other?: boolean): string => (other ? tr("{fix}, or move the other train", { fix }) : tr("{fix}, or move the parked train", { fix }));
 /** A line with a train too many: the quick fix, the card's Remove (highlighted beside it). */
-const OR_REMOVE = ", or remove a train";
+const orRemove = (fix: string): string => tr("{fix}, or remove a train", { fix });
+
+/** The fix for a line end too short for a train to turn in and come out the other way (`shortSkipOf`). */
+export const SHORT_END_FIX = msg("Lengthen it, or take a car off");
+
+
+/** A stop passed over, or none in reach, for a line end too short for the train (`Economy.shortSkipOf`): what its card says. */
+function shortEndText(short: { depotId: number; at: number }, nameOf: (depotId: number) => string): string {
+  const end = placeLabel(nameOf, short.at);
+  const place = nameOf(short.depotId);
+  const fix = say(SHORT_END_FIX);
+  return end
+    ? tr("Can't reach {place}: the line end at {end} is too short for it to turn and take the other road. {fix}", { place, end, fix })
+    : tr("Can't reach {place}: a line end on the way is too short for it to turn and take the other road. {fix}", { place, fix });
+}
+/** The fix for a stop on another railway than its line's train (`Economy.apartSkipOf`). */
+export const APART_FIX = msg("Join its track to this line's, or take it off the line");
+
+/**
+ * The name of a routed train's next stop (standing at one, the stop after) when no way leads from its front to any of
+ * its tracks, whatever the switches, the way it would go; null when one does, or it has none. A walk of the track: only
+ * for a card saying why a train stands, not per tick.
+ */
+function noWayTo(sim: Sim, economy: Economy, engineCarId: number, nameOf: (depotId: number) => string): string | null {
+  const found = sim.findCar(engineCarId);
+  const r = economy.routeOf(engineCarId);
+  if (!found || !r || r.stops.length === 0) return null;
+  const n = r.stops.length;
+  let i = r.next % n;
+  if (r.at) {
+    const here = r.stops[i].depotId;
+    for (let k = 0; k < n && r.stops[i].depotId === here; k++) i = (i + 1) % n;
+  }
+  const d = economy.liveDepot(r.stops[i].depotId);
+  if (!d) return null;
+  const t = found.train;
+  const engine = t.cars[found.index];
+  const way = (engine.lever || 1) * engine.facing;
+  const front: Cursor = { ...(way > 0 ? t.bogies[0] : t.bogies[t.bogies.length - 1]) };
+  if (way < 0) flipCursor(economy.layout, front);
+  for (const p of economy.reachableTracks(d)) if (front.pieceId === p || legFromCursor(economy.layout, front, p) !== null) return null;
+  return nameOf(d.id);
+}
+
+/** Held by the dispatcher with no way on round its line from where it stands (`Dispatcher.noWayOn`): what its card says. */
+export const NO_WAY_ON = msg("Waiting: no way on round its line from here, though no train is in the way. A stop further on may be out of reach: check its line");
+
+/** A stop passed over as it's on another railway than the train (`Economy.apartSkipOf`): what its card says. */
+export function apartText(apart: { depotId: number; none?: true }, nameOf: (depotId: number) => string): string {
+  const of = { place: nameOf(apart.depotId), fix: say(APART_FIX) };
+  return apart.none ? tr("Can't reach {place}: no track joins it to the track this train is on. {fix}", of) : tr("Skips {place}: no track joins it to the track this train is on. {fix}", of);
+}
 
 /** The fix for a signal inside a passing loop holding a train over the points (issue #31): the engine and signal cards. */
-export const LOOP_SIGNAL_FIX = "Move that signal to the loop's end";
+/** The fix for a train kept waiting on a long single track lines share (`single-track`): somewhere to pass. */
+export const SINGLE_TRACK_FIX = msg("A passing loop in the middle lets trains pass");
+
+/** The lasting fix for two lines' trains nose to nose on track they share: a loop they both fit in. */
+export const HEAD_ON_FIX = msg("A longer loop lets them pass");
 
 /** Said once ever, when a line's trains wait for each other on a long stretch a signal could split (signals spec §7). */
-export const FOLLOW_TIP = "Trains on this line wait for the whole stretch. A signal here lets them follow · Show me where";
+export const FOLLOW_TIP = msg("Trains on this line wait for the whole stretch. A signal here lets them follow · Show me where");
 
 /**
  * What a train is doing, in a few words for its engine's card: off the rails, being worked at a depot, turning back,
@@ -436,6 +563,16 @@ export function engineStatus(
   return engineView(sim, economy, engineCarId, nameOf, cantMove, placeOf).status;
 }
 
+/** What an engine's card shows of its train (`engineView`). */
+export interface EngineView {
+  status: string;
+  blocker: Blocker | null;
+  addStop?: number;
+  crowded?: true;
+  /** The status says it's just setting off, or it's stuck: for what the card does then (never read off the words). */
+  says?: "starting" | "stuck";
+}
+
 /**
  * The engine card's status line and who's in the train's way (`blocker`, for its Show button and the fix it offers),
  * worked out together from one `trainState`, so the two always agree. `placeOf` says where a train is ("Elder"), for
@@ -449,7 +586,7 @@ export function engineView(
   cantMove: CantMove | null = null,
   placeOf: (carId: number) => string = () => "",
   loadHints = false,
-): { status: string; blocker: Blocker | null; addStop?: number; crowded?: true } {
+): EngineView {
   const found = sim.findCar(engineCarId);
   if (!found) return { status: "", blocker: null };
   const s = trainState(sim, economy, found.train, found.train.cars[found.index].lever, cantMove);
@@ -463,6 +600,13 @@ export function engineView(
   }
   // Passing (or standing at) a stop that takes goods it carries, and keeping them: why (not on its route, full, set to
   // share, not needed now). Each stop takes what it takes in turn; nothing is held back for one further on.
+  // Running on past a stop of its line on another railway (no track joins them): said before the goods it passes, as
+  // the line itself needs the player (the user's 2026-11-26 map: "Not loading flour at the mill: the warehouse is full"
+  // for a warehouse the train could never get to).
+  if (s.kind === "running") {
+    const apart = economy.apartSkipOf(engineCarId);
+    if (apart) return { status: apartText(apart, nameOf), blocker: null };
+  }
   if (s.kind === "running" || s.kind === "stopped" || s.kind === "slowing" || s.kind === "held-up" || s.kind === "starting") {
     const kept = economy.keptAt(found.train.id);
     if (kept) {
@@ -488,18 +632,20 @@ export function engineView(
     // (Not over a held-up train's "Waiting: … in the way": what holds it comes first.)
     if (s.kind === "running" || s.kind === "slowing" || s.kind === "stopped") {
       const not = economy.notLoadingAt(found.train.id);
-      if (not) return { status: notLoadingText(not.why, not.kind, nameOf(not.depot.id), not.taker ? nameOf(not.taker.id) : "", !!not.takerFull), blocker: null };
+      if (not) return { status: notLoadingText(not.why, not.kind, nameOf(not.depot.id), not.taker ? nameOf(not.taker.id) : "", not.takerRoom, not.store ? nameOf(not.store.id) : ""), blocker: null };
     }
   }
   // (Itself the train at the signal inside the loop: nobody else to show.)
-  const blocker = s.kind === "stuck" && s.why === "loop-signal" && sim.findCar(s.by)?.train === found.train ? null : blockerOf(sim, economy, s);
+  const blocker = blockerOf(sim, economy, s);
   // (Where it is, asked only for one with no line to be named by: a train on a line is named by that.)
   const place = blocker && blocker.car >= 0 && (!blocker.line || blocker.how === "parked" || blocker.how === "stopped") ? placeOf(blocker.car) : "";
   // A line with a train too many (no passing loop for it): a loop is the lasting fix, but taking a train off the track
   // is the quick one, offered on the card (QA 2026-11-04: two engines on the starter line). (Leaving the line isn't:
   // the train still stands on its one track.)
   const crowded = (s.kind === "stuck" && s.why === "too-many") || (s.kind === "needs-loop" && !s.spare && !s.pinned && s.more > 0);
-  return { status: statusText(sim, economy, engineCarId, s, nameOf, blocker, place), blocker, ...(crowded ? { crowded: true as const } : {}) };
+  // (Kept waiting on a long single track is a stuck state said as a wait.)
+  const says = s.kind === "starting" ? "starting" : s.kind === "stuck" && s.why !== "single-track" ? "stuck" : undefined;
+  return { status: statusText(sim, economy, engineCarId, s, nameOf, blocker, place, placeOf), blocker, ...(crowded ? { crowded: true as const } : {}), ...(says ? { says } : {}) };
 }
 
 /** What a breakdown crane is doing, said on its own train's card and on the card of the train it's for; null: none. */
@@ -509,106 +655,189 @@ export function craneStatus(economy: Economy, train: Train): string | null {
   const own = train.cars.find((c) => c.kind === "crane");
   const job = own ? b.jobOf(own.id) : undefined;
   if (job) {
-    const what = job.kind === "rerail" ? "a derailed train" : "a train in the way";
-    if (job.phase === "drive") return `Breakdown crane: on its way to ${what}`;
-    if (job.phase === "home") return "Breakdown crane: going back to where it set out from";
-    return job.kind === "rerail" ? "Breakdown crane: lifting a train back on the track" : "Breakdown crane: lifting a train off the line";
+    if (job.phase === "drive") return job.kind === "rerail" ? tr("Breakdown crane: on its way to a derailed train") : tr("Breakdown crane: on its way to a train in the way");
+    if (job.phase === "home") return tr("Breakdown crane: going back to where it set out from");
+    return job.kind === "rerail" ? tr("Breakdown crane: lifting a train back on the track") : tr("Breakdown crane: lifting a train off the line");
   }
   const coming = b.jobFor(train.cars[0].id);
   if (!coming) return null;
-  if (coming.phase === "drive") return coming.kind === "rerail" ? "Off the rails: the breakdown crane is on its way" : "The breakdown crane is coming to lift it off the line";
-  return coming.kind === "rerail" ? "The breakdown crane is lifting it back on the track" : "The breakdown crane is lifting it off the line";
+  if (coming.phase === "drive") return coming.kind === "rerail" ? tr("Off the rails: the breakdown crane is on its way") : tr("The breakdown crane is coming to lift it off the line");
+  return coming.kind === "rerail" ? tr("The breakdown crane is lifting it back on the track") : tr("The breakdown crane is lifting it off the line");
 }
 
-function statusText(sim: Sim, economy: Economy, engineCarId: number, s: TrainState, nameOf: (depotId: number) => string, who: Blocker | null, place: string): string {
+/** Why it waits, or is stuck: `why` a part of a sentence ("a parked train is in the way. Move it"). */
+const waiting = (why: string): string => tr("Waiting: {why}", { why });
+const stuck = (why: string): string => tr("Stuck: {why}", { why });
+
+/** "Loading at the mill". */
+function workText(work: Extract<TrainState, { kind: "worked" }>["work"], place: string): string {
+  switch (work) {
+    case "Loading":
+      return tr("Loading at {place}", { place });
+    case "Unloading":
+      return tr("Unloading at {place}", { place });
+    case "Loading and unloading":
+      return tr("Loading and unloading at {place}", { place });
+  }
+}
+
+/** The words for a state (`engineView`; exported for the check that English is unchanged, src/i18n/english.test.ts). */
+export function statusText(sim: Sim, economy: Economy, engineCarId: number, s: TrainState, nameOf: (depotId: number) => string, who: Blocker | null, place: string, placeOf: (carId: number) => string = () => ""): string {
   const found = sim.findCar(engineCarId)!;
   switch (s.kind) {
     case "derailed":
       // (A crane coming for it: `craneStatus`, said first.)
-      return "Off the rails: Rerail puts it back";
+      return tr("Off the rails: Rerail puts it back");
     case "worked":
-      return `${s.work} at ${nameOf(s.depotId)}`;
+      // (Load in place: no spot there clears the points, so it stands on them as it loads.)
+      return s.onPoints ? tr("{status}: too long for its yard, its tail is on the points", { status: workText(s.work, nameOf(s.depotId)) }) : workText(s.work, nameOf(s.depotId));
     case "turning-back":
+      if (s.behind !== undefined && s.behind >= 0) return tr("Turning back: {train} is at the line's end", { train: trainLabel(sim, s.behind) });
       // (Running back, it's no longer where the track ends: "back there".)
-      if (s.cause === "open-end") return s.done ? "Turned back: the track ends back there" : "Turning back: the track ends here";
+      if (s.cause === "open-end") return s.done ? tr("Turned back: the track ends back there") : tr("Turning back: the track ends here");
+      // (Its line ends at this stop, though the track runs on: the way to its next stop is back the way it came.)
+      if (s.cause === "stop") {
+        const d = economy.depotAtPiece(s.pieceId);
+        return d ? tr("Turning back: the line ends at {place}", { place: nameOf(d.id) }) : tr("Turning back at the end of the line");
+      }
       // (A train on no line among a managed line's trains (one taken off it, say): that line's end is none of its, so
       // plainly the track ends. On its own, a buffer is the end of its line, the player's own choice.)
-      return !economy.lineIdOf.has(engineCarId) && economy.sections.managing(engineCarId) ? "Turning back: the track ends here" : "Turning back at the end of the line";
+      return !economy.lineIdOf.has(engineCarId) && economy.sections.managing(engineCarId) ? tr("Turning back: the track ends here") : tr("Turning back at the end of the line");
     case "red-signal":
-      return s.holding ? "Waiting at a signal you're holding at red. Tap it, then Auto" : "Waiting at a red signal";
+      if (s.holding) return tr("Waiting at a signal you're holding at red. Tap it, then Auto");
+      // (Who it's red for, by name: "the train on the Red line" in the block ahead, or the one it's kept for. A user,
+      // 2026-11-16: "why is Dandelion waiting at a red signal? I don't see what that should be red.")
+      if (who && who.car >= 0) return s.gated ? tr("Waiting at a red signal kept for {train}", { train: blockerName(who, place) }) : tr("Waiting at a red signal: {train} is in the block ahead", { train: blockerName(who, place) });
+      return tr("Waiting at a red signal");
     case "at-stop": {
       const type = economy.layout.getPiece(s.pieceId)?.type;
-      return `Calling at the ${(type && kitOf(type)?.name) ?? "stop"}`;
+      const stop = type && kitOf(type)?.name;
+      return stop ? tr("Calling at the {stop}", { stop: say(stop) }) : tr("Calling at the stop");
     }
     case "lift":
-      return s.riding ? "Riding the train lift" : "Waiting for the train lift";
+      return s.riding ? tr("Riding the train lift") : tr("Waiting for the train lift");
     case "lift-bridge":
-      return "Waiting: the lift bridge is up for a boat";
+      return tr("Waiting: the lift bridge is up for a boat");
     case "rack":
-      return RACK_WAIT;
+      return say(RACK_WAIT);
     case "too-heavy":
-      return "Too heavy for its engine: take a car off, or add an engine";
+      return tr("Too heavy for its engine: take a car off, or add an engine");
     case "no-power":
-      return "No power: a power station needs coal";
+      return tr("No power: a power station needs coal");
     case "slowing":
-      return "Slowing to a stop";
+      return tr("Slowing to a stop");
     case "starting":
-      return "Starting";
-    case "stopped":
-      return "Stopped";
+      return tr("Starting");
+    case "stopped": {
+      // (Stood, its levers off, for none of its stops in reach past a line end too short for it: said, as running.)
+      const short = economy.shortSkipOf(engineCarId);
+      if (short?.stood) return shortEndText(short, nameOf);
+      return tr("Stopped");
+    }
     case "spacing":
       // (A countdown, in whole seconds, where it's known: behind another train it waits for that one to go.)
-      return `Spacing out from the other ${s.line} trains${s.left !== null && s.left >= 1 ? ` · ${Math.ceil(s.left)} s` : ""}`;
+      return s.left !== null && s.left >= 1 ? tr("Spacing out from the other {line} trains · {n} s", { line: s.line, n: Math.ceil(s.left) }) : tr("Spacing out from the other {line} trains", { line: s.line });
     case "aside":
-      return s.line ? `Letting the ${s.line} line by` : who && who.car >= 0 ? `Letting ${blockerName(who.how === "stopped" ? { ...who, how: "running" } : who, place)} by` : "Letting another train by";
+      if (s.line) return tr("Letting the {line} train by", { line: s.line });
+      return who && who.car >= 0 ? tr("Letting {train} by", { train: blockerName(who.how === "stopped" ? { ...who, how: "running" } : who, place) }) : tr("Letting another train by");
     case "line-wait":
-      if (s.line) return `Waiting for the ${s.line} train`;
-      if (who && who.car >= 0) return `Waiting: ${inTheWay(who, place)}`;
+      if (s.line) return tr("Waiting for the {line} train", { line: s.line });
+      if (who && who.car >= 0) return waiting(inTheWay(who, place));
       // (Not parked: running, or another line's train, it'll go; the card says only that it's in the way, meanwhile.)
-      if (s.other) return "Waiting: another train is in the way";
-      return s.parked ? `Waiting: ${SPARE_CUT}` : "Waiting: a train not on the line is in the way";
+      if (s.other) return tr("Waiting: another train is in the way");
+      return s.parked ? waiting(say(SPARE_CUT)) : tr("Waiting: a train not on the line is in the way");
     case "full-wait":
-      return `Waiting: ${fullText(s.full, who, place)}`;
+      return waiting(fullText(s.full, who, place));
     case "points-wait":
-      if (s.line) return `Waiting for the train on the ${s.line} to pass the points`;
-      return who && who.car >= 0 ? `Waiting for ${blockerName(who, place)} to pass the points` : "Waiting for another train to pass the points";
+      return tr("Waiting for {train} to pass the points", { train: s.line ? lineTrain(s.line) : who && who.car >= 0 ? blockerName(who, place) : tr("another train") });
     case "stuck":
       // (The quick fix named too, the card's Remove: QA 2026-11-04, two engines on the starter line both waited.)
-      if (s.why === "too-many") return `Stuck: this line has a train too many. Add a passing loop${OR_REMOVE}`;
+      if (s.why === "too-many") return orRemove(tr("Stuck: this line has a train too many. Add a passing loop"));
       // (Two facing each other between signals: no signal helps. Named, and the fix: move one, or a passing loop.)
-      if (s.why === "signals" && s.headOn) return `Stuck: ${who ? blockerName(who.how === "stopped" ? { ...who, how: "running" } : who, place) : "another train"} faces it between the signals. ${s.headOn.loop ? "Add a passing loop here" : "Move one of them"}`;
-      if (s.why === "signals") return "Stuck: too many trains for these signals. Add a signal";
-      // (Issue #31: a signal inside a passing loop's road holds a train with its tail over the loop's points; no train
-      // gets into the loop past it. Named: the train (this one or another), the fix the signal's own card says too.)
-      if (s.why === "loop-signal") {
-        const own = sim.findCar(engineCarId)?.train === sim.findCar(s.by)?.train;
-        return `Stuck: ${own ? "it stands" : `${trainLabel(sim, s.by)} stands`} at a signal inside the passing loop, its tail over the points. ${LOOP_SIGNAL_FIX}`;
+      if (s.why === "signals" && s.headOn) {
+        const fix = s.headOn.loop ? tr("Add a passing loop here") : tr("Move one of them");
+        const ahead = who ? blockerName(who.how === "stopped" ? { ...who, how: "running" } : who, place) : tr("another train");
+        if (!s.headOn.pair) {
+          // (Two lines' trains: the cause, the track they share with nowhere on it long enough to pass, and the lasting
+          // fix, in the single-track card's words. The quick one, moving one, is the player's to see.)
+          const lines = [engineCarId, s.by].map((e) => economy.lineIdOf.get(e));
+          if (lines[0] !== undefined && lines[1] !== undefined && lines[0] !== lines[1]) {
+            const ends = economy.headOnTrack(engineCarId, s.by);
+            const from = ends ? placeLabel(nameOf, ends.from) : "";
+            const to = ends && ends.to !== ends.from ? placeLabel(nameOf, ends.to) : "";
+            const longer = say(HEAD_ON_FIX);
+            if (from && to) return tr("Stuck: two lines use the track from {from} to {to} and it has no passing place long enough. {fix}", { from, to, fix: longer });
+            if (from || to) return tr("Stuck: two lines use the track by {place} and it has no passing place long enough. {fix}", { place: from || to, fix: longer });
+            return tr("Stuck: two lines use the track and it has no passing place long enough. {fix}", { fix: longer });
+          }
+          return tr("Stuck: {train} faces it between the signals. {fix}", { train: ahead, fix });
+        }
+        // (Behind the head-on, going the same way: the two that face each other are named, not the one ahead.)
+        const [a, b] = s.headOn.pair.map((car) => facingName(sim, economy, car, placeOf));
+        return s.headOn.pair[0] === s.by
+          ? tr("Stuck behind {train}, which faces {other} between the signals. {fix}", { train: ahead, other: b, fix })
+          : tr("Stuck: {train} and {other} face each other between the signals ahead. {fix}", { train: a, other: b, fix });
       }
-      if (s.why === "parked") return `Stuck: ${who && who.car >= 0 ? inTheWay(who, place) : SPARE_CUT}`;
+      if (s.why === "signals") return tr("Stuck: too many trains for these signals. Add a signal");
+      if (s.why === "single-track") {
+        const from = placeLabel(nameOf, s.from);
+        const to = placeLabel(nameOf, s.to);
+        const loop = say(SINGLE_TRACK_FIX);
+        if (from && to) return tr("Waiting for the single track from {from} to {to}: {lines} lines use it and it has no passing place. {fix}", { from, to, lines: s.lines, fix: loop });
+        if (from) return tr("Waiting for the single track past {from}: {lines} lines use it and it has no passing place. {fix}", { from, lines: s.lines, fix: loop });
+        return tr("Waiting for the single track: {lines} lines use it and it has no passing place. {fix}", { lines: s.lines, fix: loop });
+      }
+      if (s.why === "one-way") return tr("Stuck: a one-way signal blocks the siding here. Take it out, or add a passing loop");
+      if (s.why === "parked") return stuck(who && who.car >= 0 ? inTheWay(who, place) : say(SPARE_CUT));
       // (Left standing, named by where it is: moving it is the fix. Two lines' trains with no passing loop where they
       // meet: one lets them pass. Else moving one is.)
       // (One with its lever on in a ring waits on this one too: named as running, not as "stopped".)
-      if (who?.how === "parked") return `Stuck: ${inTheWay(who, place)}`;
+      if (who?.how === "parked") return stuck(inTheWay(who, place));
       // (The fix, not a button: a train with no route can be given one, or moved; two with routes, one moved.)
-      return `Stuck: ${who ? blockerName(who.how === "stopped" ? { ...who, how: "running" } : who, place) : "another train"} is in the way. ${s.loop ? "Add a passing loop here" : who?.how === "line" ? "Move one of them" : "Move it or give it a route"}`;
+      return tr("Stuck: {train} is in the way. {fix}", {
+        train: who ? blockerName(who.how === "stopped" ? { ...who, how: "running" } : who, place) : tr("another train"),
+        fix: s.loop ? tr("Add a passing loop here") : who?.how === "line" ? tr("Move one of them") : tr("Move it or give it a route"),
+      });
     case "red-switch":
-      return "A red switch is in the way. Tap and hold it to unpin";
-    case "needs-loop":
-      if (s.spare && who) return `Waiting: ${inTheWay(who, place)}`;
-      if (s.spare) return `Waiting: ${s.other ? OTHER_CUT : SPARE_CUT}`;
-      if (s.pinned) return `Waiting: ${UNPIN}`;
+      return tr("A red switch is in the way. Tap and hold it to unpin");
+    case "needs-loop": {
+      if (s.spare && who) return waiting(inTheWay(who, place));
+      if (s.spare) return waiting(say(s.other ? OTHER_CUT : SPARE_CUT));
+      if (s.pinned) return waiting(say(UNPIN));
       // (Room for them all, its line's ends counted: it waits its turn, and no loop is asked for.)
-      if (s.more <= 0) return "Waiting its turn on the line";
-      return `Waiting: lay ${s.more} more passing loop${s.more === 1 ? "" : "s"} for ${s.trains} trains${s.parked ? (s.other ? OR_MOVE_OTHER : OR_MOVE) : OR_REMOVE}`;
-    case "held-up":
-      return who ? `Waiting: ${inTheWay(who, place)}` : "Waiting: something's in the way";
+      if (s.more <= 0) return tr("Waiting its turn on the line");
+      const fix = trn(s.more, "Waiting: lay {n} more passing loop for {trains} trains", "Waiting: lay {n} more passing loops for {trains} trains", { trains: s.trains });
+      return s.parked ? orMove(fix, s.other) : orRemove(fix);
+    }
+    case "held-up": {
+      if (who) return waiting(inTheWay(who, place));
+      // (Held with no train named: where no way leads from it to where it's aimed, said, with the stop: the user's
+      // 2026-11-26 map, Clover held at Sawmill 2 by the dispatcher, "this train being stopped makes no sense".)
+      const to = noWayTo(sim, economy, engineCarId, nameOf);
+      if (to)
+        return economy.traffic.intentOf(engineCarId).stuck?.kind === "no-way"
+          ? tr("Stuck: no track it can take leads to {place} from here", { place: to })
+          : tr("Waiting: no track it can take leads to {place} from here", { place: to });
+      // (Held by the dispatcher with no way on round its line from here, no train in it: a stop further on.)
+      if (economy.traffic.intentOf(engineCarId).noWay) return say(NO_WAY_ON);
+      return tr("Waiting: something's in the way");
+    }
     case "line-wait-for": {
       const to = placeLabel(nameOf, s.to);
-      return `Waiting for ${trainLabel(sim, s.by)} to clear the line${to ? ` to ${to}` : ""}`;
+      // (Others have gone first in this wait: said steadily, with how many, not each one in turn as it holds it (Wren's
+      // map, 2026-11-18). The one now in the way is under Show.)
+      const gone = s.holder === "sections" ? economy.sections.goneFirst(engineCarId) : 0;
+      if (gone > 0)
+        return to
+          ? trn(gone, "Waiting for the line to {place}: {n} train has gone first", "Waiting for the line to {place}: {n} trains have gone first", { place: to })
+          : trn(gone, "Waiting for the line: {n} train has gone first", "Waiting for the line: {n} trains have gone first");
+      const train = trainLabel(sim, s.by);
+      if (s.single) return tr("Waiting for {train} to clear the single line", { train });
+      return to ? tr("Waiting for {train} to clear the line to {place}", { train, place: to }) : tr("Waiting for {train} to clear the line", { train });
     }
     case "running": {
       const route = economy.routeOf(engineCarId);
-      if (!route || route.stops.length === 0) return "Running";
+      if (!route || route.stops.length === 0) return tr("Running");
       // Still on the stop it's leaving, done with (`next` moves on once it's clear): on its way to the one after.
       let i = route.next % route.stops.length;
       const at = economy.depot(route.stops[i].depotId);
@@ -616,10 +845,18 @@ function statusText(sim: Sim, economy: Economy, engineCarId: number, s: TrainSta
         const here = route.stops[i].depotId;
         for (let k = 0; k < route.stops.length && route.stops[i].depotId === here; k++) i = (i + 1) % route.stops.length;
       }
+      // (Gone on past a stop it can't reach for a line end too short for it to turn in and come out the other way: said,
+      // naming both, and the fix.)
+      const short = economy.shortSkipOf(engineCarId);
+      if (short) return shortEndText(short, nameOf);
+      // (Gone on past a stop on another railway, never joined to its own: said, naming it, and the fix.)
+      const apart = economy.apartSkipOf(engineCarId);
+      if (apart) return apartText(apart, nameOf);
       // (Heading for a stop beyond a train its line has no room for: it'll turn back short of it. Say why.)
       const full = economy.sections.unreachable(engineCarId) ? economy.sections.fullness(engineCarId) : null;
-      if (full) return `Can't reach ${nameOf(route.stops[i].depotId)}: ${fullText(full)}`;
-      return `On its way to ${nameOf(route.stops[i].depotId)}`;
+      const place = nameOf(route.stops[i].depotId);
+      if (full) return tr("Can't reach {place}: {why}", { place, why: fullText(full) });
+      return tr("On its way to {place}", { place });
     }
   }
 }
@@ -654,8 +891,8 @@ export function trainsForReport(sim: Sim, economy: Economy, layout: Layout, cant
  * blueprints (null in Sandbox, where everything's at hand).
  */
 export function headOnTip(learned: ReadonlySet<string> | null): string {
-  if (!learned || learned.has("switches")) return "Trains met head on. A passing loop lets trains pass";
-  return "Trains met head on. Learn Switches, so they can pass on a loop";
+  if (!learned || learned.has("switches")) return tr("Trains met head on. A passing loop lets trains pass");
+  return tr("Trains met head on. Learn Switches, so they can pass on a loop");
 }
 
 /**
@@ -664,7 +901,7 @@ export function headOnTip(learned: ReadonlySet<string> | null): string {
  */
 export function fullLineToast(room: number, _trains: number, more: number): string {
   // (No loop yet: "a passing loop", however many trains; with one, its ends count, so 3 trains need only that one.)
-  const loops = room <= 1 && more === 1 ? "a passing loop" : more === 1 ? "another passing loop" : `${more} more passing loops`;
+  const loops = room <= 1 && more === 1 ? tr("a passing loop") : more === 1 ? tr("another passing loop") : tr("{n} more passing loops", { n: more });
   // (Or one taken off the track: its own card's Remove, or picked up.)
-  return `This line has room for ${room} train${room === 1 ? "" : "s"}. Lay ${loops}, or take one off the track.`;
+  return trn(room, "This line has room for {n} train. Lay {loops}, or take one off the track.", "This line has room for {n} trains. Lay {loops}, or take one off the track.", { loops });
 }

@@ -61,6 +61,8 @@ export function nextLots(land: Landscape, town: Town, editor: LandEditor, n: num
       canUse: (i) => editor.checkLot([i], false) === null,
       toward: land.towns.filter((t) => t !== town).map((t) => t.centre),
       wide: options.wide,
+      // (Towns in rows: rows fill before the town spreads.)
+      rows: true,
     });
     for (const step of steps) {
       // Each step builds on the ones before: the first that the editor refuses as a whole ends the run.
@@ -290,6 +292,9 @@ export function buildOnLots(land: Landscape, town: Town, lots: readonly Lot[], b
   for (const s of slots) g.touch(s);
   return [...slots];
 }
+
+/** Do `lots` lay street squares (road pieces, drawn apart from the land: the roads must be drawn again)? */
+export const laysStreets = (lots: readonly Lot[]): boolean => lots.some((l) => (l.streets?.length ?? 0) > 0);
 
 /** The buildings already standing that `lots` change (their models must be dressed again once they're built). */
 export function changedBuildings(lots: readonly Lot[]): number[] {

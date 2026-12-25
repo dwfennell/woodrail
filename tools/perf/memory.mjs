@@ -4,7 +4,7 @@
 // geometry three keeps; at load and again after `--play` seconds of play (trains running, pans now and then). Also load
 // time and frame time. `--snapshots` writes heap snapshots at load and at the end (open both in DevTools: Comparison).
 //
-//   npm run build && node tools/perf/memory.mjs [--desktop] [--map late] [--play 600] [--root <dir with dist/>] [--out <dir>]
+//   npm run build && node tools/perf/memory.mjs [--desktop] [--map late] [--play 600] [--dispatcher] [--root <dir with dist/>] [--out <dir>]
 import { mkdirSync, readFileSync, writeFileSync, createWriteStream } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -25,8 +25,10 @@ const SNAPSHOTS = args.includes("--snapshots");
 const DESKTOP = args.includes("--desktop");
 /** Measure the moment it's ready, not once its background work has settled (what grows after load), and sample every 10 s. */
 const EARLY = args.includes("--early");
+/** The train dispatcher on (else off), whatever the map was saved with. */
+const DISPATCHER = args.includes("--dispatcher");
 mkdirSync(OUT, { recursive: true });
-const MAPS = { late: "late-game.txt", sandbox: "big-sandbox.txt", fresh: null };
+const MAPS = { late: "late-game.txt", sandbox: "big-sandbox.txt", features: "features.txt", warehouse: "warehouse.txt", fresh: null };
 
 const server = await preview({ root: ROOT, preview: { port: 0 }, logLevel: "warn" });
 const BASE = server.resolvedUrls.local[0];
@@ -137,6 +139,7 @@ await page.evaluate((fresh) => {
 await page.waitForFunction(() => window.__perf.readyAt !== null, null, { timeout: 600000 });
 const readyMs = await page.evaluate(() => Math.round(window.__perf.readyAt));
 const wallMs = Date.now() - t0;
+await page.evaluate((on) => window.woodrail.economy.useDispatcher(on), DISPATCHER);
 await page.keyboard.press("Escape");
 if (!EARLY) {
   await page.evaluate(() => Promise.race([window.woodrail.settled(5), new Promise((r) => setTimeout(r, 30000))]));

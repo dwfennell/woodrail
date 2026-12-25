@@ -14,7 +14,7 @@ import { INDUSTRY_ROLE } from "../game/world";
 import { CARGO, CARGO_KINDS, CARRIES, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { RECIPES, type DepotRole, type Recipe } from "../economy/economy";
 import { WAGON_NAME } from "../economy/wagons";
-import { INDUSTRY_GROUPS, TRAIN_ITEMS, trayKey, type TrayItem } from "../ui/tray-catalogue";
+import { INDUSTRY_ITEMS, TRAIN_ITEMS, trayKey, type TrayItem } from "../ui/tray-catalogue";
 import { EXPLAINERS, type Explainer } from "../ui/explainers";
 import type { CarKind, CarLook } from "../sim";
 import type { PieceTypeId } from "../track";
@@ -123,9 +123,9 @@ export const pictureFile = (r: Pick<Ref, "section" | "slug">): string => `${r.se
 const costFrom = (goods: Readonly<Record<string, number>>, coins = 0): Cost => ({ goods: Object.entries(goods).map(([kind, n]) => ({ kind, n })), coins });
 const priceOf = (rule: ThingRule | undefined): Cost => costFrom(rule?.cost ?? {}, rule?.coins ?? 0);
 
-/** Industries by the tray's order: depot pieces and the two props on the Industries shelf. */
+/** Industries by the tray's order: depot pieces and the two props on the Industries tab. */
 const industryItems = (): { item: TrayItem & { label: string }; thing: ThingId; slug: string }[] =>
-  INDUSTRY_GROUPS.flatMap((g) => g.items).flatMap((item): { item: TrayItem & { label: string }; thing: ThingId; slug: string }[] => {
+  INDUSTRY_ITEMS.flatMap((item): { item: TrayItem & { label: string }; thing: ThingId; slug: string }[] => {
     if (item.kind === "piece") return [{ item, thing: `piece:${item.type}` as ThingId, slug: slugOf(item.type.replace(/^depot-/, "")) }];
     if (item.kind === "prop") return [{ item, thing: `prop:${item.asset}` as ThingId, slug: slugOf(item.asset.replace(/^mech-/, "")) }];
     return [];
@@ -137,7 +137,7 @@ function vehicleItems(): { item: TrayItem; car: CarKind; look?: CarLook; label: 
   for (const item of TRAIN_ITEMS) {
     if (item.kind !== "train") continue;
     const looks = new Set(item.looks ?? []);
-    // One kind of car: a single car, or the metro and Royal trains (a motor car and its cars, in one look).
+    // One kind of car: a single car, or the metro, the Royal Train and the Flyer (a motor car and its cars, in one look).
     if (item.cars.length > 1 && !(looks.size === 1 && item.cars[0] === "engine")) continue;
     const car = item.cars[0];
     const look = [...looks][0];

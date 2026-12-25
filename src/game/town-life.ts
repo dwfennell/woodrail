@@ -6,16 +6,21 @@ import { LandEditor } from "../landscape/edit";
 import type { Town } from "../landscape";
 import { propsInRect } from "../props/placement";
 import { joinedByRoad } from "../roads/graph";
+import { ROW_CIVIC } from "../props/rows";
 import { addTownProps, fitScale, PLACE_MIN_FIT, setTownStoreys } from "../props/towns";
 import type { SignBadge } from "../render/landscape-view";
 import type { Footprint } from "../props/placement";
 import type { PropStore } from "../props/store";
-import { buildOnLots, changedBuildings, lotPoint, nextLots, type Lot } from "./town-growth";
+import { buildOnLots, changedBuildings, laysStreets, lotPoint, nextLots, type Lot } from "./town-growth";
 import { dueLandmarks } from "./landmarks";
 import { hasPostOffice, mailEveryAt, POST_TECH, SANDBOX_MAIL_LEVEL } from "./post";
-import { placeOf, planDone, planLacks, townPlaces, townSmiles, type Place } from "./places";
+import { placeOf, smileCap, planDone, planLacks, townPlaces, townSmiles, type Place } from "./places";
+import { withFairSmile } from "./fairs";
+import { visitSmile } from "./royal";
 import { grandLacks, growthCut, stageLacks } from "./grand";
-import { housesBy, LUXURIES, townStatus, type TownStatus } from "./towns";
+import { secretOfStop } from "./secrets";
+import { wonderAt, wonderLacks, wonderTake } from "./wonders";
+import { housesBy, STAPLES, townStatus, type TownStatus } from "./towns";
 import type { World } from "./world";
 
 /** How many goods a town has received in all (`total(receivedBy(…))`, without making the bag). */
@@ -63,12 +68,16 @@ export function growthOf(world: World, townId: number): Bag {
 /** A town's smiles (game/places.ts: its smiling places), 0 for a town not on the map. */
 export function smilesOf(world: World, townId: number): number {
   const town = world.landscape?.towns.find((t) => t.id === townId);
-  return town ? townSmiles(town) : 0;
+  // (And a fair's smile for its year: game/fairs.ts.)
+  // (And a royal visit's, for its month: game/royal.ts.)
+  if (!town) return 0;
+  const cap = smileCap(town);
+  return Math.min(cap, withFairSmile(world, townId, townSmiles(town), cap) + visitSmile(world, townId));
 }
 
 /** Where a town stands now: what counts toward its growth, less what its places cut (`townStatus`). */
 export function statusOf(world: World, townId: number): TownStatus {
-  return townStatus(growthOf(world, townId), smilesOf(world, townId), growthCut(world));
+  return townStatus(growthOf(world, townId), smilesOf(world, townId), growthCut(world, townId), world.economy.specialties.get(townId));
 }
 
 /** The badge a town's sign shows in Game mode: the first thing it still wants, and how far along it is. */
@@ -87,8 +96,8 @@ export interface TownLifeHost extends World {
   props: PropStore;
   /** Catalogue models' footprints, so growth keeps clear of placed models (none known: nothing in the way). */
   footprintOf(asset: string): Footprint | undefined;
-  /** Squares changed in these plots: redraw them. */
-  editLand(slots: readonly number[]): void;
+  /** Squares changed in these plots: redraw them (`roads`: street squares were laid too, so the road pieces as well). */
+  editLand(slots: readonly number[], roads?: boolean): void;
   propsChanged(): void;
   setSignBadge(townId: number, badge: SignBadge | null): void;
 }
@@ -152,6 +161,12 @@ export class TownLife {
   /** Goods went into a grand project since the last update (its stage may be done). */
   private grandIn = false;
 
+  /** The wonder's site whose halt this depot is (the summit's), or undefined: a few lookups, asked per unit offered. */
+  private wonderSite(d: DepotState): import("../landscape").SecretSite | undefined {
+    const site = secretOfStop(this.game, d);
+    return site && wonderAt(site) ? site : undefined;
+  }
+
   constructor(
     private readonly game: TownLifeHost,
     private readonly events: TownLifeEvents,
@@ -162,17 +177,18 @@ export class TownLife {
     this.levels.clear();
     this.shown.clear();
     this.statuses.clear();
-    // A town takes from trains only what it still wants for its next level: the rest rides on to the next town.
-    // (Made goods, furniture and tools, and everyday food, milk, bread and fruit, are always welcome: towns pay for
-    // them, wanted or not.)
+    // A town takes from trains only what it still wants for its next level: the rest rides on to the next town (spec
+    // 2026-11-27-towns-buy-what-they-need.md: Rookhurst took the bricks Dimbleby's cathedral was waiting for).
+    // (The staples, everyday food, cars, oil, water, toys and the post, are always taken: `STAPLES`.)
     // A school takes only what its research still lacks (`TownLifeEvents.school`; none: nothing).
     // (And a city's grand project under way takes what its stage lacks: game/grand.ts.)
+    // (A wonder's halt takes only what its stage under way lacks: game/wonders.ts.)
     this.game.economy.accepts = (d, kind) =>
-      d.role === "school" ? !!this.events.school?.(kind, d) : d.role !== "town" || placeLacks(this.game, d.townId, kind) > 0 || grandLacks(this.game, d.townId, kind) > 0 || this.wants(d.townId, kind) || LUXURIES.has(kind) || !!this.events.vanTakes?.(d, kind);
+      d.role === "school" ? !!this.events.school?.(kind, d) : d.role !== "town" ? true : this.wonderSite(d) ? wonderLacks(this.wonderSite(d)!, kind) > 0 : placeLacks(this.game, d.townId, kind) > 0 || grandLacks(this.game, d.townId, kind) > 0 || this.wants(d.townId, kind) || STAPLES.has(kind) || !!this.events.vanTakes?.(d, kind);
     // A grand project's goods go into its stage as they land, after the town's place under way has had its own.
     this.game.economy.grandTake = (d, kind) => {
-      for (const [id, plan] of this.game.economy.grandPlans) {
-        if (plan.townId !== d.townId || stageLacks(id, plan, kind) <= 0) continue;
+      for (const plan of this.game.economy.grandPlans.values()) {
+        if (plan.townId !== d.townId || stageLacks(plan.id, plan, kind) <= 0) continue;
         addTo(plan.got, kind, 1);
         this.grandIn = true;
         return true;
@@ -180,6 +196,11 @@ export class TownLife {
       return false;
     };
     this.grandIn = this.game.economy.grandPlans.size > 0;
+    this.game.economy.wonderStop = (d) => !!this.wonderSite(d);
+    this.game.economy.wonderTake = (d, kind) => {
+      const site = this.wonderSite(d);
+      return !!site && wonderTake(site, kind);
+    };
     // A place under way in a town takes the goods it lacks first, as they land (game/places.ts).
     this.game.economy.placeWants = (townId, kind) => placeLacks(this.game, townId, kind);
     this.game.economy.onPlaceGoods = (d) => this.placeGoods.add(d.townId);
@@ -188,7 +209,7 @@ export class TownLife {
     // A good its delivery van takes goes on the van's yard (roads spec D5): all of it if its own town doesn't want it,
     // else every other unit (the station shares with the town off the line, as a school shares a load).
     this.game.economy.toVan = this.events.vanTakes
-      ? (d, kind) => !!this.events.vanTakes?.(d, kind) && (!(this.wants(d.townId, kind) || LUXURIES.has(kind)) || !!this.events.vanShare?.(d))
+      ? (d, kind) => !!this.events.vanTakes?.(d, kind) && (!(this.wants(d.townId, kind) || STAPLES.has(kind)) || !!this.events.vanShare?.(d))
       : null;
     this.game.economy.onVanYard = this.events.vanYard ? (d) => this.events.vanYard?.(d) : null;
     // Towns post mail once Post office is learned, quicker the bigger they are (src/game/post.ts).
@@ -213,6 +234,8 @@ export class TownLife {
     for (const t of this.game.landscape.towns) this.game.setSignBadge(t.id, null);
     this.shown.clear();
     this.game.economy.accepts = null;
+    this.game.economy.wonderTake = null;
+    this.game.economy.wonderStop = null;
     this.game.economy.toVan = null;
     this.game.economy.onVanYard = null;
     this.game.economy.joinedByRoad = null;
@@ -266,7 +289,7 @@ export class TownLife {
       const had = this.had.get(town.id);
       if (had) {
         const gift = this.game.economy.grandGift.get(town.id);
-        const before = townStatus(gift ? plus(plus(had, bonus), gift) : plus(had, bonus), smilesOf(this.game, town.id), growthCut(this.game));
+        const before = townStatus(gift ? plus(plus(had, bonus), gift) : plus(had, bonus), smilesOf(this.game, town.id), growthCut(this.game, town.id), this.game.economy.specialties.get(town.id));
         for (const k of kindsOf(minus(received, had))) this.events.received(town, k, received[k]! - (had[k] ?? 0), before);
       }
       this.had.set(town.id, received);
@@ -337,7 +360,7 @@ export class TownLife {
     const level = this.levels.get(town.id) ?? 0;
     const slots = buildOnLots(g.landscape, town, [lot], level);
     addTownProps(g.landscape, g.props, (id) => this.levels.get(id) ?? 0);
-    g.editLand(slots);
+    g.editLand(slots, laysStreets([lot]));
     g.propsChanged();
     this.placeOpened();
     return lotPoint(g.landscape, lot);
@@ -350,12 +373,14 @@ export class TownLife {
   openFree(place: Place): Town[] {
     if (!place.opensFree) return [];
     const opened: Town[] = [];
+    const looks = new Set<string>([place.opensFree, ...Object.values(ROW_CIVIC[place.opensFree] ?? {})]);
     const dressed = new Map<number, string>();
     for (const p of this.game.props.all()) if (p.building !== undefined) dressed.set(p.building, p.asset);
     for (const town of this.game.landscape.towns) {
       if (place.onePerMap && opened.length > 0) break;
       if ((this.levels.get(town.id) ?? 0) < place.level || townPlaces(town).has(place.id)) continue;
-      const b = town.buildings.find((x) => !x.landmark && dressed.get(x.id) === place.opensFree);
+      // (Dressed as the place's model: in rows, as any of the models that one becomes by its lot.)
+      const b = town.buildings.find((x) => !x.landmark && looks.has(dressed.get(x.id) ?? ""));
       if (!b) continue;
       b.landmark = place.id;
       opened.push(town);
@@ -404,7 +429,7 @@ export class TownLife {
       for (const p of [...g.props.all()]) if (p.building !== undefined && changed.has(p.building)) g.props.remove(p.id);
       // New buildings in the styles of the town's size now (`extraStyles`).
       addTownProps(g.landscape, g.props, (id) => this.levels.get(id) ?? 0);
-      g.editLand(slots);
+      g.editLand(slots, laysStreets(lots));
     }
     // Some of its houses grow upward, the middle most, the edge and the new ones staying single-storey (issue #17):
     // only this town's props whose storeys change are redrawn.

@@ -1,0 +1,194 @@
+{
+  "complex-1.txt": {
+    "jams": 16,
+    "arrivals": 474,
+    "longestStand": 46,
+    "running": 4.47,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "complex-2.txt": {
+    "jams": 16,
+    "arrivals": 484,
+    "longestStand": 66,
+    "running": 4.49,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "complex-3.txt": {
+    "jams": 9,
+    "arrivals": 528,
+    "longestStand": 61,
+    "running": 4.7,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "dandelion.txt": {
+    "jams": 10,
+    "arrivals": 675,
+    "longestStand": 146,
+    "running": 8.69,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "rowan-1.txt": {
+    "jams": 26,
+    "arrivals": 423,
+    "longestStand": 155,
+    "running": 8.2,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "rowan-2.txt": {
+    "jams": 20,
+    "arrivals": 637,
+    "longestStand": 155,
+    "running": 8.33,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "rowan-3.txt": {
+    "jams": 7,
+    "arrivals": 680,
+    "longestStand": 146,
+    "running": 8.77,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "wren.txt": {
+    "jams": 18,
+    "arrivals": 336,
+    "longestStand": 155,
+    "running": 5.4,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "user-2026-11-21.txt": {
+    "jams": 18,
+    "arrivals": 322,
+    "longestStand": 173,
+    "running": 5.44,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "own-01-single-loops.txt": {
+    "jams": 17,
+    "arrivals": 54,
+    "longestStand": 102,
+    "running": 3.46,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "own-02-figure-eight.txt": {
+    "jams": 0,
+    "arrivals": 132,
+    "longestStand": 18,
+    "running": 4,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "own-03-terminus.txt": {
+    "jams": 16,
+    "arrivals": 69,
+    "longestStand": 113,
+    "running": 4.5,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "own-04-wye.txt": {
+    "jams": 27,
+    "arrivals": 78,
+    "longestStand": 131,
+    "running": 3.09,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "own-05-double-track.txt": {
+    "jams": 29,
+    "arrivals": 73,
+    "longestStand": 271,
+    "running": 4.06,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "own-06-double-close.txt": {
+    "jams": 30,
+    "arrivals": 71,
+    "longestStand": 271,
+    "running": 4.01,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "own-07-ring-opposite.txt": {
+    "jams": 1,
+    "arrivals": 147,
+    "longestStand": 155,
+    "running": 2.97,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "own-08-branch.txt": {
+    "jams": 4,
+    "arrivals": 106,
+    "longestStand": 61,
+    "running": 3.87,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "own-09-hill.txt": {
+    "jams": 33,
+    "arrivals": 119,
+    "longestStand": 163,
+    "running": 3.88,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "own-10-depots.txt": {
+    "jams": 2,
+    "arrivals": 90,
+    "longestStand": 43,
+    "running": 3.93,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "own-11-one-way.txt": {
+    "jams": 10,
+    "arrivals": 215,
+    "longestStand": 187,
+    "running": 3.66,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "own-12-big.txt": {
+    "jams": 54,
+    "arrivals": 77,
+    "longestStand": 207,
+    "running": 7.22,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "user-2026-11-22-two-train.txt": {
+    "jams": 0,
+    "arrivals": 178,
+    "longestStand": 9,
+    "running": 2,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "user-2026-11-26-clover-pink3.txt": {
+    "jams": 0,
+    "arrivals": 767,
+    "longestStand": 39,
+    "running": 10,
+    "firstBreak": null,
+    "seconds": 1800
+  },
+  "user-2026-11-26-sprocket-farm.txt": {
+    "jams": 0,
+    "arrivals": 1183,
+    "longestStand": 32,
+    "running": 10,
+    "firstBreak": null,
+    "seconds": 1800
+  }
+}

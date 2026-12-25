@@ -39,6 +39,19 @@ TOY = SimpleNamespace(
     teal="#2a8c8c",
 )
 
+# A gable roof's paint for the toy's own: a hair off it, so the game knows a roof and shingles it
+# (src/props/rows.ts, ROOF_PAINTS).
+ROOF_PAINT = {
+    "#c8442f": "#c54530",
+    "#2f6db5": "#2c69b2",
+    "#e6b52c": "#e3b22d",
+    "#3c8f4e": "#3a8c4b",
+    "#4a5560": "#47525d",
+    "#a8553a": "#a5523a",
+    "#2a2b2e": "#2f3034",
+    "#556a80": "#586d83",
+}
+
 # The game's space to Blender's: (x, y, z) -> (x, -z, y).
 C = Matrix(((1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 C_INV = C.inverted()
@@ -146,12 +159,18 @@ def _lathe_bm(profile, seg, arc=None):
     return bm
 
 
-def _rim(r_bottom, r_top, h, k):
+def _rim(r_bottom, r_top, h, k, lean=False):
     """A cylinder's profile, centred on its middle, its rims rounded by k."""
     hh = h / 2
     k = min(k, r_bottom * 0.45, r_top * 0.45 if r_top > 0.05 else k, hh * 0.45)
     if k < 0.04:
         return [(0.0, -hh), (r_bottom, -hh), (max(r_top, 0.0), hh), (0.0, hh)]
+    if lean:
+        pts = [(0.0, -hh), (r_bottom - k, -hh), (r_bottom, -hh + k)]
+        if r_top > 0.05:
+            pts += [(r_top, hh - k), (r_top - k, hh)]
+        pts.append((0.0, hh))
+        return pts
     pts = [(0.0, -hh)]
     for i in range(4):
         a = math.pi / 2 * i / 3
@@ -214,7 +233,7 @@ class Kit:
         seg = self._n(segments, max(rBottom, rTop))
         if self.lean:
             k = min(k, 0.3)
-        n = _turned(_lathe_bm(_rim(rBottom, rTop, h, k), seg), mat, "cyl", seg)
+        n = _turned(_lathe_bm(_rim(rBottom, rTop, h, k, self.lean), seg), mat, "cyl", seg)
         n.position.set(x, y + h / 2, z)
         return n
 
@@ -267,11 +286,11 @@ class Kit:
         n.position.set(x, y + length / 2 + r, z)
         return n
 
-    def ring(self, mat, r, tube, x=0, y=0, z=0, upright=False, arc=math.pi * 2, tube_segments=None):
+    def ring(self, mat, r, tube, x=0, y=0, z=0, upright=False, arc=math.pi * 2, tube_segments=None, segments=None):
         """A torus lying flat in x/z (upright: in the x/y plane), centred at (x, y, z); `arc` for part of one;
         `tube_segments` round its tube (by default by its size)."""
-        nu = _segs(32, r)
-        nv = tube_segments or _segs(12, tube, 0.6, 16)
+        nu = segments if segments is not None else (min(24, _segs(20, r)) if self.lean else _segs(32, r))
+        nv = tube_segments or (8 if self.lean else _segs(12, tube, 0.6, 16))
         full = arc >= math.pi * 2 - 1e-6
         steps = nu if full else max(4, math.ceil(nu * arc / (2 * math.pi)))
         bm = bmesh.new()
@@ -320,13 +339,16 @@ class Kit:
         verts = [e for e in ext["geom"] if isinstance(e, bmesh.types.BMVert)]
         bmesh.ops.translate(bm, vec=Vector((0, 0, depth)), verts=verts)
         bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-        n = _shape(bm, mat, "extrude", round_=min(bevel, depth / 2 - 0.02), seg=2)
+        n = _shape(bm, mat, "extrude", round_=min(bevel, depth / 2 - 0.02), seg=1 if self.lean else 2)
         n.position.set(x, y, z)
         return n
 
     def roof(self, mat, w, d, h, x=0, y=0, z=0, t=3):
         """A gable roof along x as one solid block, like a toy's: w long, d across, h high to the ridge, its underside on
         y, the eaves t deep; every edge well rounded."""
+        for own, roof in ROOF_PAINT.items():
+            if mat == toy.paint(own):
+                mat = toy.paint(roof)
         lip = min(t, h * 0.4)
         outline = [(-d / 2, 0), (d / 2, 0), (d / 2, lip), (0, h), (-d / 2, lip)]
         return self.at(self.extrude(mat, outline, w, 0, 0, 0, bevel=min(1.6, lip * 0.45, w / 4)), x, y, z, math.pi / 2)
@@ -361,9 +383,15 @@ class Kit:
         # A pivot named "slab" (exported as its own node, `<model>|slab|<n>`): a kit piece drawing the model over real
         # track leaves it out (src/render/props/library.ts, isSlab).
         g = Node("slab")
-        g.add(self.box(self.wood, length, 12, 40, 1.5))
+        # Same routed section as the TypeScript Kit and the concept track boards.
+        section = [(-19.3, 0), (19.3, 0), (20, 0.7), (20, 10.6), (18.6, 12)]
+        for c in (13, -13):
+            section.extend([(c + 3.4, 12), (c + 2.6, 9.7), (c + 1.9, 9.1),
+                            (c - 1.9, 9.1), (c - 2.6, 9.7), (c - 3.4, 12)])
+        section.extend([(-18.6, 12), (-20, 10.6), (-20, 0.7)])
+        g.add(self.at(self.extrude(self.wood, section, length, bevel=0), 0, 0, 0, math.pi / 2))
         for gz in (-13, 13):
-            g.add(self.box(self.cut, length - 0.2, 0.6, 6, 0, 0, 11.6, gz))
+            g.add(self.box(self.cut, length - 1, 0.55, 3.6, 0, 0, 8.85, gz))
         return self.at(g, x, y, z)
 
     def feltDisc(self, r, mat="felt"):

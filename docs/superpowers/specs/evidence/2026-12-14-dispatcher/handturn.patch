@@ -1,0 +1,125 @@
+diff --git a/src/economy/moves.ts b/src/economy/moves.ts
+index 1cf3215b..2c1fa49f 100644
+--- a/src/economy/moves.ts
++++ b/src/economy/moves.ts
+@@ -1361,6 +1361,7 @@ export class Moves {
+     if (u !== -1 && !short) {
+       if (this.stepAside(st, info, u)) return true;
+       this.h.hold(st, { kind: "section", engine: u });
++      st.waitSection = section;
+       return false;
+     }
+     const way = ahead ?? this.wayOn(st, info, { pieceId: st.exitPiece, entry: st.exitEntry }, -1, short);
+diff --git a/src/economy/sections.ts b/src/economy/sections.ts
+index 1259847e..f939db4b 100644
+--- a/src/economy/sections.ts
++++ b/src/economy/sections.ts
+@@ -235,6 +235,8 @@ export interface TrainState {
+   outBy: number;
+   /** The topology its slot and move are on (another: worked out afresh). */
+   topo: Topology;
++  /** Held for a section (`wait` "section"): which (`handWaits`); undefined: not so. */
++  waitSection?: number;
+   /** In a slot: the pieces from its front on to the slot's end (to see a train put down facing it). */
+   ahead: Set<number>;
+   /** When it last looked for a train facing it, and whether it's holding for one. */
+@@ -1253,6 +1255,7 @@ export class Sections {
+    */
+   private hold(st: TrainState, wait: BlockWait, policy: string | null = null): void {
+     st.policy = policy;
++    st.waitSection = undefined;
+     if (!st.wait) {
+       st.waitSince = this.sim.ticks;
+       st.passedBy?.clear();
+@@ -1458,6 +1461,20 @@ export class Sections {
+    * The pieces of the ways sections have booked for trains on no line (hand-run trains: their moves' steps), by piece:
+    * the train (engine) booked over it. The dispatcher grants no road one of them is booked onto (`HAND_BOOKED`).
+    */
++  handWaits(): { engine: number; by: number; since: number; pieces: ReadonlySet<number> }[] {
++    const out: { engine: number; by: number; since: number; pieces: ReadonlySet<number> }[] = [];
++    if (!this.enabled) return out;
++    for (const st of this.states.values()) {
++      if (st.waitSection === undefined || st.wait?.kind !== "section" || st.waitSince < 0 || this.host.lineOf(st.engine) >= 0) continue;
++      out.push({ engine: st.engine, by: st.wait.engine, since: st.waitSince, pieces: sectionPieces(st.topo, st.waitSection) });
++    }
++    return out;
++  }
++
++  /**
++   * (`handWaits` above: trains on no line (hand-run) held by sections for a section, and the train (engine) named, since
++   * when (tick), the section's pieces. The dispatcher gives them a turn (`HAND_TURN`).)
++   */
+   handBooked(): ReadonlyMap<number, number> {
+     const out = new Map<number, number>();
+     if (!this.enabled) return out;
+@@ -1887,3 +1904,19 @@ export class Sections {
+ }
+ 
+ const EMPTY: ReadonlySet<number> = new Set();
++
++const sectionPiecesOf = new WeakMap<Topology, Map<number, Set<number>>>();
++/** The pieces of section `s` of a topology (cached per topology). */
++function sectionPieces(topo: Topology, s: number): ReadonlySet<number> {
++  let m = sectionPiecesOf.get(topo);
++  if (!m) {
++    m = new Map();
++    for (const [p, x] of topo.sectionOf) {
++      let set = m.get(x);
++      if (!set) m.set(x, (set = new Set()));
++      set.add(p);
++    }
++    sectionPiecesOf.set(topo, m);
++  }
++  return m.get(s) ?? new Set();
++}
+diff --git a/src/routing/dispatcher.ts b/src/routing/dispatcher.ts
+index a8d49187..690c5541 100644
+--- a/src/routing/dispatcher.ts
++++ b/src/routing/dispatcher.ts
+@@ -221,6 +221,13 @@ export const BOOKED_TREE = { on: ((globalThis as { process?: { env: Record<strin
+ /** A routed train's way planned through its line's kept ways at points (the router's stickiness, `WayMemory`): ROUTE_KEEP=0 off. */
+ export const ROUTE_KEEP = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROUTE_KEEP !== "0" };
+ /** Hand-run trains' ways booked by sections taken in a decision, as grants are (`DispatcherHost.handBooked`): HAND_BOOKED=0 off. */
++/**
++ * A hand-run train sections have held `HAND_TURN_S` for a section this train is named in (it goes round non-stop, taking
++ * the section each time: ring1 2×mix opposed, the hand-run one stood in the loop for good, a deadlock), its turn: that
++ * section is taken in this train's decisions while it stands off it, so it waits short of it. HAND_TURN=0: off.
++ */
++export const HAND_TURN = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_TURN !== "0" };
++const HAND_TURN_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_TURN_S ?? 20);
+ export const HAND_BOOKED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOOKED !== "0" };
+ /** A train whose way on is a loop's other road that never joins its booked way again has its way built afresh (`deadBranch`); DEAD_BRANCH=0 off. */
+ export const DEAD_BRANCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_BRANCH !== "0" };
+@@ -378,6 +385,8 @@ export interface DispatcherHost {
+   /** Busy where it stands by its own choice (at a stop loading, its dwell; turning back): it asks for nothing. */
+   /** Sections' booked ways for hand-run trains, piece → engine (`HAND_BOOKED`). */
+   handBooked?(): ReadonlyMap<number, number>;
++  /** Hand-run trains sections hold for a section, the train named, since when, the section's pieces (`HAND_TURN`). */
++  handWaits?(): readonly { engine: number; by: number; since: number; pieces: ReadonlySet<number> }[];
+   /** A routed engine's line's kept ways at points (the router's `ways`), for its plan (`ROUTE_KEEP`). */
+   keep?(engine: number): KeepTest | undefined;
+   busy(train: Train, engine: number): boolean;
+@@ -1304,6 +1313,11 @@ export class Dispatcher {
+     // it as it comes (boxed in on a line with a passing loop: the routed train granted into the loop's side road, the
+     // hand-run one's way booked onto it from the other end, its points thrown; nose to nose).)
+     if (HAND_BOOKED.on && this.host.handBooked) for (const p of this.host.handBooked().keys()) taken.add(p);
++    if (HAND_TURN.on && this.host.handWaits) {
++      const mine = placed[k].pos[ts[k].at];
++      for (const w of this.host.handWaits())
++        if (w.by === engine && this.host.sim.ticks - w.since >= HAND_TURN_S * 120 && !mine.some((p) => w.pieces.has(p))) for (const p of w.pieces) taken.add(p);
++    }
+     for (const p of placed[k].pos[ts[k].at]) taken.delete(p);
+     // (`pathTo` while this move is decided: round the others where they stand and where they're granted.)
+     // (In a bigger stretch too, once it has stood `ROAD_FREE_WAIT_S` (`ROAD_FREE_LATE`): fuzz seed 149 with signals, 38
+diff --git a/src/routing/traffic.ts b/src/routing/traffic.ts
+index 21de6bbd..2f607411 100644
+--- a/src/routing/traffic.ts
++++ b/src/routing/traffic.ts
+@@ -186,6 +186,7 @@ export class Traffic {
+         drive: (train) => host.drive(train),
+         keep: (engine) => this.router.ways.of(host.owner(engine)),
+         handBooked: () => this.sections.handBooked(),
++        handWaits: () => this.sections.handWaits(),
+         // (A grant steers it at once, as a sections grant does: the router sets the points ahead.)
+         granted: (engine) => this.sections.steerSoon.add(engine),
+         lineOf: (engine) => host.lineOf(engine),

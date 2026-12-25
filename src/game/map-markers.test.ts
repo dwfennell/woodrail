@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { mapMarkers, RUIN_ICON, ruinMarkers, ruinMarkersKey, type RuinOnMap } from "./map-markers";
+import { CARGO, CARGO_KINDS } from "../economy/cargo";
+import { mapMarkers, RUIN_ICON, stockLine, ruinMarkers, ruinMarkersKey, type RuinOnMap } from "./map-markers";
 import { receivedBy } from "./town-life";
 import { townStatus } from "./towns";
 import { buildStarterWorld, landForSale, plotsAround, type World } from "./world";
@@ -7,6 +8,21 @@ import { declutterLabels } from "../ui/label-declutter";
 import mapViewSrc from "../ui/map-view.ts?raw";
 
 describe("map markers", () => {
+  it("a warehouse's or harbour's label lists only the goods it holds, or Empty; an industry keeps its zeros", () => {
+    const piles = new Array(CARGO_KINDS.length).fill(0);
+    piles[CARGO.planks.index] = 72;
+    piles[CARGO.paint.index] = 5;
+    for (const role of ["warehouse", "harbour"] as const) {
+      const line = stockLine(role, piles);
+      expect(line).toContain("Planks 72");
+      expect(line).toContain("Paint 5");
+      expect(line).not.toMatch(/ 0( ·|$)/);
+      expect(stockLine(role, new Array(CARGO_KINDS.length).fill(0))).toBe("Empty");
+    }
+    expect(stockLine("sawmill", new Array(CARGO_KINDS.length).fill(0))).toMatch(/Logs 0 · .*Planks 0/);
+  });
+
+
   it("point out every town with what it wants, and every depot with its stock", () => {
     const w = buildStarterWorld();
     w.economy.delivered.set(w.landscape.towns[0].id, 6);

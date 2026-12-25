@@ -89,7 +89,7 @@ if (laid.terminus !== null) {
     if (!d) return null;
     return { id: d.id, role: d.role, town: d.townId, halt: w.world.economy.isHalt(d), name: routeStops(w.world).find((s) => s.depotId === d.id)?.name };
   }, laid.terminus);
-  check("the terminus is a stop of the town it's by, on the route stops by name", !!stop && stop.role === "town" && stop.halt && stop.name === `${laid.town} terminus`, JSON.stringify(stop));
+  check("the terminus is a stop of the town it's by, on the route stops by name", !!stop && stop.role === "town" && stop.halt && stop.name === `${laid.town} Terminus`, JSON.stringify(stop));
 
   // 3. A coach train routed between the first town's station and the terminus: riders counted.
   const r = await p.evaluate(async ({ terminus, depotId }) => {

@@ -1,5 +1,6 @@
 import type { TownLedger } from "../game/town-ledger";
 import type { TownTab } from "../game/town-next";
+import { el } from "./dom";
 
 /** What the card's rows and buttons do when tapped. */
 export interface LedgerActions {
@@ -28,13 +29,6 @@ export interface NextUpView {
   title: string;
   sub: string;
   button?: { label: string; paint: "go" | "blue"; cls: string; act(): void };
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
 }
 
 /** A row of the ledger: what it is on the left, a word on it on the right (a button if it goes somewhere). */
@@ -171,8 +165,9 @@ export function drawLedger(box: HTMLElement, v: TownLedger, tabs: readonly TownT
   g.append(goods);
   // (Said by Next up already when it's the town's first need.)
   if (v.holding && !(next && next.tab === "grow" && next.button)) g.append(needRow(v, on));
+  // (What it pays for first, then the staples it buys besides: spec 2026-11-27-towns-buy-what-they-need.md.)
+  g.append(el("p", "ledger-pay", "Buys only what it needs to grow, for a place it's building, or for a grand project. Trains carry the rest on"));
   if (v.buys) g.append(el("p", "ledger-buys", v.buys));
-  g.append(el("p", "ledger-pay", "Full pay for goods it needs, half for others."));
 
   // Station: what the town has (school, market, road, vans, buses, post, the station), then the lines that call.
   const st = panes.station;
@@ -188,6 +183,8 @@ export function drawLedger(box: HTMLElement, v: TownLedger, tabs: readonly TownT
     if (v.bus) rows.append(row("Bus", v.bus));
     if (v.post) rows.append(row("Post", v.post));
     if (v.station) rows.append(row("Station", `${v.station.waiting} of ${v.station.room} waiting · ${v.station.carried} carried in all`));
+    if (v.station?.to) rows.append(row("Going to", v.station.to));
+    if (v.draws) rows.append(row("Draws people", v.draws));
     if (rows.childElementCount > 0) st.append(rows);
     if (v.lines.length > 0) {
       const chips = el("div", "ledger-lines");

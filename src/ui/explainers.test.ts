@@ -44,11 +44,20 @@ describe("explainers", () => {
       }
   });
 
-  it("Signals covers blocks, pairs, where to put them, the three modes and routes", () => {
+  it("Signals covers blocks, pairs and one way, where to put them, the three modes and routes", () => {
     const s = explainer("signals");
     const words = s.sections.map((x) => `${x.heading} ${x.text}`).join(" ");
-    for (const w of ["block", "pairs", "loop", "passing", "Auto", "Always red", "Always green", "crash", "route"]) expect(words).toContain(w);
-    expect(s.seeAlso).toContain("routes");
+    for (const w of ["block", "lit track", "pair", "One way", "loop", "passing", "not inside", "one train apart", "Auto", "Always red", "Always green", "crash", "route"]) expect(words).toContain(w);
+    expect(words).not.toContain("a tap on the signal does too");
+    expect(s.seeAlso).toEqual(expect.arrayContaining(["routes", "loops"]));
+  });
+
+  it("Routes covers planning, points, stop ticks, sharing a line and passing by", () => {
+    const r = explainer("routes");
+    expect(r.sections).toHaveLength(4);
+    const words = r.sections.map((x) => `${x.heading} ${x.text}`).join(" ");
+    for (const w of ["Plan a route", "points", "Drop", "Pick up", "Wait to fill", "Add a train", "Run a line", "+ Pass by"]) expect(words).toContain(w);
+    expect(r.seeAlso).toEqual(expect.arrayContaining(["signals", "loops"]));
   });
 
   it("the Signal on the tray has one, and the old signal piece too", () => {
@@ -63,6 +72,6 @@ describe("explainers", () => {
 
   it("every tray key it lists is a real key shape, and leads to an explainer", () => {
     expect(explainedKeys()).toContain(trayKey(SIGNAL_ITEM));
-    for (const k of explainedKeys()) expect(k).toMatch(/^(signal|piece:[\w-]+|tool:\w+|road:[\w-]+|prop:[\w-]+|train:.+)$/);
+    for (const k of explainedKeys()) expect(k).toMatch(/^(signal(:one-way)?|piece:[\w-]+|tool:\w+|road:[\w-]+|prop:[\w-]+|train:.+)$/);
   });
 });

@@ -8,6 +8,7 @@ import {
   solveParentPose,
   transformPose,
   type Layout,
+  type PlacedPiece,
   type PieceTypeId,
   type Pose,
   type SignalStyle,
@@ -20,8 +21,6 @@ interface PieceRecord {
   pose: Pose;
   y: number;
   flipped: boolean;
-  /** Its switch state, if not 0 (a turntable's deck's road, a lift's platform at its high end): put back with it. */
-  switchState?: number;
 }
 
 interface Command {
@@ -149,6 +148,12 @@ export class Editor {
    */
   onTrainOn: ((pieceId: number) => void) | null = null;
 
+  /**
+   * Asked about each piece an undo or redo puts back or moves, as it would then lie: a reason refuses the step
+   * (`onRefused` is told), the history kept as it was. Game mode: the town has built there since.
+   */
+  refusePiece: ((piece: PlacedPiece) => string | null) | null = null;
+
   /** Called when an undo or redo was refused by the edit itself (`Command.refuse`: a restore's redo short of coins). */
   onRefused: ((why: string) => void) | null = null;
 
@@ -169,13 +174,13 @@ export class Editor {
    * puts it back, `redo` makes it again. Nothing is told now (the caller has shown it); undone or redone,
    * `onRoutesChange`.
    */
-  recordRoutes(c: { redo(): void; undo(): void }): void {
-    this.push({ do: c.redo, undo: c.undo, routes: true });
+  recordRoutes(c: { redo(): void; undo(): void; refuse?: (way: "undo" | "redo") => string | null }): void {
+    this.push({ do: c.redo, undo: c.undo, routes: true, ...(c.refuse ? { refuse: c.refuse } : {}) });
   }
 
-  /** Record a land edit, already done (by the caller, who redrew it), as one undo step. `slots` gives its plots. */
-  recordLand(c: { do(): void; undo(): void; slots: () => number[] }): void {
-    this.push({ do: c.do, undo: c.undo, land: c.slots });
+  /** Record a land edit, already done (by the caller, who redrew it), as one undo step. `slots` gives its plots. `refuse` as `Command`'s. */
+  recordLand(c: { do(): void; undo(): void; slots: () => number[]; refuse?: (way: "undo" | "redo") => string | null }): void {
+    this.push({ do: c.do, undo: c.undo, land: c.slots, ...(c.refuse ? { refuse: c.refuse } : {}) });
     this.onPropsChange?.();
   }
 
@@ -331,18 +336,16 @@ export class Editor {
       do: () => {
         for (const r of recs) this.layout.removePiece(r.id);
         pieces.forEach((p, i) => {
-          if (ids[i] === undefined) ids[i] = this.layout.addPiece(p.type, p.pose, p.y, p.flipped);
-          else this.layout.restorePiece(ids[i], p.type, p.pose, p.y, p.flipped);
-          // (A switch put in for one taken up is set to the old line's way.)
-          if (p.state) this.layout.setSwitchState(ids[i], p.state);
-          if (p.pinOf !== undefined && pinned.has(p.pinOf)) this.layout.setPinned(ids[i], true);
+          if (ids[i] === undefined) {
+            ids[i] = this.layout.addPiece(p.type, p.pose, p.y, p.flipped);
+            // (A switch put in for one taken up is set to the old line's way. Only now: put back, it's as last thrown and pinned.)
+            if (p.state) this.layout.setSwitchState(ids[i], p.state);
+            if (p.pinOf !== undefined && pinned.has(p.pinOf)) this.layout.setPinned(ids[i], true);
+          } else this.layout.restorePiece(ids[i], p.type, p.pose, p.y, p.flipped);
         });
       },
       undo: () => {
-        for (let i = ids.length - 1; i >= 0; i--) {
-          this.layout.setPinned(ids[i], false);
-          this.layout.removePiece(ids[i]);
-        }
+        for (let i = ids.length - 1; i >= 0; i--) this.layout.removePiece(ids[i]);
         for (const r of recs) this.restore(r);
       },
       seats: () => [...ids],
@@ -711,20 +714,34 @@ export class Editor {
 
   /**
    * One way of an undo step (`go`), put straight back (`back`) and refused if it disturbed a held lift, or track a
-   * train is on (QA: undoing a line a train had rolled onto derailed it, cargo spilt).
+   * train is on (QA: undoing a line a train had rolled onto derailed it, cargo spilt), or put track back where it
+   * can't go any more (`refusePiece`).
    */
   private step(c: Command, go: () => void, back: () => void): boolean {
     const track = c.parts ? c.parts.some((p) => !(p.props || p.land || p.roads || p.signals || p.routes)) : !(c.props || c.land || c.roads || c.signals || c.routes);
     const held = track ? this.held() : null;
     const under = track ? this.underTrains() : null;
+    const before = track && this.refusePiece ? new Map([...this.layout.pieceIds()].map((id) => [id, this.layout.getPiece(id)])) : null;
     go();
     const lift = held ? this.disturbed(held, c) : -1;
     const train = lift === -1 && under ? this.disturbed(under, c) : -1;
-    if (lift === -1 && train === -1) return true;
+    const why = lift === -1 && train === -1 && before ? this.refusedPiece(before) : null;
+    if (lift === -1 && train === -1 && why === null) return true;
     back();
-    if (lift !== -1) this.onHeld?.(lift);
+    if (why !== null) this.onRefused?.(why);
+    else if (lift !== -1) this.onHeld?.(lift);
     else this.onTrainOn?.(train);
     return false;
+  }
+
+  /** Why a piece that wasn't there, or not as it lies now, `before` can't be there (`refusePiece`), or null. */
+  private refusedPiece(before: ReadonlyMap<number, PlacedPiece | undefined>): string | null {
+    for (const id of this.layout.pieceIds()) {
+      const p = this.layout.getPiece(id)!;
+      const why = before.get(id) === p ? null : this.refusePiece!(p);
+      if (why) return why;
+    }
+    return null;
   }
 
   /** The pieces a train (on the rails) is on, under a wheel or a car between them, or null for none. */
@@ -927,15 +944,12 @@ export class Editor {
   private record(id: number): PieceRecord | null {
     const p = this.layout.getPiece(id);
     if (!p) return null;
-    const rec: PieceRecord = { id, type: p.type, pose: { ...p.pose }, y: p.y, flipped: p.flipped };
-    const state = this.layout.switchState(id);
-    if (state !== 0) rec.switchState = state;
-    return rec;
+    return { id, type: p.type, pose: { ...p.pose }, y: p.y, flipped: p.flipped };
   }
 
-  /** Put a piece taken up back as it was (its switch state too: a lift's platform where it stood). */
+  /** Put a piece taken up back as it was (its switch state and pin too: `Layout.restorePiece`). */
   private restore(r: PieceRecord): void {
-    if (this.layout.restorePiece(r.id, r.type, r.pose, r.y, r.flipped) && r.switchState !== undefined) this.layout.setSwitchState(r.id, r.switchState);
+    this.layout.restorePiece(r.id, r.type, r.pose, r.y, r.flipped);
   }
 
   /**

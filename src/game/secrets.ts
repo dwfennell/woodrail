@@ -1,8 +1,9 @@
 import type { DepotState } from "../economy";
-import { addTrackPoints, CELL, frameOf, SITE_BODY, SITE_STRIP, worldToFrame, type Landscape, type SecretSite } from "../landscape";
-import { appendPiece, connectorRef, isSecretKit, SECRET_NAMES, secretKindOf, secretKitOf, type Layout, type PieceTypeId } from "../track";
+import { addTrackPoints, CELL, frameOf, MAX_HEIGHT, SITE_BODY, SITE_STRIP, worldToFrame, type Landscape, type SecretSite } from "../landscape";
+import { appendPiece, connectorRef, isSecretKit, RISER_HEIGHT, SECRET_NAMES, secretKindOf, secretKitOf, type Layout } from "../track";
 import type { Progress } from "./progress";
 import type { World } from "./world";
+import { say } from "../i18n";
 
 /**
  * Secrets on the map, in play (spec docs/superpowers/specs/2026-11-05-character-and-goals.md, "Secret sites"; where
@@ -24,7 +25,7 @@ export const TOURIST_TIERS = [25, 100, 250] as const;
 export const TOURIST_COUNT = "tourists";
 
 /** A secret's name (found) and its halt's. */
-export const secretName = (site: Pick<SecretSite, "kind">): string => SECRET_NAMES[site.kind].name;
+export const secretName = (site: Pick<SecretSite, "kind">): string => say(SECRET_NAMES[site.kind].name);
 export const haltName = (site: Pick<SecretSite, "kind">): string => `${secretName(site)} halt`;
 
 /**
@@ -68,6 +69,9 @@ export function secretsReached(world: Pick<World, "layout" | "landscape">): Secr
   return out;
 }
 
+/** How high a site stands (mm): the summit on its peak's top, the rest on the felt. */
+export const siteLevel = (site: Pick<SecretSite, "kind">): number => (site.kind === "summit" ? MAX_HEIGHT * RISER_HEIGHT : 0);
+
 /** The kit piece of a found site's halt on the layout (at its pose), or undefined. */
 export function haltPieceOf(layout: Layout, site: SecretSite): number | undefined {
   const type = secretKitOf(site.kind);
@@ -86,7 +90,8 @@ export function findSecret(world: Pick<World, "layout" | "landscape">, site: Sec
   site.found = true;
   const have = haltPieceOf(world.layout, site);
   if (have !== undefined) return have;
-  const id = world.layout.addPiece(secretKitOf(site.kind), site.piece, 0);
+  // (The summit's halt on its peak's top: src/landscape/secrets.ts's `peakOf`.)
+  const id = world.layout.addPiece(secretKitOf(site.kind), site.piece, siteLevel(site));
   appendPiece(world.layout, "buffer", false, connectorRef(id, 1));
   return id;
 }
@@ -97,6 +102,17 @@ export function secretOfStop(world: Pick<World, "layout" | "landscape">, d: Pick
   const kind = p && secretKindOf(p.type);
   if (!kind) return undefined;
   return (world.landscape.secrets ?? []).find((s) => s.kind === kind && Math.hypot(s.piece.x - p.pose.x, s.piece.z - p.pose.z) < 0.5);
+}
+
+/** A found site's halt piece (the kit the game laid on it), or −1: not found yet, or its halt taken up. */
+export function haltOfSite(world: Pick<World, "layout">, site: SecretSite): number {
+  if (!site.found) return -1;
+  const type = secretKitOf(site.kind);
+  for (const id of world.layout.pieceIds()) {
+    const p = world.layout.getPiece(id);
+    if (p && p.type === type && Math.hypot(site.piece.x - p.pose.x, site.piece.z - p.pose.z) < 0.5) return id;
+  }
+  return -1;
 }
 
 /** The secret site a halt piece is (by its id), or undefined. */
@@ -120,9 +136,6 @@ export function noteTrip(world: Pick<World, "layout" | "landscape">, p: Progress
   return site;
 }
 
-/** Is this piece a found secret's halt (fixed: the game laid it, and it can't be moved or taken up)? */
-export const isSecretHalt = (type: PieceTypeId): boolean => isSecretKit(type);
-
 /** The secret site standing on a square (a hidden one or found), or undefined. */
 export function secretAt(land: Landscape, x: number, z: number): SecretSite | undefined {
   for (const s of land.secrets ?? []) if (near(s, x, z, 0)) return s;
@@ -139,6 +152,7 @@ const HINTS: Record<SecretSite["kind"], string> = {
   shipwreck: "A dark hull on the sand, half buried. Lay track to it to find it.",
   stones: "Great grey stones, fallen in a ring. Lay track to it to find it.",
   footprint: "A pond in a very odd shape. Lay track to it to find it.",
+  summit: "The tallest hill on the map, a hotel waiting on its top. Its card says when it opens.",
 };
 
 /** What's said when a site is found (its toast's second line). */
@@ -147,8 +161,9 @@ const FOUND: Record<SecretSite["kind"], string> = {
   castle: "Red roofs, banners, the drawbridge down to its own halt. Day-trippers ride out.",
   lake: "The mist lifts: a waterfall, a temple on the island, swans. Its halt takes boating parties.",
   shipwreck: "A whole galleon on the beach, and a chest of gold. Tourists ride out to see her.",
-  stones: "The stones stand again. Visitors come from every town, most at midsummer.",
+  stones: "The stones stand again. Visitors come from every town.",
   footprint: "Ducks on the pond, the giant's staff, a look-out tower. Families come to picnic.",
+  summit: "Its halt's laid on the peak: bring the hotel's goods up by train, a stage at a time.",
 };
 
 /** A hidden site's card: a guess at what it is, and how to find it. */

@@ -1,11 +1,12 @@
-import { getPieceDef, isKit, isSecretKit, LOOKOUT_KIT, METRO_KIT, MAX_CONNECTORS, OBSERVATORY_KIT, pathLength, pieceOfRef, pointsWayFrom, type Layout } from "../track";
-import { ACCELERATION, SIM_DT, SIM_HZ, type Cursor, type Sim, type Train } from "../sim";
+import { connectorRef, DOUBLE_TRACK_SPACING, getPieceDef, indexOfRef, isKit, MAX_CONNECTORS, pathLength, pieceOfRef, pointsWayFrom, type Layout } from "../track";
+import { ACCELERATION, reachCap, SIM_DT, SIM_HZ, trainKey, type Sim, type Train } from "../sim";
+import { HaulLog } from "./history";
 import { LineTally } from "./line-tally";
 
 /** A game month in sim ticks (calendar.ts's `MONTH_S`, 120 s): the span the Lines list counts a line's loads over. */
 export const LINE_TALLY_TICKS = 120 * SIM_HZ;
-import { CARGO, CARGO_KINDS, CARGO_SLOTS, canCarry, POSTAL, type CargoKind } from "./cargo";
-import { ticks, CRANE_TICKS, CRAWL_SPEED, PILE_CAP, WAGON_CAPACITY } from "./constants";
+import { CARGO, CARGO_KINDS, CARGO_SLOTS, canCarry, type CargoKind } from "./cargo";
+import { ticks, CRANE_RUN, CRANE_TICKS, CRAWL_SPEED, WAGON_CAPACITY } from "./constants";
 import { Spacing } from "./spacing";
 import type { Bag } from "./goods";
 import { KitStops } from "./kit-stops";
@@ -15,17 +16,28 @@ import { Stalls } from "./stalls";
 import { Breakdown } from "./breakdown";
 import { next as nextPiece, SEARCH, waysFrom } from "../routing/graph";
 import { Router } from "../routing/router";
-import { aimOf, lapAims, passVias, ranOnto, resetVias, skipVias, viaDone } from "../routing/via";
+import { Dispatcher } from "../routing/dispatcher";
+import { Traffic } from "../routing/traffic";
+import { aimOf, lapAims, ranOnto, skipVias, viaDone } from "../routing/via";
 import { RoadVehicles } from "../roads/vehicles";
 import { driveOf } from "../sim/train-cars";
 import { addTo } from "./goods";
+import type { DepotRole, KitDepotRole } from "../lib/depot-role";
+import { hasYardCrane, yardMachinesOn, type YardBoosts, type YardIn } from "./yard-machines";
+import { Passengers, type Riders } from "./riders";
+import { RouteAdvance, stopsKey } from "./route-advance";
+import { sortsMail, StopPlan } from "./stop-plan";
+import * as pullUp from "./pull-up";
+export { AIRPORT_LOUNGE, AIRSHIP_SEATS, ANYWHERE, loungeCap, riderStop, type Riders } from "./riders";
+import { capAt, Production, RECIPES } from "./production";
+export { capAt, capOf, MAX_SHEDS, pilesOf, RECIPES, roomFor, SHED_CAP, SORT_SECONDS, WORKSHOP_CAP, type Recipe } from "./production";
 
+/** The dispatcher plans a train into the depot track it's sent to (`trackFor`), not the depot's own piece; `YARD_TRACKS=0` off, to measure. */
+export const TRACKS_IN_DISPATCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).YARD_TRACKS !== "0" };
 const NONE = 0;
 const CRAWLING = 1;
 const HALTED = 2;
-/** A wagon centre this close to the crane point (mm) counts as under the crane. */
-const AT_CRANE = 0.5;
-/** A train crawling through a depot that has stood still this long is held up short of the crane. */
+/** A train running in to its pull-up spot that has stood still this long is held up short of it (served where it stands). */
 const STUCK_TICKS = ticks(1);
 /** A rider gets on or off a coach in this time. */
 const RIDER_TICKS = ticks(0.3);
@@ -40,14 +52,47 @@ interface Service {
    * with several tracks is its own object (its own piece and crane), so two trains are worked at once. Null: none.
    */
   depot: DepotState | null;
-  /** The car under the crane while halted. */
+  /** The car the crane is working on while halted (−1: choosing the next, or only coaches at work). */
   carId: number;
   /** Ticks into the current crane move. */
   ticks: number;
-  /** Ticks it has stood still while crawling (held up short of the crane). */
+  /** Ticks it has stood still while running in (held up short of its pull-up spot). */
   still: number;
+  /** Has it stood for the crane this visit (pulled up, or stood where it was)? Then it doesn't move again for it. */
+  stood?: boolean;
+  /**
+   * Halted short of its pull-up spot (a train ahead, a buffer) with nothing moved for it yet: once the way is clear it
+   * pulls up (`depotCap`); if it stays held, it's served where it stands.
+   */
+  waitUp?: boolean;
+  /** Has anything been moved for it this visit (a unit, a rider, the crane's run to it)? */
+  served?: boolean;
+  /** The crane's run along the train to `carId`: ticks left (−1: not begun), of `runOf`, from and to (along the depot). */
+  run: number;
+  runOf: number;
+  /** Ticks the crane's current move takes (`moveTicks`: quicker for a good a yard machine there suits). */
+  moveOf: number;
+  runFrom: number;
+  runTo: number;
+  /** Ticks toward the next rider getting off or on (every coach at once). */
+  riderTicks: number;
+  /**
+   * How much further on than the depot's far end its nose pulls up, so its tail clears points behind (`pullUpExtra`):
+   * worked out once a visit, as its nose first runs onto the depot (−1: not yet).
+   */
+  extra: number;
+  /**
+   * Standing for the crane with some of it on points or a crossing: no spot there clears them (the depot too short for
+   * it, a signal or points just past its far end). Found as it halts; it doesn't move till it goes. Said on its card.
+   */
+  onPoints?: boolean;
   /** Cars already served (or sent on) during this visit. */
   readonly done: Set<number>;
+  /**
+   * Goods (a bit each, `CARGO[kind].index`) it has left at the depot this visit: it takes none of them back on the same
+   * visit, though the stops ahead found room meanwhile (a warehouse's buffer, `buffersAt` then `picksAt`).
+   */
+  dropped?: number;
   /** Has it halted at the depot this visit (a "halted" station event said so, and a "left" one is owed)? */
   halted?: boolean;
   /**
@@ -57,60 +102,12 @@ interface Service {
   turnAt?: number;
 }
 
-export type DepotRole = "forest" | "sawmill" | "town" | "workshop" | "farm" | "mill" | "quarry" | "warehouse" | "mine" | "foundry" | "carpenter" | "smithy" | "power" | "harbour" | "school" | "dairy" | "bakery" | "orchard" | "juicer" | "creamery" | "icecream" | "brickworks" | "carworks" | "oilwell" | "waterpump" | "beetfield" | "jamworks" | "chocworks" | "flowerfield" | "dyeworks" | "glassworks" | "toyworks" | "postoffice" | "landing" | "slip" | "boatyard" | "shipyard" | "airport" | "mast" | KitDepotRole;
-
-/** Most riders waiting in an airport's lounge for a plane (Game mode: src/game/airports.ts). Full, coaches keep them. */
-export const AIRPORT_LOUNGE = 12;
-/** Seats on the airship at a mooring mast (Game mode: src/game/airship.ts): riders board till it's full. */
-export const AIRSHIP_SEATS = 8;
-
-/** How many riders can wait at an airport or a mast (0: anything else). */
-export function loungeCap(d: Pick<DepotState, "role">): number {
-  return d.role === "airport" ? AIRPORT_LOUNGE : d.role === "mast" ? AIRSHIP_SEATS : 0;
-}
-
-/**
- * Sandbox's cargo machines (kit pieces with a `depot`: src/track/kits.ts): a loader with an endless heap of one good,
- * and an unloader whose goods vanish into it. Sandbox has no industries to feed, so one of each makes a goods line.
- */
-export type KitDepotRole = "loader-log" | "loader-grain" | "loader-coal" | "loader-planks" | "unloader";
+export type { DepotRole, KitDepotRole } from "../lib/depot-role";
+export { STORE_MODES, stockLevel, storeLetsIn, storeLetsOut, storeListed, storeModeOf, type StoreMode } from "./store-mode";
+import { storeLetsIn, storeLetsOut, type StoreMode } from "./store-mode";
 
 /** The kit depot roles (for saves, and to tell them from industries'). */
 export const KIT_DEPOT_ROLES: readonly KitDepotRole[] = ["loader-log", "loader-grain", "loader-coal", "loader-planks", "unloader"];
-
-/**
- * What a kind of depot does: the goods trains bring it (unloaded onto its piles), the goods it gives them, and what it
- * makes by itself, a cycle at a time. One row per kind of industry: a new one is a row here (and a model).
- */
-export interface Recipe {
-  readonly takes: readonly CargoKind[];
-  /**
-   * Goods it takes only while the mode says some are owed (`Economy.owes`), and only as many: a workshop's stone, for
-   * a harbour's price. It keeps a pile of each. None owed (or no mode to say: Sandbox), trains keep them.
-   */
-  readonly owed?: readonly CargoKind[];
-  readonly gives: readonly CargoKind[];
-  /**
-   * One cycle every `seconds` (at rate 1): uses `uses` from its piles, adds `makes` to them. Runs while it has what it
-   * uses and room for what it makes. `eats`: uses one of whatever it has of `takes` (a town using up its goods).
-   */
-  readonly cycle?: { readonly uses: Bag; readonly makes: Bag; readonly seconds: number; readonly eats?: boolean };
-  /** Most units each pile holds (default `PILE_CAP`). */
-  readonly cap?: number;
-  /** Serves only routed trains, at their stops (it takes and gives the same goods: a train must say which). */
-  readonly routedOnly?: boolean;
-  /** Its piles of what it gives never run down (a Sandbox loader's endless heap): kept full. */
-  readonly endless?: boolean;
-  /** What it takes vanishes into it (a Sandbox unloader): its piles stay empty, so it always has room. */
-  readonly sink?: boolean;
-}
-
-/**
- * Most planks (and iron) a workshop's yard holds: enough for the dearest blueprint or building (30 planks), so one
- * workshop can pay for any of them. (At 12, a blueprint of 14 planks or more could never be paid, and the planks kept
- * for it starved the towns.)
- */
-export const WORKSHOP_CAP = 30;
 
 /**
  * The share of a train's load of a good (as it left the last depot it loaded that good at) a school may take on that
@@ -121,156 +118,12 @@ export const WORKSHOP_CAP = 30;
  */
 export const SCHOOL_SHARE = 0.6;
 
-/** Ticks between looks at the towns' mail (a second's worth). */
-const MAIL_LOOK = Math.round(1 / SIM_DT);
-/**
- * Seconds of running a sorting van takes per sack of mail on it (Game mode's Sorting van): its whole load turns to post
- * once it has run that long for each sack. Slower than a post office (10 s a sack, `RECIPES.postoffice`), and only while
- * its train is moving, so the van saves the stop but not the time.
- */
-export const SORT_SECONDS = 15;
-
-export const RECIPES: Record<DepotRole, Recipe> = {
-  forest: { takes: [], gives: ["log"], cycle: { uses: {}, makes: { log: 1 }, seconds: 15 } },
-  sawmill: { takes: ["log"], gives: ["planks"], cycle: { uses: { log: 1 }, makes: { planks: 1 }, seconds: 8 } },
-  // A town also posts mail (Game mode, once Post office is learned: `Economy.mailEvery`) and takes the sorted post.
-  town: { takes: ["planks", "flour", "stone", "iron", "furniture", "tools", "milk", "bread", "fruit", "juice", "cheese", "icecream", "bricks", "autos", "fish", "oil", "water", "sugar", "jam", "chocolate", "flowers", "paint", "toys", "glass", "post"], gives: ["mail"], cycle: { uses: {}, makes: {}, seconds: 30, eats: true } },
-  // Takes goods in to make things from (Game mode's crafting draws on its pile; it makes nothing by itself).
-  // Stone only while a harbour's price still needs some at the workshop (`owed`, `Economy.owes`): it isn't a building
-  // good, so it isn't kept for its own sake, and doesn't take the towns' stone.
-  // (And paint for your own colours on trains, once Paint your trains is learned: `owed`, game/crafting.ts's `shopOwes`.)
-  workshop: { takes: ["planks", "iron"], owed: ["stone", "paint"], gives: [], cap: WORKSHOP_CAP },
-  // The farm chain (Game mode): a farm yard by the fields fills hoppers with grain; a mill grinds it into flour.
-  farm: { takes: [], gives: ["grain"], cycle: { uses: {}, makes: { grain: 1 }, seconds: 12 } },
-  mill: { takes: ["grain"], gives: ["flour"], cycle: { uses: { grain: 1 }, makes: { flour: 1 }, seconds: 8 } },
-  // The dairy chain (tech-tree I3, I4): a dairy farm's cows give milk; a bakery bakes bread of flour and milk, the
-  // first recipe of two goods brought from two chains. An orchard's trees give fruit. Towns take all three.
-  dairy: { takes: [], gives: ["milk"], cycle: { uses: {}, makes: { milk: 1 }, seconds: 12 } },
-  bakery: { takes: ["flour", "milk"], gives: ["bread"], cycle: { uses: { flour: 1, milk: 1 }, makes: { bread: 1 }, seconds: 10 } },
-  orchard: { takes: [], gives: ["fruit"], cycle: { uses: {}, makes: { fruit: 1 }, seconds: 14 } },
-  // The next nodes (tech-tree spec, 2026-11-02): a juice works presses an orchard's fruit into juice.
-  juicer: { takes: ["fruit"], gives: ["juice"], cycle: { uses: { fruit: 1 }, makes: { juice: 1 }, seconds: 10 } },
-  // A creamery makes cheese of a dairy's milk.
-  creamery: { takes: ["milk"], gives: ["cheese"], cycle: { uses: { milk: 1 }, makes: { cheese: 1 }, seconds: 12 } },
-  // An ice cream factory: milk and fruit, from two chains, make ice cream (carried only in cold vans).
-  icecream: { takes: ["milk", "fruit"], gives: ["icecream"], cycle: { uses: { milk: 1, fruit: 1 }, makes: { icecream: 1 }, seconds: 12 } },
-  // A post office sorts the towns' mail into post for towns (the post: mail vans carry both). One every 10 s: two
-  // big cities' mail, so one office isn't worth 80 coins a minute (docs/balance-2026-11-05.md).
-  postoffice: { takes: ["mail"], gives: ["post"], cycle: { uses: { mail: 1 }, makes: { post: 1 }, seconds: 10 } },
-  // Stone cut from a hillside (Game mode's quarries).
-  quarry: { takes: [], gives: ["stone"], cycle: { uses: {}, makes: { stone: 1 }, seconds: 14 } },
-  // Mining and iron (Phase C): a mine in the hills brings up coal and ore; a foundry makes iron of them.
-  mine: { takes: [], gives: ["coal", "ore"], cycle: { uses: {}, makes: { coal: 1, ore: 1 }, seconds: 18 } },
-  foundry: { takes: ["coal", "ore"], gives: ["iron"], cycle: { uses: { coal: 1, ore: 1 }, makes: { iron: 1 }, seconds: 10 } },
-  // A brickworks fires bricks of a quarry's stone and a mine's coal (the next nodes, 2026-11-02).
-  brickworks: { takes: ["stone", "coal"], gives: ["bricks"], cycle: { uses: { stone: 1, coal: 1 }, makes: { bricks: 1 }, seconds: 12 } },
-  // A car factory builds cars of a foundry's iron and a sawmill's planks (tech tree 3): they leave on a car carrier.
-  carworks: { takes: ["iron", "planks"], gives: ["autos"], cycle: { uses: { iron: 1, planks: 1 }, makes: { autos: 1 }, seconds: 14 } },
-  // Tank wagons' wells: an oil well pumps oil, a water pump water from the river or lake beside it.
-  oilwell: { takes: [], gives: ["oil"], cycle: { uses: {}, makes: { oil: 1 }, seconds: 14 } },
-  waterpump: { takes: [], gives: ["water"], cycle: { uses: {}, makes: { water: 1 }, seconds: 10 } },
-  // The goods chains (2026-11-04), each ending (A + B) -> C as the bakery does: a sugar beet field's sugar and an
-  // orchard's fruit make jam; cocoa (landed at harbours) and a dairy's milk make chocolate; a flower field's flowers
-  // make paint at a dye works, and a toy workshop makes toys of paint and planks.
-  beetfield: { takes: [], gives: ["sugar"], cycle: { uses: {}, makes: { sugar: 1 }, seconds: 12 } },
-  jamworks: { takes: ["fruit", "sugar"], gives: ["jam"], cycle: { uses: { fruit: 1, sugar: 1 }, makes: { jam: 1 }, seconds: 12 } },
-  chocworks: { takes: ["cocoa", "milk"], gives: ["chocolate"], cycle: { uses: { cocoa: 1, milk: 1 }, makes: { chocolate: 1 }, seconds: 14 } },
-  flowerfield: { takes: [], gives: ["flowers"], cycle: { uses: {}, makes: { flowers: 1 }, seconds: 12 } },
-  dyeworks: { takes: ["flowers"], gives: ["paint"], cycle: { uses: { flowers: 1 }, makes: { paint: 1 }, seconds: 10 } },
-  // A glassworks (grand projects, src/game/grand.ts): coal fires its furnace; its sand is dug from the pit beside it
-  // (a beach, a riverbank or plain ground: any map has some), so coal is all a train brings.
-  glassworks: { takes: ["coal"], gives: ["glass"], cycle: { uses: { coal: 1 }, makes: { glass: 1 }, seconds: 12 } },
-  toyworks: { takes: ["planks", "paint"], gives: ["toys"], cycle: { uses: { planks: 1, paint: 1 }, makes: { toys: 1 }, seconds: 14 } },
-  // Made goods: a carpenter's yard makes furniture of planks, a smithy tools of iron.
-  carpenter: { takes: ["planks"], gives: ["furniture"], cycle: { uses: { planks: 3 }, makes: { furniture: 1 }, seconds: 12 } },
-  smithy: { takes: ["iron"], gives: ["tools"], cycle: { uses: { iron: 2 }, makes: { tools: 1 }, seconds: 14 } },
-  // A power station burns coal; while it has some, electric engines run.
-  power: { takes: ["coal"], gives: [], cycle: { uses: { coal: 1 }, makes: {}, seconds: 60 } },
-  // A harbour (Game mode) takes any good onto its quay for the boats that call by themselves (`src/game/harbours.ts`).
-  harbour: { takes: CARGO_KINDS.filter((k) => !POSTAL.has(k)), gives: [] },
-  // An airport (Game mode): a passenger stop, no goods. Riders brought there wait in its lounge for a plane; planes
-  // leave visitors there for a train to take on (`src/game/airports.ts`).
-  airport: { takes: [], gives: [] },
-  // A mooring mast (Game mode): riders brought there board the airship for a tour (`src/game/airship.ts`).
-  mast: { takes: [], gives: [] },
-  // A school (Game mode's research): goods go into the research, not onto piles. What it takes is the mode's say
-  // (`accepts`: only what the research still lacks); each unit is handed to `intoSink` as it lands.
-  school: { takes: CARGO_KINDS.filter((k) => k !== "log" && !POSTAL.has(k)), gives: [], cap: WORKSHOP_CAP, sink: true },
-  // Keeps goods for later: everything, more of it. Routed trains drop or pick up there as their stops say.
-  // (Not the post: mail goes to a post office, the post to towns.)
-  warehouse: { takes: CARGO_KINDS.filter((k) => !POSTAL.has(k)), gives: CARGO_KINDS.filter((k) => !POSTAL.has(k)), cap: 24, routedOnly: true },
-  // A river landing (Game mode's River barges, src/game/boats.ts): a warehouse with a jetty. Routed trains drop or pick
-  // up there as their stops say, and so do the barges the player routes on the river.
-  landing: { takes: CARGO_KINDS.filter((k) => !POSTAL.has(k)), gives: CARGO_KINDS.filter((k) => !POSTAL.has(k)), cap: 24, routedOnly: true },
-  // A ferry slip (Game mode's Train ferry, src/game/ferry.ts): a train routed there rides the ferry abroad and back.
-  // Nothing is craned on or off: the ferry sells its load abroad and brings goods back in its wagons.
-  slip: { takes: [], gives: [] },
-  // Yards (src/game/yards.ts): trains bring a boatyard planks and iron for tugs and barges, a shipyard iron, planks and
-  // tools for cargo ships and ferries; the yard's order uses them up.
-  boatyard: { takes: ["planks", "iron"], gives: [], cap: 24 },
-  shipyard: { takes: ["planks", "iron", "tools"], gives: [], cap: 40 },
-  // Sandbox's cargo machines: an endless heap of one good, and somewhere goods vanish.
-  "loader-log": { takes: [], gives: ["log"], endless: true },
-  "loader-grain": { takes: [], gives: ["grain"], endless: true },
-  "loader-coal": { takes: [], gives: ["coal"], endless: true },
-  "loader-planks": { takes: [], gives: ["planks"], endless: true },
-  unloader: { takes: [...CARGO_KINDS], gives: [], sink: true },
-};
-
 /** A store: keeps goods for routed trains, its Takes set on its card (a warehouse, a river landing). */
 export const isStore = (role: DepotRole): boolean => role === "warehouse" || role === "landing";
-
-/** The piles a kind of depot keeps: what it takes and what it gives. */
-/** Most units a pile of this kind of depot holds. */
-export function capOf(role: DepotRole): number {
-  return RECIPES[role].cap ?? PILE_CAP;
-}
-
-/** What a harbour's dock shed adds to each of its piles (Game mode; up to `MAX_SHEDS`). */
-export const SHED_CAP = 12;
-export const MAX_SHEDS = 3;
-
-/** How much each pile of this depot holds: its kind's, and its dock sheds' (a harbour's). */
-export function capAt(d: DepotState): number {
-  return capOf(d.role) * (d.stack ?? 1) + d.sheds * SHED_CAP;
-}
 
 /** Lift and load (Game mode): a warehouse's piles stack this many times as high, and its crane lifts `LIFT_LOADS` a move. */
 export const LIFT_STACK = 3;
 export const LIFT_LOADS = 2;
-
-export function pilesOf(role: DepotRole): CargoKind[] {
-  const r = RECIPES[role];
-  return CARGO_KINDS.filter((k) => r.takes.includes(k) || r.gives.includes(k) || !!r.owed?.includes(k));
-}
-
-/**
- * What a warehouse lets trains do with a good (its card: a row per good, and one for any other): take it in and give it
- * out ("both", the default), only take it in ("in"), only give it out ("out"), or neither ("off"). It applies to every
- * train, beside a route stop's own Only drop / Only pick up: the stricter wins (`Economy.dropsAt` and `picksAt` say what
- * the route wants; the depot's mode is checked as the crane works: `takesNow`, `loadKind`).
- */
-export type StoreMode = "both" | "in" | "out" | "off";
-
-/** The store modes, in the order the card shows them. */
-export const STORE_MODES: readonly StoreMode[] = ["both", "in", "out", "off"];
-
-/** A depot's mode for this good: its own row's, or (not listed) its "Any other goods". */
-export function storeModeOf(d: DepotState, kind: CargoKind): StoreMode {
-  return d.modes[CARGO[kind].index] ?? d.others;
-}
-
-/** Does this depot's store mode let trains leave `kind` here? */
-export function storeLetsIn(d: DepotState, kind: CargoKind): boolean {
-  const m = storeModeOf(d, kind);
-  return m === "both" || m === "in";
-}
-
-/** Does this depot's store mode let trains take `kind` away? */
-export function storeLetsOut(d: DepotState, kind: CargoKind): boolean {
-  const m = storeModeOf(d, kind);
-  return m === "both" || m === "out";
-}
 
 /**
  * An industry that gives more than one good (the mine: coal and ore): its card lets the player say which of them trains
@@ -281,15 +134,10 @@ export function givesChoice(role: DepotRole): boolean {
   return r.gives.length > 1 && !r.routedOnly && !r.endless;
 }
 
-/** A good on a warehouse's own list (its card shows a row for it even while it holds none). */
-export function storeListed(d: DepotState, kind: CargoKind): boolean {
-  return d.modes[CARGO[kind].index] !== null;
-}
-
 /**
  * What a train does at a stop on its route: only drop goods off, only pick goods up, or ("auto", a line's default)
  * what the line's stops call for: it drops what this stop takes and picks up what a later stop takes (the intent
- * rules: `Economy.dropsAt`, `picksAt`). "both" (older routes) is "auto", as the engine card shows it.
+ * rules: `StopPlan.dropsAt`, `picksAt`). "both" (older routes) is "auto", as the engine card shows it.
  */
 export type StopAction = "auto" | "both" | "drop" | "pick";
 
@@ -300,6 +148,22 @@ export type StopAction = "auto" | "both" | "drop" | "pick";
  * there ("not-stop") or drops it there on another visit ("route"), a town leaves it for the workshop's waiting order
  * ("order"), or a town or the workshop leaves it for a school set to Research first ("school").
  */
+/** Why the stop a train would carry a good to has no room for it (`Economy.notLoadingAt`'s "no-room"): its pile is full, it has room only for what the train has on board, or it doesn't need any now. */
+export type TakerRoom = "full" | "aboard" | "unneeded" | "stocked";
+
+/**
+ * Why a routed train won't pick up a good at a stop (`Economy.notLoadingAt`), or ("buffer") that it picks it up for a
+ * warehouse to keep: the stops that use it have no room (`taker`, `takerRoom`), and `store` keeps the extra.
+ */
+export interface NotLoading {
+  depot: DepotState;
+  kind: CargoKind;
+  why: "no-room" | "no-wagon" | "none" | "buffer";
+  taker?: DepotState;
+  takerRoom?: TakerRoom;
+  store?: DepotState;
+}
+
 export type KeepWhy = "nothing" | "unwanted" | "full" | "shares" | "not-stop" | "route" | "order" | "school";
 
 /** A stop on a route: the depot, what the train does there, and (lines) whether it waits there to fill. */
@@ -353,10 +217,8 @@ export interface Route {
 }
 
 const NO_ROADS: readonly DepotState[] = [];
-const NO_ENGINES: number[] = [];
-
-/** Has this train a sorting van (Sorting van: its mail is post by the next stop)? */
-const sortsMail = (train: Train): boolean => train.cars.some((c) => c.kind === "sortvan");
+/** The step a store's Keep stocked − and + move its level by. */
+export const STOCK_STEP = 2;
 
 /** A depot's further tracks: see `Economy.setTracks`. */
 export interface DepotTracks {
@@ -402,6 +264,11 @@ export interface DepotState {
   powerAsk: number;
   /** People waiting at a town's station for a coach (Game mode's passengers); an airport's: visitors off its planes. */
   waiting: number;
+  /**
+   * The place each of them wants (a place key: `Economy.placeKey`; `ANYWHERE`), the first `waiting` of them; kept in
+   * step with `waiting` by `Economy.dealPlaces` (newcomers dealt a place, the leavers' dropped from the end).
+   */
+  readonly wants: number[];
   /** Riders in an airport's lounge, waiting for a plane (at most `AIRPORT_LOUNGE`); 0 for anything else. */
   flyers: number;
   /** Dock sheds beside a harbour's quay (Game mode): each holds more of every good (see `capAt`). */
@@ -420,15 +287,30 @@ export interface DepotState {
    * `Economy.setKeep`; every other depot keeps them all null.
    */
   readonly keeps: (number | null)[];
+  /**
+   * A halt's own name (Game mode's extra stops: "Rookhurst West", src/game/halt-names.ts), given as it's first a stop
+   * and saved, so it's the same after a reload; unset for anything else (a town's station is its town's name).
+   */
+  name?: string;
+  /**
+   * A halt whose town the player chose on its card (one of the towns nearly as near: `haltChoices`): kept while that
+   * town is still one of them, not set back to the nearest. Saved.
+   */
+  picked?: boolean;
+  /**
+   * A store's stock levels (Keep stocked, set on its card), by cargo index: how many of each good it asks routed trains
+   * to bring and keep there (0: none, as before). Below it, it's a place that wants the good; anything over it is free for
+   * any train to carry on (spec 2026-11-30-stock-levels.md). Set with `Economy.setStock`; every other depot keeps 0s.
+   */
+  readonly stock: Int32Array;
+  /**
+   * A harbour's goods marked Keep on its card, as a cargo bitmask (spec 2026-11-30-seaport-control.md): its visiting
+   * boats don't take them (`loadBoat`), so they stay on the quay for trains and tugs. 0, everything exported (every other
+   * depot keeps 0). Set with `Economy.setQuayKeep`.
+   */
+  quayKeep: number;
 }
 
-/** People riding a coach: how many, and the station (depot id) they got on at. */
-export interface Riders {
-  count: number;
-  from: number;
-  /** They've been over a bridge or along a hilltop on this ride (an observation car's riders pay more: `markScenic`). */
-  scenic?: boolean;
-}
 
 export interface CarCargo {
   kind: CargoKind | null;
@@ -441,8 +323,10 @@ export interface CraneMove {
   /** From the wagon to a pile (true), or the other way. */
   toPile: boolean;
   carId: number;
-  /** 0–1 through the move. */
+  /** 0–1 through the move; −1 while the crane runs along the train to the car (`run`), nothing in its hook yet. */
   phase: number;
+  /** 0–1 through the crane's run to the car (−1: not running; it's moving a unit). */
+  run: number;
 }
 
 /** Something the crane did this tick (for sounds and small effects). */
@@ -469,45 +353,42 @@ const STATION_LOG_MAX = 64;
 
 export type CargoSlot = { readonly kind: "pile"; readonly depotId: number; readonly cargo: CargoKind } | { readonly kind: "car"; readonly carId: number };
 
-/**
- * What a line's later stops take, seen from one of its stops: the line's other stops, round the line from it, leaving
- * out every stop at its own depot (a line doesn't pick up at A what only A takes). Cargo bitmasks by cargo index.
- * Only stops that may drop (not "pick") at automatic depots still on the map count. See `Economy.laterOf`.
- */
-interface Later {
-  /** Goods some later stop takes, a warehouse counting (it keeps whatever it's given). */
-  takes: number;
-  /** Goods some later stop other than a warehouse takes: somewhere they're used. */
-  uses: number;
-  /** Goods a later workshop takes (it has the first claim on them while they're `reserved`). */
-  shop: number;
-  /**
-   * Goods a later school set to Research first (`takesAll`) takes (what its research still lacks) before any later stop
-   * but a town's or a workshop's does: a town or a workshop leaves them on the train for it (`keptForSchool`).
-   */
-  school: number;
-  /** A later stop is a town's station (riders have somewhere to get off). */
-  town: boolean;
-  /** Goods some later town takes (it wants them): a school takes only its share of them (`SCHOOL_SHARE`). */
-  towns: number;
-  /**
-   * Goods some later town takes, or a later school left sharing (not `takesAll`) whose research lacks them: a workshop
-   * set to share keeps only its part of them (`shopKeeps`) and leaves the rest on the train.
-   */
-  sharers: number;
-}
-
-/** `Later` for each stop of one stop list, and what it was worked out from (see `Economy.laterOf`). */
-interface LaterCache {
-  stamp: number;
-  wants: number;
-  accepts: Economy["accepts"];
-  pieces: number;
-  readonly at: Later[];
-}
-
 const EMPTY: CarCargo = { kind: null, count: 0 };
-const NO_RIDERS: Riders = { count: 0, from: -1 };
+
+/**
+ * A routed train pulls up at a stop its line ends at on through track even with nothing to do there, and turns
+ * (`endsHere`): on (LINE_END_STOP=0: off). Else, run through, it went on round the loops beyond (the user's two-train
+ * map: Conker's line, 5 stops in 10 minutes for 30 with the dispatcher on).
+ */
+export const LINE_END_STOP = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).LINE_END_STOP !== "0";
+
+/**
+ * `needsService(d, car)` asked again within one `depotCap` (by `depotUnder` once a bogie and once a depot, then by
+ * `depotCap` itself: a train over a yard asked it four times a car a tick) is kept for that call, and forgotten as the
+ * call changes anything (a visit ended, the crane let go). So is `picksUpAt` (a stop's pick-up rule and the room ahead,
+ * the same for each car of the train, asked once a car). And which engines are each line's (`lineEngines`), by the changes
+ * to `lineIdOf` and `routes`. `on` off: asked afresh each time (for comparisons). `verify`:
+ * each kept answer is asked afresh too, and a difference throws (src/economy/sections-memo.test.ts).
+ */
+
+export const ECONOMY_MEMO = { on: true, verify: false, hits: { service: 0, picks: 0, lines: 0 } };
+
+/** A Map that counts its changes (`changes`: bumped by every set, delete and clear), for what's kept by its contents. */
+class CountedMap<K, V> extends Map<K, V> {
+  changes = 0;
+  override set(key: K, value: V): this {
+    this.changes++;
+    return super.set(key, value);
+  }
+  override delete(key: K): boolean {
+    this.changes++;
+    return super.delete(key);
+  }
+  override clear(): void {
+    this.changes++;
+    super.clear();
+  }
+}
 
 /**
  * Depots, their piles and the cargo riding on wagons. Pure and deterministic: everything advances in whole sim
@@ -517,12 +398,12 @@ export class Economy {
   private readonly depots: DepotState[] = [];
   private readonly byPiece = new Map<number, DepotState>();
   private readonly cargo = new Map<number, CarCargo>();
-  /** Coach car id → the people riding it. */
-  private readonly riders = new Map<number, Riders>();
   /** Engine car id → its train's route (see `Route`). Trains with none are served at any depot they pass. */
-  private readonly routes = new Map<number, Route>();
+  private readonly routes = new CountedMap<number, Route>();
   /** Lines by id (see `Line`), and the line each engine runs. */
-  readonly lines = new Map<number, Line>();
+  readonly lines: Map<number, Line> = new CountedMap<number, Line>();
+  /** Edits to a line in place (its stops, its colour): `src/game/lines.ts` counts them, for `linesVersion`. */
+  linesEdited = 0;
   /** The player's boats, by id (Game mode's River barges: src/game/boats.ts). */
   readonly boats = new Map<number, BoatState>();
   /** Loads boats have dropped at a dock other than where they picked them up (the goal "Float goods down the river"). */
@@ -536,7 +417,15 @@ export class Economy {
   ferriesBuilt = 0;
   /** Loads cargo ships have taken from harbours (the goal "Send a ship abroad"). */
   shipLoads = 0;
-  readonly lineIdOf = new Map<number, number>();
+  /** Engine car id → its line's id (counted: `lineEngines`'s index is kept by its `changes`). */
+  readonly lineIdOf: Map<number, number> = new CountedMap<number, number>();
+  /**
+   * Changes when any line is made, edited (stops, colour), deleted, or a train joins or leaves one: what the line pegs
+   * on station signs are drawn from (`src/game/line-pegs.ts`). Three numbers added: cheap to compare every frame.
+   */
+  get linesVersion(): number {
+    return (this.lines as CountedMap<number, Line>).changes + (this.lineIdOf as CountedMap<number, number>).changes + this.linesEdited;
+  }
   /** Town id → plank bundles delivered there (by train or by hand). */
   readonly delivered = new Map<number, number>();
   /** Town id → everything delivered there, by kind (planks are counted in `delivered` too). */
@@ -566,6 +455,20 @@ export class Economy {
    * has had so far, by kind. Saved (`placePlans`).
    */
   readonly placePlans = new Map<number, { id: string; got: Bag }>();
+  /** Each overhauled engine's grade and its seconds left in the works, by its car's id (game/overhauls.ts). Saved. */
+  readonly overhauls = new Map<number, { grade: number; left: number }>();
+  /**
+   * The Royal shed (game/royal.ts): given with the map's first Royal Train (null: not yet), the train's name and line
+   * kept while it's stored there. Saved.
+   */
+  royalShed: { name: string; line: number } | null = null;
+  /** Each town's royal visit: its smile's seconds left, and the seconds till another (game/royal.ts). Saved. */
+  readonly royalVisits = new Map<number, { left: number; year: number }>();
+  /**
+   * Each town's last fair (game/fairs.ts): seconds of it and of its year left, and its props by the station. A town with
+   * one has held a fair. Saved (`fairs`).
+   */
+  readonly fairs = new Map<number, { left: number; year: number; props: number[] }>();
   /**
    * How many more of `kind` town `townId`'s place under way wants (Game mode: `TownLife`; null: none). Such a unit,
    * landing at the town's station, goes into the place (unpaid, not toward growth) before anything else.
@@ -577,18 +480,26 @@ export class Economy {
    * Grand projects started on this map (Game mode, game/grand.ts), by project id: the city it's in, its stages done,
    * the goods its stage under way has had, its site's prop. Saved (`grandPlans`).
    */
-  readonly grandPlans = new Map<string, { townId: number; stage: number; got: Bag; prop: number; riders?: number }>();
+  readonly grandPlans = new Map<string, { id: string; townId: number; stage: number; got: Bag; prop: number; riders?: number; big?: boolean }>();
   /** Town id → what the Great Exhibition gave it toward its growth when it opened (game/grand.ts). Saved. */
   readonly grandGift = new Map<number, Bag>();
+  /** Town id → what a city is known for (game/specialty.ts), and its level when it was picked. Saved. */
+  readonly specialties = new Map<number, { id: "market" | "workshop" | "resort" | "university" | "port"; from: number }>();
   /**
    * A unit of `kind` lands at town station `d`: does its city's grand project under way take it for its stage (Game
    * mode: `GrandWorks`, which counts it in; null: never)? Taken, it goes into the project (unpaid, not toward growth),
    * after the town's place under way has had what it wants.
    */
   grandTake: ((d: DepotState, kind: CargoKind) => boolean) | null = null;
+  /**
+   * A unit of `kind` lands at halt `d`: does a wonder's stage under way there take it (Game mode, game/wonders.ts: the
+   * summit's halt)? Taken, it goes into the stage (unpaid), before anything a town might have of it: a wonder's halt is
+   * no town's.
+   */
+  wonderTake: ((d: DepotState, kind: CargoKind) => boolean) | null = null;
+  /** Is this halt a wonder's (game/wonders.ts: the summit's)? It takes goods, its stage's, as no other halt does. */
+  wonderStop: ((d: DepotState) => boolean) | null = null;
   private readonly services = new Map<number, Service>();
-  /** Each stop list's `Later`s (see `laterOf`), and the counters they're keyed on. */
-  private readonly laterCache = new WeakMap<readonly RouteStopDef[], LaterCache>();
   /** Bumped when a route is set (a line edited) or a depot's Automatic changes. */
   private stopsStamp = 0;
   /** Bumped when a routed train's next stop changes (a route set, a stop left or skipped): departure boards redraw then. */
@@ -600,6 +511,8 @@ export class Economy {
   /** Bumped when goods reach a town (what it still wants may change). */
   private wantsStamp = 0;
   private events: EconomyEvent[] = [];
+  /** Each train's and boat's delivery history (src/economy/history.ts): fed by the crane's moves and riders' steps. */
+  readonly history = new HaulLog();
   /** The other half of the event double buffer (no new array each drain). */
   private drained: EconomyEvent[] = [];
   /** Station events since the last drain (see `StationEvent`), and the other half of their double buffer. */
@@ -619,96 +532,152 @@ export class Economy {
   ) {
     // A kit with a depot on it (Game mode's halts) stops trains as the depot does, for its work: not for its dwell too.
     this.kitStops = new KitStops(layout, sim, (pieceId) => this.byPiece.has(pieceId));
+    // (The intent rules (stop-plan.ts): what routed trains drop and pick up at their stops, with the economy's depots and
+    // the mode's rules as they're set now.)
+    this.stopPlan = new StopPlan({
+      sim,
+      depots: this.depots,
+      landed: this.landed,
+      piecesVersion: () => layout.piecesVersion,
+      accepts: () => this.accepts,
+      reserved: () => this.reserved,
+      owes: () => this.owes,
+      stopsStamp: () => this.stopsStamp,
+      wantsStamp: () => this.wantsStamp,
+      liveDepot: (id) => this.liveDepot(id),
+      takesNow: (d, kind) => this.takesNow(d, kind),
+      stockOver: (d, kind) => this.stockOver(d, kind),
+      stockShort: (d, kind) => this.stockShort(d, kind),
+      peopleOnly: (d) => this.peopleOnly(d),
+      givesAt: (d) => this.givesAt(d),
+      onBoard: (train, kind) => this.onBoard(train, kind),
+      placeKey: (d) => this.passengers.placeKey(d),
+      routeOfTrain: (train) => this.routeOfTrain(train),
+      carTakes: (carId, kind) => this.carTakes(carId, kind),
+      working: (d) => this.working(d),
+      cargoOf: (carId) => this.cargoOf(carId),
+      lineOfTrain: (train) => this.lineOfTrain(train),
+      lineLoadsLately: (lineId) => this.lineLoadsLately(lineId),
+    });
+    // (The passengers (riders.ts), with the economy's depots and routes, and the rules for where riders get off and what
+    // a line's later stops are.)
+    this.passengers = new Passengers({
+      layout,
+      sim,
+      depots: this.depots,
+      routes: this.routes,
+      liveDepot: (id) => this.liveDepot(id),
+      routeOfCar: (carId) => this.routeOfCar(carId),
+      routeOfTrain: (train) => this.routeOfTrain(train),
+      isHalt: (d) => this.isHalt(d),
+      dropsRiders: (route, d) => this.stopPlan.dropsAt(route, d, null),
+      laterOf: (stops, i) => this.stopPlan.laterOf(stops, i),
+      loaded: () => {
+        this.loadsVersion++;
+      },
+    });
+    // (The production (production.ts): the depots on the map, the cars' goods for the sorting vans, and the versions a
+    // van's sorted load moves.)
+    this.production = new Production({
+      sim,
+      cargo: this.cargo,
+      allDepots: () => this.allDepots(),
+      sorted: () => {
+        this.loadsVersion++;
+        this.wantsStamp++;
+      },
+    });
+    // (The routes' steps from stop to stop, the skips and the line ends' turns (route-advance.ts), with the economy's
+    // routes, lines, depots and spacing.)
+    this.advance = new RouteAdvance({
+      layout,
+      sim,
+      routes: this.routes,
+      lines: this.lines,
+      lineIdOf: this.lineIdOf,
+      byPiece: this.byPiece,
+      spacing: this.spacing,
+      liveDepot: (id) => this.liveDepot(id),
+      depotAtPiece: (pieceId) => this.depotAtPiece(pieceId),
+      networkOf: (pieceId) => this.networkOf(pieceId),
+      reachableTracks: (d) => this.reachableTracks(d),
+      tracksVersion: () => this.tracksVersion,
+      ticksRun: () => this.ticksRun,
+      nextMoved: () => {
+        this.nextStamp++;
+      },
+      depotCap: (train) => this.depotCap(train),
+      kitCap: (train) => this.kitStops.cap(train),
+    });
+    this.homeCalls = this.advance.homeCalls;
+    this.stopsClear = this.advance.stopsClear;
     // (A train that turns round keeps its id: its visit to a stop and its school run's pass end there, as when a turn
     // gave it a new id.)
     sim.onTurnedRound?.((id) => this.turnedRound(id));
+    // (The history's game time: the ticks run, till the game puts its session clock in.)
+    this.history.clock = () => this.ticksRun * SIM_DT;
     this.kitStops.onStop = (kind, pieceId, trainId) => this.stationNote(kind, pieceId, trainId, -1);
-    sim.speedCap = (train) => this.capFor(train);
-    // (A train the router holds short of points claims nothing there: routing spec §13 step 7.)
-    sim.waitsAt = (train) => this.router.waitsAt(train);
-    sim.standsWithin = (train) => this.sections.standsWithin(train);
-    sim.turnsNose = (train) => this.sections.turnsNose(train);
-    this.sections = new Sections(layout, sim, {
-      lineOf: (engine) => {
-        const id = this.lineIdOf.get(engine);
-        return id !== undefined && this.lines.has(id) && this.routes.has(engine) ? id : -1;
-      },
-      live: (lineId) => {
-        const live: number[] = [];
-        for (const [engine, id] of this.lineIdOf) {
-          if (id !== lineId || !this.routes.has(engine)) continue;
-          const found = this.sim.findCar(engine);
-          if (found && !found.train.derailed) live.push(engine);
-        }
-        return live;
-      },
-      target: (engine) => this.headingFor(engine),
-      lap: (engine) => this.lapOf(engine),
-      stopPieces: (lineId) => {
-        const line = this.lines.get(lineId);
-        const out: number[] = [];
-        for (const st of line?.stops ?? []) {
-          const d = this.depots[st.depotId];
-          if (d && this.onMap(d) && out[out.length - 1] !== d.pieceId) out.push(d.pieceId);
-        }
-        if (out.length > 1 && out[0] === out[out.length - 1]) out.pop();
-        return out;
-      },
-      drive: (train) => this.drive(train),
-      skipStops: (engine, pieces) => {
-        const r = this.routes.get(engine);
-        if (!r || r.stops.length === 0 || r.at) return;
-        // (Aimed at via points on those pieces: they're passed, this time.)
-        if (skipVias(r, r.stops.length, (k) => r.stops[k].via, pieces)) return;
-        // (On to the first stop not on those pieces; all of them on it: as it was.)
-        let i = r.next % r.stops.length;
-        for (let k = 0; k < r.stops.length; k++) {
-          const d = this.depots[r.stops[i].depotId];
-          if (!d || !pieces.has(d.pieceId)) {
-            if (r.next !== i) this.nextStamp++;
-            r.next = i;
-            return;
-          }
-          i = (i + 1) % r.stops.length;
-        }
-      },
-      restsAt: (pieceId) => this.router.defaultOf(pieceId),
-      sameDepot: (a, b) => this.sameDepot(a, b),
-      keep: (engine) => this.router.ways.of(this.ownerOf(engine)),
-    });
-    this.router = new Router({
+    // (The routing stack: sections, the router, stalls and the dispatcher where it's on, wired once (routing/traffic.ts),
+    // with the economy's routes, lines and depots as its host.)
+    this.traffic = new Traffic({
       layout,
       sim,
-      routed: this.routes,
-      // (Where it's heading: at a stop, the one after, as sections have it, or a via point on the way there. Not the stop
-      // it's at: leaving a stop right before points, it would ask for nothing and run over them as they lie, set for the
-      // train ahead.)
-      goal: (engine) => this.goalOf(engine, 0),
-      then: (engine) => this.goalOf(engine, 1),
-      lapRule: (engine) => this.sections.lapRule(engine),
-      owner: (engine) => this.ownerOf(engine),
+      routes: this.routes,
       drive: (train) => this.drive(train),
-      granted: (engine) => this.sections.steerHint(engine),
-      awaitingGrant: (engine) => this.sections.awaitingGrant(engine),
-      soon: this.sections.steerSoon,
-      fullAt: (engine) => this.fullAt(engine),
-    });
-    // (Path signals read the router's locks: signals spec §3.1.)
-    const router = this.router;
-    sim.pathLocks = { locks: (t, points, choice) => router.pathLocks(t, points, choice), way: (t, id, entry) => router.pathWay(t, id, entry), version: () => router.locksVersion };
-    // (And sections' waiting points: a mark shows clear for a line's train only once its move past it is granted.)
-    const sections = this.sections;
-    sim.signalGate = { at: (ref) => sections.gateAt(ref), version: () => sections.gateVersion(), callOn: (ref, trainId) => sections.callOnAt(ref, trainId) };
-    this.stalls = new Stalls(sim, this.sections, {
-      lineOf: (engine) => this.lineIdOf.get(engine) ?? -1,
-      routeWait: (engine) => this.router.waitingOn(engine),
-      // (A train with no stops goes anywhere: it gives way first.)
-      routed: (engine) => (this.routes.get(engine)?.stops.length ?? 0) > 0,
-      goal: (engine) => this.goalOf(engine, 0),
-      otherRoad: (id, by) => {
-        const t = sim.getTrain(id);
-        return !!t && this.router.giveWayRoad(t, sim.piecesUnder(by));
+      sections: {
+        lineOf: (engine) => {
+          const id = this.lineIdOf.get(engine);
+          return id !== undefined && this.lines.has(id) && this.routes.has(engine) ? id : -1;
+        },
+        live: (lineId) => this.lineEngines(lineId),
+        target: (engine) => this.headingFor(engine),
+        lap: (engine) => this.lapOf(engine),
+        stopPieces: (lineId) => {
+          const line = this.lines.get(lineId);
+          const out: number[] = [];
+          for (const st of line?.stops ?? []) {
+            const d = this.depots[st.depotId];
+            if (d && this.onMap(d) && out[out.length - 1] !== d.pieceId) out.push(d.pieceId);
+          }
+          if (out.length > 1 && out[0] === out[out.length - 1]) out.pop();
+          return out;
+        },
+        skipStops: (engine, pieces) => {
+          const r = this.routes.get(engine);
+          if (!r || r.stops.length === 0 || r.at) return;
+          // (Aimed at via points on those pieces: they're passed, this time.)
+          if (skipVias(r, r.stops.length, (k) => r.stops[k].via, pieces)) return;
+          // (On to the first stop not on those pieces; all of them on it: as it was.)
+          let i = r.next % r.stops.length;
+          for (let k = 0; k < r.stops.length; k++) {
+            const d = this.depots[r.stops[i].depotId];
+            if (!d || !pieces.has(d.pieceId)) {
+              if (r.next !== i) this.nextStamp++;
+              r.next = i;
+              return;
+            }
+            i = (i + 1) % r.stops.length;
+          }
+        },
+        sameDepot: (a, b) => this.sameDepot(a, b),
       },
+      goal: (engine, skip) => this.goalOf(engine, skip),
+      owner: (engine) => this.ownerOf(engine),
+      fullAt: (engine) => this.fullAt(engine),
+      lineOf: (engine) => this.lineIdOf.get(engine) ?? -1,
+      routed: (engine) => (this.routes.get(engine)?.stops.length ?? 0) > 0,
+      route: (e) => this.dispatchRoute(e),
+      // (Busy: the depot or a kit's stop holds it (working, its dwell), or it's turning back: it asks for nothing.)
+      busy: (train) => train.turnback >= 0 || this.depotCap(train) === 0 || this.kitStops.cap(train) === 0,
+      extraCap: (train) => this.extraCap(train),
+      dispatcherExtras: (traffic) => ({
+        tracks: (engine, piece) => this.tracksWith(engine, piece),
+        overruled: (train) => (reachCap(traffic.router.reach(train)) < 1 ? "points" : this.sim.heldHow(train.id)),
+        pointsWaitBy: (engine) => {
+          const w = traffic.router.waitOf(engine);
+          return w && w.kind === "points" && typeof w.by === "number" ? w.by : -1;
+        },
+      }),
     });
     this.breakdown = new Breakdown(layout, sim, {
       onLine: (engine) => this.lineIdOf.has(engine),
@@ -742,7 +711,8 @@ export class Economy {
     // nothing, or for the way back round to it, and it would run over the points ahead as they lie.)
     if (r.at) {
       const here = r.stops[i].depotId;
-      const hereAt = this.depots[here]?.pieceId ?? -1;
+      const hereD = this.depots[here];
+      const hereAt = hereD ? this.trackAt(engine, hereD) : -1;
       const train = this.sim.findCar(engine)?.train;
       for (let k = 0; k < r.stops.length; k++) {
         const id = r.stops[i].depotId;
@@ -760,14 +730,20 @@ export class Economy {
   /**
    * Which of depot `d`'s tracks routed engine `engine` is sent to (it has several): the one its train is on already;
    * else the one it was given, while no other train is on it; else the first free one, in order (the depot's own track,
-   * then track 2, then 3): no train on it and none given it. All taken: the depot's own track, and it's marked to wait
-   * short of the ladder (`fullAt`). Every train of a line comes to the same answer in the same state.
+   * then track 2, then 3): no train on it and none given it. All taken: the first, and it's marked to wait short of the
+   * ladder (`fullAt`). Of the tracks on the train's own railway (`networkOf`), where any are. Every train of a line
+   * comes to the same answer in the same state.
    */
   private trackFor(engine: number, d: DepotState): number {
     const found = this.sim.findCar(engine);
     if (!found) return d.pieceId;
     const mine = this.sim.piecesUnder(found.train.id);
-    const tracks = [d.pieceId, ...this.roadsOf(d.id).map((r) => r.pieceId)];
+    // (Only the tracks on its own railway: a second track joined to another line than the yard's own, as the user's
+    // 2026-11-22 warehouse, is that line's trains' track, never one a train of the yard's own line is sent to.)
+    const net = this.networkOf(found.train.bogies[0].pieceId);
+    const all = this.reachableTracks(d);
+    const ours = all.filter((p) => this.networkOf(p) === net);
+    const tracks = ours.length > 0 ? ours : all;
     const on = tracks.find((p) => mine.has(p));
     if (on !== undefined) {
       this.trackOf.set(engine, { depotId: d.id, pieceId: on });
@@ -777,9 +753,12 @@ export class Economy {
       if (this.sim.pieceOccupied(p)) return true;
       for (const [e, t] of this.trackOf) {
         if (e === engine || t.pieceId !== p) continue;
-        // (Given to a train still heading there: its route's next stop is this depot.)
+        // (Given to a train still heading there: its route's next stop is this depot. Not one on another railway, which
+        // can never come: the user's 2026-11-26 map, Sprocket aimed from its own loop at Warehouse 2 on the main line
+        // held its one track for good, and Teal line 2 waited at its points for it, the main line jammed behind.)
         const r = this.routes.get(e);
-        if (r && r.stops.length > 0 && r.stops[r.next % r.stops.length].depotId === t.depotId && this.sim.findCar(e)) return true;
+        const other = r && r.stops.length > 0 && r.stops[r.next % r.stops.length].depotId === t.depotId ? this.sim.findCar(e) : undefined;
+        if (other && this.networkOf(other.train.bogies[0].pieceId) === this.networkOf(p)) return true;
       }
       return false;
     };
@@ -792,7 +771,7 @@ export class Economy {
     }
     this.trackOf.delete(engine);
     this.full.set(engine, d.id);
-    return d.pieceId;
+    return tracks[0];
   }
 
   /**
@@ -813,7 +792,108 @@ export class Economy {
       if (by !== -1) break;
     }
     if (by === -1) for (const [e, g] of this.trackOf) if (g.depotId === id && e !== engine) by = e;
-    return { ladder: new Set(t.ladder), by };
+    return { ladder: this.joinsOf(d).points, by };
+  }
+
+  /**
+   * Depot `d`'s tracks a train can reach: its own, then each further track joined to a line (laid beside it by the
+   * card, joined by the player's points: until then it's no track of the industry to routes). Joined to the same
+   * track as the yard's own, or to another line altogether (the user, 2026-11-22: a warehouse's second track on a line
+   * of its own, "I should be able to stop at the warehouse on the second track"): its trains are sent there (`trackFor`
+   * gives each train the tracks on its own railway: `networkOf`) and the map draws their way into it.
+   */
+  reachableTracks(d: DepotState): number[] {
+    return [d.pieceId, ...this.roadsOf(d.id).map((r) => r.pieceId).filter((p) => this.joinedTrack(d, p))];
+  }
+
+  /** Depot `d`'s further tracks no train can reach yet (joined to no line). */
+  unjoinedTracks(d: DepotState): number[] {
+    return this.roadsOf(d.id).map((r) => r.pieceId).filter((p) => !this.joinedTrack(d, p));
+  }
+
+  /**
+   * Is further track `road` of depot `d` joined to a line: to the yard's own track, or to any track but the depot's own
+   * tracks and the open-ended straights laid with them? Kept per layout revision and tracks version (the router asks
+   * as it aims, each tick).
+   */
+  private joinedTrack(d: DepotState, road: number): boolean {
+    if (this.joinsOf(d).reach.has(road)) return true;
+    const key = `${this.layout.revision}|${this.tracksVersion}`;
+    let had = this.joinedOf.get(d.id);
+    if (!had || had.key !== key) this.joinedOf.set(d.id, (had = { key, of: new Map() }));
+    let joined = had.of.get(road);
+    if (joined === undefined) {
+      const net = this.networkOf(road);
+      const t = this.tracks.get(d.id);
+      const mine = new Set<number>([d.pieceId, ...(t?.roads ?? []).map((r) => r.pieceId), ...(t?.ends ?? [])]);
+      joined = false;
+      for (const p of this.layout.pieceIds())
+        if (!mine.has(p) && this.networkOf(p) === net) {
+          joined = true;
+          break;
+        }
+      had.of.set(road, joined);
+    }
+    return joined;
+  }
+  private readonly joinedOf = new Map<number, { key: string; of: Map<number, boolean> }>();
+
+  /** Per depot of several tracks, at a layout revision: the pieces joined to its track, and the points into its tracks. */
+  private joins = new Map<number, { rev: number; reach: ReadonlySet<number>; points: ReadonlySet<number> }>();
+  /**
+   * What's joined to depot `d`'s own track (all the track a train there could run on), and the points a train comes
+   * to first on its way into any of its tracks: walking out from each track's ends past plain track to the first
+   * points (and an older save's ladder). Worked out once a change of the track (a walk of the line), not per tick.
+   */
+  private joinsOf(d: DepotState): { reach: ReadonlySet<number>; points: ReadonlySet<number> } {
+    const rev = this.layout.revision;
+    const had = this.joins.get(d.id);
+    if (had && had.rev === rev) return had;
+    const L = this.layout;
+    const reach = new Set<number>([d.pieceId]);
+    const todo = [d.pieceId];
+    while (todo.length > 0) {
+      const id = todo.pop()!;
+      const p = L.getPiece(id);
+      if (!p) continue;
+      const n = getPieceDef(p.type, p.flipped).connectors.length;
+      for (let i = 0; i < n; i++) {
+        const o = L.joinedConnector(connectorRef(id, i));
+        if (o === -1) continue;
+        const q = pieceOfRef(o);
+        if (!reach.has(q)) {
+          reach.add(q);
+          todo.push(q);
+        }
+      }
+    }
+    const t = this.tracks.get(d.id);
+    const points = new Set<number>(t?.ladder ?? []);
+    const tracks = [d.pieceId, ...(t?.roads ?? []).map((r) => r.pieceId)];
+    const mine = new Set(tracks);
+    for (const start of tracks) {
+      const p = L.getPiece(start);
+      if (!p) continue;
+      for (const end of [0, 1]) {
+        let ref = connectorRef(start, end);
+        for (let guard = 0; guard < 24; guard++) {
+          const o = L.joinedConnector(ref);
+          if (o === -1) break;
+          const q = pieceOfRef(o);
+          const qp = L.getPiece(q);
+          if (!qp || mine.has(q)) break;
+          const def = getPieceDef(qp.type, qp.flipped);
+          if (def.isSwitch || def.connectors.length !== 2) {
+            points.add(q);
+            break;
+          }
+          ref = connectorRef(q, indexOfRef(o) === 0 ? 1 : 0);
+        }
+      }
+    }
+    const out = { rev, reach, points };
+    this.joins.set(d.id, out);
+    return out;
   }
 
   /** Are pieces `a` and `b` tracks of the same depot (a depot of several tracks: any two of them)? */
@@ -846,9 +926,18 @@ export class Economy {
     // (Standing at a stop: that stop, for the map's ribbon, which draws the legs on from it.)
     if (r.at) {
       const d = this.depots[r.stops[r.next % r.stops.length].depotId];
-      return d && this.onMap(d) ? d.pieceId : -1;
+      return d && this.onMap(d) ? this.trackAt(engine, d) : -1;
     }
     return this.goalOf(engine, 0);
+  }
+
+  /** Which of depot `d`'s tracks engine `engine`'s train stands on (a depot of several), else the depot's own piece. */
+  private trackAt(engine: number, d: DepotState): number {
+    if (!this.tracks.has(d.id)) return d.pieceId;
+    const found = this.sim.findCar(engine);
+    if (!found) return d.pieceId;
+    for (const b of found.train.bogies) if (this.byPiece.get(b.pieceId)?.id === d.id) return b.pieceId;
+    return d.pieceId;
   }
 
   /** Whose kept ways (stickiness) a routed engine's plan keeps: its line's, else its own (as a negative number). */
@@ -856,15 +945,23 @@ export class Economy {
     return this.lineIdOf.get(engine) ?? -(engine + 1);
   }
 
+  /** The routing stack (routing/traffic.ts): sections, the router, stalls and the dispatcher, wired once. */
+  readonly traffic: Traffic;
   /**
    * Trains of a line that wait for each other (see sections.ts): a train in a slot (a passing loop's road, a line end)
    * goes on into the single track ahead only holding it and a slot at its far end.
    */
-  readonly sections: Sections;
+  get sections(): Sections {
+    return this.traffic.sections;
+  }
   /** Which way routed trains go, and the points set for them (and lever taps on points): see routing/router.ts. */
-  readonly router: Router;
+  get router(): Router {
+    return this.traffic.router;
+  }
   /** Trains stuck for good (a ring of waits, or a line's held train in the way), for their cards: see stalls.ts. */
-  readonly stalls: Stalls;
+  get stalls(): Stalls {
+    return this.traffic.stalls;
+  }
   /** Breakdown cranes at work (Game mode's Breakdown crane: src/economy/breakdown.ts). */
   readonly breakdown: Breakdown;
 
@@ -892,7 +989,7 @@ export class Economy {
   addDepot(role: DepotRole, pieceId: number, townId = -1, craneAt?: number): DepotState {
     const p = this.layout.getPiece(pieceId);
     const len = p ? pathLength(getPieceDef(p.type, p.flipped).paths[0].geom) : 216;
-    const d: DepotState = { id: this.depots.length, pieceId, role, townId, auto: true, waitFull: false, takesAll: false, piles: new Int32Array(CARGO_SLOTS), timer: 0, rate: 1, powerAsk: 0, craneAt: craneAt ?? len / 2, waiting: 0, flyers: 0, sheds: 0, modes: Array.from({ length: CARGO_SLOTS }, () => null), others: "both", keeps: Array.from({ length: CARGO_SLOTS }, () => null) };
+    const d: DepotState = { id: this.depots.length, pieceId, role, townId, auto: true, waitFull: false, takesAll: false, piles: new Int32Array(CARGO_SLOTS), timer: 0, rate: 1, powerAsk: 0, craneAt: craneAt ?? len / 2, waiting: 0, wants: [], flyers: 0, sheds: 0, modes: Array.from({ length: CARGO_SLOTS }, () => null), others: "both", keeps: Array.from({ length: CARGO_SLOTS }, () => null), stock: new Int32Array(CARGO_SLOTS), quayKeep: 0 };
     if (role === "warehouse" && this.liftLoad) d.stack = LIFT_STACK;
     // An endless heap is full from the start.
     if (RECIPES[role].endless) for (const k of RECIPES[role].gives) d.piles[CARGO[k].index] = capAt(d);
@@ -939,11 +1036,25 @@ export class Economy {
     return this.tracks.get(depotId);
   }
 
-  /** A depot's further tracks on the map now (its roads, in order: track 2, track 3). */
+  /**
+   * A depot's further tracks on the map now, beside its yard (its roads, in order: track 2, track 3). One left behind
+   * when the yard was moved isn't one of its tracks (the user's 2026-11-26 map: Warehouse 2 moved onto the main line,
+   * its second and third tracks lying loose where it was, so its card said "It has 3 tracks already" and offered no
+   * second track beside it where it stands now); moved back beside it, it is again.
+   */
   roadsOf(depotId: number): readonly DepotState[] {
     const t = this.tracks.get(depotId);
-    return t ? t.roads.filter((r) => this.onMap(r)) : NO_ROADS;
+    if (!t) return NO_ROADS;
+    // (Kept per layout revision, pieces, joints and tracks version: asked many times a tick.)
+    const L = this.layout;
+    const had = this.roadsKept.get(depotId);
+    if (had && had.rev === L.revision && had.pieces === L.piecesVersion && had.joints === L.jointsVersion && had.tracks === this.tracksVersion) return had.roads;
+    const yard = this.depots[depotId];
+    const roads = t.roads.filter((r) => this.onMap(r) && (!yard || besideYard(L, yard.pieceId, r.pieceId)));
+    this.roadsKept.set(depotId, { rev: L.revision, pieces: L.piecesVersion, joints: L.jointsVersion, tracks: this.tracksVersion, roads });
+    return roads;
   }
+  private readonly roadsKept = new Map<number, { rev: number; pieces: number; joints: number; tracks: number; roads: readonly DepotState[] }>();
 
   /** How many tracks a depot has now: its own, and its roads on the map. */
   trackCount(depotId: number): number {
@@ -955,6 +1066,8 @@ export class Economy {
   private readonly tracks = new Map<number, DepotTracks>();
   /** Depot id → the train whose wagon its one crane is moving a unit for now (a depot of several tracks). */
   private readonly craneBy = new Map<number, number>();
+  /** Depot id → where its crane stands now, along its track (mm; its home, `craneAt`, till it first runs). Not saved. */
+  private readonly craneAtNow = new Map<number, number>();
   /** Routed engine → the track (a piece of a depot's) it's sent to at its next stop, a depot of several tracks. */
   private readonly trackOf = new Map<number, { depotId: number; pieceId: number }>();
   /** Routed engines whose next stop's tracks are all taken: they wait short of its ladder (`fullAt`). */
@@ -998,7 +1111,7 @@ export class Economy {
     const found = this.sim.findCar(carId);
     if (!found) return false;
     if (route) {
-      if (!(this.laterOf(route.stops, route.next % route.stops.length).school & (1 << CARGO[kind].index))) return false;
+      if (!(this.stopPlan.laterOf(route.stops, route.next % route.stops.length).school & (1 << CARGO[kind].index))) return false;
     } else {
       const all = this.allDepots();
       if (this.schoolsOf !== all) {
@@ -1162,11 +1275,16 @@ export class Economy {
     const found = this.sim.findCar(carId);
     if (!found) return false;
     if (route) {
-      const later = this.laterOf(route.stops, route.next % route.stops.length);
+      const later = this.stopPlan.laterOf(route.stops, route.next % route.stops.length);
       return !!((schools ? later.sharers : later.towns) & (1 << CARGO[kind].index));
     }
     const net = this.networkOf(found.train.bogies[0].pieceId);
     return this.allDepots().some((d) => (d.role === "town" || (schools && d.role === "school" && !d.takesAll)) && d.auto && this.networkOf(d.pieceId) === net && (!this.accepts || this.accepts(d, kind)));
+  }
+
+  /** Are these two pieces on one network of track joined to one another? */
+  onSameTrack(a: number, b: number): boolean {
+    return this.networkOf(a) === this.networkOf(b);
   }
 
   /**
@@ -1225,6 +1343,7 @@ export class Economy {
     if (count <= 0 || kind === null) {
       this.cargo.delete(carId);
       this.landedFrom.delete(carId);
+      this.stockFrom.delete(carId);
     } else this.cargo.set(carId, { kind, count: Math.min(count, this.wagonCapacity) });
   }
 
@@ -1251,6 +1370,24 @@ export class Economy {
     const c = this.cargoOf(carId);
     const out = { kind: c.kind!, count: c.count };
     this.setCargo(carId, null, 0);
+    // Beside a depot, the wagon's done there this visit (as Continue and Leave now do for a whole train): tipped out by
+    // hand at a yard that gives the goods, the crane doesn't load it again as the train sets off (e2e:train-summary:
+    // logs deleted in the forest yard, Go, and the crane put logs back on). Its next visit there works it as ever.
+    const d = this.depotUnder(train);
+    if (d) {
+      const s = this.service(train.id);
+      if (s.depot !== d) {
+        this.endVisit(s);
+        s.depotId = d.id;
+        s.depot = d;
+      }
+      s.done.add(carId);
+      if (s.phase === HALTED && s.carId === carId) {
+        this.letCraneGo(s);
+        s.phase = CRAWLING;
+        s.ticks = 0;
+      }
+    }
     const p = this.passes.get(train.id);
     const i = CARGO[out.kind].index;
     if (p && p.loaded[i] >= 0) {
@@ -1271,96 +1408,129 @@ export class Economy {
     return null;
   }
 
+  // ---- passengers (people riding coaches, who gets off and on, the places they want): riders.ts ----------------------
+
+  /** The passengers: riders.ts. */
+  private readonly passengers: Passengers;
+
   ridersOf(carId: number): Readonly<Riders> {
-    return this.riders.get(carId) ?? NO_RIDERS;
+    return this.passengers.ridersOf(carId);
   }
 
   /** Put people straight onto a coach (saves, tests): `count` who got on at depot `from`. */
   setRiders(carId: number, count: number, from: number): void {
-    this.loadsVersion++;
-    if (count <= 0) this.riders.delete(carId);
-    else {
-      // (Riders getting off or on keep the view the coach has had: not saved, a load starts the ride's view afresh.)
-      const scenic = this.riders.get(carId)?.scenic;
-      this.riders.set(carId, scenic ? { count, from, scenic } : { count, from });
-    }
+    this.passengers.setRiders(carId, count, from);
   }
 
   /** The people on this coach have had a view (over a bridge, along a hilltop): see `Riders.scenic`. */
   markScenic(carId: number): void {
-    const r = this.riders.get(carId);
-    if (r && !r.scenic) r.scenic = true;
+    this.passengers.markScenic(carId);
   }
 
   /**
    * Seats in a car (Game mode sets it: coaches by their look). Null, or 0 seats: it carries no one, and trains don't
-   * stop at stations for it (Sandbox).
+   * stop at stations for it (Sandbox). (Kept by the passengers: `Passengers.seatsOf`.)
    */
-  seatsOf: ((carId: number) => number) | null = null;
+  get seatsOf(): ((carId: number) => number) | null {
+    return this.passengers.seatsOf;
+  }
+  set seatsOf(f: ((carId: number) => number) | null) {
+    this.passengers.seatsOf = f;
+  }
 
   /** Someone got off a coach at station `to`, having got on at `from` (Game mode pays their fare). */
-  onAlight: ((from: DepotState, to: DepotState, carId: number) => void) | null = null;
+  onAlight: ((from: DepotState, to: DepotState, carId: number) => number | void) | null = null;
 
-  /**
-   * Would someone on this coach get off here: a town's station other than where they got on (a stop to drop at), or
-   * an airport (where they wait for a plane) with room in its lounge?
-   */
-  private canAlight(d: DepotState, carId: number): boolean {
-    const r = this.riders.get(carId);
-    if (!r || !riderStop(d)) return false;
-    if ((d.role === "airport" || d.role === "mast") && d.flyers >= loungeCap(d)) return false;
-    // (A lookout takes riders from any town, its own too, for the view; none got on at a lookout. Else, a town's halts
-    // are its stops too: no one gets off in the town they got on in. An airport is a "town" of its own: `stopTown`.)
-    if (this.isLookout(d)) {
-      if (this.isLookout(this.depots[r.from])) return false;
-    } else if (this.quarterOf(r.from) === this.quarterOf(d.id)) return false;
-    const route = this.routeOfCar(carId);
-    return !route || this.dropsAt(route, d, null);
+  /** A rider stop's place: what people say they're going to (see `Passengers.placeKey`). */
+  placeKey(d: DepotState): number {
+    return this.passengers.placeKey(d);
   }
 
-  /** Would someone waiting here get on this coach: a free seat, and no one aboard bound from another town? */
-  private canBoard(d: DepotState, carId: number): boolean {
-    if (!riderStop(d) || d.waiting <= 0 || !this.seatsOf) return false;
-    const r = this.riders.get(carId);
-    if (r && (this.quarterOf(r.from) !== this.quarterOf(d.id) || r.count >= this.seatsOf(carId))) return false;
-    if (!r && this.seatsOf(carId) <= 0) return false;
-    const route = this.routeOfCar(carId);
-    return !route || this.picksAt(route, d, null);
+  /** How strongly a place draws people (Game mode sets it: src/game/passengers.ts `placePull`); null: all alike. */
+  get pullOf(): ((key: number) => number) | null {
+    return this.passengers.pullOf;
+  }
+  set pullOf(f: ((key: number) => number) | null) {
+    this.passengers.pullOf = f;
   }
 
-  /**
-   * Is this a lookout halt's stop (`LOOKOUT_KIT`), or an observatory's (`OBSERVATORY_KIT`): a destination for riders
-   * from anywhere, where no one lives?
-   */
+  /** The places people at this stop may want (empty: nothing in reach, they want anywhere). */
+  placesFrom(d: DepotState): readonly number[] {
+    return this.passengers.placesFrom(d);
+  }
+
+  /** Work out each rider stop's reach (see `Passengers.refreshReach`): about once a second. */
+  refreshReach(): void {
+    this.passengers.refreshReach();
+  }
+
+  /** Keep `d.wants` in step with `d.waiting`: newcomers dealt a place, leavers' places dropped from the end. */
+  dealPlaces(d: DepotState): void {
+    this.passengers.dealPlaces(d);
+  }
+
+  /** A rider's place (`placeKey`) as a depot for the history: a town's station, a place's own depot; −1 anywhere. */
+  placeDepot(place: number): number {
+    return this.passengers.placeDepot(place);
+  }
+
+  /** The places this coach's riders want, each with how many (for its card). */
+  ridersByPlace(carId: number): Map<number, number> {
+    return this.passengers.ridersByPlace(carId);
+  }
+
+  /** Put riders with places onto a coach (saves, tests): one each per rider, the stop they got on at and their place. */
+  setTrips(carId: number, froms: readonly number[], to: readonly number[]): void {
+    this.passengers.setTrips(carId, froms, to);
+  }
+
+  /** Is this a lookout halt's stop, or an observatory's (or a found secret's): see `Passengers.isLookout`? */
   isLookout(d: DepotState | undefined): boolean {
-    if (!d || d.role !== "town") return false;
-    const type = this.layout.getPiece(d.pieceId)?.type;
-    // (And a found secret's halt: the lookout's kind of stop, for tourists. src/game/secrets.ts.)
-    return type === LOOKOUT_KIT || type === OBSERVATORY_KIT || (!!type && isSecretKit(type));
+    return this.passengers.isLookout(d);
   }
 
   /** Is this a metro stop's depot (`METRO_KIT`): a quarter of its town of its own? */
   isMetro(d: DepotState | undefined): boolean {
-    return !!d && d.role === "town" && this.layout.getPiece(d.pieceId)?.type === METRO_KIT;
+    return this.passengers.isMetro(d);
   }
 
   /**
-   * The part of a town a passenger stop serves, by its depot id: its town's id for its station and halts; a metro stop
-   * its own quarter (−2 − its id). Riders get off only in another quarter: across a city by metro pays a fare.
+   * Where a unit of `kind` picked up at `d` by `train` is meant to go (the history's pickups): on a line, the first
+   * stop after this one round the line that drops it and takes it in (a sorting van's mail: where post is taken);
+   * hand-run, or no stop takes it: −1. Asked once a pickup line of a visit, not every unit.
    */
-  private quarterOf(depotId: number): number {
-    const d = this.depots[depotId];
-    if (!d) return -1;
-    // (An airport's riders are no town's: its own, as `stopTown`.)
-    return this.isMetro(d) ? -2 - d.id : stopTown(d);
+  meantFor(train: Train, d: DepotState, kind: CargoKind): number {
+    const route = this.routeOfTrain(train);
+    const n = route?.stops.length ?? 0;
+    if (!route || n < 2 || !Number.isInteger(route.next)) return -1;
+    let i = -1;
+    for (let k = 0; k < n; k++) {
+      const j = (route.next + k) % n;
+      if (route.stops[j].depotId === d.id) {
+        i = j;
+        break;
+      }
+    }
+    if (i < 0) return -1;
+    const want: CargoKind = kind === "mail" && sortsMail(train) ? "post" : kind;
+    for (let k = 1; k < n; k++) {
+      const s = route.stops[(i + k) % n];
+      if (s.action === "pick" || s.depotId === d.id) continue;
+      const t = this.liveDepot(s.depotId);
+      if (t && t.auto && RECIPES[t.role].takes.includes(want) && storeLetsIn(t, want)) return t.id;
+    }
+    return -1;
   }
-
-
 
   /**
    * Is this a halt: a town's passenger stop on a kit piece (Game mode's halts and small stations, `HALT_KITS`), not
    * its station? People get on and off there as at the station, but it takes no goods.
    */
+  /** A halt for people only (goods trains run through): every halt but a wonder's (`wonderStop`), which takes goods. */
+  private peopleOnly(d: DepotState): boolean {
+    return this.isHalt(d) && !this.wonderStop?.(d);
+  }
+
   isHalt(d: DepotState): boolean {
     if (d.role !== "town" || this.stationPieces.has(d.pieceId)) return false;
     const p = this.layout.getPiece(d.pieceId);
@@ -1395,13 +1565,99 @@ export class Economy {
     this.wantsStamp++;
   }
 
-  /** Take a good off a warehouse's list: it follows "Any other goods" again. */
+  /** Take a good off a warehouse's list: it follows "Any other goods" again (and keeps none stocked). */
   unlistStore(depotId: number, kind: CargoKind): void {
     const d = this.depots[depotId];
     if (!d || d.modes[CARGO[kind].index] === null) return;
     d.modes[CARGO[kind].index] = null;
+    if (d.stock[CARGO[kind].index] > 0) {
+      d.stock[CARGO[kind].index] = 0;
+      this.stopsStamp++;
+    }
     this.wantsStamp++;
   }
+
+  /**
+   * A store's stock level for `kind` (Keep stocked on its card; 0: none), up to what its pile holds (`capAt`). Setting
+   * one lists the good (its row stays on the card while it holds none). Lines plan again (`Later.stocks`, `plansVersion`).
+   */
+  setStock(depotId: number, kind: CargoKind, n: number): void {
+    const d = this.depots[depotId];
+    if (!d || !isStore(d.role) || !RECIPES[d.role].takes.includes(kind)) return;
+    const i = CARGO[kind].index;
+    const level = Math.max(0, Math.min(capAt(d), Math.round(n)));
+    if (level > 0 && d.modes[i] === null) d.modes[i] = d.others === "off" ? "both" : d.others;
+    if (d.stock[i] === level) return;
+    d.stock[i] = level;
+    this.stopsStamp++;
+    this.wantsStamp++;
+  }
+
+  /**
+   * Keep `kind` on a harbour's quay (`keep`: its boats leave it, for trains and tugs) or export it again (spec
+   * 2026-11-30-seaport-control.md). Harbours only; a good no boat takes (the post) can't be kept.
+   */
+  setQuayKeep(depotId: number, kind: CargoKind, keep: boolean): void {
+    const d = this.depots[depotId];
+    if (d?.role !== "harbour" || !RECIPES.harbour.takes.includes(kind)) return;
+    const bit = 1 << CARGO[kind].index;
+    d.quayKeep = keep ? d.quayKeep | bit : d.quayKeep & ~bit;
+  }
+
+  /** Is `kind` kept on this harbour's quay (its boats leave it)? */
+  quayKeeps(d: DepotState, kind: CargoKind): boolean {
+    return (d.quayKeep & (1 << CARGO[kind].index)) !== 0;
+  }
+
+  /**
+   * Take up to `n` landed units of `kind` off a depot's landed count (a car, a tug or the player's hand carried them
+   * away); how many were landed there to take.
+   */
+  takeLanded(d: DepotState, kind: CargoKind, n = 1): number {
+    const l = this.landed.get(d.id);
+    const i = CARGO[kind].index;
+    if (!l || l[i] <= 0) return 0;
+    const took = Math.min(n, l[i]);
+    l[i] -= took;
+    return took;
+  }
+
+  /** How many more of `kind` store `d` asks for to reach its stock level (0: at or over it, none set, or it doesn't let it in). */
+  stockShort(d: DepotState, kind: CargoKind): number {
+    const level = d.stock[CARGO[kind].index];
+    if (level <= 0 || !d.auto || !storeLetsIn(d, kind)) return 0;
+    return Math.max(0, Math.min(level, capAt(d)) - d.piles[CARGO[kind].index]);
+  }
+
+  /** How many of `kind` store `d` holds over its stock level (all of it with none set): free for any train to carry on. */
+  private stockOver(d: DepotState, kind: CargoKind): number {
+    return d.piles[CARGO[kind].index] - d.stock[CARGO[kind].index];
+  }
+
+  /**
+   * Does this car leave its `kind` at store `d`, the stop its train is heading for, to bring it up to its stock level:
+   * an Automatic stop (an Only drop stop drops anyway), the store short of its level, and the goods not loaded here (a
+   * car that took them here for a later stop doesn't hand them back: `stockFrom`)?
+   */
+  private stocksAt(route: Route, d: DepotState, kind: CargoKind, carId: number): boolean {
+    if (!RECIPES[d.role].routedOnly || this.stockFrom.get(carId) === d.id || this.stockShort(d, kind) <= 0) return false;
+    const n = route.stops.length;
+    const s = route.stops[Number.isInteger(route.next) ? route.next % n : 0];
+    return !!s && s.depotId === d.id && (s.action === "auto" || s.action === "both");
+  }
+
+  /**
+   * Did this car load its `kind` at store `d` for a later store short of its stock level (`Later.stocks`)? Then it isn't
+   * left back at `d` as goods no later stop uses: it carries them on.
+   */
+  private forStoreAhead(route: Route, d: DepotState, kind: CargoKind, carId: number): boolean {
+    if (this.stockFrom.get(carId) !== d.id) return false;
+    const n = route.stops.length;
+    return !!(this.stopPlan.laterOf(route.stops, Number.isInteger(route.next) ? route.next % n : 0).stocks & (1 << CARGO[kind].index));
+  }
+
+  /** Cars carrying goods loaded at a store, by car id: the store (they're not left back there for its stock level). */
+  readonly stockFrom = new Map<number, number>();
 
   setWaitFull(depotId: number, on: boolean): void {
     const d = this.depots[depotId];
@@ -1465,7 +1721,7 @@ export class Economy {
           // Top up a part-filled wagon before starting another; then the one nearest the crane.
           const started = this.cargoOf(car.id).count > 0 ? 0 : 1000;
           const len = this.depotLength(d);
-          const at = front.pieceId === d.pieceId && rear.pieceId === d.pieceId ? (along(front, len) + along(rear, len)) / 2 : front.pieceId === d.pieceId ? along(front, len) : along(rear, len);
+          const at = front.pieceId === d.pieceId && rear.pieceId === d.pieceId ? (pullUp.along(front, len) + pullUp.along(rear, len)) / 2 : front.pieceId === d.pieceId ? pullUp.along(front, len) : pullUp.along(rear, len);
           const score = started + Math.abs(at - d.craneAt);
           if (!best || score < best.score) best = { carId: car.id, score };
         }
@@ -1504,8 +1760,14 @@ export class Economy {
     } else if (!this.carAccepts(to.carId, kind)) return false;
     if (from.kind === "car" && to.kind === "car" && from.carId === to.carId) return false;
 
+    // (Goods landed on a quay go off its landed count, the wagon marked as carrying them, as by the crane (`loadOne`);
+    // put back there, they're landed again: no boat buys them. Read first: an emptied wagon forgets.)
+    const quay = from.kind === "car" ? this.landedFrom.get(from.carId) : this.takeLanded(this.depots[from.depotId], kind) > 0 ? from.depotId : undefined;
     this.take(from, kind);
     this.put(to, kind);
+    if (quay === undefined) return true;
+    if (to.kind === "car") this.landedFrom.set(to.carId, quay);
+    else if (to.depotId === quay) this.landedAt(quay)[CARGO[kind].index]++;
     return true;
   }
 
@@ -1518,9 +1780,15 @@ export class Economy {
     } else this.setCargo(slot.carId, kind, this.cargoOf(slot.carId).count - 1);
   }
 
-  private put(slot: CargoSlot, kind: CargoKind): void {
+  /** Put one unit there. True only if a town took it in (`receive`), not its place, wonder, project or van: it pays for it. */
+  private put(slot: CargoSlot, kind: CargoKind): boolean {
     if (slot.kind === "pile") {
       const d = this.depots[slot.depotId];
+      // Goods for a wonder's stage under way at its halt (game/wonders.ts): into the stage, as a grand project's are.
+      if (d.role === "town" && this.wonderTake?.(d, kind)) {
+        this.wantsStamp++;
+        return false;
+      }
       // Goods for the town's place under way (game/places.ts): into the place, not onto the pile or toward growth.
       if (d.role === "town" && this.placeWants && this.placeWants(d.townId, kind) > 0) {
         const plan = this.placePlans.get(d.townId);
@@ -1528,13 +1796,13 @@ export class Economy {
           addTo(plan.got, kind, 1);
           this.wantsStamp++;
           this.onPlaceGoods?.(d);
-          return;
+          return false;
         }
       }
       // Goods for the city's grand project under way (game/grand.ts): into its stage, as a place's are.
       if (d.role === "town" && this.grandTake?.(d, kind)) {
         this.wantsStamp++;
-        return;
+        return false;
       }
       // Goods for a station's delivery van (roads spec D5): onto its yard, for a town off the line (not this one).
       if (d.role === "town" && this.toVan?.(d, kind)) {
@@ -1543,7 +1811,7 @@ export class Economy {
         this.vanYard.set(d.id, yard);
         this.wantsStamp++;
         this.onVanYard?.(d);
-        return;
+        return false;
       }
       if (RECIPES[d.role].sink) {
         if (this.intoSink) {
@@ -1551,15 +1819,19 @@ export class Economy {
           // What it takes next may have changed (a school's research needs one fewer).
           this.wantsStamp++;
         }
-        return;
+        return false;
       }
       // (A warehouse's first of a good: lines' plans change, `plansVersion`.)
       if (RECIPES[d.role].routedOnly && d.piles[CARGO[kind].index] === 0) this.storeStamp++;
       d.piles[CARGO[kind].index] = Math.min(capAt(d), d.piles[CARGO[kind].index] + 1);
       // Less is owed now: what routed lines plan to bring here may have changed.
       if (RECIPES[d.role].owed?.includes(kind)) this.wantsStamp++;
-      if (d.role === "town") this.receive(d.townId, kind);
-    } else this.setCargo(slot.carId, kind, this.cargoOf(slot.carId).count + 1);
+      if (d.role !== "town") return false;
+      this.receive(d.townId, kind);
+      return true;
+    }
+    this.setCargo(slot.carId, kind, this.cargoOf(slot.carId).count + 1);
+    return false;
   }
 
   /**
@@ -1579,26 +1851,25 @@ export class Economy {
     }
   }
 
-  /** Unload one unit from a car onto a depot's input pile (crane work). */
-  protected unloadOne(d: DepotState, carId: number): void {
+  /** Unload one unit from a car onto a depot's input pile (crane work). True if a town pays for it (`put`). */
+  protected unloadOne(d: DepotState, carId: number): boolean {
     const kind = this.cargoOf(carId).kind!;
     if (d.role === "school") {
       const found = this.sim.findCar(carId);
       if (found) this.passOf(found.train, kind).school[CARGO[kind].index]++;
     }
     this.take({ kind: "car", carId }, kind);
-    this.put({ kind: "pile", depotId: d.id, cargo: kind }, kind);
+    return this.put({ kind: "pile", depotId: d.id, cargo: kind }, kind);
   }
 
   /** Load one unit from a depot's output pile onto a car (crane work). */
   protected loadOne(d: DepotState, carId: number): void {
     const kind = this.loadKind(d, carId)!;
-    const landed = this.landed.get(d.id);
-    if (landed && landed[CARGO[kind].index] > 0) {
-      landed[CARGO[kind].index]--;
-      // The car carries landed goods away: it doesn't hand them back here.
-      this.landedFrom.set(carId, d.id);
-    }
+    // The car carries landed goods away: it doesn't hand them back here.
+    if (this.takeLanded(d, kind) > 0) this.landedFrom.set(carId, d.id);
+    // (Loaded at a store, it isn't left back there for the store's stock level; loaded anywhere else, it may be.)
+    if (RECIPES[d.role].routedOnly) this.stockFrom.set(carId, d.id);
+    else this.stockFrom.delete(carId);
     this.take({ kind: "pile", depotId: d.id, cargo: kind }, kind);
     this.put({ kind: "car", carId }, kind);
     // A new pass for this good: its load is what's on board now, and no school has had any of it.
@@ -1611,23 +1882,104 @@ export class Economy {
   }
 
   /**
-   * Is this depot making (or using) something now: it has what its cycle uses and room for what it makes? (A
-   * sawmill's saw spins while true.)
+   * Is this depot making (or using) something now: it has what its cycle uses and room for at least one of the goods
+   * it makes? (A mine whose ore is full goes on bringing up coal; `roomFor` says how much of each it makes.) A
+   * sawmill's saw spins while true.
    */
   working(d: DepotState): boolean {
-    const cycle = RECIPES[d.role].cycle;
-    if (!cycle || d.rate <= 0) return false;
-    if (cycle.eats) return RECIPES[d.role].takes.some((k) => d.piles[CARGO[k].index] > 0);
-    for (const k in cycle.uses) if (d.piles[CARGO[k as CargoKind].index] < cycle.uses[k as CargoKind]!) return false;
-    for (const k in cycle.makes) if (d.piles[CARGO[k as CargoKind].index] + cycle.makes[k as CargoKind]! > capAt(d)) return false;
-    return true;
+    return this.production.working(d);
   }
+
+  /** `needsService`, kept from a `depotUnder` call through the `depotCap` that made it (`ECONOMY_MEMO`). */
+  private serviceNeeded(d: DepotState, carId: number): boolean {
+    if (!ECONOMY_MEMO.on || !this.serviceScope) return this.needsService(d, carId);
+    let m = this.serviceNeeds.get(d.id);
+    if (!m) this.serviceNeeds.set(d.id, (m = new Map()));
+    if (m.size === 0) this.serviceNeedsIn.push(m);
+    const hit = m.get(carId);
+    if (hit !== undefined) {
+      if (ECONOMY_MEMO.verify) {
+        ECONOMY_MEMO.hits.service++;
+        if (this.needsService(d, carId) !== hit) throw new Error(`ECONOMY_MEMO: needsService(${d.id}, ${carId}) kept ${hit}, fresh ${!hit}`);
+      }
+      return hit;
+    }
+    const v = this.needsService(d, carId);
+    m.set(carId, v);
+    this.serviceNeedsUsed = true;
+    return v;
+  }
+
+  /** Forget what `serviceNeeded` and `picksUpAt` kept (the end of a `depotCap` call, or anything in it changed). */
+  private forgetServiceNeeds(): void {
+    if (!this.serviceNeedsUsed) return;
+    this.serviceNeedsUsed = false;
+    for (const m of this.serviceNeedsIn) m.clear();
+    this.serviceNeedsIn.length = 0;
+    this.picksKept.clear();
+    this.picksRoute = null;
+  }
+  /**
+   * The train whose `depotCap` (or `depotUnder`) is being worked out, while it is: `serviceNeeded` and `picksUpAt`
+   * keep their answers for it till the call ends or changes anything.
+   */
+  private serviceScope: Train | null = null;
+  /** `picksUpAt` for the scope's train, by depot id × 64 + the good's index, for one route (`picksRoute`). */
+  private readonly picksKept = new Map<number, boolean>();
+  /** The route `picksKept` is for (another one asked: forgotten). */
+  private picksRoute: Route | null = null;
+  /** By depot id, by car id: `serviceNeeded`'s answers this `depotCap` call. */
+  private readonly serviceNeeds = new Map<number, Map<number, boolean>>();
+  /** Those of `serviceNeeds` with anything in them. */
+  private readonly serviceNeedsIn: Map<number, boolean>[] = [];
+  private serviceNeedsUsed = false;
+
+  /**
+   * A line's engines on the track, not derailed, routed, in the order `lineIdOf` has them (Sections' `live`). Which
+   * engines are the line's is kept by `lineIdOf`'s and `routes`' changes (`ECONOMY_MEMO`), not gone through every engine
+   * on every line for each ask (Sections asks for each line of a network, for each line of it, every tick).
+   */
+  private lineEngines(lineId: number): number[] {
+    const live: number[] = [];
+    if (!ECONOMY_MEMO.on) {
+      for (const [engine, id] of this.lineIdOf) {
+        if (id !== lineId || !this.routes.has(engine)) continue;
+        const found = this.sim.findCar(engine);
+        if (found && !found.train.derailed) live.push(engine);
+      }
+      return live;
+    }
+    const lines = this.lineIdOf as CountedMap<number, number>;
+    if (this.linesKept.lines !== lines.changes || this.linesKept.routes !== this.routes.changes) {
+      this.linesKept.lines = lines.changes;
+      this.linesKept.routes = this.routes.changes;
+      this.linesKept.of.clear();
+      for (const [engine, id] of lines) {
+        if (!this.routes.has(engine)) continue;
+        let on = this.linesKept.of.get(id);
+        if (!on) this.linesKept.of.set(id, (on = []));
+        on.push(engine);
+      }
+    } else if (ECONOMY_MEMO.verify) ECONOMY_MEMO.hits.lines++;
+    for (const engine of this.linesKept.of.get(lineId) ?? []) {
+      const found = this.sim.findCar(engine);
+      if (found && !found.train.derailed) live.push(engine);
+    }
+    if (ECONOMY_MEMO.verify) {
+      const fresh: number[] = [];
+      for (const [engine, id] of this.lineIdOf) if (id === lineId && this.routes.has(engine) && this.sim.findCar(engine) && !this.sim.findCar(engine)!.train.derailed) fresh.push(engine);
+      if (fresh.join() !== live.join()) throw new Error(`ECONOMY_MEMO: line ${lineId}'s engines kept ${live}, fresh ${fresh}`);
+    }
+    return live;
+  }
+  /** `lineEngines`'s index: each line's routed engines, as of `lineIdOf`'s and `routes`' changes. */
+  private readonly linesKept = { lines: -1, routes: -1, of: new Map<number, number[]>() };
 
   /** Would the crane do anything for this car at this depot? */
   needsService(d: DepotState, carId: number): boolean {
     const found = this.sim.findCar(carId);
     if (!found) return false;
-    if (found.train.cars[found.index].kind === "passenger") return this.canAlight(d, carId) || this.canBoard(d, carId);
+    if (found.train.cars[found.index].kind === "passenger") return this.passengers.canAlight(d, carId) || this.passengers.canBoard(d, carId);
     if (!canCarry(found.train.cars[found.index].kind)) return false;
     return this.canUnload(d, carId) || this.loadKind(d, carId) !== null || this.waitsForLoad(d, carId);
   }
@@ -1653,8 +2005,8 @@ export class Economy {
   private keepWhy(d: DepotState, carId: number): KeepWhy | null {
     const c = this.cargoOf(carId);
     if (c.kind === null || c.count <= 0 || !this.takesNow(d, c.kind)) return "nothing";
-    // A halt is for people only: goods trains run through.
-    if (this.isHalt(d)) return "nothing";
+    // A halt is for people only: goods trains run through (but a wonder's, which takes its stage's goods).
+    if (this.peopleOnly(d)) return "nothing";
     // Goods landed here for trains to take away aren't taken back (from any car, nor a car that took them here).
     if ((this.landed.get(d.id)?.[CARGO[c.kind].index] ?? 0) > 0 || this.landedFrom.get(carId) === d.id) return "nothing";
     // A routed train drops goods only at the stop it's heading for, as it says (or as its line calls for).
@@ -1671,15 +2023,15 @@ export class Economy {
     // them too, or a school left sharing whose research lacks them (Dustin's playthrough, 2026-11-04: a sharing school
     // after the workshop got none) (QA P5: with research idle, the yard filled 1 → 16 with no order and the next town starved). Not one set
     // to take all (`takesAll`), nor at a stop set to Only drop (QA N3: it still shared): it fills its yard.
-    if (d.role === "workshop" && !d.takesAll && this.shopKeeps && d.piles[CARGO[c.kind].index] >= (this.shopKeeps(c.kind, d) ?? Infinity) && !(route && this.onlyDropsAt(route, d.id)) && this.townWantsAhead(carId, c.kind, route, true)) return "shares";
+    if (d.role === "workshop" && !d.takesAll && this.shopKeeps && d.piles[CARGO[c.kind].index] >= (this.shopKeeps(c.kind, d) ?? Infinity) && !(route && this.stopPlan.onlyDropsAt(route, d.id)) && this.townWantsAhead(carId, c.kind, route, true)) return "shares";
     // A school set to share (its default) takes only its share of a pass's load while a town the train goes on to wants
     // the good too; set to take all (`takesAll`), or at an Only drop stop, all its research lacks.
-    if (d.role === "school" && !d.takesAll && !(route && this.onlyDropsAt(route, d.id)) && this.townWantsAhead(carId, c.kind, route)) {
+    if (d.role === "school" && !d.takesAll && !(route && this.stopPlan.onlyDropsAt(route, d.id)) && this.townWantsAhead(carId, c.kind, route)) {
       const found = this.sim.findCar(carId);
       if (found && this.schoolShareLeft(found.train, c.kind) <= 0) return "shares";
     }
     if (route) {
-      if (this.dropsAt(route, d, c.kind)) return null;
+      if ((this.stopPlan.dropsAt(route, d, c.kind) && !this.forStoreAhead(route, d, c.kind, carId)) || this.stopPlan.buffersAt(route, d, c.kind, carId) || this.stocksAt(route, d, c.kind, carId)) return null;
       return d.role === "town" && this.reserved?.(c.kind) ? "order" : "route";
     }
     // Goods kept for a workshop: an unrouted train carries them on past the towns.
@@ -1715,68 +2067,10 @@ export class Economy {
 
   /**
    * Why a routed train won't pick up a good at a stop of its line, the first such from the one it's heading for (or
-   * standing at) on round, from the same rules that
-   * decide it (`picksAt`, `roomAhead`, `carTakes`), or null: it will, or there's nothing it could want there. For its
-   * engine card ("Not loading planks at the sawmill: the workshop doesn't need any yet"; the user, 2026-11-06: a train
-   * passed its sawmill empty with nothing said). Each good the stop's place gives, in its order; the first with a reason:
-   * - "no-room": a later stop takes it, but none has room for more than the train has on board now (`roomAhead`):
-   *   `taker` is the first later stop that would take it, `takerFull` whether it's full (else it doesn't need any yet);
-   * - "no-wagon": a later stop takes it, but no wagon of the train carries it (or each is set to Off for it);
-   * - "none": it would load it, but the place has none (and isn't making any).
-   * Not said: goods no later stop takes (the line isn't for them), a stop set to Only drop, wagons already full.
-   * Cheap: a route walk per good, asked while its card is open.
+   * standing at) on round, or null: for its engine card (stop-plan.ts).
    */
-  notLoadingAt(trainId: number): { depot: DepotState; kind: CargoKind; why: "no-room" | "no-wagon" | "none"; taker?: DepotState; takerFull?: boolean } | null {
-    const train = this.sim.getTrain(trainId);
-    const route = train && this.routeOfTrain(train);
-    if (!train || !route || route.stops.length === 0) return null;
-    const n = route.stops.length;
-    const first = Number.isInteger(route.next) ? route.next % n : 0;
-    // From the stop it's heading for on round the line: the first stop where it won't load a good it could (heading for
-    // the workshop past a sawmill it skipped, it's the sawmill it says).
-    for (let k = 0; k < n; k++) {
-      const not = this.notLoadingAtStop(train, route.stops, (first + k) % n);
-      if (not) return not;
-    }
-    return null;
-  }
-
-  /** `notLoadingAt` for stop `i` of a train's route. */
-  private notLoadingAtStop(train: Train, stops: readonly RouteStopDef[], i: number): { depot: DepotState; kind: CargoKind; why: "no-room" | "no-wagon" | "none"; taker?: DepotState; takerFull?: boolean } | null {
-    const stop = stops[i];
-    const d = stop && this.liveDepot(stop.depotId);
-    if (!d || !d.auto || stop.action === "drop") return null;
-    const r = RECIPES[d.role];
-    const later = this.laterOf(stops, i);
-    for (const kind of r.gives) {
-      const bit = 1 << CARGO[kind].index;
-      if (!storeLetsOut(d, kind) || !((r.routedOnly ? later.uses : later.takes) & bit)) continue;
-      const carriers = train.cars.filter((c) => canCarry(c.kind, kind) && this.carTakes(c.id, kind));
-      if (carriers.length === 0) {
-        // (No wagon could take it: said only where none carries it at all, not where its wagons are set to Off for it,
-        // and only to a goods train: an engine alone, or coaches, aren't for goods.)
-        if (!train.cars.some((c) => canCarry(c.kind, kind)) && train.cars.some((c) => canCarry(c.kind))) return { depot: d, kind, why: "no-wagon" };
-        continue;
-      }
-      if (stop.action !== "pick" && !this.roomAhead(stops, i, kind, train)) {
-        const taker = this.takerAfter(stops, i, kind);
-        return { depot: d, kind, why: "no-room", ...(taker ? { taker, takerFull: this.takesNow(taker, kind) } : {}) };
-      }
-      if (!r.endless && d.piles[CARGO[kind].index] <= 0 && !this.working(d)) return { depot: d, kind, why: "none" };
-    }
-    return null;
-  }
-
-  /** The first stop after stop `i` (round the line) that takes `kind` at all, as its kind of place does, or undefined. */
-  private takerAfter(stops: readonly RouteStopDef[], i: number, kind: CargoKind): DepotState | undefined {
-    for (let k = 1; k < stops.length; k++) {
-      const s = stops[(i + k) % stops.length];
-      const d = this.liveDepot(s.depotId);
-      if (!d || s.depotId === stops[i].depotId || s.action === "pick") continue;
-      const r = RECIPES[d.role];
-      if (r.takes.includes(kind) || r.owed?.includes(kind)) return d;
-    }
-    return undefined;
+  notLoadingAt(trainId: number): NotLoading | null {
+    return this.stopPlan.notLoadingAt(trainId);
   }
 
   /** Give this engine's train a route (null or no stops: none; it's served wherever it goes). */
@@ -1840,189 +2134,43 @@ export class Economy {
    * for, as it says (`picksAt`); an unrouted one anywhere but a warehouse.
    */
   private picksUpAt(d: DepotState, route: Route | null, kind: CargoKind, train: Train | null = null): boolean {
-    return route ? this.picksAt(route, d, kind, train) : !RECIPES[d.role].routedOnly;
+    if (!route) return !RECIPES[d.role].routedOnly;
+    // (Left here this visit: not taken back on it (the bakery ahead found room for flour while it stood at the
+    // warehouse that kept its extra: the user's 2026-11-27 map).)
+    if (train) {
+      const sv = this.services.get(train.id);
+      if (sv && sv.depotId === d.id && ((sv.dropped ?? 0) >> CARGO[kind].index) & 1) return false;
+    }
+    // (Asked once a car, the same for every car of the train: kept for the `depotCap` call, `ECONOMY_MEMO`.)
+    if (!ECONOMY_MEMO.on || !train || train !== this.serviceScope) return this.stopPlan.picksAt(route, d, kind, train);
+    if (route !== this.picksRoute) {
+      this.picksKept.clear();
+      this.picksRoute = route;
+    }
+    const key = d.id * 64 + CARGO[kind].index;
+    const hit = this.picksKept.get(key);
+    if (hit !== undefined) {
+      if (ECONOMY_MEMO.verify) {
+        ECONOMY_MEMO.hits.picks++;
+        if (this.stopPlan.picksAt(route, d, kind, train) !== hit) throw new Error(`ECONOMY_MEMO: picksAt(${d.id}, ${kind}) kept ${hit}, fresh ${!hit}`);
+      }
+      return hit;
+    }
+    const v = this.stopPlan.picksAt(route, d, kind, train);
+    this.picksKept.set(key, v);
+    this.serviceNeedsUsed = true;
+    return v;
   }
 
-  /**
-   * The intent rules: does a routed train drop `kind` (null: riders getting off) at depot `d` now? Only at the stop
-   * it's heading for, with any stops right after it at the same depot (one visit), so goods for a later stop aren't
-   * dropped at another on the way. "drop" drops everything; "pick" nothing. "auto" (and "both", which the engine card
-   * shows as Automatic; see `Later`):
-   * - at a warehouse (`routedOnly`) or a harbour (they take everything), only goods no later stop other than a
-   *   warehouse uses (the rest ride on to where they're wanted: planks for a later town aren't sold at the quay);
-   * - elsewhere, whatever the depot takes (`canUnload` has checked), but not, at a town, goods a later workshop takes
-   *   while they're `reserved` (the workshop's first claim);
-   * - riders get off at any town's station.
-   */
-  private dropsAt(route: Route, d: DepotState, kind: CargoKind | null): boolean {
-    const n = route.stops.length;
-    for (let k = 0; k < n; k++) {
-      const i = (route.next + k) % n;
-      const s = route.stops[i];
-      if (s.depotId !== d.id) return false;
-      if (s.action === "drop") return true;
-      if (s.action === "pick") continue;
-      if (kind === null) return true;
-      const bit = 1 << CARGO[kind].index;
-      const later = this.laterOf(route.stops, i);
-      if (RECIPES[d.role].routedOnly || d.role === "harbour") {
-        if (!(later.uses & bit)) return true;
-      } else if (!(d.role === "town" && later.shop & bit && this.reserved?.(kind))) return true;
-    }
-    return false;
-  }
+  /** The intent rules (what routed trains drop and pick up at their stops): stop-plan.ts. */
+  private readonly stopPlan: StopPlan;
 
   /**
-   * The intent rules: does a routed train pick up `kind` (null: riders getting on) at depot `d` now? As `dropsAt`,
-   * only on its visit to the stop it's heading for. "pick" picks up everything (but at a warehouse, not where it
-   * drops too: it would take back what it left); "drop" nothing. "auto" (and "both"): only what a later stop takes (at
-   * a warehouse, what a later stop other than a warehouse uses, so two warehouses don't hand goods back and forth; a
-   * harbour's landed goods by the normal rule); riders only with a town's station later on. Given the train, an "auto"
-   * stop picks up a good only while those later stops have room for more of it than the train has on board
-   * (`roomAhead`): grain isn't carried round for a mill that's full (it waits at the farm for the next lap).
+   * A line's plan, stop by stop: the goods a train on it picks up and drops there, as the intent rules have it, for the
+   * route card (stop-plan.ts).
    */
-  private picksAt(route: Route, d: DepotState, kind: CargoKind | null, train: Train | null = null, sorts = !!train && sortsMail(train)): boolean {
-    const routedOnly = RECIPES[d.role].routedOnly;
-    // (A train with a sorting van takes mail where a later stop takes post: it's post by the time it gets there.)
-    if (kind === "mail" && sorts) kind = "post";
-    const n = route.stops.length;
-    let pick = false;
-    let drop = false;
-    for (let k = 0; k < n; k++) {
-      const i = (route.next + k) % n;
-      const s = route.stops[i];
-      if (s.depotId !== d.id) break;
-      if (s.action === "pick") pick = true;
-      if (s.action === "drop") drop = true;
-      if (s.action === "pick" || s.action === "drop") continue;
-      const later = this.laterOf(route.stops, i);
-      if (kind === null ? later.town : (routedOnly ? later.uses : later.takes) & (1 << CARGO[kind].index) && (!train || this.roomAhead(route.stops, i, kind, train))) return true;
-    }
-    return pick && !(routedOnly && drop);
-  }
-
-  /**
-   * Have the stops after stop `i` of a line (round it, as `laterOf` counts them) room now for more of `kind` than this
-   * train has on board? Each depot that would take it from the train there is counted once, at the moment of loading:
-   * a town (or a school) the mode says still wants it counts as room (it takes what it wants even with its platform's
-   * pile full); any other depot its pile's room (`capAt` less the pile), and for a good it takes only while owed, no
-   * more than is owed (`owes`). A halt, or a depot with that good landed on it, counts none; from a warehouse, only
-   * depots that use it count (as `picksAt` has it). A warehouse or a harbour counts only where the train would drop it
-   * there (`dropsAt`: no stop after it uses it but this one, which gave it): grain isn't loaded for a harbour's quay
-   * while the mill on the way back is full (QA, the goals play-through: the hoppers rode round with it).
-   * Other trains on the line aren't counted. Cheap: one pass over the stops, run only as a crane would load (at a
-   * stop, a unit at a time), with `laterOf` cached (a second pass only past a warehouse or a harbour).
-   */
-  private roomAhead(stops: readonly RouteStopDef[], i: number, kind: CargoKind, train: Train): boolean {
-    const n = stops.length;
-    const index = CARGO[kind].index;
-    const fromStore = RECIPES[this.depots[stops[i].depotId]?.role ?? "town"].routedOnly;
-    if (this.roomMark.length < this.depots.length) this.roomMark = new Int32Array(this.depots.length + 8);
-    const mark = ++this.roomStamp;
-    const need = this.onBoard(train, kind);
-    let room = 0;
-    for (let k = 1; k < n; k++) {
-      const j = (i + k) % n;
-      const s = stops[j];
-      if (s.depotId === stops[i].depotId || s.action === "pick") continue;
-      const d = this.liveDepot(s.depotId);
-      if (!d || !d.auto || this.roomMark[d.id] === mark || !this.takesNow(d, kind)) continue;
-      if (fromStore && RECIPES[d.role].routedOnly) continue;
-      if (this.isHalt(d) || (this.landed.get(d.id)?.[index] ?? 0) > 0) continue;
-      if (this.accepts && !this.accepts(d, kind)) continue;
-      if ((RECIPES[d.role].routedOnly || d.role === "harbour") && s.action !== "drop" && this.laterOf(stops, j).uses & (1 << index) && this.usedAfter(stops, j, kind, stops[i].depotId)) continue;
-      this.roomMark[d.id] = mark;
-      if (this.accepts && (d.role === "town" || d.role === "school")) return true;
-      let here = capAt(d) - d.piles[index];
-      if (!RECIPES[d.role].takes.includes(kind) && this.owes) here = Math.min(here, this.owes(kind));
-      if (here > 0) room += here;
-      if (room > need) return true;
-    }
-    return false;
-  }
-
-  /**
-   * Does a stop after stop `j` (round the line, as `Later.uses` counts them) use `kind`, other than at `j`'s depot, at
-   * warehouses, and at depot `but` (where the train got it: it isn't taken back there)?
-   */
-  private usedAfter(stops: readonly RouteStopDef[], j: number, kind: CargoKind, but: number): boolean {
-    const n = stops.length;
-    for (let k = 1; k < n; k++) {
-      const s = stops[(j + k) % n];
-      if (s.depotId === stops[j].depotId || s.depotId === but || s.action === "pick") continue;
-      const d = this.liveDepot(s.depotId);
-      if (!d || !d.auto || RECIPES[d.role].routedOnly) continue;
-      if (this.takesNow(d, kind) && (!this.accepts || this.accepts(d, kind))) return true;
-    }
-    return false;
-  }
-  /**
-   * A line's plan, stop by stop: the goods a train on it picks up and drops there, as the intent rules have it
-   * (`picksAt`, `dropsAt`; what each depot takes and gives, the stop's Only drop or Only pick up, what later stops take
-   * or use, warehouses keeping what no later stop uses). Drops list only goods picked up somewhere on the line. Not
-   * counted: room (`roomAhead`: an Automatic stop picks up only while a later stop has room) and the workshop's claim
-   * on planks at a town; nor riders. For the route card (built when `plansVersion` changes, never per frame).
-   * `notDrops` / `notPicks`: goods the stop would drop or pick up but for a warehouse's own setting (`StoreMode`: the
-   * stricter rule wins), for the card to say so: drops of goods picked up on the line; picks of goods it holds or lists.
-   */
-  routePlan(stops: readonly RouteStopDef[]): { picks: CargoKind[]; drops: CargoKind[]; notPicks: CargoKind[]; notDrops: CargoKind[] }[] {
-    const n = stops.length;
-    const picks: number[] = [];
-    const drops: number[] = [];
-    const notPicks: number[] = [];
-    const notDrops: number[] = [];
-    const mask = (ks: readonly CargoKind[]) => ks.reduce((m, k) => m | (1 << CARGO[k].index), 0);
-    for (let i = 0; i < n; i++) {
-      const s = stops[i];
-      const d = this.liveDepot(s.depotId);
-      if (!d || !d.auto) {
-        picks.push(0);
-        drops.push(0);
-        notPicks.push(0);
-        notDrops.push(0);
-        continue;
-      }
-      const r = RECIPES[d.role];
-      // What it takes and gives by its recipe and the mode (`raw`), and what its own store setting lets in and out.
-      let rawTakes = 0;
-      for (const k of r.takes) if (!this.accepts || this.accepts(d, k)) rawTakes |= 1 << CARGO[k].index;
-      for (const k of r.owed ?? []) if (this.owes && this.owes(k) > 0) rawTakes |= 1 << CARGO[k].index;
-      let rawGives = mask(this.givesAt(d));
-      let lets = 0;
-      let letsOut = 0;
-      for (const k of CARGO_KINDS) {
-        if (storeLetsIn(d, k)) lets |= 1 << CARGO[k].index;
-        if (storeLetsOut(d, k)) letsOut |= 1 << CARGO[k].index;
-      }
-      // (A warehouse gives every good: only what it holds now; and, to say it's held back, what it lists.)
-      let listed = 0;
-      if (r.routedOnly) {
-        rawGives &= mask(CARGO_KINDS.filter((k) => d.piles[CARGO[k].index] > 0));
-        listed = mask(CARGO_KINDS.filter((k) => storeListed(d, k)));
-      }
-      const later = this.laterOf(stops, i);
-      const keeps = r.routedOnly || d.role === "harbour";
-      let pick: number;
-      let drop: number;
-      if (s.action === "drop") {
-        pick = 0;
-        drop = rawTakes;
-      } else if (s.action === "pick") {
-        // (Only pick up takes everything there.)
-        pick = rawGives | listed;
-        drop = 0;
-      } else {
-        pick = (rawGives | listed) & (r.routedOnly ? later.uses : later.takes);
-        drop = keeps ? rawTakes & ~later.uses : rawTakes;
-      }
-      picks.push(pick & rawGives & letsOut);
-      drops.push(drop & lets);
-      notPicks.push(pick & ~letsOut);
-      notDrops.push(drop & ~lets);
-    }
-    const carried = picks.reduce((m, p) => m | p, 0);
-    const kinds = (m: number) => CARGO_KINDS.filter((k) => m & (1 << CARGO[k].index));
-    return stops.map((_, i) => ({ picks: kinds(picks[i]), drops: kinds(drops[i] & carried), notPicks: kinds(notPicks[i]), notDrops: kinds(notDrops[i] & carried) }));
+  routePlan(stops: readonly RouteStopDef[]): { picks: CargoKind[]; drops: CargoKind[]; notPicks: CargoKind[]; notDrops: CargoKind[]; passes: CargoKind[] }[] {
+    return this.stopPlan.routePlan(stops);
   }
 
   /**
@@ -2030,87 +2178,10 @@ export class Economy {
    * warehouse's first or last of a good.
    */
   get plansVersion(): string {
-    return `${this.stopsStamp}.${this.wantsStamp}.${this.storeStamp}.${this.layout.pieceCount}`;
+    return `${this.stopsStamp}.${this.wantsStamp}.${this.storeStamp}.${this.layout.piecesVersion}`;
   }
   /** Bumped when a warehouse gets its first of a good, or its last goes (see `plansVersion`). */
   private storeStamp = 0;
-
-  /** Which depots `roomAhead` has counted this call (by depot id: its stamp), so one twice on a line counts once. */
-  private roomMark = new Int32Array(0);
-  private roomStamp = 0;
-
-  /** Is the stop a routed train is heading for (this visit) at this depot set to Only drop? */
-  private onlyDropsAt(route: Route, depotId: number): boolean {
-    const n = route.stops.length;
-    for (let k = 0; k < n; k++) {
-      const s = route.stops[(route.next + k) % n];
-      if (s.depotId !== depotId) return false;
-      if (s.action === "drop") return true;
-    }
-    return false;
-  }
-
-  /** Does a routed train wait to fill at this depot: is the stop it's heading for (this visit) "Wait here till full"? */
-  private waitFillAt(route: Route, depotId: number): boolean {
-    const n = route.stops.length;
-    for (let k = 0; k < n; k++) {
-      const s = route.stops[(route.next + k) % n];
-      if (s.depotId !== depotId) return false;
-      if (s.waitFill) return true;
-    }
-    return false;
-  }
-
-  /**
-   * What a stop list's later stops take, from stop `i` (see `Later`). Worked out for the whole list at once and kept
-   * until a route is set (a line edited), a depot's Automatic changes, a town is given goods (what it wants may
-   * change), the mode's `accepts` changes, or pieces are added or taken up: otherwise a lookup.
-   */
-  private laterOf(stops: readonly RouteStopDef[], i: number): Later {
-    let c = this.laterCache.get(stops);
-    if (!c || c.stamp !== this.stopsStamp || c.wants !== this.wantsStamp || c.accepts !== this.accepts || c.pieces !== this.layout.pieceCount || c.at.length !== stops.length) {
-      c = { stamp: this.stopsStamp, wants: this.wantsStamp, accepts: this.accepts, pieces: this.layout.pieceCount, at: this.laterStops(stops) };
-      this.laterCache.set(stops, c);
-    }
-    return c.at[i];
-  }
-
-  /** `Later` for every stop of a list: what each stop takes (stops × goods), then each stop's others (stops²). */
-  private laterStops(stops: readonly RouteStopDef[]): Later[] {
-    const n = stops.length;
-    const takes: number[] = [];
-    const town: boolean[] = [];
-    for (const s of stops) {
-      const d = this.liveDepot(s.depotId);
-      let mask = 0;
-      const on = !!d && d.auto && s.action !== "pick";
-      if (on) for (const k of RECIPES[d.role].takes) if ((!this.accepts || this.accepts(d, k)) && storeLetsIn(d, k)) mask |= 1 << CARGO[k].index;
-      if (on && RECIPES[d.role].owed) for (const k of RECIPES[d.role].owed!) if (this.takesNow(d, k)) mask |= 1 << CARGO[k].index;
-      takes.push(mask);
-      town.push(on && riderStop(d));
-    }
-    const at: Later[] = [];
-    for (let i = 0; i < n; i++) {
-      const later: Later = { takes: 0, uses: 0, shop: 0, school: 0, town: false, towns: 0, sharers: 0 };
-      /** Goods some later stop other than a town's or a workshop's takes, so far round the line. */
-      let taken = 0;
-      for (let k = 1; k < n; k++) {
-        const j = (i + k) % n;
-        if (stops[j].depotId === stops[i].depotId) continue;
-        const role = this.depots[stops[j].depotId]?.role;
-        later.takes |= takes[j];
-        if (role && !RECIPES[role].routedOnly) later.uses |= takes[j];
-        if (role === "workshop") later.shop |= takes[j];
-        if (role === "school" && this.depots[stops[j].depotId].takesAll) later.school |= takes[j] & ~taken;
-        if (role && role !== "town" && role !== "workshop") taken |= takes[j];
-        later.town ||= town[j];
-        if (role === "town") later.towns |= takes[j];
-        if (role === "town" || (role === "school" && !this.depots[stops[j].depotId].takesAll)) later.sharers |= takes[j];
-      }
-      at.push(later);
-    }
-    return at;
-  }
 
   /** What the crane would load onto this car here: goods the depot gives, the car carries and has room for, or null. */
   private loadKind(d: DepotState, carId: number): CargoKind | null {
@@ -2154,39 +2225,73 @@ export class Economy {
     const found = this.sim.findCar(carId);
     if (!found) return false;
     const route = this.routeOfTrain(found.train);
-    if (!(route ? this.waitFillAt(route, d.id) : d.waitFull) || this.canUnload(d, carId)) return false;
+    if (!(route ? this.stopPlan.waitFillAt(route, d.id) : d.waitFull) || this.canUnload(d, carId)) return false;
     const done = this.services.get(found.train.id)?.done;
-    if (found.train.cars.some((o) => o.id !== carId && !done?.has(o.id) && this.canUnload(d, o.id))) return false;
+    for (const o of found.train.cars) if (o.id !== carId && !done?.has(o.id) && this.canUnload(d, o.id)) return false;
     const car = found.train.cars[found.index].kind;
-    const kind = RECIPES[d.role].gives.find((k) => (c.kind === null || c.kind === k) && canCarry(car, k) && storeLetsOut(d, k) && this.carTakes(carId, k) && this.picksUpAt(d, route, k, found.train));
-    if (kind === undefined) return false;
-    return d.piles[CARGO[kind].index] > 0 || this.working(d);
+    for (const k of RECIPES[d.role].gives) {
+      if ((c.kind === null || c.kind === k) && canCarry(car, k) && storeLetsOut(d, k) && this.carTakes(carId, k) && this.picksUpAt(d, route, k, found.train)) return d.piles[CARGO[k].index] > 0 || this.working(d);
+    }
+    return false;
   }
 
-  /** The car under the crane at a depot right now, or −1. */
+  /**
+   * The car being worked at a depot right now (the crane's, or with only riders getting off and on, a coach of theirs),
+   * or −1.
+   */
   servicedCar(depotId: number, pieceId = -1): number {
-    for (const s of this.services.values()) if (s.phase === HALTED && s.depotId === depotId && (pieceId === -1 || s.depot?.pieceId === pieceId)) return s.carId;
-    return -1;
-  }
-
-  /** Progress (0–1) of the crane's current move at a depot, or −1 when idle. */
-  cranePhase(depotId: number, pieceId = -1): number {
-    for (const s of this.services.values()) if (s.phase === HALTED && s.depotId === depotId && (pieceId === -1 || s.depot?.pieceId === pieceId)) return s.ticks / this.craneTicks;
+    for (const s of this.services.values()) {
+      if (s.phase !== HALTED || s.depotId !== depotId || (pieceId !== -1 && s.depot?.pieceId !== pieceId)) continue;
+      if (s.carId !== -1) return s.carId;
+      const t = this.sim.getTrain(s.trainId);
+      for (const car of t?.cars ?? []) if (car.kind === "passenger" && !s.done.has(car.id)) return car.id;
+    }
     return -1;
   }
 
   /**
+   * Where along depot `depotId`'s piece (mm) its crane stands now (where its last run took it; its home, `craneAt`, till
+   * it first runs). The view draws it going home once nothing's being worked (`DepotView`, `STOW_S`).
+   */
+  cranePosition(depotId: number): number {
+    return this.craneAtNow.get(depotId) ?? this.depots[depotId]?.craneAt ?? 0;
+  }
+
+  /** Progress (0–1) of the crane's current move at a depot, or −1 when idle. */
+  cranePhase(depotId: number, pieceId = -1): number {
+    for (const s of this.services.values()) if (s.phase === HALTED && s.depotId === depotId && (pieceId === -1 || s.depot?.pieceId === pieceId)) return s.ticks / (s.moveOf || this.craneTicks);
+    return -1;
+  }
+
+  /**
+   * The depots whose crane may be moving now (`craneMove` can say yes only for these: a train halted there with a car
+   * being worked), into `out` (cleared first). One look at the services, for a caller asking about every depot each
+   * tick: a late map's 61 depots each looked through every service, paused too.
+   */
+  craneDepots(out: Set<number>): Set<number> {
+    out.clear();
+    for (const s of this.services.values()) if (s.phase === HALTED && s.carId !== -1) out.add(s.depotId);
+    return out;
+  }
+
+  /**
    * What the crane at a depot is carrying right now: the cargo, which way (from the wagon to a pile, or the other
-   * way), the car, and progress 0–1, written into `out`. False when the crane is idle or waiting.
+   * way), the car, and progress 0–1, written into `out`; or, running along a standing train to its next wagon, that
+   * wagon and the run's progress (`run`; `phase` −1), with what it will move there. False when the crane is idle or
+   * waiting.
    */
   craneMove(depotId: number, out: CraneMove, pieceId?: number): boolean {
     // (A depot of several tracks: its one crane, at whichever track it's working; `pieceId`: only at that track.)
     for (const s of this.services.values()) {
-      if (s.phase !== HALTED || s.depotId !== depotId || s.ticks === 0 || (pieceId !== undefined && s.depot?.pieceId !== pieceId)) continue;
+      if (s.phase !== HALTED || s.depotId !== depotId || s.carId === -1 || (pieceId !== undefined && s.depot?.pieceId !== pieceId)) continue;
+      // (Moving a unit, or running along the train to the wagon.)
+      const running = s.ticks === 0 && s.run > 0;
+      if (s.ticks === 0 && !running) continue;
       const d = s.depot;
       if (!d) continue;
       out.carId = s.carId;
-      out.phase = s.ticks / this.craneTicks;
+      out.phase = running ? -1 : s.ticks / (s.moveOf || this.craneTicks);
+      out.run = running ? 1 - s.run / s.runOf : -1;
       if (this.canUnload(d, s.carId)) {
         out.kind = this.cargoOf(s.carId).kind!;
         out.toPile = true;
@@ -2215,7 +2320,8 @@ export class Economy {
   standingAt(pieceId: number): boolean {
     if (this.kitStops.haltedAt(pieceId)) return true;
     const d = this.byPiece.get(pieceId);
-    return !!d && this.cranePhase(d.id, pieceId) >= 0;
+    // (Game mode's yard machines have no depot of their own: one moves while its yard's crane works its goods.)
+    return d ? this.cranePhase(d.id, pieceId) >= 0 : this.machineWorking(pieceId);
   }
 
   /** The depot whose crane is working this train now (it's crawling to, or halted at, the crane), if any. */
@@ -2253,7 +2359,7 @@ export class Economy {
     const train = this.sim.getTrain(trainId);
     if (!d || !train || !d.auto) return null;
     const route = this.routeOfTrain(train);
-    if (!(route ? this.waitFillAt(route, d.id) : d.waitFull)) return null;
+    if (!(route ? this.stopPlan.waitFillAt(route, d.id) : d.waitFull)) return null;
     for (const car of train.cars) if (!s.done.has(car.id) && canCarry(car.kind) && this.waitsForLoad(d, car.id)) return d;
     return null;
   }
@@ -2321,8 +2427,8 @@ export class Economy {
     const r = RECIPES[d.role];
     return {
       // (A town gives only mail: loading there only for a train with a mail van.)
-      load: route ? r.gives.some((k) => storeLetsOut(d, k) && this.picksAt(route, d, k, null, sortsMail(train))) : r.gives.length > 0 && !r.routedOnly && (d.role !== "town" || train.cars.some((c) => canCarry(c.kind, "mail"))),
-      unload: route ? r.takes.some((k) => storeLetsIn(d, k) && this.dropsAt(route, d, k)) || !!r.owed?.some((k) => this.takesNow(d, k) && this.dropsAt(route, d, k)) : r.takes.length > 0,
+      load: route ? r.gives.some((k) => storeLetsOut(d, k) && this.stopPlan.picksAt(route, d, k, null, sortsMail(train))) : r.gives.length > 0 && !r.routedOnly && (d.role !== "town" || train.cars.some((c) => canCarry(c.kind, "mail"))),
+      unload: route ? r.takes.some((k) => storeLetsIn(d, k) && this.stopPlan.dropsAt(route, d, k)) || !!r.owed?.some((k) => this.takesNow(d, k) && this.stopPlan.dropsAt(route, d, k)) : r.takes.length > 0,
     };
   }
 
@@ -2342,8 +2448,8 @@ export class Economy {
     for (const car of train.cars) {
       if (done?.has(car.id)) continue;
       if (car.kind === "passenger") {
-        unload ||= this.canAlight(d, car.id);
-        load ||= this.canBoard(d, car.id);
+        unload ||= this.passengers.canAlight(d, car.id);
+        load ||= this.passengers.canBoard(d, car.id);
       } else if (canCarry(car.kind)) {
         unload ||= this.canUnload(d, car.id);
         load ||= this.loadKind(d, car.id) !== null || this.waitsForLoad(d, car.id);
@@ -2354,7 +2460,7 @@ export class Economy {
 
   private service(trainId: number): Service {
     let s = this.services.get(trainId);
-    if (!s) this.services.set(trainId, (s = { trainId, phase: NONE, depotId: -1, depot: null, carId: -1, ticks: 0, still: 0, done: new Set() }));
+    if (!s) this.services.set(trainId, (s = { trainId, phase: NONE, depotId: -1, depot: null, carId: -1, ticks: 0, still: 0, done: new Set(), run: -1, runOf: 0, moveOf: 0, runFrom: 0, runTo: 0, riderTicks: 0, extra: -1 }));
     return s;
   }
 
@@ -2365,48 +2471,170 @@ export class Economy {
    * first where any of its wagons has work (it's coming up to the crane), else the first.
    */
   private depotUnder(train: Train): DepotState | undefined {
+    // (None under it, the most trains a tick: nothing asked, nothing kept.)
+    const bogies = train.bogies;
+    let k = 0;
+    for (; k < bogies.length; k++) {
+      const d = this.byPiece.get(bogies[k].pieceId);
+      if (d?.auto) break;
+    }
+    if (k === bogies.length) return undefined;
+    // (Asked by itself, not from `depotCap`: what it keeps is for this call alone.)
+    if (this.serviceScope === train) return this.depotUnderFrom(train, k);
+    this.serviceScope = train;
+    try {
+      return this.depotUnderFrom(train, k);
+    } finally {
+      this.serviceScope = null;
+      this.forgetServiceNeeds();
+    }
+  }
+
+  /** `depotUnder`, from bogie `from` (the first over an automatic depot). Plain loops: no closure a call. */
+  private depotUnderFrom(train: Train, from: number): DepotState | undefined {
     const s = this.services.get(train.id);
     let first: DepotState | undefined;
     let here: DepotState | undefined;
     let work: DepotState | undefined;
     /** The depot last asked whether any wagon has work there (bogies on one depot come together: asked once). */
     let asked: DepotState | undefined;
-    const undone = (d: DepotState, carId: number) => !(s && s.depot === d && s.done.has(carId)) && this.needsService(d, carId);
-    for (let k = 0; k < train.bogies.length; k++) {
+    const cars = train.cars;
+    for (let k = from; k < train.bogies.length; k++) {
       const d = this.byPiece.get(train.bogies[k].pieceId);
       if (!d || !d.auto) continue;
       if (s && s.phase === HALTED && s.depot === d) return d;
       first ??= d;
-      if (!here && undone(d, train.cars[k >> 1].id)) here = d;
+      if (!here && this.undone(s, d, cars[k >> 1].id)) here = d;
       if (!work && d !== asked) {
         asked = d;
-        if (train.cars.some((c) => undone(d, c.id))) work = d;
+        for (let c = 0; c < cars.length; c++) {
+          if (this.undone(s, d, cars[c].id)) {
+            work = d;
+            break;
+          }
+        }
       }
     }
     return here ?? work ?? first;
+  }
+
+  /** Would the crane do anything for this car at this depot, it not done with already this visit (`depotUnder`)? */
+  private undone(s: Service | undefined, d: DepotState, carId: number): boolean {
+    return !(s && s.depot === d && s.done.has(carId)) && this.serviceNeeded(d, carId);
   }
 
   /**
    * The sim's speed limit for a powered train: a depot's (see `depotCap`), and a kit's stop's (a platform: see
    * `KitStops`), whichever is lower.
    */
-  private capFor(train: Train): number {
-    // Held where it stands (a train gone abroad on the ferry: src/game/ferry.ts): by any of its cars, so it stays held
-    // through turning round.
-    if (this.held.size > 0 && train.cars.some((c) => this.held.has(c.id))) return 0;
+  /**
+   * The economy's caps on a train before sections' (or the dispatcher's) and the router's (`Traffic.cap`): held where
+   * it stands (a train gone abroad on the ferry: src/game/ferry.ts) by any of its cars, so it stays held through turning
+   * round; a depot's; a kit's stop's. 0 holds it.
+   */
+  private extraCap(train: Train): number {
+    if (this.held.size > 0) for (const c of train.cars) if (this.held.has(c.id)) return 0;
     const depot = this.depotCap(train);
     if (depot === 0) return 0;
     const kit = this.kitStops.cap(train);
     if (kit === 0) return 0;
-    return Math.min(depot, kit, this.sections.cap(train), this.router.speedCap(train));
+    return Math.min(depot, kit);
+  }
+
+
+  /**
+   * The dispatcher (routing/dispatcher.ts, dispatcher spec §8 step 2): behind a setting, off by default. On, it grants
+   * track to routed trains in place of sections' holds, steering hints and signal gate; off, as before.
+   */
+  get dispatcher(): Dispatcher | null {
+    return this.traffic.dispatcher;
+  }
+
+  useDispatcher(on: boolean): void {
+    this.traffic.useDispatcher(on);
+  }
+
+  /** ☰ Train dispatcher (beta) as the player set it (null: never touched, off): on, it steps in where a train is stuck. */
+  dispatcherChoice: boolean | null = null;
+
+  /** The player's choice of ☰ Train dispatcher (beta), saved with the game (`Traffic.useStepIn`). */
+  chooseDispatcher(on: boolean): void {
+    this.dispatcherChoice = on;
+    this.traffic.useDispatcher(false);
+    this.traffic.useStepIn(on);
+  }
+
+  /** The dispatcher's view of a routed train's stops (`useDispatcher`). */
+  private dispatchRoute(e: number): { stops: number[]; next: number; at: boolean; vias?: (readonly number[] | undefined)[]; viaDone?: number } | null {
+    const route = this.routeOf(e);
+    if (!route || route.stops.length === 0) return null;
+    // (A depot of several tracks: its next stop is the track it's sent to (`trackFor`, as the router and sections
+    // steer for), or stands on; as its own piece, own-10's Logs one was planned onto the sawmill's track a Planks
+    // train stood on, with its second track free, and the four trains knotted in 10 s.)
+    const n = route.stops.length;
+    const i = route.next % n;
+    // (Not a stop on another railway than the train's: no way leads there (`skipApart`), and planned round by it
+    // the train was held for good on the mill's track, the user's 2026-11-26 map with the dispatcher on. Its next
+    // is the next stop kept.)
+    const t = this.sim.findCar(e)?.train;
+    const net = t ? this.networkOf(t.bogies[0].pieceId) : -1;
+    const kept = (k: number) => net === -1 || this.advance.stopOnRailway(route.stops[k].depotId, net);
+    const stops: number[] = [];
+    let next = -1;
+    for (let j = 0; j < n && next === -1; j++) if (kept((i + j) % n)) next = (i + j) % n;
+    if (next === -1) return null;
+    let at = 0;
+    for (let k = 0; k < n; k++) {
+      if (!kept(k)) continue;
+      if (k === next) at = stops.length;
+      const d = this.depots[route.stops[k].depotId];
+      if (!d || !this.onMap(d)) return null;
+      // (A further stop of several tracks: one of them on the train's railway, where its own isn't (the user's
+      // 2026-11-26 map: Warehouse 1's own track on the main line, its second on the green line Pink line 3 and
+      // Teal line 3 run on; planned round by its own, they stood for good).
+      const own = k !== i && this.tracks.has(d.id) && net !== -1 && this.networkOf(d.pieceId) !== net ? this.reachableTracks(d).find((p) => this.networkOf(p) === net) : undefined;
+      stops.push(own !== undefined ? own : k !== i || !TRACKS_IN_DISPATCH.on || !this.tracks.has(d.id) ? d.pieceId : route.at ? this.trackAt(e, d) : this.trackFor(e, d));
+    }
+    // (All kept, as nearly always: as before, its own next. Its via points then too (routing spec §3.5): its way planned
+    // through them, as the router steers (a stop left out: none, as before).)
+    const vias = stops.length === n && route.stops.some((x) => x.via && x.via.length > 0) ? route.stops.map((x) => x.via) : undefined;
+    return { stops, next: stops.length === n ? route.next : at, at: !!route.at && next === i, ...(vias ? { vias, viaDone: viaDone(route, route.next % n) } : {}) };
+  }
+
+
+  /** All the tracks of the depot whose track `piece` is, in order, those on this engine's train's railway (the plan ahead's stops). */
+  private tracksWith(engine: number, piece: number): readonly number[] {
+    for (const id of this.tracks.keys()) {
+      const d = this.depots[id];
+      const all = d ? this.reachableTracks(d) : [];
+      if (!all.includes(piece)) continue;
+      const t = this.sim.findCar(engine)?.train;
+      const net = t ? this.networkOf(t.bogies[0].pieceId) : -1;
+      return all.filter((p) => net === -1 || this.networkOf(p) === net);
+    }
+    return [piece];
   }
 
   /**
-   * The speed limit a depot puts on a powered train: on an automatic depot where one of its wagons has work, crawl,
-   * and slow so the next wagon needing the crane stops exactly under it, then hold it there (0) while the crane works.
-   * A train with nothing to do there runs through at full speed.
+   * The speed limit a depot puts on a powered train: on an automatic depot where one of its cars has work, it pulls up
+   * once, braking to stand with its nose just short of the depot's far end (`pullUpRoom`), and stands there (0) while
+   * the crane runs along it and works each wagon where it stands (`work`). A train with nothing to do there runs through
+   * at full speed. Held up short of the spot (a train ahead, a buffer), it's served where it stands, or, held by a train
+   * ahead with nothing moved for it yet, pulls up once that's gone. Once it has stood, it doesn't move for the crane
+   * again this visit. (Spec: docs/superpowers/specs/2026-11-16-load-in-place.md.)
    */
   private depotCap(train: Train): number {
+    // (What `serviceNeeded` and `picksUpAt` keep is for this call: `ECONOMY_MEMO`.)
+    this.serviceScope = train;
+    try {
+      return this.depotCapIn(train);
+    } finally {
+      this.serviceScope = null;
+      this.forgetServiceNeeds();
+    }
+  }
+
+  private depotCapIn(train: Train): number {
     const d = this.depotUnder(train);
     const s = this.service(train.id);
     if (!d) {
@@ -2415,9 +2643,13 @@ export class Economy {
     }
     if (s.depot !== d) {
       this.endVisit(s);
+      this.forgetServiceNeeds();
       s.depotId = d.id;
       s.depot = d;
       s.phase = CRAWLING;
+      // A visit begun standing (set going on the depot, a game loaded mid-load, the next depot of two end to end):
+      // served where it stands.
+      s.stood = train.speed === 0;
     }
     // Reversing the lever sends the train on: nothing more for it here this visit (and it isn't being worked).
     if (this.drive(train) < 0) {
@@ -2425,15 +2657,34 @@ export class Economy {
       s.phase = NONE;
       return Infinity;
     }
-    if (s.phase === HALTED) return 0;
+    if (s.phase === HALTED) {
+      if (!s.waitUp || s.served) return 0;
+      // Held short by a train ahead, nothing moved for it yet: it pulls up once it can (moving, it's running in again).
+      s.still = train.speed === 0 ? s.still + 1 : 0;
+      if (train.speed > 0) {
+        s.phase = CRAWLING;
+        s.waitUp = false;
+        this.letCraneGo(s);
+        this.forgetServiceNeeds();
+      } else return this.pullUpCap(train, d);
+    }
     // Nothing for the crane in this train (this visit): it won't stop, so it needn't slow (nor is it being worked:
     // `servingDepot`).
     // (A routed train's stop where it would neither drop nor pick up anything is run through: "skip if nothing to do",
     // decided afresh each tick as it comes up to the stop, so a pile that fills meanwhile is seen.)
-    if (!train.cars.some((car) => !s.done.has(car.id) && this.needsService(d, car.id))) {
-      // But a routed train's "Wait here till full" stop never is: it crawls in (goods may yet come, and a wagon that can
-      // take them stops under the crane), while a wagon could take some.
-      if (!this.waitsHere(train, d)) {
+    let work = false;
+    for (const car of train.cars) {
+      if (!s.done.has(car.id) && this.serviceNeeded(d, car.id)) {
+        work = true;
+        break;
+      }
+    }
+    if (!work) {
+      // But a routed train's "Wait here till full" stop never is: it pulls up (goods may yet come), while a wagon could
+      // take some. (Pulled up, with none coming (the depot idle), it goes on.)
+      // (Nor is a stop its line ends at on through track (`turnAtLineEnds`, `LINE_END_STOP`): it pulls up to turn there,
+      // work or none, else it ran on round the loops beyond, the long way to its next stop or never there.)
+      if (s.stood || !(this.waitsHere(train, d) || (LINE_END_STOP && this.advance.endsHere(train)))) {
         // Its work here done after a halt: it sets off (the guard's flag).
         if (s.halted) this.departed(s);
         s.phase = NONE;
@@ -2441,50 +2692,71 @@ export class Economy {
         return this.spacingCap(train, d);
       }
     }
+    if (s.stood) {
+      // Its work here done, it set off. Work found again as it goes (its route's next stop the same depot, or a depot
+      // end to end with it; a pile that filled): it stops again where it is (from faster than a crawl, slowing to one
+      // first, as it crept before). (Leaving that for its next visit lost a third of the goods moved: the sweep.)
+      if (train.speed > CRAWL_SPEED && s.phase === NONE) return CRAWL_SPEED;
+      return this.halt(s, train, d);
+    }
     s.phase = CRAWLING;
-    let cap = CRAWL_SPEED;
-    const len = this.depotLength(d);
-    const crane = d.craneAt;
-    // A wagon the crane can't stop under (rolled past it, or off the depot's track on a long train): served where it
-    // stands, once no other wagon is still coming up to the crane.
-    // The train runs front first (its cars in order): cars after the last one on the depot are still to come.
-    let lastOn = -1;
-    for (let c = 0; c < train.cars.length; c++) if (train.bogies[2 * c].pieceId === d.pieceId || train.bogies[2 * c + 1].pieceId === d.pieceId) lastOn = c;
-    // Stopped short of the crane (a buffer, a train ahead): the ones still to come won't, so they're reached for too.
     s.still = train.speed === 0 ? s.still + 1 : 0;
-    const stuck = s.still > STUCK_TICKS;
-    let reach = -1;
-    let coming = false;
+    if (s.extra < 0) s.extra = train.bogies[0].pieceId === d.pieceId ? pullUp.pullUpExtra(this.layout, train, d) : 0;
+    const room = this.pullUpRoom(train, d);
+    // (There, or up against the line's end just past it: `endPast`.)
+    if (room <= pullUp.AT_CRANE || train.turnback >= 0) {
+      s.stood = true;
+      return this.halt(s, train, d);
+    }
+    // Held up short of the spot: served where it stands, or pulls up once a train ahead has gone.
+    if (s.still > STUCK_TICKS) {
+      s.waitUp = true;
+      s.still = 0;
+      return this.halt(s, train, d);
+    }
+    return this.pullUpCap(train, d, room);
+  }
+
+  /** How far (mm) this train's nose still has to go to its pull-up spot at depot `d` (pull-up.ts), with its visit's `extra`. */
+  private pullUpRoom(train: Train, d: DepotState): number {
+    return pullUp.pullUpRoom(this.layout, train, d, this.services.get(train.id)?.extra ?? 0);
+  }
+
+  /** The speed a train may run in at to stop at its pull-up spot (pull-up.ts). */
+  private pullUpCap(train: Train, d: DepotState, room = this.pullUpRoom(train, d)): number {
+    return pullUp.pullUpCap(room);
+  }
+
+  /**
+   * The depot where this train stands for the crane with some of it on points or a crossing (no spot there clears
+   * them: the depot is too short for it), or null. Its card says so.
+   */
+  standsOnPoints(trainId: number): DepotState | null {
+    const s = this.services.get(trainId);
+    return s && s.phase === HALTED && s.onPoints && s.depot ? s.depot : null;
+  }
+
+  /** Is a train standing for the crane at this depot with some of it on points or a crossing (`standsOnPoints`)? */
+  pointsAt(depotId: number): boolean {
+    for (const s of this.services.values()) if (s.phase === HALTED && s.onPoints && s.depotId === depotId) return true;
+    return false;
+  }
+
+  /** The next wagon for the crane at this standing train: the nearest the crane with work (not done this visit), or −1. */
+  private nextCar(s: Service, train: Train, d: DepotState): number {
+    const at = this.craneAtNow.get(d.id) ?? d.craneAt;
+    let best = -1;
+    let bestGap = Infinity;
     for (let c = 0; c < train.cars.length; c++) {
       const car = train.cars[c];
-      if (s.done.has(car.id) || !this.needsService(d, car.id)) continue;
-      const front = train.bogies[2 * c];
-      const rear = train.bogies[2 * c + 1];
-      if (front.pieceId !== d.pieceId || rear.pieceId !== d.pieceId) {
-        // Running onto the depot (its leading end on it), or not there yet: it will come up to the crane.
-        const arriving = front.pieceId === d.pieceId || (rear.pieceId !== d.pieceId && c > lastOn);
-        if (arriving && !stuck) coming = true;
-        else if (reach === -1) reach = car.id;
-        continue;
+      if (car.kind === "passenger" || s.done.has(car.id) || !this.needsService(d, car.id)) continue;
+      const gap = Math.abs(pullUp.carAlong(this.layout, train, c, d) - at);
+      if (gap < bestGap) {
+        bestGap = gap;
+        best = car.id;
       }
-      // Distance still to go before the car's centre is under the crane.
-      const centre = (along(front, len) + along(rear, len)) / 2;
-      const ahead = (crane - centre) * (front.reversed ? -1 : 1);
-      if (ahead < -AT_CRANE) {
-        if (reach === -1) reach = car.id;
-        continue;
-      }
-      if (ahead <= AT_CRANE) return this.halt(s, car.id);
-      if (stuck) {
-        if (reach === -1) reach = car.id;
-        continue;
-      }
-      coming = true;
-      if (ahead / SIM_DT < cap) cap = ahead / SIM_DT;
     }
-    // Beside the depot at all, every wagon gets its turn: the train stops for the ones the crane must reach to.
-    if (!coming && reach !== -1) return this.halt(s, reach);
-    return cap;
+    return best;
   }
 
   /**
@@ -2493,13 +2765,13 @@ export class Economy {
    */
   private waitsHere(train: Train, d: DepotState): boolean {
     const route = this.routeOfTrain(train);
-    if (!route || !this.waitFillAt(route, d.id)) return false;
+    if (!route || !this.stopPlan.waitFillAt(route, d.id)) return false;
     const done = this.services.get(train.id)?.done;
     for (const car of train.cars) {
       if (done?.has(car.id) || !canCarry(car.kind)) continue;
       const c = this.cargoOf(car.id);
       if (c.count >= this.wagonCapacity) continue;
-      for (const k of RECIPES[d.role].gives) if ((c.kind === null || c.kind === k) && canCarry(car.kind, k) && storeLetsOut(d, k) && this.carTakes(car.id, k) && this.picksAt(route, d, k, null, sortsMail(train))) return true;
+      for (const k of RECIPES[d.role].gives) if ((c.kind === null || c.kind === k) && canCarry(car.kind, k) && storeLetsOut(d, k) && this.carTakes(car.id, k) && this.stopPlan.picksAt(route, d, k, null, sortsMail(train))) return true;
     }
     return false;
   }
@@ -2519,7 +2791,7 @@ export class Economy {
       const front = train.bogies[0];
       if (front.pieceId !== d.pieceId) return Infinity;
       const len = this.depotLength(d);
-      const room = (front.reversed ? along(front, len) : len - along(front, len)) - STOP_SHORT;
+      const room = (front.reversed ? pullUp.along(front, len) : len - pullUp.along(front, len)) - pullUp.STOP_SHORT;
       cap = room > 0 ? Math.sqrt(2 * ACCELERATION * room) : 0;
       clean = train.speed <= cap + 1e-6;
     }
@@ -2532,29 +2804,26 @@ export class Economy {
       if (r.stops[index].depotId !== d.id) return Infinity;
       // (Braking for a hold already begun, it carries on: only a new hold needs room to stop in.)
       if (!clean && !this.spacing.holding(car.id)) return Infinity;
-      const live: number[] = [];
-      for (const [engine, id] of this.lineIdOf) {
-        if (id !== line.id) continue;
-        const found = this.sim.findCar(engine);
-        if (found && !found.train.derailed) live.push(engine);
-      }
-      return this.spacing.holds(line.id, stopsKey(line), car.id, index, live, this.ticksRun, train.leverTick ?? 0) ? cap : Infinity;
+      return this.spacing.holds(line.id, stopsKey(line), car.id, index, this.lineEngines(line.id), this.ticksRun, train.leverTick ?? 0) ? cap : Infinity;
     }
     return Infinity;
   }
 
-  /** Stop the train for the crane to work on this car. */
-  private halt(s: Service, carId: number): number {
-    if (s.phase !== HALTED) this.depotHalts++;
+  /** Stop the train for the crane: it works each wagon where it stands (`work` picks them). */
+  private halt(s: Service, train: Train, d: DepotState): number {
+    if (s.phase !== HALTED) {
+      this.depotHalts++;
+      s.carId = -1;
+      s.ticks = 0;
+      s.run = -1;
+      s.onPoints = pullUp.overPoints(this.layout, train);
+    }
     s.turnAt ??= this.ticksRun;
     if (!s.halted) {
       s.halted = true;
-      const d = s.depot;
-      if (d) this.stationNote("halted", d.pieceId, s.trainId, carId);
+      this.stationNote("halted", d.pieceId, s.trainId, this.nextCar(s, train, d));
     }
     s.phase = HALTED;
-    s.carId = carId;
-    s.ticks = 0;
     return 0;
   }
 
@@ -2564,12 +2833,16 @@ export class Economy {
   }
 
   private depotLength(d: DepotState): number {
-    const p = this.layout.getPiece(d.pieceId);
-    return p ? pathLength(getPieceDef(p.type, p.flipped).paths[0].geom) : 216;
+    return pullUp.depotLength(this.layout, d);
   }
 
   private endVisit(s: Service): void {
     if (s.halted) this.departed(s);
+    else {
+      // (Its history's visit there ends too, halted or not: a call next lap is a new visit.)
+      const t = this.sim.getTrain(s.trainId);
+      if (t) this.history.left(trainKey(t));
+    }
     if (s.depotId !== -1 && this.craneBy.get(s.depotId) === s.trainId) this.craneBy.delete(s.depotId);
     s.phase = NONE;
     s.depotId = -1;
@@ -2578,6 +2851,13 @@ export class Economy {
     s.carId = -1;
     s.ticks = 0;
     s.still = 0;
+    s.stood = false;
+    s.waitUp = false;
+    s.served = false;
+    s.run = -1;
+    s.riderTicks = 0;
+    s.extra = -1;
+    s.dropped = 0;
     s.done.clear();
   }
 
@@ -2603,37 +2883,39 @@ export class Economy {
         this.services.delete(s.trainId);
         continue;
       }
-      if (train.derailed || !d || !d.auto || !this.onMap(d) || !this.sim.findCar(s.carId)) {
+      if (train.derailed || !d || !d.auto || !this.onMap(d)) {
         this.endVisit(s);
         continue;
       }
-      // Lever off: the train stays put and the crane stops; it carries on when the train is set going again.
+      // Lever off: the train stays put and the crane stops; it carries on when the train is set going again (where it
+      // stands: it has stood).
       if (this.drive(train) === 0) {
         s.phase = CRAWLING;
         s.ticks = 0;
+        s.run = -1;
         this.letCraneGo(s);
         continue;
       }
-      // People get off a coach, then on, by themselves (no crane).
-      const alight = this.canAlight(d, s.carId);
-      if (alight || this.canBoard(d, s.carId)) {
-        if (++s.ticks < RIDER_TICKS) continue;
+      // Held short of its pull-up spot with nothing moved for it yet: served here only once it has stood a while (a
+      // train ahead gone, it pulls up instead: `depotCap`).
+      if (s.waitUp && !s.served && s.still <= STUCK_TICKS) continue;
+      // People get off every coach, then on, by themselves (no crane), all at once.
+      const riders = this.ridersStep(s, train, d);
+      // (A wagon taken off this train, uncoupled into one of its own too, is let go: crash report 2026-12-08.)
+      if (s.carId !== -1 && (s.done.has(s.carId) || !train.cars.some((c) => c.id === s.carId))) {
+        s.carId = -1;
         s.ticks = 0;
-        const r = this.riders.get(s.carId);
-        if (alight) {
-          const from = this.depots[r!.from];
-          // (Paid while still aboard: the fare reads what the coach's riders have had, `Riders.scenic`.)
-          // (At an airport they wait in its lounge for a plane.)
-          if (d.role === "airport" || d.role === "mast") d.flyers++;
-          if (from) this.onAlight?.(from, d, s.carId);
-          this.setRiders(s.carId, r!.count - 1, r!.from);
-          this.stationNote("off", d.pieceId, s.trainId, s.carId);
-        } else {
-          d.waiting--;
-          this.setRiders(s.carId, (r?.count ?? 0) + 1, r?.from ?? d.id);
-          this.stationNote("on", d.pieceId, s.trainId, s.carId);
+      }
+      if (s.carId === -1) {
+        s.carId = this.nextCar(s, train, d);
+        s.ticks = 0;
+        s.run = -1;
+        if (s.carId === -1) {
+          // Nothing for the crane: done here once the coaches are (`depotCap` sends it on).
+          if (!riders) s.phase = CRAWLING;
+          this.letCraneGo(s);
+          continue;
         }
-        continue;
       }
       if (!this.canUnload(d, s.carId) && this.loadKind(d, s.carId) === null) {
         // A wagon passed over while the pile was full can drop its goods once the depot has used some: back to it
@@ -2643,7 +2925,8 @@ export class Economy {
         s.done.add(s.carId);
         // Unloading done: the wagons that stood aside for it can wait for their load now.
         for (const car of train.cars) if (car.id !== s.carId && s.done.has(car.id) && this.waitsForLoad(d, car.id)) s.done.delete(car.id);
-        s.phase = CRAWLING;
+        // The crane turns to the next wagon (next tick), the train standing.
+        s.carId = -1;
         s.ticks = 0;
         this.letCraneGo(s);
         continue;
@@ -2652,11 +2935,35 @@ export class Economy {
         // A train ahead on the same track still being served goes first, so it can leave and this one move up. While
         // it only waits for a load, this one may unload (that may be what it waits for), not load.
         const ahead = this.queuedBehind(s, train, d);
-        if (ahead === BEHIND || (ahead === UNLOAD_ONLY && !this.canUnload(d, s.carId))) continue;
+        if (ahead === BEHIND || (ahead === UNLOAD_ONLY && !this.canUnload(d, s.carId))) {
+          // (Held short, nothing moved for it yet: it waits to pull up.)
+          if (s.waitUp && !s.served) s.still = 0;
+          continue;
+        }
         // (One crane for a depot's several tracks: it moves a unit for one train at a time, each in turn.)
         if (this.tracks.has(d.id) && !this.craneTurn(s)) continue;
+        // The crane runs along the train to the wagon first.
+        if (s.run < 0) {
+          const index = train.cars.findIndex((c) => c.id === s.carId);
+          s.runFrom = this.craneAtNow.get(d.id) ?? d.craneAt;
+          // (Along the yard's own piece at most: a wagon standing beyond it is reached for from its end.)
+          s.runTo = Math.min(this.depotLength(d), Math.max(0, pullUp.carAlong(this.layout, train, index, d)));
+          // (A yard machine for the wagon's good there speeds the crane's run too.)
+          s.runOf = Math.round((Math.abs(s.runTo - s.runFrom) / CRANE_RUN / this.boostFor(d, s.carId)) * SIM_HZ);
+          s.run = s.runOf;
+        }
+        if (s.run > 0) {
+          s.run--;
+          s.served = true;
+          this.craneAtNow.set(d.id, s.runTo + ((s.runFrom - s.runTo) * s.run) / s.runOf);
+          continue;
+        }
+        this.craneAtNow.set(d.id, s.runTo);
       }
-      if (++s.ticks < this.craneTicks) continue;
+      s.served = true;
+      // (How long this move takes, read once as it starts: a yard machine's good is quicker.)
+      if (s.ticks === 0) s.moveOf = this.moveTicks(d, s.carId);
+      if (++s.ticks < s.moveOf) continue;
       s.ticks = 0;
       if (this.craneBy.get(d.id) === s.trainId) {
         this.craneBy.delete(d.id);
@@ -2666,17 +2973,71 @@ export class Economy {
       const loads = this.craneLoads * (this.liftLoad && d.role === "warehouse" ? LIFT_LOADS : 1);
       for (let n = 0; n < loads; n++) {
         if (this.canUnload(d, s.carId)) {
-          this.events.push({ kind: "unloaded", depotId: d.id, cargo: this.cargoOf(s.carId).kind! });
+          const kind = this.cargoOf(s.carId).kind!;
+          this.events.push({ kind: "unloaded", depotId: d.id, cargo: kind });
           const lineId = this.lineOfTrain(train);
           if (lineId !== -1) this.lineLoads.add(lineId, this.ticksRun);
-          this.unloadOne(d, s.carId);
+          s.dropped = (s.dropped ?? 0) | (1 << CARGO[kind].index);
+          // (Goods for a town's place, wonder, project or van aren't paid for: owed no coins.)
+          const sold = this.unloadOne(d, s.carId);
+          this.history.dropped(trainKey(train), s.carId, d.id, kind, this.cargoOf(s.carId).count === 0, sold ? d.townId : -1);
         } else if (this.loadKind(d, s.carId) !== null) {
-          this.events.push({ kind: "loaded", depotId: d.id, cargo: this.loadKind(d, s.carId)! });
+          const kind = this.loadKind(d, s.carId)!;
+          this.events.push({ kind: "loaded", depotId: d.id, cargo: kind });
+          const empty = this.cargoOf(s.carId).count === 0;
           this.loadOne(d, s.carId);
+          const key = trainKey(train);
+          this.history.picked(key, s.carId, d.id, kind, this.history.pickPlace(key, d.id, kind) ?? this.meantFor(train, d, kind), empty);
         } else break;
         this.loadsMoved++;
       }
     }
+  }
+
+  /**
+   * Riders off and on a standing train's coaches, every coach at once: each coach with someone to get off (first) or
+   * on moves one every `RIDER_TICKS`. A coach with nobody left to move is done this visit. True while any coach is
+   * still at it.
+   */
+  private ridersStep(s: Service, train: Train, d: DepotState): boolean {
+    let busy = false;
+    for (const car of train.cars) {
+      if (car.kind !== "passenger" || s.done.has(car.id)) continue;
+      if (this.passengers.alightWho(d, car.id) >= 0 || this.passengers.boardWho(d, car.id) >= 0) busy = true;
+      else s.done.add(car.id);
+    }
+    if (!busy) {
+      s.riderTicks = 0;
+      return false;
+    }
+    s.served = true;
+    if (++s.riderTicks < RIDER_TICKS) return true;
+    s.riderTicks = 0;
+    for (const car of train.cars) {
+      if (car.kind !== "passenger" || s.done.has(car.id)) continue;
+      const off = this.passengers.alightWho(d, car.id);
+      const on = off < 0 ? this.passengers.boardWho(d, car.id) : -1;
+      if (off >= 0) {
+        const r = this.passengers.riders.get(car.id);
+        const from = this.depots[r!.froms ? r!.froms[off] : r!.from];
+        // (Paid while still aboard: the fare reads what the coach's riders have had, `Riders.scenic`.)
+        // (At an airport they wait in its lounge for a plane.)
+        if (d.role === "airport" || d.role === "mast") d.flyers++;
+        const fare = from ? this.onAlight?.(from, d, car.id) : 0;
+        const fromId = r!.froms ? r!.froms[off] : r!.from;
+        this.passengers.takeRider(car.id, off);
+        this.history.alighted(trainKey(train), car.id, d.id, fromId, typeof fare === "number" ? fare : 0, this.passengers.ridersFrom(car.id, fromId));
+        this.stationNote("off", d.pieceId, s.trainId, car.id);
+      } else if (on >= 0) {
+        const place = d.wants[on];
+        d.wants.splice(on, 1);
+        d.waiting--;
+        this.passengers.addRider(car.id, d.id, place);
+        this.history.boarded(trainKey(train), car.id, d.id, this.passengers.placeDepot(place));
+        this.stationNote("on", d.pieceId, s.trainId, car.id);
+      }
+    }
+    return true;
   }
 
   /** One sim tick of production, use and crane work (and trains' dwells at kits' stops). */
@@ -2684,106 +3045,43 @@ export class Economy {
     this.ticksRun++;
     this.work();
     this.kitStops.tick();
-    if (this.routes.size > 0) this.advanceRoutes();
-    // Switches ahead of routed trains (routing/router.ts; nothing with none).
-    this.router.tick();
-    // Trains stuck for good, for their cards (every CHECK_TICKS, with two trains or more).
-    this.stalls.tick();
+    if (this.routes.size > 0) this.advance.advanceRoutes();
+    if (this.routes.size > 0) this.advance.skipApart();
+    if (this.routes.size > 0) this.advance.skipShort();
+    if (this.routes.size > 0) this.advance.turnAtLineEnds();
+    // (Trains taken off their line, stopping once clear of points.)
+    if (this.stopsClear.size > 0) for (const engine of [...this.stopsClear.keys()]) this.advance.stopIfClear(engine);
+    // Switches ahead of routed trains (routing/router.ts; nothing with none), the dispatcher's grants where it's on, and
+    // trains stuck for good, for their cards (routing/traffic.ts).
+    this.traffic.tick();
     // Breakdown cranes driving out and lifting trains (a look every half second with none at work).
     this.breakdown.tick();
     // (The invariants, where they're on: they only read.)
     this.checker?.check();
     this.roadVehicles.tick(SIM_DT);
-    // (Only depots on the map: one whose piece was taken up makes nothing till it's back.)
-    for (const d of this.allDepots()) {
-      if (!this.working(d)) {
-        d.timer = 0;
-        continue;
-      }
-      d.timer++;
-      const cycle = RECIPES[d.role].cycle!;
-      if (d.timer < cycleTicks(cycle.seconds, d.rate)) continue;
-      d.timer = 0;
-      if (cycle.eats) {
-        for (const k of RECIPES[d.role].takes) if (d.piles[CARGO[k].index] > 0) d.piles[CARGO[k].index]--;
-        continue;
-      }
-      for (const k in cycle.uses) d.piles[CARGO[k as CargoKind].index] -= cycle.uses[k as CargoKind]!;
-      for (const k in cycle.makes) {
-        d.piles[CARGO[k as CargoKind].index] += cycle.makes[k as CargoKind]!;
-        this.made[CARGO[k as CargoKind].index] += cycle.makes[k as CargoKind]!;
-      }
-    }
-    // Towns post mail (Game mode's Post office), looked at once a second.
-    if (this.mailEvery && this.ticksRun % MAIL_LOOK === 0) this.postMail(this.mailEvery);
-    // Sorting vans sort their mail on the move (Sorting van), looked at once a second.
-    if (this.ticksRun % MAIL_LOOK === 0 && this.cargo.size > 0) this.sortOnTheMove();
+    // (Industries make their goods, towns post mail and sorting vans sort it: production.ts.)
+    this.production.tick(this.ticksRun);
   }
+
+  // ---- production (industries' cycles, the towns' mail, sorting vans): production.ts -------------------------------
+
+  /** The production: production.ts. */
+  private readonly production: Production;
 
   /**
    * Seconds between a town's sacks of mail (Game mode: once Post office is learned, quicker the bigger the town); 0:
-   * it posts none. Asked once a second per town. Null: towns post none (Sandbox).
+   * it posts none. Asked once a second per town. Null: towns post none (Sandbox). (Kept by the production.)
    */
-  mailEvery: ((d: DepotState) => number) | null = null;
-  /** Each town depot's mail so far toward its next sack (0–1). Not saved: a fraction of a sack at most is lost. */
-  private readonly mailDue = new Map<number, number>();
-
-  /** Each sorting van's running so far toward its load being sorted (s). Not saved: a load's sorting starts again. */
-  private readonly sortRun = new Map<number, number>();
-
-  /**
-   * A second of sorting: each sorting van with mail on board, its train moving, runs a second more; once it has run
-   * `SORT_SECONDS` for each sack, the whole load is post. A van with no mail forgets its count. Cheap: one pass over the
-   * trains' cars, once a second, only while some wagon has goods.
-   */
-  private sortOnTheMove(): void {
-    for (const train of this.sim.trains()) {
-      for (const car of train.cars) {
-        if (car.kind !== "sortvan") continue;
-        const c = this.cargo.get(car.id);
-        if (!c || c.kind !== "mail") {
-          this.sortRun.delete(car.id);
-          continue;
-        }
-        if (train.derailed || Math.abs(train.speed) < 1) continue;
-        const run = (this.sortRun.get(car.id) ?? 0) + MAIL_LOOK * SIM_DT;
-        if (run + 1e-6 < SORT_SECONDS * c.count) {
-          this.sortRun.set(car.id, run);
-          continue;
-        }
-        this.sortRun.delete(car.id);
-        this.cargo.set(car.id, { kind: "post", count: c.count });
-        this.made[CARGO.post.index] += c.count;
-        this.loadsVersion++;
-        this.wantsStamp++;
-      }
-    }
+  get mailEvery(): ((d: DepotState) => number) | null {
+    return this.production.mailEvery;
+  }
+  set mailEvery(f: ((d: DepotState) => number) | null) {
+    this.production.mailEvery = f;
   }
 
   /** How far a sorting van's mail is sorted (0 to 1; 0 with no mail on board). */
   sortedShare(carId: number): number {
-    const c = this.cargo.get(carId);
-    if (!c || c.kind !== "mail") return 0;
-    return Math.min(1, (this.sortRun.get(carId) ?? 0) / (SORT_SECONDS * c.count));
-  }
-
-  /** A second's mail: each town on the map adds 1/`every` of a sack, and a whole one lands on its pile (while there's room). */
-  private postMail(every: (d: DepotState) => number): void {
-    const i = CARGO.mail.index;
-    for (const d of this.allDepots()) {
-      if (d.role !== "town") continue;
-      const s = every(d);
-      if (s <= 0) continue;
-      let due = (this.mailDue.get(d.id) ?? 0) + (MAIL_LOOK * SIM_DT) / s;
-      if (due >= 1) {
-        due -= 1;
-        if (d.piles[i] < capAt(d)) {
-          d.piles[i]++;
-          this.made[i]++;
-        } else due = 0;
-      }
-      this.mailDue.set(d.id, due);
-    }
+    return this.production.sortedShare(carId);
   }
 
   /**
@@ -2841,15 +3139,27 @@ export class Economy {
    * cargo index. A depot gives these as well as its recipe's goods.
    */
   readonly landed = new Map<number, Int32Array>();
+  /** Each harbour's market: loads of each good it's bought lately (game/harbours.ts, `boatPays`). Saved. */
+  readonly gluts = new Map<number, Bag>();
+  /**
+   * Each harbour's standing order: goods its every boat brings, paid as they come off (game/harbours.ts,
+   * `HarbourTrade.order`). Kept till the player changes it. Saved.
+   */
+  readonly imports = new Map<number, Bag>();
   /** Cars carrying goods landed at a depot, by car id: the depot they came from (they're not unloaded back there). */
   readonly landedFrom = new Map<number, number>();
 
   /** Land `n` of `kind` on a depot's pile for trains to take away. */
   land(d: DepotState, kind: CargoKind, n: number): void {
-    let l = this.landed.get(d.id);
-    if (!l) this.landed.set(d.id, (l = new Int32Array(CARGO_SLOTS)));
-    l[CARGO[kind].index] += n;
+    this.landedAt(d.id)[CARGO[kind].index] += n;
     d.piles[CARGO[kind].index] += n;
+  }
+
+  /** A depot's landed counts (`landed`), made if it has none. */
+  private landedAt(depotId: number): Int32Array {
+    let l = this.landed.get(depotId);
+    if (!l) this.landed.set(depotId, (l = new Int32Array(CARGO_SLOTS)));
+    return l;
   }
 
   /** The goods a depot gives trains: its recipe's, and any landed there. */
@@ -2867,6 +3177,77 @@ export class Economy {
   craneLoads = 1;
 
   /**
+   * Game mode's yard machines (src/economy/yard-machines.ts): a cargo machine joined to a yard's track speeds its
+   * crane for the goods it suits. Off (Sandbox): its machines are depots of their own, and nothing is sped.
+   */
+  yardMachines = false;
+
+  /** Ticks the crane at depot `d` takes to move a load to or from car `carId`: `craneTicks`, over a yard machine's factor. */
+  private moveTicks(d: DepotState, carId: number): number {
+    const by = this.boostFor(d, carId);
+    return by > 1 ? Math.max(1, Math.round(this.craneTicks / by)) : this.craneTicks;
+  }
+
+  /** How many times as fast depot `d`'s crane works car `carId`, for the good it's moving: a yard machine's factor, or 1. */
+  private boostFor(d: DepotState, carId: number): number {
+    if (!this.yardMachines) return 1;
+    const f = this.yardBoost(d.id);
+    if (!f) return 1;
+    const kind = this.canUnload(d, carId) ? this.cargoOf(carId).kind : this.loadKind(d, carId);
+    return kind ? f[CARGO[kind].index] : 1;
+  }
+
+  /** A depot's yard-machine factor by cargo index (Game mode), or null: none sped there. */
+  yardBoost(depotId: number): Float32Array | null {
+    return this.yardBoosts().byDepot.get(depotId) ?? null;
+  }
+
+  /**
+   * Every yard's machines (Game mode; empty in Sandbox), worked out again only when the layout or a depot's tracks
+   * change (`yardMachinesOn`: a few pieces' walk a yard), never per tick.
+   */
+  yardBoosts(): YardBoosts {
+    const L = this.layout;
+    // (Its inputs compared as numbers: asked per frame for each machine's look, `standingAt`, it allocates nothing.)
+    const k = this.boostsKey;
+    const on = this.yardMachines ? 1 : 0;
+    if (this.boosts && k[0] === on && k[1] === L.revision && k[2] === this.tracksVersion && k[3] === this.depots.length) return this.boosts;
+    k[0] = on;
+    k[1] = L.revision;
+    k[2] = this.tracksVersion;
+    k[3] = this.depots.length;
+    const yards: YardIn[] = [];
+    if (this.yardMachines)
+      for (const d of this.allDepots()) {
+        if (!hasYardCrane(d.role) || this.isHalt(d)) continue;
+        const r = RECIPES[d.role];
+        const any = isStore(d.role) || d.role === "harbour";
+        const handles = new Set<CargoKind>([...r.takes, ...r.gives, ...(r.owed ?? [])]);
+        yards.push({ depotId: d.id, role: d.role, tracks: [d.pieceId, ...this.roadsOf(d.id).map((x) => x.pieceId)], goods: (k) => any || handles.has(k) });
+      }
+    this.boosts = yardMachinesOn(L, yards);
+    return this.boosts;
+  }
+  private boosts: YardBoosts | null = null;
+  private readonly boostsKey = [-1, -1, -1, -1];
+
+  /** Is a yard machine's yard's crane moving a good the machine suits there now (its look moves then: `standingAt`)? */
+  private machineWorking(pieceId: number): boolean {
+    if (!this.yardMachines) return false;
+    const yards = this.yardBoosts().yardsOf.get(pieceId);
+    if (!yards) return false;
+    for (const y of yards) {
+      if (y.goods.length === 0) continue;
+      for (const s of this.services.values()) {
+        if (s.phase !== HALTED || s.depotId !== y.depotId || s.carId === -1 || !s.depot) continue;
+        const kind = this.canUnload(s.depot, s.carId) ? this.cargoOf(s.carId).kind : this.loadKind(s.depot, s.carId);
+        if (kind && y.goods.includes(kind)) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * Lift and load (Game mode): every warehouse, and any built later, stacks its goods `LIFT_STACK` high and lifts
    * `LIFT_LOADS` times as many a crane move: two wagons' worth while the one crane works. Not saved: set again as the
    * game's research is (`applyCranes`).
@@ -2878,7 +3259,9 @@ export class Economy {
   }
   private liftLoad = false;
   /** Units of each good made at industries, by cargo index, since this economy began (counters for Game mode). */
-  readonly made = new Int32Array(CARGO_SLOTS);
+  get made(): Int32Array {
+    return this.production.made;
+  }
   /** Loads the cranes have moved, since this economy began. */
   loadsMoved = 0;
 
@@ -2912,68 +3295,55 @@ export class Economy {
     return this.lineLoads.count(lineId, this.ticksRun);
   }
 
+  // ---- routes from stop to stop, skips, line ends, called home, stopping clear of points: route-advance.ts ---------
+
+  /** The routes' steps: route-advance.ts. */
+  private readonly advance: RouteAdvance;
   /**
    * Trains called home by a signal box's Telegraph (game/telegraph.ts): engine → its home depot. Each stops there, its
    * levers off, as it comes to it (`advanceRoutes`), and is forgotten. Not saved: after a load it runs on as routed.
+   * (The route steps' own.)
    */
-  readonly homeCalls = new Map<number, number>();
-  /** Engines come home since the last look (`drainCameHome`). */
-  private cameHome: number[] = [];
+  readonly homeCalls: Map<number, number>;
+  /**
+   * Trains just taken off their line by the player (`takeOffLine`): engine → its lever then. Each stops (its levers off)
+   * as soon as no car of it is on points, and is forgotten. Not saved. (The route steps' own.)
+   */
+  readonly stopsClear: Map<number, number>;
+
+  /** Stop this train (all its engines' levers off) once it's clear of points: at once if it is now. */
+  stopClearOfPoints(engine: number): void {
+    this.advance.stopClearOfPoints(engine);
+  }
 
   /** The engines that came home since the last call, for a toast. */
   drainCameHome(): number[] {
-    if (this.cameHome.length === 0) return NO_ENGINES;
-    const out = this.cameHome;
-    this.cameHome = [];
-    return out;
+    return this.advance.drainCameHome();
   }
 
-  /** A routed train that has been at its next stop and left it heads for the one after. */
-  private advanceRoutes(): void {
-    for (const [engine, r] of this.routes) {
-      const found = this.sim.findCar(engine);
-      if (!found) continue;
-      const stop = r.stops[r.next % r.stops.length];
-      const d = this.liveDepot(stop.depotId);
-      if (!d) {
-        // Its stop was taken up: on to the next.
-        r.next = (r.next + 1) % r.stops.length;
-        this.nextStamp++;
-        r.at = false;
-        continue;
-      }
-      const on = found.train.bogies.some((b) => b.pieceId === d.pieceId || this.byPiece.get(b.pieceId)?.id === d.id);
-      // (Via points on the way: passed when its leading axle comes to them.)
-      if (!on && !r.at) {
-        const net = this.drive(found.train);
-        const t = found.train;
-        if (net !== 0) passVias(r, r.stops.length, (k) => r.stops[k].via, (p) => !!this.layout.getPiece(p), (net > 0 ? t.bogies[0] : t.bogies[t.bogies.length - 1]).pieceId);
-      }
-      const lineId = this.lineIdOf.get(engine);
-      const line = lineId === undefined ? undefined : this.lines.get(lineId);
-      if (on) {
-        // Come to it (for spacing: the first here goes first).
-        if (!r.at && line) this.spacing.arrived(line.id, stopsKey(line), engine, r.next % r.stops.length, this.ticksRun);
-        // Called home (the Telegraph) and home now: it stops here, its levers off, till the player sends it on.
-        if (!r.at && this.homeCalls.get(engine) === stop.depotId) {
-          this.homeCalls.delete(engine);
-          for (const car of found.train.cars) if (car.kind === "engine") this.sim.setLever(car.id, 0);
-          this.cameHome.push(engine);
-        }
-        r.at = true;
-      } else if (r.at) {
-        // Left it: on past it, and past any stops after it at the same depot (they were the same visit).
-        r.at = false;
-        this.nextStamp++;
-        if (line) this.spacing.departed(line.id, stopsKey(line), engine, r.next % r.stops.length, this.ticksRun);
-        for (let k = 0; k < r.stops.length; k++) {
-          r.next = (r.next + 1) % r.stops.length;
-          if (r.stops[r.next].depotId !== stop.depotId) break;
-        }
-        resetVias(r);
-      }
-    }
+  /** Two trains nose to nose (engines `a` and `b`): the places at the two ends of the track they share (route-advance.ts). */
+  headOnTrack(a: number, b: number): { from: number; to: number } | null {
+    return this.advance.headOnTrack(a, b);
   }
+
+  /** The stop a routed train passes over as it's on another railway (`skipApart`), for its card. Null: none. */
+  apartSkipOf(engine: number): { depotId: number; none?: true } | null {
+    return this.advance.apartSkipOf(engine);
+  }
+
+  /** The stop a routed train passed over for a line end too short for it (`skipShort`), for its card. Null: none. */
+  shortSkipOf(engine: number): { depotId: number; at: number; stood?: true } | null {
+    return this.advance.shortSkipOf(engine);
+  }
+
+  /**
+   * Which railway (track joined to one another, whatever the switches) a piece is on: a number every piece of it shares,
+   * −1 for none. Two stops with no railway in common can't be on one line's way.
+   */
+  railwayOf(pieceId: number): number {
+    return this.networkOf(pieceId);
+  }
+
 
   /**
    * May this halted train's wagon have the crane of its depot of several tracks now? Yes if the crane is its already,
@@ -3011,17 +3381,17 @@ export class Economy {
   private queuedBehind(s: Service, train: Train, d: DepotState): number {
     if (this.services.size < 2) return FREE;
     const len = this.depotLength(d);
-    const k = leadOn(train, d.pieceId);
+    const k = pullUp.leadOn(train, d.pieceId);
     if (k < 0) return FREE;
     const dir = train.bogies[k].reversed ? -1 : 1;
-    const mine = along(train.bogies[k], len);
+    const mine = pullUp.along(train.bogies[k], len);
     let out = FREE;
     for (const o of this.services.values()) {
       if (o === s || o.depot !== d || o.phase === NONE) continue;
       const t = this.sim.getTrain(o.trainId);
       if (!t || t.derailed || this.drive(t) <= 0) continue;
-      const j = leadOn(t, d.pieceId);
-      if (j < 0 || (t.bogies[j].reversed ? -1 : 1) !== dir || (along(t.bogies[j], len) - mine) * dir <= 0) continue;
+      const j = pullUp.leadOn(t, d.pieceId);
+      if (j < 0 || (t.bogies[j].reversed ? -1 : 1) !== dir || (pullUp.along(t.bogies[j], len) - mine) * dir <= 0) continue;
       // Ahead of this one. Just waiting for goods to come (nothing for the crane to move for it now)?
       if (o.phase === HALTED && !this.canUnload(d, o.carId) && this.loadKind(d, o.carId) === null && this.waitsForLoad(d, o.carId)) out = UNLOAD_ONLY;
       else return BEHIND;
@@ -3040,6 +3410,8 @@ export class Economy {
   /** A train halted at a depot sets off: its "left" station event (once a halt). */
   private departed(s: Service): void {
     s.halted = false;
+    const t = this.sim.getTrain(s.trainId);
+    if (t) this.history.left(trainKey(t));
     const d = s.depot;
     if (d) this.stationNote("left", d.pieceId, s.trainId, -1);
   }
@@ -3101,8 +3473,15 @@ export class Economy {
   prune(): void {
     for (const id of this.carOff.keys()) if (!this.sim.findCar(id)) this.carOff.delete(id);
     for (const id of this.cargo.keys()) if (!this.sim.findCar(id)) this.cargo.delete(id);
-    for (const id of this.riders.keys()) if (!this.sim.findCar(id)) this.riders.delete(id);
+    this.passengers.prune();
     for (const id of this.routes.keys()) if (!this.sim.findCar(id)) this.routes.delete(id);
+    // (A train's history goes with its engine; a car's or a boat's "came aboard" with it.)
+    const h = this.history;
+    for (const id of h.trains.keys()) if (!this.sim.findCar(id)) h.trains.delete(id);
+    for (const id of h.carSince.keys()) if (!this.sim.findCar(id)) h.carSince.delete(id);
+    for (const id of h.riderSince.keys()) if (!this.sim.findCar(id)) h.riderSince.delete(id);
+    for (const id of h.boats.keys()) if (!this.boats.has(id)) h.boats.delete(id);
+    for (const id of h.boatSince.keys()) if (!this.boats.has(id)) h.boatSince.delete(id);
     // An engine gone: off its line. A line no train runs stays (lines are the player's, with or without trains), but
     // for a transient one (a call home), which is forgotten.
     for (const id of this.lineIdOf.keys()) if (!this.routes.has(id)) this.lineIdOf.delete(id);
@@ -3120,39 +3499,26 @@ export class Economy {
 }
 
 
-/** Ticks in one cycle of `seconds` at `rate` (whole ticks, so production stays in step with the sim). */
-function cycleTicks(seconds: number, rate: number): number {
-  return Math.max(1, Math.round(ticks(seconds) / rate));
-}
-
-/** A cursor's distance from its path's `from` end. */
-/** A train braking to wait at its stop (auto-spacing) stops this far (mm) short of the stop's far end. */
-const STOP_SHORT = 6;
-
 /** `queuedBehind`'s answers. */
 const FREE = 0;
 const BEHIND = 1;
 const UNLOAD_ONLY = 2;
 
-/** The first (leading) bogie of a train on this piece, or −1. */
-function leadOn(train: Train, pieceId: number): number {
-  for (let k = 0; k < train.bogies.length; k++) if (train.bogies[k].pieceId === pieceId) return k;
-  return -1;
-}
+/** How far beside a yard (mm, across it) its further tracks may lie: its third track's place and a track's width more. */
+const ROAD_ACROSS = 3 * DOUBLE_TRACK_SPACING;
+/** How far along a yard (mm) a further track's middle may lie from the yard's: a yard's length. */
+const ROAD_ALONG = 216;
+/** How far from the yard's way a further track may turn (sin of the angle: 20°). */
+const ROAD_TURN = Math.sin((20 * Math.PI) / 180);
 
-function along(c: Cursor, len: number): number {
-  return c.reversed ? len - c.s : c.s;
-}
-
-/** A line's stops as a key (spacing starts afresh when they change). */
-const stopsKey = (line: Line): string => line.stops.map((s) => s.depotId).join(",");
-
-/** Is this a stop where riders get on and off: a town's station or halt, or an airport? */
-export function riderStop(d: Pick<DepotState, "role">): boolean {
-  return d.role === "town" || d.role === "airport" || d.role === "mast";
-}
-
-/** The "town" a rider stop is for: its town's id, or for an airport its own (no town's: −2 less its depot id). */
-function stopTown(d: Pick<DepotState, "role" | "townId" | "id">): number {
-  return d.role === "airport" || d.role === "mast" ? -2 - d.id : d.townId;
+/** Does piece `road` lie beside yard piece `yard`, as a further track of it (`Economy.roadsOf`)? Either way along it. */
+function besideYard(layout: Layout, yard: number, road: number): boolean {
+  const a = layout.getPiece(yard);
+  const b = layout.getPiece(road);
+  if (!a || !b) return false;
+  const dx = b.pose.x - a.pose.x;
+  const dz = b.pose.z - a.pose.z;
+  const c = Math.cos(a.pose.heading);
+  const s = Math.sin(a.pose.heading);
+  return Math.abs(dx * c + dz * s) <= ROAD_ALONG && Math.abs(-dx * s + dz * c) <= ROAD_ACROSS && Math.abs(Math.sin(b.pose.heading - a.pose.heading)) <= ROAD_TURN;
 }

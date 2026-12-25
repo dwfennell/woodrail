@@ -6,7 +6,7 @@ import { describe as describeGoods } from "../economy/goods";
 import { Crafting, workshops, workshopStock } from "../game/crafting";
 import { GOALS, GoalTracker } from "../game/goals";
 import { inUse, Progress } from "../game/progress";
-import { cardView, firstTimeGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
+import { cardView, deliveredSoFar, firstTimeGift, offerOnGrowth, payDelivery, takeCard } from "../game/rewards";
 import { attachResearch, canResearch, costOf as researchCost, wants as researchWants, pick as pickResearch, tick as researchTick } from "../game/research";
 import { techOf } from "../game/tech";
 import type { Bag } from "../economy/goods";
@@ -87,13 +87,14 @@ class Playthrough {
     this.editor = new Editor(world.layout, world.sim, () => {}, (id) => this.fixed.has(id));
     this.town = new TownLife(hostFor(world), {
       received: (_t, kind, n, before) => {
-        payDelivery(this.progress, kind, n, before);
+        payDelivery(this.progress, kind, n, before, deliveredSoFar(this.w, kind) - n);
       },
       // A school takes what the research lacks; goods into it go into the research (as in the game).
       // (A research that must be studied at a College or a University: only such a school takes its goods.)
     school: (kind, d) => researchWants(this.progress, kind, (id) => schoolTakesFor(this.w, d, this.progress.learned, id)) > 0,
       grew: (t, status, built) => {
         this.note(`${t.name} grew into a ${status.name.toLowerCase()} (+${built.length} buildings)`);
+        this.progress.reached(t.id, status.level);
         const gift = firstTimeGift(this.progress, status.level);
         if (gift.length > 0) this.note(`  present: ${gift.map(([id, n]) => `${n} ${ruleOf(id)!.label}`).join(", ")}`);
         const offer = offerOnGrowth(this.progress, this.w, t.name, status.level, this.random);

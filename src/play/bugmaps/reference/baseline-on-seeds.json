@@ -1,0 +1,486 @@
+{
+ "complex-1.txt": {
+  "stops": 481.6666666666667,
+  "min": 457,
+  "max": 496,
+  "firstJam": 37.333333333333336,
+  "firstJamMin": 36,
+  "stuckBefore": 81,
+  "jams": 9,
+  "running": 4.7,
+  "p98": 1.258,
+  "maxMs": 20.27,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "own-cap": 0,
+   "unset": 0
+  }
+ },
+ "complex-2.txt": {
+  "stops": 470.3333333333333,
+  "min": 465,
+  "max": 481,
+  "firstJam": 37.333333333333336,
+  "firstJamMin": 36,
+  "stuckBefore": 86.66666666666667,
+  "jams": 6.333333333333333,
+  "running": 4.79,
+  "p98": 0.875,
+  "maxMs": 20.999,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "own-cap": 1,
+   "unset": 0
+  }
+ },
+ "complex-3.txt": {
+  "stops": 523.3333333333334,
+  "min": 513,
+  "max": 530,
+  "firstJam": 316,
+  "firstJamMin": 310,
+  "stuckBefore": 31.666666666666668,
+  "jams": 2.3333333333333335,
+  "running": 4.92,
+  "p98": 0.611,
+  "maxMs": 13.618,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "own-cap": 2,
+   "cross": 0
+  }
+ },
+ "dandelion.txt": {
+  "stops": 816.6666666666666,
+  "min": 813,
+  "max": 823,
+  "firstJam": 1800,
+  "firstJamMin": 1800,
+  "stuckBefore": 1,
+  "jams": 0,
+  "running": 9,
+  "p98": 1.813,
+  "maxMs": 21.733,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "own-cap": 4,
+   "follow": 2
+  }
+ },
+ "own-01-single-loops.txt": {
+  "stops": 68.33333333333333,
+  "min": 68,
+  "max": 69,
+  "firstJam": 42.333333333333336,
+  "firstJamMin": 40,
+  "stuckBefore": 99,
+  "jams": 20,
+  "running": 3.34,
+  "p98": 1.633,
+  "maxMs": 34.3,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "at-end": 4,
+   "own-cap": 0,
+   "cross": 0,
+   "nose": 0,
+   "follow": 1
+  }
+ },
+ "own-02-figure-eight.txt": {
+  "stops": 136,
+  "min": 136,
+  "max": 136,
+  "firstJam": 1800,
+  "firstJamMin": 1800,
+  "stuckBefore": 0,
+  "jams": 0,
+  "running": 4,
+  "p98": 1.923,
+  "maxMs": 21.348,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "points": 8,
+   "own-cap": 1
+  }
+ },
+ "own-03-terminus.txt": {
+  "stops": 82,
+  "min": 80,
+  "max": 84,
+  "firstJam": 60.333333333333336,
+  "firstJamMin": 57,
+  "stuckBefore": 83.33333333333333,
+  "jams": 23.666666666666668,
+  "running": 4.22,
+  "p98": 2.074,
+  "maxMs": 26.998,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "at-end": 40,
+   "own-cap": 0,
+   "cross": 0,
+   "points": 3
+  }
+ },
+ "own-04-wye.txt": {
+  "stops": 110.33333333333333,
+  "min": 102,
+  "max": 126,
+  "firstJam": 133.66666666666666,
+  "firstJamMin": 96,
+  "stuckBefore": 154.66666666666666,
+  "jams": 10.666666666666666,
+  "running": 3.65,
+  "p98": 0.915,
+  "maxMs": 25.903,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "at-end": 8,
+   "own-cap": 0
+  }
+ },
+ "own-05-double-track.txt": {
+  "stops": 92,
+  "min": 92,
+  "max": 92,
+  "firstJam": 66,
+  "firstJamMin": 60,
+  "stuckBefore": 155,
+  "jams": 31,
+  "running": 3.95,
+  "p98": 1.05,
+  "maxMs": 40.356,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "at-end": 7
+  }
+ },
+ "own-06-double-close.txt": {
+  "stops": 87,
+  "min": 87,
+  "max": 87,
+  "firstJam": 66,
+  "firstJamMin": 60,
+  "stuckBefore": 155,
+  "jams": 30,
+  "running": 4,
+  "p98": 1.139,
+  "maxMs": 13.487,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "at-end": 10
+  }
+ },
+ "own-07-ring-opposite.txt": {
+  "stops": 161.33333333333334,
+  "min": 161,
+  "max": 162,
+  "firstJam": 167.66666666666666,
+  "firstJamMin": 163,
+  "stuckBefore": 31,
+  "jams": 1,
+  "running": 2.97,
+  "p98": 1.202,
+  "maxMs": 15.858,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "own-cap": 0
+  }
+ },
+ "own-08-branch.txt": {
+  "stops": 82.66666666666667,
+  "min": 82,
+  "max": 84,
+  "firstJam": 170.66666666666666,
+  "firstJamMin": 115,
+  "stuckBefore": 113,
+  "jams": 11.666666666666666,
+  "running": 3.61,
+  "p98": 1.697,
+  "maxMs": 24.524,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "at-end": 7,
+   "own-cap": 0,
+   "nose": 0
+  }
+ },
+ "own-09-hill.txt": {
+  "stops": 122,
+  "min": 122,
+  "max": 122,
+  "firstJam": 53.333333333333336,
+  "firstJamMin": 49,
+  "stuckBefore": 110.33333333333333,
+  "jams": 32,
+  "running": 3.93,
+  "p98": 1.054,
+  "maxMs": 16.944,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "at-end": 11
+  }
+ },
+ "own-10-depots.txt": {
+  "stops": 80.66666666666667,
+  "min": 74,
+  "max": 86,
+  "firstJam": 1083.6666666666667,
+  "firstJamMin": 336,
+  "stuckBefore": 110,
+  "jams": 1.6666666666666667,
+  "running": 3.95,
+  "p98": 2.038,
+  "maxMs": 16.3,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "at-end": 8,
+   "own-cap": 0,
+   "unset": 0,
+   "points": 2,
+   "cross": 0
+  }
+ },
+ "own-11-one-way.txt": {
+  "stops": 255.33333333333334,
+  "min": 255,
+  "max": 256,
+  "firstJam": 179,
+  "firstJamMin": 176,
+  "stuckBefore": 31,
+  "jams": 8,
+  "running": 3.76,
+  "p98": 0.854,
+  "maxMs": 12.924,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "at-end": 0,
+   "own-cap": 0
+  }
+ },
+ "own-12-big.txt": {
+  "stops": 101,
+  "min": 97,
+  "max": 105,
+  "firstJam": 135.66666666666666,
+  "firstJamMin": 71,
+  "stuckBefore": 105,
+  "jams": 29.333333333333332,
+  "running": 8.01,
+  "p98": 1.616,
+  "maxMs": 24.654,
+  "breaks": 3,
+  "firstBreak": "standstill: train 11 stood 300 s on piece 151, not said stuck",
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "at-end": 6,
+   "follow": 46,
+   "own-cap": 0
+  }
+ },
+ "rowan-1.txt": {
+  "stops": 500.3333333333333,
+  "min": 487,
+  "max": 524,
+  "firstJam": 241,
+  "firstJamMin": 236,
+  "stuckBefore": 113.66666666666667,
+  "jams": 27,
+  "running": 8.12,
+  "p98": 2.818,
+  "maxMs": 35.307,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "own-cap": 2,
+   "cross": 0
+  }
+ },
+ "rowan-2.txt": {
+  "stops": 705.3333333333334,
+  "min": 521,
+  "max": 810,
+  "firstJam": 140.33333333333334,
+  "firstJamMin": 137,
+  "stuckBefore": 119.66666666666667,
+  "jams": 10,
+  "running": 8.67,
+  "p98": 2.185,
+  "maxMs": 25.442,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "own-cap": 4,
+   "follow": 5
+  }
+ },
+ "rowan-3.txt": {
+  "stops": 818.6666666666666,
+  "min": 814,
+  "max": 821,
+  "firstJam": 1800,
+  "firstJamMin": 1800,
+  "stuckBefore": 0,
+  "jams": 0,
+  "running": 9,
+  "p98": 1.431,
+  "maxMs": 31.684,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "own-cap": 5,
+   "follow": 3
+  }
+ },
+ "user-2026-11-21.txt": {
+  "stops": 536,
+  "min": 531,
+  "max": 546,
+  "firstJam": 1686,
+  "firstJamMin": 1548,
+  "stuckBefore": 129.66666666666666,
+  "jams": 0.6666666666666666,
+  "running": 5.98,
+  "p98": 0.678,
+  "maxMs": 17.478,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "follow": 3,
+   "points": 0,
+   "own-cap": 2
+  }
+ },
+ "user-2026-11-22-two-train.txt": {
+  "stops": 176.66666666666666,
+  "min": 176,
+  "max": 177,
+  "firstJam": 1800,
+  "firstJamMin": 1800,
+  "stuckBefore": 0,
+  "jams": 0,
+  "running": 2,
+  "p98": 2.317,
+  "maxMs": 11.848,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800
+ },
+ "user-2026-11-26-clover-pink3.txt": {
+  "stops": 785.3333333333334,
+  "min": 773,
+  "max": 793,
+  "firstJam": 1800,
+  "firstJamMin": 1800,
+  "stuckBefore": 0,
+  "jams": 0,
+  "running": 10,
+  "p98": 1.295,
+  "maxMs": 17.928,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "own-cap": 4
+  }
+ },
+ "user-2026-11-26-sprocket-farm.txt": {
+  "stops": 1211.3333333333333,
+  "min": 1209,
+  "max": 1215,
+  "firstJam": 1800,
+  "firstJamMin": 1800,
+  "stuckBefore": 0.3333333333333333,
+  "jams": 0,
+  "running": 10,
+  "p98": 1.162,
+  "maxMs": 18.333,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "follow": 1,
+   "own-cap": 5
+  }
+ },
+ "wren.txt": {
+  "stops": 553,
+  "min": 534,
+  "max": 564,
+  "firstJam": 1381,
+  "firstJamMin": 543,
+  "stuckBefore": 82,
+  "jams": 0.3333333333333333,
+  "running": 5.99,
+  "p98": 0.476,
+  "maxMs": 23.099,
+  "breaks": 0,
+  "firstBreak": null,
+  "seeds": 3,
+  "seconds": 1800,
+  "overruled": {
+   "own-cap": 3,
+   "follow": 1,
+   "unset": 0,
+   "points": 0
+  }
+ }
+}

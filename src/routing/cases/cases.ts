@@ -22,10 +22,10 @@ import type { Scenario, TrainSpec } from "../harness";
 import { fuzz } from "../scenarios";
 import { TOPOLOGIES, type StopKind, type Topo } from "./topologies";
 
-export type SignalKind = "none" | "pair" | "blocks2" | "blocks3" | "blocks4" | "oneway3" | "loopEnds" | "inLoop" | "beforePoints";
+export type SignalKind = "none" | "pair" | "blocks2" | "blocks3" | "blocks4" | "oneway3" | "oneway1" | "loopEnds" | "inLoop" | "beforePoints";
 export type Lines = "one" | "own" | "hand" | "mix";
 export type Dir = "same" | "opposed";
-export type Placement = "spread" | "tail" | "facing" | "points" | "straddle";
+export type Placement = "spread" | "tail" | "facing" | "points" | "straddle" | "against";
 export type Length = "short" | "normal" | "long";
 
 export interface Case {
@@ -41,6 +41,8 @@ export interface Case {
   length: Length;
   /** A long fuzz seed (family "fuzz": its own layout and trains). */
   seed?: number;
+  /** …run this long (game s), not 300: a knot the long fuzz's 600 s finds later (`FUZZ_LONG_SEEDS`). */
+  seconds?: number;
 }
 
 const CARS: Record<Length, CarKind[]> = {
@@ -74,13 +76,18 @@ const MAX_N: Record<string, number> = {
 
 const name = (c: Omit<Case, "id">): string =>
   c.seed !== undefined
-    ? `fuzz seed ${c.seed}`
+    ? `fuzz seed ${c.seed}${c.seconds ? `, ${c.seconds} s` : ""}`
     : [c.topo, `${c.n}×${c.lines}`, c.n > 1 ? c.dir : "", c.place !== "spread" ? c.place : "", c.signals !== "none" ? `sig:${c.signals}` : "", c.stops !== "ends" ? `stops:${c.stops}` : "", c.length !== "normal" ? c.length : ""]
         .filter(Boolean)
         .join(" ");
 
 /** The long fuzz's stalled seeds, a few from each group (stalls-verify report): no loop, one loop, own lines, head on, the game's own. */
-export const FUZZ_SEEDS = [7, 94, 19, 37, 34, 136, 149, 91, 42, 77, 190, 161, 111, 126, 165, 125, 60, 189];
+/**
+ * Seeds the long fuzz (600 s) finds stalling with the dispatcher on after the 300 s a fuzz case runs, run for 600 s
+ * (2026-12-04): 17 (a pair knotted 31 s), 22 (three trains on one loop, from about 309 s: dispatcher spec §14.2).
+ */
+export const FUZZ_LONG_SEEDS = [17, 22];
+export const FUZZ_SEEDS = [4, 22, 7, 94, 19, 37, 34, 136, 149, 91, 42, 77, 190, 161, 111, 126, 165, 125, 60, 189];
 
 export function allCases(): Case[] {
   const out: Case[] = [];
@@ -99,6 +106,16 @@ export function allCases(): Case[] {
       add({ family: "ring", topo: "ring0", n: 3, dir: "same", lines, ...base, signals });
       add({ family: "ring", topo: "ring0", n: 2, dir: "opposed", lines, ...base, signals });
     }
+  // One lone one-way signal (the tray's One way): on a plain ring its block is the whole ring, the train's own tail in it.
+  // One train laps (with it, hand-run, or put down facing against it: no line end to turn at, so on against it, the
+  // one-way rule a preference); two can't. A ring with a loop, a branch: its block has points (a path signal). Facing
+  // against it with a branch's end to turn at (stops:far), the train turns there and never runs against it.
+  for (const lines of ["one", "hand"] as Lines[]) add({ family: "ring", topo: "ring0", n: 1, dir: "same", lines, ...base, signals: "oneway1" });
+  add({ family: "ring", topo: "ring0", n: 1, dir: "same", lines: "one", ...base, place: "against", signals: "oneway1" });
+  for (const dir of ["same", "opposed"] as Dir[]) add({ family: "ring", topo: "ring0", n: 2, dir, lines: "one", ...base, signals: "oneway1" });
+  add({ family: "ring", topo: "ring0", n: 2, dir: "same", lines: "own", ...base, signals: "oneway1" });
+  for (const topo of ["ring1", "branch"]) for (const n of [1, 2]) add({ family: "ring", topo, n, dir: "same", lines: "one", ...base, signals: "oneway1" });
+  add({ family: "ring", topo: "branch", n: 1, dir: "same", lines: "one", ...base, stops: "far", place: "against", signals: "oneway1" });
   // Trains: every track, 1 train up to one too many, every way of running them.
   for (const topo of Object.keys(TOPOLOGIES))
     for (let n = 1; n <= MAX_N[topo]; n++)
@@ -139,6 +156,7 @@ export function allCases(): Case[] {
   // Lengths.
   for (const topo of ["line1", "line2", "ring1"]) for (const length of ["short", "long"] as Length[]) add({ family: "lengths", topo, n: 2, dir: "opposed", lines: "one", ...base, length });
   for (const seed of FUZZ_SEEDS) add({ family: "fuzz", topo: "fuzz", n: 0, dir: "same", lines: "one", ...base, seed });
+  for (const seed of FUZZ_LONG_SEEDS) add({ family: "fuzz", topo: "fuzz", n: 0, dir: "same", lines: "one", ...base, seed, seconds: 600 });
   return out;
 }
 
@@ -172,6 +190,9 @@ function laySignals(layout: Layout, t: Topo, kind: SignalKind): number[] {
   else if (kind === "oneway3") {
     refs = cuts(3);
     pairs = false;
+  } else if (kind === "oneway1") {
+    refs = spread(t.joints, 1);
+    pairs = false;
   } else if (kind === "loopEnds") refs = t.loopEnds;
   else if (kind === "inLoop") refs = t.inLoop;
   else if (kind === "beforePoints" && t.beforePoints !== null) refs = [t.beforePoints];
@@ -193,6 +214,12 @@ function placeAt(c: Case, t: Topo, cuts: number[]): { i: number; forward: boolea
     for (let k = 1; k < c.n; k++) out.push({ i: (after + Math.floor((k * P) / c.n)) % P, forward: dirOf(k) });
     return out;
   }
+  if (c.place === "against") {
+    // (Facing back the main way, against the one-way signals, put down just past the first: it behind them, as a player
+    // puts a train down beyond a signal the wrong way round; the rest spread on from there.)
+    const after = cuts[0] === undefined ? 0 : Math.max(0, t.places.indexOf(pieceOfRef(cuts[0])));
+    return Array.from({ length: c.n }, (_, k) => ({ i: (after + Math.floor((k * P) / c.n)) % P, forward: false }));
+  }
   // (Spread: evenly along, at least a piece apart; trains of a second route on the other line where there is one.)
   if (t.alt && (c.stops === "far" || c.topo === "crossing" || c.topo === "double") && c.lines !== "one")
     return Array.from({ length: c.n }, (_, k) => ({ i: k % 2 === 0 ? 1 : 1, forward: dirOf(k), alt: k % 2 === 1 }));
@@ -201,7 +228,7 @@ function placeAt(c: Case, t: Topo, cuts: number[]): { i: number; forward: boolea
 
 /** How long a case runs (game s): long enough for a stall to be said (`STARVED_S`, 120 s) and a few trips end to end. */
 export function secondsOf(c: Case, t?: Topo): number {
-  if (c.seed !== undefined) return 300;
+  if (c.seed !== undefined) return c.seconds ?? 300;
   const pieces = t ? t.places.length * 1.5 : 20;
   return Math.max(150, Math.round(pieces * 2 * 3));
 }

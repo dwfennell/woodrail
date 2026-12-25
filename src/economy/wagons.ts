@@ -5,8 +5,9 @@
  * disagree with what the cranes do. Pure, and asked when a card is drawn, never per frame.
  */
 import type { CarKind } from "../sim";
-import { CARGO, CARRIES, GOODS_ICON, type CargoKind } from "./cargo";
+import { CARRIES, GOODS_ICON, goodsName, type CargoKind } from "./cargo";
 import { listed } from "../lib/words";
+import { mid, type Msg, msg, say, tr } from "../i18n";
 
 /** A wagon, drawn in the game's icon font (src/icons/u1F683-coach): one glyph for every kind, its name says which. */
 export const WAGON_ICON = "🚃";
@@ -15,16 +16,16 @@ export const WAGON_ICON = "🚃";
  * Each wagon's name, short, as the Trains tray names it ("Flatbed wagon" → "Flatbed", "Milk tank wagon" → "Milk
  * tank"; "Tank wagon" keeps its "wagon": a tank alone could be anything).
  */
-export const WAGON_NAME: Partial<Record<CarKind, string>> = {
-  timber: "Flatbed",
-  hopper: "Hopper",
-  van: "Goods van",
-  tanker: "Milk tank",
-  reefer: "Cold van",
-  carrier: "Car carrier",
-  oiltank: "Tank wagon",
-  mailvan: "Mail van",
-  sortvan: "Sorting van",
+export const WAGON_NAME: Partial<Record<CarKind, Msg>> = {
+  timber: msg("Flatbed"),
+  hopper: msg("Hopper"),
+  van: msg("Goods van"),
+  tanker: msg("Milk tank"),
+  reefer: msg("Cold van"),
+  carrier: msg("Car carrier"),
+  oiltank: msg("Tank wagon"),
+  mailvan: msg("Mail van"),
+  sortvan: msg("Sorting van"),
 };
 
 /** The wagons that carry `kind`, in the tray's order (most goods ride in one; cheese, fish, chocolate in two). */
@@ -39,7 +40,7 @@ function either(names: readonly string[]): string {
 
 /** The wagon (or wagons) that carry `kind`, by name: "Hopper", "Goods van or Cold van"; "" if nothing carries it. */
 export function wagonWords(kind: CargoKind): string {
-  return either(wagonsFor(kind).map((c) => WAGON_NAME[c]!));
+  return either(wagonsFor(kind).map((c) => say(WAGON_NAME[c]!)));
 }
 
 /** A goods line's wagon tag: "🚃 Hopper" ("" if nothing carries it: a good no train takes). */
@@ -48,18 +49,24 @@ export function wagonTag(kind: CargoKind): string {
   return w ? `${WAGON_ICON} ${w}` : "";
 }
 
+/** The wagon that carries `kind`, inside a sentence: "a hopper", "a goods van or cold van"; "" if nothing carries it. */
+export function aWagonFor(kind: CargoKind): string {
+  const wagon = either(wagonsFor(kind).map((c) => mid(say(WAGON_NAME[c]!))));
+  // ("A"/"an" by the name's first letter: none starts with a vowel today, but a new wagon might.)
+  return wagon && (/^[aeiou]/.test(wagon) ? tr("an {wagon}", { wagon }) : tr("a {wagon}", { wagon }));
+}
+
 /**
  * What a train that can't take `kind` needs, plainly: "Needs a hopper for stone", "Needs a goods van or cold van for
- * cheese". ("A"/"an" by the name's first letter: none starts with a vowel today, but a new wagon might.)
+ * cheese".
  */
 export function needsWagonText(kind: CargoKind): string {
-  const names = wagonsFor(kind).map((c) => WAGON_NAME[c]!.toLowerCase());
-  if (names.length === 0) return `Nothing carries ${CARGO[kind].label.toLowerCase()}`;
-  const a = /^[aeiou]/.test(names[0]) ? "an" : "a";
-  return `Needs ${a} ${either(names)} for ${CARGO[kind].label.toLowerCase()}`;
+  const goods = mid(goodsName(kind));
+  const wagon = aWagonFor(kind);
+  return wagon ? tr("Needs {wagon} for {goods}", { wagon, goods }) : tr("Nothing carries {goods}", { goods });
 }
 
 /** Everything a wagon carries, with its icons: "🌾 grain, 🪨 stone, ⚫ coal, ⛏️ ore" (the tray's card says it all). */
 export function carriesLine(car: CarKind): string {
-  return (CARRIES[car] ?? []).map((k) => `${GOODS_ICON[k]} ${CARGO[k].label.toLowerCase()}`).join(", ");
+  return (CARRIES[car] ?? []).map((k) => `${GOODS_ICON[k]} ${mid(goodsName(k))}`).join(", ");
 }

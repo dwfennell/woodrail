@@ -1,5 +1,7 @@
 import boardSrc from "./blueprint-board.ts?raw";
 import mainSrc from "../main.ts?raw";
+// (The research picker, a blueprint learned and the growth sheet: src/game/research-controller.ts, out of main.ts.)
+import researchSrc from "../game/research-controller.ts?raw";
 import { describe, expect, it } from "vitest";
 import { Progress } from "../game/progress";
 import { deliver, pick } from "../game/research";
@@ -102,7 +104,7 @@ describe("a research card's foot in the picker", () => {
     const p = Progress.fresh();
     p.learned.add("farming");
     const html = researchFoot("mills", researchCard(p, "mills", SCHOOL)!, false);
-    expect(html).toContain(`<span class="bp-chip" title="Planks: 0 of 6 brought">\uE000 0/6</span><span class="bp-chip" title="Grain: 0 of 6 brought">🌾 0/6</span><span class="bp-chip short" title="Coins: 40, not enough yet">🪙 40</span>`);
+    expect(html).toContain(`<span class="bp-chip" title="Planks: 0 of 6 brought">\uE000 0/6</span><span class="bp-chip" title="Grain: 0 of 6 brought">🌾 0/6</span><span class="bp-chip short" title="Coins: 20, not enough yet">🪙 20</span>`);
     expect(html).toContain("⏱ 45 s study");
     expect(html.match(/<button/g)).toHaveLength(1);
     expect(html).toContain(`data-act="pick" data-id="mills">Research</button>`);
@@ -139,7 +141,7 @@ describe("the P1 stopgap is gone", () => {
   it("the board has no pay-or-learn path: its handlers pick, and no card is offered or priced in planks", () => {
     expect(boardSrc).not.toMatch(/handlers\.learn|data-act="learn"|"offered"|affordable|planks/);
     expect(boardSrc).toContain(`handlers.pick(`);
-    expect(mainSrc).not.toMatch(/tapResearch|researchLine|learn: \(id\) => picked/);
+    for (const src of [mainSrc, researchSrc]) expect(src).not.toMatch(/tapResearch|researchLine|learn: \(id\) => picked/);
   });
 });
 
@@ -156,14 +158,14 @@ describe("tooltips and the full cost (#11)", () => {
     const html = researchFoot("mills", researchCard(p, "mills", SCHOOL)!, false);
     expect(html).toContain(`title="Planks: 0 of 6 brought"`);
     expect(html).toContain(`title="Grain: 0 of 6 brought"`);
-    expect(html).toContain(`title="Coins: 40, not enough yet"`);
+    expect(html).toContain(`title="Coins: 20, not enough yet"`);
     expect(html).toContain(`title="Study time at the school, once the goods are in"`);
   });
 
   it("the ticket heads its pictures Unlocks: and shows the full cost (main passes both)", () => {
     expect(boardSrc).toContain(`<b class="bp-makes-head">Unlocks:</b>`);
     expect(boardSrc).toContain(`<div class="bp-full-cost"><b>Costs:</b>`);
-    expect(mainSrc).toContain("cost: costWords(progress, t.id), unlocks: unlocksWords(t.id)");
+    expect(researchSrc).toContain("cost: costWords(progress, t.id), unlocks: unlocksWords(t.id)");
   });
 });
 

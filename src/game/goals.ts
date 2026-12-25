@@ -1,13 +1,16 @@
-import { connectedPairs, PLOT_DEPTH, PLOT_WIDTH, START_REGION, SURF_RIVER, waterOfLand, type Landscape, type LandscapeGrid } from "../landscape";
+import { connectedPairs, frameOf, frameToWorld, PLOT_DEPTH, PLOT_WIDTH, START_REGION, SURF_RIVER, type Landscape, type LandscapeGrid } from "../landscape";
+import { stagesDone, wonderOf, wonderSite } from "./wonders";
 import { acrossRiver, type AcrossRiver } from "./across-river";
-import { getPieceDef, isBridge, type PieceTypeId } from "../track";
+import { connectorRef, getPieceDef, isBridge, type PieceTypeId } from "../track";
 import { BLUEPRINTS } from "./blueprints";
 import { workshops, workshopStock } from "./crafting";
 import { THING_RULES, type ThingId } from "./things";
 import { depotSpot } from "./depot-footprint";
 import { schoolOf, siteWhy } from "./industries";
 import { statusOf } from "./town-life";
-import { schoolTown, type World, fixedPieces, plotsForSale } from "./world";
+import { INDUSTRY_ROLE, schoolTown, type World, fixedPieces, plotsForSale } from "./world";
+import { shelfOf } from "../ui/tray-catalogue";
+import type { DepotRole } from "../economy/economy";
 import { nearestRuin } from "./restore";
 import { restoredType } from "./map-sites";
 import type { SiteRole } from "../landscape";
@@ -191,7 +194,7 @@ export function guideSchool(w: World): GoalGuide {
     const at = piecePoint(w, school.pieceId);
     return { points: [at, ...guideDepot(w, "sawmill").points.slice(0, 1)], towns: [], marks: [at] };
   }
-  const guide: GoalGuide = { ...guideTrains(w), tab: "industries", shelf: "Industries" };
+  const guide: GoalGuide = { ...guideTrains(w), tab: "industries", shelf: shelfOfPiece("depot-school") };
   const towns = [...w.landscape.towns].sort((a, b) => statusOf(w, b.id).fill - statusOf(w, a.id).fill);
   for (const town of towns) {
     const station = w.stations.get(town.id);
@@ -202,7 +205,7 @@ export function guideSchool(w: World): GoalGuide {
   }
   const town = towns.find((t) => w.stations.has(t.id));
   if (!town) return guide;
-  return { ...guide, ...guideTowns(w, [town.id]), tab: "industries", shelf: "Industries" };
+  return { ...guide, ...guideTowns(w, [town.id]), tab: "industries", shelf: shelfOfPiece("depot-school") };
 }
 
 /**
@@ -214,6 +217,15 @@ export function trayRing(goal: Goal | null | undefined, w: World): PieceTypeId |
   if (!type) return null;
   const role = type === "depot-school" ? "school" : type === "depot-workshop" ? "workshop" : null;
   return role && w.economy.allDepots().some((d) => d.role === role) ? null : type;
+}
+
+/** The Industries tab's shelf a piece is on ("Town & power" for the school), for Show me to open. */
+export const shelfOfPiece = (type: PieceTypeId): string | undefined => shelfOf(`piece:${type}`);
+
+/** The Industries tab's shelf of the industry that does `role` (the jam kitchen's: "Farms & food"). */
+export function shelfOfRole(role: DepotRole): string | undefined {
+  const type = (Object.keys(INDUSTRY_ROLE) as PieceTypeId[]).find((t) => INDUSTRY_ROLE[t] === role);
+  return type ? shelfOfPiece(type) : undefined;
 }
 
 /** Look at what's on the board: the trains (or failing that the track, or the first towns) and reach for a tab. */
@@ -248,8 +260,8 @@ export function guideIndustry(w: World, role: SiteRole): GoalGuide {
     const near = closest(line, [ruin.centre], (p) => p);
     return { points: near ? [ruin.centre, near[0]] : [ruin.centre], towns: [], marks: [ruin.centre], ruin: ruin.id };
   }
-  const guide: GoalGuide = { ...guideTrains(w), tab: "industries", shelf: "Industries" };
   const type = restoredType(role);
+  const guide: GoalGuide = { ...guideTrains(w), tab: "industries", shelf: shelfOfPiece(type) };
   const near = [...w.depots.values(), ...w.stations.values()].map((id) => piecePoint(w, id));
   const spot = depotSpot(w, type, near, (pose) => !siteWhy(w.landscape, type, pose));
   return spot ? { ...guide, points: [{ x: spot.x, z: spot.z }], towns: [], marks: [{ x: spot.x, z: spot.z }], held: { type, heading: spot.heading } } : guide;
@@ -342,6 +354,29 @@ const hasPiece = (w: World, test: (type: PieceTypeId, flipped: boolean) => boole
     const p = w.layout.getPiece(id)!;
     return test(p.type, p.flipped);
   });
+
+/**
+ * A piece passing `test` laid: "joined" if one is joined at every end (into the line: a switch at all three, a bridge
+ * at both), "loose" if one is on the map but not so joined, else "none". Laid on their own, a switch and a bridge
+ * taught nothing, and players broke their line rebuilding round them (snapshots 2026-12).
+ */
+const pieceJoined = (w: World, test: (type: PieceTypeId, flipped: boolean) => boolean): "joined" | "loose" | "none" => {
+  let found: "loose" | "none" = "none";
+  for (const id of w.layout.pieceIds()) {
+    const p = w.layout.getPiece(id)!;
+    if (!test(p.type, p.flipped)) continue;
+    const ends = getPieceDef(p.type, p.flipped).connectors.length;
+    let joined = true;
+    for (let i = 0; i < ends && joined; i++) joined = w.layout.joinedConnector(connectorRef(id, i)) !== -1;
+    if (joined) return "joined";
+    found = "loose";
+  }
+  return found;
+};
+
+export const SAWMILL_JOIN_HINT = "Logs go to the sawmill: lay track from your line to its yard.";
+export const SWITCH_JOIN_HINT = "Join your switch into the line at all three ends: track on from each.";
+export const BRIDGE_JOIN_HINT = "Join your bridge into the line at both ends.";
 
 const stationPieces = (w: World) => new Set(w.stations.values());
 
@@ -459,7 +494,17 @@ export const GOALS: readonly Goal[] = [
     // The first goal whose line has to turn a corner (QA: a player on a tablet laid only straights toward the town
     // and left): the hint says so, and Show me opens the Curve shelf and lights up Draw.
     hint: "Take logs to the sawmill, then carry its planks to a town's station. To turn a corner, lay a Curve, or tap ✎ Draw and draw the line.",
-    check: (w) => ({ done: deliveredTotal(w) > 0 }),
+    check: (w) => {
+      if (deliveredTotal(w) > 0) return { done: true };
+      // Logs aboard and no sawmill on that train's track: say where they go (players left the sawmill off the line and
+      // stopped there: snapshots 2026-12).
+      const mills = w.economy.allDepots().filter((d) => d.role === "sawmill");
+      for (const t of w.sim.trains()) {
+        if (mills.length === 0 || !t.cars.some((c) => w.economy.cargoOf(c.id).kind === "log")) continue;
+        if (!mills.some((m) => w.economy.onSameTrack(m.pieceId, t.bogies[0].pieceId))) return { done: false, hint: SAWMILL_JOIN_HINT };
+      }
+      return { done: false };
+    },
     guide: (w) => ({ ...guideDepot(w, "sawmill"), tab: "track", shelf: "Curve", draw: true }),
   },
   {
@@ -502,7 +547,7 @@ export const GOALS: readonly Goal[] = [
     // (Only the workshop itself: switches are researched at the school, so knowing them says nothing of a workshop.)
     check: (w) => ({ done: workshops(w).length > 0 }),
     guide: (w) => {
-      const guide: GoalGuide = { ...guideTrains(w), tab: "industries", shelf: "Industries" };
+      const guide: GoalGuide = { ...guideTrains(w), tab: "industries", shelf: shelfOfPiece("depot-workshop") };
       // A straight of the line where the workshop fits, yard and all: nearest the map's stations and depots.
       const near = [...w.depots.values(), ...w.stations.values()].map((id) => piecePoint(w, id));
       const spot = depotSpot(w, "depot-workshop", near);
@@ -538,8 +583,11 @@ export const GOALS: readonly Goal[] = [
   {
     id: "lay-switch",
     title: "Lay a switch",
-    hint: "Lay your switch from the Switch shelf on the Track tab.",
-    check: (w) => ({ done: hasPiece(w, (type, flipped) => getPieceDef(type, flipped).isSwitch) }),
+    hint: "Lay your switch from the Switch shelf on the Track tab, joined into your line at all three ends.",
+    check: (w) => {
+      const laid = pieceJoined(w, (type, flipped) => getPieceDef(type, flipped).isSwitch);
+      return laid === "loose" ? { done: false, hint: SWITCH_JOIN_HINT } : { done: laid === "joined" };
+    },
     guide: (w) => guideTrains(w, "track", "Switch"),
   },
   // Once Farming is learned: the old farm by the start to restore (Show me opens its card), or a farm yard of one's own.
@@ -550,7 +598,9 @@ export const GOALS: readonly Goal[] = [
     title: "Build a bridge",
     hint: "Research bridges, make one at your workshop, then take your track over a river.",
     check: (w, ctx = NO_CONTEXT) => {
-      if (hasPiece(w, (type) => isBridge(type))) return { done: true };
+      const laid = pieceJoined(w, (type) => isBridge(type));
+      if (laid === "joined") return { done: true };
+      if (laid === "loose") return { done: false, hint: BRIDGE_JOIN_HINT };
       // (Bridges learned already: the hints skip the learning.)
       const known = ctx.learned.has("bridges");
       if (riverPoints(w.landscape.grid).length > 0 && !bridgeTarget(w)) return { done: false, hint: known ? NOTHING_ACROSS_KNOWN : NOTHING_ACROSS_HINT };
@@ -619,23 +669,26 @@ export const GOALS: readonly Goal[] = [
   openIndustry("mine", "mines", "Open a mine", "Restore an old mine, or build one by a hillside."),
   // (A harbour's quay wants open water: the sea. A map made without it has no harbours to open.)
   { ...openIndustry("harbour", "harbours", "Open a harbour", "Restore an old harbour, or build one by the sea."), onMap: (land) => !!land.coast },
-  // Water transport (docs/superpowers/specs/2026-11-04-water-transport.md): once River barges is learned, a barge
-  // carries goods from one landing to another. An open goal, as the industries'.
+  // ("Float goods down the river" was a goal here till 2026-11-28: the user found barges "just not really needed", so it's
+  // the River trader sticker now, and comes back as a goal once something needs barges (the game arc's sand pits:
+  // docs/superpowers/specs/2026-11-28-game-arc.md, "Water with a job"). A save holding its id loads without it.)
+  // The game arc's first wonder (docs/superpowers/specs/2026-11-28-game-arc.md; src/game/wonders.ts): its hotel built on
+  // the peak, every stage. Shown once its rows are learned (the rack, tunnels); open goal, done as soon as it's met.
   {
-    id: "float-goods",
-    title: "Float goods down the river",
-    hint: "Build a boatyard and a landing (Industries, Water), bring the boatyard planks and iron by train for a tug and a barge, and route it to the landing.",
-    needs: ["barges"],
-    blueprint: "barges",
-    // (A map made with no water has rivers only far out, maybe none bought: the goal isn't asked of it.)
-    onMap: (land) => waterOfLand(land) !== "none",
-    ring: "kit-landing",
-    check: (w) => ({ done: w.economy.boatDelivered > 0 }),
+    id: "build-summit",
+    title: "Build the Summit Railway",
+    hint: "With a City and the rack learned, lay track up the peak to its halt, then build its hotel a stage at a time from its card.",
+    needs: ["rack", "tunnels"],
+    check: (w) => {
+      const site = wonderSite(w, "summit");
+      const n = wonderOf("summit").stages.length;
+      return { done: !!site && stagesDone(site) >= n, count: site ? stagesDone(site) : 0, target: n, unit: "stages" };
+    },
     guide: (w) => {
-      const landings = w.economy.allDepots().filter((d) => d.role === "landing");
-      if (landings.length === 0) return { ...guideTrains(w), tab: "industries", shelf: "Water" };
-      const at = landings.map((d) => piecePoint(w, d.pieceId));
-      return { points: at, towns: [], marks: at };
+      const site = wonderSite(w, "summit");
+      const plan = w.landscape.secretPlan?.find((p) => p.kind === "summit" && !p.alt);
+      const at = site ? frameToWorld(frameOf(site.piece), 0, 0) : plan ? { x: (plan.px + 0.5) * PLOT_WIDTH, z: (plan.pz + 0.5) * PLOT_DEPTH } : null;
+      return at ? { points: [at], towns: [], marks: [at] } : { points: [], towns: [], marks: [] };
     },
   },
   // Once Cargo ships is learned: a ship takes goods off a harbour's quay, at a town's full price.
@@ -706,6 +759,15 @@ export class GoalTracker {
   /** The first goal not yet done (null when all are). */
   current(): Goal | null {
     return this.left()[0] ?? null;
+  }
+
+  /**
+   * Still in the tutorial: a goal before the open ones (`FIRST_OPEN_GOAL`) not done yet. Situation tips wait till
+   * it's over (src/game/situation-tips.ts).
+   */
+  inTutorial(): boolean {
+    const open = GOALS.findIndex((g) => g.id === FIRST_OPEN_GOAL);
+    return GOALS.slice(0, open).some((g) => !this.done.has(g.id) && this.fits(g));
   }
 
   /** The goal after the current one. */

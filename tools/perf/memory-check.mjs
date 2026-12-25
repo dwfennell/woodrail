@@ -18,7 +18,7 @@
 // the same commit).
 //
 //   npm run perf:memory [-- --tiers mobile,desktop] [--cycles 8] [--root <dir with dist/>] [--out <dir>]
-//                       [--from <memory.json>] [--suggest] [--parallel] [--no-leaks]
+//                       [--from <memory.json>] [--suggest] [--parallel] [--no-leaks] [--dispatcher]
 //
 // Deterministic: a fixed map, the game paused from the moment it's ready (the sim and the trains hold still), the
 // drawing resolution held at the tier's own (the governor steps down on a slow machine: a smaller target), the
@@ -57,6 +57,11 @@ const PAGES = {
   // A laptop: the high tier (ambient occlusion, depth of field, a 4096 shadow map).
   desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
 };
+// A tier on a map of its own (`budgets.run.maps`): the phone on a player's big late map (`warehouse`: 46 lines, 18
+// trains, 61 yards, 29 plots around).
+PAGES.warehouse = PAGES.mobile;
+/** The map a tier opens (`--map` sets the features map's tiers'). */
+const mapOf = (tier) => budgets.run.maps?.[tier] ?? MAP;
 
 const r1 = (x) => Math.round(x * 10) / 10;
 const MB = (b) => r1(b / 1048576);
@@ -76,12 +81,12 @@ else {
       headless: false,
       args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--enable-precise-memory-info"],
     });
-  const url = `${BASE}?dev#load=${readFileSync(`${HERE}/maps/${MAP}`, "utf8").trim()}`;
-  result = { when: new Date().toISOString(), map: MAP, cycles: CYCLES, tiers: {} };
+  const urlOf = (tier) => `${BASE}?dev#load=${readFileSync(`${HERE}/maps/${mapOf(tier)}`, "utf8").trim()}`;
+  result = { when: new Date().toISOString(), map: MAP, maps: Object.fromEntries(TIERS.map((t) => [t, mapOf(t)])), cycles: CYCLES, tiers: {} };
   const one = async (tier) => {
     const browser = await launch();
     try {
-      result.tiers[tier] = await measureTier(browser, url, tier);
+      result.tiers[tier] = await measureTier(browser, urlOf(tier), tier);
     } catch (e) {
       result.tiers[tier] = { failed: String(e?.stack ?? e).slice(0, 600) };
       log(`${tier}: failed: ${String(e).split("\n")[0]}`);
@@ -137,10 +142,11 @@ async function measureTier(browser, url, tier) {
     (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click());
   });
   await page.waitForFunction(() => window.woodrail.framesDrawn > 3 && document.querySelector("#loading.done") && !window.woodrail.title.shown, null, { timeout: 300000 });
-  await page.evaluate(() => {
+  await page.evaluate((on) => {
+    window.woodrail.economy.useDispatcher(on);
     window.woodrail.paused = true;
     window.woodrail.settleResolution(1e12);
-  });
+  }, flag("dispatcher"));
   await page.keyboard.press("Escape");
   const loadS = Math.round((Date.now() - tl) / 1000);
   log(`${tier}: in play`);

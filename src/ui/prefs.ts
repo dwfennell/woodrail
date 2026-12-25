@@ -18,6 +18,25 @@ export function saveMuted(muted: boolean): void {
   }
 }
 
+const TRAY_FOLDED_KEY = "woodrail.trayFolded";
+
+/** Is the tray folded to its tabs (a phone, for more of the map)? Open unless the player folded it. */
+export function loadTrayFolded(): boolean {
+  try {
+    return localStorage.getItem(TRAY_FOLDED_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveTrayFolded(folded: boolean): void {
+  try {
+    localStorage.setItem(TRAY_FOLDED_KEY, folded ? "1" : "0");
+  } catch {
+    // storage unavailable: the choice lasts for this session only
+  }
+}
+
 const FAVOURITES_KEY = "woodrail.favourites";
 
 /** The tray favourites (tray keys, in order), or null if none were ever chosen. */
@@ -86,6 +105,25 @@ export function loadChainHints(): boolean {
 export function saveChainHints(on: boolean): void {
   try {
     localStorage.setItem(CHAIN_HINTS_KEY, on ? "1" : "0");
+  } catch {
+    // storage unavailable: the choice lasts for this session only
+  }
+}
+
+const TIPS_KEY = "woodrail.tips";
+
+/** ☰ Tips: the 💡 tips under the goals, feature and situation (on unless switched off). This device. */
+export function loadTipsOn(): boolean {
+  try {
+    return localStorage.getItem(TIPS_KEY) !== "0";
+  } catch {
+    return true;
+  }
+}
+
+export function saveTipsOn(on: boolean): void {
+  try {
+    localStorage.setItem(TIPS_KEY, on ? "1" : "0");
   } catch {
     // storage unavailable: the choice lasts for this session only
   }

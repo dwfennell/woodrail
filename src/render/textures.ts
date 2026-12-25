@@ -5,11 +5,11 @@ import { gpuOnlyEnabled } from "./gpu-only";
 export { rng };
 
 /** Tileable 2D value noise over a period (in lattice cells). */
-function makeNoise(seed: number, period: number): (x: number, y: number) => number {
+function makeNoise(seed: number, width: number, height = width): (x: number, y: number) => number {
   const r = rng(seed);
-  const table = new Float32Array(period * period);
+  const table = new Float32Array(width * height);
   for (let i = 0; i < table.length; i++) table[i] = r();
-  const at = (ix: number, iy: number) => table[(((iy % period) + period) % period) * period + (((ix % period) + period) % period)];
+  const at = (ix: number, iy: number) => table[(((iy % height) + height) % height) * width + (((ix % width) + width) % width)];
   return (x: number, y: number) => {
     const ix = Math.floor(x);
     const iy = Math.floor(y);
@@ -154,6 +154,29 @@ function fill(c: Canvases, w: number, h: number, name: string, pixel: (x: number
   fresh.add(name);
 }
 
+/** The beech's average colour as first drawn (linear): what its grain is deepened about. */
+const BEECH_MID = [0.745, 0.515, 0.297];
+/** How much deeper the grain is drawn (a power of its contrast), and a little warmth. */
+const GRAIN_DEPTH = 1.7;
+const GRAIN_TINT = [0.97, 0.92, 0.86];
+
+/** A bare-wood colour with a cabinet-maker's figure: its grain deeper about the average, and warmer. sRGB bytes. */
+function deepened(): (rgb: RGB) => RGB {
+  const STEPS = 4096;
+  const tables = BEECH_MID.map((mid, k) => {
+    const table = new Float32Array(STEPS + 1);
+    for (let i = 0; i <= STEPS; i++) {
+      const s = i / STEPS;
+      const linear = s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      const deep = clamp01(mid * Math.pow(linear / mid, GRAIN_DEPTH) * GRAIN_TINT[k]);
+      table[i] = 255 * (deep <= 0.0031308 ? deep * 12.92 : 1.055 * Math.pow(deep, 1 / 2.4) - 0.055);
+    }
+    return table;
+  });
+  const at = (k: number, v: number) => tables[k][Math.round((v / 255) * STEPS)];
+  return (rgb) => [at(0, rgb[0]), at(1, rgb[1]), at(2, rgb[2])];
+}
+
 /**
  * Beech: pale, fine, straight grain with faint flecks. The texture covers 512 × 128 mm, grain along x (uv.u = distance along track).
  */
@@ -161,24 +184,26 @@ export function beechTextures(anisotropy: number): SurfaceTextures {
   const W = 1024;
   const H = 256;
   const c = canvases(W, H);
-  const n1 = makeNoise(11, 64);
-  const n2 = makeNoise(23, 128);
-  const n3 = makeNoise(37, 256);
-  const light = hex("#e9c896");
-  const dark = hex("#c08c55");
-  const fleck = hex("#a8743f");
-  fill(c, W, H, `beech-${W}x${H}`, (x, y) => {
+  // Each lattice spans exactly one tile. Slow colour changes read at play zoom;
+  // the short ray flecks and shallow pores show up when a piece is held close.
+  const figure = makeNoise(11, 3, 7);
+  const fibres = makeNoise(23, 12, 96);
+  const rays = makeNoise(37, 80, 128);
+  const light = hex("#eed4ac");
+  const honey = hex("#c99a6c");
+  const fleck = hex("#a87850");
+  // (Deepened here, once, not in each wood's shader: a power a channel for every pixel of wood on screen.)
+  const deepen = deepened();
+  fill(c, W, H, `beech-deep-${W}x${H}`, (x, y) => {
     const u = x / W;
     const v = y / H;
-    const warp = fbm(n1, u * 8, v * 4, 4) * 3.2;
-    const g = v * 22 + warp + fbm(n2, u * 3, v * 2, 3) * 1.5;
-    const ring = Math.abs(Math.sin(g * Math.PI));
-    const band = Math.pow(ring, 6);
-    const pores = Math.pow(n3(u * 256, v * 24), 6);
-    const flecks = Math.pow(clamp01(n2(u * 64, v * 128) * 1.6 - 0.6), 3);
-    let col = mix(light, dark, band * 0.55 + fbm(n1, u * 2, v * 2, 2) * 0.25);
-    col = mix(col, fleck, flecks * 0.5 + pores * 0.25);
-    return [col, 0.5 + band * 0.12 + pores * 0.2, 0.55 - band * 0.18 - pores * 0.3];
+    const sweep = figure(u * 3, v * 7);
+    const across = v + 0.022 * sweep;
+    const fibre = fibres(u * 12, across * 96);
+    const latewood = Math.pow(0.5 + 0.5 * Math.cos(2 * Math.PI * (across * 17 + sweep)), 5);
+    const pore = Math.pow(rays(u * 80, across * 128), 8);
+    const base = mix(light, honey, 0.34 * sweep + 0.24 * fibre + 0.26 * latewood);
+    return [deepen(mix(base, fleck, 0.65 * pore)), 0.54 + 0.12 * fibre + 0.16 * pore, 0.54 - 0.11 * fibre - 0.22 * pore];
   });
   return toTextures(c, 1 / 512, 1 / 128, anisotropy);
 }

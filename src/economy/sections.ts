@@ -1,12 +1,25 @@
-import { connectorRef, getPieceDef, indexOfRef, offersChoice, pathLength, pathLengthOf, pieceOfRef, pointsWayFrom, type Layout } from "../track";
-import { ACCELERATION, ADV_OK, advanceCursor, CAR_SPECS, COUPLER_GAP, createAdvance, flipCursor, SIM_HZ, stopDistance, trainOn, type Cursor, type Sim, type Train } from "../sim";
+import { connectorRef, getPieceDef, pointsWayFrom, type Layout } from "../track";
+import { CAR_SPECS, flipCursor, stopDistance, type Cursor, type Sim, type Train } from "../sim";
 import { next, SEARCH, walkOn, waysFrom } from "../routing/graph";
-import { plan, planWay, type KeepTest, type Lap } from "../routing/plan";
+import type { KeepTest, Lap } from "../routing/plan";
 import type { AvoidTest } from "../routing/router";
-import { deadEndsOf, mouthWay } from "../routing/dead-ends";
 import { engineOf, trainLength } from "../sim/train-cars";
-import { elemsByLength, type OracleSearch } from "../routing/oracle";
-import { planOf, runFromAt, stateOf, swapSearch, type PlannedMove, type PlanTrain, type SwapPlan } from "../routing/swap-planner";
+import { bookingsOf, type HoldKind, type TrackBookings } from "../routing/bookings";
+import { holdsOf, type HoldTable } from "../routing/holds";
+import { SwapLines } from "./swap-lines";
+import { OwnWays } from "./own-way";
+import { BookedReach } from "./booked-reach";
+import { SignalPass } from "./signal-pass";
+import { Feasible } from "./feasible";
+import { LIES, Moves } from "./moves";
+import { Circuits, RULE3 } from "./circuits";
+import { Networks } from "./networks";
+import { Room } from "./room";
+import { CHECK_TICKS } from "./sections-memo";
+import { blockEdge, lengthOfPath, regionOf, topologyOf, type Slot, type Topology } from "./waiting-points";
+
+/** The waiting points (waiting-points.ts), for sections' importers. */
+export { marksKey, signalWayOut, topologyOf, type Loop, type SignalWay, type Slot, type Topology } from "./waiting-points";
 
 /**
  * Sections and slots: trains that wait for each other on single track (token working; a line's own, and lines sharing
@@ -47,78 +60,45 @@ import { planOf, runFromAt, stateOf, swapSearch, type PlannedMove, type PlanTrai
  * Cost: slots and sections are worked out once per layout revision (and routing version, and road length). Per tick,
  * a train of a managed line costs a few lookups: what's ahead of it is worked out again only when its front comes onto
  * another piece, and a waiting train asks again every `CHECK_TICKS`.
+ *
+ * Modules (split out of this file after routing redesign step 9; `Sections` is their coordinator: it makes each once,
+ * with a host of what it reads here, keeps the trains' states, works out each line once a tick (`line`), gives each
+ * train its reach, grants and holds, and keeps the public calls):
+ * - waiting-points.ts: the slots and sections (`topologyOf`);
+ * - moves.ts: the ways trains are granted, who's on them and who may follow whom (`wayOn`, `ask`, `recover`);
+ * - room.ts: the room rule (the lines' loops and refuges, the trains each has room for, places a save keeps);
+ * - networks.ts: the lines' ways, and the networks lines sharing track make;
+ * - circuits.ts: circuits, one way round, rule 3's cover, laps;
+ * - swap-lines.ts: the swap planner's hold on a line;
+ * - signal-pass.ts: what sections say to the signals;
+ * - feasible.ts: whether a way's trains can all move up through its waiting points;
+ * - booked-reach.ts: where a train's booking ends, and its step clear of the points;
+ * - own-way.ts: the ways trains sections book nothing for book of their own;
+ * - sections-memo.ts: what they keep (`SECTIONS_MEMO`), `CHECK_TICKS`, the key comparisons.
  */
 
-/** A dead end a train's way was found to go into, free, stays its claim this long (ticks) unless it asks again. */
-const CLAIM_TICKS = 3 * 12;
 /** How far ahead (mm) a train in a section looks for points to stand short of (`edgeAhead`). */
 const EDGE_LOOK = 600;
 /** A waiting train stands this far (mm) short of the end of its slot. */
-export const STAND_SHORT = 6;
-/** A loop road must be this much (mm) longer than a train for the train to stand on it, clear of both switches. */
-export const ROAD_MARGIN = 2 * STAND_SHORT;
+/** Sections ask the dispatcher's grant for a train it holds (moves.ts). */
+export { DISP_SECTIONS, FIRST_COME_S, TAIL_AGAINST } from "./moves";
+
+/** What sections keep, and the switch to work it afresh (sections-memo.ts), for its test. */
+export { SECTIONS_MEMO } from "./sections-memo";
+
+/** How far short of a slot's end a train stands, and how much shorter than a road it must be: the sim's (§R F2, one each). */
+export { ROAD_MARGIN, STAND_SHORT } from "../sim";
+import { STAND_SHORT } from "../sim";
 /** A train asks for its move this far (mm) before it would start to brake for the slot's end. */
 const ASK_LOOK = 24;
-/** A train waiting this long (s) at its slot's end keeps what it waits for from later askers (`firstCome`). */
-export const FIRST_COME_S = 10;
-/** How long (sim ticks, 2 s) `convoy` keeps a probe's "no slot that way" for the same train, signal, stop and points. */
-const PROBE_KEEP = 240;
-/** How often (sim ticks) a waiting train asks again. */
-export const CHECK_TICKS = 12;
+/** A single track this many sections long or more, shared by lines, is named on a waiting train's card (`singleTrack`). */
+const SINGLE_TRACK_SECTIONS = 2;
+/** How often (sim ticks) a waiting train asks again (sections-memo.ts). */
+export { CHECK_TICKS } from "./sections-memo";
 /** How far ahead (pieces) a hand-run train coming onto a line's track works its single track from (`comesInto`). */
 const COMES_INTO = 3;
-/** No slots (a line with no refuges). */
-const NO_SLOTS: readonly number[] = [];
-/** Every switch as it lies: the one way a train with no route runs through it. */
-const LIES = () => true;
-/** How long (s) a line's train waits for a line-mate going its way before a signal is suggested (signals spec §7). */
-export const FOLLOW_HINT_S = 20;
-
-/**
- * A slot (see the header): a loop road, a line end, or a signal's waiting point (signals spec §3.2): the plain track in
- * front of a signal the player placed, back to the next signal or points (`signalSlots`). Trains going a signal's way
- * stop there (`ways`: its `out` end is the far side of the signal's joint), if they fit; a pair of signals makes it a
- * waiting point both ways. Trains going against every signal of it, or too long for it, run through it with what's
- * either side as one move (`Way.through`).
- */
-export interface Slot {
-  id: number;
-  kind: "road" | "end" | "signal";
-  /** For a road: its loop (index in `Topology.loops`) and which road; −1 for a line end. */
-  loop: number;
-  road: number;
-  pieces: ReadonlySet<number>;
-  length: number;
-  /** A waiting point's: the signal's joint end (`Signal.at`), the end past it (a connector ref), and its back end, the
-   * end of its last piece trains going its way come in by. −1 for other slots. */
-  mark?: number;
-  out?: number;
-  back?: number;
-  /** A waiting point's ways in, one per mark it waits trains for (the first is `mark`/`out`/`back`). */
-  ways?: SignalWay[];
-}
-
-export interface Loop {
-  a: number;
-  b: number;
-  roads: [number, number];
-  /**
-   * The roads (slot ids) a train coming in at `a`, and at `b`, may be sent onto to pass. A pinned switch sends every
-   * train coming at it from its stem one way; trains coming in at the other end then keep to the other road, else the
-   * two would meet on the one road with no way round (see `findLoops`).
-   */
-  into: [number[], number[]];
-}
-
-export interface Topology {
-  slots: Slot[];
-  loops: Loop[];
-  slotOf: ReadonlyMap<number, number>;
-  sectionOf: ReadonlyMap<number, number>;
-  sections: number;
-  /** Loops pinned so every train takes the same road (no passing place, see `findLoops`): their pieces. */
-  pinnedLoops: { a: number; b: number; pieces: number[] }[];
-}
+/** How long (s) a line's train waits for a line-mate going its way before a signal is suggested (signal-pass.ts). */
+export { FOLLOW_HINT_S } from "./signal-pass";
 
 /** Why a train is held (for its card, later). */
 export type BlockWait =
@@ -156,16 +136,43 @@ export interface SectionsHost {
   lap?(engine: number): readonly number[];
   /** The ways a routed engine's line keeps (stickiness: the router's `ways`), so a move is granted the way it'll take. */
   keep?(engine: number): KeepTest | undefined;
+  /**
+   * A train the dispatcher holds (its engine): the track it's granted (where it stands and its hold); undefined: not the
+   * dispatcher's. Sections' own move for it goes stale (it isn't steered by sections): in a section by this, and where
+   * it stands, only (`DISP_SECTIONS`).
+   */
+  dispatchedWay?(engine: number): ReadonlySet<number> | undefined;
+  /** A train the dispatcher holds where it stands (its engine): the train it waits on (−1: none, or not the dispatcher's). */
+  dispatchedWaitsOn?(engine: number): number;
+  /** A train the dispatcher holds where it stands (its engine): the tick it has stood since (−1: none). */
+  dispatchedStood?(engine: number): number;
+  /**
+   * May the router throw these points for a hand-run train's booking (routing redesign §3.10): points, not pinned, no
+   * car on them, not locked for another train (the router's `mayThrow`)? Absent: never (they go the way they lie).
+   */
+  mayThrow?(pieceId: number, engine: number): boolean;
+  /**
+   * With the dispatcher on: does the road out of these points by `exit` run onto track a routed train stands on, or is
+   * granted coming the other way (the router's `routedOn`)? A train on no line is booked onto a loop's other road then.
+   */
+  routedOn?(pieceId: number, exit: number): boolean;
+  /**
+   * With the dispatcher on where this train is: does it never step aside past a one-way signal its own way needn't meet (`asideAgainst`)?
+   * The user, 2026-12-24: a line that only runs so is a bad setup, "a legitimate jam". Off, it does, as before.
+   */
+  strictAside?(engine: number): boolean;
+  /** With the dispatcher on: is that road free of routed trains' track for train `trainId`'s length (the router's `clearOfRouted`)? */
+  clearOfRouted?(pieceId: number, exit: number, trainId: number): boolean;
 }
 
 /** One step of a move's way: a piece, the path along it, and the end it comes in by. */
-interface Step {
+export interface Step {
   pieceId: number;
   path: number;
   entry: number;
 }
 
-interface Move {
+export interface Move {
   /** The sections it holds (more than one when it runs through a loop that's no passing place: see `Way.through`). */
   sections: number[];
   /** The slot it goes to (−1: a move with no slot at its end, let go). */
@@ -180,49 +187,10 @@ interface Move {
   since: number;
   /** Loop roads it runs through without stopping (a loop whose other road holds a train with no room). */
   through: number[];
+  /** A train on no line's: points on its way booked against the way they lie, the router to throw them for it. */
+  thrown?: ReadonlySet<number>;
 }
 
-/**
- * A way's `dest` when it ends at a dead end: short of a train its line has no room for (or a loop both of whose roads
- * such trains hold). Never granted: the train waits where it is for the held one (`deadEndWait`), and its stops beyond
- * (`Way.deadEnd`) can't be reached while the line is full (`unreachable`).
- */
-const DEAD_END = -2;
-/** How far on (pieces) a train whose front is off another's way is followed, to see if it comes onto it head on (`sameWayAhead`). */
-const FOLLOW_LOOK = 48;
-/** The room (mm) a train following another into a slot leaves (the sim's `FOLLOW_GAP`, and some to stop in). */
-const FOLLOW_ROOM = 150;
-/** How long (ticks) all a line's trains stand held for one another before the swap planner looks (`swapCap`). */
-const SWAP_AFTER = 3 * SIM_HZ;
-/** After a search that found no plan, how long (ticks) before the next (the track unchanged). */
-/** How long past `SWAP_AFTER` (ticks) Stalls hold off for a line the planner could take but hasn't started on (`swapHolds`). */
-const SWAP_GRACE = SIM_HZ;
-const SWAP_RETRY = 30 * SIM_HZ;
-/** How long (ticks) a plan may hold a line with none of its trains coming to a stop before it's given up (`swapCap`). */
-const SWAP_STUCK = 180 * SIM_HZ;
-/** States the swap planner's search expands a tick (`swapCap`): under 2.5 ms here at worst, about 0.7 on average. */
-const SWAP_SLICE = 20;
-/** How often (ticks) a planned line looks for its next moves. */
-const SWAP_LOOK = SIM_HZ / 4;
-/** A planned move's way (`swapWay`): its pieces and their lengths from the train's front, its aim and follow test. */
-interface SwapWay {
-  pieces: number[];
-  lengths: number[];
-  aim: number;
-  follow: AvoidTest;
-}
-/** `began`: the tick the move was given (a turn is done once the train has turned since). */
-type SwapMove = PlannedMove & { engine: number; way: SwapWay | null; began: number; touches: Set<number> };
-/** A line the swap planner has (`swapCap`). */
-interface SwapState {
-  plan: SwapPlan;
-  engines: number[];
-  revision: number;
-  at: number;
-  moves: SwapMove[];
-  targets: number[];
-  served: number[];
-}
 /** How far (mm) short of its slot's end a train stands with another standing just past it: that one's cars overhang its axles. */
 const OVERHANG_ROOM = 60;
 /** How far (mm) short of the buffer a train at a line end stands for a line-mate to turn behind it (`convoyHold`): well
@@ -231,17 +199,11 @@ const CONVOY_NEAR = 30;
 /** How long (ticks) a line-mate's turn behind a train at a line end keeps that train standing (`convoyHold`): the turn's own length and some. */
 const TURN_HOLD_TICKS = 4 * 120;
 
-/** `Sections.circling`'s walk: whether it circles, and the piece ends (piece × 8 + end) it comes in by and goes out by. */
-interface Circuit {
-  yes: boolean;
-  ins: ReadonlySet<number>;
-  outs: ReadonlySet<number>;
-}
-const NOT_CIRCLING: Circuit = { yes: false, ins: new Set(), outs: new Set() };
-const NO_AIMS: readonly number[] = [];
+/** A held train with points under it steps on clear of them where it can (§6 F5, §4.6): on (CLEAR_POINTS=0: off). */
+const CLEAR_POINTS = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).CLEAR_POINTS !== "0";
 
 /** A way through a section (`Sections.wayOn`): its steps, the slot it ends at (or −1: full; `DEAD_END`), and why not. */
-interface Way {
+export interface Way {
   steps: Step[];
   sections: number[];
   through: number[];
@@ -251,10 +213,16 @@ interface Way {
   deadEnd?: ReadonlySet<number>;
   /** Stopped at a dead end's mouth (another train in there): it may come up to the points outside, and stand short. */
   mouth?: boolean;
+  /** `dest` −1 by a rule of sections' own, not a full slot: which (`hold`'s `policy`). */
+  policy?: string;
+  /** A train on no line's way: points it takes against the way they lie (`Move.thrown`). */
+  thrown?: ReadonlySet<number>;
 }
 
-interface TrainState {
+export interface TrainState {
   engine: number;
+  /** Trains that held it earlier in this wait and have gone on since (`goneFirst`; empty, or none: a wait of one). */
+  passedBy?: Set<number>;
   trainId: number;
   /** Its front's piece, path and way, as last looked (`-1`: not yet). */
   frontKey: number;
@@ -274,6 +242,8 @@ interface TrainState {
   outBy: number;
   /** The topology its slot and move are on (another: worked out afresh). */
   topo: Topology;
+  /** Held for a section (`wait` "section"): which (`handWaits`); undefined: not so. */
+  waitSection?: number;
   /** In a slot: the pieces from its front on to the slot's end (to see a train put down facing it). */
   ahead: Set<number>;
   /** When it last looked for a train facing it, and whether it's holding for one. */
@@ -290,6 +260,8 @@ interface TrainState {
   /** A dead end its way goes into, found free (−1: none), and when: going in, it's in there for others (`inDeadEnd`). */
   claim: number;
   claimAt: number;
+  /** The pieces of its way in that claim (`regionWay`); null: the whole dead end. */
+  claimWay?: ReadonlySet<number> | null;
   /**
    * Stepping aside (the user's A1, 2026-11-13): a spare siding or platform (`refuges`) it's sent into to let a train
    * coming the other way by: the slot, the piece it aims for there, and the train it lets by. Its ways go there till
@@ -306,321 +278,15 @@ interface TrainState {
   lettingFrom?: number;
   /** Standing there for it now (`waitsAside`), its wait that train. */
   asideHeld?: boolean;
-}
-
-// --- Topology ---------------------------------------------------------------------------------------------------
-
-const NONE_PINNED = () => false;
-const MAX_ROAD = 40;
-
-const lengthOfPath = pathLengthOf;
-
-function roadTo(layout: Layout, pieceId: number, exit: number): { switchId: number; entry: number; pieces: number[]; length: number } | null {
-  const pieces: number[] = [];
-  let length = 0;
-  let at = next(layout, pieceId, exit);
-  for (let k = 0; at && k < MAX_ROAD; k++) {
-    if (at.pieceId === pieceId) return null;
-    const piece = layout.getPiece(at.pieceId);
-    if (!piece) return null;
-    const def = getPieceDef(piece.type, piece.flipped);
-    if (def.isSwitch) return { switchId: at.pieceId, entry: at.entry, pieces, length };
-    const ways = waysFrom(layout, at.pieceId, at.entry, NONE_PINNED);
-    if (ways.length !== 1) return null;
-    pieces.push(at.pieceId);
-    length += pathLength(def.paths[ways[0].path].geom);
-    at = next(layout, at.pieceId, ways[0].exit);
-  }
-  return null;
-}
-
-/**
- * Passing loops a train of `minRoad` mm fits in: both roads long enough, and trains coming at it from each end able
- * to take different roads. A pinned switch sends a train coming at it from its stem onto the one road it's set to:
- * both switches pinned to the same road, every train runs through by that one road (no passing: listed in `pinned`
- * instead); pinned to opposite roads, it's a one-way loop, each way its own road, and passes as well as any. One
- * pinned, the other free: trains in at the free end keep to the other road (`into`), so it's one-way too.
- */
-function findLoops(layout: Layout, minRoad: number, pinned: { a: number; b: number; pieces: number[] }[] = []): { a: number; b: number; roads: [number[], number[]]; lengths: [number, number]; into: [number[], number[]] }[] {
-  const out: { a: number; b: number; roads: [number[], number[]]; lengths: [number, number]; into: [number[], number[]] }[] = [];
-  const seen = new Set<string>();
-  const used = new Set<number>();
-  for (const id of layout.pieceIds()) {
-    const piece = layout.getPiece(id)!;
-    const def = getPieceDef(piece.type, piece.flipped);
-    if (!def.isSwitch) continue;
-    for (let stem = 0; stem < def.connectors.length; stem++) {
-      const ways = waysFrom(layout, id, stem, NONE_PINNED);
-      for (let i = 0; i < ways.length; i++)
-        for (let j = i + 1; j < ways.length; j++) {
-          const r1 = roadTo(layout, id, ways[i].exit);
-          const r2 = roadTo(layout, id, ways[j].exit);
-          if (!r1 || !r2 || r1.switchId !== r2.switchId || r1.switchId === id || r1.entry === r2.entry) continue;
-          const w1 = waysFrom(layout, r1.switchId, r1.entry, NONE_PINNED);
-          const w2 = waysFrom(layout, r2.switchId, r2.entry, NONE_PINNED);
-          if (!w1.some((x) => w2.some((y) => y.exit === x.exit))) continue;
-          const key = `${Math.min(id, r1.switchId)}:${Math.max(id, r1.switchId)}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          if (r1.pieces.length === 0 || r2.pieces.length === 0 || r1.length < minRoad || r2.length < minRoad) continue;
-          // (Which roads a train coming in at each end can take: a pinned switch, only the one it's set to.)
-          const intoA = new Set<number>([0, 1]);
-          if (layout.isPinned(id)) {
-            const set = waysFrom(layout, id, stem)[0];
-            intoA.clear();
-            if (set?.exit === ways[i].exit) intoA.add(0);
-            if (set?.exit === ways[j].exit) intoA.add(1);
-          }
-          const intoB = new Set<number>([0, 1]);
-          const stemB = w1.find((x) => w2.some((y) => y.exit === x.exit))!.exit;
-          if (layout.isPinned(r1.switchId)) {
-            const set = waysFrom(layout, r1.switchId, stemB)[0];
-            intoB.clear();
-            if (set?.exit === r1.entry) intoB.add(0);
-            if (set?.exit === r2.entry) intoB.add(1);
-          }
-          // (One end pinned, the other free: trains in at the free end keep to the road the pinned end doesn't send
-          // its trains onto. Trailing through a pinned switch is fine (a train from the far road runs through it, as
-          // through any switch, whichever way it's set): only the road a train is sent onto matters.)
-          if (intoA.size === 1 && intoB.size === 2) intoB.delete([...intoA][0]);
-          if (intoB.size === 1 && intoA.size === 2) intoA.delete([...intoB][0]);
-          if (![...intoA].some((x) => [...intoB].some((y) => y !== x))) {
-            pinned.push({ a: id, b: r1.switchId, pieces: [id, r1.switchId, ...r1.pieces, ...r2.pieces] });
-            continue;
-          }
-          if ([...r1.pieces, ...r2.pieces].some((p) => used.has(p))) continue;
-          for (const p of [...r1.pieces, ...r2.pieces]) used.add(p);
-          out.push({ a: id, b: r1.switchId, roads: [r1.pieces, r2.pieces], lengths: [r1.length, r2.length], into: [[...intoA], [...intoB]] });
-        }
-    }
-  }
-  return out;
-}
-
-/** Does a piece offer a choice of way (a switch, a deck, a lift: `track/points.ts` `offersChoice`)? */
-function branches(layout: Layout, pieceId: number): boolean {
-  const p = layout.getPiece(pieceId);
-  return !!p && offersChoice(getPieceDef(p.type, p.flipped));
-}
-
-/** Is a piece a stop (a depot or a station)? */
-function isStopPiece(layout: Layout, pieceId: number): boolean {
-  const t = layout.getPiece(pieceId)?.type ?? "";
-  // (A town's station upgraded in place is a big station's kit: still a stop.)
-  return t.startsWith("depot") || t.startsWith("station") || t === "kit-two-platform-station" || t === "kit-grand-terminus" || t.startsWith("kit-grand-central-");
-}
-
-function buildTopology(layout: Layout, minRoad: number): Topology {
-  const slots: Slot[] = [];
-  const loops: Loop[] = [];
-  const slotOf = new Map<number, number>();
-  const pinnedLoops: { a: number; b: number; pieces: number[] }[] = [];
-  for (const l of findLoops(layout, minRoad, pinnedLoops)) {
-    const roads: number[] = [];
-    l.roads.forEach((pieces, road) => {
-      const id = slots.length;
-      slots.push({ id, kind: "road", loop: loops.length, road, pieces: new Set(pieces), length: l.lengths[road] });
-      for (const p of pieces) slotOf.set(p, id);
-      roads.push(id);
-    });
-    loops.push({ a: l.a, b: l.b, roads: [roads[0], roads[1]], into: [l.into[0].map((r) => roads[r]), l.into[1].map((r) => roads[r])] });
-  }
-  // Line ends: from each end (a buffer, or an end joined to nothing) back to the first piece with a choice of way.
-  for (const id of layout.pieceIds()) {
-    if (slotOf.has(id) || branches(layout, id)) continue;
-    const piece = layout.getPiece(id)!;
-    const def = getPieceDef(piece.type, piece.flipped);
-    for (let c = 0; c < def.connectors.length; c++) {
-      const buffer = def.paths.some((pa) => pa.to === null && pa.from === c);
-      if (!buffer && next(layout, id, c) !== null) continue;
-      // Walk in from this end: through this piece to its other end (a buffer: out by the end its path starts at).
-      const stretch: number[] = [id];
-      const pa0 = def.paths.find((x) => x.from === c || x.to === c);
-      let exit0 = -1;
-      if (pa0) exit0 = buffer ? c : pa0.from === c ? (pa0.to ?? -1) : pa0.from;
-      let at: { pieceId: number; entry: number } | null = next(layout, id, exit0);
-      let walledOff = false;
-      for (let k = 0; at && k < SEARCH; k++) {
-        // (Into the other end's slot of a line with no switch: that's no wall.)
-        const there = slotOf.get(at.pieceId);
-        if (there !== undefined && slots[there].kind === "end") break;
-        if (there !== undefined || branches(layout, at.pieceId) || stretch.includes(at.pieceId)) {
-          walledOff = true;
-          break;
-        }
-        stretch.push(at.pieceId);
-        const p = layout.getPiece(at.pieceId)!;
-        const d = getPieceDef(p.type, p.flipped);
-        // (On through the piece: the path from the end it's entered by.)
-        const pa = d.paths.find((x) => x.from === at!.entry || x.to === at!.entry);
-        const exit = !pa ? -1 : pa.from === at.entry ? (pa.to ?? -1) : pa.from;
-        at = next(layout, at.pieceId, exit);
-      }
-      let pieces = stretch;
-      if (!walledOff) {
-        // No switch between the two ends (a plain line): this end up to and including its first stop.
-        const k = stretch.findIndex((p) => isStopPiece(layout, p));
-        pieces = stretch.slice(0, (k === -1 ? 0 : k) + 1);
-        // (Too short a line to have two ends apart: no slot.)
-        if (pieces.length >= stretch.length) continue;
-      }
-      if (pieces.length === 0 || pieces.some((p) => slotOf.has(p))) continue;
-      const sid = slots.length;
-      let length = 0;
-      for (const p of pieces) length += lengthOfPath(layout, p, 0);
-      slots.push({ id: sid, kind: "end", loop: -1, road: -1, pieces: new Set(pieces), length });
-      for (const p of pieces) slotOf.set(p, sid);
-    }
-  }
-  // Signals' waiting points: the plain track between signals (and between a signal and points).
-  if (layout.signalCount > 0) signalSlots(layout, slots, slotOf);
-  // Sections: the rest, in connected stretches.
-  const sectionOf = new Map<number, number>();
-  let sections = 0;
-  for (const id of layout.pieceIds()) {
-    if (slotOf.has(id) || sectionOf.has(id)) continue;
-    const s = sections++;
-    const stack = [id];
-    sectionOf.set(id, s);
-    while (stack.length > 0) {
-      const at = stack.pop()!;
-      const p = layout.getPiece(at)!;
-      const d = getPieceDef(p.type, p.flipped);
-      for (let c = 0; c < d.connectors.length; c++) {
-        const n = next(layout, at, c);
-        if (!n || slotOf.has(n.pieceId) || sectionOf.has(n.pieceId)) continue;
-        sectionOf.set(n.pieceId, s);
-        stack.push(n.pieceId);
-      }
-    }
-  }
-  return { slots, loops, slotOf, sectionOf, sections, pinnedLoops };
-}
-
-/** A piece that bounds a train's wait in a section: points (a choice of way), a turntable, or a crossing. */
-function blockEdge(layout: Layout, pieceId: number): boolean {
-  if (branches(layout, pieceId)) return true;
-  const p = layout.getPiece(pieceId);
-  return !!p && getPieceDef(p.type, p.flipped).paths.length > 1;
-}
-
-/**
- * Waiting points (the user, 2026-11-09: "they should just claim to the next signal"): each stretch of plain track
- * between two joints that carry signal marks (or a mark and points), none of it in another slot, is one slot. Each
- * mark whose approach it is gives it a way in (`SignalWay`): a mark facing out of its far end for trains going that way,
- * and, with a pair one each way, the other mark at its near end for trains going the other way. So both signals of a
- * pair are waiting points, and a train's move ends at the next signal it comes to going its way. Its whole length is
- * kept (`Slot.length`): a train that doesn't fit, clear of points, runs through it (`wayOn`) as through a section. One
- * shorter than the shortest train (an engine alone) is no slot: the sim still holds trains at its signals.
- */
-function signalSlots(layout: Layout, slots: Slot[], slotOf: Map<number, number>): void {
-  // (Joint ends that carry a mark, either side of the joint: a waiting point's track ends there.)
-  const marked = new Set<number>();
-  for (const m of layout.signals()) {
-    marked.add(m.at);
-    const o = layout.joinedConnector(m.at);
-    if (o !== -1) marked.add(o);
-  }
-  const found = new Map<string, { ways: SignalWay[]; pieces: number[]; length: number }>();
-  const taken = new Map<number, string>();
-  for (const m of [...layout.signals()].sort((a, b) => a.id - b.id)) {
-    const out = layout.joinedConnector(m.at);
-    if (out === -1) continue;
-    const pieces: number[] = [];
-    let length = 0;
-    let id = pieceOfRef(m.at);
-    let exit = indexOfRef(m.at);
-    let back = -1;
-    let ended = false;
-    for (let k = 0; k < MAX_ROAD; k++) {
-      if (slotOf.has(id) || pieces.includes(id) || branches(layout, id)) {
-        ended = pieces.length > 0;
-        break;
-      }
-      const p = layout.getPiece(id);
-      if (!p) break;
-      const def = getPieceDef(p.type, p.flipped);
-      const path = def.paths.find((x) => x.to === exit || (x.from === exit && x.to !== null));
-      if (!path || path.to === null) break;
-      const entry = path.to === exit ? path.from : path.to;
-      pieces.push(id);
-      length += pathLength(path.geom);
-      back = connectorRef(id, entry);
-      const n = next(layout, id, entry);
-      // (A buffer or an open end behind it: a line end's, not a waiting point.)
-      if (!n) break;
-      if (marked.has(back)) {
-        ended = true;
-        break;
-      }
-      id = n.pieceId;
-      exit = n.entry;
-      if (k === MAX_ROAD - 1) ended = true;
-    }
-    if (!ended || length < SIGNAL_MIN_ROAD) continue;
-    const key = [...pieces].sort((a, b) => a - b).join(",");
-    const hit = found.get(key);
-    if (hit) {
-      hit.ways.push({ mark: m.at, out, back });
-      continue;
-    }
-    // (Overlapping another's track without being the same stretch: the later one is a block boundary only.)
-    if (pieces.some((p) => taken.has(p))) continue;
-    for (const p of pieces) taken.set(p, key);
-    found.set(key, { ways: [{ mark: m.at, out, back }], pieces, length });
-  }
-  for (const f of found.values()) {
-    const id = slots.length;
-    const w = f.ways[0];
-    slots.push({ id, kind: "signal", loop: -1, road: -1, pieces: new Set(f.pieces), length: f.length, mark: w.mark, out: w.out, back: w.back, ways: f.ways });
-    for (const p of f.pieces) slotOf.set(p, id);
-  }
-}
-
-/** The shortest track a waiting point can be: an engine alone, clear of points. */
-const SIGNAL_MIN_ROAD = CAR_SPECS.engine.length + 2 * STAND_SHORT;
-
-/** A waiting point's way in for trains going one mark's way (`Slot.ways`). */
-export interface SignalWay {
-  /** The mark's joint end (`Signal.at`). */
-  mark: number;
-  /** The end past it (a connector ref), where the train goes out. */
-  out: number;
-  /** The waiting point's other end, where trains going this way come in. */
-  back: number;
-}
-
-/** The way of a waiting point a train is in, by the end it goes out by (a connector ref); undefined: none. */
-export function signalWayOut(slot: Slot, out: number): SignalWay | undefined {
-  return slot.ways?.find((w) => w.out === out);
-}
-
-/** A key for the signal marks' places (the topology depends on them: waiting points), cached by `signalsVersion`. */
-export function marksKey(layout: Layout): string {
-  if (layout.signalCount === 0) return "";
-  const hit = marksKeys.get(layout);
-  if (hit && hit.v === layout.signalsVersion) return hit.key;
-  const key = `|s${[...layout.signals()].map((m) => m.at).sort((a, b) => a - b).join(",")}`;
-  marksKeys.set(layout, { v: layout.signalsVersion, key });
-  return key;
-}
-const marksKeys = new WeakMap<Layout, { v: number; key: string }>();
-
-const topoCache = new WeakMap<Layout, { key: string; byRoad: Map<number, Topology> }>();
-
-/** The layout's slots and sections for trains of `trainLength` mm (cached per revision, pins and length). */
-export function topologyOf(layout: Layout, trainLength: number): Topology {
-  // (Pinned switches, and the way each is set, decide which loops pass: part of the key. There are few.)
-  let pins = "";
-  for (const id of layout.pinnedIds()) pins += `,${id}:${layout.switchState(id)}`;
-  const key = `${layout.revision}${pins}${marksKey(layout)}`;
-  let hit = topoCache.get(layout);
-  if (!hit || hit.key !== key) topoCache.set(layout, (hit = { key, byRoad: new Map() }));
-  // (Bucketed, so trains a few mm apart share one.)
-  const minRoad = Math.ceil((trainLength + ROAD_MARGIN) / 16) * 16;
-  let t = hit.byRoad.get(minRoad);
-  if (!t) hit.byRoad.set(minRoad, (t = buildTopology(layout, minRoad)));
-  return t;
+  /**
+   * Held at a waiting point for a train coming at it on the single track on from there: that stretch (`onwardStretch`,
+   * piece → the end it's come onto by, in order), for its card (`singleTrack`). Let go with any other hold.
+   */
+  stretch?: ReadonlyMap<number, number>;
+  /** Held by a rule of sections' own, not for want of track (`hold`): which (null: its way is taken). */
+  policy?: string | null;
+  /** The tick sections last limited it (`reachOf`): a train they've stopped limiting gives back its booking (`sweepBooked`). */
+  capAt?: number;
 }
 
 /** A train's length (mm), buffer face to buffer face (`sim/train-cars.ts`; kept here for its importers). */
@@ -628,7 +294,7 @@ export { trainLength };
 
 // --- The controller ---------------------------------------------------------------------------------------------
 
-interface LineInfo {
+export interface LineInfo {
   engines: readonly number[];
   /**
    * Every train that works the line's single track with it: its own and those of the other lines sharing its network
@@ -651,21 +317,17 @@ interface LineInfo {
    * trains may follow each other (`follows`), and the room rule isn't applied.
    */
   oneWay: boolean;
-  /** Every other train on the track (not this line's, nor a line's sharing its network): where it stands, it's in the way. */
-  foreign: readonly Train[];
+  /** The trains (by id) of `users`: every other train is in the way where it holds track in the table (`otherOn`). */
+  userTrains: ReadonlySet<number>;
   /** A loop of its line has a train not on the line standing on each road: only moving one helps (see `line`). */
   spareCut: boolean;
   /** A train not on the line stands on a road of one of its loops (moving it gives the loop back). */
   parked: boolean;
   /** The trains not on it standing on its loops' roads are all another line's, running it ("another train"). */
   other: boolean;
-  /**
-   * Where trains not on the line are running: the slots and sections they're in and the next ones ahead of them
-   * (any way at a switch), each with the train's first car. The line's trains keep out of these (see `zoneOf`).
-   */
-  zone: { slots: ReadonlyMap<number, number>; sections: ReadonlyMap<number, number> };
 }
 
+const ASIDE_SIG = ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ASIDE_SIG !== "0";
 export class Sections {
   /** Off: nothing is held (for comparisons). */
   enabled = true;
@@ -682,32 +344,6 @@ export class Sections {
   private readonly states = new Map<number, TrainState>();
   private lineTick = -1;
   private readonly lineInfo = new Map<number, LineInfo>();
-  /** Refuges by topology and line (`refugesOf`). */
-  private readonly refugeCache = new WeakMap<Topology, Map<string, { way: ReadonlySet<number>; slots: readonly number[] }>>();
-  /** The trains each line has room for (kept: see `line`). */
-  private readonly admitted = new Map<number, Set<number>>();
-  /** Per line: what `line` last worked out of its room (see there), and for what. */
-  private readonly slow = new Map<number, { key: string; topo: Topology; blocked: ReadonlySet<number>; more: number; spareCut: boolean; parked: boolean; other: boolean; oneWay: boolean }>();
-  /** When each engine was first seen on its line (for the room rule: the first ones are let run). */
-  private readonly firstSeen = new Map<number, number>();
-  /**
-   * When each engine last came onto its line's track: put down, joined, or back from the hand or the box (a count).
-   * The room rule holds the newest: the one the player has just added, and can put away again.
-   */
-  private readonly joinedAt = new Map<number, number>();
-  private joins = 0;
-  /** Each line's trains on the track as last seen (to tell which have just come). */
-  private readonly seenOn = new Map<number, ReadonlySet<number>>();
-  /** Lines whose player has been told, once, that a train put on it has no room (see `onFull`). */
-  private readonly toldFull = new Set<number>();
-  /**
-   * Told once a line, when a train comes onto it with no room for it: how many trains it has room for, how many it
-   * has, and how many more loops would run them all.
-   */
-  onFull: ((lineId: number, room: number, trains: number, more: number) => void) | null = null;
-  /** Loops on each line's way, by its stops and the track's revisions. */
-  // (`n` is as last asked (`shared` or not: see `loopsOn`); `plain` and `withSignals` are both, worked out together.)
-  private readonly loopCount = new Map<number, { stops: readonly number[]; revision: number; topo: Topology; slotCount: number; n: number; plain: number; withSignals: number; set: ReadonlySet<number>; way: ReadonlySet<number>; regions: ReadonlySet<number>; pinnedLoop: boolean }>();
   /** Engines just granted a move: steer them now. */
   readonly steerSoon = new Set<number>();
   /**
@@ -715,31 +351,131 @@ export class Sections {
    * went with the turn-backs (routing §16 Q3); such a wait is a stall (stalls.ts). Kept at 0 for reports' columns.
    */
   readonly released = 0;
-  /** Trains on no line standing short of a train ahead (see `clearCap`): since when (tick). */
-  private readonly clearHeld = new Map<number, number>();
-  /** The train each of those stands short of (its id), and the tick it last did. */
-  private readonly clearBy = new Map<number, { by: number; tick: number }>();
-  /** The last tick a line was managed (see `clearCap`). */
+  /** The last tick a line was managed (see `ownWay`). */
   private managedTick = -Infinity;
   /** Moves given up for a train come to stand on their way (see `cutMoves`). */
   cut = 0;
   /** Moves granted, and asks refused (counters for tests and the play-through). */
   granted = 0;
   refused = 0;
-  /** Time spent in `cap` (ms) and calls, when `timing` is on. */
+  /** Time spent in `reach` (ms) and calls, when `timing` is on. */
   timing = false;
   capMs = 0;
   capCalls = 0;
+
+  /** The booking table shared with the router (routing redesign step 5): a granted move is booked in it. */
+  private readonly books: TrackBookings;
+  /** The hold table (routing redesign step 7): its trains' waits (`TrainState.wait`) are its `block` row. */
+  private readonly holds: HoldTable;
+
+  /** The swap planner's hold on a line: swap-lines.ts. */
+  private readonly swap: SwapLines;
+  /** The moves: the ways trains are granted, who's on them, who may follow whom: moves.ts. */
+  private readonly moves: Moves;
+  /** Whether the trains on a way can all keep moving up through its waiting points: feasible.ts. */
+  private readonly feas: Feasible;
+  /** What sections say to the signals: signal-pass.ts. */
+  private readonly pass: SignalPass;
+  /** Where a train's booking ends, and its step clear of the points: booked-reach.ts. */
+  private readonly reaches: BookedReach;
+  /** The ways trains sections book nothing for book of their own: own-way.ts. */
+  private readonly own: OwnWays;
+  /** The lines' ways, and the networks of lines sharing track: networks.ts. */
+  private readonly nets: Networks;
+  /** Circuits, one way round, rule 3's cover and laps: circuits.ts. */
+  private readonly circuits: Circuits;
+  /** The room rule: the lines' loops and refuges, the trains each has room for, and their places kept: room.ts. */
+  private readonly room: Room;
 
   constructor(
     private readonly layout: Layout,
     private readonly sim: Sim,
     private readonly host: SectionsHost,
   ) {
-    // (A turn round ends a train's stand here: looked at afresh, its clear-ahead hold gone, as with a new id.)
+    this.books = bookingsOf(layout, sim);
+    this.holds = holdsOf(sim);
+    this.reaches = new BookedReach(layout, sim, this.books);
+    // (Whether a way's trains can all move up (feasible.ts), from sections' trains and walks.)
+    this.feas = new Feasible(layout, sim, host, {
+      states: this.states,
+      othersOf: (info) => this.othersOf(info),
+      alongOf: (steps, topo, intoSlot) => this.moves.alongOf(steps, topo, intoSlot),
+      walkOnward: (engine, topo, out, at, meet) => this.moves.walkOnward(engine, topo, out, at, meet),
+    });
+    // (Their own ways, for trains sections book nothing for (own-way.ts), in the table and the holds.)
+    this.own = new OwnWays(layout, sim, host, this.books, this.holds, {
+      enabled: () => this.enabled,
+      managedTick: () => this.managedTick,
+      front: (train, back) => this.front(train, back),
+    });
+    // (The lines' ways and networks (networks.ts), by their stops and trains.)
+    this.nets = new Networks(layout, sim, host, { shared: () => this.shared });
+    // (The trains' circuits and laps (circuits.ts), on the lines' networks and ways.)
+    this.circuits = new Circuits(layout, sim, host, {
+      enabled: () => this.enabled,
+      front: (train, back) => this.front(train, back),
+      network: () => this.nets.network(),
+      wayOf: (lineId) => this.nets.wayOf(lineId),
+    });
+    // (The room rule (room.ts), on the lines' ways, their trains' circuits and sections' moves.)
+    this.room = new Room(layout, sim, host, {
+      enabled: () => this.enabled,
+      states: this.states,
+      line: (lineId) => this.line(lineId),
+      wayOf: (lineId) => this.nets.wayOf(lineId),
+      oneWayRound: (users, lineId) => this.circuits.oneWayRound(users, lineId),
+      lineOneWay: (engines, users) => this.circuits.lineOneWay(engines, users),
+    });
+    // (The swap planner's hold on a line (swap-lines.ts), with sections' trains, lines and holds.)
+    this.swap = new SwapLines(layout, sim, host, {
+      enabled: () => this.enabled,
+      states: this.states,
+      loopCount: this.room.loopCount,
+      line: (lineId) => this.line(lineId),
+      front: (train, back) => this.front(train, back),
+      dropMove: (st, arrived) => this.dropMove(st, arrived),
+      hold: (st, wait, policy) => this.hold(st, wait, policy),
+    });
+    // (What sections say to the signals (signal-pass.ts), from their trains, moves and holds.)
+    this.pass = new SignalPass(layout, sim, host, {
+      enabled: () => this.enabled,
+      states: this.states,
+      lineInfo: this.lineInfo,
+      convoyMarks: this.convoyMarks,
+      swap: this.swap,
+      movesVer: () => this.movesVer,
+      stateOfTrain: (trainId) => this.stateOfTrain(trainId),
+      line: (lineId) => this.line(lineId),
+      guardedIn: (sl) => this.moves.guardedIn(sl),
+      follows: (info, engine, u, along) => this.moves.follows(info, engine, u, along),
+      permits: (info, sl, engine, u) => this.moves.permits(info, sl, engine, u),
+      followsInto: (info, slot, engine, u) => this.moves.followsInto(info, slot, engine, u),
+      wayOn: (st, info, start, firstPath, short, depth) => this.moves.wayOn(st, info, start, firstPath, short, depth),
+    });
+    // (The moves (moves.ts), with sections' trains, holds and grants, and the other modules.)
+    this.moves = new Moves(layout, sim, host, this.books, {
+      states: this.states,
+      fair: () => this.fair,
+      circuits: this.circuits,
+      nets: this.nets,
+      feas: this.feas,
+      room: this.room,
+      front: (train, back) => this.front(train, back),
+      hasRoom: (info, u) => this.hasRoom(info, u),
+      othersOf: (info) => this.othersOf(info),
+      otherOn: (info, on, opts) => this.otherOn(info, on, opts),
+      holdsIn: (trainId, section, topo, along, engine) => this.holdsIn(trainId, section, topo, along, engine),
+      hold: (st, wait, policy) => this.hold(st, wait, policy),
+      roomWait: (st, info) => this.roomWait(st, info),
+      grant: (st, way, info) => this.grant(st, way, info),
+      engineOfTrain: (t) => this.engineOfTrain(t),
+    });
+    // (A turn round ends a train's stand here: looked at afresh, its clear-ahead hold gone, as with a new id. What it
+    // had booked ahead the way it faced goes back: it asks afresh the other way.)
     sim.onTurnedRound?.((id) => {
-      this.clearHeld.delete(id);
-      this.clearBy.delete(id);
+      this.books.unbook(id);
+      this.own.ownBooked.delete(id);
+      this.holds.clear.delete(id);
       for (const st of this.states.values()) if (st.trainId === id) st.trainId = -1;
     });
   }
@@ -752,7 +488,7 @@ export class Sections {
     if (!t) return false;
     for (const [lineId, info] of this.lineInfo) {
       if (!info.managed) continue;
-      const regions = this.loopCount.get(lineId)?.regions;
+      const regions = this.room.loopCount.get(lineId)?.regions;
       if (regions && t.bogies.some((b) => regions.has(regionOf(info.topo, b.pieceId) ?? NaN))) return true;
     }
     return false;
@@ -768,44 +504,25 @@ export class Sections {
   }
   private readonly stands = new Map<number, number>();
 
-  cap(train: Train): number {
+  /**
+   * How far (mm) ahead of its nose what sections hold for a powered train ends (Infinity: no end in sight): its part
+   * of the one cap (`Sim.reach`, routing redesign §3.5). The end of its booking on a move it's granted; else short of
+   * its slot's end, or the points or crossing it waits short of in a section; nearer for a hold of sections' own
+   * (facing, the convoy's mark, a swap, aside).
+   */
+  reach(train: Train): number {
     if (!this.enabled) return Infinity;
-    if (!this.timing) return this.capWith(train);
+    if (!this.timing) return this.reachIn(train);
     const t0 = performance.now();
     try {
-      return this.capWith(train);
+      return this.reachIn(train);
     } finally {
       this.capMs += performance.now() - t0;
       this.capCalls++;
     }
   }
 
-  /**
-   * `capIn`, and for a train of a managed line with trains not on it about: short of any of those ahead of it too. A
-   * train on no line goes where it likes, into a loop road the line's train is in: the line's slots don't keep them
-   * apart there, and they met head on (QA's N2).
-   */
-  private capWith(train: Train): number {
-    const c = this.capIn(train);
-    if (c === 0) return 0;
-    const lineId = this.lineIdOfTrain(train);
-    if (lineId < 0) return c;
-    const info = this.lineInfo.get(lineId);
-    if (!info?.managed || info.foreign.length === 0) return c;
-    return Math.min(c, this.clearCap(train, info.foreign, false));
-  }
-
-  /** The line of a train's first engine on one (−1: none). */
-  private lineIdOfTrain(train: Train): number {
-    for (const car of train.cars) {
-      if (car.kind !== "engine") continue;
-      const l = this.host.lineOf(car.id);
-      if (l >= 0) return l;
-    }
-    return -1;
-  }
-
-  private capIn(train: Train): number {
+  private reachIn(train: Train): number {
     let engine = -1;
     let lineId = -1;
     for (const car of train.cars) {
@@ -823,19 +540,24 @@ export class Sections {
       const working = this.shared && this.sim.trainCount > 1 ? this.workingFor(train) : null;
       if (!working) {
         // (Taken off its line: what it held, and why it waited, are forgotten.)
-        for (const car of train.cars) if (car.kind === "engine") this.states.delete(car.id);
-        return this.sim.ticks - this.managedTick <= 1 ? this.clearCap(train) : Infinity;
+        for (const car of train.cars) if (car.kind === "engine") this.forget(car.id);
+        return this.own.ownWay(train, true);
       }
-      const c = this.clearCap(train);
+      // (Working the line's track, its moves are its booking: it stands short of a train ahead all the same.)
+      if (this.own.ownBooked.delete(train.id)) this.books.unbook(train.id);
+      const c = this.own.ownWay(train, true, false);
       if (c === 0) return 0;
-      return Math.min(c, this.capOf(train, working.engine, working.info));
+      return Math.min(c, this.reachOf(train, working.engine, working.info));
     }
     const info = this.line(lineId);
     if (!info.managed) {
-      this.states.delete(engine);
+      this.forget(engine);
+      // (Its way booked all the same, so a line's trains see it as a hold; it runs as before (the router's locks).)
+      this.own.ownWay(train, false);
       return Infinity;
     }
-    return this.capOf(train, engine, info);
+    if (this.own.ownBooked.delete(train.id)) this.books.unbook(train.id);
+    return this.reachOf(train, engine, info);
   }
 
   /**
@@ -874,21 +596,31 @@ export class Sections {
   private linesNow: readonly number[] = [];
 
   /** Sections' limit for a train working a managed line's single track (its own, a line's sharing it, or on no line). */
-  private capOf(train: Train, engine: number, info: LineInfo): number {
+  private reachOf(train: Train, engine: number, info: LineInfo): number {
     this.stands.delete(train.id);
     const net = this.host.drive(train);
     // (Turning back: the sim counts it down standing; a limit of 0 then would read as a crane holding it.)
-    if (net === 0 || train.turnback >= 0) return Infinity;
+    if (net === 0 || train.turnback >= 0) {
+      // (Its lever off: what it booked ahead goes back, and with it the move (F11: a parked train holds no far track).)
+      if (net === 0 && train.turnback < 0) {
+        const was = this.states.get(engine);
+        if (was?.move) this.dropMove(was);
+        else this.books.unbook(train.id);
+      }
+      return Infinity;
+    }
+    this.sweepBooked();
     let st = this.states.get(engine);
     if (!st) {
-      st = { engine, trainId: train.id, frontKey: -1, tailPiece: -1, slot: -1, beyond: Infinity, exitPiece: -1, exitEntry: -1, move: null, wait: null, askedAt: -Infinity, waitSince: -1, outBy: -1, topo: info.topo, ahead: new Set(), facedAt: -Infinity, faceHold: false, faceShort: false, lastDead: null, edge: Infinity, nearAsked: -1, claim: -1, claimAt: -Infinity, aside: null, lettingBy: -1, lettingSlot: -1 };
+      st = this.stateFor({ engine, trainId: train.id, frontKey: -1, tailPiece: -1, slot: -1, beyond: Infinity, exitPiece: -1, exitEntry: -1, move: null, askedAt: -Infinity, waitSince: -1, outBy: -1, topo: info.topo, ahead: new Set(), facedAt: -Infinity, faceHold: false, faceShort: false, lastDead: null, edge: Infinity, nearAsked: -1, claim: -1, claimAt: -Infinity, aside: null, lettingBy: -1, lettingSlot: -1 } as Omit<TrainState, "wait">);
       this.states.set(engine, st);
     }
+    st.capAt = this.sim.ticks;
     const topo = info.topo;
     // (The track changed: where everything is, worked out afresh; a move on the old track is given up.)
     if (st.topo !== topo) {
       st.topo = topo;
-      { st.move = null; this.movesVer++; }
+      this.dropMove(st);
       st.frontKey = -1;
     }
     const front = this.front(train, net < 0);
@@ -898,7 +630,7 @@ export class Sections {
     if (st.move && info.loose.includes(engine) && st.moveSw !== this.layout.switchesVersion) {
       st.moveSw = this.layout.switchesVersion;
       if (!this.liesAsMove(st.move, front.pieceId)) {
-        { st.move = null; this.movesVer++; }
+        this.dropMove(st);
         st.askedAt = -Infinity;
         st.frontKey = -1;
       }
@@ -910,29 +642,38 @@ export class Sections {
       this.look(st, topo, front);
     }
     const now = this.sim.ticks;
-    // (Its line stalled and handed to the swap planner: its move, or standing still for another's: `swapCap`.)
-    const planned = this.swapCap(st, info, train, front);
+    // (Its line stalled and handed to the swap planner: its move, or standing still for another's: `swapReach`.)
+    const planned = this.swap.swapReach(st, info, train, front);
     if (planned !== null) return planned;
     // In a section.
     if (st.slot === -1) {
-      if (st.move) return Infinity;
+      if (st.move) return this.reaches.bookedReach(st, train, front, net);
       // (Points or a crossing ahead: asked again as it comes up to them, and held, it stands short of them, never on
       // them (routing spec §5 rule 9: a train held on points is in the way of every train that goes over them).)
       const lead = net < 0 ? train.cars[train.cars.length - 1] : train.cars[0];
       const room = st.edge === Infinity ? Infinity : lengthOfPath(this.layout, front.pieceId, front.pathIndex) - front.s + st.edge - CAR_SPECS[lead.kind].bogieInset - STAND_SHORT;
-      const short = (r: number) => (r === Infinity ? 0 : r > 0 ? Math.sqrt(2 * ACCELERATION * r) : 0);
+      const short = (r: number) => (r === Infinity ? 0 : r > 0 ? r + STAND_SHORT : 0);
       const near = room <= stopDistance(train.speed) + ASK_LOOK;
-      if (now - st.askedAt < CHECK_TICKS && !(near && !st.wait && st.nearAsked !== st.frontKey)) return st.wait ? short(room) : Infinity;
+      // (Held with points behind under it, and no points ahead to stand short of: it steps on just clear of them, over
+      // free track nobody's booked, so they're free for everyone else (§6 F5, routing redesign §4.6).)
+      const held = () => {
+        if (room === Infinity && CLEAR_POINTS) {
+          const c = this.reaches.clearPointsReach(train, net, front);
+          if (c > 0) return c;
+        }
+        return short(room);
+      };
+      if (now - st.askedAt < CHECK_TICKS && !(near && !st.wait && st.nearAsked !== st.frontKey)) return st.wait ? held() : Infinity;
       st.askedAt = now;
       if (near) st.nearAsked = st.frontKey;
-      if (!this.recover(st, info, train, front)) return short(room);
+      if (!this.moves.recover(st, info, train, front)) return held();
       // (Nothing in its way now: what it last waited for is over. Kept, it held the train between looks for good (a
       // train on no line going round a ring, its way no slot: `recover` let it go, the old wait stood it still; 2026-11-05).)
       if (st.wait && !st.move) {
         st.wait = null;
         st.waitSince = -1;
       }
-      return Infinity;
+      return st.move ? this.reaches.bookedReach(st, train, front, net) : Infinity;
     }
     const lead = net < 0 ? train.cars[train.cars.length - 1] : train.cars[0];
     // In a slot, with a train of its line put down facing it on the way to the slot's end: one gives way. (With one
@@ -940,16 +681,16 @@ export class Sections {
     if (this.facing(st, info, train)) {
       if (!st.faceShort || st.beyond === Infinity) return 0;
       const r = lengthOfPath(this.layout, front.pieceId, front.pathIndex) - front.s + st.beyond - CAR_SPECS[lead.kind].bogieInset - OVERHANG_ROOM;
-      return r > 0 ? Math.sqrt(2 * ACCELERATION * r) : 0;
+      return r > 0 ? r + STAND_SHORT : 0;
     }
-    // In a slot, with its move on from it granted.
-    if (this.ownsAhead(st)) return Infinity;
+    // In a slot, with its move on from it granted: to its booking's end.
+    if (this.ownsAhead(st)) return this.reaches.bookedReach(st, train, front, net);
     // (Stepped aside and turned at the refuge's buffer: it stands there till the train it lets by has passed, gone on
     // from where it waited. Come up to the points first, it held the refuge's way in as well as its way out: wye-spare
     // 3×one opposed, the one it let by waiting for a third that came up the other leg, and none could ever move again.)
     // (Waiting for that train, as a hold: the planner sees the line stalled when it is (`stalledForSwap`).)
     if (this.waitsAside(st, train)) {
-      if (!st.asideHeld) this.hold(st, { kind: "slot", engine: st.lettingBy });
+      if (!st.asideHeld) this.hold(st, { kind: "slot", engine: st.lettingBy }, "aside");
       st.asideHeld = true;
       return 0;
     }
@@ -961,14 +702,14 @@ export class Sections {
     // (Going to the end of a line end with a line-mate following it in: it stands short of the buffer, not turning till
     // that one has turned behind it (`followsInto`): turned, it would meet it nose to nose.)
     const hold = this.convoyHold(st, info, train, front);
-    // (Standing so, at a signal on its way to the buffer: that signal shows red to it (`refreshGate`). Only standing:
+    // (Standing so, at a signal on its way to the buffer: that signal shows red to it (`mayPass`). Only standing:
     // with ground still to cover, a signal inside the line end short of where it stands held it there, too far from the
     // buffer for the one behind to turn behind it (fuzz seed 52 with signals).)
     if (hold !== null && hold <= CONVOY_NEAR) this.convoyMarks.set(st.engine, { mark: this.markAhead(front), trainId: train.id });
     else this.convoyMarks.delete(st.engine);
     // (Near enough the buffer that the one behind turns behind it (the sim's end of the line behind a train, within its
     // length and a little): it stands there.)
-    if (hold !== null) return hold > CONVOY_NEAR ? Math.sqrt(2 * ACCELERATION * (hold - CONVOY_NEAR)) : 0;
+    if (hold !== null) return hold > CONVOY_NEAR ? hold - CONVOY_NEAR + STAND_SHORT : 0;
     if (st.beyond === Infinity) return Infinity;
     const room = lengthOfPath(this.layout, front.pieceId, front.pathIndex) - front.s + st.beyond - CAR_SPECS[lead.kind].bogieInset;
     // (Not a waiting point's: it waits at the signal there. And only where the train fits in its slot: pulled up to the
@@ -982,13 +723,16 @@ export class Sections {
     const atRed = room > 0 && train.speed < 1 && this.sim.atRedSignal(train.id) && !this.sim.redHeldByHand(train.id);
     if ((atRed || room <= stopDistance(train.speed) + ASK_LOOK) && now - st.askedAt >= CHECK_TICKS) {
       st.askedAt = now;
-      if (this.ask(st, info)) {
+      if (this.moves.ask(st, info)) {
         // (Nothing to ask for on this way: it isn't gated here.)
-        if (!st.move) st.beyond = Infinity;
-        return Infinity;
+        if (!st.move) {
+          st.beyond = Infinity;
+          return Infinity;
+        }
+        return this.reaches.bookedReach(st, train, front, net);
       }
     }
-    return room > 0 ? Math.sqrt(2 * ACCELERATION * room) : 0;
+    return room > 0 ? room + STAND_SHORT : 0;
   }
 
   /**
@@ -1005,11 +749,12 @@ export class Sections {
     // (One the line has no room for is held for that, whatever stands by it: its card says how many loops to lay.)
     const why = (w: BlockWait): BlockWait => (this.hasRoom(info, st.engine) ? w : this.roomWait(st, info));
     const slotPieces = st.topo.slots[st.slot].pieces;
-    // (A train not on the line standing ahead of it in its slot: it waits behind it, not running into it.)
-    for (const t of info.foreign) {
-      if (t.speed >= 1 || !t.bogies.some((b) => st.ahead.has(b.pieceId) && !train.bogies.some((x) => x.pieceId === b.pieceId && x.s === b.s))) continue;
+    // (A train not working the track standing ahead of it in its slot, its cars there: it waits behind it, not running
+    // into it.)
+    const ahead = this.otherOn(info, (p) => st.ahead.has(p), { own: train, kind: "under", standing: true });
+    if (ahead !== -1) {
       st.faceHold = true;
-      this.hold(st, why({ kind: "slot", engine: engineOf(t) }));
+      this.hold(st, why({ kind: "slot", engine: ahead }));
       return true;
     }
     // (Any train standing just past its slot's end, its own move not granted on through it: it waits short of it, not
@@ -1033,11 +778,11 @@ export class Sections {
       const tu = this.sim.findCar(u)?.train;
       if (!tu || !tu.bogies.some((b) => slotPieces.has(b.pieceId))) continue;
       // (Following a line-mate in to turn behind it (`followsInto`): up close behind it, as the sim keeps the gap.)
-      if (this.followsInto(info, st.slot, st.engine, u)) continue;
+      if (this.moves.followsInto(info, st.slot, st.engine, u)) continue;
       // (Following one standing at a waiting point's far signal in, the user's narrow permissive working (`permits`): up
       // behind it, as the sim keeps the gap.)
       const sl = st.topo.slots[st.slot];
-      if (sl.kind === "signal" && this.guardedIn(sl) && this.follows(info, st.engine, u) && this.permits(info, sl, st.engine, u)) continue;
+      if (sl.kind === "signal" && this.moves.guardedIn(sl) && this.moves.follows(info, st.engine, u) && this.moves.permits(info, sl, st.engine, u)) continue;
       const mineOn = train.bogies.map((b) => b.pieceId);
       const ahead = tu.bogies.some((b) => st.ahead.has(b.pieceId) && !mineOn.includes(b.pieceId));
       if (!ahead) continue;
@@ -1054,7 +799,7 @@ export class Sections {
         continue;
       }
       st.faceHold = true;
-      this.hold(st, why({ kind: "facing", engine: u }));
+      this.hold(st, why({ kind: "facing", engine: u }), "facing");
       return true;
     }
     if (st.wait?.kind === "facing") st.wait = null;
@@ -1093,6 +838,8 @@ export class Sections {
     const i = m.steps.findIndex((x) => x.pieceId === fromPiece);
     for (let k = i + 1; k < m.steps.length; k++) {
       const x = m.steps[k];
+      // (Booked against the way they lie: the router throws them for it as it comes (§3.10).)
+      if (m.thrown?.has(x.pieceId)) continue;
       const ways = waysFrom(this.layout, x.pieceId, x.entry);
       if (ways.length < 2) continue;
       const lie = ways[pointsWayFrom(this.layout, x.pieceId, x.entry, ways.length)] ?? ways[0];
@@ -1133,11 +880,12 @@ export class Sections {
       if (slot !== undefined) {
         // At its move's far slot: the move is over. (Its tail still in the section keeps others out:
         // they look at where trains stand, too.) Back in the slot it set out from (turned round): given up.
-        if (slot === m.dest || !this.onWay(m, front.pieceId)) { st.move = null; this.movesVer++; }
+        if (slot === m.dest) this.dropMove(st, true);
+        else if (!this.onWay(m, front.pieceId)) this.dropMove(st);
       } else {
         // In the section, off its way, or going the other way along it (turned round): given up; it asks afresh.
         const entry = front.reversed ? (path.to ?? -1) : path.from;
-        if (!m.steps.some((s) => s.pieceId === front.pieceId && s.entry === entry)) { st.move = null; this.movesVer++; }
+        if (!m.steps.some((s) => s.pieceId === front.pieceId && s.entry === entry)) this.dropMove(st);
       }
     }
     st.ahead.clear();
@@ -1208,469 +956,16 @@ export class Sections {
     return found;
   }
 
-  /** Is train `u` all on `standing`'s pieces and none on way `along`? */
-  private offWay(u: number, along: ReadonlyMap<number, number>, standing: ReadonlySet<number>): boolean {
-    const t = this.sim.findCar(u)?.train;
-    return !!t && t.bogies.every((b) => standing.has(b.pieceId)) && !t.bogies.some((b) => along.has(b.pieceId));
-  }
-
-  /** Is train `u` standing, with no move held? */
-  private standing(u: number): boolean {
-    if (this.states.get(u)?.move) return false;
-    const t = this.sim.findCar(u)?.train;
-    return !!t && t.speed < 1;
-  }
-
-  /** Is `engine`'s train in a dead-end region (so going anywhere, it's coming out)? */
-  private comingOut(engine: number): boolean {
-    const t = this.sim.findCar(engine)?.train;
-    if (!t) return false;
-    const ends = deadEndsOf(this.layout);
-    return ends.mouths.length > 0 && t.bogies.some((b) => ends.regionOf.has(b.pieceId));
-  }
-
-  /** Is train `u` off way `along`, or on it ahead going the same way (`sameWayAhead`)? */
-  private clearOrAhead(u: number, along: ReadonlyMap<number, number>): boolean {
-    const t = this.sim.findCar(u)?.train;
-    if (!t) return true;
-    return !t.bogies.some((b) => along.has(b.pieceId)) || this.sameWayAhead(u, along);
-  }
-
-  /**
-   * The train (by name) in dead-end region `r`, or with a move granted into it, other than `engine`'s; −1: none.
-   */
-  private inDeadEnd(r: number, engine: number, own: Train | undefined): number {
-    const ends = deadEndsOf(this.layout);
-    const pieces = ends.mouths[r].pieces;
-    for (const t of this.sim.trains()) {
-      if (t === own || t.derailed) continue;
-      if (t.bogies.some((b) => pieces.has(b.pieceId))) return engineOf(t);
-    }
-    const now = this.sim.ticks;
-    for (const [u, st] of this.states) {
-      if (u === engine) continue;
-      if (st.claim === r && now - st.claimAt <= CLAIM_TICKS && this.sim.findCar(u)) return u;
-      if (st.move?.steps.some((x) => pieces.has(x.pieceId))) return u;
-    }
-    return -1;
-  }
-
-  /**
-   * At points just outside a dead end's mouth, come onto from it (coming out): the way `w`, unless a train stands or
-   * comes on its road facing this one and another way has none (`mouthWay`; for a routed train, one that still reaches
-   * `target`). Elsewhere `w`.
-   */
-  private outOfDeadEnd(own: Train | undefined, at: { pieceId: number; entry: number }, ways: readonly { option: number; path: number; exit: number }[], w: { option: number; path: number; exit: number }, target: number, lap?: Lap): { option: number; path: number; exit: number } {
-    // (Round its line's lap: not out the other way round, though a train faces it on the lap's road (it waits for it).)
-    if (lap) return w;
-    const reaches = target < 0 ? undefined : (x: { option: number; path: number; exit: number }) => planWay(this.layout, at.pieceId, at.entry, [{ option: 0, path: x.path, exit: x.exit }], target) !== -1;
-    const o = mouthWay(this.layout, this.sim, own, at.pieceId, at.entry, ways, w.option, reaches);
-    return o === w.option ? w : (ways.find((x) => x.option === o) ?? w);
-  }
-
-  /** Along a way's steps from its first (the train's front piece): how far (mm) past it the first points begin. */
-  private edgeOn(steps: readonly Step[]): number {
-    let d = 0;
-    for (let i = 1; i < steps.length; i++) {
-      if (blockEdge(this.layout, steps[i].pieceId)) return d;
-      d += lengthOfPath(this.layout, steps[i].pieceId, steps[i].path);
-    }
-    return Infinity;
-  }
-
   /** Is a piece on a move's way (its steps, or the slot it goes to)? */
   private onWay(m: Move, pieceId: number): boolean {
     return m.steps.some((s) => s.pieceId === pieceId);
-  }
-
-  /**
-   * The way from the piece just past its slot's end (or from its front, in a section) through the section to the
-   * next slot, choosing at each switch as steering would (for its stop), and at a loop's facing switch a road with
-   * room. Null if it reaches no slot. `dest` −1: the slot ahead is full (`blockedBy` is in it, or on its way there).
-   */
-  private wayOn(st: TrainState, info: LineInfo, start: { pieceId: number; entry: number }, firstPath = -1, short: ReadonlySet<number> | null = null, depth = 0): Way | null {
-    const { layout } = this;
-    const topo = info.topo;
-    let target = st.aside ? st.aside.piece : this.host.target(st.engine);
-    const keep = st.aside ? undefined : this.host.keep?.(st.engine);
-    const lap = this.lapFor(st.engine);
-    const loose = this.host.lineOf(st.engine) < 0;
-    // (Past its stop on the way (a stop in a section is called at inside the move), its way goes on toward the one
-    // after, as the router aims it, not as the points lie: 2026-11-06, a train at a mill in a section was taken on into
-    // the hopper shuttle's loop beyond it, which it never goes to, and waited there for good. Only where lines share
-    // track (`network`), where the road as the points lie is often another line's: on a line's own track, with trains
-    // on no line about, the way as they lie let it follow one going round a ring, as before. Making the two agree
-    // there too waits for planning a train the way the traffic goes (the town-ring fuzz with a loop: 4 of 29 seeds
-    // came to no stop).)
-    const aims = loose || st.aside || !this.network().has(this.host.lineOf(st.engine)) ? null : (this.host.lap?.(st.engine) ?? null);
-    let aim = aims ? aims.indexOf(target) : -1;
-    const steps: Step[] = [];
-    const sections: number[] = [];
-    const through: number[] = [];
-    // (A switch under the train itself goes the way it lies: steering never throws one under a train.)
-    const under = new Map<number, number>();
-    const own = this.sim.findCar(st.engine)?.train;
-    if (own) for (const b of own.bogies) under.set(b.pieceId, b.pathIndex);
-    let at: { pieceId: number; entry: number } | null = start;
-    const ends = deadEndsOf(layout);
-    let lastRegion = -1;
-    // A dead end short of `at`: its way cut back clear of switches; what's past where it stands, passed over.
-    // (Named: the train given, else one standing on `on` (a train on no line there is the end of the line too), else
-    // the first the line has no room for.)
-    const deadEnd = (blockedBy: number, on: ReadonlySet<number>): Way => {
-      const kept = this.shortOfSwitch(steps, own ? trainLength(own) : 0);
-      if (blockedBy === -1) blockedBy = this.standingOn(on, own);
-      return { steps: kept, sections, through, dest: DEAD_END, outBy: -1, blockedBy: blockedBy !== -1 ? blockedBy : this.heldOf(info, st.engine), deadEnd: this.beyondOf(at!, steps.slice(kept.length).map((x) => x.pieceId)) };
-    };
-    for (let k = 0; at && k < SEARCH; k++) {
-      // A train with no room standing ahead: a dead end short of it (the rest of the way on, and its stops, passed over).
-      if (short?.has(at.pieceId)) {
-        return deadEnd(-1, new Set([at.pieceId]));
-      }
-      // Into a dead end at its mouth (routing spec §5 rule 8): only while no other train is in it or going in.
-      if (depth === 0) {
-        const r = ends.regionOf.get(at.pieceId);
-        if (r !== undefined && r !== lastRegion && !own?.bogies.some((b) => ends.regionOf.get(b.pieceId) === r)) {
-          let u = this.inDeadEnd(r, st.engine, own);
-          // (Going round its line's lap the other way, coming to turn here: a line-mate going round with it that only
-          // claims the dead end (not in it, no move into it) lets it go first (`lapYield`).)
-          if (u !== -1 && lap && this.againstLap(st.engine, lap) && !this.againstLap(u, lap) && !this.states.get(u)?.move) {
-            const pieces = ends.mouths[r].pieces;
-            if (!this.sim.findCar(u)?.train.bogies.some((b) => pieces.has(b.pieceId))) u = -1;
-          }
-          if (u !== -1 && !this.followsIntoRegion(info, r, st.engine, u)) return { steps, sections, through, dest: -1, outBy: -1, blockedBy: u, mouth: true };
-          // (Free: it's going in. Claimed while it asks again on its way there, so no other goes in meanwhile.)
-          st.claim = r;
-          st.claimAt = this.sim.ticks;
-        }
-        lastRegion = r ?? -1;
-      }
-      const slot = topo.slotOf.get(at.pieceId);
-      if (slot !== undefined) {
-        const s = topo.slots[slot];
-        if (s.kind === "signal") {
-          // (Who's there matters only for its own way, not a probe's (`convoy`): not looked for then.)
-          const u = depth === 0 ? this.slotUser(info, slot, st.engine) : -1;
-          // Going a signal's way, and it fits there clear of points: it waits there, if the way on past the signal can
-          // take it after the train ahead (`convoy`). (Probing the way on for `convoy`: on through it, whoever's there.)
-          const inBy = connectorRef(at.pieceId, at.entry);
-          const way = depth === 0 ? s.ways?.find((w) => w.back === inBy) : undefined;
-          if (way && (!own || s.length + this.plainBehind(steps, through, topo) >= trainLength(own) + ROAD_MARGIN)) {
-            if (u !== -1) return { steps, sections, through, dest: -1, outBy: -1, blockedBy: u };
-            const c = this.convoy(st, info, way);
-            return { steps, sections, through, dest: c === -1 ? slot : -1, outBy: -1, blockedBy: c };
-          }
-          // Against it: through it, holding it and the sections either side as one move, to the slot after.
-          if (u !== -1 && depth === 0) return { steps, sections, through, dest: -1, outBy: -1, blockedBy: u };
-          through.push(slot);
-          for (let r = 0; at && r < SEARCH && topo.slotOf.get(at.pieceId) === slot; r++) {
-            const ways = waysFrom(layout, at.pieceId, at.entry);
-            if (ways.length !== 1) return null;
-            steps.push({ pieceId: at.pieceId, path: ways[0].path, entry: at.entry });
-            at = next(layout, at.pieceId, ways[0].exit);
-          }
-          continue;
-        }
-        if (s.kind === "end") {
-          let u = this.slotUser(info, slot, st.engine);
-          // (A line-mate going to the end of it, both fitting: it follows it in and turns behind it (§16 Q9, the user's
-          // (a), 2026-11-13).)
-          if (u !== -1 && depth === 0 && this.followsInto(info, slot, st.engine, u)) u = -1;
-          // (Held there for want of room on the line: it won't move, so the section before it is a dead end, turned
-          // back in.)
-          if (u !== -1 && !this.hasRoom(info, u)) return deadEnd(u, s.pieces);
-          return { steps, sections, through, dest: u === -1 ? slot : -1, outBy: -1, blockedBy: u };
-        }
-        const loop = topo.loops[s.loop];
-        const prev = steps[steps.length - 1];
-        const outBy = prev?.pieceId === loop.a ? loop.b : loop.a;
-        let blockedBy = -1;
-        let keepSameWay = false;
-        // A loop with a train the line has no room for standing on one road: no passing place. It runs through by the
-        // other road, holding it and the section beyond as one move, to the slot after.
-        if (info.blocked.has(s.loop)) {
-          const free = loop.roads.find((r) => !this.heldOnRoad(info, r));
-          // (Both roads held: the loop is the end of the line from here, a dead end short of it.)
-          if (free === undefined) return deadEnd(-1, new Set(loop.roads.flatMap((r) => [...topo.slots[r].pieces])));
-          const u = this.slotUser(info, free, st.engine);
-          if (u !== -1 || !prev) return { steps, sections, through, dest: -1, outBy, blockedBy: u };
-          // (A train on no line can't be sent onto the free road: the points lie for the held one's.)
-          if (loose && free !== slot) return { steps, sections, through, dest: -1, outBy, blockedBy: this.slotUser(info, slot, st.engine) };
-          if (free !== slot) {
-            // (Its switch set for the other road, under it: that road's train is what it waits on.)
-            if (under.has(prev.pieceId)) return { steps, sections, through, dest: -1, outBy, blockedBy: this.slotUser(info, slot, st.engine) };
-            const w = waysFrom(layout, prev.pieceId, prev.entry).find((x) => {
-              const n = next(layout, prev.pieceId, x.exit);
-              return !!n && topo.slotOf.get(n.pieceId) === free;
-            });
-            if (!w) return { steps, sections, through, dest: -1, outBy, blockedBy: this.slotUser(info, slot, st.engine) };
-            prev.path = w.path;
-            at = next(layout, prev.pieceId, w.exit);
-          }
-          through.push(free);
-          // Along the road to its far switch.
-          for (let r = 0; at && r < SEARCH && topo.slotOf.get(at.pieceId) === free; r++) {
-            const ways = waysFrom(layout, at.pieceId, at.entry);
-            if (ways.length !== 1) return null;
-            steps.push({ pieceId: at.pieceId, path: ways[0].path, entry: at.entry });
-            at = next(layout, at.pieceId, ways[0].exit);
-          }
-          continue;
-        }
-        // The road steering takes, else the other one, if it has room and the facing switch can send it there; and
-        // never a second train into a loop going out the same way as the one there (a loop holds two only to pass).
-        // (Its stop on one of the roads: that road, or wait for it. It would only run past its stop on the other.)
-        // (Unless the one on it waits for this one: then either road, so they don't wait on each other for good.)
-        let calls = loop.roads.find((r) => topo.slots[r].pieces.has(target));
-        if (calls !== undefined) {
-          const u = this.slotUser(info, calls, st.engine);
-          const w = u === -1 ? null : this.states.get(u)?.wait;
-          if (w && "engine" in w && w.engine === st.engine) calls = undefined;
-        }
-        // (Only the roads trains in at this end may take: with the far end pinned, the one its trains don't use.)
-        const into = prev?.pieceId === loop.a ? loop.into[0] : prev?.pieceId === loop.b ? loop.into[1] : loop.roads;
-        // (A train on no line goes the way the points lie: only that road.)
-        let roads = loose ? [slot] : calls !== undefined ? [calls] : s.road === 0 ? loop.roads : [loop.roads[1], loop.roads[0]];
-        // (A train on no line about: the road it would come onto at the far end, the way those points rest, last. They
-        // pass there, each on its own road.)
-        if (!loose && roads.length === 2 && info.loose.length > 0 && this.restRoad(topo, loop, outBy) === roads[0]) roads = [roads[1], roads[0]];
-        // (A road with a train on it, one it may follow out, after an empty one: behind it, it waits for that train to
-        // go, and that one may wait for what this one holds (issue #32: a goods train was sent in behind a timber train
-        // standing in a loop, the other road empty, and four trains stood in a ring of waits for good).)
-        if (!loose && calls === undefined && roads.length === 2 && this.slotUser(info, roads[0], st.engine) !== -1 && this.slotUser(info, roads[1], st.engine) === -1) roads = [roads[1], roads[0]];
-        for (const r of roads) {
-          if (r !== calls && !into.includes(r)) continue;
-          // (One it may follow, going out the same way, isn't in its way: see `follows`.)
-          const u = this.slotUser(info, r, st.engine, outBy);
-          if (u !== -1) {
-            if (!keepSameWay) {
-              blockedBy = u;
-              keepSameWay = this.fair && !this.underWay(u) && this.outByOf(u, r) === outBy;
-            }
-            continue;
-          }
-          const other = r === loop.roads[0] ? loop.roads[1] : loop.roads[0];
-          const o = this.slotUser(info, other, st.engine, outBy);
-          // (Unless the one there waits, by way of others or not, for this one: each in a loop, each wanting the other's,
-          // they'd stand for good. It comes in beside it, and the one there goes on into the loop this one has left.)
-          if (o !== -1 && this.outByOf(o, other) === outBy && !this.waitsFor(o, st.engine)) {
-            blockedBy = o;
-            // (A train going out the same way, standing on either road, is named over one passing through (`fair`):
-            // it's what the wait is really on, and naming it lets `waitsFor` see two such trains each waiting for the
-            // other's loop.)
-            keepSameWay = this.fair && !this.underWay(o);
-            continue;
-          }
-          if (prev && r !== slot) {
-            if (under.has(prev.pieceId)) continue;
-            const w = waysFrom(layout, prev.pieceId, prev.entry).find((x) => {
-              const n = next(layout, prev.pieceId, x.exit);
-              return !!n && topo.slotOf.get(n.pieceId) === r;
-            });
-            if (!w) continue;
-            prev.path = w.path;
-          }
-          return { steps, sections, through, dest: r, outBy, blockedBy: -1 };
-        }
-        return { steps, sections, through, dest: -1, outBy, blockedBy };
-      }
-      const sec = topo.sectionOf.get(at.pieceId);
-      if (sec !== undefined && !sections.includes(sec)) sections.push(sec);
-      const ways = waysFrom(layout, at.pieceId, at.entry);
-      if (ways.length === 0) return null;
-      let w = ways[0];
-      if (k === 0 && firstPath !== -1) w = ways.find((x) => x.path === firstPath) ?? w;
-      else if (ways.length > 1 && under.has(at.pieceId)) {
-        const p = under.get(at.pieceId);
-        w = ways.find((x) => x.path === p) ?? w;
-      }
-      else if (ways.length > 1) {
-        // (The router's choice: the plan's way to its stop.)
-        const best = target < 0 ? -1 : planWay(layout, at.pieceId, at.entry, ways, target, undefined, keep?.(at.pieceId, at.entry, target), undefined, lap);
-        w = best === -1 ? (ways[pointsWayFrom(layout, at.pieceId, at.entry, ways.length)] ?? ways[0]) : ways[best];
-        w = this.outOfDeadEnd(own, at, ways, w, best === -1 ? -1 : target, lap);
-      }
-      steps.push({ pieceId: at.pieceId, path: w.path, entry: at.entry });
-      // (The same place again next (a line's last stop and its first): on to the one after that.)
-      if (aims && aim >= 0 && aims.length > 1 && at.pieceId === target)
-        for (let k = 0; k < aims.length && target === at.pieceId; k++) target = aims[(aim = (aim + 1) % aims.length)];
-      at = next(layout, at.pieceId, w.exit);
-    }
-    return null;
-  }
-
-  /**
-   * The plain track just behind a waiting point on a way (mm): its last steps, back to where they leave a section, in
-   * waiting points it runs through (signal stretches, joined at signal joints, no points in them). A train too long
-   * for the waiting point alone may stand there across them, its front at the signal (the user's forgiving placement:
-   * "don't be too particular about where trains stand"; points are never under it). Its move holds them already.
-   */
-  private plainBehind(steps: readonly Step[], through: readonly number[], topo: Topology): number {
-    let room = 0;
-    for (let k = steps.length - 1; k >= 0; k--) {
-      const sl = topo.slotOf.get(steps[k].pieceId);
-      if (sl === undefined || topo.slots[sl].kind !== "signal" || !through.includes(sl)) break;
-      room += lengthOfPath(this.layout, steps[k].pieceId, steps[k].path);
-    }
-    return room;
-  }
-
-  /**
-   * May a train going a waiting point's way (`sig`) stop there, its way on past the signal not yet free (signals spec
-   * §3.2)? Only if, once the trains ahead have gone on, the way on can take it: a passing loop is next (it passes any
-   * train coming back there), or a waiting point its way (the same asked of it), or a line end with no other train in
-   * it or on the way there. Else it would stand there in the way of a train coming back from that line end, each
-   * waiting on the other. −1: yes; else the train it waits for (or `heldOf`'s).
-   */
-  private readonly probedNone = new Map<string, { topo: Topology; tick: number }>();
-
-  private convoy(st: TrainState, info: LineInfo, sig: SignalWay): number {
-    const topo = info.topo;
-    if (sig.out < 0) return this.heldOf(info, st.engine);
-    const start = { pieceId: pieceOfRef(sig.out), entry: indexOfRef(sig.out) };
-    // (A probe that came to no slot (a ring of waiting points, its stop on it) walks its whole `SEARCH`: the answer
-    // kept a while for the same train, signal, stop, track and points. With every signal a waiting point it's asked
-    // far more often: on #32's map 3 ms a probe, 230 of them in 300 s, a quarter of the sim's time uncached.)
-    const key = `${st.engine}:${sig.mark}:${this.host.target(st.engine)}:${this.layout.switchesVersion}`;
-    const none = this.probedNone.get(key);
-    if (none && none.topo === topo && this.sim.ticks - none.tick < PROBE_KEEP) return this.heldOf(info, st.engine);
-    // (Probed: on through any waiting points, to the next loop or line end.)
-    const way = this.wayOn(st, info, start, -1, null, 1);
-    if (!way) {
-      if (this.probedNone.size > 256) this.probedNone.clear();
-      this.probedNone.set(key, { topo, tick: this.sim.ticks });
-    }
-    if (!way || way.dest === DEAD_END) return way && way.blockedBy !== -1 ? way.blockedBy : this.heldOf(info, st.engine);
-    // (The slot the way comes to, taken or not.)
-    let reached = topo.slotOf.get(start.pieceId);
-    const last = way.steps[way.steps.length - 1];
-    if (last) {
-      const w = waysFrom(this.layout, last.pieceId, last.entry).find((x) => x.path === last.path);
-      const n = w ? next(this.layout, last.pieceId, w.exit) : null;
-      reached = n ? topo.slotOf.get(n.pieceId) : undefined;
-    }
-    if (reached === undefined || topo.slots[reached].kind === "signal") return way.blockedBy !== -1 ? way.blockedBy : this.heldOf(info, st.engine);
-    const r = topo.slots[reached];
-    if (r.kind === "road") {
-      if (info.blocked.has(r.loop)) return way.blockedBy !== -1 ? way.blockedBy : this.heldOf(info, st.engine);
-      // (A train on the way there coming the other way, or standing in a waiting point on it facing this one: between
-      // two loops neither could pass the other, and with a pair of signals mid-line both would wait nose to nose for
-      // good. One going the same way ahead is only followed. 2026-11-09: one pair mid-line, two trains of one line
-      // starting toward each other: 0 stops in 900 s without this, 20 each with it, as before pairs were waiting points.)
-      return this.comingAt(st.engine, info, this.alongOf(way.steps, topo, false));
-    }
-    // (A line end: nobody there, nor on the way there, nor in the waiting points between, either way.)
-    for (const x of way.sections) {
-      const u = this.sectionUser(info, x, st.engine);
-      if (u !== -1) return u;
-    }
-    for (const x of [...way.through, reached]) {
-      const u = this.slotUser(info, x, st.engine);
-      if (u !== -1) return u;
-    }
-    return -1;
-  }
-
-  /**
-   * A dead end's way, ending short of its last switch, with room for the whole train between it and the switch before
-   * (the stops past it, `Way.deadEnd`, are those it can't reach while the line is full).
-   */
-  private shortOfSwitch(steps: Step[], length: number): Step[] {
-    let j = steps.length;
-    for (;;) {
-      let k = j - 1;
-      while (k >= 0 && !branches(this.layout, steps[k].pieceId)) k--;
-      if (k < 0) return steps.slice(0, j);
-      // Steps k+1 .. j-1 lie between the switch at k and the one cut off at j.
-      let room = 0;
-      for (let x = k + 1; x < j; x++) room += lengthOfPath(this.layout, steps[x].pieceId, steps[x].path);
-      if (j < steps.length && room >= length + ROAD_MARGIN) return steps.slice(0, j);
-      j = k;
-    }
-  }
-
-  /**
-   * Everything beyond a dead end: the track ahead from `at` (entered by its end `entry`), every way on, never back
-   * (and `also`: the cut-off end of the way to it). The stops there can't be reached now; the route passes over them.
-   */
-  private beyondOf(at: { pieceId: number; entry: number }, also: Iterable<number>): Set<number> {
-    const { layout } = this;
-    const out = new Set<number>(also);
-    const seen = new Set<number>();
-    const stack = [at];
-    while (stack.length > 0 && seen.size < SEARCH) {
-      const n = stack.pop()!;
-      const key = n.pieceId * 8 + n.entry;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      out.add(n.pieceId);
-      for (const w of waysFrom(layout, n.pieceId, n.entry, () => false)) {
-        const m = next(layout, n.pieceId, w.exit);
-        if (m) stack.push(m);
-      }
-    }
-    return out;
-  }
-
-  /**
-   * The pieces trains of the line with no room stand on in a section, if they're all there is in it (no other train
-   * on it, or holding it); null otherwise.
-   */
-  private heldIn(info: LineInfo, section: number, engine: number): Set<number> | null {
-    const out = new Set<number>();
-    for (const u of info.users) {
-      if (u === engine) continue;
-      const m = this.states.get(u)?.move;
-      if (m && m.sections.includes(section)) return null;
-      const t = this.sim.findCar(u)?.train;
-      if (!t || !t.bogies.some((b) => info.topo.sectionOf.get(b.pieceId) === section)) continue;
-      if (this.hasRoom(info, u) || t.speed >= 1) return null;
-      for (const b of t.bogies) out.add(b.pieceId);
-    }
-    // (A train not on the line standing there is the end of the line too; one running there, it waits for.)
-    for (const t of info.foreign) {
-      if (!t.bogies.some((b) => info.topo.sectionOf.get(b.pieceId) === section)) continue;
-      if (t.speed >= 1) return null;
-      for (const b of t.bogies) out.add(b.pieceId);
-    }
-    return out.size > 0 ? out : null;
   }
 
   private roomWait(st: TrainState, info: LineInfo): BlockWait {
     const loops = Math.max(0, info.loops - info.blocked.size);
     // (A line stood still for a parked train: every train of it says to move that, as moving it is what works. `more`
     // 0: it has room for them all, this one waits its turn; no loop to ask for.)
-    return { kind: "room", lineId: this.host.lineOf(st.engine), trains: info.engines.length, loops, more: info.more, spare: info.spareCut, parked: info.parked, other: info.other, pinned: this.pinnedLoopOn(st.engine) };
-  }
-
-  /**
-   * May `engine`'s train follow line-mate `u` into end slot `slot` and turn behind it there (§16 Q9; the user's (a),
-   * 2026-11-13: a train may follow a line-mate into a line end and turn behind it)? `u` is in the slot or bound for it,
-   * going to its end (not turned to come out), no other train is in it or bound for it, and the two fit one behind the
-   * other. The one ahead holds off turning till the one behind has (`convoyHold`).
-   */
-  private followsInto(info: LineInfo, slot: number, engine: number, u: number): boolean {
-    // (Routed trains working the track together: a line's, or lines' sharing it (`network`), each going its own way.)
-    if (!info.users.includes(u) || !info.users.includes(engine) || info.loose.includes(u) || info.loose.includes(engine)) return false;
-    const sl = info.topo.slots[slot];
-    // (A signal guarding it lets the one behind in, called on: `callOnAt`.)
-    if (sl.kind !== "end") return false;
-    // (Only to get by, turning there: not to come to a stop of its own in there, which the one ahead would stand on.)
-    if (sl.pieces.has(this.host.target(engine))) return false;
-    const a = this.sim.findCar(engine)?.train;
-    const b = this.sim.findCar(u)?.train;
-    if (!a || !b || trainLength(a) + trainLength(b) + FOLLOW_ROOM > sl.length) return false;
-    if (!this.headsToEnd(b, sl)) return false;
-    // (Behind it, going the same way: in the slot already, it too goes to the end. One coming out meets it nose to nose.)
-    if (a.bogies.some((x) => sl.pieces.has(x.pieceId)) && !this.headsToEnd(a, sl)) return false;
-    for (const v of info.users) {
-      if (v === engine || v === u) continue;
-      const m = this.states.get(v)?.move;
-      if (m?.dest === slot) return false;
-      const t = this.sim.findCar(v)?.train;
-      if (t && t.bogies.some((x) => sl.pieces.has(x.pieceId))) return false;
-    }
-    return true;
+    return { kind: "room", lineId: this.host.lineOf(st.engine), trains: info.engines.length, loops, more: info.more, spare: info.spareCut, parked: info.parked, other: info.other, pinned: this.room.pinnedLoopOn(st.engine) };
   }
 
   /**
@@ -1680,7 +975,7 @@ export class Sections {
   private convoyHold(st: TrainState, info: LineInfo, train: Train, front: Cursor): number | null {
     if (st.slot < 0 || train.turnback >= 0) return null;
     const sl = st.topo.slots[st.slot];
-    if (sl.kind !== "end" || !this.headsToEnd(train, sl)) return null;
+    if (sl.kind !== "end" || !this.moves.headsToEnd(train, sl)) return null;
     let coming = -1;
     let turning = false;
     for (const v of info.users) {
@@ -1695,15 +990,17 @@ export class Sections {
         continue;
       }
       // (One standing aside in a refuge to let this one by: it comes out after it, and follows it in here to turn behind
-      // it (it gets by only so, the refuge off plain points). Held for it now: else this one turns first, and it can't.)
+      // it (it gets by only so, the refuge off plain points). Held for it now: else this one turns first, and it can't.
+      // Only where it may follow it in (`followsInto`, as its own ask weighs it): a hand-run train it may not follow
+      // (fuzz seed 66: held short of the buffer for the routed train in the siding, which waited on it for the slot).)
       const vs = this.states.get(v);
-      if (vs && vs.lettingBy === st.engine && !sl.pieces.has(this.host.target(v)) && trainLength(t) + trainLength(train) + FOLLOW_ROOM <= sl.length) {
+      if (vs && vs.lettingBy === st.engine && this.moves.followsInto(info, st.slot, v, st.engine)) {
         coming = v;
         continue;
       }
       if (t.turnback >= 0) continue;
-      const bound = m?.dest === st.slot || (t.bogies.some((x) => sl.pieces.has(x.pieceId)) && this.headsToEnd(t, sl));
-      if (bound && this.followsInto(info, st.slot, v, st.engine)) coming = v;
+      const bound = m?.dest === st.slot || (t.bogies.some((x) => sl.pieces.has(x.pieceId)) && this.moves.headsToEnd(t, sl));
+      if (bound && this.moves.followsInto(info, st.slot, v, st.engine)) coming = v;
     }
     if (coming === -1) return null;
     // (Not the one behind: only the train nearest the buffer holds. Ahead of it, to the end, no other train.)
@@ -1732,7 +1029,7 @@ export class Sections {
       if (t && t.bogies.some((x) => ahead.has(x.pieceId) && !own.has(x.pieceId))) return null;
     }
     // (What it waits for, on its card and for the wait chains: the one coming in behind it.)
-    if (!st.wait || !("engine" in st.wait) || st.wait.engine !== coming) this.hold(st, { kind: "slot", engine: coming });
+    if (!st.wait || !("engine" in st.wait) || st.wait.engine !== coming || st.policy !== "convoy") this.hold(st, { kind: "slot", engine: coming }, "convoy");
     // (That one up close behind it: it stands still now, for the sim to turn that one round behind it.)
     const ct = this.sim.findCar(coming)?.train;
     if (turning || (ct && this.sim.heldBy(ct.id) === train.id)) return 0;
@@ -1785,602 +1082,6 @@ export class Sections {
     return t.lastTurn !== undefined && t.lastTurn !== null && this.sim.ticks - t.lastTurn.tick <= TURN_HOLD_TICKS;
   }
 
-  /** `followsInto` for a dead-end region (rule 8): its end slot, by its pieces. */
-  private followsIntoRegion(info: LineInfo, r: number, engine: number, u: number): boolean {
-    const pieces = deadEndsOf(this.layout).mouths[r].pieces;
-    for (const p of pieces) {
-      const slot = info.topo.slotOf.get(p);
-      if (slot !== undefined && info.topo.slots[slot].kind === "end") return this.followsInto(info, slot, engine, u);
-    }
-    return false;
-  }
-
-  /** Is train `t` in or bound for end slot `sl`, its front going toward the slot's end (the line's end)? */
-  private headsToEnd(t: Train, sl: Slot): boolean {
-    const net = this.host.drive(t);
-    if (net === 0 || t.turnback >= 0) return false;
-    const f = this.front(t, net < 0);
-    const piece = this.layout.getPiece(f.pieceId);
-    if (!piece) return false;
-    const path = getPieceDef(piece.type, piece.flipped).paths[f.pathIndex];
-    let at = f.pieceId;
-    let exit = f.reversed ? path.from : (path.to ?? -1);
-    for (let k = 0; k < SEARCH; k++) {
-      const n = next(this.layout, at, exit);
-      if (!n) return sl.pieces.has(at);
-      const ways = waysFrom(this.layout, n.pieceId, n.entry);
-      if (ways.length === 0 || ways[0].exit < 0) return sl.pieces.has(at) || sl.pieces.has(n.pieceId);
-      if (ways.length > 1) return false;
-      at = n.pieceId;
-      exit = ways[0].exit;
-    }
-    return false;
-  }
-
-  /**
-   * Do `engine`'s train and `u`'s fit one behind the other in a waiting point, with the sim's gap between them? Where a
-   * signal guards the way in (a plain block, one train at a time), only as the user's narrow permissive working lets
-   * one follow (`permits`).
-   */
-  private fitBehind(info: LineInfo, sl: Slot, engine: number, u: number): boolean {
-    if (this.guardedIn(sl)) return this.permits(info, sl, engine, u) !== null;
-    const a = this.sim.findCar(engine)?.train;
-    const b = this.sim.findCar(u)?.train;
-    return !!a && !!b && trainLength(a) + trainLength(b) + FOLLOW_ROOM <= sl.length;
-  }
-
-  /** Does a signal stand where trains come into waiting point `sl` (at its way in, either side of the joint)? */
-  private guardedIn(sl: Slot): boolean {
-    for (const w of sl.ways ?? []) if (this.layout.signalAt(w.back) || this.layout.signalAt(this.layout.joinedConnector(w.back))) return true;
-    return false;
-  }
-
-  /**
-   * The user's narrow permissive working (2026-11-14, (i)): may `engine`'s train follow `u`'s into waiting point `sl`,
-   * a signal guarding its way in (a plain block: one train at a time)? Only behind `u` standing still at the waiting
-   * point's far signal, held there, wholly in it and the one train in it; `engine` the one extra, no other in it or bound
-   * for it; both routed trains of the lines working this track (a line's, or lines' sharing it); and the two fitting in
-   * it one behind the other with the sim's gap: so clear of the signal at its way in and of points (a waiting point
-   * runs from its signal back to the next signal or points). The way `u` stands at (its way in, for `callOnAt`), or null.
-   */
-  private permits(info: LineInfo, sl: Slot, engine: number, u: number): SignalWay | null {
-    if (!info.users.includes(u) || !info.users.includes(engine) || info.loose.includes(u) || info.loose.includes(engine)) return null;
-    const a = this.sim.findCar(engine)?.train;
-    const b = this.sim.findCar(u)?.train;
-    if (!a || !b || Math.abs(b.speed) >= 1 || trainLength(a) + trainLength(b) + FOLLOW_ROOM > sl.length) return null;
-    if (!b.bogies.every((x) => sl.pieces.has(x.pieceId))) return null;
-    const at = this.sim.redSignalAhead(b.id);
-    const w = sl.ways?.find((x) => pieceOfRef(x.mark) === at);
-    if (!w) return null;
-    for (const t of this.sim.trains()) if (t !== a && t !== b && t.bogies.some((x) => sl.pieces.has(x.pieceId))) return null;
-    for (const v of info.users) {
-      if (v === engine || v === u) continue;
-      const m = this.states.get(v)?.move;
-      if (m && (m.dest === sl.id || m.through.includes(sl.id))) return null;
-    }
-    return w;
-  }
-
-  /** Does a train the line has no room for stand on this loop road? */
-  private heldOnRoad(info: LineInfo, road: number): boolean {
-    const pieces = info.topo.slots[road].pieces;
-    for (const u of info.users) {
-      if (this.hasRoom(info, u)) continue;
-      const t = this.sim.findCar(u)?.train;
-      if (t && t.speed < 1 && t.bogies.some((b) => pieces.has(b.pieceId))) return true;
-    }
-    for (const t of info.foreign) if (t.speed < 1 && t.bogies.some((b) => pieces.has(b.pieceId))) return true;
-    return false;
-  }
-
-  /**
-   * The train of the line (other than `engine`) on a slot, or on its way there; −1 if none. `outBy` (a loop road's): one
-   * that `engine` may follow (`follows`) going out of the road by that same switch isn't in its way, and is passed over.
-   */
-  private slotUser(info: LineInfo, slot: number, engine: number, outBy = -1): number {
-    const sl = info.topo.slots[slot];
-    const pieces = sl.pieces;
-    for (const u of info.users) {
-      if (u === engine) continue;
-      if (outBy !== -1 && this.follows(info, engine, u) && this.outByOf(u, slot) === outBy) continue;
-      // (A signal's waiting point on a circuit all go round one way: it may follow one in there, as into a loop road,
-      // where the two fit (ring1, three trains, a pair of signals: the one at the signal waits for a loop road the one
-      // behind can only leave into the waiting point).)
-      if (sl.kind === "signal" && this.follows(info, engine, u) && this.fitBehind(info, sl, engine, u)) continue;
-      const m = this.states.get(u)?.move;
-      if (m && (m.dest === slot || m.through.includes(slot))) return u;
-      const t = this.sim.findCar(u)?.train;
-      if (t && t.bogies.some((b) => pieces.has(b.pieceId))) return u;
-    }
-    // (Any other train standing or running there, on the line or not: its first car stands for it.)
-    for (const t of info.foreign) if (t.bogies.some((b) => pieces.has(b.pieceId))) return engineOf(t);
-    return info.zone.slots.get(slot) ?? -1;
-  }
-
-  /**
-   * May `engine`'s train follow `u`'s, going the same way, into a section or loop road it's in (or on its way to)? The one
-   * ahead must go round a circuit from where it is (`circling`: it never comes to the end of the track, so never turns
-   * back into the one behind), and both must have room. Then where one of them is a train on no line (`LineInfo.loose`):
-   * a hand-run train goes on as the points lie and never stops at a slot for good, so token working with it is only to
-   * keep the two from meeting head on (play-test 2026-11-01, src/play/bugmaps/route-stuck.txt: hand-run trains running
-   * round a ring one behind another stood in one section together the moment a line came to manage it, each waiting on
-   * the next, round the ring). And where both are routed trains each going round a circuit, and every train working
-   * the track goes round one way (`LineInfo.oneWay`; the user, 2026-11-02: "let line trains on circuits follow each
-   * other too"): a line's trains on a ring follow round as hand-run ones do.
-   * Trains going the same way don't meet head on; the sim keeps the one behind back from the one ahead (`followCap`: the
-   * gap while it moves, close behind once it stands). A train going the other way, or one that will turn back at a line
-   * end (a convoy into a dead end), keeps single-line working: one to a section.
-   */
-  private follows(info: LineInfo, engine: number, u: number): boolean {
-    if (!this.hasRoom(info, engine) || !this.hasRoom(info, u) || !this.circling(u)) return false;
-    if (info.loose.includes(engine) || info.loose.includes(u)) return true;
-    // (Two routed trains: only where nobody on the track could meet them head on. Else a train going round the other way
-    // could wait for ever for a section the two never both leave: single-line working keeps it its turn.)
-    return info.oneWay && this.circling(engine);
-  }
-
-  /** Could `engine`, asking with train `u` in its way, follow it (so it's worth working out its way: `follows`)? */
-  private mayFollow(info: LineInfo, engine: number, u: number): boolean {
-    if (info.loose.length > 0) return true;
-    return info.oneWay && u >= 0 && info.users.includes(u) && this.circling(engine) && this.circling(u);
-  }
-
-  /**
-   * Does train `u` go on round a circuit from where it is, never coming to the end of the track (so never turning back
-   * into a train behind it)? Its way as the points lie (a train on no line), or as its route's plan takes it at points
-   * leg by leg round its stops (a line's: `SectionsHost.lap`), followed till it comes back onto a piece the way it was
-   * before with the same aim (a circuit: true) or to an end (false). Cached by its front, the layout, the points and its
-   * aims.
-   */
-  private circling(u: number): boolean {
-    return this.circuitOf(u)?.yes ?? false;
-  }
-
-  /** `circling`'s walk for train `u`: whether it circles, and the ends of pieces it comes in by and goes out by (null: no train). */
-  private circuitOf(u: number): Circuit | null {
-    const t = this.sim.findCar(u)?.train;
-    if (!t) return null;
-    const net = this.host.drive(t);
-    if (net === 0) return NOT_CIRCLING;
-    const f = this.front(t, net < 0);
-    const aims = this.host.lineOf(u) >= 0 ? (this.host.lap?.(u) ?? [this.host.target(u)]) : NO_AIMS;
-    if (this.host.lineOf(u) >= 0 && aims.length === 0) return NOT_CIRCLING;
-    const lap = this.lapFor(u);
-    const key = `${f.pieceId}.${f.pathIndex}.${f.reversed ? 1 : 0}|${this.layout.revision}|${this.layout.switchesVersion}|${aims.join(",")}|${lap?.id ?? ""}`;
-    const hit = this.circlingOf.get(u);
-    if (hit && hit.key === key) return hit.c;
-    const c = this.circuitFrom(f, aims, lap);
-    this.circlingOf.set(u, { key, c });
-    return c;
-  }
-  private readonly circlingOf = new Map<number, { key: string; c: Circuit }>();
-
-  private circuitFrom(f: Cursor, aims: readonly number[], lap?: Lap): Circuit {
-    const { layout } = this;
-    const piece = layout.getPiece(f.pieceId);
-    if (!piece) return NOT_CIRCLING;
-    const path = getPieceDef(piece.type, piece.flipped).paths[f.pathIndex];
-    let at = f.pieceId;
-    let exit = f.reversed ? path.from : (path.to ?? -1);
-    const entry0 = f.reversed ? (path.to ?? 7) : path.from;
-    const ins = new Set<number>([at * 8 + entry0]);
-    const outs = new Set<number>([at * 8 + exit]);
-    const n0 = Math.max(1, aims.length);
-    let j = 0;
-    const seen = new Set<number>([(at * 8 + entry0) * n0 + j]);
-    // (A train on a line turns back at the end of a dead end and comes out again (the user's rule: only at line ends).
-    // Going round, in and out of a branch off it, it still circles: the dead end is single-line, one train in it at a
-    // time (`inDeadEnd`), so it's left out of who goes which way (`oneWayRound`).)
-    const ends = aims.length > 0 ? deadEndsOf(layout) : null;
-    let turned = false;
-    let turnedIn = -1;
-    // (Round a lap: the walk's steps, in and out, two numbers a step, and where each key's step is.)
-    const seq: number[] = [];
-    const seqAt = new Map<number, number>();
-    for (let k = 0; k < SEARCH * n0; k++) {
-      let n = next(layout, at, exit);
-      if ((!n || waysFrom(layout, n.pieceId, n.entry).every((x) => x.exit < 0)) && ends?.regionOf.has(at)) {
-        // (At the end of the line: back out the way it came in.)
-        n = { pieceId: at, entry: exit };
-        turned = true;
-        // (Turning back in two dead ends: a line it shuttles along, not a ring it goes round.)
-        const r = ends!.regionOf.get(at)!;
-        if (turnedIn !== -1 && turnedIn !== r) return NOT_CIRCLING;
-        turnedIn = r;
-      }
-      if (!n) return NOT_CIRCLING;
-      // (Come to its aim: on toward the one after.)
-      for (let s = 0; s < aims.length && aims[j] === n.pieceId; s++) j = (j + 1) % aims.length;
-      const ways = waysFrom(layout, n.pieceId, n.entry);
-      if (ways.length === 0) return NOT_CIRCLING;
-      const key = (n.pieceId * 8 + n.entry) * n0 + j;
-      if (seen.has(key)) {
-        // (Turned back somewhere: it circles only if, off the dead ends, it never runs a piece both ways (a ring with a
-        // branch it goes up and back, not a line it shuttles along, through its loops either way).)
-        // (Round its line's lap: what it runs once it's going round (from where it first came back to), not on its way
-        // to it: a train put down the other way round turns in a dead end off the ring first, held for those coming at it
-        // till then (`headOnAlong`).)
-        let cIns = ins;
-        let cOuts = outs;
-        const at0 = lap ? seqAt.get(key) : undefined;
-        if (at0 !== undefined) {
-          cIns = new Set<number>();
-          cOuts = new Set<number>();
-          for (let i = at0; i < seq.length; i += 2) {
-            cIns.add(seq[i]);
-            cOuts.add(seq[i + 1]);
-          }
-        }
-        if (turned && ends) for (const x of cIns) if (cOuts.has(x) && !ends.regionOf.has(x >> 3) && !ends.intoAt.has(x)) return NOT_CIRCLING;
-        return { yes: true, ins: cIns, outs: cOuts };
-      }
-      seen.add(key);
-      const target = aims.length > 0 ? aims[j] : -1;
-      let w = ways[0];
-      if (ways.length > 1) {
-        const best = target < 0 ? -1 : planWay(layout, n.pieceId, n.entry, ways, target, undefined, undefined, undefined, lap);
-        w = best === -1 ? (ways[pointsWayFrom(layout, n.pieceId, n.entry, ways.length)] ?? ways[0]) : ways[best];
-      }
-      if (w.exit < 0) return NOT_CIRCLING;
-      if (lap) {
-        seqAt.set(key, seq.length);
-        seq.push(n.pieceId * 8 + n.entry, n.pieceId * 8 + w.exit);
-      }
-      ins.add(n.pieceId * 8 + n.entry);
-      outs.add(n.pieceId * 8 + w.exit);
-      at = n.pieceId;
-      exit = w.exit;
-    }
-    return NOT_CIRCLING;
-  }
-
-  /**
-   * Do all these trains (a line's network's users) go round circuits that never run a piece the other way round from one
-   * another (one coming in by an end another goes out by: they could meet head on)? Then they only ever follow one
-   * another, and a line of them needs no passing loop per train (the room rule's loops + 1 isn't applied: `line`).
-   */
-  private oneWayRound(users: readonly number[]): boolean {
-    const cs: Circuit[] = [];
-    for (const u of users) {
-      const c = this.circuitOf(u);
-      if (!c) continue;
-      if (!c.yes) return false;
-      cs.push(c);
-    }
-    // (Not in a dead end, nor at its mouth: one train at a time goes in and out there (`circuitFrom`).)
-    const ends = deadEndsOf(this.layout);
-    const single = (x: number) => ends.regionOf.has(x >> 3) || ends.intoAt.has(x);
-    for (let a = 0; a < cs.length; a++)
-      for (let b = a + 1; b < cs.length; b++) {
-        for (const x of cs[a].ins) if (cs[b].outs.has(x) && !single(x)) return false;
-        for (const x of cs[b].ins) if (cs[a].outs.has(x) && !single(x)) return false;
-      }
-    return true;
-  }
-
-  /**
-   * Is train `u` going the same way along `along` (piece → the end it's come onto by) ahead: its front on it, not heading
-   * out by the end `along` comes in by (the same way, or joining it at points), and any move it holds never along it
-   * the other way round? False if its front isn't on it (it may be coming onto it from elsewhere, or standing across it).
-   */
-  private sameWayAhead(u: number, along: ReadonlyMap<number, number>): boolean {
-    const t = this.sim.findCar(u)?.train;
-    if (!t) return false;
-    const net = this.host.drive(t);
-    if (net === 0) return false;
-    const f = this.front(t, net < 0);
-    const piece = this.layout.getPiece(f.pieceId);
-    if (!piece) return false;
-    const path = getPieceDef(piece.type, piece.flipped).paths[f.pathIndex];
-    let exit = f.reversed ? path.from : (path.to ?? -1);
-    const e = along.get(f.pieceId);
-    if (e !== undefined) {
-      if (exit === e) return false;
-    } else {
-      // (Its front off the way: where it runs on to as the points lie, till it comes onto the way (the same way round,
-      // or it's in the way) or runs out of look.)
-      let at = f.pieceId;
-      for (let k = 0; k < FOLLOW_LOOK; k++) {
-        const n = next(this.layout, at, exit);
-        if (!n) break;
-        const ways = waysFrom(this.layout, n.pieceId, n.entry);
-        if (ways.length === 0) break;
-        const w = ways[pointsWayFrom(this.layout, n.pieceId, n.entry, ways.length)] ?? ways[0];
-        const on = along.get(n.pieceId);
-        if (on !== undefined) {
-          if (w.exit === on) return false;
-          break;
-        }
-        at = n.pieceId;
-        exit = w.exit;
-      }
-    }
-    const m = this.states.get(u)?.move;
-    return !m || !m.steps.some((s) => along.get(s.pieceId) === this.exitOf(s));
-  }
-
-  /**
-   * Is train `u`, on no line, going round a circuit with no move held, clear of a way (`along`: piece → the end it's come
-   * onto by): not on it, and never running a piece of it the other way round (coming at it head on)? Then it isn't in
-   * that way, though it's in the section: a ring is one section, and a train going round it non-stop would keep it for
-   * good (2026-11-05, the town-ring fuzz: a routed train waiting in a loop to go round the other way stood for ever).
-   * Going the same way it only ever follows, or is followed, and the sim keeps them apart.
-   */
-  private clearOfCircling(u: number, along: ReadonlyMap<number, number>): boolean {
-    if (this.states.get(u)?.move) return false;
-    const c = this.circuitOf(u);
-    if (!c?.yes) return false;
-    const t = this.sim.findCar(u)?.train;
-    if (!t || t.bogies.some((b) => along.has(b.pieceId))) return false;
-    for (const [p, e] of along) if (c.outs.has(p * 8 + e)) return false;
-    return true;
-  }
-
-  /**
-   * A train's way from `start` as steering would take it (the plan's way at points to its stop, a switch under it as it
-   * lies), up to its stop's piece, a slot, or the end: piece → the end it comes onto it by. For a way that reaches no
-   * slot (`wayOn` null), so a train going round a ring can be judged clear of it (`clearOfCircling`).
-   */
-  private walkAlong(st: TrainState, start: { pieceId: number; entry: number }, topo: Topology): Map<number, number> {
-    const { layout } = this;
-    const out = new Map<number, number>();
-    const target = this.host.target(st.engine);
-    const keep = this.host.keep?.(st.engine);
-    const lap = this.lapFor(st.engine);
-    const own = this.sim.findCar(st.engine)?.train;
-    let at: { pieceId: number; entry: number } | null = start;
-    for (let k = 0; at && k < SEARCH && !out.has(at.pieceId); k++) {
-      out.set(at.pieceId, at.entry);
-      if (at.pieceId === target || topo.slotOf.has(at.pieceId)) break;
-      const ways = waysFrom(layout, at.pieceId, at.entry);
-      if (ways.length === 0) break;
-      let w = ways[0];
-      const p = at.pieceId;
-      const under = own?.bogies.find((b) => b.pieceId === p);
-      if (ways.length > 1 && under) w = ways.find((x) => x.path === under.pathIndex) ?? w;
-      else if (ways.length > 1) {
-        const best = target < 0 ? -1 : planWay(layout, at.pieceId, at.entry, ways, target, undefined, keep?.(at.pieceId, at.entry, target), undefined, lap);
-        w = best === -1 ? (ways[pointsWayFrom(layout, at.pieceId, at.entry, ways.length)] ?? ways[0]) : ways[best];
-        w = this.outOfDeadEnd(own, at, ways, w, best === -1 ? -1 : target, lap);
-      }
-      at = next(layout, at.pieceId, w.exit);
-    }
-    return out;
-  }
-
-  /** The end a step leaves its piece by (−1: a buffer). */
-  private exitOf(s: Step): number {
-    const piece = this.layout.getPiece(s.pieceId);
-    if (!piece) return -1;
-    const path = getPieceDef(piece.type, piece.flipped).paths[s.path];
-    return path.from === s.entry ? (path.to ?? -1) : path.from;
-  }
-
-  /**
-   * A way's steps, and on through the slot it comes to (the one road the points send it onto), as piece → the end each
-   * is come onto by.
-   */
-  private alongOf(steps: readonly Step[], topo: Topology, intoSlot = true): Map<number, number> {
-    const out = new Map<number, number>();
-    for (const s of steps) if (!out.has(s.pieceId)) out.set(s.pieceId, s.entry);
-    const last = steps[steps.length - 1];
-    if (!last || !intoSlot) return out;
-    let at = next(this.layout, last.pieceId, this.exitOf(last));
-    const slot = at ? topo.slotOf.get(at.pieceId) : undefined;
-    for (let k = 0; at && slot !== undefined && k < SEARCH && topo.slotOf.get(at.pieceId) === slot && !out.has(at.pieceId); k++) {
-      out.set(at.pieceId, at.entry);
-      const ways = waysFrom(this.layout, at.pieceId, at.entry);
-      if (ways.length !== 1) break;
-      at = next(this.layout, at.pieceId, ways[0].exit);
-    }
-    return out;
-  }
-
-  /**
-   * The first other train on a way (`along`: piece → the end it's come onto by), or holding a move over it, that isn't
-   * going the same way ahead (`sameWayAhead`): one coming at a train taking that way head on. −1: none.
-   */
-  private comingAt(engine: number, info: LineInfo, along: ReadonlyMap<number, number>): number {
-    if (along.size === 0) return -1;
-    for (const u of info.users) {
-      if (u === engine) continue;
-      const t = this.sim.findCar(u)?.train;
-      const m = this.states.get(u)?.move;
-      const on = !!t && t.bogies.some((b) => along.has(b.pieceId));
-      if ((on || !!m?.steps.some((x) => along.has(x.pieceId))) && !this.sameWayAhead(u, along)) return u;
-    }
-    for (const t of info.foreign) if (t.bogies.some((b) => along.has(b.pieceId)) && !this.sameWayAhead(engineOf(t), along)) return engineOf(t);
-    return -1;
-  }
-
-  /** Is train `u` under way (moving, or holding a move)? */
-  private underWay(u: number): boolean {
-    return (this.sim.findCar(u)?.train.speed ?? 0) >= 1 || !!this.states.get(u)?.move;
-  }
-
-  /** Does train `u` stand waiting, held by sections, on `engine` (directly, or along a chain of such waits)? */
-  private waitsFor(u: number, engine: number): boolean {
-    const seen = new Set<number>();
-    for (let x = u; !seen.has(x); ) {
-      seen.add(x);
-      const w = this.states.get(x);
-      if (!w || w.move || !w.wait || !("engine" in w.wait)) return false;
-      if (w.wait.engine === engine) return true;
-      x = w.wait.engine;
-    }
-    return false;
-  }
-
-  /** The switch train `u` leaves loop road `slot` by. */
-  private outByOf(u: number, slot: number): number {
-    const st = this.states.get(u);
-    if (st?.move && st.move.dest === slot) return st.move.outBy;
-    return st?.outBy ?? -1;
-  }
-
-  /**
-   * The train of the line (other than `engine`) holding a move through a section, or standing in it; −1 if none.
-   * `along` (its way through the section, piece → the end it comes onto it by): one it may follow (`follows`) going the
-   * same way ahead of it there isn't in its way, and is passed over.
-   */
-  private sectionUser(info: LineInfo, section: number, engine: number, along?: ReadonlyMap<number, number>, standing?: ReadonlySet<number>): number {
-    for (const u of info.users) {
-      if (u === engine) continue;
-      // (Standing in the section with no room (`heldIn`), off its way: not in it.)
-      if (along && standing && this.offWay(u, along, standing)) continue;
-      if (along && this.follows(info, engine, u) && this.sameWayAhead(u, along)) continue;
-      if (along && info.loose.includes(u) && this.clearOfCircling(u, along)) continue;
-      // (Coming out of a dead end: a train standing outside, waiting to go in, isn't in its way unless it stands on its
-      // way out (it takes a road clear of one facing it: `outOfDeadEnd`); one ahead the same way, it follows.)
-      if (along && this.standing(u) && this.comingOut(engine) && this.clearOrAhead(u, along)) continue;
-      const m = this.states.get(u)?.move;
-      if (m && m.sections.includes(section)) return u;
-      const t = this.sim.findCar(u)?.train;
-      if (t && t.bogies.some((b) => info.topo.sectionOf.get(b.pieceId) === section)) return u;
-    }
-    // (A train not working the track (standing, on no line or another's): in the way only on its way, once that's
-    // known (`along`). A section can be most of the map: #29, "blocked by a train all the way on the other side".)
-    for (const t of info.foreign) if (t.bogies.some((b) => info.topo.sectionOf.get(b.pieceId) === section && (!along || along.has(b.pieceId)))) return engineOf(t);
-    return info.zone.sections.get(section) ?? -1;
-  }
-
-  /** Ask for the move on from its slot: true if granted (or nothing to ask). */
-  private ask(st: TrainState, info: LineInfo): boolean {
-    const topo = info.topo;
-    // (In the refuge it stepped aside into: from here its ways go on toward its stops again. Out of it, it lets no one by.)
-    if (st.aside && st.slot === st.aside.slot) st.aside = null;
-    if (st.lettingBy !== -1 && !st.aside && st.slot !== st.lettingSlot) st.lettingBy = -1;
-    if (st.exitPiece === -1) return true;
-    // (At a waiting point whose signal the player holds at red: it asks for nothing past it, so it holds nothing
-    // ahead; the sim stands it at the signal, and its card says why (signals spec §3.3, §6). Not a wait on a train.)
-    const here = st.slot >= 0 ? topo.slots[st.slot] : undefined;
-    const hereWay = here?.kind === "signal" ? signalWayOut(here, connectorRef(st.exitPiece, st.exitEntry)) : undefined;
-    if (hereWay && this.layout.signalAt(hereWay.mark)?.held) {
-      st.wait = null;
-      st.waitSince = -1;
-      return false;
-    }
-    const section = topo.sectionOf.get(st.exitPiece);
-    // (Out of a waiting point straight into another slot (signals closer together than a section): a move to it, with
-    // no section between.)
-    if (section === undefined && topo.slotOf.get(st.exitPiece) === undefined) return true;
-    if (!this.hasRoom(info, st.engine)) {
-      this.hold(st, this.roomWait(st, info));
-      return false;
-    }
-    let u = section === undefined ? -1 : this.sectionUser(info, section, st.engine);
-    // (Only trains the line has no room for standing in it: a dead end short of them; it waits here for them.)
-    const short = u === -1 || section === undefined ? null : this.heldIn(info, section, st.engine);
-    // (Trains on no line about: those in it going its way ahead of it, it may follow (`follows`).)
-    let along: Map<number, number> | undefined;
-    let ahead: Way | null = null;
-    if (u !== -1 && !short && (this.mayFollow(info, st.engine, u) || this.comingOut(st.engine) || !info.users.includes(u))) {
-      ahead = this.wayOn(st, info, { pieceId: st.exitPiece, entry: st.exitEntry });
-      if (ahead && ahead.dest !== DEAD_END) {
-        along = this.alongOf(ahead.steps, topo);
-        u = this.sectionUser(info, section!, st.engine, along);
-      } else if (!ahead && (info.loose.includes(u) || this.comingOut(st.engine) || !info.users.includes(u))) {
-        // (Its way reaches no slot (its stop on a ring): walked to its stop, for a train on no line going round there
-        // to be in its way only if it's on it, or comes at it head on: `clearOfCircling`.)
-        along = this.walkAlong(st, { pieceId: st.exitPiece, entry: st.exitEntry }, topo);
-        u = this.sectionUser(info, section!, st.engine, along);
-      }
-    }
-    if (u !== -1 && !short) {
-      if (this.stepAside(st, info, u)) return true;
-      this.hold(st, { kind: "section", engine: u });
-      return false;
-    }
-    const way = ahead ?? this.wayOn(st, info, { pieceId: st.exitPiece, entry: st.exitEntry }, -1, short);
-    if (short && way?.dest !== DEAD_END) {
-      // (Its way doesn't run into them (standing, with no room or not on the line): they're not in its way. Any other
-      // train on it, or coming, is: #29, a train parked across the map held every move through the one big section.)
-      const v = way ? this.sectionUser(info, section!, st.engine, along ?? this.alongOf(way.steps, topo), short) : u;
-      if (v !== -1) {
-        this.hold(st, { kind: "section", engine: v });
-        return false;
-      }
-    }
-    // A dead end ahead (a train its line has no room for in the way): it waits here, in its slot, for that train.
-    if (way?.dest === DEAD_END) return this.deadEndWait(st, info, way);
-    // (Running through a loop that's no passing place: the sections beyond it must be free too.)
-    if (way && way.dest !== -1)
-      for (const x of way.sections) {
-        const v = x === section ? -1 : this.sectionUser(info, x, st.engine, along ?? (info.loose.length > 0 || (info.oneWay && this.circling(st.engine)) ? (along = this.alongOf(way.steps, topo)) : undefined));
-        if (v !== -1) {
-          this.hold(st, { kind: "section", engine: v });
-          return false;
-        }
-      }
-    // (No slot ahead on this way: not one of the line's ways; left alone.)
-    if (!way) return true;
-    if (way.dest === -1) {
-      if (this.stepAside(st, info, way.blockedBy)) return true;
-      this.hold(st, { kind: "slot", engine: way.blockedBy });
-      return false;
-    }
-    // (A loop's last free road is kept for a train coming the other way: `lastRoadFor`.)
-    const other = this.lastRoadFor(st, info, way);
-    if (other !== -1) {
-      this.hold(st, { kind: "section", engine: other });
-      return false;
-    }
-    // (Round its line's lap, into a dead end off the ring: after any line-mate still going round the other way, which
-    // turns there to go round with it (`lapYield`).)
-    const against = this.lapYield(st, info, way);
-    if (against !== -1) {
-      this.hold(st, { kind: "slot", engine: against });
-      return false;
-    }
-    // (First come, first served: a train that has waited long for this stretch or this loop goes first.)
-    const first = this.firstCome(st, info, way);
-    if (first !== -1) {
-      this.hold(st, { kind: "section", engine: first });
-      return false;
-    }
-    this.grant(st, way);
-    return true;
-  }
-
-  /**
-   * Stepping aside (the user's A1, 2026-11-13): held for `by`, a train coming at it head on along its way, it's sent
-   * instead into a free refuge of its line (`refugesOf`: a spare siding or platform) its way runs past, turns at the
-   * buffer there, and waits for `by` to pass. Granted: true. Only where it can run in going the way it faces (a refuge
-   * off facing points), and the stretch to it is free.
-   */
-  private stepAside(st: TrainState, info: LineInfo, by: number, from?: { pieceId: number; entry: number; path: number }): boolean {
-    const start = from ?? (st.exitPiece >= 0 ? { pieceId: st.exitPiece, entry: st.exitEntry, path: -1 } : null);
-    if (by < 0 || st.aside || !start) return false;
-    const lineId = this.host.lineOf(st.engine);
-    const own = this.sim.findCar(st.engine)?.train;
-    if (lineId < 0 || !own) return false;
-    // (Only refuges both ways can run into (`bothWaysIn`): off plain points the train boxed in past it is the user's
-    // decision 4, a convoy into a dead end, said stuck (boxed.ts; fuzz seed 125's layout). Most lines have none: then
-    // nothing more is looked at, as this runs each time a train is held.)
-    const refuges = this.refugesOf(lineId, info.topo, trainLength(own));
-    if (refuges.length === 0) return false;
-    const other = this.sim.findCar(by)?.train;
-    if (!other || !this.headingAt(other, own)) return false;
-    for (const r of refuges) {
-      if (this.slotUser(info, r, st.engine) !== -1) continue;
-      st.aside = { slot: r, piece: this.innerOf(info.topo.slots[r]), by };
-      const way = this.wayOn(st, info, { pieceId: start.pieceId, entry: start.entry }, start.path);
-      // (Its way to the refuge free: no other train of the line on it (in a section, the one it's in counts only ahead).)
-      const ahead = new Set(way?.steps.map((x) => x.pieceId) ?? []);
-      const clear = !!way && (from ? !info.users.some((u) => u !== st.engine && this.sim.findCar(u)?.train.bogies.some((b) => ahead.has(b.pieceId) && !own.bogies.some((o) => o.pieceId === b.pieceId))) : way.sections.every((x) => this.sectionUser(info, x, st.engine) === -1));
-      if (way && way.dest === r && clear) {
-        this.grant(st, way);
-        st.lettingBy = by;
-        st.lettingSlot = r;
-        st.lettingAt = this.sim.ticks;
-        st.lettingFrom = this.states.get(by)?.slot ?? -1;
-        return true;
-      }
-      st.aside = null;
-    }
-    return false;
-  }
-
   /** In the refuge it stepped aside into, turned at its buffer, the train it lets by not yet gone on from where it waited. */
   private waitsAside(st: TrainState, train: Train): boolean {
     if (st.lettingBy === -1 || st.slot !== st.lettingSlot || st.lettingAt === undefined) return false;
@@ -2390,385 +1091,151 @@ export class Sections {
     return by.slot === st.lettingFrom && by.slot !== -1;
   }
 
-  /** Does train `t` (driving), going on as the points lie, come onto a piece train `to` stands on, within `SEARCH` pieces? */
-  private headingAt(t: Train, to: Train): boolean {
-    const mine = new Set(to.bogies.map((b) => b.pieceId));
-    const f = this.front(t, this.host.drive(t) < 0);
-    const piece = this.layout.getPiece(f.pieceId);
-    if (!piece) return false;
-    const path = getPieceDef(piece.type, piece.flipped).paths[f.pathIndex];
-    let at = { p: f.pieceId, exit: f.reversed ? path.from : (path.to ?? -1) };
-    for (let i = 0; i < SEARCH; i++) {
-      const n = next(this.layout, at.p, at.exit);
-      if (!n) return false;
-      if (mine.has(n.pieceId)) return true;
-      const w = waysFrom(this.layout, n.pieceId, n.entry, LIES)[0];
-      if (!w || w.exit < 0) return false;
-      at = { p: n.pieceId, exit: w.exit };
-    }
-    return false;
-  }
-
-
   /**
-   * The swap planner (`swap-planner.ts`): a line whose trains have all stood held for one another `SWAP_AFTER`, with
-   * none but its own on its track, is searched once (the dispatcher oracle from where they stand). If every one of its
-   * trains can keep coming to its stops, the plan takes the line over: one train moves at a time, to where the plan
-   * says it rests next, steered its way (`steerHint`), the others standing still; then the next. The cap for this train
-   * (null: not a line the planner has; its rules as always). A plan goes when the track, the line's trains or their
-   * places stop matching it (then the line's rules again, and a new plan only after `SWAP_RETRY`).
+   * Has this train's line a spare end to step aside into (no industry, none of its stops: the user's A1), and no signals
+   * laid? The dispatcher hands a stalled stretch to sections' stepping aside then (`ASIDE`).
    */
-  private swapCap(st: TrainState, info: LineInfo, train: Train, front: Cursor): number | null {
-    const lineId = this.host.lineOf(st.engine);
-    if (lineId < 0) return null;
-    let sw = this.swaps.get(lineId);
-    if (sw && (sw.revision !== this.layout.revision || sw.engines.join(",") !== info.engines.join(",") || info.loose.length > 0 || info.foreign.length > 0)) {
-      this.swaps.delete(lineId);
-      sw = undefined;
-    }
-    if (!sw) {
-      // (A search under way: a slice of it a tick (`SWAP_SLICE` states), off the frame; the line's rules meanwhile.)
-      let search = this.swapSearches.get(lineId);
-      if (search && (search.revision !== this.layout.revision || search.engines !== info.engines.join(",") || !this.stalledForSwap(info))) {
-        this.swapSearches.delete(lineId);
-        search = undefined;
-      }
-      if (!search) {
-        if (!this.stalledForSwap(info)) return null;
-        const tried = this.swapTried.get(lineId);
-        // (Again only a while after a search that found no plan: one that ran out, a new one from where they stand.)
-        // (After one that found no plan, not again while nothing's changed: the track, the line's trains, where they stand.
-        // A line held for want of room stands so for good, and a search each `SWAP_RETRY` was a phone's 2 ms a tick for
-        // 5-15 s of every 30.)
-        const sig = this.swapSig(info);
-        if (tried && tried.failed && tried.revision === this.layout.revision && (tried.sig === sig || this.sim.ticks - tried.at < SWAP_RETRY)) return null;
-        this.swapTried.set(lineId, { revision: this.layout.revision, at: this.sim.ticks, failed: false, sig });
-        const stops = this.host.stopPieces(lineId);
-        const trains = info.engines.map((e) => {
-          const t = this.sim.findCar(e)!.train;
-          return { elems: elemsByLength(this.layout, t), stops: [...stops], length: trainLength(t) };
-        });
-        search = { s: swapSearch(this.layout, trains), revision: this.layout.revision, engines: info.engines.join(","), tick: -1, searched: false, done: false };
-        this.swapSearches.set(lineId, search);
-      }
-      if (search.tick !== this.sim.ticks) {
-        search.tick = this.sim.ticks;
-        // (Searched: then the answer, a slice a tick too.)
-        if (!search.searched) search.searched = search.s.step(SWAP_SLICE);
-        else search.done = search.s.finishStep(SWAP_SLICE * 40);
-      }
-      if (!search.done) return null;
-      this.swapSearches.delete(lineId);
-      const plan = planOf(search.s, info.engines.length);
-      if (!plan) {
-        const tried = this.swapTried.get(lineId);
-        if (tried) tried.failed = true;
-        return null;
-      }
-      sw = { plan, engines: [...info.engines], revision: this.layout.revision, at: 0, moves: [], targets: info.engines.map((e) => this.host.target(e)), served: info.engines.map(() => this.sim.ticks) };
-      this.swaps.set(lineId, sw);
-    }
-    // (A train come to its stop since: served now; the order goes by who's waited longest.)
-    for (let k = 0; k < sw.engines.length; k++) {
-      const tg = this.host.target(sw.engines[k]);
-      if (tg !== sw.targets[k]) {
-        sw.targets[k] = tg;
-        sw.served[k] = this.sim.ticks;
-      }
-    }
-    // (No train of it come to a stop for `SWAP_STUCK`: the plan isn't working (it can't be followed where it stands). Given
-    // up as a search that found no plan: the line's own rules again, and its stall said. Else the line stood held for
-    // good with nothing said: a plain line of two trains, taken, delivered nothing in ten minutes.)
-    if (this.sim.ticks - Math.max(...sw.served) > SWAP_STUCK) {
-      this.swaps.delete(lineId);
-      const tried = this.swapTried.get(lineId);
-      if (tried) {
-        tried.failed = true;
-        tried.at = this.sim.ticks;
-        tried.sig = this.swapSig(info);
-      }
-      return null;
-    }
-    // (Those not moving at rest: where they'd all be once the moves under way are done, and the next moves for those
-    // free to go. A look a quarter second at most.)
-    if (sw.moves.length < sw.engines.length && this.sim.ticks - sw.at >= SWAP_LOOK) {
-      sw.at = this.sim.ticks;
-      const idle = sw.engines.filter((e) => !sw!.moves.some((m) => m.engine === e));
-      if (idle.every((e) => (this.sim.findCar(e)?.train.speed ?? 0) < 1) && !this.startSwapMoves(sw) && sw.moves.length === 0) {
-        this.swaps.delete(lineId);
-        return null;
-      }
-    }
-    if (sw.moves.length === 0) return train.speed >= 1 ? Infinity : 0;
-    // (The plan has the line: no move of the line's own rules kept, so the router lets go points it held for one (a train
-    // standing by the points held them against the one the plan sends over them).)
-    { st.move = null; this.movesVer++; }
-    const mv = sw.moves.find((x) => x.engine === st.engine);
-    // (Not one of the moves: it stands where it is, for those moving.)
-    if (!mv) {
-      const by = sw.moves[0].engine;
-      if (!st.wait || !("engine" in st.wait) || st.wait.engine !== by) this.hold(st, { kind: "slot", engine: by });
-      return 0;
-    }
-    st.wait = null;
-    st.waitSince = -1;
-    const done = () => {
-      sw!.moves.splice(sw!.moves.indexOf(mv), 1);
-      return 0;
-    };
-    if (mv.turn) {
-      // (Turning round at the end of the line ahead (or behind a train standing at it: `turnsNose`): done once its front is
-      // where the plan has it, or it has turned since the move began, by the sim's own count.)
-      const f = elemsByLength(this.layout, train);
-      const tf = mv.to.e[mv.to.e.length - 1];
-      const turned = !!train.lastTurn && train.lastTurn.tick >= mv.began;
-      if ((f.length > 0 && f[f.length - 1].p === tf.p && f[f.length - 1].ex === tf.ex) || turned) return done();
-      return Infinity;
-    }
-    // (Running to where it rests: its front at the plan's front piece's end, short by the plan's `fs`.)
-    const lead = this.host.drive(train) < 0 ? train.cars[train.cars.length - 1] : train.cars[0];
-    const way = mv.way!;
-    const i = way.pieces.indexOf(front.pieceId);
-    let d = lengthOfPath(this.layout, front.pieceId, front.pathIndex) - front.s;
-    for (let j = i + 1; j < way.pieces.length && i >= 0; j++) d += way.lengths[j];
-    // (Short of the piece's end as a held train stands (`STAND_SHORT`): its car's nose clear of the points beyond.)
-    d -= mv.to.fs + CAR_SPECS[lead.kind].bogieInset + STAND_SHORT;
-    if (i < 0) d = 0;
-    if (train.speed < 1 && (d <= 3 || this.sim.heldBy(train.id) !== null)) return done();
-    return d > 0 ? Math.sqrt(2 * ACCELERATION * d) : 0;
-  }
-
-  /**
-   * The plan's next moves from where the line's trains stand: the first (`runFrom`), and with it those after it of other
-   * trains on track none of them touches (where they stand, the way they run, where they rest), so they go together; the
-   * order they'd go in then makes no odds. False: no state for where they stand, or no move.
-   */
-  private startSwapMoves(sw: SwapState): boolean {
-    // (A train moving counts as where its move rests it.)
-    const now = sw.engines.map((e) => sw.moves.find((m) => m.engine === e)?.to ?? this.planTrainOf(this.sim.findCar(e)!.train));
-    const ahead = now.map((t) => {
-      const f = t.e[t.e.length - 1];
-      const n = f && f.ex >= 0 ? next(this.layout, f.p, f.ex) : null;
-      const w = n ? waysFrom(this.layout, n.pieceId, n.entry, () => true)[0] : undefined;
-      return n && w ? { p: n.pieceId, en: n.entry, ex: w.exit } : null;
-    });
-    let at = stateOf(sw.plan, now, ahead);
-    if (at < 0) return false;
-    const order = sw.engines.map((_, k) => k).sort((a, b) => sw.served[a] - sw.served[b] || a - b);
-    const used = new Set<number>();
-    for (const x of sw.moves) for (const p of x.touches) used.add(p);
-    const before = sw.moves.length;
-    for (let n = 0; n < sw.engines.length; n++) {
-      const r = runFromAt(sw.plan, at, sw.targets, order);
-      const m = r?.m;
-      if (!r || !m || sw.moves.some((x) => x.k === m.k)) break;
-      const mover = this.sim.findCar(sw.engines[m.k])!.train;
-      const way = m.turn ? null : this.swapWay(mover, m);
-      if (!m.turn && !way) break;
-      const touches = new Set<number>([...mover.bogies.map((b) => b.pieceId), ...m.to.e.map((x) => x.p), ...(way?.pieces ?? [])]);
-      if ((n > 0 || before > 0) && [...touches].some((p) => used.has(p))) break;
-      for (const p of touches) used.add(p);
-      sw.moves.push({ ...m, engine: sw.engines[m.k], way, began: this.sim.ticks, touches });
-      // (On from the state that move leads to, for the next one.)
-      if (r.s < 0) break;
-      at = r.s;
-    }
-    return sw.moves.length > before || before > 0;
-  }
-
-  /** Have all a line's trains stood held for one another `SWAP_AFTER`, with none but its own on its track? */
-  private stalledForSwap(info: LineInfo, after = SWAP_AFTER): boolean {
-    if (info.engines.length < 2 || info.loose.length > 0 || info.foreign.length > 0 || info.users.length !== info.engines.length) return false;
-    // (With a spare end to trade places through (no industry on it, none of the line's stops: the plan's `spareEnd`, the
-    // user's A1); or a line with no passing loop its room rule holds a train of: the planner overrules that only where
-    // its search finds every train delivering, taking turns at the ends (the user's yes, 2026-11-14; fuzz seed 19).
-    // Found no such plan, the hold stands, its card saying lay a loop, and Stalls say so as before. Not with loops: a
-    // search there is big (the cap, 20 000 states, and nothing found: sections-qa's put-downs on loop roads ran on for
-    // minutes), and a loop is the card's fix.)
-    // (Nor where a loop's pinned so it's no passing place: the plan throws points as it likes, pins or not (QA's j_pin2:
-    // the planner took it, and the line delivered nothing).)
-    const lineId0 = this.host.lineOf(info.engines[0]);
-    // (And three line ends at least, as fuzz seed 19's: on a plain line's two the trains could only shuttle nose to
-    // tail, and a loop is what it wants, as the card says.)
-    let ends = 0;
-    for (const sl of info.topo.slots) if (sl.kind === "end") ends++;
-    const roomHeld = ends >= 3 && info.managed && info.loops === 0 && !(this.loopCount.get(lineId0)?.pinnedLoop ?? false) && info.engines.some((e) => !info.admitted.has(e));
-    if (!roomHeld && !this.hasSpareEnd(lineId0, info.topo)) return false;
-    // (Nor with signals laid: the plan doesn't heed them (a train held at a green one, the signal fuzz).)
-    if (this.layout.signalCount > 0) return false;
-    const now = this.sim.ticks;
-    for (const e of info.engines) {
-      const st = this.states.get(e);
-      const t = this.sim.findCar(e)?.train;
-      if (!st || !t || !st.wait || st.waitSince < 0 || now - st.waitSince < after || t.speed >= 1) return false;
-    }
-    return true;
-  }
-
-  /** Has the line a spare end: a line end with no industry on it (no depot piece) and none of its stops (the plan's `spareEnd`)? */
-  private hasSpareEnd(lineId: number, topo: Topology): boolean {
-    const key = `${lineId}|${this.layout.revision}`;
-    let m = this.spareCache.get(topo);
-    const hit = m?.get(key);
-    if (hit !== undefined) return hit;
-    const stops = new Set(this.host.stopPieces(lineId));
-    let any = false;
-    for (const sl of topo.slots) {
-      if (sl.kind !== "end") continue;
-      let spare = true;
-      for (const p of sl.pieces) if (stops.has(p) || this.layout.getPiece(p)?.type.startsWith("depot")) spare = false;
-      if (spare) any = true;
-    }
-    if (!m) this.spareCache.set(topo, (m = new Map()));
-    m.set(key, any);
-    return any;
-  }
-  private readonly spareCache = new WeakMap<Topology, Map<string, boolean>>();
-
-  /** A train as the plan has it: its pieces by its length, and how far short of its front piece's end it stands. */
-  private planTrainOf(t: Train): PlanTrain {
-    const e = elemsByLength(this.layout, t);
-    const f = this.front(t, this.host.drive(t) < 0);
-    const lead = this.host.drive(t) < 0 ? t.cars[t.cars.length - 1] : t.cars[0];
-    const fs = Math.max(0, lengthOfPath(this.layout, f.pieceId, f.pathIndex) - f.s - CAR_SPECS[lead.kind].bogieInset);
-    return { e, fs: Math.round(fs) };
-  }
-
-  /**
-   * The way a train goes for a planned move: from its front to the plan's front piece, come onto by the plan's end (the
-   * shortest such way through any points), as the router's follow test and aim; null if none within `SEARCH` pieces.
-   */
-  private swapWay(t: Train, m: PlannedMove): SwapWay | null {
-    const { layout } = this;
-    const f = this.front(t, this.host.drive(t) < 0);
-    const piece = layout.getPiece(f.pieceId);
-    if (!piece) return null;
-    const path = getPieceDef(piece.type, piece.flipped).paths[f.pathIndex];
-    const goal = m.to.e[m.to.e.length - 1];
-    const pieces = [f.pieceId];
-    const lengths = [lengthOfPath(layout, f.pieceId, f.pathIndex)];
-    const paths = [f.pathIndex];
-    if (f.pieceId === goal.p) return this.swapWayOf(pieces, paths, lengths, goal.p);
-    // (Breadth first over (piece, end come in by): each kept with the one before it and the road taken there.)
-    const from = new Map<number, { prev: number; p: number; via: number }>();
-    const queue: { p: number; en: number; key: number }[] = [];
-    const n0 = next(layout, f.pieceId, f.reversed ? path.from : (path.to ?? -1));
-    if (!n0) return null;
-    queue.push({ p: n0.pieceId, en: n0.entry, key: n0.pieceId * 8 + n0.entry });
-    from.set(queue[0].key, { prev: -1, p: n0.pieceId, via: -1 });
-    for (let qi = 0; qi < queue.length && qi < SEARCH * 4; qi++) {
-      const q = queue[qi];
-      for (const w of waysFrom(layout, q.p, q.en)) {
-        if (q.p === goal.p && q.en === goal.en) {
-          // (Arrived: back along the way, each piece with the road taken on it.)
-          const back: { p: number; path: number }[] = [{ p: q.p, path: w.path }];
-          let k = q.key;
-          while (from.get(k)!.prev !== -1) {
-            const r = from.get(k)!;
-            const prev = from.get(r.prev)!;
-            back.push({ p: prev.p, path: r.via });
-            k = r.prev;
-          }
-          back.reverse();
-          for (const b of back) {
-            pieces.push(b.p);
-            paths.push(b.path);
-            lengths.push(lengthOfPath(layout, b.p, b.path));
-          }
-          return this.swapWayOf(pieces, paths, lengths, goal.p);
-        }
-        if (w.exit < 0) continue;
-        const n = next(layout, q.p, w.exit);
-        if (!n) continue;
-        const key = n.pieceId * 8 + n.entry;
-        if (from.has(key)) continue;
-        from.set(key, { prev: q.key, p: n.pieceId, via: w.path });
-        queue.push({ p: n.pieceId, en: n.entry, key });
-      }
-    }
-    return null;
-  }
-
-  private swapWayOf(pieces: number[], paths: number[], lengths: number[], aim: number): SwapWay {
-    const on = new Set(pieces.map((p, i) => p * 8 + paths[i]));
-    return { pieces, lengths, aim, follow: (p, path) => on.has(p * 8 + path) };
-  }
-
-  /** The swap planner's move for this engine, if it's the one moving. */
-  private swapMoveOf(engine: number): SwapMove | null {
-    if (this.swaps.size === 0) return null;
+  couldStepAside(engine: number): boolean {
     const lineId = this.host.lineOf(engine);
-    return lineId < 0 ? null : (this.swaps.get(lineId)?.moves.find((m) => m.engine === engine) ?? null);
+    if (lineId < 0 || (this.layout.signalCount > 0 && !ASIDE_SIG)) return false;
+    return this.swap.hasSpareEnd(lineId, this.line(lineId).topo);
   }
 
-  /**
-   * Is the swap planner looking for a way through for this engine's line, or taking it through one? Then its trains
-   * aren't stuck (`Stalls`): they wait their turn in the plan.
-   */
+  /** Is stepping aside ruled out for this train only by a one-way signal (`Moves.asideShut`)? */
+  asideShut(engine: number): boolean {
+    const lineId = this.host.lineOf(engine);
+    return lineId >= 0 && this.moves.asideShut(engine, this.line(lineId).topo);
+  }
+
+  // ---- what sections say to the signals: signal-pass.ts ----
+
+  /** `SignalPass.mayPass` (signal-pass.ts). */
+  mayPass(ref: number, trainId: number): boolean {
+    return this.pass.mayPass(ref, trainId);
+  }
+
+  /** `SignalPass.signalOwner` (signal-pass.ts). */
+  signalOwner(): NonNullable<Sim["signalOwner"]> {
+    return this.pass.signalOwner();
+  }
+
+  /** `SignalPass.passVersion` (signal-pass.ts). */
+  passVersion(): number {
+    return this.pass.passVersion();
+  }
+
+  /** `SignalPass.callOnAt` (signal-pass.ts). */
+  callOnAt(ref: number, trainId: number): boolean {
+    return this.pass.callOnAt(ref, trainId);
+  }
+
+  /** `SignalPass.followSpot` (signal-pass.ts). */
+  followSpot(): number {
+    return this.pass.followSpot();
+  }
+
+  /** `SignalPass.followWait` (signal-pass.ts). */
+  followWait(): { at: number; engine: number; lead: number } | null {
+    return this.pass.followWait();
+  }
+
+  // ---- where bookings end: booked-reach.ts ----
+
+  /** Held trains stepped on clear of the points under them (`BookedReach.clearedPoints`), for tests. */
+  get clearedPoints(): number {
+    return this.reaches.clearedPoints;
+  }
+
+  // ---- the room rule: room.ts ----
+
+  /** Told once a line, when a train comes onto it with no room for it (`Room.onFull`, room.ts). */
+  get onFull(): ((lineId: number, room: number, trains: number, more: number) => void) | null {
+    return this.room.onFull;
+  }
+  set onFull(f: ((lineId: number, room: number, trains: number, more: number) => void) | null) {
+    this.room.onFull = f;
+  }
+
+  /** `Room.passingLoops` (room.ts). */
+  passingLoops(lineId: number): number {
+    return this.room.passingLoops(lineId);
+  }
+
+  /** `Room.savedPlace` (room.ts). */
+  savedPlace(engine: number): { joined?: number; held?: true } {
+    return this.room.savedPlace(engine);
+  }
+
+  /** `Room.restorePlace` (room.ts). */
+  restorePlace(engine: number, lineId: number, place: { joined?: number; held?: boolean }): void {
+    this.room.restorePlace(engine, lineId, place);
+  }
+
+  /** `Room.restored` (room.ts). */
+  restored(): void {
+    this.room.restored();
+  }
+
+  /** `Room.toldFullOn` (room.ts). */
+  toldFullOn(lineId: number): boolean {
+    return this.room.toldFullOn(lineId);
+  }
+
+  /** `Room.markToldFull` (room.ts). */
+  markToldFull(lineId: number): void {
+    this.room.markToldFull(lineId);
+  }
+
+  /** `Room.putAwayFor` (room.ts). */
+  putAwayFor(engine: number): number {
+    return this.room.putAwayFor(engine);
+  }
+
+  // ---- circuits and laps: circuits.ts ----
+
+  /** `Circuits.lapRule` (circuits.ts). */
+  lapRule(engine: number): Lap | undefined {
+    return this.circuits.lapRule(engine);
+  }
+
+  // ---- trains' own ways: own-way.ts ----
+
+  /** `OwnWays.ownWayOf` (own-way.ts). */
+  ownWayOf(trainId: number): boolean {
+    return this.own.ownWayOf(trainId);
+  }
+
+  // ---- the swap planner's hold on a line: swap-lines.ts ----
+
+  /** `SwapLines.couldSwap` (swap-lines.ts). */
+  couldSwap(engine: number): boolean {
+    return this.swap.couldSwap(engine);
+  }
+
+  /** `SwapLines.swapFailed` (swap-lines.ts). */
+  swapFailed(engine: number): boolean {
+    return this.swap.swapFailed(engine);
+  }
+
+  /** `SwapLines.swapping` (swap-lines.ts). */
   swapping(engine: number): boolean {
-    if (this.swaps.size === 0 && this.swapSearches.size === 0) return false;
-    const lineId = this.host.lineOf(engine);
-    return lineId >= 0 && (this.swaps.has(lineId) || this.swapSearches.has(lineId));
+    return this.swap.swapping(engine);
   }
 
-  /**
-   * Is the swap planner taking this train's line through, looking for a way, or about to (every train of a line it can
-   * take standing in a wait, and it hasn't tried since the track changed, or not lately): a stall isn't said for it
-   * then (stalls.ts; the user's (a), 2026-11-14). Tried and no plan found, it's said as before.
-   */
+  /** `SwapLines.swapHolds` (swap-lines.ts). */
   swapHolds(engine: number): boolean {
-    if (!this.enabled) return false;
-    if (this.swapping(engine)) return true;
-    const lineId = this.host.lineOf(engine);
-    if (lineId < 0) return false;
-    const info = this.line(lineId);
-    if (!info.engines.includes(engine) || !this.stalledForSwap(info, 0)) return false;
-    // (Only till the planner should have started (`SWAP_AFTER` from when the last of them began waiting, and a little):
-    // not started by then (a train turning, say, never asks it), the stall is said as before. Else held off for good,
-    // a stall a test waited for was never said.)
-    let since = -Infinity;
-    for (const e of info.engines) since = Math.max(since, this.states.get(e)?.waitSince ?? -Infinity);
-    if (this.sim.ticks - since > SWAP_AFTER + SWAP_GRACE) return false;
-    const tried = this.swapTried.get(lineId);
-    return !(tried && tried.failed && tried.revision === this.layout.revision && (tried.sig === this.swapSig(info) || this.sim.ticks - tried.at < SWAP_RETRY));
+    return this.swap.swapHolds(engine);
   }
 
-  /** May this train turn round nose to nose with one standing at the end of the line: the swap planner's turn. */
+  /** `SwapLines.turnsNose` (swap-lines.ts). */
   turnsNose(train: Train): boolean {
-    if (this.swaps.size === 0) return false;
-    const e = engineOf(train);
-    return this.swapMoveOf(e)?.turn ?? false;
+    return this.swap.turnsNose(train);
   }
 
-  private readonly swaps = new Map<number, SwapState>();
-  private readonly swapTried = new Map<number, { revision: number; at: number; failed: boolean; sig: string }>();
-
-  /** Where a line's trains stand, for the planner's tries (`swapTried`): each engine and its front piece and path. */
-  private swapSig(info: LineInfo): string {
-    let sig = "";
-    for (const e of info.engines) {
-      const t = this.sim.findCar(e)?.train;
-      const b = t?.bogies[0];
-      sig += `${e}:${b ? b.pieceId * 8 + b.pathIndex : -1};`;
-    }
-    return sig;
-  }
-  private readonly swapSearches = new Map<number, { s: OracleSearch; revision: number; engines: string; tick: number; searched: boolean; done: boolean }>();
-
-  /** A refuge's innermost piece (its buffer's neighbour, else any of its pieces): what a train stepping aside aims for. */
-  private innerOf(slot: Slot): number {
-    let any = -1;
-    for (const p of slot.pieces) {
-      any = p;
-      const piece = this.layout.getPiece(p);
-      if (!piece) continue;
-      const def = getPieceDef(piece.type, piece.flipped);
-      for (let c = 0; c < def.connectors.length; c++) {
-        const n = next(this.layout, p, c);
-        if (!n || this.layout.getPiece(n.pieceId)?.type.startsWith("buffer")) return p;
-      }
-    }
-    return any;
+  /** Is this train stepped aside, or letting another by from where it waits (`ASIDE`'s hand back waits for it)? */
+  asideNow(engine: number): boolean {
+    const st = this.states.get(engine);
+    return !!st && (st.aside !== null || st.lettingBy !== -1);
   }
 
   /**
@@ -2796,274 +1263,42 @@ export class Sections {
   }
 
   /**
-   * A passing loop's last free road, kept for a train coming the other way (docs/agents/routing-cases.md, fix 2): `way`
-   * takes the last free road of a loop whose every other road holds a train going the same way (it leaves by the same
-   * switch), while another of the line's trains wants that loop from the other side. Then the loop would be full one
-   * way and the other train could never pass (fuzz seeds 111, 126, 165): hold for it (its engine; −1: go).
+   * Hold a train (`wait`: what it waits for). `policy`: held by a rule of sections' own (the room rule, a loop's last road,
+   * a convoy, the swap planner, single-line working past a signal...: `policyHold`), not because its way is taken.
    */
-  private lastRoadFor(st: TrainState, info: LineInfo, way: Way): number {
-    const topo = info.topo;
-    if (way.dest < 0) return -1;
-    const d = topo.slots[way.dest];
-    if (d?.kind !== "road" || way.outBy < 0) return -1;
-    const roads = topo.loops[d.loop].roads;
-    for (const r of roads) {
-      if (r === way.dest) continue;
-      // (Each other road: a train of the line in it (or going to it) leaving by the same switch.)
-      let same = false;
-      const pieces = topo.slots[r].pieces;
-      for (const u of info.users) {
-        if (u === st.engine) continue;
-        const w = this.states.get(u);
-        const t = this.sim.findCar(u)?.train;
-        if (!t) continue;
-        const inIt = t.bogies.some((b) => pieces.has(b.pieceId));
-        if (w?.move && w.move.dest === r) same = w.move.outBy === way.outBy;
-        else if (inIt) same = this.headsTo(t, [topo.loops[d.loop].a, topo.loops[d.loop].b]) === way.outBy;
-        else continue;
-        break;
-      }
-      if (!same) return -1;
+  private hold(st: TrainState, wait: BlockWait, policy: string | null = null): void {
+    st.policy = policy;
+    st.waitSection = undefined;
+    if (!st.wait) {
+      st.waitSince = this.sim.ticks;
+      st.passedBy?.clear();
+    } else if ("engine" in st.wait && "engine" in wait && st.wait.engine >= 0 && wait.engine !== st.wait.engine) {
+      // (Held for another now: the one before went on first, or some other way round.)
+      (st.passedBy ??= new Set()).add(st.wait.engine);
     }
-    const loop = topo.loops[d.loop];
-    for (const u of info.users) {
-      // (Not for one that waits, by way of others or not, on this one: holding for it would be a ring of waits.)
-      if (u === st.engine || this.waitsFor(u, st.engine)) continue;
-      const t = this.sim.findCar(u)?.train;
-      // (Outside the loop, coming at it by the switch this one leaves by.)
-      if (t && !t.bogies.some((b) => roads.some((r) => topo.slots[r].pieces.has(b.pieceId)) || b.pieceId === loop.a || b.pieceId === loop.b) && this.headsTo(t, [loop.a, loop.b]) === way.outBy) {
-        return u;
-      }
-      const w = this.states.get(u);
-      if (!w || w.move || w.exitPiece < 0 || (w.slot >= 0 && roads.includes(w.slot))) continue;
-      const theirs = this.wayOn(w, info, { pieceId: w.exitPiece, entry: w.exitEntry });
-      if (!theirs || theirs.dest < 0 || theirs.dest === DEAD_END) continue;
-      const td = topo.slots[theirs.dest];
-      if (td?.kind === "road" && td.loop === d.loop && theirs.outBy >= 0 && theirs.outBy !== way.outBy) return u;
-    }
-    return -1;
-  }
-
-  /** Which of `ends` (switches) a train comes to first going forwards, points as set (−1: none within 12 pieces). */
-  private headsTo(t: Train, ends: readonly number[]): number {
-    const d = this.host.drive(t) < 0 ? -1 : 1;
-    const lead = d > 0 ? t.bogies[0] : t.bogies[t.bogies.length - 1];
-    const rev = d > 0 ? lead.reversed : !lead.reversed;
-    let p = lead.pieceId;
-    const piece = this.layout.getPiece(p);
-    if (!piece) return -1;
-    const path = getPieceDef(piece.type, piece.flipped).paths[lead.pathIndex];
-    let exit = rev ? path.from : (path.to ?? -1);
-    for (let i = 0; i < 12; i++) {
-      if (ends.includes(p)) return p;
-      const n = next(this.layout, p, exit);
-      if (!n) return -1;
-      p = n.pieceId;
-      const ways = waysFrom(this.layout, p, n.entry);
-      if (ways.length === 0) return -1;
-      exit = ways[0].exit;
-    }
-    return -1;
-  }
-
-  /**
-   * First come, first served (routing spec §5 rule 4, for sections and slots): a train of the line's network that has
-   * stood waiting at its slot's end `FIRST_COME_S` or more, and longer than this one, keeps what it waits for: the
-   * sections of its way and the loop (or line end) it goes to. A later ask for any of them waits for it (−1: none such).
-   * Without this a train going round non-stop could take the one free loop road each time it came by, and one waiting
-   * for that road stood for good (`ringLinesBothWays`). Not for one that waits, by way of others or not, for this one,
-   * nor one whose way runs into the slot this one stands in: then this one must go first.
-   */
-  private firstCome(st: TrainState, info: LineInfo, way: Way): number {
-    if (!this.fair) return -1;
-    // (Only between trains on passing loops' roads, for a loop road: what one going round non-stop takes each time.)
-    const topo = info.topo;
-    if (st.slot < 0 || topo.slots[st.slot]?.kind !== "road" || way.dest < 0 || topo.slots[way.dest]?.kind !== "road") return -1;
-    const now = this.sim.ticks;
-    const mine = st.wait && st.waitSince >= 0 ? st.waitSince : now;
-    let best = -1;
-    let bestSince = Infinity;
-    for (const u of info.users) {
-      if (u === st.engine) continue;
-      const w = this.states.get(u);
-      if (!w || w.move || !w.wait || w.slot < 0 || w.exitPiece < 0 || w.waitSince < 0 || topo.slots[w.slot]?.kind !== "road") continue;
-      if (w.wait.kind !== "section" && w.wait.kind !== "slot") continue;
-      if (now - w.waitSince < FIRST_COME_S * 120 || w.waitSince >= mine || w.waitSince >= bestSince) continue;
-      // (Waiting on this one by way of others: this one goes first. Straight on this one is fine: what this one holds
-      // of the stretch is let go behind it, and the slot it stands in is looked at below.)
-      if (!this.hasRoom(info, u) || (w.wait.engine !== st.engine && this.waitsFor(u, st.engine))) continue;
-      const theirs = this.wantOf(w, info);
-      if (!theirs || (st.slot >= 0 && theirs.slots.includes(st.slot))) continue;
-      if (theirs.slots.includes(way.dest)) {
-        best = u;
-        bestSince = w.waitSince;
-      }
-    }
-    return best;
-  }
-
-  /** What a waiting train wants (`firstCome`): the sections of its way on, and the slots it could go to at its end. */
-  private wantOf(w: TrainState, info: LineInfo): { sections: readonly number[]; slots: readonly number[] } | null {
-    const hit = this.wants.get(w.engine);
-    if (hit && hit.tick === w.askedAt && hit.topo === info.topo) return hit.want;
-    const way = this.wayOn(w, info, { pieceId: w.exitPiece, entry: w.exitEntry });
-    let want: { sections: readonly number[]; slots: readonly number[] } | null = null;
-    if (way && way.dest !== DEAD_END) {
-      const topo = info.topo;
-      let slots: number[] = [];
-      if (way.dest >= 0) {
-        const d = topo.slots[way.dest];
-        slots = d.kind === "road" ? [...topo.loops[d.loop].roads] : [way.dest];
-      } else {
-        // (Held short of the slot: the one the way comes to, and for a loop road both its roads.)
-        const last = way.steps[way.steps.length - 1];
-        const pw = last ? waysFrom(this.layout, last.pieceId, last.entry).find((x) => x.path === last.path) : undefined;
-        const n = last && pw ? next(this.layout, last.pieceId, pw.exit) : null;
-        const sl = n ? topo.slotOf.get(n.pieceId) : undefined;
-        if (sl !== undefined) slots = topo.slots[sl].kind === "road" ? [...topo.loops[topo.slots[sl].loop].roads] : [sl];
-      }
-      want = { sections: way.sections, slots };
-    }
-    this.wants.set(w.engine, { tick: w.askedAt, topo: info.topo, want });
-    return want;
-  }
-  private readonly wants = new Map<number, { tick: number; topo: Topology; want: { sections: readonly number[]; slots: readonly number[] } | null }>();
-
-  /** In a section with no move: the rest of its way to the slot ahead, unless a train of its line is on it, or coming. */
-  private recover(st: TrainState, info: LineInfo, train: Train, front: Cursor): boolean {
-    const { layout } = this;
-    const piece = layout.getPiece(front.pieceId);
-    if (!piece) return true;
-    const path = getPieceDef(piece.type, piece.flipped).paths[front.pathIndex];
-    const entry = front.reversed ? (path.to ?? -1) : path.from;
-    const mine = new Set(train.bogies.map((b) => b.pieceId));
-    // (Trains with no room standing in this section are the end of the line for one that has room: a dead end short
-    // of them; it waits where it stands for them.)
-    const section = info.topo.sectionOf.get(front.pieceId);
-    const short = this.hasRoom(info, st.engine) && section !== undefined ? this.heldIn(info, section, st.engine) : null;
-    if (short) for (const p of mine) short.delete(p);
-    const way = this.wayOn(st, info, { pieceId: front.pieceId, entry }, front.pathIndex, short && short.size > 0 ? short : null);
-    // (No slot on its way to its stop (a stop on a ring with no passing loop): a line-mate on that way coming at it head on
-    // is in its way all the same. Held for it here, short of the points ahead (it stands short of them, `edge`), never on
-    // them where they'd meet: the user's rule, points are never a place to wait.)
-    if (!way) return info.users.length < 2 || !this.headOnAlong(st, info, train, { pieceId: front.pieceId, entry });
-    if (way.dest === DEAD_END) return this.deadEndWait(st, info, way);
-    const ahead = new Set(way.steps.map((s) => s.pieceId));
-    let along = info.loose.length > 0 || (info.oneWay && this.circling(st.engine)) ? this.alongOf(way.steps, info.topo) : null;
-    for (const u of info.users) {
-      if (u === st.engine) continue;
-      const t = this.sim.findCar(u)?.train;
-      if (!t || (short && !this.hasRoom(info, u))) continue;
-      // On its way ahead. (Unless it may follow it, going its way: see `follows`.)
-      if (t.bogies.some((b) => ahead.has(b.pieceId) && !mine.has(b.pieceId))) {
-        if (along && this.follows(info, st.engine, u) && this.sameWayAhead(u, along)) continue;
-        // (Coming out of a dead end: one standing ahead the same way, it follows.)
-        if (this.standing(u) && this.comingOut(st.engine) && this.sameWayAhead(u, along ?? (along = this.alongOf(way.steps, info.topo)))) continue;
-        if (this.stepAside(st, info, u, { pieceId: front.pieceId, entry, path: front.pathIndex })) return true;
-        return this.recoverWait(st, u, info);
-      }
-      // Coming the other way through it (its move's way runs over where this one stands, the other way round).
-      const m = this.states.get(u)?.move;
-      // (With one it may follow, only one heading out by the end it comes in by: two coming together at points the same
-      // way only follow.)
-      const exact = along !== null && this.follows(info, st.engine, u);
-      if (m && m.sections.some((x) => way.sections.includes(x)) && m.steps.some((s) => mine.has(s.pieceId) && way.steps.some((w) => w.pieceId === s.pieceId && (exact ? this.exitOf(s) === w.entry : w.entry !== s.entry)))) {
-        if (this.stepAside(st, info, u, { pieceId: front.pieceId, entry, path: front.pathIndex })) return true;
-        return this.recoverWait(st, u, info);
-      }
-    }
-    // (A train not on the line running on its way ahead: wait for it, as for one of the line's.)
-    for (const t of info.foreign) if (t.speed >= 1 && t.bogies.some((b) => ahead.has(b.pieceId) && !mine.has(b.pieceId))) return this.recoverWait(st, engineOf(t), info);
-    if (way.dest === -1) {
-      // (Held at a dead end's mouth: its way up to there is clear (nothing above stopped it); it comes up to the points
-      // outside the mouth and stands short of them.)
-      if (way.mouth) st.edge = this.edgeOn(way.steps);
-      const by = way.blockedBy !== -1 ? way.blockedBy : this.inWayOf(way, train, info);
-      if (this.stepAside(st, info, by, { pieceId: front.pieceId, entry, path: front.pathIndex })) return true;
-      return this.recoverWait(st, by, info);
-    }
-    // (A loop's last free road is kept for a train coming the other way: `lastRoadFor`.)
-    const keep = this.lastRoadFor(st, info, way);
-    if (keep !== -1) return this.recoverWait(st, keep, info);
-    // (Round its line's lap into a dead end: after a line-mate going round the other way, as `ask`.)
-    const against = this.lapYield(st, info, way);
-    if (against !== -1) return this.recoverWait(st, against, info);
-    this.grant(st, way);
-    return true;
-  }
-
-  /**
-   * The train in a way it can't take, when the way-finder doesn't name one: the first other train (of the line or
-   * not) on its steps or in the slot it would go to; −1 if none.
-   */
-  private inWayOf(way: Way, own: Train, info: LineInfo): number {
-    const pieces = new Set(way.steps.map((x) => x.pieceId));
-    for (const r of [...way.through, way.dest]) if (r >= 0) for (const p of info.topo.slots[r]?.pieces ?? []) pieces.add(p);
-    const t = trainOn(this.sim, pieces, { except: own });
-    return t ? engineOf(t) : -1;
-  }
-
-  /**
-   * A dead end ahead (see `DEAD_END`): it holds nothing new and waits where it is for the train its line has no room for
-   * (never turning back short of it, routing spec §16 Q3). Its stops past it can't be reached while the line is full.
-   */
-  private deadEndWait(st: TrainState, info: LineInfo, way: Way): false {
-    st.lastDead = way.deadEnd ?? null;
-    // (One the line has no room for is held for that: its card says how many loops to lay.)
-    this.hold(st, this.hasRoom(info, st.engine) ? { kind: "slot", engine: way.blockedBy } : this.roomWait(st, info));
-    return false;
-  }
-
-  /** The first train standing (not running) with an axle on `pieces`, other than `own`, by its name; −1: none. */
-  private standingOn(pieces: ReadonlySet<number>, own: Train | undefined): number {
-    const t = trainOn(this.sim, pieces, { except: own, standing: true });
-    return t ? engineOf(t) : -1;
-  }
-
-  /** The first train of the line it has no room for (other than `engine`), standing on the track; −1: none. */
-  private heldOf(info: LineInfo, engine: number): number {
-    for (const u of info.users) if (u !== engine && !this.hasRoom(info, u) && this.sim.findCar(u)) return u;
-    return -1;
-  }
-
-  /** A train in a section waits for `u` (a mutual wait is a stall: nothing lets either go, see stalls.ts). */
-  /**
-   * Its way to its stop meeting no slot (`wayOn` null): a line-mate on it, coming at it head on (not going its way ahead,
-   * `sameWayAhead`)? Then it's held for that one (`recoverWait`): true.
-   */
-  private headOnAlong(st: TrainState, info: LineInfo, train: Train, start: { pieceId: number; entry: number }): boolean {
-    const along = this.walkAlong(st, start, info.topo);
-    const mine = new Set(train.bogies.map((b) => b.pieceId));
-    for (const u of info.users) {
-      if (u === st.engine || info.loose.includes(u)) continue;
-      const t = this.sim.findCar(u)?.train;
-      if (!t || !t.bogies.some((b) => along.has(b.pieceId) && !mine.has(b.pieceId))) continue;
-      if (this.sameWayAhead(u, along)) continue;
-      // (Standing, turned away from it at the end of its way: not coming at it.)
-      if (this.host.drive(t) === 0) continue;
-      this.recoverWait(st, u, info);
-      return true;
-    }
-    return false;
-  }
-
-  private recoverWait(st: TrainState, u: number, info?: LineInfo): boolean {
-    // (A train the line has no room for stays where it is, held: the others treat it as the end of the line.)
-    if (info && !this.hasRoom(info, st.engine)) {
-      this.hold(st, this.roomWait(st, info));
-      return false;
-    }
-    this.hold(st, { kind: "section", engine: u });
-    return false;
-  }
-
-  private hold(st: TrainState, wait: BlockWait): void {
-    if (!st.wait) st.waitSince = this.sim.ticks;
+    if ("engine" in wait) st.passedBy?.delete(wait.engine);
+    st.stretch = undefined;
     st.wait = wait;
     this.refused++;
   }
 
-  private grant(st: TrainState, way: Way): void {
+  /**
+   * Grant a move by booking it (routing redesign step 5, §4.5): its pieces and paths (`movePieces`) taken in the shared
+   * table all or none. Another train holding a road on it that fouls (under its cars, or booked) refuses it: the train
+   * waits for that one, and false. Passed over: a train it may follow going the same way (`sharesWith`), as sections
+   * always let it.
+   */
+  private grant(st: TrainState, way: Way, info: LineInfo): boolean {
+    const pieces = this.moves.movePieces(st, way, info.topo);
+    if (st.trainId >= 0 && this.sim.trainCount > 1) {
+      const along = this.moves.alongOf(way.steps, info.topo);
+      const by = this.books.blockerOf(st.trainId, pieces, (id) => this.moves.sharesWith(st, info, way, along, id));
+      if (by !== -1) {
+        const t = this.sim.getTrain(by);
+        this.hold(st, { kind: "section", engine: t ? this.engineOfTrain(t) : -1 });
+        return false;
+      }
+    }
     const keys = new Set(way.steps.map((s) => s.pieceId * 8 + s.path));
     let aim = way.steps.length > 0 ? way.steps[way.steps.length - 1].pieceId : -1;
     if (way.dest >= 0)
@@ -3072,216 +1307,216 @@ export class Sections {
         break;
       }
     this.movesVer++;
-    st.move = { sections: way.sections, through: way.through, dest: way.dest, outBy: way.outBy, steps: way.steps, follow: (pieceId, path) => keys.has(pieceId * 8 + path), aim, since: this.sim.ticks };
+    st.move = { sections: way.sections, through: way.through, dest: way.dest, outBy: way.outBy, steps: way.steps, follow: (pieceId, path) => keys.has(pieceId * 8 + path), aim, since: this.sim.ticks, ...(way.thrown ? { thrown: way.thrown } : {}) };
+    if (st.trainId >= 0) this.books.book(st.trainId, pieces);
     st.wait = null;
     st.waitSince = -1;
     this.granted++;
     this.steerSoon.add(st.engine);
+    return true;
   }
 
   /**
-   * The train standing in (or coming to) the waiting point of the signal at this joint end (`Signal.at`), going its way,
-   * with no move granted on past it: −1 if none. The sim shows that signal red then, so the green the player sees is
-   * sections' grant (signals spec §3.2). Worked out once a tick, from where trains are as sections last looked.
+   * Held by a rule of sections' own (see `hold`), not because its way is taken: which (null: not so held). The booking
+   * core keeps these rules (routing redesign §4.5), so its shadow takes them as given, as the room rule.
    */
-  gateAt(ref: number): number {
-    this.refreshGate();
-    return this.gate.get(ref) ?? -1;
+  policyHold(engine: number): string | null {
+    if (this.heldForRoom(engine)) return "room";
+    if (this.swap.swapping(engine)) return "swap";
+    const st = this.states.get(engine);
+    if (!st) return null;
+    if (st.lettingBy !== -1 && st.asideHeld) return "aside";
+    return st.wait ? (st.policy ?? null) : null;
   }
 
   /**
-   * Is train `trainId` called on past the signal at `ref` (a connector at its mark's way out)? Its move granted into a line
-   * end behind a line-mate there that it follows in to turn behind (`followsInto`, the user's (a)), the signal on its way
-   * in or in that line end: the signal holds it out of the block the one ahead stands in, and the one ahead would stand
-   * for it for good (the user's yes to a call-on, 2026-11-14; the 11 signal fuzz seeds).
+   * Rule 3 for the reservation shadow (routing redesign §4.6): is `engine`'s granted move one it may follow on (all of
+   * it one-way for its network: `oneWayAlong`), and is plain piece `pieceId`, left by `exit`, on it the way it runs?
+   * Then every joint on it is a waiting point for the shadow, as the core lets it follow there. False with no move.
    */
-  callOnAt(ref: number, trainId: number): boolean {
-    if (!this.enabled || this.layout.signalCount === 0) return false;
-    // (Who's called on, worked out once a tick: the sim asks for each train at each red signal in sight.)
-    if (this.callOnTick !== this.sim.ticks) {
-      this.callOnTick = this.sim.ticks;
-      this.callOns.clear();
-      for (const st of this.states.values()) {
-        const m = st.move;
-        if (!m || m.dest < 0) continue;
-        const lineId = this.host.lineOf(st.engine);
-        if (lineId < 0) continue;
-        const info = this.line(lineId);
-        const sl = info.topo.slots[m.dest];
-        if (!sl) continue;
-        // (The user's narrow permissive working: into a waiting point behind the one train standing at its far signal,
-        // past the signal at its way in only (`permits`).)
-        if (sl.kind === "signal" && this.guardedIn(sl)) {
-          for (const u of info.users) {
-            if (u === st.engine || !this.follows(info, st.engine, u)) continue;
-            const w = this.permits(info, sl, st.engine, u);
-            if (w) {
-              this.callOns.set(st.trainId, { sl, m, refs: [w.back, this.layout.joinedConnector(w.back)] });
-              break;
-            }
-          }
-          continue;
+  followsOneWay(engine: number, pieceId: number, exit: number): boolean {
+    if (!RULE3) return false;
+    const m = this.states.get(engine)?.move;
+    if (!m) return false;
+    const lineId = this.host.lineOf(engine);
+    let info = lineId >= 0 ? this.lineInfo.get(lineId) : undefined;
+    if (!info) for (const x of this.lineInfo.values()) if (x.loose.includes(engine)) info = x;
+    if (!info?.managed || !this.circuits.rule3On(info)) return false;
+    const along = this.moves.alongOf(m.steps, info.topo);
+    if (!this.circuits.oneWayAlong(info, along)) return false;
+    const piece = this.layout.getPiece(pieceId);
+    if (!piece) return false;
+    const def = getPieceDef(piece.type, piece.flipped);
+    if (def.paths.length !== 1) return false;
+    const path = def.paths[0];
+    return along.get(pieceId) === (exit === path.from ? path.to : path.from);
+  }
+
+  /**
+   * Once a tick: the table brought up to date (`TrackBookings.now`), and the booking of a train sections no longer limit (the dispatcher took it back, it left its line) goes
+   * back. Its move, if any, stays as it was for the dispatcher's reading (`DISP_SECTIONS`).
+   */
+  private sweepBooked(): void {
+    const now = this.sim.ticks;
+    if (this.sweptAt === now) return;
+    this.sweptAt = now;
+    // (The table kept up every tick while anything is booked, so a booking goes back piece by piece behind each tail,
+    // none missed between asks.)
+    if (this.books.anyBooked()) this.books.now();
+    if (!this.books.anyBooked()) return;
+    for (const id of [...this.books.bookedTrains()]) {
+      const t = this.sim.getTrain(id);
+      // (Its own way (`ownWay`), kept up every tick it runs: let go once it isn't.)
+      const own = this.own.ownBooked.get(id);
+      if (own !== undefined) {
+        if (!t || now - own > 2) {
+          this.books.unbook(id);
+          this.own.ownBooked.delete(id);
         }
-        if (sl.kind !== "end") continue;
-        for (const u of info.users) {
-          if (u === st.engine) continue;
-          const b = this.sim.findCar(u)?.train;
-          if (b && b.bogies.some((x) => sl.pieces.has(x.pieceId)) && this.followsInto(info, m.dest, st.engine, u)) {
-            this.callOns.set(st.trainId, { sl, m });
-            break;
-          }
-        }
+        continue;
+      }
+      const st = t ? this.stateOfTrain(id) : undefined;
+      // (Gone, its lever off and not turning (F11: a parked train holds no far track), not limited by sections for two
+      // ticks (the dispatcher's again, off its line): given back.)
+      if (!t || !st || (this.host.drive(t) === 0 && t.turnback < 0) || now - (st.capAt ?? now) > 2) {
+        this.books.unbook(id);
+        if (st?.move && t && this.host.drive(t) === 0 && t.speed < 1) this.dropMove(st);
       }
     }
-    const c = this.callOns.get(trainId);
-    if (!c) return false;
-    if (c.refs) return c.refs.includes(ref);
-    const p = pieceOfRef(ref);
-    const q = pieceOfRef(this.layout.joinedConnector(ref));
-    return c.sl.pieces.has(p) || c.sl.pieces.has(q) || c.m.steps.some((x) => x.pieceId === p || x.pieceId === q);
   }
-  private callOnTick = -1;
-  private readonly callOns = new Map<number, { sl: Slot; m: Move; refs?: number[] }>();
+  private sweptAt = -1;
 
-  /** Goes up whenever `gateAt` would answer differently, or a move is granted or ends (the sim's aspects are worked out again only then). */
-  gateVersion(): number {
-    this.refreshGate();
-    // (And whenever a move is granted or ends: the router's way over points for a path signal follows the grant
-    // (`Router.pathWay`), so a train's path is worked out again then, though no train moved. Before, a train regranted
-    // onto a free loop road while every train stood kept the red its old way showed, for good (ring1, blocks2).)
-    return this.gateVer + this.movesVer;
+  /**
+   * Does train `trainId` stand in `section` (an axle there, as before) or hold a piece of it booked ahead (routing
+   * redesign step 5); with `along`, on that way? (By axles, not the cars' ends: a nose overhanging the first piece past
+   * a slot doesn't take the section; the booking's own check goes by cars and paths, `grant`.)
+   */
+  private holdsIn(trainId: number, section: number, topo: Topology, along?: ReadonlyMap<number, number>, engine = -1): boolean {
+    const t = this.sim.getTrain(trainId);
+    if (t?.bogies.some((b) => topo.sectionOf.get(b.pieceId) === section && (!along || along.has(b.pieceId)))) return true;
+    const booked = this.books.bookedOf(trainId);
+    if (booked.length === 0) {
+      // (Not limited by sections now (the dispatcher's again): its last move still counts, as before step 5.)
+      const st = engine >= 0 ? this.states.get(engine) : this.stateOfTrain(trainId);
+      return !!st?.move && st.move.sections.includes(section);
+    }
+    const table = this.books.now();
+    for (const b of booked) {
+      if (topo.sectionOf.get(b.pieceId) !== section || (along && !along.has(b.pieceId))) continue;
+      // (Booked and over it now, by a car's overhang alone: where it stands, counted by its axles above.)
+      if (table.holdsOn(b.pieceId).some((h) => h.key === trainId && h.kind === "under")) continue;
+      return true;
+    }
+    return false;
   }
+
+  /** Forget an engine's state, and give back what it booked. */
+  private forget(engine: number): void {
+    const st = this.states.get(engine);
+    if (!st) return;
+    if (st.trainId >= 0) this.books.unbook(st.trainId);
+    this.states.delete(engine);
+    this.holds.block.delete(engine);
+  }
+
+  /**
+   * A train's state, its `wait` the hold table's row (routing/holds.ts, routing redesign step 7): sections keep no wait
+   * of their own; the cards and stalls read it there.
+   */
+  private stateFor(st: Omit<TrainState, "wait">): TrainState {
+    const block = this.holds.block;
+    const e = st.engine;
+    block.delete(e);
+    return Object.defineProperty(st, "wait", {
+      get: () => block.get(e) ?? null,
+      set: (w: BlockWait | null) => {
+        if (w) block.set(e, w);
+        else block.delete(e);
+      },
+      enumerable: true,
+    }) as TrainState;
+  }
+
+  /** The engine sections know a train by: its line's engine, else its first engine. */
+  private engineOfTrain(t: Train): number {
+    for (const car of t.cars) if (car.kind === "engine" && this.states.has(car.id)) return car.id;
+    return engineOf(t);
+  }
+
+  /**
+   * A move given up (off its way, turned, the track or its lever changed): its booking goes back (all but what's under
+   * it). `arrived`: come to its far slot, the booking left to go back behind its tail.
+   */
+  private dropMove(st: TrainState, arrived = false): void {
+    st.move = null;
+    this.movesVer++;
+    if (!arrived && st.trainId >= 0) this.books.unbook(st.trainId);
+  }
+
+  /** The sections state of the train with this id (a lookup kept a tick). */
+  private stateOfTrain(trainId: number): TrainState | undefined {
+    if (this.byTrainTick !== this.sim.ticks || this.byTrainSize !== this.states.size) {
+      this.byTrainTick = this.sim.ticks;
+      this.byTrainSize = this.states.size;
+      this.byTrain.clear();
+      for (const st of this.states.values()) this.byTrain.set(st.trainId, st);
+    }
+    const st = this.byTrain.get(trainId);
+    return st && st.trainId === trainId ? st : undefined;
+  }
+  private readonly byTrain = new Map<number, TrainState>();
+  private byTrainTick = -1;
+  private byTrainSize = -1;
+
   private movesVer = 0;
 
-  private refreshGate(): void {
-    if (this.gateTick === this.sim.ticks) return;
-    this.gateTick = this.sim.ticks;
-    const now = this.gateNext;
-    now.clear();
-    if (this.enabled && this.layout.signalCount > 0)
-      for (const st of this.states.values()) {
-        if (st.slot < 0 || st.exitPiece < 0) continue;
-        const sl = st.topo.slots[st.slot];
-        if (!sl) continue;
-        // (A waiting point's signal; or a signal the player put at the far end of another slot (a loop road's, a line
-        // end's), facing out of it: held at its end, the train is held at that signal too, and it shows red to it.)
-        let mark = sl.kind === "signal" ? (signalWayOut(sl, connectorRef(st.exitPiece, st.exitEntry))?.mark ?? -1) : -1;
-        if (sl.kind !== "signal") {
-          const at = this.layout.joinedConnector(connectorRef(st.exitPiece, st.exitEntry));
-          if (at !== -1 && sl.pieces.has(pieceOfRef(at)) && this.layout.signalAt(at)) mark = at;
-        }
-        if (mark === -1 || this.ownsAhead(st)) continue;
-        const t = this.sim.getTrain(st.trainId);
-        if (!t || t.derailed || !t.bogies.some((b) => sl.pieces.has(b.pieceId))) continue;
-        now.set(mark, t.id);
-      }
-    if (this.enabled && this.layout.signalCount > 0) for (const c of this.convoyMarks.values()) if (c.mark !== -1 && !now.has(c.mark)) now.set(c.mark, c.trainId);
-    let same = now.size === this.gate.size;
-    if (same) for (const [k, v] of now) if (this.gate.get(k) !== v) same = false;
-    if (same) return;
-    this.gateNext = this.gate;
-    this.gate = now;
-    this.gateVer++;
+  /**
+   * The pieces of the ways sections have booked for trains on no line (hand-run trains: their moves' steps), by piece:
+   * the train (engine) booked over it. The dispatcher grants no road one of them is booked onto (`HAND_BOOKED`).
+   */
+  handWaits(): { engine: number; by: number; since: number; pieces: ReadonlySet<number> }[] {
+    const out: { engine: number; by: number; since: number; pieces: ReadonlySet<number> }[] = [];
+    if (!this.enabled) return out;
+    for (const st of this.states.values()) {
+      if (st.waitSection === undefined || st.wait?.kind !== "section" || st.waitSince < 0 || this.host.lineOf(st.engine) >= 0) continue;
+      out.push({ engine: st.engine, by: st.wait.engine, since: st.waitSince, pieces: sectionPieces(st.topo, st.waitSection) });
+    }
+    return out;
   }
-  private gateTick = -1;
-  private gateVer = 0;
-  private gate = new Map<number, number>();
-  private gateNext = new Map<number, number>();
 
   /**
-   * Where a signal would let a line's trains follow each other (signals spec §7): a train of a line standing at its
-   * slot's end for `FOLLOW_HINT_S` or more, waiting for a train of its line that's going the same way through the stretch
-   * ahead, on a stretch long enough to split (plain track for the longest train, and room, either side of a joint). The
-   * joint end nearest the middle of that run (facing the way they go), or −1. Looked at by the game now and then (once
-   * a second, till told).
+   * (`handWaits` above: trains on no line (hand-run) held by sections for a section, and the train (engine) named, since
+   * when (tick), the section's pieces. The dispatcher gives them a turn (`HAND_TURN`).)
    */
-  followSpot(): number {
-    if (!this.enabled) return -1;
+  handBooked(): ReadonlyMap<number, number> {
+    const out = new Map<number, number>();
+    if (!this.enabled) return out;
     for (const st of this.states.values()) {
-      const w = st.wait;
-      if (!w || (w.kind !== "section" && w.kind !== "slot") || st.slot < 0 || st.exitPiece < 0 || st.waitSince < 0) continue;
-      const line = this.host.lineOf(st.engine);
-      if (line < 0 || this.host.lineOf(w.engine) !== line) continue;
-      const info = this.lineInfo.get(line);
-      if (!info?.managed) continue;
-      const way = this.wayOn(st, info, { pieceId: st.exitPiece, entry: st.exitEntry });
-      if (!way) continue;
-      // (The one it waits for: going through the stretch ahead its way, or the other way, as its move has it.)
-      const lead = this.states.get(w.engine)?.move;
-      let same = false;
-      let against = false;
-      if (lead)
-        for (const x of lead.steps) {
-          const y = way.steps.find((z) => z.pieceId === x.pieceId);
-          if (!y) continue;
-          if (y.entry === x.entry) same = true;
-          else against = true;
-        }
-      // (Seen going ahead its way during this wait: noted, by when the wait began.)
-      if (same && !against) this.sawLead.set(st.engine, st.waitSince);
-      if (this.sawLead.get(st.engine) !== st.waitSince || this.sim.ticks - st.waitSince < FOLLOW_HINT_S * SIM_HZ) continue;
-      // (Not one coming back toward it now: into its slot or its loop, or through the stretch the other way.)
-      if (lead) {
-        const here = st.topo.slots[st.slot];
-        const dest = lead.dest >= 0 ? st.topo.slots[lead.dest] : undefined;
-        if (against || lead.dest === st.slot || lead.through.includes(st.slot) || (dest && here.kind === "road" && dest.kind === "road" && dest.loop === here.loop)) continue;
-      }
-      let longest = 0;
-      for (const u of info.users) {
-        const t = this.sim.findCar(u)?.train;
-        if (t) longest = Math.max(longest, trainLength(t));
-      }
-      const spot = this.splitAt(way.steps, longest + ROAD_MARGIN);
-      if (spot !== -1) return spot;
-    }
-    return -1;
-  }
-
-  /** Trains seen waiting while the train they wait for went ahead their way (by engine: that wait's start, `waitSince`). */
-  private readonly sawLead = new Map<number, number>();
-
-  /** The joint end along these steps with plain track at least `need` either side, nearest the middle; −1: none. */
-  private splitAt(steps: readonly Step[], need: number): number {
-    const { layout } = this;
-    const len: number[] = [];
-    const plain: boolean[] = [];
-    for (const x of steps) {
-      plain.push(!branches(layout, x.pieceId));
-      len.push(lengthOfPath(layout, x.pieceId, x.path));
-    }
-    const before: number[] = [];
-    let run = 0;
-    for (let k = 0; k < steps.length; k++) {
-      run = plain[k] ? run + len[k] : 0;
-      before.push(run);
-    }
-    const after: number[] = new Array(steps.length).fill(0);
-    run = 0;
-    for (let k = steps.length - 1; k >= 0; k--) {
-      after[k] = run;
-      run = plain[k] ? run + len[k] : 0;
-    }
-    let best = -1;
-    let bestD = Infinity;
-    for (let k = 0; k < steps.length - 1; k++) {
-      if (!plain[k] || before[k] < need || after[k] < need) continue;
-      const w = waysFrom(layout, steps[k].pieceId, steps[k].entry).find((x) => x.path === steps[k].path);
-      if (!w) continue;
-      const ref = connectorRef(steps[k].pieceId, w.exit);
-      if (layout.signalAt(ref)) continue;
-      const d = Math.abs(before[k] - after[k]);
-      if (d < bestD) {
-        bestD = d;
-        best = ref;
+      if (!st.move || this.host.lineOf(st.engine) >= 0) continue;
+      // (Only a loop's road it's booked into: there a routed train granted in would meet it with no way past. Its way on
+      // elsewhere, a ring's track it runs round ahead of a routed one, is no road taken (ring fuzz seeds 1 and 6: taken,
+      // the routed trains came to half their stops).)
+      const dest = st.move.dest >= 0 ? st.topo.slots[st.move.dest] : undefined;
+      if (!dest || dest.kind !== "road") continue;
+      // (The slot it's booked to (a loop's road), whole.)
+      if (st.move.dest >= 0) for (const p of st.topo.slots[st.move.dest]?.pieces ?? []) if (!out.has(p)) out.set(p, st.engine);
+      // (Past the last step, by the road its path there takes: the points' road it's booked onto.)
+      const last = st.move.steps[st.move.steps.length - 1];
+      const lp = last ? this.layout.getPiece(last.pieceId) : undefined;
+      if (last && lp) {
+        const path = getPieceDef(lp.type, lp.flipped).paths[last.path];
+        const exit = path ? (path.from === last.entry ? path.to : path.from) : null;
+        const n = exit === null || exit === undefined || exit < 0 ? null : next(this.layout, last.pieceId, exit);
+        if (n && !out.has(n.pieceId)) out.set(n.pieceId, st.engine);
       }
     }
-    return best;
+    return out;
   }
 
   /** Steering for a train holding a move: its way (`follow`), aimed at a piece of the slot it goes to. */
   steerHint(engine: number): { follow: AvoidTest; aim: number } | undefined {
     if (!this.enabled) return undefined;
-    const sw = this.swapMoveOf(engine);
+    const sw = this.swap.swapMoveOf(engine);
     if (sw) return sw.way ? { follow: sw.way.follow, aim: sw.way.aim } : undefined;
     const m = this.states.get(engine)?.move;
     return m && m.aim !== -1 ? { follow: m.follow, aim: m.aim } : undefined;
@@ -3294,7 +1529,7 @@ export class Sections {
   awaitingGrant(engine: number): boolean {
     if (!this.enabled) return false;
     // (The swap planner's mover: steered the planned way.)
-    if (this.swapMoveOf(engine)?.way) return false;
+    if (this.swap.swapMoveOf(engine)?.way) return false;
     const st = this.states.get(engine);
     return !!st && !st.move;
   }
@@ -3308,7 +1543,7 @@ export class Sections {
     const lineId = this.host.lineOf(engine);
     if (lineId < 0) return null;
     const info = this.line(lineId);
-    return info.managed && info.more > 0 ? { more: info.more, trains: info.engines.length, spare: info.spareCut, parked: info.parked, other: info.other, pinned: this.loopCount.get(lineId)?.pinnedLoop ?? false } : null;
+    return info.managed && info.more > 0 ? { more: info.more, trains: info.engines.length, spare: info.spareCut, parked: info.parked, other: info.other, pinned: this.room.loopCount.get(lineId)?.pinnedLoop ?? false } : null;
   }
 
   /**
@@ -3320,11 +1555,11 @@ export class Sections {
     const lineId = this.host.lineOf(engine);
     if (lineId < 0) return -1;
     const info = this.line(lineId);
-    const loops = this.loopCount.get(lineId);
+    const loops = this.room.loopCount.get(lineId);
     if (!info.managed || !loops) return -1;
     const { topo, set } = loops;
     let found = -1;
-    for (const t of info.foreign) {
+    for (const t of this.othersOf(info)) {
       if (t.speed >= 1) continue;
       const onRoad = t.bogies.some((x) => {
         const sl = topo.slotOf.get(x.pieceId);
@@ -3353,34 +1588,86 @@ export class Sections {
     return st.lastDead.has(target);
   }
 
+  /** Why a train is held (null: it isn't). */
   /**
-   * The train (its id) a train on no line stands short of where a line is managed (`clearCap`), waiting for it however
-   * long; null: none.
+   * Waiting at a waiting point for trains coming at it on a long single track shared by lines (the user's map1,
+   * 2026-11-16: five lines on one stretch of sixteen waiting points and no passing place; two lines' trains waited
+   * there nearly all the time): the stretch's pieces, in the order it would run them, and how many lines use it (its
+   * own, and those with a train on it, a move over it or a stop on it). For its card: where a passing loop helps. Only
+   * a stretch of `SINGLE_TRACK_SECTIONS` sections or more, used by two lines or more. Null: none such.
    */
-  clearWait(trainId: number): number | null {
-    const c = this.clearBy.get(trainId);
-    return c && c.tick >= this.sim.ticks - 1 && this.sim.getTrain(c.by) ? c.by : null;
+  singleTrack(engine: number): { pieces: readonly number[]; lines: number } | null {
+    if (!this.enabled) return null;
+    const st = this.states.get(engine);
+    const stretch = st?.stretch;
+    if (!st || !stretch || st.move || !st.wait) return null;
+    const topo = st.topo;
+    const sections = new Set<number>();
+    for (const p of stretch.keys()) {
+      const x = topo.sectionOf.get(p);
+      if (x !== undefined) sections.add(x);
+    }
+    if (sections.size < SINGLE_TRACK_SECTIONS) return null;
+    const own = this.host.lineOf(engine);
+    const lines = new Set<number>(own >= 0 ? [own] : []);
+    for (const [u, w] of this.states) {
+      const l = this.host.lineOf(u);
+      if (l < 0 || lines.has(l)) continue;
+      const t = this.sim.findCar(u)?.train;
+      if ((t && t.bogies.some((b) => stretch.has(b.pieceId))) || w.move?.steps.some((x) => stretch.has(x.pieceId)) || this.host.stopPieces(l).some((p) => stretch.has(p))) lines.add(l);
+    }
+    return lines.size >= 2 ? { pieces: [...stretch.keys()], lines: lines.size } : null;
   }
 
-  /** Why a train is held (null: it isn't). */
   /**
    * The train it's letting by, stepped aside into a spare siding or platform for it (the user's A1, `stepAside`): for
    * its card ("Letting the Red line by"). −1: none.
    */
   lettingBy(engine: number): number {
     if (!this.enabled) return -1;
-    return this.states.get(engine)?.lettingBy ?? -1;
+    const st = this.states.get(engine);
+    if (!st) return -1;
+    if (st.lettingBy !== -1) return st.lettingBy;
+    return this.standsAside(st);
+  }
+
+  /**
+   * A train standing in a refuge of its line (`refugesOf`: a spare siding or platform, none of its stops) waiting for
+   * another train: the one it lets by, for its card (or −1). Sections' own step-aside (`lettingBy`) isn't kept in a
+   * save, so a game loaded with a train standing aside said only "Waiting for the … train" (a user's map, 2026-11-16:
+   * a train in a ring's spare dead end, "unclear why"). Only for the card: what the train does is sections' own.
+   */
+  private standsAside(st: TrainState): number {
+    const w = st.wait;
+    if (st.slot < 0 || !w || (w.kind !== "slot" && w.kind !== "section") || w.engine < 0 || w.engine === st.engine) return -1;
+    const lineId = this.host.lineOf(st.engine);
+    const train = this.sim.findCar(st.engine)?.train;
+    if (lineId < 0 || !train || train.speed >= 1) return -1;
+    if (!this.room.refugesOf(lineId, st.topo, trainLength(train)).includes(st.slot)) return -1;
+    if (st.topo.slots[st.slot].pieces.has(this.host.target(st.engine))) return -1;
+    return w.engine;
   }
 
     waitOf(engine: number): BlockWait | null {
     if (!this.enabled) return null;
     const w = this.states.get(engine)?.wait ?? null;
     // (Let in since it was held: no longer held for room, though it hasn't asked again yet.)
-    if (w?.kind === "room") {
-      const lineId = this.host.lineOf(engine);
-      if (lineId >= 0 && this.line(lineId).admitted.has(engine)) return null;
-    }
-    return w;
+    return w?.kind === "room" && this.admittedNow(engine) ? null : w;
+  }
+
+  /** Has its line room for it now (let in since it was held for room)? */
+  admittedNow(engine: number): boolean {
+    const lineId = this.host.lineOf(engine);
+    return lineId >= 0 && this.line(lineId).admitted.has(engine);
+  }
+
+  /**
+   * How many other trains have held this one in its present wait and gone on since (the card: "Waiting for the line to
+   * Teasel End: 3 trains have gone first"; Wren's map, 2026-11-18, its card named each in turn). 0: none, or not waiting.
+   */
+  goneFirst(engine: number): number {
+    const st = this.states.get(engine);
+    return st?.wait ? (st.passedBy?.size ?? 0) : 0;
   }
 
   /** Where a train's front is (a slot id, or −1 in a section) and its move, for tests. */
@@ -3401,38 +1688,57 @@ export class Sections {
     // (Just come onto it, in the order of their ids when several come at once: the newest last. The line first looked at,
     // those it had already, as a save keeps them (`restorePlace`), aren't new: the same one stays the newest, and its
     // player isn't told again.)
-    const was = this.seenOn.get(lineId);
-    const fresh = engines.filter((e) => (was !== undefined && !was.has(e)) || !this.joinedAt.has(e)).sort((a, b) => a - b);
-    for (const e of fresh) this.joinedAt.set(e, ++this.joins);
-    if (fresh.length > 0 || !was || was.size !== engines.length) this.seenOn.set(lineId, new Set(engines));
+    const fresh = this.room.seen(lineId, engines);
     let longest = 0;
     for (const e of engines) {
-      // (Car ids grow as trains are put down: the order they came to the track.)
-      if (!this.firstSeen.has(e)) this.firstSeen.set(e, e);
       const t = this.sim.findCar(e)?.train;
       if (t) longest = Math.max(longest, trainLength(t));
+      // (Stopped by the player, its levers off, and standing: a move it was granted is let go, and it asks again once
+      // it's sent on (`reachOf` isn't asked for a train with no drive). Kept, it held the way it was granted for good: a
+      // user's map (2026-11-16), a hopper train stopped in a balloon loop by the quarry with its move to the forest yard
+      // granted, and a timber train waited for it ever after, "Stuck: the train parked by the quarry is in the way",
+      // though it stood nowhere on its way.)
+      const st = t && t.speed < 1 ? this.states.get(e) : undefined;
+      if (st?.move && this.host.drive(t!) === 0) {
+        this.dropMove(st);
+        st.askedAt = -Infinity;
+        st.frontKey = -1;
+      }
     }
     // (Sharing its network with other lines: one topology for them all (for the longest train of any), and their trains
     // work the single track with its own.)
-    const net = this.network().get(lineId);
+    const net = this.nets.network().get(lineId);
     const topo = net ? net.topo : topologyOf(this.layout, longest);
     // (A line of one train with only signals' waiting points on its ways, sharing a network with a line managed here: it
     // takes its turns with theirs (`turns`). Else it was a train not on their line, never asked to wait, and one of
     // theirs whose way it kept crossing waited for good: 2026-11-06, a mill's hopper shuttle and a towns line.)
-    const turns = (l: number) => !!net && this.host.live(l).length === 1 && net.lines.some((x) => x !== l && this.loopsOn(x, topo) >= 0);
-    const loops = engines.length >= 2 || net || (this.shared && engines.length === 1 && this.sim.trainCount > 1) ? this.loopsOn(lineId, topo, turns(lineId)) : -1;
+    // (Each line's trains and loops looked up once in this call, not again for every peer's `turns`: `keptLoops`.)
+    this.room.forgetKept();
+    const turns = (l: number) => !!net && this.room.liveNow(l).length === 1 && net.lines.some((x) => x !== l && this.room.loopsNow(x, topo) >= 0);
+    const loops = engines.length >= 2 || net || (this.shared && engines.length === 1 && this.sim.trainCount > 1) ? this.room.loopsNow(lineId, topo, turns(lineId)) : -1;
     const peers: number[] = [];
-    if (net && loops >= 0) for (const l of net.lines) if (l !== lineId && this.loopsOn(l, topo, turns(l)) >= 0) peers.push(...this.host.live(l));
+    if (net && loops >= 0) for (const l of net.lines) if (l !== lineId && this.room.loopsNow(l, topo, turns(l)) >= 0) peers.push(...this.room.liveNow(l));
+    this.room.forgetKept();
     // (Trains on no line with their levers on, on the network's slots and sections: they work its single track too.)
     // (And those about to come onto them, short of the points: `comesInto`.)
     const loose: number[] = [];
     const looseTrains: Train[] = [];
     if (this.shared && loops >= 0 && this.sim.trainCount > engines.length + peers.length) {
-      const regions = new Set<number>(this.loopCount.get(lineId)?.regions ?? EMPTY);
-      if (net) for (const l of net.lines) for (const r of this.loopCount.get(l)?.regions ?? EMPTY) regions.add(r);
+      const regions = this.room.regionsOn(lineId, net);
       for (const t of this.sim.trains()) {
-        if (t.derailed || this.host.drive(t) === 0 || !t.cars.some((c) => c.kind === "engine")) continue;
-        if (t.cars.some((c) => c.kind === "engine" && this.host.lineOf(c.id) >= 0)) continue;
+        // (An engine, none of its engines on a line, and driven: the cheap looks first, in one pass over its cars.)
+        if (t.derailed) continue;
+        let engine = false;
+        let onLine = false;
+        for (const c of t.cars) {
+          if (c.kind !== "engine") continue;
+          engine = true;
+          if (this.host.lineOf(c.id) >= 0) {
+            onLine = true;
+            break;
+          }
+        }
+        if (!engine || onLine || this.host.drive(t) === 0) continue;
         if (!t.bogies.some((b) => regions.has(regionOf(topo, b.pieceId) ?? NaN)) && !this.comesInto(t, topo, regions)) continue;
         loose.push(engineOf(t));
         looseTrains.push(t);
@@ -3441,248 +1747,38 @@ export class Sections {
     const managed = loops >= 0 && (engines.length >= 2 || peers.length > 0 || loose.length > 0);
     let admitted: Set<number> = new Set();
     let blocked: ReadonlySet<number> = EMPTY;
-    let foreign: Train[] = [];
     let more = 0;
     let spareCut = false;
     let parked = false;
     let other = false;
     let oneWay = false;
     if (managed) {
-      // Every other train on the track (another line's, or one standing on its own) is in the way where it stands.
-      const mine = new Set([...engines, ...peers].map((e) => this.sim.findCar(e)?.train.id ?? -1));
-      for (const t of looseTrains) mine.add(t.id);
-      for (const t of this.sim.trains()) if (!t.derailed && !mine.has(t.id)) foreign.push(t);
-      // Which trains it has room for: kept once given (a train is never left without room mid-way), more let in as
-      // room allows, in the order they came to the line. Room: a train more than its passing loops (and one more for
-      // its two ends: `roomOf`), less the loops a standing train it has no room for (or one not on the line) takes a
-      // road of.
-      admitted = this.admitted.get(lineId) ?? new Set();
-      this.admitted.set(lineId, admitted);
-      for (const e of [...admitted]) if (!engines.includes(e)) admitted.delete(e);
-      // (Worked out afresh every `CHECK_TICKS`, or as soon as a train comes onto or leaves the line, or the track or the
-      // trains not on the line change; in between, as last worked out.)
-      const key = `${engines.join(",")}|${foreign.map((t) => t.id).join(",")}`;
-      const last = this.slow.get(lineId);
-      if (last && last.key === key && last.topo === topo && this.sim.ticks % CHECK_TICKS !== 0) {
-        blocked = last.blocked;
-        more = last.more;
-        spareCut = last.spareCut;
-        parked = last.parked;
-        other = last.other;
-        oneWay = last.oneWay;
-      } else {
-        const order = [...engines].sort((a, b) => this.firstSeen.get(a)! - this.firstSeen.get(b)!);
-        // (The loops whose roads hold a train standing that has no room (`adm`: those with room), or one not on the line.)
-        // (Only its own loops: one on another line's way is none of its room.)
-        const own = this.loopCount.get(lineId)?.set ?? EMPTY;
-        let byParked = false;
-        const roadsHeld = (adm: ReadonlySet<number>) => {
-          const b = new Set<number>();
-          byParked = false;
-          // (One of its own it has no room for counts moving or not: it's held, and stops where it is.)
-          const mark = (t: Train, moving = false) => {
-            if (!moving && t.speed >= 1) return;
-            for (const x of t.bogies) {
-              const sl = topo.slotOf.get(x.pieceId);
-              if (sl !== undefined && topo.slots[sl].kind === "road" && own.has(topo.slots[sl].loop)) b.add(topo.slots[sl].loop);
-            }
-          };
-          for (const e of engines) {
-            if (adm.has(e)) continue;
-            const t = this.sim.findCar(e)?.train;
-            if (t) mark(t, true);
-          }
-          // (Loops a train not on the line stands on: lost to the line however many it lays, whoever else is there.)
-          const lineHeld = new Set(b);
-          b.clear();
-          for (const t of foreign) {
-            const before = b.size;
-            mark(t);
-            // (Whether every one of them is another line's, running it: then it's "another train", not a parked one.)
-            if (b.size > before && !(t.cars.some((c) => c.kind === "engine" && this.host.lineOf(c.id) >= 0) && this.host.drive(t) !== 0)) byParked = true;
-          }
-          const gone = b.size;
-          for (const x of lineHeld) b.add(x);
-          return { b, gone };
-        };
-        // (Every train working its track going round circuits one way (none could ever meet another head on: they only
-        // follow, `follows`): room for all of them, however many loops (the user, 2026-11-02: a line of 3 on a ring with
-        // one loop was held "too many", though they could just follow round). Else a train more than its loops, and
-        // one more for its ends.)
-        oneWay = this.oneWayRound([...engines, ...peers, ...loose]);
-        // (The line's two ends are waiting places too, where its longest train fits in each: with a passing loop, they
-        // make room for a train more (3 trains on one loop: 4 places, the free one moving round like the gap in a
-        // sliding puzzle; stalls-verify 2026-11-10). Not with no loop: no train passes then. Nor with a loop pinned so
-        // each road is one way, or one a train not on the line stands on: there the trains can't trade places so.)
-        const ends = this.endsOn(lineId, topo, longest) >= 2 && [...own].every((l) => topo.loops[l].into.every((x) => x.length > 1)) ? 1 : 0;
-        // (Spare sidings and platforms off its way (the user's A1): each a place a train steps aside into to let one by,
-        // a train more.)
-        const refuges = this.refugesOf(lineId, topo, longest).length;
-        const roomOf = (adm: ReadonlySet<number>) => {
-          if (oneWay) return engines.length;
-          const h = roadsHeld(adm);
-          return Math.max(1, loops - h.b.size + 1 + (loops >= 1 && h.gone === 0 ? ends : 0) + refuges);
-        };
-        // (Passing loops to lay for all its trains, past those a train not on the line stands on; 0 if it has room
-        // for them all once its own held trains are let in.)
-        const toLay = (gone: number) => {
-          const free = loops - gone;
-          const need = engines.length - 1 - (gone === 0 ? ends : 0) - free;
-          return engines.length < 2 ? 0 : free < 1 ? Math.max(1, need) : Math.max(0, need);
-        };
-        // (Let in first those whose holding would block most: one in a section holds the single track; one at a line end
-        // holds its stop; one standing on a loop's road costs only that loop, and is let in last.)
-        const where = (e: number): number => {
-          const t = this.sim.findCar(e)?.train;
-          if (!t) return 9;
-          let road = false;
-          let end = false;
-          let sec = false;
-          for (const x of t.bogies) {
-            const sl = topo.slotOf.get(x.pieceId);
-            if (sl === undefined || topo.slots[sl].kind === "signal") sec = true;
-            else if (topo.slots[sl].kind === "road") road = true;
-            else end = true;
-          }
-          return sec ? 0 : end ? 1 : road ? 2 : 3;
-        };
-        // (The newest last: the one held when room runs out is the one just put on the line. The player put it there,
-        // and can take it off again (its card's Remove, or picked up).)
-        const newest = (a: number, b: number) => (this.joinedAt.get(a) ?? 0) - (this.joinedAt.get(b) ?? 0);
-        // (Those whose holding would block most first, as `where` says; of those alike, the newest last.)
-        const byWhere = (a: number, b: number) => where(a) - where(b) || newest(a, b);
-        // (Not one standing where a train let in is on its way to: the other has it; this one is the end of its way.)
-        const inWay = (e: number, adm: ReadonlySet<number>): boolean => {
-          const t = this.sim.findCar(e)?.train;
-          if (!t) return false;
-          for (const u of adm) {
-            const m = this.states.get(u)?.move;
-            if (!m) continue;
-            const dest = m.dest >= 0 ? topo.slots[m.dest]?.pieces : undefined;
-            if (t.bogies.some((b) => m.steps.some((x) => x.pieceId === b.pieceId) || !!dest?.has(b.pieceId))) return true;
-          }
-          return false;
-        };
-        // Let in as many as there's room for, counting the room one frees itself (one standing alone on a loop's road
-        // gives that loop back once let in). Twice round: one let in may make room for one passed over before.
-        const fill = (adm: Set<number>, not = -1) => {
-          const asked = order.filter((e) => !adm.has(e) && e !== not).sort(byWhere);
-          for (const e of [...asked, ...asked]) {
-            if (adm.has(e) || inWay(e, adm)) continue;
-            adm.add(e);
-            if (adm.size > roomOf(adm)) adm.delete(e);
-          }
-        };
-        fill(admitted);
-        // (A train just come with no room for it: the player's told once a line what the line has room for.)
-        if (this.onFull && !this.toldFull.has(lineId) && fresh.some((e) => !admitted.has(e))) {
-          this.toldFull.add(lineId);
-          const room = roomOf(admitted);
-          this.onFull(lineId, room, engines.length, Math.max(1, toLay(roadsHeld(admitted).gone)));
-        }
-        // Too many for the room left (a train came to stand on a loop's road): one gives up its room, never mid-way (only
-        // one standing with no move, never one in a section: held there it'd block the line). The one whose giving up
-        // lets the most run (others may be let in then), then one at a line end, then the one that came last.
-        const stops = new Set(this.host.stopPieces(lineId));
-        const onStop = (e: number) => !!this.sim.findCar(e)?.train.bogies.some((b) => stops.has(b.pieceId));
-        for (let k = 0; k < engines.length && admitted.size > roomOf(admitted); k++) {
-          // (One still running in a slot is weighed too: if it's the best, the others wait for it to stand.)
-          const can = [...admitted].filter((e) => {
-            const st = this.states.get(e);
-            if (st?.move) return false;
-            const w = where(e);
-            return w === 1 || w === 2;
-          });
-          let best: { e: number; adm: Set<number>; n: number } | null = null;
-          for (const e of can) {
-            const adm = new Set(admitted);
-            adm.delete(e);
-            fill(adm, e);
-            const n = adm.size <= roomOf(adm) ? adm.size : -1;
-            // (Of those letting as many run: one off its stops first (held on a stop, that stop is lost to the others).)
-            // (Of those letting as many run: one off its stops first (held on a stop, that stop is lost to the others),
-            // then by where it stands, then the newest.)
-            const cmp = !best ? -1 : n !== best.n ? best.n - n : onStop(e) !== onStop(best.e) ? (onStop(e) ? 1 : -1) : where(e) !== where(best.e) ? where(e) - where(best.e) : newest(best.e, e);
-            const better = cmp < 0;
-            if (better) best = { e, adm, n };
-          }
-          if (!best || (this.sim.findCar(best.e)?.train.speed ?? 0) >= 1) break;
-          admitted.clear();
-          for (const e of best.adm) admitted.add(e);
-        }
-        // One standing at a line end with no move gives its room to more than one held on loops' roads (each gives its
-        // loop back once let in). Looked at every `CHECK_TICKS`.
-        if (this.sim.ticks % CHECK_TICKS === 0 && admitted.size < engines.length)
-          for (const e of [...admitted]) {
-            const st = this.states.get(e);
-            if ((st?.move) || where(e) !== 1 || (this.sim.findCar(e)?.train.speed ?? 1) >= 1) continue;
-            const adm = new Set(admitted);
-            adm.delete(e);
-            fill(adm, e);
-            if (adm.size <= admitted.size || adm.size > roomOf(adm)) continue;
-            admitted.clear();
-            for (const x of adm) admitted.add(x);
-            break;
-          }
-        const held = roadsHeld(admitted);
-        blocked = held.b;
-        // A loop with a train not on the line standing on each of its roads cuts the line in two: no loop laid elsewhere
-        // gets a train past it. Only moving one of those trains does.
-        for (const l of own) {
-          let roads = 0;
-          let taken = 0;
-          for (const sl of topo.slots) {
-            if (sl.kind !== "road" || sl.loop !== l) continue;
-            roads++;
-            if (foreign.some((t) => t.speed < 1 && t.bogies.some((x) => sl.pieces.has(x.pieceId)))) taken++;
-          }
-          if (roads > 0 && taken === roads) spareCut = true;
-        }
-        // (So does one left standing, lever off, in a section on its way: on the single track there.)
-        const way = this.loopCount.get(lineId)?.way ?? EMPTY;
-        for (const t of foreign)
-          if (t.speed < 1 && this.host.drive(t) === 0 && t.bogies.some((x) => way.has(x.pieceId) && topo.sectionOf.has(x.pieceId))) spareCut = true;
-        // (Loops to lay: enough for its trains with its ends (`toLay`), past those a train not on the line stands on.
-        // Its own held trains count as trains: once there's room they're let in and give their loop back.)
-        if (engines.length > admitted.size) more = toLay(held.gone);
-        parked = held.gone > 0;
-        other = parked && !byParked;
-        this.slow.set(lineId, { key, topo, blocked, more, spareCut, parked, other, oneWay });
-      }
+      // (The room rule (room.ts): which trains it has room for, and what holds the rest.)
+      this.room.admit(lineId, engines, peers, loose, looseTrains, topo, loops, longest, fresh);
+      const v = this.room.verdict;
+      admitted = v.admitted;
+      blocked = v.blocked;
+      more = v.more;
+      spareCut = v.spareCut;
+      parked = v.parked;
+      other = v.other;
+      oneWay = v.oneWay;
       // Trains gone from the line give up what they held.
-      for (const [e, st] of this.states) if (this.host.lineOf(e) === lineId && !engines.includes(e)) this.states.delete(st.engine);
+      for (const [e, st] of this.states) if (this.host.lineOf(e) === lineId && !engines.includes(e)) this.forget(st.engine);
     }
-    const zone = { slots: new Map<number, number>(), sections: new Map<number, number>() };
-    if (managed) for (const t of foreign) if (t.speed >= 1) this.zoneOf(t, topo, zone);
-    info = { engines, users: peers.length + loose.length > 0 ? [...engines, ...peers, ...loose] : engines, loose, topo, loops, admitted, managed, blocked, more, oneWay, foreign, spareCut, parked, other, zone };
+    const users = peers.length + loose.length > 0 ? [...engines, ...peers, ...loose] : engines;
+    const userTrains = new Set<number>();
+    for (const e of users) {
+      const t = this.sim.findCar(e)?.train;
+      if (t) userTrains.add(t.id);
+    }
+    info = { engines, users, loose, topo, loops, admitted, managed, blocked, more, oneWay, userTrains, spareCut, parked, other };
     this.lineInfo.set(lineId, info);
     if (managed) {
       this.managedTick = this.sim.ticks;
       if (this.sim.ticks % 3 === 0) this.cutMoves(info);
     }
     return info;
-  }
-
-  /**
-   * The road of a loop a train on no line coming at it from outside through switch `sw` (one of its two) takes: the way
-   * the points rest (−1: not known).
-   */
-  private restRoad(topo: Topology, loop: Loop, sw: number): number {
-    const { layout } = this;
-    const piece = layout.getPiece(sw);
-    if (!piece) return -1;
-    const def = getPieceDef(piece.type, piece.flipped);
-    for (let c = 0; c < def.connectors.length; c++) {
-      const n = next(layout, sw, c);
-      const sl = n ? topo.slotOf.get(n.pieceId) : undefined;
-      if (sl !== undefined && (sl === loop.roads[0] || sl === loop.roads[1])) continue;
-      const ways = waysFrom(layout, sw, c);
-      if (ways.length === 0) continue;
-      const w = ways.length > 1 ? ways[(this.host.restsAt?.(sw) ?? layout.switchState(sw)) % ways.length] : ways[0];
-      const m = next(layout, sw, w.exit);
-      return (m && topo.slotOf.get(m.pieceId)) ?? -1;
-    }
-    return -1;
   }
 
   /** Does its line have room for `u`, one of the line's users (its own train, or one of a line sharing its network)? */
@@ -3695,191 +1791,36 @@ export class Sections {
   }
 
   /**
-   * Lines sharing track (single-line working across lines): lines whose ways run through a slot or section in common
-   * (in the topology for the longest train of any line) are one network, transitively. Each such line's trains use one
-   * topology, for the network's longest train, and ask for their moves among every train of the network's lines (its
-   * `users`), so two lines' trains meet at a passing loop, taking its different roads, as one line's do. A line on
-   * track of its own isn't in it: it runs exactly as before. Worked out again only when the track, the pins, the lines'
-   * stops or their trains change (a key per tick: a few lookups a line); nothing with fewer than two trains on lines.
+   * The trains not working `info`'s track (not one of its `users`): on no line off its network, another line's that
+   * isn't a peer, parked. Each holds track in the table like any other: under its cars, and, running, its own way ahead
+   * (`ownWay`, routing redesign §3.10). Before step 9 sections kept them as a list a line (`foreign`) and guessed where
+   * a running one would go next, any way at the points (`zoneOf`).
    */
-  private network(): ReadonlyMap<number, { topo: Topology; lines: readonly number[] }> {
-    if (this.netTick === this.sim.ticks) return this.netOf;
-    this.netTick = this.sim.ticks;
-    this.netOf = this.shared ? this.networkNow() : NO_NETWORK;
-    return this.netOf;
+  private othersOf(info: LineInfo): Train[] {
+    const out: Train[] = [];
+    if (this.sim.trainCount <= info.userTrains.size) return out;
+    for (const t of this.sim.trains()) if (!t.derailed && !info.userTrains.has(t.id)) out.push(t);
+    return out;
   }
-  private netTick = -1;
-  private netOf: ReadonlyMap<number, { topo: Topology; lines: readonly number[] }> = new Map();
 
-  private networkNow(): ReadonlyMap<number, { topo: Topology; lines: readonly number[] }> {
-    const engines: number[] = [];
+  /**
+   * A train not working `info`'s track (`othersOf`; not `own`) holding a piece `on` takes, in the table: under its cars
+   * (`kind` "under"), booked ahead (its own way: "ahead"), or either; `standing` or `moving` only, if asked. Its engine
+   * (or first car); −1: none.
+   */
+  private otherOn(info: LineInfo, on: (pieceId: number) => boolean, opts: { own?: Train; kind?: HoldKind; standing?: boolean; moving?: boolean } = {}): number {
+    if (this.sim.trainCount <= info.userTrains.size) return -1;
+    const table = this.books.now();
     for (const t of this.sim.trains()) {
-      if (t.derailed) continue;
-      for (const car of t.cars)
-        if (car.kind === "engine" && this.host.lineOf(car.id) >= 0) {
-          engines.push(car.id);
-          break;
-        }
-    }
-    if (engines.length < 2) return NO_NETWORK;
-    const longest = new Map<number, number>();
-    for (const e of engines) {
-      const l = this.host.lineOf(e);
-      const len = trainLength(this.sim.findCar(e)!.train);
-      longest.set(l, Math.max(longest.get(l) ?? 0, Math.ceil((len + ROAD_MARGIN) / 16)));
-    }
-    if (longest.size < 2) return NO_NETWORK;
-    let pins = "";
-    for (const id of this.layout.pinnedIds()) pins += `,${id}:${this.layout.switchState(id)}`;
-    const lines = [...longest.keys()].sort((a, b) => a - b);
-    let key = `${this.layout.revision}${pins}${marksKey(this.layout)}`;
-    for (const l of lines) key += `|${l}:${longest.get(l)}:${this.host.stopPieces(l).join(",")}`;
-    if (this.net?.key === key) return this.net.of;
-    // (Regions, in the topology for the longest train of all: those its ways run through.)
-    let all = 0;
-    for (const n of longest.values()) all = Math.max(all, n);
-    const wide = topologyOf(this.layout, all * 16 - ROAD_MARGIN);
-    const regions = new Map<number, Set<number>>();
-    for (const l of lines) {
-      const r = new Set<number>();
-      for (const p of this.wayOf(l)) {
-        const x = regionOf(wide, p);
-        if (x !== null) r.add(x);
+      if (t.derailed || t === opts.own || info.userTrains.has(t.id)) continue;
+      if ((opts.standing && t.speed >= 1) || (opts.moving && t.speed < 1)) continue;
+      for (const p of table.piecesOf(t.id)) {
+        if (!on(p)) continue;
+        if (opts.kind && !table.holdsOn(p).some((h) => h.key === t.id && h.kind === opts.kind)) continue;
+        return engineOf(t);
       }
-      regions.set(l, r);
     }
-    // (Joined where they share one, transitively.)
-    const root = new Map<number, number>(lines.map((l) => [l, l]));
-    const find = (l: number): number => {
-      while (root.get(l) !== l) l = root.get(l)!;
-      return l;
-    };
-    for (let i = 0; i < lines.length; i++)
-      for (let j = i + 1; j < lines.length; j++) {
-        const a = regions.get(lines[i])!;
-        const b = regions.get(lines[j])!;
-        let shared = false;
-        for (const x of a)
-          if (b.has(x)) {
-            shared = true;
-            break;
-          }
-        if (shared) root.set(find(lines[j]), find(lines[i]));
-      }
-    const groups = new Map<number, number[]>();
-    for (const l of lines) {
-      const g = groups.get(find(l)) ?? [];
-      g.push(l);
-      groups.set(find(l), g);
-    }
-    const of = new Map<number, { topo: Topology; lines: readonly number[] }>();
-    for (const g of groups.values()) {
-      if (g.length < 2) continue;
-      let n = 0;
-      for (const l of g) n = Math.max(n, longest.get(l)!);
-      const topo = topologyOf(this.layout, n * 16 - ROAD_MARGIN);
-      for (const l of g) of.set(l, { topo, lines: g });
-    }
-    this.net = { key, of };
-    return of;
-  }
-  private net: { key: string; of: ReadonlyMap<number, { topo: Topology; lines: readonly number[] }> } | null = null;
-
-  /**
-   * The speed a train may run at to stop short of the nearest other train ahead of it (Infinity: none within its
-   * stopping distance). For trains on no line, where a line is managed: the line's trains keep out of its way, and it
-   * doesn't run into them while they do.
-   */
-  private clearCap(train: Train, among: readonly Train[] | null = null, own = true): number {
-    const net = this.host.drive(train);
-    if (net === 0 || train.turnback >= 0) return Infinity;
-    const c = this.front(train, net < 0);
-    const lead = net < 0 ? train.cars[train.cars.length - 1] : train.cars[0];
-    const gap = 2 * CAR_SPECS[lead.kind].bogieInset + COUPLER_GAP;
-    const look = stopDistance(train.speed) + gap + 4 * CLEAR_STEP;
-    const others: Train[] = [];
-    if (among) {
-      for (const t of among) if (t !== train && !t.derailed) others.push(t);
-    } else
-      for (const t of this.sim.trains()) if (t !== train && !t.derailed) others.push(t);
-    if (others.length === 0) return Infinity;
-    const held = own ? this.clearHeld.get(train.id) : undefined;
-    if (own) this.clearHeld.delete(train.id);
-    let walked = 0;
-    for (let k = 0; walked <= look; k++) {
-      if (k > 0) {
-        advanceCursor(this.layout, c, CLEAR_STEP, null, clearAdv);
-        walked += clearAdv.moved;
-      }
-      const len = lengthOfPath(this.layout, c.pieceId, c.pathIndex);
-      const g = c.reversed ? len - c.s : c.s;
-      for (const t of others)
-        for (const b of t.bogies) {
-          if (b.pieceId !== c.pieceId || b.pathIndex !== c.pathIndex) continue;
-          const gb = b.reversed ? len - b.s : b.s;
-          if (Math.abs(gb - g) <= CLEAR_STEP) {
-            const room = walked - gap;
-            // (Within a step of it: as good as there; the sim may hold it touching.)
-            if (room > CLEAR_STEP) {
-              // (Edging up as the one ahead edges on, still close behind it: the wait goes on, since it began.)
-              if (held !== undefined && room <= 2 * CLEAR_STEP) this.clearHeld.set(train.id, held);
-              return Math.sqrt(2 * ACCELERATION * (room - CLEAR_STEP));
-            }
-            // (A line's train: it waits there, its line's sections say when it goes.)
-            if (!own) return 0;
-            // (A train on no line: it waits for that one, however long (routing spec §16 Q3), saying who for.)
-            this.clearHeld.set(train.id, held ?? this.sim.ticks);
-            this.clearBy.set(train.id, { by: t.id, tick: this.sim.ticks });
-            if (this.clearBy.size > 4 * this.sim.trainCount) for (const [id, c] of this.clearBy) if (c.tick < this.sim.ticks - 1) this.clearBy.delete(id);
-            return 0;
-          }
-        }
-      if (k > 0 && (clearAdv.status !== ADV_OK || clearAdv.moved === 0)) return Infinity;
-    }
-    return Infinity;
-  }
-
-  /**
-   * A train not on the line, running: the slots and sections it's in, and those it may run into next (each way out of
-   * a switch it comes to, as the line can't tell where it's going), into `zone`.
-   */
-  private zoneOf(t: Train, topo: Topology, zone: { slots: Map<number, number>; sections: Map<number, number> }): void {
-    const { layout } = this;
-    const id = engineOf(t);
-    const mark = (pieceId: number): string => {
-      const sl = topo.slotOf.get(pieceId);
-      if (sl !== undefined) {
-        zone.slots.set(sl, id);
-        return `s${sl}`;
-      }
-      const sc = topo.sectionOf.get(pieceId);
-      if (sc !== undefined) {
-        zone.sections.set(sc, id);
-        return `c${sc}`;
-      }
-      return "";
-    };
-    const here = new Set<string>();
-    for (const b of t.bogies) here.add(mark(b.pieceId));
-    const net = this.host.drive(t);
-    if (net === 0) return;
-    const c = this.front(t, net < 0);
-    const piece = layout.getPiece(c.pieceId);
-    if (!piece) return;
-    const path = getPieceDef(piece.type, piece.flipped).paths[c.pathIndex];
-    // (On ahead into the next slot or section, and the one past that: far enough to stop for it.)
-    const todo: { pieceId: number; exit: number; depth: number; region: string }[] = [{ pieceId: c.pieceId, exit: c.reversed ? path.from : (path.to ?? -1), depth: 0, region: mark(c.pieceId) }];
-    const seen = new Set<number>();
-    for (let k = 0; k < SEARCH && todo.length; k++) {
-      const at = todo.pop()!;
-      const n = next(layout, at.pieceId, at.exit);
-      if (!n || seen.has(n.pieceId * 8 + n.entry)) continue;
-      seen.add(n.pieceId * 8 + n.entry);
-      const region = mark(n.pieceId);
-      const depth = region !== at.region && !here.has(region) ? at.depth + 1 : at.depth;
-      if (depth > 2) continue;
-      for (const w of waysFrom(layout, n.pieceId, n.entry, () => false)) todo.push({ pieceId: n.pieceId, exit: w.exit, depth, region });
-    }
+    return -1;
   }
 
   /**
@@ -3888,13 +1829,16 @@ export class Sections {
    * held ones (they stop where they are): a granted way has no other train of the line with room moving on it, and one
    * not on the line moving is waited for elsewhere.
    */
+  /**
+   * A move given up for a train standing on its way ahead (a line-mate it was let follow that has stopped, one the line
+   * has no room for, one put down there, a train on no line): it asks again (§6 F11). Since step 5 nothing else takes
+   * a booking back: the zones guessed for trains not on the line (their running into a move's way) no longer cut it,
+   * the booking keeps it. Checked every 3 ticks.
+   */
   private cutMoves(info: LineInfo): void {
     let any = false;
     const movers = info.loose.length > 0 ? [...info.admitted, ...info.loose] : info.admitted;
-    for (const e of movers) {
-      const m = this.states.get(e)?.move;
-      if (m) any = true;
-    }
+    for (const e of movers) if (this.states.get(e)?.move) any = true;
     if (!any) return;
     const standing: Train[] = [];
     // (One of its own with no room counts moving or not: it's held, and stops where it is.)
@@ -3902,9 +1846,8 @@ export class Sections {
       const t = this.sim.findCar(e)?.train;
       if (t && (t.speed < 1 || !this.hasRoom(info, e))) standing.push(t);
     }
-    for (const t of info.foreign) if (t.speed < 1) standing.push(t);
-    const zoned = info.zone.slots.size + info.zone.sections.size > 0;
-    if (standing.length === 0 && !zoned) return;
+    for (const t of this.othersOf(info)) if (t.speed < 1) standing.push(t);
+    if (standing.length === 0) return;
     for (const e of movers) {
       const st = this.states.get(e);
       const m = st?.move;
@@ -3923,342 +1866,17 @@ export class Sections {
       for (let k = from; k < m.steps.length; k++) if (!mine.has(m.steps[k].pieceId)) ahead.add(m.steps[k].pieceId);
       if (m.dest >= 0) for (const p of st.topo.slots[m.dest]?.pieces ?? []) if (!mine.has(p)) ahead.add(p);
       if (ahead.size === 0) continue;
-      // (Or a train not on the line running into its way: the slot it's going to, or a section it holds.)
-      const intoZone = zoned && ((m.dest >= 0 && info.zone.slots.has(m.dest)) || m.sections.some((x) => info.zone.sections.has(x)) || m.through.some((x) => info.zone.slots.has(x)));
-      if (!intoZone && !standing.some((t) => t !== own && t.bogies.some((b) => ahead.has(b.pieceId)))) continue;
-      { st.move = null; this.movesVer++; }
+      if (!standing.some((t) => t !== own && t.bogies.some((b) => ahead.has(b.pieceId)))) continue;
+      this.dropMove(st);
       st.askedAt = -Infinity;
       st.frontKey = -1;
       this.cut++;
     }
   }
 
-  /**
-   * The lap of `engine`'s line (the user's lap rule, 2026-11-13): where two or more of its trains go round a ring of its
-   * way with no passing loop on it (dead ends off it allowed), the way round its first train (by engine) goes, as it
-   * was first found. Plans for its trains keep to it (`Lap`): one put down the other way round turns in a dead end off
-   * the ring and comes out going round with the others, so they follow one another, never meeting head on (branch 2×
-   * opposed). Undefined where there's none.
-   */
-  /**
-   * A line-mate going round its line's lap the other way (`againstLap`) while this one, going round with it, asks to go
-   * into a dead end off the ring: that one (−1: none). It goes first: it turns there to go round with the rest; this one
-   * turned there first comes out facing it, with nowhere to turn (branch 2× opposed: both stood for good).
-   */
-  private lapYield(st: TrainState, info: LineInfo, way: Way): number {
-    const lap = this.lapFor(st.engine);
-    if (!lap || way.dest < 0 || info.topo.slots[way.dest]?.kind !== "end" || this.againstLap(st.engine, lap)) return -1;
-    for (const u of info.users) if (u !== st.engine && !info.loose.includes(u) && this.againstLap(u, lap)) return u;
-    return -1;
-  }
-
-  /** Is train `u` going round the ring of `lap` the other way (its front on the ring, heading against it)? */
-  private againstLap(u: number, lap: Lap): boolean {
-    const t = this.sim.findCar(u)?.train;
-    if (!t) return false;
-    const net = this.host.drive(t);
-    if (net === 0) return false;
-    const f = this.front(t, net < 0);
-    const piece = this.layout.getPiece(f.pieceId);
-    if (!piece) return false;
-    const path = getPieceDef(piece.type, piece.flipped).paths[f.pathIndex];
-    return lap.against(f.pieceId, f.reversed ? path.from : (path.to ?? -1));
-  }
-
-  /** `lapFor`, for the router (its walk's plans keep to the same lap). */
-  lapRule(engine: number): Lap | undefined {
-    return this.enabled ? this.lapFor(engine) : undefined;
-  }
-
-  private lapFor(engine: number): Lap | undefined {
-    const lineId = this.host.lineOf(engine);
-    if (lineId < 0) return undefined;
-    // (Lines sharing its track (`network`) go round one lap: the user's (a) is about trains on one track, not line labels.)
-    const lines = this.network().get(lineId)?.lines ?? [lineId];
-    const first = Math.min(...lines);
-    const hit = this.laps.get(first);
-    if (hit && hit.revision === this.layout.revision && hit.lines === lines.join(",") && (hit.lap || this.sim.ticks === hit.at)) return hit.lap ?? undefined;
-    const engines: number[] = [];
-    for (const l of lines) engines.push(...this.host.live(l));
-    const lap = engines.length < 2 ? null : this.findLap(lines, engines);
-    this.laps.set(first, { revision: this.layout.revision, lines: lines.join(","), at: this.sim.ticks, lap });
-    return lap ?? undefined;
-  }
-  private readonly laps = new Map<number, { revision: number; lines: string; at: number; lap: Lap | null }>();
-
-  /** `lapFor`'s walk: round the ring from the first of `engines` on it going, the way it goes. */
-  private findLap(lines: readonly number[], engines: readonly number[]): Lap | null {
-    const { layout } = this;
-    const way = new Set<number>();
-    for (const l of lines) for (const p of this.wayOf(l)) way.add(p);
-    const ends = deadEndsOf(layout);
-    const ring = (p: number) => way.has(p) && !ends.regionOf.has(p);
-    for (const e of [...engines].sort((a, b) => a - b)) {
-      const t = this.sim.findCar(e)?.train;
-      if (!t) continue;
-      // (Standing (put down, not yet going): its engine's end first, the way it'll go.)
-      const f = this.front(t, this.host.drive(t) < 0);
-      if (!ring(f.pieceId)) continue;
-      const piece = layout.getPiece(f.pieceId);
-      if (!piece) continue;
-      const path = getPieceDef(piece.type, piece.flipped).paths[f.pathIndex];
-      const exit0 = f.reversed ? path.from : (path.to ?? -1);
-      if (exit0 < 0) continue;
-      const outs = new Map<number, number>([[f.pieceId, exit0]]);
-      let at = f.pieceId;
-      let exit = exit0;
-      let closed = false;
-      for (let k = 0; k < SEARCH; k++) {
-        const n = next(layout, at, exit);
-        if (!n) break;
-        if (n.pieceId === f.pieceId) {
-          closed = n.entry !== exit0;
-          break;
-        }
-        // (On round the ring: of the ways on, those onto ring pieces. Two: a passing loop on it, no lap.)
-        const ws = waysFrom(layout, n.pieceId, n.entry).filter((w) => {
-          const m = next(layout, n.pieceId, w.exit);
-          return !!m && ring(m.pieceId);
-        });
-        if (ws.length !== 1 || outs.has(n.pieceId)) break;
-        outs.set(n.pieceId, ws[0].exit);
-        at = n.pieceId;
-        exit = ws[0].exit;
-      }
-      if (!closed) continue;
-      return {
-        id: `lap:${lines.join(",")}:${layout.revision}:${f.pieceId}:${exit0}`,
-        against: (p, x) => {
-          const o = outs.get(p);
-          if (o === undefined || o === x) return false;
-          const m = next(layout, p, x);
-          return !!m && ring(m.pieceId);
-        },
-      };
-    }
-    return null;
-  }
-
-  /** A line's ends (end slots on its way) its longest train, `length` mm, fits in. */
-  private endsOn(lineId: number, topo: Topology, length: number): number {
-    const way = this.loopCount.get(lineId)?.way;
-    if (!way) return 0;
-    let n = 0;
-    for (const sl of topo.slots) {
-      if (sl.kind !== "end" || sl.length < length) continue;
-      for (const p of sl.pieces)
-        if (way.has(p)) {
-          n++;
-          break;
-        }
-    }
-    return n;
-  }
-
-  /**
-   * Can trains going either way along the line come into a refuge through its mouth piece (its end `into` toward the
-   * refuge)? A wye's leg, or a branch off a wye's straight across: from both its other ends. Not a siding off plain
-   * points: only those coming at the points from their stem can run in, and with no train following another into a line
-   * end (the user's decision 4) the same train would always be the one to step aside and never reach its far stop.
-   */
-  private bothWaysIn(mouth: number, into: number): boolean {
-    const piece = this.layout.getPiece(mouth);
-    if (!piece) return false;
-    const def = getPieceDef(piece.type, piece.flipped);
-    const from = new Set<number>();
-    for (const path of def.paths) {
-      if (path.to === into && path.from !== into) from.add(path.from);
-      if (path.from === into && path.to !== undefined && path.to !== null && path.to !== into) from.add(path.to);
-    }
-    return from.size >= 2;
-  }
-  /**
-   * Coming out of a refuge off plain points (`mouth`, come onto by its end `into`... the way it leaves by), the line
-   * end it runs on to and turns in: does it hold two trains of `length` mm one behind the other? Off plain points, only
-   * trains heading one way run into a refuge; the one that stepped aside gets by only by following its line-mate into
-   * that end and turning behind it (`followsInto`, the user's (a)). Fuzz seed 7: that end too short, it never got by.
-   */
-  private convoyEndPast(topo: Topology, mouth: number, into: number, length: number): boolean {
-    // (Out of the refuge: through the points from the end that leads into it, on as the track goes to a line end.)
-    const piece = this.layout.getPiece(mouth);
-    if (!piece) return false;
-    const def = getPieceDef(piece.type, piece.flipped);
-    const out = def.paths.find((q) => q.from === into || q.to === into);
-    if (!out) return false;
-    // (On every way the points give, through passing loops too: any line end there that holds two will do (fuzz seed
-    // 125: out of the spare end and back through two loops to the far end, to turn behind the train there).)
-    const seen = new Set<number>();
-    const stack: { pieceId: number; exit: number; k: number }[] = [{ pieceId: mouth, exit: out.from === into ? (out.to ?? -1) : out.from, k: 0 }];
-    while (stack.length > 0) {
-      const at = stack.pop()!;
-      if (at.exit < 0 || at.k >= SEARCH) continue;
-      const n = next(this.layout, at.pieceId, at.exit);
-      if (!n) continue;
-      const key = n.pieceId * 8 + n.entry;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const sl = topo.slotOf.get(n.pieceId);
-      if (sl !== undefined && topo.slots[sl].kind === "end") {
-        if (topo.slots[sl].length >= 2 * length + FOLLOW_ROOM) return true;
-        continue;
-      }
-      for (const w of waysFrom(this.layout, n.pieceId, n.entry)) stack.push({ pieceId: n.pieceId, exit: w.exit, k: at.k + 1 });
-    }
-    return false;
-  }
-
-  /**
-   * A line's refuges (the user's A1, 2026-11-13): spare sidings and platforms off its way where a train of it can step
-   * aside to let another by. Line ends (end slots) not on its way, joined to it where trains going either way can run
-   * in (`bothWaysIn`), that its longest train fits, with no industry on them (no depot piece) and no line's stop: their
-   * slots. Worked out per topology and line way.
-   */
-  private refugesOf(lineId: number, topo: Topology, length: number): readonly number[] {
-    const way = this.loopCount.get(lineId)?.way;
-    if (!way) return NO_SLOTS;
-    const key = `${lineId}|${length}`;
-    const hit = this.refugeCache.get(topo)?.get(key);
-    if (hit && hit.way === way) return hit.slots;
-    const out: number[] = [];
-    // (Off plain points, only trains heading one way run in; the one that stepped aside gets by only by following its
-    // line-mate into a line end and turning behind it (`followsInto`, the user's (a)): only where one of the line's ends
-    // holds two of its trains. Else none (fuzz seed 7: its end too short, the one that stepped aside never got by).)
-    for (let i = 0; i < topo.slots.length; i++) {
-      const sl = topo.slots[i];
-      if (sl.kind !== "end" || sl.length < length) continue;
-      let onWay = false;
-      let spare = true;
-      let joined = false;
-      for (const p of sl.pieces) {
-        if (way.has(p)) onWay = true;
-        if (this.layout.getPiece(p)?.type.startsWith("depot")) spare = false;
-        const piece = this.layout.getPiece(p);
-        if (!piece) continue;
-        const def = getPieceDef(piece.type, piece.flipped);
-        for (let c = 0; c < def.connectors.length; c++) {
-          const n = next(this.layout, p, c);
-          if (n && !sl.pieces.has(n.pieceId) && way.has(n.pieceId) && (this.bothWaysIn(n.pieceId, n.entry) || this.convoyEndPast(topo, n.pieceId, n.entry, length))) joined = true;
-        }
-      }
-      if (!onWay && spare && joined) out.push(i);
-    }
-    let m = this.refugeCache.get(topo);
-    if (!m) this.refugeCache.set(topo, (m = new Map()));
-    m.set(key, { way, slots: out });
-    return out;
-  }
-
-  /** Is a loop on its line's way pinned so it's no passing place (see `findLoops`)? */
-  private pinnedLoopOn(engine: number): boolean {
-    return this.loopCount.get(this.host.lineOf(engine))?.pinnedLoop ?? false;
-  }
-
-  /**
-   * Passing loops on a line's ways between its stops (−1: none of its ways touch a slot: it's left alone). `shared`:
-   * signals' waiting points count as slots too (a one-train line taking turns in a network: see `line`).
-   */
-  private loopsOn(lineId: number, topo: Topology, shared = false): number {
-    const stops = this.host.stopPieces(lineId);
-    const hit = this.loopCount.get(lineId);
-    // (Kept by its stops, the track's revision and the topology (pinning a loop's switches changes it, not the track's
-    // revision). Only the count depends on `shared`, so both are worked out at once: `line` asks for a line both ways
-    // in a tick (`turns`), and keyed by `shared` too it was worked out afresh at every ask.)
-    if (hit && hit.topo === topo && hit.revision === this.layout.revision && hit.slotCount === topo.slots.length && sameNumbers(hit.stops, stops)) {
-      hit.n = shared ? hit.withSignals : hit.plain;
-      return hit.n;
-    }
-    const loops = new Set<number>();
-    const way = this.wayOf(lineId);
-    let slots = 0;
-    let signalSlots = 0;
-    for (const piece of way) {
-      const s = topo.slotOf.get(piece);
-      if (s === undefined) continue;
-      // (A waiting point alone doesn't make a line managed: an oval with signals is the sim's block working, §3.4.)
-      // (Sharing a network with other lines, signals' waiting points count too: it takes its turns with theirs.)
-      if (topo.slots[s].kind !== "signal") slots++;
-      else signalSlots++;
-      if (topo.slots[s].kind === "road") loops.add(topo.slots[s].loop);
-    }
-    const plain = slots === 0 ? -1 : loops.size;
-    const withSignals = slots + signalSlots === 0 ? -1 : loops.size;
-    const n = shared ? withSignals : plain;
-    // (Its network: the slots and sections its ways run through, and its loops' other roads. A train elsewhere, on
-    // track it doesn't use or a layout of its own, is none of its business.)
-    const regions = new Set<number>();
-    for (const p of way) {
-      const r = regionOf(topo, p);
-      if (r !== null) regions.add(r);
-    }
-    for (const sl of topo.slots) if (sl.kind === "road" && loops.has(sl.loop)) regions.add(sl.id);
-    // (A dead end its ways go into, all of it: a train anywhere in there is in its way going in (routing spec §5 rule 8).)
-    const ends = deadEndsOf(this.layout);
-    if (ends.mouths.length > 0) {
-      const touched = new Set<number>();
-      for (const p of way) {
-        const r = ends.regionOf.get(p);
-        if (r !== undefined) touched.add(r);
-      }
-      for (const r of touched)
-        for (const p of ends.mouths[r].pieces) {
-          const x = regionOf(topo, p);
-          if (x !== null) regions.add(x);
-        }
-    }
-    // (A loop on its way pinned so every train takes one road: no passing place till it's unpinned.)
-    const pinnedLoop = topo.pinnedLoops.some((pl) => pl.pieces.some((p) => way.has(p)));
-    this.loopCount.set(lineId, { stops, revision: this.layout.revision, topo, slotCount: topo.slots.length, n, plain, withSignals, set: loops, way, regions, pinnedLoop });
-    return n;
-  }
-
-  /** The pieces of a line's ways between its stops (cached by its stops and the track's revision). */
-  private wayOf(lineId: number): ReadonlySet<number> {
-    const stops = this.host.stopPieces(lineId);
-    const key = `${stops.join(",")}|${this.layout.revision}`;
-    const hit = this.ways.get(lineId);
-    if (hit && hit.key === key) return hit.way;
-    const way = new Set<number>();
-    for (let i = 0; i < stops.length; i++) {
-      const a = stops[i];
-      const b = stops[(i + 1) % stops.length];
-      if (a === b) continue;
-      for (const piece of this.wayPieces(a, b)) way.add(piece);
-    }
-    this.ways.set(lineId, { key, way });
-    return way;
-  }
-  private readonly ways = new Map<number, { key: string; way: ReadonlySet<number> }>();
-
-  /** The pieces a train goes over from stop piece `from` to stop piece `to`, whichever way out of `from` reaches it. */
-  private wayPieces(from: number, to: number): number[] {
-    const { layout } = this;
-    const out: number[] = [];
-    const p = layout.getPiece(from);
-    if (!p) return out;
-    const def = getPieceDef(p.type, p.flipped);
-    for (let c = 0; c < def.connectors.length; c++) {
-      if (!plan(layout, { pieceId: from, entry: c, lead: true }, to)) continue;
-      let at: { pieceId: number; entry: number } | null = { pieceId: from, entry: c };
-      const seen = new Set<number>();
-      for (let k = 0; at && k < SEARCH && at.pieceId !== to; k++) {
-        const key = at.pieceId * 8 + at.entry;
-        if (seen.has(key)) break;
-        seen.add(key);
-        out.push(at.pieceId);
-        const ways = waysFrom(layout, at.pieceId, at.entry);
-        if (ways.length === 0) break;
-        const best: number = ways.length > 1 ? planWay(layout, at.pieceId, at.entry, ways, to) : 0;
-        const w: { exit: number } = ways[best === -1 ? 0 : best];
-        // (The end of the line: back the way it came.)
-        at = next(layout, at.pieceId, w.exit) ?? next(layout, at.pieceId, at.entry);
-      }
-    }
-    return out;
-  }
-
   /** Forget engines no longer routed (the economy prunes). */
   prune(engines: ReadonlySet<number>): void {
-    for (const e of [...this.states.keys()]) if (!engines.has(e)) this.states.delete(e);
+    for (const e of [...this.states.keys()]) if (!engines.has(e)) this.forget(e);
     // (A wait on a train taken off the track (put away, say) is over: it asks again at once.)
     for (const st of this.states.values())
       if (st.wait && "engine" in st.wait && st.wait.engine >= 0 && !this.sim.findCar(st.wait.engine)) {
@@ -4266,7 +1884,7 @@ export class Sections {
         st.waitSince = -1;
         st.askedAt = -Infinity;
       }
-    for (const e of [...this.joinedAt.keys()]) if (!engines.has(e)) this.joinedAt.delete(e);
+    for (const e of [...this.room.joinedAt.keys()]) if (!engines.has(e)) this.room.joinedAt.delete(e);
   }
 
   /** Does a train this engine's line has no room for stand on this piece, or at the line end it's at? */
@@ -4288,11 +1906,6 @@ export class Sections {
     return false;
   }
 
-  /** Passing loops on a line's ways, as last worked out (−1: not known, or none of its ways touch a slot). */
-  passingLoops(lineId: number): number {
-    return this.loopCount.get(lineId)?.n ?? -1;
-  }
-
   /** Is this engine one its line has no room for (held where it stands)? */
   heldForRoom(engine: number): boolean {
     const lineId = this.host.lineOf(engine);
@@ -4301,83 +1914,22 @@ export class Sections {
     return info.managed && info.engines.includes(engine) && !info.admitted.has(engine);
   }
 
-  /**
-   * What a save keeps of an engine's place on its line: when it came (`joinedAt`: the newest is the one held), and
-   * whether its line has no room for it now.
-   */
-  savedPlace(engine: number): { joined?: number; held?: true } {
-    const joined = this.joinedAt.get(engine);
-    const lineId = this.host.lineOf(engine);
-    const info = this.enabled && lineId >= 0 ? this.line(lineId) : null;
-    const held = !!info?.managed && info.engines.includes(engine) && !info.admitted.has(engine);
-    return { ...(joined !== undefined ? { joined } : {}), ...(held ? { held: true as const } : {}) };
-  }
-
-  /** A loaded engine's place on its line, as saved (`savedPlace`): when it came, and (not held) that it has room. */
-  restorePlace(engine: number, lineId: number, place: { joined?: number; held?: boolean }): void {
-    if (place.joined !== undefined) {
-      this.joinedAt.set(engine, place.joined);
-      this.joins = Math.max(this.joins, place.joined);
-    }
-    if (place.held) this.heldOnLoad.add(lineId);
-    else {
-      let adm = this.admitted.get(lineId);
-      if (!adm) this.admitted.set(lineId, (adm = new Set()));
-      adm.add(engine);
-    }
-  }
-
-  /**
-   * Loading done: lines with no train held keep no admission of their own from the save (worked out afresh, as
-   * ever); those with one held keep theirs, so the same train stays held.
-   */
-  restored(): void {
-    for (const lineId of [...this.admitted.keys()]) if (!this.heldOnLoad.has(lineId)) this.admitted.delete(lineId);
-    this.heldOnLoad.clear();
-  }
-  private readonly heldOnLoad = new Set<number>();
-
-  /** Has this line's player been told it's full (`onFull`)? Kept in a save, so it isn't said again. */
-  toldFullOn(lineId: number): boolean {
-    return this.toldFull.has(lineId);
-  }
-
-  markToldFull(lineId: number): void {
-    this.toldFull.add(lineId);
-  }
-
-  putAwayFor(engine: number): number {
-    const lineId = this.host.lineOf(engine);
-    if (lineId < 0) return -1;
-    const info = this.line(lineId);
-    if (!info.managed || !info.engines.includes(engine)) return -1;
-    let best = -1;
-    for (const e of info.engines) {
-      if (info.admitted.has(e)) continue;
-      if (e === engine) return e;
-      if (best === -1 || (this.joinedAt.get(e) ?? 0) > (this.joinedAt.get(best) ?? 0)) best = e;
-    }
-    return best;
-  }
 }
 
 const EMPTY: ReadonlySet<number> = new Set();
-const NO_NETWORK: ReadonlyMap<number, { topo: Topology; lines: readonly number[] }> = new Map();
 
-/** The same numbers in the same order? */
-function sameNumbers(a: readonly number[], b: readonly number[]): boolean {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
+const sectionPiecesOf = new WeakMap<Topology, Map<number, Set<number>>>();
+/** The pieces of section `s` of a topology (cached per topology). */
+function sectionPieces(topo: Topology, s: number): ReadonlySet<number> {
+  let m = sectionPiecesOf.get(topo);
+  if (!m) {
+    m = new Map();
+    for (const [p, x] of topo.sectionOf) {
+      let set = m.get(x);
+      if (!set) m.set(x, (set = new Set()));
+      set.add(p);
+    }
+    sectionPiecesOf.set(topo, m);
+  }
+  return m.get(s) ?? new Set();
 }
-
-/** A piece's slot (its id) or section (−1 − its id), as one number; null for a piece in neither. */
-function regionOf(topo: Topology, pieceId: number): number | null {
-  const sl = topo.slotOf.get(pieceId);
-  if (sl !== undefined) return sl;
-  const sc = topo.sectionOf.get(pieceId);
-  return sc !== undefined ? -1 - sc : null;
-}
-/** The step (mm) `clearCap` looks ahead by. */
-const CLEAR_STEP = 16;
-const clearAdv = createAdvance();

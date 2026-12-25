@@ -20,7 +20,7 @@ describe("long-press to pick up", () => {
 
   it("decided by the events' times, not by which arrives first: a pan's moves delivered after the timer", () => {
     // The timer fires at 400 ms with no move seen yet: still waiting is wrong only if nothing moved; it waits a frame
-    // for queued moves (see Interaction.holdFired). Those moves, stamped 120 ms, then make it a pan.
+    // for queued moves (see PressHold.holdFired). Those moves, stamped 120 ms, then make it a pan.
     expect(decideHold(120, 420, 1)).toBe("pan");
   });
 

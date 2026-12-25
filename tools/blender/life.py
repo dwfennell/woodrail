@@ -39,7 +39,7 @@ def main():
         if (only and asset_id not in only) or (chosen is not None and asset_id not in chosen):
             continue
         toy.begin()
-        root = build(kit.Kit())
+        root = build(kit.Kit(lean=True))
         pivots = kit.realize(root, asset_id)
         toy.finish(asset_id, (i % 8 * 60, -(i // 8) * 60, 0), pivots)
     print(f"{len(MODELS)} models")

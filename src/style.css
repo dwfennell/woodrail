@@ -157,6 +157,11 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* Lettering printed on the toy box: the words on painted blocks, titles and tabs. */
 .chip.primary, .chip.danger, .chip.go, .chip.attention { font-family: var(--display); font-weight: 400; letter-spacing: 0.02em; }
 /* Under the top bar, on the right (the goals panel is on the left); the toast, which is centred, sits above it. */
+/* Update, on the bar while a newer build is out: painted green, in the toy box's lettering (`Hud.showUpdate`). */
+.chip.update-chip { color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); background: var(--sheen), var(--green); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 var(--green-cut), var(--block-drop); font-family: var(--display); font-weight: 400; letter-spacing: 0.02em; }
+.chip.update-chip[hidden] { display: none; }
+/* (The bar's chips are 44 px squares for an icon: this one's a word.) */
+.actions .chip.update-chip { --c: var(--green); --d: var(--green-cut); width: auto; padding: 0 12px; font-size: 16px; }
 .menu-update { color: var(--stamp-green-ink); background: transparent; box-shadow: inset 0 0 0 1.6px var(--stamp-green); }
 .chip .ui-icon { display: block; margin: 0 auto; }
 @keyframes nudge { 0%, 70%, 100% { transform: none; } 78% { transform: rotate(-4deg); } 86% { transform: rotate(4deg); } }
@@ -164,8 +169,13 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .menu { z-index: 36; position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 54px); right: max(12px, env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 2px; padding: 0 8px 14px; border-radius: 10px; background: var(--wood-panel); color: var(--wood-ink); box-shadow: inset 0 -6px 0 var(--end-grain), var(--board-drop); min-width: 210px; max-height: calc(100vh - max(10px, env(safe-area-inset-top)) - 54px - max(12px, env(safe-area-inset-bottom))); max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 54px - max(12px, env(safe-area-inset-bottom))); overflow-y: auto; overscroll-behavior: contain; }
 .menu > * { flex-shrink: 0; }
 /* The menu's lid: red lacquer, its name printed on it. */
-.menu::before { content: "Menu"; display: block; margin: 0 -8px 4px; padding: 10px 16px 9px; font: 400 18px/1 var(--display); letter-spacing: 0.02em; color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); background: var(--sheen), var(--red); box-shadow: inset 0 -4px 0 var(--red-cut); }
+.menu::before { content: attr(data-title); display: block; margin: 0 -8px 4px; padding: 10px 16px 9px; font: 400 18px/1 var(--display); letter-spacing: 0.02em; color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); background: var(--sheen), var(--red); box-shadow: inset 0 -4px 0 var(--red-cut); }
 .menu-item { min-height: 44px; text-align: left; border: none; background: transparent; font: inherit; font-weight: 800; font-size: 16px; padding: 10px 12px; border-radius: 7px; color: var(--wood-ink); cursor: pointer; }
+.menu-item-help { display: block; font-weight: 600; font-size: 13px; line-height: 1.3; color: rgba(42, 26, 14, 0.7); margin-top: 2px; }
+.language-item::after { content: "▾"; display: inline-block; margin-left: 8px; }
+.language-item[aria-expanded="true"]::after { transform: rotate(180deg); }
+.language-list { display: flex; flex-direction: column; margin: 0 12px 4px; padding-left: 8px; border-left: 2px solid var(--pencil); }
+.language-choice.on::after { content: "✓"; font-family: "Woodrail Icons", "Nunito", sans-serif; margin-left: 8px; }
 .menu-item:hover { background: rgba(255, 255, 255, 0.4); }
 .menu-item:disabled { opacity: 1; color: rgba(42, 26, 14, 0.45); cursor: default; }
 /* Between the menu's groups (playing, settings, help, leaving, the bug report): a pencil line ruled across. */
@@ -211,12 +221,17 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .tray-item .icon svg { width: 76%; height: 76%; }
 .tray-item .icon img { width: 100%; height: 100%; object-fit: contain; filter: drop-shadow(0 3px 2px rgba(80, 50, 20, 0.22)); pointer-events: none; }
 /* Labels wrap to two lines at most within their item (long catalogue names), cut short with an ellipsis after that. */
-.tray-item .label { font-size: 12px; font-weight: 800; color: var(--wood-ink); line-height: 1.12; max-width: calc(100% - 6px); text-align: center; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: normal; word-break: normal; hyphens: manual; }
+.tray-item .label { position: relative; z-index: 1; font-size: 12px; font-weight: 800; color: var(--wood-ink); line-height: 1.12; max-width: calc(100% - 6px); text-align: center; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: normal; word-break: normal; hyphens: manual; }
 /* Lines break between words only (no "Warehous/e", no "Grandparen/t"): a label too long for its tile (a long word, or
    more than two lines) is set smaller instead, with room for a third line (the HUD marks it when the tray is drawn).
    9.5 px is as small as it goes on a phone: a name too long even then has a shorter one for the tray (`trayLabel`). */
 .tray-item .label.squeeze { font-size: 9.5px; letter-spacing: -0.03em; -webkit-line-clamp: 3; line-clamp: 3; }
-.tray-item .icon { flex: 1 1 auto; min-height: 0; }
+/* The picture takes what the name leaves: the name never shrinks, and stays clear of the tile's bottom ledge (the 4 px
+   inset `--maple-cut` lip), however many lines it has; a smaller picture, never a squashed one (object-fit: contain).
+   (A two-line shelf name sat on the ledge at 70×80, half off the tile on a phone: QA 2026-12-03.) */
+.tray-item { padding: 3px 0 7px; }
+.tray-item .label { flex: none; }
+.tray-item .icon { flex: 1 1 auto; min-height: 0; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
 /* A group: a little tab in the corner says how many pieces are inside. */
 .tray-group { position: relative; }
 /* (stamped in brown, as every count on a tile) */
@@ -225,8 +240,10 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .tray-item.tray-back { width: 56px; background: var(--groove); box-shadow: var(--groove-sh); }
 .tray-item.tray-back .icon { font-size: 34px; font-weight: 800; color: #7a5a3a; height: 52px; width: auto; }
 
-/* A card sits just clear of the tray (138 px with its tabs): over it, it would cover the tabs. */
-.card { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(max(10px, env(safe-area-inset-bottom)) + 146px); background: var(--wood-panel); color: var(--wood-ink); border-radius: 12px; box-shadow: var(--wood-panel-edge), var(--board-drop); padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 10px; align-items: center; min-width: 250px; }
+/* A card sits just clear of the tray: over it, it would cover the tabs. It stands on the tray's own height
+   (`--tray-room`, measured by hud.ts; a fixed 146 px put a workshop's card at 2000×1165 under the taller tray's tabs)
+   and stops under the top bar: taller, it scrolls as one (no list scrolling inside it), its head kept (below). */
+.card { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(var(--tray-room, 156px) + 8px); max-height: calc(100dvh - var(--tray-room, 156px) - 8px - max(10px, env(safe-area-inset-top)) - 62px); overflow-y: auto; overscroll-behavior: contain; background: var(--wood-panel); color: var(--wood-ink); border-radius: 12px; box-shadow: var(--wood-panel-edge), var(--board-drop); padding: 12px 14px 20px; display: flex; flex-direction: column; gap: 10px; align-items: center; min-width: 250px; }
 .card-title { font-family: var(--display); font-weight: 400; font-size: 19px; letter-spacing: 0.02em; line-height: 1.15; color: var(--wood-ink); }
 .card-row, .lever-row { display: flex; gap: 8px; }
 .card-hint { font-size: 13px; font-weight: 700; color: var(--wood-ink-soft); text-align: center; margin-top: -6px; max-width: 300px; }
@@ -239,7 +256,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .landing-boats > .card-row:empty { display: none; }
 /* What a placed piece does, under its name: two lines at most at 360 px (piece-info.ts's DETAIL_MAX). */
 .piece-card > .piece-detail { padding: 0 8px; }
-.piece-card .select-more { background: transparent; box-shadow: none; height: 32px; font-size: 14px; color: #8a6036; text-decoration: underline dotted; text-underline-offset: 4px; margin-top: -4px; }
+.piece-card .select-more { background: transparent; box-shadow: none; height: 32px; font-size: 14px; color: var(--wood-ink-soft); text-decoration: underline dotted; text-underline-offset: 4px; margin-top: -4px; }
 /* (Drawn 32 px, a link; it takes a tap 4 px above, clear of the buttons, and 8 below: 44 px.) */
 .piece-card .select-more { position: relative; }
 .piece-card .select-more::after { content: ""; position: absolute; inset: -4px 0 -8px; }
@@ -247,14 +264,14 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .card.piece-card.group { bottom: auto; top: calc(max(10px, env(safe-area-inset-top)) + 64px); gap: 8px; padding: 10px 14px 12px; }
 .piece-card.group .card-row { flex-wrap: wrap; justify-content: center; }
 .piece-card.group .card-title::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: #ffe07a; box-shadow: 0 0 0 2px #e0a93a; margin-right: 8px; vertical-align: 1px; }
-.depot-stock { font-size: 14px; font-weight: 700; color: #7a5532; font-variant-numeric: tabular-nums; text-align: center; }
+.depot-stock { font-size: 14px; font-weight: 700; color: var(--wood-ink-soft); font-variant-numeric: tabular-nums; text-align: center; }
 /* A good and the wagon that carries it, kept together on a line ("🪨 Stone 3/12 🚃 Hopper"): the wagon smaller, quieter. */
 .depot-good { white-space: nowrap; }
-.depot-wagon { font-size: 12px; font-weight: 700; color: #94704c; }
+.depot-wagon { font-size: 12px; font-weight: 700; color: var(--wood-ink-soft); }
 /* A train standing here with the wrong wagons: what it needs, on its own line. */
-.depot-needs { display: block; margin-top: 2px; color: #a35a00; font-size: 13px; }
+.depot-needs { display: block; margin-top: 2px; color: var(--stamp-gold-ink); font-size: 13px; }
 /* A school with nothing to research: its line in amber, and a button for the picker. */
-.depot-stock.idle { color: #a35a00; }
+.depot-stock.idle { color: var(--stamp-gold-ink); }
 /* Sandbox's chain hints on an industry's card: how it's doing (a pill), then a row per good in and out, each with a
    Show chip for the place it names. */
 .depot-chain { display: flex; flex-direction: column; gap: 6px; align-self: stretch; max-width: 360px; margin: 0 auto; }
@@ -292,7 +309,49 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .piece-card .reach-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; text-align: left; }
 .piece-card .reach-call { flex: 0 0 auto; min-height: 44px; }
 .piece-card .reach-list .card-hint { margin-top: 0; text-align: left; }
-.land-text { font-size: 14px; font-weight: 700; color: #7a5532; text-align: center; max-width: 320px; }
+.piece-card .halt-row { flex-direction: column; align-items: center; gap: 6px; width: 340px; max-width: 100%; }
+.piece-card .halt-row .card-hint { margin-top: 0; }
+.piece-card .halt-row .halt-town { height: auto; min-height: 44px; padding: 6px 14px; white-space: normal; }
+/* The land card (src/ui/land-card.ts): Add land (what's on the plot on maple rows, the price stamped in gold against the
+   coins you have), or Game mode's Raise or Lower tool (a step's price, the square's level as pegs). Done and the one
+   painted button at the foot. */
+.land-card { width: min(400px, calc(100vw - 24px)); box-sizing: border-box; align-items: stretch; gap: 10px; }
+.land-title { display: inline-flex; align-items: center; justify-content: center; gap: 6px; line-height: 1; }
+.land-title-icon { font-size: 18px; }
+.land-body { display: flex; flex-direction: column; gap: 8px; }
+.land-facts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.land-fact, .land-square { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
+.land-fact-icon { flex: none; width: 26px; font-size: 22px; line-height: 1; text-align: center; }
+.land-fact-words { display: flex; flex-direction: column; gap: 1px; min-width: 0; font-size: 14px; line-height: 1.25; }
+.land-fact-words b { font-weight: 800; color: var(--wood-ink); }
+.land-fact-why { font-size: 12.5px; font-weight: 700; color: var(--wood-ink-soft); }
+/* Price and coins: stamps, the price leaning (a count), coins short in red. */
+.land-ledger { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 10px; }
+.land-stamp { display: inline-flex; align-items: center; min-height: 26px; padding: 0 8px; border-radius: 3px; background: var(--mottle); font-size: 14px; font-weight: 800; line-height: 1; white-space: nowrap; }
+.land-price { color: var(--stamp-gold-ink); box-shadow: inset 0 0 0 1.6px var(--stamp-gold); transform: rotate(-1.5deg); font-size: 15px; }
+.land-have { color: var(--stamp-brown); box-shadow: inset 0 0 0 1.5px var(--stamp-brown); }
+.land-short { color: var(--red-cut); box-shadow: inset 0 0 0 1.6px var(--stamp-red); }
+.land-note { font-size: 13.5px; font-weight: 700; line-height: 1.3; color: var(--wood-ink-soft); text-align: center; text-wrap: balance; }
+/* Lower hills: a step's price from each level, and the square chosen with its level as pegs. */
+.land-steps { display: flex; gap: 6px; }
+.land-step { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px; border-radius: 8px; border: 1.5px dashed var(--pencil); font-size: 12px; font-weight: 800; color: var(--wood-ink-soft); text-align: center; }
+.land-step b { font-size: 14px; color: var(--stamp-gold-ink); }
+.land-pegs { flex: none; display: flex; flex-direction: column; gap: 3px; }
+.land-pegs i { width: 14px; height: 14px; border-radius: 50%; background: var(--hole); box-shadow: inset 0 2px 2px rgba(80, 45, 10, 0.35); }
+.land-pegs i.on { background: var(--peg-green); box-shadow: var(--peg-drop); }
+.land-pegs i.top { background: var(--peg-yellow); box-shadow: var(--peg-drop), 0 0 0 2px var(--wood-ink); }
+.land-pegs i.next { box-shadow: inset 0 2px 2px rgba(80, 45, 10, 0.35), 0 0 0 2px var(--green); }
+.land-square .land-fact-words b { font-family: var(--display); font-weight: 400; font-size: 17px; letter-spacing: 0.02em; }
+.land-actions { justify-content: space-between; align-items: center; }
+.land-actions .land-done { flex: none; }
+.land-actions .land-go { flex: 1 1 auto; max-width: 260px; margin-left: auto; font-size: 17px; }
+.land-actions .land-done:only-child { margin: 0 auto; min-width: 120px; }
+.land-card .chip:disabled { opacity: 1; color: rgba(58, 42, 28, 0.55); text-shadow: none; background: transparent; box-shadow: inset 0 0 0 1.5px var(--pencil); }
+/* A wonder's card (src/ui/wonder-card.ts): its ticket drawn as a grand project's is, its needs or its stages. */
+.wonder-card { gap: 8px; width: min(380px, calc(100vw - 32px)); max-height: calc(100dvh - 300px); overflow-y: auto; overscroll-behavior: contain; }
+.wonder-card .grand-ticket { align-self: stretch; }
+.wonder-card .grand-ticket-head .close { position: static; flex: none; width: 40px; height: 40px; margin: -10px -10px -10px -4px; }
+.wonder-needs li { min-height: 30px; }
 /* A secret site (src/ui/secret-card.ts): in the mist, a guess and how to find it; found, its halt's tourist trips. */
 .secret-card { gap: 8px; width: min(360px, calc(100vw - 32px)); max-height: calc(100dvh - 300px); overflow-y: auto; overscroll-behavior: contain; }
 .secret-card > .card-title { padding: 0 34px; font-size: 17px; color: #4a3220; text-align: center; }
@@ -336,28 +395,32 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .lever { width: 60px; height: 50px; font-size: 20px; }
 /* The engine card: what it's doing, a big Go/Stop and the way it goes, and Swap ends, Decouple and Remove; Follow and ✕ in
    the top corners. */
-.engine-card { padding-top: 14px; min-width: 290px; }
-/* The card's corner buttons are 44 px to tap (the icon's smaller). */
-.engine-card .corner, .engine-card > .close { position: absolute; top: 4px; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border: none; background: transparent; color: var(--wood-ink-soft); cursor: pointer; border-radius: 8px; line-height: 0; }
-.engine-card .corner.follow { left: 2px; }
-.engine-card > .close { right: 2px; font-size: 18px; font-weight: 900; color: var(--wood-ink-soft); line-height: 1; }
+.engine-card { padding-top: 12px; min-width: 290px; }
+/* The card's corner buttons are 44 px to tap (the icon's smaller), in the card's own corners as every card's ✕ is (its
+   hover tile rounded as the card is), so the rows under the name start clear of them. */
+.engine-card .corner, .engine-card > .close { position: absolute; top: 0; width: 44px; height: 44px; padding: 0; display: grid; place-items: center; border: none; background: transparent; color: var(--wood-ink-soft); cursor: pointer; border-radius: 12px; line-height: 0; }
+.engine-card .corner.follow { left: 0; }
+.engine-card .corner.train-history { left: 44px; }
+.engine-card > .close { right: 0; font-size: 18px; font-weight: 900; color: var(--wood-ink-soft); line-height: 1; }
 /* (As every card's ✕: a faint wood hover; the Follow camera too, unless it's on.) */
 .engine-card > .close:hover, .engine-card .corner:not(.active):hover { background: rgba(150, 100, 50, 0.1); }
 .engine-card .corner.follow.active { background: var(--sheen), var(--green); color: var(--paint-ink); box-shadow: inset 0 -3px 0 var(--green-cut); }
 /* Its title is the engine's name, painted on its cab too: a tap renames it (a little text box in its place, 14 letters). */
-/* (44 px to tap, but no taller in the card than a plain title: its margins give back what its height adds.) */
-.engine-card .engine-name { border: none; background: transparent; padding: 0 8px; margin: -12px auto; height: 44px; line-height: 1; max-width: calc(100% - 96px); border-radius: 8px; cursor: text; font-family: var(--display); font-weight: 400; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (44 px to tap, level with the corner buttons, but no taller in the card than a plain title: its margins give back
+   most of what its height adds. The 6 px it keeps puts the first row under it, Delete cargo or a blocker's fix at its
+   right end, 4 px below the ✕'s 44 px, not under its hover tile: the user's report, 2026-11-16.) */
+.engine-card .engine-name { border: none; background: transparent; padding: 0 8px; margin: -12px auto -6px; height: 44px; line-height: 1; max-width: calc(100% - 184px); border-radius: 8px; cursor: text; font-family: var(--display); font-weight: 400; letter-spacing: 0.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* (the ✎ beside the name, on its centre line) */
 .engine-card .engine-name::after { content: "✎"; display: inline-block; font-family: "Woodrail Icons", "Nunito", sans-serif; font-size: 13px; font-weight: 700; color: var(--wood-ink-soft); margin-left: 5px; vertical-align: 0.15em; }
 .engine-card .engine-name:hover, .engine-card .engine-name:focus-visible { background: rgba(150, 100, 50, 0.1); }
-.engine-card .engine-name-input { margin: -12px auto; width: 11em; height: 44px; box-sizing: border-box; padding: 0 8px; border: 2px solid var(--end-grain); border-radius: 8px; background: var(--maple); text-align: center; font-family: inherit; font-size: 16px; }
+.engine-card .engine-name-input { margin: -12px auto -6px; width: 11em; height: 44px; box-sizing: border-box; padding: 0 8px; border: 2px solid var(--end-grain); border-radius: 8px; background: var(--maple); text-align: center; font-family: inherit; font-size: 16px; }
 .engine-card .engine-name-input:focus { outline: none; border-color: #8a5a2c; }
 /* Top to bottom by purpose, one column (layout B, 2026-11-05): the load under the name; the status and its fix; Go or
    Stop, Leave now and the way; the line; the train's own tools. Groups 10 px apart, chips 8 px apart (DESIGN.md). */
 .engine-card:not([hidden]) { align-items: stretch; }
 .engine-card .engine-name { align-self: center; }
 /* What it carries, one line under the name (cut with "…"), and Delete cargo at its end (only while there are goods). */
-.engine-load { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; margin-top: -6px; }
+.engine-load { display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
 .engine-load[hidden], .engine-load > [hidden] { display: none; }
 .engine-summary { flex: 0 1 auto; min-width: 0; font-size: 13px; font-weight: 700; color: #6a4a2c; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .engine-summary > div { display: inline; }
@@ -396,11 +459,24 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .engine-actions { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .engine-actions > .chip { flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 8px; font-size: 14px; white-space: nowrap; }
 .engine-actions > .chip[hidden] { display: none; }
+/* Overhaul (game/overhauls.ts): a row of its own under the controls, the card's width, 44 px; gone with its button. */
+.engine-overhaul { display: flex; margin: 6px 0 0; }
+.engine-overhaul:not(:has(> .chip:not([hidden]))) { display: none; }
+.engine-card .engine-overhaul > .chip.overhaul { flex: 1 1 auto; height: 44px; min-height: 44px; box-sizing: border-box; font-size: 15px; white-space: nowrap; }
+.engine-overhaul > .chip.refused { opacity: 0.6; }
+.engine-card .engine-overhaul > .chip.to-shed { flex: 1 1 auto; height: 44px; min-height: 44px; box-sizing: border-box; font-size: 15px; white-space: nowrap; }
+.piece-card > .chip.bring-out { display: block; width: 100%; height: 44px; margin: 6px 0; font-size: 15px; }
+.piece-card > .chip.bring-out[hidden] { display: none; }
+.piece-card > .chip.bring-out.refused { opacity: 0.6; }
+/* The card's foot: where the card is cut short and scrolls (a small phone, a long line's box), its Swap ends, Decouple
+   and Remove stay in view at its bottom edge, the rest scrolling above them (lines UI harden 2026-11-16: at 360x740
+   the row was cut by the card's own edge, reading as under the tray). On the board, its end grain under it. On a phone
+   held upright: on its side the card sits right of the train, and fits.) */
+@media (max-width: 640px) and (orientation: portrait) { .engine-card > .engine-actions { position: sticky; bottom: -20px; z-index: 2; margin: 0 -14px -20px; padding: 0 14px 20px; background: var(--wood-panel); box-shadow: inset 0 -6px 0 var(--end-grain); border-radius: 0 0 12px 12px; } }
 .engine-actions > .chip.remove { flex: 0 0 auto; color: var(--stamp-red); background: var(--mottle); box-shadow: inset 0 0 0 2.5px var(--stamp-red); transform: rotate(-1.5deg); font-family: var(--display); font-weight: 400; font-size: 16px; letter-spacing: 0.03em; }
 /* (a pencil line between the train's tools and Remove) */
 .engine-actions .engine-actions-gap { flex: 0 0 0; height: 28px; margin: 0 3px; border-left: 1.5px dashed var(--pencil); }
 /* Editing the line: the line alone (its load, status, Go and tools go). */
-.planning .engine-card :is(.engine-load, .engine-status-row, .engine-actions) { display: none; }
 /* A line with a train too many: Remove is the quick fix the status names ("…, or remove a train"), ringed. */
 .engine-actions > .chip.remove.suggested { box-shadow: inset 0 0 0 2.5px var(--stamp-red), 0 0 0 3px var(--beech-hi), 0 0 0 6px var(--yellow); }
 /* Go and Stop: the train's big painted block; the mark and the word share one centre line. */
@@ -420,7 +496,22 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* Titles of cards with a ✕ keep clear of it (padded both sides, so they stay centred). */
 .depot-card > .card-title, .piece-card > .card-title { padding: 0 34px; }
 /* (Room for the Wiki link across from ✕, kept even both sides so the title stays centred.) */
-.depot-card:has(> .wiki-link:not([hidden])) > .card-title { padding: 0 52px; }
+.depot-card:has(> .wiki-link:not([hidden])) > .card-title { padding-left: 52px; padding-right: 52px; }
+/* A card's rows keep their height (it scrolls instead), and its lists scroll with it, not inside it. */
+.card > * { flex-shrink: 0; }
+.card .depot-extra, .card .lever-list, .card .reach-list { max-height: none; overflow: visible; }
+.card .depot-extra.ledger { max-height: none; }
+/* A place's card's head stays at its top while the rest scrolls under it, at every size: the ✕ and Wiki first, taking
+   no room (their margins cancel their height and the gap after them), then the title on its own strip of panel. The
+   title sticks at the card's top edge (`top` is the padding's: -12px). Focus scrolls clear of it. */
+.card.depot-card { scroll-padding-top: 56px; }
+.card.depot-card > .close { position: sticky; top: -12px; right: auto; z-index: 2; order: -4; align-self: flex-end; margin: -12px -14px -54px 0; }
+.card.depot-card > .wiki-link { position: sticky; top: -12px; z-index: 2; order: -3; align-self: flex-start; margin: 0 0 -54px -14px; }
+.card.depot-card > .card-title { position: sticky; top: -12px; z-index: 1; order: -2; align-self: stretch; margin: 0 -14px; padding-top: 12px; padding-bottom: 6px; text-align: center; background: var(--wood-panel); box-shadow: 0 6px 8px -6px rgba(60, 40, 20, 0.16); }
+/* The workshop's lines (Lines here, New route from here) before its long making list, not under it. */
+.depot-card:has(> .depot-yard:not([hidden])) > .depot-extra:not(.ledger) { order: 1; }
+/* On a big screen a place's card is no wider than its rows need (its goods line wraps), clear of the goals at the left. */
+@media (min-width: 641px) and (min-height: 521px) { .card.depot-card { max-width: min(520px, calc(100% - 24px)); box-sizing: border-box; } }
 
 /* Toasts: a little paper label that slides down and settles with a slight tilt. */
 /* (As wide as its words, up to the screen less a margin: from `left: 50%` it would otherwise shrink to half the screen
@@ -436,6 +527,29 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* With ☰ open, a toast that comes is under it, not over its top items taking their taps (the menu is in the HUD, a
    stacking context at z-index 10; the toast, after the HUD, at 35 was over all of it). */
 .hud:has(.menu:not([hidden])) ~ .toast { z-index: 9; }
+/* On a phone held upright, a toast keeps left of the speed clock and Redo hung under the bar: over the clock it took its taps. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .hud:has(.actions > :is(.chip.speed:not([hidden]), .chip.can-redo)) ~ .toast { left: calc(50% - 28px); max-width: calc(100% - 76px); }
+}
+/* Paused (#45: a game paused by accident read as a bug): a red frame round the screen, under everything, and a red
+   lacquered sign over the tray, its Play a maple block on it; the whole sign plays. Static: no frames drawn. */
+.hud > .paused-frame { display: none; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 5px var(--red), inset 0 0 0 7px rgba(143, 35, 18, 0.35); }
+.hud.paused > .paused-frame { display: block; }
+.paused-sign { position: absolute; left: 50%; bottom: calc(var(--tray-room, 156px) + 12px); transform: translateX(-50%) rotate(-1deg); display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 6px 7px 11px 16px; border: 0; border-radius: 9px; cursor: pointer;
+  font: 400 23px/1 var(--display); letter-spacing: 0.02em; color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+  background: var(--sheen), var(--red); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -5px 0 var(--red-cut), 0 7px 6px -3px rgba(40, 22, 6, 0.5);
+  animation: paused-in 0.28s cubic-bezier(0.2, 1.4, 0.4, 1); -webkit-tap-highlight-color: transparent; }
+.paused-sign[hidden] { display: none; }
+.paused-sign .ps-bars { width: 15px; height: 19px; flex: none; background: linear-gradient(90deg, var(--paint-ink) 0 5px, transparent 5px 10px, var(--paint-ink) 10px); filter: drop-shadow(0 1px 0 rgba(0, 0, 0, 0.3)); }
+.paused-sign .ps-word { padding-right: 4px; }
+.paused-sign .ps-play { display: inline-flex; align-items: center; gap: 5px; height: 40px; padding: 0 14px 3px 9px; border-radius: 7px; font-size: 19px; color: var(--wood-ink); text-shadow: none;
+  background: var(--sheen), var(--maple); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -4px 0 var(--maple-cut), 0 2px 2px -1px rgba(40, 22, 6, 0.4); }
+.paused-sign .ps-play .ui-icon { width: 20px; height: 20px; color: var(--green); fill: var(--green); margin-top: 2px; }
+.paused-sign:active { transform: translate(-50%, 2px) rotate(-1deg); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -3px 0 var(--red-cut), 0 3px 3px -2px rgba(40, 22, 6, 0.5); }
+.paused-sign:active .ps-play { transform: translateY(1px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -2px 0 var(--maple-cut); }
+.hud.board-open .paused-sign { visibility: hidden; }
+@keyframes paused-in { from { opacity: 0; transform: translate(-50%, 14px) rotate(-1deg); } to { opacity: 1; transform: translateX(-50%) rotate(-1deg); } }
+@media (prefers-reduced-motion: reduce) { .paused-sign { animation: none; } }
 /* A win: a green block with a ✓ stamped on it. */
 .toast.celebrate { color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35); background: var(--sheen), var(--green); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), inset 0 -5px 0 var(--green-cut), 0 7px 6px -3px rgba(40, 22, 6, 0.5); }
 .toast.celebrate::before { content: "✓"; display: inline-grid; place-items: center; width: 24px; height: 22px; margin-right: 10px; font: 900 15px/1 "Woodrail Icons", "Nunito", sans-serif; color: var(--paint-ink); box-shadow: inset 0 0 0 2px var(--paint-ink); border-radius: 3px; transform: rotate(-4deg); vertical-align: 1px; text-shadow: none; opacity: 0.95; }
@@ -485,7 +599,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .brand { min-width: 0; overflow: hidden; }
   /* The bar keeps what's used most; the rest are in the menu. Re-rail, when it shows, sits under the bar. */
   .actions .wide-only { display: none; }
-  /* Redo, though, beside Undo after an Undo (till a new edit leaves nothing to redo): a finger can't find it in the menu. */
+  /* Redo, though, under the bar after an Undo (till a new edit leaves nothing to redo): a finger can't find it in the menu. */
   .actions .wide-only.can-redo { display: block; }
   /* A finger's size, drawn (QA: Pause was 40 x 40, with a tap 2 px around it): 44 x 44, set 2 px apart rather than 5
      so the bar still fits a 360 px screen beside the coins and the research pill. */
@@ -493,6 +607,10 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   /* Re-rail, at the right just under the goals bar (as tall as it): over the goals' right end it took the taps meant
      for it (QA), and beside it the goal shrank to "Make up a…" (QA 2026-11-05 #8). The goals bar keeps its width. */
   .actions > .chip.attention { position: absolute; top: 112px; right: 0; height: 44px; }
+  /* Update (a newer build is out) the same way, and under Re-rail when both show (`Hud.placeChips`). */
+  .actions > .chip.update-chip { position: absolute; top: 112px; right: 0; height: 44px; }
+  /* The speed clock and Redo too: with the spark balance showing either pushed Pause and the menu off a 360 px screen. */
+  .actions > .chip.speed, .actions > .chip.can-redo { position: absolute; top: 112px; right: 0; }
   .chip { min-width: 44px; height: 44px; padding: 0 10px; font-size: 16px; }
   .chip.text { font-size: 13px; }
   .tray-item { width: 70px; height: 80px; }
@@ -502,19 +620,11 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .tray-item .label { font-size: 11px; letter-spacing: -0.01em; }
   .card { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 151px); min-width: 0; width: calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)); }
   /* A tall card (a workshop's list) stops under the goals chip, and scrolls as one: no list scrolling inside it. */
-  .card { max-height: calc(100dvh - max(10px, env(safe-area-inset-bottom)) - 151px - max(10px, env(safe-area-inset-top)) - 116px); overflow-y: auto; overscroll-behavior: contain; }
-  .card > * { flex-shrink: 0; }
-  .card .depot-extra, .card .lever-list { max-height: none; overflow: visible; }
-  /* (The ledger's own limit is as specific, and later: lift it too, or its rows spill out under the switches.) The
-     switches stay in view at the card's foot while the ledger scrolls by above them. */
-  .card .depot-extra.ledger { max-height: none; }
+  .card { max-height: calc(100dvh - max(10px, env(safe-area-inset-bottom)) - 151px - max(10px, env(safe-area-inset-top)) - 116px); }
+  /* The switches stay in view at the card's foot while the ledger scrolls by above them. */
   .depot-card:has(.depot-extra.ledger) > .card-row { position: sticky; bottom: -14px; z-index: 1; align-self: stretch; margin-bottom: -14px; padding: 8px 0 14px; background: var(--wood-panel); box-shadow: 0 -6px 8px -6px rgba(60, 40, 20, 0.16); }
-  /* And its title and ✕ at the top (the ✕ first, laid over the title's right end); focus scrolls clear of both. */
+  /* (Its title and ✕ stick at the top as every place's card's do; focus scrolls clear of both.) */
   .depot-card:has(.depot-extra.ledger) { scroll-padding: 56px 0 72px; }
-  /* (The ✕ comes first and takes no room: its margins cancel its height and the gap after it, so the title starts where
-     it sticks, at the card's top edge. Pulled up further, the sticky title stayed put and the ledger ran up under it.) */
-  .depot-card:has(.depot-extra.ledger) > .card-title { position: sticky; top: -12px; z-index: 1; align-self: stretch; margin: 0 -14px; padding: 12px 48px 6px; text-align: center; background: var(--wood-panel); box-shadow: 0 6px 8px -6px rgba(60, 40, 20, 0.16); }
-  .depot-card:has(.depot-extra.ledger) > .close { position: sticky; top: -12px; z-index: 2; order: -1; align-self: flex-end; margin: -12px -14px -54px 0; }
 }
 @media (max-width: 400px) {
   .brand:has(.coins:not([hidden])) .brand-block { display: none; }
@@ -528,20 +638,14 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .tab { padding: 13px 14px 13px; }
   /* Cards dock at the right, under the top bar: in the middle they'd sit on the very train or piece just tapped, and
      a second tap on it (a car, for its own card) would land on the card's Go instead. */
-  .card, .card.piece-card.group { left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; top: calc(max(10px, env(safe-area-inset-top)) + 56px); bottom: auto; max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 56px - max(10px, env(safe-area-inset-bottom)) - 149px); overflow-y: auto; overscroll-behavior: contain; }
+  .card, .card.piece-card.group { left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; top: calc(max(10px, env(safe-area-inset-top)) + 56px); bottom: auto; max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 56px - max(10px, env(safe-area-inset-bottom)) - 149px); }
   /* An open card is over the goals bar (QA, 667×375: the bar lay over the card's title); the bar's back when it closes. */
   .card { z-index: 1; }
-  .card > * { flex-shrink: 0; }
-  .card .depot-extra, .card .lever-list { max-height: none; overflow: visible; }
-  /* (The ledger's own limit is as specific, and later: lift it too, or its rows spill out under the switches.) The
-     switches stay in view at the card's foot while the ledger scrolls by above them. */
-  .card .depot-extra.ledger { max-height: none; }
-  /* Short screens (a phone on its side): the room is the ledger's. The title and ✕ scroll away (the card opens at its
-     top), and only Automatic stays, on a slim footer; the pay rule is for the upright card. */
+  /* Short screens (a phone on its side): Automatic stays on a slim footer while the ledger scrolls. (The pay rule
+     shows here too: the "Full pay for these too" line under it says nothing without it.) */
   .depot-card:has(.depot-extra.ledger) > .card-row { position: sticky; bottom: -14px; z-index: 1; align-self: stretch; margin-bottom: -14px; padding: 4px 0 6px; background: #faf3e6; box-shadow: 0 -6px 8px -6px rgba(60, 40, 20, 0.16); }
   .depot-card:has(.depot-extra.ledger) > .card-row .chip { min-height: 40px; padding-top: 0; padding-bottom: 0; }
-  .depot-card:has(.depot-extra.ledger) { scroll-padding: 0 0 56px; }
-  .depot-extra.ledger .ledger-pay { display: none; }
+  .depot-card:has(.depot-extra.ledger) { scroll-padding: 56px 0 56px; }
   /* The workshop's plank choice moves up under the title (the short card is full with its pile and switches, and the
      choice would be under the fold); its hint is for a taller card. */
   .depot-card > .card-title { order: -2; }
@@ -550,26 +654,18 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .depot-card:has(> .depot-yard:not([hidden])) > .depot-stock { order: 1; }
   .depot-card:has(> .depot-yard:not([hidden])) > .depot-extra { order: 2; }
   .depot-yard { margin-bottom: -4px; }
-  .depot-yard .chip { height: 40px; }
+  .depot-yard .chip { height: 44px; }
   .depot-yard .yard-hint { display: none; }
-  .depot-card:has(.depot-extra.ledger) > .card-title { position: static; margin: 0; padding: 0 34px; background: none; box-shadow: none; }
-  /* The ✕ rides in the footer, at its left (Automatic is centred; the rewards chip sits over the right corner): in
-     reach however far it's scrolled, at no cost to the ledger's room. */
-  .depot-card:has(.depot-extra.ledger) > .close { position: sticky; bottom: -11px; z-index: 2; order: 3; align-self: flex-start; margin: -57px 0 -11px -10px; }
   /* Scrolling comes to rest with a row's top at the top (gently: a long fling isn't held back). */
   .depot-card:has(.depot-extra.ledger) { scroll-snap-type: y proximity; }
   .depot-extra.ledger > *, .town-pane > *, .ledger-goods > *, .ledger-rows > * { scroll-snap-align: start; }
-  /* (The card's top is a resting place too, its title's: with none there, a card opened at its top could be snapped
-     down to the first row, its name half cut off. QA at 740x360: opened at 25 px.) */
-  .depot-card:has(.depot-extra.ledger) > .card-title { scroll-snap-align: start; scroll-margin-top: 12px; }
   .menu { max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 64px); overflow-y: auto; overscroll-behavior: contain; }
   /* A town's card on its side: on the right 60% of the screen (the map's room is beside it), coming down over the tray
      as the engine card does. The header and tabs across the top, the ✕ at the top right as on every card; each pane in
      two columns where it has two parts (Grow: the goods, then what holds it back and what it buys; Station: its rows,
      then its lines, New route and the upgrades), so a pane shows whole on a 390 px tall phone. Taller, it scrolls. */
-  .depot-card:has(.depot-extra.ledger) { width: min(560px, calc(60vw - 12px - env(safe-area-inset-right))); box-sizing: border-box; padding-top: 10px; max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 56px - max(8px, env(safe-area-inset-bottom))); scroll-snap-type: none; }
-  .depot-card:has(.depot-extra.ledger) > .card-title { order: -2; scroll-snap-align: none; padding: 2px 40px 0 0; text-align: left; align-self: stretch; }
-  .depot-card:has(.depot-extra.ledger) > .close { position: absolute; top: 0; right: 0; bottom: auto; margin: 0; order: 0; }
+  .depot-card:has(.depot-extra.ledger) { width: min(560px, calc(60vw - 12px - env(safe-area-inset-right))); box-sizing: border-box; max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 56px - max(8px, env(safe-area-inset-bottom))); scroll-snap-type: none; }
+  .depot-card:has(.depot-extra.ledger) > .card-title { padding: 12px 48px 6px 14px; text-align: left; }
   .depot-card:has(.depot-extra.ledger) > .card-row { position: static; margin: 0; padding: 0; background: none; box-shadow: none; justify-content: flex-start; align-self: stretch; }
   .card .depot-extra.ledger { width: auto; gap: 8px; }
   .depot-extra.ledger .town-pane-grow, .depot-extra.ledger .town-pane-station { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); column-gap: 16px; row-gap: 8px; align-items: start; }
@@ -671,6 +767,34 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .tray-tools .chip.tray-erase { min-width: 40px; }
   .tray-tools .chip::after { inset: -5px -2px; }
 }
+/* The tray's pull (hud.ts `setTrayFolded`): on a phone held upright, a wooden tab standing up from the tray's top
+   edge folds the tray down to its tabs and tools, for more of the map (a tester on an iPhone: "the usable area seems
+   pretty small"), and opens it again; so does a tab. Drawn 56 × 18, a finger's 44 × 44 to tap (upward, over the map: never over a tab). */
+.tray-fold { display: none; }
+@media (max-width: 640px) and (orientation: portrait) {
+  .tray-fold { display: grid; place-items: center; position: absolute; left: 50%; top: -17px; transform: translateX(-50%); width: 56px; height: 18px; padding: 0 0 1px; border: 0; border-radius: 10px 10px 0 0; cursor: pointer; color: var(--wood-ink-soft); background: var(--wood-panel); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 -3px 4px -2px rgba(40, 22, 6, 0.3); }
+  .tray-fold::after { content: ""; position: absolute; inset: -26px 6px 0; }
+  /* Not while a card or the camera coach stands on the tray (a train's card, a town's): its foot is just over the
+     tray's edge, where the pull's reach would take the taps of the buttons there, and it covers the map anyway. (The
+     coach is set on the open tray's height while it teaches.) */
+  .hud:has(.card:not([hidden])) .tray-fold, .hud:has(.coach:not([hidden])) .tray-fold { display: none; }
+  /* The Paused sign stands clear of the pull's reach (e2e:situation-paused: its tap went to the pull). In the page's
+     own order, so an open card still stands over it (on top, it hid a signal card's Remove: e2e:situation-blocks). */
+  .paused-sign { bottom: calc(var(--tray-room, 156px) + 46px); }
+  .tray-fold .ui-icon { width: 18px; height: 18px; transition: transform 0.2s ease-out; }
+  .tray.folded .tray-fold .ui-icon { transform: rotate(180deg); }
+  /* Folded: the tabs and tools only (Draw still draws: its line goes on the map, not the shelves). */
+  .tray.folded .scroller { display: none; }
+  .tray.folded { padding-bottom: 10px; }
+  /* (Its open tab doesn't hang painted over a shelf that isn't there: bare wood, its colour along its foot, as the
+     others; a tap on it opens that shelf.) */
+  .tray.folded .tab.active { color: var(--wood-ink-soft); text-shadow: none; padding-bottom: 13px; background: var(--groove); box-shadow: inset 0 2px 3px rgba(80, 45, 10, 0.22), inset 0 -4px 0 var(--c); }
+  /* What stands on the tray stands on the folded one: its measured height (`--tray-room`), not the open tray's. */
+  .hud.tray-folded .card { bottom: calc(var(--tray-room, 66px) + 8px); max-height: calc(100dvh - var(--tray-room, 66px) - 8px - max(10px, env(safe-area-inset-top)) - 104px); }
+  .hud.tray-folded .map-bar { bottom: calc(var(--tray-room, 66px) + 8px); }
+  body:has(.hud.tray-folded) .reward-badge { bottom: calc(var(--tray-room, 66px) + 14px); }
+}
+@media (max-width: 640px) and (prefers-reduced-motion: reduce) { .tray-fold .ui-icon { transition: none; } }
 /* The tab strip scrolls (Sandbox's ten tabs on a phone): it fades at an edge with more beyond, and a › past it scrolls
    on (hud.ts `tabEdges`). Only where the tabs share their row with the tools. */
 .tabs-more { display: none; }
@@ -694,7 +818,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* ---- title screen ---------------------------------------------------------------------------------------- */
 .mode-tag.mode-game { background: var(--mottle); color: var(--stamp-green-ink); box-shadow: inset 0 0 0 1.5px var(--stamp-green); }
 .beta { display: inline-block; font-size: 10px; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; padding: 1px 6px; border-radius: 999px; background: #c8442f; color: #fff; vertical-align: 2px; }
-.title-screen { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(16px, 4vh, 36px); padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: radial-gradient(ellipse at 50% 45%, rgba(40, 28, 16, 0) 30%, rgba(40, 28, 16, 0.45)); overflow-y: auto; }
+.title-screen { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: clamp(16px, 4vh, 36px); padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); background: linear-gradient(180deg, rgba(169, 198, 219, 0.85) 0%, rgba(205, 208, 204, 0.45) 22%, rgba(230, 217, 195, 0) 42%), radial-gradient(ellipse 85% 75% at 50% 52%, rgba(230, 217, 195, 0) 55%, rgba(230, 217, 195, 0.8) 100%); overflow-y: auto; }
 .title-screen[hidden] { display: none; }
 .title-screen:not([hidden]) { animation: title-in 0.5s ease-out; }
 @keyframes title-in { from { opacity: 0; } }
@@ -703,18 +827,29 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .title-logo .wb { animation: wb-drop 0.55s cubic-bezier(0.3, 1.5, 0.5, 1) calc(0.45s + var(--i) * 0.07s) backwards; }
 @keyframes wb-drop { from { translate: 0 -1.4em; opacity: 0; } 40% { opacity: 1; } }
 .title-cards { display: flex; gap: 16px; flex-wrap: wrap; justify-content: center; width: min(720px, 100%); }
-.title-card { flex: 1 1 260px; max-width: 340px; border-radius: 12px; padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 4px; background: var(--wood-panel); box-shadow: var(--wood-panel-edge), var(--board-drop); }
+/* (Pale maple, painted near white, over the map: its colour shows round them; each mode's name in its own lacquer.) */
+.title-card { flex: 1 1 260px; max-width: 340px; border-radius: 12px; padding: 18px 20px 24px; display: flex; flex-direction: column; gap: 4px; background: linear-gradient(180deg, #fffdf8, #f8eedd); box-shadow: inset 0 1px 0 #fff, inset 0 -6px 0 var(--maple-cut), var(--board-drop); }
+.title-card.mode-sandbox h2 { color: var(--blue-cut); }
+.title-card.mode-game h2 { color: var(--red-cut); }
 .title-card h2 { margin: 0; font-family: var(--display); font-weight: 400; font-size: 28px; letter-spacing: 0.02em; display: flex; align-items: center; gap: 8px; }
-.title-card p { margin: 0 0 10px; line-height: 1.45; color: #5c4632; }
+.title-card p { margin: 0 0 10px; line-height: 1.45; color: #4a3624; }
 .title-art { width: 84px; height: 84px; border-radius: 8px; background: var(--maple) center / 112% no-repeat; box-shadow: var(--tile-face), var(--tile-drop); margin-bottom: 6px; }
 .title-buttons { display: flex; gap: 8px; flex-wrap: wrap; margin-top: auto; }
 .title-buttons .chip { flex: 1; justify-content: center; }
+.title-buttons .title-games { flex-basis: 100%; }
+.title-buttons .title-games[hidden] { display: none; }
 /* A quiet way in for a railway saved on another device (a build with a cloud): a small pill under the cards, not a
    third big button. Its card opens over the title, in the middle. */
 .title-foot { display: flex; justify-content: center; }
 .title-foot[hidden] { display: none; }
 .title-cloud { min-height: 44px; padding: 0 18px 3px; border: 0; border-radius: 9px; background: var(--sheen), var(--maple); box-shadow: inset 0 1px 0 #fff, inset 0 -4px 0 var(--maple-cut), var(--block-drop); font: inherit; font-weight: 800; font-size: 14px; color: var(--wood-ink); cursor: pointer; }
 .title-cloud:hover { filter: brightness(1.04); }
+/* Where the browser may forget the railway (an iPhone in itch's frame): a line saying so on a maple plaque, and the
+   code's way in is the foot's main button, the cloud's blue. */
+.title-foot.noted { flex-direction: column; align-items: center; gap: 6px; max-width: min(420px, calc(100% - 32px)); margin: 0 auto; }
+.title-cloud-note { margin: 0; padding: 6px 12px 7px; border-radius: 9px; background: var(--maple); box-shadow: inset 0 0 0 2px var(--maple-cut); font-size: 13.5px; font-weight: 700; line-height: 1.3; color: var(--wood-ink); text-align: center; }
+.title-cloud.main { background: var(--sheen), var(--blue); box-shadow: inset 0 -4px 0 var(--blue-cut), var(--block-drop); color: var(--paint-ink); font-size: 15px; }
+@media (max-height: 500px) { .title-foot.noted { max-width: 300px; align-items: flex-end; } .title-cloud-note { font-size: 12.5px; text-align: right; } }
 /* A railway in the cloud for this mode (cloud-known.ts `titleOffers`): under the card's buttons, its own look (a
    sky-blue pill: not a third wood button), what it is and when it was saved on a line of its own. */
 .title-cloud-offer { margin-top: 8px; grid-column: 1 / -1; }
@@ -740,7 +875,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* The new-game screen (src/ui/new-game.ts): a page of its own over the title or the map, as the title is. Back top
    left; the rows (a row a choice) in the middle, scrolling if they ever outgrow it; Start at the foot, in a thumb's
    reach. Its own wood, opaque: the map behind it doesn't show through. */
-.new-game-sheet { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: var(--wood-panel); padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.new-game-sheet { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: linear-gradient(180deg, #bfe4f6 0, #e6f3f4 160px, #fbf4e6 100%); padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
 .new-game-sheet[hidden] { display: none; }
 .new-game-sheet:not([hidden]) { animation: title-in 0.25s ease-out; }
 .new-game-head { flex: none; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 8px; width: min(560px, 100%); margin: 0 auto; }
@@ -754,8 +889,10 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .new-game-rows { display: flex; flex-direction: column; gap: 22px; }
 .new-game-row { display: flex; flex-direction: column; gap: 10px; }
 .new-game-label { font-family: var(--display); font-weight: 400; font-size: 19px; letter-spacing: 0.02em; color: var(--wood-ink); }
-.new-game-steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-.chip.new-game-step { height: auto; min-height: 76px; padding: 10px 4px 9px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 15px; line-height: 1.1; }
+/* (A row's steps share it evenly, but never narrower than a step's name and picture: "Mountainous" takes what it needs
+   and the others share the rest. Past that, they wrap to a second line rather than spill out of their chips.) */
+.new-game-steps { display: flex; flex-wrap: wrap; gap: 10px; }
+.chip.new-game-step { flex: 1 1 0; min-width: max-content; white-space: nowrap; height: auto; min-height: 76px; padding: 10px 6px 9px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; font-size: 15px; line-height: 1.1; }
 .new-game-pic { width: 36px; height: 21px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; opacity: 0.8; }
 .new-game-blurb { margin: 0; min-height: 1.4em; font-size: 15px; color: #5c4632; text-align: center; }
 .new-game-seed-line { display: flex; gap: 10px; }
@@ -771,10 +908,10 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .new-game-foot { flex: none; width: min(560px, 100%); margin: 0 auto; display: flex; }
 .new-game-sheet .new-game-foot .new-game-start { flex: 1; height: 58px; font-size: 19px; }
 .new-game-sheet .new-game-foot .new-game-start:disabled { opacity: 0.5; }
-/* (A phone upright: the four steps two by two, each wide enough for its name.) */
-/* (A row of fewer steps keeps them in a line. A phone upright: the four hills two by two, each wide enough for its name.) */
-.new-game-steps:not(:has(> :nth-child(4))) { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); }
-@media (max-width: 440px) { .row-hills .new-game-steps { grid-template-columns: repeat(2, 1fr); } .chip.new-game-step { flex-direction: row; min-height: 56px; gap: 8px; } }
+/* (A phone upright: the four hills two by two, each wide enough for its name; a row of fewer steps keeps them in a line.) */
+@media (max-width: 440px) { .row-hills .chip.new-game-step { flex-basis: calc(50% - 5px); } .chip.new-game-step { flex-direction: row; min-height: 56px; gap: 8px; } }
+/* (The smallest phones, 320 px: no room for a picture beside "Mountainous", so it goes over the name again.) */
+@media (max-width: 350px) { .chip.new-game-step { flex-direction: column; gap: 4px; } }
 /* (A phone on its side: little height, so a smaller head and foot, the rows two by two across the width, each row's
    steps in a line with their pictures over their names, and the rows from the top.) */
 @media (max-height: 500px) {
@@ -783,11 +920,11 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .new-game-title { font-size: 22px; }
   .new-game-sheet .new-game-back { height: 44px; }
   .new-game-body { justify-content: flex-start; padding: 6px 2px; gap: 8px; }
-  .new-game-rows { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; align-items: start; }
+  .new-game-rows { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 24px; align-items: start; }
   .new-game-row { gap: 5px; }
   .new-game-label { font-size: 15px; }
-  .new-game-steps { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 6px; }
-  .chip.new-game-step { min-height: 52px; flex-direction: column; gap: 2px; padding: 5px 2px; font-size: 14px; }
+  .new-game-steps { gap: 6px; }
+  .chip.new-game-step { min-height: 52px; flex-direction: column; gap: 2px; padding: 5px 6px; font-size: 14px; }
   .new-game-pic { width: 30px; height: 17px; }
   .new-game-blurb { font-size: 13px; min-height: 0; }
   .new-game-seed, .new-game-sheet .new-game-dice { height: 46px; }
@@ -796,6 +933,46 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .new-game-sheet .new-game-foot .new-game-start { height: 48px; }
 }
 @media (prefers-reduced-motion: reduce) { .new-game-sheet:not([hidden]) { animation: none; } }
+/* Your games (ui/games-sheet.ts): a page as the new-game screen is, a row a game, the last played first. */
+.games-sheet { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; background: linear-gradient(180deg, #bfe4f6 0, #e6f3f4 160px, #fbf4e6 100%); padding: max(10px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.games-sheet[hidden] { display: none; }
+.games-sheet:not([hidden]) { animation: title-in 0.25s ease-out; }
+.games-sheet .games-back { height: 48px; min-width: 104px; padding: 0 16px 0 12px; }
+.games-head .new-game-title { white-space: nowrap; }
+@media (max-width: 440px) { .games-head .new-game-title { font-size: 24px; } }
+.games-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; width: min(560px, 100%); margin: 0 auto; padding: 18px 2px 16px; display: flex; flex-direction: column; gap: 12px; }
+.games-list { display: flex; flex-direction: column; gap: 12px; }
+.games-note { margin: 0; padding: 9px 8px; border-radius: 4px; text-align: center; font-weight: 800; font-size: 14px; line-height: 1.35; color: var(--stamp-red); background: var(--mottle); box-shadow: inset 0 0 0 2px var(--stamp-red); }
+.games-note[hidden] { display: none; }
+.games-note.good { color: var(--green); box-shadow: inset 0 0 0 2px var(--green); }
+.games-load { display: flex; flex-direction: column; gap: 8px; }
+.games-load > .chip { min-height: 44px; justify-content: center; }
+.games-load-help { margin: 0; font-size: 14px; line-height: 1.35; color: #5c4632; }
+.games-load-text { width: 100%; min-height: 96px; padding: 8px 10px; border: none; border-radius: 8px; font: inherit; font-size: 14px; color: var(--wood-ink); background: #fffaf0; box-shadow: inset 0 0 0 3px var(--maple-cut); resize: vertical; word-break: break-all; -webkit-user-select: text; user-select: text; }
+.games-load-text:focus { outline: none; box-shadow: inset 0 0 0 3px var(--green); }
+.games-empty { margin: 24px 0; text-align: center; color: #5c4632; }
+.games-row { display: flex; flex-direction: column; gap: 10px; padding: 10px; border-radius: 10px; background: var(--maple); box-shadow: var(--groove-sh), inset 0 0 0 2px var(--maple-cut); }
+.games-top { display: flex; gap: 12px; align-items: center; min-width: 0; }
+.games-pic { flex: none; width: 112px; height: 63px; border-radius: 6px; overflow: hidden; background: #c9a77a; box-shadow: inset 0 0 0 2px rgba(90, 60, 30, 0.25); }
+.games-pic.none { background: repeating-linear-gradient(90deg, #b48a5a 0 6px, #c9a77a 6px 14px); }
+.games-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.games-text { min-width: 0; flex: 1; }
+.games-name { margin: 0; font-family: var(--display); font-weight: 400; font-size: 20px; letter-spacing: 0.02em; color: var(--wood-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.games-facts { margin: 2px 0 0; font-size: 14px; line-height: 1.35; color: #5c4632; }
+.games-name-input { width: 100%; min-width: 0; height: 44px; padding: 0 10px; border: none; border-radius: 8px; font: inherit; font-weight: 800; font-size: 17px; color: var(--wood-ink); background: #fffaf0; box-shadow: inset 0 0 0 3px var(--green); -webkit-user-select: text; user-select: text; }
+.games-name-input:focus { outline: none; }
+.games-buttons { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.games-buttons .chip { flex: 1 1 0; min-width: 72px; min-height: 44px; justify-content: center; }
+.games-playing { flex: 1 1 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; font-weight: 800; color: var(--green); }
+.games-ask { flex: 1 1 100%; margin: 0; font-weight: 800; color: var(--stamp-red); }
+.games-row > .games-earlier-open { min-height: 44px; justify-content: center; }
+.games-earlier { display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: 8px; background: var(--mottle); box-shadow: inset 0 0 0 2px var(--maple-cut); }
+.games-earlier-none { margin: 0; font-size: 14px; line-height: 1.35; color: #5c4632; }
+.games-copy-item { display: flex; flex-direction: column; gap: 6px; }
+.games-copy-item + .games-copy-item { padding-top: 8px; border-top: 2px dashed var(--maple-cut); }
+.games-copy-facts { margin: 0; font-size: 14px; font-weight: 800; line-height: 1.35; color: var(--wood-ink); }
+@media (max-height: 500px) { .games-sheet .games-back { height: 44px; } .games-body { width: min(820px, 100%); padding-top: 8px; } }
+@media (prefers-reduced-motion: reduce) { .games-sheet:not([hidden]) { animation: none; } }
 /* At start-up the title stands on the opening screen (above it, see #loading), not over the map: no darkening. The
    opening screen keeps its name and its train just where they were (the bar goes, keeping its room); the title's own
    name stays hidden, and its cards fade in below the train (their top set from where the train ends). */
@@ -846,6 +1023,17 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 @media (max-width: 640px) {
   .goals.collapsed .goals-show-icon { width: 46px; padding: 0; }
   .goals.collapsed .goals-show-word { display: none; }
+}
+@media (max-width: 640px) and (orientation: portrait) {
+  /* Folded on a phone held upright, one line a finger tall, just under the bar (a tester: "the usable area seems
+     pretty small"): its title on one line (set smaller, then cut, where it's long: goals-panel.ts `fitShow`), the ⌄
+     smaller. Re-rail and a tall card's top follow it up. */
+  .actions > .chip.attention, .actions > .chip.update-chip, .actions > .chip.speed, .actions > .chip.can-redo { top: 100px; }
+  .card { max-height: calc(100dvh - max(10px, env(safe-area-inset-bottom)) - 151px - max(10px, env(safe-area-inset-top)) - 104px); }
+  .goals { top: calc(max(10px, env(safe-area-inset-top)) + 50px); }
+  .goals.collapsed .goals-head { padding: 6px 2px 8px 10px; }
+  .goals.collapsed .goals-fold { width: 26px; height: 26px; }
+  .goals.collapsed .goals-now { -webkit-line-clamp: 1; line-clamp: 1; }
 }
 /* (Where the word would cut the goal's title short: the ⌖ alone.) */
 .goals.collapsed.show-tight .goals-show-icon { width: 46px; padding: 0; justify-content: center; }
@@ -987,11 +1175,17 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .cloud-load-row .cloud-load { flex: 1; justify-content: center; }
 .cloud-status { font-size: 14px; font-weight: 700; color: #6a4a2c; text-align: center; }
 .cloud-label { font-size: 13px; font-weight: 800; color: #6a4a2c; text-transform: uppercase; letter-spacing: 0.04em; }
-.cloud-code-row { display: flex; align-items: center; gap: 10px; }
+.cloud-code-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+/* With Share too (a phone): the code on a line of its own, Copy and Share side by side under it. */
+.cloud-code-row.shares .cloud-code { flex-basis: 100%; }
+.cloud-code-row.shares .chip { flex: 1; justify-content: center; }
 .cloud-code { flex: 1; font-size: 22px; font-weight: 800; letter-spacing: 0.02em; color: var(--wood-ink); background: var(--maple); box-shadow: var(--groove-sh), inset 0 0 0 2px var(--maple-cut); border-radius: 8px; padding: 6px 10px; user-select: all; -webkit-user-select: all; }
 .cloud-input { font: 700 18px/1.3 "Woodrail Icons", Nunito, system-ui, sans-serif; border: 1px solid rgba(106, 74, 44, 0.3); border-radius: 10px; padding: 8px 10px; background: #fffaf2; color: #2b2118; }
 .cloud-error { font-size: 14px; font-weight: 700; color: #a3361f; }
 .cloud-card .cloud-restore { align-self: flex-start; }
+.cloud-keep.urgent { font-weight: 800; color: var(--stamp-red); }
+.cloud-earlier { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.cloud-earlier[hidden] { display: none; }
 .cloud-copy-field { position: fixed; left: -9999px; top: 0; opacity: 0; }
 .cloud-credit { margin: 0; font-size: 11px; color: #8a6c4c; text-align: center; }
 /* ☰ Credits: a list in the report card's place, scrolling on a short screen. */
@@ -1047,7 +1241,9 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .map-marker.kind-forest .map-dot { background: #3f8f4a; border-radius: 4px; }
 .map-marker.kind-sawmill .map-dot { background: #d8961f; border-radius: 4px; }
 /* An industry the player put down (a workshop): a square, in its own colour. */
-.map-marker:not(.kind-town):not(.kind-forest):not(.kind-sawmill) .map-dot { background: #7a5ab8; border-radius: 4px; }
+.map-marker:not(.kind-town):not(.kind-halt):not(.kind-forest):not(.kind-sawmill) .map-dot { background: #7a5ab8; border-radius: 4px; }
+/* An extra stop (a halt): a smaller dot in its town's red. */
+.map-marker.kind-halt .map-dot { width: 11px; height: 11px; margin: 2px; }
 /* An old industry's ruin: its icon in a small round badge of weathered grey (no label), a lock while it's locked. Its
    box is 28 px centred on the ruin (the label's margin), its tap area a little larger, under the labels (a tap at
    their edge is theirs). */
@@ -1064,6 +1260,16 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .map-text span { font-size: 12px; font-weight: 700; color: #6a5340; line-height: 1.25; }
 .map-fill { display: block; height: 5px; margin-top: 3px; border-radius: 3px; background: #e7d6b8; overflow: hidden; }
 .map-fill i { display: block; height: 100%; background: #e2a12b; }
+/* Line pegs after a stop's name (spec 2026-12-10-station-line-pegs.md): a painted dome per line calling there, in its
+   colour, light at its top left and cut dark round its foot (the toy box's pegs), then a stamped "+N" for the rest. The
+   full label's row (up to 4) or the compact one's (up to 3) shows, by the band. */
+.map-text .map-pegs { display: inline-flex; align-items: center; gap: 3px; margin-left: 6px; vertical-align: middle; line-height: 1; font-size: 10px; }
+.map-text .map-pegs.short { display: none; }
+.map-view.compact .map-text .map-pegs.full { display: none; }
+.map-view.compact .map-text .map-pegs.short { display: inline-flex; }
+.map-view.compact .map-text .map-pegs { margin-left: 5px; }
+.map-peg { flex: none; width: 11px; height: 11px; border-radius: 50%; background-image: radial-gradient(circle at 38% 32%, rgba(255, 255, 255, 0.6) 0 16%, rgba(255, 255, 255, 0) 45%, rgba(0, 0, 0, 0.22) 100%); box-shadow: 0 1px 1px rgba(40, 22, 6, 0.45); }
+.map-pegs-more { font-style: normal; font-weight: 900; font-size: 10px; line-height: 1; padding: 1px 2px; border: 1.5px solid var(--stamp-brown, #5a3a1a); border-radius: 3px; color: var(--stamp-brown, #5a3a1a); transform: rotate(-2deg); }
 /* A depot's goods icon beside its name: on a compact label only (the full one lists its piles under the name). */
 .map-glyph { display: none; font-style: normal; }
 /* Compact labels (a short band between the bars, `COMPACT_BAND` in map-view.ts: a phone on its side): the name alone,
@@ -1139,6 +1345,10 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .store-sub { font-size: 12px; font-weight: 700; color: #5e4128; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .store-row.closed .store-sub { color: #b0391f; }
 .store-modes { flex: none; display: flex; gap: 4px; }
+/* A good's Keep stocked line under its row (spec 2026-11-30-stock-levels.md): held/level, then − and +, 44 px each. */
+.store-level { display: flex; align-items: center; justify-content: flex-end; gap: 4px; padding: 0 0 4px; }
+.store-level .store-sub { flex: 1 1 auto; min-width: 0; text-align: right; }
+.store-level .chip { flex-shrink: 0; width: 44px; min-width: 44px; padding: 0; font-size: 18px; }
 .store-modes .store-mode { width: 44px; min-width: 44px; padding: 0; font-size: 16px; letter-spacing: -0.12em; }
 .store-unlist { position: relative; flex: none; width: 22px; height: 22px; padding: 0; border: none; background: transparent; color: #6a4a2c; font: inherit; font-size: 14px; font-weight: 900; cursor: pointer; border-radius: 8px; }
 /* (A 44 px reach round the small ✕.) */
@@ -1237,12 +1447,16 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .grand-show { flex: none; }
 /* Brought here by the Journal: a blue ring round the Start (or the reason it can't), till the next tap. */
 .ringed { outline: 3px solid var(--blue); outline-offset: 3px; }
+.special-sec { padding-bottom: 12px; margin-bottom: 8px; border-bottom: 1.5px dashed var(--pencil); }
+.special-facts { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; color: var(--wood-ink); }
+.special-facts li { padding-top: 6px; border-top: 1.5px dashed var(--pencil); }
+.special-choose { align-self: stretch; }
 .grand-rows { display: flex; flex-direction: column; gap: 6px; }
 .place-tile.grand-row { flex-direction: row; align-items: center; gap: 10px; min-height: 52px; padding: 6px 10px; border: 0; font: inherit; text-align: left; cursor: pointer; }
 .grand-row-words { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .grand-row .grand-name { font-family: var(--display); font-weight: 400; font-size: 15.5px; letter-spacing: 0.02em; color: var(--wood-ink); }
 .grand-short { font-size: 12px; font-weight: 700; color: var(--wood-ink-soft); }
-.place-tile.grand-row.elsewhere, .place-tile.grand-row.level, .place-tile.grand-row.busy, .place-tile.grand-row.saving { background: #f3e6cf; box-shadow: inset 0 -2px 0 #d7bf98; }
+.place-tile.grand-row.specialty, .place-tile.grand-row.elsewhere, .place-tile.grand-row.level, .place-tile.grand-row.busy, .place-tile.grand-row.saving { background: #f3e6cf; box-shadow: inset 0 -2px 0 #d7bf98; }
 .grand-price, .grand-mark { flex: none; display: inline-flex; align-items: center; height: 24px; padding: 0 7px; border-radius: 3px; background: var(--mottle); font-size: 12.5px; font-weight: 900; line-height: 1; white-space: nowrap; }
 .grand-price { color: var(--stamp-gold-ink, #6b4300); box-shadow: inset 0 0 0 1.4px var(--stamp-gold); transform: rotate(1.5deg); }
 .grand-price.short { color: var(--stamp-brown); box-shadow: inset 0 0 0 1.3px rgba(90, 58, 26, 0.6); }
@@ -1541,6 +1755,42 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .brand:has(.game-date:not([hidden])) .coins { padding: 1px 7px 1px 2px; }
   .game-date { font-size: 11px; padding: 0 4px; background: none; }
 }
+/* Game mode's spark balance beside the coins: a beech block, "⚡ spare/made" in the coins' lettering; painted red at a
+   shortfall. Tap: its sheet. (Shown once the map has made a spark: see `showSparks` in main.ts.) */
+.sparks { flex: none; display: inline-flex; align-items: center; gap: 3px; min-width: 44px; min-height: 44px; padding: 0 9px 5px 7px; border: none; border-radius: 10px; background: var(--wood-panel); box-shadow: var(--wood-panel-edge), var(--top-drop); font-family: var(--display); font-size: 17px; font-weight: 400; line-height: 1; color: var(--wood-ink); font-variant-numeric: tabular-nums; white-space: nowrap; cursor: pointer; }
+.sparks[hidden] { display: none; }
+/* (Beside the brand: the bar's gap goes after it, unless the research pill follows and takes it.) */
+.sparks { margin-right: auto; }
+.sparks:has(+ .research-pill:not([hidden])) { margin-right: 0; }
+.sparks .sp-icon { font-size: 16px; line-height: 1; }
+.sparks.short { color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); background: var(--sheen), var(--red); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -5px 0 var(--red-cut), var(--top-drop); }
+.sparks:active, .sparks.active { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -3px 0 var(--end-grain), var(--top-drop); }
+.sparks.short:active, .sparks.short.active { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -3px 0 var(--red-cut), var(--top-drop); }
+/* Its sheet: a small beech board under the top bar at the left, a line each for where sparks come from and what
+   takes them; a shortfall stamped red. */
+.sparks-sheet { position: absolute; z-index: 30; top: calc(max(10px, env(safe-area-inset-top)) + 54px); left: max(12px, env(safe-area-inset-left)); width: min(320px, calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right))); padding: 6px 14px 20px; border-radius: 12px; background: var(--wood-panel); box-shadow: var(--wood-panel-edge), var(--board-drop); color: var(--wood-ink); display: flex; flex-direction: column; gap: 6px; }
+.sparks-sheet[hidden] { display: none; }
+.sparks-head { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; padding-right: 40px; }
+.sparks-title { font: 400 19px/1 var(--display); letter-spacing: 0.02em; }
+.sparks-stamp { padding: 3px 6px; border-radius: 3px; background: var(--mottle); color: var(--stamp-green-ink); box-shadow: inset 0 0 0 1.5px var(--stamp-green); font-size: 12px; font-weight: 900; line-height: 1; transform: rotate(-2deg); font-variant-numeric: tabular-nums; }
+.sparks-stamp.short { color: var(--stamp-red); box-shadow: inset 0 0 0 1.5px var(--stamp-red); }
+.sparks-head .close { top: 0; right: -10px; }
+.sparks-line { font-size: 13.5px; font-weight: 700; line-height: 1.3; }
+.sparks-line.warn { margin-top: 2px; padding: 7px 8px; border-radius: 3px; background: var(--mottle); color: var(--stamp-red); box-shadow: inset 0 0 0 2px var(--stamp-red); font-weight: 800; }
+/* On a phone (the coins over the date) the balance is the brand board's second column, the ⚡ over the count, ruled
+   off in pencil: no gap of its own, so at 360 px the coins, the date, the balance, the research pill and the buttons
+   all fit (the pill keeps its 📘 and its bar). */
+@media (max-width: 640px), (max-height: 520px) and (max-width: 780px) {
+  .topbar:has(.sparks:not([hidden])) { gap: 4px; }
+  .topbar:has(.sparks:not([hidden])) .brand-block { display: none; }
+  .brand:has(.game-date:not([hidden])):has(+ .sparks:not([hidden])) { border-top-right-radius: 0; border-bottom-right-radius: 0; padding-left: 5px; padding-right: 3px; }
+  .brand:has(+ .sparks:not([hidden])) .game-date { padding: 0 2px; }
+  .brand:has(.game-date:not([hidden])) + .sparks { flex-direction: column; justify-content: center; gap: 1px; min-width: 40px; margin-left: -4px; padding: 0 4px 5px; border-top-left-radius: 0; border-bottom-left-radius: 0; font-size: 13.5px; }
+  .brand:has(.game-date:not([hidden])) + .sparks::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 11px; border-left: 1.5px dashed var(--pencil); }
+  .brand:has(.game-date:not([hidden])) + .sparks.short::before { display: none; }
+  .brand:has(.game-date:not([hidden])) + .sparks .sp-icon { font-size: 13px; }
+  .sparks { position: relative; }
+}
 /* The research pill (Game mode): what's being researched and how far ("📘 Bridges 6/10\uE000"); tap for the picker. */
 .research-pill { position: relative; display: flex; align-items: center; min-width: 44px; min-height: 44px; margin-right: auto; padding: 4px 12px 8px 9px; border: none; border-radius: 10px; background: var(--wood-panel); box-shadow: var(--wood-panel-edge), var(--top-drop); font: inherit; font-weight: 800; font-size: 14px; color: var(--wood-ink); cursor: pointer; text-align: left; }
 .research-pill[hidden] { display: none; }
@@ -1560,6 +1810,9 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* (Fitted by `fitPill` too: no room for even the good most lacking and "+1" beside the name, the name gives way and the
    count has both lines.) */
 .research-pill.rp-goods .rp-line { display: none; }
+.research-pill.rp-bare .rp-name, .research-pill.rp-bare .rp-count { display: none; }
+.research-pill.rp-bare { justify-content: center; padding-left: 0; padding-right: 0; }
+
 .research-pill.rp-goods .rp-text { display: flex; flex-direction: column; justify-content: center; }
 .research-pill.rp-goods .rp-count { white-space: normal; max-height: 2.4em; line-height: 1.15; }
 /* Nothing up next: "Pick research" is a yellow lacquered block (attention), its dot red. */
@@ -1604,6 +1857,10 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .research-pill.idle .rp-text { grid-template-areas: "icon name" "icon count"; column-gap: 4px; }
   .research-pill.idle .rp-icon { align-self: center; font-size: 16px; }
 }
+/* Squeezed to a finger's width (at 360 px beside the spark balance), nothing picked: the book alone, centred. */
+.research-pill.rp-bare .rp-text { display: flex; overflow: visible; }
+.research-pill.rp-bare .rp-line { display: flex; flex: none; }
+.research-pill.rp-bare .rp-icon { display: inline; font-size: 18px; }
 /* At 360 px the pill has about 76 px: the book gives way so the count stays whole (QA: "13/14\uE000" lost its log); the
    pill's place, its bar and its colours say what it is. */
 @media (max-width: 370px) {
@@ -1635,7 +1892,6 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .route-head .engine-extra-label { display: inline-flex; align-items: center; gap: 6px; }
 .route-swatch { width: 12px; height: 12px; border-radius: 50%; box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.15); }
 .route-none { font-size: 0.85em; color: var(--ink-muted); flex: 1; }
-.route-head .route-plan { margin-left: auto; }
 /* Done: the system's go-green, dark ink (audit F18: white on #3c9a5f was 3.5:1). */
 .route-plan.on { color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); background: var(--sheen), var(--green); box-shadow: inset 0 -4px 0 var(--green-cut), var(--block-drop); }
 .route-hint { font-size: 0.85em; color: var(--ink-soft); }
@@ -1647,18 +1903,48 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .engine-card .route-hint { padding-left: 4px; }
 /* Editing: no panel (the card is the line's), the hint in plain words a line under the stops, then Take off line and
    Done at the foot. */
-.planning .engine-card .engine-extra.route { background: transparent; padding: 0; }
 .route-plan-hint { font-size: 14px; font-weight: 700; line-height: 19px; color: var(--ink-soft); }
 .route-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
 .route-foot .route-plan.on { margin-left: auto; min-width: 112px; }
 /* (A card taller than its room scrolls: Done and Take off line stay pinned at its foot, in reach, as a ruin's Restore
    does.) */
-.planning .engine-card .route-foot { position: sticky; bottom: -14px; z-index: 1; margin-bottom: -14px; padding: 6px 0 14px; background: var(--wood-panel); }
 .route-foot .route-leave:not(.asking) { background: var(--mottle); color: var(--stamp-red); box-shadow: inset 0 0 0 2.5px var(--stamp-red); }
 .route-stops { display: flex; flex-wrap: nowrap; gap: 4px; position: relative; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
 .route-stops::-webkit-scrollbar { display: none; }
 /* The line's colour is the stop number's lacquer ring (filled on the next stop), not a stripe down the side (audit F11). */
 .route-chip { padding-inline: 8px; }
+/* The card's line, read only (lines UI redesign 2026-11-16): numbered pegs on a painted line, the train between the
+   stop it left and the one it's going to; a peg tapped opens the sheet at that stop. */
+.route-mini { position: relative; display: flex; align-items: center; justify-content: space-between; min-height: 46px; padding: 0 2px; overflow-x: auto; scrollbar-width: none; }
+.route-mini::-webkit-scrollbar { display: none; }
+.route-mini.more-right { mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 36px), transparent); }
+.route-mini.more-left { mask-image: linear-gradient(270deg, #000 calc(100% - 36px), transparent); -webkit-mask-image: linear-gradient(270deg, #000 calc(100% - 36px), transparent); }
+.route-mini.more-left.more-right { mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent); }
+.route-mini::before { content: ""; position: absolute; left: 24px; right: 24px; top: calc(50% - 3px); height: 6px; background: var(--line, #888); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.2); }
+/* (46 px: the card is drawn at 0.96 on a phone, and a peg must stay a finger's 44.) */
+.route-mini > .route-chip { position: relative; z-index: 1; flex: 0 0 46px; width: 46px; min-width: 46px; height: 46px; padding: 0; border-radius: 50%; background: transparent; box-shadow: none; display: grid; place-items: center; }
+.route-mini > .route-chip:active { transform: none; box-shadow: none; }
+.route-mini .route-num { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--maple); color: var(--wood-ink); font-family: var(--display); font-weight: 400; font-size: 14px; line-height: 1; box-shadow: inset 0 0 0 2.5px var(--wood-ink), 0 2px 1px rgba(40, 22, 6, 0.35); }
+.route-mini .route-chip.next .route-num { color: #fff; background: var(--sheen), color-mix(in srgb, var(--line, #888) 55%, #2a1a0e); text-shadow: 0 1px 1px rgba(0, 0, 0, 0.7); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), inset 0 -3px 0 rgba(0, 0, 0, 0.25), 0 2px 1px rgba(40, 22, 6, 0.35); }
+.route-mini .route-chip.at .route-num { outline: 3px solid var(--wood-ink); outline-offset: 2px; }
+.route-mini .route-chip.lost .route-num { opacity: 0.7; text-decoration: line-through; }
+.route-mini > .route-chip::before, .route-mini > .route-chip::after, .route-mini > .route-chip[data-wait]::before { content: none; }
+.route-mini .route-num { position: relative; }
+.route-mini .route-goods { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.route-mini .route-chip[data-wait] .route-num::after { content: "⏳"; position: absolute; right: -9px; top: -8px; font-family: "Woodrail Icons", sans-serif; font-size: 12px; line-height: 1; }
+/* The train: a small dark engine block on the line, its cab to the front. */
+.route-mini-train { position: relative; z-index: 1; flex: 0 0 26px; width: 26px; height: 16px; margin: 0 -4px; border-radius: 4px 7px 3px 3px; background: var(--sheen), var(--dark); box-shadow: inset 0 -3px 0 var(--dark-cut), 0 2px 2px -1px rgba(40, 22, 6, 0.5), 0 0 0 2px var(--maple); }
+.route-mini-train::before { content: ""; position: absolute; left: 4px; top: -6px; width: 5px; height: 7px; border-radius: 1px; background: var(--dark); }
+.route-mini-train::after { content: ""; position: absolute; right: 3px; top: 3px; width: 7px; height: 5px; border-radius: 1px; background: var(--yellow); }
+.route-where { font-size: 14.5px; font-weight: 700; line-height: 1.3; color: var(--wood-ink-soft); }
+.route-where b { color: var(--wood-ink); font-weight: 800; }
+/* + between two stops on the card's rail (route-insert): a peg, a 44 px target (46 on a card drawn at 0.96) that tucks
+   into the gaps beside it. */
+.route-stops > .route-insert { flex: 0 0 46px; width: 46px; min-width: 46px; height: 46px; min-height: 46px; box-sizing: border-box; margin: -6px -13px 0; padding: 0; border: 0; background: transparent; box-shadow: none; position: relative; z-index: 1; align-self: flex-start; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+/* (The line runs on through it, at the chips' line's height, to the next stop.) */
+.route-stops > .route-insert:not(.last)::before { content: ""; position: absolute; z-index: -1; left: 0; right: 0; top: 20px; height: 6px; background: var(--line, #888); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.2); }
+.route-insert-peg { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--maple); color: var(--wood-ink); font-family: var(--display); font-size: 15px; line-height: 1; box-shadow: inset 0 0 0 2px var(--wood-ink), 0 1px 1px rgba(40, 22, 6, 0.35); }
+.route-insert.last .route-insert-peg { box-shadow: none; outline: 2px dashed var(--wood-ink); outline-offset: -2px; }
 .route-chip.next { font-weight: 800; }
 /* The stop's number, in a ring of the line's colour; the stop the train's heading for has it filled (audit F7). */
 .route-num { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; box-sizing: border-box; padding: 0 4px; margin-right: 5px; border-radius: 999px; font-size: 12px; font-weight: 900; line-height: 1; vertical-align: -4px; box-shadow: inset 0 0 0 2px var(--line, #888); }
@@ -1689,17 +1975,12 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .route-tools .route-action { flex: 1 0 auto; }
 .route-tools button { white-space: nowrap; padding-inline: 10px; }
 .route-tools .route-move, .route-tools .route-remove { min-width: 44px; min-height: 44px; }
-/* Planning a route: the map wants the room. The engine card slims to its route, and the tray goes. */
-.planning .engine-card .card-title, .planning .engine-card .engine-status, .planning .engine-card .engine-controls,
-.planning .engine-card .corner, .planning .engine-card > .close { display: none; }
-.planning .engine-card .engine-extra { margin-top: 0; }
+/* Planning a route: the map wants the room, and the tray goes (the engine card is hidden by LineSheet below). */
 .planning .tray, .planning .tray-draw, .planning .tray-orient { display: none; }
 .route-tools { flex-wrap: wrap; }
 .route-wait.on { background: linear-gradient(180deg, var(--go-green-light), var(--go-green)); color: var(--go-green-ink); }
 .route-chip[data-wait]::before { content: "⏳ "; }
 .route-warn { font-size: 0.85em; color: var(--warn-ink); font-weight: 700; }
-/* The stops one row, scrolled sideways if they don't fit (the card stays short); planning, a picked stop's tools compact. */
-.planning .route-tools { flex-wrap: wrap; }
 .route-stops.more-right { mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
 /* (No fade at the start: the strip snaps to a chip's start, so the first chip shown is whole; its number says what's
    before it.) */
@@ -1710,7 +1991,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* (Room at the end, so any chip can come to the start, and the last clears the fade.) */
 .route-stops::after { content: ""; flex: 0 0 var(--end, 36px); }
 .route-stops.dragging { scroll-snap-type: none; }
-.route-chip, .planning .route-tools button { flex: 0 0 auto; }
+.route-chip { flex: 0 0 auto; }
 /* Drag to reorder: a stop's chip held lifts (ringed in the line's colour, over its neighbours) and follows the finger;
    a bar shows where it goes, struck in the warning ink where it can't (the same place twice in a row). The chip
    dropped pops once where it went. */
@@ -1724,10 +2005,6 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .route-chip.dropped { animation: stop-dropped 0.45s ease-out; }
 @keyframes stop-dropped { 0% { transform: scale(1.1); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .route-chip.dropped { animation: none; } }
-.planning .route-tools button { padding-inline: 8px; font-size: 13px; min-width: 44px; }
-.planning .engine-extra.route { gap: 4px; }
-/* (The tray's away: the bar sits at the bottom, full width, so the map has the rest.) */
-.planning .engine-card { width: min(calc(100vw - 32px), 440px); box-sizing: border-box; align-items: stretch; bottom: max(10px, env(safe-area-inset-bottom)); padding: 12px 14px 14px; gap: 8px; }
 
 /* "Show me": a goal town's name over it for a few seconds (positioned by the game each frame), in a layer over the
    canvas that clips them, so one off screen never widens the page. */
@@ -1755,10 +2032,20 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 
 /* A harbour's card: goods to buy from the next boat. */
 .harbour-buy { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+/* (A good a row: what and its price, then − its count + in 44 px buttons, the count in a fixed column so the + doesn't
+   move as it grows: a finger tapping + again finds it where it was.) */
+.harbour-order-row { flex-basis: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 44px 30px 44px 58px; align-items: center; column-gap: 5px; min-height: 48px; padding: 2px 4px 2px 12px; box-sizing: border-box; background: var(--maple); border-radius: 8px; box-shadow: var(--tile-face), var(--tile-drop); }
+.harbour-order-good { min-width: 0; font-size: 15px; font-weight: 800; color: var(--wood-ink); overflow-wrap: anywhere; }
+.harbour-order-price { display: block; font-size: 12.5px; font-weight: 700; color: var(--wood-ink-soft); }
+.harbour-order-row .chip { width: 44px; height: 44px; min-width: 0; padding: 0; font-size: 22px; font-weight: 900; justify-content: center; }
+.harbour-order-n { text-align: center; font-family: var(--display); font-size: 18px; color: var(--wood-ink); font-variant-numeric: tabular-nums; }
+.harbour-last { font-weight: 600; }
 /* The time control's clock (Game mode, Clockmaker): its speed in the HUD's own chip, lit when running fast. */
 .chip.speed { font-weight: 900; font-size: 15px; min-width: 44px; }
 .chip.speed.active { color: var(--wood-ink); }
 /* Game mode's power on a depot card: a power station's sparks, a yard's Power it. */
+.depot-machines { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.depot-machines .machine-line { font-size: 13.5px; font-weight: 700; color: #5e4128; line-height: 1.3; text-align: center; }
 .depot-power { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
 .depot-power .power-line { font-size: 13.5px; font-weight: 700; color: #5e4128; line-height: 1.3; text-align: center; }
 .depot-power .power-line b { color: #2b2118; font-weight: 900; }
@@ -1768,6 +2055,13 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .depot-power .power-meter .wind { background: #7fb7e0; }
 .depot-power .chip { align-self: center; }
 .harbour-buy-line { flex-basis: 100%; font-size: 13px; font-weight: 700; color: #6a5340; }
+/* A harbour's card: each good's Export switch, last in its row (pill only: the column's head says Export); its quay count
+   under its name; the columns' heads over the rows (spec 2026-11-30-seaport-control.md). */
+.harbour-order-heads { flex-basis: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 128px 58px; column-gap: 5px; padding: 0 4px 0 12px; box-sizing: border-box; font-size: 12px; font-weight: 800; color: var(--wood-ink-soft); text-align: center; }
+.harbour-order-row .harbour-order-none { grid-column: span 3; }
+.harbour-order-row .chip.quay-export { width: 58px; padding: 0 9px; justify-content: center; }
+.harbour-quay-n { display: block; font-size: 12.5px; font-weight: 800; color: var(--wood-ink); }
+.harbour-quay-n:empty { display: none; }
 .coin-dot { display: inline-block; width: 13px; height: 13px; margin-left: 4px; vertical-align: -2px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #ffe08a, #e2a12b 70%); box-shadow: inset 0 0 0 1.5px #c98a1c; }
 
 /* Lines: on a train's card, its line's trains, Leave, and (on no line) the lines it could run. */
@@ -1800,6 +2094,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .route-stops > .route-chip:first-child::after { left: 50%; }
 .route-stops > .route-chip:last-child::after, .route-stops > .route-chip:has(+ :not(.route-chip))::after { right: 50%; }
 .route-stops > .route-chip:only-child::after { display: none; }
+.route-stops > .route-chip:has(+ .route-insert:not(.last))::after { right: 0; }
 /* the number: a maple peg on its own line, centred on the rail */
 .route-stops > .route-chip .route-num { position: relative; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; min-width: 0; padding: 0; margin: 0 auto 5px;
   border-radius: 50%; font-family: var(--display); font-size: 14px; font-weight: 400; line-height: 1; vertical-align: 0; color: var(--wood-ink); background: var(--maple); box-shadow: inset 0 0 0 2.5px var(--wood-ink), 0 2px 1px rgba(40, 22, 6, 0.35); text-shadow: none; }
@@ -1818,20 +2113,25 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* a via point: a small ring on the rail, its words under it */
 .route-stops > .route-chip.route-via { display: flex; flex: 0 0 auto; min-width: 52px; flex-direction: column; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: 6px; padding-top: 10px; font-family: "Woodrail Icons", "Nunito", sans-serif; font-weight: 700; font-size: 12px; color: var(--wood-ink-soft); }
 .route-stops > .route-chip.route-via .route-via-dot { order: -1; position: relative; z-index: 1; width: 14px; height: 14px; background: var(--maple); box-shadow: inset 0 0 0 3px var(--line, #888); }
-/* A boat's route in the same pencil frame as a train's line on its card. */
-/* (as the train's card: never wider than the screen, the route scrolling inside it) */
-.boat-card { max-width: calc(100vw - 32px); box-sizing: border-box; }
 /* (its Stop, as the train's: red lacquer, the mark and the word on one centre line) */
-.boat-actions .chip:has(.go-icon) { display: inline-flex; align-items: center; gap: 8px; line-height: 1; color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); font-family: var(--display); font-weight: 400; font-size: 17px; letter-spacing: 0.02em; background: var(--sheen), var(--red); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 var(--red-cut), var(--block-drop); }
-.boat-card .boat-stops { min-width: 0; max-width: 100%; align-self: stretch; outline: 1.5px dashed var(--pencil); outline-offset: -1px; border-radius: 4px; padding: 6px 8px 6px; }
-/* (a boat's ✎ Route / Done and its ✕s sit beside the rail, centred on it) */
-.route-stops > .route-plan, .route-stops > .boat-unstop { align-self: flex-start; margin: 0 4px; }
+.boat-actions .chip.going { display: inline-flex; align-items: center; gap: 8px; line-height: 1; color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); font-family: var(--display); font-weight: 400; font-size: 17px; letter-spacing: 0.02em; background: var(--sheen), var(--red); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 var(--red-cut), var(--block-drop); }
 .route-line-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .route-head .route-plan, .route-head .route-leave { flex: 0 0 auto; }
 .route-leave.asking, .goals-new.asking { background: var(--warn-ink); color: #fff; }
 .route-join-line:disabled { opacity: 0.45; }
 .route-riders { font-weight: 700; color: var(--ink-soft); }
 .route-head .route-leave { padding-inline: 10px; }
+/* Leave line and Take off line: stamped in red, as Remove stop and Remove (DESIGN.md's stamp for a destructive ask:
+   Take off); final critique 2026-11-16: they read as maple, the same as Edit and Show. */
+.engine-card .route-head .route-leave:not(.asking), .line-sheet .chip.ls-train-off { color: var(--stamp-red); background: var(--mottle); box-shadow: inset 0 0 0 2.5px var(--stamp-red); transform: rotate(-1.5deg); }
+/* Leave line and Edit, kept together at the head's end; a line's name too long for the row with them keeps its words
+   (to its own ellipsis at the box's width) and they go under it, at the right. */
+.route-head { flex-wrap: wrap; row-gap: 0; }
+.route-head .route-line-name { flex: 1 0 auto; max-width: 100%; }
+.route-head-tools { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: 0 0 auto; }
+.route-head-tools > .chip { flex: 0 0 auto; }
+/* (quiet, not the sheet's red stamp: it leaves the line, it doesn't delete anything) */
+.route-head .route-off { font-size: 14px; }
 .route-join { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .route-join-line { padding-inline: 8px; display: inline-flex; align-items: center; gap: 6px; }
 /* A lacquer disc in the line's colour before its name, as the card's own swatch. */
@@ -1844,7 +2144,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .lines-count { font-size: 13.5px; font-weight: 700; color: var(--wood-ink-soft); flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .lines-head .lines-new { flex: 0 0 auto; }
 /* + New line: the panel's one painted block. */
-.lines-view .chip.lines-new { color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); font-family: var(--display); font-weight: 400; font-size: 16px; letter-spacing: 0.02em; background: var(--sheen), var(--green); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 var(--green-cut), var(--block-drop); }
+.lines-view .chip.lines-new { color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35); font-family: var(--display); font-weight: 400; font-size: 19px; letter-spacing: 0.02em; background: var(--sheen), #23722f; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 #164a1e, var(--block-drop); }
 .lines-view > .lines-head .lines-close { top: 12px; right: 8px; }
 .lines-list { display: flex; flex-direction: column; gap: 8px; max-height: 46vh; overflow-y: auto; overscroll-behavior: contain; }
 .lines-row-wrap { display: flex; flex-direction: column; gap: 6px; }
@@ -1883,9 +2183,36 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .lines-note span { flex: 1 1 auto; min-width: 0; }
 .lines-note button { flex: 0 0 auto; min-height: 44px; }
 .lines-none { font-size: 14px; font-weight: 700; color: var(--wood-ink-soft); padding: 12px; border-radius: 8px; border: 1.5px dashed var(--pencil); text-align: center; }
-/* A place's card: the lines that call there, and New route from here (audit F12). */
-.depot-routes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.depot-routes .route-join-line, .depot-routes .route-new-here { min-height: 44px; }
+/* A place's card: the lines that call there, a maple tile a line with its trains (the user, 2026-12-06: nine pills
+   and no telling which had a train), lines with none after them in pencil; and New route from here (audit F12). */
+.depot-routes { display: flex; flex-direction: column; align-items: stretch; gap: 8px; }
+.depot-routes .route-new-here { min-height: 44px; align-self: center; }
+.here-title { font-weight: 700; color: var(--wood-ink-soft); }
+.here-rows { display: flex; flex-direction: column; gap: 6px; }
+.here-row { display: flex; flex-direction: column; gap: 0; padding: 0 8px 8px; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
+/* No train runs it: the outline of something not made yet, in pencil, one line high */
+.here-row.empty { padding-bottom: 0; background: none; box-shadow: none; border: 1.5px dashed var(--pencil); }
+.here-row.empty .here-name { color: var(--wood-ink-soft); }
+.here-top { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-bottom: -2px; }
+.here-line { flex: 1 1 auto; min-width: 0; min-height: 44px; display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; color: var(--wood-ink); text-align: left; cursor: pointer; }
+/* (the line's colour, a lacquer disc, as its pill had) */
+.here-line::before { content: ""; width: 14px; height: 14px; border-radius: 50%; background: var(--line, #888); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), inset 0 -2px 0 rgba(0, 0, 0, 0.2); flex: 0 0 auto; }
+.here-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--display); font-size: 17px; letter-spacing: 0.01em; line-height: 1; }
+.here-stops { flex: 0 0 auto; font-size: 13px; font-weight: 700; color: var(--wood-ink-soft); white-space: nowrap; line-height: 1; }
+.here-none { flex: 0 0 auto; display: inline-flex; align-items: center; height: 22px; padding: 0 7px; border-radius: 3px; background: var(--mottle); color: var(--stamp-brown); box-shadow: inset 0 0 0 1.6px rgba(90, 58, 26, 0.6); font-size: 12.5px; font-weight: 800; line-height: 1; white-space: nowrap; transform: rotate(-1.5deg); }
+.here-add { flex: 0 0 auto; min-height: 44px; padding-inline: 10px; }
+.here-trains { display: flex; flex-wrap: wrap; gap: 6px; }
+/* A train: a small beech block, its engine's name and its cars drawn small with their loads (.train-strip) */
+.here-train { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; max-width: 100%; padding: 3px 8px 5px 10px; border: 0; border-radius: 9px; background: var(--grain), linear-gradient(180deg, var(--beech-hi), var(--beech-lo)); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -3px 0 var(--end-grain), var(--tile-drop); font: inherit; color: var(--wood-ink); cursor: pointer; }
+.here-train:active { transform: translateY(1px); }
+.here-train.open { transform: translateY(2px); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), inset 0 -1px 0 var(--end-grain), 0 0 0 2.5px var(--wood-ink); }
+.here-engine { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 800; line-height: 1; }
+/* A train's cars, opened under its row: each car and what it holds, then its own card */
+.here-detail { display: flex; flex-direction: column; margin-top: 4px; padding-top: 4px; border-top: 1.5px dashed var(--pencil); }
+.here-car { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 26px; font-size: 14px; font-weight: 700; line-height: 1.2; color: var(--wood-ink-soft); }
+.here-car.full { color: var(--wood-ink); }
+.here-car-load { white-space: nowrap; }
+.here-open { align-self: flex-end; min-height: 44px; margin-top: 4px; }
 
 /* The line sheet (routes UX option B): one line at the bottom, its stops as a line diagram, a stop opening in place.
    At most 45% of the screen high (it scrolls inside), so the map above stays there to tap places on. */
@@ -1896,6 +2223,9 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .line-sheet:not([hidden]) { animation: ls-up 0.22s cubic-bezier(0.2, 0.9, 0.3, 1); }
 @keyframes ls-up { from { opacity: 0; translate: 0 24px; } }
 @media (prefers-reduced-motion: reduce) { .line-sheet:not([hidden]) { animation: none; } }
+/* Desktop: the sheet docks on the right, the screen's height (below the top bar), its list never capped (critique
+   2026-11-16: a 780 px board mid-screen, its list capped at four stops). The map frames itself left of it. */
+@media (min-width: 900px) and (min-height: 600px) { .line-sheet { left: auto; right: 12px; top: 96px; bottom: 12px; width: 420px; max-width: none; max-height: none; margin: 0; border-radius: 12px; padding-bottom: 14px; } }
 @media (orientation: landscape) and (max-height: 500px) { .line-sheet { left: auto; right: max(8px, env(safe-area-inset-right)); width: min(400px, 52vw); max-height: calc(100vh - 80px); border-radius: 12px; bottom: 8px; } }
 .ls-head { display: flex; align-items: center; gap: 6px; min-height: 44px; flex: 0 0 auto; }
 /* The line's colour: a painted disc, a peg seen from above. */
@@ -1903,33 +2233,38 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .ls-name { flex: 1 1 auto; min-width: 0; min-height: 44px; display: inline-flex; align-items: center; gap: 6px; padding: 0 6px; border: 0; border-radius: 8px; background: transparent; font: inherit; font-family: var(--display); font-size: 23px; font-weight: 400; letter-spacing: 0.01em; line-height: 1; color: var(--wood-ink); cursor: text; text-align: left; }
 .ls-name:disabled { cursor: default; color: var(--wood-ink); }
 .ls-name-text { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* The name with its trains' stamp under it: the name has the head's width, two lines where it must. */
+.ls-title { flex: 1 1 auto; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; }
+.ls-title > .ls-name { flex: 0 1 auto; max-width: 100%; min-width: 0; min-height: 44px; padding: 0 4px; font-size: 21px; }
+.ls-title .ls-name-text { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.05; overflow-wrap: anywhere; }
+.ls-title > .ls-pill { margin-left: 4px; }
 .ls-name-edit { font-family: "Woodrail Icons", "Nunito", sans-serif; font-size: 14px; color: var(--wood-ink-soft); flex: 0 0 auto; }
 .ls-name-input { flex: 1 1 auto; min-width: 0; height: 44px; box-sizing: border-box; padding: 0 8px; border: 2px solid var(--end-grain); border-radius: 8px; background: var(--maple); font: inherit; font-size: 17px; font-weight: 800; }
 .ls-more { width: 44px; padding: 0; font-size: 20px; flex: 0 0 auto; }
 .ls-done { flex: 0 0 auto; }
 /* Done: the sheet's one painted block. */
-.line-sheet .chip.ls-done { color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); font-family: var(--display); font-weight: 400; font-size: 17px; letter-spacing: 0.02em; background: var(--sheen), var(--green); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 var(--green-cut), var(--block-drop); }
+/* (A deeper green than the bar's, and Lilita at 19 px: paint ink on it holds 4.5:1 under the sheen. Critique 2026-11-16
+   measured 3.6:1 on the bar's green at 17 px.) */
+.line-sheet .chip.ls-done { color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35); font-family: var(--display); font-weight: 400; font-size: 19px; letter-spacing: 0.02em; background: var(--sheen), #23722f; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -4px 0 #164a1e, var(--block-drop); }
 .ls-palette, .ls-menu { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; flex: 0 0 auto; }
 .ls-colour { width: 44px; height: 44px; border: 0; border-radius: 50%; padding: 0; box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), inset 0 -4px 0 rgba(0, 0, 0, 0.25), 0 3px 3px -1px rgba(40, 22, 6, 0.4); cursor: pointer; }
 .ls-colour[aria-pressed="true"] { outline: 3px solid var(--wood-ink); outline-offset: 2px; }
 .ls-menu .chip { flex: 1 1 auto; }
-/* Stops / Trains: a groove with a maple block slid to the open side. */
-.ls-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--groove); box-shadow: var(--groove-sh); flex: 0 0 auto; }
-.ls-tab { flex: 1 1 0; min-height: 44px; border: 0; border-radius: 7px; background: transparent; font: inherit; font-family: var(--display); font-weight: 400; font-size: 16px; letter-spacing: 0.02em; line-height: 1; color: var(--wood-ink-soft); cursor: pointer; }
-.ls-tab.on { background: var(--maple); color: var(--wood-ink); box-shadow: var(--tile-face), var(--tile-drop); }
 .ls-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; padding-bottom: 2px; }
 /* The stops: a spine in the line's colour down the numbers, a row a stop. */
 .ls-stops { list-style: none; margin: 0; padding: 0; position: relative; }
 .ls-stop, .ls-via { position: relative; display: grid; grid-template-columns: 28px 30px 1fr; align-items: center; column-gap: 8px; min-height: 52px; }
-.ls-stop::before, .ls-via::before { content: ""; position: absolute; left: 47px; top: 0; bottom: 0; width: 8px; background: var(--line); box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.25), inset -2px 0 0 rgba(0, 0, 0, 0.2); }
+.ls-stop::before, .ls-via::before, .ls-train::before { content: ""; position: absolute; left: 47px; top: 0; bottom: 0; width: 8px; background: var(--line); box-shadow: inset 2px 0 0 rgba(255, 255, 255, 0.25), inset -2px 0 0 rgba(0, 0, 0, 0.2); }
 .ls-stops > :first-child::before { top: 26px; }
 .ls-stops > :last-child::before { bottom: calc(100% - 26px); }
 .ls-stops > :only-child::before { display: none; }
-.ls-handle { display: flex; align-items: center; justify-content: center; width: 28px; height: 44px; color: rgba(79, 52, 24, 0.7); font-size: 18px; cursor: grab; touch-action: none; user-select: none; }
+.ls-handle { display: flex; align-items: center; justify-content: center; width: 28px; height: 44px; color: var(--wood-ink-soft); font-size: 18px; cursor: grab; touch-action: none; user-select: none; }
 .ls-handle.none { cursor: default; }
 /* Stop numbers: maple pegs on the line (the next one painted in its colour). */
 .ls-num { position: relative; z-index: 1; display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 50%; background: var(--maple); color: var(--wood-ink); font-family: var(--display); font-size: 15px; font-weight: 400; line-height: 1; box-shadow: inset 0 0 0 2.5px var(--wood-ink), 0 2px 1px rgba(40, 22, 6, 0.35); }
-.ls-stop.next .ls-num { background: var(--sheen), var(--line); color: var(--line-ink, #fff); box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), inset 0 -3px 0 rgba(0, 0, 0, 0.25), 0 2px 1px rgba(40, 22, 6, 0.35); }
+/* (The next stop's peg: a deep shade of the line's colour, so its white number holds 4.5:1 on any line; final
+   critique 2026-11-16 measured 4.1:1 on the line's own red.) */
+.ls-stop.next .ls-num { background: var(--sheen), color-mix(in srgb, var(--line) 55%, #2a1a0e); color: #fff; box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), inset 0 -3px 0 rgba(0, 0, 0, 0.25), 0 2px 1px rgba(40, 22, 6, 0.35); }
 .ls-stop-main { min-width: 0; min-height: 52px; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; padding: 4px 6px; border: 0; border-radius: 12px; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .ls-stop-name { font-family: var(--display); font-size: 18px; font-weight: 400; letter-spacing: 0.01em; line-height: 1.15; }
 .ls-place-num { font-family: "Woodrail Icons", "Nunito", sans-serif; font-weight: 700; color: var(--wood-ink-soft); }
@@ -1938,6 +2273,8 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .ls-goods { display: flex; flex-wrap: wrap; gap: 2px 10px; font-size: 13.5px; font-weight: 700; color: var(--wood-ink-soft); }
 .ls-down { color: var(--blue-cut); }
 .ls-up { color: var(--stamp-green-ink); }
+/* (Goods the line carries that a town on it doesn't need: they ride on. Soft ink, not a warning.) */
+.ls-pass { color: var(--wood-ink-soft); font-weight: 600; }
 .ls-stop.lost .ls-stop-name { text-decoration: line-through; opacity: 0.75; }
 /* An open stop: a maple tile, its options on it. */
 .ls-stop.open, .ls-via.open { grid-template-rows: auto auto; align-items: start; margin: 4px 0; padding: 4px 6px 12px 0; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
@@ -1947,13 +2284,24 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .ls-ticks, .ls-acts { display: flex; flex-wrap: wrap; gap: 6px; }
 .ls-tick { display: inline-flex; align-items: center; gap: 8px; padding: 0 12px 0 8px; font-size: 15px; }
 /* A tick box: a square hole; ticked, painted green. */
-.ls-box { display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 4px; background: var(--hole); box-shadow: var(--hole-sh); font-size: 15px; font-weight: 900; line-height: 1; color: var(--paint-ink); }
-.ls-tick.on .ls-box { background: var(--sheen), var(--green); box-shadow: inset 0 -2px 0 var(--green-cut); }
-.ls-tick.on .ls-box::after { content: "✓"; }
+/* A stop's choice: a hole; on, a painted peg in it (green; gold for Wait to fill). Never lacquer: Done is the sheet's one
+   painted block (critique 2026-11-16: Wait to fill read as a second Done). */
+.ls-box { display: inline-block; width: 22px; height: 22px; border-radius: 50%; background: var(--hole); box-shadow: var(--hole-sh); transition: transform 0.12s ease-out; }
+.ls-tick.on .ls-box { background: var(--peg-green); box-shadow: 0 2px 1px rgba(40, 22, 6, 0.45); }
+.line-sheet .ls-tick.ls-wait.on { background: var(--sheen), var(--maple); color: var(--wood-ink); }
+.ls-tick.ls-wait.on .ls-box { background: var(--peg-yellow); }
+.ls-tick:active .ls-box { transform: scale(0.88); }
+@media (prefers-reduced-motion: reduce) { .ls-box { transition: none; } }
 .ls-note { font-size: 13px; font-weight: 700; color: var(--wood-ink-soft); line-height: 1.3; }
 .ls-note.warn { color: var(--warn-ink, #b0391f); }
-.ls-acts .route-move { width: 44px; padding: 0; font-size: 18px; }
 .ls-acts .ls-remove, .ls-acts .ls-via-remove { margin-left: auto; }
+.ls-acts > .ls-note { flex: 1 1 140px; align-self: center; }
+/* An open stop: its goods said in its sentences (the short line goes), and the sheet grows to hold it, Remove stop and
+   all, without a scroll on a phone (critique 2026-11-16). */
+.ls-stop.open .ls-goods { display: none; }
+.line-sheet:has(.ls-stop.open) { max-height: min(64vh, 560px); }
+@media (min-width: 900px) and (min-height: 600px) { .line-sheet:has(.ls-stop.open) { max-height: none; } }
+@media (orientation: landscape) and (max-height: 500px) { .line-sheet:has(.ls-stop.open) { max-height: calc(100vh - 80px); } }
 /* Take off: a destructive ask, stamped in red (as Remove on a train card). */
 .line-sheet .chip.ls-remove, .line-sheet .chip.ls-via-remove { color: var(--stamp-red); background: var(--mottle); box-shadow: inset 0 0 0 2.5px var(--stamp-red); transform: rotate(-1.5deg); font-family: var(--display); font-weight: 400; font-size: 16px; letter-spacing: 0.03em; }
 .ls-via { min-height: 40px; }
@@ -1961,6 +2309,22 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .ls-via .ls-stop-main { flex-direction: row; align-items: center; min-height: 44px; font-size: 14px; font-weight: 700; color: var(--wood-ink-soft); }
 .ls-stop.lifted { z-index: 2; background: var(--maple); border-radius: 8px; box-shadow: var(--tile-face), 0 8px 8px -3px rgba(40, 22, 6, 0.45); }
 .ls-drop-bar { position: absolute; left: 30px; right: 0; height: 4px; border-radius: 2px; background: var(--wood-ink); pointer-events: none; }
+/* + on the line between two stops (route-insert): a small maple peg on the spine, a 44 px target round it. Tapped, it's
+   painted in the line's colour and the next place tapped goes in there. After the last stop: a dashed peg (the end). */
+.ls-stops.pegs { padding-bottom: 22px; }
+.ls-insert { position: absolute; left: 29px; bottom: -22px; z-index: 3; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; display: flex; align-items: center; justify-content: center; cursor: pointer; touch-action: manipulation; }
+/* (18 px: the spine shows above and below it, between the stops' numbers.) */
+.ls-insert-peg { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--maple); color: var(--wood-ink); font-family: var(--display); font-size: 14px; line-height: 1; box-shadow: inset 0 0 0 2px var(--wood-ink), 0 1px 1px rgba(40, 22, 6, 0.35); transition: transform 0.12s ease-out; }
+.ls-insert.last .ls-insert-peg { width: 18px; height: 18px; box-shadow: none; outline: 1.5px dashed var(--wood-ink); outline-offset: -1.5px; }
+.ls-insert:active .ls-insert-peg { transform: scale(0.9); }
+.ls-insert.on .ls-insert-peg { width: 26px; height: 26px; background: var(--sheen), var(--line); color: var(--line-ink, #fff); outline: none; box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.3), inset 0 -3px 0 rgba(0, 0, 0, 0.25), 0 0 0 3px var(--blue); }
+/* A place just put in: its peg ringed in the line's colour, and a line under the stops saying where it went. */
+.ls-stop.added .ls-num { outline: 3px solid var(--line); outline-offset: 2px; animation: ls-added 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.4); }
+@keyframes ls-added { from { transform: scale(0.6); } }
+@media (prefers-reduced-motion: reduce) { .ls-stop.added .ls-num { animation: none; } }
+.ls-added { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; flex: 0 0 auto; padding: 6px 6px 6px 10px; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
+.ls-added-text { flex: 1 1 160px; min-width: 0; font-size: 14px; font-weight: 800; line-height: 1.25; color: var(--wood-ink); }
+.ls-added .chip { flex: 0 0 auto; font-size: 14.5px; padding-inline: 12px; }
 .ls-hint { font-size: 13.5px; font-weight: 700; color: var(--wood-ink-soft); }
 .ls-hint.empty { padding: 12px; border-radius: 8px; border: 1.5px dashed var(--pencil); text-align: center; font-size: 14.5px; }
 .ls-foot { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding-top: 8px; border-top: 1.5px dashed var(--pencil); }
@@ -1968,17 +2332,112 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .ls-foot .ls-add-via { flex: 0 0 auto; }
 .ls-add-via.on { box-shadow: inset 0 1px 0 #fff, inset 0 -4px 0 var(--maple-cut), 0 0 0 3px var(--blue); }
 /* The trains on it, and free ones to add. */
-.ls-trains { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
-.ls-train { display: flex; align-items: center; gap: 6px; padding: 4px 4px 7px 12px; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
-.ls-train-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; font-size: 15px; }
-.ls-train-status { font-size: 13px; font-weight: 700; color: var(--wood-ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ls-train .chip { flex: 0 0 auto; font-size: 14px; padding-inline: 10px; }
 .ls-h { font-family: var(--display); font-size: 13px; font-weight: 400; letter-spacing: 0.08em; text-transform: uppercase; color: var(--wood-ink-soft); margin-top: 2px; }
-.ls-empty { padding: 10px; border-radius: 8px; border: 1.5px dashed var(--pencil); font-size: 14.5px; font-weight: 700; color: var(--wood-ink-soft); text-align: center; }
+/* Its trains ride the spine (lines UI redesign 2026-11-16): a dark engine token on the line before the stop each is
+   heading for; its name and what it's doing beside it, the whole sentence; waiting, a gold tile, stuck, a red one, with
+   Show. Tapped, Show and Take off line. */
+.ls-stops > .ls-train { position: relative; display: grid; grid-template-columns: 28px 30px 1fr auto; align-items: center; column-gap: 8px; min-height: 48px; margin: 2px 0; }
+.ls-train-token { justify-self: center; position: relative; z-index: 1; width: 32px; height: 20px; border-radius: 5px 9px 4px 4px; background: var(--sheen), var(--dark); box-shadow: inset 0 -3px 0 var(--dark-cut), 0 2px 2px -1px rgba(40, 22, 6, 0.5), 0 0 0 2.5px var(--maple); }
+.ls-train-token::before { content: ""; position: absolute; left: 5px; top: -7px; width: 6px; height: 8px; border-radius: 1px; background: var(--dark); }
+.ls-train-token::after { content: ""; position: absolute; right: 4px; top: 4px; width: 8px; height: 6px; border-radius: 1px; background: var(--yellow); }
+.ls-train-main { min-width: 0; min-height: 44px; display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; padding: 4px 8px; border: 0; border-radius: 8px; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.ls-train-name { font-family: var(--display); font-weight: 400; font-size: 16px; letter-spacing: 0.01em; line-height: 1.15; }
+.ls-train-status { font-size: 13.5px; font-weight: 700; line-height: 1.25; color: var(--wood-ink-soft); }
+/* A train's row (line details, 2026-12-06): its name and its cars as a strip, each car's load under it; then where it
+   is and what it's doing. A moving train's words on one line (its row stays slim); a waiting or stuck one says why whole. */
+.ls-train-top { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px 8px; min-width: 0; max-width: 100%; }
+.ls-train-top .ls-train-name { flex: 0 0 auto; align-self: center; }
+.ls-train-said { display: block; min-width: 0; max-width: 100%; font-size: 13.5px; font-weight: 700; line-height: 1.25; color: var(--wood-ink-soft); }
+.ls-train-where { font-weight: 800; color: var(--wood-ink); }
+.ls-train.moving .ls-train-said { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ls-stops > .ls-train.moving { margin: 0; }
+.ls-train-main { align-items: stretch; }
+.ls-train-cars { grid-column: 3 / 5; list-style: none; margin: 2px 0 0; padding: 0 0 0 8px; display: flex; flex-direction: column; gap: 2px; }
+.ls-car { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 13.5px; font-weight: 700; }
+.ls-car .train-strip { flex: 0 0 auto; }
+.ls-car-words { min-width: 0; }
+.line-sheet .chip.ls-train-card { font-weight: 800; }
+.ls-train.waiting .ls-train-main { background: rgba(244, 182, 26, 0.16); box-shadow: inset 0 0 0 1.5px var(--stamp-gold); }
+.ls-train.stuck .ls-train-main { background: rgba(179, 48, 28, 0.07); box-shadow: inset 0 0 0 1.5px var(--stamp-red); }
+.ls-train.stuck .ls-train-status { color: var(--stamp-red); }
+.ls-stops > .ls-train > .chip { font-size: 14.5px; padding-inline: 12px; }
+.ls-train.open { align-items: start; }
+.ls-train.open > .ls-train-token { margin-top: 12px; }
+.ls-train > .ls-acts { grid-column: 3 / 5; padding: 2px 0 6px 8px; }
+.ls-add { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
 .ls-free { display: flex; flex-wrap: wrap; gap: 6px; }
 .ls-add-train { font-size: 14.5px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ls-add-train span { font-weight: 700; color: var(--wood-ink-soft); }
 .ls-carries { font-size: 13px; font-weight: 700; color: var(--wood-ink-soft); }
+/* The line at a glance (line details, 2026-12-06): its figures stamped on a maple tile, a figure a cell, then its
+   health stamped upright with why beside it. Reads before the stops: how the line is doing, then how it's built. */
+.ls-summary { display: flex; flex-direction: column; gap: 6px; flex: 0 0 auto; padding: 8px 10px; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
+.ls-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(58px, 1fr)); gap: 4px 6px; }
+.ls-tile { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.ls-tile-v { font-family: var(--display); font-weight: 400; font-size: 19px; line-height: 1.1; letter-spacing: 0.01em; color: var(--wood-ink); white-space: nowrap; }
+.ls-tile-l { font-size: 11.5px; font-weight: 800; line-height: 1.15; color: var(--wood-ink-soft); }
+.ls-trains { display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; padding-bottom: 2px; }
+.ls-trains::-webkit-scrollbar { display: none; }
+.ls-chip-train { flex: 0 0 auto; max-width: 100%; min-height: 44px; display: flex; align-items: center; padding: 4px 10px 5px; border: 0; border-radius: 8px; background: var(--wood-panel); box-shadow: inset 0 0 0 1.5px rgba(90, 58, 26, 0.35), 0 2px 0 rgba(90, 58, 26, 0.25); font: inherit; color: inherit; text-align: left; cursor: pointer; touch-action: manipulation; }
+.ls-chip-train.waiting { box-shadow: inset 0 0 0 1.5px var(--stamp-gold), 0 2px 0 rgba(90, 58, 26, 0.25); }
+.ls-chip-train.stuck { box-shadow: inset 0 0 0 1.8px var(--stamp-red), 0 2px 0 rgba(90, 58, 26, 0.25); }
+.ls-chip-train[aria-pressed="true"] { box-shadow: inset 0 0 0 2.5px var(--line), 0 2px 0 rgba(90, 58, 26, 0.25); }
+.ls-chip-train .train-chip { display: grid; grid-template-columns: auto auto; align-items: end; column-gap: 8px; }
+.ls-chip-train .tc-name { align-self: center; }
+.ls-chip-train .tc-status { grid-column: 1 / 3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ls-health { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding-top: 6px; border-top: 1.5px dashed var(--pencil); }
+.ls-why { flex: 1 1 160px; min-width: 0; font-size: 13.5px; font-weight: 700; line-height: 1.25; color: var(--wood-ink); }
+.ls-summary .ls-carries { color: var(--wood-ink-soft); }
+/* A line no train runs: said first, Add a train at once, and Delete line close by. */
+.ls-empty { display: flex; flex-direction: column; gap: 8px; flex: 0 0 auto; padding: 10px; border-radius: 8px; border: 1.5px dashed var(--pencil); }
+.ls-empty-say { font-size: 14.5px; font-weight: 800; line-height: 1.3; color: var(--wood-ink); }
+.ls-empty .ls-add { padding-top: 0; }
+.ls-empty .ls-add-train { font-size: 15.5px; }
+.line-sheet .chip.ls-empty-delete { align-self: flex-start; color: var(--stamp-red); background: var(--mottle); box-shadow: inset 0 0 0 2px var(--stamp-red); font-size: 14.5px; padding-inline: 12px; }
+.line-sheet .chip.ls-empty-delete.danger { box-shadow: inset 0 0 0 3px var(--stamp-red); transform: rotate(-1.5deg); }
+/* What's waiting at a stop for its line: a small stamp under its goods. */
+.ls-waiting-row { display: inline-flex; align-items: center; gap: 6px; margin-top: 1px; font-size: 12.5px; font-weight: 800; }
+.ls-waiting-l { color: var(--wood-ink-soft); }
+.ls-waiting { padding: 0 6px; height: 20px; line-height: 20px; border-radius: 3px; background: var(--mottle); box-shadow: inset 0 0 0 1.2px rgba(90, 58, 26, 0.55); font-family: "Woodrail Icons", "Nunito", sans-serif; color: var(--wood-ink); }
+.ls-waiting:empty, .ls-waiting-row:has(.ls-waiting:empty) { display: none; }
+
+/* A train drawn small (src/ui/train-strip.ts; the line sheet's train rows and the depot card's Lines here rows): its
+   cars in a row, the tray's own pictures, each car's load stamped under it; an empty wagon a hole, a full one inked. */
+.train-strip { display: inline-flex; align-items: flex-end; gap: 1px; min-width: 0; max-width: 100%; overflow: hidden; vertical-align: middle; }
+.ts-car { display: inline-flex; flex-direction: column; align-items: center; flex: 0 0 auto; width: 30px; }
+.ts-pic { display: block; width: 30px; height: 17px; }
+.ts-pic svg { display: block; width: 100%; height: 100%; }
+.ts-car[data-kind="engine"] { width: 34px; }
+.ts-car[data-kind="engine"] .ts-pic { width: 34px; height: 20px; }
+.ts-load { min-width: 22px; height: 16px; margin-top: 1px; padding: 0 2px; border-radius: 3px; box-sizing: border-box; font-family: "Woodrail Icons", "Nunito", sans-serif; font-size: 11.5px; font-weight: 800; line-height: 16px; text-align: center; color: var(--wood-ink); white-space: nowrap; }
+.ts-car[data-load="some"] .ts-load, .ts-car[data-load="full"] .ts-load { background: var(--mottle); box-shadow: inset 0 0 0 1.2px rgba(90, 58, 26, 0.55); }
+.ts-car[data-load="full"] .ts-load { box-shadow: inset 0 0 0 1.6px var(--stamp-green); color: var(--stamp-green-ink); }
+/* (Empty: a small hole where its load would be. Carries nothing: no badge at all.) */
+.ts-car[data-load="empty"] .ts-load { width: 10px; min-width: 0; height: 10px; margin: 4px 0 2px; padding: 0; border-radius: 50%; background: var(--hole); box-shadow: var(--hole-sh); }
+.ts-car[data-load="none"] .ts-load { visibility: hidden; }
+.ts-more { align-self: center; margin-left: 3px; font-size: 12.5px; font-weight: 800; color: var(--wood-ink-soft); }
+.train-chip { display: inline-flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tc-name { font-family: var(--display); font-weight: 400; font-size: 15px; letter-spacing: 0.01em; line-height: 1.15; }
+.tc-status { font-size: 12.5px; font-weight: 700; color: var(--wood-ink-soft); }
+
+/* A train drawn small (src/ui/train-strip.ts; the line sheet's train rows and the depot card's Lines here rows): its
+   cars in a row, the tray's own pictures, each car's load stamped under it; an empty wagon a hole, a full one inked. */
+.train-strip { display: inline-flex; align-items: flex-end; gap: 1px; min-width: 0; max-width: 100%; overflow: hidden; vertical-align: middle; }
+.ts-car { display: inline-flex; flex-direction: column; align-items: center; flex: 0 0 auto; width: 30px; }
+.ts-pic { display: block; width: 30px; height: 17px; }
+.ts-pic svg { display: block; width: 100%; height: 100%; }
+.ts-car[data-kind="engine"] { width: 34px; }
+.ts-car[data-kind="engine"] .ts-pic { width: 34px; height: 20px; }
+.ts-load { min-width: 22px; height: 16px; margin-top: 1px; padding: 0 2px; border-radius: 3px; box-sizing: border-box; font-family: "Woodrail Icons", "Nunito", sans-serif; font-size: 11.5px; font-weight: 800; line-height: 16px; text-align: center; color: var(--wood-ink); white-space: nowrap; }
+.ts-car[data-load="some"] .ts-load, .ts-car[data-load="full"] .ts-load { background: var(--mottle); box-shadow: inset 0 0 0 1.2px rgba(90, 58, 26, 0.55); }
+.ts-car[data-load="full"] .ts-load { box-shadow: inset 0 0 0 1.6px var(--stamp-green); color: var(--stamp-green-ink); }
+/* (Empty: a small hole where its load would be. Carries nothing: no badge at all.) */
+.ts-car[data-load="empty"] .ts-load { width: 10px; min-width: 0; height: 10px; margin: 4px 0 2px; padding: 0; border-radius: 50%; background: var(--hole); box-shadow: var(--hole-sh); }
+.ts-car[data-load="none"] .ts-load { visibility: hidden; }
+.ts-more { align-self: center; margin-left: 3px; font-size: 12.5px; font-weight: 800; color: var(--wood-ink-soft); }
+.train-chip { display: inline-flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tc-name { font-family: var(--display); font-weight: 400; font-size: 15px; letter-spacing: 0.01em; line-height: 1.15; }
+.tc-status { font-size: 12.5px; font-weight: 700; color: var(--wood-ink-soft); }
 
 /* The growth menu (Game mode): a bottom sheet "Larkfield grew! Pick one", three big cards, one tap takes one. */
 .growth-sheet { position: fixed; inset: 0; z-index: 33; display: flex; align-items: flex-end; justify-content: center; background: rgba(40, 28, 16, 0.28); }
@@ -2034,6 +2493,8 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
   /* (Its own width, not the stops strip's: the strip scrolls, and the card's left edge stays past 40% of the screen, with
      the map's room beside it.) */
   .engine-card .engine-status-row { min-height: 0; }
+  /* (With the rows 6 px apart, the name gives back 2 px less, so the first row still starts 4 px under the ✕.) */
+  .engine-card :is(.engine-name, .engine-name-input) { margin-bottom: -2px; }
   .engine-card .engine-controls .chip:is(.go, .continue, .leave-now, .way) { height: 48px; }
   .engine-card .engine-extra.route { padding: 0 6px 4px; }
 }
@@ -2145,6 +2606,10 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .learn-more::after { content: "›"; display: inline-block; font-size: 17px; line-height: 1; text-decoration: none; }
 .learn-more:active { background: rgba(90, 163, 90, 0.16); }
 .place-card .learn-more { pointer-events: auto; align-self: flex-start; margin: -8px 0 -10px -8px; }
+.place-card .pc-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; pointer-events: auto; margin-top: 2px; }
+.place-card .pc-actions .learn-more { margin: -6px 0 -8px -8px; }
+.place-card .pc-flip { min-height: 44px; padding: 0 10px; font-size: 13px; }
+.lines-learn, .ls-learn { display: flex; margin: 2px auto -6px; }
 .piece-card .card-learn { margin: -6px 0 -4px; }
 /* "On the wiki": the public wiki's page for this industry or research row, in a new tab (wiki-link.ts). */
 .wiki-link::after { content: "↗"; font-size: 13px; }
@@ -2166,7 +2631,8 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .explainer-picture svg { width: 100%; height: auto; display: block; }
 .explainer-heading { margin: 6px 0 0; font-family: var(--display); font-weight: 400; font-size: 18px; letter-spacing: 0.01em; color: var(--wood-ink); }
 .explainer-text { margin: 0; font-size: 14px; font-weight: 600; line-height: 1.4; color: #5e4128; text-wrap: pretty; }
-.explainer-more { display: flex; justify-content: center; }
+.explainer-more { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 8px; }
+.explainer-more .learn-more { white-space: nowrap; }
 .explainer-row { justify-content: center; position: sticky; bottom: -14px; margin: 0 -16px -14px; padding: 8px 0 14px; background: var(--wood-panel); box-shadow: 0 -6px 8px -6px rgba(60, 40, 20, 0.16); }
 .explainer-back { min-width: 140px; }
 @media (prefers-reduced-motion: reduce) { .explainer-sheet, .explainer-scrim { animation: none; } }
@@ -2184,6 +2650,17 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .paint-swatch.chosen { border-color: #3f7d3a; background: #eef6e6; }
 .paint-swatch.locked { opacity: 0.55; cursor: default; }
 .paint-go { width: 100%; min-height: 48px; }
+/* Swap engine's sheet (ui/engine-sheet.ts): a row per engine kind, its numbers and a note; the one it is ticked. */
+.engine-panel { max-height: calc(100dvh - max(12px, env(safe-area-inset-top))); overflow-y: auto; overscroll-behavior: contain; }
+.engine-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.engine-choice { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; min-height: 56px; padding: 8px 10px; border: 0; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); font: inherit; color: #3a2a1c; text-align: left; cursor: pointer; touch-action: manipulation; }
+.engine-choice:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(120, 80, 40, 0.25); }
+.engine-choice-label { font-size: 14px; font-weight: 900; }
+.engine-choice small { font-size: 12px; font-weight: 700; color: #6a4f34; }
+.engine-choice small[hidden] { display: none; }
+.engine-choice.current { background: #eef6e6; box-shadow: inset 0 0 0 2px #3f7d3a; cursor: default; }
+.engine-choice.locked, .engine-choice.short { opacity: 0.55; cursor: default; }
+.engine-choice.warn .engine-choice-note { color: var(--stamp-red); }
 /* Taller than a phone with your own colours: the panel scrolls (its place kept as a tap redraws it). */
 .paint-panel { max-height: calc(100dvh - max(12px, env(safe-area-inset-top))); overflow-y: auto; overscroll-behavior: contain; }
 /* Your own colours (Paint your trains): Body and Trim, a grid of lacquers, the wagons too, Paint for pots of paint. */
@@ -2210,3 +2687,114 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .gl-lost-card h2 { margin: 0; font-size: 22px; }
 .gl-lost-card p { margin: 0; line-height: 1.4; color: var(--ink-soft); }
 .gl-lost-card .chip { align-self: center; font-size: 17px; padding: 12px 22px; }
+
+/* Situation help (src/game/situation-tips.ts): a tip about the map now, stamped "Tip"; Learn more a link under its
+   line; Show where printed, not painted (the goal keeps the one painted Show me). */
+.tip-stamp { display: inline-block; margin-right: 4px; padding: 1px 6px 2px; font-family: "Woodrail Icons", "Nunito", system-ui, sans-serif; font-size: 11.5px; font-weight: 900; letter-spacing: 0.04em; text-transform: uppercase; line-height: 1.3; vertical-align: 2px; color: var(--stamp-gold-ink); border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--stamp-gold); transform: rotate(-2deg); }
+.tip-more { display: inline-flex; align-items: center; min-height: 44px; margin: 0; padding: 0; border: 0; background: none; font: inherit; font-size: 14px; font-weight: 800; line-height: 1.2; color: var(--blue-cut); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.goals-body .tip-buttons .tip-show.tip-where { color: var(--wood-ink); text-shadow: none; background: var(--sheen), var(--maple) !important; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), inset 0 -4px 0 var(--maple-cut), var(--block-drop) !important; }
+.goals-tip-badge { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; font-size: 15px; line-height: 1; border-radius: 5px; background: var(--sheen), var(--maple); box-shadow: inset 0 -2px 0 var(--maple-cut); }
+.goals:not(.collapsed) .goals-tip-badge { display: none; }
+.goals-tip-badge[hidden] { display: none; }
+/* The paused tip's Show where: the ▶ on the bar pulsed three times, a ring of maple. */
+.tip-pulse { animation: tip-pulse 0.9s ease-in-out 3; }
+@keyframes tip-pulse { 50% { transform: scale(1.18); box-shadow: 0 0 0 4px var(--maple); } }
+@keyframes tip-ring { 50% { box-shadow: 0 0 0 4px var(--maple); } }
+@media (prefers-reduced-motion: reduce) { .tip-pulse { animation-name: tip-ring; } }
+
+/* A grand project's site being placed, before it's paid for (src/ui/site-bar.ts): the bar at the foot, the tray and goals
+   hidden so the thumb is on the bar and the site is in view above it. */
+.hud.siting .goals, .hud.siting .tray, .hud.siting .tray-orient { visibility: hidden; }
+.site-bar { position: absolute; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(520px, calc(100% - 24px - env(safe-area-inset-left) - env(safe-area-inset-right))); display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-radius: 12px; background: var(--wood-panel); box-shadow: var(--wood-panel-edge), var(--top-drop); color: var(--wood-ink); box-sizing: border-box; }
+.site-bar[hidden] { display: none; }
+.site-text { font-size: 14px; font-weight: 700; line-height: 1.3; color: #6a5340; text-align: center; }
+.site-row { display: flex; gap: 8px; }
+.site-row .site-build { flex: 1; }
+
+/* ——— The card system (docs/agents/card-system.md) ———
+   Every card is one board in four parts: a head (✕ at the top right in a 44 px corner, a tool at the top left, the
+   name in Lilita 19 px on one line, what it is or its state under it in body type), a body (lines of body type, rows
+   as maple tiles), actions (the buttons that do something, side by side, one painted block at most) and a foot (a
+   hint, under a pencil rule). Its width is set per screen size, never by its words, so a card doesn't change size as a
+   status, a load or a route changes; a line that changes as the game runs (`.live`) keeps two lines' room. */
+:root { --card-w: 460px; }
+.card-sub { align-self: stretch; margin-top: -8px; font-size: 13.5px; font-weight: 700; line-height: 1.3; color: var(--wood-ink-soft); text-align: center; }
+.card-line { align-self: stretch; font-size: 14px; font-weight: 700; line-height: 1.3; color: var(--wood-ink-soft); text-align: center; text-wrap: balance; }
+.card-line.live { min-height: 2.6em; display: grid; place-items: center; }
+.card-actions { display: flex; gap: 8px; align-self: stretch; justify-content: center; }
+.card-actions > .chip { flex: 1 1 0; max-width: 200px; min-height: 48px; }
+.card-foot { align-self: stretch; padding-top: 10px; border-top: 1.5px dashed var(--pencil); font-size: 13px; font-weight: 700; line-height: 1.3; color: var(--wood-ink-soft); text-align: center; text-wrap: balance; }
+/* A title that says a state ("Signal · red: …", hud.ts `setStatedTitle`): the name the title, the state under it. */
+.card-title .title-sep { display: none; }
+.card-title .title-state { display: block; min-height: 2.6em; margin-top: 4px; font-family: "Woodrail Icons", "Nunito", system-ui, sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 0; line-height: 1.3; color: var(--wood-ink-soft); text-wrap: balance; }
+.piece-card > .card-title:has(.title-state) { align-self: stretch; padding: 0 40px; text-align: center; }
+/* Big screens: one width for the cards about a thing on the map (a train, a car, a place, a piece, a boat). */
+@media (min-width: 641px) and (min-height: 521px) {
+  .card:is(.engine-card, .car-card, .depot-card, .piece-card, .land-card, .ruin-card, .secret-card):not(.group) { width: min(var(--card-w), calc(100vw - 24px)); max-width: none; min-width: 0; box-sizing: border-box; }
+}
+/* A phone on its side: the cards docked at the right are one width too (a town's has its own, wider). */
+@media (max-height: 520px) {
+  .card:is(.car-card, .depot-card, .piece-card, .land-card, .ruin-card, .secret-card):not(.group) { width: min(400px, calc(56vw - 24px)); min-width: 0; box-sizing: border-box; }
+}
+/* A phone upright: a card about a place is at most half the screen tall (as the engine's is), so the place keeps room
+   above it (the camera frames it there: main.ts `keepCardSubjectInView`); taller, it scrolls under its head as before. */
+@media (max-width: 640px) and (min-height: 521px) {
+  .card:is(.depot-card, .piece-card):not(.group):not(:has(.depot-extra.ledger)) { max-height: min(50dvh, calc(100dvh - max(10px, env(safe-area-inset-bottom)) - 151px - max(10px, env(safe-area-inset-top)) - 116px)); }
+}
+
+/* The boat's card: its route a row a stop on the river's blue rail (number, landing, what it does there, ✕). */
+.boat-card .boat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* (A set width, not as wide as its longest landing's name: a stop with a longer name tapped while planning widened the
+   card by 20 px, moving Done and the first stop's chip under a finger. On its side it's the depot cards' sheet.) */
+@media (min-height: 521px) { .card.boat-card { width: min(380px, calc(100vw - 24px)); box-sizing: border-box; } }
+.boat-stops { list-style: none; margin: 0; padding: 0; align-self: stretch; display: flex; flex-direction: column; gap: 6px; position: relative; }
+/* (the rail: behind the numbers, from the first to the last) */
+.boat-stops::before { content: ""; position: absolute; left: 25px; top: 24px; bottom: 24px; width: 4px; border-radius: 2px; background: var(--line, #2f6db5); }
+.boat-stop { position: relative; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; column-gap: 10px; min-height: 52px; padding: 4px 6px 7px 12px; box-sizing: border-box; background: var(--maple); border-radius: 8px; box-shadow: var(--tile-face), var(--tile-drop); }
+.boat-stop:has(.boat-unstop) { grid-template-columns: 28px minmax(0, 1fr) auto 44px; padding-right: 0; }
+.boat-unstop-room { visibility: hidden; pointer-events: none; }
+.boat-stop-num { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-family: var(--display); font-size: 15px; line-height: 1; color: var(--wood-ink); background: var(--maple); box-shadow: inset 0 0 0 3px var(--line, #2f6db5); }
+.boat-stop.next .boat-stop-num { color: var(--paint-ink); background: var(--line, #2f6db5); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25); }
+.boat-stop-name { min-width: 0; font-size: 15px; font-weight: 800; line-height: 1.2; color: var(--wood-ink); overflow-wrap: anywhere; }
+.boat-stop .boat-stop-action { width: 136px; min-width: 0; height: 40px; padding: 0 8px; font-size: 13px; white-space: nowrap; }
+/* (40 px drawn, a finger's 44 to tap: 2 px above and below in the tile's padding) */
+.boat-stop .boat-stop-action::after { content: ""; position: absolute; inset: -2px 0; }
+.boat-stop .boat-stop-action { position: relative; }
+.boat-unstop { width: 44px; height: 44px; border: none; background: transparent; padding: 0; border-radius: 8px; font-size: 16px; font-weight: 900; color: var(--wood-ink-soft); cursor: pointer; }
+.boat-unstop:hover { background: rgba(150, 100, 50, 0.1); color: var(--stamp-red); }
+/* (planning: where the next tap goes, pencilled, not yet made) */
+.boat-stop-next { background: transparent; box-shadow: none; outline: 1.5px dashed var(--pencil); outline-offset: -1.5px; }
+.boat-stop-next .boat-stop-num { background: var(--beech-hi, #f6e2bd); box-shadow: inset 0 0 0 2px var(--pencil); color: var(--wood-ink-soft); }
+.boat-stop-next .boat-stop-name { font-weight: 700; color: var(--wood-ink-soft); }
+/* (Planning: each row the same height, its ✕ or not, and room kept under them, boat-card.ts PLAN_ROWS: the card
+   doesn't grow as landings are tapped, and Done, pinned to its foot, stays put) */
+.planning-boat .boat-stop { min-height: 58px; }
+.boat-stops-room { flex: none; margin-top: -10px; }
+.planning-boat > .boat-actions { position: sticky; bottom: -20px; z-index: 2; align-self: stretch; margin: 0 -14px -20px; padding: 6px 14px 20px; background: var(--wood-panel); border-radius: 0 0 12px 12px; }
+/* (Done is the one painted block while planning: the boat's Stop goes to maple till then) */
+.planning-boat .boat-actions .chip.going { color: var(--wood-ink); text-shadow: none; font-family: inherit; font-weight: 800; font-size: 15px; letter-spacing: 0; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); }
+/* (Done on green lacquer in the display face: paint ink on green holds only as large lettering, DESIGN.md) */
+.boat-actions .route-plan.on, .boat-actions .boat-go.primary { font-family: var(--display); font-weight: 400; font-size: 17px; letter-spacing: 0.02em; }
+/* (a place's kind under its name, kept with the title at the card's top) */
+.card.depot-card > .depot-kind { order: -2; margin-top: -6px; }
+
+/* A train's or boat's History sheet (src/ui/history-sheet.ts, spec 2026-11-28-delivery-history.md): its name and what
+   it moved lately, then a maple tile a stop it called at, newest first; the stop's name a 44 px button that frames it. */
+.history-panel { display: flex; flex-direction: column; max-height: min(62dvh, 560px); }
+.history-sub { flex: none; }
+.history-summary { flex: none; margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: rgba(255, 248, 236, 0.55); box-shadow: inset 0 0 0 1px rgba(120, 80, 40, 0.18); font-size: 14px; font-weight: 800; color: var(--wood-ink); font-variant-numeric: tabular-nums; }
+.history-summary.empty { font-weight: 700; color: #6a4f34; }
+.history-visits { flex: 1 1 auto; min-height: 0; margin: 0; padding: 0 2px 4px; list-style: none; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; }
+.history-visit { border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); padding: 0 10px 8px; }
+.history-stop { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; color: var(--wood-ink); text-align: left; touch-action: manipulation; }
+button.history-stop { cursor: pointer; }
+.history-stop-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 900; }
+button.history-stop .history-stop-name { text-decoration: underline; text-decoration-color: rgba(60, 46, 32, 0.35); text-underline-offset: 3px; }
+.history-ago { flex: none; font-size: 12px; font-weight: 800; color: #6a4f34; font-variant-numeric: tabular-nums; }
+.history-lines { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 3px; }
+.history-line { display: flex; align-items: baseline; gap: 8px; font-size: 13.5px; font-weight: 700; line-height: 1.3; color: var(--wood-ink-soft, #4f3418); }
+.history-line::before { flex: none; width: 1.1em; text-align: center; font-weight: 900; }
+.history-line.pick::before { content: "↑"; color: var(--stamp-brown, #5a3a1a); }
+.history-line.drop::before { content: "↓"; color: var(--stamp-green-ink, #1f5a27); }
+.history-line-text { flex: 1 1 auto; min-width: 0; }
+.history-coins { flex: none; font-weight: 900; color: var(--stamp-green-ink, #1f5a27); font-variant-numeric: tabular-nums; }

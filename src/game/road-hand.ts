@@ -1,3 +1,4 @@
+import { townMoveGuard } from "./town-moves";
 import type { Group } from "three";
 import type { Editor } from "../editor/editor";
 import { CELL, FEAT_TREE, SURF_LANE, SURF_RIVER, type LandscapeGrid, type Town } from "../landscape";
@@ -263,6 +264,8 @@ export class RoadHand {
     });
     const looks = turned.length > 0 ? looksOf(land, town) : null;
     const slots = [...new Set([lot.from, lot.cell, ...lot.roads.map(([i]) => i)].map(plotSlotOf))];
+    // (Undone or redone only while its squares are as it left them: the town may have grown onto them since.)
+    const guard = townMoveGuard(land, [lot.from, lot.cell, ...lot.roads.map(([i]) => i), ...lot.turns.flatMap((t) => town.buildings.find((x) => x.id === t.id)?.cells ?? [])]);
     let putBack = () => {};
     const doIt = () => {
       putBack = moveStreet(land, town, lot);
@@ -273,10 +276,12 @@ export class RoadHand {
       }
       g.roadsEdited(slots, false);
       if (turned.length > 0) g.propsChanged();
+      guard.done();
     };
     doIt();
     g.editLand(slots);
     this.editor().recordLand({
+      refuse: guard.refuse,
       do: doIt,
       undo: () => {
         putBack();
@@ -361,10 +366,16 @@ export class RoadHand {
       return false;
     }
     let restore: (() => void)[] = [];
+    // (Undone or redone only while its squares are as it left them: the town may have grown onto them since.)
+    const guard = townMoveGuard(this.game.landscape, changes.map(([i]) => i));
     this.editor().editRoads({
-      ...(till && added !== 0 ? { refuse: (way: "undo" | "redo") => (way === "redo" ? (added > 0 ? till.refuse(added) : null) : added < 0 ? till.refuse(-added) : null) } : {}),
+      refuse: (way) => {
+        const more = way === "redo" ? added : -added;
+        return guard.refuse(way) ?? (till && more > 0 ? till.refuse(more) : null);
+      },
       do: () => {
         restore = changes.map(([i, road]) => setRoadSquare(g, i, road, groundUnder(this.game.landscape, i)));
+        guard.done();
       },
       undo: () => {
         for (let k = restore.length - 1; k >= 0; k--) restore[k]();

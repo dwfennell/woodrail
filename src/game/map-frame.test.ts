@@ -5,7 +5,7 @@ import { mapFramePoints, mapMarkers, ruinMarkers, type MapMarker } from "./map-m
 import { townStatus } from "./towns";
 import { receivedBy } from "./town-life";
 import { buildStarterWorld, landForSale, plotsAround, plotsForSale, unlockPlot, type World } from "./world";
-import mainSrc from "../main.ts?raw";
+import mapCtrlSrc from "./map-view-controller.ts?raw";
 
 /** What the map view marks (as `currentMapMarkers` makes them): the land's places, its ruins and the land around's. */
 function marked(w: World): MapMarker[] {
@@ -57,8 +57,8 @@ describe("the map view's framing", () => {
       { x: e.x1, z: e.z1 },
       { x: e.x0, z: e.z1 },
     ]);
-    expect(mainSrc).toMatch(/mapFramePoints\(currentMapMarkers\(\), game\.landscape\.grid\.extent\(\)\)/);
-    expect(mainSrc).toMatch(/fitToRect\(pts, game\.camera, MAP_PHI/);
+    expect(mapCtrlSrc).toMatch(/mapFramePoints\(this\.currentMarkers\(\), game\.landscape\.grid\.extent\(\)\)/);
+    expect(mapCtrlSrc).toMatch(/fitToRect\(pts, game\.camera, MAP_PHI/);
   });
 
   it("a starter map on a phone on its side (667×375, 844×390): every place marked, between the bars", () => {

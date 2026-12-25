@@ -35,7 +35,10 @@ export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../..")
 const CACHE = join(ROOT, ".e2e-cache");
 
 // Paths that can't change what a suite does: left out of the key, so editing a doc doesn't throw the checkpoints away.
-const IGNORED = /^(docs\/|.*\.md$|\.e2e-cache\/|e2e-out\/)/;
+// (Not the maps under docs/agents/reports/*.txt: suites load them, so a changed one runs them again: report T7.)
+const IGNORED = /^(docs\/(?!agents\/reports\/[^/]+\.txt$)|.*\.md$|\.e2e-cache\/|e2e-out\/)/;
+/** The knobs that change what a pass means (the test clock, its speed, the phone's DPR, a slowed CPU): in the key too. */
+const KNOBS = ["E2E_CLOCK", "E2E_SPEED", "E2E_PHONE_DPR", "E2E_CPU"];
 
 let memoKey = null;
 /** A hash of the source tree as it is now: every tracked file's content, changed or not, and every new one. */
@@ -43,6 +46,7 @@ export function sourceKey() {
   if (memoKey) return memoKey;
   const git = (...a) => execFileSync("git", a, { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 28 });
   const h = createHash("sha256");
+  h.update(KNOBS.map((k) => `${k}=${process.env[k] ?? ""}`).join("\n") + "\n");
   try {
     // (Index blob ids: cheap. Then the content of what differs from the index, and of new files.)
     for (const line of git("ls-files", "-s").split("\n")) {
@@ -55,7 +59,7 @@ export function sourceKey() {
       const file = join(ROOT, path);
       h.update(existsSync(file) ? readFileSync(file) : "(deleted)");
     }
-  } catch (e) {
+  } catch {
     // (Not a git checkout: no key, so nothing is ever skipped.)
     return (memoKey = `nogit-${Date.now()}`);
   }
@@ -93,8 +97,16 @@ export function groups(suite, { results, errors = [], check }) {
   }
   const save = () => {
     mkdirSync(dirname(file), { recursive: true });
-    writeFileSync(file + ".tmp", JSON.stringify(state, null, 1));
-    renameSync(file + ".tmp", file);
+    // (Slices of one suite run side by side (E2E_SHARD, lib/parallel.mjs) write the same file: keep what the others
+    // wrote since, and write through a file of this process's own.)
+    try {
+      const disk = JSON.parse(readFileSync(file, "utf8"));
+      if (disk.key === key) state.groups = { ...disk.groups, ...state.groups };
+    } catch {
+      /* none yet, or half-written */
+    }
+    writeFileSync(`${file}.${process.pid}.tmp`, JSON.stringify(state, null, 1));
+    renameSync(`${file}.${process.pid}.tmp`, file);
   };
   let cachedChecks = 0;
   const started = Date.now();
@@ -156,6 +168,8 @@ export function groups(suite, { results, errors = [], check }) {
           continue;
         }
         console.log(`group ${g.name}: …`);
+        // (Recording coverage, lib/coverage-record.mjs: what runs from here on is this group's.)
+        await globalThis.__e2eCoverageMark?.(g.name);
         const r0 = results.length;
         const e0 = errors.length;
         const t0 = Date.now();
@@ -170,6 +184,7 @@ export function groups(suite, { results, errors = [], check }) {
         console.log(`group ${g.name}: ${ok ? "pass" : "FAIL"} (${mine.length} checks, ${seconds}s)${errors.length > e0 ? ` — page errors: ${errors.slice(e0).join(" | ")}` : ""}`);
         // (What the pages and the dev server did meanwhile, for a suite that watches them: lib/page-watch.mjs.)
         if (!ok) printEvents(t0, `${g.name}: page and server events while it ran`);
+        await globalThis.__e2eCoverageMark?.(null);
         globalThis.__e2eProfileMark?.(`group ${g.name} (${seconds} s)`);
         if (ok && mine.length) {
           state.groups[g.name] = { checks: mine.length, seconds, at: new Date().toISOString() };

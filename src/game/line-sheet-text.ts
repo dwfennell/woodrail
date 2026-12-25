@@ -1,8 +1,9 @@
-import { CARGO, GOODS_ICON, type CargoKind } from "../economy";
+import { CARGO, goodsName, GOODS_ICON, type CargoKind } from "../economy";
 import type { StopPlan } from "./route-plan-text";
+import { mid } from "../i18n";
 
 /** A good in a sentence: its icon and lower-case name ("🪵 logs"). */
-export const goodWords = (k: CargoKind): string => `${GOODS_ICON[k]} ${CARGO[k].label.toLowerCase()}`;
+export const goodWords = (k: CargoKind): string => `${GOODS_ICON[k]} ${mid(goodsName(k))}`;
 
 /**
  * What an open stop does, as sentences for the line sheet: "Drops 🪵 logs from Forest yard 2" (the nearest stop before
@@ -29,6 +30,17 @@ export function stopSentences(k: number, plans: readonly StopPlan[], names: read
     return to && to !== names[k] ? `Picks up ${goodWords(g)} for ${to}` : `Picks up ${goodWords(g)}`;
   });
   return { drops, picks };
+}
+
+/**
+ * What a town stop leaves on the train, for the open stop (spec 2026-11-27-towns-buy-what-they-need.md): "Rookhurst
+ * doesn't need 🧱 bricks: they ride on". One sentence for all of them. Empty: nothing passes.
+ */
+export function passSentence(name: string, passes: readonly CargoKind[]): string[] {
+  if (passes.length === 0) return [];
+  const list = passes.map(goodWords);
+  const goods = list.length === 1 ? list[0] : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
+  return [`${name} doesn't need ${goods}: ${passes.length === 1 && !CARGO[passes[0]].label.endsWith("s") ? "it rides" : "they ride"} on`];
 }
 
 /** What a stop is set to do, as the sheet's two ticks: Drop and Pick up ("auto" and old saves' "both": both). */

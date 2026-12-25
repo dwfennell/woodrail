@@ -120,44 +120,49 @@ def hospital(k):
 
 def control_tower(k):
     g = Node()
-    g.add(k.box(k.paint(TOY.white), 44, 18, 30, 2, -6, 0, 0))
-    g.add(k.box(k.paint(WIN), 1.6, 8, 24, 0.4, 16, 6, 0))
-    g.add(k.lathe(k.paint(TOY.white), [(0, 0), (11, 0), (9, 76), (0, 76)], 0, 0, 0, 24))
-    g.add(k.ring(k.paint(TOY.orange), 10, 1, 0, 50, 0))
-    g.add(k.cyl(k.paint(TOY.white), 10, 4, 0, 76, 0, 17, 24))
-    g.add(k.cyl(k.paint(WIN), 17, 14, 0, 80, 0, 19, 24))
-    g.add(k.cyl(k.paint(TOY.orange), 20, 3, 0, 94, 0, 20, 24))
-    g.add(k.cyl(k.paint(TOY.grey), 1.4, 8, 0, 97, 0, 1.4, 8))
+    # Chunky beechwood base plinth and cab collar so the airport tower belongs to the wooden toy set.
+    g.add(k.box(k.wood, 48, 4, 34, 1.5, -6, 0, 0, seg=1))
+    g.add(k.box(k.paint(TOY.white), 44, 16, 30, 2, -6, 3.5, 0))
+    g.add(k.box(k.paint(WIN), 1.6, 8, 24, 0.4, 16, 8, 0, seg=1))
+    g.add(k.lathe(k.paint(TOY.white), [(0, 4), (11, 4), (9, 76), (0, 76)], 0, 0, 0, 18))
+    g.add(k.cyl(k.paint(TOY.orange), 10.8, 2.8, 0, 48.5, 0, 10.6, 18))
+    g.add(k.cyl(k.wood, 10.4, 4, 0, 76, 0, 17.4, 18))
+    g.add(k.cyl(k.paint(WIN), 17, 14, 0, 80, 0, 19, 18))
+    g.add(k.cyl(k.paint(TOY.orange), 20, 3.4, 0, 94, 0, 20, 18))
+    g.add(k.cyl(k.wood, 1.8, 8, 0, 97, 0, 1.6, 8))
     radar = named(Node(), "radar")
-    dish = k.box(k.paint(TOY.white), 3, 6, 22, 1, 0, 0, 0)
+    dish = k.box(k.paint(TOY.white), 3, 6, 22, 1, 0, 0, 0, seg=1)
     dish.rotation.z = 0.3
-    radar.add(dish, k.box(k.paint(TOY.grey), 4, 2, 2, 0.4, -2, 2, 0))
+    radar.add(dish, k.box(k.wood, 4, 2.2, 2.4, 0.4, -2, 2, 0, seg=1))
     g.add(k.at(radar, 0, 104, 0))
-    g.add(named(k.ball(k.paint(TOY.red), 1.6, 0, 112, 0), "beacon"))
-    g.add(k.cyl(k.paint(TOY.grey), 0.6, 6, 0, 106, 0, 0.6, 6))
+    g.add(named(k.cyl(k.paint(TOY.red), 1.8, 2.8, 0, 110.5, 0, 1.4, 10), "beacon"))
+    g.add(k.cyl(k.wood, 0.9, 6, 0, 106, 0, 0.9, 6))
     return g
 
 
 def ice_cream_kiosk(k):
+    from kit import Kit
+
+    ks = Kit(recolor=k.recolor, lean=True)
     g = Node()
-    g.add(k.cyl(k.paint(TOY.pink), 16, 24, 0, 0, 0, 16, 24))
-    g.add(glassBand(k, 16.3, 9, 10))
-    g.add(k.cyl(k.wood, 17.4, 1.6, 0, 9, 0, 17.4, 24))
-    g.add(k.cyl(k.paint(TOY.white), 20, 2, 0, 24, 0, 20, 24))
-    g.add(k.cone(k.paint(TOY.white), 20, 10, 0, 26, 0, 12))
+    g.add(ks.cyl(k.paint(TOY.pink), 16, 24, 0, 0, 0, 16, 16))
+    g.add(glassBand(ks, 16.3, 9, 10))
+    g.add(ks.cyl(k.wood, 17.4, 1.6, 0, 9, 0, 17.4, 16))
+    g.add(ks.cyl(k.paint(TOY.white), 20, 2, 0, 24, 0, 20, 16))
+    g.add(ks.cone(k.paint(TOY.white), 20, 10, 0, 26, 0, 12))
     for i in range(6):
         a = (i * math.pi) / 3
         # The code turns each stripe in "YXZ" order (y, then its own x): a y-turned holder round an x-tilted stripe.
-        s = k.box(k.paint(TOY.red), 2, 0.5, 21, 0.2, 0, 0, 0)
+        s = k.box(k.paint(TOY.red), 2, 0.5, 21, 0.2, 0, 0, 0, seg=1)
         s.rotation.x = math.atan2(10, 20)
         holder = k.group(s)
         holder.position.set(math.cos(a) * 10, 31.2, math.sin(a) * 10)
         holder.rotation.y = -a + math.pi / 2
         g.add(holder)
     cone = named(Node(), "cone")
-    c = k.cone(k.paint("#d9a35b"), 6, 16, 0, -16, 0, 14)
+    c = ks.cone(k.paint("#d9a35b"), 6, 16, 0, -16, 0, 12)
     c.rotation.x = math.pi
-    cone.add(c, k.ball(k.paint(TOY.pink), 6, 0, 1, 0), k.ball(k.paint(TOY.cream), 5, 0, 8, 0), k.ball(k.paint(TOY.red), 1.6, 0, 13.5, 0))
+    cone.add(c, ks.ball(k.paint(TOY.pink), 6, 0, 1, 0), ks.ball(k.paint(TOY.cream), 5, 0, 8, 0), ks.ball(k.paint(TOY.red), 1.6, 0, 13.5, 0))
     g.add(k.at(cone, 0, 52, 0))
     # k.peg(...).translateY(1): unturned, so just one higher.
     g.add(peg(k, TOY.white, TOY.white, 6, 1, 4))
@@ -436,11 +441,18 @@ def semi_detached(k, door=True):
         g.add(winX(k, 14, 23, zc - s * 14, 8, 8), winX(k, 14, 23, zc + s * 6, 10, 8))
     if door:
         g.add(semi_detached_entrance(k))
-    # A hipped roof over each half, joined along the ridge.
-    for z in (-30, 30):
-        g.add(hip(k, k.paint(BRICK), 44, 14, -4, 34, z))
-    g.add(k.box(k.paint(BRICK), 30, 6, 60, 2, -4, 34, 0))
-    g.add(chimney(k, -4, 40, 0, 9))
+    # A single sawn roof along the pair, with a beech edge and paired chimney pots at the party wall.
+    g.add(k.box(k.wood, 42, 2.4, 111, 0.9, -4, 33.5, 0))
+    roof = k.roof(k.paint(BRICK), 112, 43, 14, t=3)
+    g.add(k.at(roof, -4, 35.5, 0, math.pi / 2))
+    # A front-facing dormer on each half makes the two homes legible from the board camera.
+    for z in (-28, 28):
+        g.add(k.box(k.paint(TOY.cream), 11, 7.5, 13, 0.8, 6.5, 39, z))
+        g.add(winX(k, 12, 41, z, 6.5, 4))
+        g.add(k.roof(k.paint(BRICK), 14, 16, 5.8, 6.5, 46.2, z, 1.8))
+    g.add(k.box(k.paint(STONE), 7, 7.5, 10, 0.9, -4, 46, 0))
+    for z in (-2.5, 2.5):
+        g.add(k.lathe(k.paint(BRICK), [(1.8, 0), (1.7, 3), (2.1, 3.3), (2, 4.4), (0, 4.4)], -4, 53.2, z, 12))
     return g
 
 

@@ -1,20 +1,16 @@
 import { CARGO, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { kindsOf, type Bag } from "../economy/goods";
-import { MAX_SMILES } from "../game/places";
 import type { PlaceRowView, PlaceTile } from "../game/place-row";
+import { FAIR_FARE, type FairTile } from "../game/fairs";
+import { el } from "./dom";
 
 /** What the rows' buttons do. */
 export interface PlaceActions {
   build(id: string): void;
   stop(): void;
   treat(id: string): void;
-}
-
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
-  const e = document.createElement(tag);
-  e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
+  /** Hold a fair (game/fairs.ts). */
+  fair(): void;
 }
 
 /** "10 🪵 6 🪨" (each good as count and icon, its name in the title). */
@@ -64,8 +60,8 @@ export function drawPlaceRows(box: HTMLElement, v: PlaceRowView, on: PlaceAction
   sec.dataset.section = "places";
   const head = el("div", "places-head");
   head.append(el("span", "places-title", "Places"));
-  const smiles = el("span", "places-smiles", "😊".repeat(v.smiles) + "◯".repeat(MAX_SMILES - v.smiles));
-  smiles.title = `${v.smiles} of ${MAX_SMILES} smiles`;
+  const smiles = el("span", "places-smiles", "😊".repeat(v.smiles) + "◯".repeat(Math.max(0, v.cap - v.smiles)));
+  smiles.title = `${v.smiles} of ${v.cap} 😊: each one, 5% fewer goods to grow`;
   head.append(smiles);
   sec.append(head, el("p", "places-sub", v.needsHall ? "Build a town hall to plan this town's places." : v.smileLine));
   // The place under way: its goods coming in, and a way to stop.
@@ -86,6 +82,7 @@ export function drawPlaceRows(box: HTMLElement, v: PlaceRowView, on: PlaceAction
   if (v.tiles.length > 0) sec.append(grid);
   box.append(sec);
 
+  if (v.fair) box.append(fairRow(v.fair, on));
   if (!v.treats) return;
   const tr = el("div", "places-sec treats");
   tr.dataset.section = "treats";
@@ -96,4 +93,18 @@ export function drawPlaceRows(box: HTMLElement, v: PlaceRowView, on: PlaceAction
   for (const t of v.treats) tg.append(tile(t, t.state === "build" ? () => on.treat(t.id) : null));
   tr.append(tg);
   box.append(tr);
+}
+
+/** The town's fair: Hold a fair for its coins, or how it stands (on now, or the months till another). */
+function fairRow(f: FairTile, on: PlaceActions): HTMLElement {
+  const sec = el("div", "places-sec fair");
+  sec.dataset.section = "fair";
+  const head = el("div", "places-head");
+  head.append(el("span", "places-title", "Fair"), el("span", "places-note", "once a year"));
+  sec.append(head, el("p", "places-sub", `A month of bunting and stalls: riders here pay ${FAIR_FARE}×, and the town keeps a 😊 for the year.`));
+  const t: PlaceTile = { id: "fair", name: "Town fair", icon: "🎠", blurb: f.state === "on" ? "Stalls by the station, riders paying double" : "Bunting, a stall and an ice cream kiosk", state: f.state === "hold" ? "build" : f.state === "short" ? "short" : f.state === "saving" ? "saving" : "built", coins: f.coins, goods: {}, note: f.note };
+  const grid = el("div", "place-grid");
+  grid.append(tile(t, f.state === "hold" ? () => on.fair() : null));
+  sec.append(grid);
+  return sec;
 }

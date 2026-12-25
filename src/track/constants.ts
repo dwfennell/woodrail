@@ -3,7 +3,6 @@ export const TRACK_WIDTH = 40;
 export const TRACK_THICKNESS = 12;
 export const GROOVE_WIDTH = 6;
 export const GROOVE_SPACING = 26; // centre to centre
-export const PEG_HEAD_DIAMETER = 12;
 
 export const STRAIGHT_LENGTHS = [54, 108, 144, 216] as const;
 export const LARGE_CURVE_RADIUS = 180; // 10 × 18 mm: a quarter turn lands on the track lattice (and the 72 mm grid)

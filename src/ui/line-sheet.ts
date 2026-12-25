@@ -1,11 +1,16 @@
 /**
- * The line sheet (routes UX, option B, 2026-11-06): one line, run by trains or by none, at the bottom of the screen.
- * Two tabs: Stops, a vertical line diagram (the line's colour as a spine, each stop's number, name and the goods it
- * drops and picks up), and Trains (the trains on it, and free trains to add). A stop tapped opens in place: what moves
+ * The line sheet (routes UX, option B, 2026-11-06; one diagram, lines UI redesign 2026-11-16): one line, run by trains
+ * or by none, at the bottom of the screen (docked at the right on a desktop). The line drawn down a painted spine: each
+ * stop's number, name and the goods it drops and picks up, and its trains riding the spine before the stop each is
+ * heading for (a waiting or stuck one says why, where it is); then free trains to add. A stop tapped opens in place: what moves
  * there in sentences, two ticks (Drop, Pick up; untick both and the train passes by), Wait to fill, ↑ ↓ and ✕. Its
  * height is capped (`.line-sheet` max-height) so the map stays above it to tap places on. Rebuilt only when its model
  * changes (`show` compares a key); nothing per frame.
  */
+
+import type { LineSummary } from "../game/line-details";
+import { carWords, type StripCar } from "../game/train-strip";
+import { carStrip, fillStrip, trainChip } from "./train-strip";
 
 /** A stop as the sheet shows it. */
 export interface SheetStop {
@@ -18,6 +23,8 @@ export interface SheetStop {
   /** Goods dropped and picked up here, short: "🪵 logs". */
   drops: string[];
   picks: string[];
+  /** Goods the line carries that this town doesn't need now, short: "🧱 bricks" (they ride on past it). */
+  passes?: string[];
   /** Open: what moves here, in sentences ("Drops 🪵 logs from Forest yard 2"). */
   sentences: string[];
   /** The stop the line's trains (the first) head for next. */
@@ -30,12 +37,24 @@ export interface SheetStop {
   note?: string;
   /** Places it passes on the way to the next stop (via points), by name ("" plain track). */
   vias: { name: string; stop: boolean }[];
+  /** What's waiting there for the line to pick up: "🪵 12 · 🧑 4", or "". */
+  waiting?: string;
 }
 
 export interface SheetTrain {
   engine: number;
   name: string;
   status: string;
+  /** The stop it's heading for (an index into the stops), or −1: none (not drawn on the spine). */
+  heading: number;
+  /** Standing at that stop (drawn after it, not before). */
+  here: boolean;
+  /** How it's doing: a waiting or stuck train is a gold tile, its whole status said. */
+  health: "moving" | "waiting" | "stuck";
+  /** Where it is on the line: "To Sawmill 2", "At Sawmill 2" ("" none). */
+  where?: string;
+  /** Its cars and what each holds, as a strip. */
+  cars?: StripCar[];
 }
 
 export interface SheetFree {
@@ -54,7 +73,10 @@ export interface SheetModel {
   colour: string;
   /** Ink for text on the line's colour (dark on light colours). */
   ink: string;
-  tab: "stops" | "trains";
+  /** What the sheet shows first: its stops, or its trains (scrolled to Add a train, where a line has none). */
+  focus: "stops" | "trains";
+  /** The train row opened (Show, Take off line), or −1. */
+  trainOpen: number;
   stops: SheetStop[];
   /** The open stop, or −1; a via `{k, i}` open instead. */
   open: number;
@@ -63,13 +85,21 @@ export interface SheetModel {
   free: SheetFree[];
   health: SheetHealth;
   healthWords: string;
+  /** The line at a glance, at the top: trains, stops, a round trip, carried and earned, and its health and why (null: a new line). */
+  summary?: LineSummary | null;
   /** "Carries 🪵 logs and planks · 18 loads a month", or "". */
   carries: string;
   /** Under the stops: what a tap on the map does now. */
   hint: string;
   warnings: string[];
+  /** Plain words under the stops, not a warning ("Changes the line for all 2 of its trains"). */
+  notes: string[];
   /** "+ Pass by…" asked: the next track tapped is passed by. */
   viaAsked: boolean;
+  /** A + between stops tapped: the next place tapped goes in here (an index into the stops), or −1. */
+  insertAt: number;
+  /** A place just put in by a tap: where it went, said, with Move to end (put in between by the game) and Undo. */
+  added: { k: number; text: string; toEnd: boolean } | null;
   menu: boolean;
   palette: boolean;
   renaming: boolean;
@@ -83,7 +113,8 @@ export interface SheetModel {
 
 export interface SheetHandlers {
   done(): void;
-  tab(t: "stops" | "trains"): void;
+  /** A train's row tapped: its Show and Take off line (tapped again: closed). */
+  openTrain(engine: number): void;
   open(k: number): void;
   openVia(k: number, i: number): void;
   ticks(k: number, drop: boolean, pick: boolean): void;
@@ -93,6 +124,10 @@ export interface SheetHandlers {
   viaStop(k: number, i: number): void;
   viaRemove(k: number, i: number): void;
   askVia(): void;
+  /** The + after stop `k` tapped: the next place tapped goes in after it (tapped again: not). */
+  insert(k: number): void;
+  addedToEnd(): void;
+  addedUndo(): void;
   rename(name: string): void;
   startRename(): void;
   recolour(colour: string): void;
@@ -102,9 +137,13 @@ export interface SheetHandlers {
   reverse(): void;
   remove_line(): void;
   showTrain(engine: number): void;
+  /** The train's own card (all its actions): the sheet closes for it. */
+  trainCard?(engine: number): void;
   takeOff(engine: number): void;
   addTrain(engine: number): void;
   show(): void;
+  /** Open the Routes "Learn more" explainer sheet. */
+  learnMore?(): void;
 }
 
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] => {
@@ -183,8 +222,19 @@ export class LineSheet {
     if (this.shownKey !== "" && this.shape(key) === this.shape(this.shownKey)) {
       this.shownKey = key;
       for (const t of m.trains) {
-        const status = this.root.querySelector<HTMLElement>(`.ls-train[data-engine="${t.engine}"] .ls-train-status`);
-        if (status && status.textContent !== t.status) status.textContent = t.status;
+        this.placeTrain(t);
+        const chip = this.root.querySelector<HTMLElement>(`.ls-chip-train[data-engine="${t.engine}"]`);
+        if (!chip) continue;
+        for (const h of ["moving", "waiting", "stuck"] as const) chip.classList.toggle(h, t.health === h);
+        const strip = chip.querySelector<HTMLElement>(".train-strip");
+        if (strip && t.cars) fillStrip(strip, t.cars, { max: 7 });
+        const says = chip.querySelector<HTMLElement>(".tc-status");
+        if (says && says.textContent !== this.chipSays(t)) says.textContent = this.chipSays(t);
+      }
+      const pill = this.root.querySelector<HTMLElement>(".ls-pill");
+      if (pill && !pill.classList.contains(m.health)) {
+        pill.className = `ls-pill ${m.health}`;
+        pill.lastChild!.textContent = m.healthWords;
       }
       for (const f of m.free) {
         const where = this.root.querySelector<HTMLElement>(`.ls-add-train[data-engine="${f.engine}"] span`);
@@ -192,6 +242,17 @@ export class LineSheet {
       }
       const carries = this.root.querySelector<HTMLElement>(".ls-carries");
       if (carries && carries.textContent !== m.carries) carries.textContent = m.carries;
+      if (m.summary) this.sayHealth(m.summary);
+      for (const t of m.summary?.tiles ?? []) {
+        const v = this.root.querySelector<HTMLElement>(`.ls-tile[data-key="${t.key}"] .ls-tile-v`);
+        const l = v?.nextElementSibling as HTMLElement | null;
+        if (v && v.textContent !== t.value) v.textContent = t.value;
+        if (l && l.textContent !== t.label) l.textContent = t.label;
+      }
+      m.stops.forEach((st, k) => {
+        const w = this.root.querySelector<HTMLElement>(`.ls-stop[data-stop="${k}"] .ls-waiting`);
+        if (w && w.textContent !== (st.waiting ?? "")) w.textContent = st.waiting ?? "";
+      });
       return;
     }
     if (this.root.contains(document.activeElement) && (document.activeElement as HTMLElement).tagName === "INPUT") return;
@@ -204,17 +265,19 @@ export class LineSheet {
     this.root.append(this.head(m));
     if (m.palette) this.root.append(this.palette(m));
     if (m.menu) this.root.append(this.menu(m));
-    if (m.id !== -1) this.root.append(this.tabs(m));
     const body = el("div", "ls-body");
     const foot = el("div", "ls-foot");
-    if (m.tab === "stops" || m.id === -1) this.stopsTab(m, body, foot);
-    else this.trainsTab(m, body);
+    this.diagram(m, body, foot);
     this.root.append(body);
     // (What a tap on the map does now, and + Pass by…: under the list, never scrolled away.)
+    if (this.addedRow) this.root.append(this.addedRow);
+    this.addedRow = null;
     if (foot.childElementCount > 0) this.root.append(foot);
     if (sameLine) body.scrollTop = scroll;
-    // The open stop (else the last, just added while planning) scrolled into the sheet's view.
-    const target = body.querySelector<HTMLElement>(".ls-stop.open, .ls-via.open");
+    // (Opened on its trains, a line no train runs: Add a train in view.)
+    else if (m.focus === "trains") requestAnimationFrame(() => body.querySelector(".ls-add")?.scrollIntoView({ block: "nearest" }));
+    // The open stop (else one just put in by a tap) scrolled into the sheet's view.
+    const target = body.querySelector<HTMLElement>(".ls-stop.open, .ls-via.open, .ls-stop.added, .ls-train.open");
     // (Its top: an open stop can be taller than the sheet, and its name says which it is.)
     // (Where the sheet is short, on a phone on its side: then its ticks, the stop's controls, in view too.)
     if (target)
@@ -229,7 +292,18 @@ export class LineSheet {
   /** A model's key without what changes as trains run (statuses, where free trains are, loads): its shape. */
   private shape(key: string): string {
     const m = JSON.parse(key) as SheetModel;
-    return JSON.stringify({ ...m, trains: m.trains.map((t) => t.engine), free: m.free.map((f) => f.engine), carries: !!m.carries, health: m.health });
+    // (Where each train is and how it's doing change as it runs: moved and said in place, not built again.)
+    // (And what's waiting at each stop, a summary's figures and why: said in place too; a stop's waiting shown or not, its shape.)
+    return JSON.stringify({
+      ...m,
+      trains: m.trains.map((t) => `${t.engine}${t.cars?.map((c) => c.kind).join("") ?? ""}`),
+      free: m.free.map((f) => f.engine),
+      carries: !!m.carries,
+      health: m.health,
+      healthWords: "",
+      stops: m.stops.map((st) => ({ ...st, waiting: !!st.waiting })),
+      summary: m.summary && { empty: m.summary.empty, tiles: m.summary.tiles.map((t) => t.key), why: !!m.summary.why },
+    });
   }
 
   private button(text: string, cls: string, tip: string, fn: () => void): HTMLButtonElement {
@@ -275,12 +349,16 @@ export class LineSheet {
       name.setAttribute("aria-label", m.id === -1 ? "New line" : `${m.name}: rename`);
       name.disabled = m.id === -1;
       name.addEventListener("click", (e) => (e.stopPropagation(), this.h.startRename()));
-      head.append(name);
-    }
-    if (m.id !== -1 && m.trains.length > 0) {
-      const pill = el("span", `ls-pill ${m.health}`);
-      pill.append(el("i"), m.healthWords);
-      head.append(pill);
+      // (The name and, under it, how its trains are doing: the name has the row's width, two lines if it must. A long
+      // name was cut to "Thi…" at 360 px beside the stamp, harden 2026-11-16.)
+      const title = el("div", "ls-title");
+      title.append(name);
+      if (m.id !== -1 && m.trains.length > 0 && !m.summary) {
+        const pill = el("span", `ls-pill ${m.health}`);
+        pill.append(el("i"), m.healthWords);
+        title.append(pill);
+      }
+      head.append(title);
     }
     if (m.id !== -1) {
       const more = this.button("⋯", "ls-more", "More: copy, reverse or delete the line", () => this.h.toggleMenu());
@@ -317,29 +395,24 @@ export class LineSheet {
     return row;
   }
 
-  private tabs(m: SheetModel): HTMLElement {
-    const tabs = el("div", "ls-tabs");
-    tabs.setAttribute("role", "tablist");
-    const tab = (t: "stops" | "trains", text: string) => {
-      const b = el("button", `ls-tab${m.tab === t ? " on" : ""}`, text);
-      b.setAttribute("role", "tab");
-      b.setAttribute("aria-selected", String(m.tab === t));
-      b.dataset.tab = t;
-      b.addEventListener("click", (e) => (e.stopPropagation(), this.h.tab(t)));
-      return b;
-    };
-    tabs.append(tab("stops", `Stops · ${m.stops.length}`), tab("trains", `Trains · ${m.trains.length}`));
-    return tabs;
-  }
-
-  private stopsTab(m: SheetModel, body: HTMLElement, foot: HTMLElement): void {
-    const list = el("ol", "ls-stops");
-    list.setAttribute("aria-label", "Stops, in order");
+  private diagram(m: SheetModel, body: HTMLElement, foot: HTMLElement): void {
+    if (m.summary) body.append(this.summary(m, m.summary));
+    if (m.summary?.empty && m.id !== -1) body.append(this.emptyLine(m));
+    if (m.stops.length > 0 && m.summary) body.append(el("div", "ls-h", "Stops"));
+    const list = el("ol", `ls-stops${m.stops.length > 0 ? " pegs" : ""}`);
+    list.setAttribute("aria-label", "Stops, in order, and the trains between them");
     m.stops.forEach((st, k) => {
-      list.append(this.stopRow(m, st, k));
-      st.vias.forEach((v, i) => list.append(this.viaRow(m, v, k, i)));
+      const rows = [this.stopRow(m, st, k), ...st.vias.map((v, i) => this.viaRow(m, v, k, i))];
+      list.append(...rows);
+      // (A + on the line after each stop's rows: a place tapped next goes in there. On the last row, so it sits on the
+      // line between this stop and the next. A line of one stop has the end's +: without it there was nothing to tap to
+      // add a second, bug 2026-11-30.)
+      rows.at(-1)!.append(this.insertPeg(m, k));
     });
     body.append(list);
+    // Its trains on the spine, each before the stop it's heading for (after it, standing there).
+    for (const t of m.trains) this.placeTrain(t, m, list);
+    if (m.id !== -1 && !m.summary?.empty) this.addTrains(m, body);
     if (m.stops.length > 1) this.dragRows(list, m);
     const hint = el("div", "ls-hint route-plan-hint", m.hint);
     if (m.stops.length === 0) {
@@ -350,12 +423,117 @@ export class LineSheet {
       via.setAttribute("aria-pressed", String(m.viaAsked));
       foot.append(hint, via);
     }
+    for (const n of m.notes) body.append(el("div", "ls-note", n));
     for (const w of m.warnings) body.append(el("div", "ls-note warn", w));
+    if (this.h.learnMore) {
+      const more = el("button", "learn-more ls-learn", "Learn more about routes");
+      more.addEventListener("click", (e) => {
+        e.stopPropagation();
+        this.h.learnMore?.();
+      });
+      body.append(more);
+    }
+    if (m.added) {
+      const added = el("div", "ls-added");
+      added.setAttribute("role", "status");
+      added.append(el("span", "ls-added-text", m.added.text));
+      if (m.added.toEnd) added.append(this.button("Move to end", "ls-added-end", "Put it at the end of the line instead", () => this.h.addedToEnd()));
+      added.append(this.button("Undo", "ls-added-undo", "Take it off again", () => this.h.addedUndo()));
+      this.addedRow = added;
+    }
+  }
+
+  /**
+   * The line at a glance (line details, 2026-12-06): its figures stamped in a row (trains, stops, a round trip, loads
+   * and coins a month), then its health in a stamp with why beside it when it isn't running well, and the goods it
+   * carries. Its figures are said again in place as the trains run.
+   */
+  private summary(m: SheetModel, s: LineSummary): HTMLElement {
+    const box = el("section", "ls-summary");
+    box.setAttribute("aria-label", "This line at a glance");
+    const tiles = el("div", "ls-tiles");
+    for (const t of s.tiles) {
+      const tile = el("div", "ls-tile");
+      tile.dataset.key = t.key;
+      tile.append(el("b", "ls-tile-v", t.value), el("span", "ls-tile-l", t.label));
+      tiles.append(tile);
+    }
+    box.append(tiles);
+    // (Its trains at a glance, each a chip: its name, its cars and their loads, where it is. Tapped: its row on the line
+    // opened and brought into view, which may be far down a long line's stops.)
+    if (m.trains.length > 0) {
+      const row = el("div", "ls-trains");
+      for (const t of m.trains) {
+        const b = el("button", `ls-chip-train ${t.health}`);
+        b.dataset.engine = String(t.engine);
+        b.title = `${t.name}: its row on the line`;
+        b.setAttribute("aria-pressed", String(m.trainOpen === t.engine));
+        b.append(trainChip(t.name, t.cars ?? [], { max: 7, status: this.chipSays(t) }));
+        b.addEventListener("click", (e) => (e.stopPropagation(), this.h.openTrain(t.engine)));
+        row.append(b);
+      }
+      box.append(row);
+    }
+    const health = el("div", "ls-health");
+    health.setAttribute("role", "status");
+    const pill = el("span", `ls-pill ${s.health}`);
+    pill.append(el("i"), s.words);
+    health.append(pill);
+    if (s.why) health.append(el("span", "ls-why", s.why));
+    box.append(health);
+    if (m.carries && !s.empty) box.append(el("div", "ls-carries", m.carries));
+    return box;
+  }
+
+  /** A train's chip, under its name: where it is ("To Sawmill 2"), else how it's doing. */
+  private chipSays(t: SheetTrain): string {
+    return t.where || (t.health === "moving" ? "Running" : t.health === "waiting" ? "Waiting" : "Stuck");
+  }
+
+  /** The summary's health and why, said again in place. */
+  private sayHealth(s: LineSummary): void {
+    const pill = this.root.querySelector<HTMLElement>(".ls-health .ls-pill");
+    if (pill && !pill.classList.contains(s.health)) pill.className = `ls-pill ${s.health}`;
+    if (pill && pill.lastChild && pill.lastChild.textContent !== s.words) pill.lastChild.textContent = s.words;
+    const why = this.root.querySelector<HTMLElement>(".ls-health .ls-why");
+    if (why && why.textContent !== s.why) why.textContent = s.why;
+  }
+
+  /** A line no train runs: said plainly first, Add a train under it, and Delete the line close by (two taps). */
+  private emptyLine(m: SheetModel): HTMLElement {
+    const box = el("section", "ls-empty");
+    box.setAttribute("aria-label", "No train runs this line");
+    box.append(el("div", "ls-empty-say", m.stops.length > 1 ? "Add a train and it carries goods between these stops." : "Add stops, then a train to run them."));
+    this.addTrains(m, box);
+    const del = this.button(m.deleteAsked ? "Delete?" : "Delete line", `ls-empty-delete${m.deleteAsked ? " danger" : ""}`, "Delete this line (Undo brings it back)", () => this.h.remove_line());
+    box.append(del);
+    if (m.deleteAsked) box.append(el("div", "ls-note warn", `Tap again to delete ${m.name}`));
+    return box;
+  }
+
+  /** The row saying where a place just tapped went (shown above the foot), or null. */
+  private addedRow: HTMLElement | null = null;
+
+  /** The + on the line after stop `k`: a peg to tap, then a place on the map goes in there. */
+  private insertPeg(m: SheetModel, k: number): HTMLElement {
+    const on = m.insertAt === k + 1;
+    const last = k === m.stops.length - 1;
+    const b = el("button", `ls-insert${on ? " on" : ""}${last ? " last" : ""}`);
+    b.dataset.after = String(k);
+    b.setAttribute("aria-pressed", String(on));
+    const here = last ? `at the end, after ${m.stops[k].name}` : `between ${m.stops[k].name} and ${m.stops[k + 1].name}`;
+    b.setAttribute("aria-label", `Add a stop ${here}`);
+    b.title = on ? "Now tap a place on the map (tap + again: not here)" : `Add a stop ${here}`;
+    const peg = el("span", "ls-insert-peg", "+");
+    peg.setAttribute("aria-hidden", "true");
+    b.append(peg);
+    b.addEventListener("click", (e) => (e.stopPropagation(), this.h.insert(k)));
+    return b;
   }
 
   private stopRow(m: SheetModel, st: SheetStop, k: number): HTMLElement {
     const open = m.open === k;
-    const li = el("li", `ls-stop${open ? " open" : ""}${st.lost ? " lost" : ""}${st.next ? " next" : ""}`);
+    const li = el("li", `ls-stop${open ? " open" : ""}${st.lost ? " lost" : ""}${st.next ? " next" : ""}${m.added?.k === k ? " added" : ""}`);
     li.dataset.stop = String(k);
     const handle = el("span", "ls-handle", "⠿");
     handle.setAttribute("aria-hidden", "true");
@@ -369,10 +547,18 @@ export class LineSheet {
     if (!st.drop || !st.pick) name.append(el("span", "ls-tag", st.drop ? "drop only" : "pick up only"));
     if (st.waitFill) name.append(el("span", "ls-tag wait", "⏳ fills up"));
     const goods = el("span", "ls-goods");
-    if (st.drops.length) goods.append(el("span", "ls-down", `⬇ ${st.drops.join(", ")}`));
-    if (st.picks.length) goods.append(el("span", "ls-up", `⬆ ${st.picks.join(", ")}`));
-    if (!st.drops.length && !st.picks.length) goods.append(el("span", "ls-none", st.lost ? "Taken up" : "Nothing to move here yet"));
+    // (Words with the arrows: "Drops", "Picks up". Bare arrows had no legend till a stop was opened, critique 2026-12-06.)
+    if (st.drops.length) goods.append(el("span", "ls-down", `⬇ Drops ${st.drops.join(", ")}`));
+    if (st.picks.length) goods.append(el("span", "ls-up", `⬆ Picks up ${st.picks.join(", ")}`));
+    if (st.passes?.length) goods.append(el("span", "ls-pass", `Doesn't need ${st.passes.join(", ")}`));
+    if (!st.drops.length && !st.picks.length && !st.passes?.length && !st.waiting) goods.append(el("span", "ls-none", st.lost ? "Taken up" : "Nothing to move here yet"));
     main.append(name, goods);
+    // (What's waiting there for the line: a stamp on the stop, said again in place as it fills and empties.)
+    if (st.waiting) {
+      const w = el("span", "ls-waiting-row");
+      w.append(el("span", "ls-waiting-l", "Waiting"), el("span", "ls-waiting", st.waiting));
+      main.append(w);
+    }
     main.addEventListener("click", (e) => (e.stopPropagation(), this.h.open(k)));
     li.append(handle, num, main);
     if (!open) return li;
@@ -400,18 +586,12 @@ export class LineSheet {
     );
     if (st.pick) row.append(tick("Wait to fill", st.waitFill, "ls-wait route-wait", "Wait here till the wagons are full (of goods a later stop wants)", () => this.h.wait(k)));
     opts.append(row);
-    opts.append(el("div", "ls-note", st.canPass ? "Untick both: the train passes by without stopping" : "A stop must drop or pick up (pass by needs 3 stops)"));
     if (st.note) opts.append(el("div", "ls-note", st.note));
+    // (Reordering is the grip's (and ← → with a keyboard); Remove stop a stamp at the end of the row, after a word on
+    // passing by. Critique 2026-11-16: ↑ ↓ and Take off fell below the sheet's foot on a phone.)
     const acts = el("div", "ls-acts");
-    const up = this.button("↑", "ls-up-btn route-move", "Move this stop earlier", () => this.h.move(k, k - 1));
-    up.setAttribute("aria-label", "Move earlier");
-    up.disabled = k === 0;
-    const down = this.button("↓", "ls-down-btn route-move", "Move this stop later", () => this.h.move(k, k + 1));
-    down.setAttribute("aria-label", "Move later");
-    down.disabled = k === m.stops.length - 1;
-    const remove = this.button("Take off", "ls-remove route-remove", "Take this stop off the line", () => this.h.remove(k));
-    if (m.stops.length > 1) acts.append(up, down);
-    acts.append(remove);
+    acts.append(el("div", "ls-note", st.canPass ? "Take both pegs out: it passes by" : "A stop must drop or pick up: pass by needs 3 stops"));
+    acts.append(this.button("Remove stop", "ls-remove route-remove", "Take this stop off the line", () => this.h.remove(k)));
     opts.append(acts);
     li.append(opts);
     return li;
@@ -484,22 +664,107 @@ export class LineSheet {
     });
   }
 
-  private trainsTab(m: SheetModel, body: HTMLElement): void {
-    if (m.trains.length === 0) body.append(el("div", "ls-empty", "No train runs this line yet"));
-    const list = el("ul", "ls-trains");
-    for (const t of m.trains) {
-      const li = el("li", "ls-train");
-      li.dataset.engine = String(t.engine);
-      const text = el("div", "ls-train-text");
-      text.append(el("b", "", t.name), el("span", "ls-train-status", t.status));
-      const show = this.button("Show", "ls-train-show", `Show ${t.name} on the map`, () => this.h.showTrain(t.engine));
-      const off = this.button("Take off", "ls-train-off", `Take ${t.name} off this line: it goes anywhere again`, () => this.h.takeOff(t.engine));
-      li.append(text, show, off);
-      list.append(li);
+  /** A train's row on the spine: its engine as a token on the line, its name and what it's doing; opened, Show and Take off line. */
+  private trainRow(m: SheetModel, t: SheetTrain): HTMLElement {
+    const open = m.trainOpen === t.engine;
+    const li = el("li", `ls-train ${t.health}${open ? " open" : ""}`);
+    li.dataset.engine = String(t.engine);
+    const token = el("span", "ls-train-token");
+    token.setAttribute("aria-hidden", "true");
+    const main = el("button", "ls-train-main");
+    main.setAttribute("aria-expanded", String(open));
+    main.title = open ? "Close" : `${t.name}: show it, or take it off this line`;
+    const top = el("span", "ls-train-top");
+    top.append(el("b", "ls-train-name", t.name));
+    if (t.cars?.length) top.append(carStrip(t.cars, { max: 9 }));
+    const said = el("span", "ls-train-said");
+    said.append(el("span", "ls-train-where", this.whereOf(t)), el("span", "ls-train-status", t.status));
+    main.append(top, said);
+    main.addEventListener("click", (e) => (e.stopPropagation(), this.h.openTrain(t.engine)));
+    li.append(el("span", "ls-handle none"), token, main);
+    // (Waiting or stuck: Show at once, to see why. Else in its opened row.)
+    const show = () => this.button("Show", "ls-train-show", `Show ${t.name} on the map`, () => this.h.showTrain(t.engine));
+    if (t.health !== "moving" && !open) li.append(show());
+    if (open) {
+      // Opened: each car's kind and load, then the train card's way in, Show and Take off line.
+      if (t.cars?.length) {
+        const cars = el("ul", "ls-train-cars");
+        cars.setAttribute("aria-label", `${t.name}'s cars`);
+        for (const c of t.cars) cars.append(this.carRow(c));
+        li.append(cars);
+      }
+      const acts = el("div", "ls-acts");
+      if (this.h.trainCard) acts.append(this.button("Train card", "ls-train-card", `${t.name}'s card: its levers, cars and route`, () => this.h.trainCard?.(t.engine)));
+      acts.append(show(), this.button("Take off line", "ls-train-off", `Take ${t.name} off this line: it stops and is run by hand`, () => this.h.takeOff(t.engine)));
+      li.append(acts);
     }
-    if (m.trains.length > 0) body.append(list);
-    body.append(el("div", "ls-h", "Add a train"));
-    if (m.free.length === 0) body.append(el("div", "ls-note", "No free train can reach this line. Put an engine on its track (the Trains tab), then add it here."));
+    return li;
+  }
+
+  /** Where a train is ("To Sawmill 2 · "), left out when its status already names the stop. */
+  private whereOf(t: SheetTrain): string {
+    const w = t.where ?? "";
+    if (!w) return "";
+    const stop = w.slice(3);
+    return t.status.includes(stop) ? "" : `${w} · `;
+  }
+
+  /** One car in an opened train row: its picture and its kind and load in words. */
+  private carRow(c: StripCar): HTMLElement {
+    const li = el("li", "ls-car");
+    li.dataset.car = String(c.id);
+    li.append(carStrip([c]), el("span", "ls-car-words", carWords(c)));
+    return li;
+  }
+
+  /**
+   * Put a train's row where it is on the spine (made, the first time: `m`), and say what it's doing: before the stop
+   * it's heading for, or after it (and its via rows) standing there. Moved and said in place as it runs: the sheet
+   * isn't built again for it.
+   */
+  private placeTrain(t: SheetTrain, m?: SheetModel, into?: HTMLElement): void {
+    const list = into ?? this.root.querySelector<HTMLElement>(".ls-stops");
+    if (!list) return;
+    let li = list.querySelector<HTMLElement>(`.ls-train[data-engine="${t.engine}"]`);
+    if (!li) {
+      if (!m || t.heading < 0) return;
+      li = this.trainRow(m, t);
+    } else {
+      const status = li.querySelector<HTMLElement>(".ls-train-status");
+      if (status && status.textContent !== t.status) status.textContent = t.status;
+      const where = li.querySelector<HTMLElement>(".ls-train-where");
+      const w = this.whereOf(t);
+      if (where && where.textContent !== w) where.textContent = w;
+      const strip = li.querySelector<HTMLElement>(".ls-train-top .train-strip");
+      if (strip && t.cars) fillStrip(strip, t.cars, { max: 9 });
+      for (const c of t.cars ?? []) {
+        const words = li.querySelector<HTMLElement>(`.ls-car[data-car="${c.id}"] .ls-car-words`);
+        const strip1 = words?.previousElementSibling as HTMLElement | null;
+        if (words && words.textContent !== carWords(c)) words.textContent = carWords(c);
+        if (strip1) fillStrip(strip1, [c]);
+      }
+      for (const h of ["moving", "waiting", "stuck"] as const) li.classList.toggle(h, t.health === h);
+    }
+    const stop = list.querySelector<HTMLElement>(`.ls-stop[data-stop="${t.heading}"]`);
+    if (!stop) return li.remove();
+    let at: Element | null = stop;
+    if (t.here) {
+      // (After its stop and that stop's via rows, ahead of the trains already standing there.)
+      at = stop.nextElementSibling;
+      while (at && at.classList.contains("ls-via")) at = at.nextElementSibling;
+      while (at && at.classList.contains("ls-train") && at !== li && at.classList.contains("here")) at = at.nextElementSibling;
+    }
+    li.classList.toggle("here", t.here);
+    if (li.nextElementSibling !== at || li.parentElement !== list) list.insertBefore(li, at);
+  }
+
+  /** Under the spine: free trains to put on the line (or why none), and what it carries. */
+  private addTrains(m: SheetModel, body: HTMLElement): void {
+    const box = el("div", "ls-add");
+    // (A line with none says so in its summary and its box above: here only what to do.)
+    box.append(el("div", "ls-h", m.trains.length === 0 && !m.summary ? "No train runs it yet: add one" : "Add a train"));
+    if (m.summary?.empty) box.classList.add("first");
+    if (m.free.length === 0) box.append(el("div", "ls-note", "No free train can reach this line. Put an engine on its track (the tray's Trains tab), then add it here."));
     const free = el("div", "ls-free");
     for (const f of m.free) {
       const b = this.button("", "ls-add-train", `Put ${f.name} on this line`, () => this.h.addTrain(f.engine));
@@ -507,7 +772,8 @@ export class LineSheet {
       b.append(el("b", "", `+ ${f.name}`), el("span", "", ` · ${f.where}`));
       free.append(b);
     }
-    body.append(free);
-    if (m.carries) body.append(el("div", "ls-carries", m.carries));
+    if (m.free.length > 0) box.append(free);
+    body.append(box);
+    if (m.carries && !m.summary) body.append(el("div", "ls-carries", m.carries));
   }
 }

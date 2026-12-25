@@ -5,6 +5,7 @@ import { costTag } from "../ui/cost-tag";
 import type { Progress } from "./progress";
 import { costOf as researchCost } from "./research";
 import { PAINT_KEPT } from "./paint-shop";
+import { priceOf } from "./specialty";
 import { isFree, isGift, ruleOf, THING_RULES, type ThingId } from "./things";
 import type { World } from "./world";
 
@@ -258,20 +259,20 @@ export function makeNote(_p: Progress, _id: ThingId, _owned = 0): string | null 
  */
 export function madeText(p: Progress, id: ThingId, label: string): string {
   const note = makeNote(p, id, (p.owned.get(id) ?? 0) - 1);
-  return `+1 ${label} in your toy box${note ? `. ${note}` : ""}`;
+  return `+1 ${label} in the tray${note ? `. ${note}` : ""}`;
 }
 
 /**
- * The goods and coins to make `wants` (how many of each thing), from the tray (Game mode).
+ * The goods and coins to make `wants` (how many of each thing) on this map, from the tray (Game mode): a Workshop city
+ * makes trains cheaper (`priceOf`).
  */
-export function costOf(wants: ReadonlyMap<ThingId, number>): { goods: Bag; coins: number } {
+export function costOf(wants: ReadonlyMap<ThingId, number>, world?: Pick<World, "economy">): { goods: Bag; coins: number } {
   const goods: Bag = {};
   let coins = 0;
   for (const [id, n] of wants) {
-    const rule = ruleOf(id);
-    if (!rule) continue;
-    for (const k of kindsOf(rule.cost)) addTo(goods, k, rule.cost[k]! * n);
-    coins += (rule.coins ?? 0) * n;
+    const one = priceOf(world, id);
+    for (const k of kindsOf(one.cost)) addTo(goods, k, one.cost[k]! * n);
+    coins += one.coins * n;
   }
   return { goods, coins };
 }
@@ -284,7 +285,7 @@ export function costOf(wants: ReadonlyMap<ThingId, number>): { goods: Bag; coins
 export function craftNow(world: World, p: Progress, wants: ReadonlyMap<ThingId, number>): null | "no-workshop" | { goods: Bag; coins: number } {
   const short = craftShort(world, p, wants);
   if (short) return short;
-  const cost = costOf(wants);
+  const cost = costOf(wants, world);
   takeFromWorkshops(world, cost.goods);
   p.coins -= cost.coins;
   for (const [id, n] of wants) p.add(id, n);
@@ -296,7 +297,7 @@ export function craftNow(world: World, p: Progress, wants: ReadonlyMap<ThingId, 
  * go back to the (first) workshop's yard, its coins back, and the things out of the toy box.
  */
 export function uncraft(world: World, p: Progress, wants: ReadonlyMap<ThingId, number>): void {
-  const cost = costOf(wants);
+  const cost = costOf(wants, world);
   const d = workshops(world)[0];
   if (d) for (const k of kindsOf(cost.goods)) d.piles[CARGO[k].index] += cost.goods[k]!;
   p.coins += cost.coins;
@@ -305,7 +306,7 @@ export function uncraft(world: World, p: Progress, wants: ReadonlyMap<ThingId, n
 
 /** Could `wants` be made now, from the tray (as `craftNow`, taking nothing)? Null if so, else why not. */
 export function craftShort(world: World, p: Progress, wants: ReadonlyMap<ThingId, number>): null | "no-workshop" | { goods: Bag; coins: number } {
-  const cost = costOf(wants);
+  const cost = costOf(wants, world);
   // (Something of coins alone, a school, needs no workshop to make it.)
   if (workshops(world).length === 0 && total(cost.goods) > 0) return "no-workshop";
   const goods = minus(cost.goods, workshopStock(world));
@@ -365,10 +366,10 @@ export class Crafting {
     if (!id) return null;
     if (!this.progress.making) {
       // Its coins first (it waits for them as for goods), paid once its goods are taken.
-      const rule = ruleOf(id)!;
-      if ((rule.coins ?? 0) > this.progress.coins) return null;
-      if (!takeFromWorkshops(world, rule.cost)) return null;
-      this.progress.coins -= rule.coins ?? 0;
+      const price = priceOf(world, id);
+      if (price.coins > this.progress.coins) return null;
+      if (!takeFromWorkshops(world, price.cost)) return null;
+      this.progress.coins -= price.coins;
       this.progress.making = true;
       this.elapsed = 0;
     }

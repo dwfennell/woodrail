@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 import rewardsSrc from "./rewards.ts?raw";
 import mainSrc from "../main.ts?raw";
+// (The research picker, a blueprint learned and the growth sheet: src/game/research-controller.ts, out of main.ts.)
+import researchSrc from "./research-controller.ts?raw";
 import { CARGO, type CargoKind } from "../economy/cargo";
 import { capOf } from "../economy/economy";
 import { workshopStock } from "./crafting";
 import { CARD_KINDS, type GrowthCard } from "./growth-cards";
 import { Progress } from "./progress";
 import { costOf, deliver, pick, tick } from "./research";
-import { boostGoods, carIcon, cardFor, cardView, crateFor, describeThings, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, learnGift, offerOnGrowth, payDelivery, plankRoom, takeCard } from "./rewards";
+import { boostGoods, carIcon, cardFor, cardView, crateFor, deliveredAll, deliveredSoFar, describeThings, FIRST_FLOUR_BONUS, FIRST_LOADS, firstLoadsNews, firstTimeGift, flourBefore, learnGift, offerOnGrowth, payDelivery, plankRoom, takeCard } from "./rewards";
 import { payFor, townStatus } from "./towns";
 import { TECHS } from "./tech";
 import { THING_RULES } from "./things";
@@ -379,7 +381,7 @@ describe("three real choices", () => {
     // One kind of thing in the crate: it says what, not "1 thing" over "2 Turnbacks".
     const one = cardView(Progress.fresh(), buildStarterWorld(), { kind: "crate", things: [["piece:buffer-turnback", 2]] });
     expect(one.amount).toBe("A crate: 2 Turnbacks");
-    expect(one.line).toBe("Into your toy box");
+    expect(one.line).toBe("Into the tray");
   });
 
   it("a village with a school placed (Switches picked or not), or a workshop: three cards too", () => {
@@ -538,9 +540,9 @@ describe("crates and presents", { timeout: 30_000 }, () => {
     expect(learnGift(p, done!)).toEqual([["car:engine", 1]]);
     expect(p.owned.get("car:engine")).toBe(2);
     // The game: a finished research goes through `learned`, which gives the present.
-    const researched = mainSrc.slice(mainSrc.indexOf("function researched("), mainSrc.indexOf("function researched(") + 400);
+    const researched = researchSrc.slice(researchSrc.indexOf("  researched(id: string)"), researchSrc.indexOf("  researched(id: string)") + 400);
     expect(researched).toMatch(/\blearned\(id[,)]/);
-    const learned = mainSrc.slice(mainSrc.indexOf("function learned("), mainSrc.indexOf("function learned(") + 600);
+    const learned = researchSrc.slice(researchSrc.indexOf("  learned(id: string"), researchSrc.indexOf("  learned(id: string") + 900);
     expect(learned).toMatch(/learnGift\(progress, id\)/);
   });
 });
@@ -585,28 +587,62 @@ describe("no ready-made trains in Game mode: everything comes as parts", () => {
   });
 });
 
+describe("the first loads of each good pay double", () => {
+  const town = townStatus({ planks: 12 }); // (a town: it wants planks)
+
+  it("the game's first 5 units of a good pay twice, the rest the plain price, each good counted apart", () => {
+    expect(FIRST_LOADS).toBe(5);
+    const p = Progress.fresh();
+    const price = payFor("planks", town);
+    expect(payDelivery(p, "planks", 4, town, 0)).toBe(8 * price);
+    // (1 more doubled, then 7 plain.)
+    expect(payDelivery(p, "planks", 8, town, 4)).toBe(1 * 2 * price + 7 * price);
+    expect(payDelivery(p, "planks", 3, town, 12)).toBe(3 * price);
+    expect(payDelivery(p, "stone", 2, town, 0)).toBe(4 * payFor("stone", town));
+  });
+
+  it("counts what the map's towns have had (so a save past them pays nothing more), and main passes it", () => {
+    const w = buildStarterWorld();
+    expect(deliveredSoFar(w, "stone")).toBe(0);
+    w.economy.deliveredGoods.set(w.landscape.towns[0].id, { stone: 7 });
+    if (w.landscape.towns[1]) w.economy.deliveredGoods.set(w.landscape.towns[1].id, { stone: 5, planks: 2 });
+    expect(deliveredSoFar(w, "stone")).toBe(w.landscape.towns[1] ? 12 : 7);
+    expect(mainSrc).toContain("payDelivery(progress, kind, n, before, deliveredSoFar(game, kind) - n, town)");
+  });
+
+  it("the News says so once, at the game's very first goods", () => {
+    const w = buildStarterWorld();
+    expect(deliveredAll(w)).toBe(0);
+    expect(firstLoadsNews(0, "Larkfield")).toBe(`First delivery! Larkfield pays double: the first ${FIRST_LOADS} of each good pay twice`);
+    w.economy.deliveredGoods.set(w.landscape.towns[0].id, { planks: 3, milk: 2 });
+    expect(deliveredAll(w)).toBe(5);
+    expect(firstLoadsNews(3, "Larkfield")).toBeNull();
+    expect(mainSrc).toContain("firstLoadsNews(deliveredAll(game) - n, town.name)");
+  });
+});
+
 describe("the first flour bonus", () => {
   const town = townStatus({ planks: 12 }); // (a town: it wants flour)
 
   it("the game's first flour pays a bonus once, and never again", () => {
     const p = Progress.fresh();
-    expect(payDelivery(p, "planks", 2, town)).toBe(2 * payFor("planks", town));
+    expect(payDelivery(p, "planks", 2, town, FIRST_LOADS)).toBe(2 * payFor("planks", town));
     expect(p.firstFlour).toBe(false);
-    expect(payDelivery(p, "flour", 2, town)).toBe(2 * payFor("flour", town) + FIRST_FLOUR_BONUS);
+    expect(payDelivery(p, "flour", 2, town, FIRST_LOADS)).toBe(2 * payFor("flour", town) + FIRST_FLOUR_BONUS);
     expect(p.firstFlour).toBe(true);
-    expect(payDelivery(p, "flour", 2, town)).toBe(2 * payFor("flour", town));
+    expect(payDelivery(p, "flour", 2, town, FIRST_LOADS)).toBe(2 * payFor("flour", town));
     expect(p.coins).toBe(2 * payFor("planks", town) + 4 * payFor("flour", town) + FIRST_FLOUR_BONUS);
   });
 
   it("is kept in a save: not paid again after loading, still due if not paid yet", () => {
     const paid = Progress.fresh();
-    payDelivery(paid, "flour", 1, town);
+    payDelivery(paid, "flour", 1, town, FIRST_LOADS);
     const back = Progress.fromJSON(JSON.parse(JSON.stringify(paid.toJSON())));
     expect(back.firstFlour).toBe(true);
-    expect(payDelivery(back, "flour", 1, town)).toBe(payFor("flour", town));
+    expect(payDelivery(back, "flour", 1, town, FIRST_LOADS)).toBe(payFor("flour", town));
     const due = Progress.fromJSON(JSON.parse(JSON.stringify(Progress.fresh().toJSON())));
     expect(due.firstFlour).toBe(false);
-    expect(payDelivery(due, "flour", 1, town)).toBe(payFor("flour", town) + FIRST_FLOUR_BONUS);
+    expect(payDelivery(due, "flour", 1, town, FIRST_LOADS)).toBe(payFor("flour", town) + FIRST_FLOUR_BONUS);
   });
 
   it("an old save (no flag) that has delivered flour gets no bonus; one that hasn't still does", () => {
@@ -617,10 +653,10 @@ describe("the first flour bonus", () => {
     };
     const had = old([["delivered:flour", 3]]);
     expect(had.firstFlour).toBe(true);
-    expect(payDelivery(had, "flour", 1, town)).toBe(payFor("flour", town));
+    expect(payDelivery(had, "flour", 1, town, FIRST_LOADS)).toBe(payFor("flour", town));
     const none = old([["delivered:planks", 20]]);
     expect(none.firstFlour).toBe(false);
-    expect(payDelivery(none, "flour", 1, town)).toBe(payFor("flour", town) + FIRST_FLOUR_BONUS);
+    expect(payDelivery(none, "flour", 1, town, FIRST_LOADS)).toBe(payFor("flour", town) + FIRST_FLOUR_BONUS);
   });
 
   it("an old save whose map's towns have had flour (whatever its counts say) gets no bonus", () => {

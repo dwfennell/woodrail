@@ -4,9 +4,16 @@ import { checkPlacement, connectedPairs, FEAT_TREE, SURF_GRASS, SURF_RIVER } fro
 import { checkYard } from "./depot-footprint";
 import { siteWhy } from "./industries";
 import { editLine } from "./lines";
-import { BRIDGE_KNOWN_HINT, BUY_LAND_COINS, BUY_LAND_HINT, goalTickTitle, GOALS, payGoal, plotsBought, GoalTracker, NOTHING_ACROSS_HINT, NOTHING_ACROSS_KNOWN, MAKE_SWITCH_HINT, OPEN_INDUSTRY_GOALS, secondEngineTip, SWITCH_ORDERED_HINT, TWO_TRAINS_HINT, trayRing } from "./goals";
+import { BRIDGE_JOIN_HINT, BRIDGE_KNOWN_HINT, BUY_LAND_COINS, BUY_LAND_HINT, goalTickTitle, GOALS, payGoal, plotsBought, GoalTracker, NOTHING_ACROSS_HINT, NOTHING_ACROSS_KNOWN, MAKE_SWITCH_HINT, OPEN_INDUSTRY_GOALS, secondEngineTip, SAWMILL_JOIN_HINT, SWITCH_JOIN_HINT, SWITCH_ORDERED_HINT, TWO_TRAINS_HINT, trayRing } from "./goals";
 import mainSrc from "../main.ts?raw";
+// (A guide's Show me: src/game/tips-controller.ts, out of main.ts.)
+import tipsSrc from "./tips-controller.ts?raw";
+// (The research picker, a blueprint learned and the growth sheet: src/game/research-controller.ts, out of main.ts.)
+import researchSrc from "./research-controller.ts?raw";
+import traySrc from "./tray-gate.ts?raw";
 import panelSrc from "../ui/workshop-panel.ts?raw";
+// (The workshop's card and its order handlers: src/game/yards-controller.ts, out of main.ts.)
+import yardsSrc from "./yards-controller.ts?raw";
 import { Crafting, keepsForOrder } from "./crafting";
 import { buildStarterWorld, createWorld, fixedPieces, plotsForSale, STARTER_SEED, syncIndustries, unlockPlot, type World } from "./world";
 import { Editor } from "../editor/editor";
@@ -127,13 +134,27 @@ describe("goals", () => {
     expect(goal("deliver-ten").check(w).done).toBe(true);
   });
 
-  it("pieces: a switch, a bridge", () => {
-    const { w, straights } = joined();
+  it("pieces: a switch, a bridge, each joined at every end (snapshots 2026-12: both ticked for pieces laid alone)", () => {
+    const { w } = joined();
     expect(goal("lay-switch").check(w).done).toBe(false);
-    appendPiece(w.layout, "switch", true, connectorRef(straights[3], 0));
+    // On the line's open end (the first station's other end), its other two ends open: not yet, and it says why.
+    const st = w.stations.get(w.landscape.towns[0].id)!;
+    const sw = appendPiece(w.layout, "switch", false, connectorRef(st, 0));
+    expect(w.layout.joinedConnector(connectorRef(sw, 0))).not.toBe(-1);
+    expect(goal("lay-switch").check(w)).toEqual({ done: false, hint: SWITCH_JOIN_HINT });
+    const on = appendPiece(w.layout, "straight-216", false, connectorRef(sw, 1));
+    expect(goal("lay-switch").check(w).done).toBe(false);
+    appendPiece(w.layout, "straight-216", false, connectorRef(sw, 2));
     expect(goal("lay-switch").check(w).done).toBe(true);
+    // A bridge on its own: not yet, saying why; joined at both ends: done.
     expect(goal("build-bridge").check(w).done).toBe(false);
-    w.layout.addPiece("bridge", { x: 0, z: 0, heading: 0 });
+    const alone = w.layout.addPiece("bridge", { x: 0, z: 0, heading: 0 });
+    expect(goal("build-bridge").check(w)).toMatchObject({ done: false, hint: BRIDGE_JOIN_HINT });
+    w.layout.removePiece(alone);
+    const bridge = appendPiece(w.layout, "bridge", false, connectorRef(on, 1));
+    expect(w.layout.joinedConnector(connectorRef(bridge, 0))).not.toBe(-1);
+    expect(goal("build-bridge").check(w).done).toBe(false);
+    appendPiece(w.layout, "straight-216", false, connectorRef(bridge, 1));
     expect(goal("build-bridge").check(w).done).toBe(true);
   });
 });
@@ -183,6 +204,20 @@ describe("goal guides", () => {
     const pose = w.layout.getPiece(w.depots.get(mill.id)!)!.pose;
     expect(goal("deliver-planks").guide(w)).toMatchObject({ marks: [pose], tab: "track", shelf: "Curve", draw: true });
     expect(goal("deliver-planks").hint).toMatch(/Curve.*Draw/);
+  });
+
+  it("logs aboard with the sawmill off the train's track: it says to lay track to it (snapshots 2026-12)", () => {
+    const { w, straights } = joined();
+    const t = trainOn(w, straights[1], ["engine", "timber"]);
+    // Nothing aboard yet: the goal's own hint.
+    expect(goal("deliver-planks").check(w)).toEqual({ done: false });
+    w.economy.setCargo(t.cars[1].id, "log", 3);
+    expect(goal("deliver-planks").check(w)).toEqual({ done: false, hint: SAWMILL_JOIN_HINT });
+    // The sawmill's yard joined to the train's line: the hint goes.
+    const mill = w.depots.get(w.landscape.depots.find((d) => d.kind === "sawmill")!.id)!;
+    expect(w.economy.onSameTrack(mill, straights[1])).toBe(false);
+    const st = w.stations.get(w.landscape.towns[0].id)!;
+    expect(w.economy.onSameTrack(st, straights[1])).toBe(true);
   });
 });
 
@@ -323,8 +358,10 @@ describe("GoalTracker", () => {
     const tracker = new GoalTracker();
     expect(tracker.update(w).map((g) => g.id)).toEqual(["join-two"]);
     expect(tracker.current()?.id).toBe("place-train");
-    // Met out of order: a switch before any train. It isn't ticked off ahead of the current goal.
-    appendPiece(w.layout, "switch", true, connectorRef(straights[3], 0));
+    // Met out of order: a switch before any train (joined at its three ends: on the line's open end, track on from
+    // its other two). It isn't ticked off ahead of the current goal.
+    const sw = appendPiece(w.layout, "switch", false, connectorRef(w.stations.get(w.landscape.towns[0].id)!, 0));
+    for (const end of [1, 2]) appendPiece(w.layout, "straight-216", false, connectorRef(sw, end));
     expect(tracker.update(w)).toEqual([]);
     expect(tracker.waiting("lay-switch")).toBe(true);
     expect(tracker.isDone("lay-switch")).toBe(false);
@@ -406,8 +443,10 @@ describe("GoalTracker", () => {
     expect(trayRing(goal("learn-switches"), w)).toBe(null);
     expect(trayRing(goal("place-workshop"), w)).toBe("depot-workshop");
     // The tray's ring follows the current goal (not "a workshop while none is placed"), redrawn when one ticks.
-    expect(mainSrc).toMatch(/item\.type === trayRing\(goals\.current\(\), game\.world\)/);
-    expect(mainSrc).not.toMatch(/item\.type === "depot-workshop" && workshops\(game\.world\)\.length === 0/);
+    // (The tray's gating is src/game/tray-gate.ts; main.ts hands it the current goal.)
+    expect(traySrc).toMatch(/item\.type === trayRing\(this\.host\.currentGoal\(\), game\.world\)/);
+    expect(mainSrc).toMatch(/currentGoal: \(\) => goals\.current\(\)/);
+    for (const src of [mainSrc, traySrc]) expect(src).not.toMatch(/item\.type === "depot-workshop" && workshops\(game\.world\)\.length === 0/);
   });
 
   it("research switches: done once learned; with no school, the hint says to place one", () => {
@@ -429,7 +468,7 @@ describe("GoalTracker", () => {
     expect(g.hint).toBe(MAKE_SWITCH_HINT);
     // Show me: the workshop alone, its card opened to choose from (not the sawmill's planks).
     expect(g.guide(w)).toMatchObject({ points: [w.layout.getPiece(piece)!.pose], marks: [w.layout.getPiece(piece)!.pose], card: w.economy.depotAtPiece(piece)!.id });
-    expect(mainSrc).toMatch(/if \(guide\.card !== undefined\) interaction\.openDepotCard\(guide\.card\);/);
+    expect(tipsSrc).toMatch(/if \(guide\.card !== undefined\) interaction\.openDepotCard\(guide\.card\);/);
     // Nothing ordered: the workshop keeps no planks, and planks in its yard alone don't tick it.
     const p = Progress.fresh();
     p.learned.add("switches");
@@ -457,7 +496,7 @@ describe("GoalTracker", () => {
     // The game passes the toy box and the orders to the goals.
     expect(mainSrc).toContain("const ctx = { learned: progress.learned, owned: progress.owned, orders: progress.orders };");
     // An order on the card is heard at once (when idle, no frame comes to poll the goals).
-    expect(mainSrc).toMatch(/crafting\.order\(id\);\s*showWorkshop\(true\);\s*checkGoals\(true\);/);
+    expect(yardsSrc).toMatch(/crafting\.order\(id\);\s*showWorkshop\(true\);\s*checkGoals\(true\);/);
   });
 
   it("switches learned by research tick neither workshop goal (QA: both ticked with no workshop placed)", () => {
@@ -535,7 +574,7 @@ describe("place-workshop guide", () => {
   it("points at a straight of the line where the workshop fits, past ones where its yard wouldn't", () => {
     const { w, straights } = joined();
     const first = goal("place-workshop").guide(w);
-    expect(first).toMatchObject({ tab: "industries", shelf: "Industries" });
+    expect(first).toMatchObject({ tab: "industries", shelf: "Town & power" });
     expect(first.marks).toHaveLength(1);
     const at = straights.find((id) => {
       const m = middle(w, id);
@@ -625,10 +664,10 @@ describe("place-workshop guide", () => {
     expect(secondEngineTip(0, 1)).toBe("Make an engine at the workshop");
     expect(secondEngineTip(0, 2)).toBe("");
     // The game's "Learned" toast folds them in; the News has them as two lines (what was learned, the new goal).
-    expect(mainSrc).toMatch(/goals\.openedBy\(id, progress\.learned\)/);
-    expect(mainSrc).toMatch(/note\(\{ kind: "milestone", text: goalLine \}/);
-    expect(mainSrc).toMatch(/learnedText\(\{[^}]*goal: goalLine/);
-    expect(mainSrc).toMatch(/hud\.toast\(said\.toast/);
+    expect(researchSrc).toMatch(/goals\(\)\.openedBy\(id, progress\.learned\)/);
+    expect(researchSrc).toMatch(/note\(\{ kind: "milestone", text: goalLine \}/);
+    expect(researchSrc).toMatch(/learnedText\(\{[^}]*goal: goalLine/);
+    expect(researchSrc).toMatch(/hud\.toast\(said\.toast/);
   });
 
   it("two trains at once, with one train on the map, says to put the second engine on first; Show me opens Engines", () => {
@@ -687,7 +726,7 @@ describe("Open a quarry, a mine, a harbour (map sites step 3)", () => {
   it("come after the passing loop, the last goals; each needs its blueprint; Open a farm is where it was", () => {
     const ids = GOALS.map((g) => g.id);
     expect(GOALS).toHaveLength(25);
-    expect(ids.slice(ids.indexOf("two-trains"))).toEqual(["two-trains", "give-route", "open-quarry", "open-mine", "open-harbour", "float-goods", "ship-abroad"]);
+    expect(ids.slice(ids.indexOf("two-trains"))).toEqual(["two-trains", "give-route", "open-quarry", "open-mine", "open-harbour", "build-summit", "ship-abroad"]);
     for (const r of ROLES) expect(goal(r.id)).toMatchObject({ title: r.title, hint: r.hint, needs: [r.bp] });
     expect(goal("open-farm")).toMatchObject({ title: "Open a farm", hint: "Restore an old farm, or build a farm yard by some fields.", needs: ["farming"] });
     expect(OPEN_INDUSTRY_GOALS).toEqual(["open-farm", "open-quarry", "open-mine", "open-harbour"]);
@@ -747,7 +786,7 @@ describe("Open a quarry, a mine, a harbour (map sites step 3)", () => {
     for (const r of ROLES) {
       const guide = goal(r.id).guide(w);
       expect(guide.ruin).toBeUndefined();
-      expect(guide).toMatchObject({ tab: "industries", shelf: "Industries" });
+      expect(guide).toMatchObject({ tab: "industries", shelf: r.role === "harbour" ? "Sea & air" : "Mines & works" });
     }
   });
 });
@@ -756,12 +795,13 @@ describe("saves from before Connect every town went (2026-11-04)", () => {
   /** Every goal of then: today's and "join-all", as a save has them (`saveGoals`: ids). */
   const THEN = [...GOALS.map((g) => g.id), "join-all"];
 
-  it("a finished game loads finished: 25 done, no current goal, nothing locked (its Stickers tab stays)", () => {
+  it("a finished game loads finished: every goal done (Float goods down the river a sticker since 2026-11-28), no current goal, nothing locked (its Stickers tab stays)", () => {
     const w = buildStarterWorld();
     const t = new GoalTracker(THEN);
     t.update(w, { learned: new Set(["switches", "farming", "quarries", "mines", "harbours", "routes", "bridges", "signals"]) });
-    expect(t.doneCount).toBe(25);
+    expect(t.doneCount).toBe(GOALS.length);
     expect(t.isDone("join-all")).toBe(false);
+    expect(t.isDone("float-goods")).toBe(false);
     expect(t.current()).toBeNull();
     expect(t.lockedCount).toBe(0);
     expect(t.total).toBe(GOALS.length);
@@ -772,6 +812,14 @@ describe("saves from before Connect every town went (2026-11-04)", () => {
     t.update(buildStarterWorld(), { learned: new Set(["switches", "farming", "quarries", "mines", "harbours", "routes", "bridges", "signals"]) });
     expect(t.current()).toBeNull();
     expect(t.lockedCount).toBe(0);
+  });
+
+  it("one whose next goal was Float goods down the river (a sticker since 2026-11-28) has only the goal after it left", () => {
+    const upTo = GOALS.slice(0, GOALS.findIndex((g) => g.id === "ship-abroad")).map((g) => g.id);
+    const t = new GoalTracker(upTo);
+    expect(t.isDone("float-goods")).toBe(false);
+    expect(t.doneCount).toBe(GOALS.length - 1);
+    expect(GOALS.filter((g) => !t.isDone(g.id)).map((g) => g.id)).toEqual(["ship-abroad"]);
   });
 
   it("one part way through still has the goals it had, in order", () => {

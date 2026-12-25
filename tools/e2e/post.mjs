@@ -1,9 +1,9 @@
 // End-to-end: the post (Game mode, a 390×844 phone with touch). A new game: the Post office is locked on the
-// Industries shelf and there's no mail van on the Wagons shelf. Post office learned: both on the tray, unlocked. Then
+// Town & power shelf and there's no mail van on the Wagons shelf. Post office learned: both on the tray, unlocked. Then
 // the payoff: track between the first two towns' stations, a post office on the way, and a train of two mail vans
 // routed by taps (the first town, the post office, the second town). It runs: the towns post mail, the mail vans take
 // it to the post office, which sorts it, and the post goes on to the towns, paid in full. A town that's had post gets a
-// red post van on its streets; its card says so ("Post" row, "Always buys 📮 post"). The post van asks for frames only
+// red post van on its streets; its card says so ("Post" row, "Full pay for these too: 📮 post"). The post van asks for frames only
 // while it's in view and near enough to see it drive; zoomed out, it moves on unseen and nothing is drawn.
 //
 // Usage: npm run e2e:post [-- <out dir>]   (default out: e2e-out/post)
@@ -123,9 +123,10 @@ await p.evaluate(() => document.querySelector(".coach:not([hidden]) .coach-skip"
 
 // 2. Not learned: the post office is locked, and there's no mail van.
 await tapText(".tabs button", "Industries");
-await tapText(".tray-item.tray-group", "Industries");
+// (A new game's Industries tab has the one shelf, Town & power, and opens straight onto it: the tap finds no shelf.)
+await tapText(".tray-item.tray-group", "Town & power");
 const before = await tray();
-check("not learned: the Post office is on the Industries shelf, locked", before["piece:depot-postoffice"] === true, JSON.stringify(before["piece:depot-postoffice"]));
+check("not learned: the Post office is on the Town & power shelf, locked", before["piece:depot-postoffice"] === true, JSON.stringify(before["piece:depot-postoffice"]));
 await tapText(".tabs button", "Trains");
 await tapText(".tray-item.tray-group", "Wagons");
 check("…and no mail van on the Wagons shelf", !("train:Mail van" in (await tray())), JSON.stringify(Object.keys(await tray())));
@@ -145,9 +146,9 @@ const wagons = await tray();
 check("learned: the mail van on the Wagons shelf, unlocked", wagons["train:Mail van"] === false, JSON.stringify(wagons));
 await shot("1-mail-van-on-the-tray");
 await tapText(".tabs button", "Industries");
-await tapText(".tray-item.tray-group", "Industries");
+await tapText(".tray-item.tray-group", "Town & power");
 const after = await tray();
-check("…and the Post office unlocked on the Industries shelf", after["piece:depot-postoffice"] === false, JSON.stringify(after["piece:depot-postoffice"]));
+check("…and the Post office unlocked on the Town & power shelf", after["piece:depot-postoffice"] === false, JSON.stringify(after["piece:depot-postoffice"]));
 await shot("2-post-office-on-the-tray");
 
 // 4. Setup (not what's tested): track from the first town's station to the second's, laid by the player's own
@@ -294,7 +295,7 @@ if (!setup.error && setup.engine !== -1) {
     check("zoomed out: the post van moves on unseen, no frames drawn", g1 - g0 <= 1, JSON.stringify({ frames: g1 - g0, leg: driving }));
   }
 
-  // 8. That town's card: a Post row with its post van, and "Always buys 📮 post at full pay". The train has stopped at
+  // 8. That town's card: a Post row with its post van, and "Full pay for these too: 📮 post". The train has stopped at
   // its station, so the tap goes where the game's own pick says this town is (its station or its streets and houses),
   // not a car: the spot nearest the station that `interaction.pick` gives as this town's depot.
   // (Straight after the view came back from far out a tap can land before the map has settled: tapped again if no card.)

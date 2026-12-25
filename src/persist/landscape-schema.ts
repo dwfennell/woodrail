@@ -2,6 +2,9 @@ import { z } from "zod";
 import { FIELD_STOCK, HILLINESS, SITE_ROLES, WATER } from "../landscape";
 import { SECRET_KINDS } from "../track/kits";
 
+/** The most stages a wonder is built in (src/game/wonders.ts's `WONDERS`; the summit's four). */
+export const MAX_WONDER_STAGES = 8;
+
 /**
  * The landscape's save format, validated with Zod (see `landscape-data.ts`). Its own module, loaded with the save's
  * (`persist/schemas.ts`): Zod isn't in the first download.
@@ -53,14 +56,15 @@ export const landscapeSchema = z.object({
           front: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]).optional(),
           corner: z.boolean().optional(),
           landmark: z.string().optional(),
-          born: z.number().int().min(0).max(99).optional(),
+          // (No limit: a town grows past its table for ever, `townLevel`.)
+          born: z.number().int().min(0).optional(),
         }),
       ),
       claimed: cells.optional(),
       upgraded: z.enum(["kit-two-platform-station", "kit-grand-terminus", "kit-grand-central-1", "kit-grand-central-2", "kit-grand-central-3"]).optional(),
     }),
   ),
-  depots: z.array(z.object({ id, kind: z.enum(["forest", "sawmill"]), centre: point, piece: pose })),
+  depots: z.array(z.object({ id, kind: z.enum(["forest", "sawmill"]), centre: point, piece: pose, moved: z.literal(true).optional() })),
   fields: z.array(z.object({ id, cells, animal: z.enum(FIELD_STOCK) })),
   shed: z.object({ cells, x: z.number().finite(), z: z.number().finite(), heading: z.number().finite() }).nullable(),
   corridors: cells,
@@ -99,6 +103,14 @@ export const landscapeSchema = z.object({
         fares: z.number().min(0).finite().optional(),
         from: z.record(z.string(), z.number().int().min(0)).optional(),
         year: z.tuple([z.number().int(), z.number().int().min(0)]).optional(),
+        // A wonder's progress (the summit's: src/game/wonders.ts): stages done, the next under way, its goods so far,
+        // its trips as that stage started.
+        stage: z.number().int().min(0).max(MAX_WONDER_STAGES).optional(),
+        under: z.boolean().optional(),
+        got: z.record(z.string(), z.number().int().min(0)).optional(),
+        ridersFrom: z.number().int().min(0).optional(),
+        day: z.boolean().optional(),
+        order: z.object({ month: z.number().int().min(0), kind: z.string().max(24), want: z.number().int().min(0).max(99), got: z.number().int().min(0).max(99), paid: z.boolean().optional() }).optional(),
       }),
     )
     .optional(),

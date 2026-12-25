@@ -15,6 +15,7 @@ const report = (over: Record<string, unknown> = {}) => ({
   shot: SHOT,
   mode: "game",
   build: "abc1234",
+  language: "de",
   userAgent: "Mozilla/5.0 (iPhone)",
   viewport: { width: 390, height: 844, dpr: 3 },
   badges: ["no-overlap: train 3 (12.0 s)"],
@@ -48,6 +49,9 @@ describe("feedback: the checks", () => {
     if (typeof ok === "string") return;
     expect(ok.map).toBe(MAP);
     expect(ok.shot?.[0]).toBe(0xff);
+    expect(ok.report.language).toBe("de");
+    // (An older build says none; anything but a code is dropped: it goes into the issue's table.)
+    for (const language of [undefined, 5, "d|e", "x".repeat(30)]) expect((parseFeedback(report({ language })) as { report: { language: string } }).report.language).toBe("");
     expect(ok.report.viewport).toEqual({ width: 390, height: 844, dpr: 3 });
     expect(parseFeedback(report({ kind: "rant" }))).toBe("kind must be bug or idea");
     expect(parseFeedback(report({ text: "  " }))).toBe("no text");
@@ -61,7 +65,7 @@ describe("feedback: the checks", () => {
   it("titles and bodies an issue without letting the note @mention or mark up", () => {
     expect(issueTitle("bug", "\n  The train fell off  \nmore")).toBe("[bug] The train fell off");
     expect(issueTitle("idea", "y".repeat(200)).length).toBe("[idea] ".length + 80);
-    const r: StoredReport = { id: "20261102T101010-" + "a".repeat(32), at: "", kind: "bug", text: "@someone ```oops``` <b>", mode: "game", build: "b1", userAgent: "UA", viewport: { width: 1, height: 2, dpr: 1 }, badges: ["x"], hasMap: true, hasShot: true, issue: null };
+    const r: StoredReport = { id: "20261102T101010-" + "a".repeat(32), at: "", kind: "bug", text: "@someone ```oops``` <b>", mode: "game", build: "b1", language: "de", userAgent: "UA", viewport: { width: 1, height: 2, dpr: 1 }, badges: ["x"], hasMap: true, hasShot: true, issue: null };
     const body = issueBody(r, BASE);
     expect(body).toMatch(/^````text\n@someone ```oops``` <b>\n````/);
     expect(body).toContain(`${BASE}/feedback/${r.id}/map`);
@@ -152,9 +156,9 @@ describe("feedback: the endpoint", () => {
     expect(statuses).toContain(429);
   });
 
-  it("answers the game's pages (Pages, itch, a claude.ai artifact, localhost) and turns others away", async () => {
+  it("answers the game's pages (Pages, itch, a claude.ai artifact, the Android and iOS apps, localhost) and turns others away", async () => {
     mockGitHub();
-    for (const o of ["https://dwfennell.github.io", "https://html-classic.itch.zone", "https://v6p9d9t4.ssl.hwcdn.net", "https://abc.claudeusercontent.com", "http://localhost:5173"]) {
+    for (const o of ["https://dwfennell.github.io", "https://html-classic.itch.zone", "https://v6p9d9t4.ssl.hwcdn.net", "https://abc.claudeusercontent.com", "capacitor://localhost", "https://localhost", "http://localhost:5173"]) {
       const pre = await worker.fetch(new Request(`${BASE}/feedback`, { method: "OPTIONS", headers: { Origin: o } }), env);
       expect(pre.status, o).toBe(204);
       expect(pre.headers.get("Access-Control-Allow-Origin")).toBe(o);
@@ -162,7 +166,8 @@ describe("feedback: the endpoint", () => {
     }
     expect((await post(report(), {}, "https://evil.example")).status).toBe(403);
     // (Saves keep their own, narrower, list.)
-    expect((await worker.fetch(new Request(`${BASE}/v1/saves/game`, { headers: { Origin: "https://html-classic.itch.zone", "X-Woodrail-Code": "acorn-badge-otter-0420" } }), env)).status).toBe(403);
+    expect((await worker.fetch(new Request(`${BASE}/v1/saves/game`, { headers: { Origin: "https://v6p9d9t4.ssl.hwcdn.net", "X-Woodrail-Code": "acorn-badge-otter-0420" } }), env)).status).toBe(403);
+    expect((await worker.fetch(new Request(`${BASE}/v1/saves/game`, { headers: { Origin: "capacitor://localhost", "X-Woodrail-Code": "acorn-badge-otter-0420" } }), env)).status).toBe(403);
   });
 
   it("lists the latest reports, newest first, only with the admin key", async () => {

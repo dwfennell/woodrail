@@ -1,0 +1,83 @@
+diff --git a/src/routing/dispatcher.ts b/src/routing/dispatcher.ts
+index a8d49187..60a32af0 100644
+--- a/src/routing/dispatcher.ts
++++ b/src/routing/dispatcher.ts
+@@ -221,6 +221,14 @@ export const BOOKED_TREE = { on: ((globalThis as { process?: { env: Record<strin
+ /** A routed train's way planned through its line's kept ways at points (the router's stickiness, `WayMemory`): ROUTE_KEEP=0 off. */
+ export const ROUTE_KEEP = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).ROUTE_KEEP !== "0" };
+ /** Hand-run trains' ways booked by sections taken in a decision, as grants are (`DispatcherHost.handBooked`): HAND_BOOKED=0 off. */
++/**
++ * A turn owed (`OWED`): a train of the dispatcher's that has stood `OWED_S` (passed over: its way taken, or refused for
++ * the trains about, each time it asked) has its way on to its next waiting place taken in the others' decisions, while
++ * no train stands on that way or is granted over it: they wait short of it, and it goes (two lines round a ring with
++ * two loops: the lone train against the pair, 26 stops in 30 min to their 105). OWED=0: off.
++ */
++export const OWED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).OWED !== "0" };
++const OWED_S = Number(((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).OWED_S ?? 60);
+ export const HAND_BOOKED = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).HAND_BOOKED !== "0" };
+ /** A train whose way on is a loop's other road that never joins its booked way again has its way built afresh (`deadBranch`); DEAD_BRANCH=0 off. */
+ export const DEAD_BRANCH = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).DEAD_BRANCH !== "0" };
+@@ -1304,6 +1312,7 @@ export class Dispatcher {
+     // it as it comes (boxed in on a line with a passing loop: the routed train granted into the loop's side road, the
+     // hand-run one's way booked onto it from the other end, its points thrown; nose to nose).)
+     if (HAND_BOOKED.on && this.host.handBooked) for (const p of this.host.handBooked().keys()) taken.add(p);
++    if (OWED.on) for (const p of this.owedWays(engine, placed)) taken.add(p);
+     for (const p of placed[k].pos[ts[k].at]) taken.delete(p);
+     // (`pathTo` while this move is decided: round the others where they stand and where they're granted.)
+     // (In a bigger stretch too, once it has stood `ROAD_FREE_WAIT_S` (`ROAD_FREE_LATE`): fuzz seed 149 with signals, 38
+@@ -2486,6 +2495,55 @@ export class Dispatcher {
+     return false;
+   }
+ 
++  /**
++   * `OWED`: the pieces of the way on of the train owed a turn (stood `OWED_S`, the longest), unless that's `engine`: from
++   * where it stands to its next passing place (a loop's road) or stop, where no train stands on it nor is granted over it.
++   */
++  private owedWays(engine: number, placed: readonly DTrain[]): Set<number> {
++    const out = new Set<number>();
++    const now = this.host.sim.ticks;
++    // (One at a time, the longest stood: each owed in the others' decisions, none could go (three round the ring, for
++    // good). Not where that's this one.)
++    let first = -1;
++    let firstAt = Infinity;
++    for (const [key, h] of this.holdsBy) if (h.stood >= 0 && now - h.stood >= OWED_S * 120 && h.stood < firstAt) [first, firstAt] = [key, h.stood];
++    for (const [key, h] of this.holdsBy) {
++      if (key !== first || key === engine) continue;
++      const t = h.t;
++      const train = this.host.sim.findCar(key)?.train;
++      if (!train) continue;
++      const topo = topologyOf(this.host.layout, trainLength(train));
++      const here = new Set(t.pos[t.at]);
++      const way = new Set<number>();
++      let ok = false;
++      // (To its next passing place (a loop's road) or its stop: short of that, the trains coming at it hold it still.)
++      for (let i = t.succ[t.at][0] ?? -1, n = 0; i >= 0 && n < 400; n++) {
++        for (const p of t.pos[i]) if (!here.has(p)) way.add(p);
++        const fp = t.pos[i][t.pos[i].length - 1];
++        const sl = topo.slotOf.get(fp);
++        const passing = sl !== undefined && topo.slots[sl].kind === "road" && topo.slots[sl].loop >= 0;
++        if (t.wait[i] && (passing || t.arrivals.includes(i)) && !t.pos[i].some((p) => here.has(p))) {
++          ok = true;
++          break;
++        }
++        if (t.turned[i]) break;
++        i = t.succ[i][0] ?? -1;
++      }
++      if (!ok || way.size === 0) continue;
++      // (Free: no other train standing on it, none granted over it.)
++      if (placed.some((o) => o.key !== key && o.pos[o.at].some((p) => way.has(p)))) continue;
++      let granted = false;
++      for (const [k2, o] of this.holdsBy) {
++        if (k2 === key) continue;
++        for (const n of o.path) if (o.t.pos[n].some((p) => way.has(p))) granted = true;
++        if (granted) break;
++      }
++      if (granted) continue;
++      for (const p of way) out.add(p);
++    }
++    return out;
++  }
++
+   /** `deadEndBy` for a move to node `to`, but for one that waits in a loop's road short of that dead end (`DEAD_LOOP`). */
+   private deadBy(engine: number, tt: DTrain, ts: readonly DTrain[], to: number): number {
+     const by = this.deadEndBy(engine, tt, ts);

@@ -1,5 +1,7 @@
-import type { Economy, Line, RouteStopDef } from "../economy";
+import type { DepotState, Economy, Line, RouteStopDef } from "../economy";
 import { flipCursor, type Cursor } from "../sim";
+import { topologyOf } from "../economy/sections";
+import { trainLength } from "../sim/train-cars";
 import { legFromCursor, runsLength, viaLegs, type LegStop, type PathRun } from "./route-path";
 
 /**
@@ -113,6 +115,7 @@ export function editLineById(economy: Economy, id: number, edit: (stops: RouteSt
     return { engine, route, heading: route ? line!.stops[route.next % Math.max(1, line!.stops.length)] : undefined, at: route?.next ?? 0 };
   });
   edit(line.stops);
+  economy.linesEdited++;
   if (line.stops.length === 0) {
     deleteLine(economy, line.id);
     return null;
@@ -153,6 +156,44 @@ export function joinLine(economy: Economy, engineCarId: number, id: number): Lin
 }
 
 /**
+ * A line's stop at depot `d` for the way between stops (`viaLegs`): its piece, its via points on to the next stop, and,
+ * a depot of several tracks, all those a train can reach (`Economy.reachableTracks`). The user, 2026-11-22: a
+ * warehouse's second track on another line than its first, its stop drawn out of reach ("!") though trains loaded there.
+ */
+export function legStop(economy: Economy, d: DepotState, via?: readonly number[]): LegStop {
+  const tracks = economy.trackCount(d.id) > 1 ? economy.reachableTracks(d) : undefined;
+  return { piece: d.pieceId, ...(via ? { via } : {}), ...(tracks && tracks.length > 1 ? { tracks } : {}) };
+}
+
+/**
+ * The railways (`Economy.railwayOf`: track joined to one another, whatever the switches) a stop's place is on: those of
+ * each of its tracks a train can reach. Empty: not on the map.
+ */
+export function railwaysOf(economy: Economy, depotId: number): Set<number> {
+  const d = economy.liveDepot(depotId);
+  return new Set(d ? economy.reachableTracks(d).map((p) => economy.railwayOf(p)) : []);
+}
+
+/**
+ * Is stop `k` of a line on a railway none of its other stops is on (no track joins it to theirs: the user's 2026-11-26
+ * Warehouse 2, moved onto the main line beside Orange line 2's loop)? False with no other stop on the map, or for a
+ * place off the map (in the hand). For the sheet's word when a place is tapped in.
+ */
+export function stopApart(economy: Economy, stops: readonly RouteStopDef[], k: number): boolean {
+  const mine = railwaysOf(economy, stops[k].depotId);
+  if (mine.size === 0) return false;
+  let others = 0;
+  for (let i = 0; i < stops.length; i++) {
+    if (i === k || stops[i].depotId === stops[k].depotId) continue;
+    const theirs = railwaysOf(economy, stops[i].depotId);
+    if (theirs.size === 0) continue;
+    others++;
+    for (const r of theirs) if (mine.has(r)) return false;
+  }
+  return others > 0;
+}
+
+/**
  * The stop (an index into `stops`) the train with this engine comes to first along its way: the shortest of the ways a
  * routed train would take from its front (as the drawn line and the router choose at points; it turns round only where
  * the track ends) to each stop on the map, the earlier stop on a tie. −1: it's not on the track, or reaches none.
@@ -174,8 +215,12 @@ export function firstStopAhead(economy: Economy, engineCarId: number, stops: rea
     if (!d) return;
     let len = seen.get(d.pieceId);
     if (len === undefined) {
-      const leg = legFromCursor(economy.layout, front, d.pieceId);
-      len = leg ? runsLength(leg) : Infinity;
+      // (To its nearest track, a depot of several.)
+      len = Infinity;
+      for (const p of economy.reachableTracks(d)) {
+        const leg = legFromCursor(economy.layout, front, p);
+        if (leg) len = Math.min(len, runsLength(leg));
+      }
       seen.set(d.pieceId, len);
     }
     if (len < bestLen) [best, bestLen] = [k, len];
@@ -188,6 +233,7 @@ export function renameLine(economy: Economy, id: number, name: string): void {
   const line = economy.lines.get(id);
   const n = name.trim().slice(0, LINE_NAME_MAX);
   if (line && n) line.name = n;
+  economy.linesEdited++;
 }
 
 /** Longest a line's name may be. */
@@ -205,6 +251,56 @@ export function recolourLine(economy: Economy, id: number, colour: string): void
     line.name = freeName(economy, to.name);
   }
   line.colour = colour;
+  economy.linesEdited++;
+}
+
+/**
+ * The player takes this train off its line (its card's Leave line, or the line sheet's Take off): it runs no line now,
+ * hand-run, and stands where it is (once clear of points: it never stands on them, `stopClearOfPoints`). The line stays,
+ * run by its other trains or none ("No trains" in the Lines list). False if it ran no line.
+ */
+export function takeOffLine(economy: Economy, engineCarId: number): boolean {
+  if (!economy.lineIdOf.has(engineCarId)) return false;
+  stopLine(economy, engineCarId);
+  economy.stopClearOfPoints(engineCarId);
+  return true;
+}
+
+/**
+ * The trains of line `lineId` this train, standing where it is, keeps from going round: none when no other train runs
+ * the line, or the train stands off the line's way (a siding, the other road of a passing loop, another line's track).
+ * The line's way is its lap as its trains plan it (`viaLegs`); a piece of it that's a loop road doesn't count, as the
+ * others take the loop's other road (2026-11-16: Leave line on a single oval left the train on the only track, and the
+ * line's other train waited behind it for good; the toast now says so, and only then).
+ */
+export function inTheWayOf(economy: Economy, engineCarId: number, lineId: number): number[] {
+  const line = economy.lines.get(lineId);
+  const train = economy.sim.findCar(engineCarId)?.train;
+  if (!line || !train) return [];
+  const others = [...economy.lineIdOf].filter(([e, id]) => id === lineId && e !== engineCarId && !train.cars.some((c) => c.id === e)).map(([e]) => e);
+  if (others.length === 0) return [];
+  const stops: LegStop[] = [];
+  for (const st of line.stops) {
+    const d = economy.liveDepot(st.depotId);
+    if (d) stops.push(legStop(economy, d, st.via));
+  }
+  const way = new Set<number>();
+  for (const leg of viaLegs(economy.layout, stops)) for (const r of leg ?? []) way.add(r.pieceId);
+  for (const st of stops) for (const p of st.tracks ?? [st.piece]) way.add(p);
+  const under = [...economy.sim.piecesUnder(train.id)].filter((p) => way.has(p));
+  if (under.length === 0) return [];
+  // (The loops the line's trains fit, as the line's own rules count them: for its longest train.)
+  let longest = trainLength(train);
+  for (const e of others) {
+    const t = economy.sim.findCar(e)?.train;
+    if (t) longest = Math.max(longest, trainLength(t));
+  }
+  const topo = topologyOf(economy.layout, longest);
+  const onRoad = (p: number) => {
+    const sl = topo.slotOf.get(p);
+    return sl !== undefined && topo.slots[sl].kind === "road" && !topo.pinnedLoops.some((l) => l.pieces.includes(p));
+  };
+  return under.every(onRoad) ? [] : others;
 }
 
 /**
@@ -442,7 +538,7 @@ export function isRingLine(economy: Economy, stops: readonly RouteStopDef[]): bo
   for (const st of stops) {
     const d = economy.liveDepot(st.depotId);
     if (!d) continue;
-    legStops.push({ piece: d.pieceId, ...(st.via ? { via: st.via } : {}) });
+    legStops.push(legStop(economy, d, st.via));
   }
   if (new Set(legStops.map((s) => s.piece)).size < 2) return false;
   const legs = viaLegs(layout, legStops);
@@ -508,4 +604,103 @@ export function turnTrains(economy: Economy, id: number, engines: readonly numbe
     economy.setRoute(engine, { stops: line.stops, next: first === -1 ? (route?.next ?? 0) : first, at: false });
   }
   return { turned, stuck };
+}
+
+/**
+ * Put `stop` into a line's stops at `at` (0…length; length: at the end), in place. The stop before it (the last, for
+ * the first place: a line runs round) keeps the first `keep` of its via points, on its way to the new stop; the rest
+ * go on with the new stop, on its way to the next (all kept by default: as a stop added at the end always was).
+ */
+export function insertStop(stops: RouteStopDef[], at: number, stop: RouteStopDef, keep = Infinity): void {
+  const n = stops.length;
+  const k = Math.max(0, Math.min(n, at));
+  const prev = n > 0 ? stops[(k - 1 + n) % n] : undefined;
+  const added: RouteStopDef = { ...stop };
+  delete added.via;
+  if (prev?.via && keep < prev.via.length) {
+    const rest = prev.via.slice(Math.max(0, keep));
+    if (keep <= 0) delete prev.via;
+    else prev.via = prev.via.slice(0, keep);
+    if (rest.length > 0) added.via = rest;
+  }
+  stops.splice(k, 0, added);
+}
+
+/** Where a new stop fits a line best (`bestInsert`): its place in the stops, and how many via points stay before it. */
+export interface InsertFit {
+  /** Its index once in (0…length; length: the end). */
+  readonly at: number;
+  /** Of the stop before's via points, how many stay on its way to the new stop (`insertStop`'s `keep`). */
+  readonly keep: number;
+  /** It goes in between two stops, not at the end. */
+  readonly between: boolean;
+}
+
+/**
+ * Where a place tapped fits a line best (route-insert, 2026-11-16: "it's still quite difficult to add a stop where you
+ * want to add one in an existing route"): the place in its stops (and split of the via points there) adding the least
+ * track to a lap of the line, as its trains run it (`viaLegs`: they don't turn round at a stop). On a tie (a place
+ * on a line with ends adds nothing between either pair it lies between, there and back) the first gap whose way
+ * already passes it, else the end, else the first. At the end, as before, where the line has fewer than two stops, the
+ * place is on it already (A → B → A is asked for in order), a stop is off the map, or no way is known.
+ */
+export function bestInsert(economy: Economy, stops: readonly RouteStopDef[], depotId: number): InsertFit {
+  const n = stops.length;
+  const end: InsertFit = { at: n, keep: stops[n - 1]?.via?.length ?? 0, between: false };
+  const piece = economy.liveDepot(depotId)?.pieceId;
+  if (n < 2 || piece === undefined || stops.some((st) => st.depotId === depotId)) return end;
+  const lap = lapOf(economy, stops);
+  if (!lap) return end;
+  const base = viaLegs(economy.layout, stops.map((st) => legStop(economy, economy.liveDepot(st.depotId)!, st.via)));
+  const fits: { k: number; keep: number; cost: number; onWay: boolean }[] = [];
+  for (let k = 0; k < n; k++) {
+    // (The same place twice in a row is one stop: never next to itself.)
+    if (stops[k].depotId === depotId || stops[(k + 1) % n].depotId === depotId) continue;
+    const leg = base[k];
+    fits.push({ k, ...splitAt(lap, stops, depotId, k + 1), onWay: !!leg && leg.some((r) => r.pieceId === piece) });
+  }
+  const least = Math.min(...fits.map((f) => f.cost));
+  if (!Number.isFinite(least)) return end;
+  // (Within a millimetre: the same way, summed in another order.)
+  const ties = fits.filter((f) => f.cost <= least + 1);
+  const pick = ties.find((f) => f.onWay) ?? ties.find((f) => f.k === n - 1) ?? ties[0];
+  return { at: pick.k + 1, keep: pick.keep, between: pick.k < n - 1 };
+}
+
+/**
+ * A new stop put in at `at` by the player's choice (the sheet's +): how many of the stop before's via points stay on
+ * its way to the new stop, the rest going on with it (the split adding the least track; all stay where no way is known).
+ */
+export function keepAt(economy: Economy, stops: readonly RouteStopDef[], depotId: number, at: number): number {
+  const n = stops.length;
+  const vias = n > 0 ? (stops[(at - 1 + n) % n].via?.length ?? 0) : 0;
+  const lap = vias > 0 && economy.liveDepot(depotId) ? lapOf(economy, stops) : null;
+  return lap ? splitAt(lap, stops, depotId, at).keep : vias;
+}
+
+/** A line's lap length (mm) for a list of stops (Infinity where a leg has no way); null where a stop's off the map. */
+function lapOf(economy: Economy, stops: readonly RouteStopDef[]): ((list: readonly RouteStopDef[]) => number) | null {
+  if (stops.some((st) => !economy.liveDepot(st.depotId))) return null;
+  return (list) => {
+    let total = 0;
+    for (const leg of viaLegs(economy.layout, list.map((st) => legStop(economy, economy.liveDepot(st.depotId)!, st.via)))) {
+      if (!leg) return Infinity;
+      total += runsLength(leg);
+    }
+    return total;
+  };
+}
+
+/** The best split of the via points before a new stop at `at`: how many stay (most on a tie), and the lap then. */
+function splitAt(lap: (list: readonly RouteStopDef[]) => number, stops: readonly RouteStopDef[], depotId: number, at: number): { keep: number; cost: number } {
+  const n = stops.length;
+  const vias = stops[(at - 1 + n) % n].via?.length ?? 0;
+  let best = { keep: vias, cost: Infinity };
+  for (let keep = vias; keep >= 0; keep--) {
+    const trial = stops.map(copyStop);
+    insertStop(trial, at, { depotId, action: "auto" }, keep);
+    const cost = lap(trial);
+    if (cost < best.cost - 1) best = { keep, cost };
+  }
+  return best;
 }

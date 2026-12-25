@@ -2,14 +2,17 @@ import { CARGO, GOODS_ICON, RECIPES, type CargoKind, type DepotRole, type DepotS
 import { wagonTag } from "../economy/wagons";
 import { kindsOf } from "../economy/goods";
 import { MARKET_BONUS, schoolGrade, townLandmarks } from "./landmarks";
+import { specialtyOf } from "./specialty";
 import { techOf } from "./tech";
 import { ruleOf, type ThingId } from "./things";
 import { statusOf } from "./town-life";
-import { FULL_PAY, townLevel } from "./towns";
+import { FOODS, FULL_PAY, STAPLES, townLevel } from "./towns";
 import { hasPostOffice, postLine, POST_TECH } from "./post";
-import { DEPOT_NAMES, depotName, type World } from "./world";
+import { DEPOT_NAMES, type World } from "./world";
+import { placeName } from "./route-stops";
 import { townLinks } from "../roads/graph";
 import { listed } from "../lib/words";
+import { drawsWords, placesWords, waitingByPlace } from "./passengers";
 
 /**
  * A town's card in Game mode (the town ledger): where it stands and what it's growing into, what it still needs, its
@@ -48,7 +51,10 @@ export interface TownLedger {
   /** What a market pays for deliveries, against a town without one (1: no market). */
   market: number;
   /** People waiting at the station whose card is open, its room, and the riders carried by all trains all game (once Passengers is learned), or null. */
-  station: { waiting: number; room: number; carried: number } | null;
+  /** `to`: who's waiting at its stops by place ("Ashby 3 · Brook 2"; empty: no one, or anywhere). */
+  station: { waiting: number; room: number; carried: number; to: string } | null;
+  /** What draws people to it ("🖼️ Museum, 🌳 Park"; spec 2026-11-15-passenger-destinations.md), null for nothing. */
+  draws: string | null;
   /** "Joined by road to Fernby" (roads spec D2: it grows faster), or null when no road joins it to another town. */
   road: string | null;
   /** Its delivery van's line (roads spec D5: "Van to Fernby (off the line): 3 🪵 waiting", "Goods by van from Ashby"), or null. */
@@ -58,8 +64,9 @@ export interface TownLedger {
   /** The lines that call at the town, with how many trains run on each (once Train routes is learned). */
   lines: { id: number; name: string; colour: string; trains: number }[];
   /**
-   * The everyday food it always buys at full pay, of what's learned (`FOODS`: milk once Dairy farm is, bread once
-   * Bakery is, fruit once Orchards is): "Always buys 🥛 milk and 🥖 bread at full pay", or null.
+   * The staples it buys though it doesn't need them, of what's learned (`STAPLES`: milk once Dairy farm is, bread once
+   * Bakery is…): "Also buys, at half price: 🥛 milk and 🥖 bread", led by the post at full pay once Post office is
+   * ("Always buys 📮 post, at full pay; and at half price: 🥛 milk"), or null: `buysText`.
    */
   buys: string | null;
   /** Its post (once Post office is learned): "2 ✉️ mail to send · a post van on its streets", or null. */
@@ -82,7 +89,7 @@ export interface LedgerContext {
 /** The industries that make each good (the first a player could build: no Sandbox loaders, warehouses or quays). */
 const MAKERS: Exclude<DepotRole, "town">[] = ["sawmill", "mill", "quarry", "foundry", "carpenter", "smithy", "mine", "farm", "forest", "dairy", "bakery", "orchard", "juicer", "creamery", "icecream", "brickworks", "carworks", "oilwell", "waterpump", "beetfield", "jamworks", "chocworks", "flowerfield", "dyeworks", "glassworks", "toyworks", "postoffice"];
 
-/** The goods a town always buys at full pay (`FULL_PAY`), by the blueprint that brings its maker, in cargo order. */
+/** The goods a town always buys (`STAPLES`), by the blueprint that brings its maker, in cargo order. */
 const FOOD_TECH: readonly (readonly [CargoKind, string])[] = [
   ["milk", "dairy"],
   ["bread", "bakery"],
@@ -90,7 +97,6 @@ const FOOD_TECH: readonly (readonly [CargoKind, string])[] = [
   ["juice", "juice"],
   ["cheese", "creamery"],
   ["icecream", "ice-cream"],
-  ["bricks", "brickworks"],
   ["autos", "car-factory"],
   ["fish", "fishing"],
   ["oil", "tankers"],
@@ -98,30 +104,45 @@ const FOOD_TECH: readonly (readonly [CargoKind, string])[] = [
   ["sugar", "sugar"],
   ["jam", "jam"],
   ["chocolate", "chocolate"],
-  ["flowers", "paint"],
-  ["paint", "paint"],
   ["toys", "toys"],
-  ["glass", "glassworks"],
-  ["post", "post-office"],
 ];
 
-/** "Always buys 🥛 milk, 🥖 bread and 🍎 fruit at full pay" for the foods whose blueprint is learned, or null. */
-export function buysText(learned: ReadonlySet<string>): string | null {
-  const foods = FOOD_TECH.filter(([k, tech]) => FULL_PAY.has(k) && learned.has(tech)).map(([k]) => `${GOODS_ICON[k]} ${CARGO[k].label.toLowerCase()}`);
-  if (foods.length === 0) return null;
-  return `Always buys ${listed(foods)} at full pay`;
+/** The goods a town always buys at full pay (`FULL_PAY`), by the blueprint that brings their maker. */
+const FULL_TECH: readonly (readonly [CargoKind, string])[] = [["post", POST_TECH]];
+
+/**
+ * What a town buys though it doesn't need it, of what's learned, or null. Under the card's "Buys what it needs…" line
+ * (spec 2026-11-27-towns-buy-what-they-need.md): the staples at half price, "Also buys, at half price: 🥛 milk, 🥖 bread
+ * and 🍎 fruit", and the post at full pay, "Always buys 📮 post, at full pay" (both: "Always buys 📮 post, at full pay;
+ * and at half price: 🥛 milk"). (The Post row says what the town posts and its vans, not what it buys.)
+ */
+export function buysText(learned: ReadonlySet<string>, market = false): string | null {
+  const named = (k: CargoKind) => `${GOODS_ICON[k]} ${CARGO[k].label.toLowerCase()}`;
+  // (A Market city pays full price for food too: `payFor`.)
+  const pays = (k: CargoKind) => FULL_PAY.has(k) || (market && FOODS.has(k));
+  const full = [...FULL_TECH, ...FOOD_TECH].filter(([k, tech]) => pays(k) && learned.has(tech)).map(([k]) => named(k));
+  const foods = FOOD_TECH.filter(([k, tech]) => STAPLES.has(k) && !pays(k) && learned.has(tech)).map(([k]) => named(k));
+  if (full.length === 0) return foods.length === 0 ? null : `Also buys, at half price: ${listed(foods)}`;
+  const always = `Always buys ${listed(full)}, at full pay`;
+  return foods.length === 0 ? always : `${always}; and at half price: ${listed(foods)}`;
 }
-const makerOf = (kind: CargoKind): Exclude<DepotRole, "town"> | undefined => MAKERS.find((r) => RECIPES[r].gives.includes(kind));
+/** Goods boats land at a harbour, by the blueprint that brings them (a Port city asks for fish: game/specialty.ts). */
+const LANDED: Partial<Record<CargoKind, string>> = { fish: "fishing" };
+const makerOf = (kind: CargoKind): Exclude<DepotRole, "town"> | undefined => (LANDED[kind] ? "harbour" : MAKERS.find((r) => RECIPES[r].gives.includes(kind)));
+/** The blueprint to learn first for a good: its maker's, or what brings it to a harbour. */
+const makerTechOf = (kind: CargoKind, maker: string): string | undefined => LANDED[kind] ?? ruleOf(`piece:depot-${maker}` as ThingId)?.tech;
 
 /**
  * How to get a good nothing on the map makes: build the industry that makes it, or first learn the blueprint for one
  * (at a school).
  */
-function howToGet(kind: CargoKind, learned: ReadonlySet<string>): string {
+function howToGet(kind: CargoKind, learned: ReadonlySet<string>, harbour: boolean): string {
   const maker = makerOf(kind);
+  // (A good boats land, with a harbour already up: only its blueprint is missing.)
+  if (LANDED[kind] && harbour) return `boats land it at your harbour once you learn ${techOf(LANDED[kind]!)?.label} at a school`;
   if (!maker) return "nothing makes it yet";
   const name = DEPOT_NAMES[maker].toLowerCase();
-  const tech = ruleOf(`piece:depot-${maker}` as ThingId)?.tech;
+  const tech = makerTechOf(kind, maker);
   if (tech && !learned.has(tech)) return `there's no ${name} yet. Learn ${techOf(tech)?.label ?? tech} at a school`;
   return `there's no ${name} yet. Build one from the tray`;
 }
@@ -136,10 +157,11 @@ export function townLedger(world: World, d: DepotState, ctx: LedgerContext): Tow
   const need = goods.reduce((t, g) => t + g.need, 0);
   // What's holding it back, plainly: a good it still needs that nothing on the map makes yet.
   const depots = world.economy.allDepots();
-  const missing = goods.find((g) => g.have < g.need && !depots.some((x) => RECIPES[x.role].gives.includes(g.kind) && x.role !== "warehouse" && x.role !== "harbour"));
-  const holding = missing ? `Needs ${missing.icon} ${missing.label.toLowerCase()}: ${howToGet(missing.kind, ctx.learned)}` : null;
+  const landed = (k: CargoKind) => !!LANDED[k] && ctx.learned.has(LANDED[k]!) && depots.some((x) => x.role === "harbour");
+  const missing = goods.find((g) => g.have < g.need && !landed(g.kind) && !depots.some((x) => RECIPES[x.role].gives.includes(g.kind) && x.role !== "warehouse" && x.role !== "harbour"));
+  const holding = missing ? `Needs ${missing.icon} ${missing.label.toLowerCase()}: ${howToGet(missing.kind, ctx.learned, depots.some((x) => x.role === "harbour"))}` : null;
   const maker = missing ? makerOf(missing.kind) : undefined;
-  const makerTech = maker ? ruleOf(`piece:depot-${maker}` as ThingId)?.tech : undefined;
+  const makerTech = missing && maker ? makerTechOf(missing.kind, maker) : undefined;
   const unlearned = makerTech && !ctx.learned.has(makerTech) ? makerTech : null;
   const missingParts: TownLedger["missing"] =
     missing && maker
@@ -151,7 +173,7 @@ export function townLedger(world: World, d: DepotState, ctx: LedgerContext): Tow
     const grade = schoolGrade(world, s, ctx.learned);
     // (Named as its own card is titled; a college says so in its note.)
     const note = [grade.college ? "a college: learns 2× as fast" : "", grade.wing ? "library wing" : ""].filter(Boolean).join(" · ") || "a schoolhouse";
-    school = { depotId: s.id, name: depotName(world, s), note };
+    school = { depotId: s.id, name: placeName(world, s.id), note };
   }
   const calls = (lineStops: readonly { depotId: number }[]) => lineStops.some((st) => world.economy.depot(st.depotId)?.role === "town" && world.economy.depot(st.depotId)?.townId === town.id);
   const lines = [...world.economy.lines.values()]
@@ -159,7 +181,8 @@ export function townLedger(world: World, d: DepotState, ctx: LedgerContext): Tow
     .map((l) => ({ id: l.id, name: l.name, colour: l.colour, trains: [...world.economy.lineIdOf.values()].filter((id) => id === l.id).length }));
   return {
     name: town.name,
-    level: status.name,
+    // (A city's specialty beside its level: "City ★ 🥖".)
+    level: status.specialty ? `${status.name} ${specialtyOf(status.specialty)!.icon}` : status.name,
     next: townLevel(status.level + 1).name,
     have,
     need,
@@ -171,11 +194,19 @@ export function townLedger(world: World, d: DepotState, ctx: LedgerContext): Tow
     road: roadLine(world, town.id),
     van: ctx.van?.line(d) ?? null,
     bus: ctx.bus?.line(d) ?? null,
-    station: ctx.room === null ? null : { waiting: d.waiting, room: ctx.room, carried: ctx.carried },
+    station: ctx.room === null ? null : { waiting: d.waiting, room: ctx.room, carried: ctx.carried, to: stationTo(world, town.id) },
+    draws: ctx.room === null ? null : drawsWords(town),
     lines,
-    buys: buysText(ctx.learned),
+    buys: buysText(ctx.learned, status.specialty === "market"),
     post: postLine(ctx.learned.has(POST_TECH), d.piles[CARGO.mail.index], world.economy.deliveredGoods.get(town.id)?.post ?? 0, hasPostOffice(world.economy)),
   };
+}
+
+/** Who's waiting at a town's stops by place, as words; empty when no one is, or they all want anywhere. */
+function stationTo(world: World, townId: number): string {
+  const by = waitingByPlace(world, townId);
+  by.delete(-1);
+  return placesWords(world, by);
 }
 
 /** "Joined by road to Fernby" ("to Fernby and Ashby"; "to Fernby, Ashby and 2 more"), or null if no road joins it. */
@@ -217,6 +248,8 @@ export function ledgerKey(world: World, d: DepotState, ctx: LedgerContext): numb
   h = mix(h, ctx.room ?? -1);
   h = mix(h, ctx.carried);
   h = mix(h, d.waiting);
+  // (Where the town's people want to go: each stop's places.)
+  for (const s of world.economy.allDepots()) if (s.role === "town" && s.townId === d.townId) for (let i = 0; i < s.waiting && i < s.wants.length; i++) h = mix(h, s.wants[i]);
   h = mix(h, d.piles[CARGO.mail.index]);
   if (ctx.van) h = mix(h, ctx.van.key(d));
   if (ctx.bus) h = mix(h, ctx.bus.key(d));

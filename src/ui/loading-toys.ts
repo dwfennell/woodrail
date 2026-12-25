@@ -1,7 +1,7 @@
 import {
   ACESFilmicToneMapping,
   Box3,
-  CircleGeometry,
+  CanvasTexture,
   Color,
   DirectionalLight,
   Group,
@@ -10,6 +10,7 @@ import {
   MeshBasicMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
+  PlaneGeometry,
   Scene,
   SRGBColorSpace,
   Vector3,
@@ -130,11 +131,12 @@ export class LoadingToys {
     root.add(toy);
     const box = new Box3().setFromObject(toy);
     const size = box.getSize(new Vector3());
-    // A soft round shadow under each toy, so it sits on the shelf.
-    const shadow = new Mesh(new CircleGeometry(Math.max(size.x, size.z) * 0.55, 32), new MeshBasicMaterial({ color: "#7a5a32", transparent: true, opacity: 0.18, depthWrite: false }));
+    // A soft shadow under each toy, a little past its edges and to the sun's far side, so it stands on something. The
+    // train's is darker: it's left standing over the map, whose green hid a faint one.
+    const shadow = new Mesh(new PlaneGeometry(size.x * 1.16, size.z * 2), this.shade(shelf === "train" ? 0.6 : 0.3));
     shadow.rotation.x = -Math.PI / 2;
-    shadow.position.y = 0.2;
-    shadow.scale.set(1, size.z / Math.max(size.x, size.z), 1);
+    shadow.position.set(size.x * 0.03, 0.2, -size.z * 0.1);
+    shadow.renderOrder = -1;
     root.add(shadow);
     const half = size.x / 2;
     const x = this.widths[row] + (this.widths[row] ? SHELVES[shelf].gap : 0) + half;
@@ -145,6 +147,27 @@ export class LoadingToys {
     root.scale.setScalar(0.001);
     this.toys.push({ root, shelf, x, born });
     this.start();
+  }
+
+  /** The shadows' paint, one for each strength: dark in the middle, faded out by the edges. */
+  private readonly shades = new Map<number, MeshBasicMaterial>();
+  private shade(opacity: number): MeshBasicMaterial {
+    let m = this.shades.get(opacity);
+    if (!m) {
+      const c = document.createElement("canvas");
+      c.width = c.height = 64;
+      const ctx = c.getContext("2d")!;
+      const g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+      g.addColorStop(0, "rgba(46, 32, 16, 1)");
+      g.addColorStop(0.55, "rgba(46, 32, 16, 0.75)");
+      g.addColorStop(1, "rgba(46, 32, 16, 0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, 64, 64);
+      const map = new CanvasTexture(c);
+      map.colorSpace = SRGBColorSpace;
+      this.shades.set(opacity, (m = new MeshBasicMaterial({ map, transparent: true, opacity, depthWrite: false })));
+    }
+    return m;
   }
 
   /** Stop drawing and free the stage (its own WebGL context). */
@@ -159,6 +182,7 @@ export class LoadingToys {
     this.scene.clear();
     this.toys.length = 0;
     this.matsMade = null;
+    this.shades.clear();
   }
 
   /** When the last toy will have finished hopping in (ms, `performance.now()` time; 0 with none). */

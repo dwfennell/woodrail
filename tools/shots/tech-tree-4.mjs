@@ -145,7 +145,7 @@ const box = await p.evaluate(async ({ poles }) => {
   const n = Math.ceil(Math.hypot(end.x - spot.x, end.z - spot.z) / 550);
   if (poles) for (let k = 1; k <= n; k++) w.props.add("mech-telegraph-pole", y({ x: spot.x + ((end.x - spot.x) * k) / n, z: spot.z + ((end.z - spot.z) * k) / n, heading: pose.heading }));
   w.propsChanged();
-  w.interaction.selectProp(boxProp.id);
+  w.interaction.propHand.selectProp(boxProp.id);
   const mid = { x: (spot.x + end.x) / 2, z: (spot.z + end.z) / 2 };
   w.director.glideTo(new w.camera.position.constructor(mid.x, 0, mid.z), 1500, { duration: 0.1, phi: 0.6 });
   await new Promise((r) => setTimeout(r, 400));

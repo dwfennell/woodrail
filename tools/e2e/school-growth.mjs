@@ -174,8 +174,13 @@ await shot("03-goal-research-switches");
 
 // 5. Research switches (Show me opens the picker on it), 3 planks into the school, studied: the workshop is next.
 await tap(".goals-show-icon");
-await p.waitForTimeout(600);
-await tap(".board-sheet button[data-act=pick]", "Research");
+// (The board's code is fetched the first time it opens (lazy-chunks.ts): seconds on a slow page. Tapped after a fixed
+// 600 ms, the tap found no board, nothing was picked, the planks went into a school studying nothing.)
+const board = await p.waitForSelector(".board-sheet button[data-act=pick][data-id=switches]", { timeout: 60000 }).then(() => true, () => false);
+const picked = board && (await tap(".board-sheet button[data-act=pick][data-id=switches]"));
+await p.waitForFunction(() => window.woodrail.progress().research.current === "switches", null, { timeout: 10000, polling: 200 }).catch(() => {});
+const studying = await p.evaluate(() => window.woodrail.progress().research.current);
+check("Show me opens the board on Switches, and its Research tap picks it", picked && studying === "switches", JSON.stringify({ board, picked, studying }));
 await tap(".board-head .close");
 await p.evaluate(() => {
   const w = window.woodrail;

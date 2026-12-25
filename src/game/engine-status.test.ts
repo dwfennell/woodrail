@@ -6,7 +6,7 @@ import { joinLine, startLine } from "./lines";
 import { appendPiece, connectorRef, Layout, type PieceTypeId } from "../track";
 import { oval } from "../routing/scenarios";
 import { signal } from "../routing/harness";
-import { blockerName, engineStatus, engineView, fullLineToast, headOnTip, trainState, trainsForReport, type Blocker } from "./engine-status";
+import { blockerName, lineTrain, engineStatus, engineView, fullLineToast, headOnTip, trainState, trainsForReport, type Blocker } from "./engine-status";
 
 function chain(types: PieceTypeId[]): { layout: Layout; ids: number[] };
 function chain(types: PieceTypeId[], layout: Layout): number[];
@@ -22,6 +22,49 @@ const run = (sim: Sim, seconds: number) => {
 };
 
 describe("the engine card's status line", () => {
+  it("at a red signal, says why: the train in the block ahead", () => {
+    // ══ ══ signal ══ ══ ⊏, a train left standing beyond the signal: the one coming stops at its red.
+    const { layout, ids } = chain(["straight-216", "straight-216", "signal", "straight-216", "straight-216", "buffer"]);
+    const sim = new Sim(layout);
+    const economy = new Economy(layout, sim);
+    const put = (pieceId: number) => {
+      const r = sim.addTrain(["engine"], { pieceId, pathIndex: 0, reversed: false, s: 60 });
+      if (r.kind !== "placed") throw new Error();
+      return sim.getTrain(r.trainId)!.cars[0].id;
+    };
+    put(ids[4]);
+    const engine = put(ids[0]);
+    sim.setLever(engine, 1);
+    run(sim, 6);
+    expect(engineStatus(sim, economy, engine, () => "Oakhollow")).toBe("Waiting at a red signal: a parked train is in the block ahead");
+  });
+
+  it("a train at the front of a waiting point, its move granted, isn't held at red for one behind it (a user's map)", async () => {
+    // (A user's map, 2026-11-16, src/play/bugmaps/reports/: "why is Dandelion waiting at a red signal? I don't see what
+    // that should be red." Dandelion (engine 88, Blue line 2) stood at the plain signal out of the sawmill's waiting
+    // point, its move on granted, its block empty; engine 44 had followed it into the waiting point and waited on it.
+    // Sections kept the signal's gate for 44, and a plain signal gated shows red to all: both stood for good.)
+    const { readFileSync } = (await import(/* @vite-ignore */ "node:" + "fs")) as { readFileSync(path: URL, enc: "utf8"): string };
+    const { loadBugMap } = await import("../play/bugmap");
+    const { world } = await loadBugMap(readFileSync(new URL("../play/bugmaps/reports/2026-11-16-dandelion-red-signal.txt", import.meta.url), "utf8"));
+    const { sim, economy } = world;
+    const dandelion = 88;
+    const said = new Set<string>();
+    let left = -1;
+    for (let k = 0; k < 30 * 120 && left < 0; k++) {
+      sim.tick();
+      economy.tick();
+      const t = sim.findCar(dandelion)!.train;
+      // (From its first look on: the tick it's loaded, before sections have looked at it, it has no leave past yet and
+      // the signal is red for it (routing redesign §4.4), for that tick.)
+      if (k % 60 === 0 && k > 0) said.add(engineStatus(sim, economy, dandelion, () => "?"));
+      if (!t.bogies.some((b) => b.pieceId === 13 || b.pieceId === 299)) left = k / 120;
+    }
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(left).toBeLessThan(10);
+    expect([...said].filter((x) => x.startsWith("Waiting at a red signal"))).toEqual([]);
+  }, 60_000);
+
   it("says what the train's doing: stopped, running, at a red signal, turning back at the end of the line", () => {
     const { layout, ids } = chain(["straight-216", "straight-216", "signal", "straight-216", "straight-216", "buffer"]);
     const sim = new Sim(layout);
@@ -687,9 +730,147 @@ describe("stepping aside into a spare platform (the user's A1)", () => {
       }
     }
     expect(aside).toBe(true);
-    expect([...said]).toContain(`Letting the ${line.name} line by`);
+    expect([...said]).toContain(`Letting the ${line.name} train by`);
     // (Both come to both their stops: neither stands for good.)
     expect([...visits.a].sort()).toEqual([trunk[0], leg[1]].sort());
     expect([...visits.b].sort()).toEqual([trunk[0], leg[1]].sort());
   });
+
+  it("a train kept waiting on a long single track lines share says so, where it runs, and that a passing loop helps (a user's map)", async () => {
+    // (A user's map, 2026-11-16, src/play/bugmaps/reports/ (map1): engine 100 (line 13) waits at a waiting point for
+    // the single track on from there, 83 pieces through sixteen waiting points and no passing place, which five lines
+    // use; line 11's whole route lies on it, and some train is always coming at it there. No turn rule helps (one let
+    // on from the other end is already on it): the card says why, and what to lay.)
+    const { readFileSync } = (await import(/* @vite-ignore */ "node:" + "fs")) as { readFileSync(path: URL, enc: "utf8"): string };
+    const { loadBugMap } = await import("../play/bugmap");
+    const { world } = await loadBugMap(readFileSync(new URL("../play/bugmaps/reports/2026-11-16-rowan-dead-end.txt", import.meta.url), "utf8"));
+    const { sim, economy } = world;
+    const waiting = 100;
+    const name = (id: number) => `D${id}`;
+    const early = new Set<string>();
+    let view: ReturnType<typeof engineView> | null = null;
+    for (let k = 0; k < 270 * 120 && !view; k++) {
+      sim.tick();
+      economy.tick();
+      if (k % 120 !== 0) continue;
+      const v = engineView(sim, economy, waiting, name);
+      // (Not said till it has waited `STARVED_S` on trains under way: ordinary meets never are.)
+      if (k < 120 * 120) early.add(v.status);
+      else if (v.status.startsWith("Waiting for the single track")) view = v;
+    }
+    expect([...early].filter((x) => x.includes("single track"))).toEqual([]);
+    expect(view?.status).toMatch(/^Waiting for the single track from D\d+ to D\d+: 5 lines use it and it has no passing place\. A passing loop in the middle lets trains pass$/);
+    // (The train it waits for now is named for the card's Show, as for any train in the way.)
+    expect(view?.blocker?.car).toBeGreaterThanOrEqual(0);
+  }, 120_000);
+
+  it("a train too long to turn in a line end and take the other road goes on to a stop it can reach, and says why (the long goals play-through)", async () => {
+    // (The long goals play-through, 2026-11-16, minute 324, src/play/bugmaps/reports/: a goods train of eight cars (776
+    // mm) runs into the mine's line end (720 mm from its points) on one road; its next stop is up the other. Turned at
+    // the buffer, its tail is over the points: it can only come out the way it went in. Planned out the other way, it went
+    // round and came back to turn there again, for good: 2 stops in 600 s, and a wrong road at those points each lap.)
+    const { readFileSync } = (await import(/* @vite-ignore */ "node:" + "fs")) as { readFileSync(path: URL, enc: "utf8"): string };
+    const { loadBugMap, replayBugMap } = await import("../play/bugmap");
+    const { world } = await loadBugMap(readFileSync(new URL("../play/bugmaps/reports/2026-11-16-short-line-end.txt", import.meta.url), "utf8"));
+    const { sim, economy } = world;
+    const goods = 27;
+    const name = (id: number) => `D${id}`;
+    const said = new Set<string>();
+    const r = replayBugMap(world, { seconds: 300, onTick: () => {
+      if (sim.ticks % 60 === 0) said.add(engineStatus(sim, economy, goods, name));
+    } });
+    expect(r.first, "no invariant broken (no wrong road at the line end's points)").toBeNull();
+    expect(r.arrivals.get(goods) ?? 0, "stops in 300 s").toBeGreaterThanOrEqual(10);
+    const mine = economy.depotAtPiece(91727)!.id;
+    expect([...said].filter((x) => x.startsWith("Can't reach"))).toContain(`Can't reach D${economy.depotAtPiece(7812)!.id}: the line end at D${mine} is too short for it to turn and take the other road. Lengthen it, or take a car off`);
+  }, 120_000);
+
+  it("after a reload, a train standing aside in a spare dead end still says whom it lets by (a save keeps no step-aside)", async () => {
+    // (A user's map, 2026-11-16, src/play/bugmaps/reports/: "This Rowan train on the Red line keeps on going into this
+    // dead-end track, unclear why." Rowan (engine 30) was saved standing in the ring's one spare dead end (the spur off
+    // the double slip at piece 301), stepped aside for engine 70 (line 7) coming round; loaded, its card said only
+    // "Waiting for the … train". Sections' step-aside isn't saved: the card now works it out from where it stands.)
+    const { readFileSync } = (await import(/* @vite-ignore */ "node:" + "fs")) as { readFileSync(path: URL, enc: "utf8"): string };
+    const { loadBugMap } = await import("../play/bugmap");
+    const { world } = await loadBugMap(readFileSync(new URL("../play/bugmaps/reports/2026-11-16-rowan-dead-end.txt", import.meta.url), "utf8"));
+    const { sim, economy } = world;
+    const rowan = 30;
+    const spur = new Set([302, 303, 304, 400, 401, 402]);
+    const lineOf70 = economy.lines.get(economy.lineIdOf.get(70)!)!.name;
+    const said = new Set<string>();
+    for (let k = 0; k < 20 * 120; k++) {
+      sim.tick();
+      economy.tick();
+      const t = sim.findCar(rowan)!.train;
+      if (k % 30 === 29 && t.speed < 1 && t.bogies.every((x) => spur.has(x.pieceId))) said.add(engineStatus(sim, economy, rowan, () => "?"));
+    }
+    expect([...said]).toEqual([`Letting the ${lineOf70} train by`]);
+  });
+});
+
+describe("a head-on between signals: who faces whom, and who waits behind", () => {
+  // (The user's complex map, saved twice jammed, 2026-11-18 (src/play/bugmaps/reports/): a train queued behind a
+  // head-on, going the same way, was told the train ahead "faces it". Now the two nose to nose say so of each other, and
+  // one behind them names them both.)
+  const cards = async (file: string): Promise<Map<number, string>> => {
+    const { readFileSync } = (await import(/* @vite-ignore */ "node:" + "fs")) as { readFileSync(path: URL, enc: "utf8"): string };
+    const { loadBugMap } = await import("../play/bugmap");
+    const { world } = await loadBugMap(readFileSync(new URL(`../play/bugmaps/reports/${file}`, import.meta.url), "utf8"));
+    const { sim, economy } = world;
+    for (let k = 0; k < 10 * 120; k++) {
+      sim.tick();
+      economy.tick();
+    }
+    return new Map([7, 10, 18].map((e) => [e, engineStatus(sim, economy, e, (id) => `D${id}`)]));
+  };
+  // (The two nose to nose, of two lines: the track they share, named by the first place past each on the other's way, and
+  // the lasting fix (HEAD_ON_FIX). D3: the town west of the triangle; D10: the mill east of it.)
+  it("saved jammed at the triangle of points: Blue and Purple face each other; Passengers waits behind Blue", async () => {
+    const c = await cards("2026-11-18-complex-jams.txt");
+    expect(c.get(7)).toBe("Stuck: two lines use the track from D10 to D3 and it has no passing place long enough. A longer loop lets them pass");
+    expect(c.get(18)).toBe("Stuck: two lines use the track from D3 to D10 and it has no passing place long enough. A longer loop lets them pass");
+    expect(c.get(10)).toBe("Stuck behind the train on the Blue line, which faces the train on the Purple line between the signals. Move one of them");
+  });
+  it("saved jammed at the town: Blue and Passengers face each other; Purple waits behind Passengers", async () => {
+    const c = await cards("2026-11-18-complex-jams-2.txt");
+    expect(c.get(7)).toBe("Stuck: two lines use the track from D2 to D1 and it has no passing place long enough. A longer loop lets them pass");
+    expect(c.get(10)).toBe("Stuck: two lines use the track from D1 to D2 and it has no passing place long enough. A longer loop lets them pass");
+    expect(c.get(18)).toBe("Stuck behind the Passengers line's train, which faces the train on the Blue line between the signals. Move one of them");
+  });
+});
+
+describe("a line's train by the line's name as the player wrote it (lineTrain)", () => {
+  it("a name that says it's a line: the train on it; any other: that line's train", () => {
+    expect(lineTrain("Blue line")).toBe("the train on the Blue line");
+    expect(lineTrain("Coast Line")).toBe("the train on the Coast Line");
+    expect(lineTrain("Passengers")).toBe("the Passengers line's train");
+    expect(lineTrain("Mainline")).toBe("the Mainline line's train");
+  });
+});
+
+describe("a wait others go first in: said steadily, with how many (goneFirst)", () => {
+  it("Wren's map: Wren, held for the line to Teasel End as one train after another went first, says how many, not each by name", async () => {
+    // (The user's report, 2026-11-18 (src/play/bugmaps/reports/2026-11-18-wren-stuck.txt): Wren's card named Juniper,
+    // then Pickle, then Poppy … as each held it, flicking between them. Now the first is named; once one has gone first
+    // the card says "Waiting for the line to …: N trains have gone first", the one in the way under Show.)
+    const { readFileSync } = (await import(/* @vite-ignore */ "node:" + "fs")) as { readFileSync(path: URL, enc: "utf8"): string };
+    const { loadBugMap } = await import("../play/bugmap");
+    const { world } = await loadBugMap(readFileSync(new URL("../play/bugmaps/reports/2026-11-18-wren-stuck.txt", import.meta.url), "utf8"));
+    const { sim, economy } = world;
+    const wren = 18;
+    const said: string[] = [];
+    for (let k = 0; k < 90 * 120; k++) {
+      sim.tick();
+      economy.tick();
+      if (k % 120 !== 119) continue;
+      const c = engineStatus(sim, economy, wren, (id) => `D${id}`);
+      if (said[said.length - 1] !== c) said.push(c);
+    }
+    expect(said[0]).toMatch(/^Waiting for Juniper \(passenger train\) to clear the line to D5$/);
+    expect(said).toContain("Waiting for the line to D5: 2 trains have gone first");
+    // (Steady: its waiting words change only as the count goes up, and no train is named after the first. Stalls'
+    // "Stuck" comes and goes between them, a matter of its own.)
+    const waits = said.filter((c) => !c.startsWith("Stuck"));
+    expect(waits.filter((c, i) => c !== waits[i - 1])).toEqual(["Waiting for Juniper (passenger train) to clear the line to D5", "Waiting for the line to D5: 1 train has gone first", "Waiting for the line to D5: 2 trains have gone first"]);
+  }, 120_000);
 });

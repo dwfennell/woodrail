@@ -1,4 +1,5 @@
 import { CARGO, type CargoKind, type StoreMode } from "../economy";
+import { msg, say } from "../i18n";
 
 /**
  * What the game says about warehouses: they trade only with trains on a route (`routedOnly` in RECIPES), and a player
@@ -6,14 +7,14 @@ import { CARGO, type CargoKind, type StoreMode } from "../economy";
  */
 
 /** A train with no route, beside a warehouse (its card, and a toast the first time at each warehouse). */
-export const STORE_NO_ROUTE = "Warehouses trade with trains on a route. Plan a route with a stop here";
+export const STORE_NO_ROUTE = msg("Warehouses trade with trains on a route. Plan a route with a stop here");
 
 /** A train on a route that has no stop at this warehouse. */
-export const STORE_NOT_A_STOP = "This warehouse isn't on its line. Edit the line to add a stop here";
+export const STORE_NOT_A_STOP = msg("This warehouse isn't on its line. Edit the line to add a stop here");
 
 /** What a train beside a warehouse it can't trade with is told: by whether it has a route. */
 export function storeSkipText(routed: boolean): string {
-  return routed ? STORE_NOT_A_STOP : STORE_NO_ROUTE;
+  return say(routed ? STORE_NOT_A_STOP : STORE_NO_ROUTE);
 }
 
 /** The warehouse's card: how to use it, under what it holds. */
@@ -28,15 +29,30 @@ export const STORE_MODE_ICON: Record<StoreMode, string> = { both: "⬇⬆", in: 
 /** The warehouse's card, the row for goods it doesn't list. */
 export const STORE_OTHERS = "Any other goods";
 
+/**
+ * The warehouse's card, a good's Keep stocked line (spec 2026-11-30-stock-levels.md): what it holds against the level it
+ * asks trains to keep ("Keep stocked 3/12"), or that it asks for none.
+ */
+export function stockLine(count: number, level: number): string {
+  return level > 0 ? `Keep stocked ${count}/${level}` : "Keep stocked: off";
+}
+
 /** The warehouse's card: its button for listing another good (before any arrives). */
 export const STORE_ADD = "+ Add a good";
 
 /**
  * The route card, for a warehouse stop the route would drop or pick up a good at but for the warehouse's own setting
- * (the stricter rule wins): "Not dropping planks: the warehouse is set to Gives only".
+ * (the stricter rule wins), by its name on the line: "Warehouse 2 only takes flour: it won't give any" (Takes only),
+ * "Warehouse 2 only gives planks: it won't take any" (Gives only), "Warehouse 2 is closed to logs: it won't take any"
+ * (Closed). Said as what the warehouse does, not as the setting's name (the user, 2026-11-27, read "Not picking up
+ * flour: the warehouse is set to Takes only" beside a card saying the train wasn't loading flour for it).
  */
-export function storeBlockText(drop: boolean, kind: CargoKind, mode: StoreMode): string {
-  return `Not ${drop ? "dropping" : "picking up"} ${CARGO[kind].label.toLowerCase()}: the warehouse is set to ${STORE_MODE_WORDS[mode]}`;
+export function storeBlockText(drop: boolean, kind: CargoKind, mode: StoreMode, name = "The warehouse"): string {
+  const goods = CARGO[kind].label.toLowerCase();
+  const won = `it won't ${drop ? "take" : "give"} any`;
+  if (mode === "in") return `${name} only takes ${goods}: ${won}`;
+  if (mode === "out") return `${name} only gives ${goods}: ${won}`;
+  return `${name} is closed to ${goods}: ${won}`;
 }
 
 /** The warehouse's card, its goods line: what it holds (only goods it has some of), or that it's empty. */

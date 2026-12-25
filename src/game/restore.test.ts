@@ -212,7 +212,7 @@ describe("restoring a ruin: what the player is told and shown", () => {
     expect(goal.guide(w).ruin).toBe(farm.id);
     expect(goal.check(w).done).toBe(false);
     // No ruin of that kind: today's spot, on the Industries tab (no line yet here, so no spot: the towns).
-    expect(guideIndustry(w, "quarry")).toMatchObject({ tab: "industries", shelf: "Industries" });
+    expect(guideIndustry(w, "quarry")).toMatchObject({ tab: "industries", shelf: "Mines & works" });
     expect(guideIndustry(w, "quarry").ruin).toBeUndefined();
     restoreRuin(w, editor, farm.id);
     syncIndustries(w);

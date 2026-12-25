@@ -1,3 +1,4 @@
+import { msg } from "../i18n";
 import { TRAIN_ON_TRACK } from "../editor/editor";
 /**
  * What the player is told about train lifts: the toast for a train too long for a lift's platform (once per train, not
@@ -5,7 +6,7 @@ import { TRAIN_ON_TRACK } from "../editor/editor";
  */
 
 /** The train lift's name everywhere the player reads it (the tray, its card, toasts, the catalogue). */
-export const LIFT_NAME = "Train lift";
+export const LIFT_NAME = msg("Train lift");
 
 /** What a train too long for a lift is told. */
 export const TOO_LONG_MESSAGE = "That train's too long for the train lift: an engine and two cars fit";

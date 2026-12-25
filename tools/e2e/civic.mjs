@@ -1,7 +1,8 @@
 // End-to-end town places, treats and the paint shop in Game mode (`npm run e2e:civic [-- <out dir>]`), on a phone at
 // 390×844 with touch (spec 2026-11-04-civic-leisure-design.md):
 //  1. Larkfield a City (deliveries written as trains would bring them: a setup shortcut, as e2e:town-shape), Town hall
-//     and Park learned (research isn't what's tested). Its card has Places, with only a town hall to build.
+//     and Park learned (research isn't what's tested). Its card has Places, with only a town hall to build (and a City's
+//     fair beside it, e2e:fairs's).
 //  2. A tap on Build: its coins paid, the card says its goods come by train. Trains bring the planks to the station
 //     (wagons of planks standing at its crane): the town hall goes up (a building of the town's, the News says so),
 //     and the card offers the Park.
@@ -56,12 +57,29 @@ const tap = async (selector) => {
   }, selector);
   if (!at) return false;
   await p.waitForTimeout(250);
-  // (Scrolled: its place again.)
-  const again = await p.evaluate((selector) => {
-    const el = [...document.querySelectorAll(selector)].find((e) => e.getBoundingClientRect().width > 0);
-    const r = el.getBoundingClientRect();
-    return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
-  }, selector);
+  // (Scrolled: its place again, once the button has stood still a few frames. A card still growing moves it, and the
+  // HUD drops a tap on a button that has just moved (`CARD_MOVED_MS`, stamped as a frame lays it out): on a loaded
+  // runner a frame is seconds long, and the Park's tap was dropped so, its card still filling in (CI, 2026-11-30).)
+  const again = await p.evaluate(
+    (selector) =>
+      new Promise((done) => {
+        let last = "";
+        let still = 0;
+        const t0 = performance.now();
+        const look = () => {
+          const el = [...document.querySelectorAll(selector)].find((e) => e.getBoundingClientRect().width > 0);
+          const r = el.getBoundingClientRect();
+          const key = `${r.x},${r.y},${r.width},${r.height}`;
+          still = key === last ? still + 1 : 0;
+          last = key;
+          if (still >= 3 || performance.now() - t0 > 15000) done({ x: r.x + r.width / 2, y: r.y + r.height / 2 });
+          else requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      }),
+    selector,
+  );
+  await p.waitForTimeout(200);
   await p.touchscreen.tap(again.x, again.y);
   await p.waitForTimeout(600);
   return true;
@@ -122,7 +140,8 @@ const openCard = async () => {
 };
 await openCard();
 await p.waitForTimeout(800);
-const tiles = () => p.evaluate(() => [...document.querySelectorAll(".places-sec:not(.treats):not(.grand-sec) .place-tile")].map((t) => `${t.dataset.place}:${[...t.classList].find((c) => c !== "place-tile")}`));
+// (A City's fair has its own tile on Places too, src/game/fairs.ts: e2e:fairs tests it, so it's left out here.)
+const tiles = () => p.evaluate(() => [...document.querySelectorAll(".places-sec:not(.treats):not(.grand-sec) .place-tile")].filter((t) => t.dataset.place !== "fair").map((t) => `${t.dataset.place}:${[...t.classList].find((c) => c !== "place-tile")}`));
 check("1. the City's card has Places, with only a town hall to build", JSON.stringify(await tiles()) === JSON.stringify(["town-hall:build"]), JSON.stringify(await tiles()));
 check("1. its line says a town hall comes first", (await p.evaluate(() => document.querySelector(".places-sub")?.textContent ?? "")).includes("town hall"));
 const buildLabel = await p.evaluate(() => document.querySelector('.place-btn[data-place="town-hall"]')?.textContent ?? "");
@@ -210,6 +229,8 @@ const wantsBefore = await p.evaluate(async (id) => {
   return statusOf(window.woodrail.world, id).wants;
 }, town.id);
 await tap('.place-btn[data-place="park"]');
+const parkPlan = await p.evaluate((id) => window.woodrail.world.economy.placePlans.get(id) ?? null, town.id);
+check("3. Build: the park is under way", parkPlan?.id === "park", JSON.stringify(parkPlan));
 await bringPlanks(4);
 const park = await p.evaluate(async (id) => {
   const { townSmiles, townPlaces } = await import("/src/game/places.ts");
@@ -244,7 +265,7 @@ await p.evaluate(() => document.querySelector(".places-sec.treats")?.scrollIntoV
 await p.waitForTimeout(400);
 await shot("4-treats");
 await p.keyboard.press("Escape");
-await p.evaluate(() => window.woodrail.hud.closeCards?.());
+await p.evaluate(() => window.woodrail.hud.hideCards());
 await p.waitForTimeout(500);
 
 // ---- 5. The paint shop -----------------------------------------------------------------------------------------------
@@ -278,6 +299,8 @@ const red = await p.evaluate(async (id) => {
   await Promise.race([w.settled(2), new Promise((r) => setTimeout(r, 8000))]);
   let found = false;
   w.scene.traverse((o) => {
+    // (A car's lacquer colours are one vertex-coloured mesh, its colours listed: train-models.ts, mergeBlenderCar.)
+    if (o.userData?.carId === id && o.userData.paintColors?.some((c) => c.toLowerCase() === "#c8442f")) found = true;
     if (o.userData?.carId === id && o.material?.color && o.material.color.getHexString() === "c8442f") found = true;
   });
   return found;

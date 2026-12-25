@@ -7,13 +7,14 @@ import { trayKey, type TrayItem } from "./tray-catalogue";
  */
 
 /** The explainers there are, with their titles (for the Learn more link's label). */
-export const EXPLAINER_TITLES = { signals: "Signals", routes: "Routes" } as const;
+export const EXPLAINER_TITLES = { signals: "Signals", routes: "Routes", loops: "Passing loops" } as const;
 
 export type ExplainerId = keyof typeof EXPLAINER_TITLES;
 
 /** Which tray items have an explainer, by `trayKey` ("signal", "piece:switch", …). Add a line for another. */
 const FOR_ITEM: Readonly<Record<string, ExplainerId>> = {
   signal: "signals",
+  "signal:one-way": "signals",
   // (The old signal piece, still on a few saves' trays and maps.)
   "piece:signal": "signals",
 };

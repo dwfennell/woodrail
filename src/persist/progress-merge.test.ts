@@ -39,6 +39,12 @@ describe("merging two devices' Game progress (cloud saves)", () => {
     expect(new Set(m.learned)).toEqual(new Set(["switches", "bridges"]));
   });
 
+  it("each place's furthest growth: the most either side had it", () => {
+    const m = mergeProgress(p({}), p({ townLevels: [[1, 2], [3, 1]] }), p({ townLevels: [[1, 1], [3, 2], [5, 2]] }), "local");
+    expect(new Map(m.townLevels)).toEqual(new Map([[1, 2], [3, 2], [5, 2]]));
+    expect(mergeProgress(p({}), p({}), p({}), "local").townLevels).toBeUndefined();
+  });
+
   it("goals done on either", () => {
     expect(new Set(mergeGoals(["join-towns", "first-delivery"], ["join-towns", "second-train"]))).toEqual(new Set(["join-towns", "first-delivery", "second-train"]));
   });

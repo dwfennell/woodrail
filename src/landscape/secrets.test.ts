@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { HALT_Z, SHIPWRECK_SEA_Z } from "../catalogue/secret-frame";
 import { createWorld, landForSale } from "../game/world";
 import { coastOf } from "./coast";
-import { CELL, FEAT_SECRET, PLOT_COLS, PLOT_ROWS, SURF_SAND, SURF_SEA } from "./grid";
+import { CELL, FEAT_SECRET, MAX_HEIGHT, PLOT_COLS, PLOT_ROWS, SURF_SAND, SURF_SEA } from "./grid";
 import { approachCells, frameOf, frameToWorld, inSecretFootprint, planSecrets, ringOf, siteCells, type SecretSite } from "./secrets";
 import type { Landscape } from "./generate";
 
@@ -71,7 +71,8 @@ describe("secrets on the map: placed as the land is made", () => {
           expect(i, `${site.kind}: in its land`).not.toBe(-1);
           expect(g.feature[i], site.kind).toBe(FEAT_SECRET);
           expect(g.owner[i], site.kind).toBe(site.id);
-          expect(g.height[i], `${site.kind}: level`).toBe(0);
+          // (The summit's on its peak's top: the land's highest.)
+          expect(g.height[i], `${site.kind}: level`).toBe(site.kind === "summit" ? MAX_HEIGHT : 0);
         }
         // Two open squares on its halt's line, for a line to come in on.
         for (const [c, r] of approachCells(f)) {

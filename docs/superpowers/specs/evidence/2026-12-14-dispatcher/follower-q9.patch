@@ -1,0 +1,53 @@
+diff --git a/src/routing/dispatcher.ts b/src/routing/dispatcher.ts
+index 82b964eb..7877d6ba 100644
+--- a/src/routing/dispatcher.ts
++++ b/src/routing/dispatcher.ts
+@@ -2391,6 +2391,7 @@ export class Dispatcher {
+     const here = new Set(t.pos[t.at]);
+     for (const o of placed) {
+       if (o.key === engine || o.fixed) continue;
++      if (process.env.COME_IN === "1" && this.onWayBack(o, here)) continue;
+       // (Heading for a turn at a line end with no points before it.)
+       let i = o.at;
+       let n = 0;
+@@ -2403,6 +2404,12 @@ export class Dispatcher {
+         i = o.succ[i][0];
+       }
+       if (i < 0 || !o.turned[i]) continue;
++      // (`Q9_COME`: this one's next stop or turn in the same dead end, behind it: it pulls up close behind and turns
++      // there (§16 Q9), leading out; it never meets that one coming back.)
++      if (process.env.Q9_COME === "1") {
++        const sd = this.singleOf().get(o.pos[i][o.pos[i].length - 1]);
++        if (sd !== undefined && sd >= 0 && this.deadTarget(t, t.at, false) === sd) continue;
++      }
+       // (With signals: a signal on its way to its turn holds it short of this move, the signals' to keep apart.)
+       if (sigs) {
+         let sig = false;
+@@ -2418,6 +2425,18 @@ export class Dispatcher {
+     return -1;
+   }
+ 
++  private onWayBack(o: DTrain, here: ReadonlySet<number>): boolean {
++    let i = o.at;
++    let turned = false;
++    for (let n = 0; i >= 0 && n < 400; n++) {
++      if (turned && o.pos[i].some((p) => here.has(p))) return true;
++      if (turned && (o.wait[i] && o.arrivals.includes(i))) return false;
++      if (o.turned[i]) turned = true;
++      i = o.succ[i][0] ?? -1;
++    }
++    return false;
++  }
++
+   /** `deadEndBy` for a move to node `to`, but for one that waits in a loop's road short of that dead end (`DEAD_LOOP`). */
+   private deadBy(engine: number, tt: DTrain, ts: readonly DTrain[], to: number): number {
+     const by = this.deadEndBy(engine, tt, ts);
+@@ -2907,7 +2926,7 @@ export class Dispatcher {
+         // buffer and this one close behind it (§16 Q9), and this one leads out; they never meet (fuzz seed 149).)
+         // (Only one ahead of it, between it and that end: one behind follows it in (fuzz seed 79: two trains on a line with
+         // no points, both bound for the buffer end; the one in front held for the one behind).)
+-        if (DEAD_BACK.on && (this.holdsBy.has(key) || o.speed !== 0) && this.endsDead(end) && this.aheadToEnd(seg, end, o, t.pos[t.at]) && !((Q9.on || (Q9S.on && Q9S_IN.on)) && this.holdsBy.has(key) && !(HANDOFF.on && this.host.couldSwap?.(engine)) && this.deadTarget(t, t.at, true) === s && (!Q9_WAIT.on || this.aloneOn(s, key, engine)))) return key;
++        if (DEAD_BACK.on && (this.holdsBy.has(key) || o.speed !== 0) && this.endsDead(end) && this.aheadToEnd(seg, end, o, t.pos[t.at]) && !((Q9.on || (Q9S.on && Q9S_IN.on)) && this.holdsBy.has(key) && !(HANDOFF.on && this.host.couldSwap?.(engine)) && this.deadTarget(t, t.at, process.env.Q9_STOP !== "1") === s && (!Q9_WAIT.on || this.aloneOn(s, key, engine)))) return key;
+         break;
+       }
+       // (Granted onto it, heading the other way.)

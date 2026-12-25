@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { LandEditor } from "../landscape/edit";
-import { FEAT_NONE, FEAT_RUIN, FEAT_STATION, SURF_GRASS, SURF_TOWN } from "../landscape/grid";
+import { FEAT_NONE, FEAT_RUIN, FEAT_STATION, MAX_HEIGHT, SURF_GRASS, SURF_TOWN } from "../landscape/grid";
 import { techOf } from "./tech";
-import { LANDSCAPING, lowerPrice, lowerQuestion, lowerRefusal } from "./landscaping";
+import { checkPlacement } from "../landscape/clearance";
+import { LANDSCAPING, lowerPrice, lowerQuestion, lowerRefusal, raisePrice, raiseRefusal } from "./landscaping";
 import { buildStarterWorld } from "./world";
+import { getPieceDef } from "../track/pieces";
 
 const RICH = 10_000;
 
@@ -75,5 +77,59 @@ describe("Landscaping: lowering hills for coins", () => {
       return;
     }
     throw new Error("no square a step up beside one two up on the starter map");
+  });
+});
+
+describe("Landscaping: raising land for coins", () => {
+  /** A flat grass square on the starter map that can be raised a step, and a flat neighbour east of it. */
+  function withFlat() {
+    const w = buildStarterWorld(true);
+    const g = w.landscape.grid;
+    const editor = new LandEditor(w.landscape, w.layout);
+    for (let i = 0; i < g.height.length; i++) {
+      const east = g.index(g.colOf(i) + 1, g.rowOf(i));
+      if (g.height[i] === 0 && east !== -1 && g.height[east] === 0 && g.surface[east] === SURF_GRASS && editor.check(i, 1) === null) return { w, g, editor, flat: i, east };
+    }
+    throw new Error("no flat square to raise on the starter map");
+  }
+
+  it("costs as lowering from the level it rises to: 200, 300 or 400 a step; a bank, a quarter less", () => {
+    expect([1, 2, 3].map((h) => raisePrice(h))).toEqual([200, 300, 400]);
+    expect([1, 2, 3].map((h) => raisePrice(h, true))).toEqual([150, 225, 300]);
+  });
+
+  it("raises open grass a step, if you have the coins", () => {
+    const { w, g, editor, flat } = withFlat();
+    expect(raiseRefusal(w.landscape, editor, flat, 200)).toBeNull();
+    expect(raiseRefusal(w.landscape, editor, flat, 199)).toBe("Raising this costs 200 coins: you have 199");
+    expect(editor.apply(flat, 1)).toBeNull();
+    expect(g.height[flat]).toBe(1);
+  });
+
+  it("never above the tallest the land goes, nor on a town's or a station's squares", () => {
+    const { w, g, editor } = withFlat();
+    // A level-3 hilltop on the starter map: no higher.
+    const top = g.height.findIndex((h, i) => h === MAX_HEIGHT && editor.check(i, 1) === "top");
+    if (top === -1) throw new Error("no level-3 hilltop on the starter map");
+    expect(raiseRefusal(w.landscape, editor, top, RICH)).toBe("That's as high as the land goes");
+    for (const pick of [(i: number) => g.surface[i] === SURF_TOWN, (i: number) => g.feature[i] === FEAT_STATION]) {
+      const i = g.height.findIndex((_, k) => pick(k));
+      if (i === -1) continue;
+      expect(raiseRefusal(w.landscape, editor, i, RICH), `square ${i}`).toMatch(/^(Only grass can be raised or lowered|Something stands there)$/);
+    }
+  });
+
+  it("a step raised still needs a ramp: track on the ground can't run onto it, and level track never climbs (the Summit's too)", () => {
+    const { w, g, editor, flat, east } = withFlat();
+    expect(editor.apply(flat, 1)).toBeNull();
+    // A straight on the ground, centred on the edge between the raised square and its flat neighbour: the hill's in the way.
+    const pose = { x: (g.centreX(g.colOf(flat)) + g.centreX(g.colOf(east))) / 2 - 108, z: g.centreZ(g.rowOf(flat)), heading: 0 };
+    expect(checkPlacement(w.landscape, "straight-216", false, pose, 0)).toEqual({ kind: "blocked", reason: "hill" });
+    // Raised land changes where track can go, never how it climbs: a straight's or a curve's ends are level, so a line
+    // from a station (towns and stations are never raised) up to the peak's halt still climbs by ramps, racks or a lift.
+    for (const type of ["straight-216", "curve-large", "switch"] as const) {
+      const ys = new Set(getPieceDef(type, false).connectors.map((c) => c.y ?? 0));
+      expect([...ys], type).toEqual([0]);
+    }
   });
 });

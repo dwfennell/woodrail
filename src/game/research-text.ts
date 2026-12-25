@@ -1,10 +1,10 @@
 import { CARGO, COIN_ICON, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { iconCounts } from "../economy/goods";
 import type { Progress } from "./progress";
-import { describeNeed, type Need } from "./blueprints";
+import { describeNeed, SIZE_NAMES, type Need } from "./blueprints";
 import { aheadLacking, canResearch, chainBlock, chainOf, coinsShort, costOf, lacks, missingNeeds, nowTarget, QUEUE_MAX, queueOf, queuePlace, READING_ROOM, studying, studyLeft, studyTime } from "./research";
-import { needMet, seenOf, TECHS, techOf, unlocksOf } from "./tech";
-import { ruleOf } from "./things";
+import { needCount, needMet, seenOf, TECHS, techOf, unlocksOf } from "./tech";
+import { thingName } from "./things";
 import { capital, listed } from "../lib/words";
 
 /**
@@ -66,12 +66,12 @@ export function costWords(p: Progress, id: string): string {
 export function unlocksWords(id: string): string {
   const t = techOf(id);
   if (!t) return "";
-  const names = unlocksOf(id).map((x) => ruleOf(x)!.label);
+  const names = unlocksOf(id).map(thingName);
   if (t.feature) names.push(t.feature.label);
   return names.length ? names.join(", ") : t.brings;
 }
 
-/** A requirement as something to do, for a locked tray tile: "reach a town", "carry 100 people (40 so far)". */
+/** A requirement as something to do, for a locked tray tile: "grow a place to Town size", "carry 100 people (40 so far)". */
 function needToDo(p: Progress, n: Need): string {
   switch (n.kind) {
     case "count": {
@@ -81,10 +81,8 @@ function needToDo(p: Progress, n: Need): string {
     }
     case "delivered":
       return `deliver ${n.n} ${n.good}`;
-    case "level": {
-      const names = n.towns && n.towns > 1 ? ["", "villages", "towns", "cities", "cities ★"] : ["", "a village", "a town", "a city", "a city ★"];
-      return `reach ${n.towns && n.towns > 1 ? `${n.towns} ${names[n.level]}` : names[n.level]}`;
-    }
+    case "level":
+      return n.towns && n.towns > 1 ? `grow ${n.towns} places to ${SIZE_NAMES[n.level]} size${needCount(p, n)}` : `grow a place to ${SIZE_NAMES[n.level]} size`;
     case "landmark":
       return `get ${n.label}`;
   }
@@ -95,7 +93,7 @@ const and = (xs: string[]) => listed(xs);
 
 /**
  * How a locked tray tile is unlocked, in plain words, and the research to open the picker on (null if none can show
- * there): "Research Signals to unlock"; "Research Switches, then Signals"; "Reach a town, then research Big stations". `jump` is the blueprint itself if the picker shows its card, else the nearest blueprint before it that shows
+ * there): "Research Signals to unlock"; "Research Switches, then Signals"; "Grow a place to Town size, then research Big stations". `jump` is the blueprint itself if the picker shows its card, else the nearest blueprint before it that shows
  * (one a "?" or not shown yet can't be opened on).
  */
 export function unlockHow(p: Progress, id: string): { text: string; jump: string | null } {
@@ -275,9 +273,9 @@ function chainCard(p: Progress, id: string, school: string | null): ResearchCard
   if (block && "stuck" in block) {
     const s = techOf(block.stuck);
     const unmet = s?.requires.filter((n) => !needMet(p, n)) ?? [];
-    // (A town to grow: the step the player can take. QA 2026-11-05 #4.)
-    const grow = unmet.some((n) => n.kind === "level") ? ": grow a town into one" : "";
-    const words = `${shortLabel(block.stuck)} needs ${unmet.map(describeNeed).join(" and ")} first${grow}`;
+    // (A place to grow: the step the player can take. QA 2026-11-05 #4.)
+    const grow = unmet.some((n) => n.kind === "level") ? ": grow one" : "";
+    const words = `${shortLabel(block.stuck)} needs ${unmet.map((n) => describeNeed(n) + needCount(p, n)).join(" and ")} first${grow}`;
     // No button: it couldn't be pressed (QA 2026-11-05 #4: a greyed "Research Sugar beet now" read as a promise).
     return { ...base, why: words, blocked: true };
   }
@@ -427,6 +425,16 @@ export function goalPick(p: Progress, blueprint: string | undefined, hasSchool: 
 export function showMePick(p: Progress, blueprint: string | undefined, hasSchool: boolean): string | null {
   if (!blueprint || !hasSchool || p.learned.has(blueprint) || p.research.current === blueprint) return null;
   return canResearch(p, blueprint) ? blueprint : null;
+}
+
+/**
+ * The research to open the picker on by itself as goals tick, or null: once "Place a school" ticks, with nothing under
+ * way or up next and the next goal's research ready to start (`showMePick`). Players who placed their first school
+ * didn't find where to pick its research (snapshots 2026-12).
+ */
+export function pickAfterTick(ticked: readonly string[], blueprint: string | undefined, p: Progress, hasSchool: boolean): string | null {
+  if (!ticked.includes("place-school") || p.research.current || p.research.next) return null;
+  return showMePick(p, blueprint, hasSchool);
 }
 
 /** A key that changes whenever the school's card would (cheap enough to ask every frame the card is open). */
