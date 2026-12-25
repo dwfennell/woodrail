@@ -20,7 +20,8 @@ layer stands without the others.
 - **Size.** Copies of all games together stay under `BACKUP_BUDGET` (1.2 M chars, about a quarter of a phone's 5 M
   char localStorage quota). The oldest go first: load copies, then day copies, then kept ones. Each game's newest copy
   goes last. The user's 2026-11-23 game is a 39 K char copy. A backup never stops a save: when an autosave doesn't fit,
-  the oldest copy is let go and the save tried again.
+  the oldest copy is let go and the save tried again, in Sandbox too. Still no room: nothing of the railway is written
+  (no session or progress newer than it), and a toast says so, once a page.
 - **Index.** `woodrail.games.backups.v1` holds `{ [gameId]: Backup[] }`, with when, kind (`load`, `day`, `kept`,
   `replaced`), trains, pieces, coins and size. Each copy is under `woodrail.games.backup.<gameId>.<n>`.
 - **Restore.** ☰ Your games gets **Earlier versions** on each game's row. It lists the copies, newest first, each with
@@ -72,6 +73,14 @@ hold, signals whose joint is gone, boats with no dock, yard orders, ruins not fo
 anything in it gives a toast that names it ("Loaded, but this version couldn't keep: 1 train put back, 2 piles over
 their limit"). It also sends one crash report of kind `save-mended`, with the counts and names only (as `gl-lost`'s
 does: never the map).
+
+## 5. Two tabs: the newest has the railway (`src/persist/page-claim.ts`, 2026-12-25)
+
+Each page writes a mark of its own (`woodrail.page`) as it loads, before it reads a railway. A page that finds a later
+one's there writes nothing more: not the railway, session, progress or goals (`savesLocked`), not Your games or the
+backups (`slotStorage`), and nothing goes to the cloud (`CloudSync`'s `stopped`). It says so on a card with Reload: on its
+next save, or at once when the player comes back to it. Claimed only at load, so an old tab come back to never takes the
+railway from a newer one. With no mark to compare (storage blocked or cleared), a page saves as it always did.
 
 ## Costs
 

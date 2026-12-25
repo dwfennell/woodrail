@@ -1,5 +1,5 @@
 import type { World } from "../game/world";
-import { lockSaves, loadFromStorage, newLoadReport, readSave, saveProgress, saveSession, saveToStorage, savesLocked, serializeWorld, writeSave, type LoadReport, type SessionData } from "./save";
+import { lockSaves, loadFromStorage, newLoadReport, readSave, saveProgress, saveSession, saveToStorage, savesLocked, serializeWorld, unlockSaves, writeSave, type LoadReport, type SessionData } from "./save";
 import { nameOfSave, tagOfSession, UNREADABLE_PREFIX, type SlotStore } from "./slots";
 import type { Backup, BackupStore } from "./backups";
 import { railFacts, tripText, type RailFacts, type Trip, type WriteGuard } from "./write-guard";
@@ -76,27 +76,40 @@ export async function openGameSave(slots: SlotStore, safety?: SaveSafety): Promi
  * Game mode's autosave: the railway, then (a railway no game is open for, the starter map from a first start, becoming
  * one) its session tagged with the open game, and its progress. Nothing is written while its saves are locked. With
  * `safety`: the write guard first (nothing written when it trips, till the stored game is kept), and a railway that
- * doesn't fit makes room by letting a backup go.
+ * doesn't fit makes room by letting a backup go. False when it still didn't fit: then nothing's written, so the session
+ * and progress kept stay those of the railway kept.
  */
-export function autosaveGame(world: World, slots: SlotStore, session: Omit<SessionData, "slot">, progress: unknown, safety?: SaveSafety): void {
-  if (savesLocked("game")) return;
-  if (!safety) saveToStorage(world, "game");
-  else {
-    if (safety.pending) return;
+export function autosaveGame(world: World, slots: SlotStore, session: Omit<SessionData, "slot">, progress: unknown, safety?: SaveSafety): boolean {
+  if (savesLocked("game")) return true;
+  if (!safety) {
+    if (!saveToStorage(world, "game")) return false;
+  } else {
+    if (safety.pending) return true;
     const data = serializeWorld(world);
     const facts = railFacts(data);
     const trip = safety.guard.check(readSave("game"), facts);
     if (trip) {
       void keepAfterTrip(trip, slots, safety);
-      return;
+      return true;
     }
     const raw = JSON.stringify(data);
-    if (writeSave("game", raw, () => safety.backups.freeOne())) safety.guard.know(raw, facts);
+    if (!writeSave("game", raw, () => safety.backups.freeOne())) return false;
+    safety.guard.know(raw, facts);
   }
   if (slots.openId === null) slots.startUp();
   const slot = slots.openTag();
   saveSession("game", { ...session, ...(slot ? { slot } : {}) });
   saveProgress(progress);
+  return true;
+}
+
+/**
+ * A new game has the game's keys (`SlotStore.beginNew` said ok: what was in them is parked, and read back). Whatever
+ * stopped this page's saves was for that one, so they go on: else the new game would never be saved, nor say so.
+ */
+export function savesForNewGame(safety: SaveSafety): void {
+  unlockSaves("game");
+  safety.pending = false;
 }
 
 /**
@@ -119,6 +132,10 @@ async function keepAfterTrip(trip: Trip, slots: SlotStore, safety: SaveSafety): 
   if (kept && raw !== undefined) {
     safety.guard.keptSafe(raw);
     safety.pending = false;
+  } else if (raw !== undefined && readSave("game") !== raw) {
+    // (Parked meanwhile, a new game begun beside it: nothing's left here to write over.)
+    safety.pending = false;
+    return;
   } else lockSaves("game");
   safety.say(tripText(trip, !!kept, name));
 }

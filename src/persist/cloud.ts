@@ -161,6 +161,8 @@ export interface CloudOptions {
   saveVersion: number;
   /** Turn on by itself the first time the player builds (`autoOn`), unless they turned it off. */
   auto?: boolean;
+  /** The railways here are another page's now (a newer tab: `page-claim.ts`): nothing more is sent from this one. */
+  stopped?: () => boolean;
   now?: () => number;
   setTimer?: (fn: () => void, ms: number) => unknown;
   clearTimer?: (t: unknown) => void;
@@ -191,6 +193,10 @@ export class CloudSync {
    * it again: the coins earned counted twice.
    */
   private reloading = false;
+  /** Nothing more goes from this page. */
+  private get over(): boolean {
+    return this.reloading || this.o.stopped();
+  }
   private _status: CloudStatus;
   onStatus: (s: CloudStatus) => void = () => {};
   /** A mode's railway was changed elsewhere too while this one was played: theirs is kept as the backup. */
@@ -220,6 +226,7 @@ export class CloudSync {
       merge: null,
       slots: null,
       auto: false,
+      stopped: () => false,
       now: () => Date.now(),
       setTimer: (fn, ms) => setTimeout(fn, ms),
       clearTimer: (t) => clearTimeout(t as number),
@@ -301,7 +308,7 @@ export class CloudSync {
       this.timer = null;
       this.due = Infinity;
     }
-    if (!this.meta.code || this.reloading) return;
+    if (!this.meta.code || this.over) return;
     const run = Promise.all(MODES.map((m) => this.upload(m, leaving))).then(() => {});
     this.flushing = run;
     await run;
@@ -696,7 +703,7 @@ export class CloudSync {
   private async upload(mode: GameMode, leaving: boolean): Promise<void> {
     const code = this.meta.code;
     const m = this.meta.modes[mode];
-    if (!code || !m.dirty || this.newer.has(mode) || this.busy.has(mode) || this.reloading) return;
+    if (!code || !m.dirty || this.newer.has(mode) || this.busy.has(mode) || this.over) return;
     this.busy.add(mode);
     try {
       let keys = this.readKeys(mode);
@@ -719,7 +726,7 @@ export class CloudSync {
       if (!leaving) {
         const note = await this.reconcile(code, mode, "before-put");
         // (Taken: the page starts again on it, and the merged copy goes from there.)
-        if (this.reloading) return;
+        if (this.over) return;
         if (note === "wait") {
           this.arm();
           return;
@@ -792,7 +799,7 @@ export class CloudSync {
 
   /** The upload timer: 30 s after a layout edit, 60 s when there's only progress to send (a sooner one replaces it). */
   private arm(): void {
-    if (this.reloading) return;
+    if (this.over) return;
     const layout = MODES.some((m) => this.meta.modes[m].dirty && this.meta.modes[m].layout);
     const ms = layout ? UPLOAD_EVERY_MS : PROGRESS_EVERY_MS;
     const due = this.o.now() + ms;

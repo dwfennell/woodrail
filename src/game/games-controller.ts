@@ -1,5 +1,7 @@
 import { readMapText } from "../persist/bug-map";
-import { deserializeWorld, GAME_SLOT_KEYS } from "../persist/save";
+import { deserializeWorld, GAME_SLOT_KEYS, hasSave } from "../persist/save";
+import { NO_ROOM } from "../persist/slots";
+import { savesForNewGame } from "../persist/startup";
 import { GamesSheet } from "../ui/games-sheet";
 import type { NewGameChoices } from "../ui/new-game";
 import type { TitleScreen } from "../ui/title";
@@ -118,6 +120,7 @@ export class GamesController {
   private async restoreOver(id: string, n: number): Promise<{ ok: boolean; say: string }> {
     const keys = await saveSafety.backups.read(id, n);
     if (!keys) return { ok: false, say: "That copy couldn't be read back." };
+    if (this.host.saving.elsewhere(true)) return { ok: false, say: "" };
     const isOpen = id === slots.openId;
     if (isOpen && this.host.playing() && this.host.mode() === "game") this.host.saving.save();
     const now = await slots.keysOf(id);
@@ -148,6 +151,7 @@ export class GamesController {
       game.paused = true;
     }
     this.sheet.open();
+    this.host.saving.elsewhere(true);
     if (note) this.sheet.say(note);
   }
 
@@ -175,6 +179,7 @@ export class GamesController {
       if (!inPlay) this.host.play("game", false);
       return;
     }
+    if (saving.elsewhere(true)) return;
     if (inPlay) {
       saving.save();
       await saving.takePicture(true);
@@ -197,12 +202,20 @@ export class GamesController {
    */
   async newGameBeside(c: NewGameChoices, seed: number): Promise<void> {
     const { saving } = this.host;
+    if (saving.elsewhere(true)) return;
     const inPlay = this.host.playing() && this.host.mode() === "game";
     if (inPlay) {
       saving.save();
       await saving.takePicture(true);
     }
     await this.flushCloud();
+    // (A save there that no game is open for, one that wouldn't load: a game first, so it's parked with the rest. It
+    // can't be, the index not fitting: nothing's begun, as its keys would be cleared.)
+    if (slots.openId === null) slots.startUp();
+    if (slots.openId === null && hasSave("game")) {
+      this.openGames(NO_ROOM);
+      return;
+    }
     this.host.setSwitching(true);
     const r = await slots.beginNew("New game");
     this.host.setSwitching(false);
@@ -210,6 +223,7 @@ export class GamesController {
       this.openGames(r.error);
       return;
     }
+    savesForNewGame(saveSafety);
     saving.namePending = r.value;
     if (inPlay) {
       saving.endStretch();
