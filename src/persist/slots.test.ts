@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GAME_SLOT_KEYS } from "./save";
-import { GAMES_INDEX_KEY, NO_ROOM, nameOfSave, packKeys, parkedKey, pictureKey, SlotStore, tagOfSession, unpackKeys, withTag, type SlotStorage } from "./slots";
+import { GAMES_INDEX_KEY, NO_ROOM, nameOfSave, packKeys, parkedKey, pictureKey, SlotStore, tagOfSession, UNREADABLE, unpackKeys, withTag, type SlotStorage } from "./slots";
 
 const K = GAME_SLOT_KEYS;
 
@@ -244,5 +244,78 @@ describe("SlotStore", () => {
     a.noteOpen();
     expect(s.getItem(GAMES_INDEX_KEY)).toBe(index);
     expect(a.setPicture(a.openId!, "data:image/webp;base64," + "A".repeat(20_000))).toBe(false);
+  });
+
+  describe("another device's game parked while something else is packed", () => {
+    /** A game open ("Mine"), and another device's (id "far", 5 pieces) as the cloud has it. */
+    function twoGames() {
+      const s = new Store();
+      put(s, gameKeys(20, 3));
+      const a = store(s);
+      a.startUp();
+      const far = gameKeys(21, 5);
+      far[K.session] = withTag(far[K.session], { id: "far", name: "Far" });
+      return { s, a, mine: a.openId!, far };
+    }
+    /** The new game saved as the autosave does (tagged as the open game), and the page started again. */
+    async function playedAndRestarted(s: Store, a: SlotStore) {
+      const fresh = gameKeys(22, 1);
+      fresh[K.session] = withTag(fresh[K.session], a.openTag()!);
+      put(s, fresh);
+      const b = store(s);
+      b.startUp();
+      return b;
+    }
+
+    for (const first of ["the new game", "the other device's"]) {
+      it(`a new game begun meanwhile (${first} first): all three games are kept`, async () => {
+        const { s, a, mine, far } = twoGames();
+        const begin = () => a.beginNew("New");
+        const keep = () => a.keepOther(far, 9000);
+        const res = first === "the new game" ? (await Promise.all([begin(), keep()]))[0] : (await Promise.all([keep(), begin()]))[1];
+        if (!res.ok) throw new Error(res.error);
+        expect(a.openId).toBe(res.value);
+        const b = await playedAndRestarted(s, a);
+        expect(b.openId).toBe(res.value);
+        expect(b.list().map((g) => g.id).sort()).toEqual([mine, "far", res.value].sort());
+        expect(JSON.parse((await b.keysOf(mine))![K.save]).pieces).toHaveLength(3);
+        expect(JSON.parse((await b.keysOf("far"))![K.save]).pieces).toHaveLength(5);
+      });
+    }
+
+    it("that game deleted, or opened, meanwhile: not parked over it", async () => {
+      const { a, far } = twoGames();
+      expect(await a.keepOther(far, 9000)).toBe(true);
+      const kept = a.keepOther({ ...far, [K.goals]: "[]" }, 9500);
+      a.remove("far");
+      expect(await kept).toBe(true);
+      expect(a.isParked("far")).toBe(false);
+      expect(a.list().map((g) => g.id)).not.toContain("far");
+
+      const two = twoGames();
+      await two.a.keepOther(two.far, 9000);
+      const opening = two.a.open("far");
+      const late = two.a.keepOther({ ...two.far, [K.goals]: "[]" }, 9500);
+      expect((await opening).ok).toBe(true);
+      await late;
+      expect(two.a.openId).toBe("far");
+    });
+
+    it("a copy, a game from text and a restored version leave the index as it's become", async () => {
+      for (const act of [(a: SlotStore, mine: string) => a.copy(mine), (a: SlotStore) => a.add(gameKeys(30, 2)), (a: SlotStore) => a.replace("far", gameKeys(31, 4))]) {
+        const { a, mine, far } = twoGames();
+        await a.keepOther(far, 9000);
+        const acting = act(a, mine);
+        a.rename(mine, "Renamed");
+        expect((await acting).ok).toBe(true);
+        expect(a.openEntry()!.name).toBe("Renamed");
+      }
+      const { a, far } = twoGames();
+      await a.keepOther(far, 9000);
+      const restoring = a.replace("far", gameKeys(31, 4));
+      a.remove("far");
+      expect(await restoring).toEqual({ ok: false, error: UNREADABLE });
+      expect(a.isParked("far")).toBe(false);
+    });
   });
 });
