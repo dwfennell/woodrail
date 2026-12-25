@@ -8,6 +8,7 @@ import {
   solveParentPose,
   transformPose,
   type Layout,
+  type PlacedPiece,
   type PieceTypeId,
   type Pose,
   type SignalStyle,
@@ -146,6 +147,12 @@ export class Editor {
    * derail the train), with that piece. The history is kept as it was, to try again once the train has gone.
    */
   onTrainOn: ((pieceId: number) => void) | null = null;
+
+  /**
+   * Asked about each piece an undo or redo puts back or moves, as it would then lie: a reason refuses the step
+   * (`onRefused` is told), the history kept as it was. Game mode: the town has built there since.
+   */
+  refusePiece: ((piece: PlacedPiece) => string | null) | null = null;
 
   /** Called when an undo or redo was refused by the edit itself (`Command.refuse`: a restore's redo short of coins). */
   onRefused: ((why: string) => void) | null = null;
@@ -707,20 +714,34 @@ export class Editor {
 
   /**
    * One way of an undo step (`go`), put straight back (`back`) and refused if it disturbed a held lift, or track a
-   * train is on (QA: undoing a line a train had rolled onto derailed it, cargo spilt).
+   * train is on (QA: undoing a line a train had rolled onto derailed it, cargo spilt), or put track back where it
+   * can't go any more (`refusePiece`).
    */
   private step(c: Command, go: () => void, back: () => void): boolean {
     const track = c.parts ? c.parts.some((p) => !(p.props || p.land || p.roads || p.signals || p.routes)) : !(c.props || c.land || c.roads || c.signals || c.routes);
     const held = track ? this.held() : null;
     const under = track ? this.underTrains() : null;
+    const before = track && this.refusePiece ? new Map([...this.layout.pieceIds()].map((id) => [id, this.layout.getPiece(id)])) : null;
     go();
     const lift = held ? this.disturbed(held, c) : -1;
     const train = lift === -1 && under ? this.disturbed(under, c) : -1;
-    if (lift === -1 && train === -1) return true;
+    const why = lift === -1 && train === -1 && before ? this.refusedPiece(before) : null;
+    if (lift === -1 && train === -1 && why === null) return true;
     back();
-    if (lift !== -1) this.onHeld?.(lift);
+    if (why !== null) this.onRefused?.(why);
+    else if (lift !== -1) this.onHeld?.(lift);
     else this.onTrainOn?.(train);
     return false;
+  }
+
+  /** Why a piece that wasn't there, or not as it lies now, `before` can't be there (`refusePiece`), or null. */
+  private refusedPiece(before: ReadonlyMap<number, PlacedPiece | undefined>): string | null {
+    for (const id of this.layout.pieceIds()) {
+      const p = this.layout.getPiece(id)!;
+      const why = before.get(id) === p ? null : this.refusePiece!(p);
+      if (why) return why;
+    }
+    return null;
   }
 
   /** The pieces a train (on the rails) is on, under a wheel or a car between them, or null for none. */

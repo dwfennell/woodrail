@@ -179,7 +179,7 @@ Rail and road owns the sim and sections. Send them head-ons and switch-path issu
 - **Town greens take track** (`clearance.ts`: only `SURF_ROAD` blocks as "town" now). The "garden plots" in the play-test screenshot are these greens: a painted lawn with flowers in its corners, drawn on a town square with nothing on it (`townGreens`/`green` in `render/dressing/buildings.ts`), left where a house was moved from. Growth and a moved house keep off a green with track on it (`checkLot`'s track check).
 - Storeys: a moved house keeps them (`setTownStoreys` never lowers a house's storeys at a level above 0).
 - Checks: `street-moves.test.ts`, `npm run e2e:town-drag` (390×844 touch: a house and a street dragged, town grows on; about 4 min).
-- Not checked: undoing a move after the town has since grown onto the squares involved (the undo puts back the squares as they were; house moves are the same).
+- Undone or redone after the town has built on the squares involved, a house or street move is refused ("The town has built there since: it can't be put back", `townMoveGuard`); so is a road edit (`RoadHand.edit`) and track that would come back through a new house or street (`Editor.refusePiece`, `townOnTrack`). Scenery and Raise/Lower aren't checked.
 
 **Performance:** nothing new per frame. Cached checks go in the once-a-second update. Note timings.
 
