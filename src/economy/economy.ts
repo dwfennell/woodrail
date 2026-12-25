@@ -1780,13 +1780,14 @@ export class Economy {
     } else this.setCargo(slot.carId, kind, this.cargoOf(slot.carId).count - 1);
   }
 
-  private put(slot: CargoSlot, kind: CargoKind): void {
+  /** Put one unit there. True only if a town took it in (`receive`), not its place, wonder, project or van: it pays for it. */
+  private put(slot: CargoSlot, kind: CargoKind): boolean {
     if (slot.kind === "pile") {
       const d = this.depots[slot.depotId];
       // Goods for a wonder's stage under way at its halt (game/wonders.ts): into the stage, as a grand project's are.
       if (d.role === "town" && this.wonderTake?.(d, kind)) {
         this.wantsStamp++;
-        return;
+        return false;
       }
       // Goods for the town's place under way (game/places.ts): into the place, not onto the pile or toward growth.
       if (d.role === "town" && this.placeWants && this.placeWants(d.townId, kind) > 0) {
@@ -1795,13 +1796,13 @@ export class Economy {
           addTo(plan.got, kind, 1);
           this.wantsStamp++;
           this.onPlaceGoods?.(d);
-          return;
+          return false;
         }
       }
       // Goods for the city's grand project under way (game/grand.ts): into its stage, as a place's are.
       if (d.role === "town" && this.grandTake?.(d, kind)) {
         this.wantsStamp++;
-        return;
+        return false;
       }
       // Goods for a station's delivery van (roads spec D5): onto its yard, for a town off the line (not this one).
       if (d.role === "town" && this.toVan?.(d, kind)) {
@@ -1810,7 +1811,7 @@ export class Economy {
         this.vanYard.set(d.id, yard);
         this.wantsStamp++;
         this.onVanYard?.(d);
-        return;
+        return false;
       }
       if (RECIPES[d.role].sink) {
         if (this.intoSink) {
@@ -1818,15 +1819,19 @@ export class Economy {
           // What it takes next may have changed (a school's research needs one fewer).
           this.wantsStamp++;
         }
-        return;
+        return false;
       }
       // (A warehouse's first of a good: lines' plans change, `plansVersion`.)
       if (RECIPES[d.role].routedOnly && d.piles[CARGO[kind].index] === 0) this.storeStamp++;
       d.piles[CARGO[kind].index] = Math.min(capAt(d), d.piles[CARGO[kind].index] + 1);
       // Less is owed now: what routed lines plan to bring here may have changed.
       if (RECIPES[d.role].owed?.includes(kind)) this.wantsStamp++;
-      if (d.role === "town") this.receive(d.townId, kind);
-    } else this.setCargo(slot.carId, kind, this.cargoOf(slot.carId).count + 1);
+      if (d.role !== "town") return false;
+      this.receive(d.townId, kind);
+      return true;
+    }
+    this.setCargo(slot.carId, kind, this.cargoOf(slot.carId).count + 1);
+    return false;
   }
 
   /**
@@ -1846,15 +1851,15 @@ export class Economy {
     }
   }
 
-  /** Unload one unit from a car onto a depot's input pile (crane work). */
-  protected unloadOne(d: DepotState, carId: number): void {
+  /** Unload one unit from a car onto a depot's input pile (crane work). True if a town pays for it (`put`). */
+  protected unloadOne(d: DepotState, carId: number): boolean {
     const kind = this.cargoOf(carId).kind!;
     if (d.role === "school") {
       const found = this.sim.findCar(carId);
       if (found) this.passOf(found.train, kind).school[CARGO[kind].index]++;
     }
     this.take({ kind: "car", carId }, kind);
-    this.put({ kind: "pile", depotId: d.id, cargo: kind }, kind);
+    return this.put({ kind: "pile", depotId: d.id, cargo: kind }, kind);
   }
 
   /** Load one unit from a depot's output pile onto a car (crane work). */
@@ -2979,8 +2984,9 @@ export class Economy {
           const lineId = this.lineOfTrain(train);
           if (lineId !== -1) this.lineLoads.add(lineId, this.ticksRun);
           s.dropped = (s.dropped ?? 0) | (1 << CARGO[kind].index);
-          this.unloadOne(d, s.carId);
-          this.history.dropped(trainKey(train), s.carId, d.id, kind, this.cargoOf(s.carId).count === 0, d.role === "town" ? d.townId : -1);
+          // (Goods for a town's place, wonder, project or van aren't paid for: owed no coins.)
+          const sold = this.unloadOne(d, s.carId);
+          this.history.dropped(trainKey(train), s.carId, d.id, kind, this.cargoOf(s.carId).count === 0, sold ? d.townId : -1);
         } else if (this.loadKind(d, s.carId) !== null) {
           const kind = this.loadKind(d, s.carId)!;
           this.events.push({ kind: "loaded", depotId: d.id, cargo: kind });
