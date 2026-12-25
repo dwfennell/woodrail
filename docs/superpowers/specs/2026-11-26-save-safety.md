@@ -74,6 +74,14 @@ anything in it gives a toast that names it ("Loaded, but this version couldn't k
 their limit"). It also sends one crash report of kind `save-mended`, with the counts and names only (as `gl-lost`'s
 does: never the map).
 
+## 5. Two tabs: the newest has the railway (`src/persist/page-claim.ts`, 2026-12-25)
+
+Each page writes a mark of its own (`woodrail.page`) as it loads, before it reads a railway. A page that finds a later
+one's there writes nothing more: not the railway, session, progress or goals (`savesLocked`), not Your games or the
+backups (`slotStorage`), and nothing goes to the cloud (`CloudSync`'s `stopped`). It says so on a card with Reload: on its
+next save, or at once when the player comes back to it. Claimed only at load, so an old tab come back to never takes the
+railway from a newer one. With no mark to compare (storage blocked or cleared), a page saves as it always did.
+
 ## Costs
 
 Nothing runs per frame. An autosave adds one `getItem` and a string compare against the text it last wrote, and keeps

@@ -1,5 +1,6 @@
 import { saveSchemas } from "./schemas";
 import { MAX_RIDERS, MAX_SAVED_SPEED, SAVE_VERSION } from "./save-limits";
+import { openElsewhere } from "./page-claim";
 import { err, ok, type Result } from "../lib/result";
 import { addSitesToOldSave, depotPieceType, fixedPieces, GAMES_KEY, HALT_KITS, INDUSTRY_ROLE, RUIN_STUB, STATION_CRANE_AT, summitPlan, syncMapDepots, type World } from "../game/world";
 import type { GameMode } from "../game/modes";
@@ -889,11 +890,12 @@ export function unlockSaves(mode: GameMode): void {
   locked.delete(mode);
 }
 
-export const savesLocked = (mode: GameMode): boolean => locked.has(mode);
+/** Locked (`lockSaves`), or the railway's a newer tab's now (`openElsewhere`: nothing lifts that but a reload). */
+export const savesLocked = (mode: GameMode): boolean => locked.has(mode) || openElsewhere();
 
 /** Save a mode's railway (`freeRoom`: `writeSave`). True when it's written. */
 export function saveToStorage(world: World, mode: GameMode = "sandbox", freeRoom?: () => boolean): boolean {
-  if (locked.has(mode)) return false;
+  if (savesLocked(mode)) return false;
   return writeSave(mode, JSON.stringify(serializeWorld(world)), freeRoom);
 }
 
@@ -921,8 +923,9 @@ export function readSave(mode: GameMode): string | null {
  * make room (a backup let go: `BackupStore.freeOne`) and tried again while it does. True when it's written.
  */
 export function writeSave(mode: GameMode, raw: string, freeRoom?: () => boolean): boolean {
-  if (locked.has(mode)) return false;
   for (;;) {
+    // (Asked each time round: a newer tab taking the railway meanwhile, no backup would go, for ever.)
+    if (savesLocked(mode)) return false;
     try {
       localStorage.setItem(STORAGE_KEYS[mode], raw);
       return true;
@@ -1010,7 +1013,7 @@ function keepAside(raw: string, key: string): boolean {
 const GOALS_KEY = "woodrail.game.goals.v1";
 
 export function saveGoals(ids: readonly string[]): void {
-  if (locked.has("game")) return;
+  if (savesLocked("game")) return;
   try {
     localStorage.setItem(GOALS_KEY, JSON.stringify(ids));
   } catch {
@@ -1031,7 +1034,7 @@ export function loadGoals(): string[] {
 const STEPS_KEY = "woodrail.game.steps.v1";
 
 export function saveSteps(ids: readonly string[]): void {
-  if (locked.has("game")) return;
+  if (savesLocked("game")) return;
   try {
     localStorage.setItem(STEPS_KEY, JSON.stringify(ids));
   } catch {
@@ -1052,7 +1055,7 @@ export function loadSteps(): string[] {
 const STICKERS_KEY = "woodrail.game.stickers.v1";
 
 export function saveStickers(ids: readonly string[]): void {
-  if (locked.has("game")) return;
+  if (savesLocked("game")) return;
   try {
     localStorage.setItem(STICKERS_KEY, JSON.stringify(ids));
   } catch {
@@ -1073,7 +1076,7 @@ export function loadStickers(): string[] {
 const STICKERS_SEEN_KEY = "woodrail.game.stickers.seen.v1";
 
 export function saveStickersSeen(ids: readonly string[]): void {
-  if (locked.has("game")) return;
+  if (savesLocked("game")) return;
   try {
     localStorage.setItem(STICKERS_SEEN_KEY, JSON.stringify(ids));
   } catch {
@@ -1094,7 +1097,7 @@ export function loadStickersSeen(): string[] {
 const TIPS_KEY = "woodrail.game.tips.v1";
 
 export function saveTips(tips: { done: readonly string[]; shown: readonly string[] }): void {
-  if (locked.has("game")) return;
+  if (savesLocked("game")) return;
   try {
     localStorage.setItem(TIPS_KEY, JSON.stringify(tips));
   } catch {
@@ -1116,7 +1119,7 @@ export function loadTips(): { done: string[]; shown: string[] } {
 export const PROGRESS_KEY = "woodrail.game.progress.v1";
 
 export function saveProgress(data: unknown): void {
-  if (locked.has("game")) return;
+  if (savesLocked("game")) return;
   try {
     localStorage.setItem(PROGRESS_KEY, JSON.stringify(data));
   } catch {
@@ -1139,7 +1142,7 @@ export type { SessionData } from "./save-schema";
 const sessionKey = (mode: GameMode): string => `${STORAGE_KEYS[mode]}.session`;
 
 export function saveSession(mode: GameMode, data: SessionData): void {
-  if (locked.has(mode)) return;
+  if (savesLocked(mode)) return;
   try {
     localStorage.setItem(sessionKey(mode), JSON.stringify(data));
   } catch {

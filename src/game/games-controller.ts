@@ -120,6 +120,7 @@ export class GamesController {
   private async restoreOver(id: string, n: number): Promise<{ ok: boolean; say: string }> {
     const keys = await saveSafety.backups.read(id, n);
     if (!keys) return { ok: false, say: "That copy couldn't be read back." };
+    if (this.host.saving.elsewhere(true)) return { ok: false, say: "" };
     const isOpen = id === slots.openId;
     if (isOpen && this.host.playing() && this.host.mode() === "game") this.host.saving.save();
     const now = await slots.keysOf(id);
@@ -150,6 +151,7 @@ export class GamesController {
       game.paused = true;
     }
     this.sheet.open();
+    this.host.saving.elsewhere(true);
     if (note) this.sheet.say(note);
   }
 
@@ -177,6 +179,7 @@ export class GamesController {
       if (!inPlay) this.host.play("game", false);
       return;
     }
+    if (saving.elsewhere(true)) return;
     if (inPlay) {
       saving.save();
       await saving.takePicture(true);
@@ -199,6 +202,7 @@ export class GamesController {
    */
   async newGameBeside(c: NewGameChoices, seed: number): Promise<void> {
     const { saving } = this.host;
+    if (saving.elsewhere(true)) return;
     const inPlay = this.host.playing() && this.host.mode() === "game";
     if (inPlay) {
       saving.save();

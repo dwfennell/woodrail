@@ -289,3 +289,120 @@ describe("storage full", () => {
     expect(p.said).toEqual([]);
   });
 });
+
+describe("two tabs of the game", () => {
+  it("the same game: the older saves nothing over what the newer did, on its way out neither, and says so once", async () => {
+    await usersGame();
+    const a = await openPage();
+    a.saving.save();
+    expect(a.elsewhere).toBe(0);
+    const b = await openPage();
+    const { layout } = b.world;
+    layout.removePiece([...layout.pieceIds()].find((id) => layout.getPiece(id)!.type === "straight-216")!);
+    b.coins = 9999;
+    b.saving.save();
+    expect(pieces()).toBe(266);
+    const newest = new Map(stored);
+    a.coins = 6;
+    a.saving.stretchFrom = performance.now() - 600_000;
+    a.saving.saveOnLeaving();
+    a.saving.save();
+    a.saving.scheduleSave();
+    a.save.saveGoals(["a-goal"]);
+    a.save.saveStickers(["a-sticker"]);
+    a.save.saveTips({ done: ["a-tip"], shown: [] });
+    a.env.slots.rename(a.env.slots.openId!, "Old tab's");
+    a.env.slots.noteOpen({ played: 1 });
+    expect(a.env.saveSafety.backups.freeOne()).toBe(false);
+    await a.saving.takePicture(false);
+    await a.games.newGameBeside({} as never, 7);
+    expect(stored).toEqual(newest);
+    expect(a.said).toEqual([]);
+    // (Once by itself, and once for the new game asked for.)
+    expect(a.elsewhere).toBe(2);
+    // The newer goes on, and the older reloaded has the railway in its turn.
+    b.saving.save();
+    expect(b.elsewhere).toBe(0);
+    const again = await openPage();
+    expect(again.world.layout.pieceCount).toBe(266);
+    again.coins = 1;
+    again.saving.save();
+    expect(coins()).toBe(1);
+    expect(again.elsewhere).toBe(0);
+  });
+
+  it("another game opened in the newer: the older's isn't written into it", async () => {
+    await usersGame();
+    const a = await openPage();
+    const old = a.env.slots.openId!;
+    const b = await openPage();
+    await b.games.newGameBeside({} as never, 7);
+    a.saving.save();
+    expect(pieces()).toBe(7);
+    expect((JSON.parse((await b.env.slots.keysOf(old))![SAVE]) as { pieces: unknown[] }).pieces).toHaveLength(267);
+    expect(b.elsewhere).toBe(0);
+  });
+
+  it("Sandbox too", async () => {
+    const a = await openPage("sandbox");
+    const b = await openPage("sandbox");
+    b.world.layout.addPiece("straight-216", { x: 60, z: 60, heading: 0 });
+    b.saving.save();
+    const newest = new Map(stored);
+    a.saving.save();
+    expect(stored).toEqual(newest);
+    expect(a.elsewhere).toBe(1);
+  });
+
+  it("the older's cloud sends nothing more, nor writes a copy over the newer's", async () => {
+    vi.stubEnv("VITE_CLOUD_URL", "http://cloud.test");
+    await usersGame();
+    const a = await openPage();
+    expect(a.env.cloud!.autoOn()).toBe(true);
+    await a.env.cloud!.flush();
+    expect(fetched).toHaveBeenCalled();
+    await openPage();
+    await new Promise((r) => setTimeout(r, 20));
+    fetched.mockClear();
+    const newest = new Map(stored);
+    a.env.cloud!.edited("game");
+    await a.env.cloud!.flush();
+    await a.env.cloud!.flush(true);
+    expect(fetched).not.toHaveBeenCalled();
+    expect(stored).toEqual(newest);
+    vi.unstubAllEnvs();
+  });
+
+  it("one tab never stops itself: a new game, a version put back, storage cleared, blocked or too full for its mark", async () => {
+    await usersGame();
+    const p = await openPage();
+    const old = p.env.slots.openId!;
+    const keys = p.env.slots.liveKeys();
+    await p.games.newGameBeside({} as never, 7);
+    expect((await p.env.slots.open(old)).ok).toBe(true);
+    expect((await p.env.slots.replace(old, keys)).ok).toBe(true);
+    p.world = await usersWorld(p);
+    p.coins = 12;
+    p.saving.save();
+    expect(coins()).toBe(12);
+    stored.clear();
+    p.saving.save();
+    expect(coins()).toBe(12);
+    // Too full for its mark, an earlier page's there: it saves what fits all the same.
+    stored.set("woodrail.page", "x");
+    quota = size();
+    const q = await openPage();
+    q.coins = 3;
+    q.saving.save();
+    expect(coins()).toBe(3);
+    expect([p.elsewhere, q.elsewhere]).toEqual([0, 0]);
+    // Blocked: played, nothing said.
+    const no = () => {
+      throw new DOMException("blocked", "SecurityError");
+    };
+    vi.stubGlobal("localStorage", { getItem: no, setItem: no, removeItem: no });
+    const r = await openPage();
+    r.saving.save();
+    expect(r.elsewhere).toBe(0);
+  });
+});

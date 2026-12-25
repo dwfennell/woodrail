@@ -228,6 +228,8 @@ const de: Language = {
     "Title screen": "Titelbildschirm", "Save and go back to the title screen": "Speichern und zurück zum Titelbildschirm",
     "New version · Update": "Neue Version · Aktualisieren", "A newer version of Woodrail is ready: saves, then reloads": "Eine neuere Version von Woodrail ist da: speichert, dann lädt neu",
     "Cloud save": "Cloud-Speicher", "Keep your railway online, or load it with a code": "Bewahre deine Eisenbahn online auf, oder lade sie mit einem Code",
+    "This railway is open in another tab. Reload to carry on here.": "Diese Eisenbahn ist in einem anderen Tab geöffnet. Lade neu, um hier weiterzuspielen.",
+    "Reload": "Neu laden",
     "Your railway can't be saved: this device's storage is full. Delete a game you don't need in Your games.": "Deine Eisenbahn kann nicht gespeichert werden: Der Speicher dieses Geräts ist voll. Lösche unter „Deine Spiele“ ein Spiel, das du nicht mehr brauchst.",
     "Report a bug or give feedback": "Fehler melden oder Feedback geben", "Tell us what went wrong, or what you'd like, with your map and a picture": "Sag uns, was schiefging oder was du dir wünschst, mit deiner Karte und einem Bild",
     "Crash reports: on": "Absturzberichte: an", "Crash reports: off": "Absturzberichte: aus",

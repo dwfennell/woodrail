@@ -105,6 +105,7 @@ import { installClickShield } from "./ui/click-shield";
 import { startUpdateCheck, updateQuietly } from "./ui/update-check";
 import { installFocusRing } from "./ui/focus-ring";
 import { CloudCard } from "./ui/cloud-card";
+import { showElsewhereCard } from "./ui/elsewhere-card";
 import { Snapshots } from "./stats/snapshots";
 import { askAfterGoals, SANDBOX_ASK_MS } from "./stats/stats";
 import { StepTracker, worldSteps } from "./stats/steps";
@@ -930,6 +931,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     journal: () => journal,
     situations: () => tipsCtl.situations,
     openCloudCard: () => openCloudCard?.(),
+    openElsewhere: () => showElsewhereCard(() => (playing ? reloadInto(mode) : location.reload())),
     snapshotEdited: () => snapshots.edited(goalDone, () => goals.doneCount),
     goalsDone: () => goals.doneCount,
   });

@@ -3,6 +3,7 @@ import { tr } from "../i18n";
 import { mapText } from "../persist/bug-map";
 import type { EditKind } from "../persist/cloud";
 import { AutosaveGate, autosaveKey } from "../persist/autosave-gate";
+import { openElsewhere } from "../persist/page-claim";
 import { savesLocked, saveSession, saveToStorage, storageReads } from "../persist/save";
 import { nameOfLand, PICTURE_MAX_CHARS } from "../persist/slots";
 import { autosaveGame } from "../persist/startup";
@@ -32,6 +33,8 @@ export interface SaveHost extends AppContext {
   readonly situations: () => SituationTracker;
   /** Open ☰ Cloud save (once it's made, in play). */
   readonly openCloudCard: () => void;
+  /** Say the railway is open in another tab, till it's closed or the page reloaded. */
+  readonly openElsewhere: () => void;
   /** A layout edit in Game mode: the railway snapshots told (stats/snapshots.ts). */
   readonly snapshotEdited: () => void;
   /** The goals done, for the stats' "end". */
@@ -66,8 +69,21 @@ export class SaveController {
   private savedOnLeaving = false;
   /** The player was told the railway doesn't fit in this device's storage (once a page: the autosave tries on). */
   private toldFull = false;
+  /** The player was told the railway is a newer tab's now (`elsewhere`). */
+  private toldElsewhere = false;
 
   constructor(private readonly host: SaveHost) {}
+
+  /**
+   * Has a newer tab the railway now (`persist/page-claim.ts`)? Then nothing of it is saved from here, and the player is
+   * told: once, or each time for something they ask for that can't be done (`asked`).
+   */
+  elsewhere(asked = false): boolean {
+    if (!openElsewhere()) return false;
+    if (asked || !this.toldElsewhere) this.host.openElsewhere();
+    this.toldElsewhere = true;
+    return true;
+  }
 
   /**
    * Save soon after a change. `kind`: the player's edit (`layout`), or the game's progress (deliveries, research,
@@ -75,6 +91,7 @@ export class SaveController {
    * trains rolling on isn't an edit.
    */
   scheduleSave(kind: EditKind = "layout"): void {
+    if (this.elsewhere()) return;
     const { hud } = this.host;
     const mode = this.host.mode();
     // (The first time the player builds, cloud saves come on by themselves, unless they turned them off: an edit of
@@ -143,7 +160,7 @@ export class SaveController {
   readonly save = (): void => {
     const { game, interaction } = this.host;
     // (Not while another game is being opened or made: its keys are being written.)
-    if (!this.host.playing() || this.host.switching()) return;
+    if (!this.host.playing() || this.host.switching() || this.elsewhere()) return;
     const mode = this.host.mode();
     // (A drawn line lifted just before, waiting a frame to go down: down first, and saved with the rest.)
     interaction.flushDraw();
@@ -225,6 +242,8 @@ export class SaveController {
       if (document.visibilityState === "hidden") this.saveOnLeaving();
       else {
         this.savedOnLeaving = false;
+        // (Back to an old tab: told at once, before anything's built in it, on the title too.)
+        this.elsewhere();
         if (this.host.playing()) this.stretchFrom = performance.now();
       }
     });
