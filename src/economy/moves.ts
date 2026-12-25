@@ -1523,7 +1523,7 @@ export class Moves {
       // (Its way to the refuge free: no other train of the line on it (in a section, the one it's in counts only ahead).)
       const ahead = new Set(way?.steps.map((x) => x.pieceId) ?? []);
       const clear = !!way && (from ? !info.users.some((u) => u !== st.engine && this.sim.findCar(u)?.train.bogies.some((b) => ahead.has(b.pieceId) && !own.bogies.some((o) => o.pieceId === b.pieceId))) : way.sections.every((x) => this.sectionUser(info, x, st.engine) === -1));
-      if (way && way.dest === r && clear && !(this.host.strictAside?.() && this.asideAgainst(st.engine, start, st.aside.piece)) && this.h.grant(st, way, info)) {
+      if (way && way.dest === r && clear && !(this.host.strictAside?.(st.engine) && this.asideAgainst(st.engine, start, st.aside.piece)) && this.h.grant(st, way, info)) {
         st.lettingBy = by;
         st.lettingSlot = r;
         st.lettingAt = this.sim.ticks;
@@ -1562,7 +1562,7 @@ export class Moves {
    * the train has to go in and come out again).
    */
   asideShut(engine: number, topo: Topology): boolean {
-    if (!this.host.strictAside?.() || this.layout.signalCount === 0) return false;
+    if (!this.host.strictAside?.(engine) || this.layout.signalCount === 0) return false;
     const lineId = this.host.lineOf(engine);
     const own = this.sim.findCar(engine)?.train;
     if (lineId < 0 || !own) return false;

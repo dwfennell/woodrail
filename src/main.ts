@@ -395,7 +395,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       showPlace: (id) => chainCtl.showPlace(id),
       toggleChainHints: () => chainCtl.set(!chainCtl.on),
       toggleTips: () => tipsCtl.setOn(!tipsCtl.on),
-      toggleDispatcher: () => setDispatcherOn(!game.economy.dispatcher),
+      toggleDispatcher: () => setDispatcherOn(!game.economy.dispatcherChoice),
       tabOpened: (id) => {
         // Sandbox's Industries tab: the industries' models (Game mode's set) come in the first time it opens.
         if (id !== "industries" || mode !== "sandbox") return;
@@ -1434,13 +1434,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   }
 
   /**
-   * ☰ Train dispatcher (beta) on or off, for this game (saved with it). Safe mid-game: on, its holds start where each
-   * train stands (a running train asks at once); off, sections take each train on from where it stands.
+   * ☰ Train dispatcher (beta) on or off, for this game (saved with it). Safe mid-game: on, it steps in where a train is
+   * stuck, its holds starting where each train stands; off, sections take each train on from where it stands.
    */
   function setDispatcherOn(on: boolean): void {
-    game.economy.useDispatcher(on);
+    game.economy.chooseDispatcher(on);
     hud.setDispatcher(on);
-    hud.toast(on ? "Train dispatcher on: it plans who goes first" : "Train dispatcher off", false, 3000);
+    hud.toast(on ? tr("Train dispatcher on: it steps in when a train gets stuck") : "Train dispatcher off", false, 3000);
     scheduleSave();
   }
 
@@ -2148,7 +2148,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     interaction.depotChain = chainsShown() ? chainCtl.showDepotChain : null;
     hud.setChainHints(chainCtl.on);
     hud.setTips(tipsCtl.on);
-    hud.setDispatcher(!!game.economy.dispatcher);
+    hud.setDispatcher(!!game.economy.dispatcherChoice);
     hideChainHints();
     if (mode === "sandbox" && game.economy.allDepots().some((d) => INDUSTRY_ROLE[game.layout.getPiece(d.pieceId)?.type ?? "straight-216"] && d.role !== "forest" && d.role !== "sawmill")) ensureGameModels();
     // (A town's card: its ledger in Game mode, its goods in Sandbox.)
