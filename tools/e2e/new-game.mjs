@@ -208,8 +208,12 @@ suite.add("sheet", async () => {
   await tap(p, ".hud button[title='Menu'], button[aria-label='Menu']");
   await tap(p, ".menu .menu-item", "New game");
   await tap(p, ".new-game-step", "Mountainous");
+  // (Some game years into the old one.)
+  await p.evaluate(() => (window.woodrail.simSeconds = 50000));
   await tap(p, ".new-game-start");
   await p.waitForFunction(() => window.woodrail.landscape.hills === "mountains", null, { timeout: 120000 });
+  const clock = await p.evaluate(() => window.woodrail.simSeconds);
+  check("…its calendar starts afresh, not on the old game's date", clock < 5000, `${clock} s`);
   await settle(p);
   const high = await land(p);
   check("…Mountainous and Start: a new map, Mountainous, with far more hills than Flat's", high.hills === "mountains" && high.raised > flat.raised * 4 && high.middle > 0, JSON.stringify(high));

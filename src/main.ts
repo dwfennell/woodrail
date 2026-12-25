@@ -2065,6 +2065,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     resetGoals();
     saveLastBuilt("game", null);
     setWorld(freshGameWorld(Math.random, choices, seed));
+    // (Its calendar starts afresh, as from the title.)
+    restoreSession("game", false);
     saving.nameNewGame();
     townCards.syncPlaceStyles();
     townLife.reset();
