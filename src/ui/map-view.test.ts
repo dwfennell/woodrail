@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MapMarker } from "../game/map-markers";
-import { COMPACT_BAND, LOCK_OUT, compactBand, layoutMarkers, pegsHtml, type MarkerSpot } from "./map-view";
+import { FakeDocument, type FakeElement } from "./fake-dom";
+import { COMPACT_BAND, LOCK_OUT, MapView, compactBand, layoutMarkers, pegsHtml, type MarkerSpot } from "./map-view";
 
 const marker = (key: string, kind: MapMarker["kind"]): MapMarker => ({ key, kind, x: 0, z: 0, title: key, detail: "" });
 const LABEL = { w: 190, h: 52 };
@@ -189,5 +190,24 @@ describe("a map label's line pegs (spec 2026-12-10-station-line-pegs.md)", () =>
     const html = pegsHtml(['red"><img src=x onerror=alert(1)>']);
     expect(html).not.toContain("<img");
     expect(html).toContain("background-color:#8a7a66");
+  });
+});
+
+describe("a map label's words", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("are never markup: a pasted map's town can be called anything", () => {
+    vi.stubGlobal("document", new FakeDocument());
+    vi.stubGlobal("window", { addEventListener: () => {} });
+    const view = new MapView(document.createElement("div"), { go: () => {}, close: () => {} });
+    const bad = "<img src=x onerror=alert(1)>";
+    view.show([
+      { ...marker("town:1", "town"), title: bad, detail: "Town · wants planks" },
+      { ...marker("halt:2", "halt"), title: "Halt", detail: `A stop of ${bad}` },
+      { ...marker("ruin:3", "ruin"), title: bad },
+    ]);
+    const html = (view.root as unknown as FakeElement).markup();
+    expect(html).toContain("Halt");
+    expect(html).not.toContain("<img");
   });
 });

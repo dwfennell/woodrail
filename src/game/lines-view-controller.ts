@@ -47,6 +47,8 @@ export class LinesViewController {
   private allLines: RouteView | null = null;
   private allLinesLayout: Layout | null = null;
   private allLinesKey = "";
+  /** The ribbons and discs as last drawn, "" for none: worked out again and come out the same, they aren't built again. */
+  private allLinesDrawn = "";
   private placeRoutesKey = "";
   /** "Lines here": the place it's drawn for, the train whose cars are open under its row (-1: none), and its loads' stamp. */
   private hereDepot = -1;
@@ -384,6 +386,7 @@ export class LinesViewController {
     this.host.hud.setLinesOpen(false);
     this.allLines?.clear();
     this.allLinesKey = "";
+    this.allLinesDrawn = "";
     this.host.game.invalidate();
   }
 
@@ -467,6 +470,7 @@ export class LinesViewController {
       }
       this.allLines = new RouteView(game.layout, game.mats);
       this.allLinesLayout = game.layout;
+      this.allLinesDrawn = "";
       this.allLines.group.name = "all-lines";
       game.scene.add(this.allLines.group);
     }
@@ -486,6 +490,11 @@ export class LinesViewController {
       });
       for (const leg of viaLegs(game.layout, stops, undefined, game.economy.router.ways.of(l.id))) if (leg) ribbons.push({ runs: leg, colour: l.colour });
     }
+    // (Trains throw points all the time, and a line's way hardly ever follows them: on a map of 46 lines, 16 of 17
+    // rebuilds, about 200 ms each, drew the same again. Where the runs lie changes with the track, and with a deck.)
+    const drawn = JSON.stringify([scale, game.trackVersion, game.layout.decksVersion, ribbons, discs]);
+    if (drawn === this.allLinesDrawn) return;
+    this.allLinesDrawn = drawn;
     this.allLines.show(ribbons, discs, [], scale);
     game.invalidate();
   }

@@ -30,6 +30,7 @@ import { loadCreditsSheet, loadExplainerSheet } from "./lazy-chunks";
 import type { ExplainerId } from "./explainer-keys";
 import { say, tr } from "../i18n";
 import { WIKI_URL } from "./wiki-link";
+import type { EscSheet } from "./esc-sheets";
 import { landCardKey, renderLandCard, type LandAct, type LandView } from "./land-card";
 import type { SparkView } from "../game/spark-text";
 
@@ -75,8 +76,8 @@ export interface HudHandlers {
   overhaul?(): void;
   /** The Royal Train to its shed (game/royal.ts). */
   toShed?(): void;
-  /** The open engine card's engine renamed (as typed: the sim tidies it). Returns the name it now has. */
-  renameEngine(name: string): string;
+  /** Engine `id` renamed on its card (as typed: the sim tidies it). Returns the name it now has. */
+  renameEngine(id: number, name: string): string;
   /** Show (on a waiting or stuck engine's card): the camera to the train in its way, flashed (see `setBlocker`). */
   showBlocker(): void;
   /** Signal (on the card of an engine standing at a red): the camera to that signal, its line tinted. */
@@ -1126,15 +1127,7 @@ export class Hud {
     }
     const look = this.help.querySelector<HTMLElement>(".art-look");
     if (look) look.innerHTML = `<svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="#6a4a2c" stroke-width="3" stroke-linecap="round"><circle cx="21" cy="21" r="11"/><path d="m29.5 29.5 9 9"/><path d="M21 16v10M16 21h10"/></svg>`;
-    const ok = button("Let's play", "Close help", () => {
-      this.help.hidden = true;
-      this.toasts.flush();
-      try {
-        localStorage.setItem("woodrail.helpSeen", "1");
-      } catch {
-        // storage unavailable: help shows again next visit
-      }
-    }, "chip text primary");
+    const ok = button("Let's play", "Close help", () => this.closeHelp(), "chip text primary");
     this.help.querySelector(".help-card")!.appendChild(ok);
     this.root.appendChild(this.help);
     this.coach = new ControlsTutorial(
@@ -1546,7 +1539,12 @@ export class Hud {
     const x = button("✕", "Close", () => this.closeSparkSheet(), "close");
     head.append(x);
     sh.append(head);
-    for (const l of v.lines) sh.append(el("div", `sparks-line${l.warn ? " warn" : ""}`, l.text));
+    for (const l of v.lines) {
+      const line = el("div", `sparks-line${l.warn ? " warn" : ""}`);
+      // (As text, not `el`'s markup: it can name an engine, and a name can be anything.)
+      line.textContent = l.text;
+      sh.append(line);
+    }
   }
 
   toggleSparkSheet(open = this.sparkSheet.hidden): void {
@@ -1636,6 +1634,19 @@ export class Hud {
     this.help.hidden = false;
   }
 
+  /** The help card, for Esc and Android's Back (ui/esc-sheets.ts): closed as Let's play closes it. */
+  readonly helpSheet: EscSheet = { root: this.help, close: () => this.closeHelp() };
+
+  private closeHelp(): void {
+    this.help.hidden = true;
+    this.toasts.flush();
+    try {
+      localStorage.setItem("woodrail.helpSeen", "1");
+    } catch {
+      // storage unavailable: help shows again next visit
+    }
+  }
+
   /** Is the ☰ menu open? */
   get menuOpen(): boolean {
     return !this.menu.hidden;
@@ -1660,14 +1671,20 @@ export class Hud {
   setHistory(canUndo: boolean, canRedo: boolean): void {
     this.undoBtn.disabled = !canUndo;
     this.redoBtn.disabled = !canRedo;
-    // (On a phone the bar shows Redo, beside Undo, only while there's something to redo: after an Undo, till an edit.)
-    this.redoBtn.classList.toggle("can-redo", canRedo);
+    // (On a phone Redo shows, under the bar, only while there's something to redo: after an Undo, till an edit.)
+    if (this.redoBtn.classList.contains("can-redo") !== canRedo) {
+      this.redoBtn.classList.toggle("can-redo", canRedo);
+      this.watchChips();
+    }
     this.redoItem.disabled = !canRedo;
   }
 
   /** The time control's clock: shown (`open`: more than 1× can be had), and the speed it's at. */
   setSpeed(speed: number, open: boolean, next: number): void {
-    if (this.speedBtn.hidden !== !open) this.speedBtn.hidden = !open;
+    if (this.speedBtn.hidden !== !open) {
+      this.speedBtn.hidden = !open;
+      this.watchChips();
+    }
     const label = `${speed}×`;
     if (this.speedBtn.textContent !== label) this.speedBtn.textContent = label;
     const title = next === 1 ? "Back to normal speed" : `Run at ${next}×`;
@@ -1724,7 +1741,7 @@ export class Hud {
   private chipsWatch: ResizeObserver | undefined;
 
   /**
-   * On a phone Re-rail and Update hang under the goals bar, whose height is its goal's (one line or two, in the display
+   * On a phone Re-rail, Update, the speed clock and Redo hang under the goals bar, whose height is its goal's (one line or two, in the display
    * face): kept under its foot while either shows (QA: at a fixed 112 px Re-rail overlapped a one-line goal's foot by
    * 3 px, a two-line goal's by 12). Watched only while one shows; nothing per frame.
    */
@@ -1732,18 +1749,22 @@ export class Hud {
     this.chipsWatch?.disconnect();
     this.chipsWatch = undefined;
     this.placeChips();
-    if (this.rerailBtn.hidden && this.updateBtn.hidden) return;
+    if (this.rerailBtn.hidden && this.updateBtn.hidden && this.speedBtn.hidden && !this.redoBtn.classList.contains("can-redo")) return;
     const goals = this.root.querySelector<HTMLElement>(".goals");
-    if (goals) (this.chipsWatch = new ResizeObserver(() => this.placeChips())).observe(goals);
+    this.chipsWatch = new ResizeObserver(() => this.placeChips());
+    if (goals) this.chipsWatch.observe(goals);
+    // (And the screen turned: held upright again, the chips were each at their first place, one on the other.)
+    this.chipsWatch.observe(this.root);
   }
 
   /**
-   * Re-rail and Update on a phone (absolute, `.actions > .chip.attention` and `.update-chip`): their tops clear of the
-   * goals bar's foot, if under it; Update under Re-rail when both show.
+   * The chips under the bar on a phone (absolute, `.actions > .chip.attention`, `.update-chip`, `.speed`, `.can-redo`):
+   * their tops clear of the goals bar's foot, if under it, each under the one before. The clock, there for good once
+   * learned, is first, so it stays put as the others come and go.
    */
   private placeChips(): void {
     let below = -Infinity;
-    for (const b of [this.rerailBtn, this.updateBtn]) {
+    for (const b of [this.speedBtn, this.rerailBtn, this.updateBtn, this.redoBtn]) {
       b.style.top = "";
       if (b.hidden || getComputedStyle(b).position !== "absolute") continue;
       const base = (b.offsetParent ?? document.body).getBoundingClientRect().top;
@@ -1777,8 +1798,8 @@ export class Hud {
     this.trains.setEngineName(name);
   }
 
-  showEngineCard(lever: number, following: boolean, name = ""): void {
-    this.trains.showEngineCard(lever, following, name);
+  showEngineCard(id: number, lever: number, following: boolean, name = ""): void {
+    this.trains.showEngineCard(id, lever, following, name);
   }
 
   updateEngineCard(lever: number, following: boolean): void {
@@ -2487,6 +2508,8 @@ export class Hud {
     // A toast waiting for room: once the cards are put away (and any card opening in their place is up), it comes on.
     if (this.toasts.waitsForCard) requestAnimationFrame(() => this.toasts.flush());
     this.root.classList.remove("card-open");
+    // (An engine's name still being typed is kept as its card goes: its box hidden, a browser needn't say it lost the focus.)
+    this.trains.keepName();
     this.depot.card.hidden = true;
     this.ruinCard.hidden = true;
     this.trains.engineCard.hidden = true;

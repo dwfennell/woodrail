@@ -128,7 +128,12 @@ export class PieceCard {
     this.pieceDetail.classList.toggle("warn", none);
     const rows: HTMLElement[] = [];
     if (help) rows.push(el("div", "card-hint halt-help", help));
-    for (const [i, o] of others.entries()) rows.push(button(o.label, o.title, () => onPick(i), "chip text halt-town"));
+    for (const [i, o] of others.entries()) {
+      const b = button("", o.title, () => onPick(i), "chip text halt-town");
+      // (As text: a town's name, from a save, can be anything.)
+      b.textContent = o.label;
+      rows.push(b);
+    }
     this.haltRow.replaceChildren(...rows);
     this.haltRow.hidden = rows.length === 0;
   }
@@ -200,7 +205,10 @@ export class PieceCard {
             const row = el("div", "reach-row");
             const call = button(t.called ? "Coming home" : "Call home", `Call ${t.name} home`, () => onCall(i), "chip text reach-call");
             call.disabled = t.called;
-            row.append(el("span", "reach-name", `🚂 ${t.name}`), call);
+            const name = el("span", "reach-name");
+            // (As text: an engine's name can be anything.)
+            name.textContent = `🚂 ${t.name}`;
+            row.append(name, call);
             return row;
           });
     this.reachList.replaceChildren(head, ...rows);

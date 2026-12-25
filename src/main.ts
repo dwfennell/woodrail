@@ -92,6 +92,7 @@ import { ignores, isLift, PIECE_TYPES } from "./track";
 import { trainKey } from "./sim";
 import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
+import { closeTopSheet } from "./ui/esc-sheets";
 import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
 import { GAME_INDUSTRY_TAB, trayKey, type TrayItem } from "./ui/tray-catalogue";
@@ -104,7 +105,7 @@ import { TITLE_ART_PIECE, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
 import { installClickShield } from "./ui/click-shield";
 import { startUpdateCheck, updateQuietly } from "./ui/update-check";
-import { installFocusRing } from "./ui/focus-ring";
+import { installFocusRing, spacePauses } from "./ui/focus-ring";
 import { CloudCard } from "./ui/cloud-card";
 import { showElsewhereCard } from "./ui/elsewhere-card";
 import { Snapshots } from "./stats/snapshots";
@@ -382,7 +383,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       lever: (v) => interaction.setLever(v),
       follow: () => interaction.toggleFollow(),
       removeTrain: () => interaction.removeSelectedTrain(),
-      renameEngine: (name) => interaction.renameSelectedEngine(name),
+      renameEngine: (id, name) => interaction.renameEngine(id, name),
       overhaul: () => overhaulOpen(),
       toShed: () => royalToShed(),
       paint: () => {
@@ -2275,6 +2276,25 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     game.landscapeView.setDelivered(townId, n);
   };
 
+  // Esc (and Android's Back) with a sheet up that takes no keys itself: it closes, alone. Heard before the handler below
+  // and the map's own (`Interaction.onKey`), which put away the card behind it.
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape" || hud.menuOpen) return;
+      const stats = statsCard?.now;
+      const sheets = [
+        engineCard.paintSheet.now,
+        { root: research.sheet.root, close: closeRewards },
+        hud.helpSheet,
+        // (The one-time question put away isn't answered: not now, ask again another time.)
+        stats && { root: stats.root, close: () => stats.hide() },
+      ];
+      if (closeTopSheet(sheets, e.target)) e.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+
   // Performance overlay (backtick).
   let fps = 60;
   window.addEventListener("keydown", (e) => {
@@ -2295,7 +2315,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // card closes.)
     if (e.key === "Escape" && routesCtrl.planning && routesCtrl.sheetEngine === -1) setPlanning(false);
     if (e.key === "Escape" && linesCtrl.open) linesCtrl.close();
-    if (e.key === " " && !title.shown && tag !== "BUTTON") {
+    if (e.key === " " && !title.shown && spacePauses(e)) {
       e.preventDefault();
       game.paused = !game.paused;
       hud.setPaused(game.paused);
@@ -2335,7 +2355,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // Town signs: in Game mode what each town wants (and it grows when it gets it); in Sandbox, delivery counts.
     if (mode === "game") {
       if (playing) townLife.update();
-      showWorkshop();
+      depotCards.workshopFrame(now);
       showFarm();
       showSawmill();
       showHarbour();

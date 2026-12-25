@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeDocument } from "./fake-dom";
 import { Toasts } from "./toasts";
 
 /**
@@ -234,5 +235,14 @@ describe("toasts", () => {
     hud.setRefusal(null);
     hud.toast("Joined");
     expect(shown).toEqual(["That's a house — go around it", "Joined"]);
+  });
+});
+
+describe("the toast's element", () => {
+  it("is a live region: a screen reader says what it shows", () => {
+    vi.stubGlobal("document", new FakeDocument());
+    const toasts = new Toasts({} as ConstructorParameters<typeof Toasts>[0]);
+    expect(toasts.el.getAttribute("role")).toBe("status");
+    vi.unstubAllGlobals();
   });
 });
