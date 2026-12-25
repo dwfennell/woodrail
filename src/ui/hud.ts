@@ -30,6 +30,7 @@ import { loadCreditsSheet, loadExplainerSheet } from "./lazy-chunks";
 import type { ExplainerId } from "./explainer-keys";
 import { say, tr } from "../i18n";
 import { WIKI_URL } from "./wiki-link";
+import type { EscSheet } from "./esc-sheets";
 import { landCardKey, renderLandCard, type LandAct, type LandView } from "./land-card";
 import type { SparkView } from "../game/spark-text";
 
@@ -1126,15 +1127,7 @@ export class Hud {
     }
     const look = this.help.querySelector<HTMLElement>(".art-look");
     if (look) look.innerHTML = `<svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="#6a4a2c" stroke-width="3" stroke-linecap="round"><circle cx="21" cy="21" r="11"/><path d="m29.5 29.5 9 9"/><path d="M21 16v10M16 21h10"/></svg>`;
-    const ok = button("Let's play", "Close help", () => {
-      this.help.hidden = true;
-      this.toasts.flush();
-      try {
-        localStorage.setItem("woodrail.helpSeen", "1");
-      } catch {
-        // storage unavailable: help shows again next visit
-      }
-    }, "chip text primary");
+    const ok = button("Let's play", "Close help", () => this.closeHelp(), "chip text primary");
     this.help.querySelector(".help-card")!.appendChild(ok);
     this.root.appendChild(this.help);
     this.coach = new ControlsTutorial(
@@ -1639,6 +1632,19 @@ export class Hud {
 
   showHelp(): void {
     this.help.hidden = false;
+  }
+
+  /** The help card, for Esc and Android's Back (ui/esc-sheets.ts): closed as Let's play closes it. */
+  readonly helpSheet: EscSheet = { root: this.help, close: () => this.closeHelp() };
+
+  private closeHelp(): void {
+    this.help.hidden = true;
+    this.toasts.flush();
+    try {
+      localStorage.setItem("woodrail.helpSeen", "1");
+    } catch {
+      // storage unavailable: help shows again next visit
+    }
   }
 
   /** Is the ☰ menu open? */
