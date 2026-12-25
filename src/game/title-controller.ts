@@ -63,6 +63,8 @@ export class TitleController {
     if (offer.current) {
       const res = await cloud.takeNewer(offer.mode);
       if (!res.ok && res.error === "elsewhere") return this.host.openElsewhere();
+      // (Not this device's own started instead: it'd be taken for the cloud's.)
+      if (!res.ok && res.error === "room") return "Couldn't bring it back: there's no room on this device";
       if (!res.ok) return res.error === "offline" ? offline : res.error === "newer" ? "Saved by a newer Woodrail: reload the page to update, then try again" : "Still saving: try again in a moment";
       if (res.changed) {
         try {

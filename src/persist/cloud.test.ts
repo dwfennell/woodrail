@@ -1081,6 +1081,23 @@ describe("cloud saves", () => {
       expect(a2.sync.backupOf("sandbox")).not.toBeNull();
     });
 
+    it("asked for from the title: it says so, whichever copy there's no room for, and nothing changes", async () => {
+      const { a, b, cloud } = await clash();
+      expect(await a.sync.takeNewer("sandbox")).toEqual({ ok: false, error: "room" });
+      expect(a.store.getItem("s.save")).toContain("a's change");
+      // (Only edited there: nothing to keep first, but the cloud's copy itself doesn't fit.)
+      const c = device(cloud, new MemStore(), { t: 4_000_000 });
+      expect((await c.sync.useCode(a.sync.code!)).ok).toBe(true);
+      b.save("sandbox", "b's next change");
+      b.clock.t = 5_000_000;
+      await b.sync.flush();
+      c.store.noRoomFor = (k) => k === "s.save";
+      expect(await c.sync.takeNewer("sandbox")).toEqual({ ok: false, error: "room" });
+      expect(c.store.getItem("s.save")).toContain("b's change");
+      c.store.noRoomFor = null;
+      expect(await c.sync.takeNewer("sandbox")).toMatchObject({ ok: true, changed: true });
+    });
+
     it("a newer tab taking the railway meanwhile: no more room is asked for, and nothing's taken", async () => {
       const { cloud, a } = await clash();
       let stopped = false;
@@ -1260,6 +1277,13 @@ describe("cloud saves on by themselves, and remembered", () => {
     expect(a.sync.backupOf("sandbox")).not.toBeNull();
     cloud.offline = true;
     expect(await a.sync.takeNewer("sandbox")).toEqual({ ok: false, error: "offline" });
+    // (The connection gone between asking what's there and fetching it.)
+    cloud.offline = false;
+    b.clock.t = 1_300_000;
+    b.save("sandbox", "b's next");
+    await b.sync.flush();
+    vi.spyOn(cloud, "get").mockResolvedValue({ ok: false, status: 0 });
+    expect(await a.sync.takeNewer("sandbox")).toEqual({ ok: false, error: "offline" });
   });
 
   it("refreshKnown: a code with nothing under it any more is forgotten; offline, codes stay as last seen", async () => {
@@ -1384,6 +1408,7 @@ describe("cloud saves with several games (persist/slots.ts)", () => {
     await a.backups.take(x, { "g.save": '{"version":13,"text":"X, long ago"}' }, "replaced");
     a.clock.t = 4_000_000;
     a.store.noRoomFor = (k) => k === parkedKey(x);
+    expect(await a.sync.takeNewer("game")).toEqual({ ok: false, error: "room" });
     for (let i = 0; i < 4; i++) {
       a.clock.t += UPLOAD_EVERY_MS;
       await a.sync.flush();
