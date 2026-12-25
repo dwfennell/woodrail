@@ -1,9 +1,10 @@
 // End-to-end track props (kits and lineside furniture) in Sandbox (`npm run e2e:kits`): lines built programmatically
 // with kits in them, trains stepped through (sim and economy ticked directly: headless frames are slow), kits' moving
 // parts updated by hand as the game would. Each line is built on clear ground: what was built before it (its pieces,
-// props and trains, already checked and photographed) is taken up first, so the build search, outwards from the middle
-// of the mat in rings, always finds room whatever the Sandbox map's random scenery (it was running out after ~40
-// lines). The idle and perf groups run with the last line (the roundhouse, a moving kit) still down.
+// props and trains, already checked and photographed) is taken up first, and the map is a pinned one (#seed-24) where the
+// build search, outwards from the middle of the mat in rings, has room for every line here. (On a random map it hadn't
+// on about 1 in 30: "buffer-turnback: off-mat", on code that was fine.) The idle and perf groups run with the last line
+// (the roundhouse, a moving kit) still down.
 //
 // Usage: npm run e2e:kits [-- <out dir> [group,group,...]]   (default out: e2e-out/kits; groups: all)
 // Groups: tray, halt, terminus, shed, service, goods, lineside, roundhouse, stations, idle, perf.
@@ -49,10 +50,9 @@ const check = (what, ok, detail = "") => {
 };
 const shot = (n) => p.screenshot({ path: `${OUT}/${n}.png`, timeout: 120000 }).catch((e) => console.log(`(no picture ${n}: ${e.message.split("\n")[0]})`));
 
-await p.goto(PAGE);
-await p.waitForFunction(() => window.woodrail?.title?.shown, null, { timeout: 240000 });
-await p.evaluate(() => [...document.querySelectorAll(".title-card.mode-sandbox button")].find((b) => !b.hidden && b.classList.contains("primary")).click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
-await p.waitForFunction(() => window.woodrail?.mode?.() === "sandbox" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 180000 });
+await p.goto(`${PAGE.replace(/\/$/, "")}/#seed-24`);
+// (A map's link opens straight into Sandbox: no title, no new-game screen.)
+await p.waitForFunction(() => window.woodrail?.mode?.() === "sandbox" && !window.woodrail.title.shown && !!document.querySelector("#loading.done"), null, { timeout: 240000 });
 await p.evaluate(() => Promise.race([window.woodrail.settled(3), new Promise((r) => setTimeout(r, 20000))]));
 
 const idleFrames = () =>
@@ -83,6 +83,8 @@ await p.evaluate(() => {
     const i = w.interaction;
     // Connector refs are id * MAX_CONNECTORS + k (src/track/pieces.ts).
     const c = (id, k) => w.layout.worldConnector(id * 8 + k, { x: 0, z: 0, heading: 0, y: 0, kind: "peg" });
+    // (`__lastWhy`: why the attempt that got furthest stopped. The last one's was only ever off the mat's edge.)
+    let furthest = -1;
     for (let ring = 1; ring < 20; ring++)
       for (let k = 0; k < 16; k++)
         for (const heading of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
@@ -108,7 +110,10 @@ await p.evaluate(() => {
             w.__mine.pieces.push(...ids);
             return { ids };
           }
-          w.__lastWhy = why;
+          if (ids.length > furthest) {
+            furthest = ids.length;
+            w.__lastWhy = why;
+          }
           for (const id of ids.reverse()) w.editor().remove(id);
         }
     return null;

@@ -84,6 +84,7 @@
   "load-in-place": 90,
   "dispatcher": 190,
   "saves": 250,
+  "mode-switch": 100,
   "lost-save": 90,
   "save-safety": 560,
   "stock-levels": 250,
