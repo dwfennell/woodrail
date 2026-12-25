@@ -76,27 +76,31 @@ export async function openGameSave(slots: SlotStore, safety?: SaveSafety): Promi
  * Game mode's autosave: the railway, then (a railway no game is open for, the starter map from a first start, becoming
  * one) its session tagged with the open game, and its progress. Nothing is written while its saves are locked. With
  * `safety`: the write guard first (nothing written when it trips, till the stored game is kept), and a railway that
- * doesn't fit makes room by letting a backup go.
+ * doesn't fit makes room by letting a backup go. False when it still didn't fit: then nothing's written, so the session
+ * and progress kept stay those of the railway kept.
  */
-export function autosaveGame(world: World, slots: SlotStore, session: Omit<SessionData, "slot">, progress: unknown, safety?: SaveSafety): void {
-  if (savesLocked("game")) return;
-  if (!safety) saveToStorage(world, "game");
-  else {
-    if (safety.pending) return;
+export function autosaveGame(world: World, slots: SlotStore, session: Omit<SessionData, "slot">, progress: unknown, safety?: SaveSafety): boolean {
+  if (savesLocked("game")) return true;
+  if (!safety) {
+    if (!saveToStorage(world, "game")) return false;
+  } else {
+    if (safety.pending) return true;
     const data = serializeWorld(world);
     const facts = railFacts(data);
     const trip = safety.guard.check(readSave("game"), facts);
     if (trip) {
       void keepAfterTrip(trip, slots, safety);
-      return;
+      return true;
     }
     const raw = JSON.stringify(data);
-    if (writeSave("game", raw, () => safety.backups.freeOne())) safety.guard.know(raw, facts);
+    if (!writeSave("game", raw, () => safety.backups.freeOne())) return false;
+    safety.guard.know(raw, facts);
   }
   if (slots.openId === null) slots.startUp();
   const slot = slots.openTag();
   saveSession("game", { ...session, ...(slot ? { slot } : {}) });
   saveProgress(progress);
+  return true;
 }
 
 /**

@@ -82,6 +82,7 @@ async function openPage(mode: GameMode = "game") {
     switching: false,
     playing: true,
     world: (loaded?.ok ? loaded.value : buildStarterWorld(mode === "game")) as World,
+    game: null as unknown as { simSeconds: number },
     saving: null as unknown as InstanceType<typeof SaveController>,
     games: null as unknown as InstanceType<typeof GamesController>,
   };
@@ -102,6 +103,7 @@ async function openPage(mode: GameMode = "game") {
     paused: false,
     grabSmall: async () => ({}),
   };
+  p.game = game;
   const host = {
     game,
     hud: { toast: (t: string) => said.push(t), setPaused: () => {} },
@@ -143,6 +145,14 @@ async function usersGame(change: (save: { pieces: { type: string }[] }) => void 
   const s = JSON.parse(stored.get(SAVE)!);
   change(s);
   stored.set(SAVE, JSON.stringify(s));
+}
+
+/** The user's railway as a page has it in play. */
+async function usersWorld(p: Awaited<ReturnType<typeof openPage>>): Promise<World> {
+  const { readMapText } = await import("../persist/bug-map");
+  const r = p.save.deserializeWorld(JSON.parse((await readMapText(userMap))!.keys[SAVE]!));
+  if (!r.ok) throw new Error(r.error);
+  return r.value;
 }
 
 describe("a new game after this page's saves were locked", () => {
@@ -215,5 +225,67 @@ describe("a new game after this page's saves were locked", () => {
     await p.games.newGameBeside({} as never, 7);
     expect(stored.get(SAVE)).toBe(raw);
     expect(p.save.savesLocked("game")).toBe(true);
+  });
+});
+
+describe("storage full", () => {
+  /** Backups to free: two of a game's, and one of another's (its last). */
+  function backups(chars: number): void {
+    const b = (n: number, at: number) => ({ n, at, kind: "load", trains: 0, pieces: 0, coins: 0, chars, hash: "x" });
+    stored.set("woodrail.games.backups.v1", JSON.stringify({ a: [b(2, 2), b(1, 1)], z: [b(1, 1)] }));
+    for (const k of ["a.1", "a.2", "z.1"]) stored.set(`woodrail.games.backup.${k}`, "x".repeat(chars));
+  }
+  const backupsLeft = (): string[] => [...stored.keys()].filter((k) => k.startsWith("woodrail.games.backup.")).sort();
+
+  it("Game: a railway that doesn't fit is said once, and no progress or session newer than the railway kept is written", async () => {
+    const p = await openPage();
+    p.saving.save();
+    const kept = new Map(stored);
+    // (Room for the small keys, not for the railway grown.)
+    quota = size() + 200;
+    p.world = await usersWorld(p);
+    p.coins = 9999;
+    p.saving.save();
+    p.saving.save();
+    for (const k of [SAVE, PROGRESS, `${SAVE}.session`]) expect(stored.get(k), k).toBe(kept.get(k));
+    expect(p.said).toEqual(["Your railway can't be saved: this device's storage is full. Delete a game you don't need in Your games."]);
+    // (Room again: saved, with nothing more said.)
+    quota = Infinity;
+    p.saving.save();
+    expect(pieces()).toBe(267);
+    expect(coins()).toBe(9999);
+    expect(p.said).toHaveLength(1);
+  });
+
+  it("Sandbox: older backups make room for it, never a game's last; with none to let go, said once", async () => {
+    const p = await openPage("sandbox");
+    p.saving.save();
+    backups(3000);
+    quota = size() + 10;
+    p.world.layout.addPiece("straight-216", { x: 60, z: 60, heading: 0 });
+    for (let i = 0; i < 5; i++) p.world.layout.addPiece("straight-216", { x: 60, z: 70 + i * 5, heading: 0 });
+    p.saving.save();
+    expect(pieces("woodrail.autosave.v3")).toBe(p.world.layout.pieceCount);
+    expect(backupsLeft()).toEqual(["woodrail.games.backup.a.2", "woodrail.games.backup.z.1"]);
+    expect(p.said).toEqual([]);
+    const session = stored.get("woodrail.autosave.v3.session");
+    quota = size() + 10;
+    for (let i = 0; i < 5; i++) p.world.layout.addPiece("straight-216", { x: 80, z: 70 + i * 5, heading: 0 });
+    p.game.simSeconds = 2;
+    p.saving.save();
+    p.saving.save();
+    expect(backupsLeft()).toHaveLength(2);
+    expect(stored.get("woodrail.autosave.v3.session")).toBe(session);
+    expect(p.said).toHaveLength(1);
+  });
+
+  it("storage the browser blocks isn't said to be full", async () => {
+    const no = () => {
+      throw new DOMException("blocked", "SecurityError");
+    };
+    vi.stubGlobal("localStorage", { getItem: no, setItem: no, removeItem: no });
+    const p = await openPage();
+    p.saving.save();
+    expect(p.said).toEqual([]);
   });
 });

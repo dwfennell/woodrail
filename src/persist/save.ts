@@ -891,9 +891,20 @@ export function unlockSaves(mode: GameMode): void {
 
 export const savesLocked = (mode: GameMode): boolean => locked.has(mode);
 
-export function saveToStorage(world: World, mode: GameMode = "sandbox"): boolean {
+/** Save a mode's railway (`freeRoom`: `writeSave`). True when it's written. */
+export function saveToStorage(world: World, mode: GameMode = "sandbox", freeRoom?: () => boolean): boolean {
   if (locked.has(mode)) return false;
-  return writeSave(mode, JSON.stringify(serializeWorld(world)));
+  return writeSave(mode, JSON.stringify(serializeWorld(world)), freeRoom);
+}
+
+/** Can storage be read at all? (Not where the browser blocks it: a save that fails there isn't for want of room.) */
+export function storageReads(): boolean {
+  try {
+    localStorage.getItem(STORAGE_KEYS.game);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** The mode's railway as stored (its text), or null. */

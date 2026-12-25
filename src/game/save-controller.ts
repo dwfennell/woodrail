@@ -1,8 +1,9 @@
 import type { Editor } from "../editor/editor";
+import { tr } from "../i18n";
 import { mapText } from "../persist/bug-map";
 import type { EditKind } from "../persist/cloud";
 import { AutosaveGate, autosaveKey } from "../persist/autosave-gate";
-import { savesLocked, saveSession, saveToStorage } from "../persist/save";
+import { savesLocked, saveSession, saveToStorage, storageReads } from "../persist/save";
 import { nameOfLand, PICTURE_MAX_CHARS } from "../persist/slots";
 import { autosaveGame } from "../persist/startup";
 import { showCode } from "../persist/sync-code";
@@ -63,6 +64,8 @@ export class SaveController {
   private readonly activeClock = new ActiveClock();
   /** Saved on the way out of the page already: not again till it's back in view. */
   private savedOnLeaving = false;
+  /** The player was told the railway doesn't fit in this device's storage (once a page: the autosave tries on). */
+  private toldFull = false;
 
   constructor(private readonly host: SaveHost) {}
 
@@ -146,13 +149,16 @@ export class SaveController {
     interaction.flushDraw();
     const session = { clock: game.simSeconds, paused: game.paused, journal: this.host.journal().toJSON() };
     let progressText = "";
+    let fits: boolean;
     if (mode !== "game") {
-      saveToStorage(game.world, mode);
-      saveSession(mode, session);
+      // (No room: Game mode's backups make some, as for its own saves, never a game's last. Still none: the session kept
+      // stays the railway's kept.)
+      fits = saveToStorage(game.world, mode, () => saveSafety.backups.freeOne());
+      if (fits) saveSession(mode, session);
     } else {
       // (The railway, its session tagged with the open game, and its progress: `autosaveGame`.)
       const data = this.host.progress().toJSON();
-      autosaveGame(game.world, slots, { ...session, situations: this.host.situations().toJSON() }, data, saveSafety);
+      fits = autosaveGame(game.world, slots, { ...session, situations: this.host.situations().toJSON() }, data, saveSafety);
       // (Your games' goals and coins for it: now and then.)
       if (performance.now() - this.factsAt > FACTS_EVERY_MS) {
         this.factsAt = performance.now();
@@ -164,6 +170,10 @@ export class SaveController {
       if (this.progressSig !== null && sig !== this.progressSig) cloud?.edited("game", "progress");
       this.progressSig = sig;
       progressText = sig;
+    }
+    if (!fits && !this.toldFull && storageReads()) {
+      this.toldFull = true;
+      saveSafety.say(tr("Your railway can't be saved: this device's storage is full. Delete a game you don't need in Your games."));
     }
     // (Written, unless a kept copy is being made first: then the next autosave writes.)
     if (!saveSafety.pending) this.autosaveGate.saved(this.autosaveNow(progressText), game.sim);

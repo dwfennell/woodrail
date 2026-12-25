@@ -20,7 +20,8 @@ layer stands without the others.
 - **Size.** Copies of all games together stay under `BACKUP_BUDGET` (1.2 M chars, about a quarter of a phone's 5 M
   char localStorage quota). The oldest go first: load copies, then day copies, then kept ones. Each game's newest copy
   goes last. The user's 2026-11-23 game is a 39 K char copy. A backup never stops a save: when an autosave doesn't fit,
-  the oldest copy is let go and the save tried again.
+  the oldest copy is let go and the save tried again, in Sandbox too. Still no room: nothing of the railway is written
+  (no session or progress newer than it), and a toast says so, once a page.
 - **Index.** `woodrail.games.backups.v1` holds `{ [gameId]: Backup[] }`, with when, kind (`load`, `day`, `kept`,
   `replaced`), trains, pieces, coins and size. Each copy is under `woodrail.games.backup.<gameId>.<n>`.
 - **Restore.** ☰ Your games gets **Earlier versions** on each game's row. It lists the copies, newest first, each with
