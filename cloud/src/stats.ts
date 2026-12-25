@@ -7,6 +7,7 @@
  * Any page may send (it's write-only and anonymous, and itch serves every game from one shared origin). A batch is
  * checked and trimmed: a malformed one is turned away, unknown events are skipped, strings are cut short.
  */
+import { readCapped } from "./body";
 
 /** A batch's largest size (bytes). */
 export const MAX_STATS_BYTES = 16 * 1024;
@@ -79,11 +80,11 @@ export async function handleStats(request: Request, env: StatsEnv, cors: Record<
   if (request.method !== "POST") return new Response("Method not allowed", { status: 405, headers: cors });
   const len = Number(request.headers.get("Content-Length") ?? "0");
   if (len > MAX_STATS_BYTES) return new Response("Too large", { status: 413, headers: cors });
-  const body = await request.text();
-  if (body.length > MAX_STATS_BYTES) return new Response("Too large", { status: 413, headers: cors });
+  const bytes = await readCapped(request, MAX_STATS_BYTES);
+  if (!bytes) return new Response("Too large", { status: 413, headers: cors });
   let parsed: unknown;
   try {
-    parsed = JSON.parse(body);
+    parsed = JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return new Response("Not JSON", { status: 400, headers: cors });
   }
