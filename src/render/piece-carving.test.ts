@@ -38,10 +38,10 @@ function fakeWorkerClass(opts: { silent?: boolean } = {}) {
 }
 
 /** track-view, loaded fresh with this Worker in place (it decides at load whether workers can run); one worker. */
-async function trackViewWith(Worker: unknown, carver = true) {
+async function trackViewWith(Worker: unknown, carver = true, build = "") {
   vi.resetModules();
   vi.stubGlobal("Worker", Worker);
-  vi.stubGlobal("__BUILD_ID__", "");
+  vi.stubGlobal("__BUILD_ID__", build);
   vi.stubGlobal("navigator", { hardwareConcurrency: 2 });
   // (The main thread's carver, as the game mostly has it by the time it's wanted: loaded on its own, `carver.ts`.)
   if (carver) await (await import("./carver")).loadCarver();
@@ -65,6 +65,7 @@ async function until(done: () => boolean, max = 40) {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.doUnmock("./piece-cache");
 });
 
 describe("pieces carved in the background", () => {
@@ -115,6 +116,26 @@ describe("pieces carved in the background", () => {
     const before = jobs.length;
     expect(tv.pieceGeometry("bridge", true, 3)).not.toBe(tv.pieceGeometry("bridge", true, 1));
     expect(jobs.length).toBe(before);
+  }, 30_000);
+
+  it("many kinds waited for at once (a map loading): all of them are carved before any taller arches", async () => {
+    vi.useFakeTimers();
+    const { FakeWorker, jobs } = fakeWorkerClass();
+    const { tv } = await carving(FakeWorker, ["switch-3way", "curve-large", "straight-216", "straight-108", "bridge", "ramp"]);
+    const wanted: PieceTypeId[] = ["straight-216", "ramp", "bridge", "curve-large", "straight-108"];
+    let ready = 0;
+    for (const t of wanted) void tv.TrackView.whenBuilt(t).then(() => ready++);
+    await until(() => ready === wanted.length);
+    expect(ready).toBe(wanted.length);
+    const base = (j: PieceJob) => j.levels === (j.type === "bridge" ? 1 : 0);
+    // (The jobs posted by then: the first, before any was asked for, the five, and the one after them.)
+    expect(jobs.slice(0, wanted.length + 1).filter((j) => !base(j))).toEqual([]);
+    // One drawn lifted still brings that kind's other heights up with it, nearest first.
+    tv.pieceGeometry("bridge", false, 3);
+    const asked = jobs.length;
+    await until(() => jobs.length >= asked + 2);
+    expect(jobs[asked]).toEqual({ type: "bridge", levels: 3 });
+    expect(jobs[asked + 1].type).toBe("bridge");
   }, 30_000);
 
   it("a worker that goes silent: what's waited for is carved here, one a frame, each swapped in on its own", async () => {
@@ -182,5 +203,65 @@ describe("pieces carved in the background", () => {
     const { tv } = await carving(undefined, ["straight-216", "bridge"]);
     expect(tv.pieceGeometry("straight-216", false, 0).groups.length).toBeGreaterThan(1);
     expect(tv.pieceGeometry("bridge", false, 2)).not.toBe(tv.pieceGeometry("bridge", false, 1));
+  }, 30_000);
+
+  /** What's written for the next visit, in place of the browser's storage: each write's store and pieces. */
+  function writes() {
+    const kept: { store: string; pieces: string[] }[] = [];
+    vi.doMock("./piece-cache", () => ({
+      loadCached: async () => null,
+      saveCached: async (store: string, _key: string, rs: PieceResult[]) => void kept.push({ store, pieces: rs.map((r) => `${r.type}:${r.levels}`).sort() }),
+    }));
+    return kept;
+  }
+
+  it("a visit cut short keeps the base pieces: written once they're all in, then the arches at the end", async () => {
+    vi.useFakeTimers();
+    const kept = writes();
+    const { FakeWorker, jobs } = fakeWorkerClass();
+    await carving(FakeWorker, ["straight-216", "curve-large", "bridge"]);
+    await until(() => kept.length > 0);
+    expect(kept).toEqual([{ store: "pieces", pieces: ["bridge:1", "curve-large:0", "straight-216:0"] }]);
+    expect(jobs.length).toBeLessThan(6);
+    await until(() => kept.length > 1);
+    await vi.advanceTimersByTimeAsync(1000);
+    // The base pieces aren't written again.
+    expect(kept.slice(1)).toEqual([{ store: "arches", pieces: ["bridge:2", "bridge:3", "bridge:4"] }]);
+  }, 30_000);
+
+  it("a worker that fails part-way: what it made and what's carved here instead are both kept, written once", async () => {
+    vi.useFakeTimers();
+    const kept = writes();
+    const { FakeWorker, jobs } = fakeWorkerClass();
+    class Failing extends FakeWorker {
+      override postMessage(job: PieceJob) {
+        if (jobs.length < 1) super.postMessage(job);
+        else setTimeout(() => this.onerror?.({} as ErrorEvent), JOB_MS);
+      }
+    }
+    const { tv } = await carving(Failing, ["straight-216", "curve-large", "straight-108"]);
+    for (const t of ["straight-216", "curve-large", "straight-108"] as const) tv.pieceGeometry(t, false, 0);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(kept).toEqual([{ store: "pieces", pieces: ["curve-large:0", "straight-108:0", "straight-216:0"] }]);
+    // One wanted later is carved here too, with no write of its own.
+    tv.pieceGeometry("straight-54", false, 0);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(tv.pieceGeometry("straight-54", false, 0).groups.length).toBeGreaterThan(1);
+    expect(kept.length).toBe(1);
+  }, 30_000);
+
+  it("kept under what carves the pieces, not the build's time (a release that leaves the track alone keeps them); nothing in dev", async () => {
+    const keys = async (build: string) => {
+      const asked: string[] = [];
+      vi.doMock("./piece-cache", () => ({ loadCached: async (_: string, key: string) => (asked.push(key), null), saveCached: async () => {} }));
+      const tv = await trackViewWith(undefined, true, build);
+      await tv.TrackView.carveInBackground([]);
+      return asked;
+    };
+    const first = await keys("build-one");
+    expect(first).toHaveLength(2);
+    expect(first[0]).toContain("piece-worker");
+    expect(await keys("build-two")).toEqual(first);
+    expect(await keys("")).toEqual(["", ""]);
   }, 30_000);
 });

@@ -666,7 +666,7 @@ export class Game {
     const t0 = performance.now();
     this.landscapeView.addPlots(bought.slots, this.landAround.ready());
     this.trackChanged();
-    this.depotView.setWorld(this.economy, this.layout);
+    this.depotView.syncSites(this.economy, this.layout);
     // (The plot bought is no longer around: its ruins are the land's now.)
     this.around = this.around.filter((a) => !a.land.grid.plots.some((p) => p.px === px && p.pz === pz));
     this.syncRuins();

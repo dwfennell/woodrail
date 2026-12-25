@@ -613,7 +613,7 @@ export class DepotView {
    */
   /**
    * A catalogue model's parts by asset id (for `CATALOGUE_DRESSING`): null if there's none, undefined while it loads
-   * (the caller redraws the yards once it has: `setWorld`).
+   * (the caller redraws the yards that use it once it has: `redrawYards`).
    */
   catalogueModel: ((asset: string) => { parts: readonly { geometry: BufferGeometry; material: Material }[] } | null | undefined) | null = null;
   building: ((role: DepotRole, depot?: DepotState) => { parts: readonly { geometry: BufferGeometry; material: Material }[]; scale?: number; clock?: string } | null | undefined) | null = null;
@@ -709,6 +709,31 @@ export class DepotView {
     const handles = this.motes.place(this.sites.map((s) => ({ role: s.depot.role, x: s.pose.x, y: s.pose.y ?? 0, z: s.pose.z, heading: s.pose.heading })));
     this.sites.forEach((s, k) => (s.motes = handles[k]));
     for (const key of tiles) this.buildTile(key);
+  }
+
+  /**
+   * Draw again only the yards of the depots `match` picks (a dock shed built, a kind's catalogue model come in): their
+   * static parts and their tiles', every other yard standing as it is. `match` is asked by kind alone too (no `id`),
+   * for the copies held and pictured (`model`) and the rails measured from the yard as it was. True if any was drawn.
+   */
+  redrawYards(match: (yard: { role: DepotRole; id?: number }) => boolean): boolean {
+    for (const [role, parts] of [...this.models]) {
+      if (!match({ role })) continue;
+      for (const g of parts.values()) g.dispose();
+      this.models.delete(role);
+    }
+    for (const key of [...this.rails.keys()]) if (match({ role: key.split("|")[0] as DepotRole })) this.rails.delete(key);
+    const tiles = new Set<number>();
+    for (const site of this.sites) {
+      if (!match(site.depot)) continue;
+      for (const g of site.statics?.parts.values() ?? []) g.dispose();
+      site.statics = undefined;
+      tiles.add(site.tile);
+    }
+    if (tiles.size === 0) return false;
+    this.shape++;
+    for (const key of tiles) this.buildTile(key);
+    return true;
   }
 
   /**

@@ -47,7 +47,7 @@ moves on (an old save is turned away), and say so in the commit: numbers before 
 ### What it measures, per map
 
 - **Load**: a first visit (nothing cached) to ready (the loading cover gone, in play), the first visit's own work after
-  that (tray pictures, track carving: cached per build), then a reload to ready (a returning player).
+  that (tray pictures: cached per build; track carving: cached till what carves it changes), then a reload to ready (a returning player).
 - **Idle**: 20 s with nothing touched: frames drawn and why, main-thread time (% of wall time, throttled), the game's
   own JavaScript (below), the browser's CPU (every process: SwiftShader's drawing lands here), rAF callback time a
   second, DOM writes a second, timers (`interval:5000` is the autosave, `interval:1000` the HUD's once a second). On a
