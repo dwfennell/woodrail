@@ -770,6 +770,31 @@ describe("cloud saves", () => {
       expect(c2.store.getItem("g.save")).toContain("c laid track");
     });
 
+    it("a layout clash won here, but answered past the start-up deadline: the other's earnings are still merged, at the next upload", async () => {
+      const { cloud, server, c, d, code, earn } = await pair();
+      server.t = 2_000_000;
+      earn(d, 1500);
+      await d.sync.flush();
+      cloud.offline = true;
+      server.t = 2_100_000;
+      c.store.setItem("g.save", '{"version":13,"text":"c laid track"}');
+      earn(c, 1060);
+      c.sync.edited("game");
+      await c.sync.flush(true);
+      cloud.offline = false;
+      const c2 = device(cloud, c.store, server, merger);
+      const started = c2.sync.start();
+      c2.sync.cutoff();
+      expect(await started).toEqual({});
+      // (The game started on what storage held: nothing's merged under it.)
+      expect(coinsOf(c2.store)).toBe(1060);
+      server.t = 2_200_000;
+      await c2.sync.flush();
+      expect(c2.notes).toEqual([["game", "both-changed"]]);
+      expect(coinsOf(c2.store)).toBe(1560);
+      expect(JSON.parse((await cloud.keysOf(code, "game"))["g.prog"]).coins).toBe(1560);
+    });
+
     it("a layout clash won here: the railway kept, the other's earnings merged in (taken up live)", async () => {
       const { server, c, d, earn, events, cloud } = await pair();
       // D earns 300 and sends it; C, offline, laid track later (and earned 20).

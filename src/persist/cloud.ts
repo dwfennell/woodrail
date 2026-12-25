@@ -662,6 +662,7 @@ export class CloudSync {
       // is the layout winner's, the earnings both's): then that goes up.
       const both = here && m.dirty;
       if (both) await this.keepBackup(mode, this.bundleHere(mode, m.changedAt));
+      if (when === "start" && this.late) return null; // (the deadline passed as it was packed)
       const merged = both ? this.mergedInto(mode, bundle.keys, "remote") : null;
       if (!this.apply(merged ? { ...bundle, keys: merged } : bundle)) return null;
       this.writeBase(mode, bundle.keys);
@@ -681,7 +682,10 @@ export class CloudSync {
     }
     // This device's wins (a layout edit over progress, or the later): the cloud's is kept aside (dated by when the cloud
     // stored it, on this device's clock), and this one goes up over it.
+    // (Past the start-up deadline the game has read its progress unmerged: left for the next upload, which merges it live.)
+    if (when === "start" && this.late) return null;
     await this.keepBackup(mode, { ...bundle, savedAt: storedAt });
+    if (when === "start" && this.late) return null;
     // (The cloud's progress merged into this one's: the railway is this one's, the earnings both's.)
     const merged = this.mergedInto(mode, Object.fromEntries(this.readKeys(mode)), "local", bundle.keys);
     if (merged && this.apply({ ...bundle, keys: merged }) && when === "before-put") this.onMerged(mode);
