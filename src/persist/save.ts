@@ -916,7 +916,6 @@ export function writeSave(mode: GameMode, raw: string, freeRoom?: () => boolean)
   }
 }
 
-/** True when the mode has an autosave (valid or not: loading says which). */
 /** Where an older save is kept (`backupKey`), not overwritten, when the game turns it away and starts afresh. */
 export const backupKey = (mode: GameMode, version: number): string => `${STORAGE_KEYS[mode]}.backup-v${version}`;
 
@@ -941,6 +940,7 @@ function olderVersion(raw: string): number | null {
   return typeof v === "number" && v < MIGRATES_FROM ? v : null;
 }
 
+/** True when the mode has an autosave (valid or not: loading says which). */
 export function hasSave(mode: GameMode): boolean {
   try {
     return localStorage.getItem(STORAGE_KEYS[mode]) !== null;
@@ -988,12 +988,6 @@ function keepAside(raw: string, key: string): boolean {
   } catch {
     return false;
   }
-}
-
-/** Is there a save under this mode's key that this build can't load (any reason, an older version too)? */
-export function unreadableSave(mode: GameMode): string | null {
-  const r = loadFromStorage(mode);
-  return r && !r.ok ? r.error : null;
 }
 
 /** Game mode: the ids of the goals done, kept beside the game's autosave. */
