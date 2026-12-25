@@ -121,6 +121,12 @@ function largestReach(layout: Layout): number {
 }
 
 /**
+ * No point on a track path lies farther than this (mm) from its piece's pose, on the layout as it is (for
+ * `Layout.queryPieces`): the discs stop `END_INSET` short of a path's ends.
+ */
+export const largestPathReach = (layout: Layout): number => largestReach(layout) + END_INSET;
+
+/**
  * The pieces near a footprint at `pose` that could touch it (every one whose own footprint might reach it), in the
  * layout's order (`Layout.queryPieces`): a superset of what the circles' broad phase keeps, so a check over them
  * finds what a scan of every piece would, and the same one first. (1 mm over, for rounding.)
