@@ -584,7 +584,7 @@ export class DepotCardsController {
       curProgress.coins -= SHED_PRICE;
       d.sheds++;
       hud.setCoins(curProgress.coins);
-      game.depotView.setWorld(game.economy, game.layout);
+      game.depotView.redrawYards((yard) => yard.id === d.id);
       game.invalidate();
       audio.news("done");
       this.harbourShown = "";
