@@ -36,6 +36,10 @@ class FakeCloud implements CloudBackend {
   readonly kinds: EditKind[] = [];
   /** Stored, but the answer never comes (the page closed). */
   hangPuts = false;
+  /** Stored, but the answer's lost on its way (no connection, as the device sees it). */
+  loseAnswers = false;
+  /** Copies fetched. */
+  gets = 0;
   /** The cloud's own clock, when a test has one: copies are stored at its time (`storedAt`). */
   server: { t: number } | null = null;
   reply429 = false;
@@ -51,6 +55,7 @@ class FakeCloud implements CloudBackend {
     return { ok: true, value: (prev ? this.prevs : this.saves).get(`${code}/${mode}`)?.meta ?? null };
   }
   async get(code: string, mode: GameMode, prev = false): Promise<Reply<{ meta: RemoteMeta; bytes: Uint8Array } | null>> {
+    this.gets++;
     if (this.offline) return { ok: false, status: 0 };
     if (this.tooManyTries) return { ok: false, status: 429 };
     return { ok: true, value: (prev ? this.prevs : this.saves).get(`${code}/${mode}`) ?? null };
@@ -73,6 +78,7 @@ class FakeCloud implements CloudBackend {
     });
     this.kinds.push(kind);
     if (this.hangPuts) return new Promise(() => {});
+    if (this.loseAnswers) return { ok: false, status: 0 };
     return { ok: true, value: { storedAt } };
   }
   async keysOf(code: string, mode: GameMode): Promise<Record<string, string>> {
@@ -746,6 +752,90 @@ describe("cloud saves", () => {
       earn(c, 1250);
       await c.sync.flush();
       expect(coinsOf(c.store)).toBe(1280);
+    });
+
+    it("a copy stored whose answer was lost, then another sent as the page hid again: nothing's counted twice", async () => {
+      const { cloud, server, c, code, earn, events } = await pair();
+      server.t = 2_000_000;
+      earn(c, 1100);
+      cloud.loseAnswers = true;
+      await c.sync.flush(true);
+      cloud.loseAnswers = false;
+      // Back, a little more earned, hidden again: turned away (the cloud has the copy before it).
+      server.t = 2_010_000;
+      earn(c, 1102);
+      await c.sync.flush(true);
+      server.t = 2_020_000;
+      await c.sync.flush();
+      expect(coinsOf(c.store)).toBe(1102);
+      expect(events).toEqual([]);
+      expect(JSON.parse((await cloud.keysOf(code, "game"))["g.prog"]).coins).toBe(1102);
+    });
+
+    it("the same, with sends that never got there since (offline a while), and the page started again", async () => {
+      const { cloud, server, c, code, earn } = await pair();
+      server.t = 2_000_000;
+      earn(c, 1100);
+      cloud.loseAnswers = true;
+      await c.sync.flush(true);
+      cloud.loseAnswers = false;
+      cloud.offline = true;
+      for (let i = 1; i <= 10; i++) {
+        server.t += 60_000;
+        earn(c, 1100 + i);
+        await c.sync.flush();
+      }
+      cloud.offline = false;
+      const c2 = device(cloud, c.store, server, merger);
+      await c2.sync.start();
+      server.t += 60_000;
+      await c2.sync.flush();
+      expect(coinsOf(c2.store)).toBe(1110);
+      expect(JSON.parse((await cloud.keysOf(code, "game"))["g.prog"]).coins).toBe(1110);
+    });
+
+    it("its own copy found in the cloud, edited since: a merge after it counts from that copy", async () => {
+      const { cloud, server, c, d, earn } = await pair();
+      server.t = 2_000_000;
+      earn(c, 1100);
+      cloud.loseAnswers = true;
+      await c.sync.flush(true);
+      cloud.loseAnswers = false;
+      server.t = 2_010_000;
+      earn(c, 1102);
+      // C finds its own copy, but the send after it fails; then D takes that copy, earns 5 and sends.
+      cloud.reply429 = true;
+      const gets = cloud.gets;
+      await c.sync.flush();
+      expect(cloud.gets).toBe(gets + 1);
+      cloud.reply429 = false;
+      server.t = 2_020_000;
+      const d2 = device(cloud, d.store, server, merger);
+      await d2.sync.start();
+      earn(d2, 1105);
+      await d2.sync.flush();
+      server.t = 2_030_000;
+      await c.sync.flush();
+      expect(coinsOf(c.store)).toBe(1107);
+    });
+
+    it("a copy sent by a build that remembered only the last one is still known", async () => {
+      const { cloud, server, c, earn } = await pair();
+      server.t = 2_000_000;
+      earn(c, 1100);
+      cloud.loseAnswers = true;
+      await c.sync.flush(true);
+      cloud.loseAnswers = false;
+      const meta = JSON.parse(c.store.getItem("woodrail.cloud.v1")!);
+      meta.modes.game.sentAt = 2_000_000;
+      meta.modes.sandbox.sentAt = 0;
+      c.store.setItem("woodrail.cloud.v1", JSON.stringify(meta));
+      const gets = cloud.gets;
+      const c2 = device(cloud, c.store, server, merger);
+      expect(await c2.sync.start()).toEqual({});
+      expect(cloud.gets).toBe(gets);
+      expect(c2.timers).toHaveLength(0);
+      expect(coinsOf(c2.store)).toBe(1100);
     });
 
     it("a layout clash: the railway is the layout winner's, but the earnings are still merged (CoS)", async () => {

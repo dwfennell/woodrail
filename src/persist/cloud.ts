@@ -31,6 +31,8 @@ export const PROGRESS_EVERY_MS = 60_000;
 export type EditKind = "layout" | "progress";
 /** A bundle no bigger than this goes with `keepalive` as the page closes (browsers allow 64 KB in all). */
 const KEEPALIVE_MAX = 60_000;
+/** Unanswered copies remembered (`ModeMeta.sentAt`): one stored, then offline for a while, a try a round. */
+const SENT_MAX = 20;
 const META_KEY = "woodrail.cloud.v1";
 const backupKey = (mode: GameMode): string => `woodrail.cloud.backup.${mode}`;
 /** The mergeable keys as this device last synced them (sent or taken): what a merge counts each side's change from. */
@@ -106,10 +108,11 @@ interface ModeMeta {
   /** When the cloud stored the copy this device last sent or took, by the cloud's clock (0: not known). */
   remoteStoredAt: number;
   /**
-   * The copy last sent, until the cloud's answer is in (its `savedAt`; 0: none). A copy sent with `keepalive` as the
-   * page closed has no answer here: found in the cloud at the next start, it's known as this device's own.
+   * The copies sent since the cloud last answered one (their `savedAt`s, the last `SENT_MAX`). A copy sent with
+   * `keepalive` as the page closed has no answer here: found in the cloud later, it's known as this device's own, even
+   * with others sent (and turned away) after it. (One number, 0 for none, in an older build's.)
    */
-  sentAt: number;
+  sentAt: number[];
   /** A restore's: the next copy up asks the cloud to keep the one it replaces one step back (`CloudBackend.put`). */
   keepPrev?: boolean;
 }
@@ -596,16 +599,24 @@ export class CloudSync {
     }
     if (remote.savedAt === m.remoteSavedAt) return null;
     // This device's own, sent as its page closed (no answer came back to say so).
-    if (m.sentAt !== 0 && remote.savedAt === m.sentAt) {
-      m.remoteSavedAt = m.sentAt;
+    if (m.sentAt.includes(remote.savedAt)) {
+      const edited = m.changedAt > remote.savedAt;
+      if (edited && this.o.merge?.keys[mode]) {
+        // (Edited since: a merge counts from what went then, so it's asked for.)
+        const own = await this.o.backend.get(code, mode);
+        if (!own.ok || own.value?.meta.savedAt !== remote.savedAt) return null;
+        const went = await this.readBundle(own.value.bytes, mode);
+        if (went) this.writeBase(mode, went.keys);
+      }
+      m.remoteSavedAt = remote.savedAt;
       m.remoteStoredAt = remote.storedAt ?? 0;
-      if (m.changedAt <= m.sentAt) {
+      if (!edited) {
         m.dirty = false;
         m.layout = false;
         // (What went is what's here: nothing was edited since.)
         this.writeBase(mode, Object.fromEntries(this.readKeys(mode)));
       }
-      m.sentAt = 0;
+      m.sentAt = [];
       this.writeMeta();
       return null;
     }
@@ -746,7 +757,7 @@ export class CloudSync {
       const gen = this.gen[mode];
       const savedAt = this.o.now();
       // (Kept before it goes: a page closing won't hear the answer.)
-      m.sentAt = savedAt;
+      m.sentAt = [...m.sentAt, savedAt].slice(-SENT_MAX);
       this.writeMeta();
       const bytes = await gzip(JSON.stringify(bundleOf(mode, savedAt, this.o.saveVersion, keys)));
       // (A layout edit goes with when it was made, on the cloud's clock: QA saw a later edit lose to an earlier one
@@ -759,7 +770,7 @@ export class CloudSync {
         this.known.saw(code, mode, { savedAt, saveVersion: this.o.saveVersion, desc: describeRailway(keys.get(this.o.keys[mode][0])) });
         m.remoteSavedAt = savedAt;
         m.remoteStoredAt = res.value.storedAt;
-        m.sentAt = 0;
+        m.sentAt = [];
         delete m.keepPrev;
         this.sent[mode] = keys;
         this.writeBase(mode, Object.fromEntries(keys));
@@ -948,7 +959,11 @@ export class CloudSync {
       const raw = this.o.storage.getItem(META_KEY);
       const m = raw ? (JSON.parse(raw) as Meta) : null;
       if (m && typeof m.code === "string" && parseCode(m.code) === m.code) {
-        return { code: m.code, modes: { sandbox: { ...freshMode(), ...m.modes?.sandbox }, game: { ...freshMode(), ...m.modes?.game } } };
+        const of = (x: Partial<ModeMeta> | undefined): ModeMeta => {
+          const sent: unknown = x?.sentAt;
+          return { ...freshMode(), ...x, sentAt: Array.isArray(sent) ? sent.filter((t): t is number => typeof t === "number") : typeof sent === "number" && sent > 0 ? [sent] : [] };
+        };
+        return { code: m.code, modes: { sandbox: of(m.modes?.sandbox), game: of(m.modes?.game) } };
       }
       // Off: when each was last edited.
       const at = (x: unknown) => (typeof x === "number" ? x : 0);
@@ -968,7 +983,7 @@ export class CloudSync {
   }
 }
 
-const freshMode = (): ModeMeta => ({ remoteSavedAt: 0, dirty: false, changedAt: 0, layout: false, layoutAt: 0, remoteStoredAt: 0, sentAt: 0 });
+const freshMode = (): ModeMeta => ({ remoteSavedAt: 0, dirty: false, changedAt: 0, layout: false, layoutAt: 0, remoteStoredAt: 0, sentAt: [] });
 
 function bundleOf(mode: GameMode, savedAt: number, saveVersion: number, keys: Map<string, string | null>): CloudBundle {
   const out: Record<string, string> = {};
