@@ -393,9 +393,6 @@ export interface LoadReport {
 
 export const newLoadReport = (): LoadReport => ({ clamped: {}, dropped: {} });
 
-/** How many things a load clamped or dropped. */
-export const reportCount = (r: LoadReport): number => [...Object.values(r.clamped), ...Object.values(r.dropped)].reduce((a, n) => a + n, 0);
-
 /** A schema path as a report's name: the indices left out ("depots.3.piles.0" is "depots.piles"). */
 export const pathName = (path: readonly PropertyKey[]): string => path.filter((k) => typeof k === "string" && !/^\d+$/.test(k)).join(".") || "save";
 
