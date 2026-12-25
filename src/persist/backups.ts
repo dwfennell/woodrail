@@ -269,13 +269,11 @@ export class BackupStore {
 
   /**
    * The least precious copy let go, to make room for a save (an autosave that didn't fit). Never a game's last copy.
-   * False when there's none to let go.
+   * False when there's none to let go, or it wouldn't go (asked again, it'd be the same one, for ever).
    */
   freeOne(): boolean {
     const pick = this.leastPrecious(null, true);
-    if (!pick) return false;
-    this.drop(pick.gameId, pick.n);
-    return true;
+    return !!pick && this.drop(pick.gameId, pick.n);
   }
 
   /** Each kind's copies past `KEEP` let go, the oldest first. */
@@ -291,8 +289,7 @@ export class BackupStore {
   private fitBudget(keep: { gameId: string; n: number } | null): void {
     while (this.totalChars() > this.budget) {
       const pick = this.leastPrecious(keep, true) ?? this.leastPrecious(keep, false);
-      if (!pick) return;
-      this.drop(pick.gameId, pick.n);
+      if (!pick || !this.drop(pick.gameId, pick.n)) return;
     }
   }
 
@@ -314,11 +311,13 @@ export class BackupStore {
     return all[0] ? { gameId: all[0].gameId, n: all[0].b.n } : null;
   }
 
-  private drop(gameId: string, n: number): void {
-    this.remove1(backupDataKey(gameId, n));
+  /** A copy let go. False: it's still there, or still listed (storage that takes no writes: a newer tab's). */
+  private drop(gameId: string, n: number): boolean {
+    const key = backupDataKey(gameId, n);
+    this.remove1(key);
     const i = this.index();
     i[gameId] = (i[gameId] ?? []).filter((b) => b.n !== n);
-    this.writeIndex(i);
+    return this.writeIndex(i) && this.get(key) === null;
   }
 
   /** Write a copy, letting go of others (not this game's newest) while there's no room. False: it didn't fit. */
@@ -330,8 +329,7 @@ export class BackupStore {
       } catch {
         this.remove1(key);
         const pick = this.leastPrecious({ gameId, n }, true);
-        if (!pick) return false;
-        this.drop(pick.gameId, pick.n);
+        if (!pick || !this.drop(pick.gameId, pick.n)) return false;
       }
     }
     return false;

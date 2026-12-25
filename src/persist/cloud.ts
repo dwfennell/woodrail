@@ -149,8 +149,11 @@ export interface CloudSlots {
   parkOpen(mode: GameMode): Promise<boolean>;
 }
 
-/** `tries`: the cloud turned the lookup away (too many tries from this connection a minute: wrong codes count most). */
-export type UseCodeResult = { ok: true; took: GameMode[] } | { ok: false; error: "malformed" | "nothing" | "offline" | "newer" | "tries" };
+/**
+ * `tries`: the cloud turned the lookup away (too many tries from this connection a minute: wrong codes count most).
+ * `elsewhere`: the railways here are another page's now (`CloudOptions.stopped`).
+ */
+export type UseCodeResult = { ok: true; took: GameMode[] } | { ok: false; error: "malformed" | "nothing" | "offline" | "newer" | "tries" | "elsewhere" };
 
 export interface CloudOptions {
   /** How progress is merged (none: a conflict is always one copy or the other). */
@@ -164,7 +167,10 @@ export interface CloudOptions {
   saveVersion: number;
   /** Turn on by itself the first time the player builds (`autoOn`), unless they turned it off. */
   auto?: boolean;
-  /** The railways here are another page's now (a newer tab: `page-claim.ts`): nothing more is sent from this one. */
+  /**
+   * The railways here are another page's now (a newer tab: `page-claim.ts`): nothing more is sent from this one, and
+   * nothing the player asks of it is done (storage would take none of it).
+   */
   stopped?: () => boolean;
   /** Asked to make room when a backup doesn't fit (a game's earlier version let go: `BackupStore.freeOne`). False: none to let go. */
   freeRoom?: (() => boolean) | null;
@@ -325,9 +331,9 @@ export class CloudSync {
     if (leaving) this.writeMeta();
   }
 
-  /** Turn cloud saves on with a new code: both railways go up now. Null if something else is under way. */
+  /** Turn cloud saves on with a new code: both railways go up now. Null if something else is under way, or `stopped`. */
   async enable(): Promise<string | null> {
-    if (this.working) return null;
+    if (this.working || this.o.stopped()) return null;
     this.working = true;
     try {
       const code = this.newCodeHere();
@@ -408,7 +414,8 @@ export class CloudSync {
    * same rules: the one edited later wins, the other kept as the backup) and taken into storage if it wins. `changed`:
    * storage now holds another railway (the game starts again on it).
    */
-  async takeNewer(mode: GameMode): Promise<{ ok: true; changed: boolean; note: SyncNote } | { ok: false; error: "offline" | "newer" | "busy" }> {
+  async takeNewer(mode: GameMode): Promise<{ ok: true; changed: boolean; note: SyncNote } | { ok: false; error: "offline" | "newer" | "busy" | "elsewhere" }> {
+    if (this.o.stopped()) return { ok: false, error: "elsewhere" };
     const code = this.meta.code;
     if (!code || this.working || this.busy.has(mode)) return { ok: false, error: "busy" };
     this.working = true;
@@ -419,6 +426,7 @@ export class CloudSync {
       if (!head.ok) return { ok: false, error: "offline" };
       if (head.value && head.value.saveVersion > this.o.saveVersion) return { ok: false, error: "newer" };
       const note = await this.reconcile(code, mode, "asked");
+      if (this.o.stopped()) return { ok: false, error: "elsewhere" };
       if (note === "newer") return { ok: false, error: "newer" };
       return { ok: true, changed: !sameKeys(before, this.readKeys(mode)), note: note === "wait" ? null : note };
     } finally {
@@ -433,12 +441,15 @@ export class CloudSync {
    * device's railway.
    */
   async useCode(typed: string): Promise<UseCodeResult> {
+    if (this.o.stopped()) return { ok: false, error: "elsewhere" };
     const code = parseCode(typed);
     if (!code) return { ok: false, error: "malformed" };
     if (this.working) return { ok: false, error: "offline" };
     this.working = true;
     try {
-      return await this.takeCode(code);
+      const res = await this.takeCode(code);
+      // (A newer tab took the railways meanwhile: that's why, not the cloud.)
+      return !res.ok && this.o.stopped() ? { ok: false, error: "elsewhere" } : res;
     } finally {
       this.working = false;
     }
@@ -489,6 +500,7 @@ export class CloudSync {
    * first, and says so). The railways stay, here and in the cloud.
    */
   disable(): void {
+    if (this.o.stopped()) return;
     if (this.timer !== null) this.o.clearTimer(this.timer);
     this.timer = null;
     const edited = (m: GameMode) => ({ ...freshMode(), changedAt: this.meta.modes[m].changedAt });
@@ -515,7 +527,7 @@ export class CloudSync {
 
   /** The mode's backup becomes its railway, and the railway its backup (so a restore can be undone the same way). */
   async restore(mode: GameMode): Promise<boolean> {
-    if (this.working) return false;
+    if (this.working || this.o.stopped()) return false;
     this.working = true;
     try {
       const b = this.readBackup(mode);
@@ -554,7 +566,7 @@ export class CloudSync {
    */
   async restoreEarlier(mode: GameMode): Promise<boolean> {
     const code = this.meta.code;
-    if (!code || this.working) return false;
+    if (!code || this.working || this.o.stopped()) return false;
     this.working = true;
     try {
       const got = await this.o.backend.get(code, mode, true);
@@ -900,6 +912,8 @@ export class CloudSync {
       return false;
     }
     for (;;) {
+      // (Asked each time round, as `writeSave` does: a newer tab has the railways, and no making room helps.)
+      if (this.o.stopped()) return false;
       try {
         this.o.storage.setItem(backupKey(mode), raw);
         return true;

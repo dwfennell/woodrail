@@ -1049,6 +1049,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
             mode: () => "game",
             reload: () => reloadInto(hasSave("game") ? "game" : "sandbox"),
             toast: (m) => hud.toast(m),
+            elsewhere: () => saving.elsewhere(true),
             where: cloudWhere,
           });
           title.root.classList.add("cloud-open");
@@ -1114,6 +1115,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     cloudNotes,
     showTitleCards: () => showTitleCards(),
     play: (next, fresh) => play(next, fresh),
+    openElsewhere: () => void saving.elsewhere(true),
   });
 
   /** Paused or not when the title came up (the game pauses behind the title, so the still backdrop costs nothing). */
@@ -2458,6 +2460,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         reloadInto(mode);
       },
       toast: (m) => hud.toast(m),
+      elsewhere: () => saving.elsewhere(true),
       where: cloudWhere,
     });
     hud.addCloudItem(() => card.show());

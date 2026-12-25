@@ -13,6 +13,8 @@ export interface TitleHost {
   readonly showTitleCards: () => void;
   /** Start playing a mode from its save. */
   readonly play: (next: GameMode, fresh: boolean) => void;
+  /** The railway is a newer tab's now: its card. */
+  readonly openElsewhere: () => void;
 }
 
 /**
@@ -60,6 +62,7 @@ export class TitleController {
     const offline = "Can't reach the cloud right now. Try again soon.";
     if (offer.current) {
       const res = await cloud.takeNewer(offer.mode);
+      if (!res.ok && res.error === "elsewhere") return this.host.openElsewhere();
       if (!res.ok) return res.error === "offline" ? offline : res.error === "newer" ? "Saved by a newer Woodrail: reload the page to update, then try again" : "Still saving: try again in a moment";
       if (res.changed) {
         try {
@@ -80,6 +83,7 @@ export class TitleController {
       reloadInto(res.took.includes(offer.mode) ? offer.mode : (res.took[0] ?? offer.mode));
       return;
     }
+    if (res.error === "elsewhere") return this.host.openElsewhere();
     if (res.error === "nothing") {
       cloud.known.forget(offer.code);
       // (Redrawn a moment later: the message is read first.)

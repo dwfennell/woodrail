@@ -1081,6 +1081,34 @@ describe("cloud saves", () => {
       expect(a2.sync.backupOf("sandbox")).not.toBeNull();
     });
 
+    it("a newer tab taking the railway meanwhile: no more room is asked for, and nothing's taken", async () => {
+      const { cloud, a } = await clash();
+      let stopped = false;
+      let asked = 0;
+      const sync = new CloudSync({
+        backend: cloud,
+        storage: a.store,
+        keys: KEYS,
+        saveVersion: 13,
+        stopped: () => stopped,
+        // (As if a backup went each time. Asked for ever, the page hung.)
+        freeRoom: () => {
+          if (++asked > 50) throw new Error("asked for ever");
+          return true;
+        },
+        setTimer: () => 0,
+        clearTimer: () => {},
+      });
+      const setItem = a.store.setItem.bind(a.store);
+      a.store.setItem = (k, v) => {
+        if (noBackup(k)) stopped = true;
+        setItem(k, v);
+      };
+      expect(await sync.takeNewer("sandbox")).toEqual({ ok: false, error: "elsewhere" });
+      expect(asked).toBe(1);
+      expect(a.store.getItem("s.save")).toContain("a's change");
+    });
+
     it("this one the later: it goes up, and the cloud's isn't said to be kept", async () => {
       const { cloud, code, a } = await clash();
       a.clock.t = 5_000_000;
