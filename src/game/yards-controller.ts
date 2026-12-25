@@ -77,6 +77,8 @@ export class YardsController {
   /** Catalogue models yards are waiting for (`fetchForYards`), and those come in since the yards were last drawn with any. */
   private readonly yardsLoading = new Set<string>();
   private readonly yardsCame = new Set<string>();
+  /** Those that couldn't be fetched, each with the one timer that asks again (`YARD_MODEL_RETRY_MS`). */
+  private readonly yardsRetry = new Map<string, ReturnType<typeof setTimeout>>();
   /** Industries placed or moved: give new ones their depots, and redraw the yards where they stand. */
   private industryKey = "";
   /** How the yards look (`industriesChanged`), as last drawn: null, never drawn by it. */
@@ -246,7 +248,7 @@ export class YardsController {
    */
   private fetchForYards(asset: string): void {
     const { game } = this.host;
-    const { yardsLoading, yardsCame } = this;
+    const { yardsLoading, yardsCame, yardsRetry } = this;
     if (yardsLoading.has(asset)) return;
     yardsLoading.add(asset);
     const done = () => {
@@ -257,10 +259,21 @@ export class YardsController {
       const uses = (role: DepotRole) => (role === "school" ? Object.values(SCHOOL_MODELS).some((s) => came.has(drawnKey(s.asset))) : !!CATALOGUE_DRESSING[role]?.some((d) => came.has(d.asset)));
       if (came.size > 0 && game.depotView.redrawYards((yard) => uses(yard.role))) game.invalidate();
     };
-    // (One that couldn't be fetched: its yards keep their stand-ins, and it's asked for again in a while.)
+    // (One that couldn't be fetched: its yards keep their stand-ins, and it's asked for again in a while, by one timer
+    // however many yards asked meanwhile.)
     void game.propLibrary.load(asset).then(
-      () => (yardsCame.add(asset), done()),
-      () => (done(), setTimeout(() => this.fetchForYards(asset), YARD_MODEL_RETRY_MS)),
+      () => {
+        clearTimeout(yardsRetry.get(asset));
+        yardsRetry.delete(asset);
+        yardsCame.add(asset);
+        done();
+      },
+      () => {
+        done();
+        if (yardsRetry.has(asset)) return;
+        const again = () => (yardsRetry.delete(asset), this.fetchForYards(asset));
+        yardsRetry.set(asset, setTimeout(again, YARD_MODEL_RETRY_MS));
+      },
     );
   }
 
