@@ -9,6 +9,8 @@
 //             and that's kept over a reload.
 //   de fr es  each language's draft on the same three screens: nothing cut off, no sentence with a gap left open;
 //             ☰ says the words are a machine's, and a report of a mistake from there says the language.
+//   cards-…   the cards (an engine's, a wagon's, a signal's, land, a warehouse's, the workshop's, a boat's, …) in each
+//             language and the pseudo-language (xx): the same checks.
 //
 // Harness shortcuts (named, none of them what's tested): a new Sandbox by its map's link, the cards opened by the game's
 // own calls (a tap on the map is other suites'), and the train put down by the sim.
@@ -22,9 +24,9 @@ const e2e = boot("languages", { out: process.argv[2], port: 5431 });
 const { check, suite, OUT } = e2e;
 const PHONE = { viewport: { width: 360, height: 740 }, touch: true, hash: "#seed-24" };
 
-/** The words of what's inside `root`: each element's own text and its spoken names, and the boxes that can't hold them. */
-const read = (p, root) =>
-  p.evaluate((root) => {
+/** The words of what's inside `root`: each element's own text and its spoken names, and the boxes that can't hold them. `later`: parts left out. */
+const read = (p, root, later = "") =>
+  p.evaluate(({ root, later }) => {
     const box = document.querySelector(root);
     const said = [];
     const words = [];
@@ -33,13 +35,15 @@ const read = (p, root) =>
     /** In a row that scrolls sideways (the tray's), out of sight isn't out of place. */
     const scrolls = (e) => { for (let a = e.parentElement; a && a !== document.body; a = a.parentElement) if (a.scrollWidth > a.clientWidth + 1 && /auto|scroll/.test(getComputedStyle(a).overflowX)) return true; return false; };
     for (const e of [box, ...box.querySelectorAll("*")]) {
+      // (What isn't moved to `tr` yet, or is a name.)
+      if (later && e.closest(later)) continue;
       const own = [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join("").trim();
       push(own);
       push(e.title);
       const label = e.getAttribute("aria-label");
       if (label !== e.title) push(label);
       const r = e.getBoundingClientRect();
-      if (!own || r.width === 0) continue;
+      if (!own || !/\p{L}/u.test(own) || r.width === 0) continue;
       words.push(own);
       const range = document.createRange();
       range.selectNodeContents(e);
@@ -47,8 +51,9 @@ const read = (p, root) =>
       const why = t.right > r.right + 1 || t.left < r.left - 1 ? "out of its box" : (r.right > innerWidth + 0.5 || r.left < -0.5) && !scrolls(e) ? "off the screen" : e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== "visible" ? "cut off" : "";
       if (why) tight.push(`${why}: ${own}`);
     }
+    if (box.scrollWidth > box.clientWidth + 1) tight.push(`wider than its card: ${box.scrollWidth} in ${box.clientWidth}`);
     return { said, words, tight };
-  }, root);
+  }, { root, later });
 
 /** A new Sandbox, its map's sawmill joined to nothing, and a train of the wrong wagons at the forest yard. */
 async function open(query) {
@@ -107,6 +112,117 @@ async function screens(p, tag) {
   return out;
 }
 
+/**
+ * The cards: an engine's whole card and a wagon's, the swap and paint sheets, a signal's and a track piece's, a
+ * warehouse's goods; and, with made-up contents drawn by the game's own card code (Game mode's, which a Sandbox hasn't:
+ * a harness shortcut), the land card, the workshop's, a boat's and the power and harbour lines.
+ */
+async function cards(p, tag) {
+  const out = {};
+  const take = async (name, root, later) => {
+    await e2e.frames(p);
+    await e2e.settle(p);
+    await e2e.calm(p);
+    await p.evaluate((root) => document.querySelector(root).querySelector(".make-now")?.scrollIntoView(), root);
+    out[name] = await read(p, root, later);
+    await e2e.shot(p, `${tag}-card-${name.replaceAll(" ", "-")}`);
+  };
+  const ids = await p.evaluate(() => {
+    const w = window.woodrail;
+    const forest = w.economy.allDepots().find((d) => d.role === "forest");
+    w.hud.hideCards();
+    let car = [...w.sim.trains()][0]?.cars;
+    if (!car) {
+      const r = w.sim.addTrain(["engine", "hopper"], { pieceId: forest.pieceId, pathIndex: 0, reversed: false, s: 180 });
+      if (r.kind !== "placed") throw new Error(`no train: ${r.kind}`);
+      car = w.sim.getTrain(r.trainId).cars;
+    }
+    return { engine: car[0].id };
+  });
+  await p.evaluate((id) => window.woodrail.interaction.openEngineCard(id), ids.engine);
+  await e2e.until(p, () => document.querySelector(".engine-status")?.textContent);
+  // (Its route's row is the lines' slice.)
+  await take("engine", ".engine-card", ".engine-extra, .engine-name");
+  await e2e.tap(p, ".engine-card .swap-engine");
+  await e2e.until(p, () => document.querySelector(".engine-sheet:not([hidden]) .engine-choice"));
+  await take("swap engine", ".engine-sheet");
+  await p.evaluate(() => (document.querySelector(".engine-sheet .close").click(), window.woodrail.hud.hideCards()));
+  await p.evaluate(async (engine) => {
+    const { PaintSheet } = await import("/src/ui/paint-sheet.ts");
+    const progress = { coins: 100, learned: new Set(["paint"]), towns: new Map(), research: { held: new Map(), current: null, queue: [] } };
+    const s = new PaintSheet({ paint: () => false, progress: () => progress, liveryOf: () => "", nameOf: () => "Elder", ownOpen: () => true, wagonsOf: () => [2, 3], pots: () => 1, paintOwn: () => false });
+    s.show(engine);
+    window.__sheet = s;
+  }, ids.engine);
+  await take("paint", ".paint-sheet:not([hidden])");
+  await p.evaluate(() => window.__sheet.root.remove());
+
+  await p.evaluate(() => window.woodrail.hud.showCarCard());
+  await take("wagon", ".car-card");
+  await p.evaluate(async () => {
+    const w = window.woodrail;
+    const { connectorRef } = await import("/src/track/index.ts");
+    w.hud.hideCards();
+    // (Two straights end to end, put down by the layout, and a signal on their joint.)
+    const at = w.layout.getPiece(w.economy.allDepots().find((d) => d.role === "forest").pieceId).pose;
+    const [, b] = [0, 216].map((x) => w.layout.addPiece("straight-216", { x: at.x + x, z: at.z + 700, heading: 0 }));
+    w.interaction.selectMark(w.layout.addSignal(connectorRef(b, 0)));
+  });
+  await take("signal", ".piece-card");
+  await p.evaluate(() => window.woodrail.hud.showGroupCard(3, true));
+  await take("pieces picked", ".piece-card");
+
+  await p.evaluate(async () => {
+    const { hud } = window.woodrail;
+    hud.hideCards();
+    const fact = (await import("/src/game/map-sites.ts")).landFacts(window.woodrail.landscape);
+    hud.setLandCard({ job: "add", coins: 40, note: null, plot: { facts: fact.facts, hidden: true }, price: 900, square: null, steps: [] });
+  });
+  await take("land", ".land-card");
+  await p.evaluate(() => window.woodrail.hud.setLandCard({ job: "lower", coins: 40, note: null, plot: null, price: null, square: { height: 3, price: 400, total: 900 }, steps: [200, 300, 400] }));
+  await take("lower a hill", ".land-card");
+  await p.evaluate(() => window.woodrail.hud.setLandCard(null));
+
+  // A warehouse's goods and the workshop's list, in a place's card.
+  await p.evaluate(async (role) => {
+    const w = window.woodrail;
+    w.interaction.openDepotCard(w.economy.allDepots().find((d) => d.role === role).id);
+    const text = await import("/src/game/warehouse-text.ts");
+    const { say } = await import("/src/i18n/index.ts");
+    w.hud.updateDepotCard([], true, false, "", false, say(text.STORE_HELP));
+    w.hud.setStore({ rows: [{ kind: "flour", count: 3, cap: 12, mode: "in", listed: true, level: 6, most: 12 }, { kind: "furniture", count: 0, cap: 12, mode: "both", listed: true, level: 0, most: 12 }], others: "off", addable: ["coal"] });
+  }, "sawmill");
+  await take("warehouse", ".depot-card");
+  await p.evaluate(async () => {
+    const w = window.woodrail;
+    w.hud.setStore(null);
+    const { WorkshopPanel } = await import("/src/ui/workshop-panel.ts");
+    const { thingName } = await import("/src/game/things.ts");
+    const { goodsName } = await import("/src/economy/cargo.ts");
+    const box = w.hud.depotExtra;
+    box.hidden = false;
+    const row = (id, more) => ({ id, label: thingName(id), cost: "3🪵", have: 1, queued: 0, shelf: "Track", ...more });
+    new WorkshopPanel(box, { order() {}, cancel() {} }).show({ label: thingName("piece:switch"), fill: 0.4, waiting: "3🪵" }, [row("piece:switch", { queued: 2 }), row("car:timber", { shelf: "Trains" })], {
+      takesAll: false, keeps: 8, keptFor: thingName("piece:depot-mill"), cap: 30, school: true,
+      keepRows: [{ kind: "planks", label: goodsName("planks"), n: 7, set: true, max: 30 }, { kind: "iron", label: goodsName("iron"), n: 30, set: false, max: 30, all: true }],
+    });
+  });
+  await take("workshop", ".depot-card");
+  await p.evaluate(async () => {
+    const w = window.woodrail;
+    w.hud.hideCards();
+    const { BoatCard } = await import("/src/ui/boat-card.ts");
+    const { tr } = await import("/src/i18n/index.ts");
+    const c = new BoatCard({ close() {}, plan() {}, cycleStop() {}, removeStop() {}, goStop() {}, history() {} });
+    c.el.classList.add("e2e-boat");
+    w.hud.addCard(c.el);
+    c.show({ id: 1, name: "42", barges: 2, maxBarges: 3, load: tr("Empty: barges carry any goods"), status: tr("Going to {place}", { place: "42" }), stops: [{ label: "1", action: "both", current: true }, { label: "2", action: "drop", current: false }], planning: false, more: tr("More barges: build them at a boatyard (each carries 4 loads)."), going: true });
+  });
+  await take("boat", ".e2e-boat");
+  await p.evaluate(() => document.querySelector(".e2e-boat").remove());
+  return out;
+}
+
 /** ☰'s one item that's for us, not players: only in a page that can take our own debugging reports. */
 const OURS = /^Send (to Claude…|what you see, your railway and a note to Claude, for debugging)$/;
 /** The same three screens in a language's draft: nothing cut off, nor a sentence with a gap left open. */
@@ -155,18 +271,34 @@ suite.add("english", async () => {
   await e2e.close(p);
 });
 
+// (What isn't a sentence: numbers, pictures, ✕, and Language, said in English too for a player who can't read the rest.)
+const plain = (s) => {
+  if (NAMES.includes(s)) return "";
+  let bare = s.replace("(Language)", "");
+  for (let was = ""; was !== bare; ) [was, bare] = [bare, bare.replace(/⟦[^⟦⟧]*⟧/g, "")];
+  // (A sentence cut in two, over a card's title and the line under it: each half has one of its brackets.)
+  return bare.replace(/^[^⟦⟧]*⟧|⟦[^⟦⟧]*$/g, "");
+};
+/** The English left in a screen's words, in the pseudo-language. */
+const englishLeft = (screen) => screen.said.filter((s) => /[A-Za-z]{2}/.test(plain(s)) && !OURS.test(s));
+
+/** The cards, in each language and the pseudo-language. */
+for (const lang of ["de", "fr", "es", "xx"])
+  suite.add(`cards-${lang}`, async () => {
+    const p = await open(`?lang=${lang}`);
+    for (const [name, screen] of Object.entries(await cards(p, lang))) {
+      check(`${lang}, ${name}: nothing cut off or pushed out at 360 px`, screen.said.length > 0 && screen.tight.length === 0, screen.tight.join(" | "));
+      check(`${lang}, ${name}: every {name} filled in`, !screen.said.some((x) => /[{}]/.test(x)), screen.said.filter((x) => /[{}]/.test(x)).join(" | "));
+      if (lang === "xx") check(`${name}: no English left`, englishLeft(screen).length === 0, englishLeft(screen).join(" | "));
+    }
+    await e2e.close(p);
+  });
+
 suite.add("pseudo", async () => {
   const p = await open("?lang=xx");
   const out = await screens(p, "pseudo");
-  // (What isn't a sentence: numbers, pictures, ✕, and Language, said in English too for a player who can't read the rest.)
-  const plain = (s) => {
-    if (NAMES.includes(s)) return "";
-    let bare = s.replace("(Language)", "");
-    for (let was = ""; was !== bare; ) [was, bare] = [bare, bare.replace(/⟦[^⟦⟧]*⟧/g, "")];
-    return bare;
-  };
   for (const [name, screen] of Object.entries(out)) {
-    const left = screen.said.filter((s) => /[A-Za-z]{2}/.test(plain(s)) && !OURS.test(s));
+    const left = englishLeft(screen);
     check(`${name}: no English left`, screen.said.length > 0 && left.length === 0, left.join(" | "));
     check(`${name}: nothing cut off or pushed out at 360 px`, screen.tight.length === 0, screen.tight.join(" | "));
   }

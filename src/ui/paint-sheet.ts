@@ -76,7 +76,7 @@ export class PaintSheet {
   private draw(): void {
     const p = this.on.progress();
     const current = this.on.liveryOf(this.carId);
-    const name = this.on.nameOf(this.carId) || "this engine";
+    const name = this.on.nameOf(this.carId) || tr("this engine");
     const panel = document.createElement("div");
     panel.className = "gs-panel paint-panel";
     const head = document.createElement("div");

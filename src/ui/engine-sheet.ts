@@ -47,7 +47,7 @@ export class EngineSheet {
   }
 
   private draw(): void {
-    const name = this.on.nameOf(this.carId) || "this train";
+    const name = this.on.nameOf(this.carId) || tr("this train");
     const panel = document.createElement("div");
     panel.className = "gs-panel engine-panel";
     const head = document.createElement("div");

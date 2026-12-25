@@ -479,6 +479,10 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* Editing the line: the line alone (its load, status, Go and tools go). */
 /* A line with a train too many: Remove is the quick fix the status names ("…, or remove a train"), ringed. */
 .engine-actions > .chip.remove.suggested { box-shadow: inset 0 0 0 2.5px var(--stamp-red), 0 0 0 3px var(--beech-hi), 0 0 0 6px var(--yellow); }
+/* (Words are longer in other languages than English: its row of tools goes on to a second line, rather than cut them.) */
+html:not([lang="en"]) .engine-actions { flex-wrap: wrap; }
+html:not([lang="en"]) .engine-actions > .chip { min-width: max-content; }
+html:not([lang="en"]) .engine-actions .engine-actions-gap { display: none; }
 /* Go and Stop: the train's big painted block; the mark and the word share one centre line. */
 .chip.go { width: 150px; height: 58px; font-size: 24px; display: inline-flex; align-items: center; justify-content: center; gap: 10px; line-height: 1; color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.35); background: var(--sheen), var(--green); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -5px 0 var(--green-cut), 0 5px 5px -2px rgba(40, 22, 6, 0.45); }
 .chip.go.stop { color: var(--paint-ink); background: var(--sheen), var(--red); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), inset 0 -5px 0 var(--red-cut), 0 5px 5px -2px rgba(40, 22, 6, 0.45); }
@@ -1322,10 +1326,12 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .depot-extra > .yard-mode:first-child { margin-top: 6px; }
 .depot-yard { align-self: stretch; display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
 .yard-mode .chip { flex: 1 1 0; min-width: 0; padding: 0 8px; white-space: nowrap; }
+html:not([lang="en"]) .yard-mode .chip { white-space: normal; line-height: 1.15; }
 .yard-hint { font-size: 12px; font-weight: 700; color: #7a5532; text-align: center; text-wrap: balance; }
 /* The workshop's keep steppers (while it shares): "Keeps − 7 + planks", Auto while you've set it. 44 px buttons. */
 .keep-rows { display: flex; flex-direction: column; gap: 4px; }
 .keep-row { display: flex; align-items: center; justify-content: center; gap: 6px; font-weight: 700; color: #4a3220; }
+html:not([lang="en"]) .keep-row { flex-wrap: wrap; }
 .keep-row .chip { flex: none; min-width: 44px; padding: 0 10px; }
 .keep-row .keep-n { min-width: 2.2em; text-align: center; font-size: 18px; font-variant-numeric: tabular-nums; }
 .keep-row .keep-kind { min-width: 3.2em; }
@@ -1343,6 +1349,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .store-line { display: flex; align-items: center; gap: 4px; min-width: 0; }
 .store-name { font-size: 14px; font-weight: 800; color: #3a2a1c; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .store-sub { font-size: 12px; font-weight: 700; color: #5e4128; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html:not([lang="en"]) :is(.store-name, .store-sub) { white-space: normal; }
 .store-row.closed .store-sub { color: #b0391f; }
 .store-modes { flex: none; display: flex; gap: 4px; }
 /* A good's Keep stocked line under its row (spec 2026-11-30-stock-levels.md): held/level, then − and +, 44 px each. */
@@ -2757,6 +2764,7 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .boat-stop.next .boat-stop-num { color: var(--paint-ink); background: var(--line, #2f6db5); box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.25); }
 .boat-stop-name { min-width: 0; font-size: 15px; font-weight: 800; line-height: 1.2; color: var(--wood-ink); overflow-wrap: anywhere; }
 .boat-stop .boat-stop-action { width: 136px; min-width: 0; height: 40px; padding: 0 8px; font-size: 13px; white-space: nowrap; }
+html:not([lang="en"]) .boat-stop .boat-stop-action { white-space: normal; line-height: 1.1; }
 /* (40 px drawn, a finger's 44 to tap: 2 px above and below in the tile's padding) */
 .boat-stop .boat-stop-action::after { content: ""; position: absolute; inset: -2px 0; }
 .boat-stop .boat-stop-action { position: relative; }

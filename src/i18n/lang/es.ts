@@ -1604,6 +1604,8 @@ const es: Language = {
     "Restore it for half the price of a new one": "Restáuralo a mitad de precio",
     "Restore them for half the price of new ones": "Restáuralos a mitad de precio",
     "track": "vía",
+    "this train": "este tren",
+    "this engine": "esta locomotora",
   },
 };
 export default es;

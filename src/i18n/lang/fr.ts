@@ -1606,6 +1606,8 @@ const fr: Language = {
     "Restore it for half the price of a new one": "À restaurer à moitié prix",
     "Restore them for half the price of new ones": "À restaurer à moitié prix",
     "track": "de la voie",
+    "this train": "ce train",
+    "this engine": "cette locomotive",
   },
 };
 export default fr;

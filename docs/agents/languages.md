@@ -10,7 +10,8 @@ How text gets into the game, and how it's translated. The design: `docs/superpow
   a language, nor one left there for English that's gone. `-- --unmoved hud` lists a file's old ones.
 - **Translate** in `src/i18n/lang/<code>.ts`. Look at where the sentence is said (`--todo` gives the file and line). Then read
   it again on its own another time: no one checks it before players do.
-- **See it:** `?lang=de` in the link; `npm run e2e:languages` for its fit at 360 px.
+- **See it:** `?lang=de` in the link; `npm run e2e:languages` for its fit at 360 px: add a new card to its `cards`. Words too
+  long for a row wrap in every language but English: `html:not([lang="en"])` in `src/style.css`.
 - **A player reports a mistake:** the report says the language. Fix the sentence, and look for the same mistake elsewhere.
 
 ## Voice
@@ -59,3 +60,7 @@ Avoid a pronoun for a good or a place ("it", "them"): its gender changes with th
 | on, off (a setting) | an, aus | activé, désactivé | activado, desactivado | agrees with its word |
 | Cloud save | Cloud-Speicher | Sauvegarde en ligne | Guardado en la nube | |
 | rack | Zahnradstrecke | crémaillère | cremallera | |
+| good, goods | Gut, Güter | marchandise | mercancía | not "Waren" |
+| overhaul, in the works | Überholung | révision | puesta a punto, taller | |
+| powered yard | Betrieb mit Strom | industrie alimentée | industria con electricidad | |
+| ruin | Ruine | ruine | ruina | |

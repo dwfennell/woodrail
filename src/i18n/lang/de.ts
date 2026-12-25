@@ -1454,6 +1454,8 @@ const de: Language = {
     "Restore it for half the price of a new one": "Wiederaufbauen zum halben Preis",
     "Restore them for half the price of new ones": "Wiederaufbauen zum halben Preis",
     "track": "Gleis",
+    "this train": "diesen Zug",
+    "this engine": "diese Lok",
   },
 };
 export default de;
