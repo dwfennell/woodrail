@@ -7,7 +7,8 @@
  * is parked under a key of its own, its keys gzipped, with a small picture beside it, and an index lists them all.
  *
  * Nothing here loses a game: the open game is parked (and read back) before its keys are written over, and a write
- * that doesn't fit is taken out again, the player told there's no room.
+ * that doesn't fit is taken out again, the player told there's no room. Packing a game takes a moment, and the cloud may
+ * park another meanwhile: the index is read again after it, and changed and written with nothing awaited between.
  */
 import { err, ok, type Result } from "../lib/result";
 import { LEGACY_HILLS } from "../landscape/hills";
@@ -295,7 +296,6 @@ export class SlotStore {
     const live = this.liveKeys();
     if (id === null || live[this.keys.save] === undefined) return true;
     const e = i.games.find((g) => g.id === id);
-    if (e) Object.assign(e, this.factsOf((k) => live[k]));
     live[this.keys.session] = withTag(live[this.keys.session], { id, name: e?.name ?? nameOfSave(live[this.keys.save]) });
     const packed = await packKeys(live);
     try {
@@ -305,7 +305,10 @@ export class SlotStore {
       return false;
     }
     if (this.get(parkedKey(id)) !== packed) return false;
-    this.writeIndex(i);
+    const after = this.index();
+    const kept = after.games.find((g) => g.id === id);
+    if (kept) Object.assign(kept, this.factsOf((k) => live[k]));
+    this.writeIndex(after);
     return true;
   }
 
@@ -403,7 +406,7 @@ export class SlotStore {
 
   /** A copy of a game, parked beside it ("… (copy)"), its picture too. Its id, or why not (nothing changed). */
   async copy(id: string): Promise<Result<string, string>> {
-    const i = this.index();
+    let i = this.index();
     const src = i.games.find((g) => g.id === id);
     if (!src) return err(UNREADABLE);
     let keys: Keys | null;
@@ -427,6 +430,7 @@ export class SlotStore {
       return err(NO_ROOM);
     }
     const t = this.now();
+    i = this.index();
     i.games.push({ ...src, ...this.factsOf((k) => keys[k]), id: copyId, name, created: t, played: t });
     if (!this.writeIndex(i)) {
       this.remove1(parkedKey(copyId));
@@ -444,8 +448,7 @@ export class SlotStore {
     const keys: Keys = {};
     for (const k of this.keys.live) if (typeof from[k] === "string") keys[k] = from[k];
     if (keys[this.keys.save] === undefined) return err(UNREADABLE);
-    const i = this.index();
-    const id = this.freshId(i);
+    const id = this.freshId(this.index());
     const was = tagOfSession(keys[this.keys.session])?.name || nameOfSave(keys[this.keys.save]);
     const name = cleanName(`${was.replace(UNREADABLE_PREFIX, "").slice(0, NAME_MAX - label.length - 3)} (${label})`);
     keys[this.keys.session] = withTag(keys[this.keys.session], { id, name });
@@ -457,6 +460,7 @@ export class SlotStore {
       return err(NO_ROOM);
     }
     const t = this.now();
+    const i = this.index();
     i.games.push({ id, name, created: t, played: t, playMs: 0, ...this.factsOf((k) => keys[k]) });
     if (!this.writeIndex(i)) {
       this.remove1(parkedKey(id));
@@ -481,8 +485,8 @@ export class SlotStore {
    * first. Why not, or ok (on no room, nothing's changed).
    */
   async replace(id: string, from: Readonly<Record<string, string>>): Promise<Result<void, string>> {
-    const i = this.index();
-    const e = i.games.find((g) => g.id === id);
+    let i = this.index();
+    let e = i.games.find((g) => g.id === id);
     if (!e) return err(UNREADABLE);
     const keys: Keys = {};
     for (const k of this.keys.live) if (typeof from[k] === "string") keys[k] = from[k];
@@ -497,8 +501,12 @@ export class SlotStore {
         return err(NO_ROOM);
       }
     } else {
-      const before = this.get(parkedKey(id));
       const packed = await packKeys(keys);
+      // (Deleted, or opened, meanwhile.)
+      i = this.index();
+      e = i.games.find((g) => g.id === id);
+      if (!e || i.open === id) return err(UNREADABLE);
+      const before = this.get(parkedKey(id));
       try {
         this.storage.setItem(parkedKey(id), packed);
       } catch {
@@ -579,11 +587,14 @@ export class SlotStore {
   async keepOther(keys: Keys, savedAt: number): Promise<boolean> {
     const tag = tagOfSession(keys[this.keys.session]);
     if (!tag || keys[this.keys.save] === undefined) return true;
-    const i = this.index();
-    if (i.deleted.includes(tag.id) || i.open === tag.id) return true;
-    const e = i.games.find((g) => g.id === tag.id);
-    if (e && e.played >= savedAt && this.isParked(tag.id)) return true;
+    const settled = (x: GamesIndex) => x.deleted.includes(tag.id) || x.open === tag.id || (this.isParked(tag.id) && x.games.some((g) => g.id === tag.id && g.played >= savedAt));
+    if (settled(this.index())) return true;
     const packed = await packKeys(keys);
+    // (A game begun, opened or deleted meanwhile. Opened: this copy is of the open game now, for the next check to settle.)
+    const i = this.index();
+    if (i.open === tag.id) return false;
+    if (settled(i)) return true;
+    const e = i.games.find((g) => g.id === tag.id);
     try {
       this.storage.setItem(parkedKey(tag.id), packed);
     } catch {
