@@ -1,13 +1,21 @@
-import { BoxGeometry, MeshBasicMaterial } from "three";
+import { BoxGeometry, MeshBasicMaterial, type Mesh } from "three";
 import { describe, expect, it, vi } from "vitest";
 
-// The doll models come from Blender files the unit tests don't load: a box stands in.
-vi.mock("./blender-models", () => ({ partPieces: () => [[new BoxGeometry(4, 18, 4), new MeshBasicMaterial()]] }));
+// The doll models come from Blender files the unit tests don't load: boxes stand in, four painted and one of bare wood.
+const lacquers = ["#c8442f", "#2a2b2e", "#f0d0a0", "#101010"].map((c) => {
+  const m = new MeshBasicMaterial();
+  m.userData.paintColor = c;
+  return m;
+});
+const naturalWood = new MeshBasicMaterial();
+vi.mock("./blender-models", () => ({ partPieces: () => [...lacquers, naturalWood].map((m) => [new BoxGeometry(4, 18, 4), m]) }));
 
+const { SHADOW_PROXY_LAYER } = await import("./dressing/blocks");
 const { StationTouchesView } = await import("./station-touches");
 
 const town = { id: 1, name: "Elderwick", station: { x: 0, z: 0, heading: 0 }, upgraded: "kit-two-platform-station" } as never;
-const mats = { naturalWood: new MeshBasicMaterial(), lacquer: () => new MeshBasicMaterial() } as never;
+const paint = new MeshBasicMaterial();
+const mats = { naturalWood, paint, lacquer: () => new MeshBasicMaterial() } as never;
 
 function view(calm = false) {
   const held: (number | null)[] = [];
@@ -86,5 +94,30 @@ describe("station touches (the view)", () => {
     v.event("off", 2, 1, 7);
     v.update(1 / 30);
     expect(v.state().visits[0].dolls.map((d) => d.mode)).toEqual(["stand", "stand", "stand"]);
+  });
+
+  it("a person is two meshes (paint and bare wood) and one shadow, shared by everyone dressed alike, and kept after a stop", () => {
+    const { v } = view();
+    v.event("halted", 2, 1, 7);
+    const dolls = v.group.children;
+    expect(dolls).toHaveLength(4);
+    let disposed = 0;
+    for (const d of dolls) {
+      const meshes = d.children as Mesh[];
+      expect(meshes.filter((m) => !m.castShadow).map((m) => m.material)).toEqual([paint, naturalWood]);
+      const casters = meshes.filter((m) => m.castShadow);
+      expect(casters).toHaveLength(1);
+      // On the shadow camera's layer alone, all five boxes of it.
+      expect(casters[0].layers.mask).toBe(1 << SHADOW_PROXY_LAYER);
+      expect(casters[0].geometry.index!.count).toBe(5 * 36);
+      for (const m of meshes) m.geometry.addEventListener("dispose", () => disposed++);
+    }
+    const first = new Set(dolls.flatMap((d) => (d.children as Mesh[]).map((m) => m.geometry)));
+    v.event("left", 2, 1, -1);
+    run(v, 2);
+    expect(v.group.children).toHaveLength(0);
+    expect(disposed).toBe(0);
+    v.event("halted", 2, 2, 7);
+    for (const d of v.group.children) for (const m of d.children as Mesh[]) expect(first.has(m.geometry)).toBe(true);
   });
 });
