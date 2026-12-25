@@ -1488,7 +1488,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     showDate: () => showDate(),
     showWorkshop: (force) => showWorkshop(force),
     checkGoals: (announce) => checkGoals(announce),
-    drawIndustries: () => pictures.drawIndustries(),
+    drawIndustries: (yardModels) => pictures.drawIndustries(yardModels),
     yardSparePlanks: () => secondTick.yardSpare.planks,
     refreshPill: () => refreshPill(),
     refreshBoardIfChanged: () => research.refreshBoardIfChanged(),

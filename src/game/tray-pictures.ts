@@ -1,4 +1,5 @@
 import { Group, Mesh } from "three";
+import type { DepotRole } from "../economy";
 import type { PropModel } from "../render/props/library";
 import { saveCached } from "../render/piece-cache";
 import { renderThumbnails, renderThumbnailsAsync, ThumbnailStudio, type ThumbnailSubject } from "../render/thumbnails";
@@ -113,9 +114,16 @@ export class TrayPictures {
     this.draw([...TRACK_ITEMS, ...TRAIN_ITEMS].filter(isTitleArt));
   }
 
-  /** Start drawing the industries' pictures, once Game mode's models are in (`traySaved` waits for them too). */
-  drawIndustries(): void {
-    this.traySaved = Promise.all([this.traySaved, this.drawPaced(INDUSTRY_ITEMS)]).then(() => {});
+  /**
+   * Start drawing the industries' pictures, once Game mode's models are in (`traySaved` waits for them too). The models
+   * their yards are drawn with are all fetched now, together, and the pictures drawn once they're in: fetched one
+   * picture at a time, they landed over many seconds, each with a frame on an idle map.
+   */
+  drawIndustries(yardModels: (role: DepotRole) => Promise<unknown>): void {
+    const roles = INDUSTRY_ITEMS.flatMap((item) => (item.kind === "piece" && !this.thumbnails.has(trayKey(item)) ? (INDUSTRY_ROLE[item.type] ?? []) : []));
+    // (One that couldn't be fetched: its picture is drawn from stand-ins, as its yard is.)
+    const fetched = Promise.allSettled(roles.map(yardModels));
+    this.traySaved = Promise.all([this.traySaved, fetched.then(() => this.drawPaced(INDUSTRY_ITEMS))]).then(() => {});
   }
 
   /** Start drawing the trays' pictures (`traySaved` settles once they're all saved). */
