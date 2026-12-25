@@ -1,3 +1,4 @@
+import { startSmall, tr } from "../i18n";
 import type { Bag } from "../economy/goods";
 import type { DepotRole, DepotState } from "../economy";
 import { DOUBLE_TRACK_SPACING, findOverlap, transformPose, type Ignore, type PieceTypeId, type Pose } from "../track";
@@ -64,7 +65,6 @@ export interface TracksPlan {
 /** Why a piece can't go there, in words (the game's own drop rule), ignoring the pieces in `ignore`; null if it can. */
 export type PlaceCheck = (type: PieceTypeId, flipped: boolean, pose: Pose, y: number, ignore: Ignore) => string | null;
 
-const ORD = ["", "", "second", "third"];
 /** A further track: a straight under the crane, the yard's length (a Split's, so one on the line at each end of the
  * yard meets it). */
 const ROAD: PieceTypeId = "straight-216";
@@ -77,9 +77,9 @@ const ROAD: PieceTypeId = "straight-216";
 export function planTracks(w: Pick<World, "layout" | "sim" | "economy">, depot: DepotState, check: PlaceCheck): TracksPlan | string {
   const layout = w.layout;
   const piece = layout.getPiece(depot.pieceId);
-  if (!piece) return "It isn't on the map";
+  if (!piece) return tr("It isn't on the map");
   const have = w.economy.trackCount(depot.id);
-  if (have >= MAX_TRACKS) return `It has ${MAX_TRACKS} tracks already`;
+  if (have >= MAX_TRACKS) return tr("It has {n} tracks already", { n: MAX_TRACKS });
   const n = (have + 1) as 2 | 3;
   const rec = w.economy.tracksOf(depot.id);
   const live = (ids: readonly number[] | undefined) => (ids ?? []).filter((id) => !!layout.getPiece(id));
@@ -91,12 +91,12 @@ export function planTracks(w: Pick<World, "layout" | "sim" | "economy">, depot: 
   const why = (p: NewPiece, no: string) => {
     const hit = no === BLOCK_MESSAGES.piece ? findOverlap(layout, p.type, p.flipped, p.pose, p.y, ignore) : -1;
     const what = hit === -1 ? null : layout.getPiece(hit);
-    return what ? `${aPiece(what.type)} is in the way` : `${no[0].toLowerCase()}${no.slice(1)}`;
+    return what ? tr("{piece} is in the way", { piece: aPiece(what.type) }) : startSmall(no);
   };
   // Under the crane: the yard's length beside it.
   const road: NewPiece = { type: ROAD, pose: at(0), y: piece.y, flipped: false };
   const no = check(road.type, road.flipped, road.pose, road.y, ignore);
-  if (no) return `No room for a ${ORD[n]} track beside the yard: ${why(road, no)}`;
+  if (no) return n === 2 ? tr("No room for a second track beside the yard: {why}", { why: why(road, no) }) : tr("No room for a third track beside the yard: {why}", { why: why(road, no) });
   return { depotId: depot.id, depotPieceId: depot.pieceId, tracks: n, covers: [], pieces: [road], parts: ["road"], keptRoads, keptEnds: live(rec?.ends), keptLadder: live(rec?.ladder) };
 }
 

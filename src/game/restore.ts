@@ -1,3 +1,5 @@
+import { goodsName } from "../economy/cargo";
+import { mid, msg, type Msg, say, tr } from "../i18n";
 import { CARGO, type CargoKind } from "../economy/cargo";
 import { RECIPES, type DepotRole } from "../economy/economy";
 import { kindsOf, minus, total } from "../economy/goods";
@@ -5,11 +7,11 @@ import { CELL, FEAT_NONE, FEAT_RUIN, plotSlotOf, SURF_GRASS, SURF_LANE, SURF_RIV
 import { getPieceDef, pathLength, type PieceTypeId } from "../track";
 import type { Footprint } from "../props/placement";
 import type { Editor } from "../editor/editor";
-import { costTag } from "../ui/cost-tag";
+import { moreNeeded } from "../ui/cost-tag";
 import { takeFromWorkshops, workshops, workshopStock } from "./crafting";
 import { checkYard, yardMessage } from "./depot-footprint";
 import { siteWhy } from "./industries";
-import { CLEAR_PRICE, harbourStranded, restorePrice, restoredType, SITE_NAMES } from "./map-sites";
+import { CLEAR_PRICE, harbourStranded, restorePrice, restoredType } from "./map-sites";
 import type { Progress } from "./progress";
 import { pieceThing, THING_RULES } from "./things";
 import { DEPOT_NAMES, INDUSTRY_ROLE, type World } from "./world";
@@ -41,12 +43,11 @@ export function gamePayment(world: World, progress: Progress, role: SiteRole): R
   const thing = pieceThing(restoredType(role));
   return {
     short: () => {
-      if (total(price.goods) > 0 && workshops(world).length === 0) return RESTORE_NO_WORKSHOP;
+      if (total(price.goods) > 0 && workshops(world).length === 0) return say(RESTORE_NO_WORKSHOP);
       const goods = minus(price.goods, workshopStock(world));
       const coins = Math.max(0, price.coins - progress.coins);
       if (total(goods) === 0 && coins === 0) return null;
-      const parts = [total(goods) > 0 ? `${costTag(goods)} more at the workshop` : "", coins > 0 ? `${costTag({}, coins)} more` : ""].filter(Boolean);
-      return `Restoring needs ${parts.join(" and ")}`;
+      return tr("Restoring needs {more}", { more: moreNeeded(goods, coins) });
     },
     pay: () => {
       takeFromWorkshops(world, price.goods);
@@ -63,10 +64,10 @@ export function gamePayment(world: World, progress: Progress, role: SiteRole): R
 }
 
 /** Said when restoring wants planks and there's no workshop to take them from. */
-export const RESTORE_NO_WORKSHOP = "Restoring takes planks from your workshop. Place it first";
+export const RESTORE_NO_WORKSHOP = msg("Restoring takes planks from your workshop. Place it first");
 
 /** Said when a train stands on the ruin's stub. */
-export const RESTORE_TRAIN = "A train is on its track";
+export const RESTORE_TRAIN = msg("A train is on its track");
 
 /** What a restore check needs beyond the world: a payment (none: free, as in Sandbox), and props' footprints. */
 export interface RestoreOptions {
@@ -93,10 +94,10 @@ export const RUIN_YARD_REACH = 1.5 * CELL;
 export function restoreWhy(world: World, siteId: number, opt: RestoreOptions = {}): string | null {
   const site = world.landscape.sites?.[siteId];
   const stub = world.ruins.get(siteId);
-  if (!site || site.cleared || stub === undefined) return "It's gone already";
-  if (world.sim.pieceOccupied(stub)) return RESTORE_TRAIN;
+  if (!site || site.cleared || stub === undefined) return tr("It's gone already");
+  if (world.sim.pieceOccupied(stub)) return say(RESTORE_TRAIN);
   const piece = world.layout.getPiece(stub);
-  if (!piece) return "It's gone already";
+  if (!piece) return tr("It's gone already");
   const type = restoredType(site.role);
   // (The ruin's own old yard is where the new one goes: it isn't in the way of itself. Nor is what lies just past it,
   // under the few mm the industry's pad reaches beyond the ruin's row of squares: a farm's own fields, a quarry's or
@@ -156,13 +157,13 @@ export function restoreRuin(world: World, editor: Editor, siteId: number, opt: R
     },
     // (Redone: paid again, if it can be.)
     // (Redone onto a ruin that's gone meanwhile can't happen, as clearing is an undo step too; refused if it ever does.)
-    refuse: (way) => (way !== "redo" ? null : site.cleared ? "It's gone already" : (opt.pay?.short() ?? null)),
+    refuse: (way) => (way !== "redo" ? null : site.cleared ? tr("It's gone already") : (opt.pay?.short() ?? null)),
   });
-  return id === -1 ? { why: "It can't be restored now" } : { pieceId: id };
+  return id === -1 ? { why: tr("It can't be restored now") } : { pieceId: id };
 }
 
 /** Said when undoing a clear would put the ruin back onto ground that's been used since (a field planted there). */
-export const CLEAR_UNDO_USED = "Something is on that ground now";
+export const CLEAR_UNDO_USED = msg("Something is on that ground now");
 
 /**
  * How clearing a ruin is paid for (Game mode: `CLEAR_PRICE` coins from hand), and given back on undo. Sandbox: free
@@ -170,7 +171,7 @@ export const CLEAR_UNDO_USED = "Something is on that ground now";
  */
 export function clearPayment(progress: Progress): RestorePayment {
   return {
-    short: () => (progress.coins < CLEAR_PRICE ? `Clearing it costs ${CLEAR_PRICE} coins: you have ${progress.coins}` : null),
+    short: () => (progress.coins < CLEAR_PRICE ? tr("Clearing it costs {price} coins: you have {coins}", { price: CLEAR_PRICE, coins: progress.coins }) : null),
     pay: () => {
       progress.coins -= CLEAR_PRICE;
     },
@@ -190,8 +191,8 @@ export function clearPayment(progress: Progress): RestorePayment {
 export function clearRuinEdit(world: World, editor: Editor, siteId: number, opt: Pick<RestoreOptions, "pay" | "changed"> = {}): { slots: number[] } | { why: string } {
   const site = world.landscape.sites?.[siteId];
   const stub = world.ruins.get(siteId);
-  if (!site || site.cleared || stub === undefined || !world.layout.getPiece(stub)) return { why: "It's gone already" };
-  if (world.sim.pieceOccupied(stub)) return { why: RESTORE_TRAIN };
+  if (!site || site.cleared || stub === undefined || !world.layout.getPiece(stub)) return { why: tr("It's gone already") };
+  if (world.sim.pieceOccupied(stub)) return { why: say(RESTORE_TRAIN) };
   const short = opt.pay?.short();
   if (short) return { why: short };
   const g = world.landscape.grid;
@@ -221,10 +222,12 @@ export function clearRuinEdit(world: World, editor: Editor, siteId: number, opt:
       set(false);
     },
     // (Undone onto ground that's been used meanwhile, by what isn't an undo step, a field planted there: refused.)
-    refuse: (way) => (way === "redo" ? (opt.pay?.short() ?? null) : cells.some((i) => g.feature[i] !== FEAT_NONE || g.road[i] !== 0) ? CLEAR_UNDO_USED : null),
+    refuse: (way) => (way === "redo" ? (opt.pay?.short() ?? null) : cells.some((i) => g.feature[i] !== FEAT_NONE || g.road[i] !== 0) ? say(CLEAR_UNDO_USED) : null),
   });
-  return ok ? { slots } : { why: "It can't be cleared now" };
+  return ok ? { slots } : { why: tr("It can't be cleared now") };
 }
+
+const OLD_SITES: Record<SiteRole, Msg> = { farm: msg("Old farm"), quarry: msg("Old quarry"), mine: msg("Old mine"), harbour: msg("Old harbour") };
 
 /** "Old farm by Larkfield": a ruin by the town nearest it (just "Old farm" on a map without towns). */
 export function ruinName(land: Landscape, site: MapSite): string {
@@ -234,8 +237,8 @@ export function ruinName(land: Landscape, site: MapSite): string {
     const e = Math.hypot(t.centre.x - site.centre.x, t.centre.z - site.centre.z);
     if (e < d) [best, d] = [t.name, e];
   }
-  const name = `Old ${SITE_NAMES[site.role]}`;
-  return best ? `${name} by ${best}` : name;
+  const name = say(OLD_SITES[site.role]);
+  return best ? tr("{ruin} by {town}", { ruin: name, town: best }) : name;
 }
 
 /**
@@ -256,7 +259,13 @@ export function nearestRuin(land: Landscape, role: SiteRole, from: readonly { x:
 }
 
 /** What each kind of old industry does, in a word for its payoff line ("It grows grain"). */
-const MAKES: Record<SiteRole, string> = { farm: "grows", quarry: "cuts", mine: "digs up", harbour: "ships" };
+const WORKING: Record<SiteRole, Msg> = { farm: msg("The farm is working!"), quarry: msg("The quarry is working!"), mine: msg("The mine is working!"), harbour: msg("The harbour is working!") };
+
+/** What it makes: "It grows grain." */
+function makesText(role: SiteRole, goods: string): string {
+  if (role === "farm") return tr("It grows {goods}.", { goods });
+  return role === "quarry" ? tr("It cuts {goods}.", { goods }) : tr("It digs up {goods}.", { goods });
+}
 
 /**
  * Where a good goes, from the recipes: the industries whose work uses it ("the mill" for grain), and "a town" if towns
@@ -268,7 +277,7 @@ export function goodsGoTo(kind: CargoKind, knows: (role: DepotRole) => boolean =
   const out: string[] = [];
   for (const role of Object.keys(RECIPES) as DepotRole[]) {
     const r = RECIPES[role];
-    if (role === "town" ? r.takes.includes(kind) : (r.cycle?.uses[kind] ?? 0) > 0 && knows(role)) out.push(role === "town" ? "a town" : `the ${DEPOT_NAMES[role].toLowerCase()}`);
+    if (role === "town" ? r.takes.includes(kind) : (r.cycle?.uses[kind] ?? 0) > 0 && knows(role)) out.push(role === "town" ? tr("a town") : tr("the {place}", { place: mid(say(DEPOT_NAMES[role])) }));
   }
   return out;
 }
@@ -292,23 +301,22 @@ export function knowsRole(role: DepotRole, learned: ReadonlySet<string>, onMap: 
  * nothing: trains bring it goods and boats take them away. `knows`: which industries to name (see `goodsGoTo`).
  */
 export function restoredText(role: SiteRole, knows: (role: DepotRole) => boolean = () => true): string {
-  const name = SITE_NAMES[role];
   const gives = RECIPES[role].gives;
-  if (gives.length === 0) return `The ${name} is working! Lay track to its siding and bring it goods by train. Boats take them away.`;
-  const goods = listed(
-    gives.map((k) => CARGO[k].label.toLowerCase()),
-    "and",
-  );
+  const working = say(WORKING[role]);
+  if (gives.length === 0) return `${working} ${tr("Lay track to its siding and bring it goods by train. Boats take them away.")}`;
+  const makes = makesText(role, listed(gives.map((k) => mid(goodsName(k)))));
   // (Only takers the player knows. None known (a farm before Mills, a mine before Foundry: towns take neither grain nor
   // coal), the school is where to find one: "a town" would send a train where nothing takes them.)
   const takers = [...new Set(gives.flatMap((k) => goodsGoTo(k, knows)))];
-  const it = gives.length > 1 ? "them" : "it";
-  if (takers.length === 0) return `The ${name} is working! It ${MAKES[role]} ${goods}. Lay track to its siding, and learn at your school what uses ${it}.`;
-  return `The ${name} is working! It ${MAKES[role]} ${goods}. Lay track to its siding and a train will take ${it} to ${listed(takers, "or")}.`;
+  const many = gives.length > 1;
+  if (takers.length === 0)
+    return `${working} ${makes} ${many ? tr("Lay track to its siding, and learn at your school what uses them.") : tr("Lay track to its siding, and learn at your school what uses it.")}`;
+  const places = listed(takers, "or");
+  return `${working} ${makes} ${many ? tr("Lay track to its siding and a train will take them to {places}.", { places }) : tr("Lay track to its siding and a train will take it to {places}.", { places })}`;
 }
 
 /** Said on a ruin's card when no track can be laid to it from the line (`trackCanReach`). */
-export const RUIN_NO_WAY = "🚧 Track can't reach it from your line yet";
+export const RUIN_NO_WAY = msg("🚧 Track can't reach it from your line yet");
 
 /**
  * Can track be laid from the line (any piece on the map: the player's, a station, a depot) to this ruin's stub, over

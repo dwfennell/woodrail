@@ -1,3 +1,5 @@
+import { listed } from "../lib/words";
+import { tr } from "../i18n";
 import { CARGO, CARGO_KINDS, capAt, RECIPES, type CargoKind, type DepotState, type Economy } from "../economy";
 import { CELL, isWater, shoreDistance, SURF_SEA, type Landscape } from "../landscape";
 import type { Layout, Pose } from "../track";
@@ -28,10 +30,10 @@ export const FISH_CATCH = 3;
  * from abroad, for a chocolate factory (towns don't buy it as it is). Landed as fish are, while the quay has room.
  */
 export const COCOA_LANDED = 3;
-/** ", and lands 3 fish and 3 sacks of cocoa", for what a boat brings each visit (nothing: ""). */
+/** What a boat lands each visit: "It lands 3 fish and 3 sacks of cocoa." (nothing: ""). */
 function landsText(fishing: boolean, cocoa: boolean): string {
-  const what = [...(fishing ? [`${FISH_CATCH} fish`] : []), ...(cocoa ? [`${COCOA_LANDED} sacks of cocoa`] : [])];
-  return what.length > 0 ? `, and lands ${what.join(" and ")}` : "";
+  const what = [...(fishing ? [tr("{n} fish", { n: FISH_CATCH })] : []), ...(cocoa ? [tr("{n} sacks of cocoa", { n: COCOA_LANDED })] : [])];
+  return listed(what);
 }
 
 /** Seconds between one boat leaving and the next arriving. */
@@ -260,7 +262,7 @@ export function smooth(pts: { x: number; z: number }[], passes = 1): { x: number
 
 /** Why a harbour can't stand here, beyond its site rule (the boats' way in), or null. */
 export function harbourWhy(land: Landscape, pose: Pose): string | null {
-  return waterWay(land, pose) ? null : "Boats can't reach this water: it must lead off your land or out to sea";
+  return waterWay(land, pose) ? null : tr("Boats can't reach this water: it must lead off your land or out to sea");
 }
 
 /** Units bought at a time (a tap on + or −), and the most a rowing boat brings a visit. */
@@ -410,8 +412,8 @@ export function lighthouseWords(world: Pick<World, "economy" | "layout">, x: num
     const q = depotPoint(piece.pose, QUAY.t, QUAY.l);
     if (Math.hypot(x - q.x, z - q.z) <= LIGHTHOUSE_REACH) names.push(nameOf(d.id));
   }
-  if (names.length === 0) return `No harbour near: stand it within ${Math.round(LIGHTHOUSE_REACH / CELL)} squares of a harbour's quay and its boats come twice as often`;
-  return `Boats come twice as often to ${names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`}`;
+  if (names.length === 0) return tr("No harbour near: stand it within {n} squares of a harbour's quay and its boats come twice as often", { n: Math.round(LIGHTHOUSE_REACH / CELL) });
+  return tr("Boats come twice as often to {harbours}", { harbours: listed(names) });
 }
 
 /**
@@ -747,23 +749,39 @@ export class HarbourTrade {
    */
   describe(depotId: number, fishing = false, cocoa = false, ship = false, lighthouse = false, shipHint = false): string {
     const b = this.boatAt(depotId);
-    const boatWord = ship ? "cargo ship" : "boat";
-    const hint = !ship && shipHint ? ` Build a cargo ship at a shipyard and it calls instead: ${SHIP_LOADS} loads at a town's full price.` : "";
-    const each = `${ship ? `Your cargo ship takes ${SHIP_LOADS} loads a visit, paying a town's full price` : `A boat takes ${BOAT_LOADS} loads a visit, paying half a town's price`}${landsText(fishing, cocoa)}.${lighthouse ? " The lighthouse brings them twice as often." : ""}${hint}`;
+    const lands = landsText(fishing, cocoa);
+    const n = ship ? SHIP_LOADS : BOAT_LOADS;
+    const each = [
+      ship
+        ? lands
+          ? tr("Your cargo ship takes {n} loads a visit, paying a town's full price, and lands {goods}.", { n, goods: lands })
+          : tr("Your cargo ship takes {n} loads a visit, paying a town's full price.", { n })
+        : lands
+          ? tr("A boat takes {n} loads a visit, paying half a town's price, and lands {goods}.", { n, goods: lands })
+          : tr("A boat takes {n} loads a visit, paying half a town's price.", { n }),
+      lighthouse ? tr("The lighthouse brings them twice as often.") : "",
+      !ship && shipHint ? tr("Build a cargo ship at a shipyard and it calls instead: {n} loads at a town's full price.", { n: SHIP_LOADS }) : "",
+    ];
+    const said = (...sentences: string[]) => sentences.filter(Boolean).join(" ");
     // What the last one took and paid (the payoff, said where the goods were).
-    const sale = this.lastSale.get(depotId);
-    const took = sale ? `took ${describeGoods(sale.goods)} for ${sale.coins} coins` : "";
+    const last = this.lastSale.get(depotId);
+    const sale = last && { goods: describeGoods(last.goods), coins: last.coins };
     if (!b || b.phase === "away") {
       const s = b?.left ?? FIRST_BOAT;
-      return `Next ${boatWord} in ${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}.${took ? ` The last one ${took}.` : ""} ${each}`;
+      const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+      return said(ship ? tr("Next cargo ship in {time}.", { time }) : tr("Next boat in {time}.", { time }), sale ? tr("The last one took {goods} for {coins} coins.", sale) : "", ...each);
     }
-    if (b.phase === "in") return `A ${boatWord} is coming in. ${each}`;
+    if (b.phase === "in") return said(ship ? tr("A cargo ship is coming in.") : tr("A boat is coming in."), ...each);
     // It's taken its loads: what's put on the quay now waits for the next.
     const every = lighthouse ? BOAT_EVERY / 2 : BOAT_EVERY;
     const next = Math.max(1, Math.round((b.left + (b.phase === "docked" ? BOAT_SAIL : 0) + (this.boats.get(depotId)?.soon ? Math.min(every, SHIP_SOON) : every)) / 60));
-    const wait = `Goods put on the quay now wait for the next boat, in about ${next} min.`;
-    if (b.phase === "docked") return `A ${boatWord} is tied up at the quay${took ? `: it ${took}` : ""}. ${wait}`;
-    return `The ${boatWord} is sailing away${took ? `: it ${took}` : ""}. ${wait}`;
+    const wait = tr("Goods put on the quay now wait for the next boat, in about {n} min.", { n: next });
+    if (b.phase === "docked") {
+      if (sale) return said(ship ? tr("A cargo ship is tied up at the quay: it took {goods} for {coins} coins.", sale) : tr("A boat is tied up at the quay: it took {goods} for {coins} coins.", sale), wait);
+      return said(ship ? tr("A cargo ship is tied up at the quay.") : tr("A boat is tied up at the quay."), wait);
+    }
+    if (sale) return said(ship ? tr("The cargo ship is sailing away: it took {goods} for {coins} coins.", sale) : tr("The boat is sailing away: it took {goods} for {coins} coins.", sale), wait);
+    return said(ship ? tr("The cargo ship is sailing away.") : tr("The boat is sailing away."), wait);
   }
 
   /** Start again (a new world was loaded): every harbour's next boat comes soon. */

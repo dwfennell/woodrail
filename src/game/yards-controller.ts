@@ -1,3 +1,5 @@
+import { goodsName } from "../economy/cargo";
+import { mid } from "../i18n";
 import { capAt, type DepotRole, type DepotState } from "../economy";
 import { CARGO } from "../economy/cargo";
 import type { MastAt } from "../render/airship-view";
@@ -340,10 +342,10 @@ export class YardsController {
     const cap = capAt(d);
     const rows: KeepRow[] = [];
     const planks = d.keeps[CARGO.planks.index];
-    rows.push({ kind: "planks", label: "planks", n: Math.min(cap, planks ?? this.host.yardSparePlanks()), set: planks !== null, max: cap, auto: "Auto" });
+    rows.push({ kind: "planks", label: mid(goodsName("planks")), n: Math.min(cap, planks ?? this.host.yardSparePlanks()), set: planks !== null, max: cap });
     if (progress.knows("piece:depot-foundry") || d.piles[CARGO.iron.index] > 0) {
       const iron = d.keeps[CARGO.iron.index];
-      rows.push({ kind: "iron", label: "iron", n: iron ?? cap, set: iron !== null, max: cap, auto: "All" });
+      rows.push({ kind: "iron", label: mid(goodsName("iron")), n: iron ?? cap, set: iron !== null, max: cap, all: true });
     }
     return rows;
   };

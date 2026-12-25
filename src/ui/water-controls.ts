@@ -1,10 +1,10 @@
+import { say, tr, trn } from "../i18n";
 import { describe as describeGoods } from "../economy/goods";
 import type { BoatState } from "../economy";
 import { BARGE_GOODS, capacityOf, loaded, MAX_BARGES, type Fleet } from "../game/boats";
 import { depotLabel } from "../game/route-stops";
 import { SHIP_LOADS } from "../game/harbours";
-import { berthOf, BUILD_LABEL, BUILD_TECH, cancel as cancelOrder, LAUNCH_SECONDS, isYard, order as orderBuild, progressOf, stillNeeds, tickYards, whyNotOrder, YARD_BUILDS, YARD_COSTS } from "../game/yards";
-import type { YardBuild } from "../economy";
+import { berthOf, A_BUILD, BUILD_LABEL, BUILD_TECH, cancel as cancelOrder, LAUNCH_SECONDS, isYard, order as orderBuild, progressOf, stillNeeds, tickYards, whyNotOrder, YARD_BUILDS, YARD_COSTS } from "../game/yards";
 import type { Game } from "../game/game";
 import type { Interaction } from "../game/interaction";
 import type { Progress } from "../game/progress";
@@ -110,7 +110,7 @@ export function attachWater(ctx: WaterContext): WaterControls {
   function viewOf(b: BoatState): BoatCardView {
     const n = loaded(b);
     const what = BARGE_GOODS.filter((k) => (b.load[k] ?? 0) > 0);
-    const load = n === 0 ? "Empty: barges carry any goods" : `Carrying ${n} of ${capacityOf(b)}: ${describeGoods(Object.fromEntries(what.map((k) => [k, b.load[k]])))}`;
+    const load = n === 0 ? tr("Empty: barges carry any goods") : tr("Carrying {n} of {cap}: {goods}", { n, cap: capacityOf(b), goods: describeGoods(Object.fromEntries(what.map((k) => [k, b.load[k]]))) });
     const current = b.docked || b.stops.length < 2 ? b.from : (b.from + 1) % b.stops.length;
     return {
       id: b.id,
@@ -121,7 +121,7 @@ export function attachWater(ctx: WaterContext): WaterControls {
       status: fleet.status(b, (id) => depotLabel(game, id)),
       stops: b.stops.map((s, i) => ({ label: depotLabel(game, s.depotId), action: s.action, current: i === current })),
       planning,
-      more: b.barges < MAX_BARGES ? "More barges: build them at a boatyard (each carries 4 loads)." : "",
+      more: b.barges < MAX_BARGES ? tr("More barges: build them at a boatyard (each carries 4 loads).") : "",
       going: b.going,
     };
   }
@@ -142,7 +142,7 @@ export function attachWater(ctx: WaterContext): WaterControls {
     const learned = ctx.progress().learned;
     const all = isYard(d) ? YARD_BUILDS[d.role as "boatyard" | "shipyard"] : [];
     const builds = all.filter((b) => !BUILD_TECH[b] || learned.has(BUILD_TECH[b].tech));
-    const locked = all.filter((b) => !builds.includes(b)).map((b) => BUILD_TECH[b]!.label);
+    const locked = all.filter((b) => !builds.includes(b)).map((b) => say(BUILD_TECH[b]!.label));
     const whys = builds.map((b) => whyNotOrder(game, d, b, learned));
     const key = `${id}|${boats.map((b) => `${b.id}:${b.name}`).join()}|${o ? `${o.build}:${JSON.stringify(o.got)}` : ""}|${builds.join()}:${whys.join()}|${game.economy.shipsBuilt},${game.economy.ferriesBuilt}`;
     const box = hud.depotExtra;
@@ -163,12 +163,12 @@ export function attachWater(ctx: WaterContext): WaterControls {
     if (o) {
       // Under way: the hull on the ways, and the goods still to come by train (as a town's building under way).
       const left = stillNeeds(o);
-      line("yard-building", `Building ${aOrAnLabel(o.build)}: ${Math.round(progressOf(o) * 100)}% done`);
-      line("card-hint yard-needs", Object.keys(left).length > 0 ? `Still to come by train: ${describeGoods(left)}` : "Launching!");
+      line("yard-building", tr("Building {boat}: {n}% done", { boat: say(A_BUILD[o.build]), n: Math.round(progressOf(o) * 100) }));
+      line("card-hint yard-needs", Object.keys(left).length > 0 ? tr("Still to come by train: {goods}", { goods: describeGoods(left) }) : tr("Launching!"));
       const stop = document.createElement("button");
       stop.className = "chip text yard-cancel";
-      stop.textContent = "Stop building";
-      stop.title = "Stop building: the goods gone into it are lost";
+      stop.textContent = tr("Stop building");
+      stop.title = tr("Stop building: the goods gone into it are lost");
       stop.addEventListener("click", (e) => {
         e.stopPropagation();
         cancelOrder(game, id);
@@ -176,20 +176,20 @@ export function attachWater(ctx: WaterContext): WaterControls {
       });
       row.append(stop);
     } else if (builds.length > 0) {
-      line("card-hint", role === "boatyard" ? "Build a boat: trains bring the goods here, and it slides into the river when it's done." : "Build a ship: trains bring the goods here, and it's launched into the sea when it's done. Ships need tools: a Smithy makes them.");
+      line("card-hint", role === "boatyard" ? tr("Build a boat: trains bring the goods here, and it slides into the river when it's done.") : tr("Build a ship: trains bring the goods here, and it's launched into the sea when it's done. Ships need tools: a Smithy makes them."));
       const chips = document.createElement("div");
       chips.className = "card-row yard-builds";
       builds.forEach((b, k) => {
         const btn = document.createElement("button");
         btn.className = "chip text yard-build";
         btn.dataset.build = b;
-        btn.textContent = `${BUILD_LABEL[b]}: ${describeGoods(YARD_COSTS[b])}`;
-        btn.title = whys[k] ?? `Build ${aOrAnLabel(b)} here`;
+        btn.textContent = `${say(BUILD_LABEL[b])}: ${describeGoods(YARD_COSTS[b])}`;
+        btn.title = whys[k] ?? tr("Build {boat} here", { boat: say(A_BUILD[b]) });
         btn.disabled = !!whys[k];
         btn.addEventListener("click", (e) => {
           e.stopPropagation();
           if (!orderBuild(game, d, b, learned)) {
-            hud.toast(whyNotOrder(game, d, b, learned) ?? "The yard can't build that now", false, 3200);
+            hud.toast(whyNotOrder(game, d, b, learned) ?? tr("The yard can't build that now"), false, 3200);
             return;
           }
           ctx.saved();
@@ -198,14 +198,14 @@ export function attachWater(ctx: WaterContext): WaterControls {
       });
       row.append(chips);
     }
-    if (!o && locked.length > 0) line("card-hint yard-locked", `${listed(locked)}: learn ${locked.length === 1 ? "it" : "them"} at a school to build ${locked.length === 1 ? "one" : "them"} here.${builds.length === 0 && role === "shipyard" ? " Ships need tools: a Smithy makes them." : ""}`);
+    if (!o && locked.length > 0) line("card-hint yard-locked", [locked.length === 1 ? tr("{research}: learn it at a school to build one here.", { research: locked[0] }) : tr("{research}: learn them at a school to build them here.", { research: listed(locked) }), ...(builds.length === 0 && role === "shipyard" ? [tr("Ships need tools: a Smithy makes them.")] : [])].join(" "));
     if (role === "shipyard") {
-      line("card-hint", `Built here: ${game.economy.shipsBuilt} cargo ship${game.economy.shipsBuilt === 1 ? "" : "s"}, ${game.economy.ferriesBuilt} train ferr${game.economy.ferriesBuilt === 1 ? "y" : "ies"}.`);
+      line("card-hint", tr("Built here: {ships}, {ferries}.", { ships: trn(game.economy.shipsBuilt, "{n} cargo ship", "{n} cargo ships"), ferries: trn(game.economy.ferriesBuilt, "{n} train ferry", "{n} train ferries") }));
       // What the ships are for: a cargo ship calls at the harbours (src/game/harbours.ts), a ferry sails from the slips.
-      if (game.economy.shipsBuilt > 0) line("card-hint yard-serves", ctx.progress().learned.has("cargo-ships") ? `Cargo ships call at your harbours: ${SHIP_LOADS} loads a visit, at a town's full price.` : "Learn Cargo ships and they call at your harbours.");
+      if (game.economy.shipsBuilt > 0) line("card-hint yard-serves", ctx.progress().learned.has("cargo-ships") ? tr("Cargo ships call at your harbours: {n} loads a visit, at a town's full price.", { n: SHIP_LOADS }) : tr("Learn Cargo ships and they call at your harbours."));
     }
     if (role !== "shipyard") {
-      const hint = boats.length > 0 ? "Boats here:" : role === "landing" ? "Tugs and barges are built at a boatyard: give one a route to call here." : "";
+      const hint = boats.length > 0 ? tr("Boats here:") : role === "landing" ? tr("Tugs and barges are built at a boatyard: give one a route to call here.") : "";
       if (hint) line("card-hint", hint);
       const chips = document.createElement("div");
       chips.className = "card-row landing-boat-chips";
@@ -213,7 +213,7 @@ export function attachWater(ctx: WaterContext): WaterControls {
         const chip = document.createElement("button");
         chip.className = "chip text";
         chip.textContent = `⛵ ${b.name}`;
-        chip.title = `${b.name}'s card`;
+        chip.title = tr("{name}'s card", { name: b.name });
         chip.addEventListener("click", (e) => {
           e.stopPropagation();
           openBoat(b.id);
@@ -227,17 +227,11 @@ export function attachWater(ctx: WaterContext): WaterControls {
 
   /** What a launched cargo ship does next, for its toast (true to the map: a harbour to call at, Cargo ships learned). */
   function shipNext(to: number): string {
-    if (!ctx.progress().learned.has("cargo-ships")) return " Learn Cargo ships and it calls at your harbours";
-    const each = `${SHIP_LOADS} loads at a town's full price`;
-    if (to !== -1) return ` Off to ${depotLabel(game, to)}: it calls at your harbours for goods, ${each}`;
+    if (!ctx.progress().learned.has("cargo-ships")) return tr("Learn Cargo ships and it calls at your harbours");
+    if (to !== -1) return tr("Off to {place}: it calls at your harbours for goods, {n} loads at a town's full price", { place: depotLabel(game, to), n: SHIP_LOADS });
     let harbour = false;
     for (const d of game.economy.allDepots()) if (d.role === "harbour") harbour = true;
-    return harbour ? ` It calls at your harbours for goods, ${each}` : " Build a harbour by the sea for it to call at";
-  }
-
-  /** "a tug and a barge", "a cargo ship". */
-  function aOrAnLabel(b: YardBuild): string {
-    return `a ${BUILD_LABEL[b].toLowerCase()}`;
+    return harbour ? tr("It calls at your harbours for goods, {n} loads at a town's full price", { n: SHIP_LOADS }) : tr("Build a harbour by the sea for it to call at");
   }
 
   interaction.boatAt = (x, y) => (ctx.isGame() && game.economy.boats.size > 0 ? game.riverBoats.boatAt(x, y, game.camera, game.canvas.getBoundingClientRect()) : -1);
@@ -262,8 +256,8 @@ export function attachWater(ctx: WaterContext): WaterControls {
       for (const e of game.ferries.tick(game.world, ctx.progress(), seconds)) {
         hud.setCoins(ctx.progress().coins);
         ctx.paid();
-        if (e.kind === "boarded") hud.toast(e.sold > 0 ? `Off abroad on the ferry: its ${e.sold} loads sold for ${e.coins} coins` : "Off abroad on the ferry", false, 3600);
-        else hud.toast(Object.keys(e.goods).length > 0 ? `Back from abroad with ${describeGoods(e.goods)} (${e.coins} coins)` : "Back from abroad", false, 3600);
+        if (e.kind === "boarded") hud.toast(e.sold > 0 ? tr("Off abroad on the ferry: its {n} loads sold for {coins} coins", { n: e.sold, coins: e.coins }) : tr("Off abroad on the ferry"), false, 3600);
+        else hud.toast(Object.keys(e.goods).length > 0 ? tr("Back from abroad with {goods} ({coins} coins)", { goods: describeGoods(e.goods), coins: e.coins }) : tr("Back from abroad"), false, 3600);
         game.invalidate();
       }
       // The yards: goods into their hulls; a finished one slides into the water.
@@ -273,7 +267,7 @@ export function attachWater(ctx: WaterContext): WaterControls {
         const to = berth && ctx.shipLaunched ? ctx.shipLaunched(berth.out, LAUNCH_SECONDS, berth.heading) : -1;
         game.yardsView.launch(e.depotId, e.build, to === -1, game.simSeconds);
         const next = e.build === "ship" ? shipNext(to) : "";
-        hud.toast(`Launched: ${aOrAnLabel(e.build)}!${next}`, true, next ? 5200 : 3600);
+        hud.toast([tr("Launched: {boat}!", { boat: say(A_BUILD[e.build]) }), next].filter(Boolean).join(" "), true, next ? 5200 : 3600);
         ctx.saved();
       }
       const events = fleet.tick(seconds);

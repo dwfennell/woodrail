@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import type { HistoryView } from "./history-text";
 
 /**
@@ -47,8 +48,8 @@ export class HistorySheet {
     x.className = "close";
     x.type = "button";
     x.textContent = "✕";
-    x.title = "Close";
-    x.setAttribute("aria-label", "Close");
+    x.title = tr("Close");
+    x.setAttribute("aria-label", tr("Close"));
     x.addEventListener("click", () => this.close());
     head.append(this.title, x);
     this.sub.className = "paint-sub history-sub";
@@ -92,7 +93,7 @@ export class HistorySheet {
   }
 
   private draw(name: string, what: string, v: HistoryView): void {
-    this.title.textContent = "History";
+    this.title.textContent = tr("History");
     this.sub.textContent = `${name}: ${what}`;
     this.summary.textContent = v.summary;
     this.summary.classList.toggle("empty", v.visits.length === 0);
@@ -104,7 +105,7 @@ export class HistorySheet {
       head.className = "history-stop";
       if (head instanceof HTMLButtonElement) {
         head.type = "button";
-        head.title = `Show ${visit.name} on the map`;
+        head.title = tr("Show {place} on the map", { place: visit.name });
         head.dataset.depot = String(visit.depotId);
         head.addEventListener("click", (e) => {
           e.stopPropagation();

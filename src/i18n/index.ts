@@ -148,5 +148,8 @@ export const num = (n: number): string => n.toLocaleString(now?.code ?? "en-GB")
 /** For a time or date by the browser's `toLocale…`: the game's language, or in English the browser's own way. */
 export const timeLocale = (): string | [] => now?.code ?? [];
 
+/** A name inside a sentence with only its first letter made small, as English has it ("Sawmill by Ashby"); a language's own `mid` otherwise. */
+export const startSmall = (name: string): string => (now?.mid ? now.mid(name) : name.charAt(0).toLowerCase() + name.slice(1));
+
 /** A label as it stands inside a sentence: "Logs" → "logs". */
 export const mid = (label: string): string => (now?.mid ? now.mid(label) : label.toLowerCase());

@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { ANYWHERE, type DepotState } from "../economy";
 import type { CarLook } from "../sim";
 import { VISITOR_BONUS } from "./airports";
@@ -299,20 +300,20 @@ export function detachPassengers(world: World): void {
  * secret's name, "⛰️ Lookout", "Airport", "Airship tour", a metro stop's "<town> metro"; "anywhere".
  */
 export function placeName(world: World, key: number): string {
-  if (key === ANYWHERE) return "anywhere";
-  if (key >= 0) return world.landscape?.towns.find((t) => t.id === key)?.name ?? "a town";
+  if (key === ANYWHERE) return tr("anywhere||where a passenger wants to go");
+  if (key >= 0) return world.landscape?.towns.find((t) => t.id === key)?.name ?? tr("a town");
   const d = world.economy.depot(-2 - key);
-  if (!d) return "a town";
-  if (d.role === "airport") return "Airport";
-  if (d.role === "mast") return "Airship tour";
+  if (!d) return tr("a town");
+  if (d.role === "airport") return tr("Airport");
+  if (d.role === "mast") return tr("Airship tour");
   const town = world.landscape?.towns.find((t) => t.id === d.townId)?.name ?? "";
   if (world.economy.isLookout(d)) {
     const type = world.layout.getPiece(d.pieceId)?.type;
-    if (type === OBSERVATORY_KIT) return "Observatory";
+    if (type === OBSERVATORY_KIT) return tr("Observatory");
     const site = secretOfStop(world, d);
-    return site ? secretName(site) : "⛰️ Lookout";
+    return site ? secretName(site) : tr("⛰️ Lookout");
   }
-  return `${town} metro`;
+  return tr("{town} metro", { town });
 }
 
 /** Most places named on a card's row; the rest are "+n more". */
@@ -325,7 +326,7 @@ export function placesWords(world: World, counts: ReadonlyMap<number, number>): 
   const rows = [...counts].filter(([, n]) => n > 0).map(([k, n]) => [placeName(world, k), n] as const);
   rows.sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
   const shown = rows.slice(0, PLACES_SHOWN).map(([name, n]) => `${name} ${n}`);
-  if (rows.length > PLACES_SHOWN) shown.push(`+${rows.length - PLACES_SHOWN} more`);
+  if (rows.length > PLACES_SHOWN) shown.push(tr("+{n} more", { n: rows.length - PLACES_SHOWN }));
   return shown.join(" · ");
 }
 

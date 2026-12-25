@@ -7,7 +7,7 @@
 export const GLOSSARY = [
   [/\bsignals?\b(?! box)/i, { de: /signal/i, fr: /signa(l|ux)/i, es: /señal/i }],
   [/\bsignal box(es)?\b/i, { de: /stellwerk/i, fr: /postes? d'aiguillage/i, es: /puestos? de señales/i }],
-  [/\b(switch|switches|points)\b(?! (graphics|them))/i, { de: /weiche/i, fr: /aiguillage/i, es: /desvío/i }],
+  [/\b(switch|switches|points)\b(?! (graphics|them|\w+ off)\b)/i, { de: /weiche/i, fr: /aiguillage/i, es: /desvío/i }],
   [/\bpassing loops?\b/i, { de: /ausweichgleis/i, fr: /voies? d'évitement/i, es: /apartadero/i }],
   [/\bsiding\b/i, { de: /nebengleis/i, fr: /voie de garage/i, es: /vía lateral/i }],
   [/\bwagons?\b/i, { de: /wagen/i, fr: /wagon|train/i, es: /vag(ón|ones)/i }],

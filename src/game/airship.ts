@@ -1,3 +1,4 @@
+import { tr, trn } from "../i18n";
 import { AIRSHIP_SEATS, type DepotState } from "../economy";
 import { getPieceDef } from "../track";
 import type { Progress } from "./progress";
@@ -137,7 +138,7 @@ export class Airships {
 
 /** What a mast's card says. */
 export function mastLines(d: DepotState, ship: ReturnType<Airships["state"]>, sights: Sights): string[] {
-  const seen = [sights.bridges && `${sights.bridges} bridge${sights.bridges === 1 ? "" : "s"}`, sights.towns && `${sights.towns} town${sights.towns === 1 ? "" : "s"}`, sights.trains && `${sights.trains} train${sights.trains === 1 ? "" : "s"}`].filter(Boolean).join(", ");
-  if (ship.touring) return [`⏱ On a tour: ${ship.aboard} aboard, back in 0:${String(Math.ceil(ship.left)).padStart(2, "0")}`, `✨ Each pays ${ship.fare} coins when it lands`];
-  return [`🧑 Aboard: ${d.flyers} of ${AIRSHIP_SEATS} · it leaves when full`, `✨ To see: ${seen || "nothing yet"} · ${sights.fare} coins a rider`];
+  const seen = [sights.bridges && trn(sights.bridges, "{n} bridge", "{n} bridges"), sights.towns && trn(sights.towns, "{n} town", "{n} towns"), sights.trains && trn(sights.trains, "{n} train", "{n} trains")].filter(Boolean).join(", ");
+  if (ship.touring) return [tr("⏱ On a tour: {n} aboard, back in {time}", { n: ship.aboard, time: `0:${String(Math.ceil(ship.left)).padStart(2, "0")}` }), tr("✨ Each pays {coins} coins when it lands", { coins: ship.fare })];
+  return [tr("🧑 Aboard: {n} of {most} · it leaves when full", { n: d.flyers, most: AIRSHIP_SEATS }), tr("✨ To see: {sights} · {coins} coins a rider", { sights: seen || tr("nothing yet"), coins: sights.fare })];
 }

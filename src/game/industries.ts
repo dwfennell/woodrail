@@ -1,3 +1,4 @@
+import { msg, type Msg, say, tr } from "../i18n";
 import { landingWhy } from "./boats";
 import { slipWhy } from "./ferry";
 import { boatyardWhy, shipyardWhy } from "./yards";
@@ -22,7 +23,7 @@ export function schoolOf(world: World, townId: number, ignore: (pieceId: number)
  */
 export interface SiteRule {
   /** What counts, for messages ("trees", "farm fields"). */
-  readonly what: string;
+  readonly what: Msg;
   /** Does square `i` count? */
   readonly counts: (land: Landscape, i: number) => boolean;
   /** Squares whose centre is within this distance (mm) of the yard's middle count. */
@@ -87,34 +88,34 @@ export function amountText(rule: SiteRule, squares: number): string {
 export const leastOf = (rule: SiteRule): number => rule.least ?? Math.ceil(rule.need / 2);
 
 export const SITE_RULES: Partial<Record<DepotRole, SiteRule>> = {
-  forest: { what: "trees", counts: (land, i) => land.grid.feature[i] === FEAT_TREE, reach: 250, need: 10, planted: true },
-  farm: { what: "farm fields", counts: (land, i) => land.grid.feature[i] === FEAT_FIELD, reach: 250, need: 8, per: 4 },
+  forest: { what: msg("trees"), counts: (land, i) => land.grid.feature[i] === FEAT_TREE, reach: 250, need: 10, planted: true },
+  farm: { what: msg("farm fields"), counts: (land, i) => land.grid.feature[i] === FEAT_FIELD, reach: 250, need: 8, per: 4 },
   // Stone is cut from the hills: raised squares nearby.
-  quarry: { what: "hillside", counts: (land, i) => land.grid.height[i] > 0, reach: 250, need: 12 },
+  quarry: { what: msg("hillside"), counts: (land, i) => land.grid.height[i] > 0, reach: 250, need: 12 },
   // Coal and ore are dug out of the hills too.
-  mine: { what: "hillside", counts: (land, i) => land.grid.height[i] > 0, reach: 250, need: 12 },
+  mine: { what: msg("hillside"), counts: (land, i) => land.grid.height[i] > 0, reach: 250, need: 12 },
   // A harbour's quay is on the water, past the yard's far side. Of the 9 squares in reach of the quay (track on the
   // squares' grid), 3 are the yard's own row, which stands on land: 6 is all the water a harbour can have, square on to
   // a straight shore (off the grid, 7 at most), 5 on a bend of the coast. It wanted 8, which none ever had: every
   // harbour, old or new, showed 0.75 at best (QA: "Water nearby: 5 of 8"); an old harbour now has 5 of 5. (A harbour
   // has no recipe of its own, so its rate is only what its card says. The least it's placed with stays 4.)
-  harbour: { what: "water", counts: (land, i) => isWater(land.grid.surface[i]), reach: 110, need: 5, least: 4, l: 150 },
+  harbour: { what: msg("water"), counts: (land, i) => isWater(land.grid.surface[i]), reach: 110, need: 5, least: 4, l: 150 },
   // A water pump draws from a river or lake just past its yard's far side (as a harbour's quay, a little less of it).
   // One square of water within 150 mm is enough to stand by (QA 2026-11-05: the generator's rivers are a square wide
   // and wind; with two squares within 110 it fitted only 13% of the places by the water it could stand, and none was
   // found by hand near the start). It pumps at its count of 4, so a trickle pumps slowly.
-  waterpump: { what: "water", counts: (land, i) => isWater(land.grid.surface[i]), reach: 150, need: 4, least: 1, l: 150 },
+  waterpump: { what: msg("water"), counts: (land, i) => isWater(land.grid.surface[i]), reach: 150, need: 4, least: 1, l: 150 },
   // A school stands beside a town: one of its lots near the yard (see `schoolTown`, which also says which town).
-  school: { what: "a town", counts: isTownLot, reach: SCHOOL_REACH, need: 1 },
+  school: { what: msg("a town"), counts: isTownLot, reach: SCHOOL_REACH, need: 1 },
 };
 
 /** A farm yard placed with no field square in its reach. */
-export const FARM_NO_FIELD = "Needs a farm field nearby";
+export const FARM_NO_FIELD = msg("Needs a farm field nearby");
 /** ...with part of one in reach, not enough. */
-export const FARM_FIELD_FAR = "Move it closer to a farm field";
+export const FARM_FIELD_FAR = msg("Move it closer to a farm field");
 
 /** Not beside any town's lots. */
-export const SCHOOL_TOO_FAR = "Needs to be beside a town";
+export const SCHOOL_TOO_FAR = msg("Needs to be beside a town");
 
 /** The fastest an industry works, however much is around it (against its recipe). */
 const MAX_RATE = 1.5;
@@ -164,19 +165,19 @@ export function siteWhy(land: Landscape, type: PieceTypeId, pose: Pose, hasSchoo
   const role = INDUSTRY_ROLE[type];
   if (role === "school") {
     const at = schoolTown(land, pose);
-    if (!at) return SCHOOL_TOO_FAR;
-    return hasSchool(at.town.id) ? `${at.town.name} has a school` : null;
+    if (!at) return say(SCHOOL_TOO_FAR);
+    return hasSchool(at.town.id) ? tr("{town} has a school", { town: at.town.name }) : null;
   }
   const r = role && resourceAt(land, role, pose, planted);
   if (!r) return null;
   const least = leastOf(r.rule);
   if (r.count < least) {
     // (A farm's in fields: "Needs farm fields nearby: ½ of 1" is no help beside a whole one just out of reach.)
-    if (r.rule.per) return r.count === 0 ? FARM_NO_FIELD : FARM_FIELD_FAR;
+    if (r.rule.per) return say(r.count === 0 ? FARM_NO_FIELD : FARM_FIELD_FAR);
     // (A harbour's quay and a water pump draw from just past the yard's far side: which way it faces matters. QA
     // 2026-11-05: "Needs water nearby: 0 of 2" a square from a river, the yard facing away from it.)
-    if (r.rule.what === "water") return `Needs water past its yard: ${r.count} of ${least}. Turn it to face the water`;
-    return `Needs ${r.rule.what} nearby: ${r.count} of ${least}`;
+    if ((role === "harbour" || role === "waterpump")) return tr("Needs water past its yard: {n} of {least}. Turn it to face the water", { n: r.count, least });
+    return tr("Needs {what} nearby: {n} of {least}", { what: say(r.rule.what), n: r.count, least });
   }
   // A harbour's boats must be able to get to it.
   return role === "harbour" ? harbourWhy(land, pose) : null;

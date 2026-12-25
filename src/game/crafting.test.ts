@@ -148,18 +148,18 @@ describe("the workshop's keep steppers (how many it keeps while it shares)", () 
   });
 
   it("the stepper: − and + (44 px chips), the number, Auto once set; − off at 0, + off at the cap", () => {
-    const auto = keepRowHtml({ kind: "planks", label: "planks", n: 7, set: false, max: 30, auto: "Auto" });
+    const auto = keepRowHtml({ kind: "planks", label: "planks", n: 7, set: false, max: 30 });
     expect(auto).toContain('data-keep="planks" data-step="-1"');
     expect(auto).toContain('data-keep="planks" data-step="1"');
     expect(auto).toContain(">7<");
     expect(auto).not.toContain('data-step="auto"');
-    expect(keepRowHtml({ kind: "planks", label: "planks", n: 0, set: true, max: 30, auto: "Auto" })).toMatch(/data-step="-1" aria-label="Keep fewer planks" disabled/);
-    expect(keepRowHtml({ kind: "planks", label: "planks", n: 4, set: true, max: 30, auto: "Auto" })).toContain('data-step="auto"');
-    const iron = keepRowHtml({ kind: "iron", label: "iron", n: 30, set: false, max: 30, auto: "All" });
+    expect(keepRowHtml({ kind: "planks", label: "planks", n: 0, set: true, max: 30 })).toMatch(/data-step="-1" aria-label="Keep fewer planks" disabled/);
+    expect(keepRowHtml({ kind: "planks", label: "planks", n: 4, set: true, max: 30 })).toContain('data-step="auto"');
+    const iron = keepRowHtml({ kind: "iron", label: "iron", n: 30, set: false, max: 30, all: true });
     expect(iron).toContain(">All<");
     expect(iron).toMatch(/data-step="1" aria-label="Keep more iron" disabled/);
     // Shown only while it shares.
-    const rows = [{ kind: "planks" as const, label: "planks", n: 7, set: false, max: 30, auto: "Auto" }];
+    const rows = [{ kind: "planks" as const, label: "planks", n: 7, set: false, max: 30 }];
     expect(yardModeHtml({ takesAll: false, keeps: 7, cap: 30, keepRows: rows })).toContain("keep-row");
     expect(yardModeHtml({ takesAll: true, keeps: 7, cap: 30, keepRows: rows })).not.toContain("keep-row");
   });

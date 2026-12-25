@@ -1,3 +1,6 @@
+import { goodsName } from "../economy/cargo";
+import { listed } from "../lib/words";
+import { mid, msg, tr, trn } from "../i18n";
 import type { ToyAudio } from "../audio/audio";
 import { CARGO, CARGO_KINDS, type CargoKind, capAt, type DepotState, GOODS_ICON, MAX_SHEDS, SHED_CAP } from "../economy";
 import { type Bag, describe as describeGoods, minus, total } from "../economy/goods";
@@ -30,7 +33,7 @@ import { placeName } from "./route-stops";
 import { sparkView } from "./spark-text";
 import { needMet, techOf } from "./tech";
 import { portPays, priceOf, specialtyRiders } from "./specialty";
-import { costText, isEngineThing, isFree, isGift, ruleOf, THING_RULES, type ThingId } from "./things";
+import { costText, isEngineThing, isFree, isGift, ruleOf, THING_RULES, type ThingId, thingName } from "./things";
 import { depotName } from "./world";
 import { depotMachineLines } from "./yard-machine-words";
 
@@ -43,6 +46,10 @@ interface HarbourQuay {
   kept: (k: CargoKind) => boolean;
   pays: (k: CargoKind) => number;
 }
+
+/** The workshop's shelves that aren't the tray's own. */
+const TRACK_SHELF = msg("Track");
+const TRAINS_SHELF = msg("Trains");
 
 export interface DepotCardsHost {
   readonly game: Game;
@@ -141,11 +148,13 @@ export class DepotCardsController {
     line.className = "farm-fields";
     const speed = Math.round(rateFor(r.count, r.need) * 100);
     // (In whole fields, as the player sees them: `amountText`. Short of full speed, how to get there.)
-    line.textContent = `Farm fields nearby: ${amountText(r.rule, r.count)} of ${amountText(r.rule, r.need)} (works at ${speed}% speed)${r.count < r.need ? ". Plant a field to work faster" : ""}`;
+    line.textContent = r.count < r.need
+      ? tr("Farm fields nearby: {n} of {need} (works at {speed}% speed). Plant a field to work faster", { n: amountText(r.rule, r.count), need: amountText(r.rule, r.need), speed })
+      : tr("Farm fields nearby: {n} of {need} (works at {speed}% speed)", { n: amountText(r.rule, r.count), need: amountText(r.rule, r.need), speed });
     const plant = document.createElement("button");
     plant.className = "chip text farm-plant";
-    plant.textContent = `Plant a field · ${this.host.costTag({}, price)}`;
-    plant.title = "A field of crops on open grass near this yard (trees there are felled)";
+    plant.textContent = tr("Plant a field · {cost}", { cost: this.host.costTag({}, price) });
+    plant.title = tr("A field of crops on open grass near this yard (trees there are felled)");
     plant.disabled = progress.coins < price;
     plant.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -184,7 +193,7 @@ export class DepotCardsController {
       return;
     }
     const unmet = tech.requires.filter((n) => !needMet(progress, n));
-    const text = unmet.length > 0 ? `Faster sawmills: ${tech.label}, after ${unmet.map(this.host.describeNeed).join(" and ")}` : `Faster: ${tech.label} (blueprint)`;
+    const text = unmet.length > 0 ? tr("Faster sawmills: {research}, after {needs}", { research: tech.label, needs: listed(unmet.map(this.host.describeNeed)) }) : tr("Faster: {research} (blueprint)", { research: tech.label });
     if (text === this.sawmillShown) return;
     this.sawmillShown = text;
     const box = hud.depotExtra;
@@ -306,7 +315,7 @@ export class DepotCardsController {
     box.className = "depot-tracks";
     const title = document.createElement("div");
     title.className = "station-waiting";
-    title.textContent = n === 1 ? "One track: a train waits on the line while another is loaded" : `${n} tracks: ${n} trains stand here, the crane serving each in turn`;
+    title.textContent = n === 1 ? tr("One track: a train waits on the line while another is loaded") : tr("{n} tracks: {n} trains stand here, the crane serving each in turn", { n });
     box.append(title);
     // A track laid beside it and not joined yet: say so, and how, and light it (its pieces: the middle, and the ends
     // laid with it).
@@ -323,9 +332,9 @@ export class DepotCardsController {
       const runsOn = [...ends].length > 0;
       join.textContent = second
         ? runsOn
-          ? "Join the second track to the line (lit on the map) with points of your own: a Split on the line at each end of it, and trains load there too"
-          : "Join the second track to the line: drag a Split from the Switch shelf onto the line at each end of the yard (the track's lit on the map), and trains load there too. A train longer than the yard needs room: lay a straight or two on each end of the track first, and the Splits beyond them"
-        : "Join the third track (lit on the map): a Split at each end, its legs on the second and third tracks, with the line's Splits a straight further out to meet it";
+          ? tr("Join the second track to the line (lit on the map) with points of your own: a Split on the line at each end of it, and trains load there too")
+          : tr("Join the second track to the line: drag a Split from the Switch shelf onto the line at each end of the yard (the track's lit on the map), and trains load there too. A train longer than the yard needs room: lay a straight or two on each end of the track first, and the Splits beyond them")
+        : tr("Join the third track (lit on the map): a Split at each end, its legs on the second and third tracks, with the line's Splits a straight further out to meet it");
       box.append(join);
     }
     if (n < MAX_TRACKS) {
@@ -334,8 +343,8 @@ export class DepotCardsController {
       const b = document.createElement("button");
       b.className = "chip text depot-tracks-btn";
       b.dataset.tracks = String(n + 1);
-      b.innerHTML = `⬆ ${n === 1 ? "Second" : "Third"} track · ${this.host.costTag(price, 0)}`;
-      b.title = "Lay another track beside it, for you to join to the line: its crane reaches over to load a train there too";
+      b.innerHTML = n === 1 ? tr("⬆ Second track · {cost}", { cost: this.host.costTag(price, 0) }) : tr("⬆ Third track · {cost}", { cost: this.host.costTag(price, 0) });
+      b.title = tr("Lay another track beside it, for you to join to the line: its crane reaches over to load a train there too");
       b.addEventListener("click", (e) => {
         e.stopPropagation();
         this.addTrack(d);
@@ -372,7 +381,7 @@ export class DepotCardsController {
     this.pointsRow?.remove();
     const row = (this.pointsRow = document.createElement("div"));
     row.className = "station-waiting depot-on-points";
-    row.textContent = "A train too long for this yard stands on the points as it loads: lay track between the yard and the points";
+    row.textContent = tr("A train too long for this yard stands on the points as it loads: lay track between the yard and the points");
     hud.depotExtra.hidden = false;
     hud.depotExtra.append(row);
   }
@@ -399,12 +408,12 @@ export class DepotCardsController {
     }
     const price = TRACK_PRICES[plan.tracks];
     if (workshops(game.world).length === 0) {
-      hud.toast("Place your workshop (Industries tab): another track's planks come from there", false, 3600);
+      hud.toast(tr("Place your workshop (Industries tab): another track's planks come from there"), false, 3600);
       audio.refuse();
       return;
     }
     if (!takeFromWorkshops(game.world, price)) {
-      hud.toast(`Another track needs ${this.host.costTag(price, 0)} at the workshop`, false, 3600);
+      hud.toast(tr("Another track needs {cost} at the workshop", { cost: this.host.costTag(price, 0) }), false, 3600);
       audio.refuse();
       return;
     }
@@ -430,7 +439,7 @@ export class DepotCardsController {
     });
     if (!laid || game.economy.trackCount(d.id) !== plan.tracks) {
       this.giveToWorkshops(price);
-      hud.toast("Another track can't go there just now", false, 3600);
+      hud.toast(tr("Another track can't go there just now"), false, 3600);
       audio.refuse();
       return;
     }
@@ -438,7 +447,7 @@ export class DepotCardsController {
     if (game.depotView.syncTracks(game.economy, game.layout)) game.invalidate();
     // (The group's step goes on the undo stack only once it's whole: the Undo button is told after.)
     hud.setHistory(editor.canUndo, editor.canRedo);
-    hud.toast(`${placeName(game.world, d.id)} has ${plan.tracks} tracks now: join the new one to the line with points`, false, 3600);
+    hud.toast(tr("{place} has {n} tracks now: join the new one to the line with points", { place: placeName(game.world, d.id), n: plan.tracks }), false, 3600);
     audio.news("done");
     this.tracksShown = "";
     this.host.scheduleSave();
@@ -457,13 +466,13 @@ export class DepotCardsController {
     const head = document.createElement("div");
     head.className = "harbour-buy-line";
     head.textContent =
-      forSale.length === 0 ? "" : n > 0 ? `Every boat brings ${describeGoods(ordered)} (${n} of ${cap}): ${cost} coins, paid as it comes off` : `Order goods for every boat to bring, up to ${cap} a boat:`;
+      forSale.length === 0 ? "" : n > 0 ? tr("Every boat brings {goods} ({n} of {cap}): {coins} coins, paid as it comes off", { goods: describeGoods(ordered), n, cap, coins: cost }) : tr("Order goods for every boat to bring, up to {cap} a boat:", { cap });
     if (forSale.length > 0) buy.append(head);
     // The columns' heads (Import over − count +, Export over the switches); what the switches mean goes under the rows,
     // so the rows stand where the order's always were.
     const heads = document.createElement("div");
     heads.className = "harbour-order-heads";
-    heads.innerHTML = `<span></span><span class="harbour-order-head-import">${forSale.length > 0 ? "Import" : ""}</span><span class="harbour-order-head-export">Export</span>`;
+    heads.innerHTML = `<span></span><span class="harbour-order-head-import">${forSale.length > 0 ? tr("Import") : ""}</span><span class="harbour-order-head-export">${tr("Export")}</span>`;
     buy.append(heads);
     const redraw = () => {
       this.harbourShown = "";
@@ -472,7 +481,7 @@ export class DepotCardsController {
     };
     const toggle = (k: CargoKind, keep: boolean) => {
       game.economy.setQuayKeep(id, k, keep);
-      hud.toast(keep ? `Boats leave ${CARGO[k].label.toLowerCase()} on the quay, for trains and tugs` : `Boats take ${CARGO[k].label.toLowerCase()} again`, false, 2400);
+      hud.toast(keep ? tr("Boats leave {goods} on the quay, for trains and tugs", { goods: mid(goodsName(k)) }) : tr("Boats take {goods} again", { goods: mid(goodsName(k)) }), false, 2400);
       redraw();
     };
     for (const k of goods) {
@@ -482,8 +491,9 @@ export class DepotCardsController {
       const what = document.createElement("span");
       what.className = "harbour-order-good";
       // (Its price both ways: what a unit costs to import, what the next boat pays a load of it.)
-      const buys = forSale.includes(k) ? `buy ${buyPrice(k)}<i class="coin-dot" aria-label="coins"></i> · ` : "";
-      what.innerHTML = `${GOODS_ICON[k] ?? ""} ${CARGO[k].label.toLowerCase()} <span class="harbour-order-price">${buys}sells ${quay.pays(k)}<i class="coin-dot" aria-label="coins"></i></span><span class="harbour-quay-n">${onQuayText(quay.on(k))}</span>`;
+      const coin = `<i class="coin-dot" aria-label="${tr("coins")}"></i>`;
+      const buys = forSale.includes(k) ? `${tr("buy {price}||a good's price at the harbour", { price: `${buyPrice(k)}${coin}` })} · ` : "";
+      what.innerHTML = `${GOODS_ICON[k] ?? ""} ${mid(goodsName(k))} <span class="harbour-order-price">${buys}${tr("sells {price}||a good's price at the harbour", { price: `${quay.pays(k)}${coin}` })}</span><span class="harbour-quay-n">${onQuayText(quay.on(k))}</span>`;
       if (!forSale.includes(k)) {
         // (Not sold by the boats: no − count +, its switch still last.)
         const none = document.createElement("span");
@@ -495,7 +505,7 @@ export class DepotCardsController {
       const less = document.createElement("button");
       less.className = "chip harbour-order-less";
       less.textContent = "−";
-      less.setAttribute("aria-label", `${BUY_LOT} fewer ${CARGO[k].label.toLowerCase()} every boat`);
+      less.setAttribute("aria-label", tr("{n} fewer {goods} every boat", { n: BUY_LOT, goods: mid(goodsName(k)) }));
       less.disabled = !ordered[k];
       less.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -508,7 +518,7 @@ export class DepotCardsController {
       const more = document.createElement("button");
       more.className = "chip harbour-order-more";
       more.textContent = "+";
-      more.setAttribute("aria-label", `${BUY_LOT} more ${CARGO[k].label.toLowerCase()} every boat`);
+      more.setAttribute("aria-label", tr("{n} more {goods} every boat", { n: BUY_LOT, goods: mid(goodsName(k)) }));
       more.disabled = harbourTrade.full(game.economy, id, cap);
       more.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -520,14 +530,18 @@ export class DepotCardsController {
     }
     const exportLine = document.createElement("div");
     exportLine.className = "harbour-buy-line harbour-export-line";
-    exportLine.textContent = goods.some((k) => quay.kept(k)) ? "Boats take only goods set to Export; the rest stays on the quay for trains and tugs." : "Boats take every good on the quay: switch Export off to keep one for trains and tugs.";
+    exportLine.textContent = goods.some((k) => quay.kept(k)) ? tr("Boats take only goods set to Export; the rest stays on the quay for trains and tugs.") : tr("Boats take every good on the quay: switch Export off to keep one for trains and tugs.");
     buy.append(exportLine);
     if (last) {
-      const why = last.short === "room" ? "the quay was full" : "too few coins";
+      const why = last.short === "room" ? tr("the quay was full") : tr("too few coins");
       const got = total(last.goods);
       const said = document.createElement("div");
       said.className = "harbour-buy-line harbour-last";
-      said.textContent = got > 0 ? `The last boat brought ${describeGoods(last.goods)} for ${last.coins} coins${last.short ? `; the rest went back: ${why}` : ""}.` : `The last boat's goods all went back: ${why}.`;
+      said.textContent = got === 0
+          ? tr("The last boat's goods all went back: {why}.", { why })
+          : last.short
+            ? tr("The last boat brought {goods} for {coins} coins; the rest went back: {why}.", { goods: describeGoods(last.goods), coins: last.coins, why })
+            : tr("The last boat brought {goods} for {coins} coins.", { goods: describeGoods(last.goods), coins: last.coins });
       buy.append(said);
     }
     return buy;
@@ -548,7 +562,7 @@ export class DepotCardsController {
     const piece = game.layout.getPiece(d.pieceId);
     const lit = !!piece && progress.learned.has("lighthouse") && lighthouseNear(game.world, piece.pose);
     const text = harbourTrade.describe(id, progress.learned.has("fishing"), progress.learned.has("chocolate"), progress.learned.has("cargo-ships") && game.economy.shipsBuilt > 0, lit, progress.learned.has("cargo-ships"));
-    const line = d.sheds > 0 ? `${text} Dock sheds: ${d.sheds} of ${MAX_SHEDS} (each holds ${SHED_CAP} more of every good).` : text;
+    const line = d.sheds > 0 ? `${text} ${tr("Dock sheds: {n} of {most} (each holds {cap} more of every good).", { n: d.sheds, most: MAX_SHEDS, cap: SHED_CAP })}` : text;
     // Goods the boats sell you (what you already make), on a standing order: every boat brings it, till it's changed.
     const forSale = goodsForSale(game.world);
     const ordered = harbourTrade.ordered(game.economy, id);
@@ -579,7 +593,7 @@ export class DepotCardsController {
     const build = document.createElement("button");
     build.className = "chip text";
     // (No title: on a desktop its tooltip can linger over the tray after the click.)
-    build.textContent = `Build a dock shed: room for ${SHED_CAP} more of each good (${SHED_PRICE} coins)`;
+    build.textContent = tr("Build a dock shed: room for {cap} more of each good ({coins} coins)", { cap: SHED_CAP, coins: SHED_PRICE });
     build.addEventListener("click", () => {
       const curProgress = this.host.progress();
       if (curProgress.coins < SHED_PRICE) {
@@ -641,7 +655,7 @@ export class DepotCardsController {
         engine: (id) => game.sim.nameOf(id),
         yard: (id) => {
           const d = game.economy.depot(id);
-          return d ? depotName(game.world, d) : "yard";
+          return d ? depotName(game.world, d) : tr("yard");
         },
       }),
     );
@@ -688,39 +702,53 @@ export class DepotCardsController {
     };
     if (d.role === "power") {
       const wind = progress.learned.has("wind");
-      if (p.made === 0) line(wind ? "⚡ No sparks: bring coal, or put wind turbines on the hilltops" : "⚡ No sparks: bring coal");
+      if (p.made === 0) line(wind ? tr("⚡ No sparks: bring coal, or put wind turbines on the hilltops") : tr("⚡ No sparks: bring coal"));
       else {
         const meter = document.createElement("div");
         meter.className = "power-meter";
         meter.innerHTML = `<i class="coal" style="width:${(100 * p.fromCoal) / p.made}%"></i><i class="wind" style="width:${(100 * p.fromWind) / p.made}%"></i>`;
         box.append(meter);
-        line(`⚡ <b>${p.made}</b> spark${p.made === 1 ? "" : "s"}: ${p.fromCoal} from coal${wind || p.fromWind > 0 ? `, ${p.fromWind} from the wind` : ""}`);
+        line(wind || p.fromWind > 0
+            ? trn(p.made, "⚡ <b>{n}</b> spark: {coal} from coal, {wind} from the wind", "⚡ <b>{n}</b> sparks: {coal} from coal, {wind} from the wind", { coal: p.fromCoal, wind: p.fromWind })
+            : trn(p.made, "⚡ <b>{n}</b> spark: {coal} from coal", "⚡ <b>{n}</b> sparks: {coal} from coal", { coal: p.fromCoal }),
+        );
       }
       if (p.engines.length > 0) {
         const slow = p.engines.length - p.enginesOn.size;
-        line(`🚂 Electric engines: <b>${p.engines.length}</b>${slow > 0 ? `, ${slow} at steam speed` : ", all powered"}`);
+        line(slow > 0 ? tr("🚂 Electric engines: <b>{n}</b>, {slow} at steam speed", { n: p.engines.length, slow }) : tr("🚂 Electric engines: <b>{n}</b>, all powered", { n: p.engines.length }));
       }
       if (p.yards.length > 0) {
         const waiting = p.yards.length - p.yardsOn.size;
-        line(`🏭 Powered yards: <b>${p.yardsOn.size}</b>${waiting > 0 ? `, ${waiting} waiting for a spark` : ""}`);
+        line(waiting > 0 ? tr("🏭 Powered yards: <b>{n}</b>, {waiting} waiting for a spark", { n: p.yardsOn.size, waiting }) : tr("🏭 Powered yards: <b>{n}</b>", { n: p.yardsOn.size }));
       }
-      if (p.masts.length > 0) line(`⚡ Radio masts: <b>${p.masts.length}</b>${p.masts.length > p.mastsOn.size ? `, ${p.masts.length - p.mastsOn.size} without a spark` : ""}`);
-      line(p.spare > 0 ? `<b>${p.spare}</b> spare: Power a yard on its card to speed it up` : p.made > 0 ? "No sparks spare" : "");
+      if (p.masts.length > 0) {
+        const quiet = p.masts.length - p.mastsOn.size;
+        line(quiet > 0 ? tr("⚡ Radio masts: <b>{n}</b>, {quiet} without a spark", { n: p.masts.length, quiet }) : tr("⚡ Radio masts: <b>{n}</b>", { n: p.masts.length }));
+      }
+      line(p.spare > 0 ? tr("<b>{n}</b> spare: Power a yard on its card to speed it up", { n: p.spare }) : p.made > 0 ? tr("No sparks spare") : "");
       return;
     }
     // A yard: ask for a spark, or stop asking.
     const on = grid.yardOn(d.id);
     const asked = d.powerAsk > 0;
-    line(on ? `⚡ Powered: works ${POWERED_RATE}× as fast` : asked ? "⚡ Waiting for a spare spark of power" : `⚡ ${p.spare > 0 ? `${p.spare} spark${p.spare === 1 ? "" : "s"} spare` : "No sparks spare"}: a powered yard works ${POWERED_RATE}× as fast`);
+    line(
+      on
+        ? tr("⚡ Powered: works {rate}× as fast", { rate: POWERED_RATE })
+        : asked
+          ? tr("⚡ Waiting for a spare spark of power")
+          : p.spare > 0
+            ? trn(p.spare, "⚡ {n} spark spare: a powered yard works {rate}× as fast", "⚡ {n} sparks spare: a powered yard works {rate}× as fast", { rate: POWERED_RATE })
+            : tr("⚡ No sparks spare: a powered yard works {rate}× as fast", { rate: POWERED_RATE }),
+    );
     const b = document.createElement("button");
     b.className = asked ? "chip text" : "chip text primary";
     b.dataset.power = asked ? "off" : "on";
-    b.textContent = asked ? "Stop powering it" : "⚡ Power this yard";
+    b.textContent = asked ? tr("Stop powering it") : tr("⚡ Power this yard");
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       grid.ask(game.world, d, !asked);
       this.syncPower();
-      if (!asked && !grid.yardOn(d.id)) hud.toast("No spark spare: it'll be powered when one is", false, 3200);
+      if (!asked && !grid.yardOn(d.id)) hud.toast(tr("No spark spare: it'll be powered when one is"), false, 3200);
       audio.news("done");
       this.host.scheduleSave();
       this.showPower();
@@ -772,17 +800,17 @@ export class DepotCardsController {
     const rows: MakeRow[] = [];
     // (What the workshops hold: a price's stone already there isn't said to be needed.)
     const stock = workshopStock(game.world);
-    const SHELVES = ["Track", "Trains", ...GAME_INDUSTRY_TAB.map((g) => g.label)];
+    const SHELVES: string[] = [TRACK_SHELF, TRAINS_SHELF, ...GAME_INDUSTRY_TAB.map((g) => g.label)];
     for (const tid of Object.keys(THING_RULES) as ThingId[]) {
       if (!progress.knows(tid) || isFree(tid) || isGift(tid)) continue;
       const rule = ruleOf(tid)!;
       rows.push({
         id: tid,
-        label: rule.label,
+        label: thingName(tid),
         cost: costText(priceOf(game.world, tid)),
         have: progress.available(game.world, tid),
         queued: progress.orders.filter((o) => o === tid).length,
-        shelf: tid.startsWith("car:") || isEngineThing(tid) ? "Trains" : (shelfOfThing.get(tid) ?? "Track"),
+        shelf: tid.startsWith("car:") || isEngineThing(tid) ? TRAINS_SHELF : (shelfOfThing.get(tid) ?? TRACK_SHELF),
         // A second engine before Signals: said, not barred (on a line of its own it runs fine).
         // (A harbour's stone: where it goes, "Needs 10🪨 at the workshop".)
         note: makeNote(progress, tid) ?? owedText(rule.cost, stock),
