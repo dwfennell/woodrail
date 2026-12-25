@@ -752,8 +752,8 @@ export class Hud {
       else delete this.tray.dataset.shelf;
       if (back) {
         const b = el("button", "tray-item tray-back");
-        b.innerHTML = `<span class="icon">‹</span><span class="label">Back</span>`;
-        b.title = "Back to all kinds";
+        b.innerHTML = `<span class="icon">‹</span><span class="label">${tr("Back||to the tray's shelves")}</span>`;
+        b.title = tr("Back to all kinds");
         // Handled as a press like the tray's other buttons: on touch, the tap that opened this shelf lifts with Back now
         // under the finger, and the browser's click for that tap lands on it (the click shield drops that one).
         b.addEventListener("pointerdown", (e) => {

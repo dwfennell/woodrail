@@ -14,6 +14,7 @@ How text gets into the game, and how it's translated. The design: `docs/superpow
 
 Friendly and plain, as in English; the player is du, tu, tú. Short: a button's word has the English's room. Buttons are
 infinitives in German and French; advice is an imperative. The names of towns, engines and Woodrail stay as they are.
+A long German label needs places to break, `\u00ad` ("Spielzeug\u00adwerkstatt"), or it runs out of its tray tile.
 Avoid a pronoun for a good or a place ("it", "them"): its gender changes with the word. Say "{goods}: …" instead.
 
 ## Words
@@ -51,6 +52,7 @@ Avoid a pronoun for a good or a place ("it", "them"): its gender changes with th
 | caboose | Begleitwagen | fourgon de queue | furgón de cola | |
 | a spark (of power) | Funke | étincelle | chispa | |
 | level (of track) | Ebene | niveau | nivel | |
+| Auto (a signal, a piece) | Automatik | automatique | automático, automática | "Auto" is a car |
 | on, off (a setting) | an, aus | activé, désactivé | activado, desactivado | agrees with its word |
 | Cloud save | Cloud-Speicher | Sauvegarde en ligne | Guardado en la nube | |
 | rack | Zahnradstrecke | crémaillère | cremallera | |
