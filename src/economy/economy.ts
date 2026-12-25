@@ -538,7 +538,7 @@ export class Economy {
       sim,
       depots: this.depots,
       landed: this.landed,
-      pieceCount: () => layout.pieceCount,
+      piecesVersion: () => layout.piecesVersion,
       accepts: () => this.accepts,
       reserved: () => this.reserved,
       owes: () => this.owes,
@@ -2178,7 +2178,7 @@ export class Economy {
    * warehouse's first or last of a good.
    */
   get plansVersion(): string {
-    return `${this.stopsStamp}.${this.wantsStamp}.${this.storeStamp}.${this.layout.pieceCount}`;
+    return `${this.stopsStamp}.${this.wantsStamp}.${this.storeStamp}.${this.layout.piecesVersion}`;
   }
   /** Bumped when a warehouse gets its first of a good, or its last goes (see `plansVersion`). */
   private storeStamp = 0;
