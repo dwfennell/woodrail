@@ -1610,8 +1610,8 @@ export class Economy {
   }
 
   /**
-   * Take up to `n` landed units of `kind` off a depot's landed count (a tug carried them away, as a car's `loadOne`
-   * does); how many were landed there to take.
+   * Take up to `n` landed units of `kind` off a depot's landed count (a car, a tug or the player's hand carried them
+   * away); how many were landed there to take.
    */
   takeLanded(d: DepotState, kind: CargoKind, n = 1): number {
     const l = this.landed.get(d.id);
@@ -1760,8 +1760,14 @@ export class Economy {
     } else if (!this.carAccepts(to.carId, kind)) return false;
     if (from.kind === "car" && to.kind === "car" && from.carId === to.carId) return false;
 
+    // (Goods landed on a quay go off its landed count, the wagon marked as carrying them, as by the crane (`loadOne`);
+    // put back there, they're landed again: no boat buys them. Read first: an emptied wagon forgets.)
+    const quay = from.kind === "car" ? this.landedFrom.get(from.carId) : this.takeLanded(this.depots[from.depotId], kind) > 0 ? from.depotId : undefined;
     this.take(from, kind);
     this.put(to, kind);
+    if (quay === undefined) return true;
+    if (to.kind === "car") this.landedFrom.set(to.carId, quay);
+    else if (to.depotId === quay) this.landedAt(quay)[CARGO[kind].index]++;
     return true;
   }
 
@@ -1854,12 +1860,8 @@ export class Economy {
   /** Load one unit from a depot's output pile onto a car (crane work). */
   protected loadOne(d: DepotState, carId: number): void {
     const kind = this.loadKind(d, carId)!;
-    const landed = this.landed.get(d.id);
-    if (landed && landed[CARGO[kind].index] > 0) {
-      landed[CARGO[kind].index]--;
-      // The car carries landed goods away: it doesn't hand them back here.
-      this.landedFrom.set(carId, d.id);
-    }
+    // The car carries landed goods away: it doesn't hand them back here.
+    if (this.takeLanded(d, kind) > 0) this.landedFrom.set(carId, d.id);
     // (Loaded at a store, it isn't left back there for the store's stock level; loaded anywhere else, it may be.)
     if (RECIPES[d.role].routedOnly) this.stockFrom.set(carId, d.id);
     else this.stockFrom.delete(carId);
@@ -3149,10 +3151,15 @@ export class Economy {
 
   /** Land `n` of `kind` on a depot's pile for trains to take away. */
   land(d: DepotState, kind: CargoKind, n: number): void {
-    let l = this.landed.get(d.id);
-    if (!l) this.landed.set(d.id, (l = new Int32Array(CARGO_SLOTS)));
-    l[CARGO[kind].index] += n;
+    this.landedAt(d.id)[CARGO[kind].index] += n;
     d.piles[CARGO[kind].index] += n;
+  }
+
+  /** A depot's landed counts (`landed`), made if it has none. */
+  private landedAt(depotId: number): Int32Array {
+    let l = this.landed.get(depotId);
+    if (!l) this.landed.set(depotId, (l = new Int32Array(CARGO_SLOTS)));
+    return l;
   }
 
   /** The goods a depot gives trains: its recipe's, and any landed there. */
