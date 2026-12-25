@@ -5,7 +5,7 @@ import { WORDS } from "./code-words";
 import { titleOffers } from "./cloud-known";
 import { gameMerger } from "./progress-merge";
 import { newCode, parseCode, showCode } from "./sync-code";
-import { BackupStore } from "./backups";
+import { backupDataKey, BackupStore } from "./backups";
 import { parkedKey, SlotStore, unpackKeys, withTag } from "./slots";
 
 const KEYS: Record<GameMode, string[]> = { sandbox: ["s.save", "s.session"], game: ["g.save", "g.session", "g.goals", "g.prog"] };
@@ -1376,6 +1376,27 @@ describe("cloud saves with several games (persist/slots.ts)", () => {
     await a.sync.flush();
     expect(textOf(await a.slots.keysOf(x))).toBe("X, edited on B");
     expect(a.backups.list(x)).toHaveLength(1);
+  });
+
+  it("room to keep them but not for the other copy: kept once, however often it's tried, and what was kept before stays", async () => {
+    const { a, x, textOf } = await parkedWithEdits();
+    a.clock.t = 3_500_000;
+    await a.backups.take(x, { "g.save": '{"version":13,"text":"X, long ago"}' }, "replaced");
+    a.clock.t = 4_000_000;
+    a.store.noRoomFor = (k) => k === parkedKey(x);
+    for (let i = 0; i < 4; i++) {
+      a.clock.t += UPLOAD_EVERY_MS;
+      await a.sync.flush();
+    }
+    const kept = async () => Promise.all(a.backups.list(x).map(async (b) => textOf(await a.backups.read(x, b.n))));
+    expect(await kept()).toEqual(["X, edited offline on A", "X, long ago"]);
+    expect(textOf(await a.slots.keysOf(x))).toBe("X, edited offline on A");
+    // (One that no longer reads doesn't count as kept.)
+    a.store.m.delete(backupDataKey(x, a.backups.list(x)[0].n));
+    a.store.noRoomFor = null;
+    await a.sync.flush();
+    expect(textOf(await a.slots.keysOf(x))).toBe("X, edited on B");
+    expect(textOf(await a.backups.read(x, a.backups.list(x)[0].n))).toBe("X, edited offline on A");
   });
 
   it("another device's game is parked in Your games, never written over the open one", async () => {

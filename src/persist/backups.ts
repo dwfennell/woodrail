@@ -209,8 +209,10 @@ export class BackupStore {
 
   /**
    * A copy of a game's keys taken, read back and checked. A `load` copy the same as the game's newest copy isn't
-   * taken again (that one's given back); the first of a day is that day's (`day`). The copy, or null when it couldn't
-   * be kept (no room, or it didn't come back as given: then nothing of it is left).
+   * taken again (that one's given back), nor a `replaced` one the same as its last of those, if that still reads (a
+   * parked game with no room for the cloud's copy is asked for each round, `SlotStore.keepOther`: copies all the same
+   * would push out its real earlier versions); the first of a day is that day's (`day`). The copy, or null when it
+   * couldn't be kept (no room, or it didn't come back as given: then nothing of it is left).
    */
   async take(gameId: string, keys: Readonly<Keys>, kind: "load" | "kept" | "replaced"): Promise<Backup | null> {
     const own: Keys = {};
@@ -222,6 +224,8 @@ export class BackupStore {
     const before = this.list(gameId);
     const t = this.now();
     if (kind === "load" && before[0]?.hash === hash) return before[0];
+    const last = kind === "replaced" ? before.find((b) => b.kind === kind) : undefined;
+    if (last?.hash === hash && (await this.read(gameId, last.n))) return last;
     const as: BackupKind = kind === "load" && !before.some((b) => b.kind === "day" && dayOf(b.at) === dayOf(t)) ? "day" : kind;
     const packed = await packSliced(own, this.idle);
     await this.idle();
