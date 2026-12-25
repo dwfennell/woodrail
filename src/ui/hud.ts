@@ -1546,7 +1546,12 @@ export class Hud {
     const x = button("✕", "Close", () => this.closeSparkSheet(), "close");
     head.append(x);
     sh.append(head);
-    for (const l of v.lines) sh.append(el("div", `sparks-line${l.warn ? " warn" : ""}`, l.text));
+    for (const l of v.lines) {
+      const line = el("div", `sparks-line${l.warn ? " warn" : ""}`);
+      // (As text, not `el`'s markup: it can name an engine, and a name can be anything.)
+      line.textContent = l.text;
+      sh.append(line);
+    }
   }
 
   toggleSparkSheet(open = this.sparkSheet.hidden): void {
