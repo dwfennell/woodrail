@@ -1,6 +1,7 @@
 // The game's sentences, read out of its source: every `tr`, `trn` and `msg` (src/i18n/index.ts), with the file and line
 // each is said at. `npm run i18n` prints how many there are and what each language file lacks;
-// `npm run i18n -- --todo <code>` prints the sentences it lacks as JSON, to translate. messages.test.mjs holds the
+// `npm run i18n -- --todo <code>` prints the sentences it lacks as JSON, to translate; `-- --unmoved [file]` the words
+// still written straight into the code (unmoved.mjs), and `-- --moved` takes those that are gone off its list. messages.test.mjs holds the
 // source and the language files to what's checked here.
 //
 // By the syntax tree (Vite's own parser), not by pattern: a sentence can hold anything a string can.
@@ -83,8 +84,7 @@ export function allMessages(root = ROOT) {
 /**
  * What's wrong with a language's file, against the game's sentences: { errors, missing }. An error would show a player
  * something broken: a `{name}` the sentence hasn't got, or a number's form its plurals need and it lacks. A sentence it
- * lacks (`missing`), or has for English that's gone (`stale`), is only said in English: work to do, not a failure, or
- * every new English sentence would break the build.
+ * lacks (`missing`) is said in English, and one for English that's gone (`stale`) isn't said: the test wants neither.
  */
 export function checkLanguage(language, messages) {
   const errors = [];
@@ -131,6 +131,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // (Node reads the language files itself: they're types and tables only.)
   const languages = await languageFiles();
   const todo = process.argv.indexOf("--todo");
+  const { allUnmoved, keepOnly, known } = await import("./unmoved.mjs");
+  const only = process.argv.indexOf("--unmoved");
+  if (only !== -1) {
+    const file = process.argv[only + 1];
+    for (const u of allUnmoved()) if (!file || u.file.includes(file)) console.log(`${u.file}:${u.line}: ${u.text}`);
+    process.exit(0);
+  }
+  if (process.argv.includes("--moved")) console.log(`${keepOnly(allUnmoved(), known())} left to move`);
   if (todo !== -1) {
     const language = languages.get(process.argv[todo + 1]) ?? { code: "en", text: {} };
     const { missing } = checkLanguage(language, messages);
@@ -138,6 +146,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   } else {
     const words = [...messages.keys()].join(" ").split(/\s+/).length;
     console.log(`${messages.size} sentences, ${words} words, in ${relative(process.cwd(), join(ROOT, "src")) || "src"}`);
+    console.log(`${new Set(allUnmoved().map((u) => u.text)).size} more texts not moved to tr yet`);
     for (const [code, language] of languages) {
       const r = checkLanguage(language, messages);
       errors.push(...r.errors.map((e) => `${code}: ${e}`));

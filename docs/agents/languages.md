@@ -2,9 +2,12 @@
 
 How text gets into the game, and how it's translated. The design: `docs/superpowers/specs/2026-12-24-localization-design.md`.
 
-- **New text** in a file that already uses `tr` (`src/i18n/index.ts`): `tr("Loading at {place}", { place })`, whole sentences,
-  never pieces joined; `trn` for a number; `msg` and `say` for a table. Untranslated text is said in English, so nothing
-  else is needed. `npm run i18n` counts what each language lacks; `-- --todo de` lists it.
+- **New text**, anywhere in the game: `tr("Loading at {place}", { place })` (`src/i18n/index.ts`), whole sentences, never
+  pieces joined; `trn` for a number; `msg` and `say` for a table. Then translate it, in the same change, in each language:
+  `npm run i18n -- --todo de` lists what German lacks.
+- **Checked by `npm test`** (`scripts/i18n/messages.test.mjs`): no new words written straight into the code (the old ones,
+  waiting for their slice, are in `unmoved.json`: it only shrinks, `npm run i18n -- --moved`), and no sentence missing from
+  a language, nor one left there for English that's gone. `-- --unmoved hud` lists a file's old ones.
 - **Translate** in `src/i18n/lang/<code>.ts`. Look at where the sentence is said (`--todo` gives the file and line). Then read
   it again on its own another time: no one checks it before players do.
 - **See it:** `?lang=de` in the link; `npm run e2e:languages` for its fit at 360 px.

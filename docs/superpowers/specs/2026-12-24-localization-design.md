@@ -70,8 +70,19 @@ what follows `||` is a note for the translator and never shown.
 **Checked by the type checker:** a missing, extra or misspelt parameter, a key that isn't a literal, `say` on words not
 marked. **Checked by a test** (`scripts/i18n/messages.test.mjs`): a sentence said while its module loads (before the
 language is in); in each language file, a `{name}` its sentence hasn't got, or a plural form that language needs and
-lacks. A sentence *not yet translated* is not an error, or every new English sentence would break the build:
-`npm run i18n` counts them and `npm run i18n -- --todo de` lists them.
+lacks. `npm run i18n` counts what's left, and `npm run i18n -- --todo de` lists it.
+
+**New text is always translated** (the user, 2026-12-25: "how are we going to be sure any new text gets translated?").
+Two more checks in the same test, from slice 2 on:
+
+- *No new words outside `tr`.* `scripts/i18n/unmoved.mjs` reads every string in the game's code and picks out what reads as
+  words. The 2,250 or so that were there before are listed in `unmoved.json`; any other fails the test. An old one that's
+  edited is a new one, so it moves then. The list only shrinks, and must be empty before a language is offered.
+- *No sentence missing from a language.* Whoever writes or changes a sentence translates it in the same change. It costs
+  them a few minutes; left for later, it would be missed.
+
+What this can't see: a word that doesn't look like one (a lone lower-case "fast" in a table), and whether a translation is
+good. For the first there's the pseudo-language, on each screen `e2e:languages` opens; for the second, players' reports.
 
 ### Word order, plurals and grammar
 
@@ -183,8 +194,8 @@ half. To list those places, take `string &` out of `Msg` in `src/i18n/index.ts` 
 each error is a marked word used without `say` (about 50 after slice 2). When none is left, take it out for good.
 
 To avoid clashes: one area's files at a time, never `economy.ts`, `routing/` or `sim/` (they hold almost no text), and
-each slice merged from main just before it's handed over. New English written elsewhere meanwhile is simply not moved
-yet: the pseudo-language sweep (slice 8) finds it. From slice 8 on, a line in AGENTS.md asks for `tr` on new text.
+each slice merged from main just before it's handed over. New English written elsewhere meanwhile
+goes through `tr`, translated, once this has landed (§2); what lands before it, the merge's test run finds.
 
 ## 10. Quality of translations
 
