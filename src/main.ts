@@ -104,6 +104,7 @@ import { addressFor, byMachine, currentLanguage, languageChoices, saveLanguage, 
 import { TITLE_ART_PIECE, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
 import { installClickShield } from "./ui/click-shield";
+import { openElsewhere } from "./persist/page-claim";
 import { startUpdateCheck, updateQuietly } from "./ui/update-check";
 import { installFocusRing, spacePauses } from "./ui/focus-ring";
 import { CloudCard } from "./ui/cloud-card";
@@ -2502,14 +2503,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   // Opening in Game mode: start fetching its models now, ahead of play.
   if (mode === "game") ensureGameModels();
   loadBar.finish();
-  // A newer deploy: on the bare title screen, taken at once (nothing to save, nothing left half done); else Update is
+  // A newer deploy: on the bare title screen, taken at once (nothing to save, nothing left half done, no newer tab with the railway); else Update is
   // offered, and tapping it saves, then reloads. Either reloads past any cached page (the hash, a map link, stays).
   if (__UPDATE_CHECK__) {
     startUpdateCheck({
       currentBuild: __BUILD_ID__,
       onNewVersion: (build) => {
         const url = `${location.pathname}?v=${encodeURIComponent(build)}${location.hash}`;
-        if (updateQuietly({ playing, titleShown: title.shown, sheetOpen: games.open || newGameSheet.shown })) return location.replace(url);
+        if (updateQuietly({ playing, titleShown: title.shown, sheetOpen: games.open || newGameSheet.shown, elsewhere: openElsewhere() })) return location.replace(url);
         hud.showUpdate(() => {
           saving.saveOnLeaving();
           if (playing) reloadInto(mode, url);
