@@ -72,8 +72,8 @@ ghosts and lift on the first page: now `E2E_ONLY=junctions,loop,ghosts,lift`. Th
 put down an underpass first when run alone).
 
 **ramps** (`scripts/e2e/ramps.mjs`, about 9 min on a 4-core box): `wide`, `s`, `spiral` (a lane each: laid from the
-tray, an engine run up it) and `drag` (#8's curves dragged out and tapped), on one desktop Sandbox page, each finding its
-own room. On the test clock and Battery saver, a tray item's shelf tapped straight off (not shelf after shelf).
+tray, an engine run up it) and `drag` (#8's curves dragged out and tapped), on one desktop Sandbox page (#seed-24), what
+the one before laid taken up first, each finding its own room for pieces at the heading the tray really gives them. On the test clock and Battery saver, a tray item's shelf tapped straight off (not shelf after shelf).
 
 **rotate** (`scripts/e2e/rotate.mjs`, about 6 min): `touch` (a 390×844 phone: a held curve twisted 30° by a second
 finger, laid, a curve joined on) and `mouse` (1440×900: Shift+R twice, laid at 30°, a loop of eight from the tray that
