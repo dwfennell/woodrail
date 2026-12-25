@@ -65,6 +65,7 @@ async function until(done: () => boolean, max = 40) {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.doUnmock("./piece-cache");
 });
 
 describe("pieces carved in the background", () => {
@@ -202,5 +203,50 @@ describe("pieces carved in the background", () => {
     const { tv } = await carving(undefined, ["straight-216", "bridge"]);
     expect(tv.pieceGeometry("straight-216", false, 0).groups.length).toBeGreaterThan(1);
     expect(tv.pieceGeometry("bridge", false, 2)).not.toBe(tv.pieceGeometry("bridge", false, 1));
+  }, 30_000);
+
+  /** What's written for the next visit, in place of the browser's storage: each write's store and pieces. */
+  function writes() {
+    const kept: { store: string; pieces: string[] }[] = [];
+    vi.doMock("./piece-cache", () => ({
+      loadCached: async () => null,
+      saveCached: async (store: string, _key: string, rs: PieceResult[]) => void kept.push({ store, pieces: rs.map((r) => `${r.type}:${r.levels}`).sort() }),
+    }));
+    return kept;
+  }
+
+  it("a visit cut short keeps the base pieces: written once they're all in, then the arches at the end", async () => {
+    vi.useFakeTimers();
+    const kept = writes();
+    const { FakeWorker, jobs } = fakeWorkerClass();
+    await carving(FakeWorker, ["straight-216", "curve-large", "bridge"]);
+    await until(() => kept.length > 0);
+    expect(kept).toEqual([{ store: "pieces", pieces: ["bridge:1", "curve-large:0", "straight-216:0"] }]);
+    expect(jobs.length).toBeLessThan(6);
+    await until(() => kept.length > 1);
+    await vi.advanceTimersByTimeAsync(1000);
+    // The base pieces aren't written again.
+    expect(kept.slice(1)).toEqual([{ store: "arches", pieces: ["bridge:2", "bridge:3", "bridge:4"] }]);
+  }, 30_000);
+
+  it("a worker that fails part-way: what it made and what's carved here instead are both kept, written once", async () => {
+    vi.useFakeTimers();
+    const kept = writes();
+    const { FakeWorker, jobs } = fakeWorkerClass();
+    class Failing extends FakeWorker {
+      override postMessage(job: PieceJob) {
+        if (jobs.length < 1) super.postMessage(job);
+        else setTimeout(() => this.onerror?.({} as ErrorEvent), JOB_MS);
+      }
+    }
+    const { tv } = await carving(Failing, ["straight-216", "curve-large", "straight-108"]);
+    for (const t of ["straight-216", "curve-large", "straight-108"] as const) tv.pieceGeometry(t, false, 0);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(kept).toEqual([{ store: "pieces", pieces: ["curve-large:0", "straight-108:0", "straight-216:0"] }]);
+    // One wanted later is carved here too, with no write of its own.
+    tv.pieceGeometry("straight-54", false, 0);
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(tv.pieceGeometry("straight-54", false, 0).groups.length).toBeGreaterThan(1);
+    expect(kept.length).toBe(1);
   }, 30_000);
 });
