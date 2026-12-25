@@ -104,7 +104,7 @@ import { TITLE_ART_PIECE, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
 import { installClickShield } from "./ui/click-shield";
 import { startUpdateCheck, updateQuietly } from "./ui/update-check";
-import { installFocusRing } from "./ui/focus-ring";
+import { installFocusRing, spacePauses } from "./ui/focus-ring";
 import { CloudCard } from "./ui/cloud-card";
 import { Snapshots } from "./stats/snapshots";
 import { askAfterGoals, SANDBOX_ASK_MS } from "./stats/stats";
@@ -2296,7 +2296,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // card closes.)
     if (e.key === "Escape" && routesCtrl.planning && routesCtrl.sheetEngine === -1) setPlanning(false);
     if (e.key === "Escape" && linesCtrl.open) linesCtrl.close();
-    if (e.key === " " && !title.shown && tag !== "BUTTON") {
+    if (e.key === " " && !title.shown && spacePauses(e)) {
       e.preventDefault();
       game.paused = !game.paused;
       hud.setPaused(game.paused);
