@@ -4,7 +4,7 @@
  * can't lose it. ☰ Your games, Earlier versions, lists them and restores one.
  *
  * A copy is taken each time a game loads cleanly (`load`; the first of a day is that day's, `day`), when the write
- * guard keeps a railway it wouldn't write over (`kept`), and before a restore replaces a game (`replaced`). It's the
+ * guard keeps a railway it wouldn't write over (`kept`), and before a restore, or another device's copy from the cloud, replaces a game (`replaced`). It's the
  * game's keys gzipped and base64'd as a parked game's are, written, read back and unpacked: it counts (is listed) only
  * when what comes back is byte for byte what was given. Copies are keyed by the game's id, bounded per game
  * (`KEEP`) and in all (`BACKUP_BUDGET`), the least precious going first.

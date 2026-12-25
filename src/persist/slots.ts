@@ -582,18 +582,24 @@ export class SlotStore {
 
   /**
    * Another game's copy from the cloud, parked here as that game (added, or its parked copy replaced if the cloud's is
-   * the later). A deleted game's is let be. True when it's done with (kept or not wanted), false: try again later.
+   * the later). A deleted game's is let be. `keepFirst`: given the parked copy's keys before one that differs replaces
+   * it (`BackupStore`); false from it, nothing's replaced. True when it's done with (kept or not wanted), false: try
+   * again later.
    */
-  async keepOther(keys: Keys, savedAt: number): Promise<boolean> {
+  async keepOther(keys: Keys, savedAt: number, keepFirst?: (id: string, was: Keys) => Promise<boolean>): Promise<boolean> {
     const tag = tagOfSession(keys[this.keys.session]);
     if (!tag || keys[this.keys.save] === undefined) return true;
     const settled = (x: GamesIndex) => x.deleted.includes(tag.id) || x.open === tag.id || (this.isParked(tag.id) && x.games.some((g) => g.id === tag.id && g.played >= savedAt));
     if (settled(this.index())) return true;
+    const parked = this.get(parkedKey(tag.id));
+    const was = parked !== null && keepFirst ? await unpackKeys(parked) : null;
+    if (was && was[this.keys.save] !== undefined && this.keys.live.some((k) => was[k] !== keys[k]) && !(await keepFirst!(tag.id, was))) return false;
     const packed = await packKeys(keys);
     // (A game begun, opened or deleted meanwhile. Opened: this copy is of the open game now, for the next check to settle.)
     const i = this.index();
     if (i.open === tag.id) return false;
     if (settled(i)) return true;
+    if (this.get(parkedKey(tag.id)) !== parked) return false; // (played and parked again: not the copy kept)
     const e = i.games.find((g) => g.id === tag.id);
     try {
       this.storage.setItem(parkedKey(tag.id), packed);

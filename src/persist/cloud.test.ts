@@ -5,6 +5,7 @@ import { WORDS } from "./code-words";
 import { titleOffers } from "./cloud-known";
 import { gameMerger } from "./progress-merge";
 import { newCode, parseCode, showCode } from "./sync-code";
+import { BackupStore } from "./backups";
 import { parkedKey, SlotStore, unpackKeys, withTag } from "./slots";
 
 const KEYS: Record<GameMode, string[]> = { sandbox: ["s.save", "s.session"], game: ["g.save", "g.session", "g.goals", "g.prog"] };
@@ -1158,6 +1159,7 @@ describe("cloud saves with several games (persist/slots.ts)", () => {
     const store = new MemStore();
     let n = 0;
     const slots = new SlotStore(store, SLOT_KEYS, () => clock.t, () => `g${clock.t}-${++n}`);
+    const backups = new BackupStore(store, SLOT_KEYS, () => clock.t, undefined, async () => {});
     const timers: (() => void)[] = [];
     const sync = new CloudSync({
       backend: cloud,
@@ -1169,7 +1171,7 @@ describe("cloud saves with several games (persist/slots.ts)", () => {
       clearTimer: () => timers.splice(0),
       slots: {
         isOther: (m, keys) => m === "game" && slots.isOther(keys),
-        keepOther: async (m, keys, at) => m !== "game" || (await slots.keepOther(keys, at)),
+        keepOther: async (m, keys, at) => m !== "game" || (await slots.keepOther(keys, at, async (id, was) => (await backups.take(id, was, "replaced")) !== null)),
         parkOpen: async (m) => m !== "game" || (await slots.park()),
       },
     });
@@ -1181,8 +1183,56 @@ describe("cloud saves with several games (persist/slots.ts)", () => {
       store.setItem("g.session", withTag(store.getItem("g.session"), slots.openTag()!));
       sync.edited("game");
     };
-    return { store, slots, sync, clock, notes, save };
+    return { store, slots, backups, sync, clock, notes, save };
   }
+
+  /** A's game X edited offline, then another game begun; B edits X from the older copy and sends it. */
+  async function parkedWithEdits() {
+    const cloud = new FakeCloud();
+    const a = gamesDevice(cloud, { t: 1_000_000 });
+    a.store.setItem("g.save", '{"version":13,"text":"X"}');
+    a.slots.startUp();
+    const x = a.slots.openId!;
+    const code = (await a.sync.enable())!;
+    const b = gamesDevice(cloud, { t: 2_000_000 });
+    expect((await b.sync.useCode(code)).ok).toBe(true);
+    b.slots.startUp();
+    cloud.offline = true;
+    a.save("X, edited offline on A");
+    await a.sync.flush();
+    expect((await a.slots.beginNew("Y")).ok).toBe(true);
+    a.save("Y");
+    cloud.offline = false;
+    b.clock.t = 3_000_000;
+    b.save("X, edited on B");
+    await b.sync.flush();
+    a.clock.t = 4_000_000;
+    const textOf = (keys: Record<string, string> | null) => (JSON.parse(keys!["g.save"]) as { text: string }).text;
+    return { a, x, textOf };
+  }
+
+  it("another device's copy of a game parked here replaces it, edits here never sent kept as an earlier version", async () => {
+    const { a, x, textOf } = await parkedWithEdits();
+    await a.sync.flush();
+    expect(textOf(await a.slots.keysOf(x))).toBe("X, edited on B");
+    expect(a.backups.list(x)).toMatchObject([{ kind: "replaced" }]);
+    expect(textOf(await a.backups.read(x, a.backups.list(x)[0].n))).toBe("X, edited offline on A");
+    // (The same copy again: neither replaced nor kept again.)
+    await a.sync.takeNewer("game");
+    expect(a.backups.list(x)).toHaveLength(1);
+  });
+
+  it("no room to keep them: the game parked here stays as it is, till there is", async () => {
+    const { a, x, textOf } = await parkedWithEdits();
+    a.store.noRoomFor = (k) => k.startsWith("woodrail.games.backup.");
+    await a.sync.flush();
+    expect(textOf(await a.slots.keysOf(x))).toBe("X, edited offline on A");
+    a.store.noRoomFor = null;
+    a.clock.t = 5_000_000;
+    await a.sync.flush();
+    expect(textOf(await a.slots.keysOf(x))).toBe("X, edited on B");
+    expect(a.backups.list(x)).toHaveLength(1);
+  });
 
   it("another device's game is parked in Your games, never written over the open one", async () => {
     const cloud = new FakeCloud();
