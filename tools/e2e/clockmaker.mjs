@@ -2,7 +2,7 @@
 // (docs/superpowers/specs/2026-11-04-late-game-design.md).
 //
 //   1. A new game: no clock on the HUD.
-//   2. Clockmaker learned (a setup shortcut: the study isn't what's tested): the clock shows "1×" beside Pause, and
+//   2. Clockmaker learned (a setup shortcut: the study isn't what's tested): the clock shows "1×" under the phone's bar, and
 //      fits the phone's top bar.
 //   3. A tap: "2×", and the payoff: the game's time runs twice as fast (its seconds per second of the page's, over a
 //      stretch of each, the view still), and the calendar with it.
@@ -110,7 +110,7 @@ const fits = await p.evaluate(() => {
   const coins = document.querySelector(".coins, .hud-coins")?.getBoundingClientRect();
   return bar.every((r) => r.right <= innerWidth && r.left >= 0) && (!coins || bar.every((r) => r.left >= coins.right - 1));
 });
-check("2. Clockmaker learned: the clock shows 1× by Pause, on the phone's bar", c1?.text === "1×" && c1.w >= 40 && fits, JSON.stringify({ c1, fits }));
+check("2. Clockmaker learned: the clock shows 1×, under the phone's bar at its right", c1?.text === "1×" && c1.w >= 40 && fits, JSON.stringify({ c1, fits }));
 await shot("1-clock");
 
 // 3. 2×: the game's time runs twice as fast.
@@ -175,7 +175,8 @@ check("…then round to 1×", (await clock())?.text === "1×");
 // fit is what's tested.)
 await p.evaluate(() => {
   const w = window.woodrail;
-  w.progress().coins = 23456;
+  w.hud.setCoins(23456);
+  w.hud.setCoins = () => {};
   w.hud.setSparks({ spare: 0, made: 12, short: 0, label: "0/12", title: "Sparks: 0 of 12 spare", lines: [], key: "e2e" });
   w.hud.setSparks = () => {};
   w.hud.setHistory(true, true);
@@ -192,7 +193,7 @@ for (const [width, height] of [[360, 740], [390, 844], [844, 390]]) {
     return { names: boxes.map((b) => b.name.split(" ")[0]), cut, covered, sparks: !document.querySelector(".sparks").hidden, coins: document.querySelector(".coins").textContent };
   });
   await shot(`4-bar-${width}`);
-  const all = ["Menu", "Redo", "Undo", "Map:"].every((n) => bar.names.includes(n)) && bar.names.some((n) => n === "Pause" || n === "Resume");
+  const all = ["Menu", "Redo", "Undo", "Map:"].every((n) => bar.names.includes(n)) && bar.coins === "23k" && bar.names.some((n) => n === "Pause" || n === "Resume");
   check(`6. ${width}×${height}, the bar at its fullest: ☰, Pause, the clock and Redo whole on screen, none over another`, all && bar.sparks && bar.cut.length === 0 && bar.covered.length === 0, JSON.stringify(bar));
 }
 
