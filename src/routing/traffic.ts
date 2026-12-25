@@ -299,6 +299,9 @@ class Intent implements TrainIntent {
   }
 
   get aside(): number {
+    // (Sections' word, left as it was when the dispatcher took the train: only while it's theirs, or handed back to them.)
+    const d = this.traffic.dispatcher;
+    if (d && !d.released(this.engine)) return -1;
     return this.traffic.sections.lettingBy(this.engine);
   }
 

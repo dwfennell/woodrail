@@ -95,4 +95,27 @@ describe("the dispatcher stepping in", () => {
     expect(h.traffic.dispatches(a)).toBe(true);
     expect(broken(h)).toEqual([]);
   }, 60_000);
+
+  it("a train letting another by when its network is taken isn't said to be letting it by from then on", () => {
+    const h = make(fuzz(7, 300, false), "step");
+    const aside = () => h.engines.find((e) => h.traffic.intentOf(e).aside >= 0);
+    let e: number | undefined;
+    for (let i = 0; i < 30 * 4 && e === undefined; i++) {
+      h.run(0.25);
+      e = aside();
+    }
+    expect(e).toBeDefined();
+    expect(h.dispatcher).toBeNull();
+    // (The takeover made here, as `Traffic.tick` makes it once one is stuck: seldom just then in a run of its own.)
+    const t = h.traffic as unknown as { stepIn: { take(stuck: number[]): boolean }; setDispatcher(on: boolean): void };
+    expect(t.stepIn.take([e!])).toBe(true);
+    t.setDispatcher(true);
+    let said = 0;
+    for (let s = 0; s < 30; s++) {
+      h.run(1);
+      if (h.traffic.dispatches(e!) && !h.dispatcher!.released(e!) && h.traffic.intentOf(e!).aside >= 0) said++;
+    }
+    expect(h.traffic.dispatches(e!)).toBe(true);
+    expect(said).toBe(0);
+  }, 60_000);
 });
