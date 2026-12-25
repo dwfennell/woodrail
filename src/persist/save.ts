@@ -15,7 +15,7 @@ import { BARGE_LOADS, bargeCarries, isDock, MAX_BOATS } from "../game/boats";
 import { joinSavedLine, LINE_COLOURS, loadSavedLines, MAX_VIAS, type SavedLine } from "../game/lines";
 import { JOURNAL_CAP } from "../game/journal";
 import { GLUT_MAX, SHIP_LOADS } from "../game/harbours";
-import { FIRST_GRANDS, planKey } from "../game/grand";
+import { planKey } from "../game/grand";
 import { specialtyOf } from "../game/specialty";
 import { FAIR_SECONDS, FAIR_YEAR } from "../game/fairs";
 import { OVERHAUL_SECONDS } from "../game/overhauls";
@@ -676,14 +676,12 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
     for (const k of CARGO_KINDS) if (bag[k]) got[k] = bag[k];
     economy.placePlans.set(townId, { id, got });
   }
-  // (Keyed by project and city, `planKey`: one of each per map, but an older map may hold several. Saved in the order started, so the plans after
-  // the map's first `FIRST_GRANDS` are the ones that take more goods, `big`.)
+  // (Keyed by project and city, `planKey`: one of each per map, but an older map may hold several. Saved in the order started.)
   for (const [id, townId, stage, bag, prop, riders] of save.grandPlans ?? []) {
     if (!isTown(townId) || economy.grandPlans.has(planKey(id, townId))) continue;
     const got: Bag = {};
     for (const k of CARGO_KINDS) if (bag[k]) got[k] = bag[k];
-    const big = economy.grandPlans.size >= FIRST_GRANDS;
-    economy.grandPlans.set(planKey(id, townId), { id, townId, stage, got, prop, ...(riders ? { riders } : {}), ...(big ? { big } : {}) });
+    economy.grandPlans.set(planKey(id, townId), { id, townId, stage, got, prop, ...(riders ? { riders } : {}) });
   }
   for (const [townId, id, from] of save.specialties ?? []) {
     const s = specialtyOf(id);

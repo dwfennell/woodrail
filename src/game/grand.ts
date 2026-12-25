@@ -18,8 +18,9 @@ import type { World } from "./world";
  * - One of each per map: the one Cathedral, the one Exhibition (the user, 2026-12-24: the same wonder in several cities
  *   made none of them special). One under way per city at a time, and nothing before City ★, so the early game is as it
  *   was. From 2026-11-28 to then each City ★ could build its own: a map with more than one keeps them, and one under way
- *   there can be finished. Those give their city's own reward (`local`), the first finished the map-wide one. From the
- *   sixth started on a map a project costs `LATE_COINS` and `LATE_GOODS` times the goods.
+ *   there can be finished. Those give their city's own reward (`local`), the first finished the map-wide one.
+ *   (Till 2026-12-25 the sixth and later cost thousands of coins and half as many goods again, from when every city could
+ *   build every one: dropped, the user's choice, now each is built once.)
  * - The map is the record: `Economy.grandPlans` holds each project started, keyed by project and city (`planKey`: its
  *   city, stages done, goods so far, its site's prop), saved with the world in the order started. A project with all its stages done is earned, and its reward holds from then
  *   on: rewards are read from the plans (never taken away), but the Exhibition's growth, given once, is saved as a
@@ -234,20 +235,6 @@ export const GRANDS: readonly Grand[] = [
 const BY_ID = new Map<string, Grand>(GRANDS.map((g) => [g.id, g]));
 export const grandOf = (id: string): Grand | undefined => BY_ID.get(id);
 
-/**
- * The projects started on a map that cost their own coins (`Grand.coins`); from the next, `LATE_COINS` (the 6th, 7th…,
- * the last for every one after) and `LATE_GOODS` times each stage's goods (spec 2026-11-28-late-game-coin-sinks.md, A).
- */
-export const FIRST_GRANDS = 5;
-export const LATE_COINS: readonly number[] = [4000, 6000, 9000, 13500, 20000];
-export const LATE_GOODS = 1.5;
-
-/** Coins the next project started on this map costs, project `g`. */
-export function grandCoins(world: Pick<World, "economy">, g: Grand): number {
-  const n = world.economy.grandPlans.size;
-  return n < FIRST_GRANDS ? g.coins : LATE_COINS[Math.min(n - FIRST_GRANDS, LATE_COINS.length - 1)];
-}
-
 /** `economy.grandPlans`' key of project `id` in town `townId` (one of each per map; an older map may hold a project in several). */
 export const planKey = (id: string, townId: number): string => `${id}@${townId}`;
 
@@ -284,14 +271,6 @@ export function citiesWithGrandDone(world: Pick<World, "economy">): number {
   return towns.size;
 }
 
-/** A stage's goods (and riders) for `plan`: the stage's own, `LATE_GOODS` times for a project started late (`big`). */
-export function stageWants(stage: GrandStage, plan: Pick<GrandPlan, "big">): { goods: Bag; riders: number } {
-  if (!plan.big) return { goods: stage.goods, riders: stage.riders ?? 0 };
-  const goods: Bag = {};
-  for (const k of kindsOf(stage.goods)) goods[k] = Math.ceil(stage.goods[k]! * LATE_GOODS);
-  return { goods, riders: Math.ceil((stage.riders ?? 0) * LATE_GOODS) };
-}
-
 /** A grand project started on this map: its city, how many of its stages are done, its goods so far, its site. */
 export interface GrandPlan {
   id: GrandId;
@@ -304,8 +283,6 @@ export interface GrandPlan {
   prop: number;
   /** Riders through its city's station since its stage that counts them began (Grand Central's last). */
   riders?: number;
-  /** Started after the map's first `FIRST_GRANDS`: `LATE_GOODS` times the goods. Not saved: a save keeps the order. */
-  big?: boolean;
 }
 
 /** Is this plan's project finished (every stage done)? */
@@ -324,16 +301,16 @@ export function grandUnderWay(world: Pick<World, "economy">, townId: number): { 
 }
 
 /** How many more of `kind` the stage under way of `plan` wants (0: none, or it's finished). */
-export function stageLacks(id: string, plan: Pick<GrandPlan, "stage" | "got" | "big">, kind: CargoKind): number {
+export function stageLacks(id: string, plan: Pick<GrandPlan, "stage" | "got">, kind: CargoKind): number {
   const g = grandOf(id);
   const stage = g?.stages[plan.stage];
-  return stage ? Math.max(0, (stageWants(stage, plan).goods[kind] ?? 0) - (plan.got[kind] ?? 0)) : 0;
+  return stage ? Math.max(0, (stage.goods[kind] ?? 0) - (plan.got[kind] ?? 0)) : 0;
 }
 
 /** Has the stage under way had every good it wants? */
 export function stageFilled(id: string, plan: GrandPlan): boolean {
   const stage = grandOf(id)?.stages[plan.stage];
-  return !!stage && kindsOf(stage.goods).every((k) => stageLacks(id, plan, k) === 0) && (plan.riders ?? 0) >= stageWants(stage, plan).riders;
+  return !!stage && kindsOf(stage.goods).every((k) => stageLacks(id, plan, k) === 0) && (plan.riders ?? 0) >= (stage.riders ?? 0);
 }
 
 /** Riders the stage under way of town `townId`'s project still wants through its station (0: none, or not that kind). */
@@ -341,7 +318,7 @@ export function ridersLack(world: Pick<World, "economy">, townId: number): numbe
   for (const plan of world.economy.grandPlans.values()) {
     if (plan.townId !== townId || grandDone(plan.id, plan as GrandPlan)) continue;
     const s = grandOf(plan.id)?.stages[plan.stage];
-    const want = s ? stageWants(s, plan).riders : 0;
+    const want = s?.riders ?? 0;
     if (want > (plan.riders ?? 0)) return want - (plan.riders ?? 0);
   }
   return 0;
@@ -355,7 +332,7 @@ export function countRider(world: Pick<World, "economy">, fromTown: number, toTo
   for (const plan of world.economy.grandPlans.values()) {
     if (plan.townId !== fromTown && plan.townId !== toTown) continue;
     const s = grandOf(plan.id)?.stages[plan.stage];
-    const want = s ? stageWants(s, plan).riders : 0;
+    const want = s?.riders ?? 0;
     if (grandDone(plan.id, plan as GrandPlan) || (plan.riders ?? 0) >= want) continue;
     plan.riders = (plan.riders ?? 0) + 1;
     return true;
@@ -439,7 +416,7 @@ export function stageFill(id: string, plan: GrandPlan): number {
   const g = grandOf(id);
   const stage = g?.stages[plan.stage];
   if (!stage) return 1;
-  const goods = stageWants(stage, plan).goods;
+  const goods = stage.goods;
   let got = 0;
   for (const k of kindsOf(goods)) got += Math.min(goods[k]!, plan.got[k] ?? 0);
   return got / Math.max(1, total(goods));
@@ -570,7 +547,7 @@ export function grandState(world: Pick<World, "economy">, p: Progress, town: Tow
   if (g.city && world.economy.specialties.get(town.id)?.id !== g.city) return "specialty";
   if (grandUnderWay(world, town.id)) return "busy";
   if (coinsShort(p) > 0) return "saving";
-  if (p.coins < grandCoins(world, g)) return "short";
+  if (p.coins < g.coins) return "short";
   return "build";
 }
 
@@ -597,12 +574,10 @@ export function grandRow(world: Pick<World, "economy" | "layout">, p: Progress, 
   return GRANDS.map((g) => {
     const state = grandState(world, p, town, level, g);
     const plan = planIn(world, g.id, town.id);
-    const coins = grandCoins(world, g);
-    const tile: GrandTile = { id: g.id, name: g.name, icon: g.icon, ...rewardOf(world, g, town.id), state, coins, note: NOTES[state](g, coins) };
+    const tile: GrandTile = { id: g.id, name: g.name, icon: g.icon, ...rewardOf(world, g, town.id), state, coins: g.coins, note: NOTES[state](g, g.coins) };
     if (state === "building" && plan) {
       const s = g.stages[plan.stage];
-      const want = stageWants(s, plan);
-      tile.stage = { n: plan.stage + 1, of: g.stages.length, name: s.name, goods: want.goods, got: { ...plan.got }, ...(want.riders ? { riders: { want: want.riders, got: plan.riders ?? 0 } } : {}) };
+      tile.stage = { n: plan.stage + 1, of: g.stages.length, name: s.name, goods: s.goods, got: { ...plan.got }, ...(s.riders ? { riders: { want: s.riders, got: plan.riders ?? 0 } } : {}) };
       if (g.kits) tile.next = centralNext(world, town);
     }
     return tile;
@@ -612,7 +587,7 @@ export function grandRow(world: Pick<World, "economy" | "layout">, p: Progress, 
 /** A key that changes whenever the row would say something new (the card draws it again only then). */
 export function grandRowKey(world: Pick<World, "economy">, p: Progress, townId: number): number {
   let k = coinsShort(p) > 0 ? 1 : 0;
-  for (const g of GRANDS) k = Math.imul(k, 31) + (p.coins >= grandCoins(world, g) ? 1 : 0);
+  for (const g of GRANDS) k = Math.imul(k, 31) + (p.coins >= g.coins ? 1 : 0);
   for (const plan of world.economy.grandPlans.values()) {
     k = Math.imul(k, 31) + plan.id.length + plan.townId * 7 + plan.stage * 131 + (plan.townId === townId ? 1 : 0) + (plan.riders ?? 0) * 977;
     for (const g in plan.got) k = Math.imul(k, 31) + (plan.got[g as CargoKind] ?? 0);
@@ -734,10 +709,9 @@ export function startGrand(world: Pick<World, "economy">, p: Progress, town: Tow
   if (!g || grandState(world, p, town, level, g) !== "build") return "not-now";
   const pose = spot();
   if (!pose) return "no-room";
-  const big = world.economy.grandPlans.size >= FIRST_GRANDS;
-  p.coins -= grandCoins(world, g);
+  p.coins -= g.coins;
   const prop = putUp(siteAsset(g, 0), pose, g.scale);
-  world.economy.grandPlans.set(planKey(id, town.id), { id, townId: town.id, stage: 0, got: {}, prop, ...(big ? { big } : {}) });
+  world.economy.grandPlans.set(planKey(id, town.id), { id, townId: town.id, stage: 0, got: {}, prop });
   world.economy.acceptsChanged();
   return "started";
 }
@@ -849,7 +823,7 @@ function cityRows(world: Pick<World, "economy">, p: Progress, g: Grand, towns: r
   const rows = stars.map((t): AchievementCity & { order: number } => {
     const state = grandState(world, p, t.town, t.level, g);
     const busy = grandUnderWay(world, t.town.id);
-    const coins = grandCoins(world, g);
+    const coins = g.coins;
     const note =
       state === "build"
         ? `Ready: start it for ${coins} 🪙`

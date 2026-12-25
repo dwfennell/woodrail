@@ -463,12 +463,7 @@ const buildByTrain = async (t, id, label, coins = 1500) => {
   site = { x: plan0.x ?? 0, z: plan0.z ?? 0 };
   await lookAtSite(1300);
   await shot(`${id}-${t.id}-stage-0`);
-  // (Each stage's goods as this plan wants them: a project started late takes half again, `stageWants`.)
-  const stagesOf = await p.evaluate(async ([id, townId]) => {
-    const { grandOf, stageWants } = await import("/src/game/grand.ts");
-    const plan = window.__mine(id, townId);
-    return grandOf(id).stages.map((s) => stageWants(s, plan).goods);
-  }, [id, t.id]);
+  const stagesOf = await p.evaluate(async (id) => (await import("/src/game/grand.ts")).grandOf(id).stages.map((s) => s.goods), id);
   for (const [i, goods] of stagesOf.entries()) {
     const got = [];
     for (const [kind, n] of Object.entries(goods)) got.push({ kind, ...(await bring(kind, n, t.station)) });

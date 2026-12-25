@@ -14,7 +14,6 @@ import {
   centralPiece,
   fairTowns,
   giveExhibition,
-  grandCoins,
   planIn,
   plansOf,
   type GrandEvent,
@@ -243,7 +242,7 @@ export class GrandController {
     interaction.sitePending = prop.id;
     game.propsChanged();
     hud.hideCards();
-    this.siteBar.show(g.icon, g.name, town.name, grandCoins(game.world, g));
+    this.siteBar.show(g.icon, g.name, town.name, g.coins);
     this.frameSite(prop.id, fp);
     audio.tap();
   }
@@ -287,7 +286,7 @@ export class GrandController {
       return s.prop;
     });
     if (r !== "started") {
-      const coins = grandCoins(game.world, g);
+      const coins = g.coins;
       hud.toast(progress.coins < coins ? `The ${g.name} needs ${coins} 🪙` : `The ${g.name} can't be started just now`, false, 3200);
       audio.refuse();
       return;
