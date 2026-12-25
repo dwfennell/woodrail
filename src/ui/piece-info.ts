@@ -69,6 +69,8 @@ const PIECES: Partial<Record<PieceTypeId, ItemInfo>> = {
   bridge: p("Bridge", "Carries the line over a road or track."),
   "bridge-curve": p("Curved bridge", "A bend up high, over a road or track."),
   viaduct: p("Stone viaduct", "A long stone bridge on four arches, across a valley or a river."),
+  "far-bridge": p("Bridge to the Far Shore", "Carries your trains over the sea."),
+  "far-bridge-ramp": p("Bridge to the Far Shore", "Up onto the bridge over the sea."),
   underpass: p("Underpass", "Dips the line so a bridge one level up fits over it."),
   "tunnel-mouth": p("Tunnel mouth", "Takes the line two levels down, under anything on the felt."),
   "tunnel-mouth-short": p("Short tunnel mouth", "Takes the line a level down, up to a hill's side to go under it."),

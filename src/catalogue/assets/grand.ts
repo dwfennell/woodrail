@@ -1,6 +1,7 @@
 import { CatmullRomCurve3, Group, Vector3, type Object3D } from "three";
 import { catalogueModel, loadModelSet } from "../../render/blender-models";
 import { TOY, type Kit } from "../kit";
+import { buildBridgeEnd, buildBridgeSpan } from "../far-bridge-model";
 import { goodsStacks, named, pennant, plinth, ribs, scaffold, stick, towerCrane, vault } from "../build-parts";
 import type { Asset } from "../types";
 import { buildFlyerCoach, buildFlyerEngine, FLYER_COACH_LENGTH, FLYER_ENGINE_LENGTH } from "./flyer";
@@ -1051,6 +1052,8 @@ interface Project {
   animate?: (root: Object3D, t: number) => void;
   /** Its last stage (3, or 4 with a last flourish), and that stage's name. */
   stages: 3 | 4;
+  /** Its first stage is its own model's, not the usual fenced plot. */
+  ownPlot?: boolean;
   last?: string;
 }
 
@@ -1118,6 +1121,24 @@ export const PROJECTS: readonly Project[] = [
     build: museum,
     stages: 3,
   },
+  {
+    id: "grand-far-bridge",
+    name: "Bridge to the Far Shore",
+    tags: ["grand project", "bridge", "gate", "ramp", "port"],
+    notes: "An end of the Bridge to the Far Shore: a brick ramp up from the beach to a gate of two stone and brick towers, a gold sun over the way in. A Port city's grand project: stone and bricks for the piers, iron and tools for the spans, planks for the deck, glass and paint for the lamps.",
+    build: buildBridgeEnd,
+    stages: 4,
+    ownPlot: true,
+  },
+  {
+    id: "grand-far-span",
+    name: "Far Shore span",
+    tags: ["grand project", "bridge", "span", "truss", "pier", "cantilever", "port"],
+    notes: "A span of the Bridge to the Far Shore: red trusses high over a brick pier and low between, planks under two tracks, a lamp at each peak. As many as the strait is wide stand end to end.",
+    build: buildBridgeSpan,
+    stages: 4,
+    ownPlot: true,
+  },
 ];
 
 /** Each project's stages, 0 (the plot) to its last. */
@@ -1135,7 +1156,7 @@ export const ASSETS: Asset[] = PROJECTS.flatMap((p) =>
       notes: stage === p.stages ? p.notes : stage === 0 ? `${p.name}'s plot, fenced off and marked out, before its first goods arrive.` : `${p.name}, ${name} (stage ${stage} of ${p.stages}): the building site as the goods arrive.`,
       build: (k: Kit) => {
         const model = MODELS.get(`${p.id}-${stage}`);
-        return model ? catalogueModel(model, k) : stage === 0 ? plot(k, SITES[p.id], SIGN[p.id]) : p.build(k, stage);
+        return model ? catalogueModel(model, k) : stage === 0 && !p.ownPlot ? plot(k, SITES[p.id], SIGN[p.id]) : p.build(k, stage);
       },
       animate: stage >= 3 ? p.animate : undefined,
       // (Finished, a city's trophy, looked at close: at full detail, where it's not modelled in Blender. The building

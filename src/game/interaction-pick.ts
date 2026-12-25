@@ -17,6 +17,8 @@ export interface PickHost {
   readonly roads: RoadHand;
   readonly signals: SignalHand;
   readonly isPickingPlace: () => boolean;
+  /** The prop a tapped one stands for: the site being placed, for a part of it; else itself. */
+  readonly siteOf: (propId: number) => number;
   readonly drawsNow: () => boolean;
   readonly selectedPiece: () => number;
   readonly routeGroup: () => Object3D | null;
@@ -339,7 +341,8 @@ export class InteractionPicker {
       const stylePropId = g.crossingsView.propAt(h.object);
       if (stylePropId !== -1 && g.props.get(stylePropId)) return { kind: "prop", propId: stylePropId };
       const propId = g.propsView.propAt(h.object, h.batchId);
-      if (propId !== -1) return { kind: "prop", propId };
+      // (Another part of a site being placed, the Bridge to the Far Shore's spans: the site itself.)
+      if (propId !== -1) return { kind: "prop", propId: this.host.siteOf(propId) };
       const pieceId = g.trackView.pieceAt(h.object, h.instanceId);
       if (pieceId !== -1 && this.host.onSpan(pieceId, h.point.x, h.point.z)) return { kind: "piece", pieceId, deck: true, at: { x: h.point.x, z: h.point.z } };
       if (pieceId !== -1) return { kind: "piece", pieceId, at: { x: h.point.x, z: h.point.z } };

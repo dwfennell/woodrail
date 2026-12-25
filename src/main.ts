@@ -31,6 +31,7 @@ import { statusOf, TownLife } from "./game/town-life";
 import { DeliveryVans } from "./game/delivery-vans";
 import { Buses } from "./game/buses";
 import { TownCars } from "./game/town-cars";
+import { bridgeInWay, pieceSpots } from "./game/far-bridge";
 import { landPrice } from "./game/land-price";
 import { firstFoodNews } from "./game/food-text";
 import { deliveredAll, deliveredSoFar, describeThings, firstLoadsNews, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, offerOnGrowth, payDelivery, redrawOldOffers } from "./game/rewards";
@@ -63,7 +64,7 @@ import { attachPassengers, detachPassengers, waitingCap } from "./game/passenger
 import { attachWater, type WaterControls } from "./ui/water-controls";
 import { attachSecrets, type SecretControls } from "./ui/secret-controls";
 import { secretOfStop } from "./game/secrets";
-import { isSecretKit } from "./track";
+import { isFarBridge, isSecretKit } from "./track";
 import { centralWhy, countRider, earned as grandEarned, MUSEUM_COINS } from "./game/grand";
 import { WONDERS, wonderAt, wonderSite, wonderTapId, type WonderId } from "./game/wonders";
 import { WonderDay } from "./game/wonder-day";
@@ -219,7 +220,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   let mode = opening.mode;
   // Stations and depots never move (to take up joint play, or to close a near miss).
   // (And a found secret's halt: the game laid it, where the secret is. src/game/secrets.ts.)
-  const isFixedPiece = (id: number): boolean => [...game.stations.values(), ...game.depots.values(), ...game.ruins.values()].includes(id) || isSecretKit(game.layout.getPiece(id)?.type ?? "straight-216");
+  const isFixedPiece = (id: number): boolean => {
+    const type = game.layout.getPiece(id)?.type ?? "straight-216";
+    return [...game.stations.values(), ...game.depots.values(), ...game.ruins.values()].includes(id) || isSecretKit(type) || isFarBridge(type);
+  };
   /** Has the train lift's first-time tip been shown (on this device)? */
   let liftTipShown = liftTipSeen();
   /** An editor for the world's track and props (props-only edits skip the track's work). */
@@ -2159,6 +2163,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     interaction.siteRule =
       mode === "game"
         ? (type, pose, ignoreId, y) =>
+            // (Where the Bridge to the Far Shore is going up, its track to come: src/game/far-bridge.ts.)
+            bridgeInWay(game.world, pieceSpots(type, pose)) ??
             siteWhy(game.landscape, type, pose, (town) => schoolOf(game.world, town, (id) => ignores(ignoreId, id)), plantedCells(game.landscape, game.world.props)) ??
             haltWhy(game.landscape, type, pose) ??
             // (Grand Central stands by the city that's building it: src/game/grand.ts.)

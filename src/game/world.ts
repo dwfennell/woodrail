@@ -46,7 +46,7 @@ import {
 import { Economy, type DepotRole } from "../economy";
 import { haltBaseName, nameHalt, townsInReach } from "./halt-names";
 import { Sim } from "../sim";
-import { isSecretKit, kitOf, Layout, LOOKOUT_KIT, METRO_KIOSK, METRO_KIT, OBSERVATORY_KIT, RISER_HEIGHT, SECRET_KINDS, secretKitOf, type PieceTypeId } from "../track";
+import { isFarBridge, isSecretKit, kitOf, Layout, LOOKOUT_KIT, METRO_KIOSK, METRO_KIT, OBSERVATORY_KIT, RISER_HEIGHT, SECRET_KINDS, secretKitOf, type PieceTypeId } from "../track";
 
 export { LOOKOUT_KIT, METRO_KIT, OBSERVATORY_KIT };
 import { PropStore } from "../props/store";
@@ -414,11 +414,14 @@ export const RUIN_STUB: PieceTypeId = "straight-216";
 
 /**
  * The pieces that are the map's own and can't be moved or taken up: stations, depots and ruins' stubs; and, with the
- * layout, found secrets' halts (laid by the game: src/game/secrets.ts).
+ * layout, found secrets' halts and the Bridge to the Far Shore (laid by the game: src/game/secrets.ts, far-bridge.ts).
  */
 export function fixedPieces(w: Pick<World, "stations" | "depots" | "ruins"> & { layout?: Layout }): Set<number> {
   const out = new Set([...w.stations.values(), ...w.depots.values(), ...w.ruins.values()]);
-  if (w.layout) for (const id of w.layout.pieceIds()) if (isSecretKit(w.layout.getPiece(id)!.type)) out.add(id);
+  if (w.layout) for (const id of w.layout.pieceIds()) {
+    const type = w.layout.getPiece(id)!.type;
+    if (isSecretKit(type) || isFarBridge(type)) out.add(id);
+  }
   return out;
 }
 

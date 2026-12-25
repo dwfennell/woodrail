@@ -655,8 +655,8 @@ export class Game {
    * Buy a plot beside the land (see `unlockPlot`): it joins the world and is drawn, with its towns' stations and its
    * depots. Returns what it brought, or null if it can't be bought.
    */
-  unlockPlot(px: number, pz: number): ReturnType<typeof unlockPlot> {
-    const bought = unlockPlot(this.world, px, pz);
+  unlockPlot(px: number, pz: number, given = false): ReturnType<typeof unlockPlot> {
+    const bought = unlockPlot(this.world, px, pz, given);
     if (!bought) return null;
     this.invalidate();
     const t0 = performance.now();

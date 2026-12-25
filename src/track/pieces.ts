@@ -82,6 +82,8 @@ export type PieceTypeId =
   | "bridge"
   | "bridge-curve"
   | "viaduct"
+  | "far-bridge"
+  | "far-bridge-ramp"
   | "underpass"
   | "tunnel-mouth"
   | "tunnel-mouth-short"
@@ -554,6 +556,23 @@ const CATALOG: Record<PieceTypeId, PieceDef> = {
   "bridge-curve": curve("bridge-curve", LARGE_CURVE_RADIUS),
   // The stone viaduct: a bridge twice as long, on four arches (`archesOf`), painted stone.
   viaduct: straight("viaduct", VIADUCT_LENGTH),
+  // The Bridge to the Far Shore's deck (a grand project: src/game/far-bridge.ts), under its own trusses and piers: laid
+  // by the game a level up over the strait, a ramp down at each end, and never the player's to place or lift.
+  "far-bridge": straight("far-bridge", BRIDGE_LENGTH),
+  "far-bridge-ramp": {
+    type: "far-bridge-ramp",
+    connectors: [
+      { kind: "socket", pose: pose(0, 0, Math.PI), y: 0 },
+      { kind: "peg", pose: pose(RAMP_LENGTH, 0, 0), y: RISER_HEIGHT },
+    ],
+    paths: [
+      { from: 0, to: 1, geom: { kind: "line", start: pose(0, 0, 0), length: RAMP_LENGTH, y0: 0, rise: RISER_HEIGHT } },
+    ],
+    // Flipped, its ends swap: a peg at the foot and a hole at the top, to come down from a peg (see `SWAPS_ENDS`).
+    flippable: true,
+    isSwitch: false,
+    supportHeight: 0,
+  },
   // A tunnel mouth: a straight sloping down two levels into the board, in a wooden-lined cutting, to track under the
   // felt (see `TUNNEL_COVER`); the short one down one level, to track under a hill. Its top end at the ground; flipped,
   // its ends swap (to come back up).
@@ -788,6 +807,9 @@ export const PIECE_TYPES = Object.keys(CATALOG) as readonly PieceTypeId[];
 /** Bridges stand on their own arches, down to the ground under them. */
 export const isBridge = (type: PieceTypeId): boolean => type === "bridge" || type === "bridge-curve" || type === "viaduct";
 
+/** The Bridge to the Far Shore's own track (src/game/far-bridge.ts): laid by the game, never picked up. */
+export const isFarBridge = (type: PieceTypeId): boolean => type === "far-bridge" || type === "far-bridge-ramp";
+
 /** Where a bridge's arch openings are (fractions of its length) and how wide (a fraction of its length, as a radius). */
 export function archesOf(type: PieceTypeId): { readonly centres: readonly number[]; readonly radius: number } {
   return type === "viaduct" ? VIADUCT_ARCHES : BRIDGE_ARCHES;
@@ -827,6 +849,7 @@ function swapEnds(def: PieceDef): PieceDef {
 /** Pieces whose flip swaps their ends' peg and hole, rather than mirroring them. */
 const SWAPS_ENDS: ReadonlySet<PieceTypeId> = new Set<PieceTypeId>([
   "ramp",
+  "far-bridge-ramp",
   "tunnel-mouth",
   "tunnel-mouth-short",
   "rack",

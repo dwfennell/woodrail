@@ -1,7 +1,7 @@
 import type { ToyAudio } from "../audio/audio";
 import { wonderRows } from "./wonders";
 import { total } from "../economy/goods";
-import type { KeepOff, Town } from "../landscape";
+import { farPlots, PLOT_DEPTH, PLOT_WIDTH, type KeepOff, type Town } from "../landscape";
 import type { CloudSync } from "../persist/cloud";
 import type { GoalsPanel } from "../ui/goals-panel";
 import type { Hud } from "../ui/hud";
@@ -33,6 +33,7 @@ import {
   wheelTickets,
   type GrandId,
 } from "./grand";
+import { BRIDGE_NO_ROOM, BRIDGE_SPAN, bridgeFootprint, bridgeParts, bridgeSpots, isBridgeProp, nearestSpot, openFarShore, spotOf, stageBridge, type BridgeSpot } from "./far-bridge";
 import type { Interaction } from "./interaction";
 import type { JournalEntry, JournalPlace, NoteInput } from "./journal";
 import type { GameMode } from "./modes";
@@ -75,7 +76,7 @@ export interface GrandHost {
  */
 export class GrandController {
   /** A grand project's draft site being placed before Build here or Cancel. */
-  private siting: { id: GrandId; town: Town; prop: number } | null = null;
+  private siting: { id: GrandId; town: Town; prop: number; bridge?: { spots: BridgeSpot[]; at: BridgeSpot; parts: number[] } } | null = null;
   private readonly siteBar: SiteBar;
   /** Projects whose stage models have been asked for (their whole footprint, for a move). */
   private readonly siteModelsAsked = new Set<GrandId>();
@@ -111,7 +112,15 @@ export class GrandController {
         audio.tap();
       },
     });
-    interaction.onSiteMoved = () => game.invalidate();
+    interaction.onSiteMoved = () => {
+      // (The Bridge to the Far Shore put down, or its drag let go: its spans where it stands.)
+      const s = this.siting;
+      const p = s && game.props.get(s.prop);
+      const at = s?.bridge && p ? nearestSpot(s.bridge.spots, p.x, p.z) : null;
+      if (at) this.layParts(at);
+      game.invalidate();
+    };
+    interaction.sitePart = (propId) => !!this.siting?.bridge?.parts.includes(propId);
 
     // A grand project's site is its city's: a tap opens the city's card; a finger resting on it moves it by its city
     // (spec 2026-11-22-grand-placement.md, step 1), never into the toy box (Game mode).
@@ -128,6 +137,12 @@ export class GrandController {
           }
           return plan.townId;
         }
+      // (The Bridge to the Far Shore's spans and far end: its city's too.)
+      const p = game.props.get(propId);
+      if (p && isBridgeProp(p.asset)) {
+        if (this.siting?.bridge && p.draft) return this.siting.town.id;
+        return plansOf(game.world, "far-bridge")[0]?.townId ?? -1;
+      }
       return -1;
     };
 
@@ -138,6 +153,11 @@ export class GrandController {
       const add = (id: GrandId, propId: number) => {
         const p = game.props.get(propId);
         if (!p) return;
+        if (id === "far-bridge") {
+          const spot = this.siting?.bridge && this.siting.prop === propId ? this.siting.bridge.at : spotOf(game.landscape, p);
+          if (spot) out.push({ pose: spot.pose, rects: [bridgeFootprint(spot.spans)] });
+          return;
+        }
         const fp = this.siteFootprint(id);
         // (Its stages' models not all loaded yet, as on a load: asked for, and the trees moved again once they are.)
         if (!this.siteModelsAsked.has(id)) {
@@ -154,6 +174,19 @@ export class GrandController {
 
     interaction.siteMove = (propId) => {
       if (host.mode() !== "game") return null;
+      const bridge = this.siting?.bridge;
+      if (bridge && propId === this.siting!.prop)
+        return {
+          fp: bridgeFootprint(bridge.at.spans),
+          why: () => null,
+          snap: (x, z) => {
+            const at = nearestSpot(bridge.spots, x, z);
+            if (at && at !== bridge.at) this.layParts(at);
+            return at && at.pose;
+          },
+        };
+      // (Begun, the bridge stays where it is.)
+      if (isBridgeProp(game.props.get(propId)?.asset ?? "")) return null;
       if (this.siting && propId === this.siting.prop) {
         const g = grandOf(this.siting.id)!;
         const fp = this.siteFootprint(this.siting.id);
@@ -219,6 +252,7 @@ export class GrandController {
       return;
     }
     if (this.siting) this.endSiting(true);
+    if (id === "far-bridge") return this.siteBridge(town);
     try {
       await this.grandModels(id);
     } catch {
@@ -247,6 +281,60 @@ export class GrandController {
     audio.tap();
   }
 
+  /** The Bridge to the Far Shore's plans put up along the shore, to slide where the player likes (as `build` does the rest). */
+  private async siteBridge(town: Town): Promise<void> {
+    const { game, hud, audio, interaction } = this.host;
+    const g = grandOf("far-bridge")!;
+    try {
+      await Promise.all([siteAsset(g, 0), `${BRIDGE_SPAN}-0`].map((a) => game.propLibrary.load(a)));
+    } catch {
+      hud.toast("Couldn't load the plans just now. Try again in a moment", false, 3200);
+      return;
+    }
+    if (grandState(game.world, this.host.progress(), town, statusOf(game.world, town.id).level, g) !== "build") return audio.refuse();
+    const spots = bridgeSpots(game.world, game.propLibrary.footprint);
+    const at = nearestSpot(spots, town.centre.x, town.centre.z);
+    if (!at) {
+      // (No land yet on the shore across from it: said, and shown where. Or it's all built over.)
+      const c = game.landscape.coast!;
+      const across = c.side === "n" || c.side === "s";
+      const shore = farPlots(c).slice(0, 2).map((p) => (across ? { px: p.px, pz: c.plot } : { px: c.plot, pz: p.pz }));
+      const lacking = shore.find((p) => !game.landscape.grid.hasPlot(p.px, p.pz));
+      hud.toast(lacking ? "The bridge starts from the beach across from the far shore: add that land by the sea first" : BRIDGE_NO_ROOM, false, 5200);
+      const look = lacking ?? shore[0];
+      this.host.flyTo({ x: (look.px + 0.5) * PLOT_WIDTH, z: (look.pz + 0.5) * PLOT_DEPTH });
+      audio.refuse();
+      return;
+    }
+    const prop = game.props.add(siteAsset(g, 0), { ...at.pose, y: 0 }, undefined, { scale: g.scale });
+    prop.draft = true;
+    this.siting = { id: "far-bridge", town, prop: prop.id, bridge: { spots, at, parts: [] } };
+    interaction.sitePending = prop.id;
+    this.layParts(at);
+    hud.hideCards();
+    this.siteBar.show(g.icon, g.name, town.name, g.coins, true);
+    this.frameSite(prop.id, bridgeFootprint(at.spans));
+    audio.tap();
+  }
+
+  /** The bridge's spans and far end, as models of the draft, where it stands now. */
+  private layParts(at: BridgeSpot): void {
+    const { game } = this.host;
+    const b = this.siting?.bridge;
+    if (!b) return;
+    b.at = at;
+    for (const id of b.parts) game.props.remove(id);
+    b.parts = bridgeParts(at).map(({ stem, pose }) => {
+      const p = game.props.add(`${stem}-0`, { ...pose, y: 0 });
+      p.draft = true;
+      return p.id;
+    });
+    // (Held, the near end's in the hand: still not drawn where it stood.)
+    game.propsChanged();
+    game.syncSiteTrees();
+    game.invalidate();
+  }
+
   /** Placing's over: the bar down; `remove`, its draft site taken away too (Cancel, or another Start). */
   endSiting(remove: boolean): void {
     const s = this.siting;
@@ -255,6 +343,7 @@ export class GrandController {
     this.siteBar.hide();
     if (s && remove) {
       this.host.game.props.remove(s.prop);
+      for (const id of s.bridge?.parts ?? []) this.host.game.props.remove(id);
       this.host.game.propsChanged();
     }
     this.host.game.invalidate();
@@ -283,6 +372,7 @@ export class GrandController {
     const r = startGrand(game.world, progress, s.town, level, s.id, () => fit, (_asset, pose) => {
       game.props.move(s.prop, pose);
       delete p.draft;
+      for (const id of s.bridge?.parts ?? []) delete game.props.get(id)?.draft;
       return s.prop;
     });
     if (r !== "started") {
@@ -385,11 +475,16 @@ export class GrandController {
   advance(): void {
     const { game, hud, audio, cloud } = this.host;
     const progress = this.host.progress();
-    const events = advanceGrands(game.world, (prop, asset) => {
+    const put = (prop: number, asset: string) => {
       const p = game.props.get(prop);
       if (!p) return;
       game.props.remove(prop);
       game.props.add(asset, { x: p.x, z: p.z, heading: p.heading, y: p.y }, prop, { scale: p.scale });
+    };
+    const events = advanceGrands(game.world, (prop, asset) => {
+      // (The Bridge to the Far Shore: every span with it.)
+      if (isBridgeProp(asset)) stageBridge(game.props, Number(asset.slice(asset.lastIndexOf("-") + 1)), put);
+      else put(prop, asset);
       game.propsChanged();
     });
     for (const e of events) {
@@ -454,6 +549,14 @@ export class GrandController {
       for (const [thing, n] of FLYER_GIFT) progress.add(thing, n);
       hud.toast("The Flyer is in the tray, Trains tab: put it on a line and see it go. Tap to see it", true, 6000, () => hud.openTray("trains"));
       hud.trayLearned();
+    }
+    // The bridge is open: the plot it lands on is the map's, its track laid over the sea.
+    if (id === "far-bridge") {
+      const got = openFarShore(game.world, (px, pz) => game.unlockPlot(px, pz, true));
+      game.trackChanged();
+      this.host.industriesChanged();
+      const names = (got?.towns ?? []).map((t) => game.landscape.towns.find((x) => x.id === t)?.name).filter(Boolean);
+      if (names.length > 0) hud.toast(`🌉 Welcome to ${names.join(" and ")}, over the sea! Lay track from both ends of the bridge`, true, 6000);
     }
     // The museum opens the sticker book (main's `checkStickers` shows its tab from now on): what it pays, and a tap to it.
     if (id === "museum") {

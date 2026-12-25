@@ -137,6 +137,8 @@ describe("the train ferry", () => {
   });
 
   it("with the far shore ahead, turns along the strait and never sails over its land (spec 2026-12-24-far-shore.md)", () => {
+    // (How many turn on each map: by how wide its strait is.)
+    let turned = 0;
     for (let seed = 1; seed <= 24; seed++) {
       const c = coastOf(seed);
       const across = c.side === "n" || c.side === "s";
@@ -160,7 +162,9 @@ describe("the train ferry", () => {
         const berth = ferryPose(pose, null);
         expect(Math.hypot(home.x - berth.x, home.z - berth.z)).toBeLessThan(0.01);
       }
-      expect(bent, `seed ${seed}`).toBeGreaterThan(2);
+      expect(bent, `seed ${seed}`).toBeGreaterThan(0);
+      turned += bent;
     }
+    expect(turned).toBeGreaterThan(100);
   });
 });

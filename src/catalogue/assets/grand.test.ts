@@ -65,7 +65,7 @@ describe("grand projects' models", () => {
   }
 
   it("every grand project has a model for each of its stages", () => {
-    for (const [p, last] of [["grand-exhibition", 4], ["grand-cathedral", 4], ["grand-central", 3], ["grand-ferris-wheel", 3], ["grand-royal-train", 3], ["grand-flyer", 3], ["grand-museum", 3]] as const)
+    for (const [p, last] of [["grand-exhibition", 4], ["grand-cathedral", 4], ["grand-central", 3], ["grand-ferris-wheel", 3], ["grand-royal-train", 3], ["grand-flyer", 3], ["grand-museum", 3], ["grand-far-bridge", 4], ["grand-far-span", 4]] as const)
       for (let n = 0; n <= last; n++) expect(grand.some((a) => a.id === `${p}-${n}`), `${p}-${n}`).toBe(true);
   });
 

@@ -29,7 +29,7 @@ import type { World } from "./world";
  *   asset swapped as each stage is done.
  */
 
-export type GrandId = "exhibition" | "cathedral" | "royal-train" | "central" | "ferris-wheel" | "flyer" | "museum";
+export type GrandId = "exhibition" | "cathedral" | "royal-train" | "central" | "ferris-wheel" | "flyer" | "museum" | "far-bridge";
 
 export interface GrandStage {
   /** What this stage builds ("The iron hall"). */
@@ -229,6 +229,28 @@ export const GRANDS: readonly Grand[] = [
     localShort: "Coins for your stickers, every month",
     day: "The Dinosaur museum opens! Visitors come to see your stickers, and pay every month",
     scale: 0.9,
+  },
+  {
+    id: "far-bridge",
+    name: "Bridge to the Far Shore",
+    icon: "🌉",
+    asset: "grand-far-bridge",
+    city: "port",
+    stages: [
+      { name: "The piers", goods: { stone: 40, bricks: 20 } },
+      { name: "The spans", goods: { iron: 30, tools: 12 } },
+      { name: "The deck", goods: { planks: 40 } },
+      { name: "Lamps and paint", goods: { glass: 12, paint: 12 } },
+    ],
+    coins: 800,
+    reward: "A bridge over the sea for your trains, two tracks wide, to new land with towns that pay half as much again for goods",
+    short: "New land over the sea",
+    // (One per map since it came, so there's never a second.)
+    local: "A bridge over the sea to the far shore",
+    localShort: "New land over the sea",
+    day: "The Bridge to the Far Shore is open! New land and a new town are yours, and more land there is for sale",
+    // (Its track's own size.)
+    scale: 1,
   },
 ];
 
@@ -517,7 +539,9 @@ export type GrandState =
   /** This town isn't a City ★ yet. */
   | "level"
   /** Only a city known for something else builds it (`Grand.city`). */
-  | "specialty";
+  | "specialty"
+  /** The Bridge to the Far Shore, on a map with no sea. */
+  | "sea";
 
 export interface GrandTile {
   id: GrandId;
@@ -539,10 +563,11 @@ export interface GrandTile {
 }
 
 /** One project's state for town `town` at `level`. */
-export function grandState(world: Pick<World, "economy">, p: Progress, town: Town, level: number, g: Grand): GrandState {
+export function grandState(world: Pick<World, "economy"> & { landscape?: Landscape }, p: Progress, town: Town, level: number, g: Grand): GrandState {
   const plan = planIn(world, g.id, town.id);
   if (plan) return grandDone(g.id, plan) ? "earned" : "building";
   if (plansOf(world, g.id).length > 0) return "elsewhere";
+  if (g.id === "far-bridge" && world.landscape && !world.landscape.coast) return "sea";
   if (level < GRAND_LEVEL) return "level";
   if (g.city && world.economy.specialties.get(town.id)?.id !== g.city) return "specialty";
   if (grandUnderWay(world, town.id)) return "busy";
@@ -561,6 +586,7 @@ const NOTES: Record<GrandState, (g: Grand, coins: number) => string> = {
   elsewhere: () => "One per map: in another town",
   level: () => "When it's a City ★",
   specialty: (g) => `For a ${specialtyOf(g.city)?.name} city`,
+  sea: () => "Needs the sea: this map has none",
 };
 
 /** A project's reward: the map-wide one, but for a second one on an older map, in town `townId`: its city's own. */
@@ -570,7 +596,7 @@ export const rewardOf = (world: Pick<World, "economy">, g: Grand, townId?: numbe
 };
 
 /** The Grand projects row on a town's card: shown on a city's card (level 3 up), every project with its state. */
-export function grandRow(world: Pick<World, "economy" | "layout">, p: Progress, town: Town, level: number): GrandTile[] {
+export function grandRow(world: Pick<World, "economy" | "layout"> & { landscape?: Landscape }, p: Progress, town: Town, level: number): GrandTile[] {
   return GRANDS.map((g) => {
     const state = grandState(world, p, town, level, g);
     const plan = planIn(world, g.id, town.id);
@@ -675,6 +701,11 @@ export const GRAND_STAYS = "Grand projects stay on the map: drop it by its city"
 export interface SiteMove {
   /** Its whole footprint, every stage's (`unionFootprint`), scaled. */
   readonly fp: Footprint;
+  /**
+   * It stands only in places of its own (the Bridge to the Far Shore: along the shore, over the strait): the nearest to
+   * a point, or null. Then the props' rule, the yards and `why` aren't asked.
+   */
+  snap?(x: number, z: number): { x: number; z: number; heading: number } | null;
   /** Why it can't stand at `pose` beyond the props' rule and the yards (the drag checks those): too far, a road. */
   why(pose: Pick<PropPose, "x" | "z" | "heading">): string | null;
 }
@@ -704,7 +735,7 @@ export type StartResult = "started" | "no-room" | "not-now";
  * Tap Build on a project's tile: its site found by the city (`spot`, null: no room, nothing paid), its coins paid, its
  * fenced plot put up there (`putUp`: the prop's id), and its first stage's goods awaited at the city's station.
  */
-export function startGrand(world: Pick<World, "economy">, p: Progress, town: Town, level: number, id: GrandId, spot: () => PropPose | null, putUp: (asset: string, pose: PropPose, scale: number) => number): StartResult {
+export function startGrand(world: Pick<World, "economy"> & { landscape?: Landscape }, p: Progress, town: Town, level: number, id: GrandId, spot: () => PropPose | null, putUp: (asset: string, pose: PropPose, scale: number) => number): StartResult {
   const g = grandOf(id);
   if (!g || grandState(world, p, town, level, g) !== "build") return "not-now";
   const pose = spot();
@@ -813,7 +844,7 @@ export interface AchievementView {
 export const CITY_ROWS = 4;
 
 /** Each town's row for project `g` (not started): what it can do with it, by `grandState`. */
-function cityRows(world: Pick<World, "economy">, p: Progress, g: Grand, towns: readonly TownStanding[]): AchievementCity[] {
+function cityRows(world: Pick<World, "economy" | "landscape">, p: Progress, g: Grand, towns: readonly TownStanding[]): AchievementCity[] {
   const stars = towns.filter((t) => t.level >= GRAND_LEVEL);
   // (For one kind of city's project: what this one is, or that it's still to pick.)
   const known = (townId: number) => {

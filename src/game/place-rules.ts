@@ -4,10 +4,11 @@ import { checkProp, inFootprint, PROP_MESSAGES, scaleFootprint, standsAside, Tra
 import { placeOn } from "../props/kinds";
 import type { PropPose } from "../props/store";
 import { findBuilding } from "../props/towns";
-import { connectorRef, DRAW_TYPES, findOverlap, findSnap, gapFill, getPieceDef, isBridge, isPlainStraight, kitOf, Layout, lowCrossings, METRO_KIT, normalizeAngle, pieceOfRef, RISER_HEIGHT, SNAP_CAPTURE_RADIUS, solveParentPose, SPLICE_POINTS, straightLength, type Ignore, type PieceTypeId, type Pose, type SnapResult } from "../track";
+import { connectorRef, DRAW_TYPES, findOverlap, findSnap, gapFill, getPieceDef, isBridge, isFarBridge, isPlainStraight, kitOf, Layout, lowCrossings, METRO_KIT, normalizeAngle, pieceOfRef, RISER_HEIGHT, SNAP_CAPTURE_RADIUS, solveParentPose, SPLICE_POINTS, straightLength, type Ignore, type PieceTypeId, type Pose, type SnapResult } from "../track";
 import type { Hud } from "../ui/hud";
 import { checkYard, flipHint, footprintInYards, hasFootprint, inYardMessage, isYardBlock, placedYard, propPhrase, townMessage, trackInYards, yardMessage, type PlacedYard, type YardBlock, type YardObstacle } from "./depot-footprint";
 import { refusalText } from "./drop";
+import { BRIDGE_NO_ROOM } from "./far-bridge";
 import type { Game } from "./game";
 import type { SiteMove } from "./grand";
 import { mirrors, SPLICE_MESSAGES, type Mode, type PlaceBlock } from "./interaction-types";
@@ -319,6 +320,10 @@ export class PlaceRules {
     const p = g.props.get(propId);
     const site = p ? this.host.siteMove()?.(propId) : null;
     if (!p || !site) return PROP_MESSAGES.site;
+    if (site.snap) {
+      const at = site.snap(p.x, p.z);
+      return at ? { ...at, y: 0 } : BRIDGE_NO_ROOM;
+    }
     const pose = { x: p.x, z: p.z, heading };
     const c = checkProp({ land: g.landscape, track: new TrackIndex(g.layout), props: g.props, footprint: g.propLibrary.footprint }, site.fp, pose, placeOn(p.asset), propId);
     if (c.kind !== "clear") return this.propMessage(c.reason);
@@ -588,6 +593,8 @@ export class PlaceRules {
     // (A found secret's halt: the game laid it, where the secret is.)
     const secret = secretOfPiece(this.game.world, pieceId);
     if (secret) return haltName(secret);
+    const piece = this.game.layout.getPiece(pieceId);
+    if (piece && isFarBridge(piece.type)) return "The Bridge to the Far Shore";
     for (const [siteId, id] of this.game.ruins) {
       const site = this.game.landscape.sites?.[siteId];
       if (id === pieceId && site) return `Old ${SITE_NAMES[site.role]}`;

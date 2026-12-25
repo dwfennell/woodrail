@@ -232,6 +232,11 @@ export class PropHand {
     const g = this.host.game;
     const p = g.props.get(propId);
     if (!p) return;
+    // (The Bridge to the Far Shore, once it's begun, stays where it is.)
+    if (this.host.grandSite(propId) && !this.host.siteMove(propId)) {
+      this.host.setMode({ kind: "idle" });
+      return;
+    }
     this.host.clearSelection();
     this.host.hud.hideCards();
     const from: PropPose = { x: p.x, z: p.z, heading: p.heading, y: p.y };
@@ -272,7 +277,12 @@ export class PropHand {
     const fp = m.site?.fp ?? scaleFootprint(g.propLibrary.footprint(m.asset), g.props.get(m.propId)?.scale);
     let ground = hills.groundAt(pose.x, pose.z);
     let blocked: PropBlock | null = null;
-    if (standsAside(m.asset)) {
+    if (m.site?.snap) {
+      // (The Bridge to the Far Shore: slid along the shore, from one place it fits to the next.)
+      const s = m.site.snap(pose.x, pose.z);
+      if (s) [pose.x, pose.z, pose.heading, ground] = [s.x, s.z, s.heading, 0];
+      else blocked = "site";
+    } else if (standsAside(m.asset)) {
       // A crossing prop goes onto a level crossing, as its style: it snaps to the nearest one in reach (`styleCrossings`
       // links it by where it stands), and goes nowhere else.
       const crossings = g.levelCrossings;
@@ -367,6 +377,7 @@ export class PropHand {
       g.propsChanged(-1);
       this.host.hud.toast(GRAND_STAYS);
       this.host.onRefused();
+      this.host.onSiteMoved();
       return;
     }
     if (m.overTray) {

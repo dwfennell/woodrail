@@ -307,6 +307,7 @@ export class Interaction {
       roads: this.roads,
       signals: this.signals,
       isPickingPlace: () => !!this.onPickPlace,
+      siteOf: (id) => (this.sitePending !== -1 && this.sitePart?.(id) ? this.sitePending : id),
       drawsNow: () => this.drawsNow,
       selectedPiece: () => this.selectedPiece,
       routeGroup: () => this.routeGroup,
@@ -1612,6 +1613,7 @@ export class Interaction {
       if (m.town && m.town.preview !== -1) this.game.previewProp(m.town.preview, null);
       this.propHand.propOutline.hide();
       this.game.propsChanged(-1);
+      if (m.site) this.onSiteMoved?.();
     } else if (m.kind === "drag-scenery") {
       this.propHand.outlineScenery(m.scenery, 0, 0);
     } else if (m.kind === "drag-group") {
@@ -2039,6 +2041,8 @@ export class Interaction {
    * step 2), or −1. A drag on it moves it at once; its moves are no undo steps (Cancel takes it all back).
    */
   sitePending = -1;
+  /** Is this prop another part of the site being placed (the Bridge to the Far Shore's spans)? Taken hold of, it's the site. */
+  sitePart: ((propId: number) => boolean) | null = null;
   /** The pending site was let go somewhere it fits (main: the bar, the camera). */
   onSiteMoved: (() => void) | null = null;
   /**

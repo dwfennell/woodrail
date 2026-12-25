@@ -1,3 +1,4 @@
+import { fixedPieces } from "./world";
 import type { Editor } from "../editor/editor";
 import { poseCentre } from "../editor/editor";
 import { goalMarks } from "../render/goal-marks";
@@ -160,7 +161,7 @@ export class RuinsController {
     const { game, hud } = this.host;
     const sites = (game.landscape.sites ?? []).filter((s) => !s.cleared && siteBlueprint(s.role)?.id === tech);
     if (sites.length === 0) return;
-    const fixed = new Set([...game.stations.values(), ...game.depots.values(), ...game.ruins.values()]);
+    const fixed = fixedPieces(game.world);
     const line = [...game.layout.pieceIds()].filter((id) => !fixed.has(id)).map((id) => game.layout.getPiece(id)!.pose);
     const site = nearestRuin(game.landscape, sites[0].role, line.length > 0 ? line : game.landscape.towns.map((t) => t.station));
     if (!site) return;

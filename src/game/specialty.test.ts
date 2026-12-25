@@ -190,7 +190,7 @@ describe("a city's specialty", () => {
     p.coins = 5000;
     const state = () => Object.fromEntries(grandRow(w, p, town, SPECIALTY_LEVEL).map((t) => [t.id, t.state]));
     expect(state()).toMatchObject({ exhibition: "build", "ferris-wheel": "specialty", flyer: "specialty", museum: "specialty", cathedral: "build", "royal-train": "build", central: "build" });
-    expect(GRANDS.filter((g) => g.city).map((g) => [g.id, g.city])).toEqual([["exhibition", "market"], ["ferris-wheel", "resort"], ["flyer", "workshop"], ["museum", "university"]]);
+    expect(GRANDS.filter((g) => g.city).map((g) => [g.id, g.city])).toEqual([["exhibition", "market"], ["ferris-wheel", "resort"], ["flyer", "workshop"], ["museum", "university"], ["far-bridge", "port"]]);
   });
 
   it("is kept in a save, its level too; one this game doesn't know is let go", () => {
