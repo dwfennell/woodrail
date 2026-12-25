@@ -1,6 +1,9 @@
 // The small DOM builders the cards and sheets share. Kept tiny and dependency-free: the entry bundle and the lazy
 // chunks (credits, stats, feedback) all import it, so it lands in the entry once and the chunks shrink.
 
+/** Text made safe to put into markup: a name from a save or a player (a pasted map's town can be called anything). */
+export const escapeHtml = (s: string): string => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 /** An element with its class (always set, even to "") and, if given, its text. */
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text?: string): HTMLElementTagNameMap[K] {
   const e = document.createElement(tag);

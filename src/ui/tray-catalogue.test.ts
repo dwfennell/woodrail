@@ -1,3 +1,4 @@
+import { msg } from "../i18n";
 import { SIGNAL_SKIN_ASSETS } from "../catalogue/shelves";
 import { describe, expect, it } from "vitest";
 import { isGift, ruleOf, THING_RULES, type ThingId } from "../game/things";
@@ -64,7 +65,7 @@ describe("kit pieces on the catalogue shelves (Sandbox)", () => {
     expect(items.indexOf(kit)).toBe(railway.assets.indexOf(KITS["kit-platform-furnished"].asset));
     // The rest of the shelf is still props.
     expect(items.filter((x) => x.kind === "piece")).toHaveLength(railway.assets.filter((a) => kitForAsset(a)).length);
-    expect(shelfItem("bldg-signal-box", "Signal box")).toEqual({ kind: "prop", asset: "bldg-signal-box", label: "Signal box" });
+    expect(shelfItem("bldg-signal-box", msg("Signal box"))).toEqual({ kind: "prop", asset: "bldg-signal-box", label: "Signal box" });
   });
 
   it("Game mode has no catalogue shelves: its kits are on its own shelves, each one with its blueprint", () => {

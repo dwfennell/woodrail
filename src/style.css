@@ -169,9 +169,13 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .menu { z-index: 36; position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 54px); right: max(12px, env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 2px; padding: 0 8px 14px; border-radius: 10px; background: var(--wood-panel); color: var(--wood-ink); box-shadow: inset 0 -6px 0 var(--end-grain), var(--board-drop); min-width: 210px; max-height: calc(100vh - max(10px, env(safe-area-inset-top)) - 54px - max(12px, env(safe-area-inset-bottom))); max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 54px - max(12px, env(safe-area-inset-bottom))); overflow-y: auto; overscroll-behavior: contain; }
 .menu > * { flex-shrink: 0; }
 /* The menu's lid: red lacquer, its name printed on it. */
-.menu::before { content: "Menu"; display: block; margin: 0 -8px 4px; padding: 10px 16px 9px; font: 400 18px/1 var(--display); letter-spacing: 0.02em; color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); background: var(--sheen), var(--red); box-shadow: inset 0 -4px 0 var(--red-cut); }
+.menu::before { content: attr(data-title); display: block; margin: 0 -8px 4px; padding: 10px 16px 9px; font: 400 18px/1 var(--display); letter-spacing: 0.02em; color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); background: var(--sheen), var(--red); box-shadow: inset 0 -4px 0 var(--red-cut); }
 .menu-item { min-height: 44px; text-align: left; border: none; background: transparent; font: inherit; font-weight: 800; font-size: 16px; padding: 10px 12px; border-radius: 7px; color: var(--wood-ink); cursor: pointer; }
 .menu-item-help { display: block; font-weight: 600; font-size: 13px; line-height: 1.3; color: rgba(42, 26, 14, 0.7); margin-top: 2px; }
+.language-item::after { content: "▾"; display: inline-block; margin-left: 8px; }
+.language-item[aria-expanded="true"]::after { transform: rotate(180deg); }
+.language-list { display: flex; flex-direction: column; margin: 0 12px 4px; padding-left: 8px; border-left: 2px solid var(--pencil); }
+.language-choice.on::after { content: "✓"; font-family: "Woodrail Icons", "Nunito", sans-serif; margin-left: 8px; }
 .menu-item:hover { background: rgba(255, 255, 255, 0.4); }
 .menu-item:disabled { opacity: 1; color: rgba(42, 26, 14, 0.45); cursor: default; }
 /* Between the menu's groups (playing, settings, help, leaving, the bug report): a pencil line ruled across. */
@@ -523,6 +527,10 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 /* With ☰ open, a toast that comes is under it, not over its top items taking their taps (the menu is in the HUD, a
    stacking context at z-index 10; the toast, after the HUD, at 35 was over all of it). */
 .hud:has(.menu:not([hidden])) ~ .toast { z-index: 9; }
+/* On a phone held upright, a toast keeps left of the speed clock and Redo hung under the bar: over the clock it took its taps. */
+@media (max-width: 640px) and (orientation: portrait) {
+  .hud:has(.actions > :is(.chip.speed:not([hidden]), .chip.can-redo)) ~ .toast { left: calc(50% - 28px); max-width: calc(100% - 76px); }
+}
 /* Paused (#45: a game paused by accident read as a bug): a red frame round the screen, under everything, and a red
    lacquered sign over the tray, its Play a maple block on it; the whole sign plays. Static: no frames drawn. */
 .hud > .paused-frame { display: none; position: absolute; inset: 0; pointer-events: none; box-shadow: inset 0 0 0 5px var(--red), inset 0 0 0 7px rgba(143, 35, 18, 0.35); }
@@ -591,7 +599,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .brand { min-width: 0; overflow: hidden; }
   /* The bar keeps what's used most; the rest are in the menu. Re-rail, when it shows, sits under the bar. */
   .actions .wide-only { display: none; }
-  /* Redo, though, beside Undo after an Undo (till a new edit leaves nothing to redo): a finger can't find it in the menu. */
+  /* Redo, though, under the bar after an Undo (till a new edit leaves nothing to redo): a finger can't find it in the menu. */
   .actions .wide-only.can-redo { display: block; }
   /* A finger's size, drawn (QA: Pause was 40 x 40, with a tap 2 px around it): 44 x 44, set 2 px apart rather than 5
      so the bar still fits a 360 px screen beside the coins and the research pill. */
@@ -601,6 +609,8 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   .actions > .chip.attention { position: absolute; top: 112px; right: 0; height: 44px; }
   /* Update (a newer build is out) the same way, and under Re-rail when both show (`Hud.placeChips`). */
   .actions > .chip.update-chip { position: absolute; top: 112px; right: 0; height: 44px; }
+  /* The speed clock and Redo too: with the spark balance showing either pushed Pause and the menu off a 360 px screen. */
+  .actions > .chip.speed, .actions > .chip.can-redo { position: absolute; top: 112px; right: 0; }
   .chip { min-width: 44px; height: 44px; padding: 0 10px; font-size: 16px; }
   .chip.text { font-size: 13px; }
   .tray-item { width: 70px; height: 80px; }
@@ -1018,7 +1028,7 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
   /* Folded on a phone held upright, one line a finger tall, just under the bar (a tester: "the usable area seems
      pretty small"): its title on one line (set smaller, then cut, where it's long: goals-panel.ts `fitShow`), the ⌄
      smaller. Re-rail and a tall card's top follow it up. */
-  .actions > .chip.attention, .actions > .chip.update-chip { top: 100px; }
+  .actions > .chip.attention, .actions > .chip.update-chip, .actions > .chip.speed, .actions > .chip.can-redo { top: 100px; }
   .card { max-height: calc(100dvh - max(10px, env(safe-area-inset-bottom)) - 151px - max(10px, env(safe-area-inset-top)) - 104px); }
   .goals { top: calc(max(10px, env(safe-area-inset-top)) + 50px); }
   .goals.collapsed .goals-head { padding: 6px 2px 8px 10px; }
@@ -2671,7 +2681,7 @@ body:has(.card:not([hidden])) .reward-badge { display: none; }
 .title-screen.cloud-open :is(.title-cards, .title-foot) { visibility: hidden; }
 
 /* The drawing lost and not back (ui/context-lost.ts): over everything, a card to reload. */
-.gl-lost { position: fixed; inset: 0; z-index: 60; background: rgba(40, 28, 16, 0.45); display: grid; place-items: center; padding: 16px; }
+.gl-lost { position: fixed; inset: 0; z-index: 80; background: rgba(40, 28, 16, 0.45); display: grid; place-items: center; padding: 16px; }
 .gl-lost[hidden] { display: none; }
 .gl-lost-card { background: var(--wood-panel); box-shadow: var(--wood-panel-edge), var(--board-drop); border-radius: 12px; padding: 22px 24px; max-width: 360px; display: flex; flex-direction: column; gap: 10px; text-align: center; }
 .gl-lost-card h2 { margin: 0; font-size: 22px; }

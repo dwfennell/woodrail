@@ -1,3 +1,4 @@
+import { msg, say } from "../i18n";
 import { landingWhy } from "./boats";
 import { slipWhy } from "./ferry";
 import { boatyardWhy, shipyardWhy } from "./yards";
@@ -117,7 +118,7 @@ function onFarShore(land: Landscape, i: number): boolean {
 }
 
 /** A cocoa orchard put anywhere but the far shore. */
-export const COCOA_FAR_ONLY = "Cocoa grows only on the far shore";
+export const COCOA_FAR_ONLY = msg("Cocoa grows only on the far shore");
 
 /** A farm yard placed with no field square in its reach. */
 export const FARM_NO_FIELD = "Needs a farm field nearby";
@@ -186,7 +187,7 @@ export function siteWhy(land: Landscape, type: PieceTypeId, pose: Pose, hasSchoo
     if (r.rule.per) return r.count === 0 ? FARM_NO_FIELD : FARM_FIELD_FAR;
     // (A harbour's quay and a water pump draw from just past the yard's far side: which way it faces matters. QA
     // 2026-11-05: "Needs water nearby: 0 of 2" a square from a river, the yard facing away from it.)
-    if (role === "cocoagrove") return COCOA_FAR_ONLY;
+    if (role === "cocoagrove") return say(COCOA_FAR_ONLY);
     if (r.rule.what === "water") return `Needs water past its yard: ${r.count} of ${least}. Turn it to face the water`;
     return `Needs ${r.rule.what} nearby: ${r.count} of ${least}`;
   }

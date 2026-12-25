@@ -1,5 +1,6 @@
+import { msg, tr } from "../i18n";
 import type { CargoKind } from "../economy/cargo";
-import { addInto, type Bag, kindsOf, total } from "../economy/goods";
+import { addInto, type Bag, kindsOf } from "../economy/goods";
 import { FEAT_FIELD, SURF_LANE, SURF_ROAD, type Landscape, type Town } from "../landscape";
 import { checkProp, footprintSamples, TrackIndex, type Footprint } from "../props/placement";
 import { footprintInYards, worldYards, type PlacedYard } from "./depot-footprint";
@@ -213,42 +214,42 @@ export const GRANDS: readonly Grand[] = [
   },
   {
     id: "museum",
-    name: "Dinosaur museum",
+    name: msg("Dinosaur museum"),
     icon: "🦕",
     asset: "grand-museum",
     city: "university",
     stages: [
-      { name: "The great hall", goods: { stone: 24, bricks: 14 } },
-      { name: "The wooden dinosaur", goods: { planks: 20, tools: 8 } },
-      { name: "The galleries", goods: { glass: 14, paint: 10 } },
+      { name: msg("The great hall"), goods: { stone: 24, bricks: 14 } },
+      { name: msg("The wooden dinosaur"), goods: { planks: 20, tools: 8 } },
+      { name: msg("The galleries"), goods: { glass: 14, paint: 10 } },
     ],
     coins: 450,
-    reward: `It opens your sticker book, and pays ${MUSEUM_COINS} coins a month for every sticker you earn`,
-    short: "Coins for your stickers, every month",
-    local: `It opens your sticker book, and pays ${MUSEUM_COINS} coins a month for every sticker you earn`,
-    localShort: "Coins for your stickers, every month",
-    day: "The Dinosaur museum opens! Visitors come to see your stickers, and pay every month",
+    reward: msg("It opens your sticker book, and pays 3 coins a month for every sticker you earn"),
+    short: msg("Coins for your stickers, every month"),
+    local: msg("It opens your sticker book, and pays 3 coins a month for every sticker you earn"),
+    localShort: msg("Coins for your stickers, every month"),
+    day: msg("The Dinosaur museum opens! Visitors come to see your stickers, and pay every month"),
     scale: 0.9,
   },
   {
     id: "far-bridge",
-    name: "Bridge to the Far Shore",
+    name: msg("Bridge to the Far Shore"),
     icon: "🌉",
     asset: "grand-far-bridge",
     city: "port",
     stages: [
-      { name: "The piers", goods: { stone: 40, bricks: 20 } },
-      { name: "The spans", goods: { iron: 30, tools: 12 } },
-      { name: "The deck", goods: { planks: 40 } },
-      { name: "Lamps and paint", goods: { glass: 12, paint: 12 } },
+      { name: msg("The piers"), goods: { stone: 40, bricks: 20 } },
+      { name: msg("The spans"), goods: { iron: 30, tools: 12 } },
+      { name: msg("The deck"), goods: { planks: 40 } },
+      { name: msg("Lamps and paint"), goods: { glass: 12, paint: 12 } },
     ],
     coins: 800,
-    reward: "A bridge over the sea for your trains, two tracks wide, to new land with towns that pay half as much again for goods",
-    short: "New land over the sea",
+    reward: msg("A bridge over the sea for your trains, two tracks wide, to new land with towns that pay half as much again for goods"),
+    short: msg("New land over the sea"),
     // (One per map since it came, so there's never a second.)
-    local: "A bridge over the sea to the far shore",
-    localShort: "New land over the sea",
-    day: "The Bridge to the Far Shore is open! New land and a new town are yours, and more land there is for sale",
+    local: msg("A bridge over the sea to the far shore"),
+    localShort: msg("New land over the sea"),
+    day: msg("The Bridge to the Far Shore is open! New land and a new town are yours, and more land there is for sale"),
     // (Its track's own size.)
     scale: 1,
   },
@@ -333,17 +334,6 @@ export function stageLacks(id: string, plan: Pick<GrandPlan, "stage" | "got">, k
 export function stageFilled(id: string, plan: GrandPlan): boolean {
   const stage = grandOf(id)?.stages[plan.stage];
   return !!stage && kindsOf(stage.goods).every((k) => stageLacks(id, plan, k) === 0) && (plan.riders ?? 0) >= (stage.riders ?? 0);
-}
-
-/** Riders the stage under way of town `townId`'s project still wants through its station (0: none, or not that kind). */
-export function ridersLack(world: Pick<World, "economy">, townId: number): number {
-  for (const plan of world.economy.grandPlans.values()) {
-    if (plan.townId !== townId || grandDone(plan.id, plan as GrandPlan)) continue;
-    const s = grandOf(plan.id)?.stages[plan.stage];
-    const want = s?.riders ?? 0;
-    if (want > (plan.riders ?? 0)) return want - (plan.riders ?? 0);
-  }
-  return 0;
 }
 
 /**
@@ -432,17 +422,6 @@ export function grandLacks(world: Pick<World, "economy">, townId: number, kind: 
 
 /** The asset a project's site shows with `stage` of its stages done (0: the fenced plot). */
 export const siteAsset = (g: Grand, stage: number): string => `${g.asset}-${Math.max(0, Math.min(g.stages.length, stage))}`;
-
-/** The stage under way's share done, 0–1 (1: finished). */
-export function stageFill(id: string, plan: GrandPlan): number {
-  const g = grandOf(id);
-  const stage = g?.stages[plan.stage];
-  if (!stage) return 1;
-  const goods = stage.goods;
-  let got = 0;
-  for (const k of kindsOf(goods)) got += Math.min(goods[k]!, plan.got[k] ?? 0);
-  return got / Math.max(1, total(goods));
-}
 
 // ---- rewards -------------------------------------------------------------------------------------------------
 
@@ -586,7 +565,7 @@ const NOTES: Record<GrandState, (g: Grand, coins: number) => string> = {
   elsewhere: () => "One per map: in another town",
   level: () => "When it's a City ★",
   specialty: (g) => `For a ${specialtyOf(g.city)?.name} city`,
-  sea: () => "Needs the sea: this map has none",
+  sea: () => tr("Needs the sea: this map has none"),
 };
 
 /** A project's reward: the map-wide one, but for a second one on an older map, in town `townId`: its city's own. */

@@ -4,10 +4,11 @@
  *
  * A report holds the player's note and its kind, the "Copy map for a bug report" text (`woodrail-map:1:…`), a picture
  * of the game (a JPEG, at most `SHOT_MAX_PX` on its long side and about `SHOT_TARGET_BYTES`), the build, the browser's
- * user agent, the screen's size, the mode, and the problems the game noticed lately (dev invariant breaks, errors).
+ * user agent, the screen's size, the mode, the language the game was in (for a mistake in its words), and the problems the game noticed lately (dev invariant breaks, errors).
  * Nothing else about the player.
  */
 import type { GameMode } from "../game/modes";
+import { tr } from "../i18n";
 
 export type FeedbackKind = "bug" | "idea";
 
@@ -21,6 +22,8 @@ export interface FeedbackPayload {
   shot: string | null;
   mode: GameMode;
   build: string;
+  /** The language the game was in ("de"), not the browser's. */
+  language: string;
   userAgent: string;
   viewport: { width: number; height: number; dpr: number };
   badges: string[];
@@ -44,6 +47,7 @@ export interface FeedbackInput {
   shot: string | null;
   mode: GameMode;
   build: string;
+  language: string;
   userAgent: string;
   viewport: { width: number; height: number; dpr: number };
   badges: readonly string[];
@@ -58,6 +62,7 @@ export function buildFeedback(i: FeedbackInput): FeedbackPayload {
     shot: i.shot,
     mode: i.mode,
     build: i.build.slice(0, 40),
+    language: i.language.slice(0, 20),
     userAgent: i.userAgent.slice(0, 300),
     viewport: { width: Math.round(i.viewport.width), height: Math.round(i.viewport.height), dpr: Math.round(i.viewport.dpr * 100) / 100 },
     badges: i.badges.slice(-10).map((b) => b.slice(0, 300)),
@@ -79,7 +84,7 @@ export function feedbackBody(p: FeedbackPayload, max = FEEDBACK_MAX_BYTES): { bo
 
 /** What "Copy instead" copies: the note, its kind, the device, and the map (pasted to us by hand). */
 export function feedbackCopyText(p: FeedbackPayload): string {
-  return [`[${p.kind}] ${p.text}`, "", `${p.mode} · build ${p.build || "?"} · ${p.viewport.width}×${p.viewport.height} @${p.viewport.dpr}x`, p.userAgent, ...(p.badges.length ? ["", ...p.badges] : []), ...(p.map ? ["", p.map] : [])].join("\n");
+  return [`[${p.kind}] ${p.text}`, "", `${p.mode} · build ${p.build || "?"} · ${p.language} · ${p.viewport.width}×${p.viewport.height} @${p.viewport.dpr}x`, p.userAgent, ...(p.badges.length ? ["", ...p.badges] : []), ...(p.map ? ["", p.map] : [])].join("\n");
 }
 
 export interface Sent {
@@ -93,13 +98,13 @@ export async function sendFeedback(base: string, body: string, fetcher: typeof f
   try {
     res = await fetcher(`${base.replace(/\/$/, "")}/feedback`, { method: "POST", headers: { "Content-Type": "application/json" }, body });
   } catch {
-    throw new Error("Couldn't reach the server. Are you online?");
+    throw new Error(tr("Couldn't reach the server. Are you online?"));
   }
-  if (res.status === 429) throw new Error("Too many reports just now. Try again in a minute.");
-  if (res.status === 413) throw new Error("This report is too big to send.");
-  if (!res.ok) throw new Error(`The server said no (${res.status}).`);
+  if (res.status === 429) throw new Error(tr("Too many reports just now. Try again in a minute."));
+  if (res.status === 413) throw new Error(tr("This report is too big to send."));
+  if (!res.ok) throw new Error(tr("The server said no ({code}).", { code: res.status }));
   const got = (await res.json()) as Partial<Sent>;
-  if (typeof got.id !== "string") throw new Error("The server's answer was garbled.");
+  if (typeof got.id !== "string") throw new Error(tr("The server's answer was garbled."));
   return { id: got.id, issue: typeof got.issue === "string" ? got.issue : null };
 }
 

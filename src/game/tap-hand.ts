@@ -342,7 +342,7 @@ export class TapHand {
     this.selectedCar = car.id;
     g.trainView.setSelected(car.id);
     g.invalidate();
-    if (car.kind === "engine") this.hud.showEngineCard(car.lever, g.following === car.id, g.sim.nameOf(car.id));
+    if (car.kind === "engine") this.hud.showEngineCard(car.id, car.lever, g.following === car.id, g.sim.nameOf(car.id));
     else this.hud.showCarCard();
     // (The car tapped, kept in view: its engine's card may be what opens.)
     const tapped = found.train.cars[found.index].id;

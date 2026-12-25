@@ -170,6 +170,11 @@ export class WorkshopPanel {
     this.bar = null;
   }
 
+  /** What `show` drew is still up: not put away, forgotten, or emptied by another card. */
+  get drawn(): boolean {
+    return this.shownKey !== "" && !this.root.hidden && this.root.firstElementChild !== null;
+  }
+
   /** `yard`: its two-way plank choice, on top (null: none). */
   show(now: MakeNow | null, rows: MakeRow[], yard: YardMode | null = null): void {
     const fill = now ? Math.round(now.fill * 100) : -1;

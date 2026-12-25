@@ -3,6 +3,7 @@ import { mapSettingsOf } from "../landscape";
 import { mapCode, parseMapCode, type MapSettings } from "../landscape/water";
 import { BackupStore } from "../persist/backups";
 import { cloudSupported, CloudSync, WorkerBackend, type SyncNote } from "../persist/cloud";
+import { claimPage, openElsewhere } from "../persist/page-claim";
 import { gameMerger } from "../persist/progress-merge";
 import { describeLoad, GAME_SLOT_KEYS, loadFromStorage, modeKeys, OLDER_SAVE, PROGRESS_KEYS, reportLine, SAVE_VERSION } from "../persist/save";
 import { SlotStore } from "../persist/slots";
@@ -21,7 +22,6 @@ export const PICTURES_A_FRAME = 4;
 export const STATUS_HOLD_MS = 600;
 
 export const RESUME_KEY = "woodrail.resume";
-export const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** How long after start-up the open game's backup is taken (ms): off the loading's path, the keys as they loaded. */
 export const BACKUP_AFTER_MS = 4000;
@@ -104,6 +104,21 @@ export function takeCloudNote(): CloudNotes {
   return {};
 }
 
+// The railway is this page's from here on, an older tab's no more: before anything of it is read or written.
+claimPage();
+
+/** `localStorage` for what writes the railways' keys: not once a newer tab has them (as if there was no room). */
+const ownStorage = (s: Storage) => ({
+  getItem: (k: string) => s.getItem(k),
+  setItem: (k: string, v: string) => {
+    if (openElsewhere()) throw new Error("the railway is open in another tab");
+    s.setItem(k, v);
+  },
+  removeItem: (k: string) => {
+    if (!openElsewhere()) s.removeItem(k);
+  },
+});
+
 /**
  * Game mode's games ("Your games": persist/slots.ts): the open one in the game's keys, the others parked. Mended (an
  * old single save made game 1) before anything reads them, the cloud too.
@@ -116,10 +131,10 @@ export const slotStorage = {
       return null;
     }
   },
-  setItem: (k: string, v: string) => localStorage.setItem(k, v),
+  setItem: (k: string, v: string) => ownStorage(localStorage).setItem(k, v),
   removeItem: (k: string) => {
     try {
-      localStorage.removeItem(k);
+      ownStorage(localStorage).removeItem(k);
     } catch {
       // no storage
     }
@@ -149,14 +164,17 @@ export const cloud = ((): CloudSync | null => {
   try {
     return new CloudSync({
       backend: new WorkerBackend(url, __BUILD_ID__ || "dev"),
-      storage: localStorage,
+      storage: ownStorage(localStorage),
+      stopped: openElsewhere,
       keys: { sandbox: modeKeys("sandbox"), game: modeKeys("game") },
       saveVersion: SAVE_VERSION,
       merge: gameMerger(PROGRESS_KEYS),
       auto: true,
+      freeRoom: () => saveSafety.backups.freeOne(),
       slots: {
         isOther: (m, keys) => m === "game" && slots.isOther(keys),
-        keepOther: async (m, keys, at) => m !== "game" || (await slots.keepOther(keys, at)),
+        // (The copy parked here first kept as an earlier version of it: edits made here may never have gone up.)
+        keepOther: async (m, keys, at) => m !== "game" || (await slots.keepOther(keys, at, async (id, was) => (await saveSafety.backups.take(id, was, "replaced")) !== null)),
         parkOpen: async (m) => m !== "game" || (await slots.park()),
       },
     });

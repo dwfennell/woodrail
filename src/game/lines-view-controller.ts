@@ -17,6 +17,7 @@ import type { Progress } from "./progress";
 import { legFromCursor, viaLegs } from "./route-path";
 import { stripCars } from "./train-strip";
 import { lostStopName, routeStops } from "./route-stops";
+import { tr } from "../i18n";
 
 export interface LinesViewHost {
   readonly game: Game;
@@ -46,6 +47,8 @@ export class LinesViewController {
   private allLines: RouteView | null = null;
   private allLinesLayout: Layout | null = null;
   private allLinesKey = "";
+  /** The ribbons and discs as last drawn, "" for none: worked out again and come out the same, they aren't built again. */
+  private allLinesDrawn = "";
   private placeRoutesKey = "";
   /** "Lines here": the place it's drawn for, the train whose cars are open under its row (-1: none), and its loads' stamp. */
   private hereDepot = -1;
@@ -177,7 +180,7 @@ export class LinesViewController {
     const rows = linesHere(id, this.hereLines(id));
     if (this.hereTrain !== -1 && !rows.some((r) => r.trains.some((t) => t.engine === this.hereTrain))) this.hereTrain = -1;
     if (rows.length > 0) {
-      box.append(Object.assign(document.createElement("div"), { className: "route-hint here-title", textContent: "Lines here" }));
+      box.append(Object.assign(document.createElement("div"), { className: "route-hint here-title", textContent: tr("Lines here") }));
       const list = document.createElement("div");
       list.className = "here-rows";
       for (const r of rows) list.append(this.hereRow(r));
@@ -185,8 +188,8 @@ export class LinesViewController {
     }
     const add = document.createElement("button");
     add.className = "chip text route-new-here";
-    add.textContent = "New route from here";
-    add.title = "The nearest train with no line plans a route, starting here";
+    add.textContent = tr("New route from here");
+    add.title = tr("The nearest train with no line plans a route, starting here");
     add.addEventListener("click", () => this.newRouteFrom(id));
     box.append(add);
     if (this.hereTrain !== -1) this.showHereDetail();
@@ -383,6 +386,7 @@ export class LinesViewController {
     this.host.hud.setLinesOpen(false);
     this.allLines?.clear();
     this.allLinesKey = "";
+    this.allLinesDrawn = "";
     this.host.game.invalidate();
   }
 
@@ -466,6 +470,7 @@ export class LinesViewController {
       }
       this.allLines = new RouteView(game.layout, game.mats);
       this.allLinesLayout = game.layout;
+      this.allLinesDrawn = "";
       this.allLines.group.name = "all-lines";
       game.scene.add(this.allLines.group);
     }
@@ -485,6 +490,11 @@ export class LinesViewController {
       });
       for (const leg of viaLegs(game.layout, stops, undefined, game.economy.router.ways.of(l.id))) if (leg) ribbons.push({ runs: leg, colour: l.colour });
     }
+    // (Trains throw points all the time, and a line's way hardly ever follows them: on a map of 46 lines, 16 of 17
+    // rebuilds, about 200 ms each, drew the same again. Where the runs lie changes with the track, and with a deck.)
+    const drawn = JSON.stringify([scale, game.trackVersion, game.layout.decksVersion, ribbons, discs]);
+    if (drawn === this.allLinesDrawn) return;
+    this.allLinesDrawn = drawn;
     this.allLines.show(ribbons, discs, [], scale);
     game.invalidate();
   }

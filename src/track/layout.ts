@@ -95,6 +95,8 @@ export class Layout {
   private readonly pieceOrder = new Map<number, number>();
   private pieceSeq = 0;
   private readonly switchStates = new Map<number, number>();
+  /** Switch states (not 0) of pieces taken up, kept so that putting the piece back (undo) sets it as it was. Ids aren't reused. */
+  private readonly takenStates = new Map<number, number>();
   private readonly lifted = new Set<number>();
 
   // ---- signal marks (signals spec §3) ----
@@ -161,6 +163,14 @@ export class Layout {
     this.seatAll(id);
     // A pin taken up with the piece comes back with it (undoing its removal), if it's still a switch.
     if (this.unpinned.delete(id)) this.setPinned(id, true);
+    // Points come back set as they were when taken up (a lift's platform where it stood, a deck on its road). Not by
+    // `setSwitchState`: nothing's thrown (the invariants watch it for a throw under a train).
+    const state = this.takenStates.get(id);
+    if (state !== undefined) {
+      this.takenStates.delete(id);
+      this.switchStates.set(id, state);
+      this.switchesVersion++;
+    }
     return true;
   }
 
@@ -172,6 +182,8 @@ export class Layout {
     this.pieceOrder.delete(id);
     this.piecesVersion++;
     this.revision++;
+    const state = this.switchState(id);
+    if (state !== 0) this.takenStates.set(id, state);
     this.switchStates.delete(id);
     if (this.pinned.delete(id)) {
       this.unpinned.add(id);

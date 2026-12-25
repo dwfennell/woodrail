@@ -24,14 +24,16 @@ const check = (name, ok, detail = "") => {
   console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? "  — " + detail : ""}`);
 };
 // Groups (lib/groups.mjs: `-- --list`, E2E_ONLY, a killed run resumes): a lane each (wide, s, spiral) and the drag,
-// each on the one page, finding its own room on the map.
+// each on the one page, cleared of what the one before laid, finding its own room on the map.
 const suite = groups("ramps", { results, errors, check });
 let server = null;
 let b = null;
 /** The page: opened by `boot` when the first group that runs needs it (`--list` and an all-cached run open nothing). */
 let p = null;
-/** The heading a straight from the tray goes down at (the view's), found once by `boot`. */
+/** The heading a piece from the tray goes down at (the view's), read once by `boot`. */
 let HEADING = 0;
+/** The pieces the map started with: `takeUp` leaves them. */
+let START = [];
 
 async function boot() {
   server = await createServer({ server: { port: 0, strictPort: false }, logLevel: "warn" });
@@ -53,24 +55,34 @@ async function boot() {
   await p.waitForFunction(() => !!window.woodrail && document.querySelector(".title-card.mode-sandbox .title-buttons .primary") !== null, null, { timeout: 180000 });
   await p.evaluate(() => document.querySelector(".title-card.mode-sandbox .title-buttons .primary").click() || (document.querySelector('.new-game-sheet:not([hidden]) [data-hills="hilly"]')?.click(), document.querySelector(".new-game-sheet:not([hidden]) .new-game-start")?.click()));
   await p.waitForFunction(() => window.woodrail?.mode?.() === "sandbox" && !window.woodrail.title.shown && document.querySelector(".tray .scroller .tray-group") !== null, null, { timeout: 120000 });
-  // The heading a straight from the tray goes down at (the view's): one put down on open ground, then undone (Ctrl+Z).
-  await tab("Track");
-  const open = await p.evaluate(() => {
-    const w = window.woodrail;
-    for (let fy = 0.3; fy <= 0.5; fy += 0.05) for (let fx = 0.3; fx <= 0.7; fx += 0.05) {
-      const x = Math.round(innerWidth * fx);
-      const y = Math.round(innerHeight * fy);
-      if (document.elementFromPoint(x, y) === w.canvas && !w.interaction.pick(x, y) && w.interaction.groundAt(x, y)) return [x, y];
-    }
-    return null;
-  });
-  const first = open ? (await lay("piece:straight-216", open)).id : null;
-  HEADING = first === null ? 0 : await p.evaluate((id) => window.woodrail.layout.getPiece(id).pose.heading, first);
-  if (first !== null) {
-    await p.keyboard.press("Control+z");
-    await frames();
-  }
+  // The heading a piece from the tray goes down at: the game's own, for the view as it is (nothing here turns it).
+  // (Once one put down where the view opened, then undone: refused there, a hill, it was taken as 0, not the -135° the
+  // pieces then went down at, and every place was checked for a line turned another way from the one built.)
+  [HEADING, START] = await p.evaluate(() => [window.woodrail.interaction.cameraHeading(), [...window.woodrail.layout.pieceIds()]]);
 }
+
+/**
+ * The map as it started: this run's trains and pieces taken up (setup, not a player's path), and the tray's Flip, kept
+ * from one piece to the next, put back by its button. Before each group and each new try, so what an earlier one laid
+ * isn't in the way (the drag, after the lanes, found places only along the map's edge).
+ */
+const takeUp = async () => {
+  await p.keyboard.press("Escape");
+  await p.evaluate((start) => {
+    const w = window.woodrail;
+    w.interaction.clearSelection();
+    w.hud.hideCards();
+    for (const id of [...w.sim.trainIds()]) w.sim.removeTrain(id);
+    const laid = [...w.layout.pieceIds()].filter((id) => !start.includes(id));
+    if (laid.length) w.editor().removeGroup(laid);
+  }, START);
+  await tab("Track");
+  if (await p.evaluate(() => window.woodrail.interaction.trayFlipped)) {
+    const f = await flipButton();
+    if (f) await p.mouse.click(f[0], f[1]);
+  }
+  await frames();
+};
 
 const frames = () => p.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
 const tab = async (label) => {
@@ -213,11 +225,12 @@ const LANES = [
  * Places to try a line: where the game's own placement check (`checkPlacement`) clears each of its pieces, the way
  * it's meant to go or all mirrored (the game may say to flip one), at `heading`, away from other track (a setup
  * shortcut: where to build, not the building, which goes through the tray). Each with the line's ends, to check they
- * show on screen once the view's there.
+ * show on screen once the view's there. `bothEnds`: the first piece goes down as it is, never mirrored, and the rest run
+ * on from either of its ends (the next waits at whichever is in view), so it's those two lines that are cleared.
  */
-const spotsFor = (steps, heading) =>
+const spotsFor = (steps, heading, bothEnds = false) =>
   p.evaluate(
-    async ([steps, heading]) => {
+    async ([steps, heading, bothEnds]) => {
       const w = window.woodrail;
       const { checkPlacement } = await import("/src/landscape/clearance.ts");
       const { getPieceDef } = await import("/src/track/pieces.ts");
@@ -246,14 +259,22 @@ const spotsFor = (steps, heading) =>
         }
         return ends;
       };
+      // The line's two ways from `start`: as meant and mirrored, or (`bothEnds`) from the first piece's one end and its other.
+      const both = (start) => {
+        const one = chain(start, false);
+        if (!one) return null;
+        const far = { x: one[1].x, z: one[1].z, heading: one[1].heading + Math.PI };
+        const two = chain(bothEnds ? far : start, true);
+        return two && (bothEnds ? [...one, ...two] : one);
+      };
       const out = [];
       for (let x = -12000; x <= 12000; x += 240)
         for (let z = -12000; z <= 12000; z += 240) {
           const start = { x, z, heading };
-          const ends = chain(start, false);
-          if (!ends || !chain(start, true)) continue;
+          const ends = both(start);
+          if (!ends) continue;
           // (With room to spare: a piece goes down on the fine grid, a few mm from where it's clicked.)
-          if (![[24, 0], [-24, 0], [0, 24], [0, -24]].every(([dx, dz]) => chain({ x: x + dx, z: z + dz, heading }, false) && chain({ x: x + dx, z: z + dz, heading }, true))) continue;
+          if (![[24, 0], [-24, 0], [0, 24], [0, -24]].every(([dx, dz]) => both({ x: x + dx, z: z + dz, heading }))) continue;
           if (track.some((q) => ends.some((e) => Math.hypot(q.x - e.x, q.z - e.z) < 500))) continue;
           const mx = ends.reduce((n, e) => n + e.x, 0) / ends.length;
           const mz = ends.reduce((n, e) => n + e.z, 0) / ends.length;
@@ -264,7 +285,7 @@ const spotsFor = (steps, heading) =>
       const cz = out.reduce((n, q) => n + q.z, 0) / Math.max(1, out.length);
       return out.sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz));
     },
-    [steps, heading],
+    [steps, heading, bothEnds],
   );
 /** The view onto `at`, framing `span` mm. */
 const glide = async (at, span) => {
@@ -296,7 +317,7 @@ async function lane({ name, steps }) {
     const shown = [];
     for (const e of spot.ends) shown.push(await screen(e.x, 0, e.z));
     if (!shown.every(clearOnScreen)) continue;
-    tried++;
+    if (tried++ > 0) await takeUp();
     await tab("Track");
     r0 = await risers();
     ids = [];
@@ -435,16 +456,22 @@ suite.add("drag", async () => {
   await tab("Track");
   // (Six round: three-quarters of a circle, so some wait well turned from the tray's heading, where they came backwards.)
   const steps = [["curve-large", false], ...Array(5).fill(["curve-large", "same"]), ["curve-large", "other"]];
-  const SPOTS = await spotsFor(steps, HEADING);
+  const SPOTS = await spotsFor(steps, HEADING, true);
   let ids = [];
   let shown = [];
   let flipSeen = null;
-  for (const spot of SPOTS.slice(0, 6)) {
+  let tried = 0;
+  for (const spot of SPOTS) {
+    if (tried >= 6) break;
     await glide(spot.mid, 1400);
+    // Only where the whole line shows in the clear, as the lanes do: the next is tapped where it waits.
+    const inView = [];
+    for (const e of spot.ends) inView.push(await screen(e.x, 0, e.z));
+    if (!inView.every(clearOnScreen)) continue;
+    if (tried++ > 0) await takeUp();
     const e0 = spot.ends[0];
     const e1 = spot.ends[1];
     const drop = await screen((e0.x + e1.x) / 2, 0, (e0.z + e1.z) / 2);
-    if (!clearOnScreen(drop)) continue;
     // Dragged out of the tray as a player would: pressed on it, moved over the map, let go.
     const r = await item("piece:curve-large");
     if (!r) break;
@@ -488,13 +515,14 @@ suite.add("drag", async () => {
   for (const id of ids) pieces.push(await pieceOf(id));
   const turns = [];
   for (let i = 1; i < ids.length; i++) turns.push((await piecesJoined(ids[i - 1], ids[i])) ? await turnThrough(ids[i - 1], ids[i]) : null);
-  const say = `${pieces.map((q) => `${q.type}${q.flipped ? "'" : ""}`).join(" → ")}; turns through each two ${JSON.stringify(turns)}; shown ${JSON.stringify(shown)}; flip ${JSON.stringify(flipSeen)}`;
+  const say = `${SPOTS.length} places, ${tried} tried; ${pieces.map((q) => `${q.type}${q.flipped ? "'" : ""}`).join(" → ")}; turns through each two ${JSON.stringify(turns)}; shown ${JSON.stringify(shown)}; flip ${JSON.stringify(flipSeen)}`;
   check("the drag: a curve dragged out of the tray, the next five waiting at its end and tapped: each joins, turning on the same way (a quarter turn through each two, not an S-bend: #8)", ids.length >= 6 && turns.slice(0, 5).every((d) => d !== null && Math.abs(Math.abs(d) - 90) <= 1 && Math.sign(d) === Math.sign(turns[0])), say);
   check("the drag: Flip pressed while the next waits shows it mirrored, and the tap puts down what's shown: an S-bend, as the player chose", ids.length === 7 && flipSeen.before !== flipSeen.after && shown[5] === pieces[6].flipped && turns[5] !== null && Math.abs(turns[5]) <= 1, say);
 });
 
 await suite.run(async (g, go) => {
   if (!p) await boot();
+  await takeUp();
   await go();
 });
 if (p) {

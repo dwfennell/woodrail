@@ -7,7 +7,13 @@ import { workshopStock } from "./crafting";
 import { yardMiddle } from "./industries";
 import type { JournalPlace } from "./journal";
 import { ruinCard, ruinInWay, ruinNear, siteBlueprint } from "./map-sites";
-import { clearPayment, clearRuinEdit, gamePayment, knowsRole, nearestRuin, RUIN_NO_WAY, restoredText, restoreRuin, ruinName, trackCanReach, type RestoreOptions } from "./restore";
+import { clearPayment, clearRuinEdit, gamePayment, knowsRole, nearestRuin, RUIN_NO_WAY, restoredText, restoreRuin, ruinName, trackCanReach, type RestoreOptions, type RestorePayment } from "./restore";
+
+/**
+ * A payment made afresh each time it's asked for, so an undo pays the player's progress as it is then: another device's
+ * merged in (cloud saves) replaces it, and the undo steps stay.
+ */
+const live = (now: () => RestorePayment): RestorePayment => ({ short: () => now().short(), pay: () => now().pay(), refund: () => now().refund() });
 
 export interface RuinsHost extends AppContext {
   /** The editor (made again by a new game or a load): clearing and restoring are undo steps. */
@@ -83,12 +89,11 @@ export class RuinsController {
   clearShownRuin(): void {
     if (this.ruinShown === -1) return;
     const { game, hud, audio } = this.host;
-    const progress = this.host.progress();
     const mode = this.host.mode();
     const t0 = performance.now();
     // (One undo step, as Restore is: undone, the ruin and its stub come back and the coins are given back.)
     const done = clearRuinEdit(game.world, this.host.editor(), this.ruinShown, {
-      pay: mode === "game" ? clearPayment(progress) : undefined,
+      pay: mode === "game" ? live(() => clearPayment(this.host.progress())) : undefined,
       changed: () => {
         game.syncRuins();
         if (this.host.mode() === "game") hud.setCoins(this.host.progress().coins);
@@ -113,7 +118,7 @@ export class RuinsController {
   private restoreOptions(role: Parameters<typeof gamePayment>[2]): RestoreOptions {
     const { game, hud } = this.host;
     return {
-      pay: this.host.mode() === "game" ? gamePayment(game.world, this.host.progress(), role) : undefined,
+      pay: this.host.mode() === "game" ? live(() => gamePayment(game.world, this.host.progress(), role)) : undefined,
       footprint: game.propLibrary.footprint,
       changed: () => {
         game.syncRuins();

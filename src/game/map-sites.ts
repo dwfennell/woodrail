@@ -1,3 +1,4 @@
+import { msg } from "../i18n";
 import {
   addExtraTown,
   CELL,
@@ -641,7 +642,7 @@ const RESOURCE: Record<SiteRole, { what: string; icon: string }> = {
   quarry: { what: "Hillside", icon: "⛰️" },
   mine: { what: "Hillside", icon: "⛰️" },
   harbour: { what: "Water", icon: "🌊" },
-  cocoagrove: { what: "Warm ground", icon: "🫘" },
+  cocoagrove: { what: msg("Warm ground"), icon: "🫘" },
 };
 
 /** The blueprint that opens a kind of site (its industry's), by name: "Farming", "Quarries". */

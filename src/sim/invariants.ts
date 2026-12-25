@@ -341,6 +341,8 @@ export class Invariants {
     const full = this.calls++ % this.every === 0;
     const tick = this.now();
     const names = new Map<number, { key: number; engine: number }>();
+    // (Before the fronts are looked at: a train just turned has its front at its old tail.)
+    this.watchTurns();
     for (const { key, engine } of this.opts.trains?.() ?? this.allTrains()) {
       const found = sim.findCar(engine);
       if (!found) continue;
@@ -367,7 +369,6 @@ export class Invariants {
       }
     }
     if (full && this.world.heldEngines) this.checkStaleHolds(tick);
-    this.watchTurns();
     if (this.opts.heldFree) this.checkHeldFree();
     // (Signals every call, as fronts: a front crossing a joint is seen on the tick it does.)
     this.checkSignals(names);
@@ -425,6 +426,8 @@ export class Invariants {
     for (const e of this.turnsSeen) {
       // (Turned, it keeps its id: its front as last seen is its old one, at the other end. Not a front crossing a joint.)
       this.leadWas.delete(e.trainId);
+      // (Nor one that took a road at points its old tail stood on: `checkRoad` starts afresh.)
+      for (const m of this.memo.values()) if (m.roadTrain === e.trainId) m.roadTrain = -1;
       if (e.how === "line-end") this.turns.lineEnd++;
       else if (e.how === "lift") this.turns.lift++;
       else this.turns.now++;
@@ -644,7 +647,7 @@ export class Invariants {
       return;
     }
     // (Held or let go since the last check, by a scripted event.)
-    this.excuse(list, this.aspectsSeen);
+    this.letGo(this.excuse(list, this.aspectsSeen));
     this.aspectsWas = new Map(list.map((g) => [g.key, g.clear]));
     this.leadWas.clear();
     for (const t of sim.trains()) {
@@ -668,7 +671,7 @@ export class Invariants {
     };
     const byExit = new Map<number, (typeof list)[number]>();
     for (const g of list) if (g.exit >= 0) byExit.set(connectorRef(g.pieceId, g.exit), g);
-    this.excuse(list, this.aspectsWas);
+    const cleared = this.excuse(list, this.aspectsWas);
     this.aspectsSeen = new Map(list.map((g) => [g.key, g.clear]));
     this.refreshBlocks(list.map((g) => g.key));
     // Trains that have left a block are no longer in it.
@@ -711,18 +714,22 @@ export class Invariants {
       if (others.length > 0 && !late) this.break("blockOne", `${nameOf(id)} came into signal ${g.key}'s block with ${others.map(nameOf).join(",")} in it`, n?.engine, g.pieceId);
       inBlock.add(id);
     }
+    this.letGo(cleared);
   }
 
   /**
    * Signals that turned red since `before`: trains on their approach, heading for their joint, past braking for them
-   * (not braking for them) are let off (`excused`). Signals that turned clear let their trains' excuses go.
+   * (not braking for them) are let off (`excused`). Returns the signals that turned clear, whose trains' excuses go
+   * (`letGo`), once this tick's fronts are looked at: a signal put down 1 mm ahead of a running train shows clear for it
+   * the tick it crosses, and it had been red the tick before (a redRun in e2e:signals, 2026-12-25).
    */
-  private excuse(list: readonly { key: number; pieceId: number; exit: number; clear: boolean; junction: boolean }[], before: ReadonlyMap<number, boolean>): void {
+  private excuse(list: readonly { key: number; pieceId: number; exit: number; clear: boolean; junction: boolean }[], before: ReadonlyMap<number, boolean>): number[] {
     const { sim, layout } = this.world;
+    const cleared: number[] = [];
     for (const g of list) {
       const was = before.get(g.key) ?? true;
       if (g.clear) {
-        if (!was) for (const e of this.excused) if (e.startsWith(`${g.key}:`)) this.excused.delete(e);
+        if (!was) cleared.push(g.key);
         continue;
       }
       if (!was) continue;
@@ -735,6 +742,12 @@ export class Invariants {
         if (sim.redSignalKeyAhead(id) !== g.key) this.excused.add(`${g.key}:${id}`);
       }
     }
+    return cleared;
+  }
+
+  /** The excuses for these signals (by key) go: they turned clear. */
+  private letGo(keys: readonly number[]): void {
+    for (const key of keys) for (const e of this.excused) if (e.startsWith(`${key}:`)) this.excused.delete(e);
   }
 
   /** The signals' blocks (their pieces), found again when the track or the marks change. */

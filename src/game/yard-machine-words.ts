@@ -1,8 +1,9 @@
-import { CARGO, YARD_MACHINES, timesWords, type CargoKind, type MachineAt } from "../economy";
+import { goodsName, YARD_MACHINES, timesWords, type CargoKind, type MachineAt } from "../economy";
 import { kitOf, type PieceTypeId } from "../track";
 import { listed } from "../lib/words";
 import { placeName } from "./route-stops";
 import type { World } from "./world";
+import { mid, msg, say } from "../i18n";
 
 /**
  * What Game mode's yard machines say (docs/superpowers/specs/2026-11-29-yard-machines.md): on a machine's own card,
@@ -16,11 +17,11 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** The goods a machine speeds at a yard, in a few words: "coal and ore"; its own words when it suits most of them. */
 function goodsWords(type: PieceTypeId, goods: readonly CargoKind[]): string {
   const m = YARD_MACHINES[type]!;
-  return goods.length > 3 || goods.length === m.goods.length ? m.words : listed(goods.map((k) => CARGO[k].label.toLowerCase()));
+  return goods.length > 3 || goods.length === m.goods.length ? m.words : listed(goods.map((k) => mid(goodsName(k))));
 }
 
 /** A machine's name, as its card titles it ("Coal chute"). */
-export const machineName = (type: PieceTypeId): string => cap(kitOf(type)?.name ?? "machine");
+export const machineName = (type: PieceTypeId): string => cap(say(kitOf(type)?.name ?? msg("machine")));
 
 /** The line on a placed yard machine's card (Game mode), or null for any other piece. */
 export function machineNote(w: Places, pieceId: number): string | null {

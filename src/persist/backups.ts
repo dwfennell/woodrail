@@ -4,7 +4,7 @@
  * can't lose it. ☰ Your games, Earlier versions, lists them and restores one.
  *
  * A copy is taken each time a game loads cleanly (`load`; the first of a day is that day's, `day`), when the write
- * guard keeps a railway it wouldn't write over (`kept`), and before a restore replaces a game (`replaced`). It's the
+ * guard keeps a railway it wouldn't write over (`kept`), and before a restore, or another device's copy from the cloud, replaces a game (`replaced`). It's the
  * game's keys gzipped and base64'd as a parked game's are, written, read back and unpacked: it counts (is listed) only
  * when what comes back is byte for byte what was given. Copies are keyed by the game's id, bounded per game
  * (`KEEP`) and in all (`BACKUP_BUDGET`), the least precious going first.
@@ -209,8 +209,10 @@ export class BackupStore {
 
   /**
    * A copy of a game's keys taken, read back and checked. A `load` copy the same as the game's newest copy isn't
-   * taken again (that one's given back); the first of a day is that day's (`day`). The copy, or null when it couldn't
-   * be kept (no room, or it didn't come back as given: then nothing of it is left).
+   * taken again (that one's given back), nor a `replaced` one the same as its last of those, if that still reads (a
+   * parked game with no room for the cloud's copy is asked for each round, `SlotStore.keepOther`: copies all the same
+   * would push out its real earlier versions); the first of a day is that day's (`day`). The copy, or null when it
+   * couldn't be kept (no room, or it didn't come back as given: then nothing of it is left).
    */
   async take(gameId: string, keys: Readonly<Keys>, kind: "load" | "kept" | "replaced"): Promise<Backup | null> {
     const own: Keys = {};
@@ -222,6 +224,8 @@ export class BackupStore {
     const before = this.list(gameId);
     const t = this.now();
     if (kind === "load" && before[0]?.hash === hash) return before[0];
+    const last = kind === "replaced" ? before.find((b) => b.kind === kind) : undefined;
+    if (last?.hash === hash && (await this.read(gameId, last.n))) return last;
     const as: BackupKind = kind === "load" && !before.some((b) => b.kind === "day" && dayOf(b.at) === dayOf(t)) ? "day" : kind;
     const packed = await packSliced(own, this.idle);
     await this.idle();
@@ -269,13 +273,11 @@ export class BackupStore {
 
   /**
    * The least precious copy let go, to make room for a save (an autosave that didn't fit). Never a game's last copy.
-   * False when there's none to let go.
+   * False when there's none to let go, or it wouldn't go (asked again, it'd be the same one, for ever).
    */
   freeOne(): boolean {
     const pick = this.leastPrecious(null, true);
-    if (!pick) return false;
-    this.drop(pick.gameId, pick.n);
-    return true;
+    return !!pick && this.drop(pick.gameId, pick.n);
   }
 
   /** Each kind's copies past `KEEP` let go, the oldest first. */
@@ -291,8 +293,7 @@ export class BackupStore {
   private fitBudget(keep: { gameId: string; n: number } | null): void {
     while (this.totalChars() > this.budget) {
       const pick = this.leastPrecious(keep, true) ?? this.leastPrecious(keep, false);
-      if (!pick) return;
-      this.drop(pick.gameId, pick.n);
+      if (!pick || !this.drop(pick.gameId, pick.n)) return;
     }
   }
 
@@ -314,11 +315,13 @@ export class BackupStore {
     return all[0] ? { gameId: all[0].gameId, n: all[0].b.n } : null;
   }
 
-  private drop(gameId: string, n: number): void {
-    this.remove1(backupDataKey(gameId, n));
+  /** A copy let go. False: it's still there, or still listed (storage that takes no writes: a newer tab's). */
+  private drop(gameId: string, n: number): boolean {
+    const key = backupDataKey(gameId, n);
+    this.remove1(key);
     const i = this.index();
     i[gameId] = (i[gameId] ?? []).filter((b) => b.n !== n);
-    this.writeIndex(i);
+    return this.writeIndex(i) && this.get(key) === null;
   }
 
   /** Write a copy, letting go of others (not this game's newest) while there's no room. False: it didn't fit. */
@@ -330,8 +333,7 @@ export class BackupStore {
       } catch {
         this.remove1(key);
         const pick = this.leastPrecious({ gameId, n }, true);
-        if (!pick) return false;
-        this.drop(pick.gameId, pick.n);
+        if (!pick || !this.drop(pick.gameId, pick.n)) return false;
       }
     }
     return false;

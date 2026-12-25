@@ -48,6 +48,7 @@ import type { CargoKind, StoreMode } from "../economy";
 import { nextCoarse, nextFine, twistHeading } from "./headings";
 import { leverSlackOnPress, slackTapThrows } from "./touch-pick";
 import { LIFT_NAME, liftHeldMessage } from "./lift-notice";
+import { say } from "../i18n";
 import {
   angleDelta,
   coalesced,
@@ -1683,7 +1684,7 @@ export class Interaction {
     const info = pieceInfo(p.type);
     // (An extra stop, Game mode's: its own name, the town it serves or why none, a tap to serve the other: halt-card.ts.)
     const halt = this.extraStops ? haltCard(this.game.world, id) : null;
-    this.hud.showPieceCard(getPieceDef(p.type, false).flippable, halt?.title ?? (isLift(p.type) ? LIFT_NAME : info.name), true, true, true, halt?.serves ?? this.pieceNote?.(id) ?? info.detail);
+    this.hud.showPieceCard(getPieceDef(p.type, false).flippable, halt?.title ?? (isLift(p.type) ? say(LIFT_NAME) : info.name), true, true, true, halt?.serves ?? this.pieceNote?.(id) ?? info.detail);
     if (halt) this.hud.showHaltCard(halt.none, halt.help, halt.others, (i) => this.pickTown(id, halt.others[i].townId));
     // (The game's own rows on a piece's card: the Royal shed's Bring out, game/royal.ts.)
     this.onPieceCard?.(id);
@@ -1775,7 +1776,7 @@ export class Interaction {
     this.selectedCar = car.id;
     this.game.trainView.setSelected(car.id);
     this.game.invalidate();
-    this.hud.showEngineCard(car.lever, this.game.following === car.id, this.game.sim.nameOf(car.id));
+    this.hud.showEngineCard(car.id, car.lever, this.game.following === car.id, this.game.sim.nameOf(car.id));
   }
 
   /** The engine whose card is open, or −1. */
@@ -1920,12 +1921,11 @@ export class Interaction {
     this.changed();
   }
 
-  /** Rename the engine whose card is open (as typed: `Sim.setName` tidies it). Returns the name it has now. */
-  renameSelectedEngine(raw: string): string {
+  /** Rename engine `carId` (as typed on its card: `Sim.setName` tidies it). Returns the name it has now. */
+  renameEngine(carId: number, raw: string): string {
     const sim = this.game.sim;
-    if (this.selectedCar === -1) return "";
-    if (sim.setName(this.selectedCar, raw)) this.changed();
-    return sim.nameOf(this.selectedCar);
+    if (sim.setName(carId, raw)) this.changed();
+    return sim.nameOf(carId);
   }
 
   removeSelectedTrain(): void {

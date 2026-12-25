@@ -7,6 +7,7 @@
  *   npm run off-on -- --seeds 22,34 --only signals --modes on [--seconds 600] [--shards 4] [--out runs.json]
  *   npm run off-on -- --only loading                   (the same layouts in the game's economy: trains stop and load;
  *                                                       loading-signals: with the seeds' signals)
+ *   npm run off-on -- --modes step                     (on only where a train is stuck: the game's switch)
  *   npm run off-on -- --against runs.json              (this run's modes against one written before, seed by seed)
  *
  * Stalled is one definition for both: a stall said on the cards, or a lever-on train standing DEAD_S seconds on end or at
@@ -62,7 +63,7 @@ const stalled = (r) => said(r) || dead(r);
 const show = (r) => `${r.stops.join("/")}${stalled(r) ? ` STALLED ${r.firstStall ?? "-"} s ${r.why.map((w) => w ?? "-").join("/")}, longest ${r.longest.join("/")}` : ""}${r.needless ? ` against ×${r.needless}` : ""}${r.broke.length ? ` breaks ${r.broke.join(",")}` : ""}`;
 
 for (const variant of ["plain", "signals", "loading", "loading-signals"]) {
-  for (const mode of ["off", "on"]) {
+  for (const mode of ["off", "on", "step"]) {
     const rs = rows.filter((r) => r.variant === variant && r.mode === mode);
     if (rs.length === 0) continue;
     console.log(`${variant} ${mode}: ${rs.length} seeds, stalled ${rs.filter(stalled).length} (said ${rs.filter(said).length}, stood ${DEAD_S} s ${rs.filter(dead).length}), stops ${sum(rs.flatMap((r) => r.stops))}, one-way signals run against needlessly ${sum(rs.map((r) => r.needless))} (${rs.filter((r) => r.needless > 0).length} seeds), broke ${rs.filter((r) => r.broke.length).map((r) => `${r.seed}:${r.broke.join("+")}`).join(" ") || "none"}`);

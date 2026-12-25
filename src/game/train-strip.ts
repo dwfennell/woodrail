@@ -4,10 +4,11 @@
  * read off the economy's own loads when a row is built (never per frame), with a key that changes only when a car or
  * its load does.
  */
-import { CARGO, GOODS_ICON, type CargoKind } from "../economy/cargo";
+import { goodsName, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { WAGON_NAME } from "../economy/wagons";
 import type { CarKind } from "../sim/cars";
 import { RIDER_ICON } from "./train-summary";
+import { msg, say, tr } from "../i18n";
 
 /** One car of a train, small. */
 export interface StripCar {
@@ -52,13 +53,13 @@ export function stripKey(cars: readonly StripCar[]): string {
 
 /** A car's name, short: "Engine", "Flatbed", "Coach", "Caboose". */
 export function carName(kind: CarKind): string {
-  if (kind === "engine") return "Engine";
-  if (kind === "passenger") return "Coach";
-  if (kind === "caboose") return "Caboose";
-  if (kind === "cleaner") return "Track cleaner";
-  if (kind === "crane") return "Breakdown crane";
-  if (kind === "cage") return "Circus cage";
-  return WAGON_NAME[kind] ?? "Wagon";
+  if (kind === "engine") return tr("Engine");
+  if (kind === "passenger") return tr("Coach");
+  if (kind === "caboose") return tr("Caboose");
+  if (kind === "cleaner") return tr("Track cleaner");
+  if (kind === "crane") return tr("Breakdown crane");
+  if (kind === "cage") return tr("Circus cage");
+  return say(WAGON_NAME[kind] ?? msg("Wagon"));
 }
 
 /** Does this car carry anything (goods or riders)? */
@@ -75,9 +76,9 @@ export function loadBadge(c: StripCar): string {
 export function carWords(c: StripCar): string {
   const name = carName(c.kind);
   if (!carriesAny(c)) return name;
-  if (c.kind === "passenger") return `${name}: ${RIDER_ICON} ${c.count} of ${c.room} seats`;
-  if (!c.cargo || c.count <= 0) return `${name}: empty`;
-  return `${name}: ${GOODS_ICON[c.cargo]} ${CARGO[c.cargo].label} ${c.count} of ${c.room}`;
+  if (c.kind === "passenger") return `${name}: ${RIDER_ICON} ${tr("{n} of {room} seats", { n: c.count, room: c.room })}`;
+  if (!c.cargo || c.count <= 0) return tr("{wagon}: empty", { wagon: name });
+  return `${name}: ${GOODS_ICON[c.cargo]} ${tr("{goods} {n} of {room}", { goods: goodsName(c.cargo), n: c.count, room: c.room })}`;
 }
 
 /** How full a train is: units aboard and room, over the cars that carry anything. */

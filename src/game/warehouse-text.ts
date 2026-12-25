@@ -1,4 +1,5 @@
 import { CARGO, type CargoKind, type StoreMode } from "../economy";
+import { msg, say } from "../i18n";
 
 /**
  * What the game says about warehouses: they trade only with trains on a route (`routedOnly` in RECIPES), and a player
@@ -6,14 +7,14 @@ import { CARGO, type CargoKind, type StoreMode } from "../economy";
  */
 
 /** A train with no route, beside a warehouse (its card, and a toast the first time at each warehouse). */
-export const STORE_NO_ROUTE = "Warehouses trade with trains on a route. Plan a route with a stop here";
+export const STORE_NO_ROUTE = msg("Warehouses trade with trains on a route. Plan a route with a stop here");
 
 /** A train on a route that has no stop at this warehouse. */
-export const STORE_NOT_A_STOP = "This warehouse isn't on its line. Edit the line to add a stop here";
+export const STORE_NOT_A_STOP = msg("This warehouse isn't on its line. Edit the line to add a stop here");
 
 /** What a train beside a warehouse it can't trade with is told: by whether it has a route. */
 export function storeSkipText(routed: boolean): string {
-  return routed ? STORE_NOT_A_STOP : STORE_NO_ROUTE;
+  return say(routed ? STORE_NOT_A_STOP : STORE_NO_ROUTE);
 }
 
 /** The warehouse's card: how to use it, under what it holds. */

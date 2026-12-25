@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { dateText } from "../game/calendar";
 import { EXPLAINER_TITLES, type ExplainerId } from "./explainer-keys";
 import { GOALS, type Goal, type GoalProgress } from "../game/goals";
@@ -546,8 +547,8 @@ export class GoalsPanel {
       ? `<p class="sticker-ticket"><b>${escapeHtml(picked.hidden && !earned.has(picked.id) ? "???" : picked.title)}</b> ${escapeHtml(stickerTicket(picked, earned.has(picked.id)))}</p>`
       : `<p class="sticker-ticket hint">Tap a sticker to see how to earn it.</p>`;
     const each = this.stickers.pays ?? 0;
-    const pays = each > 0 ? `<p class="sticker-ticket hint museum-pays">🦕 Your museum pays ${each} coins a month for each: ${each * earned.size} a month now.</p>` : "";
-    this.stickersPane.innerHTML = `<p class="stickers-count">🌟 ${earned.size} / ${STICKERS.length} stickers</p>${pays}${ticket}${groups.join("")}`;
+    const pays = each > 0 ? `<p class="sticker-ticket hint museum-pays">${tr("🦕 Your museum pays {each} coins a month for each: {total} a month now.", { each, total: each * earned.size })}</p>` : "";
+    this.stickersPane.innerHTML = `<p class="stickers-count">🌟 ${earned.size} / ${STICKERS.length} stickers</p>${pays + ticket}${groups.join("")}`;
   }
 
   /** The journal changed: the badge, and the list if it's showing. */

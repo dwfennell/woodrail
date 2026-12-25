@@ -2,6 +2,7 @@ import type { GameMode } from "../game/modes";
 import { statusText, type CloudSync, type UseCodeResult } from "../persist/cloud";
 import { showCode } from "../persist/sync-code";
 import { chip, el } from "./dom";
+import { timeLocale } from "../i18n";
 
 /** How long Turn off waits for its second tap (ms). */
 const ASK_MS = 4000;
@@ -13,7 +14,7 @@ const ASK_MS = 4000;
  */
 export const LOAD_LABEL = "Load with a code";
 
-const ERRORS: Record<Extract<UseCodeResult, { ok: false }>["error"], string> = {
+const ERRORS: Record<Exclude<Extract<UseCodeResult, { ok: false }>["error"], "elsewhere">, string> = {
   malformed: "That's not a code: it's three words and four numbers, like acorn badge otter 0420",
   nothing: "No railway is saved with that code yet",
   offline: "Can't reach the cloud right now. Try again soon.",
@@ -27,6 +28,8 @@ export interface CloudCardHandlers {
   /** Storage now holds other railways: reload into them (without saving the one showing over them). */
   reload(): void;
   toast(message: string): void;
+  /** Is the railway a newer tab's now? Then its card is shown: nothing asked for here can be done. */
+  elsewhere(): boolean;
   /**
    * Where the game is played: on itch.io (`itch`: its frame's storage is shared with every itch game, so the code
    * typed in can be read by them), and whether this browser may forget the page's saves, the code with them
@@ -135,6 +138,7 @@ export class CloudCard {
           this.busy = false;
         }
         this.draw();
+        this.h.elsewhere();
       }),
       this.done(),
     );
@@ -156,7 +160,7 @@ export class CloudCard {
             this.h.reload();
             return;
           }
-          this.h.toast("Couldn't bring it back: there's no room on this device");
+          if (!this.h.elsewhere()) this.h.toast("Couldn't bring it back: there's no room on this device");
         } finally {
           this.busy = false;
         }
@@ -190,7 +194,7 @@ export class CloudCard {
           this.h.reload();
           return;
         }
-        this.h.toast("Couldn't go back to it: can't reach the cloud, or there's no room. Try again soon.");
+        if (!this.h.elsewhere()) this.h.toast("Couldn't go back to it: can't reach the cloud, or there's no room. Try again soon.");
       } finally {
         this.busy = false;
       }
@@ -234,7 +238,7 @@ export class CloudCard {
         return;
       }
       this.stopAsking();
-      this.cloud.disable();
+      if (!this.h.elsewhere()) this.cloud.disable();
       this.draw();
     });
     const row = el("div", "card-row");
@@ -289,7 +293,8 @@ export class CloudCard {
       this.h.reload();
       return;
     }
-    this.error = ERRORS[res.error];
+    if (res.error === "elsewhere") this.h.elsewhere();
+    else this.error = ERRORS[res.error];
     this.draw();
     const input = this.root.querySelector<HTMLInputElement>(".cloud-input");
     if (input) input.value = typed;
@@ -374,4 +379,4 @@ export class CloudCard {
 }
 
 /** A copy's date and time, short: "26 Nov, 14:05". */
-const when = (at: number): string => new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const when = (at: number): string => new Date(at).toLocaleString(timeLocale(), { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });

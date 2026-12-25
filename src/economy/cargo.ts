@@ -1,61 +1,65 @@
 import type { CarKind } from "../sim";
+import { type Msg, msg, say } from "../i18n";
 
 export type CargoKind = "log" | "planks" | "grain" | "flour" | "stone" | "coal" | "ore" | "iron" | "furniture" | "tools" | "milk" | "bread" | "fruit" | "juice" | "cheese" | "icecream" | "bricks" | "autos" | "fish" | "oil" | "water" | "sugar" | "jam" | "cocoa" | "chocolate" | "flowers" | "paint" | "toys" | "glass" | "mail" | "post";
 
 /** Cargo kinds by snapshot index. */
 export const CARGO_KINDS: readonly CargoKind[] = ["log", "planks", "grain", "flour", "stone", "coal", "ore", "iron", "furniture", "tools", "milk", "bread", "fruit", "juice", "cheese", "icecream", "bricks", "autos", "fish", "oil", "water", "sugar", "jam", "cocoa", "chocolate", "flowers", "paint", "toys", "glass", "mail", "post"];
 
-export const CARGO: Record<CargoKind, { readonly index: number; readonly label: string }> = {
-  log: { index: 0, label: "Logs" },
-  planks: { index: 1, label: "Planks" },
-  grain: { index: 2, label: "Grain" },
-  flour: { index: 3, label: "Flour" },
-  stone: { index: 4, label: "Stone" },
+export const CARGO: Record<CargoKind, { readonly index: number; readonly label: Msg }> = {
+  log: { index: 0, label: msg("Logs") },
+  planks: { index: 1, label: msg("Planks") },
+  grain: { index: 2, label: msg("Grain") },
+  flour: { index: 3, label: msg("Flour") },
+  stone: { index: 4, label: msg("Stone") },
   // Mining and iron (Game mode's Phase C): coal and ore from a mine, iron from a foundry.
-  coal: { index: 5, label: "Coal" },
-  ore: { index: 6, label: "Ore" },
-  iron: { index: 7, label: "Iron" },
+  coal: { index: 5, label: msg("Coal") },
+  ore: { index: 6, label: msg("Ore") },
+  iron: { index: 7, label: msg("Iron") },
   // Made goods: furniture from a carpenter's yard, tools from a smithy (towns pay well for them).
-  furniture: { index: 8, label: "Furniture" },
-  tools: { index: 9, label: "Tools" },
+  furniture: { index: 8, label: msg("Furniture") },
+  tools: { index: 9, label: msg("Tools") },
   // The dairy chain (tech-tree I3, I4): milk from a dairy farm; a bakery makes bread of flour and milk. Fruit from an
   // orchard (towns eat it as it comes; juice and jam come later).
-  milk: { index: 10, label: "Milk" },
-  bread: { index: 11, label: "Bread" },
-  fruit: { index: 12, label: "Fruit" },
+  milk: { index: 10, label: msg("Milk") },
+  bread: { index: 11, label: msg("Bread") },
+  fruit: { index: 12, label: msg("Fruit") },
   // Juice from a juice works, pressed from an orchard's fruit (next nodes, 2026-11-02): bottles by the crate.
-  juice: { index: 13, label: "Juice" },
+  juice: { index: 13, label: msg("Juice") },
   // Cheese from a creamery, made of a dairy's milk: round cheeses on a board.
-  cheese: { index: 14, label: "Cheese" },
+  cheese: { index: 14, label: msg("Cheese") },
   // Ice cream from an ice cream factory, of milk and fruit: tubs, in cold vans only.
-  icecream: { index: 15, label: "Ice cream" },
+  icecream: { index: 15, label: msg("Ice cream") },
   // Bricks from a brickworks, fired of stone and coal: stacks on flatbeds.
-  bricks: { index: 16, label: "Bricks" },
+  bricks: { index: 16, label: msg("Bricks") },
   // Cars from a car factory, of iron and planks (tech tree 3): little toy cars, on a car carrier only.
-  autos: { index: 17, label: "Cars" },
+  autos: { index: 17, label: msg("Cars") },
   // Fish, the catch the boats bring to your harbours once Fishing boats is learned: crates of fish on ice.
-  fish: { index: 18, label: "Fish" },
+  fish: { index: 18, label: msg("Fish") },
   // Tank wagons' goods (Tank wagons): oil from an oil well, water from a water pump by a river or lake.
-  oil: { index: 19, label: "Oil" },
-  water: { index: 20, label: "Water" },
+  oil: { index: 19, label: msg("Oil") },
+  water: { index: 20, label: msg("Water") },
   // The goods chains (2026-11-04): sugar in sacks from a sugar beet field, and jam of fruit and sugar in jars;
-  sugar: { index: 21, label: "Sugar" },
-  jam: { index: 22, label: "Jam" },
+  sugar: { index: 21, label: msg("Sugar") },
+  jam: { index: 22, label: msg("Jam") },
   // cocoa beans in sacks, landed by the boats at your harbours, and chocolate of cocoa and milk, in bars;
-  cocoa: { index: 23, label: "Cocoa" },
-  chocolate: { index: 24, label: "Chocolate" },
+  cocoa: { index: 23, label: msg("Cocoa") },
+  chocolate: { index: 24, label: msg("Chocolate") },
   // flowers in crates from a flower field, paint (tins) from a dye works, and toys of planks and paint.
-  flowers: { index: 25, label: "Flowers" },
-  paint: { index: 26, label: "Paint" },
-  toys: { index: 27, label: "Toys" },
+  flowers: { index: 25, label: msg("Flowers") },
+  paint: { index: 26, label: msg("Paint") },
+  toys: { index: 27, label: msg("Toys") },
   // Glass from a glassworks, of coal and the sand dug beside it: panes in a crate (for the Cathedral's stained glass,
   // src/game/grand.ts, and towns' windows).
-  glass: { index: 28, label: "Glass" },
+  glass: { index: 28, label: msg("Glass") },
   // The post (Post office): sacks of letters a town posts, and the post a post office sorts of them for towns. (From
   // 30, the coordinator's range for it: 28-29 are unused.)
-  mail: { index: 30, label: "Mail" },
-  post: { index: 31, label: "Post" },
+  mail: { index: 30, label: msg("Mail") },
+  post: { index: 31, label: msg("Post") },
 };
+
+/** A good's name as a label ("Logs"), in the player's language. */
+export const goodsName = (kind: CargoKind): string => say(CARGO[kind].label);
 
 /**
  * Slots for goods in arrays by snapshot index (piles, counts): one past the highest index. Not `CARGO_KINDS.length`:

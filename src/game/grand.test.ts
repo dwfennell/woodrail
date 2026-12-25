@@ -712,6 +712,8 @@ describe("the Dinosaur museum", () => {
   it("is a sticker itself, so a finished one always pays; about the wheel's tickets at 20 stickers, and no fortune with them all", () => {
     expect(STICKERS.some((s) => s.id === "grand-museum")).toBe(true);
     expect(20 * MUSEUM_COINS).toBe(WHEEL_COINS);
+    // (What the card says it pays, written out for the translators.)
+    expect(grandOf("museum")!.reward).toContain(`${MUSEUM_COINS} coins a month`);
     expect(STICKERS.length * MUSEUM_COINS).toBeLessThan(4 * WHEEL_COINS);
   });
 });

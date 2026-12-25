@@ -17,6 +17,16 @@ import { nonIndexed } from "./non-indexed";
 import { carverNow, loadCarver, whenCarver } from "./carver";
 import type { TrackView } from "./track-view";
 
+/**
+ * What carved pieces are kept under between visits: the piece worker's file name, not the build's time, so a release that
+ * doesn't touch the track doesn't carve it all again. The name's hash takes in everything the worker is made of (the
+ * carving, the pieces' shapes, the libraries: every chunk it imports, and theirs; `scripts/piece-key.test.mjs`), and a
+ * piece carved here is carved by the same chunks. What the hash can't see is what this file does with a result: raise
+ * `PIECES_FORMAT` when `PieceResult`, `resultOf`, `geometryOf` or the keys change. Empty in dev: nothing is kept there.
+ */
+const PIECES_FORMAT = 1;
+const PIECES_KEY = __BUILD_ID__ && `${PIECES_FORMAT}:${pieceWorkerUrl.split("/").pop()}`;
+
 const geometryCache = new Map<string, BufferGeometry>();
 /** A piece worker that hasn't answered in this long (ms) is given up, and what it had left is carved here. */
 const WORKER_PATIENCE_MS = 20_000;
@@ -58,6 +68,12 @@ const carving = {
    * the cache's: `savePieces`). Results themselves were kept here before, a second hold on arrays the cache had already.
    */
   saved: new Set<string>(),
+  /** Stores with pieces carved since they were last written (`savePieces`). */
+  unsaved: new Set<"pieces" | "arches">(),
+  /** Every kind's base piece still to be carved this visit: once they're all in, they're kept. */
+  basesLeft: new Set<string>(),
+  /** Carving here (`goLocal`), and what the workers had left isn't all done and kept yet. */
+  localToKeep: false,
   listeners: new Set<() => void>(),
   notifyScheduled: false,
 };
@@ -107,8 +123,25 @@ const openKey = (openEnds: number | undefined): string => (openEnds ? `^${openEn
 /** A key's part for arch floors (none where every opening reaches all the way down). */
 const floorsKey = (floors: readonly number[] | null | undefined): string => (floors ? `/${floors.join(",")}` : "");
 
-/** What's carved for the next visit (`carving.saved`), from the cache: the base pieces and the taller arches apart. */
+const storeOf = (job: PieceJob) => (job.levels > baseLevels(job.type) ? "arches" : "pieces");
+
+/**
+ * Carved: kept for the next visit. Written once every kind's base piece is in (a visit cut short after that keeps them:
+ * written only at the very end, a short first visit kept nothing, and the next carved it all again), then when the rest
+ * is done. Not as each comes: a write copies the whole store's pieces on the main thread.
+ */
+function keep(key: string): void {
+  carving.saved.add(key);
+  carving.unsaved.add(storeOf(jobOfKey(key)));
+  if (carving.basesLeft.delete(key) && carving.basesLeft.size === 0) savePieces();
+}
+
+/**
+ * What's carved for the next visit (`carving.saved`), from the cache: the base pieces and the taller arches apart, each
+ * written only if it has something new.
+ */
 function savePieces(): void {
+  if (carving.unsaved.size === 0) return;
   const pieces: PieceResult[] = [];
   const arches: PieceResult[] = [];
   for (const key of carving.saved) {
@@ -118,10 +151,11 @@ function savePieces(): void {
       continue;
     }
     const job = jobOfKey(key);
-    (job.levels > baseLevels(job.type) ? arches : pieces).push(resultOf(job, g));
+    (storeOf(job) === "arches" ? arches : pieces).push(resultOf(job, g));
   }
-  void saveCached("pieces", __BUILD_ID__, pieces);
-  void saveCached("arches", __BUILD_ID__, arches);
+  if (carving.unsaved.has("pieces")) void saveCached("pieces", PIECES_KEY, pieces);
+  if (carving.unsaved.has("arches")) void saveCached("arches", PIECES_KEY, arches);
+  carving.unsaved.clear();
 }
 
 /** A carved piece as a worker sends it (`geometryOf` back), sharing its arrays. */
@@ -212,7 +246,7 @@ function startWorkers(count: number): void {
       (r) => {
         const key = resultKey(r);
         if (!geometryCache.has(key)) built(key, geometryOf(r));
-        carving.saved.add(key);
+        keep(key);
       },
       WORKER_PATIENCE_MS,
       // Carved here meanwhile: not needed.
@@ -224,7 +258,8 @@ function startWorkers(count: number): void {
       if (carving.running > 0) return;
       // All done: anything still waited for (a job lost with a worker) is carved here; what was made is kept.
       for (const key of carving.wanted.keys()) if (!geometryCache.has(key)) localJob(jobOfKey(key), false);
-      if (!carving.local) savePieces();
+      // (Carving here: kept once that's done, `carveSoon`.)
+      if (!carving.localToKeep) savePieces();
     });
   }
 }
@@ -232,10 +267,19 @@ function startWorkers(count: number): void {
 /** Carve here from now on, one a frame: the queue moves over, what's waited for first. */
 function goLocal(): void {
   carving.local = true;
+  carving.localToKeep = true;
   const queue = carving.queue.splice(0);
   for (const j of queue) if (carving.wanted.has(resultKey(j))) localJob(j, false);
   for (const j of queue) if (!carving.wanted.has(resultKey(j))) localJob(j, false);
   for (const key of carving.wanted.keys()) if (!geometryCache.has(key)) localJob(jobOfKey(key), false);
+  if (carving.localQueue.length === 0) keepLocal();
+}
+
+/** What was left to carve here is done: kept, with what the workers did. (Pieces wanted later aren't: a write each.) */
+function keepLocal(): void {
+  if (!carving.localToKeep) return;
+  carving.localToKeep = false;
+  savePieces();
 }
 
 function localJob(job: PieceJob, first: boolean): void {
@@ -277,7 +321,11 @@ function carveSoon(): void {
       built(resultKey(job), geometryCache.get(resultKey(job))!);
       job = carving.localQueue.shift();
     }
-    if (job) built(resultKey(job), compactPiece(carverNow()!.buildPieceGeometry(getPieceDef(job.type, !!job.flipped), job.levels, job.floors ?? null, job.swappedEnds, job.openEnds)));
+    if (job) {
+      built(resultKey(job), compactPiece(carverNow()!.buildPieceGeometry(getPieceDef(job.type, !!job.flipped), job.levels, job.floors ?? null, job.swappedEnds, job.openEnds)));
+      if (carving.localToKeep) keep(resultKey(job));
+    }
+    if (carving.localQueue.length === 0) keepLocal();
     carveSoon();
   }, LOCAL_CARVE_GAP_MS);
 }
@@ -294,7 +342,12 @@ const jobOfKey = (key: string): PieceJob => {
   return job;
 };
 
-/** Wanted now: first in line (with that kind's other heights after it, nearest first, in case it's lifted). */
+/**
+ * Wanted now: first in line. One shown as a stand-in brings that kind's other heights with it, nearest first, in case
+ * it's lifted; one only waited for (`then`: the loading screen's kinds, a batch of tray pictures) comes alone. (With
+ * many asked for at once, each one's arches went ahead of the pieces the others were still waiting for: the loading
+ * screen took about twice as long on a late map.)
+ */
 function hurry(job: PieceJob, then?: () => void): void {
   const key = resultKey(job);
   const waiting = carving.wanted.get(key) ?? [];
@@ -302,7 +355,7 @@ function hurry(job: PieceJob, then?: () => void): void {
   carving.wanted.set(key, waiting);
   if (carving.local) return localJob(job, true);
   const q = carving.queue;
-  if (!carving.hurried.has(job.type)) {
+  if (!then && !carving.hurried.has(job.type)) {
     carving.hurried.add(job.type);
     q.sort((a, b) => Number(b.type === job.type) - Number(a.type === job.type) || (a.type === job.type ? Math.abs(a.levels - job.levels) - Math.abs(b.levels - job.levels) : 0));
   }
@@ -481,12 +534,12 @@ export function trimPieceCaches(): void {
 
 /**
  * Start carving every kind of piece in background workers, largest first, then the taller arches; pieces saved
- * from an earlier visit to this build aren't carved again. Resolves once they're under way: `whenBuilt` waits for
+ * from an earlier visit (`PIECES_KEY`) aren't carved again. Resolves once they're under way: `whenBuilt` waits for
  * (and hurries) the ones wanted now. (`TrackView.carveInBackground`.)
  */
 export async function carveInBackground(types: readonly PieceTypeId[]): Promise<void> {
   for (const store of ["pieces", "arches"] as const) {
-    for (const r of (await loadCached<PieceResult[]>(store, __BUILD_ID__)) ?? []) {
+    for (const r of (await loadCached<PieceResult[]>(store, PIECES_KEY)) ?? []) {
       if (!geometryCache.has(resultKey(r))) cache(resultKey(r), geometryOf(r));
       carving.saved.add(resultKey(r));
     }
@@ -505,6 +558,7 @@ export async function carveInBackground(types: readonly PieceTypeId[]): Promise<
     }
   }
   carving.queue.push(...jobs.filter((j) => !geometryCache.has(resultKey(j))));
+  for (const j of carving.queue) if (storeOf(j) === "pieces") carving.basesLeft.add(resultKey(j));
   carving.started = true;
   startWorkers(Math.max(1, Math.min((navigator.hardwareConcurrency || 4) - 1, 6)));
 }

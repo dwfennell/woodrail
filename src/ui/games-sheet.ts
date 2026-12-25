@@ -8,6 +8,7 @@ import type { GameEntry } from "../persist/slots";
 import { NAME_MAX } from "../persist/slots";
 import type { Backup } from "../persist/backups";
 import { el } from "./dom";
+import { monthShort } from "../i18n";
 
 export interface GamesHandlers {
   list(): GameEntry[];
@@ -47,7 +48,6 @@ function chip(label: string, cls: string, onTap: () => void | Promise<void>): HT
   return b;
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 /** When it was last played: "Today", "Yesterday", "16 Nov" (with the year when it isn't this year's). */
 export function playedWhen(at: number, now = Date.now()): string {
@@ -57,7 +57,7 @@ export function playedWhen(at: number, now = Date.now()): string {
   const days = Math.round((day(n) - day(d)) / 86_400_000);
   if (days === 0) return "Today";
   if (days === 1) return "Yesterday";
-  return `${d.getDate()} ${MONTHS[d.getMonth()]}${d.getFullYear() !== n.getFullYear() ? ` ${d.getFullYear()}` : ""}`;
+  return `${d.getDate()} ${monthShort(d.getMonth())}${d.getFullYear() !== n.getFullYear() ? ` ${d.getFullYear()}` : ""}`;
 }
 
 /** Time played: "under a minute", "12 min", "2 h 10 min". */

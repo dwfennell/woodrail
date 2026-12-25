@@ -1,4 +1,4 @@
-import { CARGO, GOODS_ICON, type CargoKind } from "../economy/cargo";
+import { goodsName, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { kindsOf, type Bag } from "../economy/goods";
 import { grandOf, ridersWords, type GrandTile } from "../game/grand";
 import { el } from "./dom";
@@ -17,7 +17,7 @@ function goodsSpan(goods: Bag, got?: Bag): HTMLElement {
   const s = el("span", "place-goods");
   for (const k of kindsOf(goods)) {
     const g = el("span", "place-good", `${got ? `${Math.min(got[k] ?? 0, goods[k]!)}/` : ""}${goods[k]} ${GOODS_ICON[k as CargoKind]}`);
-    g.title = CARGO[k as CargoKind].label;
+    g.title = goodsName(k as CargoKind);
     if (got && (got[k] ?? 0) >= goods[k]!) g.classList.add("done");
     s.append(g);
   }

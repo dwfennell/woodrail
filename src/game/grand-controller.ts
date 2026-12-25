@@ -1,3 +1,4 @@
+import { say, tr, trn } from "../i18n";
 import type { ToyAudio } from "../audio/audio";
 import { wonderRows } from "./wonders";
 import { total } from "../economy/goods";
@@ -79,6 +80,8 @@ export interface GrandHost {
 export class GrandController {
   /** A grand project's draft site being placed before Build here or Cancel. */
   private siting: { id: GrandId; town: Town; prop: number; bridge?: { spots: BridgeSpot[]; at: BridgeSpot; parts: number[] } } | null = null;
+  /** Counts the Starts tapped (and a change of map): one still waiting for its models when another comes gives way. */
+  private startsTapped = 0;
   private readonly siteBar: SiteBar;
   /** Projects whose stage models have been asked for (their whole footprint, for a move). */
   private readonly siteModelsAsked = new Set<GrandId>();
@@ -255,13 +258,16 @@ export class GrandController {
       return;
     }
     if (this.siting) this.endSiting(true);
-    if (id === "far-bridge") return this.siteBridge(town);
+    const tapped = ++this.startsTapped;
+    if (id === "far-bridge") return this.siteBridge(town, tapped);
     try {
       await this.grandModels(id);
     } catch {
+      if (tapped !== this.startsTapped) return;
       hud.toast("Couldn't load the plans just now. Try again in a moment", false, 3200);
       return;
     }
+    if (tapped !== this.startsTapped) return;
     const level = statusOf(game.world, town.id).level;
     if (grandState(game.world, progress, town, level, g) !== "build") return audio.refuse();
     const fp = this.siteFootprint(id);
@@ -285,15 +291,17 @@ export class GrandController {
   }
 
   /** The Bridge to the Far Shore's plans put up along the shore, to slide where the player likes (as `build` does the rest). */
-  private async siteBridge(town: Town): Promise<void> {
+  private async siteBridge(town: Town, tapped: number): Promise<void> {
     const { game, hud, audio, interaction } = this.host;
     const g = grandOf("far-bridge")!;
     try {
       await Promise.all([0, g.stages.length].flatMap((k) => [siteAsset(g, k), `${BRIDGE_SPAN}-${k}`]).map((a) => game.propLibrary.load(a)));
     } catch {
+      if (tapped !== this.startsTapped) return;
       hud.toast("Couldn't load the plans just now. Try again in a moment", false, 3200);
       return;
     }
+    if (tapped !== this.startsTapped) return;
     if (grandState(game.world, this.host.progress(), town, statusOf(game.world, town.id).level, g) !== "build") return audio.refuse();
     const spots = bridgeSpots(game.world, game.propLibrary.footprint);
     // (One with room for a straight off each end first, if there is one.)
@@ -305,7 +313,7 @@ export class GrandController {
       const across = c.side === "n" || c.side === "s";
       const shore = farPlots(c).slice(0, 2).map((p) => (across ? { px: p.px, pz: c.plot } : { px: c.plot, pz: p.pz }));
       const lacking = shore.find((p) => !game.landscape.grid.hasPlot(p.px, p.pz));
-      hud.toast(lacking ? "The bridge starts from the beach across from the far shore: add that land by the sea first" : BRIDGE_NO_ROOM, false, 5200);
+      hud.toast(lacking ? tr("The bridge starts from the beach across from the far shore: add that land by the sea first") : say(BRIDGE_NO_ROOM), false, 5200);
       const look = lacking ?? shore[0];
       this.host.flyTo({ x: (look.px + 0.5) * PLOT_WIDTH, z: (look.pz + 0.5) * PLOT_DEPTH });
       audio.refuse();
@@ -357,6 +365,7 @@ export class GrandController {
 
   /** Cancel any open draft site when switching worlds. */
   clearSiting(): void {
+    this.startsTapped++;
     if (this.siting) this.endSiting(false);
   }
 
@@ -565,14 +574,15 @@ export class GrandController {
       const got = openFarShore(game.world, (px, pz) => game.unlockPlot(px, pz, true));
       game.trackChanged();
       this.host.industriesChanged();
-      const names = (got?.towns ?? []).map((t) => game.landscape.towns.find((x) => x.id === t)?.name).filter(Boolean);
-      if (names.length > 0) hud.toast(`🌉 Welcome to ${names.join(" and ")}, over the sea! Lay track from both ends of the bridge`, true, 6000);
+      // (One town on the plot it lands on.)
+      const place = game.landscape.towns.find((x) => x.id === got?.towns[0])?.name;
+      if (place) hud.toast(tr("🌉 Welcome to {place}, over the sea! Lay track from both ends of the bridge", { place }), true, 6000);
     }
     // The museum opens the sticker book (main's `checkStickers` shows its tab from now on): what it pays, and a tap to it.
     if (id === "museum") {
       this.host.checkGoals(false);
       const n = this.host.stickers();
-      hud.toast(`🦕 Your ${n === 1 ? "sticker brings" : `${n} stickers bring`} ${n * MUSEUM_COINS} coins a month. Tap to see your sticker book`, true, 6000, () => goalsPanel.openStickers());
+      hud.toast(trn(n, "🦕 Your sticker brings {coins} coins a month. Tap to see your sticker book", "🦕 Your {n} stickers bring {coins} coins a month. Tap to see your sticker book", { coins: n * MUSEUM_COINS }), true, 6000, () => goalsPanel.openStickers());
     }
     const town = game.landscape.towns.find((t) => t.id === e.townId);
     const day = e.local ? `${town?.name ?? "The city"}'s ${g.name} is finished! ${g.local}` : g.day;
@@ -601,7 +611,7 @@ export class GrandController {
     if (m.coins > 0) {
       progress.coins += m.coins;
       hud.setCoins(progress.coins);
-      this.host.note({ kind: "event", key: "museum", qty: m.coins, text: "", place: this.grandPlace("museum") ?? undefined, format: (n) => `🦕 The museum's visitors: +${n} coins` });
+      this.host.note({ kind: "event", key: "museum", qty: m.coins, text: "", place: this.grandPlace("museum") ?? undefined, format: (n) => tr("🦕 The museum's visitors: +{n} coins", { n }) });
       this.host.scheduleSave("progress");
     }
     // The first train over the Bridge to the Far Shore: its scene, once (and the sticker, by the count).
@@ -609,7 +619,7 @@ export class GrandController {
       const at = this.crossing.look(game.world, game.sim.trains());
       if (at) {
         progress.counts.set(FAR_CROSSED, 1);
-        this.host.note({ kind: "milestone", text: "🌉 The first train is over the sea! The far shore pays half as much again for goods", place: at }, 6000, true);
+        this.host.note({ kind: "milestone", text: tr("🌉 The first train is over the sea! The far shore pays half as much again for goods"), place: at }, 6000, true);
         this.host.firstCrossing(at);
         this.host.checkGoals(false);
         this.host.scheduleSave();

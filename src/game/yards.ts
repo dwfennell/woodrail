@@ -1,7 +1,7 @@
 import { CARGO, type CargoKind, type DepotState, type YardBuild, type YardOrder } from "../economy";
 import { isWater, SURF_SEA, type Landscape } from "../landscape";
 import type { Pose } from "../track";
-import { BARGE_LOADS, MAX_BARGES, MAX_BOATS, type Fleet, landingMoorL, landingWhy } from "./boats";
+import { MAX_BARGES, MAX_BOATS, type Fleet, landingMoorL, landingWhy } from "./boats";
 import { depotPoint, wayFrom } from "./harbours";
 import type { World } from "./world";
 import { addTo } from "../economy/goods";
@@ -201,6 +201,3 @@ export function wetAt(land: Landscape, x: number, z: number): boolean {
   const i = land.grid.cellAtWorld(x, z);
   return i !== -1 && isWater(land.grid.surface[i]);
 }
-
-/** A barge's loads, for the card. */
-export const BARGE_WORDS = `${BARGE_LOADS} loads`;

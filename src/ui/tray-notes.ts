@@ -4,6 +4,7 @@ import type { HudHandlers } from "./hud";
 import { button, el } from "./hud-dom";
 import { placeCardInfo } from "./piece-info";
 import type { TrayItem } from "./tray-catalogue";
+import { say } from "../i18n";
 
 /** What the tray's notes reach in the HUD (made once by Hud). */
 export interface TrayNotesHost {
@@ -45,7 +46,7 @@ export class TrayNotes {
     if (!b.classList.contains("locked")) return false;
     const lock = this.host.trayLock()?.(item);
     if (!lock) return false;
-    this.showLockNote(b, item.label, lock);
+    this.showLockNote(b, say(item.label), lock);
     return true;
   }
 
@@ -161,7 +162,7 @@ export class TrayNotes {
     };
     const lines: HTMLElement[] = [line("pc-name", info.name), line("pc-what", info.detail), ...info.facts.map((f) => line("pc-fact", f))];
     // What it does in Game mode (a caboose: makes its train a bit faster).
-    if (item.kind === "train" && this.host.trayMode() === "game" && item.gameDetail) lines.push(line("pc-fact", item.gameDetail));
+    if (item.kind === "train" && this.host.trayMode() === "game" && item.gameDetail) lines.push(line("pc-fact", say(item.gameDetail)));
     // Learn more, for an item with an explainer (a signal): a short sheet on how it works. Placing goes on after.
     const more = explainerIdFor(item);
     const canFlip = item.kind === "signal" && !!item.oneWay && !!this.h.flipSignal;

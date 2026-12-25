@@ -10,6 +10,7 @@ import type { AppContext } from "./app-context";
 import { FOLLOW_TIP, fullLineToast, headOnTip } from "./engine-status";
 import { TOO_LONG_MESSAGE, TooLongNotice } from "./lift-notice";
 import { WhistleCalls, WhistlePosts } from "./lineside";
+import { say } from "../i18n";
 
 /**
  * What the trains make heard, and what Sandbox says of them once, pulled out of `main.ts`: each frame's sounds (a car's
@@ -200,7 +201,7 @@ export class TrainCalls {
     } catch {
       // storage unavailable: it may show again next visit
     }
-    hud.toast(FOLLOW_TIP, false, 8000, () => interaction.showSignalSpot(at));
+    hud.toast(say(FOLLOW_TIP), false, 8000, () => interaction.showSignalSpot(at));
   }
 
   private readonly fullToast = (_lineId: number, room: number, trains: number, more: number) => this.host.hud.toast(fullLineToast(room, trains, more), false, 6000);

@@ -111,6 +111,8 @@ export interface PlanAheadHost {
   renamed(): void;
   /** Handed to sections by the dispatcher (its `released`)? */
   released(engine: number): boolean;
+  /** On a network left to sections (`DispatcherHost.leaves`): no plan is looked for there. */
+  leaves?(engine: number): boolean;
 }
 
 /** One train on a planned network. */
@@ -272,6 +274,7 @@ export class PlanAhead {
     const out = new Map<number, { e: number; sig: string }[] | null>();
     for (const t of sim.trains()) {
       const engine = t.cars.find((c) => c.kind === "engine");
+      if (engine && this.host.leaves?.(engine.id)) continue;
       const r = engine && engine.lever !== 0 && !t.derailed ? this.host.route(engine.id) : null;
       if (r && !this.seen.has(engine!.id)) this.seen.set(engine!.id, sim.ticks);
       const id = this.networkOf(t.bogies[0].pieceId);

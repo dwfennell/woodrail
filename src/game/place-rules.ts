@@ -1,3 +1,4 @@
+import { say, tr } from "../i18n";
 import { poseCentre, poseForCentre, type Placement, type RiserAt } from "../editor/editor";
 import { BLOCK_MESSAGES, hillMessage, levelsAbove, tunnelsOn, type BlockReason } from "../landscape";
 import { checkProp, inFootprint, PROP_MESSAGES, scaleFootprint, standsAside, TrackIndex, type Footprint, type PropBlock } from "../props/placement";
@@ -322,7 +323,7 @@ export class PlaceRules {
     if (!p || !site) return PROP_MESSAGES.site;
     if (site.snap) {
       const at = site.snap(p.x, p.z);
-      return at ? { ...at, y: 0 } : BRIDGE_NO_ROOM;
+      return at ? { ...at, y: 0 } : say(BRIDGE_NO_ROOM);
     }
     const pose = { x: p.x, z: p.z, heading };
     const c = checkProp({ land: g.landscape, track: new TrackIndex(g.layout), props: g.props, footprint: g.propLibrary.footprint }, site.fp, pose, placeOn(p.asset), propId);
@@ -594,7 +595,7 @@ export class PlaceRules {
     const secret = secretOfPiece(this.game.world, pieceId);
     if (secret) return haltName(secret);
     const piece = this.game.layout.getPiece(pieceId);
-    if (piece && isFarBridge(piece.type)) return "The Bridge to the Far Shore";
+    if (piece && isFarBridge(piece.type)) return tr("The Bridge to the Far Shore");
     for (const [siteId, id] of this.game.ruins) {
       const site = this.game.landscape.sites?.[siteId];
       if (id === pieceId && site) return `Old ${SITE_NAMES[site.role]}`;

@@ -59,7 +59,8 @@ const FAILS: Partial<Record<Invariant, string>> = {};
  */
 const SIGNAL_ROOM = "the room rule holds a train; without signals the swap planner overrules it, with signals it stays off";
 // (19 and 90 run from a plan with the dispatcher on, signals and all: plan-ahead.ts, 2026-12-22.)
-const ROOM_STALLS: Record<number, string> = HarnessRun.dispatch && PLAN_AHEAD.on ? {} : { 19: SIGNAL_ROOM, 90: SIGNAL_ROOM };
+// (Stepping in ("step"), a stall begins as with it off: off's lists, not always on's.)
+const ROOM_STALLS: Record<number, string> = HarnessRun.dispatch === true && PLAN_AHEAD.on ? {} : { 19: SIGNAL_ROOM, 90: SIGNAL_ROOM };
 /**
  * Legitimate jams (the user, 2026-12-24: "maybe we just call that a bad setup, I'm willing to call that a legitimate
  * jam"): with the dispatcher on a train doesn't step aside past a one-way signal, though the line stays stuck. On each of
@@ -75,7 +76,7 @@ const ONE_WAY_JAMS: Record<number, string> = Object.fromEntries([7, 66, 93, 94, 
  * and one without them.
  */
 const SHUT_LOOPS: Record<number, string> = { 34: ONE_WAY, 165: ONE_WAY };
-const KNOWN_SIGNAL_STALLS: Record<number, string> = { ...ROOM_STALLS, ...SHUT_LOOPS, ...(HarnessRun.dispatch ? ONE_WAY_JAMS : {}) };
+const KNOWN_SIGNAL_STALLS: Record<number, string> = { ...ROOM_STALLS, ...SHUT_LOOPS, ...(HarnessRun.dispatch === true ? ONE_WAY_JAMS : {}) };
 /** A report's seed, from its name ("fuzz seed 7 with signals"). */
 const seedOfName = (name: string): number => Number(/seed (\d+)/.exec(name)?.[1] ?? -1);
 

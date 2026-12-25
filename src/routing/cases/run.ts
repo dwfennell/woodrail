@@ -3,7 +3,7 @@
  * run side by side). A case the game gets wrong today is in `KNOWN` (known.ts), titled "[known: …]" with its
  * mismatches, and must go wrong just that way: the suite is green and lists exactly what's broken, and a change that
  * clears one (or breaks it another way) turns it red, to be taken out of the list (`node tools/cases-known.mjs`).
- * `CASES_OUT=<dir>`: each shard writes its cases' judgements there as JSON (`npm run cases:report` makes the table).
+ * `CASES_OUT=<dir>`: each shard writes its cases' judgements there as JSON (`node tools/cases-report.mjs` makes the table).
  */
 import { expect, it } from "vitest";
 import { allCases } from "./cases";

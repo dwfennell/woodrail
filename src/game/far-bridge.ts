@@ -1,3 +1,4 @@
+import { msg, say } from "../i18n";
 import { CELL, FEAT_NONE, FEAT_TREE, farDistance, farPlot, PLOT_COLS, PLOT_ROWS, SURF_GRASS, SURF_SAND, SURF_SEA, shoreLine, type Coast, type Landscape, type LandscapeGrid, type PlotCoord } from "../landscape";
 import { footprintsOverlap, scaleFootprint, TrackIndex, type Footprint } from "../props/placement";
 import { appendPiece, connectorRef, createSample, getPieceDef, isFarBridge, pathLength, samplePath, RAMP_LENGTH, RISER_HEIGHT, BRIDGE_LENGTH, type Layout, type PieceTypeId, type Pose } from "../track";
@@ -231,10 +232,10 @@ function siteOf(world: Pick<World, "economy" | "props">) {
 }
 
 /** Said when there's nowhere left along the shore for it. */
-export const BRIDGE_NO_ROOM = "No room on the beach: the bridge needs a clear stretch of shore across from the far shore";
+export const BRIDGE_NO_ROOM = msg("No room on the beach: the bridge needs a clear stretch of shore across from the far shore");
 
 /** Said when track's put where the bridge is going up. */
-export const BRIDGE_COMING = "The Bridge to the Far Shore is going up here";
+export const BRIDGE_COMING = msg("The Bridge to the Far Shore is going up here");
 
 /** Why track can't go at (x, z), the bridge going up there (null: it's not in the way). Its own ends are joined freely. */
 export function bridgeInWay(world: Pick<World, "economy" | "props" | "layout">, points: Iterable<{ x: number; z: number }>): string | null {
@@ -249,7 +250,7 @@ export function bridgeInWay(world: Pick<World, "economy" | "props" | "layout">, 
   for (const q of points) {
     const t = (q.x - site.x) * c + (q.z - site.z) * s;
     const l = -(q.x - site.x) * s + (q.z - site.z) * c;
-    if (t > 1 && t < 2 * fp.hw - 1 && Math.abs(l) < fp.hd) return BRIDGE_COMING;
+    if (t > 1 && t < 2 * fp.hw - 1 && Math.abs(l) < fp.hd) return say(BRIDGE_COMING);
   }
   return null;
 }

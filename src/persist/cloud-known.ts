@@ -1,5 +1,6 @@
 import { MODES, type GameMode } from "../game/modes";
 import { parseCode } from "./sync-code";
+import { timeLocale } from "../i18n";
 
 /**
  * The cloud codes this device has used (its own, made for it, and ones typed in from another device), each with what
@@ -178,8 +179,8 @@ export function savedWhen(at: number, now: number): string {
   if (min < 60) return `${min} min ago`;
   const d = new Date(at);
   const today = new Date(now);
-  if (d.toDateString() === today.toDateString()) return `today at ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
-  return d.toLocaleDateString([], { day: "numeric", month: "short" });
+  if (d.toDateString() === today.toDateString()) return `today at ${d.toLocaleTimeString(timeLocale(), { hour: "numeric", minute: "2-digit" })}`;
+  return d.toLocaleDateString(timeLocale(), { day: "numeric", month: "short" });
 }
 
 /** A short description of a mode's railway from its keys as stored (its autosave first): "42 pieces". */

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { appendPiece, connectorRef, Layout } from "../track";
-import { Sim } from "./sim";
+import { Sim, SIM_HZ } from "./sim";
 import { Economy } from "../economy/economy";
 import { chain } from "../economy/loop-fixtures";
-import { economyChecks } from "../game/dev-checks";
+import { economyChecks, economyWorld } from "../game/dev-checks";
+import { Invariants } from "./invariants";
 
 /** Straights, a switch (its branch a spur), straights: no trains. */
 function world() {
@@ -45,5 +46,88 @@ describe("the invariants on an economy (src/sim/invariants.ts, src/game/dev-chec
     checks.off();
     expect(w.L.setSwitchState).toBe(own);
     expect(w.economy.checker).toBeNull();
+  });
+});
+
+describe("wrongRoad", () => {
+  /**
+   * Points whose stem runs on `stem` to a buffer trains turn back at; a train on the branch heading for the stem, or on
+   * the stem heading out. Its way is always the main road.
+   */
+  function run(from: "stem" | "branch", stem: "straight-54" | "straight-216", seconds: number) {
+    const L = new Layout();
+    const sw = L.addPiece("switch", { x: 0, z: 0, heading: 0 });
+    const main = appendPiece(L, "straight-216", false, connectorRef(sw, 1));
+    const [branch] = chain(L, ["straight-216", "straight-216", "straight-216"], connectorRef(sw, 2));
+    const end = appendPiece(L, stem, false, connectorRef(sw, 0));
+    appendPiece(L, "buffer-turnback", false, connectorRef(end, 1));
+    L.setSwitchState(sw, 1);
+    const sim = new Sim(L);
+    const economy = new Economy(L, sim);
+    // (Both chains are laid outward from the points: toward them is back along their pieces.)
+    const placed = sim.addTrain(["engine", "timber"], { pieceId: from === "stem" ? end : branch, pathIndex: 0, reversed: true, s: 180 });
+    if (placed.kind !== "placed") throw new Error("no room");
+    const train = () => sim.getTrain(sim.trainIds()[0])!;
+    const engine = train().cars[0].id;
+    sim.setLever(engine, 1);
+    const checks = new Invariants({ ...economyWorld(economy), routed: () => true, target: () => main, steerHint: () => ({ aim: main, follow: (p: number, path: number) => p === sw && path === 0 }) as never });
+    let turnedOnPoints = false;
+    for (let i = 0; i < seconds * SIM_HZ && !turnedOnPoints; i++) {
+      sim.tick();
+      checks.check();
+      turnedOnPoints = checks.turns.lineEnd > 0 && train().bogies[0].pieceId === sw;
+    }
+    return { checks, turnedOnPoints };
+  }
+
+  it("a train that turns round at a buffer with its tail on points hasn't taken a road there", () => {
+    const { checks, turnedOnPoints } = run("branch", "straight-54", 20);
+    expect(turnedOnPoints).toBe(true);
+    expect(checks.broke.wrongRoad.first).toEqual([]);
+  });
+
+  it("a train that runs onto points and takes the road that isn't its way has", () => {
+    const { checks } = run("stem", "straight-216", 5);
+    expect(checks.broke.wrongRoad.count).toBe(1);
+  });
+});
+
+describe("redRun", () => {
+  /** A train running down a line to one standing further on; a signal put down on a joint `short` mm ahead of its front axle. */
+  function run(short: number) {
+    const L = new Layout();
+    const ids = chain(L, [...Array(12).fill("straight-216"), "buffer-turnback"]);
+    const sim = new Sim(L);
+    const economy = new Economy(L, sim);
+    const put = (piece: number, lever: 0 | 1) => {
+      const placed = sim.addTrain(["engine", "timber"], { pieceId: piece, pathIndex: 0, reversed: false, s: 200 });
+      if (placed.kind !== "placed") throw new Error("no room");
+      const train = sim.getTrain(placed.trainId)!;
+      sim.setLever(train.cars[0].id, lever);
+      return train;
+    };
+    put(ids[11], 0);
+    const train = put(ids[1], 1);
+    const checks = economyChecks(economy);
+    const step = () => {
+      sim.tick();
+      economy.tick();
+    };
+    const front = () => train.bogies[0];
+    for (let i = 0; i < 20 * SIM_HZ && !(front().pieceId === ids[4] && front().s >= 216 - short); i++) step();
+    expect(front().pieceId).toBe(ids[4]);
+    L.addSignal(connectorRef(ids[4], 1));
+    for (let i = 0; i < 2 * SIM_HZ; i++) step();
+    const past = front().pieceId !== ids[4];
+    checks.off();
+    return { past, count: checks.broke.redRun.count };
+  }
+
+  it("a signal put down just ahead of a running train, too late to stop at, isn't run at red", () => {
+    for (const short of [0.5, 1, 1.5, 2, 3, 5, 10]) expect({ short, ...run(short) }).toEqual({ short, past: true, count: 0 });
+  });
+
+  it("one put down with room to stop is stopped at", () => {
+    expect(run(150)).toEqual({ past: false, count: 0 });
   });
 });

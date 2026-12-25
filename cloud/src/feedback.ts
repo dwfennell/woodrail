@@ -51,6 +51,8 @@ export interface StoredReport {
   text: string;
   mode: string;
   build: string;
+  /** The language the game was in ("de"; "" from builds before they said). */
+  language: string;
   userAgent: string;
   viewport: { width: number; height: number; dpr: number };
   badges: string[];
@@ -105,6 +107,7 @@ export function parseFeedback(raw: unknown): Incoming | string {
       text: b.text.trim(),
       mode: b.mode === "game" || b.mode === "sandbox" ? b.mode : "",
       build: str(b.build, 40),
+      language: /^[A-Za-z0-9-]{1,20}$/.test(str(b.language, 21)) ? str(b.language, 20) : "",
       userAgent: str(b.userAgent, 300),
       viewport: { width: Math.round(num(v.width, 20000)), height: Math.round(num(v.height, 20000)), dpr: num(v.dpr, 10) },
       badges,
@@ -142,6 +145,7 @@ export function issueBody(r: StoredReport, base: string): string {
     `| Kind | ${r.kind} |`,
     `| Mode | ${r.mode || "?"} |`,
     `| Build | \`${r.build.replace(/[`|]/g, "") || "?"}\` |`,
+    `| Language | ${r.language || "?"} |`,
     `| Screen | ${r.viewport.width}×${r.viewport.height} @${r.viewport.dpr}x |`,
     `| Browser | \`${r.userAgent.replace(/[`|]/g, "") || "?"}\` |`,
     `| Report id | \`${r.id}\` |`,

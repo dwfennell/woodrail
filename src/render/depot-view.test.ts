@@ -1,8 +1,8 @@
 import { Box3, Color, Group, MeshStandardMaterial, PerspectiveCamera, Quaternion, SphereGeometry, Vector3, type BufferGeometry, type InstancedMesh, type Mesh, type Object3D } from "three";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { CARGO, Economy } from "../economy";
 import { Sim, SIM_DT } from "../sim";
-import { Layout } from "../track";
+import { Layout, type PieceTypeId } from "../track";
 import { Editor } from "../editor/editor";
 import { planUpgrade, upgradeLand, UPGRADE_UNDO_REFUSED, type StationUpgrade, type UpgradePlan } from "../game/station-upgrade";
 import { buildStarterWorld, syncIndustries } from "../game/world";
@@ -323,6 +323,128 @@ describe("DepotView.syncSites: only what changed is drawn again (QA 2026-11-04, 
     for (const g of geoms(one)) g.dispose();
     expect(geoms(view.model("forest")).map((g) => g.getAttribute("position").count)).toEqual(geoms(two).map((g) => g.getAttribute("position").count));
   });
+
+  it("the kept parts let go: a copy handed out stays whole, and the kind is made again the same", () => {
+    const view = new DepotView(stubMaterials());
+    const kept = () => (view as unknown as { models: Map<string, unknown> }).models.size;
+    const counts = (g: Object3D) => g.children.map((m) => (m as Mesh).geometry.getAttribute("position").count);
+    const held = view.model("forest");
+    const was = counts(held);
+    expect(kept()).toBe(1);
+    view.forgetModels();
+    expect(kept()).toBe(0);
+    expect(counts(held)).toEqual(was);
+    expect(counts(view.model("forest"))).toEqual(was);
+  });
+});
+
+describe("DepotView.redrawYards: one kind's or one depot's yard drawn again, not every yard on the map", () => {
+  /** A dairy, a harbour and a forest far apart, the dairy's catalogue models in only once `came` is set; how often each yard's statics are made. */
+  function yards() {
+    const layout = new Layout();
+    const economy = new Economy(layout, new Sim(layout));
+    const add = (role: "dairy" | "harbour" | "forest", x: number) => economy.addDepot(role, layout.addPiece(`depot-${role}` as PieceTypeId, { x, z: 0, heading: 0 }));
+    const depots = { dairy: add("dairy", 0), harbour: add("harbour", 20000), forest: add("forest", 40000) };
+    const view = new DepotView(stubMaterials());
+    const state = { came: false, offline: false };
+    const material = new MeshStandardMaterial();
+    const parts = [{ geometry: new SphereGeometry(5), material }];
+    view.catalogueModel = () => (state.came ? { parts } : undefined);
+    const made: string[] = [];
+    const inner = view as unknown as { siteStatics: (site: { depot: { role: string } }) => unknown };
+    const real = inner.siteStatics.bind(view);
+    inner.siteStatics = (site) => (made.push(site.depot.role), real(site));
+    view.setWorld(economy, layout);
+    expect(made.splice(0).sort()).toEqual(["dairy", "forest", "harbour"]);
+    const drawnWith = (m: MeshStandardMaterial) => {
+      let n = 0;
+      view.group.traverse((o) => (n += (o as Mesh).material === m ? 1 : 0));
+      return n > 0;
+    };
+    return { layout, economy, view, depots, state, material, made, drawnWith };
+  }
+
+  it("a dock shed: only that harbour, with its shed standing", () => {
+    const { view, depots, made } = yards();
+    const size = () => view.group.children.filter((o) => o.userData.depotStatic).reduce((n, g) => n + g.children.reduce((k, m) => k + (m as Mesh).geometry.getAttribute("position").count, 0), 0);
+    const before = size();
+    depots.harbour.sheds++;
+    expect(view.redrawYards((yard) => yard.id === depots.harbour.id)).toBe(true);
+    expect(made).toEqual(["harbour"]);
+    expect(size()).toBeGreaterThan(before);
+  });
+
+  /** Game mode's yards fetching a catalogue model a yard was drawn without (`YardsController.fetchForYards`). */
+  async function fetched(y: ReturnType<typeof yards>, asset: string) {
+    const { YardsController } = await import("../game/yards-controller");
+    const frames = { n: 0 };
+    const game = {
+      depotView: y.view,
+      propLibrary: { load: () => (y.state.offline ? Promise.reject(new Error("offline")) : Promise.resolve({})) },
+      invalidate: () => frames.n++,
+    };
+    const yards = Object.assign(Object.create(YardsController.prototype) as object, { host: { game }, yardsLoading: new Set(), yardsCame: new Set(), yardsRetry: new Map() }) as unknown as { fetchForYards: (asset: string) => void };
+    // (Two yards asking is one wait.)
+    yards.fetchForYards(asset);
+    yards.fetchForYards(asset);
+    y.state.came = !y.state.offline;
+    await vi.advanceTimersByTimeAsync(0);
+    return frames;
+  }
+
+  it("a dairy's model come in late: only the dairy, once, and a dairy in the hand has it too", async () => {
+    vi.useFakeTimers();
+    const y = yards();
+    const held = () => y.view.model("dairy").children.some((m) => (m as Mesh).material === y.material);
+    expect(held()).toBe(false);
+    expect((await fetched(y, "bldg-dairy")).n).toBe(1);
+    expect(y.made).toEqual(["dairy"]);
+    expect(y.drawnWith(y.material)).toBe(true);
+    expect(held()).toBe(true);
+  });
+
+  it("a model no yard on the map uses: nothing drawn, no frame asked for; nor for one that couldn't be fetched, till it can", async () => {
+    vi.useFakeTimers();
+    const y = yards();
+    expect((await fetched(y, "bldg-watermill")).n).toBe(0);
+    y.state.offline = true;
+    const frames = await fetched(y, "bldg-dairy");
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(frames.n).toBe(0);
+    expect(y.made).toEqual([]);
+    Object.assign(y.state, { offline: false, came: true });
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(frames.n).toBe(1);
+    expect(y.made).toEqual(["dairy"]);
+  });
+
+  it("asked for again and again while offline: one retry between them, and none once it's in", async () => {
+    vi.useFakeTimers();
+    const { YardsController } = await import("../game/yards-controller");
+    const n = { loads: 0, redraws: 0 };
+    let offline = true;
+    const game = {
+      depotView: { redrawYards: () => (n.redraws++, true) },
+      propLibrary: { load: () => (n.loads++, offline ? Promise.reject(new Error("offline")) : Promise.resolve({})) },
+      invalidate: () => {},
+    };
+    const asked = Object.assign(Object.create(YardsController.prototype) as object, { host: { game }, yardsLoading: new Set(), yardsCame: new Set(), yardsRetry: new Map() }) as unknown as { fetchForYards: (asset: string) => void };
+    // A dairy moved about: five asks, a second apart.
+    for (let i = 0; i < 5; i++) {
+      asked.fetchForYards("bldg-dairy");
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(n.loads).toBe(5);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(n.loads).toBe(5 + 6);
+    // Back online, and a yard asks before the retry is due: in, drawn once, and nothing left to run.
+    offline = false;
+    asked.fetchForYards("bldg-dairy");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(n).toEqual({ loads: 5 + 6 + 1, redraws: 1 });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  afterEach(() => void vi.useRealTimers());
 });
 
 describe("DepotView: piles, loads and cranes are placed again only when something they follow changed", () => {

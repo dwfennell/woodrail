@@ -3,37 +3,37 @@
  * its goods come from and where they can go, and whether it's working or waiting. Pure: read off the recipes and the
  * depots on the map, asked when a card opens or its piles change, or when an industry is picked up (never per frame).
  */
-import { CARGO, CARRIES, type CargoKind } from "../economy/cargo";
-import { needsWagonText, wagonWords } from "../economy/wagons";
+import { CARGO, CARRIES, goodsName, type CargoKind } from "../economy/cargo";
+import { aWagonFor, needsWagonText } from "../economy/wagons";
 import { capAt, RECIPES, storeLetsOut, type DepotRole, type DepotState } from "../economy/economy";
 import type { CarKind } from "../sim";
 import { listed } from "../lib/words";
+import { mid, type Msg, msg, say, tr } from "../i18n";
 
 /** The industries on Sandbox's Industries tab, by the tray's names (what "place one" points at). */
-export const MAKER_LABEL: Partial<Record<DepotRole, string>> = {
-  forest: "Harvester",
-  sawmill: "Sawmill",
-  farm: "Farm yard",
-  mill: "Mill",
-  dairy: "Dairy farm",
-  oilwell: "Oil well",
-  waterpump: "Water pump",
-  bakery: "Bakery",
-  orchard: "Orchard",
-  cocoagrove: "Cocoa orchard",
-  beetfield: "Sugar beet field",
-  jamworks: "Jam kitchen",
-  flowerfield: "Flower field",
-  dyeworks: "Dye works",
-  glassworks: "Glassworks",
-  toyworks: "Toy workshop",
-  quarry: "Quarry",
-  mine: "Mine",
-  foundry: "Foundry",
-  carpenter: "Carpenter's yard",
-  smithy: "Smithy",
-  power: "Power station",
-  warehouse: "Warehouse",
+export const MAKER_LABEL: Partial<Record<DepotRole, Msg>> = {
+  forest: msg("Harvester"),
+  sawmill: msg("Sawmill"),
+  farm: msg("Farm yard"),
+  mill: msg("Mill"),
+  dairy: msg("Dairy farm"),
+  oilwell: msg("Oil well"),
+  waterpump: msg("Water pump"),
+  bakery: msg("Bakery"),
+  orchard: msg("Orchard"),
+  beetfield: msg("Sugar beet field"),
+  jamworks: msg("Jam kitchen"),
+  flowerfield: msg("Flower field"),
+  dyeworks: msg("Dye works"),
+  glassworks: msg("Glassworks"),
+  toyworks: msg("Toy workshop"),
+  quarry: msg("Quarry"),
+  mine: msg("Mine"),
+  foundry: msg("Foundry"),
+  carpenter: msg("Carpenter's yard"),
+  smithy: msg("Smithy"),
+  power: msg("Power station"),
+  warehouse: msg("Warehouse"),
 };
 
 /**
@@ -54,19 +54,19 @@ export function takes(role: DepotRole, kind: CargoKind): boolean {
 
 /** The Industries tab's industry that makes `kind` (for "Place a Sawmill"), or null if none does. */
 export function makerOf(kind: CargoKind): string | null {
-  for (const [role, label] of Object.entries(MAKER_LABEL) as [DepotRole, string][]) if (gives(role, kind) && RECIPES[role].cycle) return label;
+  for (const [role, label] of Object.entries(MAKER_LABEL) as [DepotRole, Msg][]) if (gives(role, kind) && RECIPES[role].cycle) return say(label);
   return null;
 }
 
 /** The wagon (the tray's name) that carries `kind`, in a sentence: "a flatbed" for logs, "a goods van or cold van". */
 export function wagonFor(kind: CargoKind): string {
-  const w = wagonWords(kind).toLowerCase();
-  return w ? `${/^[aeiou]/.test(w) ? "an" : "a"} ${w}` : "a wagon";
+  return aWagonFor(kind) || tr("a wagon");
 }
 
 /** A good's name in a sentence ("logs", "milk"). */
-export const goodsWord = (kind: CargoKind): string => CARGO[kind].label.toLowerCase();
+export const goodsWord = (kind: CargoKind): string => mid(goodsName(kind));
 /** Is a good's name a plural ("logs", "planks", "tools"), for "go"/"goes" and "them"/"it"? */
+// (By the English label: a language that needs more has the goods' own forms, "{goods:them}".)
 export const plural = (kind: CargoKind): boolean => CARGO[kind].label.endsWith("s");
 
 /** One good in or out of a place: the nearest place on the map it comes from (or goes to), and how many others. */
@@ -150,13 +150,15 @@ export function goodsList(kinds: readonly CargoKind[]): string {
 
 /** The status line: "Working", "Waiting for logs", "Full of planks: a train can take them". */
 export function stateWords(view: ChainView): string {
+  const goods = goodsList(view.short);
+  const full = (): string => (view.short.length > 1 || plural(view.short[0]) ? tr("Full of {goods}: a train can take them", { goods }) : tr("Full of {goods}: a train can take it", { goods }));
   switch (view.state) {
     case "working":
-      return view.short.length === 0 ? "Working" : `Working. Full of ${goodsList(view.short)}: a train can take ${view.short.length > 1 || plural(view.short[0]) ? "them" : "it"}`;
+      return view.short.length === 0 ? tr("Working") : tr("Working. {full}", { full: full() });
     case "waiting":
-      return `Waiting for ${goodsList(view.short)}`;
+      return tr("Waiting for {goods}", { goods });
     case "full":
-      return `Full of ${goodsList(view.short)}: a train can take ${view.short.length > 1 || plural(view.short[0]) ? "them" : "it"}`;
+      return full();
     default:
       return "";
   }
@@ -174,20 +176,24 @@ export interface ChainRow {
  */
 export function chainRows(view: ChainView, nameOf: (d: DepotState) => string, icon: (kind: CargoKind) => string): ChainRow[] {
   const rows: ChainRow[] = [];
-  const more = (n: number) => (n > 0 ? ` and ${n} more` : "");
-  const the = (d: DepotState) => (d.role === "town" ? nameOf(d) : `the ${nameOf(d)}`);
+  const to = (d: DepotState, n: number) => {
+    const place = d.role === "town" ? nameOf(d) : tr("the {place}", { place: nameOf(d) });
+    return n > 0 ? tr("{place} and {n} more", { place, n }) : place;
+  };
   for (const l of view.inputs) {
-    const good = `${icon(l.kind)} ${CARGO[l.kind].label}`;
-    if (l.place) rows.push({ text: `${good} from ${the(l.place)}${more(l.more)}`, show: l.place.id });
+    const goods = `${icon(l.kind)} ${goodsName(l.kind)}`;
+    if (l.place) rows.push({ text: tr("{goods} from {place}", { goods, place: to(l.place, l.more) }), show: l.place.id });
     else {
       const maker = makerOf(l.kind);
-      rows.push({ text: `${good}: none made on the map yet.${maker ? ` Place a ${maker} (Industries tab)` : ""}`, show: -1 });
+      rows.push({ text: maker ? tr("{goods}: none made on the map yet. Place a {maker} (Industries tab)", { goods, maker }) : tr("{goods}: none made on the map yet.", { goods }), show: -1 });
     }
   }
   for (const l of view.outputs) {
-    const good = `${icon(l.kind)} ${CARGO[l.kind].label}`;
-    if (l.place) rows.push({ text: `${good} ${plural(l.kind) ? "go" : "goes"} to ${the(l.place)}${more(l.more)}`, show: l.place.id });
-    else rows.push({ text: `${good}: nothing on the map takes ${plural(l.kind) ? "them" : "it"} yet`, show: -1 });
+    const goods = `${icon(l.kind)} ${goodsName(l.kind)}`;
+    if (l.place) {
+      const place = to(l.place, l.more);
+      rows.push({ text: plural(l.kind) ? tr("{goods} go to {place}", { goods, place }) : tr("{goods} goes to {place}", { goods, place }), show: l.place.id });
+    } else rows.push({ text: plural(l.kind) ? tr("{goods}: nothing on the map takes them yet", { goods }) : tr("{goods}: nothing on the map takes it yet", { goods }), show: -1 });
   }
   return rows;
 }
@@ -233,16 +239,17 @@ export function loadHint(
   return null;
 }
 
-/** The engine card's words for a `loadHint`: "Needs a flatbed for logs: add one to this train". */
+/**
+ * The engine card's words for a `loadHint`: "Needs a flatbed for logs: add one to this train". `name`: the place, as the
+ * card names places ("the forest yard", "Ashby").
+ */
 export function loadHintText(h: LoadHint, name: string): string {
-  const good = goodsWord(h.kind);
-  // (`name` as the engine card names places: "the forest yard", "Ashby".)
-  const the = name;
+  const goods = goodsWord(h.kind);
   // (Game mode's "Not dropping…" and the plan's "Not picking up…" words, turned round.)
-  if (h.why === "not-stop") return `Not picking up ${good}: ${the} isn't on this route. Edit the route to add a stop here`;
-  if (h.why === "off") return `Not picking up ${good}: its wagons are set to Off for ${good}. Switch them on in a wagon's card`;
+  if (h.why === "not-stop") return tr("Not picking up {goods}: {place} isn't on this route. Edit the route to add a stop here", { goods, place: name });
+  if (h.why === "off") return tr("Not picking up {goods}: its wagons are set to Off for {goods}. Switch them on in a wagon's card", { goods });
   // (Wrong wagons, plainly: "Needs a flatbed for logs". Said in both modes, on the engine card and the place's card.)
-  return `${needsWagonText(h.kind)}: add one to this train`;
+  return tr("{needs}: add one to this train", { needs: needsWagonText(h.kind) });
 }
 
 /**

@@ -1,3 +1,4 @@
+import { msg } from "../i18n";
 import { townLinks } from "../roads/graph";
 import { statusOf } from "./town-life";
 import { MAX_SMILES, townPlaces, townSmiles } from "./places";
@@ -293,8 +294,8 @@ export const STICKERS: readonly Sticker[] = [
   ),
   {
     id: "far-crossing",
-    title: "Across the water",
-    how: "Run a train over the Bridge to the Far Shore",
+    title: msg("Across the water"),
+    how: msg("Run a train over the Bridge to the Far Shore"),
     icon: "🌉",
     theme: "trains",
     deps: ["counts"],
