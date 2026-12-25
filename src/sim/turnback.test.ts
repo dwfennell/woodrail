@@ -69,6 +69,34 @@ describe("turnback buffer", () => {
     expect(train.cars[0].lever).toBe(1);
   });
 
+  it("a wait behind a train at the end of the line, given up, isn't taken for the later wait at the buffer", () => {
+    const layout = new Layout();
+    const track = [0, 216, 432, 648].map((x) => layout.addPiece("straight-216", { x, z: 0, heading: 0 }));
+    layout.addPiece("buffer", { x: 864, z: 0, heading: 0 });
+    const sim = new Sim(layout);
+    const add = (pieceId: number, s: number) => {
+      const r = sim.addTrain(["engine"], { pieceId, pathIndex: 0, reversed: false, s });
+      if (r.kind !== "placed") throw new Error("no room");
+      return sim.getTrain(r.trainId)!;
+    };
+    const first = add(track[3], 170);
+    const second = add(track[0], 100);
+    const wait = () => {
+      for (let i = 0; i < 20 * SIM_HZ && second.turnback < 0; i++) sim.tick();
+      expect(second.turnback).toBeGreaterThan(0);
+    };
+    sim.setLever(second.cars[0].id, 1);
+    wait();
+    expect(sim.turnedBehind(second)).toBe(first.cars[0].id);
+    // Stopped by hand, the train ahead taken off the line, and set going again: on to the buffer itself.
+    sim.setLever(second.cars[0].id, 0);
+    sim.removeTrain(first.id);
+    sim.setLever(second.cars[0].id, 1);
+    wait();
+    expect(second.lastTurn?.cause).toBe("buffer");
+    expect(sim.turnedBehind(second)).toBe(-1);
+  });
+
   it("a lever change during the wait cancels the turnback", () => {
     const { sim, train, engineId } = line("buffer-turnback");
     let i = 0;
