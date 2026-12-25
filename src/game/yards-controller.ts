@@ -1,8 +1,9 @@
-import { capAt, type DepotState } from "../economy";
+import { capAt, type DepotRole, type DepotState } from "../economy";
 import { CARGO } from "../economy/cargo";
 import type { MastAt } from "../render/airship-view";
 import { loadGameModels } from "../render/blender-models";
 import { CLOCK_ASSETS } from "../render/clock-hands";
+import { CATALOGUE_DRESSING } from "../render/depot-models";
 import { MAST } from "../render/depot-view";
 import type { AirportAt } from "../render/planes-view";
 import { drawnKey, modelKey, type PropModel } from "../render/props/library";
@@ -45,8 +46,11 @@ export interface YardsHost extends AppContext {
   readonly showDate: () => void;
   readonly showWorkshop: (force?: boolean) => void;
   readonly checkGoals: (announce: boolean) => void;
-  /** The industries' tray pictures, drawn once Game mode's models are in (src/game/tray-pictures.ts). */
-  readonly drawIndustries: () => void;
+  /**
+   * The industries' tray pictures, drawn once Game mode's models are in (src/game/tray-pictures.ts); `yardModels`
+   * fetches what an industry's yard is drawn with.
+   */
+  readonly drawIndustries: (yardModels: (role: DepotRole) => Promise<unknown>) => void;
   /** The workshop yard's spare planks, as the once-a-second tick last worked them out (src/game/second-tick.ts). */
   readonly yardSparePlanks: () => number;
   // The research (src/game/research-controller.ts), made after this.
@@ -186,7 +190,7 @@ export class YardsController {
         game.depotView.setWorld(game.economy, game.layout);
         // (The ruins are the industries' models too.)
         game.syncRuins(true);
-        this.host.drawIndustries();
+        this.host.drawIndustries(this.yardModels);
         game.invalidate();
       },
       (e: unknown) => {
@@ -215,6 +219,17 @@ export class YardsController {
         () => {},
       );
     return m && { parts: m.parts, scale, ...(CLOCK_ASSETS.has(asset) ? { clock: modelKey(asset) } : {}) };
+  };
+
+  /**
+   * The catalogue models an industry's yard is drawn with (none for most), fetched for its tray picture: into the library
+   * only. (Asked for by drawing the picture (`yardModel`, `schoolHouse`), each one landing drew every yard on the map
+   * again, though no yard was waiting for it, and the picture had been drawn from stand-ins.)
+   */
+  private readonly yardModels = (role: DepotRole): Promise<unknown> => {
+    const { propLibrary } = this.host.game;
+    const keys = role === "school" ? [drawnKey(SCHOOL_MODELS.house.asset)] : (CATALOGUE_DRESSING[role] ?? []).map((d) => d.asset);
+    return Promise.all(keys.map((key) => propLibrary.load(key)));
   };
 
   /**
