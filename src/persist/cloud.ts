@@ -1,6 +1,7 @@
 import { MODES, type GameMode } from "../game/modes";
 import { describeRailway, KnownCodes, type CurrentCode } from "./cloud-known";
 import { newCode, parseCode } from "./sync-code";
+import { timeLocale } from "../i18n";
 
 /**
  * Cloud saves: each mode's railway (its storage keys, see `modeKeys`) sent, gzipped, to the Worker in `cloud/` under
@@ -1075,7 +1076,7 @@ export function statusText(s: CloudStatus, now: number): string {
       return "Saved online by a newer version of the game: update to carry on";
     case "synced": {
       const min = Math.floor((now - s.at) / 60_000);
-      return min < 1 ? "Saved online just now" : min < 60 ? `Saved online ${min} min ago` : `Saved online at ${new Date(s.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+      return min < 1 ? "Saved online just now" : min < 60 ? `Saved online ${min} min ago` : `Saved online at ${new Date(s.at).toLocaleTimeString(timeLocale(), { hour: "numeric", minute: "2-digit" })}`;
     }
   }
 }

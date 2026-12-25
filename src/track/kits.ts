@@ -1,3 +1,4 @@
+import { type Msg, msg } from "../i18n";
 import type { DepotRole } from "../lib/depot-role";
 import { normalizeAngle, type Pose } from "./math";
 import type { PieceDef, PieceTypeId } from "./pieces";
@@ -39,7 +40,7 @@ export interface KitDef {
   /** The catalogue model drawn for it (its own track slabs left out: real track is drawn under it). */
   readonly asset: string;
   /** What it's called in messages, lower case ("The platform needs open ground", "That's the platform"). */
-  readonly name: string;
+  readonly name: Msg;
   /** Its track: connectors and paths, built with the same helpers as pieces (straight, curve, buffer ends). */
   readonly track: PieceDef;
   /** Who draws the rails: the ordinary track (most kits), or the model itself (bridges, tunnels, the turntable deck). */
@@ -204,7 +205,7 @@ function grandCentral(n: 1 | 2 | 3): KitDef {
   const type = `kit-grand-central-${n}` as const;
   return {
     asset: `grand-central-${n}`,
-    name: "Grand Central",
+    name: msg("Grand Central"),
     track: roads(type, sideBySide(3), 216, false),
     rails: "track",
     place: { t: 108, l: ROADS },
@@ -309,16 +310,16 @@ export const SECRET_KINDS = ["lost-mine", "castle", "lake", "shipwreck", "stones
 export type SecretKind = (typeof SECRET_KINDS)[number];
 
 /** What each secret is called once found (its halt is "<name> halt"); and before, a guess at what's in the mist. */
-export const SECRET_NAMES: Readonly<Record<SecretKind, { name: string; hidden: string }>> = {
-  "lost-mine": { name: "Lost mine", hidden: "Old mine" },
-  castle: { name: "Castle", hidden: "Ruined castle" },
-  lake: { name: "Hidden lake", hidden: "Misty hollow" },
-  shipwreck: { name: "Shipwreck", hidden: "Wreck on the beach" },
-  stones: { name: "Standing stones", hidden: "Fallen stones" },
-  footprint: { name: "Giant's footprint", hidden: "Strange pond" },
+export const SECRET_NAMES: Readonly<Record<SecretKind, { name: Msg; hidden: Msg }>> = {
+  "lost-mine": { name: msg("Lost mine"), hidden: msg("Old mine") },
+  castle: { name: msg("Castle"), hidden: msg("Ruined castle") },
+  lake: { name: msg("Hidden lake"), hidden: msg("Misty hollow") },
+  shipwreck: { name: msg("Shipwreck"), hidden: msg("Wreck on the beach") },
+  stones: { name: msg("Standing stones"), hidden: msg("Fallen stones") },
+  footprint: { name: msg("Giant's footprint"), hidden: msg("Strange pond") },
   // (Not a secret as the others are: the first of the game's wonders, src/game/wonders.ts, on its peak in view from the
   // start, found by track only once it's opened.)
-  summit: { name: "Summit", hidden: "The peak" },
+  summit: { name: msg("Summit"), hidden: msg("The peak") },
 };
 
 /** A found secret's kit: its halt's straight, the site's found model beside it (src/catalogue/assets/secrets.ts). */
@@ -333,7 +334,7 @@ export const secretKitOf = (kind: SecretKind): KitTypeId => `kit-secret-${kind}`
 function secretKit(kind: SecretKind): KitDef {
   return {
     asset: `secret-${kind}`,
-    name: "halt",
+    name: msg("halt"),
     track: straight(secretKitOf(kind), 216),
     rails: "track",
     place: { t: 108, l: -SECRET_TRACK_Z },
@@ -350,7 +351,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // A 216 straight with the furnished platform along its left (+l) side: passenger trains stop at it for 4 s.
   "kit-platform-furnished": {
     asset: "bldg-platform-furnished",
-    name: "platform",
+    name: msg("platform"),
     track: straight("kit-platform-furnished", 216),
     rails: "track",
     // The model is a platform 216 long, centred on its origin, its edge line on its +z side: turned round, so that
@@ -364,7 +365,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // passenger trains. Each model's platform is 216 long, its edge line to the track.
   "kit-country-halt": {
     asset: "bldg-country-halt",
-    name: "halt",
+    name: msg("halt"),
     track: straight("kit-country-halt", 216),
     rails: "track",
     // A platform 28 deep (its shelter on it), edge line on its +z side: turned to face the track.
@@ -375,7 +376,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-mountain-station": {
     asset: "bldg-mountain-station",
-    name: "station",
+    name: msg("station"),
     track: straight("kit-mountain-station", 216),
     rails: "track",
     // Its platform (24 deep, edge line at the model's z 30) in front of the chalet: turned to face the track.
@@ -392,7 +393,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // from any town get off there for a day out and pay twice the fare (src/game/world.ts `LOOKOUT_KIT`).
   "kit-lookout": {
     asset: "bldg-mountain-station",
-    name: "lookout",
+    name: msg("lookout"),
     track: straight("kit-lookout", 216),
     rails: "track",
     place: { t: 108, l: TRACK_HALF + PLATFORM_GAP + 30, turn: Math.PI },
@@ -407,7 +408,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // and pay three times the fare. The model is drawn in the piece's frame, beside the track (src/catalogue/assets/observatory.ts).
   "kit-observatory": {
     asset: "bldg-observatory",
-    name: "observatory",
+    name: msg("observatory"),
     track: straight("kit-observatory", 216),
     rails: "track",
     place: { t: 108, l: TRACK_HALF + PLATFORM_GAP },
@@ -421,7 +422,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // A metro stop (Metro): the platform is down in the tunnel; the model drawn is its entrance kiosk, up on the felt.
   "kit-metro-stop": {
     asset: "bldg-ticket-booth",
-    name: "metro stop",
+    name: msg("metro stop"),
     track: straight("kit-metro-stop", 216),
     rails: "track",
     place: { t: METRO_KIOSK.t, l: METRO_KIOSK.l, turn: Math.PI, up: METRO_DEPTH },
@@ -431,7 +432,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-harbour-station": {
     asset: "bldg-harbour-station",
-    name: "station",
+    name: msg("station"),
     track: straight("kit-harbour-station", 216),
     rails: "track",
     // The quay (40 deep, edge line at the model's z −30) beside the track, the water and jetty beyond it.
@@ -445,7 +446,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // Two through roads a double track apart, a platform outside each: a stop on each road, a natural passing place.
   "kit-two-platform-station": {
     asset: "bldg-two-platform-station",
-    name: "station",
+    name: msg("station"),
     track: roads("kit-two-platform-station", sideBySide(2), 216, false),
     rails: "track",
     place: { t: 108, l: ROADS / 2 },
@@ -460,7 +461,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // back there as at any end of the line.
   "kit-grand-terminus": {
     asset: "bldg-grand-terminus",
-    name: "terminus",
+    name: msg("terminus"),
     track: roads("kit-grand-terminus", sideBySide(3), 216, true),
     rails: "track",
     // The model's origin is 205 in from where its roads start, on the middle road.
@@ -486,7 +487,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // behind it.
   "kit-engine-shed": {
     asset: "bldg-engine-shed",
-    name: "engine shed",
+    name: msg("engine shed"),
     track: roads("kit-engine-shed", sideBySide(2), 162, true),
     rails: "track",
     // The model's front (+x, its doors) faces where the roads come in, 54 along them.
@@ -498,7 +499,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // whole train (engine and two saloons) standing inside. The model's doors (+x) face where the road comes in.
   "kit-royal-shed": {
     asset: "bldg-royal-shed",
-    name: "royal shed",
+    name: msg("royal shed"),
     track: roads("kit-royal-shed", sideBySide(1), ROYAL_SHED_ROAD, true),
     rails: "track",
     place: { t: ROYAL_SHED_ROAD - 104, l: 0, turn: Math.PI },
@@ -507,7 +508,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // Three stalls fanned round a turntable's pit (Sandbox's turntable, to come), their roads ending at buffers.
   "kit-roundhouse-segment": {
     asset: "bldg-roundhouse-segment",
-    name: "roundhouse",
+    name: msg("roundhouse"),
     track: roads("kit-roundhouse-segment", stalls([-Math.PI / 4, 0, Math.PI / 4]), 108, true),
     rails: "track",
     moves: "occupied",
@@ -523,7 +524,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // for 3 s while the spout or chute swings over it (the fuel station: diesels); not again for a minute.
   "kit-water-tower": {
     asset: "bldg-water-tower",
-    name: "water tower",
+    name: msg("water tower"),
     track: straight("kit-water-tower", 108),
     rails: "track",
     // The tank (radius 18) just off the track's edge; its spout rests along the track (+x), and swings out over it.
@@ -535,7 +536,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-coal-stage": {
     asset: "bldg-coal-stage",
-    name: "coal stage",
+    name: msg("coal stage"),
     track: straight("kit-coal-stage", 108),
     rails: "track",
     // Its chute side (+z) to the track.
@@ -547,7 +548,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-water-crane": {
     asset: "mech-water-crane",
-    name: "water crane",
+    name: msg("water crane"),
     track: straight("kit-water-crane", 108),
     rails: "track",
     // The model's own slab of track runs along x at z 38, the column at its origin: turned so the column's on the left.
@@ -559,7 +560,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-coaling-crane": {
     asset: "mech-coaling-crane",
-    name: "coaling crane",
+    name: msg("coaling crane"),
     track: straight("kit-coaling-crane", 108),
     rails: "track",
     // Its track at the model's z 40, the stage behind it.
@@ -571,7 +572,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-fuel-station": {
     asset: "mech-fuel-station",
-    name: "fuel station",
+    name: msg("fuel station"),
     track: straight("kit-fuel-station", 108),
     rails: "track",
     // Its track at the model's z 36, the tank and pump behind it.
@@ -586,7 +587,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // Loaders: an endless heap of one good.
   "kit-log-loader": {
     asset: "mech-log-loader",
-    name: "log loader",
+    name: msg("log loader"),
     track: straight("kit-log-loader", 162),
     rails: "track",
     // The log pile and post crane behind the track (the model's −z side), turned to the left.
@@ -598,7 +599,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-grain-elevator": {
     asset: "mech-grain-elevator",
-    name: "grain elevator",
+    name: msg("grain elevator"),
     track: straight("kit-grain-elevator", 162),
     rails: "track",
     place: { t: 81, l: 0, turn: Math.PI },
@@ -609,7 +610,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-cargo-conveyor": {
     asset: "mech-cargo-conveyor",
-    name: "conveyor",
+    name: msg("conveyor"),
     track: straight("kit-cargo-conveyor", 216),
     rails: "track",
     // The model's track runs along its z at x 86: turned a quarter, the belt climbs to it from the left.
@@ -622,7 +623,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // The coal chute is a loader of coal (not a service): hoppers fill under it.
   "kit-coal-chute": {
     asset: "mech-coal-chute",
-    name: "coal chute",
+    name: msg("coal chute"),
     track: straight("kit-coal-chute", 108),
     rails: "track",
     place: { t: 54, l: 0, turn: Math.PI },
@@ -634,7 +635,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // Cranes load crates (planks) onto timber wagons.
   "kit-gantry-crane": {
     asset: "mech-gantry-crane",
-    name: "gantry crane",
+    name: msg("gantry crane"),
     track: straight("kit-gantry-crane", 216),
     rails: "track",
     // Its rails either side of the line.
@@ -651,7 +652,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // its z −40, so it stands 40 across from the piece's line). Trains and the barges leave goods there for each other.
   "kit-landing": {
     asset: "water-landing",
-    name: "landing",
+    name: msg("landing"),
     track: straight("kit-landing", 216),
     rails: "track",
     place: { t: 108, l: LANDING_TRACK },
@@ -670,7 +671,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // into the river (src/catalogue/assets/water.ts). Tugs and barges are built there, and tie up there.
   "kit-boatyard": {
     asset: "water-boatyard",
-    name: "boatyard",
+    name: msg("boatyard"),
     track: straight("kit-boatyard", 216),
     rails: "track",
     place: { t: 108, l: LANDING_TRACK },
@@ -685,7 +686,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // A shipyard: a stone quay by the sea, a gantry crane over a long berth whose ways run down into the water.
   "kit-shipyard": {
     asset: "water-shipyard",
-    name: "shipyard",
+    name: msg("shipyard"),
     track: straight("kit-shipyard", 216),
     rails: "track",
     place: { t: 108, l: LANDING_TRACK },
@@ -698,7 +699,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // over the sea past the track's end (the pier's end, the model's x 55, at the piece's far end).
   "kit-ferry-slip": {
     asset: "water-ferry-slip",
-    name: "ferry slip",
+    name: msg("ferry slip"),
     track: straight("kit-ferry-slip", 216),
     rails: "track",
     place: { t: 216 - 55, l: 0 },
@@ -711,7 +712,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-harbour-crane": {
     asset: "mech-harbour-crane",
-    name: "harbour crane",
+    name: msg("harbour crane"),
     track: straight("kit-harbour-crane", 162),
     rails: "track",
     // Its four legs straddle the line.
@@ -725,7 +726,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-magnet-crane": {
     asset: "mech-magnet-crane",
-    name: "magnet crane",
+    name: msg("magnet crane"),
     track: straight("kit-magnet-crane", 216),
     rails: "track",
     // On its yard disc beside the line, its jib (the model's +x) reaching over the track.
@@ -738,7 +739,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // Unloaders: any goods, which vanish into them.
   "kit-tipping-dump": {
     asset: "mech-tipping-dump",
-    name: "wagon tipper",
+    name: msg("wagon tipper"),
     track: straight("kit-tipping-dump", 216),
     rails: "track",
     // Its pit on the left (the model's +z).
@@ -750,7 +751,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-drop-hopper": {
     asset: "mech-drop-hopper",
-    name: "drop hopper",
+    name: msg("drop hopper"),
     track: straight("kit-drop-hopper", 162),
     rails: "track",
     // Its bin on four legs over the line.
@@ -764,7 +765,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-goods-shed": {
     asset: "bldg-goods-shed",
-    name: "goods shed",
+    name: msg("goods shed"),
     track: straight("kit-goods-shed", 108),
     rails: "track",
     // Its loading dock (the model's +z side, its edge at z 39) to the track.
@@ -777,7 +778,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // The weighbridge: trains crawl over it while its dial swings.
   "kit-weighbridge": {
     asset: "mech-weighbridge",
-    name: "weighbridge",
+    name: msg("weighbridge"),
     track: straight("kit-weighbridge", 108),
     rails: "track",
     // Its hut on the left (the model's −z).
@@ -792,7 +793,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // back at the far end.
   "kit-loop-the-loop": {
     asset: "mech-loop-the-loop",
-    name: "loop-the-loop",
+    name: msg("loop-the-loop"),
     track: straight("kit-loop-the-loop", 216),
     rails: "track",
     // The model's loop stands in its x/y plane (running radius 54, its ring 40 deep, its trestles' feet 56 either side
@@ -812,7 +813,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // doesn't lie along as to the end of the line (they turn back). Its model draws the deck's rails.
   "kit-turntable": {
     asset: "mech-turntable",
-    name: "turntable",
+    name: msg("turntable"),
     track: turntable("kit-turntable"),
     rails: "model",
     // The model's origin is the pit's centre.
@@ -825,7 +826,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // one pair. A tap moves it to the next (not with a train on it).
   "kit-transfer-table": {
     asset: "mech-transfer-table",
-    name: "transfer table",
+    name: msg("transfer table"),
     track: { ...roads("kit-transfer-table", [0, 60, -60].map((l) => pose(0, l, 0)), 120, false), gated: true },
     rails: "model",
     // The model's origin is the pit's middle.
@@ -839,7 +840,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // standing on it). The model draws the platform's rails.
   "kit-train-lift": {
     asset: "mech-train-lift",
-    name: "train lift",
+    name: msg("train lift"),
     track: trainLift("kit-train-lift"),
     rails: "model",
     // The model's origin is the platform's middle.
@@ -861,7 +862,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // (a tap, or the water's hook `Sim.raiseBridge`), trains waiting at its ends meanwhile. The model draws the span's rails.
   "kit-lift-bridge": {
     asset: "mech-lift-bridge",
-    name: "lift bridge",
+    name: msg("lift bridge"),
     track: liftBridge("kit-lift-bridge"),
     rails: "model",
     place: { t: LIFT_BRIDGE_LENGTH / 2, l: 0 },
@@ -877,7 +878,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // A drive-through wash on a 108 straight: trains crawl through while its brushes spin and its sprays drip.
   "kit-train-wash": {
     asset: "mech-train-wash",
-    name: "train wash",
+    name: msg("train wash"),
     track: straight("kit-train-wash", 108),
     rails: "track",
     // Its frame's posts either side of the line.
@@ -896,7 +897,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // piece's +l side (where the plain signal's post stands), just past the stop point.
   "kit-semaphore-signal": {
     asset: "mech-semaphore-signal",
-    name: "signal",
+    name: msg("signal"),
     track: signalTrack("kit-semaphore-signal"),
     rails: "track",
     // The model's own slab of track is 36 off its post.
@@ -906,7 +907,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-colour-light-signal": {
     asset: "mech-colour-light-signal",
-    name: "signal",
+    name: msg("signal"),
     track: signalTrack("kit-colour-light-signal"),
     rails: "track",
     // The model's own slab of track is 30 off its post.
@@ -918,7 +919,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // trains running from the roads' first ends: each road's signal works its own block.
   "kit-signal-gantry": {
     asset: "mech-signal-gantry",
-    name: "signal gantry",
+    name: msg("signal gantry"),
     track: { ...roads("kit-signal-gantry", sideBySide(2), SIGNAL_LENGTH, false), signal: SIGNAL_STOP },
     rails: "track",
     // Its middle between the roads, its legs outside them.
@@ -932,7 +933,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   // A skin of the buffer: a timber buffer stop whose lamp lights while a train stands against it (on its piece).
   "kit-buffer-stop-lamp": {
     asset: "mech-buffer-stop-lamp",
-    name: "buffer stop",
+    name: msg("buffer stop"),
     track: bufferTrack("kit-buffer-stop-lamp"),
     rails: "track",
     // Its sprung buffers' faces (the model's x 16) where a plain buffer block's are, 76 along the piece.
@@ -942,7 +943,7 @@ export const KITS: Readonly<Record<KitTypeId, KitDef>> = {
   },
   "kit-castle-gate": {
     asset: "bldg-castle-gate",
-    name: "castle gate",
+    name: msg("castle gate"),
     track: straight("kit-castle-gate", 108),
     rails: "track",
     // Its towers either side of the line (the wall between them stands over the track).

@@ -169,9 +169,13 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .menu { z-index: 36; position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 54px); right: max(12px, env(safe-area-inset-right)); display: flex; flex-direction: column; gap: 2px; padding: 0 8px 14px; border-radius: 10px; background: var(--wood-panel); color: var(--wood-ink); box-shadow: inset 0 -6px 0 var(--end-grain), var(--board-drop); min-width: 210px; max-height: calc(100vh - max(10px, env(safe-area-inset-top)) - 54px - max(12px, env(safe-area-inset-bottom))); max-height: calc(100dvh - max(10px, env(safe-area-inset-top)) - 54px - max(12px, env(safe-area-inset-bottom))); overflow-y: auto; overscroll-behavior: contain; }
 .menu > * { flex-shrink: 0; }
 /* The menu's lid: red lacquer, its name printed on it. */
-.menu::before { content: "Menu"; display: block; margin: 0 -8px 4px; padding: 10px 16px 9px; font: 400 18px/1 var(--display); letter-spacing: 0.02em; color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); background: var(--sheen), var(--red); box-shadow: inset 0 -4px 0 var(--red-cut); }
+.menu::before { content: attr(data-title); display: block; margin: 0 -8px 4px; padding: 10px 16px 9px; font: 400 18px/1 var(--display); letter-spacing: 0.02em; color: var(--paint-ink); text-shadow: 0 1px 0 rgba(0, 0, 0, 0.3); background: var(--sheen), var(--red); box-shadow: inset 0 -4px 0 var(--red-cut); }
 .menu-item { min-height: 44px; text-align: left; border: none; background: transparent; font: inherit; font-weight: 800; font-size: 16px; padding: 10px 12px; border-radius: 7px; color: var(--wood-ink); cursor: pointer; }
 .menu-item-help { display: block; font-weight: 600; font-size: 13px; line-height: 1.3; color: rgba(42, 26, 14, 0.7); margin-top: 2px; }
+.language-item::after { content: "▾"; display: inline-block; margin-left: 8px; }
+.language-item[aria-expanded="true"]::after { transform: rotate(180deg); }
+.language-list { display: flex; flex-direction: column; margin: 0 12px 4px; padding-left: 8px; border-left: 2px solid var(--pencil); }
+.language-choice.on::after { content: "✓"; font-family: "Woodrail Icons", "Nunito", sans-serif; margin-left: 8px; }
 .menu-item:hover { background: rgba(255, 255, 255, 0.4); }
 .menu-item:disabled { opacity: 1; color: rgba(42, 26, 14, 0.45); cursor: default; }
 /* Between the menu's groups (playing, settings, help, leaving, the bug report): a pencil line ruled across. */

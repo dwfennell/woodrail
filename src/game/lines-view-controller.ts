@@ -17,6 +17,7 @@ import type { Progress } from "./progress";
 import { legFromCursor, viaLegs } from "./route-path";
 import { stripCars } from "./train-strip";
 import { lostStopName, routeStops } from "./route-stops";
+import { tr } from "../i18n";
 
 export interface LinesViewHost {
   readonly game: Game;
@@ -177,7 +178,7 @@ export class LinesViewController {
     const rows = linesHere(id, this.hereLines(id));
     if (this.hereTrain !== -1 && !rows.some((r) => r.trains.some((t) => t.engine === this.hereTrain))) this.hereTrain = -1;
     if (rows.length > 0) {
-      box.append(Object.assign(document.createElement("div"), { className: "route-hint here-title", textContent: "Lines here" }));
+      box.append(Object.assign(document.createElement("div"), { className: "route-hint here-title", textContent: tr("Lines here") }));
       const list = document.createElement("div");
       list.className = "here-rows";
       for (const r of rows) list.append(this.hereRow(r));
@@ -185,8 +186,8 @@ export class LinesViewController {
     }
     const add = document.createElement("button");
     add.className = "chip text route-new-here";
-    add.textContent = "New route from here";
-    add.title = "The nearest train with no line plans a route, starting here";
+    add.textContent = tr("New route from here");
+    add.title = tr("The nearest train with no line plans a route, starting here");
     add.addEventListener("click", () => this.newRouteFrom(id));
     box.append(add);
     if (this.hereTrain !== -1) this.showHereDetail();

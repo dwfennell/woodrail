@@ -24,9 +24,10 @@ import { cardView, describeThings, learnGift, takeCard } from "./rewards";
 import { placeName } from "./route-stops";
 import type { RuinsController } from "./ruins-controller";
 import { needCount, needMet, seenOf, TECHS, techOf, unlocksOf } from "./tech";
-import { isFree, isGift, ruleOf } from "./things";
+import { isFree, isGift, thingName } from "./things";
 import type { TownCardController } from "./town-card-controller";
 import { applyCranes } from "./upgrades";
+import { type Msg } from "../i18n";
 
 /** A blueprint's requirement in words, a count of goods with its icon: "20🪨 stone delivered". */
 export function describeNeed(n: Need): string {
@@ -63,6 +64,9 @@ export interface ResearchHost extends AppContext {
  *
  * Made where `boot()` made these, after the workshop panel.
  */
+/** For a tray item made only to have its picture drawn: never shown. */
+const NO_LABEL = "" as Msg;
+
 export class ResearchController {
   private pillKeyShown = "";
   private pillFor: unknown = null;
@@ -83,10 +87,10 @@ export class ResearchController {
     needPictures: (keys) =>
       this.host.wantPictures(
         keys.flatMap((k): TrayItem[] => {
-          if (k.startsWith("prop:")) return [{ kind: "prop", asset: k.slice(5), label: "" }];
+          if (k.startsWith("prop:")) return [{ kind: "prop", asset: k.slice(5), label: NO_LABEL }];
           if (k.startsWith("train:")) return TRAIN_ITEMS.filter((t) => trayKey(t) === k);
           const type = k.slice(6) as PieceTypeId;
-          return k.startsWith("piece:") && kitOf(type) ? [{ kind: "piece", type, label: "" }] : [];
+          return k.startsWith("piece:") && kitOf(type) ? [{ kind: "piece", type, label: NO_LABEL }] : [];
         }),
         "board",
       ),
@@ -190,7 +194,7 @@ export class ResearchController {
     if (id === "vans") host.syncVans();
     if (id === "buses") host.syncBuses();
     if (id === "tunnels") game.setTunnels(true);
-    const makes = unlocksOf(id).filter((t) => !isGift(t) && !isFree(t)).map((t) => ruleOf(t)!.label);
+    const makes = unlocksOf(id).filter((t) => !isGift(t) && !isFree(t)).map(thingName);
     const t = techOf(id)!;
     // Signals bring a second engine (into the toy box): a passing loop with signals lets two trains share the line.
     const gift = learnGift(progress, id);

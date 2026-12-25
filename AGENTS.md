@@ -34,6 +34,18 @@ The game should cost close to nothing when nothing is happening, and only pay fo
 - **Memory is a budget too** (a phone kills the tab at a few hundred MB). three keeps every vertex array after upload: mark static geometry that's only drawn with `gpuOnly` (`src/render/gpu-only.ts`; `pickable` if a raycast hits it), and don't keep two copies of a model. Measure with `node tools/perf/memory.mjs` (the JS heap's own count misses typed arrays; see `docs/agents/perf.md`, Memory); `npm run perf:memory` holds it to budgets.
 - **Not while paused or idle.** A paused game, or one with nothing moving, should cost next to nothing: no placing objects that haven't moved, no re-uploading buffers that haven't changed, no saving what hasn't changed.
 
+## Languages: every word a player reads goes through `tr`
+
+The game is played in German, French and Spanish as well as English (offered to players once the whole game is in them).
+
+- **New or changed text** is said with `tr("Loading at {place}", { place })` (`src/i18n/index.ts`: whole sentences, `trn`
+  for numbers, `msg` and `say` for tables), and **translated in the same change** in every file in `src/i18n/lang/`.
+  `npm test` fails on words written straight into the code, and on a sentence a language lacks; `npm run i18n -- --todo de`
+  lists them. How, and the words to use: `docs/agents/languages.md`.
+- **Old text not moved yet** is listed in `scripts/i18n/unmoved.json`. Change one of those, and it moves to `tr` with the
+  change. Never add to the list.
+- Words no player sees (a profiler's label) say so: `// not shown: <why>` above them.
+
 ## Testing: check the player's path, end to end
 
 A feature works only if a player can reach it and it pays off. (A restored old farm once shipped that couldn't farm: the play-through skipped the "Open a …" goals and the e2e stopped at the restore button.)

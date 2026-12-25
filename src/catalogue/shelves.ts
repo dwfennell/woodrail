@@ -1,3 +1,5 @@
+import { type Msg, msg } from "../i18n";
+
 /**
  * Which catalogue models the tray offers as props, and where: tab → shelves → asset ids. An asset not listed here
  * isn't in the game yet — see the sandbox assets design's "Deferred" list: roads (waiting for the road system), tunnels
@@ -5,23 +7,23 @@
  * sky (clouds, rainbow, sun and moon).
  */
 export interface PropShelf {
-  label: string;
+  label: Msg;
   assets: readonly string[];
 }
 
 export interface PropTab {
   id: string;
-  label: string;
+  label: Msg;
   shelves: readonly PropShelf[];
 }
 
 export const PROP_TABS: readonly PropTab[] = [
   {
     id: "buildings",
-    label: "Buildings",
+    label: msg("Buildings"),
     shelves: [
       {
-        label: "Railway",
+        label: msg("Railway"),
         assets: [
           "bldg-country-halt",
           "bldg-mountain-station",
@@ -45,7 +47,7 @@ export const PROP_TABS: readonly PropTab[] = [
         ],
       },
       {
-        label: "Houses & shops",
+        label: msg("Houses & shops"),
         assets: [
           "bldg-townhouse",
           "bldg-thatched-cottage",
@@ -60,23 +62,23 @@ export const PROP_TABS: readonly PropTab[] = [
           "bldg-cottage-row", "bldg-apartment-block", "bldg-bakery", "bldg-cafe", "bldg-post-office", "bldg-toy-shop", "bldg-market-stall", "bldg-ice-cream-kiosk", "bldg-petrol-station"],
       },
       {
-        label: "Town",
+        label: msg("Town"),
         assets: ["bldg-town-hall", "bldg-library", "bldg-college", "bldg-market-hall", "bldg-church", "bldg-school", "bldg-hospital", "bldg-fire-station", "bldg-police-station", "bldg-lighthouse", "bldg-control-tower"],
       },
       {
-        label: "Farm & industry",
+        label: msg("Farm & industry"),
         assets: ["bldg-farmhouse", "bldg-red-barn", "bldg-silo", "bldg-windmill", "bldg-watermill", "bldg-dairy", "bldg-sawmill", "bldg-factory", "bldg-warehouse"],
       },
       // Grand projects (spec 2026-11-05): each at every build stage. In Game mode they're built from a City ★'s card.
-      { label: "Grand projects", assets: ([["grand-exhibition", 4], ["grand-cathedral", 4], ["grand-royal-train", 3], ["grand-flyer", 3], ["grand-central", 3], ["grand-ferris-wheel", 3]] as const).flatMap(([p, n]) => Array.from({ length: n + 1 }, (_, i) => `${p}-${i}`)) },
+      { label: msg("Grand projects"), assets: ([["grand-exhibition", 4], ["grand-cathedral", 4], ["grand-royal-train", 3], ["grand-flyer", 3], ["grand-central", 3], ["grand-ferris-wheel", 3]] as const).flatMap(([p, n]) => Array.from({ length: n + 1 }, (_, i) => `${p}-${i}`)) },
     ],
   },
   {
     id: "nature",
-    label: "Nature",
+    label: msg("Nature"),
     shelves: [
       {
-        label: "Trees",
+        label: msg("Trees"),
         assets: [
           "scene-lollipop-tree",
           "scene-cone-fir",
@@ -91,20 +93,20 @@ export const PROP_TABS: readonly PropTab[] = [
           "scene-cactus",
         ],
       },
-      { label: "Plants & flowers", assets: ["scene-bush-trio", "scene-hedge", "scene-flower-bed", "scene-tulip-row", "scene-toadstool", "scene-pumpkin-patch"] },
-      { label: "Rocks & water", assets: ["scene-rocks", "scene-mountain", "scene-cliff", "scene-waterfall", "scene-lily-pond", "scene-river-bend", "scene-beach"] },
-      { label: "Farm", assets: ["scene-crop-rows", "scene-haystacks", "scene-scarecrow", "scene-beehives"] },
-      { label: "Outdoors", assets: ["scene-big-top", "scene-tent", "scene-campfire", "scene-picnic", "scene-snowman"] },
+      { label: msg("Plants & flowers"), assets: ["scene-bush-trio", "scene-hedge", "scene-flower-bed", "scene-tulip-row", "scene-toadstool", "scene-pumpkin-patch"] },
+      { label: msg("Rocks & water"), assets: ["scene-rocks", "scene-mountain", "scene-cliff", "scene-waterfall", "scene-lily-pond", "scene-river-bend", "scene-beach"] },
+      { label: msg("Farm"), assets: ["scene-crop-rows", "scene-haystacks", "scene-scarecrow", "scene-beehives"] },
+      { label: msg("Outdoors"), assets: ["scene-big-top", "scene-tent", "scene-campfire", "scene-picnic", "scene-snowman"] },
       // The secret sites (Game mode hides them on the map): each before it's found and after.
-      { label: "Secrets", assets: [...["secret-lost-mine", "secret-castle", "secret-lake", "secret-shipwreck", "secret-stones", "secret-footprint", "secret-summit"].flatMap((id) => [`${id}-hidden`, id]), "secret-stones-midsummer", "secret-summit-1", "secret-summit-2", "secret-summit-3", "secret-summit-4"] },
+      { label: msg("Secrets"), assets: [...["secret-lost-mine", "secret-castle", "secret-lake", "secret-shipwreck", "secret-stones", "secret-footprint", "secret-summit"].flatMap((id) => [`${id}-hidden`, id]), "secret-stones-midsummer", "secret-summit-1", "secret-summit-2", "secret-summit-3", "secret-summit-4"] },
     ],
   },
   {
     id: "town",
-    label: "Town",
+    label: msg("Town"),
     shelves: [
       {
-        label: "Street",
+        label: msg("Street"),
         assets: [
           "scene-street-lamp",
           "scene-bench",
@@ -120,16 +122,16 @@ export const PROP_TABS: readonly PropTab[] = [
           "scene-bunting",
         ],
       },
-      { label: "Park", assets: ["scene-fountain", "scene-bandstand", "scene-playground", "scene-park-gate", "scene-statue"] },
-      { label: "Fences & walls", assets: ["scene-picket-fence", "scene-rail-fence", "scene-stone-wall", "scene-farm-gate", "scene-stile"] },
+      { label: msg("Park"), assets: ["scene-fountain", "scene-bandstand", "scene-playground", "scene-park-gate", "scene-statue"] },
+      { label: msg("Fences & walls"), assets: ["scene-picket-fence", "scene-rail-fence", "scene-stone-wall", "scene-farm-gate", "scene-stile"] },
     ],
   },
   {
     id: "vehicles",
-    label: "Vehicles",
+    label: msg("Vehicles"),
     shelves: [
       {
-        label: "Road",
+        label: msg("Road"),
         assets: [
           "veh-family-car",
           "veh-taxi",
@@ -149,7 +151,7 @@ export const PROP_TABS: readonly PropTab[] = [
         ],
       },
       {
-        label: "Work",
+        label: msg("Work"),
         assets: [
           "veh-fire-engine",
           "veh-tow-truck",
@@ -165,21 +167,21 @@ export const PROP_TABS: readonly PropTab[] = [
           "veh-road-roller",
         ],
       },
-      { label: "Boats", assets: ["veh-rowing-boat", "veh-sailing-boat", "veh-fishing-boat", "veh-tugboat", "veh-paddle-steamer", "veh-car-ferry", "veh-cargo-ship", "veh-submarine"] },
-      { label: "River and sea", assets: ["water-river-tug", "water-barge", "water-barge-logs", "water-barge-stone", "water-barge-ore", "water-barge-coal", "water-barge-grain", "water-cargo-ship", "water-train-ferry", "water-landing", "water-ferry-slip", "water-boatyard", "water-shipyard", "water-tug-frame", "water-tug-planked", "water-ship-frame", "water-ship-planked"] },
-      { label: "Air", assets: ["veh-propeller-plane", "veh-seaplane", "veh-helicopter", "veh-hot-air-balloon", "veh-airship", "veh-rocket-pad", "veh-space-shuttle"] },
+      { label: msg("Boats"), assets: ["veh-rowing-boat", "veh-sailing-boat", "veh-fishing-boat", "veh-tugboat", "veh-paddle-steamer", "veh-car-ferry", "veh-cargo-ship", "veh-submarine"] },
+      { label: msg("River and sea"), assets: ["water-river-tug", "water-barge", "water-barge-logs", "water-barge-stone", "water-barge-ore", "water-barge-coal", "water-barge-grain", "water-cargo-ship", "water-train-ferry", "water-landing", "water-ferry-slip", "water-boatyard", "water-shipyard", "water-tug-frame", "water-tug-planked", "water-ship-frame", "water-ship-planked"] },
+      { label: msg("Air"), assets: ["veh-propeller-plane", "veh-seaplane", "veh-helicopter", "veh-hot-air-balloon", "veh-airship", "veh-rocket-pad", "veh-space-shuttle"] },
     ],
   },
   {
     id: "life",
-    label: "People & animals",
+    label: msg("People & animals"),
     shelves: [
       {
-        label: "Railway people",
+        label: msg("Railway people"),
         assets: ["life-driver", "life-conductor", "life-station-master", "life-guard", "life-porter", "life-signal-operator", "life-traveller", "life-tourist"],
       },
       {
-        label: "Townsfolk",
+        label: msg("Townsfolk"),
         assets: [
           "life-family",
           "life-child-balloon",
@@ -198,9 +200,9 @@ export const PROP_TABS: readonly PropTab[] = [
           "life-band",
         ],
       },
-      { label: "Farm animals", assets: ["life-cow", "life-sheep", "life-pig", "life-horse", "life-goat", "life-chickens", "life-ducks", "life-geese", "life-dog", "life-cat"] },
+      { label: msg("Farm animals"), assets: ["life-cow", "life-sheep", "life-pig", "life-horse", "life-goat", "life-chickens", "life-ducks", "life-geese", "life-dog", "life-cat"] },
       {
-        label: "Wild animals",
+        label: msg("Wild animals"),
         assets: [
           "life-rabbit",
           "life-fox",
@@ -223,12 +225,12 @@ export const PROP_TABS: readonly PropTab[] = [
   },
   {
     id: "machines",
-    label: "Machines",
+    label: msg("Machines"),
     shelves: [
       // The machines that carry their own track are kit pieces (src/track/kits.ts), real track trains use; those still
       // to be made into kits are held back (see RAIL_HELD_BACK).
       {
-        label: "Railway & yard",
+        label: msg("Railway & yard"),
         assets: [
           "mech-magnet-crane",
           "mech-lever-frame",

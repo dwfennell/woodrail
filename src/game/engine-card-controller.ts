@@ -36,6 +36,7 @@ import { techOf } from "./tech";
 import { costText, engineThing, LOOK_TECH, ruleOf } from "./things";
 import { carLoadWords, trainSummary, type SummaryCar } from "./train-summary";
 import { DEPOT_NAMES } from "./world";
+import { mid, say, tr } from "../i18n";
 
 /** Since when the open engine has stood at a stop (−1: it isn't): Leave now shows after LEAVE_SHOW_MS. */
 const LEAVE_SHOW_MS = 1200;
@@ -79,6 +80,8 @@ export class EngineCardController {
   private readonly viewBlocker: { shown: Blocker | null; next: Blocker | null } = { shown: null, next: null };
   /** A place the status shown says isn't on the train's line (it keeps goods that place takes): "Add …" offers it. */
   viewAddStop = -1;
+  /** The status shown says the train's stuck (`engineView`'s `says`). */
+  private viewStuck = false;
   /** The red signal the open engine stands at (its joint end), shown by Signal and tinted; −1: none. */
   viewWaitAt = -1;
 
@@ -438,10 +441,10 @@ export class EngineCardController {
     const nameOf = (id: number) => {
       const d = game.economy.depot(id);
       const stop = routeStops(game.world).find((st) => st.depotId === id);
-      if (d?.role === "town") return stop?.name ?? "the station";
+      if (d?.role === "town") return stop?.name ?? tr("the station");
       // ("the sawmill 2", but "the Rookhurst landing": a town's name keeps its capital.)
-      const name = stop?.name ?? (d ? placeName(game.world, d.id) : "depot");
-      return d && name.startsWith(DEPOT_NAMES[d.role]) ? `the ${name[0].toLowerCase()}${name.slice(1)}` : `the ${name}`;
+      const name = stop?.name ?? (d ? placeName(game.world, d.id) : tr("depot"));
+      return tr("the {place}", { place: d && name.startsWith(say(DEPOT_NAMES[d.role])) ? mid(name) : name });
     };
     // A status shows once it's held a moment (a train being worked at the end of the line passes through several).
     const now = performance.now();
@@ -453,12 +456,13 @@ export class EngineCardController {
       this.viewStatus.since = now;
     }
     // ("Starting" shows at once: it answers the Go just pressed.)
-    if (opened || latest === "Starting" || now - this.viewStatus.since >= STATUS_HOLD_MS) this.viewStatus.shown = latest;
+    if (opened || view.says === "starting" || now - this.viewStatus.since >= STATUS_HOLD_MS) this.viewStatus.shown = latest;
     const status = this.viewStatus.shown;
     // (Show and the fix go with the status they belong to: the blocker of the status shown.)
     if (status === latest) {
       this.viewBlocker.shown = view.blocker;
       this.viewAddStop = view.addStop ?? -1;
+      this.viewStuck = view.says === "stuck";
     }
     const b = this.viewBlocker.shown;
     hud.setBlocker(!!b, b && b.car < 0 ? "points" : "train");
@@ -473,7 +477,7 @@ export class EngineCardController {
     // A line with a train too many: Remove beside the status (with the status it belongs to).
     if (status === latest) hud.setCrowded(!!view.crowded);
     // (A train in the way, and a crane train on the map to lift it off: Send the crane.)
-    hud.setSendCrane(!!b && b.car >= 0 && status.startsWith("Stuck") && game.economy.breakdown.canLift(b.car, carId) && !game.economy.breakdown.jobFor(b.car));
+    hud.setSendCrane(!!b && b.car >= 0 && this.viewStuck && game.economy.breakdown.canLift(b.car, carId) && !game.economy.breakdown.jobFor(b.car));
     // The engine's own front, as a screen direction (degrees clockwise from right).
     const snap = game.snapshot;
     let angle = 0;
