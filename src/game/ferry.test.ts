@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { isWater, SURF_SEA } from "../landscape";
 import { ACCELERATION } from "../sim";
 import { appendPiece, connectorRef } from "../track";
-import { deckSlide, Ferries, FERRY_AWAY, FERRY_BOARD, FERRY_SAIL, ferryPose, slipWhy, SLIP_LENGTH } from "./ferry";
+import { CELL, coastOf, farAlong, farDistance, PLOT_COLS, PLOT_ROWS, shoreLine, type Landscape } from "../landscape";
+import { deckSlide, Ferries, FERRY_AWAY, FERRY_BOARD, FERRY_SAIL, ferryPose, ferryWay, slipWhy, SLIP_LENGTH } from "./ferry";
 import { siteWhy } from "./industries";
 import { Progress } from "./progress";
 import { PRICES } from "./towns";
@@ -133,5 +134,33 @@ describe("the train ferry", () => {
     const d = Math.hypot(halfway.x - at.x, halfway.z - at.z);
     expect(d).toBeGreaterThan(0);
     expect(Math.atan2(halfway.z - at.z, halfway.x - at.x)).toBeCloseTo(pose.heading, 5);
+  });
+
+  it("with the far shore ahead, turns along the strait and never sails over its land (spec 2026-12-24-far-shore.md)", () => {
+    for (let seed = 1; seed <= 24; seed++) {
+      const c = coastOf(seed);
+      const across = c.side === "n" || c.side === "s";
+      const heading = c.side === "s" ? Math.PI / 2 : c.side === "n" ? -Math.PI / 2 : c.side === "e" ? 0 : Math.PI;
+      const land = { coast: c } as Landscape;
+      const span = across ? PLOT_COLS : PLOT_ROWS;
+      let bent = 0;
+      for (let a = (farAlong(c) - 1) * span; a < (farAlong(c) + 3) * span; a += 5) {
+        // A slip with its end at the shore, as a dropped one stands.
+        const shore = shoreLine(c, a) * CELL;
+        const back = c.side === "s" || c.side === "e" ? shore - SLIP_LENGTH : shore + SLIP_LENGTH;
+        const pose = { x: across ? (a + 0.5) * CELL : back, z: across ? back : (a + 0.5) * CELL, heading };
+        const way = ferryWay(land, pose);
+        if (way.turn !== 0) bent++;
+        for (let t = 0; t <= FERRY_SAIL; t += 0.25) {
+          const p = ferryPose(pose, { slip: 0, phase: "out", t, cars: [] }, 0, way);
+          expect(farDistance(c, Math.floor(p.x / CELL), Math.floor(p.z / CELL)), `seed ${seed} at ${a}, ${t} s`).toBeLessThanOrEqual(0);
+        }
+        // Back the way it went, ending at its slip.
+        const home = ferryPose(pose, { slip: 0, phase: "back", t: FERRY_SAIL, cars: [] }, 0, way);
+        const berth = ferryPose(pose, null);
+        expect(Math.hypot(home.x - berth.x, home.z - berth.z)).toBeLessThan(0.01);
+      }
+      expect(bent, `seed ${seed}`).toBeGreaterThan(2);
+    }
   });
 });

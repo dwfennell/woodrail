@@ -31,8 +31,7 @@ import { statusOf, TownLife } from "./game/town-life";
 import { DeliveryVans } from "./game/delivery-vans";
 import { Buses } from "./game/buses";
 import { TownCars } from "./game/town-cars";
-import { plotPrice } from "./game/towns";
-import { hasBank } from "./game/places";
+import { landPrice } from "./game/land-price";
 import { firstFoodNews } from "./game/food-text";
 import { deliveredAll, deliveredSoFar, describeThings, firstLoadsNews, FIRST_FLOUR_BONUS, firstTimeGift, flourBefore, offerOnGrowth, payDelivery, redrawOldOffers } from "./game/rewards";
 import { landmarkOf, schoolTakesFor, placedSchools, schoolGrade } from "./game/landmarks";
@@ -673,7 +672,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   /** The Add land card as things stand: the plot chosen, its price and the coins (src/ui/land-card.ts). */
   function landView(): LandView {
     const game_ = mode === "game";
-    const view: LandView = { job: "add", coins: game_ ? progress.coins : null, note: landNote, plot: null, price: game_ ? plotPrice(game.landscape.grid.plots.length, hasBank(game.landscape)) : null, square: null, steps: [] };
+    const view: LandView = { job: "add", coins: game_ ? progress.coins : null, note: landNote, plot: null, price: game_ ? landPrice(game.landscape, chosen) : null, square: null, steps: [] };
     if (chosen) view.plot = landFacts(landForSale(game.landscape, chosen.px, chosen.pz));
     else view.note ??= ADD_LAND_TEXT;
     return view;
@@ -786,7 +785,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   function buyLand(): void {
     if (!chosen) return;
     // Game mode: land costs coins.
-    const price = plotPrice(game.landscape.grid.plots.length, hasBank(game.landscape));
+    const price = landPrice(game.landscape, chosen);
     if (mode === "game") {
       if (progress.coins < price) {
         hud.toast(`That land costs ${price} coins: you have ${progress.coins}. Towns pay for deliveries`, false, 3600);

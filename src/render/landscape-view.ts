@@ -17,6 +17,7 @@ import {
   Sprite,
   SpriteMaterial,
   SRGBColorSpace,
+  Vector2,
   type Camera,
   type InstancedMesh,
   type Material,
@@ -60,6 +61,7 @@ import { RISER_HEIGHT } from "../track";
 import type { Layout } from "../track";
 import { drawSign, iconFontReady, loadIconFont, sameBadge, type SignBadge } from "./town-sign";
 import { pegKey, type PegRow } from "../game/line-pegs";
+import { farShoreLoops } from "../landscape/outline";
 import { SIGN_HEIGHT, SIGN_THICKNESS, SIGN_WIDTH, SIGN_Y, signPose, STATION_ROOF_TOP } from "../landscape/sign";
 import { Batcher } from "./dressing/batcher";
 import { buildBlocks, type BlockInstanceRef } from "./dressing/blocks";
@@ -738,6 +740,8 @@ export class LandscapeView {
       for (const p of pts) shape.lineTo(p.a, p.b);
       shape.lineTo(pts[pts.length - 1].a, far);
       shape.lineTo(pts[0].a, far);
+      // The far shore's land isn't under it: a hole its shape, so it's seen over the water before its plots are drawn.
+      for (const loop of farShoreLoops(c)) shape.holes.push(new Path(loop.map((q) => (across ? new Vector2(q.x, q.z) : new Vector2(q.z, q.x)))));
       const g = new ShapeGeometry(shape);
       // Shape (x, y) to the ground: along the coast and out to sea, lying flat.
       const pos = g.attributes.position;

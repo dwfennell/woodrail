@@ -31,6 +31,8 @@ import {
   PLOT_DEPTH,
   plotKey,
   plotSlotOf,
+  farPlot,
+  farPlots,
   seaPlot,
   START_REGION,
   SURF_GRASS,
@@ -593,29 +595,51 @@ export function freshGameWorld(random: () => number = Math.random, map: Hillines
   return createWorld(seed, true, true, true, map);
 }
 
-/** Plots that can be added to the world: those sharing an edge with land it has (not the open sea). */
+/**
+ * May the far shore's plots be bought? Once the map has one of them (the Bridge to the Far Shore gives the first:
+ * game/far-bridge.ts); on a Sandbox map, which has no wonders, always.
+ */
+export const farOpen = (land: Landscape): boolean => !!land.siteless || farPlots(land.coast ?? null).some((p) => land.grid.hasPlot(p.px, p.pz));
+
+/** Plots that can be added to the world: those sharing an edge with land it has (not the open sea, nor a far shore not reached: `farOpen`). */
 export function plotsForSale(land: Landscape): PlotCoord[] {
   const g = land.grid;
+  const coast = land.coast ?? null;
+  const far = farOpen(land);
   const out = new Map<number, PlotCoord>();
   for (const p of g.plots) {
     for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const q = { px: p.px + dx, pz: p.pz + dz };
-      if (!g.hasPlot(q.px, q.pz) && !seaPlot(land.coast ?? null, q.px, q.pz)) out.set(plotKey(q.px, q.pz), q);
+      if (!g.hasPlot(q.px, q.pz) && (!seaPlot(coast, q.px, q.pz) || (far && farPlot(coast, q.px, q.pz)))) out.set(plotKey(q.px, q.pz), q);
     }
   }
   return [...out.values()];
 }
 
+/** Is the far shore seen: is there land on the coast to see it from? */
+export function farSeen(land: Landscape): boolean {
+  const c = land.coast;
+  if (!c) return false;
+  return land.grid.plots.some((p) => (c.side === "n" || c.side === "s" ? p.pz : p.px) === c.plot || farPlot(c, p.px, p.pz));
+}
+
 /**
  * Plots shown around the world but not in it: every plot within one of the world's land (so any gap inside its
- * bounding box is filled too, and the scenery beyond starts on a rectangle).
+ * bounding box is filled too, and the scenery beyond starts on a rectangle); and with land on the coast, on out past the
+ * far shore, so all of it is seen over the water (docs/superpowers/specs/2026-12-24-far-shore.md).
  */
 export function plotsAround(land: Landscape): PlotCoord[] {
   const g = land.grid;
-  const px0 = Math.min(...g.plots.map((p) => p.px)) - 1;
-  const pz0 = Math.min(...g.plots.map((p) => p.pz)) - 1;
-  const px1 = Math.max(...g.plots.map((p) => p.px)) + 1;
-  const pz1 = Math.max(...g.plots.map((p) => p.pz)) + 1;
+  let px0 = Math.min(...g.plots.map((p) => p.px)) - 1;
+  let pz0 = Math.min(...g.plots.map((p) => p.pz)) - 1;
+  let px1 = Math.max(...g.plots.map((p) => p.px)) + 1;
+  let pz1 = Math.max(...g.plots.map((p) => p.pz)) + 1;
+  for (const p of farSeen(land) ? farPlots(land.coast!) : []) {
+    px0 = Math.min(px0, p.px);
+    pz0 = Math.min(pz0, p.pz);
+    px1 = Math.max(px1, p.px);
+    pz1 = Math.max(pz1, p.pz);
+  }
   const out: PlotCoord[] = [];
   for (let pz = pz0; pz <= pz1; pz++) for (let px = px0; px <= px1; px++) if (!g.hasPlot(px, pz)) out.push({ px, pz });
   return out;
@@ -738,11 +762,11 @@ export function hasLandForSale(land: Landscape, px: number, pz: number): boolean
 /**
  * Buy a plot: its land joins the world, with station and depot pieces on its towns and depots. Returns the new plot's
  * slot and its towns' and depots' ids, or null if the plot can't be bought (already owned, or not beside the world's
- * land).
+ * land). `given`: not bought but the far shore's first plot, which comes with its bridge.
  */
-export function unlockPlot(world: World, px: number, pz: number): { slots: number[]; towns: number[]; depots: number[]; sites: number[] } | null {
+export function unlockPlot(world: World, px: number, pz: number, given = false): { slots: number[]; towns: number[]; depots: number[]; sites: number[] } | null {
   const land = world.landscape;
-  if (land.grid.hasPlot(px, pz) || !plotsForSale(land).some((p) => p.px === px && p.pz === pz)) return null;
+  if (land.grid.hasPlot(px, pz) || (!given && !plotsForSale(land).some((p) => p.px === px && p.pz === pz))) return null;
   const part = landForSale(land, px, pz);
   forSale.get(land)!.delete(plotKey(px, pz));
   const townBase = land.towns.length;

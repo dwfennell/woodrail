@@ -144,7 +144,7 @@ function seaPath(land: Landscape, to: { x: number; z: number }, seaOnly = false)
       for (let j = i; j !== -1; j = from[j]) cells.push(j);
       const pts = cells.map((j) => ({ x: g.centreX(g.colOf(j)), z: g.centreZ(g.rowOf(j)) }));
       // In from beyond: past the edge of the land, or further out to sea.
-      const away = exit.dc !== 0 || exit.dr !== 0 ? exit : seaward(land);
+      const away = exit.dc !== 0 || exit.dr !== 0 ? exit : seaward(land, g.colOf(i), g.rowOf(i));
       pts.unshift({ x: pts[0].x + away.dc * CELL * 6, z: pts[0].z + away.dr * CELL * 6 });
       return pts;
     }
@@ -228,18 +228,17 @@ export function harbourWays(land: Landscape, layout: Layout | null, pose: Pose, 
   return { in: way, out: [{ x: b.x, z: b.z }, ...smooth([b.depart, ...outPath.reverse()])], berth: b };
 }
 
-/** Which way the open sea is (a step in squares). */
-function seaward(land: Landscape): { dc: number; dr: number } {
-  switch (land.coast?.side) {
-    case "n":
-      return { dc: 0, dr: -1 };
-    case "e":
-      return { dc: 1, dr: 0 };
-    case "w":
-      return { dc: -1, dr: 0 };
-    default:
-      return { dc: 0, dr: 1 };
-  }
+/**
+ * Which way the open sea is from a square of it (a step in squares): straight out from the mainland, or by the far shore,
+ * the way with the most water ahead (straight out from the mainland's side of the strait leads to its beach).
+ */
+function seaward(land: Landscape, col: number, row: number): { dc: number; dr: number } {
+  const c = land.coast;
+  const out = c?.side === "n" ? { dc: 0, dr: -1 } : c?.side === "e" ? { dc: 1, dr: 0 } : c?.side === "w" ? { dc: -1, dr: 0 } : { dc: 0, dr: 1 };
+  if (!c) return out;
+  const clear = (d: { dc: number; dr: number }) => shoreDistance(c, col + d.dc * 6, row + d.dr * 6);
+  if (clear(out) <= -2) return out;
+  return DIRS.map(([dc, dr]) => ({ dc, dr })).reduce((best, d) => (clear(d) < clear(best) ? d : best), out);
 }
 
 /** Rounded corners (`passes` passes of corner cutting, one by default), keeping the ends. Boats' ways use two. */

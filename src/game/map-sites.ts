@@ -12,6 +12,8 @@ import {
   PLOT_COLS,
   PLOT_ROWS,
   reachable,
+  farPlot,
+  farTowns,
   shoreDistance,
   SITE_TOWN_SPACING,
   siteRoomIn,
@@ -552,7 +554,10 @@ export function addPlotExtras(land: Landscape, px: number, pz: number, sites = t
   // A town first, near the water (a harbour town by the sea), if the plot gets one and its site still fits beside it:
   // else the town tries its next best spot, and then gives way to the site (every plot has a site).
   let first: MapSite | null = null;
-  if (random() < chance) {
+  // (The far shore: its own number of towns, whether or not an old industry fits beside one.)
+  if (farPlot(land.coast ?? null, px, pz)) {
+    for (let n = farTowns(land.coast!, px, pz); n > 0; n--) addTown(0);
+  } else if (random() < chance) {
     for (let skip = 0; skip < TOWN_TRIES && !first; skip++) {
       const keep = snapshotRegion(land);
       if (!addTown(skip)) break;

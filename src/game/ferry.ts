@@ -1,5 +1,5 @@
 import { CARGO_KINDS, canCarry, type CargoKind } from "../economy";
-import { SURF_SEA, type Landscape } from "../landscape";
+import { CELL, farDistance, farPlots, PLOT_DEPTH, PLOT_WIDTH, SURF_SEA, type Coast, type Landscape } from "../landscape";
 import type { Pose } from "../track";
 import { depotPoint } from "./harbours";
 import type { Progress } from "./progress";
@@ -66,17 +66,75 @@ export function slipWhy(land: Landscape, pose: Pose): string | null {
   return sea >= 2 ? null : "A ferry slip goes on the shore, its end at the open sea";
 }
 
-/** Where the ferry is on a trip (world) and which way it faces: tied up at its slip, or out to sea along the slip's line. */
-export function ferryPose(pose: Pose, trip: FerryTrip | null, extra = 0): { x: number; z: number; heading: number; shown: boolean; out: number } {
+/** Where a ferry turns to go along the strait before the far shore: this far out from its berth, on a bend this wide (mm). */
+const TURN_AT = 140;
+const TURN_R = 300;
+/** The furthest it sails that way (it goes on to the strait's end, if that's nearer). */
+const STRAIT_OUT = 2600;
+
+/** A ferry's way out from its slip: how far it sails, and which side it turns to (0: straight out). */
+export interface FerryWay {
+  readonly length: number;
+  readonly turn: -1 | 0 | 1;
+}
+
+const STRAIGHT_OUT: FerryWay = { length: FERRY_OUT, turn: 0 };
+
+/** Where along a way out a ferry `d` mm from its berth is, and its heading. */
+function along(pose: Pose, way: FerryWay, d: number): { x: number; z: number; heading: number } {
   const at = depotPoint(pose, FERRY_AT, 0);
   const c = Math.cos(pose.heading);
   const s = Math.sin(pose.heading);
-  if (!trip || trip.phase === "in" || trip.phase === "off") return { ...at, heading: pose.heading, shown: true, out: 0 };
+  const place = (t: number, l: number, turned: number) => ({ x: at.x + c * t - s * l * way.turn, z: at.z + s * t + c * l * way.turn, heading: pose.heading + turned * way.turn });
+  if (way.turn === 0 || d <= TURN_AT) return { x: at.x + c * d, z: at.z + s * d, heading: pose.heading };
+  const a = (d - TURN_AT) / TURN_R;
+  if (a < Math.PI / 2) return place(TURN_AT + TURN_R * Math.sin(a), TURN_R * (1 - Math.cos(a)), a);
+  return place(TURN_AT + TURN_R, TURN_R + (d - TURN_AT - (TURN_R * Math.PI) / 2), Math.PI / 2);
+}
+
+/**
+ * The way out to sea from a slip: straight out, or, with the far shore ahead (spec 2026-12-24-far-shore.md), round to
+ * run along the strait before it, to whichever side has the open sea nearer.
+ */
+export function ferryWay(land: Landscape, pose: Pose): FerryWay {
+  const c = land.coast;
+  if (!c) return STRAIGHT_OUT;
+  /** Is there room for the ferry this far along a way: the far shore not within a ferry's half width? */
+  const clear = (way: FerryWay, d: number) => {
+    const p = along(pose, way, d);
+    return farDistance(c, Math.floor(p.x / CELL), Math.floor(p.z / CELL)) <= -1;
+  };
+  let open = true;
+  for (let d = 0; d <= FERRY_OUT + 160 && open; d += CELL) open = clear(STRAIGHT_OUT, d);
+  if (open) return STRAIGHT_OUT;
+  /** How far to the open sea past the far shore's end, turning to this side. */
+  const past = (turn: -1 | 1) => {
+    for (let d = FERRY_OUT; d < 8000; d += CELL) {
+      const p = along(pose, { length: 0, turn }, d);
+      if (!nearStrait(c, p)) return d;
+    }
+    return 8000;
+  };
+  const [left, right] = [past(-1), past(1)];
+  return { length: Math.min(STRAIT_OUT, left, right), turn: left < right ? -1 : 1 };
+}
+
+/** Is a point level with the far shore along the coast (in the strait, or on its land)? */
+function nearStrait(c: Coast, p: { x: number; z: number }): boolean {
+  const plots = farPlots(c);
+  const across = c.side === "n" || c.side === "s";
+  const a = Math.floor(across ? p.x / PLOT_WIDTH : p.z / PLOT_DEPTH);
+  return plots.some((q) => (across ? q.px : q.pz) === a);
+}
+
+/** Where the ferry is on a trip (world) and which way it faces: tied up at its slip, or on its way out to sea (`left` mm of it still to go). */
+export function ferryPose(pose: Pose, trip: FerryTrip | null, extra = 0, way: FerryWay = STRAIGHT_OUT): { x: number; z: number; heading: number; shown: boolean; left: number } {
+  if (!trip || trip.phase === "in" || trip.phase === "off") return { ...depotPoint(pose, FERRY_AT, 0), heading: pose.heading, shown: true, left: way.length };
   const u = trip.phase === "away" ? 1 : Math.min(1, (trip.t + extra) / FERRY_SAIL);
   // Eased: getting going, slowing to the slip.
-  const f = trip.phase === "out" ? u * u : trip.phase === "back" ? 1 - (1 - u) * (1 - u) : 1;
-  const d = trip.phase === "back" ? FERRY_OUT * (1 - f) : FERRY_OUT * f;
-  return { x: at.x + c * d, z: at.z + s * d, heading: pose.heading, shown: trip.phase !== "away", out: d };
+  const f = trip.phase === "out" ? u * u : trip.phase === "back" ? (1 - u) * (1 - u) : 1;
+  const d = way.length * f;
+  return { ...along(pose, way, d), shown: trip.phase !== "away", left: way.length - d };
 }
 
 /** How far the train aboard is from its place on the deck, 1 (standing on the slip) to 0 (on the deck): rolling on or off. */

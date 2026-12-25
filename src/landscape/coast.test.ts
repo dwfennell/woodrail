@@ -27,7 +27,7 @@ describe("the coast", () => {
     expect(generateLandscape(5, { coast: false }).coast).toBeNull();
   });
 
-  it("a coast plot has land, sand and sea; past it is all sea; the start region has none", () => {
+  it("a coast plot has land, sand and sea; past it, off the far shore (far-shore.test.ts), is all sea; the start region has none", () => {
     for (const seed of SEEDS.slice(0, 20)) {
       const start = generateLandscape(seed).grid;
       expect(start.surface.includes(SURF_SEA)).toBe(false);
@@ -48,7 +48,7 @@ describe("the coast", () => {
         if (g.surface[i] === SURF_SEA || g.surface[i] === SURF_SAND) expect(g.height[i]).toBe(0);
       });
       const c = coastOf(seed);
-      const beyond = c.side === "n" || c.side === "s" ? [0, c.plot + (c.side === "s" ? 1 : -1)] : [c.plot + (c.side === "e" ? 1 : -1), 0];
+      const beyond = c.side === "n" || c.side === "s" ? [4, c.plot + (c.side === "s" ? 1 : -1)] : [c.plot + (c.side === "e" ? 1 : -1), 4];
       expect(seaPlot(c, beyond[0], beyond[1])).toBe(true);
       const sea = generatePlot(seed, beyond[0], beyond[1]).grid;
       sea.forEachCell((i) => expect(sea.surface[i]).toBe(SURF_SEA));

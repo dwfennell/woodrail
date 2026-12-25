@@ -1264,7 +1264,7 @@ export class Game {
     if (ships && this.airshipView.update(ships.masts(), ships.phase, ships.radius, ships.height, this.ambientEye, this.paused)) ambient = true;
     const sinceTick = Math.min(2, Math.max(0, this.simSeconds - this.fleet.tickedAt));
     // The train ferries, at their slips or out at sea (nothing to do with no slip on the map: a look at the depots).
-    if (this.ferriesView.update(this.ferries, this.economy, this.layout, this.sim, sinceTick, this.camera, this.ambientEye)) ambient = true;
+    if (this.ferriesView.update(this.ferries, this.landscape, this.economy, this.layout, this.sim, sinceTick, this.camera, this.ambientEye)) ambient = true;
     // The yards: a hull on the ways (placed when its stage changes), a launch sliding into the water (a short flourish),
     // and a launched cargo ship sailing off out to sea (ambient: in view and big enough to see).
     const yards = this.yardsView.update(this as unknown as Waters, this.layout.piecesVersion, this.ambientEye, this.simSeconds);
