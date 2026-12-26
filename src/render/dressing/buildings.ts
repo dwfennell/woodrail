@@ -1,4 +1,4 @@
-import { BoxGeometry, ConeGeometry, Matrix4, CylinderGeometry, ExtrudeGeometry, Shape, SphereGeometry, TorusGeometry, type BufferGeometry, type Material } from "three";
+import { BoxGeometry, ConeGeometry, Matrix4, PlaneGeometry, RingGeometry, ShapeGeometry, CylinderGeometry, ExtrudeGeometry, Shape, SphereGeometry, TorusGeometry, type BufferGeometry, type Material } from "three";
 import { rng } from "../../lib/rng";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { CELL, FEAT_BUILDING, FEAT_NONE, FEAT_STATION, SURF_ROAD, SURF_TOWN, type Landscape, type Shed, type Town } from "../../landscape";
@@ -256,6 +256,117 @@ export function buildTown(land: Landscape, town: Town, mats: Materials, b: Batch
 function pavedPlace(land: Landscape, i: number, mats: Materials, b: Batcher): void {
   const g = land.grid;
   b.add(mats.lacquer("#d8d0bf"), new RoundedBoxGeometry(CELL, 2.4, CELL, 2, 0.6).translate(g.centreX(g.colOf(i)), g.groundY(i) + 1.2, g.centreZ(g.rowOf(i))));
+}
+
+// ————————————————————————————————————————— The town square —————————————————————————————————————————
+
+/**
+ * What stands on a town's square, in its station's frame: `t` along the track, `lateral` out from it toward the town.
+ * `at` is what it is: a part's name, or "peg" for someone out shopping.
+ */
+export interface SquareThing {
+  readonly at: "square-stall" | "square-tree" | "square-pump" | "square-column" | "fountain" | "statue" | "bench" | "planter" | "lamp" | "peg";
+  readonly t: number;
+  readonly lateral: number;
+  readonly yaw: number;
+}
+
+/** From this many buildings a town's square has a fountain or a statue where a village's has its pump. */
+const SQUARE_TOWN = 12;
+/** The square's two halves, either side of the station house: their middles along the station, and across it. */
+const SQUARE_BAYS = [32, 184] as const;
+const BAY_L = 83;
+/** Behind the platform's back edge, to Station Road (mm across the station). */
+const SQUARE_L0 = TRACK_WIDTH / 2 + 41;
+const SQUARE_L1 = CELL * 1.5;
+
+/**
+ * A town's square: the ground between its platform and Station Road, either side of the station house. That ground is
+ * the station's own (`FEAT_STATION`: no track, house or prop may ever stand there), so every town has one, an old
+ * save's too, and nothing is saved. One half has the town's centrepiece: a village's pump; a town's fountain or
+ * statue; a city's column once it has a town hall. The other has trees and seats, and with a market in town, its
+ * stalls. None where a big station's kit stands on that ground. Pure; the same every time.
+ */
+export function squareThings(land: Landscape, town: Town): SquareThing[] {
+  if (town.upgraded) return [];
+  const r = rng((Math.imul(land.seed, 43) + town.id * 271 + 5) >>> 0);
+  const flip = r() < 0.5;
+  const stone = r() < 0.5 ? "fountain" : "statue";
+  const has = (id: string) => town.buildings.some((b) => b.landmark === id);
+  const [main, other] = flip ? [SQUARE_BAYS[1], SQUARE_BAYS[0]] : SQUARE_BAYS;
+  const out: SquareThing[] = [];
+  const put = (at: SquareThing["at"], t: number, lateral: number, yaw = 0) => out.push({ at, t, lateral, yaw });
+  put(has("town-hall") ? "square-column" : town.buildings.length >= SQUARE_TOWN ? stone : "square-pump", main, BAY_L);
+  // (A seat each side of it, facing in.)
+  put("bench", main - 23, BAY_L, Math.PI / 2);
+  put("bench", main + 23, BAY_L, -Math.PI / 2);
+  if (has("market")) {
+    put("square-stall", other - 14, BAY_L - 6);
+    put("square-stall", other + 14, BAY_L - 6);
+    put("peg", other - 15, BAY_L - 13);
+    put("peg", other + 8, BAY_L + 10, Math.PI);
+    put("peg", other + 17, BAY_L + 13, Math.PI * 0.8);
+  } else {
+    put("square-tree", other, BAY_L);
+    put("planter", other - 22, BAY_L + 16);
+    put("planter", other + 22, BAY_L + 16);
+  }
+  return out;
+}
+
+/** The squares of Station Road along the front of a town's square, those that are streets. */
+export function squareStreet(land: Landscape, town: Town): number[] {
+  const g = land.grid;
+  return [36, 108, 180]
+    .map((t) => stationPoint(town, t, CELL * 2))
+    .map((p) => g.cellAtWorld(p.x, p.z))
+    .filter((i) => i !== -1 && g.surface[i] === SURF_ROAD && g.feature[i] === FEAT_NONE);
+}
+
+const SETTS = "#d3c6ab";
+const SETTS_LINE = "#b9a888";
+
+/** A town's square (see `squareThings`): one pale paving from the platform across Station Road, and what stands on it. */
+export function buildSquare(land: Landscape, town: Town, mats: Materials, b: Batcher): void {
+  const g = land.grid;
+  // Over the street's felt and its painted line (4.3 mm): carts and cars drive on across it.
+  const street = squareStreet(land, town);
+  for (const i of street) b.add(mats.lacquer(SETTS), new RoundedBoxGeometry(CELL, 4.5, CELL, 1, 0.3).translate(g.centreX(g.colOf(i)), g.groundY(i) + 2.25, g.centreZ(g.rowOf(i))));
+  if (town.upgraded) return;
+  const place = stationPlace(town);
+  const deep = SQUARE_L1 - SQUARE_L0;
+  b.add(mats.lacquer(SETTS), place(new RoundedBoxGeometry(CELL * 3, 4.5, deep, 1, 0.3), CELL * 1.5, SQUARE_L0 + deep / 2, 2.25));
+  // A ring laid round each half's middle.
+  for (const t of SQUARE_BAYS) b.add(mats.lacquer(SETTS_LINE), place(new RingGeometry(16.5, 18, 36).rotateX(-Math.PI / 2), t, BAY_L, 4.7));
+  // Inlaid across the whole floor, as marquetry: a line round its edge, and a compass star before the station house.
+  if (street.length === 3) {
+    const l1 = SQUARE_L1 + CELL;
+    const mid = (SQUARE_L0 + l1) / 2;
+    for (const l of [SQUARE_L0 + 3, l1 - 17]) b.add(mats.lacquer(SETTS_LINE), place(new PlaneGeometry(CELL * 3 - 8, 1.4).rotateX(-Math.PI / 2), CELL * 1.5, l, 4.7));
+    for (const t of [4.7, CELL * 3 - 4.7]) b.add(mats.lacquer(SETTS_LINE), place(new PlaneGeometry(1.4, l1 - 17 - SQUARE_L0 - 3).rotateX(-Math.PI / 2), t, mid - 7, 4.7));
+    for (const [long, wide, turn, y] of [[15, 5, Math.PI / 4, 4.75], [24, 6.5, 0, 4.85]] as const) {
+      for (let q = 0; q < 4; q++) {
+        // (Each point in two halves, a light and a dark: it reads as cut in relief.)
+        for (const side of [1, -1]) {
+          const half = new Shape().moveTo(0, 0).lineTo(long, 0).lineTo(wide * 0.707, wide * 0.707 * side).closePath();
+          const geo = new ShapeGeometry(half).rotateX(-Math.PI / 2).rotateY(turn + (q * Math.PI) / 2);
+          b.add(mats.lacquer(side === 1 ? "#a5583f" : "#c98d5f"), place(geo, CELL * 1.5, SQUARE_L1 + CELL * 0.4, y));
+        }
+      }
+    }
+    b.add(mats.lacquer(SETTS_LINE), place(new RingGeometry(26, 27.4, 44).rotateX(-Math.PI / 2), CELL * 1.5, SQUARE_L1 + CELL * 0.4, 4.7));
+  }
+  const r = rng(town.id * 53 + 19);
+  const awnings = ["#c8442f", "#2f6db5", "#3c8f4e", "#e6b52c"];
+  let k = Math.floor(r() * awnings.length);
+  for (const s of squareThings(land, town)) {
+    const put = (geo: BufferGeometry) => place(geo.rotateY(s.yaw), s.t, s.lateral, 4.5);
+    if (s.at === "peg") {
+      const look = pegLook(r);
+      addPart(b, mats, look.part, put, { coat: look.coat, hat: look.hat });
+    } else if (s.at === "square-stall") addPart(b, mats, s.at, put, { awning: awnings[k++ % awnings.length] });
+    else addPart(b, mats, s.at, put, Object.fromEntries([0, 1, 2, 3].map((n) => [`flower${n}`, pick(FLOWER_COLORS, k + n)])));
+  }
 }
 
 /** A town's greens: its squares with nothing on them (a house moved away, or not yet built on). */
@@ -1085,7 +1196,9 @@ export function townFurniture(land: Landscape, town: Town, doors: readonly Point
   };
 
   const kinds: PropKind[] = [];
-  if (town.buildings.length >= 6 || roads.length >= 8) kinds.push(r() < 0.5 ? "fountain" : "statue");
+  // (On a street's corner only where a big station's kit stands on the town's square: else the square has it.)
+  const piece = r() < 0.5 ? "fountain" : "statue";
+  if (town.upgraded && (town.buildings.length >= 6 || roads.length >= 8)) kinds.push(piece);
   if (r() < 0.6) kinds.push("busstop");
   if (r() < 0.5) kinds.push("phone");
   if (r() < 0.7) kinds.push("postbox");

@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { CELL, FEAT_STATION, generateLandscape, SURF_ROAD } from "../../landscape";
 import type { Materials } from "../materials";
 import type { Batcher } from "./batcher";
-import { building, buildStation, STATION_ROOF_FLAT, buildTown, footprintOf, FURNITURE_CLEARANCE, SPECIAL_LOOKS, townFurniture, townGreens, townLooks, type Look, type PropKind } from "./buildings";
+import { building, buildStation, STATION_ROOF_FLAT, buildSquare, buildTown, footprintOf, FURNITURE_CLEARANCE, SPECIAL_LOOKS, squareStreet, squareThings, stationPoint, townFurniture, townGreens, townLooks, type Look, type PropKind } from "./buildings";
 import { releaseBuilding } from "../../props/towns";
 import { loadBlenderModels } from "../blender-models";
 import { onFelt } from "./roads";
@@ -93,6 +93,8 @@ describe("townFurniture", () => {
         });
         const own = new Set(town.cells);
         const props = townFurniture(land, town, doors);
+        // (Its fountain or statue stands on the town's square, but where a big station's kit is.)
+        for (const p of townFurniture(land, { ...town, upgraded: "kit-two-platform-station" }, doors)) kinds.add(p.kind);
         expect(props).toEqual(townFurniture(land, town, doors));
         for (const p of props) {
           kinds.add(p.kind);
@@ -131,6 +133,61 @@ describe("townFurniture", () => {
       expect(buildTown(land, town, mats, m.b)).toEqual([]);
       buildStation(town, mats, m.b);
       expect(m.count()).toBeGreaterThan(50);
+    }
+  });
+});
+
+describe("the town square", () => {
+  /** How far each thing reaches from its middle (mm). */
+  const HALF = { "square-stall": 13, "square-tree": 12.5, "square-pump": 11, "square-column": 11, fountain: 14, statue: 8, bench: 11, planter: 7.5, lamp: 5, peg: 4 } as const;
+
+  it("every town has one, on ground that's its station's own (no track or house can go there), its things clear of each other", () => {
+    const seen = new Set<string>();
+    for (const seed of SEEDS.slice(0, 10)) {
+      const land = generateLandscape(seed);
+      const g = land.grid;
+      for (const town of land.towns) {
+        for (const marks of [[], ["market"], ["market", "town-hall"]]) {
+          const t = { ...town, buildings: town.buildings.map((b, k) => ({ ...b, landmark: marks[k] })) };
+          const things = squareThings(land, t);
+          expect(things).toEqual(squareThings(land, t));
+          expect(things.length).toBeGreaterThan(3);
+          expect(things.some((s) => s.at === "square-stall")).toBe(marks.includes("market"));
+          expect(things.some((s) => s.at === "square-column")).toBe(marks.includes("town-hall"));
+          for (const s of things) {
+            seen.add(s.at);
+            const p = stationPoint(town, s.t, s.lateral);
+            const i = g.cellAtWorld(p.x, p.z);
+            expect(g.feature[i] === FEAT_STATION && g.owner[i] === town.id, `${s.at} on the station's ground`).toBe(true);
+            // Clear of the station house (71 to 145 along) and the platform's end.
+            expect(s.t + HALF[s.at] <= 71 || s.t - HALF[s.at] >= 145, `${s.at} clear of the house`).toBe(true);
+          }
+          things.forEach((a, k) => things.slice(k + 1).forEach((c) => {
+            if (a.at !== "peg" && c.at !== "peg") expect(Math.hypot(a.t - c.t, a.lateral - c.lateral), `${a.at} and ${c.at}`).toBeGreaterThan(14);
+          }));
+        }
+      }
+    }
+    for (const at of ["square-stall", "square-tree", "square-pump", "square-column", "fountain", "statue"]) expect(seen).toContain(at);
+  });
+
+  it("is paved from the platform across Station Road, level with it; a big station's kit keeps its ground clear", () => {
+    const land = generateLandscape(7);
+    const g = land.grid;
+    for (const town of land.towns) {
+      const street = squareStreet(land, town);
+      expect(street.length).toBeGreaterThan(0);
+      for (const i of street) expect(g.surface[i]).toBe(SURF_ROAD);
+      const m = measuring();
+      buildSquare(land, town, mats, m.b);
+      expect(m.count()).toBeGreaterThan(10);
+      const big = { ...town, upgraded: "kit-two-platform-station" as const };
+      expect(squareThings(land, big)).toEqual([]);
+      const kit = measuring();
+      buildSquare(land, big, mats, kit.b);
+      // (Only the street's paving, no higher than a car's wheels drive over.)
+      expect(kit.count()).toBe(street.length);
+      expect(kit.bounds.max.y).toBeLessThan(5);
     }
   });
 });

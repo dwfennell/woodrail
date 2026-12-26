@@ -1,10 +1,10 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { plus, type Bag } from "../economy/goods";
-import { FEAT_BUILDING, SURF_TOWN, type Town } from "../landscape";
+import { CELL, FEAT_BUILDING, SURF_TOWN, type Town } from "../landscape";
 import { loadFootprints } from "../props/footprints-testing";
 import type { Footprint } from "../props/placement";
 import { stacks } from "../props/storeys";
-import { sharesOut } from "../props/towns";
+import { distanceFromCentre, sharesOut } from "../props/towns";
 import { TownLife, type TownLifeHost } from "./town-life";
 import { townLevel } from "./towns";
 import { buildStarterWorld, type World } from "./world";
@@ -42,6 +42,20 @@ function growing(): { w: World; deliver(t: Town): void } {
 const townHouses = (w: World, t: Town) => [...w.props.all()].filter((p) => p.town === t.id && p.building !== undefined && stacks(p.asset));
 
 describe("a growing town's shape", () => {
+  it("its market hall stands near its square: a 2×2 block out at the edge only where nothing nearer has room", () => {
+    const { w, deliver } = growing();
+    const out: number[] = [];
+    for (const t of w.landscape.towns) {
+      for (let level = 1; level <= 4; level++) deliver(t);
+      const hall = t.buildings.find((b) => b.landmark === "market");
+      expect(hall, `${t.name}'s market`).toBeDefined();
+      out.push(distanceFromCentre(w.landscape, t, hall!) / CELL);
+    }
+    // (3.8 squares out on average when every market took the first 2×2 block, Larkfield's 6.5.)
+    expect(out.reduce((a, b) => a + b, 0) / out.length).toBeLessThan(3.2);
+    expect(Math.max(...out)).toBeLessThan(5);
+  });
+
   it("only some houses rise, the middle ones; the outer fifth stays single-storey at every level", () => {
     const { w, deliver } = growing();
     for (const t of w.landscape.towns.slice(0, 3)) {

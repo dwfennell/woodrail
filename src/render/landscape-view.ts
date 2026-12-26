@@ -69,7 +69,7 @@ import { buildBlocks, type BlockInstanceRef } from "./dressing/blocks";
 import { HillCutsView } from "./dressing/hill-cuts";
 import { gpuOnly } from "./gpu-only";
 import { stillRoot } from "./still";
-import { buildShed, buildStation, buildTown, buildWaiting, MAX_WAITING_DOLLS, stationClockAt } from "./dressing/buildings";
+import { buildShed, buildSquare, buildStation, buildTown, buildWaiting, MAX_WAITING_DOLLS, stationClockAt } from "./dressing/buildings";
 import { buildContactShadows, type Footprint } from "./dressing/contact";
 import { buildFeltGround, buildFeltTiles, buildMeadowPatchTiles, freeRetired, type FeltTiles, type MeadowPatchTiles } from "./dressing/felt";
 import { buildHillGrounding } from "./dressing/grounding";
@@ -528,6 +528,7 @@ export class LandscapeView {
     for (const town of land.towns) {
       if (!here(town.centre.x, town.centre.z)) continue;
       for (const h of buildTown(land, town, this.mats, b)) prints.push({ x: h.cx, z: h.cz, y: 0, rx: h.w / 2 + 12, rz: h.d / 2 + 12, heading: 0, strength: 1 });
+      buildSquare(land, town, this.mats, b);
       // (A station upgraded to a big station's kit: the kit's model is its house, sign and all.)
       if (!town.upgraded) {
         buildStation(town, this.mats, b);
