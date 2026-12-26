@@ -102,7 +102,7 @@ describe("a row model in the library (towns in rows)", () => {
       for (const slot of ["#ff00a0", "#ffa000", "#00ffa0", "#a000ff", "#00a0ff"]) expect(seen).not.toContain(slot);
       // Frames and panes are the same in every town.
       expect(seen).toContain("#f6ecd2");
-      expect(seen).toContain("#2a3640");
+      expect(seen).toContain("#486072");
     }
   });
 
