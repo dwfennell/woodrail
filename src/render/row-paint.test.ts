@@ -60,9 +60,10 @@ describe("rows coloured as they're drawn", () => {
   it("draw from a model in the stand-in colours, exact enough for the shader to know them", async () => {
     const { mats, paint } = stubMaterials();
     const lib = new PropLibrary(mats);
-    const model = (await lib.load(drawnKey("row-pair-a", 9)))!;
-    const colour = model.parts.find((p) => p.material === paint)!.geometry.getAttribute("color");
     for (const [slot, hex] of Object.entries(ROW_SLOTS)) {
+      // (A landmark's roof is in the shingled stand-in, a house's in the smooth one.)
+      const model = (await lib.load(drawnKey(slot === "tiles" ? "row-church" : "row-pair-a", 9)))!;
+      const colour = model.parts.find((p) => p.material === paint)!.geometry.getAttribute("color");
       const c = new Color(hex);
       let found = false;
       for (let i = 0; i < colour.count && !found; i++) found = Math.max(Math.abs(colour.getX(i) - c.r), Math.abs(colour.getY(i) - c.g), Math.abs(colour.getZ(i) - c.b)) < 0.0005;

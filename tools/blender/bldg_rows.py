@@ -15,7 +15,7 @@ drawn 70 mm along the street (y) a square, its building line 14 mm in from the s
 two squares along y, the court two each way.
 
 Colours the game swaps for the building's own (src/props/rows.ts `rowColours`): body `lacquer #ff00a0`, a pair's or
-terrace's second house `lacquer #ffa000`, roof `lacquer #00ffa0`, door `lacquer #a000ff`. Everything else keeps its
+terrace's second house `lacquer #ffa000`, roof `lacquer #00ffa0` (a landmark's `lacquer #00a0ff`), door `lacquer #a000ff`. Everything else keeps its
 colour in every town (`lacquer fixed …`).
 """
 
@@ -34,6 +34,7 @@ import toy  # noqa: E402
 from toy import box, lathe  # noqa: E402
 
 BODY, SECOND, ROOF, DOOR = "lacquer #ff00a0", "lacquer #ffa000", "lacquer #00ffa0", "lacquer #a000ff"
+TILES = "lacquer #00a0ff"  # a landmark's roof: the houses' colour, but cut into shingles (a house's is smooth)
 
 
 def fixed(colour):
@@ -92,9 +93,11 @@ def block(mat, size, at, r=1.4):
 class Unit:
     """One building of a slice: `w` along the street about `y`, `d` deep from the building line, a storey `h` high."""
 
-    def __init__(self, y, w, d=40.0, h=20.0, body=BODY, roof="ridge", rise=13.0, ground=None, ups=(-8, 8), chimney=1, sides=(), band=False):
+    def __init__(self, y, w, d=40.0, h=20.0, body=BODY, roof="ridge", rise=13.0, ground=None, ups=(-8, 8), chimney=1, sides=(), band=False, win=(8.0, 10.4, 2), shutters=False, dentils=False, tiles=ROOF):
         self.y, self.w, self.d, self.h, self.body = y, w, d, h, body
         self.roof, self.rise, self.ground, self.ups, self.chimney, self.sides, self.band = roof, rise, ground, ups, chimney, sides, band
+        # An upper window's width, height and panes across; shutters by it; little blocks under the eaves; the roof's paint.
+        self.win, self.shuttered, self.dentils, self.tiles = win, shutters, dentils, tiles
         self.z = 0.0  # how high this storey's floor is over the pavement (a civic building, drawn whole: see `raised`)
 
     @property
@@ -143,14 +146,18 @@ class Unit:
         plate(CREAM, w, h, at, facing, w / 2, 0.3)
         plate(pane or PANE, w - 1.6, h - 1.6, at, facing, (w - 1.6) / 2, 0.5)
 
-    def window(self, along, z, w=6.4, h=8.6, facing=FRONT, bars=True):
-        """A printed window on one of the unit's faces, `along` it from its middle, its middle `z` over the storey's floor."""
+    def window(self, along, z, w=6.4, h=8.6, facing=FRONT, panes=2, cross=False):
+        """
+        A printed window on one of the unit's faces, `along` it from its middle, its middle `z` over the storey's floor:
+        `panes` lights across, and a bar over them too (`cross`: a cottage's).
+        """
         at = self.face(along, z, facing)
         plate(CREAM, w, h, at, facing, 0, 0.3)
         plate(PANE, w - 1.6, h - 1.6, at, facing, 0, 0.5)
-        if bars:
-            plate(CREAM, w - 1.6, 0.5, at, facing, 0, 0.7)
-            plate(CREAM, 0.5, h - 1.6, at, facing, 0, 0.7)
+        if cross:
+            plate(CREAM, w - 1.6, 0.6, at, facing, 0, 0.7)
+        for k in range(1, panes):
+            plate(CREAM, 0.7, h - 1.6, self.face(along + (k / panes - 0.5) * (w - 1.6), z, facing), facing, 0, 0.7)
         self.frame(along, z, w, h, facing)
 
     def door(self, along, w=7.2, h=12.6, mat=DOOR):
@@ -177,24 +184,18 @@ class Unit:
         if ground and self.ground:
             self.ground(self)
         else:
-            gap = min([b - a for a, b in zip(self.ups, self.ups[1:])], default=99)
+            w, h, panes = self.win
             for a in self.ups:
-                self.window(a, mid)
-                # (A house's shutters, where there's wall for them.)
-                if self.body in (BODY, SECOND) and gap >= 12.5 and self.w / 2 - abs(a) > 6.4:
-                    self.shutters(a, mid)
+                self.window(a, mid, w, h, panes=panes, cross=self.shuttered)
+                if self.shuttered:
+                    self.shutters(a, mid, w, h)
+        # (Its back: the same windows, every other one of a long house's.)
+        w, h, panes = self.win
         for a in self.ups if len(self.ups) <= 3 else self.ups[::2]:
-            self.window(a, mid, facing=BACK)
+            self.window(a, mid, w, h, BACK, panes)
         for facing in self.sides:
-            for a in (-self.d / 4, self.d / 4):
-                self.window(a, mid, facing=facing)
-        if self.body in (BODY, SECOND):
-            # Corner boards, and a moulding where one storey sits on the next.
-            for e in (-1, 1):
-                self.slab(CREAM, e * (self.w / 2 - 1.1), self.h / 2, 1.5, self.h - 1.0, 0.6)
-        if not self.band:
-            for facing in (FRONT, BACK):
-                self.slab(CREAM, 0, self.h - 0.7, self.w - 0.8, 0.9, 1.0, facing)
+            for a in (0,) if panes > 2 else (-self.d / 4, self.d / 4):
+                self.window(a, mid, min(w, 9.0), h, facing, min(panes, 2))
         if self.band and not ground:
             block(CREAM, (self.d + 0.8, self.w + 0.8, 1.4), (self.cx, self.y, self.b + 0.7), 0.4)
 
@@ -202,22 +203,25 @@ class Unit:
         """The roof block on a storey, and its chimney."""
         z = self.b + self.h - 0.4
         lip = 2.0
-        # A row of little blocks under the eaves (a gable's front has its boards instead).
-        if self.roof != "gable":
+        # A landmark's row of little blocks under the eaves; a house's plain board (a gable's front has its boards instead).
+        if self.roof != "gable" and not self.dentils:
+            self.slab(CREAM, 0, self.h - 1.7, self.w - 0.8, 1.6, 1.0)
+        elif self.roof != "gable":
             n = int((self.w - 3) / 4.2)
             for k in range(n):
                 self.slab(CREAM, (k - (n - 1) / 2) * 4.2, self.h - 2.0, 1.5, 1.5, 1.5)
         if self.roof == "ridge":  # its ridge along the street
             s = self.d + 3.0
-            prism(ROOF, [(-s / 2, 0), (s / 2, 0), (s / 2, lip), (0, self.rise + lip), (-s / 2, lip)], self.w + 0.5, "Y", (self.cx, self.y, z), name="roof")
-            block(ROOF, (2.6, self.w + 1.0, 1.7), (self.cx, self.y, z + lip + self.rise - 0.2), 0.6)
+            prism(self.tiles, [(-s / 2, 0), (s / 2, 0), (s / 2, lip), (0, self.rise + lip), (-s / 2, lip)], self.w + 0.5, "Y", (self.cx, self.y, z), name="roof")
+            block(self.tiles, (2.6, self.w + 1.0, 1.7), (self.cx, self.y, z + lip + self.rise - 0.2), 0.6)
             cz = z + lip + self.rise * 0.45
         elif self.roof == "gable":  # its gable to the street: the wall runs up into it
-            prism(self.body, [(-self.w / 2, 0), (self.w / 2, 0), (0, self.rise)], self.d - 2.0, "X", (self.cx, self.y, z + 0.2), 0.7, "gable")
+            # (Its slopes well under the roof's top: a fifth of a millimetre under, it showed through in specks from afar.)
+            prism(self.body, [(-self.w / 2 + 1.0, 0), (self.w / 2 - 1.0, 0), (0, self.rise - 1.3)], self.d - 2.0, "X", (self.cx, self.y, z + 0.2), 0.7, "gable")
             s = self.w + 1.6
-            prism(ROOF, [(-s / 2, 0), (-s / 2 + 2.4, 0), (0, self.rise - 1.6), (s / 2 - 2.4, 0), (s / 2, 0), (s / 2, 0.9), (0, self.rise + 1.0), (-s / 2, 0.9)], self.d + 3.0, "X", (self.cx, self.y, z - 0.6), 0.5, "roof")
-            # Bargeboards along the gable's edges.
-            prism(CREAM, [(-s / 2 - 0.2, -0.6), (-s / 2 + 1.6, -0.6), (0, self.rise - 1.4), (s / 2 - 1.6, -0.6), (s / 2 + 0.2, -0.6), (s / 2 + 0.2, 1.0), (0, self.rise + 1.4), (-s / 2 - 0.2, 1.0)], 1.0, "X", (FX + 0.9, self.y, z - 0.6), 0.2, "barge")
+            prism(self.tiles, [(-s / 2, 0), (-s / 2 + 2.4, 0), (0, self.rise - 1.6), (s / 2 - 2.4, 0), (s / 2, 0), (s / 2, 0.9), (0, self.rise + 1.0), (-s / 2, 0.9)], self.d + 3.0, "X", (self.cx, self.y, z - 0.6), 0.5, "roof")
+            # Bargeboards along the gable's edges, on the roof's end.
+            prism(CREAM, [(-s / 2 - 0.2, -0.6), (-s / 2 + 1.6, -0.6), (0, self.rise - 1.4), (s / 2 - 1.6, -0.6), (s / 2 + 0.2, -0.6), (s / 2 + 0.2, 1.0), (0, self.rise + 1.4), (-s / 2 - 0.2, 1.0)], 1.0, "X", (FX + 1.7, self.y, z - 0.6), 0.2, "barge")
             plate(CREAM, 5.0, 5.0, (FX + 0.9, self.y, z + self.rise * 0.38), FRONT, 2.5, 0.3)
             plate(PANE, 3.4, 3.4, (FX + 0.9, self.y, z + self.rise * 0.38), FRONT, 1.7, 0.5)
             cz = z + self.rise * 0.5
@@ -232,7 +236,7 @@ class Unit:
                     j = (k + 1) % 4
                     bm.faces.new((v[lo + k], v[lo + j], v[lo + 4 + j], v[lo + 4 + k]))
             bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-            toy.round_edges(toy._smooth(toy._link("roof", bm, ROOF, (self.cx, self.y, z))), 0.9, 2)
+            toy.round_edges(toy._smooth(toy._link("roof", bm, self.tiles, (self.cx, self.y, z))), 0.9, 2)
             cz = z + lip + self.rise - 2
         for k in range(self.chimney):
             cy = self.y + (self.w / 2 - 6) * (-1 if k == 0 else 1) if self.roof != "gable" else self.y
@@ -267,14 +271,12 @@ def shop_front(awning=None, sign=14.0, door_at=None):
         d_at = u.w / 2 - 10 if door_at is None else door_at
         ww = u.w - 30
         wy = -u.w / 2 + 6 + ww / 2
-        u.window(wy, 9.6, ww, 12.4, bars=False)
-        for k in range(1, int(ww // 9)):
-            plate(CREAM, 0.5, 10.8, (FX, u.y + wy - ww / 2 + k * ww / int(ww // 9), BASE + 9.6), FRONT, 0, 0.7)
+        u.window(wy, 9.6, ww, 12.4, panes=max(1, int(ww // 14)))
         u.door(d_at)
         block(DOOR, (1.6, u.w - 3, 3.6), (FX + 0.6, u.y, BASE + 17.9), 0.5)
         plate(CREAM, sign, 1.3, (FX + 1.4, u.y, BASE + 17.9), FRONT, 0, 0.3)
         if awning:
-            n = max(3, int(ww // 5.4))
+            n = max(3, int(ww // 8))
             for k in range(n):
                 slab = block(awning[k % 2], (9.5, ww / n, 1.1), (FX + 5.0, u.y + wy - ww / 2 + (k + 0.5) * ww / n, BASE + 14.2), 0.3)
                 slab.rotation_euler = (0, math.radians(20), 0)
@@ -283,9 +285,14 @@ def shop_front(awning=None, sign=14.0, door_at=None):
 
 
 def flats_front(u):
+    """The flats' street door between two shops: a wide window each, a board over it and a plain cloth."""
     u.door(0, 9.0, 15.0)
-    for a in (-56, -42, -28, -14, 14, 28, 42, 56):
-        u.window(a, u.h * 0.5, 6.6, 10.0)
+    for a in (-38, 38):
+        u.window(a, 9.8, 48, 12.4, panes=3)
+        block(DOOR, (1.6, 56, 3.6), (FX + 0.6, u.y + a, BASE + 20.6), 0.5)
+        plate(CREAM, 20, 1.3, (FX + 1.4, u.y + a, BASE + 20.6), FRONT, 0, 0.3)
+        cloth = block(CREAM, (9.0, 50, 1.1), (FX + 4.8, u.y + a, BASE + 16.8), 0.3)
+        cloth.rotation_euler = (0, math.radians(20), 0)
 
 
 # ——— What stands on a tile ———
@@ -353,7 +360,8 @@ W1, W2 = 69.4, 140.6
 
 
 def raised(u, floors, roof=True):
-    """A unit drawn `floors` storeys high, its roof on top."""
+    """A unit drawn `floors` storeys high, its roof on top (a landmark's: tiled, with little blocks under its eaves)."""
+    u.tiles, u.dentils = TILES, True
     for k in range(floors):
         u.z = k * u.h
         u.storey(k == 0)
@@ -394,7 +402,7 @@ def steps(y, w, n=2, x=FX):
         block(STONE, (3.0 * (n - k), w + 2.0 * (n - k), 1.3), (x + 1.5 * (n - k), y, BASE + 0.65 + 1.3 * k), 0.4)
 
 
-def spire(at, r, h, mat=ROOF, seg=8):
+def spire(at, r, h, mat=TILES, seg=8):
     x, y, z = at
     lathe(mat, [(0.0, 0), (r, 0), (r + 0.6, 1.4), (1.0, h), (0.0, h + 0.4)], (x, y, z), "Z", seg)
     lathe(BRASS, [(0.0, -1.3), (1.0, -0.9), (1.3, 0), (1.0, 0.9), (0.0, 1.3)], (x, y, z + h + 1.4), "Z", 8)
@@ -451,7 +459,7 @@ def library(w):
 
 def town_hall():
     ups = (-56, -42, -28, 28, 42, 56)
-    u = raised(Unit(0, W2, d=44, h=22, body=HALL, roof="hip", rise=10, chimney=0, band=True, sides=(LEFT, RIGHT), ups=ups, ground=lambda u: [u.window(a, u.h * 0.53, 8.0, 11.0) for a in ups]), 2)
+    u = raised(Unit(0, W2, d=44, h=22, body=HALL, roof="hip", rise=10, chimney=0, band=True, win=(7.6, 11.0, 2), sides=(LEFT, RIGHT), ups=ups, ground=lambda u: [u.window(a, u.h * 0.53, 8.0, 11.0) for a in ups]), 2)
     # Its middle bay stands forward under a pediment, steps up to its door, a clock over it.
     bw, bh = 34.0, 2 * u.h + 2
     block(CREAM, (6.0, bw, bh), (FX + 1.0, 0, BASE + bh / 2), 0.8)
@@ -465,7 +473,7 @@ def town_hall():
     # A cupola on the roof.
     top = BASE + 2 * u.h + 10
     block(CREAM, (12, 12, 9), (u.cx, 0, top + 4), 0.8)
-    lathe(ROOF, [(0.0, 0), (7.4, 0), (7.4, 1.0), (6.0, 4.0), (3.2, 6.6), (0.0, 7.6)], (u.cx, 0, top + 8.4), "Z", 10)
+    lathe(TILES, [(0.0, 0), (7.4, 0), (7.4, 1.0), (6.0, 4.0), (3.2, 6.6), (0.0, 7.6)], (u.cx, 0, top + 8.4), "Z", 10)
     lathe(BRASS, [(0.0, 0), (0.5, 0), (0.5, 7), (0.0, 7)], (u.cx, 0, top + 15.6), "Z", 6)
 
 
@@ -520,12 +528,12 @@ def police_station(w):
 def hospital(w):
     ups = (-56, -42, -28, -14, 14, 28, 42, 56) if w > 100 else (-24, -12, 12, 24)
     floors = 3 if w > 100 else 2
-    u = raised(Unit(0, w, d=46, h=20, body=WHITE, roof="hip", rise=5, chimney=0, band=True, sides=(LEFT, RIGHT), ups=ups + (0,), ground=lambda u: [u.window(a, u.h * 0.5, 6.6, 9.6) for a in ups]), floors)
+    u = raised(Unit(0, w, d=46, h=20, body=WHITE, roof="hip", rise=5, chimney=0, band=True, win=(6.8, 9.6, 1), sides=(LEFT, RIGHT), ups=ups + (0,), ground=lambda u: [u.window(a, u.h * 0.5, 6.6, 9.6) for a in ups]), floors)
     # Glass doors under a canopy, and its red cross.
     plate(CREAM, 14.6, 15.0, (FX, 0, BASE + 7.5), FRONT, 0, 0.3)
     for a in (-3.3, 3.3):
         plate(PANE, 5.8, 13.4, (FX, a, BASE + 6.9), FRONT, 0, 0.5)
-    block(ROOF, (10, 22, 1.5), (FX + 4.6, 0, BASE + 16.6), 0.5)
+    block(TILES, (10, 22, 1.5), (FX + 4.6, 0, BASE + 16.6), 0.5)
     for y in (-9.5, 9.5):
         lathe(CREAM, [(0.0, 0), (0.7, 0), (0.7, 16), (0.0, 16)], (FX + 8.4, y, BASE), "Z", 6)
     top = BASE + floors * u.h
@@ -704,6 +712,9 @@ def model(name, units, **on_tile):
 LAYOUT = [0, 0]
 MODELS = []
 STRIPES = (RED, CREAM)
+# Upper windows: each kind of house has its own, a few and large. (A town was a grid of one small shuttered one.)
+WIDE = (15.0, 10.4, 3)
+TALL = (9.0, 11.0, 2)
 
 
 def main():
@@ -712,35 +723,35 @@ def main():
     L, R = -17.5, 17.5
     # Two narrow houses on a square, each under its own roof.
     model("row-pair-a", [Unit(L, W, ground=house_front(-8, 8), sides=(LEFT,)), Unit(R, W, body=SECOND, ground=house_front(8, -8), sides=(RIGHT,))], trees=(-18,), cones=(16,), lamps=(0,))
-    model("row-pair-b", [Unit(L, W, ground=house_front(-8, 8), sides=(LEFT,)), Unit(R, W, d=42, body=SECOND, roof="gable", rise=15, ground=house_front(8, -8), sides=(RIGHT,))], trees=(18,))
-    model("row-pair-c", [Unit(L, W, d=44, rise=15, ground=house_front(8, -8), sides=(LEFT,)), Unit(R, W, body=SECOND, ground=house_front(-8, 8), sides=(RIGHT,))], cones=(-20, 4), lamps=(-30,))
+    model("row-pair-b", [Unit(L, W, ground=house_front(-8, 8), sides=(LEFT,)), Unit(R, W, d=42, body=SECOND, roof="gable", ups=(0,), win=WIDE, rise=15, ground=house_front(8, -8), sides=(RIGHT,))], trees=(18,))
+    model("row-pair-c", [Unit(L, W, d=44, rise=15, ups=(0,), win=WIDE, ground=house_front(8, -8), sides=(LEFT,)), Unit(R, W, body=SECOND, ups=(0,), win=WIDE, ground=house_front(-8, 8), sides=(RIGHT,))], cones=(-20, 4), lamps=(-30,))
     # One house the width of its lot.
-    model("row-wide-a", [Unit(0, 69.4, d=44, rise=14, ground=wide_front, ups=(-20, 0, 20), chimney=2, sides=(LEFT, RIGHT))], trees=(-20, 20))
-    model("row-wide-b", [Unit(0, 69.4, d=46, roof="hip", rise=10, ground=wide_front, ups=(-20, 0, 20), chimney=2, sides=(LEFT, RIGHT), band=True)], trees=(0,), lamps=(28,))
-    model("row-wide-c", [Unit(-14, 41, d=44, rise=14, ground=house_front(-10, 8, 9), ups=(-10, 8), sides=(LEFT,)), Unit(20.8, 27.6, d=46, roof="gable", rise=13, ground=lambda u: u.window(0, u.h * 0.53, 10, 10), ups=(0,), chimney=0, sides=(RIGHT,))], cones=(22,), trees=(-12,))
+    model("row-wide-a", [Unit(0, 69.4, d=44, rise=14, ground=wide_front, ups=(-18, 18), shutters=True, win=TALL, sides=(LEFT, RIGHT))], trees=(-20, 20))
+    model("row-wide-b", [Unit(0, 69.4, d=46, roof="hip", rise=10, ground=wide_front, ups=(-20, 0, 20), win=TALL, sides=(LEFT, RIGHT), band=True)], trees=(0,), lamps=(28,))
+    model("row-wide-c", [Unit(-14, 41, d=44, rise=14, ground=house_front(-10, 8, 9), ups=(-1,), win=WIDE, sides=(LEFT,)), Unit(20.8, 27.6, d=46, roof="gable", rise=13, ground=lambda u: u.window(0, u.h * 0.53, 10, 10), ups=(0,), win=TALL, chimney=0, sides=(RIGHT,))], cones=(22,), trees=(-12,))
     # A cottage and a bungalow: they stay low.
-    model("row-low-a", [Unit(0, 62, d=42, roof="hip", rise=15, ground=house_front(-14, 12, 10), ups=(-16, 12), sides=(LEFT, RIGHT))], trees=(-24,), cones=(24,))
-    model("row-low-b", [Unit(0, 67, d=44, rise=11, ground=wide_front, ups=(-20, 0, 20), sides=(LEFT, RIGHT))], trees=(22,), lamps=(-30,))
+    model("row-low-a", [Unit(0, 62, d=42, roof="hip", rise=15, ground=house_front(-14, 12, 10), ups=(-15, 13), shutters=True, sides=(LEFT, RIGHT))], trees=(-24,), cones=(24,))
+    model("row-low-b", [Unit(0, 67, d=44, rise=11, ground=wide_front, ups=(-18, 18), win=WIDE, sides=(LEFT, RIGHT))], trees=(22,), lamps=(-30,))
     # Shops.
-    model("row-shop", [Unit(0, 69.4, d=44, rise=14, ground=shop_front(STRIPES), ups=(-20, 0, 20), sides=(LEFT, RIGHT))], cones=(-22,))
+    model("row-shop", [Unit(0, 69.4, d=44, rise=14, ground=shop_front(STRIPES), ups=(-18, 18), win=WIDE, sides=(LEFT, RIGHT))], cones=(-22,))
     model("row-toy-shop", [Unit(0, 69.4, d=44, roof="gable", rise=22, ground=shop_front((fixed("#e6ae3e"), fixed("#3f6fb0")), 20), ups=(-20, 0, 20), chimney=0, sides=(LEFT, RIGHT))], trees=(20,))
 
     def corner_side():
         # Its second front, on the side street (-y): a window and its fascia.
         u = Unit(0, 69.4, d=46)
-        u.window(0, 9.6, 26, 12.4, facing=LEFT, bars=False)
+        u.window(0, 9.6, 26, 12.4, facing=LEFT, panes=2)
         block(DOOR, (u.d - 3, 1.2, 3.6), (u.cx, -u.w / 2 - 0.3, BASE + 17.9), 0.4)
 
-    model("row-corner-shop", [Unit(0, 69.4, d=46, roof="hip", rise=11, ground=shop_front(STRIPES, door_at=-24), ups=(-20, 0, 20), sides=(RIGHT,))], lamps=(30,), extra=corner_side)
+    model("row-corner-shop", [Unit(0, 69.4, d=46, roof="hip", rise=11, ground=shop_front(STRIPES, door_at=-24), ups=(-18, 18), win=TALL, sides=(RIGHT,))], lamps=(30,), extra=corner_side)
     # Two squares along the street.
     T = 35.2
-    model("row-terrace", [Unit(-52.8, T, ground=house_front(-8, 8), sides=(LEFT,)), Unit(-17.6, T, body=SECOND, ground=house_front(8, -8)), Unit(17.6, T, d=42, roof="gable", rise=15, ground=house_front(-8, 8)), Unit(52.8, T, body=SECOND, ground=house_front(8, -8), sides=(RIGHT,))], squares=2, trees=(-50, 10), cones=(-20, 44), lamps=(-36, 36))
-    model("row-bakery", [Unit(-20, 100, d=44, rise=14, ground=shop_front(STRIPES, 30), ups=(-36, -12, 12, 36), chimney=2, sides=(LEFT,)), Unit(50.6, 40, d=40, body=SECOND, rise=11, ground=house_front(8, -8), ups=(-8, 8), chimney=0, sides=(RIGHT,))], squares=2, trees=(-40, 40), lamps=(-60,))
-    model("row-cafe", [Unit(0, 140.6, d=42, roof="hip", rise=10, ground=shop_front((fixed("#57a394"), CREAM), 26), ups=(-52, -26, 0, 26, 52), sides=(LEFT, RIGHT), band=True)], squares=2, trees=(-30, 30), extra=lambda: [table(CELL / 2 - 6, y) for y in (-48, -20, 8)])
-    model("row-post", [Unit(0, 140.6, d=44, rise=13, ground=lambda u: (u.door(0, 9.0, 14.0, RED), [u.window(a, u.h * 0.53, 9.0, 9.8) for a in (-52, -30, 30, 52)]), ups=(-52, -26, 0, 26, 52), chimney=2, sides=(LEFT, RIGHT))], squares=2, cones=(-44, 44), lamps=(-40,), extra=lambda: postbox(16))
-    model("row-flats", [Unit(0, 140.6, d=46, h=24, roof="hip", rise=10, ground=flats_front, ups=(-56, -42, -28, -14, 0, 14, 28, 42, 56), chimney=2, sides=(LEFT, RIGHT), band=True)], squares=2, trees=(-48, 0, 48), lamps=(-30, 30))
+    model("row-terrace", [Unit(-52.8, T, ground=house_front(-8, 8), sides=(LEFT,)), Unit(-17.6, T, body=SECOND, ups=(0,), win=WIDE, ground=house_front(8, -8)), Unit(17.6, T, d=42, roof="gable", ups=(0,), win=WIDE, rise=15, ground=house_front(-8, 8)), Unit(52.8, T, body=SECOND, ground=house_front(8, -8), sides=(RIGHT,))], squares=2, trees=(-50, 10), cones=(-20, 44), lamps=(-36, 36))
+    model("row-bakery", [Unit(-20, 100, d=44, rise=14, ground=shop_front(STRIPES, 30), ups=(-32, 0, 32), win=WIDE, sides=(LEFT,)), Unit(50.6, 40, d=40, body=SECOND, rise=11, ground=house_front(8, -8), ups=(-8, 8), chimney=0, sides=(RIGHT,))], squares=2, trees=(-40, 40), lamps=(-60,))
+    model("row-cafe", [Unit(0, 140.6, d=42, roof="hip", rise=10, ground=shop_front((fixed("#57a394"), CREAM), 26), ups=(-48, -16, 16, 48), win=TALL, sides=(LEFT, RIGHT), band=True)], squares=2, trees=(-30, 30), extra=lambda: [table(CELL / 2 - 6, y) for y in (-48, -20, 8)])
+    model("row-post", [Unit(0, 140.6, d=44, rise=13, ground=lambda u: (u.door(0, 9.0, 14.0, RED), [u.window(a, u.h * 0.53, 9.0, 9.8) for a in (-52, -30, 30, 52)]), ups=(-52, -26, 0, 26, 52), win=TALL, sides=(LEFT, RIGHT))], squares=2, cones=(-44, 44), lamps=(-40,), extra=lambda: postbox(16))
+    model("row-flats", [Unit(0, 140.6, d=46, h=24, roof="hip", rise=10, ground=flats_front, ups=(-52, -26, 0, 26, 52), win=(15.0, 13.0, 3), chimney=2, sides=(LEFT, RIGHT), band=True)], squares=2, trees=(-48, 0, 48), lamps=(-30, 30))
     # A 2 x 2 block: two wide houses on the street, one garden court behind.
-    model("row-court", [Unit(-36, 69.6, d=46, roof="hip", rise=10, ground=wide_front, ups=(-20, 0, 20), chimney=1, sides=(LEFT,), band=True), Unit(36, 69.6, d=46, body=SECOND, roof="hip", rise=10, ground=wide_front, ups=(-20, 0, 20), chimney=1, sides=(RIGHT,), band=True)], squares=2, deep=2, trees=(-52, -8, 40), cones=(-30, 18, 58), lamps=(0,))
+    model("row-court", [Unit(-36, 69.6, d=46, roof="hip", rise=10, ground=wide_front, ups=(-20, 0, 20), chimney=1, sides=(LEFT,), band=True), Unit(36, 69.6, d=46, body=SECOND, roof="hip", rise=10, ground=wide_front, ups=(-18, 18), win=WIDE, chimney=1, sides=(RIGHT,), band=True)], squares=2, deep=2, trees=(-52, -8, 40), cones=(-30, 18, 58), lamps=(0,))
     LAYOUT[0] = 0
     civics()
     toy.save_and_export("rows")

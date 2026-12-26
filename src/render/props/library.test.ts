@@ -99,7 +99,7 @@ describe("a row model in the library (towns in rows)", () => {
       const seen = colours(model!);
       const want = rowColours(variant);
       for (const c of [want.body, want.roof, want.door, want.second]) expect(seen, `${variant} ${c}`).toContain(hex(c));
-      for (const slot of ["#ff00a0", "#ffa000", "#00ffa0", "#a000ff"]) expect(seen).not.toContain(slot);
+      for (const slot of ["#ff00a0", "#ffa000", "#00ffa0", "#a000ff", "#00a0ff"]) expect(seen).not.toContain(slot);
       // Frames and panes are the same in every town.
       expect(seen).toContain("#f6ecd2");
       expect(seen).toContain("#2a3640");

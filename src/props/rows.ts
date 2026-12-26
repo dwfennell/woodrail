@@ -9,13 +9,16 @@ import { hashInts } from "../landscape/edges";
 /** A row model's id (a catalogue asset in the `row` file). */
 export const isRow = (asset: string): boolean => asset.startsWith("row-");
 
-/** The body colours a row building can wear, and each one's door. (The first four are what an old save's 0 to 3 mean.) */
-export const ROW_BODIES = ["#f3e7cb", "#c8483a", "#e6ae3e", "#57a394", "#3f6fb0", "#d98a6a", "#a9c4cf", "#7d9a4a"] as const;
-export const ROW_DOORS = ["#2f6048", "#f3e7cb", "#3f6fb0", "#f3e7cb", "#f3e7cb", "#2f6048", "#c8483a", "#f3e7cb"] as const;
+/**
+ * The body colours a row building can wear, and each one's door: paints a step softer than a train's, so a full town
+ * is a setting for the trains and not a rival to them. (The first four are what an old save's 0 to 3 mean.)
+ */
+export const ROW_BODIES = ["#f3e7cb", "#c2604a", "#e6b458", "#7fae8c", "#5f8cba", "#dd946c", "#abc8d3", "#9dab62"] as const;
+export const ROW_DOORS = ["#2f6048", "#f3e7cb", "#3f6fb0", "#f3e7cb", "#f3e7cb", "#2f6048", "#a8473a", "#f3e7cb"] as const;
+/** What the second house of a pair or a terrace wears beside each body: a paler paint that goes with it. */
+export const ROW_SECONDS = ["#ecd08c", "#eec7a2", "#f3e7cb", "#ecd79c", "#c4d8de", "#f3e7cb", "#f3e7cb", "#ecd79c"] as const;
 /** The roof colours: tile, slate, moss, brown; and the far shore's blue. */
-export const ROW_ROOFS = ["#b9462f", "#4d5d6e", "#2f6048", "#7a5a48", "#3f78b5"] as const;
-/** The roofs a town at home picks from: all but the far shore's. */
-const HOME_ROOFS = 4;
+export const ROW_ROOFS = ["#96493a", "#566575", "#4a6f5a", "#806250", "#4a7fb5"] as const;
 
 /**
  * The other roofs' paints, each a hair off the toy's own (red, blue, yellow, leaf green, slate, brick, near-black,
@@ -28,86 +31,79 @@ export const ROOF_PAINTS = { red: "#c54530", blue: "#2c69b2", yellow: "#e3b22d",
 export function rowColours(variant: number): { body: string; second: string; roof: string; door: string } {
   const v = Math.max(0, Math.floor(variant));
   const body = v % ROW_BODIES.length;
-  return { body: ROW_BODIES[body], second: ROW_BODIES[secondOf(body)], roof: ROW_ROOFS[Math.floor(v / ROW_BODIES.length) % ROW_ROOFS.length], door: ROW_DOORS[body] };
+  return { body: ROW_BODIES[body], second: ROW_SECONDS[body], roof: ROW_ROOFS[Math.floor(v / ROW_BODIES.length) % ROW_ROOFS.length], door: ROW_DOORS[body] };
 }
 
-/** The stand-in colours a row model is made in (tools/blender/bldg_rows.py): nothing else on the map wears them. */
-export const ROW_SLOTS = { body: "#ff00a0", second: "#ffa000", roof: "#00ffa0", door: "#a000ff" } as const;
+/**
+ * The stand-in colours a row model is made in (tools/blender/bldg_rows.py): nothing else on the map wears them. Two for
+ * the roof's colour: a house's is smooth boards, a landmark's (`tiles`) is cut into shingles (`src/render/woodblock.ts`).
+ */
+export const ROW_SLOTS = { body: "#ff00a0", second: "#ffa000", roof: "#00ffa0", door: "#a000ff", tiles: "#00a0ff" } as const;
 
 /** What each stand-in colour becomes for `variant`. */
 export function rowPaint(variant: number): (colour: string) => string {
   const c = rowColours(variant);
-  const swap: Record<string, string> = { [ROW_SLOTS.body]: c.body, [ROW_SLOTS.second]: c.second, [ROW_SLOTS.roof]: c.roof, [ROW_SLOTS.door]: c.door };
+  const swap: Record<string, string> = { [ROW_SLOTS.body]: c.body, [ROW_SLOTS.second]: c.second, [ROW_SLOTS.roof]: c.roof, [ROW_SLOTS.tiles]: c.roof, [ROW_SLOTS.door]: c.door };
   return (colour) => swap[colour] ?? colour;
 }
 
-/** The colours a town builds in (indices into `ROW_BODIES` and `ROW_ROOFS`): five bodies, two roofs, three from a city on. */
+/** The colours a town builds in (indices into `ROW_BODIES` and `ROW_ROOFS`). */
 export interface RowPalette {
-  bodies: number[];
-  roofs: number[];
+  /** Its walls; the last is the odd house out: one in `ODD_BODY`, or where every other stands beside it already. */
+  bodies: readonly number[];
+  /** Nearly every roof, and the odd one: one in `oddRoof`. */
+  roofs: readonly [number, number];
+  oddRoof: number;
 }
 
-/** `n` numbers below `of`, in an order of the town's own. */
-function drawn(of: number, n: number, seed: number): number[] {
-  return Array.from({ length: of }, (_, k) => k)
-    .sort((a, b) => hashInts(seed, a) - hashInts(seed, b) || a - b)
-    .slice(0, n);
-}
+const ODD_BODY = 10;
+
+/** Colours that go together: three walls and an odd one out, under one roof colour with now and then another. */
+const SCHEMES: readonly RowPalette[] = [
+  { bodies: [0, 2, 5, 4], roofs: [0, 3], oddRoof: 6 }, // cream, honey, apricot (a blue) under tile
+  { bodies: [0, 6, 4, 1], roofs: [1, 0], oddRoof: 6 }, // cream and blues (a brick) under slate
+  { bodies: [0, 3, 2, 1], roofs: [3, 0], oddRoof: 6 }, // cream, sage, honey (a brick) under brown
+  { bodies: [0, 1, 5, 6], roofs: [1, 3], oddRoof: 6 }, // cream, brick, apricot (a pale blue) under slate
+  { bodies: [0, 7, 3, 5], roofs: [0, 2], oddRoof: 6 }, // cream and greens (an apricot) under tile
+  { bodies: [0, 2, 6, 3], roofs: [2, 3], oddRoof: 6 }, // cream, honey, pale blue (a sage) under moss
+];
 
 /** What the far shore's towns build in: white, under terracotta and blue. */
-export const FAR_PALETTE: RowPalette = { bodies: [0], roofs: [0, 4] };
+export const FAR_PALETTE: RowPalette = { bodies: [0], roofs: [0, 4], oddRoof: 2 };
 
-export function townPalette(seed: number, townId: number, level: number): RowPalette {
-  const s = hashInts(seed, townId, 0x70a1);
-  return { bodies: drawn(ROW_BODIES.length, 5, s), roofs: drawn(HOME_ROOFS, level >= 3 ? 3 : 2, s ^ 0x5eed) };
-}
-
-/** The second house's body colour for a body (a pair's, a terrace's: three on round the list, so the two never match). */
-export const secondOf = (body: number): number => (body + 3) % ROW_BODIES.length;
+/** A town at home's colours, for good (one after another, so two towns near each other in number never match). */
+export const townPalette = (seed: number, townId: number): RowPalette => SCHEMES[((hashInts(seed, 0x70a1) >>> 0) % SCHEMES.length + townId) % SCHEMES.length];
 
 /**
  * A new slice's `variant`: from the town's palette by `hash` (its squares' and its town's). Never the body colour of
- * a slice already standing beside it (`besides`: their variants) while the palette has another; and, where it can,
- * neither of its colours either colour of a pair beside it (a pair's second house is a colour of its own).
+ * a slice already standing beside it (`besides`: their variants) while the palette has another.
  */
 export function rowVariant(palette: RowPalette, hash: number, besides: readonly number[]): number {
-  const bodies = new Set(besides.map((v) => Math.floor(v) % ROW_BODIES.length));
-  const seconds = new Set([...bodies].map(secondOf));
+  const taken = new Set(besides.map((v) => Math.floor(v) % ROW_BODIES.length));
+  const { bodies } = palette;
   const h = hash >>> 0;
-  let body = palette.bodies[h % palette.bodies.length];
-  let best = Infinity;
-  for (let k = 0; k < palette.bodies.length; k++) {
-    const c = palette.bodies[(h + k) % palette.bodies.length];
-    // (A body the same as a neighbour's is the worst; a second colour meeting one of theirs, less so.)
-    const clash = (bodies.has(c) ? 4 : 0) + (seconds.has(c) ? 1 : 0) + (bodies.has(secondOf(c)) || seconds.has(secondOf(c)) ? 1 : 0);
-    if (clash < best) {
-      best = clash;
-      body = c;
-    }
-  }
-  return body + ROW_BODIES.length * roofFor(palette, h);
+  const usual = Math.max(1, bodies.length - 1);
+  const odd = bodies[bodies.length - 1];
+  const order = Array.from({ length: usual }, (_, k) => bodies[(h + k) % usual]);
+  if ((h >>> 16) % ODD_BODY === 0) order.unshift(odd);
+  else order.push(odd);
+  return (order.find((b) => !taken.has(b)) ?? order[0]) + ROW_BODIES.length * roofFor(palette, h);
 }
 
 /** What a building's colours are drawn by: its first square, and its town. */
 export const rowHash = (cell: number, townId: number): number => hashInts(cell, townId, 0x51ce);
 
 /** The roof (an index into `ROW_ROOFS`) a building with this hash takes from its town's palette. */
-const roofFor = (palette: RowPalette, hash: number): number => palette.roofs[((hash >>> 0) >>> 8) % palette.roofs.length];
-
-/** How many numbers an old save's town building could have (its hue shift, 0 to 3): all bodies under the first roof. */
-const OLD_VARIANTS = 4;
+const roofFor = (palette: RowPalette, hash: number): number => palette.roofs[((hash >>> 0) >>> 8) % palette.oddRoof === 0 ? 1 : 0];
 
 /**
- * An old save's `variant` (0 to 3: from before roofs had colours) with the roof its building would be built with today,
- * its body kept. One that could have been built red today, in a small town's palette or a city's, is left as it is: so a
- * building made since never changes, and nothing changes twice.
+ * A saved building's `variant` in its town's palette: its body kept if the town still builds in it, else a new one, and
+ * the roof it would be built with today. The same again however often it's done, so nothing in a save says it has been,
+ * and a building made since the palettes came never changes.
  */
-export function reroofed(variant: number, seed: number, townId: number, cell: number): number {
-  if (variant >= OLD_VARIANTS) return variant;
-  const hash = rowHash(cell, townId);
-  const roof = roofFor(townPalette(seed, townId, 0), hash);
-  if (roof === 0 || roofFor(townPalette(seed, townId, 3), hash) === 0) return variant;
-  return variant + ROW_BODIES.length * roof;
+export function repainted(variant: number, palette: RowPalette, hash: number, besides: readonly number[]): number {
+  const body = Math.floor(variant) % ROW_BODIES.length;
+  return palette.bodies.includes(body) ? body + ROW_BODIES.length * roofFor(palette, hash) : rowVariant(palette, hash, besides);
 }
 
 /** The row models, by the squares their lot has. */

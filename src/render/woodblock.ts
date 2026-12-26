@@ -38,9 +38,10 @@ const BEECH_MEAN = "1.452";
  * `plain` (phones): no figure and no line of light, for what they cost a pixel; the shades and shingles stay.
  * (A plain lacquer that's no roof is then left as it was, sharing three's own program.)
  *
- * `shingles`: the vertex-coloured paint, whose roofs (`ROW_ROOFS`, the stand-in for one, `ROOF_PAINTS`) are cut into shingles
- * on their slopes and boards on their flat tops, fading out before they'd be finer than the pixels. `roof`: a lacquer
- * that is all roof (a kit piece's, drawn in its own lacquer).
+ * `shingles`: the vertex-coloured paint, whose special roofs (`ROOF_PAINTS`, a landmark's `ROW_SLOTS.tiles`) are cut
+ * into shingles on their slopes and boards on their flat tops, fading out well before they'd be finer than the pixels. A
+ * town house's (`ROW_ROOFS`, `ROW_SLOTS.roof`) is smooth, a few broad boards wide: a street of them, all shingled, was a
+ * buzz of lines. `roof`: a lacquer that is all roof, shingled (a kit piece's, drawn in its own lacquer).
  *
  * The vertex-coloured paint's geometry has no uv (`Batcher`): its fine bumps are laid by position, as `mapBoardGrain`
  * lays them on a model.
@@ -48,7 +49,9 @@ const BEECH_MEAN = "1.452";
 export function stained<T extends MeshStandardMaterial>(m: T, wood: Texture | null, { shingles = false, plain = false, roof = false } = {}): T {
   const cut = shingles || roof;
   if (plain && !cut) return m;
-  const roofs = roof ? "true" : [ROW_SLOTS.roof, ...ROW_ROOFS, ...Object.values(ROOF_PAINTS)].map((c) => `all(lessThan(abs(color.rgb - ${vec(c)}), vec3(0.001)))`).join(" || ");
+  const any = (paints: readonly string[]) => paints.map((c) => `all(lessThan(abs(color.rgb - ${vec(c)}), vec3(0.001)))`).join(" || ");
+  // (1: shingles. 0.6: a house's smooth boards.)
+  const roofs = roof ? "1.0" : `(${any([ROW_SLOTS.tiles, ...Object.values(ROOF_PAINTS)])}) ? 1.0 : (${any([ROW_SLOTS.roof, ...ROW_ROOFS])}) ? 0.6 : 0.0`;
   also(m, `stained${roof ? "-roof" : shingles ? "-shingles" : ""}${plain ? "-plain" : ""}`, (shader) => {
     shader.uniforms.stainWood = { value: wood };
     if (shingles)
@@ -60,8 +63,8 @@ export function stained<T extends MeshStandardMaterial>(m: T, wood: Texture | nu
         #endif`,
       );
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", `#include <common>\nvarying float vStainTone;\nvarying vec3 vStainAt;\nvarying vec3 vStainFace;${cut ? "\nvarying float vStainRoof;" : ""}`)
-      .replace("#include <color_vertex>", `#include <color_vertex>${cut ? `\nvStainRoof = (${roofs}) ? 1.0 : 0.0;` : ""}`)
+      .replace("#include <common>", `#include <common>\nvarying float vStainTone;\nvarying vec3 vStainAt;\nvarying vec3 vStainFace;${cut ? "\nflat varying float vStainRoof;" : ""}`)
+      .replace("#include <color_vertex>", `#include <color_vertex>${cut ? `\nvStainRoof = ${roofs};` : ""}`)
       .replace(
         "#include <begin_vertex>",
         `#include <begin_vertex>
@@ -76,7 +79,7 @@ export function stained<T extends MeshStandardMaterial>(m: T, wood: Texture | nu
         }`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", `#include <common>\nuniform sampler2D stainWood;\nvarying float vStainTone;\nvarying vec3 vStainAt;\nvarying vec3 vStainFace;${cut ? "\nvarying float vStainRoof;" : ""}`)
+      .replace("#include <common>", `#include <common>\nuniform sampler2D stainWood;\nvarying float vStainTone;\nvarying vec3 vStainAt;\nvarying vec3 vStainFace;${cut ? "\nflat varying float vStainRoof;" : ""}`)
       .replace(
         "#include <color_fragment>",
         `#include <color_fragment>
@@ -124,21 +127,29 @@ const FIGURE = `
         }
         #endif`;
 
-/** A course of shingles is 4.2 mm down the slope, a shingle 6.5 mm wide; a flat top's boards are 5 mm. */
+/** A course of shingles is 4.2 mm down the slope, a shingle 6.5 mm wide; a flat top's boards are 5 mm; a house's 11.6. */
 const SHINGLES = `
         if (vStainRoof > 0.5 && stainN.y > 0.2) {
-          bool flatTop = stainN.y > 0.97;
           bool alongZ = abs(stainN.x) > abs(stainN.z);
-          float row = flatTop ? vStainAt.x / 5.0 : vStainAt.y / max(sqrt(1.0 - stainN.y * stainN.y), 0.2) / 4.2;
-          float course = floor(row);
-          float col = flatTop ? 0.0 : (alongZ ? vStainAt.z : vStainAt.x) / 6.5 + 0.5 * mod(course, 2.0);
-          float pr = max(fwidth(row), 1e-4), pc = max(fwidth(col), 1e-4);
-          float up = fract(row), side = abs(fract(col) - 0.5);
-          float lip = 1.0 - smoothstep(0.07, 0.07 + pr * 1.5, up);
-          float gap = flatTop ? 0.0 : smoothstep(0.455 - pc, 0.47, side);
-          float own = fract(sin(dot(vec2(floor(col), course), vec2(41.3, 17.7))) * 9137.3) - 0.5;
-          float near = 1.0 - smoothstep(0.25, 0.6, pr);
-          diffuseColor.rgb *= 1.0 + near * (0.035 + own * 0.05 + (0.5 - up) * 0.07 - max(lip, gap * 0.7) * 0.22);
+          float along = alongZ ? vStainAt.z : vStainAt.x;
+          if (vStainRoof < 0.8) {
+            float board = along / 11.6;
+            float pb = max(fwidth(board), 1e-4);
+            float seam = smoothstep(0.468 - pb, 0.485, abs(fract(board) - 0.5));
+            diffuseColor.rgb *= 1.0 - seam * 0.2 * (1.0 - smoothstep(0.08, 0.2, pb)) * step(stainN.y, 0.97);
+          } else {
+            bool flatTop = stainN.y > 0.97;
+            float row = flatTop ? vStainAt.x / 5.0 : vStainAt.y / max(sqrt(1.0 - stainN.y * stainN.y), 0.2) / 4.2;
+            float course = floor(row);
+            float col = flatTop ? 0.0 : along / 6.5 + 0.5 * mod(course, 2.0);
+            float pr = max(fwidth(row), 1e-4), pc = max(fwidth(col), 1e-4);
+            float up = fract(row), side = abs(fract(col) - 0.5);
+            float lip = 1.0 - smoothstep(0.07, 0.07 + pr * 1.5, up);
+            float gap = flatTop ? 0.0 : smoothstep(0.455 - pc, 0.47, side);
+            float own = fract(sin(dot(vec2(floor(col), course), vec2(41.3, 17.7))) * 9137.3) - 0.5;
+            float near = 1.0 - smoothstep(0.15, 0.4, pr);
+            diffuseColor.rgb *= 1.0 + near * (0.035 + own * 0.05 + (0.5 - up) * 0.07 - max(lip, gap * 0.7) * 0.18);
+          }
         }`;
 
 const ROOFS: ReadonlySet<string> = new Set([...ROW_ROOFS, ...Object.values(ROOF_PAINTS)]);

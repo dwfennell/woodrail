@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ROW_ASSETS, ROW_BODIES, ROW_ROOFS, rowAssetIds, rowColours, reroofed, rowFor, rowHash, rowVariant, townPalette } from "./rows";
+import { ROW_ASSETS, ROW_BODIES, ROW_ROOFS, rowAssetIds, rowColours, repainted, rowFor, rowHash, rowVariant, townPalette } from "./rows";
 import { stacks } from "./storeys";
 
 describe("towns in rows: colours and assets", () => {
@@ -16,63 +16,66 @@ describe("towns in rows: colours and assets", () => {
     expect(new Set([0, 1, 2, 3].map((v) => rowColours(v).roof)).size).toBe(1);
   });
 
-  it("a town's palette is its own, and steady", () => {
-    const a = townPalette(7, 1, 2);
-    expect(townPalette(7, 1, 2)).toEqual(a);
-    expect(a.bodies).toHaveLength(5);
-    expect(new Set(a.bodies).size).toBe(5);
-    expect(a.roofs).toHaveLength(2);
-    const city = townPalette(7, 1, 3);
-    expect(city.roofs).toHaveLength(3);
-    expect(city.roofs.slice(0, 2)).toEqual(a.roofs);
-    expect(city.bodies).toEqual(a.bodies);
-    expect([1, 2, 3, 4, 5, 6].some((id) => townPalette(7, id, 2).bodies.join() !== a.bodies.join())).toBe(true);
-  });
+  const bodyOf = (v: number) => v % ROW_BODIES.length;
+  const roofOf = (v: number) => Math.floor(v / ROW_BODIES.length);
 
-  it("an old town's red roofs take its palette's colours, once, their bodies kept", () => {
-    const roofs = new Set<number>();
-    for (let town = 1; town <= 12; town++)
-      for (let cell = 0; cell < 40; cell++)
-        for (let v = 0; v < 4; v++) {
-          const now = reroofed(v, 7, town, cell);
-          expect(now % ROW_BODIES.length).toBe(v);
-          expect(townPalette(7, town, 3).roofs.includes(Math.floor(now / ROW_BODIES.length)) || now === v).toBe(true);
-          expect(reroofed(now, 7, town, cell)).toBe(now);
-          roofs.add(Math.floor(now / ROW_BODIES.length));
-        }
-    // (All but the far shore's blue.)
-    expect(roofs.size).toBe(ROW_ROOFS.length - 1);
-  });
-
-  it("a building made since roofs had colours never changes", () => {
-    for (let town = 1; town <= 12; town++)
-      for (const level of [0, 1, 2, 3, 4])
-        for (let cell = 0; cell < 200; cell++) {
-          const v = rowVariant(townPalette(7, town, level), rowHash(cell, town), []);
-          expect(reroofed(v, 7, town, cell)).toBe(v);
-        }
-  });
-
-  it("a slice never takes the body colour of one beside it", () => {
-    const p = townPalette(7, 1, 3);
-    for (let h = 0; h < 200; h++) {
-      const beside = [rowVariant(p, h * 31 + 5, []), rowVariant(p, h * 17 + 3, [])];
-      const v = rowVariant(p, h, beside);
-      expect(beside.map((b) => rowColours(b).body)).not.toContain(rowColours(v).body);
-      expect(p.bodies).toContain(v % ROW_BODIES.length);
-      expect(p.roofs).toContain(Math.floor(v / ROW_BODIES.length));
-      expect(rowVariant(p, h, beside)).toBe(v);
+  it("a town has one set of colours, steady, and its neighbours in number another", () => {
+    for (let town = 1; town <= 12; town++) {
+      const p = townPalette(7, town);
+      expect(townPalette(7, town)).toEqual(p);
+      expect(new Set(p.bodies).size).toBe(4);
+      expect(townPalette(7, town + 1)).not.toEqual(p);
+      // (Never the far shore's blue roof.)
+      expect(Math.max(...p.roofs)).toBeLessThan(ROW_ROOFS.length - 1);
     }
   });
 
-  it("neither house of a pair takes a colour of the pair beside it", () => {
-    const p = townPalette(7, 1, 3);
-    for (let h = 0; h < 400; h++) {
-      const beside = rowVariant(p, h * 31 + 5, []);
-      const theirs = [rowColours(beside).body, rowColours(beside).second];
-      const mine = rowColours(rowVariant(p, h, [beside]));
-      expect(theirs, `${h}`).not.toContain(mine.body);
-      expect(theirs, `${h}`).not.toContain(mine.second);
+  it("most of a town is under one roof colour, in three wall colours: an odd one out now and then", () => {
+    for (let town = 1; town <= 6; town++) {
+      const p = townPalette(7, town);
+      const all = Array.from({ length: 600 }, (_, cell) => rowVariant(p, rowHash(cell, town), []));
+      const main = all.filter((v) => roofOf(v) === p.roofs[0]).length / all.length;
+      expect(main).toBeGreaterThan(0.75);
+      expect(main).toBeLessThan(0.92);
+      const odd = all.filter((v) => bodyOf(v) === p.bodies[3]).length / all.length;
+      expect(odd).toBeGreaterThan(0.04);
+      expect(odd).toBeLessThan(0.18);
+    }
+  });
+
+  it("a saved house is painted in its town's colours, once, keeping its body if the town builds in it", () => {
+    for (let town = 1; town <= 12; town++) {
+      const p = townPalette(7, town);
+      for (let cell = 0; cell < 20; cell++)
+        for (let v = 0; v < ROW_BODIES.length * (ROW_ROOFS.length - 1); v++) {
+          const hash = rowHash(cell, town);
+          const now = repainted(v, p, hash, []);
+          expect(p.bodies).toContain(bodyOf(now));
+          expect(p.roofs).toContain(roofOf(now));
+          if (p.bodies.includes(bodyOf(v))) expect(bodyOf(now)).toBe(bodyOf(v));
+          expect(repainted(now, p, hash, [])).toBe(now);
+        }
+    }
+  });
+
+  it("a building made since the palettes came never changes", () => {
+    for (let town = 1; town <= 12; town++)
+      for (let cell = 0; cell < 200; cell++) {
+        const p = townPalette(7, town);
+        const v = rowVariant(p, rowHash(cell, town), [rowVariant(p, cell, [])]);
+        expect(repainted(v, p, rowHash(cell, town), [])).toBe(v);
+      }
+  });
+
+  it("a slice never takes the body colour of one beside it, and a pair is two colours", () => {
+    const p = townPalette(7, 1);
+    for (let h = 0; h < 200; h++) {
+      const beside = [rowVariant(p, h * 31 + 5, []), rowVariant(p, h * 17 + 3, []), rowVariant(p, h * 13 + 1, [])];
+      const v = rowVariant(p, h, beside);
+      expect(beside.map(bodyOf)).not.toContain(bodyOf(v));
+      expect(p.bodies).toContain(bodyOf(v));
+      expect(rowVariant(p, h, beside)).toBe(v);
+      expect(rowColours(v).second).not.toBe(rowColours(v).body);
     }
   });
 
