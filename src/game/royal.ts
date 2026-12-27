@@ -114,19 +114,21 @@ export const visitSmile = (world: Pick<World, "economy">, townId: number): numbe
 
 /**
  * `seconds` of game time: the Royal Train calling at a City's station (its crane serving it there, `at`) begins a
- * visit there, if the town's had none this year; visits and years count down. Returns the towns a visit began in.
+ * visit there, if the town's had none this year; visits and years count down. Returns the
+ * towns a visit began in, and those whose visit ended (its smile gone).
  */
-export function visitTick(world: Pick<World, "economy">, seconds: number, at: DepotState | null, level: (townId: number) => number): number[] {
+export function visitTick(world: Pick<World, "economy">, seconds: number, at: DepotState | null, level: (townId: number) => number): { began: number[]; ended: number[] } {
   const began: number[] = [];
-  for (const v of world.economy.royalVisits.values()) {
-    if (v.left > 0) v.left = Math.max(0, v.left - seconds);
+  const ended: number[] = [];
+  for (const [townId, v] of world.economy.royalVisits) {
+    if (v.left > 0 && (v.left = Math.max(0, v.left - seconds)) === 0) ended.push(townId);
     if (v.year > 0) v.year = Math.max(0, v.year - seconds);
   }
   if (at && at.role === "town" && at.townId >= 0 && level(at.townId) >= VISIT_LEVEL && (world.economy.royalVisits.get(at.townId)?.year ?? 0) <= 0) {
     world.economy.royalVisits.set(at.townId, { left: VISIT_SECONDS, year: VISIT_YEAR });
     began.push(at.townId);
   }
-  return began;
+  return { began, ended };
 }
 
 /** Where the Royal Train is being served now: the town's stop its crane works it at, or null. */
