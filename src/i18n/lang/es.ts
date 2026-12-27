@@ -901,6 +901,12 @@ const es: Language = {
     "Harbours, river boats and ferries, airports and airships": "Puertos, barcos de río y transbordadores, aeropuertos y dirigibles",
     "Signal boxes": "Puestos de señales",
     "Tap a signal box to work the points and signals near it; poles reach further": "Toca un puesto de señales para mover los desvíos y señales cercanos; los postes llegan más lejos",
+    // A town's card (Next up), and laying track by taps
+    "{town} can start a grand project": "{town} puede empezar un gran proyecto",
+    "{n} to choose from, each with a lasting reward": "{n} para elegir, cada uno con una recompensa duradera",
+    "It gives a lasting reward": "Da una recompensa duradera",
+    "Tap the waiting piece to add it · tap another in the tray to swap it": "Toca la pieza en espera para añadirla · otra de la bandeja para cambiarla",
+    "See it\u00a0›": "Ver\u00a0›",
     "Scenery": "Decoración",
     "For looks: gates, a train wash, clocks, and barriers for level crossings": "De adorno: puertas, un lavado de trenes, relojes y barreras",
     "Track": "Vías",

@@ -20,7 +20,7 @@ import { visitSmile } from "./royal";
 import { grandLacks, growthCut, stageLacks } from "./grand";
 import { secretOfStop } from "./secrets";
 import { wonderAt, wonderLacks, wonderTake } from "./wonders";
-import { housesBy, STAPLES, townStatus, type TownStatus } from "./towns";
+import { housesBy, STAPLES, townStatus, wantsWith, type TownStatus } from "./towns";
 import type { World } from "./world";
 
 /** How many goods a town has received in all (`total(receivedBy(…))`, without making the bag). */
@@ -78,6 +78,23 @@ export function smilesOf(world: World, townId: number): number {
 /** Where a town stands now: what counts toward its growth, less what its places cut (`townStatus`). */
 export function statusOf(world: World, townId: number): TownStatus {
   return townStatus(growthOf(world, townId), smilesOf(world, townId), growthCut(world, townId), world.economy.specialties.get(townId));
+}
+
+/**
+ * A town never falls back a level it reached (the user, 2026-12-27: growth's rewards once). Its level is worked out with
+ * its smiles, and a fair's or a royal visit's runs out: a town lifted over a level by one fell back as it went, and the
+ * next grew it into the same level again, its new buildings and pick-one cards with it. So the few goods it's short of
+ * for `level` without that smile are given to it (`Economy.grandGift`, which counts toward growth and is saved).
+ * Returns whether it was short.
+ */
+export function keepLevel(world: World, townId: number, level: number): boolean {
+  if (statusOf(world, townId).level >= level) return false;
+  let needs: Bag = {};
+  for (let k = 0; k < level; k++) needs = plus(needs, wantsWith(k, smilesOf(world, townId), growthCut(world, townId), world.economy.specialties.get(townId)));
+  const gift = world.economy.grandGift.get(townId) ?? {};
+  addInto(gift, minus(needs, growthOf(world, townId)));
+  world.economy.grandGift.set(townId, gift);
+  return true;
 }
 
 /** The badge a town's sign shows in Game mode: the first thing it still wants, and how far along it is. */
@@ -233,6 +250,7 @@ export class TownLife {
   clear(): void {
     for (const t of this.game.landscape.towns) this.game.setSignBadge(t.id, null);
     this.shown.clear();
+    this.levels.clear();
     this.game.economy.accepts = null;
     this.game.economy.wonderTake = null;
     this.game.economy.wonderStop = null;
@@ -285,6 +303,7 @@ export class TownLife {
       const received = receivedBy(this.game, town.id);
       // (Its level from what it received and its road's bonus; what's said to have arrived is only what did.)
       const bonus = roadBonus(this.game, town.id);
+      this.keepTownLevel(town);
       const status = statusOf(this.game, town.id);
       const had = this.had.get(town.id);
       if (had) {
@@ -391,10 +410,20 @@ export class TownLife {
 
   /**
    * A grand project's reward changed what towns need or have toward growing (the Exhibition's gift, the Cathedral's
-   * cut): wants and levels are looked at again, and towns grow on the next update.
+   * cut), or a fair's or royal visit's smile came or went: wants and levels are looked at again, and towns grow on the
+   * next update. (None falls back a level: at once, so a card drawn or a save made before that update has it right.)
    */
   rewardsChanged(): void {
     this.placeOpened();
+    for (const t of this.game.landscape.towns) this.keepTownLevel(t);
+  }
+
+  /** `town` keeps the level it was last seen at (`keepLevel`). */
+  private keepTownLevel(town: Town): void {
+    const level = this.levels.get(town.id);
+    if (level === undefined || !keepLevel(this.game, town.id, level)) return;
+    this.statuses.delete(town.id);
+    this.game.economy.acceptsChanged();
   }
 
   /** A place stood up or opened: smiles may have changed, so wants and levels are looked at again. */

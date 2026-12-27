@@ -903,6 +903,12 @@ const fr: Language = {
     "Harbours, river boats and ferries, airports and airships": "Ports, bateaux et bacs, aéroports et dirigeables",
     "Signal boxes": "Postes d'aiguillage",
     "Tap a signal box to work the points and signals near it; poles reach further": "Touche un poste d'aiguillage pour régler aiguillages et signaux proches ; les poteaux portent plus loin",
+    // A town's card (Next up), and laying track by taps
+    "{town} can start a grand project": "{town} peut lancer un grand projet",
+    "{n} to choose from, each with a lasting reward": "{n} au choix, chacun avec une récompense durable",
+    "It gives a lasting reward": "Il apporte une récompense durable",
+    "Tap the waiting piece to add it · tap another in the tray to swap it": "Touche la pièce en attente pour l'ajouter · une autre dans le bac pour la remplacer",
+    "See it\u00a0›": "Voir\u00a0›",
     "Scenery": "Décor",
     "For looks: gates, a train wash, clocks, and barriers for level crossings": "Pour le décor : portes, laverie, horloges et barrières",
     "Track": "Voies",

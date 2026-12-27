@@ -131,13 +131,13 @@ describe("a royal visit", () => {
     const { world } = game();
     const town = world.economy.allDepots().find((d) => d.role === "town")!;
     const smiles = smilesOf(world, town.townId);
-    expect(visitTick(world, 1, town, () => 2)).toEqual([]);
-    expect(visitTick(world, 1, town, () => 3)).toEqual([town.townId]);
+    expect(visitTick(world, 1, town, () => 2)).toEqual({ began: [], ended: [] });
+    expect(visitTick(world, 1, town, () => 3)).toEqual({ began: [town.townId], ended: [] });
     expect(visitSmile(world, town.townId)).toBe(1);
     expect(smilesOf(world, town.townId)).toBe(smiles + 1);
-    expect(visitTick(world, VISIT_SECONDS, town, () => 3)).toEqual([]);
+    expect(visitTick(world, VISIT_SECONDS, town, () => 3)).toEqual({ began: [], ended: [town.townId] });
     expect(visitSmile(world, town.townId)).toBe(0);
-    expect(visitTick(world, VISIT_YEAR, town, () => 3)).toEqual([town.townId]);
+    expect(visitTick(world, VISIT_YEAR, town, () => 3)).toEqual({ began: [town.townId], ended: [] });
     expect(reload(world).economy.royalVisits.get(town.townId)).toEqual(world.economy.royalVisits.get(town.townId));
   });
 });

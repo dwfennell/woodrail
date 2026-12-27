@@ -91,3 +91,43 @@ describe("wrongRoad", () => {
     expect(checks.broke.wrongRoad.count).toBe(1);
   });
 });
+
+describe("redRun", () => {
+  /** A train running down a line to one standing further on; a signal put down on a joint `short` mm ahead of its front axle. */
+  function run(short: number) {
+    const L = new Layout();
+    const ids = chain(L, [...Array(12).fill("straight-216"), "buffer-turnback"]);
+    const sim = new Sim(L);
+    const economy = new Economy(L, sim);
+    const put = (piece: number, lever: 0 | 1) => {
+      const placed = sim.addTrain(["engine", "timber"], { pieceId: piece, pathIndex: 0, reversed: false, s: 200 });
+      if (placed.kind !== "placed") throw new Error("no room");
+      const train = sim.getTrain(placed.trainId)!;
+      sim.setLever(train.cars[0].id, lever);
+      return train;
+    };
+    put(ids[11], 0);
+    const train = put(ids[1], 1);
+    const checks = economyChecks(economy);
+    const step = () => {
+      sim.tick();
+      economy.tick();
+    };
+    const front = () => train.bogies[0];
+    for (let i = 0; i < 20 * SIM_HZ && !(front().pieceId === ids[4] && front().s >= 216 - short); i++) step();
+    expect(front().pieceId).toBe(ids[4]);
+    L.addSignal(connectorRef(ids[4], 1));
+    for (let i = 0; i < 2 * SIM_HZ; i++) step();
+    const past = front().pieceId !== ids[4];
+    checks.off();
+    return { past, count: checks.broke.redRun.count };
+  }
+
+  it("a signal put down just ahead of a running train, too late to stop at, isn't run at red", () => {
+    for (const short of [0.5, 1, 1.5, 2, 3, 5, 10]) expect({ short, ...run(short) }).toEqual({ short, past: true, count: 0 });
+  });
+
+  it("one put down with room to stop is stopped at", () => {
+    expect(run(150)).toEqual({ past: false, count: 0 });
+  });
+});
