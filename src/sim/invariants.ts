@@ -511,14 +511,18 @@ export class Invariants {
   /**
    * oneOwner: no two trains on one set of points or crossing at once on paths that meet (share an end, or cross: a
    * diamond's). A crossover's two straights don't meet; a train with no axle on the piece (under a car only) is taken
-   * as on every path. Said once per piece and pair while it lasts.
+   * as on every path. Said once per piece and pair while it lasts. (Two that were one train till the player uncoupled it
+   * there aren't, till they've been apart: `noteParted`.)
    */
   private checkOwners(names: ReadonlyMap<number, { key: number; engine: number }>): void {
     const { sim, layout } = this.world;
+    this.noteParted();
     if (sim.trainCount < 2) {
       this.owners.clear();
+      this.parted.clear();
       return;
     }
+    const stillParted = new Set<string>();
     const on = new Map<number, number[]>();
     for (const { id } of sim.trains()) {
       for (const pieceId of sim.piecesUnder(id)) {
@@ -549,12 +553,17 @@ export class Invariants {
           const pa = pathsOf(ids[i]);
           const pb = pathsOf(ids[j]);
           if (!pa.some((a) => pb.some((b) => meet(a, b)))) continue;
+          const pair = `${Math.min(ids[i], ids[j])}:${Math.max(ids[i], ids[j])}`;
+          if (this.parted.has(pair)) {
+            stillParted.add(pair);
+            continue;
+          }
           // (One following the other through on the same path, nose to its tail: not two on the points.)
           if (this.followsThrough(ids[i], ids[j], pieceId) || this.followsThrough(ids[j], ids[i], pieceId)) {
             this.followsExcused++;
             continue;
           }
-          const k = `${pieceId}:${Math.min(ids[i], ids[j])}:${Math.max(ids[i], ids[j])}`;
+          const k = `${pieceId}:${pair}`;
           now.add(k);
           if (this.owners.has(k)) continue;
           const name = (id: number) => {
@@ -565,6 +574,28 @@ export class Invariants {
         }
     }
     this.owners = now;
+    this.parted = stillParted;
+  }
+
+  /** oneOwner: pairs of trains that were one till uncoupled over points, while both are still on them. */
+  private parted = new Set<string>();
+  /** oneOwner: the train each car was in when the number of trains last changed. */
+  private readonly trainOfCar = new Map<number, number>();
+  private trainsSeen = -1;
+
+  /** oneOwner: trains uncoupled since the last look (e2e:situation-yard's wagon left on points, 2026-12-25). */
+  private noteParted(): void {
+    const { sim } = this.world;
+    if (sim.trainCount === this.trainsSeen) return;
+    this.trainsSeen = sim.trainCount;
+    for (const t of sim.trains()) {
+      for (const c of t.cars) {
+        const from = this.trainOfCar.get(c.id);
+        if (from !== undefined && from !== t.id && sim.getTrain(from)) this.parted.add(`${Math.min(from, t.id)}:${Math.max(from, t.id)}`);
+      }
+    }
+    this.trainOfCar.clear();
+    for (const t of sim.trains()) for (const c of t.cars) this.trainOfCar.set(c.id, t.id);
   }
 
   /** oneOwner: ticks a pair was excused as one following the other through (`followsThrough`). */
