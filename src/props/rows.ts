@@ -1,4 +1,5 @@
 import { hashInts } from "../landscape/edges";
+import { CELL } from "../landscape/grid";
 
 /**
  * Towns in rows (spec 2026-11-14-town-rows-design.md): a town's houses and shops drawn as joined rows on pavement
@@ -121,6 +122,21 @@ export const ROW_ASSETS = {
   two: { terrace: "row-terrace", bakery: "row-bakery", cafe: "row-cafe", post: "row-post", flats: "row-flats" },
   four: { court: "row-court" },
 } as const;
+
+/** Out from here (mm from its centre) is a town's edge: new houses there are often cottages, and gaps in its rows are grass. */
+export const TOWN_EDGE = 3 * CELL;
+/** Of the new one-square houses at the edge, the share that are cottages in their gardens. */
+const COTTAGE_SHARE = 0.55;
+
+/**
+ * The cottage a new plain house on one square is, `away` (mm) from its town's centre: none nearer than the edge, nor
+ * for the others out there (they're in the town's own styles). By its squares' hash, so it draws on no random stream.
+ */
+export function edgeCottage(away: number, hash: number): string | undefined {
+  if (away < TOWN_EDGE) return undefined;
+  const h = hashInts(hash, 0xc077) >>> 0;
+  return (h % 1000) / 1000 < COTTAGE_SHARE ? ROW_ASSETS.one.low[(h >>> 12) % 2] : undefined;
+}
 
 /** Every row house's and shop's id (each made four ways, to stack storeys from: see `stackOf`). */
 export const rowAssetIds = (): string[] => [...Object.values(ROW_ASSETS.one).flat(), ...Object.values(ROW_ASSETS.two), ...Object.values(ROW_ASSETS.four)];

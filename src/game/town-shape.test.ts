@@ -3,6 +3,7 @@ import { plus, type Bag } from "../economy/goods";
 import { CELL, FEAT_BUILDING, SURF_TOWN, type Town } from "../landscape";
 import { loadFootprints } from "../props/footprints-testing";
 import type { Footprint } from "../props/placement";
+import { TOWN_EDGE } from "../props/rows";
 import { stacks } from "../props/storeys";
 import { distanceFromCentre, sharesOut } from "../props/towns";
 import { TownLife, type TownLifeHost } from "./town-life";
@@ -106,6 +107,38 @@ describe("a growing town's shape", () => {
         expect(t.cells.some((c) => !cellsBefore.has(c))).toBe(true);
       }
     }
+  });
+
+  it("ends in cottages: many of its new one-square houses at the edge are, few of those nearer in; nothing standing changes", () => {
+    const { w, deliver } = growing();
+    let out = 0;
+    let outLow = 0;
+    let near = 0;
+    let nearLow = 0;
+    for (const t of w.landscape.towns.slice(0, 3)) {
+      for (let level = 1; level <= 5; level++) {
+        const before = new Map([...w.props.all()].filter((p) => p.building !== undefined).map((p) => [p.building!, [p.asset, p.x, p.z, p.variant].join()]));
+        // (A house may become a shop or gain a floor, and is dressed again, as ever: never as a cottage if it wasn't.)
+        const as = new Map(t.buildings.map((b) => [b.id, `${b.kind}${b.floors}`]));
+        deliver(t);
+        for (const b of t.buildings) {
+          const p = [...w.props.all()].find((q) => q.building === b.id)!;
+          const was = before.get(b.id);
+          if (was !== undefined) {
+            if (as.get(b.id) === `${b.kind}${b.floors}`) expect([p.asset, p.x, p.z, p.variant].join(), `${t.name}: house ${b.id}`).toBe(was);
+            continue;
+          }
+          if (b.cells.length > 1 || b.landmark || b.kind === "shop") continue;
+          const low = p.asset.startsWith("row-low-") ? 1 : 0;
+          if (distanceFromCentre(w.landscape, t, b) >= TOWN_EDGE) [out, outLow] = [out + 1, outLow + low];
+          else [near, nearLow] = [near + 1, nearLow + low];
+        }
+      }
+    }
+    expect(out).toBeGreaterThan(10);
+    expect(outLow / out).toBeGreaterThan(0.4);
+    expect(outLow / out).toBeLessThan(0.9);
+    expect(nearLow / Math.max(1, near)).toBeLessThan(outLow / out);
   });
 
   it("a building put up at a level rises only with the levels after it", () => {

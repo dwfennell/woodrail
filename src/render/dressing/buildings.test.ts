@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { CELL, FEAT_STATION, generateLandscape, SURF_ROAD } from "../../landscape";
 import type { Materials } from "../materials";
 import type { Batcher } from "./batcher";
-import { building, buildStation, STATION_ROOF_FLAT, buildSquare, buildTown, footprintOf, FURNITURE_CLEARANCE, SPECIAL_LOOKS, squareStreet, squareThings, stationPoint, townFurniture, townGreens, townLooks, type Look, type PropKind } from "./buildings";
+import { building, buildStation, STATION_ROOF_FLAT, buildSquare, buildTown, footprintOf, FURNITURE_CLEARANCE, SPECIAL_LOOKS, squareStreet, hasSquare, squareThings, stationPoint, townFurniture, townGreens, townLooks, type Look, type PropKind } from "./buildings";
 import { releaseBuilding } from "../../props/towns";
 import { loadBlenderModels } from "../blender-models";
 import { onFelt } from "./roads";
@@ -141,7 +141,7 @@ describe("the town square", () => {
   /** How far each thing reaches from its middle (mm). */
   const HALF = { "square-stall": 13, "square-tree": 12.5, "square-pump": 11, "square-column": 11, fountain: 14, statue: 8, bench: 11, planter: 7.5, lamp: 5, peg: 4 } as const;
 
-  it("every town has one, on ground that's its station's own (no track or house can go there), its things clear of each other", () => {
+  it("its things, or a plain green's, are on ground that's its station's own (no track or house can go there), its things clear of each other", () => {
     const seen = new Set<string>();
     for (const seed of SEEDS.slice(0, 10)) {
       const land = generateLandscape(seed);
@@ -151,8 +151,12 @@ describe("the town square", () => {
           const t = { ...town, buildings: town.buildings.map((b, k) => ({ ...b, landmark: marks[k] })) };
           const things = squareThings(land, t);
           expect(things).toEqual(squareThings(land, t));
-          expect(things.length).toBeGreaterThan(3);
-          expect(things.some((s) => s.at === "square-stall")).toBe(marks.includes("market"));
+          const square = hasSquare(land, t);
+          // (Never a village's; always a town hall's.)
+          if (marks.length !== 1) expect(square).toBe(marks.length === 2);
+          expect(things.length > 3).toBe(square);
+          if (!square) expect(things.map((s) => s.at).sort()).toEqual(["bench", expect.stringMatching(/^square-(pump|tree)$/)]);
+          expect(things.some((s) => s.at === "square-stall")).toBe(square);
           expect(things.some((s) => s.at === "square-column")).toBe(marks.includes("town-hall"));
           for (const s of things) {
             seen.add(s.at);
@@ -171,16 +175,35 @@ describe("the town square", () => {
     for (const at of ["square-stall", "square-tree", "square-pump", "square-column", "fountain", "statue"]) expect(seen).toContain(at);
   });
 
+  it("only some towns with a market have one", () => {
+    let squares = 0;
+    let towns = 0;
+    for (const seed of SEEDS.slice(0, 10)) {
+      const land = generateLandscape(seed);
+      for (const town of land.towns) {
+        towns++;
+        if (hasSquare(land, { ...town, buildings: town.buildings.map((b, k) => ({ ...b, landmark: k === 0 ? "market" : undefined })) })) squares++;
+      }
+    }
+    expect(squares / towns).toBeGreaterThan(0.3);
+    expect(squares / towns).toBeLessThan(0.7);
+  });
+
   it("is paved from the platform across Station Road, level with it; a big station's kit keeps its ground clear", () => {
     const land = generateLandscape(7);
     const g = land.grid;
-    for (const town of land.towns) {
+    for (const plain of land.towns) {
+      const town = { ...plain, buildings: plain.buildings.map((b, k) => ({ ...b, landmark: k === 0 ? "town-hall" : undefined })) };
+      // (Without one: a path, and two things on the grass.)
+      const green = measuring();
+      buildSquare(land, { ...plain, buildings: plain.buildings.slice(0, 3) }, mats, green.b);
       const street = squareStreet(land, town);
       expect(street.length).toBeGreaterThan(0);
       for (const i of street) expect(g.surface[i]).toBe(SURF_ROAD);
       const m = measuring();
       buildSquare(land, town, mats, m.b);
       expect(m.count()).toBeGreaterThan(10);
+      expect(green.count()).toBeLessThan(m.count() / 2);
       const big = { ...town, upgraded: "kit-two-platform-station" as const };
       expect(squareThings(land, big)).toEqual([]);
       const kit = measuring();

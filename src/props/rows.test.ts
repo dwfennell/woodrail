@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ROW_ASSETS, ROW_BODIES, ROW_ROOFS, rowAssetIds, rowColours, repainted, rowFor, rowHash, rowVariant, townPalette } from "./rows";
+import { edgeCottage, ROW_ASSETS, ROW_BODIES, ROW_ROOFS, rowAssetIds, rowColours, repainted, rowFor, rowHash, rowVariant, townPalette, TOWN_EDGE } from "./rows";
 import { stacks } from "./storeys";
 
 describe("towns in rows: colours and assets", () => {
@@ -127,5 +127,16 @@ describe("towns in rows: colours and assets", () => {
     expect(rowAssetIds()).toHaveLength(17);
     for (const id of rowAssetIds()) expect(stacks(id), id).toBe(true);
     expect(ROW_ASSETS.four.court).toBe("row-court");
+  });
+
+  it("about half the new houses at a town's edge are cottages, of both kinds; none nearer in; the same every time", () => {
+    const at = (away: number) => Array.from({ length: 400 }, (_, k) => edgeCottage(away, rowHash(k * 7, 3)));
+    expect(at(TOWN_EDGE - 1).every((a) => a === undefined)).toBe(true);
+    const edge = at(TOWN_EDGE);
+    expect(edge).toEqual(at(TOWN_EDGE));
+    const share = edge.filter((a) => a !== undefined).length / edge.length;
+    expect(share).toBeGreaterThan(0.45);
+    expect(share).toBeLessThan(0.65);
+    expect(new Set(edge.filter((a) => a !== undefined))).toEqual(new Set(ROW_ASSETS.one.low));
   });
 });

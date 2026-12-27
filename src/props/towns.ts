@@ -6,7 +6,7 @@ import type { PropStore } from "./store";
 import { landmarkOf } from "../game/landmarks";
 import { isPlace, placeOf } from "../game/places";
 import { scaleOf } from "../catalogue/scale";
-import { civicRow, FAR_PALETTE, isChurch, isRow, repainted, ROW_ASSETS, ROW_CIVIC, ROW_HOUSES_1, rowFor, rowHash, rowSquares, rowVariant, townPalette } from "./rows";
+import { civicRow, edgeCottage, FAR_PALETTE, isChurch, isRow, repainted, ROW_ASSETS, ROW_CIVIC, ROW_HOUSES_1, rowFor, rowHash, rowSquares, rowVariant, townPalette } from "./rows";
 import { chanceOf, extraStyles, jitterOf, SPIRE_LEVEL, storeysFor, STYLES_BY_LEVEL } from "./storeys";
 
 /**
@@ -282,6 +282,9 @@ export function townProps(land: Landscape, town: Town, dressing: TownDressing = 
     const min = b.landmark && isPlace(b.landmark) ? PLACE_MIN_FIT : 1;
     const marked = list?.find((a) => fitScale(a, squares, min) !== null);
     let asset = marked ?? (extra.length > 0 ? pickOf(own, extra, r()) : pick(own));
+    // (In rows: a new house at a town's edge is often a cottage in its garden. Only one going up now: a house
+    // dressed again as it gains a floor never becomes one.)
+    if (rows && !mark && plain && fresh && squares === 1 && level > 0 && b.born === level) asset = edgeCottage(distanceFromCentre(land, town, b), rowHash(b.cells[0], town.id)) ?? asset;
     // A city's church, on its first new house lot of two squares or more.
     if (!church && !mark && plain && fresh && squares >= 2) {
       asset = "bldg-church";

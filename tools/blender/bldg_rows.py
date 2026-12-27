@@ -410,6 +410,41 @@ def table(x, y):
     lathe(CREAM, [(0.0, 0), (1.6, 0), (0.5, 0.6), (0.5, 5.4), (3.4, 5.4), (3.4, 6.2), (0.0, 6.2)], (x, y, BASE), "Z", 8)
 
 
+def cottage_garden(path_at, picket=False, trees=(), cones=(), beds=()):
+    """
+    A cottage's lot: a green, not a pavement (a kerb's strip along the street only), hedged, or fenced in white, on its
+    other three sides and either side of the gate; a path to the door, and what grows: trees and a bed of rows.
+    """
+    x0, x1 = -CELL / 2, CELL / 2
+    kerb = 8.0
+    block(STONE, (kerb, CELL, BASE), (x1 - kerb / 2, 0, BASE / 2), 0.6)
+    block(GRASS, (CELL - kerb + 0.6, CELL, BASE), ((x0 + x1 - kerb + 0.6) / 2, 0, BASE / 2), 0.6)
+    box(STONE, (x1 - kerb - FX + 1, 7.0, 0.7), ((x1 - kerb + FX - 1) / 2, path_at, BASE + 0.35), r=0.0, seg=1)
+    gate, e, front = 5.5, 2.4, x1 - kerb - 2.6
+    runs = [((e, CELL - 2 * e), (x0 + e, 0))] + [((front - x0 - e, e), ((front + x0 + e) / 2, s * (CELL / 2 - e))) for s in (-1, 1)]
+    for lo, hi in ((-CELL / 2 + e, path_at - gate), (path_at + gate, CELL / 2 - e)):
+        runs.append(((e, hi - lo), (front, (lo + hi) / 2)))
+    for (dx, dy), (x, y) in runs:
+        if not picket:
+            block(LEAF, (max(dx, 3.4), max(dy, 3.4), 5.4), (x, y, BASE + 2.6), 1.1)
+            continue
+        # (A rail, and pales a finger apart: few, and square.)
+        long, flat = max(dx, dy), dx > dy
+        box(CREAM, (long, 0.7, 1.0) if flat else (0.7, long, 1.0), (x, y, BASE + 3.0), r=0.0, seg=1)
+        n = max(2, round(long / 6.5))
+        for k in range(n):
+            a = (k / (n - 1) - 0.5) * (long - 1.6)
+            box(CREAM, (1.6, 1.2, 5.0) if flat else (1.2, 1.6, 5.0), (x + (a if flat else 0), y + (0 if flat else a), BASE + 2.5), r=0.0, seg=1)
+    for x, y in trees:
+        tree(x, y, 6.4, 8.0)
+    for x, y in cones:
+        tree(x, y, 5.2, 7.0, True)
+    for x, y in beds:
+        block(fixed("#8a6243"), (10.0, 17.0, 1.2), (x, y, BASE + 0.5), 0.4)
+        for k in (-1, 1):
+            block(LEAF, (2.4, 14.0, 2.2), (x + k * 2.6, y, BASE + 1.8), 0.8)
+
+
 def tile(squares=1, deep=1, trees=(), cones=(), lamps=(), extra=None, garden=True, back=()):
     """The lot's tile: pavement over it all, a strip of garden behind, trees in the garden, what stands by the kerb."""
     w = CELL * squares
@@ -779,12 +814,15 @@ def civics():
 # ——— The models ———
 
 
-def model(name, units, **on_tile):
-    """`name` four ways: whole, its ground (no roof), a plain floor, and its top storey under the roof."""
+def model(name, units, lot=None, line=None, **on_tile):
+    """`name` four ways: whole, its ground (no roof), a plain floor, and its top storey under the roof.
+    `lot` draws its ground in place of the pavement `tile`; `line`: its own building line (set back from the row's)."""
+    global FX
+    row, FX = FX, line or FX
     for suffix, ground, roof, with_tile in (("", True, True, True), ("-ground", True, False, True), ("-floor", False, False, False), ("-upper", False, True, False)):
         toy.begin()
         if with_tile:
-            tile(**on_tile)
+            (lot or (lambda: tile(**on_tile)))()
         for u in units:
             u.storey(ground)
             if roof:
@@ -792,6 +830,7 @@ def model(name, units, **on_tile):
         bpy.context.view_layer.update()  # (an awning's slabs are turned: their places, before they're baked)
         toy.finish(f"{name}{suffix}", (LAYOUT[0] * 180, len(MODELS) * 0 + LAYOUT[1] * 200, 0))
         LAYOUT[0] += 1
+    FX = row
     LAYOUT[0] = 0
     LAYOUT[1] += 1
 
@@ -815,10 +854,11 @@ def main():
     # One house the width of its lot.
     model("row-wide-a", [Unit(0, 69.4, d=44, rise=16, dormers=(-16, 16), ground=wide_front, ups=(-18, 18), shutters=True, win=TALL, sides=(LEFT, RIGHT))], trees=(-20, 20))
     model("row-wide-b", [Unit(0, 69.4, d=46, roof="mansard", rise=12, oriel=0, dormers=(-20, 20), ground=wide_front, ups=(-23, 23), win=TALL, sides=(LEFT, RIGHT), band=True)], trees=(0,), lamps=(28,))
-    model("row-wide-c", [Unit(-14, 41, d=44, rise=14, ground=house_front(-10, 8, 9), ups=(-1,), win=WIDE, sides=(LEFT,)), Unit(20.8, 27.6, d=46, body="wood", roof="gable", rise=13, ground=lambda u: u.window(0, u.h * 0.53, 10, 10), ups=(0,), win=TALL, chimney=0, sides=(RIGHT,))], cones=(22,), trees=(-12,))
-    # A cottage and a bungalow: they stay low.
-    model("row-low-a", [Unit(0, 62, d=42, roof="hip", rise=15, ground=house_front(-14, 12, 10), ups=(-15, 13), shutters=True, sides=(LEFT, RIGHT))], trees=(-24,), cones=(24,))
-    model("row-low-b", [Unit(0, 67, d=44, rise=13, dormers=(0,), ground=wide_front, ups=(-18, 18), win=WIDE, sides=(LEFT, RIGHT))], trees=(22,), lamps=(-30,))
+    # (Its wing stands across an alley, open to the gardens behind.)
+    model("row-wide-c", [Unit(-16.7, 36, d=44, rise=14, ground=house_front(-10, 8, 9), ups=(0,), win=WIDE, sides=(LEFT,)), Unit(22.6, 24, d=46, body="wood", roof="gable", rise=13, ground=lambda u: u.window(0, u.h * 0.53, 10, 10), ups=(0,), win=TALL, chimney=0, sides=(RIGHT,))], cones=(24,), trees=(-14,))
+    # A cottage and a bungalow, each alone in its garden: they stay low, and are what a town's edge is made of.
+    model("row-low-a", [Unit(5, 44, d=33, roof="hip", rise=15, ground=house_front(-9, 10, 9), ups=(-10, 10), shutters=True, sides=(LEFT, RIGHT))], line=15.0, lot=lambda: cottage_garden(-4, trees=((-26, 22),), beds=((-26, -12),)))
+    model("row-low-b", [Unit(-5, 46, d=31, rise=13, dormers=(0,), ground=lambda u: (u.door(0, 7.6, 12.8), [u.window(a, u.h * 0.53, 9.0, 9.4) for a in (-14, 14)]), ups=(-12, 12), win=TALL, sides=(LEFT, RIGHT))], line=14.0, lot=lambda: cottage_garden(-5, picket=True, cones=((-26, -24),), trees=((-2, 27),)))
     # Shops.
     model("row-shop", [Unit(0, 69.4, d=44, roof="flat", ground=shop_front(STRIPES), ups=(-18, 18), win=WIDE, sides=(LEFT, RIGHT))], cones=(-22,))
     model("row-toy-shop", [Unit(0, 69.4, d=44, roof="gable", rise=22, ground=shop_front((fixed("#e6ae3e"), fixed("#3f6fb0")), 20), ups=(-20, 0, 20), chimney=0, sides=(LEFT, RIGHT))], trees=(20,))
