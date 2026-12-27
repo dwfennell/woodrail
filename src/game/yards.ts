@@ -1,3 +1,4 @@
+import { msg, type Msg, say, tr } from "../i18n";
 import { CARGO, type CargoKind, type DepotState, type YardBuild, type YardOrder } from "../economy";
 import { isWater, SURF_SEA, type Landscape } from "../landscape";
 import type { Pose } from "../track";
@@ -28,7 +29,10 @@ export const YARD_COSTS: Record<YardBuild, Partial<Record<CargoKind, number>>> =
 export const YARD_BUILDS: Record<"boatyard" | "shipyard", readonly YardBuild[]> = { boatyard: ["tug", "barge"], shipyard: ["ship", "ferry"] };
 
 /** Names on the cards. */
-export const BUILD_LABEL: Record<YardBuild, string> = { tug: "Tug and a barge", barge: "Barge", ship: "Cargo ship", ferry: "Train ferry" };
+export const BUILD_LABEL: Record<YardBuild, Msg> = { tug: msg("Tug and a barge"), barge: msg("Barge"), ship: msg("Cargo ship"), ferry: msg("Train ferry") };
+
+/** One of them, inside a sentence. */
+export const A_BUILD: Record<YardBuild, Msg> = { tug: msg("a tug and a barge"), barge: msg("a barge"), ship: msg("a cargo ship"), ferry: msg("a train ferry") };
 
 /** Seconds a finished hull takes to slide down the ways into the water (drawn: `YardsView`). */
 export const LAUNCH_SECONDS = 3;
@@ -67,19 +71,19 @@ export type YardEvent = { kind: "launched"; depotId: number; build: YardBuild; b
  * The blueprint each build needs besides its yard's (Game mode): a cargo ship does nothing till Cargo ships is learned
  * (no harbour calls it), and a ferry has no slip to sail from till Train ferry is.
  */
-export const BUILD_TECH: Partial<Record<YardBuild, { tech: string; label: string }>> = { ship: { tech: "cargo-ships", label: "Cargo ships" }, ferry: { tech: "ferry", label: "Train ferry" } };
+export const BUILD_TECH: Partial<Record<YardBuild, { tech: string; label: Msg }>> = { ship: { tech: "cargo-ships", label: msg("Cargo ships") }, ferry: { tech: "ferry", label: msg("Train ferry") } };
 
 /**
  * Why a yard can't take this order now (or null). `learned`: Game mode's blueprints, for a build that needs one of
  * its own (`BUILD_TECH`); none given (Sandbox), every build is open.
  */
 export function whyNotOrder(world: Pick<World, "economy">, yard: DepotState, build: YardBuild, learned?: ReadonlySet<string>): string | null {
-  if (!isYard(yard) || !YARD_BUILDS[yard.role as "boatyard" | "shipyard"].includes(build)) return "This yard doesn't build that";
+  if (!isYard(yard) || !YARD_BUILDS[yard.role as "boatyard" | "shipyard"].includes(build)) return tr("This yard doesn't build that");
   const needs = BUILD_TECH[build];
-  if (learned && needs && !learned.has(needs.tech)) return `Needs ${needs.label}: learn it at a school first`;
-  if (world.economy.yardOrders.has(yard.id)) return "The yard is building already";
-  if (build === "tug" && world.economy.boats.size >= MAX_BOATS) return `${MAX_BOATS} boats is the most`;
-  if (build === "barge" && !bargeTaker(world, yard.id)) return "A barge needs a tug: build a tug and a barge first";
+  if (learned && needs && !learned.has(needs.tech)) return tr("Needs {research}: learn it at a school first", { research: say(needs.label) });
+  if (world.economy.yardOrders.has(yard.id)) return tr("The yard is building already");
+  if (build === "tug" && world.economy.boats.size >= MAX_BOATS) return tr("{n} boats is the most", { n: MAX_BOATS });
+  if (build === "barge" && !bargeTaker(world, yard.id)) return tr("A barge needs a tug: build a tug and a barge first");
   return null;
 }
 
@@ -188,12 +192,12 @@ export function shipyardWhy(land: Landscape, pose: Pose): string | null {
         break;
       }
     }
-  return sea >= 2 ? null : "A shipyard goes on the shore, its ways down into the sea";
+  return sea >= 2 ? null : tr("A shipyard goes on the shore, its ways down into the sea");
 }
 
 /** Why a boatyard can't stand here (its ways must reach the water, as a landing's jetty does), or null. */
 export function boatyardWhy(land: Landscape, pose: Pose): string | null {
-  return landingWhy(land, pose) ? "A boatyard goes on a bank, its ways down into the water" : null;
+  return landingWhy(land, pose) ? tr("A boatyard goes on a bank, its ways down into the water") : null;
 }
 
 /** (For tests: is there water at a point.) */

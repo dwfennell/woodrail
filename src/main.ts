@@ -99,7 +99,7 @@ import { GAME_INDUSTRY_TAB, trayKey, type TrayItem } from "./ui/tray-catalogue";
 import { ROAD_TECH, roadsOnMap } from "./game/road-box";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { loadMuted, saveMuted } from "./ui/prefs";
-import { tr } from "./i18n";
+import { tr, say } from "./i18n";
 import { addressFor, byMachine, currentLanguage, languageChoices, saveLanguage, startLanguage } from "./i18n/choose";
 import { TITLE_ART_PIECE, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
@@ -414,7 +414,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         const id = interaction.openEngineCarId;
         if (id === -1) return;
         const why = swapRefusal(game.world, id, null, engineCard.swapRules());
-        if (why) return hud.toast(SWAP_WHY[why] || "Can't swap this engine now", false, 2500);
+        if (why) return hud.toast(SWAP_WHY[why] ? say(SWAP_WHY[why]) : tr("Can't swap this engine now"), false, 2500);
         engineCard.engineSheet.use((s) => s.show(id));
       },
       history: () => {
@@ -524,7 +524,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         if (!found) return;
         const me = found.train.cars[found.index];
         for (const c of found.train.cars) if (c.kind === me.kind && c.id !== me.id) for (const k of CARRIES[me.kind] ?? []) game.economy.setCarTakes(c.id, k, game.economy.carTakes(me.id, k));
-        hud.toast(WAGON_SAME_DONE);
+        hud.toast(say(WAGON_SAME_DONE));
         engineCard.showSummary();
         scheduleSave();
       },

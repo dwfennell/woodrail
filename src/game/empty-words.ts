@@ -2,6 +2,8 @@
  * What Empty's toast says (a wagon card's Empty, the engine card's Delete cargo): what was tipped out, by goods, and where
  * on the map takes the first of them, if anywhere does ("Tipped out 6 🪵 · Ashby takes 🪵").
  */
+import { capital } from "../lib/words";
+import { tr } from "../i18n";
 import { GOODS_ICON, type CargoKind } from "../economy/cargo";
 
 export interface Tipped {
@@ -26,7 +28,7 @@ export function emptyWords(tipped: readonly Tipped[], takerOf: (kind: CargoKind)
   for (const t of tipped) {
     const taker = takerOf(t.kind);
     if (!taker || !taker.name) continue;
-    return `Tipped out ${what} · ${taker.town ? taker.name : `The ${taker.name}`} takes ${GOODS_ICON[t.kind]}`;
+    return tr("Tipped out {goods} · {place} takes {good}", { goods: what, place: taker.town ? taker.name : capital(tr("the {place}", { place: taker.name })), good: GOODS_ICON[t.kind] });
   }
-  return `Tipped out ${what}`;
+  return tr("Tipped out {goods}", { goods: what });
 }

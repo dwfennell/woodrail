@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { capAt, CARGO, CARGO_KINDS, POSTAL, RECIPES, storeLetsIn, storeLetsOut, type BoatState, type BoatStop, type BoatStopAction, type CargoKind, type DepotState, type Economy } from "../economy";
 import { isWater, type Landscape } from "../landscape";
 import type { Layout, Pose } from "../track";
@@ -281,10 +282,10 @@ export class Fleet {
   /** Add a dock to the end of a boat's route (planning: a tap on it); why not, or null. */
   addStop(boatId: number, depotId: number): string | null {
     const b = this.economy.boats.get(boatId);
-    if (!b) return "No such boat";
+    if (!b) return tr("No such boat");
     const d = this.economy.depot(depotId);
-    if (!isDock(d)) return "Boats only call at landings and harbours";
-    if (!this.reaches(boatId, depotId)) return `${b.name} can't get there: it's on other water`;
+    if (!isDock(d)) return tr("Boats only call at landings and harbours");
+    if (!this.reaches(boatId, depotId)) return tr("{boat} can't get there: it's on other water", { boat: b.name });
     const last = b.stops[b.stops.length - 1];
     if (last?.depotId === depotId) return null;
     // (Drop and pick up, as a train line's stop is by default: a landing tapped is somewhere goods come and go. With
@@ -399,10 +400,10 @@ export class Fleet {
    */
   status(b: BoatState, nameOf: (depotId: number) => string): string {
     const name = (id: number) => this.world().economy.depot(id) && nameOf(id);
-    if (b.stops.length < 2) return "Waiting for a route: tap ✎ Route, then landings on this river, or the harbour it runs to";
-    if (!b.going) return "Stopped";
-    if (b.docked) return `At ${name(b.stops[b.from].depotId) ?? "its dock"}`;
-    return `Going to ${name(b.stops[this.nextOf(b)].depotId) ?? "its next stop"}`;
+    if (b.stops.length < 2) return tr("Waiting for a route: tap ✎ Route, then landings on this river, or the harbour it runs to");
+    if (!b.going) return tr("Stopped");
+    if (b.docked) return tr("At {place}", { place: name(b.stops[b.from].depotId) || tr("its dock") });
+    return tr("Going to {place}", { place: name(b.stops[this.nextOf(b)].depotId) || tr("its next stop") });
   }
 
   /**
@@ -660,5 +661,5 @@ export function landingWhy(land: Landscape, pose: Pose): string | null {
     )
       wet++;
   }
-  return wet >= 2 ? null : "A landing goes on a bank, its jetty out over the water";
+  return wet >= 2 ? null : tr("A landing goes on a bank, its jetty out over the water");
 }

@@ -1,13 +1,13 @@
 import { Group, type Vector3 } from "three";
 import { capAt, CARGO, CARGO_KINDS, givesChoice, GOODS_ICON, isStore, pilesOf, RECIPES, STOCK_STEP, stockLevel, storeListed, storeModeOf, type CargoKind, type CargoSlot, type DepotState, type StoreMode } from "../economy";
 import { canCarry as carCarries, goodsName } from "../economy/cargo";
-import { wagonTag, wagonWords } from "../economy/wagons";
+import { aWagonFor, wagonTag } from "../economy/wagons";
 import { buildCarModel, carVariant, disposeObject } from "../render/train-models";
 import { ADV_OK, advanceCursor, CAR_SPECS, COUPLER_GAP, createAdvance, createWorldSample, cursorWorld, type CarKind, type CarLook, type Cursor } from "../sim";
 import type { Hud } from "../ui/hud";
 import { industryWikiUrl } from "../ui/wiki-link";
 import { cargoDropTarget, putsBack } from "./cargo-drop";
-import { goodsWord, loadHint, wagonFor } from "./chains";
+import { goodsWord, plural, loadHint, wagonFor } from "./chains";
 import type { Game } from "./game";
 import { facingArrow, JOIN_REACH, storeKey, trainSpan, yardKey, type HeldCar, type Mode, type Press } from "./interaction-types";
 import { createPointerMotion } from "./place-facing";
@@ -15,7 +15,7 @@ import { placeCardTitle } from "./route-stops";
 import { givesBlockText, GIVES_HELP, STORE_HELP, storeStock } from "./warehouse-text";
 import { SHOP_HELP } from "./workshop-text";
 import { DEPOT_NAMES } from "./world";
-import { say, tr } from "../i18n";
+import { say, tr, msg } from "../i18n";
 import { YARD_COSTS } from "./yards";
 
 export type DragTrainMode = Extract<Mode, { kind: "drag-train" }>;
@@ -205,8 +205,7 @@ export class TrainHand {
     // A warehouse: how to use it, and a row for each good it holds or lists (its count, and what it lets trains do with
     // it), "Any other goods", and "+ Add a good" (goods the map makes, not shown yet). "Empty" while it holds nothing.
     if (isStore(d.role)) {
-      const stock = storeStock(piles);
-      hud.updateDepotCard([], d.auto, d.waitFull, stock === "Empty" ? stock : "", false, STORE_HELP);
+      hud.updateDepotCard([], d.auto, d.waitFull, piles.some((p) => p.count > 0) ? "" : storeStock(piles), false, say(STORE_HELP));
       const listed = CARGO_KINDS.filter((k) => d.piles[CARGO[k].index] > 0 || storeListed(d, k));
       const made = new Set<CargoKind>();
       for (const o of economy.allDepots()) {
@@ -226,7 +225,7 @@ export class TrainHand {
     if (givesChoice(d.role)) {
       const gives = RECIPES[d.role].gives;
       const none = gives.every((k) => storeModeOf(d, k) === "off");
-      hud.updateDepotCard([], d.auto, d.waitFull, none ? givesBlockText(DEPOT_NAMES[d.role as keyof typeof DEPOT_NAMES] ?? "industry", null) : "", false, GIVES_HELP);
+      hud.updateDepotCard([], d.auto, d.waitFull, none ? givesBlockText(say(DEPOT_NAMES[d.role as keyof typeof DEPOT_NAMES] ?? msg("Industry")), null) : "", false, say(GIVES_HELP));
       hud.setStore({ gives: true, others: null, addable: [], rows: gives.map((k) => ({ kind: k, count: d.piles[CARGO[k].index], cap: capAt(d), mode: storeModeOf(d, k), listed: true })) });
       return;
     }
@@ -240,7 +239,7 @@ export class TrainHand {
     const d = this.host.game.economy.depot(this.selectedDepot);
     if (!d) return;
     this.host.game.economy.setAuto(d.id, !d.auto);
-    this.host.hud.toast(d.auto ? "The crane works trains by itself" : "Trains run straight through; move cargo by hand");
+    this.host.hud.toast(d.auto ? tr("The crane works trains by itself") : tr("Trains run straight through; move cargo by hand"));
     this.refreshDepotCard();
     this.host.changed();
   }
@@ -327,10 +326,12 @@ export class TrainHand {
       // (A refusal, as for a piece put down where it can't go: at once, and said once while it's up.)
       this.host.hud.refuse(
         m.cargo === "log"
-          ? "Logs go on a flatbed wagon or the sawmill's log pile"
+          ? tr("Logs go on a flatbed wagon or the sawmill's log pile")
           : m.cargo === "planks"
-            ? "Planks go on a flatbed wagon or a station's goods pile"
-            : `${CARGO[m.cargo].label} ${CARGO[m.cargo].label.endsWith("s") ? "go" : "goes"} on ${wagonWords(m.cargo) ? `a ${wagonWords(m.cargo).toLowerCase()}` : "a wagon that carries it"}, or a pile that takes it`,
+            ? tr("Planks go on a flatbed wagon or a station's goods pile")
+            : plural(m.cargo)
+              ? tr("{goods} go on {wagon}, or a pile that takes it", { goods: goodsName(m.cargo), wagon: aWagonFor(m.cargo) || tr("a wagon that carries it") })
+              : tr("{goods} goes on {wagon}, or a pile that takes it", { goods: goodsName(m.cargo), wagon: aWagonFor(m.cargo) || tr("a wagon that carries it") }),
       );
     }
   }
@@ -371,7 +372,7 @@ export class TrainHand {
     this.host.setMode({ kind: "idle" });
     const fresh = !m.origin;
     if (m.overTray) {
-      if (m.origin) this.host.hud.toast("Back in the box");
+      if (m.origin) this.host.hud.toast(tr("Back in the box"));
       // (Off the map for good, as with Remove: off its line now, not at the next track edit.)
       if (m.origin) g.economy.prune();
       if (fresh) this.host.onTrayTrainDropped(false);
@@ -387,7 +388,7 @@ export class TrainHand {
     // (Back where it was picked up; taken meanwhile, another train run in there, on the nearest free stretch: never lost.)
     if (m.origin) this.placeTrain(m.cars, m.origin, false, true);
     if (fresh) this.host.onTrayTrainDropped(false);
-    this.host.hud.toast(m.target ? "Not enough track there" : "Drop trains onto the track");
+    this.host.hud.toast(m.target ? tr("Not enough track there") : tr("Drop trains onto the track"));
     this.host.changed();
   }
 

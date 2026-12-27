@@ -1,3 +1,5 @@
+import { goodsName } from "../economy/cargo";
+import { mid, tr } from "../i18n";
 import { CARGO, CARGO_KINDS, RECIPES, type CargoKind, type DepotState } from "../economy";
 import type { Bag } from "../economy/goods";
 import { glutShare } from "../game/harbours";
@@ -35,7 +37,7 @@ export function exportToggle(kind: CargoKind, kept: boolean, toggle: (kind: Carg
   b.dataset.good = kind;
   b.setAttribute("role", "switch");
   b.setAttribute("aria-checked", String(!kept));
-  b.setAttribute("aria-label", `Export ${CARGO[kind].label.toLowerCase()}`);
+  b.setAttribute("aria-label", tr("Export {goods}", { goods: mid(goodsName(kind)) }));
   const pill = document.createElement("span");
   pill.className = "toggle-pill";
   b.append(pill);
@@ -47,7 +49,7 @@ export function exportToggle(kind: CargoKind, kept: boolean, toggle: (kind: Carg
 }
 
 /** "6 on the quay" (none: ""), for a row's line under the good's name. */
-export const onQuayText = (n: number): string => (n > 0 ? `${n} on the quay` : "");
+export const onQuayText = (n: number): string => (n > 0 ? tr("{n} on the quay", { n }) : "");
 
 /**
  * The rows' quay counts set to what's on the quay now, only those that changed (no DOM write when nothing did). The

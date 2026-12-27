@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
 import { pinClocksIn, stillIndustriesIn } from "../../scripts/e2e/pin-clocks.mjs";
+import { still } from "../../scripts/e2e/lib/still.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OUT = process.argv[2] ?? "e2e-out/station-touches";
@@ -90,14 +91,18 @@ await p.evaluate((townId) => {
 }, townId);
 await p.waitForTimeout(800);
 // (The upgrades are on the town card's Station tab: a tap on it first.)
-const stationTab = await p.evaluate(() => {
-  const t = document.querySelector('.town-tab[data-tab="station"]');
-  const r = t?.getBoundingClientRect();
-  return r && r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
-});
-if (stationTab) await p.touchscreen.tap(stationTab.x, stationTab.y);
-// (Waited for: a touch comes in with a frame, seconds after it's sent on a slow runner.)
-await p.waitForFunction(() => document.querySelector(".town-card")?.dataset.tab === "station", null, { timeout: 60000 }).catch(() => {});
+// (Measured once it stands still: on a slow runner the card was still coming up, and the tap landed beside the tab.
+// Waited for: a touch comes in with a frame, seconds after it's sent there. Tapped again if it missed.)
+const TAB = '.town-tab[data-tab="station"]';
+for (let k = 0; k < 3; k++) {
+  await still(p, TAB);
+  const stationTab = await p.evaluate((tab) => {
+    const r = document.querySelector(tab)?.getBoundingClientRect();
+    return r && r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
+  }, TAB);
+  if (stationTab) await p.touchscreen.tap(stationTab.x, stationTab.y);
+  if (await p.waitForFunction(() => document.querySelector(".town-card")?.dataset.tab === "station", null, { timeout: 30000 }).then(() => true, () => false)) break;
+}
 const findButton = () =>
   p.evaluate(() => {
     const el = [...document.querySelectorAll(".station-upgrade-btn")].find((e) => e.textContent.trim().startsWith("⬆ Two-platform station") && e.getBoundingClientRect().width > 0);

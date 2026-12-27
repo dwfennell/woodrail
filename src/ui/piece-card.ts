@@ -1,3 +1,4 @@
+import { tr, trn } from "../i18n";
 import type { ExplainerId } from "./explainer-keys";
 import type { HudHandlers } from "./hud";
 import { button, el, shiftClick } from "./hud-dom";
@@ -20,7 +21,7 @@ export interface PieceCardHost {
  */
 export class PieceCard {
   readonly card = el("div", "card piece-card");
-  private readonly pieceTitle = el("div", "card-title", "Track piece");
+  private readonly pieceTitle = el("div", "card-title", tr("Track piece"));
   /** Under the piece card's title: what the piece does (see piece-info.ts). Hidden for props, scenery and groups. */
   private readonly pieceDetail = el("div", "card-hint piece-detail");
   private readonly groupHint = el("div", "card-hint");
@@ -31,7 +32,7 @@ export class PieceCard {
   /** A signal's card: how it works, Auto, Always red or Always green, one pressed (see `showSignalModes`). */
   private readonly signalModes = el("div", "card-row signal-modes");
   /** On a signal's card, under its modes: Learn more (the Signals explainer). */
-  private readonly signalLearn = el("button", "learn-more card-learn", "Learn more about signals");
+  private readonly signalLearn = el("button", "learn-more card-learn", tr("Learn more about signals"));
   /** A signal box's card with the Telegraph: the trains in its reach, each with Call home (see `showReachTrains`). */
   private readonly reachList = el("div", "card-row reach-list");
   /** On an extra stop's card (Game mode's halts): a line of help, and a chip for each other town it could serve. */
@@ -51,22 +52,22 @@ export class PieceCard {
     private readonly host: PieceCardHost,
   ) {
     this.card.hidden = true;
-    this.flipBtn = button("Flip", "Mirror this piece (F)", h.flip, "chip text");
+    this.flipBtn = button(tr("Flip"), tr("Mirror this piece (F)"), h.flip, "chip text");
     const pieceRow = this.pieceRow;
-    this.rotateBtn = button("Rotate", "Rotate 45° (R; Shift for 15°)", () => h.rotate(shiftClick), "chip text");
-    this.deleteBtn = button("Delete", "Remove this piece (Del)", h.deletePiece, "chip text danger");
+    this.rotateBtn = button(tr("Rotate"), tr("Rotate 45° (R; Shift for 15°)"), () => h.rotate(shiftClick), "chip text");
+    this.deleteBtn = button(tr("Delete"), tr("Remove this piece (Del)"), h.deletePiece, "chip text danger");
     pieceRow.append(this.rotateBtn, this.flipBtn, this.deleteBtn);
     // Picking several pieces: from a single piece's card, or Shift+click.
-    this.selectMoreBtn = button("Select more", "Pick more track to move together (or Shift+click)", h.selectMore, "chip text select-more");
-    this.joinedBtn = button("Joined track", "Add all the track joined to these pieces", h.selectJoined, "chip text");
-    this.doneBtn = button("Done", "Finish picking", h.doneSelecting, "chip text primary");
+    this.selectMoreBtn = button(tr("Select more"), tr("Pick more track to move together (or Shift+click)"), h.selectMore, "chip text select-more");
+    this.joinedBtn = button(tr("Joined track"), tr("Add all the track joined to these pieces"), h.selectJoined, "chip text");
+    this.doneBtn = button(tr("Done"), tr("Finish picking"), h.doneSelecting, "chip text primary");
     this.groupRow.append(this.joinedBtn, this.doneBtn);
     this.leverList.hidden = true;
     this.reachList.hidden = true;
     this.haltRow.hidden = true;
     this.signalModes.hidden = true;
     this.signalModes.setAttribute("role", "group");
-    this.signalModes.setAttribute("aria-label", "How this signal works");
+    this.signalModes.setAttribute("aria-label", tr("How this signal works"));
     this.signalLearn.type = "button";
     this.signalLearn.hidden = true;
     this.signalLearn.dataset.explainer = "signals";
@@ -80,7 +81,7 @@ export class PieceCard {
       e.stopPropagation();
       this.bringOutTap?.();
     });
-    this.card.append(this.pieceTitle, this.pieceDetail, this.bringOutBtn, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, this.haltRow, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", "Close", h.closeCards, "close"));
+    this.card.append(this.pieceTitle, this.pieceDetail, this.bringOutBtn, this.groupHint, this.signalModes, this.signalLearn, this.leverList, this.reachList, this.haltRow, pieceRow, this.selectMoreBtn, this.groupRow, button("✕", tr("Close"), h.closeCards, "close"));
   }
 
   /** Put the card away (with the HUD's other cards). */
@@ -89,7 +90,7 @@ export class PieceCard {
     this.card.classList.remove("group");
   }
   /** The card for a selected track piece, or (with a title, and no Flip) a prop, or (no Rotate either) scenery. */
-  showPieceCard(flippable: boolean, title = "Track piece", canFlip = true, canRotate = true, canGroup = false, detail = ""): void {
+  showPieceCard(flippable: boolean, title = tr("Track piece"), canFlip = true, canRotate = true, canGroup = false, detail = ""): void {
     this.host.hideCards();
     this.card.hidden = false;
     this.host.root.classList.add("card-open");
@@ -103,11 +104,11 @@ export class PieceCard {
     this.flipBtn.disabled = !flippable;
     if (this.rotateBtn.parentElement !== this.pieceRow) this.pieceRow.append(this.rotateBtn, this.flipBtn, this.deleteBtn);
     this.pieceRow.hidden = false;
-    this.rotateBtn.textContent = "Rotate";
+    this.rotateBtn.textContent = tr("Rotate");
     this.rotateBtn.disabled = false;
     this.deleteBtn.disabled = false;
-    this.deleteBtn.textContent = "Delete";
-    this.deleteBtn.title = "Remove this piece (Del)";
+    this.deleteBtn.textContent = tr("Delete");
+    this.deleteBtn.title = tr("Remove this piece (Del)");
     this.selectMoreBtn.hidden = !canGroup;
     this.groupHint.hidden = true;
     this.groupRow.hidden = true;
@@ -186,7 +187,7 @@ export class PieceCard {
    */
   showLevers(levers: readonly { label: string; title: string }[], onThrow: (i: number) => void): void {
     this.leverList.replaceChildren(
-      ...(levers.length === 0 ? [el("div", "card-hint", "No points or signals near: put it by a junction")] : levers.map((l, i) => button(l.label, l.title, () => onThrow(i), "chip text lever-chip"))),
+      ...(levers.length === 0 ? [el("div", "card-hint", tr("No points or signals near: put it by a junction"))] : levers.map((l, i) => button(l.label, l.title, () => onThrow(i), "chip text lever-chip"))),
     );
     this.leverList.hidden = false;
   }
@@ -197,13 +198,13 @@ export class PieceCard {
    * each call, never per frame. An empty list says none are near.
    */
   showReachTrains(trains: readonly { name: string; called: boolean }[], onCall: (i: number) => void): void {
-    const head = el("div", "reach-head", `🔔 Trains in reach (${trains.length})`);
+    const head = el("div", "reach-head", tr("🔔 Trains in reach ({n})", { n: trains.length }));
     const rows =
       trains.length === 0
-        ? [el("div", "card-hint", "No trains near: wire telegraph poles along the line to see further")]
+        ? [el("div", "card-hint", tr("No trains near: wire telegraph poles along the line to see further"))]
         : trains.map((t, i) => {
             const row = el("div", "reach-row");
-            const call = button(t.called ? "Coming home" : "Call home", `Call ${t.name} home`, () => onCall(i), "chip text reach-call");
+            const call = button(t.called ? tr("Coming home") : tr("Call home"), tr("Call {name} home", { name: t.name }), () => onCall(i), "chip text reach-call");
             call.disabled = t.called;
             const name = el("span", "reach-name");
             // (As text: an engine's name can be anything.)
@@ -225,8 +226,8 @@ export class PieceCard {
       this.host.root.classList.add("picking");
     }
     this.pieceDetail.hidden = true;
-    this.pieceTitle.textContent = count === 1 ? "1 piece picked" : `${count} pieces picked`;
-    this.groupHint.textContent = count === 0 ? "Tap track to pick it" : "Tap track to pick more · drag to move together";
+    this.pieceTitle.textContent = trn(count, "{n} piece picked", "{n} pieces picked");
+    this.groupHint.textContent = count === 0 ? tr("Tap track to pick it") : tr("Tap track to pick more · drag to move together");
     // One row: what to do to them all, then Done.
     if (this.rotateBtn.parentElement !== this.groupRow) this.groupRow.insertBefore(this.rotateBtn, this.doneBtn);
     this.groupRow.insertBefore(this.deleteBtn, this.doneBtn);
@@ -235,10 +236,10 @@ export class PieceCard {
     this.groupRow.hidden = false;
     this.flipBtn.hidden = true;
     this.rotateBtn.hidden = false;
-    this.rotateBtn.textContent = "Turn";
+    this.rotateBtn.textContent = tr("Turn");
     this.rotateBtn.disabled = count === 0;
     this.deleteBtn.disabled = count === 0;
-    this.deleteBtn.title = "Remove these pieces (Del)";
+    this.deleteBtn.title = tr("Remove these pieces (Del)");
     this.joinedBtn.disabled = !canAddJoined;
     this.selectMoreBtn.hidden = true;
   }
