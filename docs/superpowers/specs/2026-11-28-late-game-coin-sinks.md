@@ -240,6 +240,9 @@ and riders for a while, and the big top's prop going up and coming down is the s
 (`scene-bunting`, `scene-market-stall`, `bldg-ice-cream-kiosk` exist). A smile that lasts a year needs a date on the
 town (saved).
 
+2026-12-27, the user ("Reward growth once"): a town keeps a level it reached with a fair's or royal visit's smile when
+the smile goes (`keepLevel`, src/game/town-life.ts), so the next one doesn't grow it, and pay for it, again.
+
 Phone: a handful of instanced props in one town for 2 minutes; bunting still or moving only in view; 0 idle frames.
 
 ### D. Research that costs more coins late — a quick knob, do it with A-C

@@ -32,8 +32,7 @@ export class Progress {
   bestLevel = 0;
   /**
    * The furthest each place has grown (a level, by town id), for a blueprint that asks for several places at a size
-   * (the Circus: two at Town size). Never lowered, as `bestLevel` isn't: a place whose fair's smile ends and that falls
-   * back a level still counts. (A save from before it: worked out from the map's places on load, as `bestLevel` is.)
+   * (the Circus: two at Town size). Never lowered, as `bestLevel` isn't: a place that fell back a level, as they did before `keepLevel`, still counts. (A save from before it: worked out from the map's places on load, as `bestLevel` is.)
    */
   readonly townLevels = new Map<number, number>();
   /** The first flour a town received has paid its bonus (see `payDelivery`): once a game. */

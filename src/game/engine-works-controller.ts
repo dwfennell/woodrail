@@ -139,13 +139,15 @@ export class EngineWorksController {
       this.shedSeen = shed;
       if (laid && inShed(game.world, progress)) this.royalBringOut();
     }
-    const began = visitTick(game.world, seconds, royalAt(game.world), (townId) => statusOf(game.world, townId).level);
+    const { began, ended } = visitTick(game.world, seconds, royalAt(game.world), (townId) => statusOf(game.world, townId).level);
     for (const id of began) {
       const t = game.landscape.towns.find((x) => x.id === id);
       if (t) note({ kind: "milestone", text: tr("👑 A royal visit to {town}! The town keeps a 😊 for a month", { town: t.name }), place: { x: t.centre.x, z: t.centre.z } }, 4200);
     }
-    if (began.length > 0) {
+    // (A visit over takes its smile: what the town wants goes back up, on its card and for the trains alike.)
+    if (began.length > 0 || ended.length > 0) {
       this.host.rewardsChanged();
+      this.host.interaction.redrawDepotCard();
       scheduleSave();
     }
   };
