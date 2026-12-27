@@ -116,12 +116,28 @@ export const ROW_ASSETS = {
     wide: ["row-wide-a", "row-wide-b", "row-wide-c"],
     /** A cottage or a bungalow: it stays low. */
     low: ["row-low-a", "row-low-b"],
+    /** The plain shop (what every shop on one square was until 2026-12-27), and the rare toy shop. */
     shop: ["row-shop", "row-toy-shop"],
+    /** What most plain shops are instead (`shopKind`). */
+    shops: ["row-shop-grocer", "row-shop-gable", "row-shop-two"],
     corner: ["row-corner-shop"],
   },
   two: { terrace: "row-terrace", bakery: "row-bakery", cafe: "row-cafe", post: "row-post", flats: "row-flats" },
   four: { court: "row-court" },
 } as const;
+
+/**
+ * What a plain shop is, by its building's id: one in four stays the plain one, the others are one of three kinds, not
+ * one standing beside it (`beside`: the models there) while there's another. Only ever asked of a `row-shop`: whether
+ * it stays one goes by its id alone, so a shop's kind is settled once and moving it never changes it.
+ */
+export function shopKind(building: number, beside: readonly string[]): string {
+  const h = hashInts(building, 0x5b09) >>> 0;
+  if (h % 4 === 0) return ROW_ASSETS.one.shop[0];
+  const kinds = ROW_ASSETS.one.shops;
+  const order = kinds.map((_, k) => kinds[((h >>> 8) + k) % kinds.length]);
+  return order.find((a) => !beside.includes(a)) ?? order[0];
+}
 
 /** Out from here (mm from its centre) is a town's edge: new houses there are often cottages, and gaps in its rows are grass. */
 export const TOWN_EDGE = 3 * CELL;

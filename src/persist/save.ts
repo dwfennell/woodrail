@@ -5,7 +5,7 @@ import { err, ok, type Result } from "../lib/result";
 import { addSitesToOldSave, depotPieceType, fixedPieces, GAMES_KEY, HALT_KITS, INDUSTRY_ROLE, RUIN_STUB, STATION_CRANE_AT, summitPlan, syncMapDepots, type World } from "../game/world";
 import type { GameMode } from "../game/modes";
 import { PropStore } from "../props/store";
-import { addTownProps, healTownSquares, repaintOldTowns } from "../props/towns";
+import { addTownProps, healTownSquares, repaintOldTowns, varyOldShops } from "../props/towns";
 import { CAR_LOOKS, Sim, trainKey } from "../sim";
 import { loadLog, saveLog } from "../economy/history";
 import type { Bag } from "../economy/goods";
@@ -838,6 +838,8 @@ export function deserializeWorld(data: unknown, opts: { sandbox?: boolean; repor
   addTownProps(landscape, props);
   // Saves from before each town had a palette of its own: their houses are painted in it now.
   repaintOldTowns(landscape, props);
+  // Saves from when a town's shops were all alike: they get their kinds now.
+  varyOldShops(landscape, props);
   const world: World = { layout, sim, landscape, stations, depots, economy, props, ruins };
   // A save from before the map's sites and extra towns gains them on the land it owns, where nothing of the player's is
   // in the way (`addSitesToOldSave`). No new save version: `sites` is simply missing from such a save.

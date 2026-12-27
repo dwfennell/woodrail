@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { edgeCottage, ROW_ASSETS, ROW_BODIES, ROW_ROOFS, rowAssetIds, rowColours, repainted, rowFor, rowHash, rowVariant, townPalette, TOWN_EDGE } from "./rows";
+import { edgeCottage, ROW_ASSETS, ROW_BODIES, ROW_ROOFS, rowAssetIds, rowColours, repainted, rowFor, rowHash, rowVariant, shopKind, townPalette, TOWN_EDGE } from "./rows";
 import { stacks } from "./storeys";
 
 describe("towns in rows: colours and assets", () => {
@@ -124,7 +124,7 @@ describe("towns in rows: colours and assets", () => {
   });
 
   it("every row can gain storeys", () => {
-    expect(rowAssetIds()).toHaveLength(17);
+    expect(rowAssetIds()).toHaveLength(20);
     for (const id of rowAssetIds()) expect(stacks(id), id).toBe(true);
     expect(ROW_ASSETS.four.court).toBe("row-court");
   });
@@ -138,5 +138,20 @@ describe("towns in rows: colours and assets", () => {
     expect(share).toBeGreaterThan(0.45);
     expect(share).toBeLessThan(0.65);
     expect(new Set(edge.filter((a) => a !== undefined))).toEqual(new Set(ROW_ASSETS.one.low));
+  });
+
+  it("a plain shop is one of four kinds, evenly, and never a new kind that stands beside it", () => {
+    const ids = Array.from({ length: 800 }, (_, k) => k);
+    for (const kind of [ROW_ASSETS.one.shop[0], ...ROW_ASSETS.one.shops]) {
+      const share = ids.filter((id) => shopKind(id, []) === kind).length / ids.length;
+      expect(share, kind).toBeGreaterThan(0.19);
+      expect(share, kind).toBeLessThan(0.31);
+    }
+    const [a, b, c] = ROW_ASSETS.one.shops;
+    for (const id of ids) {
+      expect([a, b]).not.toContain(shopKind(id, [a, b]));
+      // (Whether it stays plain goes by its id alone: see `shopKind`.)
+      expect(shopKind(id, [a, b, c]) === "row-shop").toBe(shopKind(id, []) === "row-shop");
+    }
   });
 });

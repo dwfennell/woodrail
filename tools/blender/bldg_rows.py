@@ -264,7 +264,7 @@ class Unit:
             plate(CREAM, 5.0, 5.0, (FX + 0.9, self.y, z + self.rise * 0.38), FRONT, 2.5, 0.3)
             plate(PANE, 3.4, 3.4, (FX + 0.9, self.y, z + self.rise * 0.38), FRONT, 1.7, 0.5)
             cz = z + self.rise * 0.5
-        elif self.roof == "flat":  # a parapet round a flat roof, a cornice under it
+        elif self.roof in ("flat", "front"):  # a parapet round a flat roof, a cornice under it
             box(self.body, (self.d, self.w, 2.0), (self.cx, self.y, z + 0.8), r=0.0, seg=1)
             for sx in (-1, 1):
                 box(self.body, (2.4, self.w, 4.6), (self.cx + sx * (self.d / 2 - 1.2), self.y, z + 2.7), r=0.0, seg=1)
@@ -281,6 +281,17 @@ class Unit:
                 at = (FX - 13, self.y + self.w * 0.2, z + 2.3)
                 lathe("wood", [(0.0, 0), (0.5, 0), (0.5, 9.0), (0.0, 9.0)], at, "Z", 6)
                 lathe(self.garden, [(0.0, 0), (6.6, 0), (6.6, 0.5), (0.6, 3.0), (0.0, 3.0)], (at[0], at[1], at[2] + 8.0), "Z", 8)
+            if self.roof == "front":
+                # A shop's false front: a stepped gable standing up from the parapet, the bare deck behind it.
+                n = 3
+                for k in range(n):
+                    w, up = self.w * (0.86 - k * 0.27), self.rise / n
+                    box(self.body, (3.6, w, up + 0.6), (FX - 1.8, self.y, z + 5.4 + (k + 0.5) * up), r=0.0, seg=1)
+                    box(CREAM, (4.6, w + 0.6, 1.0), (FX - 1.8, self.y, z + 5.4 + (k + 1) * up), r=0.0, seg=1)
+                # (A round window, its frame standing clear of the steps' ledges.)
+                at = (FX, self.y, z + 5.4 + self.rise * 0.42)
+                lathe(CREAM, [(0.0, -0.8), (4.4, -0.8), (4.4, 1.3), (0.0, 1.3)], at, "X", 16)
+                lathe(PANE, [(0.0, 1.0), (3.4, 1.0), (3.4, 1.5), (0.0, 1.5)], at, "X", 16)
             cz = z - 0.5
         elif self.roof == "stepped":  # a stepped gable to the street, the roof's ridge behind it
             s = self.w + 0.6
@@ -369,6 +380,38 @@ def shop_front(awning=None, sign=14.0, door_at=None):
                 slab.rotation_euler = (0, math.radians(20), 0)
 
     return draw
+
+
+def small_front(windows, door_at, awning=None, sign=12.0):
+    """A shop's ground floor of a few parts: `windows` (along, width), a door, a fascia; an `awning` of two cloths, or one."""
+
+    def draw(u):
+        u.door(door_at)
+        block(DOOR, (1.6, u.w - 3, 3.6), (FX + 0.6, u.y, BASE + 17.9), 0.5)
+        plate(CREAM, sign, 1.3, (FX + 1.4, u.y, BASE + 17.9), FRONT, 0, 0.3)
+        for at, w in windows:
+            u.window(at, 9.4, w, 11.6, panes=max(1, int(w // 9)))
+            if awning:
+                n = max(2, round(w / 7)) if awning[0] != awning[1] else 1
+                for k in range(n):
+                    slab = block(awning[k % 2], (9.0, (w + 3) / n, 1.1), (FX + 4.8, u.y + at - (w + 3) / 2 + (k + 0.5) * (w + 3) / n, BASE + 14.2), 0.3)
+                    slab.rotation_euler = (0, math.radians(20), 0)
+
+    return draw
+
+
+def crate(y, fruit):
+    """A crate of fruit on the pavement, by a shop's window."""
+    x = FX + 6.0
+    box("wood", (6.0, 9.0, 4.0), (x, y, BASE + 2.0), r=0.0, seg=1)
+    block(fruit, (4.8, 7.8, 1.8), (x, y, BASE + 4.3), 0.8)
+
+
+def hanging_sign(y):
+    """A round board hung from a bracket, square to the street."""
+    box(BLACK, (8.0, 0.8, 0.8), (FX + 3.8, y, BASE + 27.0), r=0.0, seg=1)
+    lathe(DOOR, [(0.0, -0.7), (3.0, -0.7), (3.0, 0.7), (0.0, 0.7)], (FX + 5.0, y, BASE + 23.4), "Y", 14)
+    lathe(BRASS, [(0.0, -1.0), (1.3, -1.0), (1.3, 1.0), (0.0, 1.0)], (FX + 5.0, y, BASE + 23.4), "Y", 10)
 
 
 def flats_front(u):
@@ -861,6 +904,11 @@ def main():
     model("row-low-b", [Unit(-5, 46, d=31, rise=13, dormers=(0,), ground=lambda u: (u.door(0, 7.6, 12.8), [u.window(a, u.h * 0.53, 9.0, 9.4) for a in (-14, 14)]), ups=(-12, 12), win=TALL, sides=(LEFT, RIGHT))], line=14.0, lot=lambda: cottage_garden(-5, picket=True, cones=((-26, -24),), trees=((-2, 27),)))
     # Shops.
     model("row-shop", [Unit(0, 69.4, d=44, roof="flat", ground=shop_front(STRIPES), ups=(-18, 18), win=WIDE, sides=(LEFT, RIGHT))], cones=(-22,))
+    # A grocer's under a pitched roof, its awning in the town's roof colour; a shop with a stepped false front, a hanging
+    # board and no awning; two little shops on one lot. (With the plain one, a town's four: `SHOP_KINDS`.)
+    model("row-shop-grocer", [Unit(0, 69.4, d=43, rise=15, dormers=(0,), ground=small_front([(-19, 22), (19, 22)], 0, (ROOF, CREAM), 18), ups=(-20, 0, 20), win=TALL, sides=(LEFT, RIGHT))], trees=(-20,), extra=lambda: (crate(-26, fixed("#c8442f")), crate(26, fixed("#7fae4c"))))
+    model("row-shop-gable", [Unit(0, 69.4, d=46, roof="front", rise=16, chimney=0, ground=small_front([(11, 38)], -20, None, 24), oriel=0, ups=(-25, 25), win=TALL, sides=(LEFT, RIGHT))], cones=(22,), extra=lambda: hanging_sign(-32))
+    model("row-shop-two", [Unit(L, W, d=42, roof="flat", chimney=0, ground=small_front([(-5, 17)], 10.5, (SECOND, SECOND), 9), ups=(0,), win=WIDE, sides=(LEFT,)), Unit(R, W, body=SECOND, d=44, rise=14, ground=small_front([(5, 17)], -10.5, None, 9), ups=(-8, 8), sides=(RIGHT,))], trees=(18,))
     model("row-toy-shop", [Unit(0, 69.4, d=44, roof="gable", rise=22, ground=shop_front((fixed("#e6ae3e"), fixed("#3f6fb0")), 20), ups=(-20, 0, 20), chimney=0, sides=(LEFT, RIGHT))], trees=(20,))
 
     def corner_side():
