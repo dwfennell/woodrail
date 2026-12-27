@@ -1,6 +1,7 @@
-import { CARGO, GOODS_ICON } from "../economy/cargo";
+import { goodsName, GOODS_ICON } from "../economy/cargo";
 import { goodKind, HaulLog, RIDERS, type HaulLine, type VehicleLog } from "../economy/history";
 import { RIDER_ICON } from "../game/train-summary";
+import { mid } from "../i18n";
 
 /**
  * A train's or boat's History sheet's words (spec docs/superpowers/specs/2026-11-28-delivery-history.md, "The view"),
@@ -38,7 +39,7 @@ export function amountText(good: number, n: number): string {
   if (good === RIDERS) return `${n} ${RIDER_ICON} ${n === 1 ? "person" : "people"}`;
   const kind = goodKind(good);
   if (!kind) return `${n}`;
-  return `${n} ${GOODS_ICON[kind]} ${CARGO[kind].label.toLowerCase()}`;
+  return `${n} ${GOODS_ICON[kind]} ${mid(goodsName(kind))}`;
 }
 
 /** Seconds as "40 s", "2 min", "1 h 5 min". */

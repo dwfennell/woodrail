@@ -76,6 +76,20 @@ describe("stats", () => {
     expect(points({ id: "0123456789abcdef", events: "x" })).toBeNull();
   });
 
+  it("stops reading a body past the limit, when it doesn't say how long it is", async () => {
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) {
+        if (++pulled > 1000) c.close();
+        else c.enqueue(new Uint8Array(1024).fill(120));
+      },
+    });
+    const req = new Request(URL_, { method: "POST", body });
+    expect(req.headers.get("Content-Length")).toBeNull();
+    expect((await handleStats(req, fake().env, {})).status).toBe(413);
+    expect(pulled).toBeLessThan(100);
+  });
+
   it("is served by the Worker from any origin, and answers a preflight", async () => {
     const res = await worker.fetch(new Request(URL_, { method: "POST", body: batch([{ e: "start", mode: "sandbox", fresh: false }]), headers: { "Content-Type": "text/plain", Origin: "https://html-classic.itch.zone" } }), env);
     expect(res.status).toBe(204);

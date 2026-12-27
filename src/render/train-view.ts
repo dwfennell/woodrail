@@ -237,14 +237,22 @@ export class TrainView {
     }
     this.syncSelection(snap);
     for (const [id, entry] of this.cars) {
-      if (!seen.has(id)) {
-        this.group.remove(entry.model.root);
-        disposeObject(entry.model.root);
-        this.plates.release(id);
-        this.cars.delete(id);
-      }
+      if (!seen.has(id)) this.drop(id, entry);
     }
     return tipping;
+  }
+
+  /** A car's model taken down. */
+  private drop(id: number, entry: CarEntry): void {
+    this.group.remove(entry.model.root);
+    disposeObject(entry.model.root);
+    this.plates.release(id);
+    this.cars.delete(id);
+  }
+
+  /** Every car's model taken down (a new world: its car ids start again, for other cars); the next `update` builds its own. */
+  clear(): void {
+    for (const [id, entry] of this.cars) this.drop(id, entry);
   }
 
   /**
@@ -255,10 +263,7 @@ export class TrainView {
   syncModels(): void {
     for (const [id, entry] of this.cars) {
       if ((this.liveryOf(id)?.id ?? "") === entry.livery && this.lookOf(id) === entry.look) continue;
-      this.group.remove(entry.model.root);
-      disposeObject(entry.model.root);
-      this.plates.release(id);
-      this.cars.delete(id);
+      this.drop(id, entry);
     }
   }
 

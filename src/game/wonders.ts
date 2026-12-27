@@ -3,6 +3,7 @@ import { addTo, type Bag, kindsOf } from "../economy/goods";
 import type { SecretSite } from "../landscape";
 import type { Progress } from "./progress";
 import type { World } from "./world";
+import { num } from "../i18n";
 
 /**
  * The game's wonders (spec docs/superpowers/specs/2026-11-28-game-arc.md): three great builds on every Game map, in
@@ -175,7 +176,7 @@ export function stageFill(site: SecretSite): number {
 export function startStage(site: SecretSite, p: Pick<Progress, "coins">): string | null {
   const st = nextStage(site);
   if (!st) return "Nothing to start";
-  if (p.coins < st.coins) return `🪙 ${(st.coins - p.coins).toLocaleString("en-GB")} short`;
+  if (p.coins < st.coins) return `🪙 ${num(st.coins - p.coins)} short`;
   p.coins -= st.coins;
   site.under = true;
   site.got = {};
@@ -222,7 +223,7 @@ export function wonderRows(world: Pick<World, "landscape">, best: number, learne
     const built = done >= w.stages.length;
     const missing = o.needs.filter((n) => !n.done).map((n) => n.label.replace(/ learned$/, ""));
     const line = built
-      ? `Built! ${(site?.trips ?? 0).toLocaleString("en-GB")} tourist trips`
+      ? `Built! ${num(site?.trips ?? 0)} tourist trips`
       : !o.open
         ? `Opens with: ${missing.join(", ")}`
         : !site

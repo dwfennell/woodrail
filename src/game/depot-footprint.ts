@@ -2,7 +2,7 @@ import type { DepotRole } from "../economy";
 import { checkPlacement, FEAT_BUILDING, FEAT_DEPOT, FEAT_FIELD, FEAT_RUIN, FEAT_SECRET, FEAT_SHED, FEAT_STATION, hillsOf, isWater, onFixedSite, SURF_LANE, SURF_ROAD, SURF_SEA, SURF_TOWN, type Landscape } from "../landscape";
 import { footprintCorners, footprintsOverlap, inFootprint, scaleFootprint, standsAside, type Footprint } from "../props/placement";
 import type { Prop, PropStore } from "../props/store";
-import { DEPOT_LAYOUT, GANTRY_HALF } from "../render/depot-view";
+import { DEPOT_LAYOUT, GANTRY_HALF } from "../render/depot-layout";
 import { createSample, findOverlap, findSplice, getPieceDef, ignores, isPlainStraight, kitOf, straightLength, normalizeAngle, pathLength, samplePath, TRAIN_CLEARANCE, type Ignore, type KitDef, type Layout, type PieceTypeId, type Pose } from "../track";
 import { DEPOT_NAMES, INDUSTRY_ROLE, type World, fixedPieces } from "./world";
 

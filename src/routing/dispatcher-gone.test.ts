@@ -10,7 +10,7 @@ import { HarnessRun } from "./harness";
 import { allCases, scenarioOf } from "./cases/cases";
 
 describe("the dispatcher lets go of a train that's gone", { timeout: 120_000 }, () => {
-  let was = false;
+  let was: typeof HarnessRun.dispatch = false;
   beforeEach(() => {
     was = HarnessRun.dispatch;
     HarnessRun.dispatch = true;

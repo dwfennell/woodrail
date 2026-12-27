@@ -1,7 +1,8 @@
 /**
  * Things this build generates the same way every time (track piece geometry, tray pictures, the wood's and felt's generated textures), saved in the browser
  * (IndexedDB) after they're first made, so later visits to the same build skip making them. One record per build
- * in each store; older builds' records are cleared. Every call tolerates storage being unavailable (private
+ * in each store; older builds' records are cleared. (Carved track's "build" is what carves it, not the page's:
+ * `PIECES_KEY` in `piece-carving.ts`.) Every call tolerates storage being unavailable (private
  * windows, blocked site data): things are then just made as usual.
  */
 const DB = "woodrail-cache";

@@ -13,7 +13,7 @@ issue for it.
   with a small preview. It's sent as a JPEG of at most 1280 px on its long side and about 300 KB.
 - **Include my map**. Always on for a bug ("A bug always sends your map, so we can play it and see what went wrong");
   optional for an idea.
-- One line on what's sent: "Sends only your note, map, picture, game version, browser and screen size, to the people
+- One line on what's sent: "Sends only your note, map, picture, game version, language, browser and screen size, to the people
   who make Woodrail." (It doesn't name GitHub; the issues are to move to a private repo, see below.)
 - **Send**. Then **✓ Sent. Thank you!**, or, if it fails, why ("Couldn't reach the server. Are you online?", "Too
   many reports just now…") and **Copy instead**: the note, the device line and the map on the clipboard (the same
@@ -36,6 +36,7 @@ claude.ai page may not be allowed to reach the Worker; it has "Send to Claude" i
 | `shot` | the picture, base64 JPEG, or null |
 | `mode` | `sandbox` or `game` |
 | `build` | the build id (`dev` in a dev server) |
+| `language` | the language the game was in (`en`, `de` …), for a mistake in its words |
 | `userAgent` | the browser's user agent |
 | `viewport` | `{ width, height, dpr }` |
 | `badges` | the last few dev invariant breaks (dev builds only) and errors the game logged, cut short |

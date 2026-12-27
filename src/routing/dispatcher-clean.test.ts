@@ -39,7 +39,7 @@ const SEEDS: { seed: number; seconds: number }[] = [
 ];
 
 describe("dispatcher on: fuzz seeds the clean-up fixed", { timeout: 120_000 }, () => {
-  let was = false;
+  let was: typeof HarnessRun.dispatch = false;
   beforeEach(() => {
     was = HarnessRun.dispatch;
     HarnessRun.dispatch = true;

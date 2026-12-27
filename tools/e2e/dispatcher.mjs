@@ -1,9 +1,10 @@
 // End-to-end the ☰ "Train dispatcher (beta)" switch (`npm run e2e:dispatcher [-- <out dir>]`), in Game mode on a phone
 // at 390×844 with touch: a game with trains running on their lines (a reference map, src/play/bugmaps/reference/
 // rowan-3.txt, opened by the dev-only #load= link: setup, not what's tested); ☰ has "Train dispatcher (beta): off" with
-// its line of help, 44 px; a tap turns it on (the economy's dispatcher holds the trains) and the trains go on calling at
-// their stops; after a reload (the game continued from its save) it's still on; a tap turns it off and the trains still
-// run.
+// its line of help, 44 px; a tap turns it on (the player's choice, stepping in where a train is stuck) and the trains go on
+// calling at their stops; after a reload (the game continued from its save) it's still on; a tap turns it off and the
+// trains still run. Then what it's for: a player's railway (user-2026-11-21.txt) whose trains are stuck and stay so; ☰ and
+// a tap, and they come free: each moves on, none is stuck, and they call at their stops.
 //
 // Usage: npm run e2e:dispatcher [-- <out dir>]   (default out: e2e-out/dispatcher)
 // Starts its own dev server (on 5397, or the next free port). Chromium: $CHROMIUM_PATH, else /opt/pw-browsers/chromium
@@ -18,6 +19,7 @@ const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OUT = process.argv[2] ?? "e2e-out/dispatcher";
 mkdirSync(OUT, { recursive: true });
 const MAP = readFileSync(`${ROOT}/src/play/bugmaps/reference/rowan-3.txt`, "utf8").trim();
+const STUCK_MAP = readFileSync(`${ROOT}/src/play/bugmaps/reference/user-2026-11-21.txt`, "utf8").trim();
 const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5397, strictPort: false }, logLevel: "error" });
 await server.listen();
 const PAGE = server.resolvedUrls.local[0];
@@ -77,7 +79,7 @@ const item = () => p.evaluate(() => {
   const i = document.querySelector(".dispatcher-item");
   return i ? { text: i.firstElementChild?.textContent ?? "", help: i.querySelector(".menu-item-help")?.textContent ?? "", h: i.getBoundingClientRect().height } : null;
 });
-const dispatching = () => p.evaluate(() => !!window.woodrail.economy.dispatcher);
+const dispatching = () => p.evaluate(() => !!window.woodrail.economy.dispatcherChoice);
 /** Stops the routed trains come to over `s` seconds of game time (one coming to its stop), the game unpaused. */
 const stopsOver = (s) =>
   p.evaluate(async (s) => {
@@ -115,7 +117,7 @@ try {
   await menuOpen();
   const off = await item();
   check("☰ has Train dispatcher (beta): off", off?.text === "Train dispatcher (beta): off", JSON.stringify(off));
-  check("…with its line of help", off?.help === "Plans who goes first so trains don't block each other", JSON.stringify(off?.help));
+  check("…with its line of help", off?.help === "Steps in when a train gets stuck, and plans who goes first", JSON.stringify(off?.help));
   check("…44 px at least", (off?.h ?? 0) >= 44, `${off?.h}`);
   await shot("1-menu-off");
 
@@ -152,6 +154,38 @@ try {
   await p.keyboard.press("Escape");
   const offStops = await stopsOver(60);
   check("with it off, the trains still call at their stops", offStops >= 3, `${offStops} stops in 60 s of game time`);
+
+  // 6. A railway whose trains are stuck, the switch off: they stay so. (Which are, and where each one's front is.)
+  // (Another address, so the page loads afresh, not only its #.)
+  await p.goto(`${PAGE}?stuck#load=${encodeURIComponent(STUCK_MAP)}`);
+  await inGame();
+  check("a stuck railway: the switch is off, never touched", await p.evaluate(() => window.woodrail.economy.dispatcherChoice === null && !window.woodrail.economy.dispatcher));
+  const stuck = () =>
+    p.evaluate(() => {
+      const w = window.woodrail;
+      return [...w.economy.stalls.engines()].map((e) => ({ e, name: w.sim.nameOf(e), at: w.sim.findCar(e).train.bogies.map((b) => b.pieceId).join() }));
+    });
+  await p.evaluate(() => (window.woodrail.paused = false));
+  await p.waitForFunction(() => window.woodrail.economy.stalls.count >= 2, null, { timeout: 240000 });
+  await stopsOver(10);
+  const first = await stuck();
+  await stopsOver(20);
+  // (One of them may shuffle on to be stuck again: those that haven't moved are followed.)
+  const were = (await stuck()).filter((x) => first.some((y) => y.e === x.e && y.at === x.at));
+  check("with it off, its stuck trains stay where they are", were.length >= 2, `${were.length} of ${first.length}: ${were.map((x) => x.name).join(", ")}`);
+  await shot("4-stuck");
+
+  // 7. ☰, a tap: it steps in, and they come free.
+  await menuOpen();
+  await tap(".dispatcher-item");
+  await p.keyboard.press("Escape");
+  const freed = await stopsOver(60);
+  const now = await p.evaluate((ids) => ids.map((e) => window.woodrail.sim.findCar(e)?.train.bogies.map((b) => b.pieceId).join() ?? "gone"), were.map((x) => x.e));
+  check("turned on, it has stepped in", await p.evaluate(() => !!window.woodrail.economy.dispatcher));
+  check("…every stuck train has moved on", now.every((at, i) => at !== "gone" && at !== were[i].at), now.map((at, i) => `${were[i].name} ${were[i].at} → ${at}`).join("; "));
+  check("…none is stuck", (await stuck()).length === 0, (await stuck()).map((x) => x.name).join(", "));
+  check("…and the trains call at their stops", freed >= 10, `${freed} stops in 60 s of game time`);
+  await shot("5-freed");
 } catch (e) {
   failures++;
   console.log("FAIL", e.message);

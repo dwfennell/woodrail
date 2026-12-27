@@ -56,6 +56,7 @@ import { planIcons } from "./route-plan-text";
 import { lostStopName, lostStopWords, placeName, routeStops } from "./route-stops";
 import { stripCars } from "./train-strip";
 import { givesBlockText, storeBlockText, storeStopText } from "./warehouse-text";
+import { say, tr } from "../i18n";
 
 const JOIN_SHOWN = 3;
 const LEAVE_ASK_MS = 4000;
@@ -1578,7 +1579,7 @@ export class RoutesController {
         const before = out === next ? [front] : stopCursors(g.layout, pieces[(out - 1 + n) % n]);
         const turnOnly = !pinnedFor.has(out) && before.some((c) => legFromCursor(g.layout, c, pieces[out]) !== null);
         this.cantReachText = apart(out)
-          ? `Can't reach ${name}: no track joins it to the track this train is on. ${APART_FIX}`
+          ? tr("Can't reach {place}: no track joins it to the track this train is on. {fix}", { place: name, fix: say(APART_FIX) })
           : pinnedFor.has(out)
             ? `Can't reach ${name}: a pinned switch sends trains the other way. Hold its lever to unpin it`
             : turnOnly

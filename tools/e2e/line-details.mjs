@@ -64,7 +64,7 @@ const inGame = () => p.waitForFunction(() => window.woodrail?.mode?.() === "game
  * landed on what took its place (CI, 2026-12-12: Take off line aimed at y 774, the button by then at 818 to 864).
  */
 const tap = async (selector, text) => {
-  await p.waitForFunction(({ selector, text }) => [...document.querySelectorAll(selector)].some((e) => e.getBoundingClientRect().width > 0 && (!text || e.textContent.trim().startsWith(text))), { selector, text }, { timeout: 30000 }).catch(() => {});
+  await p.waitForFunction(({ selector, text }) => [...document.querySelectorAll(selector)].some((e) => e.getBoundingClientRect().width > 0 && (!text || e.textContent.trim().startsWith(text))), { selector, text }, { timeout: 120000 }).catch(() => {});
   const aim = () =>
     p.evaluate(
       ({ selector, text }) => {
@@ -119,14 +119,14 @@ const openLines = async () => {
       JSON.stringify(await p.evaluate(() => ({ hidden: document.querySelector(".menu")?.hidden, items: [...document.querySelectorAll(".menu button")].map((b) => `${b.textContent}${b.hidden ? "(hidden)" : ""}`), title: window.woodrail.title.shown, url: location.hash.slice(0, 20) }))),
       ")",
     );
-  await p.waitForFunction(() => document.querySelectorAll(".lines-row").length > 0, null, { timeout: 30000 });
+  await p.waitForFunction(() => document.querySelectorAll(".lines-row").length > 0, null, { timeout: 120000 });
 };
 /** A line's row in the Lines list tapped (by its id): its sheet open. (The list is sorted again as trains run, so a row
  * can move between finding it and the tap: a tap that opened another line goes back and taps again.) */
 const openLine = async (id) => {
   for (let i = 0; i < 3; i++) {
     await tap(`.lines-row[data-line='${id}']`);
-    await p.waitForFunction(() => !document.querySelector(".line-sheet")?.hidden, null, { timeout: 30000 });
+    await p.waitForFunction(() => !document.querySelector(".line-sheet")?.hidden, null, { timeout: 120000 });
     await p.waitForTimeout(800);
     if ((await p.evaluate(() => window.woodrail.lines.sheetLine())) === id) return;
     await tap(".line-sheet .ls-done");

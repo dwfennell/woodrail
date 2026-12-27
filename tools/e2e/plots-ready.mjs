@@ -18,6 +18,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
+import { shot } from "../../scripts/e2e/lib/shot.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OUT = process.argv[2] ?? "e2e-out/plots-ready";
@@ -295,7 +296,7 @@ check(`the chosen plot is drawn within ${bound3} s of the tap (took ${took} s)`,
 check("…its harbour ruin is built, as land around", got.ruin !== null, JSON.stringify(got));
 check("…its river's felt is drawn", got.river !== null, JSON.stringify(got));
 await p.waitForTimeout(800);
-await p.screenshot({ path: `${OUT}/1-chosen-drawn.png` });
+await shot(p, `${OUT}/1-chosen-drawn.png`);
 
 // (Chosen first, when it wasn't drawn at the tap: drawn while the rest of the land around was still being made.)
 if (!before.drawn) check("…drawn ahead of the rest: the land around was still being made", got.preparingWhenDrawn === true, JSON.stringify(got));

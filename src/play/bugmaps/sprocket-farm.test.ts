@@ -134,13 +134,16 @@ describe("the user's Sprocket map with the train dispatcher on", () => {
 import CLOVER_MAP from "./reports/2026-11-26-clover-pink3-stuck-dispatcher.txt?raw";
 
 describe("the user's map at the moment Clover stood at Sawmill 2, the dispatcher on", () => {
-  it("Clover (Pink line 3, its only train) and Orange line 3 call at all their stops", async () => {
+  // (Always on, as it was then; and as the save loads now, stepping in only where a train is stuck.)
+  it.each([["always on", true], ["stepping in", false]] as const)("Clover (Pink line 3, its only train) and Orange line 3 call at all their stops: %s", async (_, always) => {
     // (Saved with the dispatcher on, Clover (engine 47) at Sawmill 2 (depot 25), the other Pink line 3 train taken off.
     // Before: it stood there for good, "Waiting: something's in the way", no train in its way: the dispatcher planned
     // its lap to Warehouse 1's own track, on the main line, not its second, on the green line Clover runs on.)
     const { world } = await loadBugMap(CLOVER_MAP);
     const { sim, economy } = world;
-    expect(economy.dispatcher).not.toBeNull();
+    expect(economy.dispatcherChoice).toBe(true);
+    if (always) economy.useDispatcher(true);
+    expect(!!economy.dispatcher).toBe(always);
     expect([...economy.lineIdOf].filter(([, l]) => l === 25).map(([e]) => e)).toEqual([47]);
     const seen = new Map<number, Set<number>>([[47, new Set()], [60, new Set()]]);
     for (let i = 0; i < 600 * SIM_HZ; i++) {

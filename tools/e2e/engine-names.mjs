@@ -2,7 +2,8 @@
 // touch: an engine dragged from the Engines shelf onto a new game's first line is given a name from the list, painted on
 // its plates; a tap on it opens its card, titled with that name (not "Engine"); a tap on the title gives a little text
 // box (14 letters at most) and the name typed there is the engine's, on its card and its plates; and after a reload
-// (the game continued from its save) the engine's card still shows the new name.
+// (the game continued from its save) the engine's card still shows the new name. A name typed and then empty ground
+// tapped is kept too.
 //
 // Usage: npm run e2e:engine-names [-- <out dir>]   (default out: e2e-out/engine-names)
 // Starts its own dev server (on 5397, or the next free port). Chromium: $CHROMIUM_PATH, else /opt/pw-browsers/chromium
@@ -191,6 +192,26 @@ if (line.pose) {
   await settle();
   check("…and painted on its plates", (await engine())?.plate === "Sir Toppington", JSON.stringify(await engine()));
   await shot("4-renamed");
+
+  // 5b. A name typed, then a tap on empty ground (how most finish typing on a phone): the card goes, the name's kept.
+  await tap(".engine-card .engine-name");
+  await p.keyboard.press("ControlOrMeta+A");
+  await p.keyboard.type("Quokka");
+  const ground = await p.evaluate(() => {
+    const w = window.woodrail;
+    for (let y = 180; y < innerHeight - 200; y += 24)
+      for (let x = 24; x < innerWidth; x += 24) if (document.elementFromPoint(x, y) === w.canvas && !w.interaction.pick(x, y, true)) return { x, y };
+    return null;
+  });
+  if (ground) await p.touchscreen.tap(ground.x, ground.y);
+  await p.waitForTimeout(600);
+  check("a name typed, then empty ground tapped: the card goes and the name is kept", !!ground && (await cardTitle()) === null && (await engine())?.name === "Quokka", JSON.stringify({ ground, engine: await engine() }));
+  await openCard();
+  await tap(".engine-card .engine-name");
+  await p.keyboard.press("ControlOrMeta+A");
+  await p.keyboard.type("Sir Toppington");
+  await p.keyboard.press("Enter");
+  await p.waitForTimeout(600);
 
   // 6. Reloaded, the game continued from its save: the engine keeps its new name, on its card.
   await p.waitForTimeout(2500); // (saved)

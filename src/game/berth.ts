@@ -21,9 +21,8 @@ export const BOAT_HULL: Hull = { len: 46, beam: 20 };
 
 /** The quay's stone face across the yard (depot coordinates, l: tools/blender/dressing.py, `industry_harbour`). */
 export const QUAY_FACE = 112;
-/** Along the yard (t): the quay's middle, and the derrick's mast (its hook hangs over the water there, 44 out). */
+/** Along the yard (t): the quay's middle (the derrick's mast is at 199, its hook hanging over the water, 44 out). */
 export const QUAY_MID = 108;
-export const DERRICK_T = 199;
 /** Water between the quay's face (or a bank) and the hull's side. */
 export const BERTH_GAP = 4;
 

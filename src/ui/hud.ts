@@ -28,7 +28,9 @@ import type { CreditsSheet } from "./credits-sheet";
 import type { ExplainerSheet } from "./explainer-sheet";
 import { loadCreditsSheet, loadExplainerSheet } from "./lazy-chunks";
 import type { ExplainerId } from "./explainer-keys";
+import { say, tr } from "../i18n";
 import { WIKI_URL } from "./wiki-link";
+import type { EscSheet } from "./esc-sheets";
 import { landCardKey, renderLandCard, type LandAct, type LandView } from "./land-card";
 import type { SparkView } from "../game/spark-text";
 
@@ -74,8 +76,8 @@ export interface HudHandlers {
   overhaul?(): void;
   /** The Royal Train to its shed (game/royal.ts). */
   toShed?(): void;
-  /** The open engine card's engine renamed (as typed: the sim tidies it). Returns the name it now has. */
-  renameEngine(name: string): string;
+  /** Engine `id` renamed on its card (as typed: the sim tidies it). Returns the name it now has. */
+  renameEngine(id: number, name: string): string;
   /** Show (on a waiting or stuck engine's card): the camera to the train in its way, flashed (see `setBlocker`). */
   showBlocker(): void;
   /** Signal (on the card of an engine standing at a red): the camera to that signal, its line tinted. */
@@ -144,6 +146,8 @@ export interface HudHandlers {
   /** The brand tapped: back to the player's railway (the view frames their track). */
   home(): void;
   toggleQuality(): void;
+  /** Another language picked from ☰ Language's list, by its code. */
+  chooseLanguage?(code: string): void;
   closeCards(): void;
   /** Tray: turn the piece in hand and the ones taken out next (an eighth turn, or `fine`: 15°, Shift held). */
   trayTurn(fine?: boolean): void;
@@ -196,7 +200,18 @@ export interface HudOptions {
   /** Rendered pictures of tray items by key (`piece:<type>` or `train:<label>`); SVG drawings are the fallback. */
   thumbnails?: ReadonlyMap<string, string>;
   muted: boolean;
+  /** ☰ Language's list, each language by its own name, and the code of the one in use; one alone: no such item. */
+  languages?: { now: string; choices: readonly { code: string; name: string }[] };
 }
+
+/** The ☰ Language item's words: "Language: English", "Sprache (Language): Deutsch". */
+const languageWords = (name: string): string => {
+  const word = tr("Language");
+  return word === "Language" ? `${word}: ${name}` : `${word} (Language): ${name}`;
+};
+
+/** The ☰ Sound item's words. */
+const soundWords = (muted: boolean): string => (muted ? tr("Sound: off") : tr("Sound: on"));
 
 
 
@@ -297,12 +312,12 @@ export class Hud {
   /** The "Learn more" sheet (explainers.ts), made the first time one is opened. */
   private explainers: ExplainerSheet | null = null;
   /** The menu's "Copy map for a bug report" (with "Report a bug or give feedback" before it, in a build that can send). */
-  private readonly copyMapItem = button("Copy map for a bug report", "Copy your railway to paste to us with a bug report", () => {
+  private readonly copyMapItem = button(tr("Copy map for a bug report"), tr("Copy your railway to paste to us with a bug report"), () => {
     this.menu.hidden = true;
     this.handlers.copyMap();
   }, "menu-item");
   /** The menu's map seed (its code), to share: copied by a tap. Its words are the map's, set as the menu opens. */
-  private readonly mapCodeItem = button("Map seed", "Copy this map's seed, to share it", () => {
+  private readonly mapCodeItem = button(tr("Map seed"), tr("Copy this map's seed, to share it"), () => {
     this.menu.hidden = true;
     this.handlers.copyMapCode();
   }, "menu-item map-code-item");
@@ -421,7 +436,7 @@ export class Hud {
     this.fullBtn.hidden = !fullscreenAvailable();
     for (const b of [this.landBtn, this.redoBtn, this.soundBtn, this.fullBtn]) b.classList.add("wide-only");
     actions.append(this.updateBtn, this.rerailBtn, this.boardBtn, this.mapBtn, this.landBtn, this.undoBtn, this.redoBtn, this.speedBtn, this.pauseBtn, this.soundBtn, this.fullBtn);
-    this.menuBtn = button(uiIcon("menu"), "Menu", () => this.toggleMenu());
+    this.menuBtn = button(uiIcon("menu"), tr("Menu"), () => this.toggleMenu());
     actions.append(this.menuBtn);
     top.appendChild(actions);
     this.root.appendChild(top);
@@ -480,23 +495,27 @@ export class Hud {
 
     // Menu
     this.menu.hidden = true;
-    const quality = button(`Graphics: ${qualityLabel()}`, "Switch graphics quality (reloads)", () => h.toggleQuality(), "menu-item");
+    // (Its heading: the CSS draws it.)
+    this.menu.dataset.title = tr("Menu");
+    const quality = button(tr("Graphics: {quality}", { quality: qualityLabel() }), tr("Switch graphics quality (reloads)"), () => h.toggleQuality(), "menu-item");
+    // (The word in English too, for a player who finds the game in a language they can't read.)
+    const language = this.languageItems(opts.languages, (code) => h.chooseLanguage?.(code));
     this.sandboxItems = [
-      button("Starter map", "Back to the starter map", () => {
+      button(tr("Starter map"), tr("Back to the starter map"), () => {
         this.menu.hidden = true;
         h.resetStarter();
       }, "menu-item"),
-      button("New map", "Generate a new landscape of towns, hills and rivers", () => {
+      button(tr("New map"), tr("Generate a new landscape of towns, hills and rivers"), () => {
         this.menu.hidden = true;
         h.newLayout();
       }, "menu-item"),
     ];
     // A new game beside this one (kept in Your games): the new-game sheet says so, and asks for its Start.
-    const newGame = button("New game", "Start the goals again on a new map", () => {
+    const newGame = button(tr("New game"), tr("Start the goals again on a new map"), () => {
       this.menu.hidden = true;
       h.newGame();
     }, "menu-item");
-    const games = button("Your games", "Every game kept on this device: open another, rename, copy or delete one", () => {
+    const games = button(tr("Your games"), tr("Every game kept on this device: open another, rename, copy or delete one"), () => {
       this.menu.hidden = true;
       h.yourGames();
     }, "menu-item games-item");
@@ -507,36 +526,36 @@ export class Hud {
         this.menu.hidden = true;
         act();
       }, "menu-item narrow-only");
-    this.soundItem = narrow(opts.muted ? "Sound: off" : "Sound: on", "Sound on or off", h.toggleSound);
-    this.redoItem = narrow("Redo", "Redo what was undone", h.redo);
-    this.landItem = narrow("Add land", "Choose land to add to the map", h.toggleExpand);
-    this.fullItem = narrow("Fullscreen", "Fill the screen with the game", toggleFullscreen);
+    this.soundItem = narrow(soundWords(opts.muted), tr("Sound on or off"), h.toggleSound);
+    this.redoItem = narrow(tr("Redo"), tr("Redo what was undone"), h.redo);
+    this.landItem = narrow(tr("Add land"), tr("Choose land to add to the map"), h.toggleExpand);
+    this.fullItem = narrow(tr("Fullscreen"), tr("Fill the screen with the game"), toggleFullscreen);
     this.fullItem.hidden = this.fullBtn.hidden;
     // An iPhone has no fullscreen for a page: from the home screen, the GitHub Pages copy opens without the bars.
-    const homeItem = button("Play full screen", "How to play without the browser's bars", () => {
+    const homeItem = button(tr("Play full screen"), tr("How to play without the browser's bars"), () => {
       this.menu.hidden = true;
-      this.toast(HOME_SCREEN_HOW, false, 7000);
+      this.toast(say(HOME_SCREEN_HOW), false, 7000);
     }, "menu-item home-screen-item");
     homeItem.hidden = !homeScreenOffered();
     this.menu.append(this.redoItem, this.landItem);
     // Sandbox's chain hints (cards, the map, a few tips) can be switched off for free play.
-    this.chainItem = button("Chain hints: on", "Show where industries' goods come from and go", () => {
+    this.chainItem = button(tr("Chain hints: on"), tr("Show where industries' goods come from and go"), () => {
       this.menu.hidden = true;
       h.toggleChainHints?.();
     }, "menu-item chain-item");
     // Game mode's 💡 tips under the goals (a new system, a jam on the map): all off, or back on (hidden kinds again).
-    this.tipsItem = button("Tips: on", "Tips under the goals: new things learned, and help when trains are stuck", () => {
+    this.tipsItem = button(tr("Tips: on"), tr("Tips under the goals: new things learned, and help when trains are stuck"), () => {
       this.menu.hidden = true;
       h.toggleTips?.();
     }, "menu-item tips-item");
     // The dispatcher (routing/dispatcher.ts), a beta: off unless the player turns it on, for this game.
-    this.dispatcherItem = button("", "Train dispatcher (beta): plans who goes first so trains don't block each other", () => {
+    this.dispatcherItem = button("", tr("Train dispatcher (beta): steps in when a train gets stuck, and plans who goes first"), () => {
       this.menu.hidden = true;
       h.toggleDispatcher?.();
     }, "menu-item dispatcher-item");
-    this.dispatcherItem.append(this.dispatcherWords, el("span", "menu-item-help", "Plans who goes first so trains don't block each other"));
+    this.dispatcherItem.append(this.dispatcherWords, el("span", "menu-item-help", tr("Steps in when a train gets stuck, and plans who goes first")));
     onFullscreenChange((on) => this.setFullscreen(on));
-    this.linesItem = button("Lines", "Every line: its colour, its name, its trains", () => {
+    this.linesItem = button(tr("Lines"), tr("Every line: its colour, its name, its trains"), () => {
       this.menu.hidden = true;
       h.openLines();
     }, "menu-item");
@@ -553,30 +572,31 @@ export class Hud {
       this.tipsItem,
       this.dispatcherItem,
       quality,
+      ...language,
       sep(),
-      button("How to play", "Show help", () => {
+      button(tr("How to play"), tr("Show help"), () => {
         this.menu.hidden = true;
         // (Not both at once: the help card takes the camera tutorial's place, as on a first visit.)
         this.coach.close(true);
         this.showHelp();
       }, "menu-item"),
-      button("Woodrail wiki", "Every industry, good and research row, on the web", () => {
+      button(tr("Woodrail wiki"), tr("Every industry, good and research row, on the web"), () => {
         this.menu.hidden = true;
         window.open(WIKI_URL, "_blank", "noopener");
       }, "menu-item"),
-      button("Show controls", "Show the camera controls again", () => {
+      button(tr("Show controls"), tr("Show the camera controls again"), () => {
         this.menu.hidden = true;
         this.help.hidden = true;
         this.coach.start(false);
       }, "menu-item"),
-      button("Credits", "What Woodrail is made with, and their licences", () => {
+      button(tr("Credits"), tr("What Woodrail is made with, and their licences"), () => {
         this.menu.hidden = true;
         // (Its code is loaded the first time it opens.)
         if (this.credits) this.credits.show();
         else void loadCreditsSheet().then(({ CreditsSheet }) => (this.credits ??= new CreditsSheet(this.root)).show());
       }, "menu-item credits-item-btn"),
       sep(),
-      button("Title screen", "Save and go back to the title screen", () => {
+      button(tr("Title screen"), tr("Save and go back to the title screen"), () => {
         this.menu.hidden = true;
         h.titleScreen();
       }, "menu-item"),
@@ -702,13 +722,13 @@ export class Hud {
         const b = el("button", "tray-item tray-group");
         // (Its name, for tests to find a shelf by: the row's order changes with favourites and research.)
         b.dataset.shelf = group.label;
-        b.innerHTML = `<span class="icon">${picture(group.items[0])}</span><span class="label">${group.label}</span><span class="count">${group.items.length}</span>`;
+        b.innerHTML = `<span class="icon">${picture(group.items[0])}</span><span class="label">${say(group.label)}</span><span class="count">${group.items.length}</span>`;
         // What's on it: its line (what it's for) with its name, on a long press or hover; hover adds what's in it.
-        const contents = group.items.map((i) => i.label).join(", ");
-        b.title = group.hint ? `In it: ${contents}` : `${group.label}: ${contents}`;
+        const contents = group.items.map((i) => say(i.label)).join(", ");
+        b.title = group.hint ? tr("In it: {things}", { things: contents }) : `${say(group.label)}: ${contents}`;
         if (group.hint) {
-          b.dataset.tipName = group.label;
-          b.dataset.tipDetail = group.hint;
+          b.dataset.tipName = say(group.label);
+          b.dataset.tipDetail = say(group.hint);
         }
         const details = group.hint ? () => this.tips.showDetails(b) : undefined;
         // A tap opens the shelf; a drag up takes out its first item (the first thing a new player tries).
@@ -733,8 +753,8 @@ export class Hud {
       else delete this.tray.dataset.shelf;
       if (back) {
         const b = el("button", "tray-item tray-back");
-        b.innerHTML = `<span class="icon">‹</span><span class="label">Back</span>`;
-        b.title = "Back to all kinds";
+        b.innerHTML = `<span class="icon">‹</span><span class="label">${tr("Back||to the tray's shelves")}</span>`;
+        b.title = tr("Back to all kinds");
         // Handled as a press like the tray's other buttons: on touch, the tap that opened this shelf lifts with Back now
         // under the finger, and the browser's click for that tap lands on it (the click shield drops that one).
         b.addEventListener("pointerdown", (e) => {
@@ -753,7 +773,7 @@ export class Hud {
     /** A tray item's button. `unpinned` redraws the row when its ★ is taken off (the favourites row). */
     const itemButton = (item: TrayItem, unpinned: (() => void) | null): HTMLElement => {
       const b = el("button", "tray-item");
-      b.innerHTML = `<span class="icon">${picture(item)}</span><span class="label">${item.label}</span>`;
+      b.innerHTML = `<span class="icon">${picture(item)}</span><span class="label">${say(item.label)}</span>`;
       // Its details, for hover (a mouse) and a long press (a finger): see piece-info.ts and tooltip.ts.
       const info = trayInfo(item);
       b.dataset.tipName = info.name;
@@ -787,7 +807,7 @@ export class Hud {
         b.dataset.key = key;
         b.classList.toggle("armed", this.armedKey === key);
         b.classList.toggle("carried", this.armedKey === key && this.armedCarried);
-        b.title = "Drag onto the map, or click then click the map";
+        b.title = tr("Drag onto the map, or click then click the map");
         b.addEventListener("pointerdown", (e) => {
           e.preventDefault();
           this.trayPress(e, scroller, { pick: (move) => this.handlers.trayPointerDown(item, move), tap: (up) => this.notes.tapTrayItem(b, item, up, () => this.handlers.trayTap(item, up.pointerType)), details });
@@ -799,7 +819,7 @@ export class Hud {
         const crossing = item.kind === "prop" && crossingStyleOf(item.asset);
         // What a car does in Game mode (a caboose: makes its train a bit faster), said the same way.
         const detail = item.kind === "train" && this.trayMode === "game" ? item.gameDetail : undefined;
-        const tip = crossing ? `${item.label}: goes where track crosses a road` : detail ? `${item.label}: ${detail}` : "Drag onto the map, or click then click the map";
+        const tip = crossing ? tr("{thing}: goes where track crosses a road", { thing: say(item.label) }) : detail ? `${say(item.label)}: ${say(detail)}` : tr("Drag onto the map, or click then click the map");
         const key = trayKey(item);
         b.dataset.key = key;
         b.classList.toggle("armed", this.armedKey === key);
@@ -1005,7 +1025,7 @@ export class Hud {
       for (const tab of list) {
         // Tapping a tab (even the open one) goes back to its groups. (Drawing on a phone on its side, the tray is only
         // its tabs, its shelves put away for the map's sake: a tab tapped there puts the pencil down, so they show.)
-        const t = button(tab.label, `${tab.label}`, () => {
+        const t = button(say(tab.label), say(tab.label), () => {
           if (this.drawing && getComputedStyle(scroller).display === "none") this.handlers.trayDraw(false);
           // (Folded away on a phone: a tab tapped opens the tray again, on that tab.)
           this.setTrayFolded(false);
@@ -1107,15 +1127,7 @@ export class Hud {
     }
     const look = this.help.querySelector<HTMLElement>(".art-look");
     if (look) look.innerHTML = `<svg viewBox="0 0 48 48" width="44" height="44" fill="none" stroke="#6a4a2c" stroke-width="3" stroke-linecap="round"><circle cx="21" cy="21" r="11"/><path d="m29.5 29.5 9 9"/><path d="M21 16v10M16 21h10"/></svg>`;
-    const ok = button("Let's play", "Close help", () => {
-      this.help.hidden = true;
-      this.toasts.flush();
-      try {
-        localStorage.setItem("woodrail.helpSeen", "1");
-      } catch {
-        // storage unavailable: help shows again next visit
-      }
-    }, "chip text primary");
+    const ok = button("Let's play", "Close help", () => this.closeHelp(), "chip text primary");
     this.help.querySelector(".help-card")!.appendChild(ok);
     this.root.appendChild(this.help);
     this.coach = new ControlsTutorial(
@@ -1527,7 +1539,12 @@ export class Hud {
     const x = button("✕", "Close", () => this.closeSparkSheet(), "close");
     head.append(x);
     sh.append(head);
-    for (const l of v.lines) sh.append(el("div", `sparks-line${l.warn ? " warn" : ""}`, l.text));
+    for (const l of v.lines) {
+      const line = el("div", `sparks-line${l.warn ? " warn" : ""}`);
+      // (As text, not `el`'s markup: it can name an engine, and a name can be anything.)
+      line.textContent = l.text;
+      sh.append(line);
+    }
   }
 
   toggleSparkSheet(open = this.sparkSheet.hidden): void {
@@ -1584,7 +1601,7 @@ export class Hud {
       this.menu.hidden = true;
       onTap();
     };
-    const item = button("New version · Update", "A newer version of Woodrail is ready: saves, then reloads", this.onUpdate, "menu-item menu-update");
+    const item = button(tr("New version · Update"), tr("A newer version of Woodrail is ready: saves, then reloads"), this.onUpdate, "menu-item menu-update");
     this.menu.prepend(item);
     this.updateBtn.hidden = false;
     this.watchChips();
@@ -1617,6 +1634,19 @@ export class Hud {
     this.help.hidden = false;
   }
 
+  /** The help card, for Esc and Android's Back (ui/esc-sheets.ts): closed as Let's play closes it. */
+  readonly helpSheet: EscSheet = { root: this.help, close: () => this.closeHelp() };
+
+  private closeHelp(): void {
+    this.help.hidden = true;
+    this.toasts.flush();
+    try {
+      localStorage.setItem("woodrail.helpSeen", "1");
+    } catch {
+      // storage unavailable: help shows again next visit
+    }
+  }
+
   /** Is the ☰ menu open? */
   get menuOpen(): boolean {
     return !this.menu.hidden;
@@ -1633,7 +1663,7 @@ export class Hud {
     // It opens at its top, the playing items (Redo, Add land, Lines) in view: it scrolls when the screen is short, and
     // kept where it was left, a menu last scrolled down to Report a bug opened with those out of sight above.
     if (!this.menu.hidden) this.menu.scrollTop = 0;
-    if (!this.menu.hidden) this.mapCodeItem.textContent = `Map seed: ${this.handlers.mapCode()}`;
+    if (!this.menu.hidden) this.mapCodeItem.textContent = tr("Map seed: {code}", { code: this.handlers.mapCode() });
     // The toast showing is over the menu's top items: it goes (the next waiting, if any, comes on under the menu).
     if (!this.menu.hidden && this.toasts.up) this.toasts.dismiss();
   }
@@ -1641,14 +1671,20 @@ export class Hud {
   setHistory(canUndo: boolean, canRedo: boolean): void {
     this.undoBtn.disabled = !canUndo;
     this.redoBtn.disabled = !canRedo;
-    // (On a phone the bar shows Redo, beside Undo, only while there's something to redo: after an Undo, till an edit.)
-    this.redoBtn.classList.toggle("can-redo", canRedo);
+    // (On a phone Redo shows, under the bar, only while there's something to redo: after an Undo, till an edit.)
+    if (this.redoBtn.classList.contains("can-redo") !== canRedo) {
+      this.redoBtn.classList.toggle("can-redo", canRedo);
+      this.watchChips();
+    }
     this.redoItem.disabled = !canRedo;
   }
 
   /** The time control's clock: shown (`open`: more than 1× can be had), and the speed it's at. */
   setSpeed(speed: number, open: boolean, next: number): void {
-    if (this.speedBtn.hidden !== !open) this.speedBtn.hidden = !open;
+    if (this.speedBtn.hidden !== !open) {
+      this.speedBtn.hidden = !open;
+      this.watchChips();
+    }
     const label = `${speed}×`;
     if (this.speedBtn.textContent !== label) this.speedBtn.textContent = label;
     const title = next === 1 ? "Back to normal speed" : `Run at ${next}×`;
@@ -1685,14 +1721,14 @@ export class Hud {
     this.fullBtn.title = on ? "Leave fullscreen" : "Fullscreen";
     this.fullBtn.setAttribute("aria-label", this.fullBtn.title);
     this.fullBtn.classList.toggle("active", on);
-    this.fullItem.textContent = on ? "Leave fullscreen" : "Fullscreen";
+    this.fullItem.textContent = on ? tr("Leave fullscreen") : tr("Fullscreen");
   }
 
   setMuted(muted: boolean): void {
     this.soundBtn.innerHTML = uiIcon(muted ? "mute" : "sound");
     this.soundBtn.title = muted ? "Sound on" : "Sound off";
     this.soundBtn.setAttribute("aria-label", this.soundBtn.title);
-    this.soundItem.textContent = muted ? "Sound: off" : "Sound: on";
+    this.soundItem.textContent = soundWords(muted);
   }
 
   /** Show the Re-rail button only while something is off the rails. */
@@ -1705,7 +1741,7 @@ export class Hud {
   private chipsWatch: ResizeObserver | undefined;
 
   /**
-   * On a phone Re-rail and Update hang under the goals bar, whose height is its goal's (one line or two, in the display
+   * On a phone Re-rail, Update, the speed clock and Redo hang under the goals bar, whose height is its goal's (one line or two, in the display
    * face): kept under its foot while either shows (QA: at a fixed 112 px Re-rail overlapped a one-line goal's foot by
    * 3 px, a two-line goal's by 12). Watched only while one shows; nothing per frame.
    */
@@ -1713,18 +1749,22 @@ export class Hud {
     this.chipsWatch?.disconnect();
     this.chipsWatch = undefined;
     this.placeChips();
-    if (this.rerailBtn.hidden && this.updateBtn.hidden) return;
+    if (this.rerailBtn.hidden && this.updateBtn.hidden && this.speedBtn.hidden && !this.redoBtn.classList.contains("can-redo")) return;
     const goals = this.root.querySelector<HTMLElement>(".goals");
-    if (goals) (this.chipsWatch = new ResizeObserver(() => this.placeChips())).observe(goals);
+    this.chipsWatch = new ResizeObserver(() => this.placeChips());
+    if (goals) this.chipsWatch.observe(goals);
+    // (And the screen turned: held upright again, the chips were each at their first place, one on the other.)
+    this.chipsWatch.observe(this.root);
   }
 
   /**
-   * Re-rail and Update on a phone (absolute, `.actions > .chip.attention` and `.update-chip`): their tops clear of the
-   * goals bar's foot, if under it; Update under Re-rail when both show.
+   * The chips under the bar on a phone (absolute, `.actions > .chip.attention`, `.update-chip`, `.speed`, `.can-redo`):
+   * their tops clear of the goals bar's foot, if under it, each under the one before. The clock, there for good once
+   * learned, is first, so it stays put as the others come and go.
    */
   private placeChips(): void {
     let below = -Infinity;
-    for (const b of [this.rerailBtn, this.updateBtn]) {
+    for (const b of [this.speedBtn, this.rerailBtn, this.updateBtn, this.redoBtn]) {
       b.style.top = "";
       if (b.hidden || getComputedStyle(b).position !== "absolute") continue;
       const base = (b.offsetParent ?? document.body).getBoundingClientRect().top;
@@ -1758,8 +1798,8 @@ export class Hud {
     this.trains.setEngineName(name);
   }
 
-  showEngineCard(lever: number, following: boolean, name = ""): void {
-    this.trains.showEngineCard(lever, following, name);
+  showEngineCard(id: number, lever: number, following: boolean, name = ""): void {
+    this.trains.showEngineCard(id, lever, following, name);
   }
 
   updateEngineCard(lever: number, following: boolean): void {
@@ -2114,17 +2154,53 @@ export class Hud {
   /** Offer Cloud save in the menu (the build has a cloud to save to: `VITE_CLOUD_URL`). */
   addCloudItem(onTap: () => void): void {
     this.linesItem.after(
-      button("☁ Cloud save", "Keep your railway online, or load it with a code", () => {
+      button(`☁ ${tr("Cloud save")}`, tr("Keep your railway online, or load it with a code"), () => {
         this.menu.hidden = true;
         onTap();
       }, "menu-item"),
     );
   }
 
+  /**
+   * ☰ Language: a tap opens the list under it, each language by its own name (so a player finds theirs whatever the menu
+   * is in), the one in use ticked. Another picked: the game saves and starts again in it.
+   */
+  private languageItems(l: HudOptions["languages"], choose: (code: string) => void): HTMLElement[] {
+    if (!l || l.choices.length < 2) return [];
+    const list = el("div", "language-list");
+    list.setAttribute("role", "group");
+    list.setAttribute("aria-label", tr("Language"));
+    list.hidden = true;
+    const item = button(languageWords(l.choices.find((c) => c.code === l.now)?.name ?? ""), tr("Choose the language (reloads)"), () => {
+      list.hidden = !list.hidden;
+      item.setAttribute("aria-expanded", String(!list.hidden));
+      if (!list.hidden) list.scrollIntoView({ block: "nearest" });
+    }, "menu-item language-item");
+    item.setAttribute("aria-expanded", "false");
+    for (const c of l.choices) {
+      const on = c.code === l.now;
+      const b = button(c.name, c.name, () => {
+        if (on) item.click();
+        else choose(c.code);
+      }, `menu-item language-choice${on ? " on" : ""}`);
+      b.setAttribute("aria-pressed", String(on));
+      list.append(b);
+    }
+    return [item, list];
+  }
+
   /** Offer "Report a bug or give feedback" in the menu, by Copy map (the build has somewhere to send it). */
-  addFeedbackItem(onTap: () => void): void {
+  addFeedbackItem(onTap: () => void, machineWords = false): void {
+    // (In a language translated by machine: said so, and a mistake in it reported from beside Language.)
+    if (machineWords)
+      this.menu.querySelector(".language-list")?.after(
+        button(tr("Translated by machine: report a mistake"), tr("The words here were translated by machine, and may be wrong in places. Tell us about any that are"), () => {
+          this.menu.hidden = true;
+          onTap();
+        }, "menu-item translation-item"),
+      );
     this.copyMapItem.before(
-      button("Report a bug or give feedback", "Tell us what went wrong, or what you'd like, with your map and a picture", () => {
+      button(tr("Report a bug or give feedback"), tr("Tell us what went wrong, or what you'd like, with your map and a picture"), () => {
         this.menu.hidden = true;
         onTap();
       }, "menu-item feedback-item"),
@@ -2136,8 +2212,8 @@ export class Hud {
    * switches them, and the item says which.
    */
   addCrashItem(on: () => boolean, toggle: () => void): void {
-    const label = () => `Crash reports: ${on() ? "on" : "off"}`;
-    const item = button(label(), "If the game crashes, send us the error, your browser and screen size: never your map or save", () => {
+    const label = () => (on() ? tr("Crash reports: on") : tr("Crash reports: off"));
+    const item = button(label(), tr("If the game crashes, send us the error, your browser and screen size: never your map or save"), () => {
       toggle();
       item.textContent = label();
     }, "menu-item crash-item");
@@ -2147,7 +2223,7 @@ export class Hud {
   /** Offer "Help improve Woodrail" in the menu (the build can send play stats: see stats/stats.ts). */
   addStatsItem(onTap: () => void): void {
     this.linesItem.after(
-      button("💛 Help improve Woodrail", "Share anonymous play stats, or stop sharing them", () => {
+      button(`💛 ${tr("Help improve Woodrail")}`, tr("Share anonymous play stats, or stop sharing them"), () => {
         this.menu.hidden = true;
         onTap();
       }, "menu-item"),
@@ -2249,18 +2325,18 @@ export class Hud {
 
   /** The ☰ Tips item's words. */
   setTips(on: boolean): void {
-    this.tipsItem.textContent = on ? "Tips: on" : "Tips: off";
+    this.tipsItem.textContent = on ? tr("Tips: on") : tr("Tips: off");
   }
 
   /** The ☰ Train dispatcher item's words. */
   setDispatcher(on: boolean): void {
-    const words = on ? "Train dispatcher (beta): on" : "Train dispatcher (beta): off";
+    const words = on ? tr("Train dispatcher (beta): on") : tr("Train dispatcher (beta): off");
     if (this.dispatcherWords.textContent !== words) this.dispatcherWords.textContent = words;
   }
 
   /** The ☰ Chain hints item's words. */
   setChainHints(on: boolean): void {
-    this.chainItem.textContent = on ? "Chain hints: on" : "Chain hints: off";
+    this.chainItem.textContent = on ? tr("Chain hints: on") : tr("Chain hints: off");
   }
 
   /** The depot card's chain block (Sandbox's chain hints), or none (null): `DepotCard.setChain`. */
@@ -2432,6 +2508,8 @@ export class Hud {
     // A toast waiting for room: once the cards are put away (and any card opening in their place is up), it comes on.
     if (this.toasts.waitsForCard) requestAnimationFrame(() => this.toasts.flush());
     this.root.classList.remove("card-open");
+    // (An engine's name still being typed is kept as its card goes: its box hidden, a browser needn't say it lost the focus.)
+    this.trains.keepName();
     this.depot.card.hidden = true;
     this.ruinCard.hidden = true;
     this.trains.engineCard.hidden = true;

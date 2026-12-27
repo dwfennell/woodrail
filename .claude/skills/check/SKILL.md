@@ -53,7 +53,7 @@ Every changed source file is "comments only", "words only" or "paint only" in `e
 
 ```
 npm run typecheck && npm run lint                  # ~1 min (lint: Biome, ~2 s)
-npx vitest run <the unit tests of those files>       # seconds; grep src for the old words: a unit test may assert them
+npx vitest run scripts/i18n src/i18n <the unit tests of those files>  # seconds; every changed sentence translated (docs/agents/languages.md); grep src for the old words: a unit test may assert them
 npm run e2e:affected -- --run                        # the suites that refer to the words, and the smoke (~5-10 min)
 ```
 

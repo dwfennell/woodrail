@@ -1,3 +1,4 @@
+import { msg } from "../i18n";
 import { describe, expect, it } from "vitest";
 import { CARGO } from "../economy/cargo";
 import { encodeRoad, setRoadSquare } from "../roads";
@@ -13,7 +14,7 @@ import { ROAD_COINS, roadsOnMap } from "./road-box";
 import { TrayGate } from "./tray-gate";
 import { buildStarterWorld, syncIndustries, type World } from "./world";
 
-const TURNBACK = { kind: "piece", type: "buffer-turnback", label: "Turnback" } as const;
+const TURNBACK = { kind: "piece", type: "buffer-turnback", label: msg("Turnback") } as const;
 const SWITCH = { kind: "piece", type: "switch", label: "Switch" } as const;
 
 /** A tray gate over the starter map, with a HUD and an interaction that only record what they're told. */

@@ -27,6 +27,7 @@ import { ledgerKey, townLedger, type LedgerContext, type TownLedger } from "./to
 import { specialise, SPECIALTY_LEVEL, SPECIALTIES, specialtyOf, specialtyWhy, type SpecialtyId } from "./specialty";
 import { statusOf, type TownLife } from "./town-life";
 import { nextUp, type NextUp } from "./town-next";
+import { tr } from "../i18n";
 
 export interface TownCardHost extends AppContext {
   readonly deliveryVans: DeliveryVans;
@@ -203,7 +204,7 @@ export class TownCardController {
       }
       case "grand": {
         const ready = tiles?.filter((x) => x.state === "build").length ?? 0;
-        return { leads: "projects", title: `${v.name} can start a grand project`, sub: ready > 1 ? `${ready} to choose from, each with a lasting reward` : "It gives a lasting reward" };
+        return { leads: "projects", title: tr("{town} can start a grand project", { town: v.name }), sub: ready > 1 ? tr("{n} to choose from, each with a lasting reward", { n: ready }) : tr("It gives a lasting reward") };
       }
       case "specialty":
         return { leads: "projects", title: `Pick what ${v.name} is known for`, sub: "A market, a resort, a port…: each does something for your railway" };

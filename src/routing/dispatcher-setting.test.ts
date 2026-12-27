@@ -1,5 +1,5 @@
 /**
- * The ☰ Train dispatcher (beta) switch (economy `useDispatcher`, saved with the game): flipped mid-game on a reference
+ * The ☰ Train dispatcher (beta) switch (economy `chooseDispatcher`, saved with the game): flipped mid-game on a reference
  * map with trains running, each way, it breaks no train invariant and the trains go on delivering; a save keeps it.
  */
 import { describe, expect, it } from "vitest";
@@ -42,15 +42,25 @@ describe("☰ Train dispatcher (beta)", () => {
     expect(off).toBeGreaterThan(10);
   }, 120_000);
 
-  it("is saved with the game: on after a load, off when it was off", async () => {
+  it("is saved as the player set it: on, off, or never touched", async () => {
     const { world } = await loadBugMap(rowan3);
-    expect(serializeWorld(world).dispatcher).toBeUndefined();
-    world.economy.useDispatcher(true);
-    run(world, 5);
-    const back = deserializeWorld(serializeWorld(world));
-    expect(back.ok && !!back.value.economy.dispatcher).toBe(true);
-    world.economy.useDispatcher(false);
-    const off = deserializeWorld(serializeWorld(world));
-    expect(off.ok && off.value.economy.dispatcher).toBe(null);
+    const saved = () => serializeWorld(world);
+    const back = () => {
+      const r = deserializeWorld(JSON.parse(JSON.stringify(saved())));
+      if (!r.ok) throw new Error(r.error);
+      return r.value.economy;
+    };
+    world.economy.dispatcherChoice = null;
+    expect([saved().dispatcher, saved().dispatcherOff]).toEqual([undefined, undefined]);
+    expect([back().dispatcherChoice, back().traffic.stepIn]).toEqual([null, null]);
+    world.economy.chooseDispatcher(true);
+    expect([saved().dispatcher, saved().dispatcherOff]).toEqual([true, undefined]);
+    expect(back().dispatcherChoice).toBe(true);
+    expect(back().traffic.stepIn).not.toBeNull();
+    // (Stepping in, it holds nothing till a train is stuck.)
+    expect(back().dispatcher).toBeNull();
+    world.economy.chooseDispatcher(false);
+    expect([saved().dispatcher, saved().dispatcherOff]).toEqual([undefined, true]);
+    expect([back().dispatcherChoice, back().traffic.stepIn]).toEqual([false, null]);
   }, 60_000);
 });

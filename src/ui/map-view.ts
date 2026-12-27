@@ -1,4 +1,5 @@
 import type { MapMarker } from "../game/map-markers";
+import { escapeHtml } from "./dom";
 import { declutterLabels, edgeNudge, rangeNudge, type LabelBox } from "./label-declutter";
 import { COMPACT_PEGS, LABEL_PEGS, pegRow } from "../game/line-pegs";
 
@@ -235,7 +236,7 @@ export class MapView {
       const bar = m.fill !== undefined ? `<span class="map-fill"><i style="width:${Math.round(m.fill * 100)}%"></i></span>` : "";
       // (A compact label, `.compact`, shows the name and a depot's goods icon alone: the line under it and the bar hidden.)
       const glyph = m.glyph ? `<i class="map-glyph">${m.glyph}</i>` : "";
-      b.innerHTML = `<span class="map-dot"></span><span class="map-text"><b>${m.title}${glyph}${pegsHtml(m.lines)}</b><span>${m.detail}</span>${bar}</span>`;
+      b.innerHTML = `<span class="map-dot"></span><span class="map-text"><b>${escapeHtml(m.title)}${glyph}${pegsHtml(m.lines)}</b><span>${escapeHtml(m.detail)}</span>${bar}</span>`;
       // (The pegs' colours said in words, for a screen reader.)
       if (m.lineNames && m.lineNames.length > 0) b.setAttribute("aria-label", `${m.title}, ${m.detail}. ${m.lineNames.join(", ")}`);
       this.layer.appendChild(b);

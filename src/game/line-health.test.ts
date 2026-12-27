@@ -13,6 +13,8 @@ describe("lineHealth", () => {
     expect(lineHealth([run, stuck])).toBe("stuck");
     expect(lineHealth([{ kind: "derailed" }])).toBe("stuck");
     expect(lineHealth([red, { kind: "points-wait", line: "", by: 2, points: 4 }])).toBe("waiting");
+    // (Stepped aside into a siding for another train: it stands there till that one's by.)
+    expect(lineHealth([{ kind: "aside", line: "Red", by: 2 }])).toBe("waiting");
     expect(lineHealth([red, run])).toBe("moving");
     expect(lineHealth([work])).toBe("moving");
   });

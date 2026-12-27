@@ -2,6 +2,7 @@ import type { TownLedger } from "../game/town-ledger";
 import type { TownTab } from "../game/town-next";
 import { el } from "./dom";
 import { skylineSvg } from "./town-skyline";
+import { tr } from "../i18n";
 
 /** What the card's rows and buttons do when tapped. */
 export interface LedgerActions {
@@ -62,7 +63,7 @@ function nextStrip(n: NextUpView, go: (t: TownTab) => void): HTMLElement {
   t.append(el("i", "town-peg"), words);
   const leads = n.leads;
   if (leads) t.dataset.leads = leads;
-  const btn = n.button ?? (leads ? { label: "See it\u00a0›", paint: "blue" as const, cls: "town-next-see", act: () => go(leads) } : null);
+  const btn = n.button ?? (leads ? { label: tr("See it\u00a0›"), paint: "blue" as const, cls: "town-next-see", act: () => go(leads) } : null);
   if (btn) {
     const b = el("button", `chip text town-next-btn ${btn.paint === "go" ? "primary" : "paint-blue"} ${btn.cls}`, btn.label);
     b.type = "button";

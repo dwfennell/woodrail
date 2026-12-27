@@ -14,6 +14,7 @@ import type { PropHand } from "./prop-hand";
 import type { RoadDrag, RoadHand } from "./road-hand";
 import type { SignalHand } from "./signal-hand";
 import type { TrainHand } from "./train-hand";
+import { tr } from "../i18n";
 
 export interface TrayHost {
   readonly game: Game;
@@ -282,7 +283,7 @@ export class TrayHand {
   private hintArmed(): void {
     if (this.armHinted) return;
     this.armHinted = true;
-    this.host.hud.toast("Tap the waiting piece to add it · tap another in the tray to swap it", false, 3200);
+    this.host.hud.toast(tr("Tap the waiting piece to add it · tap another in the tray to swap it"), false, 3200);
   }
 
   private readyRoad(item: Extract<TrayItem, { kind: "road" }> | null): void {

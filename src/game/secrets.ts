@@ -1,8 +1,9 @@
 import type { DepotState } from "../economy";
 import { addTrackPoints, CELL, frameOf, MAX_HEIGHT, SITE_BODY, SITE_STRIP, worldToFrame, type Landscape, type SecretSite } from "../landscape";
-import { appendPiece, connectorRef, isSecretKit, RISER_HEIGHT, SECRET_NAMES, secretKindOf, secretKitOf, type Layout, type PieceTypeId } from "../track";
+import { appendPiece, connectorRef, isSecretKit, RISER_HEIGHT, SECRET_NAMES, secretKindOf, secretKitOf, type Layout } from "../track";
 import type { Progress } from "./progress";
 import type { World } from "./world";
+import { say } from "../i18n";
 
 /**
  * Secrets on the map, in play (spec docs/superpowers/specs/2026-11-05-character-and-goals.md, "Secret sites"; where
@@ -24,7 +25,7 @@ export const TOURIST_TIERS = [25, 100, 250] as const;
 export const TOURIST_COUNT = "tourists";
 
 /** A secret's name (found) and its halt's. */
-export const secretName = (site: Pick<SecretSite, "kind">): string => SECRET_NAMES[site.kind].name;
+export const secretName = (site: Pick<SecretSite, "kind">): string => say(SECRET_NAMES[site.kind].name);
 export const haltName = (site: Pick<SecretSite, "kind">): string => `${secretName(site)} halt`;
 
 /**
@@ -134,9 +135,6 @@ export function noteTrip(world: Pick<World, "layout" | "landscape">, p: Progress
   p.counts.set(TOURIST_COUNT, (p.counts.get(TOURIST_COUNT) ?? 0) + 1);
   return site;
 }
-
-/** Is this piece a found secret's halt (fixed: the game laid it, and it can't be moved or taken up)? */
-export const isSecretHalt = (type: PieceTypeId): boolean => isSecretKit(type);
 
 /** The secret site standing on a square (a hidden one or found), or undefined. */
 export function secretAt(land: Landscape, x: number, z: number): SecretSite | undefined {

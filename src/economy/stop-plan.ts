@@ -20,8 +20,8 @@ export interface StopPlanHost {
   readonly depots: readonly DepotState[];
   /** Goods landed on each depot by boats, by cargo index. */
   readonly landed: ReadonlyMap<number, Int32Array>;
-  /** The layout's piece count (pieces added or taken up). */
-  pieceCount(): number;
+  /** The layout's `piecesVersion` (pieces added or taken up). */
+  piecesVersion(): number;
   /** The mode's rules, as set on the economy now (`Economy.accepts`, `reserved`, `owes`). */
   accepts(): ((d: DepotState, kind: CargoKind) => boolean) | null;
   reserved(): ((kind: CargoKind) => boolean) | null;
@@ -461,8 +461,8 @@ export class StopPlan {
    */
   laterOf(stops: readonly RouteStopDef[], i: number): Later {
     let c = this.laterCache.get(stops);
-    if (!c || c.stamp !== this.host.stopsStamp() || c.wants !== this.host.wantsStamp() || c.accepts !== this.accepts || c.pieces !== this.host.pieceCount() || c.at.length !== stops.length) {
-      c = { stamp: this.host.stopsStamp(), wants: this.host.wantsStamp(), accepts: this.accepts, pieces: this.host.pieceCount(), at: this.laterStops(stops) };
+    if (!c || c.stamp !== this.host.stopsStamp() || c.wants !== this.host.wantsStamp() || c.accepts !== this.accepts || c.pieces !== this.host.piecesVersion() || c.at.length !== stops.length) {
+      c = { stamp: this.host.stopsStamp(), wants: this.host.wantsStamp(), accepts: this.accepts, pieces: this.host.piecesVersion(), at: this.laterStops(stops) };
       this.laterCache.set(stops, c);
     }
     return c.at[i];

@@ -371,6 +371,7 @@ export const SINGLE_CUT = { on: ((globalThis as { process?: { env: Record<string
  */
 export const Q9 = { on: ((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}).Q9 === "1" };
 
+const NO_ENGINES: ReadonlySet<number> = new Set();
 /** How often (ticks) it looks for events (sections' asks' rate). */
 const LOOK_TICKS = 12;
 /** A hold ending at a line end runs on this much (mm) past it: to the end of the track, where the sim turns it. */
@@ -398,6 +399,8 @@ export interface DispatcherHost {
   /** A routed engine's line's kept ways at points (the router's `ways`), for its plan (`ROUTE_KEEP`). */
   keep?(engine: number): KeepTest | undefined;
   busy(train: Train, engine: number): boolean;
+  /** Is this engine's train on a network left to sections, no train there stuck so far (`Traffic.useStepIn`)? */
+  leaves?(engine: number): boolean;
   /** A train's net drive toward its front. */
   drive(train: Train): number;
   /** Told of each grant (the router steers it at once). */
@@ -557,7 +560,7 @@ export class Dispatcher {
   /** Trains handed to sections (`HANDOFF`): engine → when (tick). */
   /** `ASIDE`: groups (their engines, sorted) handed back with none got on, and the layout's revision then. */
   private readonly asideFailed = new Map<string, number>();
-  private readonly handedOff = new Map<number, { at: number; rev: number; aside?: { group: number[]; next: number }; net?: true }>();
+  private readonly handedOff = new Map<number, { at: number; rev: number; aside?: { group: number[]; next: number }; net?: true; left?: boolean }>();
   /** Lines handed over that came back with no plan made: line → the layout's revision then (`handBack`). */
   private readonly handOffFailed = new Map<number, number>();
   /** Handed to sections (`HANDOFF`): it caps and steers this one, not the dispatcher. */
@@ -622,6 +625,7 @@ export class Dispatcher {
           granted: (e) => host.granted?.(e),
           renamed: () => void this.holdVer++,
           released: (e) => this.released(e),
+          ...(host.leaves ? { leaves: (e: number) => host.leaves!(e) } : {}),
           pointsWaitBy: (e) => host.pointsWaitBy?.(e) ?? -1,
         })
       : null;
@@ -664,7 +668,7 @@ export class Dispatcher {
     const look = sim.ticks % LOOK_TICKS === 0;
     let changed = this.planAhead?.tick(look ? LOOK_TICKS : 0) ?? false;
     if (!look) return;
-    if (HAND_NET.on && this.handNets()) changed = true;
+    if (this.handNets()) changed = true;
     const planned = this.planAhead?.has;
     const live = new Set<number>();
     const asking: number[] = [];
@@ -783,6 +787,7 @@ export class Dispatcher {
     // The event: each asking train decided, longest waiter first.
     let snaps = snapsOf(layout, sim, this.host.route);
     if (planned && planned.size > 0) snaps = snaps.filter((s) => !planned.has(s.key));
+    if (this.host.leaves) snaps = snaps.filter((s) => !this.host.leaves!(s.key));
     // (`ROUTE_KEEP`: each line's kept ways at points (the router's stickiness): its way planned through them.)
     if (ROUTE_KEEP.on && this.host.keep) for (const s of snaps) if (s.stops) s.keep = this.host.keep(s.key);
     const ts = this.trainsOf(snaps);
@@ -792,23 +797,37 @@ export class Dispatcher {
     this.refreshHoldEnds();
   }
 
+  /** The engines on networks sections run whole: with a hand-run train on a small one (`HAND_NET`), or none stuck yet (`leaves`). */
+  private sectionsNets(): ReadonlySet<number> {
+    const hand = HAND_NET.on ? this.planAhead?.hand : undefined;
+    const { leaves, sim } = this.host;
+    if (!leaves) return hand ?? NO_ENGINES;
+    const out = new Set(hand);
+    for (const t of sim.trains()) for (const c of t.cars) if (c.kind === "engine" && leaves(c.id)) out.add(c.id);
+    return out;
+  }
+
   /**
    * `HAND_NET`: the routed trains of small networks with a hand-run train on them handed to sections, for as long as that's
    * so; taken back once it isn't (the hand-run one parked, put away or given a route), none of them running onto points or
    * stepped aside just then. True if any changed hands.
    */
   private handNets(): boolean {
-    const nets = this.planAhead?.hand;
+    const nets = this.sectionsNets();
     let any = false;
     for (const [e, o] of [...this.handedOff]) {
-      if (!o.net || nets?.has(e)) continue;
-      if (this.host.sim.findCar(e) && (this.committedHere(e).length > 0 || this.host.asideNow?.(e) || this.host.swapping?.(e))) continue;
+      if (!o.net || nets.has(e)) continue;
+      // (Stepping in: at once, as they stand, all of a stuck network together.)
+      if (!o.left && this.host.sim.findCar(e) && (this.committedHere(e).length > 0 || this.host.asideNow?.(e) || this.host.swapping?.(e))) continue;
       this.handedOff.delete(e);
       any = true;
     }
-    for (const e of nets ?? []) {
-      if (this.handedOff.get(e)?.net || !this.host.route(e)) continue;
-      this.handedOff.set(e, { at: this.host.sim.ticks, rev: this.host.layout.revision, net: true });
+    for (const e of nets) {
+      const left = !!this.host.leaves?.(e);
+      const have = this.handedOff.get(e);
+      if (have?.net) have.left = left;
+      if (have?.net || !this.host.route(e)) continue;
+      this.handedOff.set(e, { at: this.host.sim.ticks, rev: this.host.layout.revision, net: true, left });
       this.holdsBy.delete(e);
       this.sigs.delete(e);
       any = true;
@@ -3721,12 +3740,12 @@ export class Dispatcher {
     };
   }
 
-  /** Is this train on a small network sections run (`HAND_NET`)? */
+  /** Is this train on a network sections run whole (`sectionsNets`)? */
   private onHandNet(trainId: number): boolean {
     const nets = HAND_NET.on ? this.planAhead?.hand : undefined;
-    if (!nets || nets.size === 0) return false;
+    if (!this.host.leaves && (!nets || nets.size === 0)) return false;
     const engine = this.host.sim.getTrain(trainId)?.cars.find((c) => c.kind === "engine");
-    return !!engine && nets.has(engine.id);
+    return !!engine && (!!nets?.has(engine.id) || !!this.host.leaves?.(engine.id));
   }
 
   private refreshHoldEnds(): void {

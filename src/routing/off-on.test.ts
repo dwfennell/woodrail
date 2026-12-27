@@ -12,7 +12,7 @@ import { fuzz } from "./scenarios";
  * scripts/off-on.mjs, shards it and prints the table). One line of JSON a run. Skipped unless OFFON=1.
  *
  * OFFON_SEEDS: the seeds, comma separated. OFFON_SECONDS: how long (default 600). OFFON_ONLY: "plain" or "signals";
- * OFFON_MODES: "off", "on" (default both). "loading": the seed's layout, trains and lines in the game's own economy
+ * OFFON_MODES: "off", "on" (default both), "step" (on only where a train is stuck: the game's switch). "loading": the seed's layout, trains and lines in the game's own economy
  * ("loading-signals": with the seed's signals), its stops forests and sawmills in turn: trains stop, load and unload, which the harness's run through.
  * What two trains lose to each other is mostly while one is worked, so a plan level with off in the harness can be well
  * behind here (2026-12-24: two trains and a spare siding, 53 stops to 32).
@@ -32,9 +32,9 @@ describe.skipIf(!ENV.OFFON)("the dispatcher off and on, the fuzz's seeds", () =>
     for (const variant of VARIANTS)
       for (const mode of MODES)
         it(`seed ${seed} ${variant} ${mode}`, () => {
-          if (variant.startsWith("loading")) return console.log(`OFFON ${JSON.stringify({ seed, variant, mode, ...loading(seed, mode === "on", SECONDS, undefined, variant === "loading-signals"), economy: undefined })}`);
+          if (variant.startsWith("loading")) return console.log(`OFFON ${JSON.stringify({ seed, variant, mode, ...loading(seed, mode === "step" ? mode : mode === "on", SECONDS, undefined, variant === "loading-signals"), economy: undefined })}`);
           const was = HarnessRun.dispatch;
-          HarnessRun.dispatch = mode === "on";
+          HarnessRun.dispatch = mode === "step" ? mode : mode === "on";
           try {
             const h = new HarnessRun(new Layout(), { ...fuzz(seed, SECONDS, variant === "signals"), heldFree: true });
             const still = h.engines.map(() => 0);

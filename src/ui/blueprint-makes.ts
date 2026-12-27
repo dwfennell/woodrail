@@ -1,6 +1,6 @@
 import type { CarKind, CarLook } from "../sim";
 import type { PieceTypeId } from "../track";
-import { ruleOf, type ThingId } from "../game/things";
+import { thingName, type ThingId } from "../game/things";
 import { pieceIcon, trainIcon } from "./icons";
 import { TRAIN_ITEMS, trayKey } from "./tray-catalogue";
 
@@ -27,7 +27,7 @@ const lookItem = (look: CarLook) => TRAIN_ITEMS.find((t) => t.kind === "train" &
  * threw in the car's drawing, and the board, building the ticket before the web, showed nothing at all (2026-11-30).
  */
 export function blueprintMake(id: ThingId): BlueprintMake {
-  const label = ruleOf(id)?.label ?? id;
+  const label = thingName(id);
   if (id.startsWith("piece:")) return { label, icon: pieceIcon(id.slice(6) as PieceTypeId), picture: id };
   if (id.startsWith("prop:")) return { label, icon: `<span class="bp-pending"></span>`, picture: id };
   if (id.startsWith("look:")) {

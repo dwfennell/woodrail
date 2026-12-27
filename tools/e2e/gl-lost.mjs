@@ -153,10 +153,17 @@ if (DESKTOP) {
 // uploaded again, so the game can't come back in place (Game.restoreInPlace false): the card at once, and a tap reloads.
 // With it off, it comes back by itself, with no card.
 const inPlace = await p.evaluate(() => window.woodrail.restoreInPlace);
+if (!inPlace) await openMenu();
 await lose();
 await p.waitForTimeout(800);
 if (!inPlace) {
   check("lost, freed geometry: the card at once", await cardShown());
+  // Esc (Android's Back presses it, and goes to the background if nothing changed) isn't for what the card covers.
+  const page = () => p.evaluate(() => [...document.body.querySelectorAll("*")].map((e) => `${e.className}${e.hidden}`).join());
+  const menuUp = await menuItem("Crash reports");
+  const before = await page();
+  await p.keyboard.press("Escape");
+  check("…Esc leaves it up, and ☰ open behind it", !!menuUp && (await cardShown()) && (await page()) === before);
   const b0 = await p.evaluate(() => { const r = document.querySelector(".gl-lost button")?.getBoundingClientRect(); return r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null; });
   await p.waitForTimeout(500);
   const c0 = crashes[0] ? JSON.parse(crashes[0]) : null;

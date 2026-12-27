@@ -1,5 +1,6 @@
 import { buildFeedback, feedbackBody, feedbackCopyText, jpegShot, sendFeedback, type FeedbackKind, type FeedbackPayload, type Sent } from "../feedback/feedback";
 import type { GameMode } from "../game/modes";
+import { languageCode, type Msg, msg, say, tr } from "../i18n";
 import { chip, el } from "./dom";
 
 export interface FeedbackSheetHandlers {
@@ -24,13 +25,13 @@ function check(label: string, cls: string): { row: HTMLLabelElement; box: HTMLIn
   return { row, box, text };
 }
 
-const PLACEHOLDER: Record<FeedbackKind, string> = {
-  bug: "What happened? What were you doing just before?",
-  idea: "What would make Woodrail better?",
+const PLACEHOLDER: Record<FeedbackKind, Msg> = {
+  bug: msg("What happened? What were you doing just before?"),
+  idea: msg("What would make Woodrail better?"),
 };
-const MAP_NOTE: Record<FeedbackKind, string> = {
-  bug: "A bug always sends your map, so we can play it and see what went wrong.",
-  idea: "Your map helps us see what you mean.",
+const MAP_NOTE: Record<FeedbackKind, Msg> = {
+  bug: msg("A bug always sends your map, so we can play it and see what went wrong."),
+  idea: msg("Your map helps us see what you mean."),
 };
 
 /**
@@ -44,8 +45,8 @@ export class FeedbackSheet {
   private readonly note = el("textarea", "report-note feedback-note");
   private readonly bugChip: HTMLButtonElement;
   private readonly ideaChip: HTMLButtonElement;
-  private readonly shotCheck = check("Include a picture of the game", "feedback-shot");
-  private readonly mapCheck = check("Include my map", "feedback-map");
+  private readonly shotCheck = check(tr("Include a picture of the game"), "feedback-shot");
+  private readonly mapCheck = check(tr("Include my map"), "feedback-map");
   private readonly mapNote = el("div", "feedback-small");
   private readonly thumb = el("img", "feedback-thumb");
   private readonly status = el("div", "report-status feedback-status");
@@ -70,7 +71,7 @@ export class FeedbackSheet {
     const r = this.root;
     r.hidden = true;
     r.setAttribute("role", "dialog");
-    r.setAttribute("aria-label", "Report a bug or give feedback");
+    r.setAttribute("aria-label", tr("Report a bug or give feedback"));
     r.addEventListener("pointerdown", (e) => e.stopPropagation());
     r.addEventListener("keydown", (e) => {
       if (e.key === "Escape") this.hide();
@@ -78,13 +79,13 @@ export class FeedbackSheet {
     });
     const kinds = el("div", "card-row feedback-kinds");
     kinds.setAttribute("role", "radiogroup");
-    this.bugChip = chip("🐞 Bug", "feedback-kind", () => this.setKind("bug"));
-    this.ideaChip = chip("💡 Idea", "feedback-kind", () => this.setKind("idea"));
+    this.bugChip = chip(`🐞 ${tr("Bug||a kind of report")}`, "feedback-kind", () => this.setKind("bug"));
+    this.ideaChip = chip(`💡 ${tr("Idea||a kind of report")}`, "feedback-kind", () => this.setKind("idea"));
     for (const c of [this.bugChip, this.ideaChip]) c.setAttribute("role", "radio");
     kinds.append(this.bugChip, this.ideaChip);
     this.note.rows = 3;
     this.note.maxLength = 4000;
-    this.note.setAttribute("aria-label", "Your note");
+    this.note.setAttribute("aria-label", tr("Your note"));
     this.note.addEventListener("input", () => this.drawSend());
     this.shotCheck.box.checked = true;
     this.shotCheck.box.addEventListener("change", () => {
@@ -96,16 +97,16 @@ export class FeedbackSheet {
     this.shotCheck.row.append(this.thumb);
     this.mapCheck.box.checked = true;
     this.mapCheck.box.addEventListener("change", () => this.drawKind());
-    const privacy = el("div", "feedback-small feedback-privacy", "Sends only your note, map, picture, game version, browser and screen size, to the people who make Woodrail.");
+    const privacy = el("div", "feedback-small feedback-privacy", tr("Sends only your note, map, picture, game version, language, browser and screen size, to the people who make Woodrail."));
     this.status.setAttribute("aria-live", "polite");
-    this.sendBtn = chip("Send", "primary feedback-send", () => void this.send());
-    this.copyBtn = chip("Copy instead", "feedback-copy", () => void this.copyInstead());
+    this.sendBtn = chip(tr("Send"), "primary feedback-send", () => void this.send());
+    this.copyBtn = chip(tr("Copy instead"), "feedback-copy", () => void this.copyInstead());
     this.copyBtn.hidden = true;
     const row = el("div", "card-row");
-    row.append(chip("Cancel", "feedback-cancel", () => this.hide()), this.copyBtn, this.sendBtn);
+    row.append(chip(tr("Cancel"), "feedback-cancel", () => this.hide()), this.copyBtn, this.sendBtn);
     this.form.append(kinds, this.note, this.shotCheck.row, this.mapCheck.row, this.mapNote, privacy, this.status, row);
     this.done.hidden = true;
-    r.append(el("div", "card-title", "Report a bug or give feedback"), this.form, this.done);
+    r.append(el("div", "card-title", tr("Report a bug or give feedback")), this.form, this.done);
     parent.appendChild(r);
     this.setKind("bug");
   }
@@ -168,12 +169,12 @@ export class FeedbackSheet {
     this.ideaChip.classList.toggle("active", !bug);
     this.bugChip.setAttribute("aria-checked", String(bug));
     this.ideaChip.setAttribute("aria-checked", String(!bug));
-    this.note.placeholder = PLACEHOLDER[this.kind];
+    this.note.placeholder = say(PLACEHOLDER[this.kind]);
     // A bug always has its map: the box shows it, ticked, and can't be changed.
     if (bug) this.mapCheck.box.checked = true;
     this.mapCheck.box.disabled = bug;
     this.mapCheck.row.classList.toggle("locked", bug);
-    this.mapNote.textContent = MAP_NOTE[this.kind];
+    this.mapNote.textContent = say(MAP_NOTE[this.kind]);
   }
 
   private drawSend(): void {
@@ -186,7 +187,7 @@ export class FeedbackSheet {
     this.drawSend();
     this.copyBtn.hidden = true;
     this.status.classList.remove("error");
-    this.status.textContent = "Sending…";
+    this.status.textContent = tr("Sending…");
     try {
       const { map, mode } = await this.h.map();
       const shot = this.shotCheck.box.checked && this.shot ? await this.shot : null;
@@ -199,18 +200,19 @@ export class FeedbackSheet {
         shot,
         mode,
         build,
+        language: languageCode(),
         userAgent: navigator.userAgent,
         viewport: { width: innerWidth, height: innerHeight, dpr: devicePixelRatio },
         badges,
       });
       this.last = payload;
       const fit = feedbackBody(payload);
-      if (!fit) throw new Error("This report is too big to send.");
+      if (!fit) throw new Error(tr("This report is too big to send."));
       const sent = await (this.h.send ? this.h.send(fit.body) : sendFeedback(this.url, fit.body));
       this.showSent(sent, fit.droppedShot);
     } catch (e) {
       this.status.classList.add("error");
-      this.status.textContent = `Couldn't send it. ${(e as Error).message ?? ""}`.trim();
+      this.status.textContent = tr("Couldn't send it. {why}", { why: (e as Error).message ?? "" }).trim();
       this.copyBtn.hidden = this.last === null;
     } finally {
       this.sending = false;
@@ -221,15 +223,15 @@ export class FeedbackSheet {
   private showSent(sent: Sent, droppedShot: boolean): void {
     this.note.value = "";
     this.form.hidden = true;
-    const lines = [el("p", "feedback-thanks", "✓ Sent. Thank you!")];
-    lines.push(el("p", "feedback-small", sent.issue ? "It's on our list now." : "We'll read it soon."));
-    if (droppedShot) lines.push(el("p", "feedback-small", "(The picture was left out: the report was too big with it.)"));
+    const lines = [el("p", "feedback-thanks", `✓ ${tr("Sent. Thank you!")}`)];
+    lines.push(el("p", "feedback-small", sent.issue ? tr("It's on our list now.") : tr("We'll read it soon.")));
+    if (droppedShot) lines.push(el("p", "feedback-small", tr("(The picture was left out: the report was too big with it.)")));
     const row = el("div", "card-row");
-    row.append(chip("Close", "primary feedback-close", () => this.hide()));
+    row.append(chip(tr("Close"), "primary feedback-close", () => this.hide()));
     this.done.replaceChildren(...lines, row);
     this.done.dataset.id = sent.id;
     this.done.hidden = false;
-    this.h.toast("Report sent. Thank you!");
+    this.h.toast(tr("Report sent. Thank you!"));
   }
 
   /** The note and map on the clipboard, to paste to us by hand. */
@@ -247,12 +249,12 @@ export class FeedbackSheet {
       const ok = document.execCommand("copy");
       field.remove();
       if (!ok) {
-        this.status.textContent = "Couldn't copy here either. Sorry!";
+        this.status.textContent = tr("Couldn't copy here either. Sorry!");
         return;
       }
     }
     this.status.classList.remove("error");
-    this.status.textContent = "Copied. Paste it to us on GitHub or itch.io.";
-    this.h.toast("Copied your report and map");
+    this.status.textContent = tr("Copied. Paste it to us on GitHub or itch.io.");
+    this.h.toast(tr("Copied your report and map"));
   }
 }

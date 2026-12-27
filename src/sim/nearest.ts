@@ -1,4 +1,4 @@
-import { angleDiff, createSample, getPieceDef, normalizeAngle, pathLength, samplePath, type Layout, type PathGeom } from "../track";
+import { angleDiff, createSample, getPieceDef, largestPathReach, normalizeAngle, pathLength, samplePath, type Layout, type PathGeom } from "../track";
 import type { Cursor } from "./cursor";
 
 export interface NearestTrack {
@@ -8,6 +8,7 @@ export interface NearestTrack {
 }
 
 const sample = createSample();
+const near: number[] = [];
 
 /** Closest distance along a path (piece-local) to a local point. */
 export function closestS(g: PathGeom, lx: number, lz: number): number {
@@ -61,11 +62,13 @@ function closestByScan(g: PathGeom, len: number, lx: number, lz: number): number
 
 /**
  * The nearest point on any track path within `maxDistance` of (x, z), as a cursor travelling in the direction
- * closest to `heading`. Not a hot path: scans every piece.
+ * closest to `heading`. Called on every pointer move while a train or a signal is dragged: looks only at the pieces
+ * near enough to have a path that close (in `pieceIds`' order, as a scan of every piece would).
  */
 export function nearestCursor(layout: Layout, x: number, z: number, maxDistance: number, heading: number): NearestTrack | null {
   let best: NearestTrack | null = null;
-  for (const id of layout.pieceIds()) {
+  layout.queryPieces(x, z, maxDistance + largestPathReach(layout), near);
+  for (const id of near) {
     const piece = layout.getPiece(id)!;
     const dx = x - piece.pose.x;
     const dz = z - piece.pose.z;

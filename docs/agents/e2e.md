@@ -72,8 +72,8 @@ ghosts and lift on the first page: now `E2E_ONLY=junctions,loop,ghosts,lift`. Th
 put down an underpass first when run alone).
 
 **ramps** (`scripts/e2e/ramps.mjs`, about 9 min on a 4-core box): `wide`, `s`, `spiral` (a lane each: laid from the
-tray, an engine run up it) and `drag` (#8's curves dragged out and tapped), on one desktop Sandbox page, each finding its
-own room. On the test clock and Battery saver, a tray item's shelf tapped straight off (not shelf after shelf).
+tray, an engine run up it) and `drag` (#8's curves dragged out and tapped), on one desktop Sandbox page (#seed-24), what
+the one before laid taken up first, each finding its own room for pieces at the heading the tray really gives them. On the test clock and Battery saver, a tray item's shelf tapped straight off (not shelf after shelf).
 
 **rotate** (`scripts/e2e/rotate.mjs`, about 6 min): `touch` (a 390×844 phone: a held curve twisted 30° by a second
 finger, laid, a curve joined on) and `mouse` (1440×900: Shift+R twice, laid at 30°, a loop of eight from the tray that
@@ -297,7 +297,7 @@ mean of three or more passing runs; before = the same suite on main, one run, pr
 | seaport | 713 | 224 | all (on the test clock at 4×) |
 | research | 710 | 690 | picker (246), trees (444; 487 alone) |
 | wonders | 574 | 449 | summit, user-map |
-| new-game | 564 | 411 | sheet, seed-water, water-steps, hill-steps |
+| new-game | 564 | 411 | sheet, seed-water, modes (added since, about 200), water-steps, hill-steps |
 | halt-names | 508 | 405 | new-game, user-map |
 | sites | 463 | 482 | ruins, sandbox, phone-side, map-view, map-side, big-map |
 | tutorial | 312 | 221 | desktop, phone-360, phone-667 |
@@ -396,7 +396,7 @@ The jobs:
 
 - **plan + build**: merges main (a conflict fails here, naming the files), then `node scripts/e2e/ci.mjs plan`: the
   suites from `scripts/e2e/affected.mjs origin/main --json` plus `SMOKE` (or the ones given, or all), split into shards
-  of about 9 minutes each, at most 12 (GitHub Free runs 20 jobs at once across the account; other branches and Pages share them), longest first onto the least loaded shard. A grouped suite over 8 minutes is
+  of about 9 minutes each, at most 15 (GitHub Free runs 20 jobs at once across the account; other branches and Pages share them), longest first onto the least loaded shard. A grouped suite over 8 minutes is
   split by its groups (`E2E_ONLY`); a shard's units of one suite run as one invocation. Durations are rough, from
   `scripts/e2e/durations.json`. It also runs `npm run build` (typecheck + vite) once; a shard that needs `dist/`
   (e2e:tray) downloads it instead of building.

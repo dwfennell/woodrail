@@ -54,7 +54,7 @@ const report = await (await get(`/feedback/${id}`)).json();
 const out = opt("out") ?? `feedback-${id}.txt`;
 writeFileSync(`${out}.json`, JSON.stringify(report, null, 2) + "\n");
 console.log(`[${report.kind}] ${report.text.split("\n")[0]}`);
-console.log(`${report.mode} · build ${report.build} · ${report.viewport.width}×${report.viewport.height} @${report.viewport.dpr}x · ${report.userAgent}`);
+console.log(`${report.mode} · build ${report.build} · ${report.language || "language ?"} · ${report.viewport.width}×${report.viewport.height} @${report.viewport.dpr}x · ${report.userAgent}`);
 for (const b of report.badges ?? []) console.log(`  ${b}`);
 if (!report.hasMap) {
   console.log(`No map with this report (an idea sent without it). Its report: ${out}.json`);

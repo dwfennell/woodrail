@@ -70,6 +70,8 @@ export class Toasts {
   constructor(private readonly host: ToastHost) {
     this.el = document.createElement("div");
     this.el.className = "toast";
+    // (Read out by a screen reader when it's done with what it's saying: refusals and results are said nowhere else.)
+    this.el.setAttribute("role", "status");
     // A tap dismisses a toast early (and the next waiting comes on); one with something to open opens it.
     this.el.addEventListener("click", (e) => {
       e.stopPropagation();

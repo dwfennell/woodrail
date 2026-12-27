@@ -51,6 +51,8 @@ export class TrainCards {
   /** The engine card's title: the engine's name, a tap to rename it (`engineNameInput` in its place meanwhile). */
   private readonly engineTitle = el("button", "card-title engine-name");
   private readonly engineNameInput = el("input", "card-title engine-name-input");
+  /** The engine whose card was last opened: a name typed on it is this one's, whatever's selected by the time it's kept. */
+  private engineId = -1;
   readonly carCard = el("div", "card car-card");
   /** Room on the engine card for Game mode's own rows (where the train delivers), filled by main. */
   readonly engineExtra = el("div", "engine-extra");
@@ -261,10 +263,11 @@ export class TrainCards {
     const finish = (keep: boolean) => {
       if (!editing) return;
       editing = false;
-      if (keep && input.value.trim() !== "" && input.value !== title.textContent) this.setEngineName(h.renameEngine(input.value));
+      if (keep && input.value.trim() !== "" && input.value !== title.textContent) this.setEngineName(h.renameEngine(this.engineId, input.value));
       input.hidden = true;
       title.hidden = false;
     };
+    this.keepName = () => finish(true);
     title.addEventListener("click", (e) => {
       e.stopPropagation();
       editing = true;
@@ -286,16 +289,22 @@ export class TrainCards {
     this.engineCard.append(title, input);
   }
 
+  /** A name still being typed is kept, for the engine it was typed on (nothing being typed: nothing). */
+  keepName: () => void = () => {};
+
   /** The name the engine card's title shows. */
   setEngineName(name: string): void {
     this.engineTitle.textContent = name || "Engine";
     this.engineTitle.setAttribute("aria-label", `${name || "Engine"}: tap to rename`);
   }
 
-  showEngineCard(lever: number, following: boolean, name = ""): void {
-    // (A rename still being typed on the card before is kept.)
-    if (!this.engineNameInput.hidden) this.engineNameInput.blur();
-    this.setEngineName(name);
+  showEngineCard(id: number, lever: number, following: boolean, name = ""): void {
+    // (A rename still being typed on the card before is kept, for that card's engine; the same engine's card opened
+    // again shows it, not the name it was opened with.)
+    const typing = !this.engineNameInput.hidden;
+    this.keepName();
+    if (!typing || id !== this.engineId) this.setEngineName(name);
+    this.engineId = id;
     this.host.hideCards();
     this.stopEmptyAsk();
     this.engineCard.hidden = false;

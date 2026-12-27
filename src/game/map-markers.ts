@@ -1,8 +1,9 @@
-import { CARGO, CARGO_KINDS, GOODS_ICON, type CargoKind } from "../economy/cargo";
+import { CARGO, goodsName, CARGO_KINDS, GOODS_ICON, type CargoKind } from "../economy/cargo";
 import { isStore, pilesOf, RECIPES } from "../economy/economy";
 import type { TownStatus } from "./towns";
 import type { DepotRole } from "../economy";
 import { DEPOT_NAMES, type World } from "./world";
+import { say, mid } from "../i18n";
 import { placeName } from "./route-stops";
 import { SITE_ROLES, type MapSite, type SiteRole } from "../landscape";
 import { SITE_NAMES, siteBlueprint } from "./map-sites";
@@ -43,7 +44,7 @@ export function depotGlyph(role: DepotRole): string {
   return (r.gives.length > 0 ? r.gives : r.takes).map((k) => GOODS_ICON[k]).join("");
 }
 
-const label =(k: CargoKind) => `${GOODS_ICON[k]} ${CARGO[k].label.toLowerCase()}`;
+const label =(k: CargoKind) => `${GOODS_ICON[k]} ${mid(goodsName(k))}`;
 
 /**
  * A place's stock for its map label: each good it holds or makes, with its count ("🪵 Logs 12 · 🪚 Planks 0"). A place
@@ -83,7 +84,7 @@ export function mapMarkers(world: World, statusOf: (townId: number) => TownStatu
     const pieceId = world.depots.get(d.id);
     const state = pieceId === undefined ? undefined : world.economy.depotAtPiece(pieceId);
     const stock = state ? stockLine(d.kind, state.piles) : "";
-    out.push({ key: `depot:${d.id}`, kind: d.kind, x: d.centre.x, z: d.centre.z, title: state ? placeName(world, state.id) : DEPOT_NAMES[d.kind], detail: stock, glyph: depotGlyph(d.kind), ...linesAt(state?.id) });
+    out.push({ key: `depot:${d.id}`, kind: d.kind, x: d.centre.x, z: d.centre.z, title: state ? placeName(world, state.id) : say(DEPOT_NAMES[d.kind]), detail: stock, glyph: depotGlyph(d.kind), ...linesAt(state?.id) });
   }
   // The industries the player has put down (a workshop): not the map's own, nor a town's station.
   const own = new Set(world.depots.values());

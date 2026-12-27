@@ -1,4 +1,4 @@
-import type { Sim, Train } from "../sim";
+import { SIM_HZ, type Sim, type Train } from "../sim";
 import { CHECK_TICKS, type Sections } from "./sections";
 import { driveOf, engineOf } from "../sim/train-cars";
 import { getPieceDef } from "../track";
@@ -49,6 +49,8 @@ export const STUCK_S = 5;
  * waiting by trains that come and go (one going round non-stop, taking what it waits for each time it comes by).
  */
 export const STARVED_S = 120;
+/** How long (s) after the dispatcher steps in a standing train may have no wait yet and its stand still count as one. */
+const HANDED_S = 3;
 
 /** Why a train is stuck. */
 export type Stuck =
@@ -190,6 +192,17 @@ export class Stalls {
     for (const [e, s] of this.since) if (gone(e, s.why)) this.since.delete(e);
   }
 
+  /** The dispatcher has stepped in (`Traffic.useStepIn`): who waits on whom is worked out afresh. */
+  handed(): void {
+    this.handedAt = this.sim.ticks;
+  }
+  private handedAt = -Infinity;
+
+  /** The stuck trains' engines. */
+  engines(): IterableIterator<number> {
+    return this.stuck.keys();
+  }
+
   /** How many trains are stuck now. */
   get count(): number {
     return this.stuck.size;
@@ -219,7 +232,10 @@ export class Stalls {
       if (by !== null && by !== id) on.set(id, by);
     }
     const now = sim.ticks;
-    for (const id of this.waiting.keys()) if (!on.has(id)) this.waiting.delete(id);
+    // (Handed to the dispatcher just now, a train still standing is about to be told who it waits on: its stand goes on.
+    // Begun afresh, one stuck for `STARVED_S` went two more minutes without saying so: own-07.)
+    const kept = now - this.handedAt < HANDED_S * SIM_HZ;
+    for (const id of this.waiting.keys()) if (!on.has(id) && !(kept && standing.has(id))) this.waiting.delete(id);
     for (const id of on.keys()) if (!this.waiting.has(id)) this.waiting.set(id, now);
     const found = new Map<number, Stuck>();
     // (No way on from where it stands: it waits on nobody, and stands for good (own-12: put down past its stop, facing away).)

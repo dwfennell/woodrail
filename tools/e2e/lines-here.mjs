@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
 import { createServer } from "vite";
+import { shot as picture } from "../../scripts/e2e/lib/shot.mjs";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const OUT = process.argv[2] ?? "e2e-out/lines-here";
@@ -87,7 +88,7 @@ const linesHere = () =>
 const shot = async (name, at = ".depot-card .here-title") => {
   await p.evaluate((at) => document.querySelector(at)?.scrollIntoView({ block: "start" }), at);
   await frames();
-  await p.screenshot({ path: `${OUT}/${name}.png` });
+  await picture(p, `${OUT}/${name}.png`);
 };
 
 try {
@@ -192,7 +193,7 @@ try {
   await sleep(400);
   const sheet = await p.evaluate(() => ({ line: window.woodrail.lines.sheetLine(), add: [...document.querySelectorAll(".ls-h")].some((h) => h.getBoundingClientRect().width > 0 && /add one|Add a train/.test(h.textContent)) }));
   check("3. + Train on a line with none: its sheet, on Add a train", sheet.line === idleLine && sheet.add, JSON.stringify({ sheet, idleLine }));
-  await p.screenshot({ path: `${OUT}/after-add-train.png` });
+  await picture(p, `${OUT}/after-add-train.png`);
 
   // 4. A line's name opens its sheet.
   await p.keyboard.press("Escape");

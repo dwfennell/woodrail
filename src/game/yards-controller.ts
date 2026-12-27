@@ -1,8 +1,9 @@
-import { capAt, type DepotState } from "../economy";
+import { capAt, type DepotRole, type DepotState } from "../economy";
 import { CARGO } from "../economy/cargo";
 import type { MastAt } from "../render/airship-view";
 import { loadGameModels } from "../render/blender-models";
 import { CLOCK_ASSETS } from "../render/clock-hands";
+import { CATALOGUE_DRESSING } from "../render/depot-models";
 import { MAST } from "../render/depot-view";
 import type { AirportAt } from "../render/planes-view";
 import { drawnKey, modelKey, type PropModel } from "../render/props/library";
@@ -33,6 +34,9 @@ const CRAFT_STEP = 0.25;
  */
 const SCHOOL_MODELS = { house: { asset: "bldg-school", scale: 1 }, college: { asset: "bldg-college", scale: 0.84 }, wing: { asset: "bldg-library", scale: 0.8 } };
 
+/** A yard's catalogue model that couldn't be fetched (the connection gone) is asked for again this much later (ms). */
+const YARD_MODEL_RETRY_MS = 10_000;
+
 /** What the yards, the workshop and the clocks need of `boot()` beyond the shared context. */
 export interface YardsHost extends AppContext {
   readonly crafting: Crafting;
@@ -45,8 +49,11 @@ export interface YardsHost extends AppContext {
   readonly showDate: () => void;
   readonly showWorkshop: (force?: boolean) => void;
   readonly checkGoals: (announce: boolean) => void;
-  /** The industries' tray pictures, drawn once Game mode's models are in (src/game/tray-pictures.ts). */
-  readonly drawIndustries: () => void;
+  /**
+   * The industries' tray pictures, drawn once Game mode's models are in (src/game/tray-pictures.ts); `yardModels`
+   * fetches what an industry's yard is drawn with.
+   */
+  readonly drawIndustries: (yardModels: (role: DepotRole) => Promise<unknown>) => void;
   /** The workshop yard's spare planks, as the once-a-second tick last worked them out (src/game/second-tick.ts). */
   readonly yardSparePlanks: () => number;
   // The research (src/game/research-controller.ts), made after this.
@@ -67,8 +74,11 @@ export interface YardsHost extends AppContext {
  * `shipSource` and starts the clock, as `boot()` did a few lines later.
  */
 export class YardsController {
-  /** Catalogue models yards are waiting for (`yardModel`). */
+  /** Catalogue models yards are waiting for (`fetchForYards`), and those come in since the yards were last drawn with any. */
   private readonly yardsLoading = new Set<string>();
+  private readonly yardsCame = new Set<string>();
+  /** Those that couldn't be fetched, each with the one timer that asks again (`YARD_MODEL_RETRY_MS`). */
+  private readonly yardsRetry = new Map<string, ReturnType<typeof setTimeout>>();
   /** Industries placed or moved: give new ones their depots, and redraw the yards where they stand. */
   private industryKey = "";
   /** How the yards look (`industriesChanged`), as last drawn: null, never drawn by it. */
@@ -186,7 +196,7 @@ export class YardsController {
         game.depotView.setWorld(game.economy, game.layout);
         // (The ruins are the industries' models too.)
         game.syncRuins(true);
-        this.host.drawIndustries();
+        this.host.drawIndustries(this.yardModels);
         game.invalidate();
       },
       (e: unknown) => {
@@ -206,39 +216,66 @@ export class YardsController {
     // (A clock's model bare of its hands: they're drawn apart, at the real time, by `ClockView`.)
     const key = drawnKey(asset);
     const m = game.propLibrary.model(key);
-    if (m === undefined)
-      void game.propLibrary.load(key).then(
-        () => {
-          game.depotView.setWorld(game.economy, game.layout);
-          game.invalidate();
-        },
-        () => {},
-      );
+    if (m === undefined) this.fetchForYards(key);
     return m && { parts: m.parts, scale, ...(CLOCK_ASSETS.has(asset) ? { clock: modelKey(asset) } : {}) };
   };
 
   /**
+   * The catalogue models an industry's yard is drawn with (none for most), fetched for its tray picture: into the library
+   * only. (Asked for by drawing the picture (`yardModel`, `schoolHouse`), each one landing drew every yard on the map
+   * again, though no yard was waiting for it, and the picture had been drawn from stand-ins.)
+   */
+  private readonly yardModels = (role: DepotRole): Promise<unknown> => {
+    const { propLibrary } = this.host.game;
+    const keys = role === "school" ? [drawnKey(SCHOOL_MODELS.house.asset)] : (CATALOGUE_DRESSING[role] ?? []).map((d) => d.asset);
+    return Promise.all(keys.map((key) => propLibrary.load(key)));
+  };
+
+  /**
    * A catalogue model for an industry's yard (the dairy's, the bakery's, the orchard's trees): loaded on first use, then
-   * the yards are drawn again once (never per frame).
+   * the yards that use it are drawn again once (never per frame).
    */
   private readonly yardModel = (asset: string): { parts: PropModel["parts"] } | null | undefined => {
-    const { game } = this.host;
-    const yardsLoading = this.yardsLoading;
-    const m = game.propLibrary.model(asset);
-    // (Each asset waited for once, however many yards ask for it while it loads; the yards drawn again once when the
-    // last of those loading is in, not once an asset and a yard: each `setWorld` builds every yard on the map.)
-    if (m === undefined && !yardsLoading.has(asset)) {
-      yardsLoading.add(asset);
-      const done = () => {
-        yardsLoading.delete(asset);
-        if (yardsLoading.size > 0) return;
-        game.depotView.setWorld(game.economy, game.layout);
-        game.invalidate();
-      };
-      void game.propLibrary.load(asset).then(done, done);
-    }
+    const m = this.host.game.propLibrary.model(asset);
+    if (m === undefined) this.fetchForYards(asset);
     return m;
   };
+
+  /**
+   * Load a catalogue model a yard was drawn without. Each asset is waited for once, however many yards ask for it while
+   * it loads; when the last of those loading is in, the kinds of yard that use one of them are drawn again, once, and no
+   * others (every yard on the map was, half a second on a big one, even for a model none of them had).
+   */
+  private fetchForYards(asset: string): void {
+    const { game } = this.host;
+    const { yardsLoading, yardsCame, yardsRetry } = this;
+    if (yardsLoading.has(asset)) return;
+    yardsLoading.add(asset);
+    const done = () => {
+      yardsLoading.delete(asset);
+      if (yardsLoading.size > 0) return;
+      const came = new Set(yardsCame);
+      yardsCame.clear();
+      const uses = (role: DepotRole) => (role === "school" ? Object.values(SCHOOL_MODELS).some((s) => came.has(drawnKey(s.asset))) : !!CATALOGUE_DRESSING[role]?.some((d) => came.has(d.asset)));
+      if (came.size > 0 && game.depotView.redrawYards((yard) => uses(yard.role))) game.invalidate();
+    };
+    // (One that couldn't be fetched: its yards keep their stand-ins, and it's asked for again in a while, by one timer
+    // however many yards asked meanwhile.)
+    void game.propLibrary.load(asset).then(
+      () => {
+        clearTimeout(yardsRetry.get(asset));
+        yardsRetry.delete(asset);
+        yardsCame.add(asset);
+        done();
+      },
+      () => {
+        done();
+        if (yardsRetry.has(asset)) return;
+        const again = () => (yardsRetry.delete(asset), this.fetchForYards(asset));
+        yardsRetry.set(asset, setTimeout(again, YARD_MODEL_RETRY_MS));
+      },
+    );
+  }
 
   /** Industries placed or moved: give new ones their depots, and redraw the yards where they stand. */
   industriesChanged(): void {

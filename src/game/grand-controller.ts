@@ -73,6 +73,8 @@ export interface GrandHost {
 export class GrandController {
   /** A grand project's draft site being placed before Build here or Cancel. */
   private siting: { id: GrandId; town: Town; prop: number } | null = null;
+  /** Counts the Starts tapped (and a change of map): one still waiting for its models when another comes gives way. */
+  private startsTapped = 0;
   private readonly siteBar: SiteBar;
   /** Projects whose stage models have been asked for (their whole footprint, for a move). */
   private readonly siteModelsAsked = new Set<GrandId>();
@@ -214,12 +216,15 @@ export class GrandController {
       return;
     }
     if (this.siting) this.endSiting(true);
+    const tapped = ++this.startsTapped;
     try {
       await this.grandModels(id);
     } catch {
+      if (tapped !== this.startsTapped) return;
       hud.toast("Couldn't load the plans just now. Try again in a moment", false, 3200);
       return;
     }
+    if (tapped !== this.startsTapped) return;
     const level = statusOf(game.world, town.id).level;
     if (grandState(game.world, progress, town, level, g) !== "build") return audio.refuse();
     const fp = this.siteFootprint(id);
@@ -257,6 +262,7 @@ export class GrandController {
 
   /** Cancel any open draft site when switching worlds. */
   clearSiting(): void {
+    this.startsTapped++;
     if (this.siting) this.endSiting(false);
   }
 

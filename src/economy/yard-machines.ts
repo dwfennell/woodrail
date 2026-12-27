@@ -42,8 +42,6 @@ export const YARD_MACHINES: Partial<Record<PieceTypeId, YardMachine>> = {
   "kit-goods-shed": { factor: LOADING_KIT_FACTOR, goods: CRATES, words: "crates and boxed goods" },
 };
 
-export const isYardMachine = (type: PieceTypeId): boolean => !!YARD_MACHINES[type];
-
 /** How far out of a yard's track a machine may stand: this many pieces of plain track, no points between. */
 export const YARD_MACHINE_REACH = 2;
 

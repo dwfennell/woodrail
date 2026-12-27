@@ -1,5 +1,5 @@
 import type { CargoKind } from "../economy/cargo";
-import { addInto, type Bag, kindsOf, total } from "../economy/goods";
+import { addInto, type Bag, kindsOf } from "../economy/goods";
 import { FEAT_FIELD, SURF_LANE, SURF_ROAD, type Landscape, type Town } from "../landscape";
 import { checkProp, footprintSamples, TrackIndex, type Footprint } from "../props/placement";
 import { footprintInYards, worldYards, type PlacedYard } from "./depot-footprint";
@@ -315,17 +315,6 @@ export function stageFilled(id: string, plan: GrandPlan): boolean {
   return !!stage && kindsOf(stage.goods).every((k) => stageLacks(id, plan, k) === 0) && (plan.riders ?? 0) >= stageWants(stage, plan).riders;
 }
 
-/** Riders the stage under way of town `townId`'s project still wants through its station (0: none, or not that kind). */
-export function ridersLack(world: Pick<World, "economy">, townId: number): number {
-  for (const plan of world.economy.grandPlans.values()) {
-    if (plan.townId !== townId || grandDone(plan.id, plan as GrandPlan)) continue;
-    const s = grandOf(plan.id)?.stages[plan.stage];
-    const want = s ? stageWants(s, plan).riders : 0;
-    if (want > (plan.riders ?? 0)) return want - (plan.riders ?? 0);
-  }
-  return 0;
-}
-
 /**
  * A rider got off at `to`, having got on at `from` (town ids): one carried through a city whose project's stage counts
  * riders (Grand Central's) counts toward it. Returns whether one was counted (its stage may be done: `advanceGrands`).
@@ -412,17 +401,6 @@ export function grandLacks(world: Pick<World, "economy">, townId: number, kind: 
 
 /** The asset a project's site shows with `stage` of its stages done (0: the fenced plot). */
 export const siteAsset = (g: Grand, stage: number): string => `${g.asset}-${Math.max(0, Math.min(g.stages.length, stage))}`;
-
-/** The stage under way's share done, 0–1 (1: finished). */
-export function stageFill(id: string, plan: GrandPlan): number {
-  const g = grandOf(id);
-  const stage = g?.stages[plan.stage];
-  if (!stage) return 1;
-  const goods = stageWants(stage, plan).goods;
-  let got = 0;
-  for (const k of kindsOf(goods)) got += Math.min(goods[k]!, plan.got[k] ?? 0);
-  return got / Math.max(1, total(goods));
-}
 
 // ---- rewards -------------------------------------------------------------------------------------------------
 

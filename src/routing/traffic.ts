@@ -5,6 +5,7 @@ import { Stalls, type Stuck } from "../economy/stalls";
 import type { BlockWait } from "../economy/sections";
 import { Router, type RouterHost } from "./router";
 import { Dispatcher, noWayOf, OWNER, ROUTE_KEEP, singleWaitOf, waitsOnOf, type DispatcherHost, type Hold } from "./dispatcher";
+import { StepIn } from "./step-in";
 import { holdsOf, type HoldTable } from "./holds";
 import type { RouteView } from "./stretch";
 import type { TrainIntent } from "./intent";
@@ -58,6 +59,8 @@ export class Traffic {
   readonly stalls: Stalls;
   /** The dispatcher (routing/dispatcher.ts), behind a setting, off by default: `useDispatcher`. */
   dispatcher: Dispatcher | null = null;
+  /** The dispatcher only where a train is stuck (routing/step-in.ts, `useStepIn`), and the networks that are its so. */
+  stepIn: StepIn | null = null;
   /** Every hold on a train, and why (routing redesign step 7, routing/holds.ts): sections', the router's and the dispatcher's rows. */
   readonly holds: HoldTable<Hold>;
   /** Time the router's tick (`routerMs`), for the harness's report. */
@@ -88,7 +91,7 @@ export class Traffic {
       dispatchedWay: (engine) => this.dispatcher?.grantedWay(engine)?.pieces,
       dispatchedWaitsOn: (engine) => this.dispatcher?.waitsOnFor(engine) ?? -1,
       dispatchedStood: (engine) => this.dispatcher?.stoodFor(engine) ?? -1,
-      strictAside: () => !!this.dispatcher,
+      strictAside: (engine) => this.dispatches(engine),
       drive: (train) => host.drive(train),
       restsAt: (pieceId) => this.router.defaultOf(pieceId),
       keep: (engine) => this.router.ways.of(host.owner(engine)),
@@ -148,9 +151,9 @@ export class Traffic {
     return new Intent(this, this.host, engine);
   }
 
-  /** Is the dispatcher on (it holds routed trains; sections hold no one then)? */
-  get dispatching(): boolean {
-    return this.dispatcher !== null;
+  /** Is the dispatcher on where this engine's train is (sections hold no routed train there then)? */
+  dispatches(engine: number): boolean {
+    return this.dispatcher !== null && !this.stepIn?.leaves(engine);
   }
 
   /**
@@ -174,9 +177,23 @@ export class Traffic {
 
   /**
    * The dispatcher (dispatcher spec §8 step 2) on or off. On, it grants track to routed trains in place of sections'
-   * holds, steering hints and signal gate; off, as before.
+   * holds, steering hints and signal gate; off, as before. On so, on every network from the start: the bars, the tests
+   * and the scripts. The game's switch is `useStepIn`.
    */
   useDispatcher(on: boolean): void {
+    // (Always on, where it had some networks: those left to sections taken too, at its next look.)
+    this.stepIn = null;
+    this.setDispatcher(on);
+  }
+
+  /** The dispatcher on only where a train is stuck, network by network (routing/step-in.ts); off: as `useDispatcher`. */
+  useStepIn(on: boolean): void {
+    if (on === !!this.stepIn) return;
+    this.setDispatcher(false);
+    this.stepIn = on ? new StepIn(this.host.layout, this.host.sim) : null;
+  }
+
+  private setDispatcher(on: boolean): void {
     if (on === !!this.dispatcher) return;
     const { host } = this;
     const sim = host.sim;
@@ -193,6 +210,7 @@ export class Traffic {
         // (A grant steers it at once, as a sections grant does: the router sets the points ahead.)
         granted: (engine) => this.sections.steerSoon.add(engine),
         lineOf: (engine) => host.lineOf(engine),
+        ...(this.stepIn ? { leaves: (engine: number) => !!this.stepIn?.leaves(engine) } : {}),
         swapping: (engine) => this.sections.swapping(engine),
         couldSwap: (engine) => this.sections.couldSwap(engine),
         couldStepAside: (engine) => this.sections.couldStepAside(engine),
@@ -223,9 +241,15 @@ export class Traffic {
       this.routerMs += performance.now() - t0;
     } else this.router.tick();
     // (The dispatcher, where it's on: grants on events.)
+    if (this.stepIn?.giveBack() && !this.stepIn.any) this.setDispatcher(false);
     this.dispatcher?.tick();
     // Trains stuck for good, for their cards (every CHECK_TICKS, with two trains or more).
     this.stalls.tick();
+    // (One stuck: its network is the dispatcher's from the next tick.)
+    if (this.stepIn && this.stalls.count > 0 && this.stepIn.take(this.stalls.engines())) {
+      this.setDispatcher(true);
+      this.stalls.handed();
+    }
   }
 }
 
@@ -275,6 +299,9 @@ class Intent implements TrainIntent {
   }
 
   get aside(): number {
+    // (Sections' word, left as it was when the dispatcher took the train: only while it's theirs, or handed back to them.)
+    const d = this.traffic.dispatcher;
+    if (d && !d.released(this.engine)) return -1;
     return this.traffic.sections.lettingBy(this.engine);
   }
 

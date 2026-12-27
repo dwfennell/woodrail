@@ -75,8 +75,10 @@ describe.skipIf(!ENV.JAMS)("the jams bar: the reference maps, each jam cleared a
       const { world } = await loadBugMap(text);
       // (JAMS_DISPATCHER: the dispatcher acting (§8 step 2), in place of sections' holds.)
       // (Else off, though the map's save had it on (a user's beta game): the bar's main run is the dispatcher off.)
-      world.economy.useDispatcher(DISPATCHER);
-      if (DISPATCHER && ENV.JAMS_DEBUG) world.economy.dispatcher!.debug = true;
+      // (JAMS_DISPATCHER=step: only where a train is stuck, the game's switch.)
+      world.economy.useDispatcher(DISPATCHER && ENV.JAMS_DISPATCHER !== "step");
+      if (ENV.JAMS_DISPATCHER === "step") world.economy.traffic.useStepIn(true);
+      if (world.economy.dispatcher && ENV.JAMS_DEBUG) world.economy.dispatcher.debug = true;
       const t0 = performance.now();
       let hooksEnd: ((now: number) => void) | null = null;
       // (JAMS_SHADOW: the dispatcher's first report (routing/dispatch-shadow.ts): each jam judged now and as it stood

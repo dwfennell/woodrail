@@ -1889,7 +1889,7 @@ export class TrackView {
    */
   /**
    * Start carving every kind of piece in background workers, largest first, then the taller arches; pieces saved
-   * from an earlier visit to this build aren't carved again. Resolves once they're under way: `whenBuilt` waits for
+   * from an earlier visit aren't carved again. Resolves once they're under way: `whenBuilt` waits for
    * (and hurries) the ones wanted now.
    */
   static carveInBackground(types: readonly PieceTypeId[]): Promise<void> {

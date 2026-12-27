@@ -1,4 +1,5 @@
 import { Group, Mesh } from "three";
+import type { DepotRole } from "../economy";
 import type { PropModel } from "../render/props/library";
 import { saveCached } from "../render/piece-cache";
 import { renderThumbnails, renderThumbnailsAsync, ThumbnailStudio, type ThumbnailSubject } from "../render/thumbnails";
@@ -113,9 +114,18 @@ export class TrayPictures {
     this.draw([...TRACK_ITEMS, ...TRAIN_ITEMS].filter(isTitleArt));
   }
 
-  /** Start drawing the industries' pictures, once Game mode's models are in (`traySaved` waits for them too). */
-  drawIndustries(): void {
-    this.traySaved = Promise.all([this.traySaved, this.drawPaced(INDUSTRY_ITEMS)]).then(() => {});
+  /**
+   * Start drawing the industries' pictures, once Game mode's models are in (`traySaved` waits for them too). The models
+   * their yards are drawn with are all fetched now, together, and the pictures drawn once they're in: fetched one
+   * picture at a time, they landed over many seconds, each with a frame on an idle map.
+   */
+  drawIndustries(yardModels: (role: DepotRole) => Promise<unknown>): void {
+    const roles = INDUSTRY_ITEMS.flatMap((item) => (item.kind === "piece" && !this.thumbnails.has(trayKey(item)) ? (INDUSTRY_ROLE[item.type] ?? []) : []));
+    // (One that couldn't be fetched: its picture is drawn from stand-ins, as its yard is.)
+    const fetched = Promise.allSettled(roles.map(yardModels));
+    // (Their yards, kept to be handed out again, let go once they're drawn: most of these industries aren't on the map.)
+    const drawn = fetched.then(() => this.drawPaced(INDUSTRY_ITEMS)).finally(() => this.host.game.depotView.forgetModels());
+    this.traySaved = Promise.all([this.traySaved, drawn]).then(() => {});
   }
 
   /** Start drawing the trays' pictures (`traySaved` settles once they're all saved). */
@@ -260,8 +270,10 @@ export class TrayPictures {
         for (const k of keys) this.drawn(k);
         if (keys.length > 0) this.saveSoon();
       };
+      // (One that couldn't be read back, the drawing lost: its icon stays, and it's drawn when it's next asked for.)
+      const failed = () => {};
       if (item.kind !== "prop") {
-        void this.drawAsync([item], shots).then(came);
+        void this.drawAsync([item], shots).then(came).catch(failed);
         continue;
       }
       // (A prop whose asset doesn't exist has no picture: its blank stays.)
@@ -269,10 +281,13 @@ export class TrayPictures {
       const subject = new Group();
       for (const part of job.model.parts) subject.add(new Mesh(part.geometry, part.material));
       subject.rotation.y = -0.6;
-      void shots.shootAsync(subject).then((url) => {
-        this.thumbnails.set(key, url);
-        came([key]);
-      });
+      void shots
+        .shootAsync(subject)
+        .then((url) => {
+          this.thumbnails.set(key, url);
+          came([key]);
+        })
+        .catch(failed);
     }
     // More ready than fitted: the rest next frame. (Those still loading schedule a frame when they're in.)
     if (drawn < ready.length) this.schedule();

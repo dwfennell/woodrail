@@ -396,6 +396,29 @@ describe("the audio context sleeps when nothing's heard", () => {
     expect(ctx.state).toBe("running");
   });
 
+  it("while the system has it stopped (iOS: Siri, an alarm), one-shots are let go, not saved up to sound at once", async () => {
+    await tapped();
+    const heard = () => shots().length + ctx.tones;
+    const before = heard();
+    const resume = ctx.resume;
+    ctx.state = "interrupted";
+    ctx.resume = async () => Promise.reject(new Error("not allowed"));
+    for (let i = 0; i < 50; i++) {
+      audio.whistle(1, 0);
+      audio.crossing(1, 0);
+      audio.tap();
+      await vi.advanceTimersByTimeAsync(2500);
+    }
+    expect(heard()).toBe(before);
+    // The system lets go: heard again, from the next one.
+    ctx.resume = resume;
+    audio.tap();
+    await settle();
+    expect(ctx.state).toBe("running");
+    audio.tap();
+    expect(heard()).toBe(before + 1);
+  });
+
   it("a tap starts it again if the system stopped it (iOS: interrupted by a call)", async () => {
     await tapped();
     ctx.state = "interrupted";

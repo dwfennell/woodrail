@@ -75,8 +75,8 @@ carries the tag (in its session), so a device knows which game it is. In `CloudS
 
 - A cloud copy of **the same game** (same id, or no tag: an older build's): as today (merge, take, keep here, backup).
 - A cloud copy of **another game**: never merged with, nor written over, the open game. It's parked here as that game
-  (added to Your games, or replacing the parked copy if the cloud's is newer), and the open game stays open and goes up
-  at its next edit. A toast: "A game from your other device is in Your games". A deleted id is ignored.
+  (added to Your games, or replacing the parked copy if the cloud's is newer, that copy kept as an earlier version of it),
+  and the open game stays open and goes up at its next edit. A toast: "A game from your other device is in Your games". A deleted id is ignored.
 - **Typing a code** (or Continue from cloud under another code), and restoring the backup, put the cloud's game in the
   open keys as today, but if it's another game the open one is parked first (instead of only kept as the backup).
 - Switching games marks Game edited, so the newly opened game goes up: the cloud carries the game last played. Before

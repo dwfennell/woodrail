@@ -10,7 +10,8 @@ import { Interaction } from "./game/interaction";
 import { buildStarterWorld, createWorld, freshGameWorld, landForSale, newMapSeed, plotsForSale, syncMapDepots } from "./game/world";
 import { landFacts } from "./game/map-sites";
 import type { LandView } from "./ui/land-card";
-import { connectedPairs, mapSettingsOf, PLOT_DEPTH, PLOT_WIDTH, type PlotCoord } from "./landscape";
+import { connectedPairs, mapSettingsOf, PLOT_DEPTH, PLOT_WIDTH, townOnTrack, type PlotCoord } from "./landscape";
+import { TOWN_MOVED_ON } from "./game/town-moves";
 import { mapCode } from "./landscape/water";
 import { saveLastBuilt, saveLastMode, type GameMode } from "./game/modes";
 import { loadLinkedMap, mapText } from "./persist/bug-map";
@@ -39,7 +40,7 @@ import { landmarkOf, schoolTakesFor, placedSchools, schoolGrade } from "./game/l
 import { Progress } from "./game/progress";
 import { Crafting } from "./game/crafting";
 import { swapRefusal, SWAP_WHY } from "./game/swap-engine";
-import { isGift, ruleOf, thingsFor, type ThingId } from "./game/things";
+import { isGift, thingName, thingsFor, type ThingId } from "./game/things";
 import { HALT_KITS, HALT_REACH, haltTown, haltWhy, isSightStop, METRO_KIT, INDUSTRY_ROLE } from "./game/world";
 import { digWhy, settleDigging, squaresDugUnder } from "./game/metro";
 import { HaltReachView } from "./render/halt-reach-view";
@@ -91,18 +92,23 @@ import { ignores, isLift, PIECE_TYPES } from "./track";
 import { trainKey } from "./sim";
 import { historyView } from "./ui/history-text";
 import { Hud } from "./ui/hud";
+import { closeNotice, closeTopSheet } from "./ui/esc-sheets";
 import { installSwipeGuard } from "./ui/swipe-guard";
 import { viewOf } from "./ui/controls-tutorial";
 import { GAME_INDUSTRY_TAB, trayKey, type TrayItem } from "./ui/tray-catalogue";
 import { ROAD_TECH, roadsOnMap } from "./game/road-box";
 import { TURNTABLE_CONTROLS } from "./game/deck-roads";
 import { loadMuted, saveMuted } from "./ui/prefs";
+import { tr } from "./i18n";
+import { addressFor, byMachine, currentLanguage, languageChoices, saveLanguage, startLanguage } from "./i18n/choose";
 import { TITLE_ART_PIECE, TitleScreen } from "./ui/title";
 import { DEFAULT_CHOICES, NEW_GAME_WARNING, NewGameSheet, type NewGameChoices } from "./ui/new-game";
 import { installClickShield } from "./ui/click-shield";
+import { openElsewhere } from "./persist/page-claim";
 import { startUpdateCheck, updateQuietly } from "./ui/update-check";
-import { installFocusRing } from "./ui/focus-ring";
+import { installFocusRing, spacePauses } from "./ui/focus-ring";
 import { CloudCard } from "./ui/cloud-card";
+import { showElsewhereCard } from "./ui/elsewhere-card";
 import { Snapshots } from "./stats/snapshots";
 import { askAfterGoals, SANDBOX_ASK_MS } from "./stats/stats";
 import { StepTracker, worldSteps } from "./stats/steps";
@@ -250,6 +256,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       hud.toast(why);
       audio.refuse();
     };
+    // (Nor does an undo or redo put track back through what a town has built since.)
+    ed.refusePiece = (p) => (townOnTrack(game.landscape, p.type, p.flipped, p.pose, p.y) ? TOWN_MOVED_ON : null);
     // An undo or redo refused: it would take up or move track a train is on (and derail it).
     ed.onTrainOn = () => {
       hud.toast(TRAIN_ON_TRACK);
@@ -376,7 +384,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       lever: (v) => interaction.setLever(v),
       follow: () => interaction.toggleFollow(),
       removeTrain: () => interaction.removeSelectedTrain(),
-      renameEngine: (name) => interaction.renameSelectedEngine(name),
+      renameEngine: (id, name) => interaction.renameEngine(id, name),
       overhaul: () => overhaulOpen(),
       toShed: () => royalToShed(),
       paint: () => {
@@ -393,7 +401,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
       showPlace: (id) => chainCtl.showPlace(id),
       toggleChainHints: () => chainCtl.set(!chainCtl.on),
       toggleTips: () => tipsCtl.setOn(!tipsCtl.on),
-      toggleDispatcher: () => setDispatcherOn(!game.economy.dispatcher),
+      toggleDispatcher: () => setDispatcherOn(!game.economy.dispatcherChoice),
       tabOpened: (id) => {
         // Sandbox's Industries tab: the industries' models (Game mode's set) come in the first time it opens.
         if (id !== "industries" || mode !== "sandbox") return;
@@ -428,13 +436,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         askNewMap(mode, "This map is put away for a new one.", (c, seed) => {
           saveLastBuilt(mode, null);
           setWorld(createWorld(seed, false, true, mode === "game", c));
-          cloud?.edited(mode);
+          scheduleSave();
           game.frameLayout();
         }),
       resetStarter: () => {
         saveLastBuilt(mode, null);
         setWorld(buildStarterWorld(mode === "game"));
-        cloud?.edited(mode);
+        scheduleSave();
         game.frameLayout();
         openingView();
       },
@@ -469,6 +477,17 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
           saving.saveOnLeaving();
           reloadInto(mode);
         } else location.reload();
+      },
+      chooseLanguage: (code) => {
+        saveLanguage(code);
+        // (As Graphics does. `?lang=` in the link would win over the choice: taken off.)
+        const url = addressFor(code, location.href);
+        const to = url === location.href ? undefined : url;
+        if (playing) {
+          saving.saveOnLeaving();
+          reloadInto(mode, to);
+        } else if (to) location.replace(to);
+        else location.reload();
       },
       closeCards: () => {
         hud.hideCards();
@@ -532,8 +551,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         await reports.send(text, state, serializeWorld(game.world), picture);
       },
     },
-    () => (game.quality.tier === "high" ? "High" : "Battery saver"),
-    { thumbnails, muted },
+    () => (game.quality.tier === "high" ? tr("High||graphics quality") : tr("Battery saver")),
+    { thumbnails, muted, languages: { now: currentLanguage().code, choices: languageChoices() } },
   );
   // "Send to Claude", where reports can go (resolved after start-up: on claude.ai the page's capabilities answer later).
   void reporter().then((r) => {
@@ -810,6 +829,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     scheduleSave();
   }
 
+  /**
+   * Show another railway: a new map, or a saved one. `mode` is its mode already (its pieces go by that mode's rules).
+   * Showing it isn't an edit: nothing's paid for, nor noted as changed; whoever made a new map saves it.
+   */
   function setWorld(world: GameWorld): void {
     // (A drawn line lifted just before, waiting a frame to go down: down on the map it was drawn on.)
     interaction?.flushDraw();
@@ -828,7 +851,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     interaction.clearSelection();
     interaction.guideHeld(null);
     hud.hideCards();
-    onChange();
+    syncTrack();
+    showChange();
   }
 
   /** Pairs already celebrated on this map: lifting and replacing a piece mustn't re-announce them. */
@@ -858,13 +882,26 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     game.flourishes.add(game.landscapeView.flash(fresh.flat()));
   }
 
-  function onChange(): void {
+  /** What stands on the track, brought in line with it: secrets it reaches, the industries' and halts' depots. */
+  function syncTrack(): void {
     // (The starter map's lumber yard or sawmill, moved: its record follows it, for roads, markers and goals.)
     syncMapDepots(game.world);
     // Track laid to a secret finds it: its halt is laid, a stop from now on (src/game/secrets.ts).
     secrets?.trackChanged();
     game.trackChanged();
     industriesChanged();
+  }
+
+  /** What's told of the track as it stands: towns joined, goals, what can be undone. */
+  function showChange(): void {
+    updateConnections(true);
+    checkGoals(true);
+    hud.setHistory(editor.canUndo, editor.canRedo);
+  }
+
+  /** The track edited: by the player, or by an undo. */
+  function onChange(): void {
+    syncTrack();
     // Game mode: squares of town newly dug under (a metro's tunnels) are paid for now they're down (checked first:
     // `digWhy`, in the site rule).
     if (mode === "game") {
@@ -874,9 +911,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         hud.toast(`Dug under the town: ${paid}🪙`, false, 2200);
       }
     }
-    updateConnections(true);
-    checkGoals(true);
-    hud.setHistory(editor.canUndo, editor.canRedo);
+    showChange();
     scheduleSave();
   }
 
@@ -917,6 +952,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     journal: () => journal,
     situations: () => tipsCtl.situations,
     openCloudCard: () => openCloudCard?.(),
+    openElsewhere: () => showElsewhereCard(() => (playing ? reloadInto(mode) : location.reload())),
     snapshotEdited: () => snapshots.edited(goalDone, () => goals.doneCount),
     goalsDone: () => goals.doneCount,
   });
@@ -952,7 +988,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     else journal.clear();
     // This game's situation tips; an older session without them carries the device's "told once" for the follow tip.
     const situations = tipsCtl.newSituations(s?.situations ?? null);
-    if (s && !s.situations && oldFollowTold()) situations.markDone("jam-follow");
+    if (s && !s.situations && oldToldOnce("woodrail.followTip")) situations.markDone("jam-follow");
     if (s && !s.situations && oldToldOnce("woodrail.loopTip")) situations.markDone("jam-loop");
     // A v12 Game save's offers: drawn again as cards on its own map.
     if (m === "game" && fromSave && redrawOldOffers(progress, game.world, Math.random)) saveProgress(progress.toJSON());
@@ -963,18 +999,10 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     }
     goalsPanel.newsChanged();
   }
-  /** The device-wide "told once" of the follow toast before situation tips (`woodrail.followTip`). */
   /** A device-wide "told once" flag from before situation tips. */
   function oldToldOnce(key: string): boolean {
     try {
       return localStorage.getItem(key) === "1";
-    } catch {
-      return false;
-    }
-  }
-  function oldFollowTold(): boolean {
-    try {
-      return localStorage.getItem("woodrail.followTip") === "1";
     } catch {
       return false;
     }
@@ -1022,6 +1050,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
             mode: () => "game",
             reload: () => reloadInto(hasSave("game") ? "game" : "sandbox"),
             toast: (m) => hud.toast(m),
+            elsewhere: () => saving.elsewhere(true),
             where: cloudWhere,
           });
           title.root.classList.add("cloud-open");
@@ -1087,6 +1116,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     cloudNotes,
     showTitleCards: () => showTitleCards(),
     play: (next, fresh) => play(next, fresh),
+    openElsewhere: () => void saving.elsewhere(true),
   });
 
   /** Paused or not when the title came up (the game pauses behind the title, so the still backdrop costs nothing). */
@@ -1421,13 +1451,13 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   }
 
   /**
-   * ☰ Train dispatcher (beta) on or off, for this game (saved with it). Safe mid-game: on, its holds start where each
-   * train stands (a running train asks at once); off, sections take each train on from where it stands.
+   * ☰ Train dispatcher (beta) on or off, for this game (saved with it). Safe mid-game: on, it steps in where a train is
+   * stuck, its holds starting where each train stands; off, sections take each train on from where it stands.
    */
   function setDispatcherOn(on: boolean): void {
-    game.economy.useDispatcher(on);
+    game.economy.chooseDispatcher(on);
     hud.setDispatcher(on);
-    hud.toast(on ? "Train dispatcher on: it plans who goes first" : "Train dispatcher off", false, 3000);
+    hud.toast(on ? tr("Train dispatcher on: it steps in when a train gets stuck") : "Train dispatcher off", false, 3000);
     scheduleSave();
   }
 
@@ -1436,7 +1466,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   let progress = loadProgress() === undefined || hasOlderSave("game") ? Progress.fresh() : Progress.fromJSON(loadProgress());
   const crafting = new Crafting(progress);
   crafting.setProgress(progress);
-  const thingLabel = (id: ThingId) => ruleOf(id)?.label ?? id;
+  const thingLabel = (id: ThingId) => thingName(id);
   /** The workshop's card lists what it makes under the tray's names: Track, Trains, then the Industries tab's shelves. */
   const shelfOfThing = new Map(GAME_INDUSTRY_TAB.flatMap((g) => g.items.flatMap((i) => (i.kind === "piece" || i.kind === "prop" ? [...thingsFor(i).keys()].map((id) => [id, g.label] as const) : []))));
 
@@ -1475,7 +1505,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     showDate: () => showDate(),
     showWorkshop: (force) => showWorkshop(force),
     checkGoals: (announce) => checkGoals(announce),
-    drawIndustries: () => pictures.drawIndustries(),
+    drawIndustries: (yardModels) => pictures.drawIndustries(yardModels),
     yardSparePlanks: () => secondTick.yardSpare.planks,
     refreshPill: () => refreshPill(),
     refreshBoardIfChanged: () => research.refreshBoardIfChanged(),
@@ -2036,6 +2066,8 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     resetGoals();
     saveLastBuilt("game", null);
     setWorld(freshGameWorld(Math.random, choices, seed));
+    // (Its calendar starts afresh, as from the title.)
+    restoreSession("game", false);
     saving.nameNewGame();
     townCards.syncPlaceStyles();
     townLife.reset();
@@ -2068,6 +2100,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     if (fresh) {
       // An older save (the title offers only a fresh start for it): loading it keeps it aside before the new map's autosave.
       if (hasOlderSave(next)) loadFromStorage(next);
+      mode = next;
       setWorld(next === "game" ? freshGameWorld(Math.random, choices, seed ?? newMapSeed(true)) : createWorld(seed ?? newMapSeed(false), false, true, false, choices));
       if (next === "game") saving.nameNewGame();
       restoreSession(next, false);
@@ -2080,6 +2113,9 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         lockSaves("game");
         hud.toast("That game couldn't be opened by this version of the game. It's kept as it was, and this map won't be saved over it.", false, 10000);
       } else if (saved && !saved.ok && saved.error === OLDER_SAVE) hud.toast("That map was saved by an older version of the game (it's kept aside): here's a fresh one", false, 6000);
+      // (Before its map: put up under the mode being left, a Game railway's cranes became Sandbox's endless depots, and
+      // Game mode's coins paid for a Sandbox map's metro.)
+      mode = next;
       setWorld(saved?.ok ? saved.value : buildStarterWorld(next === "game"));
       restoreSession(next, !!saved?.ok);
     }
@@ -2135,7 +2171,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     interaction.depotChain = chainsShown() ? chainCtl.showDepotChain : null;
     hud.setChainHints(chainCtl.on);
     hud.setTips(tipsCtl.on);
-    hud.setDispatcher(!!game.economy.dispatcher);
+    hud.setDispatcher(!!game.economy.dispatcherChoice);
     hideChainHints();
     if (mode === "sandbox" && game.economy.allDepots().some((d) => INDUSTRY_ROLE[game.layout.getPiece(d.pieceId)?.type ?? "straight-216"] && d.role !== "forest" && d.role !== "sawmill")) ensureGameModels();
     // (A town's card: its ledger in Game mode, its goods in Sandbox.)
@@ -2243,6 +2279,28 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     game.landscapeView.setDelivered(townId, n);
   };
 
+  // Esc (and Android's Back) with a sheet up that takes no keys itself: it closes, alone. Heard before the handler below
+  // and the map's own (`Interaction.onKey`), which put away the card behind it.
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape") return;
+      // (A card over everything first, the ☰ menu too: "The picture stopped", or open in another tab.)
+      if (closeNotice(lostCard)) return e.stopImmediatePropagation();
+      if (hud.menuOpen) return;
+      const stats = statsCard?.now;
+      const sheets = [
+        engineCard.paintSheet.now,
+        { root: research.sheet.root, close: closeRewards },
+        hud.helpSheet,
+        // (The one-time question put away isn't answered: not now, ask again another time.)
+        stats && { root: stats.root, close: () => stats.hide() },
+      ];
+      if (closeTopSheet(sheets, e.target)) e.stopImmediatePropagation();
+    },
+    { capture: true },
+  );
+
   // Performance overlay (backtick).
   let fps = 60;
   window.addEventListener("keydown", (e) => {
@@ -2263,7 +2321,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // card closes.)
     if (e.key === "Escape" && routesCtrl.planning && routesCtrl.sheetEngine === -1) setPlanning(false);
     if (e.key === "Escape" && linesCtrl.open) linesCtrl.close();
-    if (e.key === " " && !title.shown && tag !== "BUTTON") {
+    if (e.key === " " && !title.shown && spacePauses(e)) {
       e.preventDefault();
       game.paused = !game.paused;
       hud.setPaused(game.paused);
@@ -2303,7 +2361,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     // Town signs: in Game mode what each town wants (and it grows when it gets it); in Sandbox, delivery counts.
     if (mode === "game") {
       if (playing) townLife.update();
-      showWorkshop();
+      depotCards.workshopFrame(now);
       showFarm();
       showSawmill();
       showHarbour();
@@ -2375,7 +2433,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
     hud.addFeedbackItem(() => {
       hud.hideCards();
       sheet.use((f) => f.show());
-    });
+    }, byMachine());
   }
   // The sheets most often opened, fetched once the game has gone quiet (src/lib/prefetch.ts): they then open at once,
   // and still open in a tab older than the deploy now served (whose files may be gone by then). About 38 kB, 15 kB gzipped.
@@ -2406,6 +2464,7 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
         reloadInto(mode);
       },
       toast: (m) => hud.toast(m),
+      elsewhere: () => saving.elsewhere(true),
       where: cloudWhere,
     });
     hud.addCloudItem(() => card.show());
@@ -2447,14 +2506,14 @@ function boot(savedThumbnails: Map<string, string> | null, opening: ReturnType<t
   // Opening in Game mode: start fetching its models now, ahead of play.
   if (mode === "game") ensureGameModels();
   loadBar.finish();
-  // A newer deploy: on the bare title screen, taken at once (nothing to save, nothing left half done); else Update is
+  // A newer deploy: on the bare title screen, taken at once (nothing to save, nothing left half done, no newer tab with the railway); else Update is
   // offered, and tapping it saves, then reloads. Either reloads past any cached page (the hash, a map link, stays).
   if (__UPDATE_CHECK__) {
     startUpdateCheck({
       currentBuild: __BUILD_ID__,
       onNewVersion: (build) => {
         const url = `${location.pathname}?v=${encodeURIComponent(build)}${location.hash}`;
-        if (updateQuietly({ playing, titleShown: title.shown, sheetOpen: games.open || newGameSheet.shown })) return location.replace(url);
+        if (updateQuietly({ playing, titleShown: title.shown, sheetOpen: games.open || newGameSheet.shown, elsewhere: openElsewhere() })) return location.replace(url);
         hud.showUpdate(() => {
           saving.saveOnLeaving();
           if (playing) reloadInto(mode, url);
@@ -2511,6 +2570,7 @@ requestAnimationFrame(() =>
       models(),
       texturesKept,
       schemas(),
+      startLanguage(),
     ]).then(async ([, thumbs]) => {
       // (What's left is mostly building the map, in long tasks the bar can't be redrawn in: it creeps on by itself.)
       loadBar.creep(0.96);

@@ -1,8 +1,10 @@
 import type { Editor } from "../editor/editor";
+import { tr } from "../i18n";
 import { mapText } from "../persist/bug-map";
 import type { EditKind } from "../persist/cloud";
 import { AutosaveGate, autosaveKey } from "../persist/autosave-gate";
-import { saveSession, saveToStorage } from "../persist/save";
+import { openElsewhere } from "../persist/page-claim";
+import { savesLocked, saveSession, saveToStorage, storageReads } from "../persist/save";
 import { nameOfLand, PICTURE_MAX_CHARS } from "../persist/slots";
 import { autosaveGame } from "../persist/startup";
 import { showCode } from "../persist/sync-code";
@@ -31,6 +33,8 @@ export interface SaveHost extends AppContext {
   readonly situations: () => SituationTracker;
   /** Open ☰ Cloud save (once it's made, in play). */
   readonly openCloudCard: () => void;
+  /** Say the railway is open in another tab, till it's closed or the page reloaded. */
+  readonly openElsewhere: () => void;
   /** A layout edit in Game mode: the railway snapshots told (stats/snapshots.ts). */
   readonly snapshotEdited: () => void;
   /** The goals done, for the stats' "end". */
@@ -63,8 +67,23 @@ export class SaveController {
   private readonly activeClock = new ActiveClock();
   /** Saved on the way out of the page already: not again till it's back in view. */
   private savedOnLeaving = false;
+  /** The player was told the railway doesn't fit in this device's storage (once a page: the autosave tries on). */
+  private toldFull = false;
+  /** The player was told the railway is a newer tab's now (`elsewhere`). */
+  private toldElsewhere = false;
 
   constructor(private readonly host: SaveHost) {}
+
+  /**
+   * Has a newer tab the railway now (`persist/page-claim.ts`)? Then nothing of it is saved from here, and the player is
+   * told: once, or each time for something they ask for that can't be done (`asked`).
+   */
+  elsewhere(asked = false): boolean {
+    if (!openElsewhere()) return false;
+    if (asked || !this.toldElsewhere) this.host.openElsewhere();
+    this.toldElsewhere = true;
+    return true;
+  }
 
   /**
    * Save soon after a change. `kind`: the player's edit (`layout`), or the game's progress (deliveries, research,
@@ -72,6 +91,7 @@ export class SaveController {
    * trains rolling on isn't an edit.
    */
   scheduleSave(kind: EditKind = "layout"): void {
+    if (this.elsewhere()) return;
     const { hud } = this.host;
     const mode = this.host.mode();
     // (The first time the player builds, cloud saves come on by themselves, unless they turned them off: an edit of
@@ -107,7 +127,8 @@ export class SaveController {
    */
   async takePicture(draw: boolean): Promise<void> {
     const id = slots.openId;
-    if (!id || this.host.mode() !== "game") return;
+    // (Not while saves are locked: the map in play isn't the open game.)
+    if (!id || this.host.mode() !== "game" || savesLocked("game")) return;
     this.pictureAt = performance.now();
     const shot = this.host.game.grabSmall(192, 108, draw);
     const c = draw ? await Promise.race([shot, sleep(500).then(() => null)]) : await shot;
@@ -139,19 +160,22 @@ export class SaveController {
   readonly save = (): void => {
     const { game, interaction } = this.host;
     // (Not while another game is being opened or made: its keys are being written.)
-    if (!this.host.playing() || this.host.switching()) return;
+    if (!this.host.playing() || this.host.switching() || this.elsewhere()) return;
     const mode = this.host.mode();
     // (A drawn line lifted just before, waiting a frame to go down: down first, and saved with the rest.)
     interaction.flushDraw();
     const session = { clock: game.simSeconds, paused: game.paused, journal: this.host.journal().toJSON() };
     let progressText = "";
+    let fits: boolean;
     if (mode !== "game") {
-      saveToStorage(game.world, mode);
-      saveSession(mode, session);
+      // (No room: Game mode's backups make some, as for its own saves, never a game's last. Still none: the session kept
+      // stays the railway's kept.)
+      fits = saveToStorage(game.world, mode, () => saveSafety.backups.freeOne());
+      if (fits) saveSession(mode, session);
     } else {
       // (The railway, its session tagged with the open game, and its progress: `autosaveGame`.)
       const data = this.host.progress().toJSON();
-      autosaveGame(game.world, slots, { ...session, situations: this.host.situations().toJSON() }, data, saveSafety);
+      fits = autosaveGame(game.world, slots, { ...session, situations: this.host.situations().toJSON() }, data, saveSafety);
       // (Your games' goals and coins for it: now and then.)
       if (performance.now() - this.factsAt > FACTS_EVERY_MS) {
         this.factsAt = performance.now();
@@ -163,6 +187,10 @@ export class SaveController {
       if (this.progressSig !== null && sig !== this.progressSig) cloud?.edited("game", "progress");
       this.progressSig = sig;
       progressText = sig;
+    }
+    if (!fits && !this.toldFull && storageReads()) {
+      this.toldFull = true;
+      saveSafety.say(tr("Your railway can't be saved: this device's storage is full. Delete a game you don't need in Your games."));
     }
     // (Written, unless a kept copy is being made first: then the next autosave writes.)
     if (!saveSafety.pending) this.autosaveGate.saved(this.autosaveNow(progressText), game.sim);
@@ -179,7 +207,7 @@ export class SaveController {
     this.stretchFrom = null;
     const mode = this.host.mode();
     // (Your games: the time played, and when.)
-    if (mode === "game") slots.noteOpen({ addMs: ms, played: Date.now() });
+    if (mode === "game" && !savesLocked("game")) slots.noteOpen({ addMs: ms, played: Date.now() });
     if (minutes > 0) stats.record(mode === "game" ? { e: "end", mode, minutes, active, goals: this.host.goalsDone() } : { e: "end", mode, minutes, active });
   }
 
@@ -214,6 +242,8 @@ export class SaveController {
       if (document.visibilityState === "hidden") this.saveOnLeaving();
       else {
         this.savedOnLeaving = false;
+        // (Back to an old tab: told at once, before anything's built in it, on the title too.)
+        this.elsewhere();
         if (this.host.playing()) this.stretchFrom = performance.now();
       }
     });

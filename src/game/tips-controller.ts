@@ -88,6 +88,8 @@ export class TipsController {
   reset(): void {
     this._tips = new TipTracker();
     this._situations = new SituationTracker();
+    // (By engine, on the old game's clock.)
+    this.cardSeenAt.clear();
     saveTips(this._tips.toJSON());
   }
 

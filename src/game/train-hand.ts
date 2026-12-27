@@ -1,13 +1,13 @@
 import { Group, type Vector3 } from "three";
 import { capAt, CARGO, CARGO_KINDS, givesChoice, GOODS_ICON, isStore, pilesOf, RECIPES, STOCK_STEP, stockLevel, storeListed, storeModeOf, type CargoKind, type CargoSlot, type DepotState, type StoreMode } from "../economy";
-import { canCarry as carCarries } from "../economy/cargo";
-import { needsWagonText, wagonTag, wagonWords } from "../economy/wagons";
+import { canCarry as carCarries, goodsName } from "../economy/cargo";
+import { wagonTag, wagonWords } from "../economy/wagons";
 import { buildCarModel, carVariant, disposeObject } from "../render/train-models";
 import { ADV_OK, advanceCursor, CAR_SPECS, COUPLER_GAP, createAdvance, createWorldSample, cursorWorld, type CarKind, type CarLook, type Cursor } from "../sim";
 import type { Hud } from "../ui/hud";
 import { industryWikiUrl } from "../ui/wiki-link";
 import { cargoDropTarget, putsBack } from "./cargo-drop";
-import { loadHint } from "./chains";
+import { goodsWord, loadHint, wagonFor } from "./chains";
 import type { Game } from "./game";
 import { facingArrow, JOIN_REACH, storeKey, trainSpan, yardKey, type HeldCar, type Mode, type Press } from "./interaction-types";
 import { createPointerMotion } from "./place-facing";
@@ -15,6 +15,7 @@ import { placeCardTitle } from "./route-stops";
 import { givesBlockText, GIVES_HELP, STORE_HELP, storeStock } from "./warehouse-text";
 import { SHOP_HELP } from "./workshop-text";
 import { DEPOT_NAMES } from "./world";
+import { say, tr } from "../i18n";
 import { YARD_COSTS } from "./yards";
 
 export type DragTrainMode = Extract<Mode, { kind: "drag-train" }>;
@@ -90,8 +91,7 @@ export class TrainHand {
       if (t.speed > 1 || !t.bogies.some((b) => economy.depotAtPiece(b.pieceId) === d) || !t.cars.some((c) => carCarries(c.kind))) continue;
       const h = loadHint(t, (pieceId) => economy.depotAtPiece(pieceId), null);
       if (h && h.depot === d && h.why === "wagon") {
-        const need = needsWagonText(h.kind);
-        warn = `A train here ${need[0].toLowerCase()}${need.slice(1)}`;
+        warn = tr("A train here needs {wagon} for {goods}", { wagon: wagonFor(h.kind), goods: goodsWord(h.kind) });
         break;
       }
     }
@@ -193,7 +193,7 @@ export class TrainHand {
     // (A workshop's stone, taken only while a price needs it: listed while it holds some or some is owed.)
     let piles = pilesOf(d.role)
       .filter((kind) => !owed?.includes(kind) || d.piles[CARGO[kind].index] > 0 || (economy.owes?.(kind) ?? 0) > 0)
-      .map((kind) => ({ label: `${GOODS_ICON[kind]} ${CARGO[kind].label}`, count: d.piles[CARGO[kind].index], cap: capAt(d), wagon: wagonTag(kind) }));
+      .map((kind) => ({ label: `${GOODS_ICON[kind]} ${goodsName(kind)}`, count: d.piles[CARGO[kind].index], cap: capAt(d), wagon: wagonTag(kind) }));
     // A harbour's quay takes any good: it lists only what's there. (So does a town's card in Sandbox, which has no
     // ledger: a row for each of the nine goods a town takes was a wall of "0/12". Its chain rows say what can come.)
     if (d.role === "harbour" || d.role === "town") piles = piles.filter((p) => p.count > 0);
@@ -201,7 +201,7 @@ export class TrainHand {
     // read 0 while the card says what's still to come).
     const building = (d.role === "boatyard" || d.role === "shipyard") && economy.yardOrders.get(d.id);
     if (building)
-      piles = Object.entries(YARD_COSTS[building.build]).map(([k, n]) => ({ label: `${GOODS_ICON[k as CargoKind]} ${CARGO[k as CargoKind].label}`, count: Math.min(n ?? 0, building.got[k as CargoKind] ?? 0), cap: n ?? 0, wagon: wagonTag(k as CargoKind) }));
+      piles = Object.entries(YARD_COSTS[building.build]).map(([k, n]) => ({ label: `${GOODS_ICON[k as CargoKind]} ${goodsName(k as CargoKind)}`, count: Math.min(n ?? 0, building.got[k as CargoKind] ?? 0), cap: n ?? 0, wagon: wagonTag(k as CargoKind) }));
     // A warehouse: how to use it, and a row for each good it holds or lists (its count, and what it lets trains do with
     // it), "Any other goods", and "+ Add a good" (goods the map makes, not shown yet). "Empty" while it holds nothing.
     if (isStore(d.role)) {
@@ -231,9 +231,9 @@ export class TrainHand {
       return;
     }
     const delivered = d.role === "town" ? (game.economy.delivered.get(d.townId) ?? 0) : 0;
-    const note = d.role === "town" ? `Delivered ${delivered}` : d.role === "harbour" && piles.length === 0 ? "Nothing on the quay: drop goods here for the boats" : "";
+    const note = d.role === "town" ? tr("Delivered {n}", { n: delivered }) : d.role === "harbour" && piles.length === 0 ? tr("Nothing on the quay: drop goods here for the boats") : "";
     // A workshop: how its planks get there (a train on a route drops them only at its stops).
-    hud.updateDepotCard(piles, d.auto, RECIPES[d.role].gives.length > 0 ? d.waitFull : null, note, false, d.role === "workshop" ? SHOP_HELP : "", warn);
+    hud.updateDepotCard(piles, d.auto, RECIPES[d.role].gives.length > 0 ? d.waitFull : null, note, false, d.role === "workshop" ? say(SHOP_HELP) : "", warn);
   }
 
   toggleDepotAuto(): void {

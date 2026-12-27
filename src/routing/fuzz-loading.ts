@@ -38,7 +38,7 @@ export interface LoadingRun {
 }
 
 /** A fuzz seed in the game's economy: its stops come to, stalls and longest stands, as `OFFON` lines have them. */
-export function loading(seed: number, on: boolean, seconds: number, each?: (w: LoadingWorld) => void, marks = false): LoadingRun {
+export function loading(seed: number, on: boolean | "step", seconds: number, each?: (w: LoadingWorld) => void, marks = false): LoadingRun {
   const layout = new Layout();
   const built = fuzz(seed, seconds, marks).build(layout);
   const sim = new Sim(layout);
@@ -66,7 +66,8 @@ export function loading(seed: number, on: boolean, seconds: number, each?: (w: L
     }
     sim.setLever(e, 1);
   }
-  economy.useDispatcher(on);
+  if (on === "step") economy.traffic.useStepIn(true);
+  else economy.useDispatcher(on);
   const checks = economyChecks(economy, { every: 12 });
   const stops = engines.map(() => 0);
   const at = engines.map(() => false);

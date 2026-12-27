@@ -10,6 +10,7 @@ const input = (over: Partial<FeedbackInput> = {}): FeedbackInput => ({
   shot: "/9j/AAAA",
   mode: "game",
   build: "abc",
+  language: "de",
   userAgent: "UA",
   viewport: { width: 390.4, height: 844, dpr: 3 },
   badges: [],
@@ -45,6 +46,8 @@ describe("feedback payload", () => {
     const t = feedbackCopyText(buildFeedback(input({ badges: ["no-overlap: train 3"] })));
     expect(t.startsWith("[bug] The train fell off\n")).toBe(true);
     expect(t).toContain("no-overlap: train 3");
+    // (Which language the game was in: for a mistake in its words.)
+    expect(t).toContain(" · de · ");
     expect(t.endsWith(MAP)).toBe(true);
   });
 

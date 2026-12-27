@@ -3,10 +3,6 @@
  * consecutive-duplicate guard (`wouldRepeat`, used by `LineSheet` handle drag and keyboard stop reordering).
  */
 
-/** How long a finger rests on a chip before it lifts (ms), and how far it may stray before that (px). */
-export const HOLD_MS = 350;
-export const SLOP_PX = 8;
-
 /** Where a chip dropped at `x` goes: the slot (0…n, before stop `slot`) past every stop's middle left of `x`. */
 export function dropSlot(middles: readonly number[], x: number): number {
   let slot = 0;

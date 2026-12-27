@@ -1,4 +1,5 @@
 import { button } from "./dom";
+import { num } from "../i18n";
 
 const HTML = { html: true };
 
@@ -86,9 +87,9 @@ export class SecretCard {
     chips.append(text("secret-chip found-chip", "🌟 Secret found"), text("secret-chip fare-chip", "🧑 Tourists ×2 fare"));
     el.append(chips);
     const count = div("secret-count");
-    count.append(text("secret-trips", v.trips.toLocaleString("en-GB")), text("secret-trips-label", v.trips === 1 ? "tourist trip here" : "tourist trips here"));
+    count.append(text("secret-trips", num(v.trips)), text("secret-trips-label", v.trips === 1 ? "tourist trip here" : "tourist trips here"));
     el.append(count);
-    el.append(text("secret-year", `${v.thisYear.toLocaleString("en-GB")} this year · 🪙 ${Math.round(v.fares).toLocaleString("en-GB")} in fares`));
+    el.append(text("secret-year", `${num(v.thisYear)} this year · 🪙 ${num(Math.round(v.fares))} in fares`));
     // The Exploring sticker, over all secrets.
     const tier = div("secret-tier");
     const head = div("secret-tier-head");

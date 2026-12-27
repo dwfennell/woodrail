@@ -167,7 +167,7 @@ export class HarnessRun implements InvariantWorld {
    * The dispatcher (routing/dispatcher.ts, dispatcher spec §8 step 2) in place of sections' holds, wired as
    * `Economy.useDispatcher` wires it: off by default; `ROUTING_DISPATCHER=1` (the fuzz both ways) or set by a test.
    */
-  static dispatch = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.ROUTING_DISPATCHER === "1";
+  static dispatch: boolean | "step" = ((on) => (on === "step" ? on : on === "1"))((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.ROUTING_DISPATCHER);
   sim: Sim;
   /** The routing stack (routing/traffic.ts): sections, the router, stalls and the dispatcher, as the economy's. */
   traffic!: Traffic;
@@ -347,7 +347,9 @@ export class HarnessRun implements InvariantWorld {
     this.sections.shared = !this.ownLines;
     this.router.timing = true;
     // (The dispatcher, where it's on: `ROUTING_DISPATCHER=1`, or set by a test.)
-    this.traffic.useDispatcher(HarnessRun.dispatch);
+    // ("step": only where a train is stuck, as the game's switch has it, `Traffic.useStepIn`.)
+    if (HarnessRun.dispatch === "step") this.traffic.useStepIn(true);
+    else this.traffic.useDispatcher(HarnessRun.dispatch);
   }
 
   routed(engine: number): boolean {

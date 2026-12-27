@@ -10,11 +10,12 @@ import { FUNFAIR_FOOD, townPlaces } from "./places";
 import { TAKEN_KEPT, type Progress, type Taken } from "./progress";
 import { deliver, lacking, lacks } from "./research";
 import { techOf } from "./tech";
-import { isEngineThing, isFree, isGift, isLooksOnly, ruleOf, THING_RULES, type ThingId } from "./things";
+import { isEngineThing, isFree, isGift, isLooksOnly, ruleOf, thingName, THING_RULES, type ThingId } from "./things";
 import { FOODS, payFor, type TownStatus } from "./towns";
 import type { World } from "./world";
 import type { CarKind } from "../sim";
 import { trainIcon } from "../ui/icons";
+import { languageCode } from "../i18n";
 
 /**
  * What Game mode gives for what happens on the railway, in one place for the game and for headless playthroughs:
@@ -103,8 +104,11 @@ export function crateFor(p: Progress, level: number, random: () => number, excep
 
 /** "2 Switches, 1 Coach": what's in a crate (or a gift), for cards and toasts. */
 export function describeThings(things: readonly [ThingId, number][]): string {
-  return things.map(([id, n]) => `${n} ${n === 1 ? (ruleOf(id)?.label ?? id) : plural(ruleOf(id)?.label ?? id)}`).join(", ");
+  return things.map(([id, n]) => countOf(id, n)).join(", ");
 }
+
+/** "1 Coach", "2 Switches"; in a language whose plurals aren't made by adding an "s", "2 × Weiche". */
+const countOf = (id: ThingId, n: number): string => (n === 1 ? `1 ${thingName(id)}` : languageCode() === "en" ? `${n} ${plural(ruleOf(id)?.label ?? id)}` : `${n} × ${thingName(id)}`);
 
 /** "Turnbacks", "Switches", "Flatbed wagons". */
 function plural(label: string): string {
@@ -360,7 +364,7 @@ export function cardView(p: Progress, world: World, card: GrowthCard): CardView 
       return { kind: card.kind, icon: "📦", amount: `A crate: ${card.things.length} things`, line: describeThings(card.things), ok: true };
     case "wagon":
       // The car itself, drawn as the toy box and the tray draw it (QA: it was always 🚃).
-      return { kind: card.kind, icon: carIcon(card.id), amount: `1 ${ruleOf(card.id)?.label ?? card.id}`, line: "Into the tray", ok: true };
+      return { kind: card.kind, icon: carIcon(card.id), amount: `1 ${thingName(card.id)}`, line: "Into the tray", ok: true };
     case "boost": {
       const bag = boostGoods(p, card.share);
       const id = p.research.current;

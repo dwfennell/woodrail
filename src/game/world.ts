@@ -1,3 +1,4 @@
+import { type Msg, msg, say, tr } from "../i18n";
 import {
   addPlotSecret,
   addStartSecret,
@@ -54,53 +55,53 @@ import { addTownProps } from "../props/towns";
 
 export const depotPieceType = (kind: DepotKind): PieceTypeId => (kind === "forest" ? "depot-forest" : "depot-sawmill");
 
-export const DEPOT_NAMES: Record<Exclude<DepotRole, "town">, string> = {
-  forest: "Forest yard",
-  sawmill: "Sawmill",
-  workshop: "Workshop",
-  farm: "Farm yard",
-  mill: "Mill",
-  quarry: "Quarry",
-  warehouse: "Warehouse",
-  mine: "Mine",
-  foundry: "Foundry",
-  carpenter: "Carpenter's yard",
-  smithy: "Smithy",
-  power: "Power station",
-  harbour: "Harbour",
+export const DEPOT_NAMES: Record<Exclude<DepotRole, "town">, Msg> = {
+  forest: msg("Forest yard"),
+  sawmill: msg("Sawmill"),
+  workshop: msg("Workshop"),
+  farm: msg("Farm yard"),
+  mill: msg("Mill"),
+  quarry: msg("Quarry"),
+  warehouse: msg("Warehouse"),
+  mine: msg("Mine"),
+  foundry: msg("Foundry"),
+  carpenter: msg("Carpenter's yard"),
+  smithy: msg("Smithy"),
+  power: msg("Power station"),
+  harbour: msg("Harbour"),
   // (Named after its town: see `depotName`.)
-  school: "School",
-  dairy: "Dairy farm",
-  bakery: "Bakery",
-  orchard: "Orchard",
-  juicer: "Juice works",
-  creamery: "Creamery",
-  icecream: "Ice cream factory",
-  brickworks: "Brickworks",
-  carworks: "Car factory",
-  oilwell: "Oil well",
-  waterpump: "Water pump",
-  beetfield: "Sugar beet field",
-  jamworks: "Jam kitchen",
-  chocworks: "Chocolate factory",
-  flowerfield: "Flower field",
-  dyeworks: "Dye works",
-  glassworks: "Glassworks",
-  toyworks: "Toy workshop",
-  postoffice: "Post office",
+  school: msg("School"),
+  dairy: msg("Dairy farm"),
+  bakery: msg("Bakery"),
+  orchard: msg("Orchard"),
+  juicer: msg("Juice works"),
+  creamery: msg("Creamery"),
+  icecream: msg("Ice cream factory"),
+  brickworks: msg("Brickworks"),
+  carworks: msg("Car factory"),
+  oilwell: msg("Oil well"),
+  waterpump: msg("Water pump"),
+  beetfield: msg("Sugar beet field"),
+  jamworks: msg("Jam kitchen"),
+  chocworks: msg("Chocolate factory"),
+  flowerfield: msg("Flower field"),
+  dyeworks: msg("Dye works"),
+  glassworks: msg("Glassworks"),
+  toyworks: msg("Toy workshop"),
+  postoffice: msg("Post office"),
   // Water transport (kit pieces): a landing on a river bank, a ferry slip on the shore.
-  landing: "River landing",
-  slip: "Ferry slip",
-  boatyard: "Boatyard",
-  shipyard: "Shipyard",
-  airport: "Airport",
-  mast: "Airship mast",
+  landing: msg("River landing"),
+  slip: msg("Ferry slip"),
+  boatyard: msg("Boatyard"),
+  shipyard: msg("Shipyard"),
+  airport: msg("Airport"),
+  mast: msg("Airship mast"),
   // Sandbox's cargo machines (kit pieces): their own names are their kits' (`KitDef.name`).
-  "loader-log": "Log loader",
-  "loader-grain": "Grain loader",
-  "loader-coal": "Coal loader",
-  "loader-planks": "Crane",
-  unloader: "Unloader",
+  "loader-log": msg("Log loader"),
+  "loader-grain": msg("Grain loader"),
+  "loader-coal": msg("Coal loader"),
+  "loader-planks": msg("Crane"),
+  unloader: msg("Unloader"),
 };
 
 /** Depot pieces and the work their economy depot does (the map's own, and industries the player places). */
@@ -145,9 +146,9 @@ export const INDUSTRY_ROLE: Partial<Record<PieceTypeId, DepotRole>> = {
 export function depotName(world: Pick<World, "landscape">, d: { role: DepotRole; townId: number }): string {
   if (d.role === "school") {
     const town = world.landscape.towns.find((t) => t.id === d.townId);
-    return town ? `${town.name} school` : DEPOT_NAMES.school;
+    return town ? tr("{town} school", { town: town.name }) : say(DEPOT_NAMES.school);
   }
-  return d.role === "town" ? (world.landscape.towns.find((t) => t.id === d.townId)?.name ?? "") : DEPOT_NAMES[d.role];
+  return d.role === "town" ? (world.landscape.towns.find((t) => t.id === d.townId)?.name ?? "") : say(DEPOT_NAMES[d.role]);
 }
 
 export { isTownLot, SCHOOL_REACH } from "./town-lots";

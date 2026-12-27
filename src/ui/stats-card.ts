@@ -84,6 +84,7 @@ export class StatsCard {
     r.hidden = false;
   }
 
+  /** Put away. (By Esc or Back, the question is not answered: it's asked again another time.) */
   hide(): void {
     this.root.hidden = true;
   }

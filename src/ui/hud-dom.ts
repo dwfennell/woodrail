@@ -1,5 +1,6 @@
 // The HUD's own small DOM builders (split from hud.ts, shared by its cards: hud.ts, depot-card.ts). Not ui/dom.ts's:
-// these set markup, and a button greyed by `setRefused` (hud.ts) does nothing when tapped.
+// these set markup, and a button greyed by `setRefused` (hud.ts) does nothing when tapped. So nothing named by a save or
+// a player (a town, an engine, a line) goes in as `html` or `label`: set it after, by `textContent`.
 
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", html = ""): HTMLElementTagNameMap[K] => {
   const e = document.createElement(tag);

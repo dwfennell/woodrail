@@ -1,5 +1,5 @@
 import { CARGO } from "../economy/cargo";
-import { createSample, getPieceDef, METRO_KIT, pathLength, samplePath, TUNNEL_COVER, type PieceTypeId, type Pose } from "../track";
+import { createSample, getPieceDef, pathLength, samplePath, TUNNEL_COVER, type PieceTypeId, type Pose } from "../track";
 import type { Sim, Train } from "../sim";
 import type { Progress } from "./progress";
 import type { World } from "./world";
@@ -18,9 +18,6 @@ export const METRO_SLOWER = 2;
 export const DIG_COINS = 60;
 /** A metro train running draws a coal from a power station's pile every this many seconds (on top of its own burn). */
 export const METRO_COAL_SECONDS = 20;
-
-/** Is this a metro stop's depot? */
-export const isMetroStop = (world: World, pieceId: number): boolean => world.layout.getPiece(pieceId)?.type === METRO_KIT;
 
 /** Has this train a metro engine (its look)? */
 export const isMetroTrain = (sim: Sim, train: Train): boolean => train.cars.some((c) => c.kind === "engine" && sim.lookOf(c.id) === "metro");

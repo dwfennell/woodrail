@@ -199,7 +199,7 @@ export class SwapLines {
   }
 
   /**
-   * The plan's next moves from where the line's trains stand: the first (`runFrom`), and with it those after it of other
+   * The plan's next moves from where the line's trains stand: the first (`runFromAt`), and with it those after it of other
    * trains on track none of them touches (where they stand, the way they run, where they rest), so they go together; the
    * order they'd go in then makes no odds. False: no state for where they stand, or no move.
    */

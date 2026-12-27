@@ -23,6 +23,7 @@ import type { TownCars } from "./town-cars";
 import type { Counters } from "./upgrades";
 import { STORE_NO_ROUTE } from "./warehouse-text";
 import { keptText } from "./workshop-text";
+import { say } from "../i18n";
 
 export interface SecondTickHost extends AppContext {
   /** A game is being played (not the title, not switching). */
@@ -226,7 +227,7 @@ export class SecondTick {
       const d = game.economy.storeItSkips(t.id);
       if (!d || this.storesTold.has(d.id) || game.economy.routeOfTrain(t)) continue;
       this.storesTold.add(d.id);
-      hud.toast(STORE_NO_ROUTE, false, 4200);
+      hud.toast(say(STORE_NO_ROUTE), false, 4200);
     }
     // A routed train passing the workshop with planks, no stop there: it keeps them (once per workshop).
     for (const { id } of game.sim.trains()) {

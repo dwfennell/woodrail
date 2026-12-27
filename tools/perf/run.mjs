@@ -571,6 +571,14 @@ async function runMap(id) {
   // The first visit's own work after it's ready (tray pictures drawn and kept, track carved), timed to its end.
   // (Up to 2 min: cut off sooner on a slow machine, the last pictures were drawn inside the idle stretch and counted as idle work.)
   const bg0 = Date.now();
+  // (The frame counted is taken after 20 s at most, pictures in or not: a map with trains draws more or less as they go
+  // round (warehouse 371 to 497 calls over five minutes, the same in any build), so it's always about the same moment.)
+  let earlyFrame = null;
+  if (!RELOAD) {
+    await page.evaluate(() => Promise.race([window.woodrail.trayThumbnailsSaved(), new Promise((r) => setTimeout(r, 20000))]));
+    await settle(page, 10000);
+    earlyFrame = await frameInfo(page);
+  }
   await page.evaluate((ms) => Promise.race([window.woodrail.trayThumbnailsSaved(), new Promise((r) => setTimeout(r, ms))]), RELOAD ? 300000 : 120000);
   await settle(page, RELOAD ? 60000 : 10000);
   cold.backgroundMs = Date.now() - bg0;
@@ -599,7 +607,7 @@ async function runMap(id) {
   await page.waitForTimeout(2000);
 
   // 2. Idle (trains, if the map's are running: steady): nothing touched.
-  result.frame = await frameInfo(page);
+  result.frame = earlyFrame ?? (await frameInfo(page));
   result.heapMB = await heap(cdp);
   const trainsRunning = await page.evaluate(() => window.woodrail.sim.trainIds().some((id) => window.woodrail.sim.getTrain(id).speed > 0));
   result.idle = await stretch(page, cdp, IDLE_S, null, `${id}-idle`);

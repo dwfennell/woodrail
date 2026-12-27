@@ -284,6 +284,11 @@ export class ToyAudio {
     const { gain, tone } = MIX[name];
     const level = volume * gain;
     if (!ctx || !this.master || this.muted || document.hidden || level <= 0.001) return null;
+    // Stopped by the system (iOS: Siri, an alarm): what's started now would wait, and all sound together once it's back.
+    if ((ctx.state as string) === "interrupted") {
+      this.wake(0);
+      return null;
+    }
     const out = ctx.createGain();
     out.gain.value = level;
     const panner = ctx.createStereoPanner();

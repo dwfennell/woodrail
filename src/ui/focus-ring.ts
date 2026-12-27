@@ -16,3 +16,11 @@ export function installFocusRing(win: Target, root: { classList: { add(c: string
   }, { capture: true, passive: true });
   win.addEventListener("pointerdown", () => root.classList.remove(KBD_NAV), { capture: true, passive: true });
 }
+
+/**
+ * Does a Space pause the game? Not one a control took (`preventDefault`: the brand, a div that acts as a button), nor
+ * one on a control it works: a button, a link, a "More help" that opens.
+ */
+export function spacePauses(e: Pick<KeyboardEvent, "defaultPrevented" | "target">): boolean {
+  return !e.defaultPrevented && !(e.target as Partial<Element> | null)?.closest?.('button, summary, a, [role="button"]');
+}

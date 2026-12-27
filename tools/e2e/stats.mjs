@@ -27,11 +27,11 @@ const OUT = process.argv[2] ?? "e2e-out/stats";
 mkdirSync(OUT, { recursive: true });
 const STATS = "http://stats.test";
 process.env.VITE_STATS_URL = STATS;
-const { points } = await import(`${ROOT}/cloud/src/stats.ts`);
 const server = await createServer({ root: ROOT, configFile: `${ROOT}/vite.config.ts`, server: { port: 5396, strictPort: false }, logLevel: "error" });
 await server.listen();
 // (Through Vite: snapshots.ts imports its neighbours without extensions, as the Worker's bundler takes them.)
 const { parseSnapshot } = await server.ssrLoadModule(`${ROOT}/cloud/src/snapshots.ts`);
+const { points } = await server.ssrLoadModule("/cloud/src/stats.ts");
 const PAGE = server.resolvedUrls.local[0];
 const CHROMIUM = process.env.CHROMIUM_PATH ?? (existsSync("/opt/pw-browsers/chromium") ? "/opt/pw-browsers/chromium" : undefined);
 const b = await chromium.launch({ executablePath: CHROMIUM, headless: false, args: ["--headless=new", "--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });

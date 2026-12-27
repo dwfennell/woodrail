@@ -221,6 +221,35 @@ describe("backups", () => {
     expect(b.freeOne()).toBe(false);
   });
 
+  it("storage that takes nothing more (a newer tab's): no copy goes, and it says so each time", async () => {
+    const m = memory();
+    let shut = false;
+    const s = store();
+    const clock = { t: 0 };
+    const shutting = {
+      getItem: s.getItem,
+      setItem: (k: string, v: string) => {
+        if (shut) throw new Error("the railway is open in another tab");
+        s.setItem(k, v);
+      },
+      removeItem: (k: string) => {
+        if (!shut) s.removeItem(k);
+      },
+    };
+    const b = new BackupStore(shutting, K, () => clock.t);
+    for (let i = 1; i <= 3; i++) {
+      clock.t += 1000;
+      await b.take("g", keysOf(i), "load");
+    }
+    const was = new Map(m);
+    shut = true;
+    expect(b.freeOne()).toBe(false);
+    expect(await b.take("g", keysOf(9), "kept")).toBeNull();
+    expect(m).toEqual(was);
+    shut = false;
+    expect([b.freeOne(), b.freeOne(), b.freeOne()]).toEqual([true, true, false]);
+  });
+
   it("a copy that doesn't come back as written isn't kept; one changed in storage doesn't read", async () => {
     const m = memory();
     const b = new BackupStore(

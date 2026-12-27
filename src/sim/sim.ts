@@ -658,6 +658,8 @@ export class Sim {
     if (this.decks.rides.size > 0 && this.decks.riding(t)) return false;
     t.speed = 0;
     t.turnback = TURNBACK_TICKS;
+    // (A new wait of its own: not the one it had behind another train.)
+    this.endBehind.delete(trainKey(t));
     t.lastTurn = { cause: "stop", pieceId, tick: this.ticks };
     return true;
   }
@@ -1561,6 +1563,8 @@ export class Sim {
       train.speed = 0;
       if (train.turnback < 0) {
         train.turnback = TURNBACK_TICKS;
+        // (A new wait of its own: not one it had behind another train, given up since.)
+        this.endBehind.delete(trainKey(train));
         train.lastTurn = { cause: status === ADV_BUFFER ? "buffer" : "open-end", pieceId: train.bogies[0].pieceId, tick: this.ticks };
       }
       this.events.push({ kind: "buffer", trainId: train.id });

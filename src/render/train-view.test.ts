@@ -134,3 +134,23 @@ describe("a car's matrices, composed only where it moves", () => {
     check();
   });
 });
+
+describe("a new world", () => {
+  it("draws its own cars, not the last world's for the same ids", async () => {
+    await loadBlenderModels();
+    const { createSnapshot, CAR_BY_INDEX } = await import("../sim");
+    const view = new TrainView(stableMaterials());
+    const snap = createSnapshot(4);
+    snap.count = 1;
+    snap.ids[0] = 2;
+    snap.trainIds[0] = 1;
+    snap.kinds[0] = CAR_BY_INDEX.indexOf("hopper");
+    view.update(snap, 1 / 30);
+    expect(view.carObject(2)!.userData.carKind).toBe("hopper");
+    view.clear();
+    expect(view.group.children).toHaveLength(0);
+    snap.kinds[0] = CAR_BY_INDEX.indexOf("passenger");
+    view.update(snap, 1 / 30);
+    expect(view.carObject(2)!.userData.carKind).toBe("passenger");
+  });
+});

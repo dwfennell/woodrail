@@ -142,13 +142,9 @@ function moveOf(plan: SwapPlan, a: number, b: number): PlannedMove | null {
 
 /**
  * `nextFrom`, run on while the moves it names are the same train's going forward: one longer move (it runs through
- * without stopping at each piece the plan rests at). Ends at the train's target, so it calls there.
+ * without stopping at each piece the plan rests at), and the state it leads to. Ends at the train's target, so it calls
+ * there.
  */
-export function runFrom(plan: SwapPlan, at: number, targets: readonly number[], order: readonly number[], most = 24): PlannedMove | null {
-  return runFromAt(plan, at, targets, order, most)?.m ?? null;
-}
-
-/** `runFrom`, and the state its move leads to. */
 export function runFromAt(plan: SwapPlan, at: number, targets: readonly number[], order: readonly number[], most = 24): { m: PlannedMove; s: number } | null {
   const m = nextFrom(plan, at, targets, order);
   if (!m) return null;

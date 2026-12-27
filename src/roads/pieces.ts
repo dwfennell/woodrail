@@ -75,8 +75,6 @@ for (const p of ROAD_PIECES) {
   byId.set(p.id, p);
 }
 
-export const roadPieceDef = (id: RoadPieceId): RoadPieceDef => byId.get(id)!;
-
 /** The road byte's bit for an auto road: a square that takes its shape from the roads around it. */
 export const AUTO_ROAD = 32;
 

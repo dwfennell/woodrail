@@ -51,5 +51,6 @@ its hiss), what jumps out held to 3 dB over the rest, the end crossfaded into th
 
 ## 5. Gotchas
 - **iOS:** the context must be created or resumed in a gesture: keep the pointerdown, pointerup and keydown listeners.
+  While the system has it stopped ("interrupted": Siri, an alarm), one-shots are let go: saved up, they'd all sound at once.
 - A pitched sound isn't varied in pitch (`vary` is for wood only).
 - A page driven by automation fetches no clips and is silent (`navigator.webdriver`).

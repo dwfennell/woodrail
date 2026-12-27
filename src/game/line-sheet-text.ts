@@ -1,8 +1,9 @@
-import { CARGO, GOODS_ICON, type CargoKind } from "../economy";
+import { CARGO, goodsName, GOODS_ICON, type CargoKind } from "../economy";
 import type { StopPlan } from "./route-plan-text";
+import { mid } from "../i18n";
 
 /** A good in a sentence: its icon and lower-case name ("🪵 logs"). */
-export const goodWords = (k: CargoKind): string => `${GOODS_ICON[k]} ${CARGO[k].label.toLowerCase()}`;
+export const goodWords = (k: CargoKind): string => `${GOODS_ICON[k]} ${mid(goodsName(k))}`;
 
 /**
  * What an open stop does, as sentences for the line sheet: "Drops 🪵 logs from Forest yard 2" (the nearest stop before

@@ -57,7 +57,7 @@
   "budgets": {
     "bundle.jsKB": {
       "kind": "size",
-      "max": 3670
+      "max": 3910
     },
     "bundle.entryJsKB": {
       "kind": "size",

@@ -77,13 +77,16 @@ describe("startUpdateCheck", () => {
     fire(win.listeners, "focus");
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(1);
-    // Hidden doesn't count. (The timer's own check lands just past the gap: that's the second fetch.)
+    // Hidden doesn't count, nor does the timer's own check then, just past the gap.
     doc.visibilityState = "hidden";
     await vi.advanceTimersByTimeAsync(2000);
     fire(doc.listeners, "visibilitychange");
     await flush();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
     doc.visibilityState = "visible";
+    fire(doc.listeners, "visibilitychange");
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     // Past another gap, a new build turns up.
     remote = { build: "next" };
     await vi.advanceTimersByTimeAsync(MIN_GAP_MS);
@@ -114,6 +117,32 @@ describe("startUpdateCheck", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it("a hidden tab finds nothing out, however long; looked at again, it does at once", async () => {
+    const onNewVersion = vi.fn();
+    startUpdateCheck({ currentBuild: "old", onNewVersion });
+    doc.visibilityState = "hidden";
+    await vi.advanceTimersByTimeAsync(MIN_GAP_MS * 5);
+    expect(fetchMock).not.toHaveBeenCalled();
+    doc.visibilityState = "visible";
+    fire(doc.listeners, "visibilitychange");
+    await flush();
+    expect(onNewVersion).toHaveBeenCalledExactlyOnceWith("new");
+  });
+
+  it("hidden while the answer's on its way: said once it's looked at again, not before, with no wait", async () => {
+    const onNewVersion = vi.fn();
+    startUpdateCheck({ currentBuild: "old", onNewVersion });
+    fire(win.listeners, "focus");
+    doc.visibilityState = "hidden";
+    await flush();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(onNewVersion).not.toHaveBeenCalled();
+    doc.visibilityState = "visible";
+    fire(doc.listeners, "visibilitychange");
+    await flush();
+    expect(onNewVersion).toHaveBeenCalledExactlyOnceWith("new");
+  });
+
   it("ignores fetch errors and bad answers, and tries again later", async () => {
     const onNewVersion = vi.fn();
     startUpdateCheck({ currentBuild: "old", onNewVersion });
@@ -135,12 +164,15 @@ describe("startUpdateCheck", () => {
 
 describe("updateQuietly", () => {
   it("takes a new build at once on the bare title screen", () => {
-    expect(updateQuietly({ playing: false, titleShown: true, sheetOpen: false })).toBe(true);
+    expect(updateQuietly({ playing: false, titleShown: true, sheetOpen: false, elsewhere: false })).toBe(true);
+  });
+  it("offers it instead where a newer tab has the railway: loading again would take it from that one", () => {
+    expect(updateQuietly({ playing: false, titleShown: true, sheetOpen: false, elsewhere: true })).toBe(false);
   });
   it("offers Update instead in play, or with Your games or the new-game page open", () => {
-    expect(updateQuietly({ playing: true, titleShown: false, sheetOpen: false })).toBe(false);
-    expect(updateQuietly({ playing: false, titleShown: true, sheetOpen: true })).toBe(false);
+    expect(updateQuietly({ playing: true, titleShown: false, sheetOpen: false, elsewhere: false })).toBe(false);
+    expect(updateQuietly({ playing: false, titleShown: true, sheetOpen: true, elsewhere: false })).toBe(false);
     // (Neither playing nor the title: a game still loading.)
-    expect(updateQuietly({ playing: false, titleShown: false, sheetOpen: false })).toBe(false);
+    expect(updateQuietly({ playing: false, titleShown: false, sheetOpen: false, elsewhere: false })).toBe(false);
   });
 });

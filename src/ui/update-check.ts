@@ -1,5 +1,5 @@
 // Tells a running game that a newer build has been deployed: it reads version.json (written by `vite build`) when
-// the tab comes back into view, never more than every few minutes, and costs nothing in between.
+// the tab comes back into view, never more than every few minutes, and costs nothing in between nor while it's hidden.
 
 /** At most one check this often (ms). */
 export const MIN_GAP_MS = 10 * 60 * 1000;
@@ -24,15 +24,16 @@ export function isNewer(current: string, fetched: VersionInfo | null | undefined
 
 /**
  * A newer build found: take it at once, with no ask? Only on the title screen with nothing open over it (Your games, the
- * new-game page): no game to save, and nothing the player was in the middle of. In play, Update is offered instead.
+ * new-game page): no game to save, and nothing the player was in the middle of. In play, Update is offered instead, and
+ * where a newer tab has the railway (`elsewhere`: `persist/page-claim.ts`): this page loading again would take it back.
  */
-export function updateQuietly(at: { playing: boolean; titleShown: boolean; sheetOpen: boolean }): boolean {
-  return !at.playing && at.titleShown && !at.sheetOpen;
+export function updateQuietly(at: { playing: boolean; titleShown: boolean; sheetOpen: boolean; elsewhere: boolean }): boolean {
+  return !at.playing && at.titleShown && !at.sheetOpen && !at.elsewhere;
 }
 
 export interface UpdateCheckOptions {
   currentBuild: string;
-  /** Called once, with the new build's id. */
+  /** Called once, with the new build's id, and only with the page in view. */
   onNewVersion: (build: string) => void;
 }
 
@@ -59,22 +60,29 @@ export function startUpdateCheck({ currentBuild, onNewVersion }: UpdateCheckOpti
       if (!res.ok) return;
       const info = (await res.json()) as VersionInfo;
       if (done || !isNewer(currentBuild, info)) return;
+      // (Hidden as the answer came: asked again as soon as it's looked at.)
+      if (hidden()) {
+        last = null;
+        return;
+      }
       stop();
       onNewVersion(info.build as string);
     } catch {
       // Offline, or no version.json here: try again next time.
     }
   }
+  const hidden = (): boolean => document.visibilityState === "hidden";
   function onVisible(): void {
-    if (document.visibilityState === "visible") void check();
+    if (!hidden()) void check();
   }
   function onFocus(): void {
     void check();
   }
-  // One check after a while, for a tab that stays in view; each one books the next.
+  // One check after a while, for a tab that stays in view; each one books the next. Hidden, it isn't made: a forgotten
+  // tab would load itself again behind the one being played. It's due, then, as the tab comes back into view.
   const later = (): void => {
     timer = window.setTimeout(() => {
-      void check();
+      if (!hidden()) void check();
       if (!done) later();
     }, MIN_GAP_MS);
   };
