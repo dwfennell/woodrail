@@ -269,10 +269,12 @@ input, textarea, [contenteditable="true"] { -webkit-user-select: text; user-sele
 .depot-stock:has(> .depot-good) { align-self: stretch; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
 .depot-stock > :is(.depot-note, .depot-needs), .depot-stock > .depot-good:nth-last-child(1 of .depot-good):nth-child(odd of .depot-good) { grid-column: 1 / -1; }
 .depot-sep { display: none; }
-.depot-good { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 4px 6px; padding: 7px 10px 9px; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); text-align: left; font-weight: 800; color: var(--wood-ink); }
-.depot-good > .ledger-bar { display: block; align-self: center; }
-.depot-good > .ledger-bar:last-child { grid-column: 1 / -1; }
-.depot-good > .depot-wagon { justify-self: end; }
+/* (Two rows that size themselves: name and count, bar and wagon. In shared columns a long wagon's name squeezed the good's out of its tile, in German most.) */
+.depot-good { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; padding: 7px 10px 9px; border-radius: 8px; background: var(--maple); box-shadow: var(--tile-face), var(--tile-drop); text-align: left; font-weight: 800; color: var(--wood-ink); }
+.depot-good-name { flex: 1 1 65%; min-width: min-content; }
+.depot-good > .ledger-bar { display: block; flex: 1 1 35%; align-self: center; }
+.depot-good > .ledger-bar:last-child { flex-basis: 100%; }
+.depot-good > .depot-wagon { margin-left: auto; }
 .depot-good .ledger-fill { display: block; }
 .depot-wagon { font-size: 12px; font-weight: 700; color: var(--wood-ink-soft); }
 /* A train standing here with the wrong wagons: what it needs, on its own line. */
