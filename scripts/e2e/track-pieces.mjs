@@ -45,10 +45,12 @@ function helpers(ctx, p) {
 /**
  * Open ground for piece `type` with a leg (`legTypes` off each end, from the piece outward) as the tray lays it facing
  * away from the camera (turned an eighth at a time till there's room), the view framed on it: { x, z, heading }.
+ * `row`: that many straights in a line through the spot may be laid there too, by the game's own rule (the search's
+ * points alone passed a line whose edge was over a river's bank: CI, 2026-12-27).
  */
-async function roomFor(p, type, legTypes, frameMm = 640) {
+async function roomFor(p, type, legTypes, frameMm = 640, row = 0) {
   const spot = await p.evaluate(
-    async ([type, legTypes, frameMm]) => {
+    async ([type, legTypes, frameMm, row]) => {
       const w = window.woodrail;
       const { frameDistance } = await import("/src/game/camera-director.ts");
       const { poseForCentre } = await import("/src/editor/editor.ts");
@@ -84,19 +86,21 @@ async function roomFor(p, type, legTypes, frameMm = 640) {
       };
       const off = new w.camera.position.constructor().subVectors(w.camera.position, w.controls.target);
       const theta0 = Math.atan2(off.x, off.z);
+      const rowFits = (x, z, heading) =>
+        Array.from({ length: row }, (_, k) => (k - row / 2) * 216).every((d) => !it.placeWhyIgnoring("straight-216", false, { x: x + d * Math.cos(heading), z: z + d * Math.sin(heading), heading }, 0, -1));
       let o = null;
       let theta = null;
       for (let k = 0; k < 8 && !o; k++) {
         const th = theta0 + (k * Math.PI) / 4;
         const along = Math.round(Math.atan2(-Math.cos(th), -Math.sin(th)) / (Math.PI / 4)) * (Math.PI / 4);
-        o = await window.__openGround(footprint(along + (it.trayTurns * Math.PI) / 4), { pieceGap: 400, onMat: true });
+        o = await window.__openGround(footprint(along + (it.trayTurns * Math.PI) / 4), { pieceGap: 400, onMat: true, ok: (x, z) => rowFits(x, z, along) });
         if (o) (theta = k === 0 ? null : th), (o.heading = along);
       }
       if (!o) return null;
       w.director.glideTo(w.controls.target.clone().set(o.x, 0, o.z), frameDistance(frameMm, w.camera.fov, w.camera.aspect), { duration: 0.3, ...(theta === null ? {} : { theta }) });
       return o;
     },
-    [type, legTypes, frameMm],
+    [type, legTypes, frameMm, row],
   );
   return spot;
 }
@@ -387,7 +391,7 @@ export async function splicePointsGroup(f, check) {
   const h = helpers(f.ctx, p);
   const { dragPointsOnto } = await import("./lib/points-onto-line.mjs");
   await p.keyboard.press("Escape");
-  const spot = await roomFor(p, "straight-216", ["straight-216", "straight-216"], 900);
+  const spot = await roomFor(p, "straight-216", ["straight-216", "straight-216"], 900, 5);
   if (!spot) throw new Error("splice-points: no open ground for a line");
   await h.still().catch(() => {});
   await h.settled();

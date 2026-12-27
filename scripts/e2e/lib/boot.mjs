@@ -203,6 +203,19 @@ export function boot(name, opts = {}) {
         );
         if (!there) return false;
         await still(p, selector, text, 15000);
+        // (Past the cards' guard: a tap on a button that came up or moved within 150 ms is dropped, as for a finger that
+        // meant what was there before (src/ui/moved-buttons.ts). Two frames standing still can be sooner than that.)
+        await e2e.until(
+          p,
+          ({ selector, text }) => {
+            const el = [...document.querySelectorAll(selector)].find((e) => e.getBoundingClientRect().width > 0 && !e.closest("[hidden]") && (!text || e.textContent.includes(text)));
+            const b = el?.closest("button");
+            const t = b ? window.woodrail?.hud?.buttonMovedAt?.get(b) : undefined;
+            return t === undefined || performance.now() - t >= 200;
+          },
+          { selector, text },
+          10000,
+        );
         // (Found again: a card redraws a row when what it shows changes, and the one found before may have gone.)
         const at = await p.evaluate(
           ({ selector, text }) => {
