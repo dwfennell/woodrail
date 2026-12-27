@@ -1158,7 +1158,7 @@ async function routesPage({ third = false } = {}) {
     await p.evaluate((sel) => { const b = document.querySelector(sel); if (b?.closest(".route-stops")) b.scrollIntoView({ block: "nearest", inline: "nearest" }); }, sel);
     await where();
     // (Its box the same on two reads running, no animation on it or above it (lib/still.mjs); then past the guard's
-    // 150 ms (CARD_MOVED_MS in hud.ts, from when the card last moved it: the game's own record, `buttonMovedAt`).)
+    // 150 ms (CARD_MOVED_MS in moved-buttons.ts, from when the card last moved it: the game's own record, `buttonMovedAt`).)
     await standsStill(p, sel);
     await e2e.until(
       p,

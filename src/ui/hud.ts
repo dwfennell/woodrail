@@ -32,6 +32,7 @@ import { say, tr } from "../i18n";
 import { WIKI_URL } from "./wiki-link";
 import type { EscSheet } from "./esc-sheets";
 import { landCardKey, renderLandCard, type LandAct, type LandView } from "./land-card";
+import { MovedButtons } from "./moved-buttons";
 import type { SparkView } from "../game/spark-text";
 
 export interface HudHandlers {
@@ -215,8 +216,6 @@ const soundWords = (muted: boolean): string => (muted ? tr("Sound: off") : tr("S
 
 
 
-/** A tap coming down this soon after a card changed size is dropped (see the cards' ResizeObserver). */
-const CARD_MOVED_MS = 150;
 /** The help card's tips drawn with tray pictures: the picture's key, and the tip's art. */
 const HELP_ART: Record<string, string> = { "piece:curve-large": ".art-build", "train:Full train": ".art-run" };
 
@@ -476,7 +475,7 @@ export class Hud {
           "pointerdown",
           (e) => {
             const b = (e.target as HTMLElement).closest("button");
-            this.tapOnMovedCard = !!b && performance.now() - (this.buttonMovedAt.get(b) ?? -Infinity) < CARD_MOVED_MS;
+            this.tapOnMovedCard = !!b && this.buttonMovedAt.justMoved(b, performance.now());
           },
           true,
         );
@@ -1924,23 +1923,12 @@ export class Hud {
   }
 
 
-  /**
-   * Where each of a card's buttons was when the card last changed size, and when one last moved (more than a few px)
-   * with it; whether the tap now coming down is on one that just moved. Read when a card's size changes, not per frame.
-   */
-  private readonly buttonAt = new WeakMap<Element, { x: number; y: number }>();
-  private readonly buttonMovedAt = new WeakMap<Element, number>();
+  /** When each of the cards' buttons last moved (read when a card's size changes, not per frame), and whether the tap now coming down is on one that just did. */
+  private readonly buttonMovedAt = new MovedButtons();
   private tapOnMovedCard = false;
 
   private noteMovedButtons(card: HTMLElement): void {
-    const now = performance.now();
-    for (const b of card.querySelectorAll("button")) {
-      const r = b.getBoundingClientRect();
-      const was = this.buttonAt.get(b);
-      // (Shown for the first time, or come into place as the card opened: moved, as far as a finger's concerned.)
-      if (!was || Math.abs(r.left - was.x) > 6 || Math.abs(r.top - was.y) > 6) this.buttonMovedAt.set(b, now);
-      this.buttonAt.set(b, { x: r.left, y: r.top });
-    }
+    this.buttonMovedAt.note(card, card.querySelectorAll("button"), performance.now());
   }
 
   /** The engine card has just opened (see `showEngineCard`): what's drawn into it from outside goes in at once. */
