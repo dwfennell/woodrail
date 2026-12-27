@@ -481,6 +481,8 @@ export class TownCardController {
     const town = game.landscape.towns.find((t) => t.id === d.townId)?.name ?? "The town";
     hud.toast(`${town} has a ${name.toLowerCase()} now${plan.moves.length ? `: ${plan.moves.length} house${plan.moves.length === 1 ? "" : "s"} moved along` : ""}`, false, 3600);
     audio.news("done");
+    // (Opened afresh, still on Station, where the upgrade was tapped.)
+    this.view.want = { depot: d.id, tab: "station" };
     interaction.openDepotCard(d.id);
     this.host.scheduleSave();
   }
