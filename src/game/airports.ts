@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { AIRPORT_LOUNGE, type DepotState } from "../economy";
 import type { Pose } from "../track";
 import { depotPoint } from "./harbours";
@@ -166,8 +167,8 @@ export function planePose(pose: Pose, y: number, phase: PlanePhase): { x: number
 /** What an airport's card says, in a few short lines. */
 export function airportLines(d: DepotState, next: number | null): string[] {
   const lines: string[] = [];
-  lines.push(next === null ? "⏱ A plane is on its way" : `⏱ Next plane in ${Math.floor(next / 60)}:${String(Math.floor(next % 60)).padStart(2, "0")}`);
-  lines.push(`🧑 Waiting to fly: ${d.flyers} of ${AIRPORT_LOUNGE} · each pays ${AIRPORT_FARE} coins`);
-  lines.push(d.waiting > 0 ? `🧑 Visitors for a train: ${d.waiting} · they pay ${VISITOR_BONUS}× fares` : "🧑 Each plane leaves visitors for your trains");
+  lines.push(next === null ? tr("⏱ A plane is on its way") : tr("⏱ Next plane in {time}", { time: `${Math.floor(next / 60)}:${String(Math.floor(next % 60)).padStart(2, "0")}` }));
+  lines.push(tr("🧑 Waiting to fly: {n} of {most} · each pays {coins} coins", { n: d.flyers, most: AIRPORT_LOUNGE, coins: AIRPORT_FARE }));
+  lines.push(d.waiting > 0 ? tr("🧑 Visitors for a train: {n} · they pay {times}× fares", { n: d.waiting, times: VISITOR_BONUS }) : tr("🧑 Each plane leaves visitors for your trains"));
   return lines;
 }

@@ -1,3 +1,4 @@
+import { msg, type Msg, say, tr } from "../i18n";
 import { Matrix4, type Group, type Vector3 } from "three";
 import { ROAD_MARGIN, topologyOf, trainLength } from "../economy/sections";
 import type { Editor } from "../editor/editor";
@@ -49,10 +50,10 @@ export const STROKE_PX = 24;
 /** A preview's arrow is at least this long on screen (px). */
 const ARROW_MIN_PX = 26;
 /** Said when a signal faces each way on a joint already. */
-export const SIGNAL_THERE = "There's a signal each way there already";
-export const ONE_WAY_PLACED = "One-way signal placed. Tap here to turn it round";
-const ONE_WAY_HINT_TOUCH = "Tap the track: the arrow shows the way it faces · tap it again to turn it round · or draw along the track";
-const ONE_WAY_HINT_MOUSE = "Click the track: the arrow shows the way it faces · R or a click on it turns it round · or draw along the track";
+export const SIGNAL_THERE = msg("There's a signal each way there already");
+export const ONE_WAY_PLACED = msg("One-way signal placed. Tap here to turn it round");
+const ONE_WAY_HINT_TOUCH = msg("Tap the track: the arrow shows the way it faces · tap it again to turn it round · or draw along the track");
+const ONE_WAY_HINT_MOUSE = msg("Click the track: the arrow shows the way it faces · R or a click on it turns it round · or draw along the track");
 /** The joints near a pointer (`jointsNear`): indexes into `jointPoints`, and their distances on screen. */
 const NEAR_MAX = 16;
 const nearI = new Int32Array(NEAR_MAX);
@@ -95,12 +96,12 @@ export function signalStylesFor(game: boolean, learned: ReadonlySet<string>): re
 export function nextStyle(style: SignalStyle, styles: readonly SignalStyle[]): SignalStyle {
   return styles[(styles.indexOf(style) + 1) % styles.length];
 }
-const STYLE_NAMES: Record<SignalStyle, string> = { plain: "Lamps", semaphore: "Semaphore", "colour-light": "Colour light" };
+const STYLE_NAMES: Record<SignalStyle, Msg> = { plain: msg("Lamps"), semaphore: msg("Semaphore"), "colour-light": msg("Colour light") };
 /** A signal's modes on its card, in `SIGNAL_MODES`' order. */
-const MODES: readonly { label: string; title: string; lamps: readonly ("red" | "green")[] }[] = [
-  { label: "Auto", title: "Red while a train is on the line ahead, else green", lamps: ["red", "green"] },
-  { label: "Always red", title: "Stop every train here", lamps: ["red"] },
-  { label: "Always green", title: "Let trains past whatever is ahead. They still keep their distance and never bump", lamps: ["green"] },
+const MODES: readonly { label: Msg; title: Msg; lamps: readonly ("red" | "green")[] }[] = [
+  { label: msg("Auto||a signal that works by itself"), title: msg("Red while a train is on the line ahead, else green"), lamps: ["red", "green"] },
+  { label: msg("Always red"), title: msg("Stop every train here"), lamps: ["red"] },
+  { label: msg("Always green"), title: msg("Let trains past whatever is ahead. They still keep their distance and never bump"), lamps: ["green"] },
 ];
 
 /**
@@ -228,7 +229,7 @@ export class SignalHand {
    */
   private onJoint(a: number, b: number, kind: AimKind, sx: number, sz: number, flip: boolean): { at: number; both: boolean; why: string | null } {
     const layout = this.host.game.layout;
-    if (this.jointInTunnel(a)) return { at: -1, both: false, why: SIGNAL_DARK };
+    if (this.jointInTunnel(a)) return { at: -1, both: false, why: say(SIGNAL_DARK) };
     if (typeof kind === "number") {
       const lone = !layout.signalPartner(kind);
       const fits = (at: number) => this.setFits(kind, at);
@@ -249,9 +250,9 @@ export class SignalHand {
       const m = L.signalAt(at);
       return !!m && m.id !== moving && L.signalPartner(moving)?.id !== m.id;
     };
-    if (taken(a) && taken(b)) return SIGNAL_THERE;
+    if (taken(a) && taken(b)) return say(SIGNAL_THERE);
     const open = !taken(a) ? a : b;
-    return hasRoom(L, open) ? SIGNAL_THERE : noRoomAt(L, open);
+    return hasRoom(L, open) ? say(SIGNAL_THERE) : noRoomAt(L, open);
   }
 
   /**
@@ -447,7 +448,7 @@ export class SignalHand {
     if (!this.signalReady || !this.signalOneWay) return false;
     this.toolFlip = !this.toolFlip;
     if (this.hoverAt) this.hover(this.hoverAt.x, this.hoverAt.y);
-    else this.host.hud.toast("Direction flipped for next one-way signal", false, 1800);
+    else this.host.hud.toast(tr("Direction flipped for next one-way signal"), false, 1800);
     return true;
   }
 
@@ -508,10 +509,10 @@ export class SignalHand {
       // (A placed one taken back to the tray: taken away.)
       if (m.overTray && m.moving !== -1) {
         ed.removeSignalSet(m.moving);
-        this.host.hud.toast("Back in the box");
+        this.host.hud.toast(tr("Back in the box"));
       } else if (!m.overTray) {
         if (m.why) this.refuseNear(m.why, m.lx, m.ly, m.moving !== -1 ? m.moving : m.oneWay ? "one-way" : "pair");
-        else this.host.hud.toast("Drop it onto the track");
+        else this.host.hud.toast(tr("Drop it onto the track"));
       }
       return;
     }
@@ -520,23 +521,23 @@ export class SignalHand {
       // (A new one-way signal: alone, facing the way its arrow showed; the toast turns it round, as a moved one's does.)
       if (m.oneWay) {
         id = ed.addSignals([m.target])[0] ?? -1;
-        if (id !== -1) this.offerTurn(id, ONE_WAY_PLACED);
+        if (id !== -1) this.offerTurn(id, say(ONE_WAY_PLACED));
         return;
       }
       // (A new one: a pair, one each way on the joint (the user: lights "on both sides of the track"), as one undo step.)
       const ids = ed.addSignals(m.both ? this.pairOf(m.target) : [m.target]);
       id = ids[0] ?? -1;
       if (id === -1) return;
-      this.host.hud.toast(ids.length > 1 ? "Signals placed, one each way" : "Signal placed", false, 2400);
+      this.host.hud.toast(ids.length > 1 ? tr("Signals placed, one each way") : tr("Signal placed"), false, 2400);
       return;
     }
     if (g.layout.getSignal(id)?.at !== m.target) ed.moveSignal(id, m.target);
     // (A set moved together: one each way, nothing to turn round.)
     if (g.layout.signalPartner(id)) {
-      this.host.hud.toast("Signals moved, both together", false, 2400);
+      this.host.hud.toast(tr("Signals moved, both together"), false, 2400);
       return;
     }
-    this.offerTurn(id, "Signal moved. Tap here to turn it round");
+    this.offerTurn(id, tr("Signal moved. Tap here to turn it round"));
   }
 
   /** The flip chip: the finger was busy while it was held, so it's offered now, on a toast a tap turns it round with. */
@@ -549,7 +550,7 @@ export class SignalHand {
     if (!this.host.game.layout.getSignal(id)) return false;
     const cramped = this.turnRoomless(id);
     if (cramped) this.host.hud.refuse(cramped);
-    else if (!this.host.editor().turnSignal(id)) this.host.hud.toast("A signal faces that way here already");
+    else if (!this.host.editor().turnSignal(id)) this.host.hud.toast(tr("A signal faces that way here already"));
     else return true;
     return false;
   }
@@ -631,10 +632,10 @@ export class SignalHand {
     this.host.onArmed(oneWay ? ONE_WAY_SIGNAL_ITEM : SIGNAL_ITEM);
     if (oneWay && !this.oneWayHinted) {
       this.oneWayHinted = true;
-      this.host.hud.toast(this.host.isTouch() ? ONE_WAY_HINT_TOUCH : ONE_WAY_HINT_MOUSE, false, 4200);
+      this.host.hud.toast(say(this.host.isTouch() ? ONE_WAY_HINT_TOUCH : ONE_WAY_HINT_MOUSE), false, 4200);
     } else if (!oneWay && !this.signalHinted) {
       this.signalHinted = true;
-      this.host.hud.toast("Tap the track to put a signal there · tap Signal again to stop", false, 3200);
+      this.host.hud.toast(tr("Tap the track to put a signal there · tap Signal again to stop"), false, 3200);
     }
   }
 
@@ -705,18 +706,18 @@ export class SignalHand {
     const a = aimed ?? this.toolAim(x, y);
     if (a.turn !== -1) {
       if (a.why) this.host.hud.refuse(a.why);
-      else if (this.turn(a.turn)) this.host.hud.toast("Turned round", false, 1600);
+      else if (this.turn(a.turn)) this.host.hud.toast(tr("Turned round"), false, 1600);
       g.invalidate();
       return;
     }
     if (a.at === -1) {
       if (a.why) this.refuseNear(a.why, x, y, this.signalOneWay ? "one-way" : "pair");
-      else this.host.hud.toast("Tap the track to put a signal there");
+      else this.host.hud.toast(tr("Tap the track to put a signal there"));
       return;
     }
     if (this.signalOneWay) {
       const id = this.host.editor().addSignals([a.at])[0] ?? -1;
-      if (id !== -1) this.offerTurn(id, ONE_WAY_PLACED);
+      if (id !== -1) this.offerTurn(id, say(ONE_WAY_PLACED));
     } else this.host.editor().addSignals(a.both ? this.pairOf(a.at) : [a.at]);
     g.invalidate();
   }
@@ -809,7 +810,7 @@ export class SignalHand {
       return;
     }
     const ats = m.ats.filter((at) => !this.jointInTunnel(at));
-    if (ats.length < m.ats.length) this.host.hud.toast(SIGNAL_DARK);
+    if (ats.length < m.ats.length) this.host.hud.toast(say(SIGNAL_DARK));
     if (ats.length > 0) this.host.editor().addSignals(m.oneWay ? ats : ats.flatMap((at) => this.pairOf(at)));
   }
 
@@ -876,13 +877,13 @@ export class SignalHand {
     }
     // (Which way it guards is the chevron on the ground by its post, lit as it is; the title says what it shows now.)
     const waits = this.markWaits(m.at);
-    this.host.hud.showPieceCard(false, this.markTitle(id), false, false, false, waits ? "" : "Too short for a train to wait here");
+    this.host.hud.showPieceCard(false, this.markTitle(id), false, false, false, waits ? "" : tr("Too short for a train to wait here"));
     this.host.hud.setPieceDetailWarn(!waits);
     // Remove, said plainly (the user: "there doesn't seem to be a way to remove signals"): the set, one undo step.
     const pair = !!g.layout.signalPartner(id);
-    this.host.hud.setDeleteLabel(pair ? "Remove signals" : "Remove signal", pair ? "Take this signal and the one facing the other way off the track (Del)" : "Take this signal off the track (Del)");
+    this.host.hud.setDeleteLabel(pair ? tr("Remove signals") : tr("Remove signal"), pair ? tr("Take this signal and the one facing the other way off the track (Del)") : tr("Take this signal off the track (Del)"));
     // How it works (the user: "auto or forced on or off"): Auto, Always red (a tap holds it so too), Always green.
-    this.host.hud.showSignalModes(MODES, SIGNAL_MODES.indexOf(m.mode), (i) => {
+    this.host.hud.showSignalModes(MODES.map((x) => ({ label: say(x.label), title: say(x.title), lamps: x.lamps })), SIGNAL_MODES.indexOf(m.mode), (i) => {
       g.sim.setMarkMode(id, SIGNAL_MODES[i]);
       this.host.onSwitched();
       g.invalidate();
@@ -891,14 +892,14 @@ export class SignalHand {
     // (A pair's Turn round had nowhere to go: the other way is its partner's. It offers One way only: this one kept,
     // its partner taken off. A lone one turns round, or gets a partner with Both ways.)
     const levers = pair
-      ? [{ label: "One way only", title: "Keep this signal, facing the way it does; take off the one facing the other way" }]
+      ? [{ label: tr("One way only"), title: tr("Keep this signal, facing the way it does; take off the one facing the other way") }]
       : [
-          { label: "Turn round", title: "Guard trains going the other way" },
-          { label: "Both ways", title: "Add a signal facing the other way on this joint" },
+          { label: tr("Turn round"), title: tr("Guard trains going the other way") },
+          { label: tr("Both ways"), title: tr("Add a signal facing the other way on this joint") },
         ];
     const styles = this.host.styles?.() ?? STYLES;
-    const looks = styles.includes("colour-light") ? "Lamps, semaphore or colour light" : "Lamps or semaphore";
-    this.host.hud.showLevers([...levers, { label: `Look: ${STYLE_NAMES[m.style]} ▸`, title: `${looks}: a tap shows the next` }], (i) => {
+    const looks = styles.includes("colour-light") ? tr("Lamps, semaphore or colour light: a tap shows the next") : tr("Lamps or semaphore: a tap shows the next");
+    this.host.hud.showLevers([...levers, { label: tr("Look: {style} ▸", { style: say(STYLE_NAMES[m.style]) }), title: looks }], (i) => {
       const what = i === levers.length ? "look" : pair ? "one-way" : i === 0 ? "turn" : "both";
       if (what === "one-way") {
         const partner = g.layout.signalPartner(id);
@@ -906,7 +907,7 @@ export class SignalHand {
       } else if (what === "turn") {
         const cramped = this.turnRoomless(id);
         if (cramped) this.host.hud.refuse(cramped);
-        else if (!this.host.editor().turnSignal(id)) this.host.hud.toast("A signal faces that way here already");
+        else if (!this.host.editor().turnSignal(id)) this.host.hud.toast(tr("A signal faces that way here already"));
       } else if (what === "both") {
         const other = g.layout.joinedConnector(m.at);
         if (other !== -1 && !hasRoom(g.layout, other)) this.host.hud.refuse(noRoomAt(g.layout, other));
@@ -925,24 +926,24 @@ export class SignalHand {
     const w = g.sim.markWhy(id);
     switch (w.why) {
       case "held":
-        return "Signal · red: held here";
+        return tr("Signal · red: held here");
       case "forced":
-        return "Signal · green: always";
+        return tr("Signal · green: always");
       case "train":
-        return "Signal · red: a train is on the line ahead";
+        return tr("Signal · red: a train is on the line ahead");
       case "turn":
-        return "Signal · red: a train waits here for its turn";
+        return tr("Signal · red: a train waits here for its turn");
       case "points":
-        return "Signal · red: a train's way through the points isn't set";
+        return tr("Signal · red: a train's way through the points isn't set");
       default: {
         // (Too close behind points for a train to wait at, clear of them: trains run on past it to the next place they
         // can (routing redesign §4.4). Said for the trains on the track; with none, for an engine alone.)
         const lengths = [...g.sim.trains()].map((t) => trainLength(t));
         if (lengths.length === 0) lengths.push(CAR_SPECS.engine.length);
         const short = lengths.filter((l) => w.room < l + ROAD_MARGIN).length;
-        if (short === lengths.length) return "Signal · green: too close to the points for a train to wait here";
-        if (short > 0) return "Signal · green: too close to the points for long trains to wait here";
-        return "Signal · green: the line ahead is clear";
+        if (short === lengths.length) return tr("Signal · green: too close to the points for a train to wait here");
+        if (short > 0) return tr("Signal · green: too close to the points for long trains to wait here");
+        return tr("Signal · green: the line ahead is clear");
       }
     }
   }

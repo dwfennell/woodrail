@@ -1,3 +1,4 @@
+import { msg, type Msg } from "../i18n";
 import { connectorRef, getPieceDef, indexOfRef, pieceOfRef, type Layout, type PieceTypeId } from "../track";
 import { CARGO, CARGO_KINDS, CARGO_SLOTS, CARRIES, type CargoKind } from "./cargo";
 import type { DepotRole } from "./economy";
@@ -14,7 +15,7 @@ export interface YardMachine {
   /** The goods it suits. */
   readonly goods: readonly CargoKind[];
   /** Those goods in a few words, for its card ("coal and ore"). */
-  readonly words: string;
+  readonly words: Msg;
   /** Only at yards of these kinds (the harbour crane: a harbour or a landing). Any yard when missing. */
   readonly at?: readonly DepotRole[];
 }
@@ -29,17 +30,17 @@ export const LOADING_KIT_FACTOR = 1.5;
 /** The cargo machines and what each speeds (the spec's table). */
 export const YARD_MACHINES: Partial<Record<PieceTypeId, YardMachine>> = {
   // Big cranes (tier 3): twice as fast.
-  "kit-cargo-conveyor": { factor: BIG_CRANE_FACTOR, goods: CRATES, words: "crates and boxed goods" },
-  "kit-gantry-crane": { factor: BIG_CRANE_FACTOR, goods: ["stone", "iron", "planks", "bricks", "autos"], words: "stone, iron, planks, bricks and cars" },
-  "kit-magnet-crane": { factor: BIG_CRANE_FACTOR, goods: ["iron", "ore"], words: "iron and ore" },
-  "kit-harbour-crane": { factor: BIG_CRANE_FACTOR, goods: CARGO_KINDS, words: "every good", at: ["harbour", "landing"] },
-  "kit-tipping-dump": { factor: BIG_CRANE_FACTOR, goods: ["coal", "ore"], words: "coal and ore" },
-  "kit-coal-chute": { factor: BIG_CRANE_FACTOR, goods: ["coal", "ore"], words: "coal and ore" },
+  "kit-cargo-conveyor": { factor: BIG_CRANE_FACTOR, goods: CRATES, words: msg("crates and boxed goods") },
+  "kit-gantry-crane": { factor: BIG_CRANE_FACTOR, goods: ["stone", "iron", "planks", "bricks", "autos"], words: msg("stone, iron, planks, bricks and cars") },
+  "kit-magnet-crane": { factor: BIG_CRANE_FACTOR, goods: ["iron", "ore"], words: msg("iron and ore") },
+  "kit-harbour-crane": { factor: BIG_CRANE_FACTOR, goods: CARGO_KINDS, words: msg("every good"), at: ["harbour", "landing"] },
+  "kit-tipping-dump": { factor: BIG_CRANE_FACTOR, goods: ["coal", "ore"], words: msg("coal and ore") },
+  "kit-coal-chute": { factor: BIG_CRANE_FACTOR, goods: ["coal", "ore"], words: msg("coal and ore") },
   // Loading kits (tier 1): half as fast again.
-  "kit-log-loader": { factor: LOADING_KIT_FACTOR, goods: ["log"], words: "logs" },
-  "kit-grain-elevator": { factor: LOADING_KIT_FACTOR, goods: ["grain"], words: "grain" },
-  "kit-drop-hopper": { factor: LOADING_KIT_FACTOR, goods: ["grain", "coal", "stone", "ore"], words: "grain, coal, stone and ore" },
-  "kit-goods-shed": { factor: LOADING_KIT_FACTOR, goods: CRATES, words: "crates and boxed goods" },
+  "kit-log-loader": { factor: LOADING_KIT_FACTOR, goods: ["log"], words: msg("logs") },
+  "kit-grain-elevator": { factor: LOADING_KIT_FACTOR, goods: ["grain"], words: msg("grain") },
+  "kit-drop-hopper": { factor: LOADING_KIT_FACTOR, goods: ["grain", "coal", "stone", "ore"], words: msg("grain, coal, stone and ore") },
+  "kit-goods-shed": { factor: LOADING_KIT_FACTOR, goods: CRATES, words: msg("crates and boxed goods") },
 };
 
 /** How far out of a yard's track a machine may stand: this many pieces of plain track, no points between. */

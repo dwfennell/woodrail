@@ -1,3 +1,4 @@
+import { say } from "../i18n";
 import { Group, Mesh, type Vector3 } from "three";
 import type { Editor } from "../editor/editor";
 import { CELL, hillsOf, MAX_HEIGHT, nearestCrossing } from "../landscape";
@@ -155,7 +156,7 @@ export class PropHand {
     m.dc = dc;
     m.dr = dr;
     m.blocked = dc === 0 && dr === 0 ? null : m.editor.checkMove(m.scenery, dc, dr);
-    if (m.blocked) this.host.hud.toast(LAND_MESSAGES[m.blocked]);
+    if (m.blocked) this.host.hud.toast(say(LAND_MESSAGES[m.blocked]));
     this.outlineScenery(m.scenery, dc, dr, m.blocked ? "#ff4a3a" : dc === 0 && dr === 0 ? "#fff2d8" : "#7ddc58");
   }
 

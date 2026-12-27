@@ -1,3 +1,4 @@
+import { say, tr } from "../i18n";
 import type { Editor } from "../editor/editor";
 import { poseCentre } from "../editor/editor";
 import { goalMarks } from "../render/goal-marks";
@@ -73,7 +74,7 @@ export class RuinsController {
     interaction.clearSelection();
     this.ruinShown = siteId;
     const progress = this.host.progress();
-    hud.showRuinCard({ ...ruinCard(game.landscape, site, mode, (id) => progress.learned.has(id), workshopStock(game.world)), reach: this.canReach(siteId) ? null : RUIN_NO_WAY });
+    hud.showRuinCard({ ...ruinCard(game.landscape, site, mode, (id) => progress.learned.has(id), workshopStock(game.world)), reach: this.canReach(siteId) ? null : say(RUIN_NO_WAY) });
     audio.tap();
   };
 
@@ -106,7 +107,7 @@ export class RuinsController {
     this.ruinShown = -1;
     hud.hideCards();
     console.info(`Woodrail: ruin cleared in ${Math.round(performance.now() - t0)} ms`);
-    hud.toast("Cleared");
+    hud.toast(tr("Cleared"));
     audio.putdown(true);
   }
 

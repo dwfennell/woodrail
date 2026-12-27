@@ -131,3 +131,61 @@ describe("redRun", () => {
     expect(run(150)).toEqual({ past: false, count: 0 });
   });
 });
+
+describe("oneOwner", () => {
+  /** A train of an engine and three wagons standing over points, checked; `last`: its last wagon. */
+  function overPoints() {
+    const L = new Layout();
+    const ids = chain(L, ["straight-216", "straight-216", "switch", "straight-216", "straight-216", "buffer-turnback"]);
+    const sw = ids[2];
+    const sim = new Sim(L);
+    const economy = new Economy(L, sim);
+    const placed = sim.addTrain(["engine", "timber", "timber", "timber"], { pieceId: ids[3], pathIndex: 0, reversed: false, s: 150 });
+    if (placed.kind !== "placed") throw new Error("no room");
+    const cars = sim.getTrain(placed.trainId)!.cars.map((c) => c.id);
+    const checks = economyChecks(economy);
+    const step = (seconds: number) => {
+      for (let i = 0; i < seconds * SIM_HZ; i++) {
+        sim.tick();
+        economy.tick();
+      }
+    };
+    step(1);
+    const both = () => [...sim.trains()].filter((t) => sim.piecesUnder(t.id).has(sw)).length;
+    return { sim, checks, step, both, engine: cars[0], cars };
+  }
+
+  /** The wagon whose uncoupling leaves both parts over the points. */
+  const partedAt = (w: ReturnType<typeof overPoints>) => {
+    for (const car of w.cars.slice(1).reverse()) {
+      const probe = overPoints();
+      if (probe.sim.decouple(probe.cars[w.cars.indexOf(car)]).kind === "decoupled" && probe.both() === 2) return car;
+    }
+    throw new Error("no uncoupling leaves both parts on the points");
+  };
+
+  it("a train uncoupled over points is the player's doing: not two trains on them, nor as the engine draws off", () => {
+    const w = overPoints();
+    expect(w.sim.decouple(partedAt(w)).kind).toBe("decoupled");
+    expect(w.both()).toBe(2);
+    w.step(2);
+    w.sim.setLever(w.engine, 1);
+    w.step(1);
+    expect(w.checks.broke.oneOwner.first).toEqual([]);
+  });
+
+  it("a train that comes back onto points where its wagons were left is", () => {
+    const w = overPoints();
+    w.sim.decouple(partedAt(w));
+    const left = [...w.sim.trains()].find((t) => t.cars[0].id !== w.engine)!;
+    // (Off the points and back: written, as no train runs into another's wagons by itself.)
+    const train = w.sim.findCar(w.engine)!.train;
+    const was = w.sim.piecesUnder;
+    w.sim.piecesUnder = (id) => (id === train.id ? new Set<number>() : was.call(w.sim, id));
+    w.step(1);
+    w.sim.piecesUnder = was;
+    w.step(1);
+    expect(left).toBeDefined();
+    expect(w.checks.broke.oneOwner.count).toBe(1);
+  });
+});

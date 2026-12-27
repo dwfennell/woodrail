@@ -1,3 +1,4 @@
+import { tr } from "../i18n";
 import { poseCentre, poseForCentre, type Placement, type RiserAt } from "../editor/editor";
 import { BLOCK_MESSAGES, hillMessage, levelsAbove, tunnelsOn, type BlockReason } from "../landscape";
 import { checkProp, inFootprint, PROP_MESSAGES, scaleFootprint, standsAside, TrackIndex, type Footprint, type PropBlock } from "../props/placement";
@@ -278,7 +279,7 @@ export class PlaceRules {
    */
   postObstacle(x: number, z: number): string | null {
     const post: Footprint = { cx: 0, cz: 0, hw: POST_ROOM / 2, hd: POST_ROOM / 2 };
-    if (footprintInYards(this.playerYards(), post, { x, z, heading: 0 })) return "a yard";
+    if (footprintInYards(this.playerYards(), post, { x, z, heading: 0 })) return tr("a yard");
     const g = this.game;
     for (const prop of g.props.all()) {
       // (A crossing's prop stands on its crossing's track: its look, not in anything's way.)
