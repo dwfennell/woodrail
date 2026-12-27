@@ -146,6 +146,7 @@ export class EngineWorksController {
     // (A visit over takes its smile: what the town wants goes back up, on its card and for the trains alike.)
     if (began.length > 0 || ended.length > 0) {
       this.host.rewardsChanged();
+      this.host.interaction.redrawDepotCard();
       scheduleSave();
     }
   };
