@@ -14,7 +14,7 @@ describe("a town card's Next up", () => {
   });
 
   it("no line calls: a route first (nothing grows without trains), once routes are learned", () => {
-    expect(nextUp({ ...base, lines: 0, missing: { tech: null } })).toEqual({ kind: "route", tab: "station" });
+    expect(nextUp({ ...base, lines: 0, missing: { tech: null } })).toEqual({ kind: "route", tab: "grow" });
     expect(nextUp({ ...base, routes: false, lines: 0 })).toEqual({ kind: "grow", tab: "grow" });
   });
 
