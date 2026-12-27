@@ -1,7 +1,7 @@
 // End-to-end click-to-place on a desktop (`npm run e2e:click`): a tray piece (a model, a train) clicked with the mouse is carried, its
 // ghost following the mouse over the map; each click puts one down there (joined to a track end it's shown at), ready
 // for the next; a drag still pans, the wheel still zooms; R turns it; Esc, a right-click or the tray item again put it
-// away. On touch a tap in the tray carries nothing (as before). The place card (#12): while an item is ready to place
+// away. On touch a tap in the tray carries nothing: its piece waits at the end of the line, for a tap on it there. The place card (#12): while an item is ready to place
 // its card (name, what it does, a train's pulls and speed) sits above the tray taking no pointer, and goes once one is
 // put down or it's put away; Game mode's Engine, and a locked engine's lock note in its place; on touch a tap shows it a moment, a road made ready
 // keeps it, and a long press shows the details without a drag. Also: ☰ Report a bug with the mouse, the Fullscreen
@@ -933,6 +933,109 @@ suite.add("touch-tray", async () => {
     return { prevented: e.defaultPrevented, left: s.scrollLeft, room: s.scrollWidth - s.clientWidth, overscroll: getComputedStyle(s).overscrollBehaviorX, page: getComputedStyle(document.documentElement).overscrollBehaviorX };
   });
   check("a horizontal wheel on the tray has defaultPrevented and scrolls the tray sideways", tray.prevented && (tray.room <= 0 || tray.left > 0), JSON.stringify(tray));
+
+  // One drag, then taps: a tile tapped has its piece wait, joined on, at the end of the line (swapping what waits
+  // there), and a tap on it there puts it down. So a line of different pieces takes one drag.
+  await p.evaluate(() => window.woodrail.hud.openTray("track"));
+  await p.waitForFunction(() => !!document.querySelector('.scroller .tray-item[data-key="piece:straight-144"]'), null, { timeout: 30000 }).catch(() => {});
+  // (Open ground, framed: not what's tested.)
+  const spot = await p.evaluate(async () => {
+    const w = window.woodrail;
+    const t = w.controls.target;
+    const V = t.constructor;
+    // (The way the line will go: toward the camera from the straight, held as the tray holds it, then a curve either hand.)
+    const h = w.interaction.trayHand.trayHeading();
+    const free = (x, z, heading) => w.landscape.grid.cellAtWorld(x, z) !== -1 && !w.interaction.placement("straight-144", false, { x, z, heading }, 0, -1).reason;
+    const run = (x, z, a, from, to) => { for (let d = from; d <= to; d += 72) if (!free(x + d * Math.cos(a), z + d * Math.sin(a), a)) return false; return true; };
+    const clear = (x, z) => run(x, z, h + Math.PI, 0, 216) && [h + (Math.PI * 3) / 4, h + (Math.PI * 5) / 4].every((b) => run(x - 200 * Math.cos(h), z - 200 * Math.sin(h), b, 72, 504));
+    for (let d = 0; d < 6000; d += 100)
+      for (let a = 0; a < 24; a++) {
+        const [x, z] = [t.x + d * Math.cos((a * Math.PI) / 12), t.z + d * Math.sin((a * Math.PI) / 12)];
+        if (!clear(x, z)) continue;
+        w.director.glideTo(new V(x, 0, z), 1000, { duration: 0.1 });
+        return { x, z };
+      }
+    return null;
+  });
+  await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 30000 }).catch(() => {});
+  await quiet(p);
+  const tile = async (key) => {
+    const at = await p.evaluate((key) => { const e = document.querySelector(`.scroller .tray-item[data-key="${key}"]`); if (!e) return null; e.scrollIntoView({ inline: "center", block: "nearest" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; }, key);
+    await frames(p);
+    return at;
+  };
+  const tapTile = async (key) => { const at = await tile(key); await p.touchscreen.tap(at.x, at.y); await frames(p); };
+  /** What waits at the end of the line: its type, joined or not, and where its ghost is on the screen. */
+  const waits = () =>
+    p.evaluate(() => {
+      const w = window.woodrail;
+      const m = w.interaction.preview;
+      if (!m || !m.ghost.visible) return null;
+      const v = new w.controls.target.constructor(m.goal.x, m.goal.y, m.goal.z).project(w.camera);
+      // (Its far end, where it runs on to: in view too, and as good a place to tap.)
+      const far = w.interaction.trayHand.farEnd(m).project(w.camera);
+      return { fx: ((far.x + 1) / 2) * innerWidth, fy: ((1 - far.y) / 2) * innerHeight, type: m.type, snap: m.snap.kind, blocked: m.blocked ?? null, wx: m.goal.x, wz: m.goal.z, x: ((v.x + 1) / 2) * innerWidth, y: ((1 - v.y) / 2) * innerHeight };
+    });
+  const laid = () => p.evaluate(() => { const w = window.woodrail; return [...w.layout.pieceIds()].map((id) => w.layout.getPiece(id).type); });
+  /** The waiting piece tapped, at its far end: down on the map, once its flourish is over. */
+  const tapWaiting = async () => {
+    const [n, at] = [(await laid()).length, await waits()];
+    if (at) await p.touchscreen.tap(at.fx, at.fy);
+    await p.waitForFunction((n) => window.woodrail.layout.pieceCount > n, n, { timeout: 15000 }).catch(() => {});
+    await quiet(p);
+  };
+  const before0 = await laid();
+  const from = await tile("piece:straight-144");
+  await touch("touchStart", from.x, from.y);
+  for (let k = 1; k <= 16; k++) await touch("touchMove", from.x + ((195 - from.x) * k) / 16, from.y + ((470 - from.y) * k) / 16);
+  await touch("touchEnd", 0, 0);
+  await quiet(p);
+  const w1 = await waits();
+  check("a straight dragged out: the next waits joined at its end", !!spot && (await laid()).length === before0.length + 1 && w1?.type === "straight-144" && w1.snap === "snapped", JSON.stringify({ spot, w1 }));
+  await e2e.shot(p, "chain-1");
+  await tapTile("piece:curve-large");
+  const w2 = await waits();
+  await e2e.shot(p, "chain-2");
+  check("a curve tapped in the tray waits there instead, and its tile is lit", w2?.type === "curve-large" && w2.snap === "snapped" && (await marked(p, "piece:curve-large")) && !(await marked(p, "piece:straight-144")), JSON.stringify(w2));
+  await tapWaiting();
+  const l2 = (await laid()).slice(before0.length);
+  check("…a tap on it puts the curve down, joined on", l2.length === 2 && l2[1] === "curve-large", JSON.stringify(l2));
+  await tapTile("piece:curve-large");
+  check("the ready piece's tile tapped puts it away", (await waits()) === null && !(await marked(p, "piece:curve-large")));
+  await tapTile("piece:straight-144");
+  const w3 = await waits();
+  check("with nothing waiting, a tile tapped waits at the end of the last piece laid", w3?.type === "straight-144" && w3.snap === "snapped", JSON.stringify(w3));
+  await tapWaiting();
+  const line = await p.evaluate((n) => {
+    const w = window.woodrail;
+    const ids = [...w.layout.pieceIds()].slice(n);
+    const free = ids.map((id) => [0, 1].filter((i) => w.layout.joinedConnector(id * 8 + i) === -1).length);
+    return { types: ids.map((id) => w.layout.getPiece(id).type), free };
+  }, before0.length);
+  check("one drag and four taps: straight, curve, straight, one line", JSON.stringify(line.types) === JSON.stringify(["straight-144", "curve-large", "straight-144"]) && line.free[1] === 0 && line.free[0] === 1 && line.free[2] === 1, JSON.stringify(line));
+  // On off the screen's edge: the view slides over, so what waits is always there to tap.
+  const seen = [];
+  for (let k = 0; k < 2; k++) {
+    if (!(await waits())) await tapTile("piece:straight-144");
+    await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 10000 }).catch(() => {});
+    const w = await waits();
+    seen.push(w && { x: Math.round(w.x), y: Math.round(w.y), fx: Math.round(w.fx), fy: Math.round(w.fy), ok: [[w.x, w.y], [w.fx, w.fy]].every(([x, y]) => x > 10 && x < 380 && y > 60 && y < 680) });
+    await tapWaiting();
+  }
+  const grown = (await laid()).length - before0.length;
+  const slid = await p.evaluate((s) => Math.hypot(window.woodrail.controls.target.x - s.x, window.woodrail.controls.target.z - s.z) > 20, spot ?? { x: 0, z: 0 });
+  check("the line laid on past the screen's edge by taps alone: what waits is in view each time", seen.every((s) => s?.ok) && grown === 5 && slid, JSON.stringify({ seen, grown, slid }));
+  await e2e.shot(p, "chain-3");
+  if (await waits()) await tapTile("piece:straight-144");
+  // A piece picked on the map: a tile tapped goes on from it, wherever it is. (Picked by its id: a tap's own e2e is touch.)
+  const first = await p.evaluate((n) => { const w = window.woodrail; const q = w.layout.getPiece([...w.layout.pieceIds()].slice(n)[0]).pose; w.director.glideTo(new w.controls.target.constructor(q.x, 0, q.z), 1000, { duration: 0.1 }); return { x: q.x, z: q.z }; }, before0.length);
+  await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 10000 }).catch(() => {});
+  await p.evaluate((n) => { const w = window.woodrail; w.interaction.selectPiece([...w.layout.pieceIds()].slice(n)[0]); }, before0.length);
+  await frames(p);
+  await tapTile("piece:curve-large");
+  const w4 = await waits();
+  await e2e.shot(p, "chain-4");
+  check("a piece selected: a tile tapped waits at its free end", w4?.type === "curve-large" && w4.snap === "snapped" && Math.hypot(w4.wx - first.x, w4.wz - first.z) < 250, JSON.stringify({ first, w4 }));
   // On a phone the bar is full: Fullscreen is in the menu (Chromium on Android allows it), and does its job there.
   await p.tap(".actions .chip[aria-label='Menu']");
   await frames(p);

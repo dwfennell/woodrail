@@ -96,7 +96,8 @@ const stationTab = await p.evaluate(() => {
   return r && r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null;
 });
 if (stationTab) await p.touchscreen.tap(stationTab.x, stationTab.y);
-await p.waitForTimeout(400);
+// (Waited for: a touch comes in with a frame, seconds after it's sent on a slow runner.)
+await p.waitForFunction(() => document.querySelector(".town-card")?.dataset.tab === "station", null, { timeout: 60000 }).catch(() => {});
 const findButton = () =>
   p.evaluate(() => {
     const el = [...document.querySelectorAll(".station-upgrade-btn")].find((e) => e.textContent.trim().startsWith("⬆ Two-platform station") && e.getBoundingClientRect().width > 0);
@@ -118,6 +119,8 @@ for (let k = 0; k < 3; k++) {
   if (await p.evaluate((townId) => window.woodrail.world.layout.getPiece(window.woodrail.world.stations.get(townId)).type !== "station", townId)) break;
 }
 check("the town card offers the upgrade", !!button, JSON.stringify(button));
+const tabAfter = await p.evaluate(() => document.querySelector(".town-card")?.dataset.tab ?? null);
+check("…and stays on its Station tab once it's upgraded", tabAfter === "station", JSON.stringify(tabAfter));
 await p.keyboard.press("Escape");
 const station = await p.evaluate((townId) => {
   const w = window.woodrail;

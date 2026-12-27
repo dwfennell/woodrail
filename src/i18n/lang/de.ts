@@ -751,6 +751,12 @@ const de: Language = {
     "Harbours, river boats and ferries, airports and airships": "Häfen, Flussboote und Fähren, Flughäfen und Luftschiffe",
     "Signal boxes": "Stellwerke",
     "Tap a signal box to work the points and signals near it; poles reach further": "Tippe auf ein Stellwerk, um Weichen und Signale in der Nähe zu stellen; Masten reichen weiter",
+    // A town's card (Next up), and laying track by taps
+    "{town} can start a grand project": "{town} kann ein Großprojekt beginnen",
+    "{n} to choose from, each with a lasting reward": "{n} stehen zur Wahl, jedes mit einer dauerhaften Belohnung",
+    "It gives a lasting reward": "Es bringt eine dauerhafte Belohnung",
+    "Tap the waiting piece to add it · tap another in the tray to swap it": "Tippe auf das wartende Teil, um es anzubauen · auf ein anderes in der Kiste, um zu tauschen",
+    "See it\u00a0›": "Ansehen\u00a0›",
     "Scenery": "Dekoration",
     "For looks: gates, a train wash, clocks, and barriers for level crossings": "Fürs Auge: Tore, eine Zugwaschanlage, Uhren und Schranken",
     "Track": "Gleise",

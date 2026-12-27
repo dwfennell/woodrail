@@ -408,8 +408,15 @@ try {
   await p.waitForFunction(() => !window.woodrail.director.busy, null, { timeout: 20000 }).catch(() => {});
   const there = await worldAt({ depot: logs.show });
   const after = await p.evaluate(() => ({ x: window.woodrail.controls.target.x, z: window.woodrail.controls.target.z, open: window.woodrail.hud.depotCardOpen }));
-  // (The view frames it in the room above the card: its target is near, not on, the place.)
-  check("…Show frames the forest it names, and the card stays open", after.open && Math.hypot(after.x - there.x, after.z - there.z) < 700 && Math.hypot(after.x - before.x, after.z - before.z) > 1, JSON.stringify({ before, after, there }));
+  // (Framed in the room above the card: the forest itself is in view there, under the top bar and clear of the card. How
+  // far the view's target is from it goes by the card's height, so it says nothing.)
+  const seen = await p.evaluate(({ x, y, z }) => {
+    const w = window.woodrail;
+    const v = new w.camera.position.constructor(x, y, z).project(w.camera);
+    const bottom = (s) => Math.max(0, ...[...document.querySelectorAll(s)].map((e) => e.getBoundingClientRect().bottom));
+    return { x: Math.round(((v.x + 1) / 2) * innerWidth), y: Math.round(((1 - v.y) / 2) * innerHeight), top: Math.round(bottom(".hud .actions")), card: Math.round(document.querySelector(".depot-card").getBoundingClientRect().top), width: innerWidth };
+  }, there);
+  check("…Show frames the forest it names in the room above the card, and the card stays open", after.open && seen.y > seen.top + 20 && seen.y < seen.card - 20 && seen.x > 20 && seen.x < seen.width - 20 && Math.hypot(after.x - before.x, after.z - before.z) > 1, JSON.stringify({ before, after, there, seen }));
   await settle();
   await shot("4-show-forest");
 
