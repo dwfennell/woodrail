@@ -45,6 +45,43 @@ describe("boats", () => {
     expect(boats.update(camera(1))).toBe(true);
   });
 
+  it("a boat calling out of view asks for no frame at all: in, tied up, away and gone; its shadow is put right later", async () => {
+    const { library, release } = slowLibrary();
+    let now = 0;
+    let asked = 0;
+    const boats = new BoatsView(library, () => asked++, () => now);
+    const run = (look: PerspectiveCamera, until: number) => {
+      let drawn = 0;
+      for (; now <= until; now++) if (boats.update(look)) drawn++;
+      return drawn;
+    };
+    const call = async (look: PerspectiveCamera) => {
+      const t0 = now;
+      boats.arrive(1, WAY, 10);
+      await release();
+      let drawn = run(look, t0 + 12);
+      boats.leave(1, [...WAY].reverse(), 10);
+      drawn += run(look, t0 + 25);
+      expect(boats.count).toBe(0);
+      return drawn;
+    };
+    expect(await call(camera(-1))).toBe(0);
+    expect(asked).toBe(0);
+    expect(boats.shadowsStale).toBe(true);
+    // In view: frames from the first look, one once it's tied up, and one once it's gone.
+    expect(await call(camera(1))).toBeGreaterThan(10);
+    expect(asked).toBe(2);
+  });
+
+  it("a boat setting out in view while the game's paused is drawn there, once", async () => {
+    const { library, release } = slowLibrary();
+    const boats = new BoatsView(library, () => {}, () => 5);
+    boats.arrive(1, WAY, 60);
+    await release();
+    expect(boats.update(camera(1))).toBe(true);
+    expect(boats.update(camera(1))).toBe(false);
+  });
+
   it("a boat that's gone (its harbour taken up) goes at once, even mid-way in", async () => {
     const { library, release } = slowLibrary();
     const boats = new BoatsView(library, () => {});

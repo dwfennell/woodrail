@@ -34,7 +34,7 @@ interface Sailing {
   seconds: number;
   leaving: boolean;
   start: number;
-  done: () => void;
+  done: (seen: boolean) => void;
   /** Was it in view at the last frame (so its leaving the view is drawn too)? */
   seen: boolean;
   /**
@@ -110,7 +110,7 @@ export class BoatsView {
       boat.userData.ship = ship;
       this.docked.set(depotId, boat);
       this.group.add(boat);
-      this.sail(boat, way, seconds, false, () => this.invalidate(), start, after > 0 ? (fromHeading ?? null) : undefined);
+      this.sail(boat, way, seconds, false, (seen) => seen && this.invalidate(), start, after > 0 ? (fromHeading ?? null) : undefined);
     });
   }
 
@@ -126,7 +126,7 @@ export class BoatsView {
       return;
     }
     // (In the order it sails: on ahead from its berth, or backing out the way it came where there's no room ahead.)
-    this.sail(boat, way, seconds, true, () => this.dispose(boat));
+    this.sail(boat, way, seconds, true, (seen) => this.dispose(boat, seen));
   }
 
   /** The boat at depot `depotId` is gone at once (its harbour was taken up, or moved). */
@@ -176,10 +176,7 @@ export class BoatsView {
       const s = this.sailing[i];
       // (A launched ship waiting for its slide to end: unseen, nothing to draw.)
       if (s.late && now < s.start) continue;
-      if (!s.boat.visible) {
-        s.boat.visible = true;
-        draw = true;
-      }
+      s.boat.visible = true;
       const t = Math.min(s.seconds, Math.max(0, now - s.start));
       const u = t / s.seconds;
       place(s, ease(s, u));
@@ -196,14 +193,14 @@ export class BoatsView {
       s.seen = seen;
       if (t >= s.seconds) {
         this.sailing.splice(i, 1);
-        s.done();
+        s.done(seen);
       }
     }
     return draw;
   }
 
   /** `fromHeading`: set out late (a launched ship; null: no turn), lying along that heading. */
-  private sail(boat: Object3D, way: readonly Point[], seconds: number, leaving: boolean, done: () => void, start = this.clock(), fromHeading?: number | null): void {
+  private sail(boat: Object3D, way: readonly Point[], seconds: number, leaving: boolean, done: (seen: boolean) => void, start = this.clock(), fromHeading?: number | null): void {
     // Distances along the way, to move at an even speed.
     const at: number[] = [0];
     for (let k = 1; k < way.length; k++) at.push(at[k - 1] + Math.hypot(way[k].x - way[k - 1].x, way[k].z - way[k - 1].z));
@@ -222,7 +219,7 @@ export class BoatsView {
         backOut = at[k];
       }
     }
-    const s: Sailing = { boat, way, at, seconds, leaving, start, done, seen: true, backOut, facing };
+    const s: Sailing = { boat, way, at, seconds, leaving, start, done, seen: false, backOut, facing };
     if (fromHeading !== undefined) {
       s.late = true;
       place(s, 0);
@@ -235,8 +232,9 @@ export class BoatsView {
     const u = Math.min(1, Math.max(0, (this.clock() - start) / seconds));
     place(s, ease(s, u));
     this.sailing.push(s);
+    // (Looked at on the next frame's `update`, paused too, which asks for a frame if it's in view: none is asked for
+    // here, or a boat setting out at a harbour out of view drew one.)
     this.last = Number.NaN;
-    this.invalidate();
   }
 
   /** Stop moving `boat` (where it is). */
@@ -245,9 +243,11 @@ export class BoatsView {
     if (i !== -1) this.sailing.splice(i, 1);
   }
 
-  private dispose(boat: Object3D): void {
+  /** `seen`: false for one gone out of view (nothing to draw; its shadow goes when next drawn). */
+  private dispose(boat: Object3D, seen = true): void {
     this.group.remove(boat);
-    this.invalidate();
+    if (seen) this.invalidate();
+    else this.shadowsStale = true;
   }
 
   private async boat(asset: string): Promise<Object3D | null> {

@@ -1693,8 +1693,12 @@ export class DepotView {
         site.blade.userData.jibYaw = yaw;
         site.blade.rotation.y = -site.pose.heading + yaw;
         const at = site.bladeAt;
-        if (!boat) jibRested = true;
-        else if (site.blade.visible && (!eye || !at || eye.sees(at.x, at.y, at.z, at.size, AMBIENT_MIN_PX.blade))) ambient = true;
+        const seen = !eye || !at || eye.sees(at.x, at.y, at.z, at.size, AMBIENT_MIN_PX.blade);
+        if (!boat) {
+          // (Back to rest as the boat goes: a frame if it's in view, else its shadow put right when next drawn.)
+          if (seen) jibRested = true;
+          else this.shadowsStale = true;
+        } else if (site.blade.visible && seen) ambient = true;
       }
     if (ran > 0 && !this.calm && economy.sim.trainCount > 0)
       for (const site of this.sites) {
@@ -1723,6 +1727,9 @@ export class DepotView {
     this.ambientOnly = ambient && !busy;
     return busy || ambient ? "moving" : changed || jibRested ? "changed" : "still";
   }
+
+  /** A harbour's derrick went to rest out of view since the shadows were last drawn for it (its old shadow may be on the map). */
+  shadowsStale = false;
 
   /** Bumped when the sites or the units' meshes are made again: everything is placed afresh on the next update. */
   private shape = 0;

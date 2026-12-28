@@ -23,8 +23,14 @@ function helpers(ctx, p) {
   };
   const settled = () => p.evaluate(() => Promise.race([window.woodrail.settled(), new Promise((r) => setTimeout(r, 60000))]));
   const tapAt = async ([x, y]) => {
-    // (What a fingertip's tap there picks: for a failure's message.)
-    tapAt.picked = await p.evaluate(([x, y]) => { const k = window.woodrail.interaction.pick(x, y, true); return k ? JSON.parse(JSON.stringify(k)) : null; }, [x, y]);
+    // (What a fingertip's tap there picks, and what's on top there if it isn't the map: for a failure's message.)
+    tapAt.picked = await p.evaluate(([x, y]) => {
+      const w = window.woodrail;
+      const k = w.interaction.pick(x, y, true);
+      const top = document.elementFromPoint(x, y);
+      const under = top === w.canvas ? {} : { under: top ? `${top.tagName}#${top.id}.${top.className}` : "nothing" };
+      return k ? { ...JSON.parse(JSON.stringify(k)), ...under } : top === w.canvas ? null : under;
+    }, [x, y]);
     const t = Date.now() / 1000;
     await touch("touchStart", x, y, t);
     await touch("touchEnd", 0, 0, t + 0.05);
