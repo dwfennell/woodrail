@@ -260,6 +260,10 @@ const box = await p.evaluate(() => {
 check("1. the line's box has Leave line, beside Edit, 44 px, inside the card, on one row with the line's whole name", box?.text === "Leave line" && box.w >= 43.5 && box.h >= 43.5 && box.sameRow && box.inCard && box.line === setup.lineName && !box.cut && box.oneRow, JSON.stringify(box));
 await shot("1-card-on-line");
 
+// (The setup's own toasts gone first: Routes learned in code says a long one, up 10 s, and "…can't get by" waited its
+// turn behind it past the check's 20 s on a slow runner: CI, 2026-12-27.)
+await p.waitForFunction(() => { const t = window.woodrail.hud.toasts; return !t.up && t.queue.length === 0; }, null, { timeout: 60000 }).catch(() => {});
+
 // ---- 2. Leave line ----------------------------------------------------------------------------------------------
 const secondBefore = await trainState(second);
 const offMark = await toastMark(p);

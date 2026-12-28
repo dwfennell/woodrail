@@ -5439,6 +5439,12 @@ const inMode = (mode, fn, { settle = true } = {}) => async () => {
       await closeFixture();
       return;
     }
+  } else {
+    // (A group before may have ended on a page it reloaded (`routes`, `defaults`): past its loading screen and settled
+    // before this one's first tap. turntable-taps' taps after `routes` did nothing on CI, 2026-12-27: the likely
+    // cause, not reproduced; `tapAt.picked` now says what was over the map.)
+    await fixture.p.waitForFunction(() => !!document.querySelector("#loading.done"), null, { timeout: 180000 }).catch(() => {});
+    await fixture.p.evaluate(() => Promise.race([window.woodrail.settled(), new Promise((r) => setTimeout(r, 60000))]));
   }
   await fn(fixture);
 };
