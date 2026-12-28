@@ -25,19 +25,27 @@ function goodsSpan(goods: Bag, got?: Bag): HTMLElement {
   return s;
 }
 
+/** "+ 6 🪵": a price's goods, its plus kept with them when the button's words wrap. */
+function plusGoods(goods: Bag): HTMLElement {
+  const s = goodsSpan(goods);
+  s.prepend("+");
+  return s;
+}
+
 function tile(t: PlaceTile, onTap: (() => void) | null): HTMLElement {
   const box = el("div", `place-tile ${t.state}`);
   box.dataset.place = t.id;
-  const head = el("b", "place-name");
-  head.append(el("span", "place-icon", t.icon), document.createTextNode(t.name));
-  box.append(head, el("span", "place-blurb", t.blurb));
+  // (A row, as a grand project's: its picture, its name over what it does, and its button or note at the right.)
+  const words = el("span", "place-words");
+  words.append(el("b", "place-name", t.name), el("span", "place-blurb", t.blurb));
+  box.append(el("span", "place-icon", t.icon), words);
   if (onTap) {
     const b = el("button", "place-btn");
     b.type = "button";
     b.dataset.place = t.id;
     b.append(document.createTextNode(t.note));
     // (Its goods on the button: "Build · 120 🪙 + 10 🪵 6 🪨".)
-    if (kindsOf(t.goods).length > 0) b.append(document.createTextNode(" + "), goodsSpan(t.goods));
+    if (kindsOf(t.goods).length > 0) b.append(" ", plusGoods(t.goods));
     b.addEventListener("click", (e) => {
       e.stopPropagation();
       onTap();
@@ -45,7 +53,7 @@ function tile(t: PlaceTile, onTap: (() => void) | null): HTMLElement {
     box.append(b);
   } else {
     const n = el("span", "place-note", t.note);
-    if (t.state === "short" && kindsOf(t.goods).length > 0) n.append(document.createTextNode(" + "), goodsSpan(t.goods));
+    if (t.state === "short" && kindsOf(t.goods).length > 0) n.append(" ", plusGoods(t.goods));
     box.append(n);
   }
   return box;

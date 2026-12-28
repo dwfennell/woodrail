@@ -656,7 +656,7 @@ export class RoutesController {
         return;
       }
       names ??= routeStops(g.world);
-      const name = names.find((s) => s.depotId === d.id)?.name ?? "The warehouse";
+      const name = names.find((s) => s.depotId === d.id)?.name ?? tr("The warehouse");
       for (const good of plan[k].notDrops) blocked.add(storeBlockText(true, good, storeModeOf(d, good), name));
       for (const good of plan[k].notPicks) blocked.add(storeBlockText(false, good, storeModeOf(d, good), name));
     });

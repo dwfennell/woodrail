@@ -91,6 +91,9 @@ const browser = await chromium.launch({
 });
 const INSTRUMENT = readFileSync(`${HERE}/instrument.js`, "utf8");
 
+/** A language's chunk (`src/i18n/lang/<code>.ts`), as the build names it. */
+const LANG_CHUNK = new RegExp(`^(${readdirSync(`${ROOT}/src/i18n/lang`).filter((f) => /^[a-z]{2}\.ts$/.test(f)).map((f) => f.slice(0, 2)).join("|")})-[\\w-]{8}\\.js$`);
+
 // CPU of the whole Chromium tree (main, GPU and renderer processes), in seconds.
 const TICK = 100;
 const treeCpu = () => {
@@ -936,12 +939,16 @@ const run = {
 function bundleSize() {
   const dir = `${ROOT}/dist/assets`;
   let js = 0;
+  let largestLang = 0;
   let css = 0;
   let entry = 0;
   try {
     for (const f of readdirSync(dir)) {
       const n = readFileSync(`${dir}/${f}`).length;
-      if (f.endsWith(".js")) js += n;
+      // (A language's words are a chunk of their own, fetched only when it's chosen: counted apart, each by itself, as
+      // no player fetches more than the one.)
+      if (LANG_CHUNK.test(f)) largestLang = Math.max(largestLang, n);
+      else if (f.endsWith(".js")) js += n;
       if (f.endsWith(".css")) css += n;
       if (/^index-.*\.js$/.test(f)) entry = Math.max(entry, n);
     }
@@ -953,6 +960,7 @@ function bundleSize() {
   } catch {}
   return {
     jsKB: Math.round(js / 1024),
+    langJsKB: Math.round(largestLang / 1024),
     entryJsKB: Math.round(entry / 1024),
     firstJsKB: Math.round(first / 1024),
     cssKB: Math.round(css / 1024),

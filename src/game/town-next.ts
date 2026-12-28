@@ -13,7 +13,7 @@ export type NextKind =
   | "grand"
   /** A City ★ that hasn't picked what it's known for (game/specialty.ts): the Projects tab. */
   | "specialty"
-  /** No line calls at its station: New route from here. */
+  /** No line calls at its station: New route from here (on the strip, over every tab: the card opens on its goods). */
   | "route"
   /** A good it needs that nothing on the map makes, its industry on the tray: Find it. */
   | "maker"
@@ -49,7 +49,7 @@ export interface NextUp {
 /** What the town needs most, in the order a player needs it: what's under way, then trains, goods, places, projects. */
 export function nextUp(i: NextInput): NextUp {
   if (i.underway) return { kind: "underway", tab: "projects" };
-  if (i.routes && i.lines === 0) return { kind: "route", tab: "station" };
+  if (i.routes && i.lines === 0) return { kind: "route", tab: "grow" };
   if (i.canSpecialise) return { kind: "specialty", tab: "projects" };
   if (i.canStartGrand) return { kind: "grand", tab: "projects" };
   if (i.missing) return i.missing.tech ? { kind: "research", tab: "grow" } : { kind: "maker", tab: "grow" };

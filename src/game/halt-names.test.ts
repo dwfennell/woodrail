@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { deserializeWorld, serializeWorld } from "../persist/save";
 import { appendPiece, connectorRef } from "../track";
-import { haltCard, joinedToTrack, NOT_JOINED, pickHaltTown, TOO_FAR, TWO_ROADS_HELP } from "./halt-card";
+import { haltCard, joinedToTrack, NOT_JOINED, pickHaltTown, tooFar, TWO_ROADS_HELP } from "./halt-card";
 import { compassPoint, haltBaseName, nameFits, platformMiddle, TOWN_CHOICE_SLACK } from "./halt-names";
 import { mapMarkers } from "./map-markers";
 import { placeName, routeStops } from "./route-stops";
@@ -138,7 +138,7 @@ describe("a halt's card", () => {
     for (const t of w.landscape.towns) t.centre.x += 40 * HALT_REACH;
     const c = haltCard(w, piece)!;
     expect(c.none).toBe(true);
-    expect(c.serves).toBe(`Country halt · ${TOO_FAR}`);
+    expect(c.serves).toBe(`Country halt · ${tooFar()}`);
   });
 
   it("is no card for a town's own station, upgraded to a big station's kit", () => {

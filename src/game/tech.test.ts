@@ -109,7 +109,7 @@ describe("planks kept for the workshop (no route needed)", () => {
     p.reached(2, 2);
     expect(needMet(p, two)).toBe(true);
     expect(needCount(p, two)).toBe(" (2/2)");
-    // (Never lowered: a place that falls back a level, its fair's smile over, still counts, as bestLevel does.)
+    // (Never lowered: a place that fell back a level, as they did before `keepLevel`, still counts, as bestLevel does.)
     p.reached(2, 1);
     expect(needMet(p, two)).toBe(true);
     // (One place still asks only the biggest; no count in its words.)

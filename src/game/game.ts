@@ -1331,12 +1331,13 @@ export class Game {
     if (moved) this.onCameraMoved?.();
     if (moved || this.woken) {
       active = true;
-      // A boat moved unseen: its shadow may still be drawn where it was, now coming into view.
-      if (this.boats.shadowsStale || this.riverBoats.shadowsStale || this.ferriesView.shadowsStale || this.yardsView.shadowsStale) {
+      // A boat (or a harbour's derrick) moved unseen: its shadow may still be drawn where it was, now coming into view.
+      if (this.boats.shadowsStale || this.riverBoats.shadowsStale || this.ferriesView.shadowsStale || this.yardsView.shadowsStale || this.depotView.shadowsStale) {
         this.boats.shadowsStale = false;
         this.riverBoats.shadowsStale = false;
         this.ferriesView.shadowsStale = false;
         this.yardsView.shadowsStale = false;
+        this.depotView.shadowsStale = false;
         this.shadowsMoving = true;
         this.invalidate();
       }

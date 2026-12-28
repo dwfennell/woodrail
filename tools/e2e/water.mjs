@@ -65,7 +65,14 @@ const look = async (v, dist = 1300) => {
   await frames();
 };
 const tapWorld = async (v) => {
-  const [x, y] = await screenOf(v);
+  // (Where the map's on top there, as a finger aims: a view still on its way there on a slow runner had the second
+  // landing under the boat's card, and the tap went to its first stop: CI, 2026-12-27.)
+  let [x, y] = await screenOf(v);
+  for (let k = 0; k < 4 && !(await p.evaluate(([x, y]) => document.elementFromPoint(x, y) === window.woodrail.canvas, [x, y])); k++) {
+    await look(v);
+    await settle();
+    [x, y] = await screenOf(v);
+  }
   await tapped(() => p.touchscreen.tap(x, y));
 };
 /** A card button, once it's drawn and has stood still past the card tap guard. */

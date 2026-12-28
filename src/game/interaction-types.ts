@@ -1,3 +1,4 @@
+import { msg } from "../i18n";
 import { Box3, DoubleSide, Mesh, MeshBasicMaterial, Shape, ShapeGeometry, Vector3, type BufferGeometry, type MOUSE, type Object3D, type TOUCH, type Group } from "three";
 import type { Placement, RiserAt } from "../editor/editor";
 import { STORE_MODES, type CargoKind, type CargoSlot, type DepotState, type YardBuild, type YardOrder } from "../economy";
@@ -22,7 +23,7 @@ import type { TownLot, TownMoveBlock } from "./town-moves";
 import { progressOf } from "./yards";
 
 /** Said of a signal put on a joint in a tunnel. */
-export const SIGNAL_DARK = "Signals need daylight: put it outside the tunnel";
+export const SIGNAL_DARK = msg("Signals need daylight: put it outside the tunnel");
 
 /** Run `f` when the page is idle (soon after, where the browser has no idle callbacks). */
 export function whenIdle(f: () => void): void {

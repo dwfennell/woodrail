@@ -280,7 +280,7 @@ export class PlaceRules {
    */
   postObstacle(x: number, z: number): string | null {
     const post: Footprint = { cx: 0, cz: 0, hw: POST_ROOM / 2, hd: POST_ROOM / 2 };
-    if (footprintInYards(this.playerYards(), post, { x, z, heading: 0 })) return "a yard";
+    if (footprintInYards(this.playerYards(), post, { x, z, heading: 0 })) return tr("a yard");
     const g = this.game;
     for (const prop of g.props.all()) {
       // (A crossing's prop stands on its crossing's track: its look, not in anything's way.)

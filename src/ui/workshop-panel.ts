@@ -1,5 +1,5 @@
+import { mid, type Msg, msg, say, tr } from "../i18n";
 import type { CargoKind } from "../economy/cargo";
-import { aOrAn } from "../economy/goods";
 import type { ThingId } from "../game/things";
 
 export interface MakeRow {
@@ -19,7 +19,7 @@ export interface MakeRow {
 /** One row of the workshop's card. */
 export function makeRowHtml(r: MakeRow): string {
   const note = r.note ? `<span class="make-note">${r.note}</span>` : "";
-  return `<div class="make-row"><span><b>${r.label}</b> <span class="cost">${r.cost}</span>${note}</span><span class="box">${r.have} in box${r.queued ? ` · ${r.queued} to make` : ""}</span>${r.queued ? `<button class="chip text" data-make="${r.id}" data-less="1" title="Make one fewer">−</button>` : "<span></span>"}<button class="chip text primary" data-make="${r.id}" title="Make one more">+</button></div>`;
+  return `<div class="make-row"><span><b>${r.label}</b> <span class="cost">${r.cost}</span>${note}</span><span class="box">${tr("{n} in box", { n: r.have })}${r.queued ? ` · ${tr("{n} to make", { n: r.queued })}` : ""}</span>${r.queued ? `<button class="chip text" data-make="${r.id}" data-less="1" title="${tr("Make one fewer")}">−</button>` : "<span></span>"}<button class="chip text primary" data-make="${r.id}" title="${tr("Make one more")}">+</button></div>`;
 }
 
 export interface MakeNow {
@@ -27,6 +27,14 @@ export interface MakeNow {
   fill: number;
   /** Waiting for goods: what for. */
   waiting: string | null;
+}
+
+/** "Making a switch", or what it waits for to. */
+function makingText(now: MakeNow): string {
+  const thing = mid(now.label);
+  const an = /^[aeiou]/.test(thing);
+  if (now.waiting) return an ? tr("Waiting for {goods} to make an {thing}", { goods: now.waiting, thing }) : tr("Waiting for {goods} to make a {thing}", { goods: now.waiting, thing });
+  return an ? tr("Making an {thing}", { thing }) : tr("Making a {thing}", { thing });
 }
 
 /** How the workshop's yard shares planks (its card's two-way choice): `keeps` and `cap` are said in the hint. */
@@ -58,33 +66,39 @@ export interface KeepRow {
   set: boolean;
   /** The most it can keep (its yard's cap). */
   max: number;
-  /** What the game's own amount is called while it isn't set ("Auto", or "All" for a good it takes all of). */
-  auto: string;
+  /** The game's own amount is all of it (called "All" while it isn't set, not "Auto" and a number). */
+  all?: boolean;
 }
 
 /** A keep stepper: "Keeps − 7 + planks", and Auto while the player's set it. */
 export function keepRowHtml(r: KeepRow): string {
-  const shown = r.set || r.auto === "Auto" ? String(r.n) : r.auto;
-  const autoBtn = r.set ? `<button class="chip text keep-auto" data-keep="${r.kind}" data-step="auto" title="Let the game choose again">${r.auto}</button>` : "";
+  const auto = r.all ? tr("All||of a good: the workshop keeps all of it") : tr("Auto||the game sets it itself");
+  const shown = r.set || !r.all ? String(r.n) : auto;
+  const autoBtn = r.set ? `<button class="chip text keep-auto" data-keep="${r.kind}" data-step="auto" title="${tr("Let the game choose again")}">${auto}</button>` : "";
   return (
-    `<div class="keep-row" data-kind="${r.kind}"><span class="keep-label">Keeps</span>` +
-    `<button class="chip text" data-keep="${r.kind}" data-step="-1" aria-label="Keep fewer ${r.label}"${r.n <= 0 ? " disabled" : ""}>−</button>` +
+    `<div class="keep-row" data-kind="${r.kind}"><span class="keep-label">${tr("Keeps||a workshop, of a good: a number follows")}</span>` +
+    `<button class="chip text" data-keep="${r.kind}" data-step="-1" aria-label="${tr("Keep fewer {goods}", { goods: r.label })}"${r.n <= 0 ? " disabled" : ""}>−</button>` +
     `<b class="keep-n" aria-live="polite">${shown}</b>` +
-    `<button class="chip text" data-keep="${r.kind}" data-step="1" aria-label="Keep more ${r.label}"${r.n >= r.max ? " disabled" : ""}>+</button>` +
+    `<button class="chip text" data-keep="${r.kind}" data-step="1" aria-label="${tr("Keep more {goods}", { goods: r.label })}"${r.n >= r.max ? " disabled" : ""}>+</button>` +
     `<span class="keep-kind">${r.label}</span>${autoBtn}</div>`
   );
 }
 
-export const SHARES_LABEL = "Shares with towns";
-export const TAKES_ALL_LABEL = "Takes all planks";
+export const SHARES_LABEL = msg("Shares with towns");
+export const TAKES_ALL_LABEL = msg("Takes all planks");
 
 /** The line under the choice: what the workshop does with the planks trains bring. */
 export function yardHint(m: YardMode): string {
-  if (!m.takesAll) return `Leaves planks for towns and schools further on, keeping ${m.keeps} for you${m.keptFor ? `, enough for ${/^[aeiou]/i.test(m.keptFor) ? "an" : "a"} ${m.keptFor}` : ""}`;
-  return `Fills its yard first, up to ${m.cap}${m.school ? ", after your school's research (it's set to Research first)" : ""}`;
+  if (m.takesAll) {
+    if (m.school) return tr("Fills its yard first, up to {cap}, after your school's research (it's set to Research first)", { cap: m.cap });
+    return tr("Fills its yard first, up to {cap}", { cap: m.cap });
+  }
+  if (!m.keptFor) return tr("Leaves planks for towns and schools further on, keeping {n} for you", { n: m.keeps });
+  const kept = { n: m.keeps, thing: m.keptFor };
+  return /^[aeiou]/i.test(m.keptFor) ? tr("Leaves planks for towns and schools further on, keeping {n} for you, enough for an {thing}", kept) : tr("Leaves planks for towns and schools further on, keeping {n} for you, enough for a {thing}", kept);
 }
 
-export const RESEARCH_FIRST_LABEL = "Research first";
+export const RESEARCH_FIRST_LABEL = msg("Research first");
 
 /**
  * The school's two-way choice (its card, Game mode), beside the workshop's: Shares with towns (its default: trains drop
@@ -93,22 +107,22 @@ export const RESEARCH_FIRST_LABEL = "Research first";
  * up to one wagon's worth: `Economy.schoolHold`), past towns and the workshop, and it takes all of it). `data-school`.
  */
 export function schoolYardHtml(first: boolean): string {
-  const chip = (on: boolean, label: string) =>
-    `<button class="chip text${first === on ? " active" : ""}" data-school="${on ? "first" : "share"}" aria-pressed="${first === on}">${label}</button>`;
-  return `<div class="yard-mode" role="group" aria-label="Goods">${chip(false, SHARES_LABEL)}${chip(true, RESEARCH_FIRST_LABEL)}</div><div class="yard-hint">${schoolHint(first)}</div>`;
+  const chip = (on: boolean, label: Msg) =>
+    `<button class="chip text${first === on ? " active" : ""}" data-school="${on ? "first" : "share"}" aria-pressed="${first === on}">${say(label)}</button>`;
+  return `<div class="yard-mode" role="group" aria-label="${tr("Goods")}">${chip(false, SHARES_LABEL)}${chip(true, RESEARCH_FIRST_LABEL)}</div><div class="yard-hint">${schoolHint(first)}</div>`;
 }
 
 /** The line under the school's choice. */
 export function schoolHint(first: boolean): string {
-  return first ? "Trains keep what its research needs for it, past towns and the workshop. On a route, up to one wagon" : "Trains drop goods at each stop in turn; here, a share when a town further on wants them too";
+  return first ? tr("Trains keep what its research needs for it, past towns and the workshop. On a route, up to one wagon") : tr("Trains drop goods at each stop in turn; here, a share when a town further on wants them too");
 }
 
 /** The workshop's two-way choice, Shares with towns / Takes all planks, and its hint. */
 export function yardModeHtml(m: YardMode): string {
-  const chip = (all: boolean, label: string) =>
-    `<button class="chip text${m.takesAll === all ? " active" : ""}" data-yard="${all ? "all" : "share"}" aria-pressed="${m.takesAll === all}">${label}</button>`;
+  const chip = (all: boolean, label: Msg) =>
+    `<button class="chip text${m.takesAll === all ? " active" : ""}" data-yard="${all ? "all" : "share"}" aria-pressed="${m.takesAll === all}">${say(label)}</button>`;
   const keeps = !m.takesAll && m.keepRows?.length ? `<div class="keep-rows">${m.keepRows.map(keepRowHtml).join("")}</div>` : "";
-  return `<div class="yard-mode" role="group" aria-label="Planks">${chip(false, SHARES_LABEL)}${chip(true, TAKES_ALL_LABEL)}</div>${keeps}<div class="yard-hint">${yardHint(m)}</div>`;
+  return `<div class="yard-mode" role="group" aria-label="${tr("Planks")}">${chip(false, SHARES_LABEL)}${chip(true, TAKES_ALL_LABEL)}</div>${keeps}<div class="yard-hint">${yardHint(m)}</div>`;
 }
 
 /**
@@ -190,12 +204,12 @@ export class WorkshopPanel {
     this.shownKey = key;
     this.root.hidden = false;
     const head = now
-      ? `<div class="make-now">${now.waiting ? `Waiting for ${now.waiting} to make ${aOrAn(now.label.toLowerCase())}` : `Making ${aOrAn(now.label.toLowerCase())}`}<span class="bar"><i style="width:${Math.round(now.fill * 100)}%"></i></span></div>`
-      : `<div class="make-now">Choose what to make: trains bring the planks.</div>`;
+      ? `<div class="make-now">${makingText(now)}<span class="bar"><i style="width:${Math.round(now.fill * 100)}%"></i></span></div>`
+      : `<div class="make-now">${tr("Choose what to make: trains bring the planks.")}</div>`;
     let body = "";
     let shelf = "";
     for (const r of rows) {
-      if (r.shelf !== shelf) body += `<div class="make-head">${(shelf = r.shelf)}</div>`;
+      if (r.shelf !== shelf) body += `<div class="make-head">${say((shelf = r.shelf) as Msg)}</div>`;
       body += makeRowHtml(r);
     }
     if (this.yardRoot) {

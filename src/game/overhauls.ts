@@ -1,3 +1,4 @@
+import { msg, say, tr } from "../i18n";
 import type { CarLook, Train } from "../sim";
 import type { Progress } from "./progress";
 import { coinsShort } from "./research";
@@ -16,9 +17,9 @@ import type { World } from "./world";
 
 /** The grades, their names and what each costs before the map's overhauls add to it. */
 export const GRADES = [
-  { name: "Tuned", gives: "10% faster" },
-  { name: "Rebuilt", gives: "pulls one car more" },
-  { name: "Showroom", gives: "10% faster again, quicker to start and stop" },
+  { name: msg("Tuned"), gives: msg("10% faster") },
+  { name: msg("Rebuilt"), gives: msg("pulls one car more") },
+  { name: msg("Showroom"), gives: msg("10% faster again, quicker to start and stop") },
 ] as const;
 export const OVERHAUL_COINS: readonly number[] = [1200, 3500, 8000];
 /** Each overhaul done on the map adds this share to the next one's price. */
@@ -101,17 +102,17 @@ export interface OverhaulView {
 /** The engine card's Overhaul for `carId`, as it stands now (`moving`: its lever's on). */
 export function overhaulView(world: Pick<World, "economy" | "sim">, p: Progress, carId: number, moving: boolean): OverhaulView {
   const grade = gradeOf(world, carId);
-  const gradeName = grade > 0 ? GRADES[grade - 1].name : "";
+  const gradeName = grade > 0 ? say(GRADES[grade - 1].name) : "";
   const coins = overhaulCoins(world, grade);
   const view = (state: OverhaulState, label: string): OverhaulView => ({ state, grade, gradeName, coins, label });
   if (!p.learned.has("engine-shed")) return view("closed", "");
   if (isSpecialEngine(world.sim.lookOf(carId))) return view("special", "");
-  if (inWorks(world, carId)) return view("works", "🔧 In the works");
+  if (inWorks(world, carId)) return view("works", tr("🔧 In the works"));
   if (coins < 0) return view("best", `✨ ${gradeName}`);
-  const next = GRADES[grade].name;
-  if (moving) return view("moving", `Overhaul: stop it first`);
-  if (coinsShort(p) > 0) return view("saving", "Overhaul: research first");
-  if (p.coins < coins) return view("short", `${next}: needs ${coins} 🪙`);
+  const next = say(GRADES[grade].name);
+  if (moving) return view("moving", tr("Overhaul: stop it first"));
+  if (coinsShort(p) > 0) return view("saving", tr("Overhaul: research first"));
+  if (p.coins < coins) return view("short", tr("{overhaul}: needs {coins} 🪙", { overhaul: next, coins }));
   return view("ready", `🔧 ${next} · ${coins} 🪙`);
 }
 
