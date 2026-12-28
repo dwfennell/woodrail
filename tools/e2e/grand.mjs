@@ -1710,7 +1710,9 @@ await shot("far-bridge-siting");
 if (drawn.near) {
   await p.evaluate((v) => window.woodrail.director.glideTo(new window.woodrail.controls.target.constructor(v.x, 0, v.z), 1500, { duration: 0.1, phi: 0.6 }), drawn.near);
   await e2e.viewStill(p);
-  // (A finger from its near end to a point some squares along the shore, and well inland: it keeps to the shore.)
+  // (A finger from its near end to a point some squares along the shore, and a little inland: it keeps to the shore. No
+  // further: 200 mm inland is off a phone's screen, where the view pans on under the finger, over hills that shift where it
+  // points, for as long as a slow machine takes. One first try in four or five was let go back at its first place.)
   const [c, s] = [Math.cos(drawn.near.heading), Math.sin(drawn.near.heading)];
   // (The next place along may be some squares off: how far, by the game's own list of them.)
   const next = await p.evaluate(async (at) => {
@@ -1723,7 +1725,7 @@ if (drawn.near) {
   const slide = async (squares) => {
     const now = (await bridge()).near;
     const from = await screenOf({ x: now.x + c * 60, y: 10, z: now.z + s * 60 });
-    const to = await screenOf({ x: now.x - s * 72 * squares - c * 200, y: 0, z: now.z + c * 72 * squares - s * 200 });
+    const to = await screenOf({ x: now.x - s * 72 * squares - c * 60, y: 0, z: now.z + c * 72 * squares - s * 60 });
     await touch("touchStart", ...from);
     await frames();
     for (let k = 1; k <= 16; k++) {
