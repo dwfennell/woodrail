@@ -441,7 +441,8 @@ if (await findSite()) {
   const patch = await q.evaluate(() => {
     const w = window.woodrail;
     const G = w.landscape.grid;
-    const B = w.director.bounds;
+    // (The bounds as close in as the line is framed: `director.bounds` are narrower till the opening view has come in.)
+    const B = w.view.boundsAt(420);
     const open = (px, pz) => {
       const cell = G.cellAtWorld(px, pz);
       // (Trees step aside for track.)
@@ -541,7 +542,8 @@ async function phoneSwipe() {
   const patches = await q.evaluate(() => {
     const w = window.woodrail;
     const G = w.landscape.grid;
-    const B = w.director.bounds;
+    // (The bounds as close in as the swipe is framed: `director.bounds` are narrower till the opening view has come in.)
+    const B = w.view.boundsAt(360);
     const open = (px, pz) => {
       const cell = G.cellAtWorld(px, pz);
       return cell !== -1 && G.height[cell] === 0 && G.surface[cell] === 0 && G.feature[cell] <= 1 && G.road[cell] === 0;
