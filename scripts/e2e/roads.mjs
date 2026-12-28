@@ -783,6 +783,19 @@ if (route && route.path.length <= 60) {
   await p.evaluate(() => (window.woodrail.paused = false));
   check(`V2 it reaches ${route.bName}'s streets, comes back and parks by the station`, there.leg === "there" && there.inTown && back.leg === "home" && back.sq === home, `${JSON.stringify(there)} → ${JSON.stringify(back)} (home ${home})`);
   // Parked: a still instance, no frames.
+  // (The towns' platforms full for the count, a harness shortcut, then as they were: no one more turns up at a full one
+  // (`peopleArrive`). Each newcomer is drawn, rightly, one every 12 s here, and one beside another frame made 2 on CI.
+  // Not paused, as e2e:wonders is for its count: a paused van couldn't be seen to drive on.)
+  const waited = await p.evaluate(async () => {
+    const { waitingCap } = await import("/src/game/passengers.ts");
+    const w = window.woodrail;
+    const towns = w.economy.allDepots().filter((d) => d.role === "town");
+    const were = towns.map((d) => [d.id, d.waiting]);
+    for (const d of towns) d.waiting = waitingCap(w.progress());
+    return were;
+  });
+  // (Drawn by the next second's look at the platforms, before the count.)
+  await p.waitForTimeout(1500);
   await p.evaluate(() => Promise.race([window.woodrail.settled(30), new Promise((r) => setTimeout(r, 60000))]));
   const idle = await p.evaluate(async () => {
     const w = window.woodrail;
@@ -790,6 +803,7 @@ if (route && route.path.length <= 60) {
     await new Promise((res) => setTimeout(res, 5000));
     return w.framesDrawn - n;
   });
+  await p.evaluate((were) => { for (const [id, n] of were) window.woodrail.economy.depot(id).waiting = n; }, waited);
   check("V3 with the van parked, an idle scene draws (next to) no frames", idle <= 1, `${idle} frames drawn in 5 s`);
   // Measured on a 360×740 phone view: eight vans on the move (seven more sent the same way: a measuring shortcut).
   await p.setViewportSize({ width: 360, height: 740 });
